@@ -27,8 +27,8 @@ import {
   type Owned,
   type VenueRecord,
 } from "@thenetwork/core";
-import { groupAgeAllowed, rosterHasMinor, teenRosterMaximum } from "../../core/src/generated/friendIntroAge.ts";
-import { meetupPhase } from "../../core/src/generated/meetupCoordination.ts";
+import { groupAgeAllowed, rosterHasMinor, teenRosterMaximum } from "@thenetwork/core/rules/friendIntroAge";
+import { meetupPhase } from "@thenetwork/core/rules/meetupCoordination";
 import { RELAY_RULES } from "../../engine/src/relay.ts";
 import { appearanceLeak } from "../../engine/src/packs/love/appearance.ts";
 import { copy, whenPhrase } from "./copy.ts";

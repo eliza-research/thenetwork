@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { isCareerDomain, type Facet, type Intent, type MemberId } from "@thenetwork/core";
-import { hireEvidenceCurrent } from "../../core/src/generated/careerHireDispatch.ts";
+import { hireEvidenceCurrent } from "@thenetwork/core/rules/careerHireDispatch";
 import { standingIntentLive } from "../../core/src/standing-intent.ts";
 import {
   hasCareerTagPrefix, isCareerGigDetails, isCareerGigSearchDetails, isCareerJobDetails, isCareerSearchDetails, isCareerTagExact, SAFETY, stripCareerTag, T,

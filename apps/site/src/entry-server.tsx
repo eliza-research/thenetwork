@@ -6,13 +6,12 @@ import friendshipTokens from "@thenetwork/design-system/friendship/tokens.json";
 import networkTokens from "@thenetwork/design-system/network/tokens.json";
 import careerTokens from "@thenetwork/design-system/career/tokens.json";
 import loveTokens from "@thenetwork/design-system/love/tokens.json";
-import { BrandMark, brandIdFor, landingLinks, privacyFor, termsFor } from "@thenetwork/ui";
+import { BrandMark, brandIdFor, landingLinks, privacyFor, termsFor, UpdateHandoffView } from "@thenetwork/ui/site";
 import { type AppKey, type Brand, type ColorScheme, accentTokens, brandFor, colorSchemes, faviconMedia } from "../../../packages/core/src/generated/brandIdentity.ts";
 import { isOneStepPage, type SitePage, siteHasPage } from "../../../packages/core/src/generated/sitePages.ts";
 import { buttonPageButtons, UPDATE_HANDOFF_ASSISTANTS } from "../../../packages/notify/src/links.ts";
-import { UPDATE_HANDOFF_TEMPLATE_REFERENCE } from "../../../packages/notify/src/reference.ts";
-import { UpdateHandoffView } from "../../../packages/ui/src/components/UpdateHandoffView.tsx";
-import { landingDescriptionFor } from "../../../packages/ui/src/content/landing.ts";
+import { UPDATE_HANDOFF_TEMPLATE_REFERENCE } from "@thenetwork/notify/reference";
+import { landingDescriptionFor } from "./landingDescription.ts";
 import { App, type SiteView } from "./App.tsx";
 import { type SiteData, pageNeedsScript, rootAttributes } from "./site.ts";
 

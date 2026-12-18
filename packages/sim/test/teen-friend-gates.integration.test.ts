@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { Rng, canBeMatched, hash32, type MemberId } from "@thenetwork/core";
-import { ageOnDay } from "../../core/src/generated/memberAge.ts";
+import { ageOnDay } from "@thenetwork/core/rules/memberAge";
 import { runEngine } from "@thenetwork/engine/src/engine.ts";
 import { friendshipPack, hood } from "@thenetwork/engine/src/packs/friendship/index.ts";
 import { venueAllAges } from "@thenetwork/engine/src/packs/network/activities.ts";

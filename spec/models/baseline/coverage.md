@@ -196,7 +196,7 @@ How the ledger was made: six agents read every file and the models on the three 
 | packages/mcp/src/hooks.ts | production | oauth_mcp [wave2/oauth_mcp] | packages/mcp/src/decisions.ts [claude/lemmascript-backend] | covered | publicStatus comes from the verified core and the platform hooks are part of oauth_mcp. |
 | packages/mcp/src/html-core.ts | removed | spec/authorizationPages.md | none | covered | Not on this branch. spec/authorizationPages.md owns the page views and the retry link; `esc` is in packages/mcp/src/util.ts. |
 | packages/mcp/src/index.ts | production | none | none | na | Re-exports only. |
-| packages/mcp/src/leaks.ts | production | oauth_mcp [wave2/oauth_mcp] | none | covered | The regex leak matcher is outside LemmaScript; oauth_mcp models it as an oracle and the gate around it is proved in update-gate.ts. |
+| packages/core/src/model-output-guard.ts | production | oauth_mcp [wave2/oauth_mcp] | none | covered | The regex leak matcher is outside LemmaScript; oauth_mcp models it as an oracle and the gate around it is proved in update-gate.ts. |
 | packages/mcp/src/pages.ts | production | oauth_mcp, spec/authorizationPages.md, spec/connectedAssistants.md | packages/core/src/generated/authorizationPages.ts, packages/core/src/generated/connectedAssistants.ts | covered | The connector pages. spec/authorizationPages.md owns the view of each reply and spec/connectedAssistants.md owns /oauth/consents. pageAppOf gives the app of the page and absolute legal links when another host renders it; oauth_mcp leaves the page views out (no state). The cited html-core.ts is not on this branch. |
 | packages/mcp/src/pages/build-css.ts | devtool | none | none | na | Build step: it renders the sample pages and compiles the connector CSS from the design-system tokens. It makes no product decision. |
 | packages/mcp/src/pages/samples.ts | data | none | none | na | Fictional sample pages for the CSS build and the design preview; not production data. |
@@ -208,11 +208,11 @@ How the ledger was made: six agents read every file and the models on the three 
 | packages/mcp/src/update-gate.ts | production | oauth_mcp [claude/quint-state-machines] | self [claude/lemmascript-backend] | covered | Proved import-free core; its callers are the shells, and the named Quint modules model their flows. |
 | packages/mcp/src/util.ts | production | oauth_mcp [wave2/oauth_mcp] | none | covered | Hashing, PKCE shape checks, form and JSON reads, `esc` and cookieValue; the cited request-core.ts and html-core.ts are not on this branch. |
 | packages/network/db/network-state.sql | sql | none | none | na | Schema only; sql-schema.md maps it and the integration tests use it. |
-| packages/network/harness/experiment.ts | harness | none | none | na | Simulation harness that reads hidden truth; no production decision. |
-| packages/network/harness/growth.ts | harness | none | none | na | Persona factory for the harness only. |
-| packages/network/harness/index.ts | harness | none | none | na | Re-exports of the harness. |
-| packages/network/harness/paraphrase.ts | harness | none | none | na | Text rewrite for the simulation; no decision. |
-| packages/network/harness/scenarios.ts | harness | none | none | na | Scenario data and runner for the simulation. |
+| packages/sim/harness/experiment.ts | harness | none | none | na | Simulation harness that reads hidden truth; no production decision. |
+| packages/sim/harness/growth.ts | harness | none | none | na | Persona factory for the harness only. |
+| packages/sim/harness/index.ts | harness | none | none | na | Re-exports of the harness. |
+| packages/sim/harness/paraphrase.ts | harness | none | none | na | Text rewrite for the simulation; no decision. |
+| packages/sim/harness/scenarios.ts | harness | none | none | na | Scenario data and runner for the simulation. |
 | packages/network/service/bias.ts | production | runtime_ops [wave2/runtime_ops] | packages/network/service/decisions.ts biasEligible [claude/lemmascript-backend] | covered | Adult filter calls a proved core and runtime_ops models the report cadence. |
 | packages/network/service/channel.ts | production | outbound_queue [claude/quint-state-machines], notify | packages/network/service/decisions.ts liveAllowed [claude/lemmascript-backend] | covered | Live-send gate calls a proved core and the send queue flow is modeled. |
 | packages/network/service/cloud-channel.ts | production | outbound_queue [claude/quint-state-machines] | packages/network/service/decisions.ts classifyDeliver [claude/lemmascript-backend] | covered | Deliver response class calls a proved core and outbound_queue models the resend rule. |
@@ -357,7 +357,7 @@ How the ledger was made: six agents read every file and the models on the three 
 | packages/platform/src/age.ts | production | join_age [claude/quint-state-machines], signup_age_eligibility | packages/core/src/policy.ts, packages/platform/src/decisions.ts [claude/lemmascript-backend], packages/core/src/generated/memberAge.ts | covered | Age rules call the verified policy core and lowestOf, and join_age models the age flow. |
 | packages/platform/src/api.ts | production | auth_edge [wave2/auth_edge], join_flow [claude/lemmascript-frontend], cloud_auth [wave4/cloud_auth], signup_age_eligibility | packages/platform/src/routing-core.ts [claude/lemmascript-frontend] | covered | Gap closed on 2026-11-08: Routes and gates are in auth_edge, but oauthReturnPath, cloudReturnPath and parseCookies have no verified core. |
 | packages/platform/src/apps.ts | production | join_age [claude/quint-state-machines] | packages/platform/src/routing-core.ts [claude/lemmascript-frontend] | covered | Gap closed on 2026-11-08: keywordApp and lookingFor are only oracles in join_age, and appForHost and keyword routing have no verified core. |
-| packages/platform/src/body.ts | production | none | none | na | Capped stream reader; the backend doc rates it N/A and the 413 step is part of the edge-trust flow. |
+| packages/core/src/body.ts | production | none | none | na | Capped stream reader; the backend doc rates it N/A and the 413 step is part of the edge-trust flow. |
 | packages/platform/src/cloud-delegation.ts | production | auth_edge [wave2/auth_edge], cloud_auth [wave4/cloud_auth] | none | covered | The Cloud handoff is in auth_edge; the file is a signed network call with no pure decision. |
 | packages/platform/src/consent.ts | production | turn_consent [claude/quint-state-machines] | self [claude/lemmascript-backend] | covered | resolveConsent is verified in place and the consent ledger is in turn_consent. |
 | packages/platform/src/decisions.ts | production | join_age, auth_edge, identity_sagas [claude/quint-state-machines] | self [claude/lemmascript-backend] | covered | Proved import-free core; its callers are the shells, and the named Quint modules model their flows. |
@@ -653,7 +653,7 @@ How the ledger was made: six agents read every file and the models on the three 
 | packages/ui/src/components/console/TopBar.meta.tsx | harness | none | none | na | Story data for the generated storybook: args and play functions only; it ships in no page. |
 | packages/ui/src/components/console/TopBar.tsx | production | none | none | na | Display only: a token-styled primitive with no state that a spec owns. |
 | packages/ui/src/components/console/VenueLink.meta.tsx | harness | none | none | na | Story data for the generated storybook: args and play functions only; it ships in no page. |
-| packages/ui/src/content/landing.ts | data | spec/brandIdentity.md | packages/core/src/generated/brandIdentity.ts | covered | Copy and legal text only; spec/brandIdentity.md owns what each site may name. |
+| apps/site/src/landingDescription.ts | data | spec/brandIdentity.md | packages/core/src/generated/brandIdentity.ts | covered | Copy and legal text only; spec/brandIdentity.md owns what each site may name. |
 | packages/ui/src/content/legal/friendshipPrivacy.tsx | data | spec/brandIdentity.md | none | covered | Copy and legal text only; spec/brandIdentity.md owns what each site may name. |
 | packages/ui/src/content/legal/friendshipTerms.tsx | data | spec/sitePages.md | none | covered | Copy and legal text only; spec/sitePages.md owns what each site may name. |
 | packages/ui/src/content/legal/index.ts | data | spec/sitePages.md | packages/core/src/generated/brandIdentity.ts | covered | Copy and legal text only; spec/sitePages.md owns what each site may name. |
@@ -666,15 +666,15 @@ How the ledger was made: six agents read every file and the models on the three 
 | packages/ui/src/content/legal/loveTerms.tsx | data | spec/sitePages.md | none | covered | Copy and legal text only; spec/sitePages.md owns what each site may name. |
 | packages/ui/src/content/legal/types.ts | data | spec/sitePages.md | packages/core/src/generated/sitePages.ts | covered | Copy and legal text only; spec/sitePages.md owns what each site may name. |
 | packages/ui/src/hooks/useJoin.ts | production | spec/browserJoin.md | packages/core/src/generated/browserJoin.ts | covered | Calls the generated decisions of browserJoin and does not recompute them. |
-| packages/ui/src/hooks/useLanding.ts | production | spec/landingEntry.md | packages/core/src/generated/landingEntry.ts | covered | Calls the generated decisions of landingEntry and does not recompute them. |
+| apps/site/src/useLanding.ts | production | spec/landingEntry.md | packages/core/src/generated/landingEntry.ts | covered | Calls the generated decisions of landingEntry and does not recompute them. |
 | packages/ui/src/index.ts | production | none | none | na | Re-exports only. |
 | packages/ui/src/lib/cn.ts | production | none | none | na | Class name and type helpers; no decision. |
 | packages/ui/src/lib/meta.ts | production | none | none | na | Class name and type helpers; no decision. |
 | packages/ui/vite.config.ts | devtool | none | none | na | Build, test or storybook configuration; no product state or decision. |
 | packages/ui/vitest.config.ts | devtool | none | none | na | Build, test or storybook configuration; no product state or decision. |
 | apps/site/build-plugins.ts | devtool | spec/agentEntry.md, spec/brandIdentity.md | packages/core/src/generated/agentEntry.ts, packages/core/src/generated/brandIdentity.ts | na | Plugin snapshot build with a --check mode. The MCP URL of each skill comes from the generated pluginEndpoint, endpointPath and endpointHost (every app at its own path on ntwrk.party), and the OpenAI manifest server from openAiManifestApp. It holds no state for a Quint flow. |
-| packages/eliza-harness/check-contract-mirror.ts | devtool | none | none | na | Dev tool that compares the mirror files with upstream; the contract-mirror test checks the pinned hashes. |
-| packages/engine/clef-fit.ts | devtool | none | none | na | Operator CLI for Clef weight fitting; it does not run in production. |
+| packages/scripts/eliza/check-contract-mirror.ts | devtool | none | none | na | Dev tool that compares the mirror files with upstream; the contract-mirror test checks the pinned hashes. |
+| packages/sim/clef-fit.ts | devtool | none | none | na | Operator CLI for Clef weight fitting; it does not run in production. |
 | scripts/inspect-network-backend.py | devtool | none | none | na | Read-only Python inspection tool that sends GET requests only. |
 | apps/backend/dev.ts | devtool | none | none | na | Local dev launcher that refuses production and keeps sends dry-run; it does not run in production. |
 | packages/scripts/quint-check.ts | devtool | none | none | na | Check runner or sim block; it runs the models and gates and has no production decision. |

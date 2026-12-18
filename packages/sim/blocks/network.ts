@@ -36,7 +36,7 @@ import type { RunRecord } from "../../core/src/index.ts";
 import { computeMetrics } from "../src/judge/metrics.ts";
 import type { PersonaAgent } from "../src/agent/types.ts";
 import { INTERESTS, PolicyPersonaAgent, StubNetwork, World, evaluateExpectations, loadScenario, runScenario as runSimScenario, runScenarioPassK, runWorld, scenarioWorldOptions, type Scenario } from "../src/index.ts";
-import { friendFactory, nycPersonas, runArm, runScenario, SCENARIOS, type ArmResult } from "../../network/harness/index.ts";
+import { friendFactory, nycPersonas, runArm, runScenario, SCENARIOS, type ArmResult } from "../harness/index.ts";
 import { allowedAt, ConsentNetwork, holdEveryItem, NY, OUTREACH, reviewTicket, SIM_REVIEW_JUDGE, simulatedReviewJudge, VENUES, type NetworkOptions } from "../../network/src/index.ts";
 import { simulatedStaffAction } from "../../core/src/generated/automatedReview.ts";
 import { Projector } from "../../../apps/observatory/src/projector.ts";
@@ -72,7 +72,7 @@ class MessageFixtureNetwork extends StubNetwork {
  * Regression floors (audit P2-20), not targets: pooled over seeds 1-3 at the CI lower bound.
  * Recalibrated from 140 to 120 after OPP18 requester re-ask (spec/probeDispatch.md:44) and
  * D15-D17 single-swap automated review coverage (spec/probeDispatch.md:141) shifted the 3-seed
- * A/A baseline to 135-138 +/- 13.8 pooled SD (docs/results/2026-10-08-network-hardening.md).
+ * A/A baseline to 135-138 +/- 13.8 pooled SD (archived 2026-10-08 network hardening report).
  */
 const ALL_YES_MIN = 0.73;
 const MEETINGS_MIN = 120;

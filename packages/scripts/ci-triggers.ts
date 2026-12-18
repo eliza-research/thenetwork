@@ -29,17 +29,5 @@ export const wholeSuiteTriggers = [
   "**/packages/deploy/**",
   "**/packages/db/dev-pg.ts",
   "**/packages/design-system/build.ts",
-  "**/packages/eliza-harness/**",
+  "**/packages/scripts/eliza/**",
 ];
-
-export const browserTestDirs = [
-  "packages/test/e2e",
-  "packages/test/qa",
-  "packages/mock-services/e2e",
-  "packages/mock-services/twins",
-  "apps/site/test",
-] as const;
-
-export function isBrowserTestPath(file: string): boolean {
-  return file === "packages/test/prototypes.test.ts" || browserTestDirs.some((dir) => file.startsWith(`${dir}/`));
-}

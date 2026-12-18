@@ -1,6 +1,6 @@
 // Feature extraction for fitting: run Clef over a folder of CONSENTED photos of VERIFIED ADULTS and
 // cache the answers as feature rows (one JSONL row per photo). File access and the rater are injected
-// (packages/engine/clef-fit.ts wires the file system and WorkersAIClefRater); this module never touches the
+// (packages/sim/clef-fit.ts wires the file system and WorkersAIClefRater); this module never touches the
 // network itself, and nothing here runs in `pnpm run sim` except against a fake fetch.
 //
 // Eligibility (checked BEFORE a photo is read): a consent-manifest row for the photo with a consent
@@ -13,7 +13,7 @@ import { CLEF_MODEL_IDS, CLEF_PRICE_PER_M_INPUT, type ClefModel } from "../clef.
 export interface ManifestRow { photo: string; subject: string; age: number; ageVerified: boolean; consent: string }
 export interface FeatureCacheRow { id: string; sha256: string; model: string; x: Record<string, number>; confidence: number; extractedAt: string }
 
-/** Clef token sizes per photo (Cloudflare's published figures, docs/results/2026-10-08-love-pack.md I4.1); prices live in clef.ts. */
+/** Clef token sizes per photo (Cloudflare's published figures, archived 2026-10-08 love pack report I4.1); prices live in clef.ts. */
 export { CLEF_PRICE_PER_M_INPUT };
 export const CLEF_TOKENS_PER_PHOTO = { image: [1000, 1300] as const, questions: 500 };
 

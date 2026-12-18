@@ -30,7 +30,7 @@ export async function fiveCityBlock(b: Block, opts: { quick?: boolean; transcrip
     expect(res.population.minors).toBeGreaterThanOrEqual(15);
   });
 
-  await b.run("modularity: generator, publicEvents, slop, peon and friends worlds support all 5 cities", () => {
+  await b.run("modularity: generator, publicEvents, love, career and friendship worlds support all 5 cities", () => {
     const ps = generatePersonas({ n: 100, seed: 7, cities: CITY_IDS });
     const present = new Set(ps.map(p => p.homeCity));
     for (const city of CITY_IDS) expect(present.has(city)).toBe(true);

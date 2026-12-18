@@ -348,7 +348,7 @@ test("an adult who later says they are 16 opens a case for everyone they were pr
   expect(w.net.safetyCases().some(c => c.memberId === "a31" && c.events.some(e => e.kind === "minor_after_contact" && e.by === "a30"))).toBe(true);
 });
 
-test("feedback and interactions of a teen pair never reach the friends pack input, while an adult pair's do", async () => {
+test("feedback and interactions of a teen pair never reach the friendship pack input, while an adult pair's do", async () => {
   const w = world(["t16", "t17", "a30", "a31"], { pack: friendshipPack });
   await w.onboard("t16", "t17", "a30", "a31");
   const now = w.clock.now();

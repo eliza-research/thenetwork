@@ -41,7 +41,7 @@ import {
   type MemberGender,
   type MemberId,
 } from "@thenetwork/core";
-import { isProduction, platformEnv } from "../../platform/src/env.ts";
+import { isProduction, platformEnv } from "@thenetwork/platform/env";
 import type { PgMeetupStore, SuppressionReason } from "./meetup-store.ts";
 
 export type { ExternalRecruitingChannel };

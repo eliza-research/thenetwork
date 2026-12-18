@@ -1,6 +1,6 @@
-// The auth edge machines (quint/auth_edge.qnt) through the real public API on Postgres: the web OTP
+// The auth edge machines (spec/models/auth_edge.md) through the real public API on Postgres: the web OTP
 // challenge, the web session and the rate buckets of a code send. Each case is a trace from the model
-// findings (docs/research/quint-findings/auth_edge.md) that failed before its fix.
+// findings that failed before its fix.
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { publicAppId } from "@thenetwork/core";
 import { createPublicApi, type PublicApi } from "../src/api.ts";

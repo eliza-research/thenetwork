@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { setTimeout as waitForMs } from "node:timers/promises";
 import ts from "typescript";
 // The ops block: monitoring, alerts, cost tracking, the console's deploy guards and the backup drill
-// (docs/deploy.md sections 2.6, 7 and 8; mvp-plan items 2, 10, 11 and 12). No model, no network call:
+// (archived deployment guide sections 2.6, 7 and 8; mvp-plan items 2, 10, 11 and 12). No model, no network call:
 // the webhook, the heartbeat, the OTP provider, the rater and the LLM are fakes on a fake clock.
 //   blocking: the alert rules; the dispatcher's dedupe (across a restart), escalation, repeat, resolve,
 //             rate limit and retry after a failed post; no phone number or message text in metrics or

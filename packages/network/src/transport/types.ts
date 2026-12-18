@@ -2,8 +2,8 @@ import type {
   BrandFamily,
   SenderPool,
   TransportChannel,
-} from "../../../core/src/generated/channelTransport.ts";
-import type { AppId } from "../../../platform/src/apps.ts";
+} from "@thenetwork/core/rules/channelTransport";
+import type { AppId } from "@thenetwork/platform/apps";
 
 export type BrandAppId = AppId;
 

@@ -35,7 +35,7 @@
 //   pipeline-love the love world on that path: 30 simulated days of joins, review, probes, dates, STOP, leave, a restart,
 //             quiet hours, the person cap and a ban mid-relay through signed webhooks; skipped (tracked) without Postgres
 //   audit     regression gates for the 2026-10-08 audit's P0/P1 fixes that lost their tests in the cleanup
-//             (docs/audit/2026-10-09-platform-status.md): NYC world (seed 3, 9 days), trust, plans, the four
+//             (archived 2026-10-09 platform status report): NYC world (seed 3, 9 days), trust, plans, the four
 //             site builds, the sites' API client and the Cloudflare deploy guard (refused commands only)
 //   matching  the generic match core on planted worlds, engine only, per pack and lane: exactness against brute force
 //             (seeds 1-10, N 100/200/400), pair-check cost (N 1k/10k/100k), parity, reciprocity, stability, circles
@@ -51,7 +51,7 @@ import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writePath } from "../core/src/runtime/files.ts";
-import { simBlockHash } from "../scripts/ci-hash.ts";
+import { simBlockHash } from "./block-hash.ts";
 import { Block, type Gate } from "./blocks/gate.ts";
 
 type MatchingPhase = "core" | "core-1" | "core-2" | "hard";

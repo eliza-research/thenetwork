@@ -3,7 +3,7 @@
 // job board and the hidden-truth oracle on the same seeds, the world's own invariants (no sealed
 // attribute or hidden truth in the snapshot, sealed-attribute invariance, the four-fifths check has
 // teeth), and the conformance rules for careerPack on career worlds.
-// PINNED (CI): seeds 13-16, 8 weeks (docs/results/2026-10-08-career-pack.md, iteration 3 held-out).
+// PINNED (CI): seeds 13-16, 8 weeks (archived 2026-10-08 career pack report, iteration 3 held-out).
 // --quick: seed 13, 4 weeks; only the safety gates block.
 import { canBeMatched, DAY, type Facet, type Member, type Presence } from "../../core/src/index.ts";
 import { runEngine } from "../../engine/src/engine.ts";

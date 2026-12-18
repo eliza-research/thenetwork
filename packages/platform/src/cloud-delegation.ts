@@ -1,9 +1,9 @@
-import { cloudJson, parseCloudJson } from "../../core/src/svc/cloud.ts";
+import { cloudJson, parseCloudJson } from "@thenetwork/core/svc/cloud";
 import { randomUUID } from "node:crypto";
 import { devLoopbackOrigin, devLoopbackUrl, isSimulationLoopbackAllowed, type DevLoopbackEnv } from "../../core/src/dev-loopback.ts";
-import { NETWORK_LOGIN_PATH, networkTarget, parseNetworkDelegation, type NetworkLoginRealm, type NetworkLoginApp, type NetworkDelegation } from "../../core/src/svc/network-delegation.ts";
-import { svcSign } from "../../core/src/svc/svc-auth.ts";
-import { readCapped } from "./body.ts";
+import { NETWORK_LOGIN_PATH, networkTarget, parseNetworkDelegation, type NetworkLoginRealm, type NetworkLoginApp, type NetworkDelegation } from "@thenetwork/core/svc/network-delegation";
+import { svcSign } from "@thenetwork/core/svc/svc-auth";
+import { readCapped } from "@thenetwork/core/body";
 
 function resolveCloudDelegationApiBase(raw: string | undefined, env: DevLoopbackEnv): string {
   const exactOrigin = devLoopbackOrigin(raw, env);

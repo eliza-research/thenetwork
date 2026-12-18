@@ -180,10 +180,10 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
       matching_enabled: boolean;
     }>;
     expect(networks.map(r => `${r.id}:${r.matching_enabled}`)).toEqual([
-      "friendship:chicago:false", "friendship:la:false", "friendship:miami:false", "friendship:nyc:true", "friendship:sf:false",
-      "ntwrk:chicago:false", "ntwrk:la:false", "ntwrk:miami:false", "ntwrk:nyc:true", "ntwrk:sf:false",
       "career:chicago:false", "career:la:false", "career:miami:false", "career:nyc:true", "career:sf:false",
+      "friendship:chicago:false", "friendship:la:false", "friendship:miami:false", "friendship:nyc:true", "friendship:sf:false",
       "love:chicago:false", "love:la:false", "love:miami:false", "love:nyc:true", "love:sf:false",
+      "ntwrk:chicago:false", "ntwrk:la:false", "ntwrk:miami:false", "ntwrk:nyc:true", "ntwrk:sf:false",
     ]);
 
     const personas = (await sql`

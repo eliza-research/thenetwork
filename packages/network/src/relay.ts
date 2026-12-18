@@ -1,7 +1,7 @@
 import { evaluateArrivalRelaySafe, isMinor, MIN_MEMBER_AGE, type MemberId, type Owned } from "@thenetwork/core";
-import { initial as initialRelay, step as stepRelay, type DeliveryResult, type RelayVerdict } from "../../core/src/generated/relayLifecycle.ts";
-import { relayAgeStatementRead, relayAgeStatementRefuses, relaySevereBlockCaseEvent, relayStartsMinorPolicy, relayTarget, relayThreadOpen, type RelayTargetChoice } from "../../core/src/generated/relayDecision.ts";
-import { relayNameCollisionRefuses, relayTextRecipientAllowed } from "../../core/src/generated/relayRequestAddress.ts";
+import { initial as initialRelay, step as stepRelay, type DeliveryResult, type RelayVerdict } from "@thenetwork/core/rules/relayLifecycle";
+import { relayAgeStatementRead, relayAgeStatementRefuses, relaySevereBlockCaseEvent, relayStartsMinorPolicy, relayTarget, relayThreadOpen, type RelayTargetChoice } from "@thenetwork/core/rules/relayDecision";
+import { relayNameCollisionRefuses, relayTextRecipientAllowed } from "@thenetwork/core/rules/relayRequestAddress";
 import {
   relayGuard, relayItemAsync, relaySenderMinorSign, relaySenderNotice, RELAY_LIMITS, threadMessage,
   type RelayClassifierHook, type RelayContext, type RelayItem, type RelayOpportunity, type RelayParty, type RelayRecord, type RelayResult, type RelayThreadMessage,

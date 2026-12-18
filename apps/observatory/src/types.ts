@@ -1,17 +1,18 @@
 // Observatory view model: one shape for both modes (game = simulated world, real = Postgres), so
 // every panel works in both. Game mode builds it event-sourced from simulator run records; real
-// mode builds it from network.* rows. See docs/observatory.md.
+// mode builds it from network.* rows. See apps/observatory/README.md.
 import type {
   AppId, Category, City, CityId, DomainId, EdgeType, Facet, Intent, MemberId, OpportunityKind, OpportunityState,
   ParticipationState, Presence, ScoreComponents, VenueCategory, VenuePriceTier, VenueStatus, WorkIntroChannel,
 } from "@thenetwork/core";
 import type { OracleSummary } from "@thenetwork/core";
-import type { SearchOutcome, SearchTally } from "@thenetwork/engine";
+import type { EngineRunSummary } from "@thenetwork/network/service/run-summary";
+import type { Mode } from "@thenetwork/platform/staff-types";
 import type { JudgeVerdictName } from "@thenetwork/engine/src/reviewJudge.ts";
 import type {
   DualResponseStats, HttpDispatchSummary, ResponseMode, SimNetworkBackpressure, SimSpeedPreset, UnifiedChaosRule, UnifiedScorecard,
 } from "@thenetwork/sim";
-import type { ReviewPlanPreview, ReviewProbePreview, ReviewProbeText } from "../../../packages/network/src/network.ts";
+import type { ReviewPlanPreview, ReviewProbePreview, ReviewProbeText } from "@thenetwork/network/network";
 
 export type NetworkDomain = DomainId;
 export type { DomainId };
@@ -20,7 +21,8 @@ export type StaffPlanPreview = ReviewPlanPreview & { app: string };
 export type StaffProbePreview = ReviewProbePreview & { app: string };
 export type { ReviewProbeText };
 
-export type Mode = "game" | "real";
+export type { EngineRunSummary };
+export { STAFF_ROLES, type Mode, type RoleGrant, type StaffRole, type StaffUser, type AuditEntry } from "@thenetwork/platform/staff-types";
 
 export interface Capabilities {
   /** Time can be paused, played and stepped (simulated clock). */
@@ -218,31 +220,6 @@ export interface ObsFeedItem {
   seq: number; t: number; kind: FeedKind; text: string;
   members?: MemberId[]; opportunityId?: string; severity?: "info" | "good" | "warn" | "bad";
   domain?: DomainId;
-}
-
-export interface EngineRunSummary {
-  id: string; at: number; city?: City; engineVersion: string; proposals: number; wallMs: number;
-  shadow?: boolean;
-  /** Matching pass 2 counts, without private prompts or verdict text. */
-  matchingJudge?: { model?: string; calls: number; failures: number; verdicts: number; selected: number; judged: number };
-  funnel: {
-    generated: number; passedHardFilters: number; deduped: number; eligible: number; belowThreshold: number;
-    budgetSkips: number; selected: number; exploration: number; dealbreakers: number;
-  };
-  byGenerator: Record<string, number>;
-  proposalsByGenerator: Record<string, number>;
-  rejectedBy: Record<string, number>;
-  memberFunnel: Record<string, number>;
-  fairness: { gini: number; top10Share: number; zeroExposureShare: number; newcomerCoverage: number; viableCoverage: number; lorenz: number[]; membersWithProposal: number; eligibleMembers: number };
-  emptyStates: number;
-  emptyStatesByReason: Record<string, number>;
-  /** The bounded candidate search totals (spec/candidateSearch.md); zero when no search ran. */
-  search: SearchTally;
-  searchOutcomes: SearchOutcome[];
-  timingsMs: Record<string, number>;
-  /** Highest-scoring configurations considered (selected or not), for "why did the alternatives lose". */
-  top: { key: string; generator: string; participants: MemberId[]; score: number; eligible: boolean; reason?: string; selected: boolean; components: ScoreComponents }[];
-  proposalIds: string[];
 }
 
 export interface ObsStats {
@@ -486,45 +463,6 @@ export interface MemberTimeline {
 }
 
 // ---------------------------------------------------------------- staff, audit, PII reveal
-/**
- * Staff roles (admin-console 4.1, platform plan 5.1). Each is held for one app or for every app
- * ("role@app", "role@*"). engineer: simulated worlds only (game mode, the lab). cross_app_safety: the
- * cross-app person view only, and only for every app ("@*").
- */
-export type StaffRole = "admin" | "reviewer" | "safety" | "analyst" | "engineer" | "cross_app_safety";
-export const STAFF_ROLES: readonly StaffRole[] = ["admin", "reviewer", "safety", "analyst", "engineer", "cross_app_safety"];
-/** One role for one app ("ntwrk", "love", ...) or for every app ("*"). */
-export interface RoleGrant { role: StaffRole; app: string }
-export interface StaffUser {
-  /** An email (SSO), or "token:<role>#<hash prefix>" for a static token (the token itself is never shown). */
-  id: string;
-  /** Every role held, for any app (display). Checks use `grants`. */
-  roles: StaffRole[];
-  /** The roles with their app. A grant without an app ("email:role") is "role@*". */
-  grants: RoleGrant[];
-  via: "token" | "sso";
-  expiresAt?: number;
-  secondFactor?: boolean;
-}
-
-export interface AuditEntry {
-  id?: string | number;
-  /** Wall-clock time (ms). */
-  at: number;
-  actor: string;
-  roles: StaffRole[];
-  /** read_member, read_timeline, read_member_app, read_photos, read_opportunity, reveal, reveal_revoke, review, safety_*, config, control, search, lab_run, read_audit, mode, read_person, open_person_app. */
-  action: string;
-  targetType?: "member" | "opportunity" | "case" | "config" | "run" | "search" | "mode" | "person" | "report" | "analytics" | "trajectory" | "mock";
-  /** The app the request was about (network.staff_audit.app_id). Absent: no app (a mode switch). */
-  app?: string;
-  targetId?: string;
-  reason?: string;
-  mode?: Mode;
-  ok: boolean;
-  detail?: Record<string, unknown>;
-}
-
 export interface RevealGrant { memberId: MemberId; reason: string; at: number; until: number }
 
 // ---------------------------------------------------------------- safety console (gap 7)
@@ -553,7 +491,7 @@ export interface SafetyInfo {
   canAct: boolean;
   /**
    * Reports a member made about someone they met (post-date reports: harassment, lying, ...), urgent
-   * first. Real mode: the Network service's GET /safety/reports (docs/admin-console.md 3.7.1). Game
+   * first. Real mode: the Network service's GET /safety/reports (archived admin console guide 3.7.1). Game
    * mode: report_received trust events between two members who met.
    */
   reports?: SafetyReport[];

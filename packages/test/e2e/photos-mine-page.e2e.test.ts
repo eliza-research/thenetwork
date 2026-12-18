@@ -24,7 +24,7 @@ import {
 import type { NetworkState } from "../../network/src/network.ts";
 import type { AppId } from "../../platform/src/apps.ts";
 import { PHOTO_CONSENT } from "../../platform/src/photos.ts";
-import { type HoldingPhoto, holdingImage, holdingsTokenWellFormed, openHoldings, takeBackShare } from "../../ui/src/api/photosMine.ts";
+import { type HoldingPhoto, holdingImage, holdingsTokenWellFormed, openHoldings, takeBackShare } from "@thenetwork/ui/site/api";
 import { Browser, newPhone, pgAvailable, SAFETY_TOKEN, startStack, TURN_SECRET, webJoin, type Stack } from "./harness.ts";
 
 const T = 180_000;

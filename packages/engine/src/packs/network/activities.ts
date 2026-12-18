@@ -1,4 +1,4 @@
-// Activity taxonomy and public venues for plans (docs/design/2026-10-07-experience-design.md 4.3;
+// Activity taxonomy and public venues for plans (archived 2026-10-07 experience design report 4.3;
 // growth doc section 3: public venues only, no home hosting, no money handled by the Network).
 // Engine-side product knowledge. `tags` are the facet tag vocabulary the onboarding agent writes
 // (the same interest tags as packages/sim/src/taxonomy.ts), and `objectives` are taxonomy.ts

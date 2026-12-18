@@ -4,10 +4,10 @@ import {
   careerSearchAreas, careerSearchConfirmable, careerSearchDraftMs, careerSearchHorizonDays, careerSearchJobTypeAllowed, careerSearchModes, careerSearchOwner,
   careerSearchRoles, careerSearchSkillAllowed, careerSearchSkills, careerSearchStartAllowed, careerSearchTermsAllowed,
   careerSearchTurnCurrent,
-} from "../../core/src/generated/careerCandidateSearch.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+} from "@thenetwork/core/rules/careerCandidateSearch";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import { careerCompanyKey, SEARCH_INTENT, T } from "../../engine/src/packs/career/schema.ts";
-import type { Accounts } from "../../platform/src/accounts.ts";
+import type { Accounts } from "@thenetwork/platform/accounts";
 import { memberCommandOwner, type MemberCommandOwner } from "./member-command.ts";
 import { currentStaffHold } from "./staff-safety-holds.ts";
 
@@ -138,7 +138,7 @@ function naturalCandidateTerms(normalized: string): CandidateTerms | undefined {
 /** The profile supplied by a connected assistant is never a job-search approval. */
 export function careerSearchCommand(text: string): SearchCommand | undefined {
   const normalized = text.normalize("NFKC").trim().toLowerCase().replaceAll(/\s+/g, " ")
-    .replace(/^((?:confirm |cancel )?)(?:career|peon) job search(?=\s|$)/, "$1job search");
+    .replace(/^((?:confirm |cancel )?)(?:career|peon) job search(?=\s|$|[.!]$)/, "$1job search");
   const action = /^(confirm|cancel) job search (search_[a-p]{16})\.?$/.exec(normalized);
   if (action) return { kind: action[1] === "confirm" ? "confirm" : "cancel", reference: action[2]! };
   const draftText = normalized.replace(/[.!]$/, "");

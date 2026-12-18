@@ -7,7 +7,7 @@
 // spec/sitePages.md, "Story: Old links never open a retired page"
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../core/src/runtime/postgres.ts";
-import { APP_IDS, type AppId } from "../../platform/src/apps.ts";
+import { APP_IDS } from "../../platform/src/apps.ts";
 import { Browser, connectMcp, newPhone, pgAvailable, rpc, signIn, startStack, toolData, type Stack } from "./harness.ts";
 
 const T = 180_000;
@@ -92,8 +92,8 @@ describe.skipIf(!pgAvailable)("unified signup, multi-lane enablement, and unvers
       order by m.app_id
     `;
     expect(memberships.map(r => [r.app_id, r.state])).toEqual([
-      ["friendship", "active"],
       ["career", "active"],
+      ["friendship", "active"],
     ]);
 
     const netMembers = await sql`
@@ -104,8 +104,8 @@ describe.skipIf(!pgAvailable)("unified signup, multi-lane enablement, and unvers
       order by nm.app_id
     `;
     expect(netMembers.map(r => [r.app_id, r.account_status, r.participation_state])).toEqual([
-      ["friendship", "active", "normal"],
       ["career", "active", "normal"],
+      ["friendship", "active", "normal"],
     ]);
   }, T);
 
@@ -163,8 +163,8 @@ describe.skipIf(!pgAvailable)("unified signup, multi-lane enablement, and unvers
       order by nm.app_id
     `;
     expect(netRows.map(r => [r.app_id, r.account_status, r.participation_state])).toEqual([
-      ["friendship", "active", "normal"],
       ["career", "active", "normal"],
+      ["friendship", "active", "normal"],
       ["love", "active", "normal"],
     ]);
 
@@ -196,8 +196,8 @@ describe.skipIf(!pgAvailable)("unified signup, multi-lane enablement, and unvers
       order by nm.app_id
     `;
     expect(afterPause.map(r => [r.app_id, r.participation_state])).toEqual([
-      ["friendship", "normal"],
       ["career", "normal"],
+      ["friendship", "normal"],
       ["love", "paused"],
     ]);
   }, T);

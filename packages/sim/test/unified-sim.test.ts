@@ -3,20 +3,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  BufferedTrajectoryWriter,
   DAY,
   HOUR,
   LLMBudget,
   LeakGuard,
   MINUTE,
-  MemoryTrajectoryKeyRing,
-  MemoryTrajectoryManifestStore,
-  R2TrajectoryBlobStore,
   SimClock,
   canJoin,
   type ChatMessage,
   type LLM,
 } from "@thenetwork/core";
+import { BufferedTrajectoryWriter, MemoryTrajectoryKeyRing, MemoryTrajectoryManifestStore, R2TrajectoryBlobStore } from "@thenetwork/core/trajectory";
 import { startMockServices } from "@vibestack/thenetwork";
 import {
   DualResponseEngine,

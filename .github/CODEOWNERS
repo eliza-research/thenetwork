@@ -13,13 +13,14 @@
 
 # 2. Consent, Leak Guards & Privacy Keyring
 /packages/core/src/guard.ts                     @eliza-research/maintainers @eliza-research/trust-safety @lalalune
-/packages/mcp/src/leaks.ts                      @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/packages/core/src/model-output-guard.ts        @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/packages/platform/src/pg-store.ts              @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/packages/mcp/src/tools.ts                      @eliza-research/maintainers @eliza-research/trust-safety @lalalune
 /spec/carrierConsent.md                         @eliza-research/maintainers @eliza-research/trust-safety @lalalune
 /packages/core/src/trajectory/                  @eliza-research/maintainers @eliza-research/trust-safety @lalalune
 
 # 3. CI Workflows, Lockfiles, Emulators & Deploy Controls
 /.github/                                       @eliza-research/maintainers @eliza-research/trust-safety @lalalune
-/.github/CODEOWNERS                             @eliza-research/maintainers @eliza-research/trust-safety @lalalune
 /.github/workflows/                             @eliza-research/maintainers @eliza-research/trust-safety @lalalune
 /spec/lock.json                                 @eliza-research/maintainers @eliza-research/trust-safety @lalalune
 /eliza.lock.json                                @eliza-research/maintainers @eliza-research/trust-safety @lalalune
@@ -31,10 +32,11 @@
 /packages/sim/blocks/                           @eliza-research/maintainers @eliza-research/trust-safety @lalalune
 /packages/deploy/alchemy.sh                     @eliza-research/maintainers @eliza-research/trust-safety @lalalune
 /packages/deploy/wrangler.sh                    @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/apps/site/deploy/                              @eliza-research/maintainers @eliza-research/trust-safety @lalalune
 /packages/deploy/alchemy.run.ts                 @eliza-research/maintainers @eliza-research/trust-safety @lalalune
 
 # 4. Prompts, Matching Weights, Bandit Priors & Review Judge
 /prompts/                                       @eliza-research/maintainers @eliza-research/trust-safety @lalalune
 /weights/                                       @eliza-research/maintainers @eliza-research/trust-safety @lalalune
 /packages/network/service/review-judge.ts       @eliza-research/maintainers @eliza-research/trust-safety @lalalune
-/packages/engine/clef-fit.ts                    @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/packages/sim/clef-fit.ts                       @eliza-research/maintainers @eliza-research/trust-safety @lalalune

@@ -12,7 +12,7 @@ import {
   type City,
   type VenueRecord,
 } from "@thenetwork/core";
-import { DEFAULT_QUIET, isQuietAt } from "../../../blooio/src/quiet-hours.ts";
+import { DEFAULT_QUIET, isQuietAt } from "@thenetwork/blooio/quiet-hours";
 
 export type RealismChannel =
   | "sms"

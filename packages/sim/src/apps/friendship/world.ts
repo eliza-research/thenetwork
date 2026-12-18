@@ -1,7 +1,7 @@
 import { requireSimulationCount } from "../../input.ts";
 import { CITY_TZ, canBeMatched, earliestDayKeyOf, latestDayKeyOf, type AgeSide, type Category, type City, type Member, type MemberId } from "@thenetwork/core";
-import { ageOnDay } from "../../../../core/src/generated/memberAge.ts";
-import { groupAgeAllowed, rosterHasMinor, teenPlaceAllowed, teenRosterSizeAllowed } from "../../../../core/src/generated/friendIntroAge.ts";
+import { ageOnDay } from "@thenetwork/core/rules/memberAge";
+import { groupAgeAllowed, rosterHasMinor, teenPlaceAllowed, teenRosterSizeAllowed } from "@thenetwork/core/rules/friendIntroAge";
 import type { Crew } from "@thenetwork/engine/src/plans.ts";
 import type { InteractionRecord } from "@thenetwork/engine/src/types.ts";
 import { activityAllAges, activityById, venueAllAges } from "@thenetwork/engine/src/packs/network/activities.ts";

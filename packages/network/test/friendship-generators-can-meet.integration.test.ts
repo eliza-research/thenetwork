@@ -31,7 +31,7 @@ function makeCtx(w: World) {
 }
 
 // spec/friendshipPlanningSeats.md, "Check the final format and meeting availability"
-describe("Friends generator roster and meeting availability", () => {
+describe("Friendship generator roster and meeting availability", () => {
   test("sameTableAgain admits only a final roster that can meet in its eligible format", async () => {
     const now = 100_000_000;
     const baseInput: EngineInput = {
@@ -273,7 +273,7 @@ describe("Friends generator roster and meeting availability", () => {
 });
 
 // spec/friendshipPlanningSeats.md, "Check the final format and meeting availability"
-describe("Friends weekly planner repeat format", () => {
+describe("Friendship weekly planner repeat format", () => {
   test("a repeat uses the final roster's format", () => {
     const venue = PLAN_VENUES.find(v => v.activities.includes("coffee_crawl"));
     if (!venue) throw new Error("Missing curated coffee crawl venue");

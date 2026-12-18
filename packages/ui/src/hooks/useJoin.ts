@@ -20,10 +20,10 @@ import {
   minJoinAgeShown,
   type SessionView,
   step,
-} from "../../../core/src/generated/browserJoin.ts";
-import { ageOnDate, birthdateAccepted, type CalendarDate, calendarDateOfDay, signupClockDay } from "../../../core/src/generated/authorizationPages.ts";
+} from "@thenetwork/core/rules/browserJoin";
+import { ageOnDate, birthdateAccepted, type CalendarDate, calendarDateOfDay, signupClockDay } from "@thenetwork/core/rules/authorizationPages";
 import { publicAppId } from "../../../core/src/types.ts";
-import type { AppKey } from "../../../core/src/generated/brandIdentity.ts";
+import type { AppKey } from "@thenetwork/core/rules/brandIdentity";
 import type { ApiError } from "../api/client.ts";
 import { type JoinAttribution, joinApp, maskPhone, readApp, readAuthLookup, readSession, type SessionAnswer, startCloud, startCode, toE164, verifyCode } from "../api/join.ts";
 import { defaultLanesForApp, filterLanesForAge } from "../components/LanePicker.tsx";

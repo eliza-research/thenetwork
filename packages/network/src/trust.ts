@@ -13,7 +13,7 @@
 // you met (a harassment victim) and reports are not counted (network-consent-14). Inviters are
 // accountable: when someone they vouched for reaches hold, the inviter loses invites for 30 days.
 import { DAY, type MemberId } from "@thenetwork/core";
-import { holdScore, levelForScore, trustDecayDays, trustDecayPoints, watchScore, type TrustLevel as ModelTrustLevel } from "../../core/src/generated/trustLevel.ts";
+import { holdScore, levelForScore, trustDecayDays, trustDecayPoints, watchScore, type TrustLevel as ModelTrustLevel } from "@thenetwork/core/rules/trustLevel";
 import type { Abuse } from "./classify.ts";
 
 export type TrustLevel = "ok" | "watch" | "hold";

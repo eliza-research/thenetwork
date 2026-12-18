@@ -1,13 +1,13 @@
 import { canBeMatched, DAY, HOUR, type MemberId, type WorldSnapshot } from "@thenetwork/core";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import { availabilityProb, canInterrupt, canSendLogistics, standingFromFacets } from "../../engine/src/attention.ts";
 import { resolveConfig, type EngineConfigInput } from "../../engine/src/config.ts";
 import { localEmbed } from "../../engine/src/embed.ts";
 import { memberReason, pairReason } from "../../engine/src/filters.ts";
 import { validityIncludes } from "../../engine/src/interval.ts";
 import { buildWorld, pairKey } from "../../engine/src/world.ts";
-import type { Accounts } from "../../platform/src/accounts.ts";
-import type { AppId, AppInfo } from "../../platform/src/apps.ts";
+import type { Accounts } from "@thenetwork/platform/accounts";
+import type { AppId, AppInfo } from "@thenetwork/platform/apps";
 import type { HomeHelpAuthority, HomeHelpDraft } from "../src/bounded-help.ts";
 import { ALLOWED_CATEGORIES, presentInNyc, storedInviteNoticePartyCurrent, type NetworkState } from "../src/network.ts";
 import { NY, OUTREACH } from "../src/outreach.ts";

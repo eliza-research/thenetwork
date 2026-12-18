@@ -10,7 +10,7 @@ import { pgAvailable } from "../../../apps/observatory/test/pg.ts";
 import { OutboundQueue, recipientWindowHasher } from "../../blooio/src/outbound-queue.ts";
 import type { ChannelAdapter, SendRequest } from "../../blooio/src/types.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { buttonPageLink, Notifier, queuePolicy, queueSink, threadHooks, type Recipient } from "../src/index.ts";
+import { buttonPageLink, Notifier, type OutboundSink, type Recipient } from "../src/index.ts";
 import { deliveryIdFor } from "../src/scheduler.ts";
 
 import { PgNotifyStore } from "../src/pg-store.ts";
@@ -44,10 +44,25 @@ async function setup(prefs: Recipient["prefs"] = { channel: "imessage" }) {
   const queue = new OutboundQueue({
     recipientWindowKey: recipientWindowHasher("synthetic-recipient-window"),
     sql, clock, provider, line: "+12125550100", app: "friendship",
-    checks: { live: () => true, recipient: queuePolicy(notifier, clock) },
+    checks: {
+      live: () => true,
+      recipient: async row => await notifier.stillNeeded(row.id, now())
+        ? { ok: true } : { ok: false, reason: "notification_obsolete" },
+    },
     leakAllow: Object.values(APPS).flatMap(a => [`https://${a.domain}`, a.domain]),
   });
-  return { clock, now, store, notifier, queue, sink: queueSink(queue), sent, r };
+  // Use the service's commit contract. Keep the queue row and the delivery in the same transaction.
+  const sink: OutboundSink = {
+    commit: (plan, record, weeklyCap) => sql.begin(async tx => {
+      if (!await store.recordDeliveryIn(tx, record, weeklyCap)) return false;
+      await queue.enqueue(tx, [{
+        id: plan.deliveryId, to: plan.to, text: plan.text, channel: plan.channel, timeZone: plan.timeZone,
+        kind: plan.countsTowardCap ? "proactive" : "transactional",
+      }]);
+      return true;
+    }),
+  };
+  return { clock, now, store, notifier, queue, sink, sent, r };
 }
 
 const req = (personId: string, subjectId: string, summary = "Dinner at 7 is confirmed.") =>
@@ -67,7 +82,15 @@ describe.skipIf(!pgAvailable)("notify + the Postgres outbound queue", () => {
 
   test("a delivery goes through the queue once, keyed by its delivery id", async () => {
     const { now, notifier, queue, sink, sent: calls, r } = await setup();
-    await notifier.add(req(r.personId, "pl1"), now());
+    const add = (tx: SQL) => notifier.add(req(r.personId, "pl1"), now(), tx);
+    await expect(sql.begin(async tx => {
+      await add(tx);
+      throw new Error("roll back event");
+    })).rejects.toThrow("roll back event");
+    expect(await notifier.store.unseen(r.personId, now())).toHaveLength(0);
+    const attempts = await Promise.all([sql.begin(add), sql.begin(add)]);
+    expect(attempts.filter(a => a.created)).toHaveLength(1);
+    expect(attempts[0]!.item.id).toBe(attempts[1]!.item.id);
     const { sent } = await notifier.dispatch(now(), sink);
     await notifier.dispatch(now(), sink);
     await queue.drain();
@@ -303,16 +326,16 @@ describe.skipIf(!pgAvailable)("notify + the Postgres outbound queue", () => {
     expect(plan.text).not.toContain("https://claude.ai/");
   });
 
-  test("thread hooks: readUpdates clears the inbox; an inbound message counts as acting", async () => {
+  test("reading thread updates clears the inbox and an inbound message counts as acting", async () => {
     const { now, store, notifier, sink, r } = await setup();
     await notifier.add(req(r.personId, "m1", "You have a new match."), now());
     await notifier.dispatch(now(), sink);
     await notifier.add({ ...req(r.personId, "m2", "Another one."), urgency: "normal" }, now());
-    const t = threadHooks(notifier, now);
     // Everything unseen, including an item already texted: "updates" is the member asking to see it all.
-    expect(await t.readUpdates(r.personId)).toEqual({ items: [{ summary: "You have a new match." }, { summary: "Another one." }] });
+    const updates = await notifier.readUpdates(r.personId, "imessage", now());
+    expect(updates.map(i => i.summary)).toEqual(["You have a new match.", "Another one."]);
     expect((await store.unseen(r.personId, now())).length).toBe(0);
-    await t.inbound(r.personId, "imessage");
+    await notifier.threadReply(r.personId, "imessage", now());
     expect((await store.signals(r.personId)).find(s => s.surface === "imessage")).toMatchObject({ acted: 1 });
   });
 });

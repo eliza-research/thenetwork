@@ -1,7 +1,7 @@
 // spec/consolePanels.md, "A new viewer or mode starts every analysis panel again"
 // spec/consolePanels.md, "A cost budget turns amber at 80 percent and red at 100 percent"
 import { useEffect, useState } from "react";
-import { DataCell, DataTable, Kpi, KpiGrid, StatusRow, TableRow, type DataColumn, type KpiTone } from "@thenetwork/ui";
+import { DataCell, DataTable, Kpi, KpiGrid, StatusRow, TableRow, type DataColumn, type KpiTone } from "@thenetwork/ui/console";
 import { budgetMark, canReceiveViewer, costKindShown, costView, initial as initialPanels, receiveViewer, type BudgetMark, type PanelMode, type PanelStaff } from "../../../packages/core/src/generated/consolePanels.ts";
 import type { PanelAnswer } from "../../../packages/core/src/generated/consoleWorkspace.ts";
 import type { CostSummary } from "../src/ops.ts";

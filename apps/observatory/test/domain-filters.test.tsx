@@ -155,11 +155,11 @@ test("unified workspace replaces AppSwitcher with Domains checkboxes, filters re
     expect(store.reviewPending().length).toBe(3);
     expect(window.location.hash).toBe("");
 
-    // Member 360 renders generic "Love" and "Career" disclosures on unified ntwrk (no "love"/"career" labels).
-    await act(async () => { store.focus({ kind: "member", id: "m-both" }); await sleep(40); });
-    await wait(() => (box.textContent ?? "").includes("Business · 1 introductions"));
-    expect(box.textContent).toContain("Love");
-    expect(box.textContent).toContain("Business · 1 introductions");
+    await act(async () => { store.focus({ kind: "member", id: "m-both" }); });
+    const disclosure = (name: string) => byRole<HTMLButtonElement>(box, "button", name);
+    await wait(() => disclosure("Career · 1 introductions") !== null);
+    expect(disclosure("Love")?.getAttribute("aria-expanded")).toBe("false");
+    expect(disclosure("Career · 1 introductions")?.getAttribute("aria-expanded")).toBe("false");
     expect(box.textContent).not.toContain("Dating (love)");
     expect(box.textContent).not.toContain("Hiring (career)");
   } finally {

@@ -612,7 +612,7 @@ export function markManualCase(
     }
     const receipt = verifiedTeenPolicyLiveReceipt(manualNotes, revision);
     if (!receipt) {
-      throw new Error("LT-CORE-12 requires current live strict minor review receipts from the signed Friends and ntwrk fixtures.");
+      throw new Error("LT-CORE-12 requires current live strict minor review receipts from the signed Friendship and ntwrk fixtures.");
     }
     manualNotes = receipt;
   }

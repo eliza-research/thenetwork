@@ -10,7 +10,7 @@ import { ADULT_AGE, DAY, type MemberId } from "@thenetwork/core";
 import {
   biasDateHeld, biasEveryMs, biasMemberEligible, biasOpportunityInWindow, biasOpportunityReached,
   biasPairMetAgain, biasProductionGroupMinimum, biasSinglePair, biasWindowMs,
-} from "../../core/src/generated/weeklyBias.ts";
+} from "@thenetwork/core/rules/weeklyBias";
 import { biasMonitor, DEFAULT_BIAS_THRESHOLD, ratingQuintiles, type BiasReport, type MemberOutcome } from "../../engine/src/packs/love/biasMonitor.ts";
 import { parseAppearance } from "../../engine/src/packs/love/appearance.ts";
 import type { LoveStandingValidity } from "../../engine/src/packs/love/standing.ts";

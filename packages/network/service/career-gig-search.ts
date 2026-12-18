@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { canBeMatched, isCareerDomain } from "@thenetwork/core";
-import { careerSearchAreas, careerSearchModes, careerSearchOwner } from "../../core/src/generated/careerCandidateSearch.ts";
-import { gigDraftTtlMs, gigRateAllowed, type GigRateUnit } from "../../core/src/generated/careerGig.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+import { careerSearchAreas, careerSearchModes, careerSearchOwner } from "@thenetwork/core/rules/careerCandidateSearch";
+import { gigDraftTtlMs, gigRateAllowed, type GigRateUnit } from "@thenetwork/core/rules/careerGig";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import {
   GIG_CATEGORIES,
   GIG_SEARCH_INTENT,
@@ -10,7 +10,7 @@ import {
   type GigCategory,
   type GigRateUnitSlug,
 } from "../../engine/src/packs/career/schema.ts";
-import type { Accounts } from "../../platform/src/accounts.ts";
+import type { Accounts } from "@thenetwork/platform/accounts";
 import { detectGigScam, parseNaturalGigIntent } from "../src/gigs.ts";
 import { memberCommandOwner, type MemberCommandOwner } from "./member-command.ts";
 import { currentStaffHold } from "./staff-safety-holds.ts";
@@ -140,7 +140,7 @@ function naturalGigSearchTerms(rawText: string, normalized: string): GigSearchTe
 
 export function careerGigSearchCommand(text: string): GigSearchCommand | undefined {
   const normalized = text.normalize("NFKC").trim().toLowerCase().replaceAll(/\s+/g, " ")
-    .replace(/^((?:confirm |cancel )?)(?:career|peon) gig search(?=\s|$)/, "$1gig search");
+    .replace(/^((?:confirm |cancel )?)(?:career|peon) gig search(?=\s|$|[.!]$)/, "$1gig search");
   const action = /^(confirm|cancel) gig search (gig_[a-p]{16})\.?$/.exec(normalized);
   if (action) return { kind: action[1] === "confirm" ? "confirm" : "cancel", reference: action[2]! };
   const draftText = normalized.replace(/[.!]$/, "");

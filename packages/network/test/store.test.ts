@@ -1,4 +1,4 @@
-// State persistence (docs/network.md 11, admin-console gap 1): exportState / importState, the
+// State persistence (archived network guide 11, admin-console gap 1): exportState / importState, the
 // stores (MemoryStore, PgStore) and runTick. The proof: a Network that restarts from its stored
 // state does exactly what an uninterrupted one does.
 import { fileAt } from "../../core/src/runtime/files.ts";
@@ -6,13 +6,15 @@ import { findExecutable } from "../../core/src/runtime/process.ts";
 import { afterAll, describe, expect, test } from "vitest";
 import { runEngine } from "@thenetwork/engine";
 import { DAY, HOUR, MINUTE } from "@thenetwork/core";
-import type { RunRecord } from "@thenetwork/core";
-import { computeMetrics, PolicyPersonaAgent, World, type InboundMessage, type NetworkContext, type NetworkUnderTest } from "@thenetwork/sim";
+import type { InboundMessage, NetworkContext, NetworkUnderTest, RunRecord } from "@thenetwork/core";
+import { PolicyPersonaAgent } from "../../sim/src/agent/policy.ts";
+import { computeMetrics } from "../../sim/src/judge/metrics.ts";
+import { World } from "../../sim/src/world.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { existsSync } from "node:fs";
 import { DATA_DIR } from "../../sim/synthetic/common.ts";
 import { DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
-import { friendFactory, nycPersonas } from "../harness/index.ts";
+import { friendFactory, nycPersonas } from "../../sim/harness/index.ts";
 import { ConsentNetwork, consoleRows, MemoryStore, NETWORK_STATE_VERSION, PgStore, runStored, runTick, type NetworkOptions, type NetworkState, type NetworkStore } from "../src/index.ts";
 import { Mini, type Spec } from "./mini.ts";
 import { holdEveryItem, simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";

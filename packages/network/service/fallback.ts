@@ -20,8 +20,8 @@ import {
   type ExternalRecommendation,
   type MemberId,
 } from "@thenetwork/core";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { devShortcutsAllowed, isProduction, platformEnv } from "../../platform/src/env.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { devShortcutsAllowed, isProduction, platformEnv } from "@thenetwork/platform/env";
 import {
   CompositeExternalRecProvider,
   createCareerExternalProviders,
@@ -34,7 +34,7 @@ import {
   SimulatedExternalProvider,
   SinglesCuratedEventsProvider,
   type ExternalRecProvider,
-} from "../../platform/src/external-recs/index.ts";
+} from "@thenetwork/platform/external-recs";
 
 export class SimulatedExternalProviderForbiddenError extends Error {
   constructor(message: string) {

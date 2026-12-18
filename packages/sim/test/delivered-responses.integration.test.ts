@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { DAY, type RunRecord } from "@thenetwork/core";
-import { ConsentNetwork } from "../../network/src/network.ts";
+import { ConsentNetwork } from "@thenetwork/network/network";
 import { simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
 import { PolicyPersonaAgent } from "../src/agent/policy.ts";
 import type { AgentReply, PersonaAgent } from "../src/agent/types.ts";

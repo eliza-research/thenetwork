@@ -112,6 +112,11 @@ pnpm run test:integration
 pnpm run test:e2e
 ```
 
+[CI](.github/workflows/ci.yml) runs on non-draft pull requests into `develop`
+or `main` and on pushes to `develop`. It skips documentation-only changes.
+It checks types, UI lint, the site builds, the worker, signed proxy requests
+and the Eliza contract. Run the full validation suite locally.
+
 The simulator runs offline and calls no model. The integration and e2e suites
 use real Postgres and HTTP. [CONTRIBUTING.md](CONTRIBUTING.md#6-the-validation-layer)
 lists the checks and test requirements.
@@ -142,8 +147,9 @@ pnpm run deploy:plan   # show the changes; read-only
 pnpm run deploy        # apply the changes
 ```
 
-Production sites deploy from the `main` release branch through a reviewed
-GitHub environment.
+Each push to `main` starts a [site deployment](.github/workflows/deploy-sites.yml).
+After production approval, the workflow builds all four sites, checks the worker
+offline, and publishes only if the commit is still the head of `main`.
 
 Build both Railway images from the repository root. In each service, set
 the config file path to [`/apps/backend/railway.toml`](apps/backend/railway.toml)
@@ -171,18 +177,19 @@ guaranteed or held in escrow.
 | Path | What it is |
 |---|---|
 | `packages/core` | Shared contract: domain types, `Clock`, seeded RNG, the age policy (`policy.ts`), the outbound leak guard (`guard.ts`), the reply and opt-out parsers (`replies.ts`), the run-log schema, and the LLM clients (`llm.ts`) |
+| `packages/db` | Local PostgreSQL setup, the migration runner, SQL migrations and isolated test database helpers |
 | `packages/engine` | The matching and opportunity engine (PRD 33) with one pack per app: filters, retrieval, generators, scoring, LLM judge passes, group composer, fairness, attention budget ([README](packages/engine/README.md)) |
 | `apps/site` | React source for the brand-specific public sites. |
 | `packages/design-system` | Shared type scales, spacing, themes, and per-brand colors. |
 | `packages/ui` | Shared application, connector, and console components and stories. |
-| `packages/network` | The ConsentNetwork: a recorded approval (the review judge, or staff for a held item) before any member contact, consent-first probes, request fulfilment, safety and trust, the leak guard on every send, Postgres state. `service/` is the production service. `harness/` holds its simulations ([service README](packages/network/service/README.md)) |
+| `packages/network` | The ConsentNetwork: a recorded approval (the review judge, or staff for a held item) before any member contact, consent-first probes, request fulfilment, safety and trust, the leak guard on every send, Postgres state. `service/` is the production service. `packages/sim/harness/` holds its simulations ([service README](packages/network/service/README.md)) |
 | `packages/sim` | The simulator: personas with hidden truth, the oracle, persona agents, the per-app worlds (`src/apps`) and the judge ([README](packages/sim/README.md)) |
 | `packages/blooio` | The Blooio iMessage and SMS channel and its outbound queue ([README](packages/blooio/README.md)) |
 | `packages/notify` | The single inbox and the delivery scheduler ([README](packages/notify/README.md)) |
 | `packages/platform` | The shared backend for the four apps: people, phones, memberships, consent, blocks, login and the public API ([README](packages/platform/README.md)) |
 | `packages/mcp` | The remote MCP server and its OAuth for agent-first sign-up ([README](packages/mcp/README.md)) |
-| `apps/observatory` | The admin console, the simulator visualizer, the dev Postgres and the migrations ([README](apps/observatory/README.md)) |
-| `packages/eliza-harness` | Builds and links the pinned Eliza v4 checkout from `eliza.lock.json` into `.eliza` |
+| `apps/observatory` | The admin console and simulator visualizer ([README](apps/observatory/README.md)) |
+| `packages/scripts/eliza` | Builds and links the pinned Eliza v4 checkout from `eliza.lock.json` into `.eliza` |
 | `packages/core/src/svc` | Signed wire contract and HMAC signing for the Eliza seam. Checked against the pinned Eliza v4 `@elizaos/plugin-network` by `pnpm run check:mirror` |
 | `apps/ntwrk.party`, `apps/slop.date`, `apps/peon.biz`, `apps/friends.help` | Domain skills, static files, Pages settings and build output. Each app uses the [shared site builder](apps/site/README.md). |
 | `apps/backend`, `apps/backup` | Service entry points, images, Railway settings and service tests ([deployment guide](#deployment)). |
@@ -190,7 +197,7 @@ guaranteed or held in escrow.
 | `packages/claude-plugin`, `packages/openai-plugin` | [Agent plugins](apps/site/PLUGINS.md) built from the same four skills. Run `pnpm run plugins:check` to check the snapshots. |
 | [`packages/mock-services`](packages/mock-services/README.md) | Shared provider setup, service manifest, browser agents and integration tests. |
 | `packages/test` | Shared drivers, fixtures, live tests and cross-service end-to-end and QA suites. |
-| `packages/scripts` | CI planning, sharding, type checking and spec commands. |
+| `packages/scripts` | Type checking, simulation cache keys and spec commands. |
 | `packages/sim/evals`, `packages/sim/synthetic` | Evaluation corpora, runners and [synthetic members](packages/sim/synthetic/README.md). |
 
 The member conversation runs in Eliza v4, upstream in `elizaOS/eliza`
@@ -207,6 +214,10 @@ parity. The remaining turn, signal, and delivery routes (`/internal/turn`,
 until ported upstream.
 
 </details>
+
+Earlier reports cited in the source are in the [documentation archive](https://github.com/eliza-research/thenetwork/tree/ce1d66ed10e10aef31ddcea2d1fe2c963f51b9b0/docs).
+Use the [product specification](spec/product/README.md) for current rules and
+[deployment instructions](#deployment) for current service paths.
 
 ## Built on Vibestack
 

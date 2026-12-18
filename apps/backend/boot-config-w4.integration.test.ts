@@ -35,7 +35,7 @@ async function run(entry: string[], extra: Record<string, string | undefined>, m
 
 // spec/bootPolicy.md, "Story: Start the service with its declared configuration"
 test("the staging backend rejects blank Twilio credentials before database setup", async () => {
-  const result = await run(["deploy/backend/server.ts"], {
+  const result = await run(["apps/backend/server.ts"], {
     ...PRODUCTION, PLATFORM_ENV: "staging", TWILIO_ACCOUNT_SID: " ", TWILIO_AUTH_TOKEN: "\t", TWILIO_VERIFY_SERVICE_SID: "  ",
     DATABASE_URL: "postgres://svc@127.0.0.1:1/x", MIGRATE_ON_BOOT: "0", LEAK_LABEL_KEY: "l".repeat(40),
     NETWORK_PUBLIC_EVENTS_DATABASE_URL: "postgres://events@127.0.0.1:1/x",
@@ -77,6 +77,21 @@ describe.skipIf(!pgAvailable)("boot gates of the process entries", () => {
     const superuser = await run(["packages/network/service/main.ts", "--once", "--dry-run"], { ...PRODUCTION, DATABASE_URL: url });
     expect(superuser.code).toBe(1);
     expect(superuser.logs).toMatch(/refusing to start.*superuser/);
+  }, 120_000);
+
+  test("main.ts refuses an ambiguous app and city before it starts a second runtime for the same city", async () => {
+    const url = await migratedDb("bootw4_networkid");
+    urls.push(url);
+    const sql = new SQL({ url, max: 1 });
+    try {
+      // The registry checks the concatenation, but a colon in a city would split differently at boot and on save.
+      await sql`insert into platform.cities (id, name, tz) values ('nyc:extra', 'Test city', 'America/New_York')`;
+      await sql`insert into platform.networks (id, app_id, city) values ('love:nyc:extra', 'love', 'nyc:extra')`;
+      const result = await run(["packages/network/service/main.ts", "--once", "--dry-run"], { PLATFORM_ENV: "dev", DATABASE_URL: url });
+      expect(result.code).toBe(1);
+      expect(result.logs).toContain('Invalid network id "love:nyc:extra"');
+      expect(await sql`select id from network.network_state where id = 'love:nyc:extra'`).toHaveLength(0);
+    } finally { await sql.close(); }
   }, 120_000);
 
   test("W3-458: main.ts takes DATABASE_URL when NETWORK_DATABASE_URL is empty, as the gate does", async () => {

@@ -2,7 +2,7 @@ import {
   APP_TO_DOMAIN, DOMAIN_IDS, DOMAIN_LABELS, DOMAIN_TO_APP, isCareerDomain, isLoveDomain, isDomainId, isFriendshipDomain, toDomainId,
   type DomainId,
 } from "@thenetwork/core";
-import { APP_IDS, APPS, isAppId, type AppId } from "../../../packages/platform/src/apps.ts";
+import { APP_IDS, APPS, DEFAULT_SLA_HOURS, isAppId, type AppId } from "@thenetwork/platform/apps";
 import { REVIEW_REASONS, type ReviewReason } from "./types.ts";
 
 export {
@@ -16,11 +16,7 @@ export function inferDomain(input: { app?: string; category?: string; generator?
   return "friendship";
 }
 
-export function domainAppsFor(domain: DomainId): readonly AppId[] {
-  if (domain === "love") return ["love"];
-  if (domain === "career") return ["career"];
-  return ["friendship", "ntwrk"];
-}
+export { domainAppsFor, DEFAULT_SLA_HOURS } from "@thenetwork/platform/apps";
 
 /** A role grant's app: one app, or every app ("*"). */
 export type AppScope = AppId | "*";
@@ -70,7 +66,6 @@ export function toNetworkReason(app: AppId, code: string, note?: string): { reas
  * love introduction goes stale fast), career 24 h (hiring reviewers check a role), the others 12 h.
  * OBSERVATORY_REVIEW_SLA_HOURS="love:6,career:24" overrides them.
  */
-export const DEFAULT_SLA_HOURS: Record<AppId, number> = Object.fromEntries(APP_IDS.map(a => [a, a === "love" ? 6 : a === "career" ? 24 : 12])) as Record<AppId, number>;
 export function slaHours(spec = process.env.OBSERVATORY_REVIEW_SLA_HOURS): Record<AppId, number> {
   const out = { ...DEFAULT_SLA_HOURS };
   for (const part of (spec ?? "").split(",").map(x => x.trim()).filter(Boolean)) {

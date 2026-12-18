@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { HOUR, type NetworkContext, type NetworkUnderTest } from "@thenetwork/core";
-import { nycPersonas } from "../../network/harness/experiment.ts";
+import { nycPersonas } from "../harness/experiment.ts";
 import type { PersonaAgent } from "../src/agent/types.ts";
 import { World } from "../src/world.ts";
 

@@ -30,8 +30,8 @@ import {
   type VenuePriceTier,
   type VenueRecord,
 } from "@thenetwork/core";
-import { ConsentNetwork, type ExternalVenueProvider, type NetworkOptions } from "../../network/src/index.ts";
-import { SimulatedVenueProvider as PlatformSimulatedVenueProvider } from "../../platform/src/venue-provider.ts";
+import { ConsentNetwork, type ExternalVenueProvider, type NetworkOptions } from "@thenetwork/network";
+import { SimulatedVenueProvider as PlatformSimulatedVenueProvider } from "@thenetwork/platform/venue-provider";
 import { FIRST_NAMES, LAST_NAMES } from "./taxonomy.ts";
 
 export const FIVE_CITY_EPOCH = Date.UTC(2026, 10, 26, 12, 0, 0);

@@ -1,4 +1,4 @@
-// ConsentNetwork: a production-shaped Network for New York (docs/network.md). It replaces the
+// ConsentNetwork: a production-shaped Network for New York (packages/network/service/README.md). It replaces the
 // StubNetwork in the simulator and is written to run unchanged behind the real channel later.
 //
 // What it does differently from the stub:
@@ -36,36 +36,36 @@ import {
   type AskRecord, type EmptyStateRemedy, type EmptyStateRemedyOptions, type EngineAsk, type EngineConfigInput, type EngineDeps, type EngineInput, type EngineProposal, type FeedbackRecord, type InteractionRecord, type MatchingRunLog,
   type AppPack, type PlansConfig, type PlansConfigInput, type SpendComfortTier, World as EngineWorld, DEFAULT_FRIENDSHIP_POLICY, planFriendshipWeek,
 } from "@thenetwork/engine";
-import { appKeys, brandFor } from "../../core/src/generated/brandIdentity.ts";
-import { mayClearMaturedSignupMinor } from "../../core/src/generated/memberAge.ts";
-import { canRecordCrewAnswer, crewHandoffDue, crewMemberWindowAvailable, crewOfferReplyCurrent, crewOfferWindowMs, crewSessionVenueAllowed, initial as initialCrewOffer, step as stepCrewOffer, type CrewOfferState } from "../../core/src/generated/crewOffer.ts";
-import { friendshipRepeatAttendanceAllowed, friendshipRepeatBookingProofCurrent, friendshipRepeatHostIndex, friendshipRepeatRosterCurrent, friendshipRepeatSourceAllowed } from "../../core/src/generated/friendshipWeek.ts";
+import { appKeys, brandFor } from "@thenetwork/core/rules/brandIdentity";
+import { mayClearMaturedSignupMinor } from "@thenetwork/core/rules/memberAge";
+import { canRecordCrewAnswer, crewHandoffDue, crewMemberWindowAvailable, crewOfferReplyCurrent, crewOfferWindowMs, crewSessionVenueAllowed, initial as initialCrewOffer, step as stepCrewOffer, type CrewOfferState } from "@thenetwork/core/rules/crewOffer";
+import { friendshipRepeatAttendanceAllowed, friendshipRepeatBookingProofCurrent, friendshipRepeatHostIndex, friendshipRepeatRosterCurrent, friendshipRepeatSourceAllowed } from "@thenetwork/core/rules/friendshipWeek";
 import {
   immediateRequestSearchAllowed, initial as initialMemberRequest, learnDuringRequestIntake, memberRequestWithdrawable,
   primeMemberRequest, requestDesireWithdrawn, requesterHearsOpportunityClose, requestInReuseWindow, sameStandingRequest, scheduledRequestRetryReady,
   step as stepMemberRequest, waitingMemberRequest, withdrawnRequestKeepsOpportunity, type MemberRequestFlow,
-} from "../../core/src/generated/memberRequest.ts";
+} from "@thenetwork/core/rules/memberRequest";
 import {
   defaultMemberInviteCapacity, memberInviteBurst, memberInviteCanAttribute, memberInviteCanIssue, memberInviteConfirmationReady,
   memberInviteDraftCurrent, memberInviteEvidenceValid, memberInviteHeldLinkReleased, memberInviteLinkCanBeShared, memberInviteNeedsReview, memberInviteSourceCurrent,
   memberInviteUsesAllowance, memberInviteVouchWeak, memberInviteWithinBurstWindow, memberInviteWithinWindow, memberMayRequestInvite,
-} from "../../core/src/generated/memberInvitation.ts";
+} from "@thenetwork/core/rules/memberInvitation";
 import {
   attendanceBookingReceived, availabilityHistoryLimit, checkInReading, checkInSafetyAnswer, checkInSafetyAnswerApplies, checkInSafetyAnswerCurrent, checkInSafetyStep, chooseCheckIn, confirmationChanges, releaseBookingReply, reportedAbsenceIdentifiesMember, confirmationWindowHours as OPT_OUT_HOURS, countAttendance, counterpartConfirmsAttendance, friendshipPlanAttendanceAvailability, meetingFeedbackPrefix,
   deliveredInvitee, feedbackDelayHours, feedbackHistorySeat, initial as initialMeetingSettlement, organizerCanVerify, requestAttendanceSatisfied,
   dayBeforeReminderDue, dayBeforeReminderWindow, dayOfCheckInAnswerCurrent, dayOfCheckInDue, dayOfCheckInWindow, dayOfReplyAccepted, nearMeetingReminderLeadMs, nearMeetingReminderWindow,
   meetingFeedbackCandidate, meetingFeedbackCanSettle, meetingFeedbackReplyAllowed, meetingFeedbackWindow, pairedFeedbackAbsence, restoreAttendance,
   settlementDelayDays, silentConfirmationDue, step as stepMeetingSettlement, type AttendanceMark,
-} from "../../core/src/generated/meetingSettlement.ts";
-import { numberAsk, relayThreadOpen } from "../../core/src/generated/relayDecision.ts";
-import { lateArrivalBookingCurrent, lateArrivalBookingReceiptCurrent, lateArrivalMayDispatch, lateArrivalMayReport, lateArrivalReportTimeCurrent, lateArrivalText } from "../../core/src/generated/groupLateArrival.ts";
+} from "@thenetwork/core/rules/meetingSettlement";
+import { numberAsk, relayThreadOpen } from "@thenetwork/core/rules/relayDecision";
+import { lateArrivalBookingCurrent, lateArrivalBookingReceiptCurrent, lateArrivalMayDispatch, lateArrivalMayReport, lateArrivalReportTimeCurrent, lateArrivalText } from "@thenetwork/core/rules/groupLateArrival";
 import { isLateArrivalAdmitted, isLateArrivalPairBooking, isLateArrivalReport, lateArrivalDeliveryId, type LateArrivalDelivery } from "./group-late-arrival.ts";
 import { calendarPreferenceCommand, readCalendarFreeBusy, type CalendarFreeBusyAuthority } from "../../core/src/calendar-free-busy.ts";
-import { calendarPreferenceMayApply, calendarSchedulingPurpose } from "../../core/src/generated/calendarFreeBusy.ts";
-import { bookedCancellationAllowed, bookedCancellationPrefix, bookedDropNoticeAllowed, bookedDropNoticePrefix, closedOpportunityRowStale, peerContactTypes } from "../../core/src/generated/outboundAdmission.ts";
-import { loveFirstIntroductionAt, lovePairContactAllowed } from "../../core/src/generated/loveRadius.ts";
-import { bookReplacementPlan, canTryGroupReplacement, mayOfferReviewedAlternate, recoveryPlanCanProceed, replacementAnswerAllowed, viableReplacementSlot } from "../../core/src/generated/bookedGroupReplacement.ts";
-import { bookingNoticeRosterCurrent, rescheduleAnswerAfterReceipt, rescheduleBookingSelected, rescheduleDeadline, rescheduleDraftCurrent, rescheduleTimeEligible, rescheduleVote } from "../../core/src/generated/meetingReschedule.ts";
+import { calendarPreferenceMayApply, calendarSchedulingPurpose } from "@thenetwork/core/rules/calendarFreeBusy";
+import { bookedCancellationAllowed, bookedCancellationPrefix, bookedDropNoticeAllowed, bookedDropNoticePrefix, closedOpportunityRowStale, peerContactTypes } from "@thenetwork/core/rules/outboundAdmission";
+import { loveFirstIntroductionAt, lovePairContactAllowed } from "@thenetwork/core/rules/loveRadius";
+import { bookReplacementPlan, canTryGroupReplacement, mayOfferReviewedAlternate, recoveryPlanCanProceed, replacementAnswerAllowed, viableReplacementSlot } from "@thenetwork/core/rules/bookedGroupReplacement";
+import { bookingNoticeRosterCurrent, rescheduleAnswerAfterReceipt, rescheduleBookingSelected, rescheduleDeadline, rescheduleDraftCurrent, rescheduleTimeEligible, rescheduleVote } from "@thenetwork/core/rules/meetingReschedule";
 import {
   describeBookingStart, localBookingStart, parseNamedRescheduleRequest, parseNaturalReschedule, parseRescheduleCommand, rescheduleMemberRef, rescheduleNoticeCurrent, rescheduleOfferKey,
   rescheduleUpdateKey, RESCHEDULE_QUEUE_PREFIX, venueSwapUpdateKey, bookedUpdateKey, sameRescheduleRoster, type RescheduleCommand, type RescheduleDraft,
@@ -73,40 +73,40 @@ import {
 import {
   bookedGroupCanContinue, bookedReplyCurrent, closesForBlock, closesForMinor, initial as initialOpportunity, minorCloseTellsAcceptor, recurrenceAllowed, releasesOnRequesterClose, releasesPartialAcceptance, step as stepOpportunity,
   acceptedProbeCanWithdraw, acceptedProbeTimeRefusalAllowed, acceptedProbeWithdrawalAllowed, bookedReplyDeclines, unlinkedCancellation, upcomingCancellationEligible, type OpportunityLifecycle, type OpportunityPhase,
-} from "../../core/src/generated/opportunityLifecycle.ts";
-import { queueRepeat, recentRepeatSource, recordsRepeatConsent } from "../../core/src/generated/repeatEncounter.ts";
-import { gatheringRepeatMayAnswer, gatheringRepeatMayBook, gatheringRepeatMayStage, gatheringRepeatOppPrefix, gatheringRepeatSourceMatches } from "../../core/src/generated/gatheringRepeat.ts";
-import { gatheringPriorityIsolated, gatheringPriorityNewcomer } from "../../core/src/generated/monthlyGatheringRsvp.ts";
-import type { GatheringNoticeKind } from "../../core/src/generated/monthlyGatheringNotices.ts";
-import { boundedHelpRoute, openHomeHelpCase } from "../../core/src/generated/boundedHelp.ts";
+} from "@thenetwork/core/rules/opportunityLifecycle";
+import { queueRepeat, recentRepeatSource, recordsRepeatConsent } from "@thenetwork/core/rules/repeatEncounter";
+import { gatheringRepeatMayAnswer, gatheringRepeatMayBook, gatheringRepeatMayStage, gatheringRepeatOppPrefix, gatheringRepeatSourceMatches } from "@thenetwork/core/rules/gatheringRepeat";
+import { gatheringPriorityIsolated, gatheringPriorityNewcomer } from "@thenetwork/core/rules/monthlyGatheringRsvp";
+import type { GatheringNoticeKind } from "@thenetwork/core/rules/monthlyGatheringNotices";
+import { boundedHelpRoute, openHomeHelpCase } from "@thenetwork/core/rules/boundedHelp";
 import { asksChildCare, isHomeEntry, riskTerms } from "../../engine/src/filters.ts";
-import { bookedNeedsSyntheticAcceptance, bookedOccupies, bookedRecordOccupies, closeUnbookedItems, careerAcceptedHistoryAt, careerFeedbackRetainsAcceptance } from "../../core/src/generated/careerCapacity.ts";
-import { gigSlotsAllowed, gigSlotsMax, gigSlotsMin } from "../../core/src/generated/careerGig.ts";
-import { hireAnswerAllowed, hireClosedProbeReply, hireContactAllowed, hireProbeWasDeclined, managerQuestionDeadline, managerQuestionMayOpen } from "../../core/src/generated/careerHireDispatch.ts";
-import { initial as initialPlanDispatch, pendingPlanInviteDecision, planInvitationOpen, planProbeReplyCurrent, planTurnDue, step as stepPlanDispatch } from "../../core/src/generated/planDispatch.ts";
-import { clarifiedProbeTimeReading, lateProbeRoute, probeClarificationMayAsk, probeNeedsExplicitTimeChoice, weakProbeAcknowledgementAllowed } from "../../core/src/generated/probeReply.ts";
-import { engineQuestionDeliveryPrefix, queuedEngineQuestionAllowed } from "../../core/src/generated/engineAsks.ts";
-import { isPlanAlternate, weeklyCheckinEvidence, weeklyCheckinEvidenceMs } from "../../core/src/generated/planFormation.ts";
-import { poolEligible } from "../../core/src/generated/groupFormation.ts";
-import { currentFriendPlanSeatFits, friendshipPartnerPlanFits, planBookingConsented } from "../../core/src/generated/planDecision.ts";
+import { bookedNeedsSyntheticAcceptance, bookedOccupies, bookedRecordOccupies, closeUnbookedItems, careerAcceptedHistoryAt, careerFeedbackRetainsAcceptance } from "@thenetwork/core/rules/careerCapacity";
+import { gigSlotsAllowed, gigSlotsMax, gigSlotsMin } from "@thenetwork/core/rules/careerGig";
+import { hireAnswerAllowed, hireClosedProbeReply, hireContactAllowed, hireProbeWasDeclined, managerQuestionDeadline, managerQuestionMayOpen } from "@thenetwork/core/rules/careerHireDispatch";
+import { initial as initialPlanDispatch, pendingPlanInviteDecision, planInvitationOpen, planProbeReplyCurrent, planTurnDue, step as stepPlanDispatch } from "@thenetwork/core/rules/planDispatch";
+import { clarifiedProbeTimeReading, lateProbeRoute, probeClarificationMayAsk, probeNeedsExplicitTimeChoice, weakProbeAcknowledgementAllowed } from "@thenetwork/core/rules/probeReply";
+import { engineQuestionDeliveryPrefix, queuedEngineQuestionAllowed } from "@thenetwork/core/rules/engineAsks";
+import { isPlanAlternate, weeklyCheckinEvidence, weeklyCheckinEvidenceMs } from "@thenetwork/core/rules/planFormation";
+import { poolEligible } from "@thenetwork/core/rules/groupFormation";
+import { currentFriendPlanSeatFits, friendshipPartnerPlanFits, planBookingConsented } from "@thenetwork/core/rules/planDecision";
 import {
   alternateAllowed, canRecordReply, groupMayRemainWithoutAlternate, mayTryAlternate, mayUsePriorIntent, needsOtherTimes,
   needsProbeSend, probeAvailability, probeExpired, probeExpiryDeadline, probeIsInvite, probeQuestionHoldUntil, probeResponseMs,
   agreedToRoster, canRecordProbeSent, groupBackfillKeepsYeses, initial as initialProbe, partnerPlanBackfill, probeTiming, queuedProbeCurrent, reviewProbePreviewCurrent, questionHoldMs, replacementJudged, replacementRoute, shouldLookForOtherTimes, loveProbeReplyCurrent, step as stepProbe, turnReached, type ParticipantProbe,
-} from "../../core/src/generated/probeDispatch.ts";
-import { reviewLate, reviewRevisionCurrent } from "../../core/src/generated/reviewDeadline.ts";
-import { reviewPlanPreviewCurrent } from "../../core/src/generated/staffReview.ts";
-import { recipientRefusalReason, recipientTimingAllowed, recipientVerdict } from "../../core/src/generated/recipientEligibility.ts";
-import { initialInviteBudgetSpent, initialInviteInBudgetWindow, inviteJoinNoticeConflictsWithRole, inviteJoinNoticeCurrent, inviteJoinNoticeLifetimeMs, inviteJoinNoticeMayRideReply, reengagementDeliveryPrefix, reengagementMayStage, unansweredInviteCountAfterInbound, unansweredInviteCounts, unansweredInvitePause } from "../../core/src/generated/outreachPolicy.ts";
+} from "@thenetwork/core/rules/probeDispatch";
+import { reviewLate, reviewRevisionCurrent } from "@thenetwork/core/rules/reviewDeadline";
+import { reviewPlanPreviewCurrent } from "@thenetwork/core/rules/staffReview";
+import { recipientRefusalReason, recipientTimingAllowed, recipientVerdict } from "@thenetwork/core/rules/recipientEligibility";
+import { initialInviteBudgetSpent, initialInviteInBudgetWindow, inviteJoinNoticeConflictsWithRole, inviteJoinNoticeCurrent, inviteJoinNoticeLifetimeMs, inviteJoinNoticeMayRideReply, reengagementDeliveryPrefix, reengagementMayStage, unansweredInviteCountAfterInbound, unansweredInviteCounts, unansweredInvitePause } from "@thenetwork/core/rules/outreachPolicy";
 import {
   interruptionAnswerMs, interruptionAskUntilMs, interruptionFeedbackAskDue, interruptionFeedbackCurrent, interruptionFeedbackReply, interruptionFeedbackSample,
   interruptionFeedbackUsesFollowupSlot,
-} from "../../core/src/generated/interruptionFeedback.ts";
+} from "@thenetwork/core/rules/interruptionFeedback";
 import { interruptionFeedbackAnswer, interruptionFeedbackCode, interruptionFeedbackKey, interruptionSampleBucket, type InterruptionSurvey } from "./interruption-feedback.ts";
-import { emptyIntentFollowupReady, emptyIntentFollowupReasonAllowed } from "../../core/src/generated/emptyIntentFollowup.ts";
-import { canSaveCofounderIntent, cofounderIntentDetails, cofounderIntentObjective } from "../../core/src/generated/cofounderIntent.ts";
-import { cofounderBoundIntentCurrent, cofounderDeliveryAllowed, cofounderIntentEligible, cofounderPairCurrent } from "../../core/src/generated/cofounderDispatch.ts";
-import { closedPublicEventIsUnsent, publicBookedEventLinkAllowed, publicEventMemberAllowsMatch, publicEventRevisionMatches } from "../../core/src/generated/publicEventCatalog.ts";
+import { emptyIntentFollowupReady, emptyIntentFollowupReasonAllowed } from "@thenetwork/core/rules/emptyIntentFollowup";
+import { canSaveCofounderIntent, cofounderIntentDetails, cofounderIntentObjective } from "@thenetwork/core/rules/cofounderIntent";
+import { cofounderBoundIntentCurrent, cofounderDeliveryAllowed, cofounderIntentEligible, cofounderPairCurrent } from "@thenetwork/core/rules/cofounderDispatch";
+import { closedPublicEventIsUnsent, publicBookedEventLinkAllowed, publicEventMemberAllowsMatch, publicEventRevisionMatches } from "@thenetwork/core/rules/publicEventCatalog";
 import { approvedVenueBookingLink, bookingNoticeKey, bookingNoticeRevision, venueBookingLink, venueBookingNoticeBase, venueBookingNoticeKey } from "./venue-booking-link.ts";
 import { chooseFriendshipPlanWindow, friendshipPlanOfferedWindows, friendshipPlanProbeDeliveryKey, friendshipPlanTimeOptions, parseFriendshipPlanTimeReply, validFriendshipPlanTimeWindows } from "./friendship-plan-time-choice.ts";
 import { listedEventMinimumAge } from "../../core/src/public-event-age.ts";
@@ -114,40 +114,40 @@ import { publicEventRevision } from "./public-event-revision.ts";
 import {
   cachedStandingIntentsCurrent, canQueueEngineOpportunity, knownWantCategory, learnedIntentDays, learnedIntentMayProject,
   standingIntentBlocksLearnedCopy, standingIntentFacetEvidence, standingIntentRecheckDue, standingPresencePhase, standingRenewalAskDue, renewalAskDays, renewalRetryMs,
-} from "../../core/src/generated/standingIntent.ts";
+} from "@thenetwork/core/rules/standingIntent";
 import {
   effectiveStandingControl, initial as initialIntentManagement, intentManagementAllowed, recentCloseDays, refusedCommandPasses,
   retireIntentSearch, retireStandingOpportunity, sameStandingWant, standingAddRoute, standingChangeOutcome, standingCloseConfirmed,
   standingListNumberCurrent, standingReplyApplies, step as stepIntentManagement, writesStandingIntentRow,
   type IntentCommandPhase, type IntentControl, type StandingPendingKind as StandingPendingPhase, type StandingSource,
-} from "../../core/src/generated/standingIntentManagement.ts";
+} from "@thenetwork/core/rules/standingIntentManagement";
 import { standingIntentDeadline, standingIntentLive, standingIntentPhaseAt } from "../../core/src/standing-intent.ts";
-import { standingMayRetain } from "../../core/src/generated/memberStanding.ts";
+import { standingMayRetain } from "@thenetwork/core/rules/memberStanding";
 import { laneCategory } from "@thenetwork/engine/src/match/profile.ts";
 import { standingKey } from "@thenetwork/engine/src/match/standing.ts";
 import type { Format, MemberStandingRow } from "@thenetwork/engine/src/types.ts";
-import { presenceWindowCovers, presenceWindowsOverlap, presenceWindowValid } from "../../core/src/generated/travelPresence.ts";
+import { presenceWindowCovers, presenceWindowsOverlap, presenceWindowValid } from "@thenetwork/core/rules/travelPresence";
 import { temporaryPresenceWindow } from "../../core/src/travel-presence.ts";
 import {
   archivedReportHoldAllowed, carryReportOnAppLeave, caseCloseResult, emergencyCheckInReport, holdAuthority, holdLiftResult, holdSubjectKnown,
   immediateDangerReply, initial as initialCase, minorClearResult, pairBlockCancellationGoesTo, pairOpportunityClosesOnBlock, personMinorSignalOpen, reportAfterDecision,
   reportClarificationTimeCurrent, reportRestrictsMatching, safetyQuestionAcceptsName, safetyQuestionAppliesTarget, safetyQuestionExclusion, safetyQuestionIsCurrent, safetyQuestionResolves, safetyQuestionUsesSoleOffer, safetyReplyAfterExclusion,
   step as stepSafetyCase, teenDoubtClearResult, type CasePhase, type ReportPhase, type StaffActionResult,
-} from "../../core/src/generated/safetyCase.ts";
+} from "@thenetwork/core/rules/safetyCase";
 import {
   friendshipVerifyPasses, groupAgeAllowed, minorSignalOpens, rosterHasMinor, teenFriendCandidate, teenFriendRole, teenIntroShape, teenPartnerAge, teenPlaceAllowed, teenReady, teenRosterMaximum,
   teenPairReservationBlocks, teenRosterSizeAllowed, teenTextRelayTurnOpens, type AgeSide,
-} from "../../core/src/generated/friendIntroAge.ts";
-import { laneOffered, teenFriendApp, teenFriendCategory, teenFriendLane, teenGenerator, teenGroupPlanApp, type MatchLane } from "../../core/src/generated/matchLane.ts";
-import { ageOnDay } from "../../core/src/generated/memberAge.ts";
+} from "@thenetwork/core/rules/friendIntroAge";
+import { laneOffered, teenFriendApp, teenFriendCategory, teenFriendLane, teenGenerator, teenGroupPlanApp, type MatchLane } from "@thenetwork/core/rules/matchLane";
+import { ageOnDay } from "@thenetwork/core/rules/memberAge";
 import {
   teenFacetAllowed, teenIntroSwitchAllowed, teenIntrosStoredOn, teenItemContinues, teenMeetingAllowed, teenMeetingMs, teenNearbyWindowMs, teenOpenItemHorizonMs,
-} from "../../core/src/generated/teenIntroSwitch.ts";
+} from "@thenetwork/core/rules/teenIntroSwitch";
 import {
   canCloseReview, canExpireReview, canHoldUnjudged, canRecordJudgment, canStaffDecide, canStaffReroll, canStopApproved, closeReview,
   contactApproved, expireReview, flaggedPairActive, holdUnjudged, judgeCallDecision, recordJudgment as judgmentStep, reviewRubric, staffDecide,
   staffReroll, stopApproved as stopApprovedStep, verdictAtRecord, type Approver, type AutomatedReview,
-} from "../../core/src/generated/automatedReview.ts";
+} from "@thenetwork/core/rules/automatedReview";
 import {
   packetSuspect, REVIEW_JUDGE_REVIEWER, SIM_REVIEW_JUDGE, uncalledJudgment, VERDICT_NAME, VERDICT_OF_NAME,
   REVEAL_GOING_PLACEHOLDER, type CodeCheck, type InlineReviewJudge, type JudgeReasonCode, type JudgeVerdictName, type ReviewJudgment, type ReviewPacket,
@@ -156,13 +156,13 @@ import {
 import { earliestDayKeyOf, latestDayKeyOf } from "../../core/src/birth-date.ts";
 import { directWithdrawalPhrase, HELP_TEXT, STOP_CONFIRMATION, type InboundMessage, type NetworkContext, type NetworkUnderTest, type SimMeta } from "@thenetwork/core";
 import { sha256, stableStringify } from "@thenetwork/engine/src/hash.ts";
-import { bookingWithdrawalAcknowledgmentAllowed } from "../../core/src/generated/replyDuplication.ts";
-import { recommendationLocation } from "../../core/src/generated/plansLocation.ts";
-import { currentPairAllowed } from "../../core/src/generated/currentPairRestrictions.ts";
-import { draftUsesMatchingSlot, newMatchCategoryAllowed, newMatchParticipationAllowed, replacementCanTakeRole, reviewDraftWasUnsent } from "../../core/src/generated/newMatchParticipation.ts";
+import { bookingWithdrawalAcknowledgmentAllowed } from "@thenetwork/core/rules/replyDuplication";
+import { recommendationLocation } from "@thenetwork/core/rules/plansLocation";
+import { currentPairAllowed } from "@thenetwork/core/rules/currentPairRestrictions";
+import { draftUsesMatchingSlot, newMatchCategoryAllowed, newMatchParticipationAllowed, replacementCanTakeRole, reviewDraftWasUnsent } from "@thenetwork/core/rules/newMatchParticipation";
 import { allDesireById, DESIRES, INTERESTS, skillDefByTag, skillFirstPerson, SKILLS, type DesireDef } from "@thenetwork/engine/src/packs/network/vocabulary.ts";
 import { JOB_INTENT } from "@thenetwork/engine/src/packs/career/schema.ts";
-import { birthdayRecorded, minorNoticeFor, minorScopeNoticeDue, scopeNoticeTurnOpens, soloTeenApp, statedAgeNow, teenBirthDateContradicted, type MinorNotice } from "../../core/src/generated/textEnrollment.ts";
+import { birthdayRecorded, minorNoticeFor, minorScopeNoticeDue, scopeNoticeTurnOpens, soloTeenApp, statedAgeNow, teenBirthDateContradicted, type MinorNotice } from "@thenetwork/core/rules/textEnrollment";
 import { againDeclineForCounterpart, ageAnswer, agesStated, allergyRetracted, availabilityTags, bareYesNoAnswer, birthChoiceAnswer, birthDateAnswer, birthDateStated, classify, classifyStructuredTags, counterTimeChoices, explicitlyBusyThisWeek, explicitRepeatRequest, EXACT_COUNTER_DAY, extractCofounderDetails, extractProfile, extractRedLineTags, feedbackOf, redLineAdditionStated, isCompleteParticipationRefusal, isNamedProbeTime, isProbeCounterTime, NOBODY_CAME, consentOf, normText, parseProbeReply, planAgainOf, plansPlaceQuestionFor, plansPlaceQuestionForCity, probeCounterTimeDecision, publicPlanLocation, sentencesOf, statedAge, unclearBirthDateAnswer, type BirthChoice, type Classified, type CofounderDetails, type Profile, type TimeOption } from "./classify.ts";
 import { mergeConsent, type Understand, type Understood } from "./extract.ts";
 import {
@@ -173,9 +173,9 @@ import { brandOf, buildBringAFriendInviteCopy, copy, copyFor, isSpanishText, tim
 import {
   confirmBeforeCommitRequired, firstNoShowStrikes, lateCancel24hStrikes, lateCancel4hStrikes,
   repeatNoShowStrikes, reportRestrictsMatchingV2,
-} from "../../core/src/generated/qualityAndLeague.ts";
-import { APPS, type AppId, type AppInfo } from "../../platform/src/apps.ts";
-import { lowestAge } from "../../platform/src/age.ts";
+} from "@thenetwork/core/rules/qualityAndLeague";
+import { APPS, type AppId, type AppInfo } from "@thenetwork/platform/apps";
+import { lowestAge } from "@thenetwork/platform/age";
 import { allNeighborhoods, findCityNeighborhood, meetingSpot, nearbyVenues, NEIGHBORHOOD, NEIGHBORHOODS, neighborhood, travelMinutes, travelMinutesInCity, VENUES, venuesForCity, type Venue } from "./geo.ts";
 import { isPanicHaltedState, RelayDesk, withdrawsSwap, type RelayAsk, type RelayCallOptions, type RelayHost, type RelayMatch, type RelayMember, type RelayOutcome, type RelayState } from "./relay.ts";
 import { VenueManager, type ExternalVenueProvider, type VenueManagerState } from "./venue-manager.ts";
@@ -183,7 +183,7 @@ import { arrivalDigestPrefix, deferredNoShowPingKey, evaluateMeetupPhase, Meetup
 import { parseRelayRequest, type RelayRecord } from "../../engine/src/relay.ts";
 import { APPEARANCE_PREFIX, appearanceLeak } from "../../engine/src/packs/love/appearance.ts";
 import { loveFactsOf, loveStatementOf, type LoveFacts } from "../../engine/src/packs/love/profile.ts";
-import { mutuallyOpen } from "../../core/src/generated/mutualOpenness.ts";
+import { mutuallyOpen } from "@thenetwork/core/rules/mutualOpenness";
 import { allowedAt, ASK_KINDS, LANE_BUDGETS, localDateParts, NEVER_REPLY, nextAt, NY, OUTREACH, PRD_BUDGETS, SLOT_KINDS, tzForCity, type SendKind } from "./outreach.ts";
 import { activityHints, BOOKING_GAP, PLAN_VENUE_AGES, PLAN_VENUES, planLedger, planVenueAgesForCity, planVenuesForCity, statedWindows } from "./plans.ts";
 import {
@@ -195,7 +195,7 @@ export type { AgentStandingResult, StandingView } from "./standing-intents.ts";
 import type { NetworkStore } from "./store.ts";
 import { HOLD, Trust, type TrustLevel, type TrustState } from "./trust.ts";
 import { appTagFacet, type AppHooks, type AppTag, type HookOpp } from "./apphooks.ts";
-import { confirmPosting, inboundMayCommand, postingDraftCurrent } from "../../core/src/generated/postingPolicy.ts";
+import { confirmPosting, inboundMayCommand, postingDraftCurrent } from "@thenetwork/core/rules/postingPolicy";
 import { isPostingCommand, postingDetailsChanged, postingFromDraft, postingFromFacts, postingProblem, postingReplyQualified, postingRevision, postingsOf, POSTING_COPY, readPostingText, seatIdOf, seatOwnerOf, SEAT_COPY, type JobPosting, type PostingDraft } from "./jobs.ts";
 import { detectGigScam, gigCloseTarget, gigFilledTarget, gigFromFacts, GIG_COPY, gigProblem, gigRateInRange, gigSlotAnswer, isGigCommand, parseGigPosting, pickGigToClose, type GigPosting, type GigPostingDraft } from "./gigs.ts";
 import { gigRateAmount } from "@thenetwork/engine/src/packs/career/copy.ts";
@@ -3661,7 +3661,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     return { ok: true };
   }
 
-  // ------------------------------------------------------------------ reports (reports.ts; docs/admin-console.md 3.7.1)
+  // ------------------------------------------------------------------ reports (reports.ts; archived admin console guide 3.7.1)
   /**
    * A report about a member: a record with ids and a kind (never the words) and a staff case event.
    * An urgent report (harassment, unsafe, scam, minor) by someone who met them (the check-in after a
@@ -6217,7 +6217,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         }
         this.ack(m, "No problem.");
         if (o.participants.length <= 2) return this.closeNoCommonTime(o, m.id);
-        // A group goes on without this member, as after a no (docs/network.md 4.1). The times only
+        // A group goes on without this member, as after a no (archived network guide 4.1). The times only
         // they turned down are not held against the others.
         if (declinedBefore) o.declinedTimes = declinedBefore; else delete o.declinedTimes;
         o.status.set(m.id, "unavailable"); this.replaceOrClose(o, m.id);

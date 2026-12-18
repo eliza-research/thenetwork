@@ -3,9 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "prepare": "node packages/scripts/setup-vibestack.ts && node packages/eliza-harness/src/cli.ts --link && node packages/design-system/build.ts build && node --import tsx packages/mcp/src/pages/build-css.ts",
-    "eliza": "pnpm --filter @thenetwork/eliza-harness eliza",
-    "eliza:pin": "node packages/eliza-harness/src/cli.ts --pin",
+    "prepare": "node packages/scripts/setup-vibestack.ts && node packages/scripts/eliza/cli.ts --link && node packages/design-system/build.ts build && node --import tsx packages/mcp/src/pages/build-css.ts",
+    "eliza": "node packages/scripts/eliza/cli.ts",
+    "eliza:pin": "node packages/scripts/eliza/cli.ts --pin",
     "spec:setup": "node packages/scripts/setup-vibestack.ts && cd .vibestack && corepack pnpm@10.24.0 install --frozen-lockfile --ignore-scripts",
     "gen": "node packages/scripts/vibestack.ts gen",
     "check": "node packages/scripts/vibestack.ts check",
@@ -34,12 +34,12 @@
     "sim": "node --import tsx --env-file-if-exists=.env packages/sim/run.ts",
     "sim:full-app": "node --import tsx --env-file-if-exists=.env packages/sim/full-app.ts",
     "sim:full": "node --import tsx --env-file-if-exists=.env packages/sim/full.ts",
-    "clef": "node --import tsx --env-file-if-exists=.env packages/engine/clef-fit.ts",
+    "clef": "node --import tsx --env-file-if-exists=.env packages/sim/clef-fit.ts",
     "relay-eval": "node --import tsx --env-file-if-exists=.env packages/sim/evals/relay-eval.ts",
     "review-eval": "node --import tsx --env-file-if-exists=.env packages/sim/evals/review-eval.ts",
     "journey-eval": "node --import tsx --env-file-if-exists=.env packages/sim/evals/journey-eval.ts",
     "live-test": "node --import tsx --env-file-if-exists=.env packages/test/live-test/cli.ts",
-    "check:mirror": "node --import tsx --env-file-if-exists=.env packages/eliza-harness/check-contract-mirror.ts",
+    "check:mirror": "node --import tsx --env-file-if-exists=.env packages/scripts/eliza/check-contract-mirror.ts",
     "typecheck": "node packages/scripts/typecheck.ts",
     "typecheck:root": "node --max-old-space-size=4096 node_modules/typescript/bin/tsc --noEmit -p .",
     "typecheck:sites": "tsc --noEmit -p apps/site/tsconfig.tools.json",
@@ -81,10 +81,10 @@
     "@elizaos/plugin-network": "link:.eliza/packages/plugin-network",
     "@eslint-react/eslint-plugin": "catalog:",
     "@eslint/js": "catalog:",
-    "@thenetwork/eliza-harness": "workspace:*",
+    "@thenetwork/ui": "workspace:*",
     "@types/node": "26.6.6",
     "@types/ws": "8.18.2",
-    "@vibestack/thenetwork": "github:lalalune/vibestack-emulators#a80d23bfe91e683e062f49e556e1782c5a04bcae&path:/emulators/thenetwork",
+    "@vibestack/thenetwork": "github:lalalune/vibestack-emulators#3573a11f9a4d46aa1287b9b4e5f7b2829990558c&path:/emulators/thenetwork",
     "ajv": "8.20.0",
     "alchemy": "catalog:",
     "effect": "catalog:",
@@ -115,6 +115,7 @@
     }
   },
   "dependencies": {
+    "@thenetwork/core": "workspace:*",
     "tsx": "4.23.15"
   }
 }

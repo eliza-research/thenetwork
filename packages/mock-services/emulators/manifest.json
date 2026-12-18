@@ -183,10 +183,10 @@
       ],
       "files": [
         "node_modules/@vibestack/thenetwork/services/channels.ts",
-        "node_modules/@vibestack/thenetwork/corp-helpers.ts"
+        "node_modules/@vibestack/thenetwork/channel-helpers.ts"
       ],
       "status": "unverified",
-      "contractHash": "4e2daae3e5b8db7dee80b0f3a02b47a76261dadfb5a78506bf2243ae7dc94d8c",
+      "contractHash": "e5642589788f25cd00989dd935f02cb2230e080e5bcc585026bffd53217e7909",
       "notes": "Stateful multi-channel fallback messaging twin (10DLC SMS, RCS, WhatsApp Cloud API, Telegram Bot API)."
     },
     {

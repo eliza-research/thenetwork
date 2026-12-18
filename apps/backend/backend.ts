@@ -1,4 +1,4 @@
-import { backendBoot, backendBootRefused, backendWebhookServed, databaseLogin, declaredEnvironment, minimumSecretLength, photoStorageSetup, type BackendBoot } from "../../packages/core/src/generated/bootPolicy.ts";
+import { backendBoot, backendBootRefused, backendWebhookServed, declaredEnvironment, minimumSecretLength, photoStorageSetup, type BackendBoot } from "../../packages/core/src/generated/bootPolicy.ts";
 import { configuredChannel, lineAndStaffFacts, lineAndStaffMessages, workersAiProblem, type ChannelName } from "../../packages/network/service/line-staff-boot.ts";
 import { isBlooioWebhookPath, isLumaWebhookPath, isWorkEmailWebhookPath } from "../../packages/network/service/serve.ts";
 import {
@@ -22,6 +22,7 @@ import { CALENDAR_SCHEDULING_MAX_BODY } from "../../packages/core/src/svc/calend
 import type { NetworkRuntime } from "../../packages/network/service/runtime.ts";
 
 export { PROXY_HEADERS };
+export { serviceLoginProblem } from "../../packages/network/service/line-staff-boot.ts";
 export const CLIENT_IP = PROXY_HEADERS.ip;
 export const BUILD_HEADER = "x-network-build";
 const HEALTH_FAILURE = {
@@ -199,22 +200,6 @@ export function loadConfig(e: Env = process.env, argv: string[] = []): BackendCo
     photoStorage: photoStorage === "PhotoStorageReady",
     warnings,
   };
-}
-
-export async function serviceLoginProblem(query: (q: string) => Promise<Record<string, unknown>[]>): Promise<string | undefined> {
-  const [r] = await query(`select r.rolsuper, r.rolbypassrls,
-      exists (select 1 from pg_tables t where t.schemaname in ('platform', 'network') and pg_has_role(current_user, t.tableowner, 'USAGE')) as owner,
-      pg_has_role(current_user, 'network_service', 'MEMBER') as member
-    from pg_roles r where r.rolname = current_user`);
-  if (!r) return "the service login is not a role";
-  if (!r.member) return "the service login is not a member of network_service";
-  switch (databaseLogin(Boolean(r), Boolean(r.rolsuper), Boolean(r.rolbypassrls), Boolean(r.owner))) {
-    case "MissingRole": return "the service login is not a role";
-    case "Superuser": return "the service login is a superuser";
-    case "BypassRls": return "the service login has BYPASSRLS";
-    case "OwnsTables": return "the service login owns (or is a member of the owner of) platform or network tables";
-    case "RestrictedRole": return undefined;
-  }
 }
 
 const PHONE_RES = [/\+\d[\d\s().-]{6,18}\d/g, /\(?\b\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}\b/g, /(?<![\d.])1?\d{10}(?![\d.])/g];

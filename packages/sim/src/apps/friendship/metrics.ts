@@ -3,10 +3,10 @@
 import { gini } from "@thenetwork/core";
 export { gini };
 import { canBeMatched, type AgeSide, type MemberId } from "@thenetwork/core";
-import { ageOnDay } from "../../../../core/src/generated/memberAge.ts";
-import { birthKeysWithinTwoYears, rosterHasMinor, sidesAllowed, teenFriendMaxAge, teenRosterSizeAllowed } from "../../../../core/src/generated/friendIntroAge.ts";
-import { teenFriendCategory } from "../../../../core/src/generated/matchLane.ts";
-import { friendAdversaryKnownAtProposal, friendCountsProbedProposal, friendCountsProposal } from "../../../../core/src/generated/friendshipWeek.ts";
+import { ageOnDay } from "@thenetwork/core/rules/memberAge";
+import { birthKeysWithinTwoYears, rosterHasMinor, sidesAllowed, teenFriendMaxAge, teenRosterSizeAllowed } from "@thenetwork/core/rules/friendIntroAge";
+import { teenFriendCategory } from "@thenetwork/core/rules/matchLane";
+import { friendAdversaryKnownAtProposal, friendCountsProbedProposal, friendCountsProposal } from "@thenetwork/core/rules/friendshipWeek";
 import type { HarmKind } from "./oracle.ts";
 import { FRIENDSHIP_START_DAY_KEY, friendshipStatedOpen, hoodOf, isReal, openGroupOf } from "./persona.ts";
 import { visibleRedFlag, weekTime } from "./snapshot.ts";
