@@ -41,8 +41,10 @@ export type CountdownProps = Omit<ComponentProps<"time">, "children"> & {
 export function Countdown({ deadline, now, prefix = "", what = "Review deadline", deadlineLabel, overdue = false, className, ...props }: CountdownProps) {
   const left = deadline - now;
   const text = countdownText(overdue, left);
+  const deadlineDate = new Date(deadline);
+  const dateTime = Number.isNaN(deadlineDate.getTime()) ? undefined : deadlineDate.toISOString();
   return (
-    <time dateTime={new Date(deadline).toISOString()} title={deadlineLabel ? `${what} ${deadlineLabel}` : what} className={cn("text-sm font-medium whitespace-nowrap tabular-nums", toneOf[countdownMark(overdue, left)], className)} {...props}>
+    <time dateTime={dateTime} title={deadlineLabel ? `${what} ${deadlineLabel}` : what} className={cn("text-sm font-medium whitespace-nowrap tabular-nums", toneOf[countdownMark(overdue, left)], className)} {...props}>
       {text === "CountdownOverdue" ? "overdue" : text === "CountdownDueNow" ? "Due now" : `${prefix}${formatDuration(left)}`}
     </time>
   );
