@@ -247,7 +247,7 @@ async function ensureLocalDatabase(url: string): Promise<void> {
   await applySchema(url);
 }
 
-async function registerStackWebhooks(
+export async function registerStackWebhooks(
   mockUrl: string,
   targets: {
     apiUrl: string;
@@ -277,13 +277,16 @@ async function registerStackWebhooks(
     },
   ];
   await Promise.all(
-    registrations.map((reg) =>
-      fetch(`${cleanMock}/_mock/webhooks/register`, {
+    registrations.map(async (reg) => {
+      const res = await fetch(`${cleanMock}/_mock/webhooks/register`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ ...reg, events: ["*"], active: true }),
-      }).catch(() => undefined),
-    ),
+      });
+      if (!res.ok) {
+        throw new Error(`Emulate webhook registration failed for ${reg.service} (${res.status})`);
+      }
+    }),
   );
 }
 

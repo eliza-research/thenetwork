@@ -10,6 +10,7 @@ import {
   EMULATE_DEFAULT_TICK_MS,
   EMULATE_DEFAULT_TIME_SCALE,
   parseEmulatePort,
+  registerStackWebhooks,
   resolveAllowedDevPgPort,
 } from "./emulate-stack.ts";
 
@@ -112,6 +113,31 @@ describe("emulate:dev loopback Postgres guard & unified port defaults", () => {
     expect(custom.timeScale).toBe(120);
     expect(custom.seed).toBe(9);
     expect(custom.mockPort).toBe(5999);
+  });
+  test("fails webhook registration when the mock rejects a service", async () => {
+    const fetchBefore = globalThis.fetch;
+    let rejectLuma = false;
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { service?: string };
+      return rejectLuma && body.service === "luma"
+        ? new Response("rejected", { status: 500 })
+        : new Response("{}", { status: 201 });
+    }) as typeof fetch;
+    try {
+      await registerStackWebhooks("http://127.0.0.1:4999/", {
+        apiUrl: "http://127.0.0.1:8790/",
+        env: {},
+      });
+      rejectLuma = true;
+      await expect(
+        registerStackWebhooks("http://127.0.0.1:4999", {
+          apiUrl: "http://127.0.0.1:8790",
+          env: {},
+        }),
+      ).rejects.toThrow(/webhook registration failed for luma \(500\)/i);
+    } finally {
+      globalThis.fetch = fetchBefore;
+    }
   });
 });
 
