@@ -260,13 +260,34 @@ function isFreeListing(text: string): boolean {
   return FREE_RE.test(text) || (FREE_PERK_RE.test(text) && !/\$\s*\d/.test(text) && !/\b(?:sell(?:ing)?|for\s+sale)\b/i.test(text));
 }
 
+const PRICE_RE_G = new RegExp(PRICE_RE.source, "gi");
+// A deposit amount is not the listing price: "$1,200 deposit, $200/mo" must
+// not pass the housing anti-scam floor on the deposit, and "$500 deposit,
+// $1,200/mo" must not be refused on it either.
+const DEPOSIT_AFTER_RE = /^\s*(?:security\s+)?deposit\b/i;
+const DEPOSIT_BEFORE_RE = /\b(?:security\s+)?deposit\s*(?:of|is|:)?\s*$/i;
+const MONTHLY_AFTER_RE = /^\s*(?:\/\s*(?:mo|month)\b|per\s+month\b|monthly\b|a\s+month\b)/i;
+const RENT_BEFORE_RE = /\brent\s*(?:is|of|:)?\s*$/i;
+
 function parsePriceCents(text: string): number | null {
   if (isFreeListing(text) && !PRICE_RE.test(text)) return 0;
-  const match = PRICE_RE.exec(text);
-  if (!match) return null;
-  const raw = Number(match[1]!.replaceAll(",", ""));
+  let firstNonDeposit: RegExpExecArray | null = null;
+  for (const match of text.matchAll(PRICE_RE_G)) {
+    const before = text.slice(Math.max(0, match.index - 32), match.index);
+    const after = text.slice(match.index + match[0].length, match.index + match[0].length + 24);
+    if (DEPOSIT_AFTER_RE.test(after) || DEPOSIT_BEFORE_RE.test(before)) continue;
+    // A monthly/rent-marked amount is the listing price even when another
+    // amount (a deposit, a fee) is mentioned first.
+    if (MONTHLY_AFTER_RE.test(after) || RENT_BEFORE_RE.test(before)) {
+      const raw = Number(match[1]!.replaceAll(",", ""));
+      return Number.isFinite(raw) && raw >= 0 ? Math.round(raw * (match[2] ? 100_000 : 100)) : null;
+    }
+    firstNonDeposit ??= match;
+  }
+  if (!firstNonDeposit) return null;
+  const raw = Number(firstNonDeposit[1]!.replaceAll(",", ""));
   if (!Number.isFinite(raw) || raw < 0) return null;
-  return Math.round(raw * (match[2] ? 100_000 : 100));
+  return Math.round(raw * (firstNonDeposit[2] ? 100_000 : 100));
 }
 
 function classifyCategoryAndSub(text: string, isSpareSeat: boolean, isSwap: boolean, isFree: boolean): {
