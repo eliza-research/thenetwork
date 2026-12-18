@@ -75,6 +75,12 @@ export async function readLumaGuest(input: {
     if (!isObject(guest) || guest.id !== input.guestId) {
       return { kind: "unavailable" };
     }
+    // A guest record that names a different event is not this event's guest, however
+    // well-formed its status and answers are: never bind them to the requested event.
+    const guestEventId = guest.event_id !== undefined ? guest.event_id : guest.event_api_id;
+    if (guestEventId !== undefined && guestEventId !== input.eventId) {
+      return { kind: "unavailable" };
+    }
     const rawStatus = guest.approval_status !== undefined ? guest.approval_status : guest.status;
     const rawAnswers = guest.registration_answers !== undefined ? guest.registration_answers : guest.custom_answers;
     if (!isGuestStatus(rawStatus)
