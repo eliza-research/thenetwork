@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { DAY } from "../../packages/core/src/index.ts";
-import { startMockServices, type MockServicesServer } from "../../packages/mock-services/src/index.ts";
+import { startMockServices, type MockServicesServer } from "@vibestack/thenetwork";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { findExecutable } from "../../packages/core/src/runtime/process.ts";
 import { cloneTestDb, DEV_PG_PORT } from "../../packages/db/dev-pg.ts";

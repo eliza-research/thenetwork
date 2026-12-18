@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { HOUR } from "@thenetwork/core";
-import { startMockServices, type MockServicesServer } from "@thenetwork/mock-services";
+import { startMockServices, type MockServicesServer } from "@vibestack/thenetwork";
 import { createServer, MODE_HEADER, type ObservatoryServer } from "../src/server.ts";
 import { validateReadOnlyAnalyticsSql } from "../src/analytics.ts";
 import { RealSource } from "../src/sources/real.ts";

@@ -28,7 +28,6 @@ const ALL_SHARD_SPECS: readonly ShardSpec[] = [
 const BROWSER_TEST_PREFIXES = [
   "tests/e2e/",
   "tests/qa/",
-  "packages/mock-services/test/",
   "sites/test/",
   "test/",
 ] as const;

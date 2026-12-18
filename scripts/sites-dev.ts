@@ -16,7 +16,7 @@ import { join, normalize, sep } from "node:path";
 import { handle as routerHandle, isBackendPath, isProxyHeader, retiredSitePage, updateHandoffPage } from "../deploy/router.ts";
 import { devShortcutsAllowed, type Env } from "../packages/platform/src/env.ts";
 import { devTurnstileBypassFromEnv } from "../packages/platform/src/turnstile.ts";
-import { installTwinFetch } from "../packages/mock-services/src/twin-fetch.ts";
+import { installTwinFetch } from "@vibestack/thenetwork/twin-fetch.ts";
 import { PAGE_FILES, SITES, buildSite, resetSiteApp, securityHeaders, site as findSite, type Site } from "../sites/sites.ts";
 
 const HOP = ["host", "connection", "keep-alive", "transfer-encoding", "upgrade", "content-length", "accept-encoding"];

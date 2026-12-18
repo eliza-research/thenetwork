@@ -16,7 +16,7 @@ import {
   LOVE_ONBOARD_QUESTIONS,
   LOVE_READBACK,
 } from "@thenetwork/engine/src/packs/love/index.ts";
-import type { MockSessionState } from "../../mock-services/src/state.ts";
+import type { MockSessionState } from "@vibestack/thenetwork/state.ts";
 import { decideProposalResponse } from "./fullAppActors.ts";
 import type { FullAppActorProfile, FullAppLane } from "./fullAppTypes.ts";
 import type { DualResponseEngine } from "./responseEngine.ts";

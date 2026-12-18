@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import {
   resolveChromiumExecutablePath,
   resolvePlaywrightModule,
-} from "../packages/mock-services/src/browser-agent.ts";
+} from "@vibestack/thenetwork/browser-agent.ts";
 
 const HERE_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE_DIR, "..");

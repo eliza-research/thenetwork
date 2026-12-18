@@ -6,7 +6,7 @@ import { EventbriteEventsProvider } from "../src/external-recs/events.ts";
 
 test("a public event with only a date leaves fresh and cached recommendations at local midnight", async () => {
   const capture = JSON.parse(readFileSync(
-    new URL("../../../emulators/captures/eventbrite/web-nyc.json", import.meta.url), "utf8",
+    new URL(import.meta.resolve("@vibestack/thenetwork/captures/eventbrite/web-nyc.json")), "utf8",
   )) as { response: { body: string } };
   const query = {
     appId: "friendship", city: "nyc", domain: "friendship", kind: "ExtPublicEvent",

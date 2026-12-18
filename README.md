@@ -252,7 +252,7 @@ from The Network root.
 | | `pnpm run spec:explore` | Explore the real Career signup page in Chromium. |
 | | `pnpm run spec:emulate <audit\|status\|capture\|verify>` | Audit, check status, capture, and verify stateful external-service emulators (`emulators/manifest.json`). |
 | | `pnpm run spec:qa <plan\|run\|record\|status\|clean>` | Run change-scoped, cached story-driven QA keyed to `spec/**/*.md` stories. |
-| | `pnpm run mocks:dev` | Start the local loopback Digital Twins server (`packages/mock-services`). |
+| | `pnpm run mocks:dev` | Start the [Vibestack agent sandbox](test/twins/README.md#run-an-agent-against-the-provider). Add `--json` for its loopback URLs and test environment. |
 | | `pnpm run quint:check` | Exercise the action-based flows in `spec/models/`. |
 | | `pnpm run typecheck`, `pnpm run test:integration`, `pnpm run test:e2e`, `pnpm run test:qa`, `pnpm run test:browser-agents`, `pnpm run sim`, `pnpm run sim:full` | Check the application, QA and browser-agent suites, and simulation harnesses. |
 

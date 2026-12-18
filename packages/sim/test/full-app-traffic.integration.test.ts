@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { startMockServices, TrafficLog } from "../../mock-services/src/index.ts";
+import { startMockServices, TrafficLog } from "@vibestack/thenetwork";
 import { trackFullAppTraffic } from "../src/fullAppWorldSim.ts";
 
 test("the traffic report retains early providers after query truncation and ring rollover", () => {

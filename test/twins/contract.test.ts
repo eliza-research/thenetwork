@@ -123,8 +123,8 @@ import {
 } from "../../packages/platform/src/external-recs/career.ts";
 import { MunicipalOpenDataProvider } from "../../packages/platform/src/external-recs/municipal.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../packages/platform/test/pg.ts";
-import { registerS3Bucket, startMockServices } from "../../packages/mock-services/src/index.ts";
-import { createPresignedSigV4Url, createTwinServer, TrafficRecorder, TwinFleet } from "./index.ts";
+import { registerS3Bucket, startMockServices } from "@vibestack/thenetwork";
+import { createPresignedSigV4Url, createTwinServer, TrafficRecorder, TwinFleet } from "@vibestack/thenetwork/twins/index.ts";
 
 const START_MS = Date.UTC(2026, 10, 15, 16, 0, 0);
 
@@ -226,15 +226,12 @@ test("emulators/manifest.json passes readManifest, manifestStatus, and auditExte
   expect(status.entries.length).toBeGreaterThanOrEqual(30);
 
   const registeredFiles = new Set(manifest.entries.flatMap((e) => e.files));
-  const twinFiles = readdirSync(path.join(repoRoot, "test/twins/services"))
-    .filter((f) => f.endsWith(".ts"))
-    .map((f) => `test/twins/services/${f}`);
-  const mockFiles = readdirSync(path.join(repoRoot, "packages/mock-services/src/services"))
-    .filter((f) => f.endsWith(".ts"))
-    .map((f) => `packages/mock-services/src/services/${f}`);
-
-  for (const file of [...twinFiles, ...mockFiles]) {
-    expect(registeredFiles.has(file)).toBe(true);
+  for (const directory of ["services", "twins/services"]) {
+    const services = `node_modules/@vibestack/thenetwork/${directory}`;
+    // The shared provider also serves the optional corporation integrations for other clients.
+    const sources = readdirSync(path.join(repoRoot, services)).filter((file) => file.endsWith(".ts") && !file.startsWith("corp-"));
+    expect(sources.length).toBeGreaterThan(0);
+    for (const file of sources) expect(registeredFiles).toContain(`${services}/${file}`);
   }
   for (const entry of status.entries) {
     expect(entry.missingFiles).toEqual([]);
@@ -327,6 +324,29 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     await fleet.reset();
     expect(fleet.webhooksSink.opsHeartbeats).toHaveLength(0);
     expect(fleet.traffic()).toHaveLength(0);
+  });
+
+  test("Vibestack fleet callbacks stay on loopback and do not forward signed payloads across redirects", async () => {
+    const sink = await createTwinServer({
+      service: "local-callback",
+      clock,
+      handler: ({ url }) => url.pathname === "/redirect"
+        ? Response.redirect(`${url.origin}/unexpected`, 307)
+        : new Response(null, { status: 204 }),
+    });
+    const payload = { type: "message.received", data: { text: "Hello" } };
+    try {
+      expect((await fleet.blooio.emitWebhook(sink.origin, payload)).status).toBe(204);
+      await expect(fleet.luma.emitWebhook(`${sink.origin}/redirect`, payload)).rejects.toThrow();
+      await expect(fleet.tls.fetch(`${sink.origin}/redirect`)).rejects.toThrow();
+      expect(sink.records().map(({ path }) => path)).toEqual(["/", "/redirect", "/redirect"]);
+      await expect(fleet.blooio.emitWebhook("https://example.invalid/", {
+        ...payload,
+        fetchImpl: async () => { throw new Error("unexpected network call"); },
+      })).rejects.toThrow(/loopback/i);
+    } finally {
+      await sink.stop();
+    }
   });
 
   test("Blooio v4 twin via BlooioClient, BlooioAdapter, BlooioOtpProvider, webhooks, and dev loopback media fetch", async () => {
@@ -2310,7 +2330,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     expect(adzunaGb.status).toBe(200);
   });
 
-  test("dual-twin wire-contract parity across test/twins and packages/mock-services for all 6 shared services", async () => {
+  test("dual-twin wire-contract parity across standalone and combined providers for all 6 shared services", async () => {
     const mock = await startMockServices({ port: 0, clock: new SimClock(START_MS) });
     try {
       const blooioTwinMe = await fetch(`${fleet.blooio.baseUrl}/me`, {
