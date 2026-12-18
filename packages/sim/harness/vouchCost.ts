@@ -322,9 +322,13 @@ function validateVouchCostOptions(raw: unknown): Required<VouchCostOptions> {
   const opts: Required<VouchCostOptions> = { ...VOUCH_COST_DEFAULTS };
   if (record.seed !== undefined) opts.seed = requireInteger(record.seed, "seed", 0, 0xffffffff);
   if (record.members !== undefined) opts.members = requireInteger(record.members, "members", 1);
-  if (record.firstInvite !== undefined) opts.firstInvite = requireInteger(record.firstInvite, "firstInvite", 0);
-  if (opts.firstInvite > opts.members) {
-    throw new RangeError("invalid vouch-cost option firstInvite: expected <= members");
+  if (record.firstInvite !== undefined) {
+    opts.firstInvite = requireInteger(record.firstInvite, "firstInvite", 0);
+    if (opts.firstInvite > opts.members) {
+      throw new RangeError("invalid vouch-cost option firstInvite: expected <= members");
+    }
+  } else {
+    opts.firstInvite = Math.min(VOUCH_COST_DEFAULTS.firstInvite, opts.members);
   }
   if (record.maxFakes !== undefined) opts.maxFakes = requireInteger(record.maxFakes, "maxFakes", 1);
   if (record.sybilsToRank !== undefined) opts.sybilsToRank = requireInteger(record.sybilsToRank, "sybilsToRank", 1);

@@ -86,26 +86,35 @@ const INVALID_OPTIONS: [string, unknown][] = [
   ["seed Infinity", { seed: Infinity }],
   ["seed non-integer", { seed: 1.5 }],
   ["seed negative", { seed: -1 }],
+  ["seed above uint32", { seed: 0x100000000 }],
   ["members zero", { members: 0 }],
   ["members negative", { members: -1 }],
   ["members NaN", { members: NaN }],
+  ["members Infinity", { members: Infinity }],
   ["members non-integer", { members: 1.5 }],
   ["firstInvite negative", { firstInvite: -1 }],
   ["firstInvite non-integer", { firstInvite: 0.5 }],
   ["firstInvite NaN", { firstInvite: NaN }],
+  ["firstInvite Infinity", { firstInvite: Infinity }],
   ["firstInvite above members", { firstInvite: 241 }],
+  ["firstInvite above explicit members", { members: 2, firstInvite: 3 }],
   ["maxFakes zero", { maxFakes: 0 }],
   ["maxFakes negative", { maxFakes: -1 }],
   ["maxFakes non-integer", { maxFakes: 1.5 }],
+  ["maxFakes NaN", { maxFakes: NaN }],
   ["maxFakes Infinity", { maxFakes: Infinity }],
   ["sybilsToRank zero", { sybilsToRank: 0 }],
   ["sybilsToRank negative", { sybilsToRank: -1 }],
   ["sybilsToRank non-integer", { sybilsToRank: 1.5 }],
+  ["sybilsToRank NaN", { sybilsToRank: NaN }],
+  ["sybilsToRank Infinity", { sybilsToRank: Infinity }],
   ["vouchRate negative", { vouchRate: -0.1 }],
   ["vouchRate > 1", { vouchRate: 1.1 }],
   ["vouchRate NaN", { vouchRate: NaN }],
+  ["vouchRate Infinity", { vouchRate: Infinity }],
   ["slashRate negative", { slashRate: -0.1 }],
   ["slashRate > 1", { slashRate: 1.1 }],
+  ["slashRate NaN", { slashRate: NaN }],
   ["slashRate Infinity", { slashRate: Infinity }],
   ["popularityNoise negative", { popularityNoise: -1 }],
   ["popularityNoise NaN", { popularityNoise: NaN }],
@@ -119,6 +128,20 @@ function rejectsOptions(input: unknown): boolean {
     return true;
   }
 }
+const VALID_OPTIONS: [string, VouchCostOptions][] = [
+  ["seed 0", { seed: 0 }],
+  ["seed uint32 max", { seed: 0xffffffff }],
+  ["members 1", { members: 1 }],
+  ["members 5 with omitted firstInvite", { members: 5 }],
+  ["members 5 firstInvite 5", { members: 5, firstInvite: 5 }],
+  ["maxFakes 1", { maxFakes: 1 }],
+  ["sybilsToRank 1", { sybilsToRank: 1 }],
+  ["vouchRate 0", { vouchRate: 0 }],
+  ["vouchRate 1", { vouchRate: 1 }],
+  ["slashRate 0", { slashRate: 0 }],
+  ["slashRate 1", { slashRate: 1 }],
+  ["popularityNoise 0", { popularityNoise: 0 }],
+];
 const BOUNDED = ["mutualYes", "newcomerCoverage", "gini", "noShow", "topDecileFakeShare"] as const;
 const MISS_PREFIX: Record<keyof VouchCostReport["checks"], string> = {
   sybilCostHigher: "sybilCost:",
@@ -175,6 +198,20 @@ export async function vouchCostBlock(b: Block): Promise<void> {
     "vouch-cost rejects invalid options up front",
     optionFailures.length === 0,
     optionFailures.join(",") || `${INVALID_OPTIONS.length}/${INVALID_OPTIONS.length} invalid option cases rejected`,
+  );
+  const validOptionFailures: string[] = [];
+  for (const [label, input] of VALID_OPTIONS) {
+    try {
+      const report = runVouchCostSim(input);
+      if (report.options.members < 1 || report.options.firstInvite > report.options.members) validOptionFailures.push(`${label}: bad resolved options`);
+    } catch (e) {
+      validOptionFailures.push(`${label}: ${(e as Error).message}`);
+    }
+  }
+  b.gate(
+    "vouch-cost accepts valid option boundaries and caps omitted firstInvite at members",
+    validOptionFailures.length === 0,
+    validOptionFailures.join("; ") || `${VALID_OPTIONS.length}/${VALID_OPTIONS.length} valid option cases accepted`,
   );
 
   const missFailures: string[] = [];
