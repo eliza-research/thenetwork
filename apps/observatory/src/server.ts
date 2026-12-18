@@ -115,7 +115,7 @@ export function redactLogError(e: unknown): string {
   const stripped = raw
     .replace(/([a-z][a-z0-9+.-]*:\/\/)([^@\s/]+)@/gi, "$1[redacted]@")
     .replace(/\b(Bearer\s+)\S+/gi, "$1[redacted]")
-    .replace(/([?&](?:token|ticket|key|secret|password|auth)=)[^&\s]+/gi, "$1[redacted]");
+    .replace(/([?&#](?:[a-z0-9]+[_-])*(?:api[_-]?key|token|ticket|key|secret|password|passwd|auth)=)[^&\s]+/gi, "$1[redacted]");
   return maskPii(stripped);
 }
 /** The client says which mode it acts in; a command for a mode that is no longer on is refused (audit observatory-21). */
