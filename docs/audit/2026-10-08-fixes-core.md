@@ -1,11 +1,11 @@
-# Audit fixes: core, engine, judge, evals, sim, capital, plugins (2026-10-08)
+# Audit fixes: core, engine, judge, evals, sim, plugins (2026-10-08)
 
 Historical record. The [original revision](https://github.com/eliza-research/thenetwork/blob/1e2caa5028ade43ec7cb6a90de16466584f7ead0/docs/audit/2026-10-08-fixes-core.md) retains the commands and toolchain used for the observations. Updated command spellings here describe the current project where the same entrypoints exist.
 
 This file records what this session did with each finding of the 2026-10-08 adversarial audit in the packages it owns. The findings and evidence are in `docs/audit/2026-10-08-weaknesses.md` (other worktree). Each row is keyed by finding id.
 
 - **Branch:** `fix/audit` (from `origin/main` 70c988b). Not pushed, not merged.
-- **Scope:** packages/core, packages/engine (not packs/slop, packs/peon, packs/friends), packages/sim/src/judge, packages/evals, packages/sim, packages/capital, packages/plugin-network, packages/blooio, prototypes/connector-mcp.
+- **Scope:** packages/core, packages/engine (not packs/slop, packs/peon, packs/friends), packages/sim/src/judge, packages/evals, packages/sim, packages/plugin-network, packages/blooio, prototypes/connector-mcp.
 - **Status words.** fixed: the defect is closed and has a regression test. partly fixed: the part in our packages is done; the rest is named. not fixed: the reason is given. belongs-elsewhere: the fix is in a package this session does not own; the change is listed in "Items for the network/platform session".
 - **opt-in:** the fix is behind a flag because turning it on by default moves network test results that gate on single-seed accept rates (see item 8 below).
 
@@ -15,9 +15,9 @@ This file records what this session did with each finding of the 2026-10-08 adve
 |---|---|---|---|---|---|
 | P0 | 1 | 1 | 0 | 0 | 0 |
 | P1 | 21 | 14 | 4 | 0 | 3 |
-| P2 | 81 | 55 | 15 | 5 | 6 |
-| P3 | 81 | 48 | 9 | 21 | 3 |
-| All | 184 | 118 | 28 | 26 | 12 |
+| P2 | 72 | 49 | 12 | 5 | 6 |
+| P3 | 66 | 41 | 6 | 17 | 2 |
+| All | 160 | 105 | 22 | 22 | 11 |
 
 Two bugs reported by the network build (not in the audit JSON) are also fixed: plan probes dropped by "Free.", and the crew probe grammar.
 
@@ -186,37 +186,6 @@ Only `"yes"` is consent. Negations ("absolutely not", "ok no", "yeah no", "I'm n
 | sim-worlds-M3 | P3 | fixed | A scenario whose expectations are all skipped reports `vacuous` and fails. |
 | sim-worlds-M4 | P3 | not fixed | Needs an incremental snapshot accumulator. |
 
-### capital
-
-| id | severity | status | note |
-|---|---|---|---|
-| capital-1 | P2 | fixed | `value_received` takes `confirmedBy`/`verifiedBy`; vouch credit needs an eligible adult provider's confirmation or a check-in/organizer/reviewer verification. New `vouch_ring` flag. Sim vouch-ring net gain −1.9 → −8.8 NC. Network must emit the confirmations (see network items). |
-| capital-11 | P2 | fixed | Ring rule for 3–12 members (`ringMaxMembers`), organizer-origin staging, honest weekly friends in the sim. Honest friends flagged 100% → 0.8%; adversaries still 96–100% detected. |
-| capital-12 | P2 | partly fixed | Sim reviewer confirms the whole flagged set by default; report adds honest NC lost. Per-member review decisions in the product belong to network. |
-| capital-13 | P2 | fixed | Gate reads the 95% CI lower bound with at least 32 seeds. The gate now FAILS (−0.012, CI −0.056..0.033): a real result, not a regression. |
-| capital-3 | P2 | partly fixed | New src/validate.ts; `record()` validates first and throws `CapitalEventRejected` with no state change; `ledger.rejected()` lists rejects. The swallowing catch is in packages/network capitalWiring (network session). |
-| capital-4 | P2 | fixed | New `age_updated` event; minors and unknown ages stop accrual; turning 18 starts it. |
-| capital-5 | P2 | partly fixed | New src/store.ts (`MemoryCapitalStore`, `JsonlCapitalStore`, append-only, torn last line cut); ledger replays on start. Service wiring belongs to the network session. |
-| capital-7 | P2 | fixed | Separate `feedback` category with its own decay; feedback is reversed with the attendance it depends on. |
-| capital-8 | P2 | fixed | Decay on the most repeated counterpart; staged_meetup counts plans per pair and merges overlapping pairs. |
-| capital-10 | P3 | fixed | Member reads redact vouch providers; reads return copies. |
-| capital-14 | P3 | not fixed | Windowing the levers is a design change. |
-| capital-15 | P3 | not fixed | Product call. |
-| capital-16 | P3 | not fixed | Product call (per-app or shared ledger). |
-| capital-17 | P3 | partly fixed | Self-vouch ignored, removed members earn nothing. Reviewer self-review needs a subject on review_completed (network). |
-| capital-18 | P3 | fixed | Lever functions require `at`. |
-| capital-19 | P3 | not fixed | Canonical same-tick order is not trivial. |
-| capital-2 | P3 | fixed | Only in-window clawbacks count toward the period cap. |
-| capital-20 | P3 | partly fixed | `credit()` reads back only to the longest window, no copies. |
-| capital-21 | P3 | belongs-elsewhere | The effort overlay is wired in network and engine pack config. |
-| capital-22 | P3 | partly fixed | Entry ids unique. "now active" view copy is member-facing copy (needs video per repo rule): left. |
-| capital-6 | P3 | fixed | Semantic dedupe: same organizer+plan or member+need earns once. |
-| capital-9 | P3 | fixed | Only eligible adults count as invitees, counterparts, recipients and confirmers. |
-| capital-m1 | P3 | belongs-elsewhere | packages/network/src/capital.ts: `ledgerReader(ledger, ledger.cfg)`. |
-| capital-m2 | P3 | fixed | `resolveCapital()` refuses unknown keys and out-of-range numbers. |
-| capital-m3 | P3 | fixed | `detectGaming` ignores reversed credits (sim flags/seed 18.1 → 8.9). |
-| capital-m4 | P3 | belongs-elsewhere | packages/network/src/network.ts:1197: drop `now` from the review_completed key. |
-
 ### plugins and prototypes
 
 | id | severity | status | note |
@@ -298,17 +267,6 @@ These need changes in files this session does not own (packages/network, package
 21. **core-5.** Use `effectiveAge(recordAge, ...statedAges)` from core wherever ages from several sources meet. Making `Member.age` optional needs network typing changes.
 22. **judge-evals-7.** Stamp `app` on run-log messages and joins, and pass `authority.app` (and `timeZone`) to `createNetworkEdgePlugin`, so `cross_app_leak` runs on real traffic.
 
-### Capital
-23. **capital-3.** `packages/network/src/capital.ts` capitalWiring: replace `catch { rejected++ }` with a catch that logs `ledger_rejected {id, reason}`; fail the harness when `ledger.rejected().length > 0`.
-24. **capital-5.** Construct `new CapitalLedger(cfg, { store: new JsonlCapitalStore(path) })` (or a Postgres store with the same interface) in the service.
-25. **capital-m1.** `ledgerReader(ledger, ledger.cfg)`.
-26. **capital-1.** In `onFeedback`, emit `value_received` with `confirmedBy` = other attendees whose own check-in says they came; `verifiedBy: ["checkin"]` with a host check-in; help value passes `confirmedBy: [helper]`. Without this, production vouch credit is zero.
-27. **capital-4.** Emit `age_updated` on any age change.
-28. **capital-m4.** network.ts:1197: drop `now` from the review_completed key.
-29. **capital-17, -12.** Skip review credit when the reviewer is a subject; record per-member review decisions so `fraud_confirmed.members` holds only confirmed members.
-30. **capital-18.** `effortOverlay`, `vouchCapacity`, `organizingReach` now require `at`.
-31. **capital-13.** `docs/results/2026-10-08-network-capital.md`: the fairness gate now reads the CI lower bound over 32 seeds and reports FAIL (−0.012, CI −0.056..0.033); `stagedRepeat` is 6.
-
 ### Plugin, Cloud, Blooio hosts, CI
 32. **plugin-prototypes-4.** The Cloud NetworkStore must throw on a reused idempotency key with a different (member, state, from, until).
 33. **plugin-prototypes-13, -14.** Hosts that build the Blooio queue must pass `groupParticipants` (group sends are suppressed without it). Callers that enqueue `kind: "reply"` with no inbound in the last hour (onboarding openers, invites) must use `proactive` or `transactional`.
@@ -322,14 +280,12 @@ These need changes in files this session does not own (packages/network, package
 Every networkPack golden change is an intentional behavior change, re-baselined in its own commit with the reason:
 
 - `432aa50` attention_v12 and plans_v11: the shared reply parser reads "Not this week, thanks." as no and "I am in" as yes.
-- `goldens: re-baseline the capital key` (capital fixes).
 - `goldens: re-baseline fast.json for the engine, sim, judge and harness fixes` (key-by-key reasons in the commit message).
 - `goldens: re-capture slop.json run ids` (run ids only; slopPack proposals are byte-identical).
 - `full.json` (GOLDEN_FULL tier): see the last commit of the branch.
 
 ## Results worth a look
 
-- **Capital fairness gate now FAILS** (capital-13): it reads the 95% CI lower bound over 32 seeds: −0.012, CI −0.056 to 0.033 against a −0.02 limit. This is a real result.
 - **New judge invariants flag the shipped network** (judge-evals-1, -2, -8, -13, -M1): minor contacts through `copy.plans`, missing pause paths, mislabeled proactive info messages, unreviewed probes. See the network items above. The network's own tests do not run these rules yet.
 - **engine_sim precision** moved 0.281/0.292/0.319 → 0.288/0.257/0.296 on about 70 proposals per seed after the exploration and pass-2 fixes. Small samples; worth a multi-seed check.
 - **Leak guard baseline on gold items** (judge-evals-17): the engine's `checkMemberFacing` agrees with gold privacy labels 68% of the time offline and misses 15 of 39 true leaks (paraphrases a deterministic guard cannot see).

@@ -170,17 +170,6 @@ function hasCapacity(party: Party, requester: boolean, now: number, ongoingConse
   return !member.onlyWhenAsked && member.proactive.filter(at => Number.isFinite(at) && now - at < budget.days * DAY).length < budget.n;
 }
 
-/** Require the attendance ledger to record both members at the same public meeting. */
-async function attendedTogether(tx: SQL, app: AppId, requester: MemberId, helper: MemberId): Promise<boolean> {
-  const rows = await tx<{ plan_id: string }[]>`select event->>'planId' as plan_id
-    from network.capital_events where app_id=${app} and type='plan_attended' and event->'publicVenue'='true'::jsonb
-    and event->>'planId' is not null and (
-      (member_id=${requester} and event->'counterparts' @> jsonb_build_array(${helper}::text))
-      or (member_id=${helper} and event->'counterparts' @> jsonb_build_array(${requester}::text))
-    ) group by event->>'planId' having count(distinct member_id)=2 limit 1`;
-  return rows.length > 0;
-}
-
 export function createBoundedHomeHelpAuthority(deps: BoundedHomeHelpAuthorityDeps): HomeHelpAuthority {
   let accountsForFn: BoundedHomeHelpAuthorityDeps["accountsFor"];
   let appInfoFn: BoundedHomeHelpAuthorityDeps["appInfo"];
@@ -361,8 +350,7 @@ export function createBoundedHomeHelpAuthority(deps: BoundedHomeHelpAuthorityDep
           || pairReason(world, first, second, "help")) return ineligible;
       }
       const singleton = helperIds.length === 1 ? helperIds[0] : undefined;
-      const singletonPreviouslyMet = !!singleton && (world.edgeHas(requesterId, singleton, "met")
-        || await attendedTogether(tx, app, requesterId, singleton));
+      const singletonPreviouslyMet = !!singleton && world.edgeHas(requesterId, singleton, "met");
       return { everyoneEligible: true, singletonPreviouslyMet };
     },
   };

@@ -20,6 +20,22 @@ interface RuleProbe {
 }
 
 const RULE_PROBES: Readonly<Record<string, RuleProbe>> = {
+  channels_whatsapp: {
+    url: "https://graph.facebook.com/v21.0/10001/messages",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ to: "+12125550199", type: "template", templateName: "welcome_v1" }),
+  },
+  channels_telegram: {
+    url: "https://api.telegram.org/bot123:abc/sendMessage",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chat_id: "tg_user_1", text: "Hello from Telegram twin" }),
+  },
+  channels: {
+    url: "https://channels.thenetwork.local/messages",
+    method: "GET",
+  },
   llm_surplus: {
     url: "https://api.surplusintelligence.ai/v1/chat/completions",
     method: "POST",
@@ -499,58 +515,6 @@ const RULE_PROBES: Readonly<Record<string, RuleProbe>> = {
     url: "https://contra.com/discover?city=nyc",
     method: "GET",
   },
-  corp_video_avatar: {
-    url: "https://api.simli.ai/sessions",
-    method: "GET",
-  },
-  corp_sponsorship: {
-    url: "https://sponsorship.corp.thenetwork.local/cohorts",
-    method: "GET",
-  },
-  corp_compute_pool: {
-    url: "https://compute-pool.corp.thenetwork.local/batches",
-    method: "GET",
-  },
-  corp_missions: {
-    url: "https://missions.corp.thenetwork.local/campaigns",
-    method: "GET",
-  },
-  corp_evolution: {
-    url: "https://evolution.corp.thenetwork.local/proposals",
-    method: "GET",
-  },
-  corp_treasury: {
-    url: "https://api.mercury.com/accounts",
-    method: "GET",
-  },
-  corp_demand_exchange: {
-    url: "https://demand-exchange.corp.thenetwork.local/calibration",
-    method: "GET",
-  },
-  corp_channels_whatsapp: {
-    url: "https://graph.facebook.com/v21.0/10001/messages",
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ to: "+12125550199", type: "template", templateName: "welcome_v1" }),
-  },
-  corp_channels_telegram: {
-    url: "https://api.telegram.org/bot123:abc/sendMessage",
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ chat_id: "tg_user_1", text: "Hello from Telegram twin" }),
-  },
-  corp_channels: {
-    url: "https://channels.corp.thenetwork.local/messages",
-    method: "GET",
-  },
-  corp_gpu: {
-    url: "https://api.runpod.ai/jobs",
-    method: "GET",
-  },
-  corp_github: {
-    url: "https://api.github.com/repos/thenetwork/core/pulls",
-    method: "GET",
-  },
 };
 
 describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {
@@ -578,6 +542,11 @@ describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {
   });
 
   it("covers 100% of BUILTIN_TWIN_REWRITE_RULES with zero HTTP 404 and zero HTTP 405 responses", async () => {
+    configureTwilioVerify(mock.registry.session("default"), {
+      accountSid: "AC_PARITY_01",
+      authToken: "parity-secret-token",
+      serviceSid: "VA_PARITY_01",
+    });
     const ruleIds = BUILTIN_TWIN_REWRITE_RULES.map((r) => r.id);
     const probeIds = Object.keys(RULE_PROBES);
 
@@ -690,6 +659,12 @@ describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {
 
   it("implements Twilio Verify v2 OTP lifecycle (201 create, /_mock/state/twilio OTP read, 5-attempt cap, 10m SimClock TTL)", async () => {
     const serviceSid = "VA_VERIFY_TEST_01";
+    configureTwilioVerify(mock.registry.session("default"), {
+      accountSid: "AC_PARITY_01",
+      authToken: "parity-secret-token",
+      serviceSid,
+      rejectCustomFriendlyName: true,
+    });
     const phone = "+12125550188";
     const verifyHeaders = {
       authorization: TWILIO_TEST_BASIC,
@@ -720,12 +695,6 @@ describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {
     expect(badServiceRes.status).toBe(404);
     expect(await badServiceRes.json()).toMatchObject({ code: 20404, status: 404 });
 
-    configureTwilioVerify(mock.registry.session("default"), {
-      accountSid: "AC_PARITY_01",
-      authToken: "parity-secret-token",
-      serviceSid,
-      rejectCustomFriendlyName: true,
-    });
     const wrongServiceRes = await twinFetch(`https://verify.twilio.com/v2/Services/VA_OTHER_99/Verifications`, {
       method: "POST",
       headers: verifyHeaders,

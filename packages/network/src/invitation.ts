@@ -42,7 +42,10 @@ const restOfRequest = /^(?:to (?:the network|join)\b)?(?:\s*(,\s*)?please)?$/i;
 
 /** A concrete first name coupled to a direct request, with no phone number or third-party profile. */
 export function directInviteVouch(body: string, purpose: "request" | "privacy" = "request"): Pick<MemberInviteRequest, "firstName" | "relationship"> | undefined {
-  const clauses = body.normalize("NFKC").split(/[.!?;\n]+/).map(clause => clause.trim()).filter(Boolean);
+  // "Mother in law" is the same relationship as the hyphenated "mother-in-law" in the table.
+  const clauses = body.normalize("NFKC")
+    .replace(/\b(sister|brother|mother|father|daughter|son) in law\b/gi, "$1-in-law")
+    .split(/[.!?;\n]+/).map(clause => clause.trim()).filter(Boolean);
   for (const trimmed of clauses) {
     const vouch = namedVouch.exec(trimmed);
     if (!vouch) continue;
@@ -101,9 +104,9 @@ const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
-  [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}best\s+friends?\b(?!['’])/i, "somewhat"],
+  [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
-  [/\b(?:well|close(?: friends)?|very close)\b/i, "well"],
+  [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
 ] as const;
 
@@ -148,11 +151,12 @@ export function inviteVouchRisk(body: string): boolean {
 }
 
 export function inviteReviewReference(value: string | undefined): string | undefined {
-  return value?.length === 36 && /^mir_[a-f0-9]{32}$/.test(value) ? value : undefined;
+  const normalized = value?.trim().toLowerCase();
+  return normalized?.length === 36 && /^mir_[a-f0-9]{32}$/.test(normalized) ? normalized : undefined;
 }
 
 export function inviteReviewCommand(text: string): string | undefined {
-  return /^check invite (mir_[0-9a-f]{32})[.!]?$/i.exec(text.trim())?.[1]?.toLowerCase();
+  return /^(?:please\s+)?check invite (mir_[0-9a-f]{32})(?:\s*,\s*please|\s+please|\s+thanks?|\s+thank you)?[.!]?$/i.exec(text.trim())?.[1]?.toLowerCase();
 }
 
 /** The one exact review token the contact scan may omit from the issuer's private reply. */

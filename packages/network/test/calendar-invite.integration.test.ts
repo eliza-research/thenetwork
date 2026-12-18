@@ -38,8 +38,8 @@ const cancelAfterExpiredProviderNotice = "a cancellation is refused at once when
 const feedbackReception = "post-meeting feedback reaches only a participant who received the booking";
 const feedbackWaitingForNotice = "post-meeting feedback waits for a pending signed receipt of booking details";
 const attendanceRequiresBooking = "attendance records require receipt of the participant's booking";
-const independentMeetingValue = "verified meeting value requires a distinct attendee's factual reply";
-const sentimentIsNotMeetingProof = "two positive ratings without attendance confirmation do not establish verified value";
+const factualAttendance = "a factual reply confirms that both people attended";
+const positiveFeedback = "positive feedback from both participants records a shared meeting";
 const heldBeforeAbsenceSave = "a phone hold during an absence save preserves unprojected local reliability";
 const negativeSeedVenue = "LT-CORE-20 applies signed negative feedback to a seeded venue prior";
 const bilateralRepeat = "LT-CORE-20 books a distinct venue after bilateral signed feedback and review";
@@ -47,7 +47,7 @@ const unilateralRepeat = "LT-CORE-20 does not queue a repeat from only one signe
 
 test.skipIf(!pgAvailable).each([
   calendarJourney, calendarRevealExpiry, expiredBookingNotice, curatedVenueBooking, staleCuratedVenueBooking, cancelAfterNotice, cancelBeforeNotice, cancelWaitingForNotice, cancelAfterExpiredProviderNotice, feedbackReception, feedbackWaitingForNotice,
-  attendanceRequiresBooking, independentMeetingValue, sentimentIsNotMeetingProof,
+  attendanceRequiresBooking, factualAttendance, positiveFeedback,
 ] as const)("%s", async scenario => {
   await runCalendarScenario(scenario);
 }, 120_000);
@@ -419,11 +419,11 @@ async function runCalendarScenario(
       }
       return;
     }
-    const testsValueEvidence = scenario === independentMeetingValue || scenario === sentimentIsNotMeetingProof;
-    if (scenario === feedbackReception || scenario === feedbackWaitingForNotice || scenario === attendanceRequiresBooking || testsValueEvidence) {
+    const bothAnswered = scenario === factualAttendance || scenario === positiveFeedback;
+    if (scenario === feedbackReception || scenario === feedbackWaitingForNotice || scenario === attendanceRequiresBooking || bothAnswered) {
       // spec/meetingSettlement.md, "Send feedback requests during the open attendance period"
       // spec/meetingSettlement.md, "A feedback reply needs receipt of its exact prompt"
-      const waiting = scenario === feedbackWaitingForNotice || testsValueEvidence;
+      const waiting = scenario === feedbackWaitingForNotice || bothAnswered;
       if (!waiting) expect((await acceptCollected(confirm, bookingReply.replyIds)).status).toBe(200);
       const [firstBooking] = await sql`select receipt.id,receipt.status,receipt.attempts from platform.outbound receipt
         join network.messages notice on notice.app_id=receipt.app_id and notice.id=receipt.id and notice.member_id=receipt.member_id
@@ -450,16 +450,15 @@ async function runCalendarScenario(
       const feedbackSends = () => delivered.filter(call => feedbackKeys.has(call.idempotencyKey));
       expect(feedbackSends()).toEqual([expect.objectContaining({ to: phones[waiting ? 0 : 1],
         text: expect.stringContaining(waiting ? "Blair" : "Ari") })]);
-      const attendance = () => sql`select member_id,event->'counterparts' as counterparts from network.capital_events
-        where app_id='friends' and type='plan_attended' and event->>'planId'=${id}`;
+      const attendance = async () => (await rt.pg.load())!.opps.find(opp => opp.id === id)?.settledAttendance;
       if (scenario === attendanceRequiresBooking) {
         // spec/meetingSettlement.md, "Classify each attendee from the available reports"
         expect((await send(turn("feedback-peer-present", "We both came. It was great.", phones[1]))).status).toBe(200);
         clock.set(booked.meetingAt! + 4 * DAY + MINUTE);
         await rt.unitOfWork(n => n.tick(clock.now()));
-        expect(await attendance()).toEqual([{ member_id: ids[1], counterparts: [] }]);
+        expect(await attendance()).toEqual({ [ids[1]!]: "Attended" });
         await rt.unitOfWork(n => n.tick(clock.now()));
-        expect(await attendance()).toEqual([{ member_id: ids[1], counterparts: [] }]);
+        expect(await attendance()).toEqual({ [ids[1]!]: "Attended" });
         return;
       }
       const feedbackText = feedbackCase?.text ?? feedbackWording?.text ?? "It was great. I would definitely meet again.";
@@ -497,27 +496,21 @@ async function runCalendarScenario(
         expect(recorded[0]?.repeatConsent).toBe((feedbackWording?.consent ?? true) ? true : undefined);
         if (feedbackWording) return;
 
-        const verifiedValue = () => sql`select member_id,event->'with' as providers,event->'confirmedBy' as confirmation
-          from network.capital_events where app_id='friends' and type='value_received'`;
-        if (testsValueEvidence) {
-          const text = scenario === independentMeetingValue ? "We both came." : "It was great.";
+        if (bothAnswered) {
+          const text = scenario === factualAttendance ? "We both came." : "It was great.";
           expect((await send(turn("independent-feedback-answer", text, phones[0]))).status).toBe(200);
           expect(await feedbackData()).toMatchObject([{ from: ids[1] }, { from: ids[0] }]);
-          expect(await verifiedValue()).toEqual([]);
         }
 
         const afterDeadline = booked.meetingAt! + 4 * DAY + MINUTE;
         // An exact answer after settlement can affect private feedback but cannot rewrite attendance.
         clock.set(afterDeadline);
         await rt.unitOfWork(n => n.tick(clock.now()));
-        expect(await attendance()).toEqual(expect.arrayContaining([
-          { member_id: ids[0], counterparts: [ids[1]] }, { member_id: ids[1], counterparts: [ids[0]] },
-        ]));
-        const expectedValue = scenario === independentMeetingValue ? [{ member_id: ids[1], providers: [ids[0]], confirmation: [ids[0]] }] : [];
-        expect(await verifiedValue()).toEqual(expectedValue);
-        if (testsValueEvidence) {
+        expect(await attendance()).toEqual({ [ids[0]!]: "Attended", [ids[1]!]: "Attended" });
+        if (bothAnswered) {
           await rt.unitOfWork(n => n.tick(clock.now()));
-          expect(await verifiedValue()).toEqual(expectedValue);
+          expect(await sql`select type from network.edges where app_id='friends' and type='met'
+            and from_id=${ids[0]!} and to_id=${ids[1]!}`).toEqual([{ type: "met" }]);
           return;
         }
         const settled = async () => {

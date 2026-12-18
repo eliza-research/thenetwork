@@ -167,7 +167,6 @@ describe("external matchmaker adapter base URL guard", () => {
     const env = {
       PLATFORM_ENV: "production",
       MOCK_SERVICES_URL: "https://evil.example.com",
-      MARKETING_MOCK_BASE_URL: "https://evil.example.com",
       UPWORK_API_TOKEN: "upwork-secret-token",
       APOLLO_API_KEY: "apollo-secret-key",
     };

@@ -233,7 +233,7 @@ export class MultiChannelTransportRouter {
       }
       const fetchFn = this.opts.fetchImpl ?? fetch;
       const base = this.opts.channelsTwinBaseUrl.replace(/\/+$/, "");
-      await fetchFn(`${base}/mock/corp/channels/opt-out`, {
+      await fetchFn(`${base}/mock/channels/opt-out`, {
         method: "POST",
         headers: { "content-type": "application/json", "idempotency-key": proof.id },
         body: JSON.stringify({ to: input.phone, action: "stop" }),

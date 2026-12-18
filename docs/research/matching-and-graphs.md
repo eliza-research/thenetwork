@@ -281,7 +281,7 @@ Roughly 40-60 hours of shared time to become casual friends, 80-100 to friends, 
 **4.8 Chetty et al. (2022). "Social capital I: measurement and associations with economic mobility." Nature 608.**
 https://www.nature.com/articles/s41586-022-04996-4
 Using 21B Facebook friendships, cross-class friendship ("economic connectedness") was among the strongest predictors of upward mobility. Other social-capital measures were weaker.
-**Use for The Network:** `EVAL`, `POLICY`. If The Network claims to build "capital," the analogous measurable is *cross-cluster connectedness*: the share of a member's new ties outside their home cluster. Track it as a north-star network-health metric.
+**Use for The Network:** `EVAL`, `POLICY`. Track *cross-cluster connectedness* as a network health metric. It measures the share of a member's new ties outside their home cluster.
 
 ### 4b. Link prediction and embeddings
 
@@ -659,7 +659,7 @@ Proves that for graph-link-based social recommendations, good accuracy and diffe
 **9.7 Hay, Li, Miklau, Jensen (2009). "Accurate Estimation of the Degree Distribution of Private Networks." ICDM.**
 https://cs.colgate.edu/~mhay/assets/publications/hay2009accurate.pdf ; node-DP: Kasiviswanathan et al., https://cs-people.bu.edu/sofya/pubs/nodeprivacy-TCC.pdf
 Foundational edge- and node-differential-privacy techniques for releasing graph statistics.
-**Use for The Network:** `PRIVACY`, `EVAL`. Relevant if we ever publish network statistics (city reports, a "Network Commons" dashboard, member-facing "N people nearby are into this"). With small counts, add DP noise or thresholding (no counts below k=5). Not needed for internal admin analytics behind access control.
+**Use for The Network:** `PRIVACY`, `EVAL`. Relevant if we ever publish network statistics (city reports, member-facing "N people nearby are into this"). With small counts, add DP noise or thresholding (no counts below k=5). Not needed for internal admin analytics behind access control.
 
 **9.8 Private set intersection for mutual-interest reveals (e.g., EdalatNejad et al., "Private Collection Matching Protocols," PoPETs 2023).**
 https://petsymposium.org/popets/2023/popets-2023-0091.pdf ; Meta Private-ID: https://engineering.fb.com/2020/07/10/open-source/private-matching/

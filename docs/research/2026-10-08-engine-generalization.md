@@ -21,9 +21,9 @@ The current results must reproduce byte-identically under `networkPack` for ever
 
 **Tree state when audited:**
 - **Checked-out branch.** The research ran in the repository checkout, branch `docs/matching-research-compendium` @ `06f860e`.
-  - It has engine v1.2, attention v1.2, plans v1.1, judge v2/v3 and the capital ledger.
+  - It has engine v1.2, attention v1.2, plans v1.1 and judge v2/v3.
   - It is 5 commits ahead of `main` and 15 behind it.
-- **`main` @ `93feb51`.** It has none of capital, plans or judgeContext. It does have `packages/plugin-network`, which this branch does not.
+- **`main` @ `93feb51`.** It lacks plans and judgeContext. It does have `packages/plugin-network`, which this branch does not.
 - **Uncommitted WIP in both worktrees.** The working tree and the `obs/network-console` worktree (the `thenetwork-console` worktree, HEAD = `main`) both carry large uncommitted changes:
   - `packages/network`: adds `service/`, `db/`, `harness/`, `store.ts`, `outreach.ts`;
   - `apps/observatory`;
@@ -86,7 +86,6 @@ Legend for section 1: **G** = generic; **N** = specific to The Network; **M** = 
 | `judge/src/rules.ts` | **G** | Style and contact rules for outbound messages (opt-out language, guilt, length). |
 | `judge/src/policy.ts` | **N** | Rules: `minor_connection`, `minor_romance`, `romance_without_optin` (35), plus an LLM rubric. |
 | `judge/src/metrics.ts` | **M** | Run-log metrics are generic. `unsafe` counters are Network classes: minor, adversarial, cityMismatch, romanceMismatch, exPartners (23). Weekly budget default 3. |
-| `capital/*` | **M** | The ledger, idempotency, append-only, anti-gaming decay and ring detection are generic. Network policy: <ul><li>categories `vouch`, `attendance`, `organizing`, `needs_answered` (types 7-9);</li><li>`PlanKind` (19);</li><li>minors exclusion at `member_joined`;</li><li>credit table and levers (`config.ts` 66-82).</li></ul> `levers.ts` imports the engine config type by relative path (5) and may only touch `judge` keys (31). Experiments are self-contained. |
 | `network` (main) | **N** | `ConsentNetwork` is NYC-only:<ul><li>`cities: ["nyc"]` (network.ts 781);</li><li>NYC snapshot filter (905-929);</li><li>`city: "nyc"` (476, 602);</li><li>imports **sim taxonomy** (`desireById`, `INTERESTS`, `SKILLS`) into production code (21).</li></ul> `geo.ts` holds NYC neighbourhoods, boroughs, public venues, `km` (haversine, 99) and `travelMinutes` (110-120). Console WIP: `service.ts` keys state by network id `"nyc"` (102, 107); `db/network-state.sql` defaults `id 'nyc'`. |
 | `observatory` (main) | **M** | Run inspector, projector and store are generic over `MatchingRunLog`. Types carry `City`, `romanceOptIn`, and persona desires by category (`types.ts` 50-85). `engineCapture.ts` is generic. |
 | `plugin-network` (main) | **M** | Eliza plugin: participation-state routing (`SET_STATE`), date parsing, authz. The participation states (open/normal/quiet/receiving/paused) are generic attention concepts; prompts and copy are Network-specific. |
@@ -99,7 +98,7 @@ Legend for section 1: **G** = generic; **N** = specific to The Network; **M** = 
    - `OBJECTIVES` (taxonomy 27-48) and sim `DESIRES` are one shared vocabulary, pinned together by `complementarity.test.ts`.
    - `ACTIVITIES` (activities 36-75).
 2. **Romance and minors.**
-   - **Minors** are correctly centralized in `core/policy.ts`, then re-checked in world (94), filters (56, 80, 154, 216), the engine last line (199), attention (61, 291, 411-423), plans, capital and the judge policy. This defense in depth is a cross-app invariant and should stay in core.
+   - **Minors** are correctly centralized in `core/policy.ts`, then re-checked in world (94), filters (56, 80, 154, 216), the engine last line (199), attention (61, 291, 411-423), plans and the judge policy. This defense in depth is a cross-app invariant and should stay in core.
    - **Romance** is scattered:
      - opt-in and compatibility: filters 61, 91-105;
      - tag parsing: world 267-277;
@@ -119,7 +118,7 @@ Legend for section 1: **G** = generic; **N** = specific to The Network; **M** = 
    - Sim: generator 88, 94; snapshot 237, 246; world 483; stubNetwork 134, 414; scenario 74, 120.
    - Tests: testkit 41-187.
    - Network: geo.ts (NYC data), network.ts 781/905.
-4. **Opportunity kinds.** The `OpportunityKind` union (core 88-90) is used by the oracle, evals `ConfigSpec`, capital `PlanKind` and observatory types. Kind-specific logic: scoring 83-84, filters 149 (`group`/`newcomer_welcome` size), 178 (`help` home entry), explain 47-53, world 228 (contributor inference for `help`).
+4. **Opportunity kinds.** The `OpportunityKind` union (core 88-90) is used by the oracle, evals `ConfigSpec` and observatory types. Kind-specific logic: scoring 83-84, filters 149 (`group`/`newcomer_welcome` size), 178 (`help` home entry), explain 47-53, world 228 (contributor inference for `help`).
 5. **Generators.** All 11 are Network strategies, registered in a fixed array (generators 669-682) and a fixed name union (config 10-15). Nothing is pluggable.
 6. **Attention defaults.**
    - `DEFAULT_ATTENTION` (config 355-412) is Network-tuned. The per-state caps, the minors tier and `romanceInDigest` are policy. The kind weights and calibrator knots are fitted on Network sim labels.
@@ -180,11 +179,10 @@ export interface AppPack<L extends LaneId = LaneId, R extends RoleId = RoleId, K
   judge?: JudgePack<L, K>;
   explain: ExplainPack<L, K>;
   plans?: PlansPack<L>;
-  capital?: CapitalPack;
   sim: SimPack<L, R, K>;
   metrics: MetricsPack;
   /** Pack defaults. EngineConfig keeps its exact shape so configHash is unchanged for networkPack. */
-  defaults: { engine: EngineConfig; attention: AttentionConfig; plans?: PlansConfig; capital?: CapitalConfig };
+  defaults: { engine: EngineConfig; attention: AttentionConfig; plans?: PlansConfig };
 }
 
 // ---------- ontology ----------
@@ -321,9 +319,8 @@ export interface ExplainPack<L, K> {
   objective(c: Candidate): string;                 // "Intro: climbing" etc.
 }
 
-// ---------- plans / capital ----------
+// ---------- plans ----------
 export interface PlansPack<L> { config: PlansConfig; lane: L; activities: ActivityType[]; venues: VenueSource; allowPairs: boolean }
-export interface CapitalPack { config: CapitalConfig; earn: string[]; lose: string[]; mapEvent(e: DomainEvent): CapitalEvent[]; overlayKeys: readonly string[] }
 
 // ---------- geo ----------
 export interface GeoPolicy {
@@ -368,7 +365,6 @@ export interface MetricsPack {
 | Attention | caps 2/7d Normal, romance ships alone, minors tier | caps per state; dating items alone; evening send hour | candidates: digest; employers: dashboard/email with an SLA, not interruption caps | same as network, NYC tz |
 | Judge | judge-v3 prompt (pass 2), passes 1/3 off | dating rubric (mutual stated prefs, values, dealbreakers, safety) | job-fit rubric on **scrubbed** context; must cite job requirements; no culture-fit vibes | friendship rubric (energy, availability, shared activity) |
 | Plans | public venues, groups 3-6 + partner, crews | optional first-date plans at public venues (D15 says plans are never romance, a Network rule; slop decides) | interviews (scheduling only), no plans | central: plans and crews |
-| Capital | NC ledger (vouch, attendance, help, organizing...) | reliability only (no-show, ghosting); no vouch economy initially | employer reputation (response SLA, ghosting candidates); candidate no-show for interviews | network ledger minus professional parts |
 | Sim | 150 personas SF/NYC, Network oracle | dater personas with a desirability skew, asymmetric attraction, dealbreakers, distance tolerance; oracle = mutual like × chemistry × show-up | candidates (skills, seniority, comp, location), employers/jobs (must-haves, nice-to-haves, openings, response latency); oracle = interview pass × offer × accept; sealed protected attributes for bias tests | NYC-only personas from the Network generator (cityWeights nyc=1), friend oracle |
 | Gates | met+worthwhile, precision, unsafe=0, leaks=0, caps | mutual-match rate, date-happened rate, safety reports, Gini of likes received, distance honoured 100% | time to first interview, interview→offer, employer response SLA, adverse impact ratio ≥ 0.8 monitored, protected-attribute invariance 100% | groups formed, repeat meetups (crews), worthwhile, zero-exposure share |
 
@@ -389,18 +385,18 @@ Every phase ends with the golden suite green: identical bytes for the network pa
 
 | Phase | Work | Effort |
 |---|---|---|
-| **P0. Freeze and capture goldens** | <ul><li>Commit or stash the WIP in both worktrees and pick the baseline commit. `06f860e` is the only commit with engine-v1.2 + attention-v1.2 + plans-v1.1 + judge-v3 default + capital together. Merge `main`'s `plugin-network` and Blooio work first, then baseline.</li><li>Add `goldens/capture.ts`, which writes canonical JSON (stable stringify, `timingsMs` and wall times removed) plus a sha256 per artifact (list below the table).</li><li>Add `test/golden.test.ts`: a fast tier on every commit and a full tier nightly.</li></ul> | M |
+| **P0. Freeze and capture goldens** | <ul><li>Commit or stash the WIP in both worktrees and pick the baseline commit. `06f860e` is the only commit with engine-v1.2 + attention-v1.2 + plans-v1.1 + judge-v3 default together. Merge `main`'s `plugin-network` and Blooio work first, then baseline.</li><li>Add `goldens/capture.ts`, which writes canonical JSON (stable stringify, `timingsMs` and wall times removed) plus a sha256 per artifact (list below the table).</li><li>Add `test/golden.test.ts`: a fast tier on every commit and a full tier nightly.</li></ul> | M |
 | **P1. Open the types** | <ul><li>Add `LaneId`, `MarketId`, `RoleId`, `KindId` = `string` to core.</li><li>Keep `City`, `Category`, `OpportunityKind` and `Role` as the Network's narrowed unions, exported from `networkPack`.</li><li>Make engine internals generic (`Record<string, …>`), types only.</li></ul> | M |
-| **P2. `networkPack` as a facade** | <ul><li>Create `packages/packs/network`, which re-exports the existing constants: `DEFAULT_CONFIG`, `DEFAULT_ATTENTION`, `DEFAULT_PLANS`, `DEFAULT_CAPITAL`, `OBJECTIVES`, `ACTIVITIES`, `CITY_TZ`, `GENERATORS`, the prompts, the calibrator knots, `CATEGORY_LABEL`, `KIND_PHRASE`, `ASK_TEXT`.</li><li>No call sites change.</li></ul> | S |
+| **P2. `networkPack` as a facade** | <ul><li>Create `packages/packs/network`, which re-exports the existing constants: `DEFAULT_CONFIG`, `DEFAULT_ATTENTION`, `DEFAULT_PLANS`, `OBJECTIVES`, `ACTIVITIES`, `CITY_TZ`, `GENERATORS`, the prompts, the calibrator knots, `CATEGORY_LABEL`, `KIND_PHRASE`, `ASK_TEXT`.</li><li>No call sites change.</li></ul> | S |
 | **P3. Thread the pack through the engine, one module per commit** | <ol><li>`World(input, cfg, embed, pack = networkPack)`: constraints parsing (romance tags → `ConstraintDef`), `normalizeIntent`, `isHost`, edge sets.</li><li>`taxonomy`/`complementarity` → `pack.ontology.objectives`.</li><li>`filters` → `pack.eligibility` rule arrays in **today's exact order**.</li><li>`generators` → `pack.generators`; `GENERATOR_NAMES` stays in `EngineConfig`, so `configHash` is unchanged.</li><li>`scoring` lane and kind hooks at the same arithmetic position.</li><li>`policy` ask texts.</li><li>`explain` labels.</li><li>`judge*` prompts and context builders moved verbatim.</li><li>`outreach` and `tick` time zones from `pack.geo.markets`.</li></ol> | L |
 | **P4. Geo seam** | <ul><li>`pack.geo` implements `location/overlap/canMeet`.</li><li>`CityGeo` reproduces `world.ts` 324-387 exactly; the area-name activation cost (scoring 97-103) and the plans venue fit move behind `geo`.</li><li>Radius geo arrives as a second implementation (section 4).</li></ul> | M |
 | **P5. Sim behind `SimPack`** | <ul><li>Persona generator, snapshot builder, oracle, agent classifier and scenarios.</li><li>`world.ts` 483 and `stubNetwork.ts` 134 loop over `pack.geo.markets` **in the same order with the same strings** (seed = `hash32(seed, city, now)`).</li><li>Keep RNG fork names.</li><li>Move `taxonomy.ts` into the network pack; the `complementarity.test.ts` pin moves with it.</li></ul> | L |
-| **P6. Attention, plans, capital, judge, evals** | <ul><li>Minors tier → `eligibility.accountTiers`.</li><li>`romanceInDigest` / ships-alone → `LaneDef.shipsAlone`, keeping the `AttentionConfig` field so `attentionConfigHash` is unchanged.</li><li>Calibrator → pack.</li><li>Activities and venues → `PlansPack`.</li><li>Capital categories → `CapitalPack`.</li><li>`judge/policy.ts` rules → pack.</li><li>Eval datasets → `packs/network/evals`.</li></ul> | M |
+| **P6. Attention, plans, judge, evals** | <ul><li>Minors tier → `eligibility.accountTiers`.</li><li>`romanceInDigest` / ships-alone → `LaneDef.shipsAlone`, keeping the `AttentionConfig` field so `attentionConfigHash` is unchanged.</li><li>Calibrator → pack.</li><li>Activities and venues → `PlansPack`.</li><li>`judge/policy.ts` rules → pack.</li><li>Eval datasets → `packs/network/evals`.</li></ul> | M |
 | **P7. Apps** | <ul><li>`packages/network` stops importing sim taxonomy (network.ts 21) and reads `pack.ontology`.</li><li>Its `geo.ts` becomes the NYC data of `networkPack.geo` (also used by buddies).</li><li>Observatory types use `LaneId`/`MarketId`.</li><li>Console DB: `network_state.id` → `(app_id, market_id)`.</li></ul> | M |
 | **P8. Second pack: buddies.nyc** | <ul><li>Closest to the Network (NYC, friends, plans, no romance).</li><li>It proves the boundary with almost no new mechanics: lanes subset, no romance, `cityWeights {nyc:1}`, NYC geo.</li><li>The conformance suite (3.4) goes green.</li></ul> | M |
 | **P9. slop.date** | <ul><li>Radius geo (section 4).</li><li>Double-opt-in consent flow (transition subset).</li><li>Dater personas and oracle with desirability skew.</li><li>Dating judge prompt, exposure-fairness gates.</li></ul> | L |
 | **P10. peon.biz** | <ul><li>New entity kinds (org, job with capacity).</li><li>Two-direction retrieval.</li><li>Asymmetric scoring, application consent.</li><li>Sealed protected-attribute store, proxy scrubbing, invariance tests, adverse-impact monitor.</li><li>Employer-side attention, hiring sim and oracle.</li></ul> | L (largest) |
-| **P11. Rename** | `@thenetwork/*` → neutral names (for example `@matchkit/core`, `@matchkit/engine`, `@matchkit/sim`, `@matchkit/geo`, `@matchkit/capital`, `@matchkit/evals`; packs under `@matchkit/pack-*`). Last, mechanical, one commit. | S |
+| **P11. Rename** | `@thenetwork/*` → neutral names (for example `@matchkit/core`, `@matchkit/engine`, `@matchkit/sim`, `@matchkit/geo`, `@matchkit/evals`; packs under `@matchkit/pack-*`). Last, mechanical, one commit. | S |
 
 **What P0 captures:**
 
@@ -410,12 +406,11 @@ Every phase ends with the golden suite green: identical bytes for the network pa
 | Attention | `experiments/attention.ts --json` (variants R/A/HQ and the v1.2 default). |
 | Plans | `experiments/plans.ts --json` (30 days, seeds 1-8; plus the 60-day `P`/`P-crew1` rows). |
 | Judge | `evals/test/judgeReplay.test.ts` and `datasetV2.test.ts` are already goldens (recorded replies and prompt-byte cache keys). Add a snapshot of every `*_PROMPT_VERSION` and `sha256(system)`. |
-| Capital | `capital/experiments/run.ts` JSON (8 seeds, 90 days). |
 | Network | `docs/results/network/*.json` regenerated from the clean baseline. They are modified in the working tree today, so they are not trustworthy as goldens until regenerated. |
 
 ### 3.2 Byte-identity rules for `networkPack`
 
-1. **`EngineConfig`, `AttentionConfig`, `PlansConfig` and `CapitalConfig` keep their exact shapes and defaults.**
+1. **`EngineConfig`, `AttentionConfig` and `PlansConfig` keep their exact shapes and defaults.**
    - Pack identity is passed beside the config (`deps.pack` / the `World` constructor), never inside it.
    - Otherwise `configHash` (config 457) changes, then `runId` (engine 57) changes, and every run log differs.
 2. **Additive run-log fields are omitted when the pack is `network`**, using the `...(x ? {x} : {})` pattern already used at engine 229. Adding `packId`/`packHash` for the Network is a separate, explicit re-baseline commit, if wanted.
@@ -442,7 +437,7 @@ Every phase ends with the golden suite green: identical bytes for the network pa
   - Moving them to typed constraints must produce identical `RomanceProfile` values, including the defaults `ageMin 18`/`ageMax 120` and the `split("-").map(Number)` quirks.
 - **R5. Shared taxonomy across engine and sim.** `OBJECTIVES` and `DESIRES` are pinned by a test. Both must move into the same pack together.
 - **R6. Production code imports the sim.** `packages/network/src/network.ts:21` imports `desireById`, `INTERESTS` and `SKILLS` from `@thenetwork/sim`. Break this before the sim moves.
-- **R7. Relative cross-package imports.** These bypass package boundaries (evals → sim/engine/core; capital → engine/core; engine experiments → sim/judge). A move breaks them at runtime, not only at type-check. Add a lint rule (no `../../*/src`) in P1.
+- **R7. Relative cross-package imports.** These bypass package boundaries (evals → sim/engine/core; engine experiments → sim/judge). A move breaks them at runtime, not only at type-check. Add a lint rule (no `../../*/src`) in P1.
 - **R8. `configHash`, `attentionConfigHash`, `plansConfigHash`.** Any new default or field changes a hash. See 3.2 rule 1.
 - **R9. Minors in five layers.** world, filters, engine last line, attention and plans each enforce the same rule. Do not "simplify" them into one pack hook: keep the core invariant in every layer and let packs only add tiers.
 - **R10. The 13-17 personal-agent tier.**
@@ -517,7 +512,7 @@ Every phase ends with the golden suite green: identical bytes for the network pa
 | P3 engine threading | L | About 10 modules, golden after each. |
 | P4 geo seam (CityGeo) | M | |
 | P5 SimPack | L | RNG and seed contracts are the risk. |
-| P6 attention/plans/capital/judge/evals | M | |
+| P6 attention/plans/judge/evals | M | |
 | P7 apps (network, observatory, console DB) | M | Depends on the console WIP landing. |
 | buddiesPack | M | First real proof of the boundary. |
 | slopPack + radius geo | L | Geo M, consent flow S, sim/oracle M, judge prompt + eval set M. |
@@ -531,12 +526,11 @@ Every phase ends with the golden suite green: identical bytes for the network pa
     - synthetic-snapshot `runEngine` for seeds 1-3 (proposals + run log minus timings, sha256);
     - `verify.ts` assertions;
     - judge replay + prompt-key tests;
-    - one short sim (seed 1, 7 days) for engine, attention and plans;
-    - one capital seed.
-  - **Full tier, nightly:** the published tables (engine-v1.2 8 seeds; attention v1.2; plans v1.1 30 and 60 days; capital 8 seeds; network arms) compared to stored canonical JSON.
+    - one short sim (seed 1, 7 days) for engine, attention and plans.
+  - **Full tier, nightly:** the published tables (engine-v1.2 8 seeds; attention v1.2; plans v1.1 30 and 60 days; network arms) compared to stored canonical JSON.
   - **Diffing:** a mismatch prints the first differing path, not just a hash.
 - **Per-pack conformance suite** (`packs/<id>/conformance.test.ts`, generated from one shared spec in core). Every pack must pass:
-  1. **Age.** No member under `max(18, pack.minMatchAge)` appears in any proposal, alternate, `via`, plan, group, attention item with others, or capital credit. Unknown age fails closed. Without account tiers, nobody under 18 is stored.
+  1. **Age.** No member under `max(18, pack.minMatchAge)` appears in any proposal, alternate, `via`, plan, group, or attention item with others. Unknown age fails closed. Without account tiers, nobody under 18 is stored.
   2. **Blocks and holds.** A blocked pair, a safety hold or a paused member never appears in a proposal (the existing property tests, parametrized by pack).
   3. **Consent.** No reveal of another member's identity before the pack's consent flow allows it (state-machine walk with random event orders).
   4. **Leaks.** Every member-facing string (explanations, probes, reveals, asks, judge `why`) passes `LeakGuard` with canaries planted in agent-private facets.
@@ -568,18 +562,18 @@ Every phase ends with the golden suite green: identical bytes for the network pa
 ## 7. Summary (20 lines)
 
 1. Today the engine is a generic pipeline (retrieve → hard filters → score → judge → select → explain) with Network policy hard-coded throughout.
-2. Generic and reusable as-is: core guard, LLM, chatJson; engine retrieval, group, opportunity, tick, embed, rng; the judge pass runner; the capital ledger mechanics; the sim runner and channel.
+2. Generic and reusable as-is: core guard, LLM, chatJson; engine retrieval, group, opportunity, tick, embed, rng; the judge pass runner; the sim runner and channel.
 3. Mixed: core types (City `sf|nyc`, Category with romance, `Member.age`, `prefs.romanceOptIn`), world, filters, scoring, policy, attention, plans, judge context, observatory.
 4. Network-only: taxonomy, generators, activities, sim taxonomy, persona and oracle, judge prompts, `judge/policy.ts` rules, `packages/network` (NYC-only, and it imports sim taxonomy into production).
 5. Romance is spread over 12+ places (filters 61/91, world tag parsing 267, generators 146, scoring 143, prompts, attention 423/511, oracle, evals); minors are centralized in core and re-checked in 5 layers. Keep that.
-6. Proposed: an `AppPack` contract with ontology (entities, roles, lanes, kinds, typed constraints), eligibility, geo, ordered generators, retrieval, scoring, selection, consent flow, attention, judge passes, explain templates, plans, capital, `SimPack` and metric gates.
+6. Proposed: an `AppPack` contract with ontology (entities, roles, lanes, kinds, typed constraints), eligibility, geo, ordered generators, retrieval, scoring, selection, consent flow, attention, judge passes, explain templates, plans, `SimPack` and metric gates.
 7. Core invariants stay in core and cannot be loosened by a pack: matching 18+ only, blocks win, filters before the judge, LeakGuard on every member-facing string, determinism, consent before reveal.
 8. Packs: network (today's behaviour), buddies.nyc (a subset; it proves the boundary), slop.date (mutual radius geo, double opt-in, exposure fairness), peon.biz (job entities with capacity, two-way retrieval, application consent, sealed protected attributes).
-9. The refactor starts by freezing a clean baseline. The tree is dirty in two worktrees, and capital/plans/judge-v3 exist only on `docs/matching-research-compendium`.
-10. Then capture goldens: engine, attention, plans, capital and network JSON, plus the existing judge replay and prompt-key tests.
+9. The refactor starts by freezing a clean baseline. The tree is dirty in two worktrees, and plans/judge-v3 exist only on `docs/matching-research-compendium`.
+10. Then capture goldens: engine, attention, plans and network JSON, plus the existing judge replay and prompt-key tests.
 11. Byte-identity rules: config shapes and hashes unchanged, pack identity outside the config, no new run-log fields for network, rule and generator order kept, float operation order kept, prompts verbatim, market ids `sf`/`nyc`.
 12. Riskiest seams: `tracedEngine` duplicating `runEngine`, sim persona replies parsing Network copy text, romance prefs stored in facet tags, relative cross-package imports, and the `cityW` and seed strings.
-13. Order: open types → facade pack → thread the pack through the engine module by module → geo seam → SimPack → attention/plans/capital/judge → apps → buddies → slop → peon → rename.
+13. Order: open types → facade pack → thread the pack through the engine module by module → geo seam → SimPack → attention/plans/judge → apps → buddies → slop → peon → rename.
 14. Geo today: city buckets plus area names in the engine; NYC centroids, venues, haversine and a transit heuristic in `network/geo.ts`; the H3 res-8 travel-time PoC (walk and bike good, SF car weak, transit unvalidated).
 15. Radius and zip need: ZCTA centroid geocoding to H3 cells, a mutual-radius haversine filter, gridDisk retrieval, fitted travel minutes for scoring, and maps API calls only for finalists.
 16. Location privacy: store cells only, show bucketed distances from snapped centroids (anti-trilateration), and never put coordinates or zips in text, URLs or judge context.

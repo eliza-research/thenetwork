@@ -10,7 +10,6 @@
 //   pnpm run sim --only matching --matching-pack friends  run one matching pack with the pinned workload
 //   pnpm run sim --jobs 4             run independent blocks (and matching packs) in parallel child processes
 //   pnpm run sim --quick              fewer seeds and shorter runs; quality gates become tracked
-//   pnpm run sim --with-capital       also the network-capital block (slow: 32 paired seeds; nightly)
 //   pnpm run sim --json out.json      write every gate to a file
 //   pnpm run sim --only onboard --llm  also the onboarding LLM arm (keeps the provider keys; tracked only; never in CI)
 //   pnpm run sim --only journeys --llm --max-cost-usd 0.25 --max-requests 80  journeys live-LLM friction rubric (tracked only)
@@ -44,11 +43,8 @@
 //   clef      P2 Clef weight fitting: synthetic labels from the slop world's hidden appearance (seed 1, 2,000 labels
 //             per dimension); ranking recovery, weights file round trip, extraction, bias audit, labelling page
 //   five-city 5-city (sf, nyc, la, chicago, miami) conversation-script suite through ConsentNetwork, VenueManager & MeetupCoordinator (--transcripts prints transcripts)
-//   marketing global multi-city marketing growth engine: 30-day NYC+SF deterministic world, 7 adversarial storms,
-//             Dafny policy invariants, LLM cache/budget, core queue backpressure, and paired Bandit vs Uniform CPA
-//   journeys  stratified 28-persona 5-channel suite + broad-spectrum 14-style / 6-age-bracket / 14-channel /
+//   journeys  stratified 28-persona 4-channel suite + broad-spectrum 14-style / 6-age-bracket / 4-surface /
 //             6-bad-actor / league-gap journey suite (<3s offline + optional --llm friction rubric)
-//   capital   network capital: 32 paired seeds, 90 days (--with-capital or --only capital)
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
@@ -80,16 +76,12 @@ const BLOCKS: Record<string, (b: Block, o: Opts) => Promise<void>> = {
   clef: async (b) => (await import("./sim/clef.ts")).clefBlock(b),
   "five-city": async (b, o) => (await import("./sim/five-city.ts")).fiveCityBlock(b, o),
   audit: async (b) => (await import("./sim/audit.ts")).auditBlock(b),
-  marketing: async (b, o) => (await import("./sim/marketing.ts")).marketingBlock(b, o),
   journeys: async (b, o) => (await import("./sim/journeys.ts")).journeysBlock(b, o),
   "full-app": async (b, o) => (await import("./sim/full-app.ts")).fullAppBlock(b, o),
-  corp: async (b, o) => (await import("./sim/corp.ts")).corpBlock(b, o),
-  "age-liar": async (b, o) => (await import("./sim/corp.ts")).ageLiarBlock(b, o),
-  capital: async (b, o) => (await import("./sim/capital.ts")).capitalBlock(b, o),
+  "age-liar": async (b, o) => (await import("./sim/age-liar.ts")).ageLiarBlock(b, o),
 };
-const DEFAULT = ["evals", "onboard", "network", "matching", "slop", "relay", "peon", "peon-seats", "exchange", "fallback", "friends", "meetup", "clef", "five-city", "safety", "ops", "pipeline", "pipeline-slop", "audit", "marketing", "journeys", "full-app", "corp", "age-liar"];
+const DEFAULT = ["evals", "onboard", "network", "matching", "slop", "relay", "peon", "peon-seats", "exchange", "fallback", "friends", "meetup", "clef", "five-city", "safety", "ops", "pipeline", "pipeline-slop", "audit", "journeys", "full-app", "age-liar"];
 const DISPATCH_WEIGHT: Readonly<Record<string, number>> = {
-  capital: 100,
   "matching:ntwrk": 95,
   "matching:slop": 92,
   "matching:friends": 88,
@@ -107,8 +99,6 @@ const DISPATCH_WEIGHT: Readonly<Record<string, number>> = {
   meetup: 28,
   "five-city": 25,
   "full-app": 24,
-  marketing: 22,
-  corp: 20,
   onboard: 20,
   "age-liar": 15,
   relay: 15,
@@ -133,7 +123,7 @@ const skip = [...new Set(values("skip").map(name => resolveBlockName(name.trim()
 const unknown = [...new Set([...only, ...skip])].filter(x => !Object.hasOwn(BLOCKS, x)).map(name => name || "<empty>");
 if (unknown.length) { console.error(`unknown block: ${unknown.join(", ")}; known: ${Object.keys(BLOCKS).join(", ")}`); process.exit(2); }
 if (only.length && skip.length) { console.error("Choose --only or --skip."); process.exit(2); }
-const run = only.length ? only : [...DEFAULT, ...(argv.includes("--with-capital") || argv.includes("--nightly") ? ["capital"] : [])].filter(name => !skip.includes(name));
+const run = only.length ? only : DEFAULT.filter(name => !skip.includes(name));
 if (!run.length) { console.error("Select at least one simulation block."); process.exit(2); }
 const matchingPacks = values("matching-pack").filter(Boolean);
 const matchingPack = matchingPacks[0];

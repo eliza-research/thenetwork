@@ -84,7 +84,12 @@ export class SessionService {
   }
 
   /** True when the session's OTP login is recent enough for delete everything. */
-  fresh(s: Session) { return freshSignIn(this.now() - s.startedAt); }
+  fresh(s: Session) {
+    const elapsed = this.now() - s.startedAt;
+    // A future/corrupt startedAt gives negative (or NaN) elapsed, which `elapsed <= stepUp`
+    // alone would read as fresh — potentially for as long as the timestamp is ahead.
+    return Number.isFinite(elapsed) && elapsed >= 0 && freshSignIn(elapsed);
+  }
 
   async revoke(token: string | undefined) {
     if (token) await this.store.revokeSession(this.hash(token), this.now());

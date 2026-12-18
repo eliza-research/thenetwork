@@ -1,7 +1,6 @@
 import { expect, test } from "vitest";
 import { DAY, HOUR, type MemberId } from "@thenetwork/core";
 import { friendsPack, plans } from "@thenetwork/engine";
-import { CapitalLedger, ledgerReader } from "../src/capital.ts";
 import { copy } from "../src/copy.ts";
 import type { NetworkOptions } from "../src/index.ts";
 import { planCatalogPlace } from "../src/network.ts";
@@ -642,30 +641,6 @@ test("an adult table approved before a teen pair books the same place within 2 h
   expect(near.w.net.teenItemCurrent("teen-near-table")).toBe(true);
   expect(tableMeetings(near.w, near.oppId)).toEqual([]);
   expect(stageOf(near.w, near.oppId)).toBe("closed");
-});
-
-test("organizing reach adds a fitting adult and never a fitting teen-ready 16-year-old, and a table with a minor gets no reach", async () => {
-  const venue = PLAN_VENUES.find(v => v.allAges && v.adultPlans && v.activities.includes("coffee_crawl"))!;
-  expect(venue).toBeDefined();
-  const ledger = new CapitalLedger();
-  for (const id of ["a30", "a31", "a32"]) ledger.record({ id: `join:${id}`, type: "member_joined", member: id, age: 30, t: START - 7 * DAY });
-  for (const daysAgo of [6, 5, 4]) ledger.record({
-    id: `organized:${daysAgo}`, type: "organized", organizer: "a30", planId: `prior:${daysAgo}`,
-    publicVenue: true, recurring: true, attendees: ["a31", "a32"], label: "Coffee crawl", t: START - daysAgo * DAY,
-  });
-  const capital = ledgerReader(ledger);
-  expect(capital.organizingReach("a30", START).reservedForLowExposure).toBeGreaterThan(0);
-  const coffee = (id: string, name: string, age: number): Spec => ({ id, name, age, area: venue.area, interests: ["coffee", "climbing"] });
-  const ids = ["a30", "a31", "a32", "f30", "t16", "t17"];
-  const w = world(ids, { plans: false, pack: friendsPack, capital }, coffee);
-  verified(w, ...ids);
-  await w.onboard(...ids);
-  const reach = (plan: plans.Plan) => (w.net as unknown as { withReach(plan: plans.Plan, now: number): plans.Plan }).withReach(plan, w.clock.now());
-  const adultPlan = tablePlan("adult_reach", ["a30", "a31", "a32"], { quorum: 3, max: 3, hostId: "a30", activityId: "coffee_crawl", venue });
-  expect(reach(adultPlan).invited).toEqual(["a30", "a31", "a32", "f30"]);
-  const teenPlan = tablePlan("teen_reach", ["t16", "t17"], { quorum: 2, max: 3, hostId: "t17", activityId: "coffee_crawl", venue });
-  expect(reach(teenPlan)).toEqual(teenPlan);
-  expect(w.log("organizing_reach").map(l => l.detail.planId)).toEqual(["adult_reach"]);
 });
 
 test("an ntwrk gathering's priority and grouping evidence hold the adults and never a teen-ready member", async () => {

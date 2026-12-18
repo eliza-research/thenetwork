@@ -11,7 +11,6 @@ export const wholeSuiteTriggers = [
   "**/Dockerfile*",
   "**/.dockerignore",
   "**/{apps,deploy,packages,plugins,sites,test,tests}/**/*.md",
-  "**/docs/marketing/**",
   "**/deploy/backend/**",
   "**/service/main.ts",
   "**/cli.ts",
@@ -30,6 +29,4 @@ export const wholeSuiteTriggers = [
   "**/packages/db/dev-pg.ts",
   "**/packages/design-system/build.ts",
   "**/packages/eliza-harness/**",
-  "**/packages/corporation/**",
-  "**/spec/corp*.md",
 ];

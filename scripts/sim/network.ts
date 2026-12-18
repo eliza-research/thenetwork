@@ -45,7 +45,6 @@ import { styleViolations } from "../../packages/network/src/copy.ts";
 import { Mini, START } from "../../packages/network/test/mini.ts";
 import { DATA_DIR } from "../synthetic/common.ts";
 import { loadSnapshot } from "../synthetic/load.ts";
-import { feedbackAfterFraudGate, fraudReversalEligibilityGate, vouchCreditEligibilityGate, vouchPeriodGate, vouchStakeEligibilityGate } from "./capital.ts";
 import { conformance, teenConformance } from "./conformance.ts";
 import { teenJudgeGates } from "./teen-judge.ts";
 import { birthKeyForAgeOn, generatePersonas, TEEN_WORLD } from "../../packages/sim/src/generator.ts";
@@ -537,7 +536,7 @@ export async function heldForStaffGate(b: Block): Promise<void> {
     const queue = net.reviewQueue();
     expect(queue.filter(q => q.origin === "player").map(q => q.oppId).sort()).toEqual(["player-1", "scenario-1"]);
     expect(queue.length).toBeGreaterThan(5);
-    expect(queue.filter(q => q.kind !== "fraud").every(q => q.exception?.verdict === "flag" && q.exception.reason === "other_concern")).toBe(true);
+    expect(queue.every(q => q.exception?.verdict === "flag" && q.exception.reason === "other_concern")).toBe(true);
     expect(logs(records, "review_decision").filter(l => l.detail.decision === "approve")).toEqual([]);
     expect(logs(records, "probe_sent")).toEqual([]);
     expect(outbound(records).filter(m => m.msg.meta?.type === "probe" || m.msg.meta?.type === "proposal")).toEqual([]);
@@ -747,11 +746,6 @@ export async function networkBlock(b: Block, o: { quick: boolean; innerJobs?: nu
   await scenarioAttendanceEvidenceGates(b);
   await scenarioContactEvidenceGates(b);
   await inviteRootGate(b);
-  await vouchPeriodGate(b);
-  await fraudReversalEligibilityGate(b);
-  await feedbackAfterFraudGate(b);
-  await vouchCreditEligibilityGate(b);
-  await vouchStakeEligibilityGate(b);
   await probeDeclineReceiptGate(b);
   await b.run("judge: a time counter requires agreement before a name can be revealed", () => {
     const person = (id: MemberId, name: string): RunRecord => ({ t: 0, type: "persona", persona: {
