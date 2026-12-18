@@ -69,9 +69,9 @@ export function toNetworkReason(app: AppId, code: string, note?: string): { reas
 export function slaHours(spec = process.env.OBSERVATORY_REVIEW_SLA_HOURS): Record<AppId, number> {
   const out = { ...DEFAULT_SLA_HOURS };
   for (const part of (spec ?? "").split(",").map(x => x.trim()).filter(Boolean)) {
-    const [a, h] = part.split(":");
+    const [a, h, ...rest] = part.split(":");
     const n = Number(h);
-    if (!isAppId(a) || !Number.isFinite(n) || n <= 0) throw new Error(`OBSERVATORY_REVIEW_SLA_HOURS: bad entry "${part}" (use app:hours)`);
+    if (rest.length || !isAppId(a) || !Number.isFinite(n) || n <= 0) throw new Error(`OBSERVATORY_REVIEW_SLA_HOURS: bad entry "${part}" (use app:hours)`);
     out[a] = n;
   }
   return out;
