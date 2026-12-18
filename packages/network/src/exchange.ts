@@ -223,7 +223,7 @@ export interface ExchangeParseContext {
 }
 
 const CREATE_PREFIX_RE = /^(?:(?:list|post|offer|sell(?:ing)?|giving away|free|iso|in search of|looking for|wanted|swap(?:ping)?|barter|trade|spare seat|spare ticket|extra ticket|rent(?:ing)? out|borrow(?:ing)?|sublet(?:ting)?|roommate)\b)/i;
-const NATURAL_OFFER_RE = /\b(?:(?:i'?m|i\s+am|im)\s+an?\s+(?:photographer|videographer|tutor|handyman|designer|developer|barber|trainer|chef|dj|cleaner|mover|electrician|plumber|mechanic|coach|stylist|tailor|carpenter|painter)\s+(?:selling|offering|available\s+for|booking)\b|(?:i'?m|i\s+am|im)\s+(?:selling|offering|renting\s+out|subletting|giving\s+away)\s+(?:my\s+|a\s+|an\s+|some\s+)?[a-z])/i;
+const NATURAL_OFFER_RE = /\b(?:(?:i'?m|i\s+am|im)\s+an?\s+(?:photographer|videographer|tutor|handyman|designer|developer|barber|trainer|chef|dj|cleaner|mover|electrician|plumber|mechanic|coach|stylist|tailor|carpenter|painter|realtor|real\s+estate\s+agent)\s+(?:selling|offering|available\s+for|booking)\b|(?:i'?m|i\s+am|im)\s+(?:selling|offering|renting\s+out|subletting|giving\s+away)\s+(?:my\s+|a\s+|an\s+|some\s+)?[a-z])/i;
 const FREE_DAY = "(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?s?|weekends?|weekdays?";
 const FREE_TIME = `(?:now|rn|today|tonight|tomorrow|tmrw|tmr|later|anytime|after|before|until|till|${FREE_DAY}|mornings|afternoons|evenings|nights|(?:this|next|most|all|any|every)\\s+(?:${FREE_DAY}|(?:morning|afternoon|evening|night|day|week)s?|time)|(?:at|around|from)\\s+\\d|on\\s+(?:${FREE_DAY}|the\\s+weekend)|in\\s+the\\s+(?:morning|afternoon|evening)|in\\s+(?:an?\\s+(?:hour|bit|sec|min(?:ute)?)|(?:a\\s+)?(?:few|couple)(?:\\s+(?:of\\s+)?(?:minutes|mins|hours|hrs))?|\\d{1,3}\\s*(?:minutes?|mins?|hours?|hrs?))|\\d{1,2}(?::[0-5]\\d)?\\s*(?:am|pm)|\\d{1,2}:[0-5]\\d)\\b`;
 const FREE_TAIL_TIME = `(?:\\s+(?:\\d{1,2}(?::[0-5]\\d)?\\s*(?:am|pm)?|${FREE_DAY}|(?:morning|afternoon|evening|night|day|week)s?|and|or|&|ish|too|again|lol|rn|now|today|tonight|tomorrow|tmrw|work|this|next|all|after|before|until|till|at|on|the|in|an?|hours?|mins?|minutes|bit|few))*`;
@@ -291,6 +291,9 @@ function classifyCategoryAndSub(text: string, isSpareSeat: boolean, isSwap: bool
   }
   if (/\b(?:parking\s+spot|garage\s+spot|storage\s+(?:unit|space))\b/.test(lower)) {
     return { category: "housing", subCategory: "housing_parking" };
+  }
+  if (/\b(?:realtor|real\s+estate\s+agent|apartment[- ]hunting\s+help)\b/.test(lower)) {
+    return { category: "services", subCategory: "services_general" };
   }
   if (/\b(?:apartment|1br|2br|studio\s+apt|lease\s+takeover|flat\s+for\s+rent|condo\s+for\s+rent)\b/.test(lower)) {
     return { category: "housing", subCategory: "housing_apt" };

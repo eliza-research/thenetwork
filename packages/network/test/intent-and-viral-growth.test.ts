@@ -5,7 +5,7 @@ import { classify, extractProfile, extractTargetCity } from "../src/classify.ts"
 import { buildBringAFriendInviteCopy } from "../src/copy.ts";
 import { parseExchangeCommand } from "../src/exchange.ts";
 import { understandPrompt, validateUnderstood } from "../src/extract.ts";
-import { parseNaturalGigIntent } from "../src/gigs.ts";
+import { isGigCommand, parseNaturalGigIntent } from "../src/gigs.ts";
 import { memberInvitationLink, type MemberInviteRequest } from "../src/invitation.ts";
 import { isPostingCommand, parsePosting } from "../src/jobs.ts";
 import { parseBringAFriendCommand } from "../src/network.ts";
@@ -104,6 +104,45 @@ describe("5 benchmark intent phrases (offline deterministic extraction + routing
     // Minors are strictly refused on local exchange.
     const minorEx = parseExchangeCommand(phrase, { age: 16, source: "thread", defaultCity: "nyc" });
     expect(minorEx).toMatchObject({ kind: "refused", reason: "adults_only" });
+  });
+
+  test("2b. realtor / real estate agent offering apartment hunting help routes like other local services", () => {
+    for (const phrase of [
+      "I'm a realtor offering apartment hunting help",
+      "I'm a real estate agent offering apartment hunting help",
+      "I'm a realtor available for apartment hunting",
+    ]) {
+      const c = classify(phrase);
+      expect(c.kind, phrase).toBe("people_request");
+      expect(c.desireId, phrase).toBe("offer_local_service");
+      expect(parseNaturalGigIntent(phrase), phrase).toMatchObject({ side: "offering" });
+      const ex = parseExchangeCommand(phrase, { age: 27, source: "thread", defaultCity: "nyc" });
+      expect(ex.kind, phrase).toBe("command");
+      if (ex.kind === "command" && ex.command.kind === "create") {
+        expect(ex.command.draft.side).toBe("offering");
+        expect(ex.command.draft.category).toBe("services");
+        expect(ex.command.draft.subCategory).toBe("services_general");
+      } else {
+        throw new Error("expected exchange create command");
+      }
+    }
+
+    // Seeking a realtor is a gig/service request, like seeking a photographer.
+    expect(isGigCommand("looking for a realtor")).toBe(true);
+    expect(isGigCommand("looking for a real estate agent")).toBe(true);
+    expect(isGigCommand("need two real estate agents")).toBe(true);
+
+    // Bare identity and plain apartment seeking are unchanged.
+    expect(classify("I'm a realtor").desireId).not.toBe("offer_local_service");
+    expect(isGigCommand("looking for an apartment")).toBe(false);
+    const iso = parseExchangeCommand("ISO apartment hunting, 2br in Brooklyn $2500", { age: 27, source: "thread", defaultCity: "nyc" });
+    expect(iso.kind).toBe("command");
+    if (iso.kind === "command" && iso.command.kind === "create") {
+      expect(iso.command.draft.category).toBe("housing");
+      expect(iso.command.draft.subCategory).toBe("housing_apt");
+    } else {
+      throw new Error("expected exchange create command");
+    }
   });
 
   test("3. 'I want to hire a React dev' routes to hiring job posting without misclassifying as job seeker", () => {
