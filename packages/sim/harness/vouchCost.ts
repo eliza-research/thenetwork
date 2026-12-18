@@ -73,6 +73,7 @@ interface World {
 
 const SCHEMA = "thenetwork/vouch-cost-sim/1" as const;
 const RING_INVITER_ROOTS = 1;
+const RING_MUTUAL_MULTIPLIER = 1;
 export const VOUCH_COST_CAVEAT = "self-run synthetic simulation; not production, no chain, no token";
 
 function round(x: number, digits = 4): number {
@@ -156,17 +157,24 @@ function computeWeights(world: World, opts: Required<VouchCostOptions>): WeightI
   return { world, baselineWeights, piiFreeWeights };
 }
 
-function fakeWeight(k: number, policy: VouchPolicy): number {
+function fakeWeight(k: number, policy: VouchPolicy, ringInviterRoots: number, ringMutualMultiplier: number): number {
   if (policy === "baseline") return k - 1;
-  const lineages = Math.min(k, RING_INVITER_ROOTS);
+  const lineages = Math.min(k, ringInviterRoots);
   const independent = k - Math.ceil(k / lineages);
-  return Math.min(1 + independent, k - 1);
+  const raw = 1 + independent * ringMutualMultiplier;
+  return Math.min(raw, k - 1);
 }
 
-function sybilCost(weights: readonly number[], policy: VouchPolicy, opts: Required<VouchCostOptions>): { cost: number | null; topShare: number } {
+function sybilCost(
+  weights: readonly number[],
+  policy: VouchPolicy,
+  opts: Required<VouchCostOptions>,
+  ringInviterRoots: number,
+  ringMutualMultiplier: number,
+): { cost: number | null; topShare: number } {
   let topShareAtCap = 0;
   for (let k = 1; k <= opts.maxFakes; k++) {
-    const fakeW = fakeWeight(k, policy);
+    const fakeW = fakeWeight(k, policy, ringInviterRoots, ringMutualMultiplier);
     const combined: { w: number; fake: boolean }[] = [
       ...weights.map(w => ({ w, fake: false })),
       ...Array.from({ length: k }, () => ({ w: fakeW, fake: true })),
@@ -193,10 +201,16 @@ function independentVouchesThreshold(weights: readonly number[], policy: VouchPo
   return Math.floor((threshold - base) / 1.25) + 1;
 }
 
-function simulatePolicy(input: WeightInputs, policy: VouchPolicy, opts: Required<VouchCostOptions>): VouchCostMetrics {
+function simulatePolicy(
+  input: WeightInputs,
+  policy: VouchPolicy,
+  opts: Required<VouchCostOptions>,
+  ringInviterRoots: number,
+  ringMutualMultiplier: number,
+): VouchCostMetrics {
   const world = input.world;
   const weights = policy === "baseline" ? input.baselineWeights : input.piiFreeWeights;
-  const sybil = sybilCost(weights, policy, opts);
+  const sybil = sybilCost(weights, policy, opts, ringInviterRoots, ringMutualMultiplier);
   const ranked = world.members.map((_, i) => ({ i, w: weights[i]! })).sort((a, b) => b.w - a.w || a.i - b.i);
   let intros = 0;
   let mutualYes = 0;
@@ -328,11 +342,25 @@ function validateVouchCostOptions(raw: unknown): Required<VouchCostOptions> {
 }
 
 export function runVouchCostSim(options: VouchCostOptions = {}): VouchCostReport {
+  return runVouchCostRingSim(options, RING_INVITER_ROOTS, RING_MUTUAL_MULTIPLIER);
+}
+
+export function runVouchCostRingSim(
+  options: VouchCostOptions = {},
+  ringInviterRoots = RING_INVITER_ROOTS,
+  ringMutualMultiplier = RING_MUTUAL_MULTIPLIER,
+): VouchCostReport {
+  if (!Number.isInteger(ringInviterRoots) || ringInviterRoots < 1) {
+    throw new RangeError("invalid ring model option ringInviterRoots: expected a positive integer");
+  }
+  if (!Number.isFinite(ringMutualMultiplier) || ringMutualMultiplier < 0) {
+    throw new RangeError("invalid ring model option ringMutualMultiplier: expected a finite number >= 0");
+  }
   const opts = validateVouchCostOptions(options);
   const world = buildWorld(opts);
   const weights = computeWeights(world, opts);
-  const baseline = simulatePolicy(weights, "baseline", opts);
-  const piiFree = simulatePolicy(weights, "pii-free", opts);
+  const baseline = simulatePolicy(weights, "baseline", opts, ringInviterRoots, ringMutualMultiplier);
+  const piiFree = simulatePolicy(weights, "pii-free", opts, ringInviterRoots, ringMutualMultiplier);
   const cost = (m: VouchCostMetrics) => (m.sybilCostFakes === null ? opts.maxFakes + 1 : m.sybilCostFakes);
   const checks = {
     sybilCostHigher: cost(piiFree) > cost(baseline),

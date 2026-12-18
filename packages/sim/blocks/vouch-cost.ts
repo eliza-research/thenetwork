@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { runVouchCostSim, type VouchCostOptions, type VouchCostReport } from "../harness/vouchCost.ts";
+import { runVouchCostRingSim, runVouchCostSim, type VouchCostOptions, type VouchCostReport } from "../harness/vouchCost.ts";
 import { Block, digest, expect } from "./gate.ts";
 
 const SEEDS = [1, 2, 3, 4, 5] as const;
@@ -532,7 +532,52 @@ export async function vouchCostBlock(b: Block): Promise<void> {
     const baseline = r.metrics.baseline.sybilCostFakes;
     return baseline !== null && sybilCost(r, "pii-free") > baseline ? [] : [`seed ${r.seed} baseline=${baseline} pii-free=${r.metrics["pii-free"].sybilCostFakes}`];
   });
-  b.gate("vouch-cost: PII-free sybil cost exceeds finite baseline cost on seeds 1-5", sybilWinFailures.length === 0, sybilWinFailures.join("; ") || `seeds ${SEEDS.join(",")}`);
+  b.gate("vouch-cost: under RING_INVITER_ROOTS=1, PII-free sybil cost exceeds finite baseline cost on seeds 1-5", sybilWinFailures.length === 0, sybilWinFailures.join("; ") || `seeds ${SEEDS.join(",")}`);
+
+  const ringSeed1R2 = runVouchCostRingSim({ seed: 1 }, 2);
+  const ringSeed1R2Mutual = runVouchCostRingSim({ seed: 1 }, 2, 1.25);
+  const ringSeed3R4 = runVouchCostRingSim({ seed: 3 }, 4);
+  const ringNoVouchR2 = runVouchCostRingSim({ seed: 1, members: 240, vouchRate: 0, popularityNoise: 10 }, 2);
+  const ringSeed1R1Mutual = runVouchCostRingSim({ seed: 1 }, 1, 1.25);
+  const ringCost = (r: VouchCostReport, policy: "baseline" | "pii-free") => r.metrics[policy].sybilCostFakes;
+  const ringFailures: string[] = [];
+  if (!(ringCost(ringSeed1R2, "baseline") === 7 && ringCost(ringSeed1R2, "pii-free") === 10)) {
+    ringFailures.push(`R=2 seed1 baseline=${ringCost(ringSeed1R2, "baseline")} pii-free=${ringCost(ringSeed1R2, "pii-free")}`);
+  }
+  if (!(ringCost(ringSeed1R2Mutual, "baseline") === 7 && ringCost(ringSeed1R2Mutual, "pii-free") === 8)) {
+    ringFailures.push(`R=2 mutual seed1 baseline=${ringCost(ringSeed1R2Mutual, "baseline")} pii-free=${ringCost(ringSeed1R2Mutual, "pii-free")}`);
+  }
+  if (!(ringCost(ringSeed3R4, "baseline") === 8 && ringCost(ringSeed3R4, "pii-free") === 7)) {
+    ringFailures.push(`R=4 seed3 baseline=${ringCost(ringSeed3R4, "baseline")} pii-free=${ringCost(ringSeed3R4, "pii-free")}`);
+  }
+  if (!(ringCost(ringNoVouchR2, "baseline") === 10 && ringCost(ringNoVouchR2, "pii-free") === 3)) {
+    ringFailures.push(`R=2 vouchRate=0 baseline=${ringCost(ringNoVouchR2, "baseline")} pii-free=${ringCost(ringNoVouchR2, "pii-free")}`);
+  }
+  if (!(ringCost(ringSeed1R1Mutual, "pii-free") === null)) {
+    ringFailures.push(`R=1 mutual seed1 pii-free=${ringCost(ringSeed1R1Mutual, "pii-free")}`);
+  }
+  b.gate(
+    "vouch-cost: multi-root rings make PII-free sybil cost finite and can undercut baseline",
+    ringFailures.length === 0,
+    ringFailures.join("; ") ||
+      `R=2 seed1 7->10; R=2 mutual 7->8; R=4 seed3 8->7 (lower); R=2 vouchRate=0 10->3 (lower); R=1 mutual still null`,
+  );
+
+  const tinyFinite = runVouchCostSim({ members: 1, firstInvite: 1, maxFakes: 32 });
+  const fourMembers = runVouchCostSim({ members: 4, maxFakes: 32 });
+  const boundaryFailures: string[] = [];
+  if (!(tinyFinite.metrics.baseline.sybilCostFakes === 2 && tinyFinite.metrics["pii-free"].sybilCostFakes === 10)) {
+    boundaryFailures.push(`members=1 baseline=${tinyFinite.metrics.baseline.sybilCostFakes} pii-free=${tinyFinite.metrics["pii-free"].sybilCostFakes}`);
+  }
+  if (!(fourMembers.metrics.baseline.sybilCostFakes === 3 && fourMembers.metrics["pii-free"].sybilCostFakes === null)) {
+    boundaryFailures.push(`members=4 baseline=${fourMembers.metrics.baseline.sybilCostFakes} pii-free=${fourMembers.metrics["pii-free"].sybilCostFakes}`);
+  }
+  b.gate(
+    "vouch-cost: R=1 null boundary holds when top decile <= members; tiny members give a finite PII-free win",
+    boundaryFailures.length === 0,
+    boundaryFailures.join("; ") ||
+      `members=1 baseline=2 pii-free=10 (finite win); members=4 baseline=3 pii-free=null (maxFakes=32)`,
+  );
 
   const forbiddenOutput = reports.flatMap(r => (FORBIDDEN_OUTPUT.test(JSON.stringify(r)) ? [`seed ${r.seed}`] : []));
   b.gate("vouch-cost output has no names, lookup, room writes, appearance or standing fields", forbiddenOutput.length === 0, forbiddenOutput.join(",") || `seeds ${SEEDS.join(",")}`);
