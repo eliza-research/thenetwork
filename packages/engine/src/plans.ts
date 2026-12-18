@@ -34,7 +34,6 @@ import { pairValueScale } from "../../core/src/generated/pairValue.ts";
 import { listedEventMinimumAge } from "../../core/src/public-event-age.ts";
 import { chooseCircle, circleKey, formsGroups, groupLane, leastMiseryUtility, pairCircle, poolCircles, poolGraph, type GroupCircle } from "./group.ts";
 import { compareText, type MatchProfile } from "./match/profile.ts";
-import { eligiblePair } from "./match/pair.ts";
 import { checkMemberFacing } from "./judgeCommon.ts";
 import { fromLocal, localParts } from "@thenetwork/core";
 import { sha256 } from "./hash.ts";
@@ -490,8 +489,10 @@ export function planProposals(w: World, inp: PlannerInput, pcfg: PlansConfig = D
         const host = partner ? undefined : hostOf(best.circle);
         const primary = admit(best.circle, host);
         if (!primary) continue;
-        // Alternates have a pair value with every primary member and pass the pair gate with each
-        // other (a blocked pair of alternates could both be backfilled, engine-attention-plans-2).
+        // Alternates have a pair value with every primary member and with each other: two
+        // alternates can both be backfilled into the same group, so the pair between them
+        // needs the full pair value (eligibility and the utility floor), not eligibility
+        // alone (a blocked pair of alternates could both be backfilled, engine-attention-plans-2).
         const alternates: MemberId[] = [];
         for (const id of pool2.filter(x => !primary.includes(x))
           .sort((x, y) => (fits.get(y)!.get(a.id)! * avail.get(y)! - fits.get(x)!.get(a.id)! * avail.get(x)!) || byTie(x, y))) {
@@ -499,7 +500,7 @@ export function planProposals(w: World, inp: PlannerInput, pcfg: PlansConfig = D
           const ageAllowed = teenGroupReason(w, [...primary, ...alternates, id], PP.lane, slot.end) === null;
           const profile = graph.profiles.get(id);
           const compatible = profile !== undefined && primary.every(p => graph.value(p, id) !== undefined)
-            && alternates.every(x => { const other = graph.profiles.get(x); return other !== undefined && eligiblePair(w, other, profile) === null; });
+            && alternates.every(x => graph.value(x, id) !== undefined);
           if (isPlanAlternate(ageAllowed, compatible)) alternates.push(id);
         }
         const id = `plan_${sha256(`${city}|${a.id}|${destination.id}|${start}|${circleKey(primary)}|${now}`).slice(0, 16)}`;
