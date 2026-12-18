@@ -55,6 +55,21 @@ describe("CI review requirements", () => {
       });
     }
 
+    // "age" inside page/agent/package/message/manager is not an age-policy path.
+    for (const [path, pathClass] of [
+      ["package.json", "CiOrLockfile"],
+      ["apps/site/src/LandingPage.tsx", "RoutineFeature"],
+      ["packages/core/src/generated/agentSignup.ts", "RoutineFeature"],
+      ["packages/ui/src/components/MessagesButton.tsx", "RoutineFeature"],
+      ["packages/network/src/venue-manager.ts", "RoutineFeature"],
+      ["spec/memberAge.md", "AgePolicy"],
+      ["packages/platform/src/age-assurance.ts", "AgePolicy"],
+      ["packages/core/src/generated/teenIntroSwitch.ts", "AgePolicy"],
+      ["packages/sim/scenarios/minor-joins-single-player.json", "AgePolicy"],
+    ] as const) {
+      expect(classifyAffectedPaths([path]), path).toMatchObject({ pathClass });
+    }
+
     // Tier 0 telemetry vs Tier 1 routine feature
     const tier0 = classifyAffectedPaths(["packages/core/src/telemetry.ts"]);
     expect(tier0.tier).toBe("Tier0DraftFix");
