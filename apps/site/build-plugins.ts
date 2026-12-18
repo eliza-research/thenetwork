@@ -91,7 +91,7 @@ export function withoutLove(md: string): string {
     if (/^- /.test(line)) {
       // A list item and its indented continuation lines.
       let j = i + 1;
-      while (j < lines.length && /^ {2}\S/.test(lines[j]!)) j++;
+      while (j < lines.length && /^(?: {2,}|\t)\S/.test(lines[j]!)) j++;
       const item = lines.slice(i, j);
       if (item.some(l => OPENAI_EXCLUDED.test(l))) { i = j - 1; continue; }
     }
