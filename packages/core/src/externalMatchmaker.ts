@@ -335,7 +335,7 @@ function makePersona(
     hubs: [...hubs],
     verticals: ["love", "friendship"],
     humanOperated: true,
-    bioDisclosure: `Local matchmaker & small-group host in ${cityLabel} (not love here myself — setting up real offline intros).`,
+    bioDisclosure: `Local matchmaker & small-group host in ${cityLabel} (not dating here myself — setting up real offline intros).`,
     status: "active",
     dailyOutboundCap: 10,
     dailyOutboundCount: 0,
@@ -1431,20 +1431,20 @@ export function buildLoveOpenerScript(params: {
     }
     return clampSms(
       hasExplicitDetail
-        ? `Fair enough${nameClause} — full disclosure, I'm working as a local matchmaker in ${city}, not love here myself. Your note about ${detail} fits someone great I'd love to introduce you to — open to me setting it up?`
-        : `Fair enough${nameClause} — full disclosure, I'm working as a local matchmaker in ${city}, not love here myself. I have someone great I'd love to introduce you to — would you be open to me setting it up?`,
-      `Fair enough${nameClause} — full disclosure, I'm a local matchmaker in ${city} (not love here myself) and have someone great to introduce you to — open to me setting it up?`
+        ? `Fair enough${nameClause} — full disclosure, I'm working as a local matchmaker in ${city}, not dating here myself. Your note about ${detail} fits someone great I'd love to introduce you to — open to me setting it up?`
+        : `Fair enough${nameClause} — full disclosure, I'm working as a local matchmaker in ${city}, not dating here myself. I have someone great I'd love to introduce you to — would you be open to me setting it up?`,
+      `Fair enough${nameClause} — full disclosure, I'm a local matchmaker in ${city} (not dating here myself) and have someone great to introduce you to — open to me setting it up?`
     );
   }
   if (tone === "casual") {
     return clampSms(
-      `hey ${name} — quick heads up so i'm not wasting your time: i'm actually a local matchmaker here in ${city} (not love on here myself). saw your prompt about ${detail} and i've got someone great i'd love to connect you with — mind if i set it up?`,
-      `hey ${name} — full disclosure i'm a local matchmaker in ${city} (not love on here myself) and i've got someone great to connect you with — mind if i set it up?`
+      `hey ${name} — quick heads up so i'm not wasting your time: i'm actually a local matchmaker here in ${city} (not dating on here myself). saw your prompt about ${detail} and i've got someone great i'd love to connect you with — mind if i set it up?`,
+      `hey ${name} — full disclosure i'm a local matchmaker in ${city} (not dating on here myself) and i've got someone great to connect you with — mind if i set it up?`
     );
   }
   return clampSms(
-    `Hi ${name} — quick heads up so I'm transparent: I'm a local matchmaker in ${city} (not love here myself). I noticed your note about ${detail} and have someone great I'd love to introduce you to. Would you be open to me setting it up?`,
-    `Hi ${name} — full disclosure, I'm a local matchmaker in ${city} (not love here myself) and have someone great to introduce you to. Would you be open to me setting it up?`
+    `Hi ${name} — quick heads up so I'm transparent: I'm a local matchmaker in ${city} (not dating here myself). I noticed your note about ${detail} and have someone great I'd love to introduce you to. Would you be open to me setting it up?`,
+    `Hi ${name} — full disclosure, I'm a local matchmaker in ${city} (not dating here myself) and have someone great to introduce you to. Would you be open to me setting it up?`
   );
 }
 
@@ -1466,12 +1466,12 @@ export function buildFriendshipMeetupOpenerScript(params: {
   const time = cleanPhrase(params.timeLabel);
   if (tone === "casual") {
     return clampSms(
-      `hey ${name} — saw you're into ${hobby}. i organize small 4-5 person ${activity} hangs in ${hood} for people new in town or looking to make new friendship (platonic group). doing one ${day} around ${time} — want me to save you a spot?`,
+      `hey ${name} — saw you're into ${hobby}. i organize small 4-5 person ${activity} hangs in ${hood} for people new in town or looking to make new friends (platonic group). doing one ${day} around ${time} — want me to save you a spot?`,
       `hey ${name} — i organize small 4-5 person ${activity} hangs in ${hood} (platonic group). doing one ${day} around ${time} — want me to save you a spot?`
     );
   }
   return clampSms(
-    `Hi ${name} — I noticed you enjoy ${hobby}. I host small 4-5 person ${activity} meetups in ${hood} for people new in town or looking to make new friendship (platonic group). We're meeting ${day} around ${time} — would you like me to save you a spot?`,
+    `Hi ${name} — I noticed you enjoy ${hobby}. I host small 4-5 person ${activity} meetups in ${hood} for people new in town or looking to make new friends (platonic group). We're meeting ${day} around ${time} — would you like me to save you a spot?`,
     `Hi ${name} — I host small 4-5 person ${activity} meetups in ${hood} (platonic group). We're meeting ${day} around ${time} — would you like me to save you a spot?`
   );
 }
@@ -1811,8 +1811,8 @@ export function buildAutonomousMatchmakerOpenerScript(params: {
   if (params.appId === "love") {
     const detail = sanitizeUntrustedOpenerDetail(params.detail, "your profile");
     return clampSms(
-      `Hi ${name} — full disclosure: you're not my type because I'm an AI matchmaker representing someone great in ${city} (not love myself). Loved your note about ${detail} — open to me setting up a real intro?`,
-      `Hi ${name} — full disclosure: you're not my type because I'm an AI matchmaker representing someone great in ${city} (not love myself). Open to a real intro?`,
+      `Hi ${name} — full disclosure: you're not my type because I'm an AI matchmaker representing someone great in ${city} (not dating myself). Loved your note about ${detail} — open to me setting up a real intro?`,
+      `Hi ${name} — full disclosure: you're not my type because I'm an AI matchmaker representing someone great in ${city} (not dating myself). Open to a real intro?`,
     );
   }
   if (params.appId === "career") {
