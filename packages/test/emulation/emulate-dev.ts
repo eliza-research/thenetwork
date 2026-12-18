@@ -95,6 +95,19 @@ export interface EmulateDevCliConfig {
   readonly help: boolean;
 }
 
+function parseEmulatePositiveInt(raw: string | undefined, fallback: number, label: string): number {
+  const trimmed = raw?.trim();
+  if (!trimmed) return fallback;
+  if (!/^\d+$/.test(trimmed)) {
+    throw new Error(`Invalid ${label} value: ${raw} (expected a positive integer)`);
+  }
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+    throw new Error(`Invalid ${label} value: ${raw} (expected a positive integer)`);
+  }
+  return parsed;
+}
+
 export function parseEmulateDevCliArgs(
   rawArgs: readonly string[],
   env: NodeJS.ProcessEnv = process.env,
@@ -132,13 +145,17 @@ export function parseEmulateDevCliArgs(
     allowPositionals: false,
   });
 
-  const seedRaw = Number.parseInt(values.seed ?? "1", 10);
-  const tickMsRaw = Number.parseInt(values["tick-ms"] ?? String(EMULATE_DEFAULT_TICK_MS), 10);
-  const timeScaleRaw = Number.parseInt(values["time-scale"] ?? String(EMULATE_DEFAULT_TIME_SCALE), 10);
+  const seed = parseEmulatePositiveInt(values.seed, 1, "seed");
+  const tickMsRaw = parseEmulatePositiveInt(values["tick-ms"], EMULATE_DEFAULT_TICK_MS, "--tick-ms");
+  const timeScaleRaw = parseEmulatePositiveInt(
+    values["time-scale"],
+    EMULATE_DEFAULT_TIME_SCALE,
+    "--time-scale",
+  );
 
   return {
     smoke: Boolean(values.smoke),
-    seed: Number.isFinite(seedRaw) && seedRaw > 0 ? seedRaw : 1,
+    seed,
     mockPort: parseEmulatePort(values["mock-port"], EMULATE_DEFAULT_PORTS.mock),
     apiPort: parseEmulatePort(values["api-port"], EMULATE_DEFAULT_PORTS.api),
     staffPort: parseEmulatePort(values["staff-port"], EMULATE_DEFAULT_PORTS.staff),
@@ -147,8 +164,8 @@ export function parseEmulateDevCliArgs(
     noObservatory: Boolean(values["no-observatory"]),
     noWorld: Boolean(values["no-world"]),
     verbose: Boolean(values.verbose),
-    tickMs: Number.isFinite(tickMsRaw) && tickMsRaw > 0 ? Math.max(50, tickMsRaw) : EMULATE_DEFAULT_TICK_MS,
-    timeScale: Number.isFinite(timeScaleRaw) && timeScaleRaw > 0 ? Math.max(1, timeScaleRaw) : EMULATE_DEFAULT_TIME_SCALE,
+    tickMs: Math.max(50, tickMsRaw),
+    timeScale: Math.max(1, timeScaleRaw),
     help: Boolean(values.help),
   };
 }
