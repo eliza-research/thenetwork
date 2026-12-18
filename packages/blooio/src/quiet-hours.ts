@@ -51,15 +51,21 @@ export function localMinutes(ms: number, tz: string): number {
   return h * 60 + m;
 }
 
+/** A window whose bounds are not hours of the day (NaN, 25, -1) reads as the default window, never as no quiet hours. */
+const windowOf = (w: QuietWindow): QuietWindow =>
+  [w.startHour, w.endHour].every((h) => Number.isFinite(h) && h >= 0 && h < 24) ? w : DEFAULT_QUIET;
+
 export function isQuietAt(ms: number, tz: string, w: QuietWindow = DEFAULT_QUIET): boolean {
-  if (w.startHour === w.endHour) return false;
-  return withinQuietHours(localMinutes(ms, tz), w.startHour * 60, w.endHour * 60);
+  const window = windowOf(w);
+  if (window.startHour === window.endHour) return false;
+  return withinQuietHours(localMinutes(ms, tz), window.startHour * 60, window.endHour * 60);
 }
 
 /** The first instant at or after `ms` that is outside quiet hours. */
 export function nextAllowedAt(ms: number, tz: string, w: QuietWindow = DEFAULT_QUIET, spread?: QuietSpreadOptions): number {
-  if (!isQuietAt(ms, tz, w)) return ms;
-  const end = w.endHour * 60;
+  const window = windowOf(w);
+  if (!isQuietAt(ms, tz, window)) return ms;
+  const end = window.endHour * 60;
   let cursor = Temporal.Instant.fromEpochMilliseconds(Math.floor(ms)).toZonedDateTimeISO(tz);
   let openAt: number;
   for (;;) {
@@ -69,7 +75,7 @@ export function nextAllowedAt(ms: number, tz: string, w: QuietWindow = DEFAULT_Q
     openAt = minuteStart + untilEnd * MINUTE;
     const transition = cursor.getTimeZoneTransition("next");
     if (!transition || openAt < transition.epochMilliseconds) break;
-    if (!isQuietAt(transition.epochMilliseconds, tz, w)) {
+    if (!isQuietAt(transition.epochMilliseconds, tz, window)) {
       openAt = transition.epochMilliseconds;
       break;
     }
