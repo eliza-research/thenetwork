@@ -206,14 +206,21 @@ export function memberReliabilityMultiplier(w: World, id: MemberId): number {
   return Math.max(0.5, Math.min(1, (completed + 5) / (completed + effectiveAdverse + 5)));
 }
 
+// Non-finite evidence is no evidence (as in memberReliability* above): a NaN provenance score
+// slipped past the generated clampRange, so a VoIP profile escaped Q0 quarantine, and Infinity
+// scores clamped to the component maxima and earned Q3. A NaN vampire count likewise made every
+// tier comparison false and read as VampireClean; Infinity counts keep their fail-closed tier.
+const finiteScore = (v: number): number => (Number.isFinite(v) ? Math.round(v) : 0);
+const finiteCount = (v: number): number => (Number.isNaN(v) ? 0 : Math.max(0, Math.round(v)));
+
 export function memberQualityBandOf(w: World, id: MemberId): QualityBand {
   const q = w.input.qualityByMember?.[id];
   if (q) {
     return memberQualityBand(
-      Math.round(q.provenanceScore),
-      Math.round(q.specificityScore),
-      Math.round(q.hygieneScore),
-      Math.round(q.completionScore),
+      finiteScore(q.provenanceScore),
+      finiteScore(q.specificityScore),
+      finiteScore(q.hygieneScore),
+      finiteScore(q.completionScore),
       q.voipOrPumping,
       q.sybilFlagged,
       q.chronicLowEffort,
@@ -230,11 +237,11 @@ export function memberVampireTierOf(w: World, id: MemberId): VampireTier {
   const v = w.input.vampireByMember?.[id];
   if (v) {
     return vampireTier(
-      Math.max(0, Math.round(v.introsReceived90d)),
-      Math.max(0, Math.round(v.positiveCounterpartVotes90d)),
-      Math.max(0, Math.round(v.asymmetricNegativeVotes90d)),
-      Math.max(0, Math.round(v.pitchSignals90d)),
-      Math.max(0, Math.round(v.distinctSelfPromoReports90d)),
+      finiteCount(v.introsReceived90d),
+      finiteCount(v.positiveCounterpartVotes90d),
+      finiteCount(v.asymmetricNegativeVotes90d),
+      finiteCount(v.pitchSignals90d),
+      finiteCount(v.distinctSelfPromoReports90d),
     );
   }
   if (w.get(id)?.tags.has("hv:hype:pitch")) return vampireTier(0, 0, 0, 1, 0);
