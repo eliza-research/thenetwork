@@ -948,9 +948,10 @@ export function redactTraceDetailForRole(
   return spans.map(span => {
     const { payload, payloadPlain: _plain, ...rest } = span;
     const meta = { ...rest } as DecryptedTrajectorySpan & { personId?: unknown; isMinor?: unknown };
+    const minor = meta.isMinor === true;
     delete meta.personId;
     delete meta.isMinor;
-    if (!allowPayload || span.dekRef === "redacted" || span.payloadState === "redacted") {
+    if (!allowPayload || minor || span.dekRef === "redacted" || span.payloadState === "redacted") {
       return { ...meta, payloadState: "redacted" };
     }
     if (span.payloadState === "shredded") {
