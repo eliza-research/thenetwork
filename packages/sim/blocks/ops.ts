@@ -423,7 +423,7 @@ export async function opsBlock(b: Block): Promise<void> {
         });
         // love's console role sees love and the shared line, never career.
         const seen = await sql.begin(async tx => { await tx`set local role network_observatory_love`; return (await tx`select app_id from network.cost_ledger order by app_id`).map((r: any) => r.app_id); });
-        expect(seen).toEqual(["shared", "love"]);
+        expect(seen).toEqual(["love", "shared"]);
         const denied = await sql.begin(async tx => {
           await tx`set local role network_observatory_love`;
           await tx`select 1 from network.ops_alerts`;
@@ -509,7 +509,7 @@ export async function opsBlock(b: Block): Promise<void> {
       try {
         const firing = await ops.tick();
         expect(firing?.notices.filter(n => n.state === "firing").map(n => n.key).sort())
-          .toEqual([...retained, "tick_late:career:nyc"]);
+          .toEqual([...retained, "tick_late:career:nyc"].sort());
         await store.exclusive(tx => tx.save([{ key: unsent, level: "warn", count: 1, text: "Unsent fixture", open: true, firstAt: now, lastAt: now }]));
 
         round = "unread";
