@@ -48,3 +48,48 @@ describe("dating onboarding read-back decade age-range correction", () => {
     expect(extractLoveProfile([{ text: "yes, thirties", asked: "distance" }], p).ageRange?.value).toEqual([25, 35]);
   });
 });
+
+describe("dating onboarding spelled single-digit own ages", () => {
+  const tail = ", woman, zip 11211, looking for men 25-35, within 10 miles, something casual.";
+
+  it("reads a spelled one-nine own age like its digit twin", () => {
+    expect(extractSlopProfile(["I'm nine" + tail]).age?.value).toBe(9);
+    expect(extractSlopProfile(["I'm nine years old" + tail]).age?.value).toBe(9);
+    expect(extractSlopProfile(["I'm five" + tail]).age?.value).toBe(5);
+    expect(extractSlopProfile(["I just turned nine" + tail]).age?.value).toBe(9);
+    expect(extractSlopProfile(["I'm a nine year old" + tail]).age?.value).toBe(9);
+    expect(extractSlopProfile(["I'm eight and a half" + tail]).age?.value).toBe(8);
+  });
+
+  it("keeps digit twins identical and non-age one-nine phrases unread", () => {
+    expect(extractSlopProfile(["I'm 9" + tail]).age?.value).toBe(9);
+    expect(extractSlopProfile(["I'm 9 years old" + tail]).age?.value).toBe(9);
+    expect(extractSlopProfile(["I'm 30" + tail]).age?.value).toBe(30);
+    expect(extractSlopProfile(["I'm thirty" + tail]).age?.value).toBe(30);
+    expect(extractSlopProfile(["I'm one of those people" + tail]).age?.value).toBeUndefined();
+    expect(extractSlopProfile(["I'm one year sober" + tail]).age?.value).toBeUndefined();
+    expect(extractSlopProfile(["I'm two weeks clean" + tail]).age?.value).toBeUndefined();
+    expect(extractSlopProfile(["I'm nine months sober" + tail]).age?.value).toBeUndefined();
+    expect(extractSlopProfile(["I'm seven feet tall" + tail]).age?.value).toBeUndefined();
+  });
+  it("reads spelled one-nine birthday frames like their digit twins", () => {
+    expect(extractSlopProfile(["almost nine" + tail]).age?.value).toBe(8);
+    expect(extractSlopProfile(["almost 9" + tail]).age?.value).toBe(8);
+    expect(extractSlopProfile(["turning nine" + tail]).age?.value).toBe(8);
+    expect(extractSlopProfile(["turning 9" + tail]).age?.value).toBe(8);
+    expect(extractSlopProfile(["nearly eight" + tail]).age?.value).toBe(7);
+    expect(extractSlopProfile(["I'm nine next month" + tail]).age?.value).toBe(8);
+    expect(extractSlopProfile(["I'm 9 next month" + tail]).age?.value).toBe(8);
+    expect(extractSlopProfile(["I'll be nine in June" + tail]).age?.value).toBe(8);
+    expect(extractSlopProfile(["I turn nine next week" + tail]).age?.value).toBe(8);
+  });
+
+  it("keeps distant and non-age birthday frames unread in both spellings", () => {
+    expect(extractSlopProfile(["turning nine in two years" + tail]).age?.value).toBeUndefined();
+    expect(extractSlopProfile(["turning 9 in two years" + tail]).age?.value).toBeUndefined();
+    expect(extractSlopProfile(["turning thirty-five in two years" + tail]).age?.value).toBeUndefined();
+    expect(extractSlopProfile(["turning thirty five in two years" + tail]).age?.value).toBeUndefined();
+    expect(extractSlopProfile(["almost nine minutes" + tail]).age?.value).toBeUndefined();
+    expect(extractSlopProfile(["almost 9 minutes" + tail]).age?.value).toBeUndefined();
+  });
+});
