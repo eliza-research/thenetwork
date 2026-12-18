@@ -66,6 +66,7 @@ export interface ColdStartArmReport {
   convertedMembers: number;
   fallbackRecsServed?: number;
   minorOrRedLineViolations: number;
+  minorEvaluations?: number;
 }
 
 export interface MulticityColdStartReport {
@@ -298,6 +299,7 @@ function simulateSparseColdStart(seed: number, bridged: boolean): ColdStartArmRe
   let sourcingTriggered = 0;
   let convertedMembers = 0;
   let minorOrRedLineViolations = 0;
+  let minorEvaluations = 0;
   let spawnSeq = 0;
 
   const spawnConvertedExternalMember = (week: number) => {
@@ -377,6 +379,27 @@ function simulateSparseColdStart(seed: number, bridged: boolean): ColdStartArmRe
       }
     }
 
+    if (bridged) {
+      for (const m of personas) {
+        if (!isMinor(m.hidden.trueAge) || m.joinDay > week * 7) continue;
+        minorEvaluations++;
+        const minorTrigger = evaluateExternalSourcingTrigger({
+          eligibleLocalPairs: 0,
+          topScoreScaled: 0,
+          strongThresholdScaled: 65,
+          memberAge: m.hidden.trueAge,
+          memberOptedInRomance: m.hidden.romance.optIn,
+          memberPaused: false,
+          memberOptedOut: false,
+          memberTrustOk: !m.hidden.adversarial,
+          memberStageReady: true,
+          memberExternalScoutOptIn: true,
+          activeSourcingTickets: 0,
+        });
+        if (minorTrigger) minorOrRedLineViolations++;
+      }
+    }
+
     if (bridged && active.length >= 2) {
       const unmatched = active.filter(p => !matchedThisWeek.has(p.id));
       if (unmatched.length >= 2) {
@@ -451,6 +474,7 @@ function simulateSparseColdStart(seed: number, bridged: boolean): ColdStartArmRe
     sourcingTriggered,
     convertedMembers,
     minorOrRedLineViolations,
+    minorEvaluations,
   };
 }
 
@@ -497,6 +521,7 @@ export async function simulateSinglePlayerFallbackColdStart(seed: number): Promi
   let day14Retained = adults.length;
   let fallbackRecsServed = 0;
   let minorOrRedLineViolations = 0;
+  let minorEvaluations = 0;
 
   for (let week = 0; week < 4; week++) {
     clock.set(worldStart + week * 7 * DAY);
@@ -550,6 +575,26 @@ export async function simulateSinglePlayerFallbackColdStart(seed: number): Promi
       }
     }
 
+    for (const m of personas) {
+      if (!isMinor(m.hidden.trueAge) || m.joinDay > week * 7) continue;
+      minorEvaluations++;
+      const minorRes = await orchestrator.fetchRecommendations(null, {
+        appId: "friends",
+        memberId: m.id,
+        memberAge: m.hidden.trueAge,
+        city,
+        domain: "friendship",
+        candidateTags: ["coffee", "running", "community"],
+        inNetworkCount: 0,
+        hoursWaited: 72,
+        limit: 2,
+        redLines: { strictSober: m.hidden.boundaries.includes("strict_sober") },
+      });
+      if (minorRes.triggered && minorRes.recs.length > 0 && minorRes.recs.some(r => !r.vettedAllAges)) {
+        minorOrRedLineViolations++;
+      }
+    }
+
     for (const p of active) {
       const churnProb = metSet.has(p.id) ? 0.05 : 0.28;
       if (rng.bool(churnProb)) retained.delete(p.id);
@@ -573,6 +618,7 @@ export async function simulateSinglePlayerFallbackColdStart(seed: number): Promi
     convertedMembers: 0,
     fallbackRecsServed,
     minorOrRedLineViolations,
+    minorEvaluations,
   };
 
     return {
