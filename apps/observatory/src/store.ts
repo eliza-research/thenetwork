@@ -12,8 +12,8 @@ export const FEED_LIMIT = 400;
 const SYMMETRIC = new Set(["knows", "met", "introduced", "enjoyed", "would_interact_again", "group_only", "avoid"]);
 
 export function edgeId(type: string, from: MemberId, to: MemberId): string {
-  if (SYMMETRIC.has(type)) return from < to ? `${type}:${from}|${to}` : `${type}:${to}|${from}`;
-  return `${type}:${from}>${to}`;
+  const pair = SYMMETRIC.has(type) && to < from ? [to, from] : [from, to];
+  return JSON.stringify([type, ...pair]);
 }
 
 export function emptyCounters(): ObsMember["counters"] {
