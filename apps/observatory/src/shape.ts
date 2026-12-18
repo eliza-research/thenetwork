@@ -23,8 +23,8 @@ export function countsMember(m: ObsMember): ObsMember {
 export function countsOpp(o: ObsOpportunity): ObsOpportunity {
   const { feedback: _f, review, ...rest } = o;
   if (!review) return { ...rest, explanations: {}, objective: "" };
-  const { note: _n, judgeExplanation: _j, reviewer: _r, ...safeReview } = review;
-  return { ...rest, review: safeReview, explanations: {}, objective: "" };
+  const { note: _n, judgeExplanation: _j, reviewer: _r, exceptionReason, ...safeReview } = review;
+  return { ...rest, review: { ...safeReview, ...(exceptionReason ? { exceptionReason: "held" } : {}) }, explanations: {}, objective: "" };
 }
 
 const countsFeedText: Record<ObsFeedItem["kind"], string> = {
