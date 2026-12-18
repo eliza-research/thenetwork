@@ -136,5 +136,9 @@ export async function saveLanes(
   if (result.status === 403 && result.code === "review") return { answer: "SaveReview" };
   if (result.status === 403 && result.code === "not_member") return { answer: "SaveNotMember" };
   if (result.status === 403 && result.code === "domain_not_allowed") return { answer: "SaveNotAllowed", ...domains };
+  // A member who texted STOP is refused with 403 "stopped" and their stored
+  // lanes. That is a blocked save, not a failed request: retrying the same
+  // save cannot work until they text START, so it reads as SaveNotAllowed.
+  if (result.status === 403 && result.code === "stopped") return { answer: "SaveNotAllowed", ...domains };
   return { answer: "SaveFailed", ...domains };
 }
