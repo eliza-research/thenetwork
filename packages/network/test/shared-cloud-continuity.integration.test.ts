@@ -1,6 +1,7 @@
+import { publicAppId } from "../../core/src/types.ts";
 import { expect, test } from "vitest";
-import { normalizeEdge } from "../../../deploy/backend/backend.ts";
-import { Browser, newPhone, VERIFIER } from "../../../tests/e2e/harness.ts";
+import { normalizeEdge } from "../../../apps/backend/backend.ts";
+import { Browser, newPhone, VERIFIER } from "../../test/e2e/harness.ts";
 import { MINUTE, SimClock } from "../../core/src/clock.ts";
 import { fetchWithHost } from "../../core/src/runtime/fetch.ts";
 import { serveHttp } from "../../core/src/runtime/http.ts";
@@ -20,7 +21,7 @@ import { NetworkService } from "../service/service.ts";
 import { createServiceMcp } from "../service/serve.ts";
 
 test.skipIf(!pgAvailable)("signed iMessage, Cloud web sign-in and MCP keep the same durable Network membership", async () => {
-  const app = "friends";
+  const app = "friendship";
   const url = await emptyDb("shared_cloud_continuity");
   const sql = new SQL({ url, max: 1 });
   const clock = new SimClock(Date.UTC(2026, 10, 30, 10));
@@ -92,7 +93,7 @@ test.skipIf(!pgAvailable)("signed iMessage, Cloud web sign-in and MCP keep the s
     await sql`update platform.settings set value='staging' where key='environment'`;
     service = new NetworkService({
       url, clock, env, instance: "shared-cloud-continuity", network: { seed: 1 }, photoStorage: null,
-      networks: [{ id: "friends:nyc", matchingEnabled: false }], log: () => {},
+      networks: [{ id: "friendship:nyc", matchingEnabled: false }], log: () => {},
       publicApi: {
         cloudAuthFetch: cloudFetch,
         otp: { name: "forbidden-fixture", async send() { otpSends++; throw new Error("Cloud continuation must not send OTP"); } },
@@ -118,7 +119,7 @@ test.skipIf(!pgAvailable)("signed iMessage, Cloud web sign-in and MCP keep the s
       return await fetch(new URL(path, serviceAddress), { method: "POST", headers: { ...auth, "content-type": "application/json" }, body });
     };
     const text = async (messageId: string, message: string) => {
-      const input: TurnRequest = { messageId, from: phone, text: message, channel: "blooio", transport: "imessage", to: null, app, receivedAt: clock.now() };
+      const input: TurnRequest = { messageId, from: phone, text: message, channel: "blooio", transport: "imessage", to: null, app: publicAppId(app), receivedAt: clock.now() };
       const response = await signed(TURN_PATH, messageId, input);
       expect(response.status).toBe(200);
       return await response.json() as TurnResponse;
@@ -242,7 +243,7 @@ test.skipIf(!pgAvailable)("signed iMessage, Cloud web sign-in and MCP keep the s
     expect(webReturn.status).toBe(303);
     expect(webReturn.headers.get("location")).toBe("/phone");
     const webToken = web.jar.get("__Host-sid");
-    if (!webToken) throw new Error("The Friends browser callback did not set a session");
+    if (!webToken) throw new Error("The Friendship browser callback did not set a session");
     const webSession = await network.people.getSession(tokenHash(webToken, env.PLATFORM_SESSION_SECRET));
     expect(webSession).toMatchObject({ app, personId: person.id, revokedAt: null });
     const webMe = await request("/api/me", {}, web);

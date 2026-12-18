@@ -1,4 +1,3 @@
-import { fileAt } from "./files.ts";
 import type { SQL } from "./postgres.ts";
 
 export async function lockPlatformSuppression(tx: SQL, phoneHash: string): Promise<void> {
@@ -14,10 +13,6 @@ export async function hasPendingPlatformStopQueue(tx: SQL): Promise<boolean> {
     ) as present
   `;
   return queue?.present ?? false;
-}
-
-export async function installPendingPlatformStopQueue(tx: SQL): Promise<void> {
-  await tx.unsafe(await fileAt(new URL("./platform-stop-queue.sql", import.meta.url)).text());
 }
 
 export async function discardPendingPlatformStop(tx: SQL, phoneHash: string): Promise<void> {

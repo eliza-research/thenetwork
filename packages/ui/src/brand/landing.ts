@@ -1,6 +1,6 @@
 // spec/landingEntry.md, "The prompt tells the agent to read the site's skill and follow it"
 import { type BrandId, brandIds } from "@thenetwork/design-system/brands";
-import { type AppKey, appKeys, designBrandId } from "../../../core/src/generated/brandIdentity.ts";
+import { type AppKey, appKeys, designBrandId } from "@thenetwork/core/rules/brandIdentity";
 import {
   type AgentId,
   type StatusLine,
@@ -16,8 +16,8 @@ import {
   promptLead,
   promptSkillPath,
   promptTail,
-} from "../../../core/src/generated/landingEntry.ts";
-import type { SitePage } from "../../../core/src/generated/sitePages.ts";
+} from "@thenetwork/core/rules/landingEntry";
+import type { SitePage } from "@thenetwork/core/rules/sitePages";
 
 /** The `data-brand` value of the design system for each app of the brand record. */
 export const brandIdFor: Record<AppKey, BrandId> = Object.fromEntries(

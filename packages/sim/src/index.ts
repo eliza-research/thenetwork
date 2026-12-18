@@ -34,3 +34,4 @@ export * from "./scenarios/unified.ts";
 export * from "./unifiedWorld.ts";
 export * from "./fullAppTypes.ts";
 export * from "./fullAppActors.ts";
+export { startEmulatorProcess, type EmulatorProcess } from "@vibestack/thenetwork/process.ts";

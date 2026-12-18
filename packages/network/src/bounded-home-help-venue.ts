@@ -1,9 +1,10 @@
+import { publicAppId } from "../../core/src/types.ts";
 import { createCipheriv, createDecipheriv, randomBytes, type KeyObject } from "node:crypto";
 import {
   mayReadHomeHelpVenue, mayRevokeHomeHelpVenue, mayStoreHomeHelpVenue,
-} from "../../core/src/generated/privateHomeHelpVenue.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import type { AppId } from "../../platform/src/apps.ts";
+} from "@thenetwork/core/rules/privateHomeHelpVenue";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import type { AppId } from "@thenetwork/platform/apps";
 import type { HomeHelpReviewPlan } from "./bounded-help.ts";
 
 export interface HomeHelpVenueActor {
@@ -46,7 +47,7 @@ function parseAddress(input: unknown): string | undefined {
 
 function context(plan: HomeHelpReviewPlan): Buffer {
   const { app, id, revision, requesterId, helperIds, draft } = plan;
-  return Buffer.from(JSON.stringify(["ntwrk-home-help-venue-v1", app, id, revision, requesterId, [...helperIds].sort(), draft.expiresAt]));
+  return Buffer.from(JSON.stringify(["ntwrk-home-help-venue-v1", publicAppId(app), id, revision, requesterId, [...helperIds].sort(), draft.expiresAt]));
 }
 
 function seal(key: KeyObject, plan: HomeHelpReviewPlan, address: string): SealedVenue {

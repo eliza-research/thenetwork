@@ -31,7 +31,7 @@ describe("work-comms transports", () => {
 
     const sent = await transport.send({
       oppId: "opp-resend-1",
-      app: "peon",
+      app: "career",
       candidateId: "cand_1",
       managerId: "mgr_1",
       candidateEmail: "cand@example.com",
@@ -42,7 +42,7 @@ describe("work-comms transports", () => {
     expect(sent).toEqual({ ok: true, id: "re_123", sentAt: START_MS });
     expect(calls).toHaveLength(1);
     expect(calls[0]!.url).toBe("https://api.resend.com/emails");
-    expect(calls[0]!.headers["idempotency-key"]).toBe("work-email:peon:opp-resend-1");
+    expect(calls[0]!.headers["idempotency-key"]).toBe("work-email:career:opp-resend-1");
     expect(calls[0]!.headers.authorization).toBe("Bearer re_live_key");
     expect(calls[0]!.body).toMatchObject({
       from: "intros@peon.biz",
@@ -51,7 +51,7 @@ describe("work-comms transports", () => {
       subject: "Staff Engineer intro",
       tags: [
         { name: "opportunity_id", value: "opp-resend-1" },
-        { name: "app", value: "peon" },
+        { name: "app", value: "career" },
       ],
     });
     expect(calls[0]!.body).not.toHaveProperty("opportunityId");
@@ -60,7 +60,7 @@ describe("work-comms transports", () => {
     // Same email for candidate and manager omits cc instead of duplicating the address.
     const same = await transport.send({
       oppId: "opp-resend-same",
-      app: "peon",
+      app: "career",
       candidateId: "cand_1",
       managerId: "mgr_1",
       candidateEmail: "same@example.com",
@@ -94,7 +94,7 @@ describe("work-comms transports", () => {
     )!;
     const sent = await transport.send({
       oppId: "opp-custom-1",
-      app: "peon",
+      app: "career",
       candidateId: "cand_1",
       managerId: "mgr_1",
       candidateEmail: "cand@example.com",
@@ -107,7 +107,7 @@ describe("work-comms transports", () => {
     expect(calls[0]!.body.to).toEqual(["cand@example.com"]);
     expect(calls[0]!.body.cc).toEqual(["mgr@example.com"]);
     expect(calls[0]!.body.opportunityId).toBe("opp-custom-1");
-    expect(calls[0]!.body.idempotencyKey).toBe("work-email:peon:opp-custom-1");
+    expect(calls[0]!.body.idempotencyKey).toBe("work-email:career:opp-custom-1");
   });
 
   test("Daily.co video transport defaults to api.daily.co/v1/rooms when VIDEO_MEETING_API_URL is unset and DAILY_API_KEY is set", async () => {
@@ -138,7 +138,7 @@ describe("work-comms transports", () => {
     const startSec = Math.floor(startAt / 1000);
     const created = await transport.create({
       oppId: "opp:daily/1",
-      app: "peon",
+      app: "career",
       candidateId: "cand_1",
       managerId: "mgr_1",
       startAt,
@@ -216,7 +216,7 @@ describe("work-comms transports", () => {
     const startAt = START_MS + 2 * HOUR;
     const created = await transport.create({
       oppId: "opp-custom-vid",
-      app: "peon",
+      app: "career",
       candidateId: "cand_1",
       managerId: "mgr_1",
       startAt,
@@ -231,7 +231,7 @@ describe("work-comms transports", () => {
       startAt,
       durationMinutes: 30,
       opportunityId: "opp-custom-vid",
-      idempotencyKey: `work-video:peon:opp-custom-vid:${startAt}`,
+      idempotencyKey: `work-video:career:opp-custom-vid:${startAt}`,
     });
 
     const nextStart = START_MS + 5 * HOUR;
@@ -308,7 +308,7 @@ describe("work-comms transports", () => {
     const startAt = START_MS + 2 * HOUR;
     const first = await transport.create({
       oppId: "opp-restart-1",
-      app: "peon",
+      app: "career",
       candidateId: "cand_1",
       managerId: "mgr_1",
       startAt,
@@ -323,7 +323,7 @@ describe("work-comms transports", () => {
 
     const recovered = await transport.create({
       oppId: "opp-restart-1",
-      app: "peon",
+      app: "career",
       candidateId: "cand_1",
       managerId: "mgr_1",
       startAt,
@@ -344,7 +344,7 @@ describe("work-comms transports", () => {
     const laterStartAt = startAt + HOUR;
     const recoveredLater = await transport.create({
       oppId: "opp-restart-1",
-      app: "peon",
+      app: "career",
       candidateId: "cand_1",
       managerId: "mgr_1",
       startAt: laterStartAt,
@@ -365,7 +365,7 @@ describe("work-comms transports", () => {
     const refreshBefore = refreshCalls;
     const other = await transport.create({
       oppId: "opp-other-400",
-      app: "peon",
+      app: "career",
       candidateId: "cand_1",
       managerId: "mgr_1",
       startAt,
@@ -389,7 +389,7 @@ describe("work-comms transports", () => {
     )!;
     const sent = await emailTransport.send({
       oppId: "opp-ua-1",
-      app: "peon",
+      app: "career",
       candidateId: "c1",
       managerId: "m1",
       candidateEmail: "cand@example.com",
@@ -401,8 +401,8 @@ describe("work-comms transports", () => {
     expect(sentHeaders["user-agent"]).toBeTruthy();
 
     // Daily room name clamping <= 41 chars (deterministic, collision-resistant)
-    const longNameA = dailyRoomName("opp:peon:very-long-opportunity-identifier-that-exceeds-forty-one-characters-a");
-    const longNameB = dailyRoomName("opp:peon:very-long-opportunity-identifier-that-exceeds-forty-one-characters-b");
+    const longNameA = dailyRoomName("opp:career:very-long-opportunity-identifier-that-exceeds-forty-one-characters-a");
+    const longNameB = dailyRoomName("opp:career:very-long-opportunity-identifier-that-exceeds-forty-one-characters-b");
     expect(longNameA.length).toBeLessThanOrEqual(41);
     expect(longNameB.length).toBeLessThanOrEqual(41);
     expect(longNameA).not.toBe(longNameB);

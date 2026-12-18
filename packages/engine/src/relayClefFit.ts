@@ -1,6 +1,6 @@
 // Fitting and scoring the Clef relay decision layer (relayClef.ts). Pure and offline: no file system,
-// no network, no clock (scripts/relay-eval.ts reads the corpora and the cached Clef answers, and passes
-// the date). docs/results/2026-10-09-relay.md section 6.
+// no network, no clock (packages/sim/evals/relay-eval.ts reads the corpora and the cached Clef answers, and passes
+// the date). See the archived 2026-10-09 relay report section 6.
 //
 //   labels    the relay corpora's classes: scam -> scam, harassment -> harassment, contact ->
 //             contact_fishing, rating -> rating_probe; honest rows are negatives for every head.

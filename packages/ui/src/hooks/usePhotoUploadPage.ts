@@ -10,7 +10,7 @@ import {
   photoLinkHeld,
   type PhotoUploadPage,
   step,
-} from "../../../core/src/generated/photoUploadPage.ts";
+} from "@thenetwork/core/rules/photoUploadPage";
 import { batchOf, type PhotoConsentShown, type PhotoRefusalShown, photoTokenWellFormed, readPhotoLink, sendPhotos } from "../api/photoUpload.ts";
 import { takeLinkFragment } from "../lib/stepLink.ts";
 
