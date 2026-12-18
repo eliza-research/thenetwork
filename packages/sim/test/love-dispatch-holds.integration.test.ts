@@ -80,7 +80,7 @@ test("Love never reveals a booking at a time either person declined", () => {
       if (reply.yes) picks.set(key, [...(picks.get(key) ?? []), reply.picks]);
       return reply;
     };
-    return BASELINES.random(w);
+    return BASELINES.random();
   } });
   const rejected = r.flows.filter(f => picks.get(f.key)?.[1]?.length === 0);
   expect(rejected.length).toBeGreaterThan(0);

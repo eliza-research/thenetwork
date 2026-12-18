@@ -640,8 +640,6 @@ test('friendship requires staff verification for an adult-only table (spec/frien
   const wholeTable = expect.objectContaining({ invited: expect.arrayContaining(trio), venueId: venue.id });
   expect(offers(adultAges, input)).toContainEqual(wholeTable);
   expect(offers(teenAges, failedAgeCheck)).toContainEqual(wholeTable);
-  // The current birth record can contradict an older teen-ready projection.
-  // A staff pass does not resolve an explicit age conflict or a teen hold.
   for (const doubt of [{ ageConflict: true }, { teenHeld: true }, { teenBarred: true }, { birthExact: false }]) {
     for (const id of [eighteen, first]) {
       const stale = { ...teenAges, [id]: { ...teenAges[id], ...doubt } };
@@ -652,8 +650,6 @@ test('friendship requires staff verification for an adult-only table (spec/frien
   const adultOffers = offers(adultAges, failedAgeCheck).flatMap(p => [...p.invited, ...p.alternates]);
   expect(adultOffers).not.toContain(eighteen);
 
-  // A merged member can have overlapping results under different IDs. The
-  // order of those records cannot turn a current failed check into a pass.
   for (const check of ["age", "liveness"]) {
     const failed: Facet = {
       id: `previous:verify:${check}`, memberId: "previous", kind: "fact", value: "Failed check",

@@ -17,8 +17,6 @@ export const isMinor = (age: unknown): boolean => !canBeMatched(age);
 
 export const canBeMatched = (age: unknown): boolean => typeof age === "number" && matchableAge(age);
 
-// Compact rosters attest to an exact date and no open signal or report
-// through teenReady. Recheck any newer restrictions in a full snapshot.
 export const ageSideOf = (m: Pick<Member, "age" | "teenReady" | "birthKey" | "birthExact" | "ageConflict" | "teenHeld" | "teenBarred">): AgeSide => ({
   adult: canBeMatched(m.age),
   ready: m.teenReady === true && teenReady(m.birthExact !== false, m.ageConflict === true, false, false, false,
