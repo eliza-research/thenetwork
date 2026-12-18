@@ -30,6 +30,7 @@ import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
 import { parsePosting, postingFacts, POSTING_COPY, readPostingText, SEAT_COPY, type JobPosting } from "../../network/src/jobs.ts";
 import { appWiring } from "../../network/service/packs.ts";
 import { APPS } from "../../platform/src/apps.ts";
+import { careerMarket, marketMeasures } from "../src/apps/career/yardstick.ts";
 import { Block, expect } from "./gate.ts";
 
 /** 2026-10-05 13:00 New York (a Monday). */
@@ -212,14 +213,18 @@ export async function careerSeatsBlock(b: Block): Promise<void> {
   }
   b.gate("a trusted job uses its opening slate without spending the manager's candidate budget", budgetRows.every(r => r.correct), JSON.stringify({ rows: budgetRows }));
 
-  await b.run("probation shares its weekly proposals across confirmed postings", async () => {
-    const w = new SeatWorld();
-    w.add("manager", "Rowan Abbott", 34, { verified: "Acme" });
-    w.add("colleague", "Sage Gray", 35, { verified: "Acme" });
+  async function onboardHiringTeam(w: SeatWorld) {
     for (const id of CANDIDATES) w.add(id, `Candidate ${id}`, 29, { candidate: true });
     for (const { id } of w.members) {
       for (const text of ["hi!", "Work, mostly.", "Weekday evenings.", "One-on-one is good."]) await w.say(id, text);
     }
+  }
+
+  await b.run("probation shares its weekly proposals across confirmed postings", async () => {
+    const w = new SeatWorld();
+    w.add("manager", "Rowan Abbott", 34, { verified: "Acme" });
+    w.add("colleague", "Sage Gray", 35, { verified: "Acme" });
+    await onboardHiringTeam(w);
     await w.say("manager", POST.replace("2 openings", "4 openings"));
     await w.say("manager", "yes");
     await w.say("colleague", POST.replace("2 openings", "4 openings"));
@@ -236,6 +241,38 @@ export async function careerSeatsBlock(b: Block): Promise<void> {
     }));
     expect((await run({ ...input, recentProposals })).proposals.length).toBe(0);
     expect((await run({ ...input, recentProposals: recentProposals.map(p => ({ ...p, createdAt: input.now - 7 * DAY })) })).proposals.length).toBe(3);
+  });
+
+  await b.run("a company with four ordinary postings reaches the skipped posting the next week", async () => {
+    const w = new SeatWorld();
+    const managers = ["manager", "colleague", "partner", "associate"];
+    for (const id of managers) w.add(id, `Manager ${id}`, 34, { verified: "Acme" });
+    await onboardHiringTeam(w);
+    for (const id of managers) {
+      await w.say(id, id === "associate" ? POST.replace("$90k-$120k", "$80k-$95k") : POST);
+      await w.say(id, "yes");
+    }
+    expect(w.saved.length).toBe(4);
+    const input = w.net.packInput(w.clock.now());
+    const run = async (snapshot: typeof input) => {
+      const result = await runEngine(snapshot, CAREER_ENGINE_CONFIG, { pack: careerPack });
+      const market = careerMarket(0, snapshot, CAREER_ENGINE_CONFIG, careerPack, result);
+      const metrics = marketMeasures([market]);
+      expect(metrics.seatWeeks).toBe(4);
+      expect(metrics.seatsUnserved).toBe(1);
+      expect(result.proposals.length).toBe(3);
+      return { metrics, proposals: result.proposals };
+    };
+    const first = await run(input);
+    const second = await run({ ...input, now: input.now + 7 * DAY, recentProposals: first.proposals });
+    const seen = new Set([...first.proposals, ...second.proposals].flatMap(p => p.participants));
+    expect(w.saved.every(p => seen.has(seatIdOf(p.id)))).toBe(true);
+    const single = await run({
+      ...input,
+      members: input.members.map(m => CANDIDATES.slice(1).includes(m.id) ? { ...m, state: "paused" } : m),
+    });
+    expect(single.metrics.candidateShortfall).toBe(1);
+    expect(first.metrics.candidateShortfall).toBe(0);
   });
 
   for (const scenario of ["resume after draft", "finish draft before probe", "two manager probes", "first applicant to answer during a draft"] as const) {

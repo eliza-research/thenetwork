@@ -159,7 +159,14 @@ export function firstSlate(w: World, values: ReadonlyMap<Scored, number>, ctx: P
   const firstChoice = 2000;
   for (const list of chosen.values()) for (const { row, job } of list) {
     const urgent = job.verified && job.urgency >= SLATE.urgentMinUrgency;
-    bonuses.set(row, !companyTrusted(w, job) && !urgent ? 2 * firstChoice : firstChoice);
+    if (companyTrusted(w, job) || urgent) {
+      bonuses.set(row, firstChoice);
+      continue;
+    }
+    const { openSeats, sent } = companyBudget(w, job);
+    const oversubscribed = openSeats.length > careerProbationRemaining(SLATE.probationProbes, sent, 0);
+    const unserved = w.get(job.id)!.recentExposure30 === 0;
+    bonuses.set(row, (oversubscribed && unserved ? 3 : 2) * firstChoice);
   }
   return bonuses;
 }

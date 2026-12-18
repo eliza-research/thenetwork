@@ -18,6 +18,10 @@ const MINUTE = 60000;
 
 test.skipIf(!pgAvailable).each([
   { name: "closed", report: "The cafe is closed today.", backup: "coordinator", primaryStatus: "suspect_closed", closureReports: 1 },
+  { name: "pre-brief closure with a backup opening at the 3 pm meetup", report: "The cafe is closed today.", backup: "coordinator",
+    primaryStatus: "suspect_closed", closureReports: 1, reportAt: START_MS - 45 * MINUTE, backupOpenMin: 15 * 60 },
+  { name: "late closure with a backup that opened after the meetup started", report: "The cafe is closed today.", backup: "coordinator",
+    primaryStatus: "suspect_closed", closureReports: 1, reportAt: START_MS + 20 * MINUTE, backupOpenMin: 15 * 60 + 15 },
   { name: "full", report: "The cafe is full.", backup: "coordinator", primaryStatus: "active", closureReports: 0 },
   { name: "current locked doors", report: "The doors are locked.", backup: "coordinator", primaryStatus: "suspect_closed", closureReports: 1 },
   { name: "current closure after an aside", report: "If it helps, the doors are locked.", backup: "coordinator", primaryStatus: "suspect_closed", closureReports: 1 },
@@ -35,7 +39,8 @@ test.skipIf(!pgAvailable).each([
   { name: "backup closed in the catalog before a legacy queued move is claimed", report: "The cafe is closed today.", backup: "booking", primaryStatus: "suspect_closed", closureReports: 1, catalogClosure: "after queue" },
 ])("a signed venue report only affects the reported booking venue ($name)", async scenario => {
   const url = await migratedDb("meetup_pivot_authority");
-  const clock = new SimClock(START_MS - 10 * MINUTE);
+  const reportAt = scenario.reportAt ?? START_MS - 10 * MINUTE;
+  const clock = new SimClock(Math.min(reportAt, START_MS - 10 * MINUTE));
   const app = APPS.friendship;
   const birthDates = [20100315, 20090601];
   const key = "synthetic-backup-pivot-signed-turn-key";
@@ -97,7 +102,8 @@ test.skipIf(!pgAvailable).each([
     const hasReplacement = scenario.name === "full followed by a private objection";
     const primary = { ...template, id: "fixture-primary-cafe", name: "Front Cafe", address: "101 Fixture Street",
       ...(hasPrivateObjection ? { noiseLevel: "quiet" as const } : {}), lastVerifiedAt: clock.now(), closureReports: 0 };
-    const backup = { ...primary, id: "fixture-backup-cafe", name: "Garden Cafe", address: "102 Fixture Street" };
+    const backup = { ...primary, id: "fixture-backup-cafe", name: "Garden Cafe", address: "102 Fixture Street",
+      hours: scenario.backupOpenMin === undefined ? primary.hours : [{ weekday: 1, openMin: scenario.backupOpenMin, closeMin: 22 * 60 }] };
     const spare = { ...primary, id: "fixture-spare-cafe", name: "Courtyard Cafe", address: "103 Fixture Street" };
     const pivots = scenario.backup !== "none" && !scenario.teen && !scenario.arrivalOnly && scenario.catalogClosure !== "before report";
     const current = pivots ? backup : primary;
@@ -142,6 +148,7 @@ test.skipIf(!pgAvailable).each([
       const headers = await svcSign(key, { method: "POST", path: TURN_PATH, body, id: messageId, nowS: Math.floor(clock.now() / 1000) });
       return fetch(new URL(TURN_PATH, origin), { method: "POST", headers, body });
     };
+    clock.set(reportAt);
     const receivedAt = clock.now();
     const response = await turn("synthetic-first-pivot-report", phones[0], receivedAt);
     expect(response.status).toBe(200);

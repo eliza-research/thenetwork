@@ -244,6 +244,8 @@ describe.skipIf(!pgAvailable)("shared-line routing corpus through the inbound pa
     const { ana, anaLove, benLove } = await metInLove(s, clock);
     expect(await text(s, clock, ana, "peon.biz")).toBe("join_asked");
     await askWhoInLove(s, clock, ana, anaLove, benLove);
+    expect(await text(s, clock, ana, "Ana, 30, 2010-03-15")).toBe("join_asked");
+    expect(await activeApps(ana)).toEqual(["friendship", "love"]);
     expect(await text(s, clock, ana, "Ana, 30")).toBe("joined");
     expect(await activeApps(ana)).toEqual(["career", "friendship", "love"]);
     expect(await s.runtimeFor("love")!.readState(n => n.exportState().members.find(m => m.id === anaLove)?.pendingSafety))

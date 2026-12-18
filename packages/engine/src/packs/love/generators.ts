@@ -28,6 +28,9 @@ export function firstOf(a: LoveProfile, b: LoveProfile, now: number): [LoveProfi
   if (fa !== fb) return fa > fb ? [a, b] : [b, a];
   const ra = responsiveness(a), rb = responsiveness(b);
   if (ra !== rb) return ra > rb ? [a, b] : [b, a];
+  if (a.free.length && b.free.length && a.free.length !== b.free.length) {
+    return a.free.length < b.free.length ? [a, b] : [b, a];
+  }
   return a.id < b.id ? [a, b] : [b, a];
 }
 

@@ -119,6 +119,17 @@ export function planFirstDate(
     .filter(({ s }) => !daytimeOnly || SLOTS[s]!.endsWith("_day"))
     .sort((x, y) => (y.p - x.p) || (x.s - y.s));
   const options = ranked.slice(0, 3).map(x => x.s);
+  // A strong weekend prior can otherwise displace every stated weekday.
+  for (const p of [first, partner]) {
+    const stated = (s: number) => p.free.includes(SLOTS[s]!);
+    if (!p.free.length || options.some(stated)) continue;
+    const offered = ranked.find(x => stated(x.s));
+    if (!offered) continue;
+    const other = p === first ? partner : first;
+    const otherSlots = options.filter(s => other.free.includes(SLOTS[s]!));
+    const replace = options.findLastIndex(s => otherSlots.length !== 1 || otherSlots[0] !== s);
+    if (replace >= 0) options[replace] = offered.s;
+  }
   const market = mm[0]!.market;
 
   let venueLabel = v.venue;

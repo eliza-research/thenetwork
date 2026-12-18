@@ -672,6 +672,10 @@ function claimPresent(presence: ClaimPresence, id: MemberId, from: number, to: n
   return presentFor(member, member?.rows ?? [], from, to, city);
 }
 
+const previousPlanProbePrefix = "friends-plan-probe:";
+const planProbeKeyForComparison = (id: string) => id.startsWith(previousPlanProbePrefix)
+  ? friendPlanProbeDeliveryPrefix + id.slice(previousPlanProbePrefix.length) : id;
+
 /** A previously rendered offer can only go out with the exact, still-permitted choices. */
 function reviewedFriendPlanProbe(current: StoredPlanProbe, row: QueueRow, exactMessage: boolean, now: number, city: City, slotPresent: (slot: { start: number; end: number }) => boolean): RecipientCheck {
   const refused = { ok: false, reason: "plan_probe_changed" } as const;
@@ -680,7 +684,7 @@ function reviewedFriendPlanProbe(current: StoredPlanProbe, row: QueueRow, exactM
   const selected = row.memberId === first ? undefined : Array.isArray(current.first_picks) ? current.first_picks : [];
   const reviewed = current.reviewed_options;
   const offered = current.offered;
-  if (!exactMessage || !row.oppId || !row.memberId || row.id !== friendshipPlanProbeDeliveryKey(row.oppId, current.review_revision, row.memberId)
+  if (!exactMessage || !row.oppId || !row.memberId || planProbeKeyForComparison(row.id) !== friendshipPlanProbeDeliveryKey(row.oppId, current.review_revision, row.memberId)
     || !isFriendshipDomain(row.app) || current.stage !== "probing" || current.partner !== true
     || invited.length !== 2 || !first || !second || first === second || !current.pending_delivery
     || (row.memberId !== first && row.memberId !== second) || !current.peer_id
@@ -733,7 +737,7 @@ async function engineQuestionAdmission(tx: SQL, row: QueueRow, runtimeId: string
 
 /** Called after the queue locks the member row that owns these settings. */
 async function probeAdmission(tx: SQL, row: QueueRow, rt: NetworkRuntime, now: number): Promise<RecipientCheck> {
-  const reviewedKey = row.id.startsWith(friendPlanProbeDeliveryPrefix);
+  const reviewedKey = planProbeKeyForComparison(row.id).startsWith(friendPlanProbeDeliveryPrefix);
   const refused = { ok: false, reason: "plan_probe_changed" } as const;
   if (!row.memberId) return reviewedKey ? refused : { ok: true };
   if (row.kind !== "proactive") {

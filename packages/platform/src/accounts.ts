@@ -258,6 +258,7 @@ const ATTRIBUTION_EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
 const ATTRIBUTION_DIGIT_RUN_RE = /\+?\d[\d\s().-]{7,}\d/g;
 const attributionPiiLike = (value: string): boolean =>
   ATTRIBUTION_EMAIL_RE.test(value) || (value.match(ATTRIBUTION_DIGIT_RUN_RE) ?? []).some(run => run.replace(/\D/g, "").length >= 10);
+const REFERRER_HOST_RE = /^(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?(?:\.[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?)*\.?|\[[a-f\d:.]+\])(?::\d{1,5})?$/i;
 const SAFE_LANDING_PATH_RE = /^\/[A-Za-z0-9._~/-]{0,127}$/;
 
 export function parseAttribution(raw: unknown): SignupAttribution | undefined | "invalid" {
@@ -267,10 +268,11 @@ export function parseAttribution(raw: unknown): SignupAttribution | undefined | 
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
     if (!ATTRIBUTION_KEYS.has(k as keyof SignupAttribution)) return "invalid";
     if (v === undefined || v === null) continue;
-    if (typeof v !== "string") return "invalid";
+    if (typeof v !== "string" || /[\u0000-\u001f\u007f]/.test(v)) return "invalid";
     const trimmed = v.trim();
     if (!trimmed) continue;
-    if (trimmed.length > 128 || /[\r\n\0]/.test(trimmed) || attributionPiiLike(trimmed)) return "invalid";
+    if (trimmed.length > 128 || attributionPiiLike(trimmed)) return "invalid";
+    if (k === "referrerHost" && (!REFERRER_HOST_RE.test(trimmed) || !URL.canParse(`https://${trimmed}`))) return "invalid";
     // "//host/path" passed the safe-path regex but is a protocol-relative URL: stored
     // attribution must stay a same-site path, never an off-site redirect target.
     if (k === "landingPath" && (!SAFE_LANDING_PATH_RE.test(trimmed) || trimmed.includes("..") || trimmed.startsWith("//"))) return "invalid";

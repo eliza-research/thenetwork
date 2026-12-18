@@ -1,7 +1,7 @@
 // Hard filters (Section 33.5). Hard constraints are never traded for score (33.1): a candidate
 // failing any of these is dropped before scoring, and the reason is counted in the run funnel.
 import type { Category, Member, MemberId } from "@thenetwork/core";
-import { ADULT_AGE as CORE_ADULT_AGE, ageSideOf, canBeMatched, DAY, evaluateTagHardFilters, HOUR, isCareerDomain, isLoveDomain, isFriendshipDomain, latestDayKeyOf, plainVariants, type AgeSide } from "@thenetwork/core";
+import { ADULT_AGE as CORE_ADULT_AGE, adultForMatching, ageSideOf, canBeMatched, DAY, evaluateTagHardFilters, HOUR, isCareerDomain, isLoveDomain, isFriendshipDomain, latestDayKeyOf, plainVariants, type AgeSide } from "@thenetwork/core";
 import { candidateBackfillAllowed, initial, step, type CheckPhase } from "../../core/src/generated/candidateScreening.ts";
 import {
   groupAgeAllowed, rosterHasMinor, teenFriendCandidate, teenFriendFormat, teenFriendRole, teenIntroShape, teenRosterSizeAllowed, viaAllowedForRoster,
@@ -47,13 +47,13 @@ export const isMinorAge = (age: unknown): boolean => !canBeMatched(age);
 /** Scope the shared catalog's event format separately from each member's matching category. */
 export function publicEventPreferencesAllow(member: Member | undefined, category: Category, minimumAge: number): boolean {
   const categories = member?.prefs?.categoriesOptIn, formats = member?.prefs?.formats;
-  return publicEventMemberAllowsMatch(canBeMatched(member?.age), (member?.age ?? -1) >= minimumAge,
+  return publicEventMemberAllowsMatch(!!member && adultForMatching(member), (member?.age ?? -1) >= minimumAge,
     Array.isArray(categories) && categories.includes(category), Array.isArray(formats) && formats.includes("event"));
 }
 /** True if `id` is a known member under 18 (or with an unknown/invalid age). Unknown ids are not minors here. */
 export function isMinor(w: World, id: MemberId): boolean {
   const mi = w.get(id);
-  return !!mi && isMinorAge(mi.m.age);
+  return !!mi && !adultForMatching(mi.m);
 }
 export function involvedMembers(c: Pick<Candidate, "participants" | "alternates" | "via">): MemberId[] {
   return [...c.participants, ...(c.alternates ?? []), ...(c.via ? [c.via] : [])];
@@ -67,8 +67,8 @@ const friendshipLaneOf = (w: World, category: Category, lane: MatchLane | undefi
   return teenFriendCategory(app, category) && (lane === undefined || teenFriendLane(app, lane));
 };
 
-const belowMatchAge = (w: World, age: number): boolean =>
-  isMinorAge(age) || !(age >= w.cfg.ageMin) || !(age >= w.pack.eligibility.minMatchAge);
+const belowMatchAge = (w: World, member: Member): boolean =>
+  !adultForMatching(member) || !(member.age >= w.cfg.ageMin) || !(member.age >= w.pack.eligibility.minMatchAge);
 
 export function teenCandidateIn(w: World, id: MemberId, category: Category): boolean {
   const mi = w.get(id);
@@ -125,7 +125,7 @@ export function memberReason(w: World, id: MemberId, c: MemberCheck): FilterReas
   const mi = w.get(id);
   if (!mi) return "unknown_member";
   const m = mi.m;
-  if (!teenSeat(w, id, c) && belowMatchAge(w, m.age)) return "underage";
+  if (!teenSeat(w, id, c) && belowMatchAge(w, m)) return "underage";
   if (w.holds.has(id)) return "safety_hold";
   if (m.state === "paused") return "state_paused";
   // Pack rules in order (networkPack: packs/network/rules.ts, the pre-refactor order).
@@ -733,7 +733,7 @@ function presenceReason(w: World, c: Candidate): FilterReason | null {
 export function sendTimeReason(w: World, id: MemberId, others: MemberId[] = [], optedOut?: (id: MemberId) => boolean, category?: Category): FilterReason | "opted_out" | null {
   const mi = w.get(id);
   if (!mi) return "unknown_member";
-  if (!(category !== undefined && teenCandidateIn(w, id, category)) && belowMatchAge(w, mi.m.age)) return "underage";
+  if (!(category !== undefined && teenCandidateIn(w, id, category)) && belowMatchAge(w, mi.m)) return "underage";
   const roster = others.filter(o => o !== id);
   if (roster.length > 0 && rosterAgeReason(w, [id, ...roster], category !== undefined && teenFriendCategory(packAppOf(w), category))) return "underage";
   if (w.holds.has(id)) return "safety_hold";

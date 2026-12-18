@@ -10,13 +10,14 @@ import {
   stepOnlyOpeningAdvancesRound,
   stepOnlyReservationCountsProposal,
 } from "../../core/src/generated/loveAssignment.ts";
+import { runEngine } from "../src/engine.ts";
 import { localEmbed } from "../src/embed.ts";
 import { ProjectedLoveAssignmentRun, loveAssign } from "../src/packs/love/assign.ts";
-import { LOVE_ENGINE_DEFAULTS, LOVE_GENERATOR, lovePack } from "../src/packs/love/index.ts";
+import { LOVE_ENGINE_DEFAULTS, LOVE_GENERATOR, lovePack, planFromInput } from "../src/packs/love/index.ts";
 import { loveOptions } from "../src/packs/love/options.ts";
 import type { Scored } from "../src/scoring.ts";
 import { baseMember, emptyInput, facet } from "../src/testkit.ts";
-import type { Candidate } from "../src/types.ts";
+import type { Candidate, InteractionRecord } from "../src/types.ts";
 import { World } from "../src/world.ts";
 
 function scoredDatePair(a: MemberId, b: MemberId, score: number): Scored {
@@ -105,7 +106,7 @@ describe("loveAssignment rounds, inbox bounds, and backup degree gating", () => 
     expect(afterFinished).toEqual(finished);
   });
 
-  test("loveAssign assigns at most one date per base round, respects backup degree & inbox budget, and skips open opportunities", () => {
+  function dateInput() {
     const input = emptyInput();
     const ids = ["w1", "w2", "m1", "m2", "m3", "busy"] as const;
     for (const id of ids) {
@@ -123,6 +124,81 @@ describe("loveAssignment rounds, inbox bounds, and backup degree gating", () => 
         "love:max_miles:10",
       ], "agent_private"));
     }
+    return input;
+  }
+
+  test("weekend estimates cannot displace both members’ stated weekdays from a date plan", () => {
+    const input = dateInput();
+    for (const [id, free] of [["m1", "mon_eve"], ["w1", "tue_eve"]] as const) {
+      input.facets.push(facet(id, 1, "availability_pattern", "Usual date times", [`love:free:${free}`], "agent_private"));
+    }
+    for (const [a, b] of [["w1", "m1"], ["m1", "w1"]] as const) {
+      const plan = planFromInput(input, a, b, ["nyc"]);
+      expect(plan?.slots).toHaveLength(3);
+      expect(plan?.slots).toEqual(expect.arrayContaining(["mon_eve", "tue_eve"]));
+    }
+  });
+
+  test("a tied Love proposal asks the member with fewer stated times first", async () => {
+    const weekend = ["sat_day", "sat_eve", "sun_day"];
+    const proposal = async (times: string[], requested = false) => {
+      const input = emptyInput();
+      for (const id of ["m1", "w1"]) {
+        input.members.push(baseMember(id, { homeCity: "nyc", state: "normal", prefs: { romanceOptIn: true, categoriesOptIn: ["romance"] } }));
+        input.facets.push(facet(id, 0, "preference", "Dating preferences", [
+          `romance:is:${id === "m1" ? "man" : "woman"}`, `romance:seeks:${id === "m1" ? "woman" : "man"}`,
+          "romance:age:18-65", "love:zip:11222", "love:max_miles:25", "love:goal:long_term", "love:activity:coffee",
+        ], "agent_private"), facet(id, 1, "interest", "Climbing", ["climbing"]), facet(id, 2, "interest", "Jazz", ["jazz"]));
+        const free = id === "m1" ? weekend : times;
+        if (free.length) input.facets.push(facet(id, 3, "availability_pattern", "Usual date times", free.map(s => `love:free:${s}`), "agent_private"));
+      }
+      if (requested) input.intents.push({
+        id: "request", memberId: "m1", category: "romance", objective: "go on a date",
+        createdAt: input.now - DAY, status: "active", horizonDays: 7,
+      });
+      const result = await runEngine(input, LOVE_ENGINE_DEFAULTS, { pack: lovePack });
+      return result.proposals.map(p => p.participants);
+    };
+
+    expect(await proposal(["sat_day"])).toEqual([["w1", "m1"]]);
+    expect(await proposal(["sat_day", "sun_day"])).toEqual([["w1", "m1"]]);
+    expect(await proposal([])).toEqual([["m1", "w1"]]);
+    expect(await proposal(weekend)).toEqual([["m1", "w1"]]);
+    expect(await proposal(["sat_day"], true)).toEqual([["m1", "w1"]]);
+  });
+
+  test("two distinct recent declines favour another date only when both members have alternatives", () => {
+    const input = dateInput();
+    const previous: InteractionRecord = {
+      id: "p1", participants: ["w1", "old:m1"], category: "romance", kind: "intro",
+      at: input.now - 11 * DAY, outcome: "declined", declinedBy: ["old:m1"],
+    };
+    const earlier = { ...previous, id: "p2", at: input.now - 21 * DAY };
+    const options = loveOptions({ minValue: 0.4 });
+    const pair = scoredDatePair("w1", "m1", 0.9);
+    const other = scoredDatePair("w1", "m2", 0.89);
+    const alternative = scoredDatePair("w2", "m1", 0.88);
+    const pick = (record: InteractionRecord, choices = [pair, other, alternative], priority = "w1") => {
+      const w = new World({ ...input, idAliases: { "old:m1": "m1" }, interactions: [previous, record] }, LOVE_ENGINE_DEFAULTS, localEmbed, lovePack);
+      const result = loveAssign(options, w, choices, { rng: new EngineRng(1), debt: { [priority]: 1 } });
+      return result.selected.find(s => s.s.c.participants.includes("w1"))?.s.c.participants;
+    };
+    expect(pick(earlier)).toEqual(["w1", "m2"]);
+    for (const change of [
+      { opportunityId: previous.id }, { at: input.now - 30 * DAY }, { at: input.now + DAY },
+      { outcome: "expired" }, { declinedBy: ["busy"] }, { category: "social" },
+    ] satisfies Partial<InteractionRecord>[]) {
+      expect(pick({ ...earlier, ...change })).toEqual(["w1", "m1"]);
+    }
+    expect(pick(earlier, [pair, other])).toEqual(["w1", "m1"]);
+    expect(pick(earlier, [pair, alternative], "m1")).toEqual(["w1", "m1"]);
+    expect(pick(earlier, [pair, other, scoredDatePair("m1", "w1", 0.8)])).toEqual(["w1", "m1"]);
+    expect(pick(earlier, [pair, other, scoredDatePair("w2", "m1", 0.2)])).toEqual(["w1", "m1"]);
+    expect(pick(earlier, [pair, other, alternative, scoredDatePair("w2", "m2", 0.99)], "w2")).toEqual(["w1", "m1"]);
+  });
+
+  test("loveAssign assigns at most one date per base round, respects backup degree & inbox budget, and skips open opportunities", () => {
+    const input = dateInput();
     // "busy" is already in an open opportunity -> must get 0 assignments
     input.openOpportunities = [
       { id: "open-1", participants: ["busy", "w2"], stage: "inviting" },

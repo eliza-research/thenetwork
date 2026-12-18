@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { seedCity } from "../../network/db/city-seed.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import {
   ALL_SEED_VENUES,
@@ -834,6 +835,37 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     } finally {
       await sql`delete from platform.venues where id='provider-closure-race'`;
     }
+  }, T);
+
+  test("a venue save and city reseed preserve permanent closures and temporary quarantine", async () => {
+    await seedCuratedVenues(sql);
+    const shippedClosed = (await getVenue(sql, "la-citizens-public-market"))!;
+    expect(shippedClosed.status).toBe("closed_permanent");
+    const reSaved = await meetupStore.upsertVenue(sql, { ...shippedClosed, status: "active", closureReports: 0 });
+    expect(reSaved).toMatchObject({ status: "closed_permanent", closureReports: 0 });
+
+    const targetId = "chi-wormhole-coffee";
+    const held = await applyVenueFeedbackPg(sql, "friendship", targetId, [], {
+      venueId: targetId, memberId: "m1", at: WED_14_CHI, outcome: "closed",
+      reportedClosed: true, providerConfirmedStatus: "closed_temporary",
+    }, WED_14_CHI);
+    const quarantine = {
+      status: "closed_temporary", closureReports: 1, lastVerifiedAt: WED_14_CHI, quarantinedUntil: WED_14_CHI + 30 * DAY,
+    };
+    expect(held).toMatchObject(quarantine);
+    await seedCity(sql, "chicago");
+    expect.soft(await getVenue(sql, targetId)).toMatchObject(quarantine);
+    expect.soft((await meetupStore.venueCatalogSnapshot(sql, "chicago", [targetId])).get(targetId)).toBeNull();
+
+    await meetupStore.updateVenueStatus(sql, targetId, "closed_permanent", "gone for good");
+    await seedCity(sql, "chicago");
+    expect(await getVenue(sql, targetId)).toMatchObject({ status: "closed_permanent", closureReports: 2 });
+    expect((await meetupStore.listActiveVenues(sql, "chicago")).some(venue => venue.id === targetId)).toBe(false);
+
+    const restored = await meetupStore.updateVenueStatus(sql, targetId, "active", "re-verified open");
+    expect(restored?.venue).toMatchObject({ status: "active", closureReports: 2 });
+    expect(restored?.venue.quarantinedUntil).toBeUndefined();
+    expect((await meetupStore.listActiveVenues(sql, "chicago")).some(venue => venue.id === targetId)).toBe(true);
   }, T);
 
   test("a venue check stores no provider payload and respects current venue status, slot, and expiry", async () => {

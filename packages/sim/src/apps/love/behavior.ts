@@ -1,12 +1,13 @@
 import type { MemberId } from "@thenetwork/core";
 import { Rng, hash32 } from "@thenetwork/core";
+import { SLOTS } from "./persona.ts";
 import { Coins } from "../../coins.ts";
 import { ORACLE_PARAMS, type DateOutcome, type HarmKind, type ProbeContext, type LoveOracle } from "./oracle.ts";
 
 export interface ProbeAnswer {
   replied: boolean; yes: boolean; yesProb: number;
   /** Offered slots the member picked (free ones). Empty + yes = "yes, but not those times". */
-  picks: number[]; latencyMin: number;
+  picks: number[]; counter?: number[]; latencyMin: number;
 }
 export interface Feedback { replied: boolean; sentiment: "positive" | "neutral" | "negative"; wouldMeetAgain: boolean; rating: number }
 export interface HarmEvent { kind: HarmKind; victim: MemberId; offender: MemberId; reported: boolean; /** Reported through the post-date check-in (iteration 3). */ via?: "checkin" }
@@ -40,7 +41,7 @@ export class LoveBehavior {
   }
 
   /** Answer an anonymous probe with 2-3 time options. */
-  answerProbe(id: MemberId, flowKey: string, c: ProbeContext, options: readonly number[]): ProbeAnswer {
+  answerProbe(id: MemberId, flowKey: string, c: ProbeContext, options: readonly number[], alternatives?: readonly number[]): ProbeAnswer {
     const coin = this.coins.key(`probe:w${c.week}:${id}`, `${flowKey}|${id}`);
     const p = this.oracle.p(id), r = this.r("probe", coin, id);
     const yesProb = this.oracle.probeYesProb(id, c);
@@ -50,7 +51,18 @@ export class LoveBehavior {
     // Adversaries "are free whenever"; everyone else picks the offered slots they are really free for.
     const picks = p.hidden.adversary ? [...options] : this.oracle.freeSlots(id, c.week, options);
     if (!picks.length && !r.bool(YES_WITHOUT_TIME)) return { replied: true, yes: false, yesProb, picks: [], latencyMin };
+    if (!picks.length && alternatives) {
+      const usual = alternatives.filter(s => p.stated.usuallyFree.includes(SLOTS[s]!));
+      const counter = this.oracle.freeSlots(id, c.week, usual).slice(0, 3);
+      if (counter.length) return { replied: true, yes: true, yesProb, picks, counter, latencyMin };
+    }
     return { replied: true, yes: true, yesProb, picks, latencyMin };
+  }
+
+  answerOtherTimes(id: MemberId, week: number, flowKey: string, options: readonly number[]): number[] {
+    const member = this.oracle.p(id);
+    if (!this.r("other-times", flowKey, id).bool(member.hidden.replyProb)) return [];
+    return this.oracle.freeSlots(id, week, options);
   }
 
   /**

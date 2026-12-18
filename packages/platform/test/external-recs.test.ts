@@ -566,6 +566,35 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
     expect(extractJsonLdEvents(page({ "@type": [123, null], name: "Bad Types" }))).toEqual([]);
   });
 
+  test("Luma and Eventbrite JSON-LD parsers drop cancelled or postponed events", () => {
+    const query = { city: "nyc", domain: "friendship", kind: "ExtPublicEvent", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 } as const;
+    const page = (events: unknown[]) =>
+      `<html><script type="application/ld+json">${JSON.stringify(events)}</script></html>`;
+    const base = {
+      "@type": "Event",
+      startDate: "2099-01-01T19:00:00-05:00",
+      location: { "@type": "Place", name: "Brooklyn Hall" },
+    };
+    const lumaHtml = page([
+      { ...base, name: "Cancelled Luma Night", url: "https://lu.ma/cancelled-night", eventStatus: "https://schema.org/EventCancelled" },
+      { ...base, name: "Postponed Luma Night", url: "https://lu.ma/postponed-night", eventStatus: "https://schema.org/EventPostponed" },
+      { ...base, name: "Scheduled Luma Night", url: "https://lu.ma/scheduled-night", eventStatus: "https://schema.org/EventScheduled" },
+      { ...base, name: "Rescheduled Luma Night", url: "https://lu.ma/rescheduled-night", eventStatus: "https://schema.org/EventRescheduled" },
+    ]);
+    expect(parseLumaPublicCityHtml(lumaHtml, "nyc", query, 3600).map(c => c.title)).toEqual([
+      "Scheduled Luma Night",
+      "Rescheduled Luma Night",
+    ]);
+    const ebHtml = page([
+      { ...base, name: "Cancelled EB Night", url: "https://www.eventbrite.com/e/cancelled-1", eventStatus: "https://schema.org/EventCancelled" },
+      { ...base, name: "Postponed EB Night", url: "https://www.eventbrite.com/e/postponed-2", eventStatus: "EventPostponed" },
+      { ...base, name: "Scheduled EB Night", url: "https://www.eventbrite.com/e/scheduled-3", eventStatus: "https://schema.org/EventScheduled" },
+    ]);
+    expect(parseEventbriteCityJsonLd(ebHtml, "nyc", query, 3600).map(c => c.title)).toEqual([
+      "Scheduled EB Night",
+    ]);
+  });
+
   test("Luma (owned calendar API without ?city= + public JSON-LD), Eventbrite (org API + city JSON-LD, zero /v3/events/search/), Meetup, Partiful, ATS+Comp, Indeed MCP/Adzuna, and TaskRabbit/Thumbtack work cleanly", async () => {
     const clock = new SimClock(START_MS);
     const seenUrls: string[] = [];
@@ -2565,6 +2594,34 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(adzRes.candidates[0]!.priceCents).toBe(Math.round((200_000 * 100) / 12));
   });
 
+  test("Partiful skips cancelled and postponed events even when they still have a future date and title", async () => {
+    const page = (name: string, eventStatus: string) => {
+      const event = { "@type": "Event", name, eventStatus, startDate: "2026-11-20T23:00:00Z" };
+      return `<meta property="og:title" content="${name}"><script type="application/ld+json">${JSON.stringify(event)}</script>`;
+    };
+    const pages = new Map([
+      ["https://partiful.com/e/artNight", page("Art Night", "https://schema.org/EventCancelled")],
+      ["https://partiful.com/e/bookClub", page("Book Club", "EventPostponed")],
+      ["https://partiful.com/e/openMic", page("Open Mic", "https://schema.org/EventScheduled")],
+      ["https://partiful.com/e/games", '<meta property="og:title" content="Board Games">'],
+    ]);
+    const provider = new PartifulMemberEventsProvider({ submittedUrlsByCity: { nyc: [...pages.keys()] } });
+    const res = await provider.fetchCandidates(
+      { city: "nyc", domain: "friendship", kind: "ExtPublicEvent", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
+      {
+        clock: new SimClock(START_MS),
+        allowLiveNetwork: false,
+        timeoutMs: 5_000,
+        maxResponseBytes: 512 * 1024,
+        userAgent: "TestAgent/1.0",
+        env: {},
+        fetchImpl: async input => textResponse(pages.get(String(input)) ?? ""),
+      },
+    );
+    expect(res.ok).toBe(true);
+    expect(res.candidates.map(c => c.title)).toEqual(["Open Mic", "Board Games"]);
+  });
+
   test("Partiful skips a dead submitted URL instead of losing the live ones after it", async () => {
     const liveHtml = `<html><head><meta property="og:title" content="Rooftop Board Games"></head><body><script type="application/ld+json">${JSON.stringify({
       "@type": "Event",
@@ -2702,6 +2759,60 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     });
     expect(ycRes.ok).toBe(true);
     expect(ycRes.candidates[0]!.priceCents).toBe(200_000);
+  });
+
+  test("Adzuna predicted salary (salary_is_predicted) is not presented as employer pay", async () => {
+    const ctxBase = {
+      clock: new SimClock(START_MS),
+      allowLiveNetwork: true,
+      timeoutMs: 5_000,
+      maxResponseBytes: 512 * 1024,
+      userAgent: "TestAgent/1.0",
+    };
+    const query = { city: "nyc", domain: "career", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: [], limit: 5 } as const;
+    const res = await new IndeedMcpJobsProvider().fetchCandidates(query, {
+      ...ctxBase,
+      env: { ADZUNA_APP_ID: "app1", ADZUNA_APP_KEY: "key1" },
+      fetchImpl: async () => jsonResponse({
+        results: [
+          {
+            id: "491234569",
+            title: "Operations Associate",
+            company: { display_name: "River Systems" },
+            description: "Operations role in NYC.",
+            redirect_url: "https://www.adzuna.com/land/ad/491234569",
+            salary_min: 120_000,
+            salary_max: 120_000,
+            salary_is_predicted: "1",
+          },
+          {
+            id: "491234570",
+            title: "Operations Lead",
+            company: { display_name: "River Systems" },
+            description: "Operations role in NYC paying $60,000 per year.",
+            redirect_url: "https://www.adzuna.com/land/ad/491234570",
+            salary_min: 120_000,
+            salary_max: 120_000,
+            salary_is_predicted: "1",
+          },
+          {
+            id: "491234571",
+            title: "Operations Manager",
+            company: { display_name: "River Systems" },
+            description: "Operations role in NYC.",
+            redirect_url: "https://www.adzuna.com/land/ad/491234571",
+            salary_min: 120_000,
+            salary_max: 120_000,
+            salary_is_predicted: "0",
+          },
+        ],
+      }),
+    });
+    expect(res.ok).toBe(true);
+    expect(res.candidates).toHaveLength(3);
+    expect(res.candidates[0]!.priceCents).toBeUndefined();
+    expect(res.candidates[1]!.priceCents).toBe(500_000);
+    expect(res.candidates[2]!.priceCents).toBe(1_000_000);
   });
 
   test("Luma owned calendars skip a dead calendar id instead of losing the live calendars' events", async () => {
