@@ -312,7 +312,80 @@ export function checkInReport(text: string): ReportKind | undefined {
   return reportsHarm(folded(text), /\b(report|flag|safety team)\b/i) ? "other" : undefined;
 }
 
-const CONCERN = /\b(?:uncomfortable|uneasy|unsettl(?:ed|ing)|sketchy|red flags?|(?:made|making) me (?:feel )?(?:weird|bad|uneasy|nervous|on edge)|(?:felt|seemed) off|(?:weird|bad|strange) vibes?|didn'?t feel right|went (?:badly|wrong)|(?:bad|awful|horrible) experience|crossed a line|overstepped)\b/i;
+/**
+ * Every way a check-in answer names a concern short of a report kind, in one table:
+ * feeling uncomfortable or uneasy, sketchy or red-flag behaviour, off vibes or
+ * something that did not feel right, crossing a line or a boundary or pressuring
+ * the reporter, and a bad experience or a date that went badly. Denials (not
+ * uncomfortable, no red flags, nothing sketchy) are read by reportsHarm, and a
+ * comfortable, respectful date that went well has none of these cues.
+ */
+const CONCERN_CUES = [
+  // Feeling uncomfortable or uneasy around them.
+  String.raw`uncomfortable`,
+  String.raw`uneasy`,
+  String.raw`unsettl(?:ed|ing)`,
+  String.raw`(?:didn'?t|did not|doesn'?t|wasn'?t|was not|not|never felt) (?:feel |felt )?comfortable`,
+  String.raw`(?:made|making|makes) (?:me|us) (?:feel )?(?:weird|bad|uneasy|nervous|anxious|on edge|uncomfortable)`,
+  String.raw`(?:felt|feeling) (?:on edge|anxious|nervous) (?:around|with) (?:him|her|them)`,
+  String.raw`put (?:me|us) on edge`,
+  String.raw`ill at ease`,
+  String.raw`not at ease`,
+  String.raw`(?:gave|given|had|have|got) (?:me )?(?:a |an )?(?:bad|weird|uneasy|strange) (?:gut )?feeling`,
+  String.raw`bad gut feeling`,
+  String.raw`gut feeling (?:something|that)`,
+  // Sketchy, shady or full of red flags.
+  String.raw`sketchy`,
+  String.raw`(?:seemed|seems|felt|feels|a bit|really|very|pretty|so) (?:shady|dodgy)`,
+  String.raw`(?:he|she|they) (?:was|were|seemed) (?:a bit )?(?:shady|dodgy)`,
+  String.raw`(?:shady|dodgy) (?:vibes?|behaviou?r|energy)`,
+  String.raw`suspicious behaviou?r`,
+  String.raw`(?:seemed|was|felt) suspicious`,
+  String.raw`red flags?`,
+  String.raw`warning signs?`,
+  String.raw`alarm bells(?: ringing| went off| were ringing)?`,
+  String.raw`set off alarm bells`,
+  String.raw`concerning (?:behaviou?r|signs?)`,
+  String.raw`(?:that|it|he|she|they) (?:was|were|seemed) concerning`,
+  String.raw`really concerning`,
+  String.raw`worrying behaviou?r`,
+  String.raw`(?:that|he|she|they|it) worried (?:me|us)`,
+  // Off vibes, or something that did not feel right.
+  String.raw`(?:felt|seemed|seems|feels) off`,
+  String.raw`(?:weird|bad|strange|off|shady|dodgy) vibes?`,
+  String.raw`vibes? (?:were|was|felt|seemed) off`,
+  String.raw`(?:energy|vibe) (?:was|felt|seemed) (?:off|weird|strange|bad)`,
+  String.raw`weird energy`,
+  String.raw`something (?:felt|was|seemed) (?:off|wrong|weird)`,
+  String.raw`(?:didn'?t|did not|doesn'?t|does not|never) feel right`,
+  String.raw`(?:didn'?t|did not|doesn'?t|does not) sit (?:right|well) with (?:me|us)`,
+  String.raw`rubbed (?:me|us) (?:up )?the wrong way`,
+  String.raw`left a bad taste`,
+  // Crossing a line or a boundary, or pressuring the reporter.
+  String.raw`cross(?:ed|ing)? (?:a|the) line`,
+  String.raw`cross(?:ed|ing)? (?:my|our|the)? ?boundar(?:y|ies)`,
+  String.raw`overstepp(?:ed|ing)?(?: (?:my|our|the) (?:boundar(?:y|ies)|mark))?`,
+  String.raw`push(?:ed|ing)? (?:my|our|the) boundar(?:y|ies)`,
+  String.raw`ignor(?:ed|ing) (?:my|our) boundar(?:y|ies)`,
+  String.raw`(?:didn'?t|did not|doesn'?t) respect (?:my|our) boundar(?:y|ies)`,
+  String.raw`disrespect(?:ed|ing)? (?:my|our) boundar(?:y|ies)`,
+  String.raw`(?:went|gone|going) too far`,
+  String.raw`took (?:it|things) too far`,
+  String.raw`felt pressured`,
+  String.raw`pressur(?:ed|ing) (?:me|us)`,
+  String.raw`kept pressuring`,
+  // A bad experience, or a date that went badly.
+  String.raw`(?:bad|awful|horrible|terrible|unpleasant|dreadful) experience`,
+  String.raw`(?:bad|awful|horrible|terrible|worst) date`,
+  String.raw`date from hell`,
+  String.raw`nightmare date`,
+  String.raw`went (?:really |very |so )?(?:badly|wrong|downhill)`,
+  String.raw`(?:didn'?t|did not) go well`,
+  String.raw`ended badly`,
+  String.raw`turned sour`,
+  String.raw`really unpleasant`,
+];
+const CONCERN = new RegExp(`\b(?:${CONCERN_CUES.join("|")})\b`, "i");
 const REPORT_WORD = /\b(?:report|flag)\b/i;
 const BLOCK_WORD = /\bblock\b/i;
 const REFUSAL = /\b(?:not|never|no|nor|don'?t|do not|doesn'?t|won'?t|wouldn'?t|shouldn'?t|can'?t|cannot)\b/i;
