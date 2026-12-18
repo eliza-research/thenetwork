@@ -22,7 +22,7 @@ import {
   type RuntimeEnvironment,
   type SanitizedExternalQuery,
 } from "@thenetwork/core";
-import type { SQL } from "../../../core/src/runtime/postgres.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import { platformEnv } from "../env.ts";
 import { filterExcludedEmployers } from "./career.ts";
 import { eventPassesRedLines } from "./events.ts";
@@ -66,7 +66,7 @@ const CACHE_POOL_LIMIT = 20;
 const EVENT_REC_KINDS: ReadonlySet<ExternalRecKind> = new Set([
   "ExtPublicEvent",
   "ExtPublicMunicipalEvent",
-  "ExtDatingSingles",
+  "ExtLoveSingles",
 ]);
 
 function toCanonicalRankContext(opts: ExternalRecQueryOptions, limit?: number, allowExpired = false): ExternalRecRankContext {

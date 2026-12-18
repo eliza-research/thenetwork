@@ -1,7 +1,7 @@
 // spec/sitePages.md, "The terms page has a text messaging section that a link can open"
 import { Fragment, type ComponentProps } from "react";
-import type { AppKey } from "../../../core/src/generated/brandIdentity.ts";
-import { optInWays, smsTermsAnchor, smsTermsItems } from "../../../core/src/generated/sitePages.ts";
+import type { AppKey } from "@thenetwork/core/rules/brandIdentity";
+import { optInWays, smsTermsAnchor, smsTermsItems } from "@thenetwork/core/rules/sitePages";
 import type { SmsTermsText } from "../content/legal/types.ts";
 
 export type SmsTermsProps = ComponentProps<"section"> & {

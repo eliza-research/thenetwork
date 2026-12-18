@@ -88,18 +88,18 @@ describe("Observatory NCMEC CyberTipline (18 U.S.C. § 2258A) & ageConflict Quar
 
   test("quarantines ageConflict with teenReady=false, HeldForStaff, optional teenStop, and named T&S Officer audit log", async () => {
     // Missing officerName or short reason -> 400
-    const bad = await reqAs(TOK.safety, "/api/safety/age-conflict?app=friends", {
+    const bad = await reqAs(TOK.safety, "/api/safety/age-conflict?app=friendship", {
       method: "POST",
       body: JSON.stringify({ memberId: "mem_pivot_1", officerName: "", reason: "bad" }),
     });
     expect(bad.status).toBe(400);
 
-    const okRes = await reqAs(TOK.safety, "/api/safety/age-conflict?app=friends", {
+    const okRes = await reqAs(TOK.safety, "/api/safety/age-conflict?app=friendship", {
       method: "POST",
       body: JSON.stringify({
         memberId: "mem_pivot_1",
         personId: "person_pivot_1",
-        conflictSignals: ["cross_app_slop_date_minor_conflict", "multi_account_dob_probing_velocity"],
+        conflictSignals: ["cross_app_love_date_minor_conflict", "multi_account_dob_probing_velocity"],
         triggerTeenStop: true,
         officerName: "Alex Rivera (T&S Officer)",
         reason: "18yo slop.date account attempted pivot into 16yo friends.help teen group",
@@ -125,7 +125,7 @@ describe("Observatory NCMEC CyberTipline (18 U.S.C. § 2258A) & ageConflict Quar
 
     const auditRows = await obs.audit.list({
       actions: ["safety_age_conflict_quarantine"],
-      apps: ["friends"],
+      apps: ["friendship"],
     });
     expect(auditRows.length).toBeGreaterThanOrEqual(1);
     expect(auditRows[0]).toMatchObject({
@@ -143,7 +143,7 @@ describe("Observatory NCMEC CyberTipline (18 U.S.C. § 2258A) & ageConflict Quar
 
   test("escalates NCMEC CyberTipline (18 U.S.C. § 2258A) with 90-day preservation hold, hashed evidence, and fail-closed audit", async () => {
     const rawEvidence = "CONFIDENTIAL_RAW_EVIDENCE_PAYLOAD_NEVER_LOG_VERBATIM";
-    const res = await reqAs(TOK.safety, "/api/safety/ncmec?app=friends", {
+    const res = await reqAs(TOK.safety, "/api/safety/ncmec?app=friendship", {
       method: "POST",
       body: JSON.stringify({
         memberId: "mem_groom_9",
@@ -179,7 +179,7 @@ describe("Observatory NCMEC CyberTipline (18 U.S.C. § 2258A) & ageConflict Quar
     // Audit log carries statute, report ref, officerName, and SHA-256 digest — never raw evidence text.
     const auditRows = await obs.audit.list({
       actions: ["safety_ncmec_escalation"],
-      apps: ["friends"],
+      apps: ["friendship"],
     });
     expect(auditRows.length).toBeGreaterThanOrEqual(1);
     expect(JSON.stringify(auditRows)).not.toContain(rawEvidence);
@@ -195,7 +195,7 @@ describe("Observatory NCMEC CyberTipline (18 U.S.C. § 2258A) & ageConflict Quar
     });
 
     // Listing incidents shows both records and teenStopActive=true.
-    const listRes = await reqAs(TOK.safety, "/api/safety/ts-incidents?app=friends");
+    const listRes = await reqAs(TOK.safety, "/api/safety/ts-incidents?app=friendship");
     expect(listRes.status).toBe(200);
     const listBody = (await listRes.json()) as {
       ok: boolean;
@@ -214,7 +214,7 @@ describe("Observatory NCMEC CyberTipline (18 U.S.C. § 2258A) & ageConflict Quar
       throw new Error("audit unavailable");
     };
     try {
-      const refused = await reqAs(TOK.safety, "/api/safety/age-conflict?app=friends", {
+      const refused = await reqAs(TOK.safety, "/api/safety/age-conflict?app=friendship", {
         method: "POST",
         body: JSON.stringify({
           memberId: "mem_audit_fail",

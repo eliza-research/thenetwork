@@ -1,6 +1,6 @@
 // spec/lanesPage.md, "The page reads the session and membership when it opens"
-import type { LanesLoadResult, LanesSaveAnswer } from "../../../core/src/generated/lanesPage.ts";
-import { DEFAULT_MEMBER_WORK_MODES, type DomainId, isDomainId, type MemberWorkModes } from "../../../core/src/types.ts";
+import type { LanesLoadResult, LanesSaveAnswer } from "@thenetwork/core/rules/lanesPage";
+import { DEFAULT_MEMBER_WORK_MODES, type DomainId, toDomainId, type MemberWorkModes } from "../../../core/src/types.ts";
 import { type StepAnswer, stepCall } from "./stepPages.ts";
 
 const unreachable = (result: StepAnswer): boolean => !result.reached || result.status === 502 || result.status === 503;
@@ -9,7 +9,8 @@ const domainList = (value: unknown): DomainId[] | undefined => {
   if (!Array.isArray(value)) return undefined;
   const out: DomainId[] = [];
   for (const item of value) {
-    if (isDomainId(item) && !out.includes(item)) out.push(item);
+    const domain = typeof item === "string" ? toDomainId(item) : undefined;
+    if (domain && !out.includes(domain)) out.push(domain);
   }
   return out;
 };

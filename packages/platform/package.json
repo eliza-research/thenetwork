@@ -6,12 +6,40 @@
   "main": "src/index.ts",
   "dependencies": {
     "@thenetwork/blooio": "workspace:*",
-    "@thenetwork/core": "workspace:*"
+    "@thenetwork/core": "workspace:*",
+    "@thenetwork/engine": "workspace:*"
   },
   "exports": {
     ".": "./src/index.ts",
+    "./accounts": "./src/accounts.ts",
+    "./age": "./src/age.ts",
+    "./age-assurance": "./src/age-assurance.ts",
+    "./api": "./src/api.ts",
     "./apps": "./src/apps.ts",
+    "./consent": "./src/consent.ts",
+    "./env": "./src/env.ts",
+    "./external-recs": "./src/external-recs/index.ts",
+    "./invite-links": "./src/invite-links.ts",
+    "./otp": "./src/otp.ts",
+    "./package.json": "./package.json",
+    "./phone": "./src/phone.ts",
+    "./photo-pages": "./src/photo-pages.ts",
+    "./photo-relay": "./src/photo-relay.ts",
+    "./photo-screen": "./src/photo-screen.ts",
+    "./photo-upload-link": "./src/photo-upload-link.ts",
+    "./photos": "./src/photos.ts",
+    "./postgres": "./src/pg-store.ts",
+    "./proxy": "./src/proxy.ts",
+    "./seed-invitations": "./src/seed-invitations.ts",
     "./src/*": "./src/*",
-    "./package.json": "./package.json"
+    "./staff": "./src/staff.ts",
+    "./staff-types": "./src/staff-types.ts",
+    "./store": "./src/store.ts",
+    "./turnstile": "./src/turnstile.ts",
+    "./venue-provider": "./src/venue-provider.ts",
+    "./venue-store": "./src/venue-store.ts"
+  },
+  "devDependencies": {
+    "@thenetwork/ui": "workspace:*"
   }
 }

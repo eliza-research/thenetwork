@@ -1,6 +1,6 @@
 // spec/consoleWorkspace.md, "A report decision needs a note and the Network service"
 import type { ComponentProps, ReactNode } from "react";
-import { type ReportRow, type ReportStep, minReasonChars } from "../../../../core/src/generated/consoleWorkspace.ts";
+import { type ReportRow, type ReportStep, minReasonChars } from "@thenetwork/core/rules/consoleWorkspace";
 import { Button } from "../Button.tsx";
 import { Input } from "../Input.tsx";
 import { DisclosureCard } from "./DisclosureCard.tsx";

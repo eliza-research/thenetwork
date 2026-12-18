@@ -11,7 +11,7 @@ const personId = "00000000-0000-0000-0000-000000000071";
 const batchId = "00000000-0000-0000-0000-000000000072";
 const suggestionId = "00000000-0000-0000-0000-000000000073";
 const owner = { app: "ntwrk", memberId: "ntwrk-fact-owner" } as const;
-const alternate = { app: "friends", memberId: "friends-fact-owner" } as const;
+const alternate = { app: "friendship", memberId: "friendship-fact-owner" } as const;
 const original = "Legacy climbing interest";
 const replacement = "Organic community gardening";
 const legacyId = `${owner.memberId}:join:${original}`;
@@ -44,9 +44,9 @@ if (pgAvailable) {
       (${owner.app},'safe-skill',${owner.memberId},'skill','Baking','matchable','said','chat','{}'),
       (${owner.app},'safe-trait',${owner.memberId},'trait','Curious','matchable','said','chat','{}'),
       (${owner.app},'safety-policy',${owner.memberId},'fact','Staff-only validation','agent_private','vouched','staff',array['verify:age:fail']),
-      (${owner.app},'job-policy',${owner.memberId},'skill','Internal hiring evidence','matchable','said','chat',array['peon:posting:private']),
+      (${owner.app},'job-policy',${owner.memberId},'skill','Internal hiring evidence','matchable','said','chat',array['career:posting:private']),
       (${owner.app},'opportunity-policy',${owner.memberId},'fact','One opportunity only','opportunity_specific','said','chat','{}'),
-      (${alternate.app},'friends-fact',${alternate.memberId},'interest','A different app','matchable','said','chat','{}')`;
+      (${alternate.app},'friendship-fact',${alternate.memberId},'interest','A different app','matchable','said','chat','{}')`;
     await sql`insert into platform.profile_suggestion_batches
       (id,app_id,person_id,member_id,user_id,organization_id,chat_id,created_at,expires_at,window_start,window_end,timezone,allowed_kinds,retain_on_disconnect)
       values (${batchId},${owner.app},${personId},${owner.memberId},'test-user','test-org','test-chat',

@@ -18,7 +18,7 @@ test("a deferred growth ask is suppressed when the member runs out of invites, p
     { id: "b", name: "Bryn Patel", age: 30, area: "Williamsburg", quietHours: [21, 9] },
     { id: "c", name: "Cade Ortiz", age: 30, area: "Williamsburg", quietHours: [21, 9] },
     { id: "d", name: "Dana Ross", age: 30, area: "Williamsburg", quietHours: [21, 9] },
-  ], { app: "friends", plans: false, growth: true, invitesPerMonth: 1, maxGrowthAsksPerDay: 10, matchingEnabled: true, runHour: 9 });
+  ], { app: "friendship", plans: false, growth: true, invitesPerMonth: 1, maxGrowthAsksPerDay: 10, matchingEnabled: true, runHour: 9 });
 
   await w.onboard("a", "b", "c", "d");
   for (const id of ["a", "b", "c", "d"]) {

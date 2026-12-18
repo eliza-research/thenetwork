@@ -20,7 +20,7 @@ test("a rate-limited recovery attempt leaves the next external recommendation pr
   };
   const composite = new CompositeExternalRecProvider({ clock, providers: [provider], allowLiveNetwork: false });
   const query = () => composite.query({
-    appId: "friends",
+    appId: "friendship",
     city: "nyc",
     domain: "friendship",
     kind: "ExtPublicEvent",
