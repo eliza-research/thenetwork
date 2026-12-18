@@ -48,3 +48,34 @@ describe("dating onboarding read-back decade age-range correction", () => {
     expect(extractLoveProfile([{ text: "yes, thirties", asked: "distance" }], p).ageRange?.value).toEqual([25, 35]);
   });
 });
+
+describe("dating onboarding spelled stated ages", () => {
+  const tail = ", woman, zip 11211, looking for men 25-35, within 10 miles, something casual.";
+
+  it("reads a spelled stated age like its digit twin", () => {
+    expect(extractSlopProfile(["Thirty years old" + tail]).age?.value).toBe(30);
+    expect(extractSlopProfile(["hi, thirty-five years old" + tail]).age?.value).toBe(35);
+    expect(extractSlopProfile(["My age is thirty" + tail]).age?.value).toBe(30);
+    expect(extractSlopProfile(["age: twenty-one" + tail]).age?.value).toBe(21);
+    expect(extractSlopProfile(["age is forty" + tail]).age?.value).toBe(40);
+  });
+
+  it("keeps digit stated ages and non-age spelled phrases unchanged", () => {
+    expect(extractSlopProfile(["30 years old" + tail]).age?.value).toBe(30);
+    expect(extractSlopProfile(["My age is 30" + tail]).age?.value).toBe(30);
+    expect(extractSlopProfile(["age is thirtyish" + tail]).age?.value).toBeUndefined();
+    expect(extractSlopProfile(["my age is unknown" + tail]).age?.value).toBeUndefined();
+    expect(extractSlopProfile(["thirty years sober" + tail]).age?.value).toBeUndefined();
+  });
+
+  it("does not take a future spelled age as current", () => {
+    expect(extractSlopProfile(["My age is 35 next month."]).age?.value).toBeUndefined();
+    expect(extractSlopProfile(["My age is thirty-five next month."]).age?.value).toBeUndefined();
+    expect(extractSlopProfile(["My age is THIRTY FIVE next month."]).age?.value).toBeUndefined();
+    expect(extractSlopProfile(["Thirty-five years old next month."]).age?.value).toBeUndefined();
+    // The complete numeral is the age when no birthday follows: a
+    // shortened tens match would read 30 here.
+    expect(extractSlopProfile(["My age is thirty-five."]).age?.value).toBe(35);
+    expect(extractSlopProfile(["My age is THIRTY FIVE."]).age?.value).toBe(35);
+  });
+});
