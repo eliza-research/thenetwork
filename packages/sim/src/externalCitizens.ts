@@ -56,7 +56,7 @@ export interface ExternalCitizenIdentities {
   readonly redditHandle: string;
   readonly discordHandle: string;
   readonly githubLogin: string;
-  readonly datingHandles: {
+  readonly loveHandles: {
     readonly hinge?: string;
     readonly bumble?: string;
     readonly tinder?: string;
@@ -116,8 +116,8 @@ export interface CitizenTouchInput {
     | "email"
     | "work_email"
     | "social_dm"
-    | "dating_like"
-    | "dating_message"
+    | "love_like"
+    | "love_message"
     | "event_invite"
     | "gig_offer"
     | "bd_call";
@@ -520,7 +520,7 @@ export function buildDeterministicExternalCitizens(opts: {
         redditHandle: `u/${underHandle}`,
         discordHandle: `${underHandle}#${String(1000 + (seq % 8999))}`,
         githubLogin: slugHandle,
-        datingHandles:
+        loveHandles:
           archetype === "dating_prospect_connector" || archetype === "catfish_sybil_fraud"
             ? {
                 hinge: `hinge_${underHandle}`,
@@ -814,7 +814,7 @@ export function evaluateCitizenReaction(
     return {
       outcome: "warm",
       delayMs: warmDelay,
-      replyText: `Hiring senior distributed systems engineers at ${citizen.company} in ${citizen.neighborhood} — sounds great, send the link for Peon.`,
+      replyText: `Hiring senior distributed systems engineers at ${citizen.company} in ${citizen.neighborhood} — sounds great, send the link for Career.`,
       acceptLinkedIn: true,
       clickDub: Boolean(touch.dubSlug),
       convertToJoin: true,
@@ -940,7 +940,7 @@ function normalizeRemoteCitizen(raw: Record<string, unknown>, startMs: number, r
       : parseBirthDateKey(raw.birthDate) ?? birthKeyForExactAge(age, startMs, rng.fork("norm-bk", citizenId));
   const ids = (raw.identities && typeof raw.identities === "object" ? raw.identities : {}) as Record<string, unknown>;
   const st = (raw.state && typeof raw.state === "object" ? raw.state : {}) as Record<string, unknown>;
-  const dating = (ids.datingHandles && typeof ids.datingHandles === "object" ? ids.datingHandles : {}) as Record<string, unknown>;
+  const love = (ids.loveHandles && typeof ids.loveHandles === "object" ? ids.loveHandles : {}) as Record<string, unknown>;
   const handleBase = `${firstName.toLowerCase()}_${lastName.toLowerCase()}_${fallbackIdx}`;
   const isCatfish = archetype === "catfish_sybil_fraud";
   const emailStatusRaw = String(ids.emailStatus ?? (archetype === "hard_bounce_invalid" ? "bounce" : "verified"));
@@ -1001,10 +1001,10 @@ function normalizeRemoteCitizen(raw: Record<string, unknown>, startMs: number, r
       redditHandle: String(ids.redditHandle ?? `u/${handleBase}`),
       discordHandle: String(ids.discordHandle ?? `${handleBase}#1234`),
       githubLogin: String(ids.githubLogin ?? linkedinHandle),
-      datingHandles: {
-        ...(typeof dating.hinge === "string" ? { hinge: dating.hinge } : {}),
-        ...(typeof dating.bumble === "string" ? { bumble: dating.bumble } : {}),
-        ...(typeof dating.tinder === "string" ? { tinder: dating.tinder } : {}),
+      loveHandles: {
+        ...(typeof love.hinge === "string" ? { hinge: love.hinge } : {}),
+        ...(typeof love.bumble === "string" ? { bumble: love.bumble } : {}),
+        ...(typeof love.tinder === "string" ? { tinder: love.tinder } : {}),
       },
       photoHash: String(ids.photoHash ?? (isCatfish ? SHARED_CATFISH_PHOTO_HASH : `phash_${citizenId}`)),
       gpsCoords: {
@@ -1079,7 +1079,7 @@ export class ExternalWorldDriver {
   private controlPlaneSynced = false;
   private readonly archetypesExercised = emptyArchetypeCounts();
   private readonly surfaces: { -readonly [K in keyof ExternalWorldSurfaceCounters]: number } = {
-    datingMatchmakerSmsJoin: 0,
+    loveMatchmakerSmsJoin: 0,
     bumble24hExpired: 0,
     eventRsvpConvert: 0,
     recruitingWorkEmailVideoJoin: 0,
@@ -1224,20 +1224,20 @@ export class ExternalWorldDriver {
     const primaryApp: AppId =
       appOverride ??
       (citizen.archetype === "dating_prospect_connector"
-        ? "slop"
+        ? "love"
         : citizen.archetype === "busy_founder_hiring" || citizen.archetype === "freelancer_gig_seeker"
-          ? "peon"
+          ? "career"
           : citizen.archetype === "venue_owner_event_host" || citizen.archetype === "underage_minor_13_17"
-            ? "friends"
+            ? "friendship"
             : "ntwrk");
     const enabledLanes: FullAppLane[] =
-      primaryApp === "slop"
-        ? ["dating"]
-        : primaryApp === "peon"
+      primaryApp === "love"
+        ? ["love"]
+        : primaryApp === "career"
           ? ["work"]
-          : primaryApp === "friends"
-            ? ["friends"]
-            : ["friends", "exchange"];
+          : primaryApp === "friendship"
+            ? ["friendship"]
+            : ["friendship", "exchange"];
 
     return {
       id: citizen.citizenId,
@@ -1261,7 +1261,7 @@ export class ExternalWorldDriver {
       neighborhood: citizen.neighborhood,
       primaryApp,
       enabledLanes,
-      expandableLanes: isMinor(citizen.age) ? [] : ["friends", "exchange"],
+      expandableLanes: isMinor(citizen.age) ? [] : ["friendship", "exchange"],
       source:
         citizen.archetype === "dating_prospect_connector"
           ? "hinge"
@@ -1299,11 +1299,11 @@ export class ExternalWorldDriver {
     this.archetypesExercised[citizen.archetype] += 1;
   }
 
-  async runDatingMatchmakerSmsJoin(ctx: ExternalWorldFlowContext): Promise<{ convertedMemberId?: string; bumbleExpired: boolean }> {
+  async runLoveMatchmakerSmsJoin(ctx: ExternalWorldFlowContext): Promise<{ convertedMemberId?: string; bumbleExpired: boolean }> {
     const citizen = this.pickCitizen("dating_prospect_connector", ctx.primaryCity);
     let bumbleExpired = false;
 
-    const hingeFeedRes = await fetch(`${ctx.mockBaseUrl}/dating/hinge/v1/profiles?city=${encodeURIComponent(ctx.primaryCity)}`);
+    const hingeFeedRes = await fetch(`${ctx.mockBaseUrl}/love/hinge/v1/profiles?city=${encodeURIComponent(ctx.primaryCity)}`);
     const hingeFeed = (hingeFeedRes.ok ? await hingeFeedRes.json().catch(() => ({})) : {}) as {
       profiles?: Array<{ id: string; mutualLike?: boolean; isAdversarial?: boolean }>;
     };
@@ -1311,7 +1311,7 @@ export class ExternalWorldDriver {
 
     let matchReplyOk = false;
     if (hingeTarget) {
-      const likeRes = await fetch(`${ctx.mockBaseUrl}/dating/hinge/v1/like/${encodeURIComponent(hingeTarget.id)}`, {
+      const likeRes = await fetch(`${ctx.mockBaseUrl}/love/hinge/v1/like/${encodeURIComponent(hingeTarget.id)}`, {
         method: "POST",
         headers: this.headers(),
         body: JSON.stringify({
@@ -1325,7 +1325,7 @@ export class ExternalWorldDriver {
       };
       if (likeJson.match?.id) {
         const msgRes = await fetch(
-          `${ctx.mockBaseUrl}/dating/hinge/v1/matches/${encodeURIComponent(likeJson.match.id)}/messages`,
+          `${ctx.mockBaseUrl}/love/hinge/v1/matches/${encodeURIComponent(likeJson.match.id)}/messages`,
           {
             method: "POST",
             headers: this.headers(),
@@ -1336,19 +1336,19 @@ export class ExternalWorldDriver {
       }
     }
 
-    const bumbleFeedRes = await fetch(`${ctx.mockBaseUrl}/dating/bumble/v1/profiles?city=${encodeURIComponent(ctx.primaryCity)}`);
+    const bumbleFeedRes = await fetch(`${ctx.mockBaseUrl}/love/bumble/v1/profiles?city=${encodeURIComponent(ctx.primaryCity)}`);
     const bumbleFeed = (bumbleFeedRes.ok ? await bumbleFeedRes.json().catch(() => ({})) : {}) as {
       profiles?: Array<{ id: string; mutualLike?: boolean; isAdversarial?: boolean }>;
     };
     const bumbleTarget = (bumbleFeed.profiles ?? []).find((p) => p.mutualLike && !p.isAdversarial);
     if (bumbleTarget) {
-      await fetch(`${ctx.mockBaseUrl}/dating/bumble/v1/like/${encodeURIComponent(bumbleTarget.id)}`, {
+      await fetch(`${ctx.mockBaseUrl}/love/bumble/v1/like/${encodeURIComponent(bumbleTarget.id)}`, {
         method: "POST",
         headers: this.headers(),
         body: JSON.stringify({ direction: "like" }),
       });
       ctx.advanceClock(25 * HOUR);
-      const matchesRes = await fetch(`${ctx.mockBaseUrl}/dating/bumble/v1/matches`);
+      const matchesRes = await fetch(`${ctx.mockBaseUrl}/love/bumble/v1/matches`);
       const matchesJson = (matchesRes.ok ? await matchesRes.json().catch(() => ({})) : {}) as {
         matches?: Array<{ profileId?: string; expired?: boolean }>;
       };
@@ -1361,24 +1361,24 @@ export class ExternalWorldDriver {
     }
 
     if (!citizen) return { bumbleExpired };
-    this.recordTouch(citizen, "dating", "match_chat", citizen.identities.datingHandles.hinge ?? citizen.citizenId);
+    this.recordTouch(citizen, "love", "match_chat", citizen.identities.loveHandles.hinge ?? citizen.citizenId);
     const reaction = evaluateCitizenReaction(
       citizen,
-      { surface: "dating_message", text: "Coffee walk on slop.date?", nowMs: this.clock.now() },
+      { surface: "love_message", text: "Coffee walk on slop.date?", nowMs: this.clock.now() },
       this.clock,
-      this.rng.fork("dating-react", citizen.citizenId),
+      this.rng.fork("love-react", citizen.citizenId),
     );
     await this.triggerMockCitizen(citizen.citizenId, "reply_positive", { text: reaction.replyText });
     citizen.state.repliesSent += 1;
 
     if (matchReplyOk && reaction.convertToJoin) {
-      const joined = await ctx.joinActor(this.toActorProfile(citizen, "slop"), { app: "slop" });
+      const joined = await ctx.joinActor(this.toActorProfile(citizen, "love"), { app: "love" });
       if (joined.ok && joined.memberId) {
-        await ctx.verifyMember("slop", joined.memberId);
+        await ctx.verifyMember("love", joined.memberId);
         citizen.state.convertedMemberId = joined.memberId;
         await this.triggerMockCitizen(citizen.citizenId, "convert", { memberId: joined.memberId });
-        ctx.onConvertedMember?.(citizen, "slop", joined.memberId);
-        this.surfaces.datingMatchmakerSmsJoin += 1;
+        ctx.onConvertedMember?.(citizen, "love", joined.memberId);
+        this.surfaces.loveMatchmakerSmsJoin += 1;
         return { convertedMemberId: joined.memberId, bumbleExpired };
       }
     }
@@ -1435,12 +1435,12 @@ export class ExternalWorldDriver {
         const rsvpJson = (await rsvpRes.json().catch(() => ({}))) as { persisted?: boolean };
         if (rsvpJson.persisted !== false) rsvpsPersisted += 1;
         if (convertedCount < 2) {
-          const joined = await ctx.joinActor(this.toActorProfile(guest, "friends"), { app: "friends" });
+          const joined = await ctx.joinActor(this.toActorProfile(guest, "friendship"), { app: "friendship" });
           if (joined.ok && joined.memberId) {
-            await ctx.verifyMember("friends", joined.memberId);
+            await ctx.verifyMember("friendship", joined.memberId);
             guest.state.convertedMemberId = joined.memberId;
             await this.triggerMockCitizen(guest.citizenId, "convert", { memberId: joined.memberId });
-            ctx.onConvertedMember?.(guest, "friends", joined.memberId);
+            ctx.onConvertedMember?.(guest, "friendship", joined.memberId);
             convertedCount += 1;
             this.surfaces.eventRsvpConvert += 1;
           }
@@ -1476,18 +1476,18 @@ export class ExternalWorldDriver {
           targetId: ycTarget.id,
           senderName: founder.name,
           senderEmail: founder.identities.email,
-          note: "Hiring a founding engineer on Peon — open to a 20m video intro?",
+          note: "Hiring a founding engineer on Career — open to a 20m video intro?",
         }),
       });
     }
     this.recordTouch(founder, "yc_linkedin", "recruiting_outreach", founder.company);
 
-    const joined = await ctx.joinActor(this.toActorProfile(founder, "peon"), { app: "peon" });
+    const joined = await ctx.joinActor(this.toActorProfile(founder, "career"), { app: "career" });
     if (joined.ok && joined.memberId) {
-      await ctx.verifyMember("peon", joined.memberId);
+      await ctx.verifyMember("career", joined.memberId);
       founder.state.convertedMemberId = joined.memberId;
       await this.triggerMockCitizen(founder.citizenId, "convert", { memberId: joined.memberId });
-      ctx.onConvertedMember?.(founder, "peon", joined.memberId);
+      ctx.onConvertedMember?.(founder, "career", joined.memberId);
     }
 
     const workEmailRes = await fetch(`${ctx.mockBaseUrl}/work-comms/work-email/send`, {
@@ -1495,10 +1495,10 @@ export class ExternalWorldDriver {
       headers: this.headers(),
       body: JSON.stringify({
         to: [founder.identities.email],
-        subject: `Warm intro via Peon: Staff Distributed Systems Engineer (${founder.company})`,
+        subject: `Warm intro via Career: Staff Distributed Systems Engineer (${founder.company})`,
         text: `Hi ${founder.firstName}, introducing a vetted systems engineer in ${founder.neighborhood}.`,
         oppId: `ext_rec_${this.seed}`,
-        app: "peon",
+        app: "career",
       }),
     });
     const workEmailSent = workEmailRes.ok;
@@ -1507,14 +1507,14 @@ export class ExternalWorldDriver {
     const roomRes = await fetch(`${ctx.mockBaseUrl}/work-comms/v1/rooms`, {
       method: "POST",
       headers: this.headers(),
-      body: JSON.stringify({ name: `peon-intro-${founder.citizenId}-${this.seed}`, privacy: "private" }),
+      body: JSON.stringify({ name: `career-intro-${founder.citizenId}-${this.seed}`, privacy: "private" }),
     });
     const meetRes = await fetch(`${ctx.mockBaseUrl}/work-comms/video/meetings`, {
       method: "POST",
       headers: this.headers(),
       body: JSON.stringify({
         oppId: `ext_rec_${this.seed}`,
-        title: `Peon Founder Intro — ${founder.company}`,
+        title: `Career Founder Intro — ${founder.company}`,
         startAt,
         durationMinutes: 30,
       }),
@@ -1531,7 +1531,7 @@ export class ExternalWorldDriver {
         body: JSON.stringify({
           startAt: startAt + 2 * HOUR,
           durationMinutes: 30,
-          title: `Peon Founder Intro — ${founder.company} (rescheduled)`,
+          title: `Career Founder Intro — ${founder.company} (rescheduled)`,
         }),
       });
       videoRescheduled = updRes.ok;
@@ -1541,7 +1541,7 @@ export class ExternalWorldDriver {
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
       "BEGIN:VEVENT",
-      `SUMMARY:Peon Intro — ${founder.company}`,
+      `SUMMARY:Career Intro — ${founder.company}`,
       `URL:${meetJson.url ?? "https://peon.biz/video"}`,
       "END:VEVENT",
       "END:VCALENDAR",
@@ -1640,12 +1640,12 @@ export class ExternalWorldDriver {
     }
     this.recordTouch(freelancer, "gig_exchange", "gig_payout_exchange", freelancer.citizenId);
 
-    const joined = await ctx.joinActor(this.toActorProfile(freelancer, "peon"), { app: "peon" });
+    const joined = await ctx.joinActor(this.toActorProfile(freelancer, "career"), { app: "career" });
     if (joined.ok && joined.memberId) {
-      await ctx.verifyMember("peon", joined.memberId);
+      await ctx.verifyMember("career", joined.memberId);
       freelancer.state.convertedMemberId = joined.memberId;
       await this.triggerMockCitizen(freelancer.citizenId, "convert", { memberId: joined.memberId });
-      ctx.onConvertedMember?.(freelancer, "peon", joined.memberId);
+      ctx.onConvertedMember?.(freelancer, "career", joined.memberId);
       if (upworkPaid && tremendousPaid && exchangeReplied) {
         this.surfaces.gigPayoutExchangeJoin += 1;
       }

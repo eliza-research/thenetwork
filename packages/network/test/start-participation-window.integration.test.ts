@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { MINUTE, SimClock } from "@thenetwork/core";
+import { publicAppId, MINUTE, SimClock } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
@@ -17,18 +17,18 @@ test.skipIf(!pgAvailable)("START restores texts without ending a scheduled pause
   const service = new NetworkService({
     url, clock, log: () => {}, photoStorage: null, adapter: () => new DryRunAdapter(() => {}),
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret },
-    networks: [{ id: "friends:nyc", matchingEnabled: false }],
+    networks: [{ id: "friendship:nyc", matchingEnabled: false }],
   });
   let turnCount = 0;
   const say = async (text: string) => {
     clock.advance(MINUTE);
-    const input: TurnRequest = { app: "friends", text, from: phone, messageId: `start-window-${++turnCount}`, channel: "blooio", transport: "imessage", receivedAt: clock.now(), to: null };
+    const input: TurnRequest = { app: publicAppId("friendship"), text, from: phone, messageId: `start-window-${++turnCount}`, channel: "blooio", transport: "imessage", receivedAt: clock.now(), to: null };
     const body = JSON.stringify(input);
     const auth = await svcSign(secret, { method: "POST", path: TURN_PATH, id: input.messageId, body, nowS: Math.floor(clock.now() / 1000) });
     return service.fetch(new Request(`http://localhost${TURN_PATH}`, { method: "POST", headers: { "content-type": "application/json", ...auth }, body }));
   };
-  const member = async () => (await sql`select * from network.members where app_id='friends'`)[0];
-  const stateAt = async (at: number) => (await loadSnapshot(sql, at, { app: "friends" })).members[0]?.state;
+  const member = async () => (await sql`select * from network.members where app_id='friendship'`)[0];
+  const stateAt = async (at: number) => (await loadSnapshot(sql, at, { app: "friendship" })).members[0]?.state;
 
   try {
     await service.start();
@@ -37,7 +37,7 @@ test.skipIf(!pgAvailable)("START restores texts without ending a scheduled pause
     }
     const from = "2026-11-18T00:00:00.000Z", until = "2026-11-20T00:00:00.000Z";
     await sql`update network.members set participation_state='normal',
-      participation_window=${{ state: "paused", from, until, note: null }}::jsonb where app_id='friends'`;
+      participation_window=${{ state: "paused", from, until, note: null }}::jsonb where app_id='friendship'`;
     expect(await stateAt(Date.parse(from))).toBe("paused");
 
     expect((await say("STOP")).status).toBe(200);

@@ -1,10 +1,10 @@
 # Photo upload link
 
-[Story F31](product/stories.md#story-f31--add-my-adult-dating-photos-privately) lets an adult Slop member add photos privately. The signed gateway turn carries no attachments, and the sites have no account pages, so the Network gives the member one app-bound upload link by text. The member asks for it ("ADD PHOTOS") or gets it after they agree to the photo consent ("YES PHOTOS"). This machine directs one link. The shell owns the random token and its keyed hash, the link row, the member, ban, hold and adult lookups, the consent record, and the upload through the [photo upload and retention](photoRetention.md) machine, which checks each image again. The [photo flow model](models/photos_rating.md) covers storage and rating.
+[Story F31](product/stories.md#story-f31--add-my-adult-love-photos-privately) lets an adult Love member add photos privately. The signed gateway turn carries no attachments, and the sites have no account pages, so the Network gives the member one app-bound upload link by text. The member asks for it ("ADD PHOTOS") or gets it after they agree to the photo consent ("YES PHOTOS"). This machine directs one link. The shell owns the random token and its keyed hash, the link row, the member, ban, hold and adult lookups, the consent record, and the upload through the [photo upload and retention](photoRetention.md) machine, which checks each image again. The [photo flow model](models/photos_rating.md) covers storage and rating.
 
 ## Story: Add my photos with a private one-time link
 
-> As an adult Slop member who talks to the Network by text, I want a private link that lets me add my photos once, so my photos never pass through a conversation.
+> As an adult Love member who talks to the Network by text, I want a private link that lets me add my photos once, so my photos never pass through a conversation.
 
 ### A link is issued only to an adult live member of a photo app who is not banned or held
 

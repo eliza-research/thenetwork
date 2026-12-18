@@ -1,7 +1,7 @@
 // spec/lanesPage.md, "Manage my relationship lanes from a link"
 import { type ComponentProps, type FormEvent, type ReactNode, useId } from "react";
-import { type AppKey, supportEmail } from "../../../core/src/generated/brandIdentity.ts";
-import { type LanesError, lanesBusy, lanesScreenWaiting } from "../../../core/src/generated/lanesPage.ts";
+import { type AppKey, supportEmail } from "@thenetwork/core/rules/brandIdentity";
+import { type LanesError, lanesBusy, lanesScreenWaiting } from "@thenetwork/core/rules/lanesPage";
 import { isProtectedCulturalFacet, TAG_BY_ID, TAG_FACET_TO_SPEC, type TagNode } from "../../../core/src/tags/ontology.ts";
 import { DEFAULT_MEMBER_WORK_MODES, DOMAIN_IDS, type MemberWorkModes } from "../../../core/src/types.ts";
 import { apiMessages } from "../api/client.ts";
@@ -124,8 +124,8 @@ export function LanesPageView({
   const loading = lanesBusy(page);
   const error = errors[page.error];
   const disabledDomains = DOMAIN_IDS.filter((domain) => !availableDomains.includes(domain));
-  const isMinor = explicitIsMinor ?? (!availableDomains.includes("business") && !availableDomains.includes("dating"));
-  const showWorkModes = !isMinor && selectedDomains.includes("business");
+  const isMinor = explicitIsMinor ?? (!availableDomains.includes("career") && !availableDomains.includes("love"));
+  const showWorkModes = !isMinor && selectedDomains.includes("career");
   const modes = workModes ?? DEFAULT_MEMBER_WORK_MODES;
   const activeTags = (selectedTags ?? []).filter((tagId) => isTagVisibleForAge(tagId, isMinor));
   const activeTagSet = new Set(activeTags);

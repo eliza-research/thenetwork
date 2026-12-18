@@ -1,6 +1,6 @@
 import {
   CITY_TZ,
-  dateActivityAllowed,
+  loveActivityAllowed,
   devLoopbackUrl,
   extractTagsDeterministic,
   fromLocal,
@@ -17,7 +17,7 @@ import {
   type RawExternalCandidate,
   type SanitizedExternalQuery,
 } from "@thenetwork/core";
-import { readCapped } from "../body.ts";
+import { readCapped } from "@thenetwork/core/body";
 import {
   cleanExternalSnippet,
   looksLikeCaptchaOrBlock,
@@ -130,7 +130,7 @@ export function extractEventTags(
     .filter((p): p is string => typeof p === "string" && p.trim().length > 0)
     .join(" ");
   if (text) {
-    const lane = kind === "ExtDatingSingles" ? "Date" : "Friend";
+    const lane = kind === "ExtLoveSingles" ? "Love" : "Friend";
     const extracted = extractTagsDeterministic(text, { lane, isMinor: false, maxTags: 8 }).tags
       .filter(t => t.polarity !== "avoids")
       .map(t => t.tagId);
@@ -200,8 +200,8 @@ const MEETUP_SEARCH_QUERY = `query SearchPublicEvents($query: String!, $lat: Flo
 
 export class MeetupEventsProvider implements ExternalRecProvider {
   readonly id = "meetup" as const;
-  readonly supportedDomains = ["friendship", "dating"] as const;
-  readonly supportedKinds = ["ExtPublicEvent", "ExtDatingSingles"] as const;
+  readonly supportedDomains = ["friendship", "love"] as const;
+  readonly supportedKinds = ["ExtPublicEvent", "ExtLoveSingles"] as const;
   readonly allowsMinors = false;
   readonly pacing = {
     complianceMode: "official_api_opt_in" as const,
@@ -240,7 +240,7 @@ export class MeetupEventsProvider implements ExternalRecProvider {
     const tagWords = query.publicTags.map(t => t.split(":").pop()!.replace(/_/g, " ")).slice(0, 3);
     const searchStr = [
       spec?.name ?? query.city,
-      query.kind === "ExtDatingSingles" ? "singles mixer" : "",
+      query.kind === "ExtLoveSingles" ? "singles mixer" : "",
       ...tagWords,
     ].filter(Boolean).join(" ");
 
@@ -306,12 +306,12 @@ export class MeetupEventsProvider implements ExternalRecProvider {
         const category = typeof ev.category === "string" ? ev.category : undefined;
         const summary = stripInlineContacts(cleanExternalSnippet(ev.description, 220)) || `Meetup event in ${spec?.name ?? query.city}`;
         const idPart = typeof ev.id === "string" ? ev.id : title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40);
-        const kind: ExternalRecKind = query.kind === "ExtDatingSingles" ? "ExtDatingSingles" : "ExtPublicEvent";
+        const kind: ExternalRecKind = query.kind === "ExtLoveSingles" ? "ExtLoveSingles" : "ExtPublicEvent";
         candidates.push({
           id: `meetup_${query.city}_${idPart}`,
           provider: this.id,
           kind,
-          domain: kind === "ExtDatingSingles" ? "dating" : "friendship",
+          domain: kind === "ExtLoveSingles" ? "love" : "friendship",
           title,
           summary,
           url,
@@ -357,12 +357,12 @@ export function parseLumaPublicCityHtml(
       stripInlineContacts(cleanExternalSnippet(ev.description, 220)) ||
       `Public Luma event in ${spec?.name ?? city}`;
     const slugTail = canonical.split("/").filter(Boolean).pop() ?? title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40);
-    const kind: ExternalRecKind = query.kind === "ExtDatingSingles" ? "ExtDatingSingles" : "ExtPublicEvent";
+    const kind: ExternalRecKind = query.kind === "ExtLoveSingles" ? "ExtLoveSingles" : "ExtPublicEvent";
     candidates.push({
       id: `luma_pub_${city}_${slugTail.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40)}`,
       provider: "luma",
       kind,
-      domain: kind === "ExtDatingSingles" ? "dating" : "friendship",
+      domain: kind === "ExtLoveSingles" ? "love" : "friendship",
       title,
       summary,
       url: canonical,
@@ -386,8 +386,8 @@ export function parseLumaPublicCityHtml(
  */
 export class LumaEventsProvider implements ExternalRecProvider {
   readonly id = "luma" as const;
-  readonly supportedDomains = ["friendship", "dating"] as const;
-  readonly supportedKinds = ["ExtPublicEvent", "ExtDatingSingles"] as const;
+  readonly supportedDomains = ["friendship", "love"] as const;
+  readonly supportedKinds = ["ExtPublicEvent", "ExtLoveSingles"] as const;
   readonly allowsMinors = false;
   readonly pacing = {
     complianceMode: "official_api_opt_in" as const,
@@ -489,12 +489,12 @@ export class LumaEventsProvider implements ExternalRecProvider {
           const category = typeof ev.category === "string" ? ev.category : undefined;
           const summary = stripInlineContacts(cleanExternalSnippet(ev.description, 220)) || `Luma calendar event in ${spec?.name ?? query.city}`;
           const idPart = typeof ev.api_id === "string" ? ev.api_id : title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40);
-          const kind: ExternalRecKind = query.kind === "ExtDatingSingles" ? "ExtDatingSingles" : "ExtPublicEvent";
+          const kind: ExternalRecKind = query.kind === "ExtLoveSingles" ? "ExtLoveSingles" : "ExtPublicEvent";
           candidates.push({
             id: `luma_${query.city}_${idPart}`,
             provider: this.id,
             kind,
-            domain: kind === "ExtDatingSingles" ? "dating" : "friendship",
+            domain: kind === "ExtLoveSingles" ? "love" : "friendship",
             title,
             summary,
             url: canonical,
@@ -625,12 +625,12 @@ export function parseEventbriteCityJsonLd(
       stripInlineContacts(cleanExternalSnippet(ev.description, 220)) ||
       `Eventbrite listing in ${spec?.name ?? city}`;
     const idTail = evUrl.split("/").filter(Boolean).pop() ?? title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40);
-    const kind: ExternalRecKind = query.kind === "ExtDatingSingles" ? "ExtDatingSingles" : "ExtPublicEvent";
+    const kind: ExternalRecKind = query.kind === "ExtLoveSingles" ? "ExtLoveSingles" : "ExtPublicEvent";
     candidates.push({
       id: `eb_${city}_${idTail.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48)}`,
       provider: "eventbrite",
       kind,
-      domain: kind === "ExtDatingSingles" ? "dating" : "friendship",
+      domain: kind === "ExtLoveSingles" ? "love" : "friendship",
       title,
       summary,
       url: evUrl,
@@ -656,8 +656,8 @@ export function parseEventbriteCityJsonLd(
  */
 export class EventbriteEventsProvider implements ExternalRecProvider {
   readonly id = "eventbrite" as const;
-  readonly supportedDomains = ["friendship", "dating"] as const;
-  readonly supportedKinds = ["ExtPublicEvent", "ExtDatingSingles"] as const;
+  readonly supportedDomains = ["friendship", "love"] as const;
+  readonly supportedKinds = ["ExtPublicEvent", "ExtLoveSingles"] as const;
   readonly allowsMinors = false;
   readonly pacing = {
     complianceMode: "official_api_opt_in" as const,
@@ -746,12 +746,12 @@ export class EventbriteEventsProvider implements ExternalRecProvider {
       const descObj = ev.description && typeof ev.description === "object" ? (ev.description as Record<string, unknown>) : undefined;
       const summary = stripInlineContacts(cleanExternalSnippet(ev.summary ?? descObj?.text ?? "", 220)) || `Eventbrite listing in ${spec?.name ?? query.city}`;
       const idPart = typeof ev.id === "string" ? ev.id : title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40);
-      const kind: ExternalRecKind = query.kind === "ExtDatingSingles" ? "ExtDatingSingles" : "ExtPublicEvent";
+      const kind: ExternalRecKind = query.kind === "ExtLoveSingles" ? "ExtLoveSingles" : "ExtPublicEvent";
       candidates.push({
         id: `eb_org_${query.city}_${idPart}`,
         provider: this.id,
         kind,
-        domain: kind === "ExtDatingSingles" ? "dating" : "friendship",
+        domain: kind === "ExtLoveSingles" ? "love" : "friendship",
         title,
         summary,
         url: evUrl,
@@ -776,7 +776,7 @@ export class EventbriteEventsProvider implements ExternalRecProvider {
     const mockBase = resolveLoopbackMockBase(ctx.env);
     const defaultWebBase = mockBase ? `${mockBase}/web/eventbrite` : "https://www.eventbrite.com";
     const webBase = resolveDevLoopbackUrl(ctx.env.EVENTBRITE_WEB_BASE_URL, defaultWebBase, ctx.env);
-    const kindPath = query.kind === "ExtDatingSingles" ? "singles" : "events";
+    const kindPath = query.kind === "ExtLoveSingles" ? "singles" : "events";
     const url = `${webBase}/d/${encodeURIComponent(ebSlug)}/${kindPath}/`;
     const fetchFn = ctx.fetchImpl ?? fetch;
 
@@ -1029,7 +1029,7 @@ export function eventPassesRedLines(
   if (!redLines) return true;
   const activity = inferEventActivityKind(`${candidate.title} ${candidate.summary} ${candidate.venue ?? ""}`);
   const isAfterDark = isCandidateAfterDark(candidate, city);
-  return dateActivityAllowed(
+  return loveActivityAllowed(
     activity,
     Boolean(redLines.strictSober),
     Boolean(redLines.nonDrinker),
@@ -1059,8 +1059,8 @@ export function isSinglesEventCandidate(
 
 export class SinglesCuratedEventsProvider implements ExternalRecProvider {
   readonly id: ExternalRecProviderId = "singles_curated";
-  readonly supportedDomains = ["dating"] as const;
-  readonly supportedKinds = ["ExtDatingSingles"] as const;
+  readonly supportedDomains = ["love"] as const;
+  readonly supportedKinds = ["ExtLoveSingles"] as const;
   readonly allowsMinors = false;
   readonly pacing = {
     complianceMode: "official_api_opt_in" as const,
@@ -1095,7 +1095,7 @@ export class SinglesCuratedEventsProvider implements ExternalRecProvider {
     for (const provider of this.backing) {
       if (!ctx.fetchImpl && !provider.isConfigured(ctx.env)) continue;
       const res = await provider.fetchCandidates(
-        { ...query, domain: "dating", kind: "ExtDatingSingles" },
+        { ...query, domain: "love", kind: "ExtLoveSingles" },
         ctx,
       );
       if (res.captchaOrBlockDetected) {
@@ -1106,8 +1106,8 @@ export class SinglesCuratedEventsProvider implements ExternalRecProvider {
         candidates.push({
           ...c,
           provider: this.id,
-          domain: "dating",
-          kind: "ExtDatingSingles",
+          domain: "love",
+          kind: "ExtLoveSingles",
           vettedAllAges: false,
         });
       }

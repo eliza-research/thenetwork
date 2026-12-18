@@ -2,7 +2,7 @@ import type { MemberId, ReliabilityEvidence } from "@thenetwork/core";
 import {
   firstNoShowStrikes, lateCancel4hStrikes, lateCancel24hStrikes, relCleanAttendancesPerDecay,
   reliabilityEffectiveStrikes, reliabilityTier, repeatNoShowStrikes, rescheduleChurnStrikes,
-} from "../../core/src/generated/qualityAndLeague.ts";
+} from "@thenetwork/core/rules/qualityAndLeague";
 
 export type ReliabilityChangeKind =
   | "provisional_no_show"

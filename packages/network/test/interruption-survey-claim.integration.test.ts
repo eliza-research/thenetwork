@@ -17,7 +17,7 @@ test.skipIf(!pgAvailable)("a queued invitation survey does not arrive while the 
   const url = await migratedDb("interruption_survey_claim");
   const sql = new SQL(url);
   const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
-  const app = APPS.friends;
+  const app = APPS.friendship;
   const calls: SendRequest[] = [];
   const adapter = new BlooioAdapter({ app: app.id, from: "+12125550980", clock, log: () => {},
     provider: { kind: "sim", async send(request) {
@@ -27,7 +27,7 @@ test.skipIf(!pgAvailable)("a queued invitation survey does not arrive while the 
   });
   const service = new NetworkService({ url, clock, photoStorage: null, notify: false, log: () => {}, adapter: () => adapter,
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: "synthetic-interruption-survey-claim" },
-    networks: [{ id: "friends:nyc", matchingEnabled: false }], network: { plans: false, growth: false, runHour: 16 },
+    networks: [{ id: "friendship:nyc", matchingEnabled: false }], network: { plans: false, growth: false, runHour: 16 },
   });
   try {
     await service.start();

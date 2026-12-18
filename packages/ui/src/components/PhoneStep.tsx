@@ -1,6 +1,6 @@
 // spec/browserJoin.md, "The phone step shows its parts from the sign-in mode"
 import { type ComponentProps, type FormEvent, type ReactNode, useId } from "react";
-import { type PhoneButton, phoneStepParts } from "../../../core/src/generated/browserJoin.ts";
+import { type PhoneButton, phoneStepParts } from "@thenetwork/core/rules/browserJoin";
 import { Button } from "./Button.tsx";
 import { Field } from "./Field.tsx";
 import { FieldError } from "./FieldError.tsx";

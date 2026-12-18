@@ -30,7 +30,7 @@ pure def lawPromptNeverCarriesVersion(app: AppKey): bool = not(promptCarriesVers
 The build gives the page the host of the site. A production build gives no host, and the prompt names the domain of the brand. A staging build gives its staging host, and the prompt names that host. The prerendered page and the page script get the same host from the build, so that both show the same prompt.
 
 ```quint
-pure val siteHostValues = Set("", "slop-stage.example.test")
+pure val siteHostValues = Set("", "love-stage.example.test")
 
 pure def promptHost(app: AppKey, siteHost: str): str = if (siteHost == "") promptDomain(app) else siteHost
 
@@ -179,7 +179,7 @@ pure def agentConnectorSurface(agent: AgentId): AgentSurface =
 
 pure def surfaceServesApp(surface: AgentSurface, app: AppKey): bool =
   (surface == FullConnectorSurface or surface == OpenAiConnectorSurface) and
-  (app == Ntwrk or app == Slop or app == Peon or app == Friends)
+  (app == Ntwrk or app == Love or app == Career or app == Friendship)
 
 pure def landingAgentOffered(app: AppKey, agent: AgentId): bool =
   surfaceServesApp(agentConnectorSurface(agent), app)

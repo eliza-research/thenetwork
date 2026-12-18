@@ -5,8 +5,8 @@ const ev = (over: Partial<ConsentEvent>): ConsentEvent => ({
 });
 describe("lastEvents e164 trimming", () => {
   test("padded lookup still finds the opt-out", () => {
-    expect(resolveConsent(lastEvents([ev({})], " +15551234567 ", "slop"))).toBe("opted_out");
-    expect(resolveConsent(lastEvents([ev({ e164: " +15551234567 " })], "+15551234567", "slop"))).toBe("opted_out");
-    expect(resolveConsent(lastEvents([ev({})], "+15550000000", "slop"))).toBeUndefined();
+    expect(resolveConsent(lastEvents([ev({})], " +15551234567 ", "love"))).toBe("opted_out");
+    expect(resolveConsent(lastEvents([ev({ e164: " +15551234567 " })], "+15551234567", "love"))).toBe("opted_out");
+    expect(resolveConsent(lastEvents([ev({})], "+15550000000", "love"))).toBeUndefined();
   });
 });

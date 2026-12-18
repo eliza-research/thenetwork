@@ -1,11 +1,11 @@
-import { canApproveExternalEventRsvp, canConfirmExternalEventRsvp } from "../../core/src/generated/externalEventBridge.ts";
+import { canApproveExternalEventRsvp, canConfirmExternalEventRsvp } from "@thenetwork/core/rules/externalEventBridge";
 import { canBeMatched, isMinor } from "../../core/src/policy.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import type { Accounts } from "../../platform/src/accounts.ts";
-import { effectiveAgeAt, lowestAge } from "../../platform/src/age.ts";
-import type { AppId } from "../../platform/src/apps.ts";
-import { resolveConsent } from "../../platform/src/consent.ts";
-import { normalizePhone } from "../../platform/src/phone.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import type { Accounts } from "@thenetwork/platform/accounts";
+import { effectiveAgeAt, lowestAge } from "@thenetwork/platform/age";
+import type { AppId } from "@thenetwork/platform/apps";
+import { resolveConsent } from "@thenetwork/platform/consent";
+import { normalizePhone } from "@thenetwork/platform/phone";
 import { Schema } from "effect";
 import type { readLumaGuest } from "./luma-guest.ts";
 import { currentStaffHold } from "./staff-safety-holds.ts";

@@ -2,15 +2,15 @@ import { randomUUID } from "node:crypto";
 import {
   privacySupportAllowed, privacySupportDecision, privacySupportExportApps, privacySupportOperation, privacySupportScopeAllowed,
   type PrivacySupportDecision, type PrivacySupportOperation, type PrivacySupportScope,
-} from "../../core/src/generated/accountPrivacy.ts";
+} from "@thenetwork/core/rules/accountPrivacy";
 import {
   replayItemDone, replayKeepsOperationFailure, replayKindOrder, replayOperationFailureOutcome, replayReadyAfterBatch,
   replayStartAllowed, type ReplayOutcome,
-} from "../../core/src/generated/databaseRestore.ts";
-import { APP_IDS, isAppId, type AppId } from "../../platform/src/apps.ts";
-import { maskPhone, normalizePhone } from "../../platform/src/phone.ts";
-import { globalRolesFor } from "../../../apps/observatory/src/staff.ts";
-import type { AuditEntry, StaffUser } from "../../../apps/observatory/src/types.ts";
+} from "@thenetwork/core/rules/databaseRestore";
+import { APP_IDS, isAppId, type AppId } from "@thenetwork/platform/apps";
+import { maskPhone, normalizePhone } from "@thenetwork/platform/phone";
+import { globalRolesFor } from "@thenetwork/platform/staff";
+import type { AuditEntry, StaffUser } from "@thenetwork/platform/staff-types";
 import type { NetworkService } from "./service.ts";
 
 const REQUESTS = "/privacy/requests";
@@ -156,7 +156,7 @@ export async function replayPrivacyAtStart(svc: NetworkService): Promise<void> {
     const left = items.filter(i => !i.done);
     if (open) {
       const outcomes = left.length ? ` (${left.map(i => `${i.kind}:${i.outcome}`).join(", ")})` : "";
-      svc.log(`[alert] privacy replay: ${open} item(s) stay open${outcomes}; see docs/runbook-privacy.md section 3`);
+      svc.log(`[alert] privacy replay: ${open} item(s) stay open${outcomes}; review unresolved items before retrying POST ${REPLAY}`);
     }
     return { ok: open === 0, detail: { replayed: items.length, open, blocking: !ready }, response: new Response(null, { status: ready ? 204 : 503 }) };
   });
