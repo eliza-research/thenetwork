@@ -11,7 +11,11 @@ const WHOLE_OFFER_REJECTION = /^(?:(?:sorry|thanks|thank you|yes|yeah|yep|sure|i
 const exactTimes = (window: FriendshipPlanWindow) => Number.isSafeInteger(window.start) && Number.isSafeInteger(window.end);
 
 export function friendshipPlanProbeDeliveryKey(oppId: string, revision: number, memberId: string): string {
-  return friendPlanProbeDeliveryPrefix + [oppId, revision, memberId].map(encodeURIComponent).join(":");
+  // A revision is a whole count: a fractional, negative or non-finite stored value
+  // must name the same delivery as the whole revision it truncates to, never a
+  // second key ("2.5", "-1", "NaN") for the same probe.
+  const whole = Number.isFinite(revision) && revision > 0 ? Math.trunc(revision) : 0;
+  return friendPlanProbeDeliveryPrefix + [oppId, whole, memberId].map(encodeURIComponent).join(":");
 }
 
 export function validFriendshipPlanTimeWindows(windows: readonly FriendshipPlanWindow[]): boolean {
