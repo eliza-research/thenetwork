@@ -38,6 +38,8 @@ export function Field({ label, description, error, controlId, className, childre
       <Label id={labelId} htmlFor={id}>
         {label}
       </Label>
+      {/* The wiring must win over the control's own id and invalid mark, which Slot's child-wins merge cannot do. */}
+      {/* eslint-disable-next-line @eslint-react/no-clone-element -- see above */}
       {cloneElement(children, control)}
       {description ? (
         <p id={descriptionId} className="text-sm text-muted-foreground">
