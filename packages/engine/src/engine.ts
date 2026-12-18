@@ -90,13 +90,14 @@ function hashInput({ memberStanding: _privateStanding, ...input }: EngineInput):
 
 export function canonicalInput(input: EngineInput): EngineInput {
   const keyOf = (x: unknown): string => {
-    const id = (x as { id?: unknown }).id;
+    if (typeof x === "string") return `2|${x}`;
+    const id = x !== null && typeof x === "object" ? (x as { id?: unknown }).id : undefined;
     return typeof id === "string" ? `0|${id}` : `1|${stableStringifyWithoutEmbedding(x)}`;
   };
   const out: Record<string, unknown> = { ...input };
   for (const [k, v] of Object.entries(input)) {
     if (!Array.isArray(v)) continue;
-    const keyed = v.map(x => ({ x, k: typeof x === "string" ? x : keyOf(x) }));
+    const keyed = v.map(x => ({ x, k: keyOf(x) }));
     keyed.sort((a, b) => (a.k < b.k ? -1 : a.k > b.k ? 1 : 0));
     out[k] = keyed.map(e => e.x);
   }
