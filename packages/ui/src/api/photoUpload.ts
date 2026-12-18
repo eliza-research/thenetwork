@@ -94,7 +94,7 @@ const savedCountOf = (answer: StepAnswer): number => {
 
 const refusalsOf = (answer: StepAnswer): PhotoRefusalShown[] => {
   if (!answer.reached || !Array.isArray(answer.data.refused)) return [];
-  const shown = answer.data.refused.map((reason: unknown) => (typeof reason === "string" ? refusalsShown[reason] : undefined) ?? "other");
+  const shown = answer.data.refused.map((reason: unknown) => (typeof reason === "string" && Object.hasOwn(refusalsShown, reason) ? refusalsShown[reason] : undefined) ?? "other");
   return [...new Set(shown)];
 };
 
