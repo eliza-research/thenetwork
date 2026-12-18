@@ -39,7 +39,7 @@ export interface VenueResult {
 
 const shortCode = /^hh_[a-p]{32}$/;
 const uuidCode = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const badAddressChars = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u;
+const badAddressChars = /(?![\u200c\u200d])[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u;
 
 const planCodeOf = (code: string): HelpPlanCode => (shortCode.test(code) ? "PlanCodeShort" : uuidCode.test(code) ? "PlanCodeUuid" : "PlanCodeBad");
 
