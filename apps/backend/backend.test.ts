@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, test, vi, type TestContext } fro
 import { parse as parseToml } from "smol-toml";
 import { DEFAULT_HOST_MAP } from "../../packages/platform/src/apps.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
-import { dropDb, emptyDb, pgAvailable } from "../../packages/platform/test/pg.ts";
+import { dropDb, emptyDb, pgAvailable } from "../../packages/db/test/pg.ts";
 import { migrate, migrations } from "../../packages/db/migrate.ts";
 import { SimClock } from "../../packages/core/src/clock.ts";
 import { createPublicEventRefresh } from "./public-events.ts";

@@ -7,7 +7,8 @@ import { createPublicApi } from "../src/api.ts";
 import { Accounts, parseAttribution } from "../src/accounts.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
 import { replayPrivacy } from "../../../apps/backup/privacy-replay.ts";
-import { createLegacyContacts, dropDb, migratedDb, pgAvailable } from "./pg.ts";
+import { createLegacyContacts } from "./legacy-contacts.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
 const pgUrls: string[] = [];
 afterAll(async () => {

@@ -6,7 +6,7 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, TURN_RECEIPT_PATH, type TurnReceiptRequest, type TurnRequest, type TurnResponse } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import { meetingFeedbackKey } from "../src/network.ts";

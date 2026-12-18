@@ -30,7 +30,7 @@ import { otpProviderFromEnv } from "../../platform/src/otp.ts";
 import { photoScreenFromEnv } from "../../platform/src/photo-screen.ts";
 import { photoStorageFromEnv } from "../../platform/src/photos.ts";
 import { turnstileFromEnv } from "../../platform/src/turnstile.ts";
-import { dropDb, migratedDb } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb } from "../../db/test/pg.ts";
 import { createBackend, ipOf, loadConfig, MAX_PUBLIC_BODY_BYTES, type Logger } from "../../../apps/backend/backend.ts";
 import { upsertSeedVenues } from "../../../apps/observatory/db/seed.ts";
 import { createServer as createObservatoryServer, type ObservatoryServer } from "../../../apps/observatory/src/server.ts";

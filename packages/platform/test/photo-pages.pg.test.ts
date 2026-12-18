@@ -10,7 +10,7 @@ import { PhotoRelayService, PgPhotoRelayStore } from "../src/photo-relay.ts";
 import { simulatedPhotoScreen, type PhotoScreenImage, type PhotoScreenResult } from "../src/photo-screen.ts";
 import { LocalDiskPhotoStorage, PgPhotoStore, PHOTO_CONSENT, PhotoService } from "../src/photos.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
-import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
 interface PagePhoto { n: number; shared?: boolean; label?: string | null; addedOn?: string; access?: { firstName: string; state: string; shareRef: string }[] }
 interface PageAnswer { notice?: string; photos?: PagePhoto[]; [key: string]: unknown }

@@ -3,7 +3,7 @@ import { DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
 import { scopeAnalyticsSqlToApp, validateReadOnlyAnalyticsSql } from "../src/analytics.ts";
 import { createServer } from "../src/server.ts";
 import { RealSource } from "../src/sources/real.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../../packages/platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../../packages/db/test/pg.ts";
 
 describe("Observatory RealSource & createServer SimClock injection", () => {
   test("scopeAnalyticsSqlToApp aligns with migration 0124 shared/all visibility", () => {

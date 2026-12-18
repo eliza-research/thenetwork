@@ -9,7 +9,7 @@ import { join, relative, resolve } from "node:path";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { DEV_PG_PORT } from "../../packages/db/dev-pg.ts";
 import { migrations } from "../../packages/db/migrate.ts";
-import { dropTestDb, pgAvailable, testDb } from "../../apps/observatory/test/pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../packages/db/test/pg.ts";
 import { backup, pgEnv, resolveBackupHeartbeatUrl, upload } from "./backup.ts";
 import { assertBucketPrivate, backupKey, backupKeyFromEnv, decryptFile, encryptFile, sameServer, type Manifest } from "./lib.ts";
 import { download, restore } from "./restore.ts";

@@ -10,7 +10,7 @@ import { fileAt } from "../../../packages/core/src/runtime/files.ts";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { join } from "node:path";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 import { migrate, RENUMBERED } from "../../../packages/db/migrate.ts";
 
 const T = 120_000;

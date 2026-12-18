@@ -50,7 +50,7 @@ import {
 import { checkArgs, toolDefs } from "../../mcp/src/tools.ts";
 import { defaultApps } from "../../mcp/src/apps.ts";
 import { listActiveVenues, venueCatalogSnapshot } from "../../network/service/meetup-store.ts";
-import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
 const T = 120_000;
 const urls: string[] = [];

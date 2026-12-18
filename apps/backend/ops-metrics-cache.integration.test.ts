@@ -7,7 +7,7 @@ import { NetworkService } from "../../packages/network/service/service.ts";
 import { rowsFromGame, writeRows } from "../../apps/observatory/db/writer.ts";
 import { GameSource } from "../../apps/observatory/src/sources/game.ts";
 import type { ControlCommand } from "../../apps/observatory/src/types.ts";
-import { dropTestDb, pgAvailable, testDb } from "../../apps/observatory/test/pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../packages/db/test/pg.ts";
 import { createBackend, jsonLogger, loadConfig } from "./backend.ts";
 import { catalogMetrics, createOps, PgAlertStore, runtimeProbe, type OpsMetrics } from "./ops.ts";
 

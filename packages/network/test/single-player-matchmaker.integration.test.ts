@@ -14,7 +14,7 @@ import {
   CompositeExternalRecProvider,
   SimulatedExternalProvider,
 } from "../../platform/src/external-recs/index.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import {
   ExternalMatchmakerRunner,
   isSyntheticProspectSimulationAllowed,

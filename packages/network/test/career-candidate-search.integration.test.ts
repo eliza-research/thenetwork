@@ -11,7 +11,7 @@ import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { STANDING_COPY } from "../src/standing-intents.ts";
 import { cloneTestDb, DEV_PG_PORT } from "../../db/dev-pg.ts";
-import { pgAvailable } from "../../../apps/observatory/test/pg.ts";
+import { pgAvailable } from "../../db/test/pg.ts";
 import { BlooioAdapter, DryRunAdapter, type Delivery, type Outbound } from "../service/channel.ts";
 import { appWiring } from "../service/packs.ts";
 import { NetworkService } from "../service/service.ts";

@@ -31,7 +31,7 @@ import { DEFAULT_HOST_MAP } from "../../platform/src/apps.ts";
 import { otpProviderFromEnv } from "../../platform/src/otp.ts";
 import { signProxyHeaders } from "../../platform/src/proxy.ts";
 import { turnstileFromEnv } from "../../platform/src/turnstile.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { ALL_TEEN_GATE_NAMES, emptyTeenGates } from "../../sim/src/fullAppTypes.ts";
 import { createBackend, ipOf, loadConfig } from "../../../apps/backend/backend.ts";
 import { runEmulateSmoke } from "../../mock-services/scripts/emulate-dev.ts";

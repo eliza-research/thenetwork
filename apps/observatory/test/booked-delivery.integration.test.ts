@@ -10,7 +10,7 @@ import { DEFAULT_START, generatePersonas, World } from "../../../packages/sim/sr
 import { Projector } from "../src/projector.ts";
 import { RealSource } from "../src/sources/real.ts";
 import { Store, emptyCounters } from "../src/store.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 test.skipIf(!pgAvailable)("a booking receipt is current only for the exact recipient, notice and schedule revision", async () => {
   // spec/consoleMemberView.md, "A booked plan shows only receipts for its current notice"

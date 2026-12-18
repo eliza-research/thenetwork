@@ -4,7 +4,7 @@
 // network_service grants (every later boot would fail the same way). SD-163. Skipped without Postgres.
 import { afterAll, describe, expect, test } from "vitest";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../packages/platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../packages/db/test/pg.ts";
 import { ensureServiceLogin, serviceLoginProblem } from "./backend.ts";
 
 if (!pgAvailable && process.env.REQUIRE_PG === "1") throw new Error("Postgres required");

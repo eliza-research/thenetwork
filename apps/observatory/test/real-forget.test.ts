@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { RealSource } from "../src/sources/real.ts";
 import type { ObsDelta } from "../src/types.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 describe.skipIf(!pgAvailable)("real mode after the forget path (Postgres)", () => {
   let url: string;

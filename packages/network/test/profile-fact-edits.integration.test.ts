@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { profileFactEditTtlMs } from "../../core/src/generated/profileFactEdit.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import type { AppId } from "../../core/src/types.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { ProfileFactEdits, type ProfileFactChange } from "../service/profile-fact-edits.ts";
 
 const at = Date.UTC(2026, 10, 16, 16);

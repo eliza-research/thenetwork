@@ -10,7 +10,7 @@ import { PgPeopleStore } from "../src/pg-store.ts";
 import { cloudJson } from "../../core/src/svc/cloud.ts";
 import { NETWORK_FRESH_PERSON_SITES, networkTarget } from "../../core/src/svc/network-delegation.ts";
 import { networkDelegationService, networkDelegationServiceRequest } from "../../mcp/test/fixtures/cloud-authorization-producer.ts";
-import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
 const HOST: Record<AppId, string> = { ntwrk: "localhost:5101", love: "localhost:5102", career: "localhost:5103", friendship: "localhost:5104" };
 let seq = 0;

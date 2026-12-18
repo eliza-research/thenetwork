@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { CostLedger, PgCostSink } from "../../../packages/network/service/cost.ts";
 import { CostView } from "../src/ops.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 test.skipIf(!pgAvailable)("cost summaries round completed totals and retain exact budget shares", async () => {
   const url = await testDb(), sql = new SQL({ url, max: 1 }), view = new CostView(() => url);

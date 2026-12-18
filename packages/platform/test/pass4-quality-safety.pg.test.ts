@@ -8,7 +8,7 @@ import { Accounts } from "../src/accounts.ts";
 import { APPS } from "../src/apps.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
 import { PHOTO_CONSENT, PgPhotoStore, PhotoService, photoSha256Hex, type PhotoStorage, type PhotoType } from "../src/photos.ts";
-import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
 const T = 120_000;
 const T0 = Date.UTC(2026, 9, 10, 15);

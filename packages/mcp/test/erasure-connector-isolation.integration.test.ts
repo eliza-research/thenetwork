@@ -4,7 +4,7 @@ import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { APPS, type AppInfo, createPublicApi, PgPeopleStore } from "../../platform/src/index.ts";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { defaultApps, defaultHostMap, devHostMap, isMcpAppId, type McpApp, type McpAppId } from "../src/apps.ts";
 import { createMcpHandler } from "../src/handler.ts";
 import { platformHooks } from "../src/hooks.ts";

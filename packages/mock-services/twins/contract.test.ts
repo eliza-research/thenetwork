@@ -123,7 +123,7 @@ import {
   YcCofounderAndStartupProvider,
 } from "../../platform/src/external-recs/career.ts";
 import { MunicipalOpenDataProvider } from "../../platform/src/external-recs/municipal.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { registerS3Bucket, startMockServices } from "@vibestack/thenetwork";
 import { createPresignedSigV4Url, createTwinServer, TrafficRecorder, TwinFleet } from "@vibestack/thenetwork/twins/index.ts";
 

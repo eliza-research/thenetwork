@@ -9,7 +9,7 @@ import { Mini } from "../../../packages/network/test/mini.ts";
 import { APPS } from "../../../packages/platform/src/apps.ts";
 import { createServer } from "../src/server.ts";
 import type { AuditEntry, ObsOpportunity } from "../src/types.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 test.skipIf(!pgAvailable)("the real staff review card can read only the exact pending plan", async () => {
   // spec/staffReview.md, "A plan preview belongs to the open revision under review"

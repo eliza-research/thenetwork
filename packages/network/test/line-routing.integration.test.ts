@@ -8,7 +8,7 @@ import { DAY, MINUTE, SimClock } from "@thenetwork/core";
 import { earliestDayKeyOf } from "../../core/src/birth-date.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
-import { dropDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, pgAvailable } from "../../db/test/pg.ts";
 import { cloneTestDb, devPgUp } from "../../db/dev-pg.ts";
 import { APPS, keywordApp, lookingForReading, type AppId } from "../../platform/src/apps.ts";
 import { detectKeyword } from "../../platform/src/consent.ts";

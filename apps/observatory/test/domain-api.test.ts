@@ -8,7 +8,7 @@ import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { inferDomain } from "../src/apps.ts";
 import { createServer, type ObservatoryServer } from "../src/server.ts";
 import type { ObsCitySummary, ObsState, SafetyInfo, SearchHit, UnifiedProfile360 } from "../src/types.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 const T = 300_000;
 const long = (t: string) => t.padEnd(32, "-0123456789abcdef");

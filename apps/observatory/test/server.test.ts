@@ -11,7 +11,7 @@ import { DAY } from "@thenetwork/core";
 import { rowsFromDataset, writeRows } from "../db/writer.ts";
 import { createServer, type ObservatoryServer } from "../src/server.ts";
 import type { MemberDetail, ObsState } from "../src/types.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 const T = 120_000;
 const TOKEN = "test-token-7f3a-0123456789abcdef0123";

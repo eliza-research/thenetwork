@@ -7,7 +7,7 @@ import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { NetworkService } from "../../../packages/network/service/service.ts";
 import { createServer } from "../src/server.ts";
 import type { AuditEntry } from "../src/types.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 const PLAN = "0b6c2c2e-8a4e-4a39-9d53-0f9a5d2c7e11";
 const REQUEST = "5d0c1f2a-3b4c-4d5e-8f60-718293a4b5c6";

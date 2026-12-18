@@ -4,7 +4,7 @@ import { SimClock } from "@thenetwork/core";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { DryRunAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 

@@ -8,7 +8,7 @@ import {
   newMemberInvitation, purgeExpiredMemberInvitationReviews, releaseMemberInvitationReview, storeMemberInvitation,
   type HeldMemberInvitation,
 } from "../../platform/src/invite-links.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { staffDecideInvitationReview, staffInvitationReviewQueue } from "../service/invitation-review.ts";
 
 describe.skipIf(!pgAvailable)("member invitation review in PostgreSQL", () => {

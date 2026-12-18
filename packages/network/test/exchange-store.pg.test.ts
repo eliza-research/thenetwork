@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { DAY } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import {
   countActiveExchangeItems,
   createExchangeItem,

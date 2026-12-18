@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { APPS, createPublicApi, PgPeopleStore } from "@thenetwork/platform";
 import { migrate } from "../../db/migrate.ts";
 import { DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
-import { pgAvailable } from "../../../apps/observatory/test/pg.ts";
+import { pgAvailable } from "../../db/test/pg.ts";
 import { PgOAuthStore } from "../src/pg-store.ts";
 import type { AuthRequest, ConsentGrantWrites } from "../src/store.ts";
 import { createMcpHandler } from "../src/handler.ts";

@@ -8,7 +8,7 @@ import { friendshipPack, networkPack, lovePack } from "@thenetwork/engine";
 import { networkTextCanProduceInboxItem } from "../../core/src/generated/notificationAcknowledgement.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { parseFriendshipPlanTimeReply } from "../src/friendship-plan-time-choice.ts";
 import { NetworkService } from "../service/service.ts";
 import { Mini, START } from "./mini.ts";
