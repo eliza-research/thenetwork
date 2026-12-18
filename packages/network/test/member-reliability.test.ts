@@ -39,6 +39,34 @@ describe("first no-show grace", () => {
     expect(reversed.strikes).toBe(before.strikes);
   });
 
+  test("two provisional no-shows confirmed in turn charge first plus repeat, not repeat twice", () => {
+    const clean = { noShows: 0, completedSinceLastNoShow: 0 };
+    const one = recordReliabilityChange(clean, "provisional_no_show");
+    const two = recordReliabilityChange(one, "provisional_no_show");
+    expect(two.strikes).toBe(5);
+    const firstConfirmed = recordReliabilityChange(two, "confirmed_no_show");
+    expect(firstConfirmed.strikes).toBe(5);
+    expect(firstConfirmed.provisionalNoShow).toBe(true);
+    const secondConfirmed = recordReliabilityChange(firstConfirmed, "confirmed_no_show");
+    expect(secondConfirmed.strikes).toBe(5);
+    expect(secondConfirmed.noShows).toBe(2);
+    expect(secondConfirmed.provisionalNoShow).toBe(false);
+  });
+
+  test("reversing two provisional no-shows in turn removes both charges", () => {
+    const clean = { noShows: 0, completedSinceLastNoShow: 0 };
+    const two = recordReliabilityChange(
+      recordReliabilityChange(clean, "provisional_no_show"),
+      "provisional_no_show",
+    );
+    const oneReversed = recordReliabilityChange(two, "reverse_provisional_no_show");
+    expect(oneReversed.strikes).toBe(2);
+    expect(oneReversed.provisionalNoShow).toBe(true);
+    const bothReversed = recordReliabilityChange(oneReversed, "reverse_provisional_no_show");
+    expect(bothReversed.strikes).toBe(0);
+    expect(bothReversed.provisionalNoShow).toBe(false);
+  });
+
   test("non-finite evidence counts keep the multiplier inside [0.50, 1.00]", () => {
     const multiplier = memberReliabilityMultiplier({
       noShows: Number.NaN,

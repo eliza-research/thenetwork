@@ -242,6 +242,7 @@ export interface ReliabilityEvidence {
   readonly resolved90d?: number;
   readonly completed90d?: number;
   readonly provisionalNoShow?: boolean;
+  readonly provisionalNoShows?: number;
 }
 
 export interface QualitySignals {

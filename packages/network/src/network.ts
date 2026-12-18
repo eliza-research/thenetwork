@@ -777,6 +777,7 @@ interface MemberState {
   lateCancels24h?: number;
   rescheduleChurn?: number;
   provisionalNoShow?: boolean;
+  provisionalNoShows?: number;
   reliabilityProjected?: boolean;
   pitchSignals?: number[];
   selfPromoReports?: { from: MemberId; at: number }[];
@@ -1610,7 +1611,8 @@ export class ConsentNetwork implements NetworkUnderTest {
           const mm = this.members.get(missingId);
           if (!mm) continue;
           this.projectReliability(mm, "provisional_no_show");
-          const hadNoShow = mm.noShows > 0;
+          const hadNoShow = mm.noShows > 0 || (mm.provisionalNoShow === true && (mm.provisionalNoShows ?? 1) > 0);
+          mm.provisionalNoShows = (mm.provisionalNoShow === true ? Math.max(1, mm.provisionalNoShows ?? 1) : 0) + 1;
           mm.provisionalNoShow = true;
           mm.strikes = (mm.strikes ?? 0) + (hadNoShow ? repeatNoShowStrikes : firstNoShowStrikes);
           mm.completedSinceNoShow = 0;
@@ -7487,7 +7489,8 @@ export class ConsentNetwork implements NetworkUnderTest {
           if (!hadProvisional) {
             m.strikes = (m.strikes ?? 0) + (hadNoShow ? repeatNoShowStrikes : firstNoShowStrikes);
           } else {
-            m.provisionalNoShow = false;
+            m.provisionalNoShows = Math.max(0, (m.provisionalNoShow === true ? Math.max(1, m.provisionalNoShows ?? 1) : 0) - 1);
+            m.provisionalNoShow = m.provisionalNoShows > 0;
             o.provisionalStrikeMembers = o.provisionalStrikeMembers!.filter(id => id !== m.id);
           }
           m.noShows++;
@@ -7496,7 +7499,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       } else {
         this.projectReliability(m, "clean_attendance");
         m.completedSinceNoShow++;
-        if (m.provisionalNoShow && m.completedSinceNoShow >= 2) m.provisionalNoShow = false;
+        if (m.provisionalNoShow && m.completedSinceNoShow >= 2) { m.provisionalNoShow = false; m.provisionalNoShows = 0; }
       }
       this.interactions.push({
         id: `${o.id}:fb:${m.id}`, kind: o.kind, category: o.category, participants: going,
@@ -7973,9 +7976,11 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (!x) continue;
       if (finding.mark === "Attended" && o.provisionalStrikeMembers?.includes(p)) {
         const currentStrikes = x.strikes ?? 0;
-        const charged = (x.noShows ?? 0) > 0 ? repeatNoShowStrikes : firstNoShowStrikes;
+        const provisionalTotal = x.provisionalNoShow === true ? Math.max(1, x.provisionalNoShows ?? 1) : 0;
+        const charged = (x.noShows ?? 0) + provisionalTotal >= 2 ? repeatNoShowStrikes : firstNoShowStrikes;
         x.strikes = Math.max(0, currentStrikes - charged);
-        x.provisionalNoShow = false;
+        x.provisionalNoShows = Math.max(0, provisionalTotal - 1);
+        x.provisionalNoShow = x.provisionalNoShows > 0;
         o.provisionalStrikeMembers = o.provisionalStrikeMembers.filter(id => id !== p);
         this.projectReliability(x, "reverse_provisional_no_show");
         this.ctx.log("provisional_no_show_reversed", { oppId: o.id, memberId: p });
@@ -7988,7 +7993,8 @@ export class ConsentNetwork implements NetworkUnderTest {
         const hadNoShow = x.noShows > 0;
         x.strikes = (x.strikes ?? 0) + (hadNoShow ? repeatNoShowStrikes : firstNoShowStrikes);
       } else {
-        x.provisionalNoShow = false;
+        x.provisionalNoShows = Math.max(0, (x.provisionalNoShow === true ? Math.max(1, x.provisionalNoShows ?? 1) : 0) - 1);
+        x.provisionalNoShow = x.provisionalNoShows > 0;
         o.provisionalStrikeMembers = o.provisionalStrikeMembers!.filter(id => id !== p);
       }
       x.noShows++;
@@ -10595,6 +10601,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       ...(m.lateCancels24h !== undefined ? { lateCancels24h: m.lateCancels24h } : {}),
       ...(m.rescheduleChurn !== undefined ? { rescheduleChurn: m.rescheduleChurn } : {}),
       ...(m.provisionalNoShow !== undefined ? { provisionalNoShow: m.provisionalNoShow } : {}),
+      ...(m.provisionalNoShows !== undefined ? { provisionalNoShows: m.provisionalNoShows } : {}),
     };
   }
 
