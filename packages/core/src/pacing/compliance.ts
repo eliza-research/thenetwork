@@ -133,7 +133,7 @@ export function evaluateComplianceGate(input: ComplianceGateInput): ComplianceGa
   }
 
   if (input.mode === "official_api_opt_in") {
-    if (input.officialApiApproved === false) {
+    if (input.officialApiApproved !== true) {
       return {
         allowed: false,
         tier,
@@ -141,7 +141,7 @@ export function evaluateComplianceGate(input: ComplianceGateInput): ComplianceGa
         reason: "Official platform API app review/approval is required.",
       };
     }
-    if (input.hasRecordedConsent === false) {
+    if (input.hasRecordedConsent !== true) {
       return {
         allowed: false,
         tier,
