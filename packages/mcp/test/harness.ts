@@ -78,12 +78,12 @@ export function pendingAuthorizationCookie(response: Response): string | undefin
     .find(pair => /^(?:__Host-)?mcp_auth(?:_[a-z]+)?=.+$/.test(pair));
 }
 
-export interface FlowOpts { scope?: string; redirectUri?: string; verifier?: string; resource?: string; state?: string; extraQuery?: Record<string, string>; deny?: boolean; cookie?: string }
+export interface FlowOpts { scope?: string; redirectUri?: string; omitRedirectUri?: boolean; verifier?: string; resource?: string; state?: string; extraQuery?: Record<string, string>; deny?: boolean; cookie?: string }
 
 /** The browser part: confirm the phone if needed, then explicitly approve this client. */
 export async function browserFlow(env: Env, domain: string, clientId: string, phone: string, f: FlowOpts = {}) {
   const q = new URLSearchParams({
-    response_type: "code", client_id: clientId, redirect_uri: f.redirectUri ?? "https://client.example/callback",
+    response_type: "code", client_id: clientId, ...(f.omitRedirectUri ? {} : { redirect_uri: f.redirectUri ?? "https://client.example/callback" }),
     code_challenge: pkceS256(f.verifier ?? VERIFIER), code_challenge_method: "S256", state: f.state ?? "st-1",
     ...(f.scope !== undefined ? { scope: f.scope } : {}), ...(f.resource ? { resource: f.resource } : {}), ...f.extraQuery,
   });
