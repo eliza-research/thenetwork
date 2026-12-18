@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createConnection, createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, relative, resolve } from "node:path";
+import { dirname, matchesGlob, relative, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { spawnProcess, spawnProcessSync } from "../../packages/core/src/runtime/process.ts";
 import { serveHttp } from "../../packages/core/src/runtime/http.ts";
@@ -1277,19 +1277,25 @@ describe("apps/backend/Dockerfile runtime & migration asset coverage", () => {
     const dockerfile = readFileSync(resolve(import.meta.dirname, "Dockerfile"), "utf8");
     const dockerignore = readFileSync(resolve(import.meta.dirname, "Dockerfile.dockerignore"), "utf8");
 
-    const copiedSources = [...dockerfile.matchAll(/^COPY\s+(?:--\S+\s+)*([^\s]+)\s+\S+/gm)]
-      .map(m => m[1]!.replace(/^\.\//, "").replace(/\/$/, ""));
-    const unignored = dockerignore
+    const copiedSources = [...dockerfile.matchAll(/^COPY (?!.*--from=)(.+)$/gm)]
+      .flatMap(m => m[1]!.split(/\s+/).slice(0, -1))
+      .filter(source => !source.startsWith("--"))
+      .map(source => source.replace(/^\.\//, "").replace(/\/$/, ""));
+    const ignoreRules = dockerignore
       .split("\n")
-      .map(l => l.trim())
-      .filter(l => l.startsWith("!"))
-      .map(l => l.slice(1).replace(/\/$/, ""));
+      .map(line => line.trim().replace(/\/$/, ""))
+      .filter(line => line && !line.startsWith("#"));
     const pruned = [...dockerfile.matchAll(/^RUN\s+rm\s+-rf\s+(.+)$/gm)]
       .flatMap(m => m[1]!.trim().split(/\s+/))
       .map(p => p.replace(/^\.\//, "").replace(/\/$/, ""));
 
-    const coveredBy = (relPath: string, entries: string[]) =>
-      entries.some(e => relPath === e || relPath.startsWith(`${e}/`));
+    const copiedFromContext = (file: string) => {
+      const parts = file.split("/");
+      const paths = parts.map((_, i) => parts.slice(0, i + 1).join("/"));
+      const rule = ignoreRules.findLast(pattern => paths.some(path => matchesGlob(path, pattern.replace(/^!/, ""))));
+      if (rule && !rule.startsWith("!")) return false;
+      return copiedSources.some(source => source === "." || paths.some(path => matchesGlob(path, source)));
+    };
 
     const requiredRuntimeFiles = [
       ...migrations().map(m => relative(repoRoot, m.file).replaceAll("\\", "/")),
@@ -1299,13 +1305,12 @@ describe("apps/backend/Dockerfile runtime & migration asset coverage", () => {
     ];
     for (const rel of requiredRuntimeFiles) {
       expect(existsSync(resolve(repoRoot, rel)), `${rel} must exist in repo`).toBe(true);
-      expect(coveredBy(rel, copiedSources), `${rel} must be COPY'd in apps/backend/Dockerfile`).toBe(true);
-      expect(coveredBy(rel, unignored), `${rel} must be un-ignored in apps/backend/Dockerfile.dockerignore`).toBe(true);
-      expect(coveredBy(rel, pruned), `${rel} must not be removed by RUN rm -rf in apps/backend/Dockerfile`).toBe(false);
+      expect(copiedFromContext(rel), `${rel} must be copied from the backend build context`).toBe(true);
+      expect(pruned.some(dir => rel === dir || rel.startsWith(`${dir}/`)), `${rel} must survive pruning`).toBe(false);
     }
 
     expect(copiedSources).toContain("packages/scripts/setup-vibestack.ts");
-    expect(unignored).toContain("packages/scripts/setup-vibestack.ts");
+    expect(copiedFromContext("packages/scripts/setup-vibestack.ts")).toBe(true);
     expect(dockerfile).toContain("RUN node packages/scripts/setup-vibestack.ts");
     expect(dockerfile).toContain("rm -rf .vibestack");
     expect(pruned).toContain("packages/mock-services");
@@ -1313,7 +1318,14 @@ describe("apps/backend/Dockerfile runtime & migration asset coverage", () => {
     const rootPackage = JSON.parse(readFileSync(resolve(repoRoot, "package.json"), "utf8"));
     expect(rootPackage.devDependencies["@vibestack/thenetwork"]).toBeDefined();
     expect(rootPackage.dependencies?.["@vibestack/thenetwork"]).toBeUndefined();
-    expect(coveredBy("packages/mock-services/twins/provider", copiedSources)).toBe(false);
+    for (const rel of [
+      "packages/mock-services/twins/provider",
+      "packages/mock-services/emulators/manifest.json",
+      "packages/mock-services/scripts/emulate-stack.ts",
+    ]) {
+      expect(existsSync(resolve(repoRoot, rel)), `${rel} must exist in repo`).toBe(true);
+      expect(copiedFromContext(rel), `${rel} must stay out of the backend build`).toBe(false);
+    }
   });
 
   test("declares every external runtime import in its package's production dependencies (pnpm install --prod)", () => {
@@ -1329,7 +1341,6 @@ describe("apps/backend/Dockerfile runtime & migration asset coverage", () => {
       "packages/blooio/src",
       "packages/engine/src",
       "packages/notify/src",
-      "packages/oauth/src",
       "apps/observatory/src",
     ];
     const importRe = /(?:import|export)\s+(?:type\s+)?(?:[^'"]*?\s+from\s+)?['"]([^'"\n]+)['"]|import\(\s*['"]([^'"\n]+)['"]\s*\)/g;
@@ -1389,7 +1400,7 @@ describe("apps/backend/Dockerfile runtime & migration asset coverage", () => {
     };
     for (const tree of runtimeTrees) {
       const full = resolve(repoRoot, tree);
-      if (existsSync(full)) walk(full);
+      walk(full);
     }
     expect(missing).toEqual([]);
   });

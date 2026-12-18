@@ -781,7 +781,7 @@ describe.skipIf(!pgAvailable)("slop.date: join to report after the date (Network
     const all = (await inbox(jo)).map(m => m.body);
     debug(all.join(" | "));
     expect(all.filter(b => /Who are you hoping to meet/.test(b))).toHaveLength(2);
-    expect(all.filter(b => /Which genders are you open to love/.test(b))).toHaveLength(0);
+    expect(all.filter(b => /Which genders are you open to dating/.test(b))).toHaveLength(0);
     expect(all.some(b => /looking for men/.test(b))).toBe(true);
 
     const KIT = "+12125550164";
@@ -792,7 +792,7 @@ describe.skipIf(!pgAvailable)("slop.date: join to report after the date (Network
     const bi = (await inbox(kit)).map(m => m.body);
     debug(bi.join(" | "));
     expect(bi.filter(b => /Who are you hoping to meet/.test(b))).toHaveLength(2);
-    expect(bi.filter(b => /Which genders are you open to love/.test(b))).toHaveLength(2);
+    expect(bi.filter(b => /Which genders are you open to dating/.test(b))).toHaveLength(2);
     expect(bi.some(b => /looking for (men|women)/.test(b))).toBe(false);
     await s.close(); svc = undefined;
   }, T);
