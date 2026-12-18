@@ -99,8 +99,17 @@ type Obj = Record<string, unknown>;
 const isPlainObject = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
 const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
-const toMs = (v: number | undefined, fallback: number): number =>
-  v === undefined || v <= 0 ? fallback : v < 100_000_000_000 ? v * 1000 : v;
+// A provider timestamp far ahead of receipt time is a broken clock, not a
+// message from the future: left as-is it post-dates the conversation, so
+// quiet-hours, streak, and ordering logic all read it as the newest event
+// for as long as the skew lasts. Small skew (the signature tolerance) is
+// kept; anything beyond it falls back to receipt time, like zero/negative.
+const MAX_FUTURE_SKEW_MS = 300_000;
+const toMs = (v: number | undefined, fallback: number): number => {
+  if (v === undefined || v <= 0) return fallback;
+  const converted = v < 100_000_000_000 ? v * 1000 : v;
+  return Number.isFinite(fallback) && converted > fallback + MAX_FUTURE_SKEW_MS ? fallback : converted;
+};
 
 function mediaUrls(attachments: unknown, env: DevLoopbackEnv = process.env): string[] {
   if (!Array.isArray(attachments)) return [];
