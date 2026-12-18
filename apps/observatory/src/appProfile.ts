@@ -83,8 +83,8 @@ export function lovePrefs(facets: Facet[]): LovePrefs {
   const miles = one("love:max_miles:");
   return {
     ...(one("romance:is:") ? { is: one("romance:is:") } : {}), seeks: after(t, "romance:seeks:"),
-    ...(age?.length === 2 && age.every(Number.isFinite) ? { ageRange: [age[0]!, age[1]!] as [number, number] } : {}),
-    ...(one("love:scope:") ? { scope: one("love:scope:") } : {}), ...(miles !== undefined && Number.isFinite(Number(miles)) ? { maxMiles: Number(miles) } : {}),
+    ...(age?.length === 2 && age.every(x => Number.isInteger(x) && x > 0) && age[0]! <= age[1]! ? { ageRange: [age[0]!, age[1]!] as [number, number] } : {}),
+    ...(one("love:scope:") ? { scope: one("love:scope:") } : {}), ...(miles !== undefined && miles.trim() !== "" && Number.isFinite(Number(miles)) && Number(miles) > 0 ? { maxMiles: Number(miles) } : {}),
     ...(one("love:goal:") ? { goal: one("love:goal:") } : {}),
     values, dealbreakers: after(t, "love:dealbreaker:"), activities: after(t, "love:activity:"), free: after(t, "love:free:"),
     verification: t.filter(x => x.startsWith("verify:")), safety: t.filter(x => x.startsWith("safety:")),
