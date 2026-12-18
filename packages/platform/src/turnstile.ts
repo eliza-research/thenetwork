@@ -1,6 +1,7 @@
 // Cloudflare Turnstile in front of the OTP send (platform plan 3.2). Free; fights SMS pumping.
 // Required outside dev: createPublicApi refuses to start without a verifier there.
 import { resolveDevLoopbackUrl } from "../../core/src/dev-loopback.ts";
+import { readCappedText } from "./body.ts";
 import { devShortcutsAllowed, type Env } from "./env.ts";
 
 export interface TurnstileVerifier {
@@ -33,7 +34,12 @@ export class CloudflareTurnstile implements TurnstileVerifier {
           await res.body?.cancel().catch(() => {});
           return { success: false } as { success?: boolean; hostname?: string; action?: string };
         }
-        return (await res.json()) as { success?: boolean; hostname?: string; action?: string };
+        // The siteverify answer is a small JSON object; cap it like every other provider
+        // response (cloud-delegation.ts) so a broken or hostile endpoint cannot make the
+        // verifier buffer an unbounded body before the timeout fires.
+        const text = await readCappedText(res, 16 * 1024);
+        if (text === "too_large") return { success: false } as { success?: boolean; hostname?: string; action?: string };
+        return JSON.parse(text) as { success?: boolean; hostname?: string; action?: string };
       })();
       const r = await Promise.race([call, timeout]);
       if (r.success !== true) return false;
