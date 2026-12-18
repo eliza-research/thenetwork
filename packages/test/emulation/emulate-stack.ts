@@ -287,6 +287,29 @@ async function registerStackWebhooks(
   );
 }
 
+export async function enableEmulateMatching(
+  staffUrl: string,
+  adminToken: string,
+  apps: readonly AppId[] = APP_IDS,
+): Promise<void> {
+  const cleanStaff = staffUrl.replace(/\/+$/, "");
+  await Promise.all(
+    apps.map(async (app) => {
+      const res = await fetch(`${cleanStaff}/apps/${app}/matching`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${adminToken}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ on: true }),
+      });
+      if (!res.ok) {
+        throw new Error(`Emulate matching enable failed for ${app} (${res.status})`);
+      }
+    }),
+  );
+}
+
 let ephemeralSeq = 0;
 
 export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Promise<EmulateStackHandle> {
@@ -632,18 +655,7 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
     }
 
     if (enableAllMatching) {
-      await Promise.all(
-        APP_IDS.map((app) =>
-          fetch(`${staffUrl}/apps/${app}/matching`, {
-            method: "POST",
-            headers: {
-              authorization: `Bearer ${tokens.admin}`,
-              "content-type": "application/json",
-            },
-            body: JSON.stringify({ on: true }),
-          }).catch(() => undefined),
-        ),
-      );
+      await enableEmulateMatching(staffUrl, tokens.admin);
     }
 
     await registerStackWebhooks(simMode.url, {
