@@ -129,7 +129,7 @@ const PROVIDERS = "gmail|googlemail|yahoo|ymail|hotmail|outlook|icloud|protonmai
 // Those close only for TLDs that are not ordinary words. A space before the dot is defang spacing
 // and closes for the full TLD list ("example . ai", "example 。 co").
 const SENTENCE_DOT_TLDS = "com|net|org|io|xyz|biz|info";
-const SOCIAL_APPS = "ig|insta|instagram|snap|snapchat|tiktok|twitter|telegram|tg|whatsapp|signal|discord|venmo|cashapp|cash app|kik|threads|bluesky|bsky|linkedin|fb|facebook|wechat|line id";
+const SOCIAL_APPS = "ig|insta|instagram|snap|snapchat|tiktok|twitter|telegram|tg|whatsapp|signal|discord|venmo|cashapp|cash app|kik|threads|bluesky|bsky|linkedin|fb|facebook|wechat|line id|mastodon|youtube|spotify|pinterest|letterboxd|goodreads|strava|patreon|substack|quora";
 const SOCIAL_APP_SET = new Set(SOCIAL_APPS.split("|"));
 const BASE64_CONTACT_TOKEN = /(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{12,160}={0,2}(?![A-Za-z0-9+/=])/g;
 const PRINTABLE_ASCII_PAYLOAD = /^[\x20-\x7e\r\n\t]{7,}$/;
