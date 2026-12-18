@@ -100,8 +100,33 @@ export class Listeners<T> {
 }
 
 /** A search query as a case-blind literal (no regex syntax from the caller). */
+const ACCENTED: Record<string, string> = {
+  a: "aàáâãäåāăąǎȁȃạảấầẩẫậắằẳẵặæ",
+  c: "cçćĉċč",
+  d: "dďđð",
+  e: "eèéêëēĕėęěȅȇẹẻẽếềểễệ",
+  g: "gĝğġģ",
+  h: "hĥħ",
+  i: "iìíîïĩīĭįıǐȉȋịỉ",
+  j: "jĵ",
+  k: "kķ",
+  l: "lĺļľŀł",
+  n: "nñńņňŉ",
+  o: "oòóôõöøōŏőǒȍȏọỏốồổỗộớờởỡợœ",
+  r: "rŕŗřȑȓ",
+  s: "sśŝşšșß",
+  t: "tţťŧț",
+  u: "uùúûüũūŭůűųǔȕȗụủứừửữự",
+  y: "yýÿŷỳỵỷỹ",
+  z: "zźżž",
+};
 export function searchPattern(q: string): RegExp {
-  return new RegExp(q.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+  const folded = q.trim().normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  const body = [...folded].map(ch => {
+    const variants = ACCENTED[ch];
+    return variants ? `[${variants}]` : ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }).join("");
+  return new RegExp(body, "i");
 }
 
 /** A short piece of text around the first match. */
