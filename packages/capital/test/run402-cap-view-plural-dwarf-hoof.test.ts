@@ -12,5 +12,12 @@ describe("cap-view-plural-dwarf-hoof", () => {
     expect(whatYouBuilt([entry("e10", "New York"), entry("e11", "New York")])).toContain("2 New Yorks");
     expect(whatYouBuilt([entry("e12", "university")])).toContain("a university");
     expect(whatYouBuilt([entry("e13", "apple")])).toContain("an apple");
+    expect(whatYouBuilt([entry("e14", "onerous")])).toContain("an onerous");
+    expect(whatYouBuilt([entry("e15", "unimportant")])).toContain("an unimportant");
+    expect(whatYouBuilt([entry("e16", "hour")])).toContain("an hour");
+    expect(whatYouBuilt([entry("e17", "honest")])).toContain("an honest");
+    expect(whatYouBuilt([entry("e18", "leaf"), entry("e19", "leaf")])).toContain("2 leaves");
+    expect(whatYouBuilt([entry("e20", "wolf"), entry("e21", "wolf")])).toContain("2 wolves");
+    expect(whatYouBuilt([entry("e22", "knife"), entry("e23", "knife")])).toContain("2 knives");
   });
 });
