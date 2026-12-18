@@ -1,11 +1,11 @@
 // spec/network/index.md, "A stated weekday or day of the month is read on the member's own calendar"; spec/network/index.md, "Availability uses the member's own evidence and calendar window"; spec/network/index.md, "Only the authenticated turn may request a state write or relay"; spec/network/index.md, "A successful Network action requires its own matching receipt"; spec/network/index.md, "Only unseen updates for the bound member appear in the read acknowledgement"; spec/network/index.md, "SET_STATE, RELAY and GET_UPDATES act for the member's current turn alone"
-import { assert, describe, it } from "@effect/vitest"
+import { assert, beforeAll, describe, it } from "@effect/vitest"
 import { AgentRuntime, stringToUuid } from "@elizaos/core"
 import { FetchHttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
 import { networkWindow, validNetworkAvailability, type AvailabilityRequest } from "../gen/network.effect.vibe"
 import { isoEpochDay, statedNetworkWindow } from "../src/dates.vibe"
-import { createNetworkEdgePlugin, postNetwork } from "../src/index.vibe"
+import { createNetworkEdgePlugin, postNetwork, type NetworkServiceOptions } from "../src/index.vibe"
 
 module node {
   import { spawn } from "node:child_process"
@@ -173,22 +173,24 @@ describe(`Network calendar dates (spec/network/index.md, "A stated weekday or da
 })
 
 describe(`Network actions (spec/network/index.md, "Story: Ask the Network from my own message")`, () => {
+  let service: NetworkServiceOptions
+  beforeAll(() => effect {
+    const fixture = try acquireRelease(tryPromise(signal => startMockoon(import.meta.dirname, signal)), fixture => promise(() => fixture.stop()))
+    service = { baseUrl: fixture.baseUrl, secret: Redacted.make("network-local-fixture-secret-32-bytes") }
+  }, 120_000)
+
   it.effect(`A valid Network relay receives a receipt and an altered retry is refused (spec/network/index.md, "A successful Network action requires its own matching receipt")`, () => scoped(effect {
     try TestClock.setTime(1700000000000)
-    const fixture = try acquireRelease(tryPromise(signal => startMockoon(import.meta.dirname, signal)), fixture => promise(() => fixture.stop()))
-    const transport = { baseUrl: fixture.baseUrl, secret: Redacted.make("network-local-fixture-secret-32-bytes") }
     const payload = { memberId: "local-member", app: "ntwrk", channel: "blooio", messageId: "local-msg-1", itemId: "match-1", text: "Tell Sam I am running late." }
     provide FetchHttpClient.layer {
-      const first = try postNetwork(transport, "/internal/relay", payload.messageId, payload)
-      const changed = postNetwork(transport, "/internal/relay", payload.messageId, { ...payload, itemId: "different-target" }) catch error => error.status
-      const retry = try postNetwork(transport, "/internal/relay", payload.messageId, payload)
+      const first = try postNetwork(service, "/internal/relay", payload.messageId, payload)
+      const changed = postNetwork(service, "/internal/relay", payload.messageId, { ...payload, itemId: "different-target" }) catch error => error.status
+      const retry = try postNetwork(service, "/internal/relay", payload.messageId, payload)
       try equal({ first, changed, retry }, { first: { decision: "pass", senderNotice: "Passed on.", delivered: true, replayed: false }, changed: 401, retry: first })
     }
   }), 20_000)
 
   it.live(`Set my availability using the dates in my own message (spec/network/index.md, "Story: Set my availability using the dates in my own message"; spec/network/index.md, "Availability uses the member's own evidence and calendar window"; spec/network/index.md, "SET_STATE, RELAY and GET_UPDATES act for the member's current turn alone")`, () => scoped(effect {
-    const fixture = try acquireRelease(tryPromise(signal => startMockoon(import.meta.dirname, signal)), fixture => promise(() => fixture.stop()))
-    const service = { baseUrl: fixture.baseUrl, secret: Redacted.make("network-local-fixture-secret-32-bytes") }
     const runtime = try Effect.try(() => new AgentRuntime({ character: { name: "Eliza", bio: [] } }))
     const entityId = try Effect.try(() => stringToUuid("test-network-member"))
     const roomId = try Effect.try(() => stringToUuid("test-network-room"))
@@ -216,7 +218,9 @@ describe(`Network actions (spec/network/index.md, "Story: Ask the Network from m
       ...[real, shiftedDay].map((day) => ({ success: true, text: "Your availability is now traveling.", data: { eventId: `state-${day}T00:00:00.000Z`, replayed: false }, filed: [["network.state", "local-member"]] })),
     ])
   }), 20_000)
+})
 
+describe(`Network loopback actions (spec/network/index.md, "Story: Ask the Network from my own message")`, () => {
   const openLoopbackHarness = (
     secretText: string,
     seed: string,
