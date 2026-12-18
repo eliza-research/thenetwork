@@ -620,7 +620,7 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
   test("the app comes from the Host; a different explicit app, an unknown host and a cross-site Origin are refused", async () => {
     const c = make(store);
     expect((await call(c, "career", "GET", "/api/app")).body).toEqual({
-      id: "career", name: "career", domain: "peon.biz", joinMode: "open", minJoinAge: 13, minMatchAge: 18, keywords: ["career", "peon.biz", "www.peon.biz"],
+      id: "career", name: "peon", domain: "peon.biz", joinMode: "open", minJoinAge: 13, minMatchAge: 18, keywords: ["peon", "career", "peon.biz", "www.peon.biz"],
       poweredBy: "All of these apps are powered by The Network.", consent: APPS.career.consent,
     });
     expect((await call(c, "career", "GET", "/api/app?app=love")).body).toEqual({ ok: false, error: "app_mismatch" });

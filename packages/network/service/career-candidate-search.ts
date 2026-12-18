@@ -138,7 +138,7 @@ function naturalCandidateTerms(normalized: string): CandidateTerms | undefined {
 /** The profile supplied by a connected assistant is never a job-search approval. */
 export function careerSearchCommand(text: string): SearchCommand | undefined {
   const normalized = text.normalize("NFKC").trim().toLowerCase().replaceAll(/\s+/g, " ")
-    .replace(/^((?:confirm |cancel )?)(?:career|peon) job search(?=\s|$)/, "$1job search");
+    .replace(/^((?:confirm |cancel )?)(?:career|peon) job search(?=\s|$|[.!]$)/, "$1job search");
   const action = /^(confirm|cancel) job search (search_[a-p]{16})\.?$/.exec(normalized);
   if (action) return { kind: action[1] === "confirm" ? "confirm" : "cancel", reference: action[2]! };
   const draftText = normalized.replace(/[.!]$/, "");

@@ -236,7 +236,7 @@ describe.skipIf(!pgAvailable)("real mode fixes and per-app panels (Postgres)", (
       await prod.init();
       expect(prod.state().env.piiRevealed).toBe(false);
       expect(prod.state().env.label).toContain("OBSERVATORY_REVEAL_PII refused");
-      expect(prod.state().members.find(m => m.id === "s1")?.name).toBe("Sam S.");
+      expect(prod.state().members.find(m => m.id === "s1")?.name).toBe("Sam L.");
     } finally { await prod.dispose(); await sql`update platform.settings set value = 'dev' where key = 'environment'`; }
     // career's own login: the shadow run builds its snapshot through platform.person_blocks_career (it cannot read the table).
     const career = new RealSource({ url, app: "career", appUrl: url.replace(/\/\/[^@]+@/, `//${LOGIN}@`), pollMs: 3_600_000, pushMs: 3_600_000, service: false });

@@ -344,7 +344,7 @@ describe.skipIf(!pgAvailable)("member number change (Postgres)", () => {
       await runtime.identities();
       expect(runtime.memberOf(oldNumber)).toBeUndefined();
       const fresh = await signedLeave("current-owner-leave", t.now());
-      expect(fresh).toMatchObject({ consent: { state: "opted_out", scope: "app", app: "love", at: t.now() } });
+      expect(fresh).toMatchObject({ consent: { state: "opted_out", scope: "app", app: publicAppId("love"), at: t.now() } });
       expect(await store.getMembership(nextOwner.personId, "love")).toMatchObject({ state: "removed" });
       expect(await service.accounts.optedIn("love", newNumber)).toBe(true);
       expect(await store.getMembership(owner.personId, "love")).toMatchObject({ state: "active" });
