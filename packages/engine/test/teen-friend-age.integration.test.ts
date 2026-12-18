@@ -64,7 +64,7 @@ test("the chosen members pass every pair and member check as adults", () => {
   for (const id of [a, b, c]) expect(memberReason(adults, id, { category: "social", role: "peer", format: "small_group", timeSensitive: false })).toBeNull();
 });
 
-test("friends while teen introductions run pairs teen-ready teens born at most 2 years apart and refuses every other pair", () => {
+test("friendship with teen introductions enabled pairs teen-ready teens born at most 2 years apart and refuses every other pair", () => {
   const pair = (first: Partial<Member>, second: Partial<Member>, teenIntros = true, category: Category = "social") =>
     pairReason(worldOf({ [a]: first, [b]: second }, teenIntros), a, b, category, "Friend");
   expect(pair(born(20100315), born(20090601))).toBeNull();

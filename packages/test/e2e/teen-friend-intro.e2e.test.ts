@@ -233,8 +233,8 @@ describe.skipIf(!pgAvailable)("spec/teenIntroSwitch.md and spec/friendIntroAge.m
   afterAll(closeTeenFixture, T);
 
   const scenarios = [
-    { title: "signed Friends books after both signed assents and relays only before staff stop", blockPeer: false, firstName: "Tess", peerName: "Uma" },
-    { title: "signed Friends closes on an explicit block before contacting the peer", blockPeer: true, firstName: "Pia", peerName: "Vera" },
+    { title: "signed Friendship books after both signed assents and relays only before staff stop", blockPeer: false, firstName: "Tess", peerName: "Uma" },
+    { title: "signed Friendship closes on an explicit block before contacting the peer", blockPeer: true, firstName: "Pia", peerName: "Vera" },
   ];
   for (const { title, blockPeer, firstName, peerName } of scenarios) test(title, async () => {
     if (blockPeer) {

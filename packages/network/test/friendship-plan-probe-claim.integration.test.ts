@@ -15,7 +15,7 @@ import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
 test.skipIf(!pgAvailable).each([
   "current", "current outside nyc", "away before slots", "peer availability changed", "peer booked near slot", "peer relay intro follow-up near slot", "receipt replaced", "message changed", "message missing", "review revised", "unpicked slot", "deadline reached",
 ] as const)(
-  "a queued Friends partner probe rechecks the exact reviewed options (%s)", async scenario => {
+  "a queued Friendship partner probe rechecks the exact reviewed options (%s)", async scenario => {
     const url = await migratedDb("friendship_plan_probe_claim");
     const sql = new SQL(url);
     const clock = new SimClock(Date.UTC(2026, 10, 16, 19));

@@ -75,7 +75,7 @@ const scenes = ["fresh consent", "expired delivery", "withdrawn identity", "defe
   "single offered slot", "group to pair opt-in", "open table seat cap", "open named venue", "quarantined named venue",
   "named venue closes after hydration"] as const;
 
-test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current admission (%s)", async scene => {
+test.runIf(pgAvailable).each(scenes)("a reviewed Friendship group keeps current admission (%s)", async scene => {
   // spec/bookedGroupReplacement.md, "An accepted withdrawal can start recovery after the old booking closes"
   // spec/bookedGroupReplacement.md, "A replacement uses a current reviewed alternate and a viable slot"
   // spec/bookedGroupReplacement.md, "The next plan needs fresh review and all three separate acceptances"
@@ -128,7 +128,7 @@ test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current adm
   const verify = async (memberId: string, check: "age" | "liveness", result: "pass" | "fail") => {
     const response = await request(`/apps/friendship/members/${encodeURIComponent(memberId)}/verify`, {
       method: "POST", headers: { authorization: "Bearer group-safety", "content-type": "application/json" },
-      body: JSON.stringify({ check, result, note: "Friends group fixture" }),
+      body: JSON.stringify({ check, result, note: "Friendship group fixture" }),
     });
     expect(await response.json()).toEqual({ ok: true });
   };
@@ -219,7 +219,7 @@ test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current adm
       if (openTable) {
         const evidence = new Map(ids.map(id => [id, { memberId: id, tz: "America/New_York", quietHours: [22, 8] as [number, number], stated }]));
         const [table] = net["friendshipWeekPlans"](now, evidence);
-        if (!table) throw new Error("The production Friends planner did not choose an open table");
+        if (!table) throw new Error("The production Friendship planner did not choose an open table");
         expect([...table.invited, ...table.alternates].sort()).toEqual(ids.toSorted());
         expect(table.size.max).toBe(3);
         net["submitPlan"](table, now);
