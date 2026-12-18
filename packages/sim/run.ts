@@ -43,6 +43,7 @@
 //   clef      P2 Clef weight fitting: synthetic labels from the love world's hidden appearance (seed 1, 2,000 labels
 //             per dimension); ranking recovery, weights file round trip, extraction, bias audit
 //   five-city 5-city (sf, nyc, la, chicago, miami) conversation-script suite through ConsentNetwork, VenueManager & MeetupCoordinator (--transcripts prints transcripts)
+//   vouch-cost deterministic synthetic vouch graph: baseline vs PII-free vouch weight (seeds 1-5), miss list
 //   journeys  stratified 28-persona 4-channel suite + broad-spectrum 14-style / 6-age-bracket / 4-surface /
 //             6-bad-actor / league-gap journey suite (<3s offline + optional --llm friction rubric)
 import { spawn } from "node:child_process";
@@ -79,8 +80,9 @@ const BLOCKS: Record<string, (b: Block, o: Opts) => Promise<void>> = {
   journeys: async (b, o) => (await import("./blocks/journeys.ts")).journeysBlock(b, o),
   "full-app": async (b, o) => (await import("./blocks/full-app.ts")).fullAppBlock(b, o),
   "age-liar": async (b, o) => (await import("./blocks/age-liar.ts")).ageLiarBlock(b, o),
+  "vouch-cost": async (b) => (await import("./blocks/vouch-cost.ts")).vouchCostBlock(b),
 };
-const DEFAULT = ["evals", "onboard", "network", "matching", "love", "relay", "career", "career-seats", "exchange", "fallback", "friendship", "meetup", "clef", "five-city", "safety", "ops", "pipeline", "pipeline-love", "audit", "journeys", "full-app", "age-liar"];
+const DEFAULT = ["evals", "onboard", "network", "matching", "love", "relay", "career", "career-seats", "exchange", "fallback", "friendship", "meetup", "clef", "five-city", "safety", "ops", "pipeline", "pipeline-love", "audit", "journeys", "full-app", "age-liar", "vouch-cost"];
 const DISPATCH_WEIGHT: Readonly<Record<string, number>> = {
   "matching:ntwrk": 95,
   "matching:love": 92,
@@ -100,6 +102,7 @@ const DISPATCH_WEIGHT: Readonly<Record<string, number>> = {
   "five-city": 25,
   onboard: 20,
   "age-liar": 15,
+  "vouch-cost": 10,
   relay: 15,
   "career-seats": 12,
   exchange: 12,

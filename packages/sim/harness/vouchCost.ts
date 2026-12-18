@@ -1,34 +1,13 @@
-// Vouch-cost simulation for the friend/introduction vouch graph.
-//
-// Compares a raw public vouch-count baseline with a PII-free vouch weight.
-// The PII-free weight uses only public graph facts: distinct vouchers,
-// invitation lineage, mutual-yes vouches and slashes. It never reads a name,
-// profile, appearance, body type, private standing or message contents, and
-// the simulation is pure in-memory: no lookup, no storage and no room writes.
-//
-// Run directly for a JSON report:
-//   node --experimental-strip-types packages/sim/harness/vouchCost.ts --json
-
 export type VouchPolicy = "baseline" | "pii-free";
 
 export interface VouchCostOptions {
-  /** Deterministic RNG seed. */
   seed?: number;
-  /** Honest members in the synthetic world. */
   members?: number;
-  /** First-N invite cohort (humanchat first-10 invite shape). */
   firstInvite?: number;
-  /** Horizon used for newcomer coverage. */
-  days?: number;
-  /** Largest fake ring tested when searching for the sybil cost. */
   maxFakes?: number;
-  /** Number of sybils that must enter the public top decile to count as capture. */
   sybilsToRank?: number;
-  /** Honest network vouch probability per eligible pair. */
   vouchRate?: number;
-  /** Probability an honest member is slashed in the simulation. */
   slashRate?: number;
-  /** Extra noise in raw popular vouch counts. */
   popularityNoise?: number;
 }
 
@@ -36,10 +15,8 @@ export interface VouchCostMetrics {
   policy: VouchPolicy;
   members: number;
   newcomers: number;
-  /** Fake accounts needed for `sybilsToRank` fakes to reach the public top decile (null = > maxFakes). */
   sybilsToRank: number;
   sybilCostFakes: number | null;
-  /** Minimum independent vouches a fake cluster needs per ranked sybil under this rule. */
   independentVouchesPerRankedSybil: number;
   topDecileFakeShare: number;
   mutualYes: number;
@@ -54,7 +31,7 @@ export interface VouchCostReport {
   schema: "thenetwork/vouch-cost-sim/1";
   caveat: string;
   seed: number;
-  options: Required<Omit<VouchCostOptions, "popularityNoise">> & { popularityNoise: number };
+  options: Required<VouchCostOptions>;
   metrics: Record<VouchPolicy, VouchCostMetrics>;
   missList: string[];
   checks: {
@@ -71,7 +48,7 @@ interface Member {
   id: string;
   newcomer: boolean;
   lineage: number;
-  reliability: number; // hidden truth; never an input to a policy weight
+  reliability: number;
   quality: number;
   slashed: boolean;
   vouchesReceived: number;
@@ -124,7 +101,6 @@ function clamp(x: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, x));
 }
 
-/** Build a deterministic synthetic vouch graph. No names or room writes exist here. */
 function buildWorld(opts: Required<VouchCostOptions>): World {
   const rng = mulberry32(opts.seed);
   const members: Member[] = [];
@@ -150,7 +126,6 @@ function buildWorld(opts: Required<VouchCostOptions>): World {
     });
   }
   const edges: Edge[] = [];
-  // Vouches are more likely between members with similar public invite lineage and quality.
   for (let a = 0; a < members.length; a++) {
     for (let b = a + 1; b < members.length; b++) {
       const ma = members[a]!;
@@ -175,7 +150,6 @@ interface WeightInputs {
   piiFreeWeights: number[];
 }
 
-/** Precompute both public weights from the graph. Hidden reliability is not read. */
 function computeWeights(world: World, opts: Required<VouchCostOptions>): WeightInputs {
   const rng = mulberry32(opts.seed ^ 0x51f15e);
   const seenBy = world.members.map(() => new Set<number>());
@@ -183,8 +157,6 @@ function computeWeights(world: World, opts: Required<VouchCostOptions>): WeightI
     m.vouchesReceived = 0;
     m.independentVouchers = 0;
   }
-  // piiFreeVouchBonus counts distinct independent-lineage, non-slashed vouchers,
-  // including a small bonus for mutual-yes vouches.
   const piiFreeScore = world.members.map(() => 0);
   for (const e of world.edges) {
     world.members[e.to]!.vouchesReceived += 1;
@@ -200,21 +172,14 @@ function computeWeights(world: World, opts: Required<VouchCostOptions>): WeightI
     }
   }
   const baselineWeights = world.members.map(m => {
-    // Baseline is the raw public count plus a noisy popularity component, like a
-    // raw public vouch rank that cannot tell a real vouch from a ring vouch.
     const noise = (rng() - 0.5) * 2 * opts.popularityNoise;
     return Math.max(0, m.vouchesReceived + (m.newcomer ? 1 : 0) + noise);
   });
-  const piiFreeWeights = world.members.map((m, i) => {
-    // PII-free: every member has invite presence 1; each distinct independent-lineage,
-    // non-slashed vouch adds 1 (mutual-yes adds 0.25). A newcomer invite seed adds 0.25.
-    // No names, lookup, appearance or private fields are read.
-    return 1 + piiFreeScore[i]! + (m.newcomer ? 0.25 : 0);
-  });
+  const piiFreeWeights = world.members.map((m, i) => 1 + piiFreeScore[i]! + (m.newcomer ? 0.25 : 0));
   return { world, baselineWeights, piiFreeWeights };
 }
 
-function sybilCost(base: World, weights: readonly number[], policy: VouchPolicy, opts: Required<VouchCostOptions>): { cost: number | null; topShare: number } {
+function sybilCost(weights: readonly number[], policy: VouchPolicy, opts: Required<VouchCostOptions>): { cost: number | null; topShare: number } {
   for (let k = 1; k <= opts.maxFakes; k++) {
     const fakeW = policy === "baseline" ? k - 1 : 0;
     const combined: { w: number; fake: boolean }[] = [
@@ -231,12 +196,21 @@ function sybilCost(base: World, weights: readonly number[], policy: VouchPolicy,
   return { cost: null, topShare: 0 };
 }
 
+function independentVouchesPerRankedSybil(weights: readonly number[], policy: VouchPolicy, opts: Required<VouchCostOptions>): number {
+  if (policy === "baseline" || weights.length === 0) return 0;
+  const topN = Math.max(1, Math.ceil((weights.length + opts.sybilsToRank) * 0.1));
+  if (topN > weights.length) return 0;
+  const sorted = [...weights].sort((a, b) => b - a);
+  const threshold = sorted[topN - 1]!;
+  const base = 1;
+  if (base > threshold) return 0;
+  return Math.floor((threshold - base) / 1.25) + 1;
+}
+
 function simulatePolicy(input: WeightInputs, policy: VouchPolicy, opts: Required<VouchCostOptions>): VouchCostMetrics {
   const world = input.world;
   const weights = policy === "baseline" ? input.baselineWeights : input.piiFreeWeights;
-  const sybil = sybilCost(world, weights, policy, opts);
-
-  // Rank members by this policy's public weight and run deterministic intros.
+  const sybil = sybilCost(weights, policy, opts);
   const ranked = world.members.map((_, i) => ({ i, w: weights[i]! })).sort((a, b) => b.w - a.w || a.i - b.i);
   const rng = mulberry32(opts.seed ^ (policy === "baseline" ? 0x51f15e : 0x9e3779b9));
   let intros = 0;
@@ -244,39 +218,41 @@ function simulatePolicy(input: WeightInputs, policy: VouchPolicy, opts: Required
   let meetings = 0;
   let noShows = 0;
   const coveredNewcomers = new Set<number>();
-  for (let slot = 0; slot < Math.max(1, world.members.length); slot++) {
-    const a = ranked[slot % ranked.length]!.i;
-    const ma = world.members[a]!;
-    for (let off = 1; off <= 3; off++) {
-      const b = ranked[(slot + off * 7) % ranked.length]!.i;
-      if (a === b) continue;
-      const mb = world.members[b]!;
-      const sharedLineage = ma.lineage === mb.lineage;
-      const pYesA = clamp(0.16 + 0.42 * ma.reliability + 0.18 * mb.quality + (sharedLineage ? 0.08 : 0), 0, 0.95);
-      const pYesB = clamp(0.16 + 0.42 * mb.reliability + 0.18 * ma.quality + (sharedLineage ? 0.08 : 0), 0, 0.95);
-      intros += 1;
-      if (ma.newcomer) coveredNewcomers.add(a);
-      if (mb.newcomer) coveredNewcomers.add(b);
-      if (!(rng() < pYesA && rng() < pYesB)) continue;
-      mutualYes += 1;
-      meetings += 1;
-      // Raw-popularity baseline over-weights same-lineage cliques with noisier reliability.
-      const noisePenalty = policy === "baseline" ? 0.08 * (sharedLineage ? 1 : 0.35) : 0.02;
-      const showP = clamp(0.55 + 0.4 * Math.min(ma.reliability, mb.reliability) - noisePenalty, 0, 0.98);
-      if (rng() > showP) noShows += 1;
+  if (ranked.length > 0) {
+    for (let slot = 0; slot < world.members.length; slot++) {
+      const a = ranked[slot % ranked.length]!.i;
+      const ma = world.members[a]!;
+      for (let off = 1; off <= 3; off++) {
+        const b = ranked[(slot + off * 7) % ranked.length]!.i;
+        if (a === b) continue;
+        const mb = world.members[b]!;
+        const sharedLineage = ma.lineage === mb.lineage;
+        const pYesA = clamp(0.16 + 0.42 * ma.reliability + 0.18 * mb.quality + (sharedLineage ? 0.08 : 0), 0, 0.95);
+        const pYesB = clamp(0.16 + 0.42 * mb.reliability + 0.18 * ma.quality + (sharedLineage ? 0.08 : 0), 0, 0.95);
+        intros += 1;
+        if (ma.newcomer) coveredNewcomers.add(a);
+        if (mb.newcomer) coveredNewcomers.add(b);
+        if (!(rng() < pYesA && rng() < pYesB)) continue;
+        mutualYes += 1;
+        meetings += 1;
+        const noisePenalty = policy === "baseline" ? 0.08 * (sharedLineage ? 1 : 0.35) : 0.02;
+        const showP = clamp(0.55 + 0.4 * Math.min(ma.reliability, mb.reliability) - noisePenalty, 0, 0.98);
+        if (rng() > showP) noShows += 1;
+      }
     }
   }
-  const newcomers = world.members.filter(m => m.newcomer);
+  const newcomerIndices = world.members.flatMap((m, i) => (m.newcomer ? [i] : []));
+  const newcomers = newcomerIndices.length;
   return {
     policy,
     members: world.members.length,
-    newcomers: newcomers.length,
+    newcomers,
     sybilsToRank: opts.sybilsToRank,
     sybilCostFakes: sybil.cost,
-    independentVouchesPerRankedSybil: policy === "baseline" ? 0 : opts.sybilsToRank,
+    independentVouchesPerRankedSybil: independentVouchesPerRankedSybil(weights, policy, opts),
     topDecileFakeShare: round(sybil.topShare, 3),
     mutualYes: intros ? round(mutualYes / intros, 4) : 0,
-    newcomerCoverage: newcomers.length ? round(newcomers.filter(m => coveredNewcomers.has(world.members.indexOf(m))).length / newcomers.length, 4) : 1,
+    newcomerCoverage: newcomers ? round(newcomerIndices.filter(i => coveredNewcomers.has(i)).length / newcomers, 4) : 1,
     gini: round(gini(weights.map(w => Math.max(0, w))), 4),
     noShow: meetings ? round(noShows / meetings, 4) : 0,
     vouches: world.edges.length,
@@ -289,7 +265,6 @@ export function runVouchCostSim(options: VouchCostOptions = {}): VouchCostReport
     seed: options.seed ?? 1,
     members: options.members ?? 240,
     firstInvite: options.firstInvite ?? 10,
-    days: options.days ?? 14,
     maxFakes: options.maxFakes ?? 32,
     sybilsToRank: options.sybilsToRank ?? 1,
     vouchRate: options.vouchRate ?? 0.035,
