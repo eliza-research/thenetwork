@@ -40,7 +40,7 @@ import { InvitationUnavailable, type ReferralJoin } from "./invite-links.ts";
 import type { SeedInvitationReferral } from "./seed-invitations.ts";
 import { keyedHash } from "./phone.ts";
 import { signupAccountView } from "./sessions.ts";
-import type { AppLeaveInput, CarrierStopEvidence, Membership, PeopleStore, Person, PhoneIdentity, PhoneMethod, RecordedMemberAge, SignupBirth } from "./store.ts";
+import type { AppLeaveInput, CarrierStopEvidence, Membership, PeopleStore, Person, PhoneIdentity, PhoneMethod, RecordedMemberAge, SetMemberDomainInput, SignupBirth } from "./store.ts";
 
 export const RECYCLED_AFTER_MS = 365 * 24 * 3_600_000;
 /** A started number change must be confirmed with the code from the new number within this time. */
@@ -426,19 +426,19 @@ export interface UpdateMemberDomainsResult {
   workModes?: MemberWorkModes;
 }
 
-export async function materializeFallbackDomains(store: PeopleStore, personId: string, available: readonly DomainId[], at: number, skip: readonly DomainId[] = []): Promise<void> {
-  for (const row of await store.listMemberDomains(personId)) {
-    if (row.source !== "membership_fallback" || !row.enabled || skip.includes(row.domain)) continue;
+/** The enabled fallback domains as rows to store. A join reads them before it adds its membership, which changes the fallback. */
+export async function fallbackDomainRows(store: PeopleStore, personId: string, available: readonly DomainId[], at: number, skip: readonly DomainId[] = []): Promise<SetMemberDomainInput[]> {
+  return (await store.listMemberDomains(personId)).flatMap(row => {
+    if (row.source !== "membership_fallback" || !row.enabled || skip.includes(row.domain)) return [];
     const eligible = available.includes(row.domain);
-    await store.setMemberDomain({
-      personId,
-      domain: row.domain,
-      enabled: eligible,
-      originBrand: row.originBrand,
-      source: eligible ? "membership_backfill" : "age_lowered",
-      at: eligible ? (row.enabledAt || at) : at,
-    });
-  }
+    return [{ personId, domain: row.domain, enabled: eligible, originBrand: row.originBrand, source: eligible ? "membership_backfill" : "age_lowered", at: eligible ? (row.enabledAt || at) : at }];
+  });
+}
+
+/** Store the rows while the person still has no explicit domain row. */
+export async function materializeFallbackDomains(store: PeopleStore, rows: readonly SetMemberDomainInput[]): Promise<void> {
+  if (!rows.length || (await store.listMemberDomains(rows[0]!.personId)).some(r => r.source !== "membership_fallback")) return;
+  for (const row of rows) await store.setMemberDomain(row);
 }
 
 export async function updateMemberDomains(input: UpdateMemberDomainsInput): Promise<UpdateMemberDomainsResult> {
@@ -469,7 +469,7 @@ export async function updateMemberDomains(input: UpdateMemberDomainsInput): Prom
   const existingMemberships = await store.memberships(personId);
   const existingFirstName = existingMemberships.find(m => m.state !== "removed" && m.firstName)?.firstName ?? null;
 
-  if (!banned && !held) await materializeFallbackDomains(store, personId, availableDomains, at, disableList);
+  if (!banned && !held) await materializeFallbackDomains(store, await fallbackDomainRows(store, personId, availableDomains, at, disableList));
 
   for (const domain of enableList) {
     const allowed = canEnableDomain(toMemberDomain(domain), age ?? 0, banned, held);
@@ -1386,7 +1386,7 @@ export class Accounts {
     await this.relinkPhoneSignalsOnRejoin(person.id, phoneHash);
     const suppressed = !referredJoin && !commitBrowserSignup && await this.store.isSuppressed(phoneHash);
     const optIn: ConsentEvent = { e164: who.e164, app: app.id, state: "opted_in", source: "web_form", wording: app.consent.text, wordingVersion: app.consent.version, at };
-    await materializeFallbackDomains(this.store, person.id, availableDomainsForAge(age.effective ?? statedAge), at);
+    const fallback = await fallbackDomainRows(this.store, person.id, availableDomainsForAge(age.effective ?? statedAge), at);
     if (!referredJoin && !commitBrowserSignup) {
       if (!await this.store.admitMembership(membership, optIn, phoneHash, who.session ?? null)) return { ok: false, error: "review" };
     }
@@ -1411,6 +1411,7 @@ export class Accounts {
       }
     }
     if (result.phase !== "Created") return { ok: false, error: "invalid" };
+    await materializeFallbackDomains(this.store, fallback);
     const joinAge = age.effective ?? statedAge;
     if (joinAge < adultAge) await this.revokeRestrictedDomainsForAge(person.id, joinAge, at);
     const hasChoice = input.domains !== undefined;

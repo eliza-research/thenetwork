@@ -148,7 +148,7 @@ import { tzForCity } from "../src/outreach.ts";
 import { interruptionFeedbackAnswer } from "../src/interruption-feedback.ts";
 import { APP_IDS, APPS, availableDomainsForAge, DEFAULT_SLA_HOURS, defaultDomainsForBrand, DOMAIN_ALIAS_PATTERNS, isAppId, keywordApp, lookingFor, parseDomainCommand, POWERED_BY, splitNetworkId, stagingSiteOrigins, type AppId, type AppInfo, type DomainCommand } from "@thenetwork/platform/apps";
 import { isPostingCommand } from "../src/jobs.ts";
-import { Accounts, homeCityOf, joinProfileText, JoinReviewRequired, materializeFallbackDomains, type AccountHooks, type EnrollmentReferral, type ExtraDomainProvisionContext, type HomeInput, type JoinAttributionContext, type JoinHookContext, type MemberHookContext, type TeenAgeFacts, type UpdateMemberDomainsResult, type Who } from "@thenetwork/platform/accounts";
+import { Accounts, homeCityOf, joinProfileText, fallbackDomainRows, JoinReviewRequired, materializeFallbackDomains, type AccountHooks, type EnrollmentReferral, type ExtraDomainProvisionContext, type HomeInput, type JoinAttributionContext, type JoinHookContext, type MemberHookContext, type TeenAgeFacts, type UpdateMemberDomainsResult, type Who } from "@thenetwork/platform/accounts";
 import {
   consumeMemberInvitation, findApprovedMemberInvitationReview, findMemberInvitation, holdMemberInvitation, InvitationUnavailable,
   memberInvitationHash, memberInvitationReviewId, memberInvitationReviewStatus, newMemberInvitation, purgeExpiredMemberInvitationReviews,
@@ -5510,10 +5510,11 @@ export class NetworkService implements RuntimeHost {
       state: app.joinMode === "waitlist" ? "onboarding" : "active", review: kept?.review ?? null, firstName: name, profile: homeCity ? { homeCity } : {}, joinedAt: t, leftAt: null,
     };
     const joinAt = this.consentAt(ev);
-    await materializeFallbackDomains(this.people, who.id, availableDomainsForAge(Math.min(age, check.effective ?? age)), t);
+    const fallback = await fallbackDomainRows(this.people, who.id, availableDomainsForAge(Math.min(age, check.effective ?? age)), t);
     const admitted = await this.people.admitMembership(membership, { e164, app: app.id, line: ev.to ? normalizeAddress(ev.to) : null,
       state: "opted_in", source: "inbound_message", wording: ask, ref: rowId, at: joinAt }, key, null);
     if (!admitted) return "held";
+    await materializeFallbackDomains(this.people, fallback);
     const turn = this.inboundTurn(), optedIn = await this.accounts.optedIn(app.id, e164);
     if (turn && optedIn) turn.consent = { state: "opted_in", scope: "app", app: app.id, at: joinAt };
     const stored = stepTextJoin(ageCheck, { type: "recordTextMembership", membershipActive: membership.state === "active" });
