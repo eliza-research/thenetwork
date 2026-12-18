@@ -237,6 +237,8 @@ export const hours = (ms: number) => Math.round((ms / HOUR) * 10) / 10;
 /** Kinds that make a case urgent (PRD 36.3: 1-hour target). Others: 24 hours. */
 const URGENT = new Set(["harassment", "scam_money", "contact_extraction", "panic_exit"]);
 const CLOSED_OPP = new Set(["COMPLETED", "FEEDBACK_COLLECTED", "DECLINED", "EXPIRED", "CANCELLED", "SKIPPED", "ABANDONED", "QUORUM_FAILED"]);
+/** Closed before any meeting could happen: a retained meetingAt is not a date that took place. */
+const NEVER_MET = new Set(["DECLINED", "EXPIRED", "CANCELLED", "SKIPPED", "QUORUM_FAILED"]);
 
 export interface SafetyInput {
   now: number;
@@ -263,7 +265,7 @@ export function reportsFromCases(cases: SafetyInput["cases"], opps: ObsOpportuni
   const datesOf = new Map<string, { at: number; id: string }[]>();
    
   for (const o of opps) {
-    if (o.source === "shadow" || o.meetingAt === undefined) continue;
+    if (o.source === "shadow" || o.meetingAt === undefined || NEVER_MET.has(o.state)) continue;
     for (const a of o.participants) for (const b of o.participants) if (a !== b) {
       const key = `${a}|${b}`;
       const dates = datesOf.get(key) ?? [];
