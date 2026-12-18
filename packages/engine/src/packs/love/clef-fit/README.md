@@ -1,7 +1,7 @@
 # Clef fitting inputs
 
 Use `pnpm run clef fit --features features.jsonl --pairs labels.jsonl` with local, consented labels.
-The [command](../../../../clef-fit.ts) writes `clefWeights.json` by default. The [fitter](fit.ts) parses the labels and excludes flagged photos.
+The [command](../../../../../sim/clef-fit.ts) writes `clefWeights.json` by default. The [fitter](fit.ts) parses the labels and excludes flagged photos.
 
 ## Consent and handling rules
 

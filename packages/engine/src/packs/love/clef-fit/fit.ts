@@ -1,5 +1,5 @@
 // Fitting the Clef decision model (clefWeights.ts) from labelled photo pairs. Pure and offline: no
-// file system, no network, no clock (the CLI, packages/engine/clef-fit.ts, passes the date and file hashes).
+// file system, no network, no clock (the CLI, packages/sim/clef-fit.ts, passes the date and file hashes).
 //
 //   model      Bradley-Terry / pairwise logistic regression per dimension (face, body, overall):
 //              P(a beats b on d) = sigmoid(w_d . (x_a - x_b)), x = a photo's Clef feature row (clef.ts).

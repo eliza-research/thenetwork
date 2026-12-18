@@ -22,7 +22,7 @@ pnpm run sim                  # every pack's conformance rules and its world gat
 pnpm run sim --only love      # one pack (network | love | career | friendship)
 ```
 
-See the [Clef input format and consent rules](src/packs/love/clef-fit/README.md) before fitting weights.
+The [Clef CLI](../sim/clef-fit.ts) runs the [fitter](src/packs/love/clef-fit/index.ts) with local files or synthetic data. Read the [input format and consent rules](src/packs/love/clef-fit/README.md) before fitting weights.
 
 ## App packs
 

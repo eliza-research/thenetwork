@@ -136,7 +136,7 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
     lower.includes("/weights/") ||
     lower.includes("review-judge") ||
     lower.includes("engine-judge") ||
-    lower === "packages/engine/clef-fit.ts" ||
+    lower === "packages/sim/clef-fit.ts" ||
     /(?:^|\/)[^/]*(?:prompt|rubric|weights|bandit|priors|clef|thresholds?)[^/]*\.(?:json|yaml|yml|toml|txt|ts|md)$/i.test(
       lower,
     ) ||

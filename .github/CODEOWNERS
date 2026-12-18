@@ -38,4 +38,4 @@
 /prompts/                                       @eliza-research/maintainers @eliza-research/trust-safety @lalalune
 /weights/                                       @eliza-research/maintainers @eliza-research/trust-safety @lalalune
 /packages/network/service/review-judge.ts       @eliza-research/maintainers @eliza-research/trust-safety @lalalune
-/packages/engine/clef-fit.ts                    @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/packages/sim/clef-fit.ts                       @eliza-research/maintainers @eliza-research/trust-safety @lalalune

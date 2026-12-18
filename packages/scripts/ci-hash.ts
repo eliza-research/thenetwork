@@ -35,7 +35,7 @@ const BLOCK_EXTRA_PATHS: Readonly<Record<string, readonly string[]>> = {
   exchange: evaluations,
   fallback: evaluations,
   meetup: evaluations,
-  clef: [...evaluations, "packages/engine/clef-fit.ts"],
+  clef: [...evaluations, "packages/sim/clef-fit.ts"],
   "five-city": evaluations,
   journeys: evaluations,
   safety: ["packages/db", "packages/network/db", "packages/platform/db", "apps/observatory/db", ...evaluations],

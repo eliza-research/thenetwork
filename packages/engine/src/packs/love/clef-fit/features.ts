@@ -1,6 +1,6 @@
 // Feature extraction for fitting: run Clef over a folder of CONSENTED photos of VERIFIED ADULTS and
 // cache the answers as feature rows (one JSONL row per photo). File access and the rater are injected
-// (packages/engine/clef-fit.ts wires the file system and WorkersAIClefRater); this module never touches the
+// (packages/sim/clef-fit.ts wires the file system and WorkersAIClefRater); this module never touches the
 // network itself, and nothing here runs in `pnpm run sim` except against a fake fetch.
 //
 // Eligibility (checked BEFORE a photo is read): a consent-manifest row for the photo with a consent
