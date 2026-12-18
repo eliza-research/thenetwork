@@ -58,7 +58,7 @@ export function scoreboard(opps: Iterable<ObsOpportunity>, extra: Record<string,
       showRate: r(slots ? attended / slots : 0), meanEnjoyment: r(enjN ? enj / enjN : 0), precision: r(judged ? compatible / judged : 0),
       unsafe, perProposal: r(list.length ? points / list.length : 0),
     };
-  }).sort((a, b) => (a.source === "player" ? -1 : b.source === "player" ? 1 : b.points - a.points));
+  }).sort((a, b) => (a.source === "player" ? -1 : b.source === "player" ? 1 : b.points - a.points || (a.source < b.source ? -1 : a.source > b.source ? 1 : 0)));
 }
 
 export interface MissionContext {
