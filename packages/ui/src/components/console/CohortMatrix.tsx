@@ -68,6 +68,8 @@ export function CohortMatrix({
     );
   }
 
+  // A non-finite threshold cannot prove a cohort is big enough to show: fall back to the default.
+  const threshold = Number.isFinite(minCohortSize) ? minCohortSize : 5;
   const maxLift = drivers?.length ? Math.max(1, ...drivers.map((item) => Math.abs(item.liftPct))) : 1;
 
   return (
@@ -91,14 +93,14 @@ export function CohortMatrix({
           </thead>
           <tbody>
             {rows.map((row) => {
-              const masked = row.size < minCohortSize;
+              const masked = !Number.isFinite(row.size) || row.size < threshold;
               return (
                 <tr key={row.key}>
                   <th scope="row" className="px-2 py-1.5 font-medium whitespace-nowrap text-foreground">
                     {row.label}
                   </th>
                   <td className="px-2 py-1.5 text-right tabular-nums text-muted-foreground">
-                    {masked ? `<${minCohortSize}` : row.size.toLocaleString("en-US")}
+                    {masked ? `<${threshold}` : row.size.toLocaleString("en-US")}
                   </td>
                   {columns.map((column, colIndex) => {
                     const value = row.retention[colIndex] ?? null;
@@ -109,10 +111,10 @@ export function CohortMatrix({
                       return (
                         <td
                           key={column}
-                          aria-label={`${row.label} ${column} masked under ${minCohortSize} members`}
+                          aria-label={`${row.label} ${column} masked under ${threshold} members`}
                           className="rounded-sm bg-muted px-2 py-1.5 text-center tabular-nums text-muted-foreground"
                         >
-                          {`<${minCohortSize}`}
+                          {`<${threshold}`}
                         </td>
                       );
                     }
