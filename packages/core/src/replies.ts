@@ -385,12 +385,16 @@ function extract(t: string): Signal[] {
     return ans;
   };
   // Negation scope: a yes word with a negator up to three words earlier in the same clause.
+  // A reversal word ends the scope ("no wait yes" is a correction, like "no, wait, yes"):
+  // the negator before it must not negate the yes that follows it.
+  let lastReversalEnd = -1;
   for (const s of out) {
+    if (s.kind === "reversal") { lastReversalEnd = s.end; continue; }
     if (s.kind !== "yes" || s.strong) continue;
     const sentStart = starts[s.sentence]!;
-    let clauseStart = sentStart;
+    let clauseStart = Math.max(sentStart, lastReversalEnd);
     const di = lastClauseDelim(s.at);
-    if (di >= 0 && clauseDelims[di]!.start >= sentStart) clauseStart = clauseDelims[di]!.end;
+    if (di >= 0 && clauseDelims[di]!.start >= sentStart) clauseStart = Math.max(clauseStart, clauseDelims[di]!.end);
     const prev = lastWords(t, clauseStart, s.at, 3);
     if (NEGATOR.test(prev)) {
       s.kind = HEDGE_WHEN_NEGATED.test(s.text) ? "unsure" : "no";
