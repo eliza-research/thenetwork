@@ -2,13 +2,13 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { pinProblems, prepared } from "./checkout.ts";
-import { RELAY_PATH, SET_STATE_PATH, UPDATES_PATH } from "../../core/src/svc/contract.ts";
+import { RELAY_PATH, SET_STATE_PATH, UPDATES_PATH } from "@thenetwork/core/svc/contract";
 import {
   SVC_ID_HEADER,
   SVC_MIN_SECRET,
   SVC_SIG_HEADER,
   SVC_TS_HEADER,
-} from "../../core/src/svc/svc-auth.ts";
+} from "@thenetwork/core/svc/svc-auth";
 
 const args = process.argv.slice(2);
 const offline = args.includes("--offline");

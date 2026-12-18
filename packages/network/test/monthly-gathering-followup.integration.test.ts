@@ -6,7 +6,7 @@ import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { holdEveryItem, SIM_REVIEW_JUDGE, simulatedServiceJudge } from "../../engine/src/reviewJudge.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { gatheringMutualFollowups } from "../service/monthly-gathering-followup.ts";
 import { currentGatheringRepeatSources, gatheringMatchSourceCurrent, lockGatheringMatchSource } from "../service/monthly-gathering-match-authority.ts";

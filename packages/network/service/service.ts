@@ -5944,7 +5944,7 @@ export class NetworkService implements RuntimeHost {
 
   private async syncAutoSafetyQuarantine(rt: NetworkRuntime, actorMemberId: MemberId): Promise<void> {
     const URGENT_KINDS = new Set(["harassment", "unsafe", "scam", "minor", "older_than_stated"]);
-    const flagged = await rt.readState(n => {
+    const flagged = await rt.readPending("quarantine", n => {
       const quarantines: { memberId: MemberId; reason: string; ref: string | null }[] = [];
       const selfPromos: { subjectId: MemberId; reporterId: MemberId }[] = [];
       const actorHeld = n.trust.level(actorMemberId) === "hold";
@@ -5964,6 +5964,7 @@ export class NetworkService implements RuntimeHost {
       }
       return { quarantines, selfPromos };
     });
+    if (!flagged) return;
     const at = this.clock.now();
     for (const item of flagged.quarantines) {
       const pid = await this.personOfMember(rt, item.memberId);
