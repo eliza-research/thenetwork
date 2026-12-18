@@ -66,6 +66,18 @@ export function normalizeRepoPath(rawPath: string): { normalized: string; traver
   return { normalized: stack.join("/"), traversalEscape };
 }
 
+function isAgePolicyPath(normalized: string): boolean {
+  if (!/\.(?:ts|tsx|md|dfy|sql|json)$/i.test(normalized)) return false;
+  return normalized.split("/").some((segment) => {
+    const stem = segment.replace(/\.(?:ts|tsx|md|dfy|sql|json)$/i, "");
+    return (
+      /(^|[._-])(?:ages?|teen(?:age|ager|agers)?|minors?|underage)(?=$|[._-])/i.test(stem) ||
+      /^(?:[Aa]ges?|[Tt]een|[Mm]inor|[Uu]nder[Aa]ge)(?=[A-Z])/.test(stem) ||
+      /(?:Age|Ages|Teen|Minor)(?=$|[A-Z])/.test(stem)
+    );
+  });
+}
+
 function classifySinglePath(rawPath: string): { normalized: string; pathClass: AffectedPathClass } {
   const { normalized, traversalEscape } = normalizeRepoPath(rawPath);
   if (traversalEscape || !normalized) {
@@ -81,7 +93,7 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
     lower === "spec/memberage.md" ||
     lower === "spec/friendintroage.md" ||
     lower === "spec/matchlane.md" ||
-    /(?:^|\/)[^/]*(?:memberage|friendintroage|age-authority|teen|minor|age)[^/]*\.(?:ts|tsx|md|dfy|sql|json)$/i.test(lower)
+    isAgePolicyPath(normalized)
   ) {
     return { normalized, pathClass: "AgePolicy" };
   }
