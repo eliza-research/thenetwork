@@ -331,9 +331,12 @@ export class TemplateEntropyGuard {
     readonly maxNearDuplicates?: number;
   }) {
     this.clock = opts.clock;
-    this.windowMs = Math.max(1000, opts.windowMs ?? 86_400_000);
-    this.maxHammingDistance = Math.max(0, Math.min(64, opts.maxHammingDistance ?? 3));
-    this.maxNearDuplicates = Math.max(1, opts.maxNearDuplicates ?? 25);
+    // A NaN option otherwise propagates through Math.max/min and silently disables the
+    // guard: the cutoff is NaN (history always empty) and no count reaches a NaN limit.
+    const finiteOr = (v: number | undefined, fallback: number) => (v !== undefined && Number.isFinite(v) ? v : fallback);
+    this.windowMs = Math.max(1000, finiteOr(opts.windowMs, 86_400_000));
+    this.maxHammingDistance = Math.max(0, Math.min(64, finiteOr(opts.maxHammingDistance, 3)));
+    this.maxNearDuplicates = Math.max(1, finiteOr(opts.maxNearDuplicates, 25));
   }
 
   checkAndRecord(scopeKey: string, text: string): EntropyCheckResult {
