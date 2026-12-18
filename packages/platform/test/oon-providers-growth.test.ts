@@ -272,9 +272,15 @@ describe("5 new adult-only OON career/gig/cofounder/talent providers", () => {
       if (url.includes("/search/users")) {
         expect(url).not.toContain("is%3Ahireable");
         expect(url).not.toContain("is:hireable");
+        expect(url).toContain("type%3Auser");
         // Real GitHub /search/users returns summary records without hireable/bio/name/location.
         return new Response(JSON.stringify({
-          items: [{ login: "janedev" }, { login: "notopen" }],
+          items: [
+            { login: "janedev", type: "User" },
+            { login: "acme-org", type: "Organization" },
+            { login: "ci-bot", type: "Bot" },
+            { login: "notopen", type: "User" },
+          ],
         }), { status: 200 });
       }
       if (url.endsWith("/users/janedev")) {
@@ -306,6 +312,8 @@ describe("5 new adult-only OON career/gig/cofounder/talent providers", () => {
     expect(res.candidates[0]!.summary).toContain("Staff React & TS engineer");
     expect(res.candidates[0]!.summary).not.toContain("jane@private.io");
     expect(seenUrls.some(u => u.endsWith("/users/notopen"))).toBe(true);
+    expect(seenUrls.some(u => u.endsWith("/users/acme-org"))).toBe(false);
+    expect(seenUrls.some(u => u.endsWith("/users/ci-bot"))).toBe(false);
     // Auth/settings GitHub paths remain blocked by allowlist.
     expect(validateExternalUrl("https://github.com/settings/profile")).toBeNull();
     expect(validateExternalUrl("https://github.com/login")).toBeNull();
