@@ -28,6 +28,15 @@ describe("phone normalization", () => {
     expect(toE164("+44 (0)20 7946 0958")).toBe(toE164("+44 20 7946 0958"));
   });
 
+  test("a NANP area or exchange code starting with 0 or 1 is not a plausible number", () => {
+    for (const raw of ["012-555-0101", "112-555-0101", "212-055-0101", "212-155-0101", "+1 012 555 0101", "+12120550101", "0012120550101"]) {
+      expect(toE164(raw)).toBeNull();
+      expect(normalizeAddress(raw)).not.toMatch(/^\+1[01]|^\+1\d{3}[01]/);
+    }
+    expect(toE164("212-555-0101")).toBe("+12125550101");
+    expect(normalizeAddress("+1 (212) 555-0101")).toBe("+12125550101");
+  });
+
   test("a misplaced plus is not a spelling of the number it strips to", () => {
     for (const raw of ["212+5550101", "++12125550101", "+1+2125550101", "212 555 0101+", "00+12125550101"]) {
       expect(toE164(raw)).toBeNull();
