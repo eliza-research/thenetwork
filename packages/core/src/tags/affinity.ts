@@ -299,8 +299,12 @@ export function evaluateTagHardFilters(
 }
 
 export function tagIdfPm(df: number, n: number, staticPriorPm = 500): number {
-  if (n < 20) return Math.max(200, Math.min(1000, Math.round(staticPriorPm)));
-  const raw = Math.floor(250 * Math.log(1 + n / (1 + Math.max(0, df))));
+  // A NaN count or prior otherwise flows through the clamp as NaN (Math.min/max propagate
+  // it), poisoning every affinity weight built on the table.
+  const prior = Number.isFinite(staticPriorPm) ? staticPriorPm : 500;
+  if (!Number.isFinite(n) || n < 20) return Math.max(200, Math.min(1000, Math.round(prior)));
+  const safeDf = Number.isFinite(df) ? Math.max(0, df) : 0;
+  const raw = Math.floor(250 * Math.log(1 + n / (1 + safeDf)));
   return Math.max(200, Math.min(1000, raw));
 }
 
