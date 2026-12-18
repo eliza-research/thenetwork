@@ -59,8 +59,9 @@ export class SimChannel {
 
   /** Network -> member. Idempotent per idempotencyKey; suppressed after STOP. */
   send(to: MemberId, body: string, opts: { meta?: SimMeta; idempotencyKey?: string } = {}): SimMessage {
-    if (opts.idempotencyKey) {
-      const prev = this.sentKeys.get(opts.idempotencyKey);
+    const sentKey = opts.idempotencyKey ? JSON.stringify([opts.idempotencyKey, to, body]) : undefined;
+    if (sentKey) {
+      const prev = this.sentKeys.get(sentKey);
       if (prev) return { ...prev, status: "duplicate" };
     }
     let status: DeliveryStatus = "delivered";
@@ -71,7 +72,7 @@ export class SimChannel {
       from: "network", to, memberId: to, body, status, idempotencyKey: opts.idempotencyKey, meta: opts.meta,
     };
     this.record(m);
-    if (opts.idempotencyKey) this.sentKeys.set(opts.idempotencyKey, m);
+    if (sentKey) this.sentKeys.set(sentKey, m);
     if (status === "delivered") for (const cb of this.memberListeners) cb(m);
     return m;
   }
