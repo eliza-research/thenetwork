@@ -44,6 +44,9 @@ export function turnstileScriptSrc(doc: Document = document): string {
   return `${turnstileOrigin}/turnstile/v0/api.js?render=explicit`;
 }
 
+/** How long the widget script may take to load before the check counts as failed. */
+export const TURNSTILE_LOAD_TIMEOUT_MS = 10_000;
+
 function load(src: string): Promise<TurnstileApi | null> {
   let pending = loadingBySrc.get(src);
   if (!pending) {
@@ -51,7 +54,22 @@ function load(src: string): Promise<TurnstileApi | null> {
       const script = document.createElement("script");
       script.src = src;
       script.async = true;
+      let settled = false;
+      const fail = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        script.remove();
+        if (loadingBySrc.get(src) === pending) loadingBySrc.delete(src);
+        resolve(null);
+      };
+      // A script that neither loads nor errors (a hung connection) must still fail the
+      // check, or the form waits on it forever and never reaches the failed state.
+      const timer = setTimeout(fail, TURNSTILE_LOAD_TIMEOUT_MS);
       script.onload = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
         const api = (window as unknown as { turnstile?: TurnstileApi }).turnstile ?? null;
         if (!api) {
           script.remove();
@@ -59,11 +77,7 @@ function load(src: string): Promise<TurnstileApi | null> {
         }
         resolve(api);
       };
-      script.onerror = () => {
-        script.remove();
-        if (loadingBySrc.get(src) === pending) loadingBySrc.delete(src);
-        resolve(null);
-      };
+      script.onerror = fail;
       document.head.append(script);
     });
     loadingBySrc.set(src, pending);
