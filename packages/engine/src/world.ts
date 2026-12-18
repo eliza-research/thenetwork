@@ -4,7 +4,7 @@
 import { MatchRun } from "./match/run.ts";
 import type { Category, City, Edge, EdgeType, Facet, FacetKind, Intent, Member, MemberId, Presence } from "@thenetwork/core";
 import { ADULT_AGE, canBeMatched, DAY, earliestDayKeyOf, latestDayKeyOf } from "@thenetwork/core";
-import { mayFollowMemberAlias } from "../../core/src/generated/datingRadius.ts";
+import { mayFollowMemberAlias } from "../../core/src/generated/loveRadius.ts";
 import { matchingExpiryCooldown, matchingPairHistory } from "../../core/src/generated/matchingHistory.ts";
 import { standingIntentLive } from "../../core/src/standing-intent.ts";
 import type { EngineConfig } from "./config.ts";

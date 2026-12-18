@@ -1,6 +1,6 @@
 // spec/browserJoin.md, "Join in the browser"
 import type { AuthLookup, BlockReason, JoinOutcome, SessionResult, StartResult, VerifyResult } from "../../../core/src/generated/browserJoin.ts";
-import type { DomainId } from "../../../core/src/types.ts";
+import { type DomainId, toAppId } from "../../../core/src/types.ts";
 import { type ApiError, call, recordField } from "./client.ts";
 
 /** What the page read about the app: its join mode and minimum join age, or why it could not read them. */
@@ -13,8 +13,8 @@ export interface SessionAnswer {
   reason: BlockReason;
   /** The app and account whose fields the person reviews; never a credential. */
   signupView?: string;
-  /** The same-origin session is for Peon, which has the browser invitation page. */
-  peon?: true;
+  /** The same-origin session is for Career, which has the browser invitation page. */
+  career?: true;
   /** Fields restored by the exact first Cloud sign-in. No consent or invitation. */
   joinPrefill?: CloudJoinPrefill;
 }
@@ -81,17 +81,18 @@ export async function readApp(): Promise<AppAnswer> {
 export async function readSession(receipt?: string): Promise<SessionAnswer> {
   const answer = await call("GET", "/api/me", undefined, receipt ? { "x-ntwrk-join-receipt": receipt } : undefined);
   if (!answer.ok) return { result: answer.error === "unauthorized" ? "SignedOut" : "ReadFailed", account: "", reason: "NoBlock" };
-  const { app, canJoin, phoneMasked, signupView, reason } = answer.data;
+  const { canJoin, phoneMasked, signupView, reason } = answer.data;
+  const app = toAppId(answer.data.app);
   const membership = answer.data.membership === null ? null : recordField(answer.data, "membership");
   if (typeof canJoin !== "boolean" || typeof phoneMasked !== "string" || membership === undefined) return { result: "ReadFailed", account: "", reason: "NoBlock" };
   const view = typeof signupView === "string" && signupView !== "" ? signupView : undefined;
   const account = view ?? `phone:${phoneMasked}`;
   const result: SessionResult = canJoin ? "MayJoin" : membership ? "AlreadyIn" : "MayNotJoin";
   const blocked: BlockReason = result !== "MayNotJoin" || typeof reason !== "string" ? "NoBlock" : (serverReasons[reason] ?? "OtherReason");
-  const prefill = receipt && app === "peon" && view && result === "MayJoin" ? recordField(answer.data, "joinPrefill") : undefined;
+  const prefill = receipt && app === "career" && view && result === "MayJoin" ? recordField(answer.data, "joinPrefill") : undefined;
   const joinPrefill = prefill && typeof prefill.firstName === "string" && typeof prefill.viaAgent === "boolean"
     ? { firstName: prefill.firstName, viaAgent: prefill.viaAgent } : undefined;
-  return { result, account, reason: blocked, ...(view ? { signupView: view } : {}), ...(app === "peon" ? { peon: true } : {}), ...(joinPrefill ? { joinPrefill } : {}) };
+  return { result, account, reason: blocked, ...(view ? { signupView: view } : {}), ...(app === "career" ? { career: true } : {}), ...(joinPrefill ? { joinPrefill } : {}) };
 }
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));

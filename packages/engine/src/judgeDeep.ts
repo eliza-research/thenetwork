@@ -11,8 +11,7 @@
 // re-checks minors, blocks, safety holds and opt-ins after the model (the model cannot override).
 //
 // pass3-deep-v3 (2026-10-07) did not beat v2 on the held-out test split
-// (docs/results/2026-10-07-judge-v2.md); the engine ships v2. The v3 text is kept only for the
-// evals' historical replay, in packages/evals/src/historicalPrompts.ts.
+// (docs/results/2026-10-07-judge-v2.md). The engine ships v2.
 import type { ChatMessage, LLM, MemberId } from "@thenetwork/core";
 import { privateVocabulary } from "./explain.ts";
 import { candidateAgeReason, involvedMembers, type AgeCheckedCandidate } from "./filters.ts";

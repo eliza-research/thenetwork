@@ -1,3 +1,4 @@
+import { cloudJson, parseCloudJson } from "../../core/src/svc/cloud.ts";
 import { randomUUID } from "node:crypto";
 import { devLoopbackOrigin, devLoopbackUrl, isSimulationLoopbackAllowed, type DevLoopbackEnv } from "../../core/src/dev-loopback.ts";
 import { NETWORK_LOGIN_PATH, networkTarget, parseNetworkDelegation, type NetworkLoginRealm, type NetworkLoginApp, type NetworkDelegation } from "../../core/src/svc/network-delegation.ts";
@@ -24,12 +25,12 @@ export function productionCloudDelegation(o: { secret: string; now: () => number
   const env = o.env ?? process.env;
   const apiOrigin = resolveCloudDelegationApiBase(o.apiOrigin ?? env.NETWORK_CLOUD_AUTH_API_ORIGIN ?? env.NETWORK_CLOUD_DELIVERY_ORIGIN, env);
   async function post(app: NetworkLoginApp, action: "exchange" | "validate", fields: Record<string, unknown>) {
-    const target=networkTarget(app,o.realm??"canonical"),path=`${NETWORK_LOGIN_PATH}/${action}`,body=JSON.stringify({target,...fields});
+    const target=networkTarget(app,o.realm??"canonical"),path=`${NETWORK_LOGIN_PATH}/${action}`,body=cloudJson({target,...fields});
     const response=await(o.fetch??fetch)(new Request(`${apiOrigin}${path}`,{method:"POST",body,redirect:"error",cache:"no-store",signal:AbortSignal.timeout(5000),
       headers:{"Content-Type":"application/json",origin:target.origin,...await svcSign(o.secret,{method:"POST",path,id:randomUUID(),body,nowS:Math.floor(o.now()/1000)})}}));
     const bytes=await readCapped(response,16*1024);
     if(bytes==="too_large" || response.redirected) throw new Error("Cloud delegation response unavailable");
-    let value:unknown;try{value=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));}catch{throw new Error("Cloud delegation response unavailable");}
+    let value:unknown;try{value=parseCloudJson(new TextDecoder("utf-8",{fatal:true}).decode(bytes));}catch{throw new Error("Cloud delegation response unavailable");}
     return {response,value:value as Record<string,unknown>};
   }
   return {

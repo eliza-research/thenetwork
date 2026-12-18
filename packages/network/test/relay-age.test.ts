@@ -1,6 +1,6 @@
 import {expect,test} from "vitest";
 import {randomUUID} from "node:crypto";
-import {MINUTE,DAY,HOUR} from "@thenetwork/core";
+import { publicAppId, MINUTE, DAY, HOUR } from "@thenetwork/core";
 import {TURN_PATH} from "../../core/src/svc/contract.ts";
 import {sql,service,clock,signed,turn,open,post,enrollRelayMember,swapMatchTemplate,useRelayFixture} from "./relay-fixture.ts";
 
@@ -61,7 +61,7 @@ test.each([
   await enrollRelayMember(senderPhone, "Ari, 29", id + "-ari");
   await enrollRelayMember(recipientPhone, "Bo, 29", id + "-bo");
   const sender = await open(senderPhone, id + "-ari-open"), recipient = await open(recipientPhone, id + "-bo-open");
-  await service.runtimeFor("friends")!.unitOfWork(net => {
+  await service.runtimeFor("friendship")!.unitOfWork(net => {
     const state = net.exportState();
     const now = clock.now();
     state.opps.push({ ...swapMatchTemplate!, id, createdAt: now, meetingAt: now + DAY, deadline: now + DAY,
@@ -78,31 +78,31 @@ test.each([
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ outcome: "handled" });
     expect((await service.accounts.personFor(senderPhone))?.lowestAge).toBe(incomingAge);
-    expect(await service.runtimeFor("friends")!.unitOfWork(net =>
+    expect(await service.runtimeFor("friendship")!.unitOfWork(net =>
       net.exportState().opps.find(opp => opp.id === id)?.stage)).toBe("closed");
-    expect((await post({ channel: "blooio", messageId, app: "friends", memberId: sender, itemId: null, text })).status).toBe(403);
+    expect((await post({ channel: "blooio", messageId, app: publicAppId("friendship"), memberId: sender, itemId: null, text })).status).toBe(403);
     clock.advance(MINUTE);
     const followupId = id + "-minor-followup";
     const followup = await signed(TURN_PATH, followupId, JSON.stringify(turn(senderPhone, followupId, "tell Bo the coffee shop is open.")));
     expect(await followup.json()).toMatchObject({ outcome: "handled" });
     expect(await sql`select id from network.messages
-      where app_id='friends' and direction='outbound' and member_id=${recipient} and opportunity_id=${id} and type='relay'`).toHaveLength(0);
+      where app_id='friendship' and direction='outbound' and member_id=${recipient} and opportunity_id=${id} and type='relay'`).toHaveLength(0);
     return;
   }
   expect(await open(senderPhone, messageId, text)).toBe(sender);
   expect((await service.accounts.personFor(senderPhone))?.lowestAge).toBe(before);
-  const response = await post({ channel: "blooio", messageId, app: "friends", memberId: sender, itemId: null, text });
+  const response = await post({ channel: "blooio", messageId, app: publicAppId("friendship"), memberId: sender, itemId: null, text });
   expect(response.status).toBe(200);
   const decision = minor ? "block" : "pass";
   expect(await response.json()).toMatchObject({ decision, delivered: false });
   const records = await sql`select decision, age_signal from network.relay_records
-    where app_id='friends' and opportunity_id=${id} and from_member=${sender}`;
+    where app_id='friendship' and opportunity_id=${id} and from_member=${sender}`;
   expect([...records]).toEqual([{ decision, age_signal: minor }]);
   const sent = await sql`select body from network.messages
-    where app_id='friends' and direction='outbound' and member_id=${recipient} and opportunity_id=${id} and type='relay'`;
+    where app_id='friendship' and direction='outbound' and member_id=${recipient} and opportunity_id=${id} and type='relay'`;
   expect(sent).toHaveLength(minor ? 0 : 1);
   expect((await service.accounts.personFor(senderPhone))?.lowestAge).toBe(before);
-  const after = await service.runtimeFor("friends")!.unitOfWork(net => net.exportState());
+  const after = await service.runtimeFor("friendship")!.unitOfWork(net => net.exportState());
   expect(after.opps.find(opp => opp.id === id)?.stage).toBe(minor ? "closed" : "scheduled");
   expect(!!after.members.find(member => member.id === sender)?.minorSignal).toBe(minor);
   if (label === "short turning age") {
@@ -110,8 +110,8 @@ test.each([
     clock.advance(MINUTE);
     const turned = await signed(TURN_PATH, messageId, JSON.stringify(turn(senderPhone, messageId, text)));
     expect(await turned.json()).toMatchObject({ outcome: "handled", memberId: sender });
-    expect((await post({ channel: "blooio", messageId, app: "friends", memberId: sender, itemId: null, text })).status).toBe(403);
+    expect((await post({ channel: "blooio", messageId, app: publicAppId("friendship"), memberId: sender, itemId: null, text })).status).toBe(403);
     expect(await sql`select id from network.messages
-      where app_id='friends' and direction='outbound' and member_id=${recipient} and opportunity_id=${id} and type='relay'`).toHaveLength(0);
+      where app_id='friendship' and direction='outbound' and member_id=${recipient} and opportunity_id=${id} and type='relay'`).toHaveLength(0);
   }
 }, 60_000);

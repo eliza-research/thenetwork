@@ -156,7 +156,7 @@ export async function replayPrivacyAtStart(svc: NetworkService): Promise<void> {
     const left = items.filter(i => !i.done);
     if (open) {
       const outcomes = left.length ? ` (${left.map(i => `${i.kind}:${i.outcome}`).join(", ")})` : "";
-      svc.log(`[alert] privacy replay: ${open} item(s) stay open${outcomes}; see docs/runbook-privacy.md section 3`);
+      svc.log(`[alert] privacy replay: ${open} item(s) stay open${outcomes}; review unresolved items before retrying POST ${REPLAY}`);
     }
     return { ok: open === 0, detail: { replayed: items.length, open, blocking: !ready }, response: new Response(null, { status: ready ? 204 : 503 }) };
   });

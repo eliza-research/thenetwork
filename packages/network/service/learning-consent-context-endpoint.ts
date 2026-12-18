@@ -1,3 +1,4 @@
+import { cloudJson, parseCloudJson } from "../../core/src/svc/cloud.ts";
 import { parseNetworkCollectionCommand, hashNetworkCollectionSelection, networkCollectionDeadline } from "../../core/src/svc/learning-collection-command.ts";
 import { createHash } from "node:crypto";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
@@ -26,7 +27,7 @@ export async function learningConsentContextEndpoint(d: { sql: SQL; now: () => n
   const auth = await svcVerify(d.secret, { method: "POST", path: LEARNING_CONSENT_CONTEXT_PATH, headers: req.headers, body: raw, nowS: Math.floor(now / 1000) });
   if (!auth.ok) return json({ error: auth.reason }, auth.reason === "no_secret" ? 503 : 401);
   let request;
-  try { request = parseLearningConsentContextRequest(JSON.parse(raw)); } catch { request = undefined; }
+  try { request = parseLearningConsentContextRequest(parseCloudJson(raw)); } catch { request = undefined; }
   if (!request) return json({ error: "invalid_request" }, 400);
   const review = request.review, policy = d.routePolicy;
   const id = `${review.messageId}:learning-consent:${review.requestNonce}`;
@@ -83,7 +84,7 @@ export async function learningConsentContextEndpoint(d: { sql: SQL; now: () => n
         requestNonce: review.requestNonce, channel: review.channel, messageId: review.messageId, commandSha256: review.commandSha256,
         networkAuthority: review.networkAuthority, personId: candidate.id, app: review.app, memberId: review.memberId,
         selectionSha256: request.selectionSha256, collectionExpiresAt, issuedAt, expiresAt };
-      const body = JSON.stringify(proof);
+      const body = cloudJson(proof);
       const headers = await svcSign(d.secret!, { method: 'POST', path: LEARNING_CONSENT_CONTEXT_PATH, id: `${id}:proof`, body, nowS: Math.floor(d.now() / 1000) });
       if (await optedOut() || !current() || d.now() >= expiresAt) return json({ error: 'turn_scope_invalid' }, 403);
       return new Response(body, { headers: { ...headers, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });

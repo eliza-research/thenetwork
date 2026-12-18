@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { extractSlopProfile } from "../src/packs/dating/extract.ts";
-import { applyCorrection, readBack } from "../src/packs/dating/onboard.ts";
+import { extractLoveProfile } from "../src/packs/love/extract.ts";
+import { applyCorrection, readBack } from "../src/packs/love/onboard.ts";
 
 describe("dating onboarding read-back correction", () => {
-  const profile = (trans: string) => extractSlopProfile([
+  const profile = (trans: string) => extractLoveProfile([
     `I'm a woman, 30, zip 11211, looking for men 25-35, within 10 miles.${trans ? ` ${trans}` : ""}`,
   ]);
 
@@ -45,7 +45,7 @@ describe("dating onboarding read-back correction", () => {
   });
 
   it("does not confirm when the answer changes shownTo", () => {
-    const p = extractSlopProfile([
+    const p = extractLoveProfile([
       { text: "I'm nonbinary, 30, zip 11211, looking for women and men 25-35, within 10 miles. Open to trans people." },
       { text: "men", asked: "shownTo" },
     ]);

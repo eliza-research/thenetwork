@@ -73,11 +73,11 @@ afterAll(async () => { await obs?.stop(); await rm(dir, { recursive: true, force
 
 describe("staff roles, audit and PII reveal", () => {
   test("reading safety cases and reports requires an audit for the selected app", async () => {
-    const viewer = await (await as(TOK.safety, "/api/me?app=friends")).json() as StaffUser;
-    const read = () => as(TOK.safety, "/api/safety?app=friends");
+    const viewer = await (await as(TOK.safety, "/api/me?app=friendship")).json() as StaffUser;
+    const read = () => as(TOK.safety, "/api/safety?app=friendship");
     expect((await read()).status).toBe(200);
-    const rows = await obs.audit.list({ actions: ["read_safety"], apps: ["friends"] });
-    expect(rows).toEqual([expect.objectContaining({ actor: viewer.id, app: "friends", ok: true })]);
+    const rows = await obs.audit.list({ actions: ["read_safety"], apps: ["friendship"] });
+    expect(rows).toEqual([expect.objectContaining({ actor: viewer.id, app: "friendship", ok: true })]);
 
     const write = obs.audit.write;
     obs.audit.write = async () => { throw new Error("fixture: safety audit unavailable"); };
@@ -557,7 +557,7 @@ describe("SSO and the production switch", () => {
   }, T);
 });
 
-describe("the start guard fails closed (docs/deploy.md 2.6)", () => {
+describe("the start guard fails closed", () => {
   const LOCAL = "postgres://u@localhost:54339/x", REMOTE = "postgres://u:p@db.railway.internal:5432/railway";
   test("real data without PLATFORM_ENV, or with tokens outside dev on local databases, refuses to start", async () => {
     const start = (o: Parameters<typeof createServer>[0]) => createServer({ port: 0, development: false, audit: { dir: join(dir, "audit-guard") }, lab: { dir: join(dir, "lab-guard") }, staffRolesUrl: false, peopleUrl: false, ...o })
@@ -595,7 +595,7 @@ describe("simulation lab", () => {
       if (seed === 3) { console.error("boom"); process.exit(2); }
       const app = process.argv[process.argv.indexOf("--app") + 1];
       console.log("[llm] a log line before the results");
-      console.log(JSON.stringify({ results: [{ arm: "consent", app, pack: seed === 5 ? "peon" : app, proposalAllYesRate: 0.5, inviteAcceptRate: 0.4, meetingsHeld: seed }] }, null, 2));`);
+      console.log(JSON.stringify({ results: [{ arm: "consent", app, pack: seed === 5 ? "career" : app, proposalAllYesRate: 0.5, inviteAcceptRate: 0.4, meetingsHeld: seed }] }, null, 2));`);
     expect(resultsOf(`{\n  "results": [\n    { "arm": "consent" }\n  ]\n}`)?.results).toHaveLength(1);
     expect(resultsOf("no json here")).toBeUndefined();
     const lab = new Lab({ dir: join(dir, "lab-fake"), script });
@@ -900,7 +900,7 @@ describe("live sockets are authorized again (OBS-04, OBS-05)", () => {
     await sql`insert into platform.staff_roles (email, role, app_id, granted_by) values
       ('multi@example.org', 'safety', 'ntwrk', 'test'),
       ('multi@example.org', 'reviewer', 'ntwrk', 'test'),
-      ('multi@example.org', 'reviewer', 'slop', 'test')`;
+      ('multi@example.org', 'reviewer', 'love', 'test')`;
     const srv = await createServer({
       port: 0, development: false, trustCfAccess: true, roles: "admin@example.org:admin", cfAccess: { team: "ntwrk", aud: AUD, fetch: k.fetch },
       staffRolesUrl: url, staffRolesEveryMs: 75, socketCheckMs: 60_000,
@@ -923,8 +923,8 @@ describe("live sockets are authorized again (OBS-04, OBS-05)", () => {
         await response.body?.cancel();
       };
 
-      await sql`delete from platform.staff_roles where email = 'multi@example.org' and app_id = 'slop'`;
-      await expect.poll(async () => ((await (await identity()).json()) as StaffUser).grants.some(g => g.app === "slop")).toBe(false);
+      await sql`delete from platform.staff_roles where email = 'multi@example.org' and app_id = 'love'`;
+      await expect.poll(async () => ((await (await identity()).json()) as StaffUser).grants.some(g => g.app === "love")).toBe(false);
       const beforeCrossApp = s.msgs.length;
       await pause();
       await expect.poll(() => s.msgs.slice(beforeCrossApp).some(m => (m as { delta?: ObsDelta }).delta?.reset === true)).toBe(true);
@@ -1249,7 +1249,7 @@ describe("tokens, Access keys and the lab (OBS-11)", () => {
       id: "opp-leak-check",
       kind: "intro",
       source: "engine",
-      generator: "friends",
+      generator: "friendship",
       city: "nyc",
       objective: "Private member objective",
       score: 0.9,

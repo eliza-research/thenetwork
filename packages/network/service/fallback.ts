@@ -377,9 +377,9 @@ export function parseFallbackSmsCommand(text: string): FallbackSmsCommand | unde
 function defaultKindForDomain(domain: ExternalRecDomain, isMinor: boolean): ExternalRecKind {
   if (isMinor) return "ExtPublicMunicipalEvent";
   switch (domain) {
-    case "dating":
-      return "ExtDatingSingles";
-    case "business":
+    case "love":
+      return "ExtLoveSingles";
+    case "career":
       return "ExtJobOrGig";
     case "exchange":
       return "ExtClassifiedExchange";

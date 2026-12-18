@@ -144,11 +144,11 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
         accessKeyId: "test-key",
         secretAccessKey: "test-secret",
       });
-      await r2.put("trajectories/raw/app=slop/c1.ndjson.zst", payload, "application/zstd");
-      expect(await r2.get("trajectories/raw/app=slop/c1.ndjson.zst")).toEqual(payload);
-      expect((await r2.list("trajectories/raw/")).keys).toEqual(["trajectories/raw/app=slop/c1.ndjson.zst"]);
-      await r2.delete("trajectories/raw/app=slop/c1.ndjson.zst");
-      expect(await r2.get("trajectories/raw/app=slop/c1.ndjson.zst")).toBeUndefined();
+      await r2.put("trajectories/raw/app=love/c1.ndjson.zst", payload, "application/zstd");
+      expect(await r2.get("trajectories/raw/app=love/c1.ndjson.zst")).toEqual(payload);
+      expect((await r2.list("trajectories/raw/")).keys).toEqual(["trajectories/raw/app=love/c1.ndjson.zst"]);
+      await r2.delete("trajectories/raw/app=love/c1.ndjson.zst");
+      expect(await r2.get("trajectories/raw/app=love/c1.ndjson.zst")).toBeUndefined();
     } finally {
       await s3.close();
     }
@@ -188,7 +188,7 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
       schemaVersion: 1,
       traceId: "trace-a",
       spanId: "span-a-1",
-      app: "slop",
+      app: "love",
       city: "nyc",
       kind: "llm",
       name: "llm.chat",
@@ -211,7 +211,7 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
       schemaVersion: 1,
       traceId: "trace-b",
       spanId: "span-b-1",
-      app: "slop",
+      app: "love",
       city: "nyc",
       kind: "llm",
       name: "llm.chat",
@@ -229,7 +229,7 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
       schemaVersion: 1,
       traceId: "trace-minor",
       spanId: "span-m-1",
-      app: "friends",
+      app: "friendship",
       city: "nyc",
       kind: "review_judge",
       name: "judge.teen_strict",
@@ -249,15 +249,15 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
     writer.record(spanB1);
     writer.record(minorSpan);
 
-    const hotSlop = writer.tailHot({ app: "slop" });
-    expect(hotSlop).toHaveLength(2);
-    const hotA = hotSlop.find(s => s.traceId === "trace-a")!;
+    const hotLove = writer.tailHot({ app: "love" });
+    expect(hotLove).toHaveLength(2);
+    const hotA = hotLove.find(s => s.traceId === "trace-a")!;
     expect(hotA.personId).toBeUndefined();
     expect(hotA.payload?.authorization).toBe("[redacted]");
     expect(String(hotA.payload?.prompt)).not.toContain("212-555-0199");
     expect(String(hotA.payload?.prompt)).not.toContain("alice@example.com");
 
-    const hotMinor = writer.tailHot({ app: "friends", traceId: "trace-minor" });
+    const hotMinor = writer.tailHot({ app: "friendship", traceId: "trace-minor" });
     expect(hotMinor).toHaveLength(1);
     expect(hotMinor[0]!.personId).toBeUndefined();
     expect(hotMinor[0]!.payload).toBeUndefined();
@@ -269,14 +269,14 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
     expect(flushed.spansWritten).toBe(3);
     expect(writer.pendingCount()).toBe(0);
 
-    const manifestA = await manifestStore.getByTraceId("slop", "trace-a");
+    const manifestA = await manifestStore.getByTraceId("love", "trace-a");
     expect(manifestA).toBeDefined();
     expect(manifestA!.inputTokens).toBe(1200);
     expect(manifestA!.costMicros).toBe(245);
     expect(manifestA!.byteLength).toBeGreaterThan(0);
     expect(manifestA!.flags).toContain("pii_masked");
 
-    const beforeShredA = await writer.readTrace("slop", "trace-a", { decrypt: true });
+    const beforeShredA = await writer.readTrace("love", "trace-a", { decrypt: true });
     expect(beforeShredA).toHaveLength(1);
     expect(beforeShredA[0]!.payloadState).toBe("decrypted");
     expect(beforeShredA[0]!.payload?.authorization).toBe("[redacted]");
@@ -289,7 +289,7 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
 
     await writer.shredPerson(personA);
 
-    const hotAfterShredA = writer.tailHot({ app: "slop", traceId: "trace-a" });
+    const hotAfterShredA = writer.tailHot({ app: "love", traceId: "trace-a" });
     expect(hotAfterShredA).toHaveLength(1);
     expect(hotAfterShredA[0]!.payload).toBeUndefined();
     expect(hotAfterShredA[0]!.personId).toBeUndefined();
@@ -298,25 +298,25 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
     const rawBlobAfter = await blobStore.get(manifestA!.objectKey);
     expect(rawBlobAfter).toEqual(rawBlobBefore);
 
-    const afterShredA = await writer.readTrace("slop", "trace-a", { decrypt: true });
+    const afterShredA = await writer.readTrace("love", "trace-a", { decrypt: true });
     expect(afterShredA).toHaveLength(1);
     expect(afterShredA[0]!.payloadState).toBe("shredded");
     expect(afterShredA[0]!.payload).toBeUndefined();
     expect(afterShredA[0]!.metrics?.inputTokens).toBe(1200);
     expect(afterShredA[0]!.metrics?.costMicros).toBe(245);
 
-    const stillReadableB = await writer.readTrace("slop", "trace-b", { decrypt: true });
+    const stillReadableB = await writer.readTrace("love", "trace-b", { decrypt: true });
     expect(stillReadableB).toHaveLength(1);
     expect(stillReadableB[0]!.payloadState).toBe("decrypted");
     expect(stillReadableB[0]!.payload?.note).toBe("prefers coffee walk in Brooklyn");
 
     expect(keyRing.hasPersonDek(minorPerson)).toBe(false);
-    const minorTrace = await writer.readTrace("friends", "trace-minor", { decrypt: true });
+    const minorTrace = await writer.readTrace("friendship", "trace-minor", { decrypt: true });
     expect(minorTrace).toHaveLength(1);
     expect(minorTrace[0]!.payloadState).toBe("redacted");
     expect(minorTrace[0]!.payload).toBeUndefined();
     expect(minorTrace[0]!.flags).toContain("teen_strict");
-    const minorManifest = await manifestStore.getByTraceId("friends", "trace-minor");
+    const minorManifest = await manifestStore.getByTraceId("friendship", "trace-minor");
     expect(minorManifest?.personId).toBeNull();
     expect(minorManifest?.flags).toContain("minor_redacted");
   });
@@ -457,7 +457,7 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
       schemaVersion: 1,
       traceId: "trace-adult-multi",
       spanId: "sp-adult-turn",
-      app: "slop",
+      app: "love",
       city: "nyc",
       kind: "turn",
       name: "system.turn",
@@ -470,7 +470,7 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
       schemaVersion: 1,
       traceId: "trace-adult-multi",
       spanId: "sp-adult-llm",
-      app: "slop",
+      app: "love",
       city: "nyc",
       kind: "llm",
       name: "llm.chat",
@@ -488,7 +488,7 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
       schemaVersion: 1,
       traceId: "trace-minor-multi",
       spanId: "sp-minor-pre-gate",
-      app: "friends",
+      app: "friendship",
       city: "nyc",
       kind: "turn",
       name: "system.turn",
@@ -504,7 +504,7 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
       schemaVersion: 1,
       traceId: "trace-minor-multi",
       spanId: "sp-minor-judge",
-      app: "friends",
+      app: "friendship",
       city: "nyc",
       kind: "review_judge",
       name: "judge.teen_strict",
@@ -519,7 +519,7 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
       payload: { rawText: "flagged minor text" },
     });
 
-    const hotMinorSpans = writer.tailHot({ app: "friends", traceId: "trace-minor-multi" });
+    const hotMinorSpans = writer.tailHot({ app: "friendship", traceId: "trace-minor-multi" });
     expect(hotMinorSpans).toHaveLength(2);
     for (const hotSpan of hotMinorSpans) {
       expect(hotSpan.personId).toBeUndefined();
@@ -530,20 +530,20 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
     await writer.shutdown();
 
     expect(keyRing.hasPersonDek(minorPerson)).toBe(false);
-    const minorManifest = await manifestStore.getByTraceId("friends", "trace-minor-multi");
+    const minorManifest = await manifestStore.getByTraceId("friendship", "trace-minor-multi");
     expect(minorManifest?.personId).toBeNull();
     expect(minorManifest?.flags).toContain("minor_redacted");
 
-    const minorRead = await writer.readTrace("friends", "trace-minor-multi", { decrypt: true });
+    const minorRead = await writer.readTrace("friendship", "trace-minor-multi", { decrypt: true });
     expect(minorRead).toHaveLength(2);
     expect(minorRead.every(s => s.payloadState === "redacted" && s.payload === undefined)).toBe(true);
 
-    const adultManifest = await manifestStore.getByTraceId("slop", "trace-adult-multi");
+    const adultManifest = await manifestStore.getByTraceId("love", "trace-adult-multi");
     expect(adultManifest?.personId).toBe(adultPerson);
     expect(adultManifest?.model).toBe("gpt-6-luna");
 
     await writer.shredPerson(adultPerson);
-    const adultManifestAfterShred = await manifestStore.getByTraceId("slop", "trace-adult-multi");
+    const adultManifestAfterShred = await manifestStore.getByTraceId("love", "trace-adult-multi");
     expect(adultManifestAfterShred?.personId).toBeNull();
   });
 
@@ -595,7 +595,7 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
       schemaVersion: 1,
       traceId: "trace-a-minor-before",
       spanId: "sp-minor-before-1",
-      app: "friends",
+      app: "friendship",
       city: "nyc",
       kind: "turn",
       name: "system.turn",
@@ -611,7 +611,7 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
       schemaVersion: 1,
       traceId: "trace-m-adult-pause",
       spanId: "sp-adult-pause",
-      app: "friends",
+      app: "friendship",
       city: "nyc",
       kind: "llm",
       name: "llm.chat",
@@ -627,7 +627,7 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
       schemaVersion: 1,
       traceId: "trace-z-minor-after",
       spanId: "sp-minor-after-1",
-      app: "friends",
+      app: "friendship",
       city: "nyc",
       kind: "turn",
       name: "system.turn",
@@ -647,7 +647,7 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
       schemaVersion: 1,
       traceId: "trace-z-minor-after",
       spanId: "sp-minor-after-2",
-      app: "friends",
+      app: "friendship",
       city: "nyc",
       kind: "review_judge",
       name: "judge.teen_strict",
@@ -664,7 +664,7 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
       schemaVersion: 1,
       traceId: "trace-a-minor-before",
       spanId: "sp-minor-before-2",
-      app: "friends",
+      app: "friendship",
       city: "nyc",
       kind: "review_judge",
       name: "judge.teen_strict",
@@ -685,18 +685,18 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
     expect(baseKeyRing.hasPersonDek(minorAfterPause)).toBe(false);
     expect(baseKeyRing.hasPersonDek(minorBeforePause)).toBe(false);
 
-    const manifestAfter = await manifestStore.getByTraceId("friends", "trace-z-minor-after");
+    const manifestAfter = await manifestStore.getByTraceId("friendship", "trace-z-minor-after");
     expect(manifestAfter?.personId).toBeNull();
     expect(manifestAfter?.flags).toContain("minor_redacted");
-    const readAfter = await writer.readTrace("friends", "trace-z-minor-after", { decrypt: true });
+    const readAfter = await writer.readTrace("friendship", "trace-z-minor-after", { decrypt: true });
     expect(readAfter).toHaveLength(1);
     expect(readAfter[0]?.payloadState).toBe("redacted");
     expect(readAfter[0]?.payload).toBeUndefined();
 
-    const manifestBefore = await manifestStore.getByTraceId("friends", "trace-a-minor-before");
+    const manifestBefore = await manifestStore.getByTraceId("friendship", "trace-a-minor-before");
     expect(manifestBefore?.personId).toBeNull();
     expect(manifestBefore?.flags).toContain("minor_redacted");
-    const readBefore = await writer.readTrace("friends", "trace-a-minor-before", { decrypt: true });
+    const readBefore = await writer.readTrace("friendship", "trace-a-minor-before", { decrypt: true });
     expect(readBefore).toHaveLength(1);
     expect(readBefore[0]?.payloadState).toBe("redacted");
     expect(readBefore[0]?.payload).toBeUndefined();
@@ -753,7 +753,7 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
       schemaVersion: 1,
       traceId: "trace-mixed-postput",
       spanId: "sp-mixed-adult",
-      app: "friends",
+      app: "friendship",
       city: "nyc",
       kind: "turn",
       name: "system.turn",
@@ -769,7 +769,7 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
       schemaVersion: 1,
       traceId: "trace-mixed-postput",
       spanId: "sp-mixed-minor",
-      app: "friends",
+      app: "friendship",
       city: "nyc",
       kind: "turn",
       name: "system.turn",
@@ -789,7 +789,7 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
       schemaVersion: 1,
       traceId: "trace-other-minor-flag",
       spanId: "sp-other-flag",
-      app: "friends",
+      app: "friendship",
       city: "nyc",
       kind: "review_judge",
       name: "judge.teen_strict",
@@ -807,11 +807,11 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
     await flushPromise;
 
     expect(keyRing.hasPersonDek(minorPerson)).toBe(false);
-    const mixedManifest = await manifestStore.getByTraceId("friends", "trace-mixed-postput");
+    const mixedManifest = await manifestStore.getByTraceId("friendship", "trace-mixed-postput");
     expect(mixedManifest?.personId).toBeNull();
     expect(mixedManifest?.flags).toContain("minor_redacted");
 
-    const mixedRead = await writer.readTrace("friends", "trace-mixed-postput", { decrypt: true });
+    const mixedRead = await writer.readTrace("friendship", "trace-mixed-postput", { decrypt: true });
     expect(mixedRead).toHaveLength(2);
     const minorSpanRead = mixedRead.find(s => s.spanId === "sp-mixed-minor");
     expect(minorSpanRead?.payload).toBeUndefined();
@@ -1022,7 +1022,7 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
     const personB = "22222222-2222-4222-8222-222222222222";
     const baseRow: TrajectoryManifestRow = {
       traceId: "trace-upsert-1",
-      appId: "slop",
+      appId: "love",
       city: "nyc",
       kind: "llm",
       entityType: "member",
@@ -1037,7 +1037,7 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
       durationMs: 120,
       flags: [],
       storageDriver: "r2",
-      objectKey: "trajectories/raw/app=slop/dt=2026-12-07/hr=15/w-1.ndjson.zst",
+      objectKey: "trajectories/raw/app=love/dt=2026-12-07/hr=15/w-1.ndjson.zst",
       byteOffset: 0,
       byteLength: 256,
       startedAt: Date.UTC(2026, 11, 7, 15, 0, 0),
@@ -1064,8 +1064,8 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
     await pgStore.insertBatch([redactedRow]);
     await memStore.insertBatch([redactedRow]);
 
-    const pgAfterRedact = await pgStore.getByTraceId("slop", "trace-upsert-1");
-    const memAfterRedact = await memStore.getByTraceId("slop", "trace-upsert-1");
+    const pgAfterRedact = await pgStore.getByTraceId("love", "trace-upsert-1");
+    const memAfterRedact = await memStore.getByTraceId("love", "trace-upsert-1");
     expect(pgAfterRedact).toEqual(memAfterRedact);
     expect(pgAfterRedact?.personId).toBeNull();
     expect(pgAfterRedact?.model).toBe("model-b");
@@ -1087,14 +1087,14 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
     await pgStore.insertBatch([attributedUpdate]);
     await memStore.insertBatch([attributedUpdate]);
 
-    expect(await pgStore.getByTraceId("slop", "trace-upsert-2")).toEqual(
-      await memStore.getByTraceId("slop", "trace-upsert-2"),
+    expect(await pgStore.getByTraceId("love", "trace-upsert-2")).toEqual(
+      await memStore.getByTraceId("love", "trace-upsert-2"),
     );
-    expect((await pgStore.getByTraceId("slop", "trace-upsert-2"))?.personId).toBe(personB);
+    expect((await pgStore.getByTraceId("love", "trace-upsert-2"))?.personId).toBe(personB);
 
     await memStore.insertBatch([{ ...baseRow, traceId: "trace-clear-case", personId: ` ${personA} ` }]);
     await memStore.clearPerson(personA.toLowerCase());
-    expect((await memStore.getByTraceId("slop", "trace-clear-case"))?.personId).toBeNull();
+    expect((await memStore.getByTraceId("love", "trace-clear-case"))?.personId).toBeNull();
   });
 });
 
@@ -1122,10 +1122,10 @@ describe("MemoryHotCache deterministic TTL, LRU, incr, and Pub/Sub", () => {
     expect(await cache.incr("rl:ip", 60_000)).toBe(1);
 
     const received: string[] = [];
-    const unsub = cache.subscribe("obs:slop", msg => received.push(msg));
-    expect(await cache.publish("obs:slop", '{"delta":1}')).toBe(1);
+    const unsub = cache.subscribe("obs:love", msg => received.push(msg));
+    expect(await cache.publish("obs:love", '{"delta":1}')).toBe(1);
     unsub();
-    expect(await cache.publish("obs:slop", '{"delta":2}')).toBe(0);
+    expect(await cache.publish("obs:love", '{"delta":2}')).toBe(0);
     expect(received).toEqual(['{"delta":1}']);
   });
 });
@@ -1133,17 +1133,17 @@ describe("MemoryHotCache deterministic TTL, LRU, incr, and Pub/Sub", () => {
 describe("Intent taxonomy and AnalyticsEngine", () => {
   it("maps all 18 desire lanes and computes unfulfilled demand ratios", () => {
     expect(INTENT_TAXONOMY).toHaveLength(18);
-    expect(resolveDesireLane({ appId: "slop", category: "romance" })).toBe("soulmate_dating");
-    expect(resolveDesireLane({ appId: "peon", objective: "looking for a technical cofounder for AI startup" })).toBe("cofounder_venture");
-    expect(resolveDesireLane({ appId: "friends", objective: "new in town looking for board game friends" })).toBe("ideal_friends");
+    expect(resolveDesireLane({ appId: "love", category: "romance" })).toBe("soulmate_dating");
+    expect(resolveDesireLane({ appId: "career", objective: "looking for a technical cofounder for AI startup" })).toBe("cofounder_venture");
+    expect(resolveDesireLane({ appId: "friendship", objective: "new in town looking for board game friends" })).toBe("ideal_friends");
     expect(computeUnfulfilledDemandRatio(12, 3)).toBe(4);
     expect(computeUnfulfilledDemandRatio(5, 0)).toBe(5);
 
     const demand = summarizeIntentDemand([
-      { appId: "friends", city: "nyc", objective: "dinner crew friends", fulfilled: false },
-      { appId: "friends", city: "nyc", objective: "trivia friends", fulfilled: false },
-      { appId: "friends", city: "nyc", objective: "hangout friends", fulfilled: true },
-      { appId: "slop", city: "nyc", category: "romance", fulfilled: true },
+      { appId: "friendship", city: "nyc", objective: "dinner crew friends", fulfilled: false },
+      { appId: "friendship", city: "nyc", objective: "trivia friends", fulfilled: false },
+      { appId: "friendship", city: "nyc", objective: "hangout friends", fulfilled: true },
+      { appId: "love", city: "nyc", category: "romance", fulfilled: true },
     ]);
     expect(demand[0]?.desireLane).toBe("ideal_friends");
     expect(demand[0]?.teenEligible).toBe(true);
@@ -1163,43 +1163,43 @@ describe("Intent taxonomy and AnalyticsEngine", () => {
       const actor = `adult_${i}`;
       const channel = i < 6 ? "tiktok" : "qr_street";
       const campaignId = i < 6 ? "cmp_tt" : "cmp_qr";
-      pushEvent({ occurredAt: start, appId: "slop", city: "nyc", stage: "outreach_sent", actorKey: actor, channel, campaignId, desireLane: "soulmate_dating", ageBand: "18+", spendCents: 500 });
-      pushEvent({ occurredAt: start + 10 * MINUTE, appId: "slop", city: "nyc", stage: "link_click", actorKey: actor, channel, campaignId, desireLane: "soulmate_dating", ageBand: "18+" });
-      pushEvent({ occurredAt: start + 11 * MINUTE, appId: "slop", city: "nyc", stage: "site_visit", actorKey: actor, channel, campaignId, desireLane: "soulmate_dating", ageBand: "18+" });
+      pushEvent({ occurredAt: start, appId: "love", city: "nyc", stage: "outreach_sent", actorKey: actor, channel, campaignId, desireLane: "soulmate_dating", ageBand: "18+", spendCents: 500 });
+      pushEvent({ occurredAt: start + 10 * MINUTE, appId: "love", city: "nyc", stage: "link_click", actorKey: actor, channel, campaignId, desireLane: "soulmate_dating", ageBand: "18+" });
+      pushEvent({ occurredAt: start + 11 * MINUTE, appId: "love", city: "nyc", stage: "site_visit", actorKey: actor, channel, campaignId, desireLane: "soulmate_dating", ageBand: "18+" });
       if (i < 10) {
-        pushEvent({ occurredAt: start + 12 * MINUTE, appId: "slop", city: "nyc", stage: "cta_triggered", actorKey: actor, channel, campaignId, desireLane: "soulmate_dating", ageBand: "18+" });
-        pushEvent({ occurredAt: start + 20 * MINUTE, appId: "slop", city: "nyc", stage: "signup_verified", actorKey: actor, channel, campaignId, desireLane: "soulmate_dating", ageBand: "18+", isAdultVerified: true });
+        pushEvent({ occurredAt: start + 12 * MINUTE, appId: "love", city: "nyc", stage: "cta_triggered", actorKey: actor, channel, campaignId, desireLane: "soulmate_dating", ageBand: "18+" });
+        pushEvent({ occurredAt: start + 20 * MINUTE, appId: "love", city: "nyc", stage: "signup_verified", actorKey: actor, channel, campaignId, desireLane: "soulmate_dating", ageBand: "18+", isAdultVerified: true });
       }
       if (i < 8) {
-        pushEvent({ occurredAt: start + HOUR, appId: "slop", city: "nyc", stage: "onboarding_completed", actorKey: actor, channel, campaignId, desireLane: "soulmate_dating", ageBand: "18+" });
-        pushEvent({ occurredAt: start + DAY, appId: "slop", city: "nyc", stage: "first_proposal", actorKey: actor, channel, campaignId, desireLane: "soulmate_dating", ageBand: "18+" });
+        pushEvent({ occurredAt: start + HOUR, appId: "love", city: "nyc", stage: "onboarding_completed", actorKey: actor, channel, campaignId, desireLane: "soulmate_dating", ageBand: "18+" });
+        pushEvent({ occurredAt: start + DAY, appId: "love", city: "nyc", stage: "first_proposal", actorKey: actor, channel, campaignId, desireLane: "soulmate_dating", ageBand: "18+" });
       }
       if (i < 6) {
-        pushEvent({ occurredAt: start + 3 * DAY, appId: "slop", city: "nyc", stage: "first_irl_meeting", actorKey: actor, channel, campaignId, desireLane: "soulmate_dating", ageBand: "18+" });
-        pushEvent({ occurredAt: start + 31 * DAY, appId: "slop", city: "nyc", stage: "retained_d30", actorKey: actor, channel, campaignId, desireLane: "soulmate_dating", ageBand: "18+" });
+        pushEvent({ occurredAt: start + 3 * DAY, appId: "love", city: "nyc", stage: "first_irl_meeting", actorKey: actor, channel, campaignId, desireLane: "soulmate_dating", ageBand: "18+" });
+        pushEvent({ occurredAt: start + 31 * DAY, appId: "love", city: "nyc", stage: "retained_d30", actorKey: actor, channel, campaignId, desireLane: "soulmate_dating", ageBand: "18+" });
       }
     }
 
     for (let i = 0; i < 3; i++) {
       const actor = `teen_${i}`;
-      pushEvent({ occurredAt: start, appId: "friends", city: "nyc", stage: "site_visit", actorKey: actor, channel: "tiktok", campaignId: "cmp_tt", desireLane: "ideal_friends", ageBand: "13-17" });
-      pushEvent({ occurredAt: start + 5 * MINUTE, appId: "friends", city: "nyc", stage: "signup_verified", actorKey: actor, channel: "tiktok", campaignId: "cmp_tt", desireLane: "ideal_friends", ageBand: "13-17", isAdultVerified: false });
+      pushEvent({ occurredAt: start, appId: "friendship", city: "nyc", stage: "site_visit", actorKey: actor, channel: "tiktok", campaignId: "cmp_tt", desireLane: "ideal_friends", ageBand: "13-17" });
+      pushEvent({ occurredAt: start + 5 * MINUTE, appId: "friendship", city: "nyc", stage: "signup_verified", actorKey: actor, channel: "tiktok", campaignId: "cmp_tt", desireLane: "ideal_friends", ageBand: "13-17", isAdultVerified: false });
     }
 
-    pushEvent({ occurredAt: start, appId: "slop", city: "nyc", stage: "site_visit", actorKey: "multi_touch_1", channel: "tiktok", campaignId: "cmp_tt", desireLane: "soulmate_dating", ageBand: "18+" });
-    pushEvent({ occurredAt: start + HOUR, appId: "slop", city: "nyc", stage: "site_visit", actorKey: "multi_touch_1", channel: "qr_street", campaignId: "cmp_qr", desireLane: "soulmate_dating", ageBand: "18+" });
-    pushEvent({ occurredAt: start + 2 * HOUR, appId: "slop", city: "nyc", stage: "signup_verified", actorKey: "multi_touch_1", channel: "qr_street", campaignId: "cmp_qr", desireLane: "soulmate_dating", ageBand: "18+", isAdultVerified: true });
+    pushEvent({ occurredAt: start, appId: "love", city: "nyc", stage: "site_visit", actorKey: "multi_touch_1", channel: "tiktok", campaignId: "cmp_tt", desireLane: "soulmate_dating", ageBand: "18+" });
+    pushEvent({ occurredAt: start + HOUR, appId: "love", city: "nyc", stage: "site_visit", actorKey: "multi_touch_1", channel: "qr_street", campaignId: "cmp_qr", desireLane: "soulmate_dating", ageBand: "18+" });
+    pushEvent({ occurredAt: start + 2 * HOUR, appId: "love", city: "nyc", stage: "signup_verified", actorKey: "multi_touch_1", channel: "qr_street", campaignId: "cmp_qr", desireLane: "soulmate_dating", ageBand: "18+", isAdultVerified: true });
 
     engine.ingestEvents(events);
 
-    const funnel = engine.computeFunnel({ appId: "slop", city: "nyc" });
+    const funnel = engine.computeFunnel({ appId: "love", city: "nyc" });
     expect(funnel.steps).toHaveLength(FUNNEL_STAGES.length);
     expect(funnel.steps[0]?.count).toBe(12);
     expect(funnel.steps[4]?.count).toBe(11);
     expect(funnel.steps[7]?.count).toBe(6);
     expect(funnel.steps[1]?.medianTimeFromPrevMs).toBe(10 * MINUTE);
 
-    const smallTeenFunnel = engine.computeFunnel({ appId: "friends", ageBand: "13-17" });
+    const smallTeenFunnel = engine.computeFunnel({ appId: "friendship", ageBand: "13-17" });
     expect(smallTeenFunnel.steps[2]?.suppressed).toBe(true);
     expect(smallTeenFunnel.steps[2]?.count).toBe(0);
 
@@ -1210,9 +1210,9 @@ describe("Intent taxonomy and AnalyticsEngine", () => {
     const ttFirst = firstTouch.find(r => r.channel === "tiktok" && r.desireLane === "soulmate_dating")!;
     const qrLast = lastTouch.find(r => r.channel === "qr_street" && r.desireLane === "soulmate_dating")!;
     const ttLinear = linear.find(r => r.channel === "tiktok" && r.desireLane === "soulmate_dating")!;
-    const teenFriendsAttr = firstTouch.find(r => r.desireLane === "ideal_friends")!;
+    const teenFriendshipAttr = firstTouch.find(r => r.desireLane === "ideal_friends")!;
 
-    expect(teenFriendsAttr.verifiedAdultSignups).toBe(0);
+    expect(teenFriendshipAttr.verifiedAdultSignups).toBe(0);
     expect(ttFirst.verifiedAdultSignups).toBe(7);
     expect(qrLast.verifiedAdultSignups).toBe(5);
     expect(ttLinear.verifiedAdultSignups).toBe(6.5);
@@ -1223,7 +1223,7 @@ describe("Intent taxonomy and AnalyticsEngine", () => {
       const fastProposal = i < 7;
       members.push({
         memberKey: `m_${i}`,
-        appId: "slop",
+        appId: "love",
         city: "nyc",
         joinedAt: start,
         ageBand: "18+",
@@ -1238,7 +1238,7 @@ describe("Intent taxonomy and AnalyticsEngine", () => {
     }
     engine.ingestMembers(members);
 
-    const cohorts = engine.computeCohortMatrix({ appId: "slop" });
+    const cohorts = engine.computeCohortMatrix({ appId: "love" });
     expect(cohorts.rows).toHaveLength(1);
     expect(cohorts.rows[0]?.cohortSize).toBe(14);
     expect(cohorts.rows[0]?.retention[1]).toBe(1);
@@ -1251,13 +1251,13 @@ describe("Intent taxonomy and AnalyticsEngine", () => {
 
     expect(
       classifyChurnReason(
-        { memberKey: "x", appId: "slop", city: "nyc", joinedAt: start, ageBand: "18+", activeDays: [], optedOutAt: start + DAY },
+        { memberKey: "x", appId: "love", city: "nyc", joinedAt: start, ageBand: "18+", activeDays: [], optedOutAt: start + DAY },
         clock.now(),
       ),
     ).toBe("churn_explicit_stop");
     expect(
       classifyChurnReason(
-        { memberKey: "x2", appId: "slop", city: "nyc", joinedAt: start, ageBand: "18+", activeDays: [], onboardingComplete: true, reviewExpiredCount: 2 },
+        { memberKey: "x2", appId: "love", city: "nyc", joinedAt: start, ageBand: "18+", activeDays: [], onboardingComplete: true, reviewExpiredCount: 2 },
         clock.now(),
       ),
     ).toBe("churn_review_bottleneck");
@@ -1265,7 +1265,7 @@ describe("Intent taxonomy and AnalyticsEngine", () => {
     const outreachRows: OutreachTelemetryRecord[] = [
       {
         occurredAt: start,
-        appId: "slop",
+        appId: "love",
         city: "nyc",
         channel: "email",
         campaignId: "cmp_1",
@@ -1284,7 +1284,7 @@ describe("Intent taxonomy and AnalyticsEngine", () => {
       },
       {
         occurredAt: start,
-        appId: "slop",
+        appId: "love",
         city: "nyc",
         channel: "x_dm",
         campaignId: "cmp_1",
@@ -1303,7 +1303,7 @@ describe("Intent taxonomy and AnalyticsEngine", () => {
       },
     ];
     engine.ingestOutreach(outreachRows);
-    const heatmap = engine.computeOutreachHeatmap({ appId: "slop" });
+    const heatmap = engine.computeOutreachHeatmap({ appId: "love" });
     expect(heatmap.cells).toHaveLength(168);
     expect(heatmap.totalSent).toBe(200);
     const spammy = heatmap.templateLift.find(t => t.templateId === "tpl_spammy")!;
@@ -1353,10 +1353,10 @@ describe("Intent taxonomy and AnalyticsEngine", () => {
 
     const rollupEngine = new AnalyticsEngine({ clock });
     rollupEngine.ingestRollups([
-      { day: "2026-10-05", appId: "slop", city: "nyc", desireLane: "soulmate_dating", channel: "tiktok", campaignId: "cmp_tt", ageBand: "18+", stage: "site_visit", eventCount: 100, uniqueActors: 80, medianTtfvMs: 12000 },
-      { day: "2026-10-05", appId: "slop", city: "nyc", desireLane: "soulmate_dating", channel: "tiktok", campaignId: "cmp_tt", ageBand: "18+", stage: "signup_verified", eventCount: 20, uniqueActors: 20, medianTtfvMs: 60000 },
+      { day: "2026-10-05", appId: "love", city: "nyc", desireLane: "soulmate_dating", channel: "tiktok", campaignId: "cmp_tt", ageBand: "18+", stage: "site_visit", eventCount: 100, uniqueActors: 80, medianTtfvMs: 12000 },
+      { day: "2026-10-05", appId: "love", city: "nyc", desireLane: "soulmate_dating", channel: "tiktok", campaignId: "cmp_tt", ageBand: "18+", stage: "signup_verified", eventCount: 20, uniqueActors: 20, medianTtfvMs: 60000 },
     ]);
-    const rollupFunnel = rollupEngine.computeFunnel({ appId: "slop" });
+    const rollupFunnel = rollupEngine.computeFunnel({ appId: "love" });
     expect(rollupFunnel.steps[2]?.count).toBe(80);
     expect(rollupFunnel.steps[4]?.count).toBe(20);
   });
@@ -1369,12 +1369,12 @@ describe("Intent taxonomy and AnalyticsEngine", () => {
     const events: FunnelEvent[] = [];
     let eid = 0;
     const pushEvent = (e: Omit<FunnelEvent, "eventId">) => events.push({ eventId: `ev_${++eid}`, ...e });
-    pushEvent({ occurredAt: start, appId: "slop", city: "nyc", stage: "outreach_sent", actorKey: "pipe_actor", channel: "email", campaignId: "cmp|pipe", desireLane: "soulmate_dating", ageBand: "18+", spendCents: 700 });
-    pushEvent({ occurredAt: start + 10 * MINUTE, appId: "slop", city: "nyc", stage: "site_visit", actorKey: "pipe_actor", channel: "email", campaignId: "cmp|pipe", desireLane: "soulmate_dating", ageBand: "18+" });
-    pushEvent({ occurredAt: start + 20 * MINUTE, appId: "slop", city: "nyc", stage: "signup_verified", actorKey: "pipe_actor", channel: "email", campaignId: "cmp|pipe", desireLane: "soulmate_dating", ageBand: "18+", isAdultVerified: true });
+    pushEvent({ occurredAt: start, appId: "love", city: "nyc", stage: "outreach_sent", actorKey: "pipe_actor", channel: "email", campaignId: "cmp|pipe", desireLane: "soulmate_dating", ageBand: "18+", spendCents: 700 });
+    pushEvent({ occurredAt: start + 10 * MINUTE, appId: "love", city: "nyc", stage: "site_visit", actorKey: "pipe_actor", channel: "email", campaignId: "cmp|pipe", desireLane: "soulmate_dating", ageBand: "18+" });
+    pushEvent({ occurredAt: start + 20 * MINUTE, appId: "love", city: "nyc", stage: "signup_verified", actorKey: "pipe_actor", channel: "email", campaignId: "cmp|pipe", desireLane: "soulmate_dating", ageBand: "18+", isAdultVerified: true });
     engine.ingestEvents(events);
 
-    const rows = engine.computeAttribution({ appId: "slop" }, "last_touch");
+    const rows = engine.computeAttribution({ appId: "love" }, "last_touch");
     expect(rows).toHaveLength(1);
     expect(rows[0]?.channel).toBe("email");
     expect(rows[0]?.campaignId).toBe("cmp|pipe");
@@ -1395,13 +1395,13 @@ describe("funnel drop-off reasons", () => {
     const start = Date.UTC(2026, 10, 1);
     const clock = new SimClock(start + 30 * DAY);
     const engine = new AnalyticsEngine({ clock });
-    const base = { appId: "slop" as const, city: "nyc" as const, ageBand: "18+" as const, onboardingComplete: true };
+    const base = { appId: "love" as const, city: "nyc" as const, ageBand: "18+" as const, onboardingComplete: true };
     engine.ingestMembers([
       { ...base, memberKey: "retained", joinedAt: start, activeDays: [1, 7, 14], firstProposalAt: start + DAY, firstMeetingAt: start + 2 * DAY, firstMeetingEnjoyment: 5 },
       { ...base, memberKey: "new", joinedAt: start + 30 * DAY, activeDays: [0] },
       { ...base, memberKey: "stopped", joinedAt: start, activeDays: [1], optedOutAt: start + 3 * DAY },
     ]);
-    const funnel = engine.computeFunnel({ appId: "slop" });
+    const funnel = engine.computeFunnel({ appId: "love" });
     expect(funnel.dropOffReasons).toEqual([
       { reason: "churn_explicit_stop", count: 1, share: 1, suppressed: false },
     ]);
@@ -1421,7 +1421,7 @@ describe("trajectory trace across flush chunks", () => {
       maxBatchSpans: 50,
     });
     const span = (spanId: string, startedAt: number): TrajectorySpan => ({
-      schemaVersion: 1, traceId: "trace-retry", spanId, app: "slop", city: "nyc", kind: "llm",
+      schemaVersion: 1, traceId: "trace-retry", spanId, app: "love", city: "nyc", kind: "llm",
       name: "llm.chat", startedAt, durationMs: 100, status: "ok",
       metrics: { model: "m", inputTokens: 10, outputTokens: 5, costMicros: 7 },
     });
@@ -1429,9 +1429,9 @@ describe("trajectory trace across flush chunks", () => {
     await writer.flush();
     writer.record(span("attempt-2", clock.now() + 60_000));
     await writer.flush();
-    const spans = await writer.readTrace("slop", "trace-retry");
+    const spans = await writer.readTrace("love", "trace-retry");
     expect(spans.map(s => s.spanId)).toEqual(["attempt-1", "attempt-2"]);
-    const manifest = await manifestStore.getByTraceId("slop", "trace-retry");
+    const manifest = await manifestStore.getByTraceId("love", "trace-retry");
     expect(manifest?.spanCount).toBe(2);
     expect(manifest?.inputTokens).toBe(20);
     expect(manifest?.startedAt).toBe(clock.now());
@@ -1450,16 +1450,16 @@ describe("trajectory trace across flush chunks", () => {
     });
     for (let i = 0; i < 1001; i++) {
       writer.record({
-        schemaVersion: 1, traceId: "trace-many-chunks", spanId: `chunk-${i}`, app: "slop", city: "nyc",
+        schemaVersion: 1, traceId: "trace-many-chunks", spanId: `chunk-${i}`, app: "love", city: "nyc",
         kind: "llm", name: "llm.chat", startedAt: clock.now() + i, durationMs: 1, status: "ok",
         metrics: { model: "m", inputTokens: 1, outputTokens: 1, costMicros: 1 },
       });
       await writer.flush();
     }
-    const spans = await writer.readTrace("slop", "trace-many-chunks");
+    const spans = await writer.readTrace("love", "trace-many-chunks");
     expect(spans).toHaveLength(1001);
     expect(spans[0]?.spanId).toBe("chunk-0");
-    const manifest = await manifestStore.getByTraceId("slop", "trace-many-chunks");
+    const manifest = await manifestStore.getByTraceId("love", "trace-many-chunks");
     expect(manifest?.spanCount).toBe(1001);
   });
 });
@@ -1505,7 +1505,7 @@ describe.skipIf(!pgEnabled)("PgTrajectoryManifestStore real PostgreSQL upsert co
 
     const initialRow: TrajectoryManifestRow = {
       traceId: "trace-pg-upsert-1",
-      appId: "slop",
+      appId: "love",
       city: "nyc",
       kind: "llm",
       entityType: "member",
@@ -1520,7 +1520,7 @@ describe.skipIf(!pgEnabled)("PgTrajectoryManifestStore real PostgreSQL upsert co
       durationMs: 120,
       flags: [],
       storageDriver: "r2",
-      objectKey: "trajectories/raw/app=slop/dt=2026-12-07/hr=15/pg-1.ndjson.zst",
+      objectKey: "trajectories/raw/app=love/dt=2026-12-07/hr=15/pg-1.ndjson.zst",
       byteOffset: 0,
       byteLength: 256,
       startedAt: Date.UTC(2026, 11, 7, 15, 0, 0),
@@ -1545,7 +1545,7 @@ describe.skipIf(!pgEnabled)("PgTrajectoryManifestStore real PostgreSQL upsert co
     await pgStore.insertBatch([initialRow]);
     await pgStore.insertBatch([conflictedRow]);
 
-    const afterUpdate = await pgStore.getByTraceId("slop", "trace-pg-upsert-1");
+    const afterUpdate = await pgStore.getByTraceId("love", "trace-pg-upsert-1");
     expect(afterUpdate).toEqual(conflictedRow);
 
     const redactedRow: TrajectoryManifestRow = {
@@ -1555,15 +1555,15 @@ describe.skipIf(!pgEnabled)("PgTrajectoryManifestStore real PostgreSQL upsert co
       model: "model-redacted",
     };
     await pgStore.insertBatch([redactedRow]);
-    const afterRedact = await pgStore.getByTraceId("slop", "trace-pg-upsert-1");
+    const afterRedact = await pgStore.getByTraceId("love", "trace-pg-upsert-1");
     expect(afterRedact).toEqual(redactedRow);
 
     await pgStore.insertBatch([{ ...conflictedRow, traceId: "trace-pg-clear-1" }]);
     await pgStore.clearPerson("   ");
-    expect((await pgStore.getByTraceId("slop", "trace-pg-clear-1"))?.personId).toBe(personB);
+    expect((await pgStore.getByTraceId("love", "trace-pg-clear-1"))?.personId).toBe(personB);
 
     await pgStore.clearPerson(`  ${personB.toUpperCase()}  `);
-    const afterClear = await pgStore.getByTraceId("slop", "trace-pg-clear-1");
+    const afterClear = await pgStore.getByTraceId("love", "trace-pg-clear-1");
     expect(afterClear?.personId).toBeNull();
     expect(afterClear?.model).toBe("model-b");
     expect(afterClear?.kind).toBe("review_judge");

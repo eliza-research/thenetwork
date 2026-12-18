@@ -14,6 +14,7 @@
 //    change: a number on hold or a banned person or number never moves, a number that already belongs
 //    to someone is refused, the consent history and the age floor move with the person, and the old
 //    number's sessions end. The phone_changes row (keyed hashes only) is the audit record.
+import { publicAppId } from "../../core/src/types.ts";
 import { randomUUID } from "node:crypto";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { resolveCity } from "../../core/src/cities.ts";
@@ -549,14 +550,14 @@ export async function updateMemberDomains(input: UpdateMemberDomainsInput): Prom
   }
   let updatedWorkModes: MemberWorkModes | undefined;
   if (input.workModes && Object.keys(input.workModes).length > 0) {
-    const allowed = canEnableDomain(toMemberDomain("business"), age ?? 0, banned, held);
+    const allowed = canEnableDomain(toMemberDomain("career"), age ?? 0, banned, held);
     if (!allowed) {
       const reason: DomainBlockReason = banned
         ? "banned"
         : held
           ? "held"
           : (age === undefined || age < MIN_MEMBER_AGE ? "under_13" : "minor_restricted");
-      if (!blocked.some(b => b.domain === "business")) blocked.push({ domain: "business", reason });
+      if (!blocked.some(b => b.domain === "career")) blocked.push({ domain: "career", reason });
     } else {
       const saved = await store.setWorkModes({ personId, modes: input.workModes, at });
       updatedWorkModes = {
@@ -607,7 +608,7 @@ export class Accounts {
 
   /** Private connector receipt key. Keep the approved profile text out of OAuth storage. */
   profileSubmissionFingerprint(app: AppId, grantId: string, profile: string): string {
-    return keyedHash(this.opts.hashKey, JSON.stringify(["mcp-profile-submission/v1", app, grantId, profile]));
+    return keyedHash(this.opts.hashKey, JSON.stringify(["mcp-profile-submission/v1", publicAppId(app), grantId, profile]));
   }
 
   /** The person for a verified phone, if any (never created here). A number on hold has no person until staff decide. */
@@ -1045,7 +1046,7 @@ export class Accounts {
     if (age < MIN_MEMBER_AGE) {
       await this.store.disableMemberDomains(personId, DOMAIN_IDS, "age_lowered", at);
     } else if (age < adultAge) {
-      await this.store.disableMemberDomains(personId, ["dating", "business"], "age_lowered", at);
+      await this.store.disableMemberDomains(personId, ["love", "career"], "age_lowered", at);
     }
     if (age < adultAge) {
       if (this.sql) {
@@ -1160,7 +1161,7 @@ export class Accounts {
     const availableDomains = availableDomainsForAge(age);
     const rows = await this.store.listMemberDomains(personId);
     const enabledDomains = rows.filter(r => r.enabled && availableDomains.includes(r.domain)).map(r => r.domain);
-    const storedWorkModes = availableDomains.includes("business") ? await this.getWorkModes(personId) : undefined;
+    const storedWorkModes = availableDomains.includes("career") ? await this.getWorkModes(personId) : undefined;
     return {
       enabledDomains,
       availableDomains,

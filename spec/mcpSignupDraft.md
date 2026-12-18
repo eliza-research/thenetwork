@@ -12,7 +12,7 @@ Expose drafts in The Network, slop.date, peon.biz and friends.help. An optional 
 
 ```quint
 pure def signupDraftAppEnabled(appId: str): bool =
-  appId == "ntwrk" or appId == "slop" or appId == "peon" or appId == "friends"
+  appId == "ntwrk" or appId == "love" or appId == "career" or appId == "friendship"
 
 pure def signupDraftRequestAllowed(appId: str, appProvided: bool, matchesHost: bool): bool =
   signupDraftAppEnabled(appId) and (not(appProvided) or matchesHost)

@@ -10,7 +10,7 @@ test("an ask-primed persona does not treat a peer's expired want as a shared wan
     seed: 1, days: 6, expectations: [],
     personas: ["requester", "peer"].map((ref, i) => ({
       ref, name: i ? "Kofi Abara" : "Ines Moreau", city: "sf", age: 30, homeArea: "Noe Valley", archetype: "regular",
-      interests: i ? ["chess"] : ["film"], skills: [], desires: ["new_friends"],
+      interests: i ? ["chess"] : ["film"], skills: [], desires: ["new_friendship"],
       capacity: 0.95, socialEnergy: 0.8, preferredGroupSize: 2, flakiness: 0,
       responsiveness: { latencyMedianMin: 20, latencySigma: 0, ignoreProb: 0 }, join: { day: 0, hour: 9 },
     })),

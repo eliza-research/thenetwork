@@ -2,31 +2,31 @@
 // lists a wanted value as a seek. A both member wants any stated role; an
 // either member wants any stated idea and any stated risk profile; a
 // bootstrapped member wants bootstrapped or either, and a venture-scale member
-// wants venture scale or either. The peon.biz Cofounder lane builds its seeks
-// in packs/business/cofounder.ts and must list the same wanted values as the
+// wants venture scale or either. The career Cofounder lane builds its seeks
+// in packs/career/cofounder.ts and must list the same wanted values as the
 // network copy (packs/network/cofounderFacts.ts).
 import { describe, expect, it } from "vitest";
 import { DAY, type Facet, type Intent, type Member, type MemberId } from "@thenetwork/core";
 import { cofounderIntentDetails, cofounderIntentObjective } from "../../core/src/generated/cofounderIntent.ts";
 import { resolveConfig } from "../src/config.ts";
 import { localEmbed } from "../src/embed.ts";
-import { PEON_ENGINE_CONFIG, peonPack } from "../src/packs/business/index.ts";
-import { peonCofounderTags } from "../src/packs/business/cofounder.ts";
+import { CAREER_ENGINE_CONFIG, careerPack } from "../src/packs/career/index.ts";
+import { careerCofounderTags } from "../src/packs/career/cofounder.ts";
 import type { EngineInput } from "../src/types.ts";
 import { World } from "../src/world.ts";
 
 const NOW = Date.UTC(2026, 10, 18, 16, 0, 0);
 
 const member = (id: MemberId): Member => ({
-  id, name: id, age: 29, joinedAt: NOW - 14 * DAY, state: "normal", homeCity: "nyc", unansweredProactive: 0, apps: ["peon"],
+  id, name: id, age: 29, joinedAt: NOW - 14 * DAY, state: "normal", homeCity: "nyc", unansweredProactive: 0, apps: ["career"],
   prefs: { categoriesOptIn: ["professional"], romanceOptIn: false, formats: ["one_to_one"], quietHours: [22, 8], maxTravelMinutes: 45, onlyWhenAsked: false },
 });
 const facet = (id: MemberId, tags: string[]): Facet => ({
-  id: `f-${id}`, memberId: id, app: "peon", kind: "skill", value: "cofounder", tags,
+  id: `f-${id}`, memberId: id, app: "career", kind: "skill", value: "cofounder", tags,
   scope: "matchable", provenance: "said", confidence: 1, confirmedByMember: true,
 });
 const intent = (id: MemberId): Intent => ({
-  id: `i-${id}`, memberId: id, app: "peon", category: "professional", objective: cofounderIntentObjective,
+  id: `i-${id}`, memberId: id, app: "career", category: "professional", objective: cofounderIntentObjective,
   details: cofounderIntentDetails, status: "active", createdAt: NOW - DAY, horizonDays: 60,
 });
 
@@ -35,11 +35,11 @@ function seeksOf(tags: string[]): string[] {
     now: NOW, members: [member("a")], facets: [facet("a", tags)], intents: [intent("a")],
     presence: [], edges: [], recentProposals: [], events: [],
   };
-  const w = new World(input, resolveConfig(PEON_ENGINE_CONFIG), localEmbed, peonPack);
-  return peonCofounderTags(w, "a").seeks.filter(t => t.startsWith("cofounder_"));
+  const w = new World(input, resolveConfig(CAREER_ENGINE_CONFIG), localEmbed, careerPack);
+  return careerCofounderTags(w, "a").seeks.filter(t => t.startsWith("cofounder_"));
 }
 
-describe("peon cofounder seeks list every wanted value", () => {
+describe("career cofounder seeks list every wanted value", () => {
   it("a both member with a rated role seeks every stated role", () => {
     expect(seeksOf(["cofounder:role:both", "cofounder:prefer:role"])).toEqual([
       "cofounder_role:technical", "cofounder_role:business", "cofounder_role:product_design", "cofounder_role:gtm_ops",

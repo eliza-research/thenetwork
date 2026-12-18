@@ -479,7 +479,7 @@ export class PgPeopleStore implements PeopleStore {
       }
       for (const domain of list) {
         const fallback = byDomain.get(domain);
-        const originBrand: AppId = fallback?.app ?? (domain === "dating" ? "slop" : domain === "business" ? "peon" : "friends");
+        const originBrand: AppId = fallback?.app ?? (domain === "love" ? "love" : domain === "career" ? "career" : "friendship");
         await tx`insert into platform.member_domains
             (person_id, domain, enabled, origin_brand, source, enabled_at, disabled_at, updated_at)
           values (${personId}::uuid, ${domain}, false, ${originBrand}, ${source}, ${ts(fallback?.joinedAt ?? at)}, ${ts(at)}, ${ts(at)})
@@ -1033,13 +1033,13 @@ export class PgPeopleStore implements PeopleStore {
              or (${personId}::text is not null and person_id = ${personId})
         `;
       }
-      // Scrub external prospects & sourcing tickets under slop RLS scope (restoring previous session config).
+      // Scrub external prospects & sourcing tickets under love RLS scope (restoring previous session config).
       if (hash || memberIds.length) {
         const [prevScope] = await tx<{ cur_app: string | null; app_id: string | null }[]>`
           select current_setting('app.current_app', true) as cur_app,
                  current_setting('app.app_id', true) as app_id
         `;
-        await tx`select set_config('app.current_app', 'slop', true), set_config('app.app_id', 'slop', true)`;
+        await tx`select set_config('app.current_app', 'love', true), set_config('app.app_id', 'love', true)`;
         try {
           const matchingProspects = await tx<{ id: string; city: string; dedupe_hash: string; phone_hash: string | null }[]>`
             select id, city, dedupe_hash, phone_hash

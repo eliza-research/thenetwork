@@ -56,7 +56,7 @@ export interface EnvInfo {
   realOnly?: boolean;
   /** Real mode: the Network service that takes staff actions (its URL). */
   service?: string;
-  /** The app this view shows (ntwrk, slop, peon, friends). */
+  /** The app this view shows (ntwrk, love, career, friendship). */
   app?: string;
   /** Proactive matching cannot run for this app yet (its engine pack has not shipped). */
   matchingLocked?: boolean;
@@ -99,7 +99,7 @@ export interface ObsMember {
   calendar?: boolean;
   /** Said WEEKLY: gets "What's your week like?" on Sundays (never members aged 13-17). */
   weekly?: boolean;
-  /** Active network domains for this member (dating, friendship, business). */
+  /** Active network domains for this member (love, friendship, career). */
   domains?: DomainId[];
   /** Source app partition when merged into the unified view. */
   sourceApp?: AppId;
@@ -168,7 +168,7 @@ export interface ObsOpportunity {
   times?: Record<MemberId, { offered: TimeChoice[]; picked?: string[] }>;
   /** The booked plan (the reveal with an opt-out): booked when everyone said yes; silence is a yes. */
   booked?: BookedPlan;
-  /** Network domain this opportunity belongs to (dating, friendship, business). */
+  /** Network domain this opportunity belongs to (love, friendship, career). */
   domain?: DomainId;
   /** Source app partition when merged into the unified view. */
   sourceApp?: AppId;
@@ -493,7 +493,7 @@ export interface MemberTimeline {
  */
 export type StaffRole = "admin" | "reviewer" | "safety" | "analyst" | "engineer" | "cross_app_safety";
 export const STAFF_ROLES: readonly StaffRole[] = ["admin", "reviewer", "safety", "analyst", "engineer", "cross_app_safety"];
-/** One role for one app ("ntwrk", "slop", ...) or for every app ("*"). */
+/** One role for one app ("ntwrk", "love", ...) or for every app ("*"). */
 export interface RoleGrant { role: StaffRole; app: string }
 export interface StaffUser {
   /** An email (SSO), or "token:<role>#<hash prefix>" for a static token (the token itself is never shown). */
@@ -515,7 +515,7 @@ export interface AuditEntry {
   roles: StaffRole[];
   /** read_member, read_timeline, read_member_app, read_photos, read_opportunity, reveal, reveal_revoke, review, safety_*, config, control, search, lab_run, read_audit, mode, read_person, open_person_app. */
   action: string;
-  targetType?: "member" | "opportunity" | "case" | "config" | "run" | "search" | "mode" | "person" | "report" | "analytics" | "trajectory" | "mock" | "corporation";
+  targetType?: "member" | "opportunity" | "case" | "config" | "run" | "search" | "mode" | "person" | "report" | "analytics" | "trajectory" | "mock";
   /** The app the request was about (network.staff_audit.app_id). Absent: no app (a mode switch). */
   app?: string;
   targetId?: string;
@@ -749,8 +749,8 @@ export interface ControlResult {
 }
 
 // ---------------------------------------------------------------- domain Member 360 (admin-console 3.3.1)
-/** Dating preferences as staff see them after a reveal. Never a score or rating of the member. */
-export interface DatingPrefs {
+/** Love preferences as staff see them after a reveal. Never a score or rating of the member. */
+export interface LovePrefs {
   is?: string; seeks: string[]; ageRange?: [number, number];
   scope?: string; maxMiles?: number; goal?: string;
   values: Record<string, string>; dealbreakers: string[]; activities: string[]; free: string[];
@@ -759,34 +759,31 @@ export interface DatingPrefs {
   /** Safety cues the agent noticed (safety:<cue>). */
   safety: string[];
 }
-export type SlopPrefs = DatingPrefs;
-export interface DatingProfile360 {
-  app: "slop" | "ntwrk";
+export interface LoveProfile360 {
+  app: "love" | "ntwrk";
   /** Treated as an adult: a valid age of 18 or more, not flagged under 18 by the Network. */
   adult: boolean;
   /** Age verified (verify:age:pass). Photos need adult and verified. */
   ageVerified: boolean;
-  /** Dating preferences are hidden until a safety or admin reveal for this member (audited). */
-  prefs: { hidden: true; count: number } | { hidden: false; prefs: DatingPrefs };
+  /** Love preferences are hidden until a safety or admin reveal for this member (audited). */
+  prefs: { hidden: true; count: number } | { hidden: false; prefs: LovePrefs };
   /** Who may see photos: never for members under 18; admin or safety with a typed reason for verified adults. */
   photos: "never_minor" | "needs_verification" | "reason_required";
 }
-export type SlopProfile360 = DatingProfile360;
-export interface BusinessProfile360 {
-  app: "peon" | "ntwrk";
+export interface CareerProfile360 {
+  app: "career" | "ntwrk";
   entity: "candidate" | "job" | "unknown";
   /** Job seats: the role (title, family, seniority, pay range, work mode, market, openings, employer verified). Candidates: the families and modes they want. */
   roles: { title?: string; family?: string; seniority?: number; pay?: string; mode?: string; market?: string; openings?: number; verified?: boolean }[];
   /** Introductions (applications): one row per opportunity the member is in. */
   applications: { opportunityId: string; state: string; status?: string; at: number }[];
 }
-export type PeonProfile360 = BusinessProfile360;
 export interface UnifiedProfile360 {
   app: "ntwrk";
-  dating?: DatingProfile360;
-  business?: BusinessProfile360;
+  love?: LoveProfile360;
+  career?: CareerProfile360;
 }
-export type AppProfile360 = DatingProfile360 | BusinessProfile360 | UnifiedProfile360 | { app: string; none: true };
+export type AppProfile360 = LoveProfile360 | CareerProfile360 | UnifiedProfile360 | { app: string; none: true };
 export interface MemberPhoto { id: string; url: string; expiresAt?: number }
 
 // ---------------------------------------------------------------- four apps (platform plan section 5)
@@ -816,13 +813,13 @@ export interface PersonSummary {
   memberships: { app: string; state: string; joinedAt?: number; leftAt?: number; review?: string; hold: boolean }[];
   /**
    * A hold on any app holds the person everywhere (plan 2.4 rule 5); here with the app that set it. A
-   * hold from a private app (slop) shows as app "*" and level "restricted" only (PRD 40.3).
+   * hold from a private app (love) shows as app "*" and level "restricted" only (PRD 40.3).
    */
   holds: { app: string; level: "hold" | "restricted" | "recycled_number" }[];
   /** Blocks; the origin app of a block made in a private app shows as "*". */
   blocks: { made: { person: string; originApp: string; at: number }[]; received: { person: string; originApp: string; at: number }[] };
   /**
-   * Apps left out of `memberships` whatever the person's state (dating): open their panel with a typed
+   * Apps left out of `memberships` whatever the person's state (love): open their panel with a typed
    * reason to learn whether there is a membership. The same list for every person, so it reveals nothing.
    */
   privateApps: string[];
@@ -867,7 +864,7 @@ export interface ObsVenue {
   yelpRating?: number;
   yelpReviewCount?: number;
   groupScore: number;
-  dateScore: number;
+  loveScore: number;
   visitCount: number;
   overallLikes: number;
   overallDislikes: number;

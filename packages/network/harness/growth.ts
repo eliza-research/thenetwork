@@ -1,5 +1,5 @@
 // Growth in the simulated world: when a member invites a friend, create that friend as a persona.
-// Friends resemble their inviter (same or nearby neighborhood, a couple of shared interests,
+// Friendship resemble their inviter (same or nearby neighborhood, a couple of shared interests,
 // a known friendship) and are newcomers the Network knows little about (minimal/light profiles).
 // Not every invitee joins, and a small share are bad actors, so vouch accountability is exercised.
 import { DAY, HOUR, canBeMatched } from "@thenetwork/core";
@@ -36,7 +36,7 @@ export function friendFactory(o: FriendFactoryOptions = {}) {
     const home = neighborhood(inviter.routine.homeArea);
     const near = NEIGHBORHOODS.filter(n => travelMinutes(home, n) <= 30);
     p.routine.homeArea = r.bool(0.6) ? home.name : r.pick(near.length ? near : NEIGHBORHOODS).name;
-    // Friends share a couple of interests.
+    // Friendship share a couple of interests.
     for (const t of r.shuffle([...inviter.hidden.interests]).slice(0, 2)) {
       if (!p.hidden.interests.includes(t)) p.hidden.interests.push(t);
       if (!p.public.statedInterests.includes(t)) p.public.statedInterests.push(t);

@@ -58,10 +58,10 @@ needs approval. Link the specific story or rule when you propose a change.
   the compiled harness. Each tool runs in its own process group, and a check
   that stops also stops each tool that it started. See the
   [check stages and cache rules](SPEC.md#stages-of-pnpm-check).
-- For work on the generator, follow the [Vibestack contributor guide](tools/vibestack/CONTRIBUTING.md#changing-the-tools)
+- For work on the generator, follow the [Vibestack contributor guide](https://github.com/eliza-research/thenetwork/blob/b9990672adc34f3b512d74ccf5d123976edfce02/tools/vibestack/CONTRIBUTING.md#changing-the-tools)
   and add a fixture for each new class of error it detects.
 - For a Vibestack browser property, cite the rule and run it on a locally
-  served fixture. Keep a failed trace for replay. The vendored toolchain's
+  served fixture. Keep a failed trace for replay. The pinned toolchain's
   self-test checks its own examples. [Browser checks](SPEC.md#exploring-the-page)
 
 ## 3. What is accepted and what is not
@@ -75,7 +75,7 @@ needs approval. Link the specific story or rule when you propose a change.
 | **Measured quality improvement (hill-climbing)** | A score from section 10 goes up, and no safety gate gets worse (section 7.3). |
 | **Validation of simulations and core algorithms** | Proof that a simulation, a gate, the oracle (the simulator's hidden answer key) or a judge measures the wrong thing, and the fix. |
 | **Security** | A reproduced weakness and its fix, with a security-suite case that fails before the fix. |
-| **Tests that prove real behavior** | A sim gate, a scenario, a corpus row in `evals/`, or an integration or e2e case that fails before the fix and passes after it. |
+| **Tests that prove real behavior** | A sim gate, a scenario, a corpus row in `packages/sim/evals/`, or an integration or e2e case that fails before the fix and passes after it. |
 | **A missing MVP capability** | Link the in-scope product story and the rule the code must implement. |
 
 ### 3.2 Not accepted
@@ -86,7 +86,7 @@ Slop.cash deducts Points.
 - UI, visual, style or copy changes (section 9).
 - Refactors for preference, renames, file moves and comment edits with no bug and no measured result.
 - Speculative features, and new features without approved updates to the product specification.
-- Busywork tests: unit tests, smoke tests, coverage-only tests, tests that repeat the implementation. See [docs/tests-policy.md](docs/tests-policy.md).
+- Busywork tests: unit tests, smoke tests, coverage-only tests, tests that repeat the implementation. See [the validation layer](#6-the-validation-layer).
 - Proof that uses only mocked LLM output.
 - Defensive code for impossible conditions or highly unlikely paths without
   a reachable reproduction and an observed user or operational impact.
@@ -129,7 +129,7 @@ Put your values in `.env` only. `.env` is in `.gitignore`. [.env.example](.env.e
 | `LLM_MAX_RETRIES` | Retries per LLM call. Default 4. | Optional | |
 | `LLM_DEADLINE_MS` | Limit for one call with all its retries. Default 3 times the timeout. 0 turns it off. | Optional | |
 | `CLOUDFLARE_AI_TOKEN` | Cloudflare Workers AI token for Clef: the slop.date photo rater and the relay scam classifier. | `pnpm run relay-eval --live`, `pnpm run clef features --live`, live photo rating | Cloudflare dashboard, API token with Workers AI permission |
-| `CLOUDFLARE_ACCOUNT_ID` | The Cloudflare account of the Workers AI token. `scripts/wrangler.sh` also needs it. | With `CLOUDFLARE_AI_TOKEN` | Cloudflare dashboard |
+| `CLOUDFLARE_ACCOUNT_ID` | The Cloudflare account of the Workers AI token. `packages/deploy/wrangler.sh` also needs it. | With `CLOUDFLARE_AI_TOKEN` | Cloudflare dashboard |
 | `CLEF_MODEL` | Photo rater model: `clef` (default) or `clef-flash`. | Optional | |
 | `RELAY_CLEF_MODEL` | Relay classifier model: `clef-flash` (default) or `clef`. | Optional | |
 | `CLEF_WEIGHTS_PATH` | A fitted Clef weights file. Unset uses the placeholder weights. A file with no version and provenance is refused, and the backend does not start. | Optional | `pnpm run clef fit` output |
@@ -150,8 +150,8 @@ Put your values in `.env` only. `.env` is in `.gitignore`. [.env.example](.env.e
 ### 5.2 Variables you must not set locally
 
 - **Live sends.** `NETWORK_CHANNEL` alone makes sends real, for every app (owner decision 2026-11-22). Without it every send is dry-run. Real texts go to real people. Only the founder approves live sends.
-- **Deploys.** `NTWRK_ALLOW_DEPLOY`. `scripts/wrangler.sh` refuses a deploy without it. Only the founder approves deploys.
-- **Production secrets and operations.** `BLOOIO_API_KEY`, `BLOOIO_WEBHOOK_SECRET`, `TWILIO_*`, `TURNSTILE_*`, `PLATFORM_HASH_KEY`, `LEAK_LABEL_KEY`, `PLATFORM_PROXY_SECRET`, `PLATFORM_SESSION_SECRET`, `SERVICE_TURN_SECRET`, `MIGRATION_DATABASE_URL`, `R2_*`, `ALERT_*`, `OPS_*`, `COST_*`, `BACKUP_*`, `OBSERVATORY_CF_ACCESS_*` and the other names in [docs/deploy.md](docs/deploy.md) sections 2.3, 7 and 8. The dev scripts make safe local values where they need one.
+- **Deploys.** `NTWRK_ALLOW_DEPLOY`. `packages/deploy/wrangler.sh` refuses a deploy without it. Only the founder approves deploys.
+- **Production secrets and operations.** `BLOOIO_API_KEY`, `BLOOIO_WEBHOOK_SECRET`, `TWILIO_*`, `TURNSTILE_*`, `PLATFORM_HASH_KEY`, `LEAK_LABEL_KEY`, `PLATFORM_PROXY_SECRET`, `PLATFORM_SESSION_SECRET`, `SERVICE_TURN_SECRET`, `MIGRATION_DATABASE_URL`, `R2_*`, `ALERT_*`, `OPS_*`, `COST_*`, `BACKUP_*`, `OBSERVATORY_CF_ACCESS_*` and all other production-only variables. The dev scripts make safe local values where they need one.
 
 ## 6. The validation layer
 
@@ -161,31 +161,29 @@ checks, and open proof obligations. Verify that the running application
 meets the top-level stories and models.
 
 The suite includes formal checks, browser exploration, simulations,
-integration tests, and end-to-end tests. Follow the
-[test policy](docs/tests-policy.md). Do not add unit or smoke tests.
+integration tests, and end-to-end tests. Do not add unit or smoke tests.
 
 | Command | What it does | Needs |
 |---|---|---|
 | `pnpm run check` | Run the Vibestack checks, including Quint simulations, TypeScript comparison, and Dafny proofs. | [Vibestack toolchain](README.md#quick-start) |
 | `pnpm run quint:check` | Check the whole-flow Quint models, traces, safety, and reachability. | [Quint toolchain](spec/models/README.md#run-the-models) |
 | `pnpm run spec:check-generated` | Verify the checked-in TypeScript and VibeLang outputs against their sources. | Vibestack toolchain |
-| `pnpm run spec:explore` | Run Bombadil on the Peon signup flow. | [Chromium and the local platform](SPEC.md#exploring-the-page) |
-| `pnpm run spec:emulate <audit\|status\|capture\|verify>` | Audit, check status, capture, and verify stateful external-service emulators (`emulators/manifest.json`). | |
+| `pnpm run spec:explore` | Run Bombadil on the Career signup flow. | [Chromium and the local platform](SPEC.md#exploring-the-page) |
+| `pnpm run spec:emulate <audit\|status\|capture\|verify>` | Audit, check status, capture, and verify stateful external-service emulators (`packages/mock-services/emulators/manifest.json`). | |
 | `pnpm run spec:qa <plan\|run\|record\|status\|clean>` | Run change-scoped, cached story-driven QA keyed to `spec/**/*.md` stories. | Dev Postgres |
-| `pnpm run sim` | Every default simulation block on pinned seeds: `evals`, `onboard`, `network`, `matching`, `slop`, `relay`, `peon`, `peon-seats`, `exchange`, `fallback`, `friends`, `meetup`, `clef`, `five-city`, `safety`, `ops`, `pipeline`, `pipeline-slop`, `audit`, `journeys`, and `full-app`. Exits 1 when a blocking gate fails. Offline. No LLM. | Dev Postgres for `safety`, `ops`, `pipeline`, `pipeline-slop`, `audit`, and `full-app` (they skip without it) |
+| `pnpm run sim` | Every default simulation block on pinned seeds: `evals`, `onboard`, `network`, `matching`, `love`, `relay`, `career`, `career-seats`, `exchange`, `fallback`, `friendship`, `meetup`, `clef`, `five-city`, `safety`, `ops`, `pipeline`, `pipeline-love`, `audit`, `journeys`, `full-app`, and `age-liar`. Exits 1 when a blocking gate fails. Offline. No LLM. | Dev Postgres for `safety`, `ops`, `pipeline`, `pipeline-love`, `audit`, and `full-app` (they skip without it) |
 | `pnpm run sim --only <block>` | One block. You can repeat `--only`. Use it while you work. | |
 | `pnpm run sim --quick` | Fewer seeds and shorter runs. Quality gates become tracked. | |
-| `pnpm run sim --with-capital` | Adds the slow network-capital block. | |
 | `pnpm run sim:full` | Full-App Simulation Mode: boots the platform, network, and MCP stack against loopback Digital Twins. | Dev Postgres |
-| `pnpm run mocks:dev` | Run the local loopback Digital Twins server (`packages/mock-services`). | |
+| `pnpm run mocks:dev` | Run the [shared Vibestack emulators](packages/mock-services/README.md#run-an-agent-against-the-provider) on loopback. | |
 | `pnpm run check:mirror` | Check the pinned Eliza v4 checkout (`eliza.lock.json`), wire contract parity, and `@elizaos/plugin-network` exports. | `pnpm eliza` |
 | `pnpm run typecheck` | TypeScript for the packages, deploy, tests, scripts and sites. | `pnpm eliza` |
 | `pnpm run test:integration` | Real Postgres, real HTTP servers, the full service. Includes the security suite. | Dev Postgres, `pnpm eliza` |
 | `pnpm run security` | The security suite alone (the file list is in AGENTS.md). | Dev Postgres |
-| `pnpm run test:e2e` | `tests/e2e`: the platform and notify through the running service. | Dev Postgres |
-| `pnpm run test:qa` | `tests/qa`: Vitest story-driven QA suite against loopback emulators and local Postgres. | Dev Postgres |
+| `pnpm run test:e2e` | `packages/test/e2e`: the platform and notify through the running service. | Dev Postgres |
+| `pnpm run test:qa` | `packages/test/qa`: Vitest story-driven QA suite against loopback emulators and local Postgres. | Dev Postgres |
 | `pnpm run test:browser-agents` | Playwright browser-agent end-to-end flows (`--install` installs Chromium). | Dev Postgres, Chromium |
-| `node --import tsx --env-file-if-exists=.env plugins/build.ts --check` | The plugin snapshots match `sites/skills`. | |
+| `pnpm run plugins:check` | The plugin snapshots match `apps/<domain>/SKILL.md`. | |
 | `pnpm run sites:build` | The production build of the four sites. | |
 
 Use `REQUIRE_PG=1` for checks that depend on Postgres. Run any other required
@@ -222,7 +220,7 @@ Start small.
 | The relay scam classifier on Clef (Workers AI) | `pnpm run relay-eval --live --budget-usd 1` |
 | Clef photo features (consented photos only) | `pnpm run clef features --photos <dir> --manifest consent.jsonl --out features.jsonl --budget-usd 5 --live` |
 | The review judge on the live qualification corpus (recall on `must_flag` rows, approval rate on `may_approve` rows) | `pnpm run review-eval --live --budget-usd 1 --max-requests 90` |
-| The review judge and the engine judge on one slop.date join, with low budgets | `NETWORK_REVIEW_JUDGE_BUDGET_USD=0.5 NETWORK_REVIEW_JUDGE_MAX_REQUESTS=20 pnpm exec vitest run --testTimeout 300000 packages/network/test/slop-date-path.integration.test.ts --test-name-pattern 'join, onboard'` |
+| The review judge and the engine judge on one slop.date join, with low budgets | `NETWORK_REVIEW_JUDGE_BUDGET_USD=0.5 NETWORK_REVIEW_JUDGE_MAX_REQUESTS=20 pnpm exec vitest run --testTimeout 300000 packages/network/test/love-path.integration.test.ts --test-name-pattern 'join, onboard'` |
 
 The review judge and the engine judge are always on in staging and production (owner decisions D15 to D17 of 2026-11-22). Each has a daily budget and request limit per app; see [the service README](packages/network/service/README.md#review-judge-and-engine-judge). In `PLATFORM_ENV=dev` a test injects a judge (`ServiceOptions.reviewJudge`, `engineJudge`); without one, no model is called and every item is held for staff. `pnpm run sim` uses a deterministic stand-in judge and never calls a model: say so when you report a run. The stand-in does not read text: text safety is measured only by the live qualification corpus. The sim adapter (`packages/sim/src/engineAdapter.ts`) still does not supply an LLM to the engine. If your change touches `judge*.ts`, agree the measurement method with a maintainer in the issue before you start.
 
@@ -237,7 +235,7 @@ Use this method for every quality change:
 3. Run the same command with the same seeds. Record the result.
 4. Keep the change only if the score improves and every safety gate stays at its value. Canary leaks, invariant violations, minor contacts that break `teenFriendAgeRule` and the `teen_*` gates are always 0.
 5. Repeat from step 2. Report every attempt, also the attempts that failed.
-6. Before the PR, confirm the result on seeds and corpora that you did not tune on. Example: `evals/relay/relay-heldout-2.jsonl` is never used to tune.
+6. Before the PR, confirm the result on seeds and corpora that you did not tune on. Example: `packages/sim/evals/relay/relay-heldout-2.jsonl` is never used to tune.
 7. Give the sample size. For a small difference, give a confidence interval or a significance test.
 
 Commands to measure matching:
@@ -252,13 +250,14 @@ node --import tsx --env-file-if-exists=.env packages/sim/src/cli.ts --personas 1
 node --import tsx --env-file-if-exists=.env packages/sim/src/cli.ts --scenario packages/sim/scenarios/stop-keyword.json --k 4
 
 # Per-app worlds (pnpm run sim runs their official gates)
-node --import tsx --env-file-if-exists=.env packages/sim/src/apps/slop/packEval.ts --seeds 13-16 --weeks 4 --arms random,slop --gates3 \
+node --import tsx --env-file-if-exists=.env packages/sim/src/apps/love/packEval.ts --seeds 13-16 --weeks 4 --arms random,love --gates3 \
   --population '{"catfish":0.005,"bodyTypes":true}' --world '{"verification":true,"relay":true,"review":3,"widen":true,"checkin":true,"photos":1,"rater":true}'
-node --import tsx --env-file-if-exists=.env packages/sim/src/apps/peon/cli.ts --seeds 13-16
-node --import tsx --env-file-if-exists=.env packages/sim/src/apps/friends/cli.ts --seeds 5-8
+node --import tsx --env-file-if-exists=.env packages/sim/src/apps/career/cli.ts --seeds 13-16
+node --import tsx --env-file-if-exists=.env packages/sim/src/apps/friendship/cli.ts --seeds 5-8
 ```
 
-[docs/runbook-simulation.md](docs/runbook-simulation.md) explains the simulation. [docs/results/](docs/results/) shows the standard for a report.
+See the [simulator README](packages/sim/README.md) for the simulation setup
+and the [evidence policy](#evidence) for reporting results.
 
 ## 8. Test in real agent clients
 
@@ -269,9 +268,9 @@ The integration points:
 
 | Entry | Where |
 |---|---|
-| Site skill | `sites/skills/<app>/SKILL.md`, served at `/SKILL.md` on each site |
-| MCP server (OAuth) | `packages/mcp`. Locally `http://127.0.0.1:5101/mcp` (ntwrk), `5102` (slop), `5103` (peon), `5104` (friends) |
-| Plugins | `plugins/claude` (Claude Code marketplace) and `plugins/openai` (ChatGPT and Codex) |
+| Site skill | `apps/<domain>/SKILL.md`, served at `/SKILL.md` on each site |
+| MCP server (OAuth) | `packages/mcp`. Locally `http://127.0.0.1:5101/mcp` (ntwrk), `5102` (love), `5103` (career), `5104` (friendship) |
+| Plugins | `packages/claude-plugin` (Claude Code marketplace) and `packages/openai-plugin` (ChatGPT and Codex) |
 | elizaOS | `@elizaos/plugin-network` pinned from `elizaOS/eliza` (`eliza.lock.json`), through the signed contract in `packages/core/src/svc/` |
 
 Start the local platform. It sends nothing. The login codes are printed in the service log.
@@ -286,8 +285,8 @@ Clients to test (test as many as apply to the changed flow):
 
 | Client | How to install | How to connect |
 |---|---|---|
-| Claude Code | `npm install -g @anthropic-ai/claude-code` | `claude mcp add --transport http slop http://127.0.0.1:5102/mcp`, or the plugin in `plugins/claude` |
-| OpenAI Codex CLI | `npm install -g @openai/codex` | Add the local MCP URL to the Codex config, or the plugin in `plugins/openai` |
+| Claude Code | `npm install -g @anthropic-ai/claude-code` | `claude mcp add --transport http love http://127.0.0.1:5102/mcp`, or the plugin in `packages/claude-plugin` |
+| OpenAI Codex CLI | `npm install -g @openai/codex` | Add the local MCP URL to the Codex config, or the plugin in `packages/openai-plugin` |
 | ChatGPT (web or app) | chatgpt.com | Paste "Read https://<site>/SKILL.md and follow it to sign me up for <app>." |
 | Claude (web or app) | claude.ai | The same prompt, or a custom connector to the MCP URL |
 | Hermes Agent (Nous Research) | Its install guide on GitHub (NousResearch) | Its MCP settings, or the skill prompt |
@@ -382,9 +381,9 @@ Command, seed, provider and model. A maintainer must be able to do it again.
   [TypeScript conventions](AGENTS.md#typescript-best-practices) before merge.
 - Explain the cause. Describe at least two other implementations and why yours is better.
 - A bug fix adds one sim gate, scenario, corpus row, or integration or e2e case that fails before the fix. That is enough. Do not add more.
-- For measured research or simulation changes, write results to
-  `docs/results/YYYY-MM-DD-<topic>.md` with the date, command, seed, provider,
-  model, request settings and sample size.
+- For measured research or simulation changes, include the results in the
+  [PR evidence](#evidence) with the date, command, seed, provider, model,
+  request settings and sample size.
 
 ### 12.2 Evidence checklist
 

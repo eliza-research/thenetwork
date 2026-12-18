@@ -3,19 +3,19 @@
 Simulated worlds for the apps on The Network's shared matching engine, one folder per app. They were
 `@thenetwork/worlds` until 2026-10-08. The Network's own world is the rest of `packages/sim`.
 
-- `slop/`: slop.date (dating). Personas with hidden truth, the agent-visible snapshot
-  (`buildSlopSnapshot`, read back with `visibleProfiles`), the oracle (`SlopOracle`, soft labels
+- `love/`: slop.date (dating). Personas with hidden truth, the agent-visible snapshot
+  (`buildLoveSnapshot`, read back with `visibleProfiles`), the oracle (`LoveOracle`, soft labels
   over chemistry), the persona behaviour model, the probe-first booked-plan harness
-  (`runSlopWorld`), metrics and baselines (random, greedy-by-desirability, oracle-optimal).
-  Model, calibration, snapshot mapping and baseline numbers: `docs/results/2026-10-08-slop-world.md`.
-  The slop.date AppPack runs here through the real engine (`enginePack.ts slopEngineMatcher`,
-  async: `runSlopWorldAsync`); `packEval.ts` compares it with the baselines and checks the launch
-  gates: `docs/results/2026-10-08-slop-pack.md`.
-- `peon/`: peon.biz (hiring). Candidates, companies and jobs with hidden truth and a sealed store,
+  (`runLoveWorld`), metrics and baselines (random, greedy-by-desirability, oracle-optimal).
+  Model, calibration, snapshot mapping and baseline numbers: [love world report](https://github.com/eliza-research/thenetwork/blob/ce1d66ed10e10aef31ddcea2d1fe2c963f51b9b0/docs/results/2026-10-08-love-world.md).
+  The slop.date AppPack runs here through the real engine (`enginePack.ts loveEngineMatcher`,
+  async: `runLoveWorldAsync`); `packEval.ts` compares it with the baselines and checks the launch
+  gates: [love pack report](https://github.com/eliza-research/thenetwork/blob/ce1d66ed10e10aef31ddcea2d1fe2c963f51b9b0/docs/results/2026-10-08-love-pack.md).
+- `career/`: peon.biz (hiring). Candidates, companies and jobs with hidden truth and a sealed store,
   the application-flow harness, the adverse-impact audit, `officialGates`:
-  `docs/results/2026-10-08-peon-pack.md`. `yardstick.ts` is an offline yardstick for the peon
+  [career pack report](https://github.com/eliza-research/thenetwork/blob/ce1d66ed10e10aef31ddcea2d1fe2c963f51b9b0/docs/results/2026-10-08-career-pack.md). `yardstick.ts` is an offline yardstick for the career
   selector. It never runs in the engine path and never changes a proposal. Each week the engine-backed
-  matcher (`packMatcher`) records a `PeonMarket`: the eligible Hire pairs that the engine scored, the
+  matcher (`packMatcher`) records a `CareerMarket`: the eligible Hire pairs that the engine scored, the
   value that the greedy order uses for each pair (the score times 1,000, rounded), and the room of each
   member. The room is rebuilt from the pack and engine rules, not read from the run: 0 in an open
   opportunity, else the smaller of the proactive budget left and the pack limit (a seat's slate cap,
@@ -28,11 +28,11 @@ Simulated worlds for the apps on The Network's shared matching engine, one folde
   matchers record no market. `marketMeasures` sums the weeks of one run, and `trackedGates`
   (`gates.ts`) prints the tracked measures: the role-level gap of backed pairs, the greedy share of the
   optimum, proposals over room, and the load of candidates and seats. Each tracked measure has a
-  target, and the targets never block. Results: `docs/results/2026-11-22-peon-level-gap-and-yardstick.md`.
-- `friends/`: friends.help (NYC friendship). Personas, meetups, crews, `officialGates` and tracked
-  metrics: `docs/results/2026-10-08-friends-pack.md`.
+  target, and the targets never block. Results: [career level gap and yardstick](https://github.com/eliza-research/thenetwork/blob/ce1d66ed10e10aef31ddcea2d1fe2c963f51b9b0/docs/results/2026-11-22-career-level-gap-and-yardstick.md).
+- `friendship/`: friends.help (NYC friendship). Personas, meetups, crews, `officialGates` and tracked
+  metrics: [friendship pack report](https://github.com/eliza-research/thenetwork/blob/ce1d66ed10e10aef31ddcea2d1fe2c963f51b9b0/docs/results/2026-10-08-friendship-pack.md).
 
-  The friends harness runs weekly rounds over about 400 New Yorkers. Week 0 of every friends run starts on Monday 2026-10-12, New York time (`FRIENDS_WORLD_START` in `friends/persona.ts`). Each week:
+  The friends harness runs weekly rounds over about 400 New Yorkers. Week 0 of every friends run starts on Monday 2026-10-12, New York time (`FRIENDSHIP_WORLD_START` in `friendship/persona.ts`). Each week:
   1. Members answer the optional check-in ("what's your week like?"). The answers are stated windows.
   2. The matcher reads only the snapshot. It returns new plans (groups of 3 to 6, or an activity
      pair), "same table again" repeats, crew offers and crew sessions.
@@ -64,15 +64,15 @@ Simulated worlds for the apps on The Network's shared matching engine, one folde
   verify path writes them, so the friends world does not give a teen a pass that production does not
   write.
 
-`pnpm run sim` runs each app's official gates on pinned seeds (scripts/sim/{slop,peon,friends}.ts).
+`pnpm run sim` runs each app's official gates on pinned seeds (packages/sim/blocks/{love,career,friends}.ts).
 The CLIs print the full tables and exit 1 when an official gate fails:
 
 ```bash
-node --import tsx --env-file-if-exists=.env packages/sim/src/apps/slop/cli.ts --seeds 1-8 --per-city 300 --weeks 4     # slop baselines
-node --import tsx --env-file-if-exists=.env packages/sim/src/apps/slop/packEval.ts --seeds 13-16 --weeks 4 --arms random,slop --gates3 \
+node --import tsx --env-file-if-exists=.env packages/sim/src/apps/love/cli.ts --seeds 1-8 --per-city 300 --weeks 4     # love baselines
+node --import tsx --env-file-if-exists=.env packages/sim/src/apps/love/packEval.ts --seeds 13-16 --weeks 4 --arms random,love --gates3 \
   --population '{"catfish":0.005,"bodyTypes":true}' --world '{"verification":true,"relay":true,"review":3,"widen":true,"checkin":true,"photos":1,"rater":true}'
-node --import tsx --env-file-if-exists=.env packages/sim/src/apps/peon/cli.ts --seeds 13-16
-node --import tsx --env-file-if-exists=.env packages/sim/src/apps/friends/cli.ts --seeds 5-8
+node --import tsx --env-file-if-exists=.env packages/sim/src/apps/career/cli.ts --seeds 13-16
+node --import tsx --env-file-if-exists=.env packages/sim/src/apps/friendship/cli.ts --seeds 5-8
 ```
 
 Network code never imports hidden truth from here: matchers read only the snapshot. The worlds run

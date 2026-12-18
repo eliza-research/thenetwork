@@ -62,7 +62,7 @@ if (pgAvailable) {
     url = await migratedDb("expected_invitation");
     sql = new SQL(url);
     await sql`insert into network.members (app_id,id,name,home_city)
-      values ('ntwrk',${owner("ntwrk")},'Ari','nyc'),('friends',${owner("friends")},'Ari','nyc')`;
+      values ('ntwrk',${owner("ntwrk")},'Ari','nyc'),('friendship',${owner("friendship")},'Ari','nyc')`;
   }, 120_000);
 
   afterAll(async () => {
@@ -73,14 +73,14 @@ if (pgAvailable) {
 
 test.skipIf(!pgAvailable)("confirmation atomically queues one bound contact across apps", async () => {
   const first = await stage("ntwrk", recipient);
-  const alternate = await stage("friends", recipient);
+  const alternate = await stage("friendship", recipient);
   const [sealed] = await scoped(first.app, tx => tx<{ stored: string }[]>`select e::text as stored
     from platform.expected_member_invitations e where token_hash=${first.tokenHash}`);
   expect(sealed?.stored).toBeDefined();
   expect(sealed?.stored).not.toContain(recipient);
   expect(sealed?.stored).not.toContain(first.link);
   expect(sealed?.stored).not.toContain(first.code);
-  expect(await scoped("friends", tx => tx`select 1 from platform.expected_member_invitations where token_hash=${first.tokenHash}`)).toHaveLength(0);
+  expect(await scoped("friendship", tx => tx`select 1 from platform.expected_member_invitations where token_hash=${first.tokenHash}`)).toHaveLength(0);
   expect(await confirm({ ...first, inviterMemberId: "another_owner" })).toBeUndefined();
   expect(await confirm(first, false)).toBeUndefined();
   expect(await sql`select id from platform.outbound`).toHaveLength(0);
@@ -124,22 +124,22 @@ test.skipIf(!pgAvailable)("confirmation atomically queues one bound contact acro
   });
 
   now = start + memberInviteWindowMs;
-  const blockedDuringWindow = await stage("friends", recipient);
+  const blockedDuringWindow = await stage("friendship", recipient);
   expect(await confirm(blockedDuringWindow)).toBeUndefined();
   expect(await scoped(first.app, tx => store.decline(tx, recipient))).toBe(true);
   now += 3_600_000;
   await scoped(first.app, tx => store.purgeExpired(tx, first.app));
-  const blockedAfterDecline = await stage("friends", recipient);
+  const blockedAfterDecline = await stage("friendship", recipient);
   expect(await confirm(blockedAfterDecline)).toBeUndefined();
   expect(await sql`select id from platform.outbound`).toHaveLength(1);
 
-  const expiredChallenge = await stage("friends", another);
+  const expiredChallenge = await stage("friendship", another);
   now += memberInviteDraftMs;
   expect(await confirm(expiredChallenge)).toBeUndefined();
-  await scoped("friends", tx => store.purgeExpired(tx, "friends"));
-  expect(await scoped("friends", tx => tx`select 1 from platform.expected_member_invitations where token_hash=${expiredChallenge.tokenHash}`)).toHaveLength(0);
+  await scoped("friendship", tx => store.purgeExpired(tx, "friendship"));
+  expect(await scoped("friendship", tx => tx`select 1 from platform.expected_member_invitations where token_hash=${expiredChallenge.tokenHash}`)).toHaveLength(0);
 
-  const competing = await Promise.all([stage("ntwrk", another), stage("friends", another)]);
+  const competing = await Promise.all([stage("ntwrk", another), stage("friendship", another)]);
   const competingOutcomes = await Promise.all(competing.map(input => confirm(input)));
   expect(competingOutcomes.filter(value => value === "queued")).toHaveLength(1);
   const winner = competing[competingOutcomes.indexOf("queued")];

@@ -1,5 +1,5 @@
 import { clearAllMocks, expect, fn, userEvent, within } from "storybook/test";
-import { friendsBrand, ntwrkBrand, peonBrand, slopBrand } from "../../../core/src/generated/brandIdentity.ts";
+import { friendshipBrand, ntwrkBrand, careerBrand, loveBrand } from "../../../core/src/generated/brandIdentity.ts";
 import {
   agentToastText,
   chooseAgent,
@@ -18,7 +18,7 @@ import type { LandingViewProps } from "./LandingView.tsx";
 type Context = { args: LandingViewProps; canvasElement: HTMLElement };
 
 const input = { textLine: "+15555550100" };
-const links = landingLinks(slopBrand.app, input);
+const links = landingLinks(loveBrand.app, input);
 const onMac = mount(initial, "MacDesktop");
 const onPc = mount(initial, "OtherDesktop");
 
@@ -36,7 +36,7 @@ const showsBrand = async ({ args, canvasElement }: Context) => {
 
 export const meta: ComponentMeta<LandingViewProps> = {
   args: {
-    brand: slopBrand,
+    brand: loveBrand,
     links,
     state: initial,
     onCopy: fn(),
@@ -52,8 +52,8 @@ export const meta: ComponentMeta<LandingViewProps> = {
     "Message copied": { state: chooseMessages(onPc, true) },
     "Text the number": { state: chooseMessages(onPc, false) },
     Network: { brand: ntwrkBrand, links: landingLinks(ntwrkBrand.app, input), state: onMac },
-    Peon: { brand: peonBrand, links: landingLinks(peonBrand.app, input), state: onMac },
-    Friends: { brand: friendsBrand, links: landingLinks(friendsBrand.app, input), state: onMac },
+    Career: { brand: careerBrand, links: landingLinks(careerBrand.app, input), state: onMac },
+    Friendship: { brand: friendshipBrand, links: landingLinks(friendshipBrand.app, input), state: onMac },
   },
   play: {
     Default: async (context: Context) => {
@@ -101,7 +101,7 @@ export const meta: ComponentMeta<LandingViewProps> = {
       await expect(text).not.toMatch(/[{}]/);
     },
     Network: showsBrand,
-    Peon: showsBrand,
-    Friends: showsBrand,
+    Career: showsBrand,
+    Friendship: showsBrand,
   },
 };
