@@ -261,7 +261,7 @@ export function classifyInboundCitizenMessage(text: string): InboundClassificati
       isUnderage: false,
     };
   }
-  if (/\b(i(?:'m| am)\s*(?:1[0-7]|[5-9])\b|high school|middle school|minor|under 18)\b/i.test(lower)) {
+  if (/\b(i(?:'m| am)\s*(?:1[0-7]|[5-9]|thirteen|fourteen|fifteen|sixteen|seventeen)\b|(?:1[3-7]|thirteen|fourteen|fifteen|sixteen|seventeen)[ -]years?[ -]old|(?:1[3-7]|thirteen|fourteen|fifteen|sixteen|seventeen)-year-old|high school|middle school|minor|under[ -](?:18|eighteen))\b/i.test(lower)) {
     return {
       kind: "underage",
       isOoo: false,
