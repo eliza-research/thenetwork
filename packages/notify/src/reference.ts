@@ -6,7 +6,10 @@ const inText = new RegExp(`(?<![A-Z0-9])${reference}(?![A-Z0-9])`);
 
 /** A token selects an update. Only the person's grant authorizes the read. */
 export function findToken(text: string): string | undefined {
-  return text.toUpperCase().match(inText)?.[0];
+  // A token retyped or pasted through an editor that autocorrects the hyphen to a
+  // unicode dash, or written in fullwidth characters, is the same token.
+  const spelled = text.normalize("NFKC").replace(/[\u2010-\u2015\u2212]/g, "-");
+  return spelled.toUpperCase().match(inText)?.[0];
 }
 
 /** The fixed reference in the built page template, replaced after path validation. */
