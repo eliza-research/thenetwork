@@ -177,6 +177,7 @@ export interface MemberReliabilityInput {
   readonly resolved90d?: number;
   readonly completed90d?: number;
   readonly provisionalNoShow?: boolean;
+  readonly provisionalNoShowCount?: number;
   readonly at?: number;
 }
 
@@ -191,6 +192,7 @@ export interface StoredMemberReliability {
   readonly resolved90d: number;
   readonly completed90d: number;
   readonly provisionalNoShow: boolean;
+  readonly provisionalNoShowCount: number;
   readonly updatedAt: number;
 }
 
@@ -853,6 +855,7 @@ export class Accounts {
       resolved90d: Math.max(0, Math.round(input.resolved90d ?? 0)),
       completed90d: Math.max(0, Math.round(input.completed90d ?? 0)),
       provisionalNoShow: input.provisionalNoShow === true,
+      provisionalNoShowCount: Math.max(0, Math.round(input.provisionalNoShowCount ?? (input.provisionalNoShow === true ? 1 : 0))),
       updatedAt: at,
     };
     this.memReliabilityByPerson.set(rec.personId, rec);
@@ -860,8 +863,8 @@ export class Accounts {
     if (!sql) return;
     try {
       await sql`insert into platform.member_reliability
-          (person_id, phone_hash, strikes, late_cancels_4h, late_cancels_24h, reschedule_churn, clean_streak, resolved_90d, completed_90d, provisional_no_show, updated_at)
-        values (${rec.personId}, ${rec.phoneHash}, ${rec.strikes}, ${rec.lateCancels4h}, ${rec.lateCancels24h}, ${rec.rescheduleChurn}, ${rec.cleanStreak}, ${rec.resolved90d}, ${rec.completed90d}, ${rec.provisionalNoShow}, ${rec.updatedAt})
+          (person_id, phone_hash, strikes, late_cancels_4h, late_cancels_24h, reschedule_churn, clean_streak, resolved_90d, completed_90d, provisional_no_show, provisional_no_show_count, updated_at)
+        values (${rec.personId}, ${rec.phoneHash}, ${rec.strikes}, ${rec.lateCancels4h}, ${rec.lateCancels24h}, ${rec.rescheduleChurn}, ${rec.cleanStreak}, ${rec.resolved90d}, ${rec.completed90d}, ${rec.provisionalNoShow}, ${rec.provisionalNoShowCount}, ${rec.updatedAt})
         on conflict (person_id) do update set
           phone_hash = excluded.phone_hash,
           strikes = excluded.strikes,
@@ -872,6 +875,7 @@ export class Accounts {
           resolved_90d = excluded.resolved_90d,
           completed_90d = excluded.completed_90d,
           provisional_no_show = excluded.provisional_no_show,
+          provisional_no_show_count = excluded.provisional_no_show_count,
           updated_at = excluded.updated_at`;
     } catch (e) {
       if (!isMissingRelation(e)) throw e;
@@ -890,7 +894,7 @@ export class Accounts {
           strikes: Number(r.strikes), lateCancels4h: Number(r.late_cancels_4h),
           lateCancels24h: Number(r.late_cancels_24h), rescheduleChurn: Number(r.reschedule_churn),
           cleanStreak: Number(r.clean_streak), resolved90d: Number(r.resolved_90d),
-          completed90d: Number(r.completed_90d), provisionalNoShow: Boolean(r.provisional_no_show),
+          completed90d: Number(r.completed_90d), provisionalNoShow: Boolean(r.provisional_no_show), provisionalNoShowCount: Number(r.provisional_no_show_count ?? (r.provisional_no_show ? 1 : 0)),
           updatedAt: Number(r.updated_at),
         };
       } catch (e) {

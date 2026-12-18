@@ -776,6 +776,7 @@ interface MemberState {
   lateCancels24h?: number;
   rescheduleChurn?: number;
   provisionalNoShow?: boolean;
+  provisionalNoShowCount?: number;
   reliabilityProjected?: boolean;
   pitchSignals?: number[];
   selfPromoReports?: { from: MemberId; at: number }[];
@@ -1611,9 +1612,10 @@ export class ConsentNetwork implements NetworkUnderTest {
           const mm = this.members.get(missingId);
           if (!mm) continue;
           this.projectReliability(mm, "provisional_no_show");
-          const hadNoShow = mm.noShows > 0;
+          const outstanding = mm.provisionalNoShowCount ?? (mm.provisionalNoShow ? 1 : 0);
           mm.provisionalNoShow = true;
-          mm.strikes = (mm.strikes ?? 0) + (hadNoShow ? repeatNoShowStrikes : firstNoShowStrikes);
+          mm.provisionalNoShowCount = outstanding + 1;
+          mm.strikes = (mm.strikes ?? 0) + (mm.noShows > 0 || outstanding > 0 ? repeatNoShowStrikes : firstNoShowStrikes);
           mm.completedSinceNoShow = 0;
           if (booking) (booking.provisionalStrikeMembers ??= []).push(missingId);
           this.dirty = true;
@@ -7486,11 +7488,13 @@ export class ConsentNetwork implements NetworkUnderTest {
         if (!o.noShowCounted?.includes(m.id)) {
           const hadNoShow = m.noShows > 0;
           const hadProvisional = !!o.provisionalStrikeMembers?.includes(m.id);
-          this.projectReliability(m, "confirmed_no_show");
+          const outstanding = m.provisionalNoShowCount ?? (m.provisionalNoShow ? 1 : 0);
+          this.projectReliability(m, "confirmed_no_show", hadProvisional);
           if (!hadProvisional) {
-            m.strikes = (m.strikes ?? 0) + (hadNoShow ? repeatNoShowStrikes : firstNoShowStrikes);
+            m.strikes = (m.strikes ?? 0) + (hadNoShow || outstanding > 0 ? repeatNoShowStrikes : firstNoShowStrikes);
           } else {
-            m.provisionalNoShow = false;
+            m.provisionalNoShowCount = Math.max(0, outstanding - 1);
+            m.provisionalNoShow = m.provisionalNoShowCount > 0;
             o.provisionalStrikeMembers = o.provisionalStrikeMembers!.filter(id => id !== m.id);
           }
           m.noShows++;
@@ -7974,10 +7978,12 @@ export class ConsentNetwork implements NetworkUnderTest {
       const x = this.members.get(p);
       if (!x) continue;
       if (finding.mark === "Attended" && o.provisionalStrikeMembers?.includes(p)) {
+        const outstanding = x.provisionalNoShowCount ?? (x.provisionalNoShow ? 1 : 0);
         const currentStrikes = x.strikes ?? 0;
-        const charged = (x.noShows ?? 0) > 0 ? repeatNoShowStrikes : firstNoShowStrikes;
+        const charged = outstanding >= 2 || (x.noShows ?? 0) > 0 ? repeatNoShowStrikes : firstNoShowStrikes;
         x.strikes = Math.max(0, currentStrikes - charged);
-        x.provisionalNoShow = false;
+        x.provisionalNoShowCount = Math.max(0, outstanding - 1);
+        x.provisionalNoShow = x.provisionalNoShowCount > 0;
         o.provisionalStrikeMembers = o.provisionalStrikeMembers.filter(id => id !== p);
         this.projectReliability(x, "reverse_provisional_no_show");
         this.ctx.log("provisional_no_show_reversed", { oppId: o.id, memberId: p });
@@ -7985,12 +7991,14 @@ export class ConsentNetwork implements NetworkUnderTest {
       }
       if (!finding.reliabilityNoShow) continue;
       const hadProvisional = !!o.provisionalStrikeMembers?.includes(p);
-      this.projectReliability(x, "confirmed_no_show");
+      const outstanding = x.provisionalNoShowCount ?? (x.provisionalNoShow ? 1 : 0);
+      this.projectReliability(x, "confirmed_no_show", hadProvisional);
       if (!hadProvisional) {
         const hadNoShow = x.noShows > 0;
-        x.strikes = (x.strikes ?? 0) + (hadNoShow ? repeatNoShowStrikes : firstNoShowStrikes);
+        x.strikes = (x.strikes ?? 0) + (hadNoShow || outstanding > 0 ? repeatNoShowStrikes : firstNoShowStrikes);
       } else {
-        x.provisionalNoShow = false;
+        x.provisionalNoShowCount = Math.max(0, outstanding - 1);
+        x.provisionalNoShow = x.provisionalNoShowCount > 0;
         o.provisionalStrikeMembers = o.provisionalStrikeMembers!.filter(id => id !== p);
       }
       x.noShows++;
@@ -10597,6 +10605,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       ...(m.lateCancels24h !== undefined ? { lateCancels24h: m.lateCancels24h } : {}),
       ...(m.rescheduleChurn !== undefined ? { rescheduleChurn: m.rescheduleChurn } : {}),
       ...(m.provisionalNoShow !== undefined ? { provisionalNoShow: m.provisionalNoShow } : {}),
+      ...(m.provisionalNoShowCount !== undefined ? { provisionalNoShowCount: m.provisionalNoShowCount } : {}),
     };
   }
 
@@ -10606,8 +10615,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     return { ...stored, noShows: m.noShows };
   }
 
-  private projectReliability(m: MemberState, kind: ReliabilityChangeKind): void {
-    const staged = this.opts.onReliabilityChange?.({ memberId: m.id, kind, legacy: m.reliabilityProjected ? undefined : this.localReliability(m) });
+  private projectReliability(m: MemberState, kind: ReliabilityChangeKind, provisional?: boolean): void {
+    const staged = this.opts.onReliabilityChange?.({ memberId: m.id, kind, provisional, legacy: m.reliabilityProjected ? undefined : this.localReliability(m) });
     if (staged === false) m.reliabilityProjected = false;
   }
 

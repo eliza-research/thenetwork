@@ -242,6 +242,8 @@ export interface ReliabilityEvidence {
   readonly resolved90d?: number;
   readonly completed90d?: number;
   readonly provisionalNoShow?: boolean;
+  /** Outstanding provisional no-shows not yet confirmed or reversed (provisionalNoShow is count > 0). */
+  readonly provisionalNoShowCount?: number;
 }
 
 export interface QualitySignals {
