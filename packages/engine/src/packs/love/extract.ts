@@ -482,6 +482,8 @@ const DECADE = `(?:(early|mid|late)[\\s-]*)?(${DECADE_TOKEN})`;
 const DECADE_PAIR_RX = new RegExp(`\\b(early|mid|late)\\s*(?:-|to|through|thru|–|and)\\s*(early|mid|late)\\s+(${DECADE_TOKEN})(?![a-z])`);
 const DECADE_RANGE_RX = new RegExp(`\\b${DECADE}(?:\\s*(?:-|to|or|and|through|thru|–)\\s*${DECADE})?(?![a-z])`);
 const NUM_DECADE_RX = new RegExp(`(?<![\\d.$])(\\d{2})\\s*(?:-|to|through|thru|–)\\s*${DECADE}(?![a-z])|\\b${DECADE}\\s*(?:-|to|through|thru|–)\\s*(\\d{2})(?![\\d']|\\s*s\\b)`);
+const SPELLED_PAIR_RX = new RegExp(`(?<![a-z])(${NUM_WORD_RX})\\s*(?:-|to|thru|through|til|till|~|–|and)\\s*(${NUM_WORD_RX})(?![a-z])`);
+const SPELLED_NUM_DECADE_RX = new RegExp(`(?<![a-z])(${NUM_WORD_RX})\\s*(?:-|to|through|thru|–)\\s*${DECADE}(?![a-z])|\\b${DECADE}\\s*(?:-|to|through|thru|–)\\s*(${NUM_WORD_RX})(?![a-z])`);
 const RANGE_CTX = /\b(?:their|his|her|range|ages?|aged|looking|lookin|into|date|dating|seeking|prefer|want|anyone|someone|somebody|people|folks|guys|girls|women|men|ladies|dudes|between|from|around|older|younger|nb|enbies|partner|ideally|preferably)\b/;
 const AFFIRMED_DECADE_PREFIX = /^\s*(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)[,!\s]+(?:in\s+their\s+|around\s+)?$/;
 const AFFIRMED_DECADE_TAIL = /^\s*(?:$|[,!.?]|(?:instead|please|thanks|thank you|only)\b)/;
@@ -507,6 +509,23 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       }
       if (hi < 18 || hi > 99 || hi - lo > 60) continue;
       if (!isBare && !RANGE_CTX.test(s.text) && !/^\s*(?:no,?\s*|actually,?\s*|nah,?\s*|make it\s+|change (?:it )?to\s+|more like\s+)?\d{2}\s*(?:-|to)\s*\d{2}/.test(s.text) && !(asked === undefined && s.text.trim().split(/\s+/).length <= 4)) continue;
+      lo = Math.max(18, lo);
+      range = cand([lo, hi] as [number, number], s, m, 0.95);
+    }
+    // The spelled pair the digit loop cannot hear: "twenty-five
+    // to thirty-five" states the same range as "25 to 35", so it
+    // reads under the same guards.
+    for (const m of all(SPELLED_PAIR_RX, s.text)) {
+      if (/\band\b/.test(m[0]) && !directTypoRange && !/\bbetween\s*$/.test(s.text.slice(0, m.index))) continue;
+      if (RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) continue;
+      if (negated(s.text, m.index, 2) && !/\bno,?\s*$/.test(s.text.slice(0, m.index))) continue;
+      let lo = wordNum(m[1]!), hi = wordNum(m[2]!);
+      if (hi < lo) {
+        if (asked !== "ageRange") continue;
+        [lo, hi] = [hi, lo];
+      }
+      if (hi < 18 || hi > 99 || hi - lo > 60) continue;
+      if (!isBare && !RANGE_CTX.test(s.text) && !new RegExp(`^\\s*(?:no,?\\s*|actually,?\\s*|nah,?\\s*|make it\\s+|change (?:it )?to\\s+|more like\\s+)?${NUM_WORD_RX}\\s*(?:-|to)\\s*${NUM_WORD_RX}`).test(s.text) && !(asked === undefined && s.text.trim().split(/\s+/).length <= 4)) continue;
       lo = Math.max(18, lo);
       range = cand([lo, hi] as [number, number], s, m, 0.95);
     }
@@ -542,6 +561,19 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length)) continue;
       if (negated(s.text, m.index, 2) || RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) continue;
       const v = m[1] ? [Number(m[1]), decadeBounds(m[2], decadeOf(m[3]!))[1]] : [decadeBounds(m[4], decadeOf(m[5]!))[0], Number(m[6])];
+      if (v[1]! < v[0]! || v[1]! < 18 || v[1]! > 99) continue;
+      range = cand([Math.max(18, v[0]!), v[1]!] as [number, number], s, m, 0.85);
+    }
+    // The spelled number-and-decade ranges the digit loop cannot
+    // hear: "twenty-five to 30s" otherwise reads as the decade
+    // alone ([30,39], the stated floor lost) and "late 20s to
+    // thirty-five" as the decade alone ([26,29], the stated
+    // ceiling lost). Same guards as the digit loop, plus the
+    // short-reply allowance the pair loop already grants.
+    for (const m of all(SPELLED_NUM_DECADE_RX, s.text)) {
+      if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length) && !(asked === undefined && s.text.trim().split(/\s+/).length <= 4)) continue;
+      if (negated(s.text, m.index, 2) || RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) continue;
+      const v = m[1] ? [wordNum(m[1]), decadeBounds(m[2], decadeOf(m[3]!))[1]] : [decadeBounds(m[4], decadeOf(m[5]!))[0], wordNum(m[6]!)];
       if (v[1]! < v[0]! || v[1]! < 18 || v[1]! > 99) continue;
       range = cand([Math.max(18, v[0]!), v[1]!] as [number, number], s, m, 0.85);
     }

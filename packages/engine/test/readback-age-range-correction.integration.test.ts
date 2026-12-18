@@ -48,3 +48,42 @@ describe("dating onboarding read-back decade age-range correction", () => {
     expect(extractLoveProfile([{ text: "yes, thirties", asked: "distance" }], p).ageRange?.value).toEqual([25, 35]);
   });
 });
+
+describe("love onboarding spelled age ranges", () => {
+  const base = "I'm a woman, 30, zip 11211, looking for men ";
+  const tail = ", within 10 miles, something casual.";
+
+  it("reads spelled number-and-decade ranges like their digit twins", () => {
+    expect(extractLoveProfile([base + "twenty-five to 30s" + tail]).ageRange?.value).toEqual([25, 39]);
+    expect(extractLoveProfile([base + "twenty-five to early 30s" + tail]).ageRange?.value).toEqual([25, 33]);
+    expect(extractLoveProfile([base + "twenty-five to thirties" + tail]).ageRange?.value).toEqual([25, 39]);
+    expect(extractLoveProfile([base + "twenty to 30s" + tail]).ageRange?.value).toEqual([20, 39]);
+    expect(extractLoveProfile([base + "thirty to 40s" + tail]).ageRange?.value).toEqual([30, 49]);
+    expect(extractLoveProfile([base + "twenty-five through 30s" + tail]).ageRange?.value).toEqual([25, 39]);
+    expect(extractLoveProfile([base + "late 20s to thirty-five" + tail]).ageRange?.value).toEqual([26, 35]);
+    expect(extractLoveProfile([base + "twenties to thirty-five" + tail]).ageRange?.value).toEqual([20, 35]);
+    expect(extractLoveProfile([base + "early thirties to forty-five" + tail]).ageRange?.value).toEqual([30, 45]);
+    expect(extractLoveProfile([base + "mid 30s to forty-five" + tail]).ageRange?.value).toEqual([33, 45]);
+    expect(extractLoveProfile([{ text: "twenty-five to 30s", asked: "ageRange" }]).ageRange?.value).toEqual([25, 39]);
+  });
+
+  it("reads spelled pairs like their digit twins", () => {
+    expect(extractLoveProfile([base + "twenty-five to thirty-five" + tail]).ageRange?.value).toEqual([25, 35]);
+    expect(extractLoveProfile([base + "twenty to forty" + tail]).ageRange?.value).toEqual([20, 40]);
+    expect(extractLoveProfile([base + "between twenty-five and thirty-five" + tail]).ageRange?.value).toEqual([25, 35]);
+    expect(extractLoveProfile([{ text: "twenty-five to thirty-five", asked: "ageRange" }]).ageRange?.value).toEqual([25, 35]);
+    expect(extractLoveProfile([{ text: "thirty-five to twenty-five", asked: "ageRange" }]).ageRange?.value).toEqual([25, 35]);
+  });
+
+  it("keeps digit ranges, unit tails, negations, and non-range spelled mentions unchanged", () => {
+    expect(extractLoveProfile([base + "25 to 30s" + tail]).ageRange?.value).toEqual([25, 39]);
+    expect(extractLoveProfile([base + "late 20s to 35" + tail]).ageRange?.value).toEqual([26, 35]);
+    expect(extractLoveProfile([base + "25-35" + tail]).ageRange?.value).toEqual([25, 35]);
+    expect(extractLoveProfile([base + "twenty-five to 30s miles" + tail]).ageRange?.value).toEqual([30, 39]);
+    expect(extractLoveProfile([base + "not twenty-five to 30s" + tail]).ageRange?.value).toEqual([30, 39]);
+    expect(extractLoveProfile([base + "twenty-five and thirty-five" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractLoveProfile([base + "thirty-five to twenty-five" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractLoveProfile([base + "twenty-five to thirty-five miles" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractLoveProfile([base + "twenty-five to thirty-five years ago" + tail]).ageRange?.value).toBeUndefined();
+  });
+});
