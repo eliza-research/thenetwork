@@ -208,7 +208,10 @@ export function parseMunicipalOpenDataRows(
     );
     const summary = stripInlineContacts(rawDesc || (venue ? `Public municipal event at ${venue}` : `Public municipal event in ${city.toUpperCase()}`));
     const combined = `${title} ${summary} ${venue}`;
-    if (ONLINE_RE.test(combined)) continue;
+    // An online waiver/form/check-in/payment for an in-person event is not
+    // online attendance; only the attendance wording itself drops the row.
+    const attendanceText = combined.replace(/\b(?:check[-\s]?in|waivers?|forms?|payments?|donations?)\s+online\b|\bonline\s+(?:check[-\s]?in|waivers?|forms?|payments?|donations?)\b|\b(?:pay|donate|check\s+in)\s+online\b/gi, " ");
+    if (ONLINE_RE.test(attendanceText)) continue;
 
     const startsAt = parseTimestamp(row.starttime ?? row.start_date ?? row.start_time ?? row.date, timeZone);
     const endsAt = parseTimestamp(row.endtime ?? row.end_date ?? row.end_time, timeZone);
