@@ -421,6 +421,45 @@ describe("work-comms transports", () => {
     expect(refreshCalls).toBe(refreshBefore);
   });
 
+  test("parseWorkEmailWebhookEvent folds Unicode look-alikes in the minor signal", () => {
+    // The ASCII spellings classify as underage and suppress the member.
+    // Fullwidth, homoglyph, spaced-letter, zero-width and leet spellings of
+    // the same words must not fall through to a plain reply.
+    for (const text of [
+      "Hi, I'm 16 and interested",
+      "Hi, I’m 16 and interested", // curly apostrophe U+2019
+      "I’m 17, looking for an internship", // curly apostrophe U+2019
+      "Ｈｉ， Ｉ＇ｍ １６",
+      "I'm in high schооl, interested",
+      "I am u n d e r 18 btw",
+      "I am in h i g h s c h o o l",
+      "I'm under\u200b 18",
+      "I'm 16 y0",
+    ]) {
+      const evt = parseWorkEmailWebhookEvent({
+        type: "email.replied",
+        data: { from: "cand@example.com", subject: "Re: intro", text },
+      });
+      expect(evt?.kind, text).toBe("underage");
+    }
+    // Controls: an adult, a larger number, and ordinary IAM work mail stay
+    // plain replies ("IAM 12" is not "I am 12").
+    for (const text of [
+      "Hi, I'm 26, high school reunion organizer",
+      "under 180 applicants so far, I'm 30",
+      "We use IAM 12 and Okta for SSO",
+      "Managed IAM8 permissions across prod",
+      "Running AWS IAM 5 audit this week",
+      "My handle is iam16@company.com",
+    ]) {
+      const evt = parseWorkEmailWebhookEvent({
+        type: "email.replied",
+        data: { from: "cand@example.com", subject: "Re: intro", text },
+      });
+      expect(evt?.kind, text).toBe("reply");
+    }
+  });
+
   test("Resend sends User-Agent, dailyRoomName clamps <= 41 chars, parseWorkEmailWebhookEvent reads data.to[0] + nested data.bounce + delivery_delayed, and readLumaGuest unwraps { guest }", async () => {
     const clock = new SimClock(START_MS);
     let sentHeaders: Record<string, string> = {};
