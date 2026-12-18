@@ -226,6 +226,9 @@ interface Rule { kind: Kind; re: RegExp; strong?: boolean }
 
 const DAY = "(?:mon(?:day)?s?|tue(?:s|sday)?s?|wed(?:nesday)?s?|thu(?:r|rs|rsday)?s?|fri(?:day)?s?|sat(?:urday)?s?|sun(?:day)?s?|weekends?|weekdays?|mornings?|afternoons?|evenings?|nights?|tonight|today|tomorrow|tmrw|tmr|this week|next week|this weekend|lunes|martes|miercoles|jueves|viernes|sabados?|domingos?|fin de semana|fines de semana|manana|hoy|esta noche|esta semana|la semana que viene|la proxima semana)";
 const CLOCK = "(?:\\d{1,2}(?::\\d{2})?\\s?(?:am|pm|a\\.m\\.|p\\.m\\.)|noon|midnight|\\d{1,2}(?::\\d{2})?)";
+const OTHER_TIME_OFFERED = new RegExp(
+  String.raw`^\s*,?\s*(?:but|pero)\s+(?:el\s+|los\s+|la\s+)?${DAY}\s+(?:works|perfect|great|awesome|cool|nice|fine|perfecto|genial|bueno|listo)(?:\s+for me)?[.!\s]*$`,
+);
 const TIME_WORD = new RegExp(`\\b(?:${DAY})\\b|\\b(?:after|before|by|until|till|from|despues de las|antes de las)\\s+${CLOCK}|\\b\\d{1,2}(?::\\d{2})?\\s?(?:am|pm)\\b|\\b(?:noon|midnight)\\b`);
 
 const r = (kind: Kind, src: string, strong = false): Rule => ({ kind, re: new RegExp(src, "g"), strong });
@@ -467,7 +470,7 @@ export function parseReply(text: string): ParsedReply {
   if (first.kind === "timeNeg") {
     for (const s of timeNegs) constraints.push({ kind: "time", text: s.text });
     // "Not Thursday, but Friday works" offers another time; "Not this week, thanks" is a no.
-    const laterYes = sig.some(s => after(s) && s.kind === "yes");
+    const laterYes = sig.some(s => after(s) && s.kind === "yes") || OTHER_TIME_OFFERED.test(t.slice(first.end));
     if (laterYes) return done("unsure", "time_refused_other_offered", { counter: true, leaning: "yes" });
     return done("no", "time_refusal", { counter });
   }
