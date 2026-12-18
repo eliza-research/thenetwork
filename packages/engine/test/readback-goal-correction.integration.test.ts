@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { extractSlopProfile } from "../src/packs/dating/extract.ts";
-import { applyCorrection, readBack } from "../src/packs/dating/onboard.ts";
+import { extractLoveProfile } from "../src/packs/love/extract.ts";
+import { applyCorrection, readBack } from "../src/packs/love/onboard.ts";
 
 describe("dating onboarding read-back goal correction", () => {
-  const profile = (goal = "something casual") => extractSlopProfile([
+  const profile = (goal = "something casual") => extractLoveProfile([
     `I'm a woman, 30, zip 11211, looking for men 25-35, within 10 miles, ${goal}.`,
   ]);
 
@@ -46,7 +46,7 @@ describe("dating onboarding read-back goal correction", () => {
       "serious relationship only",
       "long-term dating, coffee",
     ]) {
-      expect(extractSlopProfile([text]).goal?.value, text).toBe("long_term");
+      expect(extractLoveProfile([text]).goal?.value, text).toBe("long_term");
     }
   });
 
@@ -61,10 +61,10 @@ describe("dating onboarding read-back goal correction", () => {
 
   it("keeps the goal when an unsure phrase answers another question", () => {
     const p = profile();
-    expect(extractSlopProfile([{ text: "yes, open to either", asked: "seeks" }], p).goal?.value).toBe("casual");
-    expect(extractSlopProfile([{ text: "yes, open to anything", asked: "distance" }], p).goal?.value).toBe("casual");
-    expect(extractSlopProfile([{ text: "yes, either way", asked: "ageRange" }], p).goal?.value).toBe("casual");
-    expect(extractSlopProfile([{ text: "yes, open to anything", asked: "interests" }], p).goal?.value).toBe("casual");
+    expect(extractLoveProfile([{ text: "yes, open to either", asked: "seeks" }], p).goal?.value).toBe("casual");
+    expect(extractLoveProfile([{ text: "yes, open to anything", asked: "distance" }], p).goal?.value).toBe("casual");
+    expect(extractLoveProfile([{ text: "yes, either way", asked: "ageRange" }], p).goal?.value).toBe("casual");
+    expect(extractLoveProfile([{ text: "yes, open to anything", asked: "interests" }], p).goal?.value).toBe("casual");
   });
 
   it("keeps the goal when generic or field-scoped unsure phrases appear outside goal questions", () => {

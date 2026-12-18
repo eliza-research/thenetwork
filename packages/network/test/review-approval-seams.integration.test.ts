@@ -25,8 +25,8 @@ beforeAll(async () => {
   db = new SQL({ url, max: 2 });
   service = new NetworkService({ url, clock, instance: "review-approval-seams", log: () => {}, photoStorage: null, notify: false,
     tokens: "admin:adm-tok", env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret }, reviewJudge: simulatedServiceJudge({ exceptions: false }),
-    networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "peon:nyc" }],
-    adapter: (_net, rt) => rt.app.id === "peon" ? new HoldingCarrier({ from: "+12125550100", clock, app: "peon", log: () => {},
+    networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "career:nyc" }],
+    adapter: (_net, rt) => rt.app.id === "career" ? new HoldingCarrier({ from: "+12125550100", clock, app: "career", log: () => {},
       provider: { kind: "sim", send: async request => ({ providerMessageId: request.idempotencyKey, status: "sent" }) } })
       : new DryRunAdapter(() => {}),
   });
@@ -52,14 +52,14 @@ async function turn(from: string, text: string) {
   return out;
 }
 
-const staff = (path: string, body?: object) => service.fetch(new Request(`http://127.0.0.1/apps/peon${path}`, {
+const staff = (path: string, body?: object) => service.fetch(new Request(`http://127.0.0.1/apps/career${path}`, {
   method: body ? "POST" : "GET", headers: { authorization: "Bearer adm-tok", ...(body ? { "content-type": "application/json" } : {}) },
   ...(body ? { body: JSON.stringify(body) } : {}),
 }));
-const runtime = () => service.runtimeFor("peon")!;
+const runtime = () => service.runtimeFor("career")!;
 const memberOf = async (phone: string) => (await service.memberApps(phone))[0]?.memberId as string;
 const probeOf = async (oppId: string) => db`select m.member_id as "to", m.type, o.status from network.messages m
-  join platform.outbound o on o.app_id=m.app_id and o.id=m.id where m.app_id='peon' and m.opportunity_id=${oppId} order by m.ts, m.id`;
+  join platform.outbound o on o.app_id=m.app_id and o.id=m.id where m.app_id='career' and m.opportunity_id=${oppId} order by m.ts, m.id`;
 
 async function storedReview(oppId: string, change: (review: NonNullable<NetworkState["opps"][number]["review"]>) => object) {
   const [row] = await db<{ state: NetworkState }[]>`select state from network.network_state where id = ${runtime().id}`;
@@ -69,21 +69,21 @@ async function storedReview(oppId: string, change: (review: NonNullable<NetworkS
   await db`update network.network_state set state = ${state}::jsonb where id = ${runtime().id}`;
 }
 
-test.skipIf(!pgAvailable)("the Peon send check admits a judge approval and a named staff approval stored before the automated review, and refuses a simulator approval stored before it and a stopped approval", async () => {
+test.skipIf(!pgAvailable)("the Career send check admits a judge approval and a named staff approval stored before the automated review, and refuses a simulator approval stored before it and a stopped approval", async () => {
   expect((await staff("/matching", { on: true })).status).toBe(200);
   const roles = ["data analyst", "accountant", "registered nurse", "customer support"] as const;
   const pairs = [];
   for (const [n, role] of roles.entries()) {
     const employerPhone = `+121255502${String(40 + n * 2)}`, candidatePhone = `+121255502${String(41 + n * 2)}`;
-    expect((await turn(employerPhone, `join peon\nMy name is Em${"abcd"[n]}. I am 40 years old.`)).status).toBe(200);
+    expect((await turn(employerPhone, `join career\nMy name is Em${"abcd"[n]}. I am 40 years old.`)).status).toBe(200);
     expect((await turn(employerPhone, `We're hiring a ${role}, level 2, 3 openings, $90k-$125k, remote. Must have SQL level 2`)).body.replies[0]).toMatch(/Reply yes to post it/);
     expect((await turn(employerPhone, "yes")).body.replies[0]).toMatch(new RegExp(`^Posted: ${role}\\.`));
     const employer = await memberOf(employerPhone);
     expect(await (await staff(`/employers/${employer}/verify`, { company: `Company ${n}`, note: "Verified by a staff reviewer." })).json()).toEqual({ ok: true });
-    expect((await turn(candidatePhone, `join peon\nMy name is Ca${"abcd"[n]}. I am 30 years old.`)).status).toBe(200);
-    const draft = await turn(candidatePhone, `PEON JOB SEARCH ${role}; level 2; minimum $85,000; mode remote; skills sql=4`);
-    const proof = /CONFIRM PEON JOB SEARCH search_[a-p]{16}/.exec(draft.body.replies?.[0] ?? "")![0];
-    expect((await turn(candidatePhone, proof)).body.replies).toEqual(["I saved your Peon job search. I'll ask you before any introduction."]);
+    expect((await turn(candidatePhone, `join career\nMy name is Ca${"abcd"[n]}. I am 30 years old.`)).status).toBe(200);
+    const draft = await turn(candidatePhone, `CAREER JOB SEARCH ${role}; level 2; minimum $85,000; mode remote; skills sql=4`);
+    const proof = /CONFIRM CAREER JOB SEARCH search_[a-p]{16}/.exec(draft.body.replies?.[0] ?? "")![0];
+    expect((await turn(candidatePhone, proof)).body.replies).toEqual(["I saved your Career job search. I'll ask you before any introduction."]);
     pairs.push({ employer, candidate: await memberOf(candidatePhone), employerPhone, candidatePhone });
   }
 

@@ -1,4 +1,4 @@
-import { initial } from "../../../../core/src/generated/staffReview.ts";
+import { initial } from "@thenetwork/core/rules/staffReview";
 import type { ComponentMeta } from "../../lib/meta.ts";
 import { ReviewActions, type ReviewCardProps, ReviewPerson } from "./ReviewCard.tsx";
 

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { DAY, MINUTE, SimClock } from "@thenetwork/core";
+import { publicAppId, type AppId, DAY, MINUTE, SimClock } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
@@ -22,91 +22,91 @@ test.skipIf(!pgAvailable)("signed participation controls commit with the reply a
     service = new NetworkService({
       url, clock, log: () => {}, photoStorage: null, adapter: () => new DryRunAdapter(() => {}),
       env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret },
-      networks: [{ id: "friends:nyc", matchingEnabled: false }, { id: "peon:nyc", matchingEnabled: false }],
+      networks: [{ id: "friendship:nyc", matchingEnabled: false }, { id: "career:nyc", matchingEnabled: false }],
     });
     await service.start();
   };
   let turnCount = 0;
-  const turn = (app: TurnRequest["app"], text: string, from = phone): TurnRequest => {
+  const turn = (app: AppId | undefined, text: string, from = phone): TurnRequest => {
     clock.advance(MINUTE);
-    return { app, text, from, messageId: `controls-${++turnCount}`, channel: "blooio", transport: "imessage", receivedAt: clock.now(), to: null };
+    return { app: app && publicAppId(app), text, from, messageId: `controls-${++turnCount}`, channel: "blooio", transport: "imessage", receivedAt: clock.now(), to: null };
   };
   const send = async (input: TurnRequest) => {
     const body = JSON.stringify(input);
     const auth = await svcSign(secret, { method: "POST", path: TURN_PATH, id: input.messageId, body, nowS: Math.floor(clock.now() / 1000) });
     return service!.fetch(new Request(`http://localhost${TURN_PATH}`, { method: "POST", headers: { "content-type": "application/json", ...auth }, body }));
   };
-  const say = (app: TurnRequest["app"], text: string) => send(turn(app, text));
-  const member = async (app: "friends" | "peon") => (await sql`select * from network.members where app_id=${app}`)[0];
+  const say = (app: AppId | undefined, text: string) => send(turn(app, text));
+  const member = async (app: "friendship" | "career") => (await sql`select * from network.members where app_id=${app}`)[0];
 
   try {
     await start();
     const unknown = "+12125550174";
-    const unjoined = await send(turn("friends", "Pause matching", unknown));
+    const unjoined = await send(turn("friendship", "Pause matching", unknown));
     expect(await unjoined.json()).toMatchObject({ outcome: "handled", reason: "participation_controls", replies: [] });
     expect(await service!.accounts.personFor(unknown)).toBeUndefined();
-    for (const [app, keyword] of [["friends", "friends.help"], ["peon", "peon.biz"]] as const) {
+    for (const [app, keyword] of [["friendship", "friends.help"], ["career", "peon.biz"]] as const) {
       for (const message of [keyword, "Ari, 29", "I enjoy hiking and cooking", "Saturday afternoons work for me", "Small groups are good"]) {
         expect((await say(app, message)).status).toBe(200);
       }
     }
-    const peersBefore = (await member("peon")).prefs;
-    expect((await member("friends")).prefs).toMatchObject({ categoriesOptIn: ["social", "hobby"], quietHours: [21, 9], romanceOptIn: false });
+    const peersBefore = (await member("career")).prefs;
+    expect((await member("friendship")).prefs).toMatchObject({ categoriesOptIn: ["social", "hobby"], quietHours: [21, 9], romanceOptIn: false });
 
     // Quiet hours use the member's local clock, with no write for an ambiguous range.
-    expect(await (await say("friends", "Quiet hours 10 to 8")).json()).toMatchObject({ replies: [expect.stringContaining("Use whole local hours")] });
-    expect(await (await say("friends", "Quiet hours from 22:00 to 8")).json()).toMatchObject({ replies: [expect.stringContaining("Use whole local hours")] });
-    expect((await member("friends")).prefs.quietHours).toEqual([21, 9]);
-    const quiet = turn("friends", "Set quiet hours from 10 pm to 8 am");
+    expect(await (await say("friendship", "Quiet hours 10 to 8")).json()).toMatchObject({ replies: [expect.stringContaining("Use whole local hours")] });
+    expect(await (await say("friendship", "Quiet hours from 22:00 to 8")).json()).toMatchObject({ replies: [expect.stringContaining("Use whole local hours")] });
+    expect((await member("friendship")).prefs.quietHours).toEqual([21, 9]);
+    const quiet = turn("friendship", "Set quiet hours from 10 pm to 8 am");
     const confirmed = await (await send(quiet)).json();
     expect(confirmed).toMatchObject({ outcome: "handled", reason: "participation_controls", replyKind: "reply",
       replies: ["Quiet hours are 22:00 to 08:00 local time for this app."] });
     expect(await (await send(quiet)).json()).toEqual(confirmed);
-    expect(await sql`select id from network.events where app_id='friends' and type='member_preferences_changed'`).toHaveLength(1);
+    expect(await sql`select id from network.events where app_id='friendship' and type='member_preferences_changed'`).toHaveLength(1);
 
     // Only a direct signed command can change an offered category, and the other app keeps its settings.
-    expect(await (await say("friends", "Turn off hobby suggestions")).json()).toMatchObject({ replies: ["Hobby suggestions are off for this app."] });
-    expect(await (await say("friends", "Turn off event suggestions")).json()).toMatchObject({ reason: "participation_controls", replies: ["Event suggestions are off for this app."] });
+    expect(await (await say("friendship", "Turn off hobby suggestions")).json()).toMatchObject({ replies: ["Hobby suggestions are off for this app."] });
+    expect(await (await say("friendship", "Turn off event suggestions")).json()).toMatchObject({ reason: "participation_controls", replies: ["Event suggestions are off for this app."] });
     const person = (await service!.accounts.personFor(phone))!;
-    expect(await service!.submitProfile(person.id, "friends", phone, "Turn on hobby suggestions")).toBe("accepted");
-    expect(await (await say("friends", "Turn on dating suggestions")).json()).toMatchObject({ replies: ["Dating suggestions are unavailable for this membership."] });
-    expect((await member("friends")).prefs).toMatchObject({ categoriesOptIn: ["social"], quietHours: [22, 8], romanceOptIn: false });
-    expect((await member("peon")).prefs).toEqual(peersBefore);
+    expect(await service!.submitProfile(person.id, "friendship", phone, "Turn on hobby suggestions")).toBe("accepted");
+    expect(await (await say("friendship", "Turn on dating suggestions")).json()).toMatchObject({ reason: "participation_controls", replies: ["Love suggestions are unavailable for this membership."] });
+    expect((await member("friendship")).prefs).toMatchObject({ categoriesOptIn: ["social"], quietHours: [22, 8], romanceOptIn: false });
+    expect((await member("career")).prefs).toEqual(peersBefore);
 
-    expect(await (await say("friends", "Pause matching")).json()).toMatchObject({ replies: [expect.stringContaining("Matching is paused")] });
+    expect(await (await say("friendship", "Pause matching")).json()).toMatchObject({ replies: [expect.stringContaining("Matching is paused")] });
     await service!.close();
     await start();
-    expect((await member("friends")).participation_state).toBe("paused");
+    expect((await member("friendship")).participation_state).toBe("paused");
     expect(await (await send(quiet)).json()).toEqual(confirmed);
-    expect(await (await say("friends", "Resume matching")).json()).toMatchObject({ replies: [expect.stringContaining("Matching is no longer paused")] });
-    expect((await member("friends")).participation_state).toBe("normal");
-    expect(await (await say("friends", "PAUSE")).json()).toMatchObject({ replies: [expect.stringContaining("Matching is paused")] });
-    expect((await member("friends")).participation_state).toBe("paused");
-    expect(await (await say("friends", "Resume matching")).json()).toMatchObject({ replies: [expect.stringContaining("Matching is no longer paused")] });
-    expect((await member("friends")).participation_state).toBe("normal");
-    expect(await (await say("friends", "Pause matching, thanks!")).json()).toMatchObject({ reason: "participation_controls", replies: [expect.stringContaining("Matching is paused")] });
-    expect((await member("friends")).participation_state).toBe("paused");
-    expect(await (await say("friends", "Resume matching please")).json()).toMatchObject({ reason: "participation_controls", replies: [expect.stringContaining("Matching is no longer paused")] });
-    expect((await member("friends")).participation_state).toBe("normal");
-    expect(await (await say("friends", "Don't text me after 11pm thx")).json()).toMatchObject({ reason: "participation_controls", replies: ["Quiet hours are 23:00 to 08:00 local time for this app."] });
-    expect(await (await say("friends", "no texts before 7am plz")).json()).toMatchObject({ reason: "participation_controls", replies: ["Quiet hours are 23:00 to 07:00 local time for this app."] });
-    expect(await (await say("friends", "don't message me after 10pm ty")).json()).toMatchObject({ reason: "participation_controls", replies: ["Quiet hours are 22:00 to 07:00 local time for this app."] });
-    expect((await member("friends")).prefs.quietHours).toEqual([22, 7]);
-    expect(await (await say("friends", "stop receiving texts tonight thx")).json()).toMatchObject({ reason: "participation_controls", replies: ["Quiet hours apply every night. Send whole local hours, like ‘quiet hours 10 pm to 8 am’, to set them."] });
-    expect(await (await say("friends", "tonight stop receiving texts plz")).json()).toMatchObject({ reason: "participation_controls", replies: ["Quiet hours apply every night. Send whole local hours, like ‘quiet hours 10 pm to 8 am’, to set them."] });
-    expect(await (await say("friends", "stop receiving texts after 11 thx")).json()).toMatchObject({ reason: "participation_controls", replies: ["Use whole local hours, like ‘quiet hours 10 pm to 8 am’ or ‘quiet hours 22:00 to 08:00’."] });
-    expect(await (await say("friends", "stop receiving texts before 7 ty")).json()).toMatchObject({ reason: "participation_controls", replies: ["Use whole local hours, like ‘quiet hours 10 pm to 8 am’ or ‘quiet hours 22:00 to 08:00’."] });
-    expect((await member("friends")).prefs.quietHours).toEqual([22, 7]);
+    expect(await (await say("friendship", "Resume matching")).json()).toMatchObject({ replies: [expect.stringContaining("Matching is no longer paused")] });
+    expect((await member("friendship")).participation_state).toBe("normal");
+    expect(await (await say("friendship", "PAUSE")).json()).toMatchObject({ replies: [expect.stringContaining("Matching is paused")] });
+    expect((await member("friendship")).participation_state).toBe("paused");
+    expect(await (await say("friendship", "Resume matching")).json()).toMatchObject({ replies: [expect.stringContaining("Matching is no longer paused")] });
+    expect((await member("friendship")).participation_state).toBe("normal");
+    expect(await (await say("friendship", "Pause matching, thanks!")).json()).toMatchObject({ reason: "participation_controls", replies: [expect.stringContaining("Matching is paused")] });
+    expect((await member("friendship")).participation_state).toBe("paused");
+    expect(await (await say("friendship", "Resume matching please")).json()).toMatchObject({ reason: "participation_controls", replies: [expect.stringContaining("Matching is no longer paused")] });
+    expect((await member("friendship")).participation_state).toBe("normal");
+    expect(await (await say("friendship", "Don't text me after 11pm thx")).json()).toMatchObject({ reason: "participation_controls", replies: ["Quiet hours are 23:00 to 08:00 local time for this app."] });
+    expect(await (await say("friendship", "no texts before 7am plz")).json()).toMatchObject({ reason: "participation_controls", replies: ["Quiet hours are 23:00 to 07:00 local time for this app."] });
+    expect(await (await say("friendship", "don't message me after 10pm ty")).json()).toMatchObject({ reason: "participation_controls", replies: ["Quiet hours are 22:00 to 07:00 local time for this app."] });
+    expect((await member("friendship")).prefs.quietHours).toEqual([22, 7]);
+    expect(await (await say("friendship", "stop receiving texts tonight thx")).json()).toMatchObject({ reason: "participation_controls", replies: ["Quiet hours apply every night. Send whole local hours, like ‘quiet hours 10 pm to 8 am’, to set them."] });
+    expect(await (await say("friendship", "tonight stop receiving texts plz")).json()).toMatchObject({ reason: "participation_controls", replies: ["Quiet hours apply every night. Send whole local hours, like ‘quiet hours 10 pm to 8 am’, to set them."] });
+    expect(await (await say("friendship", "stop receiving texts after 11 thx")).json()).toMatchObject({ reason: "participation_controls", replies: ["Use whole local hours, like ‘quiet hours 10 pm to 8 am’ or ‘quiet hours 22:00 to 08:00’."] });
+    expect(await (await say("friendship", "stop receiving texts before 7 ty")).json()).toMatchObject({ reason: "participation_controls", replies: ["Use whole local hours, like ‘quiet hours 10 pm to 8 am’ or ‘quiet hours 22:00 to 08:00’."] });
+    expect((await member("friendship")).prefs.quietHours).toEqual([22, 7]);
     // A final mark before a closing thanks still turns quiet hours off.
-    expect(await (await say("friends", "Quiet hours off. Thanks!")).json()).toMatchObject({ replies: ["Quiet hours are off for this app."] });
-    expect((await member("friends")).prefs.quietHours).toEqual([0, 0]);
-    expect((await say("friends", "STOP")).status).toBe(200);
+    expect(await (await say("friendship", "Quiet hours off. Thanks!")).json()).toMatchObject({ replies: ["Quiet hours are off for this app."] });
+    expect((await member("friendship")).prefs.quietHours).toEqual([0, 0]);
+    expect((await say("friendship", "STOP")).status).toBe(200);
     expect((await send(quiet)).status).toBe(409);
-    const stopped = await say("friends", "Resume matching");
+    const stopped = await say("friendship", "Resume matching");
     expect(stopped.status).toBe(200);
     expect(await stopped.json()).toMatchObject({ outcome: "handled", accountEligible: false, replies: [] });
-    expect((await member("friends")).opted_out).toBe(true);
-    expect((await member("friends")).prefs.quietHours).toEqual([0, 0]);
+    expect((await member("friendship")).opted_out).toBe(true);
+    expect((await member("friendship")).prefs.quietHours).toEqual([0, 0]);
   } finally {
     await service?.close();
     await sql.close();
@@ -126,17 +126,17 @@ test.skipIf(!pgAvailable)("a pause text naming a weekday stores a paused window 
   let turnCount = 0;
   const send = async (text: string) => {
     clock.advance(MINUTE);
-    const input: TurnRequest = { app: "friends", text, from: phone, messageId: `pause-until-${++turnCount}`, channel: "blooio", transport: "imessage", receivedAt: clock.now(), to: null };
+    const input: TurnRequest = { app: publicAppId("friendship"), text, from: phone, messageId: `pause-until-${++turnCount}`, channel: "blooio", transport: "imessage", receivedAt: clock.now(), to: null };
     const body = JSON.stringify(input);
     const auth = await svcSign(secret, { method: "POST", path: TURN_PATH, id: input.messageId, body, nowS: Math.floor(clock.now() / 1000) });
     return service!.fetch(new Request(`http://localhost${TURN_PATH}`, { method: "POST", headers: { "content-type": "application/json", ...auth }, body }));
   };
-  const member = async () => (await sql`select * from network.members where app_id='friends'`)[0];
+  const member = async () => (await sql`select * from network.members where app_id='friendship'`)[0];
   try {
     service = new NetworkService({
       url, clock, log: () => {}, photoStorage: null, adapter: () => new DryRunAdapter(() => {}),
       env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret },
-      networks: [{ id: "friends:nyc", matchingEnabled: false }],
+      networks: [{ id: "friendship:nyc", matchingEnabled: false }],
     });
     await service.start();
     for (const message of ["friends.help", "Ari, 29", "I enjoy hiking and cooking", "Saturday afternoons work for me", "Small groups are good"]) {
@@ -171,19 +171,19 @@ test.skipIf(!pgAvailable)("a texted pause with a duration holds matching until i
   const start = Date.UTC(2026, 10, 16, 16);
   const clock = new SimClock(start);
   const secret = "synthetic-timed-participation-pause-fixture";
-  const app = APPS.friends;
+  const app = APPS.friendship;
   const codes = new Map<string, string>();
   const otp = { name: "fake", send: async (e164: string) => { codes.set(e164, "246810"); return { code: "246810" }; } };
   const adapter = new BlooioAdapter({ app: app.id, from: "+12125550190", clock, log: () => {}, provider: {
     kind: "sim", send: async request => ({ providerMessageId: `sim:${request.idempotencyKey}`, status: "sent" }) } });
   const service = new NetworkService({
     url, clock, log: () => {}, photoStorage: null, adapter: () => adapter, publicApi: { otp, minStartMs: 0, minVerifyMs: 0 },
-    env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret }, networks: [{ id: "friends:nyc", matchingEnabled: false }],
+    env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret }, networks: [{ id: "friendship:nyc", matchingEnabled: false }],
   });
   let seq = 0;
   const turn = (from: string, text: string): TurnRequest => {
     clock.advance(MINUTE);
-    return { app: app.id, channel: "blooio", from, to: null, messageId: `timed-${++seq}`, transport: "imessage", receivedAt: clock.now(), text };
+    return { app: publicAppId(app.id), channel: "blooio", from, to: null, messageId: `timed-${++seq}`, transport: "imessage", receivedAt: clock.now(), text };
   };
   const send = async (input: TurnRequest) => {
     const body = JSON.stringify(input);
@@ -206,7 +206,7 @@ test.skipIf(!pgAvailable)("a texted pause with a duration holds matching until i
   const specs: Spec[] = [];
   try {
     await service.start();
-    const rt = service.runtimes.get("friends:nyc")!;
+    const rt = service.runtimes.get("friendship:nyc")!;
     for (const [index, name] of ["Ari", "Bo", "Ed", "Gus", "Cy", "Di", "Fa", "Hal"].entries()) {
       phone[name] = `+121255502${index}1`;
       const joined = await service.accounts.join(app, { e164: phone[name]!, personId: null }, { firstName: name, age: 30, consent: { sms: true, wording: app.consent.text } });

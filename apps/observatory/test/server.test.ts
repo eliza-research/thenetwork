@@ -111,7 +111,7 @@ describe("observatory server", () => {
     const t = await ticket();
     expect(await connect(`${ws}?ticket=${t}`)).toBe("open");
     expect(await connect(`${ws}?ticket=${t}`)).toBe("refused"); // one use
-    expect(await connect(`${ws}?app=slop&ticket=${await ticket()}`)).toBe("refused"); // a ticket is for its app (ntwrk)
+    expect(await connect(`${ws}?app=love&ticket=${await ticket()}`)).toBe("refused"); // a ticket is for its app (ntwrk)
     expect(await connect(ws, { headers: AUTH })).toBe("open");
   });
 

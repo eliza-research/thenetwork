@@ -139,7 +139,7 @@ async function bulkSeedVenuesIntoPg(sql: SQL, venues: readonly VenueRecord[]): P
   `;
 }
 
-describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matchmakers, suppression bridge & slop-only RLS (PostgreSQL)", () => {
+describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matchmakers, suppression bridge & love-only RLS (PostgreSQL)", () => {
   let url = "";
   let sql: SQL;
 
@@ -180,10 +180,10 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
       matching_enabled: boolean;
     }>;
     expect(networks.map(r => `${r.id}:${r.matching_enabled}`)).toEqual([
-      "friends:chicago:false", "friends:la:false", "friends:miami:false", "friends:nyc:true", "friends:sf:false",
+      "career:chicago:false", "career:la:false", "career:miami:false", "career:nyc:true", "career:sf:false",
+      "friendship:chicago:false", "friendship:la:false", "friendship:miami:false", "friendship:nyc:true", "friendship:sf:false",
+      "love:chicago:false", "love:la:false", "love:miami:false", "love:nyc:true", "love:sf:false",
       "ntwrk:chicago:false", "ntwrk:la:false", "ntwrk:miami:false", "ntwrk:nyc:true", "ntwrk:sf:false",
-      "peon:chicago:false", "peon:la:false", "peon:miami:false", "peon:nyc:true", "peon:sf:false",
-      "slop:chicago:false", "slop:la:false", "slop:miami:false", "slop:nyc:true", "slop:sf:false",
     ]);
 
     const personas = (await sql`
@@ -326,11 +326,11 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
       insert into platform.venue_concurrent_holds
         (id, app_id, venue_id, opportunity_id, window_start, window_end, headcount, status)
       values
-        ('hold-a', 'friends', 'sf-gamescape', 'opp-f1', ${wStart}, ${wEnd}, 4, 'active'),
-        ('hold-b', 'friends', 'sf-gamescape', 'opp-f2', ${overlapStart}, ${overlapEnd}, 3, 'active'),
-        ('hold-c', 'friends', 'sf-gamescape', 'opp-f3', ${wStart}, ${wEnd}, 5, 'released'),
-        ('hold-d', 'friends', 'sf-gamescape', 'opp-f4', ${disjointStart}, ${disjointEnd}, 4, 'active'),
-        ('hold-e', 'slop',    'sf-gamescape', 'opp-s1', ${wStart}, ${wEnd}, 2, 'active')
+        ('hold-a', 'friendship', 'sf-gamescape', 'opp-f1', ${wStart}, ${wEnd}, 4, 'active'),
+        ('hold-b', 'friendship', 'sf-gamescape', 'opp-f2', ${overlapStart}, ${overlapEnd}, 3, 'active'),
+        ('hold-c', 'friendship', 'sf-gamescape', 'opp-f3', ${wStart}, ${wEnd}, 5, 'released'),
+        ('hold-d', 'friendship', 'sf-gamescape', 'opp-f4', ${disjointStart}, ${disjointEnd}, 4, 'active'),
+        ('hold-e', 'love',    'sf-gamescape', 'opp-s1', ${wStart}, ${wEnd}, 2, 'active')
     `;
 
     const readOverlapAs = (role: "platform_service" | "network_service", appId: string) =>
@@ -348,15 +348,15 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
         return r!.headcount;
       });
 
-    expect(await readOverlapAs("network_service", "friends")).toBe(9);
-    expect(await readOverlapAs("network_service", "slop")).toBe(9);
-    expect(await readOverlapAs("platform_service", "peon")).toBe(9);
+    expect(await readOverlapAs("network_service", "friendship")).toBe(9);
+    expect(await readOverlapAs("network_service", "love")).toBe(9);
+    expect(await readOverlapAs("platform_service", "career")).toBe(9);
 
     const obsRoles = (await sql`
       select rolname from pg_roles where rolname like 'network_observatory%' order by rolname
     `) as Array<{ rolname: string }>;
     expect(obsRoles.map(r => r.rolname)).toContain("network_observatory");
-    expect(obsRoles.map(r => r.rolname)).toContain("network_observatory_slop");
+    expect(obsRoles.map(r => r.rolname)).toContain("network_observatory_love");
     expect(obsRoles.map(r => r.rolname)).toContain("network_observatory_cross_app");
 
     for (const { rolname } of obsRoles) {
@@ -387,7 +387,7 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
          approved_external_cap, hide_guest_list, approval_required, external_crowd_disclosed,
          review_approved, status)
       values
-        ('ext-ev-valid-1', 'sf', 'friends', 'host_native', 'luma', 'SF Pokemon TCG Meetup',
+        ('ext-ev-valid-1', 'sf', 'friendship', 'host_native', 'luma', 'SF Pokemon TCG Meetup',
          'pokemon_tcg', 'sf-gamescape', true, ${startAt}, ${endAt}, 1, 2, 10, true, true, true, true, 'published')
       on conflict (id) do nothing
     `;
@@ -397,7 +397,7 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
         (id, city, app_id, source, platform, title, venue_id, is_public, start_at, end_at,
          confirmed_network_anchors, approved_external_cap, external_crowd_disclosed, review_approved, status)
       values
-        ('ext-ev-unreviewed', 'sf', 'friends', 'host_native', 'luma', 'Unreviewed', 'sf-gamescape', true,
+        ('ext-ev-unreviewed', 'sf', 'friendship', 'host_native', 'luma', 'Unreviewed', 'sf-gamescape', true,
          ${startAt}, ${endAt}, 1, 6, true, false, 'published')
     `.then(() => "ok", e => String(e.message));
     expect(unreviewedPubErr).toContain("external_events_publish_gate_check");
@@ -407,7 +407,7 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
         (id, city, app_id, source, platform, title, venue_id, is_public, start_at, end_at,
          confirmed_network_anchors, approved_external_cap, external_crowd_disclosed, review_approved, status)
       values
-        ('ext-ev-no-anchor', 'sf', 'friends', 'host_native', 'luma', 'No Anchor', 'sf-gamescape', true,
+        ('ext-ev-no-anchor', 'sf', 'friendship', 'host_native', 'luma', 'No Anchor', 'sf-gamescape', true,
          ${startAt}, ${endAt}, 0, 6, true, true, 'published')
     `.then(() => "ok", e => String(e.message));
     expect(noAnchorPubErr).toContain("external_events_publish_gate_check");
@@ -417,7 +417,7 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
         (id, city, app_id, source, platform, title, venue_id, is_public, start_at, end_at,
          confirmed_network_anchors, approved_external_cap, external_crowd_disclosed, review_approved, status)
       values
-        ('ext-ev-undisclosed', 'sf', 'friends', 'host_native', 'luma', 'Undisclosed', 'sf-gamescape', true,
+        ('ext-ev-undisclosed', 'sf', 'friendship', 'host_native', 'luma', 'Undisclosed', 'sf-gamescape', true,
          ${startAt}, ${endAt}, 1, 6, false, true, 'active')
     `.then(() => "ok", e => String(e.message));
     expect(undisclosedPubErr).toContain("external_events_publish_gate_check");
@@ -426,7 +426,7 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
       insert into platform.external_events
         (id, city, app_id, source, platform, title, venue_id, is_public, start_at, end_at, approved_external_cap)
       values
-        ('ext-ev-scraped', 'sf', 'friends', 'scraped', 'luma', 'Scraped Event', 'sf-gamescape', true, ${startAt}, ${endAt}, 6)
+        ('ext-ev-scraped', 'sf', 'friendship', 'scraped', 'luma', 'Scraped Event', 'sf-gamescape', true, ${startAt}, ${endAt}, 6)
     `.then(() => "ok", e => String(e.message));
     expect(scrapedErr).not.toBe("ok");
 
@@ -434,7 +434,7 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
       insert into platform.external_events
         (id, city, app_id, source, platform, title, venue_id, is_public, start_at, end_at, approved_external_cap)
       values
-        ('ext-ev-private', 'sf', 'friends', 'host_native', 'partiful', 'House Party', 'sf-gamescape', false, ${startAt}, ${endAt}, 6)
+        ('ext-ev-private', 'sf', 'friendship', 'host_native', 'partiful', 'House Party', 'sf-gamescape', false, ${startAt}, ${endAt}, 6)
     `.then(() => "ok", e => String(e.message));
     expect(nonPublicErr).not.toBe("ok");
 
@@ -442,7 +442,7 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
       insert into platform.external_events
         (id, city, app_id, source, platform, title, venue_id, is_public, start_at, end_at, approved_external_cap)
       values
-        ('ext-ev-cap-16', 'sf', 'friends', 'official_api', 'meetup', 'Too Big', 'sf-gamescape', true, ${startAt}, ${endAt}, 16)
+        ('ext-ev-cap-16', 'sf', 'friendship', 'official_api', 'meetup', 'Too Big', 'sf-gamescape', true, ${startAt}, ${endAt}, 16)
     `.then(() => "ok", e => String(e.message));
     expect(capErr).not.toBe("ok");
 
@@ -450,7 +450,7 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
       insert into platform.external_events
         (id, city, app_id, source, platform, title, venue_id, is_public, start_at, end_at, approved_external_cap, hide_guest_list)
       values
-        ('ext-ev-open-guests', 'sf', 'friends', 'host_native', 'luma', 'Open List', 'sf-gamescape', true, ${startAt}, ${endAt}, 5, false)
+        ('ext-ev-open-guests', 'sf', 'friendship', 'host_native', 'luma', 'Open List', 'sf-gamescape', true, ${startAt}, ${endAt}, 5, false)
     `.then(() => "ok", e => String(e.message));
     expect(hideErr).not.toBe("ok");
 
@@ -458,7 +458,7 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
       insert into platform.external_events
         (id, city, app_id, source, platform, title, venue_id, is_public, start_at, end_at, approved_external_cap, approval_required)
       values
-        ('ext-ev-no-approval', 'sf', 'friends', 'host_native', 'luma', 'Unscreened', 'sf-gamescape', true, ${startAt}, ${endAt}, 5, false)
+        ('ext-ev-no-approval', 'sf', 'friendship', 'host_native', 'luma', 'Unscreened', 'sf-gamescape', true, ${startAt}, ${endAt}, 5, false)
     `.then(() => "ok", e => String(e.message));
     expect(approvalErr).not.toBe("ok");
 
@@ -510,13 +510,13 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
       insert into network.meetup_arrivals
         (id, app_id, opportunity_id, member_id, state, updated_at)
       values
-        ('ma-ok-1', 'slop', 'opp-ma-1', 'm-ma-1', 'en_route', ${arrivalAt})
+        ('ma-ok-1', 'love', 'opp-ma-1', 'm-ma-1', 'en_route', ${arrivalAt})
     `;
     const dupArrivalErr = await sql`
       insert into network.meetup_arrivals
         (id, app_id, opportunity_id, member_id, state, updated_at)
       values
-        ('ma-dup-1', 'slop', 'opp-ma-1', 'm-ma-1', 'arrived', ${arrivalAt})
+        ('ma-dup-1', 'love', 'opp-ma-1', 'm-ma-1', 'arrived', ${arrivalAt})
     `.then(() => "ok", e => String(e.message));
     expect(dupArrivalErr).toContain("meetup_arrivals_app_opp_member_key");
 
@@ -524,7 +524,7 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
       insert into network.meetup_arrivals
         (id, app_id, opportunity_id, member_id, state, updated_at)
       values
-        ('ma-bad-state', 'slop', 'opp-ma-2', 'm-ma-1', 'teleported', ${arrivalAt})
+        ('ma-bad-state', 'love', 'opp-ma-2', 'm-ma-1', 'teleported', ${arrivalAt})
     `.then(() => "ok", e => String(e.message));
     expect(badArrivalState).toContain("meetup_arrivals_state_check");
 
@@ -532,7 +532,7 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
       insert into network.meetup_arrivals
         (id, app_id, opportunity_id, member_id, state, backup_venue_id, updated_at)
       values
-        ('ma-bad-fk', 'slop', 'opp-ma-3', 'm-ma-1', 'venue_full', 'nonexistent-venue', ${arrivalAt})
+        ('ma-bad-fk', 'love', 'opp-ma-3', 'm-ma-1', 'venue_full', 'nonexistent-venue', ${arrivalAt})
     `.then(() => "ok", e => String(e.message));
     expect(badArrivalBackup).toContain("meetup_arrivals_backup_venue_id_fkey");
   }, T);
@@ -610,11 +610,11 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
     expect(await checkSuppressed("ph_clean_1")).toBe(false);
     await sql`drop table marketing.humans`;
 
-    // platform_service & network_service can execute (SECURITY DEFINER boolean-only), even under peon app context.
+    // platform_service & network_service can execute (SECURITY DEFINER boolean-only), even under career app context.
     for (const role of ["platform_service", "network_service"] as const) {
       const ok = await sql.begin(async tx => {
         await tx.unsafe(`set local role ${role}`);
-        await tx`select set_config('app.current_app', 'peon', true), set_config('app.app_id', 'peon', true)`;
+        await tx`select set_config('app.current_app', 'career', true), set_config('app.app_id', 'career', true)`;
         const [row] = (await tx`select platform.is_suppressed_phone_hash('ph_perm_1') as s`) as Array<{ s: boolean }>;
         return row!.s;
       });
@@ -634,7 +634,7 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
     }
   }, T);
 
-  test("strict fail-closed slop-only RLS on external_prospects, external_sourcing_tickets, and external_prospect_suppressions", async () => {
+  test("strict fail-closed love-only RLS on external_prospects, external_sourcing_tickets, and external_prospect_suppressions", async () => {
     const expiresAt = new Date(WED_14_SF + 30 * DAY);
 
     await sql`
@@ -648,7 +648,7 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
       insert into platform.external_sourcing_tickets
         (id, city, app_id, member_id, prospect_id, prospect_dedupe_hash, assigned_persona_id, state)
       values
-        ('fw-t-1', 'sf', 'slop', 'm-slop-1', 'fw-p-1', 'hmac_fw_p_1', 'sf-f', 'scouting')
+        ('fw-t-1', 'sf', 'love', 'm-love-1', 'fw-p-1', 'hmac_fw_p_1', 'sf-f', 'scouting')
       on conflict (id) do nothing
     `;
     await sql`
@@ -707,7 +707,7 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
             insert into platform.external_sourcing_tickets
               (id, city, app_id, member_id, assigned_persona_id, state)
             values
-              (${`fw-tw-${tag}`}, 'sf', 'slop', 'm-slop-w', 'sf-f', 'scouting')
+              (${`fw-tw-${tag}`}, 'sf', 'love', 'm-love-w', 'sf-f', 'scouting')
           `;
         } else {
           await tx`
@@ -719,10 +719,10 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
         }
       }).then(() => "ok", e => String(e.message));
 
-    // slop reads AND writes on both platform_service and network_service.
+    // love reads AND writes on both platform_service and network_service.
     for (const [role, gucs, tag] of [
-      ["platform_service", { currentApp: "slop" }, "ps_slop"],
-      ["network_service", { appId: "slop" }, "ns_slop"],
+      ["platform_service", { currentApp: "love" }, "ps_love"],
+      ["network_service", { appId: "love" }, "ns_love"],
     ] as const) {
       const counts = await queryAs(role, gucs);
       expect(counts.prospects).toBeGreaterThanOrEqual(1);
@@ -734,22 +734,22 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
       expect(await writeAs(role, gucs, "external_prospect_suppressions", tag)).toBe("ok");
     }
 
-    // peon, friends, ntwrk, unset, and mismatched dual-GUC sessions ALL see 0 rows and CANNOT write.
+    // career, friendship, ntwrk, unset, and mismatched dual-GUC sessions ALL see 0 rows and CANNOT write.
     const blockedCases: Array<[
       "platform_service" | "network_service",
       { currentApp?: string; appId?: string },
       string,
     ]> = [
-      ["platform_service", { currentApp: "peon" }, "ps_peon"],
-      ["platform_service", { currentApp: "friends" }, "ps_friends"],
+      ["platform_service", { currentApp: "career" }, "ps_career"],
+      ["platform_service", { currentApp: "friendship" }, "ps_friendship"],
       ["platform_service", { currentApp: "ntwrk" }, "ps_ntwrk"],
       ["platform_service", {}, "ps_unset"],
-      ["platform_service", { currentApp: "slop", appId: "peon" }, "ps_mismatch"],
-      ["network_service", { appId: "peon" }, "ns_peon"],
-      ["network_service", { appId: "friends" }, "ns_friends"],
+      ["platform_service", { currentApp: "love", appId: "career" }, "ps_mismatch"],
+      ["network_service", { appId: "career" }, "ns_career"],
+      ["network_service", { appId: "friendship" }, "ns_friendship"],
       ["network_service", { appId: "ntwrk" }, "ns_ntwrk"],
       ["network_service", {}, "ns_unset"],
-      ["network_service", { currentApp: "friends", appId: "slop" }, "ns_mismatch"],
+      ["network_service", { currentApp: "friendship", appId: "love" }, "ns_mismatch"],
     ];
 
     for (const [role, gucs, tag] of blockedCases) {
@@ -779,7 +779,7 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
         (select prosecdef from pg_proc where oid = ${signature}::regprocedure) as security_definer,
         has_function_privilege('platform_service', ${signature}, 'execute') as platform,
         has_function_privilege('network_service', ${signature}, 'execute') as network,
-        has_function_privilege('network_observatory_friends', ${signature}, 'execute') as observatory
+        has_function_privilege('network_observatory_friendship', ${signature}, 'execute') as observatory
     `;
     expect(permissions).toEqual({ result: "void", security_definer: false, platform: true, network: true, observatory: false });
 
@@ -790,11 +790,11 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
     `;
     await sql.begin(async tx => {
       await tx`set local role platform_service`;
-      await tx`select set_config('app.current_app', 'friends', true), set_config('app.app_id', 'friends', true)`;
+      await tx`select set_config('app.current_app', 'friendship', true), set_config('app.app_id', 'friendship', true)`;
       expect(await tx`select id from platform.external_prospects where phone_hash = ${phoneHash}`).toEqual([]);
       await tx`select platform.purge_bound_external_prospects(${phoneHash}, 'deletion_requested', null)`;
       expect(await tx`select current_setting('app.current_app') as current_app, current_setting('app.app_id') as app_id`)
-        .toEqual([{ current_app: "friends", app_id: "friends" }]);
+        .toEqual([{ current_app: "friendship", app_id: "friendship" }]);
       expect(await tx`select dedupe_hash from platform.external_prospect_suppressions where phone_hash = ${phoneHash}`).toEqual([]);
     });
     expect(await sql`select id from platform.external_prospects where phone_hash = ${phoneHash}`).toEqual([]);
@@ -828,7 +828,7 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
       phoneHash: birthHash,
     });
     const membership = {
-      app: "friends" as const,
+      app: "friendship" as const,
       personId,
       memberId: "m-underage-signup-birth",
       state: "active" as const,

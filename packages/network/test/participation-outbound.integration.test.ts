@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
+import { publicAppId, DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
@@ -20,7 +20,7 @@ test.skipIf(!pgAvailable)("queued invitations and meeting messages recheck the c
   const sql = new SQL(url);
   const clock = new SimClock(Date.UTC(2026, 10, 16, 16));
   const secret = "synthetic-named-cancellation-fixture";
-  const app = APPS.friends;
+  const app = APPS.friendship;
   const phones = ["+12125550381", "+12125550382"];
   const calls: SendRequest[] = [];
   const adapter = new BlooioAdapter({ app: app.id, from: "+12125550380", clock, log: () => {}, provider: {
@@ -31,10 +31,10 @@ test.skipIf(!pgAvailable)("queued invitations and meeting messages recheck the c
   } });
   const service = new NetworkService({
     url, clock, log: () => {}, photoStorage: null, adapter: () => adapter,
-    env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret }, networks: [{ id: "friends:nyc", matchingEnabled: false }],
+    env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret }, networks: [{ id: "friendship:nyc", matchingEnabled: false }],
   });
   const sendTurn = async (messageId: string, text: string, receivedAt = clock.now()) => {
-    const input: TurnRequest = { app: app.id, channel: "blooio", from: phones[0]!, to: null, messageId,
+    const input: TurnRequest = { app: publicAppId(app.id), channel: "blooio", from: phones[0]!, to: null, messageId,
       transport: "imessage", receivedAt, text };
     const body = JSON.stringify(input);
     const headers = await svcSign(secret, { method: "POST", path: TURN_PATH, id: messageId, body, nowS: Math.floor(clock.now() / 1000) });
@@ -42,7 +42,7 @@ test.skipIf(!pgAvailable)("queued invitations and meeting messages recheck the c
   };
   try {
     await service.start();
-    const rt = service.runtimes.get("friends:nyc")!;
+    const rt = service.runtimes.get("friendship:nyc")!;
     const staff = { id: "fixture-staff", roles: ["safety" as const], grants: [{ role: "safety" as const, app: app.id }], via: "sso" as const };
     const members: Spec[] = [];
     for (const [index, e164] of phones.entries()) {

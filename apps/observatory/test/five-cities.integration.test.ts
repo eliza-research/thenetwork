@@ -95,7 +95,7 @@ describe.skipIf(!pgAvailable)("Observatory five-city seed, RealSource, roles and
     const as = <R = any>(role: string, q: (tx: SQL) => Promise<R>) =>
       sql.begin(async tx => { await tx.unsafe(`set local role ${role}`); return q(tx); })
         .then(v => ({ ok: true as const, v }), e => ({ ok: false as const, e: String((e as Error).message) }));
-    for (const role of ["network_observatory", "network_observatory_ntwrk", "network_observatory_slop", "network_observatory_peon", "network_observatory_friends"]) {
+    for (const role of ["network_observatory", "network_observatory_ntwrk", "network_observatory_love", "network_observatory_career", "network_observatory_friendship"]) {
       const venues = await as(role, tx => tx`select count(*)::int as n from platform.venues`);
       expect([role, venues]).toEqual([role, { ok: true, v: [{ n: ALL_SEED_VENUES.length }] }]);
       const cities = await as(role, tx => tx`select count(*)::int as n from platform.cities`);
@@ -133,18 +133,18 @@ describe.skipIf(!pgAvailable)("Observatory five-city seed, RealSource, roles and
       { channel: "warm_email", n: 5 },
     ]);
 
-    const openApp = async (app: "ntwrk" | "friends" | "slop" | "peon") => {
+    const openApp = async (app: "ntwrk" | "friendship" | "love" | "career") => {
       const r = new RealSource({ url, app, pollMs: 3_600_000, pushMs: 3_600_000, service: false });
       sources.push(r);
       await r.init();
       return r;
     };
 
-    const [ntwrk, friends, slop, peon] = await Promise.all([
-      openApp("ntwrk"), openApp("friends"), openApp("slop"), openApp("peon"),
+    const [ntwrk, friendship, love, career] = await Promise.all([
+      openApp("ntwrk"), openApp("friendship"), openApp("love"), openApp("career"),
     ]);
 
-    for (const [app, src] of [["ntwrk", ntwrk], ["friends", friends], ["slop", slop], ["peon", peon]] as const) {
+    for (const [app, src] of [["ntwrk", ntwrk], ["friendship", friendship], ["love", love], ["career", career]] as const) {
       const st = src.state();
       expect(st.env.error).toBeUndefined();
       expect(Object.keys(st.stats.byCity).sort()).toEqual([...CITY_IDS].sort());
@@ -157,18 +157,18 @@ describe.skipIf(!pgAvailable)("Observatory five-city seed, RealSource, roles and
       }
     }
 
-    // friends, slop, ntwrk opportunities have primary + backup venues
-    for (const src of [friends, slop, ntwrk]) {
+    // friendship, love, ntwrk opportunities have primary + backup venues
+    for (const src of [friendship, love, ntwrk]) {
       const opps = src.state().opportunities;
       expect(opps.length).toBeGreaterThanOrEqual(10);
       expect(opps.every(o => !!o.venue?.id && !!o.backupVenue?.id)).toBe(true);
     }
 
-    // peon work intros have ZERO physical venues and all 3 workIntroChannels
-    const peonOpps = peon.state().opportunities;
-    expect(peonOpps.length).toBe(15);
-    expect(peonOpps.every(o => o.venue === undefined && o.backupVenue === undefined)).toBe(true);
-    expect(new Set(peonOpps.map(o => o.workIntroChannel))).toEqual(new Set(["WarmEmail", "ScheduledVideo", "RelayShare"]));
+    // career work intros have ZERO physical venues and all 3 workIntroChannels
+    const careerOpps = career.state().opportunities;
+    expect(careerOpps.length).toBe(15);
+    expect(careerOpps.every(o => o.venue === undefined && o.backupVenue === undefined)).toBe(true);
+    expect(new Set(careerOpps.map(o => o.workIntroChannel))).toEqual(new Set(["WarmEmail", "ScheduledVideo", "RelayShare"]));
 
     // ntwrk teen single-player members: 1 per city, 0 opportunities, 0 adult contacts
     const ntwrkState = ntwrk.state();
@@ -185,19 +185,19 @@ describe.skipIf(!pgAvailable)("Observatory five-city seed, RealSource, roles and
     expect((await fetch(`${obs.url}/api/cities`)).status).toBe(401);
     expect((await fetch(`${obs.url}/api/venues`)).status).toBe(401);
 
-    const citiesRes = await fetch(`${obs.url}/api/cities?app=friends`, { headers: AUTH });
+    const citiesRes = await fetch(`${obs.url}/api/cities?app=friendship`, { headers: AUTH });
     expect(citiesRes.status).toBe(200);
     const { cities } = await citiesRes.json() as { cities: ObsCitySummary[] };
     expect(cities.map(c => c.id).sort()).toEqual([...CITY_IDS].sort());
     expect(cities.every(c => c.memberCount === 10 && c.opportunityCount === 3 && c.venueCount >= 12)).toBe(true);
 
-    const allVenuesRes = await fetch(`${obs.url}/api/venues?app=friends`, { headers: AUTH });
+    const allVenuesRes = await fetch(`${obs.url}/api/venues?app=friendship`, { headers: AUTH });
     expect(allVenuesRes.status).toBe(200);
     const allVenues = await allVenuesRes.json() as { city: string; venues: ObsVenue[] };
     expect(allVenues.city).toBe("all");
     expect(allVenues.venues.length).toBe(ALL_SEED_VENUES.length);
 
-    const miamiRes = await fetch(`${obs.url}/api/venues?app=friends&city=miami`, { headers: AUTH });
+    const miamiRes = await fetch(`${obs.url}/api/venues?app=friendship&city=miami`, { headers: AUTH });
     expect(miamiRes.status).toBe(200);
     const miami = await miamiRes.json() as { city: string; venues: ObsVenue[] };
     expect(miami.city).toBe("miami");
@@ -227,7 +227,7 @@ describe.skipIf(!pgAvailable)("Observatory five-city seed, RealSource, roles and
         anchorZip: "80202",
         aliases: ["ephemeral"],
         center: { lat: 39.7392, lng: -104.9903 },
-        dateMaxMinutes: 30,
+        loveMaxMinutes: 30,
         groupMaxMinutes: 40,
         kmPerMinute: 0.45,
         baseMinutes: 8,

@@ -1,7 +1,7 @@
 // Thin shell for venue open-hours checks, venue ranking, primary/backup selection,
 // top-1 suggestion pivot loop, Bayesian venue feedback & quarantine, post-event follow-up
 // scheduling, arrival relay gates, and anchor failover.
-// All pure business decisions delegate to the Vibespec-generated modules under ./generated/.
+// All pure career decisions delegate to the Vibespec-generated modules under ./generated/.
 
 import { tryChatJson } from "./chatJson.ts";
 import { HOUR, MINUTE } from "./clock.ts";
@@ -30,11 +30,11 @@ import {
 import {
   canPivotSuggestion,
   computeDensityTier,
-  dateActivityAllowed,
+  loveActivityAllowed,
   maxSuggestionPivots,
   modeVenueScore,
   nextSuggestionAction,
-  slopNicheHobbyBonus,
+  loveNicheHobbyBonus,
   type ModeVenueScoreInput,
 } from "./generated/suggestionFlow.ts";
 import {
@@ -61,9 +61,9 @@ import {
 import { chooseWorkIntroChannel } from "./generated/workIntroChannel.ts";
 import {
   DOMAIN_TO_APP,
-  isBusinessDomain,
+  isCareerDomain,
   isCity,
-  isDatingDomain,
+  isLoveDomain,
   isDomainId,
   isFriendshipDomain,
   type AppId,
@@ -146,7 +146,7 @@ export interface VenueRankRequest {
   memberAreas: string[];
   members: MemberVenuePrefs[];
   startMs: number;
-  mode: "date" | "group" | "solo" | "professional";
+  mode: "love" | "group" | "solo" | "professional";
   app?: AppId | DomainId;
   domain?: DomainId;
   isWeekendOrHoliday?: boolean;
@@ -204,7 +204,7 @@ export interface PivotFilterOptions {
 export interface TopOneCopyOptions {
   state: TopOneSuggestionState;
   whenLabel: string;
-  mode: "date" | "group" | "solo" | "professional";
+  mode: "love" | "group" | "solo" | "professional";
   partnerFirstName?: string;
   why?: string;
 }
@@ -491,14 +491,14 @@ export function rankVenuesForMatch(
   const isWeekendOrHoliday = request.isWeekendOrHoliday ?? venueShortFreshnessDay(startParts, isCity(cityKey));
   const badWeatherOrAfterDark = request.badWeatherOrAfterDark ?? isAfterDark;
   const effectiveScope = request.domain ?? request.app;
-  const isProfessional = request.mode === "professional" || (effectiveScope !== undefined && isBusinessDomain(effectiveScope));
-  const isFirstMeet = request.isFirstMeet ?? (request.mode === "date" || isProfessional);
+  const isProfessional = request.mode === "professional" || (effectiveScope !== undefined && isCareerDomain(effectiveScope));
+  const isFirstMeet = request.isFirstMeet ?? (request.mode === "love" || isProfessional);
   const hasReservation = request.hasReservation ?? false;
   const teenFriendAllowed = isProfessional ? false : (request.teenFriendAllowed ?? false);
   const scoreMode = (effectiveScope !== undefined && isFriendshipDomain(effectiveScope))
     || (effectiveScope === undefined && request.mode === "group")
-    ? "friends"
-    : "slop";
+    ? "friendship"
+    : "love";
 
   const anyMinor = request.members.length === 0 || request.members.some(m => !canBeMatched(m.age));
   const finiteAges = request.members.map(m => m.age).filter(a => Number.isFinite(a));
@@ -524,11 +524,11 @@ export function rankVenuesForMatch(
   const activityCtx = buildHoistedActivityContext(request.members, request.targetHobbies);
   const midpoint =
     request.memberAreas.length > 0
-      ? chooseFairMidpoint(cityKey, request.memberAreas, request.mode === "group" ? "group" : "date")
+      ? chooseFairMidpoint(cityKey, request.memberAreas, request.mode === "group" ? "group" : "love")
       : undefined;
   const defaultLimit =
     request.overrideTravelLimitMin ??
-    (request.mode === "group" ? citySpec?.groupMaxMinutes ?? 35 : citySpec?.dateMaxMinutes ?? 25);
+    (request.mode === "group" ? citySpec?.groupMaxMinutes ?? 35 : citySpec?.loveMaxMinutes ?? 25);
   const memberMaxTravel = request.members
     .map(m => m.maxTravelMinutes)
     .filter((v): v is number => typeof v === "number" && v > 0);
@@ -656,7 +656,7 @@ export function rankVenuesForMatch(
     const midpointBonus = midpoint && midpoint.neighborhood.name === venue.neighborhood ? 6 : 0;
 
     const activity = computeActivityFitScore(venue, activityCtx);
-    const dateVibeFit = computeDateVibeScore(venue, activityCtx, isProfessional);
+    const loveVibeFit = computeDateVibeScore(venue, activityCtx, isProfessional);
     const safetyAcoustics = computeSafetyAcousticsScore(venue, isNight);
     const nicheHobbyBonus = activity.bothShareHighHobbyAffinity ? 15 : 0;
 
@@ -664,7 +664,7 @@ export function rankVenuesForMatch(
       scoreMode,
       activityFit: activity.activityFit,
       groupRubric: rubricScore,
-      dateVibeFit,
+      loveVibeFit,
       personaScore,
       travelScore,
       budgetFit: budgetFitScore,
@@ -981,7 +981,7 @@ export interface VenueLLMRerankOptions {
   llm?: LLM;
   candidates: readonly VenueCandidateResult[];
   shareableInterests?: readonly string[];
-  mode: "date" | "group" | "solo" | "professional";
+  mode: "love" | "group" | "solo" | "professional";
   forbiddenFacts?: readonly string[];
   extraLeakCheck?: (text: string) => string | null;
   deadlineMs?: number;
@@ -1153,7 +1153,7 @@ export async function rerankTopVenuesWithLLM(opts: VenueLLMRerankOptions): Promi
   };
 }
 
-const ASYNC_OR_VIDEO_PEON_ONTOLOGIES = new Set([
+const ASYNC_OR_VIDEO_CAREER_ONTOLOGIES = new Set([
   "work_hiring",
   "step_ahead_mentorship",
   "patronage_sponsorship",
@@ -1167,8 +1167,8 @@ const SANCTIONED_EVENT_ONTOLOGIES = new Set([
 
 /**
  * Pure mapper from `(app, ConnectionOntologySpec)` to `OutcomePolicyProfile`.
- * Preserves `teenFriendAgeRule` (13-17 ONLY on friends or ntwrk:friendship, size 2..6, zero external events/slop/peon)
- * and `crossAppScoreFirewall` (slop aesthetic/external prospects strictly isolated from peon/friends/ntwrk).
+ * Preserves `teenFriendAgeRule` (13-17 ONLY on friendship or ntwrk:friendship, size 2..6, zero external events/love/career)
+ * and `crossAppScoreFirewall` (love aesthetic/external prospects strictly isolated from career/friendship/ntwrk).
  */
 export function mapOntologyToOutcomePolicy(
   app: AppId | DomainId,
@@ -1176,26 +1176,26 @@ export function mapOntologyToOutcomePolicy(
   opts: { hasMinor?: boolean } = {}
 ): OutcomePolicyProfile {
   const resolvedApp: AppId = isDomainId(app) ? DOMAIN_TO_APP[app] : app;
-  const isBusiness = isBusinessDomain(app);
-  const isDating = isDatingDomain(app);
+  const isCareer = isCareerDomain(app);
+  const isLove = isLoveDomain(app);
   const isFriendship = isFriendshipDomain(app);
   const teenFriendEligible = isFriendship || (resolvedApp === "ntwrk" && spec.id === "friendship");
   const hasMinor = opts.hasMinor === true;
 
-  const venueMode: OutcomePolicyProfile["venueMode"] = isBusiness || spec.defaultCategory === "professional"
+  const venueMode: OutcomePolicyProfile["venueMode"] = isCareer || spec.defaultCategory === "professional"
     ? "professional"
-    : isDating || spec.id === "dating"
-      ? "date"
+    : isLove || spec.id === "love"
+      ? "love"
       : spec.defaultFormat === "small_group" || spec.sizeRange[1] >= 3
         ? "group"
         : spec.sizeRange[1] <= 1
           ? "solo"
-          : "date";
+          : "love";
 
   let modality: MeetingModality;
-  if (isBusiness && ASYNC_OR_VIDEO_PEON_ONTOLOGIES.has(spec.id)) {
+  if (isCareer && ASYNC_OR_VIDEO_CAREER_ONTOLOGIES.has(spec.id)) {
     modality = "async_or_video";
-  } else if (!hasMinor && !isDating && (spec.defaultFormat === "event" || SANCTIONED_EVENT_ONTOLOGIES.has(spec.id))) {
+  } else if (!hasMinor && !isLove && (spec.defaultFormat === "event" || SANCTIONED_EVENT_ONTOLOGIES.has(spec.id))) {
     modality = "sanctioned_event";
   } else {
     modality = "irl_venue";
@@ -1218,11 +1218,11 @@ export function mapOntologyToOutcomePolicy(
     lowNoiseRequired: spec.requiresHighDiscretion || venueMode === "professional",
     daytimeOnly: venueMode === "professional",
     alcoholExcluded: venueMode === "professional" || spec.id === "habit_accountability" || (teenFriendEligible && hasMinor),
-    aestheticReadAllowed: isDating,
-    peonCapitalAllowed: isBusiness,
-    externalProspectReadAllowed: isDating,
-    externalEventsAllowed: !isDating && !hasMinor,
-    followupCadence: isBusiness ? "work_48h_90d" : "next_day_local",
+    aestheticReadAllowed: isLove,
+    careerCapitalAllowed: isCareer,
+    externalProspectReadAllowed: isLove,
+    externalEventsAllowed: !isLove && !hasMinor,
+    followupCadence: isCareer ? "work_48h_90d" : "next_day_local",
     firewallScope: resolvedApp,
   };
 }
@@ -1251,15 +1251,15 @@ export function evaluateNextSuggestionAction(
 
 /** Thin wrapper around generated `computeDensityTier`. */
 export function evaluateDensityTier(
-  appKind: "friends" | "slop" | "ntwrk" | "dating" | "friendship",
+  appKind: "friendship" | "love" | "ntwrk",
   qualifiedLocalCount: number
 ): DensityTier {
-  const normalized = isFriendshipDomain(appKind) ? "friends" : isDatingDomain(appKind) ? "slop" : "ntwrk";
+  const normalized = isFriendshipDomain(appKind) ? "friendship" : isLoveDomain(appKind) ? "love" : "ntwrk";
   return computeDensityTier(normalized, qualifiedLocalCount) as DensityTier;
 }
 
-/** Thin wrapper around generated `dateActivityAllowed`. */
-export function evaluateDateActivityAllowed(
+/** Thin wrapper around generated `loveActivityAllowed`. */
+export function evaluateLoveActivityAllowed(
   activityKind: string,
   anyStrictSober: boolean,
   anyNonDrinker: boolean,
@@ -1268,7 +1268,7 @@ export function evaluateDateActivityAllowed(
   anyDaytimeOnly: boolean,
   isAfterDark: boolean
 ): boolean {
-  return dateActivityAllowed(
+  return loveActivityAllowed(
     activityKind,
     anyStrictSober,
     anyNonDrinker,
@@ -1279,13 +1279,13 @@ export function evaluateDateActivityAllowed(
   );
 }
 
-/** Thin wrapper around generated `slopNicheHobbyBonus`. */
-export function evaluateSlopNicheHobbyBonus(
+/** Thin wrapper around generated `loveNicheHobbyBonus`. */
+export function evaluateLoveNicheHobbyBonus(
   bothShareHighHobbyAffinity: boolean,
   bothOptedIntoActivityDates: boolean,
   requestedBonus: number
 ): number {
-  return slopNicheHobbyBonus(bothShareHighHobbyAffinity, bothOptedIntoActivityDates, requestedBonus);
+  return loveNicheHobbyBonus(bothShareHighHobbyAffinity, bothOptedIntoActivityDates, requestedBonus);
 }
 
 /** Thin wrapper around generated `modeVenueScore`. */

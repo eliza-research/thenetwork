@@ -1,6 +1,6 @@
 import { classifyYesNo, DAY, fromLocal, HOUR, localParts, MINUTE, type MemberId } from "@thenetwork/core";
 import { sha256 } from "@thenetwork/engine/src/hash.ts";
-import { rescheduleDraftCurrent } from "../../core/src/generated/meetingReschedule.ts";
+import { rescheduleDraftCurrent } from "@thenetwork/core/rules/meetingReschedule";
 import { NY } from "./outreach.ts";
 
 export type RescheduleDraft = {

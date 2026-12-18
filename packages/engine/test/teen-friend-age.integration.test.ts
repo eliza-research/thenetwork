@@ -10,12 +10,12 @@ import { canonicalInput, runEngine } from "../src/engine.ts";
 import { candidateAgeReason, involvedMembers, memberReason, pairReason, requiredPairValues, sendTimeReason, type AgeCheckedCandidate } from "../src/filters.ts";
 import type { GenCtx } from "../src/genkit.ts";
 import { validatePack } from "../src/pack.ts";
-import { friendsInfo, friendsPack, nycVenues, transitMinutes } from "../src/packs/friends/index.ts";
-import { sameTableAgain } from "../src/packs/friends/generators.ts";
-import { DEFAULT_FRIENDS_POLICY, FRIENDS_PLANS, friendsPartnerEligible, planFriendsWeek } from "../src/packs/friends/planner.ts";
+import { friendshipInfo, friendshipPack, nycVenues, transitMinutes } from "../src/packs/friendship/index.ts";
+import { sameTableAgain } from "../src/packs/friendship/generators.ts";
+import { DEFAULT_FRIENDSHIP_POLICY, FRIENDSHIP_PLANS, friendshipPartnerEligible, planFriendshipWeek } from "../src/packs/friendship/planner.ts";
 import { activityById, type Venue } from "../src/packs/network/activities.ts";
 import { networkPack } from "../src/packs/network/index.ts";
-import { slopPack } from "../src/packs/slop/index.ts";
+import { lovePack } from "../src/packs/love/index.ts";
 import { buildPlanProbe, crewSessionPlan, planMemberReason, planPlaceOffered, teenPlanReason, venueAgesIn, type Crew, type Plan, type PlanEvidence } from "../src/plans.ts";
 import { relayItem, relayItemAsync, type RelayContext, type RelayItem, type RelayRecord } from "../src/relay.ts";
 import type { AttentionItem, EngineInput, Format, Role } from "../src/types.ts";
@@ -23,8 +23,8 @@ import { World } from "../src/world.ts";
 
 const NOW = Date.UTC(2026, 10, 22, 6);
 const cfg = resolveConfig({ seed: 1 });
-const base: EngineInput = canonicalInput(plantedEngineInput({ seed: "teen-friend-age", n: 200, lanes: ["Friend"], app: "friends", minorShare: 0, now: NOW }).input);
-const adults = new World(base, cfg, localEmbed, friendsPack);
+const base: EngineInput = canonicalInput(plantedEngineInput({ seed: "teen-friend-age", n: 200, lanes: ["Friend"], app: "friendship", minorShare: 0, now: NOW }).input);
+const adults = new World(base, cfg, localEmbed, friendshipPack);
 
 const born = (birthKey: number, ready = true): Partial<Member> => ({
   age: ageOnDay(birthKey, earliestDayKeyOf(NOW)), birthKey, birthExact: true, teenReady: ready,
@@ -33,7 +33,7 @@ const withAges = (input: EngineInput, ages: Readonly<Record<MemberId, Partial<Me
   ...input, ...(teenIntros ? { teenIntros } : {}), members: input.members.map(m => (ages[m.id] ? { ...m, ...ages[m.id] } : m)),
 });
 const worldOf = (ages: Readonly<Record<MemberId, Partial<Member>>>, teenIntros = true, input: EngineInput = base): World =>
-  new World(withAges(input, ages, teenIntros), cfg, localEmbed, friendsPack);
+  new World(withAges(input, ages, teenIntros), cfg, localEmbed, friendshipPack);
 
 const valuedGroupIn = (w: World, size: number): MemberId[] => {
   const profiles = w.match.profiles.filter(p => p.lane === "Friend" && p.capacity > 0);
@@ -64,7 +64,7 @@ test("the chosen members pass every pair and member check as adults", () => {
   for (const id of [a, b, c]) expect(memberReason(adults, id, { category: "social", role: "peer", format: "small_group", timeSensitive: false })).toBeNull();
 });
 
-test("friends while teen introductions run pairs teen-ready teens born at most 2 years apart and refuses every other pair", () => {
+test("friendship with teen introductions enabled pairs teen-ready teens born at most 2 years apart and refuses every other pair", () => {
   const pair = (first: Partial<Member>, second: Partial<Member>, teenIntros = true, category: Category = "social") =>
     pairReason(worldOf({ [a]: first, [b]: second }, teenIntros), a, b, category, "Friend");
   expect(pair(born(20100315), born(20090601))).toBeNull();
@@ -94,7 +94,7 @@ test("a group with a minor holds only people who pass the pair rule with every o
   expect(candidateAgeReason(close, intro([a, b, c]))).toBeNull();
   expect(candidateAgeReason(close, intro([a, b, c], { category: "romance" }))).toBe("underage");
   expect(candidateAgeReason(close, intro([a, b, c], { lane: "Friend" }))).toBeNull();
-  expect(candidateAgeReason(close, intro([a, b, c], { lane: "Date" }))).toBe("underage");
+  expect(candidateAgeReason(close, intro([a, b, c], { lane: "Love" }))).toBe("underage");
   expect(candidateAgeReason(close, intro([a, b, c], { lane: "Cofounder" }))).toBe("underage");
   const withAdult = worldOf({ [a]: born(20110601), [b]: born(20100315), [c]: born(19950101) });
   expect(candidateAgeReason(withAdult, intro([a, b], { alternates: [c] }))).toBe("underage");
@@ -122,10 +122,10 @@ test("a teen-ready teen gets a friends Friend profile only while teen introducti
   expect(memberReason(worldOf(ages, false), a, { category: "social", role: "peer", format: "small_group", timeSensitive: false })).toBe("underage");
 });
 
-test("romance in slop.date refuses a teen-ready teen while teen introductions run", () => {
-  const slop = new World(withAges(base, { [a]: born(20100315), [b]: born(20090601) }, true), cfg, localEmbed, slopPack);
-  expect(pairReason(slop, a, b, "romance")).toBe("underage");
-  expect(pairReason(slop, a, b, "social", "Friend")).toBe("underage");
+test("romance in Love refuses a teen-ready teen while teen introductions run", () => {
+  const love = new World(withAges(base, { [a]: born(20100315), [b]: born(20090601) }, true), cfg, localEmbed, lovePack);
+  expect(pairReason(love, a, b, "romance")).toBe("underage");
+  expect(pairReason(love, a, b, "social", "Friend")).toBe("underage");
 });
 
 test("a plan seat and a partner session take a teen only as a guest or peer and only within 2 years", () => {
@@ -135,16 +135,16 @@ test("a plan seat and a partner session take a teen only as a guest or peer and 
   expect(planMemberReason(w, a)).toBeNull();
   expect(planMemberReason(w, b)).toBeNull();
   expect(planMemberReason(w, a, "host")).toBe("underage");
-  expect(friendsPartnerEligible(w, a, b, "social")).toBe(true);
+  expect(friendshipPartnerEligible(w, a, b, "social")).toBe(true);
   const apart = worldOf({ [a]: born(20100315), [b]: born(20080314) }, true, grouped);
-  expect(friendsPartnerEligible(apart, a, b, "social")).toBe(false);
-  expect(friendsPartnerEligible(apart, a, b, "hobby")).toBe(false);
+  expect(friendshipPartnerEligible(apart, a, b, "social")).toBe(false);
+  expect(friendshipPartnerEligible(apart, a, b, "hobby")).toBe(false);
   const unready = worldOf({ [a]: born(20100315, false), [b]: born(20090601) }, true, grouped);
   expect(planMemberReason(unready, a)).toBe("underage");
-  expect(friendsPartnerEligible(unready, a, b, "social")).toBe(false);
+  expect(friendshipPartnerEligible(unready, a, b, "social")).toBe(false);
   const stopped = worldOf({ [a]: born(20100315), [b]: born(20090601) }, false, grouped);
   expect(planMemberReason(stopped, a)).toBe("underage");
-  expect(friendsPartnerEligible(stopped, a, b, "social")).toBe(false);
+  expect(friendshipPartnerEligible(stopped, a, b, "social")).toBe(false);
   const ntwrk = new World(withAges(base, { [a]: born(20100315), [b]: born(20090601) }, true), cfg, localEmbed, networkPack);
   expect(planMemberReason(ntwrk, a)).toBe("underage");
 });
@@ -157,8 +157,8 @@ const strip = (input: EngineInput): EngineInput => ({
 });
 
 test("while teen introductions are stopped the proposals are byte-identical to a world without teen fields", async () => {
-  const off = await runEngine(withAges(base, someTeens, false), { seed: 1 }, { pack: friendsPack });
-  const plain = await runEngine(strip(withAges(base, someTeens, false)), { seed: 1 }, { pack: friendsPack });
+  const off = await runEngine(withAges(base, someTeens, false), { seed: 1 }, { pack: friendshipPack });
+  const plain = await runEngine(strip(withAges(base, someTeens, false)), { seed: 1 }, { pack: friendshipPack });
   expect(off.proposals.length).toBeGreaterThan(0);
   expect(JSON.stringify(off.proposals)).toBe(JSON.stringify(plain.proposals));
   const teens = new Set(Object.keys(someTeens));
@@ -166,8 +166,8 @@ test("while teen introductions are stopped the proposals are byte-identical to a
 });
 
 test("while teen introductions run a teen world gets only friend circles and activity partners that pass the rule", async () => {
-  const on = await runEngine(withAges(base, allTeens, true), { seed: 1 }, { pack: friendsPack });
-  const off = await runEngine(withAges(base, allTeens, false), { seed: 1 }, { pack: friendsPack });
+  const on = await runEngine(withAges(base, allTeens, true), { seed: 1 }, { pack: friendshipPack });
+  const off = await runEngine(withAges(base, allTeens, false), { seed: 1 }, { pack: friendshipPack });
   expect(off.proposals).toHaveLength(0);
   expect(on.proposals.length).toBeGreaterThan(0);
   const w = worldOf(allTeens);
@@ -180,11 +180,11 @@ test("while teen introductions run a teen world gets only friend circles and act
   }
 });
 
-test("validatePack refuses a teen friendship lane outside friends.help", () => {
-  expect(validatePack(friendsPack)).toBe(friendsPack);
-  const teenRomance = { ...slopPack, ontology: { ...slopPack.ontology, lanes: [{ id: "romance", minors: "teenFriendship" as const }] } };
+test("validatePack refuses a teen friendship lane outside Friendship", () => {
+  expect(validatePack(friendshipPack)).toBe(friendshipPack);
+  const teenRomance = { ...lovePack, ontology: { ...lovePack.ontology, lanes: [{ id: "romance", minors: "teenFriendship" as const }] } };
   expect(() => validatePack(teenRomance)).toThrow("lane romance cannot admit minors");
-  const teenWork = { ...friendsPack, ontology: { ...friendsPack.ontology, lanes: [{ id: "professional", minors: "teenFriendship" as const }] } };
+  const teenWork = { ...friendshipPack, ontology: { ...friendshipPack.ontology, lanes: [{ id: "professional", minors: "teenFriendship" as const }] } };
   expect(() => validatePack(teenWork)).toThrow("lane professional cannot admit minors");
 });
 
@@ -197,14 +197,14 @@ test("a minor's item with other members passes the attention gate only when the 
     id: "item", memberId: "t1", kind: "group_probe", category: "social", others: ["t2"], involvesMember: true,
     effort: "meet_short", enjoy: 0.9, accept: 0.5, urgency: { expiresAt: NOW + DAY }, createdAt: NOW, reviewState: "approved", key: "item",
   };
-  expect(itemGate(minor, item, NOW, friendsPack.attention.config, friendsPack)).toBe("minor_restricted");
-  expect(itemGate(minor, { ...item, teenFriendAllowed: true }, NOW, friendsPack.attention.config, friendsPack)).toBeNull();
-  expect(itemGate(minor, { ...item, teenFriendAllowed: true, reviewState: "pending" }, NOW, friendsPack.attention.config, friendsPack)).toBe("awaiting_review");
+  expect(itemGate(minor, item, NOW, friendshipPack.attention.config, friendshipPack)).toBe("minor_restricted");
+  expect(itemGate(minor, { ...item, teenFriendAllowed: true }, NOW, friendshipPack.attention.config, friendshipPack)).toBeNull();
+  expect(itemGate(minor, { ...item, teenFriendAllowed: true, reviewState: "pending" }, NOW, friendshipPack.attention.config, friendshipPack)).toBe("awaiting_review");
 });
 
 const relayCtx = (o: { teen: boolean; ages?: [number, number]; metAt?: number; history?: RelayRecord[] }): RelayContext => ({
   now: NOW,
-  opportunity: { id: "opp", app: "friends", participants: ["t1", "t2"], acceptedBy: ["t1", "t2"], status: "mutual", ...(o.metAt === undefined ? {} : { metAt: o.metAt }) },
+  opportunity: { id: "opp", app: "friendship", participants: ["t1", "t2"], acceptedBy: ["t1", "t2"], status: "mutual", ...(o.metAt === undefined ? {} : { metAt: o.metAt }) },
   sender: { id: "t1", firstName: "Ana", age: o.ages?.[0] ?? 16, photoIds: ["photo_abcdefgh"], photoConsent: true },
   recipient: { id: "t2", firstName: "Bea", age: o.ages?.[1] ?? 17 },
   blocked: false,
@@ -255,7 +255,7 @@ test.each([
 
 test("a teen pair has a daily relay limit of 10 and never fails open", async () => {
   const history: RelayRecord[] = Array.from({ length: 10 }, (_, i) => ({
-    itemId: `h${i}`, opportunityId: "opp", app: "friends", kind: "text", from: "t1", to: "t2", at: NOW - (i + 1) * HOUR,
+    itemId: `h${i}`, opportunityId: "opp", app: "friendship", kind: "text", from: "t1", to: "t2", at: NOW - (i + 1) * HOUR,
     decision: "pass", reasons: [], photoCount: 0, contactShared: false, ageSignal: false, policy: "relay-1.0.0",
   }));
   expect(relayItem(textItem(CLEAN, "i9"), relayCtx({ teen: true, history })).reasons).toContain("rate:daily");
@@ -272,7 +272,7 @@ test("a teen pair has a daily relay limit of 10 and never fails open", async () 
 
 test("a photo relayed later in the history does not count toward the daily photo limit", () => {
   const photoRow = (i: number, at: number): RelayRecord => ({
-    itemId: `p${i}`, opportunityId: "opp", app: "friends", kind: "photo", from: "t1", to: "t2", at,
+    itemId: `p${i}`, opportunityId: "opp", app: "friendship", kind: "photo", from: "t1", to: "t2", at,
     decision: "pass", reasons: [], photoCount: 1, contactShared: false, ageSignal: false, policy: "relay-1.0.0",
   });
   const photo: RelayItem = { id: "i4", kind: "photo", from: "t1", to: "t2", at: NOW, photoIds: ["photo_abcdefgh"], consent: { kind: "photo", by: "t1", itemId: "i4", at: NOW, photoIds: ["photo_abcdefgh"] } };
@@ -310,26 +310,26 @@ test("a minor's item that names no other member fails the attention gate even wh
     id: "anon", memberId: "t1", kind: "intro_probe", category: "social", others: [], involvesMember: true, teenFriendAllowed: true,
     effort: "meet_short", enjoy: 0.9, accept: 0.5, urgency: { expiresAt: NOW + DAY }, createdAt: NOW, reviewState: "approved", key: "anon",
   };
-  expect(itemGate(minor, anonymous, NOW, friendsPack.attention.config, friendsPack)).toBe("minor_restricted");
-  expect(itemGate(minor, { ...anonymous, others: ["t2"] }, NOW, friendsPack.attention.config, friendsPack)).toBeNull();
+  expect(itemGate(minor, anonymous, NOW, friendshipPack.attention.config, friendshipPack)).toBe("minor_restricted");
+  expect(itemGate(minor, { ...anonymous, others: ["t2"] }, NOW, friendshipPack.attention.config, friendshipPack)).toBeNull();
 });
 
-const planted = canonicalInput(plantedEngineInput({ seed: "teen-friend-minors", n: 200, lanes: ["Friend"], app: "friends", minorShare: 0.15, now: NOW }).input);
+const planted = canonicalInput(plantedEngineInput({ seed: "teen-friend-minors", n: 200, lanes: ["Friend"], app: "friendship", minorShare: 0.15, now: NOW }).input);
 const plantedMinors = planted.members.filter(m => m.age !== undefined && m.age < 18);
 const plantedReady: Record<MemberId, Partial<Member>> = Object.fromEntries(plantedMinors.map(m => [m.id, born((2025 - m.age!) * 10000 + 1201)]));
 
 test("while teen introductions are stopped no proposal of a planted world involves a teen-ready minor in any role", async () => {
   expect(plantedMinors.length).toBeGreaterThan(5);
   for (const m of plantedMinors) expect(plantedReady[m.id]!.age).toBe(m.age);
-  const off = await runEngine(withAges(planted, plantedReady, false), { seed: 1 }, { pack: friendsPack });
+  const off = await runEngine(withAges(planted, plantedReady, false), { seed: 1 }, { pack: friendshipPack });
   expect(off.proposals.length).toBeGreaterThan(0);
   for (const p of off.proposals) expect(involvedMembers(p).some(id => plantedReady[id] !== undefined)).toBe(false);
 });
 
 test("while teen introductions run a planted world never puts a minor with a person aged 19 or more", async () => {
   const input = withAges(planted, plantedReady, true);
-  const on = await runEngine(input, { seed: 1 }, { pack: friendsPack });
-  const w = new World(input, cfg, localEmbed, friendsPack);
+  const on = await runEngine(input, { seed: 1 }, { pack: friendshipPack });
+  const w = new World(input, cfg, localEmbed, friendshipPack);
   for (const p of on.proposals) {
     const ids = involvedMembers(p);
     if (!ids.some(id => plantedReady[id] !== undefined)) continue;
@@ -351,7 +351,7 @@ const metAgain = (input: EngineInput): EngineInput => ({
 const genCtx = (w: World): GenCtx => ({ w, memberExclusions: {}, rng: new EngineRng(1), unmatchedIntents: new Set() });
 
 test("the same table again never seats a teen-ready teen while teen introductions run", () => {
-  const adultsAgain = new World(metAgain(base), cfg, localEmbed, friendsPack);
+  const adultsAgain = new World(metAgain(base), cfg, localEmbed, friendshipPack);
   expect(sameTableAgain(genCtx(adultsAgain)).some(x => [a, b, c].every(id => x.participants.includes(id)))).toBe(true);
   const teensAgain = worldOf(teenTable, true, metAgain(base));
   expect(pairReason(teensAgain, a, b, "social", "Friend")).toBeNull();
@@ -366,24 +366,24 @@ test("a crew session plan takes a teen crew only for an all-ages activity at an 
     id: "crew_teen", activityId: "restaurant_dinner", city: "nyc", members: [a, b, c], cadenceDays: 7,
     hostRotation: [a, b, c], sessions: [], handedOff: false, slot: { start: NOW + 3 * DAY },
   };
-  expect(crewSessionPlan(adults, crew, NOW, undefined, FRIENDS_PLANS)).not.toBeNull();
+  expect(crewSessionPlan(adults, crew, NOW, undefined, FRIENDSHIP_PLANS)).not.toBeNull();
   const teens = worldOf(teenTable);
   expect(requiredPairValues(teens, { participants: [a, b, c], lane: "Friend" })?.every(v => v >= 0)).toBe(true);
-  expect(crewSessionPlan(teens, crew, NOW, undefined, FRIENDS_PLANS)).toBeNull();
+  expect(crewSessionPlan(teens, crew, NOW, undefined, FRIENDSHIP_PLANS)).toBeNull();
   const games: Crew = { ...crew, id: "crew_library", activityId: "library_games", venueId: library.id, slot: { start: SATURDAY_11 } };
-  const session = crewSessionPlan(teens, games, NOW, library, FRIENDS_PLANS);
+  const session = crewSessionPlan(teens, games, NOW, library, FRIENDSHIP_PLANS);
   expect(session).not.toBeNull();
   expect(session!.hostId).toBeUndefined();
   expect(session!.venueId).toBe(library.id);
   expect(session!.place).toEqual({ name: library.name, area: library.area });
   expect(venueAgesIn([library])(session!.venueId!)).toMatchObject({ allAges: true, ageMin: 13, adultPlans: false });
-  expect(crewSessionPlan(adults, games, NOW, library, FRIENDS_PLANS)?.hostId).toBeDefined();
-  expect(crewSessionPlan(teens, games, NOW, undefined, FRIENDS_PLANS)).toBeNull();
-  expect(crewSessionPlan(teens, games, NOW, { ...library, allAges: false }, FRIENDS_PLANS)).toBeNull();
-  expect(crewSessionPlan(teens, games, NOW, { ...library, id: "v_other_test" }, FRIENDS_PLANS)).toBeNull();
-  expect(crewSessionPlan(teens, { ...games, slot: { start: SATURDAY_1930 } }, NOW, library, FRIENDS_PLANS)).toBeNull();
+  expect(crewSessionPlan(adults, games, NOW, library, FRIENDSHIP_PLANS)?.hostId).toBeDefined();
+  expect(crewSessionPlan(teens, games, NOW, undefined, FRIENDSHIP_PLANS)).toBeNull();
+  expect(crewSessionPlan(teens, games, NOW, { ...library, allAges: false }, FRIENDSHIP_PLANS)).toBeNull();
+  expect(crewSessionPlan(teens, games, NOW, { ...library, id: "v_other_test" }, FRIENDSHIP_PLANS)).toBeNull();
+  expect(crewSessionPlan(teens, { ...games, slot: { start: SATURDAY_1930 } }, NOW, library, FRIENDSHIP_PLANS)).toBeNull();
   const apart = worldOf({ [a]: born(20100315), [b]: born(20080314), [c]: born(20090601) });
-  expect(crewSessionPlan(apart, games, NOW, library, FRIENDS_PLANS)).toBeNull();
+  expect(crewSessionPlan(apart, games, NOW, library, FRIENDSHIP_PLANS)).toBeNull();
 });
 
 test.each([
@@ -501,16 +501,16 @@ const boardGames = (input: EngineInput): EngineInput => ({
   }))],
 });
 const gamesBase = boardGames(base);
-const gamesAdults = new World(gamesBase, cfg, localEmbed, friendsPack);
+const gamesAdults = new World(gamesBase, cfg, localEmbed, friendshipPack);
 
 const neighbourTable = (): { ids: [MemberId, MemberId, MemberId]; area: string } => {
-  const info = friendsInfo(gamesAdults);
+  const info = friendshipInfo(gamesAdults);
   const floor = laneLimits("Friend").circlePairFloor;
   const byHome = new Map<string, MemberId[]>();
   for (const id of gamesAdults.ids) {
     const home = info.get(id)?.home;
     const profile = gamesAdults.match.profileIn(id, "Friend");
-    if (!home || !profile || transitMinutes(home, home) > info.get(id)!.tolerance * DEFAULT_FRIENDS_POLICY.toleranceSlack) continue;
+    if (!home || !profile || transitMinutes(home, home) > info.get(id)!.tolerance * DEFAULT_FRIENDSHIP_POLICY.toleranceSlack) continue;
     byHome.set(home.id, [...(byHome.get(home.id) ?? []), id]);
   }
   for (const [area, ids] of [...byHome].sort(([x0], [y0]) => (x0 < y0 ? -1 : 1))) {
@@ -536,7 +536,7 @@ const nyMinute = (t: number) => { const lp = localParts(t, NY); return lp.hour *
 
 test("friends plans a table of teens born within 2 years at board games at the library on a Saturday morning", () => {
   const w = worldOf(trioAges, true, gamesBase);
-  const week = planFriendsWeek(w, { now: NOW, tz: NY, evidence: new Map(trio.map(id => [id, saturday(id)])), venues: [library], crews: [], outcomes: [], offered: [] });
+  const week = planFriendshipWeek(w, { now: NOW, tz: NY, evidence: new Map(trio.map(id => [id, saturday(id)])), venues: [library], crews: [], outcomes: [], offered: [] });
   const table = week.plans.find(p => p.activityId === "library_games");
   expect(table).toBeDefined();
   const plan = table!;
@@ -565,7 +565,7 @@ test("friends plans a table of teens born within 2 years at board games at the l
   expect(planPlaceOffered(false, activityById.get("library_games")!, library)).toBe(false);
 });
 
-test('friends requires staff verification for an adult-only table (spec/friendIntroAge.md, "A teen-ready person in a roster with a minor needs no staff verification on friends.help")', () => {
+test('friendship requires staff verification for an adult-only table (spec/friendIntroAge.md, "A teen-ready person in a roster with a minor needs no staff verification on Friendship")', () => {
   const [eighteen, first, second] = trio;
   const venue: Venue = { ...library, id: "v_cafe_test", name: "the public cafe", activities: ["coffee_crawl"], adultPlans: true };
   const input: EngineInput = {
@@ -582,7 +582,7 @@ test('friends requires staff verification for an adult-only table (spec/friendIn
   const teenAges = { ...adultAges, [first]: born(20090501), [second]: born(20100501) };
   const evidence = new Map(trio.map(id => [id, saturday(id)]));
   const offers = (ages: typeof adultAges, snapshot: EngineInput) => {
-    const week = planFriendsWeek(worldOf(ages, true, snapshot), { now: NOW, tz: NY, evidence, venues: [venue], crews: [], outcomes: [], offered: [] });
+    const week = planFriendshipWeek(worldOf(ages, true, snapshot), { now: NOW, tz: NY, evidence, venues: [venue], crews: [], outcomes: [], offered: [] });
     return [...week.plans, ...week.partners];
   };
 
@@ -595,7 +595,7 @@ test('friends requires staff verification for an adult-only table (spec/friendIn
 
 test("a teen table is refused with a person aged 19, at a wine bar, in the evening, or with a 7th member", () => {
   const week = (ages: Readonly<Record<MemberId, Partial<Member>>>, venue: Venue) =>
-    planFriendsWeek(worldOf(ages, true, gamesBase), { now: NOW, tz: NY, evidence: new Map(trio.map(id => [id, saturday(id)])), venues: [venue], crews: [], outcomes: [], offered: [] });
+    planFriendshipWeek(worldOf(ages, true, gamesBase), { now: NOW, tz: NY, evidence: new Map(trio.map(id => [id, saturday(id)])), venues: [venue], crews: [], outcomes: [], offered: [] });
   const withNineteen = { ...trioAges, [trio[2]]: born(20071122) };
   const nineteen = week(withNineteen, library);
   expect([...nineteen.plans, ...nineteen.partners].some(p => p.invited.includes(trio[0]) && p.invited.includes(trio[2]))).toBe(false);
@@ -620,15 +620,15 @@ test("a teen table is refused with a person aged 19, at a wine bar, in the eveni
 });
 
 test("an adult-only week is byte-identical with and without the all-ages entries", () => {
-  const adultActivities = friendsPack.plans!.activities.filter(x => x.adultPlans);
-  expect(adultActivities.length).toBeLessThan(friendsPack.plans!.activities.length);
-  const adultPack = { ...friendsPack, plans: { ...friendsPack.plans!, activities: adultActivities } };
+  const adultActivities = friendshipPack.plans!.activities.filter(x => x.adultPlans);
+  expect(adultActivities.length).toBeLessThan(friendshipPack.plans!.activities.length);
+  const adultPack = { ...friendshipPack, plans: { ...friendshipPack.plans!, activities: adultActivities } };
   const evidence = new Map<MemberId, PlanEvidence>(base.members.map(m => [m.id, {
     memberId: m.id, tz: NY, quietHours: [22, 8], stated: { windows: [{ start: NOW, end: NOW + 8 * DAY }], at: NOW, until: NOW + 8 * DAY },
   }]));
-  const run = (pack: typeof friendsPack, venues: Venue[]) =>
-    planFriendsWeek(new World(base, cfg, localEmbed, pack), { now: NOW, tz: NY, evidence, venues, crews: [], outcomes: [], offered: [] });
-  const withAll = run(friendsPack, nycVenues(friendsPack.plans!.activities));
+  const run = (pack: typeof friendshipPack, venues: Venue[]) =>
+    planFriendshipWeek(new World(base, cfg, localEmbed, pack), { now: NOW, tz: NY, evidence, venues, crews: [], outcomes: [], offered: [] });
+  const withAll = run(friendshipPack, nycVenues(friendshipPack.plans!.activities));
   const without = run(adultPack, nycVenues(adultActivities));
   expect(withAll.plans.length + withAll.partners.length).toBeGreaterThan(0);
   expect(JSON.stringify(withAll)).toBe(JSON.stringify(without));
