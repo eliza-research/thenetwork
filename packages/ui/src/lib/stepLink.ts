@@ -30,7 +30,9 @@ const cloudReturns: Readonly<Record<string, CloudReturn>> = {
 export function takeCloudReturn(): CloudReturn {
   const search = new URLSearchParams(window.location.search);
   if (!search.has("error")) return "CloudReturnNone";
-  const value = search.get("error") ?? "";
+  // A duplicated parameter must not hide the known return behind an
+  // unknown first value: read every `error` value, not only the first.
+  const value = search.getAll("error").find((v) => Object.hasOwn(cloudReturns, v)) ?? "";
   search.delete("error");
   const rest = search.toString();
   window.history.replaceState(window.history.state, "", window.location.pathname + (rest === "" ? "" : `?${rest}`) + window.location.hash);
