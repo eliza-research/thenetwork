@@ -1,4 +1,4 @@
-import { cloudIdentityTimesValid } from "../generated/cloudSignIn.ts";
+import { cloudClockSkewMs, cloudIdentityTimesValid, cloudProofLifeMs } from "../generated/cloudSignIn.ts";
 
 /** Domain-separated Network login contract. This grants membership login, never Google/history access. */
 export const NETWORK_LOGIN_PATH = "/api/auth/sso-bridge/network";
@@ -19,26 +19,130 @@ export interface NetworkDelegation extends NetworkLoginTarget {
 export interface CloudGrantAuthority {
   version: 1; app: NetworkLoginApp; resource: string; phoneKey: string; issuedAt: number; expiresAt: number; sealed: string;
 }
-export const networkTarget = (app: NetworkLoginApp, realm: NetworkLoginRealm = "canonical"): NetworkLoginTarget => {
-  const sites=networkSitesForRealm(realm);if(!sites || !Object.hasOwn(sites,app))throw Error("Unknown exact Network app/realm");
-  return { app, realm, origin: sites[app], audience: "network-membership-v1", resource: `${sites[app]}/api`, callback: `${sites[app]}/api/auth/cloud/callback` };
-};
-export function parseNetworkTarget(value: unknown): NetworkLoginTarget | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  const x = value as Record<string, unknown>;
-  if (Object.keys(x).sort().join() !== "app,audience,callback,origin,realm,resource" || typeof x.app !== "string" || !Object.hasOwn(NETWORK_SITES, x.app) || (x.realm!=="canonical" && x.realm!=="fresh-person-20261015")) return undefined;
-  const target = networkTarget(x.app as NetworkLoginApp, x.realm as NetworkLoginRealm);
-  return Object.entries(target).every(([key, v]) => x[key] === v) ? target : undefined;
+
+function isPlainDataRecord(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return false;
+  for (const key of Reflect.ownKeys(value)) {
+    if (typeof key === "symbol") return false;
+    const desc = Object.getOwnPropertyDescriptor(value, key);
+    if (!desc || !desc.enumerable || ("get" in desc && desc.get !== undefined) || ("set" in desc && desc.set !== undefined)) {
+      return false;
+    }
+  }
+  return true;
 }
-const uuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(v);
+
+function hasAsciiControl(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+export const networkTarget = (app: NetworkLoginApp, realm: NetworkLoginRealm = "canonical"): NetworkLoginTarget => {
+  const sites = networkSitesForRealm(realm);
+  if (!sites || !Object.hasOwn(sites, app)) throw Error("Unknown exact Network app/realm");
+  return Object.freeze({
+    app,
+    realm,
+    origin: sites[app],
+    audience: "network-membership-v1" as const,
+    resource: `${sites[app]}/api`,
+    callback: `${sites[app]}/api/auth/cloud/callback`,
+  });
+};
+
+export function parseNetworkTarget(value: unknown): NetworkLoginTarget | undefined {
+  if (!isPlainDataRecord(value)) return undefined;
+  if (Object.keys(value).sort().join() !== "app,audience,callback,origin,realm,resource") return undefined;
+  const { app, realm, origin, audience, resource, callback } = value;
+  if (typeof app !== "string" || !Object.hasOwn(NETWORK_SITES, app) || (realm !== "canonical" && realm !== "fresh-person-20261015")) {
+    return undefined;
+  }
+  const target = networkTarget(app as NetworkLoginApp, realm);
+  if (target.origin !== origin || target.audience !== audience || target.resource !== resource || target.callback !== callback) {
+    return undefined;
+  }
+  return target;
+}
+
+const uuid = (v: unknown): v is string =>
+  typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(v);
+
 export function parseNetworkDelegation(value: unknown, expected: NetworkLoginTarget, now: number): NetworkDelegation | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  const x = value as Record<string, unknown>;
-  if (Object.keys(x).sort().join() !== "agentId,app,audience,callback,e164,expiresAt,issuedAt,organizationId,origin,realm,resource,stewardUserId,userId,version"
-    || x.version !== 1 || !parseNetworkTarget(expected) || Object.entries(expected).some(([k,v]) => x[k] !== v)
-    || !uuid(x.userId) || !uuid(x.organizationId) || typeof x.stewardUserId !== "string" || !x.stewardUserId.trim() || x.stewardUserId.length > 256
-    || typeof x.e164 !== "string" || !/^\+[1-9]\d{6,14}$/u.test(x.e164) || typeof x.agentId !== "string" || !/^personal:[0-9a-f-]{36}$/iu.test(x.agentId)
-    || !Number.isSafeInteger(now) || !Number.isSafeInteger(x.issuedAt) || !Number.isSafeInteger(x.expiresAt)
-    || !cloudIdentityTimesValid((x.issuedAt as number)*1000, x.expiresAt as number, now)) return undefined;
-  return value as NetworkDelegation;
+  if (!isPlainDataRecord(value)) return undefined;
+  const target = parseNetworkTarget(expected);
+  if (!target) return undefined;
+  if (
+    Object.keys(value).sort().join() !==
+    "agentId,app,audience,callback,e164,expiresAt,issuedAt,organizationId,origin,realm,resource,stewardUserId,userId,version"
+  ) {
+    return undefined;
+  }
+  const {
+    app,
+    realm,
+    origin,
+    audience,
+    resource,
+    callback,
+    version,
+    userId,
+    organizationId,
+    stewardUserId,
+    e164,
+    agentId,
+    issuedAt,
+    expiresAt,
+  } = value;
+  if (
+    version !== 1 ||
+    app !== target.app ||
+    realm !== target.realm ||
+    origin !== target.origin ||
+    audience !== target.audience ||
+    resource !== target.resource ||
+    callback !== target.callback ||
+    !uuid(userId) ||
+    !uuid(organizationId) ||
+    typeof stewardUserId !== "string" ||
+    !stewardUserId.trim() ||
+    stewardUserId.length > 256 ||
+    hasAsciiControl(stewardUserId) ||
+    typeof e164 !== "string" ||
+    !/^\+[1-9]\d{6,14}$/u.test(e164) ||
+    typeof agentId !== "string" ||
+    !agentId.startsWith("personal:") ||
+    !uuid(agentId.slice("personal:".length)) ||
+    !Number.isSafeInteger(now) ||
+    now < 0 ||
+    !Number.isSafeInteger(now + cloudClockSkewMs) ||
+    !Number.isSafeInteger(issuedAt) ||
+    (issuedAt as number) <= 0 ||
+    !Number.isSafeInteger(expiresAt)
+  ) {
+    return undefined;
+  }
+  const issuedAtMs = (issuedAt as number) * 1000;
+  if (
+    !Number.isSafeInteger(issuedAtMs) ||
+    !Number.isSafeInteger(issuedAtMs + cloudProofLifeMs) ||
+    !cloudIdentityTimesValid(issuedAtMs, expiresAt as number, now)
+  ) {
+    return undefined;
+  }
+  return Object.freeze({
+    ...target,
+    version: 1 as const,
+    userId,
+    organizationId,
+    stewardUserId,
+    e164,
+    agentId,
+    issuedAt: issuedAt as number,
+    expiresAt: expiresAt as number,
+  });
 }
