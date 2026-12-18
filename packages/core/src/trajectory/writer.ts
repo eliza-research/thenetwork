@@ -30,6 +30,14 @@ const STATUS_SEVERITY: Record<TrajectoryStatus, number> = {
   error: 5,
 };
 
+// Same canonical form the key ring and manifest stores use (trim + lowercase,
+// keyring.ts normalizePersonId): personIds are UUIDs, so case/whitespace
+// variants must hit the same minor/shredded entry instead of bypassing it.
+function normalizePersonId(personId: string | undefined): string | undefined {
+  const normalized = personId?.trim().toLowerCase();
+  return normalized ? normalized : undefined;
+}
+
 function sanitizeSegment(value: string): string {
   return value.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 48) || "worker";
 }
@@ -122,12 +130,13 @@ export class BufferedTrajectoryWriter {
   record(span: TrajectorySpan): void {
     if (this.closed) return;
     const startedAt = Number.isFinite(span.startedAt) ? span.startedAt : this.clock.now();
-    if (span.isMinor && span.personId) {
-      this.minorPeople.add(span.personId);
-      this.redactBufferedMinor(span.personId);
+    const personId = normalizePersonId(span.personId);
+    if (span.isMinor && personId) {
+      this.minorPeople.add(personId);
+      this.redactBufferedMinor(personId);
     }
-    const isMinor = Boolean(span.isMinor || (span.personId && this.minorPeople.has(span.personId)));
-    const isShredded = Boolean(span.personId && this.shreddedPeople.has(span.personId));
+    const isMinor = Boolean(span.isMinor || (personId && this.minorPeople.has(personId)));
+    const isShredded = Boolean(personId && this.shreddedPeople.has(personId));
     const redactAll = Boolean(isMinor || isShredded);
 
     let scrubbedPayload: Record<string, unknown> | undefined;
@@ -144,7 +153,7 @@ export class BufferedTrajectoryWriter {
     if (isShredded) mergedFlags.add("shredded");
     const flags = mergedFlags.size > 0 ? [...mergedFlags].sort() : undefined;
 
-    const { payload: _rawPayload, personId: rawPersonId, isMinor: rawMinor, ...safeBase } = span;
+    const { payload: _rawPayload, personId: _rawPersonId, isMinor: rawMinor, ...safeBase } = span;
     const hotSpan: TrajectorySpan = {
       ...safeBase,
       startedAt,
@@ -154,10 +163,10 @@ export class BufferedTrajectoryWriter {
     };
     const pendingSpan: TrajectorySpan = {
       ...hotSpan,
-      ...(!redactAll && rawPersonId ? { personId: rawPersonId } : {}),
+      ...(!redactAll && personId ? { personId } : {}),
     };
 
-    this.hotRing.push({ span: hotSpan, personId: redactAll ? undefined : rawPersonId });
+    this.hotRing.push({ span: hotSpan, personId: redactAll ? undefined : personId });
     if (this.hotRing.length > this.ringCapacity) {
       this.hotRing.splice(0, this.hotRing.length - this.ringCapacity);
     }
@@ -169,35 +178,39 @@ export class BufferedTrajectoryWriter {
     }
   }
 
-  private redactBufferedMinor(personId: string): void {
+  private redactBufferedMinor(rawPersonId: string): void {
+    const personId = normalizePersonId(rawPersonId);
+    if (!personId) return;
     for (let i = 0; i < this.hotRing.length; i++) {
       const entry = this.hotRing[i]!;
-      if (entry.personId !== personId) continue;
+      if (normalizePersonId(entry.personId) !== personId) continue;
       const { payload: _p, personId: _pid, ...rest } = entry.span;
       const flags = [...new Set([...(rest.flags ?? []), "minor_redacted"])].sort();
       this.hotRing[i] = { span: { ...rest, isMinor: true, flags }, personId: undefined };
     }
     for (let i = 0; i < this.pending.length; i++) {
       const item = this.pending[i]!;
-      if (item.personId !== personId) continue;
+      if (normalizePersonId(item.personId) !== personId) continue;
       const { payload: _p, personId: _pid, ...rest } = item;
       const flags = [...new Set([...(rest.flags ?? []), "minor_redacted"])].sort();
       this.pending[i] = { ...rest, isMinor: true, flags };
     }
   }
 
-  async shredPerson(personId: string): Promise<void> {
+  async shredPerson(rawPersonId: string): Promise<void> {
+    const personId = normalizePersonId(rawPersonId);
+    if (!personId) return;
     this.shreddedPeople.add(personId);
     for (let i = 0; i < this.hotRing.length; i++) {
       const entry = this.hotRing[i]!;
-      if (entry.personId !== personId) continue;
+      if (normalizePersonId(entry.personId) !== personId) continue;
       const { payload: _p, personId: _pid, ...rest } = entry.span;
       const flags = [...new Set([...(rest.flags ?? []), "shredded"])].sort();
       this.hotRing[i] = { span: { ...rest, flags }, personId: undefined };
     }
     for (let i = 0; i < this.pending.length; i++) {
       const item = this.pending[i]!;
-      if (item.personId !== personId) continue;
+      if (normalizePersonId(item.personId) !== personId) continue;
       const { payload: _p, personId: _pid, ...rest } = item;
       const flags = [...new Set([...(rest.flags ?? []), "shredded"])].sort();
       this.pending[i] = { ...rest, flags };

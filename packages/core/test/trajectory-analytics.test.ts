@@ -323,6 +323,74 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
     expect(minorManifest?.flags).toContain("minor_redacted");
   });
 
+  it("normalizes personId case and whitespace so shredding and minor flags cannot be bypassed by a variant spelling", async () => {
+    const clock = new SimClock(Date.UTC(2026, 11, 18, 3, 0, 0));
+    const blobStore = new MemoryTrajectoryBlobStore();
+    const manifestStore = new MemoryTrajectoryManifestStore();
+    const keyRing = new MemoryTrajectoryKeyRing(MASTER_KEY);
+    const writer = new BufferedTrajectoryWriter({
+      blobStore,
+      manifestStore,
+      keyRing,
+      clock,
+      workerId: "w-person-norm",
+      flushIntervalMs: 0,
+    });
+    const canonical = "99999999-9999-4999-8999-9999999999ab";
+    const paddedUpper = `  ${canonical.toUpperCase()}  `;
+    const span = (traceId: string, personId: string, extra: Partial<TrajectorySpan> = {}): TrajectorySpan => ({
+      schemaVersion: 1,
+      traceId,
+      spanId: `${traceId}-span`,
+      app: "ntwrk",
+      city: "nyc",
+      kind: "llm",
+      name: "llm.chat",
+      startedAt: clock.now(),
+      durationMs: 10,
+      personId,
+      status: "ok",
+      payload: { note: "must follow the canonical person" },
+      ...extra,
+    });
+
+    // Adult span recorded under a padded/upper-case spelling is attributed to
+    // the canonical id in the manifest, like the key ring already does.
+    writer.record(span("trace-norm-adult", paddedUpper));
+    await writer.flush();
+    expect((await manifestStore.getByTraceId("ntwrk", "trace-norm-adult"))?.personId).toBe(canonical);
+
+    // Shredding by the canonical id also redacts the hot span recorded under
+    // the variant spelling, and later variant-spelling spans stay shredded.
+    await writer.shredPerson(canonical);
+    const hotShredded = writer.tailHot({ app: "ntwrk", traceId: "trace-norm-adult" });
+    expect(hotShredded).toHaveLength(1);
+    expect(hotShredded[0]!.payload).toBeUndefined();
+    expect(hotShredded[0]!.flags).toContain("shredded");
+    writer.record(span("trace-norm-after-shred", paddedUpper));
+    const hotAfter = writer.tailHot({ app: "ntwrk", traceId: "trace-norm-after-shred" });
+    expect(hotAfter[0]!.payload).toBeUndefined();
+    expect(hotAfter[0]!.flags).toContain("shredded");
+    await writer.flush();
+    expect((await manifestStore.getByTraceId("ntwrk", "trace-norm-after-shred"))?.personId).toBeNull();
+
+    // A minor flag under a variant spelling redacts earlier buffered spans and
+    // later canonical-spelling spans for the same person.
+    const minorCanonical = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab";
+    writer.record(span("trace-norm-minor-before", minorCanonical));
+    writer.record(span("trace-norm-minor-flag", ` ${minorCanonical.toUpperCase()} `, { isMinor: true }));
+    writer.record(span("trace-norm-minor-after", minorCanonical));
+    for (const traceId of ["trace-norm-minor-before", "trace-norm-minor-flag", "trace-norm-minor-after"]) {
+      const hot = writer.tailHot({ app: "ntwrk", traceId });
+      expect(hot).toHaveLength(1);
+      expect(hot[0]!.payload).toBeUndefined();
+      expect(hot[0]!.flags).toContain("minor_redacted");
+    }
+    await writer.flush();
+    expect((await manifestStore.getByTraceId("ntwrk", "trace-norm-minor-before"))?.personId).toBeNull();
+    expect(keyRing.hasPersonDek(minorCanonical)).toBe(false);
+  });
+
   it("falls back per-span to payloadState='redacted' on PG 42501 permission denied instead of aborting the trace", async () => {
     const clock = new SimClock(Date.UTC(2026, 10, 27, 13, 0, 0));
     const blobStore = new MemoryTrajectoryBlobStore();
