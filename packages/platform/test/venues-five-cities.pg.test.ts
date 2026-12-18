@@ -49,7 +49,7 @@ import {
 } from "../src/venue-provider.ts";
 import { checkArgs, toolDefs } from "../../mcp/src/tools.ts";
 import { defaultApps } from "../../mcp/src/apps.ts";
-import { listActiveVenues, venueCatalogSnapshot } from "../../network/service/meetup-store.ts";
+import * as meetupStore from "../../network/service/meetup-store.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
 const T = 120_000;
@@ -212,7 +212,7 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     expect({
       status: former?.status,
       staticCandidate: seedVenuesForCity("nyc").some(venue => venue.id === venueId),
-      storedCandidate: (await listActiveVenues(sql, "nyc")).some(venue => venue.id === venueId),
+      storedCandidate: (await meetupStore.listActiveVenues(sql, "nyc")).some(venue => venue.id === venueId),
     }).toEqual({ status: "closed_permanent", staticCandidate: false, storedCandidate: false });
     expect(former).toMatchObject({ address: "69 Grand St, Brooklyn, NY 11249", hours: [], openEventEligible: false });
 
@@ -224,11 +224,11 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
         hours = '[{"weekday":1,"openMin":480,"closeMin":1140}]'::jsonb
       where id = ${venueId}
     `;
-    const before = await venueCatalogSnapshot(sql, "nyc", [venueId]);
+    const before = await meetupStore.venueCatalogSnapshot(sql, "nyc", [venueId]);
     expect(before.get(venueId)?.status).toBe("active");
     const migration = await readFile(new URL("../../db/migrations/0113_retire_former_williamsburg_cafe.sql", import.meta.url), "utf8");
     await sql.begin(tx => tx.unsafe(migration));
-    const after = await venueCatalogSnapshot(sql, "nyc", [venueId]);
+    const after = await meetupStore.venueCatalogSnapshot(sql, "nyc", [venueId]);
     expect(after.get(venueId)).toBeNull();
     expect(after.get("nyc-threes-brewing")).toEqual(before.get("nyc-threes-brewing"));
     expect(await listVisitedVenueIds(sql, "friendship", ["williamsburg-cafe-member"])).toEqual([venueId]);
@@ -370,7 +370,7 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
       const eligibleMarketIds: string[] = [];
       for (const [city, id] of markets) {
         const at = fromLocal(2026, 11, 18, 13, timeZoneOf(city));
-        const catalog = await listActiveVenues(sql, city);
+        const catalog = await meetupStore.listActiveVenues(sql, city);
         const request: VenueRankRequest = {
           city, memberAreas: [], members: [adultPrefs({ maxBudgetTier: 4 })],
           startMs: at, mode: "solo", app: "friendship",
@@ -405,7 +405,7 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
       const eligible: string[] = [];
       for (const [city, id] of markets) {
         const at = fromLocal(2026, 11, 19, 13, timeZoneOf(city));
-        const catalog = await listActiveVenues(sql, city);
+        const catalog = await meetupStore.listActiveVenues(sql, city);
         const request: VenueRankRequest = {
           city, memberAreas: [], members: [adultPrefs()], startMs: at, mode: "solo", app: "friendship",
         };
@@ -436,7 +436,7 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     await seedCuratedVenues(sql);
     const qualifies = async (hour: number) => {
       const at = fromLocal(2026, 11, 19, hour, timeZoneOf("miami"));
-      const catalog = await listActiveVenues(sql, "miami");
+      const catalog = await meetupStore.listActiveVenues(sql, "miami");
       return rankVenuesForMatch(catalog, { city: "miami", memberAreas: [], members, startMs: at, mode: "group", app: "friendship" }, at)
         .some(result => result.venue.id === venueId);
     };
@@ -471,7 +471,7 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
       { prefs: { drinksAlcohol: false }, allows: (v: VenueRecord) => !v.isBarOnly && v.alcoholOptional },
     ] satisfies readonly { prefs: Partial<MemberVenuePrefs>; allows: (venue: VenueRecord) => boolean }[];
     const hobby = "pokemon_tcg";
-    const catalogs = await Promise.all(LAUNCH_CITIES.map(async city => ({ city, curated: await listActiveVenues(sql, city) })));
+    const catalogs = await Promise.all(LAUNCH_CITIES.map(async city => ({ city, curated: await meetupStore.listActiveVenues(sql, city) })));
     expect(catalogs.map(({ city }) => city).sort()).toEqual(["chicago", "la", "miami", "nyc", "sf"]);
     expect(catalogs.reduce((count, { curated }) => count + curated.length, 0)).toBeGreaterThanOrEqual(75);
 
@@ -493,7 +493,7 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
         severeAllergenSafe: false, priceTier: 4, noiseLevel: "lively",
       });
       try {
-        const venueInputs = await listActiveVenues(sql, city);
+        const venueInputs = await meetupStore.listActiveVenues(sql, city);
         expect(rank({}, venueInputs).some(v => v.id === controlId), city).toBe(true);
         for (const { prefs, allows } of redLines) {
           const eligible = rank({ members: pair(prefs) }, venueInputs);
@@ -536,7 +536,7 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
 
   test("ranked NYC tearooms use the operators' opening hours (spec/venueSelection.md)", async () => {
     await seedCuratedVenues(sql);
-    const venues = await listActiveVenues(sql, "nyc");
+    const venues = await meetupStore.listActiveVenues(sql, "nyc");
     const members = [adultPrefs({ memberId: "tea-a" }), adultPrefs({ memberId: "tea-b" })];
     const times = [
       { id: "nyc-te-company-wv", at: "2026-12-07T14:00:00-05:00", ranked: false },
