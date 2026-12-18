@@ -112,6 +112,12 @@ describe("emulate:dev loopback Postgres guard & unified port defaults", () => {
     expect(custom.timeScale).toBe(120);
     expect(custom.seed).toBe(9);
     expect(custom.mockPort).toBe(5999);
+    expect(parseEmulateDevCliArgs(["--api-port", "0"], {}).apiPort).toBe(0);
+    expect(parseEmulateDevCliArgs(["--api-port", "65535"], {}).apiPort).toBe(65535);
+    expect(() => parseEmulateDevCliArgs(["--api-port", "abc"], {})).toThrow(/Invalid --api-port value: abc/);
+    expect(() => parseEmulateDevCliArgs(["--mock-port", "99999"], {})).toThrow(/Invalid --mock-port value: 99999/);
+    expect(() => parseEmulateDevCliArgs(["--staff-port", "0x10"], {})).toThrow(/Invalid --staff-port value: 0x10/);
+    expect(() => parseEmulateDevCliArgs(["--observatory-port", ""], {})).toThrow(/Invalid --observatory-port value:/);
   });
 });
 
