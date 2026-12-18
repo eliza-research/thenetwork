@@ -10,7 +10,8 @@ import {
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { migrate } from "../../db/migrate.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
-import { createLegacyContacts, dropDb, migratedDb, pgAvailable } from "./pg.ts";
+import { createLegacyContacts } from "./legacy-contacts.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
 const T = 120_000;
 const WED_14_SF = fromLocal(2026, 11, 18, 14, "America/Los_Angeles");

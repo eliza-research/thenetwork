@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { DEV_PG_PORT, devPgUp } from "../../packages/db/dev-pg.ts";
-import { pgAvailable } from "../../apps/observatory/test/pg.ts";
+import { pgAvailable } from "../../packages/db/test/pg.ts";
 import { backup } from "./backup.ts";
 import { withDatabase, type Manifest } from "./lib.ts";
 import { restore } from "./restore.ts";

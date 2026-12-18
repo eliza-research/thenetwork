@@ -3,7 +3,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
-import { pgAvailable } from "../../../apps/observatory/test/pg.ts";
+import { pgAvailable } from "../../db/test/pg.ts";
 import { MemoryNotifyStore, type NotifyStore } from "../src/index.ts";
 import { PgNotifyStore } from "../src/pg-store.ts";
 

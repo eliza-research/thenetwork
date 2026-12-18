@@ -15,7 +15,7 @@ import { networkDelegationService, networkDelegationServiceRequest, type Network
 import { stagingSiteOrigins, type AppId } from "../../platform/src/apps.ts";
 import { signProxyHeaders } from "../../platform/src/proxy.ts";
 import { tokenHash } from "../../platform/src/sessions.ts";
-import { dropDb, emptyDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, emptyDb, pgAvailable } from "../../db/test/pg.ts";
 import { migrate } from "../../db/migrate.ts";
 import { NetworkService } from "../service/service.ts";
 import { createServiceMcp } from "../service/serve.ts";

@@ -14,7 +14,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
-import { pgAvailable } from "./pg.ts";
+import { pgAvailable } from "../../../packages/db/test/pg.ts";
 
 const T = 180_000;
 const REPO = join(import.meta.dirname, "..", "..", "..");
