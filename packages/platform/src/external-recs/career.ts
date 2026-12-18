@@ -1730,6 +1730,10 @@ export class UpworkGigProvider implements ExternalRecProvider {
       const urlSlug = ciphertext || rawId;
       const title = stripInlineContacts(cleanExternalSnippet(row.title ?? "", 120));
       const desc = stripInlineContacts(cleanExternalSnippet(row.summary ?? row.description ?? "", 220));
+      // The GraphQL query requests the full description; budgets and stack
+      // usually sit at its end, past the 220-char display snippet, so parse
+      // and tag from the full text (capped) while the summary stays short.
+      const fullDesc = stripInlineContacts(cleanExternalSnippet(row.description ?? row.summary ?? "", 8192));
       const client = stripInlineContacts(cleanExternalSnippet(row.clientName ?? row.company ?? "", 80));
       if (!urlSlug || !title) continue;
       const priceCents = typeof row.budgetCents === "number" && Number.isFinite(row.budgetCents)
@@ -1739,7 +1743,7 @@ export class UpworkGigProvider implements ExternalRecProvider {
           : parseRawMoneyCents(row.amount) ??
             parseRawMoneyCents(row.hourlyBudgetMax) ??
             parseRawMoneyCents(row.hourlyBudgetMin) ??
-            parseCompensationCents(`${title} ${desc}`);
+            parseCompensationCents(`${title} ${fullDesc}`);
       const skillNames = Array.isArray(row.skills)
         ? row.skills
             .map(s => (s && typeof s === "object" && typeof (s as { name?: unknown }).name === "string" ? (s as { name: string }).name : ""))
@@ -1756,7 +1760,7 @@ export class UpworkGigProvider implements ExternalRecProvider {
         url: `https://www.upwork.com/jobs/${urlSlug}`,
         ...(client ? { venue: client } : {}),
         ...(priceCents !== undefined ? { priceCents } : {}),
-        tags: [...new Set([...extractCareerTags([title, desc, client, ...skillNames], "upwork", "Gig"), "gig", "freelance"])],
+        tags: [...new Set([...extractCareerTags([title, fullDesc, client, ...skillNames], "upwork", "Gig"), "gig", "freelance"])],
         vettedAllAges: false,
         ttlMs: this.pacing.cacheTtlMs,
       });
