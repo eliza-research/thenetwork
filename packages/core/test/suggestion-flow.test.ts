@@ -5,13 +5,13 @@ import { describe, expect, test } from "vitest";
 import { seedVenuesForCity } from "../src/cities.ts";
 import {
   lawDaytimeOnlyForbidsAfterDark,
-  lawFriendsDensityTierThresholds,
+  lawFriendshipDensityTierThresholds,
   lawLowNoiseOrDaytimeForbidsLoudActivities,
   lawLowWalkingForbidsHike,
   lawModeVenueScoreBounded,
   lawNextSuggestionStopsAtLimitOrEmpty,
   lawNicheHobbyBonusRequiresMutualOptInAndCap,
-  lawSlopDensityTierThresholds,
+  lawLoveDensityTierThresholds,
   lawSoberOrNonDrinkerNeverGetsDrinksActivity,
   lawSuggestionPivotsBounded,
   maxSuggestionPivots,
@@ -20,12 +20,12 @@ import {
 import { fromLocal } from "../src/time.ts";
 import type { MemberVenuePrefs } from "../src/types.ts";
 import {
-  evaluateDateActivityAllowed,
+  evaluateLoveActivityAllowed,
   evaluateDensityTier,
   evaluateModeVenueScore,
   evaluateNextSuggestionAction,
   evaluatePivotAllowed,
-  evaluateSlopNicheHobbyBonus,
+  evaluateLoveNicheHobbyBonus,
   proposeTopOne,
   rankVenuesForMatch,
   rejectAndPivot,
@@ -82,8 +82,8 @@ describe("suggestionFlow pivots and repeat prevention", () => {
         memberAreas: ["West Village", "SoHo"],
         members: [adult("a", { visitedVenueIds: [firstVisited] }), adult("b")],
         startMs,
-        mode: "date",
-        app: "slop",
+        mode: "love",
+        app: "love",
       },
       startMs,
     );
@@ -105,42 +105,42 @@ describe("suggestionFlow pivots and repeat prevention", () => {
 });
 
 describe("suggestionFlow density routing and date activity red lines", () => {
-  test("classifies friends vs slop supply into dense, medium, and sparse tiers", () => {
-    expect(evaluateDensityTier("friends", 6)).toBe("dense");
-    expect(evaluateDensityTier("friends", 5)).toBe("medium");
-    expect(evaluateDensityTier("friends", 2)).toBe("medium");
-    expect(evaluateDensityTier("friends", 1)).toBe("sparse");
-    expect(evaluateDensityTier("friends", 0)).toBe("sparse");
+  test("classifies friends vs love supply into dense, medium, and sparse tiers", () => {
+    expect(evaluateDensityTier("friendship", 6)).toBe("dense");
+    expect(evaluateDensityTier("friendship", 5)).toBe("medium");
+    expect(evaluateDensityTier("friendship", 2)).toBe("medium");
+    expect(evaluateDensityTier("friendship", 1)).toBe("sparse");
+    expect(evaluateDensityTier("friendship", 0)).toBe("sparse");
 
-    expect(evaluateDensityTier("slop", 3)).toBe("dense");
-    expect(evaluateDensityTier("slop", 2)).toBe("medium");
-    expect(evaluateDensityTier("slop", 1)).toBe("medium");
-    expect(evaluateDensityTier("slop", 0)).toBe("sparse");
+    expect(evaluateDensityTier("love", 3)).toBe("dense");
+    expect(evaluateDensityTier("love", 2)).toBe("medium");
+    expect(evaluateDensityTier("love", 1)).toBe("medium");
+    expect(evaluateDensityTier("love", 0)).toBe("sparse");
 
     for (let n = -1; n <= 8; n++) {
-      expect(lawFriendsDensityTierThresholds(n)).toBe(true);
-      expect(lawSlopDensityTierThresholds(n)).toBe(true);
+      expect(lawFriendshipDensityTierThresholds(n)).toBe(true);
+      expect(lawLoveDensityTierThresholds(n)).toBe(true);
     }
   });
 
   test("excludes alcohol, high-walking, loud, and after-dark date activities when red lines apply", () => {
     for (const alc of ["drinks", "wine_bar", "cocktail", "bar", "brewery"]) {
-      expect(evaluateDateActivityAllowed(alc, true, false, false, false, false, false)).toBe(false);
-      expect(evaluateDateActivityAllowed(alc, false, true, false, false, false, false)).toBe(false);
-      expect(evaluateDateActivityAllowed(alc, false, false, false, false, false, false)).toBe(true);
+      expect(evaluateLoveActivityAllowed(alc, true, false, false, false, false, false)).toBe(false);
+      expect(evaluateLoveActivityAllowed(alc, false, true, false, false, false, false)).toBe(false);
+      expect(evaluateLoveActivityAllowed(alc, false, false, false, false, false, false)).toBe(true);
     }
     for (const walk of ["hike", "long_walk", "climbing", "walk"]) {
-      expect(evaluateDateActivityAllowed(walk, false, false, true, false, false, false)).toBe(false);
-      expect(evaluateDateActivityAllowed(walk, false, false, false, false, false, false)).toBe(true);
+      expect(evaluateLoveActivityAllowed(walk, false, false, true, false, false, false)).toBe(false);
+      expect(evaluateLoveActivityAllowed(walk, false, false, false, false, false, false)).toBe(true);
     }
     for (const loud of ["live_music", "comedy"]) {
-      expect(evaluateDateActivityAllowed(loud, false, false, false, true, false, false)).toBe(false);
-      expect(evaluateDateActivityAllowed(loud, false, false, false, false, true, false)).toBe(false);
-      expect(evaluateDateActivityAllowed(loud, false, false, false, false, false, true)).toBe(true);
+      expect(evaluateLoveActivityAllowed(loud, false, false, false, true, false, false)).toBe(false);
+      expect(evaluateLoveActivityAllowed(loud, false, false, false, false, true, false)).toBe(false);
+      expect(evaluateLoveActivityAllowed(loud, false, false, false, false, false, true)).toBe(true);
     }
-    expect(evaluateDateActivityAllowed("outdoor_night_walk", false, false, false, false, true, false)).toBe(false);
-    expect(evaluateDateActivityAllowed("coffee", false, false, false, false, true, true)).toBe(false);
-    expect(evaluateDateActivityAllowed("coffee", false, false, false, false, true, false)).toBe(true);
+    expect(evaluateLoveActivityAllowed("outdoor_night_walk", false, false, false, false, true, false)).toBe(false);
+    expect(evaluateLoveActivityAllowed("coffee", false, false, false, false, true, true)).toBe(false);
+    expect(evaluateLoveActivityAllowed("coffee", false, false, false, false, true, false)).toBe(true);
 
     expect(lawSoberOrNonDrinkerNeverGetsDrinksActivity(true, false, false, false, false, false)).toBe(true);
     expect(lawLowWalkingForbidsHike(false, false, false, false, false)).toBe(true);
@@ -151,19 +151,19 @@ describe("suggestionFlow density routing and date activity red lines", () => {
 
 describe("suggestionFlow mode-specific venue scoring", () => {
   test("applies friends vs date weights, requires mutual opt-in for capped niche-hobby bonus, and bounds 0..100", () => {
-    expect(evaluateSlopNicheHobbyBonus(true, true, 12)).toBe(12);
-    expect(evaluateSlopNicheHobbyBonus(true, true, 40)).toBe(15);
-    expect(evaluateSlopNicheHobbyBonus(true, true, -5)).toBe(0);
-    expect(evaluateSlopNicheHobbyBonus(true, false, 15)).toBe(0);
-    expect(evaluateSlopNicheHobbyBonus(false, true, 15)).toBe(0);
+    expect(evaluateLoveNicheHobbyBonus(true, true, 12)).toBe(12);
+    expect(evaluateLoveNicheHobbyBonus(true, true, 40)).toBe(15);
+    expect(evaluateLoveNicheHobbyBonus(true, true, -5)).toBe(0);
+    expect(evaluateLoveNicheHobbyBonus(true, false, 15)).toBe(0);
+    expect(evaluateLoveNicheHobbyBonus(false, true, 15)).toBe(0);
     expect(lawNicheHobbyBonusRequiresMutualOptInAndCap(true, true, 25)).toBe(true);
     expect(lawNicheHobbyBonusRequiresMutualOptInAndCap(true, false, 15)).toBe(true);
 
     const base: ModeVenueScoreInput = {
-      scoreMode: "friends",
+      scoreMode: "friendship",
       activityFit: 100,
       groupRubric: 80,
-      dateVibeFit: 20,
+      loveVibeFit: 20,
       personaScore: 60,
       travelScore: 80,
       budgetFit: 100,
@@ -173,34 +173,34 @@ describe("suggestionFlow mode-specific venue scoring", () => {
       nicheHobbyBonus: 15,
       midpointBonus: 5,
     };
-    // friends: (35*100 + 30*80 + 15*80 + 10*100 + 10*60)/100 + 5 = (3500+2400+1200+1000+600)/100 + 5 = 87 + 5 = 92
+    // friendship: (35*100 + 30*80 + 15*80 + 10*100 + 10*60)/100 + 5 = (3500+2400+1200+1000+600)/100 + 5 = 87 + 5 = 92
     expect(evaluateModeVenueScore(base)).toBe(92);
 
-    // slop: (30*20 + 25*60 + 20*80 + 15*100 + 10*50)/100 + 15 + 5 = (600+1500+1600+1500+500)/100 + 20 = 57 + 20 = 77
-    expect(evaluateModeVenueScore({ ...base, scoreMode: "slop" })).toBe(77);
+    // love: (30*20 + 25*60 + 20*80 + 15*100 + 10*50)/100 + 15 + 5 = (600+1500+1600+1500+500)/100 + 20 = 57 + 20 = 77
+    expect(evaluateModeVenueScore({ ...base, scoreMode: "love" })).toBe(77);
     // Without mutual opt-in, hobby bonus drops to 0 -> 57 + 5 = 62
-    expect(evaluateModeVenueScore({ ...base, scoreMode: "slop", bothOptedIntoActivityDates: false })).toBe(62);
+    expect(evaluateModeVenueScore({ ...base, scoreMode: "love", bothOptedIntoActivityDates: false })).toBe(62);
 
     // Extreme inputs stay clamped in 0..100
-    expect(evaluateModeVenueScore({ ...base, scoreMode: "slop", dateVibeFit: 200, personaScore: 200, travelScore: 200, budgetFit: 200, safetyAcoustics: 200, nicheHobbyBonus: 99, midpointBonus: 99 })).toBe(100);
+    expect(evaluateModeVenueScore({ ...base, scoreMode: "love", loveVibeFit: 200, personaScore: 200, travelScore: 200, budgetFit: 200, safetyAcoustics: 200, nicheHobbyBonus: 99, midpointBonus: 99 })).toBe(100);
     expect(lawModeVenueScoreBounded(base)).toBe(true);
 
-    // Production rankVenuesForMatch scores both friends and date modes inside 0..100
+    // Production rankVenuesForMatch scores both friendship and date modes inside 0..100
     const startMs = fromLocal(2026, 10, 14, 15, "America/New_York");
     const venues = seedVenuesForCity("nyc");
     const friendRanked = rankVenuesForMatch(
       venues,
-      { city: "nyc", memberAreas: ["West Village", "SoHo", "East Village"], members: [adult("a"), adult("b"), adult("c")], startMs, mode: "group", app: "friends" },
+      { city: "nyc", memberAreas: ["West Village", "SoHo", "East Village"], members: [adult("a"), adult("b"), adult("c")], startMs, mode: "group", app: "friendship" },
       startMs,
     );
-    const dateRanked = rankVenuesForMatch(
+    const loveRanked = rankVenuesForMatch(
       venues,
-      { city: "nyc", memberAreas: ["West Village", "SoHo"], members: [adult("a"), adult("b")], startMs, mode: "date", app: "slop" },
+      { city: "nyc", memberAreas: ["West Village", "SoHo"], members: [adult("a"), adult("b")], startMs, mode: "love", app: "love" },
       startMs,
     );
     expect(friendRanked.length).toBeGreaterThan(0);
-    expect(dateRanked.length).toBeGreaterThan(0);
-    for (const c of [...friendRanked, ...dateRanked]) {
+    expect(loveRanked.length).toBeGreaterThan(0);
+    for (const c of [...friendRanked, ...loveRanked]) {
       expect(c.score).toBeGreaterThanOrEqual(0);
       expect(c.score).toBeLessThanOrEqual(100);
     }

@@ -1,6 +1,6 @@
 // spec/photoUploadPage.md, "Photo upload page"
 import { type ChangeEvent, type ComponentProps, type FormEvent, type ReactNode, useId } from "react";
-import type { PhotoError, PhotoUploadPage } from "../../../core/src/generated/photoUploadPage.ts";
+import type { PhotoError, PhotoUploadPage } from "@thenetwork/core/rules/photoUploadPage";
 import { apiMessages } from "../api/client.ts";
 import type { PhotoRefusalShown } from "../api/photoUpload.ts";
 import type { PhotoUploadController } from "../hooks/usePhotoUploadPage.ts";

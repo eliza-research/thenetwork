@@ -2,47 +2,11 @@ import { BlooioApiError, BlooioClient } from "../blooio/client.ts";
 import {
   ChannelSendError,
   type ChannelAdapter,
-  type DeliveryChannel,
   type DeliveryStatus,
   type SendReceipt,
   type SendRequest,
   type Transport,
 } from "../types.ts";
-
-/** Ordered multi-channel fallback chain so Blooio/iMessage is never a single point of failure. */
-export const DEFAULT_FALLBACK_CHANNELS: readonly DeliveryChannel[] = [
-  "imessage",
-  "sms",
-  "rcs",
-  "whatsapp",
-  "telegram",
-  "mcp",
-];
-
-export interface FallbackChannelSelectorOptions {
-  unavailable?: Iterable<DeliveryChannel>;
-  available?: Iterable<DeliveryChannel>;
-  fallbackOrder?: readonly DeliveryChannel[];
-}
-
-/**
- * Picks `preferred` when healthy/available, otherwise walks the multi-channel fallback chain
- * (`imessage -> sms -> rcs -> whatsapp -> telegram -> mcp`) and returns the first healthy channel.
- */
-export function selectFallbackChannel(
-  preferred: DeliveryChannel,
-  opts: FallbackChannelSelectorOptions = {},
-): DeliveryChannel | null {
-  const unavailable = new Set<DeliveryChannel>(opts.unavailable ?? []);
-  const available = opts.available !== undefined ? new Set<DeliveryChannel>(opts.available) : null;
-  const usable = (ch: DeliveryChannel): boolean => !unavailable.has(ch) && (available === null || available.has(ch));
-  if (usable(preferred)) return preferred;
-  const order = opts.fallbackOrder ?? DEFAULT_FALLBACK_CHANNELS;
-  for (const candidate of order) {
-    if (candidate !== preferred && usable(candidate)) return candidate;
-  }
-  return null;
-}
 
 function normalizeReceiptStatus(raw: unknown): DeliveryStatus | undefined {
   const s = typeof raw === "string" ? raw.trim().toLowerCase() : "";

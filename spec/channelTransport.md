@@ -1,6 +1,6 @@
 # Multi-channel transport routing and brand sender firewall
 
-This module governs outbound message transport selection across Blooio iMessage, Twilio A2P 10DLC SMS, Twilio RCS Business Messaging, WhatsApp Business API, Telegram opt-in, MCP inbox, and Web/PWA email. It enforces brand sender pool isolation (`BrandSlop != BrandPeon`), channel-scoped express consent with universal cross-channel STOP suppression, mandatory LeakGuard clearance before wire send, and deterministic failover preserving single-delivery idempotency. The shell owns HTTP transport calls, LeakGuard execution, cost ledger writes, and TCPA consent proof persistence.
+This module governs outbound message transport selection across Blooio iMessage, Twilio A2P 10DLC SMS, Twilio RCS Career Messaging, WhatsApp Career API, Telegram opt-in, MCP inbox, and Web/PWA email. It enforces brand sender pool isolation (`BrandLove != BrandCareer`), channel-scoped express consent with universal cross-channel STOP suppression, mandatory LeakGuard clearance before wire send, and deterministic failover preserving single-delivery idempotency. The shell owns HTTP transport calls, LeakGuard execution, cost ledger writes, and TCPA consent proof persistence.
 
 ## Story: Isolate brand sender pools across apps
 
@@ -8,10 +8,10 @@ This module governs outbound message transport selection across Blooio iMessage,
 
 ### Each brand family uses only its own sender pool
 
-A message for one brand family may leave only through a sender pool that belongs to that exact brand family. Distinct brand families must never share a phone number, 10DLC campaign ID, RCS agent ID, or WhatsApp Business sender ID.
+A message for one brand family may leave only through a sender pool that belongs to that exact brand family. Distinct brand families must never share a phone number, 10DLC campaign ID, RCS agent ID, or WhatsApp Career sender ID.
 
 ```quint
-type BrandFamily = BrandNtwrk | BrandSlop | BrandPeon | BrandFriends
+type BrandFamily = BrandNtwrk | BrandLove | BrandCareer | BrandFriendship
 
 type TransportChannel =
   | ChannelBlooio
@@ -45,8 +45,8 @@ pure def senderPoolsIsolated(a: SenderPool, b: SenderPool): bool =
       and a.whatsappSenderId != b.whatsappSenderId
   )
 
-pure def lawSlopAndPeonNeverShareSenderBrand(senderBrand: BrandFamily): bool =
-  not(brandSenderFirewallOk(BrandSlop, senderBrand) and brandSenderFirewallOk(BrandPeon, senderBrand))
+pure def lawLoveAndCareerNeverShareSenderBrand(senderBrand: BrandFamily): bool =
+  not(brandSenderFirewallOk(BrandLove, senderBrand) and brandSenderFirewallOk(BrandCareer, senderBrand))
 
 pure def lawBrandSenderMustMatchMessageBrand(messageBrand: BrandFamily, senderBrand: BrandFamily): bool =
   brandSenderFirewallOk(messageBrand, senderBrand) iff (messageBrand == senderBrand)
@@ -255,8 +255,8 @@ pure def sometimesSuppressedByUniversalStop(s: ChannelTransportState): bool =
 pure def sometimesSuppressedByLeakGuard(s: ChannelTransportState): bool =
   s.outcome == DeliverySuppressed and s.leakChecked and not(s.leakPassed)
 
-pure val brandValues = Set(BrandNtwrk, BrandSlop, BrandPeon, BrandFriends)
-pure val senderBrandValues = Set(BrandNtwrk, BrandSlop, BrandPeon, BrandFriends)
+pure val brandValues = Set(BrandNtwrk, BrandLove, BrandCareer, BrandFriendship)
+pure val senderBrandValues = Set(BrandNtwrk, BrandLove, BrandCareer, BrandFriendship)
 pure val chValues = Set(ChannelBlooio, ChannelTwilioRcs, ChannelTwilioSms, ChannelWhatsApp, ChannelTelegram, ChannelMcp, ChannelWebEmail)
 pure val isEnabledValues = Set(false, true)
 ```

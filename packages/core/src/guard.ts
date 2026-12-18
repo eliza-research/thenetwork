@@ -208,7 +208,7 @@ const NUMBER_WORDS: Record<string, string> = {
 };
 
 /** Decimal digits of any script ("٢١٢", "२१२") as ASCII digits. */
-function asciiDigits(s: string): string {
+export function asciiDigits(s: string): string {
   return s.replace(/\p{Nd}/gu, c => {
     if (c >= "0" && c <= "9") return c;
     let cp = c.codePointAt(0)!;
@@ -413,7 +413,7 @@ let LABEL_KEY: string | undefined = (globalThis as { process?: { env?: Record<st
 
 /**
  * Key the leak labels (core-6). Production and staging call it at start with LEAK_LABEL_KEY (at least 32
- * bytes; deploy/backend loadConfig refuses to start without it), so a stored label cannot be reversed by
+ * bytes; apps/backend loadConfig refuses to start without it), so a stored label cannot be reversed by
  * hashing guesses. Dev and the simulations stay unkeyed, so their labels are reproducible.
  */
 export function setLeakLabelKey(key: string | undefined): void {

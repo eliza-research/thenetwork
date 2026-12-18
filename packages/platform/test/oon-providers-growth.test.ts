@@ -24,7 +24,7 @@ function makeCtx(
 ): ExternalRecFetchContext {
   return {
     clock: fixedClock,
-    env: { PLATFORM_ENV: "dev", MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4999", ...env },
+    env: { PLATFORM_ENV: "dev", MOCK_SERVICES_URL: "http://127.0.0.1:4999", ...env },
     userAgent: "TheNetworkTest/1.0",
     timeoutMs: 5_000,
     maxResponseBytes: 256 * 1024,
@@ -36,7 +36,7 @@ function makeCtx(
 function makeQuery(overrides: Partial<SanitizedExternalQuery> = {}): SanitizedExternalQuery {
   return {
     city: "nyc",
-    domain: "business",
+    domain: "career",
     kind: "ExtJobOrGig",
     audienceCeiling: "AudienceAdult18",
     publicTags: ["react", "typescript"],
@@ -52,8 +52,8 @@ describe("SinglesCuratedEventsProvider strict singles filter", () => {
 
     const backing: ExternalRecProvider = {
       id: "luma",
-      supportedDomains: ["dating", "friendship"],
-      supportedKinds: ["ExtDatingSingles", "ExtPublicEvent"],
+      supportedDomains: ["love", "friendship"],
+      supportedKinds: ["ExtLoveSingles", "ExtPublicEvent"],
       allowsMinors: false,
       pacing: {
         complianceMode: "official_api_opt_in",
@@ -102,17 +102,17 @@ describe("SinglesCuratedEventsProvider strict singles filter", () => {
 
     const provider = new SinglesCuratedEventsProvider({ backingProviders: [backing] });
     const res = await provider.fetchCandidates(
-      makeQuery({ domain: "dating", kind: "ExtDatingSingles" }),
+      makeQuery({ domain: "love", kind: "ExtLoveSingles" }),
       makeCtx(),
     );
     expect(res.ok).toBe(true);
     expect(res.candidates).toHaveLength(1);
     expect(res.candidates[0]!.title).toContain("Singles Mixer");
-    expect(res.candidates[0]!.kind).toBe("ExtDatingSingles");
+    expect(res.candidates[0]!.kind).toBe("ExtLoveSingles");
 
     // Minors always receive empty results.
     const minorRes = await provider.fetchCandidates(
-      makeQuery({ domain: "dating", kind: "ExtDatingSingles", audienceCeiling: "AudienceAllAges" }),
+      makeQuery({ domain: "love", kind: "ExtLoveSingles", audienceCeiling: "AudienceAllAges" }),
       makeCtx(),
     );
     expect(minorRes.candidates).toEqual([]);
@@ -359,16 +359,16 @@ describe("5 new adult-only OON career/gig/cofounder/talent providers", () => {
     const composite = new CompositeExternalRecProvider({
       clock,
       providers: [new UpworkGigProvider()],
-      env: { PLATFORM_ENV: "dev", MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4999" },
+      env: { PLATFORM_ENV: "dev", MOCK_SERVICES_URL: "http://127.0.0.1:4999" },
       fetchImpl: fetchMock,
       allowLiveNetwork: true,
     });
 
     const adult = await composite.query({
-      appId: "peon",
+      appId: "career",
       memberAge: 28,
       city: "nyc",
-      domain: "business",
+      domain: "career",
       kind: "ExtJobOrGig",
       candidateTags: ["react", "typescript"],
       excludedEmployers: ["CurrentCorp"],
@@ -377,10 +377,10 @@ describe("5 new adult-only OON career/gig/cofounder/talent providers", () => {
     expect(adult.items.map(i => i.title)).toEqual(["TypeScript Contract — FreshCo"]);
 
     const minor = await composite.query({
-      appId: "peon",
+      appId: "career",
       memberAge: 16,
       city: "nyc",
-      domain: "business",
+      domain: "career",
       kind: "ExtJobOrGig",
       candidateTags: ["react"],
       limit: 5,

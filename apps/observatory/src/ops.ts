@@ -3,7 +3,7 @@
 // login), read-only. Row-level security shows each app's read role its own rows and the shared ones
 // (the line). The budgets are the backend's COST_BUDGET_DAILY_USD[_<APP>]: set the same values on the
 // console service. Real mode only: game mode has no costs.
-import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
+import { SQL } from "@thenetwork/core/runtime/postgres";
 import { budgetLines, costBudgetsFromEnv, dayOf, type BudgetLine, type CostApp } from "../../../packages/network/service/cost.ts";
 import { appUrlEnv, type AppId } from "./apps.ts";
 import { peopleUrl } from "./people.ts";

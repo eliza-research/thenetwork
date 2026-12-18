@@ -1,6 +1,6 @@
 # Notification delivery
 
-The [inbox flow model](models/notify_capital.md) covers planning, checking, recording and dispatch. The scheduler reads the clock and database, then uses these rules to compute due times and apply caps. The surface picker ranks the connected assistants using the same generated policy.
+The [inbox flow model](models/notify.md) covers planning, checking, recording and dispatch. The scheduler reads the clock and database, then uses these rules to compute due times and apply caps. The surface picker ranks the connected assistants using the same generated policy.
 
 ## Story: Get a requested update when it is due
 

@@ -35,7 +35,7 @@ beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), "obs-svc-timeout-"));
   obs = await createServer({
     port: 0, development: false, mode: "real", audit: { dir: join(dir, "audit") }, lab: { dir: join(dir, "lab") }, peopleUrl: false, staffRolesUrl: false,
-    tokens: `safety@slop:${SAFETY}`,
+    tokens: `safety@love:${SAFETY}`,
     real: { url: undefined, pollMs: 3_600_000, pushMs: 3_600_000, service: { url: fake.url.href, token: long("console-svc"), timeoutMs: 200 } },
   });
 }, T);
@@ -47,12 +47,12 @@ afterAll(async () => {
 
 describe("a staff action whose answer comes after the timeout", () => {
   test("the console says the outcome is unknown, not that the service did not act", async () => {
-    const r = await fetch(obs.url + "/api/safety?app=slop", {
+    const r = await fetch(obs.url + "/api/safety?app=love", {
       method: "POST", headers: { authorization: `Bearer ${SAFETY}`, "content-type": "application/json" },
-      body: JSON.stringify({ action: "hold", memberId: "slop_m1", note: "report of a scam message" }),
+      body: JSON.stringify({ action: "hold", memberId: "love_m1", note: "report of a scam message" }),
     });
     const out = await r.json() as { ok: boolean; code?: string; error?: string };
-    expect(held).toEqual(["slop_m1"]);
+    expect(held).toEqual(["love_m1"]);
     expect(out.code).toBe("service_timeout");
     expect(out.error).toContain("may have");
     const files = await readdir(join(dir, "audit"));
