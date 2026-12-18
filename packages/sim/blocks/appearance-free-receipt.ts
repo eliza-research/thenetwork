@@ -401,6 +401,17 @@ const MIXED_ALNUM_ID = "gggg1234zzzz5678";
 const DOT_SPLIT_MIXED_ALNUM_ID = "gggg1234.zzzz5678.aaaa9012";
 const PREFIXED_MIXED_ALNUM_ID = "r_gggg1234zzzz5678";
 const COMPACTED_HEX_IDS = ["r_95bfc7c0.d8eddb7d", "r_95bfc7c0-d8eddb7d", "r_95bfc7c0_d8eddb7d", "r_95bf.c7c0d8eddb"];
+const SPLIT_SHORT_HEX_CHUNK_IDS = ["95_bf_c7_c0_d8_ed_db_7d", "95bf-c7c0-d8ed-db7d"];
+const SPLIT_SHORT_DIGEST_CHUNK_IDS = [
+  "g7_kq_2m_z9_x4_tp_8w_vr_3n_yc_6h_fb",
+  "g7kq-2mz9-x4tp-8wvr-3nyc-6hfb",
+  "g7kq2mz.9x4tp8w.vr3nyc6.hfb",
+];
+const SPLIT_SHORT_BASE64URL_CHUNK_IDS = [
+  "lb__hwn_jt2_31b__te_4c7_xpz_be4_tcm_h3j_huu_mco_t-z_8nk_q",
+  "lb_hwnj_t231b_t_e4c7xpz_be4tcmh_3jhuumc_ot-z8nk_q",
+  "lbHwNjt_231Bte_4c7xpZ_BE4TCM_H3JhuU_mCoTZ8_nKQ",
+];
 const B64URL_SHORT_DIGEST_ID = "r2s2l__cl1-1t4ugosdj_w";
 const B64URL_LOWER_DIGEST_ID = "lvokfjhtxffobje6";
 const SHORT_LOWER_DIGIT_ID = "abcd1234efgh";
@@ -420,6 +431,14 @@ const BENIGN_IDENTIFIERS: [string, Partial<NonPrivateRunInput>][] = [
   ["app_date_suffix", { app: "match_20260115" }],
   ["run_date_segments", { run_id: "run_2026_12_18a" }],
   ["app_date_segments", { app: "run_2026_12_18a" }],
+  ["run_camel_year_summer", { run_id: "SummerGardenRun2026" }],
+  ["app_camel_year_community", { app: "communityGarden2026" }],
+  ["run_community_number", { run_id: "community_garden_run_2" }],
+  ["run_summer_year", { run_id: "summer_garden_run_2026" }],
+  ["run_winter_camel_year", { run_id: "WinterSolstice2026" }],
+  ["match_date_suffix", { matches: [{ ...SAMPLE.matches[0]!, match_id: "match_20260115" }] }],
+  ["match_summer_year", { matches: [{ ...SAMPLE.matches[0]!, match_id: "summer_garden_run_2026" }] }],
+  ["match_community_number", { matches: [{ ...SAMPLE.matches[0]!, match_id: "community_garden_run_2" }] }],
 ];
 
 function rejectsBuild(input: unknown): boolean {
@@ -535,6 +554,8 @@ function verifierRejections(base: ReturnType<typeof buildAppearanceFreeMatchRece
     ["top-level unknown", { ...base, extra: true }],
     ["body sparse matches array", withBody("matches", new Array(1))],
     ["body sparse matches second hole", withBody("matches", (() => { const a = new Array(2); a[1] = { ...base.body.matches[0] }; return a; })())],
+    ["body split short-chunk digest run_id", withBody("run_id", SPLIT_SHORT_DIGEST_CHUNK_IDS[0])],
+    ["match split short-chunk base64url match_id", withMatch("match_id", SPLIT_SHORT_BASE64URL_CHUNK_IDS[0])],
   ];
 }
 
@@ -859,10 +880,21 @@ export async function appearanceFreeReceiptBlock(b: Block): Promise<void> {
     ["match_id lower digit token", { ...SAMPLE, matches: [{ ...SAMPLE.matches[0]!, match_id: SHORT_LOWER_DIGIT_ID }] }],
     ["match_id mixed 12-byte token", { ...SAMPLE, matches: [{ ...SAMPLE.matches[0]!, match_id: MIXED_12BYTE_DIGEST_ID }] }],
     ["match_id long lowercase token", { ...SAMPLE, matches: [{ ...SAMPLE.matches[0]!, match_id: LONG_LOWER_ID }] }],
+    ["run_id short-chunk hex underscores", { ...SAMPLE, run_id: SPLIT_SHORT_HEX_CHUNK_IDS[0] }],
+    ["app short-chunk hex hyphens", { ...SAMPLE, app: SPLIT_SHORT_HEX_CHUNK_IDS[1] }],
+    ["run_id short-chunk digest underscores", { ...SAMPLE, run_id: SPLIT_SHORT_DIGEST_CHUNK_IDS[0] }],
+    ["app short-chunk digest hyphens", { ...SAMPLE, app: SPLIT_SHORT_DIGEST_CHUNK_IDS[1] }],
+    ["run_id short-chunk digest dots", { ...SAMPLE, run_id: SPLIT_SHORT_DIGEST_CHUNK_IDS[2] }],
+    ["app short-chunk base64url underscores", { ...SAMPLE, app: SPLIT_SHORT_BASE64URL_CHUNK_IDS[0] }],
+    ["run_id short-chunk base64url underscores", { ...SAMPLE, run_id: SPLIT_SHORT_BASE64URL_CHUNK_IDS[1] }],
+    ["app short-chunk mixed-case chunk", { ...SAMPLE, app: SPLIT_SHORT_BASE64URL_CHUNK_IDS[2] }],
+    ["match_id short-chunk hex underscores", { ...SAMPLE, matches: [{ ...SAMPLE.matches[0]!, match_id: SPLIT_SHORT_HEX_CHUNK_IDS[0] }] }],
+    ["match_id short-chunk digest hyphens", { ...SAMPLE, matches: [{ ...SAMPLE.matches[0]!, match_id: SPLIT_SHORT_DIGEST_CHUNK_IDS[1] }] }],
+    ["match_id short-chunk base64url underscores", { ...SAMPLE, matches: [{ ...SAMPLE.matches[0]!, match_id: SPLIT_SHORT_BASE64URL_CHUNK_IDS[0] }] }],
   ];
   const encodedRejected = encodedRejections.filter(([, input]) => rejectsBuild(input)).map(([label]) => label);
   b.gate(
-    "appearance-free receipt filter rejects contiguous/dot-split/short base64url, compacted hex runs and mixed-alnum tokens in identifiers",
+    "appearance-free receipt filter rejects contiguous/dot-split/short base64url, compacted hex runs, short-chunk separator splits and mixed-alnum tokens in identifiers",
     encodedRejected.length === encodedRejections.length,
     encodedRejections.map(([label]) => label).filter(label => !encodedRejected.includes(label)).join(",") || `${encodedRejected.length}/${encodedRejections.length}`,
   );

@@ -114,6 +114,22 @@ function hasForbiddenText(value: string): boolean {
   return false;
 }
 
+function isBenignSplitIdentifier(tokens: string[], compact: string): boolean {
+  if (/^[A-Za-z]+(?:19|20)\d{2}$/.test(compact)) return true;
+  if (/^[A-Za-z]+(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])[A-Za-z]?$/.test(compact)) return true;
+  const alpha = tokens.filter(token => /^[A-Za-z]+$/.test(token));
+  const numeric = tokens.filter(token => /^\d+$/.test(token));
+  const mixed = tokens.filter(token => /[A-Za-z]/.test(token) && /[0-9]/.test(token));
+  const benignNumbers =
+    numeric.length === 0 ||
+    (numeric.length === 1 && numeric[0]!.length <= 4) ||
+    (numeric.some(token => /^(?:19|20)\d{2}$/.test(token)) &&
+      numeric.every(token => token.length <= 2 || /^(?:19|20)\d{2}$/.test(token)));
+  if (!benignNumbers) return false;
+  if (mixed.length === 0 && alpha.length + numeric.length === tokens.length) return true;
+  return mixed.length === 1 && mixed[0]!.length <= 3 && alpha.some(token => token.length >= 3);
+}
+
 function looksEncodedDigest(value: string): boolean {
   if (/[0-9a-f]{12,}/i.test(value)) return true;
   const compact = value.replace(/[._-]/g, "");
@@ -129,6 +145,15 @@ function looksEncodedDigest(value: string): boolean {
     const hasDigit = /[0-9]/.test(token);
     if (hasDigit && (hasLower || hasUpper)) return true;
     if (hasUpper && hasLower && token.length >= 12) return true;
+    if (hasUpper && hasDigit) return true;
+  }
+  if (tokens.length > 1 && compact.length >= 8 && !isBenignSplitIdentifier(tokens, compact)) {
+    if (compact.length >= 32) return true;
+    const hasLower = /[a-z]/.test(compact);
+    const hasUpper = /[A-Z]/.test(compact);
+    const hasDigit = /[0-9]/.test(compact);
+    if (hasDigit && (hasLower || hasUpper)) return true;
+    if (hasUpper && hasLower && compact.length >= 12) return true;
     if (hasUpper && hasDigit) return true;
   }
   return false;
