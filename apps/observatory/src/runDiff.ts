@@ -5,14 +5,16 @@
 import type { DiffNum, EngineRunSummary, RunDiff } from "./types.ts";
 
 function diffRecord(a: Record<string, number | number[]>, b: Record<string, number | number[]>): Record<string, DiffNum> {
-  const out: Record<string, DiffNum> = {};
+  const entries: [string, DiffNum][] = [];
   for (const k of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) {
-    const x = a[k], y = b[k];
+    // Own keys only: a generator or reason named "constructor"/"toString" must not read the
+    // inherited Object member as the other run's count, and "__proto__" must stay a data key.
+    const x = Object.hasOwn(a, k) ? a[k] : undefined, y = Object.hasOwn(b, k) ? b[k] : undefined;
     if (Array.isArray(x) || Array.isArray(y)) continue; // the Lorenz curve: not a number
     const av = x ?? 0, bv = y ?? 0;
-    out[k] = { a: av, b: bv, delta: Math.round((bv - av) * 1e6) / 1e6 };
+    entries.push([k, { a: av, b: bv, delta: Math.round((bv - av) * 1e6) / 1e6 }]);
   }
-  return out;
+  return Object.fromEntries(entries);
 }
 
 const configKey = (t: EngineRunSummary["top"][number]) => [...t.participants].sort().join(",");
