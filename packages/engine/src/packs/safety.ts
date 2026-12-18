@@ -19,5 +19,6 @@ export function safetyReviewCleared(facets: readonly Facet[], now: number): bool
 export function verificationPassed(tags: readonly string[], check: "age" | "liveness"): boolean {
   const prefix = `verify:${check}:`;
   const pass = prefix + "pass";
-  return tags.includes(pass) && !tags.some(tag => tag.startsWith(prefix) && tag !== pass);
+  const normalized = tags.map(tag => tag.trim().toLowerCase());
+  return normalized.includes(pass) && !normalized.some(tag => tag.startsWith(prefix) && tag !== pass);
 }
