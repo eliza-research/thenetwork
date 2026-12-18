@@ -5,7 +5,8 @@ export function sigmoid(x: number): number {
 }
 
 export function pairKey(a: string, b: string): string {
-  return a < b ? `${a}|${b}` : `${b}|${a}`;
+  // JSON encoding keeps the boundary: a "|" inside one id cannot forge another pair's key.
+  return JSON.stringify(a < b ? [a, b] : [b, a]);
 }
 
 export function medianOrNull(xs: readonly number[]): number | null {
