@@ -137,6 +137,19 @@ export function assertLocalDevPostgresUrl(url: string, env: NodeJS.ProcessEnv = 
   return parsed;
 }
 
+export function resolveEmulateDbUrl(
+  raw: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): string | undefined {
+  if (raw === undefined) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    throw new Error("Invalid dbUrl: value is blank (expected a local Postgres URL or undefined)");
+  }
+  assertLocalDevPostgresUrl(trimmed, env);
+  return trimmed;
+}
+
 export interface EmulateStackTokens {
   readonly admin: string;
   readonly reviewer: string;
@@ -312,6 +325,7 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
   const autonomousMatchmaker = opts.autonomousMatchmaker !== false;
   const enableAllMatching = opts.enableAllMatching !== false;
   const cities: readonly SeedCity[] = opts.cities ?? ["nyc", "sf", "la", "chicago", "miami"];
+  const dbUrlOption = resolveEmulateDbUrl(opts.dbUrl);
   const log = createLogger(Boolean(opts.verbose), ephemeral);
 
   const tokens: EmulateStackTokens = {
@@ -419,8 +433,8 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
     if (!seeded.ok) throw new Error(`Vibestack seed failed (${seeded.status})`);
     let dbUrl: string;
     let ownsDb = false;
-    if (opts.dbUrl) {
-      dbUrl = opts.dbUrl;
+    if (dbUrlOption) {
+    dbUrl = dbUrlOption;
       await ensureLocalDatabase(dbUrl);
     } else if (ephemeral) {
       const prefix = opts.dbPrefix ?? `emulate_stack_${process.pid}_${++ephemeralSeq}`;
