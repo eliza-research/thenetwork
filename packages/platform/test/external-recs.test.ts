@@ -472,6 +472,30 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
     expect(parsed[1]!.vettedAllAges).toBe(false);
   });
 
+  test("MunicipalOpenDataProvider keeps a candidate whose link the external screen would reject", () => {
+    const row = (event_id: string, event_name: string, link: unknown) => ({
+      event_id,
+      event_name,
+      description: "Free outdoor class for all ages.",
+      location: "Bryant Park",
+      start_time: "2026-11-20T15:00:00Z",
+      link,
+    });
+    const parsed = parseMunicipalOpenDataRows([
+      row("nyc-apex", "Bryant Park Sketch Class", "https://nycgovparks.org/events/2026/sketch"),
+      row("nyc-other", "Bryant Park Yoga Class", "https://example.com/events/yoga"),
+      row("nyc-upper", "Bryant Park Dance Class", "HTTPS://WWW.NYCGOVPARKS.ORG/events/2026/dance"),
+      row("nyc-query", "Bryant Park Chess Class", "https://www.nycgovparks.org/events/2026/chess?ref=2125550101"),
+    ], "nyc", START_MS, 10);
+    expect(parsed.map(c => c.url)).toEqual([
+      "https://www.nycgovparks.org/events/2026/sketch",
+      "https://www.nycgovparks.org/events",
+      "https://www.nycgovparks.org/events/2026/dance",
+      "https://www.nycgovparks.org/events/2026/chess",
+    ]);
+    expect(parsed.every(c => validateExternalUrl(c.url) !== null)).toBe(true);
+  });
+
   test("LocalExchangeDeepLinkProvider generates path-locked Pareto deep-links with zero scraping and refuses blocked/minor queries", async () => {
     const clock = new SimClock(START_MS);
     const provider = new LocalExchangeDeepLinkProvider();
