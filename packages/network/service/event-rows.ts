@@ -34,24 +34,27 @@ const STAFF_ACTOR: Record<string, EventRow["actor_type"]> = { review_decision: "
 /** Payload keys that could hold text a member wrote. */
 const NEVER = new Set(["text", "body", "message"]);
 
-export const isEventScalar = (v: unknown): v is string | number | boolean | null => v === null || ["string", "number", "boolean"].includes(typeof v);
+export const isEventScalar = (v: unknown): v is string | number | boolean | null =>
+  v === null || typeof v === "string" || typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v));
 
 /** A network log's detail as an event payload: scalars and string lists only; a proposal becomes its participants, kind and category. */
 function payloadOf(kind: string, d: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(d)) {
-    if (NEVER.has(k) || v === undefined) continue;
+    if (NEVER.has(k.toLowerCase()) || v === undefined) continue;
     if (k === "proposal" && v && typeof v === "object") {
-      const p = v as { id?: string; participants?: string[]; kind?: string; category?: string };
-      out.participants = [...(p.participants ?? [])]; out.kind = p.kind ?? null; out.category = p.category ?? null;
-      if (!d.oppId && p.id) out.oppId = p.id;
+      const p = v as { id?: unknown; participants?: unknown; kind?: unknown; category?: unknown };
+      out.participants = Array.isArray(p.participants) ? p.participants.filter((x): x is string => typeof x === "string") : [];
+      out.kind = typeof p.kind === "string" ? p.kind : null;
+      out.category = typeof p.category === "string" ? p.category : null;
+      if (!d.oppId && typeof p.id === "string" && p.id) out.oppId = p.id;
     } else if (k === "reasons" && Array.isArray(v)) {
       // Leak-guard reasons: only the kind ("forbidden", "canary", "phone"...), never what matched.
-      out.reasons = [...new Set(v.map(x => String(x).split(":")[0]))];
+      out.reasons = [...new Set(v.filter((x): x is string => typeof x === "string").map(x => x.split(":")[0]))];
     } else if (isEventScalar(v)) out[k] = v;
     else if (Array.isArray(v) && v.every(x => typeof x === "string")) out[k] = [...v];
   }
-  if (kind === "review_decision" && Array.isArray(d.edited)) out.edited = [...(d.edited as string[])];
+  if (kind === "review_decision" && Array.isArray(d.edited)) out.edited = d.edited.filter((x): x is string => typeof x === "string");
   return out;
 }
 
@@ -77,10 +80,11 @@ export function eventOf(rec: RunRecord): EventRow | undefined {
       if (!NETWORK_EVENT_KINDS.has(rec.kind)) return undefined;
       const d = rec.detail as Record<string, unknown>;
       const payload = payloadOf(rec.kind, d);
-      const opp = (payload.oppId ?? payload.proposalId) as string | undefined;
-      const member = (payload.memberId ?? payload.from) as string | undefined;
+      const idOf = (v: unknown) => typeof v === "string" && v ? v : undefined;
+      const opp = idOf(payload.oppId) ?? idOf(payload.proposalId);
+      const member = idOf(payload.memberId) ?? idOf(payload.from);
       const staff = STAFF_ACTOR[rec.kind];
-      const actorId = staff ? String(d.reviewer ?? d.actor ?? d.by ?? "") || null : null;
+      const actorId = staff ? idOf(d.reviewer) ?? idOf(d.actor) ?? idOf(d.by) ?? null : null;
       return ev(staff ?? "agent", actorId, rec.kind, opp ? "opportunity" : member ? "member" : null, opp ?? member ?? null, payload);
     }
     default: return undefined;
@@ -93,10 +97,10 @@ export function membersOf(row: Pick<EventRow, "actor_type" | "actor_id" | "objec
   const ids = new Set<string>();
   if (row.actor_type === "member" && row.actor_id) ids.add(row.actor_id);
   if (row.object_type === "member" && row.object_id) ids.add(row.object_id);
-  for (const k of ["memberId", "from", "newMemberId", "out", "in", "target", "by"]) if (typeof p[k] === "string") ids.add(p[k] as string);
-  if (Array.isArray(p.participants)) for (const x of p.participants) ids.add(String(x));
+  for (const k of ["memberId", "from", "newMemberId", "out", "in", "target", "by"]) if (typeof p[k] === "string" && p[k]) ids.add(p[k] as string);
+  if (Array.isArray(p.participants)) for (const x of p.participants) if (typeof x === "string" && x) ids.add(x);
   // gate_reason: the members of an engine proposal the gates stopped.
-  if (Array.isArray(p.members)) for (const x of p.members) ids.add(String(x));
+  if (Array.isArray(p.members)) for (const x of p.members) if (typeof x === "string" && x) ids.add(x);
   if (p.attendance && typeof p.attendance === "object") for (const x of Object.keys(p.attendance)) ids.add(x);
   return [...ids];
 }
