@@ -102,6 +102,30 @@ test("a partner who turns 19 anywhere on Earth today is refused at 06:00 UTC on 
   expect(at(20071123)).toBeNull();
 });
 
+test("a new age conflict, hold or inexact date invalidates a teen-ready alternate before contact", () => {
+  const ages = { [a]: born(20090601), [b]: born(20091201), [c]: born(20080601) };
+  const offer = intro([a, b], { alternates: [c] });
+  const approved = worldOf(ages);
+  expect(candidateAgeReason(approved, offer)).toBeNull();
+  expect(sendTimeReason(approved, c, [a, b], undefined, "social")).toBeNull();
+  for (const doubt of [{ ageConflict: true }, { teenHeld: true }, { teenBarred: true }, { birthExact: false }]) {
+    const changed = worldOf({ ...ages, [c]: { ...ages[c], ...doubt } });
+    expect(candidateAgeReason(changed, offer)).toBe("underage");
+    expect(pairReason(changed, a, c, "social", "Friend")).toBe("underage");
+    expect(sendTimeReason(changed, c, [a, b], undefined, "social")).toBe("underage");
+    expect(sendTimeReason(changed, a, [b, c], undefined, "social")).toBe("underage");
+  }
+});
+
+test("an unresolved age conflict also stops an otherwise adult roster at dispatch", () => {
+  const ages = { [a]: born(19990316), [b]: born(20010601) };
+  expect(sendTimeReason(worldOf(ages), a, [b], undefined, "social")).toBeNull();
+  const changed = worldOf({ ...ages, [b]: { ...ages[b], ageConflict: true } });
+  expect(candidateAgeReason(changed, intro([a, b]))).toBe("underage");
+  expect(sendTimeReason(changed, b, [], undefined, "social")).toBe("underage");
+  expect(sendTimeReason(changed, a, [b], undefined, "social")).toBe("underage");
+});
+
 test("a group with a minor holds only people who pass the pair rule with every other member", () => {
   const far = worldOf({ [a]: born(20120316), [b]: born(20110601), [c]: born(20100315) });
   expect(pairReason(far, a, b, "social", "Friend")).toBeNull();
@@ -625,8 +649,30 @@ test('friendship requires staff verification for an adult-only table (spec/frien
   const wholeTable = expect.objectContaining({ invited: expect.arrayContaining(trio), venueId: venue.id });
   expect(offers(adultAges, input)).toContainEqual(wholeTable);
   expect(offers(teenAges, failedAgeCheck)).toContainEqual(wholeTable);
+  for (const doubt of [{ ageConflict: true }, { teenHeld: true }, { teenBarred: true }, { birthExact: false }]) {
+    for (const id of [eighteen, first]) {
+      const stale = { ...teenAges, [id]: { ...teenAges[id], ...doubt } };
+      expect(offers(stale, input).flatMap(p => [...p.invited, ...p.alternates])).not.toContain(id);
+    }
+  }
+  expect(offers({ ...adultAges, [eighteen]: { ...adultAges[eighteen], teenBarred: true } }, input)).toContainEqual(wholeTable);
+  const conflicted = { ...adultAges, [eighteen]: { ...adultAges[eighteen], ageConflict: true } };
+  expect(offers(conflicted, input).flatMap(p => [...p.invited, ...p.alternates])).not.toContain(eighteen);
   const adultOffers = offers(adultAges, failedAgeCheck).flatMap(p => [...p.invited, ...p.alternates]);
   expect(adultOffers).not.toContain(eighteen);
+
+  for (const check of ["age", "liveness"]) {
+    const failed: Facet = {
+      id: `previous:verify:${check}`, memberId: "previous", kind: "fact", value: "Failed check",
+      tags: [`verify:${check}:fail`], scope: "agent_private", provenance: "vouched", confidence: 1, validFrom: NOW,
+    };
+    const merged = (facets: Facet[]) => offers(adultAges, { ...input, facets, idAliases: { previous: eighteen } });
+    for (const facets of [[...input.facets, failed], [failed, ...input.facets]]) {
+      expect(merged(facets).flatMap(p => [...p.invited, ...p.alternates])).not.toContain(eighteen);
+    }
+    expect(merged([...input.facets, { ...failed, validFrom: NOW - DAY, validTo: NOW - 1 }])).toContainEqual(wholeTable);
+    expect(merged([...input.facets, { ...failed, validFrom: NOW + 1 }])).toContainEqual(wholeTable);
+  }
 });
 
 test("a teen table is refused with a person aged 19, at a wine bar, in the evening, or with a 7th member", () => {

@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { BASELINES } from "../src/apps/love/baselines.ts";
 import {
   extraOf,
   gates,
@@ -102,4 +103,14 @@ test("back-out gate fails when the pack proposes but observes no mutual yes", as
     expect(gate.value).toBe(0);
     expect(gate.pass).toBe(false);
   }
+}, WORLD_TIMEOUT_MS);
+
+test("two yeses without a single agreed time cannot pass the reveal gate", async () => {
+  const result = await runLoveWorldAsync({ seed: 7, perCity: 150, weeks: 4, matcher: BASELINES.random });
+  const unresolved = { ...result, flows: result.flows.filter(f => f.mutualYes && !f.revealed) };
+  const m = loveMetrics(unresolved);
+  expect(m.mutualYesRate).toBeGreaterThan(0);
+  const arm = { arm: result.matcher, seeds: [7], metrics: [m], extra: [extraOf(unresolved, m)] };
+  const random = await getNormalRandomArm();
+  for (const evaluate of [gates, gates3]) expect(backoutGate(evaluate(arm, random)).pass).toBe(false);
 }, WORLD_TIMEOUT_MS);

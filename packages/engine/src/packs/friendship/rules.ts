@@ -7,7 +7,7 @@ import { attendance } from "../../match/circles.ts";
 import { transitMinutesInCity, type Neighborhood } from "./geo.ts";
 import { friendshipInfo } from "./info.ts";
 import type { World } from "../../world.ts";
-import type { MemberId } from "@thenetwork/core";
+import { ageSideOf, type MemberId } from "@thenetwork/core";
 
 const net = (id: string) => {
   const r = NETWORK_MEMBER_RULES.find(x => x.id === id);
@@ -36,7 +36,8 @@ export function attendedGroup(w: World, id: MemberId): boolean {
 }
 
 export function friendshipSeatVerified(w: World, id: MemberId, withMinor: boolean): boolean {
-  return friendshipVerifyPasses(withMinor && w.teenIntros, w.get(id)?.m.teenReady === true, friendshipInfo(w).get(id)?.verified === true);
+  const member = w.get(id)?.m;
+  return !!member && friendshipVerifyPasses(withMinor && w.teenIntros, ageSideOf(member).ready, friendshipInfo(w).get(id)?.verified === true);
 }
 
 export function friendshipRosterVerified(w: World, roster: readonly MemberId[]): boolean {
@@ -89,7 +90,7 @@ function zoneDensityOf(w: World): ZoneDensityCache {
       } else if (w.teenIntros && friendshipSeatVerified(w, id, true)) {
         bumpHood(teenCounts, teenByCity, city, fi.home);
       }
-      if (w.teenIntros && !isMinor(w, id) && mi.m.age <= teenFriendMaxAge && mi.m.teenReady === true && friendshipSeatVerified(w, id, true)) {
+      if (w.teenIntros && !isMinor(w, id) && mi.m.age <= teenFriendMaxAge && ageSideOf(mi.m).ready && friendshipSeatVerified(w, id, true)) {
         bumpHood(teenCounts, teenByCity, city, fi.home);
       }
     }
