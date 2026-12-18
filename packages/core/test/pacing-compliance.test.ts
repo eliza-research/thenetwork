@@ -542,4 +542,32 @@ describe("ComplianceGate, CopyLinter, SimHash & SuppressionSync", () => {
     expect(kept.record?.reason).toBe("underage_block");
     expect(kept.record?.source).toBe("age_authority");
   });
+
+  test("treats 00-prefix and trunk-(0) phone spellings as the same suppressed contact", () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 27, 12, 0, 0));
+    const key = { version: "v1", secret: "first-secret-key-at-least-32-bytes-long!" };
+    const sync = new SuppressionSync({ clock, keys: [key] });
+    sync.suppress({
+      kind: "phone",
+      value: "+442079460958",
+      scope: "global",
+      reason: "stop_keyword",
+      source: "sms_gateway",
+    });
+
+    expect(normalizeContactValue("phone", "0044 20 7946 0958")).toBe("+442079460958");
+    expect(normalizeContactValue("phone", "+44 (0)20 7946 0958")).toBe("+442079460958");
+    expect(normalizeContactValue("phone", "001 (212) 555-0199")).toBe("+12125550199");
+    // Punctuation/multiple separators around 00, the country code, or trunk (0),
+    // and fullwidth spellings, are the same contact (matching blooio toE164).
+    expect(normalizeContactValue("phone", "00-44 (0)20 7946 0958")).toBe("+442079460958");
+    expect(normalizeContactValue("phone", "+44-(0)20 7946 0958")).toBe("+442079460958");
+    expect(normalizeContactValue("phone", "00 (44) 20 7946 0958")).toBe("+442079460958");
+    expect(normalizeContactValue("phone", "00 (1) 212-555-0199")).toBe("+12125550199");
+    expect(normalizeContactValue("phone", "\uFF0B44 (0)20 7946 0958")).toBe("+442079460958");
+    const hit = sync.check({ kind: "phone", value: "0044 (0)20 7946 0958", scope: "sms" });
+    expect(hit.suppressed).toBe(true);
+    expect(hit.failClosed).toBe(false);
+    expect(hit.record?.scope).toBe("global");
+  });
 });
