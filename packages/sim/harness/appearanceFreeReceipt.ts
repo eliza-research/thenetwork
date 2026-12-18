@@ -55,10 +55,15 @@ const MATCH_KEYS = new Set(["match_id", "lane", "member_a", "member_b", "outcome
 const RECEIPT_KEYS = new Set(["schema", "kind", "scope", "model", "model_hash", "input_hash", "output_hash", "body_hash", "caveat", "body"]);
 const LANES = new Set(["friend", "intro", "date", "work"]);
 const OUTCOMES = new Set(["pending", "scheduled", "completed", "no_show", "declined"]);
-const FORBIDDEN_TERMS = [
-  "appearance", "body_type", "bodytype", "body type", "date_lane", "datelane", "date-lane", "date lane",
-  "datelane_standing", "date_lane_standing", "date-lane standing", "looks", "looks_rating", "attractiveness",
-  "face_score", "body_score", "overall_score", "photo", "photos", "hidden", "private_standing",
+const FORBIDDEN_TOKENS = new Set([
+  "appearance", "appearances", "attractiveness", "bodytype", "datelane", "looks", "photos", "standing",
+]);
+const FORBIDDEN_PAIRS = [
+  ["body", "type"],
+  ["date", "lane"],
+  ["face", "score"],
+  ["body", "score"],
+  ["overall", "score"],
 ];
 
 function sha256Hex(text: string): string {
@@ -73,10 +78,39 @@ export function canonicalJson(value: unknown): string {
   return `{${keys.map(k => `${JSON.stringify(k)}:${canonicalJson(obj[k])}`).join(",")}}`;
 }
 
+function tokensOf(value: string): string[] {
+  return value
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+}
+
+function hasForbiddenText(value: string): boolean {
+  const tokens = tokensOf(value);
+  for (const token of tokens) if (FORBIDDEN_TOKENS.has(token)) return true;
+  for (let i = 0; i + 1 < tokens.length; i++) {
+    for (const [a, b] of FORBIDDEN_PAIRS) {
+      if (tokens[i] === a && tokens[i + 1] === b) return true;
+    }
+  }
+  return false;
+}
+
+function looksEncodedDigest(value: string): boolean {
+  if (/[0-9a-f]{12,}/i.test(value)) return true;
+  const compact = value.replace(/[._-]/g, "");
+  if (/^[0-9a-f]{12,}$/i.test(compact)) return true;
+  for (const match of value.match(/[A-Za-z0-9_-]{16,}/g) ?? []) {
+    const classes = [/[a-z]/, /[A-Z]/, /[0-9]/].filter(re => re.test(match)).length;
+    if (classes >= 2 || match.length >= 24) return true;
+  }
+  return false;
+}
+
 function assertNoForbiddenTerms(value: unknown, path: string): void {
   if (typeof value === "string") {
-    const low = value.toLowerCase();
-    if (FORBIDDEN_TERMS.some(term => low.includes(term))) throw new ReceiptPrivacyError(path);
+    if (hasForbiddenText(value) || looksEncodedDigest(value)) throw new ReceiptPrivacyError(path);
     return;
   }
   if (Array.isArray(value)) {
@@ -85,9 +119,9 @@ function assertNoForbiddenTerms(value: unknown, path: string): void {
   }
   if (value && typeof value === "object") {
     for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      if (hasForbiddenText(key)) throw new ReceiptPrivacyError(`${path}.${key}`);
       const lowKey = key.toLowerCase();
-      if (FORBIDDEN_TERMS.some(term => lowKey.includes(term))) throw new ReceiptPrivacyError(`${path}.${key}`);
-      if (lowKey.endsWith("_hash") || lowKey.endsWith("hash") || /^[0-9a-f]{32,128}$/i.test(String(item ?? ""))) {
+      if (lowKey.endsWith("_hash") || lowKey.endsWith("hash")) {
         throw new ReceiptPrivacyError(`${path}.${key}`);
       }
       assertNoForbiddenTerms(item, `${path}.${key}`);
@@ -106,35 +140,70 @@ function assertStrictKeys(obj: unknown, allowed: Set<string>, where: string): Re
 
 function validateAndNormalizeMatch(raw: unknown, index: number): PublicMatch {
   const m = assertStrictKeys(raw, MATCH_KEYS, `matches[${index}]`);
-  const match_id = String(m.match_id ?? "");
-  const lane = String(m.lane ?? "");
-  const member_a = String(m.member_a ?? "");
-  const member_b = String(m.member_b ?? "");
-  const outcome = String(m.outcome ?? "");
-  if (!/^[a-z0-9][a-z0-9_-]{2,63}$/.test(match_id)) throw new ReceiptPrivacyError(`matches[${index}].match_id`);
-  if (!LANES.has(lane)) throw new ReceiptPrivacyError(`matches[${index}].lane`);
-  if (!/^p\d{2,8}$/.test(member_a) || !/^p\d{2,8}$/.test(member_b) || member_a === member_b) {
+  if (typeof m.match_id !== "string" || !/^[a-z0-9][a-z0-9_-]{2,63}$/.test(m.match_id)) {
+    throw new ReceiptPrivacyError(`matches[${index}].match_id`);
+  }
+  if (typeof m.lane !== "string" || !LANES.has(m.lane)) throw new ReceiptPrivacyError(`matches[${index}].lane`);
+  if (
+    typeof m.member_a !== "string" ||
+    typeof m.member_b !== "string" ||
+    !/^p\d{2,8}$/.test(m.member_a) ||
+    !/^p\d{2,8}$/.test(m.member_b) ||
+    m.member_a === m.member_b
+  ) {
     throw new ReceiptPrivacyError(`matches[${index}].members`);
   }
-  if (!OUTCOMES.has(outcome)) throw new ReceiptPrivacyError(`matches[${index}].outcome`);
-  return { match_id, lane: lane as PublicMatch["lane"], member_a, member_b, outcome: outcome as PublicMatch["outcome"] };
+  if (typeof m.outcome !== "string" || !OUTCOMES.has(m.outcome)) {
+    throw new ReceiptPrivacyError(`matches[${index}].outcome`);
+  }
+  return {
+    match_id: m.match_id,
+    lane: m.lane as PublicMatch["lane"],
+    member_a: m.member_a,
+    member_b: m.member_b,
+    outcome: m.outcome as PublicMatch["outcome"],
+  };
 }
 
-function normalizeBody(input: NonPrivateRunInput): MatchReplayBody {
+function normalizeBody(input: unknown): MatchReplayBody {
   assertNoForbiddenTerms(input, "body");
   const body = assertStrictKeys(input, BODY_KEYS, "body");
-  const run_id = String(body.run_id ?? "");
-  const seed = Number(body.seed);
-  const days = Number(body.days);
-  const app = String(body.app ?? "");
-  if (!/^[a-z0-9][a-z0-9_.-]{2,63}$/i.test(run_id)) throw new ReceiptPrivacyError("body.run_id");
-  if (!Number.isInteger(seed) || !Number.isFinite(seed)) throw new ReceiptPrivacyError("body.seed");
-  if (!Number.isInteger(days) || days <= 0 || days > 3650) throw new ReceiptPrivacyError("body.days");
-  if (!/^[a-z0-9][a-z0-9_.-]{1,63}$/i.test(app)) throw new ReceiptPrivacyError("body.app");
+  if (typeof body.run_id !== "string" || !/^[a-z0-9][a-z0-9_.-]{2,63}$/i.test(body.run_id)) {
+    throw new ReceiptPrivacyError("body.run_id");
+  }
+  if (typeof body.seed !== "number" || !Number.isFinite(body.seed) || !Number.isInteger(body.seed)) {
+    throw new ReceiptPrivacyError("body.seed");
+  }
+  if (
+    typeof body.days !== "number" ||
+    !Number.isFinite(body.days) ||
+    !Number.isInteger(body.days) ||
+    body.days <= 0 ||
+    body.days > 3650
+  ) {
+    throw new ReceiptPrivacyError("body.days");
+  }
+  if (typeof body.app !== "string" || !/^[a-z0-9][a-z0-9_.-]{1,63}$/i.test(body.app)) {
+    throw new ReceiptPrivacyError("body.app");
+  }
   if (!Array.isArray(body.matches)) throw new ReceiptPrivacyError("body.matches");
   const matches = body.matches.map((m, i) => validateAndNormalizeMatch(m, i));
-  matches.sort((a, b) => a.match_id.localeCompare(b.match_id));
-  return { run_id, seed, days, app, matches };
+  const sorted = [...matches].sort((a, b) => a.match_id.localeCompare(b.match_id));
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i - 1]!.match_id === sorted[i]!.match_id) throw new ReceiptPrivacyError("body.matches.match_id");
+  }
+  return { run_id: body.run_id, seed: body.seed, days: body.days, app: body.app, matches: sorted };
+}
+
+function parseReceivedBody(input: unknown): MatchReplayBody {
+  const body = normalizeBody(input);
+  const receivedMatches = (input as { matches: PublicMatch[] }).matches;
+  for (let i = 0; i < receivedMatches.length; i++) {
+    if (receivedMatches[i]!.match_id !== body.matches[i]!.match_id) {
+      throw new ReceiptPrivacyError("body.matches");
+    }
+  }
+  return body;
 }
 
 function digests(body: MatchReplayBody) {
@@ -174,7 +243,6 @@ export interface ReceiptVerification {
 
 export function verifyAppearanceFreeMatchReceipt(receipt: unknown): ReceiptVerification {
   const errors: string[] = [];
-  let body: MatchReplayBody;
   let computed: { model_hash: string; input_hash: string; output_hash: string; body_hash: string } | undefined;
   try {
     const r = assertStrictKeys(receipt, RECEIPT_KEYS, "receipt");
@@ -183,7 +251,7 @@ export function verifyAppearanceFreeMatchReceipt(receipt: unknown): ReceiptVerif
     if (r.scope !== "non-private-run") errors.push("scope");
     if (r.model !== MATCH_RECEIPT_MODEL) errors.push("model");
     if (r.caveat !== MATCH_RECEIPT_CAVEAT) errors.push("caveat");
-    body = normalizeBody(r.body as NonPrivateRunInput);
+    const body = parseReceivedBody(r.body);
     const d = digests(body);
     computed = { model_hash: d.modelHash, input_hash: d.inputHash, output_hash: d.outputHash, body_hash: d.bodyHash };
     for (const key of ["model_hash", "input_hash", "output_hash", "body_hash"] as const) {

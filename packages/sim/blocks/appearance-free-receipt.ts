@@ -32,12 +32,18 @@ const FORBIDDEN_BODY_TERMS = [
   "date-lane standing",
   "standing",
   "looks",
-  "photo",
   "attractiveness",
   "_hash",
   "hash",
 ];
 const FORBIDDEN_SOURCE = /node:fs|writeFile|\bfetch\s*\(|node:http|node:net|Math\.random|Date\.now/;
+const BASE64URL_HASH_ID = "lb_HwNjt231B_te4c7xpZBE4TCMH3JhuUmCoT-Z8nKQ";
+const SHORT_HEX_HASH_ID = "95bfc7c0d8eddb7d";
+const BENIGN_IDENTIFIERS: [string, Partial<NonPrivateRunInput>][] = [
+  ["app_photography", { app: "photography" }],
+  ["app_hidden_lake", { app: "hidden_lake" }],
+  ["run_photo_run", { run_id: "photo_run" }],
+];
 
 function rejectsBuild(input: unknown): boolean {
   try {
@@ -70,7 +76,11 @@ function buildRejections(): [string, unknown][] {
     ["body appearance_hash", { ...SAMPLE, appearance_hash: "d".repeat(64) }],
     ["body extra key", { ...SAMPLE, extra: "x" }],
     ["body bad days", { ...SAMPLE, days: 0 }],
+    ["body string seed", { ...SAMPLE, seed: "7" as unknown as number }],
+    ["body string days", { ...SAMPLE, days: "14" as unknown as number }],
     ["body bad run_id", { ...SAMPLE, run_id: "!" }],
+    ["body base64url hash run_id", { ...SAMPLE, run_id: `r_${BASE64URL_HASH_ID.slice(0, 40)}` }],
+    ["match truncated hex match_id", { ...base, matches: [{ ...match, match_id: SHORT_HEX_HASH_ID }] }],
     ["body non-array matches", { ...SAMPLE, matches: {} }],
   ];
 }
@@ -120,8 +130,11 @@ function flippedFields(base: ReturnType<typeof buildAppearanceFreeMatchReceipt>)
     ["match_id", flip(r => { r.body.matches[0]!.match_id = "m-999"; })],
     ["added match", flip(r => { r.body.matches.push({ match_id: "m-003", lane: "date", member_a: "p005", member_b: "p006", outcome: "pending" }); })],
     ["removed match", flip(r => { r.body.matches.pop(); })],
+    ["reordered matches", flip(r => { r.body.matches.reverse(); })],
     ["body.seed", flip(r => { r.body.seed = 8; })],
+    ["body.seed string", flip(r => { (r.body as unknown as Record<string, unknown>).seed = "7"; })],
     ["body.days", flip(r => { r.body.days = 15; })],
+    ["body.days string", flip(r => { (r.body as unknown as Record<string, unknown>).days = "14"; })],
     ["body.app", flip(r => { r.body.app = "other.app"; })],
     ["body.run_id", flip(r => { r.body.run_id = "run_002"; })],
     ["schema", flip(r => { (r as unknown as Record<string, unknown>).schema = "other"; })],
@@ -194,6 +207,32 @@ export async function appearanceFreeReceiptBlock(b: Block): Promise<void> {
     "appearance-free receipt build rejects private, hash, unknown, non-pseudonymous and malformed fields",
     buildPassed.length === buildCases.length,
     buildCases.map(([label]) => label).filter(label => !buildPassed.includes(label)).join(",") || `${buildPassed.length}/${buildCases.length}`,
+  );
+
+  const benignResults = BENIGN_IDENTIFIERS.map(([label, patch]) => {
+    try {
+      const built = buildAppearanceFreeMatchReceipt({ ...SAMPLE, ...patch });
+      const verified = verifyAppearanceFreeMatchReceipt(built);
+      return [label, verified.ok && verified.errors.length === 0] as const;
+    } catch {
+      return [label, false] as const;
+    }
+  });
+  b.gate(
+    "appearance-free receipt accepts benign identifiers such as photography and hidden_lake",
+    benignResults.every(([, ok]) => ok),
+    benignResults.filter(([, ok]) => !ok).map(([label]) => label).join(",") || `${benignResults.length}/${benignResults.length}`,
+  );
+
+  const encodedRejections = [
+    ["run_id base64url hash", { ...SAMPLE, run_id: `r_${BASE64URL_HASH_ID.slice(0, 40)}` }],
+    ["match_id truncated hex hash", { ...SAMPLE, matches: [{ ...SAMPLE.matches[0]!, match_id: SHORT_HEX_HASH_ID }] }],
+  ];
+  const encodedRejected = encodedRejections.filter(([, input]) => rejectsBuild(input)).map(([label]) => label);
+  b.gate(
+    "appearance-free receipt filter rejects base64url and truncated hex digests in identifiers",
+    encodedRejected.length === encodedRejections.length,
+    encodedRejections.map(([label]) => label).filter(label => !encodedRejected.includes(label)).join(",") || `${encodedRejected.length}/${encodedRejections.length}`,
   );
 
   const verifyCases = verifierRejections(base);
