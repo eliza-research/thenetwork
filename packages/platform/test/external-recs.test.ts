@@ -2733,6 +2733,63 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(ycRes.candidates[0]!.priceCents).toBe(200_000);
   });
 
+  test("Adzuna predicted salary (salary_is_predicted) is not presented as employer pay", async () => {
+    const ctxBase = {
+      clock: new SimClock(START_MS),
+      allowLiveNetwork: true,
+      timeoutMs: 5_000,
+      maxResponseBytes: 512 * 1024,
+      userAgent: "TestAgent/1.0",
+    };
+    const query = { city: "nyc", domain: "career", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: [], limit: 5 } as const;
+    const res = await new IndeedMcpJobsProvider().fetchCandidates(query, {
+      ...ctxBase,
+      env: { ADZUNA_APP_ID: "app1", ADZUNA_APP_KEY: "key1" },
+      fetchImpl: async () => jsonResponse({
+        results: [
+          {
+            id: "491234569",
+            title: "Operations Associate",
+            company: { display_name: "River Systems" },
+            description: "Operations role in NYC.",
+            redirect_url: "https://www.adzuna.com/land/ad/491234569",
+            salary_min: 120_000,
+            salary_max: 120_000,
+            salary_is_predicted: "1",
+          },
+          {
+            id: "491234570",
+            title: "Operations Lead",
+            company: { display_name: "River Systems" },
+            description: "Operations role in NYC paying $60,000 per year.",
+            redirect_url: "https://www.adzuna.com/land/ad/491234570",
+            salary_min: 120_000,
+            salary_max: 120_000,
+            salary_is_predicted: "1",
+          },
+          {
+            id: "491234571",
+            title: "Operations Manager",
+            company: { display_name: "River Systems" },
+            description: "Operations role in NYC.",
+            redirect_url: "https://www.adzuna.com/land/ad/491234571",
+            salary_min: 120_000,
+            salary_max: 120_000,
+            salary_is_predicted: "0",
+          },
+        ],
+      }),
+    });
+    expect(res.ok).toBe(true);
+    expect(res.candidates).toHaveLength(3);
+    // Predicted estimate with no employer-stated pay: no priceCents at all.
+    expect(res.candidates[0]!.priceCents).toBeUndefined();
+    // Predicted estimate ignored in favour of the advert's own stated pay.
+    expect(res.candidates[1]!.priceCents).toBe(500_000);
+    // Employer-stated salary keeps converting annual dollars to monthly cents.
+    expect(res.candidates[2]!.priceCents).toBe(1_000_000);
+  });
+
   test("Luma owned calendars skip a dead calendar id instead of losing the live calendars' events", async () => {
     const liveEntries = {
       entries: [
