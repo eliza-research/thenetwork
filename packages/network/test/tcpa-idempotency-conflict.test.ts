@@ -7,7 +7,7 @@ test.each(["same-key", ""])("reusing key %j for a different consent event fails 
   const base = {
     phone: "+15551234567",
     channelType: "twilio_sms" as const,
-    brandFamily: "peon" as const,
+    brandFamily: "career" as const,
     source: "web_double_opt_in",
   };
   await store.recordOptIn({ ...base, idempotencyKey, optInText: "I agree to receive texts" });
@@ -33,7 +33,7 @@ test.each(["same-key", ""])("reusing key %j for a different consent event fails 
 test("a replay after reconsent cannot acknowledge a later STOP as the original one", async () => {
   const clock = new SimClock(1_700_000_000_000);
   const store = new MemoryTcpaConsentStore(clock);
-  const base = { phone: "+15551234567", channelType: "twilio_sms", brandFamily: "peon" } as const;
+  const base = { phone: "+15551234567", channelType: "twilio_sms", brandFamily: "career" } as const;
   const stop = {
     ...base,
     source: "inbound:twilio_sms:standard_keyword",

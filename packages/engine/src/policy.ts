@@ -1,4 +1,4 @@
-import { gini, isBusinessDomain, isDatingDomain } from "@thenetwork/core";
+import { gini, isCareerDomain, isLoveDomain } from "@thenetwork/core";
 import type { EngineRng as Rng, MemberId } from "@thenetwork/core";
 import { countPublishedQuestions, initial as initialAskRun, questionSubjectAllowed, step as stepAskRun } from "../../core/src/generated/engineAsks.ts";
 import {
@@ -228,7 +228,7 @@ export function chooSiowShrinkageWeight(adultCount: number): number {
 }
 
 function bridgingBonusPm(w: World, x: Scored, mesoLookup: () => ReadonlyMap<MemberId, number> | undefined): number {
-  if (isBusinessDomain(w.pack.id) || isDatingDomain(w.pack.id)) return 0;
+  if (isCareerDomain(w.pack.id) || isLoveDomain(w.pack.id)) return 0;
   if (x.c.participants.length !== 2) return 0;
   const lane = x.c.lane;
   const isSocialOrIntro = lane === "Friend" || lane === "Intro"
@@ -366,6 +366,11 @@ export function marketContextFor(w: World, scored: readonly Scored[], opts: Sele
     values.set(x, v);
   }
 
+  const priority = w.pack.selection.priority?.(w, values, opts);
+  if (priority) for (const [x, bonus] of priority) {
+    const base = values.get(x);
+    if (base !== undefined) values.set(x, base + bonus);
+  }
   const ctx: MarketContext = { world: w, optsKey, eq, eqByCity, values };
   marketCache.set(scored, ctx);
   return ctx;

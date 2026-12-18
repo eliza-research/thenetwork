@@ -3,8 +3,8 @@
 // a web page whether an app is installed, so we never guess silently: a surface whose links went
 // unused twice in a row drops out until the member uses it again.
 
-import { updateDeliveryFor, type Channel as UpdateChannel } from "../../core/src/generated/agentEntry.ts";
-import { deliverySurfaceScore, maxIgnoredStreak, surfaceHasClearLead, surfaceIsUsable, surfaceRecentMs } from "../../core/src/generated/notificationDelivery.ts";
+import { updateDeliveryFor, type Channel as UpdateChannel } from "@thenetwork/core/rules/agentEntry";
+import { deliverySurfaceScore, maxIgnoredStreak, surfaceHasClearLead, surfaceIsUsable, surfaceRecentMs } from "@thenetwork/core/rules/notificationDelivery";
 import { isAssistant, isLocalAgentSurface, type Assistant, type Channel, type Surface } from "./types.ts";
 
 export interface SurfaceSignal {

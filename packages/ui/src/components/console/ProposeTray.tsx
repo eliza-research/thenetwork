@@ -1,8 +1,8 @@
 // spec/consoleWorkspace.md, "The propose tray sends a proposal for two to six adults with a spark left"
 // spec/consoleNavigation.md, "Picks exist only for a viewer who plays the simulated world"
 import type { ComponentProps, ReactNode } from "react";
-import { maxPicks } from "../../../../core/src/generated/consoleNavigation.ts";
-import type { TrayPhase } from "../../../../core/src/generated/consoleWorkspace.ts";
+import { maxPicks } from "@thenetwork/core/rules/consoleNavigation";
+import type { TrayPhase } from "@thenetwork/core/rules/consoleWorkspace";
 import { cn } from "../../lib/cn.ts";
 import { Button } from "../Button.tsx";
 import { Icon } from "../Icon.tsx";

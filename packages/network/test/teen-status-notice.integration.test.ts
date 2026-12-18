@@ -10,14 +10,14 @@ const climber = (id: string, name: string, age: number): Spec => ({
 
 const BORN: Record<string, number> = { t16: 20100315, t17: 20090601 };
 
-function world(app: "friends" | "ntwrk", exact: boolean) {
+function world(app: "friendship" | "ntwrk", exact: boolean) {
   const w = new Mini([climber("t16", "Tess Ruiz", 16), climber("t17", "Uma Park", 17)], { app, inlineJudge: holdEveryItem.inline });
   if (exact) for (const id of ["t16", "t17"]) Object.assign(w.members.find(m => m.id === id)!, { birthKey: BORN[id], birthExact: true, ageConflict: false, teenBarred: false });
   return w;
 }
 
-for (const app of ["friends", "ntwrk"] as const) {
-  test(`the ${app} status notice of a minor promises friends only to a teen-ready member while staff have not stopped teen introductions`, async () => {
+for (const app of ["friendship", "ntwrk"] as const) {
+  test(`the ${app} status notice of a minor promises friendship only to a teen-ready member while staff have not stopped teen introductions`, async () => {
     const w = world(app, true);
     await w.onboard("t16", "t17");
     expect(w.net.minorNoticeOf("t16")).toBe("MinorTeenFriendNotice");

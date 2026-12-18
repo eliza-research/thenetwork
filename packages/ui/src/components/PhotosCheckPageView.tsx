@@ -1,7 +1,7 @@
 // spec/photosCheckPage.md, "Photo check page"
 import { type ComponentProps, type ReactNode, useId } from "react";
-import { supportEmail } from "../../../core/src/generated/brandIdentity.ts";
-import type { PhotoCheck, ProposalError } from "../../../core/src/generated/photosCheckPage.ts";
+import { supportEmail } from "@thenetwork/core/rules/brandIdentity";
+import type { PhotoCheck, ProposalError } from "@thenetwork/core/rules/photosCheckPage";
 import { apiMessages } from "../api/client.ts";
 import { holdingDayShown } from "../api/photosMine.ts";
 import type { CheckPhotoShown, PhotosCheckController } from "../hooks/usePhotosCheckPage.ts";

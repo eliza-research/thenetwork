@@ -11,7 +11,7 @@ import {
   type SanitizedExternalQuery,
 } from "@thenetwork/core";
 import { listedEventMinimumAge } from "../../../core/src/public-event-age.ts";
-import { readCapped } from "../body.ts";
+import { readCapped } from "@thenetwork/core/body";
 import {
   cleanExternalSnippet,
   looksLikeCaptchaOrBlock,
