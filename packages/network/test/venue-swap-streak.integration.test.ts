@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { DAY, HOUR, SimClock } from "@thenetwork/core";
+import { publicAppId, DAY, HOUR, SimClock } from "@thenetwork/core";
 import type { plans } from "@thenetwork/engine";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
@@ -23,8 +23,8 @@ const swapTo = (venue: string) => (call: SendRequest) => call.text.includes(`let
 async function run(name: string, swapAgain: boolean) {
   const url = await migratedDb(`venue_swap_streak_${name}`);
   const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
-  const app = APPS.friends;
-  const networkId = "friends:nyc";
+  const app = APPS.friendship;
+  const networkId = "friendship:nyc";
   const secret = `synthetic-venue-swap-streak-${name}`;
   const people = [
     { name: "Ari", e164: "+12125550581" },
@@ -43,7 +43,7 @@ async function run(name: string, swapAgain: boolean) {
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret }, reviewJudge: holdEveryItem.judge,
     networks: [{ id: networkId }], devMatching: [networkId],
     network: { plans: false, growth: false, maxNewPerDay: 0, plansConfig: { probeWindowHours: 6 } },
-    tokens: "reviewer@friends:streak-reviewer,safety@friends:streak-safety",
+    tokens: "reviewer@friendship:streak-reviewer,safety@friendship:streak-safety",
   });
   let loopback: HttpServer | undefined;
   const runtime = () => service.runtimes.get(networkId)!;
@@ -55,7 +55,7 @@ async function run(name: string, swapAgain: boolean) {
     return request(path, { method: "POST", headers: { "content-type": "application/json", ...auth }, body });
   };
   const say = async (messageId: string, from: string, text: string) => {
-    const input: TurnRequest = { app: app.id, from, messageId, text, channel: "blooio", transport: "imessage", to: null, receivedAt: clock.now() };
+    const input: TurnRequest = { app: publicAppId(app.id), from, messageId, text, channel: "blooio", transport: "imessage", to: null, receivedAt: clock.now() };
     const response = await post(TURN_PATH, messageId, input);
     const outcome = await response.json() as TurnResponse;
     expect(response.status, `${messageId}: ${JSON.stringify(outcome)}`).toBe(200);
@@ -86,7 +86,7 @@ async function run(name: string, swapAgain: boolean) {
       if (!joined.ok) throw new Error(`Fixture join refused for ${person.name}`);
       members.push({ id: joined.membership.memberId, name: person.name, age: 30 });
       await adapter.engaged(person.e164);
-      for (const check of ["age", "liveness"]) await request(`/apps/friends/members/${encodeURIComponent(joined.membership.memberId)}/verify`, {
+      for (const check of ["age", "liveness"]) await request(`/apps/friendship/members/${encodeURIComponent(joined.membership.memberId)}/verify`, {
         method: "POST", headers: { authorization: "Bearer streak-safety", "content-type": "application/json" },
         body: JSON.stringify({ check, result: "pass", note: "Venue swap streak fixture" }),
       });
@@ -109,9 +109,9 @@ async function run(name: string, swapAgain: boolean) {
       net["submitPlan"](plan, now);
     });
     await service.reviewJudgeTick();
-    const [review] = ((await (await request("/apps/friends/review", { headers: staff })).json()) as { items: ReviewItem[] }).items;
+    const [review] = ((await (await request("/apps/friendship/review", { headers: staff })).json()) as { items: ReviewItem[] }).items;
     if (!review) throw new Error("The plan did not reach review");
-    expect((await request(`/apps/friends/review/${encodeURIComponent(review.oppId)}`, {
+    expect((await request(`/apps/friendship/review/${encodeURIComponent(review.oppId)}`, {
       method: "POST", headers: staff, body: JSON.stringify({ decision: "approve", revision: review.revision }),
     })).status).toBe(200);
     for (const [index, person] of people.entries()) await say(`yes-${index}`, person.e164, "yes");
