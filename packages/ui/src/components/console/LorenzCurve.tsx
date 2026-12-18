@@ -10,9 +10,14 @@ export type LorenzCurveProps = Omit<ComponentProps<"svg">, "children" | "points"
 
 /** A Lorenz curve: the diagonal is an equal share, and the curve under it shows how uneven the share is. */
 export function LorenzCurve({ points, label = "Lorenz curve of proposal exposure", className, ...props }: LorenzCurveProps) {
-  const all = [0, ...points];
+  let lastShare = 0;
+  const shares = points.map((value) => {
+    if (!Number.isNaN(value)) lastShare = Math.min(1, Math.max(0, value));
+    return lastShare;
+  });
+  const all = [0, ...shares];
   const steps = Math.max(1, all.length - 1);
-  const line = all.map((value, index) => `${(index / steps) * 100},${100 - Math.min(1, Math.max(0, value)) * 100}`).join(" ");
+  const line = all.map((value, index) => `${(index / steps) * 100},${100 - value * 100}`).join(" ");
   return (
     <svg role="img" aria-label={label} viewBox="-4 -4 108 108" className={cn("size-32 shrink-0", className)} {...props}>
       <rect x="0" y="0" width="100" height="100" className="fill-none stroke-border" strokeWidth="1" />
