@@ -111,7 +111,7 @@ export class StubNetwork implements NetworkUnderTest {
 
     if (m.awaiting?.kind === "invite") {
       const yn = parseYesNo(body);
-      if (yn !== "unclear") return this.handleInviteReply(m, m.awaiting.pid, yn === "no" ? "no" : "yes");
+      if (yn !== "unclear") return this.handleInviteReply(m, m.awaiting.pid, yn);
     }
     if (/can'?t make it|have to bail|can'?t come|cancel/i.test(body)) {
       const opp = [...this.opps.values()].find(o => o.stage === "scheduled" && o.invites.get(m.id)?.status === "yes");
@@ -259,7 +259,7 @@ export class StubNetwork implements NetworkUnderTest {
     m.proactive.push(now);
   }
 
-  private handleInviteReply(m: MemberState, pid: string, yn: "yes" | "no") {
+  private handleInviteReply(m: MemberState, pid: string, yn: "yes" | "no" | "counter") {
     const opp = this.opps.get(pid);
     m.awaiting = undefined;
     if (opp && opp.stage === "scheduled" && yn === "yes" && opp.p.participants.length > 2 && opp.meetingAt && opp.meetingAt > this.ctx.clock.now() + 2 * HOUR) {
@@ -274,10 +274,14 @@ export class StubNetwork implements NetworkUnderTest {
     }
     if (!opp || opp.stage !== "inviting") { this.send(m, "Thanks! That one has closed, but I'll keep you in mind.", { type: "info" }); return; }
     const now = this.ctx.clock.now();
-    opp.invites.set(m.id, { ...opp.invites.get(m.id)!, status: yn });
-    if (yn === "no") {
-      this.send(m, "No problem at all, thanks for letting me know.", { type: "info" });
-      if (opp.p.participants.length === 2) this.cancel(opp, "declined");
+    // A counter-offer ("next week instead") is not a yes to this proposal: the stub has no
+    // re-offer flow, so it closes this one instead of inviting or booking anyone.
+    opp.invites.set(m.id, { ...opp.invites.get(m.id)!, status: yn === "yes" ? "yes" : "no" });
+    if (yn !== "yes") {
+      this.send(m, yn === "counter"
+        ? "No problem — sounds like another time would work better. I'll keep you in mind."
+        : "No problem at all, thanks for letting me know.", { type: "info" });
+      if (opp.p.participants.length === 2) this.cancel(opp, yn === "counter" ? "countered" : "declined");
       return;
     }
     const yes = [...opp.invites].filter(([, i]) => i.status === "yes").map(([id]) => id);
