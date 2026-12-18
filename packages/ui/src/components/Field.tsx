@@ -1,5 +1,4 @@
-import { type ComponentProps, type ReactElement, type ReactNode, useId } from "react";
-import { Slot } from "@radix-ui/react-slot";
+import { cloneElement, type ComponentProps, type ReactElement, type ReactNode, useId } from "react";
 import { cn } from "../lib/cn.ts";
 import { Label } from "./Label.tsx";
 
@@ -23,14 +22,25 @@ export function Field({ label, description, error, controlId, className, childre
   const labelId = `${id}-label`;
   const descriptionId = `${id}-description`;
   const errorId = `${id}-error`;
-  const describedBy = [description ? descriptionId : undefined, error ? errorId : undefined].filter((part) => part !== undefined).join(" ");
+  // The control may carry its own description ids; they stay, ahead of this
+  // field's hint and error. The wiring is cloned onto the control rather
+  // than merged through a Slot, whose child props would win and silently
+  // drop the hint/error ids, the label target, and the invalid mark.
+  const ownDescribedBy = (children.props as Record<string, unknown>)["aria-describedby"];
+  const describedBy = [...new Set([
+    ...(typeof ownDescribedBy === "string" ? ownDescribedBy.split(/\s+/).filter(Boolean) : []),
+    ...(description ? [descriptionId] : []),
+    ...(error ? [errorId] : []),
+  ])].join(" ");
   const control = { id, "aria-labelledby": labelId, ...(describedBy ? { "aria-describedby": describedBy } : {}), ...(error ? { "aria-invalid": true } : {}) };
   return (
     <div className={cn("flex flex-col gap-2", className)} {...props}>
       <Label id={labelId} htmlFor={id}>
         {label}
       </Label>
-      <Slot {...control}>{children}</Slot>
+      {/* The wiring must win over the control's own id and invalid mark, which Slot's child-wins merge cannot do. */}
+      {/* eslint-disable-next-line @eslint-react/no-clone-element -- see above */}
+      {cloneElement(children, control)}
       {description ? (
         <p id={descriptionId} className="text-sm text-muted-foreground">
           {description}
