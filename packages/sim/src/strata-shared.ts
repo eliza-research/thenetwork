@@ -27,5 +27,9 @@ export function extractiveGroupDrag(
   ownCeiling = 0.45,
   penalty = 0.18,
 ): number {
-  return groupSize >= 3 && maxOtherExtraction >= threshold && ownExtraction < ownCeiling ? penalty : 0;
+  // A non-finite input or penalty otherwise flows through as a NaN (or infinite)
+  // drag on the member's score; an unusable reading is no drag, and a negative
+  // penalty is not a bonus.
+  if (![ownExtraction, maxOtherExtraction, groupSize, threshold, ownCeiling, penalty].every(Number.isFinite)) return 0;
+  return groupSize >= 3 && maxOtherExtraction >= threshold && ownExtraction < ownCeiling ? Math.max(0, penalty) : 0;
 }
