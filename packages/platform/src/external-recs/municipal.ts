@@ -50,7 +50,7 @@ function resolveMunicipalLink(rawLink: unknown, city: City): string {
 }
 
 const TZ_OFFSET_FMT = new Map<string, Intl.DateTimeFormat>();
-const NAIVE_SOCRATA_TIMESTAMP_RE = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?)$/;
+const NAIVE_SOCRATA_TIMESTAMP_RE = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)$/;
 
 function offsetForTimeZone(timeZone: string, at: number): string {
   let fmt = TZ_OFFSET_FMT.get(timeZone);
@@ -69,7 +69,8 @@ function parseTimestamp(value: unknown, timeZone: string): number | undefined {
   const trimmed = value.trim();
   const naive = NAIVE_SOCRATA_TIMESTAMP_RE.exec(trimmed);
   if (naive) {
-    const normalized = `${naive[1]}T${naive[2]}`;
+    const time = naive[2]!.length === 5 ? `${naive[2]}:00` : naive[2]!.replace(/\.(\d{3})\d+$/, ".$1");
+    const normalized = `${naive[1]}T${time}`;
     const civilAsUtc = Date.parse(`${normalized}Z`);
     if (!Number.isFinite(civilAsUtc)) return undefined;
     const offsets = new Set([offsetForTimeZone(timeZone, civilAsUtc - DAY), offsetForTimeZone(timeZone, civilAsUtc + DAY)]);
