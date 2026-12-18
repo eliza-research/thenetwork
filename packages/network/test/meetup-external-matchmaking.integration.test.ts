@@ -979,13 +979,18 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       reason: "member reported shuttered",
     });
     expect(markClosedRes.status).toBe(200);
-    expect(((await markClosedRes.json()) as { venue: VenueRecord }).venue.status).toBe("suspect_closed");
+    const hold = { status: "suspect_closed", closureReports: sampleVenue.closureReports + 1, lastVerifiedAt: sampleVenue.lastVerifiedAt };
+    expect(await markClosedRes.json()).toMatchObject({ venue: hold });
+    const saveRes = await staffReq("adm-tok", "POST", "/venues", { ...sampleVenue, name: "Updated venue" });
+    expect(saveRes.status).toBe(201);
+    expect(await saveRes.json()).toMatchObject({ venue: { ...hold, name: "Updated venue" } });
     const restoreRes = await staffReq("saf-tok", "POST", `/venues/${sampleVenue.id}/status`, {
       status: "active",
       reason: "re-verified open",
     });
     expect(restoreRes.status).toBe(200);
-    expect(((await restoreRes.json()) as { venue: VenueRecord }).venue.status).toBe("active");
+    expect(await restoreRes.json()).toMatchObject({ venue: { status: "active", closureReports: hold.closureReports } });
+    await seedCity(sql, "nyc");
 
     // 2. External events: draft -> publish blocked pre-review -> GET /external-events -> POST /external-events/:id/review (publish: true).
     const lgsVenue = venuesJson.venues.find(v => v.category === "game_store" || v.category === "board_game_cafe")!;
