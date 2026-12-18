@@ -8,7 +8,7 @@ import { InvitationUnavailable } from "../src/invite-links.ts";
 import type { OtpProvider } from "../src/otp.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
 import { MemoryPeopleStore, type PeopleStore } from "../src/store.ts";
-import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
 const HOSTS: Record<AppId, string> = { ntwrk: "localhost:5101", love: "localhost:5102", career: "localhost:5103", friendship: "localhost:5104" };
 /** What a site sends next to the ticked box: the app's own opt-in text (GET /api/app returns it). */
@@ -620,7 +620,7 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
   test("the app comes from the Host; a different explicit app, an unknown host and a cross-site Origin are refused", async () => {
     const c = make(store);
     expect((await call(c, "career", "GET", "/api/app")).body).toEqual({
-      id: "career", name: "career", domain: "peon.biz", joinMode: "open", minJoinAge: 13, minMatchAge: 18, keywords: ["career", "peon.biz", "www.peon.biz"],
+      id: "career", name: "peon", domain: "peon.biz", joinMode: "open", minJoinAge: 13, minMatchAge: 18, keywords: ["peon", "career", "peon.biz", "www.peon.biz"],
       poweredBy: "All of these apps are powered by The Network.", consent: APPS.career.consent,
     });
     expect((await call(c, "career", "GET", "/api/app?app=love")).body).toEqual({ ok: false, error: "app_mismatch" });

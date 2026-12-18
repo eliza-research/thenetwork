@@ -23,8 +23,8 @@ import {
   groupAgeAllowed,
   teenPartnerAge,
   teenRosterSizeAllowed,
-} from "../../core/src/generated/friendIntroAge.ts";
-import { teenFriendApp } from "../../core/src/generated/matchLane.ts";
+} from "@thenetwork/core/rules/friendIntroAge";
+import { teenFriendApp } from "@thenetwork/core/rules/matchLane";
 import {
   FULL_APP_SIM_DEFAULT_START_MS,
   type FullAppActorProfile,

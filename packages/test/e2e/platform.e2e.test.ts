@@ -600,7 +600,7 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
               expect(data.next_step).toContain("disconnect friends.help in your agent's connector settings, then connect it again");
               expect(data.next_step).toContain("choose Finish signup");
             }
-            expect(data.next_step).toContain('Or text "friendship" as your first message to The Network\'s line.');
+            expect(data.next_step).toContain('Or text "friends" as your first message to The Network\'s line.');
           }
         }
         expect(await st.svc.people.getMembership(person.id, app)).toBeUndefined();
@@ -1004,7 +1004,7 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
       }
     }, T);
 
-    test("OAuth with PKCE on peon.biz; check_status shows only career; the token is refused on another site and on /mcp/openai", async () => {
+    test("peon.biz PKCE returns only career status with the account's lanes and refuses the token on other resources", async () => {
       const phone = newPhone();
       const b = new Browser();
       expect((await webJoin(st, "career", phone, { age: 40, browser: b })).res.status).toBe(200);
@@ -1015,16 +1015,19 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
       expect(new URL(c.location!).searchParams.get("iss")).toBe(st.sites.career.origin);
       const token = c.token!.access_token as string;
       const status = toolData(await rpc(st, "career", "/mcp", "tools/call", { name: "check_status", arguments: {} }, token));
-      expect(status.app).toBe("career");
-      expect(status.status).toBe("active");
-      expect(JSON.stringify(status)).not.toMatch(/love|\+1212|"age"/);
-      // Another app named in the call: refused, never answered with love's state.
-      const other = toolData(await rpc(st, "career", "/mcp", "tools/call", { name: "check_status", arguments: { app: "love" } }, token));
-      expect(other.error ?? other.app).not.toBe("love");
-      if (!other.error) expect(other.status).toBeUndefined();
-      // The same token on slop.date's /mcp and on career's /mcp/openai: 401 (a token is bound to one resource).
+      expect(status).toEqual({
+        app: "career",
+        status: "active",
+        next_step: "You are signed up.",
+        manage_url: "mailto:help@ntwrk.party",
+        enabled_domains: ["love", "career"],
+        available_domains: ["love", "friendship", "career"],
+      });
+      const other = await rpc(st, "career", "/mcp", "tools/call", { name: "check_status", arguments: { app: "love" } }, token);
+      expect(other.body?.result.isError).toBe(true);
+      expect(other.body?.result.structuredContent).toBeUndefined();
       expect((await rpc(st, "love", "/mcp", "tools/call", { name: "check_status", arguments: {} }, token)).res.status).toBe(401);
-      expect((await rpc(st, "career", "/mcp/openai", "tools/call", { name: "check_status", arguments: {} }, token)).body?.result?.isError ?? true).toBe(true);
+      expect((await rpc(st, "career", "/mcp/openai", "tools/call", { name: "check_status", arguments: {} }, token)).res.status).toBe(401);
     }, T);
 
     test("signed in on the site already: the authorize page skips the code; leaving the app revokes the grant", async () => {

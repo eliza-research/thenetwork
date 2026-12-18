@@ -2,7 +2,7 @@ import {
   fenceUntrusted, getCity, listCities, maskPii, tryChatJson, UNTRUSTED_NOTE, VENUE_RED_LINE_TAGS, withLLMCache,
   type ChatMessage, type City, type LLM, type LLMCacheOptions, type StructuredTagRecord,
 } from "@thenetwork/core";
-import { pickedTimes, probeReplyReading } from "../../core/src/generated/probeReply.ts";
+import { pickedTimes, probeReplyReading } from "@thenetwork/core/rules/probeReply";
 import {
   ALL_DESIRES,
   ALL_INTERESTS,

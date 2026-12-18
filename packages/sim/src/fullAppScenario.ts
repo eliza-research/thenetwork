@@ -13,10 +13,10 @@ import {
   type Proposal,
 } from "@thenetwork/core";
 import { clefRelayClassifierFromEnv } from "../../engine/src/relayClef.ts";
-import { calendarSchedulingBridgeFromEnv } from "../../network/service/calendar-scheduling.ts";
-import { WORK_EMAIL_WEBHOOK_PATH } from "../../network/service/service.ts";
-import { PHOTO_CONSENT } from "../../platform/src/photos.ts";
-import { YelpMcpVenueProvider } from "../../platform/src/venue-provider.ts";
+import { calendarSchedulingBridgeFromEnv } from "@thenetwork/network/service/calendar-scheduling";
+import { WORK_EMAIL_WEBHOOK_PATH } from "@thenetwork/network/service/service";
+import { PHOTO_CONSENT } from "@thenetwork/platform/photos";
+import { YelpMcpVenueProvider } from "@thenetwork/platform/venue-provider";
 import {
   ALL_TWENTY_NETWORKS,
   makeSyntheticPng,

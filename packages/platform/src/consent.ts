@@ -1,4 +1,4 @@
-import { appMayText } from "../../core/src/generated/carrierConsent.ts";
+import { appMayText } from "@thenetwork/core/rules/carrierConsent";
 import { appLeaveNamesDomain, KEYWORDS, keywordKey, optOutPhrase as coreOptOutPhrase, readAppLeaveName, stopCourtesyLanguage, stopStatementIsDirect } from "../../core/src/replies.ts";
 import { type AppId, type AppInfo, APPS } from "./apps.ts";
 

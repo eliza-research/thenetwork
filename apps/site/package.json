@@ -8,7 +8,9 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
+    "@thenetwork/core": "workspace:*",
     "@thenetwork/design-system": "workspace:*",
+    "@thenetwork/notify": "workspace:*",
     "@thenetwork/ui": "workspace:*",
     "react": "catalog:",
     "react-dom": "catalog:"

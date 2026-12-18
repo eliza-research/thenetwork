@@ -5,7 +5,7 @@ import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { rowsFromGame, writeRows } from "../db/writer.ts";
 import { GameSource } from "../src/sources/game.ts";
 import { RealSource } from "../src/sources/real.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 test.skipIf(!pgAvailable)("persisted proposal activity follows the seeded game review lifecycle", async () => {
   // spec/observatoryRoster.md, "Reviewed offers contribute to a member's proposal activity after approval"

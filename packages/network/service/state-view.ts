@@ -1,5 +1,5 @@
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { viewPolicy } from "../../core/src/generated/outboundAdmission.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { viewPolicy } from "@thenetwork/core/rules/outboundAdmission";
 
 export class StateView {
   private loaded = "";
@@ -12,9 +12,9 @@ export class StateView {
     return row ? String(row.version) : "none";
   }
 
-  async load(db: SQL): Promise<void> {
+  load(version: string | undefined): void {
     this.current = "";
-    this.loaded = await this.stored(db);
+    this.loaded = version ?? "none";
   }
 
   imported(): void {

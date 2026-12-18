@@ -1,11 +1,11 @@
 import { createHash, randomBytes } from "node:crypto";
 import { canJoin, checkMeetupIcsLeaks, CITY_TZ, escapeIcsText, foldIcsLine, getCity, isDevLoopbackAllowed, isMinor, localParts, validAge } from "@thenetwork/core";
-import { calendarChoice, calendarDownloadAllowed, calendarInviteExpiresAt, calendarInvitePath, calendarMeetingEligible } from "../../core/src/generated/calendarInvite.ts";
-import { teenFriendApp } from "../../core/src/generated/matchLane.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import type { Accounts } from "../../platform/src/accounts.ts";
-import type { AppInfo } from "../../platform/src/apps.ts";
-import { canMatchInApp } from "../../platform/src/age.ts";
+import { calendarChoice, calendarDownloadAllowed, calendarInviteExpiresAt, calendarInvitePath, calendarMeetingEligible } from "@thenetwork/core/rules/calendarInvite";
+import { teenFriendApp } from "@thenetwork/core/rules/matchLane";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import type { Accounts } from "@thenetwork/platform/accounts";
+import type { AppInfo } from "@thenetwork/platform/apps";
+import { canMatchInApp } from "@thenetwork/platform/age";
 import { memberCommandOwner, type MemberCommandOwner } from "./member-command.ts";
 
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;

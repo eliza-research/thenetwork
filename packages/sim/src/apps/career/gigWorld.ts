@@ -13,7 +13,7 @@ import {
   cofounderFactsFit,
   cofounderIntentDetails,
   cofounderIntentObjective,
-} from "../../../../core/src/generated/cofounderIntent.ts";
+} from "@thenetwork/core/rules/cofounderIntent";
 import { runEngine } from "../../../../engine/src/engine.ts";
 import { careerCofounderFactsOf } from "../../../../engine/src/packs/career/cofounder.ts";
 import { CAREER_ENGINE_CONFIG, careerPack } from "../../../../engine/src/packs/career/index.ts";

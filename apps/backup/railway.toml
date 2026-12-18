@@ -1,4 +1,4 @@
-# Railway config as code for the backup job (docs/deploy.md, section 8). A cron service: Railway starts
+# Railway config as code for the backup job (README.md#deployment). A cron service: Railway starts
 # it on the schedule, it dumps the database to the private R2 backup bucket and exits.
 # In the service settings, set "Config-as-code path" to /apps/backup/railway.toml.
 # Variables: BACKUP_DATABASE_URL (the owner login, ${{Postgres.DATABASE_URL}}), BACKUP_R2_*, BACKUP_PREFIX and

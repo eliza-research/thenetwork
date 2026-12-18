@@ -1,12 +1,12 @@
 // Evaluate the Love AppPack (the real engine with lovePack) against the baselines on the love
-// world, with the launch gates of docs/results/2026-10-08-love-pack.md. No LLM calls.
+// world, with the launch gates of archived 2026-10-08 love pack report. No LLM calls.
 //   node --import tsx --env-file-if-exists=.env --conditions=eliza-source packages/sim/src/apps/love/packEval.ts --seeds 1-4 --weeks 4 [--arms random,greedy,oracle,love]
 //       [--variant '{"congestion":{"scarceDegree":0}}' --variant-name no-scarce] [--json out.json] [--md]
 // Arms: random, greedy, oracle (the world's baselines) and love (the pack with its defaults); every
 // --variant adds a love arm with those pack options (ablations / tuning).
-import { writePath } from "../../../../core/src/runtime/files.ts";
+import { writePath } from "@thenetwork/core/runtime/files";
 import { simulationSeeds } from "../../input.ts";
-import { loveScammerContactCounts, loveScammerMedianReachTwice } from "../../../../core/src/generated/loveAssignment.ts";
+import { loveScammerContactCounts, loveScammerMedianReachTwice } from "@thenetwork/core/rules/loveAssignment";
 import type { MemberId } from "@thenetwork/core";
 import { saltSeed } from "../../paired.ts";
 import { BASELINES } from "./baselines.ts";
@@ -14,7 +14,7 @@ import { loveEngineMatcher } from "./enginePack.ts";
 import { loveMetrics, type LoveMetrics } from "./metrics.ts";
 import { isSafe } from "./oracle.ts";
 import { groupOf, identityGroupOf, statedLove } from "./persona.ts";
-import { mutuallyOpen } from "../../../../core/src/generated/mutualOpenness.ts";
+import { mutuallyOpen } from "@thenetwork/core/rules/mutualOpenness";
 import { biasMonitor, ratingQuintiles, type BiasReport } from "@thenetwork/engine/src/packs/love/biasMonitor.ts";
 import { parseAppearance } from "@thenetwork/engine/src/packs/love/appearance.ts";
 import { CHECKIN_DEFAULTS, RATER_DEFAULTS, demoGroupOf, raterFacet, RELAY_DEFAULTS, REVIEW_DEFAULTS, VERIFICATION_DEFAULTS, WIDEN_DEFAULTS, type PlatformModel, type VerificationModel } from "./snapshot.ts";
@@ -269,7 +269,7 @@ export function armBias(a: ArmResult): { demo: BiasReport; quintile?: BiasReport
 }
 
 export interface Gate { name: string; value: number; target: string; pass: boolean }
-/** The launch gates for "matches go well" (docs/results/2026-10-08-love-pack.md section 3). */
+/** The launch gates for "matches go well" (archived 2026-10-08 love pack report section 3). */
 export function gates(a: ArmResult, random: ArmResult): Gate[] {
   const M = (f: (m: LoveMetrics) => number, r = a) => mean(r.metrics.map(f));
   const sdr = M(m => m.secondDateRate), sdrR = M(m => m.secondDateRate, random);

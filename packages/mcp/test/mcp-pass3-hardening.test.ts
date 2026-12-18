@@ -8,7 +8,7 @@ import { isAgentSurface, isAssistant, isLocalAgentSurface } from "../../notify/s
 import { defaultApps, type McpAppId } from "../src/apps.ts";
 import { assistantOf, createMcpHandler } from "../src/handler.ts";
 import { platformHooks, type AssistantKind, type PublicUpdate } from "../src/hooks.ts";
-import { INTERNAL_ID, outputLeaks, passesOutputGate } from "../src/leaks.ts";
+import { INTERNAL_ID, outputLeaks, passesOutputGate } from "@thenetwork/core/model-output";
 import { signupPage } from "../src/pages.ts";
 import { INSTRUCTIONS, toolDefs, toolInstructions } from "../src/tools.ts";
 import { addMember, call, connect, origin, PHONE_A, PHONE_B, rpc, setup } from "./harness.ts";

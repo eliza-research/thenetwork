@@ -45,8 +45,8 @@ import {
   extractProfile,
   extractRedLineTags,
   statesImmediateDanger,
-} from "../../../network/src/index.ts";
-import { appWiring } from "../../../network/service/packs.ts";
+} from "@thenetwork/network";
+import { appWiring } from "@thenetwork/network/service/packs";
 import {
   Accounts,
   APPS,
@@ -55,14 +55,14 @@ import {
   SessionService,
   type AppInfo,
   type OtpProvider,
-} from "../../../platform/src/index.ts";
-import { createMcpHandler } from "../../../mcp/src/handler.ts";
-import { platformHooks, type AssistantKind, type PublicUpdate } from "../../../mcp/src/hooks.ts";
-import { INTERNAL_ID, outputLeaks, passesOutputGate } from "../../../mcp/src/leaks.ts";
-import { contactOrCode } from "../../../mcp/src/tools.ts";
-import { MemoryOAuthStore } from "../../../mcp/src/store.ts";
-import { pkceS256 } from "../../../mcp/src/util.ts";
-import { hasActiveLocalAgent, resolveDelivery } from "../../../notify/src/surface.ts";
+} from "@thenetwork/platform";
+import { createMcpHandler } from "@thenetwork/mcp/handler";
+import { platformHooks, type AssistantKind, type PublicUpdate } from "@thenetwork/mcp/hooks";
+import { INTERNAL_ID, outputLeaks, passesOutputGate } from "@thenetwork/core/model-output";
+import { contactOrCode } from "@thenetwork/mcp/tools";
+import { MemoryOAuthStore } from "@thenetwork/mcp/store";
+import { pkceS256 } from "@thenetwork/mcp/util";
+import { hasActiveLocalAgent, resolveDelivery } from "@thenetwork/notify/surface";
 import {
   LiveConsentHarness,
   SimVenueProvider,

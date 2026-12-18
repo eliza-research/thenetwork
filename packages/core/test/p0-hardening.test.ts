@@ -3,19 +3,13 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  BufferedTrajectoryWriter,
   DAY,
   DEFAULT_MODEL,
   DEFAULT_OPENAI_BASE_URL,
   DEFAULT_SURPLUS_BASE_URL,
   EngineRng,
   HOUR,
-  MemoryTrajectoryBlobStore,
-  MemoryTrajectoryKeyRing,
-  MemoryTrajectoryManifestStore,
-  PgTrajectoryKeyRing,
   SimClock,
-  deriveMasterKek,
   endpointsFor,
   frontierJudgeLLM,
   isFrontierProvider,
@@ -25,13 +19,21 @@ import {
   priceFor,
   resolveLlmBaseUrl,
   seedVenuesForCity,
-  trajectoryTombstoneHash,
-  unwrapDek,
-  wrapDek,
   type MemberId,
   type ResponseInfo,
   type VenueRecord,
 } from "../src/index.ts";
+import {
+  BufferedTrajectoryWriter,
+  MemoryTrajectoryBlobStore,
+  MemoryTrajectoryKeyRing,
+  MemoryTrajectoryManifestStore,
+  PgTrajectoryKeyRing,
+  deriveMasterKek,
+  trajectoryTombstoneHash,
+  unwrapDek,
+  wrapDek,
+} from "../src/trajectory/index.ts";
 import { migrations } from "../../db/migrate.ts";
 import { resolveConfig } from "../../engine/src/config.ts";
 import { localEmbed } from "../../engine/src/embed.ts";
@@ -516,17 +518,22 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     }) as unknown as SQL;
     Object.assign(fakeTx, { array: (v: unknown[]) => v });
 
+    const reviewQueue = (item: ReviewPacket) =>
+      async <T>(kind: string, read: (n: Pick<NetworkRuntime["net"], "judgePackets">) => T) => {
+        expect(kind).toBe("review");
+        return read({
+          judgePackets: () => ({
+            work: [{ packet: item, members: {}, packetClean: true, priorFlag: false }],
+            close: [],
+          }),
+        });
+      };
     const fakeRt = {
       id: "friendship:nyc",
       app: { id: "friendship" },
       net: { judgeReviewer: REVIEW_JUDGE_REVIEWER },
-      readState: async <T>(fn: (n: any) => T) => fn({
-        judgePackets: () => ({
-          work: [{ packet, members: {}, packetClean: true, priorFlag: false }],
-          close: [],
-        }),
-        safetyCases: () => [],
-      }),
+      pg: { id: "friendship:nyc" },
+      readPending: reviewQueue(packet),
       unitOfWork: async () => undefined,
       scoped: async <T>(fn: (tx: SQL) => Promise<T>) => fn(fakeTx),
       reviewUnitOfWork: async (fn: (n: any) => void) => fn({
@@ -583,16 +590,7 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     rows.clear();
     appliedJudgments.length = 0;
     const minorPacket: ReviewPacket = { ...packet, oppId: "opp-minor-lock", rubric: "minor", ageFacts: { rosterHasMinor: true, youngest: 15, oldest: 16, codeChecks: ["teen_age_rule"] } };
-    const minorRt = {
-      ...fakeRt,
-      readState: async <T>(fn: (n: any) => T) => fn({
-        judgePackets: () => ({
-          work: [{ packet: minorPacket, members: {}, packetClean: true, priorFlag: false }],
-          close: [],
-        }),
-        safetyCases: () => [],
-      }),
-    };
+    const minorRt = { ...fakeRt, readPending: reviewQueue(minorPacket) };
     const minorWorker = new ReviewJudgeWorker({
       clock,
       cost,

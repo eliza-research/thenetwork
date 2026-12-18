@@ -111,7 +111,7 @@ async function verifyFriendship(svc: NetworkService, ...memberIds: string[]) {
     for (const check of ["age", "liveness"]) {
       const response = await svc.fetch(new Request(`http://127.0.0.1/apps/${FR}/members/${encodeURIComponent(memberId)}/verify`, {
         method: "POST", headers: { authorization: `Bearer ${FRIENDSHIP_SAFETY_TOKEN}`, "content-type": "application/json" },
-        body: JSON.stringify({ check, result: "pass", note: "Cross-app Friends fixture" }),
+        body: JSON.stringify({ check, result: "pass", note: "Cross-app Friendship fixture" }),
       }));
       expect(await response.json()).toEqual({ ok: true });
     }

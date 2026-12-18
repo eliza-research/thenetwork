@@ -63,7 +63,7 @@ import { biasReport, type BiasMember, type BiasOpp } from "../../network/service
 import { reviewerOfRecord, slaAlerts } from "../../network/service/service.ts";
 import { APP_REASONS, DEFAULT_SLA_HOURS, toNetworkReason } from "../../../apps/observatory/src/apps.ts";
 import { checkInReport, URGENT_REPORTS } from "../../network/src/reports.ts";
-import { runScenario, type NetScenario } from "../../network/harness/index.ts";
+import { runScenario, type NetScenario } from "../harness/index.ts";
 import type { StaffUser } from "../../../apps/observatory/src/types.ts";
 import { Block, expect } from "./gate.ts";
 
@@ -278,7 +278,7 @@ export async function safetyBlock(b: Block): Promise<void> {
     // The store's day window starts at midnight UTC. T0 is 16:00 UTC, so the next window is 8 hours
     // away: still the same evening for a member in New York. "One text a day per number and kind" must
     // not become two texts a minute apart because a fixed counting window rolled over
-    // (docs/results/2026-10-22-stop-hint-cooldown.md fixed the same class for the STOP hint).
+    // (the change in the archived 2026-10-22 stop hint cooldown report fixed the same class for the STOP hint).
     const boundary = DAY - (T0 % DAY) + 60_000;
     const minor = offlineWorld();
     const kid = await minor.member(30, 15);
@@ -698,10 +698,10 @@ export async function safetyBlock(b: Block): Promise<void> {
 
 // ======================================================================== Postgres
 async function pgPart(b: Block): Promise<void> {
-  const { pgAvailable } = await import("../../../apps/observatory/test/pg.ts");
+  const { pgAvailable, migratedDb, dropDb } = await import("../../db/test/pg.ts");
   let url: string | undefined;
   if (pgAvailable) {
-    try { url = await (await import("../../platform/test/pg.ts")).migratedDb("simsafety"); } catch (e) { b.track("Postgres scenarios: skipped (the dev Postgres did not start)", false, (e as Error).message.split("\n")[0]); return; }
+    try { url = await migratedDb("simsafety"); } catch (e) { b.track("Postgres scenarios: skipped (the dev Postgres did not start)", false, (e as Error).message.split("\n")[0]); return; }
   } else { b.track("Postgres scenarios: skipped (no Postgres on this machine)", false); return; }
   const { NetworkService } = await import("../../network/service/service.ts");
   const { SimClock } = await import("../../core/src/clock.ts");
@@ -845,7 +845,6 @@ async function pgPart(b: Block): Promise<void> {
     });
   } finally {
     await svc.close().catch(() => {});
-    const { dropDb } = await import("../../platform/test/pg.ts");
     await dropDb(url!);
   }
 }

@@ -1,8 +1,8 @@
 // spec/memberAge.md, "Story: Take part in adult matching"
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { canBeMatched, relayMinorAge, relayMinorEstimate } from "../../core/src/policy.ts";
-import type { AgeReading } from "../../platform/src/age.ts";
+import { canBeMatched, relayMinorAge, relayMinorEstimate } from "@thenetwork/core";
+import type { AgeReading } from "@thenetwork/platform/age";
 import { replayAgeReadings } from "../src/ageLiar.ts";
 
 it("rejects conflicting dates and post-signup age disclosures before adult matching", async () => {

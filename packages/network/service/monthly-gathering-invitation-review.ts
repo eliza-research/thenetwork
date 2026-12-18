@@ -1,13 +1,13 @@
 import { publicAppId } from "../../core/src/types.ts";
 import { createHash } from "node:crypto";
-import { gatheringMaxCapacity, monthlyGatheringStaffAllowed } from "../../core/src/generated/monthlyGathering.ts";
-import { gatheringInvitationReviewAllowed, gatheringSelectionInOrder, gatheringSelectionReplay } from "../../core/src/generated/monthlyGatheringInvitationReview.ts";
-import { gatheringRsvpWindow } from "../../core/src/generated/monthlyGatheringRsvp.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { allowed, rolesFor } from "../../../apps/observatory/src/staff.ts";
-import type { StaffUser } from "../../../apps/observatory/src/types.ts";
-import type { AppInfo } from "../../platform/src/apps.ts";
-import { readCappedText } from "../../platform/src/body.ts";
+import { gatheringMaxCapacity, monthlyGatheringStaffAllowed } from "@thenetwork/core/rules/monthlyGathering";
+import { gatheringInvitationReviewAllowed, gatheringSelectionInOrder, gatheringSelectionReplay } from "@thenetwork/core/rules/monthlyGatheringInvitationReview";
+import { gatheringRsvpWindow } from "@thenetwork/core/rules/monthlyGatheringRsvp";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { allowed, rolesFor } from "@thenetwork/platform/staff";
+import type { StaffUser } from "@thenetwork/platform/staff-types";
+import type { AppInfo } from "@thenetwork/platform/apps";
+import { readCappedText } from "@thenetwork/core/body";
 import type { GatheringRsvpKey } from "./monthly-gathering-rsvp.ts";
 
 type Recommendation = (tx: SQL, key: GatheringRsvpKey, capacity: number) => Promise<readonly string[]>;

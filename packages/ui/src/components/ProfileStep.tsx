@@ -1,7 +1,7 @@
 // spec/browserJoin.md, "The page sends the profile only with a name, a real birthday that is not after today and the text consent ticked"
 import { type ComponentProps, type FormEvent, useId } from "react";
-import { ageOnDate, birthdateAccepted, type CalendarDate, calendarDateOfDay, signupClockDay } from "../../../core/src/generated/authorizationPages.ts";
-import type { AppKey } from "../../../core/src/generated/brandIdentity.ts";
+import { ageOnDate, birthdateAccepted, type CalendarDate, calendarDateOfDay, signupClockDay } from "@thenetwork/core/rules/authorizationPages";
+import type { AppKey } from "@thenetwork/core/rules/brandIdentity";
 import type { DomainId } from "../../../core/src/types.ts";
 import { Button } from "./Button.tsx";
 import { Checkbox } from "./Checkbox.tsx";

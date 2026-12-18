@@ -1,5 +1,5 @@
 // spec/lanesPage.md, "The page reads the session and membership when it opens"
-import type { LanesLoadResult, LanesSaveAnswer } from "../../../core/src/generated/lanesPage.ts";
+import type { LanesLoadResult, LanesSaveAnswer } from "@thenetwork/core/rules/lanesPage";
 import { DEFAULT_MEMBER_WORK_MODES, type DomainId, toDomainId, type MemberWorkModes } from "../../../core/src/types.ts";
 import { type StepAnswer, stepCall } from "./stepPages.ts";
 

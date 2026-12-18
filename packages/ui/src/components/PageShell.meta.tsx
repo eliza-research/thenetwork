@@ -1,4 +1,4 @@
-import { ntwrkBrand, careerBrand, loveBrand, friendshipBrand } from "../../../core/src/generated/brandIdentity.ts";
+import { ntwrkBrand, careerBrand, loveBrand, friendshipBrand } from "@thenetwork/core/rules/brandIdentity";
 import { privacyFor } from "../content/legal/index.ts";
 import type { ComponentMeta } from "../lib/meta.ts";
 import { LegalDocument } from "./LegalDocument.tsx";

@@ -1,4 +1,4 @@
-// Planted-structure worlds for matching validation (docs/results/2026-11-16-matching-backend-gap-analysis.md,
+// Planted-structure worlds for matching validation (archived 2026-11-16 matching backend gap analysis report,
 // "Validation plan"). The generator plants hidden circles, a hidden standing per lane, and offers
 // and seeks, then shows the engine only the facets a real member would have. The hidden truth stays
 // in packages/sim: network code never reads it (AGENTS.md, "Code invariants").
@@ -24,9 +24,9 @@ import { SLOTS as DATE_SLOTS, loveFactsOf, loveStatementOf } from "@thenetwork/e
 import { ZIPS } from "@thenetwork/engine/src/packs/love/zips.ts";
 import {
   cofounderIntentDetails, cofounderIntentObjective, unstatedCofounderFacts, type CofounderCommitment, type CofounderFacts, type CofounderIdea, type CofounderImportance, type CofounderRole,
-} from "../../core/src/generated/cofounderIntent.ts";
-import { laneOffered } from "../../core/src/generated/matchLane.ts";
-import type { LoveStatement, FriendStatement, StatedGender } from "../../core/src/generated/mutualOpenness.ts";
+} from "@thenetwork/core/rules/cofounderIntent";
+import { laneOffered } from "@thenetwork/core/rules/matchLane";
+import type { LoveStatement, FriendStatement, StatedGender } from "@thenetwork/core/rules/mutualOpenness";
 import { FIRST_NAMES, NEIGHBORHOODS } from "./taxonomy.ts";
 import { plantedCareerHire } from "./planted-career.ts";
 

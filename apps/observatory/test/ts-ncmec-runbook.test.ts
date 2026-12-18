@@ -99,7 +99,7 @@ describe("Observatory NCMEC CyberTipline (18 U.S.C. § 2258A) & ageConflict Quar
       body: JSON.stringify({
         memberId: "mem_pivot_1",
         personId: "person_pivot_1",
-        conflictSignals: ["cross_app_love_date_minor_conflict", "multi_account_dob_probing_velocity"],
+        conflictSignals: ["cross_app_love_minor_conflict", "multi_account_dob_probing_velocity"],
         triggerTeenStop: true,
         officerName: "Alex Rivera (T&S Officer)",
         reason: "18yo slop.date account attempted pivot into 16yo friends.help teen group",

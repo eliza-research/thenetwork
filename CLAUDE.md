@@ -91,7 +91,7 @@ accepted merges and pays after maintainer review. There is no escrow.
 
 **Security suite** (`pnpm run security`, also part of `pnpm run test:integration`): `packages/platform/test/db.test.ts`, `packages/platform/test/api-security.test.ts`, `packages/platform/test/proxy.test.ts`, `packages/platform/test/cloud-auth.pg.test.ts`, `packages/platform/test/notify-retention.pg.test.ts`, `packages/platform/test/meetup-venues-external.pg.test.ts`, `packages/mcp/test/oauth.test.ts`, `packages/mcp/test/pg.test.ts`, `apps/backend/backend.test.ts`, `apps/site/deploy/router.test.ts`, `packages/network/test/shared-agent.integration.test.ts`, `apps/observatory/test/staff.test.ts`.
 
-**Postgres in the simulations.** The safety, ops, pipeline, pipeline-love and audit blocks use the dev Postgres (:54339) when it is there and record a tracked "skipped" gate when it is not. CI's sim job has a Postgres service and `REQUIRE_PG=1`, and it fails on any such skip. The migration runner (`packages/db/migrate.ts`) refuses two numbered migrations with the same NNNN prefix: take the next free number.
+**Postgres in the simulations.** The safety, ops, pipeline, pipeline-love and audit blocks use the dev Postgres (:54339) when it is there and record a tracked "skipped" gate when it is not. Set `REQUIRE_PG=1` to fail on any such skip. The migration runner (`packages/db/migrate.ts`) refuses two numbered migrations with the same NNNN prefix: take the next free number.
 
 ## Code invariants
 
@@ -100,7 +100,7 @@ Do not break these. `pnpm run sim` checks them in every simulated run.
 - Network code reads time only from `Clock` (`packages/core`). No `Date.now()`, no `new Date()` without an argument, no `Math.random()`. Randomness comes from the seeded RNG.
 - Network code never reads hidden persona truth (`Persona.hidden`, the oracle, `hidden_truth.jsonl`). Only `packages/sim` and the judges that run inside the simulator can read it.
 - Every opportunity, whatever its origin, gets one recorded approval before any member is contacted: the review judge (`gpt-6-luna`, strict rubric when the roster has a minor) or, for an item the judge holds, a named staff member. A held item expires unsent at its deadline. Simulator runs use a deterministic stand-in judge; say so. (Owner decisions D15 to D17 of 2026-11-22, [automated review](spec/automatedReview.md): no staff reviewer reads an approved introduction. The judge holds an item it flags, is unsure about or cannot run on; staff approve only a held item, reject any open item and can stop an approved item before its reveal through the staff API, `/review`. The simulator's `StubNetwork` has no review.)
-- Every outbound message must go through the leak check. **Status:** the ConsentNetwork send path and the Blooio outbound queue run the leak guard (`packages/core/src/guard.ts`) on every message; the MCP server withholds any inbox update that fails its output gate (`packages/mcp/src/leaks.ts`). The simulator's `StubNetwork` (the push baseline) has no leak check.
+- Every outbound message must go through the leak check. **Status:** the ConsentNetwork send path and the Blooio outbound queue run the leak guard (`packages/core/src/guard.ts`) on every message; the MCP server withholds any inbox update that fails its output gate (`packages/core/src/model-output-guard.ts`). The simulator's `StubNetwork` (the push baseline) has no leak check.
 - Age policy (`packages/core/src/policy.ts`; [memberAge](spec/memberAge.md), [friendIntroAge](spec/friendIntroAge.md), [matchLane](spec/matchLane.md); owner decision 2026-11-22):
   - Under 13 cannot join. The agent declines kindly. A verified browser refusal keeps only the numeric age floor under the enrollment rule.
   - Age comes from the stored birth date at the Clock day. The youngest reading wins.
@@ -162,8 +162,8 @@ pnpm --filter @thenetwork/ui run test:browser
 pnpm run lint:ui
 
 # The ConsentNetwork on the NYC world
-node --import tsx --env-file-if-exists=.env packages/network/harness/experiment.ts --days 21 --seed 1
-node --import tsx --env-file-if-exists=.env packages/network/harness/scenarios.ts [scenario_id]
+node --import tsx --env-file-if-exists=.env packages/sim/harness/experiment.ts --days 21 --seed 1
+node --import tsx --env-file-if-exists=.env packages/sim/harness/scenarios.ts [scenario_id]
 
 # The simulated world and its scenarios (pass^k)
 node --import tsx --env-file-if-exists=.env packages/sim/src/cli.ts --personas 150 --days 30 --mode discrete --seed 1 --network stub --engine ./packages/sim/src/engineAdapter.ts
@@ -232,7 +232,7 @@ repository skill discovery can read these files directly.
 | [Prove](.agents/skills/prove/SKILL.md) | Writing a proof file or a `//@` contract, or working on a failed proof |
 | [Design](.agents/skills/design/SKILL.md) | Making an approved change to anything a person sees |
 | [Make a prototype](.agents/skills/make-a-prototype/SKILL.md) | Building or updating interactive HTML prototypes in `prototype/`, synced with specs and `prototype/.notes.json` feedback in Vibestack Studio |
-| [External service testing](.agents/skills/external-service-testing/SKILL.md) | Auditing outbound external services, building or registering stateful network-boundary emulators (`packages/mock-services/emulators/manifest.json`), and verifying API shape parity with mandatory secret redaction |
+| [External service testing](.agents/skills/external-service-testing/SKILL.md) | Auditing outbound external services, building or registering stateful network-boundary emulators (`packages/test/emulation/emulators/manifest.json`), and verifying API shape parity with mandatory secret redaction |
 | [QA testing](.agents/skills/qa-testing/SKILL.md) | Running change-scoped, cached story-driven QA (`pnpm run spec:qa`) over affected `spec/**/*.md` stories, capturing failure evidence bundles, and stamping receipts |
 | [Alchemy](.agents/skills/alchemy/SKILL.md) | Configuring `packages/deploy/alchemy.run.ts`, running local `workerd` dev/tests (`pnpm run dev:cf`, `pnpm run test:deploy`), deploying to Cloudflare, or writing deployment CI workflows |
 | [Worktrees](.agents/skills/worktrees/SKILL.md) | Creating a worktree for parallel work, cleaning up after a PR merges or at session end, or reclaiming disk space |
@@ -462,9 +462,9 @@ indicators. Review the content and layout across two or three passes.
 - Use real local services and their reset support. Simulate an external
   provider at its boundary when it costs money, cannot be reset, or has
   irreversible effects (`vibestack/emulate` or `vercel-labs/emulate`, tracked
-  in `packages/mock-services/emulators/manifest.json` per the
+  in `packages/test/emulation/emulators/manifest.json` per the
   [`external-service-testing` skill](.agents/skills/external-service-testing/SKILL.md)).
-  Follow the [provider guide](packages/mock-services/README.md) to run the shared
+  Follow the [provider guide](packages/test/emulation/README.md) to run the shared
   emulators and verify saved captures.
 - Assert behavior an end user can observe. Leave proved guards and
   transitions to the model except where a journey exercises them. Treat
@@ -498,7 +498,7 @@ the post-development quality passes in order:
 1. [`external-service-testing`](.agents/skills/external-service-testing/SKILL.md) —
    when external services were added or changed, confirm every outbound
    service has a stateful network-boundary emulator in
-   `packages/mock-services/emulators/manifest.json`, passes offline tests, and reports any
+   `packages/test/emulation/emulators/manifest.json`, passes offline tests, and reports any
    `unverified` or `stale` status.
 2. [`bug-review`](.agents/skills/bug-review/SKILL.md) — catch and resolve
    all `P0`/`P1` defects (and any `P2`s worth fixing), leaks, and

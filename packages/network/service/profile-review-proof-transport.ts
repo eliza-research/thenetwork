@@ -1,8 +1,8 @@
-import { cloudJson, parseCloudJson } from "../../core/src/svc/cloud.ts";
+import { cloudJson, parseCloudJson } from "@thenetwork/core/svc/cloud";
 import { createHash } from "node:crypto";
 import { isLoopbackHostname } from "@thenetwork/core";
-import { readCapped } from "../../platform/src/body.ts";
-import { svcSign, svcVerify } from "../../core/src/svc/svc-auth.ts";
+import { readCapped } from "@thenetwork/core/body";
+import { svcSign, svcVerify } from "@thenetwork/core/svc/svc-auth";
 
 export interface ProfileReviewProofTransportOptions {
   origin: string; secret: string; now: () => number; development?: boolean; fetch?: typeof fetch;

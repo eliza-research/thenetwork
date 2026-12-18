@@ -1,32 +1,32 @@
 import { setTimeout as waitForMs } from "node:timers/promises";
-import { fileAt } from "../../core/src/runtime/files.ts";
+import { fileAt } from "@thenetwork/core/runtime/files";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { ObjectStore } from "../../core/src/runtime/object-store.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { ratingMaxBytes, ratingMaxPhotos, uploadMaxBytes, uploadMaxPerPerson, photoSlotsFull, photoSubjectAllowed } from "../../core/src/generated/photoPolicy.ts";
+import { ObjectStore } from "@thenetwork/core/runtime/object-store";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { ratingMaxBytes, ratingMaxPhotos, uploadMaxBytes, uploadMaxPerPerson, photoSlotsFull, photoSubjectAllowed } from "@thenetwork/core/rules/photoPolicy";
 import {
   canCheckReturnedScore, canCheckWrittenScore, canRecordScoreRemoval, canRecordScoreWrite, canReceiveScore, canSupplyPhotos,
   initial as ratingInitial, ratingPhotoSelectionCurrent, step as stepRating,
-} from "../../core/src/generated/photoRating.ts";
+} from "@thenetwork/core/rules/photoRating";
 import {
   canCheckSlots, canCleanImage, canFinishRerate, canRecordRatingClear, canRecordRemovedBytes, canRecordRemovedRow,
   canRecordUploadBytes, canRecordUploadDiscard, canRecordUploadRow, canReserveRow, canScreenFile,
   initial as photoChangeInitial, photoChangeStaleMs, photoHoldAllowed, ratingHoldAllowed, type PhotoChange, step as stepPhotoChange, unfinishedPhotoDue,
-} from "../../core/src/generated/photoRetention.ts";
-import { domainAllowsPhotos } from "../../core/src/generated/memberDomains.ts";
+} from "@thenetwork/core/rules/photoRetention";
+import { domainAllowsPhotos } from "@thenetwork/core/rules/memberDomains";
 import { cloudflareAiToken } from "../../core/src/llm.ts";
 import { canBeMatched } from "../../core/src/policy.ts";
 import { effectiveAgeAt } from "./age.ts";
 import { ageFloorColumns, ageStandingOf, PgPeopleStore } from "./pg-store.ts";
 import { isLoveDomain, type AppId } from "./apps.ts";
-import { readCapped, readCappedText } from "./body.ts";
+import { readCapped, readCappedText } from "@thenetwork/core/body";
 import type { MembershipState, PeopleStore } from "./store.ts";
-import type { AppearanceRater, AppearanceScore, RatingSubject } from "../../engine/src/packs/love/appearance.ts";
-import { makeClefRaterFromEnv, type ClefRaterOptions } from "../../engine/src/packs/love/clef.ts";
-import { DEFAULT_CLEF_WEIGHTS, validateClefWeights, type ClefWeights } from "../../engine/src/packs/love/clefWeights.ts";
-import { isOpaquePhotoId } from "../../engine/src/relay.ts";
+import {
+  DEFAULT_CLEF_WEIGHTS, isOpaquePhotoId, makeClefRaterFromEnv, validateClefWeights,
+  type AppearanceRater, type AppearanceScore, type ClefRaterOptions, type ClefWeights, type RatingSubject,
+} from "@thenetwork/engine/photos";
 
 type RaterStatus = "on" | "on_placeholder" | "off_env" | "refused_weights";
 

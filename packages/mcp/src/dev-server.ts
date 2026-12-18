@@ -1,5 +1,5 @@
 #!/usr/bin/env -S node --import=tsx
-import { serveHttp } from "../../core/src/runtime/http.ts";
+import { serveHttp } from "@thenetwork/core/runtime/http";
 // Local dev only: the MCP server for ntwrk on http://127.0.0.1:4849/mcp, with memory stores and the
 // platform's dev console OTP provider (codes are printed here; nothing is texted). For MCP clients and
 // the Inspector:  PLATFORM_ENV=dev node --import tsx --env-file-if-exists=.env packages/mcp/src/dev-server.ts [--port 4849] [--app ntwrk]

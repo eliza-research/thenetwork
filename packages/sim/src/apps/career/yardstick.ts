@@ -1,5 +1,5 @@
 import type { MemberId } from "@thenetwork/core";
-import { laneLimits } from "../../../../core/src/generated/matchLane.ts";
+import { laneLimits } from "@thenetwork/core/rules/matchLane";
 import { resolveConfig, type EngineConfigInput } from "@thenetwork/engine/src/config.ts";
 import { canonicalInput, type EngineResult } from "@thenetwork/engine/src/engine.ts";
 import { localEmbed } from "@thenetwork/engine/src/embed.ts";

@@ -44,14 +44,14 @@ test("the simulation CLI validates all selected blocks and counts a repeated blo
 }, 180_000);
 
 test.each(["", "consent,unknown", "consent,"])("the experiment refuses the complete malformed arm list %j", async selector => {
-  await expect(cli("packages/network/harness/experiment.ts", ["--days", "1", `--only=${selector}`])).rejects.toMatchObject({
+  await expect(cli("packages/sim/harness/experiment.ts", ["--days", "1", `--only=${selector}`])).rejects.toMatchObject({
     code: 2, stderr: expect.stringContaining("unknown experiment arm:"), stdout: "",
   });
 }, 100_000);
 
 test.each([
   ["packages/sim/src/cli.ts", "--seed=NaN", "--mode=discrete", "--personas=0", "--no-log", "--json"],
-  ["packages/network/harness/experiment.ts", "--seed=Infinity", "--only=push_baseline"],
+  ["packages/sim/harness/experiment.ts", "--seed=Infinity", "--only=push_baseline"],
 ])("the CLI %s rejects a malformed seed before emitting evidence", async (entry, ...args) => {
   await expect(cli(entry, ["--days", "1", ...args])).rejects.toMatchObject({
     code: 1, stderr: expect.stringContaining("--seed must be a finite number"), stdout: "",

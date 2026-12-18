@@ -1,14 +1,14 @@
 // Love personas: a dater with HIDDEN truth (what the Network can never read) and a STATED side
 // (what they would tell the agent over iMessage). The snapshot builder (snapshot.ts) shows the
 // matcher only the stated side, filtered by profile richness. The oracle (oracle.ts) reads hidden
-// truth. See docs/results/2026-10-08-love-world.md for the model and its research grounding.
+// truth. See archived 2026-10-08 love world report for the model and its research grounding.
 import type { MemberId } from "@thenetwork/core";
 import { publicAppId, Rng, hash32 } from "@thenetwork/core";
 import { FIRST_NAMES, LAST_NAMES, INTERESTS } from "../../taxonomy.ts";
 import type { RichnessTier } from "../../sources.ts";
 import { CITY_ANCHOR_ZIP, LOVE_DEFAULT_CITIES, zipInfo, zipsIn, type LoveCity } from "./geo.ts";
 import { plantLatent, type PlantedMark, type PlantedSpec } from "../../planted.ts";
-import type { LoveStatement } from "../../../../core/src/generated/mutualOpenness.ts";
+import type { LoveStatement } from "@thenetwork/core/rules/mutualOpenness";
 import { loveStatementOf } from "@thenetwork/engine/src/packs/love/profile.ts";
 
 export type { RichnessTier };

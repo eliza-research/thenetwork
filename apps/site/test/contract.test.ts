@@ -2,7 +2,7 @@
 // same process: the join flow that peon.biz calls, and the member endpoints through the same `call`, with
 // the same headers and bodies a browser sends. A fake OTP provider keeps the code in memory (nothing is
 // sent). Audit SITE-01, SITE-02 and SITE-22.
-//   pnpm run test:integration sites
+//   pnpm run test:integration apps/site
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -10,9 +10,7 @@ import { APPS, type AppId } from "../../../packages/platform/src/apps.ts";
 import { createPublicApi, type PublicApi } from "../../../packages/platform/src/api.ts";
 import type { OtpProvider } from "../../../packages/platform/src/otp.ts";
 import { MemoryPeopleStore } from "../../../packages/platform/src/store.ts";
-import { apiMessages, call, platformErrors } from "../../../packages/ui/src/api/client.ts";
-import { joinApp, readApp, readSession, startCode, verifyCode } from "../../../packages/ui/src/api/join.ts";
-import { readLanes, saveLanes } from "../../../packages/ui/src/api/lanes.ts";
+import { apiMessages, call, platformErrors, joinApp, readApp, readSession, startCode, verifyCode, readLanes, saveLanes } from "@thenetwork/ui/site/api";
 
 const HOST = "slop.date";
 const APP: AppId = "love";

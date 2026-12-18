@@ -1,7 +1,7 @@
 // Love ground-truth oracle (pure, offline, deterministic in its seed). Reads hidden truth. The
 // matcher under test never sees it; the harness and the metrics compare the matcher against it.
 //
-// Model (docs/results/2026-10-08-love-world.md, "Oracle"):
+// Model (archived 2026-10-08 love world report, "Oracle"):
 //   perceived latent  L(a->b) = c0 + warmth_a + wD * D_b + wT * taste_a . traits_b + ageFit_a(b) - wS * D_a
 //                     (actor effect, partner effect = desirability hierarchy, revealed "type", selectivity)
 //   after meeting     L'(a->b) = L(a->b) + chem(a,b) + side noise; chem is SYMMETRIC per pair, seeded,
@@ -15,7 +15,7 @@ import { canBeMatched, type MemberId } from "@thenetwork/core";
 import { Rng, hash32, clamp01 } from "@thenetwork/core";
 import { zipMiles, zipInfo, type LoveCity } from "./geo.ts";
 import { SLOTS, citiesInWeek, statedLove, violates, zipIn, type LoveActivity, type LovePersona } from "./persona.ts";
-import { loveOneWayOpen, mutuallyOpen } from "../../../../core/src/generated/mutualOpenness.ts";
+import { loveOneWayOpen, mutuallyOpen } from "@thenetwork/core/rules/mutualOpenness";
 import { bodyTerm, type BodyTypeModel } from "./bodyType.ts";
 
 export const ORACLE_PARAMS = {

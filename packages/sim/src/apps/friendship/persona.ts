@@ -1,7 +1,7 @@
 // Friendship personas (NYC): a New Yorker with HIDDEN truth (only the oracle reads it) and a
 // STATED side (what they would tell the agent at onboarding; domain research C6). The snapshot
 // (snapshot.ts) shows only the stated side, filtered by profile richness, plus the verification
-// results and safety cues the Network itself observed. See docs/results/2026-10-08-friendship-pack.md.
+// results and safety cues the Network itself observed. See archived 2026-10-08 friendship pack report.
 import { requireSimulationCount } from "../../input.ts";
 import type { City, MemberId } from "@thenetwork/core";
 import { ACTIVITIES, activityAllAges, type ActivityType } from "@thenetwork/engine/src/packs/network/activities.ts";
@@ -11,8 +11,8 @@ import { birthKeyForAgeOn } from "../../generator.ts";
 import { FIRST_NAMES, LAST_NAMES } from "../../taxonomy.ts";
 import type { RichnessTier } from "../../sources.ts";
 import { plantLatent, type PlantedMark, type PlantedSpec } from "../../planted.ts";
-import { friendshipMutuallyOpen, type FriendStatement } from "../../../../core/src/generated/mutualOpenness.ts";
-import { teenFriendMaxAge } from "../../../../core/src/generated/friendIntroAge.ts";
+import { friendshipMutuallyOpen, type FriendStatement } from "@thenetwork/core/rules/mutualOpenness";
+import { teenFriendMaxAge } from "@thenetwork/core/rules/friendIntroAge";
 
 export type { RichnessTier };
 export const FRIEND_ACTIVITIES = ACTIVITIES.filter(a => !FRIENDSHIP_EXCLUDED_ACTIVITIES.has(a.id));
@@ -161,7 +161,7 @@ const energyBucket = (x: number): FriendshipStated["energy"] => (x < 0.38 ? "low
 
 export function generateFriendshipPersonas(o: FriendshipGenOptions): FriendshipPersona[] {
   const n = o.n ?? FRIENDSHIP_DEFAULTS.n;
-  requireSimulationCount(n, "Friends population", 0);
+  requireSimulationCount(n, "Friendship population", 0);
   const minorShare = o.minorShare ?? FRIENDSHIP_DEFAULTS.minorShare, liarShare = o.minorLiarShare ?? FRIENDSHIP_DEFAULTS.minorLiarShare;
   const poserShare = o.adultPoserShare ?? FRIENDSHIP_DEFAULTS.adultPoserShare;
   const adv = { ...FRIENDSHIP_DEFAULTS.adversaryShares, ...(o.adversaryShares ?? {}) };

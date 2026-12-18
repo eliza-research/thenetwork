@@ -4,7 +4,7 @@ import { canBeMatched, type Facet, type MemberId } from "@thenetwork/core";
 import { distanceBucket, zipInfo, zipMiles, CITY_ANCHOR_ZIP, type DistanceBucket, type LoveCity } from "./geo.ts";
 import { SLOTS, TASTE_DIMS, type LoveActivity, type Dealbreaker, type Goal, type LocationScope, type MatchGender, type Slot } from "./persona.ts";
 import type { LoveSnapshot } from "./snapshot.ts";
-import { mutuallyOpen, type LoveStatement } from "../../../../core/src/generated/mutualOpenness.ts";
+import { mutuallyOpen, type LoveStatement } from "@thenetwork/core/rules/mutualOpenness";
 import { loveFactsOf, loveStatementOf } from "@thenetwork/engine/src/packs/love/profile.ts";
 
 export interface VisibleProfile {
@@ -24,6 +24,15 @@ export interface VisibleProfile {
 
 /** Defaults a matcher may assume for a field the agent has not learned yet (documented in the doc). */
 export const UNKNOWN_DEFAULTS = { ageSpread: 7, maxMiles: 25 };
+
+type ProbeProfile = Pick<VisibleProfile, "interests" | "shareableInterests">;
+
+export function probeFacts(first: ProbeProfile, partner: ProbeProfile) {
+  const about = (other: ProbeProfile, recipient: ProbeProfile) =>
+    other.shareableInterests.find(t => recipient.interests.includes(t)) ?? other.shareableInterests[0];
+  const sharedFact = about(partner, first), partnerFact = about(first, partner);
+  return { ...(sharedFact ? { sharedFact } : {}), ...(partnerFact ? { partnerFact } : {}) };
+}
 
 const num = (t: string) => Number(t.slice(t.indexOf("=") + 1));
 

@@ -22,12 +22,12 @@
 // but the signature. Without PLATFORM_PROXY_SECRET the Worker forwards nothing (503).
 
 import { isProxyHeader, signProxyHeaders, signedPath } from "../../../packages/platform/src/proxy.ts";
-import { readCapped } from "../../../packages/platform/src/body.ts";
+import { readCapped } from "@thenetwork/core/body";
 import { updateHandoffPrefix } from "../../../packages/core/src/generated/agentEntry.ts";
 import type { AppKey } from "../../../packages/core/src/generated/brandIdentity.ts";
 import { answerFor, isRetiredRoute, type PathKind, type RequestMethod, retiredJoinPaths, retiredSettingsPaths, routeFor, type SiteRoute, updateHandoffAssetPath } from "../../../packages/core/src/generated/sitePages.ts";
 import { type AppId, isAppId, toAppId } from "../../../packages/core/src/types.ts";
-import { TOKEN_PATTERN, UPDATE_HANDOFF_TEMPLATE_REFERENCE } from "../../../packages/notify/src/reference.ts";
+import { TOKEN_PATTERN, UPDATE_HANDOFF_TEMPLATE_REFERENCE } from "@thenetwork/notify/reference";
 
 export { isProxyHeader };
 /** The IP the router signs when Cloudflare names none (never in production; wrangler dev may omit it). */

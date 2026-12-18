@@ -5,14 +5,8 @@
 //   pnpm run db:migrate                  # the local dev database (starts the dev cluster)
 //   pnpm run db:migrate -- --url <url>   # another database (local hosts only, as seed.ts)
 //
-// Order:
-//   0001 packages/db/schema.sql       (baseline, repeatable)
-//   0002 packages/network/db/network-state.sql    (baseline, repeatable; PgStore.migrate() also runs it)
-//   0003+ packages/db/migrations/NNNN_name.sql (each runs once)
-//   9001 packages/mcp/db/oauth.sql                 (the MCP OAuth schema; repeatable, last)
-// A repeatable baseline runs again when its text changes: both files only create what is missing,
-// so they keep working for the code and tests that apply them directly. New changes go in a new
-// numbered file in migrations/, never in a baseline.
+// migrations() lists all baselines and service schemas in execution order.
+// Add each schema change in a new numbered migration. Applied migrations keep their original IDs.
 import { fileAt } from "../core/src/runtime/files.ts";
 import { createHash } from "node:crypto";
 import { readdirSync } from "node:fs";

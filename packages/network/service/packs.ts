@@ -1,5 +1,5 @@
-// The engine pack of each app, wired into its ConsentNetwork (AGENTS.md founder decision 5; the pack
-// results: docs/results/2026-10-08-love-pack.md section 9, -career-pack.md, -friendship-pack.md).
+// The engine pack of each app, wired into its ConsentNetwork (archived 2026-10-08 pack reports
+// for love (section 9), career and friendship).
 //   ntwrk    networkPack (the engine default): nothing changes.
 //   love     makeLovePack({ verification: { required: false } }) (founder decision 9) with LOVE_ENGINE_CONFIG on nyc, and the
 //            love hooks below: verified adults only, the engine's onboarding loop (extract, tags, read-back,
@@ -41,7 +41,7 @@ import { isGigSeatId } from "@thenetwork/engine/src/packs/career/seats.ts";
 import { stripCareerTag } from "@thenetwork/engine/src/packs/career/schema.ts";
 import { findCityNeighborhood, km, NEIGHBORHOOD, VENUES } from "../src/geo.ts";
 import { nextAt, tzForCity } from "../src/outreach.ts";
-import type { AppId } from "../../platform/src/apps.ts";
+import type { AppId } from "@thenetwork/platform/apps";
 
 /** What one app's network gets: its pack, the engine config the pack was tuned with, plans config and hooks. */
 export interface AppWiring {

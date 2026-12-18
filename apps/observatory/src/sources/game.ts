@@ -1,18 +1,19 @@
-import { staffSearchHitVisible } from "../../../../packages/core/src/generated/staffSearch.ts";
-import { gameResetControlsAllowed } from "../../../../packages/core/src/generated/gameReset.ts";
+import { staffSearchHitVisible } from "@thenetwork/core/rules/staffSearch";
+import { gameResetControlsAllowed } from "@thenetwork/core/rules/gameReset";
 import { setTimeout as waitForMs } from "node:timers/promises";
 // Game mode: a live simulated world (packages/sim) with engine-v1, made steppable and playable.
 // The player can play the Network (propose intros), play a member (take over a persona), play the
 // reviewer (approve or reject what the Network composed, PRD 32.8) or play god (scenario actions).
 // Everything flows through the same Network pipeline and is scored against the oracle's hidden
 // ground truth; the judge scorer checks the run records for invariants, leaks and minor contacts.
-import { fileAt } from "../../../../packages/core/src/runtime/files.ts";
+import { fileAt } from "@thenetwork/core/runtime/files";
 import {
-  ALL_SEED_VENUES, BufferedTrajectoryWriter, CITIES, CITY_IDS, DAY, DEFAULT_MODEL, getCity, HOUR, isDevLoopbackAllowed, listCities, LLMBudget, localParts, MemoryTrajectoryBlobStore, MemoryTrajectoryKeyRing,
-  MemoryTrajectoryManifestStore, MIN_MEMBER_AGE, MINUTE, OpenAILLM, resolveDevLoopbackUrl, Rng, seedVenuesForCity, timeZoneOf,
+  ALL_SEED_VENUES, CITIES, CITY_IDS, DAY, DEFAULT_MODEL, getCity, HOUR, isDevLoopbackAllowed, listCities, LLMBudget, localParts,
+  MIN_MEMBER_AGE, MINUTE, OpenAILLM, resolveDevLoopbackUrl, Rng, seedVenuesForCity, timeZoneOf,
   type AnalyticsFilter, type City, type CohortMatrix, type FunnelEvent, type FunnelResult, type MemberId, type OutreachHeatmap, type OutreachTelemetryRecord,
   type Proposal, type ScoreComponents, type SliceQuery, type SliceResult, type TrajectoryQuery, type TrajectorySpan,
 } from "@thenetwork/core";
+import { BufferedTrajectoryWriter, MemoryTrajectoryBlobStore, MemoryTrajectoryKeyRing, MemoryTrajectoryManifestStore } from "@thenetwork/core/trajectory";
 import type { RunRecord } from "@thenetwork/core";
 import {
   computeMetrics, DEFAULT_START, DualResponseEngine, generatePersonas, PolicyPersonaAgent, startEmulatorProcess, StubNetwork, UNIFIED_SCENARIO_MAP, UnifiedSimCoordinator, World,
@@ -28,11 +29,11 @@ import { DATA_DIR, readJsonl, type EdgeRecord, type HiddenTruthRecord, type Memb
 import { CapturingEngine, summarizeRun } from "../engineCapture.ts";
 import { ConsentNetwork, holdEveryItem, OUTREACH, reviewStateOf, simulatedReviewJudge, type ReviewOptions } from "@thenetwork/network";
 import { APP_TO_DOMAIN, appBanner, APPS, DEFAULT_APP, inferDomain, slaHours, type AppId, type DomainId } from "../apps.ts";
-import { friendFactory, SCENARIOS, ScriptedJoinAgent } from "@thenetwork/network/harness";
+import { friendFactory, SCENARIOS, ScriptedJoinAgent } from "@thenetwork/sim/harness";
 import { describe, eventOf, onTimeline, requestLabel, toMs } from "../events.ts";
 import { memberFacets } from "../appProfile.ts";
-import { welcomeMissionRecentAttendee } from "../../../../packages/core/src/generated/simulatedWelcomeMission.ts";
-import { safetyHoldKillTripped } from "../../../../packages/core/src/generated/automatedReview.ts";
+import { welcomeMissionRecentAttendee } from "@thenetwork/core/rules/simulatedWelcomeMission";
+import { safetyHoldKillTripped } from "@thenetwork/core/rules/automatedReview";
 import { classifyReviewHoldCategory } from "../../../../packages/network/service/review-judge.ts";
 import { ALERT_WINDOW, growthStats, healthAlerts, hours, safetyInfo, scorecard } from "../health.ts";
 import { Projector } from "../projector.ts";
@@ -62,7 +63,7 @@ export interface GameOptions {
   /** The Network under test: "consent" (packages/network, default) or the old "stub". */
   network?: "consent" | "stub";
   city?: City | "all";
-  /** NYC scenario id (@thenetwork/network/harness SCENARIOS) to play as a level. */
+  /** NYC scenario id (@thenetwork/sim/harness SCENARIOS) to play as a level. */
   scenario?: string | null;
   /** 0 (default) = the 500-member synthetic dataset v1; N > 0 = a generated world of N personas. */
   personas?: number;

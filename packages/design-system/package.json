@@ -19,5 +19,8 @@
   },
   "dependencies": {
     "tailwindcss": "catalog:"
+  },
+  "devDependencies": {
+    "@thenetwork/core": "workspace:*"
   }
 }

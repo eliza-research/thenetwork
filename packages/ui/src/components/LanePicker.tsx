@@ -1,7 +1,7 @@
 // spec/memberDomains.md, "Enable domains safely by brand and age"
 import { type ComponentProps, useId } from "react";
-import type { AppKey } from "../../../core/src/generated/brandIdentity.ts";
-import { type Brand as MemberDomainBrand, type Domain as MemberDomain, brandDefaultDomains, domainAllowedForAge } from "../../../core/src/generated/memberDomains.ts";
+import type { AppKey } from "@thenetwork/core/rules/brandIdentity";
+import { type Brand as MemberDomainBrand, type Domain as MemberDomain, brandDefaultDomains, domainAllowedForAge } from "@thenetwork/core/rules/memberDomains";
 import { DOMAIN_IDS, type DomainId } from "../../../core/src/types.ts";
 import { cn, focusRing } from "../lib/cn.ts";
 

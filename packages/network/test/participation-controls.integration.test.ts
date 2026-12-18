@@ -5,7 +5,7 @@ import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { BlooioAdapter, DryRunAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import { Mini, type Spec } from "./mini.ts";
@@ -69,7 +69,7 @@ test.skipIf(!pgAvailable)("signed participation controls commit with the reply a
     expect(await (await say("friendship", "Turn off event suggestions")).json()).toMatchObject({ reason: "participation_controls", replies: ["Event suggestions are off for this app."] });
     const person = (await service!.accounts.personFor(phone))!;
     expect(await service!.submitProfile(person.id, "friendship", phone, "Turn on hobby suggestions")).toBe("accepted");
-    expect(await (await say("friendship", "Turn on dating suggestions")).json()).toMatchObject({ replies: ["Dating suggestions are unavailable for this membership."] });
+    expect(await (await say("friendship", "Turn on dating suggestions")).json()).toMatchObject({ reason: "participation_controls", replies: ["Love suggestions are unavailable for this membership."] });
     expect((await member("friendship")).prefs).toMatchObject({ categoriesOptIn: ["social"], quietHours: [22, 8], romanceOptIn: false });
     expect((await member("career")).prefs).toEqual(peersBefore);
 

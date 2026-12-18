@@ -27,6 +27,7 @@ export const UNDER_MIN_AGE_DECLINE =
   "Thanks for your interest in The Network. You need to be at least 13 to join, so we can't sign you up right now. We'd love to hear from you when you're older.";
 
 const ageAndSpeaker = "\\s+and(?:\\s+also)?\\s+(?:i(?:'m|\\s+am)?|im|we|my)\\b";
+export const SPANISH_AGE_END = String.raw`(?!\s+(?:de\s+(?:experiencia|antig[uü]edad|servicio|trabajo|pr[aá]ctica|estudios?|carrera|residencia|relaci[oó]n|matrimonio|trayectoria|uso)|trabajando|estudiando|viviendo|programando|practicando|casad[oa]s?)\b)`;
 export const AGE_AND_CLAUSE = `(?=${ageAndSpeaker})`;
 export const AGE_STATED_BIRTHDAY = "\\bi (?:just )?turned\\s+";
 const AGE_HALF = "(?:\\s+and\\s+(?:a|one)\\s+half\\b|\\.5(?!\\d)|\\s+1/2\\b)";
@@ -258,9 +259,16 @@ function ownsRelayEstimate(text: string, start: number, end: number): boolean {
   return !!closed && closed.mark === text[last] && quoteDelimiter(text, last, true);
 }
 
+// Keep birthday qualifiers attached before textVariants can turn “y.o.” into “yo.”.
+export function relayAgeVariants(normalized: string, variants?: string[]): string[] {
+  const lower = normalized.toLowerCase();
+  const ageText = normalizeAgeInitialism(lower);
+  return variants && ageText === lower ? variants : textVariants(ageText);
+}
+
 function relayAgeReadings(text: string): string[] {
   const readings = new Set<string>();
-  for (const variant of textVariants(text)) {
+  for (const variant of relayAgeVariants(text)) {
     const folded = asciiDigits(variant);
     readings.add(folded);
     readings.add(folded.replace(/\b\d(?:[ \t]\d)+\b/g, spaced => spaced.replace(/[ \t]/g, "")));

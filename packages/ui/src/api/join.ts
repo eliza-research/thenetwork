@@ -1,5 +1,5 @@
 // spec/browserJoin.md, "Join in the browser"
-import type { AuthLookup, BlockReason, JoinOutcome, SessionResult, StartResult, VerifyResult } from "../../../core/src/generated/browserJoin.ts";
+import type { AuthLookup, BlockReason, JoinOutcome, SessionResult, StartResult, VerifyResult } from "@thenetwork/core/rules/browserJoin";
 import { type DomainId, toAppId } from "../../../core/src/types.ts";
 import { type ApiError, call, recordField } from "./client.ts";
 

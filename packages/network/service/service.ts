@@ -1,50 +1,50 @@
 import { publicAppId } from "../../core/src/types.ts";
-import { PROFILE_REVIEW_WITHDRAWAL_PATH, parseProfileReviewWithdrawalProof } from "../../core/src/svc/profile-review-withdrawal.ts";
+import { PROFILE_REVIEW_WITHDRAWAL_PATH, parseProfileReviewWithdrawalProof } from "@thenetwork/core/svc/profile-review-withdrawal";
 import { profileSuggestionWithdrawalEndpoint } from "./profile-suggestion-withdrawal-endpoint.ts";
 import type { SuggestionWithdrawalOwnerResolver } from "./profile-review-factory.ts";
-import { PROFILE_REVIEW_DISCONNECT_PATH, parseProfileReviewDisconnectProof } from "../../core/src/svc/profile-review-disconnect.ts";
+import { PROFILE_REVIEW_DISCONNECT_PATH, parseProfileReviewDisconnectProof } from "@thenetwork/core/svc/profile-review-disconnect";
 import { profileSuggestionDisconnectEndpoint, type SuggestionRevokedOwnerResolver } from "./profile-suggestion-disconnect-endpoint.ts";
 import { createHash, createHmac, createSecretKey, hkdfSync, randomUUID, timingSafeEqual } from "node:crypto";
-import { SQL } from "../../core/src/runtime/postgres.ts";
-import { signCalendarToken, verifyCalendarToken } from "../../core/src/runtime/calendar-token.ts";
+import { SQL } from "@thenetwork/core/runtime/postgres";
+import { signCalendarToken, verifyCalendarToken } from "@thenetwork/core/runtime/calendar-token";
 import { isDeepStrictEqual } from "node:util";
 import {
   APP_TO_DOMAIN, buildMeetupIcs, buildMemberExpectationScript, buildPostEventExternalInviteMessage, buildQualityGatedNetworkInviteScript, canonicalizeTagInput, checkChildcareOrRideshareBoundary, checkExternalEventT24Quorum, DAY, DEFAULT_MATCHMAKER_REGISTRY, DEFAULT_MODEL, dispatchLumaCancelEvent, dispatchLumaCreateEvent, dispatchLumaUpdateGuestStatus, dispatchMeetupCancelEvent, dispatchMeetupCreateEvent, dispatchMeetupPollRsvps, DOMAIN_LABELS, DOMAIN_TO_APP, evaluateOpportunityRoute, EXTERNAL_PROSPECT_QUALITY_FLOOR, externalDefaultMinInNetwork, formatAnchorOrQuorumCancel, frontierJudgeLLM, getCity, getCityIds, HOUR, isCareerDomain, isCity, isLoveDomain, isDevLoopbackUrl, isFriendshipDomain, isFrontierProvider, isFrontierReviewModel, isLoopbackHostname, isMinor, isTagAllowedInContext, judgeLLM, judgeModelOf, LAUNCH_CITIES, LeakGuard, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, privacyScopeForTag, providerKeyPresent, RealClock, recommenderLLM, scoreExternalProspect, TAG_BY_ID, timeZoneOf, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
   type City, type CityId, type Clock, type DomainId, type ExchangeSubCategory, type ExternalEventDraft, type ExternalEventSource, type ExternalProspectMemberCriteria, type ExternalProspectPlatform, type ExternalProspectRecord, type ExternalRecDomain, type ExternalRecKind, type ExternalSourcingState, type Intent, type LLM, type MemberGender, type MemberId, type MemberWorkModes, type PersonaHealthStatus, type StructuredTagRecord, type TagLaneContext, type VenueCategory, type VenuePriceTier, type VenueRecord, type VenueStatus,
 } from "@thenetwork/core";
-import type { BufferedTrajectoryWriter } from "../../core/src/trajectory/index.ts";
+import type { BufferedTrajectoryWriter } from "@thenetwork/core/trajectory";
 import { isProtectedCulturalFacet, maxActiveTagsPerMember, TAG_FACET_TO_SPEC } from "../../core/src/tags/ontology.ts";
 import { modelReviewJudge, REVIEW_JUDGE_REVIEWER, type ReviewJudge } from "../../engine/src/reviewJudge.ts";
 import { engineJudgeLimitsFromEnv, llmUsageForDay, ReviewJudgeWorker, reviewJudgeLimitsFromEnv } from "./review-judge.ts";
 import { isValidWorkVideoLink, pendingReportReplyNames, storedInviterCurrent, type ActionResult, type AgentStandingResult, type NetworkOptions, type NetworkState, type PendingReportChoice, type ReviewDecision, type ReviewOptions, type StandingView } from "../src/network.ts";
 import { brandOf, copy as ntwrkCopy, copyFor, ELIZA_NOTICE, type Copy } from "../src/copy.ts";
-import { personDailyCap } from "../../core/src/generated/outreachPolicy.ts";
-import { personMinorSignalEndsEverywhere, sharedReportRoute } from "../../core/src/generated/safetyCase.ts";
-import { inboundMayCommand } from "../../core/src/generated/postingPolicy.ts";
-import { inboundBody } from "../../core/src/generated/mcpProfileSubmission.ts";
+import { personDailyCap } from "@thenetwork/core/rules/outreachPolicy";
+import { personMinorSignalEndsEverywhere, sharedReportRoute } from "@thenetwork/core/rules/safetyCase";
+import { inboundMayCommand } from "@thenetwork/core/rules/postingPolicy";
+import { inboundBody } from "@thenetwork/core/rules/mcpProfileSubmission";
 import {
   carryTrustHoldOnAppLeave, durableStaffHoldLiftAllowed, durableStaffHoldScope, initial as initialStaffSafety, staffAgeAppCleared, staffAgeClearSummary, staffAgeMayReviewReports,
   staffMinorReportDismissible, staffSafetyActionReach, staffSafetyAuditScope, staffSafetyMembershipLive, staffSafetyReportFor, staffSafetySelectsTarget,
   step as stepStaffSafety,
-} from "../../core/src/generated/staffSafetyService.ts";
+} from "@thenetwork/core/rules/staffSafetyService";
 import { checkStaffHoldProjection, currentStaffHold, liftStaffHold, recordCarriedTrustHold, recordStaffHold, StaffHoldStateChanged } from "./staff-safety-holds.ts";
 import { readLumaGuest } from "./luma-guest.ts";
 import { parseLumaRsvpCommand, reviewLumaRsvp } from "./luma-rsvp-review.ts";
 import { archivedReportSubject, carryReportRestrictions, dismissReportRestriction, holdFromArchivedReport } from "./report-safety-carryover.ts";
-import { inboxKeepMs, platformKeepMs, stopHintWindowMs } from "../../core/src/generated/platformRetention.ts";
-import { refusedCommandPasses, standingIntentReplayAllowed } from "../../core/src/generated/standingIntentManagement.ts";
-import { canSaveCofounderIntent, cofounderIntentBlocksNew } from "../../core/src/generated/cofounderIntent.ts";
+import { inboxKeepMs, platformKeepMs, stopHintWindowMs } from "@thenetwork/core/rules/platformRetention";
+import { refusedCommandPasses, standingIntentReplayAllowed } from "@thenetwork/core/rules/standingIntentManagement";
+import { canSaveCofounderIntent, cofounderIntentBlocksNew } from "@thenetwork/core/rules/cofounderIntent";
 import { standingIntentPhaseAt } from "../../core/src/standing-intent.ts";
-import { homeHelpOfferChangeAllowed } from "../../core/src/generated/boundedHelp.ts";
-import { projectInvitationWelcome, projectRemoteInvitationNotice } from "../../core/src/generated/invitationJoinProjection.ts";
-import { forgetEndsAppAccess, profileAgeCounts, publicSignupUsesBrowser } from "../../core/src/generated/siteEnrollment.ts";
+import { homeHelpOfferChangeAllowed } from "@thenetwork/core/rules/boundedHelp";
+import { projectInvitationWelcome, projectRemoteInvitationNotice } from "@thenetwork/core/rules/invitationJoinProjection";
+import { forgetEndsAppAccess, profileAgeCounts, publicSignupUsesBrowser } from "@thenetwork/core/rules/siteEnrollment";
 import { ageAnswer, agesStated, allergyRetracted, birthChoiceAnswer, birthDateIn, classify, extractRedLineTags, isBirthChoiceReply, type UnclearBirthDate, unclearBirthDateAnswer } from "../src/classify.ts";
 import * as BirthDay from "../../core/src/birth-date.ts";
 import { standingIntentCommand } from "../src/standing-intents.ts";
 import { cancelTravelPresence, saveTravelPresence, travelCancellationCommand, travelOwner, travelPresenceCommand } from "./travel-presence.ts";
-import { soloReplyReplayAllowed } from "../../core/src/generated/soloConcierge.ts";
+import { soloReplyReplayAllowed } from "@thenetwork/core/rules/soloConcierge";
 import { readSoloConciergePlan, soloConciergeReply, soloConciergeRequest, soloVenueFallbacks } from "./solo-concierge.ts";
-import { purgeExpiredVenueCache } from "../../platform/src/venue-store.ts";
+import { purgeExpiredVenueCache } from "@thenetwork/platform/venue-store";
 import { applyCareerGigSearchCommand, namesCareerGigSearch, careerGigSearchCommand, careerGigSearchReplyCurrent, purgeCareerGigDrafts } from "./career-gig-search.ts";
 import { canonicalExchangeRef, defaultExchangeTtlMs, EXCHANGE_REF_RE, parseExchangeCommand, resolveMemberExchangeTarget } from "../src/exchange.ts";
 import { createExchangeItem, enqueueIsoWakeupRechecks, exchangeMemberSafetyProblem, findIsoWakeupCandidates, getExchangeItemByRef, handleExchangeStaff, listActiveExchangeItemsForCity, listMemberExchangeItems, publishExchangeDraft, purgeExpiredExchangeItems, renewExchangeItem, resolveMemberQualityBand, updateExchangeItemStatus, writeExchangeStaffAudit } from "./exchange-store.ts";
@@ -75,41 +75,40 @@ import {
   type WorkEmailTransport,
   type WorkEmailWebhookEvent,
 } from "./work-comms.ts";
-import type { ExternalFeedbackInput, PublicUpdate, SubmitProfileExtras } from "../../mcp/src/hooks.ts";
+import type { ExternalFeedbackInput, PublicUpdate, SubmitProfileExtras } from "@thenetwork/mcp/hooks";
 import { NetworkRuntime, type RuntimeHost, type StagedMemberInvitation } from "./runtime.ts";
 import { inviteReviewCommand, isMemberInvitationLink, memberInvitationLink, type InviteRelationship, type MemberInviteEvidence, type MemberInviteRequest } from "../src/invitation.ts";
 import { automatedFacetPredicate, birthColumns, birthFieldsOf, effectiveAgeOf, effectiveParticipation, type AgeRow } from "./snapshot.ts";
 import { storedTeenStatus, type StoredTeenStatus } from "./teen-roster.ts";
-import { teenIntroSwitchAllowed } from "../../core/src/generated/teenIntroSwitch.ts";
-import { teenFriendApp } from "../../core/src/generated/matchLane.ts";
+import { teenIntroSwitchAllowed } from "@thenetwork/core/rules/teenIntroSwitch";
+import { teenFriendApp } from "@thenetwork/core/rules/matchLane";
 import { ProfileSuggestions, type SuggestionAuthorization } from "./profile-suggestions.ts";
 import { profileReviewFromEnv } from "./profile-review-factory.ts";
 import { profileReadRequest, savedProfileText } from "./profile-read.ts";
-import { step as stepProfileRead } from "../../core/src/generated/savedProfileRead.ts";
-import { profileFactEditMayRead, profileFactEditMayReplay } from "../../core/src/generated/profileFactEdit.ts";
+import { step as stepProfileRead } from "@thenetwork/core/rules/savedProfileRead";
+import { profileFactEditMayRead, profileFactEditMayReplay } from "@thenetwork/core/rules/profileFactEdit";
 import { memberCommandOwner } from "./member-command.ts";
-import { ledgerOptedOut } from "./consent-ledger-read.ts";
 import { participationCommand, saveParticipationControl } from "./participation-controls.ts";
 import { agentSignalsOpenCase, handleAgentSignalReview, parseAgentSignals, recordAgentSignals } from "./agent-signals.ts";
 import { turnWatchMetrics } from "./turn-watch.ts";
 import { MEMBER_FACT_PAGE_SIZE, memberFactCommand, memberFactEditPrompt, memberFactListText, memberFactReply, type MemberFactCommand } from "./member-fact-command.ts";
 import { ProfileFactEdits } from "./profile-fact-edits.ts";
-import { receiptAccepted } from "../../core/src/generated/turnReceipt.ts";
-import { collectedReplyMayLeave, directReplyCollectable, openReplayAnswer, storedReplyAdmitted } from "../../core/src/generated/signedInbox.ts";
-import { openTurnAnswer, unavailableReplySent } from "../../core/src/generated/sharedContext.ts";
+import { receiptAccepted } from "@thenetwork/core/rules/turnReceipt";
+import { collectedReplyMayLeave, directReplyCollectable, openReplayAnswer, storedReplyAdmitted } from "@thenetwork/core/rules/signedInbox";
+import { openTurnAnswer, unavailableReplySent } from "@thenetwork/core/rules/sharedContext";
 import { recordSignedTurnReceipt } from "../../core/src/vibe/turnReceiptShell.js";
 import {
   bindTextJoinMember, checkExplicitRoute, checkFallbackRoute, firstContactMayCheckAge, firstContactNoticeAllowed, initial as textJoinInitial, initialRoute,
   namedOtherApp, networkEnrollmentAllowed, openRouteOpportunityStates, otherAppAllowed, otherAppEnrollment, pendingMatchesApp, preparedCareerTextNamesApp, shouldReadLookingFor,
   sendAgeDecline, shouldReadPendingAnswer, step as stepTextJoin, textJoinKeepsMemberId, birthdayRecorded, joinBirthDateKept, joinTypedAgeKept, type JoinMembership, type MinorNotice,
-} from "../../core/src/generated/textEnrollment.ts";
-import { checkLineAge, checkLineBan, checkLineInviteDecline, checkLineNumberHold, initial as lineGateStart, leaveReply, lineHeldNumberGetsHelp, lineNumberHoldReadNeeded, readLineCommand, safetyAnswerClaims, safetyAppReadNeeded, safetyClaimLeads, safetyCommandClaims, safetyRouteReadNeeded, type LineCommand } from "../../core/src/generated/lineRouting.ts";
-import { inboundReleasesHeldTexts } from "../../core/src/generated/outboundAdmission.ts";
+} from "@thenetwork/core/rules/textEnrollment";
+import { checkLineAge, checkLineBan, checkLineInviteDecline, checkLineNumberHold, initial as lineGateStart, leaveReply, lineHeldNumberGetsHelp, lineNumberHoldReadNeeded, readLineCommand, safetyAnswerClaims, safetyAppReadNeeded, safetyClaimLeads, safetyCommandClaims, safetyRouteReadNeeded, type LineCommand } from "@thenetwork/core/rules/lineRouting";
+import { inboundReleasesHeldTexts } from "@thenetwork/core/rules/outboundAdmission";
 import { Inbox, type CollectedReply, type AtomicReplyReason } from "./inbox.ts";
 import { staffDecideInvitationReview, staffInvitationReviewQueue } from "./invitation-review.ts";
 import { auditSeedInvitationBatch, seedInvitationBatch } from "./seed-invitation-route.ts";
 import { ExpectedMemberInvitations } from "./expected-invitation-store.ts";
-import { memberInviteHeldLinkMayRelease } from "../../core/src/generated/memberInvitation.ts";
+import { memberInviteHeldLinkMayRelease } from "@thenetwork/core/rules/memberInvitation";
 import { memberInviteDeliveryCommand, memberInviteDeliveryPrompt, memberInviteDeliveryPromptCode, memberInviteDeliveryReply, type MemberInviteDeliveryCommand } from "./member-invite-delivery-command.ts";
 import { calendarInviteRequest, calendarReplyCurrent, issueCalendarInvite, requestedCalendarFile } from "./calendar-invite.ts";
 import { queueReviewedGatheringInvitations } from "./monthly-gathering-delivery.ts";
@@ -121,8 +120,8 @@ import { eligibleGatheringInvitees, readGatheringInvitees } from "./monthly-gath
 import { handleMonthlyGatherings } from "./monthly-gatherings.ts";
 import { gatheringRsvpCommand, gatheringRsvpReplyCurrent, gatheringRsvpRoster, rankGatheringInvitees, saveGatheringRsvp } from "./monthly-gathering-rsvp.ts";
 import { calendarPreferenceCommand } from "../../core/src/calendar-free-busy.ts";
-import { calendarOwnerPath } from "../../core/src/generated/calendarFreeBusy.ts";
-import type { CalendarOwnerRequest, CalendarSchedulingOwner } from "../../core/src/svc/calendar-scheduling.ts";
+import { calendarOwnerPath } from "@thenetwork/core/rules/calendarFreeBusy";
+import type { CalendarOwnerRequest, CalendarSchedulingOwner } from "@thenetwork/core/svc/calendar-scheduling";
 import { calendarSchedulingBridgeFromEnv, type CalendarSchedulingBridge } from "./calendar-scheduling.ts";
 import { BOUNDED_HOME_HELP_CLARIFICATION, boundedHomeHelpCommand, boundedHomeHelpDraft, type BoundedHomeHelpCommand } from "./bounded-home-help-intake.ts";
 import { boundedHomeHelpSenderCurrent, createBoundedHomeHelpAuthority } from "./bounded-home-help-authority.ts";
@@ -136,10 +135,10 @@ import { BoundedHomeHelp } from "../src/bounded-help.ts";
 import { BoundedHomeHelpConsent, type HomeHelpConsentKey } from "../src/bounded-home-help-consent.ts";
 import { BoundedHomeHelpVenue } from "../src/bounded-home-help-venue.ts";
 import { networkRoutePolicy, routeEnvelopeAllowed, sameNetworkAuthority, type NetworkRoutePolicy } from "./route-authority.ts";
-import { TURN_PATH, TURN_RECEIPT_PATH, SET_STATE_PATH, SIGNALS_PATH, UPDATES_PATH, type SetStateRequest, type TurnReceiptRequest } from "../../core/src/svc/contract.ts";
-import { cloudJson, parseCloudJson, type TurnRequest, type TurnResponse } from "../../core/src/svc/cloud.ts";
-import { SVC_MIN_SECRET, svcVerify } from "../../core/src/svc/svc-auth.ts";
-import { readCapped, readCappedText } from "../../platform/src/body.ts";
+import { TURN_PATH, TURN_RECEIPT_PATH, SET_STATE_PATH, SIGNALS_PATH, UPDATES_PATH, type SetStateRequest, type TurnReceiptRequest } from "@thenetwork/core/svc/contract";
+import { cloudJson, parseCloudJson, type TurnRequest, type TurnResponse } from "@thenetwork/core/svc/cloud";
+import { SVC_MIN_SECRET, svcVerify } from "@thenetwork/core/svc/svc-auth";
+import { readCapped, readCappedText } from "@thenetwork/core/body";
 import { ADULT_AGE, canBeMatched, canJoin } from "../../core/src/policy.ts";
 import { CostLedger, costRatesFromEnv, dayOf, PgCostSink } from "./cost.ts";
 import { BlooioAdapter, collectedReplyGuard, originalBookingNoticeStale, type ChannelAdapter, type DirectKind, type Outbound } from "./channel.ts";
@@ -147,61 +146,60 @@ import { peerOpportunityContactRestricted } from "./peer-opportunity-admission.t
 import { parseRescheduleCommand, RESCHEDULE_QUEUE_PREFIX } from "../src/rescheduling.ts";
 import { tzForCity } from "../src/outreach.ts";
 import { interruptionFeedbackAnswer } from "../src/interruption-feedback.ts";
-import { APP_IDS, APPS, defaultDomainsForBrand, DOMAIN_ALIAS_PATTERNS, isAppId, keywordApp, lookingFor, parseDomainCommand, POWERED_BY, stagingSiteOrigins, type AppId, type AppInfo, type DomainCommand } from "../../platform/src/apps.ts";
+import { APP_IDS, APPS, DEFAULT_SLA_HOURS, defaultDomainsForBrand, DOMAIN_ALIAS_PATTERNS, isAppId, keywordApp, lookingFor, parseDomainCommand, POWERED_BY, splitNetworkId, stagingSiteOrigins, type AppId, type AppInfo, type DomainCommand } from "@thenetwork/platform/apps";
 import { isPostingCommand } from "../src/jobs.ts";
-import { Accounts, homeCityOf, joinProfileText, JoinReviewRequired, type AccountHooks, type EnrollmentReferral, type ExtraDomainProvisionContext, type HomeInput, type JoinAttributionContext, type JoinHookContext, type MemberHookContext, type TeenAgeFacts, type UpdateMemberDomainsResult, type Who } from "../../platform/src/accounts.ts";
+import { Accounts, homeCityOf, joinProfileText, JoinReviewRequired, type AccountHooks, type EnrollmentReferral, type ExtraDomainProvisionContext, type HomeInput, type JoinAttributionContext, type JoinHookContext, type MemberHookContext, type TeenAgeFacts, type UpdateMemberDomainsResult, type Who } from "@thenetwork/platform/accounts";
 import {
   consumeMemberInvitation, findApprovedMemberInvitationReview, findMemberInvitation, holdMemberInvitation, InvitationUnavailable,
   memberInvitationHash, memberInvitationReviewId, memberInvitationReviewStatus, newMemberInvitation, purgeExpiredMemberInvitationReviews,
   releaseMemberInvitationReview, storeMemberInvitation, type ReferralJoin,
-} from "../../platform/src/invite-links.ts";
-import { SeedInvitations } from "../../platform/src/seed-invitations.ts";
-import { canJoinApp, effectiveAgeAt, joinAgeCheck, lowestAge } from "../../platform/src/age.ts";
-import { detectKeyword as platformKeyword, keywordEvent, leaveTarget, type Keyword, resolveConsent, type ConsentEvent, type StopScope } from "../../platform/src/consent.ts";
-import { devShortcutsAllowed, isProduction, MIN_SECRET_LENGTH, platformEnv, type Env } from "../../platform/src/env.ts";
-import { keyedHash, maskPhone, normalizePhone, safeEqual } from "../../platform/src/phone.ts";
-import { PgPeopleStore } from "../../platform/src/pg-store.ts";
-import { ageOnDay, confirmedUnderage, textUseAllowedAtAge } from "../../core/src/generated/memberAge.ts";
-import type { Membership, PeopleStore, PendingText, Person, SignupBirth } from "../../platform/src/store.ts";
-import { createPublicApi, type HomeHelpVenueAnswer, type HomeHelpVenueRequest, type MemberParticipation, type PublicApi, type PublicApiOptions } from "../../platform/src/api.ts";
-import { otpProviderFromEnv } from "../../platform/src/otp.ts";
-import { turnstileFromEnv } from "../../platform/src/turnstile.ts";
-import type { PeerInfo } from "../../platform/src/api.ts";
-import { PHOTO_APPS, PgPhotoStore, PhotoService, photoStorageFromEnv, type PhotoRater, type PhotoRefusal, type PhotoStorage } from "../../platform/src/photos.ts";
-import { PhotoRelayService, PgPhotoRelayStore, type PhotoRelayItem } from "../../platform/src/photo-relay.ts";
-import { PhotoPages } from "../../platform/src/photo-pages.ts";
-import { photoScreenFromEnv, type PhotoScreen } from "../../platform/src/photo-screen.ts";
-import { PhotoUploadLinks } from "../../platform/src/photo-upload-link.ts";
+} from "@thenetwork/platform/invite-links";
+import { SeedInvitations } from "@thenetwork/platform/seed-invitations";
+import { canJoinApp, effectiveAgeAt, joinAgeCheck, lowestAge } from "@thenetwork/platform/age";
+import { detectKeyword as platformKeyword, keywordEvent, leaveTarget, type Keyword, resolveConsent, type ConsentEvent, type StopScope } from "@thenetwork/platform/consent";
+import { devShortcutsAllowed, isProduction, MIN_SECRET_LENGTH, platformEnv, type Env } from "@thenetwork/platform/env";
+import { keyedHash, maskPhone, normalizePhone, safeEqual } from "@thenetwork/platform/phone";
+import { ledgerOptedOut, PgPeopleStore } from "@thenetwork/platform/postgres";
+import { ageOnDay, confirmedUnderage, textUseAllowedAtAge } from "@thenetwork/core/rules/memberAge";
+import type { Membership, PeopleStore, PendingText, Person, SignupBirth } from "@thenetwork/platform/store";
+import { createPublicApi, type HomeHelpVenueAnswer, type HomeHelpVenueRequest, type MemberParticipation, type PublicApi, type PublicApiOptions } from "@thenetwork/platform/api";
+import { otpProviderFromEnv } from "@thenetwork/platform/otp";
+import { turnstileFromEnv } from "@thenetwork/platform/turnstile";
+import type { PeerInfo } from "@thenetwork/platform/api";
+import { PHOTO_APPS, PgPhotoStore, PhotoService, photoStorageFromEnv, type PhotoRater, type PhotoRefusal, type PhotoStorage } from "@thenetwork/platform/photos";
+import { PhotoRelayService, PgPhotoRelayStore, type PhotoRelayItem } from "@thenetwork/platform/photo-relay";
+import { PhotoPages } from "@thenetwork/platform/photo-pages";
+import { photoScreenFromEnv, type PhotoScreen } from "@thenetwork/platform/photo-screen";
+import { PhotoUploadLinks } from "@thenetwork/platform/photo-upload-link";
 import { APPEARANCE_PREFIX, appearanceFacet, type AppearanceScore, type RatingSubject } from "../../engine/src/packs/love/appearance.ts";
-import { memberExportFacetAllowed, memberExportGatheringsAllowed } from "../../core/src/generated/accountPrivacy.ts";
+import { memberExportFacetAllowed, memberExportGatheringsAllowed } from "@thenetwork/core/rules/accountPrivacy";
 import { fetchMediaCapped, PHOTO_APP, PhotoIntake, type PhotoIntakeDeps } from "./photoIntake.ts";
 import { phoneChangeLinkReply, phoneChangeLinkRequest } from "./phone-change-link.ts";
 import { sweepPhotos } from "./photoSweep.ts";
 import { PHOTO_RELAY_TEXT, PhotoRelayFlow, type PhotoRequestStatus } from "./photoRelayFlow.ts";
-import type { LeakContext, PhotoHoldingsView } from "../../mcp/src/hooks.ts";
-import { textPhotoLineAllowed } from "../../core/src/generated/photoPolicy.ts";
+import type { LeakContext, PhotoHoldingsView } from "@thenetwork/mcp/hooks";
+import { textPhotoLineAllowed } from "@thenetwork/core/rules/photoPolicy";
 import { biasAlerts, biasReport, type BiasMember, type StoredBiasReport } from "./bias.ts";
-import { weeklyBiasDue } from "../../core/src/generated/weeklyBias.ts";
-import { DEFAULT_SLA_HOURS } from "../../../apps/observatory/src/apps.ts";
-import { waitExceedsSla } from "../../core/src/generated/operationsTiming.ts";
+import { weeklyBiasDue } from "@thenetwork/core/rules/weeklyBias";
+import { waitExceedsSla } from "@thenetwork/core/rules/operationsTiming";
 import { applyBaseProfileGrants } from "./base-profile-share.ts";
-import { unshareRevokesGrant } from "../../core/src/generated/baseProfileShare.ts";
-import type { Ban } from "../../platform/src/store.ts";
-import { parseBlooioWebhook, SIGNATURE_HEADER, verifyBlooioSignature } from "../../blooio/src/blooio/webhook.ts";
-import { normalizeAddress } from "../../blooio/src/phone.ts";
-import { gatewayReceiptMoves, recipientWindowHasher, type QueueRow, type RecipientWindowKey } from "../../blooio/src/outbound-queue.ts";
-import { resolveTimeZone } from "../../blooio/src/quiet-hours.ts";
-import { dedupeKey, hasActiveLocalAgent, Notifier, parseSavedQuietHours, type Channel, type InboxItem, type NotifyStore, type OutboundSink, type Recipient, type Surface, type SurfacePrefs } from "../../notify/src/index.ts";
-import { PgNotifyStore } from "../../notify/src/pg-store.ts";
-import { type ConnectorUpdateOutcome, connectorUpdateMarkedSeen, connectorUpdateOutcome } from "../../core/src/generated/connectorTools.ts";
-import { passesOutputGate } from "../../mcp/src/leaks.ts";
-import { forgetUnboundPhoneConnectorData } from "../../mcp/src/pg-store.ts";
+import { unshareRevokesGrant } from "@thenetwork/core/rules/baseProfileShare";
+import type { Ban } from "@thenetwork/platform/store";
+import { parseBlooioWebhook, SIGNATURE_HEADER, verifyBlooioSignature } from "@thenetwork/blooio/webhook";
+import { normalizeAddress } from "@thenetwork/blooio/phone";
+import { gatewayReceiptMoves, recipientWindowHasher, type QueueRow, type RecipientWindowKey } from "@thenetwork/blooio/queue";
+import { resolveTimeZone } from "@thenetwork/blooio/quiet-hours";
+import { hasActiveLocalAgent, Notifier, parseSavedQuietHours, type Channel, type InboxItem, type NotifyStore, type OutboundSink, type Recipient, type Surface, type SurfacePrefs } from "@thenetwork/notify";
+import { PgNotifyStore } from "@thenetwork/notify/postgres";
+import { type ConnectorUpdateOutcome, connectorUpdateMarkedSeen, connectorUpdateOutcome } from "@thenetwork/core/rules/connectorTools";
+import { passesOutputGate } from "@thenetwork/core/model-output";
+import { forgetUnboundPhoneConnectorData } from "@thenetwork/mcp/postgres";
 import {
   appAllowsInboxItem, inboxOpportunityAllowsUpdate, mayShowThreadUpdate, networkTextCanProduceInboxItem,
   networkTextProjection, networkTextSummaryLimit, threadUpdatePageSize,
-} from "../../core/src/generated/notificationAcknowledgement.ts";
+} from "@thenetwork/core/rules/notificationAcknowledgement";
 import { threadUpdateBody, threadUpdateReceipt, threadUpdateReplyId, threadUpdateRequested, unpreviewedThreadUpdates } from "./thread-updates.ts";
-import { LEARNING_CONSENT_CONTEXT_PATH } from "../../core/src/svc/learning-consent-context.ts";
+import { LEARNING_CONSENT_CONTEXT_PATH } from "@thenetwork/core/svc/learning-consent-context";
 import { learningConsentContextEndpoint } from "./learning-consent-context-endpoint.ts";
 import { SUGGESTION_PATH, profileSuggestionEndpoint, type SuggestionIdentityResolver } from "./profile-suggestion-endpoint.ts";
 import { RELAY_PATH, relayClassifierFromEnv, relayEndpoint } from "./relay-endpoint.ts";
@@ -209,20 +207,20 @@ import { jobPostingRoutes } from "./postings.ts";
 import { applyCareerSearchCommand, namesCareerSearch, careerSearchCommand, careerSearchReplyCurrent, purgeCareerSearchDrafts } from "./career-candidate-search.ts";
 import type { RelayClassifierHook } from "../../engine/src/relay.ts";
 import { qualifiedJudge, readJudgeQualifications, type JudgeQualification } from "./review-qualified.ts";
-import type { ChannelEvent } from "../../blooio/src/types.ts";
+import type { ChannelEvent } from "@thenetwork/blooio/types";
 // The Observatory's staff auth (per-app role grants) and audit sink, so the console and the service agree.
-import { allowed, authenticate, globalRolesFor, hasEverywhere, parseGrant, PgAudit, rolesFor, staffUser, type AuditSink } from "../../../apps/observatory/src/staff.ts";
+import { allowed, authenticate, globalRolesFor, hasEverywhere, parseGrant, PgAudit, rolesFor, staffUser, type AuditSink } from "@thenetwork/platform/staff";
 import { serviceTokenGrants } from "./line-staff-boot.ts";
-import { serviceStaffStep } from "../../../apps/observatory/src/staffSteps.ts";
-import { staffStepActorAccepted, staffStepAdmitted, staffStepRoles, type StepActor } from "../../core/src/generated/staffPermissions.ts";
-import type { AuditEntry, RoleGrant, StaffRole, StaffUser } from "../../../apps/observatory/src/types.ts";
+import { serviceStaffStep } from "./staff-step.ts";
+import { staffStepActorAccepted, staffStepAdmitted, staffStepRoles, type StepActor } from "@thenetwork/core/rules/staffPermissions";
+import type { AuditEntry, RoleGrant, StaffRole, StaffUser } from "@thenetwork/platform/staff-types";
 import { PgMeetupStore, type ExternalEventStatus } from "./meetup-store.ts";
 import {
   CompositeVenueProvider,
   GooglePlacesProvider,
   YelpFusionProvider,
   type VenueExternalProvider,
-} from "../../platform/src/venue-provider.ts";
+} from "@thenetwork/platform/venue-provider";
 
 /** The homes a conversation can have; each belongs to exactly one network of an app (runtimeForHome). */
 export const CONVERSATION_CITIES: readonly City[] = LAUNCH_CITIES;
@@ -544,7 +542,7 @@ const joinSuffixKind = (segment: string, head: string, appWords: readonly string
  * only in a short answer: one name at most, and filler words ("Sam, 29", "Kim 16"). In a sentence
  * ("Sounds good, 7 works for me") it is not an age.
  */
-export function parseJoinText(text: string, appWords: readonly string[], nameOk: boolean, dayKey: number): { age?: number; birthDate?: number; unclearDate?: UnclearBirthDate; name?: string; homeCity?: CityId; invalidHome?: boolean } {
+export function parseJoinText(text: string, appWords: readonly string[], nameOk: boolean, dayKey: number): { age?: number; birthDate?: number; unclearDate?: UnclearBirthDate; ageConflict?: boolean; name?: string; homeCity?: CityId; invalidHome?: boolean } {
   const normalized = text.normalize("NFKC").trim();
   const baseFound = birthDateIn(normalized, dayKey);
   const twoDigit = baseFound.birthDate === undefined && !baseFound.unclear ? twoDigitBirthDateIn(baseFound.rest, dayKey) : undefined;
@@ -576,11 +574,13 @@ export function parseJoinText(text: string, appWords: readonly string[], nameOk:
   const typedKept = age !== undefined && (found.unclear ? !canJoin(age) : joinTypedAgeKept(found.birthAge !== undefined, age, found.birthAge ?? 0));
   const birthDate = birthKept ? found.birthDate : undefined;
   age = lowestAge(typedKept ? age : undefined, birthKept ? found.birthAge : undefined);
-  const unclear = askChoice && age === undefined ? { unclearDate: choice } : {};
-  if (!nameOk && age === undefined) return { ...unclear, ...(cities[0] ? { homeCity: cities[0] } : {}), ...(invalidHome ? { invalidHome: true } : {}) };
+  const clarification = age !== undefined ? {}
+    : askChoice ? { unclearDate: choice }
+    : typedAge !== undefined ? { ageConflict: true } : {};
+  if (!nameOk && age === undefined) return { ...clarification, ...(cities[0] ? { homeCity: cities[0] } : {}), ...(invalidHome ? { invalidHome: true } : {}) };
   const words = nameText.replace(/[^\p{L}' -]+/gu, " ").split(/\s+/).map(w => w.replace(/^-+|-+$/g, "")).filter(Boolean);
   const name = ageOnly === undefined ? words.find(w => isJoinNameToken(w, appWords)) : undefined;
-  return { ...(age !== undefined ? { age } : {}), ...(birthDate !== undefined ? { birthDate } : {}), ...unclear, ...(name ? { name: formatJoinName(name) } : {}), ...(cities[0] ? { homeCity: cities[0] } : {}), ...(invalidHome ? { invalidHome: true } : {}) };
+  return { ...(age !== undefined ? { age } : {}), ...(birthDate !== undefined ? { birthDate } : {}), ...clarification, ...(name ? { name: formatJoinName(name) } : {}), ...(cities[0] ? { homeCity: cities[0] } : {}), ...(invalidHome ? { invalidHome: true } : {}) };
 }
 
 function pendingJoinAnswer(text: string, appWords: readonly string[], dayKey: number, pending: PendingText | undefined): ReturnType<typeof parseJoinText> {
@@ -765,7 +765,12 @@ export class NetworkService implements RuntimeHost {
     const calendarSecret = this.env.NETWORK_CALENDAR_FREE_BUSY_SECRET;
     if (this.calendarScheduling && calendarSecret && [...this.tokens.keys(), ...(this.consoleToken ? [this.consoleToken] : [])].some(t => safeEqual(t, calendarSecret)))
       throw new Error("NETWORK_CALENDAR_FREE_BUSY_SECRET must differ from console and staff tokens");
-    const specs = o.networks?.length ? o.networks : [{ id: o.id ?? "ntwrk:nyc" }];
+    const requested: NetworkSpec[] = o.networks?.length ? o.networks : [{ id: o.id ?? "ntwrk:nyc" }];
+    const specs = requested.map(spec => {
+      const { app, city } = splitNetworkId(spec.id);
+      if (!this.apps[app]) throw new Error(`network ${spec.id}: unknown app "${app}"`);
+      return { ...spec, id: `${app}:${city}`, app, city };
+    });
     // Each parallel network tick holds one advisory-lock connection plus a worker connection, so keep at least 2 * specs.length + 4 to prevent pool self-deadlock.
     this.sql = new SQL({ url: o.url, max: Math.max(8, 2 * specs.length + 4), connection: { application_name: `network-service:${this.instance}` } });
     this.meetup = new PgMeetupStore(this.sql, this.clock);
@@ -894,11 +899,7 @@ export class NetworkService implements RuntimeHost {
     });
     this.accounts = new Accounts(this.people, { hashKey: this.hashKey, now: () => this.clock.now(), apps: id => this.apps[id], hooks: this.hooks(), sql: this.sql });
     if (o.notify !== false) this.notify = new Notifier(o.notify ?? new PgNotifyStore(this.sql), { get: personId => this.notifyRecipient(personId) });
-    const ids = specs.map(spec => (spec.id.includes(":") ? spec.id : `ntwrk:${spec.id}`));
-    for (const [i, spec] of specs.entries()) {
-      const id = ids[i]!;
-      const [app, city] = id.split(":") as [string, string];
-      if (!isAppId(app) || !this.apps[app]) throw new Error(`network ${id}: unknown app "${app}"`);
+    for (const { id, app, city, matchingEnabled } of specs) {
       // Dev only: the stored switch of these networks starts on (a new state); production always starts off.
       const devOn = (o.devMatching ?? []).includes(id);
       if (devOn && !devShortcutsAllowed(this.env)) throw new Error("devMatching is for PLATFORM_ENV=dev only: production matching is turned on by an admin in the console");
@@ -916,9 +917,9 @@ export class NetworkService implements RuntimeHost {
       };
       // The homes this network owns (runtimeForHome): its own city, and for the app's first network
       // every home that no network of the app serves.
-      const mine = ids.filter(x => x.split(":")[0] === app);
-      const cities = conversationCities().filter(c => (mine.find(x => x.split(":")[1] === c) ?? mine[0]) === id);
-      this.runtimes.set(id, new NetworkRuntime(this, { id, app: this.apps[app], city, cities, matchingAllowed: spec.matchingEnabled ?? true, network, calendarScheduling: this.calendarScheduling, adapter: o.adapter }));
+      const mine = specs.filter(x => x.app === app);
+      const cities = conversationCities().filter(c => (mine.find(x => x.city === c) ?? mine[0])?.id === id);
+      this.runtimes.set(id, new NetworkRuntime(this, { id, app: this.apps[app], city, cities, matchingAllowed: matchingEnabled ?? true, network, calendarScheduling: this.calendarScheduling, adapter: o.adapter }));
     }
     this.photoBaseUrl = o.photoBaseUrl ?? this.env.PHOTO_VIEW_BASE_URL ?? undefined;
     this.photos = new PhotoService({
@@ -1349,7 +1350,7 @@ export class NetworkService implements RuntimeHost {
   /**
    * RuntimeHost.afterTick: after a tick that ran on this instance, the review SLA alerts and, once a
    * week, the bias monitor of a network whose app takes photos. Each logs "[alert] ..." lines that the
-   * host's log alerts pick up (docs/deploy.md); a failure is logged and never stops the tick.
+   * host's log alerts pick up (archived deployment guide); a failure is logged and never stops the tick.
    */
   async afterTick(rt: NetworkRuntime): Promise<void> {
     await this.recoverInvitationJoins(rt);
@@ -2061,7 +2062,7 @@ export class NetworkService implements RuntimeHost {
       if (adultMembers.length < 2) continue;
       for (const m of adultMembers) {
         if (!canBeMatched(m.age ?? 0) || isMinor(m.age ?? 0) || !m.person_id) continue;
-        await this.notify.add({
+        const added = await this.notify.add({
           personId: m.person_id,
           app: rt.app.id,
           eventType: "shared_external_event_peer",
@@ -2069,8 +2070,8 @@ export class NetworkService implements RuntimeHost {
           urgency: "normal",
           summary: `Another verified adult member in ${rt.city.toUpperCase()} also saved the same upcoming event — queued for reviewed co-attendance intro.`,
           expiresAt: now + 7 * DAY,
-        }, now).catch(() => {});
-        notified++;
+        }, now).catch(() => undefined);
+        if (added?.created) notified++;
       }
     }
     return notified;
@@ -2267,7 +2268,7 @@ export class NetworkService implements RuntimeHost {
     if (memberIds.length === 0) return 0;
     let sent = 0;
     for (const memberId of memberIds) {
-      await rt.scoped(async tx => {
+      const added = await rt.scoped(async tx => {
         const [member] = await tx<{ person_id: string }[]>`select enrollment.person_id::text as person_id
           from network.members member
           join platform.memberships enrollment
@@ -2285,16 +2286,9 @@ export class NetworkService implements RuntimeHost {
           summary: formatAnchorOrQuorumCancel(reason, { activity: event.title }),
           expiresAt: event.startAt,
         };
-        if (notify.store instanceof PgNotifyStore) {
-          const exists = await tx`select 1 from notify.inbox_items where dedupe_key = ${dedupeKey(notice)}`;
-          if (exists.length) return;
-          const inbox = new Notifier(new PgNotifyStore(tx), { get: async () => undefined }, notify.cfg);
-          await inbox.add(notice, atMs);
-        } else {
-          await notify.add(notice, atMs);
-        }
-        sent++;
+        return notify.add(notice, atMs, tx);
       }).catch(() => this.log(`[external-events] cancel notice waits for retry (${event.id}:${memberId})`));
+      if (added?.created) sent++;
     }
     return sent;
   }
@@ -3127,14 +3121,7 @@ export class NetworkService implements RuntimeHost {
           summary,
           expiresAt: now + 7 * DAY,
         };
-        if (notify.store instanceof PgNotifyStore) {
-          const exists = await tx`select 1 from notify.inbox_items where dedupe_key = ${dedupeKey(notice)}`;
-          if (exists.length) return;
-          const inbox = new Notifier(new PgNotifyStore(tx), { get: async () => undefined }, notify.cfg);
-          await inbox.add(notice, now);
-        } else {
-          await notify.add(notice, now);
-        }
+        await notify.add(notice, now, tx);
       }).catch(() => {});
     }
   }
@@ -3643,7 +3630,7 @@ export class NetworkService implements RuntimeHost {
     const pendingDayKey = BirthDay.earliestDayKeyOf(this.clock.now());
     const pendingAnswer = shouldReadPendingAnswer(!!pending, alreadyInPendingApp, hasMembership)
       ? pendingJoinAnswer(ev.text, this.appWords(), pendingDayKey, pending) : undefined;
-    const answerHasAge = pendingAnswer?.age !== undefined || pendingAnswer?.unclearDate !== undefined;
+    const answerHasAge = pendingAnswer?.age !== undefined || pendingAnswer?.unclearDate !== undefined || pendingAnswer?.ageConflict === true;
     const answerCompletesPendingJoin = pendingAnswer !== undefined
       && pending !== undefined && pending.age !== null && !pending.name
       && joinNameAnswer(ev.text, this.appWords(), pendingDayKey);
@@ -5464,7 +5451,7 @@ export class NetworkService implements RuntimeHost {
     let p = await this.pendingOf(e164, "join");
     if (p && !pendingMatchesApp(p.app, app.id)) p = undefined;
     const said = pendingJoinAnswer(ev.text, this.appWords(), dayKey, p);
-    const age = said.unclearDate ? undefined : lowestAge(said.age, p?.age);
+    const age = said.unclearDate || said.ageConflict ? undefined : lowestAge(said.age, p?.age);
     const name = said.name ?? p?.name ?? undefined;
     const birthDate = said.birthDate ?? (p?.age !== null ? p?.birthDate ?? undefined : undefined);
     const homeCity = said.homeCity ?? p?.homeCity;
@@ -5959,7 +5946,7 @@ export class NetworkService implements RuntimeHost {
 
   private async syncAutoSafetyQuarantine(rt: NetworkRuntime, actorMemberId: MemberId): Promise<void> {
     const URGENT_KINDS = new Set(["harassment", "unsafe", "scam", "minor", "older_than_stated"]);
-    const flagged = await rt.readState(n => {
+    const flagged = await rt.readPending("quarantine", async n => {
       const quarantines: { memberId: MemberId; reason: string; ref: string | null }[] = [];
       const selfPromos: { subjectId: MemberId; reporterId: MemberId }[] = [];
       const actorHeld = n.trust.level(actorMemberId) === "hold";
@@ -5977,13 +5964,22 @@ export class NetworkService implements RuntimeHost {
           quarantines.push({ memberId: rep.subjectId, reason: `urgent_report:${rep.kind}`, ref: rep.id });
         }
       }
-      return { quarantines, selfPromos };
+      const at = this.clock.now();
+      if (quarantines.length) await rt.scoped(async tx => {
+        if (!await rt.stateCurrent(tx)) return;
+        const ids = quarantines.map(item => item.memberId);
+        const rows = await tx<{ id: string; person_id: string }[]>`select id, person_id from network.members
+          where app_id = ${rt.app.id} and id in ${tx(ids)} and person_id is not null`;
+        const people = new Map(rows.map(r => [r.id, r.person_id]));
+        const accounts = this.accountsFor(tx);
+        for (const item of quarantines) {
+          const pid = people.get(item.memberId);
+          if (pid) await accounts.recordSafetyQuarantine(pid, item.reason, rt.app.id, item.ref, at);
+        }
+      });
+      return { selfPromos, at };
     });
-    const at = this.clock.now();
-    for (const item of flagged.quarantines) {
-      const pid = await this.personOfMember(rt, item.memberId);
-      if (pid) await this.accounts.recordSafetyQuarantine(pid, item.reason, rt.app.id, item.ref, at);
-    }
+    if (!flagged) return;
     for (const sp of flagged.selfPromos) {
       const subjectPid = await this.personOfMember(rt, sp.subjectId);
       if (!subjectPid) continue;
@@ -5997,7 +5993,7 @@ export class NetworkService implements RuntimeHost {
         reporterHash,
         appId: rt.app.id,
         kind: "self_promotion",
-        at,
+        at: flagged.at,
       });
     }
   }
@@ -6007,26 +6003,17 @@ export class NetworkService implements RuntimeHost {
     const everywhere = crossAppSafety(user);
     return this.audited(rt, user, { type: "member", id: memberId }, { safety: "lift_hold" }, async () => {
       try {
-        let liftedPersonId: string | undefined;
-        const lifted = await rt.unitOfWork(async n => {
+        return await rt.unitOfWork(async n => {
           const personId = await this.personOfMember(rt, memberId);
           if (!personId) return n.liftHold(memberId, user.id, note);
           const expected = await rt.scoped(tx => currentStaffHold(tx, rt.app.id, personId));
           if (!durableStaffHoldLiftAllowed(expected.global !== null, everywhere)) return { ok: false, reason: "needs_safety_everywhere" };
           const result = n.liftHold(memberId, user.id, note, expected.local !== null || expected.global !== null);
           if (result.ok) {
-            liftedPersonId = personId;
-            rt.unit.memberCommand = tx => liftStaffHold(tx, rt.app.id, memberId, personId, expected, everywhere);
+            rt.unit.memberCommand = tx => liftStaffHold(tx, rt.app.id, memberId, personId, expected, everywhere, this.clock.now());
           }
           return result;
         });
-        if (lifted.ok && liftedPersonId) {
-          const activeQ = await this.accounts.activeSafetyQuarantine(liftedPersonId);
-          if (activeQ && (everywhere || activeQ.originApp === rt.app.id)) {
-            await this.accounts.clearSafetyQuarantine(liftedPersonId, this.clock.now());
-          }
-        }
-        return lifted;
       } catch (error) {
         if (error instanceof StaffHoldStateChanged) return { ok: false, reason: "hold_changed" };
         throw error;
@@ -6233,9 +6220,11 @@ export class NetworkService implements RuntimeHost {
           const result = n.holdMember(memberId, user.id, note, reportId, archivedPerson ? "archived" : undefined);
           if (result.ok && personId) {
             const at = this.clock.now();
-            rt.unit.memberCommand = archivedPerson && reportId !== undefined
-              ? tx => holdFromArchivedReport(tx, origin, reportId, archivedPerson, scope, decisionId, at)
-              : tx => recordStaffHold(tx, rt.app.id, memberId, personId, scope, decisionId, at);
+            rt.unit.memberCommand = async tx => {
+              if (archivedPerson && reportId !== undefined) await holdFromArchivedReport(tx, origin, reportId, archivedPerson, scope, decisionId, at);
+              else await recordStaffHold(tx, rt.app.id, memberId, personId, scope, decisionId, at);
+              if (scope === "*") await this.accountsFor(tx).recordSafetyQuarantine(personId, `hold:${note}`, rt.app.id, decisionId, at);
+            };
           }
           return result;
         });
@@ -6245,9 +6234,6 @@ export class NetworkService implements RuntimeHost {
       }
       const hold = stepStaffSafety(initialStaffSafety, { type: "readPrimaryHold", applied: r.ok });
       if (hold.phase !== "HoldRemainingTargets") return r;
-      if (personId && scope === "*") {
-        await this.accounts.recordSafetyQuarantine(personId, `hold:${note}`, rt.app.id, decisionId, this.clock.now());
-      }
       const relatedReport = staffSafetyReportFor(false, reportId ?? "") || undefined;
       for (const x of members) {
         if (!personId || (x.rt === rt && x.memberId === memberId)) continue;
@@ -7798,7 +7784,7 @@ export class NetworkService implements RuntimeHost {
       if (path === "/safety/hold" || path === "/safety/ban" || path === "/safety/dismiss") {
         const b = await body(req) as Record<string, any> | undefined;
         if (!b) return json({ ok: false, error: "invalid_json" }, 400);
-        // A decision note of 5 or more characters (docs/admin-console.md 3.7.1).
+        // A decision note of 5 or more characters (archived admin console guide 3.7.1).
         if (typeof b.note !== "string" || b.note.trim().length < 5 || b.note.length > 2000) return json({ ok: false, error: "note_required" }, 400);
         if (b.reportId !== undefined && (typeof b.reportId !== "string" || b.reportId.length > 200)) return json({ ok: false, error: "invalid_report" }, 400);
         if (path === "/safety/dismiss") return typeof b.reportId === "string" ? result(await this.dismissReport(user, rt, b.reportId, b.note)) : json({ ok: false, error: "reportId_required" }, 400);
@@ -8501,7 +8487,7 @@ function teenSwitchStaff(serviceUser: StaffUser, rawGrants: unknown): StaffUser 
 
 /**
  * Review items waiting longer than the app's SLA (love 6 h, career 24 h, the others 12 h;
- * observatory apps.ts DEFAULT_SLA_HOURS): one "[alert] review SLA" line per item, once (`seen`).
+ * platform apps.ts DEFAULT_SLA_HOURS): one "[alert] review SLA" line per item, once (`seen`).
  * An item with no `deadline` does not expire.
  */
 export function slaAlerts(network: string, queue: readonly { oppId: string; queuedAt: number; deadline?: number }[], now: number, hours: number, seen: Set<string>): string[] {

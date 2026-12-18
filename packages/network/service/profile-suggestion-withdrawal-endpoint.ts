@@ -1,9 +1,9 @@
-import { parseCloudJson } from "../../core/src/svc/cloud.ts";
+import { parseCloudJson } from "@thenetwork/core/svc/cloud";
 import { createHash } from "node:crypto";
-import { readCapped } from "../../platform/src/body.ts";
-import { svcVerify } from "../../core/src/svc/svc-auth.ts";
+import { readCapped } from "@thenetwork/core/body";
+import { svcVerify } from "@thenetwork/core/svc/svc-auth";
 import { PROFILE_REVIEW_WITHDRAWAL_PATH, parseProfileReviewWithdrawalRequest, parseProfileReviewWithdrawalProof,
-  type ProfileReviewWithdrawalRequest, type ProfileReviewWithdrawalProof } from "../../core/src/svc/profile-review-withdrawal.ts";
+  type ProfileReviewWithdrawalRequest, type ProfileReviewWithdrawalProof } from "@thenetwork/core/svc/profile-review-withdrawal";
 import type { SuggestionOwner } from "./profile-suggestions.ts";
 
 export type SuggestionWithdrawalOwnerResolver = (request: ProfileReviewWithdrawalRequest, requestSha256: string) => Promise<ProfileReviewWithdrawalProof | null>;

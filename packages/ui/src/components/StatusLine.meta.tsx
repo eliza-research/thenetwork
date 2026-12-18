@@ -1,6 +1,6 @@
 import { expect, within } from "storybook/test";
-import { ntwrkBrand } from "../../../core/src/generated/brandIdentity.ts";
-import { type AgentId, agentName, agentToastText, copyByHandText } from "../../../core/src/generated/landingEntry.ts";
+import { ntwrkBrand } from "@thenetwork/core/rules/brandIdentity";
+import { type AgentId, agentName, agentToastText, copyByHandText } from "@thenetwork/core/rules/landingEntry";
 import { landingLinks } from "../brand/landing.ts";
 import type { ComponentMeta } from "../lib/meta.ts";
 import type { StatusLineProps } from "./StatusLine.tsx";

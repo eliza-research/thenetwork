@@ -56,7 +56,7 @@ import {
   type VenueRejectionReason,
 } from "@thenetwork/core";
 import { simulatedRelayClassifier } from "../../../../engine/src/relay.ts";
-import { RelayDesk, type RelayHost, type RelayMatch, type RelayMember } from "../../../../network/src/relay.ts";
+import { RelayDesk, type RelayHost, type RelayMatch, type RelayMember } from "@thenetwork/network/relay";
 
 export const MEETUP_CITIES: readonly LaunchCity[] = ["nyc", "sf", "la", "chicago", "miami"];
 

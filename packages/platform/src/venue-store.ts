@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { SQL } from "../../core/src/runtime/postgres.ts";
+import { SQL } from "@thenetwork/core/runtime/postgres";
 import {
   ALL_SEED_VENUES,
   applyVenueFeedback,

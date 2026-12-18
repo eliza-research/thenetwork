@@ -14,7 +14,7 @@ import { CITY_TZ, fromLocal, localParts } from "../../../packages/core/src/time.
 import { APP_IDS, DOMAIN_IDS, DOMAIN_LABELS, isCity, isDomainId, type City, type DomainId } from "../../../packages/core/src/types.ts";
 import { NEIGHBORHOOD, SF_NEIGHBORHOOD } from "@thenetwork/network/geo";
 import type { ConsoleApp } from "../src/apps.ts";
-import type { DrawerSize } from "@thenetwork/ui";
+import type { DrawerSize } from "@thenetwork/ui/console";
 import type {
   AnomalyAlert, CohortMatrix, FunnelResult, OutreachHeatmap, SafetyInvariantCounters, SliceQuery, SliceResult, TimeSeriesPoint,
 } from "../../../packages/core/src/analytics/types.ts";

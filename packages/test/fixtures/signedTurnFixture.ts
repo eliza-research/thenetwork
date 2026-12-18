@@ -102,12 +102,12 @@ async function serveFixture(url: string, run: (fixture: SignedTurnFixture) => Pr
 
     async function verifyFriendshipAdult({ personId }: FixtureMember) {
       const member = await app.people.getMembership(personId, "friendship");
-      if (!member) throw new Error("The fixture member did not join Friends");
+      if (!member) throw new Error("The fixture member did not join Friendship");
       for (const check of ["age", "liveness"]) {
         const response = await fetch(new URL(`/apps/friendship/members/${encodeURIComponent(member.memberId)}/verify`, http.url), {
           method: "POST", signal: AbortSignal.timeout(10_000),
           headers: { authorization: `Bearer ${safety}`, "content-type": "application/json" },
-          body: JSON.stringify({ check, result: "pass", note: "Adult Friends conformance fixture" }),
+          body: JSON.stringify({ check, result: "pass", note: "Adult Friendship conformance fixture" }),
         });
         if (!response.ok || !(await response.json() as { ok: boolean }).ok) {
           throw new Error(`Friendship ${check} verification failed (${response.status})`);

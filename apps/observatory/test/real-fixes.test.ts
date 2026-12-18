@@ -2,7 +2,7 @@
 // the per-app Member 360 panels (love preferences behind a reveal, photos for verified adults
 // only and never a score; career roles and applications), and the post-date report queue with hold and
 // ban by phone or person through the Network service (a local fake of the contract in
-// docs/admin-console.md 3.7.1). Skipped without Postgres. Phone numbers are 555-01xx.
+// archived admin console guide 3.7.1). Skipped without Postgres. Phone numbers are 555-01xx.
 import { serveHttp, type HttpServer } from "../../../packages/core/src/runtime/http.ts";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -12,7 +12,7 @@ import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { createServer, type ObservatoryServer } from "../src/server.ts";
 import { ageView, loginProblem, mergeStateRows, minorAt, RealSource } from "../src/sources/real.ts";
 import type { AppProfile360, AuditEntry, MemberDetail, CareerProfile360, SafetyInfo, LoveProfile360 } from "../src/types.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 const T = 300_000;
 const long = (t: string) => t.padEnd(32, "-0123456789abcdef");
@@ -107,7 +107,7 @@ describe.skipIf(!pgAvailable)("real mode fixes and per-app panels (Postgres)", (
     await sql.unsafe(`drop role if exists ${LOGIN}`);
     await sql.unsafe(`create role ${LOGIN} login in role network_observatory_career`);
 
-    // A local fake of the Network service's staff API (docs/admin-console.md 3.7.1).
+    // A local fake of the Network service's staff API (archived admin console guide 3.7.1).
     fake = await serveHttp({
       port: 0, hostname: "127.0.0.1",
       async fetch(req) {
@@ -236,7 +236,7 @@ describe.skipIf(!pgAvailable)("real mode fixes and per-app panels (Postgres)", (
       await prod.init();
       expect(prod.state().env.piiRevealed).toBe(false);
       expect(prod.state().env.label).toContain("OBSERVATORY_REVEAL_PII refused");
-      expect(prod.state().members.find(m => m.id === "s1")?.name).toBe("Sam S.");
+      expect(prod.state().members.find(m => m.id === "s1")?.name).toBe("Sam L.");
     } finally { await prod.dispose(); await sql`update platform.settings set value = 'dev' where key = 'environment'`; }
     // career's own login: the shadow run builds its snapshot through platform.person_blocks_career (it cannot read the table).
     const career = new RealSource({ url, app: "career", appUrl: url.replace(/\/\/[^@]+@/, `//${LOGIN}@`), pollMs: 3_600_000, pushMs: 3_600_000, service: false });

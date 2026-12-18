@@ -28,12 +28,12 @@ import {
   type NetworkUnderTest,
   type RunRecord,
 } from "@thenetwork/core";
-import { groupAgeAllowed, teenPartnerAge, teenRosterSizeAllowed } from "../../core/src/generated/friendIntroAge.ts";
-import { teenFriendApp, teenFriendCategory } from "../../core/src/generated/matchLane.ts";
+import { groupAgeAllowed, teenPartnerAge, teenRosterSizeAllowed } from "@thenetwork/core/rules/friendIntroAge";
+import { teenFriendApp, teenFriendCategory } from "@thenetwork/core/rules/matchLane";
 import { simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
-import { ExternalFallbackOrchestrator, type SupplyGapPocketSignal } from "../../network/service/fallback.ts";
-import { ConsentNetwork } from "../../network/src/network.ts";
-import { CompositeExternalRecProvider, SimulatedExternalProvider } from "../../platform/src/external-recs/index.ts";
+import { ExternalFallbackOrchestrator, type SupplyGapPocketSignal } from "@thenetwork/network/service/fallback";
+import { ConsentNetwork } from "@thenetwork/network/network";
+import { CompositeExternalRecProvider, SimulatedExternalProvider } from "@thenetwork/platform/external-recs";
 import { teenWindowAllowed } from "./teen.ts";
 import { createEngine } from "./engineAdapter.ts";
 import { generatePersonas } from "./generator.ts";

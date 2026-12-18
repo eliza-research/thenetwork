@@ -8,7 +8,7 @@ import { APPS, type AppId } from "../src/apps.ts";
 import { createPublicApi, MAX_API_BODY_BYTES, parseCookies, type PublicApi } from "../src/api.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
 import { MemoryPeopleStore, type PeopleStore } from "../src/store.ts";
-import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
 const HOST: Record<AppId, string> = { ntwrk: "localhost:5101", love: "localhost:5102", career: "localhost:5103", friendship: "localhost:5104" };
 let seq = 0;
@@ -359,7 +359,7 @@ describe("production host map", () => {
 
 test("the join flow sends no code and opens no cloud sign-in during mode discovery, then uses text codes on otp or a 404, and the cloud sign-in on cloud", async () => {
   const machine = await import("../../core/src/generated/browserJoin.ts");
-  const { readAuthLookup, startCloud, startCode } = await import("../../ui/src/api/join.ts");
+  const { readAuthLookup, startCloud, startCode } = await import("@thenetwork/ui/site/api");
   const windowDescriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
   const realFetch = globalThis.fetch;
   const send = (page: import("../../core/src/generated/browserJoin.ts").JoinPage, event: import("../../core/src/generated/browserJoin.ts").Event) => {

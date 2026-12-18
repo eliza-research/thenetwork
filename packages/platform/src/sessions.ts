@@ -9,7 +9,7 @@ import { publicAppId } from "../../core/src/types.ts";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import {
   freshSignIn, initial, sessionDeadline, sessionGraceMs, sessionMaxMs, sessionRotateMs, sessionRowLive, sessionStepUpMs, sessionTtlMs, step, type SessionFlow,
-} from "../../core/src/generated/webSession.ts";
+} from "@thenetwork/core/rules/webSession";
 import type { AppId } from "./apps.ts";
 import type { PeopleStore, Session } from "./store.ts";
 

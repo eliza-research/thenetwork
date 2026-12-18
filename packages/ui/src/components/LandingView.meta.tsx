@@ -1,5 +1,5 @@
 import { clearAllMocks, expect, fn, userEvent, within } from "storybook/test";
-import { friendshipBrand, ntwrkBrand, careerBrand, loveBrand } from "../../../core/src/generated/brandIdentity.ts";
+import { friendshipBrand, ntwrkBrand, careerBrand, loveBrand } from "@thenetwork/core/rules/brandIdentity";
 import {
   agentToastText,
   chooseAgent,
@@ -10,7 +10,7 @@ import {
   messagesEntryLabel,
   mount,
   pressCopy,
-} from "../../../core/src/generated/landingEntry.ts";
+} from "@thenetwork/core/rules/landingEntry";
 import { landingLinks } from "../brand/landing.ts";
 import type { ComponentMeta } from "../lib/meta.ts";
 import type { LandingViewProps } from "./LandingView.tsx";

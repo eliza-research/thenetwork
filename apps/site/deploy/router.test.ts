@@ -65,7 +65,7 @@ describe("which paths reach the backend", () => {
     expect(a).toEqual([p]);
   });
 
-  test("every site is a Pages project with the router mounted and all its sources in the deployment triggers", async () => {
+  test("every site uses the Pages router and publishes on each push to main", async () => {
     const { SITES, routesFile } = await import("../sites.ts");
     expect(JSON.parse(routesFile())).toEqual({ version: 1, include: RUN_WORKER_FIRST, exclude: [] });
     // The built _worker.js exports only the default handler (workerd refuses any other named export:
@@ -74,10 +74,11 @@ describe("which paths reach the backend", () => {
     const built = await build({ entryPoints: [ROUTER], bundle: true, write: false, platform: "browser", format: "esm", minify: true, metafile: true });
     const code = built.outputFiles[0]!.text;
     expect([...code.matchAll(/export\s*\{([^}]*)\}/g)].map(m => m[1]!.split(",").map(x => x.trim().split(/\s+as\s+/).at(-1))).flat()).toEqual(["default"]);
-    const workflow = parseYaml(readFileSync(join(import.meta.dirname, "../../../.github/workflows/deploy-sites.yml"), "utf8")) as { on: Record<string, { paths: string[] }> };
+    const workflow = parseYaml(readFileSync(join(import.meta.dirname, "../../../.github/workflows/deploy-sites.yml"), "utf8"));
+    expect(workflow.on).toEqual({ push: { branches: ["main"] } });
+    expect(workflow.jobs.production.environment).toBe("production");
     const sources = Object.keys(built.metafile!.inputs).filter(input => !input.startsWith("node_modules/"));
     expect(sources).toContain("apps/site/deploy/pages-worker.ts");
-    expect(sources.filter(file => !workflow.on.push!.paths.some(pattern => posix.matchesGlob(file, pattern))).sort(), "deploy-sites push").toEqual([]);
     const ci = parseYaml(readFileSync(join(import.meta.dirname, "../../../.github/workflows/ci.yml"), "utf8")) as { on: { pull_request: { "paths-ignore"?: string[] } } };
     const ignored = ci.on.pull_request["paths-ignore"] ?? [];
     expect(sources.filter(file => ignored.some(pattern => posix.matchesGlob(file, pattern))), "ci.yml pull_request").toEqual([]);

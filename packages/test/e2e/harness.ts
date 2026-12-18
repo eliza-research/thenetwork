@@ -1,4 +1,4 @@
-// The whole platform in one process, wired as in production (docs/runbook-platform.md section 2):
+// The whole platform in one process, wired as in production (README.md#run-it):
 //   four site servers (the built static files, and the production router code, apps/site/deploy/router.ts, for
 //   /api/*, /mcp, /oauth/* and /.well-known/oauth-*)  ->  the shared backend (apps/backend
 //   createBackend, the Network service, the platform API, the MCP server)  ->  Postgres (:54339, a
@@ -31,7 +31,7 @@ import { otpProviderFromEnv, type OtpProvider } from "../../platform/src/otp.ts"
 import { photoScreenFromEnv } from "../../platform/src/photo-screen.ts";
 import { LocalDiskPhotoStorage, photoStorageFromEnv, type PhotoRater, type PhotoStorage } from "../../platform/src/photos.ts";
 import { turnstileFromEnv } from "../../platform/src/turnstile.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
 import { serveSite } from "../../../apps/site/dev.ts";
 import { buildSite, SITES, type Site } from "../../../apps/site/sites.ts";

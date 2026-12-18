@@ -511,15 +511,12 @@ test(
 );
 
 test(
-  "keeps WRANGLER_VERSION identical across packages/deploy/wrangler.sh, apps/site/deploy/alchemy-sites.ts, and deploy-sites.yml",
+  "keeps WRANGLER_VERSION identical in packages/deploy/wrangler.sh and apps/site/deploy/alchemy-sites.ts",
   Effect.sync(() => {
     const repoRoot = path.resolve(import.meta.dirname, "../../..");
     const wranglerSh = readFileSync(path.join(repoRoot, "packages/deploy/wrangler.sh"), "utf8");
-    const workflow = readFileSync(path.join(repoRoot, ".github/workflows/deploy-sites.yml"), "utf8");
     const shMatch = wranglerSh.match(/^WRANGLER_VERSION="([^"]+)"$/m);
-    const wfMatch = workflow.match(/^\s+WRANGLER_VERSION:\s*"([^"]+)"$/m);
     expect(shMatch?.[1]).toBe(WRANGLER_VERSION);
-    expect(wfMatch?.[1]).toBe(WRANGLER_VERSION);
   }),
 );
 

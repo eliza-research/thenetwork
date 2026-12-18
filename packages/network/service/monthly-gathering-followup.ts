@@ -3,11 +3,11 @@ import { createHash } from "node:crypto";
 import {
   gatheringFollowupCanChoose, gatheringFollowupMayReplace, gatheringFollowupMutual, gatheringFollowupOpen,
   gatheringFollowupPairCurrent, gatheringFollowupReferenceAllowed,
-} from "../../core/src/generated/monthlyGatheringFollowup.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import type { Accounts } from "../../platform/src/accounts.ts";
-import type { AppInfo } from "../../platform/src/apps.ts";
-import { keyedHash, safeEqual } from "../../platform/src/phone.ts";
+} from "@thenetwork/core/rules/monthlyGatheringFollowup";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import type { Accounts } from "@thenetwork/platform/accounts";
+import type { AppInfo } from "@thenetwork/platform/apps";
+import { keyedHash, safeEqual } from "@thenetwork/platform/phone";
 import { storedInviteNoticePartyCurrent, type GatheringRepeatSource, type NetworkState } from "../src/network.ts";
 import type { MemberCommandOwner } from "./member-command.ts";
 import { currentGatheringMember, gatheringRsvpKey, gatheringRsvpReference, type GatheringRsvpKey } from "./monthly-gathering-rsvp.ts";

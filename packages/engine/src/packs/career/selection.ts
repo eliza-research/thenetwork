@@ -1,10 +1,8 @@
-// The Career pack refusal for selection (careerAllows): a job seat takes at most its slate a run, a
-// candidate at most the lane's weekly capacity. The generic greedy order (pair value) does the
-// ranking; this only says no. Reciprocal, congestion-aware hiring (ReCon, RecSys 2023): a popular
-// job must not soak up every strong candidate while other jobs get none.
 import { DAY, type MemberId } from "@thenetwork/core";
 import { laneLimits } from "../../../../core/src/generated/matchLane.ts";
 import { capSlate, careerProbationRemaining } from "../../../../core/src/generated/careerCapacity.ts";
+import type { Scored } from "../../scoring.ts";
+import type { AssignContext } from "../../pack.ts";
 import type { Candidate } from "../../types.ts";
 import type { World } from "../../world.ts";
 import { historyOf, jobs, sides, worldScratch, type JobProfile } from "./profile.ts";
@@ -14,7 +12,7 @@ import { seatOwnerOf } from "./seats.ts";
 /**
  * Slate per job per week, in candidate yeses: min(max, base + perOpening x openings) (domain research
  * B4: a slate of 3-5 who said yes); probes = the yeses still needed / the expected yes share.
- * Deadline pacing (tuned on seeds 1-12, docs/results/2026-10-08-career-pack.md, iteration 3): within
+ * Deadline pacing (tuned on seeds 1-12, archived 2026-10-08 career pack report, iteration 3): within
  * `pacingWeeks` of a stated fill-by date the slate grows up to (1 + pacingSlate)x and its maximum by
  * up to pacingExtraMax. Probation (domain research B2, per-employer rate limits): until the company
  * has answered an application, at most `probationProbes` probes a week across its open seats
@@ -90,4 +88,78 @@ export function careerAllows(w: World, c: Candidate, timesSelectedInRun: (id: Me
   const s = sides(w, c.participants);
   if (!s || (w.get(s.cand.id)?.recentProactive ?? Infinity) + timesSelectedInRun(s.cand.id) >= laneLimits("Hire").weeklyCapacity) return false;
   return slateCap(w, s.job, timesSelectedInRun) > 0;
+}
+
+export function firstSlate(w: World, values: ReadonlyMap<Scored, number>, ctx: Pick<AssignContext, "exclude" | "extraProactive">): Map<Scored, number> {
+  type Edge = { job: JobProfile; candidate: MemberId; row: Scored; value: number };
+  const bySeat = new Map<MemberId, Edge[]>();
+  const room = (id: MemberId) => {
+    const mi = w.get(id)!;
+    if (mi.inOpenOpportunity || ctx.exclude?.has(id)) return 0;
+    return w.cfg.budgets[mi.m.state].limit - mi.recentProactive - (ctx.extraProactive?.get(id) ?? 0);
+  };
+  const capacity = new Map<MemberId, number>();
+  for (const [row, value] of values) {
+    if (row.c.lane !== "Hire") continue;
+    const pair = sides(w, row.c.participants);
+    if (!pair) continue;
+    const { job, cand } = pair;
+    if (room(job.id) <= 0 || !slateCap(w, job)) continue;
+    const limit = Math.min(room(cand.id), laneLimits("Hire").weeklyCapacity - w.get(cand.id)!.recentProactive);
+    if (limit <= 0) continue;
+    capacity.set(cand.id, limit);
+    const edges = bySeat.get(job.id) ?? [];
+    edges.push({ job, candidate: cand.id, row, value });
+    bySeat.set(job.id, edges);
+  }
+
+  const chosen = new Map<MemberId, Edge[]>();
+  function place(initial: MemberId): void {
+    const queue = [initial];
+    const via = new Map<MemberId, Edge>();
+    const owner = new Map<MemberId, MemberId>();
+    for (const id of queue) {
+      for (const edge of bySeat.get(id)!) {
+        const candidate = edge.candidate;
+        if (via.has(candidate)) continue;
+        via.set(candidate, edge);
+        const list = chosen.get(candidate) ?? [];
+        if (list.length < capacity.get(candidate)!) {
+          list.push(edge);
+          chosen.set(candidate, list);
+          let edgeToMove = id;
+          let previous = owner.get(edgeToMove);
+          while (previous !== undefined) {
+            const slots = chosen.get(previous)!;
+            const next = via.get(previous)!;
+            slots[slots.findIndex(slot => slot.job.id === edgeToMove)] = next;
+            edgeToMove = next.job.id;
+            previous = owner.get(edgeToMove);
+          }
+          return;
+        }
+        for (const occupied of list) {
+          owner.set(occupied.job.id, candidate);
+          queue.push(occupied.job.id);
+        }
+      }
+    }
+  }
+  const seats = [...bySeat.entries()].sort(([a, x], [b, y]) => x.length - y.length || (a < b ? -1 : 1));
+  for (const [, edges] of seats) edges.sort((a, b) => b.value - a.value || (a.row.c.key < b.row.c.key ? -1 : 1));
+  for (const [id] of seats) place(id);
+
+  const bonuses = new Map<Scored, number>();
+  for (const [, edges] of seats) {
+    const cap = slateCap(w, edges[0]!.job);
+    const weeklyExposure = (w.get(edges[0]!.job.id)?.recentExposure30 ?? 0) * 7 / 30;
+    const pressure = Math.max(0, 1 - cap / (edges.length + weeklyExposure));
+    if (pressure > 0) for (const { row, value } of edges) bonuses.set(row, -Math.round(value * pressure));
+  }
+  const firstChoice = 2000;
+  for (const list of chosen.values()) for (const { row, job } of list) {
+    const urgent = job.verified && job.urgency >= SLATE.urgentMinUrgency;
+    bonuses.set(row, !companyTrusted(w, job) && !urgent ? 2 * firstChoice : firstChoice);
+  }
+  return bonuses;
 }

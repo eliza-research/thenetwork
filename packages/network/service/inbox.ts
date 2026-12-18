@@ -25,15 +25,15 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import {
   firstContactNoticeInResponse, initial as initialSignedInbox, leaseRenewMs, mayStartClaimWrite, ordinaryTurnMustWait, processingLeaseMs,
   signedAdmissionOpen, step as stepSignedInbox, turnTombstoneKeepMs, unresolvedBlockMs, type SignedInbox,
-} from "../../core/src/generated/signedInbox.ts";
-import { webhookAnswer, webhookArrival, webhookAttemptLimit, webhookScanLimit } from "../../core/src/generated/webhookInbox.ts";
+} from "@thenetwork/core/rules/signedInbox";
+import { webhookAnswer, webhookArrival, webhookAttemptLimit, webhookScanLimit } from "@thenetwork/core/rules/webhookInbox";
 import { drainWebhookSender } from "../../core/src/vibe/webhookInboxShell.js";
-import type { TurnRequest, TurnResponse } from "../../core/src/svc/cloud.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+import type { TurnRequest, TurnResponse } from "@thenetwork/core/svc/cloud";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import type { AppId, Clock } from "@thenetwork/core";
-import { normalizeAddress } from "../../blooio/src/phone.ts";
-import type { InboundMessage } from "../../blooio/src/types.ts";
-import { detectKeyword, leaveTarget } from "../../platform/src/consent.ts";
+import { normalizeAddress } from "@thenetwork/blooio/phone";
+import type { InboundMessage } from "@thenetwork/blooio/types";
+import { detectKeyword, leaveTarget } from "@thenetwork/platform/consent";
 
 /** STOP, STOP ALL, START, HELP or "leave <app>": consent and its confirmation are never held back. */
 export function isComplianceText(text: unknown): boolean {

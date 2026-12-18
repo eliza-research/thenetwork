@@ -10,7 +10,7 @@ import {
   Alert, Button, cn, Disclosure as DisclosureView, FactLine, InspectorSection, Input, Kpi,
   KpiGrid as KpiGridView, Popover, PopoverContent, PopoverTrigger, RevealControl, StatusMark, StatusRow,
   type KpiTone, type StatusTone,
-} from "@thenetwork/ui";
+} from "@thenetwork/ui/console";
 import { canTogglePick, type Subject } from "../../../packages/core/src/generated/consoleNavigation.ts";
 import { initial as initialDetail, staffPhotoAllowed, staffPhotoReasonReady, staffPhotoView, step as stepDetail } from "../../../packages/core/src/generated/consoleMemberView.ts";
 import {

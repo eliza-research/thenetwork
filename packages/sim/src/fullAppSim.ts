@@ -2,7 +2,11 @@ import { createHmac } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { publicAppId,
+import {
+  publicAppId,
+  judgeLLM,
+  recommenderLLM,
+  type FallbackInfo,
   ALL_SEED_VENUES,
   DAY,
   HOUR,
@@ -17,30 +21,29 @@ import { AccessVerifier } from "../../../apps/observatory/src/staff.ts";
 import { createBackend, ipOf, loadConfig, type Logger } from "../../../apps/backend/backend.ts";
 import { catalogMetrics, createOps, lineMetrics, PgAlertStore, runtimeProbe } from "../../../apps/backend/ops.ts";
 import { createPublicEventRefresh } from "../../../apps/backend/public-events.ts";
-import { BlooioAdapter as ProviderBlooioAdapter, BlooioClient } from "../../blooio/src/index.ts";
-import { judgeLLM, recommenderLLM, type FallbackInfo } from "../../core/src/llm.ts";
-import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
-import { SQL } from "../../core/src/runtime/postgres.ts";
-import { TURN_PATH, type TurnRequest, type TurnResponse } from "../../core/src/svc/contract.ts";
-import { svcSign } from "../../core/src/svc/svc-auth.ts";
+import { BlooioAdapter as ProviderBlooioAdapter, BlooioClient } from "@thenetwork/blooio";
+import { serveHttp, type HttpServer } from "@thenetwork/core/runtime/http";
+import { SQL } from "@thenetwork/core/runtime/postgres";
+import { TURN_PATH, type TurnRequest, type TurnResponse } from "@thenetwork/core/svc/contract";
+import { svcSign } from "@thenetwork/core/svc/svc-auth";
 import { makeClefRaterFromEnv } from "../../engine/src/packs/love/clef.ts";
 import { clefRelayClassifierFromEnv } from "../../engine/src/relayClef.ts";
 import { modelReviewJudge, type ReviewJudge } from "../../engine/src/reviewJudge.ts";
-import type { McpHandler } from "../../mcp/src/index.ts";
+import type { McpHandler } from "@thenetwork/mcp";
 import { startMockServices, type MockServicesServer } from "@vibestack/thenetwork";
 import { createTwinFetch, isLoopbackUrl, TwinExternalLeakError } from "@vibestack/thenetwork/twin-fetch.ts";
-import { BlooioAdapter } from "../../network/service/channel.ts";
-import { CloudChannelAdapter } from "../../network/service/cloud-channel.ts";
-import type { SupplyGapPocketSignal } from "../../network/service/fallback.ts";
-import { createServiceMcp } from "../../network/service/serve.ts";
-import { LUMA_WEBHOOK_PATH, NetworkService, WEBHOOK_PATH } from "../../network/service/service.ts";
-import { turnWatchMetrics } from "../../network/service/turn-watch.ts";
-import { DEFAULT_HOST_MAP } from "../../platform/src/apps.ts";
-import { otpProviderFromEnv } from "../../platform/src/otp.ts";
-import { photoScreenFromEnv } from "../../platform/src/photo-screen.ts";
-import { photoStorageFromEnv } from "../../platform/src/photos.ts";
-import { turnstileFromEnv } from "../../platform/src/turnstile.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { BlooioAdapter } from "@thenetwork/network/service/channel";
+import { CloudChannelAdapter } from "@thenetwork/network/service/cloud-channel";
+import type { SupplyGapPocketSignal } from "@thenetwork/network/service/fallback";
+import { createServiceMcp } from "@thenetwork/network/service/serve";
+import { LUMA_WEBHOOK_PATH, NetworkService, WEBHOOK_PATH } from "@thenetwork/network/service/service";
+import { turnWatchMetrics } from "@thenetwork/network/service/turn-watch";
+import { DEFAULT_HOST_MAP } from "@thenetwork/platform/apps";
+import { otpProviderFromEnv } from "@thenetwork/platform/otp";
+import { photoScreenFromEnv } from "@thenetwork/platform/photo-screen";
+import { photoStorageFromEnv } from "@thenetwork/platform/photos";
+import { turnstileFromEnv } from "@thenetwork/platform/turnstile";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { serveSite } from "../../../apps/site/dev.ts";
 import { buildSite, SITES, type Site } from "../../../apps/site/sites.ts";
 import { TwinFleet, type TwinServiceName } from "@vibestack/thenetwork/twins/index.ts";

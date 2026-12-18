@@ -206,11 +206,22 @@ if (import.meta.main) {
       if (!file || file === "SKILL.md") chosen.filter(s => s.app === "ntwrk" || s === source).forEach(schedule);
     });
   }
-  const shared = ["apps/site/src", "apps/site/index.html", "packages/ui/src", "packages/design-system/generated", "packages/core/src/generated"];
-  for (const path of shared) {
-    watch(join(repo, path), { recursive: true }, () => {
-      resetSiteApp();
-      chosen.forEach(schedule);
+  const rebuildAll = () => {
+    resetSiteApp();
+    chosen.forEach(schedule);
+  };
+  for (const path of ["apps/site/src", "packages/ui/src", "packages/design-system/generated", "packages/core/src/generated"]) {
+    watch(join(repo, path), { recursive: true }, rebuildAll);
+  }
+  // Watch the parent directory so replacing a file on save keeps subsequent edits visible.
+  const sharedFiles = {
+    "apps/site": ["index.html"],
+    "packages/ui": ["styles.css", "select.css"],
+    "packages/notify/src": ["links.ts", "reference.ts"],
+  };
+  for (const [path, names] of Object.entries(sharedFiles)) {
+    watch(join(repo, path), (_event, file) => {
+      if (!file || names.includes(file)) rebuildAll();
     });
   }
 }

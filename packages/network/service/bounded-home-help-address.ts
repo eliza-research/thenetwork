@@ -1,5 +1,5 @@
-import { homeHelpAddressStep, type HomeHelpAddressStep } from "../../core/src/generated/privateHomeHelpVenue.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+import { homeHelpAddressStep, type HomeHelpAddressStep } from "@thenetwork/core/rules/privateHomeHelpVenue";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import type { BoundedHomeHelpConsent, HomeHelpConsentKey } from "../src/bounded-home-help-consent.ts";
 import { homeHelpPlanCode } from "./bounded-home-help-consent-command.ts";
 

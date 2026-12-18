@@ -1,9 +1,9 @@
-import { readCapped } from "../../../../packages/platform/src/body.ts";
+import { readCapped } from "@thenetwork/core/body";
 import { gatheringFromService, type GatheringRequest, type GatheringResponse } from "../gatherings.ts";
-import { reviewRevisionCurrent } from "../../../../packages/core/src/generated/reviewDeadline.ts";
-import { friendPlanHasWindow, friendPlanReviewedWindowsValid } from "../../../../packages/core/src/generated/friendshipPlanTimeChoice.ts";
+import { reviewRevisionCurrent } from "@thenetwork/core/rules/reviewDeadline";
+import { friendPlanHasWindow, friendPlanReviewedWindowsValid } from "@thenetwork/core/rules/friendshipPlanTimeChoice";
 import { scrubText } from "../scrub.ts";
-import { sniffType, PHOTO_MAX_BYTES } from "../../../../packages/platform/src/photos.ts";
+import { sniffType, PHOTO_MAX_BYTES } from "@thenetwork/platform/photos";
 import type { BiasReportView, ControlCommand, ControlResult, HealthAlert, HeldQueue, HeldText, MemberPhoto, ReportKind, ReviewProbeText, SafetyAction, SafetyReport, StaffPlanPreview, StaffProbePreview } from "../types.ts";
 import { REVIEW_BLOCK_ERRORS, SAFETY_ERRORS } from "./source.ts";
 

@@ -4,7 +4,7 @@
 // the agent things in confidence) so engines can be tested for privacy leaks.
 import { CITY_IDS, CITY_TZ, DAY, HOUR, canBeMatched, parseReply, type Category, type City, type Edge, type Facet, type Intent, type Member, type MemberId, type OpportunityKind, type Presence, type Proposal, type WorldSnapshot } from "@thenetwork/core";
 import type { RunRecord } from "@thenetwork/core";
-import { matchingHistoryOutcome } from "../../core/src/generated/matchingHistory.ts";
+import { matchingHistoryOutcome } from "@thenetwork/core/rules/matchingHistory";
 import { intentHorizonDays, intentRecordTiming, type Persona } from "./persona.ts";
 import { hash32 } from "@thenetwork/core";
 import { desireById, SKILLS } from "./taxonomy.ts";
@@ -36,7 +36,7 @@ export interface SnapshotFeatures {
   planAgainEdges?: boolean;
   strataProjections?: boolean;
 }
-/** Default since engine v1.2 (docs/results/2026-10-07-engine-v1.2.md). */
+/** Default since engine v1.2 (archived 2026-10-07 engine v1.2 report). */
 export const SNAPSHOT_FEATURES: SnapshotFeatures = { eventsPerWeek: 6, shareInterests: true, hostTags: true, romancePrefs: true, strataProjections: true };
 /** Share of stated interests a member agrees to have mentioned (synthetic dataset: 0.6). */
 export const SHARE_CONSENT = 0.6;

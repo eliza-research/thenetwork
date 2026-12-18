@@ -1,3 +1,4 @@
+import { publicAppId } from "../../core/src/types.ts";
 import type { ConsentUpdate, Event, LineConsent, OtherWording, StopWording } from "../../core/src/generated/sharedLineConsentJourney.ts";
 import { withSignedTurnFixture, type FixtureMember } from "./signedTurnFixture.ts";
 import { serveJourney } from "./serveJourney.ts";
@@ -54,8 +55,8 @@ await withSignedTurnFixture(async ({ service, createMember, sendTurn }) => {
         const { scope, state, app, at } = response.consent;
         if (at !== receivedAt) throw new Error("The consent update lost the gateway receipt time");
         if (scope === "all" && state === "opted_out" && app === null) member.output = ["AllOptedOut"];
-        else if (scope === "app" && state === "opted_in" && app === "love") member.output = ["LoveOptedIn"];
-        else if (scope === "app" && state === "opted_in" && app === "friendship") member.output = ["FriendshipOptedIn"];
+        else if (scope === "app" && state === "opted_in" && app === publicAppId("love")) member.output = ["LoveOptedIn"];
+        else if (scope === "app" && state === "opted_in" && app === publicAppId("friendship")) member.output = ["FriendshipOptedIn"];
         else throw new Error(`Unexpected consent update ${JSON.stringify(response.consent)}`);
       }
       return "accepted";

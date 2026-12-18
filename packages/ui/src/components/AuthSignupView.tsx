@@ -1,5 +1,5 @@
 // spec/authorizationPages.md, "The signup page is a step of the same request"
-import { chromeFor, offersFor, signupConsentStartsTicked, signupDraftNoteShown } from "../../../core/src/generated/authorizationPages.ts";
+import { chromeFor, offersFor, signupConsentStartsTicked, signupDraftNoteShown } from "@thenetwork/core/rules/authorizationPages";
 import type { City, DomainId } from "../../../core/src/types.ts";
 import { focusRing } from "../lib/cn.ts";
 import { AuthShell, type AuthShellProps } from "./AuthShell.tsx";

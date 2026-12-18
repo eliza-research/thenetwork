@@ -20,35 +20,35 @@
 import { canonicalizeLegacyTag, canonicalizeTagInput, CITY_TZ, DAY, HOUR, isCareerDomain, isCity, isLoveDomain, LeakGuard, timeZoneOf } from "@thenetwork/core";
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { calendarBridgeOwnerAllowed, calendarSchedulingPurpose } from "../../core/src/generated/calendarFreeBusy.ts";
-import type { CalendarSchedulingObservation, CalendarSchedulingOwner } from "../../core/src/svc/calendar-scheduling.ts";
+import { calendarBridgeOwnerAllowed, calendarSchedulingPurpose } from "@thenetwork/core/rules/calendarFreeBusy";
+import type { CalendarSchedulingObservation, CalendarSchedulingOwner } from "@thenetwork/core/svc/calendar-scheduling";
 import { schedulingCalendarMembers, type CalendarSchedulingBridge, type CalendarSchedulingTarget } from "./calendar-scheduling.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import type { City, CityId, Clock, MemberId, ReliabilityEvidence, StructuredTagRecord, VenueFeedbackReport, VenueRecord, WorldSnapshot } from "@thenetwork/core";
 import type { RunRecord } from "@thenetwork/core";
 import type { InitialInviteReceipt, NetworkContext, SimMessage } from "@thenetwork/core";
-import { matchingDisabledByRegistry, startupPlan, tickRepairsProjection, tickRunsFollowup } from "../../core/src/generated/runtimeUnit.ts";
-import { legacyIntentReconciliationDue } from "../../core/src/generated/standingIntentManagement.ts";
-import { relayConsentStale, relayRecordMayDispatch } from "../../core/src/generated/relayDecision.ts";
-import { cofounderBoundIntentCurrent, cofounderDeliveryAllowed, cofounderDeliveryIdPrefix, cofounderIntentEligible, cofounderPairCurrent } from "../../core/src/generated/cofounderDispatch.ts";
-import { hireContactAllowed, managerQuestionDeadline, managerQuestionDeliveryCurrent } from "../../core/src/generated/careerHireDispatch.ts";
-import { probeResponseMs } from "../../core/src/generated/probeDispatch.ts";
-import { lovePairContactAllowed } from "../../core/src/generated/loveRadius.ts";
-import { cofounderIntentObjective } from "../../core/src/generated/cofounderIntent.ts";
-import { lateArrivalRosterReady, lateArrivalText, lateArrivalWindow } from "../../core/src/generated/groupLateArrival.ts";
-import { bookingNoticeReceived, canResolveAttendance, feedbackDelayMs, meetingFeedbackCandidate, restoreAttendance, settlementDelayDays, settlementDelayMs } from "../../core/src/generated/meetingSettlement.ts";
+import { matchingDisabledByRegistry, startupPlan, tickRepairsProjection, tickRunsFollowup } from "@thenetwork/core/rules/runtimeUnit";
+import { legacyIntentReconciliationDue } from "@thenetwork/core/rules/standingIntentManagement";
+import { relayConsentStale, relayRecordMayDispatch } from "@thenetwork/core/rules/relayDecision";
+import { cofounderBoundIntentCurrent, cofounderDeliveryAllowed, cofounderDeliveryIdPrefix, cofounderIntentEligible, cofounderPairCurrent } from "@thenetwork/core/rules/cofounderDispatch";
+import { hireContactAllowed, managerQuestionDeadline, managerQuestionDeliveryCurrent } from "@thenetwork/core/rules/careerHireDispatch";
+import { probeResponseMs } from "@thenetwork/core/rules/probeDispatch";
+import { lovePairContactAllowed } from "@thenetwork/core/rules/loveRadius";
+import { cofounderIntentObjective } from "@thenetwork/core/rules/cofounderIntent";
+import { lateArrivalRosterReady, lateArrivalText, lateArrivalWindow } from "@thenetwork/core/rules/groupLateArrival";
+import { bookingNoticeReceived, canResolveAttendance, feedbackDelayMs, meetingFeedbackCandidate, restoreAttendance, settlementDelayDays, settlementDelayMs } from "@thenetwork/core/rules/meetingSettlement";
 import { isLateArrivalPairBooking, parseLateArrivalDeliveryId } from "../src/group-late-arrival.ts";
 import { bookedUpdateKey, rescheduleOfferKey, RESCHEDULE_QUEUE_PREFIX } from "../src/rescheduling.ts";
 import { standingIntentLive } from "../../core/src/standing-intent.ts";
 import { standingEvidenceKey } from "@thenetwork/engine/src/match/standing.ts";
 import { buildWorld, localEmbed, resolveConfig, type EngineConfigInput } from "@thenetwork/engine";
 import type { LoveStandingValidity } from "@thenetwork/engine/src/packs/love/standing.ts";
-import { inviteJoinNoticeLifetimeMs } from "../../core/src/generated/outreachPolicy.ts";
+import { inviteJoinNoticeLifetimeMs } from "@thenetwork/core/rules/outreachPolicy";
 import {
   contextActiveItemCount, contextFacetEligible, contextFacetKept, contextFacetSizeLimit, contextItemLabel, contextMatchItemShown, contextMode, contextSinglePlayer,
   initial as initialContext, step as stepContext, type ContextMode,
-} from "../../core/src/generated/sharedContext.ts";
-import { bookedReminderKey, bookingNoticeReceiptKey, ConsentNetwork, gatheringRepeatOppPrefix, gatheringRepeatProbeKey, meetingFeedbackKey, pendingLoveIntroductions, presentInCity, presentInNyc, relayDispatchCheck, replacementProbeKey, reviewApproved, reviewStateOf, storedTeenStop, storedCalendarOwnerOptedIn, storedInviteNoticePartyCurrent, storedLateArrivalCurrent, type ActionResult, type NetworkOptions, type NetworkState, type StoredStandingIntentChange } from "../src/network.ts";
+} from "@thenetwork/core/rules/sharedContext";
+import { bookedReminderKey, bookingNoticeReceiptKey, ConsentNetwork, gatheringRepeatOppPrefix, gatheringRepeatProbeKey, meetingFeedbackKey, NETWORK_STATE_VERSION, pendingLoveIntroductions, presentInCity, presentInNyc, relayDispatchCheck, replacementProbeKey, reviewApproved, reviewStateOf, storedTeenStop, storedCalendarOwnerOptedIn, storedInviteNoticePartyCurrent, storedLateArrivalCurrent, type ActionResult, type NetworkOptions, type NetworkState, type StoredStandingIntentChange } from "../src/network.ts";
 import { interruptionFeedbackKey } from "../src/interruption-feedback.ts";
 import { recordReliabilityChange, reliabilityEvidenceMoreRestrictive, type MemberReliabilityChange } from "../src/member-reliability.ts";
 import { planProbeReceiptSlot, probeReplyReceiptKey } from "../src/network.ts";
@@ -57,42 +57,42 @@ import { hireSeatCurrent, readHireEvidence } from "../src/career-hire-dispatch.t
 import { lockPeerOpportunityContact } from "./peer-opportunity-admission.ts";
 import type { AppliedProfileFactEdit } from "./profile-fact-edits.ts";
 import { RELAY_SWAP_TTL_MS, SWAP_WITHDRAWN, type RelayCanonical } from "../src/relay.ts";
-import { loadRelayRows, PgStore, runStored, runTick, type NetworkStore } from "../src/store.ts";
-import type { AppId, AppInfo } from "../../platform/src/apps.ts";
-import { applyVenueFeedbackPg, upsertWorkIntro } from "../../platform/src/venue-store.ts";
+import { PgStore, runStored, runTick, type NetworkStore } from "../src/store.ts";
+import type { AppId, AppInfo } from "@thenetwork/platform/apps";
+import { applyVenueFeedbackPg, upsertWorkIntro } from "@thenetwork/platform/venue-store";
 import { automatedFacetPredicate, birthColumns, effectiveAgeOf, effectiveParticipation, facetOf, intentOf, loadSnapshot, presenceOf, type AgeRow } from "./snapshot.ts";
 import { reconcileLegacyIntentRows } from "./standing-intent-reconciliation.ts";
 import { appWiring, type AppWiring } from "./packs.ts";
 import { collectedReplyGuard, currentBookingReceipt, currentBookingReceipts, DryRunAdapter, WAITING_STATUSES, type ChannelAdapter, type Delivery, type Outbound } from "./channel.ts";
-import { normalizeAddress } from "../../blooio/src/phone.ts";
+import { normalizeAddress } from "@thenetwork/blooio/phone";
 import type { InboundTurn, CollectedReply, AtomicReplyReason } from "./inbox.ts";
 import { BOUNDED_HOME_HELP_PROMPT } from "./bounded-home-help-intake.ts";
 import { homeHelpNoticeId, lockHomeHelpNoticeRoster } from "./bounded-home-help-delivery.ts";
 import { gatheringInvitationAdmission } from "./monthly-gathering-delivery.ts";
 import { gatheringNoticeAdmission } from "./monthly-gathering-notices.ts";
 import { currentGatheringRepeatSources, gatheringMatchSourceCurrent, lockGatheringMatchSource } from "./monthly-gathering-match-authority.ts";
-import { gatheringRepeatContactAllowed } from "../../core/src/generated/gatheringRepeatDelivery.ts";
-import type { TurnContext } from "../../core/src/svc/contract.ts";
+import { gatheringRepeatContactAllowed } from "@thenetwork/core/rules/gatheringRepeatDelivery";
+import type { TurnContext } from "@thenetwork/core/svc/contract";
 import { canBeMatched } from "../../core/src/policy.ts";
 import { earliestDayKeyOf, latestDayKeyOf } from "../../core/src/birth-date.ts";
-import { groupAgeAllowed, teenPartnerAge, teenReady } from "../../core/src/generated/friendIntroAge.ts";
-import { teenFriendApp, teenFriendCategory } from "../../core/src/generated/matchLane.ts";
-import { personMinorSignalOpen } from "../../core/src/generated/safetyCase.ts";
-import { recordedChatAge } from "../../core/src/generated/memberAge.ts";
-import { profileAgeCounts } from "../../core/src/generated/siteEnrollment.ts";
-import { lockPersonPhone, lockPersonPhones, PgPeopleStore } from "../../platform/src/pg-store.ts";
-import { atomicMemberReplyMatches, collectedReplyMayLeave } from "../../core/src/generated/signedInbox.ts";
-import type { RecordedMemberAge } from "../../platform/src/store.ts";
-import type { Accounts } from "../../platform/src/accounts.ts";
-import type { HeldMemberInvitation, ReferralJoin } from "../../platform/src/invite-links.ts";
+import { groupAgeAllowed, teenPartnerAge, teenReady } from "@thenetwork/core/rules/friendIntroAge";
+import { teenFriendApp, teenFriendCategory } from "@thenetwork/core/rules/matchLane";
+import { personMinorSignalOpen } from "@thenetwork/core/rules/safetyCase";
+import { recordedChatAge } from "@thenetwork/core/rules/memberAge";
+import { profileAgeCounts } from "@thenetwork/core/rules/siteEnrollment";
+import { lockPersonPhone, lockPersonPhones, PgPeopleStore } from "@thenetwork/platform/postgres";
+import { atomicMemberReplyMatches, collectedReplyMayLeave } from "@thenetwork/core/rules/signedInbox";
+import type { RecordedMemberAge } from "@thenetwork/platform/store";
+import type { Accounts } from "@thenetwork/platform/accounts";
+import type { HeldMemberInvitation, ReferralJoin } from "@thenetwork/platform/invite-links";
 import { inviteReviewContactToken, type InviteRelationship, type MemberInviteEvidence, type MemberInviteRequest } from "../src/invitation.ts";
-import { outputLeaks } from "../../mcp/src/leaks.ts";
+import { outputLeaks } from "@thenetwork/core/model-output";
 // The Observatory's event shape and run summaries, so the console reads what this writes.
-import { eventOf, membersOf, type EventRow } from "../../../apps/observatory/src/events.ts";
+import { eventOf, membersOf, type EventRow } from "./event-rows.ts";
 
-import { GATEWAY_WAITING, NOT_SENT, WAITING, type QueueRow, type RecipientCheck, type RecipientWindowKey } from "../../blooio/src/outbound-queue.ts";
+import { GATEWAY_WAITING, NOT_SENT, WAITING, type QueueRow, type RecipientCheck, type RecipientWindowKey } from "@thenetwork/blooio/queue";
 import { StateView } from "./state-view.ts";
-import { summarizeRun } from "../../../apps/observatory/src/engineCapture.ts";
+import { summarizeRun } from "./run-summary.ts";
 import type { JobPosting } from "../src/jobs.ts";
 import type { GigPosting } from "../src/gigs.ts";
 import { JOB_INTENT } from "@thenetwork/engine/src/packs/career/schema.ts";
@@ -101,7 +101,7 @@ import {
   PgMeetupStore, recordVenueRejection, recordVenueVisit, releaseVenueConcurrentHold, reserveVenueConcurrentHold, upsertMeetupArrival,
   type MeetupArrivalInput, type MemberVenueHistory,
 } from "./meetup-store.ts";
-import type { CompositeVenueProvider } from "../../platform/src/venue-provider.ts";
+import type { CompositeVenueProvider } from "@thenetwork/platform/venue-provider";
 import type { ExternalVenueProvider } from "../src/venue-manager.ts";
 import type {
   VideoMeetingDispatchRequest,
@@ -119,6 +119,8 @@ type PendingWorkIntroDispatch =
 type Row = Record<string, unknown>;
 type TeenPairAvoidance = Parameters<NonNullable<NetworkOptions["onTeenPairAvoid"]>>;
 type TeenPairApproval = NonNullable<TeenPairAvoidance[1]>;
+
+class MissingNetworkState extends Error {}
 
 class TeenPairApprovalConflict extends Error {
   constructor(readonly approval: TeenPairApproval) {
@@ -302,6 +304,7 @@ export class NetworkRuntime {
   readonly city: string;
   readonly cities: readonly CityId[];
   readonly net: ConsentNetwork;
+  private initialState?: NetworkState;
   readonly pg: PgStore;
   readonly meetup: PgMeetupStore;
   readonly store: NetworkStore;
@@ -507,6 +510,7 @@ export class NetworkRuntime {
       },
     });
     this.net.init(this.context());
+    this.initialState = this.net.exportState();
     this.adapter = typeof o.adapter === "function" ? o.adapter(this.net, this) : o.adapter ?? new DryRunAdapter(host.log);
     this.adapter.attach?.(this);
   }
@@ -1047,11 +1051,13 @@ export class NetworkRuntime {
   /** The stored state of this network (inside an app-scoped transaction). */
   private async loadState(fence = false): Promise<NetworkState | undefined> {
     return this.scoped(async tx => {
-      const [r] = await tx`select state, xmin::text as v from network.network_state where id = ${this.pg.id}`;
-      const s = r?.state;
-      if (fence) this.pg.seen = r?.v;
-      // A state without its relay log gets it back from network.relay_records (store.ts).
-      return loadRelayRows(tx, s === undefined ? undefined : ((typeof s === "string" ? JSON.parse(s) : s) as NetworkState), this.app.id, this.pg.id);
+      const { state, version } = await this.pg.readScoped(tx);
+      if (state) this.initialState = undefined;
+      if (fence) {
+        this.pg.seen = version;
+        this.view.load(version);
+      }
+      return state;
     });
   }
 
@@ -1079,6 +1085,10 @@ export class NetworkRuntime {
         this.unit = newUnit();
         await this.refresh();
         const state = await this.loadState(true);
+        if (!state) {
+          if (!this.initialState) throw new MissingNetworkState(`Stored network state disappeared (${this.id})`);
+          this.net.importState(this.initialState);
+        }
         const backupIds = [...new Set([
           ...(state?.opps ?? []).flatMap(opp => opp.stage === "scheduled" && opp.backupVenueId ? [opp.backupVenueId] : []),
           ...(state?.meetups?.meetups ?? []).flatMap(meetup => !meetup.closed && meetup.backupVenueId ? [meetup.backupVenueId] : []),
@@ -1093,7 +1103,6 @@ export class NetworkRuntime {
           this.net.setVenueRuntimeContext({ venueCatalog: null });
           this.host.log(`[meetup] venue context hydration skipped (${this.id}): ${(e as Error).message}`);
         });
-        await this.scoped(tx => this.view.load(tx));
         this.net.setGatheringRepeatSources([]);
         if (state?.matchingEnabled && this.matchingAllowed && this.id === "ntwrk:nyc" && this.host.accountsFor) {
           // A read failure must retry the unit. Only a successful scan may retire an unbooked source.
@@ -1116,6 +1125,7 @@ export class NetworkRuntime {
           await this.view.saved(tx);
           if (u.reliability.length) await this.writeReliability(tx, u.reliability);
         });
+        this.initialState = undefined;
         this.invalidateSnapshotCache();
         if (u.recordedAges) this.recordedAges.push(...u.recordedAges);
         this.committed.push(...u.sends.filter(s => !u.collected.has(s.id)));
@@ -1499,19 +1509,19 @@ export class NetworkRuntime {
 
   async identities() {
     this.invalidateSnapshotCache();
-    const [legacy, platform, emails] = await this.scoped(async tx => [
-      await tx`select ci.member_id, ci.address, m.home_city from network.channel_identities ci
+    const [legacy, platform, emails] = await this.scoped(tx => Promise.all([
+      tx`select ci.member_id, ci.address, m.home_city from network.channel_identities ci
         join network.members m on m.app_id = ci.app_id and m.id = ci.member_id
         where ci.app_id = ${this.app.id} and ci.channel in ('imessage', 'sms') and m.person_id is null
           and not exists (select 1 from platform.phone_identities ph where ph.e164 = ci.address)
           and m.account_status not in ('invited', 'removed') order by ci.is_primary desc, ci.member_id`,
-      await tx`select m.id as member_id, ph.e164 as address, m.home_city from network.members m join platform.phone_identities ph on ph.person_id = m.person_id
+      tx`select m.id as member_id, ph.e164 as address, m.home_city from network.members m join platform.phone_identities ph on ph.person_id = m.person_id
         where m.app_id = ${this.app.id} and m.account_status not in ('invited', 'removed') and ph.hold is null order by m.id`,
-      await tx`select ci.member_id, ci.address, m.home_city from network.channel_identities ci
+      tx`select ci.member_id, ci.address, m.home_city from network.channel_identities ci
         join network.members m on m.app_id = ci.app_id and m.id = ci.member_id
         where ci.app_id = ${this.app.id} and ci.channel = 'email'
           and m.account_status not in ('invited', 'removed') order by ci.is_primary desc, ci.member_id`,
-    ]);
+    ]));
     this.addrToMember.clear(); this.memberToAddr.clear(); this.memberToEmail.clear();
     for (const r of [...platform, ...legacy] as any[]) {
       if (!this.cities.includes(r.home_city)) continue;
@@ -2450,7 +2460,7 @@ export class NetworkRuntime {
   async stateCurrent(tx?: SQL): Promise<boolean> {
     const read = (t: SQL) => tx ? t`select xmin::text as v from network.network_state where id = ${this.pg.id} for share` : t`select xmin::text as v from network.network_state where id = ${this.pg.id}`;
     const [r] = tx ? await read(tx) : await this.scoped(read);
-    return !r || r.v === this.pg.seen;
+    return r ? r.v === this.pg.seen : this.initialState !== undefined;
   }
 
   /** Repair the existing Notify projection after acceptance, including a crash after its SQL commit. */
@@ -2760,12 +2770,32 @@ export class NetworkRuntime {
     this.unit = newUnit();
   }
 
-  /** The review queue, oldest first, from the newest stored state. Read-only: nothing is saved (audit network-service-19). */
-  reviewQueue() {
+  async readPending<T>(kind: "review" | "quarantine", read: (net: ConsentNetwork) => T | Promise<T>, emptyResult?: T): Promise<T | undefined> {
     return this.store.withLock(async () => {
-      await this.importStored();
-      return this.net.reviewQueue().map(item => ({ ...item, judged: this.net.opps.get(item.oppId)?.review?.judged }));
+      const [row] = await this.scoped(tx => {
+        const empty = kind === "review"
+          ? tx`jsonb_typeof(state->'opps') = 'array' and not (state->'opps' @> '[{"stage":"review"}]'::jsonb)`
+          : tx`jsonb_typeof(state->'trust') = 'array' and not (state->'trust' @> '[{"level":"hold"}]'::jsonb)
+               and state->'reports' = '[]'::jsonb`;
+        return tx<{ empty: boolean | null }[]>`select state->'version' = to_jsonb(${NETWORK_STATE_VERSION}::int)
+          and (${empty}) as empty from network.network_state where id = ${this.pg.id}`;
+      });
+      if (!row) return;
+      this.initialState = undefined;
+      if (row.empty === true) return emptyResult;
+      try {
+        await this.importStored();
+      } catch (error) {
+        if (error instanceof MissingNetworkState) return;
+        throw error;
+      }
+      return read(this.net);
     });
+  }
+
+  async reviewQueue() {
+    return await this.readPending("review", net =>
+      net.reviewQueue().map(item => ({ ...item, judged: net.opps.get(item.oppId)?.review?.judged }))) ?? [];
   }
 
   loveStanding(): Promise<LoveStandingValidity | undefined> {

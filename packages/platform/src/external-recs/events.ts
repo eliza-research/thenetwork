@@ -17,7 +17,7 @@ import {
   type RawExternalCandidate,
   type SanitizedExternalQuery,
 } from "@thenetwork/core";
-import { readCapped } from "../body.ts";
+import { readCapped } from "@thenetwork/core/body";
 import {
   cleanExternalSnippet,
   looksLikeCaptchaOrBlock,
@@ -37,6 +37,14 @@ export function normalizeVerifiedPartifulUrl(rawUrl: string): string | null {
   const trimmed = rawUrl.trim();
   const match = PARTIFUL_MEMBER_URL_RE.exec(trimmed);
   return match ? `https://partiful.com/e/${match[1]}` : null;
+}
+
+function isCancelledOrPostponedJsonLdEvent(obj: Record<string, unknown>): boolean {
+  const raw = obj.eventStatus;
+  const values = typeof raw === "string" ? [raw] : Array.isArray(raw) ? raw : [];
+  return values.some(
+    v => typeof v === "string" && /(?:^|\/)Event(?:Cancelled|Postponed)$/.test(v.trim()),
+  );
 }
 
 export function extractJsonLdEvents(html: string): Array<Record<string, unknown>> {
@@ -340,6 +348,7 @@ export function parseLumaPublicCityHtml(
   const ldEvents = extractJsonLdEvents(html);
   const candidates: RawExternalCandidate[] = [];
   for (const ev of ldEvents) {
+    if (isCancelledOrPostponedJsonLdEvent(ev)) continue;
     const title = stripInlineContacts(cleanExternalSnippet(ev.name, 140));
     const rawUrl = typeof ev.url === "string" ? ev.url.trim() : "";
     const canonical = rawUrl.startsWith("https://")
@@ -612,6 +621,7 @@ export function parseEventbriteCityJsonLd(
   const ldEvents = extractJsonLdEvents(html);
   const candidates: RawExternalCandidate[] = [];
   for (const ev of ldEvents) {
+    if (isCancelledOrPostponedJsonLdEvent(ev)) continue;
     const title = stripInlineContacts(cleanExternalSnippet(ev.name, 140));
     const evUrl = typeof ev.url === "string" ? ev.url.trim() : "";
     if (!title || !evUrl) continue;
@@ -938,6 +948,7 @@ export class PartifulMemberEventsProvider implements ExternalRecProvider {
           continue;
         }
         const ld = extractJsonLdEvents(html)[0];
+        if (ld && isCancelledOrPostponedJsonLdEvent(ld)) continue;
         const title = stripInlineContacts(
           cleanExternalSnippet(
             ld?.name ??

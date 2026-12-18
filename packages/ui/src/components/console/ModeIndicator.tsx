@@ -1,6 +1,6 @@
 // spec/consoleNavigation.md, "A mode change clears the subject and the picks"
 import type { ComponentProps } from "react";
-import type { ConsoleMode } from "../../../../core/src/generated/consoleNavigation.ts";
+import type { ConsoleMode } from "@thenetwork/core/rules/consoleNavigation";
 import { cn } from "../../lib/cn.ts";
 import { StatusMark } from "./StatusMark.tsx";
 

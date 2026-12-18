@@ -137,7 +137,7 @@ Put your values in `.env` only. `.env` is in `.gitignore`. [.env.example](.env.e
 | `GOOGLE_PLACES_API_KEY` | Google Places API (New) key for external venue discovery and live open checks with minimal FieldMask (`packages/platform/src/venue-provider.ts`). Makes no call when empty. | Optional | Google Cloud console |
 | `OBSERVATORY_PG_PORT`, `OBSERVATORY_PG_DIR` | Port (default 54339) and data folder (default `runs/pg`) of the dev Postgres. The integration and e2e tests use it. | Optional | |
 | `PG_BIN_DIR` | Folder of the Postgres client programs, if they are not on PATH. | Optional | |
-| `REQUIRE_PG` | `1` makes a Postgres test or sim block fail instead of skip when there is no Postgres. CI sets it. | Optional. Set it to prove that no Postgres case skipped. | |
+| `REQUIRE_PG` | `1` makes a Postgres test or sim block fail instead of skip when there is no Postgres. | Optional. Set it to prove that no Postgres case skipped. | |
 | `NETWORK_DATABASE_URL` | The Postgres database of the service. `pnpm run platform:dev` and `pnpm run db:migrate` need a local one. | Platform dev (section 8) | `postgres://$USER@localhost:54339/<your db>` |
 | `DATABASE_URL` | Fallback database URL for the Observatory and the backend. | Optional | |
 | `PLATFORM_ENV` | `dev`, `staging` or `production`. `platform:dev` sets `dev`. Never set `production` locally. | Set by the dev scripts | |
@@ -169,13 +169,13 @@ integration tests, and end-to-end tests. Do not add unit or smoke tests.
 | `pnpm run quint:check` | Check the whole-flow Quint models, traces, safety, and reachability. | [Quint toolchain](spec/models/README.md#run-the-models) |
 | `pnpm run spec:check-generated` | Verify the checked-in TypeScript and VibeLang outputs against their sources. | Vibestack toolchain |
 | `pnpm run spec:explore` | Run Bombadil on the Career signup flow. | [Chromium and the local platform](SPEC.md#exploring-the-page) |
-| `pnpm run spec:emulate <audit\|status\|capture\|verify>` | Audit, check status, capture, and verify stateful external-service emulators (`packages/mock-services/emulators/manifest.json`). | |
+| `pnpm run spec:emulate <audit\|status\|capture\|verify>` | Audit, check status, capture, and verify stateful external-service emulators (`packages/test/emulation/emulators/manifest.json`). | |
 | `pnpm run spec:qa <plan\|run\|record\|status\|clean>` | Run change-scoped, cached story-driven QA keyed to `spec/**/*.md` stories. | Dev Postgres |
 | `pnpm run sim` | Every default simulation block on pinned seeds: `evals`, `onboard`, `network`, `matching`, `love`, `relay`, `career`, `career-seats`, `exchange`, `fallback`, `friendship`, `meetup`, `clef`, `five-city`, `safety`, `ops`, `pipeline`, `pipeline-love`, `audit`, `journeys`, `full-app`, and `age-liar`. Exits 1 when a blocking gate fails. Offline. No LLM. | Dev Postgres for `safety`, `ops`, `pipeline`, `pipeline-love`, `audit`, and `full-app` (they skip without it) |
 | `pnpm run sim --only <block>` | One block. You can repeat `--only`. Use it while you work. | |
 | `pnpm run sim --quick` | Fewer seeds and shorter runs. Quality gates become tracked. | |
 | `pnpm run sim:full` | Full-App Simulation Mode: boots the platform, network, and MCP stack against loopback Digital Twins. | Dev Postgres |
-| `pnpm run mocks:dev` | Run the [shared Vibestack emulators](packages/mock-services/README.md#run-an-agent-against-the-provider) on loopback. | |
+| `pnpm run mocks:dev` | Run the [shared Vibestack emulators](packages/test/emulation/README.md#run-an-agent-against-the-provider) on loopback. | |
 | `pnpm run check:mirror` | Check the pinned Eliza v4 checkout (`eliza.lock.json`), wire contract parity, and `@elizaos/plugin-network` exports. | `pnpm eliza` |
 | `pnpm run typecheck` | TypeScript for the packages, deploy, tests, scripts and sites. | `pnpm eliza` |
 | `pnpm run test:integration` | Real Postgres, real HTTP servers, the full service. Includes the security suite. | Dev Postgres, `pnpm eliza` |
@@ -242,8 +242,8 @@ Commands to measure matching:
 
 ```bash
 # The ConsentNetwork on the NYC world: arms and scenarios
-node --import tsx --env-file-if-exists=.env packages/network/harness/experiment.ts --days 21 --seed 1
-node --import tsx --env-file-if-exists=.env packages/network/harness/scenarios.ts [scenario_id]
+node --import tsx --env-file-if-exists=.env packages/sim/harness/experiment.ts --days 21 --seed 1
+node --import tsx --env-file-if-exists=.env packages/sim/harness/scenarios.ts [scenario_id]
 
 # The simulated world, and one scenario with pass^k
 node --import tsx --env-file-if-exists=.env packages/sim/src/cli.ts --personas 150 --days 30 --mode discrete --seed 1 --network stub --engine ./packages/sim/src/engineAdapter.ts

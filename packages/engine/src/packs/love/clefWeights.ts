@@ -9,7 +9,7 @@ import { fileAt } from "../../../../core/src/runtime/files.ts";
 // own zero-shot rating question for that dimension (overall also averages face and body), and the
 // calibration assumes the 7-level answers centre on "typical" with SD of about 1.2 levels. Replace it
 // with weights fitted on labelled pairs from our own raters (clef-fit/fit.ts; CLI
-// `pnpm run clef fit`, packages/engine/clef-fit.ts; runbook packages/engine/src/packs/love/clef-fit/README.md), then
+// `pnpm run clef fit`, packages/sim/clef-fit.ts; runbook packages/engine/src/packs/love/clef-fit/README.md), then
 // recalibrate on the live member population (`pnpm run clef calibrate`) so 0 = the population mean and
 // 1 = one population SD. Load a fitted file with `loadClefWeights(path)` (env CLEF_WEIGHTS_PATH on the
 // platform).

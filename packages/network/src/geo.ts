@@ -7,7 +7,7 @@ import {
   type Category, type City, type VenuePriceTier, type VenueRecord,
 } from "@thenetwork/core";
 import { km, type Borough, type LatLng } from "@thenetwork/core/src/geo.ts";
-import { teenActivityOffered, teenFriendMinAge } from "../../core/src/generated/friendIntroAge.ts";
+import { teenActivityOffered, teenFriendMinAge } from "@thenetwork/core/rules/friendIntroAge";
 export { km, type Borough, type LatLng };
 
 export interface Neighborhood extends LatLng { name: string; borough: Borough }

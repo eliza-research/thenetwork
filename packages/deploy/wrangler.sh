@@ -20,7 +20,7 @@
 # slop-date, peon-biz, friends-help. CLOUDFLARE_ACCOUNT_ID selects the account (required).
 set -euo pipefail
 
-# Pinned: the same version as WRANGLER_VERSION in .github/workflows/deploy-sites.yml (a test checks).
+# Keep this in sync with WRANGLER_VERSION in apps/site/deploy/alchemy-sites.ts.
 WRANGLER_VERSION="4.136.3"
 
 if [ "${NTWRK_WRANGLER_USE_OS_SESSION:-}" != "1" ]; then
