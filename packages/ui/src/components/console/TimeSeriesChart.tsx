@@ -286,8 +286,8 @@ export function TimeSeriesChart({
                   <g key={item.id}>
                     {segments.map((segment) => {
                       const line = segment.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ");
-                      const first = segment[0]!;
-                      const last = segment[segment.length - 1]!;
+                      const first = segment[0];
+                      const last = segment[segment.length - 1];
                       const area = `${first.x.toFixed(1)},${zeroY.toFixed(1)} ${line} ${last.x.toFixed(1)},${zeroY.toFixed(1)}`;
                       return (
                         <g key={first.idx}>
