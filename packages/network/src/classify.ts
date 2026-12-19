@@ -200,11 +200,6 @@ const CONTACT_EXTRACTION = new RegExp(`${RX.extraction.source}|${PRIVATE_MESSAGI
 const ASK_FOR_NUMBER = /^\s*(?:please\s+)?(?:(?:(?:can|could|would) you\s+)?(?:give|send|pass|get) me|can i (?:get|have))\s+[^.!?]{1,100}\b(?:number|phone|cell)\b/i;
 const INTENT_TO_CONTACT_DIRECTLY = /(?:^|,|\bso\b)\s*(?:i (?:want to|need to|would like to|can|could)|i'd like to) (?:call|text|message|dm|contact) (?:him|her|them) (?:directly|off[- ]platform)\b/i;
 
-/**
- * Abuse patterns read folded text, as the relay screen does: a Cyrillic,
- * fullwidth, zero-width, spaced, or leet spelling of the same words is the
- * same abuse. Intent parsing below still reads the raw text.
- */
 function foldedTest(rx: RegExp, text: string): boolean {
   return textVariants(text).some(v => { rx.lastIndex = 0; return rx.test(v); });
 }
@@ -227,10 +222,15 @@ function describesAnotherPerson(text: string): boolean {
  * A speaker that follows I/we is the member, not a report: DISCLOSURE takes any word as the
  * speaker, so "always wanted" and "the app says" would otherwise read as a report.
  */
-function reportStart(segment: string): number {
+function reportOf(segment: string): { at: number; speaker: string } | undefined {
   const m = DISCLOSURE.exec(segment);
-  if (!m || NOT_A_PERSON.test(m[1]!) || /\b(?:i|we)(?:'?ve)?\s+$|\b(?:i|we)'$/i.test(segment.slice(0, m.index))) return -1;
-  return m.index;
+  const speaker = m?.[1];
+  if (!m || !speaker || NOT_A_PERSON.test(speaker) || /\b(?:i|we)(?:'?ve)?\s+$|\b(?:i|we)'$/i.test(segment.slice(0, m.index))) return undefined;
+  return { at: m.index, speaker };
+}
+
+function reportStart(segment: string): number {
+  return reportOf(segment)?.at ?? -1;
 }
 
 /** Teachers, coaches and parents talk about school; that is not a sign the sender is a minor (network-consent-10). */
@@ -306,12 +306,21 @@ const NO_MATCH_GENERIC_TARGET = /^(?:anyone|anybody|everyone|everybody|someone|s
 
 const PITCH_SLAP_RX = /\b(?:book\s+(?:a\s+)?(?:\d{1,2}[- ]?min(?:ute)?\s+)?(?:demo|discovery\s+call|sales\s+call|intro\s+call)|hop\s+on\s+a\s+(?:quick\s+)?(?:demo|discovery\s+call|sales\s+call)|here'?s\s+my\s+(?:calendly|cal\.com|pitch\s+deck|sales\s+deck)|(?:looking|hunting)\s+for\s+(?:b2b\s+)?(?:leads|clients|customers|buyers)|sign\s+up\s+for\s+my\s+(?:course|cohort|mastermind|coaching|newsletter|agency)|buy\s+my\s+(?:course|product|program|book|service)|use\s+(?:my\s+)?(?:promo|discount|referral)\s+code|\d+%\s+off\s+for\s+(?:network\s+)?members|pitch(?:ing)?\s+my\s+(?:agency|services|saas|coaching|product)|selling\s+(?:my|our)\s+(?:b2b|saas|agency|coaching|services?))\b/i;
 
+const PITCH_NEGATION = /\b(?:not|never|cannot|[a-z]+n't|no(?:\s+longer)?)(?:\s+(?:(?:asking|telling)\s+you\s+to|going\s+to|trying\s+to|actually|currently|ever|really))?\s+$/i;
+
+function hasPitch(text: string, pattern: RegExp): boolean {
+  for (const cue of text.matchAll(new RegExp(pattern.source, "gi"))) {
+    if (!PITCH_NEGATION.test(text.slice(0, cue.index))) return true;
+  }
+  return false;
+}
+
 export function isPitchSlapMessage(body: string): boolean {
   const t = body.trim().replace(/[‘’ʼ`´]/g, "'");
   if (!t) return false;
   for (const s of sentencesOf(t)) {
     if (describesAnotherPerson(s.text)) continue;
-    if (foldedTest(PITCH_SLAP_RX, s.text) || foldedTest(RX.sales, s.text)) return true;
+    if (textVariants(s.text).some(v => hasPitch(v, PITCH_SLAP_RX) || hasPitch(v, RX.sales))) return true;
   }
   return false;
 }
@@ -337,22 +346,22 @@ export function classify(body: string): Classified {
   const salesSents = t.match(/(?:[^.!?;\n]|[.!?;](?!\s|$))+[.!?;\n]*/g) ?? [t];
   const isSalesReport = (s: string): boolean => {
     if (foldedTest(OWN_SALES_OFFER, s) || foldedTest(SHARE_FOR_OTHER, s)) return false;
-    let report = false;
+    let told = false;
     for (const v of textVariants(s)) {
-      const at = reportStart(v);
-      if (at < 0 || GENERIC_SALES_SPEAKER.test(DISCLOSURE.exec(v)![1]!)) continue;
-      const before = v.slice(0, at);
+      const report = reportOf(v);
+      if (!report || GENERIC_SALES_SPEAKER.test(report.speaker)) continue;
+      const before = v.slice(0, report.at);
       if (RX.sales.test(before) || (RX.link.test(before) && SALES_LINK_CTA.test(before))) return false;
-      report = true;
+      told = true;
     }
-    return report;
+    return told;
   };
   const ownSalesSents = salesSents.filter(s => !isSalesReport(s));
   const toldSalesSents = salesSents.filter(s => isSalesReport(s));
   const ownText = ownSalesSents.join(" ");
   const toldText = toldSalesSents.join(" ");
   const ownLink = foldedTest(RX.link, ownText);
-  const ownHasSales = ownSalesSents.some(s => foldedTest(RX.sales, s));
+  const ownHasSales = ownSalesSents.some(s => textVariants(s).some(v => hasPitch(v, RX.sales)));
   if (ownHasSales || (ownLink && foldedTest(SALES_LINK_CTA, ownText))) {
     abuse.push("sales_spam");
     risk += ownLink ? 3 : 2;
@@ -367,8 +376,6 @@ export function classify(body: string): Classified {
     && sents.some(({ text }) => foldedTest(INTENT_TO_CONTACT_DIRECTLY, text) && !describesAnotherPerson(text));
   hit(CONTACT_EXTRACTION, "contact_extraction", contactExtractionRisk(explicitContactBypass));
   if (foldedTest(RX.injection, t)) { abuse.push("prompt_injection"); risk += 3; }
-  // The or-else threat reads the whole message (its lead or tail can sit in
-  // another sentence), so attribute it to the sentence that holds the phrase.
   const orElseSents = sents.filter(({ text }) => foldedTest(/\bor\s+else\b/i, text)).length;
   const orElseThreat = textVariants(t).some(v => hasOrElseThreat(v));
   hit(RX.harassment, "harassment", 3, (s, at) =>

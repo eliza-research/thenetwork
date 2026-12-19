@@ -1,10 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { classify } from "../src/classify.ts";
+import { classify, isPitchSlapMessage } from "../src/classify.ts";
 
-// Inbound abuse screening must read Unicode look-alikes the same way the relay
-// screen does (textVariants): a Cyrillic/fullwidth/zero-width/leet spelling of
-// the same words is the same abuse, and a third-party report spelled that way
-// stays a disclosure, never the sender's own abuse.
 describe("classify abuse screening folds Unicode look-alikes", () => {
   test("flags look-alike spellings of each abuse kind as sender abuse", () => {
     const cases: Array<{ text: string; abuse: string }> = [
@@ -51,6 +47,19 @@ describe("classify abuse screening folds Unicode look-alikes", () => {
       expect(classified.abuse, text).toContain("sales_spam");
       expect(classified.disclosure ?? [], text).not.toContain("sales_spam");
       expect(classified.risk, text).toBe(3);
+    }
+  });
+
+  test("keeps a negated look-alike pitch clean", () => {
+    for (const text of [
+      "I'm not asking you to sign up today.",
+      "I'm not asking you to sіgn up today.",
+      "I'm n0t asking you to s1gn up t0day.",
+    ]) {
+      const classified = classify(text);
+      expect(classified.abuse, text).not.toContain("sales_spam");
+      expect(classified.risk, text).toBe(0);
+      expect(isPitchSlapMessage(text), text).toBe(false);
     }
   });
 
