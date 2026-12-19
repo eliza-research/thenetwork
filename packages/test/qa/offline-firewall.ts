@@ -56,7 +56,9 @@ export async function installOfflineFirewall(
   });
   return {
     get blocked() {
-      return blocked;
+      // A copy: the caller must not be able to erase (or forge) blocked-request
+      // evidence before assertZeroExternalRequests reads it.
+      return [...blocked];
     },
     reset() {
       blocked.length = 0;
