@@ -162,6 +162,21 @@ describe.skipIf(!pgAvailable)("feedback attribution to the exact connection", ()
     await service.close(); svc = undefined;
   }, T);
 
+  test("a punctuality statement about the counterpart is not a no-show", async () => {
+    for (const [id, text] of [
+      ["feedback-never-late", "It was great, he never showed up late and we really clicked."],
+      ["feedback-never-early", "It was great, she never arrived early but we really clicked."],
+      ["feedback-never-in-time", "It was great, he never came in time but we really clicked."],
+    ] as const) {
+      const { service, clock, secret, rae, sam, latest, state } = await setup();
+      await signedText(service, clock, secret, RAE, id, text);
+      const after = await state();
+      expect(after.opps.find(o => o.id === latest.id)?.post?.[rae], text).toMatchObject({ otherNoShow: false });
+      expect(after.feedback.find(f => f.about === sam)?.sentiment, text).not.toBe("negative");
+      await service.close(); svc = undefined;
+    }
+  }, T);
+
   test("a lower-case common word does not reroute feedback to an earlier connection", async () => {
     const { service, clock, secret, sam, latest, state } = await setup("Will");
     await signedText(service, clock, secret, RAE, "feedback-will-lowercase", "It was great, will do it again.");
