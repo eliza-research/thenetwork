@@ -211,7 +211,7 @@ const ES_RESCHEDULE_DAYS: Record<string, string> = {
 const ES_RESCHEDULE_NUMBERS: Record<string, number> = {
   una: 1, un: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8,
   nueve: 9, diez: 10, once: 11, doce: 12, quince: 15, veinte: 20, treinta: 30,
-  cuarenta: 40, cuarenta_y_cinco: 45, sesenta: 60, noventa: 90,
+  cuarenta: 40, cincuenta: 50, sesenta: 60, setenta: 70, ochenta: 80, noventa: 90,
 };
 const ES_DAY = Object.keys(ES_RESCHEDULE_DAYS).join("|");
 const ES_NUM = Object.keys(ES_RESCHEDULE_NUMBERS).join("|");
@@ -229,19 +229,24 @@ const ES_VOTE_YES = /^(?:si|claro(?: que si)?|perfecto|vale|de acuerdo|cuenta co
 const ES_VOTE_NO = /^(?:no puedo|no me funciona|no me viene bien|no me va bien|dejalo como esta|dejala como esta|mejor el original|paso|no,? gracias|no)[.!?\s]*$/;
 
 function spanishRescheduleText(raw: string): string {
-  const t = raw.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[¿¡]/g, "").replace(/\s+/g, " ").trim();
+  let t = raw.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[¿¡]/g, "").replace(/\s+/g, " ").trim();
   if (ES_VOTE_YES.test(t)) return "yes";
+  // Composite tens read as one number: "cuarenta y cinco" is 45, not 40 + "y cinco".
+  const tens: Record<string, number> = { treinta: 30, cuarenta: 40, cincuenta: 50, sesenta: 60, setenta: 70, ochenta: 80, noventa: 90 };
+  const units: Record<string, number> = { uno: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9 };
+  t = t.replace(/\b(treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa) y (uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve)\b/g,
+    (_m, a: string, b: string) => String(tens[a]! + units[b]!));
   if (ES_VOTE_NO.test(t) && t !== "no") return "no";
   const day = new RegExp(`\\b(?:${ES_DAY})\\b`);
   if (!ES_MOVE_IT.test(t) && !/\bque (?:tal|te parece)\b/.test(t) && !/\bpodemos hacerlo\b/.test(t)) return raw;
   ES_MOVE_IT.lastIndex = 0;
   // A condition or a denial of the move itself is no request yet.
-  if (/^(?:si|en caso de que)\b/.test(t)) return raw;
+  if (/\ben caso de que\b/.test(t) || /\bsi\s+(?!(?:quieres|puedes|te parece|te va bien|te viene bien|podemos)\b)/.test(t)) return raw;
   let s = ` ${t} `;
   // "no puedo el sábado, ¿podemos moverlo al domingo?" refuses one day and proposes another.
   s = s.replace(new RegExp(`\\bno puedo (?:el |la )?(${ES_DAY})\\b`, "g"),
     (_m, d: string) => `can't do ${ES_RESCHEDULE_DAYS[d]}`);
-  if (/\b(?:no|nunca|jamas|tampoco)\s+(?:quiero\s+|necesito\s+|lo\s+|la\s+)?(?:mover|cambiar|reprogramar|posponer|aplazar|pasar|trasladar|correr|muevas|cambies|mueva|cambie)(?:lo|la)?\b/.test(s)) return raw;
+  if (/\b(?:no|nunca|jamas|tampoco)\s+(?:quiero\s+|podemos\s+|puedo\s+|necesito\s+|lo\s+|la\s+)?(?:mover|cambiar|reprogramar|posponer|aplazar|pasar|trasladar|correr|adelantar|atrasar|retrasar|muevas|cambies|mueva|cambie|adelantemos|atrasemos|retrasemos)(?:lo|la)?\b/.test(s)) return raw;
   if (!day.test(s) && !/\b(?:hora|horas|minutos|mediodia|esta noche|por la)\b/.test(s)) return raw;
 
   // Relative shifts first: "atrasarlo una hora", "muévelo media hora más tarde",
