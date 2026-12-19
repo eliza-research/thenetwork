@@ -21,7 +21,9 @@ export function countsMember(m: ObsMember): ObsMember {
 }
 
 export function countsOpp(o: ObsOpportunity): ObsOpportunity {
-  const { feedback: _f, review, ...rest } = o;
+  // The counts view never carries hidden truth: stripOracle keeps an
+  // unsafe oracle for the full staff view, so drop it here explicitly.
+  const { feedback: _f, oracle: _o, review, ...rest } = o;
   if (!review) return { ...rest, explanations: {}, objective: "" };
   const { note: _n, judgeExplanation: _j, reviewer: _r, ...safeReview } = review;
   return { ...rest, review: safeReview, explanations: {}, objective: "" };
