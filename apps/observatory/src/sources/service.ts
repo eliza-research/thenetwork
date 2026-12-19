@@ -258,11 +258,12 @@ export class ServiceClient {
           const id = str(x.id, 300);
           if (!id) return [];
           const memberId = str(x.memberId, 200);
-          const at = Number(x.createdAt ?? x.at), deadline = x.deadline === null || x.deadline === undefined ? NaN : Number(x.deadline);
+          const epoch = (v: unknown) => (Number.isSafeInteger(v) && (v as number) > 0 ? v as number : undefined);
+          const at = epoch(x.createdAt) ?? epoch(x.at), deadline = epoch(x.deadline);
           return [{
             id, queue, reasons: Array.isArray(x.reasons) ? x.reasons.filter((r): r is string => typeof r === "string").map(r => r.slice(0, 120)).slice(0, 20) : [],
             ...(str(x.kind, 60) ? { kind: str(x.kind, 60) } : {}), ...(str(x.to, 40) ? { to: maskTo(str(x.to, 40)!) } : {}),
-            ...(memberId ? { memberId } : {}), ...(Number.isFinite(at) ? { createdAt: at } : {}), ...(Number.isSafeInteger(deadline) ? { deadline } : {}),
+            ...(memberId ? { memberId } : {}), ...(at !== undefined ? { createdAt: at } : {}), ...(deadline !== undefined ? { deadline } : {}),
             ...(x.minor === true ? { textHidden: "minor" as const } : queue === "leak" && str(x.text) ? { text: str(x.text) } : {}),
           }];
         }),
