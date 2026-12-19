@@ -73,7 +73,7 @@ const CARDINAL_COUNT = `(?:(?:a|${COUNT_UNIT})(?:-|\\s+)hundred(?:(?:-|\\s+)(?:a
 const OPENING_NUMBER = "[+-]?\\d+(?:[.,/–—-]\\d+)*(?:e[+-]?\\d+)?";
 export const MULTIPLIER_COUNT = String.raw`${OPENING_NUMBER}\s*[x×]`;
 const DOZEN_COUNT = String.raw`(?:(?:a\s+half|half(?:[-\s]+a)?|(?:a\s+)?couple(?:\s+of)?|a|zero|${MULTIPLIER_COUNT}|${OPENING_NUMBER}|${CARDINAL_COUNT}(?:\s+and\s+a\s+half)?)[-\s]+)?dozen`;
-export const SPELLED_COUNT = `(?:${DOZEN_COUNT}|${CARDINAL_COUNT})`;
+const SCORE_COUNT = `(?:(?:a|${CARDINAL_COUNT}|${OPENING_NUMBER})[-\s]+score(?:\s+of)?|score\s+of)`; export const SPELLED_COUNT = `(?:${DOZEN_COUNT}|${SCORE_COUNT}|${CARDINAL_COUNT})`;
 const OPENING_COUNT = `(?:${OPENING_NUMBER}|${MULTIPLIER_COUNT}|zero|no|${SPELLED_COUNT})`;
 const LABELED_OPENING_COUNT = new RegExp(`(?<![\\w.+/–—-]|\\$\\s*)(?<!\\b(?:several|few|many|some|multiple)\\s+)(${OPENING_COUNT})\\s+(open(?:ing)?s?|roles?|seats?|positions?|hires?|people|spots?)\\b`, "i");
 const AUDIENCE_PEOPLE = /\b(?:for(?:\s+(?:a|an|the)\s+(?:party|event|group|wedding|dinner|lunch|gathering)\s+of)?|serving|serves|hosting|feeding|expecting|teach(?:ing)?|train(?:ing)?|coach(?:ing)?|interview(?:ing)?|tutor(?:ing)?|helping|party of|group of|event of|team of|staff of|company of|department of|crew of)\s*$/i;
@@ -270,7 +270,7 @@ export function readOpeningCount(text: string): number {
   const dozen = /\bdozen$/i.test(text);
   if (dozen && /^(?:a\s+)?half\b/i.test(text)) return 6;
   if (dozen && /^(?:a\s+)?couple\b/i.test(text)) return 24;
-  const extraHalf = dozen && /\band\s+a\s+half\s+dozen$/i.test(text);
+  if (/score(?:\s+of)?$/i.test(text)) { const q = text.replace(/[-\s]*score(?:\s+of)?$/i, ""); return (q === "" || /^a$/i.test(q) ? 1 : readOpeningCount(q)) * 20; } const extraHalf = dozen && /\band\s+a\s+half\s+dozen$/i.test(text); const extraHalf = dozen && /\band\s+a\s+half\s+dozen$/i.test(text);
   const quantity = (dozen ? text.replace(/(?:\s+and\s+a\s+half)?[-\s]*dozen$/i, "") || "1" : text).replace(/(\d)\s*[x×]$/i, "$1");
   const words = quantity.toLowerCase().split(/[-\s]+/).filter(word => word !== "and");
   const numeric = /^\d{1,3}(?:,\d{3})+$/.test(quantity) ? quantity.replaceAll(",", "") : quantity;

@@ -10,7 +10,7 @@ describe("posting openings stated as a dozen", () => {
   });
 
   test.each([
-    ["half dozen", 6], ["half-dozen", 6], ["one dozen", 12], ["2 dozen", 24], ["two dozen", 24], ["five dozen", 60], ["1.5 dozen", 18], ["two and a half dozen", 30],
+    ["half dozen", 6], ["half-dozen", 6], ["one dozen", 12], ["2 dozen", 24], ["two dozen", 24], ["five dozen", 60], ["1.5 dozen", 18], ["two and a half dozen", 30], ["a score", 20], ["a score of", 20], ["two score", 40], ["2 score", 40],
   ] as const)("keeps %s whole in the title, label and correction", (words, openings) => {
     const post = "We're hiring " + words + " designers, $90k-$120k, remote";
     expect(parsePosting(post)).toMatchObject({ title: "designers", openings, mode: "remote" });
