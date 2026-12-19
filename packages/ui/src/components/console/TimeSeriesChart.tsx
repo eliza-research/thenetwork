@@ -94,7 +94,8 @@ export function TimeSeriesChart({
     );
   }
 
-  const resolved = series.map((item, index) => ({
+  const uniqueSeries = series.filter((item, index) => series.findIndex((prev) => prev.id === item.id) === index);
+  const resolved = uniqueSeries.map((item, index) => ({
     ...item,
     token: item.color ?? palette[index % palette.length],
     visible: !hiddenIds.includes(item.id),
