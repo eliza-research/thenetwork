@@ -96,7 +96,9 @@ export class TakeoverAgent implements PersonaAgent {
     const cancels = cancellationRequests.length > 0;
     if ((booked || cancels) && !namesBooking && bookedTextDeclines(text, cancels || answer === "no")) {
       const upcoming = booked?.proposalId
-        ?? Object.entries(mem.proposals).find(([, pr]) => pr.decision !== "decline" && pr.at && pr.at > ctx.now)?.[0] ?? pid;
+        ?? Object.entries(mem.proposals)
+          .filter(([, pr]) => pr.decision !== "decline" && pr.at && pr.at > ctx.now)
+          .sort((a, b) => a[1].at! - b[1].at!)[0]?.[0] ?? pid;
       if (upcoming && mem.proposals[upcoming]) mem.proposals[upcoming]!.plannedShow = false;
       return { ...base, intent: "flake_notice", decision: "none", proposalId: upcoming };
     }
