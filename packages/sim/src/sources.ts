@@ -97,9 +97,12 @@ export interface RichnessCandidate { id: string; archetype: Archetype; tenureDay
  */
 export function assignRichness(cands: RichnessCandidate[], r: Rng, mix: Partial<Record<RichnessTier, number>> = DEFAULT_RICHNESS_MIX): Map<string, RichnessTier> {
   const m = { ...DEFAULT_RICHNESS_MIX, ...mix };
-  const total = RICHNESS_TIERS.reduce((s, t) => s + m[t], 0) || 1;
+  const weights = RICHNESS_TIERS.map(t => (Number.isFinite(m[t]) && m[t] > 0 ? m[t] : 0));
+  const total = weights.reduce((s, w) => s + w, 0);
+  const shares = total > 0 ? weights : RICHNESS_TIERS.map(t => DEFAULT_RICHNESS_MIX[t]);
+  const shareTotal = shares.reduce((s, w) => s + w, 0);
   const n = cands.length;
-  const raw = RICHNESS_TIERS.map(t => (m[t] / total) * n);
+  const raw = shares.map(w => (w / shareTotal) * n);
   const quota = raw.map(Math.floor);
   let left = n - quota.reduce((s, q) => s + q, 0);
   [...raw.keys()].sort((a, b) => (raw[b]! - quota[b]!) - (raw[a]! - quota[a]!) || a - b).forEach(i => { if (left > 0) { quota[i]!++; left--; } });
