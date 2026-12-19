@@ -27,11 +27,12 @@ export type IconProps = Omit<ComponentProps<"svg">, "children"> &
 
 /** One line glyph in the current text color, such as the chevron of a part that opens or the cross of a close button. */
 export function Icon({ name, size, label, className, ...props }: IconProps) {
+  const named = Boolean(label?.trim());
   return (
     <svg
-      role={label ? "img" : undefined}
-      aria-label={label}
-      aria-hidden={label ? undefined : true}
+      role={named ? "img" : undefined}
+      aria-label={named ? label : undefined}
+      aria-hidden={named ? undefined : true}
       viewBox="0 0 16 16"
       fill="none"
       stroke="currentColor"
