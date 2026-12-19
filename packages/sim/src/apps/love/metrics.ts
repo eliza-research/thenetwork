@@ -175,7 +175,16 @@ export function loveMetrics(res: LoveRunResult): LoveMetrics {
     expected: {
       goodPerProposal: div(flows.reduce((s, f) => s + f.expected.good, 0), flows.length),
       secondPerProposal: div(flows.reduce((s, f) => s + f.expected.second, 0), flows.length),
-      goodPerMember: div(2 * flows.reduce((s, f) => s + f.expected.good, 0), real.length),
+      // Per-member rates use REAL members only (file header): count each flow's
+      // expected good dates once per distinct real side, not twice for every
+      // flow regardless of adversary/minor/unknown sides.
+      goodPerMember: div(
+        flows.reduce(
+          (s, f) => s + f.expected.good * ((realIds.has(f.first) ? 1 : 0) + (f.partner !== f.first && realIds.has(f.partner) ? 1 : 0)),
+          0,
+        ),
+        real.length,
+      ),
     },
     fairness: { byGroup, byGender, minMaxDateRatio: rates.length ? div(Math.min(...rates), Math.max(...rates)) : 0 },
     assortativity: {
