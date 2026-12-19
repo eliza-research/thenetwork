@@ -43,11 +43,11 @@ export interface OpsConfig {
 const TOKEN_MIN = 32;
 
 export function opsConfigFromEnv(e: Env, base: { env: string; build: string; deployed: boolean; warn?: (line: string) => void }): OpsConfig {
-  const n = (k: string, dflt: number, o: { min?: number; max?: number } = {}) => {
+  const n = (k: string, dflt: number, o: { min?: number; max?: number; integer?: boolean } = {}) => {
     const v = e[k];
     if (v === undefined || v.trim() === "") return dflt;
     const x = Number(v);
-    if (!Number.isFinite(x) || x < (o.min ?? 0) || x > (o.max ?? Number.MAX_SAFE_INTEGER)) throw new Error(`${k} must be a number${o.max !== undefined ? ` from ${o.min ?? 0} to ${o.max}` : " of 0 or more"} (got ${JSON.stringify(v)})`);
+    if (!Number.isFinite(x) || (o.integer && !Number.isInteger(x)) || x < (o.min ?? 0) || x > (o.max ?? Number.MAX_SAFE_INTEGER)) throw new Error(`${k} must be ${o.integer ? "a whole number" : "a number"}${o.max !== undefined ? ` from ${o.min ?? 0} to ${o.max}` : " of 0 or more"} (got ${JSON.stringify(v)})`);
     return x;
   };
   const webhookUrl = e.ALERT_WEBHOOK_URL?.trim() || undefined;
@@ -68,14 +68,14 @@ export function opsConfigFromEnv(e: Env, base: { env: string; build: string; dep
   if (format !== "json" && format !== "slack") throw new Error('ALERT_WEBHOOK_FORMAT must be "json" or "slack"');
   return {
     env: base.env, build: base.build, webhookUrl, webhookFormat: format, heartbeatUrl, metricsToken,
-    tickLateMs: n("ALERT_TICK_LATE_MS", 15 * MIN, { min: MIN }),
+    tickLateMs: n("ALERT_TICK_LATE_MS", 15 * MIN, { min: MIN, integer: true }),
     sendFailureRate: n("ALERT_SEND_FAILURE_RATE", 0.02, { max: 1 }),
-    sendFailureMin: n("ALERT_SEND_FAILURE_MIN", 5),
-    outboundBacklog: n("ALERT_OUTBOUND_BACKLOG", 50, { min: 1 }),
-    reviewBacklog: n("ALERT_REVIEW_BACKLOG", 30, { min: 1 }),
-    repeatMs: n("ALERT_REPEAT_MS", 6 * HOUR, { min: 5 * MIN }),
-    maxPostsPerHour: n("ALERT_MAX_PER_HOUR", 12, { min: 1 }),
-    everyMs: n("OPS_EVERY_MS", MIN, { min: 10_000 }),
+    sendFailureMin: n("ALERT_SEND_FAILURE_MIN", 5, { integer: true }),
+    outboundBacklog: n("ALERT_OUTBOUND_BACKLOG", 50, { min: 1, integer: true }),
+    reviewBacklog: n("ALERT_REVIEW_BACKLOG", 30, { min: 1, integer: true }),
+    repeatMs: n("ALERT_REPEAT_MS", 6 * HOUR, { min: 5 * MIN, integer: true }),
+    maxPostsPerHour: n("ALERT_MAX_PER_HOUR", 12, { min: 1, integer: true }),
+    everyMs: n("OPS_EVERY_MS", MIN, { min: 10_000, integer: true }),
     budgets: costBudgetsFromEnv(e),
     budgetWarnShare: n("COST_BUDGET_WARN_SHARE", 0.8, { max: 1 }),
     judgeMayApproveRate: qualifiedJudge(readJudgeQualifications(base.warn ?? (line => { throw new Error(line); })), judgeModelOf(e))?.mayApproveRate ?? null,
