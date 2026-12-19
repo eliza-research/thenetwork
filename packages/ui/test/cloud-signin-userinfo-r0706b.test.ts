@@ -5,7 +5,7 @@ afterEach(() => { vi.unstubAllGlobals(); });
 
 const stubUrl = (url: string) => {
   vi.stubGlobal("window", { location: { href: "https://ntwrk.party/join" } });
-  vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(Response.json({ url })));
+  vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(Response.json({ url }))));
 };
 
 describe("startCloud", () => {
