@@ -51,5 +51,10 @@ describe("parseReply attendance commitments", () => {
     expect(parseReply("who can make it?").answer).toBe("unsure");
     expect(parseReply("i don't know if i can make it").answer).toBe("unsure");
     expect(parseReply("voy a ver").answer).toBe("unsure");
+    expect(parseReply("sam can make it").answer).toBe("unsure");
+    expect(parseReply("i'll come back to you tomorrow").answer).toBe("unsure");
+    expect(parseReply("i'll go check my calendar").answer).toBe("unsure");
+    expect(parseReply("can make it at seven").answer).toBe("yes");
+    expect(parseReply("i'll go at seven").answer).toBe("yes");
   });
 });
