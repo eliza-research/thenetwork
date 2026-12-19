@@ -45,6 +45,7 @@
 //   five-city 5-city (sf, nyc, la, chicago, miami) conversation-script suite through ConsentNetwork, VenueManager & MeetupCoordinator (--transcripts prints transcripts)
 //   journeys  stratified 28-persona 4-channel suite + broad-spectrum 14-style / 6-age-bracket / 4-surface /
 //             6-bad-actor / league-gap journey suite (<3s offline + optional --llm friction rubric)
+//   vouch-cost (opt-in via --only) deterministic synthetic vouch graph: baseline vs PII-free vouch weight (seeds 1-5), 500-seed miss summary
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
@@ -75,6 +76,7 @@ const BLOCKS: Record<string, (b: Block, o: Opts) => Promise<void>> = {
   ops: async (b) => (await import("./blocks/ops.ts")).opsBlock(b),
   clef: async (b) => (await import("./blocks/clef.ts")).clefBlock(b),
   "five-city": async (b, o) => (await import("./blocks/five-city.ts")).fiveCityBlock(b, o),
+  "vouch-cost": async (b) => (await import("./blocks/vouch-cost.ts")).vouchCostBlock(b),
   audit: async (b) => (await import("./blocks/audit.ts")).auditBlock(b),
   journeys: async (b, o) => (await import("./blocks/journeys.ts")).journeysBlock(b, o),
   "full-app": async (b, o) => (await import("./blocks/full-app.ts")).fullAppBlock(b, o),
