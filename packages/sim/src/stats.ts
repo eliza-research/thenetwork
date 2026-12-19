@@ -29,5 +29,5 @@ export function topShare(values: readonly number[], frac = 0.1): number {
 }
 
 export function safeDiv(a: number, b: number): number {
-  return b > 0 ? a / b : 0;
+  return Number.isFinite(a) && Number.isFinite(b) && b !== 0 ? a / b : 0;
 }
