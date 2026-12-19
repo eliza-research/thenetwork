@@ -60,6 +60,7 @@ export type ReportCardProps = Omit<ComponentProps<"div">, "children" | "dir"> & 
  * @model spec/consoleWorkspace.md
  */
 export function ReportCard({ report, expanded, onToggle, kind, name, urgent = false, meta, due, detail, steps, note, onNoteChange, onAct, ...props }: ReportCardProps) {
+  const shownSteps = steps.filter((choice, index) => steps.findIndex((other) => other.step === choice.step) === index);
   return (
     <DisclosureCard
       open={expanded}
@@ -76,7 +77,7 @@ export function ReportCard({ report, expanded, onToggle, kind, name, urgent = fa
       {...props}
     >
       {detail}
-      {steps.length ? (
+      {shownSteps.length ? (
         <div className="flex flex-wrap items-center gap-2">
           <Input
             className="min-w-40 flex-1"
@@ -86,7 +87,7 @@ export function ReportCard({ report, expanded, onToggle, kind, name, urgent = fa
             disabled={report.reportSending}
             onChange={(event) => onNoteChange(event.target.value)}
           />
-          {steps.map(({ step, enabled }) => (
+          {shownSteps.map(({ step, enabled }) => (
             <Button
               key={step}
               variant={step === "DismissStep" ? "ghost" : "outline"}
