@@ -743,3 +743,75 @@ test("a minor report about a known teen closes the teen's items, opens a case fo
   expect(w.net.safetyCases().some(c => c.memberId === "t18" && c.events.some(e => e.kind === "adult_after_teen_contact"))).toBe(false);
   expect(bars).toEqual([]);
 });
+
+test("a record-level ageConflict stops an adult member's sends, eligibility, manager seats, gatherings, relays, and open bookings", async () => {
+  const w = world(["a30", "a31", "a32"], { plans: false, app: "ntwrk" }, friendSeeker);
+  await w.onboard("a30", "a31", "a32");
+  const now = w.clock.now();
+  expect(w.net.recipientPolicy("a30", "probe", { about: ["a31"] })).toEqual({ ok: true });
+  expect(w.net.recipientPolicy("a31", "probe", { about: ["a30"] })).toEqual({ ok: true });
+  expect(w.net.eligible("a30")).toBe(true);
+  expect(w.net.managerProblem("a30")).toBeUndefined();
+  expect(w.net.gatheringPriorityEvidence(now).map(e => e.memberId).sort()).toEqual(["a30", "a31", "a32"]);
+  expect([...w.net.gatheringGroupingEvidence(["a30", "a31", "a32"], now).members].sort()).toEqual(["a30", "a31", "a32"]);
+
+  inject(w, { id: "adult-booked-conflict", participants: ["a30", "a31"], stage: "scheduled", teen: false, meetingAt: now + DAY });
+  expect(w.net.exportState().opps.find(o => o.id === "adult-booked-conflict")?.stage).toBe("scheduled");
+
+  // Platform birth readings now conflict while the youngest recorded age is still 30 (adult).
+  w.members.find(m => m.id === "a30")!.ageConflict = true;
+  expect(w.net.recipientPolicy("a30", "probe", { about: ["a31"] })).toEqual({ ok: false, reason: "minor" });
+  expect(w.net.recipientPolicy("a31", "probe", { about: ["a30"] })).toEqual({ ok: false, reason: "other_not_matchable" });
+  expect(w.net.eligible("a30")).toBe(false);
+  expect(w.net.managerProblem("a30")).toBe("adults_only");
+  expect(w.net.gatheringPriorityEvidence(now).map(e => e.memberId).sort()).toEqual(["a31", "a32"]);
+  expect([...w.net.gatheringGroupingEvidence(["a30", "a31", "a32"], now).members].sort()).toEqual(["a31", "a32"]);
+  expect(w.net.packInput(now).members.some(m => m.id === "a30")).toBe(false);
+
+  // Number and text relays refuse while the platform age conflict is open.
+  const clean = { hook: async () => ({ flags: [], block: [] }) };
+  const relayMark = w.mark();
+  const number = await w.net.relayRequest({ itemId: "conflict-number-1", from: "a30", kind: "contact_share", matchId: "adult-booked-conflict" }, clean);
+  expect(number.decision).toBe("refused");
+  const text = await w.net.relayRequest({ itemId: "conflict-text-1", from: "a30", kind: "text", text: "see you there on saturday", matchId: "adult-booked-conflict" }, clean);
+  expect(text.decision).toBe("refused");
+  expect(w.to("a31", relayMark).filter(x => x.meta.type === "relay")).toEqual([]);
+
+  const mark = w.mark();
+  await w.net.tick(w.clock.now());
+  expect(w.net.exportState().opps.find(o => o.id === "adult-booked-conflict")?.stage).toBe("closed");
+  expect(w.to("a31", mark).some(s => s.meta.type === "cancellation" && !/Ada/.test(s.body))).toBe(true);
+
+  // Clearing the platform conflict restores adult eligibility without sticky local corruption.
+  w.members.find(m => m.id === "a30")!.ageConflict = false;
+  expect(w.net.recipientPolicy("a30", "probe", { about: ["a31"] })).toEqual({ ok: true });
+  expect(w.net.eligible("a30")).toBe(true);
+});
+
+test("a matured verified-browser signup minor stays restricted when the platform record has an unresolved ageConflict or open minor signal", async () => {
+  const w = world(["t17", "v17", "z17", "a30"], { plans: false, app: "ntwrk" }, friendSeeker);
+  await w.onboard("t17", "v17", "z17", "a30");
+  expect(w.net.exportState().members.find(m => m.id === "t17")?.minor).toBe(true);
+  expect(w.net.exportState().members.find(m => m.id === "v17")?.minor).toBe(true);
+  expect(w.net.exportState().members.find(m => m.id === "z17")?.minor).toBe(true);
+
+  const now = w.clock.now();
+  // On START (2026-10-05), birthKey 20081005 is 18.
+  Object.assign(w.members.find(m => m.id === "t17")!, { age: 18, birthKey: 20081005, maturedSignup: true, ageConflict: true, birthExact: false });
+  Object.assign(w.members.find(m => m.id === "v17")!, { age: 18, birthKey: 20081005, maturedSignup: true, ageConflict: false, birthExact: true, minorSignalAt: now });
+  Object.assign(w.members.find(m => m.id === "z17")!, { age: 18, birthKey: 20081005, maturedSignup: true, ageConflict: false, birthExact: true });
+  await w.net.tick(now);
+
+  expect(w.net.exportState().members.find(m => m.id === "t17")?.minor).toBe(true);
+  expect(w.net.eligible("t17")).toBe(false);
+  expect(w.net.recipientPolicy("t17", "probe", { about: ["a30"] })).toEqual({ ok: false, reason: "minor" });
+
+  expect(w.net.exportState().members.find(m => m.id === "v17")?.minor).toBe(true);
+  expect(w.net.exportState().members.find(m => m.id === "v17")?.minorSignal).toBe(true);
+  expect(w.net.eligible("v17")).toBe(false);
+
+  // Control: clean matured signup minor with no conflict or signal unlocks adult access.
+  expect(w.net.exportState().members.find(m => m.id === "z17")?.minor).toBe(false);
+  expect(w.net.eligible("z17")).toBe(true);
+  expect(w.net.recipientPolicy("z17", "probe", { about: ["a30"] })).toEqual({ ok: true });
+});
