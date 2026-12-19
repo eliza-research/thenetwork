@@ -6,10 +6,7 @@ import { Mini } from "./mini.ts";
 
 const ASK = "Anything fun near Williamsburg this weekend?";
 
-test.each([
-  ["went to", false],
-  ["turned down", true],
-] as const)("a plans buddy is not sent back to a public place the other member %s", async (_case, swap) => {
+async function firstMeetup(swap: boolean) {
   const w = new Mini([
     { id: "b", name: "Bea Lane", age: 29, area: "Williamsburg", interests: ["music"] },
     { id: "c", name: "Cal Moss", age: 29, area: "Williamsburg", interests: ["music"] },
@@ -33,6 +30,14 @@ test.each([
   await w.run(went.meetingAt! - HOUR - w.clock.now());
   for (const id of ["b", "c"]) await w.say(id, "On my way.");
   await w.runUntil(() => w.sent.some(m => m.to === "b" && m.meta.type === "feedback_request"), DAY);
+  return { w, first, offered, went };
+}
+
+test.each([
+  ["went to", false],
+  ["turned down", true],
+] as const)("a plans buddy is not sent back to a public place the other member %s", async (_case, swap) => {
+  const { w, first, offered, went } = await firstMeetup(swap);
   await w.say("b", "It was good.");
   expect(new Map(w.net.exportState().venues?.visited ?? []).get("b")).toEqual([went.venueId]);
   expect(went.venueId === offered.id).toBe(!swap);
@@ -53,4 +58,24 @@ test.each([
   const probe = w.to("b", probeMark).filter(m => m.meta.proposalId === second.id).map(m => m.body).join(" ");
   expect(probe).not.toBe("");
   expect(probe).not.toContain(offered.name);
+});
+
+test("a plans buddy visit that lands while the plan waits in review drops the plan before any probe", async () => {
+  const { w, first, offered } = await firstMeetup(false);
+  await w.say("b", ASK);
+  await w.say("a", ASK);
+  const second = [...w.net.opps.values()].find(o => o.origin === "plans" && o.id !== first.id)!;
+  expect([...second.participants].sort()).toEqual(["a", "b"]);
+  expect(second.fixedVenue?.id).toBe(offered.id);
+  await w.runUntil(() => w.net.reviewQueue().some(q => q.oppId === second.id), DAY);
+
+  await w.say("b", "It was good.");
+  expect(new Map(w.net.exportState().venues?.visited ?? []).get("b")).toEqual([offered.id]);
+  const meetings = w.meetings.length;
+  const probeMark = w.mark();
+  expect(w.net.decide(second.id, "approve", { reviewer: "staff" })).toEqual({ ok: true });
+  await w.answerProbes(["a", "b"], () => "yes", DAY);
+  expect(w.sent.slice(probeMark).filter(m => m.meta.proposalId === second.id)).toEqual([]);
+  expect(w.meetings.length).toBe(meetings);
+  expect(w.net.opps.get(second.id)!.stage).toBe("closed");
 });

@@ -5774,6 +5774,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       this.close(o, "repeat preferences changed");
       return;
     }
+    if (o.origin === "plans" && o.fixedVenue && this.venues.excludedIdsFor(o.participants).has(o.fixedVenue.id)) return this.close(o, "plan did not come together");
     // A hiring manager asked for candidates (their posting), or a 3->2 booked-group pivot recovery: not an initial cold invite.
     const invite = !o.pivotFromGroup && probeIsInvite(o.requester === id, o.seat?.manager === id);
     const timing: Timing = invite ? "slot" : "logistics";
