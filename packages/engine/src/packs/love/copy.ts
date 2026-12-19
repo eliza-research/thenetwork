@@ -31,8 +31,10 @@ export const LOVE_ASK_QUESTIONS: Record<string, string> = {
  * area; love never prints it). Name and contact stay hidden until both say yes.
  */
 export function loveProbeText(ctx: { when: string; times?: boolean }, activity: string, attribute?: string, about?: string): string {
-  const who = about ? ` They're ${about.replace(/[.\s]+$/, "")}.` : "";
-  const also = attribute ? ` They're into ${attribute.replace(/[.\s]+$/, "")}.` : "";
+  const clean = (s?: string) => (s ?? "").trim().replace(/[.\s]+$/, "");
+  const whoText = clean(about), alsoText = clean(attribute);
+  const who = whoText ? ` They're ${whoText}.` : "";
+  const also = alsoText ? ` They're into ${alsoText}.` : "";
   return `There's someone I think you might like to go on a date with: ${activity.replace(/[.\s]+$/, "")}, ${ctx.when}.${who}${also} Want me to check if they're up for it? I'll only tell you who it is if you both say yes.${ctx.times ? " Tell me which time works, or no." : ""}`;
 }
 
