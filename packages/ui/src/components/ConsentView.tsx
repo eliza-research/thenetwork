@@ -44,7 +44,7 @@ export function ConsentView({ view = "ConsentView", rid, clientName, redirectHos
           <strong>{client}</strong>
           {parts.claimNote ? " (the name it provided)" : null}
         </p>
-        {parts.returnHost ? <p className="text-sm text-muted-foreground">Return to {redirectHost}.</p> : null}
+        {parts.returnHost && redirectHost.trim() ? <p className="text-sm text-muted-foreground">Return to {redirectHost.trim()}.</p> : null}
       </div>
       {parts.unavailableNotice ? (
         <Alert variant="warn">We can’t check your connection right now. Wait a moment, then try again below, or return to your agent or text conversation.</Alert>
