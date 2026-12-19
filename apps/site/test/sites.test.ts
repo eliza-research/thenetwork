@@ -20,7 +20,7 @@ import { createHash } from "node:crypto";
 import { verifyProxyHeaders } from "../../../packages/platform/src/proxy.ts";
 import { APPS, keywordApp, publicAppId } from "../../../packages/platform/src/apps.ts";
 import { TEXT_LINE } from "../skills.config.ts";
-import { SITES, APPS_DIR, TURNSTILE_ORIGIN, buildSite, fill, walk, skillDescription, skillVersion, securityHeaders, site as findSite, turnstileScriptUrl, type Site } from "../sites.ts";
+import { SITES, APPS_DIR, DRAFT_MARKERS, TURNSTILE_ORIGIN, buildSite, fill, walk, skillDescription, skillVersion, securityHeaders, site as findSite, turnstileScriptUrl, type Site } from "../sites.ts";
 import { serveHttp } from "../../../packages/core/src/runtime/http.ts";
 import { fileAt } from "../../../packages/core/src/runtime/files.ts";
 import { serveSite } from "../dev.ts";
@@ -643,6 +643,11 @@ test("legal pages align with 2026-11-22 birth-date retention, automated review (
       expect(privacy, "friends.help privacy intro").not.toContain("Only adults 18 and older are matched");
     }
   }
+});
+
+test("an all-caps DRAFT banner is draft legal text too", () => {
+  for (const text of ["Draft terms", "DRAFT — terms", "NOT YET IN EFFECT"]) expect(DRAFT_MARKERS.some((m) => m.test(text)), text).toBe(true);
+  expect(DRAFT_MARKERS.some((m) => m.test("draft a message to a friend"))).toBe(false);
 });
 
 test("the production build refuses draft legal text, and today's pages pass it", async () => {
