@@ -14,7 +14,9 @@ export function TopBar({ brand, end, className, children, ...props }: TopBarProp
     <header className={cn("flex flex-wrap items-center gap-3 border-b border-border bg-background px-4 py-2", className)} {...props}>
       <div className="flex items-center gap-2 text-sm font-semibold">{brand}</div>
       {children}
-      {end ? <div className="ml-auto flex flex-wrap items-center gap-2">{end}</div> : null}
+      {end == null || end === false || (typeof end === "string" && !end.trim()) ? null : (
+        <div className="ml-auto flex flex-wrap items-center gap-2">{end}</div>
+      )}
     </header>
   );
 }
