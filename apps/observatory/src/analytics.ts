@@ -243,8 +243,8 @@ export function normalizeSliceQuery(raw: Record<string, unknown>, appId: AppId):
   }
   const rawFilter = raw.filter && typeof raw.filter === "object" ? (raw.filter as Record<string, unknown>) : {};
   const filter = analyticsDimensions(appId, key => rawFilter[key]);
-  if (typeof rawFilter.fromMs === "number" && Number.isFinite(rawFilter.fromMs)) filter.fromMs = rawFilter.fromMs;
-  if (typeof rawFilter.toMs === "number" && Number.isFinite(rawFilter.toMs)) filter.toMs = rawFilter.toMs;
+  if (typeof rawFilter.fromMs === "number" && Number.isFinite(rawFilter.fromMs) && rawFilter.fromMs > 0) filter.fromMs = rawFilter.fromMs;
+  if (typeof rawFilter.toMs === "number" && Number.isFinite(rawFilter.toMs) && rawFilter.toMs > 0) filter.toMs = rawFilter.toMs;
   return {
     ok: true,
     query: {
