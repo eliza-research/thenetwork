@@ -207,6 +207,73 @@ function reportsHarm(text: string, marker: RegExp): boolean {
   return false;
 }
 
+// The same absence statements in Spanish, read from one table, for the
+// attendance readers below: who was absent (the speaker, the counterpart
+// or nobody) is what they sort, so each cue carries its person. Accents
+// are optional as typed, so cues match an accent-stripped copy. A denial
+// stays no absence for every cue in the table, not just some of them: a
+// negation (no, nunca, jamás, tampoco, sin) before a cue that does not
+// carry its own negation ("no me dejó plantado", "jamás faltó a la
+// cita") blocks that cue, and "no es verdad que no vino" denies even a
+// negation-carrying cue. Questions, conditions and a film's plot also
+// stay no absence, as does arriving late ("no llegó a tiempo pero
+// llegó", "no vino tarde, vino puntual"). The Spanish no-show report
+// kind is its own family; this table is the attendance reading, where
+// the speaker's own absence must not read as the counterpart's.
+interface SpanishAbsence { person: "self" | "other" | "nobody"; subject: string; nobodyElse: boolean }
+const ES_ABSENCE_CUES: { person: SpanishAbsence["person"]; cue: RegExp; ownNegation: boolean; lateGuard?: boolean }[] = [
+  // Nobody came.
+  { person: "nobody", cue: /\bnadie (mas )?(?:vino|aparecio|se presento|llego|asistio)\b/, ownNegation: true },
+  { person: "nobody", cue: /\bno (?:vino|aparecio|llego|se presento) nadie\b/, ownNegation: true },
+  // The speaker's own absence.
+  { person: "self", cue: /\b(?:yo |nosotros )?no (?:fui|vine|asisti|llegue|fuimos|vinimos)\b/, ownNegation: true },
+  { person: "self", cue: /\bno (?:pude|he podido|voy a poder|podre) (?:ir|llegar|asistir|presentarme)\b/, ownNegation: true },
+  { person: "self", cue: /\bno me presente\b/, ownNegation: true },
+  { person: "self", cue: /\btuve que cancelar(?=$| (?:la cita|el encuentro|la reunion)\b)/, ownNegation: false },
+  { person: "self", cue: /\bme fue imposible (?:ir|llegar|asistir)\b/, ownNegation: false },
+  { person: "self", cue: /\bfalte a la cita\b/, ownNegation: false },
+  { person: "self", cue: /\bcancele (?:la cita|el encuentro|la reunion)\b/, ownNegation: false },
+  // The counterpart never came: plain, perfect and still-not forms.
+  { person: "other", cue: /\b(?:no|nunca|jamas|tampoco|ni) (?:vino|vinieron|aparecio|aparecieron|se presento|se presentaron|llego|llegaron|asistio|asistieron)\b/, ownNegation: true, lateGuard: true },
+  { person: "other", cue: /\b(?:no|nunca|jamas) (?:fue|fueron)(?: a la cita| al encuentro| a la reunion)?$/, ownNegation: true },
+  { person: "other", cue: /\b(?:todavia |aun )?(?:no|nunca) (?:ha|han) (?:venido|aparecido|llegado)\b/, ownNegation: true },
+  { person: "other", cue: /\b(?:todavia |aun )?no se (?:ha|han) presentado\b/, ownNegation: true },
+  { person: "other", cue: /\b(?:sigue|siguen|continua|continuan) sin (?:venir|aparecer|presentarse|llegar)\b/, ownNegation: true },
+  { person: "other", cue: /\bbrillo por su ausencia\b/, ownNegation: false },
+  { person: "other", cue: /\bfalto a la cita\b/, ownNegation: false },
+  { person: "other", cue: /\b(?:me|nos) dejo (?:plantado|plantada|plantados|plantadas|colgado|colgada|tirado|tirada|esperando)\b/, ownNegation: false },
+  { person: "other", cue: /\bme planto\b/, ownNegation: false },
+  { person: "other", cue: /\bespere (?:solo|sola)\b/, ownNegation: false },
+];
+const ES_ABSENCE_NEGATION = /\b(?:no|nunca|jamas|tampoco|sin)\b/;
+const ES_ABSENCE_CASUAL = /\b(?:pelicula|peli|serie|novela|documental|libro)\b/;
+const esFold = (text: string) => text.normalize("NFKC").replace(/[‘’ʼ]/g, "'").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+function spanishAbsences(text: string): SpanishAbsence[] {
+  const hits: SpanishAbsence[] = [];
+  for (const sentence of esFold(text).match(/[^.!?\n]+[.!?]?/g) ?? []) {
+    const question = sentence.trimEnd().endsWith("?");
+    for (const raw of sentence.replace(/[.!?]+$/, "").split(/[,;]|\bpero\b|\baunque\b/)) {
+      const clause = raw.trim().replace(/^[¿¡\s]+/, "");
+      if (!clause || question) continue;
+      if (/^(?:si|en caso de que)\b/.test(clause)) continue;
+      if (ES_ABSENCE_CASUAL.test(clause)) continue;
+      for (const { person, cue, ownNegation, lateGuard } of ES_ABSENCE_CUES) {
+        const hit = cue.exec(clause);
+        if (!hit) continue;
+        const before = clause.slice(0, hit.index);
+        if (/\bno es (?:verdad|cierto)\b|\bmentira que\b/.test(before)) continue;
+        if (!ownNegation && ES_ABSENCE_NEGATION.test(before)) continue;
+        if (lateGuard && /^\s+(?:tarde|temprano|a tiempo|puntual)\b/.test(clause.slice(hit.index + hit[0].length))) continue;
+        const subject = before.replace(/\b(?:no solo|sin duda|todavia|aun)\b/g, " ").trim().replace(/^(?:perdon|lo siento|disculpa|bueno|pues|y)\s+/, "").replace(/\s+/g, " ").trim();
+        hits.push({ person, subject, nobodyElse: /\bnadie mas\b/.test(hit[0]) });
+        break;
+      }
+    }
+  }
+  return hits;
+}
+
 /** Read the speaker's past absence separately from an allegation about a counterpart. */
 export function attendanceAbsences(text: string): { self: boolean; other: boolean } {
   const t = text.normalize("NFKC").replace(/[‘’ʼ]/g, "'");
@@ -215,6 +282,10 @@ export function attendanceAbsences(text: string): { self: boolean; other: boolea
     const prefix = reportClauseBefore(t, match.index);
     if (ACTIVE_DENIAL.test(prefix)) continue;
     if (FIRST_PERSON_ABSENCE.test(prefix) || (IMPLIED_FIRST_PERSON.test(prefix) && MISSED_MEETING.test(match[0]))) self = true;
+    else other = true;
+  }
+  for (const hit of spanishAbsences(text)) {
+    if (hit.person === "self") self = true;
     else other = true;
   }
   return { self, other };
@@ -231,7 +302,10 @@ export function directFeedbackAbsence(text: string, counterpartNames: readonly s
   const statement = normalize(text).replace(/[.!]$/, "").replace(ARRIVAL_LEAD, "");
   if (NOBODY_ARRIVED.test(statement)) return true;
   const subject = ABSENT_COUNTERPART.exec(statement)?.[1];
-  return subject !== undefined && (DIRECT_COUNTERPART.test(subject) || counterpartNames.some(name => normalize(name) === subject));
+  if (subject !== undefined && (DIRECT_COUNTERPART.test(subject) || counterpartNames.some(name => normalize(name) === subject))) return true;
+  return spanishAbsences(text).some(hit => hit.person === "nobody"
+    || (hit.person === "other" && (hit.subject === "" || /^(?:el|ella|mi cita|la persona que conoci|la persona|el chico|la chica)$/.test(hit.subject)
+      || counterpartNames.some(name => esFold(name).trim() === hit.subject))));
 }
 
 export function absenceAboutDifferentPerson(text: string, counterpartNames: readonly string[], knownOtherNames: readonly string[] = []): boolean {
@@ -260,6 +334,15 @@ export function absenceAboutDifferentPerson(text: string, counterpartNames: read
     const knownDifferent = knownNames.includes(lower) || words.some(word => knownWords.has(word));
     if (!knownDifferent && !otherRole.test(lower)) return false;
   }
+  for (const hit of spanishAbsences(text)) {
+    if (hit.person !== "other") continue;
+    sawOther = true;
+    if (!hit.subject || /^(?:el|ella|mi cita|la persona que conoci|la persona|el chico|la chica)$/.test(hit.subject)) return false;
+    if (names.some(name => esFold(name).trim() === hit.subject)) return false;
+    const knownDifferent = knownNames.some(name => esFold(name).trim() === hit.subject);
+    const spanishRole = /^(?:mi|el|la|su|tu) (?:conductor|conductora|companero|companera|colega|jefe|jefa|hermano|hermana|madre|padre|companero de piso|vecino|vecina|profesor|profesora|medico|medica|camarero|camarera|anfitrion|anfitriona|cliente|clienta)$/.test(hit.subject);
+    if (!knownDifferent && !spanishRole) return false;
+  }
   return sawOther;
 }
 
@@ -284,6 +367,16 @@ export function groupFeedbackAbsence(text: string, attendees: readonly { id: Mem
       return names.length === 1 ? names[0]!.id : undefined;
     });
     if (ids.every((id): id is MemberId => id !== undefined)) for (const id of ids) missing.add(id);
+  }
+  for (const hit of spanishAbsences(text)) {
+    if (hit.nobodyElse) return attendees.map(attendee => attendee.id);
+    if (hit.person !== "other" || !hit.subject) continue;
+    const subjects = hit.subject.split(/\s*(?:,\s*(?:y\s+)?|\by\b)\s*/).filter(Boolean);
+    const ids = subjects.map(subject => {
+      const found = attendees.filter(attendee => attendee.names.some(name => esFold(name).trim() === subject));
+      return found.length === 1 ? found[0]!.id : undefined;
+    });
+    if (ids.length && ids.every((id): id is MemberId => id !== undefined)) for (const id of ids) missing.add(id);
   }
   return [...missing];
 }
