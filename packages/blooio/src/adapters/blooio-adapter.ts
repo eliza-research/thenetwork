@@ -121,7 +121,9 @@ export class DryRunAdapter implements ChannelAdapter {
   async send(req: SendRequest): Promise<SendReceipt> {
     this.sent.push(req);
     const len = req.text?.length ?? 0;
-    this.log(`[dry-run] would send to ${maskDestination(req.to)} len=${len} (key ${req.idempotencyKey})`);
+    // The log is an observer: a throwing sink must not turn a recorded
+    // dry-run send into a failure the caller retries.
+    try { this.log(`[dry-run] would send to ${maskDestination(req.to)} len=${len} (key ${req.idempotencyKey})`); } catch { /* observer error */ }
     return { providerMessageId: `dry_${++this.#n}`, status: "queued" };
   }
 }
