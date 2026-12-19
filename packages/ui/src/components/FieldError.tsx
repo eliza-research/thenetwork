@@ -6,7 +6,8 @@ export type FieldErrorProps = ComponentProps<"p">;
 
 /** Why a form or a field was refused, announced when it shows. Give it an `id` and point the form or the control at it with `aria-describedby`. Shows nothing without children. */
 export function FieldError({ className, children, ...props }: FieldErrorProps) {
-  if (children === undefined || children === null || children === "" || children === false) return null;
+  if (children === undefined || children === null || children === false) return null;
+  if (typeof children === "string" && children.trim() === "") return null;
   return (
     <p role="alert" className={cn("text-sm text-destructive", className)} {...props}>
       {children}
