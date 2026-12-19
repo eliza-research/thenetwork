@@ -266,3 +266,12 @@
 {"text":"I have to pass by the office first, but count me in","label":"yes"}
 {"text":"I'll have to pass by home first, then yes","label":"yes"}
 {"text":"yes! I have to pass by the store on the way","label":"yes"}
+{"text":"not Thursday but Friday works","label":"unsure"}
+{"text":"can't tonight but tomorrow works","label":"unsure"}
+{"text":"not this week but next week works","label":"unsure"}
+{"text":"not Thursday but Friday is perfect","label":"unsure"}
+{"text":"can't tonight but tomorrow is fine","label":"unsure"}
+{"text":"not Thursday but Friday doesn't work","label":"no"}
+{"text":"not Thursday but Friday is bad","label":"no"}
+{"text":"not Thursday but Friday won't work","label":"no"}
+{"text":"not Thursday but Friday is not perfect","label":"no"}
