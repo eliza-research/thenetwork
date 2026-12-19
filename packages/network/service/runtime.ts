@@ -497,6 +497,10 @@ export class NetworkRuntime {
       onPrivateInviteTurn: (memberId, messageId) => {
         if (this.signedMemberTurn(memberId, messageId)) this.unit.privateInviteTurn = true;
       },
+      onMemberHeard: memberId => {
+        const turn = this.host.inboundTurn?.();
+        if (turn && this.signedMemberTurn(memberId)) turn.heard = true;
+      },
       homeHelpIntakePrompt: memberId => {
         if (!this.signedMemberTurn(memberId)) return;
         this.unit.privateHomeHelpTurn = true;
