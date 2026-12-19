@@ -910,6 +910,9 @@ describe("dev server", () => {
     expect(page.headers.get("x-frame-options")).toBe("DENY");
     expect(page.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
     expect((await fetch(`http://127.0.0.1:${up.port}/_headers`)).status).toBe(404);
+    for (const path of ["//_headers", "/%2f_headers", "/_headers%2f..%2f_headers", "//_redirects"]) {
+      expect((await fetch(`http://127.0.0.1:${up.port}${path}`)).status).toBe(404);
+    }
     for (const path of ["no-such-page", "safety", "guidelines", "support"]) expect((await fetch(`http://127.0.0.1:${up.port}/${path}`)).status).toBe(404);
     expect((await fetch(`http://127.0.0.1:${up.port}/..%2f..%2fsites.ts`)).status).toBe(404);
   });
