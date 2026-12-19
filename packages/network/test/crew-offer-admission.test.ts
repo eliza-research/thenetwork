@@ -12,7 +12,7 @@ async function buildCrewOfferState(mutate?: (state: NetworkState, now: number) =
     { id: "c2", name: "Bren Diaz", age: 30, area: "Greenpoint", interests: ["climbing", "coffee"] },
     { id: "c3", name: "Cory Park", age: 30, area: "Greenpoint", interests: ["climbing", "coffee"] },
     { id: "c4", name: "Dee Rao", age: 30, area: "Greenpoint", interests: ["climbing", "coffee"] },
-  ], { app: "friends", city: "nyc", plans: false, growth: false, arrivalBriefs: false });
+  ], { app: "friendship", city: "nyc", plans: false, growth: false, arrivalBriefs: false });
 
   const now = sim.clock.now();
   sim.verify(...ids);

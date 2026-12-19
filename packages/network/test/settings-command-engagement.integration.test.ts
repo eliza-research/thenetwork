@@ -1,12 +1,12 @@
 import { expect, test } from "vitest";
-import { DAY, HOUR, SimClock } from "@thenetwork/core";
+import { publicAppId, DAY, HOUR, SimClock } from "@thenetwork/core";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { TURN_PATH, TURN_RECEIPT_PATH, type TurnReceiptRequest, type TurnRequest, type TurnResponse } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import type { ReviewItem } from "../src/network.ts";
@@ -18,7 +18,6 @@ const cases = [
   { texts: ["I'm visiting SF May 10-14"], invited: true },
   { texts: ["what do you know about me"], invited: true },
   { texts: ["what's happening this weekend"], invited: true },
-  { texts: ["show my contribution history"], invited: true },
   { texts: ["send me a calendar invite"], invited: true },
   { texts: ["list my intents"], invited: true },
   { texts: ["what am I looking for"], invited: true },
@@ -31,8 +30,8 @@ test.runIf(pgAvailable).each(cases)("a member with an unanswered invitation who 
   const name = `settings_engagement_${cases.findIndex(c => c.texts === texts)}`;
   const url = await migratedDb(name);
   const clock = new SimClock(Date.UTC(2026, 10, 16, 15));
-  const app = APPS.friends;
-  const networkId = "friends:nyc";
+  const app = APPS.friendship;
+  const networkId = "friendship:nyc";
   const secret = `synthetic-settings-command-engagement-${name}`;
   const people = ["Ari", "Blair", "Cam"].map((first, i) => ({ first, e164: `+1212555049${i}` }));
   const calls: SendRequest[] = [];
@@ -47,7 +46,7 @@ test.runIf(pgAvailable).each(cases)("a member with an unanswered invitation who 
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret }, reviewJudge: holdEveryItem.judge,
     networks: [{ id: networkId }], devMatching: [networkId],
     network: { plans: false, growth: false, maxNewPerDay: 0 },
-    tokens: "reviewer@friends:settings-reviewer,safety@friends:settings-safety",
+    tokens: "reviewer@friendship:settings-reviewer,safety@friendship:settings-safety",
   });
   let loopback: HttpServer | undefined;
   const request = (path: string, init?: RequestInit) => fetch(new URL(path, loopback!.url), init);
@@ -58,7 +57,7 @@ test.runIf(pgAvailable).each(cases)("a member with an unanswered invitation who 
     return request(path, { method: "POST", headers: { "content-type": "application/json", ...auth }, body });
   };
   const say = async (messageId: string, from: string, text: string) => {
-    const input: TurnRequest = { app: app.id, from, messageId, text, channel: "blooio", transport: "imessage", to: null, receivedAt: clock.now() };
+    const input: TurnRequest = { app: publicAppId(app.id), from, messageId, text, channel: "blooio", transport: "imessage", to: null, receivedAt: clock.now() };
     const response = await post(TURN_PATH, messageId, input);
     const outcome = await response.json() as TurnResponse;
     expect(response.status, `${messageId}: ${JSON.stringify(outcome)}`).toBe(200);
@@ -83,7 +82,7 @@ test.runIf(pgAvailable).each(cases)("a member with an unanswered invitation who 
       if (!joined.ok) throw new Error(`Fixture join refused for ${person.first}`);
       ids.push(joined.membership.memberId);
       await adapter.engaged(person.e164);
-      for (const check of ["age", "liveness"]) await request(`/apps/friends/members/${encodeURIComponent(joined.membership.memberId)}/verify`, {
+      for (const check of ["age", "liveness"]) await request(`/apps/friendship/members/${encodeURIComponent(joined.membership.memberId)}/verify`, {
         method: "POST", headers: { authorization: "Bearer settings-safety", "content-type": "application/json" },
         body: JSON.stringify({ check, result: "pass", note: "Settings engagement fixture" }),
       });
@@ -114,10 +113,10 @@ test.runIf(pgAvailable).each(cases)("a member with an unanswered invitation who 
       if (!created) return false;
       await rt.tick();
       await service.reviewJudgeTick();
-      const items = ((await (await request("/apps/friends/review", { headers: staff })).json()) as { items: ReviewItem[] }).items;
+      const items = ((await (await request("/apps/friendship/review", { headers: staff })).json()) as { items: ReviewItem[] }).items;
       const item = items.find(entry => entry.oppId === id);
       if (!item) throw new Error(`${id} did not reach review`);
-      expect((await request(`/apps/friends/review/${encodeURIComponent(id)}`, {
+      expect((await request(`/apps/friendship/review/${encodeURIComponent(id)}`, {
         method: "POST", headers: staff, body: JSON.stringify({ decision: "approve", revision: item.revision }),
       })).status).toBe(200);
       return true;

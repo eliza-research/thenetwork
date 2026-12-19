@@ -1,7 +1,7 @@
 import type { City, ParticipationState, Preferences } from "@thenetwork/core";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import type { AppInfo } from "../../platform/src/apps.ts";
-import type { Accounts } from "../../platform/src/accounts.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import type { AppInfo } from "@thenetwork/platform/apps";
+import type { Accounts } from "@thenetwork/platform/accounts";
 
 export interface MemberCommandOwner { app: AppInfo; memberId: string; e164: string }
 interface MemberRow { home_city: City; home_area: string | null; prefs: Partial<Preferences>; participation_state: ParticipationState }

@@ -8,7 +8,6 @@ export * from "./pg-store.ts";
 export * from "./otp.ts";
 export * from "./turnstile.ts";
 export * from "./proxy.ts";
-export * from "./body.ts";
 export * from "./sessions.ts";
 export * from "./accounts.ts";
 export * from "./api.ts";

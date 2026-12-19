@@ -1,18 +1,19 @@
+import { publicAppId } from "../../core/src/types.ts";
 import { describe, expect, test } from "vitest";
 import type { McpAppId } from "../src/apps.ts";
 import { CHALLENGE, origin, pendingAuthorizationCookie, PHONE_B, register, setup, type Env } from "./harness.ts";
 
 const RETURN = "https://client.example/callback";
-const SITE: Record<McpAppId, string> = { ntwrk: "ntwrk.party", slop: "slop.date", peon: "peon.biz", friends: "friends.help" };
+const SITE: Record<McpAppId, string> = { ntwrk: "ntwrk.party", love: "slop.date", career: "peon.biz", friendship: "friends.help" };
 
-const SIGNUP: McpAppId[] = ["ntwrk", "slop", "peon", "friends"];
+const SIGNUP: McpAppId[] = ["ntwrk", "love", "career", "friendship"];
 
 const hrefs = (html: string) => [...html.matchAll(/<a [^>]*href="([^"]+)"/g)].map(m => m[1]!.replaceAll("&amp;", "&"));
 
 async function signupPages(env: Env, domain: string, app: McpAppId) {
   const reg = await register(env, domain, { redirect_uris: [RETURN] });
   expect(reg.res.status).toBe(201);
-  const resource = domain === "ntwrk.party" ? `https://ntwrk.party${app === "ntwrk" ? "/mcp" : `/mcp/${app}`}` : `${origin(domain)}/mcp`;
+  const resource = domain === "ntwrk.party" ? `https://ntwrk.party${app === "ntwrk" ? "/mcp" : `/mcp/${publicAppId(app)}`}` : `${origin(domain)}/mcp`;
   const q = new URLSearchParams({
     response_type: "code", client_id: reg.body.client_id, redirect_uri: RETURN, code_challenge: CHALLENGE,
     code_challenge_method: "S256", state: `st-${app}`, scope: "membership:read profile:write", resource,
@@ -48,8 +49,8 @@ async function signupPages(env: Env, domain: string, app: McpAppId) {
 }
 
 describe("the legal links of a connector page open the pages of the app it is for", () => {
-  for (const app of ["slop", "peon", "friends"] as const) {
-    test(`ntwrk.party at /mcp/${app}: the brand mark, the terms, the text messaging terms and the privacy policy are on ${SITE[app]}`, async () => {
+  for (const app of ["love", "career", "friendship"] as const) {
+    test(`ntwrk.party at /mcp/${publicAppId(app)}: the brand mark, the terms, the text messaging terms and the privacy policy are on ${SITE[app]}`, async () => {
       const site = `https://${SITE[app]}`;
       const pages = await signupPages(setup(), "ntwrk.party", app);
       for (const html of [pages.phoneForm, pages.consent]) {
@@ -68,7 +69,7 @@ describe("the legal links of a connector page open the pages of the app it is fo
   }
 
   test("ntwrk.party for The Network itself, and an app on its own site, keep relative links", async () => {
-    for (const [domain, app] of [["ntwrk.party", "ntwrk"], ["friends.help", "friends"]] as const) {
+    for (const [domain, app] of [["ntwrk.party", "ntwrk"], ["friends.help", "friendship"]] as const) {
       const pages = await signupPages(setup(), domain, app);
       if (pages.signup === null) throw new Error(`${domain} offers no signup`);
       const links = hrefs(pages.signup);

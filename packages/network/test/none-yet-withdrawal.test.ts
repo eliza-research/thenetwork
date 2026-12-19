@@ -59,17 +59,17 @@ test("a waiting none-yet notice still sends while the request stands", async () 
 test("the stored none-yet check follows the request state", () => {
   const state = {
     declinedIds: [],
-    requests: [{ id: "rq1", memberId: "friends:a", kind: "people", category: "hobby", tags: [], at: 0, outcome: "none" }],
+    requests: [{ id: "rq1", memberId: "friendship:a", kind: "people", category: "hobby", tags: [], at: 0, outcome: "none" }],
   } as unknown as NetworkState;
-  const key = noneYetDeliveryKey("rq1", "friends:a", 123);
-  expect(storedNoneYetCurrent(state, "friends:a", key)).toBe(true);
-  expect(storedNoneYetCurrent(state, "friends:b", key)).toBe(false);
+  const key = noneYetDeliveryKey("rq1", "friendship:a", 123);
+  expect(storedNoneYetCurrent(state, "friendship:a", key)).toBe(true);
+  expect(storedNoneYetCurrent(state, "friendship:b", key)).toBe(false);
   state.requests[0]!.outcome = "probing";
-  expect(storedNoneYetCurrent(state, "friends:a", key)).toBe(false);
+  expect(storedNoneYetCurrent(state, "friendship:a", key)).toBe(false);
   state.requests[0]!.outcome = "none";
   state.requests[0]!.withdrawn = true;
-  expect(storedNoneYetCurrent(state, "friends:a", key)).toBe(false);
+  expect(storedNoneYetCurrent(state, "friendship:a", key)).toBe(false);
   state.requests[0]!.withdrawn = false;
   state.requests[0]!.closed = true;
-  expect(storedNoneYetCurrent(state, "friends:a", key)).toBe(false);
+  expect(storedNoneYetCurrent(state, "friendship:a", key)).toBe(false);
 });

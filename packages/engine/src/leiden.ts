@@ -28,6 +28,8 @@ export interface AdultGraphMemberInput {
   desireTags: readonly string[];
 }
 
+const isPositiveWeight = (weight: number): boolean => Number.isFinite(weight) && weight > 0;
+
 export function buildAdultCsrGraph(
   members: readonly AdultGraphMemberInput[],
   positive: ReadonlyMap<MemberId, ReadonlyMap<MemberId, number>>,
@@ -61,32 +63,32 @@ export function buildAdultCsrGraph(
       const v = idToIdx.get(iv);
       if (v === undefined || u >= v) continue;
       if (blocked.has(canonicalPairKey(iu, iv))) continue;
+      if (!isPositiveWeight(strength)) continue;
       addUndirected(u, v, Math.max(0.1, Math.min(1, strength)));
     }
   }
 
-  const byCityTag = new Map<string, number[]>();
+  const byCityTag = new Map<string, { tag: string; group: number[] }>();
   const globalTagCount = new Map<string, number>();
   for (let u = 0; u < V; u++) {
     const a = adults[u]!;
     const seen = new Set<string>();
     for (let t = 0; t < a.desireTags.length; t++) {
-      const tag = a.desireTags[t]!.toLowerCase();
-      if (seen.has(tag)) continue;
+      const tag = a.desireTags[t]!.trim().toLowerCase();
+      if (!tag || seen.has(tag)) continue;
       seen.add(tag);
       globalTagCount.set(tag, (globalTagCount.get(tag) ?? 0) + 1);
-      const ck = `${a.city}|${tag}`;
-      let list = byCityTag.get(ck);
-      if (!list) { list = []; byCityTag.set(ck, list); }
-      list.push(u);
+      const ck = JSON.stringify([a.city.trim().toLowerCase(), tag]);
+      let entry = byCityTag.get(ck);
+      if (!entry) { entry = { tag, group: [] }; byCityTag.set(ck, entry); }
+      entry.group.push(u);
     }
   }
 
   const RING_K = 4;
   for (const ck of [...byCityTag.keys()].sort()) {
-    const group = byCityTag.get(ck)!;
+    const { tag, group } = byCityTag.get(ck)!;
     if (group.length < 2) continue;
-    const tag = ck.slice(ck.indexOf("|") + 1);
     const freq = globalTagCount.get(tag) ?? group.length;
     const w = 0.22 / (1 + Math.log(1 + freq));
     const len = group.length;
@@ -464,7 +466,12 @@ function finalizePartition(graph: CsrAdultGraph, base: InternalGraph, rawComm: I
   return { gamma, modularity, communityOf, membersOf: buckets, communityCount: buckets.size };
 }
 
+function assertValidGamma(gamma: number): void {
+  if (!Number.isFinite(gamma) || gamma < 0) throw new RangeError("Leiden gamma must be finite and nonnegative");
+}
+
 export function detectLeidenCommunities(graph: CsrAdultGraph, gamma = 1.0): LeidenPartition {
+  assertValidGamma(gamma);
   const V = graph.ids.length;
   const base: InternalGraph = {
     V,
@@ -515,6 +522,7 @@ export function updateLeidenLocalDynamic(
   graph: CsrAdultGraph,
   dirtyMembers: readonly MemberId[],
 ): LeidenPartition {
+  assertValidGamma(prev.gamma);
   const V = graph.ids.length;
   const base: InternalGraph = {
     V,
@@ -568,7 +576,7 @@ export function computeBurtBrokerage(
     }
     let totalI = 0;
     for (const [j, w] of nbrs) {
-      if (!minors.has(j)) totalI += w;
+      if (j !== i && !minors.has(j) && isPositiveWeight(w)) totalI += w;
     }
     if (totalI <= 0) {
       out.set(i, 0);
@@ -577,14 +585,14 @@ export function computeBurtBrokerage(
 
     const pFromI = new Map<MemberId, number>();
     for (const [j, w] of nbrs) {
-      if (!minors.has(j)) pFromI.set(j, w / totalI);
+      if (j !== i && !minors.has(j) && isPositiveWeight(w)) pFromI.set(j, w / totalI);
     }
 
     const totalOfQ = new Map<MemberId, number>();
     for (const [q] of pFromI) {
       let sq = 0;
       const qNbrs = positive.get(q);
-      if (qNbrs) for (const [k, wk] of qNbrs) if (!minors.has(k)) sq += wk;
+      if (qNbrs) for (const [k, wk] of qNbrs) if (k !== q && !minors.has(k) && isPositiveWeight(wk)) sq += wk;
       totalOfQ.set(q, sq);
     }
 
@@ -596,7 +604,7 @@ export function computeBurtBrokerage(
         const sq = totalOfQ.get(q) ?? 0;
         if (sq <= 0) continue;
         const wqj = positive.get(q)?.get(j) ?? 0;
-        if (wqj > 0) indirect += piq * (wqj / sq);
+        if (isPositiveWeight(wqj)) indirect += piq * (wqj / sq);
       }
       const sum = pij + indirect;
       constraint += sum * sum;
@@ -626,16 +634,19 @@ export function computeAdamicAdar(
 
     const scores = new Map<MemberId, number>();
     for (const x of [...direct.keys()].sort()) {
-      if (minors.has(x) || holds.has(x) || paused.has(x)) continue;
+      if (x === a || minors.has(x) || holds.has(x) || paused.has(x)) continue;
       const sx = direct.get(x)!;
+      if (!isPositiveWeight(sx)) continue;
       const xNbrs = positive.get(x);
       if (!xNbrs || xNbrs.size <= 1) continue;
-      const invLogDeg = 1 / Math.log(1 + xNbrs.size);
-      const entries = [...xNbrs.entries()].sort((p, q) => (q[1] - p[1]) || (p[0] < q[0] ? -1 : 1));
+      const entries = [...xNbrs.entries()].filter(([b, weight]) => b !== x && !minors.has(b) && isPositiveWeight(weight));
+      if (entries.length <= 1) continue;
+      const invLogDeg = 1 / Math.log(1 + entries.length);
+      entries.sort((p, q) => (q[1] - p[1]) || (p[0] < q[0] ? -1 : 1));
       const cap = Math.min(entries.length, MAX_HUB_FANOUT);
       for (let k = 0; k < cap; k++) {
         const [b, sb] = entries[k]!;
-        if (b === a || minors.has(b) || holds.has(b) || paused.has(b) || direct.has(b)) continue;
+        if (b === a || holds.has(b) || paused.has(b) || isPositiveWeight(direct.get(b) ?? 0)) continue;
         if (blocked.has(canonicalPairKey(a, b))) continue;
         scores.set(b, (scores.get(b) ?? 0) + sx * sb * invLogDeg);
       }

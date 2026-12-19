@@ -86,4 +86,18 @@ describe("AimdController and parseRetryAfterHeader guards", () => {
     expect(parseRetryAfterHeader("Sun, 06 Dec 2026 24:00:00 GMT", now)).toBeUndefined();
     expect(parseRetryAfterHeader("Tue, 29 Feb 2028 09:00:00 GMT", now)).toBe(MAX_RETRY_AFTER_MS);
   });
+
+  test("caps a far-future rateLimitResetAtMs at MAX_RETRY_AFTER_MS and honours one inside the cap", () => {
+    const now = Date.UTC(2026, 10, 30, 18, 0, 0);
+    const clock = new SimClock(now);
+    const aimd = new AimdController({ clock, config: { maxConcurrency: 8 } });
+
+    aimd.record({ ok: false, status: 429, rateLimitRemaining: 0, rateLimitResetAtMs: Date.UTC(2099, 0, 1) });
+    expect(aimd.canDispatch().allowed).toBe(false);
+    expect(aimd.canDispatch().waitMs).toBe(MAX_RETRY_AFTER_MS);
+
+    const near = new AimdController({ clock, config: { maxConcurrency: 8 } });
+    near.record({ ok: false, status: 429, rateLimitRemaining: 0, rateLimitResetAtMs: now + 60_000 });
+    expect(near.canDispatch().waitMs).toBe(60_000);
+  });
 });

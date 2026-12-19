@@ -2,7 +2,7 @@ import {
   fenceUntrusted, getCity, listCities, maskPii, tryChatJson, UNTRUSTED_NOTE, VENUE_RED_LINE_TAGS, withLLMCache,
   type ChatMessage, type City, type LLM, type LLMCacheOptions, type StructuredTagRecord,
 } from "@thenetwork/core";
-import { pickedTimes, probeReplyReading } from "../../core/src/generated/probeReply.ts";
+import { pickedTimes, probeReplyReading } from "@thenetwork/core/rules/probeReply";
 import {
   ALL_DESIRES,
   ALL_INTERESTS,
@@ -17,7 +17,7 @@ import { allNeighborhoods } from "./geo.ts";
 export interface UnderstoodWork {
   mode?: "jobs" | "gigs" | "cofounder";
   side?: "seeking" | "offering" | "both";
-  role?: "technical" | "product" | "design" | "gtm" | "ops" | "business";
+  role?: "technical" | "product" | "design" | "gtm" | "ops" | "career";
   commitment?: "full_time" | "nights_and_weekends" | "exploring";
   stage?: "idea" | "prototype" | "launched" | "revenue";
   remoteOk?: boolean;
@@ -29,7 +29,7 @@ export interface UnderstoodExchange {
   priceCents?: number;
 }
 
-export type UnderstoodDatingGoal = "long_term" | "casual" | "unsure";
+export type UnderstoodLoveGoal = "long_term" | "casual" | "unsure";
 
 export interface Understood {
   consent?: "yes" | "no" | "unclear";
@@ -47,7 +47,7 @@ export interface Understood {
   guilds?: string[];
   work?: UnderstoodWork;
   exchange?: UnderstoodExchange;
-  datingGoal?: UnderstoodDatingGoal;
+  loveGoal?: UnderstoodLoveGoal;
   eventAsk?: boolean;
   structuredTags?: readonly StructuredTagRecord[];
 }
@@ -84,7 +84,8 @@ export function knownAreaTerms(): string[] {
 }
 
 function foldAreaKey(value: string): string {
-  return value.trim().toLowerCase().replace(/[\u2018\u2019\u02bc`\u00b4]/g, "'").replace(/\s+/g, " ");
+  return value.trim().toLowerCase().replace(/[\u2018\u2019\u02bc`\u00b4]/g, "'")
+    .replace(/[-/]+/g, " ").replace(/\s+/g, " ").replace(/[.!?,;:]+$/, "").trim();
 }
 
 export function resolveKnownArea(area: string, city?: City): string | undefined {
@@ -101,6 +102,7 @@ export function resolveKnownArea(area: string, city?: City): string | undefined 
     for (const n of citySpec.neighborhoods) {
       if (n.aliases.some(a => foldAreaKey(a) === low)) return n.name;
     }
+    return undefined;
   }
   const areas = knownAreas();
   if (areas.has(area)) return area;
@@ -211,11 +213,11 @@ const SYSTEM_PREFIX_STATIC = [
   "spendTier: the member's stated hangout spend comfort tier from Spend tiers, or null.",
   "transitions: active life transitions from Life transitions the member states for themselves.",
   "guilds: craft/hobby guild ids from Craft guilds the member wants to join or participates in.",
-  "work: structured work/hiring/gig/cofounder intent when stated ({ mode: \"jobs\"|\"gigs\"|\"cofounder\", side: \"seeking\"|\"offering\"|\"both\", role: \"technical\"|\"product\"|\"design\"|\"gtm\"|\"ops\"|\"business\", commitment: \"full_time\"|\"nights_and_weekends\"|\"exploring\", stage: \"idea\"|\"prototype\"|\"launched\"|\"revenue\", remoteOk: boolean }), or null.",
+  "work: structured work/hiring/gig/cofounder intent when stated ({ mode: \"jobs\"|\"gigs\"|\"cofounder\", side: \"seeking\"|\"offering\"|\"both\", role: \"technical\"|\"product\"|\"design\"|\"gtm\"|\"ops\"|\"career\", commitment: \"full_time\"|\"nights_and_weekends\"|\"exploring\", stage: \"idea\"|\"prototype\"|\"launched\"|\"revenue\", remoteOk: boolean }), or null.",
   "exchange: structured local exchange or paid service intent when stated ({ side: \"offering\"|\"seeking\"|\"swap\", category: \"housing\"|\"items\"|\"services\"|\"rentals\"|\"community_adult\"|\"gigs\", priceCents: number }), or null.",
-  "datingGoal: \"long_term\" (spouse/marriage/soulmate/serious) | \"casual\" | \"unsure\" | null when dating intent is stated.",
+  "loveGoal: \"long_term\" (spouse/marriage/soulmate/serious) | \"casual\" | \"unsure\" | null when dating intent is stated.",
   "eventAsk: true when the member explicitly asks for cool/local events or things to do, else false/null.",
-  "Reply with only this JSON object: {\"consent\": \"yes\"|\"no\"|\"unclear\"|null, \"times\": [], \"wants\": [], \"notWanted\": [], \"interests\": [], \"skills\": [], \"area\": string|null, \"targetCity\": string|null, \"selfAge\": number|null, \"redLines\": [], \"spendTier\": string|null, \"transitions\": [], \"guilds\": [], \"work\": object|null, \"exchange\": object|null, \"datingGoal\": \"long_term\"|\"casual\"|\"unsure\"|null, \"eventAsk\": boolean|null}",
+  "Reply with only this JSON object: {\"consent\": \"yes\"|\"no\"|\"unclear\"|null, \"times\": [], \"wants\": [], \"notWanted\": [], \"interests\": [], \"skills\": [], \"area\": string|null, \"targetCity\": string|null, \"selfAge\": number|null, \"redLines\": [], \"spendTier\": string|null, \"transitions\": [], \"guilds\": [], \"work\": object|null, \"exchange\": object|null, \"loveGoal\": \"long_term\"|\"casual\"|\"unsure\"|null, \"eventAsk\": boolean|null}",
   ...STATIC_VOCAB_LINES,
 ].join("\n");
 const SYSTEM_BY_CITY = new Map<string, string>();
@@ -253,34 +255,44 @@ const isStrList = (v: unknown): v is string[] => Array.isArray(v) && v.every(x =
 
 const WORK_MODES = new Set(["jobs", "gigs", "cofounder"]);
 const WORK_SIDES = new Set(["seeking", "offering", "both"]);
-const WORK_ROLES = new Set(["technical", "product", "design", "gtm", "ops", "business", "generalist"]);
+const WORK_ROLES = new Set(["technical", "product", "design", "gtm", "ops", "career", "generalist"]);
 const WORK_COMMITMENTS = new Set(["full_time", "nights_and_weekends", "nights_weekends", "exploring"]);
 const WORK_STAGES = new Set(["idea", "prototype", "launched", "revenue"]);
+
+// The model may respell an enum value's case, padding, or separator ("Jobs", " Seeking ",
+// "full-time", "community adult"); that is the same value, not a reason to discard the reply.
+const enumSpelling = (value: unknown): unknown =>
+  typeof value === "string" ? value.trim().toLowerCase().replace(/[\s-]+/g, "_") : value;
 
 function validateWork(raw: unknown): UnderstoodWork | undefined {
   if (raw === null || raw === undefined) return undefined;
   if (typeof raw !== "object" || Array.isArray(raw)) throw new Error("bad_work");
   const w = raw as Record<string, unknown>;
   const out: UnderstoodWork = {};
-  if (w.mode !== undefined && w.mode !== null) {
-    if (typeof w.mode !== "string" || !WORK_MODES.has(w.mode)) throw new Error("bad_work_mode");
-    out.mode = w.mode as UnderstoodWork["mode"];
+  const mode = enumSpelling(w.mode);
+  if (mode !== undefined && mode !== null) {
+    if (typeof mode !== "string" || !WORK_MODES.has(mode)) throw new Error("bad_work_mode");
+    out.mode = mode as UnderstoodWork["mode"];
   }
-  if (w.side !== undefined && w.side !== null) {
-    if (typeof w.side !== "string" || !WORK_SIDES.has(w.side)) throw new Error("bad_work_side");
-    out.side = w.side as UnderstoodWork["side"];
+  const side = enumSpelling(w.side);
+  if (side !== undefined && side !== null) {
+    if (typeof side !== "string" || !WORK_SIDES.has(side)) throw new Error("bad_work_side");
+    out.side = side as UnderstoodWork["side"];
   }
-  if (w.role !== undefined && w.role !== null) {
-    if (typeof w.role !== "string" || !WORK_ROLES.has(w.role)) throw new Error("bad_work_role");
-    out.role = (w.role === "generalist" ? "business" : w.role) as UnderstoodWork["role"];
+  const role = enumSpelling(w.role);
+  if (role !== undefined && role !== null) {
+    if (typeof role !== "string" || !WORK_ROLES.has(role)) throw new Error("bad_work_role");
+    out.role = (role === "generalist" ? "career" : role) as UnderstoodWork["role"];
   }
-  if (w.commitment !== undefined && w.commitment !== null) {
-    if (typeof w.commitment !== "string" || !WORK_COMMITMENTS.has(w.commitment)) throw new Error("bad_work_commitment");
-    out.commitment = (w.commitment === "nights_weekends" ? "nights_and_weekends" : w.commitment) as UnderstoodWork["commitment"];
+  const commitment = enumSpelling(w.commitment);
+  if (commitment !== undefined && commitment !== null) {
+    if (typeof commitment !== "string" || !WORK_COMMITMENTS.has(commitment)) throw new Error("bad_work_commitment");
+    out.commitment = (commitment === "nights_weekends" ? "nights_and_weekends" : commitment) as UnderstoodWork["commitment"];
   }
-  if (w.stage !== undefined && w.stage !== null) {
-    if (typeof w.stage !== "string" || !WORK_STAGES.has(w.stage)) throw new Error("bad_work_stage");
-    out.stage = w.stage as UnderstoodWork["stage"];
+  const stage = enumSpelling(w.stage);
+  if (stage !== undefined && stage !== null) {
+    if (typeof stage !== "string" || !WORK_STAGES.has(stage)) throw new Error("bad_work_stage");
+    out.stage = stage as UnderstoodWork["stage"];
   }
   if (w.remoteOk !== undefined && w.remoteOk !== null) {
     if (typeof w.remoteOk !== "boolean") throw new Error("bad_work_remote");
@@ -291,20 +303,22 @@ function validateWork(raw: unknown): UnderstoodWork | undefined {
 
 const EXCHANGE_SIDES = new Set(["offering", "seeking", "swap"]);
 const EXCHANGE_CATEGORIES = new Set(["housing", "items", "services", "rentals", "community_adult", "gigs"]);
-const DATING_GOALS = new Set(["long_term", "casual", "unsure"]);
+const LOVE_GOALS = new Set(["long_term", "casual", "unsure"]);
 
 function validateExchange(raw: unknown): UnderstoodExchange | undefined {
   if (raw === null || raw === undefined) return undefined;
   if (typeof raw !== "object" || Array.isArray(raw)) throw new Error("bad_exchange");
   const e = raw as Record<string, unknown>;
   const out: UnderstoodExchange = {};
-  if (e.side !== undefined && e.side !== null) {
-    if (typeof e.side !== "string" || !EXCHANGE_SIDES.has(e.side)) throw new Error("bad_exchange_side");
-    out.side = e.side as UnderstoodExchange["side"];
+  const side = enumSpelling(e.side);
+  if (side !== undefined && side !== null) {
+    if (typeof side !== "string" || !EXCHANGE_SIDES.has(side)) throw new Error("bad_exchange_side");
+    out.side = side as UnderstoodExchange["side"];
   }
-  if (e.category !== undefined && e.category !== null) {
-    if (typeof e.category !== "string" || !EXCHANGE_CATEGORIES.has(e.category)) throw new Error("bad_exchange_category");
-    out.category = e.category as UnderstoodExchange["category"];
+  const category = enumSpelling(e.category);
+  if (category !== undefined && category !== null) {
+    if (typeof category !== "string" || !EXCHANGE_CATEGORIES.has(category)) throw new Error("bad_exchange_category");
+    out.category = category as UnderstoodExchange["category"];
   }
   if (e.priceCents !== undefined && e.priceCents !== null) {
     if (typeof e.priceCents !== "number" || !Number.isInteger(e.priceCents) || e.priceCents < 0 || e.priceCents > 100_000_000) {
@@ -320,16 +334,22 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   const r = raw as Record<string, unknown>;
   const allowed = new Set([
     "consent", "times", "wants", "notWanted", "interests", "skills", "area", "targetCity", "selfAge",
-    "redLines", "spendTier", "transitions", "guilds", "work", "exchange", "datingGoal", "eventAsk",
+    "redLines", "spendTier", "transitions", "guilds", "work", "exchange", "loveGoal", "eventAsk",
   ]);
   for (const k of Object.keys(r)) if (!allowed.has(k)) throw new Error(`unknown_key:${k}`);
   const list = (k: string, vocab: Set<string>): string[] => {
     const v = r[k] ?? [];
     if (!isStrList(v)) throw new Error(`bad_list:${k}`);
-    for (const x of v) if (!vocab.has(x)) throw new Error(`out_of_vocab:${k}`);
-    return [...new Set(v)];
+    // The model may respell a vocab id's case, padding, or separator ("Strict Sober",
+    // "low-noise", "Relocated City"); that is the same id, not a reason to discard the reply.
+    // An exact vocab id is always kept as-is.
+    const read = v.map(x => vocab.has(x) ? x : x.trim().toLowerCase().replace(/[\s-]+/g, "_"));
+    for (const x of read) if (!vocab.has(x)) throw new Error(`out_of_vocab:${k}`);
+    return [...new Set(read)];
   };
-  const consent = r.consent;
+  // The model writes the same enum with case/space respellings (" Yes ", "NO"); read those
+  // like the exact spelling, as area resolution already folds case.
+  const consent = typeof r.consent === "string" ? r.consent.trim().toLowerCase() : r.consent;
   if (consent !== null && consent !== undefined && consent !== "yes" && consent !== "no" && consent !== "unclear") throw new Error("bad_consent");
   const keys = new Set((ctx.options ?? []).map(o => o.key));
   const times = list("times", keys);
@@ -349,15 +369,20 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
     }
     if (cleaned) targetCity = cleaned;
   }
-  const age = r.selfAge;
+  const ageRaw = r.selfAge;
+  // The model may emit the age as a digit string ("34"); that is the same age, not a reason
+  // to discard the whole reply (a stated minor age in string form must not be lost).
+  const age = typeof ageRaw === "string" && /^\d{1,3}$/.test(ageRaw.trim()) ? Number(ageRaw.trim()) : ageRaw;
   if (age !== null && age !== undefined && (typeof age !== "number" || !Number.isInteger(age) || age < 1 || age > 120)) throw new Error("bad_age");
   const spendTier = r.spendTier;
   if (spendTier !== null && spendTier !== undefined && (typeof spendTier !== "string" || !SPEND_TIER_SET.has(spendTier))) {
     throw new Error("bad_spend_tier");
   }
-  const datingGoal = r.datingGoal;
-  if (datingGoal !== null && datingGoal !== undefined && (typeof datingGoal !== "string" || !DATING_GOALS.has(datingGoal))) {
-    throw new Error("bad_dating_goal");
+  const loveGoal = typeof r.loveGoal === "string"
+    ? r.loveGoal.trim().toLowerCase().replace(/[\s-]+/g, "_")
+    : r.loveGoal;
+  if (loveGoal !== null && loveGoal !== undefined && (typeof loveGoal !== "string" || !LOVE_GOALS.has(loveGoal))) {
+    throw new Error("bad_love_goal");
   }
   const eventAsk = r.eventAsk;
   if (eventAsk !== null && eventAsk !== undefined && typeof eventAsk !== "boolean") {
@@ -368,11 +393,13 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   const guilds = list("guilds", GUILD_SET);
   const work = validateWork(r.work);
   const exchange = validateExchange(r.exchange);
+  const notWanted = list("notWanted", DESIRE_IDS);
+  const wants = list("wants", DESIRE_IDS).filter(id => !notWanted.includes(id));
   return {
     ...(consent ? { consent: consent as Understood["consent"] } : {}),
     ...(times.length && consent === "yes" ? { times } : {}),
-    wants: list("wants", DESIRE_IDS),
-    notWanted: list("notWanted", DESIRE_IDS),
+    wants,
+    notWanted,
     interests: list("interests", INTEREST_TAGS),
     skills: list("skills", SKILL_TAGS),
     ...(resolvedArea ? { area: resolvedArea } : {}),
@@ -384,7 +411,7 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
     ...(guilds.length ? { guilds } : {}),
     ...(work ? { work } : {}),
     ...(exchange ? { exchange } : {}),
-    ...(typeof datingGoal === "string" ? { datingGoal: datingGoal as UnderstoodDatingGoal } : {}),
+    ...(typeof loveGoal === "string" ? { loveGoal: loveGoal as UnderstoodLoveGoal } : {}),
     ...(eventAsk === true ? { eventAsk: true } : {}),
   };
 }

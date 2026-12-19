@@ -10,7 +10,7 @@ import { DEFAULT_START, generatePersonas, World } from "../../../packages/sim/sr
 import { Projector } from "../src/projector.ts";
 import { RealSource } from "../src/sources/real.ts";
 import { Store, emptyCounters } from "../src/store.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 test.skipIf(!pgAvailable)("a booking receipt is current only for the exact recipient, notice and schedule revision", async () => {
   // spec/consoleMemberView.md, "A booked plan shows only receipts for its current notice"
@@ -79,7 +79,7 @@ test.skipIf(!pgAvailable)("a booking receipt is current only for the exact recip
     });
     await expect(sql.begin(async tx => {
       await tx`set local role network_observatory_ntwrk`;
-      return tx`select * from network.booking_receipts_friends`;
+      return tx`select * from network.booking_receipts_friendship`;
     })).rejects.toMatchObject({ code: "42501" });
   } finally {
     await real.dispose();

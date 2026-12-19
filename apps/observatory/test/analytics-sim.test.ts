@@ -121,17 +121,50 @@ describe("SQL analytics guard", () => {
     expect(validateReadOnlyAnalyticsSql("SELECT nextval('analytics.funnel_daily_id_seq') FROM analytics.funnel_daily").ok).toBe(false);
     expect(validateReadOnlyAnalyticsSql("SELECT setval('analytics.funnel_daily_id_seq', 1) FROM analytics.funnel_daily").ok).toBe(false);
     expect(validateReadOnlyAnalyticsSql("SELECT day INTO copied_days FROM analytics.funnel_daily").ok).toBe(false);
+        // Session-info and catalog-probe functions stay outside the allowlist: they
+        // disclose the database role, the database name, and whether tables in the
+        // forbidden schemas exist and what the restricted role may do with them.
+        expect(validateReadOnlyAnalyticsSql("SELECT current_user FROM analytics.funnel_daily").ok).toBe(false);
+        expect(validateReadOnlyAnalyticsSql("SELECT current_database(), session_user, current_schema() FROM analytics.funnel_daily").ok).toBe(false);
+        expect(validateReadOnlyAnalyticsSql("SELECT current_role, current_catalog FROM analytics.funnel_daily").ok).toBe(false);
+        expect(validateReadOnlyAnalyticsSql("SELECT has_table_privilege('network.members', 'SELECT') FROM analytics.funnel_daily").ok).toBe(false);
+        expect(validateReadOnlyAnalyticsSql("SELECT has_schema_privilege('network', 'USAGE') FROM analytics.funnel_daily").ok).toBe(false);
+        expect(validateReadOnlyAnalyticsSql("SELECT to_regclass('network.members') FROM analytics.funnel_daily").ok).toBe(false);
+        expect(validateReadOnlyAnalyticsSql("SELECT to_regtype('network.members') FROM analytics.funnel_daily").ok).toBe(false);
+        expect(validateReadOnlyAnalyticsSql("SELECT obj_description('network.members'::regclass) FROM analytics.funnel_daily").ok).toBe(false);
     // Valid multi-CTE and explicit JOIN queries remain allowed
     expect(validateReadOnlyAnalyticsSql("WITH a AS (SELECT day, app_id, event_count FROM analytics.funnel_daily), b AS (SELECT day, sent FROM analytics.outreach_hourly) SELECT a.day, a.event_count, b.sent FROM a JOIN b ON a.day = b.day").ok).toBe(true);
     expect(validateReadOnlyAnalyticsSql("SELECT sub.day FROM (SELECT day, event_count FROM analytics.funnel_daily) sub WHERE sub.event_count > 0").ok).toBe(true);
+    // Regression: parenthesized table references must face the same allowlist as bare ones
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM (members) JOIN analytics.funnel_daily ON true").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM analytics.funnel_daily JOIN (members) ON true").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM (members JOIN analytics.funnel_daily ON true)").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM ((members)) JOIN analytics.funnel_daily ON true").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM (members AS m) JOIN analytics.funnel_daily ON true").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM (SELECT * FROM (members) JOIN analytics.funnel_daily ON true) s").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM (analytics.funnel_daily) JOIN analytics.outreach_hourly ON true").ok).toBe(true);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM (analytics.funnel_daily JOIN analytics.outreach_hourly ON true)").ok).toBe(true);
+    // Regression: comma-joined tables must be rejected in every spelling.
+    // The FROM-clause guard refuses bare and depth-0 parenthesized lists,
+    // and extraction must still see a non-allowlisted table behind a comma
+    // inside a parenthesized table expression.
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM analytics.funnel_daily, members").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM (analytics.funnel_daily), (members)").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM (analytics.funnel_daily, members)").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM ((analytics.funnel_daily), (members))").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM analytics.funnel_daily JOIN analytics.outreach_hourly ON true, members").ok).toBe(false);
+    // Commas outside a FROM table list must not invent table references
+    expect(validateReadOnlyAnalyticsSql("SELECT day, event_count FROM analytics.funnel_daily WHERE event_count IN (1, 2)").ok).toBe(true);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM analytics.funnel_daily JOIN analytics.outreach_hourly USING (day, app_id)").ok).toBe(true);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM (analytics.funnel_daily, analytics.outreach_hourly)").ok).toBe(true);
   });
 
   it("scopes validated analytics SQL queries to a single app via per-app CTEs", () => {
-    const simple = scopeAnalyticsSqlToApp("SELECT day, event_count FROM analytics.funnel_daily WHERE stage = 'site_visit'", "slop");
-    expect(simple).toBe("WITH _obs_funnel_daily AS (SELECT * FROM analytics.funnel_daily WHERE app_id = 'slop') SELECT day, event_count FROM _obs_funnel_daily WHERE stage = 'site_visit'");
+    const simple = scopeAnalyticsSqlToApp("SELECT day, event_count FROM analytics.funnel_daily WHERE stage = 'site_visit'", "love");
+    expect(simple).toBe("WITH _obs_funnel_daily AS (SELECT * FROM analytics.funnel_daily WHERE app_id = 'love') SELECT day, event_count FROM _obs_funnel_daily WHERE stage = 'site_visit'");
 
-    const withCte = scopeAnalyticsSqlToApp("WITH c AS (SELECT day FROM analytics.site_events) SELECT * FROM c", "friends");
-    expect(withCte).toBe("WITH _obs_site_events AS (SELECT * FROM analytics.site_events WHERE app_id = 'friends'), c AS (SELECT day FROM _obs_site_events) SELECT * FROM c");
+    const withCte = scopeAnalyticsSqlToApp("WITH c AS (SELECT day FROM analytics.site_events) SELECT * FROM c", "friendship");
+    expect(withCte).toBe("WITH _obs_site_events AS (SELECT * FROM analytics.site_events WHERE app_id = 'friendship'), c AS (SELECT day FROM _obs_site_events) SELECT * FROM c");
 
     const keepsLiteral = scopeAnalyticsSqlToApp("SELECT 'analytics.funnel_daily' AS tbl, day FROM analytics.funnel_daily", "ntwrk");
     expect(keepsLiteral).toContain("'analytics.funnel_daily'");
@@ -536,7 +569,7 @@ describe("Observatory analytics, trajectories, mocks, and unified sim backend", 
     const teenEvent = (id: number, stage: FunnelEvent["stage"], actorKey: string, offsetMs = 0): FunnelEvent => ({
       eventId: `ev_${id}`,
       occurredAt: start + offsetMs,
-      appId: "friends",
+      appId: "friendship",
       city: "nyc",
       stage,
       actorKey,
@@ -552,7 +585,7 @@ describe("Observatory analytics, trajectories, mocks, and unified sim backend", 
     for (let i = 0; i < 3; i++) events.push(teenEvent(20 + i, "cta_triggered", `actor_${i}`, 2_000));
     engine.ingestEvents(events);
 
-    const funnel = engine.computeFunnel({ appId: "friends", ageBand: "13-17" });
+    const funnel = engine.computeFunnel({ appId: "friendship", ageBand: "13-17" });
     const siteVisit = funnel.steps.find(s => s.stage === "site_visit")!;
     const cta = funnel.steps.find(s => s.stage === "cta_triggered")!;
     expect(siteVisit.suppressed).toBe(true);
@@ -569,7 +602,7 @@ describe("Observatory analytics, trajectories, mocks, and unified sim backend", 
     for (let i = 0; i < 3; i++) sparseEvents.push(teenEvent(110 + i, "cta_triggered", `sv_${i}`, 1_500));
     for (let i = 0; i < 3; i++) sparseEvents.push(teenEvent(120 + i, "cta_triggered", `only_cta_${i}`, 2_500));
     sparseDeltaEngine.ingestEvents(sparseEvents);
-    const sparseFunnel = sparseDeltaEngine.computeFunnel({ appId: "friends", ageBand: "13-17" });
+    const sparseFunnel = sparseDeltaEngine.computeFunnel({ appId: "friendship", ageBand: "13-17" });
     const sparseCta = sparseFunnel.steps.find(s => s.stage === "cta_triggered")!;
     expect(sparseCta.suppressed).toBe(false);
     expect(sparseCta.count).toBe(6);
@@ -579,7 +612,7 @@ describe("Observatory analytics, trajectories, mocks, and unified sim backend", 
     rollupEngine.ingestRollups([
       {
         day: "2026-10-05",
-        appId: "friends",
+        appId: "friendship",
         city: "nyc",
         desireLane: null,
         channel: null,
@@ -592,7 +625,7 @@ describe("Observatory analytics, trajectories, mocks, and unified sim backend", 
       },
       {
         day: "2026-10-05",
-        appId: "friends",
+        appId: "friendship",
         city: "nyc",
         desireLane: null,
         channel: null,
@@ -604,7 +637,7 @@ describe("Observatory analytics, trajectories, mocks, and unified sim backend", 
         medianTtfvMs: 1_200,
       },
     ]);
-    const rollupFunnel = rollupEngine.computeFunnel({ appId: "friends", ageBand: "13-17" });
+    const rollupFunnel = rollupEngine.computeFunnel({ appId: "friendship", ageBand: "13-17" });
     expect(rollupFunnel.steps.find(s => s.stage === "site_visit")?.suppressed).toBe(true);
     const rollupCta = rollupFunnel.steps.find(s => s.stage === "cta_triggered")!;
     expect(rollupCta.conversionFromPrev).toBe(0);
@@ -617,7 +650,7 @@ describe("Observatory analytics, trajectories, mocks, and unified sim backend", 
     for (let i = 0; i < 6; i++) dropEvents.push({ ...teenEvent(200 + i, "site_visit", `actor_${i}`), churnReason: "drop_pre_verify" });
     for (let i = 0; i < 2; i++) dropEvents.push({ ...teenEvent(210 + i, "site_visit", `teen_${i}`), churnReason: "churn_explicit_stop" });
     dropEngine.ingestEvents(dropEvents);
-    const dropFunnel = dropEngine.computeFunnel({ appId: "friends", ageBand: "13-17" });
+    const dropFunnel = dropEngine.computeFunnel({ appId: "friendship", ageBand: "13-17" });
     const shown = dropFunnel.dropOffReasons.find(r => r.reason === "drop_pre_verify")!;
     const hidden = dropFunnel.dropOffReasons.find(r => r.reason === "churn_explicit_stop")!;
     expect(hidden.suppressed).toBe(true);
@@ -632,13 +665,13 @@ describe("Observatory analytics, trajectories, mocks, and unified sim backend", 
     const clock = new SimClock(weekStart + 30 * DAY + HOUR);
     const engine = new AnalyticsEngine({ clock });
     const members: MemberLifecycleRecord[] = [
-      { memberKey: "early_0", appId: "slop", city: "nyc", joinedAt: weekStart, ageBand: "18+", activeDays: [1, 3, 7, 14, 30] },
+      { memberKey: "early_0", appId: "love", city: "nyc", joinedAt: weekStart, ageBand: "18+", activeDays: [1, 3, 7, 14, 30] },
     ];
     for (let i = 1; i < 10; i++) {
-      members.push({ memberKey: `late_${i}`, appId: "slop", city: "nyc", joinedAt: weekStart + 6 * DAY + 23 * HOUR, ageBand: "18+", activeDays: [1] });
+      members.push({ memberKey: `late_${i}`, appId: "love", city: "nyc", joinedAt: weekStart + 6 * DAY + 23 * HOUR, ageBand: "18+", activeDays: [1] });
     }
     engine.ingestMembers(members);
-    const cohorts = engine.computeCohortMatrix({ appId: "slop" });
+    const cohorts = engine.computeCohortMatrix({ appId: "love" });
     expect(cohorts.rows).toHaveLength(1);
     expect(cohorts.rows[0]?.cohortSize).toBe(10);
     expect(cohorts.rows[0]?.suppressed).toBe(false);
@@ -652,13 +685,13 @@ describe("Observatory analytics, trajectories, mocks, and unified sim backend", 
     const engine = new AnalyticsEngine({ clock });
     const members: MemberLifecycleRecord[] = [];
     for (let i = 0; i < 4; i++) {
-      members.push({ memberKey: `early_${i}`, appId: "slop", city: "nyc", joinedAt: weekStart, ageBand: "18+", activeDays: i < 2 ? [1, 30] : [1] });
+      members.push({ memberKey: `early_${i}`, appId: "love", city: "nyc", joinedAt: weekStart, ageBand: "18+", activeDays: i < 2 ? [1, 30] : [1] });
     }
     for (let i = 0; i < 6; i++) {
-      members.push({ memberKey: `late_${i}`, appId: "slop", city: "nyc", joinedAt: weekStart + 6 * DAY + 23 * HOUR, ageBand: "18+", activeDays: [1] });
+      members.push({ memberKey: `late_${i}`, appId: "love", city: "nyc", joinedAt: weekStart + 6 * DAY + 23 * HOUR, ageBand: "18+", activeDays: [1] });
     }
     engine.ingestMembers(members);
-    const cohorts = engine.computeCohortMatrix({ appId: "slop" });
+    const cohorts = engine.computeCohortMatrix({ appId: "love" });
     expect(cohorts.rows).toHaveLength(1);
     expect(cohorts.rows[0]?.cohortSize).toBe(10);
     expect(cohorts.rows[0]?.suppressed).toBe(false);
@@ -672,13 +705,13 @@ describe("Observatory analytics, trajectories, mocks, and unified sim backend", 
     const engine = new AnalyticsEngine({ clock });
     const members: MemberLifecycleRecord[] = [];
     for (let i = 0; i < 5; i++) {
-      members.push({ memberKey: `early_${i}`, appId: "slop", city: "nyc", joinedAt: weekStart, ageBand: "18+", activeDays: i < 2 ? [1, 30] : [1] });
+      members.push({ memberKey: `early_${i}`, appId: "love", city: "nyc", joinedAt: weekStart, ageBand: "18+", activeDays: i < 2 ? [1, 30] : [1] });
     }
     for (let i = 0; i < 5; i++) {
-      members.push({ memberKey: `late_${i}`, appId: "slop", city: "nyc", joinedAt: weekStart + 6 * DAY + 23 * HOUR, ageBand: "18+", activeDays: [1] });
+      members.push({ memberKey: `late_${i}`, appId: "love", city: "nyc", joinedAt: weekStart + 6 * DAY + 23 * HOUR, ageBand: "18+", activeDays: [1] });
     }
     engine.ingestMembers(members);
-    const cohorts = engine.computeCohortMatrix({ appId: "slop" });
+    const cohorts = engine.computeCohortMatrix({ appId: "love" });
     expect(cohorts.rows).toHaveLength(1);
     expect(cohorts.rows[0]?.cohortSize).toBe(10);
     expect(cohorts.rows[0]?.suppressed).toBe(false);
@@ -737,8 +770,8 @@ describe("Observatory analytics, trajectories, mocks, and unified sim backend", 
       requests: [],
       stats: {},
     } as unknown as ObsState;
-    const { engine } = buildAnalyticsEngineFromState(state, "friends" as never);
-    const funnel = engine.computeFunnel({ appId: "friends" as never });
+    const { engine } = buildAnalyticsEngineFromState(state, "friendship" as never);
+    const funnel = engine.computeFunnel({ appId: "friendship" as never });
     expect(funnel.steps.find(s => s.stage === "first_irl_meeting")?.count).toBe(6);
   });
 });

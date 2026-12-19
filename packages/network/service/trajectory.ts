@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import type { Clock } from "../../core/src/clock.ts";
 import { setGlobalTrajectoryRecorder } from "../../core/src/llm.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import {
   BufferedTrajectoryWriter,
   LocalFsTrajectoryBlobStore,
@@ -13,8 +13,8 @@ import {
   type TrajectoryBlobStore,
   type TrajectoryKeyRing,
   type TrajectoryManifestStore,
-} from "../../core/src/trajectory/index.ts";
-import { devShortcutsAllowed } from "../../platform/src/env.ts";
+} from "@thenetwork/core/trajectory";
+import { devShortcutsAllowed } from "@thenetwork/platform/env";
 
 export interface TrajectorySystemOptions {
   readonly sql?: SQL;
