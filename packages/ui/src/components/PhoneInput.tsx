@@ -5,5 +5,5 @@ export type PhoneInputProps = Omit<InputProps, "type" | "inputMode">;
 
 /** A field for a mobile number, which the browser can fill from the person's own number. Name it with a `Field` or `aria-label`. */
 export function PhoneInput({ autoComplete = "tel", ...props }: PhoneInputProps) {
-  return <Input type="tel" inputMode="tel" autoComplete={autoComplete} {...props} />;
+  return <Input type="tel" inputMode="tel" autoComplete={autoComplete.trim() ? autoComplete : "tel"} {...props} />;
 }
