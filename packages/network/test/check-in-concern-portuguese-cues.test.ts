@@ -104,6 +104,10 @@ test.each([
   "me senti desconfortavel",
   "nao estava a vontade",
   "houve bandeiras vermelhas no encontro",
+  "no filme houve bandeiras vermelhas, mas me senti desconfortável",
+  "a cadeira era desconfortável e ele cruzou meus limites",
+  "a reserva deu errado, mas me senti desconfortável",
+  "o encontro deu errado e a reserva também",
 ])("concern: %s", text => {
   expect(checkInConcern(text)).toBe(true);
 });
@@ -175,6 +179,9 @@ test.each([
   "de brincadeira, foi horrível",
   "ele me passou confiança",
   "fiquei tranquila com ele",
+  "A reserva deu errado, mas o encontro foi ótimo.",
+  "o pagamento deu errado",
+  "a entrega deu errado e o encontro foi ótimo",
 ])("no concern: %s", text => {
   expect(checkInConcern(text)).toBe(false);
 });
