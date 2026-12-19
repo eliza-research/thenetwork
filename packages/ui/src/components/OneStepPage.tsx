@@ -43,7 +43,7 @@ export function OneStepPage({ stepKey, waiting = false, notice = "NoStepNotice",
   }, []);
   return (
     <div className={cn("mx-auto flex w-full max-w-sm flex-col gap-6", className)} {...props}>
-      {notice !== "NoStepNotice" && oneStepNoticeShown(notice) ? <Alert variant="warn">{notices[notice]}</Alert> : null}
+      {notice !== "NoStepNotice" && oneStepNoticeShown(notice) && notices[notice] ? <Alert variant="warn">{notices[notice]}</Alert> : null}
       <div key={stepKey} ref={focusStep} data-step={stepKey} data-waiting={waiting ? "" : undefined}>
         {waiting ? <Spinner size="md" className="text-muted-foreground" /> : children}
       </div>
