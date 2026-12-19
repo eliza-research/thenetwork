@@ -94,7 +94,8 @@ export function friendshipInfo(w: World): Map<MemberId, FriendshipInfo> {
       safetyCue: ts.some(t => t.startsWith(FT.safety)) && !safetyReviewCleared(fs, w.now),
       groupPref: val("groupPref"), energy: val("energy"), lifeStage: matchVal("lifeStage"),
       friend: friendStatementOf(val("gender"), val("openGender")),
-      standing: fs.flatMap(f => standingFromTags(f.tags, f.observedAt ?? f.validFrom ?? mi.m.joinedAt)),
+      standing: [...new Map(fs.flatMap(f => standingFromTags(f.tags, f.observedAt ?? f.validFrom ?? mi.m.joinedAt))
+        .map(s => [`${s.byDay.join(",")}:${s.startHour}-${s.endHour}`, s])).values()],
     });
   }
   cache.set(w, m);
