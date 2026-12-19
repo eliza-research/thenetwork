@@ -29,11 +29,13 @@ const reasons: Readonly<Record<BlockReason, string>> = {
  * @model spec/browserJoin.md
  */
 export function BlockedStep({ reason, messages, homeLabel, homeHref = "/", ...props }: BlockedStepProps) {
+  const label = homeLabel.trim() ? homeLabel.trim() : "Back home";
+  const href = homeHref.trim() ? homeHref.trim() : "/";
   return (
     <StepFrame title="We can't add you" {...props}>
       <p className="text-foreground">{messages?.[reason] ?? reasons[reason]}</p>
       <p>
-        <Link href={homeHref}>{homeLabel}</Link>
+        <Link href={href}>{label}</Link>
       </p>
     </StepFrame>
   );
