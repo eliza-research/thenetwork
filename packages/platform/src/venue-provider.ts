@@ -880,11 +880,13 @@ export class CompositeVenueProvider {
       const recorded = await recordVenueProviderObservation(this.pool, venue, { status: check.status }, opts.appId ?? "ntwrk", nowMs);
       const current = recorded?.venue ?? venue;
       return {
-        ok: recorded?.venue.status === "active",
+        ok:
+          check.status === "operational" &&
+          (recorded?.venue ? recorded.venue.status === "active" : venue.status === "active"),
         venue: recorded?.recorded && check.hours?.length ? { ...current, hours: check.hours } : current,
         verifiedViaProvider: recorded?.recorded === true,
         providerCallsMade,
-        ...(recorded?.recorded && check.status !== "operational" ? { reason: check.status } : {}),
+        ...(check.status !== "operational" ? { reason: check.status } : {}),
       };
     }
 
