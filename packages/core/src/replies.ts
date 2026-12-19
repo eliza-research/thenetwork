@@ -1142,7 +1142,7 @@ const OPT_OUT_EN: RegExp[] = [
   /^(?:please |pls )?(?:don't|do not|dont|never) (?:ever )?call (?:me|us)(?: (?:again|anymore|any more|ever again))?(?: (?:please|pls|thanks|thank you))*$/,
   /\bunsubscribe\b/,
   /\bopt (?:me )?out\b/,
-  new RegExp(`\\b(?:remove|take) ${ME} (?:off|from) (?:your|this|these|those|that|the|all of these|all of those|all|every|ur) (?:list|lists|texts?|messages|contacts)\\b`),
+  new RegExp(`\\b(?:remove|take) ${ME} (?:off|from) (?:(?:your|this|these|those|that|the|all of these|all of those|all|every|ur) )?(?:outreach )?(?:list|lists|texts?|messages|contacts|outreach)\\b`),
   /\b(?:remove|delete|lose|erase) (?:my|this) (?:number|phone number|info|contact)\b/,
   new RegExp(`^${ACCOUNT_REMOVAL_LEAD}(?:cancel|delete|remove|erase|close|deactivate|wipe|end) (?:all (?:of )?)?(?:my|this) (?:whole |entire )?(?:account|profile|data|subscriptions?|memberships?)${ACCOUNT_REMOVAL_TAIL}`),
   /^(?:please |pls )?i (?:just )?want out(?: of (?:this|(?:this|the|your) list))?(?: (?:please|pls|now|already))*$/,
