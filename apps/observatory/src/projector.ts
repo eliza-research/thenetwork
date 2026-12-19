@@ -15,6 +15,11 @@ const TERMINAL: ReadonlySet<OppState> = new Set<OppState>([
   "COMPLETED", "FEEDBACK_COLLECTED", "DECLINED", "EXPIRED", "CANCELLED", "SKIPPED", "ABANDONED", "QUORUM_FAILED",
 ]);
 export const isTerminal = (s: OppState) => TERMINAL.has(s);
+
+/** A review deadline from a log detail: only a real positive epoch time, else the fallback. */
+export function reviewDeadline(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : fallback;
+}
 // Acceptance credit follows saidYes in spec/models/console_views.md.
 export const ACCEPTED_PARTICIPATION_STATUSES: readonly ParticipantStatus[] = [
   "accepted", "confirmed", "attended", "no_show", "cancelled_with_notice",
@@ -341,7 +346,7 @@ export class Projector {
           prev.participants = [...p.participants]; prev.alternates = [...(p.alternates ?? [])];
           prev.explanations = { ...(p.explanations ?? {}) };
           prev.status = Object.fromEntries(p.participants.map(id => [id, "pending" as ParticipantStatus]));
-          prev.review = { ...prev.review!, deadline: Number(d.deadline) };
+          prev.review = { ...prev.review!, deadline: reviewDeadline(d.deadline, prev.review!.deadline) };
           this.changed(prev, r);
           return true;
         }
@@ -350,7 +355,7 @@ export class Projector {
         const o = prev ? { ...prev, origin: String(d.origin ?? "player") } : this.consentOpp(p, String(d.origin ?? "network"), r.t, d.runId);
         o.state = "IN_REVIEW"; o.reason = "waiting for review (nobody contacted)";
         o.status = Object.fromEntries(p.participants.map(id => [id, "pending" as ParticipantStatus]));
-        o.review = { queuedAt: r.t, deadline: Number(d.deadline) };
+        o.review = { queuedAt: r.t, deadline: reviewDeadline(d.deadline, r.t) };
         o.stateSince = r.t; this.lastState.set(o.id, o.state);
         s.upsertOpp(o);
         if (o.domain) this.addMemberDomain(o.participants, o.domain);
