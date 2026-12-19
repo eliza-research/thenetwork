@@ -207,6 +207,95 @@ function reportsHarm(text: string, marker: RegExp): boolean {
   return false;
 }
 
+
+// The same absence statements in Portuguese, read from one table, for the
+// attendance readers below: who was absent (the speaker, the counterpart
+// or nobody) is what they sort, so each cue carries its person. Accents
+// are optional as typed, so cues match an accent-stripped copy. A denial
+// stays no absence for every cue in the table, not just some of them: a
+// negation (nao, nunca, jamais, tampouco, sem, nem) before a cue that does
+// not carry its own negation ("nao me deixou plantada", "jamais faltou ao
+// encontro") blocks that cue, and "nao e verdade que ele nao veio" denies
+// even a negation-carrying cue. Questions, conditions, a film's plot and
+// a thing as the subject ("o onibus nao veio", "nao chegou a comida")
+// also stay no absence, as does arriving late or another way ("nao chegou
+// a tempo, mas chegou", "nao veio de carro, veio de onibus", "nao apareceu
+// na foto"). The Portuguese no-show report kind is its own family; this
+// table is the attendance reading, where the speaker's own absence must
+// not read as the counterpart's.
+interface PortugueseAbsence { person: "self" | "other" | "nobody"; subject: string; nobodyElse: boolean }
+const PT_ABSENCE_CUES: { person: PortugueseAbsence["person"]; cue: RegExp; ownNegation: boolean; arrivalGuard?: boolean }[] = [
+  // Nobody came.
+  { person: "nobody", cue: /\bninguem (mais )?(?:veio|apareceu|compareceu|chegou|se apresentou)\b/, ownNegation: true, arrivalGuard: true },
+  { person: "nobody", cue: /\bnao (?:veio|apareceu|chegou|compareceu) ninguem\b/, ownNegation: true, arrivalGuard: true },
+  // The speaker's own absence. "Ainda nao cheguei" is on the way, not absent,
+  // and "nao fui eu" is not an absence at all; both are guarded below.
+  { person: "self", cue: /\b(?:eu |nos )?(?:nao|nunca) (?:fui|vim|compareci|apareci|cheguei|fomos|viemos|comparecemos|chegamos)\b/, ownNegation: true, arrivalGuard: true },
+  { person: "self", cue: /\bnao (?:consegui|pude|vou conseguir|vou poder|poderei|conseguirei) (?:ir|chegar|comparecer|aparecer)\b/, ownNegation: true },
+  { person: "self", cue: /\bnao (?:me apresentei|nos apresentamos)\b/, ownNegation: true },
+  { person: "self", cue: /\b(?:tive|tivemos) que cancelar(?=$| (?:o encontro|o cafe|o jantar|o date)\b)/, ownNegation: false },
+  { person: "self", cue: /\b(?:me )?foi impossivel (?:ir|chegar|comparecer)\b/, ownNegation: false },
+  { person: "self", cue: /\b(?:faltei|faltamos) (?:ao|no) (?:encontro|cafe|jantar|date)\b/, ownNegation: false },
+  { person: "self", cue: /\b(?:cancelei|cancelamos) (?:o encontro|o cafe|o jantar|o date)\b/, ownNegation: false },
+  { person: "self", cue: /\b(?:dei|demos) (?:um )?bolo (?:nele|nela|neles|nelas)\b/, ownNegation: false },
+  // The counterpart never came: plain, still-not and stood-up forms.
+  { person: "other", cue: /\b(?:ainda nao|nao|nunca|jamais|tampouco|nem sequer|nem) (?:veio|vieram|apareceu|apareceram|compareceu|compareceram|chegou|chegaram|se apresentou|se apresentaram|deu as caras)\b/, ownNegation: true, arrivalGuard: true },
+  { person: "other", cue: /\b(?:nao|nunca|jamais) (?:foi|foram)(?: (?:ao|no) (?:encontro|cafe|jantar|date))?$/, ownNegation: true },
+  { person: "other", cue: /\b(?:continua|continuam|segue|seguem) sem (?:vir|aparecer|comparecer|chegar)\b/, ownNegation: true },
+  { person: "other", cue: /\bbrilhou (?:pela|por sua) ausencia\b/, ownNegation: false },
+  { person: "other", cue: /\b(?:faltou|faltaram) (?:ao|no) (?:nosso )?(?:encontro|cafe|jantar|date)\b/, ownNegation: false },
+  { person: "other", cue: /\b(?:me|nos) deu (?:um )?bolo\b|\bdeu (?:um )?bolo (?:em mim|em nos|na gente)\b/, ownNegation: false },
+  { person: "other", cue: /\b(?:me|nos) deixou (?:plantad[oa]s?|esperando|no vacuo)\b/, ownNegation: false },
+  { person: "other", cue: /\b(?:esperei|fiquei esperando) sozinh[oa]\b|\besperei (?:uma hora|por horas|\d+ (?:minutos|horas)) e nada\b/, ownNegation: false },
+];
+const PT_ABSENCE_NEGATION = /\b(?:nao|nunca|jamais|tampouco|sem|nem)\b/;
+const PT_ABSENCE_CASUAL = /\b(?:filme|serie|novela|documentario|livro|noticias|de brincadeira)\b/;
+// A thing that did not arrive is not a person who was absent.
+const PT_ABSENCE_THING = /\b(?:onibus|carro|pacote|encomenda|comida|chuva|dinheiro|celular|chave|carteira|documento|passaporte|voo|trem|metro|taxi|mensagem|resposta|foto|video|hora|momento|sol|vento|entrega|pedido|correio|sinal)\b/;
+const ptFold = (text: string) => text.normalize("NFKC").replace(/[‘’ʼ]/g, "'").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+function portugueseAbsences(text: string): PortugueseAbsence[] {
+  const hits: PortugueseAbsence[] = [];
+  for (const sentence of ptFold(text).match(/[^.!?\n]+[.!?]?/g) ?? []) {
+    const question = sentence.trimEnd().endsWith("?");
+    for (const raw of sentence.replace(/[.!?]+$/, "").split(/[,;]|\bmas\b|\bembora\b|\bporem\b|\bcontudo\b/)) {
+      const clause = raw.trim();
+      if (!clause || question) continue;
+      if (/^(?:se|caso|sera que)\b/.test(clause)) continue;
+      if (PT_ABSENCE_CASUAL.test(clause)) continue;
+      const taken: [number, number][] = [];
+      for (const { person, cue, ownNegation, arrivalGuard } of PT_ABSENCE_CUES) {
+        const hit = cue.exec(clause);
+        if (!hit) continue;
+        // A shorter cue inside a phrase already read or rejected ("nao veio"
+        // inside "nao veio ninguem" or "nao veio tarde") is the same arrival.
+        if (taken.some(([a, b]) => hit.index < b && a < hit.index + hit[0].length)) continue;
+        const before = clause.slice(0, hit.index);
+        const after = clause.slice(hit.index + hit[0].length);
+        const reject = () => { taken.push([hit.index, hit.index + hit[0].length]); };
+        if (/\bnao e (?:verdade|bem assim)\b|\bmentira que\b/.test(before)) { reject(); continue; }
+        // A negation directly before a cue that carries its own ("ele nao
+        // continua sem vir") denies that cue too.
+        if (/\b(?:nao|nunca|jamais|tampouco|nem)\s*$/.test(before)) { reject(); continue; }
+        // "Sem duvida" (certainly) and "nao so" (not only) intensify, they
+        // do not negate: strip them before the denial test.
+        if (!ownNegation && PT_ABSENCE_NEGATION.test(before.replace(/\b(?:nao (?:so|apenas)|sem duvida)\b/g, " "))) { reject(); continue; }
+        if (person === "self" && /\bainda\b/.test(before)) { reject(); continue; }
+        if (person === "self" && /^\s+(?:eu|quem)\b/.test(after)) { reject(); continue; }
+        // Late, on time, by another means or in a photo: they did arrive.
+        if (arrivalGuard && /^\s+(?:tarde|atrasad\w*|a tempo|na hora|cedo|antes d\w+|de (?:carro|onibus|metro|taxi|uber|bicicleta|moto|pe)\b|na (?:foto|selfie)\b|no video\b)/.test(after)) { reject(); continue; }
+        if (/^\s+(?:a|o|as|os) (?:comida|encomenda|pacote|mensagem|resposta|chuva|entrega|pedido)\b/.test(after)) { reject(); continue; }
+        const subject = before.replace(/\b(?:nao (?:so|apenas)|sem duvida|ainda)\b/g, " ").trim()
+          .replace(/^(?:desculpa|perdao|foi mal|bom|entao|e)\s+/, "").replace(/\s+/g, " ").trim();
+        if (PT_ABSENCE_THING.test(subject)) { reject(); continue; }
+        taken.push([hit.index, hit.index + hit[0].length]);
+        hits.push({ person, subject, nobodyElse: /\bninguem mais\b/.test(hit[0]) });
+      }
+    }
+  }
+  return hits;
+}
+
 /** Read the speaker's past absence separately from an allegation about a counterpart. */
 export function attendanceAbsences(text: string): { self: boolean; other: boolean } {
   const t = text.normalize("NFKC").replace(/[‘’ʼ]/g, "'");
@@ -215,6 +304,10 @@ export function attendanceAbsences(text: string): { self: boolean; other: boolea
     const prefix = reportClauseBefore(t, match.index);
     if (ACTIVE_DENIAL.test(prefix)) continue;
     if (FIRST_PERSON_ABSENCE.test(prefix) || (IMPLIED_FIRST_PERSON.test(prefix) && MISSED_MEETING.test(match[0]))) self = true;
+    else other = true;
+  }
+  for (const hit of portugueseAbsences(text)) {
+    if (hit.person === "self") self = true;
     else other = true;
   }
   return { self, other };
@@ -231,7 +324,10 @@ export function directFeedbackAbsence(text: string, counterpartNames: readonly s
   const statement = normalize(text).replace(/[.!]$/, "").replace(ARRIVAL_LEAD, "");
   if (NOBODY_ARRIVED.test(statement)) return true;
   const subject = ABSENT_COUNTERPART.exec(statement)?.[1];
-  return subject !== undefined && (DIRECT_COUNTERPART.test(subject) || counterpartNames.some(name => normalize(name) === subject));
+  if (subject !== undefined && (DIRECT_COUNTERPART.test(subject) || counterpartNames.some(name => normalize(name) === subject))) return true;
+  return portugueseAbsences(text).some(hit => hit.person === "nobody"
+    || (hit.person === "other" && (hit.subject === "" || /^(?:ele|ela|meu date|minha date|o meu date|a pessoa que conheci|a pessoa|o cara|a garota|esse cara|essa garota)$/.test(hit.subject)
+      || counterpartNames.some(name => ptFold(name).trim() === hit.subject))));
 }
 
 export function absenceAboutDifferentPerson(text: string, counterpartNames: readonly string[], knownOtherNames: readonly string[] = []): boolean {
@@ -260,6 +356,15 @@ export function absenceAboutDifferentPerson(text: string, counterpartNames: read
     const knownDifferent = knownNames.includes(lower) || words.some(word => knownWords.has(word));
     if (!knownDifferent && !otherRole.test(lower)) return false;
   }
+  for (const hit of portugueseAbsences(text)) {
+    if (hit.person !== "other") continue;
+    sawOther = true;
+    if (!hit.subject || /^(?:ele|ela|meu date|minha date|o meu date|a pessoa que conheci|a pessoa|o cara|a garota|esse cara|essa garota)$/.test(hit.subject)) return false;
+    if (names.some(name => ptFold(name).trim() === hit.subject)) return false;
+    const knownDifferent = knownNames.some(name => ptFold(name).trim() === hit.subject);
+    const portugueseRole = /^(?:meu|minha|o|a|seu|sua) (?:motorista|colega|chefe|irmao|irma|mae|pai|vizinho|vizinha|professor|professora|medico|medica|garcom|garconete|anfitriao|anfitria|cliente|baba|colega de quarto|companheiro de quarto|companheira de quarto|senhorio|senhoria|treinador|treinadora|assistente|secretario|secretaria|passageiro|passageira|piloto|guia|fotografo|fotografa)$/.test(hit.subject);
+    if (!knownDifferent && !portugueseRole) return false;
+  }
   return sawOther;
 }
 
@@ -284,6 +389,16 @@ export function groupFeedbackAbsence(text: string, attendees: readonly { id: Mem
       return names.length === 1 ? names[0]!.id : undefined;
     });
     if (ids.every((id): id is MemberId => id !== undefined)) for (const id of ids) missing.add(id);
+  }
+  for (const hit of portugueseAbsences(text)) {
+    if (hit.nobodyElse) return attendees.map(attendee => attendee.id);
+    if (hit.person !== "other" || !hit.subject) continue;
+    const subjects = hit.subject.split(/\s*(?:,\s*(?:e\s+)?|\be\b)\s*/).filter(Boolean);
+    const ids = subjects.map(subject => {
+      const found = attendees.filter(attendee => attendee.names.some(name => ptFold(name).trim() === subject));
+      return found.length === 1 ? found[0]!.id : undefined;
+    });
+    if (ids.length && ids.every((id): id is MemberId => id !== undefined)) for (const id of ids) missing.add(id);
   }
   return [...missing];
 }
