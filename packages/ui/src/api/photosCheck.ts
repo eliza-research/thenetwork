@@ -83,7 +83,7 @@ const openKindOf = (answer: StepAnswer): CheckOpenAnswerKind => {
   if (status === 404 && code === "link_unavailable") return "CheckOpenGone";
   if (status === 410 && code === "link_expired") return "CheckOpenExpired";
   if (status === 403 && code === "other_device") return "CheckOpenOtherDevice";
-  if (status === 502 || status === 503) return "CheckOpenUnreachable";
+  if (status === 502 || status === 503 || status === 504) return "CheckOpenUnreachable";
   return "CheckOpenInvalid";
 };
 
@@ -117,7 +117,7 @@ const answerKindOf = (answer: StepAnswer): CheckAnswerKind => {
   if (status === 404 && code === "link_unavailable") return "CheckClosed";
   if (status === 410 && code === "link_expired") return "CheckLapsed";
   if (status === 403 && code === "other_device") return "CheckOtherDevice";
-  if (status === 502 || status === 503) return "CheckUnreachable";
+  if (status === 502 || status === 503 || status === 504) return "CheckUnreachable";
   return "CheckInvalid";
 };
 
