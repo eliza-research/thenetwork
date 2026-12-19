@@ -301,11 +301,11 @@ const NO_MATCH_GENERIC_TARGET = /^(?:anyone|anybody|everyone|everybody|someone|s
 
 const PITCH_SLAP_RX = /\b(?:book\s+(?:a\s+)?(?:\d{1,2}[- ]?min(?:ute)?\s+)?(?:demo|discovery\s+call|sales\s+call|intro\s+call)|hop\s+on\s+a\s+(?:quick\s+)?(?:demo|discovery\s+call|sales\s+call)|here'?s\s+my\s+(?:calendly|cal\.com|pitch\s+deck|sales\s+deck)|(?:looking|hunting)\s+for\s+(?:b2b\s+)?(?:leads|clients|customers|buyers)|sign\s+up\s+for\s+my\s+(?:course|cohort|mastermind|coaching|newsletter|agency)|buy\s+my\s+(?:course|product|program|book|service)|use\s+(?:my\s+)?(?:promo|discount|referral)\s+code|\d+%\s+off\s+for\s+(?:network\s+)?members|pitch(?:ing)?\s+my\s+(?:agency|services|saas|coaching|product)|selling\s+(?:my|our)\s+(?:b2b|saas|agency|coaching|services?))\b/i;
 
-const PITCH_NEGATION = /\b(?:not|never|cannot|[a-z]+n't|no(?:\s+longer)?)(?:\s+(?:(?:asking|telling)\s+you\s+to|going\s+to|trying\s+to|actually|currently|ever|really))?\s+$/i;
+const NEGATED_PITCH_TAIL = /(?:(?<!\bwhy\s+)\bnot\b(?!\s+only\b)|\bnever\b|\bcannot\b|(?<!\bwhy\s+(?:do|wo|ca))n't\b|\bno\s+longer\b)(?!\s+you\b)(?:[\s,]+(?:really|actually|even|ever|here|currently|asking|telling|trying|going|gonna|wanting|want|planning|you|anyone|anybody|to|in\s+any\s+way|at\s+all|by\s+any\s+means)\b)*[\s,]*$/i;
 
 function hasPitch(text: string, pattern: RegExp): boolean {
   for (const cue of text.matchAll(new RegExp(pattern.source, "gi"))) {
-    if (!PITCH_NEGATION.test(text.slice(0, cue.index))) return true;
+    if (!NEGATED_PITCH_TAIL.test(text.slice(0, cue.index))) return true;
   }
   return false;
 }
