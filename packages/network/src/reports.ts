@@ -290,6 +290,94 @@ export function groupFeedbackAbsence(text: string, attendees: readonly { id: Mem
 
 const folded = (text: string) => text.normalize("NFKC").replace(/[‘’ʼ]/g, "'");
 
+// The same no-show report cues in Portuguese, read from one table. Accents
+// are optional as typed, so cues match an accent-stripped copy. A denial
+// stays no report for every cue in the table, not just some of them: a
+// negation (nao, nunca, jamais, tampouco, sem, nem) anywhere before the cue
+// in its clause blocks that cue, except in "nao so" (not only) and "sem
+// duvida" (undoubtedly), and cues that carry their own negation ("nao
+// apareceu", "nunca respondeu") start at the negation so the guard sees
+// nothing before them. A question, a condition, another person's
+// experience, the reporter's own absence and a film's plot also stay no
+// report. Arriving late, coming by another means, missing a photo and a
+// lost phone are not in this table. The last-minute cancellation cues sit
+// in PT_CANCELLATION_CUES below, guarded so a cancellation the same
+// sentence says was rescheduled stays no report.
+const PT_NO_SHOW_CUES: RegExp[] = [
+  // Never appearing. "Nao chegou a tempo / tarde / ate as oito" and "nao
+  // veio de carro" say the date did arrive, so a lateness, until or
+  // transport modifier after the arrival verb names no absence; neither
+  // does missing a photo or a video.
+  /\b(?:ainda nao|nao|nunca|jamais|tampouco|nem sequer|nem) (?:veio|apareceu|compareceu|chegou|se apresentou|deu as caras)(?!\s+(?:tarde|atrasad\w*|a tempo|na hora|cedo|ate\b|perto\b|de (?:carro|onibus|metro|taxi|uber|bicicleta|moto)\b|na (?:foto|selfie)\b|no video\b))/,
+  /\b(?:nao deu (?:sinal de vida|nenhum sinal|sinal)|nem sinal (?:dele|dela)|nao ha rastro (?:dele|dela)|nem rastro (?:dele|dela))\b/,
+  /\bbrilhou (?:pela|por sua) ausencia\b/,
+  /\bfaltou (?:ao|no) (?:nosso )?(?:encontro|cafe|jantar|date)\b/,
+  /\bnao se deu ao trabalho de (?:vir|aparecer)\b/,
+  // Leaving the reporter waiting: stood up, in the lurch, waiting alone.
+  /\b(?:me|nos) deu (?:um )?bolo\b/,
+  /\bdeu bolo em mim\b/,
+  /\b(?:me|nos) deixou (?:plantad[oa]s?|esperando|no vacuo)\b/,
+  /\b(?:esperei|fiquei esperando) sozinh[oa]\b/,
+  /\besperei (?:uma hora|por horas|\d+ (?:minutos|horas)) e nada\b/,
+  // Ghosting: vanished, stopped answering, left on read.
+  /\b(?:me|nos) (?:deu ghosting|ghosteou)\b/,
+  /\bfez ghosting comigo\b/,
+  /\b(?:sumiu|desapareceu)\b/,
+  /\bparou de (?:me |nos )?(?:responder|escrever|falar comigo)\b/,
+  /\b(?:nunca|nao|tampouco) respondeu\b/,
+  /\b(?:me|nos) deixou no visto\b/,
+  /\bignorou (?:todas as |as )?minhas mensagens\b/,
+  // Cancelling and never rescheduling (guarded cancellation cues below).
+  /\bcancelou (?:e )?(?:nunca|nao) remarcou\b/,
+  /\bcancelou sem remarcar\b/,
+];
+// Portuguese last-minute cancellation cues. A cancellation the same
+// sentence says was rescheduled ("cancelou em cima da hora, mas remarcamos
+// e nos vimos") is not a no-show, so these only count in a sentence with
+// no affirmative reschedule; "cancelou e nunca remarcou" stays above.
+const PT_CANCELLATION_CUES: RegExp[] = [
+  /\b(?:me|nos) cancelou\b/,
+  /\bcancelou (?:em cima da hora|na ultima hora|no ultimo minuto|uma hora antes|meia hora antes|no mesmo dia|pouco antes do encontro)\b/,
+];
+const PT_RESCHEDULED = /\b(?:remarcamos|remarcou|reagendamos|reagendou|nos vimos|ficou para outro dia|deixamos para outro dia|deixou para outro dia)\b/g;
+const PT_NO_SHOW_NEGATION = /\b(?:nao|nunca|jamais|tampouco|sem|nem)\b/;
+const PT_NO_SHOW_CASUAL = /\b(?:filme|serie|novela|documentario|noticias|de brincadeira)\b/;
+const PT_NO_SHOW_OTHER = /^(?:minha amiga|meu amigo|minha irma|meu irmao|minha prima|meu primo)\b/;
+const PT_NO_SHOW_THING = /\b(?:celular|chave|carteira|dinheiro|dor|onibus|carro|documento|passaporte)\b/;
+
+function portugueseNoShowReport(text: string): boolean {
+  const stripped = folded(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  for (const sentence of stripped.match(/[^.!?\n]+[.!?]?/g) ?? []) {
+    const question = sentence.trimEnd().endsWith("?");
+    if (question) continue;
+    if (PT_NO_SHOW_CASUAL.test(sentence)) continue;
+    const rescheduled = [...sentence.matchAll(PT_RESCHEDULED)].some(hit => {
+      const before = sentence.slice(0, hit.index).split(/[,;]|\bmas\b/).at(-1) ?? "";
+      return !PT_NO_SHOW_NEGATION.test(before.replace(/\bnao (?:so|apenas)\b/g, ""));
+    });
+    for (const raw of sentence.replace(/[.!?]+$/, "").split(/[,;]|\bmas\b|\bembora\b|\bporem\b/)) {
+      const clause = raw.trim();
+      if (!clause) continue;
+      if (/^(?:se|caso)\b/.test(clause)) continue;
+      if (/\bperguntou se\b|\bteria\b/.test(clause)) continue;
+      if (PT_NO_SHOW_OTHER.test(clause) && !/\bmeu encontro\b/.test(clause)) continue;
+      const cues = rescheduled ? PT_NO_SHOW_CUES : [...PT_NO_SHOW_CUES, ...PT_CANCELLATION_CUES];
+      for (const cue of cues) {
+        const hit = cue.exec(clause);
+        if (!hit) continue;
+        const before = clause.slice(0, hit.index)
+          .replace(/\bnao (?:so|apenas)\b/g, "")
+          .replace(/\bsem duvida\b/g, "");
+        if (PT_NO_SHOW_NEGATION.test(before)) continue;
+        if (PT_NO_SHOW_THING.test(before)) continue;
+        if (/^(?:eu|nos)\b/.test(clause) && !/^(?:esperei|fiquei esperando)\b/.test(hit[0]) && !/\b(?:me|nos)\b/.test(hit[0])) continue;
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /** The kind of a report from its words (most serious first). "other" when nothing names a kind. */
 export function reportKindOf(text: string): ReportKind {
   const t = folded(text);
@@ -297,7 +385,7 @@ export function reportKindOf(text: string): ReportKind {
   for (const [k, re] of KINDS) {
     if (reportsHarm(t, re) || (k === "lying" && CORRECTED_MARRIAGE.test(t))) return k;
   }
-  if (attendanceAbsences(t).other || reportsHarm(t, /\bghosted me\b/i)) return "no_show";
+  if (attendanceAbsences(t).other || reportsHarm(t, /\bghosted me\b/i) || portugueseNoShowReport(t)) return "no_show";
   return "other";
 }
 
