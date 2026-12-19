@@ -18,6 +18,8 @@ export type MemberReliabilityChange = {
   memberId: MemberId;
   kind: ReliabilityChangeKind;
   legacy?: ReliabilityEvidence;
+  /** For confirmed_no_show: true when this confirmation settles an outstanding provisional. */
+  provisional?: boolean;
 };
 
 const count = (v: number | undefined): number => (Number.isFinite(v) ? Math.max(0, v!) : 0);
@@ -96,8 +98,15 @@ export function reliabilityEvidenceMoreRestrictive(a: ReliabilityEvidence, b: Re
   return aEffective > bEffective || (aEffective === bEffective && !!a.provisionalNoShow && !b.provisionalNoShow);
 }
 
-export function recordReliabilityChange(before: ReliabilityEvidence, kind: ReliabilityChangeKind): ReliabilityEvidence {
+export function recordReliabilityChange(
+  before: ReliabilityEvidence,
+  kind: ReliabilityChangeKind,
+  opts: { provisional?: boolean } = {},
+): ReliabilityEvidence {
   const strikes = rawStrikes(before);
+  // A member can hold provisionals from several meetups at once; the boolean alone
+  // cannot say how many are outstanding, so each confirm/reverse consumes one.
+  const outstanding = roundedCount(before.provisionalNoShowCount ?? (before.provisionalNoShow ? 1 : 0));
   switch (kind) {
     case "provisional_no_show":
       return {
@@ -105,24 +114,30 @@ export function recordReliabilityChange(before: ReliabilityEvidence, kind: Relia
         strikes: strikes + (priorNoShowStrikes(before) >= firstNoShowStrikes ? repeatNoShowStrikes : firstNoShowStrikes),
         completedSinceLastNoShow: 0,
         provisionalNoShow: true,
+        provisionalNoShowCount: outstanding + 1,
       };
-    case "confirmed_no_show":
+    case "confirmed_no_show": {
+      const consumes = opts.provisional ?? outstanding > 0;
+      const nextCount = consumes ? Math.max(0, outstanding - 1) : outstanding;
       return {
         ...before,
         noShows: (before.noShows ?? 0) + 1,
-        strikes: before.provisionalNoShow
+        strikes: consumes && outstanding > 0
           ? strikes
           : strikes + (priorNoShowStrikes(before) >= firstNoShowStrikes ? repeatNoShowStrikes : firstNoShowStrikes),
         completedSinceLastNoShow: 0,
-        provisionalNoShow: false,
+        provisionalNoShow: nextCount > 0,
+        provisionalNoShowCount: nextCount,
       };
+    }
     case "reverse_provisional_no_show": {
-      if (!before.provisionalNoShow) return before;
-      const charged = priorNoShowStrikes(before) >= firstNoShowStrikes + repeatNoShowStrikes
+      if (outstanding <= 0) return before;
+      const charged = outstanding >= 2 || priorNoShowStrikes(before) >= firstNoShowStrikes + repeatNoShowStrikes
           ? repeatNoShowStrikes
         : firstNoShowStrikes;
         const reduced = Math.max(0, strikes - charged);
-      return { ...before, strikes: reduced, provisionalNoShow: false };
+      const nextCount = outstanding - 1;
+      return { ...before, strikes: reduced, provisionalNoShow: nextCount > 0, provisionalNoShowCount: nextCount };
     }
     case "clean_attendance": {
       const clean = before.completedSinceLastNoShow + 1;
