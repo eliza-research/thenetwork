@@ -86,13 +86,23 @@ export function captureAttributionFromLocation(): SiteAttribution | undefined {
   if (typeof window === "undefined") return undefined;
   const params = new URLSearchParams(window.location.search);
   const existing = readStoredAttribution() ?? {};
-  const utmSource = cleanParam(params.get("utm_source")) ?? existing.utmSource;
-  const utmMedium = cleanParam(params.get("utm_medium")) ?? existing.utmMedium;
-  const utmCampaign = cleanParam(params.get("utm_campaign")) ?? existing.utmCampaign;
-  const utmContent = cleanParam(params.get("utm_content")) ?? existing.utmContent;
-  const utmTerm = cleanParam(params.get("utm_term")) ?? existing.utmTerm;
-  const qrBatch = cleanParam(params.get("qr") ?? params.get("qr_batch")) ?? existing.qrBatch;
-  const ref = cleanParam(params.get("ref")) ?? existing.ref;
+  // A blank or unusable first copy of a parameter does not hide a usable later copy.
+  const param = (...names: string[]): string | undefined => {
+    for (const name of names) {
+      for (const value of params.getAll(name)) {
+        const cleaned = cleanParam(value);
+        if (cleaned) return cleaned;
+      }
+    }
+    return undefined;
+  };
+  const utmSource = param("utm_source") ?? existing.utmSource;
+  const utmMedium = param("utm_medium") ?? existing.utmMedium;
+  const utmCampaign = param("utm_campaign") ?? existing.utmCampaign;
+  const utmContent = param("utm_content") ?? existing.utmContent;
+  const utmTerm = param("utm_term") ?? existing.utmTerm;
+  const qrBatch = param("qr", "qr_batch") ?? existing.qrBatch;
+  const ref = param("ref") ?? existing.ref;
   const landingPath = existing.landingPath ?? cleanParam(window.location.pathname);
   const referrerHost = existing.referrerHost ?? safeReferrerHost();
 
