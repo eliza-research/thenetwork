@@ -37,9 +37,10 @@ export function ModeIndicator({
   ...props
 }: ModeIndicatorProps) {
   const real = mode === "RealMode";
+  const shapeLabel = (real ? realLabel : simulatedLabel).trim() ? (real ? realLabel : simulatedLabel) : real ? "Real data" : "Simulated world";
   return (
     <div title={details} className={cn("inline-flex items-center gap-2 text-sm font-medium", real ? "text-warn" : "text-primary", className)} {...props}>
-      <svg role="img" aria-label={real ? realLabel : simulatedLabel} viewBox="0 0 16 16" className="size-4">
+      <svg role="img" aria-label={shapeLabel} viewBox="0 0 16 16" className="size-4">
         {real ? <path d="M3 3h10v10H3Z" fill="currentColor" /> : <circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="3 2" />}
       </svg>
       <span className="text-foreground">{label}</span>
