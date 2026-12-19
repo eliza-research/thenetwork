@@ -313,13 +313,37 @@ export function checkInReport(text: string): ReportKind | undefined {
 }
 
 const CONCERN = /\b(?:uncomfortable|uneasy|unsettl(?:ed|ing)|sketchy|red flags?|(?:made|making) me (?:feel )?(?:weird|bad|uneasy|nervous|on edge)|(?:felt|seemed) off|(?:weird|bad|strange) vibes?|didn'?t feel right|went (?:badly|wrong)|(?:bad|awful|horrible) experience|crossed a line|overstepped)\b/i;
-const REPORT_WORD = /\b(?:report|flag)\b/i;
-const BLOCK_WORD = /\bblock\b/i;
-const REFUSAL = /\b(?:not|never|no|nor|don'?t|do not|doesn'?t|won'?t|wouldn'?t|shouldn'?t|can'?t|cannot)\b/i;
-const CHOICE_JOIN = /\b(?:or|and)\b|[&/+]/i;
-const CHOOSER = /\b(?:just|only|instead|rather|please)\b/i;
-const BOTH_ANSWER = /^(?:both|both of them|both please|both pls|do both|both thanks)$/i;
-const NEITHER_ANSWER = /^(?:neither|neither please|neither one|neither of them|neither of those|none|nothing|no thanks|no thank you|never ?mind|nvm|forget it|leave it|no need)$/i;
+/**
+ * Every safety-choice cue in one table, English and Spanish: report, reporting, flag or
+ * flagging, want/have/get him reported, reportar/denunciar in their clitic and subjunctive
+ * forms (repórtalo, reportarlo, que lo reporten, no lo reportes), and the same for block,
+ * blocking, bloquear (bloquéalo, bloquearlo, que lo bloqueen); both answers (yes to both,
+ * both of those, all of the above, ambos, los dos) and neither answers (neither option,
+ * none of them, don't do either, pass, ninguno, no gracias, olvídalo). A word after
+ * instead of / en vez de is the refused choice, and a hedge (maybe, quizás) or a condition
+ * on the counterpart (if he texts again, si vuelve a escribir) names no choice yet.
+ */
+const REPORT_WORD = /\b(?:report(?:ing)?|flag(?:ging)?|(?:want|have|get|need)\s+(?:him|her|them)\s+(?:blocked\s+(?:and|y)\s+)?reported|report(?:ar(?:lo|la|los|las)?|a|en|es|e)|repórt(?:alo|ala|alos|alas)|denunci(?:ar(?:lo|la|los|las)?|a|en|es|e)|denúnci(?:alo|ala|alos|alas))\b/i;
+const BLOCK_WORD = /\b(?:block(?:ing)?|(?:want|have|get|need)\s+(?:him|her|them)\s+(?:reported\s+(?:and|y)\s+)?blocked|bloque(?:ar(?:lo|la|los|las)?|a|en|es|e)|bloqué(?:alo|ala|alos|alas))\b/i;
+const REFUSAL = /\b(?:not|never|no|nor|neither|ni|nunca|jamás|jamas|tampoco|don'?t|do not|doesn'?t|won'?t|wouldn'?t|shouldn'?t|can'?t|cannot|instead of|en vez de|en lugar de)\b/i;
+const CHOICE_JOIN = /\b(?:or|and|nor|y|e|o|u|ni)\b|[&/+]/i;
+const CHOOSER = /\b(?:just|only|instead|rather|please|solo|solamente|únicamente|unicamente|mejor|por favor)\b/i;
+const HEDGE = /\b(?:maybe|perhaps|quizás|quizas|tal vez)\b/i;
+const CONDITION_LEAD = /^(?:if|when|unless|si|cuando)\s+(?!(?:possible|you can|puedes|puedas|es posible)\b)\S/i;
+const BOTH_ANSWER = /^(?:(?:yes|s[ií])(?:\s+to)?\s+)?(?:both(?:\s+(?:of\s+(?:them|those)|options?|please|pls|thanks))?|do both(?:\s+please)?|all of the above|ambos|ambas(?:\s+opciones)?|los dos|las dos)(?:\s+(?:please|por favor|gracias|thanks))?$/i;
+const NEITHER_ANSWER = /^(?:neither(?:\s+(?:please|one|option|of\s+(?:them|those)))?|none(?:\s+of\s+(?:them|those))?|nothing|no thanks|no thank you|no gracias|never ?mind|nvm|forget it|leave it|no need|don'?t do either|not either|pass|skip it|nope|ningun[oa](?:\s+de\s+(?:los|las)\s+dos)?|nada|olv[ií]dalo|d[eé]jalo)(?:\s+(?:please|por favor|gracias|thanks))?$/i;
+
+/** A report/block word that is a plain noun in a statement ("the report was long", "a block away", "report card", "blocking the door") names no choice. */
+function choiceWord(clause: string, word: RegExp): RegExpExecArray | undefined {
+  for (const m of clause.matchAll(new RegExp(word.source, "gi"))) {
+    const before = clause.slice(0, m.index), after = clause.slice(m.index + m[0].length);
+    if (/^\s+(?:card|away)\b/i.test(after)) continue;
+    if (/^blocking$/i.test(m[0]) && /^\s+(?:the\s+)?(?:door|exit|path|way|road|street)\b/i.test(after)) continue;
+    if (/^(?:report|block)$/i.test(m[0]) && /^\s+(?:was|is|got|seems|looked)\b/i.test(after) && !/\b(?:just|only|solo)\s+(?:the\s+|a\s+)?$/i.test(before)) continue;
+    return m;
+  }
+  return undefined;
+}
 
 export function checkInConcern(text: string): boolean {
   return reportsHarm(folded(text), CONCERN);
@@ -328,27 +352,29 @@ export function checkInConcern(text: string): boolean {
 function choiceClauses(text: string): { clause: string; asks: boolean }[] {
   return (folded(text).match(/[^,.;:!?\n—]+\?*/g) ?? []).flatMap(part => {
     const asks = part.endsWith("?");
-    const pieces = part.replace(/\?+$/, "").split(/\b(?:but|however|although|though)\b/i);
+    const pieces = part.replace(/\?+$/, "").split(/\b(?:but|however|although|though|pero|sino)\b/i);
     return pieces.map((piece, i) => ({ clause: piece.trim().toLowerCase(), asks: asks && i === pieces.length - 1 }));
   }).filter(x => x.clause);
 }
 
 export function checkInSafetyChoice(text: string): { report: boolean; block: boolean; declines: boolean; namesChoice: boolean } {
-  let askedReport = false, askedBlock = false, refusedReport = false, refusedBlock = false, refusal = false, namesChoice = false;
+  let askedReport = false, askedBlock = false, refusedReport = false, refusedBlock = false, refusal = false, namesChoice = false, conditional = 0;
   for (const { clause, asks } of choiceClauses(text)) {
-    const r = REPORT_WORD.exec(clause), b = BLOCK_WORD.exec(clause);
+    const r = choiceWord(clause, REPORT_WORD), b = choiceWord(clause, BLOCK_WORD);
     if (r || b) namesChoice = true;
-    if (asks) continue;
+    if (CONDITION_LEAD.test(clause)) conditional = 2;
+    if (asks || conditional > 0) { conditional = Math.max(0, conditional - 1); continue; }
     if (!r && !b) {
       if (BOTH_ANSWER.test(clause)) { askedReport = true; askedBlock = true; }
       else if (NEITHER_ANSWER.test(clause) || (clause.split(/\s+/).length <= 3 && classifyYesNo(clause) === "no")) refusal = true;
       continue;
     }
-    const words = [r, b].filter((m): m is RegExpExecArray => m !== null).sort((x, y) => x.index - y.index);
+    const words = [r, b].filter((m): m is RegExpExecArray => m !== undefined).sort((x, y) => x.index - y.index);
     let previousRefused = false;
     words.forEach((word, i) => {
       const from = i ? words[i - 1]!.index + words[i - 1]![0].length : 0;
       const between = clause.slice(from, word.index);
+      if (HEDGE.test(between)) return;
       const refused = REFUSAL.test(between) || (previousRefused && CHOICE_JOIN.test(between) && !CHOOSER.test(between));
       previousRefused = refused;
       if (word === r) { if (refused) refusedReport = true; else askedReport = true; }
@@ -360,7 +386,7 @@ export function checkInSafetyChoice(text: string): { report: boolean; block: boo
   return {
     report: wantsReport,
     block: wantsBlock,
-    declines: refusal || ((refusedReport || refusedBlock) && !wantsReport && !wantsBlock),
+    declines: (refusal && !wantsReport && !wantsBlock) || ((refusedReport || refusedBlock) && !wantsReport && !wantsBlock),
     namesChoice,
   };
 }
