@@ -9,9 +9,11 @@ function encodeReference(hex: string): string {
 
 export function canonicalStandingReference(supplied: string): string {
   const trimmed = supplied.trim().toUpperCase();
-  // Spacing around the hyphen or grouped code letters ("INT - ABCD EFGH IJKL") is the same reference.
+  // Spacing around the hyphen or grouped code letters ("INT - ABCD EFGH IJKL",
+  // "INT-ABCD-EFGH-IJKL") is the same reference.
   const upper = /^I(?:NT)?\s*-/.test(trimmed)
     ? trimmed.replace(/^(INT|I)\s*-\s*/, "$1-").replace(/\s+/g, "")
+      .replace(/^(INT|I)-([A-Z0-9]{4})-([A-Z0-9]{4})-([A-Z0-9]{4})$/, "$1-$2$3$4")
     : trimmed;
   // Only an exact legacy reference (I- plus 12 hex digits) is re-encoded;
   // anything else is left unchanged so it resolves as unknown_ref rather
@@ -73,7 +75,7 @@ export function standingIntentCommand(text: string): StandingIntentCommand | und
   const body = text.trim().replace(/[‘’ʼ`´]/g, "'").replace(/\s+/g, " ")
     .replace(POLITE_HEAD, "")
     .replace(POLITE_TAIL, "$1")
-    .replace(/\b(INT|I)\s*-\s*([A-P0-9](?: ?[A-P0-9]){11})\b/gi, (_whole, prefix: string, code: string) => `${prefix}-${code.replace(/ /g, "")}`);
+    .replace(/\b(INT|I)\s*-\s*([A-P0-9]{4}-[A-P0-9]{4}-[A-P0-9]{4}|[A-P0-9](?: ?[A-P0-9]){11})\b/gi, (_whole, prefix: string, code: string) => `${prefix}-${code.replace(/[ -]/g, "")}`);
   const list = /^(?:list|show) (?:my )?(?:standing )?intents(?: (?:page )?([1-9]\d{0,2}))?[.!?]?$/i.exec(body);
   if (list) return { kind: "ListIntents", page: Number(list[1] ?? "1") };
   const listOrdinal = new RegExp(`^(?:list|show) (?:my )?(?:standing )?intents (?:page )?(${ORDINAL_TOKEN})[.!?]?$`, "i").exec(body);
