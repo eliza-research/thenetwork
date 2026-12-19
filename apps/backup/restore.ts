@@ -77,18 +77,15 @@ function managedPitrUrl(raw: string): string {
   return url.href;
 }
 
-const ENDPOINT_OVERRIDE_PARAMS = ["hostaddr", "service"] as const;
-
 function assertRestoreEndpointVisible(raw: string): void {
   const url = URL.parse(raw);
-  if (!url) return;
-  const override = ENDPOINT_OVERRIDE_PARAMS.find(param => url.searchParams.has(param));
-  if (override) {
-    throw new Error(`refusing restore: the target url carries a ${override} parameter, which can send psql and pg_restore to a server the source check never saw; put the real host in RESTORE_DATABASE_URL`);
+  if (!url || !["postgres:", "postgresql:"].includes(url.protocol) || !url.hostname || /[,%]/.test(url.hostname)) {
+    throw new Error("refusing restore: RESTORE_DATABASE_URL must name one host, port and database in the url itself, without a multi-host list; put the one real host in RESTORE_DATABASE_URL");
   }
-  const host = url.searchParams.get("host") ?? url.hostname;
-  if (host.includes(",")) {
-    throw new Error("refusing restore: the target url names more than one host; put the one real host in RESTORE_DATABASE_URL");
+  const params = [...url.searchParams.keys()];
+  const bad = params.find(param => param !== "sslmode");
+  if (bad !== undefined || params.length > 1) {
+    throw new Error(`refusing restore: the target url carries a ${bad ?? "repeated sslmode"} parameter; sslmode is the only query parameter a restore accepts, so psql and pg_restore cannot be sent to a server, database or role the source check never saw; put the real host, port, database and user in RESTORE_DATABASE_URL`);
   }
 }
 
