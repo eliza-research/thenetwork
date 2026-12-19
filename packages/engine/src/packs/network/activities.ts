@@ -37,7 +37,8 @@ const TEEN_GROUPS: AgeMarks = { allAges: true, adultPlans: false };
 
 const A = (id: string, label: string, family: string, tags: string[], objectives: string[], ages: AgeMarks, o: Partial<Omit<ActivityType, keyof AgeMarks>> = {}): ActivityType => ({
   id, label, family, tags, objectives, groupSize: [3, 6], durationMin: 120, costTier: 1, setting: "indoor", intensity: 0,
-  needsBooking: false, ageMin: ages.allAges ? teenFriendMinAge : 18, riskClass: "low", dayparts: ["weekday_evening", "weekend_day", "weekend_evening"], kind: "activity", category: "social", ...o,
+  needsBooking: false, ageMin: ages.allAges ? teenFriendMinAge : 18, riskClass: "low", kind: "activity", category: "social", ...o,
+  dayparts: [...(o.dayparts ?? (["weekday_evening", "weekend_day", "weekend_evening"] as Daypart[]))],
   allAges: ages.allAges, adultPlans: ages.adultPlans,
 });
 const DAY_ONLY: Daypart[] = ["weekend_day"];
