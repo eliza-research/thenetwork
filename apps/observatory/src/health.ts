@@ -265,7 +265,7 @@ export function reportsFromCases(cases: SafetyInput["cases"], opps: ObsOpportuni
   for (const o of opps) {
     if (o.source === "shadow" || o.meetingAt === undefined) continue;
     for (const a of o.participants) for (const b of o.participants) if (a !== b) {
-      const key = `${a}|${b}`;
+      const key = JSON.stringify([a, b]);
       const dates = datesOf.get(key) ?? [];
       dates.push({ at: o.meetingAt, id: o.id });
       datesOf.set(key, dates);
@@ -277,7 +277,7 @@ export function reportsFromCases(cases: SafetyInput["cases"], opps: ObsOpportuni
     const kind: ReportKind = kinds.has("harassment") ? "harassment" : kinds.has("scam_money") ? "scam" : "other";
     for (const e of c.events) {
       if (e.kind !== "report_received" || !e.by) continue;
-      const opp = (datesOf.get(`${e.by}|${c.memberId}`) ?? [])
+      const opp = (datesOf.get(JSON.stringify([e.by, c.memberId])) ?? [])
         .filter(d => d.at <= e.at)
         .sort((x, y) => y.at - x.at)[0]?.id;
       if (!opp) continue;
