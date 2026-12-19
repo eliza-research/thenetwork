@@ -52,7 +52,7 @@ test.each([
   ["hairdressers", "creative"], ["tailors", "creative"], ["seamstresses", "creative"],
   ["roofers", "labor_moving"], ["welders", "labor_moving"], ["mechanics", "labor_moving"],
   ["chauffeurs", "event_staff"], ["ushers", "event_staff"], ["masons", "labor_moving"],
-  ["bricklayers", "labor_moving"], ["tilers", "labor_moving"], ["glaziers", "labor_moving"],
+  ["bricklayers", "labor_moving"], ["pavers", "labor_moving"], ["tilers", "labor_moving"], ["glaziers", "labor_moving"],
   ["exterminators", "labor_moving"],
 ] as const)("the requested count belongs to the worker role for %s", (role, category) => {
   const request = `need two ${role} in Brooklyn, $50/hr`;
@@ -69,6 +69,11 @@ test("audiences, rates and services are distinct from worker counts", () => {
   expect(isGigCommand("need 2 mason jars")).toBe(false);
   expect(isGigCommand("need 2 drywall panels")).toBe(false);
   expect(isGigCommand("Do you need two florists?")).toBe(false);
+  expect(isGigCommand("need a paver in Brooklyn, $50/hr")).toBe(true);
+  expect(parseGigPosting("need a paver in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", skills: ["paving"] });
+  expect(isGigCommand("i'm a paver offering paving in Brooklyn")).toBe(true);
+  expect(isGigCommand("Do you need a paver?")).toBe(false);
+  expect(isGigCommand("i need paving stones for the driveway")).toBe(false);
 });
 
 test.each([
@@ -89,7 +94,7 @@ test.each([
   ["labor_moving", [
     "a bricklayer", "a carpenter", "a cleaner", "a gardener", "a glazier", "a groundskeeper", "a handyman",
     "a housekeeper", "a janitor", "a landscaper", "a locksmith", "a maid", "a mason", "a mechanic", "a mover",
-    "a plumber", "a roofer", "a tiler", "a welder", "an arborist", "an electrician", "an exterminator",
+    "a plumber", "a roofer", "a paver", "a tiler", "a welder", "an arborist", "an electrician", "an exterminator",
     "an hvac tech", "cleaning help", "drywall", "groundskeepers", "hvac", "landscaping", "pest control",
     "snow removal",
   ]],
