@@ -7,6 +7,11 @@ describe("parseReply no-issue and good-for-me yeses", () => {
       expect(parseReply(text).answer).toBe("yes");
     });
   }
+  for (const text of ["not good for me", "isn't good for me", "it's not good for me", "not really good for me"]) {
+    test(`"${text}" reads as a no: the negation refuses the yes phrase inside it`, () => {
+      expect(parseReply(text).answer).toBe("no");
+    });
+  }
   test("bare fragments stay unsure", () => {
     expect(parseReply("issue").answer).toBe("unsure");
     expect(parseReply("good").answer).toBe("unsure");
