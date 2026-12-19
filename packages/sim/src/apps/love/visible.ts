@@ -36,6 +36,14 @@ export function probeFacts(first: ProbeProfile, partner: ProbeProfile) {
 
 const num = (t: string) => Number(t.slice(t.indexOf("=") + 1));
 
+/** `romance:age:<lo>-<hi>` only counts when it is exactly that shape with lo <= hi. */
+const parseAgeRange = (age: string | undefined): [number, number] | undefined => {
+  const m = age ? /^(\d+)-(\d+)$/.exec(age) : null;
+  if (!m) return undefined;
+  const lo = Number(m[1]), hi = Number(m[2]);
+  return lo <= hi ? [lo, hi] : undefined;
+};
+
 export function visibleProfiles(s: LoveSnapshot): Map<MemberId, VisibleProfile> {
   const byMember = new Map<MemberId, Facet[]>();
   for (const f of s.facets) { const l = byMember.get(f.memberId) ?? []; l.push(f); byMember.set(f.memberId, l); }
@@ -61,7 +69,7 @@ export function visibleProfiles(s: LoveSnapshot): Map<MemberId, VisibleProfile> 
       homeZip: zip, homeCity: (zipInfo.get(zip)?.city ?? m.homeCity) as LoveCity,
       matchGender: has("romance:is:")[0] as MatchGender | undefined, seeks: has("romance:seeks:") as MatchGender[],
       love: loveStatementOf(loveFactsOf(tags.map(x => x.t))),
-      ageRange: age ? (age.split("-").map(Number) as [number, number]) : undefined,
+      ageRange: parseAgeRange(age),
       scope, maxMiles: has("love:max_miles:")[0] ? Number(has("love:max_miles:")[0]) : undefined,
       goal: has("love:goal:")[0] as Goal | undefined, values,
       dealbreakers: has("love:dealbreaker:") as Dealbreaker[],
