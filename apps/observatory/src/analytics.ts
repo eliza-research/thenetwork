@@ -310,7 +310,7 @@ export function buildAnalyticsEngineFromState(
       // A held meeting counts only for participants recorded as attended;
       // no_show/cancelled/declined participants did not meet. Unrecorded
       // status on a held opportunity keeps the legacy count.
-      if (st === "attended" || (st === undefined && (o.state === "COMPLETED" || o.state === "FEEDBACK_COLLECTED"))) {
+      if ((o.state === "COMPLETED" || o.state === "FEEDBACK_COLLECTED") && (st === "attended" || st === undefined)) {
         const at = o.meetingAt ?? o.updatedAt;
         const enj = o.enjoyment[memberId];
         const prevMeet = firstMeetingByMember.get(memberId);
