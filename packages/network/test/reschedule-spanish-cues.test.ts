@@ -33,6 +33,8 @@ describe("Spanish reschedule answers, from one table", () => {
     ["¿podemos cambiarlo para este domingo a las 6?",1791756000000],
     ["por favor, mueve la cita al lunes a las 6:30 de la tarde",1791844200000],
     ["no puedo el sábado, ¿podemos moverlo al domingo a las 6?",1791756000000],
+    ["podemos moverlo al viernes a las siete y cuarenta y cinco",1791589500000],
+    ["podemos moverlo al viernes a las siete y cincuenta",1791589800000],
     ];
     for (const [text, proposedAt] of cases) {
       expect(parseNaturalReschedule(text, opts), text).toEqual({ kind: "request", originalAt: ORIGINAL, proposedAt });
@@ -61,6 +63,8 @@ describe("Spanish reschedule answers, from one table", () => {
     ["muévelo una hora más tarde",1791673200000],
     ["adelántalo una hora",1791666000000],
     ["¿podemos adelantarlo treinta minutos?",1791667800000],
+    ["atrasarlo cuarenta y cinco minutos",1791672300000],
+    ["atrasarlo cincuenta minutos",1791672600000],
     ["atrasarlo una hora y media",1791675000000],
     ["cámbialo a una hora más temprano",1791666000000],
     ];
@@ -102,6 +106,12 @@ describe("Spanish reschedule answers, from one table", () => {
     "no quiero moverlo al viernes",
     "si llueve, lo movemos al sábado",
     "en caso de que llueva, lo pasamos al domingo",
+    "podemos moverlo al viernes si llueve",
+    "lo pasamos al domingo en caso de que llueva",
+    "no quiero adelantarlo una hora",
+    "no quiero retrasarlo una hora",
+    "no quiero atrasarlo una hora",
+    "no podemos moverlo una hora más tarde",
     "¿puedes mover el coche el viernes?",
     "quiero cambiar de opinión el viernes",
     "movimos la cita al viernes",
