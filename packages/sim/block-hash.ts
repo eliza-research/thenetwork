@@ -122,7 +122,8 @@ function importsOf(absFile: string): readonly string[] {
 export function importClosure(roots: readonly string[], root = process.cwd()): Set<string> {
   const packages = workspacePackages(root);
   const sourceFile = (candidate: string): string | undefined =>
-    [candidate, `${candidate}.ts`, `${candidate}.tsx`, join(candidate, "index.ts"), candidate.replace(/\.js$/, ".ts")]
+    [candidate, `${candidate}.ts`, `${candidate}.tsx`, `${candidate}.jsx`, join(candidate, "index.ts"), join(candidate, "index.tsx"), join(candidate, "index.jsx"),
+      candidate.replace(/\.js$/, ".ts"), candidate.replace(/\.jsx$/, ".tsx"), candidate.replace(/\.mjs$/, ".mts"), candidate.replace(/\.cjs$/, ".cts")]
       .find((p) => existsSync(p) && statSync(p).isFile());
   const target = (from: string, specifier: string): string | undefined => {
     if (specifier.startsWith(".")) return sourceFile(resolve(dirname(from), specifier));
