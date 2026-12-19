@@ -346,13 +346,23 @@ const ES_UNSAFE_CUES: RegExp[] = [
   /\bme apunto con (?:un|una) (?:pistola|arma|cuchillo)\b/,
   /\bllevaba (?:una pistola|un arma)\b/,
 ];
+// Denial guard, cue-symmetric with ES_UNSAFE_CUES: every cue family has its
+// negated form here, so an explicit denial stays no report. The negated
+// positives (no me dejo salir, no me senti segura, no me soltaba) are cues,
+// not denials, and deliberately match nothing below.
 const ES_UNSAFE_DENIED: RegExp[] = [
-  /\b(?:no|nunca|jamas) me (?:dio|daba|siguio|seguia|persiguio|amenazo|amenazaba|toco|pego|golpeo|empujo|agarro|sujeto|forzo|agredio|ataco|lastimo|hirio|asusto|encerro|drogo|hizo dano)\b/,
+  /\b(?:no|nunca|jamas) me (?:dio|daba|siguio|seguia|sigue|persiguio|perseguia|amenazo|amenazaba|amenaza|toco|pego|golpeo|empujo|agarro|sujeto|forzo|obligo|agredio|ataco|lastimo|hirio|asusto|aterrorizo|encerro|bloqueo|impidio|vigila|vigilaba|drogo|hizo dano|hizo amenazas)\b/,
   /\b(?:no|nunca|jamas) me ha (?:seguido|amenazado|tocado|pegado)\b/,
-  /\b(?:no|nunca|jamas) (?:tuve|tenia|tengo|pase|senti) (?:mucho )?(?:miedo|temor|panico)\b/,
-  /\b(?:no|nunca|jamas) me (?:senti|siento) (?:muy )?(?:insegur[ao]|en peligro|amenazad[ao]|asustad[ao])\b/,
+  /\b(?:no|nunca|jamas) me (?:estaba|estuvo) (?:siguiendo|vigilando)\b/,
+  /\b(?:no|nunca|jamas) me (?:puso|echo) algo en (?:la|mi|el) (?:bebida|copa|trago|vaso)\b/,
+  /\b(?:no|nunca|jamas) me (?:tiene|tenia) encerrad[ao]\b/,
+  /\b(?:no|nunca|jamas) (?:tuve|tenia|tengo|pase|pasaba|senti) (?:mucho )?(?:miedo|temor|panico)\b/,
+  /\b(?:no|nunca|jamas) me entro (?:mucho )?miedo\b/,
+  /\b(?:no|nunca|jamas) me (?:senti|siento|sentia) (?:muy )?(?:insegur[ao]|en peligro|amenazad[ao]|asustad[ao]|aterrorizad[ao])\b/,
+  /\b(?:no|nunca|jamas) (?:estaba|estuve|estoy) (?:muy )?(?:asustad[ao]|aterrorizad[ao]|en peligro)\b/,
+  /\b(?:no|nunca|jamas) (?:recibi amenazas|saco (?:un|una) (?:cuchillo|pistola|arma|navaja)|me apunto con (?:un|una) (?:pistola|arma|cuchillo)|llevaba (?:una pistola|un arma))\b/,
   /\bno hubo (?:amenazas|violencia)\b/,
-  /\bno fue violent[ao]\b/,
+  /\bno (?:fue|se puso) violent[ao]\b/,
   /\b(?:sin|nada de) (?:miedo|temor|amenazas|violencia)\b/,
 ];
 const ES_UNSAFE_CASUAL = /\b(?:pelicula|peli|ruido|trueno|alturas|aranas|oscuridad|volar|avion|perros?|gatos?|instagram|tiktok|twitter|facebook|redes sociales|cancion|gripe)\b/;
