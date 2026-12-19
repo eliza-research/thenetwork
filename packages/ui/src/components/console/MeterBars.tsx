@@ -38,7 +38,10 @@ const plain = (value: number) => value.toLocaleString("en-US");
 
 /** Horizontal bars for a small breakdown: each name, its bar and its number. The number is the text; the bar only draws it. */
 export function MeterBars({ rows, max, format = plain, ranked = true, limit = 12, onSelect, empty = "Nothing to show.", className, ...props }: MeterBarsProps) {
-  const shown = ranked ? rows.filter((row) => row.value > 0).sort((a, b) => b.value - a.value).slice(0, limit) : rows;
+  // A negative limit would slice from the end and show almost every bar; a fractional or
+  // non-finite one is not a count of bars. Only a whole, non-negative limit keeps bars.
+  const keep = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : 0;
+  const shown = ranked ? rows.filter((row) => row.value > 0).sort((a, b) => b.value - a.value).slice(0, keep) : rows;
   if (!shown.length) return <p className="text-sm text-muted-foreground">{empty}</p>;
   const full = max ?? Math.max(1, ...shown.map((row) => Math.abs(row.value)));
   return (
