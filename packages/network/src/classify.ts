@@ -1678,7 +1678,8 @@ const REFUSAL_RX: RegExp[] = [
   /\b(?:not gonna|won'?t|can'?t|cannot|couldn'?t|not going to) make it\b/,
   /(?<!not )\btoo (?:busy|swamped|slammed|far|tired)\b/,
   /\b(?:maybe|perhaps|some|next) (?:other |another )?time\b(?!s)|^\s*(?:another|other) time\s*$/,
-  /\b(?:no gracias|para nada|de ninguna manera|ni loc[oa]|ni hablar|mejor no|no puedo|no me interesa|no quiero|no voy|no creo|esta vez no|no podr(?:e|ia)|imposible|paso)\b/,
+  /\b(?:no gracias|para nada|de ninguna manera|de ninguna forma|ni loc[oa]|ni hablar|mejor no|no puedo|no me interesa|no quiero|no voy|no creo|esta vez no|no podr(?:e|ia)|imposible|paso)\b/,
+  /^\s*(?:(?:lo siento|perdon|gracias|no)[,. ]+)?(?:(?:nunca|jamas)(?: jamas)?(?: en (?:la|mi) vida)?|ni (?:de broma|en broma|pensarlo)|en absoluto|que va)(?=\s*(?:$|[.!;,]|,?\s*(?:gracias|perdon|lo siento)\b))/,
   /👎|🙅|❌/,
 ];
 /** "Can't", "won't" and "busy" refuse the offer unless a time follows (then they refuse that time). "Can't wait" is a yes. */
