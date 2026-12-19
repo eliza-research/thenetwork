@@ -56,6 +56,7 @@ export function reviewLine(o: Opp): ReactNode {
   const after = rv.decidedAt ? ` · ${dur(Math.max(0, rv.decidedAt - rv.queuedAt))} after queue` : "";
   if (rv.invalidated) return <span className="text-warn">Approved by {reviewerName(rv.reviewer) || "reviewer"}, stopped on re-check ({humanize(rv.invalidated)}){tail}</span>;
   if (rv.decision === "approve") return <span>Approved by {rv.approver === "judge" ? "review judge" : (reviewerName(rv.reviewer) || "reviewer")}{after}{tail}</span>;
+  if (rv.decision !== "reject") return <span>Review decision: {humanize(rv.decision)}{rv.reviewer ? ` · by ${reviewerName(rv.reviewer)}` : ""}{tail}</span>;
   const why = reasonOf(rv);
   return <span>Rejected in review{why.reason ? ` · ${reasonLabel(why.reason)}` : ""}{rv.reviewer ? ` · by ${reviewerName(rv.reviewer)}` : ""}{why.note ? ` · “${why.note}”` : ""}{tail}</span>;
 }
