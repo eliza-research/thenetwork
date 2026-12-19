@@ -28,6 +28,7 @@ export function Select({
   children,
   ...props
 }: SelectProps) {
+  const shownPlaceholder = placeholder?.trim() ? placeholder.trim() : undefined;
   return (
     <SelectPrimitive.Root {...props}>
       <SelectPrimitive.Trigger
@@ -42,7 +43,7 @@ export function Select({
           className,
         )}
       >
-        <SelectPrimitive.Value placeholder={placeholder} />
+        <SelectPrimitive.Value placeholder={shownPlaceholder} />
         <SelectPrimitive.Icon asChild>
           <svg aria-hidden viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-4 shrink-0 text-muted-foreground">
             <path d="m4 6 4 4 4-4" />
