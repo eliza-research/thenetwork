@@ -926,7 +926,14 @@ export function scrubSqlRows(rows: Record<string, unknown>[], maxRows = 500): Ob
       else if (typeof val === "boolean" || typeof val === "number") out[col] = val;
       else if (val instanceof Date) out[col] = val.toISOString();
       else if (typeof val === "string") out[col] = maskPii(val);
-      else out[col] = maskPii(JSON.stringify(val));
+      else if (typeof val === "bigint") out[col] = maskPii(val.toString());
+      else {
+        // A circular or otherwise unserialisable cell must not throw the whole
+        // export away; fall back to its string form, still masked.
+        let text: string;
+        try { text = JSON.stringify(val) ?? String(val); } catch { text = String(val); }
+        out[col] = maskPii(text);
+      }
     }
     return out;
   });
