@@ -560,7 +560,7 @@ describe("first-party telemetry /_t and shortlink /r/*", () => {
     expect(badSlug.status).toBe(404);
     const badMethod = await handle(new Request("https://slop.date/r/COAST-SOHO-001", { method: "POST" }), env, fetch, () => NOW, ctx);
     expect(badMethod.status).toBe(405);
-     });
+   });
 
   test("/_t accepts canonical analytics event names (site_visit, signup_started, signup_verified, join_underage_declined)", async () => {
     const pipelineEvents: Record<string, unknown>[] = [];
