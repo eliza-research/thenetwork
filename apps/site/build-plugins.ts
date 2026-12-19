@@ -145,8 +145,16 @@ export function build(): Map<string, string> {
   return files;
 }
 
+/** `--check` is the only argument: anything else (a mistyped `--chek`, say) must not fall through to writing the snapshots. */
+export function checkMode(args: readonly string[]): boolean {
+  if (args.length > 1 || (args.length === 1 && args[0] !== "--check")) {
+    throw new Error("Usage: node --import tsx --env-file-if-exists=.env apps/site/build-plugins.ts [--check]");
+  }
+  return args[0] === "--check";
+}
+
 if (import.meta.main) {
-  const check = process.argv.includes("--check");
+  const check = checkMode(process.argv.slice(2));
   const files = build();
   const stale: string[] = [];
   for (const [rel, text] of files) {
