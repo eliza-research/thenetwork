@@ -18,6 +18,8 @@ async function main() {
   const packOverride = arg("pack");
   const ARMS = friendshipArms(packOverride ? JSON.parse(packOverride) : {});
   const only = (arg("only", "pack,random,greedy,oracle")!).split(",");
+  const unknown = only.filter(name => !Object.hasOwn(ARMS, name));
+  if (unknown.length) throw new Error(`unknown arm ${unknown.map(name => name || "<empty>").join(", ")}; known: ${Object.keys(ARMS).join(", ")}`);
 
   const all: Record<string, FriendshipMetrics[]> = {};
   for (const name of only) {
