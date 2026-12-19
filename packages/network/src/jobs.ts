@@ -110,7 +110,7 @@ const OTHER_ROLES = new RegExp(
 );
 const MODE = "remote|hybrid|on-?site|in[- ]office|in person|work(?:ing)?[- ]from[- ]home|wfh";
 const POSTING_WORK = new RegExp(String.raw`^(?:(?:${MODE})(?: in .+)?|(?:full|part)[- ]?time|${CONTRACT_ROLE}|internship|level *[1-5])$`, "i");
-const EXPERIENCE = /^(?:(?:at least|minimum(?: of)?|min\.?) )?(?:\d+(?: *(?:[-–—]|to) *\d+)?|one|two|three|four|five|six|seven|eight|nine|ten)\+? *(?:years?|yrs?)['’]?(?: of)? experience(?: in (.+))?$/;
+const EXPERIENCE = /^(?:(?:at least|minimum(?: of)?|min\.?) )?(?:\d+(?: *(?:[-–—]|to) *\d+)?|one|two|three|four|five|six|seven|eight|nine|ten)\+? *(?:years?|yrs?)['’]?(?: of)? experience(?: in (?:(?:a|an|the) .*|(.+)))?$/;
 const REFUSED_SKILL = /^(?:no|not|never|without) |\b(?:not|isn['’]?t|aren['’]?t|never) (?:required|needed|necessary|expected)\b/;
 const OPTIONAL_SKILL = / (?:is )?(?:a plus|preferred)$/;
 const REFUSED_MODE = new RegExp(`\\b(?:(?:not|no)(?:\\s+longer)?\\s+(?:fully\\s+)?|non[- ])(?:${MODE})\\b(?:\\s+(?:or|nor)\\s+(?:${MODE})\\b)*`, "gi");
