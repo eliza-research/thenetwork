@@ -4,8 +4,8 @@ import {
   type NormalizedExternalRsvpEvent,
 } from "../../core/src/externalEvents.ts";
 import type { DevLoopbackEnv } from "../../core/src/dev-loopback.ts";
-import { readCapped } from "../../platform/src/body.ts";
-import { normalizePhone } from "../../platform/src/phone.ts";
+import { readCapped } from "@thenetwork/core/body";
+import { normalizePhone } from "@thenetwork/platform/phone";
 
 const guestStatuses = ["approved", "session", "pending_approval", "invited", "declined", "waitlist"] as const;
 const validGuestStatuses: ReadonlySet<string> = new Set(guestStatuses);

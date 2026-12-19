@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { HOUR, type Category, type RunRecord } from "@thenetwork/core";
-import { World } from "@thenetwork/sim";
-import { nycPersonas, runArm, summarize } from "../harness/experiment.ts";
+import { World } from "../../sim/src/world.ts";
+import { nycPersonas, runArm, summarize } from "../../sim/harness/experiment.ts";
 import { ConsentNetwork } from "../src/network.ts";
 
 test("experiment reports the median of completed native request durations", async () => {

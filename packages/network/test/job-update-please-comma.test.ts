@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { businessSeats } from "@thenetwork/engine";
+import { careerSeats } from "@thenetwork/engine";
 import { isPostingCommand, postingFacts, POSTING_COPY, type JobPosting } from "../src/jobs.ts";
 import { Mini } from "./mini.ts";
 
@@ -33,7 +33,7 @@ describe('job-post updates beginning "Please,"', () => {
     await say("We're hiring a data analyst, $90k-$120k, remote");
     await say("yes");
     const facts = postingFacts(saved[0]!);
-    const view = businessSeats({
+    const view = careerSeats({
       members: [...w.members], intents: [...w.intents, facts.intent], facets: [...w.facets, ...facts.facets],
       presence: [...w.presence], edges: [...w.edges],
     });

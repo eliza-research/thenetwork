@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { scoreExternalProspect } from "../src/externalMatchmaker.ts";
-import { scoreVipProspect } from "../../../apps/marketing/src/vip-engine.ts";
 
-describe("scoreExternalProspect (6-dimension PPS) & scoreVipProspect demand context", () => {
-  it("fails closed on underage, HS/minor bio cues, scam/OF bios, new bots, suppressed tombstones, and peon isolation", () => {
+describe("scoreExternalProspect (6-dimension PPS)", () => {
+  it("fails closed on underage, HS/minor bio cues, scam/OF bios, new bots, suppressed tombstones, and career isolation", () => {
     expect(scoreExternalProspect({ statedAge: 17, estimatedFitProb: 0.9 }).eligible).toBe(false);
     expect(scoreExternalProspect({ statedAge: 17, estimatedFitProb: 0.9 }).blockReasons).toContain("underage_stated");
 
@@ -24,14 +23,14 @@ describe("scoreExternalProspect (6-dimension PPS) & scoreVipProspect demand cont
     expect(suppressed.eligible).toBe(false);
     expect(suppressed.blockReasons).toContain("suppressed_tombstone");
 
-    const peonIsolated = scoreExternalProspect({ app: "peon", estimatedFitProb: 0.9 });
-    expect(peonIsolated.eligible).toBe(false);
-    expect(peonIsolated.blockReasons).toContain("app_isolation_blocked");
+    const careerIsolated = scoreExternalProspect({ app: "career", estimatedFitProb: 0.9 });
+    expect(careerIsolated.eligible).toBe(false);
+    expect(careerIsolated.blockReasons).toContain("app_isolation_blocked");
   });
 
   it("ranks scarce supply-gap, high-fit, warm community hosts above liquid low-fit or high-ban-risk prospects", () => {
     const scarceWarmHost = scoreExternalProspect({
-      app: "slop",
+      app: "love",
       statedAge: 29,
       bioText: "Brooklyn climber & weekly run club organizer",
       accountAgeDays: 420,
@@ -43,7 +42,7 @@ describe("scoreExternalProspect (6-dimension PPS) & scoreVipProspect demand cont
     });
 
     const liquidColdRisky = scoreExternalProspect({
-      app: "slop",
+      app: "love",
       statedAge: 29,
       bioText: "NYC",
       accountAgeDays: 100,
@@ -55,7 +54,7 @@ describe("scoreExternalProspect (6-dimension PPS) & scoreVipProspect demand cont
     });
 
     const zeroFit = scoreExternalProspect({
-      app: "slop",
+      app: "love",
       statedAge: 31,
       openMemberFitScores: [],
     });
@@ -65,43 +64,5 @@ describe("scoreExternalProspect (6-dimension PPS) & scoreVipProspect demand cont
     expect(scarceWarmHost.pps).toBeGreaterThan(liquidColdRisky.pps * 3);
     expect(zeroFit.admitted).toBe(false);
     expect(zeroFit.pps).toBe(0);
-  });
-
-  it("keeps scoreVipProspect backwards-compatible when demand context is omitted and incorporates it when present", () => {
-    const base = scoreVipProspect({
-      primarySourceAuthority: "tier1_filing",
-      citationsOrStarsOrFundingScore: 80,
-      recentWithin18Months: true,
-      inTargetCity: true,
-      proofOfWorkHook: "Led a 120-person NYC civic climate lab and published open transit datasets",
-    });
-    expect(base.priorityScore).toBeUndefined();
-    expect(base.score).toBe(94);
-
-    const highDemand = scoreVipProspect({
-      primarySourceAuthority: "tier1_filing",
-      citationsOrStarsOrFundingScore: 80,
-      recentWithin18Months: true,
-      inTargetCity: true,
-      proofOfWorkHook: "Led a 120-person NYC civic climate lab and published open transit datasets",
-      demandUrgency: 1.9,
-      estimatedFitProb: 0.9,
-      replyLikelihood: 0.8,
-      channelBanRisk: 0.05,
-    });
-    const highBanRisk = scoreVipProspect({
-      primarySourceAuthority: "tier1_filing",
-      citationsOrStarsOrFundingScore: 80,
-      recentWithin18Months: true,
-      inTargetCity: true,
-      proofOfWorkHook: "Led a 120-person NYC civic climate lab and published open transit datasets",
-      demandUrgency: 0.3,
-      estimatedFitProb: 0.2,
-      replyLikelihood: 0.2,
-      channelBanRisk: 2.5,
-    });
-    expect(highDemand.priorityScore).toBeDefined();
-    expect(highDemand.priorityScore!).toBeGreaterThan(highBanRisk.priorityScore!);
-    expect(highDemand.score).toBeGreaterThan(highBanRisk.score);
   });
 });

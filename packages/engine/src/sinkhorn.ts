@@ -37,7 +37,7 @@ export function solveChooSiowIPFP(
   damping = 0.5,
 ): MarketEquilibrium {
   const temp = Math.max(0.02, Number.isFinite(beta) ? beta : 0.25);
-  const maxIter = Math.max(1, Math.min(200, Math.floor(iters)));
+  const maxIter = Number.isFinite(iters) ? Math.max(1, Math.min(200, Math.floor(iters))) : 25;
   const damp = Math.max(0.05, Math.min(1, Number.isFinite(damping) ? damping : 0.5));
   const inv2Temp = 1 / (2 * temp);
 
@@ -46,13 +46,14 @@ export function solveChooSiowIPFP(
     if (e.a === e.b) continue;
     const bA = budget.get(e.a) ?? 0;
     const bB = budget.get(e.b) ?? 0;
-    if (!(bA > 0) || !(bB > 0)) continue;
+    // An Infinity budget passed `> 0`, then sqrt/load arithmetic produced NaN potentials.
+    if (!Number.isFinite(bA) || !Number.isFinite(bB) || bA <= 0 || bB <= 0) continue;
     const hasDirected = typeof e.uA === "number" && Number.isFinite(e.uA) && typeof e.uB === "number" && Number.isFinite(e.uB);
     const hasSurplus = Number.isFinite(e.surplus);
     const avgDir = hasDirected ? 0.5 * (e.uA! + e.uB!) : 0;
     const effS = hasDirected ? (hasSurplus ? 0.5 * (e.surplus + avgDir) : avgDir) : (hasSurplus ? e.surplus : 0);
     // Demand skew from raw A's perspective: uB - uA (positive when B desires A more than A desires B).
-    const skewRawA = hasDirected ? (e.uB! - e.uA!) : 0;
+    const skewRawA = hasDirected && Number.isFinite(e.uB! - e.uA!) ? e.uB! - e.uA! : 0;
     const kSym = Math.exp(Math.max(-20, Math.min(20, effS * inv2Temp)));
     const k = pairKey(e.a, e.b);
     const prev = deduped.get(k);

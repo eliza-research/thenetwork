@@ -13,7 +13,7 @@ packages/platform/src/otp-core.ts
 packages/platform/src/photo-relay-core.ts
 packages/mcp/src/request-core.ts
 packages/engine/src/packs/network/rulesCore.ts
-packages/engine/src/packs/slop/geoCore.ts
+packages/engine/src/packs/love/geoCore.ts
 packages/core/src/chatjson-core.ts
 packages/core/src/policy.ts
 packages/core/src/reply-decision.ts
@@ -27,7 +27,6 @@ packages/blooio/src/gate.ts
 packages/blooio/src/quiet-window.ts
 packages/blooio/src/blooio/client.ts
 packages/notify/src/decide.ts
-packages/capital/src/credit.ts
 apps/observatory/src/staff-roles.ts
 apps/observatory/src/console-gate.ts
 packages/db/numbers.ts

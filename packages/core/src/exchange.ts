@@ -18,6 +18,7 @@ import {
   type ExchangeSide as SpecExchangeSide,
   type ExchangeSubCategory as SpecExchangeSubCategory,
 } from "./generated/localExchange.ts";
+import { textVariants } from "./guard.ts";
 import type { City, MemberId } from "./types.ts";
 
 export {
@@ -119,9 +120,10 @@ export function exchangeCategoryMatchesSubCategory(
   category: string,
   subCategory: string,
 ): boolean {
-  return (
-    EXCHANGE_SUB_CATEGORIES_BY_CATEGORY[category]?.has(subCategory) ?? false
-  );
+  const subCategories = Object.hasOwn(EXCHANGE_SUB_CATEGORIES_BY_CATEGORY, category)
+    ? EXCHANGE_SUB_CATEGORIES_BY_CATEGORY[category]
+    : undefined;
+  return subCategories?.has(subCategory) ?? false;
 }
 
 export const EXCHANGE_HOUSING_MIN_MONTHLY_CENTS: Readonly<Record<string, number>> = {
@@ -229,14 +231,15 @@ export function checkFhaCompliance(
   text: string,
   subCategory: ExchangeSubCategorySlug,
 ): FhaComplianceResult {
+  const variants = textVariants(text);
   const violations: string[] = [];
-  if (FHA_RACE_ORIGIN_RE.test(text)) violations.push("fha_race_or_national_origin");
-  if (FHA_RELIGION_RE.test(text)) violations.push("fha_religion");
-  if (FHA_FAMILIAL_RE.test(text)) violations.push("fha_familial_status");
-  if (FHA_DISABILITY_RE.test(text)) violations.push("fha_disability_or_service_animal");
-  if (FHA_SOURCE_OF_INCOME_RE.test(text)) violations.push("fha_source_of_income");
+  if (variants.some(v => FHA_RACE_ORIGIN_RE.test(v))) violations.push("fha_race_or_national_origin");
+  if (variants.some(v => FHA_RELIGION_RE.test(v))) violations.push("fha_religion");
+  if (variants.some(v => FHA_FAMILIAL_RE.test(v))) violations.push("fha_familial_status");
+  if (variants.some(v => FHA_DISABILITY_RE.test(v))) violations.push("fha_disability_or_service_animal");
+  if (variants.some(v => FHA_SOURCE_OF_INCOME_RE.test(v))) violations.push("fha_source_of_income");
   const genderAllowed = exchangeGenderPrefAllowed(toSpecExchangeSubCategory(subCategory));
-  if (!genderAllowed && FHA_GENDER_RE.test(text)) violations.push("fha_gender_non_shared_living");
+  if (!genderAllowed && variants.some(v => FHA_GENDER_RE.test(v))) violations.push("fha_gender_non_shared_living");
   return {
     ok: violations.length === 0,
     violations,
@@ -260,9 +263,10 @@ const CONTRABAND_RULES: readonly [string, RegExp][] = [
 ];
 
 export function checkExchangeContraband(text: string): ContrabandCheckResult {
+  const variants = textVariants(text);
   const reasons: string[] = [];
   for (const [reason, rx] of CONTRABAND_RULES) {
-    if (rx.test(text)) reasons.push(reason);
+    if (variants.some(v => rx.test(v))) reasons.push(reason);
   }
   return { ok: reasons.length === 0, reasons };
 }
@@ -290,7 +294,7 @@ export type SafeBoundaryResult =
       readonly kind: "childcare" | "rideshare";
       readonly subCategory: "childcare_refused" | "rideshare_refused";
       readonly offerParentSupportGroup: boolean;
-      readonly objectiveId?: "parent_friends";
+      readonly objectiveId?: "parent_friendship";
       readonly directoryUrl: string;
       readonly message: string;
     };
@@ -299,19 +303,20 @@ const CHILDCARE_BOUNDARY_RE = /\b(?:baby[\s-]?sit(?:ter|ting)?|nann(?:y|ies)|au\
 const RIDESHARE_BOUNDARY_RE = /\b(?:ride[\s-]?share|carpool\s+(?:for\s+(?:cash|money|\$\d+)|split\s+fare)|(?:need|looking\s+for|offering)\s+(?:a\s+)?(?:paid\s+)?(?:ride|lift|driver)\s+(?:to|from)\s+(?:the\s+)?(?:airport|jfk|lga|ewr|sfo|lax|ord|mia|\w+)|private\s+driver\s+for\s+hire|uber\s+alternative)\b/i;
 
 export function checkChildcareOrRideshareBoundary(text: string, city: City = "nyc"): SafeBoundaryResult {
-  if (CHILDCARE_BOUNDARY_RE.test(text)) {
+  const variants = textVariants(text);
+  if (variants.some(v => CHILDCARE_BOUNDARY_RE.test(v))) {
     const url = MUNICIPAL_CHILDCARE_DIRECTORIES[city];
     return {
       blocked: true,
       kind: "childcare",
       subCategory: "childcare_refused",
       offerParentSupportGroup: true,
-      objectiveId: "parent_friends",
+      objectiveId: "parent_friendship",
       directoryUrl: url,
       message: `We cannot arrange childcare, babysitting, or child transport through The Network. For licensed local providers, check the public city directory: ${url} — if you would like, we can connect you with adult parent peer groups nearby.`,
     };
   }
-  if (RIDESHARE_BOUNDARY_RE.test(text)) {
+  if (variants.some(v => RIDESHARE_BOUNDARY_RE.test(v))) {
     const url = MUNICIPAL_TRANSIT_DIRECTORIES[city];
     return {
       blocked: true,

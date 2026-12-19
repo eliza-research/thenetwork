@@ -91,13 +91,12 @@ describe.skipIf(!pgAvailable)("canonical home-help roster authority (Postgres)",
     const request = { ...owner, ...plan, draft, detailsConfirmed: true, alternativeChecked: true };
     expect(await scoped(tx => store.submit(tx, request))).toMatchObject({ revision: 1, phase: "AwaitingHelpers" });
     expect(await scoped(tx => store.proposeRoster(tx, { ...plan, revision: 1, helperIds: [helperA] }))).toBeUndefined();
-    const recordAttendance = (member: string, counterpart: string, planId: string) => sql`insert into network.capital_events
-      (app_id,id,type,member_id,t,event) values (${app},${`${planId}:${member}`},'plan_attended',${member},${new Date(START - HOUR)},
-      ${sql.json({ member, planId, publicVenue: true, counterparts: [counterpart] })}::jsonb)`;
-    await recordAttendance(requester, helperA, "earlier-public-meeting");
-    await recordAttendance(helperA, requester, "unrelated-public-meeting");
+    const recordMeeting = (a: string, b: string) => sql`insert into network.edges (app_id,from_id,to_id,type,created_at)
+      values (${app},${a},${b},'met',${new Date(START - HOUR)})`;
+    await recordMeeting(requester, helperB);
+    await recordMeeting(helperA, helperB);
     expect(await scoped(tx => store.proposeRoster(tx, { ...plan, revision: 1, helperIds: [helperA] }))).toBeUndefined();
-    await recordAttendance(helperA, requester, "earlier-public-meeting");
+    await recordMeeting(helperA, requester);
     expect(await scoped(tx => store.proposeRoster(tx, { ...plan, revision: 1, helperIds: [helperA] })))
       .toMatchObject({ revision: 2, phase: "AwaitingReview" });
     expect(await scoped(tx => store.proposeRoster(tx, { ...plan, revision: 2, helperIds })))
@@ -108,7 +107,7 @@ describe.skipIf(!pgAvailable)("canonical home-help roster authority (Postgres)",
     expect(await current()).toMatchObject({ helperIds });
 
     await sql`insert into platform.person_blocks (from_person,to_person,origin_app,at)
-      values (${people.get(helperA)},${people.get(helperB)},'friends',${new Date(START)})`;
+      values (${people.get(helperA)},${people.get(helperB)},'friendship',${new Date(START)})`;
     expect(await current()).toBeUndefined();
     await sql`delete from platform.person_blocks where from_person=${people.get(helperA)} and to_person=${people.get(helperB)}`;
     expect(await current()).toMatchObject({ helperIds });
