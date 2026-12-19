@@ -83,7 +83,7 @@ export function resultsOf(out: string): { results?: Record<string, any>[] } | un
 }
 
 export function labArgs(r: LabRequest, seed: number): string[] {
-  return ["--app", r.app ?? DEFAULT_APP, "--only", r.arms.join(","), "--days", String(r.days), "--seed", String(seed)];
+  return ["--app", r.app ?? DEFAULT_APP, "--only", [...new Set(r.arms)].join(","), "--days", String(r.days), "--seed", String(seed)];
 }
 
 export class Lab {
