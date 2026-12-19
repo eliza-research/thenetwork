@@ -3228,7 +3228,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const member = this.members.get(id);
     const record = this.record(id);
     if (member && record?.homeCity === this.networkCity() && canBeMatched(record.age) && record.ageConflict !== true && gatheringEventPreference(record.prefs)
-      && gatheringMemberStateCurrent(member, !this.trust.ok(id) || this.reportHeld(id), earliestDayKeyOf(this.now()), record.ageConflict === true)) return member;
+      && gatheringMemberStateCurrent(member, !this.trust.ok(id) || this.reportHeld(id), earliestDayKeyOf(this.now()))) return member;
   }
 
   private queueInviteJoin(inv: MemberState, notice: InviteJoinNotice) {
@@ -11120,7 +11120,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         const member = this.members.get(id), record = this.record(id);
         return !!member && !!record && record.homeCity === this.networkCity() && canBeMatched(record.age) && record.ageConflict !== true && record.state !== "paused" &&
           !record.prefs?.onlyWhenAsked && (record.accountStatus === undefined || record.accountStatus === "active") &&
-          gatheringMemberStateCurrent(member, !this.trust.ok(id) || this.reportHeld(id), earliestDayKeyOf(this.now()), record.ageConflict === true);
+          gatheringMemberStateCurrent(member, !this.trust.ok(id) || this.reportHeld(id), earliestDayKeyOf(this.now()));
       });
   }
 
@@ -11209,7 +11209,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       const record = records.get(id);
       if (!member || member.stage !== "active" || record?.homeCity !== this.networkCity() || record.state === "paused"
         || (record.accountStatus !== undefined && record.accountStatus !== "active") || !canBeMatched(record.age) || record.ageConflict === true) return false;
-      const current = relayMemberOf(member, !this.trust.ok(id) || this.reportHeld(id), earliestDayKeyOf(this.now()), record.ageConflict === true);
+      const current = relayMemberOf(member, !this.trust.ok(id) || this.reportHeld(id), earliestDayKeyOf(this.now()));
       return !current.optedOut && !current.held && canBeMatched(current.age);
     });
     const profiles = this.knownProfiles();
