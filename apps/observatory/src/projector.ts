@@ -534,10 +534,11 @@ export class Projector {
             ...(typeof d.neighborhood === "string" ? { neighborhood: d.neighborhood } : {}),
             ...(typeof d.arrivalLandmark === "string" ? { arrivalLandmark: d.arrivalLandmark } : {}),
           };
-          if (d.backupVenue && typeof d.backupVenue === "object" && typeof d.backupVenue.name === "string") {
+          const backupCoords = d.backupVenue && typeof d.backupVenue === "object" ? venueCoords(d.backupVenue.lat, d.backupVenue.lng) : undefined;
+          if (backupCoords && typeof d.backupVenue.name === "string") {
             o.backupVenue = {
               ...(typeof d.backupVenue.id === "string" ? { id: d.backupVenue.id } : {}),
-              name: d.backupVenue.name, lat: Number(d.backupVenue.lat), lng: Number(d.backupVenue.lng),
+              name: d.backupVenue.name, ...backupCoords,
               ...(typeof d.backupVenue.neighborhood === "string" ? { neighborhood: d.backupVenue.neighborhood } : {}),
               ...(typeof d.backupVenue.arrivalLandmark === "string" ? { arrivalLandmark: d.backupVenue.arrivalLandmark } : {}),
             };
@@ -688,5 +689,12 @@ export class Projector {
 
 const ORIGIN_LABEL: Record<string, string> = { request: "Request", plans: "Plans buddy", second_encounter: "Second encounter", newcomer_welcome: "Newcomer welcome", player: "Your intro", engine: "Engine" };
 const originLabel = (o: string) => ORIGIN_LABEL[o] ?? o;
+
+/** Backup-venue coordinates from a log detail: only real in-range numbers, else no venue. */
+export function venueCoords(lat: unknown, lng: unknown): { lat: number; lng: number } | undefined {
+  if (typeof lat !== "number" || typeof lng !== "number") return undefined;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) return undefined;
+  return { lat, lng };
+}
 
 export { emptyCounters };
