@@ -88,7 +88,7 @@ export async function readSession(receipt?: string): Promise<SessionAnswer> {
   const view = typeof signupView === "string" && signupView !== "" ? signupView : undefined;
   const account = view ?? `phone:${phoneMasked}`;
   const result: SessionResult = canJoin ? "MayJoin" : membership ? "AlreadyIn" : "MayNotJoin";
-  const blocked: BlockReason = result !== "MayNotJoin" || typeof reason !== "string" ? "NoBlock" : (serverReasons[reason] ?? "OtherReason");
+  const blocked: BlockReason = result !== "MayNotJoin" || typeof reason !== "string" ? "NoBlock" : (Object.hasOwn(serverReasons, reason) ? serverReasons[reason]! : "OtherReason");
   const prefill = receipt && app === "career" && view && result === "MayJoin" ? recordField(answer.data, "joinPrefill") : undefined;
   const joinPrefill = prefill && typeof prefill.firstName === "string" && typeof prefill.viaAgent === "boolean"
     ? { firstName: prefill.firstName, viaAgent: prefill.viaAgent } : undefined;
