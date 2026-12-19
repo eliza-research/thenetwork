@@ -113,6 +113,7 @@ export function SimControlBar({
   ...props
 }: SimControlBarProps) {
   const budgetRatio = budgetLimitUsd > 0 ? budgetSpentUsd / budgetLimitUsd : 0;
+  const violations = Number.isFinite(safetyViolations) ? Math.max(0, Math.trunc(safetyViolations)) : undefined;
   const activeChaosCount = chaosOptions.filter((item) => item.active).length;
 
   return (
@@ -203,8 +204,8 @@ export function SimControlBar({
           <span className="text-sm font-semibold text-foreground">{score}</span>
         </div>
         <StatusMark
-          tone={safetyViolations === 0 ? "ok" : "destructive"}
-          label={safetyViolations === 0 ? "Safe · 0" : `${safetyViolations} violations`}
+          tone={violations === 0 ? "ok" : "destructive"}
+          label={violations === undefined ? "violations unknown" : violations === 0 ? "Safe · 0" : `${violations} violations`}
           showLabel
         />
       </div>
