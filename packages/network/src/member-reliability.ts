@@ -100,6 +100,7 @@ export function recordReliabilityChange(before: ReliabilityEvidence, kind: Relia
   const strikes = rawStrikes(before);
   switch (kind) {
     case "provisional_no_show":
+      if (before.provisionalNoShow) return before;
       return {
         ...before,
         strikes: strikes + (priorNoShowStrikes(before) >= firstNoShowStrikes ? repeatNoShowStrikes : firstNoShowStrikes),
