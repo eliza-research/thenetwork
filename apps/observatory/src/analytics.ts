@@ -665,9 +665,6 @@ const RESERVED_CTE_NAMES: ReadonlySet<string> = new Set([
   "select", "with", "recursive", "from", "join", "where", "group", "order", "limit", "having",
   "union", "intersect", "except", "only", "lateral", "values", "table", "unnest", "natural",
   "cross", "inner", "left", "right", "full", "outer", "on", "using", "into", "for", "as",
-  // The scoped-CTE aliases scopeAnalyticsSqlToApp injects: a user CTE with one of
-  // these names would collide with the injected definition (duplicate WITH name).
-  "_obs_funnel_daily", "_obs_outreach_hourly", "_obs_site_events", "_obs_trajectory_manifests",
 ]);
 
 function stripSqlStringLiterals(sql: string): string {
@@ -820,6 +817,15 @@ export function validateReadOnlyAnalyticsSql(rawSql: string): { ok: true; sql: s
   }
   if (!/^(select|with)\b/i.test(stripped)) {
     return { ok: false, error: "Query must start with SELECT or WITH", code: "non_select_forbidden" };
+  }
+  // A user CTE named like an injected scoped alias would collide with the
+  // definition scopeAnalyticsSqlToApp adds (duplicate WITH name). Name that
+  // directly instead of letting the generic _obs_ prefix block report it.
+  const scopedAliases = new Set(Object.values(SCOPED_ANALYTICS_CTES));
+  for (const cte of extractCteNames(stripped).ctes) {
+    if (scopedAliases.has(cte)) {
+      return { ok: false, error: `Reserved scoped analytics alias "${cte}" cannot be used as a CTE name`, code: "table_not_allowlisted" };
+    }
   }
   if (FORBIDDEN_SQL_KEYWORDS.test(stripped)) {
     return { ok: false, error: "Mutating, administrative, or restricted SQL functions are blocked", code: "mutating_sql_forbidden" };
