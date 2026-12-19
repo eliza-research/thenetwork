@@ -58,6 +58,8 @@ export type VenueLinkProps = Omit<ComponentProps<"button">, "onClick" | "type"> 
 
 /** A venue name that shows the venue on the map. */
 export function VenueLink({ onShow, title = "Show on the map", className, ...props }: VenueLinkProps) {
+  const named = (typeof props.children === "string" ? props.children.trim() : props.children) || props["aria-label"]?.trim() || props["aria-labelledby"]?.trim();
+  if (!named) return null;
   return (
     <Link asChild variant="quiet" className={cn(linkStyle, className)}>
       <button
