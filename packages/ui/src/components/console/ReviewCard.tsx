@@ -84,12 +84,12 @@ export function ReviewPerson({ name, place, flags = [], wants, told, className, 
           <StatusMark key={flag.label} tone={flag.tone} label={flag.label} title={flag.title} showLabel />
         ))}
       </div>
-      {wants ? (
+      {wants?.trim() ? (
         <p>
           <span className="text-muted-foreground">wants:</span> “{wants}”
         </p>
       ) : null}
-      {told ? (
+      {told?.trim() ? (
         <p title="Shown to this member">
           <span className="text-muted-foreground">told:</span> “{told}”
         </p>
