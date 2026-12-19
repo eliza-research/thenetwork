@@ -64,7 +64,9 @@ export function LegendItem({ label, checked, onCheckedChange, tone, dashedLine =
       <Checkbox checked={checked} onCheckedChange={(value) => onCheckedChange(value === true)} />
       {tone ? <span aria-hidden className={cn("h-0 w-4 shrink-0", dashedLine ? cn("border-t-2 border-dashed", dashed[tone]) : cn("h-1 rounded-sm", solid[tone]))} /> : null}
       <span className="flex-1">{label}</span>
-      {count === undefined ? null : <span className="text-muted-foreground tabular-nums">{count}</span>}
+      {count === undefined || !Number.isSafeInteger(count) || count < 0 ? null : (
+        <span className="text-muted-foreground tabular-nums">{count}</span>
+      )}
     </label>
   );
 }
