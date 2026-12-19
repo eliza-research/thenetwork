@@ -536,4 +536,79 @@ describe("work-comms transports", () => {
       expect(guestRes.phone).toBe("+12125550142");
     }
   });
+
+  test("parseWorkEmailWebhookEvent evaluates explicit stop/complaint/unsubscribe and unquoted opt-out before OOO, and ignores quoted lines for OOO", () => {
+    // Explicit complaint with OOO subject and Auto-Submitted header must still return "stop".
+    expect(parseWorkEmailWebhookEvent({
+      type: "email.complained",
+      data: {
+        email_id: "re_comp_ooo",
+        from: "intros@peon.biz",
+        to: ["alex@example.com"],
+        subject: "Re: Out of office — Staff Engineer intro",
+        headers: { "Auto-Submitted": "auto-generated" },
+      },
+    })).toMatchObject({ kind: "stop", email: "alex@example.com" });
+
+    // Explicit unsubscribe with Auto-Submitted header must still return "stop".
+    expect(parseWorkEmailWebhookEvent({
+      type: "email.unsubscribed",
+      data: {
+        email_id: "re_unsub_ooo",
+        from: "intros@peon.biz",
+        to: ["sam@example.com"],
+        headers: { "auto-submitted": "auto-replied" },
+      },
+    })).toMatchObject({ kind: "stop", email: "sam@example.com" });
+
+    // Explicit stop event with automatic reply subject must still return "stop".
+    expect(parseWorkEmailWebhookEvent({
+      type: "stop",
+      data: {
+        from: "jordan@example.com",
+        subject: "Automatic reply: away from the office",
+      },
+    })).toMatchObject({ kind: "stop", email: "jordan@example.com" });
+
+    // Inbound reply combining vacation/OOO phrasing with an opt-out must return "stop".
+    expect(parseWorkEmailWebhookEvent({
+      type: "email.replied",
+      data: {
+        from: "taylor@example.com",
+        subject: "Re: Intro",
+        text: "I am on vacation right now — please stop emailing me.",
+      },
+    })).toMatchObject({ kind: "stop", email: "taylor@example.com" });
+
+    // Inbound opt-out above a quoted OOO message must return "stop".
+    expect(parseWorkEmailWebhookEvent({
+      type: "email.replied",
+      data: {
+        from: "casey@example.com",
+        subject: "Re: Out of office: intro",
+        text: "STOP. Please unsubscribe me.\n\n> I am out of the office until Monday.",
+      },
+    })).toMatchObject({ kind: "stop", email: "casey@example.com" });
+
+    // Normal reply quoting a prior OOO line (and quoted opt-out footer) must stay "reply".
+    expect(parseWorkEmailWebhookEvent({
+      type: "email.replied",
+      data: {
+        from: "riley@example.com",
+        subject: "Re: Staff Engineer intro",
+        text: "Sounds great, let's chat Thursday at 3pm!\n\n> I was out of office last week.\n> Reply STOP to unsubscribe.",
+      },
+    })).toMatchObject({ kind: "reply", email: "riley@example.com" });
+
+    // Genuine OOO auto-reply without opt-out still classifies as "ooo".
+    expect(parseWorkEmailWebhookEvent({
+      type: "email.replied",
+      data: {
+        from: "morgan@example.com",
+        subject: "Automatic reply: Staff Engineer intro",
+        headers: { "Auto-Submitted": "auto-replied" },
+        text: "I am out of the office until Monday with limited access to email.",
+      },
+    })).toMatchObject({ kind: "ooo", email: "morgan@example.com" });
+  });
 });
