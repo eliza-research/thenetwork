@@ -55,6 +55,8 @@ test("Portuguese age statements read as the sender's age", () => {
     ["menor de idade", 17],
     ["oi, tenho 15 anos e moro aqui", 15],
     ["tenho 30 anos. tenho 15 anos", 15],
+    ["não sou menor de idade, tenho 30 anos", 30],
+    ["não tenho menos de 18 anos, tenho 30 anos", 30],
   ] as const) expect(agesStated(text).age, text).toBe(age);
 });
 
@@ -105,6 +107,18 @@ test("Portuguese durations and other people's ages read no age", () => {
     "idade: 15 anos de experiência",
     "tenho 121 anos",
     "não tenho nem 15 anos",
+    "não sou menor de idade",
+    "não sou de menor",
+    "eu não sou menor de idade",
+    "nao sou menor de idade",
+    "não sou menor",
+    "não sou menor de 18 anos",
+    "não tenho menos de 18 anos",
+    "eu não tenho menos de 18 anos",
+    "nunca sou menor de idade",
+    "jamais sou de menor",
+    "não sou mais menor de idade",
+    "ele não é menor de idade",
   ]) expect(agesStated(text).age, text).toBeUndefined();
 });
 

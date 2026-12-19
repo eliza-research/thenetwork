@@ -574,7 +574,10 @@ const AGE_RX: AgeRule[] = [
   // "quase/fazendo/vou fazer 16 anos": one less, unless the birthday is years away.
   { rx: new RegExp(String.raw`\b(?:eu\s+)?(?:quase|fazendo|completando|vou\s+fazer|faço|faco)\s+${PT_AGE}${PT_AGE_END}(?!\s+(?:daqui\s+a|em)\s+(?:\d+|dois|duas|três|tres|quatro|cinco|seis|sete|oito|nove|dez|alguns|vários|varios)\s+anos\b)`), age: m => teenOrAdult(precedingBirthdayAge(portugueseAge(m[1]!))), estimated: true },
   // "sou menor de idade", "ainda não tenho 18": a minor (17 fails closed; never a decline).
-  { rx: /\b(?:eu\s+)?(?:sou\s+(?:de\s+)?menor(?:\s+de\s+idade|\s+de\s+18(?:\s+anos)?)?(?=\s*(?:$|[.,!?;:)]|\bmas\b|\be\b))|ainda\s+n[ãa]o\s+tenho\s+18(?:\s+anos)?\b|n[ãa]o\s+tenho\s+18(?:\s+anos)?\s+ainda\b|n[ãa]o\s+completei\s+18(?:\s+anos)?\b|tenho\s+menos\s+de\s+18\s+anos\b)/, age: () => 17, estimated: true },
+  // A denial is not a minor statement: "não sou menor de idade", "não tenho menos de 18 anos"
+  // read no age, so those two alternatives carry a negation lookbehind (the "ainda não tenho
+  // 18" / "não completei 18" alternatives state the minor fact themselves and keep matching).
+  { rx: /\b(?:eu\s+)?(?:(?<!\b(?:n[ãa]o|nunca|jamais|nem)\s+(?:mais\s+)?)sou\s+(?:de\s+)?menor(?:\s+de\s+idade|\s+de\s+18(?:\s+anos)?)?(?=\s*(?:$|[.,!?;:)]|\bmas\b|\be\b))|ainda\s+n[ãa]o\s+tenho\s+18(?:\s+anos)?\b|n[ãa]o\s+tenho\s+18(?:\s+anos)?\s+ainda\b|n[ãa]o\s+completei\s+18(?:\s+anos)?\b|(?<!\b(?:n[ãa]o|nunca|jamais|nem)\s+(?:mais\s+)?)tenho\s+menos\s+de\s+18\s+anos\b)/, age: () => 17, estimated: true },
   { rx: new RegExp(`(?:${SELF_CURRENT_AGE}|\\bmy age is\\s+)(\\d{1,2})${NOT_UPCOMING_AGE}\\s*${YEARS_OLD}`), age: m => Number(m[1]), explicit: true },
   { rx: new RegExp(`${SELF_CURRENT_AGE}(one|two|three|four|five|six|seven|eight|nine|${NUM_WORD})${NOT_UPCOMING_AGE}[\\s-]+${YEARS_OLD}`), age: m => AGE_WORDS[m[1]!]!, explicit: true },
   { rx: new RegExp(`${SELF_CURRENT_AGE}an?\\s+(\\d{1,2}|one|two|three|four|five|six|seven|eight|nine|${NUM_WORD})${NOT_UPCOMING_AGE}[\\s-]*${YEARS_OLD}${ARTICLE_AGE_END}`), age: m => ageNumber(m[1] ?? ""), explicit: true },
