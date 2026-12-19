@@ -352,6 +352,55 @@ describe.skipIf(!pgAvailable)("feedback attribution to the exact connection", ()
       await service.close(); svc = undefined;
     }
   }, T);
+
+  test("feedback naming an earlier connection after dating is recorded for that connection only", async () => {
+    const { service, clock, secret, sam, cy, latest, earlier, state } = await setup();
+    await signedText(service, clock, secret, RAE, "feedback-dating-named", "Loved dating Cy, we really clicked.");
+    const after = await state();
+    expect(after.feedback.map(f => [f.opportunityId, f.about, f.sentiment])).toEqual([[earlier.id, cy, "positive"]]);
+    expect(after.feedback.some(f => f.about === sam)).toBe(false);
+    expect(after.opps.find(o => o.id === latest.id)?.post).toBeUndefined();
+    await service.close(); svc = undefined;
+  }, T);
+
+  test("feedback naming an earlier connection after dated or seeing is recorded for that connection only", async () => {
+    for (const [id, text] of [
+      ["feedback-dated-named", "Dated Cy last week, we really clicked."],
+      ["feedback-seeing-named", "Loved seeing Cy, we really clicked."],
+    ] as const) {
+      const { service, clock, secret, cy, earlier, state } = await setup();
+      await signedText(service, clock, secret, RAE, id, text);
+      const after = await state();
+      expect(after.feedback.map(f => [f.opportunityId, f.about, f.sentiment]), text).toEqual([[earlier.id, cy, "positive"]]);
+      await service.close(); svc = undefined;
+    }
+  }, T);
+
+  test("a lower-case common word after dating does not reroute feedback to an earlier connection", async () => {
+    for (const [earlierName, id, text] of [
+      ["Will", "feedback-dating-will-lowercase", "It was great, dating will be fun again."],
+      ["Summer", "feedback-dating-summer-lowercase", "It was great, dating summer is fun."],
+    ] as const) {
+      const { service, clock, secret, sam, latest, state } = await setup(earlierName);
+      await signedText(service, clock, secret, RAE, id, text);
+      const after = await state();
+      expect(after.feedback.map(f => [f.opportunityId, f.about, f.sentiment]), text).toEqual([[latest.id, sam, "positive"]]);
+      await service.close(); svc = undefined;
+    }
+  }, T);
+
+  test("a place after love does not reroute feedback to an earlier connection with that name", async () => {
+    for (const [earlierName, id, text] of [
+      ["Paris", "feedback-love-paris", "It was great, turns out we both love Paris."],
+      ["Brooklyn", "feedback-love-brooklyn", "It was great, we both love Brooklyn."],
+    ] as const) {
+      const { service, clock, secret, sam, latest, state } = await setup(earlierName);
+      await signedText(service, clock, secret, RAE, id, text);
+      const after = await state();
+      expect(after.feedback.map(f => [f.opportunityId, f.about, f.sentiment]), text).toEqual([[latest.id, sam, "positive"]]);
+      await service.close(); svc = undefined;
+    }
+  }, T);
 });
 
 describe("feedbackOf absence subjects", () => {
