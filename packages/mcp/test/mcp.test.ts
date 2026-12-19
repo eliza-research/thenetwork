@@ -174,7 +174,7 @@ describe("Streamable HTTP, 2026-07-28", () => {
     const minorStatus = await status(PHONE_A);
     expect(minorStatus).toMatchObject({
       status: "active",
-      next_step: "You are signed up. slop.date doesn't match anyone under 18 for dates. Matching is 18+ only, except friendship for ages 13–17.",
+      next_step: "You are signed up. slop.date doesn't match anyone under 18 for dates. For ages 13–17, friendship introductions are available only through the separate Friends lane.",
     });
     expect(minorStatus.next_step).not.toMatch(/friends\.help|ntwrk\.party/i);
     expect(await status(PHONE_B)).toMatchObject({ status: "active", next_step: "You are signed up." });
@@ -250,8 +250,8 @@ describe("surface=openai serves every app endpoint", () => {
   test("app_info names teen friendship introductions on friends.help and ntwrk.party, and stays brand-isolated on slop.date and peon.biz", async () => {
     const env = setup();
     const rule = async (app: string) => (await call(env, NTWRK, "app_info", { app })).body!.result.structuredContent.adults_only[0];
-    const teen = "Matching is for adults 18 or older, except friendship introductions between people aged 13 to 18 born at most 2 years apart, after an automatic check approves each one.";
-    const adult = "Nobody under 18 is matched for dates or work on this app. Matching is 18+ only, except friendship for ages 13–17.";
+    const teen = "People under 18 can get friendship introductions only with people aged 13 to 18 born at most 2 years apart. We must verify everyone's age. Before anyone is contacted, an automated review can approve the introduction or hold it for staff.";
+    const adult = "Nobody under 18 is matched for dates or work on this app. Matching on this app is for adults only. People aged 13–17 can choose the separate Friends lane.";
     expect([await rule("ntwrk"), await rule("friendship"), await rule("love"), await rule("career")]).toEqual([teen, teen, adult, adult]);
     expect(adult).not.toMatch(/friends\.help|ntwrk\.party/i);
   });

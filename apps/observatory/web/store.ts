@@ -785,12 +785,17 @@ class ObsStore {
 
   async load(opts: { connect?: boolean } = {}) {
     let generation = this.beginLoad();
+    let identityRead = false;
     this.loading = true; this.notify();
     try {
       const [mode, me] = await Promise.all([this.getJSON<{ mode: Mode }>("/api/mode"), this.fetch<Me>("/api/me")]);
       if (!ownsLoad(this.sync, generation)) return;
-      if (!me.data && me.status !== 404) throw me.status === 401 ? new AuthError(me.error) : new Error(me.error);
-      const viewer: Me = me.data ?? { id: "token", roles: ["admin"], grants: [{ role: "admin", app: "*" }], via: "token" };
+      if (!me.data) throw me.status === 401 ? new AuthError(me.error) : new Error(me.error || "The staff identity could not be verified.");
+      const viewer = me.data;
+      if (typeof viewer.id !== "string" || !viewer.id || !Array.isArray(viewer.roles) || (viewer.via !== "sso" && viewer.via !== "token")) {
+        throw new Error("The staff identity could not be verified.");
+      }
+      identityRead = true;
       if (JSON.stringify([this.me?.id, this.me?.grants, this.me?.roles]) !== JSON.stringify([viewer.id, viewer.grants, viewer.roles])) this.authEpoch++;
       this.me = viewer;
       const apps = this.me.apps ?? APP_ORDER;
@@ -824,6 +829,7 @@ class ObsStore {
       }
     } catch (e) {
       if (!ownsLoad(this.sync, generation)) return;
+      if (!identityRead && !this.authNeeded) this.clearIdentity();
       this.sync = stepSync(this.sync, { type: "failLoad", generation });
       if (!(e instanceof AuthError)) this.toast(`Could not load: ${(e as Error).message}`, "bad");
     } finally {
@@ -853,12 +859,24 @@ class ObsStore {
     const next = stepSync(this.sync, { type: "changeView", appName, viewMode });
     if (next === this.sync) return false;
     this.sync = next;
+    this.clearSnapshot();
+    return true;
+  }
+
+  private clearIdentity() {
+    this.authEpoch++;
+    this.me = undefined;
+    this.disconnect();
+    this.clearSnapshot();
+  }
+
+  private clearSnapshot() {
     this.buffered = [];
+    this.venuesList = [];
     this.members = new Map(); this.edges = new Map(); this.opps = new Map(); this.feed = []; this.pulses = [];
     this.env = undefined; this.clock = undefined; this.stats = undefined; this.runs = []; this.game = undefined;
     this.truth = undefined; this.network = undefined; this.requests = []; this.reveals = []; this.revealEpoch++; this.teenIntrosStopped = false;
     this.graphTick++;
-    return true;
   }
 
   /**
@@ -1411,7 +1429,7 @@ class ObsStore {
     const mode = navMode(this.mode);
     const page: ConsolePage = this.page.kind === "all" ? "AllAppsPage" : this.page.kind === "person" ? "PersonPage" : "AppPage";
     const subject = subjectOf(this.ui.focus);
-    let reviewItems = false;
+    let reviewItems = this.canReadJudged();
     for (const o of this.opps.values()) if (o.state === "IN_REVIEW" && o.review?.exceptionReason) { reviewItems = true; break; }
     const base: ConsoleNav = {
       page: me ? pageForViewer(page, appsHeld, crossApp, mode) : page,
@@ -1809,6 +1827,7 @@ class ObsStore {
   canWrite() { return !!this.env && !this.env.capabilities.readOnly; }
   /** Review, safety and matching actions work here: game mode, or real mode through the Network service. */
   canAct() { return !!this.env && (this.env.capabilities.staffActions ?? !this.env.capabilities.readOnly); }
+  canReadJudged() { return this.mode === "real" && this.canAct() && this.can("reviewer", "safety"); }
   /** This viewer may decide review items here (actions possible and the reviewer role). */
   canReview() { return this.canAct() && this.can("reviewer"); }
   judge(): JudgeStats | undefined { return this.stats?.judge; }

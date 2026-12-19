@@ -41,7 +41,6 @@ export function friendshipSeatVerified(w: World, id: MemberId, withMinor: boolea
   return friendshipVerifyPasses(withMinor, ageSideOf(member).ready, friendshipInfo(w).get(id)?.verified === true,
     member.ageCheckFailed === true, member.ageCheckPassed === true);
 }
-}
 
 export function friendshipRosterVerified(w: World, roster: readonly MemberId[]): boolean {
   const withMinor = roster.some(id => isMinor(w, id));

@@ -270,7 +270,7 @@ describe.skipIf(!pgAvailable)("spec/teenIntroSwitch.md and spec/friendIntroAge.m
     expect((await birthdateJoin("friendship", p17, peerName, "2009-06-01")).status).toBe(200);
     expect((await webJoin(st, "friendship", pAdult, { age: 30, firstName: "Vic", interests: ["climbing", "board games"] })).res.status).toBe(200);
     const t16 = await memberOf(p16), t17 = await memberOf(p17), adult = await memberOf(pAdult);
-    await confirmAges("friends", t16, t17);
+    await confirmAges("friendship", t16, t17);
     expect((await sql`select birth_date from platform.people p join platform.phone_identities ph on ph.person_id = p.id where ph.e164 = ${p16}`)[0]).toEqual({ birth_date: 20100315 });
 
     for (const p of [p16, p17, pAdult]) {
@@ -324,7 +324,7 @@ describe.skipIf(!pgAvailable)("spec/teenIntroSwitch.md and spec/friendIntroAge.m
     st.clock.advance(HOUR);
     await rt.tick();
     expect((await stored())?.stage).toBe("probing");
-    expect(await deliveredProbes(), await probeStatus("friends", oppId)).toEqual([t16]);
+    expect(await deliveredProbes(), await probeStatus("friendship", oppId)).toEqual([t16]);
     expect(await reveals()).toEqual([]);
 
     if (blockPeer) {

@@ -1502,19 +1502,19 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     }
     const peerReady = async () => (await rt.relayParties([peer])).get(peer)?.teenReady;
     if (app === "ntwrk") {
-      await web.login("friends", peerPhone);
-      expect((await web.json("friends", "POST", "/api/join", {
-        firstName: "Blair", birthdate: peerBirthdate, consent: { sms: true, wording: APPS.friends.consent.text },
+      await web.login("friendship", peerPhone);
+      expect((await web.json("friendship", "POST", "/api/join", {
+        firstName: "Blair", birthdate: peerBirthdate, consent: { sms: true, wording: APPS.friendship.consent.text },
       })).status).toBe(200);
-      const linked = (await memberOf("friends", peerPhone))!.id;
+      const linked = (await memberOf("friendship", peerPhone))!.id;
       expect(await peerReady()).toBe(true);
-      const other = s.runtimeFor("friends")!;
+      const other = s.runtimeFor("friendship")!;
       expect((await other.relayParties([linked])).get(linked)?.teenReady).toBe(false);
-      await verify(linked, "age", "fail", "friends");
-      await verify(linked, "liveness", "pass", "friends");
+      await verify(linked, "age", "fail", "friendship");
+      await verify(linked, "liveness", "pass", "friendship");
       await verify(peer, "age", "pass");
       await sql`insert into network.facets(app_id,id,member_id,kind,value,tags,privacy_scope,provenance,source,status,valid_from)
-        values ('friends','pending-retry',${linked},'fact','pending',array['verify:age:pending'],'agent_private','vouched','staff','confirmed',${new Date(clock.now())})`;
+        values ('friendship','pending-retry',${linked},'fact','pending',array['verify:age:pending'],'agent_private','vouched','staff','confirmed',${new Date(clock.now())})`;
       const current = await rt.scoped(tx => loadSnapshot(tx, clock.now(), { app }));
       expect(current.members.find(member => member.id === peer)?.ageCheckFailed).toBe(true);
       expect(current.facets.some(facet => facet.tags.includes("verify:age:fail"))).toBe(false);
@@ -1546,8 +1546,8 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
         ? { status: "sent", attempts: 1, providerCalled: true }
         : { status: "suppressed_ineligible", attempts: 0, providerCalled: false });
     if (app === "ntwrk") {
-      const linked = (await memberOf("friends", peerPhone))!.id;
-      await verify(linked, "age", "pass", "friends");
+      const linked = (await memberOf("friendship", peerPhone))!.id;
+      await verify(linked, "age", "pass", "friendship");
       expect(await peerReady()).toBe(true);
       expect(await adapter.queue.statusOf(id)).toBe("suppressed_ineligible");
     }
@@ -1559,7 +1559,7 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     const { s, otp } = service(clock);
     const web = site(s, clock, otp);
     const first = newPhone(), next = newPhone();
-    const join = async (app: "ntwrk" | "friends", phone: string) => {
+    const join = async (app: "ntwrk" | "friendship", phone: string) => {
       web.forget(app);
       await web.login(app, phone);
       expect((await web.json(app, "POST", "/api/join", {
@@ -1567,36 +1567,36 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
       })).status).toBe(200);
       return (await memberOf(app, phone))!.id;
     };
-    const verify = async (app: "ntwrk" | "friends", id: string, result: "pass" | "fail") => {
+    const verify = async (app: "ntwrk" | "friendship", id: string, result: "pass" | "fail") => {
       const response = await staff(s, "saf-tok", "POST", `/apps/${app}/members/${id}/verify`, { check: "age", result, note: "current age review" });
       expect(await response.json()).toEqual({ ok: true });
     };
     expect(await s.accounts.invite(APPS.ntwrk, first)).toBeDefined();
     const peer = await join("ntwrk", first);
-    const former = await join("friends", first);
+    const former = await join("friendship", first);
     const personId = (await s.accounts.personFor(first))!.id;
     const owner = { e164: first, personId };
-    const ready = async (app: "ntwrk" | "friends", id: string) => (await s.runtimeFor(app)!.relayParties([id])).get(id)?.teenReady;
+    const ready = async (app: "ntwrk" | "friendship", id: string) => (await s.runtimeFor(app)!.relayParties([id])).get(id)?.teenReady;
     await verify("ntwrk", peer, "pass");
-    await verify("friends", former, "fail");
+    await verify("friendship", former, "fail");
     expect(await ready("ntwrk", peer)).toBe(false);
-    expect(await s.accounts.leave(APPS.friends, owner)).toBe(true);
+    expect(await s.accounts.leave(APPS.friendship, owner)).toBe(true);
     expect(await sql`select id from network.facets where member_id=${former}`).toEqual([]);
     expect(await ready("ntwrk", peer)).toBe(false);
     expect(await s.accounts.startNumberChange(APPS.ntwrk, owner, next, true, async () => true)).toEqual({ ok: true });
     expect(await s.accounts.confirmNumberChange(owner, async () => true)).toMatchObject({ ok: true, personId });
     const moved = { e164: next, personId };
     await verify("ntwrk", peer, "pass");
-    const replacement = await join("friends", next);
+    const replacement = await join("friendship", next);
     expect(replacement).not.toBe(former);
     expect(await ready("ntwrk", peer)).toBe(false);
-    await verify("friends", replacement, "pass");
+    await verify("friendship", replacement, "pass");
     expect(await ready("ntwrk", peer)).toBe(true);
-    expect(await s.accounts.leave(APPS.friends, moved)).toBe(true);
-    const current = await join("friends", next);
-    expect(await ready("friends", current)).toBe(false);
+    expect(await s.accounts.leave(APPS.friendship, moved)).toBe(true);
+    const current = await join("friendship", next);
+    expect(await ready("friendship", current)).toBe(false);
     expect(await ready("ntwrk", peer)).toBe(true);
-    await verify("friends", current, "fail");
+    await verify("friendship", current, "fail");
     let interrupted = false;
     s.onForget(ctx => {
       if (!interrupted && ctx.memberId === current) {

@@ -6,7 +6,6 @@ import { friendshipPack, hood, type FriendshipPlan } from "@thenetwork/engine/sr
 import { venueAllAges } from "@thenetwork/engine/src/packs/network/activities.ts";
 import { friendshipMetrics, friendshipOutboundLog, teenBreachesOf } from "../src/apps/friendship/metrics.ts";
 import { engineInputOf, friendshipPackMatcher, friendshipTeenMatcher, planToProposal, slotIndexOf, teenProposalOf } from "../src/apps/friendship/packMatcher.ts";
-import type { FriendshipPlan } from "@thenetwork/engine/src/packs/friendship/index.ts";
 import { FRIENDSHIP_START_DAY_KEY, SLOTS, generateFriendshipPersonas, isReal, type FriendshipPersona } from "../src/apps/friendship/persona.ts";
 import { TEEN_WORLD } from "../src/generator.ts";
 import { buildFriendshipSnapshot, cuesOf, emptyFriendshipState, slotTime, visibleRedFlag, weekTime, type FriendshipSnapshot } from "../src/apps/friendship/snapshot.ts";

@@ -543,7 +543,7 @@ test("a booked teen pair that asks to move the meeting to a day on which one of 
   expect(kept.w.net.teenItemCurrent("teen-move")).toBe(true);
 });
 
-test.each(["ntwrk", "friends"] as const)("only a current age pass admits an otherwise ready partner on %s", async app => {
+test.each(["ntwrk", "friendship"] as const)("only a current age pass admits an otherwise ready partner on %s", async app => {
   for (const outcome of ["missing", "pending", "fail", "pass", "linked failure", "untrusted pass"] as const) {
     const w = world(["t16", "t17"], { app }, app === "ntwrk" ? friendSeeker : climber);
     Object.assign(w.members.find(m => m.id === "t17")!, { teenReady: true, ageCheckPassed: outcome === "pass" || outcome === "linked failure", ageCheckFailed: outcome === "linked failure" });

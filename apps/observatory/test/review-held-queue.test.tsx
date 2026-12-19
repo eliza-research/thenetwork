@@ -31,14 +31,14 @@ test("pending queue and detail actions cover only judge-held items; the pipeline
     oppHeld: { opportunity: held, members: [], messages: [], events: [] },
   };
   const ageWrites: unknown[] = [];
-  const ageMember: ObsMember = { ...member("m4", "Devon Park"), sourceApp: "friends", minor: true, age: 16 };
+  const ageMember: ObsMember = { ...member("m4", "Devon Park"), sourceApp: "friendship", minor: true, age: 16 };
   const api = await serveHttp({
     hostname: "127.0.0.1", port: 0,
     fetch: async (req) => {
       const u = new URL(req.url);
       if (u.pathname === "/api/mode") return Response.json({ mode: "real" });
       if (u.pathname === "/api/staff/review/judged") return Response.json({ items: [] });
-      if (u.pathname === "/api/member/m4" && u.searchParams.get("app") === "friends") {
+      if (u.pathname === "/api/member/m4" && u.searchParams.get("app") === "friendship") {
         return Response.json({
           member: ageMember, facets: [], intents: [], presence: [], messages: [], opportunities: [], edges: [],
           ageCheck: ageWrites.length ? { result: "pass", version: "recorded" } : { result: "pending", version: "pending" },
@@ -144,13 +144,13 @@ test("pending queue and detail actions cover only judge-held items; the pipeline
     await wait(() => !!buttonText("Record pass"), "staff age check");
     await act(async () => { buttonText("Record pass")!.click(); });
     expect(ageWrites).toHaveLength(0);
-    expect(inspectorText()).toContain("Devon Park on friends");
+    expect(inspectorText()).toContain("Devon Park on friendship");
     await act(async () => { buttonText("Cancel")!.click(); });
     expect(ageWrites).toHaveLength(0);
     await act(async () => { buttonText("Record pass")!.click(); });
     await act(async () => { buttonText("Confirm result")!.click(); });
     await wait(() => inspectorText().includes("Passed"), "recorded age check");
-    expect(ageWrites).toEqual([{ app: "friends", body: {
+    expect(ageWrites).toEqual([{ app: "friendship", body: {
       check: "age", result: "pass", expectedAgeVersion: "pending", note: expect.any(String),
     } }]);
     expect(buttonText("Record pass")).toBeUndefined();

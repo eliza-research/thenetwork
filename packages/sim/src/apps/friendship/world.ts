@@ -5,7 +5,7 @@ import { groupAgeAllowed, rosterHasMinor, teenAgeCheckClear, teenPlaceAllowed, t
 import type { Crew } from "@thenetwork/engine/src/plans.ts";
 import type { InteractionRecord } from "@thenetwork/engine/src/types.ts";
 import { activityAllAges, activityById, venueAllAges } from "@thenetwork/engine/src/packs/network/activities.ts";
-import { SLOT_TIME, cityVenues, hood, hoodForCity, nycVenues } from "@thenetwork/engine/src/packs/friendship/index.ts";
+import { SLOT_TIME, cityVenues, friendshipPack, hood, hoodForCity, nycVenues } from "@thenetwork/engine/src/packs/friendship/index.ts";
 import { Rng, hash32 } from "@thenetwork/core";
 import { Coins, signature } from "../../coins.ts";
 import { ageSideOrUnknown, teenMinutesAllowed, teenShape, teenWindowAllowed } from "../../teen.ts";
@@ -224,6 +224,7 @@ function* friendshipWeeks(o: FriendshipRunOptions, world: FriendshipWorld, match
       const primedFor = (id: MemberId, options: number[]) => (state.checkIns.get(id) ?? []).some(s => options.includes(SLOTS.indexOf(s)));
       f.expected = oracle.expectedGood({ ...pr, week }, id => ({ prevEnjoy: prevEnjoy(id), crew, fatigue: 0, primed: primedFor(id, pr.options) }), (a, b) => world.bond.get(pk(a, b)) ?? 0);
       const ask = (id: MemberId, options: number[]) => {
+        if (stopped(state.now)) return null;
         if (cap) {
           if ((cap.m.get(id) ?? 0) >= cap.n) { f.capDrops++; return null; }
           cap.m.set(id, (cap.m.get(id) ?? 0) + 1);
@@ -250,10 +251,12 @@ function* friendshipWeeks(o: FriendshipRunOptions, world: FriendshipWorld, match
         invited = crew.members;
       }
 
-      // Probing. Pairs: first, then the second with the first's picks. Groups: in parallel, then alternates.
       const picks = new Map<MemberId, number[]>();
       const partner = invited.length === 2 && (pr.kind === "partner" || (pr.quorum === 2 && pr.kind !== "crew_session"));
-      if (partner) {
+      const policy = friendshipPack.consent.byKind.intro ?? friendshipPack.consent.default;
+      const independent = pr.generator === "activity_partner" && invited.every(id => pr.roles?.[id] === "peer")
+        && (policy.kind === "double_opt_in" || (policy.kind === "probe_first" && policy.order === "parallel"));
+      if (partner && !independent) {
         const a1 = ask(invited[0]!, pr.options);
         if (a1?.yes) { const a2 = ask(invited[1]!, a1.picks); if (a2?.yes) { picks.set(invited[0]!, a1.picks); picks.set(invited[1]!, a2.picks); } }
       } else {
@@ -295,7 +298,7 @@ function* friendshipWeeks(o: FriendshipRunOptions, world: FriendshipWorld, match
       function bookTable(g: FlowRecord, going: MemberId[], slot: number) {
         const tkey = g.key;
         const day = slotDay(week, slot), at = slotTime(week, slot, tz);
-        if (heldAt(going, at)) { g.stage = "dropped_policy"; return; }
+        if (stopped(at)) { g.stage = "dropped_policy"; return; }
         g.going = going;
         const reveal = coins.key(`reveal:w${week}:${pr.activity}:${signature(going)}`, tkey);
         // 3. reveal: names exchanged (contact), bots show themselves in the thread

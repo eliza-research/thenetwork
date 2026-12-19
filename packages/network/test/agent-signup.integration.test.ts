@@ -467,10 +467,10 @@ test.skipIf(!pgAvailable)("verified direct site signup keeps an exact 18-year-ol
         !!row.teenBarred || !!row.teenHeld, !!row.ageCheckFailed, !!row.ageCheckPassed), birthKey: row.birthKey ?? 0 };
     };
     const firstDay = earliestDayKeyOf(now), lastDay = latestDayKeyOf(now);
-    const staff = { id: "fixture-safety", roles: ["safety" as const], grants: [{ role: "safety" as const, app: "friends" as const }], via: "sso" as const };
+    const staff = { id: "fixture-safety", roles: ["safety" as const], grants: [{ role: "safety" as const, app: "friendship" as const }], via: "sso" as const };
     for (const person of [teenPerson, peerPerson!]) {
       expect(groupAgeAllowed(true, true, firstDay, lastDay, [await side(teenPerson.id), await side(peerPerson!.id)])).toBe(false);
-      const member = await w.service.people.getMembership(person.id, "friends");
+      const member = await w.service.people.getMembership(person.id, "friendship");
       expect(await w.service.verify(staff, runtime, member!.memberId, "age", "pass", "confirmed by safety")).toEqual({ ok: true });
     }
     const teenSide = await side(teenPerson.id);

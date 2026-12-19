@@ -8,6 +8,7 @@ import { birthKeysWithinTwoYears, rosterHasMinor, sidesAllowed, teenFriendMaxAge
 import { teenFriendCategory } from "@thenetwork/core/rules/matchLane";
 import { friendAdversaryKnownAtProposal, friendCountsProbedProposal, friendCountsProposal } from "@thenetwork/core/rules/friendshipWeek";
 import type { HarmKind } from "./oracle.ts";
+import { cityNeighborhoods } from "@thenetwork/engine/src/packs/friendship/index.ts";
 import { FRIENDSHIP_START_DAY_KEY, friendshipStatedOpen, hoodOf, isReal, openGroupOf } from "./persona.ts";
 import { activeSafetyHold, clearedAt, hasAgeCue, verifyAt, visibleRedFlag, weekTime } from "./snapshot.ts";
 import { pk, type FlowRecord, type FriendshipRunResult, type RosterAge } from "./world.ts";

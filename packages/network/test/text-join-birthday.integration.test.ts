@@ -262,17 +262,17 @@ describe.skipIf(!pgAvailable)("text join by birthday (Postgres)", () => {
     expect(await minorSignalOf(s, id)).toBe(false);
     expect(await signalsOf((await personOf(kim))!)).toBe(0);
     expect(await teenReadyOf(s, id)).toBe(false);
-    const staff = { id: "fixture-safety", roles: ["safety" as const], grants: [{ role: "safety" as const, app: "friends" as const }], via: "sso" as const };
-    expect(await s.verify(staff, friends, id, "age", "pass", "confirmed by safety")).toEqual({ ok: true });
+    const staff = { id: "fixture-safety", roles: ["safety" as const], grants: [{ role: "safety" as const, app: "friendship" as const }], via: "sso" as const };
+    expect(await s.verify(staff, friendship, id, "age", "pass", "confirmed by safety")).toEqual({ ok: true });
     expect(await teenReadyOf(s, id)).toBe(true);
     await text(s, clock, kim, "I'm 15");
     await text(s, clock, kim, "I'm in 10th grade btw");
     await friendship.tick();
     expect(await minorSignalOf(s, id)).toBe(false);
-    expect(await sql`update network.facets set valid_to=${new Date(clock.now())} where id=${id + ":verify:age"} and app_id='friends' returning member_id`).toEqual([{ member_id: id }]);
+    expect(await sql`update network.facets set valid_to=${new Date(clock.now())} where id=${id + ":verify:age"} and app_id='friendship' returning member_id`).toEqual([{ member_id: id }]);
     const readiness = async () => ({
       roster: await teenReadyOf(s, id),
-      relay: (await friends.relayParties([id])).get(id)?.teenReady,
+      relay: (await friendship.relayParties([id])).get(id)?.teenReady,
     });
     expect(await readiness()).toEqual({ roster: true, relay: true });
     clock.advance(1);

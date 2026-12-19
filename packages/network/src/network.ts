@@ -8183,7 +8183,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const now = this.now();
     const facets = this.snapshotRows().facets;
     return seats.every(({ id, side }) => {
-      const tags = facets.filter(facet => facet.memberId === id && (facet.validFrom ?? -Infinity) <= now && now <= (facet.validTo ?? Infinity))
+      const tags = (facets.get(id) ?? []).filter(facet => (facet.validFrom ?? -Infinity) <= now && now <= (facet.validTo ?? Infinity))
         .flatMap(facet => facet.tags);
       const ageFailed = this.record(id)?.ageCheckFailed === true || tags.includes("verify:age:fail");
       return friendshipVerifyPasses(withMinor, side.ready, friendshipKit.friendshipStaffVerified(tags), ageFailed, this.record(id)?.ageCheckPassed === true);

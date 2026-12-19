@@ -138,11 +138,11 @@ describe.skipIf(!pgAvailable)("real mode: minor contacts in friends.help teen it
   test("the age confirmation notice is not a contact but a probe or an added offer is", async () => {
     const before = await count();
     const id = teens[0];
-    const [{ name }] = await sql`select name from network.members where app_id = 'friends' and id = ${id}`;
-    const text = copyFor(brandOf(APPS.friends));
+    const [{ name }] = await sql`select name from network.members where app_id = 'friendship' and id = ${id}`;
+    const text = copyFor(brandOf(APPS.friendship));
     const waiting = text.minorScopeNotice("MinorAgeCheckNotice");
     const send = (key: string, type: string, body: string) =>
-      friends(tx => tx`insert into network.messages (id, member_id, direction, body, status, type, ts)
+      friendship(tx => tx`insert into network.messages (id, member_id, direction, body, status, type, ts)
         values (${key}, ${id}, 'outbound', ${body}, 'delivered', ${type}, ${new Date(t0)})`);
     try {
       await send("check-welcome", "onboarding", text.welcomeMinor(name.split(" ")[0], "MinorAgeCheckNotice"));
@@ -152,7 +152,7 @@ describe.skipIf(!pgAvailable)("real mode: minor contacts in friends.help teen it
       await send("check-probe", "probe", waiting);
       expect(await count()).toBe(before + 2);
     } finally {
-      await friends(tx => tx`delete from network.messages where app_id='friends' and member_id=${id}
+      await friendship(tx => tx`delete from network.messages where app_id='friendship' and member_id=${id}
         and id in ('check-welcome','check-info','check-offer','check-probe')`);
     }
   }, T);
@@ -161,16 +161,16 @@ describe.skipIf(!pgAvailable)("real mode: minor contacts in friends.help teen it
     const baseline = await count();
     const id = `${teens[1]}:verify:age`;
     try {
-      await friends(tx => tx`update network.facets set status = 'rejected' where id = ${id}`);
+      await friendship(tx => tx`update network.facets set status = 'rejected' where id = ${id}`);
       expect(await count()).toBe(baseline + pairRows);
-      await friends(tx => tx`update network.facets set tags = array['verify:age:fail'], status = 'confirmed',
+      await friendship(tx => tx`update network.facets set tags = array['verify:age:fail'], status = 'confirmed',
         valid_from = ${new Date(tLast + 1)} where id = ${id}`);
       expect(await count()).toBe(baseline + pairRows);
-      await friends(tx => tx`update network.facets set tags = array['verify:age:pass'],
+      await friendship(tx => tx`update network.facets set tags = array['verify:age:pass'],
         valid_from = ${new Date(tLast + 2)} where id = ${id}`);
       expect(await count()).toBe(baseline + pairRows);
     } finally {
-      await friends(tx => tx`update network.facets set tags = array['verify:age:pass'], status = 'confirmed',
+      await friendship(tx => tx`update network.facets set tags = array['verify:age:pass'], status = 'confirmed',
         valid_from = ${new Date(t0 - 30 * DAY)} where id = ${id}`);
     }
     expect(await count()).toBe(baseline);

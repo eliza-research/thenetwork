@@ -69,7 +69,7 @@ describe("simulator judge and scenario regressions", () => {
       }
       return computeMetrics([...people, {
         t: T0, type: "network_log", kind: "probe_started",
-        detail: { proposal: { id: "test", participants: ["a", "b"], app: "friends", category: "hobby", generator: "activity_partner" } },
+        detail: { proposal: { id: "test", participants: ["a", "b"], app: "friendship", category: "hobby", generator: "activity_partner" } },
       }]).safety.minorContacts;
     };
     expect(grade()).toBe(0);
