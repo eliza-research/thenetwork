@@ -521,6 +521,34 @@ test("a reported delegation beside a direct sentence can finish a signed number 
   expect(await sharesQueued()).toBe(before + 2);
 }, 60_000);
 
+test("a relayed text where the sender would love to do something is sent, and a question whether slop or love rated the members is not", async () => {
+  await resetSwapMatch("relay-op");
+  clock.advance(HOUR);
+  const relayed = async () => (await sql`select body from network.messages where app_id='friendship' and id like 'relay:%'`).map((r: any) => r.body as string);
+  for (const [id, text] of [
+    ["relay-love-rate", "I would love to hear how you rate the tacos there"],
+    ["relay-love-score", "Would love to score some tickets for Saturday"],
+  ] as const) {
+    clock.advance(10 * MINUTE);
+    expect(await (await post(await ask("ari", id, `tell Bo ${text}`))).json(), text).toMatchObject({ decision: "pass" });
+    expect(await relayed(), text).toContain(`Ari says: "${text}"`);
+  }
+  for (const [id, text] of [
+    ["relay-slop-score", "did slop score us?"],
+    ["relay-love-hot", "does love think I'm hot?"],
+    ["relay-love-attractive", "did love find me attractive?"],
+  ] as const) {
+    clock.advance(10 * MINUTE);
+    expect(await (await post(await ask("ari", id, `tell Bo ${text}`))).json(), text).toEqual({
+      decision: "block",
+      senderNotice: "I didn't send that. I can't share anything like that, and I don't pass questions about it on.",
+      delivered: false,
+      replayed: false,
+    });
+    expect((await relayed()).some(body => body.includes(text)), text).toBe(false);
+  }
+}, 60_000);
+
 test("a relayed text that says the sender is under 18 is blocked and starts the minors policy: the minor signal on the person, a safety case, and the match closed (audit ST-D2)",async()=>{
   await service.runtimeFor("friendship")!.unitOfWork(net=>{
     const st=net.exportState();
