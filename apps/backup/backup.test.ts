@@ -88,7 +88,29 @@ describe("backup encryption and the bucket check", () => {
     const savedHostaddr = process.env.PGHOSTADDR;
     const savedService = process.env.PGSERVICE;
     try {
-      for (const suffix of ["?hostaddr=203.0.113.9", "?service=prod", "?host=decoy.example.com,source.example.com"]) {
+      for (const suffix of [
+        "?hostaddr=203.0.113.9",
+        "?service=prod",
+        "?host=decoy.example.com,source.example.com",
+        "?host=source.example.com",
+        "?port=5433",
+        "?host=decoy.example.com&host=source.example.com",
+        "?port=5432&port=5433",
+        "?user=other",
+        "?password=other",
+        "?dbname=otherdb",
+        "?options=-csearch_path%3Devil",
+        "?passfile=/tmp/pgpass",
+        "?servicefile=/tmp/svc",
+        "?sslrootcert=/etc/ssl/ca.pem",
+        "?application_name=x",
+        "?connect_timeout=5",
+        "?target_session_attrs=read-write",
+        "?foo=bar",
+        "?SSLMODE=require",
+        "?sslmode=require&sslmode=disable",
+        "?sslmode=require&user=other",
+      ]) {
         await expect(restore({
           serverUrl: `postgres://u:p@decoy.example.com:5432/postgres${suffix}`,
           db: "restore_drill_endpoint",
@@ -96,6 +118,22 @@ describe("backup encryption and the bucket check", () => {
           roles: true,
         })).rejects.toThrow(/refusing restore/);
       }
+      for (const serverUrl of [
+        "postgres://u:p@decoy.example.com,source.example.com:5432/postgres",
+        "postgres://u:p@decoy.example.com:5432,source.example.com:5432/postgres",
+        "postgres://u:p@decoy.example.com%2Csource.example.com:5432/postgres",
+        "postgres://u:p@/postgres",
+        "postgres:///postgres?host=/var/run/postgresql",
+      ]) {
+        await expect(restore({ serverUrl, db: "restore_drill_endpoint", dir: d, roles: true })).rejects.toThrow(/refusing restore/);
+      }
+      const sslmodeError = await restore({
+        serverUrl: "postgres://u:p@decoy.example.com:5432/postgres?sslmode=require",
+        db: "restore_drill_endpoint",
+        dir: join(d, "missing"),
+        roles: true,
+      }).catch((e: unknown) => e as Error);
+      expect(sslmodeError.message).not.toMatch(/refusing restore/);
       process.env.PGHOSTADDR = "203.0.113.9";
       await expect(restore({
         serverUrl: "postgres://u:p@decoy.example.com:5432/postgres",
