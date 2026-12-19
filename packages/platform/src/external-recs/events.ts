@@ -179,21 +179,22 @@ function cityMatchesLocality(locality: string, city: City): boolean {
   return terms.has(lower);
 }
 
-// A structured JSON-LD locality (location.address.addressLocality) is a
-// whole locality name like a Meetup venue city: an event whose locality is
-// another city does not become local by appearing on the public city page.
-// Listings without a structured locality keep the city page's word for it,
-// and borough/zone localities count through the alias/zone terms. The
-// string-address form schema.org also allows ("Oakland, CA", optionally
-// with a street segment before it and a ZIP or country after the state)
-// names its locality just as explicitly, so it is checked the same way;
-// a string with no "City, ST" segment names no locality and keeps the
-// city page's word. A present addressLocality that is not a string is
-// malformed structured data and fails closed.
+const QUEENS_POSTAL_LOCALITIES = new Set([
+  "flushing", "jamaica", "long island city", "astoria", "forest hills", "jackson heights", "elmhurst",
+  "corona", "woodside", "sunnyside", "ridgewood", "bayside", "fresh meadows", "rego park", "kew gardens",
+  "richmond hill", "ozone park", "howard beach", "far rockaway", "rockaway park", "whitestone",
+  "college point", "maspeth", "middle village", "glendale", "east elmhurst", "south ozone park",
+  "jamaica estates", "hollis", "queens village", "saint albans", "st. albans", "springfield gardens",
+  "rosedale", "cambria heights", "laurelton", "little neck", "douglaston", "oakland gardens", "bellerose",
+  "floral park", "glen oaks", "woodhaven", "south richmond hill", "arverne", "breezy point",
+]);
+
 function localityMatchesCity(locality: string, region: string, city: City): boolean {
   const specState = /^([a-z]{2})--/.exec(getCity(city)?.externalSlugs?.eventbrite ?? "")?.[1];
   if (/^[a-z]{2}$/.test(region) && specState && region !== specState) return false;
-  if (city === "nyc" && locality.toLowerCase().replace(/\s+/g, " ") === "the bronx") return true;
+  const lower = locality.toLowerCase().replace(/\s+/g, " ");
+  if (city === "nyc" && (lower === "the bronx" || ((region === "ny" || region === "new york") && QUEENS_POSTAL_LOCALITIES.has(lower)))) return true;
+  if (getCity(city)?.neighborhoods.some(n => n.aliases.some(a => a.toLowerCase() === lower))) return true;
   return cityMatchesLocality(locality, city);
 }
 
