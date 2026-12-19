@@ -114,6 +114,9 @@ export class MemoryTrajectoryKeyRing implements TrajectoryKeyRing {
     const personId = subject.personId ? normalizePersonId(subject.personId) : "";
     if (!personId) {
       const dayKey = subject.dayKey.trim();
+      // An empty day key would mint a "sys:" reference resolveDek refuses, leaving the
+      // payload encrypted under a key nobody can resolve again. Fail closed instead.
+      if (!dayKey) return "redacted";
       const dekRef = `${SYS_KEY_PREFIX}${dayKey}`;
       return { dekRef, key: deriveSystemDayKey(this.kek, dayKey) };
     }
@@ -208,6 +211,9 @@ export class PgTrajectoryKeyRing implements TrajectoryKeyRing {
     const personId = subject.personId ? normalizePersonId(subject.personId) : "";
     if (!personId) {
       const dayKey = subject.dayKey.trim();
+      // An empty day key would mint a "sys:" reference resolveDek refuses, leaving the
+      // payload encrypted under a key nobody can resolve again. Fail closed instead.
+      if (!dayKey) return "redacted";
       const dekRef = `${SYS_KEY_PREFIX}${dayKey}`;
       return { dekRef, key: deriveSystemDayKey(this.kek, dayKey) };
     }
