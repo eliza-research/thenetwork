@@ -98,7 +98,8 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
       const by = p.reviewer ? ` by ${p.reviewer}` : "";
       if (p.decision === "reroll") { text = `Re-rolled${by}: ${p.out ? name(p.out) : "nobody"} out, ${p.in ? name(p.in) : "no alternate (back to the engine)"}`; keep("out", "in", "next"); }
       else if (p.decision === "reject") { text = `Rejected in review${by}${p.reason ? ` (${human(p.reason)})` : ""}`; severity = "warn"; }
-      else { text = `Approved${Array.isArray(p.edited) && p.edited.length ? " with edits" : ""}${by}`; severity = "good"; }
+      else if (p.decision === "approve") { text = `Approved${Array.isArray(p.edited) && p.edited.length ? " with edits" : ""}${by}`; severity = "good"; }
+      else { text = `Review decision: ${human(p.decision)}${by}`; }
       keep("decision", "reason", "reviewer", "secondsSpent");
       if (Array.isArray(p.edited)) detail.edited = p.edited.join(",");
       break;
