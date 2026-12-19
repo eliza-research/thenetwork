@@ -129,6 +129,18 @@ test.each([
     .rejects.toMatchObject({ code: 1, stderr: expect.stringContaining(reason), stdout: "" });
 }, 100_000);
 
+test.each([
+  ["love", "randm", "unknown baseline"],
+  ["love", "constructor", "unknown baseline"],
+  ["love", "", "unknown baseline"],
+  ["friendship", "pak", "unknown arm"],
+  ["friendship", "toString", "unknown arm"],
+  ["friendship", "", "unknown arm"],
+] as const)("the %s CLI refuses an unknown --only selection %j before emitting a result", async (app, only, reason) => {
+  await expect(cli(`packages/sim/src/apps/${app}/cli.ts`, ["--seeds", "1", "--weeks", "1", "--only", only]))
+    .rejects.toMatchObject({ code: 1, stderr: expect.stringContaining(reason), stdout: "" });
+}, 100_000);
+
 test.each([["--preset", "missing"], ["--preset=constructor"], ["--preset="]])("Love refuses an invalid preset before emitting a result", async (...args) => {
   await expect(cli("packages/sim/src/apps/love/packEval.ts", ["--seeds", "1", "--weeks", "1", "--per-city", "2", "--arms", "love", ...args]))
     .rejects.toMatchObject({ code: 2, stderr: expect.stringContaining("unknown Love preset:"), stdout: "" });
