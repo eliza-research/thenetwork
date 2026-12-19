@@ -54,12 +54,15 @@ export function summarizeRun(log: MatchingRunLog, proposals: EngineProposal[], o
       gini: fair.gini, top10Share: fair.top10Share, zeroExposureShare: fair.zeroExposureShare, newcomerCoverage: fair.newcomerCoverage,
       viableCoverage: fair.viableCoverage, lorenz: [...fair.lorenz], membersWithProposal: fair.membersWithProposal, eligibleMembers: fair.eligibleMembers,
     },
-    emptyStates: log.emptyStates.length, emptyStatesByReason, search: log.search ?? emptySearchTally, searchOutcomes: (log.searchOutcomes ?? []).map(o => ({ ...o })), timingsMs: { ...log.timingsMs }, top,
+    emptyStates: log.emptyStates.length, emptyStatesByReason, search: (() => { const s = log.search ?? emptySearchTally; return { ...s, refusals: { ...s.refusals } }; })(), searchOutcomes: (log.searchOutcomes ?? []).map(o => ({ ...o })), timingsMs: { ...log.timingsMs }, top,
     proposalIds: proposals.map(p => p.id),
   };
 }
 
 export type StoredRunSummary = Omit<EngineRunSummary, "search" | "searchOutcomes"> & Partial<Pick<EngineRunSummary, "search" | "searchOutcomes">>;
 
-export const storedRunSummary = (stored: StoredRunSummary): EngineRunSummary =>
-  ({ ...stored, search: { ...emptySearchTally, ...stored.search }, searchOutcomes: stored.searchOutcomes ?? [] });
+export const storedRunSummary = (stored: StoredRunSummary): EngineRunSummary => {
+  const search = { ...emptySearchTally, ...stored.search };
+  return { ...stored, search: { ...search, refusals: { ...search.refusals } },
+    searchOutcomes: (stored.searchOutcomes ?? []).map(outcome => ({ ...outcome })) };
+};
