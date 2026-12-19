@@ -84,6 +84,8 @@ export function StepSignInView({
   const errorId = useId();
   const loading = signInBusy(signIn);
   const error = signInErrorText(signIn.error, retryMinutes);
+  const shownLead = lead.trim();
+  const shownNote = typeof note === "string" ? note.trim() || undefined : note;
   const cloudButton = signInShowsCloudButton(signIn);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -118,7 +120,7 @@ export function StepSignInView({
   return (
     <div data-sign-in={signIn.stage} {...props}>
       <StepFrame title={title} loading={loading}>
-        <p className="text-foreground">{lead}</p>
+        {shownLead ? <p className="text-foreground">{shownLead}</p> : null}
         <form noValidate onSubmit={submit} aria-busy={loading || undefined} className="flex flex-col gap-4">
           {signInShowsNumberForm(signIn) ? (
             <Field label="Mobile number">
@@ -133,7 +135,7 @@ export function StepSignInView({
             {cloudButton ? (loading ? "Opening…" : "Continue with your phone") : loading ? "Sending…" : "Text me a code"}
           </Button>
         </form>
-        {note ? <p className="text-sm text-muted-foreground">{note}</p> : null}
+        {shownNote ? <p className="text-sm text-muted-foreground">{shownNote}</p> : null}
       </StepFrame>
     </div>
   );
