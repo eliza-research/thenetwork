@@ -693,9 +693,7 @@ export class ExternalFallbackOrchestrator {
     const limit = Math.max(1, Math.min(5, input.limit ?? 3, remaining));
     const offset = Math.max(0, input.offset ?? 0);
 
-    const session = await this.loadSession(tx, input.appId, input.memberId);
-    const hidden = await this.memberHiddenRecIds(tx, input.appId, input.memberId, now, undefined);
-    const exclusions = hidden.size + (session?.shownIds.size ?? 0);
+    const { session, excluded } = await this.excludedRecIds(tx, input, now);
     const res = await this.provider.query({
       appId: input.appId,
       city: input.city,
@@ -704,7 +702,7 @@ export class ExternalFallbackOrchestrator {
       memberAge: input.memberAge,
       candidateTags: input.candidateTags,
       ...(input.category ? { category: input.category } : {}),
-      limit: Math.min(60, limit + offset + 3 + exclusions),
+      limit: Math.min(60, limit + offset + 3 + excluded.size),
       ...(input.memberName ? { memberName: input.memberName } : {}),
       ...(input.memberPhone ? { memberPhone: input.memberPhone } : {}),
       ...(input.memberEmail ? { memberEmail: input.memberEmail } : {}),
@@ -721,8 +719,7 @@ export class ExternalFallbackOrchestrator {
     }
 
     const baseFiltered = res.items.filter(item => {
-      if (hidden.has(item.id)) return false;
-      if (!input.replay && session && offset > 0 && session.shownIds.has(item.id)) return false;
+      if (excluded.has(item.id)) return false;
       if (input.maxBudgetCents !== undefined && item.priceCents !== undefined && item.priceCents !== null && item.priceCents > input.maxBudgetCents) return false;
       if (isMinor && (item.audienceCeiling !== "AudienceAllAges" || !item.vettedAllAges)) return false;
       return externalRecAllowedForAge(item.kind, item.audienceCeiling, item.vettedAllAges, input.memberAge)
@@ -792,9 +789,7 @@ export class ExternalFallbackOrchestrator {
     if (!externalRecAllowedInApp(input.appId, kind)) return 0;
     if (isMinor && !externalRecAllowedForAge(kind, "AudienceAllAges", true, input.memberAge)) return 0;
     const now = this.clock.now();
-    const session = await this.loadSession(tx, input.appId, input.memberId);
-    const hidden = await this.memberHiddenRecIds(tx, input.appId, input.memberId, now, undefined);
-    const exclusions = hidden.size + (session?.shownIds.size ?? 0);
+    const { excluded } = await this.excludedRecIds(tx, input, now);
     const res = await this.provider.query({
       appId: input.appId,
       city: input.city,
@@ -803,7 +798,7 @@ export class ExternalFallbackOrchestrator {
       memberAge: input.memberAge,
       candidateTags: input.candidateTags,
       ...(input.category ? { category: input.category } : {}),
-      limit: Math.min(60, Math.max(1, input.limit ?? 3) + exclusions),
+      limit: Math.min(60, Math.max(1, input.limit ?? 3) + excluded.size),
       ...(input.memberName ? { memberName: input.memberName } : {}),
       ...(input.memberPhone ? { memberPhone: input.memberPhone } : {}),
       ...(input.memberEmail ? { memberEmail: input.memberEmail } : {}),
@@ -817,7 +812,7 @@ export class ExternalFallbackOrchestrator {
     const wanted = new Set(input.candidateTags.map((t) => t.trim().toLowerCase()).filter(Boolean));
     let best = 0;
     for (const item of res.items) {
-      if (hidden.has(item.id) || session?.shownIds.has(item.id)) continue;
+      if (excluded.has(item.id)) continue;
       let score = 600;
       let tagHits = 0;
       for (const t of item.tags) {
@@ -831,6 +826,22 @@ export class ExternalFallbackOrchestrator {
       if (score > best) best = score;
     }
     return Math.min(950, best);
+  }
+
+  private async excludedRecIds(
+    tx: SQL | null,
+    input: Pick<ExternalFallbackFetchInput, "appId" | "memberId" | "replay" | "replayReceivedAt" | "offset">,
+    now: number,
+  ): Promise<{ session: MemberFallbackSession | undefined; excluded: Set<string> }> {
+    const session = await this.loadSession(tx, input.appId, input.memberId);
+    const excludeShownBeforeMs = input.replay
+      ? Math.min(now, input.replayReceivedAt ?? now) - 1
+      : undefined;
+    const excluded = await this.memberHiddenRecIds(tx, input.appId, input.memberId, now, excludeShownBeforeMs);
+    if (!input.replay && session && (input.offset ?? 0) > 0) {
+      for (const id of session.shownIds) excluded.add(id);
+    }
+    return { session, excluded };
   }
 
   private async memberHiddenRecIds(
