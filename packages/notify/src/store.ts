@@ -101,7 +101,7 @@ export class MemoryNotifyStore implements NotifyStore {
 
   async unseen(personId: string, now: number) {
     return [...this.items.values()]
-      .filter(i => i.personId === personId && i.seenAt === undefined && !(i.expiresAt !== undefined && i.expiresAt <= now))
+      .filter(i => i.personId === personId && i.createdAt <= now && i.seenAt === undefined && !(i.expiresAt !== undefined && i.expiresAt <= now))
       .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id, undefined, { numeric: true }))
       .map(i => ({ ...i }));
   }
@@ -109,7 +109,7 @@ export class MemoryNotifyStore implements NotifyStore {
   async peopleWithPending(now: number) {
     const people = new Set<string>();
     for (const i of this.items.values())
-      if (i.seenAt === undefined && i.notifiedAt === undefined && !(i.expiresAt !== undefined && i.expiresAt <= now)) people.add(i.personId);
+      if (i.createdAt <= now && i.seenAt === undefined && i.notifiedAt === undefined && !(i.expiresAt !== undefined && i.expiresAt <= now)) people.add(i.personId);
     return [...people].sort();
   }
 
