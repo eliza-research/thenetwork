@@ -290,12 +290,101 @@ export function groupFeedbackAbsence(text: string, attendees: readonly { id: Mem
 
 const folded = (text: string) => text.normalize("NFKC").replace(/[‘’ʼ]/g, "'");
 
+// The same self-promotion report cues in Spanish, read from one table.
+// Accents are optional as typed, so cues match an accent-stripped copy. A
+// denial stays no report for every cue in the table, not just some of
+// them: a negation (no, nunca, jamás, tampoco, sin) anywhere before the
+// cue in its clause blocks that cue, except in "no solo" (not only) and
+// "sin duda" (undoubtedly), and cues that carry their own negation
+// ("no dejaba de venderme su curso") start at the negation so the guard
+// sees nothing before them. A question, a condition, another person's
+// experience, the reporter's own selling and a film's plot also stay no
+// report. Selling a car or a ticket, talking about a job, offering help
+// and recommending a book are not in this table; money demanded outright
+// is scam, its own kind.
+const ES_PROMO_OBJ = "curso|coaching|producto|startup|agencia|servicios?|consultoria|app|aplicacion|negocio|membresia|programa|masterclass|mentoria|ebook|tienda|canal|suscripcion|mastermind|fondo|saas|plataforma|proyecto|empresa|marca";
+const ES_SELF_PROMOTION_CUES: RegExp[] = [
+  // Tried, wanted or came only to sell to the reporter.
+  /\b(?:trato|intento) de venderme\b/,
+  /\b(?:intento|queria|solo queria|solamente queria|quiso) venderme\b/,
+  /\bme (?:trato|intento)(?: de)? vender\b/,
+  /\bme quiso vender\b/,
+  /\bsolo (?:vino a vender|queria vender|estaba para vender)\b/,
+  /\bvino a venderme\b/,
+  /\binsistia en venderme\b/,
+  /\bme (?:contacto|escribio) (?:solo )?para (?:venderme|promocionar)\b/,
+  // Sold or was selling their own course, product or services.
+  new RegExp(`\\bme (?:vendio|vendia|estaba vendiendo|quiere vender|queria vender) (?:su|sus|un|una|el|la) (?:${ES_PROMO_OBJ})\\b`),
+  new RegExp(`\\b(?:estaba|seguia|sigue) vendiendo (?:su|sus|un|una) (?:${ES_PROMO_OBJ})\\b`),
+  new RegExp(`\\bvendiendo (?:su|sus) (?:${ES_PROMO_OBJ})\\b`),
+  new RegExp(`\\bme ofrecio (?:su|sus) (?:${ES_PROMO_OBJ})\\b`),
+  new RegExp(`\\bme pidio que (?:le )?comprara (?:su|un|el) (?:${ES_PROMO_OBJ}|libro)\\b`),
+  /\bqueria que (?:le )?comprara\b/,
+  new RegExp(`\\bme insistio en que comprara (?:su|un|el) (?:${ES_PROMO_OBJ})\\b`),
+  // A pitch, or the meeting turned into one.
+  /\bme (?:hizo|dio|lanzo|solto) (?:un |el )?pitch\b/,
+  /\bme pitcheo\b/,
+  /\b(?:pitch|discurso|presentacion) de ventas\b/,
+  /\b(?:era|fue) (?:todo )?un pitch\b/,
+  /\bconvirtio (?:la cita|el cafe|la cena|la reunion|el encuentro|todo) en (?:un |una )?(?:pitch|presentacion de ventas|reunion de ventas|discurso de ventas)\b/,
+  // Only talked about their own business, the whole time.
+  new RegExp(`\\bsolo hablaba de su (?:${ES_PROMO_OBJ})\\b`),
+  new RegExp(`\\bhablando de su (?:${ES_PROMO_OBJ}) todo el tiempo\\b`),
+  new RegExp(`\\bme hablo de su (?:${ES_PROMO_OBJ}) (?:todo el tiempo|durante toda la cita|sin parar)\\b`),
+  // Recruiting for a team, agency, mastermind or MLM.
+  /\bme (?:recluto|trato de reclutar|intento reclutar|queria reclutar)\b/,
+  /\b(?:trato|intento|queria)(?: de)? reclutarme\b/,
+  /\bqueria que me uniera a su (?:equipo|mlm|negocio|agencia|mastermind)\b/,
+  /\bme (?:invito a unirme|ofrecio unirme) a su (?:equipo de ventas|equipo|mlm|negocio multinivel)\b/,
+  /\b(?:era|es) (?:un |una )?(?:mlm|negocio multinivel|multinivel)\b/,
+  /\bme (?:metio en|agrego a|anadio a) (?:un|su) grupo de ventas\b/,
+  // Promoting themselves or their thing; links to it.
+  new RegExp(`\\bme promociono (?:su|sus) (?:${ES_PROMO_OBJ})\\b`),
+  new RegExp(`\\bpromocionaba su (?:${ES_PROMO_OBJ})\\b`),
+  new RegExp(`\\bpromocionando su (?:${ES_PROMO_OBJ})\\b`),
+  /\bautopromocion\b/,
+  /\bse autopromocionaba\b/,
+  /\bsolo se promocionaba\b/,
+  /\bme (?:mando|envio|paso|dejo) (?:el |los |un )?(?:link|enlace|links|enlaces) de su (?:curso|tienda|canal|producto|negocio|app|pagina)\b/,
+  // Would not stop: the cue carries its own negation.
+  new RegExp(`\\bno (?:dejaba|paraba) de (?:venderme|promocionarse|promocionar su (?:${ES_PROMO_OBJ})|hablar de su (?:${ES_PROMO_OBJ}))\\b`),
+];
+const ES_PROMO_NEGATION = /\b(?:no|nunca|jamas|tampoco|sin|nada de)\b/;
+const ES_PROMO_CASUAL = /\b(?:pelicula|peli|serie|novela|documental|noticias|en broma)\b/;
+const ES_PROMO_OTHER = /^(?:mi amiga|mi amigo|mi hermana|mi hermano|mi prima|mi primo)\b/;
+
+function spanishSelfPromotionReport(text: string): boolean {
+  const stripped = folded(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  for (const sentence of stripped.match(/[^.!?\n]+[.!?]?/g) ?? []) {
+    const question = sentence.trimEnd().endsWith("?");
+    for (const raw of sentence.replace(/[.!?]+$/, "").split(/[,;]|\bpero\b|\baunque\b/)) {
+      const clause = raw.trim().replace(/^[¿¡\s]+/, "");
+      if (!clause || question) continue;
+      if (/^(?:si|en caso de que)\b/.test(clause)) continue;
+      if (/\bpregunto si\b|\bhabria\b/.test(clause)) continue;
+      if (ES_PROMO_OTHER.test(clause) && !/\bmi cita\b/.test(clause)) continue;
+      if (ES_PROMO_CASUAL.test(clause)) continue;
+      for (const cue of ES_SELF_PROMOTION_CUES) {
+        const hit = cue.exec(clause);
+        if (!hit) continue;
+        const before = clause.slice(0, hit.index)
+          .replace(/\bno (?:solo|solamente|unicamente)\b/g, "")
+          .replace(/\bsin duda\b/g, "");
+        if (ES_PROMO_NEGATION.test(before)) continue;
+        if (/^(?:yo|nosotros)\b/.test(clause) && !/\bme\b/.test(before)) continue;
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /** The kind of a report from its words (most serious first). "other" when nothing names a kind. */
 export function reportKindOf(text: string): ReportKind {
   const t = folded(text);
   if (otherAgeStated(t) !== undefined || BARE_MINOR_REPORT.test(t.trim())) return "minor";
   for (const [k, re] of KINDS) {
-    if (reportsHarm(t, re) || (k === "lying" && CORRECTED_MARRIAGE.test(t))) return k;
+    if ((k === "self_promotion" && spanishSelfPromotionReport(t)) || reportsHarm(t, re) || (k === "lying" && CORRECTED_MARRIAGE.test(t))) return k;
   }
   if (attendanceAbsences(t).other || reportsHarm(t, /\bghosted me\b/i)) return "no_show";
   return "other";
