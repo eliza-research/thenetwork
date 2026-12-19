@@ -3,6 +3,11 @@ export interface GateResult { id: string; gate: string; value: string; pass: boo
 
 /** No finite ratio means the run did not measure this comparison. */
 export function minimumObservedRatio(ratios: number[]): number {
-  const observed = ratios.filter(Number.isFinite);
-  return observed.length === 0 ? NaN : Math.min(...observed);
+  // Fold instead of Math.min(...observed): spreading a large run's ratios
+  // overflows the call stack / argument limit and throws instead of answering.
+  let min = NaN;
+  for (const ratio of ratios) {
+    if (Number.isFinite(ratio) && (Number.isNaN(min) || ratio < min)) min = ratio;
+  }
+  return min;
 }
