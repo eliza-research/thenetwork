@@ -2355,11 +2355,14 @@ const DIRECT_SHORT_DAY_REFUSAL = new RegExp(
 );
 const RESTATED_CLOCK_PART = new RegExp(String.raw`^(?:morning|afternoon|evening|night)(?:\s+(?:on\s+)?(?:${DAY_TOKEN}))?$`);
 
-const LEADING_TIME_REFUSAL = /(?:\b(?:i'?m|i am|im|we'?re|we are)\s+(?:not\s+(?:free|available)|busy|unavailable|booked(?:\s+up)?|slammed|swamped|out(?:\s+of\s+town)?|away|working)\s+(?:(?:on|for)\s+)?|\b(?:i'?m|i am|im|we'?re|we are)\s+at\s+work\s+(?:on\s+)?|\b(?:i|we)\s+(?:work|have\s+(?:work|(?:(?:a|an)\s+)?(?:shift|meeting|class|appointment)))\s+(?:on\s+)?(?:(?:late|early)\s+)?|\bi\s+have\s+plans\s+(?:on\s+)?|\bcount\s+me\s+out\s+for\s+|^\s*out\s+for\s+)$/;
+const LEADING_STATE_SUBJECT = String.raw`(?:i'?m|i am|im|we'?re|we are|(?:i|we)(?:'ll|\s+will)\s+be)`;
+const LEADING_HAVE = String.raw`(?:'ve\s+got|\s+(?:already\s+)?have(?:\s+got)?|\s+got)`;
+const WORK_COMMITMENT = String.raw`(?:i|we)(?:\s+work|${LEADING_HAVE}\s+(?:work|(?:(?:a|an)\s+)?(?:shift|meeting|class|appointment)))`;
+const LEADING_TIME_REFUSAL = new RegExp(String.raw`(?:\b${LEADING_STATE_SUBJECT}\s+(?:(?:not\s+(?:free|available)|busy|unavailable|booked(?:\s+up)?|slammed|swamped|working)\s+(?:(?:on|for|that|at)\s+)?|(?:out(?:\s+of\s+town)?|away)\s+(?:(?:on|for|that)\s+)?)|\b${LEADING_STATE_SUBJECT}\s+at\s+work\s+(?:(?:on|that|at)\s+)?|\b${WORK_COMMITMENT}\s+(?:(?:on|that|at)\s+)?(?:(?:late|early)\s+)?|\bi${LEADING_HAVE}\s+(?:other\s+)?plans\s+(?:(?:on|that|at)\s+)?|\bcount\s+me\s+out\s+for\s+|^\s*out\s+for\s+)$`);
 const BARE_CLOCK_WORD = String.raw`(?:(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?:\s+o(?:'| )?clock)?|one\s+o(?:'| )?clock)`;
 const BARE_CLOCK = new RegExp(`\\b(?:${BARE_CLOCK_VALUE}|${BARE_CLOCK_WORD})\\b`);
 const BARE_CLOCK_GLOBAL = new RegExp(BARE_CLOCK.source, "g");
-const WORK_COMMITMENT_REFUSAL = /\b(?:i|we)\s+(?:work|have\s+(?:work|(?:(?:a|an)\s+)?(?:shift|meeting|class|appointment)))\b|\b(?:i'?m|i am|im|we'?re|we are)\s+at\s+work\b|\bmy work day\b/;
+const WORK_COMMITMENT_REFUSAL = new RegExp(String.raw`\b${WORK_COMMITMENT}\b|\b${LEADING_STATE_SUBJECT}\s+at\s+work\b|\bmy work day\b`);
 const LEADING_REFUSAL_PART_LIMIT = /^\s*(?:(?:until|till|before|after)\s+(?:\d{1,2}(?::[0-5]\d)?\s*(?:[ap]m)?|noon|midnight)\b|during the day\b)/;
 
 function leadingTimeRefusalAt(t: string, at: number, end?: number): number {
