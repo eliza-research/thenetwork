@@ -35,9 +35,7 @@ export function CodeStep({ phoneShown, code, onCodeChange, loading = false, erro
   };
   return (
     <StepFrame title="Enter the code" loading={loading} {...props}>
-      <p className="text-foreground">
-        Sent to <strong>{phoneShown}</strong>.
-      </p>
+      <p className="text-foreground">{phoneShown.trim() ? <>Sent to <strong>{phoneShown.trim()}</strong>.</> : "Sent to your phone."}</p>
       <form noValidate onSubmit={submit} aria-busy={loading || undefined} className="flex flex-col gap-4">
         <Field label="Code">
           <CodeInput name="code" required data-focus readOnly={loading} aria-describedby={error ? errorId : undefined} invalid={error !== undefined} value={code} onChange={(event) => onCodeChange(event.target.value)} />
