@@ -1505,8 +1505,133 @@ function unnegatedMatch(rx: RegExp, t: string): boolean {
   return false;
 }
 
+// Portuguese venue feedback, read from one table: every cue is rewritten to the
+// canonical English shape the readers above already read, so "o lugar estava
+// fechado", "muito barulhento", "sem lugar para sentar" and "nao quero voltar
+// la" land in the same closed / issue / no-return states as their English
+// forms. Accents are optional. Guards run first: a regular-hours schedule
+// ("fecha as segundas"), a negated cue ("nao estava lotado", "sem fila") and
+// praise or dislike of the food rather than the venue stay unread, matching
+// the English readers. A body with no Portuguese marker is left untouched.
+const PT_VENUE_MARKER = /\b(?:lugar|estava|estavam|fechado|fechada|fechou|fecha|barulhento|barulho|lotado|cheio|caro|gostei|adorei|amei|odiei|voltar|volto|fila|cadeiras|mesas|assentos|esquisito|estranho|estranha|aconchegante|horrivel|terrivel|otimo|maravilhoso|restaurante|parque|cafeteria|cervejaria|praca|terraco|nao|muito|demais|tinha|conseguia|conseguimos|dava|prefiro|outro|nesse|desse|daquele|clima|ambiente|precos?|espaco|sentar|interesse|suspeito|ensurdecedor|faliu|trancado|lacrado|apagadas|funcionamento|roubo|fortuna|constrangedor|dispenso|musica|espera|ombro)\b/;
+const PT_VENUE_TABLE: [RegExp, string][] = [
+  // Regular hours are a schedule, not a closure (the English reader drops these).
+  [/\b(?:fechado|fechada|fecha|fecham)\s+(?:as|nas|nos|aos)\s+segundas\b/g, "closed on mondays"],
+  [/\b(?:fechado|fechada|fecha|fecham)\s+(?:as|nas|nos|aos)\s+tercas\b/g, "closed on tuesdays"],
+  [/\b(?:fechado|fechada|fecha|fecham)\s+(?:as|nas|nos|aos)\s+quartas\b/g, "closed on wednesdays"],
+  [/\b(?:fechado|fechada|fecha|fecham)\s+(?:as|nas|nos|aos)\s+quintas\b/g, "closed on thursdays"],
+  [/\b(?:fechado|fechada|fecha|fecham)\s+(?:as|nas|nos|aos)\s+sextas\b/g, "closed on fridays"],
+  [/\b(?:fechado|fechada|fecha|fecham)\s+(?:as|nos|aos)\s+sabados\b/g, "closed on saturdays"],
+  [/\b(?:fechado|fechada|fecha|fecham)\s+(?:as|nos|aos)\s+domingos\b/g, "closed on sundays"],
+  [/\b(?:fechado|fechada|fecha|fecham)\s+(?:nos|aos)\s+dias de semana\b/g, "closed on weekdays"],
+  [/\b(?:fechado|fechada|fecha|fecham)\s+(?:nos|aos)\s+fins de semana\b/g, "closed on weekends"],
+  // Negated cues stay negated in the shape the negation reader understands.
+  [/\bnao\s+(?:estava|esta|era|foi)\s+fechad[oa]\b/g, "the place was open"],
+  [/\bnao\s+fechou\b/g, "did not close"],
+  [/\bnao\s+(?:estava|esta|era|foi)?\s*(?:muito|tao)?\s*barulhento\b/g, "not too loud"],
+  [/\bnem\s+(?:um pouco\s+)?(?:muito\s+)?barulhento\b/g, "not too loud"],
+  [/\bnao\s+(?:estava|esta|era|foi)?\s*(?:muito|tao)?\s*(?:lotado|cheio)\b/g, "not crowded"],
+  [/\bnem\s+(?:um pouco\s+)?(?:muito\s+)?(?:lotado|cheio)\b/g, "not crowded"],
+  [/\bnao\s+(?:estava|esta|era|foi)?\s*(?:muito|tao)?\s*caro\b/g, "not too expensive"],
+  [/\bnao\s+(?:tinha|havia)\s+(?:muita\s+)?fila\b/g, "no long line"],
+  [/\bsem\s+fila\b/g, "no long line"],
+  [/\bnao\s+(?:adorei|amei)\s+(?:o|esse|este)\s+(?:lugar|bar|cafe|restaurante|parque|praca|cafeteria|cervejaria|local)\b/g, "did not love the place"],
+  [/\bnao\s+era\s+um\s+lugar\s+(?:ruim|horrivel|terrivel)\b/g, "the place was not bad"],
+  [/\btinha\s+(?:bastante\s+)?lugar para sentar\b/g, "there was seating"],
+  // No return / rejection of this venue.
+  [/\bnao\s+(?:quero|vou|pretendo|penso em)\s+voltar(?:\s+(?:la|nesse lugar|naquele lugar|a esse lugar|nesse bar|naquele bar))?\b/g, "won't go back there"],
+  [/\bnunca mais\s+(?:volto|voltar|vou)(?:\s+(?:la|nesse lugar|naquele lugar|nesse bar|naquele bar))?\b/g, "never going back"],
+  [/\bnao\s+volto(?:\s+(?:la|nesse lugar|naquele lugar))?\b/g, "not going back there"],
+  [/\bnao\s+tenho interesse\s+(?:nesse|neste|naquele|nessa|nesta|naquela)\s+(?:lugar|bar|cafe|restaurante|parque|praca|cafeteria|cervejaria|local)\b/g, "not interested in that place"],
+  [/\bsem interesse\s+(?:nesse|neste|naquele)\s+(?:lugar|bar|restaurante)\b/g, "not interested in that place"],
+  [/\bnao\s+tenho interesse\s+(?:em|no|na|nos|nas)\s+/g, "not interested in "],
+  [/\bnao\s+gostei\s+(?:desse|deste|daquele|dessa|desta|daquela)\s+(?:lugar|bar|cafe|restaurante|parque|praca|cafeteria|cervejaria|local)\b/g, "don't like that place"],
+  [/\bprefiro\s+(?:ir\s+)?(?:a\s+|para\s+)?outro\s+(?:lugar|bar|restaurante)\b/g, "rather go somewhere else"],
+  [/\b(?:melhor\s+)?outro\s+(?:lugar|bar|restaurante)\s+da proxima vez\b/g, "different place next time"],
+  [/\bda proxima vez\s+outro\s+(?:lugar|bar|restaurante)\b/g, "different place next time"],
+  [/\bdispenso\s+(?:esse|este|aquele)\s+(?:lugar|bar|restaurante)\b/g, "skip that place"],
+  // Closed.
+  [/\b(?:o\s+|a\s+|esse\s+|este\s+)?(?:lugar|bar|restaurante|cafe|cafeteria|cervejaria|parque|local)\s+fechou\s+(?:de vez|as portas|definitivamente|para sempre)\b/g, "the place closed down"],
+  [/\bfechou\s+(?:de vez|as portas|definitivamente|para sempre)\b/g, "closed down"],
+  [/\bfechad[oa]\s+para\s+reformas?\b/g, "closed for renovations"],
+  [/\bfechad[oa]\s+para\s+(?:um\s+)?evento privado\b/g, "closed for a private event"],
+  [/\bfechad[oa]\s+(?:definitivamente|permanentemente)\b/g, "permanently closed"],
+  [/\bencerrou\s+(?:as\s+)?atividades\b/g, "out of business"],
+  [/\bfora de funcionamento\b/g, "out of business"],
+  [/\b(?:o\s+|esse\s+)?(?:lugar|bar|restaurante|cafe|cafeteria)\s+nao funciona mais\b/g, "the place shut down"],
+  [/\b(?:o\s+|a\s+)?(?:lugar|bar|restaurante|cafe|cafeteria|cervejaria|parque|praca|local)\s+faliu\b/g, "the place out of business"],
+  [/\bluzes\s+(?:estavam\s+)?apagadas\b/g, "lights were off"],
+  [/\b(?:estava|esta)\s+(?:tudo\s+)?fechad[oa]\b/g, "it was closed"],
+  [/\b(?:o\s+|a\s+|esse\s+|este\s+|essa\s+)?(?:lugar|bar|restaurante|cafe|cafeteria|cervejaria|parque|praca|local)\s+(?:estava|esta|foi)\s+fechad[oa]\b/g, "the place was closed"],
+  [/\bfechad[oa]\s+hoje\b/g, "the place is closed"],
+  [/\b(?:estava|esta)\s+trancad[oa]\b/g, "it was locked up"],
+  [/\b(?:estava|esta)\s+lacrad[oa]\b/g, "it was boarded up"],
+  // Issues: loud, crowded, expensive, seating, vibe.
+  [/\bnao\s+(?:dava para|conseguia|consegui|dava pra)\s+(?:ouvir|escutar)\b/g, "couldn't hear"],
+  [/\b(?:musica|som)\s+(?:estava\s+|era\s+|foi\s+)?muito\s+alt[oa]\b/g, "too loud"],
+  [/\bmuito\s+barulhento\b|\bbarulhento\s+demais\b|\bbarulho\s+demais\b|\bmuito\s+barulho\b/g, "too loud"],
+  [/\bensurdecedor\b/g, "deafening"],
+  [/\b(?:estava|esta|era)\s+barulhento\b/g, "too loud"],
+  [/\bmuito\s+(?:lotado|cheio)\b|\b(?:lotado|cheio)\s+demais\b/g, "too crowded"],
+  [/\b(?:estava|esta|era)\s+(?:lotado|cheio)\b/g, "crowded"],
+  [/\bsem\s+espaco\b/g, "no space"],
+  [/\bfila\s+(?:muito\s+)?(?:longa|enorme|grande)\b|\bmuita\s+fila\b/g, "long line"],
+  [/\buma\s+hora\s+de\s+(?:espera|fila)\b|\bespera\s+(?:longa|enorme|de uma hora)\b/g, "hour wait"],
+  [/\bombro a ombro\b/g, "shoulder to shoulder"],
+  [/\bmuito\s+apertado\b/g, "packed"],
+  [/\bmuito\s+caro\b|\bcaro\s+demais\b/g, "too expensive"],
+  [/\bprecos?\s+(?:abusivos?|absurdos?)\b/g, "overpriced"],
+  [/\bfoi\s+um\s+roubo\b|\bum\s+roubo\b/g, "rip off"],
+  [/\bcustou\s+uma\s+fortuna\b/g, "cost a fortune"],
+  [/\bsuperfaturado\b/g, "overpriced"],
+  [/\b(?:estava|esta|era)\s+caro\b/g, "too expensive"],
+  [/\bsem\s+lugar para sentar\b|\bnao\s+tinha\s+(?:onde|lugar para)\s+sentar\b|\bnao\s+achamos\s+lugar para sentar\b/g, "nowhere to sit"],
+  [/\bsem\s+cadeiras\b/g, "no chairs"],
+  [/\bsem\s+mesas(?:\s+livres)?\b/g, "no tables"],
+  [/\bsem\s+assentos\b/g, "no seats"],
+  [/\bso\s+(?:tinha\s+lugar\s+)?em pe\b/g, "standing room only"],
+  [/\bcadeiras\s+desconfortaveis\b/g, "uncomfortable chairs"],
+  [/\bnao\s+conseguimos\s+(?:uma\s+)?mesa\b/g, "couldn't get a table"],
+  [/\bassentos\s+ruins\b/g, "bad seating"],
+  [/\b(?:clima|ambiente|vibe|energia)\s+(?:muito\s+)?(?:estranh[oa]|esquisit[oa])\b/g, "weird vibe"],
+  [/\blugar\s+(?:meio\s+)?(?:estranho|esquisito|suspeito)\b|\bmeio\s+suspeito\b/g, "sketchy place"],
+  [/\b(?:estava\s+)?morto la dentro\b/g, "dead in there"],
+  [/\b(?:clima|ambiente)\s+(?:constrangedor|desconfortavel)\b/g, "awkward place"],
+  // Liked / disliked the venue itself (not the food: those nouns never match).
+  [/\bodiei\s+(?:o|a|esse|este|essa)\s+(?:lugar|bar|cafe|restaurante|parque|praca|cafeteria|cervejaria|local)\b/g, "hated the place"],
+  [/\bnao\s+gostei\s+(?:do|da)\s+(?:lugar|bar|cafe|restaurante|parque|praca|cafeteria|cervejaria|local)\b/g, "hated the place"],
+  [/\bque\s+lugar\s+(?:horrivel|terrivel)\b/g, "terrible place"],
+  [/\blugar\s+(?:horrivel|terrivel|sujo|ruim)(?:\s+demais)?\b/g, "terrible place"],
+  [/\b(?:o\s+|a\s+|esse\s+)?(?:lugar|bar|restaurante|cafe|cafeteria|parque|praca|local)\s+(?:estava|esta|era|foi)\s+(?:horrivel|terrivel)\b/g, "the place was terrible"],
+  [/\b(?:o\s+|a\s+|esse\s+)?(?:lugar|bar|restaurante|cafe|cafeteria|parque|praca|local)\s+(?:estava|esta|era|foi)\s+suj[oa]\b/g, "the place was dirty"],
+  [/\b(?:adorei|amei|gostei\s+muito|gostei)\s+(?:do|da|o|a|desse|deste|dessa|desta)\s+(?:lugar|bar|cafe|restaurante|parque|praca|cafeteria|cervejaria|local)\b/g, "loved the place"],
+  [/\bque\s+lugar\s+aconchegante\b/g, "cozy place"],
+  [/\bque\s+lugar\s+(?:legal|otimo|maravilhoso|lindo|bom|incrivel|agradavel)\b/g, "great place"],
+  [/\blugar\s+aconchegante\b/g, "cozy place"],
+  [/\blugar\s+(?:otimo|maravilhoso|lindo|incrivel)\b/g, "great place"],
+  [/\b(?:o\s+|a\s+|esse\s+|este\s+)?(?:lugar|bar|restaurante|cafe|cafeteria|parque|praca|local)\s+(?:estava|esta|era|foi)\s+aconchegante\b/g, "the place was cozy"],
+  [/\b(?:o\s+|a\s+|esse\s+|este\s+)?(?:lugar|bar|restaurante|cafe|cafeteria|parque|praca|local)\s+(?:estava|esta|era|foi)\s+(?:otimo|maravilhoso|lindo|legal|bom|bonito|incrivel|agradavel)\b/g, "the place was great"],
+  // Venue nouns, so a plain mention still reads neutral like the English one.
+  [/\bpraca de alimentacao\b/g, "food hall"],
+  [/\brestaurante\b/g, "restaurant"],
+  [/\bcafeteria\b/g, "coffee shop"],
+  [/\bcervejaria\b/g, "brewery"],
+  [/\bparque\b/g, "park"],
+  [/\bpraca\b/g, "park"],
+  [/\bterraco\b/g, "patio"],
+  [/\blugar\b/g, "place"],
+  [/\blocal\b/g, "place"],
+];
+function portugueseVenueText(t: string): string {
+  const folded = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (!PT_VENUE_MARKER.test(folded)) return t;
+  let out = folded;
+  for (const [rx, repl] of PT_VENUE_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedbackExtracted {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = portugueseVenueText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   // "Closed on Mondays" is a regular-hours schedule, not a closed venue: drop the
   // plural-weekday schedule before testing, so only a real closure counts.
   const report = t.replace(/\bclosed(?:\s+down)?\s+(?:on\s+)?(?:mondays|tuesdays|wednesdays|thursdays|fridays|saturdays|sundays|weekdays|weekends)\b/g, "");
@@ -1517,9 +1642,10 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
     if (unnegatedMatch(rx, t)) venueIssues.push(issue);
   }
   const refusal = /^(?:i'm |i am |we're |we are )?not interested in ([^,;!?\n]+?)(?:[,;]\s*([^;!?\n]+))?[.!]*$/.exec(t.trim());
+  const foldName = (s: string) => normText(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   const namedRefusal = !!refusal && (!refusal[2] || venueIssues.length > 0) && (bookedVenue
-    ? normText(bookedVenue) === refusal[1]
-    : CITY_IDS.some(city => seedVenuesForCity(city).some(v => normText(v.name) === refusal[1])));
+    ? foldName(bookedVenue) === foldName(refusal[1])
+    : CITY_IDS.some(city => seedVenuesForCity(city).some(v => foldName(v.name) === foldName(refusal[1]))));
   const notInterested = VENUE_REJECT_RX.test(t) || VENUE_NO_RETURN.test(t) || namedRefusal;
   const disliked = venueClosed || venueIssues.length > 0 || notInterested || unnegatedMatch(VENUE_DISLIKED_RX, t);
   const liked = !disliked && unnegatedMatch(VENUE_LIKED_RX, t);
