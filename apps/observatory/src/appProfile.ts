@@ -25,7 +25,8 @@ const isRating = (f: Facet) =>
   f.tags.some(t => APPEARANCE.test(t)) ||
   (f.scope === "agent_private" && ((f.source as string | undefined) === "photo_rater" || f.id.endsWith(":appearance")));
 /** A score or rating of a person: never shown, revealed or not (PRD 40.5: never photo attractiveness scores). */
-export const isScoreFacet = (f: Facet) => isRating(f) || f.tags.some(t => SCORE.test(t)) || SCORE.test(f.kind) || /\b(attractiveness|desirability|hotness)\b/i.test(f.value);
+const SCORE_VALUE = /\b(?:attractiveness|desirability|hotness)\b|\b(?:rating|ratings|elo|score|scores)\b\s*(?:[:=]\s*)?\d|\d+(?:\.\d+)?\s*(?:\/\s*\d+\s*)?(?:rating|score|elo)\b/i;
+export const isScoreFacet = (f: Facet) => isRating(f) || f.tags.some(t => SCORE.test(t)) || SCORE.test(f.kind) || SCORE_VALUE.test(f.value);
 
 /** Love facts: the love tag families (romance:, love:, verify:, safety:). */
 const LOVE = /^(romance|love|verify|safety):/;
