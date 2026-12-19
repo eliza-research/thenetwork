@@ -12,9 +12,11 @@ const PLACE = { id: "grand-army-greenmarket", name: "Grand Army Plaza Greenmarke
 const ASK = "Anything fun near Prospect Heights this weekend?";
 
 test.each([
-  ["turned it down", true],
-  ["kept it", false],
-] as const)("a booked group replacement seats an alternate only at a place they did not turn down (%s)", async (_case, swap) => {
+  ["turned it down", "chat"],
+  ["turned it down in loaded history", "history"],
+  ["kept it", "none"],
+] as const)("a booked group replacement seats an alternate only at a place they did not turn down (%s)", async (_case, source) => {
+  const swap = source !== "none";
   const w = new Mini(members, { inlineJudge: holdEveryItem.inline, plans: false, matchingEnabled: true, growth: false });
   await w.onboard(...ids);
   const opp = (id: string) => w.net.exportState().opps.find(o => o.id === id)!;
@@ -44,8 +46,9 @@ test.each([
   expect(w.net.decide(buddy.id, "approve", { reviewer: "staff" })).toEqual({ ok: true });
   await w.answerProbes(["d", "e"]);
   expect(opp(buddy.id)).toMatchObject({ stage: "scheduled", venueId: PLACE.id });
-  if (swap) await w.say("d", "Can we swap the venue?");
-  expect(new Map(w.net.exportState().venues?.rejected ?? []).get("d")).toEqual(swap ? [PLACE.id] : undefined);
+  if (source === "chat") await w.say("d", "Can we swap the venue?");
+  if (source === "history") w.net.setVenueRuntimeContext({ memberVenueHistory: new Map([["d", { visited: [], rejected: [PLACE.id] }]]) });
+  expect(new Map(w.net.exportState().venues?.rejected ?? []).get("d")).toEqual(source === "chat" ? [PLACE.id] : undefined);
   await w.say("d", "I can't make it anymore.");
   expect(opp(buddy.id).stage).toBe("closed");
 
