@@ -10,7 +10,7 @@ import { runEngine } from "../src/engine.ts";
 import { CAREER_ENGINE_CONFIG, careerPack } from "../src/packs/career/index.ts";
 import { historyOf } from "../src/packs/career/profile.ts";
 import { careerTestWorld } from "../src/packs/career/testkit.ts";
-import { planFromInput, LOVE_ENGINE_CONFIG, lovePack, loveProfiles, makeLovePack } from "../src/packs/love/index.ts";
+import { planFromInput, LOVE_ENGINE_CONFIG, loveHardPairCurrent, lovePack, loveProfiles, makeLovePack } from "../src/packs/love/index.ts";
 import { facet, randomWorld } from "../src/testkit.ts";
 import type { EngineInput, InteractionRecord, Role } from "../src/types.ts";
 import { World } from "../src/world.ts";
@@ -173,4 +173,36 @@ test("a review clearance cannot turn contradictory checks across merged Love rec
     expect(rerun.proposals.some(p => p.participants.includes(first))).toBe(false);
     expect(plan({ ...data, facets: [...verified.facets, { ...failure, validTo: input.now - 1 }, clearance] })?.public).toBe(true);
   }
+});
+
+test("loveHardPairCurrent resolves member aliases and refuses current blocks and safety holds", async () => {
+  const input = loveWorld(13, { perCity: 24, minorShare: 0 });
+  const result = await runEngine(input, { ...LOVE_ENGINE_CONFIG, seed: 13 }, { pack: lovePack });
+  const proposal = result.proposals[0]!;
+  const [first, partner] = proposal.participants as [string, string];
+  const market = proposal.city;
+  const check = (pair: readonly [string, string], extra: Partial<EngineInput> = {}) =>
+    loveHardPairCurrent({ ...input, ...extra, idAliases: { "old:first": first } }, pair, market);
+
+  expect(check([first, partner])).toBe(true);
+  expect(check(["old:first", partner])).toBe(true);
+  expect(check(["old:first", first])).toBe(false);
+  expect(check([first, partner], {
+    edges: [...input.edges, { from: partner, to: "old:first", type: "blocked", strength: 1, explicit: true, createdAt: input.now }],
+  })).toBe(false);
+  expect(check(["old:first", partner], {
+    edges: [...input.edges, { from: first, to: partner, type: "blocked", strength: 1, explicit: true, createdAt: input.now }],
+  })).toBe(false);
+  expect(check([first, partner], {
+    safetyHolds: [{ memberId: "old:first", from: input.now - DAY }],
+  })).toBe(false);
+  expect(check([first, partner], {
+    safetyHolds: [{ memberId: partner, from: input.now }],
+  })).toBe(false);
+  expect(check([first, partner], {
+    safetyHolds: [{ memberId: first, from: input.now - DAY, to: input.now }],
+  })).toBe(true);
+  expect(check([first, partner], {
+    safetyHolds: [{ memberId: partner, from: input.now + DAY }],
+  })).toBe(true);
 });
