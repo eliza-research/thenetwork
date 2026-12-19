@@ -194,8 +194,134 @@ export function parseNaturalRescheduleRequest(
   return { kind: "request", originalAt, proposedAt };
 }
 
+/**
+ * Portuguese reschedule answers, read from one table: every weekday, day word, clock word and
+ * reschedule verb in Portuguese is rewritten to the canonical English shape the parsers above
+ * already read ("podemos remarcar para sexta as sete?" -> "move it to friday at 7",
+ * "muda a reuniao de sabado para domingo" -> "move saturday to sunday", "adiar uma hora"
+ * -> "push it back 1 hours", "funciona para mim" -> "yes"). Accents are optional as typed. A
+ * denial ("nao remarca para sexta"), a condition ("se chover, remarcamos..."), a third person
+ * moving it ("ele vai remarcar para sexta") or moving something else ("mudar o carro",
+ * "mudar de ideia") is never rewritten, so it stays no request.
+ */
+const PT_RESCHEDULE_DAYS: Record<string, string> = {
+  segunda: "monday", terca: "tuesday", quarta: "wednesday", quinta: "thursday",
+  sexta: "friday", sabado: "saturday", domingo: "sunday",
+  hoje: "today", amanha: "tomorrow",
+};
+const PT_RESCHEDULE_NUMBERS: Record<string, number> = {
+  uma: 1, um: 1, duas: 2, dois: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7,
+  oito: 8, nove: 9, dez: 10, onze: 11, doze: 12, treze: 13, catorze: 14, quatorze: 14,
+  quinze: 15, dezesseis: 16, dezasseis: 16, dezessete: 17, dezassete: 17, dezoito: 18,
+  dezenove: 19, dezanove: 19, vinte: 20, trinta: 30, quarenta: 40, cinquenta: 50,
+  sessenta: 60, setenta: 70, oitenta: 80, noventa: 90,
+};
+const PT_DAY = "(?:segunda|terca|quarta|quinta|sexta)(?:-feira)?|sabado|domingo|hoje|amanha";
+const PT_NUM = Object.keys(PT_RESCHEDULE_NUMBERS).join("|");
+// Move/change verbs with their object: isso, or the meeting named (mudar a reuniao,
+// remarcar nosso encontro). Moving anything else never matches.
+const PT_MOVE_VERB =
+  "(?:remarcar|remarca|remarcamos|reagendar|reagenda|reagendamos|adiar|adia|adiamos|mudar|muda|mudamos|trocar|troca|trocamos|passar|passa|passamos|transferir|transfere|transferimos|antecipar|antecipa|antecipamos|atrasar|atrasa|atrasamos|empurrar|empurra)";
+const PT_MOVE_IT = new RegExp(
+  `\\b${PT_MOVE_VERB}\\s+(?:isso|isto)\\b`
+  + `|\\b${PT_MOVE_VERB}\\s+(?:a|o|nossa|nosso|a\\s+nossa|o\\s+nosso|minha|meu|essa|esse|esta|este)\\s+(?:reuniao|encontro|plano|compromisso)\\b`
+  + `|\\b${PT_MOVE_VERB}\\s+(?=para\\b|pra\\b|ate\\b|ao\\b|a\\s+(?:hoje|amanha)\\b)`
+  + `|\\b${PT_MOVE_VERB}\\s+(?:em\\s+|por\\s+)?(?:meia|um\\s+quarto\\s+de|${PT_NUM}|\\d+)\\s+(?:horas?|minutos?)\\b`,
+  "g",
+);
+const PT_VOTE_YES = /^(?:sim|claro(?: que sim)?|perfeito|pode ser|funciona (?:para|pra) mim|(?:para|pra) mim funciona|para mim esta bom|esta bom|ta bom|combinado|conta comigo|com certeza|sim,? perfeito|otimo|beleza|fechado)[.!?\s]*$/;
+const PT_VOTE_NO = /^(?:nao posso|nao consigo|nao funciona (?:para|pra) mim|(?:para|pra) mim nao funciona|nao da|deixa como esta|deixe como esta|melhor o original|mantem o original|passo|nao,? obrigad[oa]|nao)[.!?\s]*$/;
+
+function portugueseRescheduleText(raw: string): string {
+  let t = raw.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+  if (PT_VOTE_YES.test(t)) return "yes";
+  if (PT_VOTE_NO.test(t)) return "no";
+  // Composite tens read as one number: "quarenta e cinco" is 45, not 40 + "e cinco".
+  const tens: Record<string, number> = { vinte: 20, trinta: 30, quarenta: 40, cinquenta: 50, sessenta: 60, setenta: 70, oitenta: 80, noventa: 90 };
+  const units: Record<string, number> = { um: 1, dois: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9 };
+  t = t.replace(/\b(vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa) e (um|dois|tres|quatro|cinco|seis|sete|oito|nove)\b/g,
+    (_m, a: string, b: string) => String(tens[a]! + units[b]!));
+  const day = new RegExp(`\\b(?:${PT_DAY})\\b`);
+  if (!PT_MOVE_IT.test(t) && !/\bque tal\b/.test(t) && !/\bo que (?:voce )?acha de\b/.test(t) && !/\bpodemos fazer\b/.test(t)) return raw;
+  PT_MOVE_IT.lastIndex = 0;
+  // A condition, another day already past, or a third person moving it is no request yet.
+  if (/\bem caso de\b/.test(t) || /(?:^|,)\s*caso\s/.test(t)
+    || /\bse\s+(?!(?:voce\s+)?(?:quiser|puder|der|for possivel|tudo bem)\b)/.test(t)) return raw;
+  if (/\bontem\b/.test(t)) return raw;
+  if (new RegExp(`\\b(?:ele|ela|eles|elas)\\s+(?:vai|vao|quer|querem|precisa|precisam|pode|podem|queria)\\s+${PT_MOVE_VERB}\\b`).test(t)) return raw;
+  if (new RegExp(`\\b(?:meu|minha)\\s+(?:irmao|irma|mae|pai|amigo|amiga|chefe|colega)\\s+(?:vai|quer|precisa|pode|queria)\\s+${PT_MOVE_VERB}\\b`).test(t)) return raw;
+  let s = ` ${t} `;
+  // "nao posso sabado, podemos remarcar para domingo?" refuses one day and proposes another.
+  s = s.replace(new RegExp(`\\bnao (?:posso|consigo) (?:no |na |o |a )?(${PT_DAY})\\b`, "g"),
+    (_m, d: string) => `can't do ${PT_RESCHEDULE_DAYS[d.replace("-feira", "")]}`);
+  if (new RegExp(`\\b(?:nao|nunca|jamais)\\s+(?:quero\\s+|podemos\\s+|posso\\s+|preciso\\s+|precisamos\\s+|vamos\\s+)?(?:${PT_MOVE_VERB}|remarque|mude|adie|passe|troque|reagende|antecipe|atrase)\\b`).test(s)) return raw;
+  if (!day.test(s) && !/\b(?:horas?|minutos?|meio-dia|hoje a noite|de manha|a tarde|a noite)\b/.test(s)) return raw;
+
+  // Relative shifts first: "adiar uma hora", "muda isso uma hora mais tarde",
+  // "antecipar trinta minutos", "adiar uma hora e meia".
+  const amount = `(?:(meia|um quarto de|${PT_NUM}|\\d+)\\s*(horas?|minutos?)(?:\\s+e\\s+(meia|${PT_NUM}|\\d+)\\s*(minutos?)?)?)`;
+  const shift = new RegExp(
+    `\\b(adiar|adia|atrasar|atrasa|antecipar|antecipa|remarcar|remarca|reagendar|reagenda|mudar|muda|passar|passa|empurrar|empurra)(?:\\s+(?:isso|isto|a\\s+reuniao|o\\s+encontro))?\\s+(?:para\\s+|em\\s+|por\\s+)?${amount}(?:\\s+mais\\s+(tarde|cedo))?\\b`,
+  );
+  const shifted = shift.exec(s);
+  if (shifted) {
+    const [, verb, first, unit, extra, extraUnit, direction] = shifted;
+    const value = (word: string, u: string) => {
+      const n = word === "meia" ? 0.5 : word === "um quarto de" ? 0.25
+        : PT_RESCHEDULE_NUMBERS[word] ?? Number(word);
+      return u.startsWith("hora") ? n * 60 : n;
+    };
+    let minutes = value(first!, unit!);
+    if (extra) minutes += extra === "meia" ? 30 : value(extra, extraUnit ?? "minutos");
+    const earlier = direction === "cedo" || /^(?:antecipar|antecipa)$/.test(verb!);
+    if (minutes > 0) {
+      const whole = Math.floor(minutes / 60), rest = minutes % 60;
+      const amountText = [whole ? `${whole} hours` : "", rest ? `${rest} minutes` : ""].filter(Boolean).join(" and ");
+      return earlier ? `move it earlier ${amountText}` : `push it back ${amountText}`;
+    }
+  }
+
+  s = s.replace(/\bhoje a noite\b/g, "tonight");
+  // Clock words: "as sete e meia da noite" -> "at 7:30pm", "a uma da tarde" -> "at 1pm",
+  // "as 19h30" -> "at 19:30".
+  s = s.replace(/\bas (\d{1,2})h([0-5]\d)?\b/g,
+    (_m, h: string, min: string | undefined) => `at ${h}${min ? `:${min}` : ""}`);
+  s = s.replace(new RegExp(`\\b(?:as|a) (${PT_NUM}|\\d{1,2})(?::([0-5]\\d))?(?:\\s+e\\s+(meia|quinze|${PT_NUM}|\\d{1,2}))?(?:\\s+da\\s+(tarde|noite|manha|madrugada))?\\b`, "g"),
+    (_m, h: string, min: string | undefined, extra: string | undefined, part: string | undefined) => {
+      const hour = PT_RESCHEDULE_NUMBERS[h] ?? Number(h);
+      const minute = min ?? (extra === "meia" ? "30" : extra === "quinze" ? "15"
+        : extra ? String(PT_RESCHEDULE_NUMBERS[extra] ?? Number(extra)).padStart(2, "0") : undefined);
+      const mer = part === "tarde" || part === "noite" ? "pm" : part ? "am" : "";
+      return `at ${hour}${minute ? `:${minute}` : ""}${mer}`;
+    });
+  // Dayparts without a clock word.
+  s = s.replace(/\bde manha\b/g, "morning").replace(/\ba tarde\b/g, "afternoon")
+    .replace(/\ba noite\b/g, "evening").replace(/\bao meio-dia\b/g, "to noon")
+    .replace(/\bpara o meio-dia\b/g, "to noon");
+  // Named original day: "de sabado", "de amanha" -> the bare day the named grammar reads.
+  s = s.replace(new RegExp(`\\b(?:de|do|da) (${PT_DAY})\\b`, "g"),
+    (_m, d: string) => PT_RESCHEDULE_DAYS[d.replace("-feira", "")]!);
+  // The move itself first, while its "para" is still there for the bare-verb form.
+  s = s.replace(PT_MOVE_IT, "move it ");
+  // Proposed day: "para sexta", "para a proxima sexta", "sexta que vem", "este domingo",
+  // "para amanha", "ate domingo" -> "to <day>".
+  s = s.replace(new RegExp(`\\b(?:(?:para|pra|ate)\\s+(?:o\\s+|a\\s+)?|neste\\s+|nesta\\s+|esse\\s+|essa\\s+|este\\s+|esta\\s+|o\\s+|a\\s+)?(proxima\\s+|proximo\\s+)?(${PT_DAY})(\\s+que vem|\\s+proxima|\\s+proximo)?\\b`, "g"),
+    (m, next: string | undefined, d: string) => {
+      const english = PT_RESCHEDULE_DAYS[d.replace("-feira", "")]!;
+      const isNext = next !== undefined || /que vem|proxim/.test(m);
+      return `to ${isNext && !/^(?:today|tomorrow)$/.test(english) ? "next " : ""}${english}`;
+    });
+  s = s.replace(/\bque tal\b/g, "how about").replace(/\bo que (?:voce )?acha(?: de)?\b/g, "how about");
+  s = s.replace(/\bpodemos fazer\b/g, "can we do");
+  // A named original day reads bare after the verb: "move saturday to sunday".
+  s = s.replace(/\bmove it\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|tomorrow) to\b/g, "move $1 to");
+  s = s.replace(/\bpara (tonight|morning|afternoon|evening)\b/g, "to $1");
+  s = s.replace(/\b(?:podemos|poderiamos|quero|preciso|precisamos|temos que|por favor|obrigado|obrigada|vamos|da para|da pra|consegue|conseguimos|voce pode)\b/g, " ");
+  return s.replace(/\s+/g, " ").trim();
+}
+
 function naturalRescheduleText(raw: string): string {
-  return raw.trim().replace(/[‘’ʼ]/g, "'").replace(/\s+/g, " ");
+  return portugueseRescheduleText(raw.trim().replace(/[‘’ʼ]/g, "'").replace(/\s+/g, " "));
 }
 
 export function parseNamedRescheduleRequest(raw: string, context: Required<NaturalRescheduleRequestContext>): RescheduleCommand | undefined {
@@ -209,7 +335,7 @@ export function parseSingleOfferRescheduleVote(
   pendingOfferRefs: readonly string[],
 ): Extract<RescheduleCommand, { kind: "vote" }> | undefined {
   if (pendingOfferRefs.length !== 1) return undefined;
-  const text = raw.trim();
+  const text = portugueseRescheduleText(raw.trim());
   if (!text || text.length > 40) return undefined;
   const answer = classifyYesNo(text);
   if (answer === "yes") return { kind: "vote", accepted: true, ref: pendingOfferRefs[0]! };
@@ -388,7 +514,7 @@ export interface NaturalRescheduleOptions {
  */
 export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptions): RescheduleCommand | undefined {
   const tz = opts.tz ?? NY;
-  const text = raw.trim().replace(/\s+/g, " ");
+  const text = portugueseRescheduleText(raw.trim().replace(/\s+/g, " "));
   if (!text) return undefined;
 
   const strict = parseRescheduleCommand(text, tz);
