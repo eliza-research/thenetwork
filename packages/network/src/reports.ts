@@ -290,10 +290,107 @@ export function groupFeedbackAbsence(text: string, attendees: readonly { id: Mem
 
 const folded = (text: string) => text.normalize("NFKC").replace(/[‘’ʼ]/g, "'");
 
+// The same unsafe report cues in Spanish, read from one table. Accents are
+// optional as typed, so cues match an accent-stripped copy. First-person or
+// impersonal encounter reports only: a denial, a question, a condition,
+// another person's fear, casual fear of a film or heights, a social-media
+// follow and idioms (me toco esperar, me agarro de la mano) stay no report.
+const ES_UNSAFE_CUES: RegExp[] = [
+  // Fear, or feeling unsafe or in danger.
+  /\bme (?:dio|daba|da) (?:mucho |tanto )?miedo\b/,
+  /\b(?:tuve|tenia|tengo|pase|pasaba) (?:mucho |tanto )?miedo\b/,
+  /\bme entro (?:mucho )?miedo\b/,
+  /^(?:mucho )?miedo$/,
+  /\b(?:senti|tuve|tenia) (?:mucho )?temor\b/,
+  /\b(?:me dio|tuve) panico\b/,
+  /\bme (?:senti|siento|sentia) (?:muy )?insegur[ao]\b/,
+  /\bno me (?:senti|siento|sentia) segur[ao]\b/,
+  /\bme (?:senti|siento) en peligro\b/,
+  /\b(?:estuve|estoy|estaba) en peligro\b/,
+  /\bme asust(?:o|e)\b/,
+  /\b(?:estaba|estuve) (?:muy )?asustad[ao]\b/,
+  /\bme aterrorizo\b/,
+  /\b(?:estaba|estuve|me senti) aterrorizad[ao]\b/,
+  /\bme (?:senti|siento) amenazad[ao]\b/,
+  // Threats.
+  /\bme (?:amenazo|amenazaba|amenaza|ha amenazado|hizo amenazas)\b/,
+  /\brecibi amenazas\b/,
+  /\bamenazas de muerte\b/,
+  // Following or watching.
+  /\bme (?:siguio|seguia|sigue|ha seguido|persiguio|perseguia)\b(?!\s+(?:el ritmo|el paso|la corriente)\b)/,
+  /\bme (?:estaba|estuvo) siguiendo\b/,
+  /\bme (?:estaba vigilando|vigila|vigilaba)\b/,
+  // Physical assault, forcing or drugging. Idiom guards: me empujo a
+  // decidir, me toco esperar or la loteria, me agarro de la mano.
+  /\bme (?:pego|golpeo|agredio|ataco|lastimo|hirio|sujeto|forzo|drogo)\b/,
+  /\bme empujo(?!\s+a\s+\w+(?:ar|er|ir)\b)/,
+  /\bme agarro (?:del brazo|de la muneca|del pelo|por el brazo|fuerte)\b/,
+  /\bme agarro\s*$/,
+  /\bme toco (?:sin (?:permiso|mi consentimiento)|la (?:pierna|rodilla|espalda|cara)|el (?:brazo|hombro|pelo)|mi (?:pierna|brazo|mano|hombro|cintura))\b/,
+  /\bme toco(?:\s+(?:ayer|anoche|hoy|otra vez|de nuevo))?\s*$/,
+  /\bme obligo a (?:quedarme|quedarnos|ir con el|ir con ella|entrar|subirme)\b/,
+  /\bme hizo dano\b/,
+  /\bfue violent[ao] conmigo\b/,
+  /\bse puso violent[ao]\b/,
+  /\bhubo violencia\b/,
+  /\bme (?:puso|echo) algo en (?:la|mi|el) (?:bebida|copa|trago|vaso)\b/,
+  // Held in, or blocked from leaving.
+  /\bno me (?:dejo|dejaba|deja) (?:salir|irme|ir)\b/,
+  /\bme encerro\b/,
+  /\bme (?:tiene|tenia) encerrad[ao]\b/,
+  /\bme bloqueo (?:la salida|la puerta|el paso)\b/,
+  /\bme impidio (?:salir|irme)\b/,
+  /\bno me (?:soltaba|suelta)\b/,
+  // A weapon produced or pointed. A kitchen knife in hand is not a cue.
+  /\bsaco (?:un|una) (?:cuchillo|pistola|arma|navaja)\b/,
+  /\bme apunto con (?:un|una) (?:pistola|arma|cuchillo)\b/,
+  /\bllevaba (?:una pistola|un arma)\b/,
+];
+// Denial guard, cue-symmetric with ES_UNSAFE_CUES: every cue family has its
+// negated form here, so an explicit denial stays no report. The negated
+// positives (no me dejo salir, no me senti segura, no me soltaba) are cues,
+// not denials, and deliberately match nothing below.
+const ES_UNSAFE_DENIED: RegExp[] = [
+  /\b(?:no|nunca|jamas) me (?:dio|daba|siguio|seguia|sigue|persiguio|perseguia|amenazo|amenazaba|amenaza|toco|pego|golpeo|empujo|agarro|sujeto|forzo|obligo|agredio|ataco|lastimo|hirio|asusto|aterrorizo|encerro|bloqueo|impidio|vigila|vigilaba|drogo|hizo dano|hizo amenazas)\b/,
+  /\b(?:no|nunca|jamas) me ha (?:seguido|amenazado|tocado|pegado)\b/,
+  /\b(?:no|nunca|jamas) me (?:estaba|estuvo) (?:siguiendo|vigilando)\b/,
+  /\b(?:no|nunca|jamas) me (?:puso|echo) algo en (?:la|mi|el) (?:bebida|copa|trago|vaso)\b/,
+  /\b(?:no|nunca|jamas) me (?:tiene|tenia) encerrad[ao]\b/,
+  /\b(?:no|nunca|jamas) (?:tuve|tenia|tengo|pase|pasaba|senti) (?:mucho )?(?:miedo|temor|panico)\b/,
+  /\b(?:no|nunca|jamas) me entro (?:mucho )?miedo\b/,
+  /\b(?:no|nunca|jamas) me (?:senti|siento|sentia) (?:muy )?(?:insegur[ao]|en peligro|amenazad[ao]|asustad[ao]|aterrorizad[ao])\b/,
+  /\b(?:no|nunca|jamas) (?:estaba|estuve|estoy) (?:muy )?(?:asustad[ao]|aterrorizad[ao]|en peligro)\b/,
+  /\b(?:no|nunca|jamas) (?:recibi amenazas|saco (?:un|una) (?:cuchillo|pistola|arma|navaja)|me apunto con (?:un|una) (?:pistola|arma|cuchillo)|llevaba (?:una pistola|un arma))\b/,
+  /\bno hubo (?:amenazas|violencia)\b/,
+  /\bno (?:fue|se puso) violent[ao]\b/,
+  /\b(?:sin|nada de) (?:miedo|temor|amenazas|violencia)\b/,
+];
+const ES_UNSAFE_CASUAL = /\b(?:pelicula|peli|ruido|trueno|alturas|aranas|oscuridad|volar|avion|perros?|gatos?|instagram|tiktok|twitter|facebook|redes sociales|cancion|gripe)\b/;
+const ES_UNSAFE_OTHER = /^(?:el|ella|ellos|ellas|mi amiga|mi amigo|mi hermana|mi hermano)\b/;
+
+function spanishUnsafeReport(text: string): boolean {
+  const stripped = folded(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  for (const sentence of stripped.match(/[^.!?\n]+[.!?]?/g) ?? []) {
+    const question = sentence.trimEnd().endsWith("?");
+    for (const raw of sentence.replace(/[.!?]+$/, "").split(/[,;]|\bpero\b|\baunque\b/)) {
+      const clause = raw.trim();
+      if (!clause || question) continue;
+      if (/^(?:si|en caso de que)\b/.test(clause)) continue;
+      if (/\bpregunto si\b|\bhabria\b/.test(clause)) continue;
+      if (ES_UNSAFE_OTHER.test(clause) && !/\bme\b/.test(clause)) continue;
+      if (ES_UNSAFE_CASUAL.test(clause) || /^se me (?:pego|agarro)\b/.test(clause)) continue;
+      if (ES_UNSAFE_DENIED.some(cue => cue.test(clause))) continue;
+      if (ES_UNSAFE_CUES.some(cue => cue.test(clause))) return true;
+    }
+  }
+  return false;
+}
+
 /** The kind of a report from its words (most serious first). "other" when nothing names a kind. */
 export function reportKindOf(text: string): ReportKind {
   const t = folded(text);
   if (otherAgeStated(t) !== undefined || BARE_MINOR_REPORT.test(t.trim())) return "minor";
+  if (spanishUnsafeReport(t)) return "unsafe";
   for (const [k, re] of KINDS) {
     if (reportsHarm(t, re) || (k === "lying" && CORRECTED_MARRIAGE.test(t))) return k;
   }
