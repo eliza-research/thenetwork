@@ -19,9 +19,11 @@ export function Checkbox({ invalid = false, className, ...props }: CheckboxProps
       )}
       {...props}
     >
-      <CheckboxPrimitive.Indicator>
+      <CheckboxPrimitive.Indicator className="group">
         <svg aria-hidden viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-3">
-          <path d="m3 8.5 3.5 3.5 6.5-8" />
+          {/* An indeterminate box shows a dash, not the check of a chosen one. */}
+          <path d="m3 8.5 3.5 3.5 6.5-8" className="group-data-[state=indeterminate]:hidden" />
+          <path d="M3 8h10" className="hidden group-data-[state=indeterminate]:block" />
         </svg>
       </CheckboxPrimitive.Indicator>
     </CheckboxPrimitive.Root>
