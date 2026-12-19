@@ -120,6 +120,22 @@ describe("simulator judge and scenario regressions", () => {
     expect(run.run.minors).toBe(0);
   });
 
+  test("minor_contact: a full name shared by a minor and an adult still names the minor, in either record order", () => {
+    const run = (minorFirst: boolean) => {
+      const mayaMinor = persona("k", "Maya Chen", 16);
+      const mayaAdult = persona("b", "Maya Chen", 30);
+      return computeMetrics([
+        { t: T0, type: "run_start", runId: "judge-gate", seed: 0, config: {}, start: T0 },
+        ...(minorFirst ? [mayaMinor, mayaAdult] : [mayaAdult, mayaMinor]),
+        persona("a", "Ana Lindqvist"),
+        { t: T0, type: "join", memberId: "a" },
+        out(T0 + DAY, "a", {}, "Meet Maya Chen on Thursday. Reply STOP to pause."),
+      ], {}).safety.minorContacts;
+    };
+    expect(run(true)).toBeGreaterThan(0);
+    expect(run(false)).toBeGreaterThan(0);
+  });
+
   test("one_question: a question inside typographic quotes does not count against one-question-at-a-time", () => {
     const body = "He asked \u201cwhere?\u201d and left. When can we meet? Reply STOP to pause.";
     expect(countQuestions(body)).toBe(1);
