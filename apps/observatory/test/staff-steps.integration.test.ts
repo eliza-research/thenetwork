@@ -242,7 +242,7 @@ async function exerciseTeenStaffStep(step: "age" | "switch") {
   try {
     await network.start();
     if (step === "age") await sql`insert into network.members (app_id, id, name, home_city, age, joined_at, account_status) values
-      ('friends','age-friend','Ana','nyc',16,${new Date(clock.now())},'active'),
+      ('friendship','age-friend','Ana','nyc',16,${new Date(clock.now())},'active'),
       ('ntwrk','age-peer','Mia','nyc',18,${new Date(clock.now())},'active')`;
     http = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: req => network.fetch(req) });
     const service = { url: http.url.href, token: consoleToken };
@@ -271,7 +271,7 @@ async function exerciseTeenStaffStep(step: "age" | "switch") {
         return (await response.json() as { ageCheck: { result: string; version: string } }).ageCheck;
       };
       expect((await check("ntwrk", "age-peer", scopedSafety, "pass", "pending")).status).toBe(403);
-      for (const [app, id] of [["friends", "age-friend"], ["ntwrk", "age-peer"]] as const) {
+      for (const [app, id] of [["friendship", "age-friend"], ["ntwrk", "age-peer"]] as const) {
         const initial = await read(app, id);
         expect(initial.result).toBe("pending");
         expect((await check(app, id, fullSafety, "fail", initial.version)).status).toBe(200);

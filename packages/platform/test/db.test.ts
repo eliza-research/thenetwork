@@ -464,7 +464,7 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       for (const view of apps.map(app => `matching_ages_${app}`)) {
         const cols = await columns(view);
         expect([view, cols.slice(0, 7)]).toEqual([view, ["app_id", "member_id", "age", "banned", "staff_held", "report_held", "minor_signal_at"]]);
-        const facts = view === "matching_ages_friends" || view === "matching_ages_ntwrk" ? [...consoleAgeFacts, ...checks] : consoleAgeFacts;
+        const facts = view === "matching_ages_friendship" || view === "matching_ages_ntwrk" ? [...consoleAgeFacts, ...checks] : consoleAgeFacts;
         expect([view, cols.slice(-facts.length)]).toEqual([view, facts]);
         for (const col of [...privateBirthCols, "teen_confirmed_birth"]) expect([view, col, cols.includes(col)]).toEqual([view, col, false]);
       }

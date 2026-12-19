@@ -214,7 +214,7 @@ module safety_trust {
   pure val TEEN_PERSONS = Set("tia", "tom", "tex", "tad")
   pure val TEEN_STAFF = Set("admin1", "safety1", "reviewer1", "")
   pure val TEEN_CLEARERS = Set("admin1", "safety1")
-  pure val TEEN_POOL0: TeenPool = { passed: Set(("tia", "friends"), ("tom", "friends"), ("tad", "friends"),
+  pure val TEEN_POOL0: TeenPool = { passed: Set(("tia", "friendship"), ("tom", "friendship"), ("tad", "friendship"),
                                               ("tia", "ntwrk"), ("tom", "ntwrk"), ("tex", "ntwrk")), failed: Set(), birth: TEEN_PERSONS, doubt: Set("tad"), older: Set(), barred: Set(),
                                     holds: Set(), avoid: Set(), open: Set() }
   pure val WATCH = 3

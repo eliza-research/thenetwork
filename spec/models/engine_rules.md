@@ -184,7 +184,7 @@ module engine_rules {
   // CATS, social stands for it).
   pure def friendshipLane(lane: str): bool = lane == "social"
   def checkedHere(m: str): bool =
-    ageChecks.get((friendsApp, m)) == "pass" and ageChecks.get((not(friendsApp), m)) != "fail"
+    ageChecks.get((friendshipApp, m)) == "pass" and ageChecks.get((not(friendshipApp), m)) != "fail"
   def pairAgeOk(a: str, b: str, lane: str): bool =
     pairAgeAllowed(not(teenStopped), friendshipLane(lane), not(minor.get(a)), EXACT.get(a) and checkedHere(a), BIRTH.get(a),
                    not(minor.get(b)), EXACT.get(b) and checkedHere(b), BIRTH.get(b))
@@ -243,7 +243,7 @@ module engine_rules {
     ageChecks' = ageChecks.set((app, m), result),
     day' = day, n' = n, teenStopped' = teenStopped,
     sends' = sends, declines' = declines, proposals' = proposals, pairDeclines' = pairDeclines,
-    minor' = minor, optIn' = optIn, admits' = admits, pos' = pos, limitOf' = limitOf, friendsApp' = friendsApp,
+    minor' = minor, optIn' = optIn, admits' = admits, pos' = pos, limitOf' = limitOf, friendshipApp' = friendshipApp,
   }
 
   action tick = all {

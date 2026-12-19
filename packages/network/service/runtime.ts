@@ -1411,7 +1411,7 @@ export class NetworkRuntime {
     for (let i = 0; i < snapshot.facets.length; i++) {
       const f = snapshot.facets[i]!;
       if (f.validFrom !== undefined && f.validFrom > now && f.validFrom < until) until = f.validFrom;
-      if (f.validTo !== undefined && f.validTo > now && f.validTo < until) until = f.validTo;
+      if (f.validTo !== undefined && f.validTo >= now && f.validTo < until) until = f.validTo + 1;
     }
     for (let i = 0; i < snapshot.presence.length; i++) {
       const p = snapshot.presence[i]!;

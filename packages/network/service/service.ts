@@ -2489,6 +2489,8 @@ export class NetworkService implements RuntimeHost {
 
   private async inboxUpdateOutcomes(tx: SQL, personId: string, app: AppId, items: InboxItem[], passesLeakGate: (summary: string) => boolean): Promise<Map<string, ConnectorUpdateOutcome>> {
     if (!items.length) return new Map();
+    const now = this.clock.now();
+    await tx`select set_config('app.age_as_of', ${new Date(now).toISOString()}, true)`;
     const subjects = items.map(item => {
       const messageId = item.deliveryId?.startsWith("net:") ? item.deliveryId.slice(4) : undefined;
       const suffix = messageId ? `#${messageId}` : undefined;
@@ -2511,7 +2513,6 @@ export class NetworkService implements RuntimeHost {
       join platform.matching_ages a on a.app_id=m.app_id and a.member_id=m.id
       left join platform.people p on p.id=m.person_id
       where m.app_id=${app} and m.person_id=${personId}::uuid`;
-    const now = this.clock.now();
     const readerMatchable = !!reader && canBeMatched(effectiveAgeOf(reader, now));
     const teen = new Map<string, { status: StoredTeenStatus; minor: boolean }>();
     for (const id of new Set(rows.map(row => row.opportunity_id).filter((x): x is string => !!x))) {

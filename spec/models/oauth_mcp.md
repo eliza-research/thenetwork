@@ -837,10 +837,10 @@ module oauth_mcp {
     oa' = oa, ib' = ib, pc' = pc, gh' = { ...gh, last: eff("minor", p, 0, true) },
   }
   def teenReadyIn(q: Platform, p: str): bool =
-    q.member.get((p, "friends")) == "active" and not(q.under13.contains(p)) and q.birthExact.contains(p)
+    q.member.get((p, "friendship")) == "active" and not(q.under13.contains(p)) and q.birthExact.contains(p)
       and q.agePassed.contains(p) and phonesOf(q, p).forall(n => not(q.teenBarred.contains(n)))
   action teenAgePass(p: str, passed: bool): bool = all {
-    pf.member.get((p, "friends")) == "active", pf.agePassed.contains(p) != passed,
+    pf.member.get((p, "friendship")) == "active", pf.agePassed.contains(p) != passed,
     pf' = { ...pf, agePassed: if (passed) pf.agePassed.union(Set(p)) else pf.agePassed.exclude(Set(p)) },
     ib' = ib,
     oa' = oa, pc' = pc, gh' = { ...gh, last: eff("teenAgePass", p, 0, true) },
@@ -972,7 +972,7 @@ module oauth_mcp {
         ib' = forgetInbox(p, Set(a), o2, gone),
         gh' = forgetGh(gone, eff("leave", p, 0, true)),
         // The Network forgets the member: a later join is a new member with no hold.
-        pf' = { ...pf, member: pf.member.set((p, a), "removed"), agePassed: if (a == "friends") pf.agePassed.exclude(Set(p)) else pf.agePassed, forgotten: pf.forgotten.union(ns.map(n => (n, a))),
+        pf' = { ...pf, member: pf.member.set((p, a), "removed"), agePassed: if (a == "friendship") pf.agePassed.exclude(Set(p)) else pf.agePassed, forgotten: pf.forgotten.union(ns.map(n => (n, a))),
                 netHeld: pf.netHeld.exclude(Set((p, a))) },
       },
       pc' = pc,
@@ -1469,14 +1469,14 @@ module oauth_mcp {
       .expect(gh.last.kind == "refreshStale" and not(gh.audits.contains(("refresh_replay", 1))) and safety)
 
   run leaveRejoinInboxTest =
-    init.then(produceItem(1, "p1", "friends", "intro", false)).then(produceItem(2, "p1", "peon", "own", false))
-      .then(leave("p1", "friends", false)).then(join("p1", "friends")).then(connect(1, "cF", false))
-      .then(getUpdates(1, "friends", "friends"))
+    init.then(produceItem(1, "p1", "friendship", "intro", false)).then(produceItem(2, "p1", "career", "own", false))
+      .then(leave("p1", "friendship", false)).then(join("p1", "friendship")).then(connect(1, "cF", false))
+      .then(getUpdates(1, "friendship", "friendship"))
       .expect(gh.last.items == Set() and not(ib.items.get(1).live) and ib.items.get(2).live and safety)
       .then(deleteAll("p1")).expect(ITEMS.forall(i => not(ib.items.get(i).live)) and safety)
 
   run underAgeRejoinTest =
-    init.then(declineUnder13("p1")).then(join("p1", "friends")).fail()
+    init.then(declineUnder13("p1")).then(join("p1", "friendship")).fail()
 
   /** SD-089 fix (e2e "an under-13 decline deletes the person's grants on every app"). */
   run declineDeletesGrantTest =

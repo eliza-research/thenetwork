@@ -1340,7 +1340,7 @@ module join_age {
     init.then(joinByText(M_FRIENDSHIP15, "friendship"))
       .then(statesBirthday(15))
       .expect(not(teenCandidate(db)) and safety)
-      .then(ageResult("friends", "pass"))
+      .then(ageResult("friendship", "pass"))
       .expect(teenCandidate(db) and APPS.forall(a => not(matchable(db, a))) and safety)
       // "I'm 25 actually": an older claim is a conflict, and the candidate is single-player again.
       .then(memberText(M_AGE25, "friendship"))
@@ -1371,6 +1371,6 @@ module join_age {
     init.then(joinByText(M_FRIENDSHIP15, "friendship"))
       .then(statesBirthday(15)).then(ageResult("friendship", "pass"))
       .then(deleteAll)
-      .expect(not(teenCandidate(db)) and db.birthAge == NONE and not(db.net.get("friends").agePassed) and safety)
+      .expect(not(teenCandidate(db)) and db.birthAge == NONE and not(db.net.get("friendship").agePassed) and safety)
 }
 ```

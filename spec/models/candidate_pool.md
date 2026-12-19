@@ -991,19 +991,19 @@ module candidate_pool {
     .then(intro("u", "social", false, ""))
     .fail()
 
-  run failedMinorAgeCheckTest = initWith("friends")
+  run failedMinorAgeCheckTest = initWith("friendship")
     .then(ageCheck("t", false))
     .then(retrieve("u", "social", Set("t")))
     .fail()
 
-  run restoredTeenPartnerAgeTest = initWith("friends")
+  run restoredTeenPartnerAgeTest = initWith("friendship")
     .then(ageCheck("u", false))
     .then(ageCheck("u", true))
     .then(retrieve("t", "social", Set("u")))
     .then(intro("u", "social", false, ""))
     .expect(n.teenIntros == 1 and safety)
 
-  run agePassPreservesReportTest = initWith("friends")
+  run agePassPreservesReportTest = initWith("friendship")
     .then(ageCheck("u", false))
     .then(loseReady("u"))
     .then(ageCheck("u", true))
