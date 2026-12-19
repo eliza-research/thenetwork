@@ -19,16 +19,11 @@ const HELP_WORDS = new Set<string>(KEYWORDS.help);
 
 export { HELP_TEXT, STOP_CONFIRMATION };
 
-// The app domains a "stop <app>" / "leave <app>" names, so a per-app leave is not read
-// as a global STOP (core parseOptOut needs the list; without it "Stop slop" reads global).
 const APP_DOMAINS = Object.values(APPS).map(a => a.domain);
 
 export function detectKeyword(body: string): Keyword | undefined {
   const t = keywordKey(body);
   if (STOP_WORDS.has(t) || isDirectSharedLineStop(body)) return "STOP";
-  // A free-text opt-out ("please stop texting me", "STOP please remove me from all
-  // outreach") is a STOP on the shared line too, the way the production gateway reads it
-  // (core parseOptOut, platform consent.ts). Only a global one: a per-app leave is not a STOP.
   const conversation = parseOptOut(body, { apps: APP_DOMAINS });
   if (conversation.match !== "none" && conversation.scope === "all") return "STOP";
   if (START_WORDS.has(t)) return "START";
