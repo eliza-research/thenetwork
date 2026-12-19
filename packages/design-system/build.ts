@@ -18,6 +18,7 @@ import {
 } from "../core/src/generated/brandIdentity.ts"
 import { buildTokenProject, checkTokenProject, writeTextIfChanged } from "../../.vibestack/vibestack/design/project.ts"
 import { type BrandId, brandIds } from "./src/brands.ts"
+import { parseDesignCommand } from "./src/command.ts"
 
 const root = dirname(fileURLToPath(import.meta.url))
 const brandDir = (brand: BrandId) => join(root, "brands", brand)
@@ -226,9 +227,8 @@ function check(): string[] {
   return [...keySetIssues(), ...accentIssues(), ...colorRuleIssues(), ...brandIds.flatMap((brand) => runBrand(brand, "check"))]
 }
 
-const [command = "build"] = process.argv.slice(2)
 try {
-  if (command !== "build" && command !== "check") throw new Error("usage: build.ts [build|check]")
+  const command = parseDesignCommand(process.argv.slice(2))
   const issues = command === "build" ? build() : check()
   if (issues.length) throw new Error(issues.join("\n"))
 } catch (error) {
