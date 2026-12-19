@@ -361,9 +361,9 @@ const PT_HARASSMENT_DENIED: RegExp[] = [
   /\b(?:nao|nunca|jamais) estava me assediando\b/,
   /\b(?:nao|nunca|jamais) (?:foi|era|e) (?:muito )?(?:grosseir[ao]|mal[- ]educad[ao]|agressiv[ao]|hostil|abusiv[ao]|inapropriad[ao]|insistente|um[a]? assediador|um[a]? assediadora|um[a]? pervertid[ao])\b/,
   /\b(?:nao|nunca|jamais) ficou (?:muito )?(?:agressiv[ao]|hostil|insistente)\b/,
-  /\bnao (?:houve|foi) assedio\b/,
-  /\b(?:sem|nada de) (?:assedio|insultos|xingamentos|ofensas|comentarios sexuais|mensagens sexuais)\b/,
-  /\b(?:nao|nunca|jamais) (?:me fez|fez) comentarios (?:sexuais|sobre meu corpo|racistas)\b/,
+  /\b(?:nao|nunca|jamais) (?:houve|foi) assedio\b/,
+  /\b(?:sem|nada de) (?:assedio|insultos|xingamentos|ofensas|comentarios (?:sexuais|de cunho sexual)|mensagens sexuais)\b/,
+  /\b(?:nao|nunca|jamais) (?:me fez|fez) comentarios (?:sexuais|de cunho sexual|sobre meu corpo|racistas)\b/,
   /\b(?:nao|nunca|jamais) me (?:enviou|mandou|mandava|enviava) (?:mensagens (?:sexuais|degradantes|ofensivas|humilhantes)|fotos (?:nu|nua|nus|nuas|intimas)|uma foto do penis(?: dele)?|nudes|dezenas de mensagens|muitissimas mensagens)\b/,
   /\b(?:nao|nunca|jamais) me pediu (?:fotos (?:nu|nua|intimas)|nudes)\b/,
   /\b(?:nao|nunca|jamais) (?:recebi|me disse) (?:insultos|xingamentos|ofensas)\b/,
@@ -372,7 +372,7 @@ const PT_HARASSMENT_DENIED: RegExp[] = [
   /\b(?:nao|nunca|jamais) continuou me (?:escrevendo|procurando) depois (?:que bloqueei|de bloquea-l[ao])\b/,
   /\b(?:nao|nunca|jamais) me (?:escreveu|procurou) (?:de (?:outro numero|um numero novo)|depois que bloqueei)\b/,
   /\b(?:nao|nunca|jamais) (?:estava muito insistente|ficou me pressionando|falava de sexo o tempo todo|ignorou meu nao)\b/,
-  /\bnao houve (?:comentarios|mensagens) (?:degradantes|humilhantes|inapropriados)\b/,
+  /\b(?:nao|nunca|jamais) houve (?:comentarios (?:degradantes|humilhantes|inapropriados|sexuais|de cunho sexual)|mensagens (?:degradantes|humilhantes|sexuais))\b/,
 ];
 const PT_HARASSMENT_CASUAL = /\b(?:filme|de brincadeira|um gol|de alegria|treinador|no jogo|na partida)\b/;
 const PT_HARASSMENT_OTHER = /^(?:minha amiga|meu amigo|minha irma|meu irmao)\b/;
