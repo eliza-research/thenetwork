@@ -24,8 +24,13 @@ export const teenMinutesAllowed = (startMinute: number, minutes: number): boolea
   teenMeetingAllowed(true, false, startMinute, startMinute + minutes, false);
 
 export function teenWindowAllowed(tz: string, start: number, end: number): boolean {
-  if (!(end >= start)) return false;
-  const local = localParts(start, tz);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return false;
+  let local: ReturnType<typeof localParts>;
+  try {
+    local = localParts(start, tz);
+  } catch {
+    return false; // an unusable zone cannot prove the meeting is in daytime: fail closed
+  }
   const subMinute = (((start % 60_000) + 60_000) % 60_000) / 60_000;
   return teenMinutesAllowed(local.hour * 60 + local.minute + subMinute, (end - start) / 60_000);
 }
