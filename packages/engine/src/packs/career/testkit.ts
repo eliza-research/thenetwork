@@ -95,6 +95,6 @@ export function careerTestWorld(o: CareerTestWorldOptions = {}): EngineInput {
     if (rng.chance(0.03)) safetyHolds.push({ memberId: id, from: now - DAY, reason: "report under review" });
   }
   // A few blocks between candidates and job seats (a candidate blocked a hiring manager).
-  for (let k = 0; k < 6; k++) edges.push({ from: `c${String(rng.int(nCand - 1)).padStart(4, "0")}`, to: `j${String(rng.int(nJobs - 1)).padStart(3, "0")}`, type: "blocked", strength: 1, explicit: true, createdAt: now - 2 * DAY });
+  if (nCand > 0 && nJobs > 0) for (let k = 0; k < 6; k++) edges.push({ from: `c${String(rng.int(nCand)).padStart(4, "0")}`, to: `j${String(rng.int(nJobs)).padStart(3, "0")}`, type: "blocked", strength: 1, explicit: true, createdAt: now - 2 * DAY });
   return { now, members, facets, intents, presence, edges, recentProposals: [], safetyHolds, idAliases, interactions: [] };
 }
