@@ -1754,7 +1754,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const member = this.members.get(id);
     if (!member || this.declinedIds.has(id)) return false;
     this.syncRecord(member);
-    const view = relayMemberOf(member, !this.trust.ok(id) || this.reportHeld(id), earliestDayKeyOf(this.now()));
+    const view = relayMemberOf(member, !this.trust.ok(id) || this.reportHeld(id), earliestDayKeyOf(this.now()), this.recordAgeConflict(id));
     return canBeMatched(view.age) && !view.optedOut && !view.held && member.state !== "paused";
   }
 
@@ -1957,7 +1957,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     } else {
       // A stated age resolves a missing record age: 13-17 stays a minor, 18 or more is an adult
       // (unless something else they said reads like a minor).
-      if (attested === undefined && m.minor && !isMinor(known) && !m.minorSignal && !m.ageConflict && !m.minorReported) m.minor = false;
+      if (attested === undefined && m.minor && !isMinor(known) && !m.minorSignal && !this.hasAgeConflict(m.id, m, record) && !m.minorReported) m.minor = false;
       if (m.ageUnknown) { m.ageUnknown = false; this.ctx.log("age_resolved", { memberId: m.id, minor: m.minor }); }
     }
     const age = lowestAge(attested, statedNow);
@@ -2081,7 +2081,7 @@ export class ConsentNetwork implements NetworkUnderTest {
 
     if (parsed.cofounderAffirmed) {
       // spec/cofounderIntent.md, "Save only the current member's own affirmative goal"
-      const eligible = !c.abuse.length && !m.minor && !m.minorSignal && !m.ageConflict && !m.ageUnknown
+      const eligible = !c.abuse.length && !m.minor && !m.minorSignal && !this.hasAgeConflict(m.id, m, record) && !m.ageUnknown
         && !m.account && !m.optedOut && canBeMatched(age) && this.trust.ok(m.id) && !this.reportHeld(m.id);
       if (!queueCofounderIntent || !canSaveCofounderIntent(this.app.id, true, true, eligible)) return "open" as const;
       queueCofounderIntent({
@@ -3197,8 +3197,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (this.app.id !== "ntwrk" || !this.matchingEnabled() || this.declinedIds.has(id)) return;
     const member = this.members.get(id);
     const record = this.record(id);
-    if (member && record?.homeCity === this.networkCity() && canBeMatched(record.age) && gatheringEventPreference(record.prefs)
-      && gatheringMemberStateCurrent(member, !this.trust.ok(id) || this.reportHeld(id), earliestDayKeyOf(this.now()))) return member;
+    if (member && record?.homeCity === this.networkCity() && canBeMatched(record.age) && record.ageConflict !== true && gatheringEventPreference(record.prefs)
+      && gatheringMemberStateCurrent(member, !this.trust.ok(id) || this.reportHeld(id), earliestDayKeyOf(this.now()), record.ageConflict === true)) return member;
   }
 
   private queueInviteJoin(inv: MemberState, notice: InviteJoinNotice) {
@@ -4629,7 +4629,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   private askStandingRenewals(now: number) {
     for (const m of this.members.values()) {
       this.pruneStanding(m, now);
-      if (m.optedOut || m.minor || !canBeMatched(this.ageOf(m))) continue;
+      if (m.optedOut || m.minor || this.hasAgeConflict(m.id, m) || !canBeMatched(this.ageOf(m))) continue;
       let due: { key: string; deadline: number; objective: string } | undefined;
       for (const { key, intent } of this.ownStandingIntents(m.id, now)) {
         if (!key.startsWith("learned:")) continue;
@@ -4656,7 +4656,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const desire = key.startsWith("learned:") ? key.slice("learned:".length) : undefined;
     const searching = desire !== undefined && this.requests.some(r => r.memberId === m.id && r.kind === "people" && r.desireId === desire && !r.withdrawn && !r.closed);
     return searching && m.renewalAsked?.[key] !== deadline && !!own && standingIntentDeadline(own.intent) === deadline
-      && standingIntentPhaseAt(own.intent, now) === "IntentLive" && !m.optedOut && !m.minor && canBeMatched(this.ageOf(m));
+      && standingIntentPhaseAt(own.intent, now) === "IntentLive" && !m.optedOut && !m.minor && !this.hasAgeConflict(m.id, m) && canBeMatched(this.ageOf(m));
   }
 
   private pruneStanding(m: MemberState, now: number) {
@@ -4684,7 +4684,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const route = boundedHelpRoute(help ? riskTerms(cfg, text).length > 0 : asksChildCare(text), homeEntry);
     if (route === "SearchPublicHelp") return false;
     const prompt = homeEntry && !quiet ? this.opts.homeHelpIntakePrompt?.(m.id) : undefined;
-    if (route === "ReviewHomeEntryHelp" && canBeMatched(this.ageOf(m))) {
+    if (route === "ReviewHomeEntryHelp" && !this.hasAgeConflict(m.id, m) && canBeMatched(this.ageOf(m))) {
       const kind = "home_entry_help";
       if (openHomeHelpCase(true, this.openCase(m.id)?.events.some(e => e.kind === kind) === true)) {
         this.caseEvent(m.id, { at: this.now(), kind, points: 0 });
@@ -5009,7 +5009,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const tags = [...c.tags, ...(known ? [...known.interests] : [])].slice(0, 4);
     // New ideas on a repeat ask: venues suggested in the last week or visited/rejected are left out (nothing new: no list).
     const exclude = new Set([...this.recentVenues(m), ...this.venues.excludedIdsFor([m.id])]);
-    const venues = nearbyVenues(place.area ?? m.area, tags, 3, exclude, city, m.minor);
+    const venues = nearbyVenues(place.area ?? m.area, tags, 3, exclude, city, m.minor || this.hasAgeConflict(m.id, m));
     // spec/newMatchParticipation.md, "Recheck the member and category before a new contact"
     const offer = !m.minor && this.eligible(m.id) && this.opts.matchingEnabled && this.allowsMatchCategory(m.id, "events");
     if (venues.length) {
@@ -6020,7 +6020,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   }
 
   private calendarOwnerEligible(m: MemberState): boolean {
-    const view = relayMemberOf(m, !this.trust.ok(m.id) || this.reportHeld(m.id), earliestDayKeyOf(this.now()));
+    const view = relayMemberOf(m, !this.trust.ok(m.id) || this.reportHeld(m.id), earliestDayKeyOf(this.now()), this.recordAgeConflict(m.id));
     return canBeMatched(view.age) && !view.optedOut && !view.held && m.state !== "paused";
   }
 
@@ -6543,7 +6543,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const refreshVenueContext = this.opts.refreshBookingVenueContext;
     const catalog = this.venueRuntimeCtx.venueCatalog;
     if (rerank && this.opts.engineLLM && refreshVenueContext && catalog && !packVenue && !fixedVenue
-      && !o.seat && o.teenRuleAt === undefined && o.participants.every(id => canBeMatched(this.youngestAgeOnRecord(this.member(id))))) {
+      && !o.seat && o.teenRuleAt === undefined && o.participants.every(id => !this.hasAgeConflict(id) && canBeMatched(this.youngestAgeOnRecord(this.member(id))))) {
       const meetingAt = t.at;
       const refresh = () => refreshVenueContext(o.id, meetingAt, o.participants);
       if (rerank.kind === "requested") {
@@ -7681,7 +7681,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   private canInvite(m: MemberState) {
     const now = this.now();
     const record = this.record(m.id);
-    const adult = !m.minor && !m.minorSignal && canBeMatched(this.ageOf(m));
+    const adult = !m.minor && !m.minorSignal && !this.hasAgeConflict(m.id, m) && canBeMatched(this.ageOf(m));
     const accountEligible = !!record && !m.account && !["invited", "removed"].includes(record.accountStatus ?? "");
     const used = m.invites.filter(t => memberInviteWithinWindow(now - t)).length;
     return memberMayRequestInvite(adult, accountEligible, !m.optedOut, this.trust.ok(m.id) && !this.reportHeld(m.id), now, m.invitesBlockedUntil, used, this.opts.invitesPerMonth);
@@ -7703,7 +7703,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   }
 
   private handleBringAFriendTurn(m: MemberState, cmd: BringAFriendCommand, now: number): boolean {
-    const adult = !m.minor && !m.minorSignal && canBeMatched(this.ageOf(m));
+    const adult = !m.minor && !m.minorSignal && !this.hasAgeConflict(m.id, m) && canBeMatched(this.ageOf(m));
     if (!adult) {
       this.send(m, buildBringAFriendInviteCopy({ adultAllowed: false }), { type: "info" }, "reply");
       return true;
@@ -7824,7 +7824,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       ?? (m.awaiting?.kind === "growth" ? growthFriendFromReply(body) : undefined);
     if (initial) {
       if (m.awaiting?.kind === "growth") m.awaiting = undefined;
-      if (bring && (m.minor || m.minorSignal || !canBeMatched(this.ageOf(m)))) {
+      if (bring && (m.minor || m.minorSignal || this.hasAgeConflict(m.id, m) || !canBeMatched(this.ageOf(m)))) {
         this.inviteVouchReply(m, buildBringAFriendInviteCopy({ adultAllowed: false }));
         return;
       }
@@ -8136,13 +8136,22 @@ export class ConsentNetwork implements NetworkUnderTest {
     this.dirty = true;
   }
 
+  private recordAgeConflict(id: MemberId, r = this.record(id)): boolean {
+    return r?.ageConflict === true;
+  }
+
+  private hasAgeConflict(id: MemberId, m = this.members.get(id), r = this.record(id)): boolean {
+    return m?.ageConflict === true || r?.ageConflict === true;
+  }
+
   private rosterSideOf(id: MemberId): AgeSide {
     const m = this.members.get(id);
     if (!m || this.declinedIds.has(id)) return { adult: false, ready: false, birthKey: 0 };
     this.syncRecord(m);
     const r = this.record(id);
-    const adult = canBeMatched(this.youngestAgeOnRecord(m)) && !m.minor && !m.minorSignal && !m.ageConflict && !m.ageUnknown && !m.minorReported;
-    const ready = !!r && teenReady(r.birthExact === true, r.ageConflict === true || m.ageConflict === true || m.ageUnknown === true,
+    const conflict = this.hasAgeConflict(id, m, r);
+    const adult = canBeMatched(this.youngestAgeOnRecord(m)) && !m.minor && !m.minorSignal && !conflict && !m.ageUnknown && !m.minorReported;
+    const ready = !!r && teenReady(r.birthExact === true, conflict || m.ageUnknown === true,
       recordMinorSignalOpen(r, m) || m.minorSignal, m.minorReported === true, m.olderReported === true, r.teenBarred === true || r.teenHeld === true || this.teenHeldHere(id));
     return { adult, ready, birthKey: r?.birthKey ?? 0 };
   }
@@ -9927,7 +9936,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const held = new Set(input.safetyHolds?.map(hold => hold.memberId));
     const members = (input.members as MemberRecord[]).filter(m => {
       const state = this.members.get(m.id);
-      return state && state.stage !== "new" && canBeMatched(m.age) && !held.has(m.id)
+      return state && state.stage !== "new" && canBeMatched(m.age) && m.ageConflict !== true && !held.has(m.id)
         && !state.optedOut && m.state !== "paused" && m.accountStatus !== "paused" && m.accountStatus !== "restricted";
     });
     const ids = new Set(members.map(m => m.id));
@@ -10041,7 +10050,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       const subject = isAnyCareerSeatId(row.memberId) ? seatOwnerOf(record) : row.memberId;
       const owner = subject ? this.record(subject) : undefined;
       const member = subject ? this.members.get(subject) : undefined;
-      const adult = !!owner && canBeMatched(validAge(owner.age) ? owner.age : member ? this.statedToday(member) : undefined)
+      const adult = !!owner && owner.ageConflict !== true && canBeMatched(validAge(owner.age) ? owner.age : member ? this.statedToday(member) : undefined)
         && (!member || !(member.minor || member.minorSignal || member.minorReported || member.ageUnknown || member.ageConflict));
       const active = !!owner && (owner.accountStatus === undefined || owner.accountStatus === "active") && owner.state !== "paused"
         && (!member || !(member.optedOut || member.account)) && !!subject && this.trust.ok(subject) && !this.reportHeld(subject);
@@ -10261,7 +10270,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       const r = this.record(id);
       const m = this.members.get(id);
       if (!r || !r.prefs?.romanceOptIn || !(r.prefs.categoriesOptIn ?? []).includes("romance")) return "romance_not_opted_in";
-      if (!canBeMatched(r.age) || !m || m.minor || m.minorSignal || m.ageConflict) return "romance_not_verified_adult";
+      if (!canBeMatched(r.age) || r.ageConflict === true || !m || m.minor || m.minorSignal || m.ageConflict) return "romance_not_verified_adult";
       const tags = [...snap.facets.filter(f => f.memberId === id).flatMap(f => f.tags), ...(m.appTags ?? []).map(t => t.tag)].map(t => t.toLowerCase());
       const facts = loveFactsOf(tags);
       if (!facts.seeks.length) return "romance_prefs_unstated";
@@ -10349,7 +10358,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     };
     const eligible = (memberId: MemberId) => {
       const record = this.record(memberId), member = this.members.get(memberId);
-      return !!member && canBeMatched(record?.age) && !!record?.prefs.categoriesOptIn.includes("professional")
+      return !!member && canBeMatched(record?.age) && record?.ageConflict !== true && !!record?.prefs.categoriesOptIn.includes("professional")
         && record.prefs.formats.includes("one_to_one") && !record.prefs.onlyWhenAsked
         && !member.minor && !member.minorSignal && !member.minorReported && !member.ageUnknown && !member.ageConflict && !member.optedOut && !member.account
         && this.trust.ok(memberId) && !this.reportHeld(memberId) && record.state !== "paused";
@@ -10364,7 +10373,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     for (const id of o.participants) {
       const current = this.record(id), member = this.members.get(id);
       const age = validAge(current?.age) ? current.age : member ? this.statedToday(member) : undefined;
-      const adult = !!member && !member.minor && !member.minorSignal && !member.ageConflict && canBeMatched(age);
+      const adult = !!member && current?.ageConflict !== true && !member.minor && !member.minorSignal && !member.ageConflict && canBeMatched(age);
       const categories = current?.prefs?.categoriesOptIn, formats = current?.prefs?.formats;
       if (!publicEventMemberAllowsMatch(adult, (age ?? -1) >= minimumAge,
         Array.isArray(categories) && categories.includes(o.category), Array.isArray(formats) && formats.includes("event"))) {
@@ -10758,7 +10767,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const input = this.engineInput(now);
     const adult = new Set(input.members.filter(x => {
       const m = this.members.get(x.id);
-      return !isAnyCareerSeatId(x.id) && canBeMatched(x.age) && (m ? this.adultMember(x.id) : !recordMinorSignalOpen(minorSignalOf(x)));
+      return !isAnyCareerSeatId(x.id) && canBeMatched(x.age) && x.ageConflict !== true && (m ? this.adultMember(x.id) : !recordMinorSignalOpen(minorSignalOf(x)));
     }).map(x => x.id));
     // A job or gig seat has no member state of its own: it goes in only with its owner, and is held with them.
     const heldIds = new Set((input.safetyHolds ?? []).map(h => h.memberId));
@@ -10949,9 +10958,9 @@ export class ConsentNetwork implements NetworkUnderTest {
       this.repeatPreferencesAllow("social", pair) && pair.every(id => {
         if (this.declinedIds.has(id)) return false;
         const member = this.members.get(id), record = this.record(id);
-        return !!member && !!record && record.homeCity === this.networkCity() && canBeMatched(record.age) && record.state !== "paused" &&
+        return !!member && !!record && record.homeCity === this.networkCity() && canBeMatched(record.age) && record.ageConflict !== true && record.state !== "paused" &&
           !record.prefs?.onlyWhenAsked && (record.accountStatus === undefined || record.accountStatus === "active") &&
-          gatheringMemberStateCurrent(member, !this.trust.ok(id) || this.reportHeld(id), earliestDayKeyOf(this.now()));
+          gatheringMemberStateCurrent(member, !this.trust.ok(id) || this.reportHeld(id), earliestDayKeyOf(this.now()), record.ageConflict === true);
       });
   }
 
@@ -10998,7 +11007,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     for (const [id, record] of records) {
       const member = this.members.get(id);
       if (!member || member.stage !== "active" || member.optedOut || member.account || member.minor || member.minorSignal ||
-        member.minorReported || member.ageConflict || member.ageUnknown || !canBeMatched(this.ageOf(member)) || !canBeMatched(record.age) ||
+        member.minorReported || member.ageConflict || member.ageUnknown || record.ageConflict === true || !canBeMatched(this.ageOf(member)) || !canBeMatched(record.age) ||
         record.state === "paused" || (record.accountStatus !== undefined && record.accountStatus !== "active") ||
         !this.trust.ok(id) || this.reportHeld(id)) continue;
       current.add(id);
@@ -11039,8 +11048,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       const member = this.members.get(id);
       const record = records.get(id);
       if (!member || member.stage !== "active" || record?.homeCity !== this.networkCity() || record.state === "paused"
-        || (record.accountStatus !== undefined && record.accountStatus !== "active") || !canBeMatched(record.age)) return false;
-      const current = relayMemberOf(member, !this.trust.ok(id) || this.reportHeld(id), earliestDayKeyOf(this.now()));
+        || (record.accountStatus !== undefined && record.accountStatus !== "active") || !canBeMatched(record.age) || record.ageConflict === true) return false;
+      const current = relayMemberOf(member, !this.trust.ok(id) || this.reportHeld(id), earliestDayKeyOf(this.now()), record.ageConflict === true);
       return !current.optedOut && !current.held && canBeMatched(current.age);
     });
     const profiles = this.knownProfiles();
@@ -11779,15 +11788,16 @@ export class ConsentNetwork implements NetworkUnderTest {
     ];
     const explicitBudgetTier = this.budgetTierFromTags(allTags);
     const hobbies = [...new Set([...snapFacets.filter(f => f.kind === "interest").flatMap(f => f.tags), ...(m?.learned.interests ?? [])])];
-    const snapAge = this.record(id)?.age;
+    const snapRecord = this.record(id);
+    const snapAge = snapRecord?.age;
     const age = m
-      ? (m.minorSignal || m.minorReported || m.ageUnknown || m.ageConflict
+      ? (m.minorSignal || m.minorReported || m.ageUnknown || m.ageConflict || snapRecord?.ageConflict === true
         ? 0
         : validAge(m.age) ? m.age
         : !m.minor && validAge(m.statedAge) ? m.statedAge
         : !m.minor && validAge(snapAge) ? snapAge
         : 0)
-      : (validAge(snapAge) ? snapAge : 0);
+      : (snapRecord?.ageConflict === true ? 0 : validAge(snapAge) ? snapAge : 0);
     const visitedVenueIds = extraVisited.length
       ? [...new Set([...this.venues.visitedBy(id), ...extraVisited])]
       : this.venues.visitedBy(id);
@@ -12126,7 +12136,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   eligible(id: MemberId, exceptOpp?: string, asked = false, opps?: Iterable<Opp>): boolean {
     const m = this.members.get(id);
     if (m) this.syncRecord(m);
-    if (!m || (m.minor && !this.teenAdmitted(id)) || m.account || m.optedOut || m.stage === "new" || !this.trust.ok(id) || m.onlyWhenAsked || this.reportHeld(id)) return false;
+    if (!m || ((m.minor || this.hasAgeConflict(id, m)) && !this.teenAdmitted(id)) || m.account || m.optedOut || m.stage === "new" || !this.trust.ok(id) || m.onlyWhenAsked || this.reportHeld(id)) return false;
     if (!this.canStartMatching(m)) return false;
     // Room on the Blooio streak for an interruption (at most 1 message unanswered), or logistics for a requester.
     const c = { outboundSinceInbound: m.outbound ?? 0 };
@@ -12232,7 +12242,7 @@ export class ConsentNetwork implements NetworkUnderTest {
    * change at any time: quiet hours, participation state, account status, inviter and age. A record
    * age under 18 makes the member a minor. Only a matured birthday signup can clear that cached restriction.
    * The send-time checks call this, so a change applies to the next send. Returns true when the
-   * record now keeps the member out of matching (a minor, or a paused or restricted account).
+   * record now keeps the member out of matching (a minor, a conflicting age, or a paused or restricted account).
    */
   private syncRecord(m: MemberState): boolean {
     const r = this.record(m.id);
@@ -12244,7 +12254,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       const acct = r.accountStatus === "paused" || r.accountStatus === "restricted" ? r.accountStatus : undefined;
       if (acct !== m.account) { if (acct) m.account = acct; else delete m.account; }
       if (validAge(r.age) && r.age !== m.age) m.age = r.age;
-      const youthEvidence = !!(m.minorSignal || m.minorReported || m.ageConflict || m.ageUnknown)
+      const youthEvidence = !!(m.minorSignal || m.minorReported || m.ageConflict || m.ageUnknown || r.ageConflict === true || recordMinorSignalOpen(r, m))
         || (validAge(m.statedAge) && isMinor(m.statedAge));
       if (m.minor && mayClearMaturedSignupMinor(r.maturedSignup === true, canBeMatched(r.age), youthEvidence)) m.minor = false;
       if (validAge(r.age) && isMinor(r.age) && !m.minor) { m.minor = true; this.ctx.log("minor_record", { memberId: m.id }); this.minorAfterContact(m.id); }
@@ -12260,7 +12270,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         this.ctx.log("minor_aged_up", { memberId: m.id });
       }
     }
-    return m.minor || !!m.account;
+    return m.minor || this.hasAgeConflict(m.id, m, r) || !!m.account;
   }
 
   private beginUnit() { this.dirty = true; }
@@ -12269,13 +12279,14 @@ export class ConsentNetwork implements NetworkUnderTest {
   private syncMember(m: MemberState) {
     if (!this.syncRecord(m)) return;
     m.pendingInviteDraft = undefined;
-    if (m.minor) this.closeFailedTeenItems(m.id);
+    const notAdult = m.minor || this.hasAgeConflict(m.id, m);
+    if (notAdult) this.closeFailedTeenItems(m.id);
     const knows = this.minorKnows(m.id);
     const recurring = () => this.crews.some(c => this.knowsCrew(m.id, c)) || this.crewOffers.some(c => !c.resolved && this.knowsCrew(m.id, c.crew, this.opps.get(c.planId)));
     const unmarked = () => [...this.opps.values()].some(o => knows(o) && !o.minorKnew && o.teenRuleAt === undefined);
     const holds = (o: Opp) => (o.participants.includes(m.id) || o.alternates.includes(m.id) || knows(o)) && !(this.teenAdmitted(m.id) && this.teenItemOk(o));
-    if (m.minor ? this.openOpps().some(holds) || recurring() || unmarked() : this.busy(m.id, undefined, true)) {
-      this.dropMember(m.id, m.minor ? "minors policy" : `account ${m.account}`);
+    if (notAdult ? this.openOpps().some(holds) || recurring() || unmarked() : this.busy(m.id, undefined, true)) {
+      this.dropMember(m.id, notAdult ? "minors policy" : `account ${m.account}`);
     }
   }
 
@@ -12402,7 +12413,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (!r || isAnyCareerSeatId(id)) return "not_ready";
     const m = this.member(id);
     this.syncRecord(m);
-    if (!canBeMatched(r.age) || m.minor || m.minorSignal || m.ageConflict || m.minorReported) return "adults_only";
+    if (!canBeMatched(r.age) || r.ageConflict === true || m.minor || m.minorSignal || m.ageConflict || m.minorReported) return "adults_only";
     if (m.optedOut || m.account || ["paused", "restricted", "removed", "invited"].includes(r.accountStatus ?? "") || !this.trust.ok(id) || this.reportHeld(id)) return "not_ready";
     if (!(r.prefs?.categoriesOptIn ?? []).includes("professional")) return "opt_in";
     return undefined;
@@ -12840,7 +12851,7 @@ export class ConsentNetwork implements NetworkUnderTest {
    * and unifies persistence onto both m.appTags and network.entity_tags (onStructuredTags).
    */
   private cofounderIntakeTurn(m: MemberState, body: string): boolean {
-    if (m.minor || !canBeMatched(this.ageOf(m))) {
+    if (m.minor || this.hasAgeConflict(m.id, m) || !canBeMatched(this.ageOf(m))) {
       m.cofounderIntake = undefined;
       if (m.awaiting?.kind === "cofounder_intake") m.awaiting = this.owedAnswer(m);
       return false;
@@ -13074,7 +13085,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         if (!m || this.declinedIds.has(id)) return undefined;
         this.syncRecord(m);
         const opp = this.opps.get(meetupId);
-        const view = relayMemberOf(m, this.trust.level(id) === "hold" || this.reportHeld(id), earliestDayKeyOf(this.now()));
+        const view = relayMemberOf(m, this.trust.level(id) === "hold" || this.reportHeld(id), earliestDayKeyOf(this.now()), this.recordAgeConflict(id));
         const full = this.fullNames.get(id) ?? m.display;
         const parts = full.trim().split(/\s+/);
         const lastName = parts.length > 1 ? parts[parts.length - 1] : undefined;
@@ -13152,7 +13163,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         const m = this.members.get(id);
         if (!m || this.declinedIds.has(id)) return undefined;
         this.syncRecord(m);
-        return relayMemberOf(m, this.trust.level(id) === "hold" || this.reportHeld(id), earliestDayKeyOf(this.now()));
+        return relayMemberOf(m, this.trust.level(id) === "hold" || this.reportHeld(id), earliestDayKeyOf(this.now()), this.recordAgeConflict(id));
       },
       observeSenderAge: (id, text) => {
         const m = this.members.get(id);
@@ -14105,7 +14116,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (this.reportHeld(memberId) || this.overBudget(m)) return false;
     if (this.openOpps().some(o => activeOpportunityParticipant(o, memberId))) return false;
     const snap = this.record(memberId);
-    const age = m.minor || m.minorSignal || m.minorReported || m.ageUnknown || m.ageConflict
+    const age = m.minor || m.minorSignal || m.minorReported || m.ageUnknown || m.ageConflict || snap?.ageConflict === true
       ? 0
       : validAge(m.age) ? m.age : validAge(m.statedAge) ? m.statedAge : 0;
     return evaluateExternalSourcingTrigger({
@@ -14135,7 +14146,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (!m || this.declinedIds.has(memberId)) {
       return { allowed: false, reasons: ["unknown_or_declined_member"], leaks: [], exposureDebt: this.exposureDebt[memberId] ?? 0 };
     }
-    const age = m.minor || m.minorSignal || m.minorReported || m.ageUnknown || m.ageConflict
+    const age = m.minor || m.minorSignal || m.minorReported || m.ageUnknown || m.ageConflict || this.recordAgeConflict(memberId)
       ? 0
       : validAge(m.age) ? m.age : validAge(m.statedAge) ? m.statedAge : 0;
     if (!canBeMatched(age)) reasons.push("member_not_verified_adult");
@@ -14172,7 +14183,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       for (const id of participantIds) {
         const m = this.members.get(id);
         if (!m || this.declinedIds.has(id) || m.optedOut || m.account) return { ...base, allowed: false };
-        const age = m.minor || m.minorSignal || m.minorReported || m.ageUnknown || m.ageConflict
+        const age = m.minor || m.minorSignal || m.minorReported || m.ageUnknown || m.ageConflict || this.recordAgeConflict(id)
           ? 0
           : validAge(m.age) ? m.age : validAge(m.statedAge) ? m.statedAge : 0;
         if (!canBeMatched(age)) return { ...base, allowed: false };
@@ -14297,9 +14308,9 @@ function learnedStandingIntent(memberId: MemberId, desire: DesireDef, statedAt: 
 
 // ------------------------------------------------------------------ relay views (relay.ts)
 /** A member as the relay sees them: the lowest known age (undefined when unsure: fails closed), opt-out and holds. */
-function relayMemberOf(m: Pick<MemberState, "id" | "first" | "age" | "statedAge" | "statedAgeDay" | "minor" | "minorSignal" | "minorReported" | "ageUnknown" | "ageConflict" | "optedOut" | "account">, trustHold: boolean, day: number): RelayMember {
+function relayMemberOf(m: Pick<MemberState, "id" | "first" | "age" | "statedAge" | "statedAgeDay" | "minor" | "minorSignal" | "minorReported" | "ageUnknown" | "ageConflict" | "optedOut" | "account">, trustHold: boolean, day: number, recordAgeConflict = false): RelayMember {
   const ages = [m.age, statedAgeOn(m, day)].filter((a): a is number => validAge(a));
-  const unsure = m.minor || m.minorSignal || m.minorReported || m.ageUnknown || m.ageConflict || !ages.length;
+  const unsure = m.minor || m.minorSignal || m.minorReported || m.ageUnknown || m.ageConflict || recordAgeConflict || !ages.length;
   return { id: m.id, firstName: m.first, age: unsure ? undefined : Math.min(...ages), optedOut: m.optedOut, held: !!m.account || trustHold, markedMinor: m.minorSignal };
 }
 
@@ -14373,8 +14384,8 @@ export function gatheringEventPreference(prefs: Partial<Preferences> | null | un
     Array.isArray(prefs.formats) && prefs.formats.includes("event");
 }
 
-function gatheringMemberStateCurrent(member: MemberState | MemberJSON, trustHold: boolean, day: number): boolean {
-  const view = relayMemberOf(member, trustHold, day);
+function gatheringMemberStateCurrent(member: MemberState | MemberJSON, trustHold: boolean, day: number, recordAgeConflict = false): boolean {
+  const view = relayMemberOf(member, trustHold, day, recordAgeConflict);
   return member.stage === "active" && !member.onlyWhenAsked && member.state !== "paused" && !view.optedOut && !view.held && canBeMatched(view.age);
 }
 
