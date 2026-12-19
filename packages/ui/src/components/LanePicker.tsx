@@ -126,7 +126,7 @@ export function LanePicker({
 
   return (
     <fieldset data-lane-picker onClick={loading ? undefined : onClick} className={cn("flex flex-col gap-2", className)} {...props}>
-      <legend className="mb-1 text-sm font-medium text-foreground">{legend}</legend>
+      <legend className="mb-1 text-sm font-medium text-foreground">{legend.trim() ? legend : "What you're open to"}</legend>
       <div className="flex flex-col gap-2">
         {ordered.map((domain) => {
           const copy = LANE_COPY[domain];
