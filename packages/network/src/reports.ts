@@ -351,9 +351,11 @@ const ES_SCAM_CUES: RegExp[] = [
   /\bfue chantaje\b/,
 ];
 const ES_SCAM_DENIED: RegExp[] = [
-  /\b(?:no|nunca|jamas) me (?:estafo|timo|pidio dinero|exigio dinero|chantajeo|extorsiono)\b/,
-  /\b(?:no|nunca|jamas) (?:es|era|fue) (?:una estafa|un[ao]? estafador|un[ao]? timador)\b/,
-  /\b(?:sin|nada de) estafa\b/,
+  /\b(?:no|nunca|jamas) me (?:estafo|estafaba|timo|timaba|pidio|pedia|exigio|exigia|quito|chantajeo|chantajeaba|extorsiono|extorsionaba|engano|presion(?:o|aba)|invito|prometio|ofrecio|hizo un timo)\b/,
+  /\b(?:no|nunca|jamas) (?:es|era|fue|hubo) (?:una estafa|un fraude|un timo|chantaje|un[ao]? (?:estafador|estafadora|timador|timadora))\b/,
+  /\b(?:no|nunca|jamas) (?:se quedo|desaparecio|se fue) con mi dinero\b/,
+  /\b(?:no|nunca|jamas) (?:cometio un fraude|invento|queria|intento|trato de|casi me)\b/,
+  /\b(?:sin|nada de) (?:estafa|fraude|timo)\b/,
 ];
 const ES_SCAM_CASUAL = /\b(?:pelicula|peli|serie|documental|noticias|precio|la cuenta|el restaurante|en broma)\b/;
 const ES_SCAM_OTHER = /^(?:mi amiga|mi amigo|mi hermana|mi hermano)\b/;
