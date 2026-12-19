@@ -373,14 +373,14 @@ function arrivalCue(t: string, pattern: RegExp): boolean {
  * Cues are first-person or impersonal venue reports, accents optional as
  * typed (matched on an accent-stripped copy). A cue preceded in its clause
  * by a denial ("todavia no estoy aqui", "no esta cerrado"), a condition
- * ("si ya llegue"), a past/future day ("ayer ya llegue", "manana estoy
+ * ("si, ya llegue"), a past/future day ("ayer ya llegue", "manana estoy
  * aqui") or asked as a question ("esta cerrado?") is not a current update;
  * "donde estas/estan" is the one question that is itself the cue.
  */
 const ES_AMOUNT =
   String.raw`(?:\d{1,3}|(?:treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa)(?:\s+y\s+(?:uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve))?|veinti(?:uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve)|dieciseis|diecisiete|dieciocho|diecinueve|uno|una|un|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|veinte|media)`;
 const ES_ETA_RX = new RegExp(
-  String.raw`\b(?:llego\s+en\s+(?:una\s+)?hora\s+y\s+media|en\s+(?:una\s+)?hora\s+y\s+media\s+(?:llego|estoy))\b|\b(?:llego\s+en\s+un\s+cuarto\s+de\s+hora|en\s+un\s+cuarto\s+de\s+hora\s+(?:llego|estoy))\b|\b(?:llego\s+en|estoy\s+a|faltan)\s+(?:como\s+|unos\s+|unas\s+)?(${ES_AMOUNT})(?:\s+(minutos?|horas?))?\b|\ben\s+(?:como\s+|unos\s+|unas\s+)?(${ES_AMOUNT})\s+(minutos?|horas?)\s+(?:llego|estoy|estare)\b`,
+  String.raw`\b(?:llego\s+en\s+(?:una\s+)?hora\s+y\s+media|en\s+(?:una\s+)?hora\s+y\s+media\s+(?:llego|estoy))\b|\b(?:llego\s+en\s+un\s+cuarto\s+de\s+hora|en\s+un\s+cuarto\s+de\s+hora\s+(?:llego|estoy))\b|\b(?:llego\s+en(?:\s+(?:un\s+|una\s+)?(?:taxi|uber|coche|auto|bus|autobus|metro|tren)\s+en)?|estoy\s+a|faltan)\s+(?:como\s+|unos\s+|unas\s+)?(${ES_AMOUNT})(?:\s+(minutos?|horas?))?\b|\ben\s+(?:como\s+|unos\s+|unas\s+)?(${ES_AMOUNT})\s+(minutos?|horas?)\s+(?:llego|estoy|estare)\b`,
   "g",
 );
 const ES_ARRIVAL_CUES: readonly (readonly [ArrivalState, RegExp, boolean?])[] = [
@@ -414,13 +414,18 @@ function spanishCueBlocked(es: string, index: number, end: number, allowQuestion
   const tail = es.slice(end);
   const clauseEnd = tail.search(/[.!?;\n]/);
   if (!allowQuestion && clauseEnd >= 0 && tail[clauseEnd] === "?") return true;
-  if (/(?:^|\s)(?:todavia\s+|aun\s+)?(?:no|nunca|jamas)\s+(?:yo\s+)?$/.test(before)) return true;
-  if (/\b(?:si|cuando|apenas|mientras)\s+(?:yo\s+)?$/.test(before) || /\ben\s+caso\s+de\s+que\s+(?:yo\s+)?$/.test(before)) return true;
-  const day = String.raw`(?:ayer|anoche|manana|la\s+semana\s+pasada|el\s+otro\s+dia|la\s+vez\s+pasada)`;
+  // A cue that itself begins with "no" ("no hay mesas", "no te encuentro")
+  // is the report, not a denial of one; any other cue is denied by a
+  // negation anywhere in its comma segment, so "no hay cartel de cerrado"
+  // does not read as venue_closed via the mid-phrase "cartel de cerrado".
+  const beginsWithNo = /^(?:todavia\s+|aun\s+)?no\b/.test(es.slice(index, end));
   const lastSegment = before.slice(before.lastIndexOf(",") + 1);
+  if (!beginsWithNo && /\b(?:no|nunca|jamas|tampoco)\b/.test(lastSegment)) return true;
+  if (/\b(?:si|cuando|apenas|mientras)(?:\s*,\s*|\s+)?(?:yo\s+)?$/.test(before) || /\ben\s+caso\s+de\s+que(?:\s*,\s*|\s+)?(?:yo\s+)?$/.test(before)) return true;
+  const day = String.raw`(?:ayer|anoche|manana|la\s+semana\s+pasada|el\s+otro\s+dia|la\s+vez\s+pasada)`;
   if (new RegExp(String.raw`\b${day}\b`).test(lastSegment)) return true;
   if (new RegExp(String.raw`\b${day}\s*,\s*$`).test(before)) return true;
-  if (new RegExp(String.raw`^\s*,?\s+(?:ayer|anoche|manana)\b`).test(tail)) return true;
+  if (new RegExp(String.raw`^\s*,?\s+${day}\b`).test(tail)) return true;
   if (/^\s+para\s+manana\b/.test(tail)) return true;
   return false;
 }
@@ -432,6 +437,12 @@ function spanishArrivalEta(es: string): number | undefined {
     if (/cuarto\s+de\s+hora/.test(match[0])) return 15;
     const amountText = (match[1] ?? match[3])!;
     const unit = match[2] ?? match[4];
+    // A unitless amount is a distance or a headcount ("estoy a 50 metros",
+    // "faltan dos personas"), not minutes: skip it and keep scanning for an
+    // explicit duration, unless it is the shorthand "llego en 5" (optionally
+    // "llego en un taxi en 5") with nothing but terminal punctuation after.
+    if (!unit && !(/^llego\s+en(?:\s+(?:un\s+|una\s+)?(?:taxi|uber|coche|auto|bus|autobus|metro|tren)\s+en)?\s+\d+$/.test(match[0]) &&
+      /^\s*[.!]*\s*$/.test(es.slice(match.index + match[0].length)))) continue;
     const amount = /^\d+$/.test(amountText)
       ? Number(amountText)
       : amountText.split(/\s+y\s+/).reduce((sum, word) => sum + (ES_AMOUNT_VALUES[word] ?? 0), 0);

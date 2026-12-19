@@ -16,6 +16,7 @@ test.each([
   ["aún no han abierto", "venue_closed", undefined],
   ["la puerta está cerrada", "venue_closed", undefined],
   ["dice cerrado en la puerta", "venue_closed", undefined],
+  ["hay cartel de cerrado", "venue_closed", undefined],
   ["esta cerrado", "venue_closed", undefined],
   ["está lleno", "venue_full", undefined],
   ["está llenísimo", "venue_full", undefined],
@@ -97,6 +98,11 @@ test.each([
   ["faltan diez minutos para que llegue", "en_route", 10],
   ["estoy en camino, llego en diez minutos", "en_route", 10],
   ["llego en como 10 minutos", "en_route", 10],
+  ["faltan dos personas, llego en 15 minutos", "en_route", 15],
+  ["estoy a 50 metros, llego en 12 minutos", "en_route", 12],
+  ["estoy en camino, estoy a 5 km", "en_route", undefined],
+  ["llego en 5", "en_route", 5],
+  ["llego en un taxi en 20 minutos", "en_route", 20],
   ["I'm here", "arrived", undefined],
   ["on my way", "en_route", undefined],
   ["it's closed", "venue_closed", undefined],
@@ -118,6 +124,15 @@ test.each([
   ["mañana estoy aquí", undefined, undefined],
   ["nos encontramos mañana", undefined, undefined],
   ["si ya llegué te aviso", undefined, undefined],
+  ["si, ya llegué te aviso", undefined, undefined],
+  ["si, tengo mesa te aviso", undefined, undefined],
+  ["ya llegué el otro día", undefined, undefined],
+  ["ya llegué la semana pasada", undefined, undefined],
+  ["ya llegué la vez pasada", undefined, undefined],
+  ["no hay cartel de cerrado", undefined, undefined],
+  ["no hay mucha fila", undefined, undefined],
+  ["estoy a 50 metros", undefined, undefined],
+  ["estoy a 5 km", undefined, undefined],
   ["cuando llegué estaba cerrado", "venue_closed", undefined],
   ["estoy en casa", undefined, undefined],
   ["ya estoy en casa", undefined, undefined],
@@ -147,3 +162,8 @@ test.each(["ya estamos todos", "estamos todos aquí", "ya llegamos todos"])(
   "reads a whole-group report in %j",
   body => expect(parseArrivalText(body)).toEqual({ state: "met", wholeRosterMet: true }),
 );
+
+test("a unitless distance after estoy en camino is not an ETA", () => {
+  expect(parseArrivalText("estoy en camino, estoy a 5 km")).toEqual({ state: "en_route" });
+  expect(parseArrivalText("llego en 5")).toEqual({ state: "en_route", etaMinutes: 5 });
+});
