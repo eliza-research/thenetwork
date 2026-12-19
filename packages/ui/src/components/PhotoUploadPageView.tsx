@@ -50,7 +50,10 @@ function RefusalLines({ refused }: { refused: readonly PhotoRefusalShown[] }) {
   );
 }
 
-const savedTitle = (count: number): string => (count === 1 ? "1 photo saved" : `${count} photos saved`);
+const savedTitle = (count: number): string => {
+  const shown = Number.isFinite(count) ? Math.floor(count) : 0;
+  return shown === 1 ? "1 photo saved" : shown > 1 ? `${shown} photos saved` : "No photos saved";
+};
 
 /**
  * The photo upload page of slop.date: the one step that the photo upload machine shows. Feed it `usePhotoUploadPage`.
