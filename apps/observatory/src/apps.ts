@@ -57,7 +57,11 @@ export function toNetworkReason(app: AppId, code: string, note?: string): { reas
   const r = appReason(app, code);
   if (!r) return undefined;
   const n = note?.trim();
-  return r.code === r.base ? { reason: r.base, ...(n ? { note: n } : {}) } : { reason: r.base, note: `[${r.code}]${n ? ` ${n}` : ""}` };
+  if (r.code === r.base) return { reason: r.base, ...(n ? { note: n } : {}) };
+  // A note read back from storage already carries the "[code]" prefix; prefixing
+  // it again on a re-decide would stack "[code] [code] ..." in the training label.
+  const prefix = `[${r.code}]`;
+  return { reason: r.base, note: n?.startsWith(prefix) ? n : `${prefix}${n ? ` ${n}` : ""}` };
 }
 
 /**
