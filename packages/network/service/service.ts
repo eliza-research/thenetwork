@@ -3742,7 +3742,7 @@ export class NetworkService implements RuntimeHost {
         return "status";
       }
       case "safety":
-        await this.lineAdapter()?.lineSafety?.(ev.type === "safety.number_banned" ? "review" : ev.action, ev.type);
+        await this.lineAdapter()?.lineSafety?.(ev.type === "safety.number_banned" ? "review" : ev.action, ev.type, ev.line);
         this.log(`[safety] ${ev.type} action=${ev.action ?? "-"}`);
         return "safety";
       case "reaction": {
