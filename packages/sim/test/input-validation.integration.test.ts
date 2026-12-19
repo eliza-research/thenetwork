@@ -66,6 +66,15 @@ test("the parallel simulation CLI runs wall-clock checks alone, in full, and rep
   }
 }, 180_000);
 
+test.each([
+  ["--days", "abc"], ["--days", "0"], ["--plans", "of"], ["--sim-plans", "onn"],
+  ["--primed-met", "2"], ["--primed-partial", "abc"], ["--max-new=-1", ""],
+])("the experiment refuses the malformed flag %s %s before running an arm", async (flag, value) => {
+  await expect(cli("packages/sim/harness/experiment.ts", [...(value ? [flag, value] : [flag]), "--only=push_baseline"])).rejects.toMatchObject({
+    code: 2, stderr: expect.stringContaining(flag.split("=")[0]), stdout: "",
+  });
+}, 100_000);
+
 test.each(["", "consent,unknown", "consent,"])("the experiment refuses the complete malformed arm list %j", async selector => {
   await expect(cli("packages/sim/harness/experiment.ts", ["--days", "1", `--only=${selector}`])).rejects.toMatchObject({
     code: 2, stderr: expect.stringContaining("unknown experiment arm:"), stdout: "",
