@@ -15,7 +15,11 @@ describe("parseReply attendance commitments", () => {
     "i'll go",
     "i'll come friday",
     "i'll go tomorrow",
+    "i'll go friday",
+    "i'll come at seven",
     "can make it",
+    "can make it at seven",
+    "can make it friday at 7pm",
     "will do",
     "you got it",
     "my pleasure",
@@ -40,6 +44,14 @@ describe("parseReply attendance commitments", () => {
     expect(parseReply("i'm there").answer).toBe("yes");
   });
 
+  test("someone else's availability and deferred answers are not the member's yes", () => {
+    expect(parseReply("Sam can make it").answer).toBe("unsure");
+    expect(parseReply("Sam can make it tomorrow").answer).toBe("unsure");
+    expect(parseReply("I'll come back to you tomorrow").answer).toBe("unsure");
+    expect(parseReply("I’ll go check my calendar").answer).toBe("unsure");
+    expect(parseReply("I'll go check my calendar").answer).toBe("unsure");
+  });
+
   test("negated, hoped-for and bare forms are not commitments", () => {
     expect(parseReply("can't make it").answer).toBe("no");
     expect(parseReply("i can't see you there").answer).toBe("no");
@@ -51,10 +63,5 @@ describe("parseReply attendance commitments", () => {
     expect(parseReply("who can make it?").answer).toBe("unsure");
     expect(parseReply("i don't know if i can make it").answer).toBe("unsure");
     expect(parseReply("voy a ver").answer).toBe("unsure");
-    expect(parseReply("sam can make it").answer).toBe("unsure");
-    expect(parseReply("i'll come back to you tomorrow").answer).toBe("unsure");
-    expect(parseReply("i'll go check my calendar").answer).toBe("unsure");
-    expect(parseReply("can make it at seven").answer).toBe("yes");
-    expect(parseReply("i'll go at seven").answer).toBe("yes");
   });
 });
