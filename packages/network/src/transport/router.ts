@@ -1,3 +1,4 @@
+import { normalizeAddress } from "../../../blooio/src/phone.ts";
 import type { Clock } from "../../../core/src/clock.ts";
 import { LeakGuard } from "../../../core/src/guard.ts";
 import {
@@ -5,6 +6,7 @@ import {
   channelExpressConsentAllows,
   selectFailoverChannel,
   senderPoolsIsolated,
+  type SenderPool,
   type TransportChannel,
 } from "@thenetwork/core/rules/channelTransport";
 import { withinQuietHours } from "@thenetwork/core/rules/quietHours";
@@ -49,7 +51,8 @@ import {
   fromSpecChannel,
   toSpecBrandFamily,
   toSpecChannel,
-  toSpecSenderPool,
+  type AdapterSendRequest,
+  type AdapterSendResponse,
   type BrandAppId,
   type BrandSenderPool,
   type OutboundTransport,
@@ -112,26 +115,123 @@ export class BrandSenderFirewallError extends Error {
  * Throws `BrandSenderFirewallError` if any two distinct brand families reuse a phone number,
  * 10DLC campaign ID, RCS agent ID, WhatsApp Career sender ID, or email sender address.
  */
+const REQUIRED_BRAND_IDS: readonly BrandAppId[] = ["ntwrk", "slop", "peon", "friends"];
+
+function isKnownBrandAppId(brand: unknown): brand is BrandAppId {
+  return typeof brand === "string" && (REQUIRED_BRAND_IDS as readonly string[]).includes(brand);
+}
+
+function normalizeSenderPoolForFirewall(
+  pool: BrandSenderPool | undefined,
+): { readonly spec: SenderPool; readonly emailFrom: string } | null {
+  if (!pool || typeof pool !== "object" || !isKnownBrandAppId(pool.brand)) {
+    return null;
+  }
+  if (
+    typeof pool.phoneNumber !== "string" ||
+    typeof pool.campaignId !== "string" ||
+    typeof pool.rcsAgentId !== "string" ||
+    typeof pool.whatsappSenderId !== "string" ||
+    typeof pool.emailFrom !== "string"
+  ) {
+    return null;
+  }
+  const rawPhone = pool.phoneNumber.trim();
+  if (!rawPhone) return null;
+  const phoneNumber = normalizeAddress(rawPhone).trim().toLowerCase();
+  const campaignId = pool.campaignId.trim().toLowerCase();
+  const rcsAgentId = pool.rcsAgentId.trim().toLowerCase();
+  const whatsappSenderId = pool.whatsappSenderId.trim().toLowerCase();
+  const emailFrom = pool.emailFrom.trim().toLowerCase();
+  if (!phoneNumber || !campaignId || !rcsAgentId || !whatsappSenderId || !emailFrom || !emailFrom.includes("@")) {
+    return null;
+  }
+  return {
+    spec: {
+      brand: toSpecBrandFamily(pool.brand),
+      phoneNumber,
+      campaignId,
+      rcsAgentId,
+      whatsappSenderId,
+    },
+    emailFrom,
+  };
+}
+
+function poolsIsolatedNormalized(a: BrandSenderPool, b: BrandSenderPool): boolean {
+  const normA = normalizeSenderPoolForFirewall(a);
+  const normB = normalizeSenderPoolForFirewall(b);
+  if (!normA || !normB) return false;
+  return (
+    senderPoolsIsolated(normA.spec, normB.spec) &&
+    (normA.spec.brand === normB.spec.brand || normA.emailFrom !== normB.emailFrom)
+  );
+}
+
+function assertValidQuietWindow(window: QuietWindow | undefined): void {
+  if (window === undefined) return;
+  if (
+    typeof window.startHour !== "number" ||
+    !Number.isFinite(window.startHour) ||
+    window.startHour < 0 ||
+    window.startHour > 24 ||
+    typeof window.endHour !== "number" ||
+    !Number.isFinite(window.endHour) ||
+    window.endHour < 0 ||
+    window.endHour > 24
+  ) {
+    throw new RangeError("Invalid quietWindow: startHour and endHour must be finite numbers in [0, 24].");
+  }
+}
+
+function computeSendFingerprint(msg: TransportMessage): string {
+  return hashConsentField(
+    JSON.stringify([
+      "transport-send-v1",
+      msg.brand,
+      hashPhoneIdentifier(msg.recipient),
+      typeof msg.personId === "string" ? msg.personId.trim() : "",
+      msg.kind ?? "transactional",
+      msg.text,
+    ]),
+  );
+}
+
 export function assertBrandSenderFirewall(
   pools: Readonly<Record<BrandAppId, BrandSenderPool>>,
 ): void {
-  const entries = Object.entries(pools) as [BrandAppId, BrandSenderPool][];
-  for (const [key, pool] of entries) {
-    if (!brandSenderFirewallOk(toSpecBrandFamily(key), toSpecBrandFamily(pool.brand))) {
+  if (!pools || typeof pools !== "object") {
+    throw new BrandSenderFirewallError("Brand sender firewall violation: missing sender pools map.");
+  }
+  for (const key of Object.keys(pools)) {
+    if (!isKnownBrandAppId(key)) {
+      throw new BrandSenderFirewallError(`Brand sender firewall violation: unknown brand slot '${key}'.`);
+    }
+  }
+  const entries: [BrandAppId, BrandSenderPool][] = [];
+  for (const brand of REQUIRED_BRAND_IDS) {
+    if (!Object.hasOwn(pools, brand)) {
+      throw new BrandSenderFirewallError(`Brand sender firewall violation: missing required brand slot '${brand}'.`);
+    }
+    const pool = pools[brand];
+    const norm = normalizeSenderPoolForFirewall(pool);
+    if (!norm) {
       throw new BrandSenderFirewallError(
-        `Brand sender firewall violation: slot '${key}' mapped to pool brand '${pool.brand}'.`,
+        `Brand sender firewall violation: slot '${brand}' has invalid or blank sender credentials.`,
       );
     }
+    if (!brandSenderFirewallOk(toSpecBrandFamily(brand), norm.spec.brand)) {
+      throw new BrandSenderFirewallError(
+        `Brand sender firewall violation: slot '${brand}' mapped to pool brand '${pool.brand}'.`,
+      );
+    }
+    entries.push([brand, pool]);
   }
   for (let i = 0; i < entries.length; i++) {
     const [, a] = entries[i]!;
     for (let j = i + 1; j < entries.length; j++) {
       const [, b] = entries[j]!;
-      // spec/channelTransport.md, "Each brand family uses only its own sender pool"
-      if (
-        !senderPoolsIsolated(toSpecSenderPool(a), toSpecSenderPool(b)) ||
-        a.emailFrom.trim().toLowerCase() === b.emailFrom.trim().toLowerCase()
-      ) {
+      if (!poolsIsolatedNormalized(a, b)) {
         throw new BrandSenderFirewallError(
           `Brand sender firewall violation: '${a.brand}' and '${b.brand}' share sender credentials.`,
         );
@@ -172,13 +272,24 @@ function ledgerKindForChannel(channel: TransportChannelId): CostKind {
 export class MultiChannelTransportRouter {
   private readonly adapters = new Map<TransportChannelId, OutboundTransport>();
   private readonly senderPools: Readonly<Record<BrandAppId, BrandSenderPool>>;
-  private readonly deliveredReceipts = new Map<string, TransportSendResult>();
+  private readonly deliveredReceipts = new Map<string, { fingerprint: string; receipt: TransportSendResult }>();
+  private readonly inFlightSends = new Map<
+    string,
+    { fingerprint: string; promise: Promise<TransportSendResult> }
+  >();
   private readonly opts: MultiChannelRouterOptions;
 
   constructor(opts: MultiChannelRouterOptions) {
     this.opts = opts;
-    this.senderPools = opts.senderPools ?? DEFAULT_BRAND_SENDER_POOLS;
-    assertBrandSenderFirewall(this.senderPools);
+    assertValidQuietWindow(opts.quietWindow);
+    const rawPools = opts.senderPools ?? DEFAULT_BRAND_SENDER_POOLS;
+    assertBrandSenderFirewall(rawPools);
+    this.senderPools = Object.freeze({
+      ntwrk: Object.freeze({ ...rawPools.ntwrk }),
+      slop: Object.freeze({ ...rawPools.slop }),
+      peon: Object.freeze({ ...rawPools.peon }),
+      friends: Object.freeze({ ...rawPools.friends }),
+    });
     for (const adapter of opts.adapters) {
       this.adapters.set(adapter.channel, adapter);
     }
@@ -186,6 +297,43 @@ export class MultiChannelTransportRouter {
 
   getSenderPool(brand: BrandAppId): BrandSenderPool {
     return this.senderPools[brand];
+  }
+
+  private isValidSendTimeSenderPool(brand: BrandAppId, pool: BrandSenderPool | undefined): pool is BrandSenderPool {
+    if (!isKnownBrandAppId(brand)) return false;
+    const norm = normalizeSenderPoolForFirewall(pool);
+    if (!norm || !pool) return false;
+    if (!brandSenderFirewallOk(toSpecBrandFamily(brand), norm.spec.brand)) {
+      return false;
+    }
+    for (const otherBrand of REQUIRED_BRAND_IDS) {
+      if (otherBrand === brand) continue;
+      if (!poolsIsolatedNormalized(pool, this.senderPools[otherBrand])) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private async propagateStopToTwin(phone: string, proofId: string, stopRecordedAtMs: number): Promise<void> {
+    if (!this.opts.channelsTwinBaseUrl) return;
+    const records = await this.opts.consentStore.listProofs(phone);
+    if (
+      records.some((row) =>
+        channelExpressConsentAllows(row.action === "opt_in", true, row.recordedAtMs, stopRecordedAtMs),
+      )
+    ) {
+      return;
+    }
+    const fetchFn = this.opts.fetchImpl ?? fetch;
+    const base = this.opts.channelsTwinBaseUrl.replace(/\/+$/, "");
+    await fetchFn(`${base}/mock/channels/opt-out`, {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(5_000),
+      headers: { "content-type": "application/json", "idempotency-key": proofId },
+      body: JSON.stringify({ to: phone, action: "stop" }),
+    }).catch(() => undefined);
   }
 
   /**
@@ -226,32 +374,76 @@ export class MultiChannelTransportRouter {
       revocationText: input.text,
       revocationPhraseKind: match.reason,
     });
-    if (this.opts.channelsTwinBaseUrl) {
-      const records = await this.opts.consentStore.listProofs(input.phone);
-      if (records.some(row => channelExpressConsentAllows(row.action === "opt_in", true, row.recordedAtMs, proof.recordedAtMs))) {
-        return { stopped: true, reason: match.reason };
-      }
-      const fetchFn = this.opts.fetchImpl ?? fetch;
-      const base = this.opts.channelsTwinBaseUrl.replace(/\/+$/, "");
-      await fetchFn(`${base}/mock/channels/opt-out`, {
-        method: "POST",
-        headers: { "content-type": "application/json", "idempotency-key": proof.id },
-        body: JSON.stringify({ to: input.phone, action: "stop" }),
-      }).catch(() => {});
-    }
+    await this.propagateStopToTwin(input.phone, proof.id, proof.recordedAtMs);
     return { stopped: true, reason: match.reason };
   }
 
   async send(msg: TransportMessage): Promise<TransportSendResult> {
     const atMs = this.opts.clock.now();
 
-    // 1. Single-delivery idempotency: never duplicate an already-delivered approved message.
-    const existing = this.deliveredReceipts.get(msg.idempotencyKey);
-    if (existing) {
-      return { ...existing, duplicateSuppressed: true };
+    if (typeof msg.idempotencyKey !== "string" || !msg.idempotencyKey.trim()) {
+      return {
+        ok: false,
+        idempotencyKey: typeof msg.idempotencyKey === "string" ? msg.idempotencyKey : "",
+        brand: msg.brand,
+        fallbackUsed: false,
+        suppressedReason: "invalid_idempotency_key",
+        attempts: [],
+        atMs,
+      };
     }
 
-    // 2. Mandatory LeakGuard ABOVE the transport router: no adapter can emit unguarded text.
+    const idemKey = msg.idempotencyKey.trim();
+    const fingerprint = computeSendFingerprint(msg);
+
+    const existing = this.deliveredReceipts.get(idemKey);
+    if (existing) {
+      if (existing.fingerprint !== fingerprint) {
+        return {
+          ok: false,
+          idempotencyKey: msg.idempotencyKey,
+          brand: msg.brand,
+          fallbackUsed: false,
+          suppressedReason: "idempotency_conflict",
+          attempts: [],
+          atMs,
+        };
+      }
+      return { ...existing.receipt, duplicateSuppressed: true };
+    }
+
+    const active = this.inFlightSends.get(idemKey);
+    if (active) {
+      if (active.fingerprint !== fingerprint) {
+        return {
+          ok: false,
+          idempotencyKey: msg.idempotencyKey,
+          brand: msg.brand,
+          fallbackUsed: false,
+          suppressedReason: "idempotency_conflict",
+          attempts: [],
+          atMs,
+        };
+      }
+      const settled = await active.promise;
+      return settled.ok ? { ...settled, duplicateSuppressed: true } : settled;
+    }
+
+    const promise = this.executeSend(msg, idemKey, fingerprint, atMs);
+    this.inFlightSends.set(idemKey, { fingerprint, promise });
+    try {
+      return await promise;
+    } finally {
+      this.inFlightSends.delete(idemKey);
+    }
+  }
+
+  private async executeSend(
+    msg: TransportMessage,
+    idemKey: string,
+    fingerprint: string,
+    atMs: number,
+  ): Promise<TransportSendResult> {
     const leakReasons = this.opts.leakGuard.check(msg.text, {
       exceptOwner: msg.leakContext?.exceptOwner,
       contacts: msg.leakContext?.contacts ?? msg.kind !== "compliance",
@@ -270,12 +462,8 @@ export class MultiChannelTransportRouter {
       };
     }
 
-    // 3. Brand Sender Firewall: verify message brand matches sender pool brand.
-    const senderPool = msg.senderPoolOverride ?? this.senderPools[msg.brand];
-    if (
-      !senderPool ||
-      !brandSenderFirewallOk(toSpecBrandFamily(msg.brand), toSpecBrandFamily(senderPool.brand))
-    ) {
+    const senderPool = msg.senderPoolOverride ?? (isKnownBrandAppId(msg.brand) ? this.senderPools[msg.brand] : undefined);
+    if (!this.isValidSendTimeSenderPool(msg.brand, senderPool)) {
       return {
         ok: false,
         idempotencyKey: msg.idempotencyKey,
@@ -287,10 +475,10 @@ export class MultiChannelTransportRouter {
       };
     }
 
-    // 4. Clock-based quiet hours for agent-initiated non-compliance, non-safety messages.
     const kind = msg.kind ?? "transactional";
-    if (kind !== "reply" && kind !== "compliance" && kind !== "safety" && msg.timeZone) {
-      if (!isValidTimeZone(msg.timeZone)) {
+    if (kind !== "reply" && kind !== "compliance" && kind !== "safety" && msg.timeZone !== undefined) {
+      const tz = typeof msg.timeZone === "string" ? msg.timeZone.trim() : "";
+      if (!tz || !isValidTimeZone(tz)) {
         return {
           ok: false,
           idempotencyKey: msg.idempotencyKey,
@@ -301,7 +489,7 @@ export class MultiChannelTransportRouter {
           atMs,
         };
       }
-      if (isQuietAt(atMs, msg.timeZone, this.opts.quietWindow)) {
+      if (isQuietAt(atMs, tz, this.opts.quietWindow)) {
         return {
           ok: false,
           idempotencyKey: msg.idempotencyKey,
@@ -380,7 +568,12 @@ export class MultiChannelTransportRouter {
         continue;
       }
 
-      const res = await adapter.send({ message: msg, senderPool, atMs });
+      const sendWithEnv = adapter as OutboundTransport & {
+        send(
+          r: AdapterSendRequest & { readonly env?: Record<string, string | undefined> },
+        ): Promise<AdapterSendResponse>;
+      };
+      const res = await sendWithEnv.send({ message: msg, senderPool, atMs, env });
       attempts.push({
         channel: candidate,
         ok: res.ok,
@@ -419,12 +612,12 @@ export class MultiChannelTransportRouter {
           costUsd,
           atMs,
         };
-        this.deliveredReceipts.set(msg.idempotencyKey, receipt);
+        this.deliveredReceipts.set(idemKey, { fingerprint, receipt });
         return receipt;
       }
 
       if (res.stopPropagated) {
-        await this.opts.consentStore.recordUniversalStop({
+        const stopProof = await this.opts.consentStore.recordUniversalStop({
           personId: msg.personId,
           phone: msg.recipient,
           channelType: candidate,
@@ -434,6 +627,7 @@ export class MultiChannelTransportRouter {
           revocationPhraseKind: `carrier_${String(res.errorCode ?? "OPTED_OUT")}`,
           atMs,
         });
+        await this.propagateStopToTwin(msg.recipient, stopProof.id, stopProof.recordedAtMs);
         return {
           ok: false,
           idempotencyKey: msg.idempotencyKey,

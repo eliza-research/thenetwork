@@ -77,6 +77,7 @@ export interface BlooioTransportAdapterOptions {
   readonly fetchImpl?: typeof fetch;
   readonly timeoutMs?: number;
   readonly headers?: Record<string, string>;
+  readonly env?: Record<string, string | undefined>;
   readonly disabled?: boolean;
   readonly unitCostUsd?: number;
 }
@@ -97,13 +98,17 @@ export class BlooioAdapter implements OutboundTransport {
     this.defaultUnitCostUsd = opts.unitCostUsd ?? 0.0025;
   }
 
-  isAvailable(env: Record<string, string | undefined> = process.env): boolean {
-    if (this.opts.disabled === true || isBlooioDisabled(env)) return false;
+  isAvailable(env?: Record<string, string | undefined>): boolean {
+    const effectiveEnv = env ?? this.opts.env ?? process.env;
+    if (this.opts.disabled === true || isBlooioDisabled(effectiveEnv)) return false;
     return Boolean(this.opts.inner || this.opts.baseUrl);
   }
 
-  async send(req: AdapterSendRequest): Promise<AdapterSendResponse> {
-    if (this.opts.disabled === true || isBlooioDisabled()) {
+  async send(
+    req: AdapterSendRequest & { readonly env?: Record<string, string | undefined> },
+  ): Promise<AdapterSendResponse> {
+    const effectiveEnv = req.env ?? this.opts.env ?? process.env;
+    if (this.opts.disabled === true || isBlooioDisabled(effectiveEnv)) {
       return {
         ok: false,
         errorCode: "BLOOIO_DISABLED",
@@ -389,7 +394,7 @@ export class McpInboxAdapter implements OutboundTransport {
 
   async send(req: AdapterSendRequest): Promise<AdapterSendResponse> {
     const mcpLeaks = outputLeaks(req.message.text, {
-      contacts: req.message.leakContext?.contacts ?? true,
+      contacts: req.message.leakContext?.contacts ?? req.message.kind !== "compliance",
       allow: req.message.leakContext?.contactAllow ? [...req.message.leakContext.contactAllow] : [],
     });
     if (mcpLeaks.length > 0) {
