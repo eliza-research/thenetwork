@@ -174,6 +174,9 @@ export function holdingDayShown(addedOn: string): string {
   const [year, month, day] = addedOn.split("-").map(Number);
   if (!year || !month || !day) return addedOn;
   const date = new Date(Date.UTC(year, month - 1, day));
+  // A day that is not on the calendar (31 Feb, month 13) rolls into another month in Date.UTC;
+  // show the stored day as it is instead of a different day.
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return addedOn;
   const weekday = new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "UTC" }).format(date);
   const rest = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(date);
   return `${weekday} ${rest}`;
