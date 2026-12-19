@@ -54,13 +54,19 @@ export function FunnelChart({
     );
   }
 
-  const peakCount = Math.max(1, ...steps.map((step) => step.count));
-  const baseCount = steps[0].count > 0 ? steps[0].count : peakCount;
-  const hasComparison = steps.some((step) => step.comparisonCount !== undefined);
-  const compPeak = hasComparison ? Math.max(1, ...steps.map((step) => step.comparisonCount ?? 0)) : 1;
+  const usableCount = (count: number) => (Number.isFinite(count) && count > 0 ? count : 0);
+  const shownSteps = steps.map((step) => ({
+    ...step,
+    count: usableCount(step.count),
+    comparisonCount: step.comparisonCount === undefined ? undefined : usableCount(step.comparisonCount),
+  }));
+  const peakCount = Math.max(1, ...shownSteps.map((step) => step.count));
+  const baseCount = shownSteps[0].count > 0 ? shownSteps[0].count : peakCount;
+  const hasComparison = shownSteps.some((step) => step.comparisonCount !== undefined);
+  const compPeak = hasComparison ? Math.max(1, ...shownSteps.map((step) => step.comparisonCount ?? 0)) : 1;
   const compBase = hasComparison
-    ? (steps[0].comparisonCount ?? 0) > 0
-      ? (steps[0].comparisonCount ?? baseCount)
+    ? (shownSteps[0].comparisonCount ?? 0) > 0
+      ? (shownSteps[0].comparisonCount ?? baseCount)
       : compPeak
     : 1;
 
@@ -80,8 +86,8 @@ export function FunnelChart({
       ) : null}
 
       <ol className="flex flex-col gap-1">
-        {steps.map((step, index) => {
-          const prev = index > 0 ? steps[index - 1] : undefined;
+        {shownSteps.map((step, index) => {
+          const prev = index > 0 ? shownSteps[index - 1] : undefined;
           const share = Math.min(1, Math.max(0, step.count / baseCount));
           const compShare =
             step.comparisonCount !== undefined ? Math.min(1, Math.max(0, step.comparisonCount / compBase)) : undefined;
