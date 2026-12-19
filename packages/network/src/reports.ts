@@ -290,6 +290,102 @@ export function groupFeedbackAbsence(text: string, attendees: readonly { id: Mem
 
 const folded = (text: string) => text.normalize("NFKC").replace(/[‘’ʼ]/g, "'");
 
+/**
+ * Every Spanish no-show cue in one table, read as no_show like its English
+ * equivalent: never appearing (no vino, nunca apareció, no se presentó, no
+ * llegó, ni apareció, brilló por su ausencia, no hay rastro de él), leaving
+ * the reporter waiting (me dejó plantado/a, me plantó, me dejó esperando,
+ * me dejó colgado/a, esperé solo/a), ghosting (me ghosteó, me hizo ghosting,
+ * desapareció, dejó de responderme, nunca respondió, me dejó en visto,
+ * ignoró mis mensajes) and cancelling and never rescheduling (canceló y
+ * nunca reprogramó). Accents are optional throughout, as typed. The
+ * last-minute cancellation cues sit in ES_CANCELLATION_CUES below, guarded
+ * so a cancellation the same clause says was rescheduled stays "other", as
+ * do denials (nunca me dejó plantado, no canceló) and the reporter's own
+ * absence (yo no fui, yo cancelé a última hora): every verb here is third
+ * person or me/us-anchored. Arriving late (vino tarde pero vino, no llegó
+ * a tiempo) names no absence and stays "other".
+ */
+const ES_NO_SHOW_CUES = [
+  // Never appearing.
+  // "No llegó tarde / con retraso / a tiempo, llegó puntual" and "no llegó
+  // hasta las ocho" say the date did arrive, so a lateness or until modifier
+  // after the arrival verb names no absence.
+  String.raw`(?:no|nunca|jam[aá]s|tampoco|ni(?:\s+siquiera)?)\s+(?:vino|apareci[oó]|se\s+present[oó]|lleg[oó]|asisti[oó])(?!\s+(?:tarde|con\s+retraso|a\s+tiempo|puntual(?:mente)?|temprano|hasta\b))`,
+  String.raw`(?:no|nunca|tampoco|todav[ií]a\s+no|a[uú]n\s+no)\s+ha\s+(?:venido|aparecido|llegado)(?!\s+(?:tarde|con\s+retraso|a\s+tiempo|puntual(?:mente)?|temprano|hasta\b))`,
+  String.raw`(?:no|tampoco)\s+aparece\s+por\s+ning[uú]n\s+lado`,
+  String.raw`no\s+hay\s+rastro\s+de\s+(?:[eé]l|ella|ellos|ellas)`,
+  String.raw`brill[oó]\s+por\s+su\s+ausencia`,
+  String.raw`falt[oó]\s+a\s+(?:la\s+cita|nuestra\s+cita|la\s+quedada)`,
+  String.raw`no\s+se\s+dign[oó]\s+a\s+(?:venir|aparecer|presentarse)`,
+  // Leaving the reporter waiting.
+  String.raw`(?:me|nos)\s+dej[oó]\s+(?:plantad[oa]s?|colgad[oa]s?|tirad[oa]s?|esperando)`,
+  String.raw`(?:me|nos)\s+plant[oó]`,
+  String.raw`(?:esper[eé]|estuve\s+esperando|me\s+qued[eé]\s+esperando)\s+sol[oa]`,
+  // Ghosting.
+  String.raw`(?:me|nos)\s+(?:ghoste[oó]|hizo\s+ghosting)`,
+  String.raw`desapareci[oó](?:\s+sin\s+(?:decir|avisar)(?:\s+nada)?)?`,
+  String.raw`dej[oó]\s+de\s+(?:responder(?:me|nos)?|contestar(?:me|nos)?|escribir(?:me|nos)?)`,
+  String.raw`(?:nunca|no|tampoco)\s+(?:respondi[oó]|contest[oó]|volvi[oó]\s+a\s+(?:responder|escribir|contestar))`,
+  String.raw`(?:me|nos)\s+dej[oó]\s+en\s+visto`,
+  String.raw`ignor[oó]\s+(?:mis|nuestros)\s+mensajes`,
+  String.raw`(?:no|tampoco)\s+di[oó]\s+se[nñ]ales\s+de\s+vida`,
+  // Cancelling and never rescheduling (guarded cancellation cues below).
+  String.raw`cancel[oó](?![a-záéíóúñ])[^.]{0,40}?\b(?:nunca|jam[aá]s|no)\s+(?:reprogram[oó]|reagend[oó]|volvi[oó]\s+a\s+quedar)`,
+];
+const ES_NO_SHOW = new RegExp(`(?<![a-záéíóúñ])(?:${ES_NO_SHOW_CUES.join("|")})(?![a-záéíóúñ])`, "gi");
+
+/**
+ * Spanish last-minute cancellation cues. A cancellation the same clause says
+ * was rescheduled ("canceló a última hora pero reprogramamos y nos vimos")
+ * is not a no-show, so these only count in a clause with no affirmative
+ * reschedule; "canceló y nunca reprogramó" stays in ES_NO_SHOW_CUES above.
+ */
+const ES_CANCELLATION_CUES = [
+  String.raw`(?:me|nos)\s+cancel[oó]`,
+  String.raw`cancel[oó](?:\s+(?:la|nuestra)\s+(?:cita|quedada|salida))?\s+(?:a\s+[uú]ltima\s+hora|en\s+el\s+[uú]ltimo\s+momento|justo\s+antes|una\s+hora\s+antes|media\s+hora\s+antes|el\s+mismo\s+d[ií]a)`,
+];
+const ES_CANCELLATION = new RegExp(`(?<![a-záéíóúñ])(?:${ES_CANCELLATION_CUES.join("|")})(?![a-záéíóúñ])`, "gi");
+// A reschedule counts in whichever person reports it: the cancellation cues
+// are third person, so "canceló a última hora pero reprogramó / reagendó /
+// lo dejó para otro día / quedó para otro día" is rescheduled just as
+// "reprogramamos y nos vimos" is. Its polarity is read per match below, so
+// "me canceló a última hora y no reprogramamos" stays a no-show while a
+// later affirmative ("no nos vimos, pero reprogramamos") still counts.
+const ES_RESCHEDULED = /(?<![a-záéíóúñ])(?:(?:(?:se|lo|la)\s+)?(?:reprogram(?:amos|[oóeé])|reagend(?:amos|[oóeé]))|nos\s+vimos|qued(?:amos|[oó])\s+(?:para\s+)?otro\s+d[ií]a|(?:lo|la)\s+dej(?:amos|[oóeé])\s+para\s+otro\s+d[ií]a)(?![a-záéíóúñ])/gi;
+const ES_DENIAL_BEFORE = /\b(?:no|nunca|jam[aá]s|tampoco)(?:\s+(?:[eé]l|ella|ellos|ellas))?\s*$/i;
+// Coordinated negation: in "no me ghosteó ni me dejó plantada" (likewise
+// "nunca desapareció ni dejó de responderme", "ni me ghosteó ni me dejó
+// plantada") the leading denial carries across "ni" to the next cue, so
+// that cue is denied, not affirmative. A contrast resets it ("no me
+// ghosteó, pero me dejó plantada" is a no-show: no "ni" joins the second
+// cue), and a negated arrival verb is itself the absence ("ni siquiera
+// vino", "no me ghosteó ni vino"), so those cues are never denied this way.
+const ES_COORDINATED_DENIAL = /\b(?:ni(?:\s+(?:siquiera|tampoco))?|tampoco)(?:\s+(?:[eé]l|ella|ellos|ellas))?\s*$/i;
+const ES_NEGATED_ARRIVAL = /^(?:no|nunca|jam[aá]s|tampoco|ni(?:\s+siquiera)?)\s+(?:vino|apareci[oó]|se\s+present[oó]|lleg[oó]|asisti[oó]|ha\s+(?:venido|aparecido|llegado)|aparece|hay\s+rastro|se\s+dign[oó])/i;
+
+function esDeniedBefore(text: string, at: number, matched: string): boolean {
+  const before = reportClauseBefore(text, at);
+  if (ES_DENIAL_BEFORE.test(before)) return true;
+  if (ES_NEGATED_ARRIVAL.test(matched)) return false;
+  return ES_COORDINATED_DENIAL.test(before);
+}
+
+function spanishNoShow(text: string): boolean {
+  for (const m of text.matchAll(ES_NO_SHOW)) {
+    if (!esDeniedBefore(text, m.index, m[0])) return true;
+  }
+  for (const clause of text.split(/[.!?\n]/)) {
+    const rescheduled = [...clause.matchAll(ES_RESCHEDULED)]
+      .some(m => !esDeniedBefore(clause, m.index, m[0]));
+    if (rescheduled) continue;
+    for (const m of clause.matchAll(ES_CANCELLATION)) {
+      if (!esDeniedBefore(clause, m.index, m[0])) return true;
+    }
+  }
+  return false;
+}
+
 /** The kind of a report from its words (most serious first). "other" when nothing names a kind. */
 export function reportKindOf(text: string): ReportKind {
   const t = folded(text);
@@ -297,7 +393,7 @@ export function reportKindOf(text: string): ReportKind {
   for (const [k, re] of KINDS) {
     if (reportsHarm(t, re) || (k === "lying" && CORRECTED_MARRIAGE.test(t))) return k;
   }
-  if (attendanceAbsences(t).other || reportsHarm(t, /\bghosted me\b/i)) return "no_show";
+  if (attendanceAbsences(t).other || reportsHarm(t, /\bghosted me\b/i) || spanishNoShow(t)) return "no_show";
   return "other";
 }
 
