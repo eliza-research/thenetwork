@@ -31,7 +31,7 @@ const labels: Readonly<Record<Exclude<CheckState, "NoCheck">, string>> = {
  */
 export function SecurityCheck({ check, siteKey, onPassed, onFailed, onExpired, className, ...props }: SecurityCheckProps) {
   const host = useCallback(
-    (element: HTMLDivElement | null) => (element && siteKey ? mountTurnstile(element, siteKey, { onPassed, onFailed, onExpired }) : undefined),
+    (element: HTMLDivElement | null) => (element && siteKey.trim() ? mountTurnstile(element, siteKey.trim(), { onPassed, onFailed, onExpired }) : undefined),
     [siteKey, onPassed, onFailed, onExpired],
   );
   if (check === "NoCheck") return null;
