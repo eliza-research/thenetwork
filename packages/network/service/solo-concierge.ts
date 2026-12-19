@@ -45,7 +45,16 @@ function resolveSoloFallbackDomainAndKind(
   return { domain: "friendship", kind: "ExtPublicEvent" };
 }
 
-function budgetTierToMaxCents(tier: VenuePriceTier | undefined): number | undefined {
+// Missing or invalid stored tier defaults to tier 2, matching the solo
+// first page; the "more" reload in service.ts shares this derivation so
+// page 2 keeps the same budget cap as page 1.
+export function normalizeBudgetTier(raw: unknown): VenuePriceTier {
+  return typeof raw === "number" && Number.isInteger(raw) && raw >= 0 && raw <= 4
+    ? raw as VenuePriceTier
+    : 2;
+}
+
+export function budgetTierToMaxCents(tier: VenuePriceTier | undefined): number | undefined {
   if (tier === 0) return 0;
   if (tier === 1) return 2_500;
   if (tier === 2) return 7_500;
@@ -226,9 +235,7 @@ export async function readSoloConciergePlan(tx: SQL, accounts: Pick<Accounts, "a
   const redLines = extractMemberRedLines(facets.filter(f => f.kind !== "availability_pattern"),
     Array.isArray(savedRedLines) ? savedRedLines.filter(tag => typeof tag === "string") : []);
   const rawBudget = (member.prefs as { maxBudgetTier?: unknown }).maxBudgetTier;
-  const maxBudgetTier: VenuePriceTier = typeof rawBudget === "number" && Number.isInteger(rawBudget) && rawBudget >= 0 && rawBudget <= 4
-    ? rawBudget as VenuePriceTier
-    : 2;
+  const maxBudgetTier: VenuePriceTier = normalizeBudgetTier(rawBudget);
   const [historyMap, peerCountRows] = await Promise.all([
     listMemberVenueHistory(tx, app, [id]).catch(() => new Map()),
     tx<{ n: number }[]>`select count(*)::int as n from network.members
