@@ -13,11 +13,12 @@ export type MemberStepProps = Omit<ComponentProps<"section">, "children" | "titl
  * @model spec/browserJoin.md
  */
 export function MemberStep({ lanesHref = "/lanes", ...props }: MemberStepProps) {
+  const href = lanesHref.trim() ? lanesHref : "/lanes";
   return (
     <StepFrame title="You're already in." {...props}>
       <p className="text-foreground">Return to your agent.</p>
       <p className="text-sm text-muted-foreground">
-        <Link href={lanesHref}>Manage your lanes</Link>
+        <Link href={href}>Manage your lanes</Link>
       </p>
     </StepFrame>
   );
