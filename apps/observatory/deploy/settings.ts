@@ -46,7 +46,10 @@ export function consoleSettings(env: ConsoleDeployEnv): Record<string, string> {
     } catch {
       throw new Error(`Console ${name} must be a PostgreSQL connection URL`);
     }
-    if (!["postgres:", "postgresql:"].includes(database.protocol) || database.hostname.endsWith(".railway.internal")) {
+    const host = database.hostname.toLowerCase().replace(/\.$/, "");
+    const loopback = host === "localhost" || host.endsWith(".localhost") || host.startsWith("127.")
+      || host === "[::1]" || host === "[::]" || host === "0.0.0.0" || host === "0";
+    if (!["postgres:", "postgresql:"].includes(database.protocol) || loopback || host.endsWith(".railway.internal")) {
       throw new Error(`Console ${name} must be externally reachable PostgreSQL`);
     }
   }
