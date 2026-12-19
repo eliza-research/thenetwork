@@ -321,8 +321,101 @@ const CHOOSER = /\b(?:just|only|instead|rather|please)\b/i;
 const BOTH_ANSWER = /^(?:both|both of them|both please|both pls|do both|both thanks)$/i;
 const NEITHER_ANSWER = /^(?:neither|neither please|neither one|neither of them|neither of those|none|nothing|no thanks|no thank you|never ?mind|nvm|forget it|leave it|no need)$/i;
 
+// The same check-in concern cues in Portuguese, read from one table.
+// Accents are optional as typed, so cues match an accent-stripped copy. A
+// denial stays no concern for every cue in the table, not just some of
+// them: a negation (nao, nunca, jamais, tampouco, sem, nem) anywhere
+// before the cue in its clause blocks that cue, except in "nao so" (not
+// only) and "sem duvida" (undoubtedly), and cues that carry their own
+// negation ("nao estava a vontade", "nao respeitou meus limites") start
+// at the negation so the guard sees nothing before them. A question, a
+// condition, another person's discomfort, a physical object and a film's
+// plot also stay no concern; nervous before the date and passing the
+// point with the wine are not in this table.
+const PT_CONCERN_CUES: RegExp[] = [
+  // Uncomfortable or uneasy.
+  /\bme (?:senti|sinto) (?:muito |tao |bastante )?(?:desconfortavel|incomodad[oa]s?|inquiet[oa]|intranquil[oa]|constrangid[oa])\b/,
+  /\b(?:estava|estive|estou) (?:muito |tao |bastante )?(?:desconfortavel|incomodad[oa]s?)\b/,
+  /\b(?:foi|era) (?:muito |tao |bastante )?(?:um |uma )?(?:momento |encontro |date )?desconfortavel\b/,
+  /\b(?:momento|encontro|clima|ambiente) (?:estava |era |foi |ficou )?(?:desconfortavel|incomod[oa]|tens[oa]|pesad[oa]|estranh[oa])\b/,
+  /\b(?:senti|tive|houve)(?: muito)? desconforto\b|\bmuito desconforto\b/,
+  /\bme incomod(?:ou|a|ava|aram)\b/,
+  /\bfiquei (?:muito )?(?:constrangid[oa]|desconfiad[oa]|desconfortavel|incomodad[oa])\b/,
+  /\bnao (?:estava|estive|estou|me senti|me sinto) (?:a vontade|confortavel)\b/,
+  /^(?:muito |bastante )?(?:desconfortavel|incomodad[oa]s?)$/,
+  // Made to feel bad, weird or on edge.
+  /\bme fez sentir (?:muito )?(?:desconfortavel|mal|estranh[oa]|nervos[oa]|ansios[oa]|inquiet[oa]|intranquil[oa])\b/,
+  /\bme deixou (?:muito )?(?:nervos[oa]|desconfortavel|tens[oa]|constrangid[oa]|incomodad[oa]|em alerta)\b/,
+  /\bme senti (?:nervos[oa]|ansios[oa]|tens[oa]|mal) (?:com|durante)\b/,
+  /\bfiquei (?:nervos[oa]|ansios[oa]|tens[oa]) (?:com|durante)\b/,
+  // Red flags, bad vibes and sketchy behaviour.
+  /\bbandeiras? vermelhas?\b/,
+  /\bsinais de (?:alerta|alarme)\b/,
+  /\b(?:acendeu (?:um alerta|os alarmes)|acenderam os alarmes|disparou o alarme|saltaram os alarmes)\b/,
+  /\b(?:vibe|energia) (?:estranha|ruim|pesada|negativa)\b/,
+  /\bfiquei com (?:um )?pe atras\b/,
+  /\bmau pressentimento\b/,
+  /\b(?:comportamento|atitude) (?:dele |dela )?(?:foi |era |e )?(?:muito )?suspeit[oa]\b/,
+  /\bme pareceu (?:muito )?(?:suspeit[oa]|estranh[oa])\b/,
+  /\balgo (?:suspeito|estranho)\b/,
+  // Felt off, or did not feel right.
+  /\balgo nao (?:estava (?:bem|certo)|batia|fazia sentido)\b/,
+  /\bnao (?:me )?parec(?:ia|eu) (?:bem|certo)\b/,
+  /\bnao me senti bem com\b/,
+  /\bsensacao (?:estranha|ruim|desconfortavel|negativa)\b/,
+  /\b(?:pareceu|foi) estranho\b/,
+  // Went badly, or a bad experience.
+  /\bdeu errado\b/,
+  /\bcorreu mal\b/,
+  /\bfoi (?:muito )?(?:horrivel|pessimo|terivel)\b/,
+  /\b(?:ruim|horrivel|terivel|desconfortavel) experiencia\b|\bexperiencia (?:ruim|horrivel|terivel|desconfortavel)\b/,
+  /\bnao foi (?:uma )?boa experiencia\b/,
+  // Crossed a line.
+  /\b(?:cruzou|ultrapassou) (?:um|uma|os|as|meus|minhas|todos os|todas as) limites?\b/,
+  /\bpassou d(?:o|os) limites?\b/,
+  /\bpassou do ponto\b(?!\s+com (?:o |a )?(?:vinho|bebida|alcool)\b)/,
+  /\bse excedeu\b/,
+  /\bnao respeitou meus limites\b/,
+  /\binvadiu meu espaco\b/,
+  /\bfoi longe demais\b/,
+  // Lost trust.
+  /\b(?:me )?gerou desconfianca\b/,
+  /\bnao me passou confianca\b/,
+  /\bperdi a confianca\b/,
+];
+const PT_CONCERN_NEGATION = /\b(?:nao|nunca|jamais|tampouco|sem|nem)\b/;
+const PT_CONCERN_CASUAL = /\b(?:filme|serie|novela|documentario|noticias|de brincadeira)\b/;
+const PT_CONCERN_PHYSICAL = /\b(?:cadeira|assento|sofa|sapatos|salto|roupa|vestido|cama|colchao|comida|foto|pacote|objeto|estomago|cabeca)\b/;
+const PT_CONCERN_OTHER = /^(?:ele|ela|eles|elas|meu date|minha date|a outra pessoa) (?:estava|estavam|se sentiu|se sentia|ficou)\b/;
+
+function portugueseCheckInConcern(text: string): boolean {
+  const stripped = folded(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  for (const sentence of stripped.match(/[^.!?\n]+[.!?]?/g) ?? []) {
+    if (sentence.trimEnd().endsWith("?")) continue;
+    if (PT_CONCERN_CASUAL.test(sentence)) continue;
+    for (const raw of sentence.replace(/[.!?]+$/, "").split(/[,;]|\bmas\b|\bembora\b|\bporem\b/)) {
+      const clause = raw.trim();
+      if (!clause) continue;
+      if (/^(?:se|caso)\b(?! excedeu\b)/.test(clause)) continue;
+      if (/\bperguntou se\b|\bteria\b/.test(clause)) continue;
+      if (PT_CONCERN_OTHER.test(clause) && !/\bme (?:senti|fez|deixou|incomod)/.test(clause)) continue;
+      if (PT_CONCERN_PHYSICAL.test(clause)) continue;
+      for (const cue of PT_CONCERN_CUES) {
+        const hit = cue.exec(clause);
+        if (!hit) continue;
+        const before = clause.slice(0, hit.index)
+          .replace(/\bnao (?:so|apenas)\b/g, "")
+          .replace(/\bsem duvida\b/g, "");
+        if (PT_CONCERN_NEGATION.test(before)) continue;
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function checkInConcern(text: string): boolean {
-  return reportsHarm(folded(text), CONCERN);
+  return reportsHarm(folded(text), CONCERN) || portugueseCheckInConcern(text);
 }
 
 function choiceClauses(text: string): { clause: string; asks: boolean }[] {
