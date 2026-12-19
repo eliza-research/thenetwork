@@ -6,6 +6,13 @@ import { Link } from "../Link.tsx";
 
 const linkStyle = "inline hover:text-primary";
 
+/** A name a person can read: some non-blank text, a number, or an element; blank text and empty fragments are no name. */
+const hasName = (node: unknown): boolean => {
+  if (typeof node === "string") return node.trim() !== "";
+  if (Array.isArray(node)) return node.some(hasName);
+  return node !== null && node !== undefined && typeof node !== "boolean";
+};
+
 export type SubjectLinkProps = Omit<ComponentProps<"button">, "onClick" | "type"> & {
   /** The kind of subject that the link opens. */
   subject: Exclude<Subject, "Overview">;
@@ -18,7 +25,7 @@ export type SubjectLinkProps = Omit<ComponentProps<"button">, "onClick" | "type"
  * @model spec/consoleNavigation.md
  */
 export function SubjectLink({ subject, onOpen, className, ...props }: SubjectLinkProps) {
-  if ((props.children == null || props.children === "") && !props["aria-label"] && !props["aria-labelledby"]) return null;
+  if (!hasName(props.children) && !(props["aria-label"]?.trim()) && !(props["aria-labelledby"]?.trim())) return null;
   return (
     <Link asChild variant="quiet" className={cn(linkStyle, className)}>
       <button
