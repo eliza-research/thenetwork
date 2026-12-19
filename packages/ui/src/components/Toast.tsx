@@ -17,7 +17,7 @@ export type ToastProps = ComponentProps<"div"> &
   };
 
 /** The one place where toasts appear, near the root of an interface. It stays in the page as a `status` live region, so a screen reader reads each `Toast` added to it. */
-export function Toaster({ className, ...props }: ToasterProps) {
+export function Toaster({ className, role: _role, ...props }: ToasterProps) {
   return <div role="status" className={cn("pointer-events-none fixed right-0 bottom-0 z-50 flex w-full max-w-sm flex-col gap-2 p-4 *:pointer-events-auto", className)} {...props} />;
 }
 
