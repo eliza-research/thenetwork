@@ -57,6 +57,7 @@ const statusText: Record<GatheringPhase, string> = { GatheringDraft: "draft", Ga
  * @model spec/consoleWorkspace.md
  */
 export function GatheringPanel({ view, formShown, rows, venues, saving = false, error, choice, onCreate, onChoose, onConfirm, ...props }: GatheringPanelProps) {
+  const shownError = error?.trim() ? error.trim() : undefined;
   return (
     <InspectorSection title="Monthly NYC gatherings" {...props}>
       {formShown ? (
@@ -64,7 +65,7 @@ export function GatheringPanel({ view, formShown, rows, venues, saving = false, 
           <GatheringDraftForm venues={venues} disabled={saving} onCreate={onCreate} />
         </Disclosure>
       ) : null}
-      {error ? <Alert variant="destructive">{error}</Alert> : null}
+      {shownError ? <Alert variant="destructive">{shownError}</Alert> : null}
       <StatusRow view={view} empty="No gatherings yet.">
         <DataTable columns={columns}>
           {rows.map((row) => {
