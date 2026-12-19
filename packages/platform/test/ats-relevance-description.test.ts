@@ -9,7 +9,7 @@ describe("ATS tag relevance in the full job description", () => {
     const provider = new PublicAtsJobsProvider([
       { system: "greenhouse", slug: "stripe", companyName: "Stripe" },
     ]);
-    const intro = "Join our New York team and help merchants grow with reliable payment products. ".repeat(12);
+    const intro = "Join our New York team and help merchants grow with reliable payment products. ".repeat(120);
     const res = await provider.fetchCandidates(
       {
         city: "nyc",
