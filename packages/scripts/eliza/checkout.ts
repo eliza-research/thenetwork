@@ -111,6 +111,14 @@ export function checkout(): ElizaCheckout {
   const root = process.env.NETWORK_ELIZA_DIR
     ? path.resolve(process.env.NETWORK_ELIZA_DIR)
     : path.join(os.homedir(), ".cache", "thenetwork", "eliza-vibestack", lock.commit.slice(0, 12));
+  const resolvedRoot = path.resolve(root);
+  const home = os.homedir();
+  const contains = (parent: string, child: string) => child === parent || child.startsWith(`${parent}${path.sep}`);
+  if (contains(resolvedRoot, repo) || contains(repo, resolvedRoot) || contains(resolvedRoot, home)) {
+    throw new Error(
+      `NETWORK_ELIZA_DIR must be a dedicated checkout directory, not ${resolvedRoot}`,
+    );
+  }
   const rawRemote = process.env.NETWORK_ELIZA_SOURCE;
   const remote =
     rawRemote !== undefined && rawRemote.trim() !== ""
@@ -119,7 +127,7 @@ export function checkout(): ElizaCheckout {
   return {
     repo,
     linkPath: path.join(repo, ".eliza"),
-    root,
+    root: resolvedRoot,
     remote,
     branch: lock.branch,
     commit: lock.commit,
