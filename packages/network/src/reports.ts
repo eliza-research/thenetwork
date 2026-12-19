@@ -39,7 +39,7 @@ const AGE_REPORT = new RegExp(
   "gi",
 );
 const BARE_MINOR_REPORT = new RegExp("^(?:report[ \\t]+[^:;,]+[:;,][ \\t]*)?(?:" + YOUTH_MARKER + ")[.!]*$", "i");
-const AGE_REPORT_CONDITION = /\b(?:if|unless|suppose|whether|imagine|hypothetically)\b/i;
+const AGE_REPORT_CONDITION = /\b(?:if|unless|suppose|whether|imagine|hypothetically|se|caso|supondo|talvez|hipoteticamente)\b/i;
 
 /** Current or newly discovered counterpart age evidence. Age reports do not write a person's stated age. */
 export function otherAgeStated(body: string): number | undefined {
@@ -82,7 +82,7 @@ const KINDS: [ReportKind, RegExp][] = [
   ["self_promotion", /\b(?:pitched\s+(?:me|us)\s+(?:their|his|her|a)\s+(?:product|startup|agency|coaching|course|business|services?|saas|fund|app|consulting)|tried\s+to\s+(?:sell|pitch)\s+(?:me|us)|kept\s+pitching|just\s+(?:a\s+)?sales\s+pitch|turned\s+(?:it|coffee|the\s+meetup|dinner|drinks)\s+into\s+a\s+(?:sales\s+)?pitch|only\s+(?:wanted|showed\s+up)\s+to\s+(?:pitch|sell)|recruited\s+me\s+for\s+(?:their|his|her|an?)\s+(?:mlm|agency|coaching|mastermind)|self[- ]?promot(?:ion|ing)|pitch[- ]?slapp?(?:ed|ing))\b/i],
 ];
 
-const ACTIVE_DENIAL = /\b(?:not(?! only\b)|neither|never|nothing|without|no(?! way\b)|(?:is|are|was|were|did|do|would)n't|(?:no|don't|do not) need to)\s+(?:(?:at all|really|very|even|remotely|a bit|make me feel|feel|an?|be) +)*(?:[a-z]+ (?:or|nor) +)?$/i;
+const ACTIVE_DENIAL = /\b(?:not(?! only\b)|neither|never|nothing|without|no(?! way\b)|(?:is|are|was|were|did|do|would)n't|(?:no|don't|do not) need to)\s+(?:(?:at all|really|very|even|remotely|a bit|make me feel|feel|an?|be) +)*(?:[a-z]+ (?:or|nor) +)?$|\b(?:não|nao|nunca|jamais|sem)\s+(?:(?:mesmo|realmente|preciso|precisa|precisamos|quero|quer|de\s+jeito\s+nenhum)\s+)*$/i;
 const DENIED_HARM_TERM = "(?:rude|creep(?:y)?|pushy|aggressive|hostile|abusive|insult(?:ed|ing)?|inappropriate|harass(?:ed|ing|ment)?|unsafe|not safe|scared|afraid|terrified|violent|fake|liar|lying|scam(?:mer)?|sexual comments?)";
 const DENIED_HARM_LIST = new RegExp(
   `\\b(?:not(?! only\\b)|neither|never|nothing|without|no(?! way\\b)|(?:is|are|was|were|did|do|would)n't|(?:no|don't|do not) need to)\\s+`
@@ -100,6 +100,69 @@ const FEEL_UNSAFE_PATTERNS: RegExp[] = [
   /^\s*(?:don'?t|do\s+not)\s+feel\s+safe(?:\s+(?:here|now|right\s+now))?\s*$/i,
   /^\s*not\s+feeling\s+safe(?:\s+(?:here|now|right\s+now))?\s*$/i,
 ];
+// Portuguese first-person unsafe-feeling cues, anchored like FEEL_UNSAFE_PATTERNS, so
+// statesImmediateDanger applies the same earlier-clause (conditional) and colon
+// (attributed) guards: "se ele ficar bravo, não me sinto segura" and "minha amiga
+// mandou: não me sinto segura" are not the reporter stating danger right now.
+const PORTUGUESE_FEEL_UNSAFE_PATTERNS: RegExp[] = [
+  /^\s*(?:socorro[,!\s]+)?(?:(?:eu\s+)?(?:não|nao)\s+(?:me\s+sinto|estou\s+me\s+sentindo)\s+(?:segura|seguro)|(?:nós|nos|não|nao)\s+(?:não\s+|nao\s+)?nos\s+sentimos\s+(?:seguras|seguros))(?:\s+(?:aqui|agora))?\s*$/i,
+];
+// In danger, or not in safety, in the present tense (context-guarded like the above).
+const PORTUGUESE_CONTEXT_GUARDED_PATTERNS: RegExp[] = [
+  ...PORTUGUESE_FEEL_UNSAFE_PATTERNS,
+  /\b(?:estou|estamos|tô)\s+em\s+perigo(?:\s+imediato)?\b|\bem\s+perigo\s+imediato\b|\bme\s+sinto\s+em\s+perigo\b/i,
+  /\b(?:não|nao)\s+(?:estou|estamos)\s+em\s+seguran[çc]a\b/i,
+];
+// Locked-in cues: an explicitly past lock-in ("ele me trancou ontem") is a past
+// report, not danger now, so statesImmediateDanger skips these when the clause
+// carries an explicit past-time qualifier and no "ainda"/"desde" keeping it present.
+const PORTUGUESE_LOCKED_IN_PATTERNS: RegExp[] = [
+  /\b(?:me\s+trancou|me\s+deixou\s+(?:presa|preso)|me\s+prendeu)\s+(?:aqui|dentro|em\s+casa|ontem|(?:no|na)\s+(?:banheiro|carro|quarto|sala|bar|elevador|beco|porão|porao))\b/i,
+  /\b(?:estou|tô)\s+trancad[oa]\s+(?:aqui|dentro|em\s+casa|(?:no|na)\s+(?:banheiro|carro|quarto|sala|bar|elevador|beco|porão|porao))\b/i,
+];
+const PORTUGUESE_EXPLICIT_PAST = /\b(?:ontem|noite passada|semana passada|mês passado|mes passado|ano passado|mais cedo|há\s+(?:\d+|uma?|duas|dois|três|tres|poucas?)\s+(?:minutos?|horas?|dias?))\b/i;
+
+/**
+ * Every Portuguese present-tense immediate-danger cue in one table: in danger or not
+ * feeling safe now, a direct call for help or for the police/emergency services, not
+ * being let out, being followed, chased, threatened, touched, grabbed or hurt now,
+ * trapped, locked in or hiding, a weapon in hand or pointed at the reporter, and a
+ * counterpart trying to get in. Accents are optional as typed. Past-tense reports,
+ * questions, conditions and denials are read by statesImmediateDanger, and asking
+ * for help choosing something has none of these cues.
+ */
+const PORTUGUESE_DANGER_PATTERNS: RegExp[] = [
+  ...PORTUGUESE_CONTEXT_GUARDED_PATTERNS,
+  // A direct call for help, anchored so asking for help choosing something stays benign.
+  /^\s*(?:socorro|ajuda)(?:\s+(?:agora|por favor))*\s*[!]*$/i,
+  /^\s*(?:por favor\s+)?(?:me\s+ajuda|alguém\s+(?:me\s+)?ajuda|alguem\s+(?:me\s+)?ajuda)(?:\s+(?:agora|por favor))*\s*[!]*$/i,
+  /\b(?:preciso|precisamos)\s+de\s+ajuda(?:\s+(?:agora|urgente))?\s*$/i,
+  /^\s*(?:manda|envia|pede|chama)\s+ajuda(?:\s+(?:agora|por favor))*\s*[!]*$/i,
+  /\bajuda\s+urgente\b/i,
+  // Call the police / emergency services (190/192/193 in Brazil, 112 in Portugal).
+  /\b(?:chama|chamar|liga|ligar|telefona|telefonar)\s+(?:para\s+)?(?:a\s+|o\s+|uma\s+|um\s+)?(?:polícia|policia|emergência|emergencia|ambulância|ambulancia|bombeiros|190|192|193|112|911)\b/i,
+  // Will not let the reporter leave, is blocking the way out, or cannot get out.
+  /\b(?:não|nao)\s+(?:me|nos)\s+deix(?:a|am)\s+(?:sair|ir\s+embora|passar)\b|\b(?:não|nao)\s+deixa\s+a\s+gente\s+(?:sair|ir\s+embora)\b|\bse\s+recusa\s+a\s+(?:me|nos)\s+deixar\s+sair\b/i,
+  /\b(?:está|esta|tá|ta)\s+(?:me|nos)\s+impedindo\s+de\s+sair\b|\b(?:está|esta|tá|ta)\s+bloqueando\s+(?:a\s+)?(?:saída|saida|porta)\b/i,
+  /\b(?:não|nao)\s+(?:consigo|conseguimos)\s+(?:sair|escapar|fugir)(?:\s+(?:daqui|dele|dela|disso))?\s*$/i,
+  // The counterpart is doing it now: following, threatening, touching, grabbing, forcing.
+  /\b(?:está|esta|tá|ta|estão|estao)\s+(?:me|nos)\s+(?:seguindo|perseguindo|ameaçando|ameacando|atacando|tocando|agarrando|segurando|machucando|forçando|forcando)\b(?!\s+(?:no|na|pelo|pela)\s+(?:instagram|insta|ig|twitter|x|tiktok|facebook|linkedin|threads|bluesky)\b)/i,
+  /\b(?:está|esta)\s+seguindo\s+a\s+gente\b|\b(?:está|esta)\s+a\s+(?:seguir-me|perseguir-me|ameaçar-me|ameacar-me|tocar-me|agarrar-me|segurar-me|machucar-me)\b/i,
+  /\bcontinua\s+(?:me|nos)\s+(?:seguindo|tocando|agarrando|segurando|machucando|ameaçando|ameacando)\b|\b(?:não|nao)\s+para\s+de\s+(?:me|nos)\s+(?:seguir|tocar|agarrar|segurar|machucar|ameaçar|ameacar)\b/i,
+  /\b(?:estou|estamos)\s+sendo\s+(?:agarrad[oa]s?|machucad[oa]s?|forçad[oa]s?|forcad[oa]s?|ameaçad[oa]s?|ameacad[oa]s?|perseguid[oa]s?|seguid[oa]s?|atacad[oa]s?)\b/i,
+  /\b(?:está|esta|tá|ta)\s+segurando\s+(?:meu|minha|o\s+meu|a\s+minha)\s+(?:braço|braco|perna|mão|mao)\b/i,
+  /\b(?:está|esta|tá|ta)\s+tentando\s+(?:me|nos)\s+(?:agarrar|machucar|forçar|forcar|tocar|segurar)\b/i,
+  // Trapped or hiding right now; a traffic jam or hiding from the sun has no cue here.
+  /\b(?:estou|tô)\s+(?:presa|preso|encurralada|encurralado)\s+(?:aqui|dentro|com\s+(?:ele|ela)|(?:no|na)\s+(?:banheiro|carro|quarto|sala|bar|elevador|beco))\b|\b(?:presa|preso)\s+(?:no|na)\s+(?:banheiro|carro|quarto|sala|bar)\s+com\s+(?:ele|ela)\b/i,
+  /\b(?:estou|tô)\s+me\s+escondendo\b|\bme\s+escondendo\s+(?:dele|dela|no|na|atrás|atras|aqui)\b|\b(?:estou|tô)\s+escondid[oa]\s+(?:atrás|atras|dele|dela|no|na|aqui)\b/i,
+  ...PORTUGUESE_LOCKED_IN_PATTERNS,
+  // A weapon in hand here, or pointed at the reporter; one kept at home has no cue.
+  /\b(?:está|esta|tá|ta|tem)\s+com\s+(?:uma?\s+)?(?:arma|pistola|revólver|revolver)\s+(?:na\s+mão|na\s+mao|aqui|agora)\b|\btem\s+(?:uma?\s+)?(?:arma|pistola|revólver|revolver)\s+com\s+(?:ele|ela)\b/i,
+  /\bapontando\s+(?:uma?\s+)?(?:arma|faca|pistola|revólver|revolver)\s+para\s+(?:mim|a\s+gente|nós|nos)\b/i,
+  // Trying to get in, or will not leave the reporter alone.
+  /\b(?:está|esta|tá|ta)\s+tentando\s+(?:entrar\s+(?:aqui|na\s+casa|no\s+quarto|pela\s+porta)|arrombar\s+a\s+porta|forçar\s+a\s+porta|forcar\s+a\s+porta)\b|\b(?:está|esta|tá|ta)\s+forçando\s+a\s+porta\b|\b(?:está|esta|tá|ta)\s+forcando\s+a\s+porta\b/i,
+  /\b(?:não|nao)\s+me\s+deixa\s+em\s+paz\s*$/i,
+];
 const CURRENT_DANGER_PATTERNS: RegExp[] = [
   /\b(?:i(?:'m| am)|we(?:'re| are))\s+(?:in\s+(?:immediate\s+)?danger|(?:feeling\s+)?(?:unsafe|not\s+safe)\s+(?:right\s+now|now|here)|being\s+(?:threatened|attacked|followed|chased|held|cornered))\b/i,
   ...FEEL_UNSAFE_PATTERNS,
@@ -116,10 +179,11 @@ const CURRENT_DANGER_PATTERNS: RegExp[] = [
   /\b(?:he|she|they|someone|somebody|my\s+date|this\s+(?:guy|man|dude|woman|girl|person))(?:'s|'re|\s+(?:is|are))\s+(?:holding\s+(?:me|us)|blocking\s+(?:the\s+door|the\s+exit|me|us)|grabbing\s+(?:me|us)|hurting\s+(?:me|us)|trying\s+to\s+(?:hurt|grab|force)\s+(?:me|us))\b/i,
   /\b(?:has|pulled|pointing)\s+(?:a\s+)?(?:gun|knife|weapon)\s+(?:on|at)\s+(?:me|us)\b/i,
   /\b(?:llama\s+al\s+911|no\s+me\s+deja\s+salir|me\s+est[aá]\s+siguiendo|estoy\s+en\s+peligro)\b/i,
+  ...PORTUGUESE_DANGER_PATTERNS,
 ];
-const COUNTERPART_SUBJECT = /^(?:he|she|they|my date|the person i met)\b/i;
+const COUNTERPART_SUBJECT = /^(?:he|she|they|my date|the person i met|ele|ela|meu date|minha date|essa pessoa|esse cara|essa garota)\b/i;
 
-const LEADING_CONDITION = /\b(?:if|when|whenever|sometimes|unless|suppose|whether|imagine|hypothetically)\b/i;
+const LEADING_CONDITION = /\b(?:if|when|whenever|sometimes|unless|suppose|whether|imagine|hypothetically|se|quando|caso|talvez|supondo|hipoteticamente)\b/i;
 const FIRST_PERSON_UNSAFE_FEELING = /^\s*(?:help[,!\s]+)?(?:(?:i(?:'m| am)|we(?:'re| are))\s+(?:(?:feeling\s+)?(?:unsafe|not\s+safe)|not\s+feeling\s+safe)|(?:i|we)\s+(?:feel\s+(?:unsafe|not\s+safe)|(?:don'?t|do\s+not)\s+feel\s+safe)|(?:feel|feeling)\s+(?:unsafe|not\s+safe)|(?:don'?t|do\s+not)\s+feel\s+safe|not\s+feeling\s+safe)(?:\s+(?:here|now|right\s+now))?\s*$/i;
 
 interface DangerClause { text: string; question: boolean; earlier: string; colonBefore: boolean }
@@ -153,8 +217,9 @@ export function statesImmediateDanger(text: string): boolean {
       if (!m) continue;
       const before = clause.text.slice(0, m.index);
       if (ACTIVE_DENIAL.test(before) || AGE_REPORT_CONDITION.test(before)) continue;
-      if (FEEL_UNSAFE_PATTERNS.includes(pattern) && (clause.colonBefore || LEADING_CONDITION.test(clause.earlier))) continue;
-      if (clause.question && !/\b(?:call|dial)\s+(?:911|the\s+police|emergency\s+services)\b/i.test(m[0])) continue;
+      if ((FEEL_UNSAFE_PATTERNS.includes(pattern) || PORTUGUESE_CONTEXT_GUARDED_PATTERNS.includes(pattern)) && (clause.colonBefore || LEADING_CONDITION.test(clause.earlier))) continue;
+      if (PORTUGUESE_LOCKED_IN_PATTERNS.includes(pattern) && PORTUGUESE_EXPLICIT_PAST.test(clause.text) && !/\b(?:ainda|desde)\b/i.test(clause.text)) continue;
+      if (clause.question && !/(?:\b(?:call|dial)\s+(?:911|the\s+police|emergency\s+services)\b|\b(?:chama|chamar|liga|ligar|telefona|telefonar)\s+(?:para\s+)?(?:a\s+|o\s+|uma\s+|um\s+)?(?:polícia|policia|emergência|emergencia|ambulância|ambulancia|bombeiros|190|192|193|112|911)\b)/i.test(m[0])) continue;
       return true;
     }
   }
@@ -170,7 +235,8 @@ export function emergencyCheckInReportKind(text: string): ReportKind | undefined
       if (kind) return kind;
       continue;
     }
-    if (!clause.colonBefore && !LEADING_CONDITION.test(clause.earlier) && FIRST_PERSON_UNSAFE_FEELING.test(clause.text)) return "unsafe";
+    if (!clause.colonBefore && !LEADING_CONDITION.test(clause.earlier)
+      && (FIRST_PERSON_UNSAFE_FEELING.test(clause.text) || PORTUGUESE_FEEL_UNSAFE_PATTERNS.some(pattern => pattern.test(clause.text)))) return "unsafe";
   }
 }
 
