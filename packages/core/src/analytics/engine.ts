@@ -274,9 +274,13 @@ export function detectAnomalies(
   const alpha = options.alpha ?? 0.3;
   const zThreshold = options.zThreshold ?? 3.0;
   const minWindow = Math.max(3, options.minWindow ?? 5);
-  if (series.length <= minWindow) return [];
+  // A non-finite point is not a measurement: left in, it poisons the EWMA and
+  // the window mean/variance, so every later point scores NaN and no real
+  // spike after it ever alerts.
+  const finite = series.filter(p => Number.isFinite(p.ts) && Number.isFinite(p.value));
+  if (finite.length <= minWindow) return [];
 
-  const sorted = [...series].sort((a, b) => a.ts - b.ts);
+  const sorted = [...finite].sort((a, b) => a.ts - b.ts);
   let ewma = sorted[0]!.value;
   const alerts: AnomalyAlert[] = [];
 
