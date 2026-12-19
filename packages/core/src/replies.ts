@@ -257,7 +257,7 @@ const SHARED_YES_SRC =
 export const SHARED_DOUBLE_NEGATIVE_RE = new RegExp(DOUBLE_NEGATIVE_HEDGE_SRC);
 export const SHARED_NO_WAY_MISS_RE = new RegExp(`\\b${NO_WAY_MISS_SRC}\\b`);
 export const SHARED_POSITIVE_RE = new RegExp(
-  `${SHARED_YES_SRC}|(?<=^|[\\s,.!])si(?= *(?:$|[.,!;]|claro|gracias|porfa|por favor|me apunto|dale|va|perfecto|pero))`,
+  `${SHARED_YES_SRC}|(?<=^|[\\s,.!])si(?= *(?:$|[.,!;]|claro|gracias|porfa|por favor|me apunto|dale|va|perfecto|pero|senor(?:a|ita|es|as|itas)?(?![a-z])))`,
 );
 export const SHARED_NEGATIVE_RE = new RegExp(
   `${SHARED_STRONG_NO_SRC}|\\b(?:absolutely|definitely|certainly|totally|hell|heck|of course|obviously|surely|honestly|really|seriously|unfortunately|sadly|regrettably) (?:not|no)\\b|\\b(?:claro|por supuesto|obvio|desde luego) que no\\b|\\bregrettably\\b|\\b(?:nope|nop|nah|naw|nay|nel|negative)\\b`,
@@ -302,12 +302,12 @@ const RULES: Rule[] = [
   r("yes", "^in[!. ]*$"),
   r("no", "^pass[!. ]*$", true),
   // "si" is "yes" when it stands alone; "si + verb" is "if".
-  r("yes", "(?<=^|[\\s,.!])si(?= *(?:$|[.,!;]|claro|gracias|porfa|por favor|me apunto|dale|va|perfecto|pero))"),
+  r("yes", "(?<=^|[\\s,.!])si(?= *(?:$|[.,!;]|claro|gracias|porfa|por favor|me apunto|dale|va|perfecto|pero|senor(?:a|ita|es|as|itas)?(?![a-z])))"),
   r("cond", "(?<=^|[\\s,.!])si(?= +[a-z])"),
   // A bare "no" is a refusal when it is an interjection: at the start or end of a clause, or before
   // "thanks", "sorry", "I", "not"... "no heavy networking" is a determiner, not an answer.
   r("no", "\\b(?:nope|nop|nah|naw|nay|nel|negative|never|stop)\\b", true),
-  r("no", "\\bno(?= *(?:$|[^a-z0-9' ]|thanks|thank|sorry|i |i'm|im |not|can't|lo siento|gracias|me |puedo|quiero|voy|creo|por ahora|for now|this time|esta vez|today|tonight|hoy|mate|man|dude|lol|haha))", true),
+  r("no", "\\bno(?= *(?:$|[^a-z0-9' ]|thanks|thank|sorry|i |i'm|im |not|can't|lo siento|gracias|me |puedo|quiero|voy|creo|por ahora|for now|this time|esta vez|today|tonight|hoy|mate|man|dude|lol|haha|senor(?:a|ita|es|as|itas)?(?![a-z])))", true),
 ];
 
 const NEGATOR = /\b(?:not|never|no|don't|dont|doesn't|didn't|can't|cannot|won't|isn't|ain't|wouldn't|couldn't|shouldn't|nah|hardly|nunca|tampoco|ni)\b/;
