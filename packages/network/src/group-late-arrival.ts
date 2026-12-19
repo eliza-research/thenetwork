@@ -44,8 +44,74 @@ const LATE_WORD_NUMBERS: Record<string, number> = (() => {
 const LATE_WORD_NUMBER_RX = /(?<!\bhundred\s+(?:and\s+)?)\b((?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)\b(?=\s+(?:min|mins|minutes?|hours?|hrs?|and\s+(?:a\s+)?(?:half|quarter)))/gi;
 const LATE_QUARTER_HOURS_RX = /(?<![\d.])\b(\d{1,3}(?:\.\d+)?)\s+and\s+(?:a\s+)?quarter(?=\s*(?:hours?|hrs?)\b)/gi;
 
+/**
+ * Every Spanish late-arrival cue in one table, read as its English equivalent so the
+ * report grammar and ETA extraction below apply unchanged: llego tarde, voy a llegar
+ * veinte minutos tarde, llegaré con 20 minutos de retraso, estoy retrasada, me
+ * retrasé, vengo con retraso, no llego a tiempo, se me hizo tarde, estoy atascado en
+ * el tráfico, mi tren se retrasó, perdón / lo siento, gracias, media hora, un cuarto
+ * de hora, una hora y media, spelled amounts (cinco, diez, cuarenta y cinco minutos).
+ * Only first-person present/future forms are read: "él llega tarde", "¿llegas tarde?",
+ * "no llego tarde", "si llego tarde" and "ayer llegué tarde" stay no report, and
+ * "llego en 20 minutos" / "llego a tiempo" name no lateness.
+ */
+const LATE_ES_NUMBERS: Record<string, number> = {
+  un: 1, una: 1, uno: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7,
+  ocho: 8, nueve: 9, diez: 10, once: 11, doce: 12, trece: 13, catorce: 14,
+  quince: 15, dieciséis: 16, dieciseis: 16, diecisiete: 17, dieciocho: 18,
+  diecinueve: 19, veinte: 20, veintiún: 21, veintiuno: 21, veintidós: 22,
+  veintitrés: 23, veinticuatro: 24, veinticinco: 25, veintiséis: 26,
+  veintisiete: 27, veintiocho: 28, veintinueve: 29, treinta: 30, cuarenta: 40,
+  cincuenta: 50, sesenta: 60, setenta: 70, ochenta: 80, noventa: 90, cien: 100,
+};
+const LATE_ES_TRANSPORT: Record<string, string> = {
+  tren: "train", metro: "subway", autobús: "bus", autobus: "bus", bus: "bus",
+  vuelo: "flight", avión: "flight", avion: "flight",
+};
+const LATE_ES_AMOUNT = String.raw`(?:about\s+)?\d+(?:\.\d+)?(?:\s+and\s+(?:a\s+)?(?:half|quarter))?\s*(?:minutes|hours)`;
+
+function normalizeLateArrivalSpanish(body: string): string {
+  return body
+    .replace(/^(?:perd[oó]n|disculpa|disculpen|lo siento)(?:\s+por\s+(?:el\s+retraso|llegar\s+tarde))?[,!¡\s]+/i, "sorry, ")
+    .replace(/,\s*(?:perd[oó]n|disculpa|lo siento)[.!]*$/i, ", sorry")
+    .replace(/[,\s]+(?:muchas\s+)?gracias[.!]*$/i, ", thanks")
+    .replace(/^(?:estoy en camino|voy en camino|ya voy|hay\s+(?:mucho\s+)?tr[aá]fico|el\s+tr[aá]fico\s+est[aá]\s+(?:fatal|terrible|horrible|de\s+locos))[,!. ]+/i, "")
+    .replace(/\buna hora y media\b|\bhora y media\b/gi, "1 and a half hours")
+    .replace(/\buna hora y (?:un\s+)?cuarto\b/gi, "1 and a quarter hours")
+    .replace(/\btres cuartos de hora\b/gi, "45 minutes")
+    .replace(/\b(?:un\s+)?cuarto de hora\b/gi, "15 minutes")
+    .replace(/\bmedia hora\b/gi, "30 minutes")
+    .replace(/\b(treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa)\s+y\s+(uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve)\b(?=\s+(?:minutos?|horas?)\b)/gi,
+      (_m, tens: string, units: string) => String((LATE_ES_NUMBERS[tens.toLowerCase()] ?? 0) + (LATE_ES_NUMBERS[units.toLowerCase()] ?? 0)))
+    .replace(new RegExp(String.raw`\b(${Object.keys(LATE_ES_NUMBERS).join("|")})\b(?=\s+(?:minutos?|horas?)\b)`, "gi"),
+      word => String(LATE_ES_NUMBERS[word.toLowerCase()] ?? word))
+    .replace(/\bminutos?\b/gi, "minutes")
+    .replace(/\bhoras?\b/gi, "hours")
+    .replace(/\b(\d+(?:\.\d+)?)\s+hours\s+y\s+media\b/gi, "$1 and a half hours")
+    .replace(/\b(?:unos|unas|como)\s+(?=\d)/gi, "about ")
+    .replace(new RegExp(String.raw`\b(?:mi|el|la)\s+(tren|metro|autob[uú]s|bus|vuelo|avi[oó]n)\s+(?:lleva|tiene)\s+(${LATE_ES_AMOUNT})\s+de\s+retraso\b`, "gi"),
+      (_m, vehicle: string, amount: string) => `my ${LATE_ES_TRANSPORT[vehicle.toLowerCase()] ?? "train"} is delayed by ${amount}`)
+    .replace(/\b(?:mi|el|la)\s+(tren|metro|autob[uú]s|bus|vuelo|avi[oó]n)\s+(?:se\s+(?:ha\s+)?retras[oó]|est[aá]\s+retrasado|va\s+con\s+retraso|viene\s+con\s+retraso)(?![a-záéíóúñ])/gi,
+      (_m, vehicle: string) => `my ${LATE_ES_TRANSPORT[vehicle.toLowerCase()] ?? "train"} is delayed`)
+    .replace(/\b(?:estoy\s+)?(?:atascado|atascada|atrapado|atrapada)\s+en\s+el\s+tr[aá]fico\b/gi, "delayed")
+    .replace(new RegExp(String.raw`\b(?:me\s+(?:retras[eé]|he\s+retrasado|demoro|demorar[eé])\s+(${LATE_ES_AMOUNT})\b|(?:llevo|tengo)\s+(${LATE_ES_AMOUNT})\s+de\s+retraso\b)`, "gi"),
+      (_m, amount: string | undefined, carried: string | undefined) => `I'm delayed by ${amount ?? carried}`)
+    .replace(new RegExp(String.raw`\b(?:yo\s+)?(?:voy\s+a\s+llegar|llegar[eé]|llego|voy|vengo)\s+con\s+(${LATE_ES_AMOUNT})\s+de\s+retraso\b`, "gi"),
+      (_m, amount: string) => `I'll be ${amount} late`)
+    .replace(new RegExp(String.raw`\b(?:yo\s+)?(?:voy\s+a\s+llegar|llegar[eé]|llego|voy\s+a\s+estar|estar[eé])\s+(${LATE_ES_AMOUNT})\s+tarde\b`, "gi"),
+      (_m, amount: string) => `I'll be ${amount} late`)
+    .replace(/\bno\s+(?:voy\s+a\s+llegar|llegar[eé]|llego)\s+a\s+tiempo\b/gi, "I'll be late")
+    .replace(/\b(?:yo\s+)?(?:voy\s+a\s+llegar|llegar[eé]|llego|vengo|voy)\s+(un\s+poco\s+|muy\s+)?tarde\b/gi,
+      (_m, hedge: string | undefined) => hedge ? `I'm ${/^muy/i.test(hedge) ? "very" : "a little"} late` : "I'll be late")
+    .replace(/\b(?:yo\s+)?(?:voy\s+a\s+llegar|llegar[eé]|llego|vengo|voy)\s+con\s+retraso\b/gi, "I'll be late")
+    .replace(/\bestoy\s+un\s+poco\s+(?:retrasado|retrasada|con\s+retraso|llegando\s+tarde)\b/gi, "I'm a little late")
+    .replace(/\b(?:estoy\s+(?:retrasado|retrasada|atrasado|atrasada|demorado|demorada|con\s+retraso|llegando\s+tarde)|voy\s+(?:retrasado|retrasada|atrasado|atrasada)|me\s+(?:retras[eé]|he\s+retrasado|estoy\s+retrasando|demoro))(?![a-záéíóúñ])/gi, "I'm delayed")
+    .replace(/\bse\s+me\s+hizo\s+tarde\b/gi, "I'm late")
+    .replace(/\bllegando\s+tarde\b/gi, "arriving late");
+}
+
 function normalizeLateArrivalWords(body: string): string {
-  return body.replace(/\bwe(?:['’]ll| will)\b/gi, "I'll")
+  return normalizeLateArrivalSpanish(body).replace(/\bwe(?:['’]ll| will)\b/gi, "I'll")
     .replace(/\bwe(?:['’]re| are)\b/gi, "I'm")
     .replace(/\b(?:very\s+)?(?:slightly|somewhat|kind of|kinda|pretty|quite|rather|a tad)\s+(late|behind schedule)\b/gi, "a little $1")
     .replace(/\bhalf\s+of\s+an?\s+hour\b/gi, "30 minutes")
