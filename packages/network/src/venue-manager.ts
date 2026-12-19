@@ -398,9 +398,6 @@ export class VenueManager {
     feedback: Omit<VenueFeedbackReport, "venueId" | "memberId" | "at"> | VenueFeedbackExtracted,
     nowMs: number,
   ): VenueRecord | undefined {
-    const existing = this.catalog.get(venueId);
-    if (!existing) return undefined;
-
     let report: VenueFeedbackReport;
     let shouldReject = false;
     if ("reportedClosed" in feedback) {
@@ -422,10 +419,12 @@ export class VenueManager {
         feedback.venueSentiment === "disliked";
     }
 
-    const updated = applyVenueFeedback(existing, memberArchetypes, report, nowMs);
-    this.putCatalog(updated);
     if (shouldReject) this.recordRejection(memberId, venueId);
     else this.recordVisit(memberId, venueId);
+    const existing = this.catalog.get(venueId);
+    if (!existing) return undefined;
+    const updated = applyVenueFeedback(existing, memberArchetypes, report, nowMs);
+    this.putCatalog(updated);
     return cloneVenue(updated);
   }
 
