@@ -327,7 +327,7 @@ const CONCERN = /\b(?:uncomfortable|uneasy|unsettl(?:ed|ing)|sketchy|red flags?|
  * it ("só bloqueando", "bloqueando ele"), never in a statement about it ("ele está me
  * bloqueando"); a thing as the object (bloquear a rua, bloqueia a porta) names no choice.
  */
-const REPORT_WORD = /\b(?:report|flag|denunci(?:ar(?:-?(?:lo|la|los|las))?|a(?:-?(?:lo|la))?|e|em|á-?(?:lo|la|los|las)|ando)|report(?:ar(?:-?(?:lo|la))?|a|e|em|á-?(?:lo|la)|ando)|sinaliz(?:ar|a|e|em)|(?:faz(?:er)?|fa[çc]a|quero(?:\s+fazer)?)\s+(?:uma\s+)?den[úu]ncia)\b/i;
+const REPORT_WORD = /\b(?:report|flag|denunci(?:ar(?:-?(?:lo|la|los|las))?|a(?:-?(?:lo|la))?|e|em|á-?(?:lo|la|los|las)|ando)|report(?:ar(?:-?(?:lo|la))?|a|e|em|á-?(?:lo|la)|ando)|sinaliz(?:ar(?:-?(?:lo|la|los|las))?|a(?:-?(?:lo|la))?|e|em|á-?(?:lo|la|los|las))|(?:faz(?:er)?|fa[çc]a|quero(?:\s+fazer)?)\s+(?:uma\s+)?den[úu]ncia)\b/i;
 const BLOCK_WORD = /\b(?:block|bloque(?:ar(?:-?(?:lo|la|los|las))?|ia(?:-?(?:lo|la))?|ie|iem|á-?(?:lo|la|los|las)|ando)|(?:faz(?:er)?|fa[çc]a|quero)\s+(?:o\s+)?bloqueio)\b/i;
 const REFUSAL = /\b(?:not|never|no|nor|don'?t|do not|doesn'?t|won'?t|wouldn'?t|shouldn'?t|can'?t|cannot|n[ãa]o(?!\s+(?:s[óo]|apenas)(?=\s|$))|nunca|jamais|nem|tampouco|em vez de|ao inv[ée]s de|no lugar de)\b/i;
 const CHOICE_JOIN = /\b(?:or|and|ou|e|nem)\b|[&/+]/i;
