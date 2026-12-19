@@ -175,3 +175,16 @@ test("English venue feedback is unchanged", () => {
   expect(venueFeedbackOf("the restaurant was terrible").venueSentiment).toBe("disliked");
   expect(venueFeedbackOf("won't go back there").notInterested).toBe(true);
 });
+
+test("reviewer probes: negated closure, seating, named refusal, bare cues", () => {
+  expect(venueFeedbackOf("não estava tudo fechado, conseguimos entrar").venueClosed).toBe(false);
+  expect(venueFeedbackOf("não tinha lugar para sentar").venueIssues).toContain("bad_seating");
+  expect(venueFeedbackOf("tinha lugar para sentar").venueIssues).toEqual([]);
+  expect(venueFeedbackOf("Not interested in Cafeteria Aurora", "Cafeteria Aurora").notInterested).toBe(true);
+  expect(venueFeedbackOf("Não tenho interesse na Cafeteria Aurora", "Cafeteria Aurora").notInterested).toBe(true);
+  expect(venueFeedbackOf("Não tenho interesse na Cafeteria Aurora", "Bar Luna").notInterested).toBe(false);
+  expect(venueFeedbackOf("superfaturado").venueIssues).toContain("too_expensive");
+  expect(venueFeedbackOf("encerrou as atividades").venueClosed).toBe(true);
+  expect(venueFeedbackOf("morto lá dentro").venueIssues).toContain("wrong_vibe");
+  expect(venueFeedbackOf("só em pé").venueIssues).toContain("bad_seating");
+});
