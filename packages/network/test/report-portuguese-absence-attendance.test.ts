@@ -55,6 +55,7 @@ describe("every Portuguese absence statement reads from one table", () => {
     "ninguém se apresentou",
     "carlos não veio",
     "carlos e ana não apareceram",
+    "carlos, ana e bruno não vieram",
     "meu irmão não veio",
     "não veio ao encontro",
     "ele não veio ao café",
@@ -179,6 +180,9 @@ describe("every Portuguese absence statement reads from one table", () => {
     "tive que cancelar minha assinatura",
     "cancelei minha assinatura",
     "faltei ao trabalho ontem",
+    "eu não fui ao trabalho, mas fui ao encontro",
+    "não consegui ir ao escritório, mas cheguei ao encontro",
+    "ele não veio ao trabalho, mas veio ao encontro",
     "não é verdade que ele continua sem vir",
     "ninguém mais chegou tarde",
     "eu não cheguei tarde",
@@ -260,13 +264,15 @@ describe("every Portuguese absence statement reads from one table", () => {
     expect(absenceAboutDifferentPerson(text, ["Carlos"], ["Ana"])).toBe(false);
   });
 
-  const attendees = [{ id: "c1", names: ["Carlos"] }, { id: "a1", names: ["Ana"] }] as const;
+  const attendees = [{ id: "c1", names: ["Carlos"] }, { id: "a1", names: ["Ana"] }, { id: "b1", names: ["Bruno"] }] as const;
 
   test.each([
     ["carlos não veio", ["c1"]],
     ["ana não apareceu", ["a1"]],
     ["carlos e ana não apareceram", ["c1","a1"]],
-    ["ninguém mais veio", ["c1","a1"]],
+    ["carlos, ana e bruno não vieram", ["c1","a1","b1"]],
+    ["carlos, ana, bruno não vieram", ["c1","a1","b1"]],
+    ["ninguém mais veio", ["c1","a1","b1"]],
     ["ana faltou ao encontro", ["a1"]],
     ["carlos me deu um bolo", ["c1"]],
   ] as const)("reads %j as the named attendees absent", (text, ids) => {
