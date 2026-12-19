@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import {
   Alert, Button, DataCell, DataTable, Disclosure, EmptyState, FactLine, InspectorSection, Input, Select, SelectItem, Spinner, StatusMark, TableRow,
   type DataColumn, type StatusTone,
-} from "@thenetwork/ui";
+} from "@thenetwork/ui/console";
 import { canOpenPerson, type ConsoleView, personLookupShown } from "../../../packages/core/src/generated/consoleNavigation.ts";
 import type { AppHealth, PersonAppPanel, PersonSummary } from "../src/types.ts";
 import { store, useStore } from "./store.ts";

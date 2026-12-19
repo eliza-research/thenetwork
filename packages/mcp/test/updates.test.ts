@@ -32,15 +32,15 @@ describe("assistantOf", () => {
 describe("get_updates", () => {
   test("the person's own updates in the grant's app, with the assistant and the reference", async () => {
     const { e, asked, linked } = env();
-    await addMember(e, PHONE_A, [{ app: "peon", state: "active" }]);
+    await addMember(e, PHONE_A, [{ app: "career", state: "active" }]);
     const c = await connect(e, "peon.biz", PHONE_A, { register: { redirect_uris: [CLAUDE_CB] }, redirectUri: CLAUDE_CB });
     const personId = (await e.accounts.personFor(PHONE_A))!.id;
     expect(linked).toEqual([{ personId, assistant: "claude", active: true }]);
 
     const r = await call(e, `${origin("peon.biz")}/mcp`, "get_updates", { update_token: "t-7f3k9q" }, { token: c.token.access_token });
     expect(r.body!.result.isError).toBe(false);
-    expect(r.body!.result.structuredContent).toMatchObject({ app: "peon", updates: [{ summary: "Dev is free Thursday." }] });
-    expect(asked).toEqual([{ personId, app: "peon", assistant: "claude", token: "T-7F3K9Q" }]);
+    expect(r.body!.result.structuredContent).toMatchObject({ app: "career", updates: [{ summary: "Dev is free Thursday." }] });
+    expect(asked).toEqual([{ personId, app: "career", assistant: "claude", token: "T-7F3K9Q" }]);
 
     const none = await call(e, `${origin("peon.biz")}/mcp`, "get_updates", { update_token: "T-ZZZZZZ" }, { token: c.token.access_token });
     expect(none.body!.result.structuredContent).toMatchObject({ updates: [], next_step: "Nothing new from peon.biz." });
@@ -48,10 +48,10 @@ describe("get_updates", () => {
 
   test("refuses another app, a malformed reference and extra fields; needs sign-in", async () => {
     const { e, asked } = env();
-    await addMember(e, PHONE_A, [{ app: "peon", state: "active" }]);
+    await addMember(e, PHONE_A, [{ app: "career", state: "active" }]);
     const c = await connect(e, "peon.biz", PHONE_A);
     const url = `${origin("peon.biz")}/mcp`;
-    for (const args of [{ app: "slop" }, { update_token: "123456" }, { update_token: "T-7F3K9Q", phone: PHONE_B }])
+    for (const args of [{ app: "love" }, { update_token: "123456" }, { update_token: "T-7F3K9Q", phone: PHONE_B }])
       expect((await call(e, url, "get_updates", args, { token: c.token.access_token })).body!.result.isError).toBe(true);
     expect((await call(e, url, "get_updates", {})).res.status).toBe(401);
     expect(asked).toEqual([]);
@@ -59,9 +59,9 @@ describe("get_updates", () => {
 
   test("revoking the grant tells the inbox the assistant is gone", async () => {
     const { e, linked } = env();
-    await addMember(e, PHONE_A, [{ app: "peon", state: "active" }]);
+    await addMember(e, PHONE_A, [{ app: "career", state: "active" }]);
     await connect(e, "peon.biz", PHONE_A, { register: { redirect_uris: [CLAUDE_CB] }, redirectUri: CLAUDE_CB });
-    expect(await e.handler.revokeAllFor(PHONE_A, "peon")).toBe(1);
+    expect(await e.handler.revokeAllFor(PHONE_A, "career")).toBe(1);
     expect(linked.map(l => l.active)).toEqual([true, false]);
   });
 
@@ -97,7 +97,7 @@ describe("get_updates", () => {
         ...benign.map(summary => ({ summary, at: "2026-10-08T12:00:00.000Z", kind: "plan_probe" })),
       ],
     });
-    await addMember(e, PHONE_A, [{ app: "peon", state: "active" }]);
+    await addMember(e, PHONE_A, [{ app: "career", state: "active" }]);
     const c = await connect(e, "peon.biz", PHONE_A, { register: { redirect_uris: [CLAUDE_CB] }, redirectUri: CLAUDE_CB });
     const r = await call(e, `${origin("peon.biz")}/mcp`, "get_updates", {}, { token: c.token.access_token });
     expect(r.body!.result.isError).toBe(false);

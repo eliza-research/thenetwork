@@ -27,7 +27,7 @@ test("the console keeps the current view, live feed, and review draft", async ()
       const app = url.searchParams.get("app");
       if (url.pathname === "/ws") return server.upgrade(req, { data: undefined }) ? undefined : new Response(null, { status: 400 });
       if (url.pathname === "/api/ws-ticket") return Response.json({ ticket: "local" });
-      if (url.pathname === "/api/me") return Response.json({ id: "staff", roles: ["admin"], grants: [{ role: "admin", app: "*" }], via: "token", apps: ["ntwrk", "slop"] });
+      if (url.pathname === "/api/me") return Response.json({ id: "staff", roles: ["admin"], grants: [{ role: "admin", app: "*" }], via: "token", apps: ["ntwrk", "love"] });
       if (url.pathname === "/api/mode") return Response.json({ mode: "game" });
       if (url.pathname === "/api/reveal") return Response.json([]);
       if (url.pathname === "/api/control") {
@@ -37,10 +37,10 @@ test("the console keeps the current view, live feed, and review draft", async ()
       }
       if (url.pathname !== "/api/state") return new Response(null, { status: 404 });
       if (app === "ntwrk") { waiting.resolve(); await release.promise; }
-      const version = app === "slop" ? 8 : 10;
+      const version = app === "love" ? 8 : 10;
       return Response.json({
         env: { mode: "game", app, capabilities: { canIntervene: false, readOnly: false } }, clock: clock(version), version,
-        members: [], opportunities: app === "slop" ? [opportunity("a", 100), opportunity("b", 200)] : [], edges: [],
+        members: [], opportunities: app === "love" ? [opportunity("a", 100), opportunity("b", 200)] : [], edges: [],
         feed: [item(version)], engineRuns: [],
       });
     },
@@ -71,7 +71,7 @@ test("the console keeps the current view, live feed, and review draft", async ()
     }
     throw Error("Timed out waiting for the browser store");
   };
-  const publish = (d: ObsDelta) => api.publish("updates", JSON.stringify({ type: "delta", app: "slop", mode: "game", delta: d }));
+  const publish = (d: ObsDelta) => api.publish("updates", JSON.stringify({ type: "delta", app: "love", mode: "game", delta: d }));
 
   let isolatedStore: (typeof import("../web/store.ts"))["store"] | undefined;
   try {
@@ -80,12 +80,12 @@ test("the console keeps the current view, live feed, and review draft", async ()
     isolatedStore = store;
     const olderLoad = store.load();
     await waiting.promise;
-    store.setApp("slop");
+    store.setApp("love");
     await until(() => store.connected && !store.loading && store.version === 8);
     release.resolve();
     await olderLoad;
     // spec/observatorySync.md, "Only the current load can publish or fail a snapshot"
-    expect([store.env?.app, store.version]).toEqual(["slop", 8]);
+    expect([store.env?.app, store.version]).toEqual(["love", 8]);
 
     publish({ version: 7, clock: clock(7), feed: [item(7)] });
     publish({ version: 8, clock: clock(80), feed: [item(8)] });
@@ -103,7 +103,7 @@ test("the console keeps the current view, live feed, and review draft", async ()
     // fixture changes so the other browser integration can use its own session in the same process.
     const { store: reviewStore } = await import("../web/store.ts");
     const before = { app: reviewStore.app, mode: reviewStore.mode, me: reviewStore.me, env: reviewStore.env, clock: reviewStore.clock, opps: reviewStore.opps, ui: reviewStore.ui };
-    reviewStore.app = "slop";
+    reviewStore.app = "love";
     reviewStore.me = store.me;
     reviewStore.env = store.env;
     reviewStore.clock = store.clock;
@@ -187,7 +187,7 @@ test("real plan approval waits for the visible revision on click and keyboard", 
   });
   const times = [{ start: now + DAY, end: now + DAY + HOUR }, { start: now + 3 * DAY, end: now + 3 * DAY + HOUR }];
   const reply = (revision: number, name: string): StaffPlanPreview => ({
-    app: "friends", opportunityId: id, revision, deadline: opportunity(revision).review!.deadline,
+    app: "friendship", opportunityId: id, revision, deadline: opportunity(revision).review!.deadline,
     activity: "Day hike", place: { name }, ...times[1]!, probeDeadline: now + 50_000, quorum: 3, maxSeats: 4,
     ...(revision === 1 ? { options: times } : {}), alternates: ["e", "d"],
   });
@@ -195,10 +195,10 @@ test("real plan approval waits for the visible revision on click and keyboard", 
   const decisions: number[] = [];
   const button = () => [...box.querySelectorAll("button")].find(b => b.textContent === "Approve")!;
   const key = () => window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "a", bubbles: true }));
-  store.app = "friends";
+  store.app = "friendship";
   store.mode = "real";
-  store.me = { id: "reviewer", roles: ["reviewer"], grants: [{ role: "reviewer", app: "friends" }], via: "token" };
-  store.env = { mode: "real", app: "friends", dataset: "local", label: "Real", capabilities: { canStep: false, canIntervene: false, hiddenTruth: false, readOnly: true, staffActions: true } };
+  store.me = { id: "reviewer", roles: ["reviewer"], grants: [{ role: "reviewer", app: "friendship" }], via: "token" };
+  store.env = { mode: "real", app: "friendship", dataset: "local", label: "Real", capabilities: { canStep: false, canIntervene: false, hiddenTruth: false, readOnly: true, staffActions: true } };
   store.clock = clock(now);
   store.ui = { ...store.ui, focus: null, reviewView: "pending" };
   store.opps = new Map([[id, opportunity(0)]]);

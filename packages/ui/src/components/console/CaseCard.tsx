@@ -1,6 +1,6 @@
 // spec/consoleWorkspace.md, "A case row opens, and a safety viewer lifts its hold or closes it"
 import type { ComponentProps, ReactNode } from "react";
-import type { CaseRow } from "../../../../core/src/generated/consoleWorkspace.ts";
+import type { CaseRow } from "@thenetwork/core/rules/consoleWorkspace";
 import { Button } from "../Button.tsx";
 import { Input } from "../Input.tsx";
 import { DisclosureCard } from "./DisclosureCard.tsx";

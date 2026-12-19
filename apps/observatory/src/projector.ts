@@ -1,10 +1,10 @@
 import { UNDER_MIN_AGE_DECLINE, type MemberId, type Proposal } from "@thenetwork/core";
 import type { RunRecord, SimMeta } from "@thenetwork/core";
 import { JUDGE_VERDICTS } from "@thenetwork/engine/src/reviewJudge.ts";
-import { consoleBookingReceiptCurrent } from "../../../packages/core/src/generated/consoleMemberView.ts";
-import { confirmationWindowHours } from "../../../packages/core/src/generated/meetingSettlement.ts";
-import { currentConsentViewChanges } from "../../../packages/core/src/generated/observatoryMemberConsent.ts";
-import { closedProbeUpdate, observatoryMeetingHeld, replacementRosterMode } from "../../../packages/core/src/generated/observatoryRoster.ts";
+import { consoleBookingReceiptCurrent } from "@thenetwork/core/rules/consoleMemberView";
+import { confirmationWindowHours } from "@thenetwork/core/rules/meetingSettlement";
+import { currentConsentViewChanges } from "@thenetwork/core/rules/observatoryMemberConsent";
+import { closedProbeUpdate, observatoryMeetingHeld, replacementRosterMode } from "@thenetwork/core/rules/observatoryRoster";
 import { inferDomain, type AppId, type DomainId } from "./apps.ts";
 import { requestLabel } from "./events.ts";
 import { emptyCounters, type Store } from "./store.ts";

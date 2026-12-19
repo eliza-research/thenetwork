@@ -1,6 +1,6 @@
 import { cloudflareAiToken } from "../../core/src/llm.ts";
-import { channelCredentialsMissing, channelSettingInvalid, minimumSecretLength, sendChannel, workersAiSetupMissing, type LineAndStaffProblems, type SendChannel } from "../../core/src/generated/bootPolicy.ts";
-import { parseTokenGrants } from "../../../apps/observatory/src/staff.ts";
+import { channelCredentialsMissing, channelSettingInvalid, databaseLogin, minimumSecretLength, sendChannel, workersAiSetupMissing, type LineAndStaffProblems, type SendChannel } from "@thenetwork/core/rules/bootPolicy";
+import { parseTokenGrants } from "@thenetwork/platform/staff";
 import { networkRoutePolicy } from "./route-authority.ts";
 
 type Env = Record<string, string | undefined>;
@@ -45,6 +45,22 @@ export function configuredChannel(e: Env, argv: readonly string[]): ChannelName 
       : `NETWORK_CHANNEL=eliza_cloud needs NETWORK_CLOUD_DELIVERY_ORIGIN, BLOOIO_FROM and SERVICE_TURN_SECRET of at least ${minimumSecretLength} characters`);
   }
   return CHANNEL_NAMES[channel];
+}
+
+export async function serviceLoginProblem(query: (q: string) => Promise<Record<string, unknown>[]>): Promise<string | undefined> {
+  const [r] = await query(`select r.rolsuper, r.rolbypassrls,
+      exists (select 1 from pg_tables t where t.schemaname in ('platform', 'network') and pg_has_role(current_user, t.tableowner, 'USAGE')) as owner,
+      pg_has_role(current_user, 'network_service', 'MEMBER') as member
+    from pg_roles r where r.rolname = current_user`);
+  if (!r) return "the service login is not a role";
+  if (!r.member) return "the service login is not a member of network_service";
+  switch (databaseLogin(Boolean(r), Boolean(r.rolsuper), Boolean(r.rolbypassrls), Boolean(r.owner))) {
+    case "MissingRole": return "the service login is not a role";
+    case "Superuser": return "the service login is a superuser";
+    case "BypassRls": return "the service login has BYPASSRLS";
+    case "OwnsTables": return "the service login owns (or is a member of the owner of) platform or network tables";
+    case "RestrictedRole": return undefined;
+  }
 }
 
 export function workersAiProblem(deployed: boolean, production: boolean, e: Env): string | undefined {

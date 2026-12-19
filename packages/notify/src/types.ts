@@ -1,5 +1,5 @@
 // Shared types for the single inbox and the notification scheduler
-// (docs/research/2026-10-08-entry-flows.md, sections 4 and 5).
+// (archived 2026-10-08 entry flows report, sections 4 and 5).
 
 /** Where a person can see an update. Channels can push; assistants, local agents and the web cannot. */
 export type Surface = "imessage" | "sms" | "rcs" | "whatsapp" | "telegram" | "mcp" | "chatgpt" | "claude" | "grok" | "local_agent" | "web";
@@ -27,7 +27,7 @@ export type Urgency = "urgent" | "normal" | "requested";
 
 export interface InboxItemInput {
   personId: string;
-  /** App id, for example "ntwrk", "slop", "peon", "friends". */
+  /** App id, for example "ntwrk", "love", "career", "friendship". */
   app: string;
   /** What happened, for example "intro_proposed", "plan_confirmed", "question". */
   eventType: string;

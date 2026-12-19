@@ -1,9 +1,9 @@
 import { isDeepStrictEqual } from "node:util";
 import { DAY, RealClock, resolveDevLoopbackUrl, type Clock, type DevLoopbackEnv } from "@thenetwork/core";
-import { publicEventAllowed, publicEventDuplicateAllowed, publicEventPublicationNewer, publicEventScanComplete, publicEventScanMaxBytes, publicEventScanResponseAllowed, publicEventScanRowLimit } from "../../core/src/generated/publicEventCatalog.ts";
+import { publicEventAllowed, publicEventDuplicateAllowed, publicEventPublicationNewer, publicEventScanComplete, publicEventScanMaxBytes, publicEventScanResponseAllowed, publicEventScanRowLimit } from "@thenetwork/core/rules/publicEventCatalog";
 import { listedEventMinimumAge } from "../../core/src/public-event-age.ts";
-import { SQL } from "../../core/src/runtime/postgres.ts";
-import { readCapped } from "../../platform/src/body.ts";
+import { SQL } from "@thenetwork/core/runtime/postgres";
+import { readCapped } from "@thenetwork/core/body";
 import { km, NEIGHBORHOODS, VENUES } from "../src/geo.ts";
 
 const SOURCE = "nyc-parks";

@@ -2,7 +2,7 @@ import { runEngine, type EngineConfigInput, type EngineDeps, type EngineResult }
 import type { EngineInput } from "@thenetwork/engine/src/types.ts";
 import { sha256, stableStringify } from "@thenetwork/engine/src/hash.ts";
 import type { NetworkEvent } from "@thenetwork/core";
-import { evidenceOwner, preparedItemCommits, preparedRunUsable } from "../../core/src/generated/runtimeUnit.ts";
+import { evidenceOwner, preparedItemCommits, preparedRunUsable } from "@thenetwork/core/rules/runtimeUnit";
 
 interface EngineRequest { key: string; input: EngineInput; config: EngineConfigInput; deps: EngineDeps }
 export type EngineStep = (request: EngineRequest) => Promise<EngineResult>;

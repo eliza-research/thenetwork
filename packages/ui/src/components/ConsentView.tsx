@@ -1,5 +1,5 @@
 // spec/authorizationPages.md, "The consent page names the client as its claim and lists every scope"
-import { type AuthView, chromeFor, consentParts, consentPrimaryAction, offersFor, offersSignupConfirmation, showsSignupConfirmation } from "../../../core/src/generated/authorizationPages.ts";
+import { type AuthView, chromeFor, consentParts, consentPrimaryAction, offersFor, offersSignupConfirmation, showsSignupConfirmation } from "@thenetwork/core/rules/authorizationPages";
 import { Alert } from "./Alert.tsx";
 import type { AuthShellProps } from "./AuthShell.tsx";
 import { AuthShell } from "./AuthShell.tsx";

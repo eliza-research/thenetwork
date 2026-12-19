@@ -1,11 +1,11 @@
-import { parseNetworkCollectionCommand } from "../../core/src/svc/learning-collection-command.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+import { parseNetworkCollectionCommand } from "@thenetwork/core/svc/learning-collection-command";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import { createHash } from "node:crypto";
-import { parseNetworkRouteAuthorityV1, type NetworkRouteAuthorityV1 } from "../../core/src/svc/contract.ts";
-import type { AppId } from "../../platform/src/apps.ts";
-import { isAppId } from "../../platform/src/apps.ts";
-import { readCapped } from "../../platform/src/body.ts";
-import { svcVerify } from "../../core/src/svc/svc-auth.ts";
+import { parseNetworkRouteAuthorityV1, type NetworkRouteAuthorityV1 } from "@thenetwork/core/svc/contract";
+import type { AppId } from "@thenetwork/platform/apps";
+import { isAppId } from "@thenetwork/platform/apps";
+import { readCapped } from "@thenetwork/core/body";
+import { svcVerify } from "@thenetwork/core/svc/svc-auth";
 import { ProfileSuggestions, collectionProposalMatchesStoredCommand, type StoredReviewResult, type SuggestionAuthorization, type SuggestionOwner, type SuggestionReviewBatch, type SuggestionProposal } from "./profile-suggestions.ts";
 import { renderSuggestionReview, reviewSuggestionMessage } from "./profile-suggestion-review.ts";
 import { routeEnvelopeAllowed, type NetworkRoutePolicy } from "./route-authority.ts";

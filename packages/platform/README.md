@@ -1,8 +1,8 @@
 # packages/platform
 
-One backend for four apps: ntwrk (ntwrk.party), slop (slop.date), peon (peon.biz) and friends (friends.help). The plan is `docs/research/2026-10-08-platform-architecture.md`. The scope is PRD Section 40. Local dev for everything: [docs/runbook-platform.md](../../docs/runbook-platform.md).
+One backend for four apps: ntwrk (ntwrk.party), love (slop.date), career (peon.biz) and friends (friends.help). The scope is PRD Section 40. See [how to run the platform locally](../../README.md#run-it).
 
-The founder decisions of 2026-10-08 ([spec/product/source/founder-decisions.md](../../spec/product/source/founder-decisions.md), "Platform decisions") are in the code: app id `friends` (migration 0007 renames old rows), 13+ to join every app and 18+ to be matched, one line for every app with keyword routing, STOP stops every app and "leave <app>" leaves one.
+The founder decisions of 2026-10-08 ([spec/product/source/founder-decisions.md](../../spec/product/source/founder-decisions.md), "Platform decisions") are in the code: app id `friendship` (migration 0007 renames old rows), 13+ to join every app and 18+ to be matched, one line for every app with keyword routing, STOP stops every app and "leave <app>" leaves one.
 
 The policy values in `src/apps.ts` match the `platform.apps` rows (migrations 0003 and 0007). A running server reads the database rows. Code that has no database (the simulator) reads `src/apps.ts`. Change a value in both places.
 
@@ -18,7 +18,7 @@ This package holds what the apps share: people, verified phones, memberships per
 | `src/age.ts` | `canJoinApp`, `canMatchInApp`, and the age of a person at the Clock day from the stored birth-date readings: a typed age and a birth date each give a range of birth dates, and the youngest reading wins (spec/memberAge.md). A conflict between readings bars the teen pool. The age floor (`platform.age_floor`) keeps the readings of a phone with no person and after a delete of everything. |
 | `src/phone.ts` | E.164 for US and Canadian numbers only (no Caribbean, toll-free or premium codes), masking, keyed hashes |
 | `src/consent.ts` | The consent ledger per app: STOP (and opt-outs in the person's own words, English and Spanish) for every app, `leave <app>` for one, START for one app. The ledger reads the last event per (phone, app) and per (phone, every app). A global opt-out wins over an older app opt-in, and a newer app opt-in (START, a new join) wins over it ([spec/carrierConsent.md](../../spec/carrierConsent.md)). |
-| `src/proxy.ts` | The trusted proxy: header classification, signing (HMAC over method, path, host, client IP, time), and signature verification. The deployed router is `deploy/router.ts`. |
+| `src/proxy.ts` | The trusted proxy: header classification, signing (HMAC over method, path, host, client IP, time), and signature verification. The deployed router is `apps/site/deploy/router.ts`. |
 | `src/store.ts`, `src/pg-store.ts` | `PeopleStore`: `MemoryPeopleStore` and `PgPeopleStore` (the `platform` schema). `hit` counts one hit in a fixed window atomically. With a rule, a hit that would pass the limit or come within the gap is refused and not counted (`ok: false`), so a refused hit never extends a lock. It returns the count with this hit (also when refused: the stored count plus one) and the last counted hit before it. |
 | `src/otp.ts` | `OtpService` (3 sends per number per hour, 10 per IP per hour, 30 s gap, 10 min expiry, 5 tries), `TwilioVerifyProvider`, `DevConsoleProvider` |
 | `src/turnstile.ts` | Cloudflare Turnstile check; a dev bypass that refuses production |
@@ -33,7 +33,7 @@ This package holds what the apps share: people, verified phones, memberships per
 
 ## Database
 
-The schema is in `packages/db/migrations/` (0003 platform, 0004 app ids and row-level security on the network tables, 0005 the console per app). Apply it with `pnpm run db:migrate` (`-- --url <local url>` for another database). Tests make a database of their own on the dev cluster (port 54339). The roles and the order are in [docs/runbook-real.md](../../docs/runbook-real.md) sections 1 and 2.
+The schema is in `packages/db/migrations/` (0003 platform, 0004 app ids and row-level security on the network tables, 0005 the console per app). Apply it with `pnpm run db:migrate` (`-- --url <local url>` for another database). Tests make a database of their own on the dev cluster (port 54339). See the [role definitions](../db/migrations/) and [migration order](../db/migrate.ts).
 
 Leaving an app, deleting everything and the join rollback call `notify.forget_data` (packages/notify/db/retention.sql, migration 9003) in the same transaction. Every database a `PgPeopleStore` uses must run the full migrate list, Notify included (9002 and 9003); on a database without them, leave and join rollback fail.
 
@@ -78,7 +78,7 @@ The app comes from the host a site router signed (`src/proxy.ts`, `PLATFORM_PROX
 | `OTP_PROVIDER`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID` | `twilio` uses Twilio Verify; explicit `blooio` uses the configured Blooio sender. Unset/dev_console uses the dev console in dev only; unknown values fail. |
 | `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile; without it, the dev bypass (`PLATFORM_ENV=dev` only) |
 | `CLOUDFLARE_AI_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLEF_MODEL` | Workers AI for the rater. Without the token and the account id nothing is rated (status `off_env`). |
-| `CLEF_WEIGHTS_PATH` | Unset: the engine's placeholder Clef weights (status `on_placeholder`, logged at start with the weights version) until fitted weights pass the P2 decision rule. Set: a fitted weights file with a version and a provenance record, or it is refused (`refused_weights`), and both entries (`deploy/backend/server.ts`, `packages/network/service/main.ts`) refuse to start. |
+| `CLEF_WEIGHTS_PATH` | Unset: the engine's placeholder Clef weights (status `on_placeholder`, logged at start with the weights version) until fitted weights pass the P2 decision rule. Set: a fitted weights file with a version and a provenance record, or it is refused (`refused_weights`), and both entries (`apps/backend/server.ts`, `packages/network/service/main.ts`) refuse to start. |
 | `PLATFORM_ENV` | `production`, `staging` or `dev`. Detection fails closed: an environment that is not declared dev gets no dev shortcut. `pnpm exec vitest run` (`NODE_ENV=test`) counts as dev. Outside dev, `assertBootConfig` refuses to start without an OTP provider, Turnstile, the three secrets, a session secret that differs from `PLATFORM_HASH_KEY`, a database and an API key for the judge and recommender providers (spec/bootPolicy.md `modelProviderMissing`). A `PLATFORM_DEV_*` switch also refuses the start. |
 
 ## Rules the code keeps
@@ -96,11 +96,11 @@ The app comes from the host a site router signed (`src/proxy.ts`, `PLATFORM_PROX
 
 ## Validation
 
-The platform's unit tests were deleted on 2026-10-08 (founder decision: simulations only). Integration tests on Postgres are allowed (founder decision 4 of 2026-10-09): `test/photos.test.ts` covers the metadata strip corpus, the photo rules and the rating race. It checks private member photos on Postgres: adults only, consent to the current wording, metadata stripped by an allowlist, no public URL, short signed staff links, no rater call for a person who is not a rateable adult member, a rating discarded when the person stops being one or a selected photo loses its bytes, one cost row for each rater try, and every photo deleted on leave, on delete everything or on a minor age. It runs PgPeopleStore and PgPhotoStore on a database of its own, a temporary folder for the bytes and R2PhotoStorage on a local S3-compatible bucket, with no Workers AI. Kept, pending the founder's decision: the security suite (`test/db.test.ts`: composite foreign keys, per-app RLS, platform_service limits, append-only audit; `test/api-security.test.ts`: CSRF, no phone-number enumeration, OTP limits), run with `pnpm run security` against the dev Postgres and in CI as "security (pending)". The opt-out corpus is scored by `pnpm run sim` (evals/opt-out.jsonl).
+The platform's unit tests were deleted on 2026-10-08 (founder decision: simulations only). Integration tests on Postgres are allowed (founder decision 4 of 2026-10-09): `test/photos.test.ts` covers the metadata strip corpus, the photo rules and the rating race. It checks private member photos on Postgres: adults only, consent to the current wording, metadata stripped by an allowlist, no public URL, short signed staff links, no rater call for a person who is not a rateable adult member, a rating discarded when the person stops being one or a selected photo loses its bytes, one cost row for each rater try, and every photo deleted on leave, on delete everything or on a minor age. It runs PgPeopleStore and PgPhotoStore on a database of its own, a temporary folder for the bytes and R2PhotoStorage on a local S3-compatible bucket, with no Workers AI. Kept, pending the founder's decision: the security suite (`test/db.test.ts`: composite foreign keys, per-app RLS, platform_service limits, append-only audit; `test/api-security.test.ts`: CSRF, no phone-number enumeration, OTP limits), run with `pnpm run security` against the dev Postgres and in CI as "security (pending)". The opt-out corpus is scored by `pnpm run sim` (packages/sim/evals/opt-out.jsonl).
 
 ## Known gaps
 
-- Not built: the carrier lookup (VoIP, landline, recent port), Turnstile on the sites, an engine view that reads share grants, the demo replay, and the app-specific tables (peon orgs, roles, applications; slop dating preferences; `facets.sensitive_class`).
+- Not built: the carrier lookup (VoIP, landline, recent port), Turnstile on the sites, an engine view that reads share grants, the demo replay, and the app-specific tables (career orgs, roles, applications; love dating preferences; `facets.sensitive_class`).
 - Code imports `@thenetwork/platform` by relative path.
 
 ### Optional Blooio OTP transport

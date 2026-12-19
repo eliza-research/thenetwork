@@ -6,7 +6,7 @@ import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import {afterAll, beforeAll, expect, test} from "vitest";
 import {randomUUID} from "node:crypto";
 import {SQL} from "../../core/src/runtime/postgres.ts";
-import {SimClock, MINUTE, UNDER_MIN_AGE_DECLINE} from "@thenetwork/core";
+import { publicAppId, type AppId, SimClock, MINUTE, UNDER_MIN_AGE_DECLINE } from "@thenetwork/core";
 import {cloneTestDb, DEV_PG_PORT} from "../../db/dev-pg.ts";
 import {APPS} from "../../platform/src/apps.ts";
 import {svcSign} from "../../core/src/svc/svc-auth.ts";
@@ -32,7 +32,7 @@ beforeAll(async () => {
   sql = new SQL({url, max: 2});
   cloud = await serveHttp({hostname: "127.0.0.1", port: 0, fetch: req => { cloudCalls.push(new URL(req.url).pathname); return Response.json({ok: false, error: "rejected", retryable: false}); }});
   service = new NetworkService({url, clock, photoStorage: null, instance: "eliza-takeover-integration", env: env(),
-    networks: [{id: "ntwrk:nyc", matchingEnabled: false}, {id: "slop:nyc", matchingEnabled: false}, {id: "friends:nyc", matchingEnabled: false}],
+    networks: [{id: "ntwrk:nyc", matchingEnabled: false}, {id: "love:nyc", matchingEnabled: false}, {id: "friendship:nyc", matchingEnabled: false}],
     network: {seed: 1}, notify: false, log: () => {},
     adapter: () => { const a = new DryRunAdapter(() => {}); a.direct = async () => { escaped++; return "dry_run"; }; a.deliver = async rows => { escaped += rows.length; return rows.map(r => ({id: r.id, status: "dry_run"})); }; return a; },
   });
@@ -41,25 +41,25 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(async () => { await server?.stop(true); await cloud?.stop(true); await service?.close(); await sql?.close(); });
 
-const turn = (from: string, text: string, o: {app?: TurnRequest["app"]; receivedAt?: number; id?: string} = {}): TurnRequest =>
-  ({messageId: o.id ?? `SMtk${++seq}`, channel: "blooio", from, to: null, text, transport: "imessage", receivedAt: o.receivedAt ?? clock.now(), ...(o.app ? {app: o.app} : {})});
+const turn = (from: string, text: string, o: {app?: AppId; receivedAt?: number; id?: string} = {}): TurnRequest =>
+  ({messageId: o.id ?? `SMtk${++seq}`, channel: "blooio", from, to: null, text, transport: "imessage", receivedAt: o.receivedAt ?? clock.now(), ...(o.app ? {app: publicAppId(o.app)} : {})});
 const post = async (input: TurnRequest, o: {key?: string; body?: string} = {}) => {
   const body = o.body ?? JSON.stringify(input);
   const headers = await svcSign(o.key ?? secret, {method: "POST", path: TURN_PATH, id: input.messageId, body, nowS: Math.floor(clock.now() / 1000)});
   return fetch(new URL(TURN_PATH, server.url), {method: "POST", headers: {"content-type": "application/json", ...headers}, body});
 };
-const say = async (from: string, text: string, o: {app?: TurnRequest["app"]; receivedAt?: number} = {}) => {
+const say = async (from: string, text: string, o: {app?: AppId; receivedAt?: number} = {}) => {
   const r = await post(turn(from, text, o));
   expect(r.status).toBe(200);
   clock.advance(MINUTE);
   return r.json() as Promise<any>;
 };
-/** Join friends by text and answer its first questions; returns the member id. */
-const joinFriends = async (phone: string, name: string, age: number) => {
-  expect((await say(phone, "friends.help", {app: "friends"})).reason).toBe("onboarding_asked");
-  const joined = await say(phone, `${name}, ${age}`, {app: "friends"});
+/** Join friendship by text and answer its first questions; returns the member id. */
+const joinFriendship = async (phone: string, name: string, age: number) => {
+  expect((await say(phone, "friends.help", {app: "friendship"})).reason).toBe("onboarding_asked");
+  const joined = await say(phone, `${name}, ${age}`, {app: "friendship"});
   expect(joined.reason).toBe("joined");
-  for (const text of ONBOARDING) await say(phone, text, {app: "friends"});
+  for (const text of ONBOARDING) await say(phone, text, {app: "friendship"});
   return joined.memberId as string;
 };
 const noticeRows = async () => (await sql`select phone_hash from platform.eliza_notices`).map((r: any) => r.phone_hash as string);
@@ -156,10 +156,10 @@ test("an under-13 first contact gets only the kind decline, and nothing is store
 
 test("join keyword, onboarding answer, then an open turn for the member with strict context", async () => {
   const phone = "+12125550203";
-  const keyword = await say(phone, "friends.help", {app: "friends"});
+  const keyword = await say(phone, "friends.help", {app: "friendship"});
   expect(keyword.reason).toBe("onboarding_asked");
   expect(keyword.replies[0]).toBe(ELIZA_NOTICE);
-  const answer = await say(phone, "Noa, 29", {app: "friends"});
+  const answer = await say(phone, "Noa, 29", {app: "friendship"});
   expect(answer.outcome).toBe("handled");
   expect(answer.reason).toBe("joined");
   expect(answer.replies).not.toContain(ELIZA_NOTICE);
@@ -168,10 +168,10 @@ test("join keyword, onboarding answer, then an open turn for the member with str
     outcome: "accepted", providerMessageIds: ["synthetic-normal-receipt"], historyRecorded: false});
   const noHistoryHeaders = await svcSign(secret, {method: "POST", path: "/internal/turn-receipt", id: `SMtk${seq}:receipt`, body: noHistory, nowS: Math.floor(clock.now() / 1000)});
   expect((await fetch(new URL("/internal/turn-receipt", server.url), {method: "POST", headers: {"content-type": "application/json", ...noHistoryHeaders}, body: noHistory})).status).toBe(400);
-  for (const text of ONBOARDING) await say(phone, text, {app: "friends"});
-  const open = await say(phone, "Tell me something about the weather", {app: "friends"});
+  for (const text of ONBOARDING) await say(phone, text, {app: "friendship"});
+  const open = await say(phone, "Tell me something about the weather", {app: "friendship"});
   expect(open.outcome).toBe("open");
-  expect(open.app).toBe("friends");
+  expect(open.app).toBe(publicAppId("friendship"));
   expect(open.memberId).toBe(answer.memberId);
   expect(open.context.singlePlayer).toBe(false);
   expect(open.context.facets.length).toBeLessThanOrEqual(50);
@@ -181,12 +181,12 @@ test("join keyword, onboarding answer, then an open turn for the member with str
 
 test("RELAY (upstream RelaySendRequest) on an open turn: no match, an unknown item and no request send nothing", async () => {
   const phone = "+12125550219";
-  expect((await say(phone, "friends.help", {app: "friends"})).reason).toBe("onboarding_asked");
-  const joined = await say(phone, "Ira, 33", {app: "friends"});
-  for (const text of ONBOARDING) await say(phone, text, {app: "friends"});
+  expect((await say(phone, "friends.help", {app: "friendship"})).reason).toBe("onboarding_asked");
+  const joined = await say(phone, "Ira, 33", {app: "friendship"});
+  for (const text of ONBOARDING) await say(phone, text, {app: "friendship"});
   // The relay text is the open turn's own message (the service binds it); the response, or the status when refused.
   const post = async (text: string, itemId: string | null = null) => {
-    const open = await say(phone, text, {app: "friends"});
+    const open = await say(phone, text, {app: "friendship"});
     expect(open.outcome).toBe("open");expect(open.memberId).toBe(joined.memberId);
     const req: RelaySendRequest = {channel: "blooio", messageId: `SMtk${seq}`, app: open.app, memberId: open.memberId, itemId, text};
     const body = JSON.stringify(req);
@@ -204,10 +204,10 @@ test("RELAY (upstream RelaySendRequest) on an open turn: no match, an unknown it
 
 test("HELP, STOP with scope all, an older START that loses, START, and leave <app> with scope app", async () => {
   const phone = "+12125550204", before = escaped;
-  await joinFriends(phone, "Ari", 31);
-  const help = await say(phone, "HELP", {app: "friends"});
+  await joinFriendship(phone, "Ari", 31);
+  const help = await say(phone, "HELP", {app: "friendship"});
   expect(help.outcome).toBe("handled");
-  expect(help.replies).toEqual([APPS.friends.brand.help]);
+  expect(help.replies).toEqual([APPS.friendship.brand.help]);
   expect(help.consent).toBeUndefined();
 
   const stopAt = clock.now();
@@ -215,61 +215,61 @@ test("HELP, STOP with scope all, an older START that loses, START, and leave <ap
   expect(stop.outcome).toBe("handled");
   expect(stop.replies.length).toBe(1);
   expect(stop.consent).toEqual({state: "opted_out", scope: "all", app: null, at: stopAt});
-  expect(await service.accounts.optedIn("friends", phone)).toBe(false);
+  expect(await service.accounts.optedIn("friendship", phone)).toBe(false);
 
   // A START the person sent before the STOP arrives late (a gateway retry): it never undoes the newer STOP.
-  const late = await say(phone, "START", {app: "friends", receivedAt: stopAt - 30_000});
+  const late = await say(phone, "START", {app: "friendship", receivedAt: stopAt - 30_000});
   expect(late.outcome).toBe("handled");
   expect(late.consent).toBeUndefined();
-  expect(await service.accounts.optedIn("friends", phone)).toBe(false);
+  expect(await service.accounts.optedIn("friendship", phone)).toBe(false);
 
   const startAt = clock.now();
-  const start = await say(phone, "START", {app: "friends", receivedAt: startAt});
-  expect(start.consent).toEqual({state: "opted_in", scope: "app", app: "friends", at: startAt});
-  expect(await service.accounts.optedIn("friends", phone)).toBe(true);
+  const start = await say(phone, "START", {app: "friendship", receivedAt: startAt});
+  expect(start.consent).toEqual({state: "opted_in", scope: "app", app: publicAppId("friendship"), at: startAt});
+  expect(await service.accounts.optedIn("friendship", phone)).toBe(true);
 
-  const leave = await say(phone, `leave ${APPS.friends.domain}`);
+  const leave = await say(phone, `leave ${APPS.friendship.domain}`);
   expect(leave.reason).toBe("left");
-  expect(leave.consent).toMatchObject({state: "opted_out", scope: "app", app: "friends"});
+  expect(leave.consent).toMatchObject({state: "opted_out", scope: "app", app: publicAppId("friendship")});
   expect(leave.memberId).toBeNull();
   expect(escaped).toBe(before);
 }, 60_000);
 
 test("START is refused for a banned number and for a number on the recycled-number hold", async () => {
   const banned = "+12125550205", recycled = "+12125550206";
-  await joinFriends(banned, "Bea", 33);
+  await joinFriendship(banned, "Bea", 33);
   await say(banned, "STOP");
   const person = await service.accounts.personFor(banned);
   await service.people.ban({id: "eliza-takeover-ban", scope: "phone", personId: person!.id, phoneHash: service.accounts.phoneHash(banned), reason: "fixture", reportId: null, bannedBy: "fixture", at: clock.now()});
-  const b = await say(banned, "START", {app: "friends"});
+  const b = await say(banned, "START", {app: "friendship"});
   expect(b.consent).toBeUndefined();
-  expect(await service.accounts.optedIn("friends", banned)).toBe(false);
+  expect(await service.accounts.optedIn("friendship", banned)).toBe(false);
 
-  await joinFriends(recycled, "Cy", 34);
+  await joinFriendship(recycled, "Cy", 34);
   await say(recycled, "STOP");
   await service.people.setPhoneHold(recycled, "recycled_number", clock.now());
-  const r = await say(recycled, "START", {app: "friends"});
+  const r = await say(recycled, "START", {app: "friendship"});
   expect(r.reason).toBe("held");
   expect(r.consent).toBeUndefined();
-  expect(await service.accounts.optedIn("friends", recycled)).toBe(false);
+  expect(await service.accounts.optedIn("friendship", recycled)).toBe(false);
 }, 60_000);
 
 test("a minor joins but is single-player only and never in an introduction", async () => {
   const phone = "+12125550207";
-  const memberId = await joinFriends(phone, "Kai", 15);
+  const memberId = await joinFriendship(phone, "Kai", 15);
   // A minor's turns are single-player: the Network answers with public places itself, or an open turn says singlePlayer.
   for (let i = 0; i < 3; i++) {
-    const r = await say(phone, "Tell me something about the weather", {app: "friends"});
+    const r = await say(phone, "Tell me something about the weather", {app: "friendship"});
     if (r.outcome === "open") {
       expect(r.context.singlePlayer).toBe(true);
       expect(r.context.activeItems === null || r.context.activeItems.length === 0).toBe(true);
     } else expect(r.outcome).toBe("handled");
   }
-  expect((await sql`select 1 from network.participations where app_id = 'friends' and member_id = ${memberId}`).length).toBe(0);
+  expect((await sql`select 1 from network.participations where app_id = 'friendship' and member_id = ${memberId}`).length).toBe(0);
 }, 60_000);
 
 test("ignored, idempotent replay by messageId, a changed body, a bad signature and an over-size body", async () => {
-  const ignored = await say("+12125550208", APPS.peon.domain);
+  const ignored = await say("+12125550208", APPS.career.domain);
   expect(ignored).toEqual({outcome: "ignored", reason: "no_network"});
 
   const input = turn("+12125550209", "HELP");
