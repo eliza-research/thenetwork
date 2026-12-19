@@ -21,11 +21,11 @@ export function LegalDocument({ app, text, ...props }: LegalDocumentProps) {
       <h1>{text.title}</h1>
       <p className="text-sm text-muted-foreground">{text.effective}</p>
       <p>{text.intro}</p>
-      {text.sections.map((section) =>
+      {text.sections.map((section, index) =>
         "sms" in section ? (
-          <SmsTerms key={section.sms.heading} app={app} text={section.sms} />
+          <SmsTerms key={`${section.sms.heading}-${index}`} app={app} text={section.sms} />
         ) : (
-          <section key={section.heading}>
+          <section key={`${section.heading}-${index}`}>
             <h2>{section.heading}</h2>
             {section.body}
           </section>
