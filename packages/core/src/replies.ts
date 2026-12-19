@@ -257,7 +257,7 @@ const SHARED_YES_SRC =
 export const SHARED_DOUBLE_NEGATIVE_RE = new RegExp(DOUBLE_NEGATIVE_HEDGE_SRC);
 export const SHARED_NO_WAY_MISS_RE = new RegExp(`\\b${NO_WAY_MISS_SRC}\\b`);
 export const SHARED_POSITIVE_RE = new RegExp(
-  `${SHARED_YES_SRC}|(?<=^|[\\s,.!])si(?= *(?:$|[.,!;]|claro|gracias|porfa|por favor|me apunto|dale|va|perfecto|pero))|(?<=^|[.!?;,]\\s*)lets go(?:\\s+(?:on\\s+)?(?:${DAY}|${CLOCK}))?(?=\\s*(?:$|[.!;,]|,?\\s*(?:thanks|thank you|please)\\b))|(?<=^|[.!?;,]\\s*)vamos(?:\\s+(?:(?:el|la|los)\\s+)?(?:${DAY}))?(?=\\s*(?:$|[.!;,]|,?\\s*(?:gracias|porfa|por favor)\\b))`,
+  `${SHARED_YES_SRC}|(?<=^|[\\s,.!])si(?= *(?:$|[.,!;]|claro|gracias|porfa|por favor|me apunto|dale|va|perfecto|pero))|(?<=^|[.!?;,]\\s*)lets go(?:\\s+(?:on\\s+)?(?:${DAY}|${CLOCK}))?(?=\\s*(?:$|[.!;,]|,?\\s*(?:thanks|thank you|please)\\b))|(?<=^|[.!?;,]\\s*)¡?vamos(?:\\s+(?:(?:el|la|los)\\s+)?(?:${DAY}))?(?=\\s*(?:$|[.!;,]|,?\\s*(?:gracias|porfa|por favor)\\b))`,
 );
 export const SHARED_NEGATIVE_RE = new RegExp(
   `${SHARED_STRONG_NO_SRC}|\\b(?:absolutely|definitely|certainly|totally|hell|heck|of course|obviously|surely|honestly|really|seriously|unfortunately|sadly|regrettably) (?:not|no)\\b|\\b(?:claro|por supuesto|obvio|desde luego) que no\\b|\\bregrettably\\b|\\b(?:nope|nop|nah|naw|nay|nel|negative)\\b`,
@@ -310,8 +310,9 @@ const RULES: Rule[] = [
   r("no", "\\bno(?= *(?:$|[^a-z0-9' ]|thanks|thank|sorry|i |i'm|im |not|can't|lo siento|gracias|me |puedo|quiero|voy|creo|por ahora|for now|this time|esta vez|today|tonight|hoy|mate|man|dude|lol|haha))", true),
   // Apostrophe-less "lets go" is a yes only as a whole clause: "he lets go" and
   // "lets go of the rope" release something, they do not consent. "Vamos a ver" stays a hedge.
+  // The opening Spanish exclamation ("¡Vamos!") is part of the clause, not a blocker.
   r("yes", `(?<=^|[.!?;,]\\s*)lets go(?:\\s+(?:on\\s+)?(?:${DAY}|${CLOCK}))?(?=\\s*(?:$|[.!;,]|,?\\s*(?:thanks|thank you|please)\\b))`),
-  r("yes", `(?<=^|[.!?;,]\\s*)vamos(?:\\s+(?:(?:el|la|los)\\s+)?(?:${DAY}))?(?=\\s*(?:$|[.!;,]|,?\\s*(?:gracias|porfa|por favor)\\b))`),
+  r("yes", `(?<=^|[.!?;,]\\s*)¡?vamos(?:\\s+(?:(?:el|la|los)\\s+)?(?:${DAY}))?(?=\\s*(?:$|[.!;,]|,?\\s*(?:gracias|porfa|por favor)\\b))`),
 ];
 
 const NEGATOR = /\b(?:not|never|no|don't|dont|doesn't|didn't|can't|cannot|won't|isn't|ain't|wouldn't|couldn't|shouldn't|nah|hardly|nunca|tampoco|ni)\b/;
