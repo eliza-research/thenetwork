@@ -16,10 +16,11 @@ export type SmsTermsProps = ComponentProps<"section"> & {
  * Its rules come from `spec/sitePages.md`, a spec of decisions with no state of its own.
  */
 export function SmsTerms({ app, text, ...props }: SmsTermsProps) {
+  const blank = (value: unknown) => value == null || value === false || (typeof value === "string" && !value.trim());
   return (
     <section aria-labelledby={smsTermsAnchor} {...props}>
       <h2 id={smsTermsAnchor}>{text.heading}</h2>
-      {text.lead ? <p>{text.lead}</p> : null}
+      {!blank(text.lead) ? <p>{text.lead}</p> : null}
       <ul>
         {smsTermsItems.map((item) =>
           item === "SmsOptIn" ? (
@@ -29,9 +30,9 @@ export function SmsTerms({ app, text, ...props }: SmsTermsProps) {
                 {optInWays(app).map((way) => (
                   <Fragment key={way}> {text.optIn.ways[way]}</Fragment>
                 ))}
-                {text.optIn.close ? <> {text.optIn.close}</> : null}
+                {!blank(text.optIn.close) ? <> {text.optIn.close}</> : null}
               </li>
-              {text.optInNote ? <li>{text.optInNote}</li> : null}
+              {!blank(text.optInNote) ? <li>{text.optInNote}</li> : null}
             </Fragment>
           ) : (
             <li key={item}>{text.items[item]}</li>
