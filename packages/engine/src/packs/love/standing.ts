@@ -104,7 +104,11 @@ export class LoveStandings {
     for (const r of interactions) {
       const positive = standingOutcomePositive(r.outcome);
       if (!positive && !standingOutcomeNegative(r.outcome)) continue;
-      if (r.category !== LOVE_LANE || r.participants.length !== 2 || r.at > now || r.at < now - biasWindowMs) continue;
+      // An undated (NaN/Infinity) or self-pair record is not a dated outcome
+      // between two members: NaN comparisons are all false, so it slipped
+      // past the window check and counted toward the validity verdict.
+      if (r.category !== LOVE_LANE || r.participants.length !== 2 || r.participants[0] === r.participants[1]
+        || !Number.isFinite(r.at) || !Number.isFinite(now) || r.at > now || r.at < now - biasWindowMs) continue;
       const marker = r.id.indexOf(":fb:");
       const id = marker < 0 ? r.id : r.id.slice(0, marker);
       if (outcomes.get(id)?.positive) continue;
