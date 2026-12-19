@@ -20,7 +20,7 @@ const MISSED_MEETING = /\b(?:(?:couldn'?t|could not|didn'?t|did not)\s+make\s+it
 const ABSENCE_PHRASE = new RegExp(`${ABSENCE.source}|${MISSED_MEETING.source}`, "gi");
 const FIRST_PERSON_ABSENCE = /\b(?:i|we)(?:\s+(?:[a-z]+ly|just|still|even|also|both))*(?:\s+(?:was|were)(?:\s+(?:a|the))?)?\s+$/i;
 const IMPLIED_FIRST_PERSON = /^\s*(?:sorry|sadly|unfortunately)?\s*$/i;
-const SELF_DID_NOT_GO = /\b(?:i|we)(?:\s+(?:[a-z]+ly|just|still|even|also|both))*\s+(?:didn'?t|did not|never)\s+go\b(?=\s*(?:$|[.!,;:]|(?:there|to (?:it|the (?:meetup|plan|place|spot|venue|park|bar|event)))\b))/i;
+const SELF_DID_NOT_GO = /\b(?:i|we)(?:\s+(?:[a-z]+ly|just|still|even|also|both))*\s+(?:didn'?t|did not|never)\s+go\b(?=(?:\s+(?:there|to (?:it|the (?:meetup|plan|place|spot|venue|park|bar|event))))?(?:\s+in the end)?\s*(?:$|[.!,;:]))/i;
 
 const NON_COUNTERPART_SUBJECT = /^(?:i|we|it|you|that|this|there|which|what|who|son|daughter|kid|kids|child|baby|brother|sister|nephew|niece|cousin|dog|cat|puppy|car|lease|apartment|building|startup|company|record|streak|bike|laptop|phone|team|group|band|club|class|cohort|batch|dinner|coffee|parking|uber|lyft|bill|weather|food|drinks?|meal|lunch|breakfast|table|ticket|cab|taxi|venue|place|restaurant|bar|cafe|hotel|service|film|movie|show|drive|ride|walk|flight|trip|check|order|cost|price|entry|cocktail|beer|wine|tip|admission)$/i;
 const TURN_ADVERB_SUBJECT = /^(?:just|recently|finally|already|also|actually|only)$/i;
