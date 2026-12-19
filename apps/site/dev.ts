@@ -104,10 +104,11 @@ function file(outdir: string, pathname: string): { path: string; status: number 
   }
   const candidates = p === "/" ? ["index.html"] : [p.slice(1) + ".html", p.slice(1)];
   for (const c of candidates) {
-    // Cloudflare reads these files; it never serves them.
-    if (c === "_headers" || c === "_redirects") return null;
     const full = normalize(join(outdir, c));
     if (!full.startsWith(outdir + sep)) return null;
+    // Cloudflare reads these files; it never serves them. Compare the normalized path, so
+    // "//_headers" and "/_headers/../_headers" do not slip past the name check.
+    if (full === join(outdir, "_headers") || full === join(outdir, "_redirects")) return null;
     if (full === join(outdir, PAGE_FILES.UpdateHandoffPage)) return null;
     if (existsSync(full) && statSync(full).isFile()) return { path: full, status: 200 };
   }
