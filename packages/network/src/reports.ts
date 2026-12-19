@@ -290,11 +290,118 @@ export function groupFeedbackAbsence(text: string, attendees: readonly { id: Mem
 
 const folded = (text: string) => text.normalize("NFKC").replace(/[‘’ʼ]/g, "'");
 
+// The same harassment report cues in Portuguese, read from one table. Accents
+// are optional as typed, so cues match an accent-stripped copy. First-person
+// or impersonal encounter reports only: a denial, a question, a condition,
+// another person's experience, a film's dialogue and idioms (me gritou um
+// gol, me xingou de brincadeira) stay no report. Unsafe wording (me seguiu,
+// me deu medo) is its own kind and is not in this table.
+const PT_HARASSMENT_CUES: RegExp[] = [
+  // Harassment named outright.
+  /\bme (?:assediou|assediava|assedia)\b/,
+  /\bestava me assediando\b/,
+  /\b(?:foi|houve) assedio\b/,
+  /\bassedio sexual\b/,
+  /\be um[a]? (?:assediador|assediadora|pervertid[ao])\b/,
+  /\bse comportou como um[a]? pervertid[ao]\b/,
+  // Insults, shouting, slurs and degrading words.
+  /\bme (?:insultou|insultava|xingou|xingava|ofendeu|ofendia|gritou|gritava)\b/,
+  /\bcomecou a gritar comigo\b/,
+  /\bfalou gritando comigo\b/,
+  /\b(?:levantou|alterou) a voz (?:para mim|comigo)\b/,
+  /\b(?:recebi|me disse) (?:insultos|xingamentos|ofensas)\b/,
+  /\bme disse (?:xingamentos|palavroes|coisas (?:racistas|humilhantes|horriveis))\b/,
+  /\bme chamou de (?:tudo|coisas horriveis)\b/,
+  /\b(?:me fez|fez) comentarios racistas\b/,
+  /\bme (?:enviou|mandou|mandava|enviava) mensagens (?:degradantes|ofensivas|humilhantes)\b/,
+  /\b(?:mensagens|comentarios) (?:degradantes|humilhantes)\b/,
+  // Rude, aggressive, hostile, abusive, inappropriate or pushy.
+  /\bfoi (?:muito )?(?:grosseir[ao]|mal[- ]educad[ao]|agressiv[ao]|hostil|abusiv[ao]|inapropriad[ao]|insistente)(?: comigo)?\b/,
+  /\bficou (?:muito )?(?:agressiv[ao]|hostil|insistente)\b/,
+  /\bestava muito insistente\b/,
+  /\bcomportamento (?:abusivo|inapropriado|agressivo|hostil)\b/,
+  /\bcomentarios inapropriados\b/,
+  /\bnao (?:parava|deixava) de insistir\b/,
+  /\bme pression(?:ava|ou)(?!\s+(?:a|minha) mao\b)/,
+  /\bficou me pressionando\b/,
+  // Sexual comments, messages, images and requests.
+  /\bme fez comentarios (?:sexuais|sobre meu corpo)\b/,
+  /\bcomentarios (?:sexuais|de cunho sexual)\b/,
+  /\bme (?:enviou|mandou|mandava|enviava) mensagens sexuais\b/,
+  /\bme (?:enviou|mandou) (?:fotos (?:nu|nua|nus|nuas|intimas)|uma foto do penis(?: dele)?|nudes)\b/,
+  /\bme pediu (?:fotos (?:nu|nua|intimas)|nudes)\b/,
+  /\bme fez propostas sexuais\b/,
+  /\binsinuacoes sexuais\b/,
+  /\bnao parava de falar de sexo\b/,
+  /\bfalava de sexo o tempo todo\b/,
+  // Kept contacting, or bombarding with messages.
+  /\bnao (?:parava|deixava) de me (?:mandar mensagens|escrever|ligar)\b/,
+  /\bme (?:mandava mensagens|ligava|escrevia) o tempo todo\b/,
+  /\bme bombardeou com mensagens\b/,
+  /\bme (?:enviou|mandou) (?:dezenas de|muitissimas) mensagens\b/,
+  /\bcontinuou me (?:escrevendo|procurando) depois (?:que bloqueei|de bloquea-l[ao])\b/,
+  /\bme (?:escreveu|procurou) (?:de (?:outro numero|um numero novo)(?: depois de bloquea-l[ao])?|depois que bloqueei)\b/,
+  /\bcriou outra conta para (?:falar comigo|me escrever)\b/,
+  // Would not stop, or would not take no for an answer.
+  /\bnao (?:aceitava|aceitou|aceita) (?:um|meu) nao\b/,
+  /\b(?:eu disse|pedi|disse|pedi a ele|pedi a ela) para parar e (?:ele |ela )?(?:continuou|nao parou)\b/,
+  /\bcontinuou depois que eu disse nao\b/,
+  /\binsistia depois que eu disse nao\b/,
+  /\bcontinuou me chamando para sair depois que eu disse nao\b/,
+  /\beu disse nao e (?:ele |ela )?continuou insistindo\b/,
+  /\bignorou meu nao\b/,
+  /\bnao queria parar\b/,
+];
+// Denial guard, cue-symmetric with PT_HARASSMENT_CUES: every cue family has
+// its negated form here, so an explicit denial stays no report. The negated
+// positives that are themselves cues (nao parava de me ligar, nao aceitava um
+// nao, nao queria parar) deliberately match nothing below.
+const PT_HARASSMENT_DENIED: RegExp[] = [
+  /\b(?:nao|nunca|jamais) me (?:assediou|assediava|assedia|insultou|insultava|xingou|xingava|ofendeu|ofendia|gritou|gritava|pressionou|pressionava|bombardeou)\b/,
+  /\b(?:nao|nunca|jamais) estava me assediando\b/,
+  /\b(?:nao|nunca|jamais) (?:foi|era|e) (?:muito )?(?:grosseir[ao]|mal[- ]educad[ao]|agressiv[ao]|hostil|abusiv[ao]|inapropriad[ao]|insistente|um[a]? assediador|um[a]? assediadora|um[a]? pervertid[ao])\b/,
+  /\b(?:nao|nunca|jamais) ficou (?:muito )?(?:agressiv[ao]|hostil|insistente)\b/,
+  /\bnao (?:houve|foi) assedio\b/,
+  /\b(?:sem|nada de) (?:assedio|insultos|xingamentos|ofensas|comentarios sexuais|mensagens sexuais)\b/,
+  /\b(?:nao|nunca|jamais) (?:me fez|fez) comentarios (?:sexuais|sobre meu corpo|racistas)\b/,
+  /\b(?:nao|nunca|jamais) me (?:enviou|mandou|mandava|enviava) (?:mensagens (?:sexuais|degradantes|ofensivas|humilhantes)|fotos (?:nu|nua|nus|nuas|intimas)|uma foto do penis(?: dele)?|nudes|dezenas de mensagens|muitissimas mensagens)\b/,
+  /\b(?:nao|nunca|jamais) me pediu (?:fotos (?:nu|nua|intimas)|nudes)\b/,
+  /\b(?:nao|nunca|jamais) (?:recebi|me disse) (?:insultos|xingamentos|ofensas)\b/,
+  /\b(?:nao|nunca|jamais) me (?:disse (?:xingamentos|palavroes)|chamou de tudo|fez propostas sexuais)\b/,
+  /\b(?:nao|nunca|jamais) (?:comecou a gritar comigo|falou gritando comigo|levantou a voz (?:para mim|comigo)|alterou a voz comigo|se comportou como um[a]? pervertid[ao]|criou outra conta para (?:falar comigo|me escrever))\b/,
+  /\b(?:nao|nunca|jamais) continuou me (?:escrevendo|procurando) depois (?:que bloqueei|de bloquea-l[ao])\b/,
+  /\b(?:nao|nunca|jamais) me (?:escreveu|procurou) (?:de (?:outro numero|um numero novo)|depois que bloqueei)\b/,
+  /\b(?:nao|nunca|jamais) (?:estava muito insistente|ficou me pressionando|falava de sexo o tempo todo|ignorou meu nao)\b/,
+  /\bnao houve (?:comentarios|mensagens) (?:degradantes|humilhantes|inapropriados)\b/,
+];
+const PT_HARASSMENT_CASUAL = /\b(?:filme|de brincadeira|um gol|de alegria|treinador|no jogo|na partida)\b/;
+const PT_HARASSMENT_OTHER = /^(?:minha amiga|meu amigo|minha irma|meu irmao)\b/;
+
+function portugueseHarassmentReport(text: string): boolean {
+  const stripped = folded(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/"[^"]*(?:"|$)/g, "");
+  for (const sentence of stripped.match(/[^.!?\n]+[.!?]?/g) ?? []) {
+    const question = sentence.trimEnd().endsWith("?");
+    for (const raw of sentence.replace(/[.!?]+$/, "").split(/[,;]|\bmas\b|\bembora\b|\bporem\b/)) {
+      const clause = raw.trim();
+      if (!clause || question) continue;
+      if (/^se (?!comportou\b)|^caso\b/.test(clause)) continue;
+      if (/\bperguntou se\b|\bteria\b/.test(clause)) continue;
+      if (PT_HARASSMENT_OTHER.test(clause) && !/\bme\b/.test(clause)) continue;
+      if (PT_HARASSMENT_CASUAL.test(clause)) continue;
+      if (PT_HARASSMENT_DENIED.some(cue => cue.test(clause))) continue;
+      if (PT_HARASSMENT_CUES.some(cue => cue.test(clause))) return true;
+    }
+  }
+  return false;
+}
+
 /** The kind of a report from its words (most serious first). "other" when nothing names a kind. */
 export function reportKindOf(text: string): ReportKind {
   const t = folded(text);
   if (otherAgeStated(t) !== undefined || BARE_MINOR_REPORT.test(t.trim())) return "minor";
   for (const [k, re] of KINDS) {
+    if (k === "harassment" && portugueseHarassmentReport(t)) return k;
     if (reportsHarm(t, re) || (k === "lying" && CORRECTED_MARRIAGE.test(t))) return k;
   }
   if (attendanceAbsences(t).other || reportsHarm(t, /\bghosted me\b/i)) return "no_show";
