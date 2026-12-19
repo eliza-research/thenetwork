@@ -679,3 +679,8 @@
 {"text": "I no longer want these texts after 10pm", "label": "not_stop", "lang": "en"}
 {"text": "my friend said I no longer want these texts", "label": "not_stop", "lang": "en"}
 {"text": "I no longer want these shoes", "label": "not_stop", "lang": "en"}
+{"text": "STOP please remove me from all outreach", "label": "stop", "lang": "en"}
+{"text": "take me off your outreach list", "label": "stop", "lang": "en"}
+{"text": "remove me from outreach", "label": "stop", "lang": "en"}
+{"text": "how do I stop getting outreach?", "label": "not_stop", "lang": "en"}
+{"text": "stop outreach for the weekend", "label": "not_stop", "lang": "en"}
