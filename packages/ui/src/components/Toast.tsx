@@ -27,7 +27,7 @@ export function Toast({ variant, onDismiss, closeLabel = "Close", className, chi
     <div className={cn(toastVariants({ variant }), className)} {...props}>
       {children}
       {onDismiss ? (
-        <button type="button" aria-label={closeLabel} onClick={onDismiss} className={cn(focusRing, "absolute top-3 right-3 rounded-sm text-muted-foreground hover:text-foreground")}>
+        <button type="button" aria-label={closeLabel.trim() ? closeLabel : "Close"} onClick={onDismiss} className={cn(focusRing, "absolute top-3 right-3 rounded-sm text-muted-foreground hover:text-foreground")}>
           <svg aria-hidden viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="size-4">
             <path d="m3 3 10 10M13 3 3 13" />
           </svg>
