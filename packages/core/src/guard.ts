@@ -489,9 +489,6 @@ const STOPWORDS = new Set((
 /** Light suffix stemmer: "isolated"/"isolation"/"isolating" → "isolat", "moved"/"moving"/"move" → "mov", "carries"/"carried"/"carrying"/"carry" → "carri". */
 export function stem(w: string): string {
   if (w.length <= 2 || /\d/.test(w)) return w;
-  // Short "-ie" verbs ("die", "lie", "tie", "vie") inflect as "died"/"dying",
-  // which the floors below leave untouched, so they never matched the base
-  // form or "dies" (which strips to "die"). Map them back to the base.
   if (/^[bcdfghjklmnpqrstvwxz](?:ied|ying)$/.test(w)) return `${w[0]}ie`;
   // "-ies"/"-ied" keep their "i": "carries"/"carried" → "carri", "movies" → "movi".
   // The suffix loop below stripped "ies" to "carr" and then the double-letter rule

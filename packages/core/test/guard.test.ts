@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { findLeaks, stem } from "../src/guard.ts";
+import { findLeaks, LeakGuard, stem } from "../src/guard.ts";
 
 describe("LeakGuard phone reference exemptions", () => {
   test.each([
@@ -174,6 +174,11 @@ describe("LeakGuard stem() -ies/-ied and -y unification", () => {
     for (const form of forms) {
       expect(stem(form)).toBe(stem(base));
     }
+  });
+
+  test("blocks an inflected -ie verb from a private fact", () => {
+    const guard = new LeakGuard({ facts: ["her father died"] });
+    expect(guard.check("her father is dying")).not.toEqual([]);
   });
 
   test("keeps trailing y after a vowel unchanged", () => {
