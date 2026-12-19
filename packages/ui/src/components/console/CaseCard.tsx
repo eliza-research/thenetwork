@@ -51,7 +51,7 @@ export function CaseCard({ row, name, level, urgent = false, meta, due, events, 
         <>
           {urgent && !closed ? <StatusMark tone="destructive" label="urgent" title="Harassment, scams, contact extraction or a hold: 1-hour target" /> : null}
           <span className="font-medium">{name}</span>
-          <StatusMark tone={level.tone} label={level.label} showLabel />
+          <StatusMark tone={level.tone} label={level.label.trim() ? level.label.trim() : "level unknown"} showLabel />
           {meta ? <span className="text-muted-foreground">{meta}</span> : null}
           {due ? <span className="ml-auto">{due}</span> : null}
         </>
