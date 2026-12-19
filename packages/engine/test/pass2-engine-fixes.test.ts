@@ -461,3 +461,45 @@ describe("Pass 2 engine fixes", () => {
     expect(capturedRedirect).toBe("error");
   });
 });
+
+describe("love onboarding decade-range separators", () => {
+  const base = "I'm a woman, 30, zip 11211, looking for men ";
+  const tail = ", within 10 miles, something casual.";
+
+  test("reads slash-separated decade ranges like their hyphen twins", () => {
+    expect(extractLoveProfile([base + "late 20s/early 30s" + tail]).ageRange?.value).toEqual([26, 33]);
+    expect(extractLoveProfile([base + "20s/30s" + tail]).ageRange?.value).toEqual([20, 39]);
+    expect(extractLoveProfile([base + "early/late 30s" + tail]).ageRange?.value).toEqual([30, 39]);
+  });
+
+  test("reads shared-decade ranges with til, till, tilde and or like their hyphen twins", () => {
+    expect(extractLoveProfile([base + "early-late 30s" + tail]).ageRange?.value).toEqual([30, 39]);
+    expect(extractLoveProfile([base + "early til late 30s" + tail]).ageRange?.value).toEqual([30, 39]);
+    expect(extractLoveProfile([base + "early till late 30s" + tail]).ageRange?.value).toEqual([30, 39]);
+    expect(extractLoveProfile([base + "early~late 30s" + tail]).ageRange?.value).toEqual([30, 39]);
+    expect(extractLoveProfile([base + "early or late 30s" + tail]).ageRange?.value).toEqual([30, 39]);
+    expect(extractLoveProfile([base + "mid til late 40s" + tail]).ageRange?.value).toEqual([43, 49]);
+  });
+
+  test("reads til, till and tilde decade ranges like their hyphen twins", () => {
+    expect(extractLoveProfile([base + "late 20s til early 30s" + tail]).ageRange?.value).toEqual([26, 33]);
+    expect(extractLoveProfile([base + "20s till 30s" + tail]).ageRange?.value).toEqual([20, 39]);
+    expect(extractLoveProfile([base + "20s~30s" + tail]).ageRange?.value).toEqual([20, 39]);
+  });
+
+  test("reads number-and-decade ranges with the same separators", () => {
+    expect(extractLoveProfile([base + "25/early 30s" + tail]).ageRange?.value).toEqual([25, 33]);
+    expect(extractLoveProfile([base + "late 20s/35" + tail]).ageRange?.value).toEqual([26, 35]);
+    expect(extractLoveProfile([base + "25 or early 30s" + tail]).ageRange?.value).toEqual([25, 33]);
+    expect(extractLoveProfile([base + "late 20s and 35" + tail]).ageRange?.value).toEqual([26, 35]);
+  });
+
+  test("keeps a separate age clause out of an and-joined partner age range", () => {
+    const excluded = extractLoveProfile(["looking for men in their 30s and 40 is too old"]);
+    expect(excluded.ageRange?.value).toEqual([30, 39]);
+
+    const own = extractLoveProfile([{ text: "I'm 25 and early 30s works for me", asked: "ageRange" }]);
+    expect(own.age?.value).toBe(25);
+    expect(own.ageRange?.value).toEqual([30, 33]);
+  });
+});

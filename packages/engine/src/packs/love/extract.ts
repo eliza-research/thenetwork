@@ -479,9 +479,9 @@ const DECADE_WORD: Record<string, number> = {
 const decadeOf = (token: string): number => DECADE_WORD[token] ?? Number(token.replace(/'?s$/, ""));
 const DECADE_TOKEN = "(?:20|30|40|50|60|70|80|90)'?s|twenties|thirties|forties|fifties|sixties|seventies|eighties|nineties";
 const DECADE = `(?:(early|mid|late)[\\s-]*)?(${DECADE_TOKEN})`;
-const DECADE_PAIR_RX = new RegExp(`\\b(early|mid|late)\\s*(?:-|to|through|thru|–|and)\\s*(early|mid|late)\\s+(${DECADE_TOKEN})(?![a-z])`);
-const DECADE_RANGE_RX = new RegExp(`\\b${DECADE}(?:\\s*(?:-|to|or|and|through|thru|–)\\s*${DECADE})?(?![a-z])`);
-const NUM_DECADE_RX = new RegExp(`(?<![\\d.$])(\\d{2})\\s*(?:-|to|through|thru|–)\\s*${DECADE}(?![a-z])|\\b${DECADE}\\s*(?:-|to|through|thru|–)\\s*(\\d{2})(?![\\d']|\\s*s\\b)`);
+const DECADE_PAIR_RX = new RegExp(`\\b(early|mid|late)\\s*(?:-|to|or|and|through|thru|–|\\/|til|till|~)\\s*(early|mid|late)\\s+(${DECADE_TOKEN})(?![a-z])`);
+const DECADE_RANGE_RX = new RegExp(`\\b${DECADE}(?:\\s*(?:-|to|or|and|through|thru|–|\\/|til|till|~)\\s*${DECADE})?(?![a-z])`);
+const NUM_DECADE_RX = new RegExp(`(?<![\\d.$])(\\d{2})\\s*(?:-|to|or|and|through|thru|–|\\/|til|till|~)\\s*${DECADE}(?![a-z])|\\b${DECADE}\\s*(?:-|to|or|and|through|thru|–|\\/|til|till|~)\\s*(\\d{2})(?![\\d']|\\s*s\\b)`);
 const RANGE_CTX = /\b(?:their|his|her|range|ages?|aged|looking|lookin|into|date|dating|seeking|prefer|want|anyone|someone|somebody|people|folks|guys|girls|women|men|ladies|dudes|between|from|around|older|younger|nb|enbies|partner|ideally|preferably)\b/;
 const AFFIRMED_DECADE_PREFIX = /^\s*(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)[,!\s]+(?:in\s+their\s+|around\s+)?$/;
 const AFFIRMED_DECADE_TAIL = /^\s*(?:$|[,!.?]|(?:instead|please|thanks|thank you|only)\b)/;
@@ -541,6 +541,12 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     for (const m of all(NUM_DECADE_RX, s.text)) {
       if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length)) continue;
       if (negated(s.text, m.index, 2) || RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) continue;
+      // "and" joins clauses too: "30s and 40 is too old" / "I'm 25 and early 30s works"
+      // name separate clauses, not a range; standalone "late 20s and 35" still reads.
+      if (/\band\b/.test(m[0])) {
+        const beforeNum = s.text.slice(Math.max(0, m.index - 24), m.index);
+        if (/(?:i'?m|im|i am|he'?s|she'?s|they'?re|we'?re|you'?re|is|are|am)\s*$/.test(beforeNum) || /\b(?:my|i'?m in|im in|in my)\s*$/.test(beforeNum) || /^\s+(?:is|are|was|were|works?|seems?|feels?|sounds?)\b/.test(s.text.slice(m.index + m[0].length))) continue;
+      }
       const v = m[1] ? [Number(m[1]), decadeBounds(m[2], decadeOf(m[3]!))[1]] : [decadeBounds(m[4], decadeOf(m[5]!))[0], Number(m[6])];
       if (v[1]! < v[0]! || v[1]! < 18 || v[1]! > 99) continue;
       range = cand([Math.max(18, v[0]!), v[1]!] as [number, number], s, m, 0.85);
