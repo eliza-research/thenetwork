@@ -749,6 +749,11 @@ test("the plugin manifests say what the connector does", () => {
   for (const v of [openai.version, claude.version]) expect(v).toMatch(/^\d+\.\d+\.\d+$/);
 });
 
+test("the OpenAI excluded terms match whole words, not parts of other words", () => {
+  for (const text of ["updating your profile", "validating the code", "a sloppy draft", "gloves"]) expect(text).not.toMatch(OPENAI_EXCLUDED);
+  for (const text of ["dating", "slop.date", "romantically involved", "sexual orientation"]) expect(text).toMatch(OPENAI_EXCLUDED);
+});
+
 test("the OpenAI package check includes hidden and nested text outside the generated snapshots", () => {
   expect(openAiExcludedFiles()).toEqual([]);
   const root = join(tmp, "openai-package-check");
