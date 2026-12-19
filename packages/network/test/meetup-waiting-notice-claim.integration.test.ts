@@ -3,7 +3,7 @@ import { MINUTE, SimClock } from "@thenetwork/core";
 import type { QueueRow } from "../../blooio/src/outbound-queue.ts";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import { waitingNoticeDeliveryPrefix } from "../src/network.ts";
@@ -24,8 +24,8 @@ test.skipIf(!pgAvailable).each([
   "a queued waiting notice rechecks partner check-in, met status, and arrival phase on real Postgres ($name)", async scenario => {
     const url = await migratedDb("meetup_waiting_notice_claim");
     const clock = new SimClock(START_MS - 60 * MINUTE);
-    const app = APPS.friends;
-    const appRuntime = "friends:nyc";
+    const app = APPS.friendship;
+    const appRuntime = "friendship:nyc";
     const people = [
       { name: "Ari", e164: "+12125550961" },
       { name: "Bren", e164: "+12125550962" },

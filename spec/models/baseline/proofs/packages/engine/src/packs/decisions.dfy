@@ -147,21 +147,21 @@ lemma probePhotoIds_ensures(g: ProbePhotoGate, opaqueIds: seq<string>)
 {
 }
 
-function slopProbeMessage(probe: ProbeText, photos: seq<ProbePhotoRef>): ProbeMessage
+function loveProbeMessage(probe: ProbeText, photos: seq<ProbePhotoRef>): ProbeMessage
 {
   var ids := (var s_map := SafeSlice(photos, 0, 1); seq(|s_map|, i_map requires 0 <= i_map < |s_map| => var p := s_map[i_map]; p.id));
   if (|ids| == 0) then
     ProbeMessage(probe.text, [])
   else
     var at := StringIndexOf(probe.text, " Want me to check");
-    var text := (if (at >= 0) then (((("" + probe.text[0..at]) + " ") + SLOP_PROBE_PHOTO_LINE) + probe.text[at..]) else ((("" + probe.text) + " ") + SLOP_PROBE_PHOTO_LINE));
+    var text := (if (at >= 0) then (((("" + probe.text[0..at]) + " ") + LOVE_PROBE_PHOTO_LINE) + probe.text[at..]) else ((("" + probe.text) + " ") + LOVE_PROBE_PHOTO_LINE));
     ProbeMessage(text, ids)
 }
 
-lemma slopProbeMessage_ensures(probe: ProbeText, photos: seq<ProbePhotoRef>)
-  ensures (|slopProbeMessage(probe, photos).photos| <= 1)
-  ensures ((|photos| == 0) ==> (slopProbeMessage(probe, photos).text == probe.text))
-  ensures ((|photos| > 0) ==> ((|slopProbeMessage(probe, photos).photos| == 1) && (slopProbeMessage(probe, photos).photos[0] == photos[0].id)))
+lemma loveProbeMessage_ensures(probe: ProbeText, photos: seq<ProbePhotoRef>)
+  ensures (|loveProbeMessage(probe, photos).photos| <= 1)
+  ensures ((|photos| == 0) ==> (loveProbeMessage(probe, photos).text == probe.text))
+  ensures ((|photos| > 0) ==> ((|loveProbeMessage(probe, photos).photos| == 1) && (loveProbeMessage(probe, photos).photos[0] == photos[0].id)))
 {
 }
 
@@ -462,7 +462,7 @@ lemma beyondTolerance_ensures(minutes: int, ta: int, tb: int)
 
 const PROBE_PHOTO_MAX: int := 1
 
-const SLOP_PROBE_PHOTO_LINE: string := "I've attached a photo they chose to share; their name and number stay private until you both say yes."
+const LOVE_PROBE_PHOTO_LINE: string := "I've attached a photo they chose to share; their name and number stay private until you both say yes."
 
 method firstQuestion(blocked: bool, needed: seq<bool>, asked: seq<int>, maxAsks: int) returns (res: int)
   requires (|needed| == |asked|)

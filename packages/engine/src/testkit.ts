@@ -133,7 +133,7 @@ export function randomWorld(opts: WorldOptions = {}): EngineInput {
       intents.push({ id: `${id}-i${k}`, memberId: rng.chance(0.1) ? aliasOf(id) : id, objective: obj, category: cat, horizonDays: 60, status: rng.chance(0.9) ? "active" : "paused", createdAt: now - rng.int(25) * DAY });
     }
     if (rng.chance(0.1)) { const [obj] = rng.pick(HELP_INTENTS); intents.push({ id: `${id}-h`, memberId: id, objective: obj, category: "help", horizonDays: 30, status: "active", createdAt: now - rng.int(5) * DAY }); }
-    if (romanceOptIn && rng.chance(0.5)) intents.push({ id: `${id}-r`, memberId: id, objective: `open to dating someone who loves ${ts[0]!.interests[0]}`, category: "romance", horizonDays: 90, status: "active", createdAt: now - rng.int(20) * DAY });
+    if (romanceOptIn && rng.chance(0.5)) intents.push({ id: `${id}-r`, memberId: id, objective: `open to love someone who loves ${ts[0]!.interests[0]}`, category: "romance", horizonDays: 90, status: "active", createdAt: now - rng.int(20) * DAY });
     if (rng.chance(0.03)) intents.push({ id: `${id}-x`, memberId: id, objective: "need someone for childcare babysitting my kids", category: "help", horizonDays: 30, status: "active", createdAt: now - DAY });
     if (rng.chance(0.03)) safetyHolds.push({ memberId: aliasOf(id), from: now - DAY, reason: "report under review" });
     if (rng.chance(0.03)) reliability[id] = { noShows: 2, completedSinceLastNoShow: 0 };

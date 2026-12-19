@@ -1,5 +1,5 @@
 import { clearAllMocks, expect, userEvent, within } from "storybook/test";
-import { signInStart, type StepSignIn } from "../../../core/src/generated/oneStepPage.ts";
+import { signInStart, type StepSignIn } from "@thenetwork/core/rules/oneStepPage";
 import type { ComponentMeta } from "../lib/meta.ts";
 import type { StepSignInViewProps } from "./StepSignInView.tsx";
 

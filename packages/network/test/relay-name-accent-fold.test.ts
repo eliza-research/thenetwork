@@ -7,7 +7,7 @@ const members: Record<string, any> = {
 };
 const match: any = { id: "m1", participants: ["a", "b"], acceptedBy: ["a", "b"], status: "mutual", negativeFeedback: false, at: 1 };
 const host: any = {
-  app: "friends", now: () => 1, member: (id: string) => members[id], matchesOf: () => [match],
+  app: "friendship", now: () => 1, member: (id: string) => members[id], matchesOf: () => [match],
   blocked: () => false, privateFacts: () => ({ forbidden: [], canaries: [] }), ratesPhotos: false,
   send: () => "sent", minorSignal: () => {}, severeBlock: () => {}, classifierFailed: () => {},
 };

@@ -1,7 +1,7 @@
 import type { ParticipationState, Preferences } from "@thenetwork/core";
-import { gatheringFollowupWindowMs } from "../../core/src/generated/monthlyGatheringFollowup.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import type { AppInfo } from "../../platform/src/apps.ts";
+import { gatheringFollowupWindowMs } from "@thenetwork/core/rules/monthlyGatheringFollowup";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import type { AppInfo } from "@thenetwork/platform/apps";
 import { sameGatheringRepeatSource, type GatheringRepeatSource, type NetworkState } from "../src/network.ts";
 import { gatheringRepeatSourcesForEvent, type FollowupAccounts, type GatheringFollowupRecipient } from "./monthly-gathering-followup.ts";
 import { gatheringRsvpKey } from "./monthly-gathering-rsvp.ts";

@@ -11,7 +11,7 @@ export const SPEND_COMFORT_TIERS: readonly SpendComfortTier[] = [
 ] as const;
 
 export type ConnectionOntologyType =
-  | "dating"
+  | "love"
   | "friendship"
   | "work_hiring"
   | "step_ahead_mentorship"
@@ -30,7 +30,7 @@ export type ConnectionOntologyType =
   | "language_tandem";
 
 export const CONNECTION_ONTOLOGY_TYPES: readonly ConnectionOntologyType[] = [
-  "dating",
+  "love",
   "friendship",
   "work_hiring",
   "step_ahead_mentorship",
@@ -63,8 +63,8 @@ export interface ConnectionOntologySpec {
 }
 
 export const CONNECTION_ONTOLOGY_SPECS: Readonly<Record<ConnectionOntologyType, ConnectionOntologySpec>> = {
-  dating: {
-    id: "dating", label: "dating and romance", defaultCategory: "romance", defaultFormat: "one_to_one",
+  love: {
+    id: "love", label: "dating and romance", defaultCategory: "romance", defaultFormat: "one_to_one",
     sizeRange: [2, 2], targetRungDelta: [-1, 1], chettyMixedSesContainer: false, defaultFreeAnchor: false,
     requiresHighDiscretion: false, adultOnly: true,
   },
@@ -384,15 +384,15 @@ export const DESIRES: DesireDef[] = [
   { id: "meet_founders", text: "meet other founders", category: "professional", needsSkills: ["fundraising", "design"], pool: "founders", needsInterests: ["startups"], format: "small_group" },
   { id: "climate_people", text: "meet people working in climate", category: "professional", needsSkills: ["climate_policy"], pool: "climate", needsInterests: ["climate_tech"], format: "small_group" },
   { id: "ai_mentor", text: "get advice from someone senior in AI", category: "professional", needsSkills: ["ml_engineering", "interview_practice"], needsInterests: ["ai"], format: "one_to_one" },
-  { id: "new_friends", text: "make a few new friends in the city", category: "social", needsSkills: [], pool: "friends", needsInterests: [], format: "small_group" },
+  { id: "new_friendship", text: "make a few new friends in the city", category: "social", needsSkills: [], pool: "friendship", needsInterests: [], format: "small_group" },
   { id: "dinner_club", text: "be part of a regular dinner group", category: "social", needsSkills: ["chef", "hosting"], pool: "dinner", needsInterests: ["cooking", "wine"], format: "small_group" },
   { id: "film_buddies", text: "find people to see films with", category: "social", needsSkills: [], pool: "film", needsInterests: ["film"], format: "event" },
   { id: "ceramics_class", text: "try ceramics", category: "growth", needsSkills: ["pottery_wheel"], pool: "ceramics", needsInterests: ["ceramics"], format: "small_group" },
   { id: "moving_help", text: "get help moving a couch", category: "help", needsSkills: ["moving_help"], needsInterests: [], format: "small_group" },
   { id: "pitch_feedback", text: "get feedback on a pitch deck", category: "help", needsSkills: ["pitch_feedback", "fundraising"], needsInterests: ["startups"], format: "one_to_one" },
-  { id: "dating", text: "meet someone to date", category: "romance", needsSkills: [], pool: "romance", needsInterests: [], format: "one_to_one" },
+  { id: "love", text: "meet someone to date", category: "romance", needsSkills: [], pool: "romance", needsInterests: [], format: "one_to_one" },
   { id: "chess_games", text: "play chess over the board", category: "hobby", needsSkills: ["chess_strong"], pool: "chess", needsInterests: ["chess"], format: "one_to_one" },
-  { id: "parent_friends", text: "meet other parents nearby", category: "social", needsSkills: [], pool: "parents", needsInterests: ["parenting"], format: "small_group" },
+  { id: "parent_friendship", text: "meet other parents nearby", category: "social", needsSkills: [], pool: "parents", needsInterests: ["parenting"], format: "small_group" },
   { id: "run_club", text: "find people to run with", category: "hobby", needsSkills: [], pool: "run", needsInterests: ["running"], format: "small_group" },
   { id: "writing_group", text: "join a writing group", category: "growth", needsSkills: ["writing_editor"], pool: "writing", needsInterests: ["writing"], format: "small_group" },
   { id: "hardware_collab", text: "find a hardware collaborator for a side project", category: "professional", needsSkills: ["hardware_eng"], needsInterests: ["hardware"], format: "one_to_one" },

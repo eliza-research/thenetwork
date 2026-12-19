@@ -1,6 +1,6 @@
 // spec/landingEntry.md, "The landing page shows the brand, the prompt, the agents, the Messages entry, the status line and two legal links"
 import { renderToString } from "react-dom/server";
-import { JoinView, LandingView, landingLinks } from "@thenetwork/ui";
+import { JoinView, LandingView, landingLinks } from "@thenetwork/ui/site";
 import { type AppKey, brandFor } from "../../../packages/core/src/generated/brandIdentity.ts";
 import type { JoinPage } from "../../../packages/core/src/generated/browserJoin.ts";
 import type { Landing } from "../../../packages/core/src/generated/landingEntry.ts";

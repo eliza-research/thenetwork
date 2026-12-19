@@ -1,9 +1,9 @@
-import { seedInvitationBatchSizeAllowed, seedInvitationCitySupported, seedInvitationVouchSizeAllowed } from "../../core/src/generated/seedInvitation.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { rolesFor } from "../../../apps/observatory/src/staff.ts";
-import type { StaffUser } from "../../../apps/observatory/src/types.ts";
-import type { AppId } from "../../platform/src/apps.ts";
-import { normalizePhone } from "../../platform/src/phone.ts";
+import { seedInvitationBatchSizeAllowed, seedInvitationCitySupported, seedInvitationVouchSizeAllowed } from "@thenetwork/core/rules/seedInvitation";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { rolesFor } from "@thenetwork/platform/staff";
+import type { StaffUser } from "@thenetwork/platform/staff-types";
+import type { AppId } from "@thenetwork/platform/apps";
+import { normalizePhone } from "@thenetwork/platform/phone";
 
 type SeedCity = "nyc" | "sf";
 
