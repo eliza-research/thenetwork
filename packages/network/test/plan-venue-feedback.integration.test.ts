@@ -11,6 +11,9 @@ test.each([
   ["It was good, but the place was way too loud.", "rejected"],
   ["Fun time, loved the place.", "visited"],
   ["Nice people. I won't go back there.", "rejected"],
+  ["I didn’t go. It looks like a nice park.", "absent"],
+  ["I couldn't make it. The train was too crowded.", "absent"],
+  ["I didn't go. I won't go back there.", "rejected"],
 ] as const)("feedback %j after a plans meetup keeps the place out of the next list", async (reply, store) => {
   const w = new Mini([
     { id: "b", name: "Bea Lane", age: 29, area: "Williamsburg", interests: ["music"] },
@@ -32,11 +35,19 @@ test.each([
 
   await w.say("b", reply);
 
+  await w.restart();
   await w.run(4 * DAY);
   const mark = w.mark();
   await w.say("b", ASK);
   const list = w.to("b", mark).at(-1)?.body ?? "";
   expect(list).not.toBe("");
+  if (store === "absent") {
+    const venueState = w.net.exportState().venues;
+    expect.soft(new Map(venueState?.visited ?? []).get("b") ?? []).not.toContain(place.id);
+    expect.soft(new Map(venueState?.rejected ?? []).get("b") ?? []).not.toContain(place.id);
+    expect(list).toContain(place.name);
+    return;
+  }
   expect(list).not.toContain(place.name);
   expect(new Map(w.net.exportState().venues?.[store] ?? []).get("b")).toEqual([place.id]);
 });

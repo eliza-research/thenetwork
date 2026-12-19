@@ -7439,8 +7439,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (f.venue && (f.venue.venueClosed || f.venue.venueIssues.length > 0 || f.venue.notInterested || (f.venue.venueSentiment && f.venue.venueSentiment !== "neutral"))) {
         const venue = this.venueRuntimeCtx.venueCatalog?.get(o.venueId);
         if (venue && !this.venues.getVenue(o.venueId)) this.venues.upsertVenue(venue);
-        this.venues.recordFeedback(o.venueId, m.id, [], f.venue, now);
-        this.opts.onVenueVisit?.({
+        this.venues.recordFeedback(o.venueId, m.id, [], f.venue, now, { attended: !f.selfNoShow });
+        if (!f.selfNoShow || this.venues.rejectedBy(m.id).includes(o.venueId)) this.opts.onVenueVisit?.({
           venueId: o.venueId,
           memberId: m.id,
           opportunityId: o.id,
