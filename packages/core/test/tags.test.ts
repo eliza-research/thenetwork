@@ -230,13 +230,16 @@ describe("deterministic extraction dealbreaker dedupe", () => {
       const { tags } = extractTagsDeterministic(text, { lane: "Date", isMinor: false });
       expect(tags.find((tag) => tag.tagId === tagId)).toMatchObject({ polarity: "avoids", filterMode: "hard" });
     }
-    // Controls: a stated want/love keeps its polarity, and a negated dealbreaker stays soft.
     const want = extractTagsDeterministic("I want wine, it's a dealbreaker", { lane: "Date", isMinor: false }).tags;
     expect(want).toMatchObject([{ tagId: "interest:wine", polarity: "wants", filterMode: "hard" }]);
     const love = extractTagsDeterministic("I love wine, it's a dealbreaker", { lane: "Date", isMinor: false }).tags;
     expect(love).toMatchObject([{ tagId: "interest:wine", polarity: "has", filterMode: "hard" }]);
     const negated = extractTagsDeterministic("wine is not a dealbreaker", { lane: "Date", isMinor: false }).tags;
     expect(negated).toMatchObject([{ tagId: "interest:wine", polarity: "has", filterMode: "soft" }]);
+    const vegan = extractTagsDeterministic("I'm vegan, it's a dealbreaker", { lane: "Date", isMinor: false }).tags;
+    expect(vegan).toMatchObject([{ tagId: "lifestyle:vegan", polarity: "has", filterMode: "hard" }]);
+    const dog = extractTagsDeterministic("I have a dog, it's a dealbreaker", { lane: "Date", isMinor: false }).tags;
+    expect(dog).toMatchObject([{ tagId: "pet:has_dogs", polarity: "has", filterMode: "hard" }]);
   });
 
   test("a direct confirmation applies only to the immediately preceding preference", () => {
