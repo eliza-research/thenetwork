@@ -1,4 +1,5 @@
 import { parseProfileReviewOwnerRequest, type ProfileReviewOwnerRequest } from "./profile-review-owner.js";
+import { NETWORK_COLLECTION_MAX_WINDOW_MS } from "./learning-collection-command.js";
 
 export const PROFILE_REVIEW_SOURCE_PATH = "/api/internal/network/profile-review-source";
 export interface ProfileReviewSourceRequest {
@@ -44,6 +45,7 @@ export function parseProfileReviewSourceRequest(value: unknown): ProfileReviewSo
     || (c.source !== "gmail" && c.source !== "google_calendar")
     || !Number.isSafeInteger(c.windowStart) || !Number.isSafeInteger(c.windowEnd)
     || (c.windowStart as number) < 0 || (c.windowStart as number) >= (c.windowEnd as number)
+    || (c.windowEnd as number) - (c.windowStart as number) > NETWORK_COLLECTION_MAX_WINDOW_MS
     || typeof c.timezone !== "string" || c.timezone.length > 100 || typeof c.retainOnDisconnect !== "boolean"
     || !Array.isArray(c.allowedKinds) || !c.allowedKinds.length || c.allowedKinds.length > 3
     || new Set(c.allowedKinds).size !== c.allowedKinds.length
