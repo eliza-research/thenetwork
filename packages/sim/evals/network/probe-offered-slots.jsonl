@@ -255,6 +255,31 @@
 {"text":"yes, Thursday doesn't work!","answer":"unclear","keys":[]}
 {"text":"Saturday works, Thursday doesn't work","answer":"yes","keys":["b"]}
 {"text":"Saturday works, Thursday won't work","answer":"yes","keys":["b"]}
+{"text":"Yes, I won't be working Saturday","answer":"yes","keys":["b"]}
+{"text":"Sounds fun, I won't be busy Saturday","answer":"yes","keys":["b"]}
+{"text":"Yes! I won't have plans Thursday","answer":"yes","keys":["a"]}
+{"text":"Sure, I won't have to work on Sunday","answer":"yes","keys":["c"]}
+{"text":"Yes I wont be at work Saturday or Sunday","answer":"yes","keys":["b","c"]}
+{"text":"Yes, I won't be able to make it Saturday","answer":"no","keys":[]}
+{"text":"Sounds fun but I won't make it","answer":"no","keys":[]}
+{"text":"That won't be working for me","answer":"no","keys":[]}
+{"text":"Yes, I won't be working Saturday but I'd rather not","answer":"no","keys":[]}
+{"text":"I can't, I won't be working Saturday","answer":"no","keys":[]}
+{"text":"Yes, I will not be working Saturday","answer":"yes","keys":["b"]}
+{"text":"Sounds fun, I will not be busy Saturday","answer":"yes","keys":["b"]}
+{"text":"Yes! I will not have plans Thursday","answer":"yes","keys":["a"]}
+{"text":"Sure, we will not have to work on Sunday","answer":"yes","keys":["c"]}
+{"text":"Yes I will not be at work Saturday or Sunday","answer":"yes","keys":["b","c"]}
+{"text":"Yes, I will not be able to make it Saturday","answer":"no","keys":[]}
+{"text":"Sorry, I will not be able to come","answer":"no","keys":[]}
+{"text":"No, I will not be working with them","answer":"no","keys":[]}
+{"text":"Yes, I will not be working Saturday but I'd rather not","answer":"no","keys":[]}
+{"text":"I can't, I will not be working Saturday","answer":"no","keys":[]}
+{"text":"Yes, I won't be working at 11am","answer":"yes","keys":["b"]}
+{"text":"Yes, I won't have a shift at 11 am","answer":"yes","keys":["b"]}
+{"text":"Yes, I will not have work at 2pm","answer":"yes","keys":["c"]}
+{"text":"Yes, I won't have a shift at 10 am","answer":"unclear","keys":[]}
+{"text":"Yes, I get out of work at 6pm","answer":"yes","keys":["a","b","c"]}
 {"text":"Saturday works. Thursday doesn't work","answer":"yes","keys":["b"]}
 {"text":"Saturday works, Thursday doesn't work, Sunday doesn't work","answer":"yes","keys":["b"]}
 {"text":"Saturday works, Thursday doesn't work, Sunday works","answer":"yes","keys":["b","c"]}
