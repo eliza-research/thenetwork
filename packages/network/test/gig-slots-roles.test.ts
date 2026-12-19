@@ -52,7 +52,7 @@ test.each([
   ["hairdressers", "creative"], ["tailors", "creative"], ["seamstresses", "creative"],
   ["roofers", "labor_moving"], ["welders", "labor_moving"], ["mechanics", "labor_moving"],
   ["chauffeurs", "event_staff"], ["ushers", "event_staff"], ["masons", "labor_moving"],
-  ["bricklayers", "labor_moving"], ["tilers", "labor_moving"], ["glaziers", "labor_moving"],
+  ["bricklayers", "labor_moving"], ["brickmakers", "labor_moving"], ["tilers", "labor_moving"], ["glaziers", "labor_moving"],
   ["exterminators", "labor_moving"],
 ] as const)("the requested count belongs to the worker role for %s", (role, category) => {
   const request = `need two ${role} in Brooklyn, $50/hr`;
