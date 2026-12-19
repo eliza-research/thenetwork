@@ -140,6 +140,35 @@ describe("gig location edits", () => {
     expect(gigs[0]!.privateHome).toBe(true);
     expect(w.facets.flatMap(f => f.tags)).toContain("career:gig_private_home");
   });
+
+  test.each([
+    ["at the venue", "no, at my apartment", true],
+    ["at the venue", "No, it's at the client's home", true],
+    ["at my apartment", "no, at the venue", false],
+    ["at my apartment", "no, not at my apartment, venue only", false],
+  ] as const)("a no that moves the gig from %s keeps the draft for a read-back: %s", async (initial, reply, privateHome) => {
+    const { w, gigs, last } = world();
+    await w.onboard("mgr");
+    await w.say("mgr", "need a mover in Brooklyn $50/hr " + initial);
+    expect(last()).toMatch(/Ready to post gig: mover/);
+    await w.say("mgr", reply);
+    expect(gigs).toHaveLength(0);
+    expect(last()).toMatch(/Ready to post gig: mover/);
+    await w.say("mgr", "yes");
+    expect(gigs).toHaveLength(1);
+    expect(!!gigs[0]!.privateHome).toBe(privateHome);
+    expect(w.facets.flatMap(f => f.tags).includes("career:gig_private_home")).toBe(privateHome);
+  });
+
+  test.each(["no", "no thanks", "no, cancel it", "no, at my apartment"])("a no without a location change still cancels a home draft: %s", async reply => {
+    const { w, gigs, last } = world();
+    await w.onboard("mgr");
+    await w.say("mgr", "need a mover in Brooklyn $50/hr at my apartment");
+    await w.say("mgr", reply);
+    expect(last()).toBe("OK, I didn't post anything.");
+    await w.say("mgr", "yes");
+    expect(gigs).toHaveLength(0);
+  });
 });
 
 describe("gig close command", () => {
