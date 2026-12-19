@@ -19,5 +19,9 @@ describe("parseReply Spanish bare refusals", () => {
     expect(parseReply("para nada").answer).toBe("no");
     expect(parseReply("de ninguna manera").answer).toBe("no");
     expect(parseReply("si").answer).toBe("yes");
+    // "en absoluto" intensifies a preceding yes; only the bare clause refuses.
+    expect(parseReply("si, en absoluto").answer).toBe("yes");
+    expect(parseReply("claro, en absoluto").answer).toBe("yes");
+    expect(parseReply("en absoluto").answer).toBe("no");
   });
 });

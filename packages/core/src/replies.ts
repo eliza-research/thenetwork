@@ -260,7 +260,7 @@ export const SHARED_POSITIVE_RE = new RegExp(
   `${SHARED_YES_SRC}|(?<=^|[\\s,.!])si(?= *(?:$|[.,!;]|claro|gracias|porfa|por favor|me apunto|dale|va|perfecto|pero))`,
 );
 export const SHARED_NEGATIVE_RE = new RegExp(
-  `${SHARED_STRONG_NO_SRC}|\\b(?:absolutely|definitely|certainly|totally|hell|heck|of course|obviously|surely|honestly|really|seriously|unfortunately|sadly|regrettably) (?:not|no)\\b|\\b(?:claro|por supuesto|obvio|desde luego) que no\\b|\\bregrettably\\b|\\b(?:nope|nop|nah|naw|nay|nel|negative)\\b|(?<=^|[.!?;,]\\s*)(?:(?:lo siento|perdon|gracias|no)[,. ]+)?(?:(?:nunca|jamas)(?: jamas)?(?: en (?:la|mi) vida)?|ni (?:de broma|en broma|pensarlo)|en absoluto|que va)(?=\\s*(?:$|[.!;,]|,?\\s*(?:gracias|perdon|lo siento)\\b))`,
+  `${SHARED_STRONG_NO_SRC}|\\b(?:absolutely|definitely|certainly|totally|hell|heck|of course|obviously|surely|honestly|really|seriously|unfortunately|sadly|regrettably) (?:not|no)\\b|\\b(?:claro|por supuesto|obvio|desde luego) que no\\b|\\bregrettably\\b|\\b(?:nope|nop|nah|naw|nay|nel|negative)\\b|(?<=^|[.!?;,]\\s*)(?:(?:lo siento|perdon|gracias|no)[,. ]+)?(?:(?:nunca|jamas)(?: jamas)?(?: en (?:la|mi) vida)?|ni (?:de broma|en broma|pensarlo)|(?<!\\b(?:si|claro|dale|vale|por supuesto)[,. ]+)en absoluto|que va)(?=\\s*(?:$|[.!;,]|,?\\s*(?:gracias|perdon|lo siento)\\b))`,
 );
 export const SHARED_HEDGE_RE = new RegExp(SHARED_HEDGE_SRC);
 export const SHARED_COUNTER_RE = new RegExp(SHARED_COUNTER_SRC);
@@ -309,8 +309,9 @@ const RULES: Rule[] = [
   r("no", "\\b(?:nope|nop|nah|naw|nay|nel|negative|never|stop)\\b", true),
   r("no", "\\bno(?= *(?:$|[^a-z0-9' ]|thanks|thank|sorry|i |i'm|im |not|can't|lo siento|gracias|me |puedo|quiero|voy|creo|por ahora|for now|this time|esta vez|today|tonight|hoy|mate|man|dude|lol|haha))", true),
   // Spanish never/no-way answers count only as a whole clause: "nunca he ido" and
+  // "si, en absoluto" intensifies the yes (absolutely), it does not refuse;
   // "el nunca va" describe, they do not refuse; "nunca el jueves" stays a time refusal above.
-  r("no", "(?<=^|[.!?;,]\\s*)(?:(?:lo siento|perdon|gracias|no)[,. ]+)?(?:(?:nunca|jamas)(?: jamas)?(?: en (?:la|mi) vida)?|ni (?:de broma|en broma|pensarlo)|en absoluto|que va)(?=\\s*(?:$|[.!;,]|,?\\s*(?:gracias|perdon|lo siento)\\b))", true),
+  r("no", "(?<=^|[.!?;,]\\s*)(?:(?:lo siento|perdon|gracias|no)[,. ]+)?(?:(?:nunca|jamas)(?: jamas)?(?: en (?:la|mi) vida)?|ni (?:de broma|en broma|pensarlo)|(?<!\\b(?:si|claro|dale|vale|por supuesto)[,. ]+)en absoluto|que va)(?=\\s*(?:$|[.!;,]|,?\\s*(?:gracias|perdon|lo siento)\\b))", true),
 ];
 
 const NEGATOR = /\b(?:not|never|no|don't|dont|doesn't|didn't|can't|cannot|won't|isn't|ain't|wouldn't|couldn't|shouldn't|nah|hardly|nunca|tampoco|ni)\b/;
