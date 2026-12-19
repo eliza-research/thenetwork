@@ -227,7 +227,7 @@ const DIRECT_COUNTERPART = /^(?:he|she|they|my date|the person i met)$/i;
 
 /** Read a direct absence statement in a receipt-backed check-in about one accepted counterpart. */
 export function directFeedbackAbsence(text: string, counterpartNames: readonly string[]): boolean {
-  const normalize = (value: string) => value.normalize("NFKC").trim().toLowerCase();
+  const normalize = (value: string) => value.normalize("NFKC").replace(/[‘’ʼ]/g, "'").trim().toLowerCase();
   const statement = normalize(text).replace(/[.!]$/, "").replace(ARRIVAL_LEAD, "");
   if (NOBODY_ARRIVED.test(statement)) return true;
   const subject = ABSENT_COUNTERPART.exec(statement)?.[1];
