@@ -274,12 +274,17 @@ export const str = (x: unknown, max = 4000): string => (typeof x === "string" ? 
 export function parseCitedFacts(x: unknown, max = 12): CitedFact[] {
   if (!Array.isArray(x)) return [];
   const out: CitedFact[] = [];
+  const seen = new Set<string>();
   for (const e of x) {
     if (!e || typeof e !== "object") continue;
     const o = e as Record<string, unknown>;
     const fact = str(o.fact, 300);
     if (!fact) continue;
-    out.push({ ref: str(o.ref, 12), field: str(o.field, 80), fact });
+    const cited = { ref: str(o.ref, 12), field: str(o.field, 80), fact };
+    const key = JSON.stringify([cited.ref, cited.field, cited.fact]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(cited);
     if (out.length >= max) break;
   }
   return out;
