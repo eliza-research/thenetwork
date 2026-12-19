@@ -14,7 +14,8 @@ import { isDomainId, toAppId } from "./types.ts";
 //  - "yes but not Thursday" is a yes with a time constraint; "sure, but only with a woman" is a
 //    conditional yes, which is "unsure" (leaning yes): the member must confirm the condition;
 //  - a later sentence that contradicts the first ("Sounds fun. I can't though.") is "unsure",
-//    a reversal ("Yes. Actually no.", "sure... no") takes the last word;
+//    a reversal ("Yes. Actually no.", "sure... no") takes the last word, and a trailing
+//    retraction with nothing after it ("yes jk", "yes nvm") takes the answer back;
 //  - "Not this week" / "can't tonight" with nothing else is a no;
 //  - emoji (👍 ✅ 👎 🤔) count only when the text has no words that decide;
 //  - basic Spanish (sí, claro, dale, no gracias, no puedo, tal vez, pero no el jueves).
@@ -316,6 +317,8 @@ const HEDGE_WHEN_NEGATED = /^(?:sure|certain|definitely|100%|positive|absolutely
 /** Benign "if" clauses that do not condition the yes ("if that works for them"). */
 const BENIGN_COND = /^(?:if (?:(?:that|it|this) works|so|possible|needed|you (?:want|like|need|can|think)|they (?:want|like|can)|(?:that's|it's|thats|its) (?:ok|okay|fine|cool|alright)|you'd like|you would like|everyone)|si (?:quieres|puedes|te parece))/;
 const CONTRAST = /\b(?:but|though|tho|although|however|except|pero|aunque|excepto)\b/;
+/** Reversal words that take the answer back when nothing follows them ("yes jk", "yes nvm"). */
+const RETRACTED_ANSWER = /^(?:jk|just kidding|nvm|never ?mind|scratch that|changed my mind)$/;
 
 interface Signal { kind: Kind; at: number; end: number; strong: boolean; sentence: number; text: string; bare?: boolean; condTime?: boolean; condSpan?: [number, number] }
 
@@ -450,7 +453,11 @@ export function parseReply(text: string): ParsedReply {
   let sig = extract(t);
   // A reversal keeps only what follows it ("yes. actually no" → "no").
   const lastRev = sig.map(s => s.kind).lastIndexOf("reversal");
-  if (lastRev >= 0 && sig.slice(lastRev + 1).some(s => s.kind === "yes" || s.kind === "no" || s.kind === "unsure")) sig = sig.slice(lastRev + 1);
+  const answeredAfterReversal = lastRev >= 0 && sig.slice(lastRev + 1).some(s => s.kind === "yes" || s.kind === "no" || s.kind === "unsure");
+  if (answeredAfterReversal) sig = sig.slice(lastRev + 1);
+  // A trailing retraction with no answer after it ("yes jk", "yes nvm", "no, scratch that")
+  // takes back the answer before it: ask again instead of booking the retracted answer.
+  const retracted = lastRev >= 0 && !answeredAfterReversal && RETRACTED_ANSWER.test(sig[lastRev]!.text);
   sig = sig.filter(s => s.kind !== "reversal" && s.kind !== "neutral");
 
   const decisive = sig.filter(s => s.kind === "yes" || s.kind === "no" || s.kind === "unsure" || s.kind === "timeNeg");
@@ -458,10 +465,13 @@ export function parseReply(text: string): ParsedReply {
   const timeNegs = sig.filter(s => s.kind === "timeNeg");
   const conds = sig.filter(s => s.kind === "cond");
 
+  if (retracted && decisive.length) return done("unsure", "retracted");
+
   if ((DESCRIPTIVE_IN.test(t) || !counter && OFFER_AGREEMENT.test(t)) && !decisive.some(s => s.kind === "no" || s.kind === "timeNeg")) {
     return done("unsure", "qualified_agreement");
   }
   if (!decisive.length) {
+    if (retracted) return done("unsure", "retracted");
     if (counter) return done("unsure", "counter", { counter: true });
     if (conds.length) return done("unsure", "condition_only");
     if (withdrawal.reading === "QualifiedWithdrawal") return done("unsure", "withdrawal_context");
