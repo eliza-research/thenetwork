@@ -40,6 +40,26 @@ describe("Simulation cache", () => {
     }
   });
 
+  test("import closure follows tsx directory entries and jsx/mjs spellings", () => {
+    const tree = mkdtempSync(join(tmpdir(), "ci-hash-"));
+    try {
+      const write = (rel: string, text: string) => {
+        mkdirSync(dirname(join(tree, rel)), { recursive: true });
+        writeFileSync(join(tree, rel), text);
+      };
+      write("entry.ts", 'import "./panel";\nimport "./widget";\nimport "./util.mjs";\n');
+      write("panel/index.tsx", "export const panel = 1;\n");
+      write("widget.jsx", "export const widget = 1;\n");
+      write("util.mts", "export const util = 1;\n");
+      const closure = importClosure(["entry.ts"], tree);
+      expect(closure.has("panel/index.tsx")).toBe(true);
+      expect(closure.has("widget.jsx")).toBe(true);
+      expect(closure.has("util.mts")).toBe(true);
+    } finally {
+      rmSync(tree, { recursive: true, force: true });
+    }
+  });
+
   test("import closure follows package exports subpaths", () => {
     const landing = importClosure(["packages/ui/src/brand/landing.ts"]);
     expect(landing.has("packages/design-system/src/brands.ts")).toBe(true);
