@@ -322,15 +322,41 @@ if (import.meta.main) {
     console.error(`unknown experiment arm: ${selected.filter(name => !knownArm(name)).map(name => name || "<empty>").join(", ")}; known: ${EXPERIMENT_ARMS.join(", ")}`);
     process.exit(2);
   }
-  if (a["primed-met"]) PRIMED_MODEL.met = Number(a["primed-met"]);
-  if (a["primed-partial"]) PRIMED_MODEL.partial = Number(a["primed-partial"]);
-  if (a["primed-identity"]) PRIMED_MODEL.identity = Number(a["primed-identity"]);
+  const days = Number(a.days);
+  if (!Number.isInteger(days) || days < 1) {
+    console.error(`--days must be a whole number of 1 or more: ${a.days}`);
+    process.exit(2);
+  }
+  for (const [flag, value] of [["--plans", a.plans], ["--sim-plans", a["sim-plans"]]] as const) {
+    if (value !== undefined && value !== "on" && value !== "off") {
+      console.error(`${flag} must be on or off: ${value}`);
+      process.exit(2);
+    }
+  }
+  for (const [flag, value, set] of [
+    ["--primed-met", a["primed-met"], (n: number) => { PRIMED_MODEL.met = n; }],
+    ["--primed-partial", a["primed-partial"], (n: number) => { PRIMED_MODEL.partial = n; }],
+    ["--primed-identity", a["primed-identity"], (n: number) => { PRIMED_MODEL.identity = n; }],
+  ] as const) {
+    if (value === undefined) continue;
+    const n = value.trim() ? Number(value) : NaN;
+    if (!Number.isFinite(n) || n < 0 || n > 1) {
+      console.error(`${flag} must be a probability between 0 and 1: ${value}`);
+      process.exit(2);
+    }
+    set(n);
+  }
+  const maxNew = a["max-new"] === undefined ? undefined : a["max-new"].trim() ? Number(a["max-new"]) : NaN;
+  if (maxNew !== undefined && (!Number.isInteger(maxNew) || maxNew < 0)) {
+    console.error(`--max-new must be a whole number of 0 or more: ${a["max-new"]}`);
+    process.exit(2);
+  }
   const out: ExperimentResult[] = [];
   for (const arm of selected) {
     const t0 = performance.now();
-    const network: NetworkOptions = { app: a.app, ...(a["max-new"] ? { maxNewPerDay: Number(a["max-new"]) } : {}), ...(a.plans === "off" ? { plans: false } : {}), ...(a["matching-off"] ? { matchingEnabled: false } : {}) };
+    const network: NetworkOptions = { app: a.app, ...(maxNew !== undefined ? { maxNewPerDay: maxNew } : {}), ...(a.plans === "off" ? { plans: false } : {}), ...(a["matching-off"] ? { matchingEnabled: false } : {}) };
     const r = await runArm(arm, {
-      days: Number(a.days), seed, liveAsks: a["live-asks"], timeAware: a["time-aware"], network, paraphrase: a.paraphrase,
+      days, seed, liveAsks: a["live-asks"], timeAware: a["time-aware"], network, paraphrase: a.paraphrase,
       ...(a["sim-plans"] ? { simPlans: a["sim-plans"] === "on" } : {}),
     });
     out.push(r);
