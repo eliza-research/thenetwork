@@ -133,7 +133,7 @@ describe("backup encryption and the bucket check", () => {
         dir: join(d, "missing"),
         roles: true,
       }).catch((e: unknown) => e as Error);
-      expect(sslmodeError.message).not.toMatch(/refusing restore/);
+      expect(sslmodeError instanceof Error ? sslmodeError.message : "").not.toMatch(/refusing restore/);
       process.env.PGHOSTADDR = "203.0.113.9";
       await expect(restore({
         serverUrl: "postgres://u:p@decoy.example.com:5432/postgres",
