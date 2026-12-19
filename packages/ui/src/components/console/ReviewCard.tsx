@@ -176,6 +176,7 @@ export function ReviewActions({
   ...props
 }: ReviewActionsProps) {
   const modes = canChangeReviewMode(ctl);
+  const block = approveBlock?.trim() ? approveBlock : undefined;
   const mode = ctl.mode;
   const onNoteKey = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Enter") {
@@ -218,7 +219,7 @@ export function ReviewActions({
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
         {!rejectOnly && <>
-        <Button disabled={!!approveBlock} loading={loading} title={approveBlock ?? "Approve (a)"} onClick={onApprove}>
+        <Button disabled={!!block} loading={loading} title={block ?? "Approve (a)"} onClick={onApprove}>
           {edited ? "Approve with edits" : "Approve"}
         </Button>
         <Button variant="outline" aria-pressed={mode === "EditReview"} disabled={!modes} title="Edit what each person is told (e)" onClick={() => onToggleMode("EditReview")}>
