@@ -76,6 +76,7 @@ export function ProposeTray({
   className,
   ...props
 }: ProposeTrayProps) {
+  const sparks = Number.isFinite(sparksLeft) ? Math.max(0, Math.trunc(sparksLeft)) : 0;
   return (
     <div className={cn("flex flex-col gap-3 rounded-lg border border-border bg-popover p-3 text-sm text-popover-foreground shadow-lg", className)} {...props}>
       <ul aria-label="Picked members" className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -102,7 +103,7 @@ export function ProposeTray({
           <Input className="min-w-32 flex-1" aria-label={group ? "Plan" : "Intro for"} placeholder={group ? "Plan" : "Intro for"} value={objective} onChange={(event) => onObjectiveChange(event.target.value)} />
           <Input className="min-w-32 flex-1" aria-label="Why (shown to them)" placeholder="Why (shown to them)" value={why} onChange={(event) => onWhyChange(event.target.value)} />
           <Button disabled={!canPropose} loading={phase === "TraySending"} title={minorPicked ? "Members under 18 are never introduced" : undefined} onClick={onPropose}>
-            Propose {group ? "group" : "intro"} · {sparksLeft} sparks
+            Propose {group ? "group" : "intro"} · {sparks} sparks
           </Button>
           <Button variant="outline" title="Ask the oracle (−25 points)" onClick={onPeek}>
             Peek −25
