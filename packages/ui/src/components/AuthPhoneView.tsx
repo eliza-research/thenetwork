@@ -32,7 +32,8 @@ export type AuthPhoneViewProps = Omit<AuthShellProps, "title" | "chrome" | "chil
  */
 export function AuthPhoneView({ rid, fieldError = "NoFieldError", turnstileSiteKey, ...props }: AuthPhoneViewProps) {
   const offers = offersFor("PhoneView");
-  const check = checkFor("PhoneView", turnstileSiteKey !== undefined);
+  const siteKey = turnstileSiteKey?.trim() || undefined;
+  const check = checkFor("PhoneView", siteKey !== undefined);
   return (
     <AuthShell title="Confirm your phone number" chrome={chromeFor("PhoneView")} {...props}>
       <form method="post" action="/oauth/authorize/phone" className="flex flex-col gap-4">
@@ -40,7 +41,7 @@ export function AuthPhoneView({ rid, fieldError = "NoFieldError", turnstileSiteK
         <Field label="Your phone number" controlId="phone" error={errorText[fieldError]}>
           <Input name="phone" type="tel" autoComplete="tel" inputMode="tel" required autoFocus={fieldError !== "NoFieldError"} maxLength={40} placeholder="(212) 555-0100" className="h-10 text-base" />
         </Field>
-        {check !== "CheckOff" ? <div className="cf-turnstile" data-sitekey={turnstileSiteKey} /> : null}
+        {check !== "CheckOff" ? <div className="cf-turnstile" data-sitekey={siteKey} /> : null}
         {offers.sendCode ? (
           <Button type="submit" size="lg">
             Text me a code
