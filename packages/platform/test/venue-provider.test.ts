@@ -21,6 +21,7 @@ import {
   GOOGLE_PLACES_NEW_FIELD_MASK,
   GOOGLE_PLACES_NEW_SEARCH_FIELD_MASK,
   GooglePlacesNewVenueProvider,
+  GooglePlacesProvider,
   YelpFusionProvider,
   YelpMcpVenueProvider,
   applyYelpTiebreakSignals,
@@ -602,5 +603,51 @@ describe("venue-provider invariants", () => {
     const src = readFileSync(new URL("../src/venue-provider.ts", import.meta.url), "utf8");
     expect(src).not.toMatch(/\bDate\.now\s*\(/);
     expect(src).not.toMatch(/\bnew\s+Date\s*\(\s*\)/);
+  });
+});
+
+describe("venue provider malformed category fields", () => {
+  test("a malformed categories/types field does not drop the whole provider search", async () => {
+    const nowMs = fromLocal(2026, 11, 18, 14, "America/New_York");
+    const yelp = new YelpFusionProvider({
+      apiKey: "test-key",
+      fetchImpl: async () => Response.json({
+        businesses: [
+          { id: "b-string-categories", name: "String Categories", is_closed: false,
+            coordinates: { latitude: 40.72, longitude: -73.99 }, categories: "coffee",
+            location: { display_address: ["1 Main St"] }, rating: 4.5 },
+          { id: "b-mixed-categories", name: "Mixed Categories", is_closed: false,
+            coordinates: { latitude: 40.72, longitude: -73.99 },
+            categories: [null, { alias: 42 }, { alias: "breweries" }],
+            location: { display_address: ["2 Main St"] }, rating: 4.5 },
+          { id: "b-coffee", name: "Good Coffee", is_closed: false,
+            coordinates: { latitude: 40.72, longitude: -73.99 },
+            categories: [{ alias: "coffee" }],
+            location: { display_address: ["3 Main St"] }, rating: 4.5 },
+        ],
+      }),
+    });
+    const yelpFound = await yelp.searchVenues({ city: "nyc", lat: 40.72, lng: -73.99 }, nowMs);
+    expect(yelpFound.map(v => v.id)).toEqual(["yelp-b-string-categories", "yelp-b-mixed-categories", "yelp-b-coffee"]);
+    expect(yelpFound[1]).toMatchObject({ category: "brewery", ageMin: 21 });
+    expect(yelpFound[2]).toMatchObject({ category: "coffee_shop", ageMin: 0 });
+
+    const google = new GooglePlacesProvider({
+      apiKey: "test-key",
+      fetchImpl: async () => Response.json({
+        places: [
+          { id: "p-string-types", displayName: { text: "String Types" }, businessStatus: "OPERATIONAL",
+            location: { latitude: 40.72, longitude: -73.99 }, types: "cafe", rating: 4.5 },
+          { id: "p-mixed-types", displayName: { text: "Mixed Types" }, businessStatus: "OPERATIONAL",
+            location: { latitude: 40.72, longitude: -73.99 }, types: [null, 42, "bar"], rating: 4.5 },
+          { id: "p-cafe", displayName: { text: "Good Cafe" }, businessStatus: "OPERATIONAL",
+            location: { latitude: 40.72, longitude: -73.99 }, types: ["cafe"], rating: 4.5 },
+        ],
+      }),
+    });
+    const googleFound = await google.searchVenues({ city: "nyc", lat: 40.72, lng: -73.99 }, nowMs);
+    expect(googleFound.map(v => v.id)).toEqual(["gplaces-p-string-types", "gplaces-p-mixed-types", "gplaces-p-cafe"]);
+    expect(googleFound[1]).toMatchObject({ category: "cocktail_bar", ageMin: 21 });
+    expect(googleFound[2]).toMatchObject({ category: "coffee_shop", ageMin: 0 });
   });
 });
