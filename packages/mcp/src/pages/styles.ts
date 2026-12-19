@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { connectorCssAutobuildAllowed } from "./autobuild.ts";
 
 /** Where `build-css.ts` writes the design-system CSS of the connector pages. Build output, never committed. */
 export const connectorCssFile = new URL("./generated/connector.css", import.meta.url);
@@ -26,9 +27,7 @@ function readCss(): string {
  * not been generated yet so fresh checkouts don't crash before `pnpm run connector:css` is run.
  */
 function ensureBuiltInDev(): void {
-  const platformEnv = process.env.PLATFORM_ENV?.trim().toLowerCase();
-  if (platformEnv === "production" || platformEnv === "staging") return;
-  if (process.env.CONNECTOR_CSS_AUTOBUILD === "0") return;
+  if (!connectorCssAutobuildAllowed()) return;
   if (!existsSync(builder) || !existsSync(designBuilder) || !existsSync(designHelper)) return;
   const designTheme = resolve(repoRoot, "packages/design-system/generated/theme.css");
   if (!existsSync(designTheme)) {
