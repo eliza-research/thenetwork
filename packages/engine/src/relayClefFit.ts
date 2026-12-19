@@ -62,6 +62,9 @@ const sig = (z: number) => 1 / (1 + Math.exp(-z));
 /** L2-penalised logistic regression (the bias is not penalised), Newton's method. */
 export function fitLogistic(X: readonly (readonly number[])[], y: readonly number[], l2 = 0.003, iters = 50): { w: number[]; b: number } {
   const d = X[0]?.length ?? 0, n = X.length || 1;
+  if (y.length !== X.length || X.some(row => row.length !== d || row.some(v => !Number.isFinite(v))) || y.some(v => v !== 0 && v !== 1)) {
+    throw new RangeError("fitLogistic needs one 0/1 label per row and rows of one finite width");
+  }
   let beta = new Array(d + 1).fill(0) as number[]; // [b, w...]
   for (let it = 0; it < iters; it++) {
     const g = new Array(d + 1).fill(0) as number[];
