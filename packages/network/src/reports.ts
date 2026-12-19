@@ -321,8 +321,87 @@ const CHOOSER = /\b(?:just|only|instead|rather|please)\b/i;
 const BOTH_ANSWER = /^(?:both|both of them|both please|both pls|do both|both thanks)$/i;
 const NEITHER_ANSWER = /^(?:neither|neither please|neither one|neither of them|neither of those|none|nothing|no thanks|no thank you|never ?mind|nvm|forget it|leave it|no need)$/i;
 
+// The same concern cues in Spanish, read from one table. Accents are
+// optional as typed, so cues match an accent-stripped copy. First-person or
+// impersonal encounter reports only: another person's discomfort, a denial,
+// a question, a condition and a physical object stay no concern.
+const ES_CONCERN_CUES: RegExp[] = [
+  // Uncomfortable or uneasy.
+  /\bme (?:senti|siento|sentia) (?:muy |tan |bastante )?(?:incomod[ao]s?|inquiet[ao]|intranquil[ao])\b/,
+  /\b(?:estaba|estuve|estoy) (?:muy |tan |bastante )?incomod[ao]s?\b/,
+  /\b(?:fue|era|resulto|se sintio) (?:muy |tan |bastante )?(?:un |una )?(?:momento |encuentro |cita )?incomod[ao]s?\b/,
+  /\b(?:momento|encuentro|cita|ambiente) incomod[ao]\b/,
+  /\b(?:senti|tuve|hubo|mucha|una) incomodidad\b/,
+  /\bme incomod(?:o|a|aba|aron)\b/,
+  /\bno (?:estaba|estuve|estoy|me senti|me siento) (?:a gusto|comod[ao]s?)\b/,
+  /^(?:muy |bastante )?incomod[ao]s?$/,
+  // Made to feel bad, weird or on edge.
+  /\bme hizo sentir (?:muy )?(?:incomod[ao]|mal|rar[ao]|nervios[ao]|ansios[ao]|inquiet[ao]|intranquil[ao])\b/,
+  /\bme puso (?:muy )?(?:nervios[ao]|incomod[ao]|tens[ao]|en alerta)\b/,
+  /\bme senti (?:nervios[ao]|ansios[ao]|rar[ao]|tens[ao]) (?:con|durante|al lado de|cerca de)\b/,
+  // Red flags, bad vibes and sketchy behaviour.
+  /\bbanderas rojas\b/,
+  /\bsenales de (?:alerta|alarma)\b/,
+  /\b(?:se me encendieron|me saltaron|saltaron) las alarmas\b/,
+  /\bmala (?:vibra|espina)\b/,
+  /\bvibra (?:rara|extrana|mala)\b/,
+  /\bno me dio buena espina\b/,
+  /\bmal (?:presentimiento|palpito)\b/,
+  /\b(?:comportamiento|actitud) (?:fue |era |es )?(?:muy )?sospechos[ao]\b/,
+  /\bme parecio (?:muy )?(?:sospechos[ao]|turbi[ao])\b/,
+  /\balgo (?:sospechoso|turbio)\b/,
+  // Felt off, or did not feel right.
+  /\balgo no (?:estaba|iba) bien\b/,
+  /\balgo no cuadraba\b/,
+  /\bno me parecio bien\b/,
+  /\bno se sintio bien\b/,
+  /\bno me senti bien con\b/,
+  /\b(?:una |la |mala |rara )?sensacion (?:rara|extrana|incomoda|mala)\b/,
+  /\bme (?:quedo|dejo) una (?:mala|rara|extrana) sensacion\b/,
+  /\bambiente (?:era |fue )?(?:raro|extrano|tenso|incomodo)\b/,
+  /\bse sintio (?:raro|extrano|incomodo)\b/,
+  // Went badly, or a bad experience.
+  /\b(?:la cita|el encuentro|todo|la noche) salio mal\b/,
+  /^salio mal$/,
+  /\b(?:la|lo) pase (?:muy )?mal\b/,
+  /\b(?:mala|horrible|terrible) experiencia\b/,
+  /\bexperiencia (?:mala|horrible|terrible|incomoda)\b/,
+  /\bno fue (?:una )?buena experiencia\b/,
+  // Crossed a line.
+  /\bcruzo (?:un|una|los|las|mis|todos los|todas las) limites?\b/,
+  /\bse paso de la raya\b/,
+  /\bsobrepaso (?:un|los|mis) limites?\b/,
+  /\bse propaso\b/,
+  /\bno respeto mis limites\b/,
+  /\binvadio mi espacio\b/,
+  // Lost trust.
+  /\bme genero desconfianza\b/,
+  /\bno me dio confianza\b/,
+];
+const ES_CONCERN_DENIED = /\b(?:no|nunca|jamas|tampoco|sin|nada)\b(?:\s+\w+){0,4}?\s+(?:incomod\w*|sospechos\w*|banderas rojas|senales de (?:alerta|alarma)|mala (?:vibra|espina))\b|\bno (?:cruzo|se paso|sobrepaso|salio|la pase|lo pase|me hizo sentir|me puso)\b/;
+const ES_CONCERN_PHYSICAL = /\b(?:silla|asiento|sofa|zapatos|tacones|ropa|vestido|pantalon|cama|colchon|comida|foto|paquete|objeto)\b/;
+const ES_CONCERN_OTHER = /^(?:el|ella|ellos|ellas|mi cita|la otra persona) (?:estaba|estaban|se sintio|se sentia|se sentian)\b/;
+
+function spanishCheckInConcern(text: string): boolean {
+  const stripped = folded(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  for (const sentence of stripped.match(/[^.!?\n]+[.!?]?/g) ?? []) {
+    const question = sentence.trimEnd().endsWith("?");
+    for (const raw of sentence.replace(/[.!?]+$/, "").split(/[,;]|\bpero\b|\baunque\b/)) {
+      const clause = raw.trim();
+      if (!clause || question) continue;
+      if (/^(?:si|en caso de que)\b/.test(clause)) continue;
+      if (/\bpregunto si\b|\bhabria\b/.test(clause)) continue;
+      if (ES_CONCERN_OTHER.test(clause) && !/\bme (?:senti|hizo|puso|incomod)/.test(clause)) continue;
+      if (ES_CONCERN_PHYSICAL.test(clause)) continue;
+      if (ES_CONCERN_DENIED.test(clause) && !/\bno (?:solo|solamente)\b/.test(clause)) continue;
+      if (ES_CONCERN_CUES.some(cue => cue.test(clause))) return true;
+    }
+  }
+  return false;
+}
+
 export function checkInConcern(text: string): boolean {
-  return reportsHarm(folded(text), CONCERN);
+  return reportsHarm(folded(text), CONCERN) || spanishCheckInConcern(text);
 }
 
 function choiceClauses(text: string): { clause: string; asks: boolean }[] {
