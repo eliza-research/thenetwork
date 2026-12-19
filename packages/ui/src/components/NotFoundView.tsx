@@ -20,7 +20,7 @@ export function NotFoundView({ name, href = "/", className, ...props }: NotFound
       <h1 className="text-3xl font-semibold tracking-tight text-foreground">Not found</h1>
       <p className="text-muted-foreground">There is no page here.</p>
       <p>
-        <Link href={href}>Back to {name}</Link>
+        <Link href={href}>Back to {name.trim() ? name : "the landing page"}</Link>
       </p>
     </div>
   );
