@@ -17,7 +17,7 @@ export { eventOf, membersOf, NETWORK_EVENT_KINDS, type EventRow } from "@thenetw
 /** The member a row is about (one person), if any. */
 function subjectOf(row: EventRow): MemberId | undefined {
   const p = row.payload ?? {};
-  if (typeof p.memberId === "string") return p.memberId;
+  if (typeof p.memberId === "string" && p.memberId.trim()) return p.memberId;
   if (row.actor_type === "member" && row.actor_id) return row.actor_id;
   if (row.object_type === "member" && row.object_id) return row.object_id;
   return undefined;
