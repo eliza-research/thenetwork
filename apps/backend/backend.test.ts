@@ -241,6 +241,7 @@ describe("config", () => {
     expect(loadConfig({ ...DEPLOYED, BACKEND_EXTRA_HOSTS: "pr-1-love.example.workers.dev=love" }).hostMap["pr-1-love.example.workers.dev"]).toBe("love");
     expect(() => loadConfig({ ...DEPLOYED, BACKEND_EXTRA_HOSTS: "x.dev=nope" })).toThrow(/known app/);
     expect(loadConfig({ ...DEPLOYED, BACKEND_EXTRA_HOSTS: "pr-1-slop.example.workers.dev=slop" }).hostMap["pr-1-slop.example.workers.dev"]).toBe("love");
+    expect(loadConfig({ ...DEPLOYED, BACKEND_EXTRA_HOSTS: "pr-2-love.example.workers.dev.=love" }).hostMap["pr-2-love.example.workers.dev"]).toBe("love");
     expect(() => loadConfig({ ...DEPLOYED, PLATFORM_ENV: "production", BACKEND_EXTRA_HOSTS: "x.dev=love" })).toThrow(/not production/);
   });
 
