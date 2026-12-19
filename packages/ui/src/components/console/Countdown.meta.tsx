@@ -1,5 +1,5 @@
 import { expect } from "storybook/test";
-import { countdownNearWithinMs, countdownUrgentWithinMs } from "../../../../core/src/generated/consolePanels.ts";
+import { countdownNearWithinMs, countdownUrgentWithinMs } from "@thenetwork/core/rules/consolePanels";
 import type { ComponentMeta } from "../../lib/meta.ts";
 import type { CountdownProps } from "./Countdown.tsx";
 

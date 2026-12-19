@@ -1,10 +1,10 @@
 import type { Facet, MemberId, ScoreComponents } from "@thenetwork/core";
-import { DAY, HOUR, isBusinessDomain, isDatingDomain } from "@thenetwork/core";
+import { DAY, HOUR, isCareerDomain, isLoveDomain } from "@thenetwork/core";
 import { pairValueScale } from "../../core/src/generated/pairValue.ts";
 import { reliabilityDownrankPermille } from "../../core/src/generated/qualityAndLeague.ts";
 import { isMinor, memberReliabilityMultiplier, memberReliabilityTier, memberVampireTierOf, requiredPairValues } from "./filters.ts";
 import { mfhgGeometricNsw } from "./group.ts";
-import { slopHorizontalCompatibility } from "./packs/slop/score.ts";
+import { loveHorizontalCompatibility } from "./packs/love/score.ts";
 import { statusFirewalledLane, worldStatusPairMultipliers } from "./status.ts";
 import type { Candidate, JudgeVerdict } from "./types.ts";
 import { pairKey, provenanceWeight, type World } from "./world.ts";
@@ -42,13 +42,19 @@ const SLOT_LEADING_PARTS = new Set(["am", "morning", "mornings", "pm", "afternoo
 function parseSlotTokenMask(raw: string): number {
   let token = raw.trim().toLowerCase();
   if (!token) return 0;
-  for (const prefix of ["friends:free:", "friendship:free:", "slop:free:", "free_slots:", "free_slot:", "free:", "avail:", "slot:"]) {
+  for (const prefix of ["friendship:free:", "friendship:free:", "love:free:", "free_slots:", "free_slot:", "free:", "avail:", "slot:"]) {
     if (token.startsWith(prefix)) {
       token = token.slice(prefix.length);
       break;
     }
   }
-  const parts = token.split(/[\s_:,\/-]+/).filter(Boolean);
+  const parts: string[] = [];
+  const seps: string[] = [];
+  let sep = "";
+  for (const m of token.matchAll(/[\s_:,.\/–—-]+|[^\s_:,.\/–—-]+/g)) {
+    if (/^[\s_:,.\/–—-]+$/.test(m[0])) sep = m[0];
+    else { parts.push(m[0]); seps.push(sep); sep = ""; }
+  }
   let mask = 0;
   let leading: readonly number[] | undefined;
   for (let i = 0; i < parts.length; i++) {
@@ -59,11 +65,27 @@ function parseSlotTokenMask(raw: string): number {
     }
     if (!SLOT_DAYS[word]) continue;
     const run: number[] = [];
+    let lastDay: number | undefined;
+    let rangeOpen = false;
+    const expandTo = (to: number) => {
+      if (lastDay === undefined || to === lastDay) return;
+      for (let d = (lastDay + 1) % 7; ; d = (d + 1) % 7) { run.push(d); if (d === to) break; }
+    };
     while (i < parts.length) {
       const days = SLOT_DAYS[parts[i]!];
+      const rangeWord = parts[i] === "to" || parts[i] === "through" || parts[i] === "thru" ? SLOT_DAYS[parts[i + 1] ?? ""] : undefined;
       if (days) {
-        run.push(...days);
+        if (lastDay !== undefined && days.length === 1 && /[-–—]/.test(seps[i] ?? "")) {
+          if (rangeOpen) { run.push(days[0]!); rangeOpen = false; }
+          else { expandTo(days[0]!); rangeOpen = true; }
+        } else { run.push(...days); rangeOpen = false; }
+        lastDay = days.length === 1 ? days[0] : undefined;
         i++;
+      } else if (rangeWord && rangeWord.length === 1 && lastDay !== undefined) {
+        if (rangeOpen) { run.push(rangeWord[0]!); rangeOpen = false; }
+        else { expandTo(rangeWord[0]!); rangeOpen = true; }
+        lastDay = rangeWord[0];
+        i += 2;
       } else if (parts[i] === "and" && parts[i + 1] && SLOT_DAYS[parts[i + 1]!]) {
         i++;
       } else break;
@@ -100,9 +122,9 @@ function memberSlotMask(w: World, id: MemberId): number {
       const isAvail = f.kind === "availability_pattern";
       const hasSlotTag = f.tags.some(t => {
         const low = t.toLowerCase();
-        return low.startsWith("friends:free:") || low.startsWith("friendship:free:") || low.startsWith("free_slot:")
+        return low.startsWith("friendship:free:") || low.startsWith("free_slot:")
           || low.startsWith("free_slots:") || low.startsWith("free:") || low.startsWith("avail:")
-          || (isDatingDomain(w.pack.id) && low.startsWith("slop:free:"));
+          || (isLoveDomain(w.pack.id) && low.startsWith("love:free:"));
       });
       if (!isAvail && !hasSlotTag) continue;
       const cid = w.canonical(f.memberId);
@@ -117,9 +139,12 @@ function memberSlotMask(w: World, id: MemberId): number {
 }
 
 export function slotOverlapScore(w: World, ids: readonly MemberId[]): number | undefined {
-  if (ids.length < 2 || isBusinessDomain(w.pack.id)) return undefined;
+  // A duplicated id scored a perfect self-overlap pair and double-weighted that member:
+  // [a, a] returned 1 and [a, a, b] averaged a self-pair into the group score.
+  const distinct = [...new Set(ids)];
+  if (distinct.length < 2 || isCareerDomain(w.pack.id)) return undefined;
   const masks: number[] = [];
-  for (const id of ids) {
+  for (const id of distinct) {
     const m = memberSlotMask(w, id);
     if (m === 0) return undefined;
     masks.push(m);
@@ -184,7 +209,7 @@ function recentThemesFor(w: World, id: MemberId): readonly RecentThemeEntry[] {
 }
 
 function sameThemeRepetitionDecay(w: World, c: Candidate): number {
-  if (c.kind === "second_encounter" || isBusinessDomain(w.pack.id)) return 0;
+  if (c.kind === "second_encounter" || isCareerDomain(w.pack.id)) return 0;
   const obj = c.objective.trim().toLowerCase();
   const anchorLabel = c.anchor?.label?.trim().toLowerCase() ?? "";
   const candTokens = extractThemeTokens(`${anchorLabel} ${obj}`);
@@ -233,7 +258,7 @@ function pairTerms(w: World, c: Candidate): { fit: number; mutualBenefit: number
     const firewalledLane = statusFirewalledLane(c.lane);
     const { ab, ba } = firewalledLane ? { ab: 1, ba: 1 } : worldStatusPairMultipliers(w, ids[0]!, ids[1]!);
     const hMult = (2 * ab * ba) / Math.max(1e-6, ab + ba);
-    const horMult = isDatingDomain(w.pack.id) ? slopHorizontalCompatibility(w, ids[0]!, ids[1]!) : 1;
+    const horMult = isLoveDomain(w.pack.id) ? loveHorizontalCompatibility(w, ids[0]!, ids[1]!) : 1;
     mb = clamp(mb * (0.84 + 0.16 * hMult) * horMult);
   }
   if (!ids.some(id => w.minors.has(id) || isMinor(w, id))) {
@@ -355,7 +380,9 @@ export function computeComponents(w: World, c: Candidate, verdict?: JudgeVerdict
     fit = clamp((1 - jw) * fit + jw * verdict.fit);
     mb = clamp((1 - jw) * mb + jw * verdict.mutualValue);
     timingFit = clamp((1 - jw) * timingFit + jw * verdict.timing);
-    socialRisk = Math.max(socialRisk, verdict.redFlags, 0.5 * (1 - verdict.socialComfort));
+    const redFlags = Number.isFinite(verdict.redFlags) ? verdict.redFlags : 1;
+    const socialComfort = Number.isFinite(verdict.socialComfort) ? verdict.socialComfort : 0;
+    socialRisk = Math.max(socialRisk, redFlags, 0.5 * (1 - socialComfort));
     confidence = clamp(confidence * (0.7 + 0.3 * verdict.certainty));
   }
   return {
@@ -366,14 +393,16 @@ export function computeComponents(w: World, c: Candidate, verdict?: JudgeVerdict
 
 export function netValue(w: World, k: ScoreComponents): number {
   const W = w.cfg.weights;
-  const pos = W.fit * k.fit + W.mutualBenefit * k.mutualBenefit + W.warmPath * k.warmPath + W.novelty * k.novelty + W.timingFit * k.timingFit;
-  const neg = W.activationCost * k.activationCost + W.interruptionCost * k.interruptionCost + W.load * k.load + W.repetition * k.repetition + W.socialRisk * k.socialRisk;
-  const norm = W.fit + W.mutualBenefit + W.warmPath + W.novelty + W.timingFit;
-  return ((pos - neg) / norm) * k.confidence;
+  const fin = (x: number) => (Number.isFinite(x) ? x : 0);
+  const pos = fin(W.fit) * fin(k.fit) + fin(W.mutualBenefit) * fin(k.mutualBenefit) + fin(W.warmPath) * fin(k.warmPath) + fin(W.novelty) * fin(k.novelty) + fin(W.timingFit) * fin(k.timingFit);
+  const neg = fin(W.activationCost) * fin(k.activationCost) + fin(W.interruptionCost) * fin(k.interruptionCost) + fin(W.load) * fin(k.load) + fin(W.repetition) * fin(k.repetition) + fin(W.socialRisk) * fin(k.socialRisk);
+  const norm = fin(W.fit) + fin(W.mutualBenefit) + fin(W.warmPath) + fin(W.novelty) + fin(W.timingFit);
+  return norm > 0 ? ((pos - neg) / norm) * fin(k.confidence) : 0;
 }
 
 export function floorViolation(w: World, k: ScoreComponents, verdict?: JudgeVerdict | null): string | undefined {
   const f = w.cfg.floors;
+  if (![k.fit, k.mutualBenefit, k.warmPath, k.novelty, k.timingFit, k.activationCost, k.interruptionCost, k.load, k.repetition, k.socialRisk, k.confidence].every(Number.isFinite)) return "non_finite_component";
   if (verdict?.dealbreaker) return "dealbreaker";
   if (verdict?.verdict === "no" && w.cfg.judge.verdictGates) return "judge_reject";
   if (k.fit < f.fit) return "fit_floor";

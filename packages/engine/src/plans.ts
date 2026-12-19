@@ -1,4 +1,4 @@
-// Plans: "I'm free Saturday night and into X" (docs/design/2026-10-07-experience-design.md section 4,
+// Plans: "I'm free Saturday night and into X" (archived 2026-10-07 experience design report section 4,
 // Phase 2). A planner that runs BESIDE the generators (design 4.4): it starts from members' open
 // windows, not from an intent or a pair, and builds activity x public venue x group, scored by least
 // misery with one familiar face plus new people. Its output becomes attention items (attention.ts):
@@ -81,13 +81,21 @@ export function daypartOf(t: number, tz: string, att: AttentionConfig = DEFAULT_
  */
 export function planFreeProb(ev: PlanEvidence, slot: TimeSlot, now: number, pcfg: PlansConfig = DEFAULT_PLANS, att: AttentionConfig = DEFAULT_ATTENTION): { p: number; source: WindowSource } {
   let p = availabilityProb(ev, slot, now, att);
-  if (p === 0) return { p, source: "prior" };
+  if (!Number.isFinite(p) || p === 0) return { p: 0, source: "prior" };
   const st = ev.stated;
   if (st && st.until > slot.start && st.at <= now) {
-    const c = st.confidence ?? pcfg.stated.confidence;
-    if (st.windows.some(w => w.start <= slot.start && w.end >= slot.end)) return { p: p + c * (pcfg.stated.inside - p), source: "stated" };
-    p *= 1 - pcfg.stated.outsideFactor * c;
-    return { p, source: "stated" };
+    // Confidence/inside/outsideFactor are probabilities: an out-of-range or NaN value
+    // pushed P(free) above 1, below 0, or to NaN, corrupting every downstream product.
+    const unit = (v: number, fallback: number) =>
+      Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : fallback;
+    const c = unit(st.confidence ?? pcfg.stated.confidence, DEFAULT_PLANS.stated.confidence);
+    const inside = unit(pcfg.stated.inside, DEFAULT_PLANS.stated.inside);
+    const outsideFactor = unit(pcfg.stated.outsideFactor, DEFAULT_PLANS.stated.outsideFactor);
+    if (st.windows.some(w => w.start <= slot.start && w.end >= slot.end)) {
+      return { p: unit(p + c * (inside - p), p), source: "stated" };
+    }
+    p *= 1 - outsideFactor * c;
+    return { p: unit(p, 0), source: "stated" };
   }
   const lp = localParts(slot.start, ev.tz);
   if ((ev.standing ?? []).some(w => standingWindowCoversSlot(w, slot, ev.tz, lp))) return { p, source: "standing" };
@@ -128,7 +136,14 @@ export function planAllowanceEligible(ev: PlanEvidence | undefined, checkInOptIn
  * only-when-asked state in the MemberAttention view, so unanswered intros still pause plan invites.
  */
 export function planAllowanceConfig(att: AttentionConfig = DEFAULT_ATTENTION, pcfg: PlansConfig = DEFAULT_PLANS): AttentionConfig {
-  const cap = { limit: pcfg.allowance.limit, periodDays: pcfg.allowance.periodDays };
+  // An Infinity allowance limit un-capped every plan invite and a NaN limit made every
+  // cap comparison false; fall back to the documented allowance for non-finite values.
+  const positive = (v: number, fallback: number) =>
+    Number.isFinite(v) && v > 0 ? v : fallback;
+  const cap = {
+    limit: positive(pcfg.allowance.limit, DEFAULT_PLANS.allowance.limit),
+    periodDays: positive(pcfg.allowance.periodDays, DEFAULT_PLANS.allowance.periodDays),
+  };
   // A state whose own cap is stricter than the allowance keeps it (Quiet: 1 per 30 days, engine-attention-plans-9).
   const stricter = (st: { limit: number; periodDays: number }) => (st.limit / st.periodDays < cap.limit / cap.periodDays ? { ...st } : cap);
   // One plan per message (the member answers one plan at a time); outside-world items (events,
@@ -169,7 +184,7 @@ export function planMemberReason(w: World, id: MemberId, role: Role = "guest"): 
   return r === "interruption_budget" || (r === "contribution_budget" && role !== "host") ? null : r;
 }
 
-export const teenPlanSeat = (w: World, id: MemberId): boolean => teenGroupPlanApp(isFriendshipDomain(w.pack.id) ? "friends" : w.pack.id) && teenCandidateIn(w, id, plansOf(w).lane);
+export const teenPlanSeat = (w: World, id: MemberId): boolean => teenGroupPlanApp(isFriendshipDomain(w.pack.id) ? "friendship" : w.pack.id) && teenCandidateIn(w, id, plansOf(w).lane);
 
 export const planActivityOffered = (rosterHasMinor: boolean, a: ActivityType): boolean =>
   teenActivityOffered(rosterHasMinor, activityAllAges(a), a.adultPlans);
@@ -225,7 +240,7 @@ export interface PlanScore { score: number; u: Record<MemberId, number>; min: nu
  */
 export function scorePlanGroup(members: readonly PlanMemberInput[], compat: (a: MemberId, b: MemberId) => number, familiar: (a: MemberId, b: MemberId) => boolean, pcfg: PlansConfig = DEFAULT_PLANS): PlanScore | null {
   const ids = members.map(m => m.id);
-  for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) if (compat(ids[i]!, ids[j]!) === -Infinity) return null;
+  for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) if (compat(ids[i]!, ids[j]!) === -Infinity || compat(ids[j]!, ids[i]!) === -Infinity) return null;
   const u: Record<MemberId, number> = {};
   const fam: Record<MemberId, MemberId[]> = {};
   let adj = 0;
@@ -251,7 +266,7 @@ export interface Plan {
   /** Public place shown in the probe: venue or event name and area. */
   place: { name: string; area?: string };
   window: TimeSlot;
-  /** Exact candidate windows at this venue on a weekly Friends partner review. */
+  /** Exact candidate windows at this venue on a weekly Friendship partner review. */
   reviewedOptions?: TimeSlot[];
   /** Members probed (primary group, plus alternates once backfilled). */
   invited: MemberId[];
@@ -550,11 +565,12 @@ export function planToProposal(plan: Plan, pcfg: PlansConfig = DEFAULT_PLANS): E
 export function planItem(plan: Plan, member: MemberId, o: { now: number; reviewState?: AttentionItem["reviewState"]; accept?: number; stage?: "first" | "partner"; pcfg?: PlansConfig; att?: AttentionConfig }): AttentionItem {
   const pcfg = o.pcfg ?? DEFAULT_PLANS, att = o.att ?? DEFAULT_ATTENTION;
   const a = activityById.get(plan.activityId)!;
-  const others = plan.invited.filter(x => x !== member);
+  const others = [...new Set(plan.invited)].filter(x => x !== member);
   return {
     id: `${plan.id}:${member}`, memberId: member, kind: "plan_probe", category: plan.category, sourceProposalId: plan.id, others,
     involvesMember: true, effort: member === plan.hostId ? "contribute" : a.durationMin <= 90 ? "meet_short" : "meet_long",
-    enjoy: Math.max(0, Math.min(1, pcfg.enjoyIntercept + pcfg.enjoySlope * plan.score)), accept: o.accept ?? att.acceptancePrior,
+    enjoy: Math.max(0, Math.min(1, pcfg.enjoyIntercept + pcfg.enjoySlope * plan.score)),
+    accept: o.accept !== undefined && Number.isFinite(o.accept) ? Math.max(0, Math.min(1, o.accept)) : att.acceptancePrior,
     urgency: { expiresAt: plan.probeDeadline, bestBy: plan.window.start },
     createdAt: o.now, reviewState: o.reviewState ?? "pending", key: `plan:${plan.id}`, stage: o.stage ?? "first",
   };
@@ -662,8 +678,11 @@ export interface PlanRunOpts { canMatch?: (id: MemberId) => boolean; seatAvailab
 
 export function startPlanRun(plan: Plan, opts: PlanRunOpts = {}): PlanRun {
   // Partner plans follow one-to-one rules: the second member is probed only after the first said yes.
-  const first = plan.partner ? plan.invited.slice(0, 1) : plan.invited;
-  const bench = [...(plan.partner ? plan.invited.slice(1) : []), ...plan.alternates].filter(id => opts.canMatch?.(id) ?? true);
+  const invited = [...new Set(plan.invited)];
+  const first = plan.partner ? invited.slice(0, 1) : invited;
+  const probed = new Set(first);
+  const bench = [...new Set([...(plan.partner ? invited.slice(1) : []), ...plan.alternates])]
+    .filter(id => !probed.has(id) && (opts.canMatch?.(id) ?? true));
   return { plan, answers: Object.fromEntries(first.map(id => [id, "pending" as PlanAnswer])), bench, stage: "probing" };
 }
 /** The next bench member who may be probed (minors and unknown ages are dropped, never probed). */
@@ -729,6 +748,7 @@ export function recordPlanAnswer(run: PlanRun, member: MemberId, yes: boolean, n
 
 /** At the probe deadline without quorum: close and fall back. */
 export function checkPlanDeadline(run: PlanRun, now: number): { run: PlanRun; action: PlanAction } {
+  if (!Number.isFinite(now)) return { run, action: { kind: "none" } };
   if (!planProbeExpired(planStage[run.stage], !(now < run.plan.probeDeadline))) return { run, action: { kind: "none" } };
   return { run: { ...run, stage: "closed" }, action: { kind: "fallback" } };
 }
@@ -754,7 +774,8 @@ export type Fallback =
  * only on both yeses. Never book the pair directly.
  */
 export function partnerPlanFor(p: Plan, pair: [MemberId, MemberId], now: number, pcfg: PlansConfig = DEFAULT_PLANS): Plan {
-  const ids: MemberId[] = [...pair];
+  const ids: MemberId[] = [...new Set(pair)];
+  if (ids.length !== 2) throw new RangeError("partnerPlanFor requires two distinct members");
   const plan: Plan = {
     ...p, id: `plan_${sha256(`${p.id}|smaller|${now}`).slice(0, 16)}`, invited: ids, alternates: [], partner: true,
     size: { min: 2, target: 2, max: 2 }, quorum: pcfg.quorum.partner,
@@ -783,8 +804,8 @@ export function planFallback(run: PlanRun, now: number, events: readonly Network
   const carry = pcfg.fallback.nextWeek ? yes.map(memberId => ({ memberId, activityId: p.activityId, until: now + pcfg.fallback.carryDays * DAY })) : [];
   if (!yes.length) return { fallback: { kind: "none" }, carry };
   const shape = planFallbackShape(yes.length, pcfg.fallback.smaller, a.groupSize[0], p.window.start - now > pcfg.lateJoinHours * HOUR);
-  if (shape === "FreshPartnerPlan") return { fallback: { kind: "smaller", members: yes, partnerPlan: partnerPlanFor(p, [yes[0]!, yes[1]!], now, pcfg) }, carry: [] };
-  if (shape === "SmallerGroup") return { fallback: { kind: "smaller", members: yes }, carry: [] };
+  if (shape === "FreshPartnerPlan") return { fallback: { kind: "smaller", members: yes, partnerPlan: partnerPlanFor(p, [yes[0]!, yes[1]!], now, pcfg) }, carry };
+  if (shape === "SmallerGroup") return { fallback: { kind: "smaller", members: yes }, carry };
   if (pcfg.fallback.soloEvent) {
     const ev = events.find(e => e.city === p.city && !e.riskTags?.length && e.start > now + 24 * HOUR && e.start < now + 7 * DAY && e.tags.some(t => a.tags.includes(t)));
     if (ev) return { fallback: { kind: "solo_event", members: yes, eventId: ev.id }, carry };
@@ -816,23 +837,31 @@ export function detectCrews(history: readonly PlanOutcomeRecord[], existing: rea
   const inCrew = new Set(existing.flatMap(c => c.members.map(m => `${c.activityId}|${m}`)));
   const out: Crew[] = [];
   const byAct = new Map<string, PlanOutcomeRecord[]>();
-  for (const h of history) byAct.set(h.activityId, [...(byAct.get(h.activityId) ?? []), h]);
+  const seenPlans = new Set<string>();
+  for (const h of history) {
+    if (seenPlans.has(h.planId)) continue;
+    seenPlans.add(h.planId);
+    byAct.set(h.activityId, [...(byAct.get(h.activityId) ?? []), h]);
+  }
   for (const [act, hs] of byAct) {
     const sorted = [...hs].sort((a, b) => a.at - b.at);
     for (let i = 0; i < sorted.length; i++) {
       const pos = new Set(sorted[i]!.positive.filter(m => !inCrew.has(`${act}|${m}`)));
-      const groups: MemberId[][] = [];
-      if (singlePlanSeedsCrew(pos.size, pcfg.crews.minMembers, pcfg.crews.minPlans, sorted[i]!.recurringWant.some(m => pos.has(m)))) groups.push([...pos]);
+      // Each candidate group carries the plan that confirms it: the single plan for a
+      // minPlans=1/recurring-want seed, the later plan for a minPlans=2 pair.
+      const groups: { members: MemberId[]; plan: PlanOutcomeRecord }[] = [];
+      if (singlePlanSeedsCrew(pos.size, pcfg.crews.minMembers, pcfg.crews.minPlans, sorted[i]!.recurringWant.some(m => pos.has(m)))) groups.push({ members: [...pos], plan: sorted[i]! });
       // minPlans = 2: the same members positive at a later plan of the same activity.
       for (let j = i + 1; j < sorted.length && pcfg.crews.minPlans === 2; j++) {
         const both = [...pos].filter(m => sorted[j]!.positive.includes(m));
-        if (hasCrewQuorum(both.length, pcfg.crews.minMembers)) groups.push(both);
+        if (hasCrewQuorum(both.length, pcfg.crews.minMembers)) groups.push({ members: both, plan: sorted[j]! });
       }
-      const g = groups.sort((a, b) => b.length - a.length)[0];
+      // Largest group wins; ties go to the latest confirming plan.
+      const g = groups.sort((a, b) => b.members.length - a.members.length || b.plan.at - a.plan.at)[0];
       if (!g) continue;
-      const members = [...g].sort();
+      const members = [...g.members].sort();
       for (const m of members) inCrew.add(`${act}|${m}`);
-      const last = sorted[i]!;
+      const last = g.plan;
       const hosts = members.filter(isHost);
       out.push({ id: `crew_${sha256(`${act}|${members.join(",")}`).slice(0, 12)}`, activityId: act, ...(last.venueId ? { venueId: last.venueId } : {}), city: last.city, members,
         cadenceDays: pcfg.crews.cadenceDays, hostRotation: hosts.length ? hosts : members, sessions: [], handedOff: false, slot: { start: last.at } });
@@ -846,9 +875,9 @@ export function detectCrews(history: readonly PlanOutcomeRecord[], existing: rea
  * said yes; below minMembers there is no crew. Hosts rotate among the members who stayed.
  */
 export function crewOptIn(crew: Crew, optedIn: readonly MemberId[], pcfg: PlansConfig = DEFAULT_PLANS): Crew | null {
-  const members = crewMembersWhoOptedIn(crew.members, [...optedIn]);
+  const members = crewMembersWhoOptedIn([...new Set(crew.members)], [...new Set(optedIn)]);
   if (crewBelowMinimum(members.length, pcfg.crews.minMembers)) return null;
-  return { ...crew, members, hostRotation: crewHostOrder(members, crew.hostRotation) };
+  return { ...crew, members, hostRotation: crewHostOrder(members, [...new Set(crew.hostRotation)]) };
 }
 
 export function crewSessionPlan(w: World, crew: Crew, now: number, venue: Venue | undefined, pcfg: PlansConfig = DEFAULT_PLANS): Plan | null {

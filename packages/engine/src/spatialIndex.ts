@@ -1,8 +1,8 @@
 import type { City, Facet, Member, MemberId, Presence } from "@thenetwork/core";
-import { ADULT_AGE, canBeMatched, DAY, EngineRng, findNeighborhood, getCity } from "@thenetwork/core";
+import { ADULT_AGE, canBeMatched, DAY, EngineRng, findNeighborhood, getCity, MAX_AGE } from "@thenetwork/core";
 import { tokenize } from "./embed.ts";
 import { hood } from "./packs/friendship/geo.ts";
-import { MARKET_ANCHOR_ZIP, normalizeZip, zipCentroid, zipForArea } from "./packs/dating/zips.ts";
+import { MARKET_ANCHOR_ZIP, normalizeZip, zipCentroid, zipForArea } from "./packs/love/zips.ts";
 
 export function canIndexMember(age: number, adultMin: number, held: boolean, paused: boolean): boolean {
   if (!canBeMatched(age) || !(age >= adultMin)) return false;
@@ -23,8 +23,10 @@ export function agesOverlap(ageA: number, minA: number, maxA: number, ageB: numb
 
 export function ageRangesOverlap(loA: number, hiA: number, loB: number, hiB: number): boolean {
   if (!(loA <= hiA) || !(loB <= hiB)) return false;
-  if (!canBeMatched(hiA) || !canBeMatched(hiB)) return false;
-  return loA <= hiB && loB <= hiA;
+  const aLo = Math.max(loA, ADULT_AGE), aHi = Math.min(hiA, MAX_AGE);
+  const bLo = Math.max(loB, ADULT_AGE), bHi = Math.min(hiB, MAX_AGE);
+  if (aLo > aHi || bLo > bHi) return false;
+  return aLo <= bHi && bLo <= aHi;
 }
 
 export function shouldUseExactScan(shardSize: number, threshold: number): boolean {
@@ -55,7 +57,12 @@ export interface HexCell {
   key: string;
 }
 
-export function latLonToHex(lat: number, lon: number, res: HexResolution = 6): HexCell {
+export function latLonToHex(rawLat: number, rawLon: number, res: HexResolution = 6): HexCell {
+  if (!Number.isFinite(rawLat) || !Number.isFinite(rawLon)) {
+    throw new RangeError(`latLonToHex needs finite coordinates (got lat=${rawLat}, lon=${rawLon})`);
+  }
+  const lat = Math.max(-90, Math.min(90, rawLat));
+  const lon = ((((rawLon + 180) % 360) + 360) % 360) - 180;
   const edgeKm = HEX_EDGE_KM[res];
   const yKm = lat * 111.32;
   const xKm = lon * 111.32 * Math.cos(lat * DEG_TO_RAD);
@@ -82,7 +89,7 @@ export function latLonToHex(lat: number, lon: number, res: HexResolution = 6): H
 }
 
 export function hexGridDisk(center: HexCell, k: number): string[] {
-  const ring = Math.max(0, Math.floor(k));
+  const ring = Number.isFinite(k) ? Math.max(0, Math.floor(k)) : 0;
   const out: string[] = [];
   for (let dq = -ring; dq <= ring; dq++) {
     const rLo = Math.max(-ring, -dq - ring);
@@ -104,7 +111,7 @@ export function popcnt32(x: number): number {
 }
 
 const hourInQuiet = (h: number, [s, e]: [number, number]): boolean =>
-  s === e ? false : s < e ? h >= s && h < e : h >= s || h < e;
+  !Number.isFinite(s) || !Number.isFinite(e) ? true : s === e ? false : s < e ? h >= s && h < e : h >= s || h < e;
 
 function setHourBit(mask: Uint32Array, offset: number, day: number, hour: number): void {
   const bit = day * 24 + hour;
@@ -135,6 +142,33 @@ const HOUR_PATTERNS: readonly { re: RegExp; hours: readonly [number, number] }[]
   { re: /\b(evening|evenings|night|nights|dinner|after\s*work|after\s*[567])\b/i, hours: [17, 23] },
 ];
 
+const AVAIL_NEGATION = /\b(?:unavailable|busy|never|not(?!\s+only\b)|no(?!\s+(?:problem|worries|issues?)\b)|can(?:not|'t|’t)|don(?:'t|’t)|doesn(?:'t|’t)|isn(?:'t|’t)|aren(?:'t|’t))\b/i;
+const AVAIL_EXCEPTION = /\b(?:except|other than|apart from|instead of)\b/i;
+
+function availDays(text: string): Set<number> {
+  const days = new Set<number>();
+  for (const pattern of DAY_PATTERNS) {
+    if (pattern.re.test(text)) for (const d of pattern.days) days.add(d);
+  }
+  return days;
+}
+
+function availHours(text: string): (readonly [number, number])[] {
+  const ranges: (readonly [number, number])[] = [];
+  for (const pattern of HOUR_PATTERNS) {
+    if (pattern.re.test(text)) ranges.push(pattern.hours);
+  }
+  return ranges;
+}
+
+function setAvailWindow(mask: Uint32Array, days: readonly number[], ranges: readonly (readonly [number, number])[]): void {
+  for (const d of days) {
+    for (const [h0, h1] of ranges) {
+      for (let h = h0; h < h1; h++) setHourBit(mask, 0, d, h);
+    }
+  }
+}
+
 export function buildWeeklyAvailabilityMask(
   quietHours: [number, number] | undefined,
   availabilityTexts: readonly string[] = [],
@@ -150,41 +184,86 @@ export function buildWeeklyAvailabilityMask(
   if (!availabilityTexts.length) return target;
 
   const stated = new Uint32Array(AVAIL_WORDS);
+  const refused = new Uint32Array(AVAIL_WORDS);
   let matchedAny = false;
+  let refusedAny = false;
   for (let t = 0; t < availabilityTexts.length; t++) {
     const raw = availabilityTexts[t]!;
-    const days = new Set<number>();
-    for (let p = 0; p < DAY_PATTERNS.length; p++) {
-      if (DAY_PATTERNS[p]!.re.test(raw)) for (const d of DAY_PATTERNS[p]!.days) days.add(d);
+    if (!AVAIL_NEGATION.test(raw) && !AVAIL_EXCEPTION.test(raw)) {
+      const days = availDays(raw);
+      const hourRanges = availHours(raw);
+      if (!days.size && !hourRanges.length) continue;
+      matchedAny = true;
+      setAvailWindow(stated, days.size ? [...days] : [0, 1, 2, 3, 4, 5, 6], hourRanges.length ? hourRanges : [[8, 22]]);
+      continue;
     }
-    const hourRanges: (readonly [number, number])[] = [];
-    for (let p = 0; p < HOUR_PATTERNS.length; p++) {
-      if (HOUR_PATTERNS[p]!.re.test(raw)) hourRanges.push(HOUR_PATTERNS[p]!.hours);
-    }
-    if (!days.size && !hourRanges.length) continue;
-    matchedAny = true;
-    const activeDays = days.size ? [...days] : [0, 1, 2, 3, 4, 5, 6];
-    const activeHours: (readonly [number, number])[] = hourRanges.length ? hourRanges : [[8, 22]];
-    for (const d of activeDays) {
-      for (const [h0, h1] of activeHours) {
-        for (let h = h0; h < h1; h++) setHourBit(stated, 0, d, h);
+    let inheritedDays: number[] = [];
+    let nextRefused = false;
+    const addClause = (text: string, refusedClause: boolean): void => {
+      const days = availDays(text);
+      const hourRanges = availHours(text);
+      if (!days.size && !hourRanges.length) return;
+      const activeDays = days.size ? [...days] : inheritedDays.length ? inheritedDays : [0, 1, 2, 3, 4, 5, 6];
+      if (days.size) inheritedDays = [...days];
+      if (refusedClause) {
+        refusedAny = true;
+        setAvailWindow(refused, activeDays, hourRanges.length ? hourRanges : [[0, 24]]);
+      } else {
+        matchedAny = true;
+        setAvailWindow(stated, activeDays, hourRanges.length ? hourRanges : [[8, 22]]);
+      }
+    };
+    for (const part of raw.split(/([,;.]|\bbut\b|\bexcept\b|\bother than\b|\bapart from\b|\binstead of\b)/i)) {
+      if (/^(?:except|other than|apart from|instead of)$/i.test(part.trim())) {
+        nextRefused = true;
+        continue;
+      }
+      if (!part.trim() || part === ",") continue;
+      if (/^[;.]$/.test(part) || /^but$/i.test(part.trim())) {
+        nextRefused = false;
+        continue;
+      }
+      const clause = part.replace(/\b(?:not|never)\s+(?:busy|unavailable)\b/gi, "free");
+      const cue = AVAIL_NEGATION.exec(clause);
+      if (!cue) {
+        if (/\b(?:free|available|open|works?|can\s+do)\b/i.test(clause)) nextRefused = false;
+        addClause(clause, nextRefused);
+        continue;
+      }
+      nextRefused = true;
+      const before = clause.slice(0, cue.index);
+      const after = clause.slice(cue.index + cue[0].length);
+      const beforeHas = availDays(before).size > 0 || availHours(before).length > 0;
+      const afterHas = availDays(after).size > 0 || availHours(after).length > 0;
+      if (beforeHas && afterHas) {
+        addClause(before, false);
+        addClause(after, true);
+      } else if (afterHas) {
+        addClause(clause, true);
+      } else if (beforeHas) {
+        addClause(before, true);
       }
     }
   }
-  if (!matchedAny) return target;
+  if (!matchedAny && !refusedAny) return target;
 
-  let overlapBits = 0;
-  for (let w = 0; w < AVAIL_WORDS; w++) {
-    overlapBits += popcnt32(target[offset + w]! & stated[w]!);
-  }
-  if (overlapBits >= 3) {
-    for (let w = 0; w < AVAIL_WORDS; w++) target[offset + w] = (target[offset + w]! & stated[w]!) >>> 0;
-  } else {
-    for (let d = 0; d < 7; d++) {
-      for (let h = 0; h < 24; h++) {
-        if (quietHours && hourInQuiet(h, quietHours)) clearHourBit(target, offset, d, h);
+  if (matchedAny) {
+    let overlapBits = 0;
+    for (let w = 0; w < AVAIL_WORDS; w++) {
+      overlapBits += popcnt32(target[offset + w]! & stated[w]!);
+    }
+    if (overlapBits >= 3) {
+      for (let w = 0; w < AVAIL_WORDS; w++) target[offset + w] = (target[offset + w]! & stated[w]!) >>> 0;
+    } else {
+      for (let d = 0; d < 7; d++) {
+        for (let h = 0; h < 24; h++) {
+          if (quietHours && hourInQuiet(h, quietHours)) clearHourBit(target, offset, d, h);
+        }
       }
     }
+  }
+  if (refusedAny) {
+    for (let w = 0; w < AVAIL_WORDS; w++) target[offset + w] = (target[offset + w]! & ~refused[w]!) >>> 0;
   }
   return target;
 }
@@ -264,8 +343,8 @@ function resolveMemberCoords(m: Member, presence: readonly Presence[], allFacets
     const f = allFacets[i]!;
     for (let t = 0; t < f.tags.length; t++) {
       const tag = f.tags[t]!;
-      if (tag.startsWith("dating:zip:") || tag.startsWith("slop:zip:")) {
-        const z = zipCentroid(tag.startsWith("dating:zip:") ? tag.slice("dating:zip:".length) : tag.slice("slop:zip:".length));
+      if (tag.startsWith("love:zip:")) {
+        const z = zipCentroid(tag.startsWith("love:zip:") ? tag.slice("love:zip:".length) : tag.slice("love:zip:".length));
         if (z) {
           coords.push({ lat: z.lat, lon: z.lon });
           cities.add(z.market);
@@ -411,19 +490,14 @@ export class SpatialIndex {
       this.ages[slot] = safeAge;
       if (!item.romance) {
         this.ageMin[slot] = ADULT_AGE;
-        this.ageMax[slot] = 120;
+        this.ageMax[slot] = MAX_AGE;
       } else {
         const r = item.romance;
-        if (Number.isFinite(r.ageMin) && Number.isFinite(r.ageMax) && r.ageMin <= r.ageMax && canBeMatched(r.ageMax)) {
-          const lo = Math.min(30000, Math.max(ADULT_AGE, Math.ceil(r.ageMin)));
-          const hi = Math.min(30000, Math.floor(r.ageMax));
-          if (lo <= hi && canBeMatched(hi)) {
-            this.ageMin[slot] = lo;
-            this.ageMax[slot] = hi;
-          } else {
-            this.ageMin[slot] = 30000;
-            this.ageMax[slot] = 0;
-          }
+        const lo = Math.max(ADULT_AGE, Math.ceil(r.ageMin));
+        const hi = Math.min(MAX_AGE, Math.floor(r.ageMax));
+        if (Number.isFinite(r.ageMin) && Number.isFinite(r.ageMax) && r.ageMin <= r.ageMax && lo <= hi) {
+          this.ageMin[slot] = lo;
+          this.ageMax[slot] = hi;
         } else {
           this.ageMin[slot] = 30000;
           this.ageMax[slot] = 0;
@@ -635,10 +709,12 @@ export class SpatialIndex {
     if (opts.pool !== undefined) {
       if (shouldUseExactScan(opts.pool.length, EXACT_SCAN_THRESHOLD)) {
         const exactIds: MemberId[] = [];
+        const seenSlots = new Set<number>();
         for (let i = 0; i < opts.pool.length; i++) {
           const id = opts.pool[i]!;
           const slot = this.idToSlot.get(id);
-          if (slot === undefined) continue;
+          if (slot === undefined || seenSlots.has(slot)) continue;
+          seenSlots.add(slot);
           if (passesHardGates(slot)) exactIds.push(id);
         }
         return { ids: exactIds, exact: true };
@@ -646,7 +722,7 @@ export class SpatialIndex {
       poolMask = new Uint8Array(M);
       for (let i = 0; i < opts.pool.length; i++) {
         const slot = this.idToSlot.get(opts.pool[i]!);
-        if (slot !== undefined) {
+        if (slot !== undefined && !poolMask[slot]) {
           poolMask[slot] = 1;
           shardSlots.push(slot);
         }

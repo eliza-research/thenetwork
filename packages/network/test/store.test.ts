@@ -1,4 +1,4 @@
-// State persistence (docs/network.md 11, admin-console gap 1): exportState / importState, the
+// State persistence (archived network guide 11, admin-console gap 1): exportState / importState, the
 // stores (MemoryStore, PgStore) and runTick. The proof: a Network that restarts from its stored
 // state does exactly what an uninterrupted one does.
 import { fileAt } from "../../core/src/runtime/files.ts";
@@ -6,13 +6,15 @@ import { findExecutable } from "../../core/src/runtime/process.ts";
 import { afterAll, describe, expect, test } from "vitest";
 import { runEngine } from "@thenetwork/engine";
 import { DAY, HOUR, MINUTE } from "@thenetwork/core";
-import type { RunRecord } from "@thenetwork/core";
-import { computeMetrics, PolicyPersonaAgent, World, type InboundMessage, type NetworkContext, type NetworkUnderTest } from "@thenetwork/sim";
+import type { InboundMessage, NetworkContext, NetworkUnderTest, RunRecord } from "@thenetwork/core";
+import { PolicyPersonaAgent } from "../../sim/src/agent/policy.ts";
+import { computeMetrics } from "../../sim/src/judge/metrics.ts";
+import { World } from "../../sim/src/world.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { existsSync } from "node:fs";
-import { DATA_DIR } from "../../../scripts/synthetic/common.ts";
+import { DATA_DIR } from "../../sim/synthetic/common.ts";
 import { DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
-import { friendFactory, nycPersonas } from "../harness/index.ts";
+import { friendFactory, nycPersonas } from "../../sim/harness/index.ts";
 import { ConsentNetwork, consoleRows, MemoryStore, NETWORK_STATE_VERSION, PgStore, runStored, runTick, type NetworkOptions, type NetworkState, type NetworkStore } from "../src/index.ts";
 import { Mini, type Spec } from "./mini.ts";
 import { holdEveryItem, simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
@@ -231,7 +233,7 @@ test("bounded help holds a home request privately and refuses an out-of-scope ta
   expect(w.net.exportState().requests).toMatchObject([{ category: "help" }]);
   expect(w.sent.slice(mark).every(m => m.to === "requester")).toBe(true);
   await w.say("requester", "Find playdates for my kid near my home.");
-  expect(w.net.exportState().requests).toContainEqual(expect.objectContaining({ category: "social", desireId: "parent_friends" }));
+  expect(w.net.exportState().requests).toContainEqual(expect.objectContaining({ category: "social", desireId: "parent_friendship" }));
   const ordinary = ["looking for other parents to chat with at school pickup", "I used to babysit, looking for new friends",
     "I'm a sitter, looking for new friends", "looking for a coke float buddy",
     "looking for someone to go with me to volunteer at the hospital", "looking for a rabbit sitter",
@@ -458,7 +460,7 @@ describe("runTick and the tick lock", () => {
 });
 
 // ------------------------------------------------------------------ Postgres (local dev cluster)
-// A database of its own per test process (the apps/observatory/test/pg.ts pattern). Skipped when Postgres is absent.
+// A database of its own per test process (the packages/db/test/pg.ts pattern). Skipped when Postgres is absent.
 const pgAvailable = ["16", "17", "18"].some(v => existsSync(`/opt/homebrew/opt/postgresql@${v}/bin/pg_ctl`)) || !!findExecutable("pg_ctl");
 const DB = `network_store_test_${process.pid}`;
 const ADMIN_URL = `postgres://${process.env.USER ?? "postgres"}@localhost:${DEV_PG_PORT}/postgres`;

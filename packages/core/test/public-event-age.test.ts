@@ -2,6 +2,16 @@ import { describe, expect, it } from "vitest";
 import { listedEventMinimumAge } from "../src/public-event-age.ts";
 
 describe("listedEventMinimumAge phrasing", () => {
+  it("reads above as a minimum age without treating prices or temperatures as ages", () => {
+    expect(listedEventMinimumAge({ title: "Gallery night", description: "Ages 18 and above." })).toBe(18);
+    expect(listedEventMinimumAge({ title: "Rooftop social", description: "21 years old and above." })).toBe(21);
+    expect(listedEventMinimumAge({ title: "18 & above only" })).toBe(18);
+    expect(listedEventMinimumAge({ title: "18 or above" })).toBe(18);
+    expect(listedEventMinimumAge({ title: "Tickets $18 and above" })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Tickets $ 18 and above" })).toBe(0);
+    expect(listedEventMinimumAge({ title: "18 degrees and above this weekend" })).toBe(0);
+  });
+
   it("reads a minimum age stated with 'is'", () => {
     expect(listedEventMinimumAge({ title: "Rooftop social", description: "Minimum age is 21." })).toBe(21);
     expect(listedEventMinimumAge({ title: "Gallery night", description: "The minimum age is 18 for entry." })).toBe(18);

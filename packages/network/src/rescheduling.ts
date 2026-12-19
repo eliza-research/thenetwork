@@ -1,6 +1,6 @@
 import { classifyYesNo, DAY, fromLocal, HOUR, localParts, MINUTE, type MemberId } from "@thenetwork/core";
 import { sha256 } from "@thenetwork/engine/src/hash.ts";
-import { rescheduleDraftCurrent } from "../../core/src/generated/meetingReschedule.ts";
+import { rescheduleDraftCurrent } from "@thenetwork/core/rules/meetingReschedule";
 import { NY } from "./outreach.ts";
 
 export type RescheduleDraft = {
@@ -43,7 +43,7 @@ const LOCAL_START = "(\\d{4}-\\d{2}-\\d{2} (?:[01]\\d|2[0-3]):[0-5]\\d)";
 const REQUEST = new RegExp(`^RESCHEDULE ${LOCAL_START} TO ${LOCAL_START}[.!]?$`, "i");
 const VOTE = /^RESCHEDULE (YES|NO) ([a-p]{16})[.!]?$/i;
 
-const NATURAL_DAY_TOKEN = "sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|today|tomorrow|tmrw|tmr";
+const NATURAL_DAY_TOKEN = "sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|today|tonight|tomorrow|tmrw|tmr";
 const NATURAL_PROP_DAY_TOKEN = "(?:next\\s+)?(?:sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat)|today|tonight|tomorrow|tmrw|tmr";
 const NATURAL_TIME_TOKEN = "\\d{1,2}(?::[0-5]\\d)?\\s*(?:a\\.?m\\.?|p\\.?m\\.?)?";
 const NATURAL_RESCHEDULE_WITH_ORIG = new RegExp(
@@ -258,8 +258,8 @@ export function parseRescheduleCommand(raw: string, tz: string = NY, ctx?: Resch
   return undefined;
 }
 
-const SIMPLE_VOTE_YES = /^(?:yes|yeah|yep|yup|ya|sure|sounds?\s+good|works?(?:\s+for\s+me)?|that\s+works|perfect|great|ok|okay|fine\s+by\s+me|all\s+good|👍)[.!\s]*$/i;
-const SIMPLE_VOTE_NO = /^(?:no|nope|nah|can'?t(?:\s+make\s+it)?|cannot|doesn'?t\s+work|won'?t\s+work|keep\s+(?:the\s+)?original|decline|pass)[.!\s]*$/i;
+const SIMPLE_VOTE_YES = /^(?:yes|yeah|yep|yup|ya|sure|sounds?\s+(?:good|great|perfect|lovely)(?:\s+to\s+me)?|works?(?:\s+for\s+me)?|that\s+works(?:\s+for\s+me)?|perfect|great|ok|okay|fine\s+(?:by|with)\s+me|all\s+good|absolutely|definitely|count\s+me\s+in|i'?m\s+in|👍)[.!\s]*$/i;
+const SIMPLE_VOTE_NO = /^(?:no|nope|nah|can'?t(?:\s+make\s+it)?|cannot|(?:that\s+)?doesn'?t\s+work(?:\s+for\s+me)?|(?:that\s+)?won'?t\s+work(?:\s+for\s+me)?|keep\s+(?:the\s+)?original|(?:keep|leave)\s+it\s+as\s+is|no\s+thanks|decline|pass)[.!\s]*$/i;
 const NATURAL_RESCHEDULE_CUE = /\b(?:reschedule|re-schedule|move\s+(?:it|our|the|this)|push\s+(?:it|back|our|the)|delay\s+(?:it|our|the|this)|postpone\s+(?:it|our|the|this)|shift\s+(?:it|our|the)|bump\s+(?:it|our|the)|change\s+(?:the\s+)?(?:time|day)|can\s+we\s+do|could\s+we\s+do|how\s+about|different\s+(?:time|day))\b/i;
 /** Spelled-out shift amounts ("two hours", "thirty minutes") read as the same amounts the digit forms read. */
 const WORD_SHIFT_NUMBERS: Record<string, number> = (() => {
@@ -297,8 +297,8 @@ const wordShiftNumber = (token: string | undefined): number | undefined => {
   if (token === undefined) return undefined;
   return WORD_SHIFT_NUMBERS[token.toLowerCase().replace(/\s+/g, " ")];
 };
-const RELATIVE_SHIFT_RX = new RegExp(String.raw`\b(?:(half)\s+(?:an?\s+)?(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(an?|${WORD_SHIFT_NUMBER}|(?<![\d.])\d{1,2}(?:\.\d+)?)\s*(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b))\s*(later|back|earlier|up)\b`, "i");
-const RELATIVE_SHIFT_PREFIX_RX = new RegExp(String.raw`\b(?:(?:push|move|shift|bump)\s+(?:(?:it|our|the|this)(?:\s+(?:meeting|meetup|date|plan))?\s+)?(back|earlier|later|up)\s+(?:by\s+)?|(?:delay|postpone)\s+(?:(?:it|our|the|this)(?:\s+(?:meeting|meetup|date|plan))?\s+)?(?:by\s+)?)(?:(half)\s+(?:an?\s+)?(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(an?|${WORD_SHIFT_NUMBER}|(?<![\d.])\d{1,2}(?:\.\d+)?)\s*(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b))`, "i");
+const RELATIVE_SHIFT_RX = new RegExp(String.raw`\b(?:((?:a\s+)?quarter|three[ -]quarters?)(?:\s+of\s+an?)?[ -](?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b))?|(half)\s+(?:an?\s+)?(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(an?|${WORD_SHIFT_NUMBER}|(?<![\d.])\d{1,2}(?:\.\d+)?)\s*(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b))\s*(later|back|earlier|up)\b`, "i");
+const RELATIVE_SHIFT_PREFIX_RX = new RegExp(String.raw`\b(?:(?:push|move|shift|bump)\s+(?:(?:it|our|the|this)(?:\s+(?:meeting|meetup|date|plan))?\s+)?(back|earlier|later|up)\s+(?:by\s+)?|(?:delay|postpone)\s+(?:(?:it|our|the|this)(?:\s+(?:meeting|meetup|date|plan))?\s+)?(?:by\s+)?)(?:((?:a\s+)?quarter|three[ -]quarters?)(?:\s+of\s+an?)?[ -](?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b))?|(half)\s+(?:an?\s+)?(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(an?|${WORD_SHIFT_NUMBER}|(?<![\d.])\d{1,2}(?:\.\d+)?)\s*(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b))`, "i");
 const NEGATED_SHIFT_RX = /\b(?:don['’]?t|do\s+not|can['’]?t|cannot|won['’]?t|shouldn['’]?t|never|no\s+need\s+to|(?<!why\s+)not)\s+(?:want\s+to\s+|need\s+to\s+)?(?:push|move|shift|bump|delay|postpone)\b[^.!?,]*$/i;
 const HALF_TAIL_RX = /\band\s+a\s*$/i;
 const CLOCK_TIME_RX = /\b(?:at\s+)?(\d{1,2})(?::([0-5]\d))?\s*(?:(?:to|-|–)\s*(\d{1,2})(?::[0-5]\d)?\s*)?(am|pm|a\.m\.|p\.m\.)\b|\b(?:(?:at|to)\s+)([01]?\d|2[0-3]):([0-5]\d)\b/i;
@@ -337,12 +337,18 @@ function parseClockTime(text: string, preferEvening = true): { hour: number; min
 }
 
 function parseClockHourMinute(text: string, preferEvening = true): { hour: number; minute: number } | undefined {
-  const clock = parseClockTime(text, preferEvening);
-  if (clock) return clock;
-  for (const [rx, hour] of DAYPART_HOUR) {
-    if (rx.test(text)) return { hour, minute: 0 };
+  const accepted = text.replace(/\b(?:not|never|no|instead of)\s+(?:in the )?(?:morning|breakfast|noon|lunch|midday|afternoon|evening|dinner|tonight|night)(?:\s+at\s+\d{1,2}(?::[0-5]\d)?(?:\s*[ap]m)?)?\b/gi, " ");
+  const daypart = DAYPART_HOUR.find(([rx]) => rx.test(accepted))?.[1];
+  if (daypart !== undefined) {
+    const stated = /\b(?:at|to)\s+((?:1[0-2]|[1-9])(?::[0-5]\d)?)\b(?!:\d|\s*[ap]\.?m\b)/i.exec(accepted);
+    if (stated && (daypart !== 12 || stated[1]!.startsWith("12"))) {
+      return parse12hClock(stated[1]! + (daypart < 12 ? "am" : "pm"));
+    }
   }
-  const bare = /(?:\bat\s+|\b(?:sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|today|tonight|tomorrow|tmrw|tmr)\s+)(\d{1,2}(?::[0-5]\d)?)\s*[.!?]*$/i.exec(text);
+  const clock = parseClockTime(accepted, preferEvening);
+  if (clock) return clock;
+  if (daypart !== undefined) return { hour: daypart, minute: 0 };
+  const bare = /(?:\b(?:at|to)\s+|\b(?:sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|today|tonight|tomorrow|tmrw|tmr)\s+)(\d{1,2}(?::[0-5]\d)?)\s*[.!?]*$/i.exec(accepted);
   if (bare) return parse12hClock(bare[1]!, preferEvening);
   return undefined;
 }
@@ -418,19 +424,20 @@ export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptio
     const partial = rel ? PARTIAL_SHIFT_START_RX.test(text.slice(0, shift.index))
       : PARTIAL_SHIFT_END_RX.test(text.slice(shift.index + shift[0].length));
     if (partial) return strict ? { kind: "format" } : undefined;
-    const halfToken = rel ? rel[1] : relPrefix![2];
+    const halfToken = rel ? rel[3] : relPrefix![4];
     const halfOffset = halfToken ? text.slice(shift.index).search(/\bhalf\b/i) : -1;
     const beforeHalf = halfOffset >= 0 ? text.slice(0, shift.index + halfOffset) : "";
     const halfTail = halfToken !== undefined && HALF_TAIL_RX.test(beforeHalf);
     const negationText = rel ? text.slice(0, shift.index) : text.slice(0, shift.index + shift[0].length);
     const negatedShift = NEGATED_SHIFT_RX.test(negationText);
     if (!halfTail && !negatedShift) {
-      const dirWord = ((rel ? rel[6] : relPrefix![1]) ?? "later").toLowerCase();
-      const hourToken = rel ? rel[3] : relPrefix![4];
-      const minToken = rel ? (rel[2] ?? rel[4] ?? rel[5]) : (relPrefix![3] ?? relPrefix![5] ?? relPrefix![6]);
+      const dirWord = ((rel ? rel[8] : relPrefix![1]) ?? "later").toLowerCase();
+      const quarterToken = rel ? rel[1] : relPrefix![2];
+      const hourToken = rel ? rel[5] : relPrefix![6];
+      const minToken = rel ? (rel[2] ?? rel[4] ?? rel[6] ?? rel[7]) : (relPrefix![3] ?? relPrefix![5] ?? relPrefix![7] ?? relPrefix![8]);
       const dir = dirWord === "earlier" || dirWord === "up" ? -1 : 1;
-      const hours = halfToken ? 0 : hourToken ? (wordShiftNumber(hourToken) ?? Number(hourToken)) : 0;
-      const mins = (halfToken ? 30 : 0) + (minToken ? (wordShiftNumber(minToken) ?? Number(minToken)) : 0) + (/\band\s+a\s+half\b/i.test(shift[0]) ? 30 : 0);
+      const hours = halfToken || quarterToken ? 0 : hourToken ? (wordShiftNumber(hourToken) ?? Number(hourToken)) : 0;
+      const mins = (halfToken ? 30 : 0) + (quarterToken ? (/^three/i.test(quarterToken) ? 45 : 15) : 0) + (minToken ? (wordShiftNumber(minToken) ?? Number(minToken)) : 0) + (/\band\s+a\s+half\b/i.test(shift[0]) ? 30 : 0);
       const deltaMs = dir * Math.round(hours * HOUR + mins * MINUTE);
       const proposedAt = opts.originalAt + deltaMs;
       if (deltaMs !== 0 && proposedAt > opts.nowMs) {

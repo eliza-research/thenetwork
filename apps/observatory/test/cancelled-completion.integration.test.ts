@@ -6,7 +6,7 @@ import { PgStore } from "@thenetwork/network";
 import { Mini } from "../../../packages/network/test/mini.ts";
 import { createServer, type ObservatoryServer } from "../src/server.ts";
 import type { ObsState } from "../src/types.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 test.runIf(pgAvailable)("cancelled bookings enter completion statistics when their meeting time arrives", async () => {
   // spec/observatoryRoster.md, "Story: F35 — Inspect a member's experience as staff"

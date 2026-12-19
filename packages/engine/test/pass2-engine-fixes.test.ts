@@ -9,7 +9,7 @@ import { describe, expect, test } from "vitest";
 import { resolveConfig } from "../src/config.ts";
 import { localEmbed } from "../src/embed.ts";
 import { humanVectorOf } from "../src/humanVector.ts";
-import { hood } from "../src/packs/friends/geo.ts";
+import { hood } from "../src/packs/friendship/geo.ts";
 import {
   buildDeepContext,
   buildPassContext,
@@ -22,24 +22,24 @@ import {
   WorkersAIClefRater,
   type ClefAnswer,
   type ClefFetch,
-} from "../src/packs/slop/clef.ts";
+} from "../src/packs/love/clef.ts";
 import {
-  extractSlopProfile,
-  extractSlopProfileLLM,
+  extractLoveProfile,
+  extractLoveProfileLLM,
   LLM_FILL_BELOW,
-  slopReaderPrompt,
-  validateSlopReading,
-  type SlopReader,
-} from "../src/packs/slop/extract.ts";
-import { latLonToHex, SpatialIndex, type SpatialMemberInput } from "../src/spatialIndex.ts";
+  loveReaderPrompt,
+  validateLoveReading,
+  type LoveReader,
+} from "../src/packs/love/extract.ts";
+import { ageRangesOverlap, latLonToHex, SpatialIndex, type SpatialMemberInput } from "../src/spatialIndex.ts";
 import { baseMember, emptyInput, facet } from "../src/testkit.ts";
 import type { Candidate } from "../src/types.ts";
 import { World } from "../src/world.ts";
 
 const NOW = Date.UTC(2026, 10, 27, 12, 0, 0);
 
-function makeSpatialInput(id: string, city: City, areas: string[]): SpatialMemberInput {
-  const m = baseMember(id, { homeCity: city, age: 28 });
+function makeSpatialInput(id: string, city: City, areas: string[], age = 28, romance?: SpatialMemberInput["romance"]): SpatialMemberInput {
+  const m = baseMember(id, { homeCity: city, age });
   const vec = localEmbed(`${id} climbing coffee`);
   return {
     m,
@@ -48,6 +48,7 @@ function makeSpatialInput(id: string, city: City, areas: string[]): SpatialMembe
     profileEmb: vec,
     capEmb: vec,
     desireEmb: vec,
+    ...(romance === undefined ? {} : { romance }),
     presence: [{ memberId: id, city, type: "home", areas }],
     allFacets: [],
     lowExposureOrNew: false,
@@ -95,6 +96,36 @@ describe("Pass 2 engine fixes", () => {
     const nycMidtownKey = latLonToHex(hood("Midtown")!.lat, hood("Midtown")!.lng, 6).key;
     const miamiMidtownSlot = index.idToSlot.get("mia-midtown")!;
     expect(index.memberHex6.get(miamiMidtownSlot)![0]!.key).not.toBe(nycMidtownKey);
+  });
+
+  test("spatialIndex mutual-age gate admits the oldest matchable age and clamps range bounds above it", () => {
+    // spec/memberAge.md, "Matching requires a usable age of at least 18"
+    // spec/candidateSearch.md, "Mutual acceptance masks never drop a pair the pack rules admit"
+    expect(ageRangesOverlap(18, 120, 120, 124)).toBe(true);
+    expect(ageRangesOverlap(100, 200, 18, 120)).toBe(true);
+    expect(ageRangesOverlap(121, 130, 18, 120)).toBe(false);
+    expect(ageRangesOverlap(10, 17, 18, 120)).toBe(false);
+    expect(ageRangesOverlap(18, 25, 26, 30)).toBe(false);
+    expect(ageRangesOverlap(30, 20, 18, 120)).toBe(false);
+
+    const dim = localEmbed("dim").length;
+    const index = new SpatialIndex(
+      [
+        makeSpatialInput("anchor-30", "sf", [], 30, { is: [], seeks: [], ageMin: 18, ageMax: 200 }),
+        makeSpatialInput("candidate-120", "sf", [], 120, { is: [], seeks: [], ageMin: 18, ageMax: 200 }),
+        makeSpatialInput("candidate-outside", "sf", [], 40, { is: [], seeks: [], ageMin: 121, ageMax: 130 }),
+      ],
+      { now: NOW, windowDays: 14, adultMin: 18, dim, seed: 42 },
+    );
+    expect(index.idToSlot.has("candidate-120")).toBe(true);
+    const result = index.queryCandidates({
+      queryVec: localEmbed("candidate-120 climbing coffee"),
+      channel: "match",
+      pool: ["candidate-120", "candidate-outside"],
+      anchorId: "anchor-30",
+      enforceMutualAges: true,
+    });
+    expect(result).toEqual({ ids: ["candidate-120"], exact: true });
   });
 
   test("humanVector computes real latLonToHex homeH3 and derives transitMode from CitySpec primaryMode", () => {
@@ -168,20 +199,20 @@ describe("Pass 2 engine fixes", () => {
     expect(chiVec.horizontal.geoAndTime.transitMode).toBe("transit");
   });
 
-  test("slop/extract derives 5-market prompt from CITY_IDS and guards selfAge LLM skip without missing minor disclosures", async () => {
-    const prompt = slopReaderPrompt("open to chicago and miami", { missing: ["distance"] });
+  test("love/extract derives 5-market prompt from CITY_IDS and guards selfAge LLM skip without missing minor disclosures", async () => {
+    const prompt = loveReaderPrompt("open to chicago and miami", { missing: ["distance"] });
     const sys = prompt[0]!.content;
     expect(sys).toContain(`from ${CITY_IDS.join("/")}`);
     expect(sys).toContain("chicago");
     expect(sys).toContain("miami");
 
-    const validated = validateSlopReading(
+    const validated = validateLoveReading(
       { distance: { value: { mode: "multi", markets: ["chicago", "miami"] }, quote: "chicago and miami" } },
       "open to chicago and miami",
     );
     expect(validated.distance?.value).toEqual({ mode: "multi", markets: ["chicago", "miami"] });
 
-    const complete = extractSlopProfile([
+    const complete = extractLoveProfile([
       "I'm a 28 year old woman looking for men 25-35 within 5 mi of 11211",
       "Looking for something long term, no smokers, love climbing, down for coffee on a first date",
     ]);
@@ -193,38 +224,38 @@ describe("Pass 2 engine fixes", () => {
     expect(complete.goal?.value).toBe("long_term");
 
     let readerCalls = 0;
-    const countingReader: SlopReader = async () => {
+    const countingReader: LoveReader = async () => {
       readerCalls++;
       return undefined;
     };
 
-    await extractSlopProfileLLM(["sounds great"], complete, {
+    await extractLoveProfileLLM(["sounds great"], complete, {
       llm: { enabled: true, reader: countingReader },
     });
     expect(readerCalls).toBe(0);
 
     const lowAgeConf = structuredClone(complete);
     lowAgeConf.age = { ...complete.age!, confidence: LLM_FILL_BELOW - 0.1 };
-    await extractSlopProfileLLM(["sounds great"], lowAgeConf, {
+    await extractLoveProfileLLM(["sounds great"], lowAgeConf, {
       llm: { enabled: true, reader: countingReader },
     });
     expect(readerCalls).toBe(1);
 
     let minorCalls = 0;
-    const minorReader: SlopReader = async (text, ctx) => {
+    const minorReader: LoveReader = async (text, ctx) => {
       minorCalls++;
       expect(ctx.missing).toEqual(["selfAge"]);
       return { selfAge: { value: 17, quote: text } };
     };
 
-    const turned17 = await extractSlopProfileLLM(["actually I just turned 17"], complete, {
+    const turned17 = await extractLoveProfileLLM(["actually I just turned 17"], complete, {
       llm: { enabled: true, reader: minorReader },
     });
     expect(turned17.minor).toBe(true);
     expect(turned17.age?.value).toBe(17);
 
     const minorCallsBefore = minorCalls;
-    const bornLater = await extractSlopProfileLLM(["actually I was born in 2010"], complete, {
+    const bornLater = await extractLoveProfileLLM(["actually I was born in 2010"], complete, {
       llm: { enabled: true, reader: minorReader },
     });
     expect(minorCalls).toBe(minorCallsBefore + 1);
@@ -232,9 +263,9 @@ describe("Pass 2 engine fixes", () => {
     expect(bornLater.age?.value).toBe(17);
   });
 
-  test("slop/extract does not read a sought gender-word age as the member's own age", () => {
+  test("love/extract does not read a sought gender-word age as the member's own age", () => {
     // A gender word + age after a seeking phrase describes the match, not
-    // the member (spec/slopOnboarding.md: "Keep a match preference separate
+    // the member (spec/loveOnboarding.md: "Keep a match preference separate
     // from self-description"). The sought age must not set the member's own
     // age — and never flag them a minor.
     for (const text of [
@@ -244,25 +275,25 @@ describe("Pass 2 engine fixes", () => {
       "seeking a woman 29",
       "looking for a girl 25",
     ]) {
-      const p = extractSlopProfile([text]);
+      const p = extractLoveProfile([text]);
       expect(p.age, text).toBeUndefined();
       expect(p.minor, text).toBe(false);
     }
-    const sought17 = extractSlopProfile(["looking for woman 17"]);
+    const sought17 = extractLoveProfile(["looking for woman 17"]);
     expect(sought17.age).toBeUndefined();
     expect(sought17.minor).toBe(false);
 
     // The sought age must not steal the minimum from a stated self age.
-    const stated30 = extractSlopProfile(["i'm 30, looking for woman 29"]);
+    const stated30 = extractLoveProfile(["i'm 30, looking for woman 29"]);
     expect(stated30.age?.value).toBe(30);
 
     // Standalone self-descriptions keep working.
-    expect(extractSlopProfile(["woman, 29, looking for men"]).age?.value).toBe(29);
-    expect(extractSlopProfile(["i'm a woman, 29, looking for men"]).age?.value).toBe(29);
-    expect(extractSlopProfile(["i'm a woman, 29"]).age?.value).toBe(29);
-    expect(extractSlopProfile(["straight guy here, 34"]).age?.value).toBe(34);
-    expect(extractSlopProfile(["woman, 29"]).age?.value).toBe(29);
-    expect(extractSlopProfile(["m4w 31"]).age?.value).toBe(31);
+    expect(extractLoveProfile(["woman, 29, looking for men"]).age?.value).toBe(29);
+    expect(extractLoveProfile(["i'm a woman, 29, looking for men"]).age?.value).toBe(29);
+    expect(extractLoveProfile(["i'm a woman, 29"]).age?.value).toBe(29);
+    expect(extractLoveProfile(["straight guy here, 34"]).age?.value).toBe(34);
+    expect(extractLoveProfile(["woman, 29"]).age?.value).toBe(29);
+    expect(extractLoveProfile(["m4w 31"]).age?.value).toBe(31);
   });
 
   test("clef.ts passes AbortSignal.timeout and parallelizes features() while preserving deterministic photo order", async () => {

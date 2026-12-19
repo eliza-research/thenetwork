@@ -13,7 +13,7 @@ import { parseMemberTagCommand } from "../service/service.ts";
 
 const START_MS = Date.UTC(2026, 10, 20, 15, 0, 0);
 
-describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, warm peers, multi-slot Peon", () => {
+describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, warm peers, multi-slot Career", () => {
   test("parseMemberTagCommand handles natural swaps, removals, additions, CLI shortcuts, and rejects normal prose", () => {
     expect(parseMemberTagCommand("my tags")).toEqual({ kind: "list" });
     expect(parseMemberTagCommand("my tags 2")).toEqual({ kind: "list", page: 2 });
@@ -351,7 +351,7 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     const groups = groupWarmSharedExternalEventPeers(
       [
         {
-          appId: "friends",
+          appId: "friendship",
           memberId: "m1" as MemberId,
           memberAge: 26,
           recId: "evt-1",
@@ -363,7 +363,7 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
           createdAt: START_MS - HOUR,
         },
         {
-          appId: "friends",
+          appId: "friendship",
           memberId: "m2" as MemberId,
           memberAge: 29,
           recId: "evt-1",
@@ -376,7 +376,7 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
         },
         // Minor saving evt-1 and evt-minor must NEVER be included
         {
-          appId: "friends",
+          appId: "friendship",
           memberId: "m-teen-1" as MemberId,
           memberAge: 16,
           recId: "evt-1",
@@ -388,7 +388,7 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
           createdAt: START_MS - 10 * 60_000,
         },
         {
-          appId: "friends",
+          appId: "friendship",
           memberId: "m-teen-2" as MemberId,
           memberAge: 15,
           recId: "evt-minor",
@@ -400,7 +400,7 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
           createdAt: START_MS - 10 * 60_000,
         },
         {
-          appId: "friends",
+          appId: "friendship",
           memberId: "m-adult-solo" as MemberId,
           memberAge: 25,
           recId: "evt-minor",
@@ -412,7 +412,7 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
           createdAt: START_MS - 10 * 60_000,
         },
       ],
-      { appId: "friends", city: "nyc", now: START_MS },
+      { appId: "friendship", city: "nyc", now: START_MS },
     );
 
     expect(groups).toHaveLength(1);

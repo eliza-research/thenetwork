@@ -1,8 +1,9 @@
+import { parseCloudJson } from "@thenetwork/core/svc/cloud";
 import { createHash } from "node:crypto";
-import { readCapped } from "../../platform/src/body.ts";
-import { svcVerify } from "../../core/src/svc/svc-auth.ts";
+import { readCapped } from "@thenetwork/core/body";
+import { svcVerify } from "@thenetwork/core/svc/svc-auth";
 import { PROFILE_REVIEW_WITHDRAWAL_PATH, parseProfileReviewWithdrawalRequest, parseProfileReviewWithdrawalProof,
-  type ProfileReviewWithdrawalRequest, type ProfileReviewWithdrawalProof } from "../../core/src/svc/profile-review-withdrawal.ts";
+  type ProfileReviewWithdrawalRequest, type ProfileReviewWithdrawalProof } from "@thenetwork/core/svc/profile-review-withdrawal";
 import type { SuggestionOwner } from "./profile-suggestions.ts";
 
 export type SuggestionWithdrawalOwnerResolver = (request: ProfileReviewWithdrawalRequest, requestSha256: string) => Promise<ProfileReviewWithdrawalProof | null>;
@@ -31,7 +32,7 @@ export async function profileSuggestionWithdrawalEndpoint(req: Request, d: Profi
     const signature = await svcVerify(d.secret, { method: "POST", path: PROFILE_REVIEW_WITHDRAWAL_PATH,
       headers: req.headers, body, nowS: Math.floor(at / 1000) });
     if (!signature.ok) return json({ error: "unauthorized" }, 401);
-    const request = parseProfileReviewWithdrawalRequest(JSON.parse(body));
+    const request = parseProfileReviewWithdrawalRequest(parseCloudJson(body));
     if (!request || signature.id !== `learning-withdrawal:${request.requestNonce}`) return json({ error: "invalid_request" }, 400);
     const hash = createHash("sha256").update(body).digest("hex");
     const current = () => { const now = d.now(); return d.valid() && Number.isSafeInteger(now) && now >= at; };
