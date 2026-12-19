@@ -11,6 +11,8 @@ const arg = (k: string, d?: string) => { const i = process.argv.indexOf(`--${k}`
 const seeds = simulationSeeds(arg("seeds", "1-8"));
 const perCity = Number(arg("per-city", "300")), weeks = Number(arg("weeks", "4"));
 const only = (arg("only", "random,greedy,oracle")!).split(",") as (keyof typeof BASELINES)[];
+const unknown = only.filter(name => !Object.hasOwn(BASELINES, name));
+if (unknown.length) throw new Error(`unknown baseline ${unknown.map(name => name || "<empty>").join(", ")}; known: ${Object.keys(BASELINES).join(", ")}`);
 
 const all: Record<string, LoveMetrics[]> = {};
 for (const name of only) {
