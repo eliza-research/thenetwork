@@ -215,6 +215,14 @@ function analyticsDimensions(appId: AppId, get: (key: string) => unknown): Analy
   return filter;
 }
 
+/** A window stated backwards names the same span: read its ends in order, never as an empty range. */
+function orderedWindow(filter: AnalyticsFilter): AnalyticsFilter {
+  if (filter.fromMs !== undefined && filter.toMs !== undefined && filter.fromMs > filter.toMs) {
+    [filter.fromMs, filter.toMs] = [filter.toMs, filter.fromMs];
+  }
+  return filter;
+}
+
 export function parseAnalyticsFilter(url: URL, appId: AppId): AnalyticsFilter {
   const sp = url.searchParams;
   const filter = analyticsDimensions(appId, key => sp.get(key));
@@ -222,7 +230,7 @@ export function parseAnalyticsFilter(url: URL, appId: AppId): AnalyticsFilter {
   if (Number.isFinite(fromMs) && fromMs > 0) filter.fromMs = fromMs;
   const toMs = Number(sp.get("toMs"));
   if (Number.isFinite(toMs) && toMs > 0) filter.toMs = toMs;
-  return filter;
+  return orderedWindow(filter);
 }
 
 export function normalizeSliceQuery(raw: Record<string, unknown>, appId: AppId): { ok: true; query: SliceQuery } | { ok: false; error: string } {
@@ -245,6 +253,7 @@ export function normalizeSliceQuery(raw: Record<string, unknown>, appId: AppId):
   const filter = analyticsDimensions(appId, key => rawFilter[key]);
   if (typeof rawFilter.fromMs === "number" && Number.isFinite(rawFilter.fromMs)) filter.fromMs = rawFilter.fromMs;
   if (typeof rawFilter.toMs === "number" && Number.isFinite(rawFilter.toMs)) filter.toMs = rawFilter.toMs;
+  orderedWindow(filter);
   return {
     ok: true,
     query: {
