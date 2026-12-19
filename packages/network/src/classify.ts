@@ -1536,6 +1536,107 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Portuguese counterpart feedback, read from one table: every cue is rewritten
+// to the canonical English shape the readers below already read, so "foi
+// otimo", "nao rolou quimica", "quero encontrar ela de novo" and "nao quero
+// ver ele de novo" land in the same positive / negative / again / decline
+// states as their English forms. Accents are optional. Guards run first:
+// gratitude ("obrigado de novo" is thanks, not a repeat), a negated negative
+// ("nao foi constrangedor"), praise or dislike of the food or the venue
+// rather than the person, a venue return ("quero voltar la de novo") and a
+// hedge ("nao sei se quero de novo") stay unread, matching the English
+// readers. A body with no Portuguese marker is left untouched.
+const PT_FEEDBACK_MARKER = /\b(?:foi|era|ele|ela|gostei|adorei|amei|quimica|clicamos|clicou|conversar|conversa|conhecer|encontro|encontrar|novamente|obrigad[oa]|constrangedor|desconfortavel|chato|chata|entediante|esquisit[oa]|estranh[oa]|diverti|divertido|risadas|vibe|energia|comum|tipo|repetir|quero|queria|adoraria|topo|nao|muito|demais|legal|otim[oa]|maravilhoso|incrivel|encantador|encantadora|adoravel|tranquil[oa]|gente boa|correu|aproveitei|delicia|horrivel|terrivel|pessimo|gross[oa]|mediano|nov[oa]|vez|rolou|bateu|senti|achei|pra mim|para mim)\b/;
+const PT_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "obrigado de novo" reads as "thanks again",
+  // which the again reader already strips before looking for a yes.
+  [/\bobrigad[oa](?:\s+muito)?\b/g, "thanks"],
+  // A hedge about repeating is not a yes to repeating.
+  [/\bnao sei se (?:quero|topo|vou)\b/g, "not sure if i want"],
+  // Negated negatives stay negated in the shape the negation reader reads.
+  [/\bnao foi (?:nada )?(?:constrangedor|desconfortavel|estranho|esquisito)\b/g, "it was not awkward"],
+  [/\bnao foi (?:nada )?(?:chato|entediante)\b/g, "it was not boring"],
+  [/\bnao foi (?:nada )?(?:horrivel|terrivel|pessimo)\b/g, "it was not terrible"],
+  [/\bnao foi ruim\b/g, "it was not bad"],
+  [/\b(?:ele|ela) nao foi (?:gross[oa]|rude|mal educad[oa]|estranh[oa]|esquisit[oa])\b/g, "they were not rude"],
+  [/\bnao achei (?:ele|ela)?\s*(?:estranh[oa]|esquisit[oa]|chat[oa]|gross[oa])\b/g, "not creepy"],
+  // Food and venue praise or dislike is not counterpart sentiment.
+  [/\b(?:gostei|adorei|amei)(?:\s+muito)?\s+(?:da|do|a|o|desse|deste|dessa|desta)\s+(?:comida|lugar|bar|restaurante|cafe|parque|praca|cafeteria|cervejaria|local)\b/g, "liked the food"],
+  [/\bnao gostei\s+(?:da|do)\s+(?:comida|lugar|bar|restaurante|cafe|parque|local)\b/g, "did not like the food"],
+  [/\b(?:a\s+)?comida\s+(?:estava|era|foi)\s+(?:otima|maravilhosa|boa|uma delicia|horrivel|terrivel|ruim)\b/g, "the food was fine"],
+  [/\b(?:o\s+|a\s+|esse\s+|este\s+)?(?:lugar|bar|restaurante|cafe|parque|praca|local)\s+(?:estava|era|foi)\s+(?:otim[oa]|maravilhos[oa]|legal|bom|boa|lindo|horrivel|terrivel|suj[oa])\b/g, "the place was fine"],
+  [/\bfoi\s+(?:legal|otimo|bom)\s+(?:o|a|esse|este)\s+(?:lugar|bar|restaurante|cafe|parque|local)\b/g, "the place was fine"],
+  [/\bpreco\s+foi\s+bom\b/g, "the price was fine"],
+  [/\bfoi bom saber\b/g, "good to know"],
+  // Returning to a venue is not meeting the person again.
+  [/\b(?:quero|vou|adoraria)\s+voltar\b[^.!?]*?\b(?:de novo|novamente|outra vez)\b/g, "want to go back"],
+  // Declining to meet again, named or not, before any repeat cue is read.
+  [/\bnao\s+(?:quero|pretendo|penso em|vou)\s+(?:me\s+)?(?:encontrar|ver|sair)(?:\s+com)?(?:\s+(?:o|a)\s+\w+|\s+(?:ele|ela|eles|elas|\w+))?\s+(?:de novo|novamente|outra vez)\b/g, "don't want to meet them again"],
+  [/\bnao\s+(?:tenho interesse|tenho vontade)\s+em\s+(?:encontrar|ver|sair)(?:\s+com)?(?:\s+(?:o|a)\s+\w+|\s+(?:ele|ela|\w+))?\s+(?:de novo|novamente|outra vez)\b/g, "no interest in meeting again"],
+  [/\bsem interesse\s+em\s+(?:encontrar|ver|sair)(?:\s+com)?(?:\s+(?:o|a)\s+\w+|\s+(?:ele|ela|\w+))?\s+(?:de novo|novamente|outra vez)\b/g, "no interest in meeting again"],
+  [/\bprefiro nao\s+(?:me\s+)?(?:encontrar|ver|sair)(?:\s+com)?(?:\s+(?:o|a)\s+\w+|\s+(?:ele|ela|\w+))?\s+(?:de novo|novamente|outra vez)\b/g, "don't want to meet them again"],
+  [/\bnunca mais\s+(?:quero\s+)?(?:encontrar|ver|sair)(?:\s+com)?(?:\s+(?:o|a)\s+\w+|\s+(?:ele|ela|\w+))?\b/g, "don't want to meet them again"],
+  [/\bnao\s+quero\s+repetir(?:\s+o encontro)?\b/g, "don't want to meet them again"],
+  [/\bnao\s+quero\s+(?:de novo|novamente|outra vez)\b/g, "don't want to meet them again"],
+  [/\b(?:nao quero|dispenso)\s+(?:um\s+)?(?:novo encontro|outro encontro)\b/g, "don't want to meet them again"],
+  // Negative: no chemistry, no click, nothing in common, not my type.
+  [/\bnao\s+(?:rolou|teve|houve|senti)\s+(?:quimica|vibe|conexao)\b/g, "no chemistry"],
+  [/\bsem quimica(?:\s+nenhuma)?\b|\bquimica zero\b|\bzero quimica\b/g, "no chemistry"],
+  [/\bnao\s+clicamos\b|\ba gente nao clicou\b|\bnao\s+bateu a vibe\b|\bnao\s+conectamos\b/g, "didn't click"],
+  [/\bnao\s+(?:tivemos|temos|tinha|tem)\s+nada em comum\b|\bnada em comum\b/g, "nothing in common"],
+  [/\b(?:pouco|quase nada) em comum\b/g, "not much in common"],
+  [/\bnao\s+e\s+(?:bem\s+)?meu tipo\b|\bnao\s+faz meu tipo\b/g, "not my type"],
+  [/\bnao\s+e\s+(?:pra|para) mim\b/g, "not for me"],
+  [/\bnao\s+gostei\s+(?:dele|dela|da conversa|do encontro|de conversar)\b/g, "didn't enjoy"],
+  [/\bnao\s+me diverti\b|\bnao\s+aproveitei\b/g, "didn't enjoy"],
+  [/\bnao foi\s+(?:nada\s+)?(?:bom|legal|otimo|divertido|agradavel|maravilhoso|incrivel)\b/g, "was not great"],
+  // Negative: awkward, uncomfortable, rude, boring, creepy, meh.
+  [/\bfoi\s+(?:muito\s+|bem\s+|meio\s+|super\s+)?(?:constrangedor|desconfortavel)\b/g, "it was awkward"],
+  [/\bme senti\s+(?:desconfortavel|incomodad[oa]|constrangid[oa])\b/g, "uncomfortable"],
+  [/\bclima\s+(?:constrangedor|desconfortavel)\b/g, "awkward"],
+  [/\b(?:ele|ela)\s+(?:foi|era)\s+(?:gross[oa]|rude|mal educad[oa])(?:\s+comigo)?\b/g, "rude"],
+  [/\bfoi\s+(?:muito\s+|bem\s+)?(?:horrivel|terrivel|pessimo)\b/g, "it was terrible"],
+  [/\bfoi\s+(?:muito\s+|bem\s+|meio\s+)?(?:chato|entediante)\b/g, "it was boring"],
+  [/\bconversa\s+(?:foi\s+)?(?:chata|entediante)\b/g, "boring"],
+  [/\b(?:ele|ela)\s+e\s+(?:muito\s+)?(?:chat[oa])\b/g, "boring"],
+  [/\b(?:ele|ela)\s+e\s+(?:muito\s+)?(?:estranh[oa]|esquisit[oa])\b/g, "creepy"],
+  [/\bachei\s+(?:ele|ela)\s+(?:estranh[oa]|esquisit[oa])\b/g, "creepy"],
+  [/\bachei\s+(?:ele|ela)\s+chat[oa]\b/g, "boring"],
+  [/\bfoi\s+meio\s+(?:estranho|esquisito)\b/g, "felt off"],
+  [/\b(?:vibe|energia)\s+(?:estranha|esquisita|ruim)\b/g, "weird vibes"],
+  [/\bfoi mais ou menos\b|\bfoi so ok\b|\bfoi\s+(?:bem\s+)?mediano\b/g, "was mid"],
+  // Positive: chemistry, a click, easy talk, fun, praise of the person.
+  [/\brolou quimica\b|\bteve quimica(?:\s+entre a gente)?\b|\bbateu a vibe\b|\ba gente clicou\b|\bclicamos\b/g, "we clicked"],
+  [/\b(?:super\s+|muito\s+)?facil de conversar\b|\bfacil conversar\b/g, "easy to talk"],
+  [/\bme diverti(?:\s+muito)?\b/g, "had fun"],
+  [/\bdemos boas risadas\b|\brimos muito\b/g, "had a blast"],
+  [/\bcorreu\s+(?:muito\s+)?bem\b/g, "went well"],
+  [/\benergia boa\b|\bvibe boa\b|\bboas vibes\b/g, "good vibes"],
+  [/\baproveitei muito\b/g, "really enjoyed"],
+  [/\b(?:adorei|amei)\s+(?:conversar|conhecer|conhece-l[oa]|ele|ela)\b/g, "loved"],
+  [/\bgostei\s+(?:muito\s+)?(?:dele|dela|de conversar|da conversa)\b/g, "really enjoyed"],
+  [/\bconversa\s+(?:foi\s+)?(?:muito\s+)?(?:otima|boa|legal|agradavel)\b/g, "great conversation"],
+  [/\bfoi\s+(?:muito\s+|super\s+)?(?:otimo|maravilhoso|incrivel|perfeito|excelente)\b/g, "it was great"],
+  [/\bfoi\s+(?:muito\s+|super\s+)?(?:bom|legal|divertido|agradavel)\b/g, "it was fun"],
+  [/\bfoi uma delicia\b/g, "it was great"],
+  [/\b(?:ele|ela)\s+e\s+(?:muito\s+|super\s+)?(?:otim[oa]|encantador|encantadora|adoravel|legal|divertid[oa])\b/g, "they are great"],
+  [/\b(?:ele|ela)\s+e\s+gente boa\b/g, "they are nice"],
+  [/\bsuper tranquilo\b|\bsuper tranquila\b/g, "super chill"],
+  [/\bmuito legal\b|\bsuper legal\b|\blegal demais\b/g, "great"],
+  // Meeting again: a repeat, another meeting, or a plain "de novo".
+  [/\b(?:quero|adoraria|gostaria de|topo|vamos)\s+(?:repetir)(?:\s+o encontro)?\b/g, "want to meet again"],
+  [/\b(?:quero|adoraria|topo|vamos marcar)\s+(?:um\s+)?outro encontro\b/g, "want to meet again"],
+  [/\bde novo\b|\bnovamente\b|\boutra vez\b/g, "again"],
+  [/\bsim\b/g, "yes"],
+];
+function portugueseFeedbackText(t: string): string {
+  const folded = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (!PT_FEEDBACK_MARKER.test(folded)) return t;
+  let out = folded;
+  for (const [rx, repl] of PT_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1652,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = portugueseFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1705,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = portugueseFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
