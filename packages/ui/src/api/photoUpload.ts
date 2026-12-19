@@ -34,7 +34,7 @@ export function batchOf(files: readonly File[]): PhotoBatch {
     count: files.length,
     largestBytes: files.reduce((largest, file) => Math.max(largest, file.size), 0),
     totalBytes: files.reduce((total, file) => total + file.size, 0),
-    typesOk: files.every((file) => allowedTypes.includes(file.type)),
+    typesOk: files.every((file) => allowedTypes.includes(file.type.split(";", 1)[0]!.trim().toLowerCase())),
   };
 }
 
