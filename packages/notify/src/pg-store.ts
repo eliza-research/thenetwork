@@ -144,7 +144,7 @@ export class PgNotifyStore implements NotifyStore {
         order by id for update`;
       if (!digestItemSetCanBeRecorded(d.itemIds.length, pending.length)) return false;
       const [counted] = await tx`select count(*)::int as n from notify.deliveries
-        where person_id = ${d.personId} and counts_toward_cap and sent_at >= ${new Date(d.sentAt - WEEK_MS + 1)}`;
+        where person_id = ${d.personId} and counts_toward_cap and sent_at >= ${new Date(d.sentAt - WEEK_MS + 1)} and sent_at <= ${sentAt}`;
       if (!digestWithinWeeklyCap(d.countsTowardCap, Number(counted?.n ?? 0), weeklyCap)) return false;
     }
     const ins = await tx`

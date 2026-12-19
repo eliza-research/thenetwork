@@ -176,7 +176,7 @@ export class Notifier {
     if (firstDue > now) { holds.push({ personId, reason: "not_due", until: firstDue }); return; }
     if (this.cfg.isQuiet(now, r.timeZone, quietWindowOf(r))) { holds.push({ personId, reason: "quiet_hours" }); return; }
 
-    const recent = await this.store.capSendsSince(personId, now - WEEK_MS + 1);
+    const recent = (await this.store.capSendsSince(personId, now - WEEK_MS + 1)).filter(sentAt => sentAt <= now);
     const requested = items.filter(i => i.urgency === "requested");
     const budget = weeklyDigest(recent.length, this.cfg.weeklyCap, items.length, requested.length);
     if (budget === "HoldDigest") {
