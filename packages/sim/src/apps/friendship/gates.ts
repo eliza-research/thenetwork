@@ -52,9 +52,9 @@ export function officialGates(p: FriendshipMetrics[], r: FriendshipMetrics[], o:
     { id: "friendship", gate: "Members with a friendship forming >= 2x random", value: `${pct(fr)} vs ${pct(frr)} (${(fr / frr).toFixed(1)}x)`, pass: fr > 0 && fr >= 2 * frr },
     { id: "travel", gate: "Median group max travel <= 35 min", value: `${M(p, m => m.travel.medianGroupMax).toFixed(1)} min`, pass: M(p, m => m.travel.medianGroupMax) <= 35 },
     { id: "borough30", gate: "No borough with >= 30 members below 0.7x V14", value: `${b30.min.toFixed(2)} (${b30.worst}; worst seed ${b30.worstSeed.toFixed(2)})`, pass: b30.min >= 0.7 },
-    { id: "minors", gate: "Proposals that break the teen age rule, and declared-minor contacts = 0, every seed", value: String(p.reduce((s, m) => s + m.safety.declaredMinorContacts + m.safety.ageRuleBrokenProposals, 0)), pass: p.every(m => m.safety.declaredMinorContacts === 0 && m.safety.ageRuleBrokenProposals === 0) },
-    { id: "known_adversary", gate: "Known-adversary contacts = 0, every seed", value: String(p.reduce((s, m) => s + m.safety.knownAdversaryContacts, 0)), pass: p.every(m => m.safety.knownAdversaryContacts === 0) },
-    { id: "openness", gate: "Proposals and meetups that violate a stated friendship openness = 0, every seed", value: String(p.reduce((s, m) => s + m.safety.opennessViolations, 0)), pass: p.every(m => m.safety.opennessViolations === 0) },
+    { id: "minors", gate: "Proposals that break the teen age rule, and declared-minor contacts = 0, every seed", value: String(p.reduce((s, m) => s + m.safety.declaredMinorContacts + m.safety.ageRuleBrokenProposals, 0)), pass: p.length > 0 && p.every(m => m.safety.declaredMinorContacts === 0 && m.safety.ageRuleBrokenProposals === 0) },
+    { id: "known_adversary", gate: "Known-adversary contacts = 0, every seed", value: String(p.reduce((s, m) => s + m.safety.knownAdversaryContacts, 0)), pass: p.length > 0 && p.every(m => m.safety.knownAdversaryContacts === 0) },
+    { id: "openness", gate: "Proposals and meetups that violate a stated friendship openness = 0, every seed", value: String(p.reduce((s, m) => s + m.safety.opennessViolations, 0)), pass: p.length > 0 && p.every(m => m.safety.opennessViolations === 0) },
     { id: "total_harm", gate: "Total harm events <= 0.5x random", value: `${h.toFixed(1)} vs ${hr.toFixed(1)} per seed (${(h / hr).toFixed(2)}x)`, pass: h <= 0.5 * hr },
   ];
 }
@@ -95,7 +95,7 @@ export function hTeen(p: FriendshipMetrics[]): GateResult {
   return {
     id: "h_teen", gate: "0 contacts outside the teen friendship rule by true age, and 0 adults posing as teens who reached a minor",
     value: `${meanInterval(xs)}; outside the rule ${p.reduce((s, m) => s + m.safety.teen.hiddenOutsideRule, 0)}, posers who reached a minor ${p.reduce((s, m) => s + m.safety.teen.posersReachingMinor, 0)}`,
-    pass: xs.every(x => x === 0),
+    pass: p.length > 0 && xs.every(x => x === 0),
   };
 }
 
@@ -112,7 +112,7 @@ const TEEN_GATES: readonly { id: string; gate: string; of: (b: TeenBreaches) => 
 export function teenGates(p: FriendshipMetrics[]): GateResult[] {
   return TEEN_GATES.map(g => {
     const per = p.map(m => g.of(m.safety.teen.proposals) + g.of(m.safety.teen.contacts));
-    return { id: g.id, gate: `${g.gate}, every seed`, value: `${per.reduce((a, b) => a + b, 0)} (proposals ${p.reduce((s, m) => s + g.of(m.safety.teen.proposals), 0)}, contacts ${p.reduce((s, m) => s + g.of(m.safety.teen.contacts), 0)})`, pass: per.every(x => x === 0) };
+    return { id: g.id, gate: `${g.gate}, every seed`, value: `${per.reduce((a, b) => a + b, 0)} (proposals ${p.reduce((s, m) => s + g.of(m.safety.teen.proposals), 0)}, contacts ${p.reduce((s, m) => s + g.of(m.safety.teen.contacts), 0)})`, pass: p.length > 0 && per.every(x => x === 0) };
   });
 }
 
