@@ -44,8 +44,12 @@ export async function readForm(req: Request, options?: { repeatableField: string
   return form;
 }
 
-/** A JSON object body of at most 16 KiB, or undefined. */
+/** A JSON object body of at most 16 KiB, or undefined. RFC 7591 3.1: the registration
+ * request carries application/json; a JSON object under a simple-request media type
+ * (text/plain, form) is not one, exactly as readForm requires its own media type. */
 export async function readJson(req: Request): Promise<Record<string, unknown> | undefined> {
+  const mediaType = (req.headers.get("content-type") ?? "").split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  if (mediaType !== "application/json") return undefined;
   const text = await readCappedText(req, 16_384);
   if (text === "too_large") return undefined;
   try {
