@@ -398,7 +398,8 @@ export function exchangeGenerator(ctx: GenCtx): Candidate[] {
   const profiles = w.match.profiles.filter(p => p.lane === "Exchange");
   if (profiles.length === 0) return [];
   const out: Candidate[] = [];
-  const paired = new Set<string>();
+  const paired = new Map<string, { value: number; index: number }>();
+  const pairedGeneric = new Set<string>();
   for (const profile of profiles) {
     if (profile.side !== "Offering") continue;
     if (isExchangeEntityId(profile.id)) {
@@ -409,8 +410,9 @@ export function exchangeGenerator(ctx: GenCtx): Candidate[] {
         const itemB = exchangeItemForEntity(w, partner.id);
         if (!itemB) continue;
         const k = `${pairKey(profile.memberId, partner.memberId)}|${itemA.category}`;
-        if (paired.has(k)) continue;
-        paired.add(k);
+        const packValue = exchangePackValue(w, profile, partner);
+        const seen = paired.get(k);
+        if (seen !== undefined && packValue <= seen.value) continue;
         const isSwap = itemA.mode === "swap" && itemB.mode === "swap";
         const roles: Record<MemberId, Role> = isSwap
           ? { [profile.memberId]: "peer", [partner.memberId]: "peer" }
@@ -418,7 +420,7 @@ export function exchangeGenerator(ctx: GenCtx): Candidate[] {
         const objective = isSwap
           ? `Local swap: ${itemA.title} ↔ ${itemB.title}`
           : `Local exchange: ${itemA.title}`;
-        out.push(pairCandidate(w, profile, partner, value, {
+        const candidate = pairCandidate(w, profile, partner, value, {
           kind: "help",
           generator: "local_exchange",
           category: "help",
@@ -431,7 +433,14 @@ export function exchangeGenerator(ctx: GenCtx): Candidate[] {
           evidence: { [profile.memberId]: [], [partner.memberId]: [] },
           riskText: `${itemA.title} ${itemA.summary} ${itemB.title} ${itemB.summary}`,
           confidenceHint: 0.85,
-        }));
+        });
+        if (seen !== undefined) {
+          out[seen.index] = candidate;
+          paired.set(k, { value: packValue, index: seen.index });
+        } else {
+          paired.set(k, { value: packValue, index: out.length });
+          out.push(candidate);
+        }
       }
       continue;
     }
@@ -442,8 +451,8 @@ export function exchangeGenerator(ctx: GenCtx): Candidate[] {
       const miB = w.get(partner.memberId);
       if (!miB || isMinor(w, partner.memberId) || !exchangeAgeAllowed(miB.m.age)) continue;
       const k = `${pairKey(profile.memberId, partner.memberId)}|generic`;
-      if (paired.has(k)) continue;
-      paired.add(k);
+      if (pairedGeneric.has(k)) continue;
+      pairedGeneric.add(k);
       out.push(pairCandidate(w, profile, partner, value, {
         kind: "help",
         generator: "local_exchange",
