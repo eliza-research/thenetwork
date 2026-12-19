@@ -2,11 +2,14 @@ import { describe, expect, test } from "vitest";
 import { validateExternalUrl, type Clock, type SanitizedExternalQuery } from "@thenetwork/core";
 import {
   CompositeExternalRecProvider,
+  EventbriteEventsProvider,
   createCareerExternalProviders,
   GithubPublicTalentProvider,
   HnSeekingWorkProvider,
   isSinglesEventCandidate,
   LocalExchangeDeepLinkProvider,
+  LumaEventsProvider,
+  MeetupEventsProvider,
   RentAHumanBountiesProvider,
   SinglesCuratedEventsProvider,
   UpworkGigProvider,
@@ -116,6 +119,61 @@ describe("SinglesCuratedEventsProvider strict singles filter", () => {
       makeCtx(),
     );
     expect(minorRes.candidates).toEqual([]);
+  });
+
+  test("direct event providers cannot bypass the curated singles filter on love queries", async () => {
+    const fetchMock: typeof fetch = async () =>
+      new Response(JSON.stringify({
+        entries: [
+          {
+            event: {
+              api_id: "demo-day",
+              name: "AI Founders Demo Day",
+              description: "Demo your LLM apps in SoHo",
+              url: "ai-demo-day",
+              start_at: "2026-12-12T23:00:00.000Z",
+            },
+          },
+          {
+            event: {
+              api_id: "singles-mixer",
+              name: "Williamsburg Singles Mixer",
+              description: "Curated singles night for 20s and 30s",
+              url: "wburg-singles",
+              start_at: "2026-12-13T00:00:00.000Z",
+            },
+          },
+        ],
+      }), { status: 200, headers: { "content-type": "application/json" } });
+
+    for (const direct of [
+      new MeetupEventsProvider(),
+      new LumaEventsProvider(),
+      new EventbriteEventsProvider(),
+    ]) {
+      expect(direct.supportedDomains).toEqual(["friendship"]);
+      expect(direct.supportedKinds).toEqual(["ExtPublicEvent"]);
+    }
+
+    const luma = new LumaEventsProvider();
+    const composite = new CompositeExternalRecProvider({
+      clock: fixedClock,
+      providers: [luma, new SinglesCuratedEventsProvider({ backingProviders: [luma] })],
+      env: { PLATFORM_ENV: "dev", LUMA_API_KEY: "test-key" },
+      fetchImpl: fetchMock,
+      allowLiveNetwork: true,
+    });
+
+    const res = await composite.query({
+      appId: "love",
+      memberAge: 30,
+      city: "nyc",
+      domain: "love",
+      kind: "ExtLoveSingles",
+      candidateTags: [],
+      limit: 5,
+    });
+    expect(res.items.map(i => i.title)).toEqual(["Williamsburg Singles Mixer"]);
   });
 });
 

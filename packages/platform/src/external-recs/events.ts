@@ -208,8 +208,8 @@ const MEETUP_SEARCH_QUERY = `query SearchPublicEvents($query: String!, $lat: Flo
 
 export class MeetupEventsProvider implements ExternalRecProvider {
   readonly id = "meetup" as const;
-  readonly supportedDomains = ["friendship", "love"] as const;
-  readonly supportedKinds = ["ExtPublicEvent", "ExtLoveSingles"] as const;
+  readonly supportedDomains = ["friendship"] as const;
+  readonly supportedKinds = ["ExtPublicEvent"] as const;
   readonly allowsMinors = false;
   readonly pacing = {
     complianceMode: "official_api_opt_in" as const,
@@ -395,8 +395,8 @@ export function parseLumaPublicCityHtml(
  */
 export class LumaEventsProvider implements ExternalRecProvider {
   readonly id = "luma" as const;
-  readonly supportedDomains = ["friendship", "love"] as const;
-  readonly supportedKinds = ["ExtPublicEvent", "ExtLoveSingles"] as const;
+  readonly supportedDomains = ["friendship"] as const;
+  readonly supportedKinds = ["ExtPublicEvent"] as const;
   readonly allowsMinors = false;
   readonly pacing = {
     complianceMode: "official_api_opt_in" as const,
@@ -666,8 +666,8 @@ export function parseEventbriteCityJsonLd(
  */
 export class EventbriteEventsProvider implements ExternalRecProvider {
   readonly id = "eventbrite" as const;
-  readonly supportedDomains = ["friendship", "love"] as const;
-  readonly supportedKinds = ["ExtPublicEvent", "ExtLoveSingles"] as const;
+  readonly supportedDomains = ["friendship"] as const;
+  readonly supportedKinds = ["ExtPublicEvent"] as const;
   readonly allowsMinors = false;
   readonly pacing = {
     complianceMode: "official_api_opt_in" as const,
