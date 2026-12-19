@@ -90,7 +90,7 @@ export function HeldItemCard({
         <StatusMark tone="warn" label={kind} showLabel />
         {who}
         <span className="text-muted-foreground">
-          {reasons || "no reason given"}
+          {reasons.trim() ? reasons : "no reason given"}
           {at ? ` · ${at}` : ""}
         </span>
       </div>
