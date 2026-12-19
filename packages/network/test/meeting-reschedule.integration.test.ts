@@ -661,3 +661,22 @@ test("explicit reschedule requests accept a single trailing period or exclamatio
   expect(parseRescheduleCommand(`${request}..`)?.kind).not.toBe("request");
   expect(parseRescheduleCommand(`${request} please`)?.kind).not.toBe("request");
 });
+
+test.each(["no", "yes"] as const)("a bare %s signed before a reschedule offer expires, handled after expiry, never cancels the booking", async answer => {
+  const { w, booking } = await bookedFixture();
+  await w.say("a", request);
+  await w.run(HOUR);
+  const draft = booking().reschedule!;
+  expect(draft.offered).toContain("b");
+  // The answer is signed one second before expiry but only handled after it:
+  // expiry leaves the original booking in place (spec/meetingReschedule.md),
+  // so the bare answer must not fall through to the booked-seat drop.
+  w.clock.set(draft.expiresAt + 1000);
+  await w.net.tick(w.clock.now());
+  expect(booking().reschedule).toBeUndefined();
+  const signedAt = draft.expiresAt - 1000;
+  await w.net.onInbound({ id: "late-handled-vote", memberId: "b", body: answer, ts: signedAt, signedReceivedAt: signedAt, channel: "sms" });
+  expect(booking()).toMatchObject({ stage: "scheduled", meetingAt: originalAt });
+  expect(booking().status).toContainEqual(["b", "yes"]);
+  expect(w.log("meeting_rescheduled")).toEqual([]);
+});

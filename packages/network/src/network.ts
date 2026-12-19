@@ -1147,6 +1147,8 @@ interface Opp {
   /** Changes only on a committed time change. Existing bookings start at revision zero. */
   scheduleRevision?: number;
   reschedule?: RescheduleDraft;
+  /** The last offer that expired unanswered: a bare answer signed before expiry still answers it, never the booking. */
+  rescheduleExpired?: RescheduleDraft;
   fixedVenue?: Venue;
   venueId?: string; venue?: string; venueArea?: string; backupVenueId?: string; backupPivoted?: boolean; venueSuggestion?: TopOneSuggestionState; meetingAt?: number; followupAt?: number; feedbackSent?: boolean; recorded?: boolean;
   /** True after one counter-proposal round has been relayed to the partner (prevents ping-pong loops). */
@@ -2126,7 +2128,12 @@ export class ConsentNetwork implements NetworkUnderTest {
         opportunityLifecycle(o), o.participants.includes(m.id), o.status.get(m.id) === "yes", true, o.meetingAt, now))
       : [];
     const openRescheduleOffers = this.memberReply && !msg.reaction
-      ? [...this.opps.values()].filter(o => o.reschedule?.offered.includes(m.id) && !o.reschedule.accepted.includes(m.id) && this.currentReschedule(o, o.reschedule, now))
+      ? [...this.opps.values()].filter(o => {
+          const draft = o.reschedule?.offered.includes(m.id) && !o.reschedule.accepted.includes(m.id)
+            && this.currentReschedule(o, o.reschedule, now) ? o.reschedule
+            : this.timelyRescheduleDraft(o, m.id, msg.signedReceivedAt ?? msg.ts);
+          return draft !== undefined;
+        })
       : [];
     const strictReschedule = /^RESCHEDULE\b/i.test(body.trim());
     const bookedPrompt = aw?.kind === "booked" ? this.opps.get(aw.oppId!) : undefined;
@@ -2148,7 +2155,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     const crewAcceptedAt = this.ctx.initialInviteReceipt ? (crewReceipt?.kind === "accepted" ? crewReceipt.at : undefined) : aw?.at;
     const crewPromptCurrent = crewPrompt !== undefined && crewOfferReplyCurrent(this.memberReply && !msg.reaction, crewAcceptedAt !== undefined, crewPrompt.at,
       aw?.at ?? -1, crewAcceptedAt ?? -1, msg.signedReceivedAt ?? msg.ts, now);
-    const openDraft = openRescheduleOffers.length === 1 ? openRescheduleOffers[0]!.reschedule! : undefined;
+    const openDraft = openRescheduleOffers.length === 1
+      ? (openRescheduleOffers[0]!.reschedule ?? openRescheduleOffers[0]!.rescheduleExpired) : undefined;
     const openOfferReceipt = openDraft ? this.ctx.initialInviteReceipt?.(rescheduleOfferKey(openDraft, m.id)) : undefined;
     const openOfferAcceptedAt = openDraft
       ? (this.ctx.initialInviteReceipt ? (openOfferReceipt?.kind === "accepted" ? openOfferReceipt.at : undefined) : openDraft.deliveredAt?.[m.id])
@@ -2704,6 +2712,17 @@ export class ConsentNetwork implements NetworkUnderTest {
     });
   }
 
+  /** An offer (live or just expired) that a bare answer signed at receivedAt was answering. */
+  private timelyRescheduleDraft(o: Opp, memberId: MemberId, receivedAt: number): RescheduleDraft | undefined {
+    const draft = o.reschedule ?? o.rescheduleExpired;
+    if (!draft || o.stage !== "scheduled" || o.meetingAt !== draft.originalAt
+      || (o.scheduleRevision ?? 0) !== draft.revision
+      || !sameRescheduleRoster(draft.roster, this.rescheduleRoster(o))
+      || !draft.offered.includes(memberId) || draft.accepted.includes(memberId)
+      || receivedAt >= draft.expiresAt) return undefined;
+    return draft;
+  }
+
   private currentReschedule(o: Opp, draft: RescheduleDraft, now: number): boolean {
     const roster = this.rescheduleRoster(o);
     return rescheduleDraftCurrent(o.stage === "scheduled", o.meetingAt === draft.originalAt, sameRescheduleRoster(draft.roster, roster),
@@ -2733,6 +2752,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         expiresAt, roster, offered: natural ? [m.id] : [], accepted: natural ? [m.id] : [],
       };
       o.reschedule = draft;
+      o.rescheduleExpired = undefined;
       const crossTz = this.isCrossTzOpp(o);
       const defaultTz = this.cityTz(), defaultTzLabel = timezoneLabel(this.networkCity());
       if (natural) {
@@ -2750,9 +2770,12 @@ export class ConsentNetwork implements NetworkUnderTest {
       }
       return;
     }
-    const matches = [...this.opps.values()].filter(item => item.reschedule?.offered.includes(m.id) && rescheduleMemberRef(item.reschedule, m.id) === command.ref);
+    const matches = [...this.opps.values()].filter(item => {
+      const candidate = item.reschedule ?? item.rescheduleExpired;
+      return candidate?.offered.includes(m.id) && rescheduleMemberRef(candidate, m.id) === command.ref;
+    });
     const o = matches.length === 1 ? matches[0] : undefined;
-    const draft = o?.reschedule;
+    const draft = o?.reschedule ?? o?.rescheduleExpired;
     if (!o || !draft) return reply(this.copy.rescheduleUnavailable);
     const current = this.currentReschedule(o, draft, now);
     const repeated = command.accepted && draft.accepted.includes(m.id);
@@ -2762,11 +2785,17 @@ export class ConsentNetwork implements NetworkUnderTest {
     const action = rescheduleVote(this.memberReply, current, delivered, repeated,
       command.accepted, draft.accepted.length + 1, draft.roster.length);
     if (action === "RejectVote") {
-      if (!current) o.reschedule = undefined;
+      if (!current) { o.reschedule = undefined; o.rescheduleExpired = undefined; }
+      // A decline signed before the offer expired, handled after it, still only closes the
+      // time change; the original booking stands (spec/meetingReschedule.md).
+      if (!current && !command.accepted && delivered && receivedAt < draft.expiresAt) {
+        return reply(this.copy.rescheduleDeclined);
+      }
       return reply(repeated && current ? this.copy.reschedulePending : this.copy.rescheduleUnavailable);
     }
     if (action === "KeepOriginal") {
       o.reschedule = undefined;
+      o.rescheduleExpired = undefined;
       return reply(this.copy.rescheduleDeclined);
     }
     draft.accepted.push(m.id);
@@ -3041,6 +3070,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (o.cofounderIntents && id in o.cofounderIntents) { const { [id]: _, ...rest } = o.cofounderIntents; o.cofounderIntents = rest; }
       if (o.reschedule && (o.reschedule.roster.includes(id) || o.reschedule.offered.includes(id)
         || o.reschedule.accepted.includes(id) || o.reschedule.deliveredAt?.[id] !== undefined)) o.reschedule = undefined;
+      if (o.rescheduleExpired && (o.rescheduleExpired.roster.includes(id) || o.rescheduleExpired.offered.includes(id)
+        || o.rescheduleExpired.accepted.includes(id) || o.rescheduleExpired.deliveredAt?.[id] !== undefined)) o.rescheduleExpired = undefined;
       if (o.roles) delete o.roles[id];
       if (o.anchor?.id.split(":").includes(id)) o.anchor = undefined;
       // Every per-member map and list too (network-consent-16): only declinedIds may keep the id.
@@ -7769,21 +7800,23 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (msg.reaction || !inboundMayCommand(msg.source ?? "thread")) return false;
     const now = this.now();
     const receivedAt = msg.signedReceivedAt ?? msg.ts;
-    const offers = [...this.opps.values()].filter(o => o.reschedule?.offered.includes(m.id) && !o.reschedule.accepted.includes(m.id)
-      && this.currentReschedule(o, o.reschedule, now));
+    const offers = [...this.opps.values()].filter(o => (o.reschedule?.offered.includes(m.id) && !o.reschedule.accepted.includes(m.id)
+      && this.currentReschedule(o, o.reschedule, now)) || this.timelyRescheduleDraft(o, m.id, receivedAt) !== undefined);
     if (!offers.length) return false;
+    const draftOf = (o: Opp) => o.reschedule ?? o.rescheduleExpired;
     const strict = parseRescheduleCommand(body, this.cityTz());
     if (strict?.kind === "vote") {
-      const match = offers.find(o => rescheduleMemberRef(o.reschedule!, m.id) === strict.ref);
-      if (!match?.reschedule) return false;
-      const receipt = this.ctx.initialInviteReceipt?.(rescheduleOfferKey(match.reschedule, m.id));
-      const acceptedAt = this.ctx.initialInviteReceipt ? (receipt?.kind === "accepted" ? receipt.at : undefined) : match.reschedule.deliveredAt?.[m.id];
+      const match = offers.find(o => draftOf(o) && rescheduleMemberRef(draftOf(o)!, m.id) === strict.ref);
+      const matchDraft = match ? draftOf(match) : undefined;
+      if (!matchDraft) return false;
+      const receipt = this.ctx.initialInviteReceipt?.(rescheduleOfferKey(matchDraft, m.id));
+      const acceptedAt = this.ctx.initialInviteReceipt ? (receipt?.kind === "accepted" ? receipt.at : undefined) : matchDraft.deliveredAt?.[m.id];
       return rescheduleAnswerAfterReceipt(acceptedAt !== undefined, acceptedAt ?? 0, receivedAt, now);
     }
     const aw = m.awaiting?.kind;
     if (aw === "probe" || aw === "feedback" || aw === "interview" || offers.length !== 1) return false;
     if (this.currentRescheduleOfferAcceptedAt(m, now, receivedAt) === undefined) return false;
-    return parseNaturalReschedule(body, { nowMs: now, tz: this.cityTz(), openRef: rescheduleMemberRef(offers[0]!.reschedule!, m.id) })?.kind === "vote";
+    return parseNaturalReschedule(body, { nowMs: now, tz: this.cityTz(), openRef: rescheduleMemberRef(draftOf(offers[0]!)!, m.id) })?.kind === "vote";
   }
 
   private venueChangeTurn(m: MemberState, msg: InboundMessage, body: string): boolean {
@@ -9567,9 +9600,10 @@ export class ConsentNetwork implements NetworkUnderTest {
   }
 
   private currentRescheduleOfferAcceptedAt(m: MemberState, now: number, receivedAt: number): number | undefined {
-    const offers = [...this.opps.values()].filter(o => o.reschedule?.offered.includes(m.id) && !o.reschedule.accepted.includes(m.id) && this.currentReschedule(o, o.reschedule, now));
+    const offers = [...this.opps.values()].filter(o => (o.reschedule?.offered.includes(m.id) && !o.reschedule.accepted.includes(m.id)
+      && this.currentReschedule(o, o.reschedule, now)) || this.timelyRescheduleDraft(o, m.id, receivedAt) !== undefined);
     if (offers.length !== 1) return undefined;
-    const draft = offers[0]!.reschedule!;
+    const draft = (offers[0]!.reschedule ?? offers[0]!.rescheduleExpired)!;
     const receipt = this.ctx.initialInviteReceipt?.(rescheduleOfferKey(draft, m.id));
     const acceptedAt = this.ctx.initialInviteReceipt ? (receipt?.kind === "accepted" ? receipt.at : undefined) : draft.deliveredAt?.[m.id];
     return rescheduleAnswerAfterReceipt(acceptedAt !== undefined, acceptedAt ?? 0, receivedAt, now) ? acceptedAt : undefined;
@@ -9715,7 +9749,16 @@ export class ConsentNetwork implements NetworkUnderTest {
 
   private advance(o: Opp, now: number) {
     if (o.reschedule && (o.stage !== "scheduled" || now >= o.reschedule.expiresAt
-      || !sameRescheduleRoster(o.reschedule.roster, this.rescheduleRoster(o)))) o.reschedule = undefined;
+      || !sameRescheduleRoster(o.reschedule.roster, this.rescheduleRoster(o)))) {
+      // spec/meetingReschedule.md: an expired offer leaves the old time in place. Keep it as a
+      // tombstone so a bare answer signed before expiry, handled after it, is read as that
+      // answer instead of falling through to the booked-seat drop.
+      if (o.stage === "scheduled" && now >= o.reschedule.expiresAt
+        && sameRescheduleRoster(o.reschedule.roster, this.rescheduleRoster(o))) o.rescheduleExpired = o.reschedule;
+      o.reschedule = undefined;
+    }
+    if (o.rescheduleExpired && (o.stage !== "scheduled"
+      || !sameRescheduleRoster(o.rescheduleExpired.roster, this.rescheduleRoster(o)))) o.rescheduleExpired = undefined;
     if (o.stage === "review" && o.review && reviewLate(now, o.review.deadline)) {
       const state = reviewStateOf(o);
       if (canExpireReview(state, true) && expireReview(state, true).phase === "ReviewExpired") {
