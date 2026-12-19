@@ -732,9 +732,13 @@ function recTagLane(domain: ExternalRecDomain): TagLaneContext {
   return "Friend";
 }
 
+function nameTokens(s: string): string[] {
+  return s.normalize("NFC").toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+}
+
 function venueMentionsNeighborhood(venue: string, neighborhood: string): boolean {
-  const words = venue.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-  const needle = neighborhood.trim().toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const words = nameTokens(venue);
+  const needle = nameTokens(neighborhood);
   if (needle.length === 0) return false;
   return words.some((_, i) => needle.every((word, j) => words[i + j] === word));
 }

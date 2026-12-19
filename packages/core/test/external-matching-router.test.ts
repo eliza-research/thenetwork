@@ -379,4 +379,35 @@ describe("rankExternalRecs venue fallback", () => {
     expect(marketRanked).toHaveLength(1);
     expect(marketRanked[0]!.components.proximity).toBe(1000);
   });
+
+  test("keeps non-ASCII letters in both venue and neighborhood", () => {
+    const circleK = makeRec({
+      id: "circle_k",
+      city: "sf",
+      title: "Snack run",
+      summary: "Late snacks.",
+      venue: "Circle K",
+    });
+    const teaRoom = makeRec({
+      id: "tea_room",
+      city: "sf",
+      title: "Tea tasting",
+      summary: "Slow afternoon tea.",
+      venue: "Tea room · 唐人街",
+    });
+    const kTownRanked = rankExternalRecs(
+      [circleK],
+      { city: "sf", age: 30, neighborhood: "K-타운", maxTravelMinutes: 45 },
+      NOW,
+    );
+    expect(kTownRanked).toHaveLength(1);
+    expect(kTownRanked[0]!.components.proximity).toBe(500);
+    const chinatownRanked = rankExternalRecs(
+      [teaRoom],
+      { city: "sf", age: 30, neighborhood: "唐人街", maxTravelMinutes: 45 },
+      NOW,
+    );
+    expect(chinatownRanked).toHaveLength(1);
+    expect(chinatownRanked[0]!.components.proximity).toBe(1000);
+  });
 });
