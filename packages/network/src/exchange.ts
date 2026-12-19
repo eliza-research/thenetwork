@@ -222,7 +222,7 @@ export interface ExchangeParseContext {
   readonly defaultCity: City;
 }
 
-const CREATE_PREFIX_RE = /^(?:(?:list|post|offer(?:ing)?|sell(?:ing)?|giving away|free|iso|in search of|looking for|wanted|swap(?:ping)?|barter|trade|spare seat|spare ticket|extra ticket|rent(?:ing)?\s+(?:out|my|our)|borrow(?:ing)?|sublet(?:ting)?|roommate)\b)/i;
+const CREATE_PREFIX_RE = /^(?:(?:list|post|offer(?:ing)?|sell(?:ing)?|giving away|free|iso|in search of|looking for|wanted|wtb|want\s+to\s+buy|swap(?:ping)?|barter|trade|spare seat|spare ticket|extra ticket|rent(?:ing)?\s+(?:out|my|our)|borrow(?:ing)?|sublet(?:ting)?|roommate)\b)/i;
 const NATURAL_OFFER_RE = /\b(?:(?:i'?m|i\s+am|im)\s+an?\s+(?:photographer|videographer|tutor|handyman|designer|developer|barber|trainer|chef|dj|cleaner|mover|electrician|plumber|mechanic|coach|stylist|tailor|carpenter|painter)\s+(?:selling|offering|available\s+for|booking)\b|(?:i'?m|i\s+am|im)\s+(?:selling|offering|renting\s+out|subletting|giving\s+away)\s+(?:my\s+|a\s+|an\s+|some\s+)?[a-z])/i;
 const FREE_DAY = "(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?s?|weekends?|weekdays?";
 const FREE_TIME = `(?:now|rn|today|tonight|tomorrow|tmrw|tmr|later|anytime|after|before|until|till|${FREE_DAY}|mornings|afternoons|evenings|nights|(?:this|next|most|all|any|every)\\s+(?:${FREE_DAY}|(?:morning|afternoon|evening|night|day|week)s?|time)|(?:at|around|from)\\s+\\d|on\\s+(?:${FREE_DAY}|the\\s+weekend)|in\\s+the\\s+(?:morning|afternoon|evening)|in\\s+(?:an?\\s+(?:hour|bit|sec|min(?:ute)?)|(?:a\\s+)?(?:few|couple)(?:\\s+(?:of\\s+)?(?:minutes|mins|hours|hrs))?|\\d{1,3}\\s*(?:minutes?|mins?|hours?|hrs?))|\\d{1,2}(?::[0-5]\\d)?\\s*(?:am|pm)|\\d{1,2}:[0-5]\\d)\\b`;
@@ -230,7 +230,7 @@ const FREE_TAIL_TIME = `(?:\\s+(?:\\d{1,2}(?::[0-5]\\d)?\\s*(?:am|pm)?|${FREE_DA
 const FREE_TIME_REPLY_RE = new RegExp(`^free(?:\\s*[.!?]*$|\\s+${FREE_TIME}${FREE_TAIL_TIME}\\s*[.!?]*$)`, "i");
 const SPARE_SEAT_RE = /\b(?:spare\s+(?:seat|ticket)|extra\s+(?:seat|ticket)|plus[\s-]?one|face\s+value\s+ticket)\b/i;
 const SWAP_RE = /\b(?:swap(?:ping)?|barter(?:ing)?|trade\s+(?:my|for)|skill\s+swap|house\s+swap|apartment\s+swap)\b/i;
-const ISO_RE = /^(?:iso\b|in\s+search\s+of\b|wanted\b|looking\s+for\b|looking\s+to\s+(?:borrow|rent)\b|rent(?:ing)?\s+(?:a|an|the|some)\b|borrow(?:ing)?\b|need\s+(?:a|an|some)\b|anyone\s+(?:selling|giving|renting|have|got)\b)/i;
+const ISO_RE = /^(?:iso\b|in\s+search\s+of\b|wanted\b|wtb\b|want\s+to\s+buy\b|looking\s+for\b|looking\s+to\s+(?:borrow|rent)\b|rent(?:ing)?\s+(?:a|an|the|some)\b|borrow(?:ing)?\b|need\s+(?:a|an|some)\b|anyone\s+(?:selling|giving|renting|have|got)\b)/i;
 const QUESTION_TO_AGENT_RE = /^(?:can|could|would|will|do|does|did|is|are|where|how|what|why|when|should|may)\b(?!\s+(?:anyone|anybody|someone|somebody)\b)[^.!?\n]*\?[\s?!]*$/i;
 const QUESTION_COURTESY_TAIL_RE = /\s+(?:thanks|thank you)(?:\s+(?:so much|very much|a lot|in advance))?[.!]*$/i;
 const HOUSING_OFFERING_CUE_RE = /\b(?:(?:my|our)\s+(?:spare|extra)\s+(?:bedroom|room)|(?:spare|extra)\s+(?:bedroom|room)\s+in\s+(?:my|our)\s+(?:apartment|apt|flat|house|place|home)|(?:shared\s+)?room\s+in\s+(?:my|our)\s+(?:apartment|apt|flat|house|place|home)|share\s+(?:my|our)\s+(?:apartment|apt|flat|house|place|home)|(?:sublet|sublease)\s+(?:my|our)\b|(?:tenant|renter|subletter|roommate|housemate)\s+for\s+(?:my|our)\s+(?:apartment|apt|flat|house|place|home|spare|extra|shared\s+room|room|bedroom|lease))\b/gi;
@@ -252,7 +252,7 @@ const PRICE_RE = new RegExp(String.raw`\$\s*(${PRICE_AMOUNT})(k)?(?![.,]\d)\b|(?
 const MAX_EXCHANGE_PRICE_CENTS = 2_147_483_647;
 const SHARED_GENDER_PREF_RE = /\b(?:(?:female|women|woman)\s+(?:roommate|housemate|only)|(?:male|men|man)\s+(?:roommate|housemate|only)|same[- ]gender\s+(?:roommate|housemate))\b/i;
 const VERB_DAY = "(?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tonight|tomorrow";
-const VERB_USE_RE = new RegExp(`^(?:(?:list|post|sell|wanted|offer|free|borrow)\\s+(?:(?:it|me|you|them|us|him)\\b|(?:this|that|her)(?:\\s+(?:in|on|for)\\b|\\s*[?.!]*$))|wanted\\s+(?:this|that|her)\\s+to\\b|(?:free|wanted|swap(?:ping)?|offer(?:ing)?|sell|post)\\s+to\\s+(?!(?:a|an|the|any|anyone|anybody|someone|somebody|whoever|good|take|collect|pick|buy|rent|borrow|purchase|adopt|sell|lease|sublet|trade|swap|give)\\b)|(?:swap|trade)\\s+(?:(?:for|to)\\s+)?(?:${VERB_DAY})(?:\\s+(?:for|to)\\s+(?:${VERB_DAY}))?\\s*(?:[?.!,]|$))`, "i");
+const VERB_USE_RE = new RegExp(`^(?:(?:wtb|want\\s+to\\s+buy)\\s+(?:it|this|that)\\b|(?:list|post|sell|wanted|offer|free|borrow)\\s+(?:(?:it|me|you|them|us|him)\\b|(?:this|that|her)(?:\\s+(?:in|on|for)\\b|\\s*[?.!]*$))|wanted\\s+(?:this|that|her)\\s+to\\b|(?:free|wanted|swap(?:ping)?|offer(?:ing)?|sell|post)\\s+to\\s+(?!(?:a|an|the|any|anyone|anybody|someone|somebody|whoever|good|take|collect|pick|buy|rent|borrow|purchase|adopt|sell|lease|sublet|trade|swap|give)\\b)|(?:swap|trade)\\s+(?:(?:for|to)\\s+)?(?:${VERB_DAY})(?:\\s+(?:for|to)\\s+(?:${VERB_DAY}))?\\s*(?:[?.!,]|$))`, "i");
 
 function isFreeListing(text: string, priceCents: number | null): boolean {
   // A perk noun after "free" (free delivery/parking/...) only reads as a
@@ -578,7 +578,7 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
   ])].slice(0, 10);
 
   const cleanedTitle = message
-    .replace(/^(?:list|post|iso|in\s+search\s+of|wanted|swap|barter)\s*[:,-]?\s*/i, "")
+    .replace(/^(?:list|post|iso|in\s+search\s+of|wanted|wtb|want\s+to\s+buy|swap|barter)\s*[:,-]?\s*/i, "")
     .trim()
     .slice(0, 120);
 
