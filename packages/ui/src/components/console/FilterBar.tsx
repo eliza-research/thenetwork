@@ -34,10 +34,11 @@ export type FilterBarProps = Omit<ComponentProps<"div">, "children"> & {
  * @model spec/consoleNavigation.md
  */
 export function FilterBar({ drawerOpen, tab, items, focus, onReset, resetLabel = "Reset", className, ...props }: FilterBarProps) {
+  const uniqueItems = items.filter((item, index) => items.findIndex((other) => other.filterKey === item.filterKey) === index);
   return (
     <div className={cn("flex flex-wrap items-center gap-4 border-b border-border bg-background px-4 py-2 text-sm", className)} {...props}>
       {focus}
-      {items.map((item) => {
+      {uniqueItems.map((item) => {
         const dimmed = filterDimmed(drawerOpen, tab, item.filterKey);
         return (
           <div
