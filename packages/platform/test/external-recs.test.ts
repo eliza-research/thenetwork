@@ -595,6 +595,20 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
     ]);
   });
 
+  test("JSON-LD event dates on a day that does not exist get no start time", () => {
+    const query = { city: "nyc", domain: "friendship", kind: "ExtPublicEvent", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 } as const;
+    const page = (events: unknown[]) =>
+      `<html><script type="application/ld+json">${JSON.stringify(events)}</script></html>`;
+    const base = { "@type": "Event", location: { "@type": "Place", name: "Brooklyn Hall" } };
+    const html = page([
+      { ...base, name: "February Thirty", url: "https://lu.ma/february-thirty", startDate: "2099-02-30T19:00:00-05:00" },
+      { ...base, name: "Leap Day", url: "https://lu.ma/leap-day", startDate: "2096-02-29T19:00:00-05:00" },
+    ]);
+    const parsed = parseLumaPublicCityHtml(html, "nyc", query, 3600, START_MS);
+    expect(parsed.find(c => c.title === "February Thirty")?.startsAt).toBeUndefined();
+    expect(parsed.find(c => c.title === "Leap Day")?.startsAt).toBe(Date.parse("2096-02-29T19:00:00-05:00"));
+  });
+
   test("Luma (owned calendar API without ?city= + public JSON-LD), Eventbrite (org API + city JSON-LD, zero /v3/events/search/), Meetup, Partiful, ATS+Comp, Indeed MCP/Adzuna, and TaskRabbit/Thumbtack work cleanly", async () => {
     const clock = new SimClock(START_MS);
     const seenUrls: string[] = [];
