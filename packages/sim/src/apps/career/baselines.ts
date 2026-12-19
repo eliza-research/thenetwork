@@ -38,7 +38,9 @@ function pool(w: World): { cs: CandidateProfile[]; js: JobProfile[]; introduced:
 }
 const inReach = (c: CandidateProfile, j: JobProfile) => j.mode === "remote" || j.market === c.market;
 
-export const keywordMatcherN = (perWeek: number, name = "keyword"): CareerMatcher => ({
+export const keywordMatcherN = (perWeek: number, name = "keyword"): CareerMatcher => {
+  if (!Number.isSafeInteger(perWeek) || perWeek < 0) throw new RangeError("keywordMatcherN perWeek must be a non-negative safe integer");
+  return {
   name, blindReview: false, weeklyCap: perWeek,
   propose(ctx) {
     const w = visibleWorld(ctx.snapshot);
@@ -54,7 +56,8 @@ export const keywordMatcherN = (perWeek: number, name = "keyword"): CareerMatche
     }
     return out;
   },
-});
+  };
+};
 /** The job-board baseline: about 10 keyword results a week per active seeker. */
 export const keywordMatcher = keywordMatcherN(JOB_BOARD_WEEKLY);
 
