@@ -448,7 +448,10 @@ export class GraphView {
   }
 }
 
-function nodeRadius(m: ObsMember) {
-  const a = m.counters.meetings * 2 + m.counters.accepted + m.counters.proposals * 0.2;
+export function nodeRadius(m: ObsMember) {
+  const activity = m.counters.meetings * 2 + m.counters.accepted + m.counters.proposals * 0.2;
+  // Counters come from stored state: a negative or non-finite total must not
+  // turn the radius NaN and drop the member from the canvas entirely.
+  const a = Number.isFinite(activity) ? Math.max(0, activity) : 0;
   return 2.6 + Math.min(5, Math.sqrt(a) * 0.9);
 }
