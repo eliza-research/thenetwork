@@ -165,25 +165,28 @@ export class MemoryTrajectoryBlobStore implements TrajectoryBlobStore {
 export function trajectoryBlobStoreFromEnv(
   env: Record<string, string | undefined> = process.env,
 ): TrajectoryBlobStore {
-  const mode = env.TRAJECTORY_STORAGE ?? (env.PLATFORM_ENV === "dev" || !env.PLATFORM_ENV ? "local" : "r2");
+  const rawMode = env.TRAJECTORY_STORAGE?.trim();
+  const platformEnv = env.PLATFORM_ENV?.trim();
+  const mode = rawMode || (platformEnv === "dev" || !platformEnv ? "local" : "r2");
   if (mode === "r2") {
+    const accountId = env.TRAJECTORY_R2_ACCOUNT_ID?.trim();
     const endpoint =
-      env.TRAJECTORY_R2_ENDPOINT ??
-      (env.TRAJECTORY_R2_ACCOUNT_ID
-        ? `https://${env.TRAJECTORY_R2_ACCOUNT_ID}.r2.cloudflarestorage.com`
-        : undefined);
-    const bucket = env.TRAJECTORY_R2_BUCKET;
-    const accessKeyId = env.TRAJECTORY_R2_ACCESS_KEY_ID;
-    const secretAccessKey = env.TRAJECTORY_R2_SECRET_ACCESS_KEY;
+      env.TRAJECTORY_R2_ENDPOINT?.trim() ||
+      (accountId ? `https://${accountId}.r2.cloudflarestorage.com` : undefined);
+    const bucket = env.TRAJECTORY_R2_BUCKET?.trim();
+    const accessKeyId = env.TRAJECTORY_R2_ACCESS_KEY_ID?.trim();
+    const secretAccessKey = env.TRAJECTORY_R2_SECRET_ACCESS_KEY?.trim();
     if (!endpoint || !bucket || !accessKeyId || !secretAccessKey) {
       throw new Error(
         "TRAJECTORY_STORAGE=r2 requires TRAJECTORY_R2_ENDPOINT (or TRAJECTORY_R2_ACCOUNT_ID), TRAJECTORY_R2_BUCKET, TRAJECTORY_R2_ACCESS_KEY_ID, and TRAJECTORY_R2_SECRET_ACCESS_KEY",
       );
     }
-    if (env.R2_BUCKET && bucket === env.R2_BUCKET) {
+    const r2Bucket = env.R2_BUCKET?.trim();
+    if (r2Bucket && bucket === r2Bucket) {
       throw new Error("TRAJECTORY_R2_BUCKET must not reuse R2_BUCKET");
     }
-    if (env.BACKUP_R2_BUCKET && bucket === env.BACKUP_R2_BUCKET) {
+    const backupR2Bucket = env.BACKUP_R2_BUCKET?.trim();
+    if (backupR2Bucket && bucket === backupR2Bucket) {
       throw new Error("TRAJECTORY_R2_BUCKET must not reuse BACKUP_R2_BUCKET");
     }
     return new R2TrajectoryBlobStore({ endpoint, bucket, accessKeyId, secretAccessKey });
@@ -191,10 +194,56 @@ export function trajectoryBlobStoreFromEnv(
   if (mode === "memory") {
     return new MemoryTrajectoryBlobStore();
   }
-  if (env.PLATFORM_ENV && env.PLATFORM_ENV !== "dev") {
+  if (mode !== "local") {
+    throw new Error(`TRAJECTORY_STORAGE must be one of r2, local, memory (got ${JSON.stringify(rawMode)})`);
+  }
+  if (platformEnv && platformEnv !== "dev") {
     throw new Error("TRAJECTORY_STORAGE=local is allowed only when PLATFORM_ENV=dev");
   }
-  return new LocalFsTrajectoryBlobStore(env.TRAJECTORY_DIR ?? "runs/trajectories");
+  return new LocalFsTrajectoryBlobStore(env.TRAJECTORY_DIR?.trim() || "runs/trajectories");
+}
+
+/** One trace can span several flush chunks; the manifest row for a trace aggregates them. */
+export function aggregateManifestRows(rows: readonly TrajectoryManifestRow[]): TrajectoryManifestRow | undefined {
+  if (rows.length === 0) return undefined;
+  const sorted = [...rows].sort((a, b) => a.startedAt - b.startedAt);
+  const first = sorted[0]!;
+  const latest = sorted[sorted.length - 1]!;
+  const startedAt = first.startedAt;
+  const endedAt = Math.max(...sorted.map(r => r.startedAt + r.durationMs));
+  return {
+    ...latest,
+    spanCount: sorted.reduce((sum, r) => sum + r.spanCount, 0),
+    inputTokens: sorted.reduce((sum, r) => sum + r.inputTokens, 0),
+    outputTokens: sorted.reduce((sum, r) => sum + r.outputTokens, 0),
+    costMicros: sorted.reduce((sum, r) => sum + r.costMicros, 0),
+    durationMs: Math.max(0, endedAt - startedAt),
+    flags: [...new Set(sorted.flatMap(r => r.flags))].sort(),
+    startedAt,
+  };
+}
+
+/** Page through every manifest row for one trace; a single query caps at 1000 rows. */
+export async function queryAllTraceManifestRows(
+  store: TrajectoryManifestStore,
+  appId: TrajectoryApp,
+  traceId: string,
+): Promise<TrajectoryManifestRow[]> {
+  const pageSize = 1000;
+  const rows: TrajectoryManifestRow[] = [];
+  const seen = new Set<string>();
+  for (let offset = 0; ; offset += pageSize) {
+    const page = await store.query({ appId, traceId, limit: pageSize, offset });
+    let added = 0;
+    for (const row of page) {
+      const key = `${row.objectKey}:${row.byteOffset}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      rows.push(row);
+      added += 1;
+    }
+    if (page.length < pageSize || added === 0) return rows;
+  }
 }
 
 export class MemoryTrajectoryManifestStore implements TrajectoryManifestStore {
@@ -210,6 +259,7 @@ export class MemoryTrajectoryManifestStore implements TrajectoryManifestStore {
 
   async query(filter: TrajectoryQuery): Promise<TrajectoryManifestRow[]> {
     const limit = Math.max(1, Math.min(filter.limit ?? 100, 1000));
+    const offset = Math.max(0, filter.offset ?? 0);
     return this.rows
       .filter(r => {
         if (filter.appId && r.appId !== filter.appId) return false;
@@ -224,17 +274,20 @@ export class MemoryTrajectoryManifestStore implements TrajectoryManifestStore {
         return true;
       })
       .sort((a, b) => b.startedAt - a.startedAt || a.traceId.localeCompare(b.traceId))
-      .slice(0, limit);
+      .slice(offset, offset + limit);
   }
 
   async getByTraceId(appId: TrajectoryApp, traceId: string): Promise<TrajectoryManifestRow | undefined> {
-    const matches = await this.query({ appId, traceId, limit: 1 });
-    return matches[0];
+    return aggregateManifestRows(await queryAllTraceManifestRows(this, appId, traceId));
   }
 
   async clearPerson(personId: string): Promise<void> {
+    const normalized = personId.trim().toLowerCase();
+    if (!normalized) return;
     for (const row of this.rows) {
-      if (row.personId === personId) row.personId = null;
+      if (row.personId && row.personId.trim().toLowerCase() === normalized) {
+        row.personId = null;
+      }
     }
   }
 }
@@ -307,15 +360,23 @@ export class PgTrajectoryManifestStore implements TrajectoryManifestStore {
             ${row.storageDriver}, ${row.objectKey}, ${row.byteOffset}, ${row.byteLength}, ${new Date(row.startedAt)}
           )
           on conflict (app_id, trace_id, object_key) do update set
+            city = excluded.city,
+            kind = excluded.kind,
+            entity_type = excluded.entity_type,
+            entity_id = excluded.entity_id,
+            person_id = excluded.person_id,
             status = excluded.status,
+            model = excluded.model,
             span_count = excluded.span_count,
             input_tokens = excluded.input_tokens,
             output_tokens = excluded.output_tokens,
             cost_micros = excluded.cost_micros,
             duration_ms = excluded.duration_ms,
             flags = excluded.flags,
+            storage_driver = excluded.storage_driver,
             byte_offset = excluded.byte_offset,
-            byte_length = excluded.byte_length`;
+            byte_length = excluded.byte_length,
+            started_at = excluded.started_at`;
       }
     });
   }
@@ -338,6 +399,8 @@ export class PgTrajectoryManifestStore implements TrajectoryManifestStore {
     if (filter.fromMs !== undefined) add("started_at >= $?", new Date(filter.fromMs));
     if (filter.toMs !== undefined) add("started_at <= $?", new Date(filter.toMs));
     params.push(limit);
+    const limitParam = params.length;
+    params.push(Math.max(0, filter.offset ?? 0));
     const where = clauses.length > 0 ? `where ${clauses.join(" and ")}` : "";
     const rows = (await this.sql.unsafe(
       `select trace_id, app_id, city, kind, entity_type, entity_id, person_id::text, status, model,
@@ -346,18 +409,19 @@ export class PgTrajectoryManifestStore implements TrajectoryManifestStore {
          from analytics.trajectory_manifests
          ${where}
          order by started_at desc, trace_id asc
-         limit $${params.length}`,
+         limit $${limitParam} offset $${params.length}`,
       params as never[],
     )) as PgManifestDbRow[];
     return rows.map(fromDbRow);
   }
 
   async getByTraceId(appId: TrajectoryApp, traceId: string): Promise<TrajectoryManifestRow | undefined> {
-    const rows = await this.query({ appId, traceId, limit: 1 });
-    return rows[0];
+    return aggregateManifestRows(await queryAllTraceManifestRows(this, appId, traceId));
   }
 
   async clearPerson(personId: string): Promise<void> {
-    await this.sql`update analytics.trajectory_manifests set person_id = null where person_id = ${personId}::uuid`;
+    const normalized = personId.trim().toLowerCase();
+    if (!normalized) return;
+    await this.sql`update analytics.trajectory_manifests set person_id = null where person_id = ${normalized}::uuid`;
   }
 }

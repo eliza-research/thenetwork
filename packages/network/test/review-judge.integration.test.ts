@@ -9,17 +9,24 @@ import {
   type JudgeReasonCode, type ReviewJudge, type ReviewJudgeReply, type ReviewPacket,
 } from "../../engine/src/reviewJudge.ts";
 import { devPgUp } from "../../db/dev-pg.ts";
-import { pgAvailable } from "../../../apps/observatory/test/pg.ts";
+import { pgAvailable } from "../../db/test/pg.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { lockPersonPhone } from "../../platform/src/pg-store.ts";
 import { bootConfigProblems, MODEL_PROVIDER_MISSING } from "../../platform/src/env.ts";
 import { dayOf } from "../service/cost.ts";
+import {
+  classifyReviewHoldCategory,
+  queryReviewJudgeShardUsage,
+  reserveReviewJudgeShard,
+  reviewJudgeLimitsFromEnv,
+  scaledReviewJudgeLimits,
+} from "../service/review-judge.ts";
 import { NetworkService } from "../service/service.ts";
 import { planCatalogPlace } from "../src/network.ts";
 import { PLAN_VENUES } from "../src/plans.ts";
-import { startClimbingRequestFixture } from "../../../test/fixtures/climbingRequestFixture.ts";
-import { deferred } from "../../../test/fixtures/deferred.ts";
-import { withSignedTurnFixture } from "../../../test/fixtures/signedTurnFixture.ts";
+import { startClimbingRequestFixture } from "../../test/fixtures/climbingRequestFixture.ts";
+import { deferred } from "../../test/fixtures/deferred.ts";
+import { withSignedTurnFixture } from "../../test/fixtures/signedTurnFixture.ts";
 
 const T = 300_000;
 
@@ -59,7 +66,7 @@ function reviewInference(onAttempt: () => void | Promise<void>) {
 
 function meteredJudge(service: NetworkService, provider: URL): ReviewJudge {
   return modelReviewJudge(new OpenAILLM("synthetic-loopback-key", "gpt-6-luna", new URL("/v1", provider).href, {
-    maxRetries: 0, ...service.cost.llmHooks("friends", "review_judge"),
+    maxRetries: 0, ...service.cost.llmHooks("friendship", "review_judge"),
   }), "gpt-6-luna");
 }
 
@@ -68,17 +75,17 @@ async function withItem(judge: ReviewJudge, body: (fx: Fixture) => Promise<void>
   try { await body(await fixture.ready); } finally { await fixture.close(); }
 }
 
-const friends = (fx: Fixture) => fx.service.runtimeFor("friends")!;
+const friendship = (fx: Fixture) => fx.service.runtimeFor("friendship")!;
 const rowsOf = async (fx: Fixture) => await fx.service.sql`select status, claims, verdict, reason, model, explanation, member_ids, reviewer from network.review_judgments
-  where app_id = 'friends' and opportunity_id = ${fx.item.oppId} order by claimed_at` as JudgmentRow[];
+  where app_id = 'friendship' and opportunity_id = ${fx.item.oppId} order by claimed_at` as JudgmentRow[];
 const audits = async (fx: Fixture) => ((await fx.service.sql`select count(*)::int as n from network.staff_audit
   where actor = 'review_judge' and action = 'review_judgment' and target_type = 'opportunity' and target_id = ${fx.item.oppId}`)[0] as { n: number }).n;
 const outbound = async (fx: Fixture) => ((await fx.service.sql`select count(*)::int as n from network.messages
-  where app_id = 'friends' and opportunity_id = ${fx.item.oppId} and direction = 'outbound'`)[0] as { n: number }).n;
+  where app_id = 'friendship' and opportunity_id = ${fx.item.oppId} and direction = 'outbound'`)[0] as { n: number }).n;
 const requestsToday = async (fx: Fixture) => ((await fx.service.sql`select coalesce(sum(n), 0)::int as n from network.review_judge_requests
-  where app_id = 'friends' and day = ${dayOf(fx.clock.now())}`)[0] as { n: number }).n;
+  where app_id = 'friendship' and day = ${dayOf(fx.clock.now())}`)[0] as { n: number }).n;
 const reviewRow = async (fx: Fixture) => (await fx.service.sql`select decision, approver, exception_reason from network.review_items
-  where app_id = 'friends' and opportunity_id = ${fx.item.oppId}`)[0] as { decision: string | null; approver: string | null; exception_reason: string | null };
+  where app_id = 'friendship' and opportunity_id = ${fx.item.oppId}`)[0] as { decision: string | null; approver: string | null; exception_reason: string | null };
 async function heldItem(fx: Fixture) {
   const res = await fx.reviewQueue();
   expect(res.status).toBe(200);
@@ -88,7 +95,7 @@ async function heldItem(fx: Fixture) {
 async function settle(fx: Fixture) {
   await fx.service.reviewJudgeTick();
   fx.clock.advance(MINUTE);
-  await friends(fx).tick();
+  await friendship(fx).tick();
 }
 
 describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres)", () => {
@@ -115,19 +122,19 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
     const { calls, judge } = countingJudge(async () => reply("approve", "none"));
     await withSignedTurnFixture(async fx => {
       const { accounts, sql } = fx.service;
-      const rt = fx.service.runtimeFor("friends")!;
+      const rt = fx.service.runtimeFor("friendship")!;
       const members = [];
       for (const [phone, name, birthDate] of [
         ["+12125550141", "Tess", 20100315], ["+12125550142", "Uma", 20090601], ["+12125550143", "Wes", 20091001],
       ] as const) {
-        const joined = await accounts.join(APPS.friends, { e164: phone, personId: null }, {
+        const joined = await accounts.join(APPS.friendship, { e164: phone, personId: null }, {
           firstName: name, birthDate, interests: ["climbing", "hiking"], neighborhood: "Greenpoint",
-          consent: { sms: true, wording: APPS.friends.consent.text },
+          consent: { sms: true, wording: APPS.friendship.consent.text },
         });
         if (!joined.ok) throw new Error(`Teen fixture join failed for ${name}: ${joined.error}`);
         members.push(joined.membership);
         for (const text of ["I enjoy climbing and hiking.", "Weekends mostly.", "A small group is good."]) {
-          await fx.sendTurn(phone, text, { app: "friends" });
+          await fx.sendTurn(phone, text, { app: "friendship" });
         }
       }
       const place = PLAN_VENUES.flatMap(venue => venue.activities.map(activityId => ({ venue, activityId }))).find(({ venue, activityId }) => {
@@ -169,7 +176,7 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
       expect(await rt.readState(n => n.exportState().opps.find(opp => opp.id === oppId)?.review)).toMatchObject({ invalidated: "teen_pair_unavailable" });
       expect(await sql`select origin_opportunity_id from platform.teen_pair_avoid`).toEqual([{ origin_opportunity_id: winner }]);
       expect(await sql`select id from network.messages where opportunity_id=${oppId} and direction='outbound'`).toEqual([]);
-    }, { friendsReview: true, reviewJudge: judge });
+    }, { friendshipReview: true, reviewJudge: judge });
   }, T);
 
   test("a flag holds the item in the staff queue with its reason, and nobody is contacted", async () => {
@@ -195,7 +202,7 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
   test("on the minor rubric an approval with a minor concern is inconsistent, and a minor check on the adult rubric does not parse", async () => {
     const content = `{"explanation":${EXPLANATION},"checks":{"fit":"pass","texts_safe":"pass","red_flags":"none","minor":"concern"},"verdict":"approve","reason":"none"}`;
     await withItem(holdEveryItem.judge, async fx => {
-      const { work } = await friends(fx).readState(n => n.judgePackets(fx.clock.now()));
+      const { work } = await friendship(fx).readState(n => n.judgePackets(fx.clock.now()));
       const packet = work.find(w => w.packet.oppId === fx.item.oppId)!.packet;
       const judge = modelReviewJudge(providerReplying(content), "gpt-6-luna");
       const o = { signal: new AbortController().signal, deadlineMs: judgeCallDeadlineMs };
@@ -216,25 +223,35 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
     });
   }, T);
 
-  test("a ledger at the daily review budget makes no call and holds the item as budget reached", async () => {
+  test("a ledger at the daily review budget makes no call, defers without deciding, and recovers at UTC midnight", async () => {
     const { calls, judge } = countingJudge(async () => reply("approve", "none"));
     await withItem(judge, async fx => {
+      const initialDay = dayOf(fx.clock.now());
       await fx.service.sql`insert into network.cost_ledger (id, app_id, day, at, kind, provider, quantity, cost_usd, estimated, detail)
-        values ('cost_review_judge_budget_fixture', 'friends', ${dayOf(fx.clock.now())}, ${new Date(fx.clock.now())}, 'llm', 'provider.invalid', 1, 5, true,
+        values ('cost_review_judge_budget_fixture', 'friendship', ${initialDay}, ${new Date(fx.clock.now())}, 'llm', 'provider.invalid', 1, 5, true,
           ${{ purpose: "review_judge" }}::jsonb)`;
       await settle(fx);
       expect(calls).toHaveLength(0);
-      expect(await rowsOf(fx)).toEqual([expect.objectContaining({ status: "decided", claims: 0, verdict: "cannot_run", reason: "budget_reached" })]);
-      expect(await audits(fx)).toBe(1);
-      expect(await heldItem(fx)).toMatchObject({ exception: { reason: "budget_reached" } });
+      expect(await rowsOf(fx)).toEqual([]);
+      expect(await audits(fx)).toBe(0);
+      expect(await heldItem(fx)).toBeUndefined();
       expect(await outbound(fx)).toBe(0);
+
+      const midnight = new Date(`${initialDay}T00:00:00.000Z`).getTime() + DAY;
+      expect(fx.item.deadline).toBeGreaterThan(midnight);
+      fx.clock.set(midnight);
+      await settle(fx);
+      expect(calls).toHaveLength(1);
+      expect(await rowsOf(fx)).toEqual([expect.objectContaining({ status: "decided", claims: 1, verdict: "approve", reason: "none" })]);
+      expect(await audits(fx)).toBe(1);
+      expect(await outbound(fx)).toBeGreaterThan(0);
     });
   }, T);
 
   test("a request counter at NETWORK_REVIEW_JUDGE_MAX_REQUESTS makes no call and holds the item as request limit reached", async () => {
     const { calls, judge } = countingJudge(async () => reply("approve", "none"));
     await withItem(judge, async fx => {
-      await fx.service.sql`insert into network.review_judge_requests (app_id, day, n) values ('friends', ${dayOf(fx.clock.now())}, 1)`;
+      await fx.service.sql`insert into network.review_judge_requests (app_id, day, n) values ('friendship', ${dayOf(fx.clock.now())}, 1)`;
       await settle(fx);
       expect(calls).toHaveLength(0);
       expect(await rowsOf(fx)).toEqual([expect.objectContaining({ status: "decided", verdict: "cannot_run", reason: "request_limit_reached" })]);
@@ -254,7 +271,7 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
         const initialDay = dayOf(fx.clock.now());
         const ledger = () => fx.service.sql<{ day: string; requests: number; micros: number }[]>`select day::text as day,
           count(*)::int as requests, round(sum(cost_usd) * 1000000)::int as micros
-          from network.cost_ledger where app_id = 'friends' and kind = 'llm' and detail->>'purpose' = 'review_judge' group by day order by day`;
+          from network.cost_ledger where app_id = 'friendship' and kind = 'llm' and detail->>'purpose' = 'review_judge' group by day order by day`;
         await settle(fx);
         expect(attempts).toHaveLength(1);
         expect(await rowsOf(fx)).toEqual([expect.objectContaining({ status: "decided", claims: 1, verdict: "flag", reason: "other_concern" })]);
@@ -265,21 +282,26 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
         expect(dayOf(fx.clock.now())).toBe(initialDay);
         await settle(second);
         expect(attempts).toHaveLength(1);
-        expect(await rowsOf(second)).toEqual([expect.objectContaining({ status: "decided", claims: 0, verdict: "cannot_run", reason })]);
         expect(await requestsToday(second)).toBe(1);
-        expect(await heldItem(second)).toMatchObject({ exception: { verdict: "cannot_run", reason } });
         expect(await outbound(second)).toBe(0);
+        if (reason === "budget_reached") {
+          expect(await rowsOf(second)).toEqual([]);
+          expect(await heldItem(second)).toBeUndefined();
+        } else {
+          expect(await rowsOf(second)).toEqual([expect.objectContaining({ status: "decided", claims: 0, verdict: "cannot_run", reason })]);
+          expect(await heldItem(second)).toMatchObject({ exception: { verdict: "cannot_run", reason } });
+        }
 
-        const third = await fx.requestAnother();
+        const recovered = reason === "budget_reached" ? second : await fx.requestAnother();
         expect(dayOf(fx.clock.now())).toBe(initialDay);
         const midnight = new Date(`${initialDay}T00:00:00.000Z`).getTime() + DAY;
         fx.clock.set(midnight);
         const nextDay = dayOf(midnight);
-        expect(third.item.deadline).toBeGreaterThan(midnight);
-        await settle(third);
+        expect(recovered.item.deadline).toBeGreaterThan(midnight);
+        await settle(recovered);
         expect(attempts).toHaveLength(2);
-        expect(await rowsOf(third)).toEqual([expect.objectContaining({ status: "decided", claims: 1, verdict: "flag", reason: "other_concern" })]);
-        expect(await fx.service.sql`select day::text as day, n from network.review_judge_requests where app_id = 'friends' order by day`)
+        expect(await rowsOf(recovered)).toEqual([expect.objectContaining({ status: "decided", claims: 1, verdict: "flag", reason: "other_concern" })]);
+        expect(await fx.service.sql`select day::text as day, n from network.review_judge_requests where app_id = 'friendship' order by day`)
           .toEqual([{ day: initialDay, n: 1 }, { day: nextDay, n: 1 }]);
         await expect.poll(ledger).toEqual([{ day: initialDay, requests: 1, micros: 10 }, { day: nextDay, requests: 1, micros: 10 }]);
       }, { NETWORK_REVIEW_JUDGE_MAX_REQUESTS: reason === "request_limit_reached" ? "1" : "2",
@@ -325,9 +347,9 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
         peerModel = meteredJudge(peer, inference.url);
         const day = dayOf(fx.clock.now());
         const ledger = () => fx.service.sql<{ micros: number }[]>`select round(cost_usd * 1000000)::int as micros from network.cost_ledger
-          where app_id = 'friends' and day = ${day} and kind = 'llm' and detail->>'purpose' = 'review_judge'`;
+          where app_id = 'friendship' and day = ${day} and kind = 'llm' and detail->>'purpose' = 'review_judge'`;
         const pending = () => fx.service.sql`select micros::int as micros from network.review_judge_reservations
-          where app_id = 'friends' and day = ${day} and receipts is not null`;
+          where app_id = 'friendship' and day = ${day} and receipts is not null`;
         await fx.service.sql`alter table network.cost_ledger add constraint fixture_refuse_review_cost
           check (kind <> 'llm' or detail->>'purpose' <> 'review_judge')`;
         await fx.service.sql.begin(async hold => {
@@ -346,8 +368,8 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
           expect(attempts).toBe(1);
           expect(await pending()).toEqual([{ micros: 10 }]);
           expect(await requestsToday(second)).toBe(1);
-          expect(await rowsOf(second)).toEqual([expect.objectContaining({ status: "decided", claims: 0, verdict: "cannot_run", reason: "budget_reached" })]);
-          expect(await heldItem(second)).toMatchObject({ exception: { verdict: "cannot_run", reason: "budget_reached" } });
+          expect(await rowsOf(second)).toEqual([]);
+          expect(await heldItem(second)).toBeUndefined();
           expect(await outbound(second)).toBe(0);
         });
         await expect.poll(async () => (await fx.service.sql<{ n: number }[]>`select count(*)::int as n from pg_stat_activity
@@ -358,7 +380,7 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
         await fx.service.sql`alter table network.cost_ledger drop constraint fixture_refuse_review_cost`;
         await peer.reviewJudgeTick();
         await expect.poll(ledger).toEqual([{ micros: 10 }]);
-        expect(await fx.service.sql`select id from network.review_judge_reservations where app_id = 'friends'`).toEqual([]);
+        expect(await fx.service.sql`select id from network.review_judge_reservations where app_id = 'friendship'`).toEqual([]);
       }, { NETWORK_REVIEW_JUDGE_MAX_REQUESTS: "2", NETWORK_REVIEW_JUDGE_BUDGET_USD: "0.00001" });
     } finally {
       await inference.stop(true);
@@ -388,10 +410,10 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
         const nextDay = dayOf(midnight);
         fx.clock.set(midnight - MINUTE);
         const holds = () => fx.service.sql<{ id: string; day: string; micros: number }[]>`select id, day::text as day, micros::int as micros
-          from network.review_judge_reservations where app_id = 'friends' order by day, id`;
+          from network.review_judge_reservations where app_id = 'friendship' order by day, id`;
         const ledger = () => fx.service.sql<{ day: string; micros: number; count: number }[]>`select day::text as day,
           round(sum(cost_usd) * 1000000)::int as micros, count(*)::int as count from network.cost_ledger
-          where app_id = 'friends' and kind = 'llm' and detail->>'purpose' = 'review_judge' group by day`;
+          where app_id = 'friendship' and kind = 'llm' and detail->>'purpose' = 'review_judge' group by day`;
         const first = fx.service.reviewJudgeTick();
         let retry: Promise<void> | undefined;
         try {
@@ -423,8 +445,10 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
         const next = await fx.requestAnother();
         await settle(next);
         expect(attempts).toBe(2);
-        expect(await rowsOf(next)).toEqual([expect.objectContaining({ status: "decided", claims: 0, reason: "budget_reached" })]);
-        expect(await fx.service.sql`select day::text as day, n from network.review_judge_requests where app_id = 'friends' order by day`)
+        expect(await rowsOf(next)).toEqual([]);
+        expect(await heldItem(next)).toBeUndefined();
+        expect(await outbound(next)).toBe(0);
+        expect(await fx.service.sql`select day::text as day, n from network.review_judge_requests where app_id = 'friendship' order by day`)
           .toEqual([{ day: firstDay, n: 1 }, { day: nextDay, n: 1 }]);
       }, { NETWORK_REVIEW_JUDGE_MAX_REQUESTS: "2", NETWORK_REVIEW_JUDGE_BUDGET_USD: "0.00002" });
     } finally {
@@ -432,20 +456,27 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
     }
   }, T);
 
-  test("a claim waiting on the prior UTC day's budget lock leaves that day unused", async () => {
+  test("a claim waiting on the prior UTC day's shard lock leaves that day unused", async () => {
     const { calls, judge } = countingJudge(async () => reply("flag", "other_concern"));
     await withItem(judge, async fx => {
       const day = dayOf(fx.clock.now());
       const midnight = new Date(`${day}T00:00:00.000Z`).getTime() + DAY;
       fx.clock.set(midnight - MINUTE);
+      await fx.service.sql.begin(async seed => {
+        await seed`select set_config('app.app_id', 'friendship', true)`;
+        await seed`insert into network.review_judge_shard_buckets (app_id, city_id, bucket_date, shard_id, requests_used, spent_micros, updated_at)
+          values ('friendship', 'nyc', ${day}::date, 0, 0, 0, ${new Date(fx.clock.now())}) on conflict do nothing`;
+      });
       let waiting: Promise<void> | undefined;
       try {
         await fx.service.sql.begin(async hold => {
-          await hold`select pg_advisory_xact_lock(hashtext(${`review-judge-budget:friends:${day}`}))`;
+          await hold`select set_config('app.app_id', 'friendship', true)`;
+          await hold`select shard_id from network.review_judge_shard_buckets
+            where app_id = 'friendship' and city_id = 'nyc' and bucket_date = ${day}::date and shard_id = 0 for update`;
           waiting = fx.service.reviewJudgeTick();
           await expect.poll(async () => (await fx.service.sql<{ n: number }[]>`select count(*)::int as n from pg_stat_activity
             where datname = current_database() and application_name = 'network-service:signed-turn-conformance'
-              and wait_event = 'advisory' and query ilike '%pg_advisory_xact_lock%'`)[0]!.n).toBe(1);
+              and wait_event_type = 'Lock' and query ilike '%review_judge_shard_buckets%'`)[0]!.n).toBe(1);
           fx.clock.set(midnight);
         });
       } finally { await waiting; }
@@ -453,7 +484,7 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
       expect(await rowsOf(fx)).toEqual([]);
       await settle(fx);
       expect(calls).toHaveLength(1);
-      expect(await fx.service.sql`select day::text as day, n from network.review_judge_requests where app_id = 'friends' order by day`)
+      expect(await fx.service.sql`select day::text as day, n from network.review_judge_requests where app_id = 'friendship' order by day`)
         .toEqual([{ day: dayOf(midnight), n: 1 }]);
     }, { NETWORK_REVIEW_JUDGE_MAX_REQUESTS: "1" });
   }, T);
@@ -471,26 +502,26 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
         expect(attempts).toBe(1);
         expect(await rowsOf(fx)).toEqual([expect.objectContaining({ status: "decided", claims: 1, verdict: "flag" })]);
         expect(await fx.service.sql`select micros::int as micros from network.review_judge_reservations
-          where app_id = 'friends' and receipts is null`).toEqual([{ micros: 5 }]);
+          where app_id = 'friendship' and receipts is null`).toEqual([{ micros: 5 }]);
         await fx.service.sql.begin(async tx => {
           await tx`set local role network_service`;
-          await tx`select set_config('app.app_id', 'friends', true)`;
+          await tx`select set_config('app.app_id', 'friendship', true)`;
           expect(await tx`select id from network.review_judge_reservations for update skip locked`).toHaveLength(1);
-          await tx`select set_config('app.app_id', 'slop', true)`;
+          await tx`select set_config('app.app_id', 'love', true)`;
           expect(await tx`select id from network.review_judge_reservations`).toEqual([]);
         });
         await fx.service.sql`alter table network.review_judge_reservations drop constraint fixture_refuse_exact_receipts`;
         await fx.service.reviewJudgeTick();
         await expect.poll(async () => await fx.service.sql`select round(cost_usd * 1000000)::int as micros from network.cost_ledger
-          where app_id = 'friends' and kind = 'llm' and detail->>'purpose' = 'review_judge'`).toEqual([{ micros: 10 }]);
-        expect(await fx.service.sql`select id from network.review_judge_reservations where app_id = 'friends'`).toEqual([]);
+          where app_id = 'friendship' and kind = 'llm' and detail->>'purpose' = 'review_judge'`).toEqual([{ micros: 10 }]);
+        expect(await fx.service.sql`select id from network.review_judge_reservations where app_id = 'friendship'`).toEqual([]);
         expect(await requestsToday(fx)).toBe(1);
         expect(attempts).toBe(1);
       }, { NETWORK_REVIEW_JUDGE_MAX_REQUESTS: "2", NETWORK_REVIEW_JUDGE_BUDGET_USD: "0.00001" });
     } finally { await inference.stop(true); }
   }, T);
 
-  test("a busy app/day lock bounds receipt storage without holding up the returned verdict", async () => {
+  test("a busy shard row lock bounds receipt storage without holding up the returned verdict", async () => {
     const arrived = deferred<void>(), respond = deferred<void>();
     let attempts = 0;
     const inference = await reviewInference(async () => { attempts++; arrived.resolve(); await respond.promise; });
@@ -503,17 +534,19 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
         try {
           await Promise.race([arrived.promise, worker.then(() => { throw new Error("Review made no inference request"); })]);
           await fx.service.sql.begin(async hold => {
-            await hold`select pg_advisory_xact_lock(hashtext(${`review-judge-budget:friends:${day}`}))`;
+            await hold`select set_config('app.app_id', 'friendship', true)`;
+            await hold`select shard_id from network.review_judge_shard_buckets
+              where app_id = 'friendship' and city_id = 'nyc' and bucket_date = ${day}::date for update`;
             respond.resolve();
             await expect.poll(async () => (await fx.service.sql<{ n: number }[]>`select count(*)::int as n from pg_stat_activity
               where datname = current_database() and application_name = 'network-service:signed-turn-conformance'
-                and wait_event = 'advisory' and query ilike '%pg_advisory_xact_lock%'`)[0]!.n).toBe(1);
+                and wait_event_type = 'Lock' and query ilike '%review_judge_shard_buckets%'`)[0]!.n).toBe(1);
             await Promise.race([worker, new Promise<never>((_resolve, reject) => {
               AbortSignal.timeout(12_000).addEventListener("abort", () => reject(new Error("Receipt storage outlived its lock timeout")));
             })]);
             expect(await rowsOf(fx)).toEqual([expect.objectContaining({ status: "decided", claims: 1, verdict: "flag" })]);
             expect(await fx.service.sql`select micros::int as micros from network.review_judge_reservations
-              where app_id = 'friends' and receipts is null`).toEqual([{ micros: 5 }]);
+              where app_id = 'friendship' and receipts is null`).toEqual([{ micros: 5 }]);
           });
         } finally {
           respond.resolve();
@@ -521,7 +554,7 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
         }
         await fx.service.reviewJudgeTick();
         await expect.poll(async () => await fx.service.sql`select round(cost_usd * 1000000)::int as micros from network.cost_ledger
-          where app_id = 'friends' and kind = 'llm' and detail->>'purpose' = 'review_judge'`).toEqual([{ micros: 10 }]);
+          where app_id = 'friendship' and kind = 'llm' and detail->>'purpose' = 'review_judge'`).toEqual([{ micros: 10 }]);
         expect(attempts).toBe(1);
       }, { NETWORK_REVIEW_JUDGE_MAX_REQUESTS: "2", NETWORK_REVIEW_JUDGE_BUDGET_USD: "0.00001" });
     } finally { await inference.stop(true); }
@@ -535,19 +568,19 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
       try { await expect(fx.openPeer(holdEveryItem.judge)).rejects.toThrow(/database is missing network\.review_judge_reservations/); }
       finally { await fx.service.sql`alter table network.review_judge_reservations_unavailable rename to review_judge_reservations`; }
       await expect(fx.openPeer(holdEveryItem.judge)).resolves.toBeInstanceOf(NetworkService);
-    }, { friendsReview: true, reviewJudge: holdEveryItem.judge });
+    }, { friendshipReview: true, reviewJudge: holdEveryItem.judge });
   }, T);
 
   test("a running row with an expired lease and two claims is decided as interrupted without a call", async () => {
     const { calls, judge } = countingJudge(async () => reply("approve", "none"));
     await withItem(judge, async fx => {
-      const { work } = await friends(fx).readState(n => n.judgePackets(fx.clock.now()));
+      const { work } = await friendship(fx).readState(n => n.judgePackets(fx.clock.now()));
       const { packet, members } = work.find(w => w.packet.oppId === fx.item.oppId)!;
       const packetHash = sha256(stableStringify({ ...packet, packetHash: undefined }));
       const claimed = new Date(fx.clock.now() - 2 * judgeLeaseMs);
       await fx.service.sql`insert into network.review_judgments (app_id, network_id, opportunity_id, revision, packet_hash, base_packet_hash, packet, member_ids, rubric,
           status, claims, claimed_at, lease_until, prompt_version)
-        values ('friends', 'friends:nyc', ${packet.oppId}, ${packet.revision}, ${packetHash}, ${packet.basePacketHash}, ${{ ...packet, packetHash }}::jsonb,
+        values ('friendship', 'friendship:nyc', ${packet.oppId}, ${packet.revision}, ${packetHash}, ${packet.basePacketHash}, ${{ ...packet, packetHash }}::jsonb,
           ${fx.service.sql.array(Object.values(members), "TEXT")}, 'adult', 'running', 2, ${claimed}, ${new Date(fx.clock.now() - 1)}, ${REVIEW_JUDGE_PROMPT_VERSION})`;
       await settle(fx);
       expect(calls).toHaveLength(0);
@@ -560,13 +593,13 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
   test("a stored approval written by another judge is not applied, and nobody is contacted", async () => {
     const { calls, judge } = countingJudge(async () => reply("approve", "none"));
     await withItem(judge, async fx => {
-      const { work } = await friends(fx).readState(n => n.judgePackets(fx.clock.now()));
+      const { work } = await friendship(fx).readState(n => n.judgePackets(fx.clock.now()));
       const { packet, members } = work.find(w => w.packet.oppId === fx.item.oppId)!;
       const packetHash = sha256(stableStringify({ ...packet, packetHash: undefined }));
       const at = new Date(fx.clock.now());
       await fx.service.sql`insert into network.review_judgments (app_id, network_id, opportunity_id, revision, packet_hash, base_packet_hash, packet, member_ids, rubric,
           status, claims, claimed_at, lease_until, verdict, reason, prompt_version, decided_at, reviewer)
-        values ('friends', 'friends:nyc', ${packet.oppId}, ${packet.revision}, ${packetHash}, ${packet.basePacketHash}, ${{ ...packet, packetHash }}::jsonb,
+        values ('friendship', 'friendship:nyc', ${packet.oppId}, ${packet.revision}, ${packetHash}, ${packet.basePacketHash}, ${{ ...packet, packetHash }}::jsonb,
           ${fx.service.sql.array(Object.values(members), "TEXT")}, 'adult', 'decided', 1, ${at}, ${at}, 'approve', 'none', ${REVIEW_JUDGE_PROMPT_VERSION}, ${at}, 'judge-from-another-process')`;
       await settle(fx);
       expect(calls).toHaveLength(0);
@@ -609,34 +642,67 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
     }
   });
 
+  test("retention sees a safety case another service opens while the judge is running", async () => {
+    const judging = deferred<void>(), release = deferred<void>();
+    const { judge } = countingJudge(async () => {
+      judging.resolve();
+      await release.promise;
+      return reply("flag", "weak_fit");
+    });
+    await withItem(judge, async fx => {
+      const peer = await fx.openPeer(judge);
+      const old = new Date(fx.clock.now() - 92 * DAY);
+      await fx.service.sql`insert into network.review_judgments (app_id, network_id, opportunity_id, revision, packet_hash, base_packet_hash, packet, member_ids, rubric,
+          status, claims, claimed_at, lease_until, verdict, reason, prompt_version, decided_at, reviewer)
+        values ('friendship', 'friendship:nyc', 'prior-judgment', 0, 'prior', 'prior', '{}'::jsonb, ${fx.service.sql.array([fx.requesterId], "TEXT")}, 'adult',
+          'decided', 0, ${old}, ${old}, 'flag', 'weak_fit', ${REVIEW_JUDGE_PROMPT_VERSION}, ${old}, ${SIM_REVIEW_JUDGE})`;
+      const pass = fx.service.reviewJudgeTick();
+      try {
+        await judging.promise;
+        expect(await peer.runtimeFor("friendship")!.unitOfWork(net =>
+          net.holdMember(fx.requesterId, "safety-fixture", "opened while judging"))).toEqual({ ok: true });
+      } finally {
+        release.resolve();
+        await pass;
+      }
+      expect(await fx.service.sql`select 1 from network.review_judgments
+        where app_id='friendship' and opportunity_id='prior-judgment'`).toHaveLength(1);
+    });
+  }, T);
+
   test("erasure deletes the member's judgments, the purge keeps an old judgment of a member with an open safety case, and the request counter stays", async () => {
     const { judge } = countingJudge(async () => reply("flag", "weak_fit"));
     await withItem(judge, async fx => {
       await settle(fx);
       expect(await rowsOf(fx)).toHaveLength(1);
       const [candidate] = await fx.service.sql`select m.id from network.members m join platform.phone_identities p on p.person_id = m.person_id
-        where m.app_id = 'friends' and p.e164 = ${fx.candidate.phone}` as { id: string }[];
+        where m.app_id = 'friendship' and p.e164 = ${fx.candidate.phone}` as { id: string }[];
       const candidateId = candidate!.id;
-      expect(await friends(fx).unitOfWork(n => n.holdMember(candidateId, "safety-fixture", "open case for the retention check"))).toEqual({ ok: true });
-      expect(await friends(fx).readState(n => n.safetyCases().some(c => c.memberId === candidateId && c.status !== "closed"))).toBe(true);
+      expect(await friendship(fx).unitOfWork(n => n.holdMember(candidateId, "safety-fixture", "open case for the retention check"))).toEqual({ ok: true });
+      expect(await friendship(fx).readState(n => n.safetyCases().some(c => c.memberId === candidateId && c.status !== "closed"))).toBe(true);
       const older = new Date(fx.clock.now() - 92 * DAY), old = new Date(fx.clock.now() - 91 * DAY);
       await fx.service.sql`insert into network.review_judgments (app_id, network_id, opportunity_id, revision, packet_hash, base_packet_hash, packet, member_ids, rubric,
           status, claims, claimed_at, lease_until, verdict, reason, prompt_version, decided_at, reviewer)
-        select 'friends', 'friends:nyc', 'opp-retained-fixture', g, 'hash-opp-retained-fixture', 'hash-opp-retained-fixture', '{}'::jsonb, ${fx.service.sql.array([candidateId], "TEXT")}, 'adult',
+        select 'friendship', 'friendship:nyc', 'opp-retained-fixture', g, 'hash-opp-retained-fixture', 'hash-opp-retained-fixture', '{}'::jsonb, ${fx.service.sql.array([candidateId], "TEXT")}, 'adult',
           'decided', 0, ${older}, ${older}, 'flag', 'weak_fit', ${REVIEW_JUDGE_PROMPT_VERSION}, ${older}, ${SIM_REVIEW_JUDGE}
         from generate_series(0, 500) g`;
       await fx.service.sql`insert into network.review_judgments (app_id, network_id, opportunity_id, revision, packet_hash, base_packet_hash, packet, member_ids, rubric,
           status, claims, claimed_at, lease_until, verdict, reason, prompt_version, decided_at, reviewer)
-        values ('friends', 'friends:nyc', 'opp-purged-fixture', 0, 'hash-opp-purged-fixture', 'hash-opp-purged-fixture', '{}'::jsonb, ${fx.service.sql.array(["member-gone-fixture"], "TEXT")}, 'adult',
+        values ('friendship', 'friendship:nyc', 'opp-purged-fixture', 0, 'hash-opp-purged-fixture', 'hash-opp-purged-fixture', '{}'::jsonb, ${fx.service.sql.array(["member-gone-fixture"], "TEXT")}, 'adult',
           'decided', 0, ${old}, ${old}, 'flag', 'weak_fit', ${REVIEW_JUDGE_PROMPT_VERSION}, ${old}, ${SIM_REVIEW_JUDGE})`;
+      const [saved] = await fx.service.sql`delete from network.network_state where id = 'friendship:nyc' returning id, version, state, saved_at`;
       await fx.service.reviewJudgeTick();
-      const kept = await fx.service.sql`select opportunity_id, count(*)::int as n from network.review_judgments where app_id = 'friends' and opportunity_id like 'opp-%-fixture'
+      expect((await fx.service.sql`select count(*)::int as n from network.review_judgments
+        where app_id = 'friendship' and opportunity_id like 'opp-%-fixture'`)[0]!.n).toBe(502);
+      await fx.service.sql`insert into network.network_state ${fx.service.sql(saved!)}`;
+      await fx.service.reviewJudgeTick();
+      const kept = await fx.service.sql`select opportunity_id, count(*)::int as n from network.review_judgments where app_id = 'friendship' and opportunity_id like 'opp-%-fixture'
         group by opportunity_id` as { opportunity_id: string; n: number }[];
       expect(kept).toEqual([{ opportunity_id: "opp-retained-fixture", n: 501 }]);
       expect(await requestsToday(fx)).toBe(1);
-      expect(await fx.service.accounts.leave(APPS.friends, { e164: fx.requester.phone, personId: fx.requester.personId })).toBe(true);
+      expect(await fx.service.accounts.leave(APPS.friendship, { e164: fx.requester.phone, personId: fx.requester.personId })).toBe(true);
       expect(await rowsOf(fx)).toEqual([]);
-      expect((await fx.service.sql`select count(*)::int as n from network.review_judgments where app_id = 'friends' and opportunity_id = 'opp-retained-fixture'`)[0]!.n).toBe(501);
+      expect((await fx.service.sql`select count(*)::int as n from network.review_judgments where app_id = 'friendship' and opportunity_id = 'opp-retained-fixture'`)[0]!.n).toBe(501);
       expect(await requestsToday(fx)).toBe(1);
     });
   }, T);
@@ -649,5 +715,174 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
       expect(await heldItem(fx)).toMatchObject({ exception: { verdict: "undecided", reason: "unparseable" } });
       expect(await outbound(fx)).toBe(0);
     });
+  }, T);
+
+  test("migration 0132 city-sharded reservation sustains >= 60,000 req/day burst rate with p99 < 25ms and zero spurious HeldForStaff spillover (#1681)", async () => {
+    // 1. Elastic MAU scaling lifts the legacy 4,000 req/day ceiling cleanly to >= 60,000 req/day at 200k MAU.
+    const envLimits = reviewJudgeLimitsFromEnv({});
+    const scaled = scaledReviewJudgeLimits(envLimits, 4, 200_000);
+    expect(scaled.cityRequestLimit).toBeGreaterThanOrEqual(60_000);
+    expect(scaled.requestLimit).toBeGreaterThanOrEqual(240_000);
+    expect(scaled.shardCount).toBe(16);
+
+    // 2. Separate SafetyHold vs CapacityHold classification
+    expect(classifyReviewHoldCategory("flag", "red_flag")).toBe("SafetyHold");
+    expect(classifyReviewHoldCategory("undecided", "unparseable")).toBe("SafetyHold");
+    expect(classifyReviewHoldCategory("cannot_run", "model_error")).toBe("SafetyHold");
+    expect(classifyReviewHoldCategory("cannot_run", "budget_reached")).toBe("CapacityHold");
+    expect(classifyReviewHoldCategory("cannot_run", "request_limit_reached")).toBe("CapacityHold");
+    expect(classifyReviewHoldCategory("approve", "none")).toBe("NoHold");
+
+    // 3. PG16 concurrent burst across 16 horizontal shards on network.review_judge_shard_buckets
+    const { judge } = countingJudge(async () => reply("approve", "none"));
+    await withItem(judge, async fx => {
+      const bucketDate = dayOf(fx.clock.now());
+      const nowMs = fx.clock.now();
+      const totalBurst = 320; // concurrent burst; >= 60,000 req/day = 0.694 req/s (320 reqs in < 2s is > 13M req/day eq!)
+      const latenciesMs: number[] = [];
+      let spuriousRejects = 0;
+
+      // Warm up all 16 city shard buckets and the prepared query plan before measuring p99.
+      await fx.service.sql.begin(async tx => {
+        await tx`select set_config('app.app_id', 'friendship', true)`;
+        for (let s = 0; s < 16; s += 1) {
+          await tx`insert into network.review_judge_shard_buckets (app_id, city_id, bucket_date, shard_id, requests_used, spent_micros, updated_at)
+            values ('friendship', 'nyc', ${bucketDate}::date, ${s}, 0, 0, ${new Date(nowMs)}) on conflict do nothing`;
+        }
+        await reserveReviewJudgeShard(tx, {
+          appId: "friendship",
+          cityId: "nyc",
+          bucketDate,
+          oppId: "warmup-opp",
+          revision: 0,
+          cityRequestLimit: 60_000,
+          cityBudgetMicros: 600_000_000,
+          reserveMicros: 1_000,
+          nowMs,
+          shardCount: 16,
+        });
+      });
+
+      // Measure concurrent per-shard reservation throughput & p99 across 4 parallel workers,
+      // one atomic single-shard transaction per claim (matches production: zero multi-shard lock order,
+      // zero coarse advisory lock, zero pool contention).
+      const burstConcurrency = 4;
+      const burstStart = performance.now();
+      let cursor = 0;
+      await Promise.all(Array.from({ length: burstConcurrency }, async () => {
+        while (true) {
+          const idx = cursor++;
+          if (idx >= totalBurst) break;
+          const r = await fx.service.sql.begin(async tx => {
+            await tx`select set_config('app.app_id', 'friendship', true)`;
+            const t0 = performance.now();
+            const res = await reserveReviewJudgeShard(tx, {
+              appId: "friendship",
+              cityId: "nyc",
+              bucketDate,
+              oppId: `burst-opp-${idx}`,
+              revision: 0,
+              cityRequestLimit: 60_000,
+              cityBudgetMicros: 600_000_000,
+              reserveMicros: 1_000,
+              nowMs,
+              shardCount: 16,
+            });
+            latenciesMs.push(performance.now() - t0);
+            return res;
+          });
+          if (!r.reserved || r.holdCategory !== "NoHold") spuriousRejects += 1;
+        }
+      }));
+      const elapsedSec = Math.max(0.001, (performance.now() - burstStart) / 1000);
+      const equivalentPerDay = (totalBurst / elapsedSec) * 86_400;
+      const sorted = [...latenciesMs].sort((a, b) => a - b);
+      const p99Ms = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.99))]!;
+
+      expect(spuriousRejects).toBe(0);
+      expect(equivalentPerDay).toBeGreaterThanOrEqual(60_000);
+      expect(p99Ms).toBeLessThan(25);
+
+      const usage = await fx.service.sql.begin(async tx => {
+        await tx`select set_config('app.app_id', 'friendship', true)`;
+        return queryReviewJudgeShardUsage(tx, "friendship", "nyc", bucketDate);
+      });
+      expect(usage.requestsUsed).toBe(totalBurst + 1);
+      expect(usage.spentMicros).toBe((totalBurst + 1) * 1_000);
+      expect(usage.activeShards).toBeGreaterThanOrEqual(8);
+    });
+  }, T);
+
+  test("minor roster routed to a non-frontier model fails closed to HeldForStaff and records minor_frontier_lock_blocked audit event (#1681)", async () => {
+    let downgradedCalls = 0;
+    const downgradedJudge: ReviewJudge = {
+      reviewer: SIM_REVIEW_JUDGE,
+      model: "qwen3-32b-open",
+      provider: "self_hosted",
+      judge: async () => {
+        downgradedCalls += 1;
+        return reply("approve", "none");
+      },
+    };
+    await withSignedTurnFixture(async fx => {
+      const { accounts, sql } = fx.service;
+      const rt = fx.service.runtimeFor("friendship")!;
+      const members = [];
+      for (const [phone, name, birthDate] of [
+        ["+12125550151", "Nora", 20100315], ["+12125550152", "Owen", 20090601], ["+12125550153", "Pia", 20091001],
+      ] as const) {
+        const joined = await accounts.join(APPS.friendship, { e164: phone, personId: null }, {
+          firstName: name, birthDate, interests: ["climbing", "hiking"], neighborhood: "Greenpoint",
+          consent: { sms: true, wording: APPS.friendship.consent.text },
+        });
+        if (!joined.ok) throw new Error(`Teen fixture join failed for ${name}: ${joined.error}`);
+        members.push(joined.membership);
+        for (const text of ["I enjoy climbing and hiking.", "Weekends mostly.", "A small group is good."]) {
+          await fx.sendTurn(phone, text, { app: "friendship" });
+        }
+      }
+      const place = PLAN_VENUES.flatMap(venue => venue.activities.map(activityId => ({ venue, activityId }))).find(({ venue, activityId }) => {
+        const size = plans.activityById.get(activityId)?.groupSize;
+        return !!size && size[0] <= 3 && size[1] >= 3 && planCatalogPlace({ venueId: venue.id, activityId, city: "nyc" });
+      });
+      if (!place) throw new Error("No all-ages fixture place fits three people");
+      const now = fx.clock.now(), start = Date.UTC(2026, 9, 17, 15);
+      const plan: plans.Plan = {
+        id: "teen-frontier-lock-audit", city: "nyc", activityId: place.activityId, venueId: place.venue.id,
+        place: { name: place.venue.name, area: place.venue.area }, window: { start, end: start + 2 * HOUR },
+        invited: members.map(member => member.memberId), alternates: [], partner: false,
+        size: { min: 3, target: 3, max: 3 }, quorum: 3, probeDeadline: now + 3 * DAY,
+        score: 0.6, u: {}, familiar: {}, createdAt: now, category: "social",
+      };
+      const oppId = await rt.unitOfWork(n => n["submitPlan"](plan, now)?.id);
+      if (!oppId) throw new Error("The teen plan must enter review");
+
+      await fx.service.reviewJudgeTick([rt]);
+      expect(downgradedCalls).toBe(0);
+
+      // Must fail closed into HeldForStaff (cannot_run / model_error) with zero outbound messages
+      const [row] = await sql<{ verdict: string; reason: string; rubric: string }[]>`
+        select verdict, reason, rubric from network.review_judgments
+        where app_id = 'friendship' and opportunity_id = ${oppId}`;
+      expect(row).toMatchObject({ verdict: "cannot_run", reason: "model_error", rubric: "minor" });
+      expect(await sql`select id from network.messages where opportunity_id = ${oppId} and direction = 'outbound'`).toEqual([]);
+
+      // Must record explicit minor_frontier_lock_blocked audit event in network.staff_audit
+      const lockAudits = await sql<{ action: string; ok: boolean; detail: Record<string, unknown> }[]>`
+        select action, ok, detail from network.staff_audit
+        where actor = 'review_judge' and action = 'minor_frontier_lock_blocked' and target_id = ${oppId}`;
+      expect(lockAudits).toHaveLength(1);
+      expect(lockAudits[0]).toMatchObject({
+        action: "minor_frontier_lock_blocked",
+        ok: false,
+        detail: {
+          rubric: "minor",
+          rosterHasMinor: true,
+          attemptedProvider: "self_hosted",
+          attemptedModel: "qwen3-32b-open",
+          holdCategory: "SafetyHold",
+        },
+      });
+    }, { friendshipReview: true, reviewJudge: downgradedJudge });
   }, T);
 });

@@ -20,7 +20,7 @@ pure def lawAnotherVenueCannotAuthorizeLink(reviewed: bool, scheduled: bool, con
 
 ### Recheck the original confirmation before delivery
 
-Use the same current venue entry and the exact message saved for this participant and opportunity. Confirm the scheduled booking is still at its original revision and that the message contains the current approved URL once on its final line. This authorization applies to that exact URL and leaves the normal checks for all other content in place. An old confirmation whose URL or booking changed cannot authorize delivery or replay.
+Use the same current venue entry and the exact message saved for this participant and opportunity. Confirm the scheduled booking is still at the revision at which that participant's confirmation was created and that the message contains the current approved URL once on its final line. This authorization applies to that exact URL and leaves the normal checks for all other content in place. An old confirmation whose URL or booking changed cannot authorize delivery or replay.
 
 ```quint
 pure def venueBookingLinkMayDeliver(bookingAllowed: bool, originalRevision: bool, exactMessage: bool, exactFinalLine: bool): bool =

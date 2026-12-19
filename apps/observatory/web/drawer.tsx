@@ -26,7 +26,7 @@ import {
 import {
   Alert, Button, Checkbox, cn, DataCell, DataTable, Disclosure, drawerTabLabel, DrawerTabs, EmptyState, FactLine, focusRing, Input, InspectorSection, Kpi, KpiGrid, Label, LorenzCurve,
   MeterBars, Segments, Select, SelectItem, StatusMark, TableRow, type DrawerTabCount, type MeterRow, type MeterTone, type SegmentOption,
-} from "@thenetwork/ui";
+} from "@thenetwork/ui/console";
 import type { EngineRunSummary, ObsFeedItem } from "../src/types.ts";
 import { Config, Lab, Requests, RunDiffView, SafetyCases, TeenIntrosSwitch } from "./admin.tsx";
 import { AnalyticsWorkspace, MockTrafficPanel, PipelineFunnel } from "./analytics.tsx";

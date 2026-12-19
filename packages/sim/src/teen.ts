@@ -1,7 +1,7 @@
 import { ageSideOf, localParts, type AgeSide, type Member } from "@thenetwork/core";
-import { teenFriendRole, teenIntroShape } from "../../core/src/generated/friendIntroAge.ts";
-import { teenFriendCategory, teenFriendLane, teenGenerator, type MatchLane } from "../../core/src/generated/matchLane.ts";
-import { teenMeetingAllowed } from "../../core/src/generated/teenIntroSwitch.ts";
+import { teenFriendRole, teenIntroShape } from "@thenetwork/core/rules/friendIntroAge";
+import { teenFriendCategory, teenFriendLane, teenGenerator, type MatchLane } from "@thenetwork/core/rules/matchLane";
+import { teenMeetingAllowed } from "@thenetwork/core/rules/teenIntroSwitch";
 
 export const UNKNOWN_AGE_SIDE: AgeSide = { adult: false, ready: false, birthKey: 0 };
 
@@ -24,6 +24,8 @@ export const teenMinutesAllowed = (startMinute: number, minutes: number): boolea
   teenMeetingAllowed(true, false, startMinute, startMinute + minutes, false);
 
 export function teenWindowAllowed(tz: string, start: number, end: number): boolean {
+  if (!(end >= start)) return false;
   const local = localParts(start, tz);
-  return teenMinutesAllowed(local.hour * 60 + local.minute, Math.ceil((end - start) / 60_000));
+  const subMinute = (((start % 60_000) + 60_000) % 60_000) / 60_000;
+  return teenMinutesAllowed(local.hour * 60 + local.minute + subMinute, (end - start) / 60_000);
 }

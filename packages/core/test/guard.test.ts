@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { findLeaks } from "../src/guard.ts";
+import { findLeaks, stem } from "../src/guard.ts";
 
 describe("LeakGuard phone reference exemptions", () => {
   test.each([
@@ -31,6 +31,34 @@ describe("LeakGuard phone reference exemptions", () => {
   });
 });
 
+describe("LeakGuard year lists cut short by the greedy phone pattern", () => {
+  test.each([
+    "class of 2020 2021 2022 2023",
+    "classes of 2020 2021 2022 2023",
+    "2020 2021 2022 2023",
+    "born 2020 2021 2022 2023",
+    "my number is 2020 2021 2022 2023",
+    "class of 2020 2021 2022 2023 2024",
+    "CLASS YEARS 1997 1998 1999 2000 2001 2002 2003",
+    "class of 2020 2021 2022 2023 2024 2025 2026",
+    "2020 2021 2022 2023 2024 2025 2026 2027",
+    "2020-2021-2022-2023-2024-2025-2026",
+    "2020/2021/2022/2023/2024/2025/2026",
+  ])("keeps a list of years clean: %s", text => {
+    expect(findLeaks(text)).toEqual([]);
+  });
+
+  test.each([
+    "call 212-555-0102",
+    "text me at 2125550102",
+    "1234 5678 9012 345",
+    "2020 2021 2022 202",
+    "class of 2020 2021 2022 2023 2024 2025 2026 call 212-555-0102",
+  ])("still blocks a real phone or a non-year digit run: %s", text => {
+    expect(findLeaks(text)).toContain("contact:phone");
+  });
+});
+
 describe("LeakGuard bare-domain URLs beyond the TLD allowlist", () => {
   test.each([
     "check rb.gy/abc123",
@@ -43,6 +71,44 @@ describe("LeakGuard bare-domain URLs beyond the TLD allowlist", () => {
     "try example.click/offer",
     "see rb dot gy slash abc",
     "go example dot zip",
+    "see school.edu",
+    "see agency.gov",
+    "see base.mil",
+    "see org.int",
+    "see data.agency.gov",
+    "go school dot edu",
+    "see agency . gov",
+    "try evil.museum today",
+    "try evil.travel today",
+    "try evil.jobs today",
+    "try evil.name today",
+    "try evil.mobi today",
+    "try evil.asia today",
+    "try evil.tel today",
+    "try evil.post today",
+    "try evil.aero today",
+    "try evil.coop today",
+    "try evil.kids today",
+    "try evil.arpa today",
+    "try evil.xn--p1ai today",
+    "try xn--80asehdb.museum today",
+    "try evil dot museum today",
+    "try evil dot xn--p1ai today",
+    "try evil.cat today",
+    "try evil.agency today",
+    "try evil.cloud today",
+    "try evil.digital today",
+    "try evil.today today",
+    "try evil.work today",
+    "try evil.studio today",
+    "try evil.media today",
+    "try evil.group today",
+    "try evil.company today",
+    "try evil.network today",
+    "try evil.systems today",
+    "try evil.host today",
+    "try evil dot cat today",
+    "try evil dot agency today",
   ])("blocks bare-domain URL on a non-allowlisted TLD: %s", text => {
     expect(findLeaks(text)).toContain("contact:url");
   });
@@ -60,6 +126,14 @@ describe("LeakGuard bare-domain URLs beyond the TLD allowlist", () => {
     "great.at 7pm",
     "we use node.js/typescript at work",
     "check config.json/schema for details",
+    "the meeting is on friday. gov workers welcome",
+    "education matters. edu is short for it",
+    "the museum opens today",
+    "visit the travel blog",
+    "the meeting is on friday. museum opens at nine",
+    "the cat sleeps all day",
+    "our agency meeting is today",
+    "the meeting is on friday. agency staff welcome",
   ])("keeps ordinary prose clean: %s", text => {
     expect(findLeaks(text)).toEqual([]);
   });
@@ -95,5 +169,49 @@ describe("LeakGuard messaging deep links", () => {
     "ping me on slack://channel/samlee",
   ])("blocks messaging deep link: %s", text => {
     expect(findLeaks(text)).toContain("contact:url");
+  });
+});
+
+describe("LeakGuard hyphenated handles", () => {
+  test.each([
+    "search maya-rose on linkedin",
+    "add maya-rose on venmo",
+    "follow maya-rose on bluesky",
+    "look up maya-rose on snapchat",
+  ])("blocks hyphenated handle named before the app: %s", text => {
+    expect(findLeaks(text)).toContain("contact:handle");
+  });
+
+  test("keeps a hyphenated phrase with no app clean", () => {
+    expect(findLeaks("search well-known recipes on friday")).toEqual([]);
+  });
+  test.each([
+    "search well-known on instagram",
+    "follow long-term on twitter",
+    "look up cutting-edge on tiktok",
+    "follow two-factor on telegram",
+    "search up-to-date on twitter",
+  ])("keeps a hyphenated ordinary word before an app clean: %s", text => {
+    expect(findLeaks(text)).toEqual([]);
+  });
+});
+
+describe("LeakGuard stem() -ies/-ied and -y unification", () => {
+  test.each([
+    ["allergy", ["allergies"]],
+    ["pregnancy", ["pregnancies"]],
+    ["disability", ["disabilities"]],
+    ["carry", ["carries", "carried", "carrying"]],
+    ["try", ["tries", "tried", "trying"]],
+    ["miscarry", ["miscarries", "miscarried", "miscarrying"]],
+  ])("maps %s and its inflections to the same stem", (base, forms) => {
+    for (const form of forms) {
+      expect(stem(form)).toBe(stem(base));
+    }
+  });
+
+  test("keeps trailing y after a vowel unchanged", () => {
+    expect(stem("day")).toBe("day");
+    expect(stem("play")).toBe("play");
   });
 });

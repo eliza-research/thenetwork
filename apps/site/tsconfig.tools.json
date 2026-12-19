@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "erasableSyntaxOnly": false,
+    "incremental": true,
+    "tsBuildInfoFile": "../../.cache/typecheck/sites.tsbuildinfo"
+  },
+  "include": [
+    "test/**/*.test.ts",
+    "sites.ts",
+    "dev.ts",
+    "build-plugins.ts",
+    "deploy/router.test.ts",
+    "deploy/smoke.test.ts",
+    "deploy/pages-worker.ts"
+  ]
+}

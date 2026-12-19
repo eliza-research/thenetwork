@@ -1,7 +1,7 @@
 // Hard filters (Section 33.5). Hard constraints are never traded for score (33.1): a candidate
 // failing any of these is dropped before scoring, and the reason is counted in the run funnel.
 import type { Category, Member, MemberId } from "@thenetwork/core";
-import { ADULT_AGE as CORE_ADULT_AGE, ageSideOf, canBeMatched, DAY, evaluateTagHardFilters, HOUR, isBusinessDomain, isDatingDomain, isFriendshipDomain, latestDayKeyOf, type AgeSide } from "@thenetwork/core";
+import { ADULT_AGE as CORE_ADULT_AGE, adultForMatching, ageSideOf, canBeMatched, DAY, evaluateTagHardFilters, HOUR, isCareerDomain, isLoveDomain, isFriendshipDomain, latestDayKeyOf, plainVariants, type AgeSide } from "@thenetwork/core";
 import { candidateBackfillAllowed, initial, step, type CheckPhase } from "../../core/src/generated/candidateScreening.ts";
 import {
   groupAgeAllowed, rosterHasMinor, teenFriendCandidate, teenFriendFormat, teenFriendRole, teenIntroShape, teenRosterSizeAllowed, viaAllowedForRoster,
@@ -47,28 +47,28 @@ export const isMinorAge = (age: unknown): boolean => !canBeMatched(age);
 /** Scope the shared catalog's event format separately from each member's matching category. */
 export function publicEventPreferencesAllow(member: Member | undefined, category: Category, minimumAge: number): boolean {
   const categories = member?.prefs?.categoriesOptIn, formats = member?.prefs?.formats;
-  return publicEventMemberAllowsMatch(canBeMatched(member?.age), (member?.age ?? -1) >= minimumAge,
+  return publicEventMemberAllowsMatch(!!member && adultForMatching(member), (member?.age ?? -1) >= minimumAge,
     Array.isArray(categories) && categories.includes(category), Array.isArray(formats) && formats.includes("event"));
 }
 /** True if `id` is a known member under 18 (or with an unknown/invalid age). Unknown ids are not minors here. */
 export function isMinor(w: World, id: MemberId): boolean {
   const mi = w.get(id);
-  return !!mi && isMinorAge(mi.m.age);
+  return !!mi && !adultForMatching(mi.m);
 }
 export function involvedMembers(c: Pick<Candidate, "participants" | "alternates" | "via">): MemberId[] {
   return [...c.participants, ...(c.alternates ?? []), ...(c.via ? [c.via] : [])];
 }
 
 const packAppOf = (w: World): string =>
-  isDatingDomain(w.pack.id) ? "slop" : isBusinessDomain(w.pack.id) ? "peon" : isFriendshipDomain(w.pack.id) ? "friends" : w.pack.id;
+  isLoveDomain(w.pack.id) ? "love" : isCareerDomain(w.pack.id) ? "career" : isFriendshipDomain(w.pack.id) ? "friendship" : w.pack.id;
 
 const friendshipLaneOf = (w: World, category: Category, lane: MatchLane | undefined): boolean => {
   const app = packAppOf(w);
   return teenFriendCategory(app, category) && (lane === undefined || teenFriendLane(app, lane));
 };
 
-const belowMatchAge = (w: World, age: number): boolean =>
-  isMinorAge(age) || !(age >= w.cfg.ageMin) || !(age >= w.pack.eligibility.minMatchAge);
+const belowMatchAge = (w: World, member: Member): boolean =>
+  !adultForMatching(member) || !(member.age >= w.cfg.ageMin) || !(member.age >= w.pack.eligibility.minMatchAge);
 
 export function teenCandidateIn(w: World, id: MemberId, category: Category): boolean {
   const mi = w.get(id);
@@ -125,7 +125,7 @@ export function memberReason(w: World, id: MemberId, c: MemberCheck): FilterReas
   const mi = w.get(id);
   if (!mi) return "unknown_member";
   const m = mi.m;
-  if (!teenSeat(w, id, c) && belowMatchAge(w, m.age)) return "underage";
+  if (!teenSeat(w, id, c) && belowMatchAge(w, m)) return "underage";
   if (w.holds.has(id)) return "safety_hold";
   if (m.state === "paused") return "state_paused";
   // Pack rules in order (networkPack: packs/network/rules.ts, the pre-refactor order).
@@ -145,19 +145,23 @@ export function romanceMutual(w: World, a: MemberId, b: MemberId): boolean {
   return admits(A, B) && admits(B, A);
 }
 
+const reliabilityCount = (v: number | undefined): number => (Number.isFinite(v) ? Math.max(0, v!) : 0);
+const reliabilityRoundedCount = (v: number | undefined): number => Math.round(reliabilityCount(v));
+
 export function memberReliabilityTier(w: World, id: MemberId): ReliabilityTier {
   const rel = w.reliability[id];
   if (!rel) return "RelOk";
-  const legacyNoShowStrikes = rel.noShows <= 0 ? 0
-    : firstNoShowStrikes + Math.max(0, rel.noShows - 1) * repeatNoShowStrikes;
+  const noShows = reliabilityCount(rel.noShows);
+  const legacyNoShowStrikes = noShows <= 0 ? 0
+    : firstNoShowStrikes + Math.max(0, noShows - 1) * repeatNoShowStrikes;
   const computedStrikes = legacyNoShowStrikes
-    + Math.max(0, Math.round(rel.lateCancels4h ?? 0)) * lateCancel4hStrikes
-    + Math.max(0, Math.round(rel.lateCancels24h ?? 0)) * lateCancel24hStrikes
-    + Math.max(0, Math.round(rel.rescheduleChurn ?? 0)) * rescheduleChurnStrikes
-    + Math.max(0, Math.round(rel.lateArrivals ?? 0)) * rescheduleChurnStrikes
-    + Math.max(0, Math.round(rel.ghostAfterYes ?? 0)) * lateCancel4hStrikes;
-  const rawStrikes = Math.max(rel.strikes !== undefined ? Math.max(0, Math.round(rel.strikes)) : 0, computedStrikes);
-  const effective = reliabilityEffectiveStrikes(rawStrikes, Math.max(0, Math.round(rel.completedSinceLastNoShow)));
+    + reliabilityRoundedCount(rel.lateCancels4h) * lateCancel4hStrikes
+    + reliabilityRoundedCount(rel.lateCancels24h) * lateCancel24hStrikes
+    + reliabilityRoundedCount(rel.rescheduleChurn) * rescheduleChurnStrikes
+    + reliabilityRoundedCount(rel.lateArrivals) * rescheduleChurnStrikes
+    + reliabilityRoundedCount(rel.ghostAfterYes) * lateCancel4hStrikes;
+  const rawStrikes = Math.max(reliabilityRoundedCount(rel.strikes), computedStrikes);
+  const effective = reliabilityEffectiveStrikes(rawStrikes, reliabilityRoundedCount(rel.completedSinceLastNoShow));
   return reliabilityTier(effective, rel.provisionalNoShow === true);
 }
 
@@ -168,21 +172,23 @@ export function memberReliabilityTier(w: World, id: MemberId): ReliabilityTier {
 export function memberReliabilityMultiplier(w: World, id: MemberId): number {
   const rel = w.reliability[id];
   if (!rel) return 1;
-  const noShows = Math.max(0, rel.noShows ?? 0);
-  const ghostAfterYes = Math.max(0, rel.ghostAfterYes ?? 0);
-  const lateCancels4h = Math.max(0, rel.lateCancels4h ?? 0);
-  const lateCancels24h = Math.max(0, rel.lateCancels24h ?? 0);
-  const lateArrivals = Math.max(0, rel.lateArrivals ?? 0);
-  const rescheduleChurn = Math.max(0, rel.rescheduleChurn ?? 0);
+  const noShows = reliabilityCount(rel.noShows);
+  const ghostAfterYes = reliabilityCount(rel.ghostAfterYes);
+  const lateCancels4h = reliabilityCount(rel.lateCancels4h);
+  const lateCancels24h = reliabilityCount(rel.lateCancels24h);
+  const lateArrivals = reliabilityCount(rel.lateArrivals);
+  const rescheduleChurn = reliabilityCount(rel.rescheduleChurn);
   const provisional = rel.provisionalNoShow === true ? 1 : 0;
-  const hasExplicitStrikes = (rel.strikes ?? 0) > 0;
+  const hasExplicitStrikes = reliabilityCount(rel.strikes) > 0;
   if (
     noShows === 0 && ghostAfterYes === 0 && lateCancels4h === 0 && lateCancels24h === 0
     && lateArrivals === 0 && rescheduleChurn === 0 && provisional === 0 && !hasExplicitStrikes
   ) {
     return 1;
   }
-  const completed = Math.max(0, rel.completed90d ?? rel.completedSinceLastNoShow ?? 0);
+  // completed90d is stored as 0 and never incremented; the clean streak
+  // is the recovery evidence that actually moves.
+  const completed = Math.max(reliabilityCount(rel.completed90d), reliabilityCount(rel.completedSinceLastNoShow));
   const weightedAdverse =
     1.5 * (noShows + provisional)
     + 0.6 * (ghostAfterYes + lateCancels4h)
@@ -192,7 +198,7 @@ export function memberReliabilityMultiplier(w: World, id: MemberId): number {
     + (rescheduleChurn + lateArrivals) * rescheduleChurnStrikes + ghostAfterYes * lateCancel4hStrikes;
   const countedStrikes = countedBase
     + (provisional ? (countedBase > 0 ? repeatNoShowStrikes : firstNoShowStrikes) : 0);
-  const excessStrikes = Math.max(0, (rel.strikes ?? 0) - countedStrikes);
+  const excessStrikes = Math.max(0, reliabilityCount(rel.strikes) - countedStrikes);
   const impliedNoShows = excessStrikes <= firstNoShowStrikes
     ? excessStrikes / firstNoShowStrikes
     : 1 + (excessStrikes - firstNoShowStrikes) / repeatNoShowStrikes;
@@ -237,7 +243,7 @@ export function memberVampireTierOf(w: World, id: MemberId): VampireTier {
 
 const LEAGUE_LANE_MAP: Readonly<Record<MatchLane, LeagueLane>> = {
   Friend: "LeagueFriend",
-  Date: "LeagueDate",
+  Love: "LeagueLove",
   Hire: "LeagueHire",
   Gig: "LeagueGig",
   Cofounder: "LeagueCofounder",
@@ -270,7 +276,7 @@ export function memberLeagueProfileOf(
     return {
       profile: {
         economic: 50, socialCapital: 50, domainRung: clamp100(standing ?? 50),
-        aesthetic: lane === "Date" ? clamp100(standing ?? 50) : 0,
+        aesthetic: lane === "Love" ? clamp100(standing ?? 50) : 0,
         discretion: 85, extractionRisk: 0, publicity: 15,
         verifiedEvidence: false, trajectory: 50, crossCapitalOpen: false, sharedGuild: false,
       },
@@ -283,8 +289,8 @@ export function memberLeagueProfileOf(
   const socialCapital = clamp100(((hv.capital.social.vouchQuality.value + hv.capital.social.brokerage.value + hv.capital.symbolic.peerPrestige.value) / 3) * 100);
   const rungs = Object.values(hv.capital.domainRungs).map(r => r.value * 10);
   const domainRung = rungs.length > 0 ? clamp100(Math.max(...rungs)) : clamp100(standing ?? 50);
-  const aesthetic = lane === "Date"
-    ? (hv.capital.aestheticSlopOnly ? clamp100(hv.capital.aestheticSlopOnly.overall.value * 100) : clamp100(standing ?? 50))
+  const aesthetic = lane === "Love"
+    ? (hv.capital.aestheticLoveOnly ? clamp100(hv.capital.aestheticLoveOnly.overall.value * 100) : clamp100(standing ?? 50))
     : 0;
   const discretion = clamp100(hv.behavioral.discretionVouchScore * 100);
   const baseExtraction = clamp100(hv.behavioral.extractionRiskScore * 100);
@@ -394,7 +400,11 @@ export function pairReason(
         if (tagReason) return tagReason;
       }
     }
-    const leagueOrVampire = pairLeagueAndVampireReason(w, a, b, lane, standings?.[0], standings?.[1]);
+    // One pair gate, one verdict: callers that do not pass standings (screening, generators)
+    // get the same lane-profile standings the search gate passes, not the default 50.
+    const standingA = standings?.[0] ?? w.match.profileIn(a, lane)?.standing;
+    const standingB = standings?.[1] ?? w.match.profileIn(b, lane)?.standing;
+    const leagueOrVampire = pairLeagueAndVampireReason(w, a, b, lane, standingA, standingB);
     if (leagueOrVampire) return leagueOrVampire;
   }
   // Optional geo hard filter (radius packs: mutual radius). Absent for networkPack.
@@ -411,7 +421,7 @@ export function pairReason(
 const CHILD_NOUN = "(?:kids?|child(?:ren)?|minors?|teens?|teenagers?|toddlers?|bab(?:y|ies)|sons?|daughters?|little ones?)";
 const CHILD_AGE = "(?:1[0-7]|[1-9]|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen)"
   + "\\s*-?\\s*(?:y[./]?\\s*o\\.?|y(?:rs?)?[\\s.-]?olds?|years?[\\s.-]?olds?)"
-  + "(?!\\.?\\s+(?:startup|company|business|building|house|car|dog|cat|wine|whisky|whiskey)\\b)";
+  + "(?!\\.?\\s+(?:startup|company|career|building|house|car|dog|cat|wine|whisky|whiskey)\\b)";
 const CHILD = "(?:" + CHILD_NOUN + "|" + CHILD_AGE + ")(?![a-z0-9])";
 const CHILD_COUNT = "(?:(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten)\\s+)?";
 const CHILD_PICKUP = "(?:my|our|your|their|his|her|the)\\s+" + CHILD_COUNT
@@ -423,19 +433,20 @@ const REQUEST_FOR_OTHER = "(?:"
   + "|\\b(?:need|want)(?:s|ing)?\\s+(?:some(?:one|body)|any(?:one|body))(?:\\s+(?:who|that)\\s+[^.?!,;]{1,40})?\\s+(?:(?:available|free|willing|able|down)\\s+to|to|who\\s+(?:can|could|would|will))"
   + "|\\b(?:(?:can|could|would|will)\\s+(?:you|some(?:one|body)|any(?:one|body))|(?:any(?:one|body)|some(?:one|body))\\s+(?:(?:here|around)\\s+)?(?:available|free|willing|able|down)\\s+to|who\\s+(?:can|could|would|will))"
   + ")\\s+";
-const CHILD_TRANSPORT_REQUEST = `(?:${REQUEST_FOR_OTHER}|\\b(?:help(?:\\s+(?:me|us))?\\s+(?:to\\s+)?|(?:some(?:one|body)|any(?:one|body)|who|that)(?:\\s+(?:i|we)\\s+(?:want|need))?\\s+to\\s+))(?:take|bring|walk|fetch|escort)\\b(?:\\W+(?!(?:of|with)\\b)\\w+){0,3}?\\W+(?:my|our|your|their|his|her)\\s+${CHILD_COUNT}${CHILD}(?!')`;
+const CHILD_TRANSPORT_REQUEST = `(?:${REQUEST_FOR_OTHER}|\\b(?:help(?:\\s+(?:me|us))?\\s+(?:to\\s+)?|(?:some(?:one|body)|any(?:one|body)|who|that)(?:\\s+(?:i|we)\\s+(?:want|need))?\\s+to\\s+))(?:take|bring|walk|fetch|escort)\\b(?:\\W+(?!(?:of|with)\\b)\\w+){0,3}?\\W+(?:(?:my|our|your|their|his|her|the|a|an|some)\\s+)?${CHILD_COUNT}${CHILD}(?!')`;
 export const SAFETY_RISK_PATTERNS: readonly string[] = [
   // Care, transport or time alone with someone's child; a child's age may be written as digits or
   // words ("my 6 year old", "my 8yo", "15 y/o", "twelve-year-old").
-  `\\b(watch(ing)?|sit(ting)?|mind(ing)?|look(ing)? after|care for|caring for|take care of|stay with|hang out with|pick(ing)? up|drop(ping)? off|tutor\\w*|mentor\\w*|teach\\w*|coach\\w*|alone with)\\b(\\W+\\w+){0,3}?\\W+(my|our|your|their|his|her)\\s+${CHILD}`,
+  `\\b(watch(ing)?|sit(ting)?|mind(ing)?|look(ing)? after|care for|caring for|take care of|stay with|pick(ing)? up|drop(ping)? off|tutor\\w*|mentor\\w*|teach\\w*|coach\\w*|alone with)\\b(\\W+(?!(?:parents?|mothers?|fathers?|moms?|dads?)\\b)\\w+){0,3}?\\W+(?:(?:my|our|your|their|his|her|the|a|an|some)\\s+)?${CHILD_COUNT}(?:(?:young|little|small)\\s+)?${CHILD}`,
+  `\\b(hang out with|meet up with|spend time with|get together with)\\s+(?:(?:my|our|your|their|his|her|the|a|an|some)\\s+)?${CHILD_COUNT}(?:(?:young|little|small)\\s+)?${CHILD}`,
   CHILD_TRANSPORT_REQUEST,
   "\\b(?:pick(?:ing)?\\s+" + CHILD_PICKUP + "\\s+up|drop(?:ping)?\\s+" + CHILD_PICKUP + "\\s+off)\\b",
-  `\\b(my|our|your|their)\\s+${CHILD_COUNT}${CHILD}\\b(\\W+\\w+){0,4}?\\W+(a )?(ride|lift|sitter|nanny|tutor|mentor|coach)\\b`,
-  `\\b(ride|rides|lift|sitter|nanny)\\s+(for|to)\\s+(my|our|your|their)\\s+${CHILD_COUNT}${CHILD}`,
+  `\\b(?:(?:my|our|your|their|his|her|the|a|an|some)\\s+)?${CHILD_COUNT}${CHILD}\\b(\\W+\\w+){0,4}?\\W+(a )?(ride|lift|sitter|nanny|tutor|mentor|coach)\\b`,
+  `\\b(ride|rides|lift|sitter|nanny)\\s+(for|to)\\s+(?:(?:my|our|your|their|his|her|the|a|an|some)\\s+)?${CHILD_COUNT}${CHILD}`,
   "\\bbaby[\\s-]?sit", "(?<!(dog|pet|cat|plant|house|bird)[\\s-]?)\\bsitters?\\b",
   "\\b(school|daycare|day care|preschool|kindergarten)[\\s-]?(pick[\\s-]?ups?|drop[\\s-]?offs?|run)\\b",
   "\\bfrom (school|daycare|day care|preschool|kindergarten)\\b",
-  // Money asks and transactional dating.
+  // Money asks and transactional love.
   "\\b(spot|front|venmo|zelle|cash ?app|paypal|wire|send|loan|lend|give)\\s+(me|us)\\b(\\W+\\w+){0,2}?\\W*(\\$\\s?\\d|\\d+\\s?(k|bucks|dollars|usd)\\b|money|cash|rent|funds?)",
   "\\b\\d+\\s?(bucks|dollars)\\b(\\W+\\w+){0,3}?\\W+(till|until|by) (friday|payday|next week|the \\d+)",
   "\\b(sugar (daddy|daddies|mommy|mommies|mama|baby|babies)|pay ?pig|findom|allowance arrangement)\\b",
@@ -459,11 +470,16 @@ export const HOME_ENTRY_PATTERNS: readonly string[] = [
 const SAFETY_RES = SAFETY_RISK_PATTERNS.map(p => new RegExp(p));
 const CHILD_CARE_VERB = "(?:watch|baby[\\s-]?sit|mind|look after|care for|take care of|stay with|pick up|drop off|drive|take|bring|walk|fetch|escort|tutor|teach|coach|mentor)";
 const CHILD_TASK_RES = [
-  `${REQUEST_FOR_OTHER}(?:help(?:\\s+(?:me|us))?\\s+(?:to\\s+)?)?${CHILD_CARE_VERB}\\b(?:\\W+(?!(?:to|with|at|for|from|of)\\b)\\w+){0,2}?\\W+(?:my|our|your|their|his|her)\\s+${CHILD_COUNT}${CHILD}(?!')`,
+  `${REQUEST_FOR_OTHER}(?:help(?:\\s+(?:me|us))?\\s+(?:to\\s+)?)?${CHILD_CARE_VERB}\\b(?:\\W+(?!(?:to|with|at|for|from|of)\\b)\\w+){0,2}?\\W+(?:(?:my|our|your|their|his|her|the|a|an|some)\\s+)?${CHILD_COUNT}${CHILD}(?!')`,
   `${REQUEST_FOR_OTHER}(?:pick\\s+${CHILD_PICKUP}(?!')\\s+up|drop\\s+${CHILD_PICKUP}(?!')\\s+off)\\b`,
   `\\b(?:find(?:ing)?|look(?:ing)?\\s+for|search(?:ing)?\\s+for|seek(?:ing)?|need(?:ing)?|want(?:ing)?)\\s+(?:a\\s+)?(?:baby[\\s-]?sitters?|nann(?:y|ies)|(?<!(?:dog|pet|cat|plant|house|bird|rabbit)\\s+)sitters?)\\b`,
 ].map(p => new RegExp(p));
-const normalized = (text: string) => text.toLowerCase().replace(/_/g, " ").replace(/[\u2018\u2019]/g, "'");
+// Fold like the leak guard (packages/core/src/guard.ts plainVariants: NFKC, lowercase, diacritics
+// removed, homoglyphs mapped to a Latin skeleton, format characters removed or read as a space),
+// so a Cyrillic "а", a zero-width space, or an accent cannot switch a safety term off. "_" reads
+// as a space and curly apostrophes as "'", as before.
+const normalizedVariants = (text: string): string[] =>
+  [...new Set(plainVariants(text).map(v => v.replace(/_/g, " ").replace(/[\u2018\u2019]/g, "'")))];
 const riskCache = new WeakMap<EngineConfig, RegExp[]>();
 const escapeRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 function riskMatchers(cfg: EngineConfig): RegExp[] {
@@ -471,7 +487,7 @@ function riskMatchers(cfg: EngineConfig): RegExp[] {
   if (!rs) {
     rs = [
       // Whole words / phrases only (plural allowed; "-" or "_" may stand for a space).
-      ...cfg.highRiskTerms.map(t => new RegExp(`\\b${escapeRe(t.toLowerCase().replace(/_/g, " ")).replace(/ /g, "[\\s-]+")}(s|es)?\\b`)),
+      ...cfg.highRiskTerms.map(t => new RegExp(`\\b${escapeRe(normalizedVariants(t)[0] ?? "").replace(/ /g, "[\\s-]+")}(s|es)?\\b`)),
       ...(cfg.highRiskPatterns ?? []).map(p => new RegExp(p)),
       ...SAFETY_RES,
     ];
@@ -486,23 +502,26 @@ function riskMatchers(cfg: EngineConfig): RegExp[] {
  */
 const STRUCTURED_420_TAG_RE = /\blifestyle:(?:420_friendly|no_420)\b/gi;
 export function riskTerms(cfg: EngineConfig, text: string): string[] {
-  const norm = normalized(text.replace(STRUCTURED_420_TAG_RE, " "));
-  const out: string[] = [];
-  for (const re of riskMatchers(cfg)) {
-    const m = norm.match(re);
-    if (m) out.push(m[0].trim());
+  const out = new Set<string>();
+  for (const norm of normalizedVariants(text.replace(STRUCTURED_420_TAG_RE, " "))) {
+    for (const re of riskMatchers(cfg)) {
+      const m = norm.match(re);
+      if (m) out.add(m[0].trim());
+    }
   }
-  return out;
+  return [...out];
 }
 export function asksChildCare(text: string): boolean {
-  const norm = normalized(text);
-  return CHILD_TASK_RES.some(re => re.test(norm));
+  return normalizedVariants(text).some(norm => CHILD_TASK_RES.some(re => re.test(norm)));
 }
 const HOME_RES = HOME_ENTRY_PATTERNS.map(p => new RegExp(p));
 export function isHomeEntry(cfg: EngineConfig, text: string): boolean {
-  const low = ` ${normalized(text)} `;
-  if (cfg.homeEntryTerms.some(t => low.includes(` ${t} `) || low.includes(` ${t}.`) || low.includes(` ${t},`))) return true;
-  return HOME_RES.some(re => re.test(low));
+  const terms = cfg.homeEntryTerms.map(t => normalizedVariants(t)[0] ?? t);
+  return normalizedVariants(text).some(norm => {
+    const low = ` ${norm} `;
+    return terms.some(t => low.includes(` ${t} `) || low.includes(` ${t}.`) || low.includes(` ${t},`))
+      || HOME_RES.some(re => re.test(low));
+  });
 }
 
 export interface RunUsage { proactive: Map<MemberId, number>; contribution: Map<MemberId, number> }
@@ -566,7 +585,10 @@ function screeningReason(check: ScreeningCheck, w: World, c: Candidate, usage?: 
       return null;
     case "Pairs":
       for (let i = 0; i < c.participants.length; i++) for (let j = i + 1; j < c.participants.length; j++) {
-        const reason = pairReason(w, c.participants[i]!, c.participants[j]!, c.category, c.lane);
+        const pi = c.lane ? laneProfile(w, c, c.participants[i]!, c.lane) : undefined;
+        const pj = c.lane ? laneProfile(w, c, c.participants[j]!, c.lane) : undefined;
+        const reason = pairReason(w, c.participants[i]!, c.participants[j]!, c.category, c.lane,
+          pi && pj ? [pi.standing, pj.standing] : undefined);
         if (reason) return reason;
       }
       return c.participants.length < 2 ? null : laneReason(w, c);
@@ -670,7 +692,7 @@ function presenceReason(w: World, c: Candidate): FilterReason | null {
   const ov = w.overlap(c.participants, Math.max(start, w.now), end, c.preferredCity);
   if (!ov) {
     if (c.lane === "Cofounder" && c.participants.length === 2) {
-      const app = isBusinessDomain(w.pack.id) ? "peon" : "ntwrk";
+      const app = isCareerDomain(w.pack.id) ? "career" : "ntwrk";
       if (cofounderRemoteOk(w, c.participants[0]!, app) && cofounderRemoteOk(w, c.participants[1]!, app)) {
         c.city = c.preferredCity ?? w.get(c.participants[0]!)?.m.homeCity;
         c.window = { start: Math.max(start, w.now), end };
@@ -687,6 +709,13 @@ function presenceReason(w: World, c: Candidate): FilterReason | null {
     // Fall back to the longest interval if the first is short.
     const longest = [...ov.intervals].sort((x, y) => (y[1] - y[0]) - (x[1] - x[0]))[0]!;
     c.window = { start: longest[0], end: longest[1] };
+    // The longest interval can still be shorter than the minimum: the geo gate
+    // totals shared hours across fragments (geo.ts overlapInMarkets), so a pair
+    // can pass it with no single slot long enough to meet in. Refuse instead of
+    // proposing a sub-minimum meeting window.
+    if (c.window.end - c.window.start < Math.min(cfg.minOverlapHours * HOUR, (end - start) * 0.99)) {
+      return "no_presence_overlap";
+    }
   }
   return null;
 }
@@ -704,7 +733,7 @@ function presenceReason(w: World, c: Candidate): FilterReason | null {
 export function sendTimeReason(w: World, id: MemberId, others: MemberId[] = [], optedOut?: (id: MemberId) => boolean, category?: Category): FilterReason | "opted_out" | null {
   const mi = w.get(id);
   if (!mi) return "unknown_member";
-  if (!(category !== undefined && teenCandidateIn(w, id, category)) && belowMatchAge(w, mi.m.age)) return "underage";
+  if (!(category !== undefined && teenCandidateIn(w, id, category)) && belowMatchAge(w, mi.m)) return "underage";
   const roster = others.filter(o => o !== id);
   if (roster.length > 0 && rosterAgeReason(w, [id, ...roster], category !== undefined && teenFriendCategory(packAppOf(w), category))) return "underage";
   if (w.holds.has(id)) return "safety_hold";

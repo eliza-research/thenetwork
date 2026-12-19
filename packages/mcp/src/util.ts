@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { readCappedText } from "@thenetwork/platform/src/body.ts";
+import { readCappedText } from "@thenetwork/core/body";
 
 export const sha256hex = (s: string) => createHash("sha256").update(s).digest("hex");
 export const randomToken = (prefix = "") => prefix + randomBytes(32).toString("base64url");
@@ -67,6 +67,7 @@ export function cookieValue(header: string | null, name: string): string | undef
 }
 
 export const isLoopbackHost = (hostname: string) => {
-  const host = hostname.toLowerCase();
-  return host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host === "::1";
+  const host = hostname.toLowerCase().replace(/\.$/, "");
+  return host === "localhost" || (host.endsWith(".localhost") && !host.startsWith(".") && !host.includes(".."))
+    || host === "127.0.0.1" || host === "[::1]" || host === "::1";
 };

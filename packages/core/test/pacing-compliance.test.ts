@@ -7,12 +7,14 @@ import {
   buildHierarchySpecs,
   DEFAULT_QUIET_SPREAD_WINDOW_MS,
   decorrelatedJitterDelayMs,
+  complianceTierOf,
   evaluateComplianceGate,
   fullJitterDelayMs,
   hammingDistance64,
   HierarchicalGcraLimiter,
   lintComplianceCopy,
   MultiSignalCircuitBreaker,
+  normalizeContactValue,
   parseRetryAfterHeader,
   poissonSpacingMs,
   quietHoursSpreadOffsetMs,
@@ -172,10 +174,11 @@ describe("MultiSignalCircuitBreaker", () => {
     expect(probe1.state).toBe("half_open");
     expect(breaker.canDispatch().allowed).toBe(false);
 
-    breaker.recordDelivery({ ok: true, status: 200 });
+    breaker.recordDelivery({ ok: true, status: 200, probeGrant: probe1.probeGrant });
     expect(breaker.snapshot().state).toBe("half_open");
-    expect(breaker.canDispatch().allowed).toBe(true);
-    breaker.recordDelivery({ ok: true, status: 200 });
+    const probe2 = breaker.canDispatch();
+    expect(probe2.allowed).toBe(true);
+    breaker.recordDelivery({ ok: true, status: 200, probeGrant: probe2.probeGrant });
     expect(breaker.snapshot().state).toBe("closed");
   });
 
@@ -308,6 +311,23 @@ describe("ComplianceGate, CopyLinter, SimHash & SuppressionSync", () => {
     ).toBe(true);
   });
 
+  test.each([{ mode: "cold_email_blast" }, { mode: "constructor" }, { mode: "toString" }, { mode: "__proto__" }, { mode: ["public_open_data"] }])(
+    "blocks the unrecognised outreach mode %j",
+    ({ mode }) => {
+      expect(complianceTierOf(mode as never)).toBe("RED");
+      const decision = evaluateComplianceGate({ mode: mode as never, env: "production" });
+      expect(decision).toMatchObject({ allowed: false, tier: "RED", code: "unknown_mode_blocked" });
+    },
+  );
+
+  test("rejects a spaced template token in an otherwise valid subject or body", () => {
+    const email = { channel: "email", subject: "Hi Sam", text: "See you tomorrow.", isCommercial: false } as const;
+    expect(lintComplianceCopy(email).ok).toBe(true);
+    for (const input of [{ ...email, subject: "Hi {{ FIRST_NAME }}" }, { ...email, text: "See you {{\tmeet.time }}." }]) {
+      expect(lintComplianceCopy(input)).toEqual({ ok: false, violations: ["unrendered_template_variable"] });
+    }
+  });
+
   test("lints CAN-SPAM, RFC 8058, AI disclosure, FTC #Ad, and unrendered tokens", () => {
     const badEmail = lintComplianceCopy({
       channel: "email",
@@ -430,6 +450,25 @@ describe("ComplianceGate, CopyLinter, SimHash & SuppressionSync", () => {
     const closed = noKeySync.check({ kind: "email", value: "a@example.com" });
     expect(closed.suppressed).toBe(true);
     expect(closed.failClosed).toBe(true);
+  });
+
+  test("treats an email domain root dot as the same suppressed contact", () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 27, 12, 0, 0));
+    const key = { version: "v1", secret: "first-secret-key-at-least-32-bytes-long!" };
+    const sync = new SuppressionSync({ clock, keys: [key] });
+    sync.suppress({
+      kind: "email",
+      value: "person@example.com",
+      scope: "global",
+      reason: "unsubscribe_link",
+      source: "email_gateway",
+    });
+
+    expect(normalizeContactValue("email", " Person@Example.COM. ")).toBe("person@example.com");
+    expect(versionedContactHmac("email", "person@example.com.", key)).toBe(
+      versionedContactHmac("email", "person@example.com", key),
+    );
+    expect(sync.check({ kind: "email", value: "person@example.com.", scope: "email" }).suppressed).toBe(true);
   });
 
   test("preserves distinct non-global opt-out scopes for the same contact across suppress and mergeDelta", () => {

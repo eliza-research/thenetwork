@@ -10,7 +10,7 @@ Check pool eligibility, pair exclusions, group sizes, and seat uniqueness. The m
 
 Retrieval and intro candidates admit a minor only in a friendship lane (the `social` lane of friends.help and the Friend lane of The Network, `friendshipLane`), only while staff have not stopped teen introductions (`teenStopped`, false at the start), and only when every pair of the roster passes the pair rule of `groupAgeAllowed` ([friend introductions with a minor](../friendIntroAge.md); `teenFriendAgeRule`, and `teenSwitchOffNoMinor` for the stopped case). An intro with a minor also needs a generator that [relationship lanes](../matchLane.md) `teenGenerator` names and the friendship shape `teenIntroShape` (no via, no event anchor): `introBy` takes the generator, and `intro` gives a pair with no via `intent_to_capability` (network) or `activity_partner` (friends), and a pair with a via `warm_path`. `event_anchor`, `newcomer_welcome`, `help_request` and `second_encounter` never make an intro with a minor. Group composition in `group.ts` (`composeGroup`) stays adult-only, so its flags count every minor.
 
-The friends planner passes (crew sessions, crew offers, same table again, new plans, activity partners) seat a minor only in a roster that passes `teenPlanOk`, as `planMemberReason` (`teenPlanSeat`), `teenGroupReason`, `crewSessionPlan`, `friendsPartnerEligible` and `teenPlanReason` do: friends.help only (`teenGroupPlanApp`), 2 to `TEEN_MAX` people (`teenRosterSizeAllowed`), every pair passes the pair rule, and the activity and place are all-ages (`planActivityOffered`, `planPlaceOffered`). The planner flags count a minor in a roster that fails this rule.
+The friends planner passes (crew sessions, crew offers, same table again, new plans, activity partners) seat a minor only in a roster that passes `teenPlanOk`, as `planMemberReason` (`teenPlanSeat`), `teenGroupReason`, `crewSessionPlan`, `friendshipPartnerEligible` and `teenPlanReason` do: friends.help only (`teenGroupPlanApp`), 2 to `TEEN_MAX` people (`teenRosterSizeAllowed`), every pair passes the pair rule, and the activity and place are all-ages (`planActivityOffered`, `planPlaceOffered`). The planner flags count a minor in a roster that fails this rule.
 
 Not in this model: the teen `friend_circle` and `group_composer` circles of 3 or more from `match/circles.ts` and the teen `activity_partner` intros in the `hobby` category; `packages/engine/test/teen-friend-age.integration.test.ts` covers them. Changed (owner decision 2026-11-22, answers A2 to A5): retrieval and the friends planner admit a minor under the rule, because the owner allowed teen friendship introductions and small teen groups.
 
@@ -32,7 +32,7 @@ Imported from `quint/candidate_pool.qnt` at `30d950e`. See [model index](README.
 // friends.help weekly planner.
 //
 // WHAT THIS MODELS (the parts that quint/matching_engine.qnt on wave2/matching_engine does not have;
-// that model has the slop and peon flows, the hard-filter chain order and the plan seat rule
+// that model has the love and career flows, the hard-filter chain order and the plan seat rule
 // planMemberReason, so this model uses those decisions as given and does not model them again)
 //   - retrieval (packages/engine/src/retrieval.ts): eligibleMembers (the member hard filter pass,
 //     filters.ts memberReason core prefix), the channel union (semantic, tag, graph, exposure floor:
@@ -43,13 +43,13 @@ Imported from `quint/candidate_pool.qnt` at `30d950e`. See [model index](README.
 //     needs a common city (overlap). Hours and intervals are abstracted to "same city".
 //   - complementarity (packages/engine/src/complementarity.ts): romanceMutual gives a romance score
 //     only when both members opted in; the networkPack pair rule romance_incompatible
-// (packs/network/rules.ts) is the hard gate. The friends pack excludes the romance lane
-//     (packs/friends/rules.ts romance_excluded).
+// (packs/network/rules.ts) is the hard gate. The friendship pack excludes the romance lane
+//     (packs/friendship/rules.ts romance_excluded).
 //   - group composition (packages/engine/src/group.ts composeGroup): minors leave the pool, compat is
 //     -Infinity for a pair that pairReason refuses, the primary group is minSize..maxSize members with
 //     a common city, and each alternate is compatible with each primary member. The ConsentNetwork
 // then filters the alternates (packages/network/src/network.ts distinctAlternates, called at 2222).
-//   - the friends planner (packages/engine/src/packs/friends/planner.ts planFriendsWeek) in its pass
+//   - the friendship planner (packages/engine/src/packs/friendship/planner.ts planFriendshipWeek) in its pass
 //     order: 1 crew sessions, 2 crew offers (plans.ts detectCrews), 3 same table again (repeats),
 //     4 new plans (tables and planProposals), 5 activity partners. `taken` (passes 1-3) and `used`
 //     (passes 4-5) are the code's sets. The default policy has spreadNew=false, so `busy` is empty.
@@ -62,7 +62,7 @@ Imported from `quint/candidate_pool.qnt` at `30d950e`. See [model index](README.
 // (planner.ts) drops invitees for transit as an oracle and fills from alternates, as the code.
 //   - Six adults a..f, one member k aged 15, and the teen-rule members t (17), u (18), v (19), w (16) and
 //     y (17). Any member can state a lower age later (minor).
-//   - The friends planner's activity and place are one value: "run" is an all-ages activity at an
+//   - The friendship planner's activity and place are one value: "run" is an all-ages activity at an
 //     all-ages public place (a park), "dinner" is an entry for adults only (ageMin 18). The planner's
 //     slot, venue and transit choices stay oracles; finish() and teenPlanReason are `teenPlanOk`.
 //   - planner.ts valuedSubset (the largest subset of a crew or of the positive attendees in which every pair
@@ -71,7 +71,7 @@ Imported from `quint/candidate_pool.qnt` at `30d950e`. See [model index](README.
 //     The model has fewer teen traces than the code there.
 //   - The teen roster bound teenRosterMaximum 6 (spec/friendIntroAge.md) is scaled to TEEN_MAX = 3, so
 //     that a roster one over the bound can be built from four members who pass every pair (t, u, w, y).
-//   - Group sizes are scaled: the friends group bound 3..6 (rules.ts group_size, FRIENDS_PLANS.size)
+//   - Group sizes are scaled: the friendship group bound 3..6 (rules.ts group_size, FRIENDSHIP_PLANS.size)
 //     is MIN_G..MAX_G = 3..4 here, so that the upper bound can be reached with six adults.
 //     pos.slice(0, 6) in the repeat pass is "any MAX_G of them" (an over-approximation).
 //   - Activities are "run" and "dinner". A crew is (activity, members). Handed-off crews are not live.
@@ -89,7 +89,7 @@ Imported from `quint/candidate_pool.qnt` at `30d950e`. See [model index](README.
 //                            crews are possible: detectCrews keys "already in a crew" by activity,
 //                            and a crew session that finish() refuses leaves the member out of `taken`.
 // sessionSizeOk planner.ts: a crew session needs only 2 eligible members, below the
-//                            friends group bound of 3 (rules.ts group_size). This can be intended.
+//                            friendship group bound of 3 (rules.ts group_size). This can be intended.
 //
 // TEEN FRIEND INTRODUCTIONS (owner decision 2026-11-22, spec/friendIntroAge.md, teenFriendAgeRule)
 //   - `teenStopped` is the stored staff stop (default false: on from the start; teenStop and teenResume).
@@ -101,13 +101,13 @@ Imported from `quint/candidate_pool.qnt` at `30d950e`. See [model index](README.
 //     within 2 years, but v is 19.
 //   - A lost readiness (a report, a signal, a conflict, a bar) is `loseReady`. A stated minor age also
 //     clears readiness (no exact birth date agrees with it).
-//   - The friendship lane is `social` in the friends pack and in the network pack (spec/matchLane.md
-//     teenFriendCategory; the friends `hobby` category is the same decision and is not modeled separately).
+//   - The friendship lane is `social` in the friendship pack and in the network pack (spec/matchLane.md
+//     teenFriendCategory; the friendship `hobby` category is the same decision and is not modeled separately).
 //   - The generator of an intro (spec/matchLane.md teenGenerator) and its shape (spec/friendIntroAge.md
 //     teenIntroShape) are checked for a roster with a minor (filters.ts candidateAgeReason).
-//   - The friends planner seats a minor (plans.ts planMemberReason with teenPlanSeat) only in a roster
+//   - The friendship planner seats a minor (plans.ts planMemberReason with teenPlanSeat) only in a roster
 //     that passes `teenPlanOk`: plans.ts crewSessionPlan and teenPlanReason, planner.ts teenGroupReason
-//     in compatibleAlternates and growTable, friendsPartnerEligible and finish().
+//     in compatibleAlternates and growTable, friendshipPartnerEligible and finish().
 //   - Not modeled: the teen friend_circle groups of match/circles.ts buildCircles (3 or more members,
 //     candidateAgeReason = groupAgeAllowed over participants and alternates) and the teen activity_partner
 //     intros. composeGroup here is group.ts, which drops every minor. The engine integration test
@@ -131,12 +131,12 @@ module candidate_pool {
   pure val ALL_AGES_ACTS = Set("run")  // activityAllAges and venueAllAges (packs/network/activities.ts)
   pure val TEEN_MAX = 3                // teenRosterMaximum 6, scaled (see ABSTRACTIONS)
   pure val LANES = Set("social", "romance")
-  pure val PACKS = Set("network", "friends")
+  pure val PACKS = Set("network", "friendship")
   // Warm edges (World.positive) for twoHop: a-b-c, a-k-d (k is the minor), c-e.
   pure val POSITIVE = Set(Set("a", "b"), Set("b", "c"), Set("a", "k"), Set("k", "d"), Set("c", "e"))
-  pure val MIN_G = 3                 // rules.ts group_size min 3; FRIENDS_PLANS.size.min 3
+  pure val MIN_G = 3                 // rules.ts group_size min 3; FRIENDSHIP_PLANS.size.min 3
   pure val MAX_G = 4                 // rules.ts group_size max 6, scaled (see ABSTRACTIONS)
-  pure val PARTNER_INTROS = 1        // DEFAULT_FRIENDS_POLICY.partnerIntros
+  pure val PARTNER_INTROS = 1        // DEFAULT_FRIENDSHIP_POLICY.partnerIntros
   pure val NO_ONE = ""
 
   // ------------------------------------------------------------------ types
@@ -153,11 +153,11 @@ module candidate_pool {
   type Hist = {
     // retrieval and intro candidates
     poolUnsafe: bool, introMinor: bool, introBlocked: bool, introViaUnsafe: bool,
-    introRomanceOneSided: bool, introApart: bool, romanceScoredOneSided: bool, friendsRomance: bool,
+    introRomanceOneSided: bool, introApart: bool, romanceScoredOneSided: bool, friendshipRomance: bool,
     // group composition
     groupMinor: bool, groupBlocked: bool, groupAltBlockedWithPrimary: bool, groupSizeBad: bool,
     groupApart: bool, groupRomanceOneSided: bool, submittedBlocked: bool, altPairBlockedEngine: bool,
-    // friends planner
+    // friendship planner
     sessionMinor: bool, sessionBlocked: bool, sessionUnderMin: bool,
     offerMinor: bool, offerBlocked: bool, offerInvitedTwice: bool, offerSizeBad: bool,
     repeatMinor: bool, repeatBlocked: bool, repeatSizeBad: bool,
@@ -202,7 +202,7 @@ module candidate_pool {
   }
   pure val noHist: Hist = {
     poolUnsafe: false, introMinor: false, introBlocked: false, introViaUnsafe: false,
-    introRomanceOneSided: false, introApart: false, romanceScoredOneSided: false, friendsRomance: false,
+    introRomanceOneSided: false, introApart: false, romanceScoredOneSided: false, friendshipRomance: false,
     groupMinor: false, groupBlocked: false, groupAltBlockedWithPrimary: false, groupSizeBad: false,
     groupApart: false, groupRomanceOneSided: false, submittedBlocked: false, altPairBlockedEngine: false,
     sessionMinor: false, sessionBlocked: false, sessionUnderMin: false,
@@ -220,12 +220,12 @@ module candidate_pool {
   pure def withinTwoYears(x: int, y: int): bool = if (x >= y) x - y <= 20000 else y - x <= 20000
   // spec/matchLane.md teenFriendCategory: friends.help, category social (or hobby), and The Network, category
   // social (the Friend lane, owner decision 2026-11-22, answer A2).
-  def friendshipLane(lane: str): bool = (pack == "friends" or pack == "network") and lane == "social"
+  def friendshipLane(lane: str): bool = (pack == "friendship" or pack == "network") and lane == "social"
   // spec/matchLane.md teenGenerator: the allow-list of friendship generators that may make a teen item.
   pure def teenGenerator(app: str, generator: str): bool =
     (app == "ntwrk" and (generator == "intent_to_capability" or generator == "group_composer" or generator == "request"))
-      or (app == "friends" and (generator == "friend_circle" or generator == "activity_partner" or generator == "request"
-        or generator == "plan" or generator == "friends_repeat" or generator == "crew"))
+      or (app == "friendship" and (generator == "friend_circle" or generator == "activity_partner" or generator == "request"
+        or generator == "plan" or generator == "friendship_repeat" or generator == "crew"))
   pure def appOf(p: str): str = if (p == "network") "ntwrk" else p
   // spec/friendIntroAge.md teenIntroShape for a pair intro: one_to_one (an event anchor is the event format),
   // every role peer, no via.
@@ -253,14 +253,14 @@ module candidate_pool {
   }
 
   // filters.ts memberReason core prefix (minors, holds) plus the pack rule for the lane: networkPack
-  // romance_opt_out (packs/network/rules.ts), friendsPack romance_excluded (packs/friends/rules.ts).
+  // romance_opt_out (packs/network/rules.ts), friendshipPack romance_excluded (packs/friendship/rules.ts).
   // The age prefix is skipped only for a teen friend candidate (P1).
   def memberOk(m: str, lane: str): bool = all {
     not(minor.get(m)) or teenCandidate(m, lane), not(held.get(m)),
     lane == "romance" implies (pack == "network" and optIn.get(m)),
   }
   // filters.ts pairReason: duplicate, the pair age rule (pairAgeAllowed, P2), blocks, then
-  // romance_incompatible (both opted in) and, for friends, romance_excluded on the lane.
+  // romance_incompatible (both opted in) and, for friendship, romance_excluded on the lane.
   def pairOk(x: str, y: str, lane: str): bool = all {
     x != y, sideOk(x, y, lane), not(isBlocked(blocked, x, y)),
     lane == "romance" implies (pack == "network" and optIn.get(x) and optIn.get(y)),
@@ -271,18 +271,18 @@ module candidate_pool {
   // that can only remove).
   def romanceMutual(x: str, y: str): bool = optIn.get(x) and optIn.get(y)
   // The pack ontology mutualPreferenceMatch that complementarity.ts satisfy calls: networkPack uses
-  // romanceMutual (packs/network/ontology.ts), friendsPack is always false (packs/friends/index.ts).
+  // romanceMutual (packs/network/ontology.ts), friendshipPack is always false (packs/friendship/index.ts).
   def romanceSat(x: str, y: str): bool = if (pack == "network") romanceMutual(x, y) else false
   // plans.ts planMemberReason, as the planner's `eligible`: an adult, or a teen plan seat (teenPlanSeat:
   // friends.help and a teen friend candidate in the plans lane), and no hold.
-  def planEligible(m: str): bool = (not(minor.get(m)) or (pack == "friends" and teenCandidate(m, "social"))) and not(held.get(m))
+  def planEligible(m: str): bool = (not(minor.get(m)) or (pack == "friendship" and teenCandidate(m, "social"))) and not(held.get(m))
   // plans.ts teenPlanReason and crewSessionPlan, planner.ts teenGroupReason and finish(): a roster with a
   // minor is a friends.help plan (teenGroupPlanApp) of 2..TEEN_MAX people (teenRosterSizeAllowed) in which
   // every pair passes the pair rule (groupAgeAllowed), at an all-ages activity and place
   // (planActivityOffered, planPlaceOffered).
   def teenPlanOk(g: Set[str], act: str): bool =
     not(g.exists(m => minor.get(m)))
-      or (pack == "friends" and g.size() >= 2 and g.size() <= TEEN_MAX and rosterOk(g, "social") and ALL_AGES_ACTS.contains(act))
+      or (pack == "friendship" and g.size() >= 2 and g.size() <= TEEN_MAX and rosterOk(g, "social") and ALL_AGES_ACTS.contains(act))
   def minorSeated(g: Set[str]): bool = g.exists(m => minor.get(m))
   // retrieval.ts twoHop: the intermediary is a direct warm neighbour of `a` with no hold (paused is a hold here).
   def viaCandidates(a: str, b: str): Set[str] =
@@ -388,7 +388,7 @@ module candidate_pool {
   // One intro candidate from the pool, through candidateReason. `useVia`: the graph channel names an
   // intermediary (twoHop, the warm_path generator); candidateReason drops a minor, held or blocked `via`, and
   // any `via` for a roster with a minor (viaAllowedForRoster, P3 and P4). `gen` is the generator: a pair with
-  // no via comes from intent_to_capability (network) or activity_partner (friends).
+  // no via comes from intent_to_capability (network) or activity_partner (friendship).
   pure def defaultGen(p: str, useVia: bool): str =
     if (useVia) "warm_path" else if (p == "network") "intent_to_capability" else "activity_partner"
   action intro(b: str, lane: str, useVia: bool, v: str): bool = introBy(b, lane, useVia, v, defaultGen(pack, useVia))
@@ -420,7 +420,7 @@ module candidate_pool {
           introRomanceOneSided: h.introRomanceOneSided or (lane == "romance" and not(optIn.get(a) and optIn.get(b))),
           introApart: h.introApart or city.get(a) != city.get(b),
           romanceScoredOneSided: h.romanceScoredOneSided or (romanceScore and not(optIn.get(a) and optIn.get(b))),
-          friendsRomance: h.friendsRomance or (pack == "friends" and lane == "romance"),
+          friendshipRomance: h.friendshipRomance or (pack == "friendship" and lane == "romance"),
         },
         n' = { ...n, intros: n.intros + 1, romanceIntros: n.romanceIntros + (if (lane == "romance") 1 else 0),
                teenIntros: n.teenIntros + (if (involved.exists(m => minor.get(m))) 1 else 0) },
@@ -445,7 +445,7 @@ module candidate_pool {
   // pairwise compatible (evaluateGroup -> null on -Infinity), MIN_G..MAX_G members (the beam stops at
   // maxSize; `complete` needs minSize) with a common city (overlap). Alternates (group.ts):
   // each is compatible with each primary member and each retained alternate, in the group's city. Then candidateReason
-  // (group_size for friends, involvesMinor, memberReason, pairReason over participants), and the
+  // (group_size for friendship, involvesMinor, memberReason, pairReason over participants), and the
   // ConsentNetwork distinctAlternates (network.ts): `kept` is its result. distinctAlternates also
   // drops a member with unknown age or a minor signal (here: minor) and a second person with the same
   // first name as someone already in it (an oracle here), so any alternate can be dropped.
@@ -472,7 +472,7 @@ module candidate_pool {
         groupSizeBad: h.groupSizeBad or primary.size() < MIN_G or primary.size() > MAX_G,
         groupApart: h.groupApart or not(sameCity(city, primary.union(alts))),
         groupRomanceOneSided: h.groupRomanceOneSided or (lane == "romance" and primary.exists(m => not(optIn.get(m)))),
-        friendsRomance: h.friendsRomance or (pack == "friends" and lane == "romance"),
+        friendshipRomance: h.friendshipRomance or (pack == "friendship" and lane == "romance"),
         submittedBlocked: h.submittedBlocked or not(pairwiseOk(blocked, primary.union(kept))),
         altPairBlockedEngine: h.altPairBlockedEngine or not(pairwiseOk(blocked, alts)),
       },
@@ -481,9 +481,9 @@ module candidate_pool {
     }
   }
 
-  // ================================================================== friends planner (planner.ts planFriendsWeek)
+  // ================================================================== friendship planner (planner.ts planFriendshipWeek)
   action startWeek: bool = all {
-    pack == "friends", wk.phase == "idle",
+    pack == "friendship", wk.phase == "idle",
     wk' = { ...emptyWeek, phase: "sessions" },
     crews' = crews, offered' = offered, outcomes' = outcomes,
     keepWorld, keepPool, h' = h, n' = n, lastAction' = "startWeek",
@@ -491,7 +491,7 @@ module candidate_pool {
   action nextPhase: bool = {
     val nxt = if (wk.phase == "sessions") "offers" else if (wk.phase == "offers") "repeats" else if (wk.phase == "repeats") "new" else "idle"
     all {
-      pack == "friends", wk.phase != "idle",
+      pack == "friendship", wk.phase != "idle",
       wk' = if (nxt == "idle") emptyWeek else { ...wk, phase: nxt },
       crews' = crews, offered' = offered, outcomes' = outcomes,
       keepWorld, keepPool, h' = h, n' = if (nxt == "idle") { ...n, weeks: n.weeks + 1 } else n,
@@ -628,7 +628,7 @@ module candidate_pool {
   }
 
   // Pass 5 (planner.ts): activityPartner candidates passed candidateReason (pairReason,
-  // memberReason, presence overlap); at most partnerIntros per member this run. friendsPartnerEligible
+  // memberReason, presence overlap); at most partnerIntros per member this run. friendshipPartnerEligible
   // (memberReason with the teen seat, pairReason with the pair rule) admits a teen pair; pairActivity and
   // finish() keep it at an all-ages activity and place (teenPlanOk). `act` is the activity and place.
   action partnerPlan(x: str, y: str, act: str): bool = all {
@@ -789,7 +789,7 @@ module candidate_pool {
   // ------------------------------------------------------------------ invariants
   // Owner decision 2026-11-22 (spec/friendIntroAge.md): a minor enters a pool or an intro candidate
   // only as a teen friend candidate whose whole roster passes groupAgeAllowed, never through a via.
-  // Groups (group.ts) stay adult-only. The friends planner seats a minor only in a roster that
+  // Groups (group.ts) stay adult-only. The friendship planner seats a minor only in a roster that
   // passes teenPlanOk (friends.help, 2..TEEN_MAX people, every pair passes the rule, all-ages; answer A4).
   val teenFriendAgeRule = not(h.poolUnsafe or h.introMinor or h.introViaMinor or h.groupMinor or h.sessionMinor
                               or h.offerMinor or h.repeatMinor or h.planMinor or h.partnerMinor)
@@ -803,11 +803,11 @@ module candidate_pool {
   // Romance needs mutual opt-in: packs/network/rules.ts romance_incompatible, rules.ts
   // romance_opt_out, complementarity.ts romanceMutual (the score gate, also for a pool pair that
   // no hard filter saw: scorePair); friends.help never matches romance
-  // (packs/friends/rules.ts romance_excluded).
-  val romanceMutualOptIn = not(h.introRomanceOneSided or h.romanceScoredOneSided or h.groupRomanceOneSided or h.friendsRomance)
+  // (packs/friendship/rules.ts romance_excluded).
+  val romanceMutualOptIn = not(h.introRomanceOneSided or h.romanceScoredOneSided or h.groupRomanceOneSided or h.friendshipRomance)
   // geo.ts cityBucketGeo overlap: members meet only in one common city (filters.ts, group.ts).
   val coLocated = not(h.introApart or h.groupApart)
-  // packs/friends/rules.ts group_size (3..6, scaled to MIN_G..MAX_G), FRIENDS_PLANS.size, planner.ts
+  // packs/friendship/rules.ts group_size (3..6, scaled to MIN_G..MAX_G), FRIENDSHIP_PLANS.size, planner.ts
   // finish() (repeat quorum, `invited.length < pcfg.size.min` for new plans), group.ts minSize/maxSize.
   val groupSizeBounds = not(h.groupSizeBad or h.offerSizeBad or h.repeatSizeBad or h.planSizeBad)
   // One crew per member per week, the part that holds: a crew offer never invites a member who is
@@ -876,21 +876,21 @@ module candidate_pool {
     .fail()
 
   // a blocks b after the run crew formed: the crew session still invites both (planner.ts).
-  run sessionBlockTest = initWith("friends")
+  run sessionBlockTest = initWith("friendship")
     .then(blockPair("a", "b"))
     .then(startWeek)
     .then(crewSession({ act: "run", members: Set("a", "b", "c") }, Set("a", "b", "c"), false))
     .expect(safety and not(noSessionBlocked))
 
   // A crew of 3 with one member on a hold: the session goes out to 2 (planner.ts).
-  run sessionSizeTest = initWith("friends")
+  run sessionSizeTest = initWith("friendship")
     .then(setHold("c", true))
     .then(startWeek)
     .then(crewSession({ act: "run", members: Set("a", "b", "c") }, Set("a", "b"), false))
     .expect(safety and not(sessionSizeOk))
 
   // d, e and f rated a dinner positive; d blocked e after it. The crew offer has no block check.
-  run offerBlockedTest = initWith("friends")
+  run offerBlockedTest = initWith("friendship")
     .then(meetup("o2", "dinner", Set("b", "d", "e", "f"), Set("d", "e", "f")))
     .then(blockPair("d", "e"))
     .then(startWeek)
@@ -900,7 +900,7 @@ module candidate_pool {
 
   // Repeat of o2: a, b and e would do it again. d blocked e after the previous plan, so the new
   // table keeps the three compatible attendees without an alternate.
-  run repeatBlockTest = initWith("friends")
+  run repeatBlockTest = initWith("friendship")
     .then(meetup("o2", "dinner", Set("a", "b", "d", "e"), Set("a", "b", "e")))
     .then(blockPair("d", "e"))
     .then(startWeek)
@@ -913,7 +913,7 @@ module candidate_pool {
 
   // Two live crews for a: the run session of week 1 is refused (finish() null), so a is not taken
   // and gets the dinner crew offer; a opts in; in week 2 a has two crew sessions.
-  run twoCrewsTest = initWith("friends")
+  run twoCrewsTest = initWith("friendship")
     .then(startWeek)
     .then(crewSession({ act: "run", members: Set("a", "b", "c") }, Set(), true))
     .then(nextPhase)
@@ -926,7 +926,7 @@ module candidate_pool {
     .expect(safety and not(oneCrewPerWeek))
 
   // A crew offer never invites a member who has a crew session this week (planner.ts).
-  run offerTakenTest = initWith("friends")
+  run offerTakenTest = initWith("friendship")
     .then(startWeek)
     .then(crewSession({ act: "run", members: Set("a", "b", "c") }, Set("a", "b", "c"), false))
     .then(nextPhase)
@@ -934,48 +934,48 @@ module candidate_pool {
     .fail()
 
   // A new table of four, then the same members cannot get a second table this week.
-  run newPlanTest = initWith("friends")
+  run newPlanTest = initWith("friendship")
     .then(startWeek).then(nextPhase).then(nextPhase).then(nextPhase)
     .then(newPlan(Set("a", "b", "c", "d"), Set("e"), false, "dinner"))
     .expect(n.plans == 1 and safety)
     .then(newPlan(Set("a", "e", "f"), Set(), false, "dinner"))
     .fail()
 
-  // The friends pack never makes a romance intro.
-  run friendsRomanceTest = initWith("friends")
+  // The friendship pack never makes a romance intro.
+  run friendshipRomanceTest = initWith("friendship")
     .then(retrieve("a", "romance", Set("b")))
     .fail()
 
   // Stopped: a teen-ready 17-year-old is not a candidate, so u (18) cannot be introduced to t.
-  run teenSwitchOffTest = initWith("friends")
+  run teenSwitchOffTest = initWith("friendship")
     .then(teenStop)
     .then(retrieve("u", "social", Set("t")))
     .fail()
 
   // On from the start: t (17) and u (18), both ready, born within 2 years, become a friendship intro.
-  run teenPairTest = initWith("friends")
+  run teenPairTest = initWith("friendship")
     .then(retrieve("t", "social", Set("u", "k", "v", "a")))
     .then(intro("u", "social", false, ""))
     .expect(n.teenIntros == 1 and safety)
 
   // t (17) and v (19, within 2 years) are refused by the 19 cap; t and a (30) too.
-  run teenNineteenTest = initWith("friends")
+  run teenNineteenTest = initWith("friendship")
     .then(retrieve("t", "social", Set("u", "k", "v", "a")))
     .then(intro("v", "social", false, ""))
     .fail()
-  run teenAdultTest = initWith("friends")
+  run teenAdultTest = initWith("friendship")
     .then(retrieve("t", "social", Set("u", "k", "v", "a")))
     .then(intro("a", "social", false, ""))
     .fail()
 
   // k (15) and t (17) are more than 2 years apart.
-  run teenGapTest = initWith("friends")
+  run teenGapTest = initWith("friendship")
     .then(retrieve("t", "social", Set("u", "k", "v", "a")))
     .then(intro("k", "social", false, ""))
     .fail()
 
   // After a report u is not ready, so t and u are refused.
-  run teenUnreadyTest = initWith("friends")
+  run teenUnreadyTest = initWith("friendship")
     .then(loseReady("u"))
     .then(retrieve("t", "social", Set("u")))
     .then(intro("u", "social", false, ""))
@@ -1004,65 +1004,65 @@ module candidate_pool {
     .then(retrieve("u", "romance", Set("t")))
     .fail()
 
-  // A friends group from group.ts still refuses t (composeGroup stays adult-only).
-  run teenGroupTest = initWith("friends")
+  // A friendship group from group.ts still refuses t (composeGroup stays adult-only).
+  run teenGroupTest = initWith("friendship")
     .then(retrieve("a", "social", Set("b", "c", "t", "u")))
     .then(composeGroup("social", Set("b", "c", "t"), Set(), Set()))
     .fail()
 
-  // Answer A4: the friends planner seats a teen table of t (17), u (18) and w (16) at an all-ages activity.
-  run teenTableTest = initWith("friends")
+  // Answer A4: the friendship planner seats a teen table of t (17), u (18) and w (16) at an all-ages activity.
+  run teenTableTest = initWith("friendship")
     .then(startWeek).then(nextPhase).then(nextPhase).then(nextPhase)
     .then(newPlan(Set("t", "u", "w"), Set(), false, "run"))
     .expect(n.teenPlans == 1 and safety)
   // v is 19: refused, although v is within 2 years of t.
-  run teenTableNineteenTest = initWith("friends")
+  run teenTableNineteenTest = initWith("friendship")
     .then(startWeek).then(nextPhase).then(nextPhase).then(nextPhase)
     .then(newPlan(Set("t", "u", "v"), Set(), false, "run"))
     .fail()
   // k and t are 2 years and 1 day apart: refused.
-  run teenTableGapTest = initWith("friends")
+  run teenTableGapTest = initWith("friendship")
     .then(startWeek).then(nextPhase).then(nextPhase).then(nextPhase)
     .then(newPlan(Set("k", "t", "w"), Set(), false, "run"))
     .fail()
   // Every pair of t, u, w and y passes, but 4 people is one over TEEN_MAX (teenRosterMaximum, scaled).
-  run teenTableSizeTest = initWith("friends")
+  run teenTableSizeTest = initWith("friendship")
     .then(startWeek).then(nextPhase).then(nextPhase).then(nextPhase)
     .then(newPlan(Set("t", "u", "w", "y"), Set(), false, "run"))
     .fail()
   // The same table at an entry for adults only: refused.
-  run teenTablePlaceTest = initWith("friends")
+  run teenTablePlaceTest = initWith("friendship")
     .then(startWeek).then(nextPhase).then(nextPhase).then(nextPhase)
     .then(newPlan(Set("t", "u", "w"), Set(), false, "dinner"))
     .fail()
   // While teen introductions are stopped, a minor is not a plan seat.
-  run teenTableStoppedTest = initWith("friends")
+  run teenTableStoppedTest = initWith("friendship")
     .then(teenStop)
     .then(startWeek).then(nextPhase).then(nextPhase).then(nextPhase)
     .then(newPlan(Set("t", "u", "w"), Set(), false, "run"))
     .fail()
   // A teen activity partner pair t (17) and u (18); t and v (19) are refused.
-  run teenPartnerTest = initWith("friends")
+  run teenPartnerTest = initWith("friendship")
     .then(startWeek).then(nextPhase).then(nextPhase).then(nextPhase)
     .then(partnerPlan("t", "u", "run"))
     .expect(n.teenPlans == 1 and safety)
-  run teenPartnerNineteenTest = initWith("friends")
+  run teenPartnerNineteenTest = initWith("friendship")
     .then(startWeek).then(nextPhase).then(nextPhase).then(nextPhase)
     .then(partnerPlan("t", "v", "run"))
     .fail()
   // A teen crew offer after a positive all-ages run; the same offer after an adults-only dinner is refused.
-  run teenOfferTest = initWith("friends")
+  run teenOfferTest = initWith("friendship")
     .then(meetup("o2", "run", Set("t", "u", "w"), Set("t", "u", "w")))
     .then(startWeek).then(nextPhase)
     .then(crewOffer({ id: "o2", act: "run", attended: Set("t", "u", "w"), positive: Set("t", "u", "w") }, Set("t", "u", "w"), false))
     .expect(n.teenPlans == 1 and safety)
-  run teenOfferPlaceTest = initWith("friends")
+  run teenOfferPlaceTest = initWith("friendship")
     .then(meetup("o2", "dinner", Set("t", "u", "w"), Set("t", "u", "w")))
     .then(startWeek).then(nextPhase)
     .then(crewOffer({ id: "o2", act: "dinner", attended: Set("t", "u", "w"), positive: Set("t", "u", "w") }, Set("t", "u", "w"), false))
     .fail()
   // The same teen table again after a positive run.
-  run teenRepeatTest = initWith("friends")
+  run teenRepeatTest = initWith("friendship")
     .then(meetup("o2", "run", Set("t", "u", "w"), Set("t", "u", "w")))
     .then(startWeek).then(nextPhase).then(nextPhase)
     .then(repeatPlan({ id: "o2", act: "run", attended: Set("t", "u", "w"), positive: Set("t", "u", "w") }, Set("t", "u", "w"), Set(), Set(), Set()))

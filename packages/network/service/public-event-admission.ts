@@ -1,8 +1,8 @@
 import { canBeMatched } from "@thenetwork/core";
-import type { QueueRow, RecipientCheck } from "../../blooio/src/outbound-queue.ts";
-import { publicEventClaimAllowed, publicEventMemberAllowsMatch, publicEventRevisionMatches } from "../../core/src/generated/publicEventCatalog.ts";
+import type { QueueRow, RecipientCheck } from "@thenetwork/blooio/queue";
+import { publicEventClaimAllowed, publicEventMemberAllowsMatch, publicEventRevisionMatches } from "@thenetwork/core/rules/publicEventCatalog";
 import { listedEventMinimumAge } from "../../core/src/public-event-age.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import { reviewApproved, type NetworkState } from "../src/network.ts";
 import { publicEventRevision } from "../src/public-event-revision.ts";
 import { lockPublicEventCatalog, readPublicEvents } from "./public-events.ts";

@@ -1,3 +1,4 @@
+import { createCipheriv, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -8,8 +9,6 @@ import {
   DEFAULT_SURPLUS_BASE_URL,
   EngineRng,
   HOUR,
-  MemoryTrajectoryKeyRing,
-  PgTrajectoryKeyRing,
   SimClock,
   endpointsFor,
   frontierJudgeLLM,
@@ -20,11 +19,21 @@ import {
   priceFor,
   resolveLlmBaseUrl,
   seedVenuesForCity,
-  trajectoryTombstoneHash,
   type MemberId,
   type ResponseInfo,
   type VenueRecord,
 } from "../src/index.ts";
+import {
+  BufferedTrajectoryWriter,
+  MemoryTrajectoryBlobStore,
+  MemoryTrajectoryKeyRing,
+  MemoryTrajectoryManifestStore,
+  PgTrajectoryKeyRing,
+  deriveMasterKek,
+  trajectoryTombstoneHash,
+  unwrapDek,
+  wrapDek,
+} from "../src/trajectory/index.ts";
 import { migrations } from "../../db/migrate.ts";
 import { resolveConfig } from "../../engine/src/config.ts";
 import { localEmbed } from "../../engine/src/embed.ts";
@@ -43,8 +52,6 @@ import {
 import {
   CostLedger,
   MemoryCostSink,
-  evaluateCashflowThrottle,
-  recordPerMauCost,
 } from "../../network/service/cost.ts";
 import {
   ReviewJudgeWorker,
@@ -57,6 +64,7 @@ import {
   getAnonymizedSourcingDemand,
 } from "../../network/service/meetup-store.ts";
 import { NetworkService } from "../../network/service/service.ts";
+import { NetworkRuntime } from "../../network/service/runtime.ts";
 import type { SQL } from "../src/runtime/postgres.ts";
 import type { EngineInput } from "../../engine/src/types.ts";
 
@@ -240,10 +248,10 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
   it("5. getAnonymizedSourcingDemand enforces k>=5 floor, excludes minors/holds, and scopes RLS per app", async () => {
     const scopesSeen: string[] = [];
     const ticketRows = [
-      // 4 tickets in LA slop -> below k=5 floor (must be suppressed!)
-      ...Array.from({ length: 4 }, (_, i) => ({ city: "la", app_id: "slop", member_id: `slop_la_${i}` })),
-      // 6 tickets in NYC friends: 5 eligible adults + 1 minor/held -> 5 eligible (must appear under 'friends' RLS!)
-      ...Array.from({ length: 6 }, (_, i) => ({ city: "nyc", app_id: "friends", member_id: `fr_nyc_${i}` })),
+      // 4 tickets in LA love -> below k=5 floor (must be suppressed!)
+      ...Array.from({ length: 4 }, (_, i) => ({ city: "la", app_id: "love", member_id: `love_la_${i}` })),
+      // 6 tickets in NYC friendship: 5 eligible adults + 1 minor/held -> 5 eligible (must appear under 'friendship' RLS!)
+      ...Array.from({ length: 6 }, (_, i) => ({ city: "nyc", app_id: "friendship", member_id: `fr_nyc_${i}` })),
       // 5 tickets in SF ntwrk: 4 eligible adults + 1 held -> drops to 4 < 5 (must be suppressed!)
       ...Array.from({ length: 5 }, (_, i) => ({ city: "sf", app_id: "ntwrk", member_id: `nt_sf_${i}` })),
     ];
@@ -257,7 +265,7 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
         return [];
       }
       if (q.includes("from platform.external_sourcing_tickets")) {
-        expect(currentAppScope).toBe("slop");
+        expect(currentAppScope).toBe("love");
         return ticketRows;
       }
       if (q.includes("from network.members m") && q.includes("platform.matching_ages")) {
@@ -267,7 +275,7 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
         expect(q).toContain("banned");
         const appId = String(values[0]);
         expect(currentAppScope).toBe(appId);
-        if (appId === "friends") {
+        if (appId === "friendship") {
           // 5 eligible adults, exclude fr_nyc_5 (minor/held)
           return Array.from({ length: 5 }, (_, i) => ({ member_id: `fr_nyc_${i}` }));
         }
@@ -279,7 +287,7 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
       }
       if (q.includes("from network.facets f")) {
         expect(q).toContain("having count(distinct f.member_id) >=");
-        expect(currentAppScope).toBe("friends");
+        expect(currentAppScope).toBe("friendship");
         return [{ tag: "climbing" }, { tag: "coffee" }];
       }
       return [];
@@ -295,13 +303,13 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     expect(demand).toEqual([
       {
         city: "nyc",
-        appId: "friends",
+        appId: "friendship",
         desireLane: "ideal_friends",
         openTicketCount: 5,
         topTags: ["climbing", "coffee"],
       },
     ]);
-    expect(scopesSeen).toContain("friends");
+    expect(scopesSeen).toContain("friendship");
     expect(scopesSeen).toContain("ntwrk");
   });
 
@@ -379,6 +387,11 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
       "SSN [REDACTED_SSN] and email [email]",
     );
     expect(maskPii("Unicode dash 123–45–6789")).toBe("Unicode dash [REDACTED_SSN]");
+    expect(maskPii("My SSN is 123 45 6789 and I live in 10001.")).toBe(
+      "My SSN is [REDACTED_SSN] and I live in 10001.",
+    );
+    expect(maskPii("SSN 987.65.4321")).toBe("SSN [REDACTED_SSN]");
+    expect(maskPii("SSN 123-45 6789")).toBe("SSN [REDACTED_SSN]");
   });
 
   it("8. ReviewJudgeWorker: non-collapsing city scaling, immutable minor frontier lock, and non-terminal budget_reached recovery", async () => {
@@ -418,8 +431,8 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     const appliedJudgments: Array<{ oppId: string; verdict: string; reason: string }> = [];
 
     const packet: ReviewPacket = {
-      app: "friends",
-      networkId: "friends:nyc",
+      app: "friendship",
+      networkId: "friendship:nyc",
       oppId: "opp-budget-recovery",
       revision: 0,
       deadline: clock.now() + 2 * DAY,
@@ -449,6 +462,8 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
       }
       if (q.includes("from network.review_judge_requests")) return [{ n: 0 }];
       if (q.includes("insert into network.review_judge_requests")) return [{ n: 1 }];
+      if (q.includes("insert into network.review_judge_shard_buckets")) return [{ shard_id: 0, requests_used: 1, spent_micros: "12500" }];
+      if (q.includes("update network.review_judge_shard_buckets")) return [];
       if (q.includes("insert into network.review_judge_reservations")) return [];
       if (q.includes("delete from network.review_judge_reservations")) return [];
       if (q.includes("from network.review_judge_reservations")) return [];
@@ -503,17 +518,22 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     }) as unknown as SQL;
     Object.assign(fakeTx, { array: (v: unknown[]) => v });
 
+    const reviewQueue = (item: ReviewPacket) =>
+      async <T>(kind: string, read: (n: Pick<NetworkRuntime["net"], "judgePackets">) => T) => {
+        expect(kind).toBe("review");
+        return read({
+          judgePackets: () => ({
+            work: [{ packet: item, members: {}, packetClean: true, priorFlag: false }],
+            close: [],
+          }),
+        });
+      };
     const fakeRt = {
-      id: "friends:nyc",
-      app: { id: "friends" },
+      id: "friendship:nyc",
+      app: { id: "friendship" },
       net: { judgeReviewer: REVIEW_JUDGE_REVIEWER },
-      readState: async <T>(fn: (n: any) => T) => fn({
-        judgePackets: () => ({
-          work: [{ packet, members: {}, packetClean: true, priorFlag: false }],
-          close: [],
-        }),
-        safetyCases: () => [],
-      }),
+      pg: { id: "friendship:nyc" },
+      readPending: reviewQueue(packet),
       unitOfWork: async () => undefined,
       scoped: async <T>(fn: (tx: SQL) => Promise<T>) => fn(fakeTx),
       reviewUnitOfWork: async (fn: (n: any) => void) => fn({
@@ -536,7 +556,7 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
       cost,
       judgeFor: () => frontierJudge,
       minorJudgeFor: () => frontierJudge,
-      teenFacts: async () => ({ accountDays: 30, apps: ["friends"], lineType: "mobile", firstReadingExact: true }),
+      teenFacts: async () => ({ accountDays: 30, apps: ["friendship"], lineType: "mobile", firstReadingExact: true }),
       limits: { budgetMicros: 5_000_000, requestLimit: 400 },
       log: () => {},
     });
@@ -570,22 +590,13 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     rows.clear();
     appliedJudgments.length = 0;
     const minorPacket: ReviewPacket = { ...packet, oppId: "opp-minor-lock", rubric: "minor", ageFacts: { rosterHasMinor: true, youngest: 15, oldest: 16, codeChecks: ["teen_age_rule"] } };
-    const minorRt = {
-      ...fakeRt,
-      readState: async <T>(fn: (n: any) => T) => fn({
-        judgePackets: () => ({
-          work: [{ packet: minorPacket, members: {}, packetClean: true, priorFlag: false }],
-          close: [],
-        }),
-        safetyCases: () => [],
-      }),
-    };
+    const minorRt = { ...fakeRt, readPending: reviewQueue(minorPacket) };
     const minorWorker = new ReviewJudgeWorker({
       clock,
       cost,
       judgeFor: () => downgradedJudge,
       minorJudgeFor: () => downgradedJudge,
-      teenFacts: async () => ({ accountDays: 30, apps: ["friends"], lineType: "mobile", firstReadingExact: true }),
+      teenFacts: async () => ({ accountDays: 30, apps: ["friendship"], lineType: "mobile", firstReadingExact: true }),
       limits: { budgetMicros: 5_000_000, requestLimit: 400 },
       log: () => {},
     });
@@ -596,13 +607,13 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     ]);
   });
 
-  it("9. CostLedger: llmHooks has no concurrent closure race; recordPerMauCost & evaluateCashflowThrottle work across categories", async () => {
+  it("9. CostLedger keeps fallback details separate for concurrent LLM requests", async () => {
     const clock = new SimClock(Date.UTC(2026, 11, 2, 10, 0, 0));
     const sink = new MemoryCostSink();
     const ledger = new CostLedger({ sink, clock });
 
     // Concurrent calls on the same llmHooks instance: fallback on Call A must NOT bleed into Call B!
-    const hooks = ledger.llmHooks("friends", "review_judge");
+    const hooks = ledger.llmHooks("friendship", "review_judge");
     hooks.onFallback!({
       model: "gpt-6-luna",
       from: "api.surplusintelligence.ai",
@@ -642,56 +653,6 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     expect(fallbackRow?.detail.fallbackCount).toBe(1);
     expect(fallbackRow?.detail.fallbackFrom).toBe("api.surplusintelligence.ai");
     expect(fallbackRow?.detail.fallbackTo).toBe("api.openai.com");
-
-    // Per-MAU metering across LLM, review judge, video avatar, compute, and multi-channel messaging
-    for (const category of [
-      "llm",
-      "review_judge",
-      "video_avatar",
-      "compute",
-      "messaging_sms",
-      "messaging_whatsapp",
-      "messaging_imessage",
-      "messaging_email",
-      "messaging_telegram",
-    ] as const) {
-      const snap = await recordPerMauCost(ledger, {
-        app: "ntwrk",
-        city: "NYC",
-        category,
-        provider: "test-provider",
-        costUsd: 2.5,
-        activeMau: 100,
-      }, clock.now());
-      expect(snap.city).toBe("nyc");
-      expect(snap.costPerMauUsd).toBe(0.025);
-    }
-
-    // Cashflow throttling: normal -> conserve -> critical, minor safety ALWAYS exempt
-    const normal = evaluateCashflowThrottle({
-      dailySpendUsd: 20,
-      dailyRevenueUsd: 100,
-      activeMau: 1_000,
-      treasuryBalanceUsd: 10_000,
-    });
-    expect(normal.mode).toBe("normal");
-    expect(normal.throttleFactor).toBe(1);
-    expect(normal.allowVideoAvatar).toBe(true);
-    expect(normal.allowPaidCompute).toBe(true);
-    expect(normal.allowMinorSafetyReviewJudge).toBe(true);
-
-    const critical = evaluateCashflowThrottle({
-      dailySpendUsd: 500,
-      dailyRevenueUsd: 100,
-      activeMau: 1_000,
-      treasuryBalanceUsd: 1_200,
-      categorySpendUsd: { video_avatar: 200 },
-    });
-    expect(critical.mode).toBe("critical");
-    expect(critical.throttleFactor).toBe(0.15);
-    expect(critical.allowVideoAvatar).toBe(false);
-    expect(critical.allowPaidCompute).toBe(false);
-    expect(critical.allowMinorSafetyReviewJudge).toBe(true);
   });
 
   it("10. Self-hosted LLM provider requires opt-in allowlist, prices open-weight models, and never downgrades frontierJudgeLLM", () => {
@@ -751,7 +712,7 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     expect(locked.cacheId).not.toContain("vllm.corp.example");
   });
 
-  it("3. work-email underage/stop webhook persists minor_signal_at, suppresses member opt-out, and cancels open peon opportunities", async () => {
+  it("3. work-email underage/stop webhook persists minor_signal_at, suppresses member opt-out, and cancels open career opportunities", async () => {
     const clock = new SimClock(Date.UTC(2026, 11, 2, 15, 0, 0));
     const insertedMinorSignals: string[] = [];
     const stoppedCalls: Array<{ appId: string; personId: string; scope: string }> = [];
@@ -764,7 +725,7 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     const memberId = "m_cand_1" as MemberId;
     const personId = "88888888-8888-4888-8888-888888888888";
     const opp = {
-      id: "opp-peon-1",
+      id: "opp-career-1",
       stage: "review",
       participants: [memberId, "m_mgr_1" as MemberId],
       workIntro: {
@@ -794,8 +755,8 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
       },
     };
     const fakeRt = {
-      id: "peon:nyc",
-      app: { id: "peon" },
+      id: "career:nyc",
+      app: { id: "career" },
       unit: { minorSignals: unitMinorSignals, optOut: optedOutSet },
       emailOf: (id: string) => (id === memberId ? "teen@school.edu" : "mgr@company.com"),
       readState: async <T>(fn: (n: typeof fakeNet) => T) => fn(fakeNet),
@@ -814,8 +775,8 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     const fakeService = {
       clock,
       sql: fakeSql,
-      apps: { peon: { id: "peon" } },
-      runtimes: new Map([["peon:nyc", fakeRt]]),
+      apps: { career: { id: "career" } },
+      runtimes: new Map([["career:nyc", fakeRt]]),
       stopped: async (app: { id: string }, pid: string, scope: string) => {
         stoppedCalls.push({ appId: app.id, personId: pid, scope });
       },
@@ -823,7 +784,7 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
 
     const res = await NetworkService.prototype.recordWorkEmailSafetySignal.call(fakeService, {
       kind: "underage",
-      oppId: "opp-peon-1",
+      oppId: "opp-career-1",
       email: "teen@school.edu",
       reason: "I am 16 and in high school",
     });
@@ -833,12 +794,12 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     expect(res.suppressedMembers).toBe(1);
     expect(res.cancelledOpps).toBe(1);
     expect(insertedMinorSignals).toEqual([personId]);
-    expect(stoppedCalls).toEqual([{ appId: "peon", personId, scope: "global" }]);
+    expect(stoppedCalls).toEqual([{ appId: "career", personId, scope: "global" }]);
     expect(inboundCalls).toEqual([{ memberId, keyword: "STOP" }]);
     expect(optedOutSet.get(memberId)).toBe(true);
     expect(unitMinorSignals).toHaveLength(1);
-    expect(bounceCalls).toEqual(["opp-peon-1"]);
-    expect(decideCalls).toEqual([{ oppId: "opp-peon-1", decision: "reject" }]);
+    expect(bounceCalls).toEqual(["opp-career-1"]);
+    expect(decideCalls).toEqual([{ oppId: "opp-career-1", decision: "reject" }]);
   });
 
   it("4. proactiveColdStartFallbackTick strictly excludes accounts with minor_signal_at or age_conflict", async () => {
@@ -888,9 +849,9 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     }) as unknown as SQL;
 
     const fakeRt = {
-      id: "friends:nyc",
+      id: "friendship:nyc",
       city: "nyc",
-      app: { id: "friends" },
+      app: { id: "friendship" },
       net: { opps: new Map() },
       scoped: async <T>(fn: (tx: SQL) => Promise<T>) => fn(fakeTx),
     };
@@ -921,35 +882,343 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     expect(queries.some(q => q.includes("minor_signal_at is null") && q.includes("age_conflict"))).toBe(true);
   });
 
-  it("11. Migration 0130 defines corp schema tables, constraints, tombstone table, 0128 GUC fallback, and marketing FORCE RLS", () => {
-    const migrationPath = resolve(import.meta.dirname, "../../db/migrations/0130_corporation_and_hardening.sql");
+  it("11. Migration 0130 defines the tombstone table, 0128 GUC fallback, and marketing FORCE RLS", () => {
+    const migrationPath = resolve(import.meta.dirname, "../../db/migrations/0130_hardening.sql");
     const sqlText = readFileSync(migrationPath, "utf8");
     const list = migrations();
-    expect(list.some(m => m.id === "0130_corporation_and_hardening")).toBe(true);
+    expect(list.some(m => m.id === "0130_hardening")).toBe(true);
 
-    for (const table of [
-      "analytics.trajectory_dek_tombstones",
-      "corp.treasury_ledger",
-      "corp.ownership_units",
-      "corp.member_assembly_votes",
-      "corp.sponsorship_deals",
-      "corp.demand_offers",
-      "corp.compute_batches",
-      "corp.missions",
-      "corp.video_sessions",
-      "corp.evolution_proposals",
-      "corp.flywheel_exports",
-      "corp.cost_per_mau_daily",
-    ]) {
-      expect(sqlText, table).toContain(table);
-    }
-    expect(sqlText).toContain("k_size >= 25");
-    expect(sqlText).toContain("epsilon_scaled <= 200");
-    expect(sqlText).toContain("tier1_payout_cents = 0");
-    expect(sqlText).toContain("minor_excluded = true");
+    expect(sqlText).toContain("analytics.trajectory_dek_tombstones");
     expect(sqlText).toContain("current_setting('app.app_id', true)");
     expect(sqlText).toContain("peon_external_referrals_peon_only");
     expect(sqlText).toContain("nspname = 'marketing'");
     expect(sqlText).toContain("force row level security");
+  });
+
+  it("12. MemoryTrajectoryKeyRing and PgTrajectoryKeyRing normalize personId case and whitespace across DEK lookup, AAD, and shredding", async () => {
+    const clock = new SimClock(Date.UTC(2026, 11, 7, 17, 0, 0));
+    const canonicalMemId = "88888888-8888-4888-8888-8888888888aa";
+    const paddedUpperMemId = "  88888888-8888-4888-8888-8888888888AA  ";
+    const otherId = "66666666-6666-4666-8666-666666666666";
+
+    const kek = deriveMasterKek(MASTER_KEY);
+    const rawDek = Buffer.alloc(32, 7);
+    const wrappedDirect = wrapDek(rawDek, kek, paddedUpperMemId);
+    expect(unwrapDek(wrappedDirect, kek, canonicalMemId).equals(rawDek)).toBe(true);
+    expect(() => unwrapDek(wrappedDirect, kek, otherId)).toThrow();
+
+    const wrapLegacyRawAad = (dek: Buffer, rawAad: string): Buffer => {
+      const iv = randomBytes(12);
+      const cipher = createCipheriv("aes-256-gcm", kek, iv);
+      cipher.setAAD(Buffer.from(rawAad, "utf8"));
+      const encrypted = Buffer.concat([cipher.update(dek), cipher.final()]);
+      return Buffer.concat([iv, cipher.getAuthTag(), encrypted]);
+    };
+
+    const legacyPaddedDek = Buffer.alloc(32, 9);
+    const legacyPaddedWrapped = wrapLegacyRawAad(legacyPaddedDek, paddedUpperMemId);
+    expect(unwrapDek(legacyPaddedWrapped, kek, paddedUpperMemId).equals(legacyPaddedDek)).toBe(true);
+    expect(() => unwrapDek(legacyPaddedWrapped, kek, otherId)).toThrow();
+
+    const legacyUpperId = canonicalMemId.toUpperCase();
+    const legacyUpperDek = Buffer.alloc(32, 11);
+    const legacyUpperWrapped = wrapLegacyRawAad(legacyUpperDek, legacyUpperId);
+    expect(unwrapDek(legacyUpperWrapped, kek, canonicalMemId).equals(legacyUpperDek)).toBe(true);
+    expect(unwrapDek(legacyUpperWrapped, kek, paddedUpperMemId).equals(legacyUpperDek)).toBe(true);
+    expect(() => unwrapDek(legacyUpperWrapped, kek, otherId)).toThrow();
+
+    const memRing = new MemoryTrajectoryKeyRing(MASTER_KEY);
+    const memCreated = await memRing.getOrCreateDek({ personId: paddedUpperMemId, dayKey: "2026-12-07" });
+    expect(memCreated).not.toBe("redacted");
+    if (memCreated === "redacted") throw new Error("expected DEK");
+    expect(memCreated.dekRef).toBe(`person:${canonicalMemId}:v1`);
+
+    const memLookup = await memRing.getOrCreateDek({ personId: canonicalMemId, dayKey: "2026-12-07" });
+    expect(memLookup).not.toBe("redacted");
+    if (memLookup === "redacted") throw new Error("expected DEK");
+    expect(memLookup.dekRef).toBe(`person:${canonicalMemId}:v1`);
+    expect(memLookup.key.equals(memCreated.key)).toBe(true);
+
+    expect(memRing.hasPersonDek(canonicalMemId)).toBe(true);
+    expect(memRing.hasPersonDek(paddedUpperMemId)).toBe(true);
+    const memResolvedUpper = await memRing.resolveDek(`  person: ${paddedUpperMemId} :v1  `);
+    expect(memResolvedUpper?.equals(memCreated.key)).toBe(true);
+
+    const blobStore = new MemoryTrajectoryBlobStore();
+    const manifestStore = new MemoryTrajectoryManifestStore();
+    const writer = new BufferedTrajectoryWriter({
+      blobStore,
+      manifestStore,
+      keyRing: memRing,
+      clock,
+      workerId: "w-norm",
+      flushIntervalMs: 0,
+    });
+    writer.record({
+      schemaVersion: 1,
+      traceId: "trace-norm-1",
+      spanId: "sp-norm-1",
+      app: "ntwrk",
+      city: "nyc",
+      kind: "llm",
+      name: "llm.chat_completions",
+      startedAt: clock.now(),
+      durationMs: 25,
+      personId: paddedUpperMemId,
+      status: "ok",
+      payload: { note: "adult trajectory payload" },
+    });
+    await writer.flush();
+
+    const beforeShred = await writer.readTrace("ntwrk", "trace-norm-1", { decrypt: true });
+    expect(beforeShred).toHaveLength(1);
+    expect(beforeShred[0]!.payloadState).toBe("decrypted");
+    expect(beforeShred[0]!.dekRef).toBe(`person:${canonicalMemId}:v1`);
+    expect(beforeShred[0]!.payload).toEqual({ note: "adult trajectory payload" });
+
+    await memRing.shredPerson(canonicalMemId);
+    expect(memRing.hasPersonDek(canonicalMemId)).toBe(false);
+    expect(memRing.hasPersonDek(paddedUpperMemId)).toBe(false);
+    expect(memRing.isShredded(canonicalMemId)).toBe(true);
+    expect(memRing.isShredded(paddedUpperMemId)).toBe(true);
+    expect(await memRing.resolveDek(memCreated.dekRef)).toBeUndefined();
+    expect(await memRing.getOrCreateDek({ personId: paddedUpperMemId, dayKey: "2026-12-07" })).toBe("redacted");
+
+    const afterShred = await writer.readTrace("ntwrk", "trace-norm-1", { decrypt: true });
+    expect(afterShred).toHaveLength(1);
+    expect(afterShred[0]!.payloadState).toBe("shredded");
+    expect(afterShred[0]!.payload).toBeUndefined();
+
+    const memBlankDek = await memRing.getOrCreateDek({ personId: "   ", dayKey: "2026-12-07" });
+    expect(memBlankDek).not.toBe("redacted");
+    if (memBlankDek === "redacted") throw new Error("expected system day key");
+    expect(memBlankDek.dekRef).toBe("sys:2026-12-07");
+    expect(memRing.hasPersonDek("   ")).toBe(false);
+    await memRing.shredPerson("   ");
+    expect(memRing.isShredded("   ")).toBe(false);
+    expect(memRing.isShredded("")).toBe(false);
+    expect(await memRing.resolveDek("person:   :v1")).toBeUndefined();
+    expect(await memRing.resolveDek("sys:   ")).toBeUndefined();
+    expect(await memRing.resolveDek(`person:${canonicalMemId}:v01`)).toBeUndefined();
+
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const castPgUuid = (raw: unknown): string => {
+      const text = String(raw);
+      if (!uuidRegex.test(text)) {
+        throw Object.assign(new Error(`invalid input syntax for type uuid: "${text}"`), { code: "22P02" });
+      }
+      return text.toLowerCase();
+    };
+
+    const pgDeks = new Map<string, { key_version: number; wrapped_dek: Uint8Array }>();
+    const pgTombstones = new Set<string>();
+    const pgSql = (async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const q = strings.join(" ").toLowerCase();
+      if (q.includes("insert into analytics.trajectory_dek_tombstones")) {
+        pgTombstones.add(String(values[0]));
+        return [];
+      }
+      if (q.includes("from analytics.trajectory_dek_tombstones")) {
+        return pgTombstones.has(String(values[0])) ? [{ hit: 1 }] : [];
+      }
+      if (q.includes("delete from analytics.trajectory_deks")) {
+        pgDeks.delete(castPgUuid(values[0]));
+        return [];
+      }
+      if (q.includes("insert into analytics.trajectory_deks")) {
+        const pid = castPgUuid(values[0]);
+        const wrapped = values[1] as Uint8Array;
+        if (!pgDeks.has(pid)) {
+          pgDeks.set(pid, { key_version: 1, wrapped_dek: new Uint8Array(wrapped) });
+          return [{ key_version: 1, wrapped_dek: new Uint8Array(wrapped) }];
+        }
+        return [];
+      }
+      if (q.includes("from analytics.trajectory_deks")) {
+        const pid = castPgUuid(values[0]);
+        const row = pgDeks.get(pid);
+        if (!row) return [];
+        if (values.length > 1 && Number(values[1]) !== row.key_version) return [];
+        return [{ key_version: row.key_version, wrapped_dek: new Uint8Array(row.wrapped_dek) }];
+      }
+      return [];
+    }) as unknown as SQL;
+
+    const canonicalPgId = "99999999-9999-4999-8999-9999999999bb";
+    const paddedUpperPgId = "  99999999-9999-4999-8999-9999999999BB  ";
+    const pgA = new PgTrajectoryKeyRing({ sql: pgSql, masterKey: MASTER_KEY, clock });
+    const pgB = new PgTrajectoryKeyRing({ sql: pgSql, masterKey: MASTER_KEY, clock });
+
+    const pgCreated = await pgA.getOrCreateDek({ personId: paddedUpperPgId, dayKey: "2026-12-07" });
+    expect(pgCreated).not.toBe("redacted");
+    if (pgCreated === "redacted") throw new Error("expected PG DEK");
+    expect(pgCreated.dekRef).toBe(`person:${canonicalPgId}:v1`);
+
+    const pgLookupLower = await pgB.getOrCreateDek({ personId: canonicalPgId, dayKey: "2026-12-07" });
+    expect(pgLookupLower).not.toBe("redacted");
+    if (pgLookupLower === "redacted") throw new Error("expected PG DEK");
+    expect(pgLookupLower.dekRef).toBe(`person:${canonicalPgId}:v1`);
+    expect(pgLookupLower.key.equals(pgCreated.key)).toBe(true);
+
+    const pgResolvedUpper = await pgB.resolveDek(`person:${paddedUpperPgId.trim()}:v1`);
+    expect(pgResolvedUpper?.equals(pgCreated.key)).toBe(true);
+
+    const legacyPgCanonicalId = "77777777-7777-4777-8777-7777777777cc";
+    const legacyPgDek = Buffer.alloc(32, 13);
+    pgDeks.set(legacyPgCanonicalId, {
+      key_version: 1,
+      wrapped_dek: wrapLegacyRawAad(legacyPgDek, legacyPgCanonicalId.toUpperCase()),
+    });
+    const pgLegacyLookup = await pgA.getOrCreateDek({ personId: legacyPgCanonicalId, dayKey: "2026-12-07" });
+    expect(pgLegacyLookup).not.toBe("redacted");
+    if (pgLegacyLookup === "redacted") throw new Error("expected legacy PG DEK");
+    expect(pgLegacyLookup.key.equals(legacyPgDek)).toBe(true);
+    expect((await pgB.resolveDek(`person:${legacyPgCanonicalId}:v1`))?.equals(legacyPgDek)).toBe(true);
+
+    const legacyPgMixedId = "  77777777-7777-4777-8777-7777777777Dd  ";
+    const legacyPgMixedDek = Buffer.alloc(32, 15);
+    pgDeks.set(legacyPgMixedId.trim().toLowerCase(), {
+      key_version: 1,
+      wrapped_dek: wrapLegacyRawAad(legacyPgMixedDek, legacyPgMixedId),
+    });
+    const pgLegacyMixedLookup = await pgA.getOrCreateDek({ personId: legacyPgMixedId, dayKey: "2026-12-07" });
+    expect(pgLegacyMixedLookup).not.toBe("redacted");
+    if (pgLegacyMixedLookup === "redacted") throw new Error("expected legacy mixed PG DEK");
+    expect(pgLegacyMixedLookup.key.equals(legacyPgMixedDek)).toBe(true);
+    expect((await pgB.resolveDek(`person:${legacyPgMixedId}:v1`))?.equals(legacyPgMixedDek)).toBe(true);
+
+    const pgBlankDek = await pgA.getOrCreateDek({ personId: "   ", dayKey: "2026-12-07" });
+    expect(pgBlankDek).not.toBe("redacted");
+    if (pgBlankDek === "redacted") throw new Error("expected system day key");
+    expect(pgBlankDek.dekRef).toBe("sys:2026-12-07");
+
+    await pgA.shredPerson("   ");
+    expect(pgTombstones.size).toBe(0);
+    expect(await pgB.isShredded("   ")).toBe(false);
+    expect(await pgB.resolveDek("person:   :v1")).toBeUndefined();
+    expect(await pgB.resolveDek("sys:   ")).toBeUndefined();
+
+    await pgB.shredPerson(`  ${canonicalPgId.toUpperCase()}  `);
+    expect(pgDeks.has(canonicalPgId)).toBe(false);
+    expect(pgTombstones.has(trajectoryTombstoneHash(canonicalPgId))).toBe(true);
+    expect(await pgA.isShredded(canonicalPgId)).toBe(true);
+    expect(await pgA.isShredded(paddedUpperPgId)).toBe(true);
+    expect(await pgA.resolveDek(pgCreated.dekRef)).toBeUndefined();
+    expect(await pgA.getOrCreateDek({ personId: paddedUpperPgId, dayKey: "2026-12-07" })).toBe("redacted");
+    expect(await pgB.getOrCreateDek({ personId: canonicalPgId, dayKey: "2026-12-07" })).toBe("redacted");
+
+    await pgB.shredPerson(legacyPgCanonicalId);
+    await pgB.shredPerson(legacyPgMixedId);
+    expect(pgDeks.size).toBe(0);
+    expect(await pgA.resolveDek(`person:${legacyPgCanonicalId}:v1`)).toBeUndefined();
+    expect(await pgA.resolveDek(`person:${legacyPgMixedId}:v1`)).toBeUndefined();
+
+    await writer.shutdown();
+  });
+});
+
+describe("health backlog scope", () => {
+  it("outboundWaiting counts this network's cities, not the whole app", async () => {
+    // Simulated DB: 5 queued app-wide, 2 of them for members in this runtime's cities.
+    const tx = async (strings: TemplateStringsArray) => {
+      const q = strings.join(" ");
+      if (q.includes("network.messages")) return [{ status: "queued", n: q.includes("home_city") ? 2 : 5 }];
+      return [{ saved_at: new Date(0) }];
+    };
+    (tx as any).array = (values: unknown[]) => values;
+    const fakeRt = {
+      pg: { id: "love:nyc" }, id: "love:nyc", app: { id: "love" }, city: "nyc", cities: ["nyc"],
+      host: { instance: "test" }, adapter: { name: "sms" }, matchingAllowed: true,
+      retry: [], net: { matchingEnabled: () => true },
+      clock: new SimClock(Date.UTC(2026, 11, 2)), lastTick: null,
+      sql: async () => [],
+      scoped: async (fn: (t: typeof tx) => unknown) => fn(tx),
+      loadState: async () => null,
+    };
+    const health = await (NetworkRuntime.prototype as any).health.call(fakeRt);
+    expect(health.backlog.outboundWaiting).toBe(2);
+  });
+});
+
+describe("work-email webhook response values", () => {
+  it("underage webhook that matches nobody does not claim suppression", async () => {
+    const clock = new SimClock(Date.UTC(2026, 11, 2, 15, 0, 0));
+    const audits: Array<{ ok: boolean }> = [];
+    const fakeService = {
+      env: { PLATFORM_ENV: "dev" },
+      clock,
+      audit: { write: async (row: { ok: boolean }) => { audits.push(row); } },
+      recordWorkEmailSafetySignal: async () => ({
+        ok: false, suppressedMembers: 0, cancelledOpps: 0, minorSignalPersisted: false,
+      }),
+    };
+    const req = new Request("https://example.test/webhooks/work-email", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ from: "alias@example.com", text: "I am 17, please stop" }),
+    });
+    const res = await (NetworkService.prototype as any).workEmailWebhook.call(fakeService, req);
+    const body = await res.json();
+    expect(body.suppressed).toBe(false);
+    expect(body.stopped).toBe(false);
+    expect(audits[0]?.ok).toBe(false);
+  });
+
+  it("matched opportunity with no member does not claim suppression", async () => {
+    const clock = new SimClock(Date.UTC(2026, 11, 2, 15, 0, 0));
+    const audits: Array<{ ok: boolean }> = [];
+    const fakeService = {
+      env: { PLATFORM_ENV: "dev" },
+      clock,
+      audit: { write: async (row: { ok: boolean }) => { audits.push(row); } },
+      recordWorkEmailSafetySignal: async () => ({
+        ok: true, suppressedMembers: 0, cancelledOpps: 1, minorSignalPersisted: false,
+      }),
+    };
+    const req = new Request("https://example.test/webhooks/work-email", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ from: "alias@example.com", text: "I am 17, please stop" }),
+    });
+    const res = await (NetworkService.prototype as any).workEmailWebhook.call(fakeService, req);
+    const body = await res.json();
+    expect(body.suppressed).toBe(false);
+    expect(body.stopped).toBe(false);
+    expect(body.suppressedMembers).toBe(0);
+    expect(audits[0]?.ok).toBe(true);
+  });
+});
+
+describe("safety actions resolve the member's city runtime", () => {
+  it("hold on a non-default-city member applies in their runtime; reports merge runtimes", async () => {
+    const held: string[] = [];
+    const mkRt = (id: string, city: string, members: string[], reports: unknown[]) => ({
+      id, city, app: { id: "love" }, unit: {},
+      readState: async (fn: (n: any) => unknown) => fn({ safetyReports: () => reports }),
+      unitOfWork: async (fn: (n: any) => unknown) => fn({
+        holdMember: (memberId: string) => {
+          if (!members.includes(memberId)) return { ok: false, reason: "unknown_member" };
+          held.push(`${id}:${memberId}`);
+          return { ok: true };
+        },
+      }),
+      scoped: async () => [],
+    });
+    const nyc = mkRt("love:nyc", "nyc", [], [{ id: "r-nyc", at: 1 }]);
+    const la = mkRt("love:la", "la", ["m-la"], [{ id: "r-la", at: 2 }]);
+    const fakeService = {
+      runtimes: new Map([["love:nyc", nyc], ["love:la", la]]),
+      runtimeOfMember: async () => la,
+      personOfMember: async () => undefined,
+      membersOfPerson: NetworkService.prototype["membersOfPerson" as never],
+      audited: async (_rt: unknown, _u: unknown, _t: unknown, _d: unknown, fn: () => unknown) => fn(),
+      clock: new SimClock(Date.UTC(2026, 11, 2)),
+    };
+    const user = { id: "staff-1", roles: ["safety@love"], grants: [{ role: "safety", app: "love" }], via: "token" };
+    const res = await (NetworkService.prototype as any).hold.call(fakeService, user, nyc, "m-la", "credible report");
+    expect(res.ok).toBe(true);
+    expect(held).toEqual(["love:la:m-la"]);
+    const reports = await (NetworkService.prototype as any).safetyReports.call(fakeService, nyc);
+    expect(reports.map((r: { id: string }) => r.id).sort()).toEqual(["r-la", "r-nyc"]);
   });
 });

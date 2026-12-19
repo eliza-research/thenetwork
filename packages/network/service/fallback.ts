@@ -2,9 +2,10 @@ import {
   canBeMatched,
   DAY,
   externalAttributionLabel,
+  externalDailyMemberCap,
   externalDefaultMinInNetwork,
   externalDefaultWaitHours,
-  externalFallbackBudgetAllowed,
+  externalWeeklyMemberCap,
   externalFallbackTriggered,
   externalRecAllowedForAge,
   externalRecAllowedInApp,
@@ -19,7 +20,8 @@ import {
   type ExternalRecommendation,
   type MemberId,
 } from "@thenetwork/core";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { devShortcutsAllowed, isProduction, platformEnv } from "@thenetwork/platform/env";
 import {
   CompositeExternalRecProvider,
   createCareerExternalProviders,
@@ -32,7 +34,29 @@ import {
   SimulatedExternalProvider,
   SinglesCuratedEventsProvider,
   type ExternalRecProvider,
-} from "../../platform/src/external-recs/index.ts";
+} from "@thenetwork/platform/external-recs";
+
+export class SimulatedExternalProviderForbiddenError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SimulatedExternalProviderForbiddenError";
+  }
+}
+
+/**
+ * Fail-closed guard governing whether synthetic `SimulatedExternalProvider` recommendations
+ * may be instantiated. Always refused in `production` / `staging` or when `NODE_ENV=production`,
+ * and refused when environment is undeclared unless `SIMULATION_MODE=1`.
+ */
+export function isSimulatedExternalProviderAllowed(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  if (isProduction(env)) return false;
+  const pEnv = platformEnv(env);
+  if (pEnv === "staging") return false;
+  if (pEnv === "dev") return true;
+  return env.SIMULATION_MODE === "1" || devShortcutsAllowed(env);
+}
 
 export interface FallbackProviderConfig {
   readonly clock: Clock;
@@ -43,7 +67,23 @@ export interface FallbackProviderConfig {
 }
 
 export function createDefaultExternalRecProvider(cfg: FallbackProviderConfig): CompositeExternalRecProvider {
+  const effectiveEnv = cfg.env ?? process.env;
   const allowLiveNetwork = cfg.allowLiveNetwork ?? false;
+  const simulatedAllowed = isSimulatedExternalProviderAllowed(effectiveEnv);
+  if (cfg.providers) {
+    const hasSimulated = cfg.providers.some(
+      (provider) => provider instanceof SimulatedExternalProvider || provider.id === "simulated",
+    );
+    if (hasSimulated && !simulatedAllowed) {
+      throw new SimulatedExternalProviderForbiddenError(
+        `Refusing to use SimulatedExternalProvider outside dev/simulation mode (PLATFORM_ENV=${effectiveEnv.PLATFORM_ENV ?? "undeclared"}, NODE_ENV=${effectiveEnv.NODE_ENV ?? "undeclared"}). Set NETWORK_EXTERNAL_FALLBACK_LIVE=1 to use real external providers.`,
+      );
+    }
+  } else if (!allowLiveNetwork && !simulatedAllowed) {
+    throw new SimulatedExternalProviderForbiddenError(
+      `Refusing to instantiate SimulatedExternalProvider outside dev/simulation mode (PLATFORM_ENV=${effectiveEnv.PLATFORM_ENV ?? "undeclared"}, NODE_ENV=${effectiveEnv.NODE_ENV ?? "undeclared"}). Set NETWORK_EXTERNAL_FALLBACK_LIVE=1 to enable live external providers.`,
+    );
+  }
   const providers: ExternalRecProvider[] = cfg.providers
     ? [...cfg.providers]
     : allowLiveNetwork
@@ -139,57 +179,6 @@ export interface SupplyGapPocketSignal {
   readonly engagementCount: number;
   readonly explicitColdStart?: boolean;
   readonly observedAt: number;
-}
-
-function desireLaneForSupplyGap(appId: AppId | undefined, domain: ExternalRecDomain): string {
-  if (domain === "dating" || appId === "slop") return "soulmate_dating";
-  if (domain === "business" || appId === "peon") return "money_work";
-  if (domain === "exchange") return "local_services";
-  if (appId === "ntwrk") return "elite_serendipity";
-  return "ideal_friends";
-}
-
-/**
- * Persists an anonymized adult-only k>=5 (or explicit cold-start) supply-gap pocket into
- * marketing.supply_gap_signals when the marketing schema is installed. Never stores member IDs or PII.
- */
-export async function recordSupplyGapSignalToMarketing(
-  tx: SQL | null,
-  signal: SupplyGapPocketSignal,
-): Promise<boolean> {
-  if (!tx) return false;
-  const distinctAdults = Math.max(0, Math.floor(signal.distinctAdults));
-  const explicitColdStart = signal.explicitColdStart === true;
-  if (distinctAdults < 5 && !explicitColdStart) return false;
-  try {
-    const [reg] = await tx<{ rel: string | null }[]>`
-      select to_regclass('marketing.supply_gap_signals') as rel`;
-    if (!reg?.rel) return false;
-    const appId: AppId = signal.appId ?? (signal.domain === "dating" ? "slop" : signal.domain === "business" ? "peon" : "friends");
-    const city = signal.city.trim().toLowerCase();
-    const desireLane = desireLaneForSupplyGap(appId, signal.domain);
-    const cleanTags = [...new Set(signal.tags.map(t => t.trim().toLowerCase()).filter(t => t.length > 0 && t.length <= 40))].slice(0, 8);
-    const observedAt = new Date(signal.observedAt);
-    await tx`
-      insert into marketing.supply_gap_signals (
-        city, app_id, domain, desire_lane, distinct_adults, engagement_count, top_tags, explicit_cold_start, observed_at, updated_at
-      ) values (
-        ${city}, ${appId}, ${signal.domain}, ${desireLane}, ${distinctAdults}, ${Math.max(1, Math.floor(signal.engagementCount))},
-        ${tx.array(cleanTags, "TEXT")}, ${explicitColdStart}, ${observedAt}, ${observedAt}
-      )
-      on conflict (city, app_id, domain, desire_lane) do update set
-        distinct_adults = greatest(marketing.supply_gap_signals.distinct_adults, excluded.distinct_adults),
-        engagement_count = greatest(marketing.supply_gap_signals.engagement_count, excluded.engagement_count),
-        top_tags = case when coalesce(array_length(excluded.top_tags, 1), 0) > 0 then excluded.top_tags else marketing.supply_gap_signals.top_tags end,
-        explicit_cold_start = marketing.supply_gap_signals.explicit_cold_start or excluded.explicit_cold_start,
-        observed_at = greatest(marketing.supply_gap_signals.observed_at, excluded.observed_at),
-        updated_at = excluded.updated_at`;
-    return true;
-  } catch (err) {
-    const code = (err as { code?: string })?.code;
-    if (code === "42P01" || code === "42501" || code === "3F000") return false;
-    throw err;
-  }
 }
 
 export const FALLBACK_SMS_SESSION_TTL_MS = 2 * HOUR;
@@ -388,9 +377,9 @@ export function parseFallbackSmsCommand(text: string): FallbackSmsCommand | unde
 function defaultKindForDomain(domain: ExternalRecDomain, isMinor: boolean): ExternalRecKind {
   if (isMinor) return "ExtPublicMunicipalEvent";
   switch (domain) {
-    case "dating":
-      return "ExtDatingSingles";
-    case "business":
+    case "love":
+      return "ExtLoveSingles";
+    case "career":
       return "ExtJobOrGig";
     case "exchange":
       return "ExtClassifiedExchange";
@@ -449,19 +438,44 @@ export class ExternalFallbackOrchestrator {
   constructor(opts: {
     readonly clock: Clock;
     readonly provider?: CompositeExternalRecProvider;
+    readonly providers?: readonly ExternalRecProvider[];
     readonly sql?: SQL | null;
     readonly env?: Record<string, string | undefined>;
     readonly allowLiveNetwork?: boolean;
     readonly onSupplyGap?: (signal: SupplyGapPocketSignal) => Promise<void> | void;
   }) {
     this.clock = opts.clock;
-    this.provider = opts.provider ?? createDefaultExternalRecProvider({
-      clock: opts.clock,
-      sql: opts.sql,
-      env: opts.env,
-      allowLiveNetwork: opts.allowLiveNetwork,
-    });
+    const effectiveEnv = opts.env ?? process.env;
+    if (opts.provider) {
+      const deployedEnv = isProduction(effectiveEnv) || platformEnv(effectiveEnv) === "staging";
+      const explicitEnvBlocksSimulated = opts.env !== undefined && !isSimulatedExternalProviderAllowed(opts.env);
+      if (
+        opts.provider.getHealthSnapshots()["simulated"] !== undefined
+        && (deployedEnv || explicitEnvBlocksSimulated)
+      ) {
+        throw new SimulatedExternalProviderForbiddenError(
+          `Refusing to use SimulatedExternalProvider outside dev/simulation mode (PLATFORM_ENV=${effectiveEnv.PLATFORM_ENV ?? "undeclared"}, NODE_ENV=${effectiveEnv.NODE_ENV ?? "undeclared"}). Set NETWORK_EXTERNAL_FALLBACK_LIVE=1 to use real external providers.`,
+        );
+      }
+      this.provider = opts.provider;
+    } else {
+      this.provider = createDefaultExternalRecProvider({
+        clock: opts.clock,
+        sql: opts.sql,
+        env: opts.env,
+        allowLiveNetwork: opts.allowLiveNetwork,
+        providers: opts.providers,
+      });
+    }
     this.onSupplyGap = opts.onSupplyGap;
+  }
+
+  hasSimulatedProvider(): boolean {
+    return this.provider.getHealthSnapshots()["simulated"] !== undefined;
+  }
+
+  hasConfiguredProviders(): boolean {
+    return Object.keys(this.provider.getHealthSnapshots()).length > 0;
   }
 
   private sessionKey(appId: AppId, memberId: MemberId): string {
@@ -628,8 +642,8 @@ export class ExternalFallbackOrchestrator {
     return externalFallbackTriggered(input.inNetworkCount, minInNetwork, input.hoursWaited, waitHours);
   }
 
-  async checkBudget(tx: SQL | null, appId: AppId, memberId: MemberId, now = this.clock.now()): Promise<boolean> {
-    if (!tx) return true;
+  async checkBudget(tx: SQL | null, appId: AppId, memberId: MemberId, now = this.clock.now()): Promise<number> {
+    if (!tx) return Number.POSITIVE_INFINITY;
     try {
       const dayAgo = new Date(now - DAY);
       const weekAgo = new Date(now - 7 * DAY);
@@ -639,9 +653,12 @@ export class ExternalFallbackOrchestrator {
           count(*) filter (where created_at >= ${weekAgo})::int as weekly
         from network.external_rec_feedback
         where app_id = ${appId} and member_id = ${memberId} and action = 'shown'`;
-      return externalFallbackBudgetAllowed(Number(row?.daily ?? 0), Number(row?.weekly ?? 0), false);
+      return Math.min(
+        externalDailyMemberCap - Number(row?.daily ?? 0),
+        externalWeeklyMemberCap - Number(row?.weekly ?? 0),
+      );
     } catch (err) {
-      if (isMissingRelation(err)) return true;
+      if (isMissingRelation(err)) return Number.POSITIVE_INFINITY;
       throw err;
     }
   }
@@ -650,6 +667,9 @@ export class ExternalFallbackOrchestrator {
     const now = this.clock.now();
     if (!this.shouldTrigger(input)) {
       return { triggered: false, recs: [], publicLinks: [] };
+    }
+    if (!this.hasConfiguredProviders()) {
+      return { triggered: false, blockedReason: "live_providers_required", recs: [], publicLinks: [] };
     }
 
     const isMinor = !canBeMatched(input.memberAge);
@@ -665,12 +685,12 @@ export class ExternalFallbackOrchestrator {
       return { triggered: false, blockedReason: "age_disallowed", recs: [], publicLinks: [] };
     }
 
-    const budgetOk = input.replay ? true : await this.checkBudget(tx, input.appId, input.memberId, now);
-    if (!budgetOk) {
+    const remaining = input.replay ? Number.POSITIVE_INFINITY : await this.checkBudget(tx, input.appId, input.memberId, now);
+    if (remaining <= 0) {
       return { triggered: false, blockedReason: "budget_exceeded", recs: [], publicLinks: [] };
     }
 
-    const limit = Math.max(1, Math.min(5, input.limit ?? 3));
+    const limit = Math.max(1, Math.min(5, input.limit ?? 3, remaining));
     const offset = Math.max(0, input.offset ?? 0);
 
     const res = await this.provider.query({

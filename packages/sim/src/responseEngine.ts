@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
@@ -147,16 +148,17 @@ class AsyncSemaphore {
   }
 
   async run<T>(fn: () => Promise<T>): Promise<T> {
-    if (this.active >= this.max) {
+    if (this.active < this.max && this.queue.length === 0) {
+      this.active++;
+    } else {
       await new Promise<void>(resolve => this.queue.push(resolve));
     }
-    this.active++;
     try {
       return await fn();
     } finally {
-      this.active--;
       const next = this.queue.shift();
       if (next) next();
+      else this.active--;
     }
   }
 }
@@ -268,8 +270,13 @@ export class DualResponseEngine {
       this.llmClient = config.llm;
       this.llmAvailable = true;
     } else {
-      const eps = endpointsFor("surplus", this.env);
-      if (eps.length > 0) {
+      let epsLength = 0;
+      try {
+        epsLength = endpointsFor(this.env.DEFAULT_LLM_PROVIDER?.trim() || "surplus", this.env).length;
+      } catch {
+        epsLength = 0;
+      }
+      if (epsLength > 0) {
         this.llmAvailable = true;
       } else {
         this.llmAvailable = false;
@@ -351,6 +358,7 @@ export class DualResponseEngine {
     if (!this.llmClient) {
       try {
         this.llmClient = defaultLLM({
+          env: this.env,
           budget: this.budget,
           clock: this.clock,
           rand: () => this.rng.next(),
@@ -408,15 +416,20 @@ export class DualResponseEngine {
     return sampleDraw ? { use: true } : { use: false };
   }
 
-  private buildCacheKey(ctx: ResponseRoutingContext, promptFingerprint: string): string {
-    const hash = hash32(
-      ctx.surface,
-      ctx.archetype ?? "default",
-      ctx.intent,
-      ctx.city ?? "any",
-      promptFingerprint,
-    );
-    return `${ctx.surface}:${ctx.intent}:${hash.toString(16)}`;
+  private buildCacheKey(ctx: ResponseRoutingContext, systemPrompt: string, userPrompt: string, checkBrandLeak?: boolean): string {
+    const hash = createHash("sha256")
+      .update(JSON.stringify([
+        ctx.surface,
+        ctx.archetype ?? "default",
+        ctx.intent,
+        ctx.city ?? "any",
+        systemPrompt,
+        userPrompt,
+        ctx.ownCanary ?? "",
+        checkBrandLeak === true,
+      ]))
+      .digest("hex");
+    return `${ctx.surface}:${ctx.intent}:${hash}`;
   }
 
   private loadCassette(path: string): void {
@@ -470,7 +483,7 @@ export class DualResponseEngine {
     checkBrandLeak?: boolean;
   }): Promise<GeneratedTextResult> {
     const { routing, cannedText, systemPrompt, userPrompt, exactGuard, checkBrandLeak } = params;
-    const cacheKey = this.buildCacheKey(routing, `${systemPrompt.length}:${userPrompt}`);
+    const cacheKey = this.buildCacheKey(routing, systemPrompt, userPrompt, checkBrandLeak);
 
     if (exactGuard) {
       this.exactGuardCalls++;

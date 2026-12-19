@@ -64,7 +64,7 @@ pure def lawExpiredRescheduleCannotCommit(ownAnswer: bool, exactRecipientOffer: 
 
 ### The original booking notice belongs to the original confirmed seat
 
-A queued or replayed original booking notice needs a future scheduled booking and the recipient's confirmed seat. A revised time has its own notice. At or after the start, a held original notice cannot send and a signed replay cannot return its details, even while the booking is still scheduled for attendance.
+A queued or replayed original booking notice needs a future scheduled booking and the recipient's confirmed seat. A revised time has its own notice. A confirmation first created for a participant at the current revision, such as a late joiner after a venue change, belongs to that revision and needs the booking to stay at it. At or after the start, a held original notice cannot send and a signed replay cannot return its details, even while the booking is still scheduled for attendance.
 
 ```quint
 pure def originalBookingNoticeCurrent(scheduled: bool, confirmedSeat: bool, originalRevision: bool, remainingMs: int): bool =
