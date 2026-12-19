@@ -156,7 +156,7 @@ export function scorecard(x: ScoreInput): ScoreMetric[] {
   const firstMeet = new Map<string, { t: number; positive: boolean }>();
   const again = new Set<string>();
   for (const m of meetings) for (let i = 0; i < m.ids.length; i++) for (let j = i + 1; j < m.ids.length; j++) {
-    const a = m.ids[i]!, b = m.ids[j]!, key = a < b ? `${a}|${b}` : `${b}|${a}`;
+    const a = m.ids[i]!, b = m.ids[j]!, key = JSON.stringify(a < b ? [a, b] : [b, a]);
     const f = firstMeet.get(key);
     if (!f) firstMeet.set(key, { t: m.t, positive: (m.o.enjoyment[a] ?? 0) >= ENJOYED && (m.o.enjoyment[b] ?? 0) >= ENJOYED });
     else if (f.positive && m.t - f.t <= REPEAT_DAYS * DAY) again.add(key);
