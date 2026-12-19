@@ -39,7 +39,8 @@ export function TableRow({ className, ...props }: TableRowProps) {
 
 /** The name of a column, or of a row with `scope="row"`. */
 export function TableHead({ scope = "col", className, ...props }: TableHeadProps) {
-  return <th scope={scope} className={cn("h-10 px-3 text-left align-middle font-medium text-muted-foreground", className)} {...props} />;
+  const valid = scope === "col" || scope === "row" || scope === "colgroup" || scope === "rowgroup";
+  return <th scope={valid ? scope : "col"} className={cn("h-10 px-3 text-left align-middle font-medium text-muted-foreground", className)} {...props} />;
 }
 
 /** One value of a record. */
