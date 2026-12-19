@@ -29,12 +29,13 @@ export type DataTableProps = ComponentProps<"table"> & {
 
 /** Records that share their fields, under one row of column names. */
 export function DataTable({ columns, caption, empty, className, children, ...props }: DataTableProps) {
+  const shownColumns = columns.filter((column, index) => columns.findIndex((other) => other.key === column.key) === index);
   return (
     <Table className={className} {...props}>
       {caption ? <TableCaption>{caption}</TableCaption> : null}
       <TableHeader>
         <TableRow>
-          {columns.map((column) => (
+          {shownColumns.map((column) => (
             <TableHead key={column.key} title={column.title} className={cn(column.numeric && "text-right")}>
               {column.hideLabel ? <VisuallyHidden>{column.label}</VisuallyHidden> : column.label}
             </TableHead>
@@ -45,7 +46,7 @@ export function DataTable({ columns, caption, empty, className, children, ...pro
         {children}
         {empty ? (
           <TableRow>
-            <TableCell colSpan={columns.length} className="text-muted-foreground">
+            <TableCell colSpan={shownColumns.length} className="text-muted-foreground">
               {empty}
             </TableCell>
           </TableRow>
