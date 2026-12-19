@@ -49,7 +49,11 @@ export function normalizeRepoPath(rawPath: string): { normalized: string; traver
   working = working.replace(/^\/+/, "");
 
   const stack: string[] = [];
-  for (const seg of working.split("/")) {
+  for (const rawSeg of working.split("/")) {
+    // Windows strips trailing dots and spaces from a path segment, so
+    // "policy.ts." and "policy.ts " name policy.ts there; classify the name
+    // the filesystem would open, not the spelling that slips past the lists.
+    const seg = /^\.{1,2} *$/.test(rawSeg) ? rawSeg.trim() : rawSeg.replace(/[. ]+$/, "");
     if (!seg || seg === ".") continue;
     if (seg === "..") {
       if (stack.length === 0) {
