@@ -665,6 +665,9 @@ const RESERVED_CTE_NAMES: ReadonlySet<string> = new Set([
   "select", "with", "recursive", "from", "join", "where", "group", "order", "limit", "having",
   "union", "intersect", "except", "only", "lateral", "values", "table", "unnest", "natural",
   "cross", "inner", "left", "right", "full", "outer", "on", "using", "into", "for", "as",
+  // The scoped-CTE aliases scopeAnalyticsSqlToApp injects: a user CTE with one of
+  // these names would collide with the injected definition (duplicate WITH name).
+  "_obs_funnel_daily", "_obs_outreach_hourly", "_obs_site_events", "_obs_trajectory_manifests",
 ]);
 
 function stripSqlStringLiterals(sql: string): string {
