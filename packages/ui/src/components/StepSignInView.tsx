@@ -50,8 +50,9 @@ const errors: Readonly<Record<Exclude<SignInError, "SignInRateLimited">, string 
 
 function signInErrorText(error: SignInError, retryMinutes: number | undefined): string | undefined {
   if (error !== "SignInRateLimited") return errors[error];
-  if (retryMinutes === undefined) return apiMessages.rate_limited;
-  return `Too many tries. Try again in ${retryMinutes} ${retryMinutes === 1 ? "minute" : "minutes"}.`;
+  if (retryMinutes === undefined || !Number.isFinite(retryMinutes) || retryMinutes <= 0) return apiMessages.rate_limited;
+  const minutes = Math.ceil(retryMinutes);
+  return `Too many tries. Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`;
 }
 
 /**
