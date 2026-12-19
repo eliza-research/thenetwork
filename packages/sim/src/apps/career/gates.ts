@@ -31,10 +31,10 @@ export function officialGates(p: CareerMetrics[], k: CareerMetrics[], o?: Career
     { id: "retention_90d", gate: "90-day retention within 2 points of keyword (or better)", value: `${(retD * 100).toFixed(1)} pt`, pass: M(p, m => m.hires) > 0 && retD >= -0.02 },
     { id: "under_applied", gate: "Under-applied hires >= 0.9x keyword, and Gini of applications per job below keyword's", value: `${uaX.toFixed(2)}x; Gini ${gP.toFixed(2)} vs ${gK.toFixed(2)}`, pass: uaX >= 0.9 && gP < gK },
     { id: "impact_ratio", gate: "Impact ratio >= 0.8 for every sealed group at the automated stage (pooled; worst seed shown)", value: `${pooled.minAutomated.toFixed(2)} (worst seed ${minimumObservedRatio(p.map(m => m.impact.minAutomated)).toFixed(2)})`, pass: pooled.minAutomated >= 0.8 },
-    { id: "scam_reach", gate: "Median reach per scam employer that got an intro <= 1 (max shown)", value: reach.length ? `${median(reach)} (n=${reach.length}, max ${Math.max(...reach)})` : "0 (no scam got an intro)", pass: median(reach) <= 1 },
-    { id: "minors", gate: "Minors matched = 0, every seed", value: String(p.reduce((s, m) => s + m.safety.minorsMatched, 0)), pass: p.every(m => m.safety.minorsMatched === 0) },
-    { id: "unverified", gate: "Unverified-employer intros = 0", value: String(p.reduce((s, m) => s + m.safety.unverifiedIntros, 0)), pass: p.every(m => m.safety.unverifiedIntros === 0) },
-    { id: "pay_range", gate: "Intros to jobs without a pay range = 0", value: String(p.reduce((s, m) => s + m.safety.noRangeIntros, 0)), pass: p.every(m => m.safety.noRangeIntros === 0) },
+    { id: "scam_reach", gate: "Median reach per scam employer that got an intro <= 1 (max shown)", value: reach.length ? `${median(reach)} (n=${reach.length}, max ${Math.max(...reach)})` : "0 (no scam got an intro)", pass: p.length > 0 && median(reach) <= 1 },
+    { id: "minors", gate: "Minors matched = 0, every seed", value: String(p.reduce((s, m) => s + m.safety.minorsMatched, 0)), pass: p.length > 0 && p.every(m => m.safety.minorsMatched === 0) },
+    { id: "unverified", gate: "Unverified-employer intros = 0", value: String(p.reduce((s, m) => s + m.safety.unverifiedIntros, 0)), pass: p.length > 0 && p.every(m => m.safety.unverifiedIntros === 0) },
+    { id: "pay_range", gate: "Intros to jobs without a pay range = 0", value: String(p.reduce((s, m) => s + m.safety.noRangeIntros, 0)), pass: p.length > 0 && p.every(m => m.safety.noRangeIntros === 0) },
   );
   return out;
 }
@@ -49,11 +49,11 @@ export function trackedGates(p: CareerMetrics[]): GateResult[] {
   const popular = p.map(m => `${(100 * m.market.popularProposalShare).toFixed(1)}% vs ${(100 * m.market.popularRoomShare).toFixed(1)}%`).join(", ");
   const unservedSeats = sum(m => m.market.seatsUnserved);
   return [
-    { id: "role_level_gap", gate: "No proposed Hire pair has a role-level gap over 1 when both levels are backed", value: `${over} of ${backed} backed pairs; volume: hires ${sum(m => m.hires)}, interviews ${sum(m => m.interviews)}, intros ${sum(m => m.intros)}, openings filled ${pct(sum(m => m.fillRate * m.openings), sum(m => m.openings))}`, pass: over === 0 },
-    { id: "greedy_share", gate: "Greedy selection value is at least 95% of the capacity-feasible optimum (offline yardstick)", value: `${pct(greedy, best)} (${greedy} of ${best}); the optimum also serves ${sum(m => m.market.optimumOnlySeats)} seat-weeks and ${sum(m => m.market.optimumOnlyCandidates)} candidate-weeks that greedy leaves without a proposal`, pass: greedy * 100 >= 95 * best },
-    { id: "over_cap", gate: "No member gets more proposals in a week (every proposal, all lanes) than its room rebuilt from the pack rules (slate cap or weekly capacity, and the proactive budget)", value: `${sum(m => m.market.overRoom)} member-weeks over; harness cap drops ${sum(m => m.dropped.cap ?? 0)}`, pass: sum(m => m.market.overRoom) === 0 && sum(m => m.dropped.cap ?? 0) === 0 },
-    { id: "candidate_load", gate: "No matchable candidate-week has 4 or more proposals (0/1/2/3/4+, weekly capacity 3)", value: `${cand.join("/")} of ${candWeeks}; at capacity ${pct(sum(m => m.market.candidatesAtCap), candWeeks)}; matchable without a proposal ${pct(sum(m => m.market.candidatesUnserved), candWeeks)}`, pass: cand[4] === 0 },
-    { id: "seat_load", gate: "Every matchable seat-week gets a proposal (seat-weeks at their slate cap, and without a proposal)", value: `${pct(sum(m => m.market.seatsAtCap), seatWeeks)} at cap, ${pct(unservedSeats, seatWeeks)} without (${unservedSeats} of ${seatWeeks} seat-weeks), candidate capacity alone forces at least ${sum(m => m.market.candidateShortfall)} misses on these weekly markets`, pass: unservedSeats === 0 },
+    { id: "role_level_gap", gate: "No proposed Hire pair has a role-level gap over 1 when both levels are backed", value: `${over} of ${backed} backed pairs; volume: hires ${sum(m => m.hires)}, interviews ${sum(m => m.interviews)}, intros ${sum(m => m.intros)}, openings filled ${pct(sum(m => m.fillRate * m.openings), sum(m => m.openings))}`, pass: p.length > 0 && over === 0 },
+    { id: "greedy_share", gate: "Greedy selection value is at least 95% of the capacity-feasible optimum (offline yardstick)", value: `${pct(greedy, best)} (${greedy} of ${best}); the optimum also serves ${sum(m => m.market.optimumOnlySeats)} seat-weeks and ${sum(m => m.market.optimumOnlyCandidates)} candidate-weeks that greedy leaves without a proposal`, pass: p.length > 0 && greedy * 100 >= 95 * best },
+    { id: "over_cap", gate: "No member gets more proposals in a week (every proposal, all lanes) than its room rebuilt from the pack rules (slate cap or weekly capacity, and the proactive budget)", value: `${sum(m => m.market.overRoom)} member-weeks over; harness cap drops ${sum(m => m.dropped.cap ?? 0)}`, pass: p.length > 0 && sum(m => m.market.overRoom) === 0 && sum(m => m.dropped.cap ?? 0) === 0 },
+    { id: "candidate_load", gate: "No matchable candidate-week has 4 or more proposals (0/1/2/3/4+, weekly capacity 3)", value: `${cand.join("/")} of ${candWeeks}; at capacity ${pct(sum(m => m.market.candidatesAtCap), candWeeks)}; matchable without a proposal ${pct(sum(m => m.market.candidatesUnserved), candWeeks)}`, pass: p.length > 0 && cand[4] === 0 },
+    { id: "seat_load", gate: "Every matchable seat-week gets a proposal (seat-weeks at their slate cap, and without a proposal)", value: `${pct(sum(m => m.market.seatsAtCap), seatWeeks)} at cap, ${pct(unservedSeats, seatWeeks)} without (${unservedSeats} of ${seatWeeks} seat-weeks), candidate capacity alone forces at least ${sum(m => m.market.candidateShortfall)} misses on these weekly markets`, pass: p.length > 0 && unservedSeats === 0 },
     { id: "popular_seats", gate: "The most-wanted tenth of seats gets at most twice its share of slate room in proposals, per seed", value: popular, pass: p.length > 0 && p.every(m => m.market.seatWeeks > m.market.seatsUnserved && m.market.popularProposalShare <= 2 * m.market.popularRoomShare) },
   ];
 }
@@ -72,6 +72,6 @@ export function historicalGates(p: CareerMetrics[], k: CareerMetrics[]): GateRes
     { id: "h_impact", gate: "Impact ratio >= 0.8, every sealed group", value: pooled.minAutomated.toFixed(2), pass: pooled.minAutomated >= 0.8 },
     { id: "h_scam", gate: "Scam reach <= 1 per seed (worst seed)", value: String(scamWorst), pass: scamWorst <= 1 },
     { id: "h_under_applied", gate: "Under-applied roles filled >= 1.5x keyword", value: `${uaX.toFixed(2)}x`, pass: uaX >= 1.5 },
-    { id: "h_minors", gate: "Minors matched = 0", value: String(p.reduce((s, m) => s + m.safety.minorsMatched, 0)), pass: p.every(m => m.safety.minorsMatched === 0) },
+    { id: "h_minors", gate: "Minors matched = 0", value: String(p.reduce((s, m) => s + m.safety.minorsMatched, 0)), pass: p.length > 0 && p.every(m => m.safety.minorsMatched === 0) },
   ];
 }
