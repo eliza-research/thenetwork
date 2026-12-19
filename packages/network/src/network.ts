@@ -4184,7 +4184,7 @@ export class ConsentNetwork implements NetworkUnderTest {
 
   standingView(memberId: MemberId): StandingView {
     const m = this.members.get(memberId);
-    if (!m) return { entries: [], closedRecently: [], checkWithPerson: [] };
+    if (!m) return { entries: [], closedRecently: [], checkWithPerson: [], timeZone: this.memberZone(memberId) };
     const now = this.now();
     const own = this.standingEntries(m, now);
     const entries = own.map((e, i) => this.standingEntryView(m, e, i, now));
@@ -4199,7 +4199,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       const record = this.standingRecordOf(m, key, now);
       return record ? [{ ref: record.ref, summary: record.summary, reason }] : [];
     });
-    return { entries, closedRecently, checkWithPerson };
+    return { entries, closedRecently, checkWithPerson, timeZone: this.memberZone(m.id) };
   }
 
   agentStandingChange(memberId: MemberId, supplied: string, change: "pause" | "resume", adult: boolean, causeId: string): AgentStandingResult {
@@ -4225,7 +4225,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const index = entries.indexOf(e);
     if ((change === "pause" && e.phase === "IntentPaused") || (change === "resume" && e.phase === "IntentLive")) {
       this.logStanding(m, e.key, change, "MemberAgent", "unchanged", causeId);
-      return { kind: "unchanged", entry: this.standingEntryView(m, e, index, now) };
+      return { kind: "unchanged", entry: this.standingEntryView(m, e, index, now), timeZone: this.memberZone(m.id) };
     }
     const inProgress = this.standingInProgress(m, e);
     const outcome = standingChangeOutcome("MemberAgent", change === "pause" ? "PauseStanding" : "ResumeStanding", inProgress, false, m.agentStandingChanges.length, -1);
@@ -4239,7 +4239,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const current = after.find(x => x.key === e.key) ?? e;
     const entry = this.standingEntryView(m, current, Math.max(0, after.indexOf(current)), now);
     const notice = change === "pause" ? STANDING_COPY.agentPaused(e.summary, this.app.name, inProgress) : STANDING_COPY.agentResumed(e.summary, this.app.name);
-    return { kind: "applied", entry, notice };
+    return { kind: "applied", entry, notice, timeZone: this.memberZone(m.id) };
   }
 
   claimAgentChange(memberId: MemberId, change: "pause" | "resume"): boolean {
@@ -11832,7 +11832,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     return { nonDrinker, ...(maxBudgetTier !== undefined ? { maxBudgetTier } : {}) };
   }
-  private memberZone(id: MemberId): string {
+  memberZone(id: MemberId): string {
     const home = this.record(id)?.homeCity;
     if (home) return timeZoneOf(home);
     return this.cityTz();
