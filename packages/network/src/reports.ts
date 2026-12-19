@@ -224,14 +224,14 @@ function reportsHarm(text: string, marker: RegExp): boolean {
 // table is the attendance reading, where the speaker's own absence must
 // not read as the counterpart's.
 interface PortugueseAbsence { person: "self" | "other" | "nobody"; subject: string; nobodyElse: boolean }
-const PT_ABSENCE_CUES: { person: PortugueseAbsence["person"]; cue: RegExp; ownNegation: boolean; arrivalGuard?: boolean }[] = [
+const PT_ABSENCE_CUES: { person: PortugueseAbsence["person"]; cue: RegExp; ownNegation: boolean; arrivalGuard?: boolean; destinationGuard?: boolean }[] = [
   // Nobody came.
   { person: "nobody", cue: /\bninguem (mais )?(?:veio|apareceu|compareceu|chegou|se apresentou)\b/, ownNegation: true, arrivalGuard: true },
   { person: "nobody", cue: /\bnao (?:veio|apareceu|chegou|compareceu) ninguem\b/, ownNegation: true, arrivalGuard: true },
   // The speaker's own absence. "Ainda nao cheguei" is on the way, not absent,
   // and "nao fui eu" is not an absence at all; both are guarded below.
-  { person: "self", cue: /\b(?:eu |nos )?(?:nao|nunca) (?:fui|vim|compareci|apareci|cheguei|fomos|viemos|comparecemos|chegamos)\b/, ownNegation: true, arrivalGuard: true },
-  { person: "self", cue: /\bnao (?:consegui|pude|vou conseguir|vou poder|poderei|conseguirei) (?:ir|chegar|comparecer|aparecer)\b/, ownNegation: true },
+  { person: "self", cue: /\b(?:eu |nos )?(?:nao|nunca) (?:fui|vim|compareci|apareci|cheguei|fomos|viemos|comparecemos|chegamos)\b/, ownNegation: true, arrivalGuard: true, destinationGuard: true },
+  { person: "self", cue: /\bnao (?:consegui|pude|vou conseguir|vou poder|poderei|conseguirei) (?:ir|chegar|comparecer|aparecer)\b/, ownNegation: true, destinationGuard: true },
   { person: "self", cue: /\bnao (?:me apresentei|nos apresentamos)\b/, ownNegation: true },
   { person: "self", cue: /\b(?:tive|tivemos) que cancelar(?=$| (?:o encontro|o cafe|o jantar|o date)\b)/, ownNegation: false },
   { person: "self", cue: /\b(?:me )?foi impossivel (?:ir|chegar|comparecer)\b/, ownNegation: false },
@@ -239,9 +239,9 @@ const PT_ABSENCE_CUES: { person: PortugueseAbsence["person"]; cue: RegExp; ownNe
   { person: "self", cue: /\b(?:cancelei|cancelamos) (?:o encontro|o cafe|o jantar|o date)\b/, ownNegation: false },
   { person: "self", cue: /\b(?:dei|demos) (?:um )?bolo (?:nele|nela|neles|nelas)\b/, ownNegation: false },
   // The counterpart never came: plain, still-not and stood-up forms.
-  { person: "other", cue: /\b(?:ainda nao|nao|nunca|jamais|tampouco|nem sequer|nem) (?:veio|vieram|apareceu|apareceram|compareceu|compareceram|chegou|chegaram|se apresentou|se apresentaram|deu as caras)\b/, ownNegation: true, arrivalGuard: true },
+  { person: "other", cue: /\b(?:ainda nao|nao|nunca|jamais|tampouco|nem sequer|nem) (?:veio|vieram|apareceu|apareceram|compareceu|compareceram|chegou|chegaram|se apresentou|se apresentaram|deu as caras)\b/, ownNegation: true, arrivalGuard: true, destinationGuard: true },
   { person: "other", cue: /\b(?:nao|nunca|jamais) (?:foi|foram)(?: (?:ao|no) (?:encontro|cafe|jantar|date))?$/, ownNegation: true },
-  { person: "other", cue: /\b(?:continua|continuam|segue|seguem) sem (?:vir|aparecer|comparecer|chegar)\b/, ownNegation: true },
+  { person: "other", cue: /\b(?:continua|continuam|segue|seguem) sem (?:vir|aparecer|comparecer|chegar)\b/, ownNegation: true, destinationGuard: true },
   { person: "other", cue: /\bbrilhou (?:pela|por sua) ausencia\b/, ownNegation: false },
   { person: "other", cue: /\b(?:faltou|faltaram) (?:ao|no) (?:nosso )?(?:encontro|cafe|jantar|date)\b/, ownNegation: false },
   { person: "other", cue: /\b(?:me|nos) deu (?:um )?bolo\b|\bdeu (?:um )?bolo (?:em mim|em nos|na gente)\b/, ownNegation: false },
@@ -258,13 +258,26 @@ function portugueseAbsences(text: string): PortugueseAbsence[] {
   const hits: PortugueseAbsence[] = [];
   for (const sentence of ptFold(text).match(/[^.!?\n]+[.!?]?/g) ?? []) {
     const question = sentence.trimEnd().endsWith("?");
-    for (const raw of sentence.replace(/[.!?]+$/, "").split(/[,;]|\bmas\b|\bembora\b|\bporem\b|\bcontudo\b/)) {
+    const pieces = sentence.replace(/[.!?]+$/, "").split(/[,;]|\bmas\b|\bembora\b|\bporem\b|\bcontudo\b/);
+    // A comma inside a list of named subjects ("Carlos, Ana e Bruno nao
+    // vieram") is part of the subject, not a clause boundary: keep the
+    // list together so the group reader can resolve every name.
+    const raws: string[] = [];
+    for (const piece of pieces) {
+      const prev = raws.at(-1)?.trim() ?? "";
+      const listSoFar = /^[a-z]+(?:, [a-z]+)*$/.test(prev);
+      const listTail = /^\s*[a-z]+(?: e [a-z]+)+\s+(?:nao|nunca|jamais|faltaram|continuam|seguem)\b/.test(piece)
+        || (prev.includes(",") && /^\s*[a-z]+\s+(?:nao|nunca|jamais|faltaram|continuam|seguem)\b/.test(piece));
+      if (raws.length && listSoFar && (/^\s*[a-z]+\s*$/.test(piece) || listTail)) raws[raws.length - 1] += `,${piece}`;
+      else raws.push(piece);
+    }
+    for (const raw of raws) {
       const clause = raw.trim();
       if (!clause || question) continue;
       if (/^(?:se|caso|sera que)\b/.test(clause)) continue;
       if (PT_ABSENCE_CASUAL.test(clause)) continue;
       const taken: [number, number][] = [];
-      for (const { person, cue, ownNegation, arrivalGuard } of PT_ABSENCE_CUES) {
+      for (const { person, cue, ownNegation, arrivalGuard, destinationGuard } of PT_ABSENCE_CUES) {
         const hit = cue.exec(clause);
         if (!hit) continue;
         // A shorter cue inside a phrase already read or rejected ("nao veio"
@@ -285,6 +298,10 @@ function portugueseAbsences(text: string): PortugueseAbsence[] {
         // Late, on time, by another means or in a photo: they did arrive.
         if (arrivalGuard && /^\s+(?:tarde|atrasad\w*|a tempo|na hora|cedo|antes d\w+|de (?:carro|onibus|metro|taxi|uber|bicicleta|moto|pe)\b|na (?:foto|selfie)\b|no video\b)/.test(after)) { reject(); continue; }
         if (/^\s+(?:a|o|as|os) (?:comida|encomenda|pacote|mensagem|resposta|chuva|entrega|pedido)\b/.test(after)) { reject(); continue; }
+        // An explicit destination that is not the meeting ("eu nao fui ao
+        // trabalho, mas fui ao encontro") is absence from that place, not
+        // from the meetup; a bare cue or a meeting destination still reads.
+        if (destinationGuard && /^\s+(?:ao|a|para|pra|pro|no|na|em)\s+(?:o\s+|a\s+)?(?!encontro\b|cafe\b|jantar\b|date\b|restaurante\b|bar\b|almoco\b|local\b|nosso\b|nossa\b)[a-z]+/.test(after)) { reject(); continue; }
         const subject = before.replace(/\b(?:nao (?:so|apenas)|sem duvida|ainda)\b/g, " ").trim()
           .replace(/^(?:desculpa|perdao|foi mal|bom|entao|e)\s+/, "").replace(/\s+/g, " ").trim();
         if (PT_ABSENCE_THING.test(subject)) { reject(); continue; }
