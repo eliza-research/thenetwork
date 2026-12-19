@@ -37,6 +37,14 @@ function contract(name: string, make: () => Promise<NotifyStore>) {
       expect(got).toMatchObject({ seenAt: T0 + 20, seenOn: "claude" });
     });
 
+    test("an item created in the future is not unseen or pending yet", async () => {
+      const a = (await s.addItem({ ...base, personId: "c6", subjectId: "later" }, T0 + 1000)).item;
+      expect(await s.unseen("c6", T0)).toEqual([]);
+      expect(await s.peopleWithPending(T0)).not.toContain("c6");
+      expect((await s.unseen("c6", T0 + 1000)).map(i => i.id)).toEqual([a.id]);
+      expect(await s.peopleWithPending(T0 + 1000)).toContain("c6");
+    });
+
     test("deliveries: once per id, mark items notified, cap window, outcomes", async () => {
       const a = (await s.addItem({ ...base, personId: "c3", subjectId: "a" }, T0)).item;
       const d = { deliveryId: "ntf_c3a", personId: "c3", itemIds: [a.id], target: "imessage" as const, countsTowardCap: true, sentAt: T0 + 100 };
