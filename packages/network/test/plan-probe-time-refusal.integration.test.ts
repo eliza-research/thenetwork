@@ -59,6 +59,24 @@ describe("plan probe time refusal", () => {
     expect(w.probed("c")).toBe(true);
   });
 
+  test.each([
+    "Yes, but those days don't work for me",
+    "Yes, but these dates don't work",
+    "Sure, but both dates are out",
+  ])("a reply that refuses every offered day (%s) does not book the member or an offered time", async phrase => {
+    const { w, oppId } = await groupPlan();
+    await w.say("c", phrase);
+    expect(w.meetings).toEqual([]);
+    expect(statusOf(w, oppId, "c")).not.toBe("yes");
+    expect(w.probed("c")).toBe(true);
+
+    const pair = await timedPairProbe();
+    await pair.w.say(pair.id, phrase);
+    await pair.w.say(pair.id === "a" ? "b" : "a", "yes");
+    await pair.w.runUntil(() => pair.w.meetings.length > 0, 2 * DAY);
+    expect(pair.w.meetings).toEqual([]);
+  });
+
   test("a plain yes still books the group", async () => {
     const { w, oppId } = await groupPlan();
     await w.say("c", "yes");
