@@ -120,7 +120,13 @@ export function businessProfile(d: MemberDetail, app: "career" | "ntwrk" = "care
   const t = tagsOf(d.facets).filter(x => !x.startsWith("career:proxy:"));
   const one = (p: string) => after(t, p)[0];
   const entity = one("career:entity:");
-  const num = (p: string) => { const v = one(p); return v !== undefined && Number.isFinite(Number(v)) ? Number(v) : undefined; };
+  // Seniority is 1..5 and openings is a headcount: only a plain positive
+  // integer reads as a number. Number("") is 0, so a blank tag used to show
+  // as seniority/openings 0, and "0x3" or "1e1" read as 3 and 10.
+  const num = (p: string) => {
+    const v = one(p)?.trim();
+    return v !== undefined && /^[1-9]\d*$/.test(v) && Number.isSafeInteger(Number(v)) ? Number(v) : undefined;
+  };
   const job = d.intents.find(i => i.details === "career:job" || /^hire:/i.test(i.objective));
   const roles: CareerProfile360["roles"] = entity === "job"
     ? [{
