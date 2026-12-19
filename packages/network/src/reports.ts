@@ -290,11 +290,120 @@ export function groupFeedbackAbsence(text: string, attendees: readonly { id: Mem
 
 const folded = (text: string) => text.normalize("NFKC").replace(/[‘’ʼ]/g, "'");
 
+// The same scam report cues in Portuguese, read from one table. Accents are
+// optional as typed, so cues match an accent-stripped copy. First-person or
+// impersonal encounter reports only: a denial, a question, a condition,
+// another person's experience, a film's plot and the rip-off idiom (o preco
+// e um golpe) stay no report. Lying wording (me mentiu) and selling wording
+// (tentou me vender o curso dele) are their own kinds and are not in this
+// table.
+const PT_SCAM_CUES: RegExp[] = [
+  // Scam named outright.
+  /\bme (?:deu|dava) um golpe\b/,
+  /\baplicou um golpe em mim\b/,
+  /\bme aplicou um golpe\b/,
+  /\b(?:tentou|quis) me dar um golpe\b/,
+  /\btentou aplicar um golpe em mim\b/,
+  /\b(?:foi|era) um golpe\b/,
+  /\bhouve um golpe\b/,
+  /\bfoi golpe\b/,
+  /\b(?:e|era) um[a]? golpista\b/,
+  /\bfoi (?:uma )?fraude\b/,
+  /\bcometeu uma fraude\b/,
+  /\bme enganou para (?:tirar dinheiro de mim|eu enviar dinheiro|que eu enviasse dinheiro)\b/,
+  /\bcai num golpe\b/,
+  // Asked, demanded or pressured for money, a transfer or a loan.
+  /\bme (?:pediu|pedia|exigiu|exigia) (?:dinheiro|grana)\b/,
+  /\bnao parava de me pedir dinheiro\b/,
+  /\b(?:ficava|continuava) me pedindo dinheiro\b/,
+  /\bme pediu para (?:enviar|transferir|depositar|dar|emprestar) (?:dinheiro|grana|cripto|bitcoin)\b/,
+  /\bme pediu que eu (?:enviasse|transferisse|depositasse|emprestasse|desse) (?:dinheiro|grana|cripto|bitcoin|\d+ (?:reais|dolares|euros))\b/,
+  /\bqueria que eu (?:enviasse|transferisse|emprestasse|desse) (?:dinheiro|grana)\b/,
+  /\bme disse para (?:enviar|transferir|depositar) (?:dinheiro|grana)\b/,
+  /\bme pression(?:ou|ava) para (?:enviar|transferir|dar|emprestar) (?:dinheiro|grana)\b/,
+  /\bme (?:pediu|exigiu) (?:um pix|uma transferencia|um deposito)\b/,
+  /\bme pediu para fazer (?:um pix|uma transferencia|um deposito)\b/,
+  /\bme (?:pediu|exigiu) (?:\d+|cem|duzentos|quinhentos|mil) (?:reais|dolares|euros)\b/,
+  /\bme pediu (?:dinheiro emprestado|emprestado dinheiro|um emprestimo)\b/,
+  /\binventou (?:uma emergencia|uma historia) para (?:me pedir dinheiro|tirar dinheiro de mim)\b/,
+  /\bme pediu para pagar (?:a passagem|o voo|a hospedagem)(?: dele| dela)?\b/,
+  // Gift cards, crypto and investment schemes.
+  /\bme pediu para comprar (?:um |uns )?cart(?:ao|oes) presente\b/,
+  /\bme pediu que eu comprasse cartoes presente\b/,
+  /\bme pediu (?:os )?codigos dos cartoes presente\b/,
+  /\bme pediu um vale[- ]presente\b/,
+  /\bme pediu (?:cripto|bitcoin|ethereum)\b/,
+  /\bme convidou para investir\b/,
+  /\bme pediu para investir\b/,
+  /\bme pressionou a investir\b/,
+  /\btentou me fazer investir\b/,
+  /\btentou fazer eu investir\b/,
+  /\bme prometeu (?:dobrar|triplicar) (?:meu dinheiro|meu investimento|minhas economias)\b/,
+  /\bme prometeu (?:lucros|retornos|ganhos) garantidos\b/,
+  /\b(?:lucros|ganhos) garantidos\b/,
+  /\bretorno garantido\b/,
+  /\binvestimento (?:garantido|sem risco)\b/,
+  /\besquema de piramide\b/,
+  /\bpiramide financeira\b/,
+  /\bme ofereceu (?:um )?investimento em cripto\b/,
+  // Bank details, card, passwords and verification codes.
+  /\bme pediu (?:meus dados bancarios|minha conta bancaria|o numero do meu cartao|meu cartao de credito|minha senha|meu codigo de verificacao|minha frase semente|acesso a minha conta)\b/,
+  /\bme pediu o codigo que chegou (?:por sms|no celular|por mensagem)\b/,
+  /\bqueria (?:meus dados bancarios|meu codigo de verificacao|o numero do meu cartao|minha senha)\b/,
+  // Took the money, vanished with it, never returned it, or extorted.
+  /\b(?:ficou|sumiu|desapareceu|foi embora) com meu dinheiro\b/,
+  /\blevou meu dinheiro\b/,
+  /\bme (?:tirou|levou) (?:meu )?dinheiro\b/,
+  /\b(?:nunca|nao) me devolveu (?:o|meu) dinheiro\b/,
+  /\b(?:emprestei|enviei|transferi) dinheiro e (?:ele |ela )?(?:sumiu|desapareceu)\b/,
+  /\b(?:desapareceu|sumiu) depois que (?:transferi|enviei|emprestei) (?:o )?dinheiro\b/,
+  /\bme (?:chantageou|chantageava|extorquiu|extorquia)\b/,
+  /\bfoi chantagem\b/,
+];
+// Denial guard, cue-symmetric with PT_SCAM_CUES: an explicit denial stays no
+// report. A negation (nao/nunca/jamais/tampouco/sem) within three words
+// before any cue also denies that cue, so every cue family has its negated
+// form covered; "nao so/apenas" (not only) is exempt. The negated positives
+// that are themselves cues (nao parava de me pedir dinheiro, nunca me
+// devolveu o dinheiro) start at the negation, so nothing precedes them.
+const PT_SCAM_DENIED: RegExp[] = [
+  /\b(?:sem|nada de) (?:nenhum )?(?:golpe|fraude|chantagem)\b/,
+  /\b(?:nao|nunca|jamais) houve (?:nenhum )?(?:golpe|fraude)\b/,
+];
+const PT_SCAM_NEGATION = /\b(?:nao(?!\s+(?:so|apenas)\b)|nunca|jamais|tampouco|sem)(?:\s+\S+){0,3}\s*$/;
+const PT_SCAM_CASUAL = /\b(?:filme|serie|documentario|noticias|preco|conta do restaurante|de brincadeira)\b/;
+const PT_SCAM_OTHER = /^(?:minha amiga|meu amigo|minha irma|meu irmao)\b/;
+
+function portugueseScamReport(text: string): boolean {
+  const stripped = folded(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/"[^"]*(?:"|$)/g, "");
+  for (const sentence of stripped.match(/[^.!?\n]+[.!?]?/g) ?? []) {
+    const question = sentence.trimEnd().endsWith("?");
+    for (const raw of sentence.replace(/[.!?]+$/, "").split(/[,;]|\bmas\b|(?<!\b(?:foi|vai|vou|indo) )\bembora\b|\bporem\b/)) {
+      const clause = raw.trim();
+      if (!clause || question) continue;
+      if (/^(?:se|caso)\b/.test(clause)) continue;
+      if (/\bperguntou se\b|\bteria\b/.test(clause)) continue;
+      if (PT_SCAM_OTHER.test(clause) && !/\bme\b/.test(clause)) continue;
+      if (PT_SCAM_CASUAL.test(clause)) continue;
+      if (PT_SCAM_DENIED.some(cue => cue.test(clause))) continue;
+      for (const cue of PT_SCAM_CUES) {
+        for (const m of clause.matchAll(new RegExp(cue.source, "g"))) {
+          if (PT_SCAM_NEGATION.test(clause.slice(0, m.index))) continue;
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 /** The kind of a report from its words (most serious first). "other" when nothing names a kind. */
 export function reportKindOf(text: string): ReportKind {
   const t = folded(text);
   if (otherAgeStated(t) !== undefined || BARE_MINOR_REPORT.test(t.trim())) return "minor";
   for (const [k, re] of KINDS) {
+    if (k === "scam" && portugueseScamReport(t)) return k;
     if (reportsHarm(t, re) || (k === "lying" && CORRECTED_MARRIAGE.test(t))) return k;
   }
   if (attendanceAbsences(t).other || reportsHarm(t, /\bghosted me\b/i)) return "no_show";
