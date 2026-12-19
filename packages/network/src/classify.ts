@@ -1483,7 +1483,7 @@ const VENUE_NO_RETURN = new RegExp(
   String.raw`(?:^|[.!;,])\s*(?:but )?(?:(?:(?:i|we) )?(?:won'?t|will not|wouldn'?t|would not) go back|(?:i'm |i am |we're |we are )?(?:(?:not|never) going back|not interested(?: in going back)?))(?: there| to (?:the|this|that) ${venueName})?(?: again)?(?=\s*(?:$|[.!;,]))`,
 );
 const VENUE_ISSUE_RX: [RegExp, VenueIssue][] = [
-  [new RegExp(String.raw`\b(?:too\s+loud|way\s+too\s+loud|couldn'?t\s+hear|could\s+not\s+hear|deafening|blasting\s+music|super\s+loud|really\s+loud|too\s+noisy|really\s+noisy|super\s+noisy)\b|${venueDescription}(?:loud|noisy)\b`), "too_loud"],
+  [new RegExp(String.raw`\b(?:too\s+loud|way\s+too\s+loud|couldn'?t\s+hear|could\s+not\s+hear|deafening|ear[-\s]splitting|blasting\s+music|super\s+loud|really\s+loud|too\s+noisy|really\s+noisy|super\s+noisy)\b|${venueDescription}(?:loud|noisy)\b`), "too_loud"],
   [/\b(?:too\s+crowded|way\s+too\s+crowded|super\s+crowded|crowded|packed|shoulder\s+to\s+shoulder|no\s+space|crazy\s+wait|hour\s+wait|long\s+line)\b/, "too_crowded"],
   [new RegExp(String.raw`\b(?:too\s+expensive|overpriced|too\s+pricey|way\s+too\s+pricey|super\s+pricey|rip\s*-?\s*off|cost\s+a\s+fortune)\b|${venueDescription}(?:expensive|pricey)\b`), "too_expensive"],
   [/\b(?:bad\s+seating|nowhere\s+to\s+sit|no\s+(?:seating|chairs|seats)|no\s+tables|standing\s+room\s+only|couldn'?t\s+(?:get\s+a\s+table|find\s+a\s+seat)|uncomfortable\s+chairs)\b/, "bad_seating"],
