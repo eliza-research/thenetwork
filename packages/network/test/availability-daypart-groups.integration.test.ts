@@ -18,13 +18,13 @@ test("a stated day part stays with its own day group in availability tags", () =
   expect(availabilityTags("free mornings on Saturday and Sunday evenings")).toEqual(["evening:Sun", "morning:Sat"]);
   expect(availabilityTags("free mornings on Tuesday and Thursday evenings")).toEqual(["morning:Tue", "evening:Thu"]);
   expect(availabilityTags("free mornings on Saturday and Sunday evenings and Monday mornings")).toEqual(["evening:Sun", "morning:Mon", "morning:Sat"]);
-  // One multi-day token (weekends/weekdays) is a single group: a lead part and a
-  // trailing part both belong to every day it expands to, never split across them.
   expect(availabilityTags("free mornings on weekends evenings")).toEqual(["morning:Sun", "evening:Sun", "morning:Sat", "evening:Sat"]);
   expect(availabilityTags("free mornings on weekends and evenings")).toEqual(["morning:Sun", "evening:Sun", "morning:Sat", "evening:Sat"]);
   expect(availabilityTags("free evenings on weekends and mornings")).toEqual(["morning:Sun", "evening:Sun", "morning:Sat", "evening:Sat"]);
   expect(availabilityTags("free mornings on weekends, not evenings")).toEqual(["morning:Sun", "morning:Sat"]);
   expect(availabilityTags("free mornings on Saturday and Sunday, not evenings")).toEqual(["morning:Sun", "morning:Sat"]);
+  expect(availabilityTags("free mornings on Saturday and Sunday and evenings")).toEqual(["morning:Sun", "evening:Sun", "morning:Sat", "evening:Sat"]);
+  expect(availabilityTags("free mornings on Saturday and Sunday, and evenings")).toEqual(["morning:Sun", "evening:Sun", "morning:Sat", "evening:Sat"]);
   expect(availabilityTags("free mornings on weekdays and evenings")).toEqual([
     "morning:Mon", "evening:Mon", "morning:Tue", "evening:Tue", "morning:Wed", "evening:Wed",
     "morning:Thu", "evening:Thu", "morning:Fri", "evening:Fri",

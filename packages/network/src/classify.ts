@@ -3194,7 +3194,7 @@ export function availabilityTags(body: string, now?: number, tz: string = "Ameri
     (cue: string, range: string | undefined, at: number, text: string) => !/\bnothing(?:\s+at all)?\s+$/.test(text.slice(0, at))
       && AVAILABILITY_TIME.test(text.slice(at + cue.length)) ? `${range ?? ""}except ` : cue);
   const DAYS3 = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  type Tok = { at: number; days?: number[]; part?: string; refused?: boolean };
+  type Tok = { at: number; end?: number; days?: number[]; part?: string; refused?: boolean };
   const toks: Tok[] = [];
   // A named refusal must not be restored when an offered day group is expanded.
   // When a negated day is immediately qualified by a daypart ("except sun morning"),
@@ -3226,7 +3226,7 @@ export function availabilityTags(body: string, now?: number, tz: string = "Ameri
   };
   DAY_WORDS.forEach(([re], i) => { for (const m of t.matchAll(re)) {
     if (negatedAt(t, m.index!, m[0].length)) recordNegatedDay(i, m.index! + m[0].length);
-    else if (!verbLikeDay(m)) toks.push({ at: m.index!, days: [i] });
+    else if (!verbLikeDay(m)) toks.push({ at: m.index!, end: m.index! + m[0].length, days: [i] });
   } });
   if (now !== undefined) {
     const lp = localParts(now, tz);
@@ -3236,21 +3236,21 @@ export function availabilityTags(body: string, now?: number, tz: string = "Ameri
       if (negatedAt(t, m.index!, m[0].length)) {
         (refusedDayParts.get(todayIdx) ?? refusedDayParts.set(todayIdx, new Set()).get(todayIdx)!).add("evening");
       } else {
-        toks.push({ at: m.index!, days: [todayIdx] }, { at: m.index! + 1, part: "evening" });
+        toks.push({ at: m.index!, end: m.index! + m[0].length, days: [todayIdx] }, { at: m.index! + 1, part: "evening" });
       }
     }
     for (const m of t.matchAll(/\btoday\b/g)) {
       if (negatedAt(t, m.index!, m[0].length)) recordNegatedDay(todayIdx, m.index! + m[0].length);
-      else toks.push({ at: m.index!, days: [todayIdx] });
+      else toks.push({ at: m.index!, end: m.index! + m[0].length, days: [todayIdx] });
     }
     for (const m of t.matchAll(/\b(?:tomorrow|tmrw|tmr)\b/g)) {
       if (negatedAt(t, m.index!, m[0].length)) recordNegatedDay(tomorrowIdx, m.index! + m[0].length);
-      else toks.push({ at: m.index!, days: [tomorrowIdx] });
+      else toks.push({ at: m.index!, end: m.index! + m[0].length, days: [tomorrowIdx] });
     }
   }
-  for (const m of t.matchAll(/\bweekends?\b/g)) if (!negatedAt(t, m.index!, m[0].length)) toks.push({ at: m.index!, days: [0, 6].filter(d => !refusedDays.has(d)) });
-  for (const m of t.matchAll(/\bweekdays?\b/g)) if (!negatedAt(t, m.index!, m[0].length)) toks.push({ at: m.index!, days: [1, 2, 3, 4, 5].filter(d => !refusedDays.has(d)) });
-  for (const m of t.matchAll(/\bweeknights?\b/g)) if (!negatedAt(t, m.index!, m[0].length)) toks.push({ at: m.index!, days: [1, 2, 3, 4, 5].filter(d => !refusedDays.has(d)) }, { at: m.index!, part: "evening" });
+  for (const m of t.matchAll(/\bweekends?\b/g)) if (!negatedAt(t, m.index!, m[0].length)) toks.push({ at: m.index!, end: m.index! + m[0].length, days: [0, 6].filter(d => !refusedDays.has(d)) });
+  for (const m of t.matchAll(/\bweekdays?\b/g)) if (!negatedAt(t, m.index!, m[0].length)) toks.push({ at: m.index!, end: m.index! + m[0].length, days: [1, 2, 3, 4, 5].filter(d => !refusedDays.has(d)) });
+  for (const m of t.matchAll(/\bweeknights?\b/g)) if (!negatedAt(t, m.index!, m[0].length)) toks.push({ at: m.index!, end: m.index! + m[0].length, days: [1, 2, 3, 4, 5].filter(d => !refusedDays.has(d)) }, { at: m.index!, part: "evening" });
   const rangeSkippedSpans: [number, number][] = [];
   for (const m of t.matchAll(new RegExp(`\\b(${DAY_RANGE_WORD})${DAY_RANGE_SEP}(${DAY_RANGE_WORD})\\b`, "g"))) {
     const from = DAY_RANGE_INDEX.findIndex(re => re.test(m[1]!));
@@ -3266,7 +3266,7 @@ export function availabilityTags(body: string, now?: number, tz: string = "Ameri
     const days: number[] = [];
     for (let d = from; ; d = (d + 1) % 7) { days.push(d); if (d === to) break; }
     const offered = days.filter(d => !refusedDays.has(d));
-    if (offered.length) toks.push({ at: m.index!, days: offered });
+    if (offered.length) toks.push({ at: m.index!, end: m.index! + m[0].length, days: offered });
   }
   if (rangeSkippedSpans.length) {
     for (const k of toks) {
@@ -3300,19 +3300,19 @@ export function availabilityTags(body: string, now?: number, tz: string = "Ameri
   for (const [d, parts] of refusedDayParts) refused.set(d, new Set(parts));
   const defaults = new Set<number>();
   const give = (ds: number[], p: string) => ds.forEach(d => (out.get(d) ?? out.set(d, new Set()).get(d)!).add(p));
-  let pending: number[] = [], pendingGroups: number[][] = [], group: number[] = [], prevPart = false;
+  let pending: number[] = [], pendingGroups: number[][] = [], group: number[] = [], prevPart = false, lastDayEnd = -1;
   const lead: string[] = [], leadBound: boolean[] = [];
   for (let i = 0; i < toks.length; i++) {
     const k = toks[i]!;
     if (k.days) {
       if (prevPart) group = [];
       pending.push(...k.days);
-      if (k.days.length) pendingGroups.push(k.days);
+      if (k.days.length) { pendingGroups.push(k.days); lastDayEnd = k.end ?? k.at; }
       prevPart = false;
     } else if (k.part) {
       const leading = /^(?:mornings?|afternoons?|lunch|evenings?|nights?|after work)(?:\s*(?:,|and|&|\/)\s*(?:mornings?|afternoons?|lunch|evenings?|nights?|after work))?\s+on\s+/.test(t.slice(k.at));
       const dayAhead = toks.slice(i + 1).some(x => x.days?.length);
-      if (pending.length && lead.length && pendingGroups.length > 1 && !leading && !k.refused) {
+      if (pending.length && lead.length && pendingGroups.length > 1 && !leading && !k.refused && /^\s*$/.test(t.slice(lastDayEnd, k.at))) {
         const last = pendingGroups[pendingGroups.length - 1]!;
         lead.forEach(p => give(pending.slice(0, pending.length - last.length), p));
         give(last, k.part);
@@ -3338,6 +3338,9 @@ export function availabilityTags(body: string, now?: number, tz: string = "Ameri
           const unbound = lead.filter((_, j) => !leadBound[j]);
           lead.length = 0; lead.push(...unbound);
           leadBound.length = 0; leadBound.push(...unbound.map(() => false));
+        } else if (pending.length && lead.length && pendingGroups.length > 1) {
+          lead.forEach(part => give(ds, part));
+          lead.length = 0; leadBound.length = 0;
         }
         group = ds; pending = []; pendingGroups = [];
         if (k.refused) for (const d of ds) {

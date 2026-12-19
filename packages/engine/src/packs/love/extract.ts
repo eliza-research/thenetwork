@@ -920,11 +920,12 @@ function namedDaySlots(text: string): Slot[] {
   const partsByDay = new Map<number, Set<string>>();
   const bare = new Set<number>();
   const apply = (days: number[], part: string) => days.forEach(d => (partsByDay.get(d) ?? partsByDay.set(d, new Set()).get(d)!).add(part));
-  let pending: number[] = [], group: number[] = [], lead: string[] = [], prevPart = false;
+  let pending: number[] = [], group: number[] = [], lead: string[] = [], prevPart = false, lastDayEnd = -1;
   toks.forEach((k, i) => {
     if (k.day !== undefined) {
       if (prevPart) group = [];
       pending.push(k.day);
+      lastDayEnd = k.end;
       prevPart = false;
       return;
     }
@@ -938,7 +939,7 @@ function namedDaySlots(text: string): Slot[] {
       group = [];
       lead = [k.part!];
     } else if (pending.length) {
-      if (lead.length && pending.length > 1) {
+      if (lead.length && pending.length > 1 && /^\s*$/.test(blanked.slice(lastDayEnd, k.at))) {
         lead.forEach(p => apply(pending.slice(0, -1), p));
         apply(pending.slice(-1), k.part!);
         group = pending.slice(-1);
