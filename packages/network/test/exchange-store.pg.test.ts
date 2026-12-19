@@ -471,4 +471,107 @@ describe.skipIf(!pgAvailable)("exchange-store Postgres hardening", () => {
       await dropDb(url);
     }
   });
+
+  test("POST /exchange enforces authoritative birth_date, age_floor, signup_eligibility, deleted_at, and membership state", async () => {
+    const url = await migratedDb("exchange_store_ops_age_authority");
+    const sql = new SQL({ url, max: 4 });
+    const adminUser = {
+      id: "staff-admin-age",
+      roles: ["admin" as const],
+      grants: [{ role: "admin" as const, app: "ntwrk" }],
+      via: "token" as const,
+    };
+    const deps: ExchangeStaffDeps = {
+      transaction: (_app, run) => sql.begin(tx => run(tx as unknown as SQL)),
+      writeAudit: writeExchangeStaffAudit,
+      now: () => NOW,
+    };
+    const postCreate = (memberId: string) =>
+      handleExchangeStaff(
+        deps,
+        new Request("https://ops.ntwrk.party/exchange", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            memberId,
+            title: "Official setup task",
+            summary: "Help set up chairs for Friday meetup.",
+            city: "nyc",
+            side: "seeking",
+            category: "services",
+            mode: "free",
+            priceCents: 0,
+          }),
+        }),
+        {
+          app: "ntwrk",
+          path: "/exchange",
+          url: new URL("https://ops.ntwrk.party/exchange"),
+          user: adminUser,
+        },
+      );
+
+    try {
+      const birthMinorId = "33333333-3333-4333-8333-333333333331";
+      const floorMinorId = "33333333-3333-4333-8333-333333333332";
+      const eligMinorId = "33333333-3333-4333-8333-333333333333";
+      const erasedPersonId = "33333333-3333-4333-8333-333333333334";
+      const removedMemberPersonId = "33333333-3333-4333-8333-333333333335";
+      const adultPersonId = "33333333-3333-4333-8333-333333333336";
+
+      await sql`
+        insert into platform.people (id, lowest_age, birth_date, birth_lower, birth_upper, birth_youngest, deleted_at, phone_hash)
+        values
+          (${birthMinorId}::uuid, null, 20100615, 20100615, 20100615, 20100615, null, ${"c".repeat(64)}),
+          (${floorMinorId}::uuid, 25, null, null, null, null, null, ${"d".repeat(64)}),
+          (${eligMinorId}::uuid, 25, null, null, null, null, null, ${"e".repeat(64)}),
+          (${erasedPersonId}::uuid, 28, null, null, null, null, ${new Date(NOW - DAY)}, ${"f".repeat(64)}),
+          (${removedMemberPersonId}::uuid, 28, null, null, null, null, null, ${"a".repeat(64)}),
+          (${adultPersonId}::uuid, 28, 19980615, 19980615, 19980615, 19980615, null, ${"9".repeat(64)})
+      `;
+      await sql`
+        insert into platform.age_floor (phone_hash, lowest_age, at)
+        values (${"d".repeat(64)}, 16, ${new Date(NOW - DAY)})
+      `;
+      await sql`
+        insert into platform.signup_eligibility (person_id, initial_minor_age, eligible_at)
+        values (${eligMinorId}::uuid, 16, ${new Date(NOW + 365 * DAY)})
+      `;
+      await sql`
+        insert into platform.memberships (app_id, person_id, member_id, state)
+        values
+          ('ntwrk', ${removedMemberPersonId}::uuid, 'mem_ops_removed', 'removed'),
+          ('ntwrk', ${adultPersonId}::uuid, 'mem_ops_adult', 'active')
+      `;
+      await sql`
+        insert into network.members (app_id, id, name, home_city, age, person_id)
+        values
+          ('ntwrk', 'mem_ops_birth_minor', 'BirthMinor', 'nyc', 22, ${birthMinorId}::uuid),
+          ('ntwrk', 'mem_ops_floor_minor', 'FloorMinor', 'nyc', 25, ${floorMinorId}::uuid),
+          ('ntwrk', 'mem_ops_elig_minor', 'EligMinor', 'nyc', 25, ${eligMinorId}::uuid),
+          ('ntwrk', 'mem_ops_erased', 'ErasedPerson', 'nyc', 28, ${erasedPersonId}::uuid),
+          ('ntwrk', 'mem_ops_removed', 'RemovedMember', 'nyc', 28, ${removedMemberPersonId}::uuid),
+          ('ntwrk', 'mem_ops_adult', 'LiveAdult', 'nyc', 28, ${adultPersonId}::uuid)
+      `;
+
+      for (const memberId of [
+        "mem_ops_birth_minor",
+        "mem_ops_floor_minor",
+        "mem_ops_elig_minor",
+        "mem_ops_erased",
+        "mem_ops_removed",
+      ]) {
+        const res = await postCreate(memberId);
+        expect(res?.status, memberId).toBe(409);
+        expect(await res?.json(), memberId).toEqual({ ok: false, error: "ops_member_ineligible" });
+      }
+
+      const okRes = await postCreate("mem_ops_adult");
+      expect(okRes?.status).toBe(201);
+      expect(await okRes?.json()).toMatchObject({ ok: true, item: { memberId: "mem_ops_adult", status: "active" } });
+    } finally {
+      await sql.close();
+      await dropDb(url);
+    }
+  });
 });

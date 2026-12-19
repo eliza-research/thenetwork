@@ -907,6 +907,123 @@ export async function writeExchangeStaffAudit(tx: SQL, entry: ExchangeStaffAudit
   `;
 }
 
+interface ExchangeOwnerAuthorityRow {
+  account_status: string;
+  opted_out: boolean;
+  member_age: number | null;
+  person_id: string | null;
+  person_deleted_at: Date | null;
+  person_lowest_age: number | null;
+  person_birth_date: number | null;
+  person_birth_youngest: number | null;
+  floor_lowest_age: number | null;
+  floor_birth_youngest: number | null;
+  signup_initial_minor_age: number | null;
+  signup_eligible_at: Date | null;
+  membership_state: string | null;
+  banned: boolean;
+  safety_held: boolean;
+  quarantined: boolean;
+  minor_signal: boolean;
+}
+
+interface ExchangeOwnerStanding {
+  readonly owner: ExchangeOwnerAuthorityRow | undefined;
+  readonly standingBlocked: boolean;
+  readonly adultBlocked: boolean;
+  readonly effectiveAge: number | undefined;
+}
+
+async function readExchangeOwnerStanding(
+  tx: SQL,
+  memberId: string,
+  now: number,
+): Promise<ExchangeOwnerStanding> {
+  const [owner] = await tx<ExchangeOwnerAuthorityRow[]>`
+    select
+      m.account_status,
+      m.opted_out,
+      m.age as member_age,
+      m.person_id::text as person_id,
+      p.deleted_at as person_deleted_at,
+      p.lowest_age as person_lowest_age,
+      p.birth_date as person_birth_date,
+      p.birth_youngest as person_birth_youngest,
+      f.lowest_age as floor_lowest_age,
+      f.birth_youngest as floor_birth_youngest,
+      se.initial_minor_age as signup_initial_minor_age,
+      se.eligible_at as signup_eligible_at,
+      ms.state as membership_state,
+      (
+        m.person_id is not null and exists(
+          select 1 from platform.bans b
+          where b.person_id = m.person_id
+             or (p.phone_hash is not null and b.phone_hash = p.phone_hash)
+        )
+      ) as banned,
+      (
+        m.person_id is not null and exists(
+          select 1 from platform.staff_safety_holds h
+          where h.person_id = m.person_id
+            and (h.app_id is null or h.app_id = 'ntwrk')
+            and not ('ntwrk' = any(h.released_apps))
+        )
+      ) as safety_held,
+      (
+        m.person_id is not null and exists(
+          select 1 from platform.person_safety_quarantine q
+          where q.person_id = m.person_id::text
+            and q.active = true
+            and q.cleared_at is null
+        )
+      ) as quarantined,
+      (
+        m.person_id is not null and exists(
+          select 1 from platform.person_minor_signals s
+          where s.person_id = m.person_id
+        )
+      ) as minor_signal
+    from network.members m
+    left join platform.people p on p.id = m.person_id
+    left join platform.age_floor f on f.phone_hash = p.phone_hash
+    left join platform.signup_eligibility se on se.person_id = m.person_id
+    left join platform.memberships ms on ms.app_id = m.app_id and ms.member_id = m.id
+    where m.app_id = 'ntwrk' and m.id = ${memberId}
+    limit 1
+  `;
+  if (!owner) {
+    return { owner: undefined, standingBlocked: true, adultBlocked: true, effectiveAge: undefined };
+  }
+  const standingBlocked =
+    owner.account_status === "removed"
+    || owner.account_status === "restricted"
+    || owner.opted_out
+    || (owner.person_id !== null && owner.person_deleted_at !== null)
+    || owner.membership_state === "removed"
+    || owner.membership_state === "restricted"
+    || owner.banned
+    || owner.safety_held
+    || owner.quarantined;
+  const todayKey = earliestDayKeyOf(now);
+  const ageReadings: number[] = [];
+  for (const a of [owner.member_age, owner.person_lowest_age, owner.floor_lowest_age]) {
+    if (validAge(a)) ageReadings.push(a);
+  }
+  for (const bk of [owner.person_birth_date, owner.person_birth_youngest, owner.floor_birth_youngest]) {
+    if (bk !== null) {
+      const computed = ageOnDay(Number(bk), todayKey);
+      if (validAge(computed)) ageReadings.push(computed);
+    }
+  }
+  if (owner.signup_initial_minor_age !== null && owner.signup_eligible_at !== null && now < owner.signup_eligible_at.getTime()) {
+    const sa = signupAgeAt(owner.signup_initial_minor_age, owner.signup_eligible_at.getTime(), now);
+    if (validAge(sa)) ageReadings.push(sa);
+  }
+  const effectiveAge = ageReadings.length > 0 ? Math.min(...ageReadings) : undefined;
+  const adultBlocked = owner.minor_signal || effectiveAge === undefined || !exchangeAgeAllowed(effectiveAge);
+  return { owner, standingBlocked, adultBlocked, effectiveAge };
+}
+
 function jsonResponse(status: number, value: unknown, allow?: string): Response {
   return Response.json(value, {
     status,
@@ -1003,34 +1120,14 @@ export async function handleExchangeStaff(
     const now = deps.now();
     const created = await deps.transaction(app, async tx => {
       await tx`select pg_advisory_xact_lock(hashtext(${`exchange_ops:${city}`}))`;
-      const [owner] = await tx<{
-        account_status: string;
-        opted_out: boolean;
-        member_age: number | null;
-        person_id: string | null;
-        person_lowest_age: number | null;
-        minor_signal: boolean;
-        banned: boolean;
-        safety_held: boolean;
-        quarantined: boolean;
-      }[]>`
-        select
-          m.account_status,
-          m.opted_out,
-          m.age as member_age,
-          m.person_id::text as person_id,
-          p.lowest_age as person_lowest_age,
-          coalesce(m.person_id is not null and exists(select 1 from platform.person_minor_signals s where s.person_id = m.person_id), false) as minor_signal,
-          coalesce(m.person_id is not null and exists(select 1 from platform.bans b where b.person_id = m.person_id or (p.phone_hash is not null and b.phone_hash = p.phone_hash)), false) as banned,
-          coalesce(m.person_id is not null and exists(select 1 from platform.staff_safety_holds h where h.person_id = m.person_id and (h.app_id is null or h.app_id = 'ntwrk') and not ('ntwrk' = any(h.released_apps))), false) as safety_held,
-          coalesce(m.person_id is not null and exists(select 1 from platform.person_safety_quarantine q where q.person_id = m.person_id::text and q.active = true and q.cleared_at is null), false) as quarantined
-        from network.members m
-        left join platform.people p on p.id = m.person_id
-        where m.app_id = 'ntwrk' and m.id = ${memberId}
-        limit 1
-      `;
-      const effectiveAge = [owner?.member_age, owner?.person_lowest_age].filter(validAge).reduce<number | undefined>((min, a) => (min === undefined ? a : Math.min(min, a)), undefined);
-      if (!owner || owner.account_status !== "active" || owner.opted_out || owner.banned || owner.safety_held || owner.quarantined || owner.minor_signal || effectiveAge === undefined || !exchangeAgeAllowed(effectiveAge)) {
+      const standing = await readExchangeOwnerStanding(tx, memberId, now);
+      if (
+        !standing.owner
+        || standing.owner.account_status !== "active"
+        || standing.standingBlocked
+        || standing.adultBlocked
+        || standing.effectiveAge === undefined
+      ) {
         await deps.writeAudit(tx, {
           ...baseAudit,
           at: now,
@@ -1042,6 +1139,7 @@ export async function handleExchangeStaff(
         });
         return { kind: "conflict" as const, error: "ops_member_ineligible" };
       }
+      const effectiveAge = standing.effectiveAge;
       const [opsCountRow] = await tx<{ cnt: number }[]>`
         select count(*)::int as cnt
         from network.exchange_items
@@ -1200,86 +1298,8 @@ export async function handleExchangeStaff(
         return { kind: "conflict" as const, error };
       }
       await tx`select pg_advisory_xact_lock(hashtext(${`exchange:${existing.member_id}`}))`;
-      const [owner] = await tx<{
-        account_status: string;
-        opted_out: boolean;
-        member_age: number | null;
-        person_id: string | null;
-        person_deleted_at: Date | null;
-        person_lowest_age: number | null;
-        person_birth_date: number | null;
-        person_birth_youngest: number | null;
-        floor_lowest_age: number | null;
-        floor_birth_youngest: number | null;
-        signup_initial_minor_age: number | null;
-        signup_eligible_at: Date | null;
-        membership_state: string | null;
-        banned: boolean;
-        safety_held: boolean;
-        quarantined: boolean;
-        minor_signal: boolean;
-      }[]>`
-        select
-          m.account_status,
-          m.opted_out,
-          m.age as member_age,
-          m.person_id::text as person_id,
-          p.deleted_at as person_deleted_at,
-          p.lowest_age as person_lowest_age,
-          p.birth_date as person_birth_date,
-          p.birth_youngest as person_birth_youngest,
-          f.lowest_age as floor_lowest_age,
-          f.birth_youngest as floor_birth_youngest,
-          se.initial_minor_age as signup_initial_minor_age,
-          se.eligible_at as signup_eligible_at,
-          ms.state as membership_state,
-          (
-            m.person_id is not null and exists(
-              select 1 from platform.bans b
-              where b.person_id = m.person_id
-                 or (p.phone_hash is not null and b.phone_hash = p.phone_hash)
-            )
-          ) as banned,
-          (
-            m.person_id is not null and exists(
-              select 1 from platform.staff_safety_holds h
-              where h.person_id = m.person_id
-                and (h.app_id is null or h.app_id = 'ntwrk')
-                and not ('ntwrk' = any(h.released_apps))
-            )
-          ) as safety_held,
-          (
-            m.person_id is not null and exists(
-              select 1 from platform.person_safety_quarantine q
-              where q.person_id = m.person_id::text
-                and q.active = true
-                and q.cleared_at is null
-            )
-          ) as quarantined,
-          (
-            m.person_id is not null and exists(
-              select 1 from platform.person_minor_signals s
-              where s.person_id = m.person_id
-            )
-          ) as minor_signal
-        from network.members m
-        left join platform.people p on p.id = m.person_id
-        left join platform.age_floor f on f.phone_hash = p.phone_hash
-        left join platform.signup_eligibility se on se.person_id = m.person_id
-        left join platform.memberships ms on ms.app_id = m.app_id and ms.member_id = m.id
-        where m.app_id = 'ntwrk' and m.id = ${existing.member_id}
-      `;
-      const standingBlocked = !owner
-        || owner.account_status === "removed"
-        || owner.account_status === "restricted"
-        || owner.opted_out
-        || (owner.person_id !== null && owner.person_deleted_at !== null)
-        || owner.membership_state === "removed"
-        || owner.membership_state === "restricted"
-        || owner.banned
-        || owner.safety_held
-        || owner.quarantined;
-      if (standingBlocked) {
+      const standing = await readExchangeOwnerStanding(tx, existing.member_id, now);
+      if (standing.standingBlocked) {
         await deps.writeAudit(tx, {
           ...baseAudit,
           at: now,
@@ -1292,23 +1312,7 @@ export async function handleExchangeStaff(
         });
         return { kind: "conflict" as const, error: "owner_ineligible" };
       }
-      const todayKey = earliestDayKeyOf(now);
-      const ageReadings: number[] = [];
-      for (const a of [owner.member_age, owner.person_lowest_age, owner.floor_lowest_age]) {
-        if (validAge(a)) ageReadings.push(a);
-      }
-      for (const bk of [owner.person_birth_date, owner.person_birth_youngest, owner.floor_birth_youngest]) {
-        if (bk !== null) {
-          const computed = ageOnDay(Number(bk), todayKey);
-          if (validAge(computed)) ageReadings.push(computed);
-        }
-      }
-      if (owner.signup_initial_minor_age !== null && owner.signup_eligible_at !== null && now < owner.signup_eligible_at.getTime()) {
-        const sa = signupAgeAt(owner.signup_initial_minor_age, owner.signup_eligible_at.getTime(), now);
-        if (validAge(sa)) ageReadings.push(sa);
-      }
-      const effectiveAge = ageReadings.length > 0 ? Math.min(...ageReadings) : undefined;
-      if (owner.minor_signal || effectiveAge === undefined || !exchangeAgeAllowed(effectiveAge)) {
+      if (standing.adultBlocked) {
         await deps.writeAudit(tx, {
           ...baseAudit,
           at: now,
