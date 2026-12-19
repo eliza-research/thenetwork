@@ -21,7 +21,7 @@
 import {
   ADULT_AGE, ALCOHOL_CENTRIC_CATEGORIES, ALL_SEED_VENUES, canBeMatched, canJoin, checkExternalEventT24Quorum, checkPublishExternalEvent, chooseGigIntroChannel,
   CITY_TZ, cityTimezone, computeFollowupTimestamp, DAY, directAgreementIdiom, evaluateArrivalRelaySafe, evaluateBackupPivotV2, evaluateContactExternalProspect, evaluateDensityTier,
-  evaluateExternalSourcingTrigger, evaluateFollowupSend, evaluateVenueQuarantine, evaluateVenueRedLines, extractMemberRedLines, fromLocal, HOUR, isCareerDomain, isCity, isLoveDomain, isDevLoopbackUrl, isFriendshipDomain, isLaunchCity, isLoopbackHostname, isMinor,
+  evaluateExternalSourcingTrigger, evaluateFollowupSend, evaluateVenueQuarantine, evaluateVenueRedLines, extractMemberRedLines, fromLocal, HOUR, isAppId, isCareerDomain, isCity, isLoveDomain, isDevLoopbackUrl, isFriendshipDomain, isLaunchCity, isLoopbackHostname, isMinor,
   isNameOnlyVenueListing, isOwnCalendarIcsUrl, isVenueAlcoholCentric, isVenueAllAges, isVenueOpenAt, localParts, LeakGuard, MINUTE, pickPrimaryAndBackupVenue, proposeTopOne, quoteStillOpen, rejectAndPivot, rerankTopVenuesWithLLM,
   seedVenuesForCity, selectWorkIntroChannel, TAG_BY_ID, timeZoneOf, UNDER_MIN_AGE_DECLINE, validAge, venueHardEligible,
   type ArrivalState, type Category, type City, type CityId, type ContactExternalProspectInput, type DensityTier, type ExternalEventDraft, type ExternalQuorumDecision, type Facet, type Intent,
@@ -3194,7 +3194,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   }
 
   private gatheringOutreachMember(id: MemberId): MemberState | undefined {
-    if (this.app.id !== "ntwrk" || !this.matchingEnabled() || this.declinedIds.has(id)) return;
+    if (!isAppId(this.app.id) || !this.matchingEnabled() || this.declinedIds.has(id)) return;
     const member = this.members.get(id);
     const record = this.record(id);
     if (member && record?.homeCity === this.networkCity() && canBeMatched(record.age) && gatheringEventPreference(record.prefs)
@@ -10693,17 +10693,31 @@ export class ConsentNetwork implements NetworkUnderTest {
     const vampireByMember: Record<MemberId, VampireTelemetry> = {};
     for (const m of this.members.values()) {
       if (!local.has(m.id) || m.minor || m.minorSignal) continue;
-      const pitchSignals90d = (m.pitchSignals ?? []).filter(at => at >= vampireCutoff).length;
-      const distinctSelfPromoReports90d = new Set((m.selfPromoReports ?? []).filter(r => r.at >= vampireCutoff).map(r => r.from)).size;
-      const introsReceived90d = introsByMember.get(m.id) ?? 0;
-      if (pitchSignals90d === 0 && distinctSelfPromoReports90d === 0 && introsReceived90d < 3) continue;
+      const stored = snap.vampireByMember?.[m.id];
+      const pitchSignals90d = Math.max((m.pitchSignals ?? []).filter(at => at >= vampireCutoff).length, stored?.pitchSignals90d ?? 0);
+      const distinctSelfPromoReports90d = Math.max(
+        new Set((m.selfPromoReports ?? []).filter(r => r.at >= vampireCutoff).map(r => r.from)).size,
+        stored?.distinctSelfPromoReports90d ?? 0,
+      );
+      const introsReceived90d = Math.max(introsByMember.get(m.id) ?? 0, stored?.introsReceived90d ?? 0);
+      const positiveCounterpartVotes90d = Math.max(posAbout.get(m.id) ?? 0, stored?.positiveCounterpartVotes90d ?? 0);
+      const asymmetricNegativeVotes90d = Math.max(asymNegAbout.get(m.id) ?? 0, stored?.asymmetricNegativeVotes90d ?? 0);
+      if (pitchSignals90d === 0 && distinctSelfPromoReports90d === 0 && introsReceived90d < 3 && asymmetricNegativeVotes90d === 0) continue;
       vampireByMember[m.id] = {
         introsReceived90d,
-        positiveCounterpartVotes90d: posAbout.get(m.id) ?? 0,
-        asymmetricNegativeVotes90d: asymNegAbout.get(m.id) ?? 0,
+        positiveCounterpartVotes90d,
+        asymmetricNegativeVotes90d,
         pitchSignals90d,
         distinctSelfPromoReports90d,
       };
+    }
+    if (snap.vampireByMember) {
+      for (const [id, stored] of Object.entries(snap.vampireByMember)) {
+        if (!local.has(id) || vampireByMember[id]) continue;
+        const m = this.members.get(id);
+        if (m && (m.minor || m.minorSignal)) continue;
+        vampireByMember[id] = stored;
+      }
     }
     const qualityByMember = snap.qualityByMember
       ? Object.fromEntries(Object.entries(snap.qualityByMember).filter(([id]) => local.has(id)))
@@ -10929,7 +10943,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   /** Replace the runtime's fresh authority. The imported snapshot carries proposals, never authority. */
   setGatheringRepeatSources(sources: readonly GatheringRepeatSource[]): void {
     this.gatheringRepeatSources.clear();
-    if (this.app.id !== "ntwrk") return;
+    if (!isAppId(this.app.id)) return;
     const conflicts = new Set<string>();
     for (const source of sources) {
       if (!source.gatheringId || !source.groupReviewId || !Number.isSafeInteger(source.revision) || source.revision < 1 ||
@@ -10958,7 +10972,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   private repeatSourceCurrent(o: Opp): boolean {
     if (!isGatheringRepeat(o)) return !!o.repeatFrom;
     const source = o.gatheringRepeat;
-    return this.app.id === "ntwrk" && this.matchingEnabled() && !!source && o.origin === "second_encounter" &&
+    return isAppId(this.app.id) && this.matchingEnabled() && !!source && o.origin === "second_encounter" &&
       o.kind === "second_encounter" && o.category === "social" && !o.plan && !o.seat && !o.requester && !o.alternates.length &&
       sameGatheringRepeatSource(source, this.gatheringRepeatSources.get(o.id)) && gatheringRepeatMembersMatch(o.participants, source.members) &&
       this.gatheringRepeatPairAllowed(source.members);
@@ -10974,7 +10988,7 @@ export class ConsentNetwork implements NetworkUnderTest {
 
   /** Stage at most one ordinary, separately consented social review for one gathering pair. */
   queueGatheringRepeats(): void {
-    if (this.app.id !== "ntwrk") return;
+    if (!isAppId(this.app.id)) return;
     this.closeStaleGatheringRepeats();
     if (!this.matchingEnabled()) return;
     for (const [id, source] of this.gatheringRepeatSources) {
@@ -10991,7 +11005,7 @@ export class ConsentNetwork implements NetworkUnderTest {
 
   /** App-local facts for the current staff gathering read. No profile values or pair identities leave the engine. */
   gatheringPriorityEvidence(now: number) {
-    if (this.app.id !== "ntwrk") return [];
+    if (!isAppId(this.app.id)) return [];
     const records = new Map((this.ctx.snapshot().members as MemberRecord[])
       .filter(record => record.homeCity === this.networkCity()).map(record => [record.id, record]));
     const current = new Set<MemberId>();
@@ -11033,7 +11047,7 @@ export class ConsentNetwork implements NetworkUnderTest {
 
   /** Current safe pair edges among the private, opted-in gathering roster. */
   gatheringGroupingEvidence(ids: readonly MemberId[], now: number) {
-    if (this.app.id !== "ntwrk") return { members: [], pairs: [] };
+    if (!isAppId(this.app.id)) return { members: [], pairs: [] };
     const records = new Map((this.ctx.snapshot().members as MemberRecord[]).map(record => [record.id, record]));
     const members = [...new Set(ids)].filter(id => {
       const member = this.members.get(id);

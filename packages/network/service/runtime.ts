@@ -17,7 +17,7 @@
 //    network-service-2).
 //  - Nothing here reads another app's rows; the person cap across apps (service.ts) goes through a
 //    SECURITY DEFINER function that returns ids only.
-import { canonicalizeLegacyTag, canonicalizeTagInput, CITY_TZ, DAY, HOUR, isCareerDomain, isCity, isLoveDomain, LeakGuard, timeZoneOf } from "@thenetwork/core";
+import { canonicalizeLegacyTag, canonicalizeTagInput, CITY_TZ, DAY, HOUR, isAppId, isCareerDomain, isCity, isLoveDomain, LeakGuard, timeZoneOf } from "@thenetwork/core";
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { calendarBridgeOwnerAllowed, calendarSchedulingPurpose } from "@thenetwork/core/rules/calendarFreeBusy";
@@ -1104,9 +1104,9 @@ export class NetworkRuntime {
           this.host.log(`[meetup] venue context hydration skipped (${this.id}): ${(e as Error).message}`);
         });
         this.net.setGatheringRepeatSources([]);
-        if (state?.matchingEnabled && this.matchingAllowed && this.id === "ntwrk:nyc" && this.host.accountsFor) {
+        if (state?.matchingEnabled && this.matchingAllowed && isAppId(this.app.id) && isCity(this.city) && this.host.accountsFor) {
           // A read failure must retry the unit. Only a successful scan may retire an unbooked source.
-          const sources = await this.scoped(tx => currentGatheringRepeatSources(tx, this.host.accountsFor!(tx), this.app, this.clock.now(), state));
+          const sources = await this.scoped(tx => currentGatheringRepeatSources(tx, this.host.accountsFor!(tx), this.app, this.clock.now(), state, this.city));
           this.net.setGatheringRepeatSources(sources);
         }
         await this.refreshInitialInviteReceipts(state);

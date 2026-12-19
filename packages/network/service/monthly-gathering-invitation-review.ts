@@ -1,4 +1,4 @@
-import { publicAppId } from "../../core/src/types.ts";
+import { isAppId, isCity, publicAppId } from "../../core/src/types.ts";
 import { createHash } from "node:crypto";
 import { gatheringMaxCapacity, monthlyGatheringStaffAllowed } from "@thenetwork/core/rules/monthlyGathering";
 import { gatheringInvitationReviewAllowed, gatheringSelectionInOrder, gatheringSelectionReplay } from "@thenetwork/core/rules/monthlyGatheringInvitationReview";
@@ -104,7 +104,8 @@ async function recordGatheringInvitationReview(
 export async function handleMonthlyGatheringInvitationReview(req: Request, path: string, ctx: GatheringInvitationReviewContext): Promise<Response | undefined> {
   const matched = PATH.exec(path);
   if (!matched) return;
-  if (!monthlyGatheringStaffAllowed(ctx.app.id === "ntwrk", ctx.city === "nyc", allowed(ctx.staff, ["admin"], ctx.app.id, "real"))) return failure("forbidden", 403);
+  const city = ctx.city || "nyc";
+  if (!monthlyGatheringStaffAllowed(isAppId(ctx.app.id), isCity(city), allowed(ctx.staff, ["admin"], ctx.app.id, "real"))) return failure("forbidden", 403);
   if (req.method !== "POST") return failure("method_not_allowed", 405);
   let body: unknown;
   try {

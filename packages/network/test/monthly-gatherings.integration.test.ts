@@ -30,7 +30,7 @@ test.skipIf(!pgAvailable)("authorized staff approve an exact public gathering dr
     expect((await call(path, valid, null)).status).toBe(401);
     expect((await call(path, valid, "ntwrk-reviewer")).status).toBe(403);
     expect((await call(path, valid, "friendship-admin")).status).toBe(403);
-    expect((await call("/apps/friendship/gatherings", valid, "friendship-admin")).status).toBe(403);
+    expect((await call("/apps/friendship/gatherings", valid, "ntwrk-admin")).status).toBe(403);
     expect((await call(path, { ...valid, capacity: 151 })).status).toBe(400);
     expect((await call(path, { ...valid, month: "2026-11" })).status).toBe(400);
     expect((await call(path, { ...valid, venue: { kind: "curated", id: "unknown" } })).status).toBe(400);
