@@ -227,18 +227,18 @@ describe("deterministic extraction dealbreaker dedupe", () => {
       ["wine - dealbreaker", "interest:wine"],
     ];
     for (const [text, tagId] of cases) {
-      const { tags } = extractTagsDeterministic(text, { lane: "Date", isMinor: false });
+      const { tags } = extractTagsDeterministic(text, { lane: "Love", isMinor: false });
       expect(tags.find((tag) => tag.tagId === tagId)).toMatchObject({ polarity: "avoids", filterMode: "hard" });
     }
-    const want = extractTagsDeterministic("I want wine, it's a dealbreaker", { lane: "Date", isMinor: false }).tags;
+    const want = extractTagsDeterministic("I want wine, it's a dealbreaker", { lane: "Love", isMinor: false }).tags;
     expect(want).toMatchObject([{ tagId: "interest:wine", polarity: "wants", filterMode: "hard" }]);
-    const love = extractTagsDeterministic("I love wine, it's a dealbreaker", { lane: "Date", isMinor: false }).tags;
+    const love = extractTagsDeterministic("I love wine, it's a dealbreaker", { lane: "Love", isMinor: false }).tags;
     expect(love).toMatchObject([{ tagId: "interest:wine", polarity: "has", filterMode: "hard" }]);
-    const negated = extractTagsDeterministic("wine is not a dealbreaker", { lane: "Date", isMinor: false }).tags;
+    const negated = extractTagsDeterministic("wine is not a dealbreaker", { lane: "Love", isMinor: false }).tags;
     expect(negated).toMatchObject([{ tagId: "interest:wine", polarity: "has", filterMode: "soft" }]);
-    const vegan = extractTagsDeterministic("I'm vegan, it's a dealbreaker", { lane: "Date", isMinor: false }).tags;
+    const vegan = extractTagsDeterministic("I'm vegan, it's a dealbreaker", { lane: "Love", isMinor: false }).tags;
     expect(vegan).toMatchObject([{ tagId: "lifestyle:vegan", polarity: "has", filterMode: "hard" }]);
-    const dog = extractTagsDeterministic("I have a dog, it's a dealbreaker", { lane: "Date", isMinor: false }).tags;
+    const dog = extractTagsDeterministic("I have a dog, it's a dealbreaker", { lane: "Love", isMinor: false }).tags;
     expect(dog).toMatchObject([{ tagId: "pet:has_dogs", polarity: "has", filterMode: "hard" }]);
   });
 
