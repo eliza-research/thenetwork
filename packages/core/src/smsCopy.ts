@@ -18,7 +18,9 @@ export function cityTzLabel(city?: string | null): string {
   const key = city?.trim().toLowerCase();
   if (!key || key === "nyc" || key === "new york" || key === "new york city") return "New York time";
   const spelled: Record<string, string> = { "san francisco": "sf", "los angeles": "la" };
-  return timeZoneLabel(cityTimezone(spelled[key] ?? key));
+  // Own keys only: a city named "constructor" or "toString" would otherwise read the
+  // inherited Object member (a function) and crash cityTimezone's string handling.
+  return timeZoneLabel(cityTimezone(Object.hasOwn(spelled, key) ? spelled[key] : key));
 }
 
 export function timeZoneLabel(tz?: string): string {
