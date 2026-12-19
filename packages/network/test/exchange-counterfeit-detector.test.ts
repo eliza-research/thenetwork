@@ -1,0 +1,18 @@
+import { describe, expect, test } from "vitest";
+import { parseExchangeCommand } from "../src/exchange.ts";
+
+const ctx = { age: 30, source: "thread", defaultCity: "nyc" as const };
+
+describe("exchange listings for counterfeit detectors", () => {
+  test("a counterfeit bill detector or checker is posted", () => {
+    for (const text of ["Selling a counterfeit bill detector pen $5", "Selling a counterfeit money detector $25", "Selling 10 counterfeit detection pens $2 each", "Selling a UV counterfeit-bill checker $15"]) {
+      expect(parseExchangeCommand(text, ctx), text).toMatchObject({ kind: "command" });
+    }
+  });
+
+  test("counterfeit goods are still refused as contraband", () => {
+    for (const text of ["Selling counterfeit bills $50", "Selling counterfeit Nike sneakers $40", "Selling a counterfeit detector pen and counterfeit bills $60"]) {
+      expect(parseExchangeCommand(text, ctx), text).toMatchObject({ kind: "refused", reason: "contraband" });
+    }
+  });
+});
