@@ -593,7 +593,7 @@ export function screenExternalRecommendation(
     }
   }
 
-  const ttlMs = Math.max(60_000, raw.ttlMs ?? DEFAULT_REC_TTL_MS);
+  const ttlMs = Math.max(60_000, raw.ttlMs !== undefined && Number.isFinite(raw.ttlMs) ? raw.ttlMs : DEFAULT_REC_TTL_MS);
   return {
     ok: true,
     simHash: hash,

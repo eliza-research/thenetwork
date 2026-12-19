@@ -103,6 +103,23 @@ describe("5-stage deterministic external recommendation safety screener", () => 
     vettedAllAges: true,
   };
 
+  test("a non-finite provider ttl falls back to the default instead of never expiring", () => {
+    for (const ttlMs of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      const screened = screenExternalRecommendation({ ...baseCandidate, ttlMs }, "nyc", clock);
+      expect(screened.ok).toBe(true);
+      if (screened.ok) {
+        expect(Number.isFinite(screened.rec.expiresAt)).toBe(true);
+        expect(screened.rec.expiresAt).toBe(clock.now() + 6 * 3600 * 1000);
+      }
+    }
+    const usable = screenExternalRecommendation({ ...baseCandidate, ttlMs: 3600_000 }, "nyc", clock);
+    expect(usable.ok).toBe(true);
+    if (usable.ok) expect(usable.rec.expiresAt).toBe(clock.now() + 3600_000);
+    const floored = screenExternalRecommendation({ ...baseCandidate, ttlMs: 1000 }, "nyc", clock);
+    expect(floored.ok).toBe(true);
+    if (floored.ok) expect(floored.rec.expiresAt).toBe(clock.now() + 60_000);
+  });
+
   test("Stage 1: rejects non-HTTPS, shorteners, unallowlisted hosts, bare social profile paths, quarantined IDs/domains, and raw contact info", () => {
     expect(screenExternalRecommendation({ ...baseCandidate, url: "http://www.nycgovparks.org/events/1" }, "nyc", clock)).toMatchObject({ ok: false, stage: 1, reason: "non_https_url" });
     expect(screenExternalRecommendation({ ...baseCandidate, url: "https://bit.ly/free-event" }, "nyc", clock)).toMatchObject({ ok: false, stage: 1, reason: "url_shortener_blocked" });
