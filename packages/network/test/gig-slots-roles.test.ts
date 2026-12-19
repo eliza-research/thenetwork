@@ -43,7 +43,7 @@ test.each([
   ["valets", "event_staff"], ["carpenters", "labor_moving"], ["cleaners", "labor_moving"],
   ["electricians", "labor_moving"], ["plumbers", "labor_moving"],
   ["programmers", "dev_design"], ["cameramen", "audio_video"], ["camerawomen", "audio_video"],
-  ["magicians", "creative"], ["barbacks", "event_staff"], ["bouncers", "event_staff"],
+  ["magicians", "creative"], ["acrobats", "creative"], ["barbacks", "event_staff"], ["bouncers", "event_staff"],
   ["doormen", "event_staff"], ["doorwomen", "event_staff"], ["trainers", "tutoring"],
   ["coders", "dev_design"], ["software engineers", "dev_design"], ["security guards", "event_staff"],
   ["janitors", "labor_moving"], ["housekeepers", "labor_moving"], ["maids", "labor_moving"],
@@ -76,7 +76,7 @@ test.each([
     "a cameraman", "a camerawoman", "a videographer",
   ]],
   ["creative", [
-    "a barber", "a florist for a wedding", "a hairdresser", "a magician", "a mural", "a musician", "a seamstress",
+    "a barber", "an acrobat", "a florist for a wedding", "a hairdresser", "a magician", "a mural", "a musician", "a seamstress",
     "a stylist", "a tailor", "an illustrator", "floral arrangements",
   ]],
   ["dev_design", [
@@ -105,7 +105,7 @@ test.each([
     "someone to proofread this", "transcription help",
   ]],
   [undefined, [
-    "a bookseller", "a camera", "a decoder", "a door", "a floristx", "a guard", "a host", "a hostessx",
+    "a bookseller", "an acrobatx", "a camera", "a decoder", "a door", "a floristx", "a guard", "a host", "a hostessx",
     "a landscape", "a pest", "a sommelierx", "a valetx", "an engineer", "an instructorx", "code", "glazing",
     "mason jars", "mechanical help", "parking", "plumbing supplies", "roofing supplies", "security", "snow",
     "software", "ushering help", "welding supplies", "wine",
