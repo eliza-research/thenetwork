@@ -218,7 +218,10 @@ export function growthStats(x: GrowthInput): GrowthStats {
   const first = firstValue(x.opps, x.requests);
   const cohort = (ms: ObsMember[]): CohortActivation => {
     const joined = ms.filter(m => m.joined && !m.declined);
-    const activated = joined.filter(m => first.has(m.id)).length;
+    const activated = joined.filter(m => {
+      const t = first.get(m.id);
+      return t !== undefined && (m.joinedAt === undefined || t >= m.joinedAt);
+    }).length;
     return { members: ms.length, joined: joined.length, activated, rate: joined.length ? r3(activated / joined.length) : null };
   };
   const all = x.members.filter(m => !m.declined);
