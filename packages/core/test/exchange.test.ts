@@ -104,6 +104,7 @@ describe("Local Exchange contraband, childcare & rideshare safe boundaries", () 
     expect(checkExchangeContraband("Buy a gun").reasons).toContain("weapons_firearms");
     expect(checkExchangeContraband("Water gun for sale $10").ok).toBe(true);
     expect(checkExchangeContraband("Glue gun for sale $15").ok).toBe(true);
+    expect(checkExchangeContraband("Squirt gun for sale $3").ok).toBe(true);
     expect(checkExchangeContraband("Selling my gun safe").ok).toBe(true);
     expect(checkExchangeContraband("Gun safe for sale $100").ok).toBe(true);
     expect(checkExchangeContraband("Selling 3 water pistols $3 each").ok).toBe(true);
