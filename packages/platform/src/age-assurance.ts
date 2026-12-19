@@ -434,7 +434,8 @@ export class AgeVelocityMonitor {
 
   recordAndEvaluate(sub: AgeVelocitySubmission): AgeVelocityDecision {
     const atMs = sub.atMs ?? this.clock.now();
-    const band = ageBandFromBirthDate(sub.birthDate, atMs);
+    const birthDate = sub.birthDate.trim();
+    const band = ageBandFromBirthDate(birthDate, atMs);
     const key = sub.identityKey.trim().toLowerCase();
     const list = this.historyByIdentity.get(key) ?? [];
     const reasons: string[] = [];
@@ -448,7 +449,7 @@ export class AgeVelocityMonitor {
     );
     recentDifferentAccounts.add(sub.accountId);
 
-    if (distinctBirthDates.size > 0 && !distinctBirthDates.has(sub.birthDate)) {
+    if (distinctBirthDates.size > 0 && !distinctBirthDates.has(birthDate)) {
       reasons.push("conflicting_birth_date_across_submissions");
     }
     if (hadUnder13Refusal && band !== "under_13") {
@@ -460,14 +461,14 @@ export class AgeVelocityMonitor {
     ) {
       reasons.push("cross_app_love_minor_conflict");
     }
-    if (recentDifferentAccounts.size >= 2 && distinctBirthDates.size > 0 && !distinctBirthDates.has(sub.birthDate)) {
+    if (recentDifferentAccounts.size >= 2 && distinctBirthDates.size > 0 && !distinctBirthDates.has(birthDate)) {
       reasons.push("multi_account_dob_probing_velocity");
     }
 
     list.push({
       accountId: sub.accountId,
       app: sub.app,
-      birthDate: sub.birthDate,
+      birthDate,
       band,
       atMs,
     });
