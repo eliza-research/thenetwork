@@ -32,7 +32,7 @@ export function Legend({ open, onOpenChange, title = "Layers", className, childr
     <Disclosure
       open={open}
       onOpenChange={onOpenChange}
-      summary={title}
+      summary={title.trim() ? title : "Layers"}
       className={cn("w-56 rounded-md border border-border bg-popover p-2 text-sm text-popover-foreground shadow-md", className)}
       summaryClassName="px-1"
       contentClassName="flex flex-col gap-2 pl-0"
