@@ -446,7 +446,7 @@ export const ROUTER = join(import.meta.dirname, "deploy/pages-worker.ts");
 export const routesFile = (): string => JSON.stringify({ version: 1, include: RUN_WORKER_FIRST, exclude: [] }, null, 2) + "\n";
 
 /** Words that must never ship in a production build (audit sites-infra-14). */
-export const DRAFT_MARKERS = [/\bDraft\b/, /Not yet in effect/i];
+export const DRAFT_MARKERS = [/\b(?:Draft|DRAFT)\b/, /Not yet in effect/i];
 
 /**
  * Builds one site: the site app's client files (built once per process, shared by every site), one
