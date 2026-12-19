@@ -8,6 +8,8 @@
 {"text":"Update my phone number","request":true}
 {"text":"update phone number","request":true}
 {"text":"please change my number","request":true}
+{"text":"change my number please","request":true}
+{"text":"change my number, please","request":true}
 {"text":"  change   my   number  ","request":true}
 {"text":"change my number?","request":true}
 {"text":"change my number to 212 555 0100","request":false}
