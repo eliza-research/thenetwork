@@ -489,6 +489,31 @@ function spanishAge(value: string): number {
   const n = /^\d/.test(value) ? Number(value) : ES_AGE_WORDS[value.replace(/\s+/g, " ")];
   return validAge(n) ? n : NaN;
 }
+
+// Portuguese age statements, one table beside the Spanish one: "tenho 15 anos",
+// "minha idade é quinze", "fiz 18 anos", "quase 16 anos" (one less), "sou menor
+// de idade". "anos de experiência/trabalho/..." is a duration, never an age.
+const PT_AGE_WORDS: Record<string, number> = {
+  um: 1, uma: 1, dois: 2, duas: 2, "três": 3, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10,
+  onze: 11, doze: 12, treze: 13, catorze: 14, quatorze: 14, quinze: 15, dezesseis: 16, dezasseis: 16,
+  dezessete: 17, dezassete: 17, dezoito: 18, dezenove: 19, dezanove: 19, vinte: 20,
+  cem: 100,
+};
+for (const [word, tens] of [["vinte", 20], ["trinta", 30], ["quarenta", 40], ["cinquenta", 50], ["sessenta", 60], ["setenta", 70], ["oitenta", 80], ["noventa", 90]] as const) {
+  PT_AGE_WORDS[word] = tens;
+  for (const unit of ["um", "uma", "dois", "duas", "três", "tres", "quatro", "cinco", "seis", "sete", "oito", "nove"]) {
+    PT_AGE_WORDS[`${word} e ${unit}`] = tens + PT_AGE_WORDS[unit]!;
+  }
+}
+const PT_AGE_WORD = Object.keys(PT_AGE_WORDS).sort((a, b) => b.length - a.length).join("|").replaceAll(" ", "\\s+");
+const PT_AGE = String.raw`(\d{1,3}|${PT_AGE_WORD})\s+anos\b`;
+const PT_DURATION = String.raw`\s+(?:de\s+(?:experiência|experiencia|trabalho|carreira|estudos?|residência|residencia|relacionamento|casamento|prática|pratica|uso|empresa|serviço|servico|profissão|profissao|trajetória|trajetoria|antiguidade|casad[oa]s?|namoro|noivado)|que|trabalhando|estudando|morando|vivendo|programando|casad[oa]s?|atrás|atras|depois)\b`;
+const PT_AGE_END = `(?!${PT_DURATION})`;
+const PT_AGE_ANSWER = new RegExp(String.raw`^(?:(?:(?:eu\s+)?tenho\s+(?:só\s+|so\s+|apenas\s+)?)?${PT_AGE}(?:\s+de\s+idade)?|minha\s+idade\s+(?:é|eh|e|:)\s*(\d{1,3}|${PT_AGE_WORD})(?:\s+anos)?(?:\s+de\s+idade)?)\s*[.!]*$`);
+function portugueseAge(value: string): number {
+  const n = /^\d/.test(value) ? Number(value) : PT_AGE_WORDS[value.replace(/\s+/g, " ")];
+  return validAge(n) ? n : NaN;
+}
 const ORDINAL: Record<string, number> = { sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10, eleventh: 11, twelfth: 12 };
 const ME = "(?:i'?m|i am|im)";
 /** "only 15", "just 15", "literally 15" are the age; "almost 16", "turning 16" are one less. */
@@ -522,9 +547,9 @@ const SCHOOL_YEAR: Record<string, number> = { freshman: 14, sophomore: 15, junio
  * `agesStated`. A quote that has already closed does not drop the next statement
  * (`he said "hi" I'm 15`, `"Hey" I'm 15`).
  */
-const NOT_NOW = /(?:\blike|\bas if|\bas though|\bpretend(?:ing)?(?: that)?|\bwhen|\bif|\bimagine|\bsays?|\bsaid|\bfeel(?:s|ing)? like|\bacts?|\bacting|\bthink|\bthinks|\bthought)\s*$/;
+const NOT_NOW = /(?:\blike|\bas if|\bas though|\bpretend(?:ing)?(?: that)?|\bwhen|\bif|\bimagine|\bsays?|\bsaid|\bfeel(?:s|ing)? like|\bacts?|\bacting|\bthink|\bthinks|\bthought|\bimagina(?:\s+se)?|\bfaz\s+de\s+conta(?:\s+que)?|\bfinge(?:\s+que)?|\bquando\s+eu|\bse\s+eu|\bdisse(?:\s+que)?|\bfalou(?:\s+que)?)\s*$/;
 /** A clause break. The words before it do not apply to an age after it. */
-const CLAUSE_BREAK = /[.,;!?\n]|\b(?:but|though|however|although)\b/g;
+const CLAUSE_BREAK = /[.,;!?\n]|\b(?:but|though|however|although|mas|porém|porem|contudo|entretanto)\b/g;
 type AgeRule = { rx: RegExp; age: (m: RegExpExecArray) => number; explicit?: boolean; estimated?: boolean; reading?: "part" | "conjunction" };
 const SELF_CURRENT_AGE = `\\b${ME}\\s+${AGE_CURRENT_ADVERB}${SAME}`;
 const STATED_AGE = `(?:${SELF_CURRENT_AGE}|${AGE_STATED_BIRTHDAY})`;
@@ -540,6 +565,16 @@ const ageNumber = (value: string) => /^\d/.test(value) ? Number(value) : AGE_WOR
 const AGE_RX: AgeRule[] = [
   // Explicit: "I am 12 years old", "im 15 y/o", "my age is 12", "15 y/o here", "age: 15", "tengo 11 años".
   { rx: new RegExp(String.raw`\b(?:yo\s+)?tengo\s+${ES_AGE}${SPANISH_AGE_END}`), age: m => spanishAge(m[1]!), explicit: true },
+  // Portuguese twins of the Spanish rule: "tenho 15 anos", "minha idade é quinze", "idade: 15".
+  { rx: new RegExp(String.raw`(?<!n[ãa]o\s+(?:nem\s+)?)\b(?:eu\s+)?tenho\s+(?:só\s+|so\s+|apenas\s+|somente\s+)?${PT_AGE}${PT_AGE_END}`), age: m => portugueseAge(m[1]!), explicit: true },
+  { rx: new RegExp(String.raw`\bminha\s+idade\s+(?:é|eh|e|:)\s*(\d{1,3}|${PT_AGE_WORD})(?![\wÀ-ÿ])(?!\s+anos${PT_DURATION})(?:\s+anos\b)?`), age: m => portugueseAge(m[1]!), explicit: true },
+  { rx: new RegExp(String.raw`^\W*(?:(?:oi|olá|ola|hey|hello)\W+)?(?:idade\s*[:=-]\s*(\d{1,3}|${PT_AGE_WORD})(?![\wÀ-ÿ])(?!\s+anos${PT_DURATION})(?:\s+anos\b)?|idade\s+${PT_AGE}${PT_AGE_END})`), age: m => portugueseAge((m[1] ?? m[2])!), explicit: true },
+  // "fiz/completei 18 anos", "acabei de fazer 16 anos": the stated birthday, like "I turned 16".
+  { rx: new RegExp(String.raw`\b(?:eu\s+)?(?:acabei\s+de\s+fazer|fiz|completei)\s+(?:só\s+|so\s+)?${PT_AGE}${PT_AGE_END}`), age: m => portugueseAge(m[1]!) },
+  // "quase/fazendo/vou fazer 16 anos": one less, unless the birthday is years away.
+  { rx: new RegExp(String.raw`\b(?:eu\s+)?(?:quase|fazendo|completando|vou\s+fazer|faço|faco)\s+${PT_AGE}${PT_AGE_END}(?!\s+(?:daqui\s+a|em)\s+(?:\d+|dois|duas|três|tres|quatro|cinco|seis|sete|oito|nove|dez|alguns|vários|varios)\s+anos\b)`), age: m => teenOrAdult(precedingBirthdayAge(portugueseAge(m[1]!))), estimated: true },
+  // "sou menor de idade", "ainda não tenho 18": a minor (17 fails closed; never a decline).
+  { rx: /\b(?:eu\s+)?(?:sou\s+(?:de\s+)?menor(?:\s+de\s+idade|\s+de\s+18(?:\s+anos)?)?(?=\s*(?:$|[.,!?;:)]|\bmas\b|\be\b))|ainda\s+n[ãa]o\s+tenho\s+18(?:\s+anos)?\b|n[ãa]o\s+tenho\s+18(?:\s+anos)?\s+ainda\b|n[ãa]o\s+completei\s+18(?:\s+anos)?\b|tenho\s+menos\s+de\s+18\s+anos\b)/, age: () => 17, estimated: true },
   { rx: new RegExp(`(?:${SELF_CURRENT_AGE}|\\bmy age is\\s+)(\\d{1,2})${NOT_UPCOMING_AGE}\\s*${YEARS_OLD}`), age: m => Number(m[1]), explicit: true },
   { rx: new RegExp(`${SELF_CURRENT_AGE}(one|two|three|four|five|six|seven|eight|nine|${NUM_WORD})${NOT_UPCOMING_AGE}[\\s-]+${YEARS_OLD}`), age: m => AGE_WORDS[m[1]!]!, explicit: true },
   { rx: new RegExp(`${SELF_CURRENT_AGE}an?\\s+(\\d{1,2}|one|two|three|four|five|six|seven|eight|nine|${NUM_WORD})${NOT_UPCOMING_AGE}[\\s-]*${YEARS_OLD}${ARTICLE_AGE_END}`), age: m => ageNumber(m[1] ?? ""), explicit: true },
@@ -588,6 +623,8 @@ const shortAgeRule = (form: string, age: AgeRule["age"], estimated = false): Age
   { rx: new RegExp(`${SHORT_AGE_START}(?:${form})${SHORT_AGE_END}`), age, estimated }
 );
 const SHORT_AGE_RX = [
+  shortAgeRule(`${PT_AGE}(?:\\s+de\\s+idade)?`, m => joinAgeOnly(portugueseAge(m[1] ?? ""))),
+  shortAgeRule("(?:sou\\s+)?(?:de\\s+)?menor\\s+de\\s+idade", () => 17, true),
   shortAgeRule(`(?:just |only )?turned\\s+(\\d{1,2}|${NUM_WORD})(?:\\s+(?:last (?:week|month)|yesterday|recently|today))?`, m => joinAgeOnly(ageNumber(m[1] ?? ""))),
   shortAgeRule(`(?:just |only )?(?:an?\\s+)?(\\d{1,2}|${NUM_WORD})[\\s-]*${YEARS_OLD}(?:\\s+(?:${IDENTITY_WORD}|dude|female|male|[fm]))?`, m => joinAgeOnly(ageNumber(m[1] ?? ""))),
   shortAgeRule("(1[3-7]|thirteen|fourteen|fifteen|sixteen|seventeen)\\s+(?:here|lol|btw|haha|rn)", m => ageNumber(m[1] ?? "")),
@@ -699,6 +736,11 @@ export function ageAnswer(body: string): number | undefined {
     const n = spanishAge(es[1]!);
     return Number.isFinite(n) ? n : undefined;
   }
+  const pt = PT_AGE_ANSWER.exec(t);
+  if (pt) {
+    const n = portugueseAge((pt[1] ?? pt[2])!);
+    return Number.isFinite(n) ? n : undefined;
+  }
   const m = AGE_ANSWER_RX.exec(t);
   if (!m) return undefined;
   const [w, unit] = m[1]!.split(/[\s-]+/);
@@ -710,6 +752,9 @@ const MONTHS: Record<string, number> = {
   january: 1, jan: 1, february: 2, feb: 2, march: 3, mar: 3, april: 4, apr: 4, may: 5, june: 6, jun: 6, july: 7, jul: 7,
   august: 8, aug: 8, september: 9, sept: 9, sep: 9, october: 10, oct: 10, november: 11, nov: 11, december: 12, dec: 12,
   ...SPANISH_MONTHS,
+  janeiro: 1, fevereiro: 2, fev: 2, "março": 3, marco: 3, abril: 4, abr: 4, maio: 5, mai: 5,
+  junho: 6, julho: 7, agosto: 8, ago: 8, setembro: 9, set: 9, outubro: 10, out: 10,
+  novembro: 11, dezembro: 12, dez: 12,
 };
 const MONTH_NAME = Object.keys(MONTHS).sort((a, b) => b.length - a.length).join("|");
 type DateGroups = readonly (string | undefined)[];
@@ -723,15 +768,15 @@ const DATE_FORMS: DateForm[] = [
   { source: `(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:(?:of|de)\\s+)?(${MONTH_NAME})\\.?,?\\s+(?:de\\s+)?(\\d{4})`, numeric: false, parts: g => [Number(g[3]), monthOf(g[2]), Number(g[1])] },
 ];
 const bounded = (source: string) => `(?<![\\w/.-])${source}(?![\\w/-]|\\.\\d)`;
-const BIRTH_WORD = "(?:birthday|bday|b-day|birth ?date|date of birth|dob|cumplea[nñ]os|fecha de nacimiento)";
-const SELF_BORN = "(?:(?:i\\s+was|i['’]?m|i\\s+am)\\s+born(?:\\s+on)?|nac[ií](?:\\s+el)?)";
-const BIRTH_LEAD = `(?:(?:my\\s+|mi\\s+)?${BIRTH_WORD}(?:\\s+(?:is|es))?\\s*[:=-]?|${SELF_BORN}|born(?:\\s+on)?)`;
-const SELF_BIRTH_LEAD = `(?:(?:my|mi)\\s+${BIRTH_WORD}(?:\\s+(?:is|es))?\\s*[:=-]?|${BIRTH_WORD}\\s*[:=]|${SELF_BORN})`;
+const BIRTH_WORD = "(?:birthday|bday|b-day|birth ?date|date of birth|dob|cumplea[nñ]os|fecha de nacimiento|anivers[aá]rio|data de nascimento|nascimento)";
+const SELF_BORN = "(?:(?:i\\s+was|i['’]?m|i\\s+am)\\s+born(?:\\s+on)?|nac[ií](?:\\s+el)?|nasci(?:\\s+(?:em|no\\s+dia|dia|a))?)";
+const BIRTH_LEAD = `(?:(?:my\\s+|mi\\s+|meu\\s+|minha\\s+)?${BIRTH_WORD}(?:\\s+(?:is|es|é|eh|e))?\\s*[:=-]?|${SELF_BORN}|born(?:\\s+on)?)`;
+const SELF_BIRTH_LEAD = `(?:(?:my|mi|meu|minha)\\s+${BIRTH_WORD}(?:\\s+(?:is|es|é|eh|e))?\\s*[:=-]?|${BIRTH_WORD}\\s*[:=]|${SELF_BORN})`;
 const ANSWER_RX = DATE_FORMS.map(form => ({
-  form, rx: new RegExp(`^\\s*(?:(?:hi|hey|hello|yo|ok|okay|sure)[\\s,!.]+)?(?:${BIRTH_LEAD}\\s*)?${bounded(form.source)}\\s*[.!]*\\s*$`, "i"),
+  form, rx: new RegExp(`^\\s*(?:(?:hi|hey|hello|yo|ok|okay|sure|oi|olá|ola)[\\s,!.]+)?(?:${BIRTH_LEAD}\\s*)?${bounded(form.source)}\\s*[.!]*\\s*$`, "i"),
 }));
 const STATED_RX = DATE_FORMS.map(form => ({
-  form, rx: new RegExp(`(?:^|[.!?;,]\\s*|\\b(?:and|but|also|btw|actually|fyi|oh|lol|hi|hey|hello|so|well)\\s+)\\s*${SELF_BIRTH_LEAD}\\s*${bounded(form.source)}(?=\\s*(?:$|[.!?;,]|(?:and|but|so|btw|lol|haha|actually|tbh|thanks)\\b))`, "gi"),
+  form, rx: new RegExp(`(?:^|[.!?;,]\\s*|\\b(?:and|but|also|btw|actually|fyi|oh|lol|hi|hey|hello|so|well|aliás|alias|então|entao|oi|olá|ola)\\s+)\\s*${SELF_BIRTH_LEAD}\\s*${bounded(form.source)}(?=\\s*(?:$|[.!?;,]|(?:and|but|so|btw|lol|haha|actually|tbh|thanks|obrigado|obrigada|valeu)\\b))`, "gi"),
 }));
 const FOUND_RX = DATE_FORMS.map(form => ({ form, rx: new RegExp(`(?:${BIRTH_LEAD}\\s*)?${bounded(form.source)}`, "gi") }));
 
@@ -757,8 +802,8 @@ function unclearOf(form: DateForm, g: DateGroups, dayKey: number): UnclearBirthD
 
 export type BirthChoice = { monthFirstKey: number; dayFirstKey: number };
 
-const CHOICE_MONTH_FIRST_RX = new RegExp(`^\\s*(?:(?:hi|hey|hello|yo|ok|okay|sure)[\\s,!.]+)?(?:the\\s+)?(${MONTH_NAME})\\.?\\s*(\\d{1,2})?(?:st|nd|rd|th)?(?:\\s+one)?\\s*[.!]*\\s*$`, "i");
-const CHOICE_DAY_FIRST_RX = new RegExp(`^\\s*(?:(?:hi|hey|hello|yo|ok|okay|sure)[\\s,!.]+)?(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:(?:of|de)\\s+)?(${MONTH_NAME})\\.?\\s*[.!]*\\s*$`, "i");
+const CHOICE_MONTH_FIRST_RX = new RegExp(`^\\s*(?:(?:hi|hey|hello|yo|ok|okay|sure|oi|olá|ola)[\\s,!.]+)?(?:the\\s+|o\\s+|a\\s+)?(${MONTH_NAME})\\.?\\s*(\\d{1,2})?(?:st|nd|rd|th)?(?:\\s+one)?\\s*[.!]*\\s*$`, "i");
+const CHOICE_DAY_FIRST_RX = new RegExp(`^\\s*(?:(?:hi|hey|hello|yo|ok|okay|sure|oi|olá|ola)[\\s,!.]+)?(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:(?:of|de)\\s+)?(${MONTH_NAME})\\.?\\s*[.!]*\\s*$`, "i");
 
 export function isBirthChoiceReply(body: string): boolean {
   const text = normText(body);
