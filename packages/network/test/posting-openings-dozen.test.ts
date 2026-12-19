@@ -21,6 +21,13 @@ describe("posting openings stated as a dozen", () => {
     expect(corrected?.ready).toBe(openings <= MAX_OPENINGS);
   });
 
+  test("a dozen and a half reads as eighteen, like one and a half dozen", () => {
+    expect(parsePosting("Hiring designers, a dozen and a half openings").openings).toBe(18);
+    expect(parsePosting("Hiring designers, two dozen and a half openings").openings).toBe(30);
+    expect(parsePosting("Hiring designers, half a dozen and a half openings").openings).toBe(12);
+    expect(parsePosting("Hiring designers, a couple dozen and a half openings").openings).toBe(30);
+  });
+
   test("a malformed dozen count cannot become twelve openings", () => {
     for (const amount of ["-2 dozen", "2-3 dozen", "1.2 dozen"]) {
       expect(parsePosting("Hiring designers, " + amount + " openings").openings).toBe(0);
