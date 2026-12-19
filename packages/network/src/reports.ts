@@ -223,10 +223,10 @@ function reportsHarm(text: string, marker: RegExp): boolean {
 interface SpanishAbsence { person: "self" | "other" | "nobody"; subject: string; nobodyElse: boolean }
 const ES_ABSENCE_CUES: { person: SpanishAbsence["person"]; cue: RegExp; ownNegation: boolean; lateGuard?: boolean }[] = [
   // Nobody came.
-  { person: "nobody", cue: /\bnadie (mas )?(?:vino|aparecio|se presento|llego|asistio)\b/, ownNegation: true },
-  { person: "nobody", cue: /\bno (?:vino|aparecio|llego|se presento) nadie\b/, ownNegation: true },
+  { person: "nobody", cue: /\bnadie (mas )?(?:vino|aparecio|se presento|llego|asistio)\b/, ownNegation: true, lateGuard: true },
+  { person: "nobody", cue: /\bno (?:vino|aparecio|llego|se presento) nadie\b/, ownNegation: true, lateGuard: true },
   // The speaker's own absence.
-  { person: "self", cue: /\b(?:yo |nosotros )?no (?:fui|vine|asisti|llegue|fuimos|vinimos)\b/, ownNegation: true },
+  { person: "self", cue: /\b(?:yo |nosotros )?no (?:fui|vine|asisti|llegue|fuimos|vinimos)\b/, ownNegation: true, lateGuard: true },
   { person: "self", cue: /\bno (?:pude|he podido|voy a poder|podre) (?:ir|llegar|asistir|presentarme)\b/, ownNegation: true },
   { person: "self", cue: /\bno me presente\b/, ownNegation: true },
   { person: "self", cue: /\btuve que cancelar(?=$| (?:la cita|el encuentro|la reunion)\b)/, ownNegation: false },
@@ -236,8 +236,8 @@ const ES_ABSENCE_CUES: { person: SpanishAbsence["person"]; cue: RegExp; ownNegat
   // The counterpart never came: plain, perfect and still-not forms.
   { person: "other", cue: /\b(?:no|nunca|jamas|tampoco|ni) (?:vino|vinieron|aparecio|aparecieron|se presento|se presentaron|llego|llegaron|asistio|asistieron)\b/, ownNegation: true, lateGuard: true },
   { person: "other", cue: /\b(?:no|nunca|jamas) (?:fue|fueron)(?: a la cita| al encuentro| a la reunion)?$/, ownNegation: true },
-  { person: "other", cue: /\b(?:todavia |aun )?(?:no|nunca) (?:ha|han) (?:venido|aparecido|llegado)\b/, ownNegation: true },
-  { person: "other", cue: /\b(?:todavia |aun )?no se (?:ha|han) presentado\b/, ownNegation: true },
+  { person: "other", cue: /\b(?:todavia |aun )?(?:no|nunca) (?:ha|han) (?:venido|aparecido|llegado)\b/, ownNegation: true, lateGuard: true },
+  { person: "other", cue: /\b(?:todavia |aun )?no se (?:ha|han) presentado\b/, ownNegation: true, lateGuard: true },
   { person: "other", cue: /\b(?:sigue|siguen|continua|continuan) sin (?:venir|aparecer|presentarse|llegar)\b/, ownNegation: true },
   { person: "other", cue: /\bbrillo por su ausencia\b/, ownNegation: false },
   { person: "other", cue: /\bfalto a la cita\b/, ownNegation: false },
@@ -258,13 +258,22 @@ function spanishAbsences(text: string): SpanishAbsence[] {
       if (!clause || question) continue;
       if (/^(?:si|en caso de que)\b/.test(clause)) continue;
       if (ES_ABSENCE_CASUAL.test(clause)) continue;
+      const rejected: [number, number][] = [];
       for (const { person, cue, ownNegation, lateGuard } of ES_ABSENCE_CUES) {
         const hit = cue.exec(clause);
         if (!hit) continue;
+        // A shorter cue inside a phrase the timing guard already rejected
+        // ("no llego" inside "no llego nadie tarde") is the same arrival.
+        if (rejected.some(([a, b]) => hit.index < b && a < hit.index + hit[0].length)) continue;
         const before = clause.slice(0, hit.index);
         if (/\bno es (?:verdad|cierto)\b|\bmentira que\b/.test(before)) continue;
-        if (!ownNegation && ES_ABSENCE_NEGATION.test(before)) continue;
-        if (lateGuard && /^\s+(?:tarde|temprano|a tiempo|puntual)\b/.test(clause.slice(hit.index + hit[0].length))) continue;
+        // "sin duda" (certainly) and "no solo" (not only) intensify, they
+        // do not negate: strip them before the denial test.
+        if (!ownNegation && ES_ABSENCE_NEGATION.test(before.replace(/\b(?:no solo|sin duda)\b/g, " "))) continue;
+        if (lateGuard && /^\s+(?:tarde|temprano|a tiempo|puntual)\b/.test(clause.slice(hit.index + hit[0].length))) {
+          rejected.push([hit.index, hit.index + hit[0].length]);
+          continue;
+        }
         const subject = before.replace(/\b(?:no solo|sin duda|todavia|aun)\b/g, " ").trim().replace(/^(?:perdon|lo siento|disculpa|bueno|pues|y)\s+/, "").replace(/\s+/g, " ").trim();
         hits.push({ person, subject, nobodyElse: /\bnadie mas\b/.test(hit[0]) });
         break;
