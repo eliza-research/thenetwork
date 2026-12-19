@@ -3,7 +3,7 @@ import type { LanesLoadResult, LanesSaveAnswer } from "@thenetwork/core/rules/la
 import { DEFAULT_MEMBER_WORK_MODES, type DomainId, toDomainId, type MemberWorkModes } from "../../../core/src/types.ts";
 import { type StepAnswer, stepCall } from "./stepPages.ts";
 
-const unreachable = (result: StepAnswer): boolean => !result.reached || result.status === 502 || result.status === 503;
+const unreachable = (result: StepAnswer): boolean => !result.reached || result.status === 502 || result.status === 503 || result.status === 504;
 
 const domainList = (value: unknown): DomainId[] | undefined => {
   if (!Array.isArray(value)) return undefined;
