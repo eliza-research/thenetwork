@@ -52,7 +52,7 @@ const formatPct = (value: number) => `${Math.round(Math.min(1, Math.max(0, value
 export function CohortMatrix({
   columns,
   rows,
-  minCohortSize = 5,
+  minCohortSize: minCohortSizeProp = 5,
   drivers,
   driversTitle = "Retention drivers",
   onSelectCell,
@@ -68,6 +68,10 @@ export function CohortMatrix({
     );
   }
 
+  // The mask is a k-anonymity guard: an unusable threshold (NaN, infinite, zero or
+  // negative) must fall back to the default, never unmask every small cohort.
+  const minCohortSize =
+    Number.isFinite(minCohortSizeProp) && minCohortSizeProp >= 1 ? Math.ceil(minCohortSizeProp) : 5;
   const maxLift = drivers?.length ? Math.max(1, ...drivers.map((item) => Math.abs(item.liftPct))) : 1;
 
   return (
