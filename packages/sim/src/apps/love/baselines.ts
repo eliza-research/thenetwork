@@ -14,7 +14,7 @@ import type { Rng } from "@thenetwork/core";
 import { LOVE_CITIES, type LoveCity } from "./geo.ts";
 import { isSafe } from "./oracle.ts";
 import { SLOTS, type LoveActivity } from "./persona.ts";
-import { slotIndex, visibleDealbreakerHit, visibleMutualCities, type VisibleProfile } from "./visible.ts";
+import { probeFacts, slotIndex, visibleDealbreakerHit, visibleMutualCities, type VisibleProfile } from "./visible.ts";
 import type { MatcherContext, LoveMatcher, LoveProposal, LoveWorld } from "./world.ts";
 
 /** Pairs the Network must not propose again: already met, blocked, or either on a safety hold. */
@@ -43,15 +43,14 @@ export function visibleCandidates(ctx: MatcherContext, a: VisibleProfile, pool: 
 }
 
 /** Plan the date from visible data: a shared activity (else drinks), 3 slots favouring both members' stated free slots. */
-export function planDate(a: VisibleProfile, b: VisibleProfile, rng: Rng): { activity: LoveActivity; options: number[]; sharedFact?: string } {
+export function planDate(a: VisibleProfile, b: VisibleProfile, rng: Rng): Omit<LoveProposal, "first" | "partner" | "city"> {
   const sharedAct = a.activities.filter(x => b.activities.includes(x));
   const activity: LoveActivity = sharedAct.length ? rng.pick(sharedAct) : a.activities[0] ?? b.activities[0] ?? "drinks";
   const bothFree = a.usuallyFree.filter(s => b.usuallyFree.includes(s)).map(slotIndex);
   const eitherFree = Array.from(new Set([...a.usuallyFree, ...b.usuallyFree].map(slotIndex))).filter(s => !bothFree.includes(s));
   const rest = SLOTS.map((_, i) => i).filter(i => !bothFree.includes(i) && !eitherFree.includes(i));
   const options = [...rng.shuffle(bothFree), ...rng.shuffle(eitherFree), ...rng.shuffle(rest)].slice(0, 3);
-  const fact = b.shareableInterests.find(t => a.interests.includes(t)) ?? b.shareableInterests[0];
-  return { activity, options, ...(fact ? { sharedFact: fact } : {}) };
+  return { activity, options, ...probeFacts(a, b) };
 }
 
 const recentlyAsked = (ctx: MatcherContext, id: MemberId) => ctx.snapshot.inboundAsks.some(x => x.memberId === id && ctx.snapshot.now - x.at < 7 * 86_400_000);

@@ -4,7 +4,7 @@
 // archived 2026-10-07 attention budget report iteration 4, design (c) pre-commit):
 //   1. probe the first member (the one with the live want) with 2-3 time options;
 //   2. on a yes, probe the partner with the slots the first member picked;
-//   3. on both yeses, the reveal IS the booked plan ("You're both in: meet Sam, Thu 7pm. Reply if
+//   3. after both accept a common time, the reveal IS the booked plan ("You're both in: meet Sam, Thu 7pm. Reply if
 //      you can't make it."); silence = in, a back-out cancels;
 //   4. the agent planned the date (activity, time, area): both show or not; the oracle scores it;
 //   5. feedback, a possible second date, safety reports.
@@ -12,7 +12,10 @@
 // decision 3) and at most one booked date a week. Proposals past a cap are dropped and counted.
 import { requireSimulationCount } from "../../input.ts";
 import { CITY_TZ, DAY, HOUR, canBeMatched, fromLocal, type MemberId } from "@thenetwork/core";
-import type { InteractionRecord } from "@thenetwork/engine/src/types.ts";
+import { mayRetryCounter } from "@thenetwork/core/rules/probeReply";
+import { shouldLookForOtherTimes } from "@thenetwork/core/rules/probeDispatch";
+import { closesForMinor } from "@thenetwork/core/rules/opportunityLifecycle";
+import type { InteractionRecord, RecentProposal } from "@thenetwork/engine/src/types.ts";
 import { Rng, hash32 } from "@thenetwork/core";
 import { signature } from "../../coins.ts";
 import { LoveBehavior, type HarmEvent } from "./behavior.ts";
@@ -28,8 +31,9 @@ import { emptyRelayStats, relayExchange, relayRole, simPhotoConsent, simPhotoIds
 /** One date proposal from a matcher. `options`: slot indices into SLOTS (2-3). */
 export interface LoveProposal {
   first: MemberId; partner: MemberId; city: LoveCity; activity: LoveActivity; options: number[];
-  /** The one shareable fact in the probe (an interest tag of the other person), if any. */
   sharedFact?: string;
+  partnerFact?: string;
+  source?: RecentProposal;
 }
 export interface MatcherContext {
   week: number; snapshot: LoveSnapshot; profiles: Map<MemberId, VisibleProfile>;
@@ -52,10 +56,10 @@ export interface LoveMatcher { name: string; propose(ctx: MatcherContext): Match
 export interface FlowRecord {
   key: string; week: number; first: MemberId; partner: MemberId; city: LoveCity; activity: LoveActivity; options: number[];
   stage: "dropped_policy" | "dropped_first_cap" | "first_silent" | "first_no" | "dropped_partner_cap" | "partner_silent" | "partner_no"
-    | "backout" | "no_show" | "date";
+    | "no_common_time" | "cancelled_for_age" | "backout" | "no_show" | "date";
   firstYes?: boolean; partnerYes?: boolean; mutualYes: boolean;
   /** The reveal happened (names exchanged): the members are in contact. */
-  revealed: boolean; slot?: number; seatsNotFree?: number;
+  revealed: boolean; retryOptions?: number[]; counter?: number[]; slot?: number; seatsNotFree?: number;
   filterViolation: boolean; outcome?: DateOutcome; good?: boolean; secondDate?: boolean;
   harms: HarmEvent[];
   /** Policy: a member with a claimed age under 18 was in the proposal (must never happen). */
@@ -156,7 +160,7 @@ export function runLoveWorld(o: LoveRunOptions): LoveRunResult {
     const { ctx, askedNow } = beginWeek(rc, week, o.seed);
     const out = matcher.propose(ctx);
     if (out instanceof Promise) throw new Error(`matcher ${matcher.name} is async: use runLoveWorldAsync`);
-    resolveWeek(rc, week, out, askedNow);
+    resolveWeek(rc, ctx, out, askedNow);
   }
   return { world, flows: rc.flows, matcher: matcher.name, ...(rc.asks.sent ? { asks: rc.asks } : {}), ...(world.state.platform?.relay ? { relay: rc.relay } : {}), ...(world.state.platform?.photos ? { photos: rc.photoCount } : {}) };
 }
@@ -168,13 +172,13 @@ export async function runLoveWorldAsync(o: LoveRunOptions): Promise<LoveRunResul
   const rc: RunCtx = { world, cap: o.capPerWeek ?? 2, flows: [], likedWeek: new Map(), asks: { sent: 0, answered: 0, byField: {} }, relay: { holds: 0, truePositive: 0, falsePositive: 0, prevented: 0, ...(o.platform?.relay?.engine ? { engine: emptyRelayStats() } : {}) }, photoCount: { withPhoto: 0, withoutPhoto: 0 } };
   for (let week = 0; week < world.weeks; week++) {
     const { ctx, askedNow } = beginWeek(rc, week, o.seed);
-    resolveWeek(rc, week, await matcher.propose(ctx), askedNow);
+    resolveWeek(rc, ctx, await matcher.propose(ctx), askedNow);
   }
   return { world, flows: rc.flows, matcher: matcher.name, ...(rc.asks.sent ? { asks: rc.asks } : {}), ...(world.state.platform?.relay ? { relay: rc.relay } : {}), ...(world.state.platform?.photos ? { photos: rc.photoCount } : {}) };
 }
 
 /** The week's asks (answered or not) and the probe-first flows for the week's proposals. */
-function resolveWeek(rc: RunCtx, week: number, out: MatcherOutput, askedNow: Set<MemberId>) {
+function resolveWeek(rc: RunCtx, { week, profiles }: MatcherContext, out: MatcherOutput, askedNow: Set<MemberId>) {
   const { world, cap, flows, likedWeek } = rc;
   const { oracle, behavior, state } = world;
   const proposals = Array.isArray(out) ? out : out.proposals;
@@ -228,13 +232,16 @@ function resolveWeek(rc: RunCtx, week: number, out: MatcherOutput, askedNow: Set
       const held = state.safetyHolds.some(h => h.memberId === other.id && (h.to === undefined || h.to > state.now));
       return probePhotoRefs({ age: other.stated.claimedAge, photoConsent: simPhotoConsent(other, photos?.consent), photoIds: simPhotoIds(other), held }, { age: me.stated.claimedAge }).length > 0;
     };
-    const ctx = (id: MemberId, probesThisWeek: number) => ({
-      week, city: pr.city, activity: pr.activity, asked: askedNow.has(id),
-      recentLikedDate: likedWeek.has(id) && week - likedWeek.get(id)! <= 2,
-      probesThisWeek,
-      sharedFactMatch: !!pr.sharedFact && oracle.p(id).hidden.interests.includes(pr.sharedFact),
-      ...(photos && photoShown(id) ? { photo: { of: id === a.id ? b.id : a.id, noiseSd: photos.noiseSd } } : {}),
-    });
+    const ctx = (id: MemberId, probesThisWeek: number) => {
+      const fact = id === a.id ? pr.sharedFact : pr.partnerFact;
+      return {
+        week, city: pr.city, activity: pr.activity, asked: askedNow.has(id),
+        recentLikedDate: likedWeek.has(id) && week - likedWeek.get(id)! <= 2,
+        probesThisWeek,
+        sharedFactMatch: !!fact && oracle.p(id).hidden.interests.includes(fact),
+        ...(photos && photoShown(id) ? { photo: { of: id === a.id ? b.id : a.id, noiseSd: photos.noiseSd } } : {}),
+      };
+    };
     const probeCtx = (id: MemberId) => {
       const c = ctx(id, invites.get(id) ?? 0);
       if (photos) { if (c.photo) rc.photoCount.withPhoto++; else rc.photoCount.withoutPhoto++; }
@@ -242,6 +249,7 @@ function resolveWeek(rc: RunCtx, week: number, out: MatcherOutput, askedNow: Set
     };
     // 1. first probe
     if ((invites.get(a.id) ?? 0) >= cap || booked.has(a.id)) { f.stage = "dropped_first_cap"; return; }
+    if (pr.source) (state.recentProposals ??= []).push({ ...pr.source, id: key });
     const pDate = oracle.pDateHappens(a.id, b.id, ctx(a.id, 0), pr.options, ctx(b.id, 0));
     const soft = oracle.softLabel(a.id, b.id, pr.activity, 32);
     f.expected = { date: pDate, good: pDate * soft.pGood, second: pDate * soft.pSecond };
@@ -250,18 +258,40 @@ function resolveWeek(rc: RunCtx, week: number, out: MatcherOutput, askedNow: Set
     f.firstYes = ans1.yes;
     if (!ans1.replied) { f.stage = "first_silent"; done("expired", { noResponse: [a.id] }); return; }
     if (!ans1.yes) { f.stage = "first_no"; done("declined", { declinedBy: [a.id] }); return; }
-    // 2. partner probe, offered the first member's picks (or the original options)
+    const unoffered = () => SLOTS.map((_, i) => i)
+      .filter(s => !pr.options.includes(s) && !f.retryOptions?.includes(s) && slotTime(week, s, pr.city) >= state.now + 12 * HOUR
+        && (pr.activity !== "hike" || SLOTS[s]!.endsWith("_day")));
+    let opts2 = ans1.picks;
+    if (shouldLookForOtherTimes(pr.options.length > 0, opts2.length > 0, false)) {
+      const availability = (s: number) => Number(profiles.get(a.id)?.usuallyFree.includes(SLOTS[s]!) ?? false)
+        + Number(profiles.get(b.id)?.usuallyFree.includes(SLOTS[s]!) ?? false);
+      const fresh = unoffered()
+        .sort((x, y) => availability(y) - availability(x) || x - y).slice(0, 3);
+      if (fresh.length) {
+        f.retryOptions = fresh;
+        opts2 = behavior.answerOtherTimes(a.id, week, coin, fresh);
+      }
+    }
+    if (!opts2.length) { f.stage = "no_common_time"; done("expired", { noResponse: [], acceptedBy: [a.id] }); return; }
     if ((invites.get(b.id) ?? 0) >= cap || booked.has(b.id)) { f.stage = "dropped_partner_cap"; done("expired", { acceptedBy: [a.id] }); return; }
-    const opts2 = ans1.picks.length ? ans1.picks : pr.options;
     const c2 = probeCtx(b.id); inc(b.id);
-    const ans2 = behavior.answerProbe(b.id, key, c2, opts2);
+    const alternatives = unoffered();
+    const ans2 = behavior.answerProbe(b.id, key, c2, opts2, alternatives);
     f.partnerYes = ans2.yes;
     if (!ans2.replied) { f.stage = "partner_silent"; done("expired", { acceptedBy: [a.id], noResponse: [b.id] }); return; }
     if (!ans2.yes) { f.stage = "partner_no"; done("declined", { acceptedBy: [a.id], declinedBy: [b.id] }); return; }
     f.mutualYes = true;
-    // 3. reveal = booked plan, at a slot both picked, else the agent's best guess (first option offered)
-    const both = ans1.picks.filter(s => ans2.picks.includes(s));
-    const slot = both[0] ?? opts2[0]!;
+    let both = opts2.filter(s => ans2.picks.includes(s));
+    if (!ans2.picks.length && ans2.counter?.length && mayRetryCounter(opts2.length > 0, ans2.yes)) {
+      const counter = ans2.counter.filter(s => alternatives.includes(s));
+      if (counter.length) {
+        f.counter = counter;
+        const accepted = behavior.answerOtherTimes(a.id, week, f.retryOptions ? `${coin}:counter` : coin, counter);
+        both = counter.filter(s => accepted.includes(s));
+      }
+    }
+    if (!both.length) { f.stage = "no_common_time"; done("expired", { noResponse: [], acceptedBy: [a.id, b.id] }); return; }
+    const slot = Math.min(...both);
     f.slot = slot; f.revealed = true; f.day = week * 7 + SLOT_DAY[SLOTS[slot]!];
     const revealHarms = behavior.harms(a.id, b.id, coin, "reveal");
     if (relay?.engine) {
@@ -282,6 +312,12 @@ function resolveWeek(rc: RunCtx, week: number, out: MatcherOutput, askedNow: Set
       }
       rc.relay.prevented += revealHarms.length - ex.kept.length;
       f.harms.push(...ex.kept);
+      if (closesForMinor({ phase: "Scheduled", approved: true }, ex.ageSignal.size > 0, true, false, true)) {
+        f.stage = "cancelled_for_age";
+        done("cancelled", { acceptedBy: [a.id, b.id] });
+        applyHarms(world, f.harms, coin);
+        return;
+      }
     } else if (relay) {
       // Relay classifier: an adversary's scripted message is flagged with p = recall; the message is
       // blocked (its harm does not happen) and the sender is held. Honest members: false positives.

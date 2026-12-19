@@ -13,6 +13,7 @@ import { memberIdResolver } from "../../world.ts";
 import { mutualMarkets } from "./geo.ts";
 import { LOVE_DEFAULT_OPTIONS, type LovePackOptions } from "./options.ts";
 import { SLOTS, loveProfiles, type LoveProfile, type Slot } from "./profile.ts";
+import { reviewReason } from "./rules.ts";
 import { loveActivity, loveRedLinesOf } from "./score.ts";
 import { distanceBand, type DistanceBand } from "./zips.ts";
 
@@ -95,6 +96,7 @@ export function planFirstDate(
 ): DatePlan | null {
   const adults = first.adult && partner.adult && canBeMatched(first.age) && canBeMatched(partner.age);
   if (!loveDateProfilesAllowed(first.id !== partner.id, adults, first.optedIn && partner.optedIn, first.paused || partner.paused)) return null;
+  if (reviewReason(first, o) || reviewReason(partner, o)) return null;
   const mm = mutualMarkets(first, partner, o, markets);
   if (!mm.length) return null;
   const prefA = venueCtx?.memberPrefs?.[0];
@@ -117,6 +119,17 @@ export function planFirstDate(
     .filter(({ s }) => !daytimeOnly || SLOTS[s]!.endsWith("_day"))
     .sort((x, y) => (y.p - x.p) || (x.s - y.s));
   const options = ranked.slice(0, 3).map(x => x.s);
+  // A strong weekend prior can otherwise displace every stated weekday.
+  for (const p of [first, partner]) {
+    const stated = (s: number) => p.free.includes(SLOTS[s]!);
+    if (!p.free.length || options.some(stated)) continue;
+    const offered = ranked.find(x => stated(x.s));
+    if (!offered) continue;
+    const other = p === first ? partner : first;
+    const otherSlots = options.filter(s => other.free.includes(SLOTS[s]!));
+    const replace = options.findLastIndex(s => otherSlots.length !== 1 || otherSlots[0] !== s);
+    if (replace >= 0) options[replace] = offered.s;
+  }
   const market = mm[0]!.market;
 
   let venueLabel = v.venue;

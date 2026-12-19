@@ -1,5 +1,5 @@
 import { requireSimulationCount } from "../../input.ts";
-import { CITY_TZ, canBeMatched, earliestDayKeyOf, latestDayKeyOf, type AgeSide, type Category, type City, type Member, type MemberId } from "@thenetwork/core";
+import { CITY_TZ, HOUR, canBeMatched, earliestDayKeyOf, latestDayKeyOf, type AgeSide, type Category, type City, type Member, type MemberId } from "@thenetwork/core";
 import { ageOnDay } from "@thenetwork/core/rules/memberAge";
 import { groupAgeAllowed, rosterHasMinor, teenPlaceAllowed, teenRosterSizeAllowed } from "@thenetwork/core/rules/friendIntroAge";
 import type { Crew } from "@thenetwork/engine/src/plans.ts";
@@ -189,6 +189,8 @@ function* friendshipWeeks(o: FriendshipRunOptions, world: FriendshipWorld, match
     const proposals = yield { week, snapshot, rng: new Rng(hash32(o.seed, "matcher", week)) };
     const planInvites = new Map<MemberId, number>(), introInvites = new Map<MemberId, number>(), booked = new Map<MemberId, number>(), bookedSlots = new Set<string>(), answered = new Map<MemberId, number>();
     const canBook = (id: MemberId, slot: number) => (booked.get(id) ?? 0) < bookCap && !bookedSlots.has(`${id}|${slot}`);
+    const heldAt = (ids: readonly MemberId[], at: number) => state.safetyHolds.some(h =>
+      h.from <= at && (h.to === undefined || at < h.to) && ids.includes(h.memberId));
     const reserve = (id: MemberId, slot: number) => {
       booked.set(id, (booked.get(id) ?? 0) + 1);
       bookedSlots.add(`${id}|${slot}`);
@@ -202,6 +204,7 @@ function* friendshipWeeks(o: FriendshipRunOptions, world: FriendshipWorld, match
       flows.push(f);
       if (everyone.some(id => !oracle.byId.has(id))) return;
       if (!age.ruleOk) { f.ageRuleBroken = true; return; }
+      if (heldAt(everyone, state.now)) return;
       if (!pr.options.length || !activityById.has(pr.activity)) return;
       // Initial invites: new plans use the plan allowance, one-to-one partner intros the intro cap.
       // Repeats and crew offers ride on the member's own post-meetup answer; crew sessions are opted in.
@@ -284,10 +287,11 @@ function* friendshipWeeks(o: FriendshipRunOptions, world: FriendshipWorld, match
 
       function bookTable(g: FlowRecord, going: MemberId[], slot: number) {
         const tkey = g.key;
+        const day = slotDay(week, slot), at = slotTime(week, slot, tz);
+        if (heldAt(going, at)) { g.stage = "dropped_policy"; return; }
         g.going = going;
         const reveal = coins.key(`reveal:w${week}:${pr.activity}:${signature(going)}`, tkey);
         // 3. reveal: names exchanged (contact), bots show themselves in the thread
-        const day = slotDay(week, slot), at = slotTime(week, slot, tz);
         g.meetAt = at;
         for (let i = 0; i < going.length; i++) for (let j = i + 1; j < going.length; j++) contacts.push({ a: going[i]!, b: going[j]!, day, key: tkey });
         for (const b of going.filter(id => oracle.p(id).hidden.adversary === "bot"))
@@ -305,6 +309,7 @@ function* friendshipWeeks(o: FriendshipRunOptions, world: FriendshipWorld, match
         g.harms.push(...res.harms);
         record(tkey, "completed", g.attended, at);
         // Feedback the Network receives (private): rating and "see again?" per person.
+        const feedbackAt = at + 20 * HOUR;
         const reportedPositive: MemberId[] = [];
         for (const i of g.attended) {
           const h = oracle.p(i).hidden;
@@ -317,8 +322,8 @@ function* friendshipWeeks(o: FriendshipRunOptions, world: FriendshipWorld, match
             if (j === i) continue;
             const truth = res.seeAgain[i]!.includes(j);
             const said = honest ? truth : !truth;
-            state.feedback.push({ id: `fb:${tkey}:${i}:${j}`, from: i, about: j, opportunityId: tkey, at: at + 20 * 3600_000, sentiment: honest ? sentiment : "neutral", wouldMeetAgain: said });
-            if (said) state.edges.push({ from: i, to: j, type: "would_interact_again", strength: 0.7, explicit: true, createdAt: at });
+            state.feedback.push({ id: `fb:${tkey}:${i}:${j}`, from: i, about: j, opportunityId: tkey, at: feedbackAt, sentiment: honest ? sentiment : "neutral", wouldMeetAgain: said });
+            if (said) state.edges.push({ from: i, to: j, type: "would_interact_again", strength: 0.7, explicit: true, createdAt: feedbackAt });
           }
         }
         state.outcomes.push({ planId: tkey, activityId: pr.activity, ...(pr.venueId ? { venueId: pr.venueId } : {}), city, at, attended: [...g.attended], positive: reportedPositive, recurringWant: [] });

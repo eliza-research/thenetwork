@@ -51,7 +51,7 @@ import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writePath } from "../core/src/runtime/files.ts";
-import { simBlockHash } from "../scripts/ci-hash.ts";
+import { simBlockHash } from "./block-hash.ts";
 import { Block, type Gate } from "./blocks/gate.ts";
 
 type MatchingPhase = "core" | "core-1" | "core-2" | "hard";
@@ -98,7 +98,6 @@ const DISPATCH_WEIGHT: Readonly<Record<string, number>> = {
   ops: 30,
   meetup: 28,
   "five-city": 25,
-  "full-app": 24,
   onboard: 20,
   "age-liar": 15,
   relay: 15,
@@ -106,7 +105,6 @@ const DISPATCH_WEIGHT: Readonly<Record<string, number>> = {
   exchange: 12,
   fallback: 12,
   clef: 10,
-  journeys: 8,
   evals: 5,
 };
 
@@ -155,6 +153,7 @@ const cacheWriteOnly = argv.includes("--cache-write-only");
 const useCache = argv.includes("--cache") || cacheWriteOnly || Boolean(process.env.SIM_CACHE_DIR);
 const cacheDir = values("cache-dir").find(Boolean) ?? (useCache ? (process.env.SIM_CACHE_DIR || join(process.cwd(), ".cache/sim-blocks")) : undefined);
 const PG_BLOCKS = new Set(["pipeline", "pipeline-love", "safety", "ops", "audit", "full-app"]);
+const WALL_CLOCK_BLOCKS = new Set(["full-app", "journeys"]);
 const hasJobsFlag = argv.some(arg => arg === "--jobs" || arg.startsWith("--jobs="));
 let jobs = 1;
 if (hasJobsFlag) {
@@ -214,7 +213,7 @@ function hasSkippedPgGate(block: string, gates: readonly Gate[]): boolean {
 }
 
 function blockCacheFile(task: WorkerTask): { hash: string; file: string } | undefined {
-  if (!cacheDir || opts.quick || opts.llm) return undefined;
+  if (!cacheDir || opts.quick || opts.llm || WALL_CLOCK_BLOCKS.has(task.block)) return undefined;
   const pgTag = PG_BLOCKS.has(task.block) && process.env.REQUIRE_PG === "1" ? "pg1" : "pg0";
   const hash = simBlockHash(task.block);
   const safeId = task.id.replace(/[^a-z0-9_-]/gi, "_");
@@ -348,7 +347,9 @@ if (!shouldParallelize) {
     tasks.push(...group);
   }
 
-  const queue = [...tasks].sort((a, b) => (DISPATCH_WEIGHT[b.id] ?? 10) - (DISPATCH_WEIGHT[a.id] ?? 10));
+  const timed = tasks.filter(task => WALL_CLOCK_BLOCKS.has(task.block));
+  const queue = tasks.filter(task => !WALL_CLOCK_BLOCKS.has(task.block))
+    .sort((a, b) => (DISPATCH_WEIGHT[b.id] ?? 10) - (DISPATCH_WEIGHT[a.id] ?? 10));
   const results = new Map<string, WorkerResult>();
   const scriptPath = fileURLToPath(import.meta.url);
   const tmpDir = mkdtempSync(join(tmpdir(), "thenetwork-sim-"));
@@ -379,20 +380,27 @@ if (!shouldParallelize) {
     }
   };
 
+  const dispatch = async (task: WorkerTask, idx: number) => {
+    const outFile = join(tmpDir, `${idx}-${task.id.replace(/[^a-z0-9_-]/gi, "_")}.json`);
+    const inner = (task.block === "friendship" || task.block === "love") && jobs >= 4 ? 2 : undefined;
+    const res = await runWorkerTask(scriptPath, task, outFile, inner);
+    results.set(task.id, res);
+    flushReadyBlocks();
+  };
+
   try {
     let cursor = 0;
     const workerCount = Math.min(jobs, queue.length);
     await Promise.all(Array.from({ length: workerCount }, async () => {
       while (cursor < queue.length) {
         const idx = cursor++;
-        const task = queue[idx]!;
-        const outFile = join(tmpDir, `${idx}-${task.id.replace(/[^a-z0-9_-]/gi, "_")}.json`);
-        const inner = (task.block === "friendship" || task.block === "love") && jobs >= 4 ? 2 : undefined;
-        const res = await runWorkerTask(scriptPath, task, outFile, inner);
-        results.set(task.id, res);
-        flushReadyBlocks();
+        await dispatch(queue[idx]!, idx);
       }
     }));
+    for (const [index, task] of timed.entries()) {
+      console.log(`[sim] Running ${task.id} alone to measure wall time`);
+      await dispatch(task, queue.length + index);
+    }
     flushReadyBlocks();
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });

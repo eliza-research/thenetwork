@@ -1,6 +1,7 @@
 import { getCity, type City, type Facet, type MemberId } from "@thenetwork/core";
 import type { StandingAvailability } from "../../attention.ts";
 import type { World } from "../../world.ts";
+import { safetyReviewCleared, verificationPassed } from "../safety.ts";
 import { friendOpennessUnanswered, type FriendOpenness, type FriendStatement, type StatedGender } from "../../../../core/src/generated/mutualOpenness.ts";
 import { FRIENDSHIP_CITY, hoodForCity, type Neighborhood } from "./geo.ts";
 
@@ -38,8 +39,7 @@ function friendStatementOf(gender: string | undefined, openGender: string | unde
 export const VERIFY_PASS = "pass";
 export const verifyTag = (r: "passed" | "failed" | "pending" | "pass" | "fail") => (r === "passed" || r === "pass" ? "pass" : r === "failed" || r === "fail" ? "fail" : "pending");
 export function friendshipStaffVerified(tags: readonly string[]): boolean {
-  return tags.find(t => t.startsWith(FT.age)) === `${FT.age}${VERIFY_PASS}`
-    && tags.find(t => t.startsWith(FT.liveness)) === `${FT.liveness}${VERIFY_PASS}`;
+  return verificationPassed(tags, "age") && verificationPassed(tags, "liveness");
 }
 
 export const DEFAULT_TOLERANCE = 40;
@@ -91,7 +91,7 @@ export function friendshipInfo(w: World): Map<MemberId, FriendshipInfo> {
     m.set(id, {
       city, home, often, tolerance: Number.isFinite(tol) && tol > 0 ? tol : DEFAULT_TOLERANCE,
       verified: friendshipStaffVerified(ts),
-      safetyCue: ts.some(t => t.startsWith(FT.safety)) && !ts.includes(FT.reviewCleared),
+      safetyCue: ts.some(t => t.startsWith(FT.safety)) && !safetyReviewCleared(fs, w.now),
       groupPref: val("groupPref"), energy: val("energy"), lifeStage: matchVal("lifeStage"),
       friend: friendStatementOf(val("gender"), val("openGender")),
       standing: fs.flatMap(f => standingFromTags(f.tags, f.observedAt ?? f.validFrom ?? mi.m.joinedAt)),

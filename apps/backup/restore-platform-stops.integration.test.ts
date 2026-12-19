@@ -11,7 +11,8 @@ import { suppressExternalProspect, upsertExternalProspect } from "../../packages
 import { PgPeopleStore } from "../../packages/platform/src/pg-store.ts";
 import { seedCity } from "../../packages/network/db/city-seed.ts";
 import { keyedHash } from "../../packages/platform/src/phone.ts";
-import { createLegacyContacts, dropDb, migratedDb, pgAvailable } from "../../packages/platform/test/pg.ts";
+import { createLegacyContacts } from "../../packages/platform/test/legacy-contacts.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../packages/db/test/pg.ts";
 import { backup } from "./backup.ts";
 import { replayPrivacy } from "./privacy-replay.ts";
 import { restore } from "./restore.ts";
