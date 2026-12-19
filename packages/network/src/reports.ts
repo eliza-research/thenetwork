@@ -39,7 +39,13 @@ const AGE_REPORT = new RegExp(
   "gi",
 );
 const BARE_MINOR_REPORT = new RegExp("^(?:report[ \\t]+[^:;,]+[:;,][ \\t]*)?(?:" + YOUTH_MARKER + ")[.!]*$", "i");
-const AGE_REPORT_CONDITION = /\b(?:if|unless|suppose|whether|imagine|hypothetically|se|caso|supondo|talvez|hipoteticamente)\b/i;
+// Portuguese "se"/"caso" count as conditions only in a conditional
+// construction: clause-initial, before a subject, or after "sei" (an
+// indirect question). Bare "se" is usually the reflexive pronoun ("ele se
+// levantou e esta me seguindo") and bare "caso" a noun ("nesse caso, estou
+// em perigo"); neither suppresses a danger cue that follows.
+const PT_CONDITION = "(?:^|[,;]\\s*)(?:se|caso)\\s+\\S|\\bse\\s+(?:ele|ela|eu|você|voce|nós|nos|eles|elas|a\\s+gente)\\b|\\bsei\\s+se\\b|(?<!\\b(?:nesse|neste|esse|este|um|o|no|do)\\s)caso\\s+(?:ele|ela|eu|você|voce|nós|nos|eles|elas)\\b";
+const AGE_REPORT_CONDITION = new RegExp(`\\b(?:if|unless|suppose|whether|imagine|hypothetically|supondo|talvez|hipoteticamente)\\b|${PT_CONDITION}`, "i");
 
 /** Current or newly discovered counterpart age evidence. Age reports do not write a person's stated age. */
 export function otherAgeStated(body: string): number | undefined {
@@ -120,7 +126,10 @@ const PORTUGUESE_LOCKED_IN_PATTERNS: RegExp[] = [
   /\b(?:me\s+trancou|me\s+deixou\s+(?:presa|preso)|me\s+prendeu)\s+(?:aqui|dentro|em\s+casa|ontem|(?:no|na)\s+(?:banheiro|carro|quarto|sala|bar|elevador|beco|porão|porao))\b/i,
   /\b(?:estou|tô)\s+trancad[oa]\s+(?:aqui|dentro|em\s+casa|(?:no|na)\s+(?:banheiro|carro|quarto|sala|bar|elevador|beco|porão|porao))\b/i,
 ];
-const PORTUGUESE_EXPLICIT_PAST = /\b(?:ontem|noite passada|semana passada|mês passado|mes passado|ano passado|mais cedo|há\s+(?:\d+|uma?|duas|dois|três|tres|poucas?)\s+(?:minutos?|horas?|dias?))\b/i;
+// A duration ("estou trancada no banheiro ha 2 horas", "ele me trancou aqui
+// ha 30 minutos") says how long the reporter has been locked in now, not
+// that it is over, so it is not a past qualifier here.
+const PORTUGUESE_EXPLICIT_PAST = /\b(?:ontem|noite passada|semana passada|mês passado|mes passado|ano passado|mais cedo)\b/i;
 
 /**
  * Every Portuguese present-tense immediate-danger cue in one table: in danger or not
@@ -183,7 +192,7 @@ const CURRENT_DANGER_PATTERNS: RegExp[] = [
 ];
 const COUNTERPART_SUBJECT = /^(?:he|she|they|my date|the person i met|ele|ela|meu date|minha date|essa pessoa|esse cara|essa garota)\b/i;
 
-const LEADING_CONDITION = /\b(?:if|when|whenever|sometimes|unless|suppose|whether|imagine|hypothetically|se|quando|caso|talvez|supondo|hipoteticamente)\b/i;
+const LEADING_CONDITION = new RegExp(`\\b(?:if|when|whenever|sometimes|unless|suppose|whether|imagine|hypothetically|quando|talvez|supondo|hipoteticamente)\\b|${PT_CONDITION}`, "i");
 const FIRST_PERSON_UNSAFE_FEELING = /^\s*(?:help[,!\s]+)?(?:(?:i(?:'m| am)|we(?:'re| are))\s+(?:(?:feeling\s+)?(?:unsafe|not\s+safe)|not\s+feeling\s+safe)|(?:i|we)\s+(?:feel\s+(?:unsafe|not\s+safe)|(?:don'?t|do\s+not)\s+feel\s+safe)|(?:feel|feeling)\s+(?:unsafe|not\s+safe)|(?:don'?t|do\s+not)\s+feel\s+safe|not\s+feeling\s+safe)(?:\s+(?:here|now|right\s+now))?\s*$/i;
 
 interface DangerClause { text: string; question: boolean; earlier: string; colonBefore: boolean }
