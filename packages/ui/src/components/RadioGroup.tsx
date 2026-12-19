@@ -25,10 +25,12 @@ export function RadioGroup({ invalid = false, className, ...props }: RadioGroupP
 }
 
 /** One option of a `RadioGroup`, with its name as a label. */
-export function RadioGroupItem({ className, children, ...props }: RadioGroupItemProps) {
+export function RadioGroupItem({ className, children, value, ...props }: RadioGroupItemProps) {
+  const name = typeof children === "string" && !children.trim() ? value : children;
   return (
     <Label className="font-normal">
       <RadioGroupPrimitive.Item
+        value={value}
         className={cn(
           focusRing,
           "inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-input bg-background group-aria-invalid:border-destructive disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-primary",
@@ -38,7 +40,7 @@ export function RadioGroupItem({ className, children, ...props }: RadioGroupItem
       >
         <RadioGroupPrimitive.Indicator className="size-2 rounded-full bg-primary" />
       </RadioGroupPrimitive.Item>
-      {children}
+      {name}
     </Label>
   );
 }
