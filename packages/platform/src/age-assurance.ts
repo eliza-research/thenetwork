@@ -205,6 +205,14 @@ export interface AgeAssuranceAdapter {
 
 const DEFAULT_TOKEN_TTL_MS = 15 * 60_000;
 
+const AGE_ASSURANCE_METHODS = new Set<AgeAssuranceMethod>([
+  "on_device_facial_estimation",
+  "carrier_telco_age",
+  "school_domain_guardian",
+  "yoti_kid_zero_storage",
+]);
+const VERIFIED_AGE_BANDS = new Set<VerifiedAgeBand>(["under_13", "minor_13_17", "adult_18_plus"]);
+
 export class MemoryAgeAssuranceAdapter implements AgeAssuranceAdapter {
   readonly provider: string;
   private readonly clock: Clock;
@@ -223,6 +231,18 @@ export class MemoryAgeAssuranceAdapter implements AgeAssuranceAdapter {
 
   async requestAttestation(req: AgeAssuranceRequest): Promise<SignedAgeAssuranceToken> {
     assertZeroBiometricRetention(req);
+    // Runtime callers (JSON) can name a subject, method or band the types do not
+    // admit; signing one would mint a token whose band verifyToken reads as
+    // joinable (anything but under_13). Refuse instead of signing it.
+    if (typeof req.subjectId !== "string" || !req.subjectId.trim()) {
+      throw new Error("Age assurance subjectId is required.");
+    }
+    if (!AGE_ASSURANCE_METHODS.has(req.method)) {
+      throw new Error(`Unsupported age assurance method ${String(req.method)}.`);
+    }
+    if (req.claimedAgeBand !== undefined && !VERIFIED_AGE_BANDS.has(req.claimedAgeBand)) {
+      throw new Error(`Unsupported claimed age band ${String(req.claimedAgeBand)}.`);
+    }
     const nowMs = this.clock.now();
     const ageBand =
       (req.claimedBirthDate ? ageBandFromBirthDate(req.claimedBirthDate, nowMs) : null) ??
