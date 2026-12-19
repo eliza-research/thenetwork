@@ -74,13 +74,13 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
 
   if (
     lower === "packages/core/src/policy.ts" ||
-    lower.endsWith("/policy.ts") ||
+    /\/policy\.(?:ts|tsx|mts|cts|mjs|cjs)$/.test(lower) ||
     lower === "agents.md" ||
     lower === "claude.md" ||
     lower === "spec/memberage.md" ||
     lower === "spec/friendintroage.md" ||
     lower === "spec/matchlane.md" ||
-    /(?:^|\/)[^/]*(?:memberage|friendintroage|age-authority|teen|minor|age)[^/]*\.(?:ts|tsx|md|dfy|sql|json)$/i.test(lower)
+    /(?:^|\/)[^/]*(?:memberage|friendintroage|age-authority|teen|minor|age)[^/]*\.(?:ts|tsx|mts|cts|mjs|cjs|md|dfy|sql|json)$/i.test(lower)
   ) {
     return { normalized, pathClass: "AgePolicy" };
   }
@@ -91,13 +91,13 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
     lower === "packages/mcp/src/tools.ts" ||
     lower === "spec/automatedreview.md" ||
     lower === "spec/carrierconsent.md" ||
-    /(?:^|\/)[^/]*(?:consent|automatedreview|leak|guard|keyring)[^/]*\.(?:ts|tsx|md|dfy|sql)$/i.test(lower)
+    /(?:^|\/)[^/]*(?:consent|automatedreview|leak|guard|keyring)[^/]*\.(?:ts|tsx|mts|cts|mjs|cjs|md|dfy|sql|json)$/i.test(lower)
   ) {
     return { normalized, pathClass: "ConsentOrLeak" };
   }
 
   if (
-    /(?:^|\/)[^/]*(?:billing|stripe|payout|fundraising)[^/]*\.(?:ts|tsx|md|dfy|sql)$/i.test(
+    /(?:^|\/)[^/]*(?:billing|stripe|payout|fundraising)[^/]*\.(?:ts|tsx|mts|cts|mjs|cjs|md|dfy|sql|json)$/i.test(
       lower,
     )
   ) {
