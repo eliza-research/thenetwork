@@ -1762,6 +1762,10 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(parseCompensationCents("$5,000 every two weeks")).toBe(Math.round((5_000 * 100 * 26) / 12));
     expect(parseCompensationCents("$2k - $3k bi-weekly")).toBe(Math.round((2_500 * 100 * 26) / 12));
     expect(parseCompensationCents("$6,000 monthly")).toBe(600_000);
+    expect(parseCompensationCents("$12,000 per quarter")).toBe(400_000);
+    expect(parseCompensationCents("$12,000 quarterly")).toBe(400_000);
+    expect(parseCompensationCents("$9k - $12k per quarter")).toBe(350_000);
+    expect(parseCompensationCents("$30,000 quarterly")).toBe(1_000_000);
     expect(parseCompensationCents("$5,000 year-end bonus")).toBe(500_000);
     expect(parseCompensationCents("$500 week one bonus")).toBe(50_000);
     expect(parseCompensationCents("$2,500 a week")).toBe(1_083_333);
