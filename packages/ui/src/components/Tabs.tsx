@@ -18,7 +18,9 @@ export function TabsList({ className, ...props }: TabsListProps) {
 }
 
 /** Shows the `TabsContent` of the same `value`. */
-export function TabsTrigger({ className, ...props }: TabsTriggerProps) {
+export function TabsTrigger({ className, children, ...props }: TabsTriggerProps) {
+  const blank = (value: unknown) => value == null || value === false || (typeof value === "string" && !value.trim());
+  if (blank(children) && blank(props["aria-label"]) && blank(props["aria-labelledby"]) && blank(props.title)) return null;
   return (
     <TabsPrimitive.Trigger
       className={cn(
@@ -27,7 +29,9 @@ export function TabsTrigger({ className, ...props }: TabsTriggerProps) {
         className,
       )}
       {...props}
-    />
+    >
+      {children}
+    </TabsPrimitive.Trigger>
   );
 }
 
