@@ -182,15 +182,17 @@ const VALID_DIMENSIONS = new Set<SliceDimension>([
 ]);
 
 export function normalizeSliceGranularity(raw: unknown): SliceGranularity {
-  if (raw === "1h" || raw === "hour") return "hour";
-  if (raw === "1w" || raw === "week") return "week";
-  if (raw === "total") return "total";
+  const value = typeof raw === "string" ? raw.trim().toLowerCase() : raw;
+  if (value === "1h" || value === "hour") return "hour";
+  if (value === "1w" || value === "week") return "week";
+  if (value === "total") return "total";
   return "day";
 }
 
 export function normalizeTimeSeriesGranularity(raw: unknown): "hour" | "day" | "week" {
-  if (raw === "1h" || raw === "hour") return "hour";
-  if (raw === "1w" || raw === "week") return "week";
+  const value = typeof raw === "string" ? raw.trim().toLowerCase() : raw;
+  if (value === "1h" || value === "hour") return "hour";
+  if (value === "1w" || value === "week") return "week";
   return "day";
 }
 
@@ -226,7 +228,7 @@ export function parseAnalyticsFilter(url: URL, appId: AppId): AnalyticsFilter {
 }
 
 export function normalizeSliceQuery(raw: Record<string, unknown>, appId: AppId): { ok: true; query: SliceQuery } | { ok: false; error: string } {
-  const metricRaw = typeof raw.metric === "string" ? raw.metric : "verified_signups";
+  const metricRaw = typeof raw.metric === "string" ? raw.metric.trim().toLowerCase() : "verified_signups";
   if (!VALID_METRICS.has(metricRaw as SliceMetric)) {
     return { ok: false, error: `unsupported metric "${metricRaw}"` };
   }
