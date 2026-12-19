@@ -234,7 +234,7 @@ export class ServiceClient {
     const { status, json } = res;
     if (status === 200 && json.ok && Array.isArray(json.photos)) {
       return { ok: true, photos: (json.photos as Record<string, unknown>[]).filter(p => typeof p.id === "string" && typeof p.url === "string" && /^https:\/\//.test(p.url as string))
-        .map(p => ({ id: p.id as string, url: p.url as string, ...(Number.isFinite(Number(p.expiresAt)) ? { expiresAt: Number(p.expiresAt) } : {}) })) };
+        .map(p => ({ id: p.id as string, url: p.url as string, ...(Number.isSafeInteger(p.expiresAt) && (p.expiresAt as number) > 0 ? { expiresAt: p.expiresAt as number } : {}) })) };
     }
     if (status === 404 && !json.reason) return { ok: false, code: "service_missing", error: "the Network service has no photo route yet" };
     return { ok: false, code: String(json.reason ?? "service_error"), error: String(json.error ?? `the Network service answered ${status}`) };
