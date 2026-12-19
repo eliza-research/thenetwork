@@ -325,6 +325,34 @@ describe("LLM understand prompt & schema + NL Career search + Exchange publish",
       expect(cmd.terms.skills.map(s => s.id)).toEqual(expect.arrayContaining(["python", "sql"]));
     }
   });
+
+  test("natural Peon search does not read an area name inside a longer word", () => {
+    for (const phrase of [
+      "I'm looking for a senior software engineer job in Queensland",
+      "I'm looking for a senior software engineer job, keep me in the loophole",
+    ]) {
+      expect(careerSearchCommand(phrase), phrase).toMatchObject({
+        kind: "draft",
+        terms: { role: "software_engineer", modes: ["remote"], areas: [] },
+      });
+    }
+    expect(careerGigSearchCommand("I need a paid gig in Queensland")).toMatchObject({
+      kind: "draft",
+      terms: { modes: ["remote"], areas: [] },
+    });
+    expect(careerSearchCommand("I'm looking for a hybrid senior software engineer job in Queens")).toMatchObject({
+      kind: "draft",
+      terms: { modes: ["hybrid"], areas: ["queens"] },
+    });
+    expect(careerSearchCommand("I'm looking for a hybrid senior software engineer job in the Loop")).toMatchObject({
+      kind: "draft",
+      terms: { modes: ["hybrid"], areas: ["the_loop"] },
+    });
+    expect(careerGigSearchCommand("I need a paid gig in Queens")).toMatchObject({
+      kind: "draft",
+      terms: { areas: ["queens"] },
+    });
+  });
 });
 
 describe("Production viral invitesWork, growth-reply vouch handoff, and adult-only +1 Bring a Friend", () => {
