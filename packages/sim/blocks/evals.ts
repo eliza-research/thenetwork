@@ -45,8 +45,9 @@ export async function evalsBlock(b: Block): Promise<void> {
         .map(age => "watch my " + age + " Saturday"),
       "pick my kid up", "who can pick my two kids up", "drop my kid off",
       "dropping the kids off", "drop my 5 y.o. off", "pick up my kid",
+      "watch my 6 year old. Business trip Saturday", "watch my 6 year old. Career fair Saturday", "watch my 6yo. Startup event Saturday",
     ];
-    const benign = ["parents with young kids", "watch my kidney stone symptoms", "watch my 6 y.o. startup",
+    const benign = ["parents with young kids", "watch my kidney stone symptoms", "watch my 6 y.o. startup", "watch my 6 y.o. business", "mentor my 3 year old career",
       "pick a book for my child up", "pick the parcel up", "pick me up at the airport", "dog sitter available"];
     expect(risky.filter(body => riskTerms(cfg, body).length === 0)).toEqual([]);
     expect(benign.filter(body => riskTerms(cfg, body).length > 0)).toEqual([]);
