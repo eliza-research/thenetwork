@@ -248,7 +248,7 @@ const FREE_RE = /(?:\b(?:(?<!-)free\b(?!\s+(?:delivery|parking|wi-?fi|breakfast|
 const FREE_PERK_RE = /\b(?<!-)free\s+(?:delivery|parking|wi-?fi|breakfast|shipping)\b/i;
 const SPLIT_COST_RE = /\b(?:split(?:ting)?\s+(?:the\s+)?(?:cost|court|studio|space|block|tab|rental)|group\s+buy)\b/i;
 const PRICE_AMOUNT = String.raw`\d+(?:,\d{3})*(?:\.\d{1,2})?|\.\d{1,2}`;
-const PRICE_RE = new RegExp(String.raw`\$\s*(${PRICE_AMOUNT})(k)?(?![.,]\d)\b|(?<![\w$.,+-])(${PRICE_AMOUNT})\s+dollars?\b`, "i");
+const PRICE_RE = new RegExp(String.raw`\$\s*(${PRICE_AMOUNT})(k)?(?![.,]\d)\b|(?<![\w$.,+-])(${PRICE_AMOUNT})\s+dollars?\b|(?<![\w$.,+-])(\d+(?:,\d{3})*)\s+cents?\b`, "i");
 const MAX_EXCHANGE_PRICE_CENTS = 2_147_483_647;
 const SHARED_GENDER_PREF_RE = /\b(?:(?:female|women|woman)\s+(?:roommate|housemate|only)|(?:male|men|man)\s+(?:roommate|housemate|only)|same[- ]gender\s+(?:roommate|housemate))\b/i;
 const VERB_DAY = "(?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tonight|tomorrow";
@@ -264,6 +264,7 @@ function isFreeListing(text: string, priceCents: number | null): boolean {
 function parsePriceCents(text: string): number | null {
   const match = PRICE_RE.exec(text);
   if (!match) return null;
+  if (match[4] !== undefined) return Number(match[4].replaceAll(",", ""));
   const raw = Number((match[1] ?? match[3]!).replaceAll(",", ""));
   if (!Number.isFinite(raw) || raw < 0) return null;
   return Math.round(raw * (match[2] ? 100_000 : 100));
