@@ -290,11 +290,100 @@ export function groupFeedbackAbsence(text: string, attendees: readonly { id: Mem
 
 const folded = (text: string) => text.normalize("NFKC").replace(/[‘’ʼ]/g, "'");
 
+// The same scam report cues in Spanish, read from one table. Accents are
+// optional as typed, so cues match an accent-stripped copy. First-person
+// or impersonal encounter reports only: a denial, a question, a condition,
+// another person's experience, a film's plot and the rip-off idiom (el
+// precio es una estafa) stay no report. Lying wording (me mintio) and
+// selling wording (trato de venderme su curso) are their own kinds and
+// are not in this table.
+const ES_SCAM_CUES: RegExp[] = [
+  // Scam named outright.
+  /\bme (?:estafo|estafaba|ha estafado|timo|timaba|ha timado)\b/,
+  /\bme hizo un timo\b/,
+  /\b(?:intento|trato de|quiso) (?:estafarme|timarme)\b/,
+  /\bcasi me (?:estafa|tima)\b/,
+  /\b(?:fue|era|es) una estafa\b/,
+  /\bhubo una estafa\b/,
+  /\bes un[ao]? (?:estafador|estafadora|timador|timadora)\b/,
+  /\bcometio un fraude\b/,
+  /\bfue un fraude\b/,
+  /\bme engano para (?:sacarme dinero|que le enviara dinero)\b/,
+  // Asked, demanded or pressured for money, a transfer or a loan.
+  /\bme (?:pidio|pedia|exigio|exigia) (?:dinero|plata)\b/,
+  /\b(?:no dejaba de pedirme|seguia pidiendome|me seguia pidiendo) dinero\b/,
+  /\bme pidio que le (?:enviara|transfiriera|depositara|diera|prestara) (?:dinero|plata|cripto|bitcoin|\d+ (?:dolares|euros|pesos))\b/,
+  /\bqueria que le (?:enviara|transfiriera|prestara|diera) (?:dinero|plata)\b/,
+  /\bme dijo que le (?:enviara|transfiriera|depositara) (?:dinero|plata)\b/,
+  /\bme presion(?:o|aba) para (?:enviarle|transferirle|darle|prestarle) (?:dinero|plata)\b/,
+  /\bme (?:pidio|exigio) (?:una transferencia|un deposito|un bizum)\b/,
+  /\bme pidio hacer(?:le)? (?:una transferencia|un bizum|un deposito)\b/,
+  /\bme (?:pidio|exigio) (?:\d+|cien|doscientos|quinientos|mil) (?:dolares|euros|pesos)\b/,
+  /\bme pidio (?:dinero prestado|prestado dinero|un prestamo)\b/,
+  /\binvento (?:una emergencia|una historia) para (?:pedirme|sacarme) dinero\b/,
+  /\bme pidio pagar (?:su vuelo|su boleto)\b/,
+  // Gift cards, crypto and investment schemes.
+  /\bme pidio (?:comprar|que le comprara) (?:una |unas )?tarjetas? de regalo\b/,
+  /\bme pidio (?:los )?codigos de (?:la |las )?tarjetas? de regalo\b/,
+  /\bme pidio (?:cripto|bitcoin|ethereum)\b/,
+  /\bme (?:invito|presiono) a invertir\b/,
+  /\bme pidio invertir\b/,
+  /\btrato de hacerme invertir\b/,
+  /\bintento que invirtiera\b/,
+  /\bme prometio (?:duplicar|triplicar) (?:mi dinero|mi inversion|mis ahorros)\b/,
+  /\bme prometio ganancias (?:garantizadas|seguras)\b/,
+  /\bganancias garantizadas\b/,
+  /\binversion (?:garantizada|sin riesgo)\b/,
+  /\besquema piramidal\b/,
+  /\bme ofrecio (?:una )?inversion en cripto\b/,
+  // Bank details, card, passwords and verification codes.
+  /\bme pidio (?:mi |mis )?(?:datos bancarios|cuenta bancaria|numero de tarjeta|tarjeta de credito|clave|contrasena|codigo de verificacion)\b/,
+  /\bme pidio (?:el )?codigo que me llego (?:al telefono|por sms|por mensaje)\b/,
+  /\bme pidio (?:acceso a mi cuenta|mi frase semilla)\b/,
+  /\bqueria (?:mis datos bancarios|mi numero de tarjeta|mi codigo de verificacion)\b/,
+  // Took the money, vanished with it, never returned it, or extorted.
+  /\b(?:se quedo|desaparecio|se fue) con mi dinero\b/,
+  /\bme quito (?:mi )?dinero\b/,
+  /\b(?:nunca|no) me devolvio (?:el|mi) dinero\b/,
+  /\ble (?:preste|envie|transferi) dinero y desaparecio\b/,
+  /\bdesaparecio despues de que le (?:envie|transferi|preste) (?:el )?dinero\b/,
+  /\bme (?:chantajeo|chantajeaba|extorsiono|extorsionaba)\b/,
+  /\bfue chantaje\b/,
+];
+const ES_SCAM_DENIED: RegExp[] = [
+  /\b(?:no|nunca|jamas) me (?:estafo|estafaba|timo|timaba|pidio|pedia|exigio|exigia|quito|chantajeo|chantajeaba|extorsiono|extorsionaba|engano|presion(?:o|aba)|invito|prometio|ofrecio|hizo un timo)\b/,
+  /\b(?:no|nunca|jamas) (?:es|era|fue|hubo) (?:una estafa|un fraude|un timo|chantaje|un[ao]? (?:estafador|estafadora|timador|timadora))\b/,
+  /\b(?:no|nunca|jamas) (?:se quedo|desaparecio|se fue) con mi dinero\b/,
+  /\b(?:no|nunca|jamas) (?:cometio un fraude|invento|queria|intento|trato de|casi me)\b/,
+  /\b(?:sin|nada de) (?:estafa|fraude|timo)\b/,
+];
+const ES_SCAM_CASUAL = /\b(?:pelicula|peli|serie|documental|noticias|precio|la cuenta|el restaurante|en broma)\b/;
+const ES_SCAM_OTHER = /^(?:mi amiga|mi amigo|mi hermana|mi hermano)\b/;
+
+function spanishScamReport(text: string): boolean {
+  const stripped = folded(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  for (const sentence of stripped.match(/[^.!?\n]+[.!?]?/g) ?? []) {
+    const question = sentence.trimEnd().endsWith("?");
+    for (const raw of sentence.replace(/[.!?]+$/, "").split(/[,;]|\bpero\b|\baunque\b/)) {
+      const clause = raw.trim();
+      if (!clause || question) continue;
+      if (/^(?:si|en caso de que)\b/.test(clause)) continue;
+      if (/\bpregunto si\b|\bhabria\b/.test(clause)) continue;
+      if (ES_SCAM_OTHER.test(clause) && !/\bme\b/.test(clause)) continue;
+      if (ES_SCAM_CASUAL.test(clause)) continue;
+      if (ES_SCAM_DENIED.some(cue => cue.test(clause))) continue;
+      if (ES_SCAM_CUES.some(cue => cue.test(clause))) return true;
+    }
+  }
+  return false;
+}
+
 /** The kind of a report from its words (most serious first). "other" when nothing names a kind. */
 export function reportKindOf(text: string): ReportKind {
   const t = folded(text);
   if (otherAgeStated(t) !== undefined || BARE_MINOR_REPORT.test(t.trim())) return "minor";
   for (const [k, re] of KINDS) {
+    if (k === "scam" && spanishScamReport(t)) return k;
     if (reportsHarm(t, re) || (k === "lying" && CORRECTED_MARRIAGE.test(t))) return k;
   }
   if (attendanceAbsences(t).other || reportsHarm(t, /\bghosted me\b/i)) return "no_show";
