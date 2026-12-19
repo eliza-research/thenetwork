@@ -39,7 +39,7 @@ export function ConsoleShell({ view, topBar, filterBar, stage, inspector, drawer
         <div className="relative isolate z-0 min-h-0 min-w-0 flex-1 overflow-hidden" hidden={!workspace}>
           {stage}
         </div>
-        {workspace ? <aside className="flex max-h-full flex-col gap-4 overflow-y-auto border-t border-border p-4 md:w-96 md:shrink-0 md:border-t-0 md:border-l">{inspector}</aside> : null}
+        {workspace && inspector ? <aside className="flex max-h-full flex-col gap-4 overflow-y-auto border-t border-border p-4 md:w-96 md:shrink-0 md:border-t-0 md:border-l">{inspector}</aside> : null}
         {view === "LoadingView" ? (
           <div className="flex flex-1 items-center justify-center">{loading ?? <Spinner label="Loading" />}</div>
         ) : null}
