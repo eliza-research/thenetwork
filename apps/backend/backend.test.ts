@@ -416,6 +416,11 @@ describe("logs", () => {
     expect(captured.msg).toContain("[circular]");
     expect(captured.msg).toContain("99");
     expect(captured.msg).not.toMatch(/555|nested-secret/);
+
+    expect(() => log.info("bad date", { at: new Date(NaN), nested: { when: new Date("nope") } })).not.toThrow();
+    const badDate = JSON.parse(lines[2]!);
+    expect(badDate.at).toBe("[invalid date]");
+    expect(badDate.nested.when).toBe("[invalid date]");
   });
 });
 
