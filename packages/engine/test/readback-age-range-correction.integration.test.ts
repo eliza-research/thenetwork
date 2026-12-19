@@ -57,6 +57,7 @@ describe("love onboarding Portuguese own ages", () => {
     expect(extractLoveProfile(["tenho noventa e nove anos"]).age?.value).toBe(99);
     expect(extractLoveProfile(["tenho dezessete anos"]).age?.value).toBe(17);
     expect(extractLoveProfile(["tenho dezassete anos"]).age?.value).toBe(17);
+    expect(extractLoveProfile(["tenho 25 anos de idade"]).age?.value).toBe(25);
   });
 
   it("reads a spelled one-nine tenho age like its digit twin", () => {
@@ -68,6 +69,9 @@ describe("love onboarding Portuguese own ages", () => {
   });
 
   it("keeps Portuguese duration idioms and third-party ages unread", () => {
+    expect(extractLoveProfile(["tenho 5 anos de experiência"]).age?.value).toBeUndefined();
+    expect(extractLoveProfile(["tenho 25 anos de casado"]).age?.value).toBeUndefined();
+    expect(extractLoveProfile(["tenho vinte e cinco anos de experiência"]).age?.value).toBeUndefined();
     expect(extractLoveProfile(["tenho dois anos de experiência"]).age?.value).toBeUndefined();
     expect(extractLoveProfile(["tenho cinco anos de casado"]).age?.value).toBeUndefined();
     expect(extractLoveProfile(["tenho nove gatos"]).age?.value).toBeUndefined();

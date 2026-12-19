@@ -204,8 +204,9 @@ const AGE_RULES: { rx: RegExp; age: (m: RegExpExecArray) => number; strict: bool
   // Spanish self-age ("tengo 11 años", "tengo 68 años", "cumplo 18 en mayo").
   { rx: new RegExp(`\\btengo\\s+(\\d{1,2}|${SPANISH_NUM_WORD_RX})\\s*a[nñ]os?(?![a-z])`), age: m => spanishAgeNum(m[1] ?? ""), strict: true },
   { rx: new RegExp(`\\bcumplo\\s+(\\d{1,2}|${SPANISH_NUM_WORD_RX})\\b(?:\\s*a[nñ]os?)?(?:\\s+(?:en\\s+${SPANISH_MONTH_RX}|pronto|ma[nñ]ana|la\\s+pr[oó]xima|el\\s+pr[oó]ximo))?`), age: m => precedingBirthdayAge(spanishAgeNum(m[1] ?? "")), strict: false },
-  // Portuguese self-age ("tenho 25 anos", "tenho vinte e cinco anos", "faço 18 em maio").
-  { rx: new RegExp(`\\btenho\\s+(\\d{1,2}|${PORTUGUESE_COMPOUND_RX}|${PORTUGUESE_NUM_WORD_RX})\\s*anos?(?![a-z])`), age: m => portugueseAgeNum(m[1] ?? ""), strict: true },
+  // Portuguese self-age ("tenho 25 anos", "tenho vinte e cinco anos", "faço 18 em maio"). Duration tails
+  // ("tenho 5 anos de experiência", "tenho 25 anos de casado") stay unread like the spelled one-nine rule below.
+  { rx: new RegExp(`\\btenho\\s+(\\d{1,2}|${PORTUGUESE_COMPOUND_RX}|${PORTUGUESE_NUM_WORD_RX})\\s*anos?(?:\\s+de\\s+idade)?(?!\\s+(?:de|trabalhando|estudando|morando|vivendo|programando|praticando|casad[oa]s?)\\b)(?![a-z])`), age: m => portugueseAgeNum(m[1] ?? ""), strict: true },
   // Spelled one-nine tenho ages read only at clause end: "tenho dois anos de experiência" is a duration, not an age.
   { rx: new RegExp(`\\btenho\\s+(${PORTUGUESE_UNIT_RX})\\s*anos?(?:\\s+de\\s+idade)?(?=\\s*(?:$|,))`), age: m => portugueseAgeNum(m[1] ?? ""), strict: true },
   { rx: new RegExp(`\\bfa[çc]o\\s+(\\d{1,2}|${PORTUGUESE_COMPOUND_RX}|${PORTUGUESE_NUM_WORD_RX})\\b(?:\\s*anos?(?:\\s+de\\s+idade)?)?(?=\\s*(?:$|,|em\\s+${PORTUGUESE_MONTH_RX}\\b|em\\s+breve\\b|amanh[ãa](?![a-z])|no\\s+pr[óo]ximo\\b|na\\s+pr[óo]xima\\b))`), age: m => precedingBirthdayAge(portugueseAgeNum(m[1] ?? "")), strict: false },
