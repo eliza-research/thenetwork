@@ -32,7 +32,11 @@ export function photoViewTokenWellFormed(token: string): boolean {
   return photoTokenWellFormed(token);
 }
 
-const firstNameOf = (value: unknown): string => (typeof value === "string" && value.trim() !== "" && value.length <= 60 ? value.trim() : "");
+// A first name is one line of plain text: control, format (bidi override), surrogate and
+// line-separator characters in it can spoof the page around the name, so they void the name.
+const unsafeNameChars = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u;
+const firstNameOf = (value: unknown): string =>
+  (typeof value === "string" && value.trim() !== "" && value.length <= 60 && !unsafeNameChars.test(value) ? value.trim() : "");
 
 const openKindOf = (answer: StepAnswer): ViewOpenKind => {
   if (!answer.reached) return "OpenUnreachable";
