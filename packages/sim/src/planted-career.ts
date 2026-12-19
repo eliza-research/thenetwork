@@ -14,7 +14,7 @@ export function plantedCareerHire(member: PlantedMember, intent: Intent, area: s
   const family = FAMILIES[hash32(`planted-${publicAppId("career")}-family`, member.market, cohort) % FAMILIES.length]!;
   const marketAreas = AREAS[member.market];
   const site = marketAreas[hash32(`planted-${publicAppId("career")}-site`, area) % marketAreas.length]!;
-  const seniority = 1 + Math.floor(lane.observed / 20.2);
+  const seniority = Number.isFinite(lane.observed) ? Math.max(1, Math.min(5, 1 + Math.floor(lane.observed / 20.2))) : 1;
   const median = payMid(family.id, seniority, member.market);
   const provenance = lane.reviewed > 0 ? "connected_source" : "said";
   const skillsOf = (items: readonly PlantedSkill[]) => {
