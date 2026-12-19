@@ -31,9 +31,10 @@ export type ConsentViewProps = Omit<AuthShellProps, "title" | "chrome" | "childr
  * @model spec/authorizationPages.md
  */
 export function ConsentView({ view = "ConsentView", rid, clientName, redirectHost, scopes, canSignup = false, signupSaved = false, signupApproval, ...props }: ConsentViewProps) {
-  const parts = consentParts(view, clientName !== null);
+  const namedClient = clientName?.trim() ? clientName : null;
+  const parts = consentParts(view, namedClient !== null);
   const offers = offersFor(view);
-  const client = parts.client === "ProvidedName" && clientName !== null ? clientName : "An unnamed assistant";
+  const client = parts.client === "ProvidedName" && namedClient !== null ? namedClient : "An unnamed assistant";
   const primary = consentPrimaryAction(view, canSignup);
   const approvePrimary = primary === "PrimaryAllow" || primary === "PrimaryTryAgain";
   return (
