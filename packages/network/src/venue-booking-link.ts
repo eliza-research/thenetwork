@@ -70,7 +70,7 @@ export function venueBookingLink(
   city?: CityId,
 ): string | undefined {
   if (typeof bookingOrVenueName === "string") {
-    const norm = (value: string) => value.trim().toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, " ").replace(/[.!]+$/, "");
+    const norm = (value: string) => value.trim().toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, " ").replace(/[.,;:!?]+$/, "");
     const query = norm(bookingOrVenueName);
     if (!query) return undefined;
     const matches = (venue: { name: string; id: string }) => norm(venue.name) === query || norm(venue.id) === query;
