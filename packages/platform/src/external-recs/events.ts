@@ -47,8 +47,19 @@ function isCancelledOrPostponedJsonLdEvent(obj: Record<string, unknown>): boolea
   );
 }
 
+/** Key-order-insensitive identity of one JSON-LD node, for exact-duplicate detection. */
+function jsonLdNodeKey(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(jsonLdNodeKey).join(",")}]`;
+  if (value && typeof value === "object") {
+    const obj = value as Record<string, unknown>;
+    return `{${Object.keys(obj).sort().map(k => `${JSON.stringify(k)}:${jsonLdNodeKey(obj[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
 export function extractJsonLdEvents(html: string): Array<Record<string, unknown>> {
   const out: Array<Record<string, unknown>> = [];
+  const seen = new Set<string>();
   const re = /<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
   let match: RegExpExecArray | null;
   while ((match = re.exec(html)) !== null) {
@@ -73,7 +84,11 @@ export function extractJsonLdEvents(html: string): Array<Record<string, unknown>
         const rawType = obj["@type"];
         const types = typeof rawType === "string" ? [rawType] : Array.isArray(rawType) ? rawType : [];
         if (types.some(t => typeof t === "string" && /Event$/i.test(t)) && typeof obj.name === "string") {
-          out.push(obj);
+          const key = jsonLdNodeKey(obj);
+          if (!seen.has(key)) {
+            seen.add(key);
+            out.push(obj);
+          }
         }
       }
     } catch {
