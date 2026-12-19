@@ -313,38 +313,89 @@ export function checkInReport(text: string): ReportKind | undefined {
 }
 
 const CONCERN = /\b(?:uncomfortable|uneasy|unsettl(?:ed|ing)|sketchy|red flags?|(?:made|making) me (?:feel )?(?:weird|bad|uneasy|nervous|on edge)|(?:felt|seemed) off|(?:weird|bad|strange) vibes?|didn'?t feel right|went (?:badly|wrong)|(?:bad|awful|horrible) experience|crossed a line|overstepped)\b/i;
-const REPORT_WORD = /\b(?:report|flag)\b/i;
-const BLOCK_WORD = /\bblock\b/i;
-const REFUSAL = /\b(?:not|never|no|nor|don'?t|do not|doesn'?t|won'?t|wouldn'?t|shouldn'?t|can'?t|cannot)\b/i;
-const CHOICE_JOIN = /\b(?:or|and)\b|[&/+]/i;
-const CHOOSER = /\b(?:just|only|instead|rather|please)\b/i;
-const BOTH_ANSWER = /^(?:both|both of them|both please|both pls|do both|both thanks)$/i;
-const NEITHER_ANSWER = /^(?:neither|neither please|neither one|neither of them|neither of those|none|nothing|no thanks|no thank you|never ?mind|nvm|forget it|leave it|no need)$/i;
+/**
+ * Every safety-choice cue in one table, English and Portuguese: report or flag, denunciar,
+ * reportar or sinalizar in their imperative, subjunctive and clitic forms (denuncia ele,
+ * denunciá-lo, que denunciem ele, faz uma denúncia), and the same for block, bloquear
+ * (bloqueia ele, bloqueá-lo, faz o bloqueio); both answers (both, os dois, ambas as opções,
+ * faz os dois) and neither answers (neither, nenhum dos dois, deixa pra lá, esquece isso).
+ * Accents are optional. A word after em vez de is the refused choice, não só intensifies
+ * rather than refuses, and a condition on the counterpart (se ele voltar a escrever,
+ * bloqueia ele se ele voltar) names no choice yet, within its own sentence only: a contrast
+ * or a new sentence after it is read on its own, and se puder is a polite request. A bare
+ * -ando form is a choice only when it leads its clause or a chooser, refusal or join leads
+ * it ("só bloqueando", "bloqueando ele"), never in a statement about it ("ele está me
+ * bloqueando"); a thing as the object (bloquear a rua, bloqueia a porta) names no choice.
+ */
+const REPORT_WORD = /\b(?:report|flag|denunci(?:ar(?:-?(?:lo|la|los|las))?|a(?:-?(?:lo|la))?|e|em|á-?(?:lo|la|los|las)|ando)|report(?:ar(?:-?(?:lo|la))?|a|e|em|á-?(?:lo|la)|ando)|sinaliz(?:ar|a|e|em)|(?:faz(?:er)?|fa[çc]a|quero(?:\s+fazer)?)\s+(?:uma\s+)?den[úu]ncia)\b/i;
+const BLOCK_WORD = /\b(?:block|bloque(?:ar(?:-?(?:lo|la|los|las))?|ia(?:-?(?:lo|la))?|ie|iem|á-?(?:lo|la|los|las)|ando)|(?:faz(?:er)?|fa[çc]a|quero)\s+(?:o\s+)?bloqueio)\b/i;
+const REFUSAL = /\b(?:not|never|no|nor|don'?t|do not|doesn'?t|won'?t|wouldn'?t|shouldn'?t|can'?t|cannot|n[ãa]o(?!\s+(?:s[óo]|apenas)(?=\s|$))|nunca|jamais|nem|tampouco|em vez de|ao inv[ée]s de|no lugar de)\b/i;
+const CHOICE_JOIN = /\b(?:or|and|ou|e|nem)\b|[&/+]/i;
+const CHOOSER = /\b(?:just|only|instead|rather|please|s[óo](?=\s|$)|somente|apenas|melhor|prefiro|por favor|em vez disso)\b/i;
+const CONDITION_LEAD = /^(?:se|caso|quando)\s+(?!(?:puder|poss[íi]vel|der)\b)\S/i;
+/** The same condition after the choice word ("bloqueia ele se ele voltar a escrever"); se puder is a polite request, not a condition. */
+const TRAILING_CONDITION = /\b(?:se|caso|quando)\s+(?!(?:puder|poss[íi]vel|der)\b)(?:ele|ela|eles|elas|voltar|voltarem)\b/i;
+const BOTH_ANSWER = /^(?:both|both of them|both please|both pls|do both|both thanks|(?:sim\s+)?(?:os dois|as duas|ambos|ambas(?:\s+as\s+op[çc][õo]es)?)|(?:faz|pode fazer)\s+os dois)(?:\s+(?:por favor|please))?$/i;
+const NEITHER_ANSWER = /^(?:neither|neither please|neither one|neither of them|neither of those|none|nothing|no thanks|no thank you|never ?mind|nvm|forget it|leave it|no need|nenhum(?:\s+dos dois)?|nenhuma(?:\s+das duas)?|nada|n[ãa]o(?:\s+precisa)?|deixa(?:\s+isso)?\s+pra\s+l[áa]|esquece(?:\s+isso)?|dispenso)$/i;
+
+/** A choice word naming a thing or a past statement ("bloquear a rua", "a denuncia foi longa", "ele está me bloqueando") names no choice. */
+function choiceWord(clause: string, word: RegExp): RegExpExecArray | undefined {
+  for (const m of clause.matchAll(new RegExp(word.source, "gi"))) {
+    const before = clause.slice(0, m.index), after = clause.slice(m.index + m[0].length);
+    if (/^\s+(?:a|o|as|os)\s+(?:rua|porta|sa[íi]da|caminho|tr[âa]nsito|estrada)\b/i.test(after)) continue;
+    if (/^denuncia$/i.test(m[0]) && /\b(?:a|uma|essa|aquela|minha)\s+$/i.test(before)) continue;
+    // A bare -ando form counts only clause-initial ("bloqueando ele") or led by a chooser,
+    // refusal or join ("só bloqueando", "não bloqueando"), so a statement about it
+    // ("ele está me bloqueando") names no choice.
+    if (/(?:denunciando|reportando|bloqueando)$/i.test(m[0]) && before.trim()
+      && !/\b(?:s[óo]|somente|apenas|melhor|prefiro|n[ãa]o|nunca|nem|e|ou)\s*$/i.test(before)) continue;
+    return m;
+  }
+  return undefined;
+}
 
 export function checkInConcern(text: string): boolean {
   return reportsHarm(folded(text), CONCERN);
 }
 
-function choiceClauses(text: string): { clause: string; asks: boolean }[] {
-  return (folded(text).match(/[^,.;:!?\n—]+\?*/g) ?? []).flatMap(part => {
-    const asks = part.endsWith("?");
-    const pieces = part.replace(/\?+$/, "").split(/\b(?:but|however|although|though)\b/i);
-    return pieces.map((piece, i) => ({ clause: piece.trim().toLowerCase(), asks: asks && i === pieces.length - 1 }));
-  }).filter(x => x.clause);
+function choiceClauses(text: string): { clause: string; asks: boolean; fresh: boolean }[] {
+  // fresh marks a clause that starts a new sentence or follows a contrast ("but", "mas"),
+  // so a condition before it cannot suppress the choice it names.
+  const parts = folded(text).split(/([,.;:!?\n—]+)/);
+  const clauses: { clause: string; asks: boolean; fresh: boolean }[] = [];
+  for (let i = 0; i < parts.length; i += 2) {
+    const asks = (parts[i + 1] ?? "").includes("?");
+    const fresh = i === 0 || /[.;!?\n]/.test(parts[i - 1] ?? "");
+    const pieces = (parts[i] ?? "").split(/\b(?:but|however|although|though|mas|por[ée]m|contudo|embora)\b/i);
+    pieces.forEach((piece, j) => {
+      const clause = piece.trim().toLowerCase();
+      if (clause) clauses.push({ clause, asks: asks && j === pieces.length - 1, fresh: fresh || j > 0 });
+    });
+  }
+  return clauses;
 }
 
 export function checkInSafetyChoice(text: string): { report: boolean; block: boolean; declines: boolean; namesChoice: boolean } {
-  let askedReport = false, askedBlock = false, refusedReport = false, refusedBlock = false, refusal = false, namesChoice = false;
-  for (const { clause, asks } of choiceClauses(text)) {
-    const r = REPORT_WORD.exec(clause), b = BLOCK_WORD.exec(clause);
+  let askedReport = false, askedBlock = false, refusedReport = false, refusedBlock = false, refusal = false, namesChoice = false, conditional = false;
+  const clauses = choiceClauses(text);
+  for (let ci = 0; ci < clauses.length; ci++) {
+    const { clause, asks, fresh } = clauses[ci]!;
+    const r = choiceWord(clause, REPORT_WORD), b = choiceWord(clause, BLOCK_WORD);
     if (r || b) namesChoice = true;
-    if (asks) continue;
+    if (fresh) conditional = false;
+    if (CONDITION_LEAD.test(clause)) conditional = true;
+    if (asks || conditional) continue;
+    const trailing = TRAILING_CONDITION.exec(clause);
+    if ((r || b) && trailing && trailing.index > Math.min(r?.index ?? Infinity, b?.index ?? Infinity)) continue;
+    // The same trailing condition split by a comma ("bloqueia ele, se ele voltar a escrever").
+    const next = clauses[ci + 1];
+    if ((r || b || BOTH_ANSWER.test(clause)) && next && !next.fresh && CONDITION_LEAD.test(next.clause)) continue;
     if (!r && !b) {
       if (BOTH_ANSWER.test(clause)) { askedReport = true; askedBlock = true; }
       else if (NEITHER_ANSWER.test(clause) || (clause.split(/\s+/).length <= 3 && classifyYesNo(clause) === "no")) refusal = true;
       continue;
     }
-    const words = [r, b].filter((m): m is RegExpExecArray => m !== null).sort((x, y) => x.index - y.index);
+    const words = [r, b].filter((m): m is RegExpExecArray => m !== undefined).sort((x, y) => x.index - y.index);
     let previousRefused = false;
     words.forEach((word, i) => {
       const from = i ? words[i - 1]!.index + words[i - 1]![0].length : 0;
