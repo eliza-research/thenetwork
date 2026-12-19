@@ -67,7 +67,8 @@ export function effectiveAssortativeGap(a: number, b: number, gapFree: number): 
 export function namExchangeCredit(offerA: number, offerB: number, weight: number): number {
   if (!(offerA > 0) || !(offerB > 0) || !(weight > 0)) return 0;
   const prod = weight * offerA * offerB;
-  return Number.isFinite(prod) ? Math.min(0.25, prod) : 0;
+  // The cap applies however large the offers are: an overflowing product is above it, not zero.
+  return Number.isNaN(prod) ? 0 : Math.min(0.25, prod);
 }
 
 export function warmthFloorPenalty(warmZ: number, floor: number): number {
