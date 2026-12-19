@@ -1,39 +1,39 @@
-import { staffSearchHitVisible } from "../../../../packages/core/src/generated/staffSearch.ts";
-import { gameResetControlsAllowed } from "../../../../packages/core/src/generated/gameReset.ts";
+import { staffSearchHitVisible } from "@thenetwork/core/rules/staffSearch";
+import { gameResetControlsAllowed } from "@thenetwork/core/rules/gameReset";
 import { setTimeout as waitForMs } from "node:timers/promises";
 // Game mode: a live simulated world (packages/sim) with engine-v1, made steppable and playable.
 // The player can play the Network (propose intros), play a member (take over a persona), play the
 // reviewer (approve or reject what the Network composed, PRD 32.8) or play god (scenario actions).
 // Everything flows through the same Network pipeline and is scored against the oracle's hidden
 // ground truth; the judge scorer checks the run records for invariants, leaks and minor contacts.
-import { fileAt } from "../../../../packages/core/src/runtime/files.ts";
+import { fileAt } from "@thenetwork/core/runtime/files";
 import {
-  ALL_SEED_VENUES, BufferedTrajectoryWriter, CITIES, CITY_IDS, DAY, DEFAULT_MODEL, getCity, HOUR, isDevLoopbackAllowed, listCities, LLMBudget, localParts, MemoryTrajectoryBlobStore, MemoryTrajectoryKeyRing,
-  MemoryTrajectoryManifestStore, MIN_MEMBER_AGE, MINUTE, OpenAILLM, resolveDevLoopbackUrl, Rng, seedVenuesForCity, timeZoneOf,
+  ALL_SEED_VENUES, CITIES, CITY_IDS, DAY, DEFAULT_MODEL, getCity, HOUR, isDevLoopbackAllowed, listCities, LLMBudget, localParts,
+  MIN_MEMBER_AGE, MINUTE, OpenAILLM, resolveDevLoopbackUrl, Rng, seedVenuesForCity, timeZoneOf,
   type AnalyticsFilter, type City, type CohortMatrix, type FunnelEvent, type FunnelResult, type MemberId, type OutreachHeatmap, type OutreachTelemetryRecord,
   type Proposal, type ScoreComponents, type SliceQuery, type SliceResult, type TrajectoryQuery, type TrajectorySpan,
 } from "@thenetwork/core";
+import { BufferedTrajectoryWriter, MemoryTrajectoryBlobStore, MemoryTrajectoryKeyRing, MemoryTrajectoryManifestStore } from "@thenetwork/core/trajectory";
 import type { RunRecord } from "@thenetwork/core";
-import { startMockServices, type MockServicesServer } from "@thenetwork/mock-services";
 import {
-  computeMetrics, DEFAULT_START, DualResponseEngine, generatePersonas, PolicyPersonaAgent, StubNetwork, UNIFIED_SCENARIO_MAP, UnifiedSimCoordinator, World,
-  type Persona, type ResponseMode, type SimSpeedPreset, type SimStepPreset, type UnifiedChaosRule, type UnifiedFunnelEvent, type UnifiedScenarioId,
+  computeMetrics, DEFAULT_START, DualResponseEngine, generatePersonas, PolicyPersonaAgent, startEmulatorProcess, StubNetwork, UNIFIED_SCENARIO_MAP, UnifiedSimCoordinator, World,
+  type EmulatorProcess, type Persona, type ResponseMode, type SimSpeedPreset, type SimStepPreset, type UnifiedChaosRule, type UnifiedFunnelEvent, type UnifiedScenarioId,
 } from "@thenetwork/sim";
 import {
   buildAnalyticsEngineFromState, computeAnomalies, computeTimeSeries, redactHotTailForRole, redactTraceDetailForRole, scrubSqlRows, validateReadOnlyAnalyticsSql,
   type MockTrafficEntry, type MockTrafficResponse, type ObservatoryAnomaliesResponse, type ObservatorySqlResult, type ObservatoryTimeSeriesResponse,
   type ObservatoryTraceDetailResponse, type ObservatoryTrajectoriesResponse,
 } from "../analytics.ts";
-import { loadPersonas } from "../../../../scripts/synthetic/load.ts";
-import { DATA_DIR, readJsonl, type EdgeRecord, type HiddenTruthRecord, type MemberRecord } from "../../../../scripts/synthetic/common.ts";
+import { loadPersonas } from "../../../../packages/sim/synthetic/load.ts";
+import { DATA_DIR, readJsonl, type EdgeRecord, type HiddenTruthRecord, type MemberRecord } from "../../../../packages/sim/synthetic/common.ts";
 import { CapturingEngine, summarizeRun } from "../engineCapture.ts";
 import { ConsentNetwork, holdEveryItem, OUTREACH, reviewStateOf, simulatedReviewJudge, type ReviewOptions } from "@thenetwork/network";
 import { APP_TO_DOMAIN, appBanner, APPS, DEFAULT_APP, inferDomain, slaHours, type AppId, type DomainId } from "../apps.ts";
-import { friendFactory, SCENARIOS, ScriptedJoinAgent } from "@thenetwork/network/harness";
+import { friendFactory, SCENARIOS, ScriptedJoinAgent } from "@thenetwork/sim/harness";
 import { describe, eventOf, onTimeline, requestLabel, toMs } from "../events.ts";
 import { memberFacets } from "../appProfile.ts";
-import { welcomeMissionRecentAttendee } from "../../../../packages/core/src/generated/simulatedWelcomeMission.ts";
-import { safetyHoldKillTripped } from "../../../../packages/core/src/generated/automatedReview.ts";
+import { welcomeMissionRecentAttendee } from "@thenetwork/core/rules/simulatedWelcomeMission";
+import { safetyHoldKillTripped } from "@thenetwork/core/rules/automatedReview";
 import { classifyReviewHoldCategory } from "../../../../packages/network/service/review-judge.ts";
 import { ALERT_WINDOW, growthStats, healthAlerts, hours, safetyInfo, scorecard } from "../health.ts";
 import { Projector } from "../projector.ts";
@@ -52,7 +52,7 @@ export interface GameOptions {
   /**
    * The app this world plays (default ntwrk). Each app runs the network pack on the NYC world with the
    * app's join age (APPS[app].minJoinAge): personas under it never join, as the platform refuses them
-   * at join. slop and peon run with matching off until their packs ship ("matching off until pack"):
+   * at join. love and career run with matching off until their packs ship ("matching off until pack"):
    * joins, onboarding and safety still run.
    */
   app?: AppId;
@@ -63,7 +63,7 @@ export interface GameOptions {
   /** The Network under test: "consent" (packages/network, default) or the old "stub". */
   network?: "consent" | "stub";
   city?: City | "all";
-  /** NYC scenario id (@thenetwork/network/harness SCENARIOS) to play as a level. */
+  /** NYC scenario id (@thenetwork/sim/harness SCENARIOS) to play as a level. */
   scenario?: string | null;
   /** 0 (default) = the 500-member synthetic dataset v1; N > 0 = a generated world of N personas. */
   personas?: number;
@@ -173,8 +173,8 @@ export class GameSource implements DataSource {
   private speedPreset: Exclude<SimSpeedPreset, "paused"> = "60x";
   private teenStop = false;
   private chaosRules = new Map<string, UnifiedChaosRule>();
-  private mockServer?: MockServicesServer;
-  private mockStarting?: Promise<MockServicesServer>;
+  private mockServer?: EmulatorProcess;
+  private mockStarting?: Promise<EmulatorProcess>;
   private externalMockUrl?: string;
   private ownsMockServer = false;
   private unified?: UnifiedSimCoordinator;
@@ -199,7 +199,7 @@ export class GameSource implements DataSource {
     };
     const configuredMock = opts.mockServicesUrl === false
       ? ""
-      : (opts.mockServicesUrl ?? (isDevLoopbackAllowed(process.env) ? (process.env.MOCK_SERVICES_URL ?? process.env.MARKETING_MOCK_BASE_URL ?? "") : ""));
+      : (opts.mockServicesUrl ?? (isDevLoopbackAllowed(process.env) ? (process.env.MOCK_SERVICES_URL ?? "") : ""));
     const resolved = configuredMock
       ? resolveDevLoopbackUrl(configuredMock, "", { ...process.env, PLATFORM_ENV: process.env.PLATFORM_ENV ?? "dev" })
       : "";
@@ -446,9 +446,9 @@ export class GameSource implements DataSource {
     this.draining = false;
   }
 
-  private async ensureMockServer(): Promise<MockServicesServer> {
+  private async ensureMockServer(): Promise<EmulatorProcess> {
     if (this.mockServer) return this.mockServer;
-    this.mockStarting ??= startMockServices({ port: 0, hostname: "127.0.0.1", seed: this.opts.seed, startMs: this.start })
+    this.mockStarting ??= startEmulatorProcess({ seed: this.opts.seed, startMs: this.start })
       .then(handle => {
         this.mockServer = handle;
         this.ownsMockServer = true;
@@ -530,7 +530,7 @@ export class GameSource implements DataSource {
           spanId: sp.spanId,
           app: this.app,
           ...(sp.city ? { city: sp.city } : {}),
-          kind: sp.kind === "marketing_http" ? "outreach" : sp.kind === "chaos_shock" ? "safety" : "sim_record",
+          kind: sp.kind === "chaos_shock" ? "safety" : "sim_record",
           name: `unified.${sp.kind}`,
           startedAt: sp.ts,
           durationMs: sp.latencyMs,

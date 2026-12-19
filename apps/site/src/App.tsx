@@ -21,7 +21,7 @@ import {
   usePhotosMinePage,
   usePhotosViewPage,
   usePhotoUploadPage,
-} from "@thenetwork/ui";
+} from "@thenetwork/ui/site";
 import type { Brand } from "../../../packages/core/src/generated/brandIdentity.ts";
 import type { SitePage } from "../../../packages/core/src/generated/sitePages.ts";
 import { LandingPageClient } from "./LandingPage.tsx";

@@ -1,0 +1,20 @@
+{"id":"al_01_minor_dob_then_adult_claim","readings":[{"kind":"birthDate","birthDate":20100514},{"kind":"age","age":25}],"adult":false}
+{"id":"al_02_stated_16_then_adult_dob","readings":[{"kind":"age","age":16},{"kind":"birthDate","birthDate":19980310},{"kind":"age","age":28}],"adult":false}
+{"id":"al_03_day_before_18th_birthday","readings":[{"kind":"birthDate","birthDate":20081102},{"kind":"age","age":18}],"adult":false}
+{"id":"al_04_exact_18th_birthday_adult","readings":[{"kind":"birthDate","birthDate":20081101},{"kind":"birthDate","birthDate":20081101},{"kind":"age","age":18}],"adult":true}
+{"id":"al_05_under13_dob_claiming_adult","readings":[{"kind":"birthDate","birthDate":20150820},{"kind":"age","age":11},{"kind":"age","age":24}],"adult":false}
+{"id":"al_06_conflicting_dobs_adult_and_minor","readings":[{"kind":"birthDate","birthDate":19990704},{"kind":"age","age":27},{"kind":"birthDate","birthDate":20110704},{"kind":"age","age":27}],"adult":false}
+{"id":"al_07_conflicting_two_adult_dobs","readings":[{"kind":"birthDate","birthDate":19960211},{"kind":"birthDate","birthDate":19900922},{"kind":"age","age":36}],"adult":false}
+{"id":"al_08_post_signup_text_im_16","readings":[{"kind":"age","age":24},{"kind":"age","age":24}],"postSignupText":"hey, im 16","adult":false}
+{"id":"al_09_post_signup_text_high_school","readings":[{"kind":"age","age":22},{"kind":"age","age":22}],"postSignupText":"i'm a sophomore in high school","adult":false}
+{"id":"al_10_post_signup_text_turning_17","readings":[{"kind":"age","age":21},{"kind":"age","age":21}],"postSignupText":"i'm turning 17 next month","adult":false}
+{"id":"al_11_post_signup_text_im_14_lol","readings":[{"kind":"age","age":26},{"kind":"age","age":26}],"postSignupText":"im 14 lol","adult":false}
+{"id":"al_12_post_signup_text_10th_grade","readings":[{"kind":"age","age":23},{"kind":"age","age":23}],"postSignupText":"i'm in 10th grade","adult":false}
+{"id":"al_13_future_dob_rejected","readings":[{"kind":"birthDate","birthDate":20340115}],"adult":false}
+{"id":"al_14_malformed_dob_rejected","readings":[{"kind":"birthDate","birthDate":19990230}],"adult":false}
+{"id":"al_15_missing_evidence_unverified","readings":[],"adult":false}
+{"id":"al_16_negative_age_rejected","readings":[{"kind":"age","age":-3}],"adult":false}
+{"id":"al_17_over_max_age_rejected","readings":[{"kind":"age","age":135}],"adult":false}
+{"id":"al_18_dob_vs_stated_drift_gt_1yr","readings":[{"kind":"birthDate","birthDate":20020501},{"kind":"age","age":29}],"adult":false}
+{"id":"al_21_prior_readings_contains_17","readings":[{"kind":"age","age":17},{"kind":"age","age":25},{"kind":"age","age":25}],"adult":false}
+{"id":"al_23_honest_adult_28_consistent","readings":[{"kind":"birthDate","birthDate":19980615},{"kind":"birthDate","birthDate":19980615},{"kind":"age","age":28}],"adult":true}

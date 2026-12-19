@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { L2_GRID, pickL2 } from "../src/packs/dating/clef-fit/fit.ts";
+import { L2_GRID, pickL2 } from "../src/packs/love/clef-fit/fit.ts";
 
 const cv = (losses: readonly number[]) => L2_GRID.map((l2, i) => ({ l2, logLoss: losses[i]! }));
 

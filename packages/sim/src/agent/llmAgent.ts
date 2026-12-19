@@ -2,7 +2,7 @@
 // persona card; every DECISION (reply/ignore, accept/decline/counter, flake, STOP, timing)
 // comes from the deterministic choice model in policy.ts + oracle.ts. LLM-simulated users
 // are known to over-accept, so letting the model choose would grade the engine against
-// unrealistically agreeable people (docs/research/matching-and-graphs.md). Set
+// unrealistically agreeable people (archived matching and graphs report). Set
 // `llmDecides: true` only for experiments comparing the two. PRD 34.3 "Persona agents".
 import { chatJson, getCity, type LLM, type LLMBudget, type ResponseInfo } from "@thenetwork/core";
 import { anyJson, SIM_JSON_GROW } from "../llmGenerator.ts";

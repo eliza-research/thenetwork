@@ -2,14 +2,14 @@ import type { MemberId } from "@thenetwork/core";
 import {
   agentOptOutParticipation, agentPauseConfirmation, agentSignalAfterDecision, agentSignalEvidenceShown, agentSignalRoute, agentSignalWaitsForStaff,
   type AgentPauseConfirmation, type AgentSignalPhase,
-} from "../../core/src/generated/staffSafetyService.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { PgNotifyStore } from "../../notify/src/pg-store.ts";
-import { allowed } from "../../../apps/observatory/src/staff.ts";
-import type { StaffRole, StaffUser } from "../../../apps/observatory/src/types.ts";
-import type { AppId, AppInfo } from "../../platform/src/apps.ts";
-import { readCapped } from "../../platform/src/body.ts";
-import { ledgerOptedOut } from "./consent-ledger-read.ts";
+} from "@thenetwork/core/rules/staffSafetyService";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { PgNotifyStore } from "@thenetwork/notify/postgres";
+import { allowed } from "@thenetwork/platform/staff";
+import type { StaffRole, StaffUser } from "@thenetwork/platform/staff-types";
+import type { AppId, AppInfo } from "@thenetwork/platform/apps";
+import { readCapped } from "@thenetwork/core/body";
+import { ledgerOptedOut } from "@thenetwork/platform/postgres";
 import type { NetworkRuntime } from "./runtime.ts";
 
 type AgentSignalKind = "opt_out" | "travel" | "safety_concern";

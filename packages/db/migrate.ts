@@ -5,14 +5,8 @@
 //   pnpm run db:migrate                  # the local dev database (starts the dev cluster)
 //   pnpm run db:migrate -- --url <url>   # another database (local hosts only, as seed.ts)
 //
-// Order:
-//   0001 packages/db/schema.sql       (baseline, repeatable)
-//   0002 packages/network/db/network-state.sql    (baseline, repeatable; PgStore.migrate() also runs it)
-//   0003+ packages/db/migrations/NNNN_name.sql (each runs once)
-//   9001 packages/mcp/db/oauth.sql                 (the MCP OAuth schema; repeatable, last)
-// A repeatable baseline runs again when its text changes: both files only create what is missing,
-// so they keep working for the code and tests that apply them directly. New changes go in a new
-// numbered file in migrations/, never in a baseline.
+// migrations() lists all baselines and service schemas in execution order.
+// Add each schema change in a new numbered migration. Applied migrations keep their original IDs.
 import { fileAt } from "../core/src/runtime/files.ts";
 import { createHash } from "node:crypto";
 import { readdirSync } from "node:fs";
@@ -61,8 +55,6 @@ export function migrations(): Migration[] {
     // The single inbox (packages/notify/db/schema.sql): repeatable and idempotent, grants to network_service.
     { id: "9002_notify_schema", file: join(REPO, "packages", "notify", "db", "schema.sql"), repeatable: true },
     { id: "9003_notify_retention", file: join(REPO, "packages", "notify", "db", "retention.sql"), repeatable: false },
-    { id: "9004_marketing_schema", file: join(REPO, "apps", "marketing", "db", "schema.sql"), repeatable: true },
-    { id: "9005_platform_stop_queue", file: join(REPO, "packages", "core", "src", "runtime", "platform-stop-queue.sql"), repeatable: true },
   ];
 }
 
@@ -100,7 +92,6 @@ export function checkNumbers(ids: string[]): void {
  */
 export const RENUMBERED: ReadonlyArray<readonly [string, string]> = [
   ["0073_erasure_ledger", "0074_erasure_ledger"],
-  ["0074_capital_event_seq", "0075_capital_event_seq"],
   ["0075_photo_reservation", "0076_photo_reservation"],
   ["0076_profile_suggestion_source_time", "0077_profile_suggestion_source_time"],
   ["0077_photo_upload_links", "0078_photo_upload_links"],

@@ -45,7 +45,7 @@ Imported from `quint/turn_consent.qnt` at `30d950e`. See [model index](README.md
 //   packages/platform/src/pg-store.ts        addConsent (idempotent per ref), hit (rate window, keep_until), purge
 //
 // Abstraction.
-//   - One sender (one phone, one person). Two apps "A" and "B" (for example slop and friends). Four message ids.
+//   - One sender (one phone, one person). Two apps "A" and "B" (for example love and friendship). Four message ids.
 //     One sender is enough for every per-sender rule: the claim, the sweep and the drain are per sender.
 //   - Time is an integer tick of 30 s. LEASE, BLOCK, DAY and the purge windows are named constants.
 //   - One SQL transaction is one action. Each await between two transactions is a point where the

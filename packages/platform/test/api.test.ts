@@ -8,9 +8,9 @@ import { InvitationUnavailable } from "../src/invite-links.ts";
 import type { OtpProvider } from "../src/otp.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
 import { MemoryPeopleStore, type PeopleStore } from "../src/store.ts";
-import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
-const HOSTS: Record<AppId, string> = { ntwrk: "localhost:5101", slop: "localhost:5102", peon: "localhost:5103", friends: "localhost:5104" };
+const HOSTS: Record<AppId, string> = { ntwrk: "localhost:5101", love: "localhost:5102", career: "localhost:5103", friendship: "localhost:5104" };
 /** What a site sends next to the ticked box: the app's own opt-in text (GET /api/app returns it). */
 const consentOf = (app: AppId) => ({ sms: true, wording: APPS[app].consent.text });
 
@@ -83,21 +83,21 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
 
   test("OTP login, /api/me, join, logout; the session belongs to one app", async () => {
     const c = make(store), phone = newPhone();
-    expect((await call(c, "slop", "GET", "/api/me")).status).toBe(401);
-    const cookie = await login(c, "slop", phone);
-    expect(cookie).toMatch(/^sid_slop=/);
-    const me = await call(c, "slop", "GET", "/api/me", undefined, cookie);
-    expect(me.body).toEqual({ app: "slop", phoneMasked: `+1 •••-•••-${phone.slice(-4)}`, membership: null, smsOptedIn: false,
+    expect((await call(c, "love", "GET", "/api/me")).status).toBe(401);
+    const cookie = await login(c, "love", phone);
+    expect(cookie).toMatch(/^sid_love=/);
+    const me = await call(c, "love", "GET", "/api/me", undefined, cookie);
+    expect(me.body).toEqual({ app: "love", phoneMasked: `+1 •••-•••-${phone.slice(-4)}`, membership: null, smsOptedIn: false,
       canJoin: true, signupView: expect.stringMatching(/^[0-9a-f]{64}$/) });
-    const j = await join(c, "slop", cookie, 29);
+    const j = await join(c, "love", cookie, 29);
     expect(j.status).toBe(200);
     expect(j.body.membership).toMatchObject({ state: "active", firstName: "Ana" });
     expect(c.joined.length).toBe(1);
-    expect((await call(c, "slop", "GET", "/api/me", undefined, cookie)).body).toMatchObject({ membership: { state: "active" }, smsOptedIn: true, canJoin: false });
-    // The dev ports share cookies: a slop session is not a peon session.
-    expect((await call(c, "peon", "GET", "/api/me", undefined, cookie.replace("sid_slop", "sid_peon"))).status).toBe(401);
-    expect((await call(c, "slop", "POST", "/api/auth/logout", {}, cookie)).status).toBe(200);
-    expect((await call(c, "slop", "GET", "/api/me", undefined, cookie)).status).toBe(401);
+    expect((await call(c, "love", "GET", "/api/me", undefined, cookie)).body).toMatchObject({ membership: { state: "active" }, smsOptedIn: true, canJoin: false });
+    // The dev ports share cookies: a love session is not a career session.
+    expect((await call(c, "career", "GET", "/api/me", undefined, cookie.replace("sid_love", "sid_career"))).status).toBe(401);
+    expect((await call(c, "love", "POST", "/api/auth/logout", {}, cookie)).status).toBe(200);
+    expect((await call(c, "love", "GET", "/api/me", undefined, cookie)).status).toBe(401);
   });
 
   test("a member invitation reaches only an approved new join on its verified app", async () => {
@@ -127,13 +127,13 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
     const phone = newPhone();
     const cookie = await login(c, "ntwrk", phone);
     expect((await call(c, "ntwrk", "GET", "/api/me", undefined, cookie)).body).toMatchObject({ reason: "invite_only", canJoin: false });
-    expect((await call(c, "ntwrk", "POST", "/api/join", { ...body, consent: consentOf("slop") }, cookie)).body.error).toBe("consent_wording");
+    expect((await call(c, "ntwrk", "POST", "/api/join", { ...body, consent: consentOf("love") }, cookie)).body.error).toBe("consent_wording");
     expect(checked).toEqual([]);
 
-    const slop = await login(c, "slop", phone);
-    expect((await call(c, "slop", "POST", "/api/join", { ...body, consent: consentOf("slop") }, slop)).body).toEqual({ ok: false, error: "invalid_invitation" });
+    const love = await login(c, "love", phone);
+    expect((await call(c, "love", "POST", "/api/join", { ...body, consent: consentOf("love") }, love)).body).toEqual({ ok: false, error: "invalid_invitation" });
     expect(await c.api.accounts.personFor(phone)).toBeUndefined();
-    expect(await c.api.accounts.optedIn("slop", phone)).toBe(false);
+    expect(await c.api.accounts.optedIn("love", phone)).toBe(false);
 
     expect((await call(c, "ntwrk", "POST", "/api/join", body, cookie)).body).toEqual({ ok: false, error: "invalid_invitation" });
     expect((await call(c, "ntwrk", "GET", "/api/me", undefined, cookie)).body).toMatchObject({ canJoin: false, membership: null, smsOptedIn: false });
@@ -145,24 +145,24 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
     expect(result.text).not.toContain(referral.inviterMemberId);
     expect(attributed).toEqual([referral]);
     expect((await call(c, "ntwrk", "POST", "/api/join", { ...body, inviteToken: "unavailable", firstName: "Changed" }, cookie)).body).toEqual(result.body);
-    expect(checked).toEqual(["slop", "ntwrk", "ntwrk"]);
+    expect(checked).toEqual(["love", "ntwrk", "ntwrk"]);
     expect(attributed).toEqual([referral]);
 
     const underage = newPhone();
-    const minor = await login(c, "slop", underage);
-    expect((await call(c, "slop", "POST", "/api/join", { ...body, age: 12, consent: consentOf("slop") }, minor)).body.error).toBe("under_age");
-    const minorRetry = await join(c, "slop", minor, 29);
+    const minor = await login(c, "love", underage);
+    expect((await call(c, "love", "POST", "/api/join", { ...body, age: 12, consent: consentOf("love") }, minor)).body.error).toBe("under_age");
+    const minorRetry = await join(c, "love", minor, 29);
     expect(minorRetry.status).toBe(401);
     expect(minorRetry.body.error).toBe("unauthorized");
-    expect((await join(c, "slop", await login(c, "slop", underage), 29)).body.error).toBe("under_age");
+    expect((await join(c, "love", await login(c, "love", underage), 29)).body.error).toBe("under_age");
     expect(await c.api.accounts.personFor(underage)).toBeUndefined();
     expect(attributed).toEqual([referral]);
   });
 
   test("POST /api/join takes a birthdate in place of an age: a date that is not real is invalid_birthdate, both fields are invalid", async () => {
     const c = make(store), phone = newPhone();
-    const cookie = await login(c, "friends", phone);
-    const send = (fields: Record<string, unknown>) => call(c, "friends", "POST", "/api/join", { firstName: "Ana", consent: consentOf("friends"), ...fields }, cookie);
+    const cookie = await login(c, "friendship", phone);
+    const send = (fields: Record<string, unknown>) => call(c, "friendship", "POST", "/api/join", { firstName: "Ana", consent: consentOf("friendship"), ...fields }, cookie);
     expect(await send({ birthdate: "2010-02-30" })).toMatchObject({ status: 400, body: { ok: false, error: "invalid_birthdate", message: "Enter your birth date as year, month and day." } });
     expect(await send({ birthdate: "2010-03-15", age: 16 })).toMatchObject({ status: 400, body: { ok: false, error: "invalid" } });
     expect(await c.api.accounts.personFor(phone)).toBeUndefined();
@@ -173,9 +173,9 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
   test("POST /api/join keeps a dated campaign as attribution and refuses a phone number in it", async () => {
     const attributions: unknown[] = [];
     const c = make(store, { onJoin: ({ input }) => { attributions.push(input.attribution); } }), phone = newPhone();
-    const cookie = await login(c, "friends", phone);
+    const cookie = await login(c, "friendship", phone);
     const send = (attribution: Record<string, string>) =>
-      call(c, "friends", "POST", "/api/join", { firstName: "Ana", age: 29, consent: consentOf("friends"), attribution }, cookie);
+      call(c, "friendship", "POST", "/api/join", { firstName: "Ana", age: 29, consent: consentOf("friendship"), attribution }, cookie);
     expect(await send({ utmCampaign: "launch 212 555 0101" })).toMatchObject({ status: 400, body: { ok: false, error: "invalid" } });
     expect(await send({ utmCampaign: "launch+12125550101" })).toMatchObject({ status: 400, body: { ok: false, error: "invalid" } });
     expect(await c.api.accounts.personFor(phone)).toBeUndefined();
@@ -186,19 +186,19 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
 
   test("otp/start: the same status and body for a known and an unknown phone, and at least the minimum time", async () => {
     const c = make(store), known = newPhone(), unknown = newPhone();
-    await join(c, "friends", await login(c, "friends", known), 30);
-    const time = async (phone: string) => { const t0 = performance.now(); const r = await call(c, "friends", "POST", "/api/auth/otp/start", { phone }); return { r, ms: performance.now() - t0 }; };
+    await join(c, "friendship", await login(c, "friendship", known), 30);
+    const time = async (phone: string) => { const t0 = performance.now(); const r = await call(c, "friendship", "POST", "/api/auth/otp/start", { phone }); return { r, ms: performance.now() - t0 }; };
     const a = await time(known), b = await time(unknown);
     expect([a.r.status, a.r.text]).toEqual([b.r.status, b.r.text]);
     expect(a.r.body).toEqual({ ok: true });
     expect(Math.min(a.ms, b.ms)).toBeGreaterThanOrEqual(38);
     // A non-+1 number is refused as input, the same for everyone.
-    expect((await call(c, "friends", "POST", "/api/auth/otp/start", { phone: "+44 20 7946 0958" })).body).toEqual({ ok: false, error: "invalid_phone" });
+    expect((await call(c, "friendship", "POST", "/api/auth/otp/start", { phone: "+44 20 7946 0958" })).body).toEqual({ ok: false, error: "invalid_phone" });
   });
 
   test("rate limits: 3 sends per number per hour, 30 s between sends, 10 per IP per hour", async () => {
     const c = make(store), phone = newPhone();
-    const start = (p: string, ip = "203.0.113.9") => call(c, "peon", "POST", "/api/auth/otp/start", { phone: p }, undefined, { "x-real-ip": ip });
+    const start = (p: string, ip = "203.0.113.9") => call(c, "career", "POST", "/api/auth/otp/start", { phone: p }, undefined, { "x-real-ip": ip });
     c.clock.t = Date.UTC(2026, 9, 8, 16, 0, 1); // the start of an hour window
     expect((await start(phone)).status).toBe(200);
     const fast = await start(phone);
@@ -221,34 +221,34 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
 
   test("verify: 5 wrong codes use the challenge up; a code expires after 10 minutes; a code works once", async () => {
     const c = make(store), phone = newPhone();
-    await call(c, "friends", "POST", "/api/auth/otp/start", { phone });
+    await call(c, "friendship", "POST", "/api/auth/otp/start", { phone });
     const right = c.otp.codes.get(phone)!, wrong = right === "000000" ? "111111" : "000000";
-    for (let i = 0; i < 5; i++) expect((await call(c, "friends", "POST", "/api/auth/otp/verify", { phone, code: wrong })).body).toEqual({ ok: false, error: "invalid_code" });
-    expect((await call(c, "friends", "POST", "/api/auth/otp/verify", { phone, code: right })).status).toBe(400);
+    for (let i = 0; i < 5; i++) expect((await call(c, "friendship", "POST", "/api/auth/otp/verify", { phone, code: wrong })).body).toEqual({ ok: false, error: "invalid_code" });
+    expect((await call(c, "friendship", "POST", "/api/auth/otp/verify", { phone, code: right })).status).toBe(400);
 
     c.clock.t += 31_000;
-    await call(c, "friends", "POST", "/api/auth/otp/start", { phone });
+    await call(c, "friendship", "POST", "/api/auth/otp/start", { phone });
     c.clock.t += 10 * 60_000 + 1;
-    expect((await call(c, "friends", "POST", "/api/auth/otp/verify", { phone, code: c.otp.codes.get(phone) })).status).toBe(400);
+    expect((await call(c, "friendship", "POST", "/api/auth/otp/verify", { phone, code: c.otp.codes.get(phone) })).status).toBe(400);
 
-    await call(c, "friends", "POST", "/api/auth/otp/start", { phone });
+    await call(c, "friendship", "POST", "/api/auth/otp/start", { phone });
     const code = c.otp.codes.get(phone);
-    expect((await call(c, "friends", "POST", "/api/auth/otp/verify", { phone, code })).status).toBe(200);
-    expect((await call(c, "friends", "POST", "/api/auth/otp/verify", { phone, code })).status).toBe(400);
+    expect((await call(c, "friendship", "POST", "/api/auth/otp/verify", { phone, code })).status).toBe(200);
+    expect((await call(c, "friendship", "POST", "/api/auth/otp/verify", { phone, code })).status).toBe(400);
   });
 
   test("an under-age join stores nothing for that app (a new phone: no person, no phone, no consent)", async () => {
     const c = make(store), phone = newPhone();
-    const cookie = await login(c, "slop", phone);
-    const r = await join(c, "slop", cookie, 12);
+    const cookie = await login(c, "love", phone);
+    const r = await join(c, "love", cookie, 12);
     expect(r.status).toBe(400);
     expect(r.body.error).toBe("under_age");
     expect(await store.findPhone(phone)).toBeUndefined();
-    expect(await store.lastConsent(phone, "slop")).toEqual({});
+    expect(await store.lastConsent(phone, "love")).toEqual({});
     expect(c.joined.length).toBe(0);
   });
 
-  test("age is person-level: 15 on ntwrk (invited), then 25 on slop joins as 15 (a minor: never matched)", async () => {
+  test("age is person-level: 15 on ntwrk (invited), then 25 on love joins as 15 (a minor: never matched)", async () => {
     const c = make(store), phone = newPhone();
     const before = await login(c, "ntwrk", phone);
     expect((await join(c, "ntwrk", before, 15)).body.error).toBe("invite_only");
@@ -260,16 +260,16 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
     expect((await join(c, "ntwrk", ntwrk, 15)).status).toBe(200);
     // The join keeps the invited member id (an invite may already name it).
     expect(c.joined.at(-1)).toBe(inv!.memberId);
-    const slop = await login(c, "slop", phone);
+    const love = await login(c, "love", phone);
     // /api/me shows no age from another app (the age is checked at the join only).
-    expect((await call(c, "slop", "GET", "/api/me", undefined, slop)).body).toEqual({ app: "slop", phoneMasked: expect.any(String), membership: null,
+    expect((await call(c, "love", "GET", "/api/me", undefined, love)).body).toEqual({ app: "love", phoneMasked: expect.any(String), membership: null,
       smsOptedIn: false, canJoin: true, signupView: expect.stringMatching(/^[0-9a-f]{64}$/) });
-    const r = await join(c, "slop", slop, 25);
+    const r = await join(c, "love", love, 25);
     expect(r.status).toBe(200);
     // The network member gets the person's lowest age, not the age typed on this site.
     expect(c.ages.at(-1)).toBe(15);
     const person = await c.api.accounts.personFor(phone);
-    expect((await store.memberships(person!.id)).map(m => `${m.app}:${m.state}`).sort()).toEqual(["ntwrk:active", "slop:active"]);
+    expect((await store.memberships(person!.id)).map(m => `${m.app}:${m.state}`).sort()).toEqual(["love:active", "ntwrk:active"]);
     expect(person!.lowestAge).toBe(15);
   });
 
@@ -277,8 +277,8 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
     const c = make(store), phone = newPhone();
     const ntwrk = await login(c, "ntwrk", phone);
     expect((await join(c, "ntwrk", ntwrk, 15)).body.error).toBe("invite_only");
-    const slop = await login(c, "slop", phone);
-    expect((await join(c, "slop", slop, 25)).status).toBe(200);
+    const love = await login(c, "love", phone);
+    expect((await join(c, "love", love, 25)).status).toBe(200);
     expect(c.ages.at(-1)).toBe(15);
     expect((await c.api.accounts.personFor(phone))!.lowestAge).toBe(15);
   });
@@ -302,7 +302,7 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
     expect(floor).toMatchObject({ age: 15, firstExact: false });
     expect(floor!.readings!.upper - floor!.readings!.lower).toBe(10000);
     expect(c.joined).toEqual([]);
-    expect((await join(c, "slop", await login(c, "slop", phone), 25)).status).toBe(200);
+    expect((await join(c, "love", await login(c, "love", phone), 25)).status).toBe(200);
     expect(c.ages).toEqual([15]);
   });
 
@@ -312,13 +312,13 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
   ])("a refused invite ($inviteToken) ends underage unbound sessions", async ({ inviteToken, refusal }) => {
     const c = make(store), phone = newPhone();
     const cookie = await login(c, "ntwrk", phone);
-    const other = await login(c, "slop", phone);
+    const other = await login(c, "love", phone);
     const denied = await call(c, "ntwrk", "POST", "/api/join", { firstName: "Sam", age: 12, consent: consentOf("ntwrk"), inviteToken }, cookie);
     expect(denied.body).toEqual({ ok: false, ...refusal });
     expect(denied.setCookie).toContain("Max-Age=0");
     expect((await call(c, "ntwrk", "GET", "/api/me", undefined, cookie)).status).toBe(401);
-    expect((await join(c, "slop", other, 25)).status).toBe(401);
-    expect((await join(c, "slop", await login(c, "slop", phone), 25)).body.error).toBe("under_age");
+    expect((await join(c, "love", other, 25)).status).toBe(401);
+    expect((await join(c, "love", await login(c, "love", phone), 25)).body.error).toBe("under_age");
     expect(await store.findPhone(phone)).toBeUndefined();
   });
 
@@ -347,7 +347,7 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
     }
     expect(age.floor).toMatchObject({ age: 15, firstExact: false });
     expect(age.person?.lowestAge).toBe(15);
-    expect((await join(c, "slop", await login(c, "slop", phone), 25)).status).toBe(200);
+    expect((await join(c, "love", await login(c, "love", phone), 25)).status).toBe(200);
     expect(c.ages).toEqual([15]);
   });
 
@@ -369,8 +369,8 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
 
   test("a successful birth date signup advances on the birthday without a refusal floor", async () => {
     const c = make(store), phone = newPhone();
-    const body = { firstName: "Sam", birthdate: "2010-10-11", consent: consentOf("slop") };
-    expect((await call(c, "slop", "POST", "/api/join", body, await login(c, "slop", phone))).status).toBe(200);
+    const body = { firstName: "Sam", birthdate: "2010-10-11", consent: consentOf("love") };
+    expect((await call(c, "love", "POST", "/api/join", body, await login(c, "love", phone))).status).toBe(200);
     const person = await c.api.accounts.personFor(phone);
     expect(await store.ageFloorRecord(c.api.accounts.phoneHash(phone))).toBeUndefined();
     expect(await c.api.accounts.lowestAge(phone, person)).toBe(15);
@@ -380,62 +380,62 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
 
   test("an underage statement at a missing invitation removes an existing membership", async () => {
     const c = make(store), phone = newPhone();
-    expect((await join(c, "slop", await login(c, "slop", phone), 25)).status).toBe(200);
+    expect((await join(c, "love", await login(c, "love", phone), 25)).status).toBe(200);
     const person = await c.api.accounts.personFor(phone);
     expect((await join(c, "ntwrk", await login(c, "ntwrk", phone), 12)).body.error).toBe("invite_only");
     expect(c.forgotten).toEqual(c.joined);
-    expect((await store.getMembership(person!.id, "slop"))?.state).toBe("removed");
-    expect(await c.api.accounts.optedIn("slop", phone)).toBe(false);
+    expect((await store.getMembership(person!.id, "love"))?.state).toBe("removed");
+    expect(await c.api.accounts.optedIn("love", phone)).toBe(false);
     expect(await store.getMembership(person!.id, "ntwrk")).toBeUndefined();
   });
 
   test("a second app finds the same person; export holds only that app; leave one app keeps the other", async () => {
     const c = make(store), phone = newPhone();
-    await join(c, "friends", await login(c, "friends", phone), 31, "Ben");
-    const slop = await login(c, "slop", phone);
-    await join(c, "slop", slop, 31, "Benji");
+    await join(c, "friendship", await login(c, "friendship", phone), 31, "Ben");
+    const love = await login(c, "love", phone);
+    await join(c, "love", love, 31, "Benji");
     const person = await c.api.accounts.personFor(phone);
     const ms = await store.memberships(person!.id);
-    expect(ms.map(m => m.app).sort()).toEqual(["friends", "slop"]);
-    const friendsMember = ms.find(m => m.app === "friends")!.memberId;
+    expect(ms.map(m => m.app).sort()).toEqual(["friendship", "love"]);
+    const friendshipMember = ms.find(m => m.app === "friendship")!.memberId;
 
-    const ex = await call(c, "slop", "GET", "/api/me/export", undefined, slop);
+    const ex = await call(c, "love", "GET", "/api/me/export", undefined, love);
     expect(ex.status).toBe(200);
-    expect(ex.body.app).toBe("slop");
+    expect(ex.body.app).toBe("love");
     expect(ex.body.membership.firstName).toBe("Benji");
     expect(ex.text).not.toContain("friends.help");
     expect(ex.text).not.toContain("Ben\"");
-    expect(ex.text).not.toContain(friendsMember);
+    expect(ex.text).not.toContain(friendshipMember);
     expect(ex.body.consent.map((e: any) => e.state)).toEqual(["opted_in"]);
 
     for (const path of ["/api/me/share", "/api/me/share/revoke"]) {
-      expect(await call(c, "slop", "POST", path, { fromApp: "friends", fields: ["interests"] }, slop)).toMatchObject({ status: 404, body: { error: "not_found" } });
+      expect(await call(c, "love", "POST", path, { fromApp: "friendship", fields: ["interests"] }, love)).toMatchObject({ status: 404, body: { error: "not_found" } });
     }
     expect(await store.shareGrants(person!.id)).toEqual([]);
     const who = { e164: phone, personId: person!.id };
-    expect(await c.api.accounts.share(APPS.slop, who, "friends", ["orientation"])).toBe(false);
-    expect(await c.api.accounts.share(APPS.slop, who, "peon", ["interests"])).toBe(false);
+    expect(await c.api.accounts.share(APPS.love, who, "friendship", ["orientation"])).toBe(false);
+    expect(await c.api.accounts.share(APPS.love, who, "career", ["interests"])).toBe(false);
     expect(await store.shareGrants(person!.id)).toEqual([]);
-    expect(await c.api.accounts.share(APPS.slop, who, "friends", ["interests"])).toBe(true);
-    expect((await store.shareGrants(person!.id)).map(g => `${g.fromApp}>${g.toApp}:${g.fields.join(",")}`)).toEqual(["friends>slop:interests"]);
+    expect(await c.api.accounts.share(APPS.love, who, "friendship", ["interests"])).toBe(true);
+    expect((await store.shareGrants(person!.id)).map(g => `${g.fromApp}>${g.toApp}:${g.fields.join(",")}`)).toEqual(["friendship>love:interests"]);
 
-    expect((await call(c, "slop", "POST", "/api/me/delete", { scope: "app" }, slop)).status).toBe(200);
+    expect((await call(c, "love", "POST", "/api/me/delete", { scope: "app" }, love)).status).toBe(200);
     expect(c.forgotten.length).toBe(1);
     const after = await store.memberships(person!.id);
-    expect(after.map(m => `${m.app}:${m.state}`).sort()).toEqual(["friends:active", "slop:removed"]);
-    expect(after.find(m => m.app === "slop")!.firstName).toBeNull();
+    expect(after.map(m => `${m.app}:${m.state}`).sort()).toEqual(["friendship:active", "love:removed"]);
+    expect(after.find(m => m.app === "love")!.firstName).toBeNull();
     expect((await store.shareGrants(person!.id))[0]!.revokedAt).not.toBeNull();
-    expect(await c.api.accounts.optedIn("slop", phone)).toBe(false);
-    expect(await c.api.accounts.optedIn("friends", phone)).toBe(true);
+    expect(await c.api.accounts.optedIn("love", phone)).toBe(false);
+    expect(await c.api.accounts.optedIn("friendship", phone)).toBe(true);
   });
 
   test("delete all: every membership forgotten, phone and sessions gone, a tombstone and the suppression hash stay", async () => {
     const c = make(store), phone = newPhone();
-    const cookie = await login(c, "friends", phone);
-    await join(c, "friends", cookie, 40);
-    await join(c, "peon", await login(c, "peon", phone), 40);
+    const cookie = await login(c, "friendship", phone);
+    await join(c, "friendship", cookie, 40);
+    await join(c, "career", await login(c, "career", phone), 40);
     const person = await c.api.accounts.personFor(phone);
-    const r = await call(c, "friends", "POST", "/api/me/delete", { scope: "all" }, cookie);
+    const r = await call(c, "friendship", "POST", "/api/me/delete", { scope: "all" }, cookie);
     expect(r.status).toBe(200);
     expect(r.setCookie).toContain("Max-Age=0");
     expect(c.forgotten.length).toBe(2);
@@ -445,12 +445,12 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
     expect(tomb!.deletedAt).not.toBeNull();
     expect(tomb!.lowestAge).toBeNull();
     expect(await store.isSuppressed(c.api.accounts.phoneHash(phone))).toBe(true);
-    expect(await store.lastConsent(phone, "friends")).toEqual({});
-    expect((await call(c, "friends", "GET", "/api/me", undefined, cookie)).status).toBe(401);
+    expect(await store.lastConsent(phone, "friendship")).toEqual({});
+    expect((await call(c, "friendship", "GET", "/api/me", undefined, cookie)).status).toBe(401);
     // The suppression hash is read: a staff invite to a number that deleted everything is refused.
     expect(await c.api.accounts.invite(APPS.ntwrk, phone)).toBeUndefined();
     // A fresh join (a new opt-in by the person) lifts it.
-    await join(c, "peon", await login(c, "peon", phone), 40);
+    await join(c, "career", await login(c, "career", phone), 40);
     expect(await store.isSuppressed(c.api.accounts.phoneHash(phone))).toBe(false);
   });
 
@@ -458,13 +458,13 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
     // Before the fix an under-age refusal stored nothing, so the same session joined at once by saying 25.
     // An under-13 refusal also ends the session (SD-491), so a retry needs a new login.
     const c = make(store), phone = newPhone();
-    const cookie = await login(c, "slop", phone);
-    expect((await join(c, "slop", cookie, 12)).body.error).toBe("under_age");
-    const retry = await join(c, "slop", cookie, 25);
+    const cookie = await login(c, "love", phone);
+    expect((await join(c, "love", cookie, 12)).body.error).toBe("under_age");
+    const retry = await join(c, "love", cookie, 25);
     expect(retry.status).toBe(401);
     expect(retry.body.error).toBe("unauthorized");
-    expect((await join(c, "slop", await login(c, "slop", phone), 25)).body.error).toBe("under_age");
-    expect((await join(c, "peon", await login(c, "peon", phone), 30)).body.error).toBe("under_age");
+    expect((await join(c, "love", await login(c, "love", phone), 25)).body.error).toBe("under_age");
+    expect((await join(c, "career", await login(c, "career", phone), 30)).body.error).toBe("under_age");
     expect(await store.findPhone(phone)).toBeUndefined(); // still nothing stored for the app: only the age floor
     expect((await store.ageFloorRecord(c.api.accounts.phoneHash(phone)))?.age).toBe(12);
   });
@@ -474,13 +474,13 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
     await c.api.accounts.invite(APPS.ntwrk, phone);
     const n = await login(c, "ntwrk", phone);
     expect((await join(c, "ntwrk", n, 15)).status).toBe(200);
-    await join(c, "friends", await login(c, "friends", other), 30, "Bo");
+    await join(c, "friendship", await login(c, "friendship", other), 30, "Bo");
     const me = (await c.api.accounts.personFor(phone))!, bo = (await c.api.accounts.personFor(other))!;
-    await store.block(bo.id, me.id, "friends", c.clock.t);
+    await store.block(bo.id, me.id, "friendship", c.clock.t);
     const fresh = await login(c, "ntwrk", phone);
     expect((await call(c, "ntwrk", "POST", "/api/me/delete", { scope: "all" }, fresh)).status).toBe(200);
-    const s2 = await login(c, "slop", phone);
-    expect((await join(c, "slop", s2, 25)).status).toBe(200);
+    const s2 = await login(c, "love", phone);
+    expect((await join(c, "love", s2, 25)).status).toBe(200);
     expect(c.ages.at(-1)).toBe(15);
     const back = (await c.api.accounts.personFor(phone))!;
     expect(back.id).toBe(me.id); // the same person again, so blocks against them hold
@@ -490,36 +490,36 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
 
   test("a recycled number: after 12 months unseen, a login is put on hold and cannot see or change the old owner's account", async () => {
     const c = make(store), phone = newPhone();
-    const old = await login(c, "friends", phone);
-    await call(c, "friends", "POST", "/api/join", { firstName: "Olivia", age: 34, about: "private bio", consent: consentOf("friends") }, old);
+    const old = await login(c, "friendship", phone);
+    await call(c, "friendship", "POST", "/api/join", { firstName: "Olivia", age: 34, about: "private bio", consent: consentOf("friendship") }, old);
     c.clock.t += 400 * 24 * 3_600_000;
-    const cookie = await login(c, "friends", phone);
-    const me = await call(c, "friends", "GET", "/api/me", undefined, cookie);
-    expect(me.body).toEqual({ app: "friends", phoneMasked: expect.any(String), membership: null, smsOptedIn: false, canJoin: false, reason: "review" });
+    const cookie = await login(c, "friendship", phone);
+    const me = await call(c, "friendship", "GET", "/api/me", undefined, cookie);
+    expect(me.body).toEqual({ app: "friendship", phoneMasked: expect.any(String), membership: null, smsOptedIn: false, canJoin: false, reason: "review" });
     expect(me.text).not.toContain("Olivia");
     for (const [m, path, b] of [["GET", "/api/me/export", undefined], ["POST", "/api/me/delete", { scope: "all" }], ["POST", "/api/me/delete", { scope: "app" }]] as const) {
-      const r = await call(c, "friends", m, path, b, cookie);
+      const r = await call(c, "friendship", m, path, b, cookie);
       expect([path, r.status, r.body.error]).toEqual([path, 403, "review"]);
       expect(r.text).not.toContain("private bio");
     }
-    expect((await join(c, "slop", await login(c, "slop", phone), 30)).body.error).toBe("review");
+    expect((await join(c, "love", await login(c, "love", phone), 30)).body.error).toBe("review");
     expect((await c.api.accounts.heldPhones()).map(h => h.e164)).toContain(phone);
     // Staff decide: a new owner. The old account is forgotten and the number starts clean.
     const oldId = (await store.findPhone(phone))!.personId;
     expect(await c.api.accounts.clearHold(phone, "new_owner")).toBe(true);
     expect(c.forgotten.length).toBe(1);
-    const fresh = await login(c, "friends", phone);
-    expect((await call(c, "friends", "GET", "/api/me", undefined, fresh)).body).toMatchObject({ membership: null, canJoin: true });
-    expect((await join(c, "friends", fresh, 30, "Nia")).status).toBe(200);
+    const fresh = await login(c, "friendship", phone);
+    expect((await call(c, "friendship", "GET", "/api/me", undefined, fresh)).body).toMatchObject({ membership: null, canJoin: true });
+    expect((await join(c, "friendship", fresh, 30, "Nia")).status).toBe(200);
     // The new owner is a new person: the old owner's tombstone (and its blocks) is never revived for them.
     expect((await c.api.accounts.personFor(phone))!.id).not.toBe(oldId);
   });
 
   test("an active member's login moves last-seen on, so a later join is not held", async () => {
     const c = make(store), phone = newPhone();
-    await join(c, "friends", await login(c, "friends", phone), 30);
-    for (let i = 0; i < 3; i++) { c.clock.t += 200 * 24 * 3_600_000; await login(c, "friends", phone); }
-    const r = await join(c, "peon", await login(c, "peon", phone), 30);
+    await join(c, "friendship", await login(c, "friendship", phone), 30);
+    for (let i = 0; i < 3; i++) { c.clock.t += 200 * 24 * 3_600_000; await login(c, "friendship", phone); }
+    const r = await join(c, "career", await login(c, "career", phone), 30);
     expect([r.status, r.body.membership?.state]).toEqual([200, "active"]);
   });
 
@@ -527,25 +527,25 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
     const stopped: string[] = [];
     const c = make(store, { env: { PLATFORM_ENV: "dev" }, onStop: ({ personId, memberId }) => { stopped.push(`${personId}:${memberId ?? "-"}`); } });
     const phone = newPhone();
-    await join(c, "peon", await login(c, "peon", phone), 30);
+    await join(c, "career", await login(c, "career", phone), 30);
     const person = await c.api.accounts.personFor(phone);
-    expect((await call(c, "slop", "POST", "/api/me/stop", {}, await login(c, "slop", phone))).status).toBe(200);
+    expect((await call(c, "love", "POST", "/api/me/stop", {}, await login(c, "love", phone))).status).toBe(200);
     expect(stopped).toEqual([`${person!.id}:-`]);
-    expect(await c.api.accounts.optedIn("peon", phone)).toBe(false);
+    expect(await c.api.accounts.optedIn("career", phone)).toBe(false);
   });
 
   test("OTP: one number gets 3 codes an hour across every app; a spoofed IP header picks no bucket without a trusted proxy", async () => {
     const c = make(store), phone = newPhone();
     c.clock.t = Date.UTC(2026, 9, 9, 10, 0, 1);
     const codes: number[] = [];
-    for (const app of ["slop", "peon", "friends", "ntwrk"] as AppId[]) { codes.push((await call(c, app, "POST", "/api/auth/otp/start", { phone })).status); c.clock.t += 31_000; }
+    for (const app of ["love", "career", "friendship", "ntwrk"] as AppId[]) { codes.push((await call(c, app, "POST", "/api/auth/otp/start", { phone })).status); c.clock.t += 31_000; }
     expect(codes).toEqual([200, 200, 200, 429]);
     // No trusted header configured: X-Forwarded-For and CF-Connecting-IP are the client's own words.
     const open = make(store, { ipOf: undefined, env: { PLATFORM_ENV: "dev" } });
     open.clock.t = Date.UTC(2026, 9, 9, 12, 0, 1);
     const spoofed: number[] = [];
-    for (let i = 0; i < 12; i++) spoofed.push((await open.api.fetch(new Request(`http://${HOSTS.slop}/api/auth/otp/start`, {
-      method: "POST", headers: { host: HOSTS.slop, "content-type": "application/json", "x-forwarded-for": `10.0.0.${i}`, "cf-connecting-ip": `10.1.0.${i}` },
+    for (let i = 0; i < 12; i++) spoofed.push((await open.api.fetch(new Request(`http://${HOSTS.love}/api/auth/otp/start`, {
+      method: "POST", headers: { host: HOSTS.love, "content-type": "application/json", "x-forwarded-for": `10.0.0.${i}`, "cf-connecting-ip": `10.1.0.${i}` },
       body: JSON.stringify({ phone: newPhone() }),
     }), { requestIP: () => ({ address: "192.0.2.50" }) }))!.status);
     expect(spoofed).toEqual([...Array(10).fill(200), 429, 429]);
@@ -555,79 +555,79 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
     const logs: string[] = [];
     const c = make(store, { otpLimits: { globalPerHour: 2 }, log: s => logs.push(s) });
     c.clock.t = Date.UTC(2026, 9, 10, 9, 0, 1);
-    const st = async () => (await call(c, "slop", "POST", "/api/auth/otp/start", { phone: newPhone() }, undefined, { "x-real-ip": `198.18.0.${++ipSeq % 250}` })).status;
+    const st = async () => (await call(c, "love", "POST", "/api/auth/otp/start", { phone: newPhone() }, undefined, { "x-real-ip": `198.18.0.${++ipSeq % 250}` })).status;
     expect([await st(), await st(), await st()]).toEqual([200, 200, 429]);
     expect(logs.some(l => l.includes("ALERT"))).toBe(true);
     const d = make(store), phone = newPhone();
     d.clock.t = Date.UTC(2026, 9, 10, 11, 0, 1);
     const results: number[] = [];
-    for (const app of ["slop", "peon", "friends"] as AppId[]) {
+    for (const app of ["love", "career", "friendship"] as AppId[]) {
       await call(d, app, "POST", "/api/auth/otp/start", { phone }); d.clock.t += 31_000;
       for (let i = 0; i < 4; i++) results.push((await call(d, app, "POST", "/api/auth/otp/verify", { phone, code: "999999" })).status);
     }
     // 12 wrong tries: the 11th and 12th are refused before any check. Then even the right code is refused this hour.
     expect(results.every(r => r === 400)).toBe(true);
-    expect((await call(d, "friends", "POST", "/api/auth/otp/verify", { phone, code: d.otp.codes.get(phone) })).status).toBe(400);
+    expect((await call(d, "friendship", "POST", "/api/auth/otp/verify", { phone, code: d.otp.codes.get(phone) })).status).toBe(400);
     d.clock.t += 3_600_000;
-    await call(d, "friends", "POST", "/api/auth/otp/start", { phone });
-    expect((await call(d, "friends", "POST", "/api/auth/otp/verify", { phone, code: d.otp.codes.get(phone) })).status).toBe(200);
+    await call(d, "friendship", "POST", "/api/auth/otp/start", { phone });
+    expect((await call(d, "friendship", "POST", "/api/auth/otp/verify", { phone, code: d.otp.codes.get(phone) })).status).toBe(200);
   });
 
   test("OTP: checks refused by the per-number budget do not spend the per-IP check budget", async () => {
     const c = make(store), a = newPhone(), b = newPhone();
     c.clock.t = Date.UTC(2026, 9, 10, 13, 0, 1);
     const ip = { "x-real-ip": "203.0.113.9" };
-    const verify = (phone: string, code: string) => call(c, "peon", "POST", "/api/auth/otp/verify", { phone, code }, undefined, ip);
-    await call(c, "peon", "POST", "/api/auth/otp/start", { phone: a }, undefined, ip);
+    const verify = (phone: string, code: string) => call(c, "career", "POST", "/api/auth/otp/verify", { phone, code }, undefined, ip);
+    await call(c, "career", "POST", "/api/auth/otp/start", { phone: a }, undefined, ip);
     const wrong = c.otp.codes.get(a) === "000000" ? "111111" : "000000";
     for (let i = 0; i < 30; i++) expect((await verify(a, wrong)).status).toBe(400);
-    await call(c, "peon", "POST", "/api/auth/otp/start", { phone: b }, undefined, ip);
+    await call(c, "career", "POST", "/api/auth/otp/start", { phone: b }, undefined, ip);
     expect((await verify(b, c.otp.codes.get(b)!)).status).toBe(200);
   });
 
   test("a rotated session keeps working for a short grace time (requests in flight are not logged out)", async () => {
     const c = make(store), phone = newPhone();
-    const cookie = await login(c, "slop", phone);
+    const cookie = await login(c, "love", phone);
     c.clock.t += 25 * 3_600_000;
-    const a = await call(c, "slop", "GET", "/api/me", undefined, cookie);
+    const a = await call(c, "love", "GET", "/api/me", undefined, cookie);
     expect(a.status).toBe(200);
-    expect(a.setCookie).toContain("sid_slop=");
-    expect((await call(c, "slop", "GET", "/api/me", undefined, cookie)).status).toBe(200); // in flight with the old cookie
+    expect(a.setCookie).toContain("sid_love=");
+    expect((await call(c, "love", "GET", "/api/me", undefined, cookie)).status).toBe(200); // in flight with the old cookie
     c.clock.t += 61_000;
-    expect((await call(c, "slop", "GET", "/api/me", undefined, cookie)).status).toBe(401);
-    expect((await call(c, "slop", "GET", "/api/me", undefined, a.setCookie.split(";")[0])).status).toBe(200);
+    expect((await call(c, "love", "GET", "/api/me", undefined, cookie)).status).toBe(401);
+    expect((await call(c, "love", "GET", "/api/me", undefined, a.setCookie.split(";")[0])).status).toBe(200);
   });
 
   test("PLAT-12 STOP on the web stops every app (PRD 40.3); leave is one app", async () => {
     const stopper = make(store, { env: { PLATFORM_ENV: "dev" } }), stopped = newPhone();
-    const b = await login(stopper, "friends", stopped);
-    await join(stopper, "friends", b, 33);
-    await join(stopper, "peon", await login(stopper, "peon", stopped), 33);
-    expect((await call(stopper, "friends", "POST", "/api/me/stop", {}, b)).status).toBe(200);
-    expect(await stopper.api.accounts.optedIn("friends", stopped)).toBe(false);
-    expect(await stopper.api.accounts.optedIn("peon", stopped)).toBe(false);
-    expect((await store.lastConsent(stopped, "slop")).global).toMatchObject({ app: null, state: "opted_out" });
-    expect((await store.lastConsent(stopped, "friends")).app).toMatchObject({ app: "friends", state: "opted_in" });
+    const b = await login(stopper, "friendship", stopped);
+    await join(stopper, "friendship", b, 33);
+    await join(stopper, "career", await login(stopper, "career", stopped), 33);
+    expect((await call(stopper, "friendship", "POST", "/api/me/stop", {}, b)).status).toBe(200);
+    expect(await stopper.api.accounts.optedIn("friendship", stopped)).toBe(false);
+    expect(await stopper.api.accounts.optedIn("career", stopped)).toBe(false);
+    expect((await store.lastConsent(stopped, "love")).global).toMatchObject({ app: null, state: "opted_out" });
+    expect((await store.lastConsent(stopped, "friendship")).app).toMatchObject({ app: "friendship", state: "opted_in" });
     // The leave button: that app only.
     const c = make(store), phone = newPhone();
-    const f = await login(c, "friends", phone);
-    await join(c, "friends", f, 33);
-    await join(c, "peon", await login(c, "peon", phone), 33);
-    expect((await call(c, "friends", "POST", "/api/me/delete", { scope: "app" }, f)).status).toBe(200);
-    expect([await c.api.accounts.optedIn("friends", phone), await c.api.accounts.optedIn("peon", phone)]).toEqual([false, true]);
+    const f = await login(c, "friendship", phone);
+    await join(c, "friendship", f, 33);
+    await join(c, "career", await login(c, "career", phone), 33);
+    expect((await call(c, "friendship", "POST", "/api/me/delete", { scope: "app" }, f)).status).toBe(200);
+    expect([await c.api.accounts.optedIn("friendship", phone), await c.api.accounts.optedIn("career", phone)]).toEqual([false, true]);
   });
 
   test("the app comes from the Host; a different explicit app, an unknown host and a cross-site Origin are refused", async () => {
     const c = make(store);
-    expect((await call(c, "peon", "GET", "/api/app")).body).toEqual({
-      id: "peon", name: "peon", domain: "peon.biz", joinMode: "open", minJoinAge: 13, minMatchAge: 18, keywords: ["peon", "peon.biz", "www.peon.biz"],
-      poweredBy: "All of these apps are powered by The Network.", consent: APPS.peon.consent,
+    expect((await call(c, "career", "GET", "/api/app")).body).toEqual({
+      id: "career", name: "peon", domain: "peon.biz", joinMode: "open", minJoinAge: 13, minMatchAge: 18, keywords: ["peon", "career", "peon.biz", "www.peon.biz"],
+      poweredBy: "All of these apps are powered by The Network.", consent: APPS.career.consent,
     });
-    expect((await call(c, "peon", "GET", "/api/app?app=slop")).body).toEqual({ ok: false, error: "app_mismatch" });
-    expect((await call(c, "peon", "POST", "/api/auth/otp/start", { app: "slop", phone: newPhone() })).status).toBe(400);
+    expect((await call(c, "career", "GET", "/api/app?app=love")).body).toEqual({ ok: false, error: "app_mismatch" });
+    expect((await call(c, "career", "POST", "/api/auth/otp/start", { app: "love", phone: newPhone() })).status).toBe(400);
     const res = await c.api.fetch(new Request("http://evil.example/api/app", { headers: { host: "evil.example" } }));
     expect(res!.status).toBe(404);
-    expect((await call(c, "peon", "POST", "/api/auth/otp/start", { phone: newPhone() }, undefined, { origin: "http://localhost:5102" })).status).toBe(403);
+    expect((await call(c, "career", "POST", "/api/auth/otp/start", { phone: newPhone() }, undefined, { origin: "http://localhost:5102" })).status).toBe(403);
     expect(await c.api.fetch(new Request("http://localhost:5103/index.html"))).toBeUndefined();
   });
 });
@@ -636,18 +636,18 @@ describe("consent ledger", () => {
   const app = (id: AppId): AppInfo => APPS[id];
   const ev = (a: AppId | null, state: "opted_in" | "opted_out", at: number) => ({ e164: "+12125550199", app: a, state, source: "t", at });
   test("STOP stops one app; STOP ALL stops every app until START on that app's line", () => {
-    const events = [ev("slop", "opted_in", 1), ev("peon", "opted_in", 2), ev("slop", "opted_out", 3)];
-    expect(resolveConsent(lastEvents(events, "+12125550199", "slop"))).toBe("opted_out");
-    expect(resolveConsent(lastEvents(events, "+12125550199", "peon"))).toBe("opted_in");
+    const events = [ev("love", "opted_in", 1), ev("career", "opted_in", 2), ev("love", "opted_out", 3)];
+    expect(resolveConsent(lastEvents(events, "+12125550199", "love"))).toBe("opted_out");
+    expect(resolveConsent(lastEvents(events, "+12125550199", "career"))).toBe("opted_in");
     events.push(ev(null, "opted_out", 4));
-    expect(resolveConsent(lastEvents(events, "+12125550199", "peon"))).toBe("opted_out");
-    expect(resolveConsent(lastEvents(events, "+12125550199", "friends"))).toBe("opted_out");
-    events.push(ev("peon", "opted_in", 5));
-    expect(resolveConsent(lastEvents(events, "+12125550199", "peon"))).toBe("opted_in");
-    expect(resolveConsent(lastEvents(events, "+12125550199", "slop"))).toBe("opted_out");
+    expect(resolveConsent(lastEvents(events, "+12125550199", "career"))).toBe("opted_out");
+    expect(resolveConsent(lastEvents(events, "+12125550199", "friendship"))).toBe("opted_out");
+    events.push(ev("career", "opted_in", 5));
+    expect(resolveConsent(lastEvents(events, "+12125550199", "career"))).toBe("opted_in");
+    expect(resolveConsent(lastEvents(events, "+12125550199", "love"))).toBe("opted_out");
     // The STOP reply says every app stopped; no STOP text says another app is "not affected" (PLAT-12).
     for (const a of Object.values(APPS)) { expect(a.brand.stop).toContain("any app on this number"); expect(a.brand.stop + a.brand.help).not.toContain("not affected"); }
-    expect(app("slop").id).toBe("slop");
+    expect(app("love").id).toBe("love");
   });
   test("keywords on any app's line: STOP and STOP ALL are every app with the every-app reply, START is this app", () => {
     const p = "+12125550199";
@@ -656,8 +656,8 @@ describe("consent ledger", () => {
         expect(keywordEvent(detectKeyword(word)!, p, app, 1, { line: "+12125550100" })).toEqual({ event: expect.objectContaining({ app: null, state: "opted_out" }), reply: app.brand.stop });
       }
     }
-    expect(keywordEvent(detectKeyword(" start ")!, p, APPS.peon, 1).event).toMatchObject({ app: "peon", state: "opted_in" });
-    expect(keywordEvent("help", p, APPS.friends, 1).event).toBeUndefined();
+    expect(keywordEvent(detectKeyword(" start ")!, p, APPS.career, 1).event).toMatchObject({ app: "career", state: "opted_in" });
+    expect(keywordEvent("help", p, APPS.friendship, 1).event).toBeUndefined();
     expect(detectKeyword("stop by later")).toBeUndefined();
   });
 });

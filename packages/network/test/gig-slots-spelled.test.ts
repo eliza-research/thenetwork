@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { isGigCommand, parseGigPosting } from "../src/gigs.ts";
 
-// spec/peonGig.md, "Every gig states a paid rate within unit bounds and a valid slot
+// spec/careerGig.md, "Every gig states a paid rate within unit bounds and a valid slot
 // count": a stated slot count is recorded as stated, so a spelled count must read
 // whole (like job openings) instead of being dropped to the one-slot default.
 test("spelled gig slot counts read whole", () => {
