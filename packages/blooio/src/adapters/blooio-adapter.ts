@@ -25,6 +25,19 @@ function normalizeReceiptTransport(raw: unknown): Transport | undefined {
 
 const MAX_RECEIPT_CACHE_ENTRIES = 1024;
 
+function nonBlank(value: unknown): string | undefined {
+  const s = typeof value === "string" ? value.trim() : "";
+  return s || undefined;
+}
+
+function chatFromTo(to: string): string | undefined {
+  return to.startsWith("chat:") ? nonBlank(to.slice(5)) : nonBlank(to);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
 /** ChannelAdapter over the real Blooio API with read-only delivery-status receipt recovery. */
 export class BlooioAdapter implements ChannelAdapter {
   readonly kind = "blooio" as const;
@@ -34,16 +47,21 @@ export class BlooioAdapter implements ChannelAdapter {
 
   async send(req: SendRequest): Promise<SendReceipt> {
     const receipt = await this.client.send({ ...req, from: req.from ?? this.defaultFrom });
-    const chatId = receipt.chatId ?? (req.to.startsWith("chat:") ? req.to.slice(5) : req.to);
-    if (this.#sentByKey.size >= MAX_RECEIPT_CACHE_ENTRIES) {
-      const oldest = this.#sentByKey.keys().next().value;
-      if (oldest !== undefined) this.#sentByKey.delete(oldest);
+    const providerMessageId = nonBlank(receipt.providerMessageId);
+    const chatId = nonBlank(receipt.chatId) ?? chatFromTo(req.to);
+    if (providerMessageId && chatId) {
+      if (this.#sentByKey.has(req.idempotencyKey)) {
+        this.#sentByKey.delete(req.idempotencyKey);
+      } else if (this.#sentByKey.size >= MAX_RECEIPT_CACHE_ENTRIES) {
+        const oldest = this.#sentByKey.keys().next().value;
+        if (oldest !== undefined) this.#sentByKey.delete(oldest);
+      }
+      this.#sentByKey.set(req.idempotencyKey, {
+        providerMessageId,
+        chatId,
+        transport: receipt.transport,
+      });
     }
-    this.#sentByKey.set(req.idempotencyKey, {
-      providerMessageId: receipt.providerMessageId,
-      chatId,
-      transport: receipt.transport,
-    });
     return receipt;
   }
 
@@ -54,9 +72,13 @@ export class BlooioAdapter implements ChannelAdapter {
    */
   async receipt(req: SendRequest): Promise<SendReceipt> {
     const cached = this.#sentByKey.get(req.idempotencyKey);
-    const chatId = req.chatId ?? (req.to.startsWith("chat:") ? req.to.slice(5) : undefined) ?? cached?.chatId ?? req.to;
-    const messageId = req.providerMessageId ?? cached?.providerMessageId;
-    if (!messageId) {
+    const chatId =
+      nonBlank(req.chatId) ??
+      (req.to.startsWith("chat:") ? nonBlank(req.to.slice(5)) : undefined) ??
+      nonBlank(cached?.chatId) ??
+      chatFromTo(req.to);
+    const messageId = nonBlank(req.providerMessageId) ?? nonBlank(cached?.providerMessageId);
+    if (!messageId || !chatId) {
       // Without a provider message id there is nothing to look up: querying by
       // idempotency key 404s even for admitted messages, and that must not be
       // read as "the provider never admitted the key". The send stays uncertain.
@@ -68,7 +90,10 @@ export class BlooioAdapter implements ChannelAdapter {
     } catch (err) {
       if (err instanceof BlooioApiError) {
         if (err.status === 404) {
-          throw new ChannelSendError(err.message, "invalid", 404, "not_found");
+          if (!nonBlank(cached?.providerMessageId)) {
+            throw new ChannelSendError(err.message, "invalid", 404, "not_found");
+          }
+          throw new ChannelSendError(err.message, "retryable", 404);
         }
         if (err.status === 401 || err.status === 403) {
           throw new ChannelSendError(err.message, "auth", err.status, err.code);
@@ -80,16 +105,20 @@ export class BlooioAdapter implements ChannelAdapter {
         "retryable",
       );
     }
-    const obj = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-    const data = (obj.data && typeof obj.data === "object" ? obj.data : obj) as Record<string, unknown>;
-    const providerMessageId =
-      typeof data.id === "string" && data.id
-        ? data.id
-        : typeof data.message_id === "string" && data.message_id
-          ? data.message_id
-          : messageId;
-    const resolvedChatId =
-      typeof data.chat_id === "string" && data.chat_id ? data.chat_id : chatId;
+    if (!isRecord(raw) || (raw.data !== undefined && !isRecord(raw.data))) {
+      throw new ChannelSendError("Blooio receipt lookup returned an invalid payload", "retryable");
+    }
+    const data = isRecord(raw.data) ? raw.data : raw;
+    const reportedMessageId = nonBlank(data.id) ?? nonBlank(data.message_id);
+    if (reportedMessageId && reportedMessageId !== messageId) {
+      throw new ChannelSendError("Blooio receipt lookup returned a mismatched message id", "retryable");
+    }
+    const reportedChatId = nonBlank(data.chat_id);
+    if (reportedChatId && reportedChatId !== chatId) {
+      throw new ChannelSendError("Blooio receipt lookup returned a mismatched chat id", "retryable");
+    }
+    const providerMessageId = reportedMessageId ?? messageId;
+    const resolvedChatId = reportedChatId ?? chatId;
     const status = normalizeReceiptStatus(data.status);
     if (!status) {
       throw new ChannelSendError("Blooio receipt lookup returned no known status", "retryable");
