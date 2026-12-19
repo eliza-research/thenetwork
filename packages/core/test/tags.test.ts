@@ -291,7 +291,6 @@ describe("Bitmasks, hard filters, FHA exemption & Zero-Tag-Invariant affinity", 
     expect(evaluateTagHardFilters(catAllergic, [makeTag("pet:has_dogs")], "Friend")).toBeNull();
     const dogAllergic = [makeTag("pet:dog_allergy", { polarity: "avoids", filterMode: "hard" })];
     expect(evaluateTagHardFilters(dogAllergic, [makeTag("pet:has_cats")], "Friend")).toBeNull();
-    // Species-specific allergies do not reject other-pet owners.
     expect(evaluateTagHardFilters(catAllergic, [makeTag("pet:has_other_pets")], "Friend")).toBeNull();
     expect(evaluateTagHardFilters(dogAllergic, [makeTag("pet:has_other_pets")], "Friend")).toBeNull();
 

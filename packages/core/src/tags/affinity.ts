@@ -256,10 +256,6 @@ function checkDirectionalHardFilters(
       }
     }
 
-    // General pet allergy also hard-conflicts with other-pet owners. There is no
-    // has_other_pets -> pet_allergy relation edge: cat_allergy/dog_allergy have
-    // pet_allergy as a broader ancestor, so such an edge would make a species-
-    // specific allergy reject other-pet owners too.
     if (s.tagId === "pet:pet_allergy" && (s.polarity === "has" || s.polarity === "avoids")) {
       for (const p of partnerOwn) {
         if (p.tagId === "pet:has_other_pets") return "tag_hard_conflict";
