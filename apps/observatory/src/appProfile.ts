@@ -61,7 +61,9 @@ const ageVerifiedOf = (d: MemberDetail) => tagsOf(d.facets).includes("verify:age
  */
 function ageCheckFailed(d: MemberDetail): boolean {
   const checks = d.facets.filter(f => !isScoreFacet(f) && f.tags.some(t => t.startsWith("verify:age:")));
-  const last = checks.sort((a, b) => (b.validFrom ?? -Infinity) - (a.validFrom ?? -Infinity) || (a.id < b.id ? 1 : -1))[0];
+  const failed = (f: Facet) => f.tags.includes("verify:age:fail");
+  const last = checks.sort((a, b) => (b.validFrom ?? -Infinity) - (a.validFrom ?? -Infinity)
+    || Number(failed(b)) - Number(failed(a)) || (a.id < b.id ? 1 : -1))[0];
   return !!last?.tags.includes("verify:age:fail");
 }
 
