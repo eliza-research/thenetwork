@@ -54,11 +54,11 @@ export function parseNetworkCollectionScope(text: string): NetworkCollectionScop
 /** Do not trim the original text: callers hash exactly the stored inbound bytes, separately. */
 export function parseNetworkCollectionCommand(text: string): NetworkCollectionCommand | undefined {
   if (typeof text !== "string" || text.length > 557 || /[\u0000-\u001f\u007f]/u.test(text)) return undefined;
-  const m = /^collect ([0-9a-f-]{36})(?: (.+))?$/.exec(text);
+  const m = /^collect ([0-9a-fA-F-]{36})(?: (.+))?$/.exec(text);
   if (!m || !UUID.test(m[1]!)) return undefined;
-  if (m[2] === undefined) return { kind: "help", batchId: m[1]! };
+  if (m[2] === undefined) return { kind: "help", batchId: m[1]!.toLowerCase() };
   const scope = parseNetworkCollectionScope(m[2]);
-  return scope ? { kind: "collect", batchId: m[1]!, scope } : undefined;
+  return scope ? { kind: "collect", batchId: m[1]!.toLowerCase(), scope } : undefined;
 }
 
 /** Fixed lifetime from the verified stored turn, never from retry/collection execution time. */
