@@ -38,6 +38,13 @@ describe("every minor cue in a report reads as minor from one table", () => {
     ["él cumple 18 mañana", 17],
     ["la persona tiene 14 años", 14],
     ["este chico tiene quince años", 15],
+    ["my date's age is 16", 16],
+    ["the guy's age is 16", 16],
+    ["his real age is 16", 16],
+    ["Alex's age is 16", 16],
+    ["él es menor", 17],
+    ["ella es adolescente", 17],
+    ["ella es una niña", 17],
   ])("reads %j as current age %i and kind minor", (text, age) => {
     expect(otherAgeStated(text)).toBe(age);
     expect(reportKindOf(text)).toBe("minor");
@@ -86,6 +93,10 @@ describe("every minor cue in a report reads as minor from one table", () => {
     "dinner was fine",
     "he is 16 minutes late",
     "él es un menor problema",
+    "ella tiene un niño de cinco años",
+    "él tiene una niña",
+    "ella tiene un menor a su cargo",
+    "él es menor que yo",
     "she is 5 feet tall",
   ])("does not read %j as a minor report", (text) => {
     expect(otherAgeStated(text)).toBeUndefined();

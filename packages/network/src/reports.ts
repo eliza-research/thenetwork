@@ -21,26 +21,18 @@ const ABSENCE_PHRASE = new RegExp(`${ABSENCE.source}|${MISSED_MEETING.source}`, 
 const FIRST_PERSON_ABSENCE = /\b(?:i|we)(?:\s+(?:[a-z]+ly|just|still|even|also|both))*(?:\s+(?:was|were)(?:\s+(?:a|the))?)?\s+$/i;
 const IMPLIED_FIRST_PERSON = /^\s*(?:sorry|sadly|unfortunately)?\s*$/i;
 
-const NON_COUNTERPART_SUBJECT = /^(?:i|we|it|you|that|this|there|which|what|who|son|daughter|kid|kids|child|baby|brother|sister|nephew|niece|cousin|dog|cat|puppy|car|lease|apartment|building|startup|company|record|streak|bike|laptop|phone|team|group|band|club|class|cohort|batch|dinner|coffee|parking|uber|lyft|bill|weather|food|drinks?|meal|lunch|breakfast|table|ticket|cab|taxi|venue|place|restaurant|bar|cafe|hotel|service|film|movie|show|drive|ride|walk|flight|trip|check|order|cost|price|entry|cocktail|beer|wine|tip|admission|age|edad|no|not|never|nunca|yo|nosotros|nosotras|esto|eso|hijo|hija|hermano|hermana|sobrino|sobrina|primo|prima|perro|gato|carro|coche)$/i;
+const NON_COUNTERPART_SUBJECT = /^(?:i|we|it|you|that|this|there|which|what|who|son|daughter|kid|kids|child|baby|brother|sister|nephew|niece|cousin|dog|cat|puppy|car|lease|apartment|building|startup|company|record|streak|bike|laptop|phone|team|group|band|club|class|cohort|batch|dinner|coffee|parking|uber|lyft|bill|weather|food|drinks?|meal|lunch|breakfast|table|ticket|cab|taxi|venue|place|restaurant|bar|cafe|hotel|service|film|movie|show|drive|ride|walk|flight|trip|check|order|cost|price|entry|cocktail|beer|wine|tip|admission|no|not|never|nunca|yo|nosotros|nosotras|esto|eso|hijo|hija|hermano|hermana|sobrino|sobrina|primo|prima|perro|gato|carro|coche|my age|mi edad)$/i;
 const TURN_ADVERB_SUBJECT = /^(?:just|recently|finally|already|also|actually|only)$/i;
 const BARE_TURN_VERB = /^\s*(?:turned(?!\s+out\b)|turns(?!\s+out\b)|will turn)\b/i;
 const SUBJECT_AGE_WORDS = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen".split(" ");
 const SPANISH_AGE_WORDS = "cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciséis diecisiete dieciocho".split(" ");
 const GRADE_WORDS = "first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth";
-/**
- * Every minor cue in one table, English and Spanish: a minor or underage, not yet or below
- * eighteen, in high, middle, elementary or primary school, a schooler, preteen, kid, child or
- * teen, a grade or grader, and menor de edad, un/una menor or adolescente, un niño or una
- * niña, en la secundaria or preparatoria, or en la escuela primaria. Adult school roles
- * (teacher, counselor, coach, principal, nurse, staff) and the Spanish maestro/maestra and
- * profesor/profesora tails are excluded where the marker is read.
- */
 const YOUTH_MARKER = "a minor|under\\s*age|under (?:18|eighteen)|below (?:18|eighteen)|not (?:18|eighteen|an adult) yet|not yet (?:18|eighteen|an adult)|in (?:high|middle|elementary|primary) school|a (?:high school|hs|middle school|elementary school) (?:student|freshman|sophomore|junior|senior)|a (?:freshman|sophomore|junior|senior) in (?:high school|hs)|a (?:high|middle|elementary)[- ]schooler|a preteen|a school (?:kid|child)|a kid|a child|a teen(?:ager)?"
   + `|in (?:the )?(?:\\d{1,2}(?:st|nd|rd|th)|${GRADE_WORDS}) grade|a (?:\\d{1,2}(?:st|nd|rd|th)|${GRADE_WORDS}) grader`
-  + "|menor de edad|un(?:a)? menor|un(?:a)? adolescente|un niño|una niña|en (?:la |una )?(?:secundaria|preparatoria)|estudiante de (?:secundaria|preparatoria)|en la escuela primaria";
+  + "|menor de edad|un(?:a)? menor|un(?:a)? adolescente|un niño|una niña|menor(?![ \\t]+que\\b)|adolescente|en (?:la |una )?(?:secundaria|preparatoria)|estudiante de (?:secundaria|preparatoria)|en la escuela primaria";
 const AGE_REPORT = new RegExp(
-  "(?<![a-záéíóúñü])(?<subject>my (?:date|match)|(?:the|this) (?:guy|girl|person(?: i met)?|dude|man|woman)|(?:his|her|their) age|su edad|mi cita|la persona|el chico|la chica|este (?:chico|hombre)|esta (?:chica|mujer)|él|ella|[a-z][a-z'-]+?)"
-  + "(?:'s|'re| is| was| are| were| is aged| was aged| will be| admitted to being| admits to being| turned out to be| turns out to be|(?: (?:just|recently|finally|already|also|actually|only))? (?:turned|turns|will turn)|(?:'s| is) turning|'s just turned| tiene| tienen| es| era| está| esta| cumplió| cumple| va a cumplir| acaba de cumplir)[ \\t]+"
+  "(?<![a-záéíóúñü])(?<subject>my (?:date|match)|(?:the|this) (?:guy|girl|person(?: i met)?|dude|man|woman)|my age|mi edad|(?:his|her|their) age|su edad|mi cita|la persona|el chico|la chica|este (?:chico|hombre)|esta (?:chica|mujer)|él|ella|[a-z][a-z'-]+?)"
+  + "(?<verb>'s|'re| is| was| are| were| is aged| was aged| will be| admitted to being| admits to being| turned out to be| turns out to be|(?: (?:just|recently|finally|already|also|actually|only))? (?:turned|turns|will turn)|(?:'s| is) turning|'s just turned| tiene| tienen| es| era| está| esta| cumplió| cumple| va a cumplir| acaba de cumplir)[ \\t]+"
   + "(?:(?:only|just|actually|literally|barely|like|still|solo|solamente|apenas|recién)[ \\t]+){0,2}"
   + "(?:(?:(?:an?|un|una)[ \\t]+)?(?<age>\\d{1,2}(?!\\d)|(?:" + SUBJECT_AGE_WORDS.join("|") + "|" + SPANISH_AGE_WORDS.join("|") + "|dieciseis)\\b)"
   + "(?:[ \\t-]*(?:years?[ \\t-]+(?:old|of age)|yrs?[ \\t-]+old|y\\.?/?o\\.?|años|anos)\\b)?"
@@ -56,7 +48,7 @@ export function otherAgeStated(body: string): number | undefined {
   const t = body.normalize("NFKC").replace(/[‘’ʼ]/g, "'").replace(/[“”]/g, '"');
   let lowest: number | undefined;
   for (const match of t.matchAll(AGE_REPORT)) {
-    const { subject, age, youth } = match.groups!;
+    const { subject, verb, age, youth } = match.groups!;
     const ageWord = (age?.toLowerCase() ?? "").replace("dieciseis", "dieciséis");
     const englishAge = SUBJECT_AGE_WORDS.indexOf(ageWord);
     let value = youth ? ADULT_AGE - 1 : age && /^\d/.test(age) ? Number(age) : englishAge >= 0 ? englishAge : SPANISH_AGE_WORDS.indexOf(ageWord);
@@ -74,7 +66,8 @@ export function otherAgeStated(body: string): number | undefined {
       }
     }
     const adverbTurnSubject = !!subject && TURN_ADVERB_SUBJECT.test(subject) && BARE_TURN_VERB.test(match[0].slice(subject.length));
-    const eligibleSubject = !!subject && !NON_COUNTERPART_SUBJECT.test(subject) && !adverbTurnSubject;
+    const eligibleSubject = !!subject && !NON_COUNTERPART_SUBJECT.test(subject) && !adverbTurnSubject
+      && !(youth && /^(?:tiene|tienen)$/i.test((verb ?? "").trim()));
     const prefix = reportClauseBefore(t, match.index);
     const affirmative = !quoteStillOpen(t.slice(0, match.index)) && !ACTIVE_DENIAL.test(prefix)
       && !AGE_REPORT_CONDITION.test(prefix) && !after.trimStart().startsWith("?")
