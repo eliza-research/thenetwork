@@ -132,7 +132,8 @@ export function DrawerTabs({
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 sm:flex-nowrap">
           <TabsList aria-label={label} className="min-w-0 flex-1 overflow-x-auto border-b-0">
             {tabs.map((tab) => {
-              const count = counts[tab];
+              const rawCount = counts[tab];
+              const count = rawCount && (typeof rawCount.value !== "number" || (Number.isFinite(rawCount.value) && rawCount.value >= 0)) ? rawCount : undefined;
               return (
                 <TabsTrigger key={tab} value={tab} onClick={() => onChooseTab(tab)}>
                   {drawerTabLabel[tab]}
