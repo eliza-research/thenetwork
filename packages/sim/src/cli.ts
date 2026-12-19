@@ -15,6 +15,7 @@ import { defaultLLM, judgeLLM, type ResponseInfo } from "@thenetwork/core";
 import type { RunRecord } from "@thenetwork/core";
 import { formatMetrics } from "./judge/metrics.ts";
 import { judgeMessageQuality, privacyAudit } from "./judge/llmJudges.ts";
+import { evenlySpacedSample } from "./judge/sample.ts";
 import { LLMPersonaAgent, type LLMUsageSummary } from "./agent/llmAgent.ts";
 import { PolicyPersonaAgent } from "./agent/policy.ts";
 import { generatePersonas } from "./generator.ts";
@@ -180,8 +181,7 @@ async function judgeRun(records: RunRecord[], k: number) {
   const judgeResponses: ResponseInfo[] = [];
   const judge = judgeLLM({ onResponse: info => judgeResponses.push(info) }); // judge model per JUDGE_PROVIDER / JUDGE_MODEL
   const sent = records.flatMap(r => (r.type === "message" && r.msg.direction === "outbound" && !r.msg.system && r.msg.status === "delivered" ? [r.msg] : []));
-  const step = Math.max(1, Math.floor(sent.length / Math.max(1, k)));
-  const sample = sent.filter((_, i) => i % step === 0).slice(0, k);
+  const sample = evenlySpacedSample(sent, k);
   const errors: string[] = [];
   const contextFor = (m: typeof sample[number]): string | undefined => {
     const t = m.meta?.type;
