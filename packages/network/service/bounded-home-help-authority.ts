@@ -1,13 +1,13 @@
 import { canBeMatched, DAY, HOUR, type MemberId, type WorldSnapshot } from "@thenetwork/core";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import { availabilityProb, canInterrupt, canSendLogistics, standingFromFacets } from "../../engine/src/attention.ts";
 import { resolveConfig, type EngineConfigInput } from "../../engine/src/config.ts";
 import { localEmbed } from "../../engine/src/embed.ts";
 import { memberReason, pairReason } from "../../engine/src/filters.ts";
 import { validityIncludes } from "../../engine/src/interval.ts";
 import { buildWorld, pairKey } from "../../engine/src/world.ts";
-import type { Accounts } from "../../platform/src/accounts.ts";
-import type { AppId, AppInfo } from "../../platform/src/apps.ts";
+import type { Accounts } from "@thenetwork/platform/accounts";
+import type { AppId, AppInfo } from "@thenetwork/platform/apps";
 import type { HomeHelpAuthority, HomeHelpDraft } from "../src/bounded-help.ts";
 import { ALLOWED_CATEGORIES, presentInNyc, storedInviteNoticePartyCurrent, type NetworkState } from "../src/network.ts";
 import { NY, OUTREACH } from "../src/outreach.ts";
@@ -92,17 +92,6 @@ function hasCapacity(party: Party, requester: boolean, now: number, ongoingConse
   return !member.onlyWhenAsked && member.proactive.filter(at => now - at < budget.days * DAY).length < budget.n;
 }
 
-/** Require the attendance ledger to record both members at the same public meeting. */
-async function attendedTogether(tx: SQL, app: AppId, requester: MemberId, helper: MemberId): Promise<boolean> {
-  const rows = await tx<{ plan_id: string }[]>`select event->>'planId' as plan_id
-    from network.capital_events where app_id=${app} and type='plan_attended' and event->'publicVenue'='true'::jsonb
-    and event->>'planId' is not null and (
-      (member_id=${requester} and event->'counterparts' @> jsonb_build_array(${helper}::text))
-      or (member_id=${helper} and event->'counterparts' @> jsonb_build_array(${requester}::text))
-    ) group by event->>'planId' having count(distinct member_id)=2 limit 1`;
-  return rows.length > 0;
-}
-
 export function createBoundedHomeHelpAuthority(deps: BoundedHomeHelpAuthorityDeps): HomeHelpAuthority {
   async function currentParties(tx: SQL, app: AppId, ids: MemberId[], now: number): Promise<Party[] | undefined> {
     if (!ALLOWED_CATEGORIES[app]?.includes("help")) return;
@@ -177,8 +166,7 @@ export function createBoundedHomeHelpAuthority(deps: BoundedHomeHelpAuthorityDep
           || pairReason(world, first, second, "help")) return ineligible;
       }
       const singleton = helperIds.length === 1 ? helperIds[0] : undefined;
-      const singletonPreviouslyMet = !!singleton && (world.edgeHas(owner.requesterId, singleton, "met")
-        || await attendedTogether(tx, owner.app, owner.requesterId, singleton));
+      const singletonPreviouslyMet = !!singleton && world.edgeHas(owner.requesterId, singleton, "met");
       return { everyoneEligible: true, singletonPreviouslyMet };
     },
   };

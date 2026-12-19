@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { MINUTE, SimClock } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
-import { dropTestDb, pgAvailable, testDb } from "../../../apps/observatory/test/pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../db/test/pg.ts";
 import { APPS, type AppId } from "../../platform/src/apps.ts";
 import { PgPeopleStore } from "../../platform/src/pg-store.ts";
 import { DryRunAdapter } from "../service/channel.ts";
@@ -20,16 +20,16 @@ let phoneSeq = 0;
 const newPhone = () => `+1917555${String(1000 + ++phoneSeq).padStart(4, "0")}`;
 let evt = 0;
 const open: NetworkService[] = [];
-const friendsCopy = copyFor(brandOf(APPS.friends));
-const slopCopy = copyFor(brandOf(APPS.slop));
+const friendshipCopy = copyFor(brandOf(APPS.friendship));
+const loveCopy = copyFor(brandOf(APPS.love));
 const ntwrkCopy = copyFor(brandOf(APPS.ntwrk));
-const peonCopy = copyFor(brandOf(APPS.peon));
+const careerCopy = copyFor(brandOf(APPS.career));
 
 function service(clock: SimClock) {
   const directs: { app: string; to: string; body: string }[] = [];
   const s = new NetworkService({
     url, clock, instance: "birthday", log: () => {}, env: { PLATFORM_ENV: "dev" },
-    networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "slop:nyc", matchingEnabled: false }, { id: "friends:nyc", matchingEnabled: false }, { id: "peon:nyc", matchingEnabled: false }],
+    networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "love:nyc", matchingEnabled: false }, { id: "friendship:nyc", matchingEnabled: false }, { id: "career:nyc", matchingEnabled: false }],
     tokens: "admin:adm-tok,safety:safe-tok", webhookSecret: SECRET, network: { seed: 1 },
     adapter: (_net, rt) => {
       const a = new DryRunAdapter(() => {});
@@ -67,11 +67,11 @@ async function expectExactBirth(e164: string, birthDate: number) {
   expect(row.birth_upper).toBe(birthDate);
   expect(row.birth_lower!).toBeLessThan(row.birth_upper!);
 }
-const minorSignalOf = (s: NetworkService, id: string) => s.runtimeFor("friends")!.readState(n => n.memberList().find(x => x.id === id)?.minorSignal);
+const minorSignalOf = (s: NetworkService, id: string) => s.runtimeFor("friendship")!.readState(n => n.memberList().find(x => x.id === id)?.minorSignal);
 const teenReadyOf = (s: NetworkService, id: string) =>
-  s.runtimeFor("friends")!.readState(n => (n as unknown as { rosterSideOf(memberId: string): { ready: boolean } }).rosterSideOf(id).ready);
+  s.runtimeFor("friendship")!.readState(n => (n as unknown as { rosterSideOf(memberId: string): { ready: boolean } }).rosterSideOf(id).ready);
 const olderCasesOf = (s: NetworkService, id: string) =>
-  s.runtimeFor("friends")!.readState(n => n.safetyCases().filter(c => c.memberId === id).flatMap(c => c.events).filter(e => e.kind === "older_than_stated").length);
+  s.runtimeFor("friendship")!.readState(n => n.safetyCases().filter(c => c.memberId === id).flatMap(c => c.events).filter(e => e.kind === "older_than_stated").length);
 
 async function staffMember(s: NetworkService, clock: SimClock, app: AppId, e164: string, firstName: string, age: number): Promise<string> {
   const people = new PgPeopleStore(sql);
@@ -111,11 +111,11 @@ describe.skipIf(!pgAvailable)("text join by birthday (Postgres)", () => {
     await s.start();
     const sam = newPhone();
     expect(await text(s, clock, sam, "friends.help")).toBe("join_asked");
-    expect(directs.at(-1)!.body).toBe(friendsCopy.joinAsk(APPS.friends.minJoinAge));
+    expect(directs.at(-1)!.body).toBe(friendshipCopy.joinAsk(APPS.friendship.minJoinAge));
     expect(directs.at(-1)!.body).toContain("your birthday (month, day and year)");
     expect(await text(s, clock, sam, "Sam, March 15 2010")).toBe("joined");
     await expectExactBirth(sam, 20100315);
-    expect(await outbound(await memberIdOf("friends", sam))).toContain(friendsCopy.welcomeMinor("Sam", "MinorTeenFriendNotice"));
+    expect(await outbound(await memberIdOf("friendship", sam))).toContain(friendshipCopy.welcomeMinor("Sam", "MinorTeenFriendNotice"));
   }, T);
 
   test("a teen who joins slop.date by text hears in the welcome that slop.date makes no dates under 18", async () => {
@@ -125,10 +125,10 @@ describe.skipIf(!pgAvailable)("text join by birthday (Postgres)", () => {
     const kim = newPhone();
     expect(await text(s, clock, kim, "slop.date")).toBe("join_asked");
     expect(await text(s, clock, kim, "Kim, 3/15/2010")).toBe("joined");
-    const sent = await outbound(await memberIdOf("slop", kim));
-    expect(sent).toContain(slopCopy.welcomeMinor("Kim", "MinorSlopNotice"));
-    expect(sent.some(b => b.includes(slopCopy.minorSlop))).toBe(true);
-    expect(sent).not.toContain(slopCopy.welcomeMinor("Kim", "MinorSinglePlayerNotice"));
+    const sent = await outbound(await memberIdOf("love", kim));
+    expect(sent).toContain(loveCopy.welcomeMinor("Kim", "MinorLoveNotice"));
+    expect(sent.some(b => b.includes(loveCopy.minorLove))).toBe(true);
+    expect(sent).not.toContain(loveCopy.welcomeMinor("Kim", "MinorSinglePlayerNotice"));
   }, T);
 
   test("a birthday sent as the answer to the age question is stored as an exact birth date", async () => {
@@ -136,10 +136,10 @@ describe.skipIf(!pgAvailable)("text join by birthday (Postgres)", () => {
     const { s } = service(clock);
     await s.start();
     const dee = newPhone();
-    const id = await agelessMember(s, clock, "friends", dee, "Dee");
+    const id = await agelessMember(s, clock, "friendship", dee, "Dee");
     await text(s, clock, dee, "hi");
-    expect((await outbound(id)).at(-1)).toBe(friendsCopy.welcomeAskAge("Dee"));
-    await s.runtimeFor("friends")!.deliver();
+    expect((await outbound(id)).at(-1)).toBe(friendshipCopy.welcomeAskAge("Dee"));
+    await s.runtimeFor("friendship")!.deliver();
     await text(s, clock, dee, "3/15/2010");
     await expectExactBirth(dee, 20100315);
   }, T);
@@ -149,19 +149,19 @@ describe.skipIf(!pgAvailable)("text join by birthday (Postgres)", () => {
     const { s, directs } = service(clock);
     await s.start();
     const eve = newPhone();
-    const id = await agelessMember(s, clock, "friends", eve, "Eve");
+    const id = await agelessMember(s, clock, "friendship", eve, "Eve");
     await text(s, clock, eve, "hi");
-    await s.runtimeFor("friends")!.deliver();
+    await s.runtimeFor("friendship")!.deliver();
     await text(s, clock, eve, "01/12/2009");
-    expect((await outbound(id)).at(-1)).toBe(friendsCopy.birthdayWhich("January 12, 2009", "December 1, 2009"));
+    expect((await outbound(id)).at(-1)).toBe(friendshipCopy.birthdayWhich("January 12, 2009", "December 1, 2009"));
     expect((await birthRowOf(eve)).birth_date).toBeNull();
-    await s.runtimeFor("friends")!.deliver();
+    await s.runtimeFor("friendship")!.deliver();
     await text(s, clock, eve, "December 1, 2009");
     await expectExactBirth(eve, 20091201);
     const ida = newPhone();
     expect(await text(s, clock, ida, "friends.help")).toBe("join_asked");
     expect(await text(s, clock, ida, "Ida, 01/12/2009")).toBe("join_asked");
-    expect(directs.at(-1)!.body).toBe(friendsCopy.birthdayWhich("January 12, 2009", "December 1, 2009"));
+    expect(directs.at(-1)!.body).toBe(friendshipCopy.birthdayWhich("January 12, 2009", "December 1, 2009"));
     expect(await personOf(ida)).toBeUndefined();
     expect(await text(s, clock, ida, "December 1, 2009")).toBe("joined");
     await expectExactBirth(ida, 20091201);
@@ -172,25 +172,25 @@ describe.skipIf(!pgAvailable)("text join by birthday (Postgres)", () => {
     const { s, directs } = service(clock);
     await s.start();
     const uma = newPhone();
-    const id = await agelessMember(s, clock, "friends", uma, "Uma");
+    const id = await agelessMember(s, clock, "friendship", uma, "Uma");
     await text(s, clock, uma, "hi");
-    await s.runtimeFor("friends")!.deliver();
+    await s.runtimeFor("friendship")!.deliver();
     await text(s, clock, uma, "01/12/2009");
-    expect((await outbound(id)).at(-1)).toBe(friendsCopy.birthdayWhich("January 12, 2009", "December 1, 2009"));
+    expect((await outbound(id)).at(-1)).toBe(friendshipCopy.birthdayWhich("January 12, 2009", "December 1, 2009"));
     expect((await birthRowOf(uma)).birth_date).toBeNull();
-    await s.runtimeFor("friends")!.deliver();
+    await s.runtimeFor("friendship")!.deliver();
     await text(s, clock, uma, "December");
     await expectExactBirth(uma, 20091201);
 
     const bea = newPhone();
     expect(await text(s, clock, bea, "friends.help")).toBe("join_asked");
     expect(await text(s, clock, bea, "Bea, 01/12/2009")).toBe("join_asked");
-    expect(directs.at(-1)!.body).toBe(friendsCopy.birthdayWhich("January 12, 2009", "December 1, 2009"));
+    expect(directs.at(-1)!.body).toBe(friendshipCopy.birthdayWhich("January 12, 2009", "December 1, 2009"));
     expect(await personOf(bea)).toBeUndefined();
     expect(await text(s, clock, bea, "December")).toBe("joined");
     await expectExactBirth(bea, 20091201);
     const beaPersonId = (await personOf(bea))!;
-    expect((await s.people.getMembership(beaPersonId, "friends"))?.firstName).toBe("Bea");
+    expect((await s.people.getMembership(beaPersonId, "friendship"))?.firstName).toBe("Bea");
 
     const zed = newPhone();
     expect(await text(s, clock, zed, "friends.help")).toBe("join_asked");
@@ -204,17 +204,17 @@ describe.skipIf(!pgAvailable)("text join by birthday (Postgres)", () => {
     const { s, directs } = service(clock);
     await s.start();
     const sam = newPhone();
-    const other = await agelessMember(s, clock, "slop", sam, "Sam");
+    const other = await agelessMember(s, clock, "love", sam, "Sam");
     expect(await text(s, clock, sam, "friends.help")).toBe("join_asked");
     expect(await text(s, clock, sam, "Sam, 05/12/92")).toBe("join_asked");
-    expect(directs.at(-1)).toEqual({ app: "friends", to: sam, body: friendsCopy.birthdayWhich("May 12, 1992", "December 5, 1992") });
+    expect(directs.at(-1)).toEqual({ app: "friendship", to: sam, body: friendshipCopy.birthdayWhich("May 12, 1992", "December 5, 1992") });
     expect(await birthDateOf(sam)).toBeNull();
     expect(await text(s, clock, sam, "December 6")).toBe("join_asked");
-    expect(directs.at(-1)).toEqual({ app: "friends", to: sam, body: friendsCopy.birthdayWhich("May 12, 1992", "December 5, 1992") });
+    expect(directs.at(-1)).toEqual({ app: "friendship", to: sam, body: friendshipCopy.birthdayWhich("May 12, 1992", "December 5, 1992") });
     expect(await birthDateOf(sam)).toBeNull();
     expect(await text(s, clock, sam, "December 5")).toBe("joined");
     await expectExactBirth(sam, 19921205);
-    expect((await s.people.getMembership((await personOf(sam))!, "friends"))?.firstName).toBe("Sam");
+    expect((await s.people.getMembership((await personOf(sam))!, "friendship"))?.firstName).toBe("Sam");
     expect(await sql`select id from network.messages where member_id = ${other} and direction = 'inbound'`).toEqual([]);
   }, T);
 
@@ -225,7 +225,7 @@ describe.skipIf(!pgAvailable)("text join by birthday (Postgres)", () => {
     const sam = newPhone(), ari = newPhone();
     expect(await text(s, clock, sam, "friends.help")).toBe("join_asked");
     expect(await text(s, clock, sam, "Sam, moved here 3/15/2024, 29")).toBe("join_asked");
-    expect(directs.at(-1)!.body).toBe(friendsCopy.joinAsk(APPS.friends.minJoinAge));
+    expect(directs.at(-1)!.body).toBe(friendshipCopy.joinAsk(APPS.friendship.minJoinAge));
     expect(await personOf(sam)).toBeUndefined();
     expect(await text(s, clock, sam, "29")).toBe("joined");
     expect((await birthRowOf(sam)).birth_date).toBeNull();
@@ -255,22 +255,22 @@ describe.skipIf(!pgAvailable)("text join by birthday (Postgres)", () => {
     const kim = newPhone();
     expect(await text(s, clock, kim, "friends.help")).toBe("join_asked");
     expect(await text(s, clock, kim, "Kim, 3/15/2011")).toBe("joined");
-    const friends = s.runtimeFor("friends")!;
-    await friends.tick();
-    const id = await memberIdOf("friends", kim);
-    expect(await outbound(id)).toContain(friendsCopy.welcomeMinor("Kim", "MinorTeenFriendNotice"));
+    const friendship = s.runtimeFor("friendship")!;
+    await friendship.tick();
+    const id = await memberIdOf("friendship", kim);
+    expect(await outbound(id)).toContain(friendshipCopy.welcomeMinor("Kim", "MinorTeenFriendNotice"));
     expect(await minorSignalOf(s, id)).toBe(false);
     expect(await signalsOf((await personOf(kim))!)).toBe(0);
     expect(await teenReadyOf(s, id)).toBe(true);
     await text(s, clock, kim, "I'm 15");
     await text(s, clock, kim, "I'm in 10th grade btw");
-    await friends.tick();
+    await friendship.tick();
     expect(await minorSignalOf(s, id)).toBe(false);
     expect(await teenReadyOf(s, id)).toBe(true);
     expect(await signalsOf((await personOf(kim))!)).toBe(0);
   }, T);
 
-  test("a minor's looking-for question offers friends only: \"friends and work\" enrolls friends.help alone and \"dating\" enrolls nothing", async () => {
+  test("a minor's looking-for question offers friendship only: \"friendship and work\" enrolls friends.help alone and \"love\" enrolls nothing", async () => {
     const clock = new SimClock(START);
     const { s } = service(clock);
     await s.start();
@@ -281,14 +281,14 @@ describe.skipIf(!pgAvailable)("text join by birthday (Postgres)", () => {
     expect(sent).toContain(ntwrkCopy.welcomeMinor("Pia", "MinorTeenFriendNotice"));
     expect(sent).toContain(LOOKING_FOR_ASK_MINOR);
     expect(LOOKING_FOR_ASK_MINOR).not.toMatch(/\b(work|dating|both)\b/i);
-    expect(LOOKING_FOR_ASK_MINOR).toContain("Reply FRIENDS to start.");
+    expect(LOOKING_FOR_ASK_MINOR).toContain("Reply FRIENDSHIP to start.");
     expect(await text(s, clock, pia, "friends and work")).toBe("handled");
     const apps = async (e164: string) => (await sql`select m.app_id, m.state from platform.memberships m join platform.phone_identities ph on ph.person_id = m.person_id
       where ph.e164 = ${e164} order by m.app_id`).map(r => { const row = r as { app_id: string; state: string }; return `${row.app_id}:${row.state}`; });
-    expect(await apps(pia)).toEqual(["friends:active", "ntwrk:active"]);
+    expect(await apps(pia)).toEqual(["friendship:active", "ntwrk:active"]);
     expect(await text(s, clock, rae, "hey there")).toBe("join_asked");
     expect(await text(s, clock, rae, "Rae, 3/15/2011")).toBe("joined");
-    expect(await text(s, clock, rae, "dating")).toBe("handled");
+    expect(await text(s, clock, rae, "love")).toBe("handled");
     expect(await apps(rae)).toEqual(["ntwrk:active"]);
   }, T);
 
@@ -299,20 +299,20 @@ describe.skipIf(!pgAvailable)("text join by birthday (Postgres)", () => {
     const bo = newPhone();
     expect(await text(first.s, clock, bo, "slop.date")).toBe("join_asked");
     expect(await text(first.s, clock, bo, "Bo, 3/15/2010")).toBe("joined");
-    const id = await memberIdOf("slop", bo);
-    expect(await storedScopeTold("slop:nyc", id)).not.toBeNull();
-    expect((await outbound(id)).filter(b => b === slopCopy.minorSlop)).toHaveLength(0);
+    const id = await memberIdOf("love", bo);
+    expect(await storedScopeTold("love:nyc", id)).not.toBeNull();
+    expect((await outbound(id)).filter(b => b === loveCopy.minorLove)).toHaveLength(0);
     await first.s.close();
     await sql`update network.network_state set state = jsonb_set(state, '{members}',
-      (select jsonb_agg(m - 'minorScopeToldAt') from jsonb_array_elements(state->'members') m)) where id = 'slop:nyc'`;
-    expect(await storedScopeTold("slop:nyc", id)).toBeNull();
+      (select jsonb_agg(m - 'minorScopeToldAt') from jsonb_array_elements(state->'members') m)) where id = 'love:nyc'`;
+    expect(await storedScopeTold("love:nyc", id)).toBeNull();
     const second = service(clock);
     await second.s.start();
     expect(await text(second.s, clock, bo, "hey, what's up")).toBe("handled");
-    expect((await outbound(id)).filter(b => b === slopCopy.minorSlop)).toHaveLength(1);
-    expect(await storedScopeTold("slop:nyc", id)).not.toBeNull();
+    expect((await outbound(id)).filter(b => b === loveCopy.minorLove)).toHaveLength(1);
+    expect(await storedScopeTold("love:nyc", id)).not.toBeNull();
     await text(second.s, clock, bo, "any ideas for saturday?");
-    expect((await outbound(id)).filter(b => b === slopCopy.minorSlop)).toHaveLength(1);
+    expect((await outbound(id)).filter(b => b === loveCopy.minorLove)).toHaveLength(1);
   }, T);
 
   test("a minor member of peon.biz hears in the welcome that peon.biz finds no work for them, and is not told again", async () => {
@@ -320,30 +320,30 @@ describe.skipIf(!pgAvailable)("text join by birthday (Postgres)", () => {
     const { s } = service(clock);
     await s.start();
     const pat = newPhone();
-    const id = await staffMember(s, clock, "peon", pat, "Pat", 16);
+    const id = await staffMember(s, clock, "career", pat, "Pat", 16);
     await text(s, clock, pat, "hi");
-    expect(await outbound(id)).toContain(peonCopy.welcomeMinor("Pat", "MinorPeonNotice"));
-    expect(await storedScopeTold("peon:nyc", id)).not.toBeNull();
+    expect(await outbound(id)).toContain(careerCopy.welcomeMinor("Pat", "MinorCareerNotice"));
+    expect(await storedScopeTold("career:nyc", id)).not.toBeNull();
     await text(s, clock, pat, "can you help me find a summer job?");
-    expect((await outbound(id)).filter(b => b === peonCopy.minorPeon)).toHaveLength(0);
+    expect((await outbound(id)).filter(b => b === careerCopy.minorCareer)).toHaveLength(0);
   }, T);
 
-  test("an ageless slop.date member who answers the age question with a teen birthday hears the slop sentence once", async () => {
+  test("an ageless slop.date member who answers the age question with a teen birthday hears the love sentence once", async () => {
     const clock = new SimClock(START);
     const { s } = service(clock);
     await s.start();
     const lu = newPhone();
-    const id = await agelessMember(s, clock, "slop", lu, "Lu");
+    const id = await agelessMember(s, clock, "love", lu, "Lu");
     await text(s, clock, lu, "hi");
-    expect((await outbound(id)).at(-1)).toBe(slopCopy.welcomeAskAge("Lu"));
-    await s.runtimeFor("slop")!.deliver();
+    expect((await outbound(id)).at(-1)).toBe(loveCopy.welcomeAskAge("Lu"));
+    await s.runtimeFor("love")!.deliver();
     await text(s, clock, lu, "3/15/2010");
     await expectExactBirth(lu, 20100315);
-    expect((await outbound(id)).filter(b => b === slopCopy.minorSlop)).toHaveLength(1);
-    expect(await storedScopeTold("slop:nyc", id)).not.toBeNull();
-    await s.runtimeFor("slop")!.deliver();
+    expect((await outbound(id)).filter(b => b === loveCopy.minorLove)).toHaveLength(1);
+    expect(await storedScopeTold("love:nyc", id)).not.toBeNull();
+    await s.runtimeFor("love")!.deliver();
     await text(s, clock, lu, "ok");
-    expect((await outbound(id)).filter(b => b === slopCopy.minorSlop)).toHaveLength(1);
+    expect((await outbound(id)).filter(b => b === loveCopy.minorLove)).toHaveLength(1);
   }, T);
 
   test("a minor who is already a peon.biz member hears once with their next message that peon.biz finds no work for them", async () => {
@@ -351,21 +351,21 @@ describe.skipIf(!pgAvailable)("text join by birthday (Postgres)", () => {
     const first = service(clock);
     await first.s.start();
     const ray = newPhone();
-    const id = await staffMember(first.s, clock, "peon", ray, "Ray", 16);
+    const id = await staffMember(first.s, clock, "career", ray, "Ray", 16);
     await text(first.s, clock, ray, "hi");
-    expect(await outbound(id)).toContain(peonCopy.welcomeMinor("Ray", "MinorPeonNotice"));
-    expect((await outbound(id)).filter(b => b === peonCopy.minorPeon)).toHaveLength(0);
+    expect(await outbound(id)).toContain(careerCopy.welcomeMinor("Ray", "MinorCareerNotice"));
+    expect((await outbound(id)).filter(b => b === careerCopy.minorCareer)).toHaveLength(0);
     await first.s.close();
     await sql`update network.network_state set state = jsonb_set(state, '{members}',
-      (select jsonb_agg(m - 'minorScopeToldAt') from jsonb_array_elements(state->'members') m)) where id = 'peon:nyc'`;
-    expect(await storedScopeTold("peon:nyc", id)).toBeNull();
+      (select jsonb_agg(m - 'minorScopeToldAt') from jsonb_array_elements(state->'members') m)) where id = 'career:nyc'`;
+    expect(await storedScopeTold("career:nyc", id)).toBeNull();
     const second = service(clock);
     await second.s.start();
     await text(second.s, clock, ray, "can you look at my resume?");
-    expect((await outbound(id)).filter(b => b === peonCopy.minorPeon)).toHaveLength(1);
-    expect(await storedScopeTold("peon:nyc", id)).not.toBeNull();
+    expect((await outbound(id)).filter(b => b === careerCopy.minorCareer)).toHaveLength(1);
+    expect(await storedScopeTold("career:nyc", id)).not.toBeNull();
     await text(second.s, clock, ray, "thanks, anything else?");
-    expect((await outbound(id)).filter(b => b === peonCopy.minorPeon)).toHaveLength(1);
+    expect((await outbound(id)).filter(b => b === careerCopy.minorCareer)).toHaveLength(1);
   }, T);
 
   test("a friends.help member with a stored minor signal who gives an exact teen birthday hears the single-player notice, never the birthday ask or the teen notice", async () => {
@@ -373,20 +373,20 @@ describe.skipIf(!pgAvailable)("text join by birthday (Postgres)", () => {
     const { s } = service(clock);
     await s.start();
     const lee = newPhone();
-    const id = await agelessMember(s, clock, "friends", lee, "Lee");
+    const id = await agelessMember(s, clock, "friendship", lee, "Lee");
     const person = (await personOf(lee))!;
     await sql`insert into platform.person_minor_signals (person_id, at) values (${person}::uuid, ${new Date(clock.now())}::timestamptz)`;
     expect(await signalsOf(person)).toBe(1);
     await text(s, clock, lee, "hi");
-    await s.runtimeFor("friends")!.deliver();
+    await s.runtimeFor("friendship")!.deliver();
     await text(s, clock, lee, "3/15/2011");
     await expectExactBirth(lee, 20110315);
     await text(s, clock, lee, "what can you do for me?");
     const sent = await outbound(id);
-    expect(sent).toContain(friendsCopy.minorNotice);
-    expect(sent.some(b => b.includes(friendsCopy.minorBirthdayAsk))).toBe(false);
-    expect(sent.some(b => b.includes(friendsCopy.minorTeenFriends))).toBe(false);
-    expect(sent).not.toContain(friendsCopy.welcomeMinor("Lee", "MinorTeenFriendNotice"));
+    expect(sent).toContain(friendshipCopy.minorNotice);
+    expect(sent.some(b => b.includes(friendshipCopy.minorBirthdayAsk))).toBe(false);
+    expect(sent.some(b => b.includes(friendshipCopy.minorTeenFriendship))).toBe(false);
+    expect(sent).not.toContain(friendshipCopy.welcomeMinor("Lee", "MinorTeenFriendNotice"));
     expect(await teenReadyOf(s, id)).toBe(false);
   }, T);
 
@@ -397,13 +397,13 @@ describe.skipIf(!pgAvailable)("text join by birthday (Postgres)", () => {
     const jo = newPhone();
     expect(await text(s, clock, jo, "friends.help")).toBe("join_asked");
     expect(await text(s, clock, jo, "Jo, 25")).toBe("joined");
-    const id = await memberIdOf("friends", jo);
+    const id = await memberIdOf("friendship", jo);
     await text(s, clock, jo, "I'm 16");
     expect(await minorSignalOf(s, id)).toBe(true);
     const sent = await outbound(id);
-    expect(sent).toContain(friendsCopy.minorNotice);
-    expect(sent.some(b => b.includes(friendsCopy.minorBirthdayAsk))).toBe(false);
-    expect(sent.some(b => b.includes(friendsCopy.minorTeenFriends))).toBe(false);
+    expect(sent).toContain(friendshipCopy.minorNotice);
+    expect(sent.some(b => b.includes(friendshipCopy.minorBirthdayAsk))).toBe(false);
+    expect(sent.some(b => b.includes(friendshipCopy.minorTeenFriendship))).toBe(false);
   }, T);
 
   test("an older age in the same message as a teen birthday, or two years above the birth date, is reported older than stated once", async () => {
@@ -413,21 +413,50 @@ describe.skipIf(!pgAvailable)("text join by birthday (Postgres)", () => {
     const lu = newPhone(), mo = newPhone();
     expect(await text(s, clock, lu, "friends.help")).toBe("join_asked");
     expect(await text(s, clock, lu, "Lu 16")).toBe("joined");
-    const friends = s.runtimeFor("friends")!;
-    await friends.tick();
-    const luId = await memberIdOf("friends", lu);
+    const friendship = s.runtimeFor("friendship")!;
+    await friendship.tick();
+    const luId = await memberIdOf("friendship", lu);
     await text(s, clock, lu, "my birthday is 3/15/2010, I'm 24");
-    expect(await friends.readState(n => n.memberList().find(x => x.id === luId)?.olderReported === true)).toBe(true);
+    expect(await friendship.readState(n => n.memberList().find(x => x.id === luId)?.olderReported === true)).toBe(true);
     await text(s, clock, lu, "I'm 24");
     expect(await olderCasesOf(s, luId)).toBe(1);
     expect(await text(s, clock, mo, "friends.help")).toBe("join_asked");
     expect(await text(s, clock, mo, "Mo, 2010-03-15")).toBe("joined");
-    await friends.tick();
-    const moId = await memberIdOf("friends", mo);
+    await friendship.tick();
+    const moId = await memberIdOf("friendship", mo);
     await text(s, clock, mo, "I'm 17");
-    expect(await friends.readState(n => n.memberList().find(x => x.id === moId)?.olderReported === true)).toBe(false);
+    expect(await friendship.readState(n => n.memberList().find(x => x.id === moId)?.olderReported === true)).toBe(false);
     await text(s, clock, mo, "I'm 18");
-    expect(await friends.readState(n => n.memberList().find(x => x.id === moId)?.olderReported === true)).toBe(true);
+    expect(await friendship.readState(n => n.memberList().find(x => x.id === moId)?.olderReported === true)).toBe(true);
+  }, T);
+
+  test("a pending age cannot resolve a conflicting birthday and age in a later join answer", async () => {
+    const clock = new SimClock(START);
+    const { s, directs } = service(clock);
+    await s.start();
+    const sam = newPhone();
+    expect(await text(s, clock, sam, "friends.help")).toBe("join_asked");
+    expect(await text(s, clock, sam, "24")).toBe("join_asked");
+    expect(directs.at(-1)!.body).toBe(friendshipCopy.joinNeedName);
+    expect(await text(s, clock, sam, "Sam, 24, 2010-03-15")).toBe("join_asked");
+    expect(directs.at(-1)!.body).toBe(friendshipCopy.joinAsk(APPS.friendship.minJoinAge));
+    expect(await personOf(sam)).toBeUndefined();
+    expect(await text(s, clock, sam, "2010-03-15")).toBe("joined");
+    const row = await birthRowOf(sam);
+    expect(row.birth_date).toBe(20100315);
+    expect(row.birth_lower!).toBeGreaterThanOrEqual(row.birth_upper!);
+    expect(await teenReadyOf(s, await memberIdOf("friendship", sam))).toBe(false);
+  }, T);
+
+  test("a birthday one day short of 13 still declines when the sender rounds up", async () => {
+    const clock = new SimClock(START);
+    const { s, directs } = service(clock);
+    await s.start();
+    const lee = newPhone();
+    expect(await text(s, clock, lee, "friends.help")).toBe("join_asked");
+    expect(await text(s, clock, lee, "Lee, 13, born 2013-11-23")).toBe("under_age");
+    expect(directs.at(-1)!.body).toBe(APPS.friendship.brand.underAge);
+    expect(await personOf(lee)).toBeUndefined();
   }, T);
 
   test("a previous age does not choose a month for a later birthday", async () => {
@@ -437,9 +466,9 @@ describe.skipIf(!pgAvailable)("text join by birthday (Postgres)", () => {
     const sam = newPhone();
     expect(await text(s, clock, sam, "friends.help")).toBe("join_asked");
     expect(await text(s, clock, sam, "33")).toBe("join_asked");
-    expect(directs.at(-1)!.body).toBe(friendsCopy.joinNeedName);
+    expect(directs.at(-1)!.body).toBe(friendshipCopy.joinNeedName);
     expect(await text(s, clock, sam, "Sam, 05/12/92")).toBe("join_asked");
-    expect(directs.at(-1)!.body).toBe(friendsCopy.birthdayWhich("May 12, 1992", "December 5, 1992"));
+    expect(directs.at(-1)!.body).toBe(friendshipCopy.birthdayWhich("May 12, 1992", "December 5, 1992"));
     expect(await text(s, clock, sam, "December 5")).toBe("joined");
     await expectExactBirth(sam, 19921205);
   }, T);
@@ -451,7 +480,7 @@ describe.skipIf(!pgAvailable)("text join by birthday (Postgres)", () => {
     const kit = newPhone();
     expect(await text(s, clock, kit, "friends.help")).toBe("join_asked");
     expect(await text(s, clock, kit, "3/15/2010")).toBe("join_asked");
-    expect(directs.at(-1)!.body).toBe(friendsCopy.joinNeedName);
+    expect(directs.at(-1)!.body).toBe(friendshipCopy.joinNeedName);
     expect((await sql`select birth_date from platform.pending_texts where kind = 'join' and birth_date is not null`).map(r => (r as { birth_date: number }).birth_date)).toContain(20100315);
     expect(await text(s, clock, kit, "Kit")).toBe("joined");
     expect(await birthDateOf(kit)).toBe(20100315);
@@ -464,11 +493,11 @@ describe.skipIf(!pgAvailable)("text join by birthday (Postgres)", () => {
     const lee = newPhone(), max = newPhone(), sam = newPhone();
     expect(await text(s, clock, lee, "friends.help")).toBe("join_asked");
     expect(await text(s, clock, lee, "Lee, born 2013-11-23")).toBe("under_age");
-    expect(directs.at(-1)!.body).toBe(APPS.friends.brand.underAge);
+    expect(directs.at(-1)!.body).toBe(APPS.friendship.brand.underAge);
     expect(await personOf(lee)).toBeUndefined();
     expect(await text(s, clock, max, "friends.help")).toBe("join_asked");
     expect(await text(s, clock, max, "Max, 3/15/10")).toBe("join_asked");
-    expect(directs.at(-1)!.body).toBe(friendsCopy.joinAsk(APPS.friends.minJoinAge));
+    expect(directs.at(-1)!.body).toBe(friendshipCopy.joinAsk(APPS.friendship.minJoinAge));
     expect(await personOf(max)).toBeUndefined();
     expect(await text(s, clock, sam, "friends.help")).toBe("join_asked");
     expect(await text(s, clock, sam, "Sam 12")).toBe("under_age");
@@ -479,7 +508,7 @@ describe.skipIf(!pgAvailable)("text join by birthday (Postgres)", () => {
     expect(await personOf(may)).toBeUndefined();
   }, T);
 
-  test("on slop.date an adult record that says \"I'm 15\" opens a person signal and hears the slop sentence", async () => {
+  test("on slop.date an adult record that says \"I'm 15\" opens a person signal and hears the love sentence", async () => {
     const clock = new SimClock(START);
     const { s } = service(clock);
     await s.start();
@@ -489,8 +518,8 @@ describe.skipIf(!pgAvailable)("text join by birthday (Postgres)", () => {
     const person = (await personOf(jo))!;
     expect(await signalsOf(person)).toBe(0);
     await text(s, clock, jo, "I'm 15");
-    expect(await outbound(await memberIdOf("slop", jo))).toContain(slopCopy.minorSlop);
-    expect(await outbound(await memberIdOf("slop", jo))).not.toContain(slopCopy.minorNotice);
+    expect(await outbound(await memberIdOf("love", jo))).toContain(loveCopy.minorLove);
+    expect(await outbound(await memberIdOf("love", jo))).not.toContain(loveCopy.minorNotice);
     expect(await signalsOf(person)).toBe(1);
   }, T);
 
@@ -512,11 +541,11 @@ describe.skipIf(!pgAvailable)("text join by birthday (Postgres)", () => {
     const ana = newPhone();
     expect(await text(s, clock, ana, "friends.help")).toBe("join_asked");
     expect(await text(s, clock, ana, "Ana, 2010-03-15")).toBe("joined");
-    const friends = s.runtimeFor("friends")!;
-    await friends.tick();
-    const id = await memberIdOf("friends", ana);
-    expect(await friends.readState(n => n.memberList().find(x => x.id === id)?.olderReported === true)).toBe(false);
+    const friendship = s.runtimeFor("friendship")!;
+    await friendship.tick();
+    const id = await memberIdOf("friendship", ana);
+    expect(await friendship.readState(n => n.memberList().find(x => x.id === id)?.olderReported === true)).toBe(false);
     await text(s, clock, ana, "lol I'm 24 actually");
-    expect(await friends.readState(n => n.memberList().find(x => x.id === id)?.olderReported === true)).toBe(true);
+    expect(await friendship.readState(n => n.memberList().find(x => x.id === id)?.olderReported === true)).toBe(true);
   }, T);
 });

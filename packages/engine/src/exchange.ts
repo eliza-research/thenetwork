@@ -94,7 +94,8 @@ function exchangeIndexOf(w: World): ExchangeWorldIndex {
       const mi = w.get(memberId);
       if (!mi) continue;
       if (isMinor(w, memberId) || !exchangeAgeAllowed(mi.m.age)) continue;
-      if (raw.status !== "active" || raw.expiresAt <= w.now) continue;
+      if (raw.status !== "active" || !Number.isFinite(raw.expiresAt) || raw.expiresAt <= w.now) continue;
+      if (byId.has(raw.id)) continue;
       if (exchangeItemSafetyReason(raw) !== null) continue;
       const activeCount = activeCountByMember.get(memberId) ?? 0;
       const band = memberQualityBandOf(w, memberId);
@@ -151,18 +152,19 @@ export function exchangeTags(w: World, entity: MatchEntity): EntityTags {
   if (item.mode === "free") baseTokens.push("ex_mode:free");
   if (item.mode === "split_cost" || item.subCategory === "items_tickets") baseTokens.push("ex_spare_seat");
   if (item.neighborhood) baseTokens.push(`ex_hood:${cleanToken(item.neighborhood)}`);
+  const tokens = [...new Set(baseTokens)];
 
   if (entity.side === "Offering") {
     return {
-      offers: baseTokens,
-      seeks: item.mode === "swap" ? baseTokens : [`ex_cat:${item.category}`],
-      interests: baseTokens,
+      offers: tokens,
+      seeks: item.mode === "swap" ? tokens : [`ex_cat:${item.category}`],
+      interests: tokens,
     };
   }
   return {
-    offers: item.mode === "swap" ? baseTokens : [`ex_cat:${item.category}`],
-    seeks: baseTokens,
-    interests: baseTokens,
+    offers: item.mode === "swap" ? tokens : [`ex_cat:${item.category}`],
+    seeks: tokens,
+    interests: tokens,
   };
 }
 
@@ -239,7 +241,12 @@ function exchangeItemsRelevant(a: ExchangeItem, b: ExchangeItem): boolean {
   return false;
 }
 
-function exchangeWindowsCompatible(a: ExchangeItem, b: ExchangeItem): boolean {
+export function exchangeWindowsCompatible(a: ExchangeItem, b: ExchangeItem): boolean {
+  // A present-but-non-finite date can never be shown to line up: NaN comparisons are all false,
+  // so NaN event dates / availability windows used to read as compatible with everything.
+  for (const d of [a.eventDate, b.eventDate, a.availableFrom, a.availableTo, b.availableFrom, b.availableTo]) {
+    if (d !== undefined && !Number.isFinite(d)) return false;
+  }
   if (a.eventDate !== undefined && b.eventDate !== undefined) {
     if (Math.abs(a.eventDate - b.eventDate) > DAY) return false;
   }
@@ -279,6 +286,9 @@ export function exchangeStanding(w: World, entity: MatchEntity): EntityStanding 
 }
 
 export function exchangePriceCompatible(offer: ExchangeItem, seek: ExchangeItem): boolean {
+  for (const price of [offer.priceCents, seek.priceCents]) {
+    if (price !== null && (!Number.isFinite(price) || price < 0)) return false;
+  }
   if (offer.mode === "free" || seek.mode === "free") return (offer.priceCents ?? 0) === 0;
   if (offer.mode === "swap" && seek.mode === "swap") return true;
   if (offer.priceCents === null || seek.priceCents === null) return true;

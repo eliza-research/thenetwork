@@ -2,7 +2,7 @@ import { findExecutable } from "../../core/src/runtime/process.ts";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { existsSync } from "node:fs";
 import { SQL } from "../../core/src/runtime/postgres.ts";
-import { DAY, MINUTE, SimClock } from "@thenetwork/core";
+import { publicAppId, DAY, MINUTE, SimClock } from "@thenetwork/core";
 import { TURN_PATH, type TurnRequest, type TurnResponse } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { OutboundQueue, recipientWindowHasher } from "../../blooio/src/outbound-queue.ts";
@@ -27,7 +27,7 @@ let sql: SQL;
 let svc: NetworkService | undefined;
 
 async function signedText(s: NetworkService, clock: SimClock, secret: string, from: string, messageId: string, text: string) {
-  const turn: TurnRequest = { app: "slop", channel: "blooio", from, messageId, text, transport: "imessage", receivedAt: clock.now(), to: null };
+  const turn: TurnRequest = { app: publicAppId("love"), channel: "blooio", from, messageId, text, transport: "imessage", receivedAt: clock.now(), to: null };
   const body = JSON.stringify(turn);
   const headers = await svcSign(secret, { id: messageId, path: TURN_PATH, method: "POST", body, nowS: Math.floor(clock.now() / 1000) });
   const res = await s.fetch(new Request(`http://127.0.0.1${TURN_PATH}`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body }));
@@ -58,15 +58,15 @@ describe.skipIf(!pgAvailable)("feedback attribution to the exact connection", ()
     const service = svc = new NetworkService({
       url: URL_, clock, log: () => {}, photoStorage: null, notify: false,
       env: { PLATFORM_ENV: "dev", CLEF_RATINGS: "off", SERVICE_TURN_SECRET: secret },
-      networks: [{ id: "slop:nyc", matchingEnabled: false }], adapter: () => new DryRunAdapter(() => {}),
+      networks: [{ id: "love:nyc", matchingEnabled: false }], adapter: () => new DryRunAdapter(() => {}),
     });
     await service.start();
     const names = strangerName ? ["Rae", latestName, earlierName, "Dee", strangerName] : ["Rae", latestName, earlierName, "Dee"];
     const phones = strangerName ? [RAE, SAM, CY, DEE, STRANGER] : [RAE, SAM, CY, DEE];
     const people = [];
     for (const [index, name] of names.entries()) {
-      const result = await service.accounts.join(APPS.slop, { e164: phones[index]!, personId: null }, {
-        firstName: name, age: 30, consent: { sms: true, wording: APPS.slop.consent.text },
+      const result = await service.accounts.join(APPS.love, { e164: phones[index]!, personId: null }, {
+        firstName: name, age: 30, consent: { sms: true, wording: APPS.love.consent.text },
       });
       if (!result.ok) throw new Error("Fixture member could not join");
       people.push({ id: result.membership.memberId, name, age: 30, area: "Greenpoint", interests: ["climbing"] });
@@ -94,15 +94,15 @@ describe.skipIf(!pgAvailable)("feedback attribution to the exact connection", ()
       status: [[rae, "yes"], [dee, "yes"]] as typeof latest.status,
     };
     for (const person of seeded.members) person.awaiting = undefined;
-    const rt = service.runtimeFor("slop")!;
+    const rt = service.runtimeFor("love")!;
     await rt.unitOfWork(net => net.importState({ ...net.exportState(), members: seeded.members, opps: [latest, earlier, secondEarlier] }));
-    const queue = new OutboundQueue({ recipientWindowKey: recipientWindowHasher("synthetic-recipient-window"), sql, clock, app: "slop", line: "+12125550160", checks: { live: () => false },
+    const queue = new OutboundQueue({ recipientWindowKey: recipientWindowHasher("synthetic-recipient-window"), sql, clock, app: "love", line: "+12125550160", checks: { live: () => false },
       provider: { kind: "sim", send: async () => { throw new Error("Fixture only records prompt receipts"); } } });
     const delivered = async (oppId: string, revision: number) => {
       const key = meetingFeedbackKey(oppId, rae, revision), prompt = "How did your date go?";
       await sql.begin(async tx => {
         await tx`insert into network.messages (app_id,id,member_id,direction,channel,body,type,status,opportunity_id,proactive,system,ts)
-          values ('slop',${key},${rae},'outbound','imessage',${prompt},'feedback_request','collected',${oppId},false,false,${new Date(clock.now())})`;
+          values ('love',${key},${rae},'outbound','imessage',${prompt},'feedback_request','collected',${oppId},false,false,${new Date(clock.now())})`;
         await queue.recordCollected(tx, [{ id: key, memberId: rae, to: RAE, kind: "transactional", text: prompt }]);
         await queue.collectedReceipt(tx, [key], "accepted", clock.now());
       });

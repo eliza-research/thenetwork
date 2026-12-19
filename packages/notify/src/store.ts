@@ -2,8 +2,9 @@
 // Postgres version (pg-store.ts, schema in db/schema.sql) keeps the same rules as this in-memory
 // one, and the same tests run against both.
 
-import { pendingDeliveryMayClose, pendingDeliveryMayExpire } from "../../core/src/generated/notificationAcknowledgement.ts";
-import { digestItemSetCanBeRecorded, digestWithinWeeklyCap, inboxItemDigestible } from "../../core/src/generated/notificationDispatch.ts";
+import { pendingDeliveryMayClose, pendingDeliveryMayExpire } from "@thenetwork/core/rules/notificationAcknowledgement";
+import { digestItemSetCanBeRecorded, digestWithinWeeklyCap, inboxItemDigestible } from "@thenetwork/core/rules/notificationDispatch";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import type { SurfaceSignal } from "./surface.ts";
 import type { TaskToken } from "./tokens.ts";
 import type { Assistant, InboxItem, InboxItemInput, Surface } from "./types.ts";
@@ -40,8 +41,8 @@ function copyDelivery(d: DeliveryRecord): DeliveryRecord {
 }
 
 export interface NotifyStore {
-  /** Insert unless the dedupe key exists; then return the existing item. */
-  addItem(input: InboxItemInput, now: number): Promise<{ item: InboxItem; created: boolean }>;
+  /** Insert once, using the caller's transaction for database-backed updates. */
+  addItem(input: InboxItemInput, now: number, tx?: SQL): Promise<{ item: InboxItem; created: boolean }>;
   getItems(ids: string[]): Promise<InboxItem[]>;
   /** Unseen, unexpired items for a person, oldest first. */
   unseen(personId: string, now: number): Promise<InboxItem[]>;

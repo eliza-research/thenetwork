@@ -32,6 +32,8 @@ function match(input: EngineInput) {
 
 test.each([
   ["Find a mentor", "Mentor someone earlier in their career", "Mentor", { asker: "seeker", partner: "provider" }],
+  ["Offer mentorship to junior engineers", "Find a mentor", "Mentor", { asker: "provider", partner: "seeker" }],
+  ["Offering mentorship", "Find mentorship", "Mentor", { asker: "provider", partner: "seeker" }],
   ["Raise money for my company", "Meet founders to invest in", "Invest", { asker: "seeker", partner: "provider" }],
   ["Meet people in my field while my cofounder travels", "Meet people doing similar work", "Intro", { asker: "peer", partner: "peer" }],
   ["Find investors", "Find investors", undefined, undefined],
@@ -71,7 +73,7 @@ test("scoped Cofounder search keeps the requester and both exact grants on its d
 });
 
 test.each([
-  { details: undefined }, { app: undefined }, { app: "peon" }, { status: "closed" }, { horizonDays: 0 },
+  { details: undefined }, { app: undefined }, { app: "career" }, { status: "closed" }, { horizonDays: 0 },
 ] satisfies Partial<Intent>[])("a peer with an ineligible Cofounder request cannot match: %j", changes => {
   const input = cofounderPair();
   input.intents[1] = { ...input.intents[1]!, ...changes };
@@ -85,7 +87,7 @@ test.each([
 test("a private or cross-app skill cannot make the reciprocal Cofounder exchange", () => {
   const input = cofounderPair();
   input.facets = input.facets.map(f => f.kind !== "offer" ? f
-    : f.memberId === "asker" ? { ...f, app: "peon" } : { ...f, scope: "agent_private" });
+    : f.memberId === "asker" ? { ...f, app: "career" } : { ...f, scope: "agent_private" });
   expect(match(input).proposals).toEqual([]);
 });
 

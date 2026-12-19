@@ -1,5 +1,5 @@
-import type { MemberId, OpportunityKind } from "@thenetwork/core";
-import { lateArrivalDeliveryPrefix, lateArrivalIsPair } from "../../core/src/generated/groupLateArrival.ts";
+import { toAppId, type MemberId, type OpportunityKind } from "@thenetwork/core";
+import { lateArrivalDeliveryPrefix, lateArrivalIsPair } from "@thenetwork/core/rules/groupLateArrival";
 
 export interface LateArrivalDelivery {
   app: string;
@@ -45,12 +45,20 @@ const LATE_WORD_NUMBER_RX = /(?<!\bhundred\s+(?:and\s+)?)\b((?:twenty|thirty|for
 const LATE_QUARTER_HOURS_RX = /(?<![\d.])\b(\d{1,3}(?:\.\d+)?)\s+and\s+(?:a\s+)?quarter(?=\s*(?:hours?|hrs?)\b)/gi;
 
 function normalizeLateArrivalWords(body: string): string {
-  return body.replace(/\bthree\s+quarters?\s+of\s+an?\s+hour\b/gi, "45 minutes")
-    .replace(/\b(?:a\s+)?quarter\s+of\s+an?\s+hour\b/gi, "15 minutes")
+  return body.replace(/\bwe(?:['’]ll| will)\b/gi, "I'll")
+    .replace(/\bwe(?:['’]re| are)\b/gi, "I'm")
+    .replace(/\b(?:very\s+)?(?:slightly|somewhat|kind of|kinda|pretty|quite|rather|a tad)\s+(late|behind schedule)\b/gi, "a little $1")
     .replace(/\bhalf\s+of\s+an?\s+hour\b/gi, "30 minutes")
     .replace(/\ba couple(?:\s+of)?(?=\s+(?:min|mins|minutes?|hours?|hrs?)\b)/gi, "2")
     .replace(LATE_WORD_NUMBER_RX, word => String(LATE_WORD_NUMBERS[word.toLowerCase()] ?? word))
     .replace(LATE_QUARTER_HOURS_RX, (_, hours: string) => String(Number(hours) + 0.25))
+    .replace(/\bthree[-\s]+quarters?(?:\s+of\s+an?)?[-\s]+(?:hours?|hrs?)\b/gi, "45 minutes")
+    .replace(/\b(?:a\s+)?quarter(?:\s+of\s+an?)?[-\s]+(?:hours?|hrs?)\b/gi, "15 minutes")
+    .replace(/\bstuck\s+in\s+traffic(?:\s*,?\s+running\s+late)?\b/i, "delayed")
+    .replace(/\bby\s+(?:about|like)\s+/i, "by ")
+    .replace(/\bbehind\s+by\s+(?=\d|half|an?\s+(?:hours?|hrs?)|a\s+few)/i, "behind schedule by ")
+    .replace(/\b((?:half[-\s]+(?:an?\s+)?|an?|\d+(?:\.\d+)?)\s*(?:mins?|minutes?|hours?|hrs?))\s+delayed\b/i, "delayed by $1")
+    .replace(/^((?:sorry[,!\s]+)?(?:i['’]ll|i will)\s+)(?:be|get)\s+there\s+/i, "$1be ")
     // "I'll arrive 20 minutes late" / "arriving half an hour late" state the same
     // future late arrival as "I'll be 20 minutes late", which the report grammar reads.
     .replace(/^((?:sorry[,!\s]+)?)(?:(?:i['’]ll|i will)\s+(?:be\s+)?|(?:i['’]m|i am|im)\s+)?arriving\s+(?=(?:(?:about|like)\s+)?(?:\d|half\b|an?\b|a few\b|late\b))|^((?:sorry[,!\s]+)?)(?:i['’]ll|i will)\s+arrive\s+(?=(?:(?:about|like)\s+)?(?:\d|half\b|an?\b|a few\b|late\b))/i,
@@ -107,7 +115,8 @@ export function parseLateArrivalDeliveryId(id: string): LateArrivalDelivery | un
     const meetingAt = Number(time), revision = Number(version);
     if (!app || !oppId || !from || !to || !Number.isSafeInteger(meetingAt) || meetingAt < 0 || !Number.isSafeInteger(revision) || revision < 0) return;
     const delivery = { app, oppId, meetingAt, revision, from, to };
-    return lateArrivalDeliveryId(delivery) === id ? delivery : undefined;
+    const appId = toAppId(app);
+    return appId && lateArrivalDeliveryId(delivery) === id ? { ...delivery, app: appId } : undefined;
   } catch {
     return;
   }

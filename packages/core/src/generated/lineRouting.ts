@@ -15,7 +15,7 @@ export type LeaveReply = "LeftAppReply" | "NotInAppReply";
 /** Story: Join the apps I asked for from The Network / A refused app is never enrolled, even with "all of them" (spec/lineRouting.md) */
 export type LookingForMention = "MentionAbsent" | "MentionWanted" | "MentionRefused";
 /** Story: Join the apps I asked for from The Network / A refused app is never enrolled, even with "all of them" (spec/lineRouting.md) */
-export interface LookingForReading { friends: LookingForMention; dating: LookingForMention; work: LookingForMention; everything: boolean }
+export interface LookingForReading { friendship: LookingForMention; love: LookingForMention; work: LookingForMention; everything: boolean }
 /** Story: Keep carrier commands, bans and age ahead of every other reading / STOP ends the message before any other check (spec/lineRouting.md) */
 export type LineCommandStopsLineCommand = Extract<LineCommand, "LineStop">;
 /** Story: Keep carrier commands, bans and age ahead of every other reading / A banned number gets only HELP and app leave (spec/lineRouting.md) */
@@ -285,9 +285,9 @@ export function lookingForWants(mention: LookingForMention, everything: boolean)
 /** Story: Join the apps I asked for from The Network / A refused app is never enrolled, even with "all of them" (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function lookingForApps(reading: LookingForReading): string[] {
-  const local_0 = lookingForWants(reading.friends, reading.everything) ? (["friends"] as string[]) : ([] as string[]);
-  const local_1 = lookingForWants(reading.dating, reading.everything) ? (["slop"] as string[]) : ([] as string[]);
-  const local_2 = lookingForWants(reading.work, reading.everything) ? (["peon"] as string[]) : ([] as string[]);
+  const local_0 = lookingForWants(reading.friendship, reading.everything) ? (["friendship"] as string[]) : ([] as string[]);
+  const local_1 = lookingForWants(reading.love, reading.everything) ? (["love"] as string[]) : ([] as string[]);
+  const local_2 = lookingForWants(reading.work, reading.everything) ? (["career"] as string[]) : ([] as string[]);
   return local_0.concat(local_1, local_2);
 }
 
@@ -300,16 +300,16 @@ export function lawRefusedMentionIsNeverWanted(everything: boolean): boolean {
 
 /** Story: Join the apps I asked for from The Network / A refused app is never enrolled, even with "all of them" (spec/lineRouting.md) @throws {never} */
 //@ pure
-export function lawRefusedDatingNeverEnrollsSlop(friends: LookingForMention, work: LookingForMention, everything: boolean): boolean {
+export function lawRefusedLoveNeverEnrollsLove(friendship: LookingForMention, work: LookingForMention, everything: boolean): boolean {
   //@ ensures \result === true
-  return !lookingForApps(({ friends: friends, dating: "MentionRefused", work: work, everything: everything } as LookingForReading)).includes("slop");
+  return !lookingForApps(({ friendship: friendship, love: "MentionRefused", work: work, everything: everything } as LookingForReading)).includes("love");
 }
 
 /** Story: Join the apps I asked for from The Network / A refused app is never enrolled, even with "all of them" (spec/lineRouting.md) @throws {never} */
 //@ pure
-export function lawEverythingAddsUnrefusedApps(friends: LookingForMention, dating: LookingForMention, work: LookingForMention): boolean {
+export function lawEverythingAddsUnrefusedApps(friendship: LookingForMention, love: LookingForMention, work: LookingForMention): boolean {
   //@ ensures \result === true
-  return !(friends !== "MentionRefused" && dating !== "MentionRefused" && work !== "MentionRefused") || equal_lineRouting(lookingForApps(({ friends: friends, dating: dating, work: work, everything: true } as LookingForReading)), (["friends", "slop", "peon"] as string[]));
+  return !(friendship !== "MentionRefused" && love !== "MentionRefused" && work !== "MentionRefused") || equal_lineRouting(lookingForApps(({ friendship: friendship, love: love, work: work, everything: true } as LookingForReading)), (["friendship", "love", "career"] as string[]));
 }
 
 /** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) @throws {never} */

@@ -1,5 +1,5 @@
 // spec/authorizationPages.md, "The code page appears only after this request sent a code"
-import { chromeFor, type FieldError, offersFor } from "../../../core/src/generated/authorizationPages.ts";
+import { chromeFor, type FieldError, offersFor } from "@thenetwork/core/rules/authorizationPages";
 import type { AuthShellProps } from "./AuthShell.tsx";
 import { AuthShell } from "./AuthShell.tsx";
 import { Button } from "./Button.tsx";

@@ -199,3 +199,28 @@ test("pack bounds, acceptance masks and the pair memo keep every search equal to
   }
   expect(tallies[1].checks).toBeLessThan(tallies[0].checks);
 });
+
+test("a tied posting keeps the earliest eligible ordinals across bitmap words and still applies blocks", () => {
+  // spec/candidateSearch.md, "An exact search stops only when no unseen candidate can enter the kept list"
+  const input = emptyInput();
+  const ids = Array.from({ length: 128 }, (_, n) => `member-${String(n).padStart(3, "0")}`);
+  input.members.push(baseMember("owner"), ...ids.map(id => baseMember(id)));
+  const blocked = 35;
+  for (const id of ids.slice(0, blocked)) {
+    input.edges.push({ from: "owner", to: id, type: "blocked", strength: 1, explicit: true, createdAt: input.now });
+  }
+  const vectors: PackVectors = {
+    memberships: (_w, id) => [{ id, lane: "Friend", side: "Peer", market: "sf", capacity: 3 }],
+    tags: () => ({ interests: ["chess"], offers: ["chess"], seeks: ["chess"] }),
+    standing: () => ({ standing: 50, uncertainty: 0 }),
+    packValue: () => 1000,
+    packClasses: { of: () => 0, cap: () => 1000 },
+  };
+  const world = new World(input, resolveConfig({}), localEmbed, { ...networkPack, vectors });
+  const owner = world.match.profileIn("owner", "Friend")!;
+  const result = world.match.candidates(owner);
+  const { searchLimit } = laneLimits("Friend");
+  expect(result.kept).toEqual(bruteForceCandidates(world, world.match.index, owner));
+  expect(result.kept.map(c => c.profile.memberId)).toEqual(ids.slice(blocked, blocked + searchLimit));
+  expect(result).toMatchObject({ exact: true, checks: blocked + searchLimit, touches: blocked + searchLimit });
+});

@@ -2,7 +2,7 @@ import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import {afterAll,beforeAll,expect,test} from "vitest";
 import {randomUUID} from "node:crypto";
 import {SQL} from "../../core/src/runtime/postgres.ts";
-import {SimClock,MINUTE,DAY,HOUR} from "@thenetwork/core";
+import { publicAppId, SimClock, MINUTE, DAY, HOUR } from "@thenetwork/core";
 import {cloneTestDb,DEV_PG_PORT} from "../../db/dev-pg.ts";
 import {svcSign} from "../../core/src/svc/svc-auth.ts";
 import {TURN_PATH,type TurnRequest} from "../../core/src/svc/contract.ts";
@@ -18,7 +18,7 @@ const phones={ari:"+12125550191",bo:"+12125550192",cy:"+12125550193"};
 let sql:SQL,service:NetworkService,server:HttpServer,ari:string,bo:string,cy:string;
 const signed=async(path:string,id:string,raw:string)=>fetch(new URL(path,server.url),{method:"POST",body:raw,
   headers:{"content-type":"application/json",...await svcSign(secret,{method:"POST",path,id,body:raw,nowS:Math.floor(clock.now()/1000)})}});
-const turn=(from:string,messageId:string,text:string):TurnRequest=>({messageId,channel:"blooio",from,to:null,text,transport:"imessage",receivedAt:clock.now(),app:"friends"});
+const turn=(from:string,messageId:string,text:string):TurnRequest=>({messageId,channel:"blooio",from,to:null,text,transport:"imessage",receivedAt:clock.now(),app:publicAppId("friendship")});
 const send=async(from:string,messageId:string,text:string)=>{
   clock.advance(MINUTE);
   const r=await signed(TURN_PATH,messageId,JSON.stringify(turn(from,messageId,text)));expect(r.status).toBe(200);
@@ -28,16 +28,16 @@ const open=async(from:string,messageId:string,text="Tell me something about the 
   const body=await send(from,messageId,text);expect(body.outcome).toBe("open");return body;
 };
 const items=async(memberId:string)=>{
-  const ctx=await service.runtimeFor("friends")!.sharedContext(memberId);
+  const ctx=await service.runtimeFor("friendship")!.sharedContext(memberId);
   return ctx?.activeItems ?? null;
 };
-const seedOpp=async(opp:any,awaiting?:Record<string,any>)=>service.runtimeFor("friends")!.unitOfWork(net=>{
+const seedOpp=async(opp:any,awaiting?:Record<string,any>)=>service.runtimeFor("friendship")!.unitOfWork(net=>{
   const st=net.exportState() as any;
   st.opps.push(opp);
   if(awaiting) for(const [id,aw] of Object.entries(awaiting)) st.members.find((m:any)=>m.id===id).awaiting=aw;
   net.importState(st);
 });
-const oppState=async(id:string)=>service.runtimeFor("friends")!.readState(n=>{
+const oppState=async(id:string)=>service.runtimeFor("friendship")!.readState(n=>{
   const st=n.exportState() as any;const o=st.opps.find((x:any)=>x.id===id);
   return {stage:o?.stage,status:Object.fromEntries(o?.status??[]),liveAri:n.relayLiveMatches(ari as any).map(x=>x.match.id),liveBo:n.relayLiveMatches(bo as any).map(x=>x.match.id)};
 });
@@ -51,7 +51,7 @@ beforeAll(async()=>{
   await cloneTestDb(db);sql=new SQL({url,max:4});
   service=new NetworkService({url,clock,photoStorage:null,instance:"late-reply-integration",tokens:"safety:saf-tok,reviewer:rev-tok",
     env:{PLATFORM_ENV:"dev",SERVICE_TURN_SECRET:secret},relayClassifier:simulatedRelayClassifier,
-    networks:[{id:"friends:nyc",matchingEnabled:false}],network:{seed:1},adapter:()=>new DryRunAdapter(()=>{})});
+    networks:[{id:"friendship:nyc",matchingEnabled:false}],network:{seed:1},adapter:()=>new DryRunAdapter(()=>{})});
   await service.start();server=await serveHttp({hostname:"127.0.0.1",port:0,fetch:req=>service.fetch(req)});
   for(const [who,name] of [["ari","Ari, 29"],["bo","Bo, 31"],["cy","Cy, 33"]] as const)
     for(const [i,text] of ["friends.help",name,"I enjoy hiking and cooking","Saturday afternoons work for me","Small groups are good"].entries())

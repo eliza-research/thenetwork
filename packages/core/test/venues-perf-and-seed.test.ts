@@ -68,9 +68,9 @@ function refEstimateTravelMinutes(spec: CitySpec, fromArea: string, toArea: stri
   return Math.max(5, Math.round(spec.baseMinutes + km(a, b) / spec.kmPerMinute + barrier));
 }
 
-function refChooseFairMidpoint(spec: CitySpec, areas: string[], mode: "date" | "group" = "date") {
+function refChooseFairMidpoint(spec: CitySpec, areas: string[], mode: "love" | "group" = "love") {
   if (areas.length === 0) return undefined;
-  const baseLimit = mode === "group" ? spec.groupMaxMinutes : spec.dateMaxMinutes;
+  const baseLimit = mode === "group" ? spec.groupMaxMinutes : spec.loveMaxMinutes;
   for (const relax of [0, 5, 10]) {
     let best: ReturnType<typeof chooseFairMidpoint>;
     for (const candidate of spec.neighborhoods) {
@@ -117,18 +117,18 @@ describe("seed venues, indexed midpoints, open-hours hoisting, and localParts", 
   });
 
   test("findNeighborhood, estimateTravelMinutes, resolveCity, and chooseFairMidpoint match reference across all 5 cities", () => {
-    const cases: Array<{ city: LaunchCity; areas: string[]; mode: "date" | "group" }> = [
-      { city: "sf", areas: ["Mission District", "North Beach"], mode: "date" },
+    const cases: Array<{ city: LaunchCity; areas: string[]; mode: "love" | "group" }> = [
+      { city: "sf", areas: ["Mission District", "North Beach"], mode: "love" },
       { city: "sf", areas: ["mission", "marina", "soma"], mode: "group" },
-      { city: "sf", areas: ["living near valencia street", "Unknown Outer Sunset"], mode: "date" },
-      { city: "nyc", areas: ["Williamsburg", "West Village"], mode: "date" },
+      { city: "sf", areas: ["living near valencia street", "Unknown Outer Sunset"], mode: "love" },
+      { city: "nyc", areas: ["Williamsburg", "West Village"], mode: "love" },
       { city: "nyc", areas: ["park slope", "midtown", "east village"], mode: "group" },
       { city: "nyc", areas: ["near union square", "Nowhereville"], mode: "group" },
-      { city: "la", areas: ["Santa Monica", "Silver Lake"], mode: "date" },
+      { city: "la", areas: ["Santa Monica", "Silver Lake"], mode: "love" },
       { city: "la", areas: ["venice", "dtla", "weho"], mode: "group" },
-      { city: "chicago", areas: ["Wicker Park / Bucktown", "Hyde Park"], mode: "date" },
+      { city: "chicago", areas: ["Wicker Park / Bucktown", "Hyde Park"], mode: "love" },
       { city: "chicago", areas: ["west loop", "lincoln park", "fulton market"], mode: "group" },
-      { city: "miami", areas: ["South Beach", "Brickell"], mode: "date" },
+      { city: "miami", areas: ["South Beach", "Brickell"], mode: "love" },
       { city: "miami", areas: ["coral gables", "wynwood", "sobe"], mode: "group" },
     ];
 
@@ -156,19 +156,19 @@ describe("seed venues, indexed midpoints, open-hours hoisting, and localParts", 
     // Re-registering a city refreshes its index cleanly.
     const sfSpec = getCity("sf")!;
     registerCity(sfSpec);
-    expect(chooseFairMidpoint("sf", ["Mission District", "North Beach"], "date")).toEqual(
-      refChooseFairMidpoint(sfSpec, ["Mission District", "North Beach"], "date")
+    expect(chooseFairMidpoint("sf", ["Mission District", "North Beach"], "love")).toEqual(
+      refChooseFairMidpoint(sfSpec, ["Mission District", "North Beach"], "love")
     );
   });
 
   test("chooseFairMidpoint and neighborhood lookup handle all edge cases, tie-breaking, barriers, and registerCity updates", () => {
     // Unknown city & empty areas
-    expect(chooseFairMidpoint("atlanta" as LaunchCity, ["Midtown"], "date")).toBeUndefined();
-    expect(chooseFairMidpoint("sf", [], "date")).toBeUndefined();
+    expect(chooseFairMidpoint("atlanta" as LaunchCity, ["Midtown"], "love")).toBeUndefined();
+    expect(chooseFairMidpoint("sf", [], "love")).toBeUndefined();
 
     // Single area & duplicate areas pick the same neighborhood with 5m travel and 0 relaxation
-    const single = chooseFairMidpoint("sf", ["Mission District"], "date");
-    const dup = chooseFairMidpoint("sf", ["Mission District", "Mission District"], "date");
+    const single = chooseFairMidpoint("sf", ["Mission District"], "love");
+    const dup = chooseFairMidpoint("sf", ["Mission District", "Mission District"], "love");
     expect(single).toBeDefined();
     expect(single!.neighborhood.name).toBe("Mission District");
     expect(single!.maxMinutes).toBe(5);
@@ -177,19 +177,19 @@ describe("seed venues, indexed midpoints, open-hours hoisting, and localParts", 
     expect(dup).toEqual(single);
 
     // Unknown area falls back to centerMinutes matching estimateTravelMinutes
-    const unknownOnly = chooseFairMidpoint("sf", ["Totally Unknown Area"], "date");
+    const unknownOnly = chooseFairMidpoint("sf", ["Totally Unknown Area"], "love");
     expect(unknownOnly).toBeDefined();
     const expectedToChosen = estimateTravelMinutes("sf", "Totally Unknown Area", unknownOnly!.neighborhood.name);
     expect(unknownOnly!.maxMinutes).toBe(expectedToChosen);
     expect(unknownOnly!.meanMinutes).toBe(expectedToChosen);
 
     // Cross-barrier refusal: LA 405 barrier refuses Santa Monica <-> Highland Park for date mode
-    expect(chooseFairMidpoint("la", ["Santa Monica", "Highland Park"], "date")).toBeUndefined();
+    expect(chooseFairMidpoint("la", ["Santa Monica", "Highland Park"], "love")).toBeUndefined();
 
     // Miami causeway barrier: South Beach <-> Coral Gables date mode cannot ignore causeway penalty
-    const miamiBarrier = chooseFairMidpoint("miami", ["South Beach", "Coral Gables"], "date");
+    const miamiBarrier = chooseFairMidpoint("miami", ["South Beach", "Coral Gables"], "love");
     if (miamiBarrier) {
-      expect(miamiBarrier.maxMinutes).toBeLessThanOrEqual(getCity("miami")!.dateMaxMinutes + 10);
+      expect(miamiBarrier.maxMinutes).toBeLessThanOrEqual(getCity("miami")!.loveMaxMinutes + 10);
       expect([0, 5, 10]).toContain(miamiBarrier.relaxedBy);
     }
 
@@ -210,7 +210,7 @@ describe("seed venues, indexed midpoints, open-hours hoisting, and localParts", 
     try {
       // 1. Zero-neighborhood city returns undefined cleanly
       registerCity({ ...origSf, neighborhoods: [] });
-      expect(chooseFairMidpoint("sf", ["Mission District"], "date")).toBeUndefined();
+      expect(chooseFairMidpoint("sf", ["Mission District"], "love")).toBeUndefined();
 
       // 2. Non-negativity clamp, tie-breaking (netCost -> baseCost -> deterministic index),
       //    relaxation cap (+10 max), empty normName guard, and na.length >= 4 alias guard
@@ -218,7 +218,7 @@ describe("seed venues, indexed midpoints, open-hours hoisting, and localParts", 
         ...origSf,
         baseMinutes: 5,
         kmPerMinute: 1,
-        dateMaxMinutes: 10,
+        loveMaxMinutes: 10,
         groupMaxMinutes: 15,
         barriers: [],
         neighborhoods: [
@@ -233,7 +233,7 @@ describe("seed venues, indexed midpoints, open-hours hoisting, and localParts", 
       expect(findNeighborhood("sf", "random place a")).toBeUndefined();
 
       // High hubSupply clamps netCost to >= 0 (never negative) and breaks equal ties by index order
-      const clamped = chooseFairMidpoint("sf", ["Hub Alpha"], "date");
+      const clamped = chooseFairMidpoint("sf", ["Hub Alpha"], "love");
       expect(clamped).toBeDefined();
       expect(clamped!.costScaled).toBe(0);
       expect(clamped!.neighborhood.name).toBe("Hub Alpha");
@@ -243,7 +243,7 @@ describe("seed venues, indexed midpoints, open-hours hoisting, and localParts", 
         ...origSf,
         baseMinutes: 5,
         kmPerMinute: 1,
-        dateMaxMinutes: 20,
+        loveMaxMinutes: 20,
         barriers: [],
         neighborhoods: [
           // From Hub Origin: Dist=10km -> 15 min -> baseCost=150; supplyBonus=50*2=100 -> netCost=50
@@ -252,7 +252,7 @@ describe("seed venues, indexed midpoints, open-hours hoisting, and localParts", 
           { name: "Hub Origin", zone: "central", lat: 37.77, lng: -122.42, aliases: [], hubSupply: 0 },
         ],
       });
-      const tieBreak = chooseFairMidpoint("sf", ["Hub Origin"], "date");
+      const tieBreak = chooseFairMidpoint("sf", ["Hub Origin"], "love");
       expect(tieBreak).toBeDefined();
       expect(tieBreak!.neighborhood.name).toBe("Hub Origin");
       expect(tieBreak!.costScaled).toBe(50);
@@ -262,7 +262,7 @@ describe("seed venues, indexed midpoints, open-hours hoisting, and localParts", 
         ...origSf,
         baseMinutes: 21,
         kmPerMinute: 1,
-        dateMaxMinutes: 10,
+        loveMaxMinutes: 10,
         barriers: [],
         neighborhoods: [
           { name: "West Point", zone: "central", lat: 37.77, lng: -122.42, aliases: [], hubSupply: 5 },
@@ -270,12 +270,12 @@ describe("seed venues, indexed midpoints, open-hours hoisting, and localParts", 
         ],
       });
       // For two distinct neighborhoods with baseMinutes=21, both candidates have maxMin >= 21 > 10 + 10
-      expect(chooseFairMidpoint("sf", ["West Point", "East Point"], "date")).toBeUndefined();
+      expect(chooseFairMidpoint("sf", ["West Point", "East Point"], "love")).toBeUndefined();
     } finally {
       registerCity(origSf);
     }
-    expect(chooseFairMidpoint("sf", ["Mission District", "North Beach"], "date")).toEqual(
-      refChooseFairMidpoint(origSf, ["Mission District", "North Beach"], "date")
+    expect(chooseFairMidpoint("sf", ["Mission District", "North Beach"], "love")).toEqual(
+      refChooseFairMidpoint(origSf, ["Mission District", "North Beach"], "love")
     );
   });
 
@@ -373,7 +373,7 @@ describe("seed venues, indexed midpoints, open-hours hoisting, and localParts", 
         memberAreas: ["Mission District", "Hayes Valley"],
         members: [{ ...teenPrefs("u1"), age: Number.NaN }, { ...teenPrefs("a1"), age: 29, drinksAlcohol: true }],
         startMs: wedAfternoonSf,
-        mode: "date",
+        mode: "love",
       },
       wedAfternoonSf,
     );
@@ -381,12 +381,12 @@ describe("seed venues, indexed midpoints, open-hours hoisting, and localParts", 
   });
 
   test("micro-benchmarks: midpoint (< 40 ms for 2k calls) and open-hours (< 60 ms for 15x2k calls)", () => {
-    const midpointInputs: Array<{ city: LaunchCity; areas: string[]; mode: "date" | "group" }> = [
-      { city: "sf", areas: ["Mission District", "North Beach"], mode: "date" },
-      { city: "nyc", areas: ["Williamsburg", "West Village"], mode: "date" },
+    const midpointInputs: Array<{ city: LaunchCity; areas: string[]; mode: "love" | "group" }> = [
+      { city: "sf", areas: ["Mission District", "North Beach"], mode: "love" },
+      { city: "nyc", areas: ["Williamsburg", "West Village"], mode: "love" },
       { city: "la", areas: ["Santa Monica", "Arts District / DTLA"], mode: "group" },
       { city: "chicago", areas: ["West Loop / Fulton Market", "Hyde Park"], mode: "group" },
-      { city: "miami", areas: ["South Beach", "Brickell"], mode: "date" },
+      { city: "miami", areas: ["South Beach", "Brickell"], mode: "love" },
     ];
 
     // Warmup

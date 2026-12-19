@@ -1,5 +1,5 @@
 // Attention budget, digest assembly, hold queue and consent-first probes (Phase 1 of
-// docs/design/2026-10-07-experience-design.md, section 1; founder defaults D1-D18).
+// archived 2026-10-07 experience design report, section 1; founder defaults D1-D18).
 //
 // The scarce resource is the member's attention and the thing that spends it is an INTERRUPTION:
 // a message the Network starts that the member did not ask for (D1). One message (a digest) can
@@ -20,7 +20,7 @@
 //
 // Everything here is a deterministic pure function of its inputs (no clock reads, no randomness,
 // no LLM calls). The Network runtime owns the state (hold queues, ledger, conversation streaks)
-// and calls these functions; see docs/results/2026-10-07-attention-budget.md for the integration note.
+// and calls these functions; see archived 2026-10-07 attention budget report for the integration note.
 import type { Category, Facet, MemberId, ParticipationState } from "@thenetwork/core";
 import { canBeMatched, DAY, fromLocal, HOUR, inQuietHours, localParts, MINUTE, withinQuietHours } from "@thenetwork/core";
 import { unansweredInvitePause } from "../../core/src/generated/outreachPolicy.ts";
@@ -159,7 +159,7 @@ export function unansweredInterruptions(ledger: readonly AttentionLedgerEntry[],
     if (seen.has(e.messageId)) continue;
     seen.add(e.messageId);
     const dl = e.at + cfg.annoyance.unansweredHours * HOUR;
-    if (e.repliedAt !== undefined && e.repliedAt <= dl && e.repliedAt <= now) break;
+    if (e.repliedAt !== undefined && e.repliedAt >= e.at && e.repliedAt <= dl && e.repliedAt <= now) break;
     if (now < dl) continue;
     n++;
   }
@@ -175,7 +175,7 @@ export type Calibrator = (score: number, category: Category) => number;
 /**
  * Isotonic (pool-adjacent-violators) fit of persona "worth a text?" judgments on the engine score,
  * engine-v1.2.0 defaults, simulator seeds 101-104 (disjoint from the evaluation seeds 1-8), 1,650
- * labels, base rate 58.7%: `node --import tsx packages/engine/experiments/attention.ts --fit`. Knots are
+ * labels, base rate 58.7%. Fit from the archived attention harness. Knots are
  * (score, P(worthwhile)); linear in between, flat outside. Per-category knots where n >= 100. A
  * prior to be replaced by the weekly per-category refit on production labels (5.3).
  */
@@ -244,7 +244,7 @@ export function annoyance(ledger: readonly AttentionLedgerEntry[], memberId: Mem
     if (e.memberId !== memberId || !e.countsAgainstCap || e.at > now || seen.has(e.messageId)) continue;
     seen.add(e.messageId);
     const dl = e.at + A.unansweredHours * HOUR;
-    const replied = e.repliedAt !== undefined && e.repliedAt <= now && e.repliedAt <= dl;
+    const replied = e.repliedAt !== undefined && e.repliedAt >= e.at && e.repliedAt <= now && e.repliedAt <= dl;
     if (replied && (e.replyKind === "less" || e.replyKind === "stop")) ev.push({ t: e.repliedAt!, f: A.less });
     else if (replied && e.replyKind === "more") ev.push({ t: e.repliedAt!, f: A.positive });
     else if (replied && e.replyKind === "pick" && e.repliedAt! - e.at <= A.fastPickHours * HOUR) ev.push({ t: e.repliedAt!, f: A.positive, learnedPositive: true });
@@ -501,9 +501,16 @@ export function composeMessage(inp: ComposeInput): ComposeResult {
   const price = shadowPrice(m, atCap ? 0 : used, cap.limit, r, cfg);
   const next = nextDigestSlot(m, now, cfg);
   const eligible: { it: AttentionItem; v: number }[] = [];
+  const seenItemIds = new Set<string>();
   for (const it of inp.items) {
+    if (seenItemIds.has(it.id)) { res.skipped.push({ itemId: it.id, reason: "duplicate_item" }); continue; }
+    seenItemIds.add(it.id);
     const why = atCap && isInitialInvite(it, cfg) ? "cap" : itemGate(m, it, now, cfg, P);
     if (why) { res.skipped.push({ itemId: it.id, reason: why }); continue; }
+    if (it.involvesMember && cfg.maxMemberItems <= 0) {
+      res.skipped.push({ itemId: it.id, reason: "not_packed" });
+      continue;
+    }
     eligible.push({ it, v: itemValue(it, m.prefs, cfg, next) });
   }
   eligible.sort((a, b) => (b.v - a.v) || (a.it.urgency.expiresAt - b.it.urgency.expiresAt) || (a.it.id < b.it.id ? -1 : 1));
@@ -530,6 +537,7 @@ export function composeMessage(inp: ComposeInput): ComposeResult {
     return { xs, cost, value: xs.reduce((s, x) => s + x.v, 0), utility: messageUtility(xs.map(x => x.v), cost, price) };
   };
 
+  const qualityBar = cfg.qualityBar[m.state];
   const options: ReturnType<typeof evaluate>[] = [];
   if (inp.mode === "break_in") {
     const bar = cfg.breakIn.valueRatio * (inp.medianDigestValue ?? cfg.breakIn.defaultMedianValue);
@@ -541,18 +549,29 @@ export function composeMessage(inp: ComposeInput): ComposeResult {
     const romanceAlone = lane !== undefined && !(m.prefs.romanceInDigest);
     const rom = eligible.filter(x => x.it.category === lane);
     const rest = romanceAlone ? eligible.filter(x => x.it.category !== lane) : eligible;
-    if (rest.length) options.push(evaluate(pack(rest, maxItems)));
+    if (rest.length && maxItems > 0) {
+      const greedy = pack(rest, maxItems);
+      options.push(evaluate(greedy));
+      let seed: typeof rest[number] | undefined;
+      for (const candidate of rest) {
+        if (candidate.it.enjoy < qualityBar) continue;
+        if (!seed || marginal(candidate) > marginal(seed)) seed = candidate;
+      }
+      if (seed && !greedy.includes(seed)) {
+        const alternate = pack([seed, ...rest.filter(x => x !== seed)], maxItems);
+        options.push(evaluate(rest.filter(x => alternate.includes(x))));
+      }
+    }
     if (romanceAlone && rom.length) options.push(evaluate([rom[0]!]));
   }
   if (!options.length || options.every(o => !o.xs.length)) return { ...no(atCap && !eligible.length ? "cap" : eligible.length ? "no_urgent_item" : "nothing_eligible"), price };
   options.sort((a, b) => (b.utility - a.utility) || (b.xs.length - a.xs.length));
-  const best = options[0]!;
+  const best = options.find(option => option.xs.some(x => x.it.enjoy >= qualityBar)) ?? options[0]!;
   const out = {
     ...res, price, items: best.xs.map(x => x.it), values: best.xs.map(x => x.v), value: best.value, cost: best.cost, utility: best.utility,
   };
   for (const x of eligible) if (!best.xs.includes(x)) out.skipped.push({ itemId: x.it.id, reason: "not_packed" });
-  const bar = cfg.qualityBar[m.state];
-  if (Math.max(...best.xs.map(x => x.it.enjoy)) < bar) return { ...out, items: [], values: [], reason: "below_quality_bar" };
+  if (Math.max(...best.xs.map(x => x.it.enjoy)) < qualityBar) return { ...out, items: [], values: [], reason: "below_quality_bar" };
   if (!(best.utility > 0)) return { ...out, items: [], values: [], reason: "below_send_value" };
   return { ...out, send: true, reason: "ok", kind: inp.mode === "break_in" ? "break_in" : "digest", countsAgainstCap: countsAgainstCap(best.xs.map(x => x.it), cfg) };
 }
@@ -566,9 +585,12 @@ export const canSendLogistics = (c: Conversation, cfg: AttentionConfig = DEFAULT
 export const canInterrupt = (c: Conversation, cfg: AttentionConfig = DEFAULT_ATTENTION) => c.outboundSinceInbound <= cfg.blooio.interruptMaxOutstanding;
 
 export function quantile(xs: number[], q: number): number {
-  if (!xs.length) return NaN;
-  const s = [...xs].sort((a, b) => a - b);
-  const i = (s.length - 1) * q, lo = Math.floor(i), hi = Math.ceil(i);
+  // Out-of-range q indexed past the sorted array (undefined arithmetic -> NaN), and one
+  // NaN/Infinity sample poisoned the sort for every q.
+  const s = xs.filter(x => Number.isFinite(x)).sort((a, b) => a - b);
+  if (!s.length || !Number.isFinite(q)) return NaN;
+  const clamped = Math.max(0, Math.min(1, q));
+  const i = (s.length - 1) * clamped, lo = Math.floor(i), hi = Math.ceil(i);
   return s[lo]! + (s[hi]! - s[lo]!) * (i - lo);
 }
 
@@ -594,8 +616,14 @@ export function reengagement(inp: {
   if (!inp.autoPaused || m.prefs.mode === "only_when_asked") return { send: false, reason: "not_auto_paused" };
   if (m.state === "paused") return { send: false, reason: "paused" };
   if (c.reengagedAt !== undefined && (c.lastInboundAt === undefined || c.reengagedAt > c.lastInboundAt)) return { send: false, reason: "already_reengaged" };
+  // A NaN joined/last-inbound stamp made `now - silentSince < wait` false, so the 30-day
+  // silence gate passed instantly. Unknown silence is not proven silence: fail closed.
+  const afterDays = Number.isFinite(cfg.blooio.reengageAfterDays) && cfg.blooio.reengageAfterDays >= 0
+    ? cfg.blooio.reengageAfterDays : 30;
+  const stamps = [inp.joinedAt, ...(c.lastInboundAt === undefined ? [] : [c.lastInboundAt])];
+  if (!Number.isFinite(now) || stamps.some(t => !Number.isFinite(t))) return { send: false, reason: "too_soon" };
   const silentSince = Math.max(c.lastInboundAt ?? inp.joinedAt, inp.joinedAt);
-  if (now - silentSince < cfg.blooio.reengageAfterDays * DAY) return { send: false, reason: "too_soon" };
+  if (now - silentSince < afterDays * DAY) return { send: false, reason: "too_soon" };
   if (inMemberQuietHours(m, now, cfg)) return { send: false, reason: "quiet_hours" };
   // The Blooio streak (1.9): never past the outstanding limit that logistics may use (engine-attention-plans-8).
   if (!canSendLogistics(c, cfg)) return { send: false, reason: "conversation_streak" };
@@ -616,9 +644,15 @@ export function holdExpiry(p: Pick<EngineProposal, "window" | "anchor" | "partic
   const days = kind === "profiling_question" || kind === "reconfirm" ? cfg.expiry.profilingDays
     : kind === "place_suggestion" ? cfg.expiry.placeDays
     : kind === "group_probe" ? cfg.expiry.groupProbeDays : cfg.expiry.introProbeDays;
-  let exp = now + days * DAY;
+  // A non-finite day count or event window made the expiry NaN, and a NaN expiry never
+  // compares as expired downstream. Bad config expires the item now; a bad window is ignored.
+  let exp = now + (Number.isFinite(days) && days >= 0 ? days : 0) * DAY;
   // Fixed-time items (event anchors, plans): the earlier of start - 24h and the probe deadline.
-  if (p.anchor?.type === "event" && p.window) exp = Math.min(exp, p.window.start - cfg.expiry.eventLeadHours * HOUR);
+  if (p.anchor?.type === "event" && p.window && Number.isFinite(p.window.start)) {
+    const lead = Number.isFinite(cfg.expiry.eventLeadHours) && cfg.expiry.eventLeadHours >= 0
+      ? cfg.expiry.eventLeadHours : 0;
+    exp = Math.min(exp, p.window.start - lead * HOUR);
+  }
   return exp;
 }
 
@@ -751,7 +785,12 @@ function itemFor(p: EngineProposal, member: MemberId, stage: "first" | "partner"
  * member's yes needs only the partner's; a group probe (quorum, parallel) the member's own.
  */
 export function itemAcceptance(p: Pick<EngineProposal, "participants" | "acceptance">, member: MemberId, stage: "first" | "partner", cfg: AttentionConfig = DEFAULT_ATTENTION): number {
-  const acc = (id: MemberId) => p.acceptance?.[id] ?? cfg.acceptancePrior;
+  const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
+  const acc = (id: MemberId): number => {
+    const v = p.acceptance?.[id] ?? cfg.acceptancePrior;
+    if (Number.isFinite(v)) return clamp01(v);
+    return Number.isFinite(cfg.acceptancePrior) ? clamp01(cfg.acceptancePrior) : 0;
+  };
   if (stage === "partner" || p.participants.length !== 2) return acc(member);
   return p.participants.reduce((x, id) => x * acc(id), 1);
 }
@@ -857,9 +896,9 @@ export function warmMention(w: World, via: MemberId | undefined, recipient: Memb
   const mv = w.get(via);
   if (!mv || isMinor(mv.m.age) || mv.m.state === "paused" || w.holds.has(via)) return null;
   if (!consented(via) || !consented(others[0]!)) return null;
-  const friends = w.positive.get(via);
-  if (!friends?.has(recipient) || !friends.has(others[0]!)) return null;
-  if ([...friends.keys()].filter(x => x !== recipient).length < cfg.consent.warmMinAnonymity) return null;
+  const friendship = w.positive.get(via);
+  if (!friendship?.has(recipient) || !friendship.has(others[0]!)) return null;
+  if ([...friendship.keys()].filter(x => x !== recipient).length < cfg.consent.warmMinAnonymity) return null;
   return mv.m.name.trim().split(/\s+/)[0] || null;
 }
 
@@ -1039,7 +1078,11 @@ export function availabilityProb(ev: AvailabilityEvidence, slot: TimeSlot, now: 
   else if (any > 0) p *= 1 - A.standing.outsideFactor * any;
   // (e) learned from accepted / attended times in the same weekday-or-weekend daypart.
   let pos = 0, neg = 0;
+  const seenHistory = new Set<string>();
   for (const h of ev.history ?? []) {
+    const historyKey = `${h.at}:${h.outcome}`;
+    if (seenHistory.has(historyKey)) continue;
+    seenHistory.add(historyKey);
     if (h.at > now + 14 * DAY) continue;
     const hp = localParts(h.at, ev.tz);
     const hd = (hp.weekday + 1) % 7;
@@ -1185,9 +1228,13 @@ export interface ValueEvent { memberId: MemberId; at: number }
 export function v14(events: readonly ValueEvent[], members: readonly MemberSpan[], start: number, end: number, cfg: AttentionConfig = DEFAULT_ATTENTION): { mean: number; days: number; byDay: { t: number; eligible: number; withValue: number }[] } {
   const by = new Map<MemberId, number[]>();
   for (const e of events) { if (!by.has(e.memberId)) by.set(e.memberId, []); by.get(e.memberId)!.push(e.at); }
+  const spansById = new Map<MemberId, MemberSpan[]>();
+  for (const m of members) { const spans = spansById.get(m.id); if (spans) spans.push(m); else spansById.set(m.id, [m]); }
   const byDay: { t: number; eligible: number; withValue: number }[] = [];
   for (let t = start + DAY; t <= end + 1; t += DAY) {
-    const elig = members.filter(m => m.adult && t - m.joinedAt >= cfg.v14.minTenureDays * DAY && (m.leftAt === undefined || m.leftAt > t) && (m.onlyWhenAskedAt === undefined || m.onlyWhenAskedAt > t));
+    const elig = [...spansById.values()]
+      .filter(spans => spans.every(m => m.adult && t - m.joinedAt >= cfg.v14.minTenureDays * DAY && (m.leftAt === undefined || m.leftAt > t) && (m.onlyWhenAskedAt === undefined || m.onlyWhenAskedAt > t)))
+      .map(spans => spans[0]!);
     if (!elig.length) continue;
     const withValue = elig.filter(m => (by.get(m.id) ?? []).some(x => x <= t && x > t - cfg.v14.windowDays * DAY)).length;
     byDay.push({ t, eligible: elig.length, withValue });
@@ -1225,7 +1272,9 @@ export function attentionMetrics(inp: {
     else { cur.itemIds.push(...e.itemIds); if (e.repliedAt !== undefined && (cur.repliedAt === undefined || e.repliedAt < cur.repliedAt)) cur.repliedAt = e.repliedAt; }
   }
   const ints = [...msgs.values()];
-  const memberWeeks = inp.members.reduce((s, m) => s + Math.max(0, inp.end - Math.max(m.joinedAt, inp.start)) / (7 * DAY), 0);
+  const joinedById = new Map<MemberId, number>();
+  for (const m of inp.members) joinedById.set(m.id, Math.min(joinedById.get(m.id) ?? Infinity, m.joinedAt));
+  const memberWeeks = [...joinedById.values()].reduce((s, joinedAt) => s + Math.max(0, inp.end - Math.max(joinedAt, inp.start)) / (7 * DAY), 0);
   const counted = ints.filter(e => e.at + cfg.annoyance.unansweredHours * HOUR <= inp.end);
   const unanswered = counted.filter(e => e.repliedAt === undefined || e.repliedAt > e.at + cfg.annoyance.unansweredHours * HOUR).length;
   const items = ints.reduce((s, e) => s + Math.max(1, new Set(e.itemIds).size), 0);
@@ -1233,7 +1282,7 @@ export function attentionMetrics(inp: {
   const inWin = (t: number) => t >= inp.start && t <= inp.end;
   const values = inp.values.filter(v => inWin(v.at));
   for (const v of values) first.set(v.memberId, Math.min(first.get(v.memberId) ?? Infinity, v.at));
-  const join = new Map(inp.members.map(m => [m.id, m.joinedAt]));
+  const join = joinedById;
   const ttv = [...first].filter(([id]) => join.has(id)).map(([id, t]) => (t - join.get(id)!) / DAY).sort((a, b) => a - b);
   const safe = (a: number, b: number) => (b ? a / b : 0);
   return {

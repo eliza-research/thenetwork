@@ -29,27 +29,27 @@ export function planReplyChoice(reply: ReplyFacts): ReplyChoice {
   return !canApplyPlanReply(reply.phase, reply.pendingMember) ? "IgnoreReply" : (planProbeExpired(reply.phase, !reply.beforeDeadline) ? "ExpireProbe" : (reply.accepted ? (reply.phase === "Booked" ? (reply.lateJoinOpen ? "AddMember" : "RecordLate") : (reply.yesAfter >= reply.needed ? "BookPlan" : (reply.partnerPlan ? "AskPartner" : "RecordAnswer"))) : (reply.phase === "Booked" ? "RecordAnswer" : (reply.partnerPlan && reply.firstMember ? "ClosePlan" : "AskAlternate"))));
 }
 
-/** Story: Confirm a plan after enough members accept / A Friends replacement needs a current pair value with every remaining member (spec/planDecision.md) @throws {never} */
+/** Story: Confirm a plan after enough members accept / A Friendship replacement needs a current pair value with every remaining member (spec/planDecision.md) @throws {never} */
 //@ pure
 export function currentFriendPlanSeatFits(hasProfile: boolean, peerValues: number[]): boolean {
   return hasProfile && !peerValues.some((value: number) => !(value >= 0));
 }
 
-/** Story: Confirm a plan after enough members accept / A Friends replacement needs a current pair value with every remaining member (spec/planDecision.md) @throws {never} */
+/** Story: Confirm a plan after enough members accept / A Friendship replacement needs a current pair value with every remaining member (spec/planDecision.md) @throws {never} */
 //@ pure
 export function lawFriendPlanSeatNeedsACurrentProfile(peerValues: number[]): boolean {
   //@ ensures \result === true
   return !currentFriendPlanSeatFits(false, peerValues);
 }
 
-/** Story: Confirm a plan after enough members accept / A Friends replacement needs a current pair value with every remaining member (spec/planDecision.md) @throws {never} */
+/** Story: Confirm a plan after enough members accept / A Friendship replacement needs a current pair value with every remaining member (spec/planDecision.md) @throws {never} */
 //@ pure
 export function lawFriendPlanSeatNeedsEveryPairValue(hasProfile: boolean, peerValues: number[]): boolean {
   //@ ensures \result === true
   return !peerValues.some((value: number) => value < 0) || !currentFriendPlanSeatFits(hasProfile, peerValues);
 }
 
-/** Story: Confirm a plan after enough members accept / An existing Friends plan can use the last discovery slot (spec/planDecision.md) @throws {never} */
+/** Story: Confirm a plan after enough members accept / An existing Friendship plan can use the last discovery slot (spec/planDecision.md) @throws {never} */
 //@ pure
 export function planProfileCapacityAllows(capacity: number, existingFriendPlan: boolean): boolean {
   return existingFriendPlan || capacity > 0;
@@ -96,9 +96,9 @@ export function lawDirectFallbackRequiresGroup(yesCount: number, smallerOn: bool
   return !(planFallbackShape(yesCount, smallerOn, minGroup, leadOk) === "SmallerGroup") || yesCount >= 3;
 }
 
-/** Story: Choose a fallback for a plan that cannot proceed / Both Friends activity partners need prior group attendance (spec/planDecision.md) @throws {never} */
+/** Story: Choose a fallback for a plan that cannot proceed / Both Friendship activity partners need prior group attendance (spec/planDecision.md) @throws {never} */
 //@ pure
-export function friendsPartnerPlanFits(currentSeats: boolean[], pairEligible: boolean): boolean {
+export function friendshipPartnerPlanFits(currentSeats: boolean[], pairEligible: boolean): boolean {
   return currentSeats.length === 2 && !currentSeats.some((eligible: boolean) => !eligible) && pairEligible;
 }
 
