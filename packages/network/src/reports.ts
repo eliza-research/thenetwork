@@ -21,25 +21,35 @@ const ABSENCE_PHRASE = new RegExp(`${ABSENCE.source}|${MISSED_MEETING.source}`, 
 const FIRST_PERSON_ABSENCE = /\b(?:i|we)(?:\s+(?:[a-z]+ly|just|still|even|also|both))*(?:\s+(?:was|were)(?:\s+(?:a|the))?)?\s+$/i;
 const IMPLIED_FIRST_PERSON = /^\s*(?:sorry|sadly|unfortunately)?\s*$/i;
 
-const NON_COUNTERPART_SUBJECT = /^(?:i|we|it|you|that|this|there|which|what|who|son|daughter|kid|kids|child|baby|brother|sister|nephew|niece|cousin|dog|cat|puppy|car|lease|apartment|building|startup|company|record|streak|bike|laptop|phone|team|group|band|club|class|cohort|batch|dinner|coffee|parking|uber|lyft|bill|weather|food|drinks?|meal|lunch|breakfast|table|ticket|cab|taxi|venue|place|restaurant|bar|cafe|hotel|service|film|movie|show|drive|ride|walk|flight|trip|check|order|cost|price|entry|cocktail|beer|wine|tip|admission)$/i;
+const NON_COUNTERPART_SUBJECT = /^(?:i|we|it|you|that|this|there|which|what|who|son|daughter|kid|kids|child|baby|brother|sister|nephew|niece|cousin|dog|cat|puppy|car|lease|apartment|building|startup|company|record|streak|bike|laptop|phone|team|group|band|club|class|cohort|batch|dinner|coffee|parking|uber|lyft|bill|weather|food|drinks?|meal|lunch|breakfast|table|ticket|cab|taxi|venue|place|restaurant|bar|cafe|hotel|service|film|movie|show|drive|ride|walk|flight|trip|check|order|cost|price|entry|cocktail|beer|wine|tip|admission|age|edad|no|not|never|nunca|yo|nosotros|nosotras|esto|eso|hijo|hija|hermano|hermana|sobrino|sobrina|primo|prima|perro|gato|carro|coche)$/i;
 const TURN_ADVERB_SUBJECT = /^(?:just|recently|finally|already|also|actually|only)$/i;
 const BARE_TURN_VERB = /^\s*(?:turned(?!\s+out\b)|turns(?!\s+out\b)|will turn)\b/i;
 const SUBJECT_AGE_WORDS = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen".split(" ");
+const SPANISH_AGE_WORDS = "cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciséis diecisiete dieciocho".split(" ");
 const GRADE_WORDS = "first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth";
-const YOUTH_MARKER = "a minor|under\\s*age|under 18|not (?:18|an adult) yet|in (?:high|middle) school|a (?:high school|hs|middle school) (?:student|freshman|sophomore|junior|senior)|a (?:freshman|sophomore|junior|senior) in (?:high school|hs)|a kid|a child|a teen(?:ager)?"
-  + `|in (?:the )?(?:\\d{1,2}(?:st|nd|rd|th)|${GRADE_WORDS}) grade|a (?:\\d{1,2}(?:st|nd|rd|th)|${GRADE_WORDS}) grader`;
+/**
+ * Every minor cue in one table, English and Spanish: a minor or underage, not yet or below
+ * eighteen, in high, middle, elementary or primary school, a schooler, preteen, kid, child or
+ * teen, a grade or grader, and menor de edad, un/una menor or adolescente, un niño or una
+ * niña, en la secundaria or preparatoria, or en la escuela primaria. Adult school roles
+ * (teacher, counselor, coach, principal, nurse, staff) and the Spanish maestro/maestra and
+ * profesor/profesora tails are excluded where the marker is read.
+ */
+const YOUTH_MARKER = "a minor|under\\s*age|under (?:18|eighteen)|below (?:18|eighteen)|not (?:18|eighteen|an adult) yet|not yet (?:18|eighteen|an adult)|in (?:high|middle|elementary|primary) school|a (?:high school|hs|middle school|elementary school) (?:student|freshman|sophomore|junior|senior)|a (?:freshman|sophomore|junior|senior) in (?:high school|hs)|a (?:high|middle|elementary)[- ]schooler|a preteen|a school (?:kid|child)|a kid|a child|a teen(?:ager)?"
+  + `|in (?:the )?(?:\\d{1,2}(?:st|nd|rd|th)|${GRADE_WORDS}) grade|a (?:\\d{1,2}(?:st|nd|rd|th)|${GRADE_WORDS}) grader`
+  + "|menor de edad|un(?:a)? menor|un(?:a)? adolescente|un niño|una niña|en (?:la |una )?(?:secundaria|preparatoria)|estudiante de (?:secundaria|preparatoria)|en la escuela primaria";
 const AGE_REPORT = new RegExp(
-  "\\b(?<subject>my (?:date|match)|(?:the|this) (?:guy|girl|person(?: i met)?|dude|man|woman)|[a-z][a-z'-]+?)"
-  + "(?:'s|'re| is| was| are| were| turned out to be| turns out to be|(?: (?:just|recently|finally|already|also|actually|only))? (?:turned|turns|will turn)|(?:'s| is) turning|'s just turned)[ \\t]+"
-  + "(?:(?:only|just|actually|literally|barely|like|still)[ \\t]+){0,2}"
-  + "(?:(?:an?[ \\t]+)?(?<age>\\d{1,2}(?!\\d)|(?:" + SUBJECT_AGE_WORDS.join("|") + ")\\b)"
-  + "(?:[ \\t-]*(?:years?[ \\t-]+old|yrs?[ \\t-]+old|y/?o)\\b)?"
-  + "(?=[ \\t]*(?:$|\\.(?!\\d)|[,!?;)\n]|(?:and|but|from|here|tbh|apparently)\\b|(?:last|next|this) (?:week|month|year)\\b|yesterday\\b|tomorrow\\b|today\\b|recently\\b|in (?:january|february|march|april|may|june|july|august|september|october|november|december)\\b))"
-  + "|(?<youth>" + YOUTH_MARKER + ")\\b(?![ \\t]+(?:teacher|counselor|coach|principal|nurse|staff|at heart|of a)\\b))",
+  "(?<![a-záéíóúñü])(?<subject>my (?:date|match)|(?:the|this) (?:guy|girl|person(?: i met)?|dude|man|woman)|(?:his|her|their) age|su edad|mi cita|la persona|el chico|la chica|este (?:chico|hombre)|esta (?:chica|mujer)|él|ella|[a-z][a-z'-]+?)"
+  + "(?:'s|'re| is| was| are| were| is aged| was aged| will be| admitted to being| admits to being| turned out to be| turns out to be|(?: (?:just|recently|finally|already|also|actually|only))? (?:turned|turns|will turn)|(?:'s| is) turning|'s just turned| tiene| tienen| es| era| está| esta| cumplió| cumple| va a cumplir| acaba de cumplir)[ \\t]+"
+  + "(?:(?:only|just|actually|literally|barely|like|still|solo|solamente|apenas|recién)[ \\t]+){0,2}"
+  + "(?:(?:(?:an?|un|una)[ \\t]+)?(?<age>\\d{1,2}(?!\\d)|(?:" + SUBJECT_AGE_WORDS.join("|") + "|" + SPANISH_AGE_WORDS.join("|") + "|dieciseis)\\b)"
+  + "(?:[ \\t-]*(?:years?[ \\t-]+(?:old|of age)|yrs?[ \\t-]+old|y\\.?/?o\\.?|años|anos)\\b)?"
+  + "(?=[ \\t]*(?:$|\\.(?!\\d)|[,!?;)\n]|(?:and|but|from|here|tbh|apparently)\\b|(?:last|next|this) (?:week|month|year)\\b|yesterday\\b|tomorrow\\b|today\\b|recently\\b|in (?:january|february|march|april|may|june|july|august|september|october|november|december)\\b|ayer\\b|hoy\\b|mañana\\b|el (?:próximo|proximo) (?:mes|año|ano)\\b|el año pasado\\b|la semana pasada\\b|el mes pasado\\b|la semana que viene\\b|el mes que viene\\b))"
+  + "|(?<youth>" + YOUTH_MARKER + ")(?![a-záéíóúñü])(?![ \\t]+(?:teacher|counselor|coach|principal|nurse|staff|at heart|of a|maestro|maestra|profesor|profesora|problema|asunto|issue|problem|detail)\\b))",
   "gi",
 );
-const BARE_MINOR_REPORT = new RegExp("^(?:report[ \\t]+[^:;,]+[:;,][ \\t]*)?(?:" + YOUTH_MARKER + ")[.!]*$", "i");
-const AGE_REPORT_CONDITION = /\b(?:if|unless|suppose|whether|imagine|hypothetically)\b/i;
+const BARE_MINOR_REPORT = new RegExp("^(?:report[ \\t]+[^:;,]+[:;,][ \\t]*)?(?:es[ \\t]+|era[ \\t]+)?(?:" + YOUTH_MARKER + ")[.!]*$", "i");
+const AGE_REPORT_CONDITION = /\b(?:if|unless|suppose|whether|imagine|hypothetically|si|supongamos|hipotéticamente|quizás|quizas)\b/i;
 
 /** Current or newly discovered counterpart age evidence. Age reports do not write a person's stated age. */
 export function otherAgeStated(body: string): number | undefined {
@@ -47,14 +57,16 @@ export function otherAgeStated(body: string): number | undefined {
   let lowest: number | undefined;
   for (const match of t.matchAll(AGE_REPORT)) {
     const { subject, age, youth } = match.groups!;
-    let value = youth ? ADULT_AGE - 1 : age && /^\d/.test(age) ? Number(age) : SUBJECT_AGE_WORDS.indexOf(age?.toLowerCase() ?? "");
+    const ageWord = (age?.toLowerCase() ?? "").replace("dieciseis", "dieciséis");
+    const englishAge = SUBJECT_AGE_WORDS.indexOf(ageWord);
+    let value = youth ? ADULT_AGE - 1 : age && /^\d/.test(age) ? Number(age) : englishAge >= 0 ? englishAge : SPANISH_AGE_WORDS.indexOf(ageWord);
     const after = t.slice(match.index + match[0].length);
     let birthdayTail: string | undefined;
     if (!youth && age) {
-      if (/\bturned\b/i.test(match[0]) && /^\s*last year\b/i.test(after)) {
+      if (/(?:\bturned\b|\bcumplió\b)/i.test(match[0]) && /^\s*(?:last year|el año pasado)\b/i.test(after)) {
         value += 1;
-      } else if (/(?:\bturns\b(?!\s+out\b)|\bwill turn\b|(?:'s| is) turning\b)/i.test(match[0])) {
-        const when = /^\s*(?:tomorrow\b|next (?:week|month|year)\b|in (?:january|february|march|april|may|june|july|august|september|october|november|december)\b)/i.exec(after);
+      } else if (/(?:\bturns\b(?!\s+out\b)|\bwill turn\b|\bwill be\b|(?:'s| is) turning\b|\bva a cumplir\b|\bcumple\b)/i.test(match[0])) {
+        const when = /^\s*(?:tomorrow\b|next (?:week|month|year)\b|in (?:january|february|march|april|may|june|july|august|september|october|november|december)\b|mañana\b|el (?:próximo|proximo) (?:mes|año|ano)\b|la semana que viene\b|el mes que viene\b)/i.exec(after);
         if (when) {
           value -= 1;
           birthdayTail = after.slice(when[0].length);
