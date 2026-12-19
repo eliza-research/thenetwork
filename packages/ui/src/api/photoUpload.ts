@@ -57,7 +57,7 @@ const linkStatusKindOf = (answer: StepAnswer): PhotoLinkStatusKind => {
   const { status, code } = answer;
   if (status === 200) return answer.data.ok === true && typeof answer.data.consentRequired === "boolean" && consentOf(answer.data.consent) ? "LinkStatusOpen" : "LinkStatusFailed";
   if ((status === 404 || status === 410) && code === "link_unavailable") return "LinkStatusClosed";
-  if (status === 502 || status === 503) return "LinkStatusUnreachable";
+  if (status === 502 || status === 503 || status === 504) return "LinkStatusUnreachable";
   return "LinkStatusFailed";
 };
 
@@ -82,7 +82,7 @@ const kindOf = (answer: StepAnswer): PhotoAnswerKind => {
   if (status === 413) return "UploadTooLarge";
   if (status === 400 && code === "photo_count") return "UploadCount";
   if (status === 400 && code === "consent_required") return "UploadConsentRequired";
-  if (status === 502 || status === 503) return "UploadUnreachable";
+  if (status === 502 || status === 503 || status === 504) return "UploadUnreachable";
   return "UploadInvalid";
 };
 
