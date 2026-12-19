@@ -20,7 +20,9 @@ export interface AppTag { tag: string; kind: Facet["kind"]; scope: Facet["scope"
 
 /** The same private love facts feed discovery and the final queued claim. */
 export function appTagFacet(memberId: MemberId, tag: AppTag): Facet {
-  return { id: `${memberId}:app:${tag.tag}`, memberId, kind: tag.kind, value: tag.tag, tags: [tag.tag], scope: tag.scope, provenance: "said",
+  // The member id is escaped so the ":app:" separator is unambiguous: without it, member
+  // "a:app:b" with tag "c" and member "a" with tag "b:app:c" mint the same facet id.
+  return { id: `${encodeURIComponent(memberId)}:app:${tag.tag}`, memberId, kind: tag.kind, value: tag.tag, tags: [tag.tag], scope: tag.scope, provenance: "said",
     confidence: 0.9, validFrom: tag.at, source: "chat", observedAt: tag.at, inferred: false, confirmedByMember: true };
 }
 
