@@ -11,7 +11,7 @@ import { DEV_PG_PORT } from "../../packages/db/dev-pg.ts";
 import { migrations } from "../../packages/db/migrate.ts";
 import { dropTestDb, pgAvailable, testDb } from "../../packages/db/test/pg.ts";
 import { backup, pgEnv, resolveBackupHeartbeatUrl, upload } from "./backup.ts";
-import { assertBucketPrivate, backupKey, backupKeyFromEnv, decryptFile, encryptFile, sameServer, type Manifest } from "./lib.ts";
+import { assertBucketPrivate, backupKey, backupKeyFromEnv, decryptFile, encryptFile, sameServer, withDatabase, type Manifest } from "./lib.ts";
 import { download, restore } from "./restore.ts";
 import { fakeBucket } from "./test-fixture.ts";
 
@@ -70,6 +70,17 @@ describe("backup encryption and the bucket check", () => {
     expect(sameServer({ host: "db.example.com", port: "5433" }, { host: "db.example.com", port: "5432" })).toBe(false);
     expect(sameServer({ host: "other.example.com.", port: "5432" }, { host: "db.example.com", port: "5432" })).toBe(false);
     expect(sameServer({ host: "127.0.0.1", port: "5432" }, { host: "192.168.1.1", port: "5432" })).toBe(false);
+  });
+
+  test("pgEnv reads the last repeated parameter and withDatabase drops dbname", () => {
+    const env = pgEnv("postgres://u:p@db.example.com:5432/app?host=first.example.com&host=second.example.com&host=&dbname=first&dbname=second&sslmode=disable&sslmode=require");
+    expect(env.PGHOST).toBe("db.example.com");
+    expect(env.PGDATABASE).toBe("second");
+    expect(env.PGSSLMODE).toBe("require");
+    const moved = withDatabase("postgres://u:p@db.example.com:5432/app?dbname=old&sslmode=require", "restored");
+    expect(new URL(moved).pathname).toBe("/restored");
+    expect(new URL(moved).searchParams.get("dbname")).toBeNull();
+    expect(pgEnv(moved).PGDATABASE).toBe("restored");
   });
 
   test("pgEnv carries the libpq parameters of the URL, not only sslmode", () => {
