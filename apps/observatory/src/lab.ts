@@ -59,13 +59,15 @@ export function validateLab(body: unknown): LabRequest | string {
 }
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const rate = (v: unknown) => { const n = num(v); return n !== null && n >= 0 && n <= 1 ? n : null; };
+const count = (v: unknown) => { const n = num(v); return n !== null && Number.isInteger(n) && n >= 0 ? n : null; };
 
 /** One arm's result from the child's JSON (experiment.ts ArmResult; a child without the judge fields gives nulls). */
 function parseArm(r: Record<string, any>, seed: number): LabArmResult {
   return {
     arm: String(r.arm), seed, app: r.app, pack: r.pack,
-    everyoneYes: num(r.proposalAllYesRate), accept: num(r.inviteAcceptRate), meetings: num(r.meetingsHeld),
-    judgeInvariants: num(r.judge?.invariants), canaryLeaks: num(r.judge?.canaryLeaks), minorContacts: num(r.judge?.minorContacts),
+    everyoneYes: rate(r.proposalAllYesRate), accept: rate(r.inviteAcceptRate), meetings: count(r.meetingsHeld),
+    judgeInvariants: count(r.judge?.invariants), canaryLeaks: count(r.judge?.canaryLeaks), minorContacts: count(r.judge?.minorContacts),
   };
 }
 
