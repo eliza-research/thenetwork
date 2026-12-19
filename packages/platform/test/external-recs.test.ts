@@ -799,8 +799,6 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
       ctx,
     );
     expect(lumaOwned.ok).toBe(true);
-    // San Francisco and "San Francisco, CA" stay; South San Francisco (a
-    // different city) is dropped.
     expect(lumaOwned.candidates).toHaveLength(2);
 
     // Luma public city JSON-LD discovery (no API key needed)
@@ -818,11 +816,8 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
       ctx,
     );
     expect(ebOrg.ok).toBe(true);
-    // Chicago stays; West Chicago (a different city) is dropped.
     expect(ebOrg.candidates).toHaveLength(1);
 
-    // A state suffix is compared with the spec state, not stripped blind:
-    // "Portland, ME" must not pass a Portland, OR query.
     registerCity({
       id: "portland",
       name: "Portland",
