@@ -83,7 +83,7 @@ export function otherAgeStated(body: string): number | undefined {
  */
 const SCAM_CUES = [
   String.raw`scam(?:mer|med)?`,
-  String.raw`(?:asked|demanded|requested)(?: me| that i)? (?:for |to (?:send|wire|transfer|buy) |(?:send|wire|transfer|buy) )(?:him |her |them )?(?:some |a |the )?(?:money|cash|gift cards?|crypto|bitcoin)`,
+  String.raw`(?:asked|demanded|requested)(?: me| that i)? (?:for |to (?:send|wire|transfer|buy) |(?:send|wire|transfer|buy) )(?:him |her |them )?(?:some |a |the )?(?:money|cash|gift cards?|crypto|bitcoin|\$[\d,]+)`,
   String.raw`asked to borrow money`,
   String.raw`wire (?:me|money)`,
   // Payment apps named as the way to hand money over.
@@ -91,8 +91,8 @@ const SCAM_CUES = [
   String.raw`(?:asked|told|wanted) (?:me|us) to send (?:him |her |them )?(?:money |cash |\$[\d,]+ )?(?:on|via|through) (?:venmo|cash ?app|zelle|paypal)`,
   // Asking in its other forms: repeated, wanting, demanding, pressuring.
   String.raw`(?:kept|keeps|keep|was|is) asking (?:me |us )?for (?:money|cash|gift cards?|crypto|bitcoin)`,
-  String.raw`asking (?:me|us) for (?:money|cash)`,
-  String.raw`wanted (?:money|cash) from (?:me|us)`,
+  String.raw`asking (?:me|us) for (?:money|cash|\$[\d,]+)`,
+  String.raw`wanted (?:money|cash|\$[\d,]+) from (?:me|us)`,
   String.raw`demanded (?:\$[\d,]+|money|cash)(?: from (?:me|us))?`,
   String.raw`asked (?:me|us) to send (?:him|her|them) (?:\$[\d,]+|money|cash)`,
   String.raw`pressured (?:me|us) to (?:send|wire|transfer|pay)`,
@@ -111,7 +111,6 @@ const SCAM_CUES = [
   // Money up front, loans, and prizes that cost money to claim.
   String.raw`(?:asked|wanted|demanded)(?: me| us)? (?:for |to pay )?(?:a |the )?(?:deposit|upfront (?:fee|payment)|advance (?:fee|payment)|booking fee)`,
   String.raw`pay (?:a |the )?deposit (?:upfront|before)`,
-  String.raw`upfront fee`,
   String.raw`(?:wanted|asked|asking) to borrow (?:money|cash|\$[\d,]+)`,
   String.raw`asked (?:me|us) for a loan`,
   String.raw`(?:claimed|said|told me) (?:i|we) (?:had )?won (?:a |the )?(?:prize|lottery|giveaway)`,
