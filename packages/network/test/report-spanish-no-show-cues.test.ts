@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { reportKindOf } from "../src/reports.ts";
+import { checkInReport, reportKindOf } from "../src/reports.ts";
 
 // A no-show report in Spanish names the same absence as its English equivalent;
 // the reporter's own absence, a denial, arriving late and a rescheduled
@@ -109,4 +109,46 @@ test("own absence, denials, late arrival and rescheduled cancellations stay othe
   expect(reportKindOf("respondió enseguida")).toBe("other");
   expect(reportKindOf("he arrived late but he came")).toBe("other");
   expect(reportKindOf("it was fine")).toBe("other");
+});
+
+// Coordinated negation carries across "ni": the second denied event is not
+// affirmative, while a contrast or a negated arrival verb still is a no-show.
+test("a coordinated denial does not become a no-show", () => {
+  expect(reportKindOf("No me ghosteó ni me dejó plantada. La cita fue bien.")).toBe("other");
+  expect(checkInReport("No me ghosteó ni me dejó plantada. La cita fue bien.")).toBeUndefined();
+  expect(reportKindOf("NO ME GHOSTEO NI ME DEJO PLANTADA.")).toBe("other");
+  expect(reportKindOf("Nunca desapareció ni dejó de responderme.")).toBe("other");
+  expect(reportKindOf("Ni me ghosteó ni me dejó plantada.")).toBe("other");
+  expect(reportKindOf("No me ghosteó ni tampoco me dejó plantada.")).toBe("other");
+  expect(reportKindOf("No me canceló ni me dejó plantada.")).toBe("other");
+  expect(reportKindOf("No me ghosteó ni me canceló.")).toBe("other");
+  expect(reportKindOf("Jamás me dejó plantada ni desapareció.")).toBe("other");
+  // Positive controls: contrast, conjunction and negated arrival stay no_show.
+  expect(reportKindOf("Ni siquiera vino.")).toBe("no_show");
+  expect(reportKindOf("No me ghosteó, pero me dejó plantada.")).toBe("no_show");
+  expect(reportKindOf("Me ghosteó y me dejó plantada.")).toBe("no_show");
+  expect(reportKindOf("No me ghosteó y me dejó plantada.")).toBe("no_show");
+  expect(reportKindOf("No vino ni apareció.")).toBe("no_show");
+  expect(reportKindOf("Nos dejó\nplantadas.")).toBe("no_show");
+});
+
+// "No llegó tarde" says the date arrived on time; a reschedule counts in the
+// third person too, and a denied reschedule does not excuse a cancellation.
+test("punctual arrival and reschedule polarity stay other or no_show as said", () => {
+  expect(reportKindOf("No llegó.")).toBe("no_show");
+  expect(reportKindOf("No llegó tarde, llegó puntual.")).toBe("other");
+  expect(checkInReport("No llegó tarde, llegó puntual.")).toBeUndefined();
+  expect(reportKindOf("No vino tarde, vino puntual.")).toBe("other");
+  expect(reportKindOf("No llegó con retraso.")).toBe("other");
+  expect(reportKindOf("No vino a tiempo, vino tarde.")).toBe("other");
+  expect(reportKindOf("No llegó hasta las ocho.")).toBe("other");
+  expect(reportKindOf("canceló a última hora pero reprogramó para el viernes")).toBe("other");
+  expect(reportKindOf("canceló a última hora pero reagendó para el viernes")).toBe("other");
+  expect(reportKindOf("me canceló pero lo dejó para otro día")).toBe("other");
+  expect(reportKindOf("canceló a última hora pero quedó para otro día")).toBe("other");
+  expect(reportKindOf("Me canceló a última hora y reprogramamos.")).toBe("other");
+  expect(reportKindOf("Me canceló a última hora, no nos vimos, pero reprogramamos.")).toBe("other");
+  expect(reportKindOf("Me canceló a última hora y no reprogramamos.")).toBe("no_show");
+  expect(reportKindOf("me canceló y no nos vimos")).toBe("no_show");
+  expect(reportKindOf("canceló a última hora ni reprogramó")).toBe("no_show");
 });
