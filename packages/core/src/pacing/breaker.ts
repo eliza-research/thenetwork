@@ -175,7 +175,10 @@ export class MultiSignalCircuitBreaker {
         allowed: false,
         state: "open",
         throttled: true,
-        waitMs: this.cooldownUntilMs !== null ? Math.max(0, this.cooldownUntilMs - nowMs) : this.baseCooldownMs,
+        waitMs:
+          this.cooldownUntilMs !== null && this.cooldownUntilMs > nowMs
+            ? this.cooldownUntilMs - nowMs
+            : this.baseCooldownMs,
         reason: this.tripReason ?? [...this.activeSafetySignals][0],
       };
     }
@@ -223,7 +226,10 @@ export class MultiSignalCircuitBreaker {
           allowed: false,
           state: "half_open",
           throttled: true,
-          waitMs: 1000,
+          waitMs:
+            grantedAt !== null
+              ? Math.max(1, Math.min(1000, this.halfOpenProbeTimeoutMs - (nowMs - grantedAt)))
+              : 1000,
           reason: "half_open_probe_in_flight",
         };
       }
