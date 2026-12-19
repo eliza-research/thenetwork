@@ -21,6 +21,9 @@ export function median(xs: readonly number[], empty = 0): number {
 }
 
 export function topShare(values: readonly number[], frac = 0.1): number {
+  // The share of the top 0% (or a negative/non-finite fraction) is 0; without this the
+  // at-least-one clamp below reports the single largest value's share instead.
+  if (!Number.isFinite(frac) || frac <= 0) return 0;
   const xs = [...values].sort((a, b) => b - a);
   const sum = xs.reduce((s, x) => s + x, 0);
   if (!sum) return 0;
