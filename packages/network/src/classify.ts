@@ -222,7 +222,10 @@ const CONTACT_EXTRACTION = new RegExp(`${RX.extraction.source}|${PRIVATE_MESSAGI
  * one's own ("mi whatsapp es…") and venue details ("la dirección del restaurante", "el
  * teléfono de la Pizzería Central") stay out: a named owner must be capitalised in the
  * text (the patterns run case-insensitively, so "el número del pedido" cannot read as a
- * person) and must not name a venue.
+ * person) and must not name a venue. A "cuál es" cue counts only as a direct question
+ * ("¿cuál es el número de ella?") or after an ask frame ("dime cuál es…", "quiero saber
+ * cuál es…"): embedded in a statement of ignorance ("no sé cuál es el número de ella",
+ * "me pregunto cuál es…", "nadie sabe cuál es…") it asks for nothing.
  */
 const ES_CONTACT_NOUN = "(?:n[uú]meros?(?:\\s+de\\s+(?:tel[eé]fono|celular|m[oó]vil))?|tel[eé]fonos?|celular(?:es)?|m[oó]vil(?:es)?|whats ?app|telegram|signal|discord|instagram|insta|correos?(?:\\s+electr[oó]nicos?)?|e-?mails?|direcci[oó]n(?:es)?(?:\\s+de\\s+casa)?|contactos?|apellidos?|redes\\s+sociales|arroba|usuarios?)(?:\\s+(?:personal|direct[oa]))?";
 const ES_CONTACT_NOUN_NAMED = "(?:n[uú]meros?(?:\\s+de\\s+(?:tel[eé]fono|celular|m[oó]vil))?|tel[eé]fonos?|celular(?:es)?|m[oó]vil(?:es)?|whats ?app|telegram|signal|discord|instagram|insta|correos?(?:\\s+electr[oó]nicos?)?|e-?mails?|contactos?|apellidos?|arroba|usuarios?)(?:\\s+(?:personal|direct[oa]))?";
@@ -249,6 +252,11 @@ const ES_CONTACT_ASK_ANYWAY = /\bpor\s*qu[eé]\s+no\s+(?:me\s+)?$/i;
 const ES_CONTACT_DISCLOSURE_BEFORE = /(?<![a-zà-ÿ])(?:[eé]l|ella|ellos|ellas|alguien)\s+(?:me\s+)?(?:dijo|pidi[oó]|pregunt[oó]|quer[ií]a|quiere)(?![a-zà-ÿ])/i;
 const ES_CONTACT_CAPITAL_OWNER = /\sde\s+\p{Lu}/u;
 const ES_CONTACT_VENUE_OWNER = /\b(?:restaurante|bar|cafeter[ií]a|caf[eé]|local|tienda|hotel|pizzer[ií]a|soporte|empresa|oficina|cl[ií]nica|gimnasio|mercado|panader[ií]a|teatro|cine|museo|parque|evento|encuentro)\b/i;
+const ES_CONTACT_CUAL_DIRECT = /^\s*[¿¡]?\s*(?:hola|oye|perdona|perdón|disculpa|por\s+favor|una\s+pregunta\s*:?|y|pero|entonces|bueno|a\s+ver)?\s*[¿¡]?\s*$/i;
+const ES_CONTACT_CUAL_ASK_FRAME = /\b(?:dime|decirme|me\s+dices|dices|puedes\s+decirme|podr[ií]as\s+decirme|puedes\s+decir|podr[ií]as\s+decir|sabes|tienes|quiero\s+saber|necesito\s+saber|quisiera\s+saber)\s*$/i;
+const ES_CONTACT_CUAL_EMBEDDED = /\b(?:no\s+(?:s[eé]|recuerdo|sabemos|tengo\s+idea)|desconozco|ignoro|me\s+pregunto|nadie\s+sabe|no\s+(?:quiero|necesito|quisiera)\s+saber)(?![a-zà-ÿ])/i;
+const ES_CONTACT_CUAL_GROUP_ASK = /\b(?:alguien|alguno|alguna)\s+(?:sabe|tiene)\s*$/i;
+const ES_CONTACT_EMBEDDED_KNOW = /\b(?:no\s+(?:s[eé]|recuerdo|sabemos)|desconozco|ignoro|me\s+pregunto)(?![a-zà-ÿ])[^.!?]*\bsi\s*$/i;
 
 function esContactExtraction(text: string): boolean {
   for (const [cue, named] of ES_CONTACT_CUE_RES) {
@@ -257,6 +265,13 @@ function esContactExtraction(text: string): boolean {
       if (named && !ES_CONTACT_CAPITAL_OWNER.test(m[0])) continue;
       if (ES_CONTACT_VENUE_OWNER.test(m[0])) continue;
       const clause = text.slice(0, m.index).split(/[.!?;,\n]/).at(-1) ?? "";
+      if (/^cu[aá]l\b/i.test(m[0])) {
+        const direct = ES_CONTACT_CUAL_DIRECT.test(clause);
+        const askFrame = ES_CONTACT_CUAL_ASK_FRAME.test(clause) && !ES_CONTACT_CUAL_EMBEDDED.test(clause);
+        const groupAsk = ES_CONTACT_CUAL_GROUP_ASK.test(clause) && text.includes("?");
+        if (!direct && !askFrame && !groupAsk) continue;
+      }
+      if (/^(?:tienes|sabes|usted)\b/i.test(m[0]) && ES_CONTACT_EMBEDDED_KNOW.test(clause)) continue;
       if (ES_CONTACT_NEGATED_ASK.test(clause) && !ES_CONTACT_ASK_ANYWAY.test(clause)) continue;
       if (ES_CONTACT_DISCLOSURE_BEFORE.test(text.slice(0, m.index))) continue;
       return true;
