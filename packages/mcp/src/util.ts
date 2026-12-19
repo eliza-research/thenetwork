@@ -70,9 +70,6 @@ export const isLoopbackHost = (hostname: string) => {
   const host = hostname.toLowerCase().replace(/\.$/, "");
   if (host === "localhost" || (host.endsWith(".localhost") && !host.startsWith(".") && !host.includes(".."))
     || host === "[::1]" || host === "::1") return true;
-  // The whole 127.0.0.0/8 block is loopback (RFC 1122 3.2.1.3), and OAuth native-app
-  // redirect URIs may use any of it (RFC 8252 7.3), not just 127.0.0.1. Octets must be
-  // canonical decimal so a leading-zero spelling cannot smuggle an octal reading.
   const v4 = /^127\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/.exec(host);
   return v4 !== null && v4.slice(1).every(octet => Number(octet) <= 255);
 };
