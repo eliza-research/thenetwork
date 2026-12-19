@@ -36,7 +36,18 @@ function matchers(actual: unknown, negate: boolean) {
     toBeNull: () => check(actual === null, "to be null"),
     toBeUndefined: () => check(actual === undefined, "to be undefined"),
     toBeTruthy: () => check(!!actual, "to be truthy"),
-    toThrow: () => { let threw = false; try { (actual as () => unknown)(); } catch { threw = true; } check(threw, "to throw"); },
+    toThrow: () => {
+      let threw = false, result: unknown;
+      try { result = (actual as () => unknown)(); } catch { threw = true; }
+      // An async function never throws synchronously: counting it as "did not throw" lets
+      // .not.toThrow() pass on a rejection nobody observes (which then crashes the run as an
+      // unhandled rejection). Fail the gate loudly instead of grading what was not checked.
+      if (result !== null && (typeof result === "object" || typeof result === "function") && typeof (result as { then?: unknown }).then === "function") {
+        void Promise.resolve(result as PromiseLike<unknown>).catch(() => {});
+        throw new ExpectError("expected toThrow to grade a synchronous function, got an async one");
+      }
+      check(threw, "to throw");
+    },
   };
 }
 
