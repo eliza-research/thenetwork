@@ -92,6 +92,8 @@ export const DOMAIN_ALIAS_PATTERNS: ReadonlyArray<{ domain: DomainId; re: RegExp
 ];
 
 const PERSONAL_PAUSE_PREFIX_RE = /^(?:(?:please|can\s+you|could\s+you)\s+)?(?:pause|stop|resume)\s+me\b/;
+/** A negated cue ("don't disable love") asks for the opposite of the cue it names; never act on it as written. */
+const NEGATED_CUE_RE = /\b(?:don't|do not|never)\s+(?:\w+\s+){0,2}?(?:disable|turn\s+off|switch\s+off|stop|pause|remove|leave|drop|deactivate|enable|turn\s+on|switch\s+on|add|join|activate|start|resume)\b/;
 
 export function parseDomainCommand(text: string): DomainCommand | null {
   const norm = text
@@ -107,6 +109,7 @@ export function parseDomainCommand(text: string): DomainCommand | null {
     return { action: "list", domains: [] };
   }
   if (PERSONAL_PAUSE_PREFIX_RE.test(norm)) return null;
+  if (NEGATED_CUE_RE.test(norm)) return null;
   const hasDisable = DOMAIN_DISABLE_CUE.test(norm);
   const hasEnable = DOMAIN_ENABLE_CUE.test(norm);
   if (!hasDisable && !hasEnable) return null;
