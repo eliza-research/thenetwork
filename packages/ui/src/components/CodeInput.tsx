@@ -5,5 +5,6 @@ export type CodeInputProps = Omit<InputProps, "type" | "inputMode" | "autoComple
 
 /** A field for a one-time code from a text, which the device can fill from the message. Name it with a `Field` or `aria-label`. */
 export function CodeInput({ maxLength = 8, ...props }: CodeInputProps) {
-  return <Input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={maxLength} {...props} />;
+  const limit = Number.isSafeInteger(maxLength) && maxLength > 0 ? maxLength : 8;
+  return <Input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={limit} {...props} />;
 }
