@@ -166,7 +166,7 @@ export function scorecard(x: ScoreInput): ScoreMetric[] {
   // First meaningful outcome within 14 days of joining, for members who joined at least 14 days ago.
   const first = firstValue(opps, x.requests);
   const due = joined.filter(m => m.joinedAt !== undefined && x.now - m.joinedAt >= FIRST_VALUE_DAYS * DAY);
-  const fast = due.filter(m => { const t = first.get(m.id); return t !== undefined && t - m.joinedAt! <= FIRST_VALUE_DAYS * DAY; }).length;
+  const fast = due.filter(m => { const t = first.get(m.id); return t !== undefined && t >= m.joinedAt! && t - m.joinedAt! <= FIRST_VALUE_DAYS * DAY; }).length;
 
   const decided = x.opps.filter(o => (o.source === "engine" || o.source === "shadow") && o.review?.reviewer
     && ((o.review.decision === "approve" && o.review.approver === "staff") || o.review.decision === "reject"));
