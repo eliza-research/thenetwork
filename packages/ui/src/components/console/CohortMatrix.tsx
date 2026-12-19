@@ -156,7 +156,7 @@ export function CohortMatrix({
               const width = Math.min(1, Math.abs(driver.liftPct) / maxLift);
               const signed = `${positive ? "+" : ""}${Math.round(driver.liftPct * 10) / 10}pp`;
               return (
-                <li key={driver.key} title={driver.title ?? driver.label} className="flex flex-col gap-1 text-xs">
+                <li key={driver.key} title={driver.title?.trim() ? driver.title.trim() : driver.label} className="flex flex-col gap-1 text-xs">
                   <div className="flex items-baseline justify-between gap-2">
                     <span className="truncate font-medium text-foreground">{driver.label}</span>
                     <span className={cn("shrink-0 font-semibold tabular-nums", positive ? "text-ok" : "text-destructive")}>
