@@ -22,7 +22,7 @@ export type StatusRowProps = Omit<ComponentProps<"div">, "children"> & {
  * @model spec/consoleWorkspace.md
  */
 export function StatusRow({ view, error, empty = "Nothing to show.", unavailable = "Not available here.", className, children, ...props }: StatusRowProps) {
-  if (view === "PanelRows") return <>{children}</>;
+  if (view === "PanelRows") return <div className={className} {...props}>{children}</div>;
   const line =
     view === "PanelLoading" ? (
       <span className="flex items-center gap-2">
