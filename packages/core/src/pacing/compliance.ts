@@ -420,7 +420,16 @@ export function normalizeContactValue(
   }
   if (kind === "email") {
     const lower = trimmed.toLowerCase().replace(/\.$/, "");
-    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(lower) ? lower : null;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(lower)) return null;
+    const [local, domain] = lower.split("@") as [string, string];
+    // Gmail ignores dots in the local part and delivers +tag mail to the same inbox,
+    // and googlemail.com is the same mailbox: a suppression recorded under one spelling
+    // must hash as the same contact as the others, or the opt-out is bypassed.
+    if (domain === "gmail.com" || domain === "googlemail.com") {
+      const bare = local.split("+")[0]!.replace(/\./g, "");
+      return bare ? `${bare}@gmail.com` : null;
+    }
+    return lower;
   }
   const cleanHandle = trimmed.replace(/^@+/, "").toLowerCase();
   if (!cleanHandle) return null;
