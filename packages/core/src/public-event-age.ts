@@ -38,7 +38,7 @@ const EXPLICIT_EVENT_MIN_AGES = [
   /\bmust\s+be\s+(?:at\s+least\s+)?(\d{1,3})\s+(?:years?|yrs?)\s+(?:old|of\s+age)\b/gi,
   /(?<!\b(?:teams?|part(?:y|ies)|groups?|tables?|bookings?|reservations?|classes?)\s+)\bmust\s+be\s+at\s+least\s+(\d{1,3})\b(?!\s*%)(?!\s+(?:people|guests?|attendees|members?|players?|characters?|items?|songs?|books?|tickets?|vendors?|minutes?|hours?|days?|weeks?|months?|dollars?|percent|degrees?|miles?|km|ft|feet|inches?|lbs?|kg|words?)\b)(?!\s+(?:years?|yrs?)\s+(?:of\s+)?(?:experience|in\s+business)\b)/gi,
   /(?<!\b(?:teams?|part(?:y|ies)|groups?|tables?|bookings?|reservations?|classes?)(?:\s+size)?\s+)\bmust\s+be\s+(?:at\s+least\s+)?(\d{1,3})(?:\s+(?:years?|yrs?)(?:\s+(?:old|of\s+age))?)?,?\s+(?:with|w\/)\s+(?:an?\s+)?(?:valid\s+)?(?:photo\s+|government[\s-]issued\s+)?id\b/gi,
-  /\bolder\s+than\s+(\d{1,3})(?:\s+(?:years?|yrs?)(?:\s+(?:old|of\s+age))?)?\b(?!\s*(?:%|(?:people|guests?|attendees|members?|players?|tickets?|books?|items?|songs?|minutes?|hours?|days?|weeks?|months?|miles?|km|ft|feet|inches?|lbs?|pounds?|kg|cm|meters?|degrees?|dollars?|percent|words?)\b))(?!\s+(?:years?|yrs?)\s+(?:ago|of\s+(?:experience|service)|in\s+business)\b)/gi,
+  /\bolder\s+than\s+(\d{1,3})(?!\s+(?:years?|yrs?)\s+(?:ago|of\s+(?:experience|service)|in\s+business)\b)(?:\s+(?:years?|yrs?)(?:\s+(?:old|of\s+age))?)?\b(?!\s*(?:%|(?:people|guests?|attendees|members?|players?|tickets?|books?|items?|songs?|minutes?|hours?|days?|weeks?|months?|miles?|km|ft|feet|inches?|lbs?|pounds?|kg|cm|meters?|degrees?|dollars?|percent|words?)\b))/gi,
   /\bat\s+least\s+(\d{1,3})\s+(?:years?|yrs?)\s+(?:old|of\s+age)\b(?!\s+(?:of\s+)?(?:experience|in\s+business)\b)/gi,
 ];
 const EVENT_AGE_RANGE = /\bages?\s*:?\s*(\d{1,3})\s*(?:[-–—]|\bto\b)\s*(\d{1,3})\b/gi;
