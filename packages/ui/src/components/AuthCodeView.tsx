@@ -36,7 +36,7 @@ export function AuthCodeView({ rid, last4, fieldError = "NoFieldError", ...props
   return (
     <AuthShell title="Enter your code" chrome={chromeFor("CodeView")} {...props}>
       <div className="flex flex-col gap-1">
-        <p>Sent to ••• {last4}.</p>
+        <p>{last4.trim() ? `Sent to ••• ${last4.trim()}.` : "Sent to your phone."}</p>
         {fieldError === "CodeResent" ? (
           <p role="status" className="text-sm text-muted-foreground">
             We sent a new code.
