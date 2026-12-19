@@ -48,7 +48,12 @@ export function careerMarket(week: number, snapshot: EngineInput, cfgIn: EngineC
 }
 
 function optimumSelection(market: CareerMarket): { value: number; chosen: MarketPair[] } {
-  const pairs = market.pairs.filter(p => p.value > 0 && (market.room.get(p.cand) ?? 0) > 0 && (market.room.get(p.job) ?? 0) > 0);
+  const bestByPair = new Map<string, MarketPair>();
+  for (const p of market.pairs) {
+    const key = JSON.stringify([p.cand, p.job]);
+    if ((bestByPair.get(key)?.value ?? -Infinity) < p.value) bestByPair.set(key, p);
+  }
+  const pairs = [...bestByPair.values()].filter(p => p.value > 0 && (market.room.get(p.cand) ?? 0) > 0 && (market.room.get(p.job) ?? 0) > 0);
   const cands = [...new Set(pairs.map(p => p.cand))], jobs = [...new Set(pairs.map(p => p.job))];
   const S = 0, T = 1 + cands.length + jobs.length, n = T + 1;
   const node = new Map<MemberId, number>([...cands.map((id, i) => [id, 1 + i] as const), ...jobs.map((id, i) => [id, 1 + cands.length + i] as const)]);
