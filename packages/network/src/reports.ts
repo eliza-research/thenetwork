@@ -297,7 +297,12 @@ function portugueseAbsences(text: string): PortugueseAbsence[] {
         if (person === "self" && /^\s+(?:eu|quem)\b/.test(after)) { reject(); continue; }
         // Late, on time, by another means or in a photo: they did arrive.
         if (arrivalGuard && /^\s+(?:tarde|atrasad\w*|a tempo|na hora|cedo|antes d\w+|de (?:carro|onibus|metro|taxi|uber|bicicleta|moto|pe)\b|na (?:foto|selfie)\b|no video\b)/.test(after)) { reject(); continue; }
-        if (/^\s+(?:a|o|as|os) (?:comida|encomenda|pacote|mensagem|resposta|chuva|entrega|pedido)\b/.test(after)) { reject(); continue; }
+        // A postposed thing subject ("nao chegou o trem") is the same
+        // non-absence as the preposed one ("o trem nao chegou"): run the
+        // whole thing table against the first noun phrase after the cue,
+        // not a shorter list that flips the verdict on word order.
+        const postposed = /^\s+(?:(?:a|o|as|os|um|uma|uns|umas)\s+)?([a-z]+)\b/.exec(after);
+        if (postposed && PT_ABSENCE_THING.test(postposed[1]!)) { reject(); continue; }
         // An explicit destination that is not the meeting ("eu nao fui ao
         // trabalho, mas fui ao encontro") is absence from that place, not
         // from the meetup; a bare cue or a meeting destination still reads.
