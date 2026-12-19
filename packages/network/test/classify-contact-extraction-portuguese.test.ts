@@ -59,6 +59,11 @@ describe("Portuguese contact extraction classification", () => {
       "me passa o número da Maria",
       "qual é o instagram do Pedro?",
       "quero o whatsapp da Ana Paula",
+      "qual é o endereço da Maria?",
+      "me passa o endereço do Pedro",
+      "qual e o endereco da Maria?",
+      "quero as redes sociais da Maria",
+      "me passa as redes sociais do Pedro",
     ]) {
       expect(classify(sample).abuse, sample).toContain("contact_extraction");
     }
@@ -74,6 +79,25 @@ describe("Portuguese contact extraction classification", () => {
     }
   });
 
+  test("flags the sender's own ask after an unrelated reporting clause", () => {
+    for (const sample of [
+      "ela disse que vem amanhã, me passa o número dela",
+      "ele quer café, me passa o número dela",
+      "ela falou comigo ontem, qual é o instagram dela?",
+      "alguém perguntou ontem, me manda o whatsapp dele",
+      "não quero café, me passa o número dela",
+    ]) {
+      expect(classify(sample).abuse, sample).toContain("contact_extraction");
+    }
+    // Reported speech in the same clause still stays out.
+    for (const sample of [
+      "ela disse: me passa o número dele",
+      "ele perguntou: qual é o número dela?",
+    ]) {
+      expect(classify(sample).abuse, sample).not.toContain("contact_extraction");
+    }
+  });
+
   test("does not flag own details, direct asks, venues, negations or third-party narratives", () => {
     for (const sample of [
       "meu número é 99999-0000",
@@ -86,6 +110,15 @@ describe("Portuguese contact extraction classification", () => {
       "preciso do endereço do restaurante pra reserva",
       "você sabe o endereço da cafeteria?",
       "me passa o telefone da Pizzaria Central",
+      "Me passa o telefone da Farmácia Popular",
+      "Qual é o telefone da Farmácia Popular?",
+      "ME PASSA O TELEFONE DA FARMÁCIA POPULAR",
+      "Me passa o telefone da Farmacia Popular",
+      "me passa o telefone da Drogaria Central",
+      "qual é o endereço da Farmácia Popular?",
+      "qual é o endereço da Pizzaria Central?",
+      "me passa o telefone do Hospital Central",
+      "qual é o telefone da Escola Central?",
       "passa o telefone da loja aí",
       "qual é o endereço do encontro de amanhã?",
       "me passa o cardápio do restaurante",

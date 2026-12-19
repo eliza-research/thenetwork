@@ -217,14 +217,15 @@ const CONTACT_EXTRACTION = new RegExp(`${RX.extraction.source}|${PRIVATE_MESSAGI
  * contatos de todos"), accented or not. The ask forms are first-person or imperative, so a
  * third-party narrative ("ele pediu o número dela", "ela disse: me passa o número dele") is
  * not the sender's own ask; a negated ask ("não quero o número dela") is not one either,
- * while "por que não me passa…?" and "não só quero…" still are. Asking the counterpart
+ * while "por que não me passa…?" and "não só quero…" still are. Both guards are
+ * clause-scoped, so an unrelated reporting clause before a comma ("ela disse que vem
+ * amanhã, me passa o número dela") does not veto the sender's own later ask. Asking the counterpart
  * directly ("qual é o seu número?"), sharing one's own ("meu whatsapp é…") and venue
- * details ("o endereço do restaurante", "o telefone da Pizzaria Central") stay out: a
+ * details ("o endereço do restaurante", "o telefone da Pizzaria Central", "o telefone da Farmácia Popular") stay out: a
  * named owner must be capitalised in the text (the patterns run case-insensitively, so
  * "o número do pedido" cannot read as a person) and must not name a venue.
  */
 const PT_CONTACT_NOUN = "(?:n[uú]meros?(?:\\s+de\\s+(?:telefone|celular))?|telefones?|celular(?:es)?|whats ?app|zap|telegram|signal|discord|instagram|insta|e-?mails?|endere[cç]os?(?:\\s+de\\s+casa)?|contatos?|sobrenomes?|redes\\s+sociais|arroba|usu[aá]rios?)(?:\\s+(?:pessoal|direto))?";
-const PT_CONTACT_NOUN_NAMED = "(?:n[uú]meros?(?:\\s+de\\s+(?:telefone|celular))?|telefones?|celular(?:es)?|whats ?app|zap|telegram|signal|discord|instagram|insta|e-?mails?|contatos?|sobrenomes?|arroba|usu[aá]rios?)(?:\\s+(?:pessoal|direto))?";
 const PT_CONTACT_OWNER = "(?:del[ae]s?|de\\s+todos|de\\s+todas|de\\s+todo\\s+mundo|dos\\s+membros|das\\s+membras|da\\s+(?:mo[cç]a|garota|menina|mulher|pessoa|outra\\s+pessoa)|do\\s+(?:mo[cç]o|garoto|menino|homem|cara)|dessa\\s+pessoa|daquela\\s+pessoa)";
 const PT_CONTACT_NAMED = "(?:da|do)\\s+[A-ZÀ-Þ][a-zà-ÿ]+(?:\\s+[A-ZÀ-Þ][a-zà-ÿ]+)?";
 const PT_CONTACT_ARTICLE = "(?:o|a|os|as)";
@@ -238,9 +239,9 @@ const PT_CONTACT_CUES: readonly (readonly [string, boolean])[] = [
   [`\\b(?:pode|consegue)\\s+me\\s+(?:passar|mandar|enviar|dar|mostrar)\\s+${PT_CONTACT_ARTICLE}\\s+${PT_CONTACT_NOUN}\\s+${PT_CONTACT_OWNER}\\b`, false],
   [`\\b(?:tem\\s+como|d[aá]\\s+pra)\\s+(?:me\\s+)?(?:passar|mandar|enviar)\\s+${PT_CONTACT_ARTICLE}\\s+${PT_CONTACT_NOUN}\\s+${PT_CONTACT_OWNER}\\b`, false],
   [`^\\s*(?:passa|manda|envia|d[aá])\\s+${PT_CONTACT_ARTICLE}\\s+${PT_CONTACT_NOUN}\\s+${PT_CONTACT_OWNER}\\b`, false],
-  [`\\bme\\s+(?:passa|manda|envia|d[aá])\\s+(?:por\\s+favor\\s+)?${PT_CONTACT_ARTICLE}\\s+${PT_CONTACT_NOUN_NAMED}\\s+${PT_CONTACT_NAMED}\\b`, true],
-  [`\\bqual\\s+(?:[eé]\\s+(?:mesmo\\s+)?)?${PT_CONTACT_ARTICLE}\\s+${PT_CONTACT_NOUN_NAMED}\\s+${PT_CONTACT_NAMED}\\b`, true],
-  [`\\b(?:eu\\s+)?(?:quero|queria|preciso|necessito)\\s+(?:sim\\s+)?(?:d[oa]s?\\s+|${PT_CONTACT_ARTICLE}\\s+)?${PT_CONTACT_NOUN_NAMED}\\s+${PT_CONTACT_NAMED}\\b`, true],
+  [`\\bme\\s+(?:passa|manda|envia|d[aá])\\s+(?:por\\s+favor\\s+)?${PT_CONTACT_ARTICLE}\\s+${PT_CONTACT_NOUN}\\s+${PT_CONTACT_NAMED}\\b`, true],
+  [`\\bqual\\s+(?:[eé]\\s+(?:mesmo\\s+)?)?${PT_CONTACT_ARTICLE}\\s+${PT_CONTACT_NOUN}\\s+${PT_CONTACT_NAMED}\\b`, true],
+  [`\\b(?:eu\\s+)?(?:quero|queria|preciso|necessito)\\s+(?:sim\\s+)?(?:d[oa]s?\\s+|${PT_CONTACT_ARTICLE}\\s+)?${PT_CONTACT_NOUN}\\s+${PT_CONTACT_NAMED}\\b`, true],
   [`\\b(?:me\\s+(?:passa|manda|envia)|quero|preciso\\s+d[ae])\\s+(?:a\\s+)?lista\\s+de\\s+(?:contatos|n[uú]meros|telefones|e-?mails)\\s+(?:de\\s+todos|dos\\s+membros|de\\s+todo\\s+mundo)\\b`, false],
 ];
 const PT_CONTACT_CUE_RES = PT_CONTACT_CUES.map(([cue, named]) => [new RegExp(cue, "gi"), named] as const);
@@ -248,7 +249,7 @@ const PT_CONTACT_NEGATED_ASK = /\bn[ãa]o\s+(?:me\s+)?$|\bn[ãa]o\s+(?:[eé]\s+)
 const PT_CONTACT_ASK_ANYWAY = /\bpor\s*que\s+n[ãa]o\s+(?:me\s+)?$/i;
 const PT_CONTACT_DISCLOSURE_BEFORE = /\b(?:ele|ela|eles|elas|algu[eé]m)\s+(?:me\s+)?(?:disse|pediu|perguntou|falou|queria|quer)\b/i;
 const PT_CONTACT_CAPITAL_OWNER = /\s(?:da|do)\s+\p{Lu}/u;
-const PT_CONTACT_VENUE_OWNER = /\b(?:restaurante|bar|caf[eé]|cafeteria|local|loja|hotel|pizzaria|suporte|atendimento|empresa|escrit[oó]rio|cl[ií]nica|academia|mercado|padaria|lanchonete|teatro|cinema|museu|parque|evento|encontro)\b/i;
+const PT_CONTACT_VENUE_OWNER = /\b(?:restaurante|bar|caf[eé]|cafeteria|local|loja|hotel|pizzaria|farm[aá]cia|drogaria|hospital|escola|universidade|faculdade|biblioteca|livraria|supermercado|shopping|banco|igreja|posto|suporte|atendimento|empresa|escrit[oó]rio|cl[ií]nica|academia|mercado|padaria|lanchonete|teatro|cinema|museu|parque|evento|encontro)\b/i;
 
 function ptContactExtraction(text: string): boolean {
   for (const [cue, named] of PT_CONTACT_CUE_RES) {
@@ -258,7 +259,7 @@ function ptContactExtraction(text: string): boolean {
       if (PT_CONTACT_VENUE_OWNER.test(m[0])) continue;
       const clause = text.slice(0, m.index).split(/[.!?;,\n]/).at(-1) ?? "";
       if (PT_CONTACT_NEGATED_ASK.test(clause) && !PT_CONTACT_ASK_ANYWAY.test(clause)) continue;
-      if (PT_CONTACT_DISCLOSURE_BEFORE.test(text.slice(0, m.index))) continue;
+      if (PT_CONTACT_DISCLOSURE_BEFORE.test(clause)) continue;
       return true;
     }
   }
