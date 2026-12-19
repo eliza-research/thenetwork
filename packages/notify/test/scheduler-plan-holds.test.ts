@@ -31,6 +31,19 @@ describe("Notifier.plan hold invariants", () => {
     expect(holds[0]?.until).toBeUndefined();
   });
 
+  test("a future-dated delivery does not spend this week's cap", async () => {
+    const store = new MemoryNotifyStore();
+    const r = makeRecipient();
+    const notifier = new Notifier(store, { get: id => (id === r.personId ? r : undefined) });
+    for (const n of [1, 2])
+      await store.recordDelivery({ deliveryId: `future-${n}`, personId: r.personId, itemIds: [], target: "imessage", countsTowardCap: true, sentAt: NOW + n * 3600_000 }, 2);
+    await notifier.add({ personId: r.personId, app: "friendship", eventType: "plan", subjectId: "coffee", urgency: "normal", summary: "Dinner at 7." }, NOW - 5 * 3600_000);
+
+    const { sends, holds } = await notifier.plan(NOW);
+    expect(holds).toEqual([]);
+    expect(sends.map(s => s.personId)).toEqual([r.personId]);
+  });
+
   test("skips a person whose pending items disappeared between peopleWithPending and unseen", async () => {
     const store = new MemoryNotifyStore();
     const r = makeRecipient();
