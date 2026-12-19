@@ -130,6 +130,8 @@ describe("Spanish absence statements in the attendance readers", () => {
  "nadie llegó tarde",
  "no llegó nadie tarde",
  "yo no llegué tarde",
+ "no pude llegar a tiempo pero llegué",
+ "me fue imposible llegar a tiempo, pero llegué",
  "no ha llegado tarde",
  "no faltó a la cita",
  "no solo no faltó a la cita",
