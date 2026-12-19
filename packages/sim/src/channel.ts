@@ -49,6 +49,13 @@ export class SimChannel {
   /** Subscribe to inbound messages reaching the Network webhook. */
   onInboundToNetwork(cb: (m: SimMessage) => void) { this.networkListeners.push(cb); }
 
+  private notify(listeners: ((m: SimMessage) => void)[], m: SimMessage) {
+    // A listener is an observer: one throwing must not starve the rest or
+    // abort the send/receive that already recorded the message. In
+    // particular a throwing member listener on the STOP confirmation must
+    // not keep the Network webhook from seeing the STOP itself.
+    for (const cb of [...listeners]) { try { cb(m); } catch { /* observer error */ } }
+  }
   private record(m: SimMessage) {
     this.log.push(m);
     const arr = this.byMember.get(m.memberId) ?? [];
@@ -72,7 +79,7 @@ export class SimChannel {
     };
     this.record(m);
     if (opts.idempotencyKey) this.sentKeys.set(opts.idempotencyKey, m);
-    if (status === "delivered") for (const cb of this.memberListeners) cb(m);
+    if (status === "delivered") this.notify(this.memberListeners, m);
     return m;
   }
 
@@ -98,7 +105,7 @@ export class SimChannel {
       this.systemReply(from, HELP_TEXT);
     }
     // The Network still sees keyword messages (to update state), like a real webhook.
-    for (const cb of this.networkListeners) cb(m);
+    this.notify(this.networkListeners, m);
     return m;
   }
 
@@ -108,7 +115,7 @@ export class SimChannel {
       from: "carrier", to, memberId: to, body, status: "delivered", system: true, meta: { type: "system" },
     };
     this.record(m);
-    for (const cb of this.memberListeners) cb(m);
+    this.notify(this.memberListeners, m);
   }
 
   messagesFor(memberId: MemberId): SimMessage[] { return this.byMember.get(memberId)?.slice() ?? []; }
