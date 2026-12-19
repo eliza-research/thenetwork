@@ -70,15 +70,28 @@ function parseArm(r: Record<string, any>, seed: number): LabArmResult {
 }
 
 /** The child's results: its whole stdout as JSON (experiment.ts prints it indented), else the last line that is a JSON object. */
-export function resultsOf(out: string): { results?: Record<string, any>[] } | undefined {
+export function resultsOf(out: string): { results: Record<string, any>[] } | undefined {
   const text = out.trim();
-  try { return JSON.parse(text); } catch { /* not one JSON document: a log line came first */ }
+  // Only a JSON object carrying a results array is the child's answer: a JSON
+  // log line ({"level":"info"}) after it, a scalar, or a results field that is
+  // not an array must not be mistaken for it and hide the real results.
+  const parse = (s: string) => {
+    try {
+      const v: unknown = JSON.parse(s);
+      return v && typeof v === "object" && !Array.isArray(v) && Array.isArray((v as { results?: unknown }).results)
+        ? (v as { results: Record<string, any>[] })
+        : undefined;
+    } catch { return undefined; }
+  };
+  const whole = parse(text);
+  if (whole) return whole;
   for (const line of text.split("\n").reverse()) {
     if (!line.trim().startsWith("{")) continue;
-    try { return JSON.parse(line); } catch { /* keep looking */ }
+    const found = parse(line);
+    if (found) return found;
   }
   const start = text.indexOf("\n{");
-  if (start >= 0) { try { return JSON.parse(text.slice(start + 1)); } catch { /* none */ } }
+  if (start >= 0) return parse(text.slice(start + 1));
   return undefined;
 }
 
