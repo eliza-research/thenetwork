@@ -139,7 +139,9 @@ export function sendSiteEvent(
     ...(attr?.referrerHost ? { referrerHost: attr.referrerHost } : {}),
   };
   const body = JSON.stringify(payload);
-  if (body.length > 2048) return false;
+  // The router caps the telemetry body at 2048 bytes; a multibyte payload can
+  // be under 2048 characters and still be over the byte cap.
+  if (new TextEncoder().encode(body).length > 2048) return false;
   try {
     if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
       const blob = new Blob([body], { type: "application/json" });
