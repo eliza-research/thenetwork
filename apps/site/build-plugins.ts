@@ -60,7 +60,7 @@ export const PLUGINS = { openai: pluginSkills("OpenAiPlugin"), claude: pluginSki
 const fill = (text: string, mcpUrl: string) =>
   text.replaceAll("{{BACKEND_ORIGIN}}", DEFAULT_BACKEND_ORIGIN).replaceAll("{{MCP_URL}}", mcpUrl).replaceAll("{{TEXT_LINE}}", DEFAULT_TEXT_LINE);
 
-export const OPENAI_EXCLUDED = /slop|\blove\b|dating|\bdates?\b|romantic|romance|orientation/i;
+export const OPENAI_EXCLUDED = /\bslop\b|\bslopdate\b|\blove\b|\bdating\b|\bdates?\b|\bromantic(?:ally)?\b|\bromance\b|\borientations?\b/i;
 
 export function openAiExcludedFiles(root = join(ROOT, "openai-plugin")): string[] {
   const excluded: string[] = [];
@@ -87,7 +87,7 @@ export function withoutLove(md: string): string {
   const lines = inline.split("\n");
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
-    if (line.startsWith("|") && /slop|\blove\b/i.test(line)) continue;
+    if (line.startsWith("|") && /\bslop\b|\blove\b/i.test(line)) continue;
     if (/^- /.test(line)) {
       // A list item and its indented continuation lines.
       let j = i + 1;
