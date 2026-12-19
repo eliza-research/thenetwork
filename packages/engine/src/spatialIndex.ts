@@ -88,8 +88,15 @@ export function latLonToHex(rawLat: number, rawLon: number, res: HexResolution =
   return { res, q, r, key: `h${res}:${q}:${r}` };
 }
 
+/** Largest ring hexGridDisk materializes: a disk holds 1 + 3k(k+1) cell keys. */
+export const MAX_HEX_DISK_RING = 64;
+
 export function hexGridDisk(center: HexCell, k: number): string[] {
-  const ring = Number.isFinite(k) ? Math.max(0, Math.floor(k)) : 0;
+  // The disk is built as an array of keys before any lookup, so an unbounded
+  // ring (spatialNeighbors takes ringK from its caller) hangs or runs out of
+  // memory generating cells no index could contain. Callers ask for ring 1-2;
+  // 64 is already a 12,481-cell disk.
+  const ring = Number.isFinite(k) ? Math.min(MAX_HEX_DISK_RING, Math.max(0, Math.floor(k))) : 0;
   const out: string[] = [];
   for (let dq = -ring; dq <= ring; dq++) {
     const rLo = Math.max(-ring, -dq - ring);
