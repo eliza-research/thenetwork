@@ -550,6 +550,8 @@ describe.skipIf(!pgAvailable)("slop.date: join to report after the date (Network
     { scenario: "while answering feedback", answer: "I came, but Rae couldn't make it.", missing: true, report: "no_show" },
     { scenario: "while a later booking awaits a reply", answer: "Rae bailed on me.", missing: true, report: undefined },
     { scenario: "with a direct counterpart absence", answer: "He flaked on me.", missing: true, report: undefined },
+    { scenario: "with a curly apostrophe in the counterpart name", answer: "O’Brien flaked on me.", counterpart: "O'Brien", missing: true, report: undefined },
+    { scenario: "with a prime apostrophe in the counterpart name", answer: "O′Brien flaked on me.", counterpart: "O'Brien", missing: true, report: undefined },
     { scenario: "with nobody at the date", answer: "Nobody showed up.", missing: true, report: undefined },
     { scenario: "with an unrelated driver absence", answer: "My driver bailed on me.", missing: false, report: undefined },
     { scenario: "with a quoted absence", answer: "'A message: Rae bailed on me.'", missing: false, report: undefined },
@@ -565,7 +567,7 @@ describe.skipIf(!pgAvailable)("slop.date: join to report after the date (Network
     { scenario: "with neutral sentiment about the finished date", answer: "It was okay.", missing: false, report: undefined, sentiment: "neutral" },
     { scenario: "with quoted sentiment about the finished date", answer: "'We hit it off.'", missing: false, report: undefined, sentiment: "neutral" },
     { scenario: "with negated sentiment about the finished date", answer: "We didn't hit it off.", missing: false, report: undefined, sentiment: "neutral" },
-  ])("a signed check-in is feedback about the finished date $scenario", async ({ scenario, answer, missing, report, safety, sentiment }) => {
+  ])("a signed check-in is feedback about the finished date $scenario", async ({ scenario, answer, counterpart, missing, report, safety, sentiment }) => {
     // spec/meetingSettlement.md, "A feedback reply needs receipt of its exact prompt"
     // spec/meetingSettlement.md, "Classify each attendee from the available reports"
     // spec/safetyCase.md, "Report language distinguishes physical harm from casual contact"
@@ -581,7 +583,7 @@ describe.skipIf(!pgAvailable)("slop.date: join to report after the date (Network
     await service.start();
     const app = APPS.slop;
     const people = [];
-    for (const [phone, name] of [[RAE, "Rae"], [SAM, "Sam"]] as const) {
+    for (const [phone, name] of [[RAE, counterpart ?? "Rae"], [SAM, "Sam"]] as const) {
       const result = await service.accounts.join(app, { e164: phone, personId: null }, {
         firstName: name, age: 30, consent: { sms: true, wording: app.consent.text },
       });
