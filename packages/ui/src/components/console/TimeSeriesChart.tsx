@@ -267,22 +267,39 @@ export function TimeSeriesChart({
                 );
               })
             : visibleSeries.map((item) => {
-                const pts = item.values
-                  .map((val, idx) => (val == null || !Number.isFinite(val) ? null : { x: xOf(idx), y: yOf(val), idx }))
-                  .filter((pt): pt is { x: number; y: number; idx: number } => pt !== null);
-                if (!pts.length) return null;
-                const line = pts.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ");
-                const first = pts[0];
-                const last = pts[pts.length - 1];
-                const area = `${first.x.toFixed(1)},${zeroY.toFixed(1)} ${line} ${last.x.toFixed(1)},${zeroY.toFixed(1)}`;
+                // A null (or non-finite) bucket is missing data, not a value to interpolate
+                // across: split the series into runs of consecutive finite buckets and draw
+                // each run on its own, so no line or area crosses a gap.
+                const segments: { x: number; y: number; idx: number }[][] = [];
+                let current: { x: number; y: number; idx: number }[] = [];
+                item.values.forEach((val, idx) => {
+                  if (val == null || !Number.isFinite(val)) {
+                    if (current.length) segments.push(current);
+                    current = [];
+                  } else {
+                    current.push({ x: xOf(idx), y: yOf(val), idx });
+                  }
+                });
+                if (current.length) segments.push(current);
+                if (!segments.length) return null;
                 return (
                   <g key={item.id}>
-                    {variant === "area" && pts.length > 1 ? <polygon points={area} className={areaClass[item.token]} /> : null}
-                    {pts.length > 1 ? (
-                      <polyline points={line} className={cn("fill-none", strokeClass[item.token])} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                    ) : (
-                      <circle cx={first.x} cy={first.y} r="4" className={cn(fillClass[item.token], "stroke-card")} strokeWidth="1.5" />
-                    )}
+                    {segments.map((segment) => {
+                      const line = segment.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ");
+                      const first = segment[0];
+                      const last = segment[segment.length - 1];
+                      const area = `${first.x.toFixed(1)},${zeroY.toFixed(1)} ${line} ${last.x.toFixed(1)},${zeroY.toFixed(1)}`;
+                      return (
+                        <g key={first.idx}>
+                          {variant === "area" && segment.length > 1 ? <polygon points={area} className={areaClass[item.token]} /> : null}
+                          {segment.length > 1 ? (
+                            <polyline points={line} className={cn("fill-none", strokeClass[item.token])} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                          ) : (
+                            <circle cx={first.x} cy={first.y} r="4" className={cn(fillClass[item.token], "stroke-card")} strokeWidth="1.5" />
+                          )}
+                        </g>
+                      );
+                    })}
                   </g>
                 );
               })}
@@ -326,3 +343,4 @@ export function TimeSeriesChart({
     </div>
   );
 }
+
