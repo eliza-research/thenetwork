@@ -59,7 +59,7 @@ export function ConfigField({ control, phase, matchingOn, canPress, canConfirm, 
         )}
         {review ? <span className="text-muted-foreground">Review: {review}</span> : null}
       </div>
-      {error ? (
+      {error?.trim() ? (
         <p role="alert" className="text-destructive">
           {error}
         </p>
