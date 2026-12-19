@@ -10,6 +10,8 @@ test.each([
   "Yeah, I am up for it, thanks!", "yes, i'd be up for that lol",
   "I'm so in", "I'm all in", "I'm totally in", "I am fully in", "I'm in", "I'm down",
   "I'm up for it", "I am up for that", "I'm so up for this", "I’m up for it, thanks!",
+  "Yes! I'm up for it", "Yes. I'm so in", "Yep, I'm up for it", "Sure! I'd be up for that. Thank you!",
+  "Sounds great, I'm up for that", "Absolutely - I'm all in", "Yep! I'm in lol",
 ])("accepts a complete offer answer in %j", text => {
   expect(classifyYesNo(text)).toBe("yes");
   expect(consentOf(text).answer).toBe("yes");
@@ -41,6 +43,8 @@ test.each([
   "She said yeah, I'm in lol", "Yeah, I'm in lol?", "Yeah, I'm in town lol", "Yeah, I'm in lol if my friend goes",
   "I'm so in love with chess", "I'm totally in pain", "I'm all in for chess, not this",
   "I'm up for that, but not the date", "I'm up for this job interview", "She said I'm up for it", "I'm up for it?",
+  "Yes! I'm up for it?", "Yes! I'm so in pain", "She said yes! I'm up for it", "He said sure, I'm up for it",
+  "Yes! I'm up for that, but not the date", "Sure, I'm totally in town", "Maybe. I'm up for it", "I guess, I'm up for it",
 ])("does not accept a qualified phrase or leave it open to a model override in %j", text => {
   expect(classifyYesNo(text)).not.toBe("yes");
   expect(consentOf(text).answer).not.toBe("yes");
