@@ -22,7 +22,7 @@ import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { createBackend, ipOf, loadConfig, MAX_PUBLIC_BODY_BYTES, type Logger } from "./backend.ts";
-import { applySchema, DEV_PG_URL, devPgUp } from "../../packages/db/dev-pg.ts";
+import { applySchema, DEV_PG_URL, devPgUp, isLocalDevDatabaseUrl } from "../../packages/db/dev-pg.ts";
 import { APP_IDS } from "../../packages/platform/src/apps.ts";
 import { DevConsoleProvider } from "../../packages/platform/src/otp.ts";
 import { isProduction } from "../../packages/platform/src/env.ts";
@@ -85,7 +85,7 @@ async function main() {
   if (process.env.NETWORK_CHANNEL) console.warn("NETWORK_CHANNEL is set: ignored here, platform:dev never sends (dry-run adapter)");
   delete process.env.NETWORK_CHANNEL;
   const url = process.env.NETWORK_DATABASE_URL ?? DEV_PG_URL;
-  if (!/@(localhost|127\.0\.0\.1):54339\//.test(url)) throw new Error(`platform:dev uses the local dev Postgres on port 54339 only, not ${url.replace(/\/\/[^@]*@/, "//")}`);
+  if (!isLocalDevDatabaseUrl(url)) throw new Error(`platform:dev uses the local dev Postgres only, not ${url.replace(/\/\/[^@]*@/, "//")}`);
   await devPgUp();
   // A database of your own on the dev cluster (NETWORK_DATABASE_URL=.../platform_dev) is created when missing.
   const db = new URL(url).pathname.slice(1);
