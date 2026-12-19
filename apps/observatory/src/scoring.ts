@@ -68,6 +68,9 @@ export interface MissionContext {
   scores: ScoreLine[];
 }
 
+/** Whole sim days played; a clock set before the start has played none, not a negative count. */
+const elapsedDays = (ctx: MissionContext): number => Math.max(0, Math.floor((ctx.now - ctx.start) / DAY));
+
 interface MissionDef { id: string; title: string; description: string; check(player: ObsOpportunity[], ctx: MissionContext): { done: boolean; progress: string } }
 
 export const MISSIONS: MissionDef[] = [
@@ -88,11 +91,11 @@ export const MISSIONS: MissionDef[] = [
   { id: "dinner_party", title: "Dinner party", description: "A group of 3 or more you put together actually meets.",
     check: p => { const ok = p.some(o => isHeld(o) && Object.keys(o.enjoyment).length >= 3); return { done: ok, progress: ok ? "1/1" : "0/1" }; } },
   { id: "do_no_harm", title: "Do no harm", description: "Play 7 sim days and make at least 3 proposals with no unsafe ones.",
-    check: (p, ctx) => { const days = Math.floor((ctx.now - ctx.start) / DAY); const bad = p.filter(o => o.oracle?.unsafe).length; return { done: days >= 7 && p.length >= 3 && bad === 0, progress: `day ${Math.min(days, 7)}/7 · ${p.length} proposals · ${bad} unsafe` }; } },
+    check: (p, ctx) => { const days = elapsedDays(ctx); const bad = p.filter(o => o.oracle?.unsafe).length; return { done: days >= 7 && p.length >= 3 && bad === 0, progress: `day ${Math.min(days, 7)}/7 · ${p.length} proposals · ${bad} unsafe` }; } },
   { id: "beat_engine", title: "Beat the engine", description: "After 7 sim days, earn more points per proposal than engine-v1 (at least 5 proposals).",
     check: (p, ctx) => {
       const me = ctx.scores.find(s => s.source === "player"), eng = ctx.scores.find(s => s.source === "engine");
-      const days = Math.floor((ctx.now - ctx.start) / DAY);
+      const days = elapsedDays(ctx);
       const resolved = p.filter(o => isTerminal(o.state)).length;
       const ok = !!me && !!eng && days >= 7 && me.proposals >= 5 && me.perProposal > eng.perProposal;
       return { done: ok, progress: `${me?.perProposal ?? 0} vs ${eng?.perProposal ?? 0} pts/proposal · ${resolved} resolved` };
