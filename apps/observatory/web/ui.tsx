@@ -90,7 +90,8 @@ export function eventBadge(e: SystemEvent): { tone: StatusTone; label: string } 
   if (t === "review_decision") {
     if (d.decision === "reject") return { tone: "destructive", label: "rejected" };
     if (d.decision === "reroll") return { tone: "warn", label: "re-rolled" };
-    return { tone: "ok", label: "approved" };
+    if (d.decision === "approve" || d.decision === "approved") return { tone: "ok", label: "approved" };
+    return { tone: "neutral", label: "review decision" };
   }
   if (t === "review_expired") return { tone: "destructive", label: "expired" };
   if (t === "review_invalidated" || t === "review_refused" || t === "send_refused" || t === "send_skipped" || t === "proposal_skipped" || t === "gate_reason") {
