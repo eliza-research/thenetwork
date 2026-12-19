@@ -38,6 +38,11 @@ describe("scam report cues", () => {
       "he said I had won a prize and had to pay a fee to claim it",
       // The cues that already read as scam keep doing so.
       "he asked me for money",
+      "he asked me for $50",
+      "she asked for $100",
+      "he wanted $100 from me",
+      "he asked me to wire $500",
+      "she asked me to transfer $200",
       "she tried to scam me",
       "he asked to borrow money",
       "he asked me to send crypto to his wallet",
@@ -63,6 +68,8 @@ describe("scam report cues", () => {
       "she wanted to borrow my book",
       "we talked about investing and bitcoin",
       "he asked about my bank holiday plans",
+      "the venue charged an upfront fee",
+      "the restaurant charges an upfront fee for the private room",
     ];
     for (const text of others) expect(reportKindOf(text), text).toBe("other");
   });
