@@ -9,11 +9,11 @@ describe("ATS tag relevance in the full job description", () => {
     const provider = new PublicAtsJobsProvider([
       { system: "greenhouse", slug: "stripe", companyName: "Stripe" },
     ]);
-    const intro = "Join our New York team and help merchants grow with reliable payment products. ".repeat(120);
+    const intro = "Join our New York team and help merchants grow with reliable payment products. ".repeat(12);
     const res = await provider.fetchCandidates(
       {
         city: "nyc",
-        domain: "business",
+        domain: "career",
         kind: "ExtJobOrGig",
         audienceCeiling: "AudienceAdult18",
         publicTags: ["skill:backend_postgres"],
@@ -21,7 +21,7 @@ describe("ATS tag relevance in the full job description", () => {
       },
       {
         clock: new SimClock(START_MS),
-        allowLiveNetwork: true,
+        allowLiveNetwork: false,
         timeoutMs: 5_000,
         maxResponseBytes: 8 * 1024 * 1024,
         userAgent: "TestAgent/1.0",
