@@ -138,8 +138,8 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
     case "plan_conflict": text = `${name(p.memberId)} was left out at booking: already booked near the start or a calendar conflict; they hear only that the plan did not come together`; severity = "warn"; break;
     case "plan_probe_unavailable": text = `${name(p.memberId)}: the plan invitation never went out (known not delivered); the seat was released, not a decline or an unanswered invitation`; severity = "warn"; keep("reason"); break;
     case "availability_offer": text = "Offered calendar free/busy (CALENDAR) and the weekly check-in (WEEKLY), once, in the first booked plan"; break;
-    case "calendar_consent": text = p.on === false ? "Calendar free/busy turned off" : "Calendar free/busy: consent recorded (no calendar source yet)"; keep("on"); break;
-    case "weekly_checkin_consent": text = p.on === false ? "Weekly check-in turned off" : "Weekly check-in on (Sundays, in their send window)"; keep("on"); break;
+    case "calendar_consent": text = p.on === false ? "Calendar free/busy turned off" : p.on === true ? "Calendar free/busy: consent recorded (no calendar source yet)" : "Calendar free/busy: consent state unknown"; keep("on"); break;
+    case "weekly_checkin_consent": text = p.on === false ? "Weekly check-in turned off" : p.on === true ? "Weekly check-in on (Sundays, in their send window)" : "Weekly check-in: consent state unknown"; keep("on"); break;
     case "checkin_sent": text = "Weekly check-in sent (\"What's your week like?\")"; break;
     case "availability_stated": text = `Stated availability for 7 days: ${availability(p.tags) || "none read"}`; if (Array.isArray(p.tags)) detail.tags = (p.tags as string[]).join(","); break;
     case "probe_replaced": text = typeof p.in === "string" ? `Swapped ${name(p.out)} for ${name(p.in)}` : `${name(p.out)} left; the group goes on with no substitute`; keep("out", "in"); break;
