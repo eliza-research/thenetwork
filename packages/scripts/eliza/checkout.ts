@@ -83,6 +83,30 @@ function assertSafeGitArg(value: string, label: string): string {
   return trimmed;
 }
 
+function assertSafeRemote(value: string, label: string): string {
+  const remote = assertSafeGitArg(value, label);
+  if (/^[a-z][a-z0-9+.-]*::/i.test(remote)) {
+    throw new Error(`Invalid ${label}: git transport helpers are not allowed`);
+  }
+  const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(remote);
+  if (scheme && !["https", "http", "ssh", "git"].includes(scheme[1]!.toLowerCase())) {
+    throw new Error(`Invalid ${label}: unsupported git remote scheme`);
+  }
+  return remote;
+}
+
+function assertSafeBranch(value: string, label: string): string {
+  const branch = assertSafeGitArg(value, label);
+  const badPart = branch.split("/").some((part) => !part || part.startsWith(".") || part.endsWith(".lock"));
+  if (
+    branch === "@" || branch.startsWith("+") || branch.endsWith(".") || branch.includes("..") ||
+    branch.includes("@{") || branch.includes("//") || /[~^:?*[\\]/.test(branch) || badPart
+  ) {
+    throw new Error(`Invalid ${label}: not a plain branch name`);
+  }
+  return branch;
+}
+
 export function readLock(repoRoot = findRepoRoot()): ElizaLock {
   const filePath = path.join(repoRoot, LOCK_FILE);
   const parsed = JSON.parse(readFileSync(filePath, "utf8")) as Record<string, unknown>;
@@ -99,8 +123,8 @@ export function readLock(repoRoot = findRepoRoot()): ElizaLock {
     throw new Error(`${filePath}: "commit" must be a 40-char lowercase hex SHA`);
   }
   return {
-    remote: assertSafeGitArg(remote, `${filePath} "remote"`),
-    branch: assertSafeGitArg(branch, `${filePath} "branch"`),
+    remote: assertSafeRemote(remote, `${filePath} "remote"`),
+    branch: assertSafeBranch(branch, `${filePath} "branch"`),
     commit: commit.trim(),
   };
 }
@@ -114,7 +138,7 @@ export function checkout(): ElizaCheckout {
   const rawRemote = process.env.NETWORK_ELIZA_SOURCE;
   const remote =
     rawRemote !== undefined && rawRemote.trim() !== ""
-      ? assertSafeGitArg(rawRemote, "NETWORK_ELIZA_SOURCE")
+      ? assertSafeRemote(rawRemote, "NETWORK_ELIZA_SOURCE")
       : lock.remote;
   return {
     repo,
