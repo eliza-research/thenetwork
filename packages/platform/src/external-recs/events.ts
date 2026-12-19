@@ -626,9 +626,28 @@ export function parseEventbriteCityJsonLd(
       `Eventbrite listing in ${spec?.name ?? city}`;
     const urlTail = evUrl.split("/").filter(Boolean).pop()?.split(/[?#]/)[0];
     const idTail = urlTail ? urlTail : title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40);
+    const sanitizedTail = idTail.replace(/[^a-zA-Z0-9_-]/g, "");
+    // Short tails keep their id verbatim. A long tail, or one carrying a
+    // digit run MCP would read as a phone number (contactOrCode refuses
+    // 7+ digits joined by [-(). ]), is folded to a bounded digit-safe id:
+    // a letters-only slug prefix plus a fixed-length hash of the full
+    // tail, encoded as letters so no digit run can appear. Distinct
+    // listings stay distinct; the id stays well under MCP's 128 cap.
+    const digitRun = Math.max(0, ...[...sanitizedTail.matchAll(/[\d][\d().-]*/g)].map(m => m[0].replace(/\D/g, "").length));
+    let recIdTail = sanitizedTail;
+    if (sanitizedTail.length > 48 || digitRun >= 7) {
+      let hash = 0x811c9dc5;
+      for (let i = 0; i < sanitizedTail.length; i++) {
+        hash ^= sanitizedTail.charCodeAt(i);
+        hash = Math.imul(hash, 0x01000193) >>> 0;
+      }
+      const hashLetters = [...hash.toString(16).padStart(8, "0")].map(c => "abcdefghijklmnop"[parseInt(c, 16)]).join("");
+      const prefix = sanitizedTail.replace(/\d/g, "").slice(0, 32).replace(/-+$/, "");
+      recIdTail = `${prefix}-${hashLetters}`;
+    }
     const kind: ExternalRecKind = query.kind === "ExtDatingSingles" ? "ExtDatingSingles" : "ExtPublicEvent";
     candidates.push({
-      id: `eb_${city}_${idTail.replace(/[^a-zA-Z0-9_-]/g, "")}`,
+      id: `eb_${city}_${recIdTail}`,
       provider: "eventbrite",
       kind,
       domain: kind === "ExtDatingSingles" ? "dating" : "friendship",

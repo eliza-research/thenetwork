@@ -55,6 +55,7 @@ import {
   validateExchangeTierEligibility,
 } from "../../network/src/exchange.ts";
 import { getCityPack } from "../../../apps/marketing/src/city-registry.ts";
+import { contactOrCode } from "../../mcp/src/tools.ts";
 import { ExternalFallbackOrchestrator } from "../../network/service/fallback.ts";
 
 const START_MS = Date.UTC(2026, 10, 15, 14, 0, 0);
@@ -2210,8 +2211,11 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     );
     expect(parsed).toHaveLength(4);
     expect(new Set(parsed.map(c => c.id)).size).toBe(3);
-    expect(parsed[0]!.id).toContain("111111111111");
-    expect(parsed[1]!.id).toContain("222222222222");
+    expect(parsed[0]!.id).not.toBe(parsed[1]!.id);
+    for (const c of parsed) {
+      expect(c.id.length).toBeLessThanOrEqual(128);
+      expect(contactOrCode(c.id)).toBe(false);
+    }
     expect(parsed[2]!.id).toBe("eb_nyc_future-pottery-2");
     expect(parsed[3]!.id).toBe(parsed[0]!.id);
   });
