@@ -13,7 +13,7 @@ test("a held text's recipient is masked even when it is not a long phone number"
   })) as typeof fetch;
   try {
     const client = new ServiceClient({ url: "http://service.test", token: "t" });
-    const held = await client.held("relay", "staff-1");
+    const held = await client.held("staff-1", "relay");
     expect(held.ok && held.items.map(i => i.to)).toEqual(["…02", "…45", "…"]);
   } finally {
     globalThis.fetch = original;
