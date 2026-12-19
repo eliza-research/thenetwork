@@ -40,6 +40,18 @@ describe("Simulation cache", () => {
     }
   });
 
+  test("import closure follows a template-literal dynamic import", () => {
+    const tree = mkdtempSync(join(tmpdir(), "ci-hash-"));
+    try {
+      mkdirSync(join(tree, "src"), { recursive: true });
+      writeFileSync(join(tree, "src/entry.ts"), "export const load = () => import(`./dep.ts`);\n");
+      writeFileSync(join(tree, "src/dep.ts"), "export const dep = 1;\n");
+      expect(importClosure(["src/entry.ts"], tree).has("src/dep.ts")).toBe(true);
+    } finally {
+      rmSync(tree, { recursive: true, force: true });
+    }
+  });
+
   test("import closure follows package exports subpaths", () => {
     const landing = importClosure(["packages/ui/src/brand/landing.ts"]);
     expect(landing.has("packages/design-system/src/brands.ts")).toBe(true);
