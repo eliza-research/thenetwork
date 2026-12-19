@@ -18,15 +18,15 @@ export type LegalDocumentProps = ProseProps & {
 export function LegalDocument({ app, text, ...props }: LegalDocumentProps) {
   return (
     <Prose {...props}>
-      <h1>{text.title}</h1>
-      <p className="text-sm text-muted-foreground">{text.effective}</p>
-      <p>{text.intro}</p>
+      {text.title.trim() ? <h1>{text.title}</h1> : null}
+      {text.effective.trim() ? <p className="text-sm text-muted-foreground">{text.effective}</p> : null}
+      {text.intro != null && !(typeof text.intro === "string" && !text.intro.trim()) ? <p>{text.intro}</p> : null}
       {text.sections.map((section) =>
         "sms" in section ? (
           <SmsTerms key={section.sms.heading} app={app} text={section.sms} />
         ) : (
           <section key={section.heading}>
-            <h2>{section.heading}</h2>
+            {section.heading.trim() ? <h2>{section.heading}</h2> : null}
             {section.body}
           </section>
         ),
