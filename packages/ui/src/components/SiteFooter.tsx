@@ -18,7 +18,7 @@ export type SiteFooterProps = Omit<ComponentProps<"footer">, "children"> & {
 export function SiteFooter({ pages = footerLinks, origin = "", className, ...props }: SiteFooterProps) {
   return (
     <footer className={cn("flex flex-wrap gap-x-5 gap-y-1.5 pt-5 pb-7 text-sm", className)} {...props}>
-      {pages.map((page) => {
+      {[...new Set(pages)].map((page) => {
         const link = sitePageLinks[page];
         return link ? (
           <Link key={page} variant="quiet" href={`${origin}${link.href}`} className="font-normal text-muted-foreground hover:text-foreground">
