@@ -49,6 +49,7 @@ export const NETWORK_MEMBER_RULES: readonly MemberRule[] = [
 export function romanceCompatible(seeker: MemberIndex, other: MemberIndex): boolean {
   const r = seeker.romance;
   if (!r) return true;
+  if (!Number.isFinite(other.m.age) || !Number.isFinite(r.ageMin) || !Number.isFinite(r.ageMax)) return false;
   if (other.m.age < r.ageMin || other.m.age > r.ageMax) return false;
   if (r.seeks.length && !r.seeks.some(s => other.romance?.is.includes(s))) return false;
   return true;
