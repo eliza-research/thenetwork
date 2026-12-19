@@ -50,6 +50,10 @@ const statusMeta: Record<TraceSpanStatus, { tone: StatusTone; label: string; bar
 const SHREDDED_TOKEN = "[crypto-shredded]";
 
 const formatMs = (ms: number) => (ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${Math.round(ms)}ms`);
+/** A span start that is not finite reads as the start of the trace, so one bad span cannot turn every offset NaN. */
+const safeStart = (span: TraceSpan) => (Number.isFinite(span.startMs) ? span.startMs : 0);
+/** A span duration that is not finite or is negative reads as zero. */
+const safeDuration = (span: TraceSpan) => (Number.isFinite(span.durationMs) ? Math.max(0, span.durationMs) : 0);
 const formatUsd = (usd: number) => `$${usd.toFixed(4)}`;
 
 function orderSpans(spans: TraceSpan[]): OrderedSpan[] {
@@ -62,7 +66,7 @@ function orderSpans(spans: TraceSpan[]): OrderedSpan[] {
     children.set(key, list);
   }
   for (const list of children.values()) {
-    list.sort((a, b) => a.startMs - b.startMs);
+    list.sort((a, b) => safeStart(a) - safeStart(b));
   }
   const result: OrderedSpan[] = [];
   const visited = new Set<string>();
@@ -131,8 +135,8 @@ export function TraceWaterfall({ spans, selectedSpanId, onSelectSpan, empty = "N
   const activeId = selectedSpanId ?? (ordered.some((entry) => entry.span.id === internalId) ? internalId : ordered[0].span.id);
   const selectedSpan = ordered.find((entry) => entry.span.id === activeId)?.span ?? ordered[0].span;
 
-  const minStart = Math.min(...ordered.map((entry) => entry.span.startMs));
-  const maxEnd = Math.max(...ordered.map((entry) => entry.span.startMs + Math.max(0, entry.span.durationMs)));
+  const minStart = Math.min(...ordered.map((entry) => safeStart(entry.span)));
+  const maxEnd = Math.max(...ordered.map((entry) => safeStart(entry.span) + safeDuration(entry.span)));
   const totalDuration = Math.max(1, maxEnd - minStart);
   const totalTokens = ordered.reduce((acc, entry) => acc + (entry.span.tokens ?? 0), 0);
   const totalCost = ordered.reduce((acc, entry) => acc + (entry.span.costUsd ?? 0), 0);
@@ -164,8 +168,8 @@ export function TraceWaterfall({ spans, selectedSpanId, onSelectSpan, empty = "N
         <div role="list" aria-label="Trace spans" className="flex flex-col gap-1">
           {ordered.map(({ span, depth }) => {
             const meta = statusMeta[span.status];
-            const leftPct = ((span.startMs - minStart) / totalDuration) * 100;
-            const widthPct = Math.max(1.5, (Math.max(0, span.durationMs) / totalDuration) * 100);
+            const leftPct = ((safeStart(span) - minStart) / totalDuration) * 100;
+            const widthPct = Math.max(1.5, (safeDuration(span) / totalDuration) * 100);
             const active = span.id === selectedSpan.id;
 
             return (
@@ -192,7 +196,7 @@ export function TraceWaterfall({ spans, selectedSpanId, onSelectSpan, empty = "N
                     />
                   </span>
 
-                  <span className="text-right font-mono tabular-nums text-muted-foreground">{formatMs(span.durationMs)}</span>
+                  <span className="text-right font-mono tabular-nums text-muted-foreground">{formatMs(safeDuration(span))}</span>
                 </button>
               </div>
             );
@@ -215,11 +219,11 @@ export function TraceWaterfall({ spans, selectedSpanId, onSelectSpan, empty = "N
           <dl className="grid grid-cols-2 gap-2 border-y border-border py-2 text-xs tabular-nums">
             <div>
               <dt className="text-muted-foreground">Offset</dt>
-              <dd className="font-mono font-medium text-foreground">+{formatMs(selectedSpan.startMs - minStart)}</dd>
+              <dd className="font-mono font-medium text-foreground">+{formatMs(safeStart(selectedSpan) - minStart)}</dd>
             </div>
             <div>
               <dt className="text-muted-foreground">Duration</dt>
-              <dd className="font-mono font-medium text-foreground">{formatMs(selectedSpan.durationMs)}</dd>
+              <dd className="font-mono font-medium text-foreground">{formatMs(safeDuration(selectedSpan))}</dd>
             </div>
             {selectedSpan.tokens !== undefined ? (
               <div>
