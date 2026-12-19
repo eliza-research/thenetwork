@@ -143,7 +143,7 @@ export class ServiceClient {
 
   review(staff: string, cmd: Extract<ControlCommand, { type: "review" }>): Promise<ControlResult> {
     const { decision, reason, note, explanations, objective, swapOut, revision } = cmd;
-    const secondsSpent = cmd.secondsSpent === undefined ? undefined : Math.min(1800, Math.max(0, Number(cmd.secondsSpent) || 0));
+    const secondsSpent = typeof cmd.secondsSpent === "number" && Number.isFinite(cmd.secondsSpent) ? Math.min(1800, Math.max(0, cmd.secondsSpent)) : undefined;
     return this.act(`/review/${encodeURIComponent(cmd.oppId)}`, staff, { decision, reason, note, secondsSpent, explanations, objective, swapOut, revision }, REVIEW_BLOCK_ERRORS);
   }
 
