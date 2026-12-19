@@ -1716,13 +1716,15 @@ function consentScan(body: string): Consent & { separateYes?: boolean } {
     .replace(POSITIVE_NO_WAY_MISS, " yes ")
     .replace(POSITIVE_POR_QUE_NO, " yes ");
   const wordsIn = (t.match(/[a-z]+/g) ?? []).length;
-  let refusalAt = Infinity, affirmAt = Infinity, counterAt = Infinity, cond = false, hedge = false, question = false, hedgedRefusal = false;
+  let refusalAt = Infinity, affirmAt = Infinity, counterAt = Infinity, cond = false, hedge = false, question = false, hedgedRefusal = false, plainRefusal = false;
   for (const s of sentencesOf(t)) {
     // A question of the member's own ("Anyone around who'd want to meet someone to date?") is not an
     // answer: a yes elsewhere in the message ("Honestly this is great timing") is not consent to the probe.
     if (/\?/.test(s.text) && !/\b(?:can|could) we\b|\b(?:how|what) about\b/.test(s.text)) question = true;
     const allGoodThanks = /\ball (?:good|set)(?:,? (?:thanks?|thank you|ty|thx|tho|though|for now|for this|this time))\b/.exec(s.text);
-    if (allGoodThanks) refusalAt = Math.min(refusalAt, s.at + allGoodThanks.index);
+    const allGoodAt = allGoodThanks ? s.at + allGoodThanks.index : Infinity;
+    const allGoodEnd = allGoodThanks ? allGoodAt + allGoodThanks[0].length : Infinity;
+    if (allGoodThanks) refusalAt = Math.min(refusalAt, allGoodAt);
     let sentenceHedgeAt = Infinity, sentenceHedgeEnd = Infinity;
     // Clauses inside a sentence: "yes, but only with a woman" keeps "only with" in its own clause.
     for (const c of s.text.matchAll(/[^,]+/g)) {
@@ -1749,7 +1751,13 @@ function consentScan(body: string): Consent & { separateYes?: boolean } {
       // A hedge clause before the refusal clause in the same sentence ("tal vez, para nada")
       // makes the refusal hedged, as core parseReply reads it (its first decisive signal wins);
       // a reversal between them ("maybe, actually no") lets the refusal stand.
-      if (clauseRefusalAt < Infinity && sentenceHedgeAt < clauseRefusalAt && !REVERSAL_RX.test(t.slice(sentenceHedgeEnd, clauseRefusalEnd))) hedgedRefusal = true;
+      if (clauseRefusalAt < Infinity) {
+        if (sentenceHedgeAt < clauseRefusalAt && !REVERSAL_RX.test(t.slice(sentenceHedgeEnd, clauseRefusalEnd))) hedgedRefusal = true;
+        // A refusal no hedge clause precedes (or a reversal restores) stands on its own: it
+        // clears an earlier hedged refusal ("maybe, no. actually no") and is not undone by a
+        // later hedged one ("no thanks. maybe next week, I can't make it today").
+        else plainRefusal = true;
+      }
       const am0 = AFFIRM_RX.exec(y);
       // An emoji is a yes only in a short reply with no question: "Still hoping to meet someone. Anything
       // come up? 💯" is an ask with decoration, not consent (the same rule as core parseReply).
@@ -1765,6 +1773,7 @@ function consentScan(body: string): Consent & { separateYes?: boolean } {
           refusalAt = Math.min(refusalAt, at + am.index);
           if (at + am.index < clauseRefusalAt) { clauseRefusalAt = at + am.index; clauseRefusalEnd = clauseRefusalAt + am[0].length; }
           if (sentenceHedgeAt < clauseRefusalAt && !REVERSAL_RX.test(t.slice(sentenceHedgeEnd, clauseRefusalEnd))) hedgedRefusal = true;
+          else plainRefusal = true;
         }
         else if (/^down/.test(word) && /\bfeel(?:ing)?\s*$/.test(before)) { /* "feeling down" */ }
         else affirmAt = Math.min(affirmAt, at + am.index);
@@ -1777,11 +1786,18 @@ function consentScan(body: string): Consent & { separateYes?: boolean } {
       const alternative = COUNTER_RX.exec(x);
       if (alternative) counterAt = Math.min(counterAt, at + alternative.index);
     }
+    // The sentence-level "all good thanks" refusal goes through the same hedge guard as the
+    // clause refusals: "maybe, all good thanks" is hedged, like core reads it. (Its REFUSAL_RX
+    // twin is end-anchored, so a trailing period kept it out of the clause tracking.)
+    if (allGoodAt < Infinity) {
+      if (sentenceHedgeAt < allGoodAt && !REVERSAL_RX.test(t.slice(sentenceHedgeEnd, allGoodEnd))) hedgedRefusal = true;
+      else plainRefusal = true;
+    }
   }
   if (refusalAt < Infinity) {
     if (affirmAt > refusalAt && affirmAt < Infinity) return { answer: "unclear", why: "mixed" };
     // A hedged refusal is asked again: never booked, and not closed as a plain no either.
-    if (hedgedRefusal) return { answer: "unclear", why: "hedged" };
+    if (hedgedRefusal && !plainRefusal) return { answer: "unclear", why: "hedged" };
     return { answer: "no", why: "refusal" };
   }
   const shared = parseReply(body);

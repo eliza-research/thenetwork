@@ -35,8 +35,27 @@ describe("consentOf hedged refusals", () => {
     }
   });
 
+  test("the all-good-thanks refusal is hedged by a hedge clause before it, like the clause refusals", () => {
+    for (const reply of ["maybe, all good thanks", "maybe, all good thanks.", "tal vez, all set thanks"]) {
+      expect(consentOf(reply), reply).toEqual({ answer: "unclear", why: "hedged" });
+    }
+    expect(consentOf("all good thanks")).toEqual({ answer: "no", why: "refusal" });
+  });
+
   test("a reversal or a new sentence lets the refusal stand", () => {
     for (const reply of ["maybe, actually no", "maybe, wait, no", "maybe. no", "who is it? no thanks"]) {
+      expect(consentOf(reply), reply).toEqual({ answer: "no", why: "refusal" });
+    }
+  });
+
+  test("an unhedged refusal anywhere stands over a hedged one, in either sentence order", () => {
+    for (const reply of [
+      "no thanks. maybe next week, i can't make it today",
+      "maybe, no. actually no",
+      "no gracias. tal vez, para nada",
+      "maybe, no, actually no",
+      "maybe, no. no thanks",
+    ]) {
       expect(consentOf(reply), reply).toEqual({ answer: "no", why: "refusal" });
     }
   });
