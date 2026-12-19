@@ -24,7 +24,7 @@ export type AgentRowProps = Omit<ComponentProps<"nav">, "children"> & {
  */
 export function AgentRow({ app, links, mounted = false, device = "NotDetected", onChoose, className, "aria-label": label = "Open your agent", ...props }: AgentRowProps) {
   return (
-    <nav aria-label={label} className={cn("flex flex-wrap gap-2", className)} {...props}>
+    <nav aria-label={label?.trim() ? label : "Open your agent"} className={cn("flex flex-wrap gap-2", className)} {...props}>
       {landingAgents(app)
         .filter((agent) => tileShown(agent, mounted, device))
         .map((agent) => (
