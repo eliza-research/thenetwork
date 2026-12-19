@@ -13,8 +13,15 @@ export function Tabs({ className, ...props }: TabsProps) {
 }
 
 /** The row of `TabsTrigger`s. Name it with `aria-label` when the page has more than one. */
-export function TabsList({ className, ...props }: TabsListProps) {
-  return <TabsPrimitive.List className={cn("flex items-center gap-1 border-b border-border", className)} {...props} />;
+export function TabsList({ className, "aria-label": ariaLabel, "aria-labelledby": ariaLabelledBy, ...props }: TabsListProps) {
+  return (
+    <TabsPrimitive.List
+      className={cn("flex items-center gap-1 border-b border-border", className)}
+      aria-label={ariaLabel?.trim() ? ariaLabel.trim() : undefined}
+      aria-labelledby={ariaLabelledBy?.trim() ? ariaLabelledBy.trim() : undefined}
+      {...props}
+    />
+  );
 }
 
 /** Shows the `TabsContent` of the same `value`. */
