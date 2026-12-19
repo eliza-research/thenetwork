@@ -32,6 +32,7 @@ function hourOf(text: string): number | undefined {
   const military = /^(\d{1,2}):(00|30)$/.exec(text);
   if (military) {
     const h = Number(military[1]);
+    if (h === 24 && military[2] === "00") return 0;
     return h >= 0 && h < 24 ? h + (military[2] === "30" ? 0.5 : 0) : undefined;
   }
   const meridiem = /^(1[0-2]|[1-9])(?::(00|30))? *(am|pm)$/.exec(text);
