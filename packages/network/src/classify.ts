@@ -1513,7 +1513,7 @@ function unnegatedMatch(rx: RegExp, t: string): boolean {
 // ("fecha as segundas"), a negated cue ("nao estava lotado", "sem fila") and
 // praise or dislike of the food rather than the venue stay unread, matching
 // the English readers. A body with no Portuguese marker is left untouched.
-const PT_VENUE_MARKER = /\b(?:lugar|estava|estavam|fechado|fechada|fechou|fecha|barulhento|barulho|lotado|cheio|caro|gostei|adorei|amei|odiei|voltar|volto|fila|cadeiras|mesas|assentos|esquisito|estranho|estranha|aconchegante|horrivel|terrivel|otimo|maravilhoso|restaurante|parque|cafeteria|cervejaria|praca|terraco|nao|muito|demais|tinha|conseguia|conseguimos|dava|prefiro|outro|nesse|desse|daquele|clima|ambiente|precos?|espaco|sentar|interesse|suspeito|ensurdecedor|faliu|trancado|lacrado|apagadas|funcionamento|roubo|fortuna|constrangedor|dispenso|musica|espera|ombro)\b/;
+const PT_VENUE_MARKER = /\b(?:lugar|estava|estavam|fechado|fechada|fechou|fecha|barulhento|barulho|lotado|cheio|caro|gostei|adorei|amei|odiei|voltar|volto|fila|cadeiras|mesas|assentos|esquisito|estranho|estranha|aconchegante|horrivel|terrivel|otimo|maravilhoso|restaurante|parque|cafeteria|cervejaria|praca|terraco|nao|muito|demais|tinha|conseguia|conseguimos|dava|prefiro|outro|nesse|desse|daquele|clima|ambiente|precos?|espaco|sentar|interesse|suspeito|ensurdecedor|faliu|trancado|lacrado|apagadas|funcionamento|roubo|fortuna|constrangedor|dispenso|musica|espera|ombro|superfaturado|encerrou|atividades|morto|dentro)\b|\bso em pe\b/;
 const PT_VENUE_TABLE: [RegExp, string][] = [
   // Regular hours are a schedule, not a closure (the English reader drops these).
   [/\b(?:fechado|fechada|fecha|fecham)\s+(?:as|nas|nos|aos)\s+segundas\b/g, "closed on mondays"],
@@ -1526,7 +1526,7 @@ const PT_VENUE_TABLE: [RegExp, string][] = [
   [/\b(?:fechado|fechada|fecha|fecham)\s+(?:nos|aos)\s+dias de semana\b/g, "closed on weekdays"],
   [/\b(?:fechado|fechada|fecha|fecham)\s+(?:nos|aos)\s+fins de semana\b/g, "closed on weekends"],
   // Negated cues stay negated in the shape the negation reader understands.
-  [/\bnao\s+(?:estava|esta|era|foi)\s+fechad[oa]\b/g, "the place was open"],
+  [/\bnao\s+(?:estava|esta|era|foi)\s+(?:tudo\s+)?fechad[oa]\b/g, "the place was open"],
   [/\bnao\s+fechou\b/g, "did not close"],
   [/\bnao\s+(?:estava|esta|era|foi)?\s*(?:muito|tao)?\s*barulhento\b/g, "not too loud"],
   [/\bnem\s+(?:um pouco\s+)?(?:muito\s+)?barulhento\b/g, "not too loud"],
@@ -1537,6 +1537,7 @@ const PT_VENUE_TABLE: [RegExp, string][] = [
   [/\bsem\s+fila\b/g, "no long line"],
   [/\bnao\s+(?:adorei|amei)\s+(?:o|esse|este)\s+(?:lugar|bar|cafe|restaurante|parque|praca|cafeteria|cervejaria|local)\b/g, "did not love the place"],
   [/\bnao\s+era\s+um\s+lugar\s+(?:ruim|horrivel|terrivel)\b/g, "the place was not bad"],
+  [/\bnao\s+tinha\s+(?:onde|lugar para)\s+sentar\b/g, "nowhere to sit"],
   [/\btinha\s+(?:bastante\s+)?lugar para sentar\b/g, "there was seating"],
   // No return / rejection of this venue.
   [/\bnao\s+(?:quero|vou|pretendo|penso em)\s+voltar(?:\s+(?:la|nesse lugar|naquele lugar|a esse lugar|nesse bar|naquele bar))?\b/g, "won't go back there"],
@@ -1631,7 +1632,8 @@ function portugueseVenueText(t: string): string {
 }
 
 export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedbackExtracted {
-  const t = portugueseVenueText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
+  const raw = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = portugueseVenueText(raw);
   // "Closed on Mondays" is a regular-hours schedule, not a closed venue: drop the
   // plural-weekday schedule before testing, so only a real closure counts.
   const report = t.replace(/\bclosed(?:\s+down)?\s+(?:on\s+)?(?:mondays|tuesdays|wednesdays|thursdays|fridays|saturdays|sundays|weekdays|weekends)\b/g, "");
@@ -1642,10 +1644,15 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
     if (unnegatedMatch(rx, t)) venueIssues.push(issue);
   }
   const refusal = /^(?:i'm |i am |we're |we are )?not interested in ([^,;!?\n]+?)(?:[,;]\s*([^;!?\n]+))?[.!]*$/.exec(t.trim());
+  // Match a named refusal against the name as written, before the venue-noun
+  // rewrites turn "Cafeteria Aurora" into "coffee shop aurora".
+  const rawFolded = raw.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const rawRefusal = /^(?:i'm |i am |we're |we are )?(?:not interested in|nao tenho interesse (?:em|no|na|nos|nas)) ([^,;!?\n]+?)(?:[,;]\s*([^;!?\n]+))?[.!]*$/.exec(rawFolded.trim());
+  const target = rawRefusal?.[1] ?? refusal?.[1];
   const foldName = (s: string) => normText(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  const namedRefusal = !!refusal && (!refusal[2] || venueIssues.length > 0) && (bookedVenue
-    ? foldName(bookedVenue) === foldName(refusal[1])
-    : CITY_IDS.some(city => seedVenuesForCity(city).some(v => foldName(v.name) === foldName(refusal[1]))));
+  const namedRefusal = !!target && (!(rawRefusal?.[2] ?? refusal?.[2]) || venueIssues.length > 0) && (bookedVenue
+    ? foldName(bookedVenue) === foldName(target)
+    : CITY_IDS.some(city => seedVenuesForCity(city).some(v => foldName(v.name) === foldName(target))));
   const notInterested = VENUE_REJECT_RX.test(t) || VENUE_NO_RETURN.test(t) || namedRefusal;
   const disliked = venueClosed || venueIssues.length > 0 || notInterested || unnegatedMatch(VENUE_DISLIKED_RX, t);
   const liked = !disliked && unnegatedMatch(VENUE_LIKED_RX, t);
