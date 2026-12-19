@@ -47,6 +47,16 @@ const row = "flex w-full cursor-pointer flex-col items-start gap-1 rounded-sm px
 
 type Choice = { id: string; select: () => void; content: ReactNode; className?: string; title?: string };
 
+/** The first hit of each key, in order: merged result groups can repeat a hit. */
+function uniqueByKey<T extends { key: string }>(hits: T[]): T[] {
+  const seen = new Set<string>();
+  return hits.filter((hit) => {
+    if (seen.has(hit.key)) return false;
+    seen.add(hit.key);
+    return true;
+  });
+}
+
 /** The text that announces the state of the list to assistive technology. */
 function resultText(open: boolean, conversation: ConversationResults | null | undefined, hits: number): string {
   if (!open) return "";
@@ -83,12 +93,13 @@ export function SearchBox({
   const [active, setActive] = useState(-1);
   const [dismissed, setDismissed] = useState(false);
   const query = value.trim();
-  const shownHits = conversation ? [] : hits;
+  const shownHits = conversation ? [] : uniqueByKey(hits);
+  const conversationHits = conversation?.hits ? uniqueByKey(conversation.hits) : undefined;
   const open = !dismissed && groups !== "NoHits" && (shownHits.length > 0 || conversationSearch || !!conversation);
   const listId = `${inputId}-hits`;
   const optionId = (index: number) => `${inputId}-option-${index}`;
   const choices: Choice[] = conversation
-    ? (conversation.hits ?? []).map((hit) => ({
+    ? (conversationHits ?? []).map((hit) => ({
         id: hit.key,
         select: () => onPickConversation?.(hit),
         content: (
@@ -152,9 +163,9 @@ export function SearchBox({
     const conversations = () => conversationSearch && onSearchConversations?.();
     if (event.shiftKey) return void conversations();
     if (!open) return;
-    if (conversation && !conversation.hits) return void conversations();
+    if (conversation && !conversationHits) return void conversations();
     if (current >= 0) return void choices[current]?.select();
-    const firstConversation = conversation?.hits?.[0];
+    const firstConversation = conversationHits?.[0];
     if (firstConversation) return void onPickConversation?.(firstConversation);
     const first = shownHits[0];
     if (first) onPick(first);
@@ -183,7 +194,7 @@ export function SearchBox({
             }}
             onKeyDown={onKeyDown}
           />
-          <VisuallyHidden aria-live="polite">{resultText(open, conversation, shownHits.length)}</VisuallyHidden>
+          <VisuallyHidden aria-live="polite">{resultText(open, conversation ? { ...conversation, hits: conversationHits } : conversation, shownHits.length)}</VisuallyHidden>
         </div>
       </PopoverPrimitive.Anchor>
       <PopoverContent
@@ -205,7 +216,7 @@ export function SearchBox({
         {conversation ? (
           <div className="flex items-center gap-2 px-3 py-2 text-sm text-muted-foreground">
             <span>
-              Conversations · “{conversation.query}”{conversation.hits ? ` · ${conversation.hits.length}` : ""}
+              Conversations · “{conversation.query}”{conversationHits ? ` · ${conversationHits.length}` : ""}
             </span>
             <Link asChild className="ml-auto">
               <button type="button" onClick={onCloseConversation}>
@@ -219,8 +230,8 @@ export function SearchBox({
             {conversation.error}
           </p>
         ) : null}
-        {conversation && !conversation.hits && !conversation.error ? <p className="px-3 py-2 text-sm text-muted-foreground">Searching…</p> : null}
-        {conversation?.hits?.length === 0 ? <p className="px-3 py-2 text-sm text-muted-foreground">No matches.</p> : null}
+        {conversation && !conversationHits && !conversation.error ? <p className="px-3 py-2 text-sm text-muted-foreground">Searching…</p> : null}
+        {conversationHits?.length === 0 ? <p className="px-3 py-2 text-sm text-muted-foreground">No matches.</p> : null}
         <ul id={listId} role="listbox" aria-label={conversation ? "Conversation results" : "Search results"} className="flex flex-col">
           {choices.map((choice, index) => (
             <li
