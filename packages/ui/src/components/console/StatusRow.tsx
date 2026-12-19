@@ -34,7 +34,7 @@ export function StatusRow({ view, error, empty = "Nothing to show.", unavailable
     ) : view === "PanelUnavailable" ? (
       unavailable
     ) : view === "PanelFailed" ? (
-      (error ?? "The read failed.")
+      (error?.trim() ? error : "The read failed.")
     ) : (
       empty
     );
