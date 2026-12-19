@@ -84,7 +84,7 @@ const EXTERNAL_FEEDBACK_ACTIONS: readonly ExternalRecFeedbackAction[] = ["liked"
 const WORK_MODE_KEYS: readonly (keyof MemberWorkModes)[] = ["jobsSeeking", "jobsOffering", "gigsSeeking", "gigsOffering", "cofounderOpen"];
 
 /** Only the known boolean work-mode flags reach the assistant; anything else stored beside them stays behind. */
-function safeWorkModes(value: unknown): Partial<MemberWorkModes> | undefined {
+function boundedWorkModes(value: unknown): Partial<MemberWorkModes> | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const rec = value as Record<string, unknown>;
   const out: { -readonly [K in keyof MemberWorkModes]?: MemberWorkModes[K] } = {};
@@ -956,7 +956,7 @@ function savedProfileResult(fields: SavedProfileFields | undefined, forbidden: s
         return [];
       })
     : [];
-  const work_modes = safeWorkModes(fields.workModes);
+  const work_modes = boundedWorkModes(fields.workModes);
   const exchange_enabled = typeof fields.exchangeEnabled === "boolean" ? fields.exchangeEnabled : undefined;
   if (!first_name && !about && !neighborhood && !home_region && !interests.length && !red_lines.length && !tags.length && !work_modes && exchange_enabled === undefined) return null;
   return {
@@ -1240,7 +1240,7 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
           looking_for: lookingFor,
           updates,
           ...(domains ? { enabled_domains, available_domains } : {}),
-          ...(showWorkModes && safeWorkModes(domains!.workModes) ? { work_modes: safeWorkModes(domains!.workModes) } : {}),
+          ...(showWorkModes && boundedWorkModes(domains!.workModes) ? { work_modes: boundedWorkModes(domains!.workModes) } : {}),
           ...(showExchangeEnabled ? { exchange_enabled: domains!.exchangeEnabled } : {}),
         },
       };
@@ -1488,7 +1488,7 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
             enabled_domains,
             available_domains,
             blocked,
-            ...(showWorkModes && safeWorkModes(res.workModes) ? { work_modes: safeWorkModes(res.workModes) } : {}),
+            ...(showWorkModes && boundedWorkModes(res.workModes) ? { work_modes: boundedWorkModes(res.workModes) } : {}),
             next_step: blocked.length && !res.ok
               ? "Requested domain changes were not allowed for this account."
               : `Updated domains for ${a.name}.`,
