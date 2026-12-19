@@ -49,7 +49,7 @@ function setup(hiddenCount: number) {
   const input = {
     appId: "ntwrk" as const,
     memberId: "member-1" as never,
-    city: "nyc",
+    city: "nyc" as const,
     domain: "friendship" as const,
     memberAge: 30,
     inNetworkCount: 0,
