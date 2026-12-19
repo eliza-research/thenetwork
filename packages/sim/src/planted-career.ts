@@ -82,21 +82,26 @@ export function plantedCareerGig(
   const add = (kind: Facet["kind"], value: string, tags: string[], scope: Facet["scope"], provenance: Facet["provenance"] = "said") => {
     facets.push({ id: `${member.id}-gig-${facets.length}`, memberId: member.id, kind, value, tags, scope, provenance, confidence: 0.9, app: "career" });
   };
+  const uniqueSkills = (items: readonly PlantedSkill[]) => {
+    const skills = new Map<string, number>();
+    for (const item of items) skills.set(item.skill, Math.max(skills.get(item.skill) ?? 0, item.level));
+    return skills;
+  };
   const windowStart = now + 6 * HOUR;
   const windowEnd = now + 7 * DAY;
 
   if (lane.side === "Offering") {
     add("fact", "Gig seat", [`${T.entity}gig`, `${T.gigCategory}${cat}`, `${T.gigRate}hourly:5000-8000`, `${T.mode}onsite`, `${T.market}${member.market}`, `${T.area}${site.id}`, `${T.openings}2`, `${T.gigWindow}${windowStart}-${windowEnd}`, `${T.gigTurnaround}this_week`], "shareable");
-    for (const item of member.seeks) {
-      add("skill", human(item.skill), [`${T.must}${item.skill}:2`, item.skill], "shareable");
+    for (const skill of uniqueSkills(member.seeks).keys()) {
+      add("skill", human(skill), [`${T.must}${skill}:2`, skill], "shareable");
     }
     return { facets, intent: { ...intent, objective: `Gig: ${human(cat)} support`, details: GIG_INTENT } };
   }
 
   add("fact", "Gig worker", [`${T.entity}gig_worker`], "matchable");
   add("preference", "Gig preferences", [`${T.gigCategory}${cat}`, `${T.mode}onsite`, `${T.mode}remote`, `${T.area}${site.id}`, `${T.gigFloor}hourly:4000`, `${T.gigWindow}${now}-${now + 14 * DAY}`, `${T.gigTurnaround}this_week`, `${T.gigCompleted}${Math.min(5, lane.reviewed)}`], "matchable");
-  for (const item of member.offers) {
-    add("skill", human(item.skill), [`${T.skill}${item.skill}:${Math.max(1, item.level)}`, item.skill], "shareable");
+  for (const [skill, level] of uniqueSkills(member.offers)) {
+    add("skill", human(skill), [`${T.skill}${skill}:${Math.max(1, level)}`, skill], "shareable");
   }
   return { facets, intent: { ...intent, objective: `Find ${human(cat)} gig work`, details: GIG_SEARCH_INTENT } };
 }
