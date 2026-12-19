@@ -58,13 +58,13 @@ describe("TimeSeriesChart missing buckets", () => {
     // Only the consecutive May 03 -> May 04 run is a line; the lone May 01 point is a dot.
     const polylines = [...container.querySelectorAll("polyline")];
     expect(polylines).toHaveLength(1);
-    const points = polylines[0]!.getAttribute("points") ?? "";
+    const points = polylines[0].getAttribute("points") ?? "";
     expect(points).toContain("436.0,");
     expect(points).toContain("624.0,");
     expect(points).not.toContain("60.0,");
     expect(container.querySelectorAll("polygon")).toHaveLength(1);
     const dots = [...container.querySelectorAll('circle[r="4"]')];
     expect(dots).toHaveLength(1);
-    expect(dots[0]!.getAttribute("cx")).toBe("60");
+    expect(dots[0].getAttribute("cx")).toBe("60");
   });
 });
