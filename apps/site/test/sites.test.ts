@@ -48,7 +48,7 @@ import {
 } from "../../../packages/core/src/generated/landingEntry.ts";
 import { renderJoin, renderLanding } from "./render.tsx";
 import { orderedLanesForApp, filterLanesForAge } from "@thenetwork/ui/site";
-import { OPENAI_EXCLUDED, OPENAI_MCP_URL, PLUGINS, build as buildPlugins, openAiExcludedFiles } from "../build-plugins.ts";
+import { OPENAI_EXCLUDED, OPENAI_MCP_URL, PLUGINS, build as buildPlugins, checkMode, openAiExcludedFiles } from "../build-plugins.ts";
 import { toolDefs } from "../../../packages/mcp/src/tools.ts";
 import { defaultApps as connectorApps } from "../../../packages/mcp/src/apps.ts";
 
@@ -747,6 +747,14 @@ test("the plugin manifests say what the connector does", () => {
   }
   expect(JSON.stringify(openai)).not.toMatch(/codex/i);
   for (const v of [openai.version, claude.version]) expect(v).toMatch(/^\d+\.\d+\.\d+$/);
+});
+
+test("build-plugins refuses an argument that is not --check instead of writing the snapshots", () => {
+  expect(checkMode([])).toBe(false);
+  expect(checkMode(["--check"])).toBe(true);
+  expect(() => checkMode(["--chek"])).toThrow(/Usage:.*build-plugins\.ts \[--check\]/);
+  expect(() => checkMode(["--check", "extra"])).toThrow(/Usage:/);
+  expect(() => checkMode(["write"])).toThrow(/Usage:/);
 });
 
 test("the OpenAI package check includes hidden and nested text outside the generated snapshots", () => {
