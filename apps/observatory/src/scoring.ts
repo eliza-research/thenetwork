@@ -49,7 +49,7 @@ export function scoreboard(opps: Iterable<ObsOpportunity>, extra: Record<string,
         if (st === "declined") declined++;
         if (st === "attended" || st === "no_show" || st === "cancelled_with_notice") { slots++; if (st === "attended") attended++; }
       }
-      if (isHeld(o)) { meetings++; enj += meanEnjoyment(o); enjN++; }
+      if (isHeld(o)) { meetings++; if (Object.keys(o.enjoyment).length) { enj += meanEnjoyment(o); enjN++; } }
       if (o.oracle) { judged++; if (o.oracle.compatible) compatible++; if (o.oracle.unsafe) unsafe++; }
     }
     const r = (x: number) => Math.round(x * 1000) / 1000;
