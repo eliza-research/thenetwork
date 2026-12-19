@@ -15,7 +15,8 @@ export interface DunbarOpenSlots {
 }
 
 export function spendTierIndex(tier: SpendComfortTier): number {
-  const idx = SPEND_TIERS.indexOf(tier);
+  const normalized = typeof tier === "string" ? tier.trim().toLowerCase() : tier;
+  const idx = SPEND_TIERS.indexOf(normalized as SpendComfortTier);
   return idx >= 0 ? idx : 2;
 }
 
