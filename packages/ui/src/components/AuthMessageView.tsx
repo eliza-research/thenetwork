@@ -62,7 +62,7 @@ export function AuthMessageView({ view, text, retryHref, ...props }: AuthMessage
   const href = retryHref?.startsWith("/") && !retryHref.startsWith("//") ? retryHref : undefined;
   return (
     <AuthShell title={copy[view].title} chrome={chrome} {...props}>
-      <p>{text ?? copy[view].line}</p>
+      <p>{text?.trim() ? text : copy[view].line}</p>
       {retryLink && href ? (
         <Link href={href} className="self-start">
           Try again
