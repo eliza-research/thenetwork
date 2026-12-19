@@ -1103,10 +1103,17 @@ export class SinglesCuratedEventsProvider implements ExternalRecProvider {
       return { ok: true, provider: this.id, candidates: [], status: 200 };
     }
     const candidates: RawExternalCandidate[] = [];
+    // The strict singles filter discards most generic city listings, so scan
+    // deeper into each backing result than the number of singles we return.
+    // This does not add requests: the same backing calls are made, although
+    // capped API page sizes can grow (e.g. limit 5 -> page size 20) and
+    // Partiful can fetch up to 5 member URLs. Public city pages that were
+    // already fetched are simply parsed deeper.
+    const backingScanLimit = Math.max(query.limit, 100);
     for (const provider of this.backing) {
       if (!ctx.fetchImpl && !provider.isConfigured(ctx.env)) continue;
       const res = await provider.fetchCandidates(
-        { ...query, domain: "love", kind: "ExtLoveSingles" },
+        { ...query, domain: "love", kind: "ExtLoveSingles", limit: backingScanLimit },
         ctx,
       );
       if (res.captchaOrBlockDetected) {
@@ -1121,6 +1128,7 @@ export class SinglesCuratedEventsProvider implements ExternalRecProvider {
           kind: "ExtLoveSingles",
           vettedAllAges: false,
         });
+        if (candidates.length >= query.limit) break;
       }
       if (candidates.length >= query.limit) break;
     }
