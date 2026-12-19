@@ -494,7 +494,7 @@ export async function runMeetupWorld(opts: {
             if (styleViolations(pCopy).length > 0) counts.copyStyleViolations++;
             const orthogonalFit =
               (reason === "wrong_vibe" && flow.current.venue.category !== initialVenue.category) ||
-              (reason === "too_far" && flow.current.maxTravelMinutes <= initialVenue.walkInGroupCapacity + 25) ||
+              (reason === "too_far" && flow.current.maxTravelMinutes <= state0.current!.maxTravelMinutes) ||
               (reason === "price" && flow.current.venue.priceTier <= initialVenue.priceTier);
             if (orthogonalFit || flow.pivotsUsed >= 2) {
               accepted = true;
