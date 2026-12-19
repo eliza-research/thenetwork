@@ -73,7 +73,7 @@ export function RequestRow({ opened, member, label, detail, outcome, outcomeLabe
       <DataCell>
         <StatusMark tone={outcomeTone[outcome]} label={outcomeLabel} showLabel />
       </DataCell>
-      <DataCell numeric>{tries}</DataCell>
+      <DataCell numeric>{Number.isFinite(tries) ? Math.max(0, Math.trunc(tries)) : 0}</DataCell>
       <DataCell numeric title={ageTitle}>
         {age}
       </DataCell>
