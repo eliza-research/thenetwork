@@ -250,7 +250,7 @@
   }
 
   function setBrand(brandId) {
-    const id = BRANDS[brandId] ? brandId : "network";
+    const id = Object.prototype.hasOwnProperty.call(BRANDS, brandId) ? brandId : "network";
     document.documentElement.setAttribute("data-brand", id);
     return BRANDS[id];
   }
