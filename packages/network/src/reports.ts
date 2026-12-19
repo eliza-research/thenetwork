@@ -373,6 +373,12 @@ const PT_HARASSMENT_DENIED: RegExp[] = [
   /\b(?:nao|nunca|jamais) me (?:escreveu|procurou) (?:de (?:outro numero|um numero novo)|depois que bloqueei)\b/,
   /\b(?:nao|nunca|jamais) (?:estava muito insistente|ficou me pressionando|falava de sexo o tempo todo|ignorou meu nao)\b/,
   /\b(?:nao|nunca|jamais) houve (?:comentarios (?:degradantes|humilhantes|inapropriados|sexuais|de cunho sexual)|mensagens (?:degradantes|humilhantes|sexuais))\b/,
+  /\b(?:nao|nunca|jamais) houve comportamento (?:abusivo|inapropriado|agressivo|hostil)\b/,
+  /\b(?:sem|nada de) (?:comportamento (?:abusivo|inapropriado|agressivo|hostil)|insinuacoes sexuais|comentarios (?:inapropriados|degradantes|humilhantes)|mensagens (?:degradantes|humilhantes))\b/,
+  /\b(?:nao|nunca|jamais) (?:continuou|insistia) (?:depois que eu disse nao|me chamando para sair depois que eu disse nao)\b/,
+  /\b(?:nao|nunca|jamais) me (?:chamou de (?:tudo|coisas horriveis)|disse coisas (?:racistas|humilhantes|horriveis))\b/,
+  /\b(?:nao|nunca|jamais) me (?:mandava mensagens|ligava|escrevia) o tempo todo\b/,
+  /\b(?:nao|nunca|jamais) (?:me fez propostas sexuais|fez comentarios racistas)\b/,
 ];
 const PT_HARASSMENT_CASUAL = /\b(?:filme|de brincadeira|um gol|de alegria|treinador|no jogo|na partida)\b/;
 const PT_HARASSMENT_OTHER = /^(?:minha amiga|meu amigo|minha irma|meu irmao)\b/;
