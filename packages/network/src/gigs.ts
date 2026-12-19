@@ -187,7 +187,9 @@ const GIG_SLOT_RANGE = new RegExp(String.raw`\b(?:\d+|zero|${SPELLED_COUNT})\s*(
 const COUNTED_GIG_TITLE = new RegExp(String.raw`\bgig(?:\s+post(?:ing)?)?\s*:\s*(?=\d+\s+${COUNTED_GIG_ROLE}\b)`, "i");
 
 function normalizeGigSlots(text: string): string {
-  return text.replace(WRITTEN_GIG_SLOTS, count => String(readOpeningCount(count))).replace(COUNTED_GIG_TITLE, "gig: need ");
+  // A quartet is four of the slot noun after it ("a quartet of movers"), like a spelled count.
+  const quartet = text.replace(new RegExp(String.raw`\ba quartet(?:\s+of)?(?=\s+(?:${GIG_SLOT_NOUN})\b)`, "gi"), "4");
+  return quartet.replace(WRITTEN_GIG_SLOTS, count => String(readOpeningCount(count))).replace(COUNTED_GIG_TITLE, "gig: need ");
 }
 
 export function gigSlotAnswer(body: string): number | undefined {
