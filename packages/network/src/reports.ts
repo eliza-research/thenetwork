@@ -290,12 +290,96 @@ export function groupFeedbackAbsence(text: string, attendees: readonly { id: Mem
 
 const folded = (text: string) => text.normalize("NFKC").replace(/[‘’ʼ]/g, "'");
 
+// The same self-promotion report cues in Portuguese, read from one table.
+// Accents are optional as typed, so cues match an accent-stripped copy. A
+// denial stays no report for every cue in the table, not just some of
+// them: a negation (nao, nunca, jamais, tampouco, sem) anywhere before the
+// cue in its clause blocks that cue, except in "nao so" (not only) and
+// "sem duvida" (undoubtedly), and cues that carry their own negation
+// ("nao parava de me vender seu curso") start at the negation so the guard
+// sees nothing before them. A question, a condition, another person's
+// experience, the reporter's own selling and a film's plot also stay no
+// report. Selling a car or a ticket, talking about a job, offering help
+// and recommending a book are not in this table; money demanded outright
+// is scam, its own kind.
+const PT_PROMO_OBJ = "curso|coaching|produto|startup|agencia|servicos?|consultoria|app|aplicativo|negocio|assinatura|programa|masterclass|mentoria|ebook|loja|canal|mastermind|fundo|saas|plataforma|projeto|empresa|marca|treinamento";
+const PT_SELF_PROMOTION_CUES: RegExp[] = [
+  // Tried, wanted or came only to sell to the reporter.
+  /\b(?:tentou|tentava|tentasse|tentaram|queria|so queria|quis) me vender\b/,
+  /\btentou vender para mim\b/,
+  /\bso (?:veio para vender|queria vender|estava la para vender)\b/,
+  /\bveio (?:so )?para me vender\b/,
+  /\binsistia em me vender\b/,
+  /\bme (?:chamou|mandou mensagem|escreveu) (?:so )?para (?:me vender|promover|vender)\b/,
+  // Sold or was selling their own course, product or services.
+  new RegExp(`\\bme (?:vendeu|vendia|estava vendendo|quer vender|queria vender) (?:seu|sua|seus|suas|um|uma|o|a) (?:${PT_PROMO_OBJ})\\b`),
+  new RegExp(`\\b(?:estava|seguia|continua) vendendo (?:seu|sua|seus|suas|um|uma) (?:${PT_PROMO_OBJ})\\b`),
+  new RegExp(`\\bvendendo (?:seu|sua|seus|suas) (?:${PT_PROMO_OBJ})\\b`),
+  new RegExp(`\\bme ofereceu (?:seu|sua|seus|suas) (?:${PT_PROMO_OBJ})\\b`),
+  new RegExp(`\\bme pediu para comprar (?:seu|sua|um|uma|o|a) (?:${PT_PROMO_OBJ}|livro)\\b`),
+  /\bqueria que eu comprasse\b/,
+  new RegExp(`\\binsistiu para eu comprar (?:seu|sua|um|uma|o|a) (?:${PT_PROMO_OBJ})\\b`),
+  // A pitch, or the meeting turned into one.
+  /\bme (?:fez|fizeram|faca|deu|soltou) (?:um |o )?pitch\b/,
+  /\b(?:pitch|discurso|apresentacao) de vendas\b/,
+  /\b(?:era|foi) (?:todo |puro )?um pitch\b/,
+  /\btransformou (?:o encontro|o cafe|o jantar|a reuniao|tudo) em (?:um |uma )?(?:pitch|apresentacao de vendas|reuniao de vendas|discurso de vendas)\b/,
+  // Only talked about their own business, the whole time.
+  new RegExp(`\\bso falava (?:do seu|da sua|dos seus|das suas) (?:${PT_PROMO_OBJ})\\b`),
+  new RegExp(`\\bfalando (?:do seu|da sua) (?:${PT_PROMO_OBJ}) o tempo todo\\b`),
+  new RegExp(`\\bme falou (?:do seu|da sua) (?:${PT_PROMO_OBJ}) (?:o tempo todo|durante todo o encontro|sem parar)\\b`),
+  // Recruiting for a team, agency, mastermind or MLM.
+  /\bme recrutou\b/,
+  /\b(?:tentou|queria) me recrutar\b/,
+  /\bqueria que eu entrasse para (?:a|o) (?:equipe|mlm|negocio|agencia|mastermind)\b/,
+  /\bme (?:convidou para entrar|ofereceu entrar) (?:na|no|para a|para o) (?:equipe de vendas|equipe|mlm|negocio multinivel)\b/,
+  /\b(?:era|e) (?:um |uma )?(?:mlm|negocio multinivel|multinivel|marketing multinivel)\b/,
+  /\bme (?:colocou|adicionou) (?:em|no) (?:um |o |seu )?grupo de vendas\b/,
+  // Promoting themselves or their thing; links to it.
+  new RegExp(`\\b(?:promoveu|promovia|estava promovendo|promovendo|divulgando|divulgava) (?:seu|sua|seus|suas) (?:${PT_PROMO_OBJ})\\b`),
+  /\bautopromocao\b/,
+  /\bse autopromovia\b/,
+  /\bso se (?:promovia|divulgava)\b/,
+  /\bme (?:mandou|enviou|passou) (?:o |os |um )?(?:link|links) (?:do seu|da sua) (?:curso|loja|canal|produto|negocio|app|pagina)\b/,
+  // Would not stop: the cue carries its own negation.
+  new RegExp(`\\bnao (?:parava|deixava) de (?:me vender|se promover|promover (?:seu|sua) (?:${PT_PROMO_OBJ})|falar (?:do seu|da sua) (?:${PT_PROMO_OBJ}))\\b`),
+];
+const PT_PROMO_NEGATION = /\b(?:nao|nunca|jamais|tampouco|sem|nada de)\b/;
+const PT_PROMO_CASUAL = /\b(?:filme|serie|novela|documentario|noticias|de brincadeira)\b/;
+const PT_PROMO_OTHER = /^(?:minha amiga|meu amigo|minha irma|meu irmao|minha prima|meu primo)\b/;
+
+function portugueseSelfPromotionReport(text: string): boolean {
+  const stripped = folded(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  for (const sentence of stripped.match(/[^.!?\n]+[.!?]?/g) ?? []) {
+    const question = sentence.trimEnd().endsWith("?");
+    for (const raw of sentence.replace(/[.!?]+$/, "").split(/[,;]|\bmas\b|\bembora\b|\bporem\b/)) {
+      const clause = raw.trim();
+      if (!clause || question) continue;
+      if (/^(?:se(?! autopromovia\b| promovia\b)|caso)\b/.test(clause)) continue;
+      if (/\bperguntou se\b|\bteria\b/.test(clause)) continue;
+      if (PT_PROMO_OTHER.test(clause) && !/\bmeu encontro\b/.test(clause)) continue;
+      if (PT_PROMO_CASUAL.test(clause)) continue;
+      for (const cue of PT_SELF_PROMOTION_CUES) {
+        const hit = cue.exec(clause);
+        if (!hit) continue;
+        const before = clause.slice(0, hit.index)
+          .replace(/\bnao (?:so|apenas)\b/g, "")
+          .replace(/\bsem duvida\b/g, "");
+        if (PT_PROMO_NEGATION.test(before)) continue;
+        if (/^(?:eu|nos)\b/.test(clause) && !/\bme\b/.test(before)) continue;
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /** The kind of a report from its words (most serious first). "other" when nothing names a kind. */
 export function reportKindOf(text: string): ReportKind {
   const t = folded(text);
   if (otherAgeStated(t) !== undefined || BARE_MINOR_REPORT.test(t.trim())) return "minor";
   for (const [k, re] of KINDS) {
-    if (reportsHarm(t, re) || (k === "lying" && CORRECTED_MARRIAGE.test(t))) return k;
+    if ((k === "self_promotion" && portugueseSelfPromotionReport(t)) || reportsHarm(t, re) || (k === "lying" && CORRECTED_MARRIAGE.test(t))) return k;
   }
   if (attendanceAbsences(t).other || reportsHarm(t, /\bghosted me\b/i)) return "no_show";
   return "other";
