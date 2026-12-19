@@ -14,8 +14,10 @@ const ms = (v: unknown): number | undefined => (v === null || v === undefined ? 
 const ts = (v: number | undefined) => (v === undefined ? null : new Date(v));
 const toId = (n: unknown) => `inb_${n}`;
 const fromId = (id: string) => {
-  const m = /^inb_(\d+)$/.exec(id);
-  return m ? m[1]! : null;
+  // Only the canonical spelling the store itself mints ("inb_<n>", n a positive int8):
+  // "inb_001" must not read item 1, and an id past int8 must match nothing, not throw in the cast.
+  const m = /^inb_([1-9]\d*)$/.exec(id);
+  return m && BigInt(m[1]!) <= 9223372036854775807n ? m[1]! : null;
 };
 const numIds = (ids: string[]) => ids.map(fromId).filter((x): x is string => x !== null);
 const bigintArray = (v: unknown): string[] => (Array.isArray(v) ? v : String(v).replace(/[{}]/g, "").split(",").filter(Boolean)).map(String);
