@@ -222,8 +222,9 @@ export function keywordApp(text: string, apps: Record<AppId, Pick<AppInfo, "id" 
 }
 
 export function lookingForReading(text: string): LookingForReading {
-  // "I work at a bank" describes the person, not what they want.
-  const t = ` ${text.normalize("NFKC").toLowerCase().replace(/[‘’]/g, "'").replace(/[,;.!?]+/g, " , ").replace(/[^\p{L}', ]+/gu, " ").replace(/\s+/g, " ")} `
+  // "I work at a bank" describes the person, not what they want. "love & work", "love/friendship" and
+  // "love + work" join two labels like "and" does, so the love label is read there too.
+  const t = ` ${text.normalize("NFKC").toLowerCase().replace(/[‘’]/g, "'").replace(/\s*(?:&|\+|(?<!\bw)\/)\s*/g, " and ").replace(/[,;.!?]+/g, " , ").replace(/[^\p{L}', ]+/gu, " ").replace(/\s+/g, " ")} `
     .replace(/ (i|i'm|im|i am) (work|working|worked|date|dating|dated) /g, " ")
     .replace(/ (?:(?:at|(?<! (?:apart|aside) )from|after|before|outside(?: of)?) work|work out(?! of)) /g, " ");
   const friendship = "friends?|friendship|friendships|new people|people to hang out with|hanging out|hang out|social life|crew";
