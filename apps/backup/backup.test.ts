@@ -72,6 +72,82 @@ describe("backup encryption and the bucket check", () => {
     expect(sameServer({ host: "127.0.0.1", port: "5432" }, { host: "192.168.1.1", port: "5432" })).toBe(false);
   });
 
+  test("a restore refuses endpoint overrides the source check cannot see", async () => {
+    const d = await mkdtemp(join(tmpdir(), "backup-endpoint-"));
+    const manifest: Manifest = {
+      version: 1,
+      createdAt: "2026-12-19T00:00:00Z",
+      database: "network",
+      serverVersion: "18.0",
+      pgDump: "pg_dump (PostgreSQL) 18.0",
+      files: { dump: "db.dump", roles: "roles.sql" },
+      rowCounts: {},
+      source: { host: "source.example.com", port: "5432" },
+    };
+    await writeFile(join(d, "manifest.json"), JSON.stringify(manifest));
+    const savedHostaddr = process.env.PGHOSTADDR;
+    const savedService = process.env.PGSERVICE;
+    try {
+      for (const suffix of [
+        "?hostaddr=203.0.113.9",
+        "?service=prod",
+        "?host=decoy.example.com,source.example.com",
+        "?host=source.example.com",
+        "?port=5433",
+        "?host=decoy.example.com&host=source.example.com",
+        "?port=5432&port=5433",
+        "?user=other",
+        "?password=other",
+        "?dbname=otherdb",
+        "?options=-csearch_path%3Devil",
+        "?passfile=/tmp/pgpass",
+        "?servicefile=/tmp/svc",
+        "?sslrootcert=/etc/ssl/ca.pem",
+        "?application_name=x",
+        "?connect_timeout=5",
+        "?target_session_attrs=read-write",
+        "?foo=bar",
+        "?SSLMODE=require",
+        "?sslmode=require&sslmode=disable",
+        "?sslmode=require&user=other",
+      ]) {
+        await expect(restore({
+          serverUrl: `postgres://u:p@decoy.example.com:5432/postgres${suffix}`,
+          db: "restore_drill_endpoint",
+          dir: d,
+          roles: true,
+        })).rejects.toThrow(/refusing restore/);
+      }
+      for (const serverUrl of [
+        "postgres://u:p@decoy.example.com,source.example.com:5432/postgres",
+        "postgres://u:p@decoy.example.com:5432,source.example.com:5432/postgres",
+        "postgres://u:p@decoy.example.com%2Csource.example.com:5432/postgres",
+        "postgres://u:p@/postgres",
+        "postgres:///postgres?host=/var/run/postgresql",
+      ]) {
+        await expect(restore({ serverUrl, db: "restore_drill_endpoint", dir: d, roles: true })).rejects.toThrow(/refusing restore/);
+      }
+      const sslmodeError = await restore({
+        serverUrl: "postgres://u:p@decoy.example.com:5432/postgres?sslmode=require",
+        db: "restore_drill_endpoint",
+        dir: join(d, "missing"),
+        roles: true,
+      }).catch((e: unknown) => e as Error);
+      expect(sslmodeError instanceof Error ? sslmodeError.message : "").not.toMatch(/refusing restore/);
+      process.env.PGHOSTADDR = "203.0.113.9";
+      await expect(restore({
+        serverUrl: "postgres://u:p@decoy.example.com:5432/postgres",
+        db: "restore_drill_endpoint",
+        dir: d,
+        roles: true,
+      })).rejects.toThrow(/clear PGHOSTADDR and PGSERVICE/);
+    } finally {
+      if (savedHostaddr === undefined) delete process.env.PGHOSTADDR; else process.env.PGHOSTADDR = savedHostaddr;
+      if (savedService === undefined) delete process.env.PGSERVICE; else process.env.PGSERVICE = savedService;
+      await rm(d, { recursive: true, force: true });
+    }
+  });
+
   test("pgEnv carries the libpq parameters of the URL, not only sslmode", () => {
     const env = pgEnv("postgres://u:p@db.example.com:5432/app?sslmode=verify-full&sslrootcert=/etc/ssl/ca.pem&sslcert=/etc/ssl/client.pem&sslkey=/etc/ssl/client.key&connect_timeout=5&application_name=network-backup");
     expect(env.PGSSLMODE).toBe("verify-full");

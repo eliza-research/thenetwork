@@ -77,12 +77,27 @@ function managedPitrUrl(raw: string): string {
   return url.href;
 }
 
+function assertRestoreEndpointVisible(raw: string): void {
+  const url = URL.parse(raw);
+  if (!url || !["postgres:", "postgresql:"].includes(url.protocol) || !url.hostname || /[,%]/.test(url.hostname)) {
+    throw new Error("refusing restore: RESTORE_DATABASE_URL must name one host, port and database in the url itself, without a multi-host list; put the one real host in RESTORE_DATABASE_URL");
+  }
+  const params = [...url.searchParams.keys()];
+  const bad = params.find(param => param !== "sslmode");
+  if (bad !== undefined || params.length > 1) {
+    throw new Error(`refusing restore: the target url carries a ${bad ?? "repeated sslmode"} parameter; sslmode is the only query parameter a restore accepts, so psql and pg_restore cannot be sent to a server, database or role the source check never saw; put the real host, port, database and user in RESTORE_DATABASE_URL`);
+  }
+}
+
 export async function restore(o: { serverUrl: string; db: string; dir: string; keepPrivileges?: boolean; roles?: boolean; replayFrom?: string; sourceLost?: boolean; managedPitr?: boolean; log?: (msg: string, f?: Record<string, unknown>) => void }): Promise<RestoreResult> {
   const t0 = performance.now();
   if (o.managedPitr && (!o.keepPrivileges || !o.replayFrom || o.sourceLost || o.roles)) throw new Error(MANAGED_PITR_INVOCATION);
-  if (o.managedPitr && (process.env.PGHOSTADDR || process.env.PGSERVICE)) {
-    throw new Error("clear PGHOSTADDR and PGSERVICE before running managed point-in-time recovery");
+  if (process.env.PGHOSTADDR || process.env.PGSERVICE) {
+    throw new Error(o.managedPitr
+      ? "clear PGHOSTADDR and PGSERVICE before running managed point-in-time recovery"
+      : "clear PGHOSTADDR and PGSERVICE before running a restore: they can send psql and pg_restore to a server the source check never saw");
   }
+  assertRestoreEndpointVisible(o.serverUrl);
   const serverUrl = o.managedPitr ? managedPitrUrl(o.serverUrl) : o.serverUrl;
   const replayFrom = o.managedPitr ? managedPitrUrl(o.replayFrom!) : o.replayFrom;
   // spec/databaseRestore.md, "The target must be a valid scratch database name"
