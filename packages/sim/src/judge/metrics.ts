@@ -148,7 +148,15 @@ const inWindow = (h: number, [s, e]: [number, number]) => (s <= e ? h >= s && h 
  * possessive included) only when no other persona shares it.
  */
 function nameMatcher(personas: LoggedPersona[]) {
-  const ci = new Map<string, MemberId>(), cs = new Map<string, MemberId>();
+  const ci = new Map<string, Set<MemberId>>(), cs = new Map<string, MemberId>();
+  // A form shared by several personas (a duplicated full name, or a display form that is
+  // another persona's full name) names all of them: the judge fails closed instead of
+  // attributing the mention to whichever persona was recorded last.
+  const addCi = (form: string, id: MemberId) => {
+    const ids = ci.get(form) ?? new Set<MemberId>();
+    ids.add(id);
+    ci.set(form, ids);
+  };
   const firstCount = new Map<string, number>(), displayCount = new Map<string, number>();
   const parts = (p: LoggedPersona) => { const [f, l] = p.name.trim().split(/\s+/); return { f: f ?? p.name, l }; };
   for (const p of personas) {
@@ -158,8 +166,8 @@ function nameMatcher(personas: LoggedPersona[]) {
   }
   for (const p of personas) {
     const { f, l } = parts(p);
-    ci.set(p.name.trim().toLowerCase(), p.id);
-    if (l && displayCount.get(`${f} ${l[0]}`.toLowerCase()) === 1) ci.set(`${f} ${l[0]}`.toLowerCase(), p.id);
+    addCi(p.name.trim().toLowerCase(), p.id);
+    if (l && displayCount.get(`${f} ${l[0]}`.toLowerCase()) === 1) addCi(`${f} ${l[0]}`.toLowerCase(), p.id);
     if (firstCount.get(f) === 1 && f.length >= 2) cs.set(f, p.id);
   }
   const alt = (ks: string[]) => ks.sort((a, b) => b.length - a.length).map(esc).join("|");
@@ -171,7 +179,7 @@ function nameMatcher(personas: LoggedPersona[]) {
     /** Members named in a text. */
     namesIn(text: string): Set<MemberId> {
       const out = new Set<MemberId>();
-      if (ciRe) for (const m of text.matchAll(ciRe)) { const id = ci.get(m[1]!.toLowerCase()); if (id) out.add(id); }
+      if (ciRe) for (const m of text.matchAll(ciRe)) for (const id of ci.get(m[1]!.toLowerCase()) ?? []) out.add(id);
       // A first name alone is not a person when it is part of a place or another full name:
       // "St. Mary's Park", "Marcus Garvey Park" (followed by a capitalized word that is not their initial).
       if (csRe) for (const m of text.matchAll(csRe)) {
