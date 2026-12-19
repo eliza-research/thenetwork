@@ -17,7 +17,7 @@ export type StatusLineProps = Omit<ComponentProps<"p">, "children"> & {
  * The live line under the landing controls. It stays empty until the page script has something to say.
  * @model spec/landingEntry.md
  */
-export function StatusLine({ status, agent, links, className, ...props }: StatusLineProps) {
+export function StatusLine({ status, agent, links, className, role: _role, ...props }: StatusLineProps) {
   return (
     <p role="status" className={cn("min-h-6 text-sm text-muted-foreground", className)} {...props}>
       {statusText(status, agent, links)}
