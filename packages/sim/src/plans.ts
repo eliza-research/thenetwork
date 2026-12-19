@@ -222,7 +222,10 @@ export function planPicksText(picks: readonly string[], options: readonly { key:
 export function parsePlanPicks(text: string, options: readonly { key: string }[]): string[] {
   const t = text.toLowerCase().replace(/[.,!?]/g, " ");
   if (/\b(none|neither|not this time|pass)\b/.test(t)) return [];
-  if (/\b(both|all of (them|those)|any of (them|those)|either)\b/.test(t)) return options.map(o => o.key);
+  if (/\b(all of (them|those)|any of (them|those))\b/.test(t)) return options.map(o => o.key);
+  // "Both" / "either" name a pair: with three or more options offered they pick no
+  // specific pair, so they must not book the persona into every option.
+  if (options.length === 2 && /\b(both|either)\b/.test(t)) return options.map(o => o.key);
   const firstK = /\bthe first (two|three|four|five)\b/.exec(t);
   if (firstK) return options.slice(0, COUNT.indexOf(firstK[1]!)).map(o => o.key);
   const ords = ORD.map((w, i) => (new RegExp(`\\b${w}\\b`).test(t) ? i : -1)).filter(i => i >= 0 && i < options.length);
