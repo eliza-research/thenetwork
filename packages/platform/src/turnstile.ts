@@ -11,13 +11,15 @@ export const TURNSTILE_TIMEOUT_MS = 3_000;
 const TURNSTILE_DEFAULT_VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 
 export class CloudflareTurnstile implements TurnstileVerifier {
+  private readonly secret: string;
   private readonly verifyUrl: string;
   constructor(
-    private readonly secret: string,
+    secret: string,
     private readonly fetchFn: typeof fetch = fetch,
     private readonly timeoutMs = TURNSTILE_TIMEOUT_MS,
     verifyUrl?: string,
   ) {
+    this.secret = secret.trim();
     this.verifyUrl = verifyUrl ?? resolveDevLoopbackUrl(process.env.TURNSTILE_VERIFY_URL, TURNSTILE_DEFAULT_VERIFY_URL, process.env);
   }
   async verify(token: string | undefined, ip: string, hostnames?: readonly string[], expectedAction?: string) {
@@ -68,5 +70,6 @@ export function devTurnstileBypassFromEnv(env: Env = process.env): boolean {
 export function turnstileFromEnv(env: Env = process.env): TurnstileVerifier {
   if (devTurnstileBypassFromEnv(env)) return new DevTurnstileBypass(env);
   const verifyUrl = resolveDevLoopbackUrl(env.TURNSTILE_VERIFY_URL, TURNSTILE_DEFAULT_VERIFY_URL, env);
-  return env.TURNSTILE_SECRET_KEY ? new CloudflareTurnstile(env.TURNSTILE_SECRET_KEY, fetch, TURNSTILE_TIMEOUT_MS, verifyUrl) : new DevTurnstileBypass(env);
+  const secret = env.TURNSTILE_SECRET_KEY?.trim();
+  return secret ? new CloudflareTurnstile(secret, fetch, TURNSTILE_TIMEOUT_MS, verifyUrl) : new DevTurnstileBypass(env);
 }
