@@ -23,22 +23,24 @@ export function Field({ label, description, error, controlId, className, childre
   const labelId = `${id}-label`;
   const descriptionId = `${id}-description`;
   const errorId = `${id}-error`;
-  const describedBy = [description ? descriptionId : undefined, error ? errorId : undefined].filter((part) => part !== undefined).join(" ");
-  const control = { id, "aria-labelledby": labelId, ...(describedBy ? { "aria-describedby": describedBy } : {}), ...(error ? { "aria-invalid": true } : {}) };
+  const hint = typeof description === "string" && !description.trim() ? undefined : description;
+  const refusal = typeof error === "string" && !error.trim() ? undefined : error;
+  const describedBy = [hint ? descriptionId : undefined, refusal ? errorId : undefined].filter((part) => part !== undefined).join(" ");
+  const control = { id, "aria-labelledby": labelId, ...(describedBy ? { "aria-describedby": describedBy } : {}), ...(refusal ? { "aria-invalid": true } : {}) };
   return (
     <div className={cn("flex flex-col gap-2", className)} {...props}>
       <Label id={labelId} htmlFor={id}>
         {label}
       </Label>
       <Slot {...control}>{children}</Slot>
-      {description ? (
+      {hint ? (
         <p id={descriptionId} className="text-sm text-muted-foreground">
-          {description}
+          {hint}
         </p>
       ) : null}
-      {error ? (
+      {refusal ? (
         <p id={errorId} className="text-sm text-destructive">
-          {error}
+          {refusal}
         </p>
       ) : null}
     </div>
