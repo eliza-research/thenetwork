@@ -493,4 +493,13 @@ describe("love onboarding decade-range separators", () => {
     expect(extractLoveProfile([base + "25 or early 30s" + tail]).ageRange?.value).toEqual([25, 33]);
     expect(extractLoveProfile([base + "late 20s and 35" + tail]).ageRange?.value).toEqual([26, 35]);
   });
+
+  test("keeps a separate age clause out of an and-joined partner age range", () => {
+    const excluded = extractLoveProfile(["looking for men in their 30s and 40 is too old"]);
+    expect(excluded.ageRange?.value).toEqual([30, 39]);
+
+    const own = extractLoveProfile([{ text: "I'm 25 and early 30s works for me", asked: "ageRange" }]);
+    expect(own.age?.value).toBe(25);
+    expect(own.ageRange?.value).toEqual([30, 33]);
+  });
 });
