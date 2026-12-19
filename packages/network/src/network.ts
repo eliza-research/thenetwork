@@ -7100,8 +7100,16 @@ export class ConsentNetwork implements NetworkUnderTest {
         approved: reviewApproved(o.review),
         acceptedAndTold, remainingBooked: booked.length, quorum: o.plan?.quorum ?? 0,
       })) replaced = this.offerGroupReplacement(o, booked, now);
-      if (!replaced && !minorClose && still.length === 2 && o.participants.length >= 3 && !o.pivotFromGroup) {
-        this.offerTwoPersonGroupPivot(o, still as [MemberId, MemberId], now);
+      const pivoted = !replaced && !minorClose && still.length === 2 && o.participants.length >= 3 && !o.pivotFromGroup
+        && this.offerTwoPersonGroupPivot(o, still as [MemberId, MemberId], now);
+      // spec/meetingSettlement.md, "Claim a cancellation only for a member who received booking details": an accepted seat whose
+      // booking notice still waits (quiet hours) gets no booked cancellation, so it hears the neutral release. With a two-person
+      // offer, close() sends that release if the offer closes before it asks the member.
+      if (!pivoted && !minorClose) for (const id of still) {
+        const member = this.members.get(id);
+        const held = this.deferred.some(d => d.memberId === id && d.o.hook?.t === "reveal" && d.o.hook.oppId === o.id);
+        if (member && held && !o.bookedTold?.includes(id)) this.send(member, copy.declinedQuiet, { type: "cancellation", proposalId: o.id }, "cancellation",
+          { key: `opportunity-release:${o.id}:${id}` });
       }
       return;
     }
@@ -7193,6 +7201,14 @@ export class ConsentNetwork implements NetworkUnderTest {
       } else if (minorClose && minorCloseTellsAcceptor(current, o.contacted.has(id), status === "available", m.minor, o.requester === id)) {
         this.send(m, copy.declinedQuiet, { type: "cancellation", proposalId: o.id }, "cancellation", { key: `opportunity-release:${o.id}:${id}`, ...minorSend });
       }
+    }
+    // spec/meetingSettlement.md: an offer to meet as two that closes before it asks an accepted member of the closed booking
+    // who never got the booking details sends that member the release of the closed booking.
+    const source = o.pivotFromGroup ? this.opps.get(o.pivotFromGroup) : undefined;
+    if (source?.stage === "closed" && source.closedFrom === "scheduled" && !minorClose) for (const id of o.participants) {
+      const m = this.members.get(id);
+      if (m && !o.contacted.has(id) && source.status.get(id) === "yes" && !source.bookedTold?.includes(id))
+        this.send(m, copy.declinedQuiet, { type: "cancellation", proposalId: source.id }, "cancellation", { key: `opportunity-release:${source.id}:${id}` });
     }
     if (o.requester) {
       const r = this.requests.find(x => x.oppId === o.id && x.memberId === o.requester);

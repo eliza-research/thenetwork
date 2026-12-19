@@ -528,18 +528,23 @@ async function releaseAdmission(tx: SQL, row: QueueRow, kind: TerminalNotice, ru
   const refused = { ok: false, reason: "opportunity_release_changed" } as const;
   if (!row.memberId || !row.oppId) return refused;
   const booked = kind === "booking";
-  const proof = [{ id: row.oppId, stage: "closed", closedFrom: "scheduled", bookedTold: [row.memberId] }];
-  const [release] = await tx<{ state: string; meeting_at: Date | null; status: string; told: boolean; revision: number; lane: string | null }[]>`select opp.state,opp.meeting_at,seat.status,
+  const closed = [{ id: row.oppId, stage: "closed", closedFrom: "scheduled" }];
+  const proof = [{ ...closed[0], bookedTold: [row.memberId] }];
+  const [release] = await tx<{ state: string; meeting_at: Date | null; status: string; closed: boolean; told: boolean; revision: number; lane: string | null }[]>`select opp.state,opp.meeting_at,seat.status,
     coalesce(schedule."scheduleRevision",0) as revision,schedule.lane,
+    coalesce((saved.state->'opps') @> ${closed}::jsonb,false) as closed,
     coalesce((saved.state->'opps') @> ${proof}::jsonb,false) as told from network.messages msg
     join network.opportunities opp on opp.app_id=msg.app_id and opp.id=msg.opportunity_id
     join network.participations seat on seat.app_id=msg.app_id and seat.opportunity_id=opp.id and seat.member_id=msg.member_id
-    left join network.network_state saved on ${booked} and saved.app_id=msg.app_id and saved.id=${runtimeId}
+    left join network.network_state saved on (${booked} or opp.state='CANCELLED') and saved.app_id=msg.app_id and saved.id=${runtimeId}
     left join lateral jsonb_to_recordset(saved.state->'opps') as schedule(id text,"scheduleRevision" int,lane text) on schedule.id=opp.id
     where msg.app_id=${row.app} and msg.id=${row.id} and msg.member_id=${row.memberId} and msg.opportunity_id=${row.oppId}
       and msg.direction='outbound' and msg.type='cancellation' and msg.body=${row.text} and seat.role='participant'`;
   if (!release) return refused;
-  if (!booked) return release.state === "SKIPPED" && release.status === "available" ? { ok: true } : refused;
+  // A release also reaches an accepted seat of a closed booking whose member never got the booking details, also after the start:
+  // its neutral text claims no meeting (spec/meetingSettlement.md).
+  if (!booked) return (release.state === "SKIPPED" && release.status === "available")
+    || (release.state === "CANCELLED" && release.status === "accepted" && release.closed && !release.told) ? { ok: true } : refused;
   const start = release.meeting_at?.getTime() ?? now;
   const current = bookedCancellationAllowed(release.state === "CANCELLED", release.status === "accepted", release.told, start - now);
   const receipts = current ? await cancellationBookingReceipts(tx, row.app, row.oppId, row.memberId, release.revision, release.lane) : [];
