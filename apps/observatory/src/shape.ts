@@ -52,7 +52,12 @@ function countsFeedLine(f: ObsFeedItem): string {
 }
 
 function countsFeed(items: ObsFeedItem[]): ObsFeedItem[] {
-  return items.map(f => ({ ...f, text: countsFeedLine(f) }));
+  // The counts text is anonymised, so the member and opportunity ids it was
+  // counted from must not ride along and re-link the line to those members.
+  return items.map(f => {
+    const { members: _members, opportunityId: _opportunityId, ...rest } = f;
+    return { ...rest, text: countsFeedLine(f) };
+  });
 }
 
 export function shapeState(s: ObsState, cls: ViewClass, truth: boolean): ObsState {
