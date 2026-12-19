@@ -963,14 +963,15 @@ test("turnstileScriptUrl enforces isDevLoopbackAllowed and refuses loopback when
   expect(prodHeaders["Content-Security-Policy"]).not.toContain("127.0.0.1");
 });
 
-test("legal and landing copy reflects 2026-11-22 automated review, age authority, and teen friend rules", () => {
+test("legal, landing, and SKILL.md copy reflects 2026-11-22 automated review, age authority, live launch, and teen friend rules", () => {
   for (const s of SITES) {
-    const pages = ["index.html", "privacy.html", "terms.html"].map((f) => text(read(s, f))).join("\n");
+    const pages = ["index.html", "privacy.html", "terms.html", "SKILL.md"].map((f) => text(read(s, f))).join("\n");
     expect(pages, s.domain).not.toContain("A person reviews every introduction");
     expect(pages, s.domain).not.toContain("a small team reviews");
     expect(pages, s.domain).not.toContain("A small team reviews");
     expect(pages, s.domain).not.toContain("keep the age, not the birth date");
     expect(pages, s.domain).not.toContain("Introductions have not started yet");
+    expect(pages, s.domain).not.toContain("it does not mean introductions have started");
     expect(pages, s.domain).not.toContain("software and human reviewers");
     if (s.app === "friendship") {
       expect(text(read(s, "privacy.html"))).not.toContain("Only adults 18 and older are matched or put in groups");
