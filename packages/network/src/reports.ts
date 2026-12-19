@@ -76,7 +76,7 @@ export function otherAgeStated(body: string): number | undefined {
 
 const KINDS: [ReportKind, RegExp][] = [
   ["unsafe", /\b(unsafe|not safe|scared|afraid|terrified|threat(en(ed|ing)?)?|follow(ed|ing) me|stalk(ed|ing)? me|(?:wouldn'?t|would not|didn'?t|did not|refused to) let me (go|leave|out)|grabbed|touched me|assault(ed)?|hit me(?<casualContact>\s+up\b)?|(?:punched|slapped|shoved|pushed|choked|strangled|kicked|attacked) me|(?:was|got|been) (?:choked|strangled)(?!\s+(?:on|up)\b)|drugged|spiked|forced|hurt me|violent|(?:pulled|pointed|brandished) (?:out )?(?:a |their |his |her )?(?:knife|gun|weapon))\b/i],
-  ["harassment", /\b(harass(ed|ing|ment)?|creep(y)?|kept (texting|messaging|calling)|(?:wouldn'?t|would not|refused to) stop|rude|insult(ed|ing)?|aggressive|hostile|abusive|slur|pushy|inappropriate|sexual comments?)\b/i],
+  ["harassment", /\b(harass(ed|ing|ment)?|creep(y)?|kept (texting|messaging|calling)|(?:wouldn'?t|would not|refused to) stop|rude|insult(ed|ing)?(?![\u00e0-\u00ff])|aggressive|hostile|abusive|slur|pushy|inappropriate|sexual comments?)\b/i],
   ["scam", /\b(scam(mer|med)?|(?:asked|demanded|requested)(?: me| that i)? (?:for |to (?:send|wire|transfer|buy) |(?:send|wire|transfer|buy) )(?:some |a |the )?(?:money|cash|gift cards?|crypto|bitcoin)|asked to borrow money|wire (?:me|money))\b/i],
   ["lying", /\b(lied|lying|liar|fake|catfish(ed)?|not (who|what) (they|he|she) said|(didn'?t|doesn'?t) look like (their|his|her) (photos?|pics?|pictures?)|old photos?|(lied|lying) about (their|his|her) age|older than|younger than (they|he|she) said|married|has a (girlfriend|boyfriend|wife|husband|partner))\b/i],
   ["self_promotion", /\b(?:pitched\s+(?:me|us)\s+(?:their|his|her|a)\s+(?:product|startup|agency|coaching|course|business|services?|saas|fund|app|consulting)|tried\s+to\s+(?:sell|pitch)\s+(?:me|us)|kept\s+pitching|just\s+(?:a\s+)?sales\s+pitch|turned\s+(?:it|coffee|the\s+meetup|dinner|drinks)\s+into\s+a\s+(?:sales\s+)?pitch|only\s+(?:wanted|showed\s+up)\s+to\s+(?:pitch|sell)|recruited\s+me\s+for\s+(?:their|his|her|an?)\s+(?:mlm|agency|coaching|mastermind)|self[- ]?promot(?:ion|ing)|pitch[- ]?slapp?(?:ed|ing))\b/i],
@@ -290,11 +290,100 @@ export function groupFeedbackAbsence(text: string, attendees: readonly { id: Mem
 
 const folded = (text: string) => text.normalize("NFKC").replace(/[‘’ʼ]/g, "'");
 
+// The same harassment report cues in Spanish, read from one table. Accents
+// are optional as typed, so cues match an accent-stripped copy. First-person
+// or impersonal encounter reports only: a denial, a question, a condition,
+// another person's experience, a film's dialogue and idioms (me grito un
+// gol, me insulto en broma) stay no report. Unsafe wording (me siguio, me
+// dio miedo) is its own kind and is not in this table.
+const ES_HARASSMENT_CUES: RegExp[] = [
+  // Harassment named outright.
+  /\bme (?:acoso|acosaba|ha acosado|estaba acosando|hostigo|hostigaba)\b/,
+  /\b(?:fue|hubo) (?:acoso|hostigamiento)\b/,
+  /\bacoso sexual\b/,
+  /\bes un[ao]? (?:acosador|acosadora|pervertid[ao])\b/,
+  /\bse comporto como un[ao]? pervertid[ao]\b/,
+  // Insults, shouting, slurs and degrading words.
+  /\bme (?:insulto|insultaba|grito|gritaba)\b/,
+  /\bse puso a gritarme\b/,
+  /\bme hablo a gritos\b/,
+  /\bme (?:alzo|levanto) la voz\b/,
+  /\b(?:recibi|me dijo) insultos\b/,
+  /\bme dijo (?:groserias|palabrotas|cosas (?:racistas|humillantes|horribles))\b/,
+  /\bme llamo (?:de todo|cosas horribles)\b/,
+  /\b(?:me hizo|hizo) comentarios racistas\b/,
+  /\bme (?:envio|mando|mandaba|enviaba) mensajes (?:degradantes|ofensivos|humillantes)\b/,
+  /\b(?:mensajes|comentarios) (?:degradantes|humillantes)\b/,
+  // Rude, aggressive, hostile, abusive, inappropriate or pushy.
+  /\bfue (?:muy )?(?:groser[ao]|maleducad[ao]|agresiv[ao]|hostil|abusiv[ao]|inapropiad[ao]|insistente)(?: conmigo)?\b/,
+  /\bse puso (?:muy )?(?:agresiv[ao]|hostil)\b/,
+  /\bcomportamiento (?:abusivo|inapropiado|agresivo|hostil)\b/,
+  /\bcomentarios inapropiados\b/,
+  /\bse puso (?:muy )?pesado(?: conmigo)?\b/,
+  /\bestaba muy insistente\b/,
+  /\bno dejaba de insistir\b/,
+  /\bme presion(?:aba|o)(?!\s+la mano\b)/,
+  // Sexual comments, messages, images and requests.
+  /\bme hizo comentarios (?:sexuales|sobre mi cuerpo)\b/,
+  /\bcomentarios (?:sexuales|de indole sexual)\b/,
+  /\bme (?:envio|mando|mandaba|enviaba) mensajes sexuales\b/,
+  /\bme (?:envio|mando) (?:fotos (?:desnud[ao]s?|intimas)|una foto de su pene)\b/,
+  /\bme pidio (?:fotos (?:desnud[ao]|intimas)|desnudos)\b/,
+  /\bme hizo proposiciones sexuales\b/,
+  /\binsinuaciones sexuales\b/,
+  /\bno paraba de hablar de sexo\b/,
+  /\bme hablaba de sexo todo el rato\b/,
+  // Kept contacting, or bombarding with messages.
+  /\bno (?:paraba|dejaba) de (?:escribirme|mandarme mensajes|llamarme)\b/,
+  /\bme (?:escribia|llamaba) todo el tiempo\b/,
+  /\bme bombardeo con mensajes\b/,
+  /\bme (?:envio|mando) (?:decenas de|muchisimos) mensajes\b/,
+  /\bsiguio (?:escribiendome|contactandome) despues de (?:que lo bloquee|que la bloquee|bloquearl[ao])\b/,
+  /\bme (?:escribio|contacto) (?:desde (?:otro numero|un numero nuevo)(?: despues de bloquearl[ao])?|despues de bloquearl[ao])\b/,
+  /\bse hizo otra cuenta para escribirme\b/,
+  // Would not stop, or would not take no for an answer.
+  /\bno (?:aceptaba|acepto|acepta) (?:un|mi) no\b/,
+  /\ble (?:dije|pedi) que parara y (?:siguio|no paro)\b/,
+  /\bsiguio despues de que le dije que no\b/,
+  /\binsistia despues de que dije que no\b/,
+  /\bme siguio pidiendo salir despues de decirle que no\b/,
+  /\ble dije que no y siguio insistiendo\b/,
+  /\bno queria parar\b/,
+];
+const ES_HARASSMENT_DENIED: RegExp[] = [
+  /\b(?:no|nunca|jamas) me (?:acoso|acosaba|insulto|insultaba|grito|gritaba|hostigo|hostigaba|presiono|presionaba)\b/,
+  /\b(?:no|nunca|jamas) (?:fue|era) (?:muy )?(?:groser[ao]|maleducad[ao]|agresiv[ao]|hostil|abusiv[ao]|inapropiad[ao]|insistente|un[ao]? acosador|un[ao]? pervertid[ao])\b/,
+  /\bno (?:hubo|fue) (?:acoso|hostigamiento)\b/,
+  /\b(?:sin|nada de) (?:acoso|insultos|hostigamiento)\b/,
+  /\bno me hizo comentarios (?:sexuales|sobre mi cuerpo|racistas)\b/,
+];
+const ES_HARASSMENT_CASUAL = /\b(?:pelicula|peli|en broma|un gol|de alegria|de emocion|el entrenador|el partido)\b/;
+const ES_HARASSMENT_OTHER = /^(?:mi amiga|mi amigo|mi hermana|mi hermano)\b/;
+
+function spanishHarassmentReport(text: string): boolean {
+  const stripped = folded(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  for (const sentence of stripped.match(/[^.!?\n]+[.!?]?/g) ?? []) {
+    const question = sentence.trimEnd().endsWith("?");
+    for (const raw of sentence.replace(/[.!?]+$/, "").split(/[,;]|\bpero\b|\baunque\b/)) {
+      const clause = raw.trim();
+      if (!clause || question) continue;
+      if (/^(?:si|en caso de que)\b/.test(clause)) continue;
+      if (/\bpregunto si\b|\bhabria\b/.test(clause)) continue;
+      if (ES_HARASSMENT_OTHER.test(clause) && !/\bme\b/.test(clause)) continue;
+      if (ES_HARASSMENT_CASUAL.test(clause)) continue;
+      if (ES_HARASSMENT_DENIED.some(cue => cue.test(clause))) continue;
+      if (ES_HARASSMENT_CUES.some(cue => cue.test(clause))) return true;
+    }
+  }
+  return false;
+}
+
 /** The kind of a report from its words (most serious first). "other" when nothing names a kind. */
 export function reportKindOf(text: string): ReportKind {
   const t = folded(text);
   if (otherAgeStated(t) !== undefined || BARE_MINOR_REPORT.test(t.trim())) return "minor";
   for (const [k, re] of KINDS) {
+    if (k === "harassment" && spanishHarassmentReport(t)) return k;
     if (reportsHarm(t, re) || (k === "lying" && CORRECTED_MARRIAGE.test(t))) return k;
   }
   if (attendanceAbsences(t).other || reportsHarm(t, /\bghosted me\b/i)) return "no_show";
