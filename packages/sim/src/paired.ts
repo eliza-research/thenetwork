@@ -19,7 +19,7 @@ export function paired(a: readonly number[], b: readonly number[]): Paired {
   const t = tq(T975, 1.96, n - 1);
   const sa = sdOf(a), sb = sdOf(b), ma = mean(a), mb = mean(b);
   const cov = a.reduce((s, x, i) => s + (x - ma) * (b[i]! - mb), 0) / Math.max(1, n - 1);
-  return { n, meanA: ma, meanB: mb, diff, sd, se, lo: diff - t * se, hi: diff + t * se, corr: sa > 0 && sb > 0 ? cov / (sa * sb) : NaN, mde: (t + tq(T80, 0.842, n - 1)) * se };
+  return { n, meanA: ma, meanB: mb, diff, sd, se, lo: diff - t * se, hi: diff + t * se, corr: sa > 0 && sb > 0 ? Math.max(-1, Math.min(1, cov / (sa * sb))) : NaN, mde: (t + tq(T80, 0.842, n - 1)) * se };
 }
 
 const f = (x: number, d = 3) => (Number.isFinite(x) ? Number(x.toFixed(d)).toString() : "-");
