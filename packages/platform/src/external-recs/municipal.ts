@@ -190,6 +190,7 @@ export function parseMunicipalOpenDataRows(
   queryTags?: readonly string[],
 ): RawExternalCandidate[] {
   const out: RawExternalCandidate[] = [];
+  const seenIds = new Set<string>();
   const horizonMs = nowMs + 14 * DAY;
   const shouldRank = Boolean(queryTags && queryTags.length > 0);
   const timeZone = getCity(city)?.tz ?? "America/New_York";
@@ -222,8 +223,13 @@ export function parseMunicipalOpenDataRows(
     const url = resolveMunicipalLink(row.link ?? row.url ?? row.event_url, city);
 
     const stableId = idPart || title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 48);
+    const candidateId = `muni_${city}_${stableId}`;
+    // Overlapping Socrata pages can repeat a row; a repeated id must not
+    // take a second candidate slot (or be ranked twice).
+    if (seenIds.has(candidateId)) continue;
+    seenIds.add(candidateId);
     out.push({
-      id: `muni_${city}_${stableId}`,
+      id: candidateId,
       provider: "municipal_opendata",
       kind: "ExtPublicMunicipalEvent",
       domain: "friendship",
