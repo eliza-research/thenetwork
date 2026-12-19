@@ -221,7 +221,7 @@ export class ServiceClient {
         if (!id || !reporterId || !subjectId || !Number.isFinite(at)) return [];
         const kind = REPORT_KINDS.has(r.kind as ReportKind) ? r.kind as ReportKind : "other";
         const status = ["open", "held", "banned", "dismissed"].includes(String(r.status)) ? r.status as SafetyReport["status"] : "open";
-        return [{ id, kind, reporterId, subjectId, at, status, ...(str(r.opportunityId) ? { opportunityId: str(r.opportunityId) } : {}), ...(Number.isFinite(Number(r.priorReports)) ? { priorReports: Number(r.priorReports) } : {}) }];
+        return [{ id, kind, reporterId, subjectId, at, status, ...(str(r.opportunityId) ? { opportunityId: str(r.opportunityId) } : {}), ...(Number.isSafeInteger(r.priorReports) && (r.priorReports as number) >= 0 ? { priorReports: r.priorReports as number } : {}) }];
       });
     } catch (e) { return { error: (e as Error).message }; }
   }
