@@ -8441,6 +8441,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       now, city, tz, evidence, venues: cityPlanVenues, exclude, carry: this.planCarry, lastPlannedAt: this.lastPlannedAt,
       hints: new Map([...this.members.values()].filter(m => m.hints?.length && m.stated && m.stated.until > now).map(m => [m.id, m.hints!] as [MemberId, string[]])),
       busyAt: (id, slot) => this.bookedNear(id, slot.start),
+      venueRejectedBy: (venueId, id) => this.venues.rejectedBy(id).includes(venueId),
       travelMinutes: (id, destination) => {
         const memberArea = this.members.get(id)?.area;
         const home = memberArea ? findCityNeighborhood(memberArea, city)?.neighborhood : undefined;
