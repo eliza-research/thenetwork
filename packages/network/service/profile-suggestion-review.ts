@@ -7,6 +7,9 @@ const REVIEW_VERBS = { accept: "AcceptVerb", reject: "RejectVerb", edit: "EditVe
 
 function batchReview(batch: SuggestionReviewBatch, owner: SuggestionOwner, now: number): ReviewRequest | null {
   if (!Number.isSafeInteger(now) || !Number.isSafeInteger(batch.expiresAt) || !Number.isSafeInteger(batch.revision)) return null;
+  const windowOk = [batch.windowStart, batch.windowEnd].every(t => Number.isSafeInteger(t) && Math.abs(t) <= 8_640_000_000_000_000)
+    && batch.windowStart <= batch.windowEnd;
+  if (!windowOk) return null;
   const metadata = stepReview(initial, {
     type: "checkBatch",
     pending: batch.status === "pending",
