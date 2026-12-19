@@ -4,6 +4,7 @@ import { TwinExternalLeakError } from "@vibestack/thenetwork";
 import { pgAvailable } from "../../db/test/pg.ts";
 import { parseEmulateDevCliArgs } from "./emulate-dev.ts";
 import {
+  assertDistinctEmulatePorts,
   assertLocalDevPostgresUrl,
   bootEmulateStack,
   EMULATE_DEFAULT_PORTS,
@@ -112,6 +113,43 @@ describe("emulate:dev loopback Postgres guard & unified port defaults", () => {
     expect(custom.timeScale).toBe(120);
     expect(custom.seed).toBe(9);
     expect(custom.mockPort).toBe(5999);
+  });
+  test("refuses equal nonzero emulate ports across mock, api, staff, observatory, and sites", () => {
+    expect(() =>
+      assertDistinctEmulatePorts([
+        ["mock", 4999],
+        ["api", 8790],
+        ["staff", 4848],
+        ["observatory", 4747],
+        ["site ntwrk.party", 5101],
+      ]),
+    ).not.toThrow();
+    expect(() =>
+      assertDistinctEmulatePorts([
+        ["mock", 0],
+        ["api", 0],
+        ["staff", 0],
+        ["observatory", 0],
+      ]),
+    ).not.toThrow();
+    expect(() =>
+      assertDistinctEmulatePorts([
+        ["mock", 8790],
+        ["api", 8790],
+      ]),
+    ).toThrow(/mock port must differ from api port \(8790\)/);
+    expect(() =>
+      assertDistinctEmulatePorts([
+        ["staff", 4747],
+        ["observatory", 4747],
+      ]),
+    ).toThrow(/staff port must differ from observatory port \(4747\)/);
+    expect(() =>
+      assertDistinctEmulatePorts([
+        ["api", 5101],
+        ["site ntwrk.party", 5101],
+      ]),
+    ).toThrow(/api port must differ from site ntwrk\.party port \(5101\)/);
   });
 });
 
