@@ -190,4 +190,30 @@ describe("Portuguese friendship-plan time-choice answers", () => {
       expect(keysOf(reply.picks), body).toEqual(want);
     }
   });
+
+  it("keeps explicit am/pm, 24-hour, half-hour, midnight and ordinal readings", () => {
+    const slot = (key: string, hour: number, label: string, minute = 0) => {
+      const start = Date.UTC(2026, 9, 10, hour, minute);
+      return { key, label, start, end: start + 1800000 };
+    };
+    const morning = slot("a", 7, "Saturday 7am");
+    const evening = slot("b", 19, "Saturday 7pm");
+    const halfPast = slot("c", 19, "Saturday 7:30pm", 30);
+    const pick = (s: { start: number; end: number }) => ({ answer: "yes", picks: [{ start: s.start, end: s.end }] });
+    for (const body of ["SÁBADO ÀS 07:00 FUNCIONA", "sabado as 07h funciona", "Saturday at 7:00 am works",
+      "sábado às 7 da manhã funciona", "sábado às sete da manhã funciona"]) {
+      expect(parseFriendshipPlanTimeReply(body, [morning, evening], ctx), body).toEqual(pick(morning));
+    }
+    expect(parseFriendshipPlanTimeReply("sábado às sete e meia funciona", [evening, halfPast], ctx)).toEqual(pick(halfPast));
+    expect(parseFriendshipPlanTimeReply("sábado às 7 e meia da noite funciona", [evening, halfPast], ctx)).toEqual(pick(halfPast));
+    const midnight = slot("a", 0, "Saturday 12am");
+    const noon = slot("b", 12, "Saturday 12pm");
+    for (const body of ["sábado às doze da noite funciona", "sábado às 12 da noite funciona"]) {
+      expect(parseFriendshipPlanTimeReply(body, [midnight, noon], ctx), body).toEqual(pick(midnight));
+    }
+    expect(parseFriendshipPlanTimeReply("sábado às doze da tarde funciona", [midnight, noon], ctx)).toEqual(pick(noon));
+    // A standalone ordinal picks the second Saturday slot; segunda-feira stays Monday.
+    expect(parseFriendshipPlanTimeReply("a segunda", [morning, evening], ctx)).toEqual(pick(evening));
+    expect(parseFriendshipPlanTimeReply("segunda-feira funciona", [morning, evening], ctx).answer).not.toBe("yes");
+  });
 });
