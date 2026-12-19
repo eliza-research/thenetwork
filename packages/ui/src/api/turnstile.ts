@@ -18,7 +18,8 @@ export interface TurnstileCallbacks {
 const loadingBySrc = new Map<string, Promise<TurnstileApi | null>>();
 
 function isLoopbackHostname(hostname: string): boolean {
-  return hostname === "127.0.0.1" || hostname === "localhost" || hostname === "::1" || hostname === "[::1]";
+  const host = hostname.toLowerCase().replace(/\.$/, "");
+  return host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]";
 }
 
 export function turnstileScriptSrc(doc: Document = document): string {
