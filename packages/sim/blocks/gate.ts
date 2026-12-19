@@ -32,7 +32,9 @@ function matchers(actual: unknown, negate: boolean) {
     toBeLessThanOrEqual: (e: number) => check(num() <= e, "to be <=", e),
     toBeCloseTo: (e: number, digits = 2) => check(Math.abs(num() - e) < 10 ** -digits / 2, "to be close to", e),
     toContain: (e: unknown) => check((actual as { includes(x: unknown): boolean }).includes(e), "to contain", e),
-    toMatch: (e: RegExp | string) => check(typeof e === "string" ? String(actual).includes(e) : e.test(String(actual)), "to match", String(e)),
+    // A fresh copy each time: a /g or /y regex carries lastIndex between tests, so reusing one
+    // pattern across gates would alternate pass and fail on the same text.
+    toMatch: (e: RegExp | string) => check(typeof e === "string" ? String(actual).includes(e) : new RegExp(e.source, e.flags).test(String(actual)), "to match", String(e)),
     toBeNull: () => check(actual === null, "to be null"),
     toBeUndefined: () => check(actual === undefined, "to be undefined"),
     toBeTruthy: () => check(!!actual, "to be truthy"),
