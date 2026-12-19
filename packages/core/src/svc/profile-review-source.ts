@@ -61,7 +61,7 @@ export function parseProfileReviewSourceProof(value: unknown, request: ProfileRe
     || !/^[a-f0-9]{64}$/.test(requestSha256) || v.requestSha256 !== requestSha256
     || v.requestNonce !== request.review.requestNonce || v.personId !== request.personId || v.app !== request.review.app
     || typeof v.userId !== "string" || !uuid.test(v.userId) || typeof v.organizationId !== "string" || !uuid.test(v.organizationId)
-    || typeof v.chatId !== "string" || !/^personal:[0-9a-f-]{36}$/i.test(v.chatId)
+    || typeof v.chatId !== "string" || !v.chatId.startsWith("personal:") || !uuid.test(v.chatId.slice(9))
     || !Number.isSafeInteger(v.pendingExpiresAt) || (v.pendingExpiresAt as number) < (v.expiresAt as number)
     || !Number.isSafeInteger(now) || !Number.isSafeInteger(v.issuedAt) || !Number.isSafeInteger(v.expiresAt)
     || (v.issuedAt as number) > now || (v.expiresAt as number) <= now
