@@ -15,9 +15,9 @@ export interface TurnWatchMetrics { conditions: TurnWatchCount[] }
 interface Group { compliance: boolean; receipt: string | null; band: number; n: number }
 
 const RECEIPTS: Record<string, TurnWatchReceipt> = { unknown: "ReceiptUnknown", rejected: "ReceiptRejected", accepted: "ReceiptAccepted" };
-function receiptOf(outcome: string | null): TurnWatchReceipt {
+export function receiptOf(outcome: string | null): TurnWatchReceipt {
   if (outcome === null) return "NoReceipt";
-  const receipt = RECEIPTS[outcome];
+  const receipt = Object.hasOwn(RECEIPTS, outcome) ? RECEIPTS[outcome] : undefined;
   if (!receipt) throw new Error(`turn watch: unexpected receipt outcome ${JSON.stringify(outcome)}`);
   return receipt;
 }
