@@ -119,10 +119,12 @@ const NYC_ZONE_BOROUGH: Record<string, Borough> = {
  * penalty; Staten Island to anywhere else adds the ferry (+25).
  */
 export function transitMinutes(a: Neighborhood, b: Neighborhood): number {
-  if (a.id === b.id) return Math.round(Math.min(12, a.access));
+  const access = (n: Neighborhood) => (Number.isFinite(n.access) ? Math.max(0, n.access) : Number.POSITIVE_INFINITY);
+  if (a.id === b.id) return Math.round(Math.min(12, access(a)));
   const d = km(a, b);
+  if (!Number.isFinite(d) || d < 0) return Number.POSITIVE_INFINITY;
   if (d < 1) return Math.round(d * 13);
-  let m = a.access + b.access + 4 + 2.2 * d;
+  let m = access(a) + access(b) + 4 + 2.2 * d;
   if (a.borough !== b.borough) {
     const pair = [a.borough, b.borough].sort().join("|");
     if (a.borough === "Staten Island" || b.borough === "Staten Island") m += 25;
