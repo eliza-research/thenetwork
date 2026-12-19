@@ -601,20 +601,14 @@ export class LumaEventsProvider implements ExternalRecProvider {
   }
 }
 
-/**
- * Rec id part for a public Eventbrite listing URL tail. Short slugs keep
- * their historical id verbatim. A slug longer than the 48-char cap must not
- * be truncated from the front: recurring listings share the title slug and
- * differ only in the trailing numeric Eventbrite id, so front-truncation
- * collapsed distinct dates onto one rec id (feedback/quarantine for one
- * date then hid the others). Keep the numeric tail when present, otherwise
- * suffix a short hash of the full slug.
- */
 function eventbriteRecIdPart(idTail: string): string {
   const slug = idTail.replace(/[^a-zA-Z0-9_-]/g, "");
   if (slug.length <= 48) return slug;
   const numericTail = /(\d{6,})$/.exec(slug)?.[1];
-  if (numericTail) return numericTail.length >= 48 ? numericTail.slice(-48) : `${slug.slice(0, 47 - numericTail.length)}-${numericTail}`;
+  if (numericTail) {
+    if (numericTail.length >= 48) return numericTail.slice(-48);
+    return `${slug.slice(0, 47 - numericTail.length)}-${numericTail}`;
+  }
   let hash = 0x811c9dc5;
   for (let i = 0; i < slug.length; i++) {
     hash ^= slug.charCodeAt(i);

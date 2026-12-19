@@ -578,7 +578,6 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
     expect(new Set(parsed.map(c => c.id)).size).toBe(3);
     expect(parsed[0]!.id.endsWith("-111111111111")).toBe(true);
     expect(parsed[1]!.id.endsWith("-222222222222")).toBe(true);
-    // Short slugs keep their historical id verbatim.
     expect(parsed[2]!.id).toBe("eb_nyc_future-pottery-2");
   });
 
