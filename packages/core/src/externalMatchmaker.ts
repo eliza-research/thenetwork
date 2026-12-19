@@ -745,8 +745,16 @@ export class ExternalProspectCache {
       if (!t.permanent && opts.nowMs !== undefined && t.suppressUntilMs !== undefined && opts.nowMs >= t.suppressUntilMs) {
         continue;
       }
-      cache.tombstones.set(t.dedupeHash, { ...t });
-      if (t.phoneHash) cache.phoneTombstones.set(t.phoneHash, { ...t });
+      const existing = cache.tombstones.get(t.dedupeHash)
+        ?? (t.phoneHash ? cache.phoneTombstones.get(t.phoneHash) : undefined);
+      const merged: ExternalProspectSuppressionTombstone = existing?.permanent && !t.permanent
+        ? {
+          ...existing,
+          ...(t.phoneHash && !existing.phoneHash ? { phoneHash: t.phoneHash } : {}),
+        }
+        : { ...t };
+      cache.tombstones.set(t.dedupeHash, merged);
+      if (merged.phoneHash) cache.phoneTombstones.set(merged.phoneHash, merged);
     }
     for (const [k, v] of Object.entries(snapshot.personaLocks)) {
       cache.personaLocks.set(k, { ...v });
@@ -1013,9 +1021,23 @@ export class ExternalProspectCache {
     nowMs: number,
     permanent: boolean
   ): ExternalProspectSuppressionTombstone {
+    const existing = this.tombstones.get(dedupeHash)
+      ?? (phoneHash ? this.phoneTombstones.get(phoneHash) : undefined);
+    // Never downgrade an existing permanent opt-out/suppression tombstone to an expiring cooldown.
+    if (existing?.permanent && !permanent) {
+      const preserved: ExternalProspectSuppressionTombstone = {
+        ...existing,
+        ...(phoneHash && !existing.phoneHash ? { phoneHash } : {}),
+      };
+      this.tombstones.set(dedupeHash, preserved);
+      if (preserved.phoneHash) this.phoneTombstones.set(preserved.phoneHash, preserved);
+      this.enforceBounds();
+      return preserved;
+    }
+    const effectivePhoneHash = phoneHash ?? existing?.phoneHash;
     const tombstone: ExternalProspectSuppressionTombstone = {
       dedupeHash,
-      phoneHash,
+      phoneHash: effectivePhoneHash,
       city,
       reason,
       suppressedAtMs: nowMs,
@@ -1023,7 +1045,7 @@ export class ExternalProspectCache {
       permanent,
     };
     this.tombstones.set(dedupeHash, tombstone);
-    if (phoneHash) this.phoneTombstones.set(phoneHash, tombstone);
+    if (effectivePhoneHash) this.phoneTombstones.set(effectivePhoneHash, tombstone);
     this.enforceBounds();
     return tombstone;
   }

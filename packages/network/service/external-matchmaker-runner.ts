@@ -42,6 +42,7 @@ import {
   type MemberId,
 } from "@thenetwork/core";
 import { isProduction, platformEnv } from "@thenetwork/platform/env";
+import { isBridgeDigestSuppressed } from "./gtm-bridge.ts";
 import type { PgMeetupStore, SuppressionReason } from "./meetup-store.ts";
 
 export type { ExternalRecruitingChannel };
@@ -1305,7 +1306,8 @@ export class ExternalMatchmakerRunner {
     const now = this.clock.now();
     const dedupeHash = await this.computeDedupeHash(input.channel, input.externalHandle);
     const phoneHash = input.phoneE164 ? await this.computePhoneHash(input.phoneE164) : undefined;
-    return this.isHashSuppressed(dedupeHash, phoneHash, now, input.phoneE164);
+    const emailCandidate = input.externalHandle.includes("@") ? input.externalHandle : undefined;
+    return this.isHashSuppressed(dedupeHash, phoneHash, now, input.phoneE164, emailCandidate);
   }
 
   private async isHashSuppressed(
@@ -1313,6 +1315,7 @@ export class ExternalMatchmakerRunner {
     phoneHash: string | undefined,
     now: number,
     phoneE164?: string,
+    email?: string,
   ): Promise<boolean> {
     if (this.prospectCache.isSuppressed(dedupeHash, phoneHash, now)) return true;
     if (this.meetup) {
@@ -1321,7 +1324,9 @@ export class ExternalMatchmakerRunner {
       if (phoneE164) {
         const platformHash = await this.platformPhoneHash(phoneE164.replace(/\s+/g, ""));
         if (await this.meetup.isPhoneHashSuppressed(platformHash)) return true;
+        if (await isBridgeDigestSuppressed(this.meetup.sql, this.env, "phone", phoneE164, now)) return true;
       }
+      if (email && await isBridgeDigestSuppressed(this.meetup.sql, this.env, "email", email, now)) return true;
       const rows = await this.meetup.sql<{ dedupe_hash: string }[]>`
         select dedupe_hash from platform.external_prospect_suppressions
         where dedupe_hash = ${dedupeHash}
