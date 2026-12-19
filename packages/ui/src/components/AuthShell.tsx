@@ -28,7 +28,7 @@ export function AuthShell({ app, title, chrome = { brandMark: true, legalLinks: 
     <div data-brand={brandIdFor[app]} className={cn("min-h-dvh bg-background font-sans text-foreground", className)} {...props}>
       <div className="mx-auto flex w-full max-w-md flex-col gap-12 px-4 py-10">
         {chrome.brandMark ? (
-          <Wordmark brand={brand} href={homeHref ?? `${siteOrigin}/`} className="self-start">
+          <Wordmark brand={brand} href={homeHref?.trim() ? homeHref : `${siteOrigin}/`} className="self-start">
             {brand.domain}
           </Wordmark>
         ) : null}
