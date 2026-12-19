@@ -41,6 +41,7 @@ const buttonText: Record<PhoneButton, string> = {
  */
 export function PhoneStep({ formWaiting = false, numberForm = false, cloudButton = false, loading = false, phone, onPhoneChange, error, check, onSubmitPhone, onContinueWithPhone, ...props }: PhoneStepProps) {
   const errorId = useId();
+  const shownError = error?.trim() ? error : undefined;
   const parts = phoneStepParts(formWaiting, numberForm, cloudButton, loading);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -52,11 +53,11 @@ export function PhoneStep({ formWaiting = false, numberForm = false, cloudButton
       <form noValidate onSubmit={submit} aria-busy={parts.busy || undefined} className="flex flex-col gap-4">
         {parts.numberField ? (
           <Field label="Mobile number">
-            <PhoneInput name="phone" placeholder="(212) 555-0123" required data-focus disabled={formWaiting} readOnly={loading} aria-describedby={error ? errorId : undefined} value={phone} onChange={(event) => onPhoneChange(event.target.value)} />
+            <PhoneInput name="phone" placeholder="(212) 555-0123" required data-focus disabled={formWaiting} readOnly={loading} aria-describedby={shownError ? errorId : undefined} value={phone} onChange={(event) => onPhoneChange(event.target.value)} />
           </Field>
         ) : null}
         {parts.check ? check : null}
-        <FieldError id={errorId}>{error}</FieldError>
+        <FieldError id={errorId}>{shownError}</FieldError>
         <Button type="submit" loading={parts.busy} disabled={formWaiting} className="self-start">
           {buttonText[parts.button]}
         </Button>
