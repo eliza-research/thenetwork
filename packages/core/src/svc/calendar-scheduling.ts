@@ -15,7 +15,7 @@ export interface CalendarPreloadRequest extends CalendarSchedulingOwner { purpos
 export type CalendarSchedulingObservation = NonNullable<ReturnType<CalendarFreeBusyAuthority>>;
 
 const uuid = (value: unknown): value is string => typeof value === "string"
-  && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
+  && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 const timestamp = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 const object = (value: unknown, keys: readonly string[]): Record<string, unknown> | undefined => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return;
@@ -28,8 +28,8 @@ export function calendarOwnerRequest(value: unknown): CalendarOwnerRequest | und
   if (!input || !isAppId(input.app) || typeof input.e164 !== "string" || !/^\+[1-9]\d{6,14}$/.test(input.e164)
     || !uuid(input.organizationId) || !uuid(input.userId) || !uuid(input.connectionId) || !uuid(input.nonce)
     || input.purpose !== calendarSchedulingPurpose) return;
-  return { app: input.app, e164: input.e164, organizationId: input.organizationId, userId: input.userId,
-    connectionId: input.connectionId, purpose: input.purpose, nonce: input.nonce };
+  return { app: input.app, e164: input.e164, organizationId: input.organizationId.toLowerCase(), userId: input.userId.toLowerCase(),
+    connectionId: input.connectionId.toLowerCase(), purpose: input.purpose, nonce: input.nonce.toLowerCase() };
 }
 
 export function calendarReplyObservation(value: unknown, request: CalendarPreloadRequest, requestSha256: string, now: number): CalendarSchedulingObservation | undefined {
