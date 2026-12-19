@@ -8,7 +8,6 @@ describe("parseReply common hedges", () => {
     "quien sabe",
     "a ver",
     "voy a ver",
-    "seguramente",
     "who knows",
     "undecided",
     "on the fence",
@@ -32,6 +31,15 @@ describe("parseReply common hedges", () => {
     expect(parseReply("no lo se, creo que si").answer).toBe("unsure");
     expect(parseReply("who knows, yes").answer).toBe("unsure");
     expect(parseReply("i need to check, friday works").answer).toBe("unsure");
+  });
+
+  test("literal see uses and definite replies are not hedges", () => {
+    expect(parseReply("yes, let's see the movie").answer).toBe("yes");
+    expect(parseReply("sí, vamos a ver la película").answer).toBe("yes");
+    expect(parseReply("no need to check, friday works").answer).toBe("yes");
+    expect(parseReply("seguramente sí").answer).toBe("yes");
+    expect(parseReply("let's see if friday works").answer).toBe("unsure");
+    expect(parseReply("a ver si puedo").answer).toBe("unsure");
   });
 
   test("hedges that already read as hedges stay hedges", () => {
