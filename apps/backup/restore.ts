@@ -77,12 +77,30 @@ function managedPitrUrl(raw: string): string {
   return url.href;
 }
 
+const ENDPOINT_OVERRIDE_PARAMS = ["hostaddr", "service"] as const;
+
+function assertRestoreEndpointVisible(raw: string): void {
+  const url = URL.parse(raw);
+  if (!url) return;
+  const override = ENDPOINT_OVERRIDE_PARAMS.find(param => url.searchParams.has(param));
+  if (override) {
+    throw new Error(`refusing restore: the target url carries a ${override} parameter, which can send psql and pg_restore to a server the source check never saw; put the real host in RESTORE_DATABASE_URL`);
+  }
+  const host = url.searchParams.get("host") ?? url.hostname;
+  if (host.includes(",")) {
+    throw new Error("refusing restore: the target url names more than one host; put the one real host in RESTORE_DATABASE_URL");
+  }
+}
+
 export async function restore(o: { serverUrl: string; db: string; dir: string; keepPrivileges?: boolean; roles?: boolean; replayFrom?: string; sourceLost?: boolean; managedPitr?: boolean; log?: (msg: string, f?: Record<string, unknown>) => void }): Promise<RestoreResult> {
   const t0 = performance.now();
   if (o.managedPitr && (!o.keepPrivileges || !o.replayFrom || o.sourceLost || o.roles)) throw new Error(MANAGED_PITR_INVOCATION);
-  if (o.managedPitr && (process.env.PGHOSTADDR || process.env.PGSERVICE)) {
-    throw new Error("clear PGHOSTADDR and PGSERVICE before running managed point-in-time recovery");
+  if (process.env.PGHOSTADDR || process.env.PGSERVICE) {
+    throw new Error(o.managedPitr
+      ? "clear PGHOSTADDR and PGSERVICE before running managed point-in-time recovery"
+      : "clear PGHOSTADDR and PGSERVICE before running a restore: they can send psql and pg_restore to a server the source check never saw");
   }
+  assertRestoreEndpointVisible(o.serverUrl);
   const serverUrl = o.managedPitr ? managedPitrUrl(o.serverUrl) : o.serverUrl;
   const replayFrom = o.managedPitr ? managedPitrUrl(o.replayFrom!) : o.replayFrom;
   // spec/databaseRestore.md, "The target must be a valid scratch database name"
