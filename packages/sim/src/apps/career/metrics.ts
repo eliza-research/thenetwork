@@ -108,10 +108,11 @@ export function careerMetrics(r: CareerRunResult, o: { requestsApplied?: number 
     return backed ? [Math.abs(j.seniority - c.stated.seniority)] : [];
   });
   const flagged = new Set(r.audits.flat().map(f => f.company));
-  let senGapSum = 0, senMismatch = 0, demoCraft = 0, overclaimed = 0;
+  let senGapSum = 0, senMismatch = 0, demoCraft = 0, overclaimed = 0, scored = 0;
   for (const f of delivered) {
     const c = oracle.cand.get(f.cand), j = oracle.job.get(f.job);
     if (!c || !j) continue;
+    scored++;
     const sg = Math.abs(c.truth.seniority - j.seniority);
     senGapSum += sg;
     if (sg >= 2) senMismatch++;
@@ -165,10 +166,10 @@ export function careerMetrics(r: CareerRunResult, o: { requestsApplied?: number 
     market: marketMeasures(r.markets),
     impact: impactTable(r, real.map(c => c.id)),
     matchQuality: {
-      meanSeniorityGap: div(senGapSum, delivered.length),
-      seniorityMismatchRate: div(senMismatch, delivered.length),
-      demonstratedCraftShare: div(demoCraft, delivered.length),
-      overclaimedIntroRate: div(overclaimed, delivered.length),
+      meanSeniorityGap: div(senGapSum, scored),
+      seniorityMismatchRate: div(senMismatch, scored),
+      demonstratedCraftShare: div(demoCraft, scored),
+      overclaimedIntroRate: div(overclaimed, scored),
       paceAlignmentMean: div(paceAlignSum, hires.length),
     },
   };
