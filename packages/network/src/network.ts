@@ -7133,7 +7133,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     this.counters.bookedCancelled++;
     // The member called it off (they told us, or opted out): plan_cancelled. Free with notice (NC flake rules).
     if (o.bookedAt?.[m.id] !== undefined && (ack || m.optedOut)) this.emit({ type: "plan_cancelled", member: m.id, planId: o.id }, `${o.id}:${m.id}`);
-    if (!minorClose && (ack || m.optedOut) && o.meetingAt !== undefined && o.meetingAt > now && acceptedAndTold) {
+    if (!minorClose && (ack || m.optedOut || m.account === "paused") && o.meetingAt !== undefined && o.meetingAt > now && acceptedAndTold) {
       const leadMs = o.meetingAt - now;
       if (leadMs < 4 * HOUR) {
         this.projectReliability(m, "late_cancel_4h");
