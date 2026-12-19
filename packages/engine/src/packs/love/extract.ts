@@ -541,6 +541,12 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     for (const m of all(NUM_DECADE_RX, s.text)) {
       if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length)) continue;
       if (negated(s.text, m.index, 2) || RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) continue;
+      // "and" joins clauses too: "30s and 40 is too old" / "I'm 25 and early 30s works"
+      // name separate clauses, not a range; standalone "late 20s and 35" still reads.
+      if (/\band\b/.test(m[0])) {
+        const beforeNum = s.text.slice(Math.max(0, m.index - 24), m.index);
+        if (/(?:i'?m|im|i am|he'?s|she'?s|they'?re|we'?re|you'?re|is|are|am)\s*$/.test(beforeNum) || /\b(?:my|i'?m in|im in|in my)\s*$/.test(beforeNum) || /^\s+(?:is|are|was|were|works?|seems?|feels?|sounds?)\b/.test(s.text.slice(m.index + m[0].length))) continue;
+      }
       const v = m[1] ? [Number(m[1]), decadeBounds(m[2], decadeOf(m[3]!))[1]] : [decadeBounds(m[4], decadeOf(m[5]!))[0], Number(m[6])];
       if (v[1]! < v[0]! || v[1]! < 18 || v[1]! > 99) continue;
       range = cand([Math.max(18, v[0]!), v[1]!] as [number, number], s, m, 0.85);
