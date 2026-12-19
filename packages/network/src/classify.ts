@@ -1723,6 +1723,17 @@ const PT_CONSENT_TABLE: [RegExp, string][] = [
   [/\bnao rola(?: pra mim)?\b/g, "doesn't work"],
   [/\bimpossivel pra mim\b|\bnao tem como\b/g, "not possible"],
   [/\bacho que nao\b/g, "don't think so"],
+  // Negated affirmations, read before the affirm rows below so the bare cue
+  // inside them ("confirmo", "estou dentro", "adoraria") is never read as a
+  // yes with an unmatched "nao" left in front of it.
+  [/\bnao (?:confirmo|confirmado|(?:esta|e|foi) confirmado)\b/g, "count me out"],
+  [/\bnao (?:estou|to) dentro\b/g, "count me out"],
+  [/\bnao adoraria(?: ir)?\b/g, "i'll pass"],
+  [/\bnao (?:pode contar comigo|conta comigo)\b/g, "count me out"],
+  [/\ba gente nao topa\b/g, "count me out"],
+  [/\bnao certamente\b|\bcertamente nao\b/g, "certainly not"],
+  [/\bnao vamos nessa\b/g, "count me out"],
+  [/\bnao pode marcar\b/g, "doesn't work for me"],
   // Affirm: of course, count me in, I'm in, would love, let's go, deal.
   [/\bclaro que sim\b/g, "yes"],
   [/\bcom certeza(?: sim)?\b/g, "of course"],

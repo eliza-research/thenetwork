@@ -117,6 +117,21 @@ test("Portuguese refusals read as no", () => {
     "jamais",
     "acho que não",
     "não quero ir",
+    "não confirmo",
+    "eu não confirmo",
+    "não confirmado",
+    "não está confirmado",
+    "não estou dentro",
+    "não tô dentro",
+    "não adoraria",
+    "não adoraria ir",
+    "não pode contar comigo",
+    "não conta comigo",
+    "a gente não topa",
+    "não certamente",
+    "certamente não",
+    "não vamos nessa",
+    "não pode marcar",
   ]) {
     expect(consentOf(reply).answer, reply).toBe("no");
   }
