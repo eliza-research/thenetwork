@@ -328,9 +328,9 @@ const PT_SCAM_CUES: RegExp[] = [
   /\binventou (?:uma emergencia|uma historia) para (?:me pedir dinheiro|tirar dinheiro de mim)\b/,
   /\bme pediu para pagar (?:a passagem|o voo|a hospedagem)(?: dele| dela)?\b/,
   // Gift cards, crypto and investment schemes.
-  /\bme pediu para comprar (?:um |uns )?cart(?:ao|oes) presente\b/,
-  /\bme pediu que eu comprasse cartoes presente\b/,
-  /\bme pediu (?:os )?codigos dos cartoes presente\b/,
+  /\bme pediu para comprar (?:um |uns )?cart(?:ao|oes)[- ]presente\b/,
+  /\bme pediu que eu comprasse cartoes[- ]presente\b/,
+  /\bme pediu (?:os )?codigos dos cartoes[- ]presente\b/,
   /\bme pediu um vale[- ]presente\b/,
   /\bme pediu (?:cripto|bitcoin|ethereum)\b/,
   /\bme convidou para investir\b/,
