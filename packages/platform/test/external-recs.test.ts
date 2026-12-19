@@ -2359,6 +2359,27 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(capturedBody.variables?.lon).toBeCloseTo(-122.4194, 2);
   });
 
+  test("an external event dated on a day that does not exist is not rolled into the next month", () => {
+    const html = `<html><head><script type="application/ld+json">${JSON.stringify({
+      "@context": "https://schema.org",
+      "@type": "ItemList",
+      itemListElement: [
+        { "@type": "ListItem", position: 1, item: { "@type": "Event", name: "February Thirtieth Mixer", url: "https://www.eventbrite.com/e/feb-30-111", startDate: "2027-02-30T19:00:00Z", location: { "@type": "Place", name: "Nowhere" } } },
+        { "@type": "ListItem", position: 2, item: { "@type": "Event", name: "February Thirtieth Walk", url: "https://www.eventbrite.com/e/feb-30-222", startDate: "2027-02-30", location: { "@type": "Place", name: "Nowhere" } } },
+        { "@type": "ListItem", position: 3, item: { "@type": "Event", name: "Leap Day Pottery", url: "https://www.eventbrite.com/e/leap-day-333", startDate: "2028-02-29T19:00:00Z", location: { "@type": "Place", name: "Clay Studio" } } },
+      ],
+    })}</script></head></html>`;
+    const parsed = parseEventbriteCityJsonLd(
+      html,
+      "nyc",
+      { city: "nyc", domain: "friendship", kind: "ExtPublicEvent", audienceCeiling: "AudienceAdult18", publicTags: [], limit: 5 },
+      3_600_000,
+      START_MS,
+    );
+    expect(parsed.map(c => c.url)).toEqual(["https://www.eventbrite.com/e/leap-day-333"]);
+    expect(parsed[0]!.startsAt).toBe(Date.parse("2028-02-29T19:00:00Z"));
+  });
+
   test("ATS 8MB cap, Greenhouse ?content=true HTML-entity decoding, Lever allLocations/workplaceType, Ashby isRemote/secondaryLocations & EquityPercentage guard", async () => {
     const provider = new PublicAtsJobsProvider([
       { system: "greenhouse", slug: "stripe", companyName: "Stripe" },

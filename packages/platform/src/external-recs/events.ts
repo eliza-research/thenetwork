@@ -89,15 +89,33 @@ function isDateOnlyString(raw: unknown): raw is string {
   return typeof raw === "string" && DATE_ONLY_RE.test(raw.trim());
 }
 
+// Date.parse rolls an impossible calendar day into the next month
+// (2027-02-30 becomes 2027-03-02), so a provider listing dated on a day
+// that does not exist would be recommended on the wrong day instead of
+// being refused. Check the written year/month/day round-trips first.
+function hasImpossibleIsoDate(trimmed: string): boolean {
+  const match = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?=$|[T ])/.exec(trimmed);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  return date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day;
+}
+
 function parseIsoMs(raw: unknown): number | undefined {
   if (typeof raw !== "string" || !raw.trim()) return undefined;
-  const ms = Date.parse(raw.trim());
+  const trimmed = raw.trim();
+  if (hasImpossibleIsoDate(trimmed)) return undefined;
+  const ms = Date.parse(trimmed);
   return Number.isFinite(ms) ? ms : undefined;
 }
 
 function parseEventDateTime(raw: unknown, nowMs: number | undefined): { startsAt: number | undefined; isPast: boolean } {
   if (typeof raw !== "string" || !raw.trim()) return { startsAt: undefined, isPast: false };
   const trimmed = raw.trim();
+  if (hasImpossibleIsoDate(trimmed)) return { startsAt: undefined, isPast: true };
   if (DATE_ONLY_RE.test(trimmed)) {
     const dayStartUtc = Date.parse(`${trimmed}T00:00:00Z`);
     // Date-only values (e.g. Eventbrite JSON-LD "2026-12-11") carry no start hour.
