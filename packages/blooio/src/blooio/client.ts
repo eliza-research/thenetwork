@@ -4,8 +4,10 @@
 
 import { RealClock, resolveDevLoopbackUrl, type Clock, type DevLoopbackEnv } from "@thenetwork/core";
 import { ChannelSendError, type DeliveryStatus, type FailureClass, type SendReceipt, type SendRequest, type Transport } from "../types.ts";
+import { readCappedText } from "@thenetwork/core/body";
 
 export const BLOOIO_API_BASE = "https://api.blooio.com/v4";
+export const BLOOIO_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 30_000;
 const REAL_CLOCK = new RealClock();
 
@@ -98,11 +100,16 @@ export function classifyFailure(status: number, code: string | undefined, retryA
   return "invalid"; // 400, 404, 409 (idempotency key reused with a different body), 422
 }
 
+async function readResponseJson(res: Response): Promise<unknown> {
+  const text = await readCappedText(res, BLOOIO_MAX_RESPONSE_BYTES);
+  if (text !== "too_large") return JSON.parse(text);
+  if (res.body && !res.body.locked) await res.body.cancel().catch(() => {});
+  throw new Error("Blooio response exceeds the size limit");
+}
+
 async function readErrorBody(res: Response): Promise<{ code?: string; message?: string }> {
-  let text = "";
-  try { text = await res.text(); } catch { return {}; }
   try {
-    const body = JSON.parse(text) as Record<string, unknown>;
+    const body = await readResponseJson(res) as Record<string, unknown>;
     // v4: { error: { code, message } }   v2: { error: "code", message, code? }
     if (body.error && typeof body.error === "object") {
       const e = body.error as Record<string, unknown>;
@@ -117,20 +124,33 @@ async function readErrorBody(res: Response): Promise<{ code?: string; message?: 
   }
 }
 
-const IMF_OR_RFC850_DATE_RX = /^(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),\s+\d{2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{4}|(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),\s+\d{2}-(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-\d{2})\s+\d{2}:\d{2}:\d{2}\s+(?:GMT|UTC)$/;
-const ASCTIME_DATE_RX = /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(?:\s?\d|\d{2})\s+\d{2}:\d{2}:\d{2}\s+\d{4}$/;
+const MAX_DATE_MS = 8_640_000_000_000_000;
+const MONTH_INDEX: Record<string, number> = {
+  Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11,
+};
+const IMF_DATE_RX = /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),\s+(\d{2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{4}\s+(\d{2}):(\d{2}):(\d{2})\s+(?:GMT|UTC)$/;
+const RFC850_DATE_RX = /^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),\s+(\d{2})-(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-\d{2}\s+(\d{2}):(\d{2}):(\d{2})\s+(?:GMT|UTC)$/;
+const ASCTIME_DATE_RX = /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\s?\d|\d{2})\s+(\d{2}):(\d{2}):(\d{2})\s+\d{4}$/;
 
 function parseRetryAfter(res: Response, clock: Clock): number | undefined {
   const h = res.headers.get("retry-after")?.trim();
   if (!h) return undefined;
   if (/^\d+(?:\.\d+)?$/.test(h)) {
-    const secs = Number(h);
-    return Number.isFinite(secs) ? secs * 1000 : undefined;
+    const delayMs = Number(h) * 1000;
+    return Number.isFinite(delayMs) && clock.now() + delayMs <= MAX_DATE_MS ? delayMs : undefined;
   }
-  const dateText = IMF_OR_RFC850_DATE_RX.test(h) ? h : ASCTIME_DATE_RX.test(h) ? `${h} GMT` : undefined;
-  if (!dateText) return undefined;
-  const at = Date.parse(dateText);
-  return Number.isFinite(at) ? Math.max(0, at - clock.now()) : undefined;
+  const dated = IMF_DATE_RX.exec(h) ?? RFC850_DATE_RX.exec(h);
+  const asctime = dated ? null : ASCTIME_DATE_RX.exec(h);
+  if (!dated && !asctime) return undefined;
+  const [, day, month, hour, minute, second] = dated ?? ["", asctime![2], asctime![1], asctime![3], asctime![4], asctime![5]];
+  const at = Date.parse(asctime ? `${h} GMT` : h);
+  if (!Number.isFinite(at)) return undefined;
+  const parsed = new Date(at);
+  const rolledOver = parsed.getUTCDate() !== Number(day) || parsed.getUTCMonth() !== MONTH_INDEX[month!]
+    || parsed.getUTCHours() !== Number(hour) || parsed.getUTCMinutes() !== Number(minute)
+    || parsed.getUTCSeconds() !== Number(second);
+  if (rolledOver) return undefined;
+  return Math.max(0, at - clock.now());
 }
 
 const TRANSPORTS = new Set(["imessage", "sms", "rcs", "pending", "unknown"]);
@@ -180,7 +200,11 @@ export class BlooioClient {
       const { code, message } = await readErrorBody(res);
       throw new BlooioApiError(`Blooio GET ${path} -> ${res.status}${code ? ` ${code}` : ""}${message ? `: ${message}` : ""}`, res.status, code);
     }
-    return (await res.json()) as T;
+    try {
+      return await readResponseJson(res) as T;
+    } catch {
+      throw new BlooioApiError(`Blooio GET ${path} returned an unreadable body`, res.status);
+    }
   }
 
   // ---------------- Read-only endpoints (safe for verification) ----------------
@@ -237,20 +261,22 @@ export class BlooioClient {
         classifyFailure(res.status, code, retryAfterMs), res.status, code, retryAfterMs,
       );
     }
-    let receipt: Record<string, unknown>;
+    let receipt: unknown;
     try {
-      receipt = (await res.json()) as Record<string, unknown>;
+      receipt = await readResponseJson(res);
     } catch {
       // Accepted without a parseable receipt: treat as retryable; the idempotency key prevents a double send.
       throw new ChannelSendError("Blooio accepted send without a JSON receipt", "retryable", res.status);
     }
-    const r = (receipt.data && typeof receipt.data === "object" ? receipt.data : receipt) as Record<string, unknown>;
-    const id = typeof r.id === "string" ? r.id : typeof r.message_id === "string" ? r.message_id : undefined;
+    const envelope = (receipt && typeof receipt === "object" && !Array.isArray(receipt) ? receipt : {}) as Record<string, unknown>;
+    const r = (envelope.data && typeof envelope.data === "object" && !Array.isArray(envelope.data) ? envelope.data : envelope) as Record<string, unknown>;
+    const rawId = typeof r.id === "string" && r.id.trim() ? r.id : typeof r.message_id === "string" && r.message_id.trim() ? r.message_id : undefined;
+    const id = rawId?.trim();
     if (!id) throw new ChannelSendError("Blooio accepted send without a message id", "retryable", res.status);
     if (this.requireKnownSendStatus && (typeof r.status !== "string" || !STATUSES.has(r.status))) throw new ChannelSendError("Blooio accepted send without a known status", "retryable", res.status);
     return {
       providerMessageId: id,
-      chatId: typeof r.chat_id === "string" ? r.chat_id : chatId ?? undefined,
+      chatId: typeof r.chat_id === "string" && r.chat_id.trim() ? r.chat_id.trim() : chatId ?? undefined,
       status: toStatus(r.status),
       transport: toTransport(r.protocol),
       replayed: res.status === 200,
@@ -270,13 +296,14 @@ export class BlooioClient {
   async #bestEffort(path: string, method: string, body?: unknown): Promise<void> {
     // Typing/read are presentation-only; failures must never break delivery.
     try {
-      await this.#fetch(`${this.baseUrl}${path}`, {
+      const res = await this.#fetch(`${this.baseUrl}${path}`, {
         method,
         headers: this.#headers(body ? { "Content-Type": "application/json" } : {}),
         body: body ? JSON.stringify(body) : undefined,
         redirect: "error",
         signal: AbortSignal.timeout(this.timeoutMs),
       });
+      await res.body?.cancel().catch(() => {});
     } catch { /* ignored by design */ }
   }
 }

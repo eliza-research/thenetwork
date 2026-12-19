@@ -3,12 +3,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
-import { pgAvailable } from "../../../apps/observatory/test/pg.ts";
+import { pgAvailable } from "../../db/test/pg.ts";
 import { MemoryNotifyStore, type NotifyStore } from "../src/index.ts";
 import { PgNotifyStore } from "../src/pg-store.ts";
 
 const T0 = Date.UTC(2026, 9, 8, 16);
-const base = { app: "friends", eventType: "plan", urgency: "normal" as const, summary: "An update." };
+const base = { app: "friendship", eventType: "plan", urgency: "normal" as const, summary: "An update." };
 
 function contract(name: string, make: () => Promise<NotifyStore>) {
   describe(`NotifyStore contract: ${name}`, () => {

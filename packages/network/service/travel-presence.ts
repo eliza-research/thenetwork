@@ -1,9 +1,9 @@
 import { CITY_TZ, fromLocal, isCity, localParts, resolveCity, temporaryPresenceWindow, type City } from "@thenetwork/core";
 import {
   decideTravelCancellation, decideTravelEntry, presenceWindowsOverlap, samePresenceWindow, travelEntryReplyAllowed, type PresenceWindow,
-} from "../../core/src/generated/travelPresence.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { homeCityOf, type Accounts } from "../../platform/src/accounts.ts";
+} from "@thenetwork/core/rules/travelPresence";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { homeCityOf, type Accounts } from "@thenetwork/platform/accounts";
 import { memberCommandOwner, type MemberCommandOwner } from "./member-command.ts";
 import { presenceOf } from "./snapshot.ts";
 
@@ -21,7 +21,7 @@ const MONTHS: Record<string, number> = {
 };
 const MONTH_RX = Object.keys(MONTHS).sort((a, b) => b.length - a.length).join("|");
 const NATURAL_SAME_MONTH = new RegExp(
-  `^(?:from )?(${MONTH_RX})\\.? (\\d{1,2})(?:st|nd|rd|th)?\\s*(?:-|–|—|to|until|through|thru)\\s*(\\d{1,2})(?:st|nd|rd|th)?(?:,? ([1-9]\\d{3}))?$`,
+  `^(?:from )?(${MONTH_RX})\\.? (\\d{1,2})(?:st|nd|rd|th)?\\s*(?:-|–|—|to|until|through|thru)\\s*(?:the )?(\\d{1,2})(?:st|nd|rd|th)?(?:,? ([1-9]\\d{3}))?$`,
   "i",
 );
 const NATURAL_TWO_MONTHS = new RegExp(

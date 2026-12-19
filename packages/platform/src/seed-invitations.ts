@@ -1,9 +1,10 @@
+import { publicAppId } from "../../core/src/types.ts";
 import { createCipheriv, createSecretKey, hkdfSync, randomBytes } from "node:crypto";
 import {
   seedInvitationBatchDecision, seedInvitationBatchReplayLive, seedInvitationBatchSizeAllowed, seedInvitationCitySupported,
   seedInvitationExpiresAt, seedInvitationMayDecline, seedInvitationMayRedeem, seedInvitationRecipientCurrent,
-} from "../../core/src/generated/seedInvitation.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+} from "@thenetwork/core/rules/seedInvitation";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import type { AppId } from "./apps.ts";
 import { InvitationUnavailable } from "./invite-links.ts";
 import { keyedHash, normalizePhone } from "./phone.ts";
@@ -61,11 +62,11 @@ export class SeedInvitations {
   }
 
   private recipientHash(app: AppId, e164: string): string {
-    return this.digest("seed_invitation_recipient", [app, e164]);
+    return this.digest("seed_invitation_recipient", [publicAppId(app), e164]);
   }
 
   private tokenHash(app: AppId, token: string): string {
-    return this.digest("seed_invitation_token_digest", [app, token]);
+    return this.digest("seed_invitation_token_digest", [publicAppId(app), token]);
   }
 
   private seal(context: readonly unknown[], note: string) {
@@ -80,7 +81,8 @@ export class SeedInvitations {
     }
   }
 
-  async issue(tx: SQL, { app, issuerId, requestId, entries }: SeedInvitationBatchRequest): Promise<SeedInvitationBatch> {
+  async issue(tx: SQL, { app, issuerId: rawIssuerId, requestId, entries }: SeedInvitationBatchRequest): Promise<SeedInvitationBatch> {
+    const issuerId = rawIssuerId.trim();
     const issuedAt = this.now();
     if (issuedAt < 0 || !REQUEST_ID.test(requestId) || !seedInvitationBatchSizeAllowed(entries.length)) return { kind: "unavailable" };
     const normalized = entries.map(entry => ({ ...entry, e164: normalizePhone(entry.e164), vouchNote: entry.vouchNote.trim() }));
@@ -97,7 +99,7 @@ export class SeedInvitations {
       longestVouchBytes: Math.max(...vouchBytes),
     };
     if (seedInvitationBatchDecision({ ...facts, batchNew: true, sameBatch: false, batchLive: true }) !== "IssueSeedBatch") return { kind: "unavailable" };
-    const batchId = `sib_${this.digest("seed_invitation_batch", [app, issuerId, requestId])}`;
+    const batchId = `sib_${this.digest("seed_invitation_batch", [publicAppId(app), issuerId, requestId])}`;
     const bodyHash = this.digest("seed_invitation_batch_input", [batchId, normalized.map(({ e164, homeCity, vouchNote }) => [e164, homeCity, vouchNote])]);
     const expiresAt = seedInvitationExpiresAt(issuedAt);
     const [created] = await tx<BatchRow[]>`insert into platform.seed_invitation_batches (app_id,id,issuer_id,body_hash,issued_at,expires_at)
@@ -113,7 +115,7 @@ export class SeedInvitations {
 
     const links = normalized.map(({ homeCity }, ordinal) => ({
       homeCity,
-      token: Buffer.from(this.digest("seed_invitation_token", [app, issuerId, requestId, batchId, ordinal]), "hex").toString("base64url"),
+      token: Buffer.from(this.digest("seed_invitation_token", [publicAppId(app), issuerId, requestId, batchId, ordinal]), "hex").toString("base64url"),
     }));
     if (decision === "IssueSeedBatch") {
       const rows = links.map(({ token, homeCity }, ordinal) => {
@@ -123,7 +125,7 @@ export class SeedInvitations {
         const recipientHash = this.recipientHash(app, entry.e164);
         return {
           app_id: app, batch_id: batchId, token_hash: tokenHash, ordinal, home_city: homeCity, recipient_hash: recipientHash,
-          ...this.seal([app, batchId, ordinal, tokenHash, recipientHash, homeCity, expiresAt], entry.vouchNote),
+          ...this.seal([publicAppId(app), batchId, ordinal, tokenHash, recipientHash, homeCity, expiresAt], entry.vouchNote),
         };
       });
       await tx`insert into platform.seed_invitations ${tx(rows)}`;

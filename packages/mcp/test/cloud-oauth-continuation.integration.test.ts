@@ -113,7 +113,7 @@ test('agent-originated Cloud OAuth returns to the same pending request and expli
  const cb=await cloudCallback(f);expect(cb.status).toBe(303);const next=cb.headers.get('location')!;expect(next).toBe('/oauth/cloud-return?rid='+before.id);expect(next).not.toContain('/settings');
  expect((await f.request(next,{}, {cookies:false})).status).toBe(400);
  expect((await f.request(next+'&next=https://evil.example')).status).toBe(400);
- expect((await f.request(next,{}, {origin:NETWORK_FRESH_PERSON_SITES.friends})).status).toBe(400);
+ expect((await f.request(next,{}, {origin:NETWORK_FRESH_PERSON_SITES.friendship})).status).toBe(400);
  const resume=await f.request(next);expect(resume.status).toBe(200);expect(await resume.text()).toContain('Allow this assistant?');expect(f.store.grants.size).toBe(0);
  const after=await f.store.getAuthRequest(before.id);expect(after).toMatchObject({clientId:before.clientId,redirectUri:before.redirectUri,state:before.state,codeChallenge:before.codeChallenge,scopes:before.scopes,resource:before.resource,personId:f.person.id,step:'consent'});
  expect((await f.request(next)).status).toBe(400);

@@ -1,18 +1,19 @@
 import { isCity, resolveCity, type Category, type City, type Facet, type Intent, type MemberId } from "@thenetwork/core";
-import { gigRateAllowed, gigSlotsAllowed, gigWindowValid, type GigRateUnit } from "../../core/src/generated/peonGig.ts";
-import { postingNeedsArea } from "../../core/src/generated/postingPolicy.ts";
-import { NEVER_ASKS } from "../../engine/src/packs/business/copy.ts";
+import { gigRateAllowed, gigSlotsAllowed, gigWindowValid, type GigRateUnit } from "@thenetwork/core/rules/careerGig";
+import { postingNeedsArea } from "@thenetwork/core/rules/postingPolicy";
+import { MULTIPLIER_COUNT, SPELLED_COUNT, normalizeWorkMode, readOpeningCount, readWorkMode } from "./jobs.ts";
+import { gigRateAmount, NEVER_ASKS } from "../../engine/src/packs/career/copy.ts";
 import {
   GIG_CATEGORIES,
   GIG_INTENT,
   GIG_RATE_UNIT_SLUGS,
   GIG_TURNAROUNDS,
   T,
-  type BusinessMode,
+  type CareerMode,
   type GigCategory,
   type GigRateUnitSlug,
   type GigTurnaround,
-} from "../../engine/src/packs/business/schema.ts";
+} from "../../engine/src/packs/career/schema.ts";
 import { knownAreaTerms, resolveKnownArea } from "./extract.ts";
 
 export interface GigPosting {
@@ -23,7 +24,7 @@ export interface GigPosting {
   rateUnit: GigRateUnitSlug;
   rateMinCents: number;
   rateMaxCents: number;
-  mode: BusinessMode;
+  mode: CareerMode;
   area?: string;
   city?: City;
   skills: string[];
@@ -48,7 +49,8 @@ export interface GigPostingDraft {
   rateUnit?: GigRateUnitSlug;
   rateMinCents?: number;
   rateMaxCents?: number;
-  mode?: BusinessMode;
+  rateConflict?: boolean;
+  mode?: CareerMode;
   area?: string;
   city?: City;
   skills?: string[];
@@ -94,16 +96,20 @@ function isKnownGigArea(area: string | undefined, city?: City): boolean {
   return KNOWN_AREA_IDS.has(area) || resolveKnownArea(human(area), city) !== undefined;
 }
 
-const CATEGORY_HINTS: readonly [RegExp, GigCategory][] = [
-  [/\b(?:photo(?:graph(?:er|y)|shoot)?|headshots?|portraits?)\b/i, "photography"],
-  [/\b(?:video(?:graph(?:er|y))?|filming|sound\s+tech|audio|podcast|dj\b|livestream|av\s+tech)\b/i, "audio_video"],
-  [/\b(?:react|typescript|javascript|python|shopify|figma|web\s+dev|frontend|backend|ui\/ux|landing\s+page|developer|designer|freelance\s+dev)\b/i, "dev_design"],
-  [/\b(?:mov(?:er|ers|ing)|furniture|haul(?:ing)?|assembly|ikea|handyman|painting|heavy\s+lifting|labor)\b/i, "labor_moving"],
-  [/\b(?:bartend(?:er|ing)?|cater(?:er|ing)?|coat\s+check|event\s+staff|server|waitstaff|brand\s+ambassador|check[- ]in\s+staff)\b/i, "event_staff"],
-  [/\b(?:tutor(?:ing)?|math\s+tutor|sat\s+prep|guitar\s+lesson|piano\s+lesson|spanish\s+tutor|coach(?:ing)?)\b/i, "tutoring"],
-  [/\b(?:copywrit(?:er|ing)|editor|editing|proofread|bookkeep|assistant|data\s+entry|research\s+assistant)\b/i, "writing_ops"],
-  [/\b(?:illustrat(?:or|ion)|graphic\s+design|mural|music(?:ian)?|band|creative|stylist|floral)\b/i, "creative"],
+const GIG_ROLE_HINTS: readonly [GigCategory, RegExp, RegExp?][] = [
+  ["photography", /photographers?/, /photo(?:graphy|shoot)?|headshots?|portraits?/],
+  ["audio_video", /videographers?|djs?|camera(?:man|men|woman|women)/, /video(?:graphy)?|filming|sound\s+tech|audio|podcast|livestream|av\s+tech/],
+  ["dev_design", /developers?|designers?|programmers?|coders?|software\s+engineers?/, /react|typescript|javascript|python|shopify|figma|web\s+dev|frontend|backend|ui\/ux|landing\s+page|freelance\s+dev/],
+  ["labor_moving", /movers?|handym(?:an|en)|carpenters?|electricians?|plumbers?|cleaners?|janitors?|housekeepers?|maids?|gardeners?|landscapers?|groundskeepers?|locksmiths?|arborists?|roofers?|welders?|mechanics?|masons?(?!\s+jars?\b)|bricklayers?|tilers?|glaziers?|exterminators?/, /moving|furniture|haul(?:ing)?|assembly|ikea|painting|heavy\s+lifting|labor|cleaning|drywall|pest\s+control|hvac|landscaping|snow\s+removal/],
+  ["event_staff", /bartenders?|event\s+staff|servers?|waitstaff|waiters?|waitress(?:es)?|hostess(?:es)?|sommeliers?|valets?|barbacks?|bouncers?|door(?:man|men|woman|women)|security\s+guards?|chauffeurs?|ushers?/, /bartend(?:ing)?|cater(?:er|ing)?|coat\s+check|brand\s+ambassador|check[- ]in\s+staff/],
+  ["tutoring", /tutors?|instructors?|trainers?/, /tutoring|math\s+tutor|sat\s+prep|guitar\s+lesson|piano\s+lesson|spanish\s+tutor|coach(?:ing)?/],
+  ["writing_ops", /writers?|copywriters?|editors?|proofreaders?|bookkeepers?|assistants?|translators?|interpreters?|transcribers?/, /(?<!\bin )writing|copywriting|editing|proofread(?:ing)?|bookkeep(?:ing)?|data\s+entry|research\s+assistant|translat(?:ion|ing)|interpret(?:ing|ation)|transcri(?:ption|bing)/],
+  ["creative", /florists?|magicians?|barbers?|hairdressers?|tailors?|seamstress(?:es)?/, /illustrat(?:or|ion)|graphic\s+design|mural|music(?:ian)?|band|creative|stylist|floral/],
+  ["labor_moving", /painters?/],
 ];
+const CATEGORY_HINTS: readonly [RegExp, GigCategory][] = GIG_ROLE_HINTS.map(([category, roles, terms]) => [
+  new RegExp(String.raw`\b(?:${roles.source}${terms ? `|${terms.source}` : ""})\b`, "i"), category,
+]);
 
 const SKILL_HINTS: readonly [RegExp, string][] = [
   [/\breact\b/i, "react"],
@@ -120,8 +126,10 @@ const SKILL_HINTS: readonly [RegExp, string][] = [
 ];
 
 const GIG_INTENT_LEAD = String.raw`(?:(?:could|can|would)\s+you\s+(?:please\s+)?|(?:(?:i|we)\s+(?:want|need|would\s+like)\s+to|(?:i|we)'?d\s+like\s+to)\s+)`;
-const START_GIG = new RegExp(`^\\s*(?:${GIG_INTENT_LEAD}(?:post|create)\\s+(?:a\\s+)?(?:new\\s+)?gig\\b(?![^.!?\n]*\\?)|(?:please\\s*,?\\s+)?(?:(?:post(?:ing)?|create)\\s+(?:a\\s+)?(?:new\\s+)?gig\\b(?![^.!?\\n]*\\?)|new\\s+gig\\b(?![^.!?\\n]*\\?)|gig\\s+post(?:ing)?\\s*:(?![^.!?\\n]*\\?)|(?:need|looking\\s+for|seeking)\\s+(?:a|an|\\d+)\\s+(?:freelance\\s+)?(?:photographer|videographer|mover|movers|bartender|tutor|designer|developer|handyman|dj|event\\s+staff|assistant)\\b(?![^.!?\\n]*\\?)|hiring\\s+(?:a\\s+)?freelance\\b(?![^.!?\\n]*\\?)))`, "i");
-const CLOSE_GIG = new RegExp(`^\\s*(?:${GIG_INTENT_LEAD}|please\\s*,?\\s+)?(?:close|take\\s+down|remove|cancel|delete)\\s+(?:my|our|the)\\s+(.*?)\\bgig(?:\\s+post(?:ing)?)?\\b(?=\\s*,?\\s*(?:(?:please|thanks|thank\\s+you)\\b\\s*)?[.!]*\\s*$)`, "i");
+const COUNTED_GIG_ROLE = String.raw`(?:freelance\s+)?(?:${GIG_ROLE_HINTS.map(([, roles]) => roles.source).join("|")})`;
+const START_GIG = new RegExp(`^\\s*(?:${GIG_INTENT_LEAD}(?:post|create)\\s+(?:a\\s+)?(?:new\\s+)?gig\\b(?![^.!?\n]*\\?)|(?:please\\s*,?\\s+)?(?:(?:post(?:ing)?|create)\\s+(?:a\\s+)?(?:new\\s+)?gig\\b(?![^.!?\\n]*\\?)|new\\s+gig\\b(?![^.!?\\n]*\\?)|gig\\s+post(?:ing)?\\s*:(?![^.!?\\n]*\\?)|(?:(?:i|we)\\s+(?:am\\s+|are\\s+)?|(?:i'm|we're)\\s+)?(?:need|looking\\s+for|seeking)\\s+(?:an?\\s+(?:freelance\\s+)?(?:photographer|videographer|mover|movers|bartender|waiter|waitress|tutor|designer|developer|handyman|dj|event\\s+staff|assistant|writer|copywriter)|\\d+\\s+${COUNTED_GIG_ROLE})\\b(?![^.!?\\n]*\\?)|hiring\\s+(?:a\\s+)?freelance\\b(?![^.!?\\n]*\\?)))`, "i");
+const CLOSE_GIG = new RegExp(`^\\s*(?:${GIG_INTENT_LEAD}|please\\s*,?\\s+)?(?:close|take\\s+down|remove|cancel|delete)\\s+(?:my|our|the)\\s+(.*?)\\bgig(?:\\s+post(?:ing)?)?\\b(?=\\s*,?\\s*[.!]?\\s*(?:(?:please|thanks|thank\\s+you)\\b\\s*)?[.!]*\\s*$)`, "i");
+const FILLED_GIG = /^\s*(?:(?:i|we)\s+)?(?:filled|hired\s+(?:someone\s+)?for)\s+(?:(?:the|our|my)\s+([^!?.]+)|it\s*[.!]?\s*$)/i;
 
 export interface NaturalGigIntent {
   readonly side: "seeking" | "offering";
@@ -130,19 +138,19 @@ export interface NaturalGigIntent {
   readonly rateMinCents?: number;
   readonly rateMaxCents?: number;
   readonly turnaround?: GigTurnaround;
-  readonly mode?: BusinessMode;
+  readonly mode?: CareerMode;
   readonly area?: string;
   readonly city?: City;
   readonly skills: readonly string[];
   readonly title?: string;
 }
 
-const NATURAL_GIG_SEEKER_RE = /\b(?:(?:i\s+)?(?:need|want|looking|trying|hoping)\s+to\s+(?:make|earn)\s+\$\s*\d+|(?:make|earn)\s+(?:some\s+)?(?:extra\s+)?(?:money|cash|income)\b[^.!?]{0,30}\b(?:weekend|week|gigs?|freelance|side|today|tomorrow)|(?:looking\s+for|need|want|find)\s+(?:some\s+)?(?:paid\s+|side\s+|freelance\s+|local\s+)?gigs?\b|gig\s+work\b)/i;
+const NATURAL_GIG_SEEKER_RE = /\b(?:(?:i\s+)?(?:need|want|looking|trying|hoping)\s+to\s+(?:make|earn)\s+\$\s*\d+|(?:make|earn)\s+(?:some\s+)?(?:extra\s+)?(?:money|cash|income)\b[^.!?]{0,30}\b(?:weekend|week|gigs?|freelance|side|today|tomorrow)|(?:looking\s+for|need|want|find)\s+(?:me\s+)?(?:a\s+|an\s+|some\s+)?(?:paid\s+|side\s+|freelance\s+|local\s+)?gigs?\b|gig\s+work\b)/i;
 const NATURAL_GIG_OFFERER_RE = /\b(?:(?:i'?m|i\s+am|im)\s+an?\s+(?:photographer|videographer|tutor|handyman|designer|developer|barber|trainer|chef|dj|cleaner|mover|electrician|plumber|mechanic|coach|stylist|tailor|carpenter|painter)\s+(?:selling|offering|available\s+for|booking|taking\s+clients\s+for)\b|(?:selling|offering)\s+(?:portraits?|headshots?|photo\s*shoots?|tutoring|lessons?|handyman\s+services?|moving\s+help|web\s+design|cleaning\s+services?|local\s+services?)\b|available\s+for\s+(?:freelance|paid\s+gigs?|local\s+gigs?|portraits?|headshots?|photography|moving\s+help|handyman|tutoring)\b)/i;
 
 /**
  * Parse natural-language gig seeking ("I need to make $500 this weekend") or service offering
- * ("I'm a photographer selling portraits") into structured Peon gig intent. Blocks scam cues.
+ * ("I'm a photographer selling portraits") into structured Career gig intent. Blocks scam cues.
  */
 export function parseNaturalGigIntent(body: string): NaturalGigIntent | undefined {
   const t = body.replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
@@ -166,15 +174,55 @@ export function parseNaturalGigIntent(body: string): NaturalGigIntent | undefine
   };
 }
 
+const GIG_SLOT_NOUN = `(?:spots?|slots?|people|helpers?|staff|${COUNTED_GIG_ROLE})`;
+const REFUSED_GIG_ROLE = new RegExp(String.raw`\b(?:not(?: (?:looking for|seeking))?|no(?: need for)?|without|(?:don'?t|do not) (?:need|want)|instead of|rather than) (?:(?:an?|any|\d+|${SPELLED_COUNT}) )?${GIG_SLOT_NOUN}\b`, "gi");
+const REQUESTED_GIG_ROLE = new RegExp(String.raw`\b(?:need|looking for|seeking|hiring) (?:(?:an?|\d+) )?(${COUNTED_GIG_ROLE})\b`, "i");
+const WRITTEN_GIG_SLOTS = new RegExp(String.raw`(?<![\w.$+/–—-]|\d,|\$\s*)(?<!\b(?:several|few|many|some|multiple)\s+)(?:zero|${SPELLED_COUNT}|${MULTIPLIER_COUNT})(?=\s+${GIG_SLOT_NOUN}\b)`, "gi");
+const GIG_SLOTS = new RegExp(String.raw`\b(?<!\.|\d,|\$\s*)(\d+)\s+(${GIG_SLOT_NOUN})\b`, "i");
+const GIG_AUDIENCE_PEOPLE = /\b(?:help|serve|for(?:\s+(?:a|an|the)\s+(?:party|event|group|wedding|dinner|lunch|gathering)\s+of)?|serving|serves|hosting|feeding|expecting|teach(?:ing)?|train(?:ing)?|coach(?:ing)?|interview(?:ing)?|tutor(?:ing)?|helping|party of|group of|event of|team of|staff of|company of|department of|crew of)\s*$/i;
+const GIG_SEEKING_PEOPLE = /\b(?:need|want|looking|seeking|hiring|hire)(?:\s+for)?\s*$/i;
+
+const GIG_SLOT_RANGE = new RegExp(String.raw`\b(?:\d+|zero|${SPELLED_COUNT})\s*(?:[-–—]|to|or|and)\s*$`, "i");
+
+const COUNTED_GIG_TITLE = new RegExp(String.raw`\bgig(?:\s+post(?:ing)?)?\s*:\s*(?=\d+\s+${COUNTED_GIG_ROLE}\b)`, "i");
+
+function normalizeGigSlots(text: string): string {
+  return text.replace(WRITTEN_GIG_SLOTS, count => String(readOpeningCount(count))).replace(COUNTED_GIG_TITLE, "gig: need ");
+}
+
+export function gigSlotAnswer(body: string): number | undefined {
+  const text = normalizeGigSlots(body.trim().replace(/[.!]$/, "") + " slots");
+  const hit = GIG_SLOTS.exec(text);
+  return hit?.index === 0 ? Number(hit[1]) : undefined;
+}
+
 export function isGigCommand(body: string): boolean {
-  const t = body.replace(/[‘’]/g, "'");
-  return START_GIG.test(t) || CLOSE_GIG.test(t);
+  const t = normalizeGigSlots(body.replace(/[‘’]/g, "'"));
+  return START_GIG.test(t) || CLOSE_GIG.test(t) || gigFilledTarget(t) !== undefined;
 }
 
 export function gigCloseTarget(body: string): string | undefined {
   const t = body.replace(/[‘’]/g, "'");
   const hit = CLOSE_GIG.exec(t);
   return hit ? hit[1]!.trim() : undefined;
+}
+
+/**
+ * The gig a "filled" text names ("" for "filled it"), or undefined when the text is not a
+ * filled close. Mirrors jobs.ts filledPosting: a question, a keep-it-open qualifier, or a
+ * long-past fill ("last year") is not a close, and a negation never matches the anchor.
+ * A question is a filled statement whose first sentence ends with "?", so a self-correction
+ * ("I filled the mover gig? No, still looking") is not a close, while a question in a
+ * later sentence does not block the close.
+ */
+export function gigFilledTarget(body: string): string | undefined {
+  const t = body.replace(/[‘’]/g, "'");
+  const filled = FILLED_GIG.exec(t);
+  if (!filled) return undefined;
+  const firstStop = t.search(/[.!?]/);
+  if ((firstStop !== -1 && t[firstStop] === "?") || /\bkeep (?:it|this|that|the (?:post|gig)) open\b/i.test(t)
+    || /\b(?:last year|years? ago|months ago|last month)\b/i.test(t)) return undefined;
+  return filled[1]?.trim() ?? "";
 }
 
 const CLOSE_FILLER = new Set(["the", "one", "gig", "my", "our", "please", "thanks"]);
@@ -189,39 +237,143 @@ export function pickGigToClose(target: string, open: readonly GigPosting[]): Gig
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number; maxCents: number } | undefined {
-  const range = /\$\s*(\d{1,5}(?:,\d{3})*(?:\.\d{1,2})?)\s*(?:(?:-|–|—|to)\s*\$?\s*(\d{1,5}(?:,\d{3})*(?:\.\d{1,2})?))?\s*(?:\/\s*(hr|hour|day)|per\s+(hour|day)|(hourly|daily|fixed|flat|total))?/i.exec(text);
+const GIG_AMOUNT = /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/;
+const GIG_DOLLAR_UNIT = String.raw`(?:per|a|an)\s+(?:hr|hour|day)|hourly|daily|fixed|flat|total`;
+const GIG_DOLLAR_AMOUNT = String.raw`\b(\d+(?:[.,]+\d+)*)(?:(?:\s+(?:dollars?|bucks?)\s+(${GIG_DOLLAR_UNIT}))?\s*(?:-|–|—|to)\s*(\d+(?:[.,]+\d+)*))?\s+(?:dollars?|bucks?)`;
+const GIG_DOLLAR_RATE = new RegExp(String.raw`${GIG_DOLLAR_AMOUNT}\s+(${GIG_DOLLAR_UNIT})\b`, "i");
+const GIG_LEAD_DOLLAR_RATE = new RegExp(String.raw`${GIG_DOLLAR_AMOUNT}(?:\s+(${GIG_DOLLAR_UNIT}))?\b`, "gi");
+const GIG_BAD_RATE_PREFIX = /(?:[.+/−–—-]|\d[:,]|\d\s+|(?:^|\dk?|[,;:])\s*(?:[+−–—/-]|to)\s*)$/i;
+const GIG_RATE_LEAD = /\b(hourly|daily|fixed|flat)\s+rate\b(?:\s+(?:(?:is\s+)?(?:around|about)|starts?\s+at|starting\s+at|from|is|of))?\s*:?\s*$/i;
+
+function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number; maxCents: number } | { conflict: true } | undefined {
+  const usd = /(?:\busd\s*\$?\s*\d|\dk?\s+usd\b)/i.test(text);
+  if (usd) {
+    text = text.replace(/\busd\s*\$?\s*(?=\d)/gi, "$$")
+      .replace(/\$?\b(\d+(?:[.,]+\d+)*(?:k(?![a-z]))?(?:\s*(?:-|–|—|to)\s*\d+(?:[.,]+\d+)*(?:k(?![a-z]))?)?)\s+usd\b/gi, "$$$1");
+  }
+  let rateText = text;
+  const dollars = /\$\s*\d/.test(text) ? null : GIG_DOLLAR_RATE.exec(text)
+    ?? [...text.matchAll(GIG_LEAD_DOLLAR_RATE)].find(m => /\b(?:hourly|daily|fixed|flat)\s+rate\b\D*$/i.test(text.slice(0, m.index))) ?? null;
+  if (dollars) {
+    const before = text.slice(0, dollars.index);
+    const after = text.slice(dollars.index + dollars[0].length);
+    if (GIG_BAD_RATE_PREFIX.test(before)
+      || /^\s*(?:-|–|—|to)\s*[\d.,]+\s+(?:dollars?|bucks?)\b/i.test(after) || GIG_DOLLAR_RATE.test(after)) return { conflict: true };
+    const [, lo, firstUnit, hi, unit] = dollars;
+    if (!unit && !GIG_RATE_LEAD.test(before)) return firstUnit ? { conflict: true } : undefined;
+    rateText = "$" + lo + (firstUnit ? " " + firstUnit : "") + (hi ? "-$" + hi : "") + (unit ? " " + unit : "");
+  }
+  const range = /\$\s*(\d+(?:[.,]+\d+)*)(?:(k)(?![a-z]))?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?\s*(?:(?:-|–|—|to)\s*\$?\s*(\d+(?:[.,]+\d+)*)(?:(k)(?![a-z]))?)?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?/i.exec(rateText);
   if (!range) return undefined;
-  const lo = Math.round(Number(range[1]!.replaceAll(",", "")) * 100);
-  const hi = Math.round(Number((range[2] ?? range[1]!).replaceAll(",", "")) * 100);
-  if (!Number.isSafeInteger(lo) || !Number.isSafeInteger(hi) || hi < lo) return undefined;
-  const unitToken = (range[3] ?? range[4] ?? range[5] ?? "").toLowerCase();
-  const unit: GigRateUnitSlug = unitToken === "hr" || unitToken === "hour" || unitToken === "hourly"
-    ? "hourly"
-    : unitToken === "day" || unitToken === "daily"
-      ? "daily"
-      : "fixed";
+  const matched = dollars ?? range;
+  const prefix = text.slice(0, matched.index);
+  const lead = GIG_RATE_LEAD.exec(prefix);
+  const tail = text.slice(matched.index + matched[0].length).trimStart();
+  if (usd && (GIG_BAD_RATE_PREFIX.test(prefix) || /\b(?:no|not|never|without|instead of)\s*$/i.test(prefix)
+    || /\$\s*\d|\d\s+(?:dollars?|bucks?)\b/i.test(tail) || /^(?:-|–|—|to)\s*[+–—$.\d-]/i.test(tail))) return { conflict: true };
+  if ((lead || usd) && (/\b(?:not|no|without)\s+(?:an?\s+)?$/i.test(prefix.slice(0, lead?.index ?? prefix.length))
+    || /\b(?:hourly|daily|fixed|flat)\s+rate\b/i.test(tail)
+    || (!dollars && /^(?:-|–|—|to)\s*[-–—$+]/i.test(tail)))) return { conflict: true };
+  const unitTokens = [lead?.[1], range[3], range[4], range[5], range[8], range[9], range[10]]
+    .filter((t): t is string => Boolean(t)).map(t => t.toLowerCase());
+  const periodUnit = unitTokens.some(t => ["hr", "hour", "hourly", "day", "daily"].includes(t))
+    && !unitTokens.some(t => ["fixed", "flat", "total"].includes(t));
+  if (/^(?:(?:\/\s*|(?:per|an?)\s+)(?:wk|week|mo|month|yr|year|annum)|per\s+(?:two|2)\s+weeks?)\b/i.test(tail)) return { conflict: true };
+  if (!periodUnit && /^(?:weekly|monthly|annually|yearly|bi[- ]?weekly|(?:every|each)\s+(?:wk|week|mo|month|yr|year|(?:two|2)\s+weeks?)|for\s+the\s+(?:week|month|year))\b/i.test(tail)) return { conflict: true };
+  if (/\b(?:weekly|monthly|annually|yearly|annual|bi[- ]?weekly|per[- ](?:week|month|year))\s+(?:rate|pay|fee|salary|wage)\b(?:\s+(?:(?:is\s+)?(?:around|about)|starts?\s+at|starting\s+at|from|is|of))?\s*:?\s*$/i.test(prefix)) return { conflict: true };
+  const duration = (lead || usd) && /(?:-|–|—|to)\s*\d+(?:\.\d+)?\s*$/i.test(range[0]) && /^(?:hours?|hrs?|days?|weeks?|mins?|minutes?)\b/i.test(tail);
+  if (!GIG_AMOUNT.test(range[1]!) || (range[6] !== undefined && !GIG_AMOUNT.test(range[6]))) return { conflict: true };
+  const lo = Math.round(Number(range[1]!.replaceAll(",", "")) * (range[2] ? 100_000 : 100));
+  const hi = range[6] === undefined || duration ? lo
+    : Math.round(Number(range[6]!.replaceAll(",", "")) * (range[7] ? 100_000 : 100));
+  if (!Number.isSafeInteger(lo) || !Number.isSafeInteger(hi) || hi < lo) return dollars || lead || usd ? { conflict: true } : undefined;
+  const toUnit = (token: string | undefined): GigRateUnitSlug | undefined => {
+    const t = (token ?? "").toLowerCase();
+    return t === "hr" || t === "hour" || t === "hourly" ? "hourly" : t === "day" || t === "daily" ? "daily" : t ? "fixed" : undefined;
+  };
+  const firstUnit = toUnit(range[3] ?? range[4] ?? range[5]);
+  const trailingUnit = lead ? /^(?:dollars?|bucks?)\s+(?:(?:per|a|an)\s+)?(hr|hour|day|hourly|daily|fixed|flat|total)\b/i.exec(tail)?.[1] : undefined;
+  const secondUnit = toUnit(range[8] ?? range[9] ?? range[10] ?? trailingUnit);
+  const leadUnit = toUnit(lead?.[1]);
+  if (usd && !leadUnit && !firstUnit && !secondUnit) return undefined;
+  if (firstUnit && secondUnit && firstUnit !== secondUnit) return { conflict: true };
+  if (leadUnit && (firstUnit ?? secondUnit) && leadUnit !== (firstUnit ?? secondUnit)) return { conflict: true };
+  const unit: GigRateUnitSlug = secondUnit ?? firstUnit ?? leadUnit ?? "fixed";
   return { unit, minCents: lo, maxCents: hi };
 }
 
+const GIG_WFH = /\b(?:work(?:ing)?[- ]from[- ]home|wfh)\b/i;
+const GIG_ONSITE = /\b(?:on-?site|in[- ]office|in[- ]person|at\s+the\s+venue)\b/i;
+const GIG_MODE = `(?:remote|hybrid|${GIG_ONSITE.source}|${GIG_WFH.source})`;
+const GIG_MODE_LIST = String.raw`${GIG_MODE}(?:\s+(?:or|nor)\s+${GIG_MODE})*`;
+const GIG_REFUSED_MODE = new RegExp(
+  String.raw`\b(?:(?:(?:not|no)(?:\s+longer)?\s+(?:fully\s+)?|non[- ])${GIG_MODE_LIST}|${GIG_MODE_LIST}\s+(?:is\s+)?(?:unavailable|(?:not|isn'?t|no\s+longer)\s+(?:available|possible|offered|allowed|an option))|(?:can'?t|can\s*not|couldn'?t|won'?t)\s+${GIG_WFH.source})\b`,
+  "gi",
+);
+
+const GIG_HOME = /\b(?:(?:my|our|your|their|(?:the\s+)?(?:client|customer|host)(?:'s)?)\s+(?:apartment|apt|home|house|place)|in[- ]home|private[- ]homes?)\b/i;
+const GIG_VENUE = /\b(?:at\s+(?:(?:a|the)\s+)?venue|venue[- ]only)\b/i;
+const GIG_LOCATION = String.raw`(?:(?:(?:at|in|inside)\s+)?(?:(?:a|an|the)\s+)?${GIG_HOME.source}|${GIG_VENUE.source})`;
+const GIG_LOCATION_LIST = String.raw`${GIG_LOCATION}(?:\s+(?:or|nor)\s+${GIG_LOCATION})*`;
+const GIG_REFUSED_LOCATION = new RegExp(
+  String.raw`\b(?:(?:(?:not|never|no|neither)(?:\s+longer)?|(?:can'?t|cannot|won'?t)\s+be)\s+${GIG_LOCATION_LIST}|${GIG_LOCATION_LIST}\s+(?:is\s+)?(?:unavailable|(?:not|isn'?t|no\s+longer)\s+(?:available|possible|allowed|an option)))\b`,
+  "gi",
+);
+
+function gigPrivateHome(text: string): boolean | undefined {
+  const remaining = text.replace(GIG_REFUSED_LOCATION, " ");
+  if (GIG_HOME.test(remaining) || (GIG_HOME.test(text) && /\b(?:unless|if|depending)\b/i.test(text))) return true;
+  if (/\?|\b(?:unless|if|depending|maybe|perhaps|possibly|might|not (?:only|just))\b/i.test(text)) return undefined;
+  if (GIG_HOME.test(text) || GIG_VENUE.test(remaining)) return false;
+  return undefined;
+}
+
 export function parseGigPosting(body: string): GigPostingDraft {
-  const t = body.replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
+  const t = normalizeWorkMode(normalizeGigSlots(body.replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim()));
   const d: GigPostingDraft = {};
   const rate = parseRateCents(t);
-  if (rate) {
+  if (rate && "conflict" in rate) {
+    d.rateConflict = true;
+  } else if (rate) {
     d.rateUnit = rate.unit;
     d.rateMinCents = rate.minCents;
     d.rateMaxCents = rate.maxCents;
   }
-  for (const [rx, cat] of CATEGORY_HINTS) {
-    if (rx.test(t)) { d.category = cat; break; }
+  const requested = t.replace(REFUSED_GIG_ROLE, " ");
+  const roles = requested === t ? t : normalizeGigSlots(requested);
+  const roleText = roles.replace(GIG_SLOTS, hit => hit.replace(/men$/i, "man").replace(/sses$/i, "ss").replace(/(?<!s)s$/i, ""));
+  const primary = REQUESTED_GIG_ROLE.exec(roleText);
+  const named = primary?.[1];
+  const titleHit = /(?:post(?:ing)?\s+(?:a\s+)?(?:new\s+)?gig(?:\s+for)?|gig(?:\s+post(?:ing)?)?\s*:|(?:need|looking\s+for|seeking)\s+(?:a|an|\d+)\s+|hiring\s+(?:a\s+)?freelance\s+)([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;(]|$)|\s+(?:in|at|near|on|for|paying|remote|wfh|hybrid|on-?site|in[- ]person|today|tomorrow|this)\b|\$)/i.exec(roles.replace(GIG_REFUSED_MODE, ","));
+  if (titleHit && titleHit[1]!.trim().length >= 2) d.title = titleHit[1]!.trim().toLowerCase();
+  const titled = d.title
+    ? CATEGORY_HINTS.map(([rx, cat]) => ({ cat, at: rx.exec(d.title!)?.index ?? -1 })).filter(hit => hit.at >= 0).sort((a, b) => a.at - b.at)[0]
+    : undefined;
+  if (titled) d.category = titled.cat;
+  else {
+    const category = (named && CATEGORY_HINTS.find(([rx]) => rx.test(named)))
+      || CATEGORY_HINTS.find(([rx]) => rx.test(roleText));
+    if (category) d.category = category[1];
   }
-  if (/\bremote\b/i.test(t)) d.mode = "remote";
-  else if (/\bhybrid\b/i.test(t)) d.mode = "hybrid";
-  else if (/\b(?:on-?site|in[- ]person|at\s+the\s+venue)\b/i.test(t)) d.mode = "onsite";
+  let refusedRemote = false;
+  let refusedOnsite = false;
+  const modeText = t.replace(GIG_REFUSED_MODE, refused => {
+    refusedRemote ||= /\bremote\b/i.test(refused) || GIG_WFH.test(refused);
+    refusedOnsite ||= GIG_ONSITE.test(refused);
+    return " ";
+  });
+  const mode = readWorkMode(modeText, refusedRemote && !refusedOnsite, GIG_ONSITE);
+  if (mode) d.mode = mode;
 
   const lower = ` ${t.toLowerCase().replace(/[^a-z0-9' -]+/g, " ")} `;
-  const area = KNOWN_AREA_TERMS.find(a => lower.includes(` ${a} `));
+  const area = KNOWN_AREA_TERMS.flatMap(a => {
+    const hits: { a: string; at: number }[] = [];
+    for (const hit of lower.matchAll(new RegExp(` ${a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=[\\s'-]|$)`, "g"))) {
+      const at = hit.index;
+      if (!/\b(?:not|no|never)(?:\s+(?:located|based|situated))?(?:\s+(?:in|at|near))?(?:\s+the)?\s*$|\b(?:not|no|never)\s+(?:in|at|near)(?:\s+the)?\s+[a-z]+(?:\s+[a-z]+){0,2}\s+(?:or|and)\s*$/.test(lower.slice(0, at + 1))) hits.push({ a, at });
+    }
+    return hits;
+  }).sort((x, y) => x.at - y.at || y.a.length - x.a.length)[0]?.a;
   if (area) {
     const resolved = resolveCity(area);
     if (resolved && isCity(resolved)) d.city = resolved;
@@ -232,30 +384,67 @@ export function parseGigPosting(body: string): GigPostingDraft {
     if (resolved && isCity(resolved)) d.city = resolved;
   }
 
-  const slotsHit = /\b(\d{1,2})\s+(?:spots?|slots?|people|helpers?|movers?|bartenders?|staff)\b/i.exec(t);
-  if (slotsHit) d.slots = Number(slotsHit[1]);
-
-  if (/\b(?:my\s+(?:apartment|apt|home|house|place)|in[- ]home|private\s+home)\b/i.test(t)) {
-    d.privateHome = true;
+  let audience = false;
+  for (const slotsHit of roles.matchAll(new RegExp(GIG_SLOTS.source, "gi"))) {
+    const before = roles.slice(0, slotsHit.index);
+    const noun = slotsHit[2]!;
+    if (!/^(?:slots?|spots?)$/i.test(noun)) {
+      if (GIG_AUDIENCE_PEOPLE.test(before) && !GIG_SEEKING_PEOPLE.test(before)) audience = true;
+      if (primary && slotsHit.index > primary.index + primary[0].length && !/^(?:people|helpers?|staff)$/i.test(noun)) audience = true;
+      if (audience) continue;
+    }
+    d.slots = GIG_SLOT_RANGE.test(before) ? 0 : Number(slotsHit[1]);
+    break;
   }
 
-  if (/\b(?:today|tonight|same[- ]day)\b/i.test(t)) d.turnaround = "same_day";
-  else if (/\b(?:tomorrow|48\s*h|next\s+2\s+days)\b/i.test(t)) d.turnaround = "48h";
-  else if (/\b(?:this\s+week|this\s+weekend|saturday|sunday)\b/i.test(t)) d.turnaround = "this_week";
-  else if (/\bflexible\b/i.test(t)) d.turnaround = "flexible";
+  const privateHome = gigPrivateHome(t);
+  if (privateHome !== undefined) d.privateHome = privateHome;
+
+  if (gigWorkTiming(t, /\b(?:today|tonight|same[- ]day)\b/gi)) d.turnaround = "same_day";
+  else if (gigWorkTiming(t, /\b(?:tomorrow|next[- ]day|next (?:2|two) days|(?:within|in) (?:(?:a|one|1) day|(?:2|two) days|24\s*(?:h|hrs?|hours?))|(?:(?:within|in) )?48\s*(?:h|hrs?|hours?))\b/gi)) d.turnaround = "48h";
+  else if (gigWorkTiming(t, /\b(?:this week(?:end)?|saturday|sunday)\b/gi)) d.turnaround = "this_week";
+  else if (gigWorkTiming(t, /\b(?:asap|as soon as possible)\b/gi)) d.turnaround = "same_day";
+  else if (gigWorkTiming(t, /\b(?:flexible|no rush|no hurry|whenever(?: works|(?=\s*(?:$|[.,;!?])))|at your convenience)\b/gi)) d.turnaround = "flexible";
 
   const skills: string[] = [];
   for (const [rx, sk] of SKILL_HINTS) {
-    if (rx.test(t) && !skills.includes(sk)) skills.push(sk);
+    for (const hit of roleText.matchAll(new RegExp(rx.source, "gi"))) {
+      const before = roleText.slice(0, hit.index);
+      const after = roleText.slice(hit.index + hit[0].length);
+      if (/\b(?:no need for|no|not|never|without|don'?t need|do not need|doesn'?t need|does not need)(?: (?:a|an|any))? $/i.test(before)) continue;
+      if (/^ (?:experience )?(?:not|isn'?t|is not) (?:needed|required|wanted)\b/i.test(after)) continue;
+      skills.push(sk);
+      break;
+    }
   }
   if (skills.length) d.skills = skills;
 
-  const titleHit = /(?:post(?:ing)?\s+(?:a\s+)?(?:new\s+)?gig(?:\s+for)?|gig(?:\s+post(?:ing)?)?\s*:|(?:need|looking\s+for|seeking)\s+(?:a|an|\d+)\s+|hiring\s+(?:a\s+)?freelance\s+)([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;(]|$)|\s+(?:in|at|near|on|for|paying|remote|hybrid|on-?site|in[- ]person|today|tomorrow|this)\b|\$)/i.exec(t);
-  if (titleHit) {
-    const raw = titleHit[1]!.trim();
-    if (raw.length >= 2) d.title = raw.toLowerCase();
-  }
   return d;
+}
+
+function gigWorkTiming(text: string, timing: RegExp): boolean {
+  for (const hit of text.matchAll(timing)) {
+    const before = text.slice(0, hit.index)
+      .replace(/\b(?:(?:today|tonight|tomorrow|same[- ]day|next[- ]day|this week(?:end)?|saturday|sunday|asap|flexible) (?:or|nor) )+$/i, "")
+      .replace(/\s+(?:\$|usd\s*)?[\d,.]+(?:\s+(?:usd|dollars?))?(?:\s*(?:\/\s*(?:hr|hour|day)|(?:per|an?)\s+(?:hr|hour|day)|daily|hourly|flat|total|fixed))?\s*$/i, "");
+    const after = text.slice(hit.index + hit[0].length);
+    if (/^(?:saturday|sunday)$/i.test(hit[0]) &&
+        (/\b(?:next|following|a week from) $/i.test(before) || /^ (?:(?:of )?next week|after next|week)\b/i.test(after))) continue;
+    if (/^same[- ]day$/i.test(hit[0]) &&
+        (/\bexperience with $/i.test(before) || /^ (?:\w+ ){0,2}experience\b/i.test(after) ||
+          (/\bworked $/i.test(before) && /^ (?:events?|gigs?|jobs?|shifts?) before\b/i.test(after)))) continue;
+    if (/(?:\b(?:not|never|no|without|isn['’]?t|aren['’]?t|pay(?:s|ing|ment| ?day|check|roll)?|paid|payout|deposit|reply|respond|confirm|call|email|text|rsvp|apply|message(?:\s+(?:me|us))?|let\s+(?:me|us)\s+know|get\s+back\s+to\s+(?:me|us))(?:\s+(?:due|needed|required|is|will be|you|me|us|need for|to be|to|back)){0,3}|\b(?:don['’]?t|do not|doesn['’]?t|does not)\s+need(?:\s+(?:it|this|that))?)\s*$/i.test(before)) continue;
+    if (/^\s+(?:(?:(?:on|for|with)\s+(?:the\s+)?)?(?:pay(?:ment| ?day|check|roll)?|payout|deposit|reply|response|confirmation)|ago|weekly|(?:a|per|each) week|(?:(?:is )?not|isn't) (?:necessary|needed|required))\b/i.test(after)) continue;
+    return true;
+  }
+  return false;
+}
+
+export function gigRateInRange(d: Pick<GigPostingDraft, "rateUnit" | "rateMinCents" | "rateMaxCents">): boolean {
+  if (d.rateMinCents === undefined) return false;
+  const specUnit = RATE_UNIT_MAP[d.rateUnit ?? "fixed"];
+  return gigRateAllowed(specUnit, d.rateMinCents)
+    && gigRateAllowed(specUnit, d.rateMaxCents ?? d.rateMinCents);
 }
 
 export function gigProblem(p: GigPosting, now: number): string | undefined {
@@ -299,14 +488,13 @@ export function gigFacts(p: GigPosting): { intent: Intent; facets: Facet[] } {
   });
   const market: City = p.city ?? "nyc";
   const rateLabel = p.rateUnit === "hourly" ? "/hr" : p.rateUnit === "daily" ? "/day" : " fixed";
-  const lo = Math.round(p.rateMinCents / 100), hi = Math.round(p.rateMaxCents / 100);
   const facets: Facet[] = [
     f("revision", "fact", "Gig revision", [
       `${T.postingUpdatedAt}${p.updatedAt}`,
       ...(p.status === "closed" && p.closedReason ? [`${T.postingClosedReason}${p.closedReason}`] : []),
     ], "agent_private"),
     f("cat", "fact", `${p.title} gig`, [`${T.gigCategory}${p.category}`]),
-    f("rate", "fact", `Rate $${lo}${hi > lo ? `-$${hi}` : ""}${rateLabel}`, [`${T.gigRate}${p.rateUnit}:${p.rateMinCents}-${p.rateMaxCents}`]),
+    f("rate", "fact", `Rate ${gigRateAmount(p.rateMinCents, p.rateMaxCents)}${rateLabel}`, [`${T.gigRate}${p.rateUnit}:${p.rateMinCents}-${p.rateMaxCents}`]),
     f("mode", "fact", p.mode === "remote" ? "remote" : `${p.mode}${p.area ? ` in ${human(p.area)}` : ""}`, [
       `${T.mode}${p.mode}`,
       `${T.market}${market}`,
@@ -361,7 +549,7 @@ export function gigFromFacts(intent: Intent, facets: readonly Facet[]): GigPosti
     rateUnit,
     rateMinCents: Number.isFinite(rateMinCents) ? rateMinCents : 0,
     rateMaxCents: Number.isFinite(rateMaxCents) ? rateMaxCents : 0,
-    mode: (one(T.mode) ?? "onsite") as BusinessMode,
+    mode: (one(T.mode) ?? "onsite") as CareerMode,
     ...(one(T.area) ? { area: one(T.area)! } : {}),
     ...(city ? { city } : {}),
     skills,

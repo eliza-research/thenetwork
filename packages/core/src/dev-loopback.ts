@@ -3,13 +3,10 @@ export type DevLoopbackEnv = Record<string, string | undefined>;
 const DEPLOYED_ENV_VALUES = new Set(["production", "prod", "staging", "stage"]);
 
 export function isDevLoopbackAllowed(env: DevLoopbackEnv = process.env): boolean {
-  if (env.PLATFORM_ENV !== "dev" || env.NODE_ENV === "production") return false;
-  const marketingEnv = env.MARKETING_ENV?.trim().toLowerCase();
+  const nodeEnv = env.NODE_ENV?.trim().toLowerCase();
+  if (env.PLATFORM_ENV !== "dev" || (nodeEnv && DEPLOYED_ENV_VALUES.has(nodeEnv))) return false;
   const networkEnv = env.NETWORK_ENV?.trim().toLowerCase();
-  if ((marketingEnv && DEPLOYED_ENV_VALUES.has(marketingEnv)) || (networkEnv && DEPLOYED_ENV_VALUES.has(networkEnv))) {
-    return false;
-  }
-  return true;
+  return !networkEnv || !DEPLOYED_ENV_VALUES.has(networkEnv);
 }
 
 /**
@@ -19,7 +16,7 @@ export function isDevLoopbackAllowed(env: DevLoopbackEnv = process.env): boolean
  * or `SIMULATION_MODE=1`) is set.
  */
 export function isSimulationLoopbackAllowed(env: DevLoopbackEnv = process.env): boolean {
-  const candidates = [env.PLATFORM_ENV, env.MARKETING_ENV, env.NETWORK_ENV, env.NODE_ENV]
+  const candidates = [env.PLATFORM_ENV, env.NETWORK_ENV, env.NODE_ENV]
     .map((v) => v?.trim().toLowerCase() ?? "")
     .filter(Boolean);
   if (candidates.some((v) => DEPLOYED_ENV_VALUES.has(v))) return false;
@@ -35,8 +32,10 @@ function loopbackOverrideAllowed(env: DevLoopbackEnv): boolean {
 }
 
 export function isLoopbackHostname(hostname: string): boolean {
-  const normalized = hostname.trim().toLowerCase();
-  return normalized === "127.0.0.1" || normalized === "localhost" || normalized === "[::1]" || normalized === "::1";
+  const normalized = hostname.trim().toLowerCase().replace(/\.$/, "");
+  if (normalized === "localhost" || normalized.endsWith(".localhost") || normalized === "[::1]" || normalized === "::1") return true;
+  const v4 = parseIpv4Octets(normalized);
+  return v4 !== null && v4[0] === 127;
 }
 
 function parseIpv4Octets(host: string): [number, number, number, number] | null {
@@ -116,7 +115,14 @@ export function isPrivateOrLoopbackHost(hostname: string): boolean {
     stripped === "localhost" ||
     stripped.endsWith(".localhost") ||
     stripped.endsWith(".local") ||
-    stripped.endsWith(".internal")
+    stripped.endsWith(".internal") ||
+    stripped === "home.arpa" ||
+    stripped.endsWith(".home.arpa") ||
+    stripped.endsWith(".invalid") ||
+    stripped.endsWith(".test") ||
+    stripped.endsWith(".example") ||
+    stripped.endsWith(".onion") ||
+    stripped.endsWith(".alt")
   ) {
     return true;
   }
@@ -141,6 +147,9 @@ export function isPrivateOrLoopbackHost(hostname: string): boolean {
     if (h0 === 0x0100 && h1 === 0 && h2 === 0 && h3 === 0) return true;
     // 2001::/32 (Teredo), 2001:db8::/32 (documentation), 2002::/16 (6to4)
     if ((h0 === 0x2001 && (h1 === 0 || h1 === 0x0db8)) || h0 === 0x2002) return true;
+    // 2001:2::/48 (benchmarking, RFC 5180), 3fff::/20 (documentation, RFC 9637)
+    if (h0 === 0x2001 && h1 === 0x0002 && h2 === 0) return true;
+    if (h0 === 0x3fff && (h1 & 0xf000) === 0) return true;
     // fc00::/7 (ULA), fe80::/10 (link-local), fec0::/10 (site-local), ff00::/8 (multicast)
     if ((h0 & 0xfe00) === 0xfc00 || (h0 & 0xffc0) === 0xfe80 || (h0 & 0xffc0) === 0xfec0 || (h0 & 0xff00) === 0xff00) return true;
     // Also reject any ::1 / loopback if slipped past above
@@ -196,7 +205,7 @@ export function devLoopbackUrl(override: string | undefined, env: DevLoopbackEnv
 }
 
 export function devMockServicesBaseUrl(env: DevLoopbackEnv = process.env): string | undefined {
-  return devLoopbackUrl(env.MOCK_SERVICES_URL, env) ?? devLoopbackUrl(env.MARKETING_MOCK_BASE_URL, env);
+  return devLoopbackUrl(env.MOCK_SERVICES_URL, env);
 }
 
 export function resolveDevLoopbackUrl(

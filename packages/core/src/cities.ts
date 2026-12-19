@@ -5,7 +5,7 @@
 
 import { km } from "./geo.ts";
 import { fairMidpointCostScaled, fairMidpointNetCostScaled, isValidMidpoint } from "./generated/venueSelection.ts";
-import { registerCityTimezone } from "./time.ts";
+import { registerCityTimezone, resetCityTimezones, unregisterCityTimezone } from "./time.ts";
 import type { CityBarrier, CityId, CityNeighborhood, CitySpec, CityZone, LaunchCity, NeighborhoodSpec, VenueCategory, VenueHoursSlot, VenuePersonaPrior, VenueRecord } from "./types.ts";
 
 export type { CityBarrier, CityId, CityNeighborhood, CitySpec, CityZone, LaunchCity, NeighborhoodSpec };
@@ -105,7 +105,7 @@ const SF_SPEC: CitySpec = {
   anchorZip: "94102",
   aliases: ["sf", "san francisco", "bay area", "san fran"],
   center: { lat: 37.7749, lng: -122.4194 },
-  dateMaxMinutes: 25,
+  loveMaxMinutes: 25,
   groupMaxMinutes: 35,
   kmPerMinute: 0.25,
   baseMinutes: 8,
@@ -392,7 +392,7 @@ const NYC_SPEC: CitySpec = {
   anchorZip: "10003",
   aliases: ["nyc", "new york", "new york city", "manhattan", "brooklyn", "queens", "bronx"],
   center: { lat: 40.7359, lng: -73.9911 },
-  dateMaxMinutes: 25,
+  loveMaxMinutes: 25,
   groupMaxMinutes: 35,
   kmPerMinute: 0.28,
   baseMinutes: 8,
@@ -682,7 +682,7 @@ const LA_SPEC: CitySpec = {
   anchorZip: "90013",
   aliases: ["la", "los angeles", "socal", "dtla", "hollywood", "santa monica", "silver lake"],
   center: { lat: 34.0522, lng: -118.2437 },
-  dateMaxMinutes: 35,
+  loveMaxMinutes: 35,
   groupMaxMinutes: 45,
   kmPerMinute: 0.42,
   baseMinutes: 10,
@@ -920,7 +920,7 @@ const CHICAGO_SPEC: CitySpec = {
   anchorZip: "60607",
   aliases: ["chicago", "chi", "chicagoland", "windy city", "the loop", "west loop", "wicker park", "logan square"],
   center: { lat: 41.8819, lng: -87.6278 },
-  dateMaxMinutes: 30,
+  loveMaxMinutes: 30,
   groupMaxMinutes: 40,
   kmPerMinute: 0.30,
   baseMinutes: 8,
@@ -1149,7 +1149,7 @@ const MIAMI_SPEC: CitySpec = {
   anchorZip: "33131",
   aliases: ["miami", "mia", "south beach", "sobe", "miami beach", "brickell", "wynwood", "coral gables"],
   center: { lat: 25.7781, lng: -80.1918 },
-  dateMaxMinutes: 35,
+  loveMaxMinutes: 35,
   groupMaxMinutes: 45,
   kmPerMinute: 0.40,
   baseMinutes: 10,
@@ -1345,7 +1345,7 @@ const MIAMI_SPEC: CitySpec = {
 // ---- Registry & Pre-Indexed Lookup Tables ----
 
 function normText(text: string): string {
-  return text.toLowerCase().replace(/[^a-z0-9\s/-]+/g, " ").replace(/\s+/g, " ").trim();
+  return text.toLowerCase().replace(/['\u2019\u02bc]/g, "").replace(/[^a-z0-9\s/-]+/g, " ").replace(/\s+/g, " ").trim();
 }
 
 interface NeighborhoodSubstringEntry {
@@ -1465,6 +1465,14 @@ const globalNeighborhoodOwner = new Map<string, CityId | null>();
 const allSeedVenuesBacking: VenueRecord[] = [];
 const cityIdsBacking: CityId[] = [];
 
+const BUILTIN_CITY_SPECS: Readonly<Record<LaunchCity, CitySpec>> = {
+  sf: SF_SPEC,
+  nyc: NYC_SPEC,
+  la: LA_SPEC,
+  chicago: CHICAGO_SPEC,
+  miami: MIAMI_SPEC,
+};
+
 export const CITIES: Record<LaunchCity, CitySpec> = {
   sf: SF_SPEC,
   nyc: NYC_SPEC,
@@ -1474,6 +1482,7 @@ export const CITIES: Record<LaunchCity, CitySpec> = {
 };
 
 export const CITY_IDS: readonly LaunchCity[] = ["sf", "nyc", "la", "chicago", "miami"];
+const BUILTIN_CITY_ID_SET: ReadonlySet<string> = new Set<string>(CITY_IDS);
 
 function getCityIndex(id: CityId): CityIndex | undefined {
   return indexRegistry.get(id) ?? indexRegistry.get(id.trim().toLowerCase());
@@ -1515,8 +1524,42 @@ export function registerCity(spec: CitySpec): void {
   rebuildDerivedRegistryCaches();
 }
 
-for (const spec of [SF_SPEC, NYC_SPEC, LA_SPEC, CHICAGO_SPEC, MIAMI_SPEC]) {
-  registerCity(spec);
+/**
+ * Unregister a dynamically registered non-built-in city and rebuild derived caches.
+ * Built-in launch cities (CITY_IDS) cannot be removed; returns false without mutating them.
+ */
+export function unregisterCity(id: CityId): boolean {
+  const key = id.trim().toLowerCase();
+  if (!key || BUILTIN_CITY_ID_SET.has(key)) return false;
+  const existed = registry.delete(key);
+  indexRegistry.delete(key);
+  const hadCitiesEntry = Object.prototype.hasOwnProperty.call(CITIES, key);
+  if (hadCitiesEntry) delete (CITIES as Record<string, CitySpec>)[key];
+  const tzExisted = unregisterCityTimezone(key);
+  if (existed) rebuildDerivedRegistryCaches();
+  return existed || hadCitiesEntry || tzExisted;
+}
+
+/** Remove all dynamically registered cities and restore the 5 built-in launch cities cleanly. */
+export function resetRegisteredCities(): void {
+  for (const key of new Set([...registry.keys(), ...Object.keys(CITIES)])) {
+    if (BUILTIN_CITY_ID_SET.has(key)) continue;
+    registry.delete(key);
+    indexRegistry.delete(key);
+    delete (CITIES as Record<string, CitySpec>)[key];
+  }
+  resetCityTimezones();
+  for (const id of CITY_IDS) {
+    const spec = BUILTIN_CITY_SPECS[id];
+    registry.set(id, spec);
+    indexRegistry.set(id, buildCityIndex(spec));
+    (CITIES as Record<string, CitySpec>)[id] = spec;
+  }
+  rebuildDerivedRegistryCaches();
+}
+
+for (const id of CITY_IDS) {
+  registerCity(BUILTIN_CITY_SPECS[id]);
 }
 
 export function getCity(id: CityId): CitySpec | undefined {
@@ -1542,14 +1585,21 @@ function findNeighborhoodInIndex(idx: CityIndex, area: string): CityNeighborhood
   if (!q) return undefined;
   const hit = idx.byNormArea.get(q);
   if (hit) return hit;
+  // Longest match wins: a short alias contained in a longer one ("loop" in
+  // "west loop") must not shadow it just because it is listed first.
+  let best: CityNeighborhood | undefined;
+  let bestLen = 0;
   for (let i = 0; i < idx.substringEntries.length; i++) {
     const entry = idx.substringEntries[i]!;
-    if (entry.normName && new RegExp(`\\b${entry.normName}\\b`).test(q)) return entry.neighborhood;
-    for (let j = 0; j < entry.normAliases.length; j++) {
-      if (new RegExp(`\\b${entry.normAliases[j]!}\\b`).test(q)) return entry.neighborhood;
+    const candidates = entry.normName ? [entry.normName, ...entry.normAliases] : entry.normAliases;
+    for (const cand of candidates) {
+      if (cand.length > bestLen && new RegExp(`\\b${cand}\\b`).test(q)) {
+        best = entry.neighborhood;
+        bestLen = cand.length;
+      }
     }
   }
-  return undefined;
+  return best;
 }
 
 /** Live view of every registered city's seed venues (reflects registerCity() calls). */
@@ -1639,12 +1689,12 @@ export function estimateTravelMinutes(city: CityId, fromArea: string, toArea: st
 export function chooseFairMidpoint(
   city: CityId,
   areas: string[],
-  mode: "date" | "group" = "date"
+  mode: "love" | "group" = "love"
 ): FairMidpointResult | undefined {
   const idx = getCityIndex(city);
   if (!idx || areas.length === 0 || idx.spec.neighborhoods.length === 0) return undefined;
   const { spec } = idx;
-  const baseLimit = mode === "group" ? spec.groupMaxMinutes : spec.dateMaxMinutes;
+  const baseLimit = mode === "group" ? spec.groupMaxMinutes : spec.loveMaxMinutes;
 
   const nAreas = areas.length;
   const resolvedIdx = new Int32Array(nAreas);

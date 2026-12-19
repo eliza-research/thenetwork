@@ -1,9 +1,9 @@
-// Plans in the simulator (plans v1.1, docs/results/2026-10-08-plans.md "For the simulator owner").
+// Plans in the simulator (plans v1.1, archived 2026-10-08 plans report "For the simulator owner").
 // Hidden-truth models for small group plans: how much a persona likes an activity, whether it says
 // yes to an anonymous, time-specific plan probe, what it answers to the weekly "What's your week
 // like?" check-in, how much it enjoys a plan it went to (the plan oracle), whether it would do it
 // again, and whether it opts in to a crew. The starting point is the engine plans harness
-// (packages/engine/experiments/plansHarness.ts: planYesProb, checkInAnswer, planEnjoyment,
+// (planYesProb, checkInAnswer, planEnjoyment,
 // crewOptIn, DEFAULT_CAPTURE) with the same formulas and draws, so the two agree for the same seed.
 // Only the simulator reads this; the Network under test sees only the persona's words.
 //
@@ -16,6 +16,7 @@
 import { DAY, HOUR, canBeMatched, type City, type MemberId } from "@thenetwork/core";
 import { ACTIVITIES, activityById, type ActivityType } from "../../engine/src/packs/network/activities.ts";
 import { candidateSlots, type TimeSlot } from "../../engine/src/attention.ts";
+import { DEFAULT_ATTENTION } from "../../engine/src/config.ts";
 import { PAIR_CHEMISTRY_SD, type Oracle } from "./oracle.ts";
 import { ensurePersonaStrata, type Persona } from "./persona.ts";
 import { extractiveGroupDrag } from "./strata-shared.ts";
@@ -166,7 +167,7 @@ export const optsInToCheckIn = (seed: number | string, p: Persona, m: CaptureMod
  * / 19:00, from 24 hours ahead) it is truly free for with p = recall, plus busy ones with p = falsePositive.
  */
 export function checkInWindows(p: Persona, now: number, city: City, seed: number | string, free: (t: number) => boolean, m: CaptureModel = DEFAULT_CAPTURE): TimeSlot[] {
-  const slots = candidateSlots(CITY_TZ[city], now, { window: { start: now, end: now + 7 * DAY } });
+  const slots = candidateSlots(CITY_TZ[city], now, { window: { start: now, end: now + 7 * DAY + DEFAULT_ATTENTION.availability.slotHours * HOUR } });
   return slots.filter(s => new Rng(hash32(seed, "checkin-ans", p.id, s.start)).next() < (free(s.start) ? m.recall : m.falsePositive));
 }
 

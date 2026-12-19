@@ -1,8 +1,8 @@
 import { getCity } from "@thenetwork/core";
-import { initial, step as stepProfileRead, type ProfileRead } from "../../core/src/generated/savedProfileRead.ts";
-import { savedProfileFitsReply, savedProfileLocation } from "../../core/src/generated/savedProfileJourney.ts";
-import { APPS, keywordApp, type AppId, type AppInfo } from "../../platform/src/apps.ts";
-import type { Membership } from "../../platform/src/store.ts";
+import { initial, step as stepProfileRead, type ProfileRead } from "@thenetwork/core/rules/savedProfileRead";
+import { savedProfileFitsReply, savedProfileLocation } from "@thenetwork/core/rules/savedProfileJourney";
+import { APPS, keywordApp, type AppId, type AppInfo } from "@thenetwork/platform/apps";
+import type { Membership } from "@thenetwork/platform/store";
 
 export type ProfileReadRequest = { decision: ProfileRead; app?: AppId };
 
@@ -35,10 +35,12 @@ export function profileReadRequest(
     /^what(?: is|'s|s) (.+)$/u.exec(t);
   const raw = read?.[1] ?? "";
   const subjectPhrase = raw.replace(/^(?:saved\s+)?(?:on|in)\s+/u, "");
-  const wholeRead = !!read && /^(?:my|the|his|her|their|your|ur|[\p{L}][\p{L}'-]*'s)\s+(?:(?:saved|stored|current)\s+)*(?:[\p{L}\p{N}.'-]+(?:\s+(?:and|or)\s+[\p{L}\p{N}.'-]+)*\s+)?(?:(?:saved|stored|current)\s+)*profiles?(?:\s+(?:i saved|you saved|you have saved))?$/u.test(subjectPhrase);
+  const otherPossessive = /^my (?:[\p{L}][\p{L}'-]*\s+)*[\p{L}][\p{L}-]*(?:'s|s')\s+(?:(?:saved|stored|current)\s+)*(?:[\p{L}\p{N}.'-]+(?:\s+(?:and|or)\s+[\p{L}\p{N}.'-]+)*\s+)?(?:(?:saved|stored|current)\s+)*profiles?(?:\s+(?:i saved|you saved|you have saved))?$/u.test(subjectPhrase);
+  const wholeRead = !!read && (otherPossessive || /^(?:my|the|his|her|their|your|ur|[\p{L}][\p{L}'-]*'s)\s+(?:(?:saved|stored|current)\s+)*(?:[\p{L}\p{N}.'-]+(?:\s+(?:and|or)\s+[\p{L}\p{N}.'-]+)*\s+)?(?:(?:saved|stored|current)\s+)*profiles?(?:\s+(?:i saved|you saved|you have saved))?$/u.test(subjectPhrase));
   const ownSubject =
-    subjectPhrase.startsWith("my ") ||
-    (subjectPhrase.startsWith("the ") && /\s(?:i saved|you saved|you have saved)$/u.test(subjectPhrase));
+    !otherPossessive &&
+    (subjectPhrase.startsWith("my ") ||
+      (subjectPhrase.startsWith("the ") && /\s(?:i saved|you saved|you have saved)$/u.test(subjectPhrase)));
   const subject = subjectPhrase.replace(/^(?:my|the) /u, "").replace(/ (?:i saved|you saved|you have saved)$/u, "");
   const appText = subject
     .replace(/\bprofiles?$/u, "")

@@ -9,7 +9,7 @@ import { teenFriendApp, teenFriendCategory } from "../../../packages/core/src/ge
 import {
   Alert, Button, Countdown, Disclosure, FactLine, Input, ReviewActions as ReviewActionsView,
   ReviewCard, ReviewPerson, Segments, StatusMark, VenueLink as VenueLinkView, type ReviewFlag, type StatusTone,
-} from "@thenetwork/ui";
+} from "@thenetwork/ui/console";
 import type { WorkIntroChannel } from "@thenetwork/core";
 import { ALL_SEED_VENUES } from "../../../packages/core/src/cities.ts";
 import type { ReviewReason, StaffPlanPreview, StaffProbePreview } from "../src/types.ts";

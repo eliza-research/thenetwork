@@ -22,7 +22,7 @@ import {
   type RuntimeEnvironment,
   type SanitizedExternalQuery,
 } from "@thenetwork/core";
-import type { SQL } from "../../../core/src/runtime/postgres.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import { platformEnv } from "../env.ts";
 import { filterExcludedEmployers } from "./career.ts";
 import { eventPassesRedLines } from "./events.ts";
@@ -66,7 +66,7 @@ const CACHE_POOL_LIMIT = 20;
 const EVENT_REC_KINDS: ReadonlySet<ExternalRecKind> = new Set([
   "ExtPublicEvent",
   "ExtPublicMunicipalEvent",
-  "ExtDatingSingles",
+  "ExtLoveSingles",
 ]);
 
 function toCanonicalRankContext(opts: ExternalRecQueryOptions, limit?: number, allowExpired = false): ExternalRecRankContext {
@@ -455,10 +455,12 @@ export class CompositeExternalRecProvider {
         blockedReason ??= breakerCheck.reason ?? "circuit_open";
         continue;
       }
+      const probeGrant = breakerCheck.probeGrant;
 
       const aimd = this.aimds.get(provider.id)!;
       const aimdCheck = aimd.canDispatch();
       if (!aimdCheck.allowed) {
+        if (probeGrant !== undefined) breaker.releaseProbe(probeGrant);
         blockedReason ??= "aimd_backoff";
         continue;
       }
@@ -479,6 +481,7 @@ export class CompositeExternalRecProvider {
       });
       const gcraDecision = this.gcra.tryReserve(gcraSpecs);
       if (!gcraDecision.allowed) {
+        if (probeGrant !== undefined) breaker.releaseProbe(probeGrant);
         blockedReason ??= "gcra_rate_limited";
         continue;
       }
@@ -489,7 +492,7 @@ export class CompositeExternalRecProvider {
         result = await provider.fetchCandidates({ ...query, limit: CACHE_POOL_LIMIT }, ctx);
       } catch (err) {
         const latencyMs = Math.max(0, this.clock.now() - startMs);
-        breaker.recordDelivery({ ok: false, status: 503 });
+        breaker.recordDelivery({ ok: false, status: 503, probeGrant });
         aimd.record({
           ok: false,
           status: 503,
@@ -522,7 +525,7 @@ export class CompositeExternalRecProvider {
 
       if (!result.ok) {
         const status = result.status || 503;
-        breaker.recordDelivery({ ok: false, status });
+        breaker.recordDelivery({ ok: false, status, probeGrant });
         aimd.record({
           ok: false,
           status,
@@ -538,7 +541,7 @@ export class CompositeExternalRecProvider {
         continue;
       }
 
-      breaker.recordDelivery({ ok: true, status: result.status || 200 });
+      breaker.recordDelivery({ ok: true, status: result.status || 200, probeGrant });
       aimd.record({
         ok: true,
         status: result.status || 200,

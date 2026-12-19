@@ -4,14 +4,14 @@
 // enough). A client secret is stored the same way. The phone number of a grant stays on the server,
 // as platform.sessions keeps it; no tool and no response carries it.
 import { isDeepStrictEqual } from "node:util";
-import { removalFormMayRevoke } from "../../core/src/generated/connectedAssistants.ts";
-import { decideProfileClaim, type ProfileClaim } from "../../core/src/generated/mcpProfileSubmission.ts";
-import { signupDraftCanPrepare, signupDraftExpired, signupDraftGrantAllowed, signupDraftUnique } from "../../core/src/generated/mcpSignupDraft.ts";
-import { requestIsLive } from "../../core/src/generated/oauthGrantIssuance.ts";
-import { defaultScopes, scopeName, scopeOfferedOn, scopes as connectorScopes, signupPrefillAllowed, useSignupPrefill as markSignupPrefillUsed } from "../../core/src/generated/authorizationPages.ts";
-import { codeExchangeMayCommit, type CodeExchangeResult, refreshStoredAuthorityCurrent, type RefreshRotationResult } from "../../core/src/generated/oauthTokenLifecycle.ts";
-import type { PhoneHandoff } from "../../core/src/generated/agentPhoneHandoff.ts";
-import type { CloudGrantAuthority } from "../../core/src/svc/network-delegation.ts";
+import { removalFormMayRevoke } from "@thenetwork/core/rules/connectedAssistants";
+import { decideProfileClaim, type ProfileClaim } from "@thenetwork/core/rules/mcpProfileSubmission";
+import { signupDraftCanPrepare, signupDraftExpired, signupDraftGrantAllowed, signupDraftUnique } from "@thenetwork/core/rules/mcpSignupDraft";
+import { requestIsLive } from "@thenetwork/core/rules/oauthGrantIssuance";
+import { defaultScopes, scopeName, scopeOfferedOn, scopes as connectorScopes, signupPrefillAllowed, useSignupPrefill as markSignupPrefillUsed } from "@thenetwork/core/rules/authorizationPages";
+import { codeExchangeMayCommit, type CodeExchangeResult, refreshStoredAuthorityCurrent, type RefreshRotationResult } from "@thenetwork/core/rules/oauthTokenLifecycle";
+import type { PhoneHandoff } from "@thenetwork/core/rules/agentPhoneHandoff";
+import type { CloudGrantAuthority } from "@thenetwork/core/svc/network-delegation";
 import type { City } from "../../core/src/types.ts";
 import type { DomainId, McpAppId, Surface } from "./apps.ts";
 
@@ -19,7 +19,7 @@ export type Scope = "apps:read" | "membership:read" | "profile:write" | "profile
 export const FINISH_SIGNUP_REDIRECT_URI = "urn:thenetwork:finish-signup";
 export const DEFAULT_SCOPES = defaultScopes.map(scope => scopeName(scope) as Scope);
 export const SCOPES = connectorScopes.map(scope => scopeName(scope) as Scope);
-export const scopesOn = (app: McpAppId): Scope[] => connectorScopes.filter(scope => scopeOfferedOn(scope, app === "slop")).map(scope => scopeName(scope) as Scope);
+export const scopesOn = (app: McpAppId): Scope[] => connectorScopes.filter(scope => scopeOfferedOn(scope, app === "love")).map(scope => scopeName(scope) as Scope);
 export type ClientAuthMethod = "none" | "client_secret_basic" | "client_secret_post";
 
 export interface OAuthClient {
@@ -470,9 +470,20 @@ export class MemoryOAuthStore implements OAuthStore {
 
   async forgetPhone(phoneKey: string, e164: string, app?: McpAppId) {
     let n = 0;
+    const removedGrantIds = new Set<string>();
     for (const [k, d] of this.signupDrafts) if (d.phoneKey === phoneKey && (!app || d.app === app)) this.signupDrafts.delete(k);
-    for (const [k, g] of this.grants) if (g.phoneKey === phoneKey && (!app || g.app === app)) { this.dropGrant(k); n++; }
-    for (const [k, r] of this.requests) if (r.e164 === e164 && (!app || r.app === app)) this.requests.delete(k);
+    for (const [k, g] of this.grants) {
+      if (g.phoneKey === phoneKey && (!app || g.app === app)) {
+        removedGrantIds.add(k);
+        this.dropGrant(k);
+        n++;
+      }
+    }
+    for (const [k, r] of this.requests) {
+      if ((!app || r.app === app) && (r.e164 === e164 || (r.e164 === null && r.redirectUri === FINISH_SIGNUP_REDIRECT_URI && removedGrantIds.has(r.codeChallenge)))) {
+        this.requests.delete(k);
+      }
+    }
     return n;
   }
 
@@ -480,8 +491,6 @@ export class MemoryOAuthStore implements OAuthStore {
     for (const [id, request] of this.requests)
       if (request.personId === personId && (!app || request.app === app)) this.requests.delete(id);
     const grants = [...this.grants.values()].filter(grant => grant.personId === personId && (!app || grant.app === app));
-    const phones = new Set(grants.map(grant => grant.phoneKey));
-    for (const [k, d] of this.signupDrafts) if (phones.has(d.phoneKey) && (!app || d.app === app)) this.signupDrafts.delete(k);
     for (const grant of grants) this.dropGrant(grant.id);
     return grants.map(grant => structuredClone(grant));
   }

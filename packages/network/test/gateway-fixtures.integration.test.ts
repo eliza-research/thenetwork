@@ -15,7 +15,8 @@ import {randomUUID} from "node:crypto";
 import {SimClock, MINUTE} from "@thenetwork/core";
 import {cloneTestDb, DEV_PG_PORT} from "../../db/dev-pg.ts";
 import {svcSign} from "../../core/src/svc/svc-auth.ts";
-import {DELIVER_PATH, TURN_PATH, TURN_RECEIPT_PATH, type TurnReceiptRequest, type TurnRequest, type TurnResponse} from "../../core/src/svc/contract.ts";
+import { publicAppId } from "../../core/src/types.ts";
+import {NETWORK_APP_IDS, DELIVER_PATH, TURN_PATH, TURN_RECEIPT_PATH, type TurnReceiptRequest, type TurnRequest, type TurnResponse} from "../../core/src/svc/contract.ts";
 import {DryRunAdapter} from "../service/channel.ts";
 import {NetworkService} from "../service/service.ts";
 
@@ -34,7 +35,7 @@ beforeAll(async () => {
   cloud = await serveHttp({hostname: "127.0.0.1", port: 0, fetch: req => { cloudCalls.push(new URL(req.url).pathname); return Response.json({ok: false, error: "rejected", retryable: false}); }});
   service = new NetworkService({url, clock, photoStorage: null, instance: "gateway-fixtures-integration",
     env: {PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret, NETWORK_CLOUD_DELIVERY_ORIGIN: cloud.url.origin},
-    networks: [{id: "ntwrk:nyc", matchingEnabled: false}, {id: "slop:nyc", matchingEnabled: false}, {id: "friends:nyc", matchingEnabled: false}],
+    networks: [{id: "ntwrk:nyc", matchingEnabled: false}, {id: "love:nyc", matchingEnabled: false}, {id: "friendship:nyc", matchingEnabled: false}],
     network: {seed: 1}, notify: false, log: () => {},
     adapter: () => { const a = new DryRunAdapter(() => {}); a.direct = async () => { escaped++; return "dry_run"; }; a.deliver = async rows => { escaped += rows.length; return rows.map(r => ({id: r.id, status: "dry_run"})); }; return a; },
   });
@@ -67,7 +68,7 @@ function gatewayAccepts(res: TurnResponse): void {
       const invalid = (c.scope !== "all" && c.scope !== "app") || (c.state !== "opted_in" && c.state !== "opted_out")
         || !Number.isSafeInteger(c.at) || c.at <= 0
         || (c.scope === "all" && (c.app !== null || c.state !== "opted_out"))
-        || (c.scope === "app" && !["ntwrk", "slop", "peon", "friends"].includes(String(c.app)));
+        || (c.scope === "app" && (!c.app || !NETWORK_APP_IDS.includes(c.app)));
       expect(invalid).toBe(false);
     }
   }
@@ -115,28 +116,28 @@ test("fixture 2 (STOP): line-wide opt-out the gateway mirrors into its consent l
   expect(res.consent).toMatchObject({state: "opted_out", scope: "all", app: null});
 }, 60_000);
 
-test("fixture 3 (leave slop): an app-scoped leave the gateway must not apply to the shared line", async () => {
+test("fixture 3 (leave love): an app-scoped leave the gateway must not apply to the shared line", async () => {
   const phone = "+14155550703";
   // Joining over the gateway path: no `app` on the request, the app comes from the keyword.
   expect((await gateway(phone, "slop.date")).outcome).toBe("handled");
-  expect(await gateway(phone, "Ada, 29")).toMatchObject({outcome: "handled", reason: "joined", app: "slop"});
-  const leave = await gateway(phone, "leave slop");
+  expect(await gateway(phone, "Ada, 29")).toMatchObject({outcome: "handled", reason: "joined", app: publicAppId("love")});
+  const leave = await gateway(phone, "leave love");
   expect(leave).toMatchObject({outcome: "handled", reason: "left"});
   if (leave.outcome !== "handled") return;
-  expect(leave.consent).toMatchObject({state: "opted_out", scope: "app", app: "slop"});
+  expect(leave.consent).toMatchObject({state: "opted_out", scope: "app", app: publicAppId("love")});
 }, 60_000);
 
 test("fixture 4 (an open turn): a member's free question reaches the agent with the service's member context", async () => {
   const phone = "+14155550704";
   expect((await gateway(phone, "friends.help")).outcome).toBe("handled");
   const joined = await gateway(phone, "Ada, 29");
-  expect(joined).toMatchObject({outcome: "handled", reason: "joined", app: "friends"});
+  expect(joined).toMatchObject({outcome: "handled", reason: "joined", app: publicAppId("friendship")});
   for (const text of ONBOARDING) await gateway(phone, text);
   const turn = await gateway(phone, "what's a good first date spot?");
   expect(turn.outcome).toBe("open");
   if (turn.outcome !== "open") return;
   // The gateway forwards exactly these as networkTurn {app, memberId, messageId, context}.
-  expect(turn).toMatchObject({channel: "twilio", app: "friends", memberId: (joined as {memberId: string}).memberId});
+  expect(turn).toMatchObject({channel: "twilio", app: publicAppId("friendship"), memberId: (joined as {memberId: string}).memberId});
   expect(turn.context.firstName).toBe("Ada");
   expect(turn.context.singlePlayer).toBe(false);
 }, 60_000);

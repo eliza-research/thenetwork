@@ -3,7 +3,7 @@
 import { ASSISTANT_LABEL, assertSendableUrl, assistantLink, buttonPageLink, updatePrompt } from "./links.ts";
 import type { Delivery } from "./surface.ts";
 import type { InboxItem } from "./types.ts";
-import { threadUpdateCommand, threadUpdatePageSize } from "../../core/src/generated/notificationAcknowledgement.ts";
+import { threadUpdateCommand, threadUpdatePageSize } from "@thenetwork/core/rules/notificationAcknowledgement";
 
 export const MAX_THREAD_LINES = threadUpdatePageSize;
 const UPDATE_REPLY = `Reply "${threadUpdateCommand}" to see them.`;
@@ -13,7 +13,7 @@ export function headline(n: number): string {
 }
 
 export function composeThreadText(items: readonly InboxItem[]): string {
-  const lines = items.slice(0, MAX_THREAD_LINES).map(i => i.summary.trim());
+  const lines = items.slice(0, MAX_THREAD_LINES).map(i => i.summary.replace(/\s+/g, " ").trim());
   const more = items.length - lines.length;
   if (more > 0) lines.push(`+${more} more. ${UPDATE_REPLY}`);
   return lines.join("\n");

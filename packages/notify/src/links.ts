@@ -3,11 +3,11 @@
 //    Safari instead of opening the app.
 //  - Fill-only parameters: ChatGPT ?prompt= (its ?q= auto-sends on the web), Claude /new?q=, Grok ?q=
 //    (Grok asks "Send this message?"). We never rely on auto-send.
-//  - The prompt carries only the task token: no names, no match details, no app brand (a dating
+//  - The prompt carries only the task token: no names, no match details, no app brand (a love
 //    update reads "The Network"), never a login code.
 //  - Our own domain only; public shorteners are filtered by carriers.
 
-import { linkedAssistants, type LinkedAssistant, updateHandoffPrefix, updateLinkTemplate, updatePromptLead } from "../../core/src/generated/agentEntry.ts";
+import { linkedAssistants, type LinkedAssistant, updateHandoffPrefix, updateLinkTemplate, updatePromptLead } from "@thenetwork/core/rules/agentEntry";
 import { TOKEN_PATTERN } from "./reference.ts";
 import type { Assistant } from "./types.ts";
 
@@ -42,6 +42,7 @@ export function buttonPageLink(token: string, base = DEFAULT_PAGE_BASE): string 
 
 /** Throws unless the URL is https, on an allowed host, not a shortener, and fits one SMS segment. */
 export function assertSendableUrl(url: string, extraHosts: string[] = []): string {
+  if (/[\s\u0000-\u001f\u007f]/u.test(url)) throw new Error(`whitespace or control characters not allowed: ${JSON.stringify(url)}`);
   const u = new URL(url);
   if (u.protocol !== "https:") throw new Error(`not https: ${url}`);
   if (u.username || u.password) throw new Error(`userinfo not allowed: ${url}`);

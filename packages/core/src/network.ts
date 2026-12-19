@@ -176,6 +176,13 @@ export interface NetworkContext {
   /** For a queue-backed channel, read the outcome of a prior committed send. Undefined means unresolved. */
   initialInviteReceipt?(messageId: string): InitialInviteReceipt | undefined;
   /**
+   * For a queue-backed channel: the outcome of a committed send. "not_sent": it ended without leaving (never
+   * accepted, not in doubt); "sent": it was accepted; undefined: still open or in doubt.
+   */
+  sendOutcome?(messageId: string): "sent" | "not_sent" | undefined;
+  /** For a queue-backed channel: sends counted in a stored streak saved without send ids that provably never left. */
+  legacyUnsent?(memberId: MemberId): { outbound: number; unsol: number } | undefined;
+  /**
    * Public view of joined members in core types, as a perfect onboarding/extraction would
    * capture it (stated interests, intents, presence, boundaries and private disclosures
    * as agent_private facets). Hidden truth is never included.

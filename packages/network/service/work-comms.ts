@@ -1,6 +1,9 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import {
   LeakGuard,
+  optOutPhrase,
+  parseOptOut,
+  publicAppId,
   resolveDevLoopbackUrl,
   resolvePublicHttpsUrl,
   type AppId,
@@ -132,6 +135,11 @@ function attachDailyMeetingToken(roomUrl: string, token: string): string {
   }
 }
 
+function workDispatchApp({ app, oppId }: WorkEmailDispatchRequest | VideoMeetingDispatchRequest) {
+  const original = publicAppId(app);
+  return oppId.startsWith(`${original}.`) ? original : app;
+}
+
 export function workEmailTagValue(oppId: string): string {
   return oppId.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 256);
 }
@@ -159,7 +167,7 @@ function resolveDevMockBaseUrl(
 ): string | undefined {
   const mode = (env.PLATFORM_ENV ?? env.NODE_ENV ?? "").trim().toLowerCase();
   if (mode === "production" || mode === "staging" || mode === "prod") return undefined;
-  const raw = env.MOCK_SERVICES_URL?.trim() || env.MARKETING_MOCK_BASE_URL?.trim();
+  const raw = env.MOCK_SERVICES_URL?.trim();
   if (!raw) return undefined;
   try {
     const parsed = new URL(raw);
@@ -208,7 +216,8 @@ export function workEmailTransportFromEnv(
       const cand = req.candidateEmail.trim();
       const mgr = req.managerEmail.trim();
       const sameRecipient = cand.toLowerCase() === mgr.toLowerCase();
-      const idempotencyKey = `work-email:${req.app}:${req.oppId}`;
+      const app = workDispatchApp(req);
+      const idempotencyKey = `work-email:${app}:${req.oppId}`;
       const payload = {
         from,
         to: [cand],
@@ -217,7 +226,7 @@ export function workEmailTransportFromEnv(
         text: bodyText,
         tags: [
           { name: "opportunity_id", value: workEmailTagValue(req.oppId) },
-          { name: "app", value: req.app },
+          { name: "app", value: app },
         ],
         ...(resendMode ? {} : { opportunityId: req.oppId, idempotencyKey }),
       };
@@ -322,7 +331,7 @@ export function videoMeetingTransportFromEnv(
         return { ok: false, error: "leak_guard_blocked" };
       }
       const durationMinutes = req.durationMinutes ?? 30;
-      const idempotencyKey = `work-video:${req.app}:${req.oppId}:${req.startAt}`;
+      const idempotencyKey = `work-video:${workDispatchApp(req)}:${req.oppId}:${req.startAt}`;
       const startSec = Math.floor(req.startAt / 1000);
       const nbf = Math.max(0, startSec - 600);
       const exp = startSec + durationMinutes * 60 + 1800;
@@ -582,8 +591,10 @@ const WORK_OOO_RE =
   /\b(?:out\s+of\s+(?:the\s+)?office|automatic\s+reply|auto[\s-]*reply|on\s+(?:pto|vacation|leave)|away\s+from\s+(?:the\s+)?office)\b/i;
 const WORK_MINOR_RE =
   /\b(?:i(?:'m|\s+am)\s+(?:1[0-7]|[5-9])\b|(?:1[0-7])\s*(?:yo|y\/o|years?\s+old)|in\s+high\s+school|high\s+school\s+(?:student|freshman|sophomore|junior|senior)|under\s+18)\b/i;
-const WORK_STOP_RE =
-  /\b(?:stop|unsubscribe|opt[\s-]*out|do\s+not\s+(?:contact|email)|remove\s+me|leave\s+me\s+alone)\b/i;
+const workEmailSentences = (text: string) =>
+  text.split(/\r?\n/).filter(line => !/^\s*>/.test(line)).flatMap(line => line.split(/(?<=[.!?])\s+/));
+const workEmailOptsOut = (text: string) =>
+  parseOptOut(text).match !== "none" || workEmailSentences(text).some(sentence => optOutPhrase(sentence));
 const WORK_SOFT_BOUNCE_RE =
   /\b(?:soft[\s_-]*bounce|transient|temporary|deferred|delivery\s+incomplete|mailbox\s+full|4\.\d+\.\d+)\b/i;
 
@@ -746,7 +757,7 @@ export function parseWorkEmailWebhookEvent(payload: unknown): WorkEmailWebhookEv
     rawType === "email.complained" ||
     rawType === "email.unsubscribed" ||
     rawType === "stop" ||
-    (text && WORK_STOP_RE.test(text))
+    (text !== undefined && workEmailOptsOut(text))
   ) {
     return { kind: "stop", ...meta };
   }

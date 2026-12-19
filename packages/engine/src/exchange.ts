@@ -13,6 +13,7 @@ import {
   exchangePriceAllowed,
   exchangeSidesCompatible,
   exchangeSubCategoryRefused,
+  listCities,
   toSpecExchangeCategory,
   toSpecExchangeMode,
   toSpecExchangeSide,
@@ -93,7 +94,8 @@ function exchangeIndexOf(w: World): ExchangeWorldIndex {
       const mi = w.get(memberId);
       if (!mi) continue;
       if (isMinor(w, memberId) || !exchangeAgeAllowed(mi.m.age)) continue;
-      if (raw.status !== "active" || raw.expiresAt <= w.now) continue;
+      if (raw.status !== "active" || !Number.isFinite(raw.expiresAt) || raw.expiresAt <= w.now) continue;
+      if (byId.has(raw.id)) continue;
       if (exchangeItemSafetyReason(raw) !== null) continue;
       const activeCount = activeCountByMember.get(memberId) ?? 0;
       const band = memberQualityBandOf(w, memberId);
@@ -150,18 +152,19 @@ export function exchangeTags(w: World, entity: MatchEntity): EntityTags {
   if (item.mode === "free") baseTokens.push("ex_mode:free");
   if (item.mode === "split_cost" || item.subCategory === "items_tickets") baseTokens.push("ex_spare_seat");
   if (item.neighborhood) baseTokens.push(`ex_hood:${cleanToken(item.neighborhood)}`);
+  const tokens = [...new Set(baseTokens)];
 
   if (entity.side === "Offering") {
     return {
-      offers: baseTokens,
-      seeks: item.mode === "swap" ? baseTokens : [`ex_cat:${item.category}`],
-      interests: baseTokens,
+      offers: tokens,
+      seeks: item.mode === "swap" ? tokens : [`ex_cat:${item.category}`],
+      interests: tokens,
     };
   }
   return {
-    offers: item.mode === "swap" ? baseTokens : [`ex_cat:${item.category}`],
-    seeks: baseTokens,
-    interests: baseTokens,
+    offers: item.mode === "swap" ? tokens : [`ex_cat:${item.category}`],
+    seeks: tokens,
+    interests: tokens,
   };
 }
 
@@ -174,20 +177,40 @@ const EXCHANGE_TITLE_STOPWORDS = new Set([
 
 function specificExchangeTags(item: ExchangeItem): string[] {
   const out: string[] = [];
+  const seen = new Set<string>();
   for (const raw of item.tags) {
     const t = cleanToken(raw);
-    if (!t) continue;
+    if (!t || seen.has(t)) continue;
     if (EXCHANGE_GENERIC_TAG_PREFIXES.some(p => t.startsWith(p))) continue;
+    seen.add(t);
     out.push(t);
   }
   return out;
 }
 
+let exchangePlaceTokens: ReadonlySet<string> | null = null;
+
+function placeTitleTokens(): ReadonlySet<string> {
+  if (exchangePlaceTokens) return exchangePlaceTokens;
+  const out = new Set<string>();
+  for (const city of listCities()) {
+    const names = [city.name, city.shortName, ...city.aliases, ...city.neighborhoods.flatMap(n => [n.name, ...n.aliases])];
+    for (const name of names) {
+      for (const tok of name.toLowerCase().split(/[^a-z0-9]+/)) {
+        if (tok.length >= 3) out.add(tok);
+      }
+    }
+  }
+  exchangePlaceTokens = out;
+  return out;
+}
+
 function meaningfulTitleTokens(item: ExchangeItem): string[] {
+  const place = placeTitleTokens();
   const tokens = item.title
     .toLowerCase()
     .split(/[^a-z0-9]+/)
-    .filter(tok => tok.length >= 3 && !EXCHANGE_TITLE_STOPWORDS.has(tok));
+    .filter(tok => tok.length >= 3 && !EXCHANGE_TITLE_STOPWORDS.has(tok) && !place.has(tok) && !/^\d+$/.test(tok));
   return [...new Set(tokens)];
 }
 
@@ -218,7 +241,12 @@ function exchangeItemsRelevant(a: ExchangeItem, b: ExchangeItem): boolean {
   return false;
 }
 
-function exchangeWindowsCompatible(a: ExchangeItem, b: ExchangeItem): boolean {
+export function exchangeWindowsCompatible(a: ExchangeItem, b: ExchangeItem): boolean {
+  // A present-but-non-finite date can never be shown to line up: NaN comparisons are all false,
+  // so NaN event dates / availability windows used to read as compatible with everything.
+  for (const d of [a.eventDate, b.eventDate, a.availableFrom, a.availableTo, b.availableFrom, b.availableTo]) {
+    if (d !== undefined && !Number.isFinite(d)) return false;
+  }
   if (a.eventDate !== undefined && b.eventDate !== undefined) {
     if (Math.abs(a.eventDate - b.eventDate) > DAY) return false;
   }
@@ -257,11 +285,14 @@ export function exchangeStanding(w: World, entity: MatchEntity): EntityStanding 
   return { standing, uncertainty: 0 };
 }
 
-function priceCompatible(offer: ExchangeItem, seek: ExchangeItem): boolean {
+export function exchangePriceCompatible(offer: ExchangeItem, seek: ExchangeItem): boolean {
+  for (const price of [offer.priceCents, seek.priceCents]) {
+    if (price !== null && (!Number.isFinite(price) || price < 0)) return false;
+  }
   if (offer.mode === "free" || seek.mode === "free") return (offer.priceCents ?? 0) === 0;
   if (offer.mode === "swap" && seek.mode === "swap") return true;
   if (offer.priceCents === null || seek.priceCents === null) return true;
-  if (offer.priceCents === 0 || seek.priceCents === 0) return true;
+  if (offer.priceCents === 0) return true;
   return offer.priceCents <= Math.round(seek.priceCents * 1.25);
 }
 
@@ -297,7 +328,7 @@ export function exchangePairReason(w: World, a: MatchProfile, b: MatchProfile): 
 
   const offer = a.side === "Offering" ? itemA : itemB;
   const seek = a.side === "Offering" ? itemB : itemA;
-  if (!priceCompatible(offer, seek)) return "exchange_price_mismatch";
+  if (!exchangePriceCompatible(offer, seek)) return "exchange_price_mismatch";
 
   if (itemA.sharedRoommateGenderPref && itemB.sharedRoommateGenderPref
     && itemA.sharedRoommateGenderPref !== itemB.sharedRoommateGenderPref) {

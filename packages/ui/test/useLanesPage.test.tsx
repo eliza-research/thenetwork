@@ -7,6 +7,7 @@ import { signInStart } from "../../core/src/generated/oneStepPage.ts";
 import { TimeSeriesChart } from "../src/components/console/TimeSeriesChart.tsx";
 import { LanesPageView } from "../src/components/LanesPageView.tsx";
 import { type LanesController, useLanesPage } from "../src/hooks/useLanesPage.ts";
+import { takeCloudReturn } from "../src/lib/stepLink.ts";
 
 function installDom(): () => void {
   const win = new Window({ url: "https://ntwrk.party/lanes" });
@@ -94,8 +95,8 @@ describe("useLanesPage, LanesPageView tag filter, and TimeSeriesChart non-finite
             Response.json({
               hasAccount: true,
               held: false,
-              enabledDomains: ["business"],
-              availableDomains: ["dating", "friendship", "business"],
+              enabledDomains: ["career"],
+              availableDomains: ["love", "friendship", "career"],
               workModes: {
                 jobsSeeking: true,
                 jobsOffering: false,
@@ -121,8 +122,8 @@ describe("useLanesPage, LanesPageView tag filter, and TimeSeriesChart non-finite
               Response.json(
                 {
                   error: "domain_not_allowed",
-                  enabledDomains: ["business"],
-                  availableDomains: ["dating", "friendship", "business"],
+                  enabledDomains: ["career"],
+                  availableDomains: ["love", "friendship", "career"],
                 },
                 { status: 403 },
               ),
@@ -130,8 +131,8 @@ describe("useLanesPage, LanesPageView tag filter, and TimeSeriesChart non-finite
           }
           return Promise.resolve(
             Response.json({
-              enabledDomains: ["business"],
-              availableDomains: ["dating", "friendship", "business"],
+              enabledDomains: ["career"],
+              availableDomains: ["love", "friendship", "career"],
               workModes: body.workModes,
               exchangeEnabled: body.exchangeEnabled,
               tags: body.tags,
@@ -232,8 +233,8 @@ describe("useLanesPage, LanesPageView tag filter, and TimeSeriesChart non-finite
           app="Ntwrk"
           page={{ ...initial, screen: "LanesEdit", signIn: { ...signInStart, auth: "SignInOtp" } }}
           siteKey=""
-          selectedDomains={["business"]}
-          availableDomains={["dating", "friendship", "business"]}
+          selectedDomains={["career"]}
+          availableDomains={["love", "friendship", "career"]}
           selectedTags={[
             "interest:bouldering",
             "skill:gtm_operator",
@@ -290,5 +291,13 @@ describe("useLanesPage, LanesPageView tag filter, and TimeSeriesChart non-finite
       expect(svgHtml, `variant=${variant}`).not.toContain("NaN");
       expect(svgHtml, `variant=${variant}`).not.toContain("Infinity");
     }
+  });
+  it("treats inherited Object member names in the Cloud return error as no return", () => {
+    window.history.replaceState(null, "", "/lanes?error=constructor");
+    expect(takeCloudReturn()).toBe("CloudReturnNone");
+    expect(window.location.search).toBe("");
+    window.history.replaceState(null, "", "/lanes?error=sign_in_expired");
+    expect(takeCloudReturn()).toBe("CloudReturnExpired");
+    expect(window.location.search).toBe("");
   });
 });

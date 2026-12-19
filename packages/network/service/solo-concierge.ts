@@ -1,16 +1,16 @@
 import {
   DAY, MINUTE, estimateTravelMinutes, extractMemberRedLines, findNeighborhood, fromLocal, isCity, isMinor, isVenueAllAges, LAUNCH_CITIES, localParts, rankVenuesForMatch, seedVenuesForCity, temporaryPresenceWindow, timeZoneOf, validAge,
-  type AppId, type CityId, type ExternalRecDomain, type ExternalRecKind, type FacetKind, type MemberVenuePrefs, type NetworkEvent, type VenuePriceTier, type VenueRankRequest,
+  type AppId, type CityId, type ExternalRecDomain, type ExternalRecKind, type FacetKind, type MemberVenuePrefs, type NetworkEvent, type VenuePriceTier, type VenueRankRequest, type VenueRecord,
 } from "@thenetwork/core";
 import {
   soloReplyHasRoom, soloEventAgeAllowed, soloEventCityAllowed, soloEventEligible, soloEventPrecedes,
-} from "../../core/src/generated/soloConcierge.ts";
-import { requestedAreaAllowsEvent, recommendationLocation } from "../../core/src/generated/plansLocation.ts";
-import { presenceWindowContains, presenceWindowCovers, presenceWindowsOverlap, type PresenceWindow } from "../../core/src/generated/travelPresence.ts";
+} from "@thenetwork/core/rules/soloConcierge";
+import { requestedAreaAllowsEvent, recommendationLocation } from "@thenetwork/core/rules/plansLocation";
+import { presenceWindowContains, presenceWindowCovers, presenceWindowsOverlap, type PresenceWindow } from "@thenetwork/core/rules/travelPresence";
 import { listedEventMinimumAge } from "../../core/src/public-event-age.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import type { Accounts } from "../../platform/src/accounts.ts";
-import { currentVenueCatalog, hasFirstPartyVenueMetadata, readVenueOpenChecks, venueProviderIds } from "../../platform/src/venue-store.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import type { Accounts } from "@thenetwork/platform/accounts";
+import { currentVenueCatalog, hasFirstPartyVenueMetadata, readVenueOpenChecks, remainingVenueSeeds, venueProviderIds } from "@thenetwork/platform/venue-store";
 import { extractTargetCity, plansPlaceQuestionForCity, publicPlanLocation } from "../src/classify.ts";
 import { NEIGHBORHOOD, travelMinutes } from "../src/geo.ts";
 import { statedWindows } from "../src/plans.ts";
@@ -36,9 +36,9 @@ function resolveSoloFallbackDomainAndKind(
   hobbies: readonly string[],
 ): { domain: ExternalRecDomain; kind: ExternalRecKind } {
   if (minor) return { domain: "friendship", kind: "ExtPublicMunicipalEvent" };
-  if (appId === "slop") return { domain: "dating", kind: "ExtDatingSingles" };
-  if (appId === "peon") return { domain: "business", kind: "ExtJobOrGig" };
-  if (appId === "friends") return { domain: "friendship", kind: "ExtPublicEvent" };
+  if (appId === "love") return { domain: "love", kind: "ExtLoveSingles" };
+  if (appId === "career") return { domain: "career", kind: "ExtJobOrGig" };
+  if (appId === "friendship") return { domain: "friendship", kind: "ExtPublicEvent" };
   if (hobbies.some(tag => EXCHANGE_TAG_RE.test(tag))) {
     return { domain: "exchange", kind: "ExtClassifiedExchange" };
   }
@@ -136,7 +136,8 @@ export async function readSoloConciergePlan(tx: SQL, accounts: Pick<Accounts, "a
   const [rawPresence, facets] = await Promise.all([
     tx`select member_id, city, type, from_at, to_at from network.presence where app_id=${app} and member_id=${id} and type='temporary'`,
     tx<{ kind: FacetKind; tags: string[]; value: string }[]>`select kind, tags, value from network.facets where app_id=${app} and member_id=${id}
-      and kind in ('interest','availability_pattern','boundary','preference') and status='confirmed' and privacy_scope in ('matchable','shareable')
+      and kind in ('interest','availability_pattern','boundary','preference') and status='confirmed'
+      and (privacy_scope in ('matchable','shareable') or (kind='availability_pattern' and privacy_scope='agent_private'))
       and (valid_from is null or valid_from <= ${new Date(now)}) and (valid_to is null or valid_to > ${new Date(now)}) and ${automatedFacetPredicate(tx)}`,
   ]);
   const trips = rawPresence.map(presenceOf).flatMap(p => {
@@ -315,18 +316,17 @@ export async function soloConciergeReply(
     }
   }
   const dbVenues = await listVenues(tx, city);
-  const venuePool = currentVenueCatalog(dbVenues.filter(hasFirstPartyVenueMetadata), soloVenueFallbacks(city), now);
-  const linked = venuePool.filter(venue => {
+  const stored = currentVenueCatalog(dbVenues, [], now).filter(hasFirstPartyVenueMetadata);
+  const linked = (venue: VenueRecord) => {
     const ids = venueProviderIds(venue);
-    return ids.googlePlaceId || ids.yelpId;
-  });
-  const linkedIds = new Set(linked.map(venue => venue.id));
-  const openChecks = await readVenueOpenChecks(tx, linked, plan.request, now);
-  const ranked = rankVenuesForMatch(venuePool, plan.request, now, openChecks);
-  const spot = ranked.find(({ venue }) => {
+    return !!(ids.googlePlaceId || ids.yelpId);
+  };
+  const openChecks = await readVenueOpenChecks(tx, stored.filter(linked), plan.request, now);
+  const pick = (venues: readonly VenueRecord[]) => rankVenuesForMatch(venues, plan.request, now, openChecks).find(({ venue }) => {
     if (minor && (!isVenueAllAges(venue) || venue.source === "google_places" || venue.source === "listing")) return false;
-    return !linkedIds.has(venue.id) || openChecks.has(venue.id);
+    return !linked(venue) || openChecks.has(venue.id);
   })?.venue;
+  const spot = pick(stored) ?? pick(remainingVenueSeeds(dbVenues, soloVenueFallbacks(city)));
   return {
     body: spot ? `${plan.emptyPrefix} If you want a public spot to drop into on your own, try ${spot.name} in ${spot.neighborhood}.` : plan.emptyPrefix,
     publicLinks: [],

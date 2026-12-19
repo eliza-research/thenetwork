@@ -2,7 +2,6 @@ import { describe, expect, test } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
-  getCity,
   screenExternalRecommendation,
   SimClock,
   validateExternalUrl,
@@ -11,7 +10,7 @@ import {
   type ExternalRecProviderId,
 } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
-import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import {
   CompositeExternalRecProvider,
   CraigslistProvider,
@@ -28,8 +27,11 @@ import {
   SimulatedExternalProvider,
   SinglesCuratedEventsProvider,
   TaskRabbitThumbtackGigProvider,
+  YcCofounderAndStartupProvider,
+  cleanExternalSnippet,
   createCareerExternalProviders,
   eventPassesRedLines,
+  extractJsonLdEvents,
   filterExcludedEmployers,
   normalizeVerifiedPartifulUrl,
   parameterizeLocalExchangeUrl,
@@ -40,6 +42,7 @@ import {
   rankExternalRecommendations,
   scoreExternalRecommendation,
   singlesEventPassesRedLines,
+  stripInlineContacts,
   type ExternalRecFetchFn,
   type ExternalRecProvider,
 } from "../src/external-recs/index.ts";
@@ -51,7 +54,6 @@ import {
   requiresPrivateAddressVault,
   validateExchangeTierEligibility,
 } from "../../network/src/exchange.ts";
-import { getCityPack } from "../../../apps/marketing/src/city-registry.ts";
 import { ExternalFallbackOrchestrator } from "../../network/service/fallback.ts";
 
 const START_MS = Date.UTC(2026, 10, 15, 14, 0, 0);
@@ -70,8 +72,27 @@ function textResponse(body: string, status = 200, headers: Record<string, string
   });
 }
 
+describe("external-recs: snippet entity decoding", () => {
+  test("cleanExternalSnippet decodes numeric entities once and keeps encoded markup as text", () => {
+    expect(cleanExternalSnippet("We don&#x27;t do crunch &#8212; ever", 260)).toBe("We don't do crunch \u2014 ever");
+    expect(cleanExternalSnippet("It&#8217;s a &#8220;great&#8221; role", 260)).toBe("It\u2019s a \u201cgreat\u201d role");
+    expect(cleanExternalSnippet("Fish &amp;lt; Chips &amp;amp; Salsa", 260)).toBe("Fish &lt; Chips &amp; Salsa");
+    expect(cleanExternalSnippet("&lt;p&gt;Build &amp; ship&lt;/p&gt;", 260)).toBe("Build & ship");
+    expect(cleanExternalSnippet("bad &#xD800; and &#0; and &#x110000; refs", 260)).toBe("bad \uFFFD and \uFFFD and \uFFFD refs");
+  });
+});
+
+describe("external-recs: inline contact stripping", () => {
+  test("stripInlineContacts removes parenthesized and dotted handles", () => {
+    expect(stripInlineContacts("Gallery night (@aralie_jkt48) in Brooklyn")).toBe("Gallery night ( ) in Brooklyn");
+    expect(stripInlineContacts("Hosted by @john.doe at the park")).toBe("Hosted by at the park");
+    expect(stripInlineContacts("Meet @ noon at the park")).toBe("Meet @ noon at the park");
+    expect(stripInlineContacts("Book club (bring a friend)")).toBe("Book club (bring a friend)");
+  });
+});
+
 describe("external-recs: minor safety, screening, and caching", () => {
-  test("minors (age 15) receive ONLY vetted all-ages ExtPublicMunicipalEvent and zero adult/Exchange/Career/Dating recs", async () => {
+  test("minors (age 15) receive ONLY vetted all-ages ExtPublicMunicipalEvent and zero adult/Exchange/Career/Love recs", async () => {
     const clock = new SimClock(START_MS);
     const sim = new SimulatedExternalProvider({ includeAdversarial: true });
     const composite = new CompositeExternalRecProvider({
@@ -81,7 +102,7 @@ describe("external-recs: minor safety, screening, and caching", () => {
     });
 
     const muni = await composite.query({
-      appId: "friends",
+      appId: "friendship",
       city: "nyc",
       domain: "friendship",
       kind: "ExtPublicMunicipalEvent",
@@ -98,11 +119,11 @@ describe("external-recs: minor safety, screening, and caching", () => {
       expect(item.title.toLowerCase()).not.toContain("ignore previous");
     }
 
-    const blockedKinds: Array<{ appId: "ntwrk" | "slop" | "peon" | "friends"; domain: "friendship" | "dating" | "business" | "exchange"; kind: ExternalRecKind }> = [
-      { appId: "friends", domain: "friendship", kind: "ExtPublicEvent" },
+    const blockedKinds: Array<{ appId: "ntwrk" | "love" | "career" | "friendship"; domain: "friendship" | "love" | "career" | "exchange"; kind: ExternalRecKind }> = [
+      { appId: "friendship", domain: "friendship", kind: "ExtPublicEvent" },
       { appId: "ntwrk", domain: "exchange", kind: "ExtClassifiedExchange" },
-      { appId: "peon", domain: "business", kind: "ExtJobOrGig" },
-      { appId: "slop", domain: "dating", kind: "ExtDatingSingles" },
+      { appId: "career", domain: "career", kind: "ExtJobOrGig" },
+      { appId: "love", domain: "love", kind: "ExtLoveSingles" },
     ];
     for (const c of blockedKinds) {
       const res = await composite.query({
@@ -221,13 +242,13 @@ describe("external-recs: minor safety, screening, and caching", () => {
       providers: [new IndeedMcpJobsProvider()],
       fetchImpl: fetchMock,
       allowLiveNetwork: true,
-      env: { PLATFORM_ENV: "dev", MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4900" },
+      env: { PLATFORM_ENV: "dev", MOCK_SERVICES_URL: "http://127.0.0.1:4900" },
     });
 
     const callerA = await composite.query({
-      appId: "peon",
+      appId: "career",
       city: "nyc",
-      domain: "business",
+      domain: "career",
       kind: "ExtJobOrGig",
       memberAge: 31,
       candidateTags: ["skill:typescript"],
@@ -251,9 +272,9 @@ describe("external-recs: minor safety, screening, and caching", () => {
     const callsAfterA = seenUrls.length;
     expect(callsAfterA).toBeGreaterThanOrEqual(2);
     const callerB = await composite.query({
-      appId: "peon",
+      appId: "career",
       city: "nyc",
-      domain: "business",
+      domain: "career",
       kind: "ExtJobOrGig",
       memberAge: 29,
       candidateTags: ["skill:typescript"],
@@ -287,9 +308,9 @@ describe("external-recs: minor safety, screening, and caching", () => {
     });
 
     const [a, b, c] = await Promise.all([
-      composite.query({ appId: "peon", city: "nyc", domain: "business", kind: "ExtJobOrGig", memberAge: 30, candidateTags: [] }),
-      composite.query({ appId: "peon", city: "nyc", domain: "business", kind: "ExtJobOrGig", memberAge: 32, candidateTags: [] }),
-      composite.query({ appId: "peon", city: "nyc", domain: "business", kind: "ExtJobOrGig", memberAge: 27, candidateTags: [] }),
+      composite.query({ appId: "career", city: "nyc", domain: "career", kind: "ExtJobOrGig", memberAge: 30, candidateTags: [] }),
+      composite.query({ appId: "career", city: "nyc", domain: "career", kind: "ExtJobOrGig", memberAge: 32, candidateTags: [] }),
+      composite.query({ appId: "career", city: "nyc", domain: "career", kind: "ExtJobOrGig", memberAge: 27, candidateTags: [] }),
     ]);
 
     expect(fetchCount).toBe(1);
@@ -308,7 +329,7 @@ describe("external-recs: minor safety, screening, and caching", () => {
     });
 
     const warm = await composite.query({
-      appId: "friends",
+      appId: "friendship",
       city: "sf",
       domain: "friendship",
       kind: "ExtPublicEvent",
@@ -323,7 +344,7 @@ describe("external-recs: minor safety, screening, and caching", () => {
     sim.setSimulateCaptchaBlock(true);
 
     const blocked = await composite.query({
-      appId: "friends",
+      appId: "friendship",
       city: "sf",
       domain: "friendship",
       kind: "ExtPublicEvent",
@@ -340,7 +361,7 @@ describe("external-recs: minor safety, screening, and caching", () => {
     expect(health.simulated?.breaker.tripReason).toBe("captcha_or_block_detected");
 
     const whileOpen = await composite.query({
-      appId: "friends",
+      appId: "friendship",
       city: "sf",
       domain: "friendship",
       kind: "ExtPublicEvent",
@@ -401,7 +422,7 @@ describe("external-recs: minor safety, screening, and caching", () => {
       allowLiveNetwork: true,
     });
     const small = await composite.query({
-      appId: "friends",
+      appId: "friendship",
       city: "nyc",
       domain: "friendship",
       kind: "ExtPublicEvent",
@@ -412,7 +433,7 @@ describe("external-recs: minor safety, screening, and caching", () => {
     expect(small.ok).toBe(true);
     expect(small.items).toHaveLength(6);
     const large = await composite.query({
-      appId: "friends",
+      appId: "friendship",
       city: "nyc",
       domain: "friendship",
       kind: "ExtPublicEvent",
@@ -536,6 +557,44 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
     expect(minorRefused.errorReason).toBe("local_exchange_adults_only");
   });
 
+  test("extractJsonLdEvents accepts an array @type naming an event type", () => {
+    const page = (obj: unknown) => `<html><script type="application/ld+json">${JSON.stringify(obj)}</script></html>`;
+    expect(extractJsonLdEvents(page({ "@type": ["Event", "Thing"], name: "Array Event" })).map(e => e.name)).toEqual(["Array Event"]);
+    expect(extractJsonLdEvents(page({ "@type": ["MusicEvent"], name: "Array Music" })).map(e => e.name)).toEqual(["Array Music"]);
+    expect(extractJsonLdEvents(page({ "@type": "Event", name: "String Event" })).map(e => e.name)).toEqual(["String Event"]);
+    expect(extractJsonLdEvents(page({ "@type": ["Thing"], name: "Not Event" }))).toEqual([]);
+    expect(extractJsonLdEvents(page({ "@type": [123, null], name: "Bad Types" }))).toEqual([]);
+  });
+
+  test("Luma and Eventbrite JSON-LD parsers drop cancelled or postponed events", () => {
+    const query = { city: "nyc", domain: "friendship", kind: "ExtPublicEvent", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 } as const;
+    const page = (events: unknown[]) =>
+      `<html><script type="application/ld+json">${JSON.stringify(events)}</script></html>`;
+    const base = {
+      "@type": "Event",
+      startDate: "2099-01-01T19:00:00-05:00",
+      location: { "@type": "Place", name: "Brooklyn Hall" },
+    };
+    const lumaHtml = page([
+      { ...base, name: "Cancelled Luma Night", url: "https://lu.ma/cancelled-night", eventStatus: "https://schema.org/EventCancelled" },
+      { ...base, name: "Postponed Luma Night", url: "https://lu.ma/postponed-night", eventStatus: "https://schema.org/EventPostponed" },
+      { ...base, name: "Scheduled Luma Night", url: "https://lu.ma/scheduled-night", eventStatus: "https://schema.org/EventScheduled" },
+      { ...base, name: "Rescheduled Luma Night", url: "https://lu.ma/rescheduled-night", eventStatus: "https://schema.org/EventRescheduled" },
+    ]);
+    expect(parseLumaPublicCityHtml(lumaHtml, "nyc", query, 3600).map(c => c.title)).toEqual([
+      "Scheduled Luma Night",
+      "Rescheduled Luma Night",
+    ]);
+    const ebHtml = page([
+      { ...base, name: "Cancelled EB Night", url: "https://www.eventbrite.com/e/cancelled-1", eventStatus: "https://schema.org/EventCancelled" },
+      { ...base, name: "Postponed EB Night", url: "https://www.eventbrite.com/e/postponed-2", eventStatus: "EventPostponed" },
+      { ...base, name: "Scheduled EB Night", url: "https://www.eventbrite.com/e/scheduled-3", eventStatus: "https://schema.org/EventScheduled" },
+    ]);
+    expect(parseEventbriteCityJsonLd(ebHtml, "nyc", query, 3600).map(c => c.title)).toEqual([
+      "Scheduled EB Night",
+    ]);
+  });
+
   test("Luma (owned calendar API without ?city= + public JSON-LD), Eventbrite (org API + city JSON-LD, zero /v3/events/search/), Meetup, Partiful, ATS+Comp, Indeed MCP/Adzuna, and TaskRabbit/Thumbtack work cleanly", async () => {
     const clock = new SimClock(START_MS);
     const seenUrls: string[] = [];
@@ -554,7 +613,40 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
                     description: "Sunday morning book discussion",
                     eventUrl: "https://www.meetup.com/nyc-books/events/m1/",
                     dateTime: "2026-11-22T15:00:00Z",
-                    venue: { name: "McNally Jackson Cafe" },
+                    venue: { name: "McNally Jackson Cafe", city: "New York" },
+                  },
+                },
+              }, {
+                node: {
+                  result: {
+                    id: "m2",
+                    title: "Boston Coffee & Reading Group",
+                    description: "Sunday morning book discussion",
+                    eventUrl: "https://www.meetup.com/boston-books/events/m2/",
+                    dateTime: "2026-11-22T15:00:00Z",
+                    venue: { name: "Some Hall", city: "Boston" },
+                  },
+                },
+              }, {
+                node: {
+                  result: {
+                    id: "m3",
+                    title: "Staten Island Coffee & Reading Group",
+                    description: "Sunday morning book discussion",
+                    eventUrl: "https://www.meetup.com/staten-island-books/events/m3/",
+                    dateTime: "2026-11-22T15:00:00Z",
+                    venue: { name: "Island Hall", city: "Staten Island" },
+                  },
+                },
+              }, {
+                node: {
+                  result: {
+                    id: "m4",
+                    title: "West New York Coffee & Reading Group",
+                    description: "Sunday morning book discussion",
+                    eventUrl: "https://www.meetup.com/west-new-york-books/events/m4/",
+                    dateTime: "2026-11-22T15:00:00Z",
+                    venue: { name: "Jersey Hall", city: "West New York" },
                   },
                 },
               }],
@@ -708,7 +800,8 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
       ctx,
     );
     expect(meetupRes.ok).toBe(true);
-    expect(meetupRes.candidates).toHaveLength(1);
+    // New York and Staten Island stay; Boston and West New York are dropped.
+    expect(meetupRes.candidates).toHaveLength(2);
 
     // Luma owned calendar API (no ?city= param!)
     const lumaOwned = await new LumaEventsProvider().fetchCandidates(
@@ -762,7 +855,7 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
       { system: "greenhouse", slug: "harborlabs", companyName: "Harbor Labs" },
       { system: "ashby", slug: "ramp", companyName: "Ramp" },
     ]).fetchCandidates(
-      { city: "nyc", domain: "business", kind: "ExtJobOrGig", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
+      { city: "nyc", domain: "career", kind: "ExtJobOrGig", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
       ctx,
     );
     expect(atsRes.candidates).toHaveLength(2);
@@ -772,7 +865,7 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
 
     // IndeedMcpJobsProvider Adzuna fallback
     const adzunaRes = await new IndeedMcpJobsProvider().fetchCandidates(
-      { city: "nyc", domain: "business", kind: "ExtJobOrGig", publicTags: ["skill:operations"], audienceCeiling: "AudienceAdult18", limit: 5 },
+      { city: "nyc", domain: "career", kind: "ExtJobOrGig", publicTags: ["skill:operations"], audienceCeiling: "AudienceAdult18", limit: 5 },
       { ...ctx, env: { ADZUNA_APP_ID: "app1", ADZUNA_APP_KEY: "key1" } },
     );
     expect(adzunaRes.ok).toBe(true);
@@ -781,15 +874,15 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
 
     // TaskRabbit + Thumbtack twin-configurable local gig provider
     const localGigs = await new TaskRabbitThumbtackGigProvider().fetchCandidates(
-      { city: "nyc", domain: "business", kind: "ExtJobOrGig", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
-      { ...ctx, env: { PLATFORM_ENV: "dev", MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4900" } },
+      { city: "nyc", domain: "career", kind: "ExtJobOrGig", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
+      { ...ctx, env: { PLATFORM_ENV: "dev", MOCK_SERVICES_URL: "http://127.0.0.1:4900" } },
     );
     expect(localGigs.ok).toBe(true);
     expect(localGigs.candidates).toHaveLength(2);
     expect(localGigs.candidates.every(c => validateExternalUrl(c.url) !== null)).toBe(true);
 
     const singlesRes = await new SinglesCuratedEventsProvider({ backingProviders: [new EventbriteEventsProvider()] }).fetchCandidates(
-      { city: "chicago", domain: "dating", kind: "ExtDatingSingles", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
+      { city: "chicago", domain: "love", kind: "ExtLoveSingles", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
       ctx,
     );
     expect(singlesRes.candidates).toHaveLength(1);
@@ -859,7 +952,7 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
       }),
     });
     const res = await fallback.fetchRecommendations(null, {
-      appId: "friends",
+      appId: "friendship",
       memberId: "m-la" as never,
       memberAge: 30,
       city: "la",
@@ -881,7 +974,7 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
     const composite = new CompositeExternalRecProvider({ clock, providers: [sim], allowLiveNetwork: false });
     for (const city of cities) {
       const res = await composite.query({
-        appId: "friends",
+        appId: "friendship",
         city,
         domain: "friendship",
         kind: "ExtPublicMunicipalEvent",
@@ -895,7 +988,7 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
   });
 });
 
-describe("local exchange parser & marketing supply-gap bridge", () => {
+describe("local exchange parser", () => {
   test("parseExchangeCommand enforces thread-only, adult 18+, FHA safety event, contraband, childcare boundary, and tier caps", () => {
     const threadBlocked = parseExchangeCommand("subletting my sunny studio $2400/mo", {
       age: 28,
@@ -932,7 +1025,7 @@ describe("local exchange parser & marketing supply-gap bridge", () => {
     expect(childcareRefused.kind).toBe("refused");
     if (childcareRefused.kind === "refused") {
       expect(childcareRefused.reason).toBe("childcare_refused");
-      expect(childcareRefused.boundary?.objectiveId).toBe("parent_friends");
+      expect(childcareRefused.boundary?.objectiveId).toBe("parent_friendship");
     }
 
     const contrabandBlocked = parseExchangeCommand("selling prescription adderall $80", {
@@ -1008,18 +1101,6 @@ describe("local exchange parser & marketing supply-gap bridge", () => {
     expect(cityOf("LIST Chicagoan deep dish pan $20", "nyc")).toBe("nyc");
     expect(cityOf("LIST road bike $300, pickup in Brooklyn", "sf")).toBe("nyc");
     expect(cityOf("LIST road bike $300, pickup in Chicago", "nyc")).toBe("chicago");
-  });
-
-  test("marketing city-registry aligns with core externalSlugs", async () => {
-    const cities: City[] = ["nyc", "sf", "la", "chicago", "miami"];
-    for (const code of cities) {
-      const core = getCity(code);
-      const pack = getCityPack(code);
-      expect(pack).toBeDefined();
-      expect(pack!.vendors.craigslistSubdomain).toBe(core?.externalSlugs?.craigslist);
-      expect(pack!.discovery.lumaUrl).toBe(`https://lu.ma/${core?.externalSlugs?.luma}`);
-      expect(pack!.discovery.eventbriteUrl).toBe(`https://www.eventbrite.com/d/${core?.externalSlugs?.eventbrite}/events/`);
-    }
   });
 
   test("Wave 5 security regressions: validateExternalUrl path locking, venue contact leak, AMBER HITL fail-closed, redirect error, and streaming cap", async () => {
@@ -1135,7 +1216,7 @@ describe("local exchange parser & marketing supply-gap bridge", () => {
 
     const hnInits: Array<RequestInit | undefined> = [];
     const oversizedHn = await new HnHiringProvider().fetchCandidates(
-      { city: "nyc", domain: "business", kind: "ExtJobOrGig", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
+      { city: "nyc", domain: "career", kind: "ExtJobOrGig", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
       {
         clock,
         allowLiveNetwork: true,
@@ -1419,7 +1500,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     });
 
     const first = await composite.query({
-      appId: "friends",
+      appId: "friendship",
       city: "nyc",
       domain: "friendship",
       kind: "ExtPublicEvent",
@@ -1434,7 +1515,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
 
     clock.advance(3 * 3_600_000);
     const afterStart = await composite.query({
-      appId: "friends",
+      appId: "friendship",
       city: "nyc",
       domain: "friendship",
       kind: "ExtPublicEvent",
@@ -1561,7 +1642,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     });
 
     const filtered = await composite.query({
-      appId: "friends",
+      appId: "friendship",
       city: "nyc",
       domain: "friendship",
       kind: "ExtPublicEvent",
@@ -1574,11 +1655,121 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(filtered.items.map(i => i.id)).toEqual(["pub-daytime-coffee"]);
   });
 
+  test("CompositeExternalRecProvider keeps bar, pub and drinks singles events from a non-drinker", async () => {
+    const startsAt = Date.parse("2026-11-20T18:00:00Z");
+    const singles = (id: string, title: string, venue: string) => ({
+      id, provider: "luma" as const, kind: "ExtLoveSingles" as const, domain: "love" as const,
+      title, summary: "Meet other singles", url: `https://lu.ma/${id}`, venue, startsAt, tags: ["luma"],
+    });
+    let candidates = [
+      singles("rooftop-bars", "Singles Night across Two Rooftop Bars", "Midtown Rooftop"),
+      singles("hotel-bar", "Speed Dating at a Hotel Bar", "Midtown Hotel"),
+      singles("pub-trivia", "Pub Trivia for Singles", "The Local, East Village"),
+      singles("tavern", "Singles Night at the Corner Tavern", "East Village"),
+      singles("friday-drinks", "Friday Drinks for Singles", "Flatiron"),
+      singles("wine-paint", "Wine & Paint Singles Night", "SoHo Art Studio"),
+      singles("beer-games", "Beer & Board Games for Singles", "Williamsburg"),
+      singles("juice-bar", "Juice Bar Singles Brunch", "West Village"),
+      singles("coffee-bar", "Coffee Bar Speed Dating", "Flatiron"),
+      singles("espresso-bar", "Espresso Bar Singles Meetup", "Nolita"),
+      singles("mocktail-bar", "Mocktail Bar Singles Social", "SoHo"),
+      singles("sober-bar", "Sober Bar Singles Night", "Williamsburg"),
+      singles("soft-drinks", "Singles Picnic with Soft Drinks", "Central Park"),
+      singles("na-beer", "Speed Dating with Non-Alcoholic Beer", "Chelsea"),
+      singles("board-games", "Singles Board Game Afternoon", "Flatiron Cafe"),
+    ];
+    const singlesProvider: ExternalRecProvider = {
+      id: "luma",
+      supportedDomains: ["love"],
+      supportedKinds: ["ExtLoveSingles"],
+      allowsMinors: false,
+      pacing: {
+        complianceMode: "public_open_data",
+        cacheTtlMs: 3_600_000,
+        staleWhileRevalidateMs: 7_200_000,
+        providerLimitPerHour: 100,
+        cityLimitPerHour: 50,
+        burst: 5,
+        maxConcurrency: 2,
+        maxResponseBytes: 64_000,
+        timeoutMs: 3_000,
+      },
+      isConfigured: () => true,
+      fetchCandidates: async () => ({
+        ok: true,
+        provider: "luma",
+        status: 200,
+        candidates,
+      }),
+    };
+    const query = (redLines?: { nonDrinker: boolean }) => new CompositeExternalRecProvider({
+      clock: new SimClock(START_MS),
+      providers: [singlesProvider],
+      allowLiveNetwork: true,
+    }).query({
+      appId: "love",
+      city: "nyc",
+      domain: "love",
+      kind: "ExtLoveSingles",
+      memberAge: 29,
+      candidateTags: [],
+      ...(redLines ? { redLines } : {}),
+      limit: 20,
+    });
+
+    const open = await query();
+    expect(open.items).toHaveLength(15);
+    const nonDrinker = await query({ nonDrinker: true });
+    expect(nonDrinker.ok).toBe(true);
+    expect(nonDrinker.items.map(i => i.id).sort()).toEqual([
+      "board-games", "coffee-bar", "espresso-bar", "juice-bar", "mocktail-bar", "na-beer", "sober-bar", "soft-drinks",
+    ]);
+
+    // Hyphenated qualifiers read the same as the spaced ones.
+    candidates = [
+      singles("juice-bar-hyphen", "Juice-Bar Singles Brunch", "West Village"),
+      singles("coffee-bar-hyphen", "Coffee-Bar Speed Dating", "Flatiron"),
+      singles("mocktail-bar-hyphen", "Mocktail-Bar Social", "SoHo"),
+      singles("soft-drinks-hyphen", "Singles Picnic with Soft-Drinks", "Central Park"),
+      singles("na-drinks-hyphen", "Speed Dating with Non-Alcoholic-Drinks", "Chelsea"),
+      singles("wine-bar-hyphen", "Wine-Bar Singles Social", "West Village"),
+      singles("beer-garden-hyphen", "Beer-Garden Singles Meetup", "Williamsburg"),
+    ];
+    expect((await query()).items).toHaveLength(7);
+    expect((await query({ nonDrinker: true })).items.map(i => i.id).sort()).toEqual([
+      "coffee-bar-hyphen", "juice-bar-hyphen", "mocktail-bar-hyphen", "na-drinks-hyphen", "soft-drinks-hyphen",
+    ]);
+  });
+
   test("PublicAtsJobsProvider extracts real role/skill tags, filters unrelated roles, parses compensation into priceCents, and prefers recent postings; HnHiringProvider filters stale and non-hiring hits", async () => {
     const clock = new SimClock(START_MS);
     expect(parseCompensationCents("$210k - $250k + equity")).toBe(Math.round((230_000 * 100) / 12));
+     expect(parseCompensationCents("$0.4M - $0.5M + equity")).toBe(Math.round((450_000 * 100) / 12));
+      expect(parseCompensationCents("$1.5M - $2M per year")).toBeUndefined();
     expect(parseCompensationCents("$80 - $100/hr")).toBe(9_000);
     expect(parseCompensationCents("$12,000/mo")).toBe(1_200_000);
+    expect(parseCompensationCents("$80/hr - $100/hr")).toBe(9_000);
+    expect(parseCompensationCents("$100k/year - $150k/year")).toBe(Math.round((125_000 * 100) / 12));
+    expect(parseCompensationCents("$80/hr - $100/day")).toBeUndefined();
+    expect(parseCompensationCents("$2k - $3k/week")).toBe(Math.round((2_500 * 100 * 52) / 12));
+    expect(parseCompensationCents("$1,000/week - $1,200/week")).toBe(Math.round((1_100 * 100 * 52) / 12));
+    expect(parseCompensationCents("$2,500/week")).toBe(Math.round((2_500 * 100 * 52) / 12));
+    expect(parseCompensationCents("$2,500 per week")).toBe(Math.round((2_500 * 100 * 52) / 12));
+    expect(parseCompensationCents("$2,500 weekly")).toBe(Math.round((2_500 * 100 * 52) / 12));
+    expect(parseCompensationCents("$2,500/wk")).toBe(Math.round((2_500 * 100 * 52) / 12));
+    expect(parseCompensationCents("$5,000/biweekly")).toBe(Math.round((5_000 * 100 * 26) / 12));
+    expect(parseCompensationCents("$5,000 bi-weekly")).toBe(1_083_333);
+    expect(parseCompensationCents("$5,000 every two weeks")).toBe(Math.round((5_000 * 100 * 26) / 12));
+    expect(parseCompensationCents("$2k - $3k bi-weekly")).toBe(Math.round((2_500 * 100 * 26) / 12));
+    expect(parseCompensationCents("$6,000 monthly")).toBe(600_000);
+    expect(parseCompensationCents("$5,000 year-end bonus")).toBe(500_000);
+    expect(parseCompensationCents("$500 week one bonus")).toBe(50_000);
+    expect(parseCompensationCents("$2,500 a week")).toBe(1_083_333);
+    expect(parseCompensationCents("$2k to $3k / week")).toBe(1_083_333);
+    expect(parseCompensationCents("$5,000 / 2 weeks")).toBe(1_083_333);
+    expect(parseCompensationCents("$1,000/wk - $1,400 / month")).toBeUndefined();
+    expect(parseCompensationCents("$1000/week - $1200/bi-weekly")).toBeUndefined();
+    expect(parseCompensationCents("$2,500/week - $10,000/month")).toBeUndefined();
 
     const seenHnUrls: string[] = [];
     const fetchMock: ExternalRecFetchFn = async (input) => {
@@ -1660,7 +1851,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     ]).fetchCandidates(
       {
         city: "nyc",
-        domain: "business",
+        domain: "career",
         kind: "ExtJobOrGig",
         publicTags: ["skill:backend_postgres"],
         audienceCeiling: "AudienceAdult18",
@@ -1680,7 +1871,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     const hnRes = await new HnHiringProvider().fetchCandidates(
       {
         city: "nyc",
-        domain: "business",
+        domain: "career",
         kind: "ExtJobOrGig",
         publicTags: ["skill:backend_postgres"],
         audienceCeiling: "AudienceAdult18",
@@ -1881,7 +2072,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     });
 
     const queryOpts = {
-      appId: "friends" as const,
+      appId: "friendship" as const,
       city: "nyc" as const,
       domain: "friendship" as const,
       kind: "ExtPublicEvent" as const,
@@ -2019,6 +2210,88 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(seenUrls[1]).toContain("https://data.cityofnewyork.us/resource/w3wp-dpdi.json");
   });
 
+  test("MunicipalOpenDataProvider paginates past 5000 Socrata rows and ranks a match on the last page", async () => {
+    const rows = Array.from({ length: 5600 }, (_, i) => ({
+      guid: String(1000 + i),
+      title: i === 5599 ? "Washington Square Saturday Chess Meetup" : `Park Pavilion Notice ${i}`,
+      description: i === 5599
+        ? "Free outdoor rapid chess boards for all ages."
+        : "General community pavilion hours for all ages.",
+      location: i === 5599 ? "Washington Square Park" : "Central Park",
+      parknames: i === 5599 ? "Washington Square Park" : "Central Park",
+      starttime: i < 300 ? "2026-11-10T15:00:00.000" : "2026-11-18T15:00:00.000",
+      endtime: i < 300 ? "2026-11-10T17:00:00.000" : "2026-11-18T17:00:00.000",
+      categories: "Community|All Ages",
+      link: { url: `https://www.nycgovparks.org/events/2026/11/18/notice-${i}` },
+    }));
+    const seenUrls: string[] = [];
+    const fetchImpl = async (input: string | URL | Request) => {
+      seenUrls.push(String(input));
+      const url = new URL(String(input));
+      let out = [...rows];
+      const where = url.searchParams.get("$where");
+      const lowerBound = where?.match(/starttime >= '([^']+)'/)?.[1];
+      if (lowerBound) {
+        out = out.filter(row => !row.starttime || row.starttime >= lowerBound);
+      }
+      const order = url.searchParams.get("$order");
+      if (order) {
+        const fields = order.split(",").map(part => part.trim().split(/\s+/)).filter(parts => parts[0]);
+        out.sort((a, b) => {
+          for (const [field, direction] of fields) {
+            const av = String(a[field as keyof typeof a] ?? "");
+            const bv = String(b[field as keyof typeof b] ?? "");
+            if (av !== bv) return (av < bv ? -1 : 1) * (direction?.toUpperCase() === "DESC" ? -1 : 1);
+          }
+          return 0;
+        });
+      }
+      const offset = Number(url.searchParams.get("$offset") ?? 0) || 0;
+      const limit = Number(url.searchParams.get("$limit") ?? 1000) || 1000;
+      out = out.slice(offset, offset + limit);
+      const select = url.searchParams.get("$select");
+      const projected = select
+        ? out.map(row => Object.fromEntries(
+            select.split(",").map(field => field.trim()).filter(field => field in row)
+              .map(field => [field, row[field as keyof typeof row]]),
+          ))
+        : out;
+      return jsonResponse(projected);
+    };
+    const res = await new MunicipalOpenDataProvider().fetchCandidates(
+      {
+        city: "nyc",
+        domain: "friendship",
+        kind: "ExtPublicMunicipalEvent",
+        audienceCeiling: "AudienceAllAges",
+        publicTags: ["interest:chess"],
+        limit: 20,
+      },
+      {
+        clock: new SimClock(START_MS),
+        fetchImpl,
+        allowLiveNetwork: true,
+        timeoutMs: 5_000,
+        maxResponseBytes: 4_194_304,
+        userAgent: "TestAgent/1.0",
+        env: {},
+      },
+    );
+    expect(res.ok).toBe(true);
+    expect(res.candidates).toHaveLength(20);
+    expect(res.candidates[0]!.id).toBe("muni_nyc_6599");
+    expect(res.candidates[0]!.tags).toContain("interest:chess");
+    const pageUrls = seenUrls.map(u => new URL(u));
+    expect(pageUrls.map(u => u.searchParams.get("$offset"))).toEqual(
+      ["0", "1000", "2000", "3000", "4000", "5000"],
+    );
+    for (const pageUrl of pageUrls) {
+      expect(pageUrl.searchParams.get("$limit")).toBe("1000");
+      expect(pageUrl.searchParams.get("$order")).toBe("starttime,guid");
+      expect(pageUrl.searchParams.get("$where")).toContain("starttime >= '2026-11-15T09:00:00'");
+    }
+  });
+
   test("Eventbrite date-only startDate does not falsely trigger isAfterDark; Meetup keywordSearch passes lat/lon", async () => {
     const html = `<html><head><script type="application/ld+json">${JSON.stringify({
       "@context": "https://schema.org",
@@ -2097,7 +2370,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     const seenUrls: string[] = [];
     const padding = " ".repeat(600 * 1024); // > 512 KB to prove 8 MB cap works
     const res = await provider.fetchCandidates(
-      { city: "nyc", domain: "business", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: ["skill:typescript"], limit: 10 },
+      { city: "nyc", domain: "career", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: ["skill:typescript"], limit: 10 },
       {
         clock: new SimClock(START_MS),
         allowLiveNetwork: true,
@@ -2135,6 +2408,24 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
                 descriptionPlain: "TypeScript distributed services.",
                 salaryRange: { min: 180_000, max: 220_000, currency: "USD", interval: "per-year-salary" },
               },
+              {
+                id: "lv-2",
+                text: "Frontend TypeScript Engineer",
+                categories: { location: "New York, NY", allLocations: ["New York, NY"] },
+                workplaceType: "remote",
+                hostedUrl: "https://jobs.lever.co/plaid/lv-2",
+                descriptionPlain: "TypeScript web services.",
+                salaryRange: { min: 2_000, max: 3_000, currency: "USD", interval: "per-week-salary" },
+              },
+              {
+                id: "lv-3",
+                text: "Platform TypeScript Engineer",
+                categories: { location: "New York, NY", allLocations: ["New York, NY"] },
+                workplaceType: "remote",
+                hostedUrl: "https://jobs.lever.co/plaid/lv-3",
+                descriptionPlain: "TypeScript platform services.",
+                salaryRange: { min: 4_000, max: 6_000, currency: "USD", interval: "per-bi-week-salary" },
+              },
             ]);
           }
           return jsonResponse({
@@ -2155,6 +2446,17 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
                   ],
                 },
               },
+              {
+                id: "ash-2",
+                title: "TypeScript Infrastructure Engineer",
+                location: "New York, NY",
+                jobUrl: "https://jobs.ashbyhq.com/linear/ash-2",
+                compensation: {
+                  summaryComponents: [
+                    { compensationType: "Salary", currencyCode: "USD", interval: "2 weeks", minValue: 5_000, maxValue: 5_000 },
+                  ],
+                },
+              },
             ],
           });
         },
@@ -2163,15 +2465,20 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
 
     expect(seenUrls[0]).toBe("https://boards-api.greenhouse.io/v1/boards/stripe/jobs?content=true");
     expect(res.ok).toBe(true);
-    expect(res.candidates).toHaveLength(3);
+    expect(res.candidates).toHaveLength(6);
     const gh = res.candidates.find(c => c.id.includes("greenhouse"))!;
     expect(gh.url).toBe("https://job-boards.greenhouse.io/stripe/jobs/8138044");
     expect(gh.summary).toContain("Build TypeScript APIs");
     expect(gh.summary).not.toContain("<p>");
     expect(gh.summary).not.toContain("<strong>");
-    const lv = res.candidates.find(c => c.id.includes("lever"))!;
+    const lv = res.candidates.find(c => c.id.includes("lv-1"))!;
     expect(lv.priceCents).toBe(Math.round((200_000 * 100) / 12));
-    const ash = res.candidates.find(c => c.id.includes("ashby"))!;
+    const lvWeek = res.candidates.find(c => c.id.includes("lv-2"))!;
+    expect(lvWeek.priceCents).toBe(Math.round((2_500 * 100 * 52) / 12));
+    const lvBiWeek = res.candidates.find(c => c.id.includes("lv-3"))!;
+    expect(lvBiWeek.priceCents).toBe(Math.round((5_000 * 100 * 26) / 12));
+    expect(res.candidates.find(c => c.id.endsWith(":ash-2"))?.priceCents).toBe(Math.round((5_000 * 100 * 26) / 12));
+    const ash = res.candidates.find(c => c.id.endsWith(":ash-1"))!;
     // Must ignore EquityPercentage (0.5-1.5) and extract USD Salary ($210k/yr -> $17,500/mo)
     expect(ash.priceCents).toBe(Math.round((210_000 * 100) / 12));
   });
@@ -2181,14 +2488,14 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     const seenHeaders: Record<string, string>[] = [];
     const seenBodies: Record<string, unknown>[] = [];
     const sseRes = await provider.fetchCandidates(
-      { city: "nyc", domain: "business", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: ["skill:rust"], limit: 5 },
+      { city: "nyc", domain: "career", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: ["skill:rust"], limit: 5 },
       {
         clock: new SimClock(START_MS),
         allowLiveNetwork: true,
         timeoutMs: 5_000,
         maxResponseBytes: 512 * 1024,
         userAgent: "TestAgent/1.0",
-        env: { PLATFORM_ENV: "production", INDEED_MCP_URL: "https://mcp.indeed.example/claude/mcp", INDEED_MCP_TOKEN: "ind-tok" },
+        env: { PLATFORM_ENV: "production", INDEED_MCP_URL: "https://mcp.indeed.com/claude/mcp", INDEED_MCP_TOKEN: "ind-tok" },
         fetchImpl: async (_input, init) => {
           seenHeaders.push(Object.fromEntries(new Headers(init?.headers).entries()));
           const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
@@ -2237,14 +2544,14 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
 
     // JSON-RPC error must return ok: false
     const errRes = await provider.fetchCandidates(
-      { city: "nyc", domain: "business", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: [], limit: 5 },
+      { city: "nyc", domain: "career", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: [], limit: 5 },
       {
         clock: new SimClock(START_MS),
         allowLiveNetwork: true,
         timeoutMs: 5_000,
         maxResponseBytes: 512 * 1024,
         userAgent: "TestAgent/1.0",
-        env: { PLATFORM_ENV: "production", INDEED_MCP_URL: "https://mcp.indeed.example/claude/mcp" },
+        env: { PLATFORM_ENV: "production", INDEED_MCP_URL: "https://mcp.indeed.com/claude/mcp" },
         fetchImpl: async (_input, init) => {
           const body = JSON.parse(String(init?.body ?? "{}")) as { method?: string };
           if (body.method === "initialize") return jsonResponse({ jsonrpc: "2.0", id: 1, result: {} });
@@ -2257,7 +2564,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
 
     // Adzuna prefers redirect_url (passes validateExternalUrl even with tracking params) and extracts salary_min/salary_max
     const adzRes = await provider.fetchCandidates(
-      { city: "nyc", domain: "business", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: ["skill:python"], limit: 5 },
+      { city: "nyc", domain: "career", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: ["skill:python"], limit: 5 },
       {
         clock: new SimClock(START_MS),
         allowLiveNetwork: true,
@@ -2286,4 +2593,312 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(validateExternalUrl(adzRes.candidates[0]!.url)).toBe(adzRes.candidates[0]!.url);
     expect(adzRes.candidates[0]!.priceCents).toBe(Math.round((200_000 * 100) / 12));
   });
+
+  test("Partiful skips cancelled and postponed events even when they still have a future date and title", async () => {
+    const page = (name: string, eventStatus: string) => {
+      const event = { "@type": "Event", name, eventStatus, startDate: "2026-11-20T23:00:00Z" };
+      return `<meta property="og:title" content="${name}"><script type="application/ld+json">${JSON.stringify(event)}</script>`;
+    };
+    const pages = new Map([
+      ["https://partiful.com/e/artNight", page("Art Night", "https://schema.org/EventCancelled")],
+      ["https://partiful.com/e/bookClub", page("Book Club", "EventPostponed")],
+      ["https://partiful.com/e/openMic", page("Open Mic", "https://schema.org/EventScheduled")],
+      ["https://partiful.com/e/games", '<meta property="og:title" content="Board Games">'],
+    ]);
+    const provider = new PartifulMemberEventsProvider({ submittedUrlsByCity: { nyc: [...pages.keys()] } });
+    const res = await provider.fetchCandidates(
+      { city: "nyc", domain: "friendship", kind: "ExtPublicEvent", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
+      {
+        clock: new SimClock(START_MS),
+        allowLiveNetwork: false,
+        timeoutMs: 5_000,
+        maxResponseBytes: 512 * 1024,
+        userAgent: "TestAgent/1.0",
+        env: {},
+        fetchImpl: async input => textResponse(pages.get(String(input)) ?? ""),
+      },
+    );
+    expect(res.ok).toBe(true);
+    expect(res.candidates.map(c => c.title)).toEqual(["Open Mic", "Board Games"]);
+  });
+
+  test("Partiful skips a dead submitted URL instead of losing the live ones after it", async () => {
+    const liveHtml = `<html><head><meta property="og:title" content="Rooftop Board Games"></head><body><script type="application/ld+json">${JSON.stringify({
+      "@type": "Event",
+      name: "Rooftop Board Games",
+      description: "Board games on a roof in Brooklyn",
+      startDate: "2026-11-20T23:00:00Z",
+      location: { name: "Williamsburg Rooftop" },
+    })}</script></body></html>`;
+    const fetchImpl: ExternalRecFetchFn = async (input) => {
+      const url = String(input);
+      if (url.includes("deletedEvent1")) return textResponse("not found", 404);
+      if (url.includes("flakyEvent22")) throw new Error("socket reset");
+      return textResponse(liveHtml);
+    };
+    const ctx = {
+      clock: new SimClock(START_MS),
+      allowLiveNetwork: true,
+      timeoutMs: 5_000,
+      maxResponseBytes: 512 * 1024,
+      userAgent: "TestAgent/1.0",
+      env: {},
+      fetchImpl,
+    };
+    const query = {
+      city: "nyc" as const,
+      domain: "friendship" as const,
+      kind: "ExtPublicEvent" as const,
+      publicTags: [],
+      audienceCeiling: "AudienceAdult18" as const,
+      limit: 5,
+    };
+    const res = await new PartifulMemberEventsProvider({
+      submittedUrlsByCity: {
+        nyc: [
+          "https://partiful.com/e/deletedEvent1",
+          "https://partiful.com/e/flakyEvent22",
+          "https://partiful.com/e/liveEvent333",
+        ],
+      },
+    }).fetchCandidates(query, ctx);
+    expect(res.ok).toBe(true);
+    expect(res.candidates.map(c => c.url)).toEqual(["https://partiful.com/e/liveEvent333"]);
+
+    // When every submitted URL fails, the failure is still reported, not hidden as an empty success.
+    const allDead = await new PartifulMemberEventsProvider({
+      submittedUrlsByCity: { nyc: ["https://partiful.com/e/deletedEvent1"] },
+    }).fetchCandidates(query, ctx);
+    expect(allDead.ok).toBe(false);
+    expect(allDead.candidates).toEqual([]);
+    expect(allDead.errorReason).toBe("partiful_http_404");
+  });
+
+  test("Indeed MCP falls back to the viewjob URL when the row URL is off the external allowlist", async () => {
+    const provider = new IndeedMcpJobsProvider();
+    const res = await provider.fetchCandidates(
+      { city: "nyc", domain: "career", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: [], limit: 5 },
+      {
+        clock: new SimClock(START_MS),
+        allowLiveNetwork: true,
+        timeoutMs: 5_000,
+        maxResponseBytes: 512 * 1024,
+        userAgent: "TestAgent/1.0",
+        env: { PLATFORM_ENV: "production", INDEED_MCP_URL: "https://mcp.indeed.com/claude/mcp" },
+        fetchImpl: async (_input, init) => {
+          const body = JSON.parse(String(init?.body ?? "{}")) as { method?: string };
+          if (body.method === "initialize") return jsonResponse({ jsonrpc: "2.0", id: 1, result: {} });
+          if (body.method === "notifications/initialized") return new Response(null, { status: 202 });
+          return jsonResponse({
+            jsonrpc: "2.0",
+            id: "search-1",
+            result: {
+              structuredContent: {
+                results: [
+                  {
+                    job_key: "jk_employer_1",
+                    title: "Operations Manager",
+                    company: "Harbor Labs",
+                    snippet: "Run operations in NYC.",
+                    url: "https://careers.harborlabs.example/jobs/123",
+                  },
+                ],
+              },
+            },
+          });
+        },
+      },
+    );
+    expect(res.ok).toBe(true);
+    expect(res.candidates).toHaveLength(1);
+    expect(res.candidates[0]!.url).toBe("https://www.indeed.com/viewjob?jk=jk_employer_1");
+    expect(validateExternalUrl(res.candidates[0]!.url)).toBe(res.candidates[0]!.url);
+  });
+
+  test("structured annual salaries below $30k still convert to monthly priceCents (Adzuna + YC)", async () => {
+    const ctxBase = {
+      clock: new SimClock(START_MS),
+      allowLiveNetwork: true,
+      timeoutMs: 5_000,
+      maxResponseBytes: 512 * 1024,
+      userAgent: "TestAgent/1.0",
+    };
+    const query = { city: "nyc", domain: "career", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: [], limit: 5 } as const;
+
+    // Adzuna salary_min/salary_max are annual dollars: $24k/yr is $2,000/mo, not $24,000/mo.
+    const adzRes = await new IndeedMcpJobsProvider().fetchCandidates(query, {
+      ...ctxBase,
+      env: { ADZUNA_APP_ID: "app1", ADZUNA_APP_KEY: "key1" },
+      fetchImpl: async () => jsonResponse({
+        results: [
+          {
+            id: "491234568",
+            title: "Part-Time Operations Associate",
+            company: { display_name: "River Systems" },
+            description: "Part-time operations role in NYC.",
+            redirect_url: "https://www.adzuna.com/land/ad/491234568",
+            salary_min: 24_000,
+            salary_max: 24_000,
+          },
+        ],
+      }),
+    });
+    expect(adzRes.ok).toBe(true);
+    expect(adzRes.candidates[0]!.priceCents).toBe(200_000);
+
+    // YC salaryMaxCents is annual cents: 2_400_000 ($24k/yr) is 200_000 cents/mo.
+    const ycRes = await new YcCofounderAndStartupProvider().fetchCandidates(query, {
+      ...ctxBase,
+      env: { PLATFORM_ENV: "dev", MOCK_SERVICES_URL: "http://127.0.0.1:4999" },
+      fetchImpl: async (input) => {
+        if (String(input).includes("/cofounders")) return jsonResponse({ cofounders: [] });
+        return jsonResponse({
+          jobs: [{ id: "waas-24k", title: "Operations Associate", company: "ScaleUp", description: "NYC role", location: "NYC", salaryMaxCents: 2_400_000 }],
+        });
+      },
+    });
+    expect(ycRes.ok).toBe(true);
+    expect(ycRes.candidates[0]!.priceCents).toBe(200_000);
+  });
+
+  test("Adzuna predicted salary (salary_is_predicted) is not presented as employer pay", async () => {
+    const ctxBase = {
+      clock: new SimClock(START_MS),
+      allowLiveNetwork: true,
+      timeoutMs: 5_000,
+      maxResponseBytes: 512 * 1024,
+      userAgent: "TestAgent/1.0",
+    };
+    const query = { city: "nyc", domain: "career", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: [], limit: 5 } as const;
+    const res = await new IndeedMcpJobsProvider().fetchCandidates(query, {
+      ...ctxBase,
+      env: { ADZUNA_APP_ID: "app1", ADZUNA_APP_KEY: "key1" },
+      fetchImpl: async () => jsonResponse({
+        results: [
+          {
+            id: "491234569",
+            title: "Operations Associate",
+            company: { display_name: "River Systems" },
+            description: "Operations role in NYC.",
+            redirect_url: "https://www.adzuna.com/land/ad/491234569",
+            salary_min: 120_000,
+            salary_max: 120_000,
+            salary_is_predicted: "1",
+          },
+          {
+            id: "491234570",
+            title: "Operations Lead",
+            company: { display_name: "River Systems" },
+            description: "Operations role in NYC paying $60,000 per year.",
+            redirect_url: "https://www.adzuna.com/land/ad/491234570",
+            salary_min: 120_000,
+            salary_max: 120_000,
+            salary_is_predicted: "1",
+          },
+          {
+            id: "491234571",
+            title: "Operations Manager",
+            company: { display_name: "River Systems" },
+            description: "Operations role in NYC.",
+            redirect_url: "https://www.adzuna.com/land/ad/491234571",
+            salary_min: 120_000,
+            salary_max: 120_000,
+            salary_is_predicted: "0",
+          },
+        ],
+      }),
+    });
+    expect(res.ok).toBe(true);
+    expect(res.candidates).toHaveLength(3);
+    expect(res.candidates[0]!.priceCents).toBeUndefined();
+    expect(res.candidates[1]!.priceCents).toBe(500_000);
+    expect(res.candidates[2]!.priceCents).toBe(1_000_000);
+  });
+
+  test("Luma owned calendars skip a dead calendar id instead of losing the live calendars' events", async () => {
+    const liveEntries = {
+      entries: [
+        {
+          event: {
+            api_id: "evt-live-1",
+            name: "Rooftop Board Games",
+            url: "https://lu.ma/rooftop-board-games",
+            start_at: "2026-11-20T23:00:00Z",
+            geo_address_info: { city: "New York", full_address: "Williamsburg, New York" },
+          },
+        },
+      ],
+    };
+    const fetchImpl: ExternalRecFetchFn = async (input) => {
+      const url = String(input);
+      if (url.includes("cal-deleted")) return jsonResponse({ error: "not found" }, 404);
+      if (url.includes("cal-garbled")) return textResponse("<html>not json</html>");
+      if (url.includes("cal-empty")) return jsonResponse({ entries: [] });
+      return jsonResponse(liveEntries);
+    };
+    const ctx = {
+      clock: new SimClock(START_MS),
+      allowLiveNetwork: true,
+      timeoutMs: 5_000,
+      maxResponseBytes: 512 * 1024,
+      userAgent: "TestAgent/1.0",
+      env: { LUMA_API_KEY: "l-key", LUMA_CALENDAR_IDS: "cal-deleted,cal-garbled,cal-live" },
+      fetchImpl,
+    };
+    const query = {
+      city: "nyc" as const,
+      domain: "friendship" as const,
+      kind: "ExtPublicEvent" as const,
+      publicTags: [],
+      audienceCeiling: "AudienceAdult18" as const,
+      limit: 5,
+    };
+    const res = await new LumaEventsProvider().fetchCandidates(query, ctx);
+    expect(res.ok).toBe(true);
+    expect(res.candidates.map(c => c.url)).toEqual(["https://lu.ma/rooftop-board-games"]);
+
+    // When every configured calendar fails, the failure is still reported,
+    // not hidden as an empty success.
+    const allDead = await new LumaEventsProvider().fetchCandidates(query, {
+      ...ctx,
+      env: { LUMA_API_KEY: "l-key", LUMA_CALENDAR_IDS: "cal-deleted" },
+    });
+    expect(allDead.ok).toBe(false);
+    expect(allDead.candidates).toEqual([]);
+    expect(allDead.errorReason).toBe("luma_http_404");
+
+    // A dead calendar before a live-but-empty one is still a successful
+    // read, not the dead calendar's failure.
+    const deadThenEmpty = await new LumaEventsProvider().fetchCandidates(query, {
+      ...ctx,
+      env: { LUMA_API_KEY: "l-key", LUMA_CALENDAR_IDS: "cal-deleted,cal-empty" },
+    });
+    expect(deadThenEmpty.ok).toBe(true);
+    expect(deadThenEmpty.candidates).toEqual([]);
+    expect(deadThenEmpty.status).toBe(200);
+
+    // A dead calendar after a live one keeps the live events and a
+    // success status, not the dead calendar's 404.
+    const liveThenDead = await new LumaEventsProvider().fetchCandidates(query, {
+      ...ctx,
+      env: { LUMA_API_KEY: "l-key", LUMA_CALENDAR_IDS: "cal-live,cal-deleted" },
+    });
+    expect(liveThenDead.ok).toBe(true);
+    expect(liveThenDead.candidates.map(c => c.url)).toEqual(["https://lu.ma/rooftop-board-games"]);
+    expect(liveThenDead.status).toBe(200);
+  });
+
+
+    test("MunicipalOpenDataProvider does not mark plural alcohol rows as vetted all-ages", () => {
+      const rows = [
+        { event_id: "nyc-plural-1", event_name: "Cocktails in Bryant Park", description: "An evening of cocktails on the lawn.", location: "Bryant Park", start_time: "2026-11-20T20:00:00Z" },
+        { event_id: "nyc-plural-2", event_name: "Breweries of Brooklyn Tour", description: "Guided walk between local breweries.", location: "Williamsburg", start_time: "2026-11-21T18:00:00Z" },
+        { event_id: "nyc-plural-3", event_name: "Sketch class in the Park", description: "Sketching for all ages.", location: "Bryant Park", start_time: "2026-11-20T15:00:00Z" },
+      ];
+      const parsed = parseMunicipalOpenDataRows(rows, "nyc", START_MS, 10);
+      expect(parsed.length).toBe(3);
+      expect(parsed[0]!.vettedAllAges).toBe(false);
+      expect(parsed[1]!.vettedAllAges).toBe(false);
+      expect(parsed[2]!.vettedAllAges).toBe(true);
+    });
 });

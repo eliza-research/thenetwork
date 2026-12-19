@@ -1,4 +1,4 @@
-// The console's start guard (deployGuard, docs/deploy.md 2.6) on a server that starts with real data.
+// The console's start guard (deployGuard, archived deployment guide 2.6) on a server that starts with real data.
 // SD-290: a deployed console (staging or production) must not start with the file audit log, which a
 // redeploy of the container loses.
 // SD-293: a Network service that is not on this machine is real data too: a local token must not act

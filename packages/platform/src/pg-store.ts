@@ -1,16 +1,16 @@
 // PeopleStore on Postgres (the platform schema, migration 0003). The login needs the
 // platform_service role (or the owner). Run the migrations first (pnpm run db:migrate).
-import { SQL } from "../../core/src/runtime/postgres.ts";
+import { SQL } from "@thenetwork/core/runtime/postgres";
 import { ADULT_AGE, validAge } from "../../core/src/policy.ts";
-import { discardPendingPlatformStop, lockPlatformSuppression } from "../../core/src/runtime/platform-suppression.ts";
-import { type BirthReadings, confirmedUnderage, minMemberAge, textUseAllowedAtAge, underageCleanupRequired } from "../../core/src/generated/memberAge.ts";
-import { browserSignupMemberAllowed } from "../../core/src/generated/oauthBrowserAuthorization.ts";
-import { lockedPhoneMoveAllowed, pendingWindowOpen } from "../../core/src/generated/phoneChange.ts";
-import { rateCounterCutoff } from "../../core/src/generated/platformRetention.ts";
-import { appLeaveBindingCurrent, appLeaveMemberCurrent, hasAgeToPreserve, phoneErasureAllowed } from "../../core/src/generated/accountPrivacy.ts";
-import { erasureKeepsStaffHold, includeLockedBanPhone, staffBanEnrollmentAllowed } from "../../core/src/generated/staffSafetyService.ts";
-import { personMinorSignalOpen } from "../../core/src/generated/safetyCase.ts";
-import { unboundSessionEnds, unboundSessionTakesNewPerson } from "../../core/src/generated/webSession.ts";
+import { discardPendingPlatformStop, lockPlatformSuppression } from "@thenetwork/core/runtime/platform-suppression";
+import { type BirthReadings, confirmedUnderage, minMemberAge, textUseAllowedAtAge, underageCleanupRequired } from "@thenetwork/core/rules/memberAge";
+import { browserSignupMemberAllowed } from "@thenetwork/core/rules/oauthBrowserAuthorization";
+import { lockedPhoneMoveAllowed, pendingWindowOpen } from "@thenetwork/core/rules/phoneChange";
+import { rateCounterCutoff } from "@thenetwork/core/rules/platformRetention";
+import { appLeaveBindingCurrent, appLeaveMemberCurrent, hasAgeToPreserve, phoneErasureAllowed } from "@thenetwork/core/rules/accountPrivacy";
+import { erasureKeepsStaffHold, includeLockedBanPhone, staffBanEnrollmentAllowed } from "@thenetwork/core/rules/staffSafetyService";
+import { personMinorSignalOpen } from "@thenetwork/core/rules/safetyCase";
+import { unboundSessionEnds, unboundSessionTakesNewPerson } from "@thenetwork/core/rules/webSession";
 import { APP_TO_DOMAIN, DOMAIN_IDS, type AppId, type DomainId } from "./apps.ts";
 import { resolveConsent, type ConsentEvent, type ConsentLast } from "./consent.ts";
 import { DEFAULT_MEMBER_WORK_MODES } from "../../core/src/types.ts";
@@ -165,6 +165,17 @@ const session = (r: Row): Session => ({
   rotatedFrom: r.rotated_from ?? null, revokedAt: ms(r.revoked_at),
 });
 
+/** Check the current ledger inside the caller's transaction. A missing decision is distinct from STOP. */
+export async function ledgerOptedOut(tx: SQL, e164: string, app: AppId): Promise<boolean> {
+  return resolveConsent(await new PgPeopleStore(tx).lastConsent(e164, app)) === "opted_out";
+}
+
+export async function personLedgerOptedOut(tx: SQL, personId: string, app: AppId): Promise<boolean> {
+  const phones = await tx<{ e164: string }[]>`select e164 from platform.phone_identities where person_id=${personId} order by e164`;
+  for (const phone of phones) if (await ledgerOptedOut(tx, phone.e164, app)) return true;
+  return false;
+}
+
 export class PgPeopleStore implements PeopleStore {
   readonly sql: SQL;
   private readonly owned: boolean;
@@ -222,9 +233,12 @@ export class PgPeopleStore implements PeopleStore {
     const [r] = await this.sql`select * from platform.age_floor where phone_hash = ${phoneHash}`;
     return r ? ageFloorOf(r) : undefined;
   }
-  async recordAgeReading(personId: string | null, phoneHash: string, stated: AgeReading, at: number) {
-    const run = (tx: SQL) => writeAgeReading(tx, personId, phoneHash, stated, at);
-    return effectiveAgeAt(await (typeof this.sql.begin === "function" ? this.sql.begin(run) : run(this.sql)), at);
+  async recordAgeReading(personId: string | null, phoneHash: string, stated: AgeReading, at: number, enrollmentPhone?: string) {
+    const run = async (tx: SQL) => {
+      if (enrollmentPhone !== undefined && (!personId || !await this.enrollmentOwnerAllowed(tx, personId, enrollmentPhone, phoneHash, at))) return;
+      return effectiveAgeAt(await writeAgeReading(tx, personId, phoneHash, stated, at), at);
+    };
+    return typeof this.sql.begin === "function" ? this.sql.begin(run) : run(this.sql);
   }
   async saveSignupAge(member: Membership, e164: string, phoneHash: string, age: SignupAge, at: number, transaction?: SQL): Promise<boolean> {
     const save = async (tx: SQL) => {
@@ -476,7 +490,7 @@ export class PgPeopleStore implements PeopleStore {
       }
       for (const domain of list) {
         const fallback = byDomain.get(domain);
-        const originBrand: AppId = fallback?.app ?? (domain === "dating" ? "slop" : domain === "business" ? "peon" : "friends");
+        const originBrand: AppId = fallback?.app ?? (domain === "love" ? "love" : domain === "career" ? "career" : "friendship");
         await tx`insert into platform.member_domains
             (person_id, domain, enabled, origin_brand, source, enabled_at, disabled_at, updated_at)
           values (${personId}::uuid, ${domain}, false, ${originBrand}, ${source}, ${ts(fallback?.joinedAt ?? at)}, ${ts(at)}, ${ts(at)})
@@ -671,8 +685,12 @@ export class PgPeopleStore implements PeopleStore {
       if (!textUseAllowedAtAge(age ?? -1, false)) return "under_age";
       await store.addConsent(e);
       if (resolveConsent(await store.lastConsent(e.e164, e.app)) !== "opted_in") return "superseded";
+      // START restores consent; it does not re-enable a domain the member turned off.
+      const domain = APP_TO_DOMAIN[e.app];
       if (person) await tx`update platform.memberships set state='active'
-        where person_id=${person.id}::uuid and app_id=${e.app} and state='paused'`;
+        where person_id=${person.id}::uuid and app_id=${e.app} and state='paused'
+          and not exists (select 1 from platform.member_domains d
+            where d.person_id=${person.id}::uuid and d.domain=${domain} and d.enabled=false)`;
       return "recorded";
     });
   }
@@ -948,9 +966,22 @@ export class PgPeopleStore implements PeopleStore {
   async forgetMembership(personId: string, app: AppId, at: number, expectedMemberId?: string) {
     await this.sql.begin(async tx => {
       await tx`select id from platform.people where id = ${personId} for update`;
+      const [host] = await tx`select profile from platform.memberships
+        where person_id = ${personId} and app_id = ${app} ${expectedMemberId === undefined ? tx`` : tx`and member_id = ${expectedMemberId}`}` as { profile?: Record<string, unknown> }[];
       const removed = await tx`update platform.memberships set state = 'removed', review = null, first_name = null, profile = '{}'::jsonb, left_at = ${ts(at)}
         where person_id = ${personId} and app_id = ${app} ${expectedMemberId === undefined ? tx`` : tx`and member_id = ${expectedMemberId}`} returning member_id`;
       if (expectedMemberId !== undefined && removed.length === 0) return;
+      // lanesPreferences are Network-account settings hosted on one membership;
+      // hand them to a remaining live membership before they are wiped with it.
+      const prefs = host?.profile?.lanesPreferences;
+      if (prefs && typeof prefs === "object") {
+        await tx`update platform.memberships set profile = profile || ${tx.json({ lanesPreferences: prefs } as never)}
+          where person_id = ${personId} and app_id <> ${app} and state not in ('removed', 'invited')
+            and not (profile ? 'lanesPreferences')
+            and app_id = (select app_id from platform.memberships
+              where person_id = ${personId} and app_id <> ${app} and state not in ('removed', 'invited')
+                and not (profile ? 'lanesPreferences') limit 1)`;
+      }
       await tx`update platform.share_grants set revoked_at = ${ts(at)} where person_id = ${personId} and (from_app = ${app} or to_app = ${app}) and revoked_at is null`;
       await tx`select set_config('app.app_id', ${app}, true)`;
       await tx`select notify.forget_data(${personId}, ${app})`;
@@ -969,7 +1000,6 @@ export class PgPeopleStore implements PeopleStore {
         : await tx<{ e164: string; hold: PhoneHold | null }[]>`select e164, hold from platform.phone_identities where e164 = ${e164} for update`;
       const exactHeld = binding?.e164 === e164 && binding.hold !== null;
       if ((!owner || releaseHeldPhone) && !phoneErasureAllowed(!!owner, !!binding, releaseHeldPhone, exactHeld)) return false;
-      if (!personId) await this.forgetUnboundConnectorData?.(tx, { e164, phoneKey: phoneHash });
       const memberRows = personId
         ? await tx<{ app_id: string; member_id: string }[]>`select app_id, member_id from platform.memberships where person_id = ${personId}`
         : [];
@@ -977,6 +1007,7 @@ export class PgPeopleStore implements PeopleStore {
       const target = binding?.e164 ?? (owner ? null : e164);
       const hash = owner?.phone_hash ?? (target === e164 ? phoneHash : null);
       if (target && hash) {
+        await this.forgetUnboundConnectorData?.(tx, { e164: target, phoneKey: hash });
         await lockTeenPairIdentityChanges(tx);
         if (releaseHeldPhone) {
           await clearPhoneSuppression(tx, hash);
@@ -1013,13 +1044,13 @@ export class PgPeopleStore implements PeopleStore {
              or (${personId}::text is not null and person_id = ${personId})
         `;
       }
-      // Scrub external prospects & sourcing tickets under slop RLS scope (restoring previous session config).
+      // Scrub external prospects & sourcing tickets under love RLS scope (restoring previous session config).
       if (hash || memberIds.length) {
         const [prevScope] = await tx<{ cur_app: string | null; app_id: string | null }[]>`
           select current_setting('app.current_app', true) as cur_app,
                  current_setting('app.app_id', true) as app_id
         `;
-        await tx`select set_config('app.current_app', 'slop', true), set_config('app.app_id', 'slop', true)`;
+        await tx`select set_config('app.current_app', 'love', true), set_config('app.app_id', 'love', true)`;
         try {
           const matchingProspects = await tx<{ id: string; city: string; dedupe_hash: string; phone_hash: string | null }[]>`
             select id, city, dedupe_hash, phone_hash
@@ -1090,7 +1121,7 @@ export class PgPeopleStore implements PeopleStore {
           select (to_regclass('platform.calendar_invites') is not null and has_table_privilege('platform.calendar_invites', 'DELETE')) as can_del_cal,
                  (to_regclass('network.work_intros') is not null and has_table_privilege('network.work_intros', 'DELETE')) as can_del_wi,
                  (to_regclass('platform.seed_invitation_attributions') is not null and has_table_privilege('platform.seed_invitation_attributions', 'DELETE')) as can_del_seed_attr,
-                 (to_regclass('marketing.humans') is not null and has_table_privilege('marketing.humans', 'UPDATE')) as can_upd_mkt_humans
+                 has_table_privilege(to_regclass('marketing.humans'), 'UPDATE') as can_upd_mkt_humans
         `;
         if (privs?.can_del_cal) {
           await tx`

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { DAY, HOUR, SimClock } from "@thenetwork/core";
+import { publicAppId, DAY, HOUR, SimClock } from "@thenetwork/core";
 import type { plans } from "@thenetwork/engine";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
@@ -7,7 +7,7 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, TURN_RECEIPT_PATH, type TurnReceiptRequest, type TurnRequest, type TurnResponse } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import type { ReviewItem } from "../src/network.ts";
@@ -20,11 +20,19 @@ const cases = [
 ] as const;
 
 test.runIf(pgAvailable).each(cases)("the others in a booked group of $size hear the truth when one member leaves the app", async ({ size, notice, reminder }) => {
-  const url = await migratedDb(`leave_booked_group_${size}`);
+  await leaveGroup(size, "booked", notice, reminder);
+}, 300_000);
+
+test.runIf(pgAvailable)("the others in a group plan that is still asking get booked when one invitee leaves the app", async () => {
+  await leaveGroup(4, "probing", "You're in", true);
+}, 300_000);
+
+async function leaveGroup(size: 3 | 4, phase: "booked" | "probing", notice: string, reminder: boolean) {
+  const url = await migratedDb(`leave_${phase}_group_${size}`);
   const sql = new SQL(url);
   const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
-  const app = APPS.friends;
-  const networkId = "friends:nyc";
+  const app = APPS.friendship;
+  const networkId = "friendship:nyc";
   const secret = "synthetic-leave-booked-group-turn-secret";
   const people = [
     { name: "Ari", e164: "+12125550381" },
@@ -44,7 +52,7 @@ test.runIf(pgAvailable).each(cases)("the others in a booked group of $size hear 
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret }, reviewJudge: holdEveryItem.judge,
     networks: [{ id: networkId }], devMatching: [networkId],
     network: { plans: false, growth: false, maxNewPerDay: 0, plansConfig: { probeWindowHours: 6 } },
-    tokens: "reviewer@friends:leave-reviewer,safety@friends:leave-safety",
+    tokens: "reviewer@friendship:leave-reviewer,safety@friendship:leave-safety",
   });
   let loopback: HttpServer | undefined;
   const runtime = () => service.runtimes.get(networkId)!;
@@ -56,7 +64,7 @@ test.runIf(pgAvailable).each(cases)("the others in a booked group of $size hear 
     return request(path, { method: "POST", headers: { "content-type": "application/json", ...auth }, body });
   };
   const answer = async (messageId: string, from: string, text: string) => {
-    const input: TurnRequest = { app: app.id, from, messageId, text, channel: "blooio", transport: "imessage", to: null, receivedAt: clock.now() };
+    const input: TurnRequest = { app: publicAppId(app.id), from, messageId, text, channel: "blooio", transport: "imessage", to: null, receivedAt: clock.now() };
     const response = await post(TURN_PATH, messageId, input);
     const outcome = await response.json() as TurnResponse;
     expect(response.status, `${messageId}: ${JSON.stringify(outcome)}`).toBe(200);
@@ -66,6 +74,7 @@ test.runIf(pgAvailable).each(cases)("the others in a booked group of $size hear 
         outcome: "accepted", providerMessageIds: outcome.replyIds.map(id => `sim:${id}`), historyRecorded: true,
       });
     }
+    return outcome;
   };
   try {
     await service.start();
@@ -79,7 +88,7 @@ test.runIf(pgAvailable).each(cases)("the others in a booked group of $size hear 
       if (!joined.ok) throw new Error(`Fixture join refused for ${person.name}`);
       members.push({ id: joined.membership.memberId, name: person.name, age: 30 });
       await adapter.engaged(person.e164);
-      for (const check of ["age", "liveness"]) await request(`/apps/friends/members/${encodeURIComponent(joined.membership.memberId)}/verify`, {
+      for (const check of ["age", "liveness"]) await request(`/apps/friendship/members/${encodeURIComponent(joined.membership.memberId)}/verify`, {
         method: "POST", headers: { authorization: "Bearer leave-safety", "content-type": "application/json" },
         body: JSON.stringify({ check, result: "pass", note: "Leave fixture" }),
       });
@@ -102,29 +111,40 @@ test.runIf(pgAvailable).each(cases)("the others in a booked group of $size hear 
       net["submitPlan"](plan, now);
     });
     await service.reviewJudgeTick();
-    const [review] = ((await (await request("/apps/friends/review", { headers: staff })).json()) as { items: ReviewItem[] }).items;
+    const [review] = ((await (await request("/apps/friendship/review", { headers: staff })).json()) as { items: ReviewItem[] }).items;
     if (!review) throw new Error("The plan did not reach review");
-    expect((await request(`/apps/friends/review/${encodeURIComponent(review.oppId)}`, {
+    expect((await request(`/apps/friendship/review/${encodeURIComponent(review.oppId)}`, {
       method: "POST", headers: staff, body: JSON.stringify({ decision: "approve", revision: review.revision }),
     })).status).toBe(200);
-    for (const [index, person] of people.entries()) await answer(`yes-${index}`, person.e164, "yes");
-    expect((await runtime().pg.load())?.opps.find(o => o.id === review.oppId)).toMatchObject({ stage: "scheduled", bookedTold: expect.arrayContaining(ids) });
-    for (const [index, person] of people.entries()) if (index !== 2) await answer(`thanks-${index}`, person.e164, "Great, see you there.");
-
-    const before = calls.length;
-    await answer("leave", people[2]!.e164, "leave friends");
+    const before = phase === "probing" ? calls.length : 0;
+    let lastYesReplies: string[] = [];
+    if (phase === "probing") {
+      for (const index of [0, 1]) await answer(`yes-${index}`, people[index]!.e164, "yes");
+      expect((await runtime().pg.load())?.opps.find(o => o.id === review.oppId)).toMatchObject({ stage: "probing" });
+      await answer("leave", people[2]!.e164, "leave friends");
+      const lastYes = await answer("yes-3", people[3]!.e164, "yes");
+      lastYesReplies = lastYes.outcome === "handled" ? lastYes.replies : [];
+    } else {
+      for (const [index, person] of people.entries()) await answer(`yes-${index}`, person.e164, "yes");
+      expect((await runtime().pg.load())?.opps.find(o => o.id === review.oppId)).toMatchObject({ stage: "scheduled", bookedTold: expect.arrayContaining(ids) });
+      for (const [index, person] of people.entries()) if (index !== 2) await answer(`thanks-${index}`, person.e164, "Great, see you there.");
+    }
+    const after = phase === "probing" ? before : calls.length;
+    if (phase === "booked") await answer("leave", people[2]!.e164, "leave friends");
     for (let hour = 0; hour < 5 * 24; hour++) {
       clock.advance(HOUR);
       await runtime().tick();
       await runtime().deliver();
     }
     const others = people.filter((_, index) => index !== 2);
-    const heard = (person: typeof people[number]) => calls.slice(before).filter(call => call.to === person.e164).map(call => call.text);
-    for (const person of others) {
+    const heard = (person: typeof people[number]) => calls.slice(after).filter(call => call.to === person.e164).map(call => call.text);
+    for (const person of phase === "probing" ? people.slice(0, 2) : others) {
       expect(heard(person)).toEqual(expect.arrayContaining([expect.stringContaining(notice)]));
-      expect(heard(person).some(text => text.startsWith("Reminder:"))).toBe(reminder);
     }
+    if (phase === "probing") expect([...lastYesReplies, ...heard(people[3]!)]).toEqual(expect.arrayContaining([expect.stringContaining(notice)]));
+    for (const person of others) expect(heard(person).some(text => text.startsWith("Reminder:"))).toBe(reminder);
     const state = await runtime().pg.load();
+    if (phase === "probing") expect(state?.opps.find(o => o.id === review.oppId)).toMatchObject({ stage: "scheduled", participants: ids.filter(id => id !== leaver) });
     expect(JSON.stringify({ ...state, declinedIds: [] })).not.toContain(leaver);
     expect(await sql`select 1 from network.participations where app_id=${app.id} and member_id=${leaver}`).toHaveLength(0);
   } finally {
@@ -133,4 +153,4 @@ test.runIf(pgAvailable).each(cases)("the others in a booked group of $size hear 
     await sql.close();
     await dropDb(url);
   }
-}, 300_000);
+}

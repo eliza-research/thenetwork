@@ -2,53 +2,17 @@ import { BlooioApiError, BlooioClient } from "../blooio/client.ts";
 import {
   ChannelSendError,
   type ChannelAdapter,
-  type DeliveryChannel,
   type DeliveryStatus,
   type SendReceipt,
   type SendRequest,
   type Transport,
 } from "../types.ts";
 
-/** Ordered multi-channel fallback chain so Blooio/iMessage is never a single point of failure. */
-export const DEFAULT_FALLBACK_CHANNELS: readonly DeliveryChannel[] = [
-  "imessage",
-  "sms",
-  "rcs",
-  "whatsapp",
-  "telegram",
-  "mcp",
-];
-
-export interface FallbackChannelSelectorOptions {
-  unavailable?: Iterable<DeliveryChannel>;
-  available?: Iterable<DeliveryChannel>;
-  fallbackOrder?: readonly DeliveryChannel[];
-}
-
-/**
- * Picks `preferred` when healthy/available, otherwise walks the multi-channel fallback chain
- * (`imessage -> sms -> rcs -> whatsapp -> telegram -> mcp`) and returns the first healthy channel.
- */
-export function selectFallbackChannel(
-  preferred: DeliveryChannel,
-  opts: FallbackChannelSelectorOptions = {},
-): DeliveryChannel | null {
-  const unavailable = new Set<DeliveryChannel>(opts.unavailable ?? []);
-  const available = opts.available !== undefined ? new Set<DeliveryChannel>(opts.available) : null;
-  const usable = (ch: DeliveryChannel): boolean => !unavailable.has(ch) && (available === null || available.has(ch));
-  if (usable(preferred)) return preferred;
-  const order = opts.fallbackOrder ?? DEFAULT_FALLBACK_CHANNELS;
-  for (const candidate of order) {
-    if (candidate !== preferred && usable(candidate)) return candidate;
-  }
-  return null;
-}
-
-function normalizeReceiptStatus(raw: unknown): DeliveryStatus {
+function normalizeReceiptStatus(raw: unknown): DeliveryStatus | undefined {
   const s = typeof raw === "string" ? raw.trim().toLowerCase() : "";
   if (s === "delivered" || s === "read" || s === "failed" || s === "sent" || s === "queued") return s;
   if (s === "pending" || s === "accepted") return "queued";
-  return "sent";
+  return undefined;
 }
 
 function normalizeReceiptTransport(raw: unknown): Transport | undefined {
@@ -91,7 +55,13 @@ export class BlooioAdapter implements ChannelAdapter {
   async receipt(req: SendRequest): Promise<SendReceipt> {
     const cached = this.#sentByKey.get(req.idempotencyKey);
     const chatId = req.chatId ?? (req.to.startsWith("chat:") ? req.to.slice(5) : undefined) ?? cached?.chatId ?? req.to;
-    const messageId = req.providerMessageId ?? cached?.providerMessageId ?? req.idempotencyKey;
+    const messageId = req.providerMessageId ?? cached?.providerMessageId;
+    if (!messageId) {
+      // Without a provider message id there is nothing to look up: querying by
+      // idempotency key 404s even for admitted messages, and that must not be
+      // read as "the provider never admitted the key". The send stays uncertain.
+      throw new ChannelSendError("Blooio receipt lookup has no provider message id", "retryable");
+    }
     let raw: unknown;
     try {
       raw = await this.client.getMessageStatus(chatId, messageId);
@@ -120,10 +90,14 @@ export class BlooioAdapter implements ChannelAdapter {
           : messageId;
     const resolvedChatId =
       typeof data.chat_id === "string" && data.chat_id ? data.chat_id : chatId;
+    const status = normalizeReceiptStatus(data.status);
+    if (!status) {
+      throw new ChannelSendError("Blooio receipt lookup returned no known status", "retryable");
+    }
     return {
       providerMessageId,
       chatId: resolvedChatId,
-      status: normalizeReceiptStatus(data.status),
+      status,
       transport: normalizeReceiptTransport(data.protocol ?? data.transport) ?? cached?.transport,
     };
   }

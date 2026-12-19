@@ -9,7 +9,7 @@ import type {
   ExternalRecProvider,
   ExternalRecProviderResult,
 } from "../../platform/src/external-recs/types.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { ExternalFallbackOrchestrator } from "../service/fallback.ts";
 import { NetworkService } from "../service/service.ts";
 
@@ -19,7 +19,7 @@ const WED_14_NYC = Date.UTC(2026, 9, 14, 18, 0, 0);
 function makePricedEventsProvider(): ExternalRecProvider {
   return {
     id: "luma",
-    supportedDomains: ["friendship", "dating"],
+    supportedDomains: ["friendship", "love"],
     supportedKinds: ["ExtPublicEvent"],
     allowsMinors: false,
     pacing: {
@@ -69,7 +69,7 @@ describe.skipIf(!pgAvailable)("member budget facet in the fallback delivery loop
         PLATFORM_ENV: "dev",
         NETWORK_EXTERNAL_FALLBACK: "1",
       },
-      networks: [{ id: "friends:nyc" }],
+      networks: [{ id: "friendship:nyc" }],
       reviewJudge: simulatedServiceJudge({ exceptions: true }),
       fallback: new ExternalFallbackOrchestrator({ provider, clock }),
       notify: false,
@@ -77,9 +77,9 @@ describe.skipIf(!pgAvailable)("member budget facet in the fallback delivery loop
     });
     await svc.start();
     try {
-      const rt = svc.runtimeFor("friends")!;
-      const joined = await svc.accounts.join(APPS.friends, { e164: "+12125550231", personId: null }, {
-        firstName: "Maya", age: 29, homeCity: "nyc", neighborhood: "Williamsburg", consent: { sms: true, wording: APPS.friends.consent.text },
+      const rt = svc.runtimeFor("friendship")!;
+      const joined = await svc.accounts.join(APPS.friendship, { e164: "+12125550231", personId: null }, {
+        firstName: "Maya", age: 29, homeCity: "nyc", neighborhood: "Williamsburg", consent: { sms: true, wording: APPS.friendship.consent.text },
       });
       expect(joined.ok).toBe(true);
       if (!joined.ok) return;
@@ -89,8 +89,8 @@ describe.skipIf(!pgAvailable)("member budget facet in the fallback delivery loop
         await tx`
           insert into network.facets (id, app_id, member_id, kind, value, tags, status, privacy_scope, source, provenance)
           values
-            ('fac-budget-comma', 'friends', ${memberId}, 'boundary', 'max $1,500 for a venue', array['budget'], 'confirmed', 'matchable', 'member', 'said'),
-            ('fac-interest-running', 'friends', ${memberId}, 'interest', 'running and dinner with new people', array['running', 'dinner', 'social'], 'confirmed', 'matchable', 'member', 'said')
+            ('fac-budget-comma', 'friendship', ${memberId}, 'boundary', 'max $1,500 for a venue', array['budget'], 'confirmed', 'matchable', 'member', 'said'),
+            ('fac-interest-running', 'friendship', ${memberId}, 'interest', 'running and dinner with new people', array['running', 'dinner', 'social'], 'confirmed', 'matchable', 'member', 'said')
           on conflict do nothing
         `;
       });
@@ -111,7 +111,7 @@ describe.skipIf(!pgAvailable)("member budget facet in the fallback delivery loop
 
       const messages = await sql<{ body: string }[]>`
         select body from network.messages
-        where app_id = 'friends' and member_id = ${memberId}
+        where app_id = 'friendship' and member_id = ${memberId}
       `;
       expect(messages.some(m => m.body.includes("Riverside Pottery Social"))).toBe(true);
     } finally {

@@ -33,6 +33,7 @@
 //  - Delivery receipts (Blooio webhooks) move a row to delivered, read or failed. Statuses never go back.
 //  - A row to someone who is not a member keeps the address and the text only until it ends.
 import { createHash, createHmac } from "node:crypto";
+import { isAppId, publicAppId } from "@thenetwork/core";
 import {
   consentPolicy, conversationPolicy, dispatchFailurePolicy, duePolicy, holdForReply, lineCaps, linePolicy, livePolicy, personPolicy,
   quietPolicy, recipientPolicy, replyPolicy, textPolicy,
@@ -283,8 +284,19 @@ const ACCEPTED_STATUS = {
 /** Statuses that did not go out: their person-cap slot goes back. failed_unknown may have gone out: it keeps its slot. */
 export const NOT_SENT = /^(refused|suppressed|blocked|parked|failed(?!_unknown)|expired|dropped)/;
 
-const fingerprint = (to: string, text: string, media: string[], kind: string) =>
+const fingerprint = (to: string, text: string, media: string[], kind: string,
+  app: string, memberId: string | null, oppId: string | null, timeZone: string) =>
+  createHash("sha256").update(JSON.stringify([to, text, media, kind, app, memberId, oppId, timeZone])).digest("hex");
+/** Pre-scope fingerprint, still accepted when matching rows written before app/member/opp/tz were included. */
+const legacyFingerprint = (to: string, text: string, media: string[], kind: string) =>
   createHash("sha256").update(JSON.stringify([to, text, media, kind])).digest("hex");
+function matchingFingerprints(row: Pick<QueueRow, "to" | "text" | "mediaUrls" | "kind" | "app" | "memberId" | "oppId" | "timeZone">): string[] {
+  const { to, text, mediaUrls, kind, app, memberId, oppId, timeZone } = row;
+  const scoped = (id: string) => fingerprint(to, text, mediaUrls, kind, id, memberId ?? null, oppId ?? null, timeZone);
+  const matches = [scoped(app), legacyFingerprint(to, text, mediaUrls, kind)];
+  if (isAppId(app) && publicAppId(app) !== app) matches.push(scoped(publicAppId(app)));
+  return matches;
+}
 const ms = (v: unknown) => (v == null ? undefined : new Date(v as string).getTime());
 
 /** One drain at a time per line and connection pool (the advisory lock covers other pools and processes). */
@@ -317,7 +329,7 @@ export class OutboundQueue {
       const agent = isAgentInitiated(i.kind);
       const timed = agent && i.kind !== "safety";
       const zone = resolveTimeZone(i.timeZone, i.city);
-      const fp = fingerprint(to, i.text, media, i.kind);
+      const fp = fingerprint(to, i.text, media, i.kind, this.app, i.memberId ?? null, i.oppId ?? null, zone ?? "UTC");
       // An agent-initiated message whose local time cannot be computed is parked, never sent at night. A text
       // the leak guard already failed is parked for staff at once: no send-time gate may end it before they see it.
       const status = timed && !zone ? "parked_invalid_timezone" : i.leakReasons?.length ? "parked_leak_review" : "pending";
@@ -333,8 +345,12 @@ export class OutboundQueue {
         if (status !== "pending") this.o.onAlert?.(i.id, status === "parked_leak_review" ? "leak_blocked" : "invalid_timezone");
         continue;
       }
-      const [old] = await tx`select fingerprint from platform.outbound where id = ${i.id}`;
-      if (old?.fingerprint !== fp) throw new IdempotencyConflictError(i.id);
+      const [old] = await tx`select fingerprint, app_id, member_id, opportunity_id, time_zone from platform.outbound where id = ${i.id}`;
+      const sameScope = old?.app_id === this.app && (old.member_id ?? null) === (i.memberId ?? null)
+        && (old.opportunity_id ?? null) === (i.oppId ?? null) && old.time_zone === (zone ?? "UTC");
+      if (!sameScope || !matchingFingerprints({ ...i, app: this.app, to, mediaUrls: media, timeZone: zone ?? "UTC" }).includes(old.fingerprint)) {
+        throw new IdempotencyConflictError(i.id);
+      }
     }
   }
 
@@ -437,9 +453,14 @@ export class OutboundQueue {
     return out;
   }
 
+  private ttlBudgetMs(row: QueueRow) {
+    return row.kind === "proactive"
+      ? Math.min(this.opt("ttlMs", 3 * DAY), this.opt("ttlProactiveMs", DAY))
+      : this.opt("ttlMs", 3 * DAY);
+  }
+
   private tooOld(row: QueueRow) {
-    const age = this.now - row.createdAt;
-    return age > this.opt("ttlMs", 3 * DAY) || (row.kind === "proactive" && age > this.opt("ttlProactiveMs", DAY));
+    return this.now - row.createdAt > this.ttlBudgetMs(row);
   }
 
   /**
@@ -710,7 +731,7 @@ export class OutboundQueue {
       const decision = await this.o.checks.admit?.(row, tx);
       const start = this.now;
       const pending = tx`id=${row.id} and app_id=${row.app} and line=${this.line} and status=${row.status} and lease_until is null
-        and to_address=${row.to} and body=${row.text} and fingerprint=${fingerprint(row.to,row.text,row.mediaUrls,row.kind)}`;
+        and to_address=${row.to} and body=${row.text} and fingerprint = any(${tx.array(matchingFingerprints(row), "TEXT")})`;
       if (decision?.ok === false) {
         if (!("retryAt" in decision)) return { kind: "ended", ended: "suppressed_ineligible", note: decision.reason } as const;
         const deferred = await tx`update platform.outbound set status='retry_scheduled',next_attempt_at=${new Date(decision.retryAt)},
@@ -780,6 +801,12 @@ export class OutboundQueue {
         status = "retry_scheduled";
         nextAttemptAt += e.retryAfterMs ?? this.backoff(attempts, row.id);
         note = e.code ?? "retry";
+        if (e.retryAfterMs !== undefined && (!Number.isFinite(nextAttemptAt) || nextAttemptAt - row.createdAt > this.ttlBudgetMs(row))) {
+          status = "expired";
+          note = "provider retry time past queue expiry";
+          nextAttemptAt = now;
+          terminal = true;
+        }
         break;
       case "WaitingForReply":
         status = "held_awaiting_reply";
@@ -809,7 +836,7 @@ export class OutboundQueue {
         and lease_owner = ${this.instance} and attempts = ${attempts} returning id`;
     if (!wrote.length) return this.currentStatus(row);
     if (alert) this.o.onAlert?.(row.id, alert);
-    if (row.personCap && returnsPersonSlot(phase)) await this.o.checks.capRelease?.(row).catch(() => {});
+    if (row.personCap && (returnsPersonSlot(phase) || status === "expired")) await this.o.checks.capRelease?.(row).catch(() => {});
     if (status === "held_awaiting_reply") return this.hold(row, note ?? "conversation limit", seenInbound, true);
     return { id: row.id, app: row.app, memberId: row.memberId, status };
   }
@@ -854,7 +881,7 @@ export class OutboundQueue {
         to_address=case when ${terminal} and member_id is null then null else to_address end,
         body=case when ${terminal} and member_id is null then null else body end
         where id=${row.id} and app_id=${row.app} and line=${this.line} and status in ('sending','unknown_acceptance')
-        and to_address=${row.to} and body=${row.text} and fingerprint=${fingerprint(row.to,row.text,row.mediaUrls,row.kind)} returning member_id,sent_at`;
+        and to_address=${row.to} and body=${row.text} and fingerprint = any(${tx.array(matchingFingerprints(row), "TEXT")}) returning member_id,sent_at`;
       if (!wrote) return false;
       await this.preserveRecipientWindow(tx, row.id, accepted.phase,
         { line: row.line, address: row.to, memberId: wrote.member_id, sentAt: wrote.sent_at });
@@ -954,12 +981,17 @@ export class OutboundQueue {
       if (next === from) return undefined;
       if (next.phase === "ProviderFailed") {
         const error = `${u.errorCode ?? ""} ${u.errorMessage ?? ""}`.trim() || "failed";
-        const rows = await this.sql`update platform.outbound set status = 'failed',
-          transport = coalesce(${u.transport ?? null}, transport), note = 'receipt: failed', last_error = ${error},
-          ended_at = ${at}, updated_at = ${at}, lease_owner = null, lease_until = null,
-          to_address = case when member_id is null then null else to_address end, body = case when member_id is null then null else body end
-          where id = ${row.id} and status = ${row.status} returning id`;
-        if (!rows.length) continue;
+        const changed = await this.sql.begin(async tx => {
+          const rows = await tx`update platform.outbound set status = 'failed',
+            transport = coalesce(${u.transport ?? null}, transport), note = 'receipt: failed', last_error = ${error},
+            ended_at = ${at}, updated_at = ${at}, lease_owner = null, lease_until = null,
+            to_address = case when member_id is null then null else to_address end, body = case when member_id is null then null else body end
+            where id = ${row.id} and status = ${row.status} returning id`;
+          if (!rows.length) return false;
+          await tx`delete from platform.outbound_recipient_window where outbound_id = ${row.id}`;
+          return true;
+        });
+        if (!changed) continue;
         if (row.personCap && returnsPersonSlot(next.phase)) await this.o.checks.capRelease?.(row).catch(() => {});
         return { id: row.id, app: row.app, memberId: row.memberId, status: "failed" };
       }
@@ -1032,7 +1064,7 @@ export class OutboundQueue {
       const to = normalizeAddress(i.to);
       await tx`insert into platform.outbound ${tx({
         id: i.id, app_id: this.app, ...(this.o.network ? { network_id: this.o.network } : {}), member_id: i.memberId, line: this.line, to_address: to, kind: i.kind, body: i.text, media_urls: tx.array([], "TEXT"),
-        fingerprint: fingerprint(to, i.text, [], i.kind), opportunity_id: null, time_zone: "UTC", status: "collected", next_attempt_at: now, created_at: now, updated_at: now, ended_at: null,
+        fingerprint: fingerprint(to, i.text, [], i.kind, this.app, i.memberId, null, "UTC"), opportunity_id: null, time_zone: "UTC", status: "collected", next_attempt_at: now, created_at: now, updated_at: now, ended_at: null,
       })} on conflict (id) do nothing`;
     }
   }
