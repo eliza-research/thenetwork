@@ -18,7 +18,7 @@ export type DoneStepProps = Omit<ComponentProps<"section">, "children" | "title"
  */
 export function DoneStep({ firstName, agentReturn = false, lanesHref = "/lanes", ...props }: DoneStepProps) {
   return (
-    <StepFrame title={`You’re in, ${firstName}.`} {...props}>
+    <StepFrame title={firstName.trim() ? `You’re in, ${firstName.trim()}.` : "You’re in."} {...props}>
       {agentReturn ? <p className="text-foreground">Go back to the same chat to finish setting up your profile.</p> : null}
       <p className="text-sm text-muted-foreground">
         <Link href={lanesHref}>Manage your lanes</Link>
