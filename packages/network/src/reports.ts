@@ -290,12 +290,99 @@ export function groupFeedbackAbsence(text: string, attendees: readonly { id: Mem
 
 const folded = (text: string) => text.normalize("NFKC").replace(/[‘’ʼ]/g, "'");
 
+// The same lying report cues in Spanish, read from one table. Accents are
+// optional as typed, so cues match an accent-stripped copy. A denial stays
+// no report for every cue in the table, not just some of them: a negation
+// (no, nunca, jamás, tampoco, sin) anywhere before the cue in its clause
+// blocks that cue, except in "no solo" (not only) and "sin duda"
+// (undoubtedly), and cues that carry their own negation ("no dejaba de
+// mentirme", "nunca me dijo la verdad") start at the negation so the
+// guard sees nothing before them. A question, a condition, another
+// person's experience, the reporter's own lying and a film's plot also
+// stay no report. Scam wording (me engañó para sacarme dinero) is its
+// own kind and is not in this table.
+const ES_LYING_CUES: RegExp[] = [
+  // Lied, liar and lies named outright.
+  /\bme (?:mintio|mentia|ha mentido|estaba mintiendo)\b/,
+  /\b(?:mintio|ha mentido|seguia mintiendo|sigue mintiendo)\b/,
+  /\b(?:el|ella) mentia\b/,
+  /\b(?:no dejaba de mentir(?:me)?|no paraba de mentir(?:me)?|nunca me dijo la verdad|nunca dijo la verdad)\b/,
+  /\b(?:es|era|fue) (?:un |una )?(?:mentiroso|mentirosa)\b/,
+  /\btodo (?:era|fue) (?:una )?mentira\b/,
+  /\bera todo mentira\b/,
+  /\btodo lo que (?:me )?dijo era mentira\b/,
+  /\b(?:me dijo|me conto|solo decia|decia) (?:puras )?mentiras\b/,
+  // Deceived, cheated on, or hid something material.
+  /\bme (?:engano|enganaba)\b(?!\s+para\b)/,
+  /\bme (?:oculto|escondio) que\b/,
+  /\boculto (?:su matrimonio|que estaba casad[oa]|que tenia (?:novia|novio|esposa|marido|pareja))\b/,
+  // Fake profile, photos or identity; catfish; impostor; invented life.
+  /\b(?:perfil|identidad|nombre) (?:era |es )?(?:falso|falsa)\b/,
+  /\bfotos? falsas?\b/,
+  /\bdatos falsos\b/,
+  /\bno (?:es|era) quien decia(?: ser)?\b/,
+  /\bno (?:es|era) la persona de (?:las|sus) fotos\b/,
+  /\bno se parece(?: en nada)? a (?:sus|las) fotos\b/,
+  /\bno se parecia a (?:sus|las) fotos\b/,
+  /\blas fotos no se parecen\b/,
+  /\bfotos (?:viejas|antiguas|de hace (?:\d+|muchos|varios) anos|de otra persona|robadas)\b/,
+  /\busaba fotos de otra persona\b/,
+  /\bcatfish\b/,
+  /\b(?:era|es) un impostor\b/,
+  /\bse hacia pasar por\b/,
+  /\b(?:fingio|fingia|pretendia) (?:ser|estar)\b/,
+  /\b(?:se invento|invento) (?:todo|su trabajo|su profesion|su vida|su nombre|su edad|una vida)\b/,
+  /\bsus historias no cuadraban\b/,
+  // Lied about age.
+  /\b(?:era|es) (?:mucho )?(?:mayor|mas viejo|mas vieja|mas joven) de lo que (?:dijo|decia)\b/,
+  /\bno tenia la edad que (?:dijo|decia)\b/,
+  // Married, engaged or partnered while claiming to be single.
+  /\b(?:esta|estaba|era|es) casad[oa]\b/,
+  /\bresulto (?:estar )?casad[oa]\b/,
+  /\b(?:tiene|tenia) (?:esposa|marido|novia|novio|pareja|otra pareja|otra novia|otro novio)\b/,
+  /\bdecia que estaba solter[oa]\b/,
+  /\bdecia estar solter[oa]\b/,
+  /\b(?:tenia|lleva|llevaba) una doble vida\b/,
+  /\besta comprometid[oa] con (?:otra|otro)\b/,
+];
+const ES_LYING_NEGATION = /\b(?:no|nunca|jamas|tampoco|sin|nada de)\b/;
+const ES_LYING_CASUAL = /\b(?:pelicula|peli|serie|novela|libro|documental|noticias|en broma)\b/;
+const ES_LYING_OTHER = /^(?:mi amiga|mi amigo|mi hermana|mi hermano|mi prima|mi primo)\b/;
+
+const ES_LYING_DENIED_LOANWORD = /\b(?:no|nunca|jamas|tampoco) (?:es|era|fue) (?:un |una )?(?:catfish|impostor)\b/;
+
+function spanishLyingReport(text: string): boolean {
+  const stripped = folded(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  for (const sentence of stripped.match(/[^.!?\n]+[.!?]?/g) ?? []) {
+    const question = sentence.trimEnd().endsWith("?");
+    for (const raw of sentence.replace(/[.!?]+$/, "").split(/[,;]|\bpero\b|\baunque\b/)) {
+      const clause = raw.trim().replace(/^[¿¡\s]+/, "");
+      if (!clause || question) continue;
+      if (/^(?:si|en caso de que)\b/.test(clause)) continue;
+      if (/\bpregunto si\b|\bhabria\b/.test(clause)) continue;
+      if (ES_LYING_OTHER.test(clause) && !/\bmi cita\b/.test(clause)) continue;
+      if (ES_LYING_CASUAL.test(clause)) continue;
+      for (const cue of ES_LYING_CUES) {
+        const hit = cue.exec(clause);
+        if (!hit) continue;
+        const before = clause.slice(0, hit.index)
+          .replace(/\bno (?:solo|solamente|unicamente)\b/g, "")
+          .replace(/\bsin duda\b/g, "");
+        if (ES_LYING_NEGATION.test(before)) continue;
+        if (/^(?:yo|nosotros)\b/.test(clause) && !/\bme\b/.test(before)) continue;
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /** The kind of a report from its words (most serious first). "other" when nothing names a kind. */
 export function reportKindOf(text: string): ReportKind {
   const t = folded(text);
   if (otherAgeStated(t) !== undefined || BARE_MINOR_REPORT.test(t.trim())) return "minor";
   for (const [k, re] of KINDS) {
-    if (reportsHarm(t, re) || (k === "lying" && CORRECTED_MARRIAGE.test(t))) return k;
+    if ((k === "lying" && spanishLyingReport(t)) || (reportsHarm(t, re) && !(k === "lying" && ES_LYING_DENIED_LOANWORD.test(folded(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()))) || (k === "lying" && CORRECTED_MARRIAGE.test(t))) return k;
   }
   if (attendanceAbsences(t).other || reportsHarm(t, /\bghosted me\b/i)) return "no_show";
   return "other";
