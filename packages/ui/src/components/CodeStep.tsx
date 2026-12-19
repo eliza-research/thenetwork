@@ -29,6 +29,7 @@ export type CodeStepProps = Omit<ComponentProps<"section">, "children" | "title"
  */
 export function CodeStep({ phoneShown, code, onCodeChange, loading = false, error, resent = false, onSubmitCode, onResend, onChangeNumber, ...props }: CodeStepProps) {
   const errorId = useId();
+  const shownError = error?.trim() ? error : undefined;
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!loading) onSubmitCode();
@@ -40,9 +41,9 @@ export function CodeStep({ phoneShown, code, onCodeChange, loading = false, erro
       </p>
       <form noValidate onSubmit={submit} aria-busy={loading || undefined} className="flex flex-col gap-4">
         <Field label="Code">
-          <CodeInput name="code" required data-focus readOnly={loading} aria-describedby={error ? errorId : undefined} invalid={error !== undefined} value={code} onChange={(event) => onCodeChange(event.target.value)} />
+          <CodeInput name="code" required data-focus readOnly={loading} aria-describedby={shownError ? errorId : undefined} invalid={shownError !== undefined} value={code} onChange={(event) => onCodeChange(event.target.value)} />
         </Field>
-        <FieldError id={errorId}>{error}</FieldError>
+        <FieldError id={errorId}>{shownError}</FieldError>
         <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" loading={loading}>
             {loading ? "Checking…" : "Continue"}
