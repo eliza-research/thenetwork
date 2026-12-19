@@ -23,6 +23,8 @@ export type StatusRowProps = Omit<ComponentProps<"div">, "children"> & {
  */
 export function StatusRow({ view, error, empty = "Nothing to show.", unavailable = "Not available here.", className, children, ...props }: StatusRowProps) {
   if (view === "PanelRows") return <>{children}</>;
+  const emptyLine = typeof empty === "string" && !empty.trim() ? "Nothing to show." : empty;
+  const unavailableLine = typeof unavailable === "string" && !unavailable.trim() ? "Not available here." : unavailable;
   const line =
     view === "PanelLoading" ? (
       <span className="flex items-center gap-2">
@@ -32,11 +34,11 @@ export function StatusRow({ view, error, empty = "Nothing to show.", unavailable
     ) : view === "PanelForbidden" ? (
       "Your role cannot see this."
     ) : view === "PanelUnavailable" ? (
-      unavailable
+      unavailableLine
     ) : view === "PanelFailed" ? (
       (error ?? "The read failed.")
     ) : (
-      empty
+      emptyLine
     );
   return (
     <div role={view === "PanelFailed" ? "alert" : undefined} className={cn("py-2 text-sm", view === "PanelFailed" ? "text-destructive" : "text-muted-foreground", className)} {...props}>
