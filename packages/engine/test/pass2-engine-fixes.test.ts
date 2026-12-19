@@ -472,6 +472,15 @@ describe("love onboarding decade-range separators", () => {
     expect(extractLoveProfile([base + "early/late 30s" + tail]).ageRange?.value).toEqual([30, 39]);
   });
 
+  test("reads shared-decade ranges with til, till, tilde and or like their hyphen twins", () => {
+    expect(extractLoveProfile([base + "early-late 30s" + tail]).ageRange?.value).toEqual([30, 39]);
+    expect(extractLoveProfile([base + "early til late 30s" + tail]).ageRange?.value).toEqual([30, 39]);
+    expect(extractLoveProfile([base + "early till late 30s" + tail]).ageRange?.value).toEqual([30, 39]);
+    expect(extractLoveProfile([base + "early~late 30s" + tail]).ageRange?.value).toEqual([30, 39]);
+    expect(extractLoveProfile([base + "early or late 30s" + tail]).ageRange?.value).toEqual([30, 39]);
+    expect(extractLoveProfile([base + "mid til late 40s" + tail]).ageRange?.value).toEqual([43, 49]);
+  });
+
   test("reads til, till and tilde decade ranges like their hyphen twins", () => {
     expect(extractLoveProfile([base + "late 20s til early 30s" + tail]).ageRange?.value).toEqual([26, 33]);
     expect(extractLoveProfile([base + "20s till 30s" + tail]).ageRange?.value).toEqual([20, 39]);
