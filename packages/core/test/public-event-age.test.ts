@@ -88,6 +88,11 @@ describe("listedEventMinimumAge phrasing", () => {
     expect(listedEventMinimumAge({ title: "Rooftop social", description: "Open to guests older than 21 years." })).toBe(21);
     expect(listedEventMinimumAge({ title: "Comedy night", description: "You must be older than 21 to attend." })).toBe(21);
     expect(listedEventMinimumAge({ title: "Book club", description: "Older than 21 people attended last year." })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Book club", description: "Built older than 21 years ago." })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Book club", description: "Must have older than 21 years of experience." })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Book club", description: "A company older than 21 years in business." })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Book club", description: "A company older than 21 years of service." })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Gallery night", description: "Guests older than 21 years old welcome." })).toBe(21);
   });
 
   it("reads 'at least N years old' without 'must be' as the stated minimum", () => {
