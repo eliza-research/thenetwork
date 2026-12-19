@@ -42,7 +42,7 @@ test.each([
   ["instructors", "tutoring"], ["hostesses", "event_staff"], ["sommeliers", "event_staff"],
   ["valets", "event_staff"], ["carpenters", "labor_moving"], ["cleaners", "labor_moving"],
   ["electricians", "labor_moving"], ["plumbers", "labor_moving"],
-  ["programmers", "dev_design"], ["cameramen", "audio_video"], ["camerawomen", "audio_video"],
+  ["programmers", "dev_design"], ["cameramen", "audio_video"], ["camerawomen", "audio_video"], ["gaffers", "audio_video"],
   ["magicians", "creative"], ["barbacks", "event_staff"], ["bouncers", "event_staff"],
   ["doormen", "event_staff"], ["doorwomen", "event_staff"], ["trainers", "tutoring"],
   ["coders", "dev_design"], ["software engineers", "dev_design"], ["security guards", "event_staff"],
@@ -73,7 +73,7 @@ test("audiences, rates and services are distinct from worker counts", () => {
 
 test.each([
   ["audio_video", [
-    "a cameraman", "a camerawoman", "a videographer",
+    "a cameraman", "a camerawoman", "a gaffer", "a videographer",
   ]],
   ["creative", [
     "a barber", "a florist for a wedding", "a hairdresser", "a magician", "a mural", "a musician", "a seamstress",
@@ -105,7 +105,7 @@ test.each([
     "someone to proofread this", "transcription help",
   ]],
   [undefined, [
-    "a bookseller", "a camera", "a decoder", "a door", "a floristx", "a guard", "a host", "a hostessx",
+    "a bookseller", "a camera", "a decoder", "a door", "a floristx", "a gafferx", "a guard", "a host", "a hostessx",
     "a landscape", "a pest", "a sommelierx", "a valetx", "an engineer", "an instructorx", "code", "glazing",
     "mason jars", "mechanical help", "parking", "plumbing supplies", "roofing supplies", "security", "snow",
     "software", "ushering help", "welding supplies", "wine",
