@@ -28,14 +28,15 @@ export function AgentTile({ agent, href, onChoose, className, ...props }: AgentT
   const logo = <AgentLogo agent={agent} aria-hidden className="size-5" />;
   const choose = () => onChoose?.(agent);
   const label = `${tileLabelLead(agent)}${name}`;
+  const link = href?.trim() ? href : undefined;
   return (
     <Tooltip content={name} side="bottom">
-      {tileKindFor(agent) === "CopyOnly" || href === undefined ? (
+      {tileKindFor(agent) === "CopyOnly" || link === undefined ? (
         <button type="button" aria-label={label} className={cn(tile, className)} onClick={choose} {...props}>
           {logo}
         </button>
       ) : (
-        <a href={href} target="_blank" rel="noopener" aria-label={label} className={cn(tile, className)} onClick={choose} {...props}>
+        <a href={link} target="_blank" rel="noopener" aria-label={label} className={cn(tile, className)} onClick={choose} {...props}>
           {logo}
         </a>
       )}
