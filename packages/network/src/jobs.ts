@@ -72,7 +72,7 @@ const COUNT_UNDER_HUNDRED = `(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eight
 const CARDINAL_COUNT = `(?:(?:a|${COUNT_UNIT})(?:-|\\s+)hundred(?:(?:-|\\s+)(?:and(?:-|\\s+))?${COUNT_UNDER_HUNDRED})?|${COUNT_UNDER_HUNDRED})`;
 const OPENING_NUMBER = "[+-]?\\d+(?:[.,/–—-]\\d+)*(?:e[+-]?\\d+)?";
 export const MULTIPLIER_COUNT = String.raw`${OPENING_NUMBER}\s*[x×]`;
-const DOZEN_COUNT = String.raw`(?:(?:a\s+half|half(?:[-\s]+a)?|(?:a\s+)?couple(?:\s+of)?|a|zero|${MULTIPLIER_COUNT}|${OPENING_NUMBER}|${CARDINAL_COUNT}(?:\s+and\s+a\s+half)?)[-\s]+)?dozen`;
+const DOZEN_COUNT = String.raw`(?:(?:a\s+half|half(?:[-\s]+a)?|(?:a\s+)?couple(?:\s+of)?|a|zero|${MULTIPLIER_COUNT}|${OPENING_NUMBER}|${CARDINAL_COUNT}(?:\s+and\s+a\s+half)?)[-\s]+)?dozen(?:\s+and\s+a\s+half)?`;
 export const SPELLED_COUNT = `(?:${DOZEN_COUNT}|${CARDINAL_COUNT})`;
 const OPENING_COUNT = `(?:${OPENING_NUMBER}|${MULTIPLIER_COUNT}|zero|no|${SPELLED_COUNT})`;
 const LABELED_OPENING_COUNT = new RegExp(`(?<![\\w.+/–—-]|\\$\\s*)(?<!\\b(?:several|few|many|some|multiple)\\s+)(${OPENING_COUNT})\\s+(open(?:ing)?s?|roles?|seats?|positions?|hires?|people|spots?)\\b`, "i");
@@ -267,16 +267,19 @@ const SITE_CLAUSE_END = /\b(?:but|where|between(?=\s+[$\d])|paying|must have|nic
 const exactPostingArea = (value: string) => AREAS.find(area => area === value.trim().toLowerCase());
 
 export function readOpeningCount(text: string): number {
-  const dozen = /\bdozen$/i.test(text);
-  if (dozen && /^(?:a\s+)?half\b/i.test(text)) return 6;
-  if (dozen && /^(?:a\s+)?couple\b/i.test(text)) return 24;
-  const extraHalf = dozen && /\band\s+a\s+half\s+dozen$/i.test(text);
-  const quantity = (dozen ? text.replace(/(?:\s+and\s+a\s+half)?[-\s]*dozen$/i, "") || "1" : text).replace(/(\d)\s*[x×]$/i, "$1");
-  const words = quantity.toLowerCase().split(/[-\s]+/).filter(word => word !== "and");
+  const dozen = /\bdozen(?:\s+and\s+a\s+half)?$/i.test(text);
+  const trailingHalf = /\bdozen\s+and\s+a\s+half$/i.test(text);
+  if (dozen && !trailingHalf && /^(?:a\s+)?half\b/i.test(text)) return 6;
+  if (dozen && !trailingHalf && /^(?:a\s+)?couple\b/i.test(text)) return 24;
+  const extraHalf = dozen && (trailingHalf || /\band\s+a\s+half\s+dozen$/i.test(text));
+  const quantity = (dozen ? text.replace(/(?:\s+and\s+a\s+half)?[-\s]*dozen(?:\s+and\s+a\s+half)?$/i, "") || "1" : text).replace(/(\d)\s*[x×]$/i, "$1");
+  const words = quantity.toLowerCase().split(/[-\s]+/).filter(word => word !== "and" && word !== "");
   const numeric = /^\d{1,3}(?:,\d{3})+$/.test(quantity) ? quantity.replaceAll(",", "") : quantity;
-  const count = words.every(word => WORDS[word] !== undefined || word === "hundred")
+  const fraction = /^(?:a\s+half|half(?:\s+a)?)$/i.test(quantity.trim()) ? 0.5
+    : /^(?:a\s+)?couple(?:\s+of)?$/i.test(quantity.trim()) ? 2 : undefined;
+  const count = fraction ?? (words.every(word => WORDS[word] !== undefined || word === "hundred")
     ? words.reduce((sum, word) => word === "hundred" ? sum * 100 : sum + WORDS[word]!, 0)
-    : Number(numeric);
+    : Number(numeric));
   const openings = dozen ? count * 12 + (extraHalf ? 6 : 0) : count;
   return Number.isSafeInteger(openings) && openings > 0 ? openings : 0;
 }
