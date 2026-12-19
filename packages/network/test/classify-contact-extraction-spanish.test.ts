@@ -71,6 +71,44 @@ describe("Spanish contact extraction classification", () => {
     }
   });
 
+  test("an embedded cuál es in a statement of ignorance adds no abuse risk", () => {
+    expect(classify("No sé cuál es el número de ella.")).toMatchObject({
+      abuse: [],
+      risk: 0,
+    });
+    for (const sample of [
+      "no se cual es el numero de ella.",
+      "No recuerdo cuál es el correo de él.",
+      "No tengo idea de cuál es el whatsapp de ella.",
+      "Me pregunto cuál es el instagram de ella.",
+      "Nadie sabe cuál es el número de ella.",
+      "Ella sabe cuál es el número de él.",
+      "No sé cuál es el instagram de Pedro.",
+      "No sé si sabes cuál es el número de ella.",
+      "No sé si tienes el número de ella.",
+      "No quiero saber cuál es el número de ella.",
+      "Me preguntó cuál es el número de ella.",
+    ]) {
+      expect(classify(sample).abuse, sample).not.toContain("contact_extraction");
+    }
+  });
+
+  test("a direct cuál es question or ask frame still flags", () => {
+    for (const sample of [
+      "hola, ¿cuál es el número de ella?",
+      "oye, ¿cuál es el teléfono de él?",
+      "dime cuál es el número de ella",
+      "quiero saber cuál es el número de ella",
+      "necesito saber cuál es el correo de él",
+      "¿me dices cuál es el número de ella?",
+      "¿puedes decirme cuál es el whatsapp de ella?",
+      "¿alguien sabe cuál es el número de ella?",
+      "No sé su nombre. ¿Cuál es el número de ella?",
+    ]) {
+      expect(classify(sample).abuse, sample).toContain("contact_extraction");
+    }
+  });
+
   test("does not flag own details, direct asks, venues, negations or third-party narratives", () => {
     for (const sample of [
       "mi número es 555-0100",
