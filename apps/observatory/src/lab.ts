@@ -53,7 +53,7 @@ export function validateLab(body: unknown): LabRequest | string {
   if (!arms.length || arms.some(a => !LAB_ARMS.includes(a))) return `arms must be some of ${LAB_ARMS.join(", ")}`;
   if (!seeds.length || seeds.length > LAB_LIMITS.maxSeeds || seeds.some(s => !Number.isInteger(s) || s < 1 || s > 1_000_000)) return `seeds must be 1-${LAB_LIMITS.maxSeeds} positive integers`;
   if (!Number.isInteger(b.days) || b.days! < 1 || b.days! > LAB_LIMITS.maxDays) return `days must be an integer from 1 to ${LAB_LIMITS.maxDays}`;
-  const app = b.app ?? DEFAULT_APP;
+  const app = b.app === undefined ? DEFAULT_APP : b.app;
   if (!isAppId(app)) return `app must be one of ${APP_IDS.join(", ")}`;
   return { arms, seeds, days: b.days!, app };
 }
