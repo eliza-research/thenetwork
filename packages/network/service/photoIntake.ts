@@ -61,6 +61,10 @@ export interface PhotoIntakeDeps {
   log?: (s: string) => void;
 }
 
+const AUTHORITY_REFUSALS: ReadonlySet<PhotoRefusal> = new Set([
+  "photos_off", "app_not_allowed", "consent_required", "adults_only", "not_verified", "banned", "not_member",
+]);
+
 export class PhotoIntake {
   constructor(private readonly d: PhotoIntakeDeps) {}
 
@@ -68,6 +72,15 @@ export class PhotoIntake {
     const person = await this.d.accounts.personFor(e164);
     const m = person && (await this.d.people.getMembership(person.id, PHOTO_APP));
     return person && m && LIVE_MEMBERSHIP_STATES.includes(m.state) ? { person, m } : undefined;
+  }
+
+  private async personBanned(e164: string, person: { id: string }): Promise<boolean> {
+    if (await this.d.accounts.banned?.(e164, person as never)) return true;
+    for (const h of (await this.d.people.phoneHashesOf?.(person.id)) ?? []) {
+      if (await this.d.people.isBanned?.(h, person.id)) return true;
+    }
+    return (await this.d.photos.mayTake?.(person.id, PHOTO_APP)) === "banned"
+      || (await this.d.links.refusal?.(person.id, PHOTO_APP))?.reason === "banned";
   }
 
   async photosIn(e164: string, mediaUrls: readonly string[], ref: string): Promise<PhotoIntakeOutcome> {
@@ -79,6 +92,17 @@ export class PhotoIntake {
       if (refused === "adults_only" || refused === "not_verified") await this.once(e164, "photo_not_adult", PHOTO_TEXT.notAdult, ref);
       return { outcome: "discarded", reason: refused };
     }
+    const linkRefused = (await this.d.links.refusal?.(who.person.id, PHOTO_APP))?.reason;
+    if (linkRefused === "not_member") {
+      this.d.log?.("[photos] a photo by text from someone with no slop membership: dropped, not fetched");
+      return { outcome: "not_member" };
+    }
+    if (linkRefused) {
+      const reason: PhotoRefusal = linkRefused === "held" || linkRefused === "daily_limit" ? "not_member" : linkRefused;
+      this.d.log?.(`[photos] a photo by text refused (${linkRefused}): dropped, not fetched, not stored`);
+      if (linkRefused === "adults_only" || linkRefused === "not_verified") await this.once(e164, "photo_not_adult", PHOTO_TEXT.notAdult, ref);
+      return { outcome: "discarded", reason };
+    }
     if (who.m.profile.photoConsent !== PHOTO_CONSENT.version) {
       await this.d.people.putPending({ phoneHash: this.d.phoneKey(e164), kind: "photo_consent", app: PHOTO_APP, name: null, age: null, at: this.d.now() });
       return { outcome: (await this.once(e164, "photo_consent_ask", PHOTO_TEXT.ask, ref)) ? "asked" : "ask_skipped" };
@@ -86,12 +110,36 @@ export class PhotoIntake {
     let stored = 0;
     const no: PhotoRefusal[] = [];
     const batch = photoBatchOf(ref);
+    const uploadRefusal = async (): Promise<PhotoRefusal | undefined> => {
+      if (await this.personBanned(e164, who.person)) return "banned";
+      const current = await this.member(e164);
+      if (!current || current.person.id !== who.person.id) return "not_member";
+      if (current.m.profile.photoConsent !== PHOTO_CONSENT.version) return "consent_required";
+      const lr = (await this.d.links.refusal?.(who.person.id, PHOTO_APP))?.reason;
+      if (!lr) return undefined;
+      return lr === "held" || lr === "daily_limit" ? "not_member" : lr;
+    };
+    const holderRefused = async () => Boolean(await uploadRefusal());
     for (const url of mediaUrls.slice(0, PHOTO_MAX_PER_MESSAGE)) {
       const bytes = await this.d.fetchMedia(url, PHOTO_MAX_BYTES).catch(e => { this.d.log?.(`[photos] attachment fetch failed: ${(e as Error).message}`); return undefined; });
       if (bytes === "too_large") { no.push("too_large"); continue; }
       if (!bytes) { no.push("not_found"); continue; }
-      const r = await this.d.photos.upload(who.person.id, PHOTO_APP, bytes, PHOTO_CONSENT.version, undefined, batch);
-      if (r.ok) stored++; else no.push(r.reason);
+      const r = await this.d.photos.upload(who.person.id, PHOTO_APP, bytes, PHOTO_CONSENT.version, holderRefused, batch);
+      if (r.ok) {
+        const late = await uploadRefusal();
+        if (!late) { stored++; continue; }
+        if (late !== "banned") await this.d.photos.remove?.(who.person.id, PHOTO_APP, r.value.id);
+        no.push(late);
+        if (AUTHORITY_REFUSALS.has(late)) break;
+        continue;
+      }
+      no.push(r.reason);
+      if (AUTHORITY_REFUSALS.has(r.reason)) break;
+    }
+    if (!stored && no.length > 0 && no.every(r => AUTHORITY_REFUSALS.has(r))) {
+      const reason = no[0]!;
+      if (reason === "adults_only" || reason === "not_verified") await this.once(e164, "photo_not_adult", PHOTO_TEXT.notAdult, ref);
+      return { outcome: "discarded", reason };
     }
     const dropped = no.length + Math.max(0, mediaUrls.length - PHOTO_MAX_PER_MESSAGE);
     const text = !stored ? (no.includes("too_many") ? PHOTO_TEXT.tooMany : PHOTO_TEXT.badPhoto)
@@ -119,7 +167,7 @@ export class PhotoIntake {
       } else if (refused && refused !== "banned" && refused !== "not_member") {
         await this.once(e164, "photo_not_adult", PHOTO_TEXT.notAdult, ref);
       }
-    } else {
+    } else if (who && !(await this.personBanned(e164, who.person))) {
       await this.d.reply(e164, PHOTO_TEXT.declined, `sys:${ref}`);
     }
     return true;
@@ -147,6 +195,10 @@ export class PhotoIntake {
     if (!photoDeleteRequest(text)) return false;
     const person = await this.d.accounts.personFor(e164);
     if (!person) return false;
+    if (await this.personBanned(e164, person)) {
+      this.d.log?.("[photos] delete request from a banned person: ignored, photos kept");
+      return true;
+    }
     const n = await this.d.photos.deleteFor(person.id);
     await this.d.reply(e164, n ? PHOTO_TEXT.deleted(n) : PHOTO_TEXT.noneToDelete, `sys:${ref}`);
     return true;
