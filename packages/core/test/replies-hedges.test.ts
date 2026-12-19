@@ -37,6 +37,7 @@ describe("parseReply common hedges", () => {
     expect(parseReply("yes, let's see the movie").answer).toBe("yes");
     expect(parseReply("sí, vamos a ver la película").answer).toBe("yes");
     expect(parseReply("no need to check, friday works").answer).toBe("yes");
+    expect(parseReply("don't need to check, friday works").answer).toBe("yes");
     expect(parseReply("seguramente sí").answer).toBe("yes");
     expect(parseReply("let's see if friday works").answer).toBe("unsure");
     expect(parseReply("a ver si puedo").answer).toBe("unsure");
