@@ -43,6 +43,9 @@ const PT_TIME_CHOICE_TABLE: [RegExp, string][] = [
   // Ordinals and option letters, before "segunda" can read as Monday.
   [/\b(?:a )?primeira(?: (?:opcao|vez|data))?\b/g, "the first"],
   [/\b(?:a )?segunda opcao\b/g, "the second"],
+  // A standalone "a segunda" is the second offered slot, not Monday; "segunda-feira" and a
+  // bare "segunda" keep reading as Monday below.
+  [/\ba segunda\b(?!-feira)/g, "the second"],
   [/\b(?:a )?terceira(?: (?:opcao|vez|data))?\b/g, "the third"],
   [/\bopcao ([abc])\b/g, "option $1"],
   [/\bletra ([abc])\b/g, "option $1"],
@@ -62,8 +65,13 @@ const PT_TIME_CHOICE_TABLE: [RegExp, string][] = [
   [/\bfim de semana\b/g, "weekend"],
   // Clock words: "as sete", "as 19h", "19:00", dayparts. Evening is the plan default,
   // exactly as the reschedule reader reads a bare hour.
-  [/\b(?:as|a) (uma|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze)(?: e meia)? (?:da manha|de manha)\b/g, "at $1am"],
-  [/\b(?:as|a) (uma|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze)(?: e meia)?(?: da tarde| da noite| de noite)?\b/g, "at $1pm"],
+  // Twelve at night is midnight, and "e meia" keeps its half hour in both dayparts.
+  [/\b(?:as|a) doze e meia (?:da noite|de noite)\b/g, "at 12:30am"],
+  [/\b(?:as|a) doze (?:da noite|de noite)\b/g, "at 12am"],
+  [/\b(?:as|a) (uma|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze) e meia (?:da manha|de manha)\b/g, "at $1:30am"],
+  [/\b(?:as|a) (uma|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze) e meia(?: da tarde| da noite| de noite)?\b/g, "at $1:30pm"],
+  [/\b(?:as|a) (uma|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze) (?:da manha|de manha)\b/g, "at $1am"],
+  [/\b(?:as|a) (uma|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze)(?: da tarde| da noite| de noite)?\b/g, "at $1pm"],
   [/\bde manha\b/g, "morning"],
   [/\ba tarde\b/g, "afternoon"],
   [/\ba noite\b/g, "evening"],
@@ -126,14 +134,24 @@ function portugueseTimeChoiceText(body: string): string {
   if (PT_TIME_CHOICE_GUARD.test(folded)) return body;
   let text = ` ${folded.replace(/\s+/g, " ").trim()} `;
   // Numeric clocks before the word table: 19h / 19:00 / as 7 read as the offered hour.
-  text = text.replace(/\b(as |a )?(\d{1,2})(?:h(\d{2})?|:(\d{2}))?\b/g,
-    (match, prefix: string | undefined, hour: string, hMin?: string, cMin?: string) => {
+  text = text.replace(/\b(as |a )?(\d{1,2})(?:h(\d{2})?|:(\d{2}))?( e meia)?( (?:da|de) (?:manha|tarde|noite)| ?[ap]m)?\b/g,
+    (match, prefix: string | undefined, hour: string, hMin?: string, cMin?: string, meia?: string, daypart?: string) => {
       if (!prefix && hMin === undefined && cMin === undefined && !match.includes("h")) return match;
       const h = Number(hour);
-      if (h < 1 || h > 23) return match;
-      const minutes = hMin ?? cMin;
-      const shown = h > 12 ? h - 12 : h;
-      return `${shown}${minutes ? `:${minutes}` : ""}pm`;
+      if (h > 23) return match;
+      const minutes = hMin ?? cMin ?? (meia ? "30" : undefined);
+      const shown = h % 12 === 0 ? 12 : h % 12;
+      // An explicit am/pm or daypart wins; a clock form with minutes, an h-minutes form or a
+      // leading zero reads as 24-hour; only a bare hour ("as 7", "7h") keeps the evening
+      // default. Twelve at night is midnight.
+      const suffix = daypart?.trim();
+      const ampm = suffix === "am" || suffix === "pm" ? suffix
+        : suffix?.endsWith("manha") ? "am"
+        : suffix?.endsWith("noite") ? (h === 12 || h === 0 ? "am" : "pm")
+        : suffix?.endsWith("tarde") ? "pm"
+        : minutes !== undefined || hour.startsWith("0") || h === 0 ? (h < 12 ? "am" : "pm")
+        : "pm";
+      return `${shown}${minutes ? `:${minutes}` : ""}${ampm}`;
     });
   for (const [pattern, replacement] of PT_TIME_CHOICE_TABLE) {
     text = text.replace(pattern, (_match, ...groups: string[]) =>
