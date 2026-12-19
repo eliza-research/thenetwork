@@ -5,7 +5,7 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import type { NetworkRouteAuthorityV1 } from "../../core/src/svc/contract.ts";
 import { parseProfileReviewOwnerRequest } from "../../core/src/svc/profile-review-owner.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { cloudProfileReviewOwner } from "../service/cloud-profile-review-owner.ts";
 import type { SuggestionTurnIdentity } from "../service/profile-suggestion-endpoint.ts";
 
