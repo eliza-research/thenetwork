@@ -52,7 +52,7 @@ test.each([
   ["hairdressers", "creative"], ["tailors", "creative"], ["seamstresses", "creative"],
   ["roofers", "labor_moving"], ["welders", "labor_moving"], ["mechanics", "labor_moving"],
   ["chauffeurs", "event_staff"], ["ushers", "event_staff"], ["masons", "labor_moving"],
-  ["bricklayers", "labor_moving"], ["tilers", "labor_moving"], ["glaziers", "labor_moving"],
+  ["bricklayers", "labor_moving"], ["stonecutters", "labor_moving"], ["tilers", "labor_moving"], ["glaziers", "labor_moving"],
   ["exterminators", "labor_moving"],
 ] as const)("the requested count belongs to the worker role for %s", (role, category) => {
   const request = `need two ${role} in Brooklyn, $50/hr`;
@@ -89,7 +89,7 @@ test.each([
   ["labor_moving", [
     "a bricklayer", "a carpenter", "a cleaner", "a gardener", "a glazier", "a groundskeeper", "a handyman",
     "a housekeeper", "a janitor", "a landscaper", "a locksmith", "a maid", "a mason", "a mechanic", "a mover",
-    "a plumber", "a roofer", "a tiler", "a welder", "an arborist", "an electrician", "an exterminator",
+    "a plumber", "a roofer", "a stonecutter", "a tiler", "a welder", "an arborist", "an electrician", "an exterminator",
     "an hvac tech", "cleaning help", "drywall", "groundskeepers", "hvac", "landscaping", "pest control",
     "snow removal",
   ]],
@@ -107,7 +107,7 @@ test.each([
   [undefined, [
     "a bookseller", "a camera", "a decoder", "a door", "a floristx", "a guard", "a host", "a hostessx",
     "a landscape", "a pest", "a sommelierx", "a valetx", "an engineer", "an instructorx", "code", "glazing",
-    "mason jars", "mechanical help", "parking", "plumbing supplies", "roofing supplies", "security", "snow",
+    "granite slabs", "mason jars", "mechanical help", "parking", "plumbing supplies", "roofing supplies", "security", "snow",
     "software", "ushering help", "welding supplies", "wine",
   ]],
 ] as const)("the posting category for role names and tasks is %s", (category, requests) => {
