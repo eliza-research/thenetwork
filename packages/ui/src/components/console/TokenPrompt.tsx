@@ -37,10 +37,11 @@ export function TokenPrompt({
   ...props
 }: TokenPromptProps) {
   const headingId = useId();
+  const heading = title?.trim() ? title : null;
   return (
     <form
-      aria-labelledby={title ? headingId : undefined}
-      aria-label={title ? undefined : inputLabel}
+      aria-labelledby={heading ? headingId : undefined}
+      aria-label={heading ? undefined : inputLabel}
       className={cn("flex flex-col gap-3", className)}
       onSubmit={(event) => {
         event.preventDefault();
@@ -48,9 +49,9 @@ export function TokenPrompt({
       }}
       {...props}
     >
-      {title ? (
+      {heading ? (
         <h2 id={headingId} className="text-base font-semibold">
-          {title}
+          {heading}
         </h2>
       ) : null}
       <div className="flex gap-2">
