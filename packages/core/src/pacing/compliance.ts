@@ -71,6 +71,8 @@ export function complianceTierOf(mode: ComplianceMode): ComplianceTier {
   return registeredTier(mode) ?? "RED";
 }
 
+const RUNTIME_ENVIRONMENTS: ReadonlySet<string> = new Set(["dev", "test", "staging", "production"]);
+
 export function evaluateComplianceGate(input: ComplianceGateInput): ComplianceGateDecision {
   const tier = registeredTier(input.mode);
   if (tier === undefined) {
@@ -79,6 +81,14 @@ export function evaluateComplianceGate(input: ComplianceGateInput): ComplianceGa
       tier: "RED",
       code: "unknown_mode_blocked",
       reason: "Unknown compliance modes are blocked by default.",
+    };
+  }
+  if (typeof input.env !== "string" || !RUNTIME_ENVIRONMENTS.has(input.env)) {
+    return {
+      allowed: false,
+      tier,
+      code: "unknown_environment_blocked",
+      reason: "Unknown runtime environments are blocked by default.",
     };
   }
   if (input.recipientIsMinor === true) {
