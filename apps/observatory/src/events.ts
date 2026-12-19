@@ -78,7 +78,7 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
       } else text = "Meeting scheduled";
       severity = "good"; break;
     case "interaction_occurred": {
-      const showed = Object.values(p.attendance ?? {}).filter((a: any) => a?.showed).length;
+      const showed = Object.values(p.attendance ?? {}).filter((a: any) => a?.showed === true).length;
       const held = observatoryMeetingHeld(showed);
       text = `${held ? "Meeting happened" : "Meeting fell through"} (${showed} showed)`;
       severity = held ? "good" : "warn"; detail.showed = showed; break;
