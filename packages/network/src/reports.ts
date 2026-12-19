@@ -105,7 +105,7 @@ const FEEL_UNSAFE_PATTERNS: RegExp[] = [
 // (attributed) guards: "se ele ficar bravo, não me sinto segura" and "minha amiga
 // mandou: não me sinto segura" are not the reporter stating danger right now.
 const PORTUGUESE_FEEL_UNSAFE_PATTERNS: RegExp[] = [
-  /^\s*(?:socorro[,!\s]+)?(?:(?:eu\s+)?(?:não|nao)\s+(?:me\s+sinto|estou\s+me\s+sentindo)\s+(?:segura|seguro)|(?:nós|nos|não|nao)\s+(?:não\s+|nao\s+)?nos\s+sentimos\s+(?:seguras|seguros))(?:\s+(?:aqui|agora))?\s*$/i,
+  /^\s*(?:socorro[,!\s]+)?(?:(?:eu\s+)?(?:não|nao)\s+(?:me\s+sinto|estou\s+me\s+sentindo)\s+(?:segura|seguro)|(?:(?:nós|nos)\s+)?(?:não|nao)\s+nos\s+sentimos\s+(?:seguras|seguros))(?:\s+(?:aqui|agora))?\s*$/i,
 ];
 // In danger, or not in safety, in the present tense (context-guarded like the above).
 const PORTUGUESE_CONTEXT_GUARDED_PATTERNS: RegExp[] = [
@@ -154,7 +154,7 @@ const PORTUGUESE_DANGER_PATTERNS: RegExp[] = [
   /\b(?:está|esta|tá|ta)\s+tentando\s+(?:me|nos)\s+(?:agarrar|machucar|forçar|forcar|tocar|segurar)\b/i,
   // Trapped or hiding right now; a traffic jam or hiding from the sun has no cue here.
   /\b(?:estou|tô)\s+(?:presa|preso|encurralada|encurralado)\s+(?:aqui|dentro|com\s+(?:ele|ela)|(?:no|na)\s+(?:banheiro|carro|quarto|sala|bar|elevador|beco))\b|\b(?:presa|preso)\s+(?:no|na)\s+(?:banheiro|carro|quarto|sala|bar)\s+com\s+(?:ele|ela)\b/i,
-  /\b(?:estou|tô)\s+me\s+escondendo\b|\bme\s+escondendo\s+(?:dele|dela|no|na|atrás|atras|aqui)\b|\b(?:estou|tô)\s+escondid[oa]\s+(?:atrás|atras|dele|dela|no|na|aqui)\b/i,
+  /\b(?:estou|tô)\s+me\s+escondendo(?:\s+agora)?\s*$|\bme\s+escondendo\s+(?:dele|dela|no|na|atrás|atras|aqui)\b|\b(?:estou|tô)\s+escondid[oa]\s+(?:atrás|atras|dele|dela|no|na|aqui)\b/i,
   ...PORTUGUESE_LOCKED_IN_PATTERNS,
   // A weapon in hand here, or pointed at the reporter; one kept at home has no cue.
   /\b(?:está|esta|tá|ta|tem)\s+com\s+(?:uma?\s+)?(?:arma|pistola|revólver|revolver)\s+(?:na\s+mão|na\s+mao|aqui|agora)\b|\btem\s+(?:uma?\s+)?(?:arma|pistola|revólver|revolver)\s+com\s+(?:ele|ela)\b/i,
