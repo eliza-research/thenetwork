@@ -82,4 +82,22 @@ describe("listedEventMinimumAge phrasing", () => {
     expect(listedEventMinimumAge({ title: "Book club", description: "Age limit is 21 minutes from downtown." })).toBe(0);
     expect(listedEventMinimumAge({ title: "Book club", description: "Age requirement: 21 years of experience." })).toBe(0);
   });
+
+  it("reads 'older than N' as the stated minimum, like 'N and older'", () => {
+    expect(listedEventMinimumAge({ title: "Gallery night", description: "Guests older than 18 only." })).toBe(18);
+    expect(listedEventMinimumAge({ title: "Rooftop social", description: "Open to guests older than 21 years." })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Comedy night", description: "You must be older than 21 to attend." })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Book club", description: "Older than 21 people attended last year." })).toBe(0);
+  });
+
+  it("reads 'at least N years old' without 'must be' as the stated minimum", () => {
+    expect(listedEventMinimumAge({ title: "Gallery night", description: "Attendees at least 18 years old." })).toBe(18);
+    expect(listedEventMinimumAge({ title: "Rooftop social", description: "Guests at least 21 years of age." })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Book club", description: "At least 21 people came last time." })).toBe(0);
+  });
+
+  it("reads a legal-drinking-age gate as 21", () => {
+    expect(listedEventMinimumAge({ title: "Harvest social", description: "All guests must be of legal drinking age." })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Tasting night", description: "Legal age to drink required for entry." })).toBe(21);
+  });
 });
