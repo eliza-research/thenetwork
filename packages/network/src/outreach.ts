@@ -103,6 +103,12 @@ const STEP_15M = 15 * MINUTE;
 
 /** Next time (>= t) at local hour h in timezone `tz` (default NY) on a day accepted by `dayOk`. */
 export function nextAt(t: number, h: number, dayOk: (wd: string) => boolean = () => true, tz: string = NY): number {
+  // The scan steps in quarter hours and matches p.hour within 0.01, so an hour it can never
+  // land on (24, NaN, 12.1) used to scan nine days and silently return t + DAY, a time that
+  // is not at h at all. Refuse it instead of scheduling a send at the wrong hour.
+  if (!Number.isFinite(t) || !Number.isFinite(h) || h < 0 || h >= 24 || !Number.isInteger(h * 4)) {
+    throw new RangeError(`nextAt: h must be a quarter-hour in [0, 24), got ${h}`);
+  }
   const start = Math.ceil(t / STEP_15M) * STEP_15M;
   const end = start + 24 * 4 * 9 * STEP_15M;
   let x = start;
