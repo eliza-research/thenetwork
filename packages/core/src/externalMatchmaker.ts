@@ -1269,11 +1269,18 @@ export function parseExternalProspectReply(
   }
 
   const optOut = parseOptOut(raw).match !== "none";
+
+  // The prospect-only patterns run on folded variants too: fullwidth,
+  // homoglyph, leet or spaced-letter spellings ("still in high school",
+  // "tengo 16 años", "born in 2012", "h i g h s c h o o l") must not evade
+  // this fail-closed gate. textVariants collapses spaced letters, which
+  // joins the words, so the patterns accept the joined spelling.
+  const folded = textVariants(raw);
   const underage =
     relayMinorAge(raw, true) !== undefined ||
     relayMinorEstimate(raw) ||
-    PROSPECT_UNDERAGE_RE.test(raw) ||
-    hasMinorBirthOrClassYear(raw, opts.nowYear ?? 2026);
+    folded.some(variant => PROSPECT_UNDERAGE_RE.test(variant)) ||
+    folded.some(variant => hasMinorBirthOrClassYear(variant, opts.nowYear ?? 2026));
   if (underage) {
     return {
       intent: "underage",

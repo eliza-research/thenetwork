@@ -717,9 +717,6 @@ describe("Pass 2 Core Meetup Hardening", () => {
     expect(parseExternalProspectReply("I'm 17 and sober").underage).toBe(true);
     expect(parseExternalProspectReply("I'm 15 minutes away").underage).toBe(false);
     expect(parseExternalProspectReply("Yep I'm 27, vegetarian and sober").confirmedAdult18Plus).toBe(true);
-    // An opt-out phrase must not hide a minor cue in the same bio/reply: the
-    // pre-contact screen only blocks on `underage`, so "stop texting me, I'm 17"
-    // used to read as a plain opt-out and pass the screen.
     expect(parseExternalProspectReply("stop texting me, I'm 17").underage).toBe(true);
     expect(parseExternalProspectReply("don't message me, I'm 16").underage).toBe(true);
     expect(parseExternalProspectReply("leave me alone, I'm 17 years old").underage).toBe(true);
