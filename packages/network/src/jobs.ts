@@ -94,10 +94,13 @@ const UNAVAILABLE_MODES = new RegExp(
 
 export function normalizeWorkMode(text: string): string {
   return text
-    .replace(/\b(?:on site|office[- ]based|on[- ]premises?|in[- ]person)\b/gi, "onsite")
-    .replace(/\b(?:telecommut(?:e|ing)|telework(?:ing)?|home[- ]based|work(?:ing)?[- ]from[- ]anywhere)\b/gi, "wfh")
+    .replace(/\bin-person\b/gi, "in person")
+    .replace(/\b(?:on site|office[- ]based|on[- ]premises?)\b/gi, "onsite")
+    .replace(/\b(?:telecommut(?:e|ing)|telework(?:ing)?|home[- ]based(?=\s*(?:[,.;:!?)]|$)|\s+(?:role|position|job|gig|work|is|isn['’]?t|or|nor|and)\b)|work(?:ing)?[- ]from[- ]anywhere)\b/gi, "wfh")
     .replace(/\b(?:can['’]?t|can ?not|couldn['’]?t|won['’]?t|will not|not allowed to)(?: be able to)? (?:(?:work )?remotely|wfh)\b/gi, "not remote")
     .replace(/\b(?:work(?:ing)? )?remotely\b/gi, "remote")
+    .replace(/\b(?:not|never)\s+(?:an?\s+)?(remote|hybrid|on-?site|onsite|wfh|work(?:ing)?[- ]from[- ]home)\s+(?:role|position|job|gig|arrangement|option)\b/gi, "not $1")
+    .replace(/\b(?:do not|don't|does not|doesn't|cannot|can't|can not|won't|will not|never)\s+(?:offer|provide|allow)\s+(?:an?\s+)?(remote|hybrid|on-?site|onsite|wfh|work(?:ing)?[- ]from[- ]home)(?:\s+(?:work|arrangement|option))?\b/gi, "not $1")
     .replace(UNAVAILABLE_MODES, "not $1");
 }
 
