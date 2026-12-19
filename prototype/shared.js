@@ -235,7 +235,7 @@
   }
 
   function statusMarkHtml(tone, label) {
-    const t = tone || "neutral";
+    const t = ["ok", "warn", "destructive", "primary", "info", "neutral"].includes(tone) ? tone : "neutral";
     const text = label ? `<span>${escapeHtml(label)}</span>` : "";
     return `<span class="status-mark tone-${t}">${statusMarkSvg(t)}${text}</span>`;
   }
