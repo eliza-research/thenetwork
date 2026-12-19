@@ -49,6 +49,8 @@ describe("Spanish absence statements in the attendance readers", () => {
  "perdón, él no vino",
  "todavía no vino",
  "sin duda él no vino",
+ "sin duda faltó a la cita",
+ "no solo faltó a la cita",
  "no se presentó a la reunión",
  "nunca vino",
  "tampoco vino",
@@ -124,6 +126,13 @@ describe("Spanish absence statements in the attendance readers", () => {
  "cancelé mi suscripción",
  "jamás me dejó esperando",
  "no es verdad que sigue sin venir",
+ "nadie más llegó tarde",
+ "nadie llegó tarde",
+ "no llegó nadie tarde",
+ "yo no llegué tarde",
+ "no ha llegado tarde",
+ "no faltó a la cita",
+ "no solo no faltó a la cita",
  "no voy a poder dormir",
  "falté al trabajo ayer",
     ];
@@ -160,6 +169,8 @@ describe("Spanish absence statements in the attendance readers", () => {
     expect(groupFeedbackAbsence("él no vino", [{"id":"c","names":["Carlos"]}]).sort(), "él no vino").toEqual([]);
     expect(groupFeedbackAbsence("nadie vino", [{"id":"c","names":["Carlos"]}]).sort(), "nadie vino").toEqual([]);
     expect(groupFeedbackAbsence("carlos vino tarde", [{"id":"c","names":["Carlos"]}]).sort(), "carlos vino tarde").toEqual([]);
+    expect(groupFeedbackAbsence("nadie más llegó tarde", [{"id":"c","names":["Carlos"]},{"id":"a","names":["Ana"]}]).sort(), "nadie más llegó tarde").toEqual([]);
+    expect(groupFeedbackAbsence("carlos no llegó, pero nadie más llegó tarde", [{"id":"c","names":["Carlos"]},{"id":"a","names":["Ana"]}]).sort(), "carlos no llegó, pero nadie más llegó tarde").toEqual(["c"]);
     expect(groupFeedbackAbsence("¿carlos no vino?", [{"id":"c","names":["Carlos"]}]).sort(), "¿carlos no vino?").toEqual([]);
   });
 
