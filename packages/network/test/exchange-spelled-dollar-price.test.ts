@@ -14,6 +14,13 @@ describe("spelled-out dollar exchange price", () => {
     expect(draft("selling my couch for $50")?.priceCents).toBe(5000);
   });
 
+  it("reads 50 bucks like 50 dollars", () => {
+    expect(draft("selling my couch for 50 bucks")?.priceCents).toBe(5000);
+    expect(draft("iso a couch for 100 bucks")?.priceCents).toBe(10000);
+    expect(draft("offer it for 20 bucks")?.priceCents).toBe(2000);
+    expect(draft("selling bike for 20.999 bucks")?.priceCents).toBeNull();
+  });
+
   it("keeps free listings at zero", () => {
     expect(draft("free couch")?.priceCents).toBe(0);
   });
