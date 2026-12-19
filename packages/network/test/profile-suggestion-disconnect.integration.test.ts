@@ -1,3 +1,4 @@
+import { cloudJson, parseCloudJson } from "../../core/src/svc/cloud.ts";
 // spec/profileSuggestionSource.md, "Story: Stop collection or remove data from one connector"
 /** Real SQL + service route integration; only the external Cloud revoked-owner proof is synthetic. */
 import { serveHttp } from "../../core/src/runtime/http.ts";
@@ -24,11 +25,11 @@ const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 beforeAll(async () => { await devPgUp(); });
 beforeEach(async () => {
   await sql?.close(); sql = new SQL(await cloneTestDb(db, { skipUp: true }));
-  owner = { personId: randomUUID(), app: "friends", userId: randomUUID(), organizationId: randomUUID(), chatId: `personal:${randomUUID()}` };
+  owner = { personId: randomUUID(), app: "friendship", userId: randomUUID(), organizationId: randomUUID(), chatId: `personal:${randomUUID()}` };
   connectionId = randomUUID();
   await sql`insert into platform.people(id,lowest_age,phone_hash) values(${owner.personId},30,'disconnect-fixture-phone')`;
-  await sql`insert into platform.memberships(person_id,app_id,member_id,state,first_name,profile) values(${owner.personId},'friends','member-one','active','Alex','{}')`;
-  await sql`insert into network.members(id,app_id,person_id,name,age,home_city,account_status) values('member-one','friends',${owner.personId},'Alex',30,'nyc','active')`;
+  await sql`insert into platform.memberships(person_id,app_id,member_id,state,first_name,profile) values(${owner.personId},'friendship','member-one','active','Alex','{}')`;
+  await sql`insert into network.members(id,app_id,person_id,name,age,home_city,account_status) values('member-one','friendship',${owner.personId},'Alex',30,'nyc','active')`;
 });
 afterAll(async () => { await sql.close(); const admin = new SQL(`${base}/postgres`); await admin.unsafe(`drop database ${db}`); await admin.close(); });
 
@@ -55,19 +56,19 @@ async function fixture() {
   const cloud = await serveHttp({ hostname: "127.0.0.1", port: 0, async fetch(req) {
     calls++;
     expect(new URL(req.url).pathname).toBe(PROFILE_REVIEW_DISCONNECT_PROOF_PATH);
-    const raw = await req.text(), wrapper = parseProfileReviewDisconnectProofRequest(JSON.parse(raw));
+    const raw = await req.text(), wrapper = parseProfileReviewDisconnectProofRequest(parseCloudJson(raw));
     const auth = await svcVerify(secret, { method: "POST", path: PROFILE_REVIEW_DISCONNECT_PROOF_PATH, headers: req.headers, body: raw, nowS: Math.floor(clock.now()/1000) });
     if (!wrapper || !auth.ok || auth.id !== `connection-cleanup:${wrapper.request.requestNonce}`) return new Response(null, { status: 403 });
     const proof: Record<string, unknown> = { ...wrapper.request, purpose: "network-profile-review-revoked-owner-v1", requestSha256: wrapper.requestSha256,
       userId: owner.userId, organizationId: owner.organizationId, chatId: owner.chatId, connectionState: "revoked",
       revokedAt: now - 1000, issuedAt: clock.now(), expiresAt: clock.now() + 10_000 };
     alter(proof, calls);
-    const body = JSON.stringify(proof);
+    const body = cloudJson(proof);
     return new Response(body, { headers: signed ? await svcSign(secret, { method: "POST", path: PROFILE_REVIEW_DISCONNECT_PROOF_PATH,
       id: `${auth.id}:proof`, body, nowS: Math.floor(clock.now()/1000) }) : {} });
   } });
   const callbacks = profileReviewFactory({ origin: cloud.url.origin, secret, development: true, routePolicy: policy, now: () => clock.now() });
-  const service = new NetworkService({ url: `${base}/${db}`, clock, notify: false, log: () => {}, networks: [{ id: "friends:nyc" }],
+  const service = new NetworkService({ url: `${base}/${db}`, clock, notify: false, log: () => {}, networks: [{ id: "friendship:nyc" }],
     env: { PLATFORM_ENV: "staging", PLATFORM_HASH_KEY: "synthetic-disconnect-hash-".repeat(2), SERVICE_TURN_SECRET: secret, NETWORK_ROUTE_AUTHORITY_POLICY: JSON.stringify(policy) },
     profileSuggestionRevokedOwner: callbacks.profileSuggestionRevokedOwner,
     profileSuggestionAuthorization: async () => { activeSourceCalls++; return false; } });
@@ -78,7 +79,7 @@ async function fixture() {
   return { clock, request, get calls() { return calls; }, get activeSourceCalls() { return activeSourceCalls; },
     setAlter(fn: typeof alter) { alter = fn; }, setSigned(value: boolean) { signed = value; },
     async post(input = request(), unsigned = false) {
-      const body = JSON.stringify(input);
+      const body = cloudJson(input);
       const response = await fetch(http.url.origin + PROFILE_REVIEW_DISCONNECT_PATH, { method: "POST", body,
         headers: unsigned ? {} : await svcSign(secret, { method: "POST", path: PROFILE_REVIEW_DISCONNECT_PATH,
           id: `connection-cleanup:${input.requestNonce}`, body, nowS: Math.floor(clock.now()/1000) }) });
@@ -193,7 +194,7 @@ test("revoked cutoff or owner expiry changing after cleanup writes rolls nonce a
 
 test("service cleanup route defaults closed without revoked-owner callback and refuses expired route", async () => {
   const service = new NetworkService({ url: `${base}/${db}`, clock: new SimClock(now), notify: false, log: () => {},
-    networks: [{ id: "friends:nyc" }], env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret } });
+    networks: [{ id: "friendship:nyc" }], env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret } });
   try {
     const body = JSON.stringify({ version: 1, operation: "readback", app: owner.app, personId: owner.personId,
       memberId: "member-one", connectionId, revokedEventId: "revoked:one", requestNonce: randomUUID() });

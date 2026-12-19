@@ -10,7 +10,7 @@ import {
   Alert, Button, cn, Disclosure as DisclosureView, FactLine, InspectorSection, Input, Kpi,
   KpiGrid as KpiGridView, Popover, PopoverContent, PopoverTrigger, RevealControl, StatusMark, StatusRow,
   type KpiTone, type StatusTone,
-} from "@thenetwork/ui";
+} from "@thenetwork/ui/console";
 import { canTogglePick, type Subject } from "../../../packages/core/src/generated/consoleNavigation.ts";
 import { initial as initialDetail, staffPhotoAllowed, staffPhotoReasonReady, staffPhotoView, step as stepDetail } from "../../../packages/core/src/generated/consoleMemberView.ts";
 import {
@@ -19,7 +19,7 @@ import {
   type Workspace, type WorldEvent,
 } from "../../../packages/core/src/generated/consoleWorkspace.ts";
 import { teenFriendApp } from "../../../packages/core/src/generated/matchLane.ts";
-import type { AppProfile360, BookedPlan, BusinessProfile360, DatingProfile360, DeliveryReason, HealthAlert, MemberDetail, MemberPhoto, MemberTimeline, ObsFeedItem, ObsMember, ObsMessage, OpportunityDetail, SystemEvent, TimeChoice } from "../src/types.ts";
+import type { AppProfile360, BookedPlan, CareerProfile360, LoveProfile360, DeliveryReason, HealthAlert, MemberDetail, MemberPhoto, MemberTimeline, ObsFeedItem, ObsMember, ObsMessage, OpportunityDetail, SystemEvent, TimeChoice } from "../src/types.ts";
 import { historyBetween, isBusyElsewhere, ReviewActions, reviewLine, VenueLink, wantsOf, workChannelLabel } from "./review.tsx";
 import { isMemberActive, INACTIVE_PARTICIPANT_STATUS, OPEN, originLabel, originOf, store, useStore, type DrawerTab, type Fetched, type Focus, type Opp } from "./store.ts";
 import { ago, AreaLink, consoleNav, Countdown, dur, EventBadge, humanize, jumpTo, MemberLink, num, OppLink, pct, pickMember, ScoreParts, sentence, shortDate, stamp } from "./ui.tsx";
@@ -363,7 +363,7 @@ function MemberPanel({ id }: { id: string }) {
           <h2 className={titleClass}>{m.name}</h2>
           {m.minor && (m.ageUnknown
             ? <StatusMark tone="warn" label="Age unknown" showLabel title="No valid age yet: treated as under 18 and kept single-player until an exact birth date is verified." />
-            : <StatusMark tone={teenFriendApp(s.app) ? "warn" : "destructive"} label="Under 18" showLabel title="13–17: friendship introductions only on friends.help and ntwrk Friend lane (strict age and review rules). No dating, work, or relays." />)}
+            : <StatusMark tone={teenFriendApp(s.app) ? "warn" : "destructive"} label="Under 18" showLabel title="13–17: friendship introductions only on friends.help and ntwrk Friend lane (strict age and review rules). No love, work, or relays." />)}
           <TrustMark trust={m.trust} />
           {m.weekly && <StatusMark tone="primary" label="Weekly check-in" showLabel title="Said WEEKLY: gets &quot;What's your week like?&quot; on Sundays in their send window; the answer counts as their availability for 7 days" />}
           {m.calendar && <StatusMark tone="primary" label="Calendar consent" showLabel title="Said CALENDAR: free/busy consent recorded. No calendar source is connected yet." />}
@@ -746,10 +746,10 @@ function BookedPlanView({ o, b }: { o: Opp; b: BookedPlan }) {
   );
 }
 
-/** Domain-specific Member 360 disclosures: Dating (preferences behind a reveal, photo gate) and Business (roles, introductions). */
+/** Domain-specific Member 360 disclosures: Love (preferences behind a reveal, photo gate) and Career (roles, introductions). */
 function AppSection({ id }: { id: string }) {
   const s = useStore();
-  const supportsDomains = s.app === "ntwrk" || s.app === "slop" || s.app === "peon";
+  const supportsDomains = s.app === "ntwrk" || s.app === "love" || s.app === "career";
   const r = useLive<AppProfile360>(
     () => (supportsDomains ? store.memberApp(id) : Promise.resolve({ status: 200 as const, data: { app: s.app, none: true as const } })),
     memberKey(id),
@@ -757,25 +757,25 @@ function AppSection({ id }: { id: string }) {
   );
   const p = r?.data;
   if (!supportsDomains || !p || "none" in p) return null;
-  const dating = "dating" in p ? p.dating : p.app === "slop" ? p as DatingProfile360 : undefined;
-  const business = "business" in p ? p.business : p.app === "peon" ? p as BusinessProfile360 : undefined;
-  if (!dating && !business) return null;
+  const love = "love" in p ? p.love : p.app === "love" ? p as LoveProfile360 : undefined;
+  const career = "career" in p ? p.career : p.app === "career" ? p as CareerProfile360 : undefined;
+  if (!love && !career) return null;
   return (
     <>
-      {dating && <Disclosure name="domain-dating" summary="Dating"><DatingPanel id={id} p={dating} /></Disclosure>}
-      {business && <Disclosure name="domain-business" summary={`Business · ${business.applications.length} introductions`}><BusinessPanel p={business} /></Disclosure>}
+      {love && <Disclosure name="domain-love" summary="Love"><LovePanel id={id} p={love} /></Disclosure>}
+      {career && <Disclosure name="domain-career" summary={`Career · ${career.applications.length} introductions`}><CareerPanel p={career} /></Disclosure>}
     </>
   );
 }
 
-const PHOTO_TEXT: Record<DatingProfile360["photos"], string> = {
+const PHOTO_TEXT: Record<LoveProfile360["photos"], string> = {
   never_minor: "No photos: this member is under 18 or has no verified age. Photos and ratings are for verified adults only.",
   needs_verification: "No photos until the member's age (18+) is verified.",
   reason_required: "Photos: admin or safety, with a reason (logged).",
 };
 
-/** The dating panel: age, dating preferences, and photos behind a logged reason. */
-function DatingPanel({ id, p }: { id: string; p: DatingProfile360 }) {
+/** The love panel: age, love preferences, and photos behind a logged reason. */
+function LovePanel({ id, p }: { id: string; p: LoveProfile360 }) {
   const s = useStore();
   const [reason, setReason] = useState("");
   const [photos, setPhotos] = useState<MemberPhoto[] | null>(null);
@@ -802,8 +802,8 @@ function DatingPanel({ id, p }: { id: string; p: DatingProfile360 }) {
     <div className="flex flex-col gap-2">
       <div>{p.adult ? "Adult" : "Under 18 or age unknown: never matched for dating"} · age {p.ageVerified ? "verified" : "not verified"}</div>
       {p.prefs.hidden
-        ? <p className={quiet}>Dating preferences hidden ({p.prefs.count} facts). {s.env?.capabilities.hiddenTruth ? "Simulated world: the truth lens shows hidden facts." : s.can("safety") ? "Reveal this member (logged) to see them." : "Safety or admin only."}</p>
-        : <DatingPrefsView prefs={p.prefs.prefs} />}
+        ? <p className={quiet}>Love preferences hidden ({p.prefs.count} facts). {s.env?.capabilities.hiddenTruth ? "Simulated world: the truth lens shows hidden facts." : s.can("safety") ? "Reveal this member (logged) to see them." : "Safety or admin only."}</p>
+        : <LovePrefsView prefs={p.prefs.prefs} />}
       <p className={quiet}>{PHOTO_TEXT[p.photos]} Scores and ratings are never shown.</p>
       {view === "ShowPhotoForm" && (
         <form className="flex flex-wrap items-center gap-2" onSubmit={e => { e.preventDefault(); show(); }}>
@@ -819,8 +819,8 @@ function DatingPanel({ id, p }: { id: string; p: DatingProfile360 }) {
   );
 }
 
-/** The dating preferences the member gave, one line each. */
-function DatingPrefsView({ prefs }: { prefs: NonNullable<Extract<DatingProfile360["prefs"], { hidden: false }>["prefs"]> }) {
+/** The love preferences the member gave, one line each. */
+function LovePrefsView({ prefs }: { prefs: NonNullable<Extract<LoveProfile360["prefs"], { hidden: false }>["prefs"]> }) {
   const rows: [string, string | undefined][] = [
     ["Is", prefs.is], ["Seeks", prefs.seeks.join(", ") || undefined], ["Age range", prefs.ageRange?.join("-")],
     ["Where", [prefs.scope, prefs.maxMiles !== undefined ? `${prefs.maxMiles} mi` : undefined].filter(Boolean).join(" · ") || undefined], ["Goal", prefs.goal],
@@ -831,8 +831,8 @@ function DatingPrefsView({ prefs }: { prefs: NonNullable<Extract<DatingProfile36
   return <dl className="flex flex-col gap-1">{rows.filter(([, v]) => v).map(([k, v]) => <div className="flex gap-3" key={k}><dt className="w-24 shrink-0 text-muted-foreground">{k}</dt><dd className="min-w-0">{v}</dd></div>)}</dl>;
 }
 
-/** The business panel: the hiring seat or candidate, roles, and introductions. */
-function BusinessPanel({ p }: { p: BusinessProfile360 }) {
+/** The career panel: the hiring seat or candidate, roles, and introductions. */
+function CareerPanel({ p }: { p: CareerProfile360 }) {
   const s = useStore();
   return (
     <div className="flex flex-col gap-1">

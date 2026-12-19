@@ -1,16 +1,18 @@
-// The auth edge machines (quint/auth_edge.qnt) through the real public API on Postgres: the web OTP
+// The auth edge machines (spec/models/auth_edge.md) through the real public API on Postgres: the web OTP
 // challenge, the web session and the rate buckets of a code send. Each case is a trace from the model
-// findings (docs/research/quint-findings/auth_edge.md) that failed before its fix.
+// findings that failed before its fix.
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { publicAppId } from "@thenetwork/core";
 import { createPublicApi, type PublicApi } from "../src/api.ts";
 import type { OtpLimits } from "../src/otp.ts";
 import { APPS, type AppId } from "../src/apps.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
+import { cloudJson } from "../../core/src/svc/cloud.ts";
 import { NETWORK_FRESH_PERSON_SITES, networkTarget } from "../../core/src/svc/network-delegation.ts";
 import { networkDelegationService, networkDelegationServiceRequest } from "../../mcp/test/fixtures/cloud-authorization-producer.ts";
-import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
-const HOST: Record<AppId, string> = { ntwrk: "localhost:5101", slop: "localhost:5102", peon: "localhost:5103", friends: "localhost:5104" };
+const HOST: Record<AppId, string> = { ntwrk: "localhost:5101", love: "localhost:5102", career: "localhost:5103", friendship: "localhost:5104" };
 let seq = 0;
 const newPhone = () => { seq++; return `+1646555${String(1000 + seq)}`; };
 
@@ -52,13 +54,13 @@ describe.skipIf(!pgAvailable)("auth edge (Postgres)", () => {
 
   test("SD-380 a code request refused by a later limit is not counted in the earlier limits", async () => {
     const c = make(store, { perIpPerHour: 2 }), a = newPhone(), b = newPhone(), ip = { "x-real-ip": "198.51.100.77" };
-    expect((await c.call("slop", "POST", "/api/auth/otp/start", { phone: a }, ip)).status).toBe(200);
+    expect((await c.call("love", "POST", "/api/auth/otp/start", { phone: a }, ip)).status).toBe(200);
     // Again for the same number after 1 s: refused by the 30 s gap of the number (after the IP limit is checked).
     c.clock.t += 1_000;
-    expect((await c.call("slop", "POST", "/api/auth/otp/start", { phone: a }, ip)).status).toBe(429);
+    expect((await c.call("love", "POST", "/api/auth/otp/start", { phone: a }, ip)).status).toBe(429);
     // One request from this IP was accepted, so a second number still gets its code.
     c.clock.t += 1_000;
-    expect((await c.call("slop", "POST", "/api/auth/otp/start", { phone: b }, ip)).status).toBe(200);
+    expect((await c.call("love", "POST", "/api/auth/otp/start", { phone: b }, ip)).status).toBe(200);
     expect(c.sent).toEqual([a, b]);
   });
 
@@ -66,35 +68,35 @@ describe.skipIf(!pgAvailable)("auth edge (Postgres)", () => {
     const c = make(store), phone = newPhone();
     const ban = () => store.ban({ id: `ban_ae_${process.pid}_${phone}`, scope: "phone", personId: null, phoneHash: c.api.accounts.phoneHash(phone), reason: "test", reportId: null, bannedBy: "staff", at: c.clock.t });
     // A code sent before the ban: the ban lands, then the code is entered. No session.
-    expect((await c.call("slop", "POST", "/api/auth/otp/start", { phone })).status).toBe(200);
+    expect((await c.call("love", "POST", "/api/auth/otp/start", { phone })).status).toBe(200);
     expect(c.sent).toEqual([phone]);
     await ban();
-    const late = await c.call("slop", "POST", "/api/auth/otp/verify", { phone, code: c.codes.get(phone) });
+    const late = await c.call("love", "POST", "/api/auth/otp/verify", { phone, code: c.codes.get(phone) });
     expect(late.status).toBe(400);
     expect(late.cookie).toBeUndefined();
     // A new start for the banned number: the same answer as for any number, and no SMS goes out.
     c.clock.t += 31_000;
-    expect((await c.call("slop", "POST", "/api/auth/otp/start", { phone })).status).toBe(200);
+    expect((await c.call("love", "POST", "/api/auth/otp/start", { phone })).status).toBe(200);
     expect(c.sent).toEqual([phone]);
   });
 
-  const joinBody = (age: number) => ({ firstName: "Ana", age, consent: { sms: true, wording: APPS.slop.consent.text } });
+  const joinBody = (age: number) => ({ firstName: "Ana", age, consent: { sms: true, wording: APPS.love.consent.text } });
 
   test("SD-054 a session from before a text join does not act for the person the join made", async () => {
     const c = make(store), phone = newPhone();
-    const old = await c.login("slop", phone);
+    const old = await c.login("love", phone);
     // The new holder joins by text: the service makes the person with accounts.createPerson (service.ts join path).
     const person = await c.api.accounts.createPerson(phone, "inbound_message", 30);
-    await store.putMembership({ app: "slop", personId: person.id, memberId: `slop_ae_${seq}`, state: "active", review: null, firstName: "Alice", profile: {}, joinedAt: c.clock.t, leftAt: null });
-    await c.api.accounts.recordConsent({ e164: phone, app: "slop", state: "opted_in", source: "inbound_message", at: c.clock.t });
-    expect((await c.call("slop", "GET", "/api/me/export", undefined, { cookie: old })).status).toBe(401);
-    expect((await c.call("slop", "POST", "/api/join", joinBody(15), { cookie: old })).status).toBe(401);
-    expect((await c.call("slop", "POST", "/api/me/delete", { scope: "app" }, { cookie: old })).status).toBe(401);
+    await store.putMembership({ app: "love", personId: person.id, memberId: `love_ae_${seq}`, state: "active", review: null, firstName: "Alice", profile: {}, joinedAt: c.clock.t, leftAt: null });
+    await c.api.accounts.recordConsent({ e164: phone, app: "love", state: "opted_in", source: "inbound_message", at: c.clock.t });
+    expect((await c.call("love", "GET", "/api/me/export", undefined, { cookie: old })).status).toBe(401);
+    expect((await c.call("love", "POST", "/api/join", joinBody(15), { cookie: old })).status).toBe(401);
+    expect((await c.call("love", "POST", "/api/me/delete", { scope: "app" }, { cookie: old })).status).toBe(401);
     expect((await store.getPerson(person.id))!.lowestAge).toBe(30);
-    expect((await store.getMembership(person.id, "slop"))!.state).toBe("active");
+    expect((await store.getMembership(person.id, "love"))!.state).toBe("active");
     // The new holder's own login works.
-    const own = await c.login("slop", phone);
-    expect((await c.call("slop", "GET", "/api/me/export", undefined, { cookie: own })).body.membership.firstName).toBe("Alice");
+    const own = await c.login("love", phone);
+    expect((await c.call("love", "GET", "/api/me/export", undefined, { cookie: own })).body.membership.firstName).toBe("Alice");
   });
 
   test("SD-054 a rotation that races a text join makes no live session from before the person (Quint auth_edge rotateRead/rotateCommit)", async () => {
@@ -108,39 +110,39 @@ describe.skipIf(!pgAvailable)("auth edge (Postgres)", () => {
       return s;
     };
     const c = make(racing), phone = newPhone();
-    const old = await c.login("slop", phone);
+    const old = await c.login("love", phone);
     c.clock.t += 25 * 3_600_000;
     race = async () => {
       const person = await c.api.accounts.createPerson(phone, "inbound_message", 30);
-      await store.putMembership({ app: "slop", personId: person.id, memberId: `slop_ae_${seq}`, state: "active", review: null, firstName: "Alice", profile: {}, joinedAt: c.clock.t, leftAt: null });
+      await store.putMembership({ app: "love", personId: person.id, memberId: `love_ae_${seq}`, state: "active", review: null, firstName: "Alice", profile: {}, joinedAt: c.clock.t, leftAt: null });
     };
-    const first = await c.call("slop", "GET", "/api/me/export", undefined, { cookie: old });
+    const first = await c.call("love", "GET", "/api/me/export", undefined, { cookie: old });
     expect(first.status).toBe(401);
-    if (first.cookie) expect((await c.call("slop", "GET", "/api/me/export", undefined, { cookie: first.cookie })).status).toBe(401);
+    if (first.cookie) expect((await c.call("love", "GET", "/api/me/export", undefined, { cookie: first.cookie })).status).toBe(401);
     expect(first.cookie).toBeUndefined();
   });
 
   test("SD-054 a web join binds only the joining session, not an earlier holder's session", async () => {
     const c = make(store), phone = newPhone();
-    const old = await c.login("slop", phone);
-    const own = await c.login("slop", phone);
-    expect((await c.call("slop", "POST", "/api/join", joinBody(30), { cookie: own })).status).toBe(200);
-    expect((await c.call("slop", "GET", "/api/me/export", undefined, { cookie: old })).status).toBe(401);
-    expect((await c.call("slop", "GET", "/api/me/export", undefined, { cookie: own })).body.membership.firstName).toBe("Ana");
+    const old = await c.login("love", phone);
+    const own = await c.login("love", phone);
+    expect((await c.call("love", "POST", "/api/join", joinBody(30), { cookie: own })).status).toBe(200);
+    expect((await c.call("love", "GET", "/api/me/export", undefined, { cookie: old })).status).toBe(401);
+    expect((await c.call("love", "GET", "/api/me/export", undefined, { cookie: own })).body.membership.firstName).toBe("Ana");
   });
 
   test("SD-491 an under-13 web join keeps no session with the number", async () => {
     const c = make(store), phone = newPhone();
-    const own = await c.login("slop", phone);
-    const other = await c.login("slop", phone);
-    const refused = await c.call("slop", "POST", "/api/join", joinBody(10), { cookie: own });
+    const own = await c.login("love", phone);
+    const other = await c.login("love", phone);
+    const refused = await c.call("love", "POST", "/api/join", joinBody(10), { cookie: own });
     expect(refused.status).toBe(400);
     expect(refused.body.error).toBe("under_age");
     expect(refused.cookie).toBe(`${own.split("=")[0]}=`);
     const rows = await store.sql`select count(*)::int as n from platform.sessions where e164 = ${phone}`;
     expect(rows[0].n).toBe(0);
-    expect((await c.call("slop", "GET", "/api/me", undefined, { cookie: own })).status).toBe(401);
-    expect((await c.call("slop", "GET", "/api/me", undefined, { cookie: other })).status).toBe(401);
+    expect((await c.call("love", "GET", "/api/me", undefined, { cookie: own })).status).toBe(401);
+    expect((await c.call("love", "GET", "/api/me", undefined, { cookie: other })).status).toBe(401);
     expect(await c.api.accounts.personFor(phone)).toBeUndefined();
   });
 
@@ -157,14 +159,18 @@ describe.skipIf(!pgAvailable)("auth edge (Postgres)", () => {
       const transport = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
         const req = input instanceof Request ? input : new Request(input, init), raw = await req.text(), b = JSON.parse(raw);
         expect(await networkDelegationServiceRequest(req, secret, raw, cloudNow())).toBe(true);
+        expect(b.target.app).toBe(publicAppId("love"));
         const result = req.url.endsWith("/exchange") ? await producer.exchange(b.target, b.code, b.codeVerifier) : await producer.validate(b.target, b.proof);
-        return req.url.endsWith("/exchange") ? Response.json(result ?? { ok: false }, { status: result ? 200 : 403 }) : Response.json(result ? { ok: true, identity: result } : { ok: false }, { status: result ? 200 : 403 });
+        if (!result) return Response.json({ ok: false }, { status: 403 });
+        return new Response(cloudJson(req.url.endsWith("/exchange") ? result : { ok: true, identity: result }), {
+          headers: { "Content-Type": "application/json" },
+        });
       }, { preconnect() {} }) as typeof fetch;
       const env = { PLATFORM_ENV: "staging", STAGING_SITE_ORIGINS: JSON.stringify(NETWORK_FRESH_PERSON_SITES), NETWORK_CLOUD_AUTH_ENABLED: "true", NETWORK_CLOUD_AUTH_MODE: "own-pages-fresh-person-v1",
         NETWORK_CLOUD_AUTH_LOGIN_ORIGIN: "https://cloud.eliza.app", NETWORK_CLOUD_AUTH_API_ORIGIN: "https://api.eliza.app", SERVICE_TURN_SECRET: secret };
       const api = createPublicApi({ store, now: () => ours.t, hashKey: "synthetic-hash-key", sessionSecret: "synthetic-session-key", env, cloudAuthFetch: transport, cloudValidationTtlMs: 0, log: () => {},
         otp: { name: "unused", send: async () => { throw new Error("no OTP in Cloud mode"); } }, turnstile: { verify: async () => true } });
-      const origin = NETWORK_FRESH_PERSON_SITES.slop, jar = new Map<string, string>();
+      const origin = NETWORK_FRESH_PERSON_SITES.love, jar = new Map<string, string>();
       const request = async (path: string, init: RequestInit = {}) => {
         const headers = new Headers(init.headers);
         if (jar.size) headers.set("cookie", [...jar].map(([k, v]) => `${k}=${v}`).join("; "));
@@ -175,7 +181,8 @@ describe.skipIf(!pgAvailable)("auth edge (Postgres)", () => {
       const start = await request("/api/auth/cloud/start", { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify({ returnPath: "/join" }) });
       expect(start.status).toBe(200);
       const login = new URL(((await start.json()) as { url: string }).url);
-      const minted = await producer.mint("verified-fixture", networkTarget("slop", "fresh-person-20261015"), login.searchParams.get("challenge")!, login.searchParams.get("state")!);
+      expect(login.searchParams.get("app")).toBe(publicAppId("love"));
+      const minted = await producer.mint("verified-fixture", networkTarget("love", "fresh-person-20261015"), login.searchParams.get("challenge")!, login.searchParams.get("state")!);
       expect(minted).toBeDefined();
       const u = new URL(minted!.url);
       const callback = await request(u.pathname + u.search);
@@ -188,12 +195,15 @@ describe.skipIf(!pgAvailable)("auth edge (Postgres)", () => {
     expect(ahead.callback.status).toBe(303);
     expect((await ahead.request("/api/me")).status).toBe(200);
     const resource = `${ahead.origin}/mcp`;
-    const authority = await ahead.api.cloudGrantAuthority("slop", new Request(ahead.origin, { headers: { cookie: ahead.cookie() } }), resource);
+    const authority = await ahead.api.cloudGrantAuthority("love", new Request(ahead.origin, { headers: { cookie: ahead.cookie() } }), resource);
     expect(authority && typeof authority === "object").toBe(true);
     const cloudAuthority = authority as Exclude<typeof authority, "unavailable" | undefined>;
-    expect(await ahead.api.validateCloudGrant({ app: "slop", resource, phoneKey: cloudAuthority.phoneKey, personId: null, cloudAuthority })).toBe("valid");
+    expect(await ahead.api.validateCloudGrant({ app: "love", resource, phoneKey: cloudAuthority.phoneKey, personId: null, cloudAuthority })).toBe("valid");
+    // An alias for the same app still cannot replace the original field of a sealed grant.
+    const altered = { ...cloudAuthority, app: publicAppId("love") };
+    expect(await ahead.api.validateCloudGrant({ app: "love", resource, phoneKey: altered.phoneKey, personId: null, cloudAuthority: altered })).toBe("invalid");
     expect((await cloudSignIn(31_000)).callback.status).toBe(403);
     ahead.ours.t = cloudAuthority.issuedAt * 1000 - 31_000;
-    expect(await ahead.api.validateCloudGrant({ app: "slop", resource, phoneKey: cloudAuthority.phoneKey, personId: null, cloudAuthority })).toBe("invalid");
+    expect(await ahead.api.validateCloudGrant({ app: "love", resource, phoneKey: cloudAuthority.phoneKey, personId: null, cloudAuthority })).toBe("invalid");
   });
 });

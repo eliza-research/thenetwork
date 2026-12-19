@@ -177,6 +177,11 @@ describe("Local Exchange contraband, childcare & rideshare safe boundaries", () 
     expect(checkExchangeContraband("License plate frame for sale $10").ok).toBe(true);
     expect(checkExchangeContraband("Fake leather wallet for sale $20").ok).toBe(true);
     expect(checkExchangeContraband("Clean road bike 56cm aluminum frame, cash in person").ok).toBe(true);
+    // "Molly" is also a person's name: a possessive must not read as MDMA.
+    expect(checkExchangeContraband("Selling Molly's couch for $100").ok).toBe(true);
+    expect(checkExchangeContraband("Molly’s bike for sale").ok).toBe(true);
+    expect(checkExchangeContraband("Molly for sale $50").reasons).toContain("controlled_substances");
+    expect(checkExchangeContraband("Selling molly $50").reasons).toContain("controlled_substances");
   });
 
   test("refuses childcare with licensed city directory pointer and adult parent-group offer", () => {
@@ -186,7 +191,7 @@ describe("Local Exchange contraband, childcare & rideshare safe boundaries", () 
       expect(nyc.kind).toBe("childcare");
       expect(nyc.subCategory).toBe("childcare_refused");
       expect(nyc.offerParentSupportGroup).toBe(true);
-      expect(nyc.objectiveId).toBe("parent_friends");
+      expect(nyc.objectiveId).toBe("parent_friendship");
       expect(nyc.directoryUrl).toBe(MUNICIPAL_CHILDCARE_DIRECTORIES.nyc);
       expect(new LeakGuard().check(nyc.message, { contacts: true, contactAllow: [nyc.directoryUrl] })).toEqual([]);
     }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { businessSeats } from "@thenetwork/engine";
+import { careerSeats } from "@thenetwork/engine";
 import { gigFacts, gigFilledTarget, isGigCommand, parseGigPosting, pickGigToClose, type GigPosting } from "../src/gigs.ts";
 import { Mini } from "./mini.ts";
 
@@ -125,7 +125,7 @@ describe("gig location edits", () => {
     await w.say("mgr", "yes");
     expect(gigs).toHaveLength(1);
     expect(gigs[0]!.privateHome).toBeFalsy();
-    expect(w.facets.flatMap(f => f.tags)).not.toContain("peon:gig_private_home");
+    expect(w.facets.flatMap(f => f.tags)).not.toContain("career:gig_private_home");
   });
 
   test("a yes that adds a home stop needs fresh confirmation and retains the trust requirement", async () => {
@@ -138,7 +138,7 @@ describe("gig location edits", () => {
     await w.say("mgr", "yes");
     expect(gigs).toHaveLength(1);
     expect(gigs[0]!.privateHome).toBe(true);
-    expect(w.facets.flatMap(f => f.tags)).toContain("peon:gig_private_home");
+    expect(w.facets.flatMap(f => f.tags)).toContain("career:gig_private_home");
   });
 });
 
@@ -324,7 +324,7 @@ describe("gig close command", () => {
     await w.say("mgr", "need a mover in Brooklyn $50/hr");
     await w.say("mgr", "yes");
     expect(gigs).toHaveLength(1);
-    const snap = businessSeats({ members: w.members, facets: w.facets, intents: w.intents, presence: w.presence, edges: w.edges });
+    const snap = careerSeats({ members: w.members, facets: w.facets, intents: w.intents, presence: w.presence, edges: w.edges });
     w.members.splice(0, w.members.length, ...snap.members);
     w.facets.splice(0, w.facets.length, ...snap.facets);
     w.intents.splice(0, w.intents.length, ...snap.intents);

@@ -1,7 +1,7 @@
 // spec/consoleNavigation.md, "Each drawer tab shows only where it applies"
 // spec/consoleNavigation.md, "A tab choice opens the drawer, and the open tab collapses it"
 import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
-import { type ConsoleNav, type DrawerTab, factsOf, tabNow, tabVisible } from "../../../../core/src/generated/consoleNavigation.ts";
+import { type ConsoleNav, type DrawerTab, factsOf, tabNow, tabVisible } from "@thenetwork/core/rules/consoleNavigation";
 import { cn } from "../../lib/cn.ts";
 import { Button } from "../Button.tsx";
 import { Icon } from "../Icon.tsx";

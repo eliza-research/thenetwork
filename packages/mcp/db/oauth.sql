@@ -138,10 +138,10 @@ create table if not exists oauth.rate_limits (
 
 create table if not exists oauth.signup_drafts (
   grant_id text primary key references oauth.grants(id) on delete cascade,
-  app_id text not null check (app_id in ('ntwrk','slop','peon','friends')),
+  app_id text not null check (app_id in ('ntwrk','love','career','friendship')),
   phone_key text not null,
   fields jsonb not null,
-  domains text[] not null default '{}'::text[] check (domains <@ array['dating','friendship','business']::text[]),
+  domains text[] not null default '{}'::text[] check (domains <@ array['love','friendship','career']::text[]),
   expires_at timestamptz not null
 );
 do $$
@@ -159,7 +159,7 @@ begin
   end loop;
   alter table oauth.signup_drafts
     add constraint signup_drafts_app_id_check
-    check (app_id in ('ntwrk','slop','peon','friends'));
+    check (app_id in ('ntwrk','love','career','friendship'));
   alter table oauth.signup_drafts
     add column if not exists domains text[] not null default '{}'::text[];
   if not exists (
@@ -170,7 +170,7 @@ begin
   ) then
     alter table oauth.signup_drafts
       add constraint signup_drafts_domains_check
-      check (domains <@ array['dating','friendship','business']::text[]);
+      check (domains <@ array['love','friendship','career']::text[]);
   end if;
 end $$;
 update oauth.grants g set signup_draft_prepared=true

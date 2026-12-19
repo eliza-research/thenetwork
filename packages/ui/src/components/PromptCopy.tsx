@@ -1,6 +1,6 @@
 // spec/landingEntry.md, "The Copy button shows only when the page script runs"
 import type { ComponentProps, Ref } from "react";
-import { type CopyState, copyLabel } from "../../../core/src/generated/landingEntry.ts";
+import { type CopyState, copyLabel } from "@thenetwork/core/rules/landingEntry";
 import { cn } from "../lib/cn.ts";
 import { Button } from "./Button.tsx";
 

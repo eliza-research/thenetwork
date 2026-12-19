@@ -7,6 +7,9 @@ test("group attendance: a no-show report identifies the silent member", async ()
     const cases = [
       { kind: "unnamed", text: "Someone didn't show up." },
       { kind: "named", text: "Ben didn't show up." },
+      { kind: "flaked", text: "Ben flaked on me.", missing: ["b"] },
+      { kind: "bailed", text: "Ben bailed on me.", missing: ["b"] },
+      { kind: "unrelated", text: "My driver bailed on me." },
       { kind: "all", text: "Nobody else came." },
       { kind: "all_showed", text: "No one else showed up." },
       { kind: "positive", text: "It was great!" },
