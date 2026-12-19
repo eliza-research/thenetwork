@@ -290,6 +290,75 @@ export function groupFeedbackAbsence(text: string, attendees: readonly { id: Mem
 
 const folded = (text: string) => text.normalize("NFKC").replace(/[‘’ʼ]/g, "'");
 
+/**
+ * Every Spanish no-show cue in one table, read as no_show like its English
+ * equivalent: never appearing (no vino, nunca apareció, no se presentó, no
+ * llegó, ni apareció, brilló por su ausencia, no hay rastro de él), leaving
+ * the reporter waiting (me dejó plantado/a, me plantó, me dejó esperando,
+ * me dejó colgado/a, esperé solo/a), ghosting (me ghosteó, me hizo ghosting,
+ * desapareció, dejó de responderme, nunca respondió, me dejó en visto,
+ * ignoró mis mensajes) and cancelling and never rescheduling (canceló y
+ * nunca reprogramó). Accents are optional throughout, as typed. The
+ * last-minute cancellation cues sit in ES_CANCELLATION_CUES below, guarded
+ * so a cancellation the same clause says was rescheduled stays "other", as
+ * do denials (nunca me dejó plantado, no canceló) and the reporter's own
+ * absence (yo no fui, yo cancelé a última hora): every verb here is third
+ * person or me/us-anchored. Arriving late (vino tarde pero vino, no llegó
+ * a tiempo) names no absence and stays "other".
+ */
+const ES_NO_SHOW_CUES = [
+  // Never appearing.
+  String.raw`(?:no|nunca|jam[aá]s|ni(?:\s+siquiera)?)\s+(?:vino|apareci[oó]|se\s+present[oó]|lleg[oó](?!\s+a\s+tiempo)|asisti[oó])`,
+  String.raw`(?:no|nunca|todav[ií]a\s+no|a[uú]n\s+no)\s+ha\s+(?:venido|aparecido|llegado)`,
+  String.raw`no\s+aparece\s+por\s+ning[uú]n\s+lado`,
+  String.raw`no\s+hay\s+rastro\s+de\s+(?:[eé]l|ella|ellos|ellas)`,
+  String.raw`brill[oó]\s+por\s+su\s+ausencia`,
+  String.raw`falt[oó]\s+a\s+(?:la\s+cita|nuestra\s+cita|la\s+quedada)`,
+  String.raw`no\s+se\s+dign[oó]\s+a\s+(?:venir|aparecer|presentarse)`,
+  // Leaving the reporter waiting.
+  String.raw`(?:me|nos)\s+dej[oó]\s+(?:plantad[oa]s?|colgad[oa]s?|tirad[oa]s?|esperando)`,
+  String.raw`(?:me|nos)\s+plant[oó]`,
+  String.raw`(?:esper[eé]|estuve\s+esperando|me\s+qued[eé]\s+esperando)\s+sol[oa]`,
+  // Ghosting.
+  String.raw`(?:me|nos)\s+(?:ghoste[oó]|hizo\s+ghosting)`,
+  String.raw`desapareci[oó](?:\s+sin\s+(?:decir|avisar)(?:\s+nada)?)?`,
+  String.raw`dej[oó]\s+de\s+(?:responder(?:me|nos)?|contestar(?:me|nos)?|escribir(?:me|nos)?)`,
+  String.raw`(?:nunca|no)\s+(?:respondi[oó]|contest[oó]|volvi[oó]\s+a\s+(?:responder|escribir|contestar))`,
+  String.raw`(?:me|nos)\s+dej[oó]\s+en\s+visto`,
+  String.raw`ignor[oó]\s+(?:mis|nuestros)\s+mensajes`,
+  String.raw`no\s+di[oó]\s+se[nñ]ales\s+de\s+vida`,
+  // Cancelling and never rescheduling (guarded cancellation cues below).
+  String.raw`cancel[oó](?![a-záéíóúñ])[^.]{0,40}?\b(?:nunca|jam[aá]s|no)\s+(?:reprogram[oó]|reagend[oó]|volvi[oó]\s+a\s+quedar)`,
+];
+const ES_NO_SHOW = new RegExp(`(?<![a-záéíóúñ])(?:${ES_NO_SHOW_CUES.join("|")})(?![a-záéíóúñ])`, "gi");
+
+/**
+ * Spanish last-minute cancellation cues. A cancellation the same clause says
+ * was rescheduled ("canceló a última hora pero reprogramamos y nos vimos")
+ * is not a no-show, so these only count in a clause with no affirmative
+ * reschedule; "canceló y nunca reprogramó" stays in ES_NO_SHOW_CUES above.
+ */
+const ES_CANCELLATION_CUES = [
+  String.raw`(?:me|nos)\s+cancel[oó]`,
+  String.raw`cancel[oó](?:\s+(?:la|nuestra)\s+(?:cita|quedada|salida))?\s+(?:a\s+[uú]ltima\s+hora|en\s+el\s+[uú]ltimo\s+momento|justo\s+antes|una\s+hora\s+antes|media\s+hora\s+antes|el\s+mismo\s+d[ií]a)`,
+];
+const ES_CANCELLATION = new RegExp(`(?<![a-záéíóúñ])(?:${ES_CANCELLATION_CUES.join("|")})(?![a-záéíóúñ])`, "gi");
+const ES_RESCHEDULED = /(?<![a-záéíóúñ])(?:reprogramamos|reagendamos|nos\s+vimos|quedamos\s+(?:para\s+)?otro\s+d[ií]a|lo\s+dejamos\s+para\s+otro\s+d[ií]a)(?![a-záéíóúñ])/i;
+const ES_DENIAL_BEFORE = /\b(?:no|nunca|jam[aá]s)\s*$/i;
+
+function spanishNoShow(text: string): boolean {
+  for (const m of text.matchAll(ES_NO_SHOW)) {
+    if (!ES_DENIAL_BEFORE.test(reportClauseBefore(text, m.index))) return true;
+  }
+  for (const clause of text.split(/[.!?\n]/)) {
+    if (ES_RESCHEDULED.test(clause)) continue;
+    for (const m of clause.matchAll(ES_CANCELLATION)) {
+      if (!ES_DENIAL_BEFORE.test(reportClauseBefore(clause, m.index))) return true;
+    }
+  }
+  return false;
+}
+
 /** The kind of a report from its words (most serious first). "other" when nothing names a kind. */
 export function reportKindOf(text: string): ReportKind {
   const t = folded(text);
@@ -297,7 +366,7 @@ export function reportKindOf(text: string): ReportKind {
   for (const [k, re] of KINDS) {
     if (reportsHarm(t, re) || (k === "lying" && CORRECTED_MARRIAGE.test(t))) return k;
   }
-  if (attendanceAbsences(t).other || reportsHarm(t, /\bghosted me\b/i)) return "no_show";
+  if (attendanceAbsences(t).other || reportsHarm(t, /\bghosted me\b/i) || spanishNoShow(t)) return "no_show";
   return "other";
 }
 
