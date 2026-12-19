@@ -177,6 +177,7 @@ export function ReviewActions({
 }: ReviewActionsProps) {
   const modes = canChangeReviewMode(ctl);
   const mode = ctl.mode;
+  const shownReasons = reasons.filter((reason, index) => reasons.findIndex((other) => other.code === reason.code) === index);
   const onNoteKey = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Enter") {
       event.preventDefault();
@@ -245,7 +246,7 @@ export function ReviewActions({
       </div>
       {mode === "RejectReview" ? (
         <div role="group" aria-label="Reject reasons" className="flex flex-wrap gap-2">
-          {reasons.map((reason, index) => (
+          {shownReasons.map((reason, index) => (
             <Button
               key={reason.code}
               variant={ctl.noteNeeded && reason.code === noteReasonCode ? "secondary" : "outline"}
