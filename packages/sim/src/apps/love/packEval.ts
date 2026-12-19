@@ -162,7 +162,8 @@ export async function runArm(arm: string, seeds: number[], weeks: number, perCit
   if ($engineSalt !== undefined && !(typeof $engineSalt === "number" && Number.isSafeInteger($engineSalt) && $engineSalt >= 0)) throw new Error(`runArm: $engineSalt must be a whole number 0 or more, got ${String($engineSalt)}`);
   const engineSalt = typeof $engineSalt === "number" ? $engineSalt : 0;
   const wo = worldOptions({ ...world, ...($world ?? {}) });
-  const base = $baseline ?? (arm in BASELINES && !options ? arm : undefined);
+  const base = $baseline ?? (Object.hasOwn(BASELINES, arm) && !options ? arm : undefined);
+  if (base !== undefined && !Object.hasOwn(BASELINES, base)) throw new Error(`runArm: unknown baseline ${String(base) || "<empty>"}; known: ${Object.keys(BASELINES).join(", ")}`);
   for (const seed of seeds) {
     const standing = { weeks: 0, kept: 0, positives: 0, negatives: 0, placed: 0, narrowed: 0 };
     const res = base
