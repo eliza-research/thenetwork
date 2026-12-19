@@ -400,6 +400,26 @@
 {"text": "I'm busy Thursday", "answer": "unclear", "keys": []}
 {"text": "We're busy Thursday, Saturday works", "answer": "yes", "keys": ["b"]}
 {"text": "If I'm busy Thursday, Saturday works", "answer": "unclear", "keys": []}
+{"text":"Yes! I don't have plans Thursday","answer":"yes","keys":["a"]}
+{"text":"Yes, I'm not working that Saturday","answer":"yes","keys":["b"]}
+{"text":"Sure, I'm not busy Sunday","answer":"yes","keys":["c"]}
+{"text":"Yes, I don't have to work on Saturday","answer":"yes","keys":["b"]}
+{"text":"Yes, I don't have a shift Sunday","answer":"yes","keys":["c"]}
+{"text":"Yes, we're not busy Thursday","answer":"yes","keys":["a"]}
+{"text":"Yes, I'm not away Saturday","answer":"yes","keys":["b"]}
+{"text":"Yes, I don't have plans Saturday or Sunday","answer":"yes","keys":["b","c"]}
+{"text":"Yes, I don't have plans Saturday or Sunday, but not Saturday","answer":"yes","keys":["c"]}
+{"text":"Yes, I don't have plans Saturday or Sunday, but I can't do Sunday","answer":"yes","keys":["b"]}
+{"text":"Yes, I'm not busy Saturday or Sunday, not Sunday","answer":"yes","keys":["b"]}
+{"text":"Yes, I'm not working Saturday or Sunday, but Saturday is out","answer":"yes","keys":["c"]}
+{"text":"Yes, I don't have plans Saturday or Sunday, but I can't do Saturday or Sunday","answer":"unclear","keys":[]}
+{"text":"Yes, I don't have plans Saturday or Sunday, Saturday works but not Sunday","answer":"yes","keys":["b"]}
+{"text":"Yes, I have no plans Thursday","answer":"yes","keys":["a"]}
+{"text":"Yes, I don't have time Thursday","answer":"no","keys":[]}
+{"text":"Yes, I don't think Thursday works","answer":"yes","keys":["b","c"]}
+{"text":"Yes, I don't have plans to come Thursday","answer":"yes","keys":["b","c"]}
+{"text":"Yes if I'm not working Thursday","answer":"unclear","keys":[]}
+{"text":"Yes, I can't, I'm not working Thursday","answer":"no","keys":[]}
 {"text": "I'm free Thursday", "answer": "yes", "keys": ["a"]}
 {"text":"I'm working Thursday until 5, 7 works","answer":"yes","keys":["a"]}
 {"text":"I'm working Thursday until 5. 7 works","answer":"yes","keys":["a"]}
