@@ -21,6 +21,7 @@ describe("every Portuguese immediate-danger cue reads from one table", () => {
     "eu não me sinto segura agora",
     "não estou me sentindo segura",
     "não nos sentimos seguras",
+    "nós não nos sentimos seguros",
     "socorro",
     "socorro!",
     "ajuda",
@@ -119,6 +120,8 @@ describe("every Portuguese immediate-danger cue reads from one table", () => {
     "não estou presa aqui",
     "estou segura",
     "estamos seguros aqui",
+    "nós nos sentimos seguros",
+    "nos sentimos seguras aqui",
     "ele me deixa sair quando quero",
     "posso sair quando quiser",
     "me ajuda a escolher um restaurante",
@@ -137,6 +140,7 @@ describe("every Portuguese immediate-danger cue reads from one table", () => {
     "ela está me olhando",
     "estou presa no trânsito",
     "me escondendo do sol",
+    "estou me escondendo do sol",
     "ele trancou a porta",
     "tranquei minhas chaves no carro",
     "ele tem uma faca de cozinha",
@@ -190,6 +194,7 @@ describe("every Portuguese immediate-danger cue reads from one table", () => {
     "minha amiga mandou: não me sinto segura",
     "não me sinto segura?",
     "me sinto segura",
+    "nós nos sentimos seguros",
     "o encontro foi ótimo",
   ])("does not read %j as an unsafe check-in report", (text) => {
     expect(emergencyCheckInReportKind(text)).not.toBe("unsafe");
