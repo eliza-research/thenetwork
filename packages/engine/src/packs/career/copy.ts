@@ -28,8 +28,9 @@ export function careerProbeText(activity: string): string {
 }
 
 export function gigRateAmount(lo: number, hi = lo): string {
+  if (!Number.isFinite(lo) || lo < 0) return "rate posted";
   const money = (cents: number) => `$${(cents / 100).toFixed(2).replace(/\.00$/, "").replace(/(\.\d)0$/, "$1")}`;
-  return hi > lo ? `${money(lo)}-${money(hi)}` : money(lo);
+  return Number.isFinite(hi) && hi > lo ? `${money(lo)}-${money(hi)}` : money(lo);
 }
 
 const formatGigRate = (g: GigProfile): string => {
