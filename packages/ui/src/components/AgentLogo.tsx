@@ -14,6 +14,7 @@ export type AgentLogoProps = Omit<ComponentProps<"svg">, "children"> & {
  * @model spec/landingEntry.md
  */
 export function AgentLogo({ agent, className, ...props }: AgentLogoProps) {
+  if (!Object.hasOwn(agentLogoDrawings, agent)) return null;
   const drawing = agentLogoDrawings[agent];
   const hidden = props["aria-hidden"] === true || props["aria-hidden"] === "true";
   return (
