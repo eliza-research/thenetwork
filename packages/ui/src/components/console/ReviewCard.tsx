@@ -36,6 +36,7 @@ export type ReviewCardProps = Omit<ComponentProps<"div">, "title" | "children" |
  */
 export function ReviewCard({ ctl, selected, title, meta, score, due, onSelect, className, children, ...props }: ReviewCardProps) {
   const rejecting = selected && ctl.mode === "RejectReview";
+  const shownScore = score?.trim() ? score.trim() : undefined;
   return (
     <DisclosureCard
       open={selected}
@@ -48,7 +49,7 @@ export function ReviewCard({ ctl, selected, title, meta, score, due, onSelect, c
           {due}
           <span className="font-medium">{title}</span>
           {meta ? <span className="text-muted-foreground">{meta}</span> : null}
-          {score ? <span className="ml-auto text-muted-foreground tabular-nums">{score}</span> : null}
+          {shownScore ? <span className="ml-auto text-muted-foreground tabular-nums">{shownScore}</span> : null}
         </>
       }
       {...props}
