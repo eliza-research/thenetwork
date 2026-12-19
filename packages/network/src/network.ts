@@ -714,8 +714,14 @@ interface MemberState {
   state: string;
   /** Age from the member record (attested at join) and the youngest age they stated in a message. */
   age?: number; statedAge?: number;
-  /** A stated age under 13 contradicted a valid attested age: treated as a minor, logged for staff. */
+  /** A stated age under 13 contradicted a valid attested age: treated as a minor, logged for staff.
+   *  Also set while the platform record's birth readings conflict (syncRecord folds that in), so
+   *  exported state carries the conflict and stored-state rechecks fail closed without the record. */
   ageConflict?: boolean;
+  /** The member's own stated age raised the conflict (kept when a record conflict clears). */
+  statedAgeConflict?: boolean;
+  /** ageConflict currently includes the platform record's conflict (cleared with it). */
+  ageConflictFromRecord?: boolean;
   /** No valid age on the record and none stated yet: treated as a minor until they tell us (6.3). */
   ageUnknown?: boolean;
   minor: boolean; minorSignal: boolean; stage: "new" | "age" | "q1" | "q2" | "q3" | "active";
@@ -2986,7 +2992,8 @@ export class ConsentNetwork implements NetworkUnderTest {
 
   private noteAgeConflict(m: MemberState, attested: number | undefined) {
     const stated = this.statedToday(m);
-    if (stated === undefined || this.canJoinApp(stated) || m.ageConflict) return;
+    if (stated === undefined || this.canJoinApp(stated) || m.statedAgeConflict) return;
+    m.statedAgeConflict = true;
     m.ageConflict = true;
     this.ctx.log("age_conflict", { memberId: m.id, attestedAge: attested, statedAge: stated });
     this.caseEvent(m.id, { at: this.now(), kind: "age_conflict", points: 0 });
@@ -4077,7 +4084,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const decision = minorClearResult(actorPresent, !!m || !!stored, signal, record !== undefined, record !== undefined && record < ADULT_AGE, m !== undefined && (statedAgeOn(m, minDay) ?? ADULT_AGE) < ADULT_AGE);
     if (decision !== "AllowedAction") return { ok: false, reason: SAFETY_REFUSAL[decision] };
     if (!m) return { ok: false, reason: "unknown_member" };
-    m.minor = false; m.minorSignal = false; m.minorReported = false; m.ageConflict = false;
+    m.minor = false; m.minorSignal = false; m.minorReported = false; m.ageConflict = false; m.statedAgeConflict = false; m.ageConflictFromRecord = false;
     m.minorClearedAt = this.now();
     this.dirty = true;
     const c = this.openCase(memberId);
@@ -4095,7 +4102,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       key, minDay, maxDay, r.teenBarred === true, older);
     if (decision !== "AllowedAction") return { ok: false, reason: SAFETY_REFUSAL[decision] };
     if (!m) return { ok: false, reason: "unknown_member" };
-    m.minorSignal = false; m.minorReported = false; m.ageConflict = false;
+    m.minorSignal = false; m.minorReported = false; m.ageConflict = false; m.statedAgeConflict = false; m.ageConflictFromRecord = false;
     m.minorClearedAt = this.now();
     for (const x of this.reports) {
       if (x.subjectId !== memberId || x.kind !== "minor") continue;
@@ -12409,6 +12416,11 @@ export class ConsentNetwork implements NetworkUnderTest {
       const acct = r.accountStatus === "paused" || r.accountStatus === "restricted" ? r.accountStatus : undefined;
       if (acct !== m.account) { if (acct) m.account = acct; else delete m.account; }
       if (validAge(r.age) && r.age !== m.age) m.age = r.age;
+      if (r.ageConflict === true) { m.ageConflictFromRecord = true; m.ageConflict = true; }
+      else if (m.ageConflictFromRecord) {
+        m.ageConflictFromRecord = false;
+        if (!m.statedAgeConflict) m.ageConflict = false;
+      }
       const youthEvidence = !!(m.minorSignal || m.minorReported || m.ageConflict || m.ageUnknown || r.ageConflict === true || recordMinorSignalOpen(r, m))
         || (validAge(m.statedAge) && isMinor(m.statedAge));
       if (m.minor && mayClearMaturedSignupMinor(r.maturedSignup === true, canBeMatched(r.age), youthEvidence)) m.minor = false;
@@ -13094,8 +13106,13 @@ export class ConsentNetwork implements NetworkUnderTest {
         const { learned, suggested, awaiting, ...rest } = m;
         const aw = awaiting && (() => { const { ask, ...a } = awaiting; return { ...a, ...(ask ? (askIndex.has(ask) ? { askIndex: askIndex.get(ask) } : { ask }) : {}) }; })();
         const { redLines, ...learnedRest } = learned;
+        const rec = this.record(m.id);
+        const ageConflict = rec
+          ? m.statedAgeConflict === true || rec.ageConflict === true || (m.ageConflict === true && !m.ageConflictFromRecord)
+          : m.ageConflict;
         return {
-          ...rest, name: this.fullNames.get(m.id) ?? m.display, suggested: [...suggested], awaiting: aw,
+          ...rest, ageConflict, ageConflictFromRecord: rec ? rec.ageConflict === true : m.ageConflictFromRecord,
+          name: this.fullNames.get(m.id) ?? m.display, suggested: [...suggested], awaiting: aw,
           learned: { ...learnedRest, interests: [...learned.interests], skills: [...learned.skills], desires: [...learned.desires], ...(redLines?.size ? { redLines: [...redLines] } : {}) },
         };
       }),
@@ -14706,7 +14723,7 @@ export function storedStandingRenewalCurrent(state: NetworkState, memberId: Memb
   const age = lowestAge(member.age, statedAgeOn(member, earliestDayKeyOf(now)));
   const searching = state.requests.some(r => r.memberId === memberId && r.kind === "people" && r.desireId === match[2] && !r.withdrawn && !r.closed);
   return searching && standingIntentPhaseAt({ status, createdAt: statedAt, horizonDays: learnedIntentDays }, now) === "IntentLive"
-    && !member.optedOut && !member.minor && canBeMatched(age);
+    && !member.optedOut && !member.minor && !member.ageConflict && canBeMatched(age);
 }
 
 export const emptyIntentPrefix = "empty-intent:";

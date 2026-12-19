@@ -3,7 +3,7 @@ import { DAY, HOUR, type MemberId } from "@thenetwork/core";
 import { friendshipPack, plans } from "@thenetwork/engine";
 import { copy } from "../src/copy.ts";
 import type { NetworkOptions } from "../src/index.ts";
-import { planCatalogPlace } from "../src/network.ts";
+import { planCatalogPlace, relayDispatchCheck, storedCalendarOwnerOptedIn, storedGatheringInviteRecipientCurrent, storedInviteNoticePartyCurrent, storedInviterCurrent } from "../src/network.ts";
 import { PLAN_VENUES } from "../src/plans.ts";
 import { describeBookingStart, localBookingStart } from "../src/rescheduling.ts";
 import { Mini, START, type Spec } from "./mini.ts";
@@ -768,6 +768,18 @@ test("a record-level ageConflict stops an adult member's sends, eligibility, man
   expect([...w.net.gatheringGroupingEvidence(["a30", "a31", "a32"], now).members].sort()).toEqual(["a31", "a32"]);
   expect(w.net.packInput(now).members.some(m => m.id === "a30")).toBe(false);
 
+  // The conflict is persisted into exported state, so stored-state rechecks (which never reload
+  // the platform record) also read a30 as not an adult.
+  const stored = w.net.exportState();
+  expect(stored.members.find(m => m.id === "a30")?.ageConflict).toBe(true);
+  expect(storedInviterCurrent(stored, "a30", now)).toBe(false);
+  expect(storedInviteNoticePartyCurrent(stored, "a30", now)).toBe(false);
+  expect(storedGatheringInviteRecipientCurrent(stored, "a30", now)).toBe(false);
+  stored.members.find(m => m.id === "a30")!.calendar = true;
+  expect(storedCalendarOwnerOptedIn(stored, "a30", now)).toBe(false);
+  expect(relayDispatchCheck(stored, { matchId: "adult-booked-conflict", from: "a30", to: "a31", now })).toBe("party:age");
+  expect(storedInviterCurrent(stored, "a31", now)).toBe(true);
+
   // Number and text relays refuse while the platform age conflict is open.
   const clean = { hook: async () => ({ flags: [], block: [] }) };
   const relayMark = w.mark();
@@ -786,6 +798,9 @@ test("a record-level ageConflict stops an adult member's sends, eligibility, man
   w.members.find(m => m.id === "a30")!.ageConflict = false;
   expect(w.net.recipientPolicy("a30", "probe", { about: ["a31"] })).toEqual({ ok: true });
   expect(w.net.eligible("a30")).toBe(true);
+  const cleared = w.net.exportState();
+  expect(cleared.members.find(m => m.id === "a30")?.ageConflict).not.toBe(true);
+  expect(storedInviterCurrent(cleared, "a30", now)).toBe(true);
 });
 
 test("a matured verified-browser signup minor stays restricted when the platform record has an unresolved ageConflict or open minor signal", async () => {
