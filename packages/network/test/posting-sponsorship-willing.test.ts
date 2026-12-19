@@ -18,6 +18,8 @@ test("the negated form reads as no sponsors and controls are unchanged", () => {
   expect(parsePosting(base + "not open to sponsoring").sponsors).toBe(false);
   expect(parsePosting(base + "not able to sponsor visas").sponsors).toBe(false);
   expect(parsePosting(base + "no longer able to sponsor visas").sponsors).toBe(false);
+  expect(parsePosting(base + "not currently able to sponsor visas").sponsors).toBe(false);
+  expect(parsePosting(base + "not currently willing to sponsor").sponsors).toBe(false);
   expect(parsePosting(base + "can sponsor visas").sponsors).toBe(true);
   expect(parsePosting(base + "unable to sponsor visas").sponsors).toBe(false);
   expect(parsePosting(base + "sponsorship available").sponsors).toBe(true);
