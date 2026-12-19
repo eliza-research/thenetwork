@@ -177,6 +177,7 @@ export function ReviewActions({
 }: ReviewActionsProps) {
   const modes = canChangeReviewMode(ctl);
   const mode = ctl.mode;
+  const alternateCount = Number.isFinite(alternates) && alternates > 0 ? Math.floor(alternates) : 0;
   const onNoteKey = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Enter") {
       event.preventDefault();
@@ -213,7 +214,7 @@ export function ReviewActions({
               <kbd className="font-mono text-muted-foreground">{index + 1}</kbd> {swap.name}
             </Button>
           ))}
-          <span className="text-muted-foreground">{alternates ? `${alternates} alternate${alternates > 1 ? "s" : ""}` : "No alternates: it closes and the engine composes again"}</span>
+          <span className="text-muted-foreground">{alternateCount ? `${alternateCount} alternate${alternateCount > 1 ? "s" : ""}` : "No alternates: it closes and the engine composes again"}</span>
         </div>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
