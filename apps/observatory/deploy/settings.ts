@@ -46,6 +46,12 @@ export function consoleSettings(env: ConsoleDeployEnv): Record<string, string> {
     } catch {
       throw new Error(`Console ${name} must be a PostgreSQL connection URL`);
     }
+    // The hostname alone does not name the endpoint: libpq honours ?host=, ?hostaddr= and
+    // ?service= overrides, and a comma-separated hostname is a multi-host failover list.
+    // Either would let an externally-named URL reach an internal server this check refuses.
+    if (database.hostname.includes(",") || ["host", "hostaddr", "service"].some(param => database.searchParams.has(param))) {
+      throw new Error(`Console ${name} must name one externally reachable PostgreSQL host, without endpoint overrides`);
+    }
     if (!["postgres:", "postgresql:"].includes(database.protocol) || database.hostname.endsWith(".railway.internal")) {
       throw new Error(`Console ${name} must be externally reachable PostgreSQL`);
     }
