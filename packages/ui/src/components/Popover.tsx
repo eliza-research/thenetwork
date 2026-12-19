@@ -17,12 +17,14 @@ export const PopoverTrigger = PopoverPrimitive.Trigger;
 export const PopoverClose = PopoverPrimitive.Close;
 
 /** The panel. Name it with `aria-label` or `aria-labelledby`; Escape and a click outside close it, and focus goes back to the trigger. */
-export function PopoverContent({ align = "center", sideOffset = 4, className, ...props }: PopoverContentProps) {
+export function PopoverContent({ align = "center", sideOffset = 4, className, "aria-label": label, "aria-labelledby": labelledBy, ...props }: PopoverContentProps) {
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Content
         align={align}
         sideOffset={sideOffset}
+        aria-label={label?.trim() ? label.trim() : undefined}
+        aria-labelledby={labelledBy?.trim() ? labelledBy.trim() : undefined}
         className={cn("z-50 flex w-72 flex-col gap-4 rounded-md border border-border bg-popover p-4 text-popover-foreground shadow-lg outline-none", className)}
         {...props}
       />
