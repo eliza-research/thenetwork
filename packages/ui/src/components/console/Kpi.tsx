@@ -55,7 +55,7 @@ export function Kpi({ label, value, tone, toneLabel, delta, sparkline, target, o
           {value}
           {tone ? <StatusMark tone={tone} label={toneLabel ?? toneWord[tone]} /> : null}
         </span>
-        {delta ? <span className={cn("text-xs font-medium tabular-nums", deltaClass)}>{delta.value}</span> : null}
+        {delta?.value.trim() ? <span className={cn("text-xs font-medium tabular-nums", deltaClass)}>{delta.value.trim()}</span> : null}
       </span>
       <span className="text-sm text-muted-foreground">{label}</span>
       {sparkline && sparkline.length > 0 ? (
