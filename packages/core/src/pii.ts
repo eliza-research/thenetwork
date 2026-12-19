@@ -99,14 +99,18 @@ export function scrubTrajectoryValue(value: unknown, depth = 0): { value: unknow
     let leakDetected = false;
     const out: Record<string, unknown> = {};
     for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      // Keys are scrubbed like string values: a payload keyed by an email or phone
+      // number would otherwise carry the contact detail into the trajectory verbatim.
+      const cleanKey = scrubTraceText(key);
+      if (cleanKey.leakDetected) leakDetected = true;
       if (SENSITIVE_KEYS.has(key.toLowerCase())) {
-        out[key] = "[redacted]";
+        out[cleanKey.value] = "[redacted]";
         leakDetected = true;
         continue;
       }
       const cleaned = scrubTrajectoryValue(entry, depth + 1);
       if (cleaned.leakDetected) leakDetected = true;
-      out[key] = cleaned.value;
+      out[cleanKey.value] = cleaned.value;
     }
     return { value: out, leakDetected };
   }
