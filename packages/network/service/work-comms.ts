@@ -612,11 +612,11 @@ export function parseWorkEmailWebhookEvent(payload: unknown): WorkEmailWebhookEv
   const headers = data.headers && typeof data.headers === "object" && !Array.isArray(data.headers)
     ? (data.headers as Record<string, unknown>)
     : {};
-  const autoSubmitted = typeof headers["auto-submitted"] === "string"
-    ? headers["auto-submitted"].trim().toLowerCase()
-    : typeof headers["Auto-Submitted"] === "string"
-      ? headers["Auto-Submitted"].trim().toLowerCase()
-      : "";
+  const autoSubmitted = Object.entries(headers)
+    .filter(([name]) => name.toLowerCase() === "auto-submitted")
+    .map(([, value]) => value)
+    .find((value): value is string => typeof value === "string")
+    ?.trim().toLowerCase() ?? "";
   const subject = typeof data.subject === "string" ? data.subject : typeof obj.subject === "string" ? obj.subject : "";
   const text = [data.text, data.body, data.snippet, obj.text, obj.body]
     .find((v): v is string => typeof v === "string" && v.trim().length > 0)?.trim();
