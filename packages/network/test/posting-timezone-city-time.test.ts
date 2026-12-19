@@ -17,3 +17,8 @@ test("existing timezone forms are unchanged", () => {
   expect(parsePosting("We're hiring a data analyst" + tail + "ET").timezone).toBe("America/New_York");
   expect(parsePosting("We're hiring a data analyst, $90k-$120k, remote").timezone).toBeUndefined();
 });
+
+test("a negated city time is not read as that city's timezone", () => {
+  expect(parsePosting("We're hiring a data analyst" + tail + "not New York time").timezone).toBeUndefined();
+  expect(parsePosting("We're hiring a data analyst" + tail + "Pacific time, not New York time").timezone).toBe("America/Los_Angeles");
+});
