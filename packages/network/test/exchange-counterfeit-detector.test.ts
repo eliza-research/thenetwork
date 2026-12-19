@@ -5,7 +5,7 @@ const ctx = { age: 30, source: "thread", defaultCity: "nyc" as const };
 
 describe("exchange listings for counterfeit detectors", () => {
   test("a counterfeit bill detector or checker is posted", () => {
-    for (const text of ["Selling a counterfeit bill detector pen $5", "Selling a counterfeit money detector $25", "Selling 10 counterfeit detection pens $2 each", "Selling a UV counterfeit-bill checker $15"]) {
+    for (const text of ["Selling a counterfeit bill detector pen $5", "Selling a counterfeit money detector $25", "Selling 10 counterfeit detection pens $2 each", "Selling a UV counterfeit-bill checker $15", "Selling a counterfeit bill-detector pen $5", "Selling a counterfeit bill\u2011detector pen $5", "Selling a COUNTERFEIT BILL DETECTOR PEN $5"]) {
       expect(parseExchangeCommand(text, ctx), text).toMatchObject({ kind: "command" });
     }
   });
