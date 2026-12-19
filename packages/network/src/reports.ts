@@ -227,10 +227,10 @@ const ES_ABSENCE_CUES: { person: SpanishAbsence["person"]; cue: RegExp; ownNegat
   { person: "nobody", cue: /\bno (?:vino|aparecio|llego|se presento) nadie\b/, ownNegation: true, lateGuard: true },
   // The speaker's own absence.
   { person: "self", cue: /\b(?:yo |nosotros )?no (?:fui|vine|asisti|llegue|fuimos|vinimos)\b/, ownNegation: true, lateGuard: true },
-  { person: "self", cue: /\bno (?:pude|he podido|voy a poder|podre) (?:ir|llegar|asistir|presentarme)\b/, ownNegation: true },
+  { person: "self", cue: /\bno (?:pude|he podido|voy a poder|podre) (?:ir|llegar|asistir|presentarme)\b/, ownNegation: true, lateGuard: true },
   { person: "self", cue: /\bno me presente\b/, ownNegation: true },
   { person: "self", cue: /\btuve que cancelar(?=$| (?:la cita|el encuentro|la reunion)\b)/, ownNegation: false },
-  { person: "self", cue: /\bme fue imposible (?:ir|llegar|asistir)\b/, ownNegation: false },
+  { person: "self", cue: /\bme fue imposible (?:ir|llegar|asistir)\b/, ownNegation: false, lateGuard: true },
   { person: "self", cue: /\bfalte a la cita\b/, ownNegation: false },
   { person: "self", cue: /\bcancele (?:la cita|el encuentro|la reunion)\b/, ownNegation: false },
   // The counterpart never came: plain, perfect and still-not forms.
