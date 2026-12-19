@@ -15,7 +15,14 @@ export function localHour(t: number, city: City | string): number {
 }
 
 export function inHourWindow(h: number, [start, end]: readonly [number, number]): boolean {
-  return start <= end ? h >= start && h < end : h >= start || h < end;
+  if (!Number.isFinite(h) || !Number.isFinite(start) || !Number.isFinite(end)) return false;
+  // Hours are clock readings: 30 is 06:00 and a window ending at 30 ends at 06:00, so read
+  // every value modulo a day. A span of a full day or more covers every hour; equal bounds
+  // (a zero-length window) cover none, as before.
+  if (Math.abs(end - start) >= 24) return true;
+  const day = (value: number) => ((value % 24) + 24) % 24;
+  const hour = day(h), from = day(start), to = day(end);
+  return from <= to ? hour >= from && hour < to : hour >= from || hour < to;
 }
 
 export function nextLocalHour(t: number, city: City | string, hour: number): number {
