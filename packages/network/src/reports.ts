@@ -387,19 +387,28 @@ const PT_CONCERN_NEGATION = /\b(?:nao|nunca|jamais|tampouco|sem|nem)\b/;
 const PT_CONCERN_CASUAL = /\b(?:filme|serie|novela|documentario|noticias|de brincadeira)\b/;
 const PT_CONCERN_PHYSICAL = /\b(?:cadeira|assento|sofa|sapatos|salto|roupa|vestido|cama|colchao|comida|foto|pacote|objeto|estomago|cabeca)\b/;
 const PT_CONCERN_OTHER = /^(?:ele|ela|eles|elas|meu date|minha date|a outra pessoa) (?:estava|estavam|se sentiu|se sentia|ficou)\b/;
+// "deu errado" with an explicit unrelated subject (a reserva, o pagamento)
+// is a logistics problem, not a concern about the other attendee; bare and
+// meeting-subject uses ("o encontro deu errado") still read as concern.
+const PT_DEU_ERRADO_UNRELATED = /\b(?:reserva|pagamento|pedido|entrega|voo|carro|celular|aplicativo|conta|cartao|ingresso|hotel|transporte|onibus|metro|trem|endereco|localizacao|gps|internet|bateria|chave|documento|contrato)\b/;
+const PT_DEU_ERRADO_MEETING = /\b(?:encontro|noite|date|jantar|passeio|conversa|experiencia|saida)\b/;
 
 function portugueseCheckInConcern(text: string): boolean {
   const stripped = folded(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   for (const sentence of stripped.match(/[^.!?\n]+[.!?]?/g) ?? []) {
     if (sentence.trimEnd().endsWith("?")) continue;
-    if (PT_CONCERN_CASUAL.test(sentence)) continue;
+    // A casual marker in its own fragment ("de brincadeira, foi horrivel")
+    // still binds the next clause; one sharing a clause with a cue ("no
+    // filme houve bandeiras vermelhas, mas ...") does not carry over.
+    let casualCarry = false;
     for (const raw of sentence.replace(/[.!?]+$/, "").split(/[,;]|\bmas\b|\bembora\b|\bporem\b/)) {
       const clause = raw.trim();
       if (!clause) continue;
+      const carry = casualCarry;
+      casualCarry = PT_CONCERN_CASUAL.test(clause) && !PT_CONCERN_CUES.some(cue => cue.test(clause));
       if (/^(?:se|caso)\b(?! excedeu\b)/.test(clause)) continue;
       if (/\bperguntou se\b|\bteria\b/.test(clause)) continue;
       if (PT_CONCERN_OTHER.test(clause) && !/\bme (?:senti|fez|deixou|incomod)/.test(clause)) continue;
-      if (PT_CONCERN_PHYSICAL.test(clause)) continue;
       for (const cue of PT_CONCERN_CUES) {
         const hit = cue.exec(clause);
         if (!hit) continue;
@@ -407,6 +416,17 @@ function portugueseCheckInConcern(text: string): boolean {
           .replace(/\bnao (?:so|apenas)\b/g, "")
           .replace(/\bsem duvida\b/g, "");
         if (PT_CONCERN_NEGATION.test(before)) continue;
+        // The casual/physical guards bind only the segment holding the cue
+        // (split on " e " too), so a film's plot or an uncomfortable chair
+        // in one segment cannot swallow a real concern in the next.
+        const segStart = Math.max(clause.lastIndexOf(" e ", hit.index), 0);
+        const segEndAt = clause.indexOf(" e ", hit.index + hit[0].length);
+        const segment = clause.slice(segStart, segEndAt < 0 ? undefined : segEndAt);
+        if (carry || PT_CONCERN_CASUAL.test(segment) || PT_CONCERN_PHYSICAL.test(segment)) continue;
+        if (hit[0] === "deu errado") {
+          const subject = clause.slice(segStart, hit.index);
+          if (PT_DEU_ERRADO_UNRELATED.test(subject) && !PT_DEU_ERRADO_MEETING.test(subject)) continue;
+        }
         return true;
       }
     }
