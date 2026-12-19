@@ -71,6 +71,8 @@
 {"text": "she said don't ever text me again", "label": "not_stop", "lang": "en"}
 {"text": "don't ever text me again after 9pm", "label": "not_stop", "lang": "en"}
 {"text": "don't ever text me again until monday", "label": "not_stop", "lang": "en"}
+{"text": "don't ever text me again, until monday", "label": "not_stop", "lang": "en"}
+{"text": "don't ever text me again - after 9pm", "label": "not_stop", "lang": "en"}
 {"text": "you never ever text me", "label": "not_stop", "lang": "en"}
 {"text": "you don't ever text me anymore", "label": "not_stop", "lang": "en"}
 {"text": "they never ever text me back", "label": "not_stop", "lang": "en"}
