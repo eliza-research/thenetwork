@@ -1536,6 +1536,108 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Swedish counterpart feedback, read from one table: every cue is rewritten
+// to the canonical English shape the readers below already read, so
+// "det var fantastiskt", "det klickade", "inget gemensamt", "jag vill
+// gärna träffa henne igen" and "jag vill inte träffa honom igen" land in
+// the same positive / negative / again / decline states as their English
+// forms. Accents are folded (å/ä read as a, ö as o). Guards run first:
+// gratitude ("tack igen" is thanks, not a repeat), a hedge ("jag vet inte
+// om jag vill träffa henne igen") and a negated negative ("det var inte
+// pinsamt", "han var inte oartig") stay unread, matching the English
+// readers; praise and dislike stay anchored to the meeting or the person,
+// so food, venue and film remarks ("maten var fantastisk", "jag vill se
+// filmen igen", "filmen var tråkig") never read as counterpart sentiment.
+// A body with no Swedish marker is left untouched. A named decline keeps
+// its name when the caller asks about one counterpart, so declining Maria
+// never declines Jan.
+const SV_FEEDBACK_MARKER = /\b(?:fantastiskt|underbart|jattebra|mysigt|trevligt|roligt|pinsamt|obehagligt|obekvamt|trakigt|hemskt|kemi|klickade|gemensamt|min typ|tack|skrattade|njot|stamning|trevlig|charmig|oartig|ohovlig|konstig|sadar|igen|traffa|traffas|ses igen|samtalet|latt att prata|jag vill|jag skulle garna|det var|det gick|hon ar|han ar|jag tyckte|inte for mig|ny traff|en traff till|en gang till|hoppas vi ses|forstod|overens|kande mig)\b/;
+const SV_NAME = String.raw`(?<name>(?!henne\b|honom\b|nagon\b|filmen\b|maten\b|igen\b|mer\b|inte\b|garna\b|en\b|ett\b|det\b|den\b)[a-z]+)`;
+const SV_NAMED_DECLINE = new RegExp(String.raw`\bjag\s+vill\s+inte\s+(?:traffa|se)\s+${SV_NAME}\s+(?:igen|mer)\b|\bjag\s+vill\s+helst\s+inte\s+(?:traffa|se)\s+${SV_NAME}\s+(?:igen|mer)\b`, "g");
+const SV_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "tack igen" reads as "thanks again",
+  // which the again reader already strips before a yes.
+  [/\btack\s+(?:sa\s+mycket\s+)?igen\b|\btack\s+an\s+en\s+gang\b/g, "thanks again"],
+  [/\btack\b/g, "thanks"],
+  // A hedge about repeating is not a yes, and consumes its repeat cue.
+  [/\bjag\s+vet\s+inte\s+(?:saker\s+)?om\s+jag\s+vill\s+(?:traffa|se)\s+(?:henne|honom)\s+igen\b/g, "not sure about meeting"],
+  [/\bjag\s+vet\s+inte\s+om\s+vi\s+borde\s+ses\s+igen\b/g, "not sure about meeting"],
+  // Unrelated subjects stay unread: a film, food or a venue with a
+  // feedback adjective is not counterpart sentiment.
+  [/\b(?:filmen|maten|restaurangen|stallet|baren|kafeet|pizzan|vinet|kaffet|lektionen)\s+var\s+(?:riktigt\s+|jatte\s+|mycket\s+|sa\s+)?(?:fantastisk|fantastiskt|god|gott|trakig|trakigt|hemskt|daligt|pinsamt|roligt|mysigt|konstigt)\b/g, "it was noted"],
+  [/\bjag\s+tyckte\s+(?:inte\s+om\s+)?(?:maten|filmen|stallet|restaurangen|pizzan)\b/g, "it was noted"],
+  [/\bjag\s+vill\s+(?:se\s+filmen|ata\s+maten)\s+igen\b|\bjag\s+vill\s+inte\s+se\s+filmen\s+igen\b/g, "it was noted"],
+  [/\b(?:servitrisen|servitoren|lararen|chefen)\s+(?:ar|var)\s+(?:trevlig|oartig|ohovlig|konstig)\b/g, "it was noted"],
+  // Negated negatives stay negated in the shape the negation reader reads.
+  [/\bdet\s+var\s+inte\s+(?:pinsamt|obehagligt|obekvamt|konstigt)\b/g, "it was not awkward"],
+  [/\bdet\s+var\s+inte\s+trakigt\b|\bsamtalet\s+var\s+inte\s+trakigt\b/g, "it was not boring"],
+  [/\bdet\s+var\s+inte\s+hemskt\b/g, "it was not terrible"],
+  [/\b(?:han|hon)\s+var\s+inte\s+(?:oartig|ohovlig|trakig|konstig)\b/g, "they were not rude"],
+  [/\bjag\s+kande\s+mig\s+inte\s+obekvam\b/g, "not uncomfortable"],
+  // Declining to meet again, named or not, before any repeat cue is read.
+  [SV_NAMED_DECLINE, "don't want to meet them again"],
+  [/\bjag\s+vill\s+inte\s+(?:traffa|se)\s+(?:henne|honom)\s+(?:igen|mer)\b/g, "don't want to meet them again"],
+  [/\bjag\s+vill\s+helst\s+inte\s+(?:traffa|se)\s+(?:henne|honom)\s+(?:igen|mer)\b/g, "don't want to meet them again"],
+  [/\bjag\s+vill\s+inte\s+traffa\s+nagon\s+igen\b/g, "don't want to meet them again"],
+  [/\bjag\s+vill\s+inte\s+ha\s+en\s+ny\s+traff\b|\bingen\s+ny\s+traff\b/g, "don't want to meet them again"],
+  [/\bvi\s+ses\s+inte\s+igen\b|\bjag\s+vill\s+inte\s+ses\s+igen\b/g, "don't want to meet them again"],
+  // Negative: no chemistry, no click, nothing in common, not my type.
+  [/\bingen\s+kemi\b|\bdet\s+fanns\s+ingen\s+kemi\b/g, "no chemistry"],
+  [/\bdet\s+klickade\s+inte\b|\bvi\s+klickade\s+inte\b/g, "didn't click"],
+  [/\bvi\s+forstod\s+inte\s+varandra\b|\bvi\s+kom\s+inte\s+overens\b/g, "didn't click"],
+  [/\binget\s+gemensamt\b|\bvi\s+hade\s+inget\s+gemensamt\b/g, "nothing in common"],
+  [/\blite\s+gemensamt\b|\binte\s+mycket\s+gemensamt\b/g, "not much in common"],
+  [/\b(?:han|hon)\s+ar\s+inte\s+min\s+typ\b|\binte\s+min\s+typ\b/g, "not my type"],
+  [/\binte\s+for\s+mig\b|\b(?:han|hon)\s+passar\s+inte\s+for\s+mig\b/g, "not for me"],
+  [/\bjag\s+tyckte\s+inte\s+om\s+(?:henne|honom)\b/g, "didn't enjoy"],
+  [/\bdet\s+gick\s+inte\s+bra\b|\bdet\s+gick\s+daligt\b|\bdet\s+var\s+inte\s+(?:roligt|trevligt|mysigt|fantastiskt)\b/g, "was not great"],
+  // Negative: awkward, uncomfortable, rude, boring, weird, meh. Bare
+  // adjectives stay anchored to the meeting or the person, so a self
+  // state ("jag ar trott") or a chair never reads.
+  [/\bdet\s+var\s+(?:riktigt\s+|jatte\s+|mycket\s+)?(?:pinsamt|obehagligt|obekvamt)\b/g, "it was awkward"],
+  [/\bjag\s+kande\s+mig\s+(?:riktigt\s+)?obekvam\b/g, "uncomfortable"],
+  [/\b(?:han|hon)\s+var\s+(?:riktigt\s+)?(?:oartig|ohovlig)\b/g, "rude"],
+  [/\bdet\s+var\s+(?:riktigt\s+|jatte\s+)?hemskt\b/g, "it was terrible"],
+  [/\bdet\s+var\s+(?:riktigt\s+|jatte\s+)?trakigt\b|\bsamtalet\s+var\s+(?:riktigt\s+)?trakigt\b/g, "it was boring"],
+  [/\b(?:han|hon)\s+ar\s+(?:riktigt\s+)?trakig\b|\bjag\s+tyckte\s+(?:han|hon)\s+var\s+trakig\b/g, "boring"],
+  [/\b(?:han|hon)\s+ar\s+(?:riktigt\s+)?konstig\b|\bjag\s+tyckte\s+(?:han|hon)\s+var\s+konstig\b/g, "creepy"],
+  [/\bdet\s+var\s+(?:riktigt\s+)?konstigt\b/g, "felt off"],
+  [/\bdalig\s+stamning\b|\bkonstig\s+stamning\b/g, "weird vibes"],
+  [/\bdet\s+var\s+sadar\b|\bdet\s+var\s+sa\s+dar\b/g, "was mid"],
+  // Positive: chemistry, a click, easy talk, fun, praise of the person.
+  [/\bdet\s+fanns\s+kemi\b|\bvi\s+hade\s+kemi\b/g, "we clicked"],
+  [/\bdet\s+klickade(?:\s+(?:direkt|verkligen))?\b|\bvi\s+klickade(?:\s+direkt)?\b/g, "we clicked"],
+  [/\bvi\s+forstod\s+varandra\s+direkt\b|\bvi\s+kom\s+bra\s+overens\b/g, "easy to talk"],
+  [/\blatt\s+att\s+prata\s+med\s+(?:henne|honom)\b|\blatt\s+att\s+prata\b/g, "easy to talk"],
+  [/\bsamtalet\s+flot\s+(?:riktigt\s+)?bra\b|\bsamtalet\s+var\s+(?:riktigt\s+)?(?:trevligt|roligt|intressant)\b/g, "easy to talk"],
+  [/\bvi\s+skrattade\s+mycket\b/g, "had fun"],
+  [/\bjag\s+hade\s+(?:riktigt\s+|jatte\s+)?roligt\b|\bjag\s+hade\s+en\s+(?:trevlig|mysig|rolig)\s+kvall\b/g, "had a good time"],
+  [/\bdet\s+gick\s+(?:riktigt\s+|jatte\s+)?bra\b/g, "went well"],
+  [/\bbra\s+stamning\b|\btrevlig\s+stamning\b|\bmysig\s+stamning\b/g, "good vibes"],
+  [/\bjag\s+njot\b|\bjag\s+tyckte\s+samtalet\s+var\s+(?:trevligt|roligt|intressant)\b/g, "really enjoyed"],
+  [/\bjag\s+tyckte\s+(?:hon|han)\s+var\s+(?:riktigt\s+)?(?:trevlig|rolig|charmig)\b/g, "really enjoyed"],
+  [/\bdet\s+var\s+(?:riktigt\s+|jatte\s+)?(?:fantastiskt|underbart|jattebra)\b|\btraffen\s+var\s+(?:riktigt\s+)?(?:fantastisk|underbar|trevlig)\b/g, "it was great"],
+  [/\bdet\s+var\s+(?:riktigt\s+|jatte\s+)?(?:roligt|trevligt|mysigt)\b/g, "it was fun"],
+  [/\b(?:hon|han)\s+ar\s+(?:riktigt\s+|jatte\s+)?(?:trevlig|rolig|charmig|fantastisk)\b/g, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it again.
+  [/\bjag\s+vill\s+(?:garna\s+)?(?:traffa|se)\s+(?:henne|honom)\s+igen\b/g, "want to meet again"],
+  [/\bjag\s+skulle\s+garna\s+(?:traffa|se)\s+(?:henne|honom)\s+igen\b/g, "want to meet again"],
+  [/\bjag\s+vill\s+garna\s+ses\s+igen\b|\bvi\s+borde\s+ses\s+igen\b|\bvi\s+maste\s+ses\s+igen\b/g, "want to meet again"],
+  [/\bjag\s+hoppas\s+(?:att\s+)?vi\s+ses\s+igen\b/g, "want to meet again"],
+  [/\bjag\s+vill\s+ha\s+en\s+traff\s+till\b|\ben\s+traff\s+till\b|\bjag\s+vill\s+traffas\s+igen\b/g, "want to meet again"],
+  [/\blat\s+oss\s+gora\s+det\s+igen\b|\bvi\s+gor\s+det\s+en\s+gang\s+till\b/g, "want to meet again"],
+];
+function swedishFeedbackText(t: string, keepNamedDecline = false): string {
+  const folded = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (!SV_FEEDBACK_MARKER.test(folded)) return t;
+  let out = folded;
+  if (keepNamedDecline) {
+    out = out.replace(SV_NAMED_DECLINE, "don't want to meet $<name> again");
+  }
+  for (const [rx, repl] of SV_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1653,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = swedishFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,16 +1706,22 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = swedishFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
-    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    t = t
-      .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
-      .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    // The Swedish table folds accents, so a name is matched folded too:
+    // "jag vill inte träffa Renée igen" (accent folded) still declines the
+    // counterpart on file under that name.
+    const folded = key.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    for (const variant of new Set([key, folded])) {
+      const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      t = t
+        .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
+        .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    }
   }
   return againDecline(t);
 }
