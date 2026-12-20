@@ -1767,7 +1767,7 @@ function parsePersonaStats(raw: unknown, fallback?: unknown): Record<string, { a
   if (!src || typeof src !== "object") return {};
   const out: Record<string, { alpha: number; beta: number }> = {};
   for (const [k, v] of Object.entries(src as Record<string, unknown>)) {
-    if (v && typeof v === "object" && typeof (v as any).alpha === "number" && typeof (v as any).beta === "number") {
+    if (v && typeof v === "object" && Number.isFinite((v as any).alpha) && (v as any).alpha > 0 && Number.isFinite((v as any).beta) && (v as any).beta > 0) { // a prior shape is positive and finite, or it is no prior
       out[k] = { alpha: (v as any).alpha, beta: (v as any).beta };
     }
   }
