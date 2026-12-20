@@ -1547,7 +1547,8 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // matches the name on file; repeated spaces collapse first, so a
 // double-spaced decline ("ne  želim  se  opet  naći") still
 // declines. Guards run first: gratitude ("hvala opet" is thanks,
-// not a repeat), a hedge ("nisam sigurna želim li se opet naći") and
+// not a repeat), a hedge ("nisam baš sigurna želim li se opet naći",
+// "nisam više sigurna da želim to ponoviti") and
 // a negated negative ("nije bilo dosadno", "on nije bio grub") stay
 // unread, matching the English readers; a negated meet-again ("ne
 // želim je više vidjeti", "ne želim ga opet vidjeti", "ne bih
@@ -1559,8 +1560,9 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // named, so food, weather, film and music remarks ("hrana je bila
 // sjajna", "film je bio dosadan", "svidio mi se film", "nije mi se
 // svidjela glazba", "želim opet pogledati film") never read as
-// counterpart sentiment, and a film, the sea or photos ("more",
-// "fotografije") never enter the name slot. Chemistry
+// counterpart sentiment, and no unrelated subject — a film, the
+// sea, photos, a museum, hotel, restaurant, place, car or cafe
+// ("želim opet vidjeti muzej") — ever enters the name slot. Chemistry
 // praise rewrites to "really enjoyed", never "we clicked", which
 // the again reader reads as a repeat. A body with no Croatian
 // marker is left untouched, so folding never rewrites a Latin name
@@ -1571,8 +1573,15 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // form it can stand for is spelled out and only the one matching
 // the counterpart on file can fire.
 const HR_FEEDBACK_MARKER = /(?:sastan|razgov|kemij|svid|hvala|dosad|neugod|grub|zabav|simpatic|ljubaz|smijali|zajednic|film|konobar|stolica|umorn|kavu|sutra|sigurn|smisla|jednom|dovoljno|cud|uzas|atmosfer|ugod|sjaj|zanimljiv|lijep|proslo|upozna|kliknuli|proveli|vecer|hrana|vrijeme|zelj|zelim|opet|ponovno|hlad|iskustvo|posebno|znam|pogledati|drago|uziva|naci|vidjeti|nalaziti|ponoviti|za mene|moj tip)/;
-const HR_NAME = String.raw`(?<name>(?!(?:film|filmom|hranu|veceru|glazbu|glazbom|pjesmu|knjigu|seriju|predstavu|izlozbu|fotografije|fotografiju|fotografijama|slike|sliku|slikama|more|morem|plazu|grad|koncert|utakmicu|emisiju|nju|njega|njih|je|ga|ih)(?![a-z]))[a-z][a-z'-]*[a-z])`;
-const HR_UNRELATED_SUBJECT = "film|glazba|pjesma|hrana|vecera|rucak|dorucak|kava|vino|pivo|serija|predstava|knjiga|izlozba|koncert|utakmica|emisija|fotografije|slike|more|plaza|grad|mjesto|lokal|restoran|kafic|stolica|konobar|konobarica|vrijeme|jelo|desert|posao|skola|hotel|auto";
+const HR_UNRELATED_SUBJECT = "film|glazba|pjesma|hrana|vecera|rucak|dorucak|kava|vino|pivo|serija|predstava|knjiga|izlozba|koncert|utakmica|emisija|fotografije|slike|more|plaza|grad|mjesto|lokal|restoran|kafic|stolica|konobar|konobarica|vrijeme|jelo|desert|posao|skola|hotel|auto|muzej|kino|kazaliste|galerija|park|bar|klub|apartman|soba|kuca|stan|ured|trgovina|ducan|pekara|autobus|vlak|tramvaj|avion|brod|bicikl";
+// The name slot excludes every unrelated subject above plus its
+// accusative and instrumental forms, so seeing a museum, hotel,
+// restaurant, place, car or cafe again never reads as meeting a
+// person again, and declining to see one is not a counterpart
+// decline either. The exact-word guard keeps names that merely
+// start like a subject ("Morenu") readable.
+const HR_UNRELATED_FORM = "filmom|hranu|hranom|veceru|vecerom|glazbu|glazbom|pjesmu|pjesmom|knjigu|knjigom|seriju|serijom|predstavu|predstavom|izlozbu|izlozbom|fotografiju|fotografijama|sliku|slikama|morem|plazu|plazom|gradom|koncertom|utakmicu|utakmicom|emisiju|emisijom|kavu|kavom|stolicu|stolicom|skolu|skolom|galeriju|galerijom|sobu|sobom|kucu|kucom|trgovinu|trgovinom|pekaru|pekarom|konobara|konobarom|konobaricu|konobaricom|muzejom|hotelom|restoranom|kaficem|autom|mjestom|lokalom|vremenom|jelom|desertom|poslom|vinom|pivom|ruckom|doruckom|kinom|kazalistem|parkom|barom|klubom|apartmanom|stanom|uredom|ducanom|autobusom|vlakom|tramvajem|avionom|brodom|biciklom";
+const HR_NAME = String.raw`(?<name>(?!(?:${HR_UNRELATED_SUBJECT}|${HR_UNRELATED_FORM}|to|ovo|ono|taj|ovaj|onaj|isti|ista|isto|jedan|jedna|jedno|neki|neka|neko|stari|stara|staro|novi|novo|veliki|velika|veliko|lijepi|lijepa|lijepo|dobri|dobra|dobro|drugi|druga|drugo|nju|njega|njih|je|ga|ih)(?![a-z]))[a-z][a-z'-]*[a-z])`;
 const HR_LIKE_PREFIX = String.raw`(?:^|[.!?,;:]\s*|\b(?:ali|i|pa|hvala|jako|bas|stvarno)\s+)`;
 const HR_LIKE_TAIL = String.raw`(?=\s*(?:$|[.!?,;:]|\b(?:ali|i|pa|jako|puno|bas|uopce|stvarno|hvala|on|ona|sastanak|razgovor|susret|vecer)\b))`;
 const HR_NAMED_DECLINE_SEE = new RegExp(String.raw`\bne zelim (?:opet|ponovno) vidjeti ${HR_NAME}\b`, "g");
@@ -1586,7 +1595,7 @@ const HR_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\b(?:puno )?hvala\b/g, "thanks"],
   // A hedge about repeating is not a yes, and consumes its repeat cue
   // within its own clause.
-  [/\b(?:nisam siguran|nisam sigurna|ne znam) (?:da (?:li )?zelim|zelim li)\b[^.!?;]*?(?:ponoviti|ponovni|opet|ponovno)\b/g, "not sure about meeting"],
+  [/\b(?:nisam (?:(?:bas|vise|sasvim|potpuno|skroz|uopce) )?sigur(?:an|na)(?: bas)?|ne znam(?: bas)?) (?:da (?:li )?zelim|zelim li)\b[^.!?;]*?(?:ponoviti|ponovni|opet|ponovno)\b/g, "not sure about meeting"],
   // Unrelated subjects stay unread: food, weather, a film or a venue
   // with a feedback adjective is not counterpart sentiment.
   [/\b(?:hrana|vecera) je bila (?:jako )?(?:sjajna|dosadna|zanimljiva|lijepa|ugodna)\b|\bfilm je bio (?:jako )?(?:sjajan|dosadan|zanimljiv|lijep|ugodan)\b|\bvrijeme je bilo (?:jako )?(?:sjajno|dosadno|zanimljivo|lijepo|ugodno)\b/g, "it was noted"],
@@ -1595,6 +1604,10 @@ const HR_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\b(?:ne )?zelim (?:opet|ponovno) (?:pogledati|vidjeti) film\b/g, "it was noted"],
   [new RegExp(String.raw`\b(?:${HR_UNRELATED_SUBJECT}) mi se (?:nije )?svid(?:jela|io|jelo)\b`, "g"), "it was noted"],
   [new RegExp(String.raw`\b(?:nije mi se|mi se nije|mi se) svid(?:jela|io|jelo) (?:jako )?(?:${HR_UNRELATED_SUBJECT})\b|\bsvid(?:jela|io|jelo) mi se (?:jako )?(?:${HR_UNRELATED_SUBJECT})\b`, "g"), "it was noted"],
+  // Meeting "with" a place or thing is not meeting a person: the
+  // generic meet-again and decline rows below would otherwise
+  // match the prefix of "zelim se opet naci s muzejom".
+  [new RegExp(String.raw`\b(?:ne )?zelim se (?:opet|ponovno) naci s (?:${HR_UNRELATED_SUBJECT}|${HR_UNRELATED_FORM})\b|\bne zelim se vise nalaziti s (?:${HR_UNRELATED_SUBJECT}|${HR_UNRELATED_FORM})\b`, "g"), "it was noted"],
   // Negated negatives stay negated in the shape the negation reader reads.
   [/\bnije bilo dosadno\b|\b(?:razgovor|sastanak) nije bio (?:jako )?dosadan\b/g, "it was not boring"],
   [/\bnije bilo neugodno\b|\bnisam se osjeca[ol]a? neugodno\b/g, "not uncomfortable"],
