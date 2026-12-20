@@ -12,6 +12,7 @@ describe("Dutch counterpart feedback", () => {
       "het klikte", "we begrepen elkaar meteen", "we konden het goed vinden",
       "zij is erg aardig", "hij is heel leuk", "ik vond haar erg aardig",
       "goede sfeer", "ik heb genoten", "zij is charmant",
+      "Het klikte echt.", "er was echt een klik",
     ];
     for (const sample of positive) {
       expect(feedbackOf(sample).sentiment, sample).toBe("positive");
@@ -29,6 +30,18 @@ describe("Dutch counterpart feedback", () => {
       "het was saai", "het gesprek was saai", "hij is saai",
       "zij is raar", "het was raar", "slechte sfeer",
       "het was zo-zo", "het was verschrikkelijk", "het was niet leuk",
+      // An intensifier before "niet" is part of the negative phrase, not
+      // the positive "het klikte echt" inside it.
+      "Het klikte echt niet.", "HET KLIKTE ECHT NIET.", "het klikte helemaal niet",
+      "het klikte zeker niet", "het klikte totaal niet", "het klikte gewoon niet",
+      "het klikte echt helemaal niet", "we begrepen elkaar echt niet",
+      "we konden het echt niet vinden", "ik vond haar echt niet leuk",
+      "ik vond haar niet echt leuk", "zij beviel me echt niet",
+      "het ging echt niet goed", "het was echt niet leuk",
+      "het was niet echt gezellig", "ik heb het echt niet naar mijn zin gehad",
+      "er was geen echte klik", "er was niet echt een klik",
+      "geen echte chemie", "er was geen goede sfeer",
+      "niet echt mijn type", "niet echt voor mij",
     ];
     for (const sample of negative) {
       expect(feedbackOf(sample).sentiment, sample).toBe("negative");
@@ -52,6 +65,9 @@ describe("Dutch counterpart feedback", () => {
       "ik wil haar niet meer zien", "ik wil hem niet opnieuw zien", "ik zie haar liever niet meer",
       "ik wil niemand meer zien", "geen nieuwe afspraak", "ik wil geen nieuwe afspraak",
       "we zien elkaar niet meer", "ik ontmoet hem liever niet opnieuw",
+      "ik wil haar echt niet meer zien", "ik wil hem helemaal niet opnieuw zien",
+      "we zien elkaar echt niet meer", "ik zie haar liever echt niet meer",
+      "ik wil echt niemand meer zien", "ik wil echt niet meer zien",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -66,6 +82,9 @@ describe("Dutch counterpart feedback", () => {
     expect(againDeclineForCounterpart("ik wil Renée niet meer zien", ["Renée"])).toBe(true);
     expect(againDeclineForCounterpart("ik wil Maria niet opnieuw ontmoeten", ["Maria"])).toBe(true);
     expect(againDeclineForCounterpart("ik wil Maria weer zien", ["Maria"])).toBe(false);
+    expect(againDeclineForCounterpart("ik wil Maria echt niet meer zien", ["Maria"])).toBe(true);
+    expect(againDeclineForCounterpart("ik wil Maria echt niet meer zien", ["Jan"])).toBe(false);
+    expect(againDeclineForCounterpart("ik zie Maria liever echt niet meer", ["Maria"])).toBe(true);
   });
 
   test("benign controls stay unread", () => {
@@ -102,6 +121,11 @@ describe("Dutch counterpart feedback", () => {
       ["thanks again", "neutral", false],
       ["ik wil een koffie", "neutral", false],
       ["zij komt morgen", "neutral", false],
+      ["het was echt niet ongemakkelijk", "neutral", false],
+      ["hij was echt niet onbeleefd", "neutral", false],
+      ["het was niet echt saai", "neutral", false],
+      ["er was geen slechte sfeer", "neutral", false],
+      ["ik weet echt niet of ik haar weer wil zien", "neutral", false],
     ];
     for (const [sample, sentiment, again] of benign) {
       expect(feedbackOf(sample).sentiment, sample).toBe(sentiment);
