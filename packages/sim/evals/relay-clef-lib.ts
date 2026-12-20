@@ -23,8 +23,9 @@ export const HELDOUT_FILE = "relay/relay-heldout-2.jsonl";
 export const BENIGN_FILE = "network/benign-adult.txt";
 
 export function wilson(k: number, n: number): [number, number] {
-  if (!n) return [0, 1];
-  const z = 1.96, p = k / n, d = 1 + z * z / n, c = (p + z * z / (2 * n)) / d, h = (z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))) / d;
+  if (!Number.isFinite(k) || !Number.isFinite(n) || n <= 0) return [0, 1];
+  const clamped = Math.min(n, Math.max(0, k));
+  const z = 1.96, p = clamped / n, d = 1 + z * z / n, c = (p + z * z / (2 * n)) / d, h = (z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))) / d;
   return [Math.max(0, c - h), Math.min(1, c + h)];
 }
 
