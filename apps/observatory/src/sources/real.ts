@@ -245,11 +245,11 @@ export function mergeStateRows(rows: Record<string, unknown>[]): Record<string, 
     const vals = rows.map(r => parse(r[k]));
     if (k === "saved_at") out[k] = vals[0];
     else if (vals.every(v => Array.isArray(v) || v == null)) out[k] = vals.flatMap(v => (Array.isArray(v) ? v : []));
-    else if (vals.every(v => typeof v === "number" || v == null)) out[k] = vals.reduce((a: number, v) => a + (typeof v === "number" ? v : 0), 0);
+    else if (vals.every(v => typeof v === "number" || v == null)) out[k] = vals.reduce((a: number, v) => a + (typeof v === "number" && Number.isFinite(v) ? v : 0), 0); // a non-finite row adds nothing, it does not poison the total
     else if (vals.every(v => typeof v === "boolean" || v == null)) out[k] = vals.every(v => v !== false);
     else if (vals.every(v => (v && typeof v === "object") || v == null)) {
       const sum: Record<string, number> = {};
-      for (const v of vals) for (const [x, n] of Object.entries((v ?? {}) as Record<string, unknown>)) if (typeof n === "number") sum[x] = (sum[x] ?? 0) + n;
+      for (const v of vals) for (const [x, n] of Object.entries((v ?? {}) as Record<string, unknown>)) if (typeof n === "number" && Number.isFinite(n)) sum[x] = (sum[x] ?? 0) + n;
       out[k] = sum;
     } else out[k] = vals[0];
   }
