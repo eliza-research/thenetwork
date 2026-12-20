@@ -49,6 +49,8 @@ const statusMeta: Record<TraceSpanStatus, { tone: StatusTone; label: string; bar
 
 const SHREDDED_TOKEN = "[crypto-shredded]";
 
+const metaFor = (status: TraceSpanStatus) => statusMeta[status] ?? { tone: "warn" as StatusTone, label: "Unknown", bar: "bg-warn" };
+
 const formatMs = (ms: number) => (ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${Math.round(ms)}ms`);
 const formatUsd = (usd: number) => `$${usd.toFixed(4)}`;
 
@@ -142,7 +144,7 @@ export function TraceWaterfall({ spans, selectedSpanId, onSelectSpan, empty = "N
     onSelectSpan?.(span);
   };
 
-  const selectedStatus = statusMeta[selectedSpan.status];
+  const selectedStatus = metaFor(selectedSpan.status);
 
   return (
     <div className={cn("flex flex-col gap-3 rounded-md border border-border bg-card p-4 text-card-foreground", className)} {...props}>
@@ -163,7 +165,7 @@ export function TraceWaterfall({ spans, selectedSpanId, onSelectSpan, empty = "N
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div role="list" aria-label="Trace spans" className="flex flex-col gap-1">
           {ordered.map(({ span, depth }) => {
-            const meta = statusMeta[span.status];
+            const meta = metaFor(span.status);
             const leftPct = ((span.startMs - minStart) / totalDuration) * 100;
             const widthPct = Math.max(1.5, (Math.max(0, span.durationMs) / totalDuration) * 100);
             const active = span.id === selectedSpan.id;
