@@ -21,7 +21,10 @@ const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 /** Old and new schemas share the role catalog. Coordinate dev schema changes in one database. */
 export async function withDevMigrationLock<T>(url: string, action: () => Promise<T>): Promise<T> {
   const coordinator = new URL(url);
-  if (!LOOPBACK.has(coordinator.hostname) || Number(coordinator.port) !== DEV_PG_PORT) return action();
+  // A postgres: URL keeps the host's case (and a trailing root dot), so "LOCALHOST" and
+  // "localhost." name the same dev cluster and must take the same lock.
+  const host = coordinator.hostname.toLowerCase().replace(/\.$/, "");
+  if (!LOOPBACK.has(host) || Number(coordinator.port) !== DEV_PG_PORT) return action();
   coordinator.pathname = "/postgres";
   const admin = new SQL({ url: coordinator.href, max: 1 });
   try {
