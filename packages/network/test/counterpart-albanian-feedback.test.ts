@@ -40,6 +40,8 @@ describe("Albanian counterpart feedback", () => {
       "ishte mërzitshëm", "nuk u përshtatëm",
       "është shumë e çuditshme", "nuk ishte këndshëm",
       "pa kimi", "biseda ishte e sikletshme",
+      "Takimi ishte shumë i mërzitshëm.",
+      "BISEDA ISHTE  SHUMË  E MËRZITSHME.",
     ];
     for (const sample of negative) {
       expect(feedbackOf(sample).sentiment, sample).toBe("negative");
@@ -81,6 +83,13 @@ describe("Albanian counterpart feedback", () => {
       "NUK DUA TA PËRSËRISIM.",
       "Nuk dua  ta  përsërisim.",
       "nuk dua më ta shoh",
+      "nuk do të doja ta shoh përsëri",
+      "nuk do doja ta shoh përsëri",
+      "nuk do të doja përsëri ta shoh",
+      "nuk do doja të takoheshim përsëri",
+      "nuk do të doja përsëri të takoheshim",
+      "nuk do të doja ta përsërisim",
+      "nuk do doja ta përsërisim",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -112,6 +121,10 @@ describe("Albanian counterpart feedback", () => {
     expect(againDeclineForCounterpart("nuk dua përsëri ta shoh Anën", ["Ana"])).toBe(true);
     expect(againDeclineForCounterpart("nuk dua më ta shoh Anën", ["Ana"])).toBe(true);
     expect(againDeclineForCounterpart("nuk dua të takohesha përsëri me vëllain", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("nuk do të doja ta shoh Anën përsëri", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("I don't want to meet Robin again", ["Rob"])).toBe(false);
+    expect(againDeclineForCounterpart("I don't want to meet Robin again", ["Robin"])).toBe(true);
+    expect(againDeclineForCounterpart("I don't want to meet Jon again", ["Jo"])).toBe(false);
   });
 
   test("benign controls stay unread", () => {
@@ -162,6 +175,10 @@ describe("Albanian counterpart feedback", () => {
       ["kjo kafe nuk më pëlqeu", "neutral", false],
       ["më pëlqeu ajo muzikë", "neutral", false],
       ["nuk më pëlqeu ky film", "neutral", false],
+      ["Takimi nuk ishte shumë i mërzitshëm.", "neutral", false],
+      ["BISEDA NUK ISHTE  SHUMË  E MËRZITSHME.", "neutral", false],
+      ["Filmi ishte i këndshëm.", "neutral", false],
+      ["Darka ishte shumë e mërzitshme.", "neutral", false],
     ];
     for (const [sample, sentiment, again] of benign) {
       expect(feedbackOf(sample).sentiment, sample).toBe(sentiment);
