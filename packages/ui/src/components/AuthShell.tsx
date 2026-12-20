@@ -33,7 +33,7 @@ export function AuthShell({ app, title, chrome = { brandMark: true, legalLinks: 
           </Wordmark>
         ) : null}
         <main className="flex flex-col gap-6">
-          <h1 className="text-2xl font-semibold">{title}</h1>
+          {title.trim() ? <h1 className="text-2xl font-semibold">{title}</h1> : null}
           {children}
         </main>
         {chrome.legalLinks ? <SiteFooter className="p-0" origin={siteOrigin} /> : null}
