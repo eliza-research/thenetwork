@@ -1109,7 +1109,7 @@ const RED_LINE_RULES: readonly [string, RegExp, boolean?][] = [
   ["daytime_only", /\b(?:daytime[- ]?only|only\s+daytime|no\s+after\s+dark|not\s+after\s+dark|before\s+dark|daylight\s+only|only\s+during\s+the\s+day|only\s+in\s+the\s+daytime|(?:don'?t|do\s+not|doesn'?t)\s+go\s+out\s+at\s+night|no\s+(?:late\s+)?nights?|mornings?\s+and\s+afternoons?\s+only)\b/i, true],
   ["women_only", /\bwomen[- ]only\b/i],
   ["all_ages", /\ball[- ]ages[- ]only\b/i],
-  ["low_walking", /\b(?:low[- ]walking|minimal walking|can'?t walk far|cannot walk far|no (?:long )?walks?|short walks? only)\b/i],
+  ["low_walking", /\b(?:low[- ]walking|minimal walking|can'?t walk far|cannot walk far|can'?t stand for long|cannot stand for long|no (?:long )?walks?|short walks? only)\b/i],
   ["alcohol_optional", /\b(?:sober[- ]curious|mocktail[- ]friendly)\b/i],
 ];
 
