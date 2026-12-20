@@ -107,6 +107,49 @@ describe("Hindi counterpart feedback", () => {
     expect(againDeclineForCounterpart("मैं अपनी बहन से फिर नहीं मिलना चाहता हूँ", ["Ana"])).toBe(false);
   });
 
+  test("a hedge stops at its clause boundary", () => {
+    // Uncertainty about an earlier clause never eats the
+    // clear yes after a contrastive or a sentence break,
+    // while a hedge in the same clause still blocks it.
+    expect(feedbackOf("शायद वह व्यस्त थी, लेकिन मैं उससे फिर मिलना चाहता हूँ").again).toBe(true);
+    expect(feedbackOf("शायद वह व्यस्त थी, मगर मैं उससे फिर मिलना चाहता हूँ").again).toBe(true);
+    expect(feedbackOf("शायद वह व्यस्त थी। मैं उससे फिर मिलना चाहता हूँ").again).toBe(true);
+    expect(feedbackOf("शायद मैं उससे फिर मिलना चाहता हूँ").again).toBe(false);
+    expect(feedbackOf("वह व्यस्त थी, लेकिन शायद मैं उससे फिर मिलना चाहता हूँ").again).toBe(false);
+    // A hedged first sentence does not block a later explicit
+    // yes, with the Hindi full stop as with a period.
+    expect(feedbackOf("शायद मैं उससे फिर मिलना चाहता हूँ। मैं उससे फिर मिलना चाहता हूँ").again).toBe(true);
+    expect(feedbackOf("शायद मैं उससे फिर मिलना चाहता हूँ. मैं उससे फिर मिलना चाहता हूँ").again).toBe(true);
+    // Doing this again is hedged exactly like meeting again,
+    // in both word orders.
+    expect(feedbackOf("शायद मैं यह फिर करना चाहता हूँ").again).toBe(false);
+    expect(feedbackOf("मैं यह दोबारा करना चाहती हूँ, लेकिन मुझे यकीन नहीं है").again).toBe(false);
+    expect(feedbackOf("शायद वह व्यस्त थी, लेकिन मैं यह फिर करना चाहता हूँ").again).toBe(true);
+  });
+
+  test("meet and decline without a repeat adverb", () => {
+    expect(feedbackOf("मैं उससे मिलना चाहता हूँ").again).toBe(true);
+    expect(feedbackOf("मैं Ana से मिलना चाहती हूँ").again).toBe(true);
+    expect(feedbackOf("मैं उससे नहीं मिलना चाहता हूँ").again).toBe(false);
+    expect(againDeclineForCounterpart("मैं उससे नहीं मिलना चाहता हूँ", [])).toBe(true);
+    expect(againDeclineForCounterpart("मैं Ana से नहीं मिलना चाहता हूँ", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("मैं Ana से नहीं मिलना चाहता हूँ", ["Marko"])).toBe(false);
+    expect(feedbackOf("शायद मैं उससे मिलना चाहता हूँ").again).toBe(false);
+    expect(againDeclineForCounterpart("मैं अपने भाई से नहीं मिलना चाहता हूँ", ["Ana"])).toBe(false);
+    expect(feedbackOf("मैं अपने भाई से मिलना चाहता हूँ").again).toBe(false);
+  });
+
+  test("a stored name matches its decline across NFC forms", () => {
+    // The reply is NFC normalized, so the lookup key is too:
+    // a precomposed nukta name still finds its own decline,
+    // and only its own.
+    expect(againDeclineForCounterpart("मैं फ़ैज़ से फिर नहीं मिलना चाहता हूँ", ["\u095e\u0948\u095b"])).toBe(true);
+    expect(againDeclineForCounterpart("मैं फ़ैज़ से फिर नहीं मिलना चाहता हूँ", ["Ana"])).toBe(false);
+    const reply = "मैं  ANNA-MARIE  से  दोबारा  नहीं  मिलना  चाहती  हूँ।";
+    expect(againDeclineForCounterpart(reply, ["Anna-Marie"])).toBe(true);
+    expect(againDeclineForCounterpart(reply, ["Anna"])).toBe(false);
+  });
+
   test("benign controls stay unread", () => {
     const benign: [string, "positive" | "neutral" | "negative", boolean][] = [
       ["फिर से धन्यवाद", "neutral", false],

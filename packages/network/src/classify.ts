@@ -1561,7 +1561,12 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // चाहता हूँ") and a negated negative ("मुलाकात उबाऊ नहीं
 // थी", "वह असभ्य नहीं था") stay unread, matching the English
 // readers; the hedge consumes its repeat cue for a named
-// counterpart exactly as for an unnamed one. A negated
+// counterpart exactly as for an unnamed one, but only within
+// its own clause: a contrastive "लेकिन" starts a new clause,
+// so "शायद वह व्यस्त थी, लेकिन मैं उससे फिर मिलना चाहता
+// हूँ" keeps its explicit yes. The Hindi full stop "।" is
+// normalized to "." so sentence-scoped English checks stop
+// there too. A negated
 // meet-again ("मैं Ana से फिर नहीं मिलना चाहता हूँ", "मैं Ana
 // से दोबारा नहीं मिलना चाहती हूँ") is a decline, never an
 // again, and is matched before the generic fallback, so
@@ -1578,7 +1583,7 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // Hindi marker is left untouched.
 const HI_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:मुलाकात|बातचीत|शाम|मुझे|हमने|हमारे|हम|फिर|दोबारा|धन्यवाद|शायद|यकीन|उबाऊ|असभ्य|बदतमीज़|असहज|सहज|दयालु|मिलनसार|समान|माहौल|अजीब|खाना|कॉफ़ी|संगीत|फिल्म|कर्मचारी|कुर्सी|भाई|बहन|दोस्त|थका|थकी|कल|पसंद|मज़ा|मज़ेदार|खुशी|विनम्र|टाइप|जुड़ाव|केमिस्ट्री|मौसम|रेस्तरां|काफी|योजना|चाहता|चाहती|मिलना|मिलकर|हँसे|बिताया|आसान|खास|बुरी|अच्छी|अच्छा|उससे|उनसे|बनी|जमी)(?![\p{L}\p{M}])/u;
 const HI_NAME = String.raw`(?<name>(?!(?:उससे|उस|वह|भाई|बहन|दोस्त|फिल्म|कॉफ़ी|खाना|संगीत|लेकिन|कल|कर्मचारी|staff)(?![\p{L}\p{M}]))[\p{L}][\p{L}\p{M}'-]*)`;
-const HI_NAMED_DECLINE = new RegExp(String.raw`(?<![\p{L}\p{M}])मैं ${HI_NAME} से (?:फिर|दोबारा) नहीं मिलना (?:चाहता|चाहती) हूँ(?![\p{L}\p{M}])`, "gu");
+const HI_NAMED_DECLINE = new RegExp(String.raw`(?<![\p{L}\p{M}])मैं ${HI_NAME} से (?:(?:फिर|दोबारा) )?नहीं मिलना (?:चाहता|चाहती) हूँ(?![\p{L}\p{M}])`, "gu");
 const HI_OBJECT = String.raw`(?:कॉफ़ी|खाना|संगीत|फिल्म)`;
 const HI_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "फिर से धन्यवाद" reads as
@@ -1586,9 +1591,14 @@ const HI_FEEDBACK_TABLE: [RegExp, string][] = [
   [/(?<![\p{L}\p{M}])(?:फिर से धन्यवाद|धन्यवाद फिर से)(?![\p{L}\p{M}])/gu, "thanks again"],
   [/(?<![\p{L}\p{M}])(?:बहुत )?धन्यवाद(?![\p{L}\p{M}])/gu, "thanks"],
   // A hedge about repeating is not a yes, named or unnamed,
-  // and consumes its repeat cue within its own clause.
-  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:मुझे यकीन नहीं है|मुझे पता नहीं|शायद)[^.!?;।]*?(?:फिर|दोबारा) मिलना (?:चाहता|चाहती) हूँ(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
-  [new RegExp(String.raw`(?<![\p{L}\p{M}])मैं (?:उससे |${HI_NAME} से )?(?:फिर|दोबारा) मिलना (?:चाहता|चाहती) हूँ[^.!?;।]*?लेकिन मुझे यकीन नहीं है(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // and consumes its repeat cue within its own clause only:
+  // the tempered span stops at a sentence break or a
+  // contrastive ("लेकिन" / "मगर" / "परंतु"), so uncertainty
+  // about an earlier clause never eats a clear yes after it.
+  // The cue covers meeting again, doing this again, and a
+  // plain "मिलना चाहता हूँ" with no repeat adverb.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:मुझे यकीन नहीं है|मुझे पता नहीं|शायद)(?:(?![.!?;।]|(?<![\p{L}\p{M}])(?:लेकिन|मगर|परंतु)(?![\p{L}\p{M}]))[\s\S])*?(?:यह (?:(?:फिर|दोबारा) )?करना|(?:(?:फिर|दोबारा) )?मिलना) (?:चाहता|चाहती) हूँ(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])मैं (?:यह (?:(?:फिर|दोबारा) )?करना|(?:उससे |${HI_NAME} से )?(?:(?:फिर|दोबारा) )?मिलना) (?:चाहता|चाहती) हूँ[^.!?;।]*?लेकिन मुझे यकीन नहीं है(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
   // Unrelated subjects stay unread: food, weather, a film, a
   // venue or its staff with a feedback adjective is not
   // counterpart sentiment.
@@ -1597,7 +1607,7 @@ const HI_FEEDBACK_TABLE: [RegExp, string][] = [
   [/(?<![\p{L}\p{M}])कुर्सी (?:कठोर|असहज) थी(?![\p{L}\p{M}])/gu, "it was noted"],
   [/(?<![\p{L}\p{M}])कर्मचारी (?:बहुत )?(?:दयालु|असभ्य|मिलनसार) थे(?![\p{L}\p{M}])/gu, "it was noted"],
   [/(?<![\p{L}\p{M}])मैं फिल्म (?:फिर|दोबारा) (?:नहीं )?देखना (?:चाहता|चाहती) हूँ(?![\p{L}\p{M}])/gu, "it was noted"],
-  [/(?<![\p{L}\p{M}])मैं (?:अपने भाई|अपनी बहन|अपने दोस्त) से (?:फिर|दोबारा) (?:नहीं )?मिलना (?:चाहता|चाहती) हूँ(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])मैं (?:अपने भाई|अपनी बहन|अपने दोस्त) से (?:(?:फिर|दोबारा) )?(?:नहीं )?मिलना (?:चाहता|चाहती) हूँ(?![\p{L}\p{M}])/gu, "it was noted"],
   // Liking the food, coffee, music or film is not praise of
   // the counterpart: the object guard runs before the generic
   // "मुझे वह पसंद है" rewrite, for dislike as for praise, in
@@ -1615,10 +1625,10 @@ const HI_FEEDBACK_TABLE: [RegExp, string][] = [
   // fallback: a negated meet-again reads again=false, never
   // again=true, and a named decline declines only that name.
   [HI_NAMED_DECLINE, "don't want to meet them again"],
-  [/(?<![\p{L}\p{M}])मैं उससे (?:फिर|दोबारा) नहीं मिलना (?:चाहता|चाहती) हूँ(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
-  [/(?<![\p{L}\p{M}])मैं (?:फिर|दोबारा) नहीं मिलना (?:चाहता|चाहती) हूँ(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])मैं उससे (?:(?:फिर|दोबारा) )?नहीं मिलना (?:चाहता|चाहती) हूँ(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])मैं (?:(?:फिर|दोबारा) )?नहीं मिलना (?:चाहता|चाहती) हूँ(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
   [/(?<![\p{L}\p{M}])मेरी उससे (?:फिर|दोबारा) मिलने की कोई योजना नहीं है(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
-  [/(?<![\p{L}\p{M}])मैं यह (?:फिर|दोबारा) नहीं करना (?:चाहता|चाहती) हूँ(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])मैं यह (?:(?:फिर|दोबारा) )?नहीं करना (?:चाहता|चाहती) हूँ(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
   [/(?<![\p{L}\p{M}])एक बार ही काफी है(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
   // Negative: no connection, nothing in common, not my type.
   [/(?<![\p{L}\p{M}])हमारे बीच कोई (?:जुड़ाव|केमिस्ट्री) नहीं (?:था|थी)(?![\p{L}\p{M}])/gu, "no chemistry"],
@@ -1660,17 +1670,17 @@ const HI_FEEDBACK_TABLE: [RegExp, string][] = [
   [/(?<![\p{L}\p{M}])वह (?:बहुत )?(?:दयालु|मिलनसार|मज़ेदार|अच्छा|अच्छी) (?:है|था|थी)(?![\p{L}\p{M}])/gu, "they are great"],
   // Meeting again: a repeat, another meeting, or doing it
   // again. Named forms first, then the generic fallback.
-  [new RegExp(String.raw`(?<![\p{L}\p{M}])मैं ${HI_NAME} से (?:फिर|दोबारा) मिलना (?:चाहता|चाहती) हूँ(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
-  [/(?<![\p{L}\p{M}])मैं उससे (?:फिर|दोबारा) मिलना (?:चाहता|चाहती) हूँ(?![\p{L}\p{M}])/gu, "want to meet again"],
-  [/(?<![\p{L}\p{M}])मैं (?:फिर|दोबारा) मिलना (?:चाहता|चाहती) हूँ(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])मैं ${HI_NAME} से (?:(?:फिर|दोबारा) )?मिलना (?:चाहता|चाहती) हूँ(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [/(?<![\p{L}\p{M}])मैं उससे (?:(?:फिर|दोबारा) )?मिलना (?:चाहता|चाहती) हूँ(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])मैं (?:(?:फिर|दोबारा) )?मिलना (?:चाहता|चाहती) हूँ(?![\p{L}\p{M}])/gu, "want to meet again"],
   [/(?<![\p{L}\p{M}])चलो (?:फिर|दोबारा) मिलते हैं(?![\p{L}\p{M}])/gu, "want to meet again"],
   [/(?<![\p{L}\p{M}])उम्मीद है (?:कि )?हम (?:फिर|दोबारा) मिलेंगे(?![\p{L}\p{M}])/gu, "want to meet again"],
-  [/(?<![\p{L}\p{M}])मैं यह (?:फिर|दोबारा) करना (?:चाहता|चाहती) हूँ(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])मैं यह (?:(?:फिर|दोबारा) )?करना (?:चाहता|चाहती) हूँ(?![\p{L}\p{M}])/gu, "want to meet again"],
 ];
 function hindiFeedbackText(t: string, keepNamedDecline = false): string {
   const nfc = t.normalize("NFC");
   if (!HI_FEEDBACK_MARKER.test(nfc)) return t;
-  let out = nfc.replace(/\s+/g, " ");
+  let out = nfc.replace(/\s+/g, " ").replace(/[।॥]/g, ".");
   if (keepNamedDecline) {
     const keep = (_m: string, name: string) =>
       `don't want to meet ${name} again`;
@@ -1749,7 +1759,7 @@ function againDecline(t: string): boolean {
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
   let t = hindiFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
-    const key = name.trim().toLowerCase();
+    const key = name.trim().toLowerCase().normalize("NFC").replace(/\s+/g, " ");
     if (key.length < 2) continue;
     const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     t = t
