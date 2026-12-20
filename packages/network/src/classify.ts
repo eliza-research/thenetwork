@@ -1536,6 +1536,102 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Indonesian counterpart feedback, read from one table: every cue is
+// rewritten to the canonical English shape the readers below already
+// read, so "seru banget", "langsung klik", "nggak nyambung", "mau ketemu
+// lagi" and "nggak mau ketemu lagi" land in the same positive /
+// negative / again / decline states as their English forms, informal
+// negators (nggak/gak/ga/tidak) included. Diacritics are folded by
+// decomposition so a named decline still matches the name on file.
+// Guards run first: gratitude ("terima kasih lagi" is thanks, not a
+// repeat), a hedge ("nggak yakin mau ketemu lagi") and a negated
+// negative ("nggak canggung", "dia nggak kasar") stay unread, matching
+// the English readers; praise and dislike stay anchored to the meeting
+// or the person, so food, venue and film remarks ("makanannya enak
+// banget", "filmnya membosankan", "mau nonton film itu lagi") never
+// read as counterpart sentiment. A body with no Indonesian marker is
+// left untouched. A named decline keeps its name when the caller asks
+// about one counterpart, so declining Marie never declines Jan.
+const ID_NEG = String.raw`(?:nggak|gak|ga|tidak|tak)`;
+const ID_FEEDBACK_MARKER = /\b(?:seru|asik|asyik|nyambung|canggung|membosankan|ketemu|ketemuan|ngobrol|obrolan|kesamaan|tipeku|terima kasih|makasih|nggak|banget|ramah|menyenangkan|nyaman|kikuk|betah|ngalir|cocok|suasana|kesan|garing|kaku|ogah|pengen|semoga|lagi sama dia|klik|chemistry|ketawa|vibes-nya|tipeku|tipe saya|kesamaannya|kasar|aneh|biasa aja|parah|cukup sekali|jalan lagi)\b/;
+const ID_NAME = String.raw`(?<name>(?!dia\b|film\b|lagi\b|sama\b|yuk\b|ya\b)[a-z]+)`;
+const ID_NAMED_DECLINE_BEFORE = new RegExp(String.raw`\b${ID_NEG}\s+(?:mau|pengen|ingin)\s+(?:ketemu|ketemuan|jalan)\s+(?:lagi\s+sama\s+)?${ID_NAME}\s+lagi\b`, "g");
+const ID_NAMED_DECLINE_AFTER = new RegExp(String.raw`\b${ID_NEG}\s+(?:mau|pengen|ingin)\s+(?:ketemu|ketemuan|jalan)\s+lagi\s+sama\s+${ID_NAME}\b`, "g");
+const ID_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "terima kasih lagi" reads as "thanks
+  // again", which the again reader already strips before a yes.
+  [/\b(?:terima kasih|makasih)\s+(?:banyak\s+)?lagi\b/g, "thanks again"],
+  [/\b(?:terima kasih|makasih)\b/g, "thanks"],
+  // A hedge about repeating is not a yes, and consumes its repeat cue.
+  [new RegExp(String.raw`\b(?:${ID_NEG}\s+yakin|ragu|masih ragu)\b[^.!?]*\b(?:ketemu|ketemuan|jalan)\s+lagi\b`, "g"), "not sure about meeting"],
+  // Unrelated subjects stay unread: a film, food or a venue with a
+  // feedback adjective is not counterpart sentiment.
+  [/\b(?:filmnya|makanannya|restorannya|tempatnya|pelajarannya|kursinya)\s+(?:\w+\s+)?(?:seru|enak|membosankan|nyaman|nggak enak|nggak nyaman)(?:\s+banget)?\b/g, "it was noted"],
+  [new RegExp(String.raw`\b${ID_NEG}\s+suka\s+(?:restorannya|tempatnya|makanannya|filmnya)\b|\bpelayannya\s+ramah(?:\s+banget)?\b|\bgurunya\s+kasar\b`, "g"), "it was noted"],
+  [/\b(?:mau|pengen)\s+nonton\s+film\s+itu\s+lagi\b/g, "it was noted"],
+  [new RegExp(String.raw`\b${ID_NEG}\s+mau\s+nonton\s+film\s+itu\s+lagi\b`, "g"), "it was noted"],
+  // Negated negatives stay negated in the shape the negation reader reads.
+  [new RegExp(String.raw`\b${ID_NEG}\s+(?:terlalu\s+)?canggung\b`, "g"), "it was not awkward"],
+  [new RegExp(String.raw`\b${ID_NEG}\s+membosankan\b|\bobrolannya\s+${ID_NEG}\s+membosankan\b`, "g"), "it was not boring"],
+  [new RegExp(String.raw`\bdia\s+${ID_NEG}\s+(?:kasar|aneh|membosankan)\b`, "g"), "they were not rude"],
+  [new RegExp(String.raw`\baku\s+${ID_NEG}\s+(?:canggung|nggak nyaman)\b`, "g"), "not uncomfortable"],
+  // Declining to meet again, named or not, before any repeat cue is read.
+  [ID_NAMED_DECLINE_BEFORE, "don't want to meet them again"],
+  [ID_NAMED_DECLINE_AFTER, "don't want to meet them again"],
+  [new RegExp(String.raw`\b${ID_NEG}\s+(?:mau|pengen|ingin)\s+(?:ketemu|ketemuan|jalan)(?:\s+dia)?\s+lagi(?:\s+sama\s+dia)?\b`, "g"), "don't want to meet them again"],
+  [new RegExp(String.raw`\b${ID_NEG}\s+usah\s+(?:ketemu|ketemuan)\s+lagi\b|\bjangan\s+(?:ketemu|ketemuan)\s+lagi\b|\bogah\s+(?:ketemu|ketemuan)\s+lagi\b`, "g"), "don't want to meet them again"],
+  [/\bcukup\s+sekali\s+(?:aja|saja)\b/g, "don't want to meet them again"],
+  // Negative: no chemistry, no click, nothing in common, not my type.
+  [new RegExp(String.raw`\b${ID_NEG}\s+ada\s+chemistry(?:-nya)?\b|\bchemistry-nya\s+${ID_NEG}\s+(?:dapet|dapat)\b`, "g"), "no chemistry"],
+  [new RegExp(String.raw`\b${ID_NEG}\s+klik\b|\b${ID_NEG}\s+nyambung\b|\bobrolannya\s+${ID_NEG}\s+nyambung\b`, "g"), "didn't click"],
+  [new RegExp(String.raw`\b${ID_NEG}\s+cocok\b`, "g"), "didn't click"],
+  [new RegExp(String.raw`\b${ID_NEG}\s+(?:punya|ada)\s+kesamaan\b|\b${ID_NEG}\s+ada\s+yang\s+sama\b`, "g"), "nothing in common"],
+  [/\bkesamaannya\s+sedikit\b|\bsedikit\s+kesamaan\b/g, "not much in common"],
+  [/\bbukan\s+tipe(?:ku|\s+(?:saya|aku))\b/g, "not my type"],
+  [new RegExp(String.raw`\b${ID_NEG}\s+buat\s+(?:aku|saya)\b`, "g"), "not for me"],
+  [new RegExp(String.raw`\b${ID_NEG}\s+suka\s+sama\s+dia\b`, "g"), "didn't enjoy"],
+  [new RegExp(String.raw`\b${ID_NEG}\s+(?:seru|asik|asyik|menyenangkan)\b`, "g"), "was not great"],
+  // Negative: awkward, uncomfortable, rude, boring, weird, meh. Bare
+  // adjectives stay anchored to the meeting or the person, so a self
+  // state ("aku capek banget") or a chair never reads.
+  [/\b(?:pertemuannya\s+)?canggung(?:\s+banget)?\b|\bkikuk\s+banget\b/g, "it was awkward"],
+  [new RegExp(String.raw`\baku\s+${ID_NEG}\s+nyaman\b|\brasanya\s+${ID_NEG}\s+nyaman\b`, "g"), "uncomfortable"],
+  [/\bdia\s+(?:kasar|nggak sopan|tidak sopan)(?:\s+banget)?\b/g, "rude"],
+  [/\bpertemuannya\s+(?:parah|buruk)(?:\s+banget)?\b/g, "it was terrible"],
+  [/\bobrolannya\s+(?:membosankan|garing)(?:\s+banget)?\b|\bpertemuannya\s+membosankan\b/g, "it was boring"],
+  [/\bdia\s+membosankan(?:\s+banget)?\b/g, "boring"],
+  [/\bdia\s+aneh(?:\s+banget)?\b/g, "creepy"],
+  [/\brasanya\s+aneh\b|\bsuasananya\s+(?:nggak enak|aneh|kaku)(?:\s+banget)?\b/g, "weird vibes"],
+  [/\bbiasa\s+(?:aja|saja)\b|\bkaku\s+banget\b/g, "was mid"],
+  // Positive: chemistry, a click, easy talk, fun, praise of the person.
+  [/\bada\s+chemistry(?:-nya)?\b|\bchemistry-nya\s+(?:dapet|dapat)\b/g, "we clicked"],
+  [/\blangsung\s+klik\b|\bklik\s+banget\b/g, "we clicked"],
+  [/\bnyambung\s+banget\b|\bngobrolnya\s+nyambung(?:\s+banget)?\b|\bobrolannya\s+ngalir(?:\s+banget)?\b|\bngobrolnya\s+ngalir(?:\s+banget)?\b/g, "easy to talk"],
+  [/\bbetah\s+ngobrol\s+sama\s+dia\b|\basik\s+diajak\s+ngobrol\b|\bseru\s+ngobrol\s+sama\s+dia\b/g, "easy to talk"],
+  [/\bbanyak\s+ketawa\b/g, "had fun"],
+  [/\bsenang\s+banget\s+ketemu\s+dia\b|\bmalam\s+yang\s+menyenangkan\b/g, "had a good time"],
+  [/\bcocok\s+banget\b/g, "went well"],
+  [/\bsuasananya\s+enak(?:\s+banget)?\b|\bvibes-nya\s+enak\b/g, "good vibes"],
+  [/\bpertemuannya\s+menyenangkan\b|\bkesannya\s+bagus(?:\s+banget)?\b/g, "really enjoyed"],
+  [/\bseru\s+banget\b|\basik\s+banget\b|\basyik\s+banget\b/g, "it was great"],
+  [/\bdia\s+(?:asik|asyik|ramah|lucu|baik|menyenangkan)(?:\s+banget)?\b/g, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it again.
+  [/\b(?:mau|pengen|ingin)\s+(?:ketemu|ketemuan|jalan|ngobrol)\s+lagi(?:\s+sama\s+dia)?\b/g, "want to meet again"],
+  [/\bayo\s+(?:ketemu|ketemuan)\s+lagi\b|\bketemu\s+lagi\s+yuk\b|\blain\s+kali\s+ketemu\s+lagi(?:\s+ya)?\b/g, "want to meet again"],
+  [/\bsemoga\s+(?:bisa\s+)?ketemu\s+lagi\b/g, "want to meet again"],
+];
+function indonesianFeedbackText(t: string, keepNamedDecline = false): string {
+  const folded = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (!ID_FEEDBACK_MARKER.test(folded)) return t;
+  let out = folded;
+  if (keepNamedDecline) {
+    out = out.replace(ID_NAMED_DECLINE_BEFORE, (_m, name) => `don't want to meet ${name} again`);
+    out = out.replace(ID_NAMED_DECLINE_AFTER, (_m, name) => `don't want to meet ${name} again`);
+  }
+  for (const [rx, repl] of ID_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1647,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = indonesianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,16 +1700,22 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = indonesianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
-    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    t = t
-      .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
-      .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    // The Indonesian table folds diacritics, so a name is matched folded
+    // too: "nggak mau ketemu Renée lagi" (folded) still declines the
+    // counterpart on file under that name.
+    const folded = key.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    for (const variant of new Set([key, folded])) {
+      const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      t = t
+        .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
+        .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    }
   }
   return againDecline(t);
 }
