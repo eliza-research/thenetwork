@@ -48,12 +48,12 @@ export interface LabOptions {
 /** Check a request; returns the normalized request or why it is refused. */
 export function validateLab(body: unknown): LabRequest | string {
   const b = (body ?? {}) as Partial<LabRequest>;
-  const arms = Array.isArray(b.arms) ? [...new Set(b.arms)] : [];
+  const arms = Array.isArray(b.arms) ? [...new Set(b.arms.map(a => (typeof a === "string" ? a.trim().toLowerCase() : a)))] : [];
   const seeds = Array.isArray(b.seeds) ? [...new Set(b.seeds)] : [];
   if (!arms.length || arms.some(a => !LAB_ARMS.includes(a))) return `arms must be some of ${LAB_ARMS.join(", ")}`;
   if (!seeds.length || seeds.length > LAB_LIMITS.maxSeeds || seeds.some(s => !Number.isInteger(s) || s < 1 || s > 1_000_000)) return `seeds must be 1-${LAB_LIMITS.maxSeeds} positive integers`;
   if (!Number.isInteger(b.days) || b.days! < 1 || b.days! > LAB_LIMITS.maxDays) return `days must be an integer from 1 to ${LAB_LIMITS.maxDays}`;
-  const app = b.app ?? DEFAULT_APP;
+  const app = (typeof b.app === "string" ? b.app.trim().toLowerCase() : b.app) || DEFAULT_APP;
   if (!isAppId(app)) return `app must be one of ${APP_IDS.join(", ")}`;
   return { arms, seeds, days: b.days!, app };
 }
