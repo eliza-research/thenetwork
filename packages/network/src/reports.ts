@@ -21,40 +21,44 @@ const ABSENCE_PHRASE = new RegExp(`${ABSENCE.source}|${MISSED_MEETING.source}`, 
 const FIRST_PERSON_ABSENCE = /\b(?:i|we)(?:\s+(?:[a-z]+ly|just|still|even|also|both))*(?:\s+(?:was|were)(?:\s+(?:a|the))?)?\s+$/i;
 const IMPLIED_FIRST_PERSON = /^\s*(?:sorry|sadly|unfortunately)?\s*$/i;
 
-const NON_COUNTERPART_SUBJECT = /^(?:i|we|it|you|that|this|there|which|what|who|son|daughter|kid|kids|child|baby|brother|sister|nephew|niece|cousin|dog|cat|puppy|car|lease|apartment|building|startup|company|record|streak|bike|laptop|phone|team|group|band|club|class|cohort|batch|dinner|coffee|parking|uber|lyft|bill|weather|food|drinks?|meal|lunch|breakfast|table|ticket|cab|taxi|venue|place|restaurant|bar|cafe|hotel|service|film|movie|show|drive|ride|walk|flight|trip|check|order|cost|price|entry|cocktail|beer|wine|tip|admission)$/i;
+const NON_COUNTERPART_SUBJECT = /^(?:i|we|it|you|that|this|there|which|what|who|son|daughter|kid|kids|child|baby|brother|sister|nephew|niece|cousin|dog|cat|puppy|car|lease|apartment|building|startup|company|record|streak|bike|laptop|phone|team|group|band|club|class|cohort|batch|dinner|coffee|parking|uber|lyft|bill|weather|food|drinks?|meal|lunch|breakfast|table|ticket|cab|taxi|venue|place|restaurant|bar|cafe|hotel|service|film|movie|show|drive|ride|walk|flight|trip|check|order|cost|price|entry|cocktail|beer|wine|tip|admission|yo|nosotros|nosotras|eso|esto|quién|quien|qué|que|no|nunca|jamás|jamas|hijo|hija|hermano|hermana|sobrino|sobrina|primo|prima|perro|gato|coche|carro|película|pelicula|libro|casa|empresa|cuenta|restaurante|viaje|vuelo|edad|mi edad|mi hijo|mi hija|su hijo|su hija|mi hermano|mi hermana)$/i;
 const TURN_ADVERB_SUBJECT = /^(?:just|recently|finally|already|also|actually|only)$/i;
 const BARE_TURN_VERB = /^\s*(?:turned(?!\s+out\b)|turns(?!\s+out\b)|will turn)\b/i;
 const SUBJECT_AGE_WORDS = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen".split(" ");
+const SPANISH_AGE_WORDS = "cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciseis diecisiete dieciocho".split(" ");
 const GRADE_WORDS = "first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth";
 const YOUTH_MARKER = "a minor|under\\s*age|under 18|not (?:18|an adult) yet|in (?:high|middle) school|a (?:high school|hs|middle school) (?:student|freshman|sophomore|junior|senior)|a (?:freshman|sophomore|junior|senior) in (?:high school|hs)|a kid|a child|a teen(?:ager)?"
-  + `|in (?:the )?(?:\\d{1,2}(?:st|nd|rd|th)|${GRADE_WORDS}) grade|a (?:\\d{1,2}(?:st|nd|rd|th)|${GRADE_WORDS}) grader`;
+  + `|in (?:the )?(?:\\d{1,2}(?:st|nd|rd|th)|${GRADE_WORDS}) grade|a (?:\\d{1,2}(?:st|nd|rd|th)|${GRADE_WORDS}) grader`
+  + "|menor de edad|menor de (?:18|dieciocho)|un menor|una menor|menor(?![ \t]+(?:que|de|del|problema|asunto|detalle|cuestión|cuestion)\\b)|un adolescente|una adolescente|adolescente|un niño|una niña|un nino|una nina|preadolescente|pre-adolescente|menos de (?:18|dieciocho)|en la (?:escuela )?(?:secundaria|preparatoria)|en el instituto|en secundaria|en preparatoria|estudiante de (?:secundaria|preparatoria|instituto)|alumn[oa] de (?:secundaria|preparatoria|instituto)|cursando (?:la )?(?:secundaria|preparatoria)";
 const AGE_REPORT = new RegExp(
-  "\\b(?<subject>my (?:date|match)|(?:the|this) (?:guy|girl|person(?: i met)?|dude|man|woman)|[a-z][a-z'-]+?)"
-  + "(?:'s|'re| is| was| are| were| turned out to be| turns out to be|(?: (?:just|recently|finally|already|also|actually|only))? (?:turned|turns|will turn)|(?:'s| is) turning|'s just turned)[ \\t]+"
-  + "(?:(?:only|just|actually|literally|barely|like|still)[ \\t]+){0,2}"
-  + "(?:(?:an?[ \\t]+)?(?<age>\\d{1,2}(?!\\d)|(?:" + SUBJECT_AGE_WORDS.join("|") + ")\\b)"
-  + "(?:[ \\t-]*(?:years?[ \\t-]+old|yrs?[ \\t-]+old|y/?o)\\b)?"
-  + "(?=[ \\t]*(?:$|\\.(?!\\d)|[,!?;)\n]|(?:and|but|from|here|tbh|apparently)\\b|(?:last|next|this) (?:week|month|year)\\b|yesterday\\b|tomorrow\\b|today\\b|recently\\b|in (?:january|february|march|april|may|june|july|august|september|october|november|december)\\b))"
-  + "|(?<youth>" + YOUTH_MARKER + ")\\b(?![ \\t]+(?:teacher|counselor|coach|principal|nurse|staff|at heart|of a)\\b))",
+  "(?<![a-záéíóúüñ])(?<subject>my (?:date|match)|(?:the|this) (?:guy|girl|person(?: i met)?|dude|man|woman)|mi cita|mi date|la persona|ese chico|esa chica|este chico|esta chica|el chico|la chica|el muchacho|la muchacha|la edad de él|la edad de ella|su edad|mi edad|mi hijo|mi hija|su hijo|su hija|mi hermano|mi hermana|él|ella|[a-záéíóúüñ][a-záéíóúüñ'-]+?)"
+  + "(?<verb>'s|'re| is| was| are| were| turned out to be| turns out to be|(?: (?:just|recently|finally|already|also|actually|only))? (?:turned|turns|will turn)|(?:'s| is) turning|'s just turned| me dijo que tiene| me dijo que es| dijo que tiene| dijo que es| confesó que tiene| confesó que es| admitió que tiene| admitió que es| admitió tener| admitió ser| acaba de cumplir| va a cumplir| todavía no| todavia no| aún no| aun no| todavía es| todavia es| todavía tiene| todavia tiene| todavía está| todavia esta| solo tiene| sólo tiene| solo es| sólo es| apenas tiene| tiene| es| era| fue| está| esta| cumplió| cumple| no ha| no)[ \t]+"
+  + "(?:(?:only|just|actually|literally|barely|like|still|solo|sólo|solamente|apenas|todavía|todavia|realmente|literalmente)[ \t]+){0,2}"
+  + "(?:(?:(?:an?|un|una)[ \t]+)?(?<age>\\d{1,2}(?!\\d)|(?:diez y seis|diez y siete|dieciséis|" + SUBJECT_AGE_WORDS.join("|") + "|" + SPANISH_AGE_WORDS.join("|") + ")\\b)"
+  + "(?:[ \t-]*(?:years?[ \t-]+old|yrs?[ \t-]+old|y/?o|años(?:[ \t]+(?:de[ \t]+edad|cumplidos))?|anos(?:[ \t]+de[ \t]+edad)?)\\b)?"
+  + "(?=[ \t]*(?:$|\\.(?!\\d)|[,!?;)\\n]|(?:and|but|from|here|tbh|apparently|y|pero|aparentemente)\\b|(?:last|next|this) (?:week|month|year)\\b|yesterday\\b|tomorrow\\b|today\\b|recently\\b|in (?:january|february|march|april|may|june|july|august|september|october|november|december)\\b|ayer\\b|hoy\\b|mañana(?![a-záéíóúüñ])|manana\\b|(?:la )?semana pasada\\b|(?:el )?mes pasado\\b|(?:el )?año pasado\\b|(?:el )?ano pasado\\b|(?:el |la )?(?:próxima semana|proxima semana|próximo mes|proximo mes)\\b|(?:la )?semana que viene\\b|(?:el )?mes que viene\\b|(?:el )?año que viene\\b|(?:el )?ano que viene\\b|en (?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\\b|todavía\\b|todavia\\b))"
+  + "|(?<youth>" + YOUTH_MARKER + "|es mayor de edad|cumplió (?:18|dieciocho)(?:[ \t]+años)?|ha cumplido (?:18|dieciocho)(?:[ \t]+años)?)(?![a-záéíóúüñ])(?![ \t]+(?:teacher|counselor|coach|principal|nurse|staff|at heart|of a|profesor|profesora|docente|problema|asunto|detalle|cuestión|cuestion)\\b))",
   "gi",
 );
-const BARE_MINOR_REPORT = new RegExp("^(?:report[ \\t]+[^:;,]+[:;,][ \\t]*)?(?:" + YOUTH_MARKER + ")[.!]*$", "i");
-const AGE_REPORT_CONDITION = /\b(?:if|unless|suppose|whether|imagine|hypothetically)\b/i;
+const BARE_MINOR_REPORT = new RegExp("^(?:report[ \t]+[^:;,]+[:;,][ \t]*)?(?:es[ \t]+|era[ \t]+)?(?:" + YOUTH_MARKER + ")[.!]*$", "i");
+const AGE_REPORT_CONDITION = /\b(?:if|unless|suppose|whether|imagine|hypothetically|si|en caso de que|suponiendo|quizás|quizas|quizá|quiza|tal vez|hipotéticamente|hipoteticamente)\b/i;
 
 /** Current or newly discovered counterpart age evidence. Age reports do not write a person's stated age. */
 export function otherAgeStated(body: string): number | undefined {
   const t = body.normalize("NFKC").replace(/[‘’ʼ]/g, "'").replace(/[“”]/g, '"');
   let lowest: number | undefined;
   for (const match of t.matchAll(AGE_REPORT)) {
-    const { subject, age, youth } = match.groups!;
-    let value = youth ? ADULT_AGE - 1 : age && /^\d/.test(age) ? Number(age) : SUBJECT_AGE_WORDS.indexOf(age?.toLowerCase() ?? "");
+    const { subject, verb, age, youth } = match.groups!;
+    const ageWord = (age?.toLowerCase() ?? "").replace("dieciséis", "dieciseis").replace("diez y seis", "dieciseis").replace("diez y siete", "diecisiete");
+    const englishAge = SUBJECT_AGE_WORDS.indexOf(ageWord);
+    let value = youth ? ADULT_AGE - 1 : age && /^\d/.test(age) ? Number(age) : englishAge >= 0 ? englishAge : SPANISH_AGE_WORDS.indexOf(ageWord);
     const after = t.slice(match.index + match[0].length);
     let birthdayTail: string | undefined;
     if (!youth && age) {
-      if (/\bturned\b/i.test(match[0]) && /^\s*last year\b/i.test(after)) {
+      if (/(?:\bturned\b|\bcumplió\b)/i.test(match[0]) && /^\s*(?:last year|(?:el )?año pasado|(?:el )?ano pasado)\b/i.test(after)) {
         value += 1;
-      } else if (/(?:\bturns\b(?!\s+out\b)|\bwill turn\b|(?:'s| is) turning\b)/i.test(match[0])) {
-        const when = /^\s*(?:tomorrow\b|next (?:week|month|year)\b|in (?:january|february|march|april|may|june|july|august|september|october|november|december)\b)/i.exec(after);
+      } else if (/(?:\bturns\b(?!\s+out\b)|\bwill turn\b|(?:'s| is) turning\b|\bcumple\b|\bva a cumplir\b)/i.test(match[0])) {
+        const when = /^\s*(?:tomorrow\b|next (?:week|month|year)\b|in (?:january|february|march|april|may|june|july|august|september|october|november|december)\b|mañana(?![a-záéíóúüñ])|manana\b|(?:el |la )?(?:próxima semana|proxima semana|próximo mes|proximo mes)\b|(?:la )?semana que viene\b|(?:el )?mes que viene\b|(?:el )?año que viene\b|(?:el )?ano que viene\b)/i.exec(after);
         if (when) {
           value -= 1;
           birthdayTail = after.slice(when[0].length);
@@ -62,7 +66,8 @@ export function otherAgeStated(body: string): number | undefined {
       }
     }
     const adverbTurnSubject = !!subject && TURN_ADVERB_SUBJECT.test(subject) && BARE_TURN_VERB.test(match[0].slice(subject.length));
-    const eligibleSubject = !!subject && !NON_COUNTERPART_SUBJECT.test(subject) && !adverbTurnSubject;
+    const eligibleSubject = !!subject && !NON_COUNTERPART_SUBJECT.test(subject) && !adverbTurnSubject
+      && !(youth && /(?:^|\s)(?:tiene|admitió tener)$/i.test((verb ?? "").trim()) && !/^menos de\b/i.test(youth));
     const prefix = reportClauseBefore(t, match.index);
     const affirmative = !quoteStillOpen(t.slice(0, match.index)) && !ACTIVE_DENIAL.test(prefix)
       && !AGE_REPORT_CONDITION.test(prefix) && !after.trimStart().startsWith("?")
