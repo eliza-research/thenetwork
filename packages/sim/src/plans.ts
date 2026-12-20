@@ -210,10 +210,16 @@ export function planPicksText(picks: readonly string[], options: readonly { key:
   const idx = options.map((o, i) => (picks.includes(o.key) ? i : -1)).filter(i => i >= 0);
   if (!idx.length) return rng.pick(["None of those work for me, sorry.", "None of those this time, thanks.", "Hmm, none of those work this week."]);
   const keys = idx.map(i => options[i]!.key);
-  if (idx.length === 1) return rng.pick([`${keys[0]}`, `${keys[0]} works for me.`, `The ${ORD[idx[0]!] ?? "last"} one.`, `${keys[0]} please!`]);
+  if (idx.length === 1) {
+    const forms = [`${keys[0]}`, `${keys[0]} works for me.`, `${keys[0]} please!`];
+    // The ordinal words only cover the first five options; past that the
+    // key forms above are the ones a Network can parse back.
+    if (ORD[idx[0]!]) forms.push(`The ${ORD[idx[0]!]} one.`);
+    return rng.pick(forms);
+  }
   const forms = [`${keys.slice(0, -1).join(", ")} and ${keys[keys.length - 1]}`, `${keys.join(", ")} work for me.`];
   if (idx.length === n) forms.push(n === 2 ? "Both!" : "All of them!", n === 2 ? "Both work for me." : "All of those work.");
-  else if (idx.every((x, i) => x === i)) forms.push(`The first ${COUNT[idx.length]}.`);
+  else if (idx.every((x, i) => x === i) && COUNT[idx.length]) forms.push(`The first ${COUNT[idx.length]}.`);
   else if (idx.every(i => ORD[i])) forms.push(`The ${idx.slice(0, -1).map(i => ORD[i]).join(", ")} and ${ORD[idx[idx.length - 1]!]}.`);
   return rng.pick(forms);
 }
