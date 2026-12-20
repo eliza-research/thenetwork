@@ -45,10 +45,12 @@ const photoOf = (value: unknown): CheckPhoto | undefined => {
   if (!isRecord(value)) return undefined;
   const { n, label, addedOn, shared } = value;
   if (!isCount(n) || n > slotsMax) return undefined;
-  if (label !== null && (typeof label !== "string" || label.length > labelMax)) return undefined;
+  if (label !== null && typeof label !== "string") return undefined;
+  const name = label === null ? null : label.trim();
+  if (name !== null && name.length > labelMax) return undefined;
   if (typeof addedOn !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(addedOn)) return undefined;
   if (typeof shared !== "boolean") return undefined;
-  return { n, label, addedOn, shared };
+  return { n, label: name === "" ? null : name, addedOn, shared };
 };
 
 /**
