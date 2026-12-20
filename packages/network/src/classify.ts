@@ -1559,17 +1559,27 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // film remarks never read as counterpart sentiment. Chemistry
 // praise rewrites to "really enjoyed", never "we clicked",
 // which the again reader reads as a repeat. A body with no
-// Swahili marker is left untouched. A named decline keeps its
+// Swahili marker is left untouched. The hedge covers the same
+// repeat phrases as the again rows, named forms and "kurudia
+// hili" included, so adding a name never turns uncertainty
+// into a yes. The generic repeat fallback never fires when a
+// following "na …" names someone the named rule excluded, so
+// "sitaki kukutana tena na kaka yangu" declines no counterpart
+// in either word order, and names are complete Unicode tokens
+// ("José", marks included, never truncated to "Jos"). The
+// staff subject ("mhudumu") is guarded across the whole person
+// adjective set, not just "mkali"/"mkarimu". A named decline keeps its
 // name when the caller asks about one counterpart, so
 // declining Ana ("sitaki kukutana na Ana tena", "sitaki
 // kukutana tena na Ana", "sitaki kumwona Ana tena") never
 // declines Marko; only the name matching the counterpart on
 // file can fire.
 const SW_FEEDBACK_MARKER = /\b(?:mkutano|mazungumzo|kemia|asante|kuchosha|wasiwasi|mkali|mkarimu|kuvutia|tena|sitaki|nataka|kukutana|kumwona|nilifurahia|sikufurahia|kahawa|chakula|filamu|muziki|mhudumu|kiti|kesho|nimechoka|uhakika|labda|sijui|kurudia|pamoja|hanifai|ajabu|maalum|jioni|tulicheka|kuzungumza|mcheshi|adabu|inatosha|singependa|ningependa|hatukuendana|nilijisikia|sikujisikia|kila kitu|aina yangu|tulikuwa|alikuwa|ulikuwa|yalikuwa|hakukuwa|kulikuwa|haukuwa|hakuwa|natumaini|tukutane|mara moja|hali ya hewa|nimefurahi|nilimpenda|tulifurahi)/;
-const SW_NAME = String.raw`(?<name>(?!(?:naye|yeye|tena|kesho|filamu|kahawa|chakula|muziki|lakini|mtu|kaka|dada)(?![a-z]))[a-z][a-z'-]*)`;
-const SW_NAMED_DECLINE_WITH = new RegExp(String.raw`\b(?:sitaki|singependa) kukutana na ${SW_NAME} tena\b`, "g");
-const SW_NAMED_DECLINE_WITH_LATE = new RegExp(String.raw`\b(?:sitaki|singependa) kukutana tena na ${SW_NAME}\b`, "g");
-const SW_NAMED_DECLINE_SEE = new RegExp(String.raw`\b(?:sitaki|singependa) kumwona ${SW_NAME} tena\b`, "g");
+const SW_NAME_TOKEN = String.raw`(?!(?:naye|yeye|tena|kesho|filamu|kahawa|chakula|muziki|lakini|mtu|kaka|dada)(?![\p{L}\p{M}]))[\p{L}][\p{L}\p{M}'-]*`;
+const SW_NAME = String.raw`(?<name>${SW_NAME_TOKEN})`;
+const SW_NAMED_DECLINE_WITH = new RegExp(String.raw`\b(?:sitaki|singependa) kukutana na ${SW_NAME} tena\b`, "gu");
+const SW_NAMED_DECLINE_WITH_LATE = new RegExp(String.raw`\b(?:sitaki|singependa) kukutana tena na ${SW_NAME}(?![\p{L}\p{M}'-])`, "gu");
+const SW_NAMED_DECLINE_SEE = new RegExp(String.raw`\b(?:sitaki|singependa) kumwona ${SW_NAME} tena\b`, "gu");
 const SW_OBJECT = String.raw`(?:kahawa|chakula|muziki|filamu)`;
 const SW_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "asante tena" reads as "thanks
@@ -1578,14 +1588,14 @@ const SW_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\basante(?: sana)?\b/g, "thanks"],
   // A hedge about repeating is not a yes, and consumes its
   // repeat cue within its own clause.
-  [/\bsina uhakika\b[^.!?;]*?\btena\b|\bsijui kama\b[^.!?;]*?\btena\b/g, "not sure about meeting"],
-  [/\blabda (?:nataka|ningependa) (?:kukutana(?: naye)?|kumwona) tena\b|\blabda tukutane tena\b/g, "not sure about meeting"],
+  [/\b(?:sina uhakika|sijui kama)\b[^.!?;]*?\b(?:tena|kurudia hili)\b/g, "not sure about meeting"],
+  [new RegExp(String.raw`\blabda (?:(?:nataka|ningependa) (?:kukutana na ${SW_NAME_TOKEN} tena|kukutana tena na ${SW_NAME_TOKEN}(?![\p{L}\p{M}'-])|kukutana(?: naye)? tena|kumwona (?:${SW_NAME_TOKEN} )?tena|kurudia hili|tufanye hili tena)|tukutane tena|natumaini tutakutana tena)(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
   // Unrelated subjects stay unread: food, weather, a film or a
   // venue with a feedback adjective is not counterpart
   // sentiment.
   [/\bchakula kilikuwa kitamu\b|\bfilamu ilikuwa ya (?:kuchosha|kuvutia|kufurahisha)\b|\bhali ya hewa ilikuwa (?:nzuri|mbaya)\b|\bmuziki ulikuwa mzuri\b|\bkahawa ilikuwa (?:nzuri|mbaya)(?: sana)?\b/g, "it was noted"],
   [/\bkiti kilikuwa kigumu\b/g, "it was noted"],
-  [/\bmhudumu alikuwa (?:mkali|mkarimu)(?: sana)?\b/g, "it was noted"],
+  [/\bmhudumu alikuwa (?:mkali|mkarimu|mcheshi|mzuri|mwenye kuvutia|wa kuchosha|wa ajabu)(?: sana)?\b|\bmhudumu hana adabu\b/g, "it was noted"],
   [/\b(?:nataka|sitaki) kuiona filamu tena\b/g, "it was noted"],
   // Liking the food, coffee, music or film is not praise of
   // the counterpart: the object guard runs before the generic
@@ -1605,10 +1615,10 @@ const SW_FEEDBACK_TABLE: [RegExp, string][] = [
   [SW_NAMED_DECLINE_WITH, "don't want to meet them again"],
   [SW_NAMED_DECLINE_WITH_LATE, "don't want to meet them again"],
   [SW_NAMED_DECLINE_SEE, "don't want to meet them again"],
-  [/\b(?:sitaki|singependa) kukutana(?: naye)? tena\b|\b(?:sitaki|singependa) kumwona tena\b/g, "don't want to meet them again"],
+  [/\b(?:sitaki|singependa) kukutana(?: naye)? tena\b(?!\s+na(?=\s|$|[.,!?;]))|\b(?:sitaki|singependa) kumwona tena\b(?!\s+na(?=\s|$|[.,!?;]))/g, "don't want to meet them again"],
   [/\bsitaki mkutano wa pili\b/g, "don't want to meet them again"],
   [/\bhakuna maana ya kukutana tena\b/g, "don't want to meet them again"],
-  [/\bsitaki kurudia hili\b|\bsitaki tufanye hili tena\b/g, "don't want to meet them again"],
+  [/\bsitaki kurudia hili\b(?!\s+na(?=\s|$|[.,!?;]))|\bsitaki tufanye hili tena\b(?!\s+na(?=\s|$|[.,!?;]))/g, "don't want to meet them again"],
   [/\bmara moja inatosha\b/g, "don't want to meet them again"],
   // Negative: no chemistry, no click, nothing in common, not
   // my type.
@@ -1648,17 +1658,17 @@ const SW_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\balikuwa (?:mkarimu|mcheshi|mzuri|mwenye kuvutia)(?: sana)?\b/g, "they are great"],
   // Meeting again: a repeat, another meeting, or doing it
   // again.
-  [new RegExp(String.raw`\b(?:nataka|ningependa) kukutana na ${SW_NAME} tena\b`, "g"), "want to meet again"],
-  [new RegExp(String.raw`\b(?:nataka|ningependa) kukutana tena na ${SW_NAME}\b`, "g"), "want to meet again"],
-  [new RegExp(String.raw`\b(?:nataka|ningependa) kumwona ${SW_NAME} tena\b`, "g"), "want to meet again"],
-  [/\b(?:nataka|ningependa) kukutana(?: naye)? tena\b|\b(?:nataka|ningependa) kumwona tena\b/g, "want to meet again"],
-  [/\btukutane tena\b/g, "want to meet again"],
-  [/\bnatumaini tutakutana tena\b/g, "want to meet again"],
-  [/\bnataka kurudia hili\b|\bnataka tufanye hili tena\b/g, "want to meet again"],
+  [new RegExp(String.raw`\b(?:nataka|ningependa) kukutana na ${SW_NAME} tena\b`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`\b(?:nataka|ningependa) kukutana tena na ${SW_NAME}(?![\p{L}\p{M}'-])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`\b(?:nataka|ningependa) kumwona ${SW_NAME} tena\b`, "gu"), "want to meet again"],
+  [/\b(?:nataka|ningependa) kukutana(?: naye)? tena\b(?!\s+na(?=\s|$|[.,!?;]))|\b(?:nataka|ningependa) kumwona tena\b(?!\s+na(?=\s|$|[.,!?;]))/g, "want to meet again"],
+  [/\btukutane tena\b(?!\s+na(?=\s|$|[.,!?;]))/g, "want to meet again"],
+  [/\bnatumaini tutakutana tena\b(?!\s+na(?=\s|$|[.,!?;]))/g, "want to meet again"],
+  [/\bnataka kurudia hili\b(?!\s+na(?=\s|$|[.,!?;]))|\bnataka tufanye hili tena\b(?!\s+na(?=\s|$|[.,!?;]))/g, "want to meet again"],
 ];
 function swahiliFeedbackText(t: string, keepNamedDecline = false): string {
   if (!SW_FEEDBACK_MARKER.test(t)) return t;
-  let out = t.replace(/\s+/g, " ");
+  let out = t.normalize("NFC").replace(/\s+/g, " ");
   if (keepNamedDecline) {
     const keep = (_m: string, name: string) =>
       `don't want to meet ${name} again`;
@@ -1740,7 +1750,7 @@ function againDecline(t: string): boolean {
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
   let t = swahiliFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
-    const key = name.trim().toLowerCase();
+    const key = name.trim().toLowerCase().normalize("NFC");
     if (key.length < 2) continue;
     const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     t = t

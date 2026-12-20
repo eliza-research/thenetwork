@@ -114,6 +114,69 @@ describe("Swahili counterpart feedback", () => {
     expect(againDeclineForCounterpart("sitaki kumwona Neema tena", ["Neema"])).toBe(true);
   });
 
+  test("a hedge covers named and kurudia repeat phrases", () => {
+    const hedged = [
+      "labda nataka kukutana na Ana tena",
+      "labda nataka kukutana tena na Ana",
+      "labda nataka kumwona Ana tena",
+      "labda ningependa kukutana na Ana tena",
+      "labda ningependa kumwona Ana tena",
+      "labda nataka kurudia hili",
+      "labda nataka tufanye hili tena",
+      "labda natumaini tutakutana tena",
+      "sina uhakika kama nataka kukutana na Ana tena",
+      "sina uhakika kama nataka kurudia hili",
+      "sijui kama nataka kukutana na Ana tena",
+      "sijui kama nataka kurudia hili",
+      "labda nataka kukutana na José tena",
+    ];
+    for (const sample of hedged) {
+      expect(feedbackOf(sample).again, sample).toBe(false);
+    }
+    // Removing the hedge flips the same phrases back to a yes.
+    expect(feedbackOf("nataka kukutana na Ana tena").again).toBe(true);
+    expect(feedbackOf("nataka kurudia hili").again).toBe(true);
+  });
+
+  test("a relative declines no counterpart in either word order", () => {
+    for (const relative of ["kaka yangu", "dada yangu", "kaka", "dada"]) {
+      expect(againDeclineForCounterpart(`sitaki kukutana na ${relative} tena`, ["Ana"]), relative).toBe(false);
+      expect(againDeclineForCounterpart(`sitaki kukutana tena na ${relative}`, ["Ana"]), relative).toBe(false);
+      expect(againDeclineForCounterpart(`singependa kukutana tena na ${relative}`, ["Ana"]), relative).toBe(false);
+      expect(feedbackOf(`nataka kukutana na ${relative} tena`).again, relative).toBe(false);
+      expect(feedbackOf(`nataka kukutana tena na ${relative}`).again, relative).toBe(false);
+      expect(feedbackOf(`ningependa kukutana tena na ${relative}`).again, relative).toBe(false);
+    }
+    expect(againDeclineForCounterpart("sitaki kukutana tena na Ana", ["Ana"])).toBe(true);
+    expect(feedbackOf("nataka kukutana tena na Ana").again).toBe(true);
+  });
+
+  test("an accented name is consumed whole and matched as a full token", () => {
+    expect(againDeclineForCounterpart("sitaki kukutana tena na José", ["José"])).toBe(true);
+    expect(againDeclineForCounterpart("sitaki kukutana tena na José", ["Jos"])).toBe(false);
+    expect(againDeclineForCounterpart("sitaki kukutana na José tena", ["José"])).toBe(true);
+    expect(againDeclineForCounterpart("sitaki kukutana na José tena", ["Jos"])).toBe(false);
+    expect(againDeclineForCounterpart("sitaki kumwona José tena", ["José"])).toBe(true);
+    expect(againDeclineForCounterpart("sitaki kumwona José tena", ["Jos"])).toBe(false);
+    expect(againDeclineForCounterpart("sitaki kukutana tena na Joséphine", ["José"])).toBe(false);
+    expect(againDeclineForCounterpart("sitaki kukutana tena na Joséphine", ["Joséphine"])).toBe(true);
+    expect(againDeclineForCounterpart("sitaki kukutana tena na Jose\u0301", ["José"])).toBe(true);
+    expect(againDeclineForCounterpart("sitaki kukutana tena na Élodie", ["Élodie"])).toBe(true);
+    expect(againDeclineForCounterpart("sitaki kukutana tena na Élodie", ["Elo"])).toBe(false);
+    expect(feedbackOf("nataka kukutana na José tena").again).toBe(true);
+    expect(feedbackOf("nataka kukutana tena na José").again).toBe(true);
+  });
+
+  test("staff feedback stays unread across the person adjectives", () => {
+    for (const adjective of ["mkali", "mkarimu", "mcheshi", "mzuri", "mwenye kuvutia", "wa kuchosha", "wa ajabu"]) {
+      expect(feedbackOf(`mhudumu alikuwa ${adjective}`).sentiment, adjective).toBe("neutral");
+      expect(feedbackOf(`mhudumu alikuwa ${adjective} sana`).sentiment, adjective).toBe("neutral");
+    }
+    expect(feedbackOf("mhudumu hana adabu").sentiment).toBe("neutral");
+    expect(feedbackOf("alikuwa mcheshi").sentiment).toBe("positive");
+    expect(feedbackOf("alikuwa wa kuchosha").sentiment).toBe("negative");
+  });
+
   test("benign controls stay unread", () => {
     const benign: [string, "positive" | "neutral" | "negative", boolean][] = [
       ["asante tena", "neutral", false],
