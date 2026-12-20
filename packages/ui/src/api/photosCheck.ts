@@ -156,7 +156,8 @@ export async function loadCheckPhoto(token: string, n: number): Promise<Blob | u
       body: JSON.stringify({ token, n }),
     });
     if (response.status !== 200 || !(response.headers.get("content-type") ?? "").startsWith("image/")) return undefined;
-    return await response.blob();
+    const blob = await response.blob();
+    return blob.size === 0 ? undefined : blob;
   } catch {
     return undefined;
   }
