@@ -16,6 +16,9 @@ describe("Norwegian counterpart feedback", () => {
       "jeg nøt møtet", "kvelden var fin",
       "hun er sympatisk", "de er søte",
       "møtene var fantastiske", "samtalene var interessante",
+      "hun var søt", "han var veldig morsom", "han var hyggelig",
+      "de var søte", "jeg likte henne godt", "jeg likte ham godt",
+      "vi hadde kjemi", "det gikk bra",
     ];
     for (const sample of positive) {
       expect(feedbackOf(sample).sentiment, sample).toBe("positive");
@@ -41,6 +44,8 @@ describe("Norwegian counterpart feedback", () => {
       "vi passet ikke sammen", "vi klikket aldri",
       "vi klikket overhodet ikke", "vi klikket absolutt ikke",
       "vi passet aldri sammen", "vi hadde aldri god kjemi",
+      "det var veldig kleint", "det var kjedelig",
+      "vi klikket slett ikke", "vi klikket egentlig ikke",
     ];
     for (const sample of negative) {
       expect(feedbackOf(sample).sentiment, sample).toBe("negative");
@@ -132,6 +137,8 @@ describe("Norwegian counterpart feedback", () => {
       ["filmen var interessant", "neutral", false],
       ["stolen var ubehagelig", "neutral", false],
       ["it was great, takk", "positive", false],
+      ["not Søren", "neutral", false],
+      ["maten var kjedelig", "neutral", false],
     ];
     for (const [sample, sentiment, again] of benign) {
       expect(feedbackOf(sample).sentiment, sample).toBe(sentiment);
@@ -144,6 +151,7 @@ describe("Norwegian counterpart feedback", () => {
       "vi klikket aldri", "vi klikket overhodet ikke",
       "vi klikket ikke", "vi klikket absolutt ikke",
       "vi klikket aldri sammen", "vi passet overhodet ikke sammen",
+      "vi klikket slett ikke", "vi klikket egentlig ikke",
     ];
     for (const sample of neverClicked) {
       expect(feedbackOf(sample).sentiment, sample).toBe("negative");
@@ -155,6 +163,7 @@ describe("Norwegian counterpart feedback", () => {
     const praise = [
       "vi hadde god kjemi", "det var god kjemi",
       "vi klikket godt", "vi klikket", "vi passet godt sammen",
+      "vi hadde kjemi",
     ];
     for (const sample of praise) {
       expect(feedbackOf(sample).sentiment, sample).toBe("positive");

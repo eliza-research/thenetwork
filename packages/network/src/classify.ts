@@ -1563,12 +1563,19 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // "filmen var kjedelig", "jeg vil veldig gjerne se filmen igjen",
 // "jeg vil gjerne se serien igjen") never read as counterpart
 // sentiment, and a non-person object never fills the name slot of a
-// meet-again cue. A body with no Norwegian marker is left untouched,
+// meet-again cue. Plain forms read like their intensified or
+// present-tense twins ("jeg likte henne godt", "vi hadde kjemi",
+// "det gikk bra", "hun var sot", "det var kjedelig", "det var
+// veldig kleint"), and a softened never-click ("vi klikket slett
+// ikke", "vi klikket egentlig ikke") is matched before praise. The
+// folded "not" of "jeg not" is a marker only after "jeg", so an
+// English "not Soren" (with the slashed o) is left unfolded. A body
+// with no Norwegian marker is left untouched,
 // so folding never rewrites a Latin name in other-language text. A
 // named decline keeps its name when the caller asks about one
 // counterpart, so declining
 // Maria never declines Jonas.
-const NO_FEEDBACK_MARKER = /(?:motes|motet|motene|mote|igjen|takk|kjemi|felles|kjedelig|kleint|ubehagelig|uhoflig|fantastisk|hyggelig|sot|morsom|interessant|sympatisk|lo mye|klikket|likte|not|gikk|kvelden|samtal|maten|filmen|vaeret|kelneren|middagen|stolen|trott|kaffe|morgen|merkelig|rar|forferdelig|stemning|spesielt|galt|opplevelse|passet|lyst|grunn|onsker|haper|tenke|gjore|klokken|kommer|veldig|ingenting|ingen|sikker|vet ikke|nok|lett a snakke|enkel a snakke|min type|noe for meg|kald|greit|kjedet|pinlig|snill|aldri|overhodet|serien)/;
+const NO_FEEDBACK_MARKER = /(?:motes|motet|motene|mote|igjen|takk|kjemi|felles|kjedelig|kleint|ubehagelig|uhoflig|fantastisk|hyggelig|sot|morsom|interessant|sympatisk|lo mye|klikket|likte|jeg not|gikk|kvelden|samtal|maten|filmen|vaeret|kelneren|middagen|stolen|trott|kaffe|morgen|merkelig|rar|forferdelig|stemning|spesielt|galt|opplevelse|passet|lyst|grunn|onsker|haper|tenke|gjore|klokken|kommer|veldig|ingenting|ingen|sikker|vet ikke|nok|lett a snakke|enkel a snakke|min type|noe for meg|kald|greit|kjedet|pinlig|snill|aldri|overhodet|serien)/;
 const NO_NONPERSON = "filmen|serien|maten|middagen|vaeret|stolen|boken|boka|sangen|konserten|forestillingen|utstillingen|kampen|episoden|sesongen|programmet|showet|byen|stedet|huset|kafeen|restauranten|baren|kelneren";
 const NO_NAME = String.raw`(?<name>(?!(?:ham|henne|hende|dem|igjen|${NO_NONPERSON})(?![a-z]))[a-z][a-z'-]*[a-z])`;
 const NO_NAMED_DECLINE_MEET = new RegExp(String.raw`\b(?:jeg vil ikke|jeg onsker ikke a) (?:mote|se) ${NO_NAME} igjen\b`, "g");
@@ -1604,7 +1611,7 @@ const NO_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\ben gang er nok\b/g, "don't want to meet them again"],
   // Negative: no chemistry, no click, nothing in common, not my type.
   [/\bdet var ingen kjemi\b|\bingen kjemi\b|\babsolutt ingen kjemi\b|\b(?:vi hadde|det var) (?:aldri|overhodet ikke|ikke) (?:noen |god )?kjemi\b/g, "no chemistry"],
-  [/\bvi klikket (?:overhodet ikke|absolutt ikke|virkelig ikke|ikke|aldri)(?: sammen)?\b|\bvi passet (?:overhodet ikke|absolutt ikke|ikke|aldri) sammen\b/g, "didn't click"],
+  [/\bvi klikket (?:overhodet ikke|absolutt ikke|virkelig ikke|slett ikke|egentlig ikke|ikke|aldri)(?: sammen)?\b|\bvi passet (?:overhodet ikke|absolutt ikke|ikke|aldri) sammen\b/g, "didn't click"],
   [/\bingenting til felles\b|\bvi har ingenting til felles\b/g, "nothing in common"],
   [/\bikke mye til felles\b/g, "not much in common"],
   [/\bikke min type\b/g, "not my type"],
@@ -1615,27 +1622,27 @@ const NO_FEEDBACK_TABLE: [RegExp, string][] = [
   // Negative: awkward, uncomfortable, rude, boring, weird, meh. Bare
   // adjectives stay anchored to the meeting or the person, so a self
   // state ("jeg er trøtt") or a chair never reads.
-  [/\bdet var kleint\b|\bdet foltes kleint\b|\bmotet var kleint\b|\bdet var pinlig\b/g, "it was awkward"],
+  [/\bdet var (?:veldig )?kleint\b|\bdet foltes (?:veldig )?kleint\b|\bmotet var kleint\b|\bdet var pinlig\b/g, "it was awkward"],
   [/\bdet var ubehagelig\b|\bdet foltes ubehagelig\b/g, "uncomfortable"],
   [/\b(?:han|hun) var (?:veldig )?uhoflig\b|\b(?:han|hun) oppforte seg uhoflig\b|\b(?:han|hun) var kald\b/g, "rude"],
   [/\bmotet var forferdelig\b|\bdet var forferdelig\b/g, "it was terrible"],
-  [/\b(?:motet|samtalen) var kjedelig\b|\b(?:han|hun) var (?:veldig )?kjedelig\b|\bjeg kjedet meg\b/g, "it was boring"],
+  [/\b(?:motet|samtalen|det) var (?:veldig )?kjedelig\b|\b(?:han|hun) var (?:veldig )?kjedelig\b|\bjeg kjedet meg\b/g, "it was boring"],
   [/\b(?:han|hun) var (?:veldig )?(?:rar|merkelig)\b/g, "creepy"],
   [/\bmerkelig stemning\b|\bstemningen var merkelig\b/g, "weird vibes"],
   [/\bdet var greit\b|\bikke noe spesielt\b/g, "was mid"],
   // Positive: chemistry, a click, easy talk, fun, praise of the person.
-  [/\bvi hadde god kjemi\b|\bdet var god kjemi\b/g, "really enjoyed"],
+  [/\bvi hadde (?:god )?kjemi\b|\bdet var (?:god )?kjemi\b/g, "really enjoyed"],
   [/\bvi klikket(?: godt)?\b|\bvi passet godt sammen\b/g, "really enjoyed"],
   [/\b(?:lett|enkel) a snakke med\b/g, "easy to talk"],
   [/\bvi lo mye\b|\bjeg hadde det (?:veldig )?(?:morsomt|goy)\b|\bvi hadde det morsomt\b/g, "had fun"],
   [/\bvi hadde det hyggelig\b/g, "had a good time"],
   [/\bmye til felles\b|\bvi har mye til felles\b/g, "really enjoyed"],
-  [/\bjeg likte (?:ham|henne) veldig godt\b|\bjeg likte veldig godt (?:ham|henne)\b|\bjeg not motet\b/g, "really enjoyed"],
+  [/\bjeg likte (?:ham|henne) (?:veldig )?godt\b|\bjeg likte (?:veldig )?godt (?:ham|henne)\b|\bjeg not motet\b/g, "really enjoyed"],
   [/\bhyggelig a mote (?:ham|henne|deg)\b/g, "really enjoyed"],
-  [/\bdet gikk veldig bra\b/g, "went well"],
+  [/\bdet gikk (?:veldig )?bra\b/g, "went well"],
   [/\b(?:motet|kvelden) var (?:veldig )?(?:fantastisk|fin|hyggelig|bra)\b|\bsamtalen var (?:veldig )?(?:interessant|bra|hyggelig)\b|\bmotene var fantastiske\b|\bsamtalene var interessante\b/g, "it was great"],
   [/\bdet var (?:veldig )?(?:hyggelig|fantastisk|fint)\b|\bveldig sot\b/g, "it was great"],
-  [/\b(?:han|hun) er (?:veldig )?(?:sot|morsom|interessant|sympatisk|hyggelig|snill)\b|\bde er (?:veldig )?(?:sote|morsomme|interessante|sympatiske|hyggelige|snille)\b/g, "they are great"],
+  [/\b(?:han|hun) (?:er|var) (?:veldig )?(?:sot|morsom|interessant|sympatisk|hyggelig|snill)\b|\bde (?:er|var) (?:veldig )?(?:sote|morsomme|interessante|sympatiske|hyggelige|snille)\b/g, "they are great"],
   // Meeting again: a repeat, another meeting, or doing it again.
   [/\bjeg vil (?:veldig )?gjerne motes igjen\b/g, "want to meet again"],
   [new RegExp(String.raw`\bjeg vil (?:veldig )?gjerne (?:mote|se) (?:ham|henne|hende|dem|(?!(?:${NO_NONPERSON})(?![a-z]))[a-z][a-z'-]*) igjen\b`, "g"), "want to meet again"],
