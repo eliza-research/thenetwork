@@ -50,7 +50,10 @@ const planCodeOf = (code: string): HelpPlanCode => (shortCode.test(code) ? "Plan
  * @model spec/homeHelpPage.md
  */
 export function parseHomeHelpLink(fragment: string, kept = false): HomeHelpLinkRead {
-  const text = (fragment.startsWith("#") ? fragment.slice(1) : fragment).trim();
+  // location.hash percent-encodes spaces, so padded fragments arrive as %20/%09/%0A/%0D.
+  const text = (fragment.startsWith("#") ? fragment.slice(1) : fragment)
+    .replace(/^(?:\s|%20|%09|%0a|%0d)+/i, "")
+    .replace(/(?:\s|%20|%09|%0a|%0d)+$/i, "");
   if (text === "") return { source: "LinkMissing", wellFormed: false, text: "" };
   const source: HelpLinkSource = kept ? "LinkFromKept" : "LinkFromAddress";
   const split = text.lastIndexOf("-");
