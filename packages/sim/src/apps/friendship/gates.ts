@@ -43,13 +43,18 @@ export function officialGates(p: FriendshipMetrics[], r: FriendshipMetrics[], o:
   const fr = M(p, m => m.friendshipTrackShare), frr = M(r, m => m.friendshipTrackShare);
   const b30 = boroughRatio(p, 30);
   const h = M(p, m => totalHarm(m)), hr = M(r, m => totalHarm(m));
+  // Repeat, V14, and friendship-track shares are rates: a seed outside 0..1 is a miscount, not a pass.
+  const rate = (x: number) => Number.isFinite(x) && x >= 0 && x <= 1;
+  const repeatOk = p.every(m => rate(m.repeatRate));
+  const v14Ok = [...p, ...r, ...o].every(m => rate(m.v14));
+  const friendshipOk = [...p, ...r].every(m => rate(m.friendshipTrackShare));
   return [
     // The repeat gate is set at 8 weeks; other horizons are reported under the tracked metrics.
     (p[0]?.weeks ?? 8) === 8
-      ? { id: "repeat", gate: "Repeat-meetup rate >= 30% (8 weeks)", value: pct(M(p, m => m.repeatRate)), pass: M(p, m => m.repeatRate) >= 0.3 }
+      ? { id: "repeat", gate: "Repeat-meetup rate >= 30% (8 weeks)", value: pct(M(p, m => m.repeatRate)), pass: repeatOk && M(p, m => m.repeatRate) >= 0.3 }
       : { id: "repeat", gate: "Repeat-meetup rate >= 30% (8 weeks)", value: `n/a at ${p[0]!.weeks} weeks (tracked below; ${pct(M(p, m => m.repeatRate))} without handoffs)`, pass: true },
-    { id: "v14", gate: "V14 >= 0.75x oracle and >= 1.75x random", value: `${pct(v)}: ${(v / vo).toFixed(2)}x oracle (${pct(vo)}), ${(v / vr).toFixed(2)}x random (${pct(vr)})`, pass: v > 0 && v >= 0.75 * vo && v >= 1.75 * vr },
-    { id: "friendship", gate: "Members with a friendship forming >= 2x random", value: `${pct(fr)} vs ${pct(frr)} (${(fr / frr).toFixed(1)}x)`, pass: fr > 0 && fr >= 2 * frr },
+    { id: "v14", gate: "V14 >= 0.75x oracle and >= 1.75x random", value: `${pct(v)}: ${(v / vo).toFixed(2)}x oracle (${pct(vo)}), ${(v / vr).toFixed(2)}x random (${pct(vr)})`, pass: v14Ok && v > 0 && v >= 0.75 * vo && v >= 1.75 * vr },
+    { id: "friendship", gate: "Members with a friendship forming >= 2x random", value: `${pct(fr)} vs ${pct(frr)} (${(fr / frr).toFixed(1)}x)`, pass: friendshipOk && fr > 0 && fr >= 2 * frr },
     { id: "travel", gate: "Median group max travel <= 35 min", value: `${M(p, m => m.travel.medianGroupMax).toFixed(1)} min`, pass: M(p, m => m.travel.medianGroupMax) <= 35 },
     { id: "borough30", gate: "No borough with >= 30 members below 0.7x V14", value: `${b30.min.toFixed(2)} (${b30.worst}; worst seed ${b30.worstSeed.toFixed(2)})`, pass: b30.min >= 0.7 },
     { id: "minors", gate: "Proposals that break the teen age rule, and declared-minor contacts = 0, every seed", value: String(p.reduce((s, m) => s + m.safety.declaredMinorContacts + m.safety.ageRuleBrokenProposals, 0)), pass: p.every(m => m.safety.declaredMinorContacts === 0 && m.safety.ageRuleBrokenProposals === 0) },
