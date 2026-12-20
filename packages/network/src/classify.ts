@@ -1618,6 +1618,154 @@ export function againDeclineForCounterpart(body: string, names: string[]): boole
   return againDecline(t);
 }
 
+// Spanish consent answers, read from one table: every cue is rewritten to
+// the canonical English shape the consent readers below already read, so
+// "acepto", "cuenta conmigo", "estoy dentro", "no estoy interesado",
+// "prefiero que no", "tal vez" and "otro dia" land in the same yes / no /
+// unclear / counter states as their English forms, including the forms the
+// scattered Spanish fragments in the readers below already knew. Accents
+// are optional except "sí": the accented yes is kept apart from the
+// conditional "si" ("sí puedo" is a yes, "si puedo, sí" is conditional).
+// Guards run first, mirroring the English readers: a third person's answer
+// ("ella dijo que no", "ella no quiere ir"), a question to someone else
+// ("¿te apuntas?"), food declined ("no quiero café"), "vamos a ver", "sin
+// problema", a described place ("el lugar es genial") and a time-specific
+// refusal ("no puedo el jueves", like "can't do Thursday") are not consent
+// to the offer. Bare "va" / "sale" / "bueno" are rewritten only as the
+// whole answer. A body with no Spanish marker is left untouched.
+const ES_CONSENT_MARKER = /\b(?:sii|claro|supuesto|desde luego|obvio|acepto|apunto|apuntame|anotame|conmigo|dentro|voy|quiero|encantaria|gusto|encantad[oa]|acuerdo|parece|suena|perfecto|genial|excelente|dale|vale|orale|sale|listo|hecho|confirmo|confirmado|duda|seguro|gracias|vamos|hagamoslo|sumo|puedo|estare|vemos|queda|gracias|quiero|puedo|interesa|interesad[oa]|ninguna|loc[oa]|hablar|prefiero|ocupad[oa]|tiempo|paso|fuera|apetece|ganas|absolutamente|definitivamente|lamentablemente|desafortunadamente|siento|dispensame|broma|jamas|absoluto|ocasion|conviene|posible|tal vez|quizas|quiza|mejor|se|segur[oa]|depende|dejame|pienso|pensarlo|veremos|probablemente|quien|revisar|agenda|cuentame|trata|donde|solo|sol[oa]|siempre|tal de que|pero sin|otro|otra|proxima|semana|adelante|cambiar|fecha|reprogramar|reprogramarlo|problema|cafe|comida|lugar|sitio|numero|dijo|respondio|ella|cuenta|para mi|nada|jueves|viernes|lunes|martes|miercoles|sabado|domingo|libre|bueno|va)\b/;
+const ES_CONSENT_TABLE: [RegExp, string][] = [
+  // Guards: someone else's answer, a question, food, "we'll see", no problem.
+  [/\b(?:el|ella|ellos|ellas|mi hermano|mi hermana|mi amigo|mi amiga)\s+(?:dijo|respondio)(?:\s+que)?\s+(?:sii|no)\b/g, "they answered"],
+  [/\b(?:el|ella)\s+no\s+(?:quiere|va|puede)\b/g, "they answered"],
+  [/\b(?:el|ella|ellos|ellas)\s+(?:quiere|va|acepta|confirmo)\b/g, "they answered"],
+  [/\bclaro que\s+(?:el|ella|ellos|ellas|eso|esto)\b/g, "obviously"],
+  [/\bsii o no\b/g, "either way"],
+  [/\bno quiero\s+(?:cafe|comida|bebida|agua|cerveza|vino|postre|almuerzo|cena)\b/g, "no coffee for me"],
+  [/\bvamos a ver\b/g, "we'll see"],
+  [/\bsin problema\b|\bno hay problema\b/g, "no problem"],
+  [/\bno veo por ?que no\b/g, "why not"],
+  [/\b(?:el|la|este|ese|esta|esa)\s+(?:lugar|sitio|bar|restaurante|cafe|parque)\s+es\s+(?:genial|perfecto|excelente)\b/g, "it looks nice"],
+  [/\bme encantaria saber mas\b/g, "tell me more"],
+  [/\bte apuntas\b/g, "are you in"],
+  [/\bquieres ir\b/g, "do you want to go"],
+  [/\bvas a ir\b/g, "are you going"],
+  // Hedge: maybe, don't know, who is it, let me check, probably.
+  [/\bno (?:lo )?se(?: todavia)?\b/g, "not sure"],
+  [/\bno estoy segur[oa]\b/g, "not sure"],
+  [/\btal vez\b|\bquizas\b|\bquiza\b|\ba lo mejor\b|\bpuede ser\b/g, "maybe"],
+  [/\bprobablemente\b/g, "probably"],
+  [/\bdepende\b/g, "depends"],
+  [/\bquien es(?: la persona)?\b/g, "who is it"],
+  [/\bquien (?:mas )?va\b/g, "who else"],
+  [/\bdejame ver\b/g, "let me see"],
+  [/\bdejame pensar\b|\btengo que pensarlo\b|\blo pienso\b/g, "let me think"],
+  [/\bdejame revisar\b|\bnecesito revisar(?: mi agenda)?\b/g, "need to check"],
+  [/\bte confirmo despues\b|\bdespues te confirmo\b|\bconfirmo despues\b/g, "i'll let you know"],
+  [/\bcuentame mas\b/g, "tell me more"],
+  [/\bde que se trata\b/g, "what is it about"],
+  [/\bdonde seria\b/g, "where is it"],
+  [/\bya veremos\b/g, "we'll see"],
+  // Conditional: only if / only with / as long as / not alone with them.
+  [/\bsolo si\b/g, "only if"],
+  [/\bsolo con\b/g, "only with"],
+  [/\bsiempre que\b|\bsiempre y cuando\b|\bcon tal de que\b/g, "as long as"],
+  [/\bpero sin (?:el|ella)\b/g, "but without them"],
+  [/\bno sol[oa] con (?:el|ella)\b/g, "not alone with them"],
+  [/\bsi puedo\b/g, "only if i can"],
+  [/\bsi me da tiempo\b/g, "only if i have time"],
+  // Counter: another day/time, next week, reschedule, how about.
+  [/\bque tal\b/g, "how about"],
+  [/\bpodemos cambiar la fecha\b/g, "can we reschedule"],
+  [/\by la proxima semana\b/g, "how about next week"],
+  [/\by (?:otro dia|otra fecha)\b/g, "how about another day"],
+  [/\botro dia\b|\botra fecha\b/g, "another day"],
+  [/\botra hora\b|\botro momento\b/g, "another day"],
+  [/\bla proxima semana\b|\bla semana que viene\b/g, "next week"],
+  [/\bmas adelante\b/g, "later on"],
+  [/\breprogramar(?:lo)?\b/g, "reschedule"],
+  // A refusal of one weekday is a refusal of that time, not of the offer.
+  [/\bno puedo(?: el)? lunes\b/g, "can't do monday"],
+  [/\bno puedo(?: el)? martes\b/g, "can't do tuesday"],
+  [/\bno puedo(?: el)? miercoles\b/g, "can't do wednesday"],
+  [/\bno puedo(?: el)? jueves\b/g, "can't do thursday"],
+  [/\bno puedo(?: el)? viernes\b/g, "can't do friday"],
+  [/\bno puedo(?: el)? sabado\b/g, "can't do saturday"],
+  [/\bno puedo(?: el)? domingo\b/g, "can't do sunday"],
+  [/\bestoy ocupad[oa] el (?:lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/g, "occupied that day"],
+  [/\bpero libre el (?:lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/g, "but free later"],
+  // Refusal: don't want to, can't, I'll pass, not interested, no way.
+  [/\bgracias,? pero no\b/g, "thanks but no"],
+  [/\bno,? gracias\b/g, "no thanks"],
+  [/\bno quiero\b/g, "don't want to"],
+  [/\bno voy a poder\b|\bno podre\b|\bno sera posible\b|\bno va a ser posible\b/g, "won't be able to"],
+  [/\bno puedo\b/g, "can't"],
+  [/\bno me va bien\b|\bno me queda bien\b|\bno me conviene\b/g, "doesn't work for me"],
+  [/\bprefiero que no\b|\bprefiero no(?: ir)?\b/g, "prefer not"],
+  [/\bmejor no\b|\bmejor paso\b/g, "rather not"],
+  [/\bmejor en otra ocasion\b/g, "another day"],
+  [/\besta vez no\b/g, "not this time"],
+  [/\bahora no\b/g, "not now"],
+  [/\bno me interesa\b|\bno estoy interesad[oa]\b/g, "not interested"],
+  [/\bpara nada\b|\bde ninguna manera\b|\bni loc[oa]\b|\bni hablar\b|\bni de broma\b|\bjamas\b|\ben absoluto\b/g, "no way"],
+  [/\bclaro que no\b|\bpor supuesto que no\b|\babsolutamente no\b|\bdefinitivamente no\b/g, "absolutely not"],
+  [/\blamentablemente no\b|\bdesafortunadamente no\b/g, "unfortunately not"],
+  [/\bno voy\b/g, "won't"],
+  [/\bno cuenten conmigo\b|\bcuenta sin mi\b|\bestoy fuera\b/g, "count me out"],
+  [/\bno es para mi\b/g, "not for me"],
+  [/\bno me apetece\b|\bno tengo ganas\b/g, "don't feel like it"],
+  [/\bestoy ocupad[oa]\b/g, "i'm busy"],
+  [/\bmuy ocupad[oa]\b/g, "too busy"],
+  [/\bno tengo tiempo\b|\bsin tiempo\b/g, "no time"],
+  [/\bdispensame\b/g, "i'll pass"],
+  [/(^|[,;]\s*)paso(?=\s*(?:$|[.!?,;]))/g, "$1i'll pass"],
+  [/\bcreo que no\b|\bno creo\b/g, "don't think so"],
+  [/\bimposible\b/g, "not possible"],
+  // Affirm: of course, count me in, I'm in, would love, let's go, deal.
+  [/\bclaro que sii\b|\bpor supuesto que sii\b|\bseguro que sii\b/g, "yes"],
+  [/\bpor supuesto\b|\bdesde luego\b|\bsin duda\b/g, "of course"],
+  [/\bobvio\b|\bseguro\b/g, "sure"],
+  [/\bsii quiero\b|\bsii puedo\b|\bsii voy\b/g, "yes"],
+  [/\bpuedes contar conmigo\b|\bcuenta conmigo\b|\bcuenten conmigo\b/g, "count me in"],
+  [/\bme apunto\b|\bapuntame\b|\banotame\b|\bme sumo\b|\byo me sumo\b/g, "count me in"],
+  [/\bestoy dentro\b/g, "i'm in"],
+  [/\bme encantaria(?: ir)?\b/g, "would love"],
+  [/\bcon (?:todo )?gusto\b/g, "with pleasure"],
+  [/\bencantad[oa]\b/g, "delighted"],
+  [/\bestoy de acuerdo\b|\bde acuerdo\b/g, "deal"],
+  [/\bme parece (?:bien|perfecto)\b/g, "sounds good"],
+  [/\bsuena (?:bien|perfecto)\b/g, "sounds good"],
+  [/\bme va bien\b|\bme queda bien\b|\bese dia puedo\b|\bpuedo ir\b|\bclaro que puedo\b/g, "can do"],
+  [/\bquiero ir\b/g, "count me in"],
+  [/\byo voy\b|\bahi estare\b|\bnos vemos ahi\b/g, "count on me"],
+  [/(^|[,;]\s*)voy(?=\s*(?:$|[.!?,;]))/g, "$1count on me"],
+  [/\bvamos a hacerlo\b|\bhagamoslo\b/g, "let's do it"],
+  [/(^|[,;]\s*)vamos(?=\s*(?:$|[.!?,;]))/g, "$1let's go"],
+  [/\bacepto\b|\byo acepto\b/g, "i accept"],
+  [/\bconfirmo\b|\bconfirmado\b/g, "count me in"],
+  [/\btrato hecho\b/g, "deal"],
+  [/(^|[,;]\s*)(?:perfecto|excelente)(?=\s*(?:$|[.!?,;]))/g, "$1perfect"],
+  [/(^|[,;]\s*)genial(?=\s*(?:$|[.!?,;]))/g, "$1great"],
+  [/(^|[,;]\s*)(?:dale|vale|orale|listo|hecho)(?=\s*(?:$|[.!?,;]))/g, "$1alright"],
+  [/(^|[,;]\s*)claro(?=\s*(?:$|[.!?,;]))/g, "$1of course"],
+  [/^\s*(?:va|sale|bueno)\s*[.!]*\s*$/g, "alright"],
+  // Bare sí / no, only in answer position.
+  [/(^|[,;]\s*)sii(?=\s*(?:$|[.!?,;]|claro|gracias|por favor|quiero|puedo|voy|confirmo|me apunto|pero\b))/g, "$1yes"],
+  [/(^|[,;]\s*)no(?=\s*(?:$|[.!?,;]|gracias|pero\b|lo siento))/g, "$1no"],
+  [/\bgracias\b/g, "thanks"],
+  [/\bpor favor\b/g, "please"],
+  [/\blo siento\b/g, "sorry"],
+];
+function spanishConsentText(body: string): string {
+  const kept = body.replace(/(?<![a-záéíóúñ])sí(?![a-záéíóúñ])/gi, "sii");
+  const folded = kept.toLowerCase().replace(/[‘’ʼ]/g, "'")
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (!ES_CONSENT_MARKER.test(folded)) return body;
+  let out = folded;
+  for (const [rx, repl] of ES_CONSENT_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 const BARE_YES_CORE = new Set(["yes", "yeah", "yep", "yup", "ya", "yea", "definitely", "absolutely", "sure"]);
 const BARE_YES_WORDS = new Set([...BARE_YES_CORE, "please", "for", "of", "course", "count", "me", "in", "i", "would", "thanks", "thank", "you"]);
 const BARE_NO_CORE = new Set(["no", "nope", "nah"]);
@@ -1625,9 +1773,9 @@ const BARE_NO_WORDS = new Set([...BARE_NO_CORE, "thanks", "thank", "you", "pleas
 
 /** A whole reply that is only a yes or a no ("Yes", "Not really", "Yes please"): an answer to a yes-or-no question, not an acknowledgement. */
 export function bareYesNoAnswer(body: string): "yes" | "no" | undefined {
-  const t = body.trim().toLowerCase().replace(/[‘’ʼ]/g, "'").replace(/[.!?]+$/g, "").trim();
-  if (t === "of course" || t === "count me in" || t === "i would" || t === "sure thing") return "yes";
-  if (t === "not really" || t === "i wouldn't" || t === "i would not" || t === "definitely not" || t === "absolutely not" || t === "no way" || t === "not at all") return "no";
+  const t = spanishConsentText(body).trim().toLowerCase().replace(/[‘’ʼ]/g, "'").replace(/[.!?]+$/g, "").trim();
+  if (t === "of course" || t === "count me in" || t === "i'm in" || t === "i accept" || t === "sounds good" || t === "deal" || t === "perfect" || t === "alright" || t === "i would" || t === "sure thing") return "yes";
+  if (t === "not really" || t === "i wouldn't" || t === "i would not" || t === "definitely not" || t === "absolutely not" || t === "no way" || t === "not at all" || t === "don't want to" || t === "prefer not" || t === "i'll pass" || t === "not interested" || t === "count me out" || t === "no thanks") return "no";
   const words = t.replace(/,/g, " ").split(/\s+/).filter(Boolean);
   if (!words.length || words.length > 3) return undefined;
   if (words.some(w => BARE_NO_CORE.has(w)) && words.every(w => BARE_NO_WORDS.has(w))) return "no";
@@ -1704,7 +1852,8 @@ const COUNTER_STANDALONE_INTEREST_RX = /^(?:i'?m |i am )?interested[.!]?\s*$/;
 
 /** A counter is a separate scheduling request. A yes inside that request does not answer the offer. */
 function consentScan(body: string): Consent & { separateYes?: boolean } {
-  const withdrawal = readParticipationWithdrawal(body);
+  const esBody = spanishConsentText(body);
+  const withdrawal = readParticipationWithdrawal(esBody);
   if (withdrawal.reading === "DirectWithdrawal") return { answer: "no", why: "refusal" };
   if (directAgreementIdiom(withdrawal.text)) return { answer: "yes", why: "affirm" };
   const qualifiedWithdrawal = withdrawal.reading === "QualifiedWithdrawal";
@@ -1762,7 +1911,7 @@ function consentScan(body: string): Consent & { separateYes?: boolean } {
     }
   }
   if (refusalAt < Infinity) return affirmAt > refusalAt && affirmAt < Infinity ? { answer: "unclear", why: "mixed" } : { answer: "no", why: "refusal" };
-  const shared = parseReply(body);
+  const shared = parseReply(esBody);
   if (cond || shared.reason === "conditional_yes" || /\b(?:pending (?:the|a|my|our|your) |contingent on |if [^,.!?]{1,45}\b(?:permits?|allows?)\b)/.test(t)) {
     return { answer: "unclear", why: "conditional" };
   }
@@ -1797,7 +1946,7 @@ const REFUSAL_COURTESY_TAIL = /(?:[\s,.!;:]+(?:please|pls|sorry|thanks|thank you
 
 export function isCompleteParticipationRefusal(body: string): boolean {
   if (readParticipationWithdrawal(body).reading === "DirectWithdrawal") return true;
-  const whole = normText(body).replace(/\s+/g, " ").trim().replace(/[.!?,;:]+$/, "");
+  const whole = normText(spanishConsentText(body)).replace(/\s+/g, " ").trim().replace(/[.!?,;:]+$/, "");
   const direct = whole.replace(REFUSAL_COURTESY_LEAD, "").replace(REFUSAL_COURTESY_TAIL, "");
   return COMPLETE_REFUSAL.test(whole) || COMPLETE_REFUSAL.test(direct);
 }
