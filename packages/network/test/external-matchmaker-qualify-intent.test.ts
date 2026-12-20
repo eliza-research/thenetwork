@@ -10,7 +10,7 @@ const START_MS = Date.UTC(2026, 11, 6, 16, 0, 0);
 
 const adapter: ExternalPlatformAdapter = {
   channel: "hinge",
-  supportedApps: ["slop"],
+  supportedApps: ["love"],
   scout: async () => [
     {
       channel: "hinge",
@@ -31,7 +31,7 @@ const adapter: ExternalPlatformAdapter = {
 
 const request: SparseMemberSourcingRequest = {
   ticketId: "tkt-intent",
-  appId: "slop",
+  appId: "love",
   city: "nyc",
   memberId: "m-intent" as MemberId,
   memberFirstName: "Alex",

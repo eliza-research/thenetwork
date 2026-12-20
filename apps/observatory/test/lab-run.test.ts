@@ -1,6 +1,5 @@
-// The simulation lab's run states (observatory lab-run, section 2.21 of
-// docs/research/state-machines/observatory.md): queued, running, done, failed. Stand-in child scripts;
-// no Postgres.
+// The simulation lab's run states: queued, running, done, failed.
+// Stand-in child scripts run without Postgres.
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { setTimeout as sleep } from "node:timers/promises";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -23,11 +22,11 @@ test("saved Lab runs hide unattested non-Network results and retain the original
   await mkdir(runs);
   const result = { arm: "consent", seed: 1, everyoneYes: 0, accept: 0, meetings: 0, judgeInvariants: 0, canaryLeaks: 0, minorContacts: 0 };
   const fixtures = [
-    { id: "old-peon", app: "peon", results: [result], status: "failed" },
-    { id: "old-slop", app: "slop", results: [result], status: "failed" },
-    { id: "old-friends", app: "friends", results: [result], status: "failed" },
+    { id: "old-career", app: "career", results: [result], status: "failed" },
+    { id: "old-love", app: "love", results: [result], status: "failed" },
+    { id: "old-friendship", app: "friendship", results: [result], status: "failed" },
     { id: "old-default", app: undefined, results: [result], status: "done" },
-    { id: "attested-peon", app: "peon", results: [{ ...result, app: "peon", pack: "peon" }], status: "done" },
+    { id: "attested-career", app: "career", results: [{ ...result, app: "career", pack: "career" }], status: "done" },
   ] as const;
   for (const fixture of fixtures) {
     const file = join(runs, `${fixture.id}.json`);

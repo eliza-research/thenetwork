@@ -32,10 +32,10 @@ export const STRICT_SOBER_TOKENS: ReadonlySet<string> = new Set([
 export const NON_DRINKER_TOKENS: ReadonlySet<string> = new Set([
   "non_drinker",
   "nondrinker",
-  "slop:drinking:never",
-  "slop:drinking:none",
-  "dating:drinking:never",
-  "dating:drinking:none",
+  "love:drinking:never",
+  "love:drinking:none",
+  "love:drinking:never",
+  "love:drinking:none",
   "drinking:never",
   "drinking:none",
   "alcohol:none",
@@ -101,8 +101,8 @@ export const SMOKE_FREE_TOKENS: ReadonlySet<string> = new Set([
   "smoke_free",
   "no_smoking",
   "non_smoker",
-  "slop:dealbreaker:smoker",
-  "dating:dealbreaker:smoker",
+  "love:dealbreaker:smoker",
+  "love:dealbreaker:smoker",
 ]);
 
 export const LOW_NOISE_TOKENS: ReadonlySet<string> = new Set([
@@ -192,7 +192,7 @@ function tokenBits(raw: string): number {
   if (!low) return 0;
   let bits = RED_LINE_TOKEN_BITS.get(low) ?? 0;
   const colon = low.lastIndexOf(":");
-  if (colon >= 0) {
+  if (colon >= 0 && !/^(?:not|no|never|non|false|anti)$/.test(low.slice(0, colon).split(":").at(-1) ?? "")) {
     const suffix = RED_LINE_TOKEN_BITS.get(low.slice(colon + 1));
     if (suffix !== undefined) bits |= suffix;
   }

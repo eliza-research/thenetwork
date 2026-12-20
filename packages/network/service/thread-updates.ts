@@ -1,8 +1,8 @@
-import { threadUpdateCommand, threadUpdatePageSize } from "../../core/src/generated/notificationAcknowledgement.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { composeThreadText } from "../../notify/src/compose.ts";
-import type { NotifyStore } from "../../notify/src/store.ts";
-import type { InboxItem } from "../../notify/src/types.ts";
+import { threadUpdateCommand, threadUpdatePageSize } from "@thenetwork/core/rules/notificationAcknowledgement";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { composeThreadText } from "@thenetwork/notify/compose";
+import type { NotifyStore } from "@thenetwork/notify/store";
+import type { InboxItem } from "@thenetwork/notify/types";
 
 const EMPTY_INBOX = "You have no new updates from The Network.";
 const MAX_SUMMARY_CHARS = 500;
