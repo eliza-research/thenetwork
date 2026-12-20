@@ -192,7 +192,7 @@ export function scorecard(x: ScoreInput): ScoreMetric[] {
       how: "Members who joined at least 14 days ago and attended a meeting, or had a request fulfilled or answered, within 14 days of joining." }),
     metric({ key: "attention_burden", label: "Proactive messages per member per week", value: share(delivered, memberWeeks), unit: "per_member_week", n: delivered,
       how: "Delivered agent-started messages per observed member-week after joining." }),
-    metric({ key: "reviewer_minutes", label: "Reviewer minutes per sent proposal", value: x.reviewSeconds > 0 && x.sentProposals > 0 ? x.reviewSeconds / 60 / x.sentProposals : null, unit: "minutes", n: x.sentProposals, target: { op: "<=", value: 2 },
+    metric({ key: "reviewer_minutes", label: "Reviewer minutes per sent proposal", value: Number.isFinite(x.reviewSeconds) && x.reviewSeconds > 0 && Number.isFinite(x.sentProposals) && x.sentProposals > 0 ? x.reviewSeconds / 60 / x.sentProposals : null, unit: "minutes", n: Number.isFinite(x.sentProposals) && x.sentProposals > 0 ? x.sentProposals : 0, target: { op: "<=", value: 2 },
       how: "Recorded staff review time over approved opportunities that started (the review judge or staff approved them). No value until reviewers record time." }),
     metric({ key: "shadow_precision", label: "Shadow precision (approved without edits)", value: share(clean, decided.length), unit: "share", n: decided.length, target: { op: ">=", value: 0.8 },
       how: "Engine proposals (shadow runs included) staff approved without an edit, over those staff approved or rejected. Judge approvals and expired items are left out. PRD 32.8 precision gate; PRD 34.6 shadow mode." }),
