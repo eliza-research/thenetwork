@@ -1536,6 +1536,167 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Japanese counterpart feedback, read from one table: every
+// cue is rewritten to the canonical English shape the
+// readers below already read, so "とても楽しかった",
+// "気が合った", "気が合わなかった", "居心地が悪かった",
+// "また会いたい" and "また会いたくない" land in the same
+// positive / negative / again / decline states as their
+// English forms. The text is NFC normalized first and
+// spaces next to Japanese characters are dropped (Japanese
+// needs none), so a double-spaced decline still declines,
+// while the space inside a two-word name is kept. Japanese
+// suffixes attach directly ("また会いたいです"), so rows
+// match as substrings and rely on guard-first ordering
+// instead of word boundaries; a captured name is one or two
+// full non-Japanese Unicode tokens before the particle
+// "に" / "と" / "とは" (so "Ana Mariaにまた会いたくない"
+// keeps the whole name), matched literally and only that
+// name: "José" is never read as "Jos" and declining
+// "Robin" never declines "Rob". Guards run first: gratitude
+// ("ありがとう" is thanks, not a repeat), a hedge
+// ("また会いたいかわからない", "たぶんまた会いたい",
+// "Anaにまた会いたいかわからない") and a negated negative
+// ("会話は退屈じゃなかった", "気まずくなかった") stay
+// unread, matching the English readers; the hedge consumes
+// its repeat cue for a named counterpart exactly as for an
+// unnamed one, covers a hedged action
+// ("また話したいかわからない"), never swallows a negated
+// decline, and stops at a contrast-clause boundary, so
+// "わからないけど、また会いたい" still reads as a yes. A
+// negated meet-again, with or without the again-adverb
+// ("また会いたくない", "Anaに会いたくない"), is a decline,
+// never an again, and is matched before the generic
+// fallback, so praise plus refusal ("とても優しかったけど、
+// また会いたくない") still declines and declining Ana never
+// declines Marko. Praise and dislike stay anchored to the
+// meeting or the person, and the unrelated-object guard
+// (コーヒー, 音楽, 映画, 食事) runs before any generic
+// reading, so food, coffee, music, weather, staff and film
+// remarks never read as counterpart sentiment, and a film
+// or a sibling ("兄にまた会いたくない") never declines the
+// counterpart on file. Chemistry praise ("気が合った")
+// rewrites to "really enjoyed", never "we clicked", which
+// the again reader reads as a repeat. A body with no
+// Japanese marker is left untouched.
+const JA_FEEDBACK_MARKER = /(?:楽し|気が合|共通|話しやす|話が弾|笑った|優し|面白い人|親しみ|素敵|感じが|居心地|あっという間|会えて|タイプ|退屈|気まず|雰囲気|失礼|最悪|微妙|合わな|続かな|話すこと|楽しめ|つまらな|相性|会いた|話した|会いましょう|デートしたい|十分|つもりはない|思わない|ありがとう|わからない|分からない|たぶん|もしかしたら|コーヒー|音楽|映画|食事|料理|天気|店員|スタッフ|レストラン|椅子|好き|兄|妹|弟|姉|疲れた|お腹|明日|さようなら|またね|時間だった|よかった|良かった)/u;
+const JA_TOKEN = String.raw`(?:(?![\u3040-\u30ff\u4e00-\u9fff])[\p{L}\p{M}])+`;
+const JA_NAME_STOP = String.raw`(?:film|movie|brother|sister)`;
+const JA_NAME = String.raw`(?<name>(?!${JA_NAME_STOP}(?![\p{L}\p{M}]))${JA_TOKEN}(?: (?!${JA_NAME_STOP}(?![\p{L}\p{M}]))${JA_TOKEN})?)`;
+const JA_AGAIN_ADV = String.raw`(?:また|もう一度|もう)?`;
+const JA_NAMED_DECLINE_NI = new RegExp(
+  String.raw`${JA_NAME}(?:さん)?に${JA_AGAIN_ADV}会いたくない`,
+  "gu",
+);
+const JA_NAMED_DECLINE_TOHA = new RegExp(
+  String.raw`${JA_NAME}(?:さん)?とは${JA_AGAIN_ADV}会いたくない`,
+  "gu",
+);
+const JA_NAMED_DECLINE_TO = new RegExp(
+  String.raw`${JA_NAME}(?:さん)?と${JA_AGAIN_ADV}会いたくない`,
+  "gu",
+);
+const JA_OBJECT = String.raw`(?:コーヒー|音楽|映画|食事|料理)`;
+const JA_HEDGE_GAP = String.raw`(?:(?!けど|でも|会いたくない)[^。！？；.!?;])*?`;
+const JA_REPEAT_CUE = String.raw`(?:また会いたい|もう一度会いたい|また話したい|もう一度話したい|次も会いたい)(?!くない|とは思わない)`;
+const JA_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "ありがとう" reads as
+  // "thanks", which the again reader already strips.
+  [/ありがとう(?:ございました)?/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or unnamed,
+  // and consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("けど") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?:${JA_TOKEN}(?: ${JA_TOKEN})?(?:さん)?に)?(?:また|もう一度)?(?:会いたい|話したい)か(?:どうか)?(?:わからない|分からない)`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?:たぶん|もしかしたら)${JA_HEDGE_GAP}${JA_REPEAT_CUE}`, "gu"), "not sure about meeting"],
+  [/(?:また|もう一度)会いたいけど、?(?:まだ)?(?:わからない|分からない)/gu, "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film, a
+  // venue or its staff with a feedback adjective is not
+  // counterpart sentiment.
+  [/(?:映画|音楽|食事|料理|コーヒー|天気|レストラン|店|椅子)(?:が|は)(?:とても)?(?:楽しかった|よかった|良かった|悪かった|つまらなかった|退屈だった|美味しかった|面白かった|ひどかった|硬かった)/gu, "it was noted"],
+  [/(?:店員|スタッフ)(?:が|は)(?:とても)?(?:優しかった|親切だった|失礼だった|感じがよかった)/gu, "it was noted"],
+  [/(?:兄|妹|弟|姉|家族|友達|友人)(?:に|と)(?:また|もう一度)?会いたくない/gu, "it was noted"],
+  [/(?:兄|妹|弟|姉|家族|友達|友人)(?:に|と)(?:また|もう一度)?会いたい(?!くない)/gu, "it was noted"],
+  [/(?:映画を(?:また|もう一度)見たい|また映画を見たい)/gu, "it was noted"],
+  // Liking the food, coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [new RegExp(String.raw`${JA_OBJECT}(?:が|は)(?:とても)?(?:好き|好きじゃない|好きではない)`, "gu"), "it was noted"],
+  [/(?:音楽を聴くのが好き|映画を見るのが好き|コーヒーを飲むのが好き)/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the negation
+  // reader reads.
+  [/(?:会話は退屈じゃなかった|デートは退屈じゃなかった)/gu, "it was not boring"],
+  [/気まずくなかった/gu, "it was not awkward"],
+  [/失礼じゃなかった/gu, "they were not rude"],
+  [/居心地は悪くなかった/gu, "not uncomfortable"],
+  [/雰囲気は変じゃなかった/gu, "it was not weird"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false, never
+  // again=true, and a named decline declines only that name.
+  [JA_NAMED_DECLINE_NI, "don't want to meet them again"],
+  [JA_NAMED_DECLINE_TOHA, "don't want to meet them again"],
+  [JA_NAMED_DECLINE_TO, "don't want to meet them again"],
+  [/(?:彼女|彼)に(?:また|もう一度|もう)?会いたくない/gu, "don't want to meet them again"],
+  [/(?:また|もう一度|もう)?会いたくない/gu, "don't want to meet them again"],
+  [/(?:また|もう一度)?話したくない/gu, "don't want to meet them again"],
+  [/(?:また)?会うつもりはない/gu, "don't want to meet them again"],
+  [/(?:また)?会いたいとは思わない/gu, "don't want to meet them again"],
+  [/(?:一度|一回)で十分/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my type.
+  [/(?:気が合わなかった|話が合わなかった|あまり合わなかった|合わないと思った|相性が悪かった|相性がよくなかった)/gu, "no chemistry"],
+  [/(?:共通点がなかった|共通の話題がなかった|話すことがなかった)/gu, "nothing in common"],
+  [/タイプ(?:じゃなかった|ではなかった)/gu, "not my type"],
+  [/(?:あまり)?(?:楽しくなかった|楽しめなかった)/gu, "didn't enjoy"],
+  [/会話が続かなかった/gu, "didn't enjoy"],
+  [/(?:失礼な人だった|とても失礼だった)/gu, "rude"],
+  // Negative: awkward, uncomfortable, boring, weird, meh.
+  // Bare adjectives stay anchored to the meeting or the
+  // person, so a self state ("疲れた") or a chair never
+  // reads.
+  [/居心地が悪かった/gu, "uncomfortable"],
+  [/(?:雰囲気が気まずかった|気まずかった)/gu, "awkward"],
+  [/(?:最悪な時間だった|デートは最悪だった)/gu, "it was terrible"],
+  [/(?:会話が退屈だった|デートが退屈だった|退屈な時間だった|会話がつまらなかった)/gu, "it was boring"],
+  [/雰囲気が変だった/gu, "weird vibes"],
+  [/(?:微妙な感じだった|感じが微妙だった)/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really enjoyed",
+  // never "we clicked", which the again reader reads as a
+  // repeat.
+  [/(?:気が合った|共通点が多かった|共通の話題が多かった)/gu, "really enjoyed"],
+  [/(?:話しやすかった|話が弾んだ|親しみやすかった|楽しく話せた)/gu, "easy to talk"],
+  [/(?:とても楽しかった|すごく楽しかった|たくさん笑った)/gu, "had fun"],
+  [/(?:会えてよかった|会えて良かった)/gu, "really enjoyed"],
+  [/(?:楽しい時間だった|素敵な時間だった|いい時間だった|良い時間だった)/gu, "had a good time"],
+  [/(?:会話が楽しかった|デートが楽しかった|時間があっという間だった)/gu, "had a good time"],
+  [/(?:とてもよかった|とても良かった|居心地がよかった|居心地が良かった)/gu, "it was great"],
+  [/(?:とても)?感じが(?:よかった|良かった)/gu, "they are great"],
+  [/(?:とても優しかった|面白い人だった|優しい人だった|素敵な人だった)/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it
+  // again, with or without the again-adverb. Named forms
+  // first, then the generic fallback.
+  [new RegExp(String.raw`${JA_TOKEN}(?: ${JA_TOKEN})?(?:さん)?(?:に|と)(?:また|もう一度)会いたい(?!くない|とは思わない|かわからない|かどうか)`, "gu"), "want to meet again"],
+  [/(?:彼女|彼)(?:に|と)(?:また|もう一度)会いたい(?!くない|とは思わない)/gu, "want to meet again"],
+  [/(?:また|もう一度)会いたい(?!くない|とは思わない|かわからない|かどうか)/gu, "want to meet again"],
+  [/次も会いたい(?!くない)/gu, "want to meet again"],
+  [/(?:また|もう一度)話したい(?!くない|かわからない)/gu, "want to meet again"],
+  [/(?:また会いましょう|またデートしたい|また会えたら嬉しい)/gu, "want to meet again"],
+];
+function japaneseFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!JA_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized
+    .replace(/\s+/g, " ")
+    .replace(/ (?=[\u3040-\u30ff\u4e00-\u9fff])|(?<=[\u3040-\u30ff\u4e00-\u9fff]) /g, "");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(JA_NAMED_DECLINE_NI, keep).replace(JA_NAMED_DECLINE_TOHA, keep).replace(JA_NAMED_DECLINE_TO, keep);
+  }
+  for (const [rx, repl] of JA_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1712,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = japaneseFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1765,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = japaneseFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
