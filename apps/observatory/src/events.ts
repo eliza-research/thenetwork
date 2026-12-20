@@ -133,7 +133,7 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
       const who = Array.isArray(p.members) ? (p.members as string[]).map(name).join(" + ") : "";
       text = `Engine proposal${who ? ` for ${who}` : ""} not started: ${human(p.reason)}`; keep("reason", "proposalKey"); break;
     }
-    case "booked_cancelled": text = `${name(p.memberId)} called off the booked plan${p.told ? " (told us)" : " (no reply to us)"}; the others hear it is off, not why`; severity = "warn"; keep("told"); break;
+    case "booked_cancelled": text = `${typeof p.memberId === "string" && p.memberId.trim() ? name(p.memberId) : "A member"} called off the booked plan${p.told ? " (told us)" : " (no reply to us)"}; the others hear it is off, not why`; severity = "warn"; keep("told"); break;
     case "plan_confirmed": text = `${name(p.memberId)} confirmed the booked plan${p.how === "silence" ? " (silence: the 48-hour opt-out passed)" : ""}`; severity = "good"; keep("how"); break;
     case "plan_conflict": text = `${name(p.memberId)} was left out at booking: already booked near the start or a calendar conflict; they hear only that the plan did not come together`; severity = "warn"; break;
     case "plan_probe_unavailable": text = `${name(p.memberId)}: the plan invitation never went out (known not delivered); the seat was released, not a decline or an unanswered invitation`; severity = "warn"; keep("reason"); break;
