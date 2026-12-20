@@ -17,6 +17,8 @@ describe("Albanian counterpart feedback", () => {
       "bisedat ishin interesante", "biseda ishte e këndshme",
       "u kënaqa shumë", "shumë më pëlqeu",
       "takimi ishte shumë i mirë",
+      "ishin shumë të sjellshme", "ishin shumë të këndshme",
+      "ishin të sjellshme",
     ];
     for (const sample of positive) {
       expect(feedbackOf(sample).sentiment, sample).toBe("positive");
@@ -90,6 +92,8 @@ describe("Albanian counterpart feedback", () => {
       "nuk do të doja përsëri të takoheshim",
       "nuk do të doja ta përsërisim",
       "nuk do doja ta përsërisim",
+      "nuk dua të takoheshim", "Nuk dua të takoheshim.",
+      "nuk do doja të takoheshim", "nuk dua të takohemi",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -125,6 +129,26 @@ describe("Albanian counterpart feedback", () => {
     expect(againDeclineForCounterpart("I don't want to meet Robin again", ["Rob"])).toBe(false);
     expect(againDeclineForCounterpart("I don't want to meet Robin again", ["Robin"])).toBe(true);
     expect(againDeclineForCounterpart("I don't want to meet Jon again", ["Jo"])).toBe(false);
+    expect(feedbackOf("nuk do doja ta shoh Anën përsëri").again).toBe(false);
+    expect(againDeclineForCounterpart("nuk do doja ta shoh Anën përsëri", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("nuk do doja ta shoh Anën përsëri", ["Marko"])).toBe(false);
+    expect(againDeclineForCounterpart("nuk do doja përsëri ta shoh Anën", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("nuk do doja përsëri ta shoh Anën", ["Marko"])).toBe(false);
+    expect(againDeclineForCounterpart("nuk do doja të takohesha përsëri me Anën", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("me Anën nuk do doja të takohesha përsëri", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("nuk do doja të takohesha me Anën përsëri", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("Anën nuk do doja ta shoh përsëri", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("nuk dua të takohesha me Anën", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("nuk dua të takohesha me Anën", ["Marko"])).toBe(false);
+    expect(againDeclineForCounterpart("me Anën nuk dua të takohesha", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("nuk dua ta shoh Ana Marian përsëri", ["Ana Maria"])).toBe(true);
+    expect(againDeclineForCounterpart("nuk dua ta shoh Ana Marian përsëri", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("nuk dua të takohesha përsëri me Anën Hoxhën", ["Ana Hoxha"])).toBe(true);
+    expect(againDeclineForCounterpart("nuk dua të takohesha përsëri me Anën Hoxhën", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("nuk dua ta shoh Mary Jane përsëri", ["Mary Jane"])).toBe(true);
+    expect(againDeclineForCounterpart("nuk dua ta shoh Mary Jane përsëri", ["Mary"])).toBe(false);
+    expect(againDeclineForCounterpart("nuk dua të takoheshim nesër", [])).toBe(false);
+    expect(againDeclineForCounterpart("nuk dua të takohesha me Anën nesër", ["Ana"])).toBe(false);
   });
 
   test("benign controls stay unread", () => {
@@ -179,6 +203,7 @@ describe("Albanian counterpart feedback", () => {
       ["BISEDA NUK ISHTE  SHUMË  E MËRZITSHME.", "neutral", false],
       ["Filmi ishte i këndshëm.", "neutral", false],
       ["Darka ishte shumë e mërzitshme.", "neutral", false],
+      ["nuk dua të takoheshim nesër", "neutral", false],
     ];
     for (const [sample, sentiment, again] of benign) {
       expect(feedbackOf(sample).sentiment, sample).toBe(sentiment);

@@ -1570,17 +1570,27 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // accusative after "me" and as a direct object ("me Anen", "ta
 // shoh Anen", "me Arbenin", "ta shoh Markon"), in either word
 // order, so the name on file is matched in that inflected shape
-// too and only the matching one can fire.
+// too and only the matching one can fire. A two-word name is
+// captured whole ("me Anen Hoxhen" declines Ana Hoxha, not Ana),
+// and a bare decline with nothing after it ("nuk dua te
+// takoheshim", "nuk dua te takohesha me Anen") declines too,
+// while a time after it ("nuk dua te takoheshim neser") is
+// scheduling and stays unread.
 function albanianLatinText(t: string): string {
   return t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 }
 const SQ_FEEDBACK_MARKER = /\b(?:takim|bised|kimi|pelqeu|faleminderit|merzit|pakendsh|sjellsh|interesant|simpatik|kenaqa|njoha|perbashket|takoheshim|takohemi|takohesha|perseri|mjafton|vecante|pervoje|atmosfere|cuditsh|ushqim|kafe|muzik|film|moti|kamerier|karrig|darka|neser|lodhur|sigurt|ndoshta|qeshem|kaluam|shkoi|mbremja|kendsh|shkelqyer|mrekulluesh|argetu|humor|lehte|flisje|bisedosh|siklet|tmerrsh|pasjellsh|ftohte|perserisim|pershtat|klikuam|shpresoj|hajde|lutem|gezohem)|(?:\bdua\b|\btipi im\b|\bper mua\b)/;
-const SQ_NAME = String.raw`(?<name>(?!(?:filmin|film|darken|ushqimin|kafene|muziken|vellain|motren|mikun|shoqen|shokun|familjen|ate|askend|neser|sot|perseri|tjeter|por|dhe|me|te)(?![a-z]))[a-z][a-z'-]*)`;
-const SQ_NAMED_DECLINE_ME = new RegExp(String.raw`\b(?:nuk dua|nuk do te doja) te takohesha (?:perseri|me) me ${SQ_NAME}\b`, "g");
-const SQ_NAMED_DECLINE_ME_FIRST = new RegExp(String.raw`\bme ${SQ_NAME} nuk dua te takohesha (?:perseri|me)\b`, "g");
-const SQ_NAMED_DECLINE_ME_LAST = new RegExp(String.raw`\bnuk dua te takohesha me ${SQ_NAME} (?:perseri|me)\b`, "g");
-const SQ_NAMED_DECLINE_SEE = new RegExp(String.raw`\b(?:nuk dua|nuk do te doja) (?:perseri |me )?ta (?:shoh|takoj) ${SQ_NAME}(?: perseri| me)?\b`, "g");
-const SQ_NAMED_DECLINE_SEE_FIRST = new RegExp(String.raw`\b${SQ_NAME} nuk dua ta (?:shoh|takoj)(?: perseri| me)?\b`, "g");
+const SQ_NAME_TOKEN = String.raw`(?!(?:filmin|film|darken|ushqimin|kafene|muziken|vellain|motren|mikun|shoqen|shokun|familjen|ate|askend|neser|sot|perseri|serish|tjeter|por|dhe|edhe|me|te|nuk|dua|do|ta|qe|nese|ndoshta|jam|ishte|eshte|ai|ajo|ata|ato|une|ti|ne|ju|kete|tij|saj|tyre|kur|ku|si|se|shume|vetem|tani|pastaj|heren|here|kurre|asnjehere|gjithmone|faleminderit|lutem)(?![a-z]))[a-z][a-z'-]*`;
+const SQ_NAME = String.raw`(?<name>${SQ_NAME_TOKEN}(?: ${SQ_NAME_TOKEN})?)`;
+const SQ_DECLINE_AUX = String.raw`nuk (?:dua|do te doja|do doja)`;
+const SQ_NAMED_DECLINE_ME = new RegExp(String.raw`\b${SQ_DECLINE_AUX} te takohesha (?:perseri|me) me ${SQ_NAME}\b`, "g");
+const SQ_NAMED_DECLINE_ME_FIRST = new RegExp(String.raw`\bme ${SQ_NAME} ${SQ_DECLINE_AUX} te takohesha (?:perseri|me)\b`, "g");
+const SQ_NAMED_DECLINE_ME_LAST = new RegExp(String.raw`\b${SQ_DECLINE_AUX} te takohesha me ${SQ_NAME} (?:perseri|me)\b`, "g");
+const SQ_NAMED_DECLINE_ME_BARE = new RegExp(String.raw`\b${SQ_DECLINE_AUX} te takohesha me ${SQ_NAME}(?=\s*(?:[.!?]|$))`, "g");
+const SQ_NAMED_DECLINE_ME_FIRST_BARE = new RegExp(String.raw`\bme ${SQ_NAME} ${SQ_DECLINE_AUX} te takohesha(?=\s*(?:[.!?]|$))`, "g");
+const SQ_NAMED_DECLINE_SEE = new RegExp(String.raw`\b${SQ_DECLINE_AUX} (?:perseri |me )?ta (?:shoh|takoj) ${SQ_NAME}(?: perseri| me)?\b`, "g");
+const SQ_NAMED_DECLINE_SEE_FIRST = new RegExp(String.raw`\b${SQ_NAME} ${SQ_DECLINE_AUX} ta (?:shoh|takoj)(?: perseri| me)?\b`, "g");
+const SQ_NAMED_DECLINES = [SQ_NAMED_DECLINE_ME_FIRST, SQ_NAMED_DECLINE_SEE_FIRST, SQ_NAMED_DECLINE_ME, SQ_NAMED_DECLINE_ME_LAST, SQ_NAMED_DECLINE_ME_FIRST_BARE, SQ_NAMED_DECLINE_ME_BARE, SQ_NAMED_DECLINE_SEE];
 const SQ_OBJECT = String.raw`(?:ushqimi|ushqim|kafeja|kafe|muzika|muzike|filmi|film|darka|darke|vendi|deti|muzeu)`;
 const SQ_DEMONSTRATIVE = String.raw`(?:kjo |ky |ajo |ai )?`;
 const SQ_FEEDBACK_TABLE: [RegExp, string][] = [
@@ -1619,6 +1629,8 @@ const SQ_FEEDBACK_TABLE: [RegExp, string][] = [
   [SQ_NAMED_DECLINE_SEE_FIRST, "don't want to meet them again"],
   [SQ_NAMED_DECLINE_ME, "don't want to meet them again"],
   [SQ_NAMED_DECLINE_ME_LAST, "don't want to meet them again"],
+  [SQ_NAMED_DECLINE_ME_FIRST_BARE, "don't want to meet them again"],
+  [SQ_NAMED_DECLINE_ME_BARE, "don't want to meet them again"],
   [SQ_NAMED_DECLINE_SEE, "don't want to meet them again"],
   [/\bnuk (?:dua|do te doja|do doja) te (?:takoheshim|takohemi) (?:perseri|me)\b|\bnuk (?:dua|do te doja|do doja) (?:perseri|me) te (?:takoheshim|takohemi)\b/g, "don't want to meet them again"],
   [/\bnuk (?:dua|do te doja|do doja) ta (?:shoh|takoj) (?:perseri|me)\b|\bnuk (?:dua|do te doja|do doja) (?:perseri|me) ta (?:shoh|takoj)\b/g, "don't want to meet them again"],
@@ -1626,6 +1638,7 @@ const SQ_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\bnuk dua (?:nje )?takim tjeter\b/g, "don't want to meet them again"],
   [/\bnuk ka kuptim te (?:takoheshim|takohemi) perseri\b/g, "don't want to meet them again"],
   [/\bnuk (?:dua|do te doja|do doja) ta perserisim\b/g, "don't want to meet them again"],
+  [/\bnuk (?:dua|do te doja|do doja) te (?:takoheshim|takohemi)(?=\s*(?:[.!?]|$))/g, "don't want to meet them again"],
   [/\bnje here mjafton\b/g, "don't want to meet them again"],
   // Negative: no chemistry, no click, nothing in common, not my
   // type.
@@ -1661,7 +1674,7 @@ const SQ_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\bshkoi shume mire\b|\bshkoi shkelqyeshem\b|\btakimi shkoi mire\b/g, "went well"],
   [/\btakimi ishte (?:shume )?(?:i shkelqyer|i mrekullueshem|i kendshem|i mire|argetues|interesant)\b|\bbiseda ishte (?:shume )?(?:interesante|e kendshme|e mrekullueshme)\b|\bmbremja ishte (?:shume )?(?:e mrekullueshme|e bukur|e kendshme)\b|\btakimet ishin (?:shume )?(?:te shkelqyera|te kendshme)\b|\bbisedat ishin (?:shume )?interesante\b/g, "it was great"],
   [/\bishte shume (?:kendshem|bukur|argetuese|mire)\b|\bishte (?:kendshem|bukur|argetuese)\b/g, "it was great"],
-  [/\b(?:ishte|eshte) (?:shume )?(?:i sjellshem|e sjellshme|i kendshem|e kendshme|interesant|interesante|simpatik|simpatike)\b|\bshume (?:i sjellshem|e sjellshme|i kendshem|e kendshme|interesant|interesante|simpatik|simpatike) eshte\b|\bishin shume te (?:sjellshem|kendshhem)\b|\bka shume humor\b/g, "they are great"],
+  [/\b(?:ishte|eshte) (?:shume )?(?:i sjellshem|e sjellshme|i kendshem|e kendshme|interesant|interesante|simpatik|simpatike)\b|\bshume (?:i sjellshem|e sjellshme|i kendshem|e kendshme|interesant|interesante|simpatik|simpatike) eshte\b|\bishin (?:shume )?te (?:sjellshem|sjellshme|kendshhem|kendshme)\b|\bka shume humor\b/g, "they are great"],
   // Meeting again: a repeat, another meeting, or doing it again.
   [new RegExp(String.raw`\b(?:do te doja|do doja|dua) te takohesha perseri me ${SQ_NAME}\b`, "g"), "want to meet again"],
   [new RegExp(String.raw`\b(?:do te doja|do doja|dua) ta (?:shoh|takoj) ${SQ_NAME} perseri\b`, "g"), "want to meet again"],
@@ -1677,11 +1690,7 @@ function albanianFeedbackText(t: string, keepNamedDecline = false): string {
   if (keepNamedDecline) {
     const keep = (_m: string, name: string) =>
       `don't want to meet ${name} again`;
-    out = out.replace(SQ_NAMED_DECLINE_ME_FIRST, keep);
-    out = out.replace(SQ_NAMED_DECLINE_SEE_FIRST, keep);
-    out = out.replace(SQ_NAMED_DECLINE_ME, keep);
-    out = out.replace(SQ_NAMED_DECLINE_ME_LAST, keep);
-    out = out.replace(SQ_NAMED_DECLINE_SEE, keep);
+    for (const rx of SQ_NAMED_DECLINES) out = out.replace(rx, keep);
   }
   for (const [rx, repl] of SQ_FEEDBACK_TABLE) out = out.replace(rx, repl);
   return out;
@@ -1761,7 +1770,7 @@ export function againDeclineForCounterpart(body: string, names: string[]): boole
   // English refusal of Robin into a refusal of Rob.
   const captured = new Set<string>();
   const foldedBody = albanianLatinText(lowered).replace(/\s+/g, " ");
-  for (const rx of [SQ_NAMED_DECLINE_ME_FIRST, SQ_NAMED_DECLINE_SEE_FIRST, SQ_NAMED_DECLINE_ME, SQ_NAMED_DECLINE_ME_LAST, SQ_NAMED_DECLINE_SEE]) {
+  for (const rx of SQ_NAMED_DECLINES) {
     for (const m of foldedBody.matchAll(new RegExp(rx.source, "g"))) {
       if (m.groups?.name) captured.add(m.groups.name);
     }
@@ -1776,10 +1785,19 @@ export function againDeclineForCounterpart(body: string, names: string[]): boole
     // perseri me Anen" still declines the counterpart on
     // file as Ana, and "ta shoh Markon" the one as Marko.
     const folded = albanianLatinText(key);
-    const accusative = folded.endsWith("a") ? [`${folded.slice(0, -1)}en`]
-      : folded.endsWith("e") || folded.endsWith("o") || folded.endsWith("u") ? [`${folded}n`]
-      : folded.endsWith("i") ? [`${folded.slice(0, -1)}in`, `${folded}n`]
-      : [`${folded}in`];
+    const tokenForms = (token: string) => [
+      token,
+      ...(token.endsWith("ia") ? [`${token}n`] : []),
+      ...(token.endsWith("a") ? [`${token.slice(0, -1)}en`]
+        : token.endsWith("e") || token.endsWith("o") || token.endsWith("u") ? [`${token}n`]
+        : token.endsWith("i") ? [`${token.slice(0, -1)}in`, `${token}n`]
+        : [`${token}in`]),
+    ];
+    const accusative = folded.split(/\s+/).reduce<string[]>(
+      (acc, token) => acc.flatMap((prefix) =>
+        tokenForms(token).map((form) => (prefix ? `${prefix} ${form}` : form))),
+      [""],
+    );
     for (const variant of new Set([key, folded, ...accusative.filter((v) => captured.has(v))])) {
       const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       t = t
