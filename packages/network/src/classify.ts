@@ -1536,6 +1536,143 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Latvian counterpart feedback, read from one table: every cue is
+// rewritten to the canonical English shape the readers below already
+// read, so "viņa man ļoti patika", "starp mums bija ķīmija",
+// "nebija ķīmijas", "bija neērti", "gribu atkal satikties" and
+// "negribu atkal satikties" land in the same positive / negative /
+// again / decline states as their English forms. Diacritics are
+// folded by decomposition (ā/č/ē/ģ/ī/ķ/ļ/ņ/š/ū/ž read as a/c/e/g/
+// i/k/l/n/s/u/z), so text written without them reads the same and a
+// named decline still matches the name on file; repeated spaces
+// collapse first, so a double-spaced decline ("negribu  atkal
+// satikties") still declines. Guards run first: gratitude
+// ("vēlreiz paldies" is thanks, not a repeat), a hedge ("neesmu
+// droša, vai gribu atkal satikties") and a negated negative
+// ("nebija garlaicīgi", "viņš nebija rupjš") stay unread, matching
+// the English readers; a negated meet-again ("negribu viņu vairs
+// redzēt", "nevēlētos atkal satikties") is a decline, never an
+// again. Praise and dislike stay anchored to the meeting or the
+// person, singular and plural alike, so food, weather and film
+// remarks ("ēdiens bija lielisks", "filma bija garlaicīga", "gribu
+// atkal noskatīties filmu") never read as counterpart sentiment,
+// and a film never enters the name slot. Chemistry praise rewrites
+// to "really enjoyed", never "we clicked", which the again reader
+// reads as a repeat. A body with no Latvian marker is left
+// untouched, so folding never rewrites a Latin name in
+// other-language text. A named decline keeps its name when the
+// caller asks about one counterpart, so declining Anna never
+// declines Jānis; the name carries the accusative ending ("Annu",
+// "Jāni", "ar Annu", "ar Jāni"), so the nominative form it can
+// stand for is spelled out and only the one matching the
+// counterpart on file can fire.
+const LV_FEEDBACK_MARKER = /(?:tiksanas|sarun|kimij|patika|paldies|garlaicig|neert|rupj|jautr|jauk|smejamies|kopiga|filma|viesmilis|kresls|nogurus|kafiju|rit|dros|jegas|vienas|pietiek|divain|briesmig|atmosfer|lielisk|interesant|labi|iepazities|jauki|vakar|ediens|laiks|gribu|veletos|redzet|satikt|satiksimies|ceru|atkartot|velreiz|nezinu|ipas|slikti|aukst|izbaud|draudz|mil|viegli|runat|starp mums|tips|pieredze|vakarinas|garlaicigi)/;
+const LV_NAME = String.raw`(?<name>(?!(?:filmu|edienu|vakarinas|vinu|vinas|vinus)(?![a-z]))[a-z][a-z'-]*[a-z])`;
+const LV_NAMED_DECLINE_SEE = new RegExp(String.raw`\bnegribu atkal satikt ${LV_NAME}\b`, "g");
+const LV_NAMED_DECLINE_SEE_AFTER = new RegExp(String.raw`\bnegribu satikt ${LV_NAME} atkal\b`, "g");
+const LV_NAMED_DECLINE_MEET = new RegExp(String.raw`\bnegribu atkal satikties ar ${LV_NAME}\b`, "g");
+const LV_NAMED_DECLINE_MEET_MORE = new RegExp(String.raw`\bnegribu vairs satikties ar ${LV_NAME}\b`, "g");
+const LV_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "vēlreiz paldies" reads as "thanks
+  // again", which the again reader already strips before a yes.
+  [/\b(?:velreiz paldies|paldies velreiz)\b/g, "thanks again"],
+  [/\b(?:liels )?paldies\b/g, "thanks"],
+  // A hedge about repeating is not a yes, and consumes its repeat cue
+  // within its own clause.
+  [/\b(?:neesmu dros|neesmu drosa|nezinu),? vai gribu[^.!?;]*?(?:atkal|velreiz)\b/g, "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film or a venue
+  // with a feedback adjective is not counterpart sentiment.
+  [/\b(?:ediens) bija (?:loti )?(?:lielisks|garlaicigs|interesants)\b|\bvakarinas bija (?:loti )?(?:lieliskas|garlaicigas|interesantas)\b|\bfilma bija (?:loti )?(?:lieliska|garlaiciga|interesanta|laba)\b|\blaiks bija (?:loti )?(?:labs|lielisks|slikts)\b/g, "it was noted"],
+  [/\bkresls bija neerts\b/g, "it was noted"],
+  [/\bviesmilis bija (?:loti )?(?:rupjs|jauks)\b|\bviesmile bija (?:loti )?(?:rupja|jauka)\b/g, "it was noted"],
+  [/\b(?:ne)?gribu atkal (?:noskatities|redzet) filmu\b/g, "it was noted"],
+  [/\bman nepatika (?:ediens|vakarinas|filma)\b/g, "it was noted"],
+  // Negated negatives stay negated in the shape the negation reader reads.
+  [/\bnebija garlaicigi\b|\b(?:saruna|tiksanas) nebija garlaiciga\b/g, "it was not boring"],
+  [/\bnebija neerti\b|\bnejutos neerti\b/g, "not uncomfortable"],
+  [/\bvins nebija (?:loti )?(?:rupjs|auksts)\b|\bvina nebija (?:loti )?(?:rupja|auksta)\b/g, "they were not rude"],
+  [/\bvins nav divains\b|\bvina nav divaina\b/g, "it was not weird"],
+  // Declining to meet again, named or not, before any repeat cue is
+  // read: a negated meet-again reads again=false, never again=true.
+  [LV_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [LV_NAMED_DECLINE_SEE_AFTER, "don't want to meet them again"],
+  [LV_NAMED_DECLINE_MEET, "don't want to meet them again"],
+  [LV_NAMED_DECLINE_MEET_MORE, "don't want to meet them again"],
+  [/\bnegribu (?:atkal|velreiz) satikties\b|\bneveletos atkal satikties\b|\bvairs negribu satikties\b|\bnegribu vairs satikties\b/g, "don't want to meet them again"],
+  [/\bnegribu (?:vinu|vinas|vinus) vairs redzet\b|\bnegribu (?:vinu) atkal (?:redzet|satikt)\b/g, "don't want to meet them again"],
+  [/\bnegribu (?:citu|vel vienu) tiksanos\b/g, "don't want to meet them again"],
+  [/\bnav jegas atkal satikties\b/g, "don't want to meet them again"],
+  [/\bnegribu to atkartot\b/g, "don't want to meet them again"],
+  [/\bvienas reizes pietiek\b/g, "don't want to meet them again"],
+  // Negative: no chemistry, no click, nothing in common, not my type.
+  [/\b(?:nebija|nekadas|bez) kimijas\b/g, "no chemistry"],
+  [/\bnesapratamies\b/g, "didn't click"],
+  [/\bmums nav neka kopiga\b/g, "nothing in common"],
+  [/\bmums nav daudz kopiga\b/g, "not much in common"],
+  [/\b(?:vina |vins )?nav mans tips\b/g, "not my type"],
+  [/\b(?:vina |vins )?man nepatika\b|\bman nepatika\b|\bneizbaudiju\b/g, "didn't enjoy"],
+  [/\bnoriteja (?:loti )?slikti\b|\bnepatikama pieredze\b|\bnebija jauki\b/g, "was not great"],
+  [/\bnebija jautri\b/g, "was not fun"],
+  // Negative: awkward, uncomfortable, rude, boring, weird, meh. Bare
+  // adjectives stay anchored to the meeting or the person, so a self
+  // state ("esmu nogurusi") or a chair never reads.
+  [/\bbija neerti\b|\b(?:es )?jutos neerti\b/g, "uncomfortable"],
+  [/\bvins bija (?:loti )?(?:rupjs|auksts)\b|\bvina bija (?:loti )?(?:rupja|auksta)\b|\buzvedas rupji\b/g, "rude"],
+  [/\btiksanas bija briesmiga\b|\bbija briesmigi\b/g, "it was terrible"],
+  [/\b(?:tiksanas|saruna) bija garlaiciga\b|\bvins bija (?:loti )?garlaicigs\b|\bvina bija (?:loti )?garlaiciga\b|\bbija garlaicigi\b/g, "it was boring"],
+  [/\bdivaina atmosfera\b/g, "weird vibes"],
+  [/\bvins (?:loti )?divains\b|\bvina (?:loti )?divaina\b/g, "creepy"],
+  [/\bnekas ipas\b|\bnekas ipass\b/g, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the person.
+  // Chemistry praise rewrites to "really enjoyed", never
+  // "we clicked", which the again reader reads as a repeat.
+  [/\bstarp mums bija kimija\b|\bbija kimija\b|\bmums bija kimija\b/g, "really enjoyed"],
+  [/\bviegli ar vinu runat\b|\bviegli runat ar vinu\b/g, "easy to talk"],
+  [/\bdaudz smejamies\b/g, "had fun"],
+  [/\b(?:lieliski|jauki) pavadijam laiku\b/g, "had a good time"],
+  [/\bmums ir daudz kopiga\b/g, "really enjoyed"],
+  [/\bbija jauki iepazities\b|\bpriecajos,? ka iepazinamies\b/g, "really enjoyed"],
+  [/\b(?:loti )?izbaudiju\b/g, "really enjoyed"],
+  [/\b(?:vina |vins )?man (?:loti )?patika\b|\bman (?:loti )?patika\b/g, "really enjoyed"],
+  [/\b(?:viss )?noriteja (?:loti )?labi\b/g, "went well"],
+  [/\b(?:tiksanas|saruna) bija (?:loti )?(?:lieliska|jauka|interesanta|laba)\b|\bvakars bija (?:loti )?(?:lielisks|jauks|interesants)\b|\bsarunas bija (?:loti )?(?:lieliskas|jaukas|interesantas)\b/g, "it was great"],
+  [/\bbija (?:loti )?(?:jauki|jautri|lieliski)\b/g, "it was great"],
+  [/\bvins (?:loti )?(?:jauks|draudzigs|interesants|jautrs|mils)\b|\bvina (?:loti )?(?:jauka|draudziga|interesanta|jautra|mila)\b|\bvini (?:loti )?(?:jauki|draudzigi|interesanti|jautri|mili)\b/g, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it again.
+  [new RegExp(String.raw`\bgribu atkal satikt ${LV_NAME}\b`, "g"), "want to meet again"],
+  [new RegExp(String.raw`\bgribu atkal satikties ar ${LV_NAME}\b`, "g"), "want to meet again"],
+  [/\b(?:gribu|veletos) (?:atkal|velreiz) satikties\b/g, "want to meet again"],
+  [/\b(?:gribu|veletos) (?:vinu|vinus) atkal satikt\b/g, "want to meet again"],
+  [/\bceru,? ka atkal satiksimies\b|\bceru atkal satikties\b/g, "want to meet again"],
+  [/\bsatiksimies atkal\b/g, "want to meet again"],
+  [/\bgribu to atkartot\b|\batkartosim to\b/g, "want to meet again"],
+];
+function latvianNameVariants(name: string): string[] {
+  const variants = new Set([name]);
+  // Accusative: Annu -> Anna, Mariju -> Marija, Jani -> Janis,
+  // Tomu -> Toms. Every candidate is spelled out; only the one
+  // matching the counterpart on file can fire.
+  variants.add(name.replace(/u$/, "a"));
+  variants.add(name.replace(/u$/, "s"));
+  variants.add(name.replace(/i$/, "is"));
+  return [...variants];
+}
+function latvianFeedbackText(t: string, keepNamedDecline = false): string {
+  const folded = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (!LV_FEEDBACK_MARKER.test(folded)) return t;
+  let out = folded.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      latvianNameVariants(name).map(v => `don't want to meet ${v} again`).join(" ");
+    out = out.replace(LV_NAMED_DECLINE_MEET_MORE, keep);
+    out = out.replace(LV_NAMED_DECLINE_MEET, keep);
+    out = out.replace(LV_NAMED_DECLINE_SEE_AFTER, keep);
+    out = out.replace(LV_NAMED_DECLINE_SEE, keep);
+  }
+  for (const [rx, repl] of LV_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1688,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = latvianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,16 +1741,23 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = latvianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
-    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    t = t
-      .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
-      .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    // The Latvian table keeps a named decline in the shape the
+    // readers below read, so a name is matched folded too:
+    // "negribu atkal satikt Renée" still declines the
+    // counterpart on file under that name.
+    const folded = key.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    for (const variant of new Set([key, folded])) {
+      const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      t = t
+        .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
+        .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    }
   }
   return againDecline(t);
 }
