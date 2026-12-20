@@ -1759,7 +1759,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = persianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'", true);
+  let t = persianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
