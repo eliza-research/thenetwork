@@ -20,6 +20,21 @@ function resolveCloudDelegationApiBase(raw: string | undefined, env: DevLoopback
   return "https://api.eliza.app";
 }
 
+function isExplicitCloudDenial(status: number, value: Record<string, unknown>): boolean {
+  return status === 403 && value.ok === false && value.code === undefined;
+}
+
+function isWellFormedDelegationProof(value: unknown): value is string {
+  if (typeof value !== "string" || !value.startsWith("ensd_") || value.length <= 5 || value.length > 12_000) {
+    return false;
+  }
+  for (let i = 5; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x20 || code === 0x7f) return false;
+  }
+  return true;
+}
+
 export function productionCloudDelegation(o: { secret: string; now: () => number; realm?: NetworkLoginRealm; fetch?: typeof fetch; env?: DevLoopbackEnv; apiOrigin?: string }) {
   if (o.secret.length < 32) throw new Error("Cloud delegation requires the existing service authority");
   const env = o.env ?? process.env;
@@ -31,25 +46,28 @@ export function productionCloudDelegation(o: { secret: string; now: () => number
     const bytes=await readCapped(response,16*1024);
     if(bytes==="too_large" || response.redirected) throw new Error("Cloud delegation response unavailable");
     let value:unknown;try{value=parseCloudJson(new TextDecoder("utf-8",{fatal:true}).decode(bytes));}catch{throw new Error("Cloud delegation response unavailable");}
+    if(!value || typeof value!=="object" || Array.isArray(value)) throw new Error("Cloud delegation response unavailable");
     return {response,value:value as Record<string,unknown>};
   }
   return {
     async exchange(app:NetworkLoginApp,code:string,codeVerifier:string):Promise<(NetworkDelegation&{proof:string})|undefined>{
       const {response,value}=await post(app,"exchange",{code,codeVerifier});
-      if(response.status===403 && value?.ok===false)return;
-      if(!response.ok)throw new Error("Cloud delegation response unavailable");
-      const identity=parseNetworkDelegation(value?.identity,networkTarget(app,o.realm??"canonical"),o.now());
-      if(!identity || typeof value.proof!=="string" || !value.proof.startsWith("ensd_") || value.proof.length>12000)return;
+      if(isExplicitCloudDenial(response.status,value))return;
+      if(!response.ok || value.ok!==true)throw new Error("Cloud delegation response unavailable");
+      if(value.identity===null || value.identity===undefined)throw new Error("Cloud delegation response unavailable");
+      const identity=parseNetworkDelegation(value.identity,networkTarget(app,o.realm??"canonical"),o.now());
+      if(!identity || !isWellFormedDelegationProof(value.proof))return;
       return {...identity,proof:value.proof};
     },
     async validate(app:NetworkLoginApp,stored:Record<string,unknown>):Promise<"valid"|"invalid"|"unavailable">{
       try{
-        const identity=parseNetworkDelegation(stored.identity,networkTarget(app,o.realm??"canonical"),o.now());
-        if(!identity || typeof stored.proof!=="string")return "invalid";
+        const target=networkTarget(app,o.realm??"canonical");
+        const identity=parseNetworkDelegation(stored.identity,target,o.now());
+        if(!identity || !isWellFormedDelegationProof(stored.proof))return "invalid";
         const {response,value}=await post(app,"validate",{proof:stored.proof});
-        if(response.status===403 && value.ok===false)return "invalid";
+        if(isExplicitCloudDenial(response.status,value))return "invalid";
         if(!response.ok || value.ok!==true)return "unavailable";
-        const current=parseNetworkDelegation(value.identity,networkTarget(app,o.realm??"canonical"),o.now());
+        const current=parseNetworkDelegation(value.identity,target,o.now());
         if(!current)return "unavailable";
         return Object.keys(identity).every(key=>current[key as keyof NetworkDelegation]===identity[key as keyof NetworkDelegation])?"valid":"invalid";
       }catch{return "unavailable";}
