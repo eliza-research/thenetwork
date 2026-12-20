@@ -21,7 +21,7 @@ async function fetchOne(row: Record<string, unknown>) {
     );
   const query: SanitizedExternalQuery = {
     city: "nyc",
-    domain: "business",
+    domain: "career",
     kind: "ExtJobOrGig",
     audienceCeiling: "AudienceAdult18",
     publicTags: [],
@@ -105,11 +105,9 @@ describe("RentAHumanBountiesProvider full description parsing", () => {
 
   test("falls back to the summary when description is an empty string", async () => {
     const c = await fetchOne({
-      id: "bnty-100",
-      title: "Weekend helper needed",
+      id: "bnty-100", title: "Weekend helper needed",
       summary: "Furniture assembly help. Budget: $300 - $500 for the day.",
-      description: "",
-      location: "New York, NY",
+      description: "", location: "New York, NY",
     });
     expect(c.priceCents).toBe(40_000);
     expect(c.tags).toContain("service_type:furniture_assembly");
