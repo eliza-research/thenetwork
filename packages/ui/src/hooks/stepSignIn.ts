@@ -147,8 +147,9 @@ export function createSignIn({ siteKey, returnPath, move, fields, patch, beforeC
     },
     onContinueWithPhone: () => void continueWithPhone(),
     onCheckPassed: (passed) => {
-      token = passed;
-      send("AttemptSettleCheck", { passed: true });
+      const checkToken = passed.trim();
+      token = checkToken || undefined;
+      send("AttemptSettleCheck", { passed: checkToken !== "" });
     },
     onCheckFailed: () => {
       token = undefined;
