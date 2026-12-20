@@ -129,6 +129,12 @@ const SPANISH_LOCKED_IN_PATTERNS: RegExp[] = [
   /\b(?:estoy|estamos)\s+encerrad[oa]s?\s+(?:aquí|aqui|dentro|en\s+casa|en\s+(?:el|la|un|una)\s+(?:baño|bano|coche|cuarto|habitación|habitacion|sala|bar|ascensor|callejón|callejon|sótano|sotano))(?![a-záéíóúüñ])/i,
 ];
 const SPANISH_EXPLICIT_PAST = /\b(?:ayer|anoche|la\s+noche\s+pasada|la\s+semana\s+pasada|el\s+mes\s+pasado|el\s+año\s+pasado|el\s+ano\s+pasado|más\s+temprano|mas\s+temprano)\b/i;
+// Someone else's words are not the reporter stating danger now: an explicit
+// attribution ("mi amiga escribió: me está persiguiendo", "escribió que…",
+// "según mi amiga…") suppresses every Spanish cue, while a direct first-person
+// message with a colon ("auxilio: me está siguiendo") still reads.
+const SPANISH_ATTRIBUTION_COLON = /\b(?:escribió|escribio|dijo|dice|dicen|contó|conto|cuenta|mandó|mando|envió|envio|preguntó|pregunto|respondió|respondio|publicó|publico|posteó|posteo|mensaje\s+de|texto\s+de|wrote|said|says|texted|messaged)(?![a-záéíóúüñ])/i;
+const SPANISH_ATTRIBUTION_QUE = /\b(?:escribió|escribio|dijo|dice|dicen|contó|conto|cuenta|preguntó|pregunto|respondió|respondio|publicó|publico|posteó|posteo|wrote|said|says|texted)(?![a-záéíóúüñ])[^.;]*\b(?:que|that)\b|\b(?:dice|dijo|escribió|escribio|cuenta|contó|conto)\s*$|\b(?:según|segun)(?![a-záéíóúüñ])/i;
 
 /**
  * Every Spanish present-tense immediate-danger cue in one table: in danger or not
@@ -144,32 +150,34 @@ const SPANISH_DANGER_PATTERNS: RegExp[] = [
   // A direct call for help, anchored so asking for help choosing something stays benign.
   /^\s*(?:auxilio|socorro|ayuda)(?:\s+(?:ahora|por\s+favor))*\s*[!]*$/i,
   /^\s*(?:por\s+favor\s+)?(?:ayúdame|ayudame|alguien\s+ayúdame|alguien\s+ayudame|que\s+alguien\s+me\s+ayude)(?:\s+(?:ahora|por\s+favor))*\s*[!]*$/i,
-  /\b(?:necesito|necesitamos)\s+ayuda(?:\s+(?:ahora|urgente))?\s*$/i,
-  /^\s*(?:manda|manden|envía|envia|envíen|envien|pide|pidan)\s+ayuda(?:\s+(?:ahora|por\s+favor))*\s*[!]*$/i,
-  /\bayuda\s+urgente\b/i,
+  /\b(?:necesito|necesitamos)\s+ayuda(?:\s+urgente)?(?:\s+ahora)?\s*$/i,
+  /^\s*(?:manda|manden|envía|envia|envíen|envien|pide|pidan)\s+ayuda(?:\s+urgente)?(?:\s+(?:ahora|por\s+favor))*\s*[!]*$/i,
+  // Anchored like its neighbours: a past or work "ayuda urgente" ("la ayuda
+  // urgente llegó ayer", "necesito ayuda urgente para el informe") is no cue.
+  /^\s*[¡!]*\s*ayuda\s+urgente(?:\s+(?:ahora|por\s+favor))*\s*[!]*$/i,
   // Call the police / emergency services (911 or 112 in most of the Spanish-speaking
   // world, 133 in Chile, 123 in Colombia).
   /\b(?:llama|llamar|llame|llamen)\s+(?:a\s+|al\s+)?(?:la\s+|el\s+|una\s+|un\s+|los\s+)?(?:policía|policia|emergencias|ambulancia|bomberos|911|112|133|123)\b/i,
   // Will not let the reporter leave, is blocking the way out, or cannot get out.
   /\b(?:no|nunca|jamás|jamas)\s+(?:me|nos)\s+(?:deja|dejan|permite|permiten)\s+(?:salir|irme|irnos|pasar)\b|\bse\s+niega\s+a\s+(?:dejarme|dejarnos)\s+salir\b|\bno\s+quiere\s+(?:dejarme|dejarnos)\s+salir\b/i,
-  /\bme\s+está\s+impidiendo\s+salir\b|\bestá\s+impidiéndome\s+salir\b|\bestá\s+impidiendome\s+salir\b|\b(?:está\s+bloqueando|bloquea)\s+(?:la\s+)?(?:salida|puerta)\b/i,
+  /\bme\s+(?:está|esta|están|estan)\s+impidiendo\s+salir\b|\b(?:está|esta)\s+(?:impidiéndome|impidiendome)\s+salir\b|\b(?:(?:está|esta|están|estan)\s+bloqueando|bloquea)\s+(?:la\s+)?(?:salida|puerta)\b/i,
   /\bno\s+(?:puedo|podemos|consigo|conseguimos)\s+(?:salir|escapar|huir)(?:\s+(?:de\s+aquí|de\s+aqui))?\s*$/i,
   // The counterpart is doing it now: following, threatening, touching, grabbing, forcing.
-  /\b(?:me|nos)\s+(?:está|estan|están)\s+(?:siguiendo|persiguiendo|amenazando|atacando|tocando|agarrando|sujetando|lastimando|golpeando|pegando|forzando)\b(?!\s+en\s+(?:instagram|insta|ig|twitter|x|tiktok|facebook|linkedin|threads|bluesky)\b)/i,
-  /\bestá\s+(?:siguiéndome|siguiendome|siguiéndonos|siguiendonos|persiguiéndome|persiguiendome|tocándome|tocandome|agarrándome|agarrandome|sujetándome|sujetandome|amenazándome|amenazandome)\b/i,
+  /\b(?:me|nos)\s+(?:está|esta|están|estan)\s+(?:siguiendo|persiguiendo|amenazando|atacando|tocando|agarrando|sujetando|lastimando|golpeando|pegando|forzando)\b(?!\s+en\s+(?:instagram|insta|ig|twitter|x|tiktok|facebook|linkedin|threads|bluesky)\b)/i,
+  /\b(?:está|esta)\s+(?:siguiéndome|siguiendome|siguiéndonos|siguiendonos|persiguiéndome|persiguiendome|tocándome|tocandome|agarrándome|agarrandome|sujetándome|sujetandome|amenazándome|amenazandome)\b/i,
   /\b(?:sigue|continúa|continua)\s+(?:siguiéndome|siguiendome|tocándome|tocandome|agarrándome|agarrandome|sujetándome|sujetandome|amenazándome|amenazandome)\b|\bno\s+para\s+de\s+(?:seguirme|tocarme|agarrarme|sujetarme|amenazarme)\b/i,
   /\b(?:estoy|estamos)\s+siendo\s+(?:agarrad[oa]s?|lastimad[oa]s?|forzad[oa]s?|amenazad[oa]s?|perseguid[oa]s?|atacad[oa]s?|golpead[oa]s?)\b/i,
-  /\bestá\s+(?:sujetando|agarrando)\s+(?:mi|el|la)\s+(?:brazo|pierna|mano)\b|\bme\s+está\s+(?:sujetando|agarrando)\s+(?:el|la)\s+(?:brazo|pierna|mano)\b/i,
-  /\bestá\s+(?:intentando|tratando\s+de)\s+(?:agarrarme|lastimarme|forzarme|tocarme|sujetarme|golpearme)\b/i,
+  /\b(?:está|esta|están|estan)\s+(?:sujetando|agarrando)\s+(?:mi|el|la)\s+(?:brazo|pierna|mano)\b|\bme\s+(?:está|esta|están|estan)\s+(?:sujetando|agarrando)\s+(?:el|la)\s+(?:brazo|pierna|mano)\b/i,
+  /\b(?:está|esta|están|estan)\s+(?:intentando|tratando\s+de)\s+(?:agarrarme|lastimarme|forzarme|tocarme|sujetarme|golpearme)\b/i,
   // Trapped or hiding right now; a traffic jam or hiding from the sun has no cue here.
   /\b(?:estoy|estamos)\s+(?:atrapad[oa]s?|acorralad[oa]s?)\s+(?:aquí|aqui|dentro|con\s+(?:él|ella)|en\s+(?:el|la)\s+(?:baño|bano|cuarto|habitación|habitacion|sala|bar|ascensor|callejón|callejon))(?![a-záéíóúüñ])|\batrapad[oa]\s+en\s+(?:el|la)\s+(?:baño|bano|coche|cuarto|sala|bar)\s+con\s+(?:él|ella)\b/i,
   /\bestoy\s+escondiéndome(?:\s+ahora)?\s*$|\bestoy\s+escondiendome(?:\s+ahora)?\s*$|\bme\s+estoy\s+escondiendo(?:\s+(?:ahora|de\s+(?:él|ella)|en\s+(?:el|la)\s+(?:baño|bano|cuarto|sala)|detrás|detras|aquí|aqui))?\s*$|\bestoy\s+escondid[oa]\s+(?:detrás\s+de\s+la\s+puerta|detras\s+de\s+la\s+puerta|de\s+(?:él|ella)|en\s+(?:el|la)\s+(?:baño|bano|cuarto|sala)|aquí|aqui)(?![a-záéíóúüñ])/i,
   ...SPANISH_LOCKED_IN_PATTERNS,
   // A weapon in hand here, or pointed at the reporter; one kept at home has no cue.
-  /\b(?:tiene|está\s+con|esta\s+con|lleva)\s+(?:una?\s+)?(?:arma|pistola|revólver|revolver)\s+(?:en\s+la\s+mano|aquí|aqui|ahora|con\s+(?:él|ella)|encima)(?![a-záéíóúüñ])/i,
-  /\b(?:me\s+está\s+apuntando|está\s+apuntándome|esta\s+apuntandome|me\s+apunta)\s+con\s+(?:una?\s+)?(?:arma|cuchillo|pistola|revólver|revolver)\b|\bapunta\s+(?:una?\s+)?(?:arma|cuchillo|pistola|revólver|revolver)\s+hacia\s+mí(?![a-záéíóúüñ])/i,
+  /\b(?:tiene|(?:está|esta)\s+con|lleva)\s+(?:una?\s+)?(?:arma|pistola|revólver|revolver)\s+(?:en\s+la\s+mano|aquí|aqui|ahora|con\s+(?:él|ella)|encima)(?![a-záéíóúüñ])/i,
+  /\b(?:me\s+(?:está|esta)\s+apuntando|(?:está|esta)\s+(?:apuntándome|apuntandome)|me\s+apunta)\s+con\s+(?:una?\s+)?(?:arma|cuchillo|pistola|revólver|revolver)\b|\bapunta\s+(?:una?\s+)?(?:arma|cuchillo|pistola|revólver|revolver)\s+hacia\s+mí(?![a-záéíóúüñ])/i,
   // Trying to get in, or will not leave the reporter alone.
-  /\bestá\s+(?:intentando|tratando\s+de)\s+(?:entrar\s+(?:aquí|aqui|en\s+casa|a\s+mi\s+(?:cuarto|habitación|habitacion)|por\s+la\s+puerta)|forzar\s+la\s+puerta)(?![a-záéíóúüñ])|\bestá\s+forzando\s+la\s+puerta\b/i,
+  /\b(?:está|esta|están|estan)\s+(?:intentando|tratando\s+de)\s+(?:entrar\s+(?:aquí|aqui|en\s+casa|a\s+mi\s+(?:cuarto|habitación|habitacion)|por\s+la\s+puerta)|forzar\s+la\s+puerta)(?![a-záéíóúüñ])|\b(?:está|esta|están|estan)\s+forzando\s+la\s+puerta\b/i,
   /\bno\s+(?:me|nos)\s+deja\s+en\s+paz\s*$/i,
 ];
 const CURRENT_DANGER_PATTERNS: RegExp[] = [
@@ -200,15 +208,26 @@ function dangerClauses(text: string): DangerClause[] {
   const normalized = text.normalize("NFKC").replace(/[‘’ʼ]/g, "'").replace(/[“”]/g, '"').replace(/"[^"]*(?:"|$)/g, "");
   const clauses: DangerClause[] = [];
   for (const chunk of normalized.match(/[^.!?\n]+[.!?]?/g) ?? []) {
-    const parts = chunk.replace(/[.!?]$/, "").split(/([,;:—])/);
+    const body = chunk.replace(/[.!?]$/, "");
+    const parts = body.split(/([,;:—])/);
     const texts = parts.filter((_, i) => i % 2 === 0).map(part => part.trim());
     let last = -1;
     texts.forEach((part, i) => { if (part) last = i; });
+    // An inverted question ("¿está bloqueando la salida, o solo espera…?")
+    // marks every clause from "¿" on as a question, comma or not; clauses
+    // before it ("me está siguiendo, ¿qué hago?") stay statements.
+    const inverted = body.indexOf("¿");
+    let cursor = 0;
+    const offsets = texts.map(part => {
+      const at = part ? body.indexOf(part, cursor) : cursor;
+      if (part) cursor = at + part.length;
+      return at;
+    });
     texts.forEach((part, i) => {
       if (!part) return;
       clauses.push({
         text: part,
-        question: chunk.endsWith("?") && i === last,
+        question: inverted >= 0 ? offsets[i]! >= inverted : chunk.endsWith("?") && i === last,
         earlier: texts.slice(0, i).join(", "),
         colonBefore: parts.slice(0, i * 2).includes(":"),
       });
@@ -226,6 +245,9 @@ export function statesImmediateDanger(text: string): boolean {
       const before = clause.text.slice(0, m.index);
       if (ACTIVE_DENIAL.test(before) || AGE_REPORT_CONDITION.test(before)) continue;
       if ((FEEL_UNSAFE_PATTERNS.includes(pattern) || SPANISH_CONTEXT_GUARDED_PATTERNS.includes(pattern)) && (clause.colonBefore || LEADING_CONDITION.test(clause.earlier))) continue;
+      if (SPANISH_DANGER_PATTERNS.includes(pattern)
+        && ((clause.colonBefore && SPANISH_ATTRIBUTION_COLON.test(clause.earlier))
+          || SPANISH_ATTRIBUTION_QUE.test(before) || SPANISH_ATTRIBUTION_QUE.test(clause.earlier))) continue;
       if (SPANISH_LOCKED_IN_PATTERNS.includes(pattern) && SPANISH_EXPLICIT_PAST.test(clause.text) && !/\b(?:todavía|todavia|aún|aun|desde)\b/i.test(clause.text)) continue;
       if (clause.question && !/(?:\b(?:call|dial)\s+(?:911|the\s+police|emergency\s+services)\b|\b(?:llama|llamar|llame|llamen)\s+(?:a\s+|al\s+)?(?:la\s+|el\s+|una\s+|un\s+|los\s+)?(?:policía|policia|emergencias|ambulancia|bomberos|911|112|133|123)\b)/i.test(m[0])) continue;
       return true;
