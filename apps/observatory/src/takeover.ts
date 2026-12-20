@@ -112,7 +112,7 @@ export class TakeoverAgent implements PersonaAgent {
     if (!booked && d.messageType === "proposal" && pid && answer !== "unclear") {
       const decision = answer === "no" ? "decline" : answer === "counter" ? "counter" : "accept";
       const pr = mem.proposals[pid] ?? { decision, plannedShow: false, enjoyment: 0, others: d.participants?.filter(x => x !== ctx.persona.id) ?? [] };
-      mem.proposals[pid] = { ...pr, decision, plannedShow: decision !== "decline" };
+      mem.proposals[pid] = { ...pr, decision, plannedShow: decision === "accept" };
       return { ...base, intent: decision, decision };
     }
     if (d.messageType === "onboarding" || d.messageType === "question") { mem.questionsAnswered++; return { ...base, intent: "answer_question" }; }
