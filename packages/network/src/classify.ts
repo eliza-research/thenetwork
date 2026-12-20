@@ -1546,9 +1546,11 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // and runs of whitespace collapse to one space, so a
 // double-spaced decline still declines, while the space
 // inside a two-word name is kept. Korean particles attach
-// directly to a name ("Ana를 다시 만나고 싶지 않아요"), so
-// a captured name is one or two full non-Korean Unicode
-// tokens before the particle "를" / "와" / "랑" / "하고"
+// directly to a name ("Ana를 다시 만나고 싶지 않아요",
+// "Robin을 다시 만나고 싶지 않아요"), so a captured name
+// is one or two full non-Korean Unicode tokens before the
+// particle, in both its vowel-final and consonant-final
+// shapes: "를" / "을", "와" / "과", "랑" / "이랑", "하고"
 // (so "Ana Maria를 다시 만나고 싶지 않아요" keeps the
 // whole name), matched literally and only that name:
 // "José" is never read as "Jos" and declining "Robin"
@@ -1587,7 +1589,7 @@ const KO_NAME = String.raw`(?<name>(?!${KO_NAME_STOP}(?![\p{L}\p{M}]))${KO_TOKEN
 const KO_AGAIN_ADV = String.raw`(?:다시 |또 |더 이상 )?`;
 const KO_DECLINE_END = String.raw`만나고 싶지(?:는)? (?:않아요|않습니다|않아)`;
 const KO_NAMED_DECLINE = new RegExp(
-  String.raw`${KO_NAME}(?: 씨)?(?:를|와|랑|하고) ${KO_AGAIN_ADV}${KO_DECLINE_END}`,
+  String.raw`${KO_NAME}(?: 씨)?(?:를|을|와|과|이랑|랑|하고) ${KO_AGAIN_ADV}${KO_DECLINE_END}`,
   "gu",
 );
 const KO_OBJECT = String.raw`(?:커피|음악|영화|음식|요리)`;
@@ -1601,16 +1603,16 @@ const KO_FEEDBACK_TABLE: [RegExp, string][] = [
   // and consumes its repeat cue within its own clause,
   // stopping at a contrast-clause boundary ("하지만") and
   // never swallowing a negated decline.
-  [new RegExp(String.raw`(?:${KO_TOKEN}(?: ${KO_TOKEN})?(?: 씨)?(?:를|와|랑|하고) )?(?:다시 |또 )?(?:만나고|이야기하고) 싶(?:을지|은지) 모르겠어요`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?:${KO_TOKEN}(?: ${KO_TOKEN})?(?: 씨)?(?:를|을|와|과|이랑|랑|하고) )?(?:다시 |또 )?(?:만나고|이야기하고) 싶(?:을지|은지) 모르겠어요`, "gu"), "not sure about meeting"],
   [new RegExp(String.raw`(?:아마|어쩌면)${KO_HEDGE_GAP}${KO_REPEAT_CUE}`, "gu"), "not sure about meeting"],
   [/(?:다시 |또 )?만나고 싶지만 (?:아직 )?모르겠어요/gu, "not sure about meeting"],
   // Unrelated subjects stay unread: food, weather, a film, a
   // venue or its staff with a feedback adjective is not
   // counterpart sentiment.
   [/(?:영화|음악|음식|요리|커피|날씨|식당|의자)(?:가|는|이|은) (?:정말 )?(?:즐거웠어요|좋았어요|나빴어요|안 좋았어요|지루했어요|맛있었어요|재미있었어요|재미없었어요|끔찍했어요|딱딱했어요)/gu, "it was noted"],
-  [/(?:직원|스태프)(?:가|는) (?:정말 )?(?:친절했어요|무례했어요|인상이 좋았어요)/gu, "it was noted"],
-  [/(?:형|누나|오빠|언니|여동생|남동생|가족|친구)(?:를|을|와|랑|하고) (?:다시 |또 )?만나고 싶지 (?:않아요|않습니다)/gu, "it was noted"],
-  [/(?:형|누나|오빠|언니|여동생|남동생|가족|친구)(?:를|을|와|랑|하고) (?:다시 |또 )?만나고 싶어요(?!지)/gu, "it was noted"],
+  [/(?:직원|스태프)(?:이|가|은|는) (?:정말 )?(?:친절했어요|무례했어요|인상이 좋았어요)/gu, "it was noted"],
+  [/(?:형|누나|오빠|언니|여동생|남동생|가족|친구)(?:를|을|와|과|이랑|랑|하고) (?:다시 |또 )?만나고 싶지 (?:않아요|않습니다)/gu, "it was noted"],
+  [/(?:형|누나|오빠|언니|여동생|남동생|가족|친구)(?:를|을|와|과|이랑|랑|하고) (?:다시 |또 )?만나고 싶어요(?!지)/gu, "it was noted"],
   [/(?:영화를 (?:다시 |또 )?보고 싶어요|다시 영화를 보고 싶어요)/gu, "it was noted"],
   // Liking the food, coffee, music or film is not praise of
   // the counterpart: the object guard runs before any
@@ -1668,7 +1670,7 @@ const KO_FEEDBACK_TABLE: [RegExp, string][] = [
   // Meeting again: a repeat, another meeting, or doing it
   // again, with or without the again-adverb. Named forms
   // first, then the generic fallback.
-  [new RegExp(String.raw`${KO_TOKEN}(?: ${KO_TOKEN})?(?: 씨)?(?:를|와|랑|하고) (?:다시 |또 )만나고 싶어요(?!지|을지|은지)`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`${KO_TOKEN}(?: ${KO_TOKEN})?(?: 씨)?(?:를|을|와|과|이랑|랑|하고) (?:다시 |또 )만나고 싶어요(?!지|을지|은지)`, "gu"), "want to meet again"],
   [/(?:그녀를|그를|그녀와|그와) (?:다시 |또 )만나고 싶어요(?!지)/gu, "want to meet again"],
   [/(?:다시 |또 )만나고 싶어요(?!지|을지|은지)/gu, "want to meet again"],
   [/(?:다시 |또 )만나고 싶습니다/gu, "want to meet again"],

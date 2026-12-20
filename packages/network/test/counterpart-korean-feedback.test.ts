@@ -103,6 +103,22 @@ describe("Korean counterpart feedback", () => {
     expect(againDeclineForCounterpart("Ana를 다시 만나고 싶을지 모르겠어요", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("여동생을 다시 만나고 싶지 않아요", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("Ana 씨를 다시 만나고 싶지 않아요", ["Ana"])).toBe(true);
+    // Consonant-final particles keep the named target too:
+    // "을" / "과" / "이랑" decline Robin, never Ana.
+    expect(againDeclineForCounterpart("Robin을 다시 만나고 싶지 않아요", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("Robin을 다시 만나고 싶지 않아요", ["Robin"])).toBe(true);
+    expect(againDeclineForCounterpart("Robin를 다시 만나고 싶지 않아요", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("Robin과 다시 만나고 싶지 않아요", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("Robin과 다시 만나고 싶지 않아요", ["Robin"])).toBe(true);
+    expect(againDeclineForCounterpart("Robin이랑 다시 만나고 싶지 않아요", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("Robin이랑 다시 만나고 싶지 않아요", ["Robin"])).toBe(true);
+    expect(againDeclineForCounterpart("Ana Kim을 다시 만나고 싶지 않아요", ["Ana Kim"])).toBe(true);
+    expect(againDeclineForCounterpart("Ana Kim을 다시 만나고 싶지 않아요", ["Ana"])).toBe(false);
+    expect(feedbackOf("Robin을 다시 만나고 싶지 않아요").again).toBe(false);
+    expect(feedbackOf("Robin을 다시 만나고 싶어요").again).toBe(true);
+    expect(againDeclineForCounterpart("Robin을 다시 만나고 싶어요", ["Robin"])).toBe(false);
+    expect(againDeclineForCounterpart("Robin을 다시 만나고 싶을지 모르겠어요", ["Robin"])).toBe(false);
+    expect(againDeclineForCounterpart("형과 다시 만나고 싶지 않아요", ["Ana"])).toBe(false);
   });
 
   test("benign controls stay unread", () => {
@@ -132,6 +148,19 @@ describe("Korean counterpart feedback", () => {
       ["직원이 무례했어요", "neutral", false],
       ["스태프가 친절했어요", "neutral", false],
       ["스태프가 무례했어요", "neutral", false],
+      // Staff praise and criticism stay neutral under every
+      // subject/topic particle (이/가/은/는), with or without
+      // 정말; bare 정말 친절했어요 above stays positive.
+      ["직원은 정말 친절했어요", "neutral", false],
+      ["직원은 정말 무례했어요", "neutral", false],
+      ["직원이 정말 친절했어요", "neutral", false],
+      ["직원이 정말 무례했어요", "neutral", false],
+      ["스태프는 정말 친절했어요", "neutral", false],
+      ["스태프는 정말 무례했어요", "neutral", false],
+      ["직원은 인상이 좋았어요", "neutral", false],
+      ["형과 다시 만나고 싶지 않아요", "neutral", false],
+      ["형이랑 다시 만나고 싶어요", "neutral", false],
+      ["Robin을 다시 만나고 싶을지 모르겠어요", "neutral", false],
       ["식당이 좋았어요", "neutral", false],
       ["식당이 끔찍했어요", "neutral", false],
       ["의자가 딱딱했어요", "neutral", false],
