@@ -67,7 +67,7 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
   const keep = (...keys: string[]) => { for (const k of keys) if (isEventScalar(p[k]) && p[k] !== undefined) detail[k] = p[k]; };
   switch (row.type) {
     case "member_joined": text = "Joined the Network"; break;
-    case "opportunity_proposed": text = `${human(p.source ?? "engine")} proposed a ${human(p.kind ?? "opportunity")}`; keep("source", "kind"); break;
+    case "opportunity_proposed": { const src = typeof p.source === "string" && p.source.trim() ? human(p.source) : "engine"; const kind = typeof p.kind === "string" && p.kind.trim() ? human(p.kind) : "opportunity"; text = `${src} proposed a ${kind}`; keep("source", "kind"); break; }
     case "member_accepted": text = `${name(row.actor_id ?? "")} said yes`; severity = "good"; break;
     case "member_declined": text = `${name(row.actor_id ?? "")} passed`; break;
     case "meeting_scheduled":
