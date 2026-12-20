@@ -1592,8 +1592,8 @@ const BN_FEEDBACK_TABLE: [RegExp, string][] = [
   // A hedge about repeating is not a yes, named or unnamed,
   // and consumes its repeat cue within its own clause,
   // stopping at a contrast-clause boundary ("কিন্তু"/"তবে").
-  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:আমি নিশ্চিত নই(?: যে)?|আমি জানি না(?: যে)?|হয়তো)${BN_HEDGE_GAP}(?:আবার )?দেখা করতে চাই(?![\p{L}\p{M}])(?!\s+না(?![\p{L}\p{M}]))`, "gu"), "not sure about meeting"],
-  [new RegExp(String.raw`(?<![\p{L}\p{M}])আমি${BN_HEDGE_GAP}দেখা করতে চাই(?![\p{L}\p{M}])(?!\s+না(?![\p{L}\p{M}]))\s*,?\s*(?:কিন্তু|তবে) আমি নিশ্চিত নই(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:আমি নিশ্চিত নই(?: যে)?|আমি জানি না(?: যে)?|হয়তো)${BN_HEDGE_GAP}(?:এটা আবার করতে চাই|(?:আবার )?দেখা করতে চাই)(?![\p{L}\p{M}])(?!\s+না(?![\p{L}\p{M}]))`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])আমি${BN_HEDGE_GAP}(?:এটা আবার করতে চাই|দেখা করতে চাই)(?![\p{L}\p{M}])(?!\s+না(?![\p{L}\p{M}]))\s*,?\s*(?:কিন্তু|তবে) আমি নিশ্চিত নই(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
   // Unrelated subjects stay unread: food, weather, a film, a
   // venue or its staff with a feedback adjective is not
   // counterpart sentiment.
@@ -1627,7 +1627,8 @@ const BN_FEEDBACK_TABLE: [RegExp, string][] = [
   [/(?<![\p{L}\p{M}])আমি (?:ওর|তার) (?:সাথে|সঙ্গে) আবার দেখা করতে চাই না(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
   [/(?<![\p{L}\p{M}])আমি আবার (?:ওর|তার) (?:সাথে|সঙ্গে) দেখা করতে চাই না(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
   [/(?<![\p{L}\p{M}])আমি আবার দেখা করতে চাই না(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
-  [/(?<![\p{L}\p{M}])(?:ওর|তার) সাথে আবার দেখা করার কোনো পরিকল্পনা নেই(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:ওর|তার) (?:সাথে|সঙ্গে) আবার দেখা করার কোনো পরিকল্পনা নেই(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])আমি (?:ওর|তার) (?:সাথে|সঙ্গে) দেখা করতে চাই না(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
   [/(?<![\p{L}\p{M}])আমি এটা আবার করতে চাই না(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
   [/(?<![\p{L}\p{M}])একবারই যথেষ্ট(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
   // Negative: no connection, nothing in common, not my type.
@@ -1676,6 +1677,7 @@ const BN_FEEDBACK_TABLE: [RegExp, string][] = [
   [/(?<![\p{L}\p{M}])আমি (?:ওর|তার) (?:সাথে|সঙ্গে) আবার দেখা করতে চাই(?![\p{L}\p{M}])(?!\s+না(?![\p{L}\p{M}]))/gu, "want to meet again"],
   [/(?<![\p{L}\p{M}])আমি আবার (?:ওর|তার) (?:সাথে|সঙ্গে) দেখা করতে চাই(?![\p{L}\p{M}])(?!\s+না(?![\p{L}\p{M}]))/gu, "want to meet again"],
   [/(?<![\p{L}\p{M}])আমি আবার দেখা করতে চাই(?![\p{L}\p{M}])(?!\s+না(?![\p{L}\p{M}]))/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])আমি (?:ওর|তার) (?:সাথে|সঙ্গে) দেখা করতে চাই(?![\p{L}\p{M}])(?!\s+না(?![\p{L}\p{M}]))/gu, "want to meet again"],
   [/(?<![\p{L}\p{M}])চলো আবার দেখা করি(?![\p{L}\p{M}])/gu, "want to meet again"],
   [/(?<![\p{L}\p{M}])আশা করি (?:আমরা )?আবার দেখা করব(?![\p{L}\p{M}])/gu, "want to meet again"],
   [/(?<![\p{L}\p{M}])আমি এটা আবার করতে চাই(?![\p{L}\p{M}])(?!\s+না(?![\p{L}\p{M}]))/gu, "want to meet again"],
@@ -1683,7 +1685,7 @@ const BN_FEEDBACK_TABLE: [RegExp, string][] = [
 function bengaliFeedbackText(t: string, keepNamedDecline = false): string {
   const nfc = t.normalize("NFC");
   if (!BN_FEEDBACK_MARKER.test(nfc)) return t;
-  let out = nfc.replace(/\s+/g, " ");
+  let out = nfc.replace(/\s+/g, " ").replace(/।/g, ".");
   if (keepNamedDecline) {
     const keep = (_m: string, name: string) =>
       `don't want to meet ${name} again`;

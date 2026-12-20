@@ -68,6 +68,9 @@ describe("Bengali counterpart feedback", () => {
       "সাক্ষাৎটা খুব ভালো ছিল, আমি ওর সাথে আবার দেখা করতে চাই",
       "আমি Marko-র সাথে আবার দেখা করতে চাই", "আমি Robin-এর সাথে আবার দেখা করতে চাই",
       "আমি আবার ওর সাথে দেখা করতে চাই", "আশা করি আবার দেখা করব",
+      "আমি ওর সাথে দেখা করতে চাই", "আমি তার সঙ্গে দেখা করতে চাই",
+      "হয়তো আমি ওর সঙ্গে আবার দেখা করতে চাই। আমি ওর সঙ্গে আবার দেখা করতে চাই",
+      "হয়তো আমি ওর সঙ্গে আবার দেখা করতে চাই. আমি ওর সঙ্গে আবার দেখা করতে চাই",
     ];
     for (const sample of again) {
       expect(feedbackOf(sample).again, sample).toBe(true);
@@ -85,6 +88,8 @@ describe("Bengali counterpart feedback", () => {
       "আমি  আবার  দেখা  করতে  চাই  না।", "একবারই যথেষ্ট।",
       "আমি ওর সঙ্গে আবার দেখা করতে চাই না",
       "আমি তার সঙ্গে আবার দেখা করতে চাই না।", "আমি আবার দেখা করতে চাই না।",
+      "ওর সঙ্গে আবার দেখা করার কোনো পরিকল্পনা নেই",
+      "আমি ওর সাথে দেখা করতে চাই না", "আমি তার সঙ্গে দেখা করতে চাই না",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -183,6 +188,10 @@ describe("Bengali counterpart feedback", () => {
       ["আমার কফি খুব পছন্দ নয়", "neutral", false],
       ["কফি আমার খুব পছন্দ নয়", "neutral", false],
       ["সাক্ষাৎটা খুব বিরক্তিকর ছিল না, কিন্তু সে খুব দয়ালু", "positive", false],
+      ["হয়তো আমি এটা আবার করতে চাই", "neutral", false],
+      ["আমি এটা আবার করতে চাই, তবে আমি নিশ্চিত নই", "neutral", false],
+      ["আমি ওর সাথে দেখা করতে চাই না", "neutral", false],
+      ["হয়তো আমি ওর সাথে দেখা করতে চাই", "neutral", false],
     ];
     for (const [sample, sentiment, again] of benign) {
       expect(feedbackOf(sample).sentiment, sample).toBe(sentiment);
