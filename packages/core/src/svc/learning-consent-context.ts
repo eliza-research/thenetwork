@@ -1,4 +1,4 @@
-import { parseNetworkCollectionCommand, networkCollectionDeadline, NETWORK_COLLECTION_RETENTION_MS, type NetworkCollectionSelection } from "./learning-collection-command.js";
+import { parseNetworkCollectionCommand, networkCollectionDeadline, NETWORK_COLLECTION_MAX_WINDOW_MS, NETWORK_COLLECTION_RETENTION_MS, type NetworkCollectionSelection } from "./learning-collection-command.js";
 import { parseProfileReviewOwnerRequest, type ProfileReviewOwnerRequest } from "./profile-review-owner.js";
 
 export const LEARNING_CONSENT_CONTEXT_PATH = "/internal/profile-suggestions/consent-context";
@@ -72,7 +72,10 @@ export function parseLearningCollectionSelection(value: unknown): NetworkCollect
   const v = value as Record<string, unknown>;
   if (Object.keys(v).sort().join() !== "expiresAt,fields,pendingExpiresAt,retainAcceptedOnDisconnect,sources,timezone,windowEnd,windowStart"
     || ![v.windowStart,v.windowEnd,v.pendingExpiresAt,v.expiresAt].every(Number.isSafeInteger)
-    || typeof v.timezone !== "string" || typeof v.retainAcceptedOnDisconnect !== "boolean"
+    || (v.windowStart as number) < 0 || (v.windowEnd as number) <= (v.windowStart as number)
+    || (v.windowEnd as number) - (v.windowStart as number) > NETWORK_COLLECTION_MAX_WINDOW_MS
+    || (v.pendingExpiresAt as number) > (v.expiresAt as number)
+    || typeof v.timezone !== "string" || (v.timezone as string).length > 100 || typeof v.retainAcceptedOnDisconnect !== "boolean"
     || !Array.isArray(v.fields) || !v.fields.length || v.fields.length > 3 || new Set(v.fields).size !== v.fields.length
     || v.fields.some(x => !["interest","goal","availability_pattern"].includes(x as string))
     || !Array.isArray(v.sources) || !v.sources.length || v.sources.length > 2) return undefined;
@@ -84,6 +87,7 @@ export function parseLearningCollectionSelection(value: unknown): NetworkCollect
       || sources.has(x.source)) return undefined;
     sources.add(x.source);
   }
+  try { new Intl.DateTimeFormat("en", { timeZone: v.timezone as string }); } catch { return undefined; }
   return value as NetworkCollectionSelection;
 }
 
