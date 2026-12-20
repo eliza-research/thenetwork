@@ -67,6 +67,7 @@ export function ConnectedAssistantsView({
   if (view === "SignInFirstView" || view === "RetryLaterView" || view === "NotAllowedView") return <AuthMessageView view={view} retryHref={pageHref} {...props} />;
   const offers = offersFor(view);
   const lanesHref = lanesUrl ?? `${props.siteOrigin ?? ""}/lanes`;
+  const shownGrants = grants.filter((grant, index) => grants.findIndex((other) => other.id === grant.id) === index);
   return (
     <AuthShell title="Connected assistants" chrome={chromeFor(view)} {...props}>
       {notice ? <Alert variant="ok">Access removed.</Alert> : null}
@@ -74,7 +75,7 @@ export function ConnectedAssistantsView({
         <EmptyState title={`No assistant has access to your ${brandFor(props.app).name} account.`} />
       ) : (
         <ul className="flex flex-col gap-4">
-          {grants.map((grant, index) => {
+          {shownGrants.map((grant, index) => {
             const encodedUnnamed = grant.clientName?.startsWith(UNNAMED_HUB_APP_PREFIX) ?? false;
             const named = grant.clientName !== null && !encodedUnnamed;
             const card = grantCard(named);
