@@ -1555,15 +1555,15 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 const ID_NEG = String.raw`(?:nggak|gak|ga|tidak|tak)`;
 const ID_FEEDBACK_MARKER = /\b(?:seru|asik|asyik|nyambung|canggung|membosankan|ketemu|ketemuan|ngobrol|obrolan|kesamaan|tipeku|terima kasih|makasih|nggak|banget|ramah|menyenangkan|nyaman|kikuk|betah|ngalir|cocok|suasana|kesan|garing|kaku|ogah|pengen|semoga|lagi sama dia|klik|chemistry|ketawa|vibes-nya|tipeku|tipe saya|kesamaannya|kasar|aneh|biasa aja|parah|cukup sekali|jalan lagi|dia (?:asik|asyik|ramah|lucu|baik|menyenangkan))\b/;
 const ID_NAME = String.raw`(?<name>(?!dia\b|film\b|lagi\b|sama\b|yuk\b|ya\b)[a-z]+)`;
-const ID_NAMED_DECLINE_BEFORE = new RegExp(String.raw`\b${ID_NEG}\s+(?:mau|pengen|ingin)\s+(?:ketemu|ketemuan|jalan)\s+(?:lagi\s+sama\s+)?${ID_NAME}\s+lagi\b`, "g");
-const ID_NAMED_DECLINE_AFTER = new RegExp(String.raw`\b${ID_NEG}\s+(?:mau|pengen|ingin)\s+(?:ketemu|ketemuan|jalan)\s+lagi\s+sama\s+${ID_NAME}\b`, "g");
+const ID_NAMED_DECLINE_BEFORE = new RegExp(String.raw`\b${ID_NEG}\s+(?:mau|pengen|ingin)\s+(?:ketemu|ketemuan|jalan|ngobrol)\s+(?:lagi\s+sama\s+)?${ID_NAME}\s+lagi\b`, "g");
+const ID_NAMED_DECLINE_AFTER = new RegExp(String.raw`\b${ID_NEG}\s+(?:mau|pengen|ingin)\s+(?:ketemu|ketemuan|jalan|ngobrol)\s+lagi\s+sama\s+${ID_NAME}\b`, "g");
 const ID_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "terima kasih lagi" reads as "thanks
   // again", which the again reader already strips before a yes.
   [/\b(?:terima kasih|makasih)\s+(?:banyak\s+)?lagi\b/g, "thanks again"],
   [/\b(?:terima kasih|makasih)\b/g, "thanks"],
   // A hedge about repeating is not a yes, and consumes its repeat cue.
-  [new RegExp(String.raw`\b(?:${ID_NEG}\s+yakin|ragu|masih ragu)\b[^.!?]*\b(?:ketemu|ketemuan|jalan)\s+lagi\b`, "g"), "not sure about meeting"],
+  [new RegExp(String.raw`\b(?:${ID_NEG}\s+yakin|ragu|masih ragu)\b[^.!?]*\b(?:ketemu|ketemuan|jalan|ngobrol)\s+lagi\b`, "g"), "not sure about meeting"],
   // Unrelated subjects stay unread: a film, food or a venue with a
   // feedback adjective is not counterpart sentiment.
   [/\b(?:film|makanan|restoran|tempat|pelajaran|kursi)(?:nya|\s+itu)\s+(?:\w+\s+)?(?:seru|asik|asyik|lucu|enak|membosankan|nyaman|nggak enak|nggak nyaman)(?:\s+banget)?\b/g, "it was noted"],
@@ -1578,8 +1578,8 @@ const ID_FEEDBACK_TABLE: [RegExp, string][] = [
   // Declining to meet again, named or not, before any repeat cue is read.
   [ID_NAMED_DECLINE_BEFORE, "don't want to meet them again"],
   [ID_NAMED_DECLINE_AFTER, "don't want to meet them again"],
-  [new RegExp(String.raw`\b${ID_NEG}\s+(?:mau|pengen|ingin)\s+(?:ketemu|ketemuan|jalan)(?:\s+dia)?\s+lagi(?:\s+sama\s+dia)?\b`, "g"), "don't want to meet them again"],
-  [new RegExp(String.raw`\b${ID_NEG}\s+usah\s+(?:ketemu|ketemuan)\s+lagi\b|\bjangan\s+(?:ketemu|ketemuan)\s+lagi\b|\bogah\s+(?:ketemu|ketemuan)\s+lagi\b`, "g"), "don't want to meet them again"],
+  [new RegExp(String.raw`\b${ID_NEG}\s+(?:mau|pengen|ingin)\s+(?:ketemu|ketemuan|jalan|ngobrol)(?:\s+dia)?\s+lagi(?:\s+sama\s+dia)?\b`, "g"), "don't want to meet them again"],
+  [new RegExp(String.raw`\b${ID_NEG}\s+usah\s+(?:ketemu|ketemuan|ngobrol)\s+lagi\b|\bjangan\s+(?:ketemu|ketemuan|ngobrol)\s+lagi\b|\bogah\s+(?:ketemu|ketemuan|ngobrol)\s+lagi\b`, "g"), "don't want to meet them again"],
   [/\bcukup\s+sekali\s+(?:aja|saja)\b/g, "don't want to meet them again"],
   // Negative: no chemistry, no click, nothing in common, not my type.
   [new RegExp(String.raw`\b${ID_NEG}\s+ada\s+chemistry(?:-nya)?\b|\bchemistry-nya\s+${ID_NEG}\s+(?:dapet|dapat)\b`, "g"), "no chemistry"],

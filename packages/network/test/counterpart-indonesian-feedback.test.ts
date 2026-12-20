@@ -52,6 +52,7 @@ describe("Indonesian counterpart feedback", () => {
       "nggak mau ketemu lagi", "nggak mau ketemu dia lagi", "nggak usah ketemu lagi",
       "jangan ketemu lagi", "nggak mau ketemuan lagi", "cukup sekali aja",
       "nggak mau jalan lagi sama dia", "ogah ketemu lagi",
+      "nggak mau ngobrol lagi sama dia", "nggak usah ngobrol lagi", "jangan ngobrol lagi", "ogah ngobrol lagi",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -65,6 +66,9 @@ describe("Indonesian counterpart feedback", () => {
     expect(againDeclineForCounterpart("nggak mau ketemu lagi sama Marie", ["Marie"])).toBe(true);
     expect(againDeclineForCounterpart("nggak mau ketemu Renée lagi", ["Renée"])).toBe(true);
     expect(againDeclineForCounterpart("nggak mau jalan lagi sama Marie", ["Marie"])).toBe(true);
+    expect(againDeclineForCounterpart("tidak mau ngobrol lagi sama Marie", ["Marie"])).toBe(true);
+    expect(againDeclineForCounterpart("tidak mau ngobrol lagi sama Marie", ["Jan"])).toBe(false);
+    expect(againDeclineForCounterpart("nggak mau ngobrol Marie lagi", ["Marie"])).toBe(true);
     expect(againDeclineForCounterpart("mau ketemu Marie lagi", ["Marie"])).toBe(false);
   });
 
@@ -75,6 +79,8 @@ describe("Indonesian counterpart feedback", () => {
       ["makasih lagi", "neutral", false],
       ["nggak yakin mau ketemu lagi", "neutral", false],
       ["ragu mau ketemu lagi", "neutral", false],
+      ["ragu mau ngobrol lagi", "neutral", false],
+      ["nggak yakin mau ngobrol lagi", "neutral", false],
       ["nggak canggung kok", "neutral", false],
       ["dia nggak kasar", "neutral", false],
       ["nggak membosankan kok", "neutral", false],
