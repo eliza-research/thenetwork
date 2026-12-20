@@ -65,6 +65,7 @@ describe("Catalan counterpart feedback", () => {
       "vull tornar a veure la Maria",
       "m'agradaria que tornéssim a quedar",
       "quedem un altre cop",
+      "per què no tornem a quedar?",
       "vull fer-ho un altre cop",
       "la trobada va ser fantàstica, vull tornar a quedar",
     ];
@@ -85,6 +86,9 @@ describe("Catalan counterpart feedback", () => {
       "no m'agradaria tornar a veure-la",
       "no vull que tornem a quedar",
       "no m'agradaria que tornéssim a quedar",
+      "prefereixo que no tornem a quedar",
+      "prefereixo que no tornéssim a quedar",
+      "la trobada va ser fantàstica, però prefereixo que no tornem a quedar",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -120,6 +124,15 @@ describe("Catalan counterpart feedback", () => {
       ["vull tornar a veure el partit", "neutral", false],
       ["no vull tornar a veure la sèrie", "neutral", false],
       ["no sé si vull tornar a veure la sèrie", "neutral", false],
+      ["vull tornar a veure les fotos", "neutral", false],
+      ["no vull tornar a veure les fotos", "neutral", false],
+      ["no sé si vull tornar a veure les fotos", "neutral", false],
+      ["vull tornar a veure l'obra", "neutral", false],
+      ["no vull tornar a veure l'obra", "neutral", false],
+      ["no sé si vull tornar a veure l'obra", "neutral", false],
+      ["vull tornar a veure el documental", "neutral", false],
+      ["no vull tornar a veure el documental", "neutral", false],
+      ["no sé si vull tornar a veure el documental", "neutral", false],
       ["no va ser avorrit", "neutral", false],
       ["la conversa no va ser avorrida", "neutral", false],
       ["ell no va ser maleducat", "neutral", false],

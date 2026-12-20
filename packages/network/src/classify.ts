@@ -1551,12 +1551,14 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // tornar a veure-la") and a negated negative ("no va ser avorrit",
 // "ell no va ser maleducat") stay unread, matching the English
 // readers; a negated meet-again ("no vull tornar a veure-la", "no
-// m'agradaria tornar a veure-la", "no vull que tornem a quedar")
-// is a decline, never an again, and a negated positive ("no vam
-// tenir bona quimica", "no m'ha agradat molt") reads negative,
-// never as the praise inside it. A hedge consumes its named form
-// too ("no se si vull tornar a veure la Maria"), non-person
-// objects ("la serie", "el partit") never enter the name slot,
+// m'agradaria tornar a veure-la", "no vull que tornem a quedar",
+// "prefereixo que no tornem a quedar") is a decline, never an
+// again, and a negated positive ("no vam tenir bona quimica",
+// "no m'ha agradat molt") reads negative, never as the praise
+// inside it. A hedge consumes its named form too ("no se si
+// vull tornar a veure la Maria"), non-person objects ("la
+// serie", "el partit", "les fotos", "l'obra", "el documental")
+// never enter the name slot,
 // and an elided article is consumed before the name, so "no vull
 // tornar a veure l'Anna" declines Anna.
 // Praise and dislike stay anchored to the meeting or the person,
@@ -1568,7 +1570,7 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // other-language text. A named decline keeps its name when the caller
 // asks about one counterpart, so declining Maria never declines Joan.
 const CA_FEEDBACK_MARKER = /(?:trobad|convers|quimica|agrad|torn|qued|gracies|avorr|incomod|maleduc|divert|simpat|dolc|riure|comu|tipus|gaudir|menjar|pellicula|cambrer|cadira|cans|cafe|dema|segur|motiu|vegada|connect|estrany|terrible|ambient|especial|malament|ganes|espero|meravell|fantastic|interessant|coneixer|facil parlar|passar|va anar|per a mi|altre cop|fred|experiencia|sopar|feia bon temps|prou|suficient|encantad|bonic)/;
-const CA_NAME = String.raw`(?<name>(?!(?:ella|ell|ells|elles|la|el|en|pellicula|menjar|serie|partit|sopar|concert|teatre|espectacle|programa|llibre|equip|temporada|episodi|capitol|ciutat|platja|museu)(?![a-z])|l')[a-z][a-z'-]*[a-z])`;
+const CA_NAME = String.raw`(?<name>(?!(?:ella|ell|ells|elles|la|el|en|les|pellicula|menjar|serie|partit|sopar|concert|teatre|espectacle|programa|llibre|equip|temporada|episodi|capitol|ciutat|platja|museu|fotos|obra|documental)(?![a-z])|l')[a-z][a-z'-]*[a-z])`;
 const CA_NAMED_DECLINE_SEE = new RegExp(String.raw`\bno (?:vull|m'agradaria) tornar a veure (?:la |el |en |l')?${CA_NAME}\b`, "g");
 const CA_NAMED_DECLINE_WITH = new RegExp(String.raw`\bno (?:vull|m'agradaria) tornar a quedar amb (?:la |el |en |l')?${CA_NAME}\b`, "g");
 const CA_FEEDBACK_TABLE: [RegExp, string][] = [
@@ -1591,13 +1593,17 @@ const CA_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\bno va ser (?:incomode|incomoda)\b|\bno em vaig sentir (?:incomode|incomoda)\b/g, "not uncomfortable"],
   [/\b(?:ell|ella) no va ser (?:molt )?(?:maleducat|maleducada)\b/g, "they were not rude"],
   [/\b(?:ell|ella) no es (?:estrany|estranya)\b/g, "it was not weird"],
+  // "Per que no tornem a quedar?" proposes meeting again; only the
+  // bare negated clause below ("prefereixo que no tornem a quedar")
+  // declines.
+  [/\bper que no (?:tornem|tornessim) a quedar\b/g, "want to meet again"],
   // Declining to meet again, named or not, before any repeat cue is
   // read: a negated meet-again reads again=false, never again=true.
   [CA_NAMED_DECLINE_SEE, "don't want to meet them again"],
   [CA_NAMED_DECLINE_WITH, "don't want to meet them again"],
   [/\bno (?:vull|m'agradaria) tornar a veure(?:-la|-les|'l|'ls)\b/g, "don't want to meet them again"],
   [/\bno (?:vull|m'agradaria) tornar a quedar(?: amb (?:ella|ell|ells|elles))?\b/g, "don't want to meet them again"],
-  [/\bno (?:vull|m'agradaria) que (?:tornem|tornessim) a quedar\b/g, "don't want to meet them again"],
+  [/\bno (?:vull|m'agradaria) que (?:tornem|tornessim) a quedar\b|\bno (?:tornem|tornessim) a quedar\b/g, "don't want to meet them again"],
   [/\bno tinc ganes de tornar a (?:quedar|veure(?:-la|-les|'l|'ls))\b/g, "don't want to meet them again"],
   [/\bno tornarem a quedar\b|\bno hi ha cap motiu per tornar a quedar\b/g, "don't want to meet them again"],
   [/\bno (?:vull|m'agradaria) tornar a fer-ho\b/g, "don't want to meet them again"],
