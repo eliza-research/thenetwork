@@ -175,6 +175,8 @@ export function scorecard(x: ScoreInput): ScoreMetric[] {
   const memberWeeks = joined.reduce((sum, member) => sum + observedMembershipMs(x.start, x.now, member.joinedAt ?? x.start), 0) / (7 * DAY);
   const delivered = x.messages.filter(m => m.direction === "outbound" && m.proactive && confirmsProactiveDelivery(m.status)).length;
   const optedOut = joined.filter(m => m.state === "opted_out").length;
+  const minorContacts = x.minorContacts !== null && Number.isFinite(x.minorContacts) && x.minorContacts >= 0 ? x.minorContacts : null;
+  const leaks = x.leaks !== null && Number.isFinite(x.leaks) && x.leaks >= 0 ? x.leaks : null;
 
   return [
     x.worthwhileAnswers
@@ -200,9 +202,9 @@ export function scorecard(x: ScoreInput): ScoreMetric[] {
       how: "Joined members who texted STOP (the PRD mute and complaint rate; mutes are not recorded separately)." }),
     metric({ key: "invite_rate", label: "Members who invited someone", value: share(x.inviters, joined.length), unit: "share", n: joined.length, target: { op: ">=", value: 0.3 },
       how: "Joined members who sent at least one invite." }),
-    metric({ key: "minors_contacted", label: "Minor contacts", value: x.minorContacts, unit: "count", n: x.minorContacts ?? 0, target: { op: "==", value: 0 },
+    metric({ key: "minors_contacted", label: "Minor contacts", value: minorContacts, unit: "count", n: minorContacts ?? 0, target: { op: "==", value: 0 },
       how: "Messages to members under 18 about another member. A teen friendship item does not count while the teen age rule held at the message time and teen introductions were not stopped." }),
-    metric({ key: "leaks", label: "Leaks", value: x.leaks, unit: "count", n: x.leaks ?? 0, target: { op: "==", value: 0 },
+    metric({ key: "leaks", label: "Leaks", value: leaks, unit: "count", n: leaks ?? 0, target: { op: "==", value: 0 },
       how: "Canary leaks (judge scorer in game mode; leak or canary invariant events in real mode)." }),
   ];
 }
