@@ -31,3 +31,9 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a chauffeur in Brooklyn, $50/hr").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("quarryman/quarrymen classify and count", () => {
+  expect(parseGigPosting("post a gig: need a quarryman in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need 2 quarrymen in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+  expect(parseGigPosting("post a gig: need two quarrymen in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+});
