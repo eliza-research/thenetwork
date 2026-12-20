@@ -109,7 +109,7 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
     case "review_invalidated": text = `Approved, then stopped on the re-check (${human(p.reason)}): nobody contacted`; severity = "warn"; keep("reason"); break;
     case "review_refused": text = `Review action refused: ${human(p.decision)} (${human(p.reason)})`; severity = "warn"; keep("decision", "reason"); break;
     case "review_judgment":
-      text = p.stale ? `Review judge read an older version (${human(p.verdict)}): read again` : `Review judge: ${human(p.verdict)}${p.reason && p.reason !== "none" ? ` (${human(p.reason)})` : ""}${p.rubric === "minor" ? ", strict rubric" : ""}`;
+      { const verdict = typeof p.verdict === "string" && p.verdict.trim() ? human(p.verdict) : "unspecified"; const reason = typeof p.reason === "string" && p.reason.trim() && p.reason !== "none" ? ` (${human(p.reason)})` : ""; text = p.stale ? `Review judge read an older version (${verdict}): read again` : `Review judge: ${verdict}${reason}${p.rubric === "minor" ? ", strict rubric" : ""}`; }
       severity = p.verdict === "approve" && !p.stale ? "good" : p.stale ? undefined : "warn"; keep("verdict", "reason", "rubric", "revision", "stale"); break;
     case "review_exception": text = `Held for staff: ${human(p.verdict)} (${human(p.reason)}); nobody contacted`; severity = "warn"; keep("verdict", "reason", "rubric", "revision"); break;
     case "review_stopped": text = `Stopped by staff before the reveal${p.by ? ` (${p.by})` : ""}`; severity = "warn"; keep("revision", "by"); break;
