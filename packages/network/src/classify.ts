@@ -1536,6 +1536,161 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Persian counterpart feedback, read from one table: every
+// cue is rewritten to the canonical English shape the
+// readers below already read, so "خیلی خوش گذشت", "بین ما
+// خیلی هماهنگی هست", "بین ما هیچ هماهنگی نیست", "احساس
+// ناراحتی کردم", "می‌خواهم دوباره او را ببینم" and
+// "نمی‌خواهم دوباره او را ببینم" land in the same
+// positive / negative / again / decline states as their
+// English forms. The text is NFC normalized first, Arabic
+// ي/ك fold to Persian ی/ک, zero-width non-joiners drop (so
+// "می‌خواهم" and "میخواهم" read alike), repeated spaces
+// collapse (so a double-spaced decline still declines),
+// and Persian sentence separators (، ؛ ؟) normalize to
+// their Latin shapes. Word edges are Unicode letter
+// boundaries, not \b, and a captured name is one or two
+// full Unicode tokens before "را" (so a two-word name like
+// "Ana Maria" is kept whole), matched literally and only
+// that name: "José" is never read as "Jos" and declining
+// "Robin" never declines "Rob". Guards run first:
+// gratitude ("دوباره ممنونم" is thanks, not a repeat), a
+// hedge ("مطمئن نیستم که می‌خواهم دوباره او را ببینم",
+// "شاید می‌خواهم دوباره Ana را ببینم") and a negated
+// negative ("ملاقات خسته‌کننده نبود", "او بی‌ادب نبود")
+// stay unread, matching the English readers; the hedge
+// consumes its repeat cue for a named counterpart exactly
+// as for an unnamed one, covers a hedged action ("مطمئن
+// نیستم که بخواهم این کار را دوباره انجام دهم"), never
+// swallows a negated decline, and stops at a
+// contrast-clause boundary, so "مطمئن نیستم، اما می‌خواهم
+// دوباره او را ببینم" still reads as a yes. A negated
+// meet-again, with or without the again-adverb
+// ("نمی‌خواهم دوباره Ana را ببینم", "نمی‌خواهم Ana را
+// دوباره ببینم", "نمی‌خواهم Ana را ببینم", "دیگر
+// نمی‌خواهم او را ببینم"), is a decline, never an again,
+// and is matched before the generic fallback, so praise
+// plus refusal ("او خیلی مهربان است، اما نمی‌خواهم دوباره
+// او را ببینم") still declines and declining Ana never
+// declines Marko. Praise and dislike stay anchored to the
+// meeting or the person, and the unrelated-object guard
+// (غذا, قهوه, آهنگ, فیلم) runs before the generic "از او
+// خوشم آمد" rewrite in both word orders, so food, coffee,
+// music, weather, staff and film remarks never read as
+// counterpart sentiment. Chemistry praise ("بین ما خیلی
+// هماهنگی هست") rewrites to "really enjoyed", never "we
+// clicked", which the again reader reads as a repeat. A
+// body with no Persian marker is left untouched.
+const FA_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:ملاقات|دیدار|صحبت|گفتگو|شب|غذا|قهوه|آهنگ|فیلم|کارکنان|پرسنل|صندلی|فضا|رستوران|هوا|من|او|ما|دوباره|ممنونم|شاید|مطمئن|خستهکننده|بیادب|ناراحتی|معذب|مهربان|دوستانه|هماهنگی|مشترک|عجیب|برادرم|خواهرم|دوستم|خسته|فردا|خوشم|خوش|خوب|بد|اما|ولی|میخواهم|نمیخواهم|ببینم|خندیدیم|خاصی|قصد|کافی|لذت|وقت|خوشحال|چیز|مشترکی|دیدنش|همدیگر|بیا|امیدوارم|بخواهم|انجام|تیپ|سلیقه|ارتباطی|همه)(?![\p{L}\p{M}])/u;
+const FA_TOKEN = String.raw`[\p{L}][\p{L}\p{M}']*(?:-[\p{L}][\p{L}\p{M}']*)*`;
+const FA_STOP = String.raw`(?:او|برادرم|خواهرم|دوستم|مادرم|پدرم|فیلم|قهوه|غذا|آهنگ|اما|ولی|فردا|کارکنان|پرسنل|را|دوباره|باز|ببینم|نمیخواهم|میخواهم|این|کار|staff)`;
+const FA_NAME = String.raw`(?<name>(?!${FA_STOP}(?![\p{L}\p{M}]))${FA_TOKEN}(?: (?!${FA_STOP}(?![\p{L}\p{M}]))${FA_TOKEN})?)`;
+const FA_WANT = String.raw`(?:میخواهم|دوست دارم)`;
+const FA_NEGWANT = String.raw`(?:نمیخواهم|دوست ندارم)`;
+const FA_NAMED_DECLINE = new RegExp(String.raw`(?<![\p{L}\p{M}])(?:دیگر )?${FA_NEGWANT} (?:دوباره )?${FA_NAME} را (?:دوباره )?ببینم(?![\p{L}\p{M}])`, "gu");
+const FA_NAMED_DECLINE_ALT = new RegExp(String.raw`(?<![\p{L}\p{M}])(?:دیگر )?${FA_NEGWANT} دوباره با ${FA_NAME} ملاقات کنم(?![\p{L}\p{M}])`, "gu");
+const FA_OBJECT = String.raw`(?:غذا|قهوه|آهنگ|موسیقی|فیلم)`;
+const FA_HEDGE_GAP = String.raw`(?:(?!(?:اما|ولی|نمیخواهم)(?![\p{L}\p{M}]))[^.!?;])*?`;
+const FA_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "دوباره ممنونم" reads as
+  // "thanks again", which the again reader already strips.
+  [/(?<![\p{L}\p{M}])(?:دوباره ممنونم|باز هم ممنونم|ممنونم دوباره)(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:خیلی )?ممنونم(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or unnamed,
+  // and consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("اما"/"ولی")
+  // and never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:مطمئن نیستم(?: که)?|شاید)${FA_HEDGE_GAP}(?:ببینم|ملاقات کنم|انجام دهم)(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${FA_WANT}${FA_HEDGE_GAP}(?:ببینم|ملاقات کنم)(?![\p{L}\p{M}])\s*[,;]?\s*(?:اما|ولی) مطمئن نیستم(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film, a
+  // venue or its staff with a feedback adjective is not
+  // counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:غذا|فیلم|هوا|رستوران|آهنگ|قهوه) (?:خیلی )?(?:خوب|عالی|خستهکننده|عجیب|بد) بود(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])صندلی (?:سفت|ناراحت) بود(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:کارکنان|پرسنل) (?:خیلی )?(?:مهربان|بیادب|دوستانه) (?:بودند|بود)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:${FA_WANT}|${FA_NEGWANT}) (?:دوباره )?(?:این )?فیلم را (?:دوباره )?ببینم(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:${FA_WANT}|${FA_NEGWANT}) (?:دوباره )?(?:برادرم|خواهرم|دوستم|مادرم|پدرم) را (?:دوباره )?ببینم(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:${FA_WANT}|${FA_NEGWANT}) دوباره با (?:برادرم|خواهرم|دوستم) ملاقات کنم(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  // Liking the food, coffee, music or film is not praise of
+  // the counterpart: the object guard runs before the generic
+  // "از او خوشم آمد" rewrite, for dislike as for praise, in
+  // both word orders.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])از ${FA_OBJECT} خوشم (?:آمد|میآید|نیامد|نمیآید)(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${FA_OBJECT} را (?:خیلی )?(?:دوست دارم|دوست ندارم)(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  // Negated negatives stay negated in the shape the negation
+  // reader reads.
+  [/(?<![\p{L}\p{M}])(?:ملاقات|صحبت|گفتگو) خستهکننده نبود(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])او بیادب نبود(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])(?:احساس ناراحتی نکردم|معذب نبودم)(?![\p{L}\p{M}])/gu, "not uncomfortable"],
+  [/(?<![\p{L}\p{M}])ملاقات بد نبود(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  [/(?<![\p{L}\p{M}])فضا عجیب نبود(?![\p{L}\p{M}])/gu, "it was not weird"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false, never
+  // again=true, and a named decline declines only that name.
+  [FA_NAMED_DECLINE, "don't want to meet them again"],
+  [FA_NAMED_DECLINE_ALT, "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:دیگر )?${FA_NEGWANT} (?:دوباره )?او را (?:دوباره )?ببینم(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:دیگر )?${FA_NEGWANT} (?:دوباره )?با او ملاقات کنم(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${FA_NEGWANT} دوباره (?:ببینمش|ملاقات کنیم)(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])قصد ندارم (?:دوباره )?او را (?:دوباره )?ببینم(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${FA_NEGWANT} این کار را دوباره انجام دهم(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])یک بار کافی است(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my type.
+  [/(?<![\p{L}\p{M}])بین ما هیچ (?:هماهنگی|ارتباطی) (?:نیست|شکل نگرفت)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])(?:بین ما )?(?:چیز مشترکی نداریم|هیچ چیز مشترکی نداریم)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])او (?:تیپ|سلیقه) من نیست(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:از دیدنش لذت نبردم|لذت نبردم)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])از او خوشم (?:نیامد|نمیآید)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:ملاقات|صحبت|شب) (?:خیلی )?خوب نبود(?![\p{L}\p{M}])/gu, "was not fun"],
+  [/(?<![\p{L}\p{M}])او (?:مهربان|دوستانه) نیست(?![\p{L}\p{M}])/gu, "rude"],
+  // Negative: awkward, uncomfortable, rude, boring, weird,
+  // meh. Bare adjectives stay anchored to the meeting or the
+  // person, so a self state ("خسته بودم") or a chair never
+  // reads.
+  [/(?<![\p{L}\p{M}])(?:احساس ناراحتی کردم|معذب بودم|خیلی معذب بودم)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])او (?:خیلی )?بیادب بود(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])ملاقات خیلی بد بود(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:ملاقات|صحبت|گفتگو) (?:خیلی )?خستهکننده بود(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])فضا (?:خیلی )?عجیب بود(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])چیز خاصی نبود(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really enjoyed",
+  // never "we clicked", which the again reader reads as a
+  // repeat.
+  [/(?<![\p{L}\p{M}])بین ما (?:خیلی هماهنگی هست|چیزهای مشترک زیادی داریم|خیلی چیز مشترک هست)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])صحبت کردن با او آسان بود(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])خیلی خندیدیم(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:خیلی خوش گذشت|خوش گذشت|از دیدنش خوشحال شدم|از دیدنش لذت بردم|لذت بردم)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])از او خوشم (?:آمد|میآید)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])همه چیز خوب بود(?![\p{L}\p{M}])/gu, "went well"],
+  [/(?<![\p{L}\p{M}])وقت خوبی با هم داشتیم(?![\p{L}\p{M}])/gu, "had a good time"],
+  [/(?<![\p{L}\p{M}])(?:ملاقات|صحبت|گفتگو|شب) (?:خیلی )?(?:خوب|عالی) بود(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])او (?:خیلی )?(?:مهربان|دوستانه|خندهدار) (?:است|بود)(?![\p{L}\p{M}])/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it
+  // again, with or without the again-adverb. Named forms
+  // first, then the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${FA_WANT} (?:دوباره )?${FA_NAME} را (?:دوباره )?ببینم(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${FA_WANT} دوباره با ${FA_NAME} ملاقات کنم(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${FA_WANT} (?:دوباره |باز هم )?او را (?:دوباره |باز هم )?ببینم(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${FA_WANT} (?:دوباره )?با او ملاقات کنم(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${FA_WANT} دوباره (?:ببینمش|ملاقات کنیم)(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [/(?<![\p{L}\p{M}])(?:بیا دوباره همدیگر را ببینیم|امیدوارم دوباره همدیگر را ببینیم)(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${FA_WANT} این کار را دوباره انجام دهم(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function persianFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC").replace(/ي/g, "ی").replace(/ك/g, "ک").replace(/‌/g, "");
+  if (!FA_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ").replace(/،/g, ",").replace(/؛/g, ";").replace(/؟/g, "?");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name} again`;
+    out = out.replace(FA_NAMED_DECLINE, keep);
+    out = out.replace(FA_NAMED_DECLINE_ALT, keep);
+  }
+  for (const [rx, repl] of FA_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1706,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = persianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1759,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = persianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'", true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
