@@ -58,6 +58,7 @@ describe("Finnish counterpart feedback", () => {
       "haluaisin tavata Mariaa uudelleen",
       "haluan nähdä hänet uudelleen",
       "tapaaminen oli mahtava, haluaisin tavata uudelleen",
+      "haluaisin tavata uudestaan", "tavataan uudestaan",
     ];
     for (const sample of again) {
       expect(feedbackOf(sample).again, sample).toBe(true);
@@ -84,10 +85,37 @@ describe("Finnish counterpart feedback", () => {
       "en haluaisi nähdä häntä enää",
       "emme halua nähdä häntä enää",
       "en halua tavata hänen kanssa enää",
+      // "ketään" (anyone) in the object slot declines generically.
+      "en halua tavata ketään uudelleen",
+      "en halua nähdä ketään uudelleen",
+      "en halua tavata ketään enää",
+      "en halua enää tavata ketään",
+      "en halua tavata enää ketään",
+      "en haluaisi tavata ketään taas",
+      "emme halua nähdä ketään enää",
+      "en halua tavata ketäänkään uudelleen",
+      "en halua tavata kenenkään kanssa uudelleen",
+      "en halua tavata yhtään ketään uudelleen",
+      "ei ole järkeä tavata ketään uudelleen",
+      // An adverb or pronoun in the object slot is not a name.
+      "en halua tavata huomenna uudelleen",
+      "en halua tavata tänään uudelleen",
+      "en halua tavata häntä huomenna uudelleen",
+      "en halua tavata huomenna häntä uudelleen",
+      "en halua tavata sinua uudelleen",
+      "en halua tavata perjantaina uudelleen",
+      "en halua tavata ensi viikolla uudelleen",
+      "en halua tavata uudestaan",
+      "en halua nähdä häntä uudestaan",
+      "en halua enää koskaan tavata häntä",
+      "en halua tavata häntä enää koskaan",
+      "en halua huomenna tavata ketään uudelleen",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
       expect(againDeclineForCounterpart(sample, []), sample).toBe(true);
+      // A generic decline registers against the counterpart on file.
+      expect(againDeclineForCounterpart(sample, ["Maria"]), sample).toBe(true);
     }
   });
 
@@ -105,6 +133,13 @@ describe("Finnish counterpart feedback", () => {
     expect(againDeclineForCounterpart("en halua enää tavata Mariaa", ["Maria"])).toBe(true);
     expect(againDeclineForCounterpart("en halua tavata enää Mariaa", ["Maria"])).toBe(true);
     expect(againDeclineForCounterpart("en halua tavata Marian kanssa enää", ["Maria"])).toBe(true);
+    // An adverb around the name does not turn it generic or lose it.
+    expect(againDeclineForCounterpart("en halua tavata huomenna Mariaa uudelleen", ["Maria"])).toBe(true);
+    expect(againDeclineForCounterpart("en halua tavata huomenna Mariaa uudelleen", ["Juhani"])).toBe(false);
+    expect(againDeclineForCounterpart("en halua tavata Mariaa huomenna uudelleen", ["Maria"])).toBe(true);
+    expect(againDeclineForCounterpart("en halua tavata Mariaa huomenna uudelleen", ["Juhani"])).toBe(false);
+    expect(againDeclineForCounterpart("en halua tavata huomenna Marian kanssa uudelleen", ["Maria"])).toBe(true);
+    expect(againDeclineForCounterpart("en halua tavata huomenna Marian kanssa uudelleen", ["Juhani"])).toBe(false);
   });
 
   test("praise with an enää decline keeps sentiment, drops again", () => {
@@ -144,10 +179,15 @@ describe("Finnish counterpart feedback", () => {
       ["elokuva oli kiinnostava", "neutral", false],
       ["tuoli oli epämukava", "neutral", false],
       ["it was great, kiitos", "positive", false],
+      ["kiitos uudestaan", "neutral", false],
+      ["haluan nähdä elokuvan uudestaan", "neutral", false],
+      // A bare time adverb is scheduling, not a decline.
+      ["en halua tavata huomenna", "neutral", false],
     ];
     for (const [sample, sentiment, again] of benign) {
       expect(feedbackOf(sample).sentiment, sample).toBe(sentiment);
       expect(feedbackOf(sample).again, sample).toBe(again);
+      expect(againDeclineForCounterpart(sample, ["Maria"]), sample).toBe(false);
     }
   });
 });

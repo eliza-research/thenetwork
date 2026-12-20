@@ -1562,25 +1562,40 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // carries the partitive or genitive ending ("Mariaa", "Juhania",
 // "Pekkaa", "Päiviä", "Marian kanssa"), so the nominative form it
 // can stand for is spelled out and only the one matching the
-// counterpart on file can fire.
-const FI_FEEDBACK_MARKER = /(?:tapaam|tavata|tavataan|tapaamme|uudelleen|taas|enaa|kiitos|kemia|yhteista|tylsa|kiusall|epamukav|epakohtelias|epamiellyttava|mahtava|mukav|hauska|kiinnostava|sympaattinen|ystavallinen|nauro|viihdy|viihtynyt|pidin|pitanyt|toimeen|helppo puhua|ilo tutustua|meni|ilta|keskustelu|tyyppini|riitti|jarkea|varma|tieda|ruoka|elokuva|tarjoilija|illallinen|tuoli|vasynyt|kahvi|huomenna|kylma|outo|kamala|erityista|pieleen|huonosti|tunnelma|nahda|halua|haluaisi|toivon|mielellani|kanssaan|tuntui|kayttaytyi|sopineet|sovimme|sopi|han on|he ovat|saapuu|vielä yksi|viela yksi|ihan ok|tanaan|seitsemat|ihanasta|ihanasti|todella)/;
-const FI_NAME = String.raw`(?<name>(?!(?:hanta|hanet|heita|hanen|heidan|uudelleen|taas|enaa|elokuvaa|elokuvan|ketan|ketaan)(?![a-z]))[a-z][a-z'-]*[a-z])`;
-const FI_NAMED_DECLINE_MEET = new RegExp(String.raw`\ben(?:pa)? (?:halua|haluaisi) (?:enaa )?tavata (?:enaa )?${FI_NAME}(?: uudelleen| taas| enaa)?\b`, "g");
-const FI_NAMED_DECLINE_SEE = new RegExp(String.raw`\ben(?:pa)? (?:halua|haluaisi) (?:enaa )?nahda (?:enaa )?${FI_NAME}(?: uudelleen| taas| enaa)?\b`, "g");
-const FI_NAMED_DECLINE_WITH = new RegExp(String.raw`\ben(?:pa)? (?:halua|haluaisi) (?:enaa )?tavata (?:(?:uudelleen|taas|enaa) )?${FI_NAME} kanssa(?: enaa)?\b`, "g");
+// counterpart on file can fire. The object slot is not always a
+// name: "ketään" (anyone), a pronoun ("sinua", "häntä") or a time
+// adverb ("huomenna", "ensi viikolla") can sit where a name would,
+// and "en halua tavata ketään uudelleen" / "en halua tavata
+// huomenna uudelleen" decline the counterpart on file, not a
+// person called ketään or huomenna — so those words are never
+// captured as a name, and the generic decline rows let them stand
+// around the repeat marker in any order. A bare time adverb with
+// no repeat marker ("en halua tavata huomenna") stays unread: it
+// is scheduling, not a decline.
+const FI_FEEDBACK_MARKER = /(?:tapaam|tavata|tavataan|tapaamme|uudelleen|uudestaan|taas|enaa|ketaan|koskaan|kiitos|kemia|yhteista|tylsa|kiusall|epamukav|epakohtelias|epamiellyttava|mahtava|mukav|hauska|kiinnostava|sympaattinen|ystavallinen|nauro|viihdy|viihtynyt|pidin|pitanyt|toimeen|helppo puhua|ilo tutustua|meni|ilta|keskustelu|tyyppini|riitti|jarkea|varma|tieda|ruoka|elokuva|tarjoilija|illallinen|tuoli|vasynyt|kahvi|huomenna|kylma|outo|kamala|erityista|pieleen|huonosti|tunnelma|nahda|halua|haluaisi|toivon|mielellani|kanssaan|tuntui|kayttaytyi|sopineet|sovimme|sopi|han on|he ovat|saapuu|vielä yksi|viela yksi|ihan ok|tanaan|seitsemat|ihanasta|ihanasti|todella)/;
+const FI_REPEAT = String.raw`(?:uudelleen|uudestaan|taas|enaa)`;
+const FI_TIME_ADVERB = String.raw`(?:ylihuomenna|huomenna|tanaan|eilen|toissapaivana|maanantaina|tiistaina|keskiviikkona|torstaina|perjantaina|lauantaina|sunnuntaina|viikonloppuna|illalla|aamulla|paivalla|yolla|pian|kohta|lahiaikoina|ensi|talla|viikolla|kerralla|kuussa)`;
+const FI_FREQ_ADVERB = String.raw`(?:toistamiseen|koskaan|ikina|toiste|viela)`;
+const FI_PRONOUN_OBJECT = String.raw`(?:ketaankaan|ketaan|yhtaan|hanta|hanet|heidat|heita|sinua|sinut|teidat|teita|tata|tuota|sita|naita|noita|niita)`;
+const FI_DECLINE_FILLER = String.raw`(?:${FI_PRONOUN_OBJECT}|${FI_TIME_ADVERB}|${FI_FREQ_ADVERB})`;
+const FI_OPT_ADVERBS = String.raw`(?:(?:${FI_TIME_ADVERB}|${FI_FREQ_ADVERB}|enaa) )*`;
+const FI_NAME = String.raw`(?<name>(?!(?:${FI_DECLINE_FILLER}|${FI_REPEAT}|hanen|heidan|kenenkaan|elokuvaa|elokuvan)(?![a-z]))[a-z][a-z'-]*[a-z])`;
+const FI_NAMED_DECLINE_MEET = new RegExp(String.raw`\ben(?:pa)? (?:halua|haluaisi) ${FI_OPT_ADVERBS}tavata ${FI_OPT_ADVERBS}${FI_NAME}(?: (?:${FI_TIME_ADVERB}|${FI_FREQ_ADVERB}))*(?: ${FI_REPEAT})?\b`, "g");
+const FI_NAMED_DECLINE_SEE = new RegExp(String.raw`\ben(?:pa)? (?:halua|haluaisi) ${FI_OPT_ADVERBS}nahda ${FI_OPT_ADVERBS}${FI_NAME}(?: (?:${FI_TIME_ADVERB}|${FI_FREQ_ADVERB}))*(?: ${FI_REPEAT})?\b`, "g");
+const FI_NAMED_DECLINE_WITH = new RegExp(String.raw`\ben(?:pa)? (?:halua|haluaisi) ${FI_OPT_ADVERBS}tavata (?:${FI_REPEAT} )?${FI_OPT_ADVERBS}${FI_NAME} kanssa(?: (?:${FI_TIME_ADVERB}|${FI_FREQ_ADVERB}))*(?: ${FI_REPEAT})?\b`, "g");
 const FI_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "kiitos taas" reads as "thanks
   // again", which the again reader already strips before a yes.
-  [/\bkiitos (?:taas|uudelleen)\b/g, "thanks again"],
+  [/\bkiitos (?:taas|uudelleen|uudestaan)\b/g, "thanks again"],
   [/\bkiitos(?: paljon)?\b/g, "thanks"],
   // A hedge about repeating is not a yes, and consumes its repeat cue.
-  [/\b(?:en ole varma|en tieda|en ole ihan varma)[^.!?]*?(?:uudelleen|taas)\b/g, "not sure about meeting"],
+  [/\b(?:en ole varma|en tieda|en ole ihan varma)[^.!?]*?(?:uudelleen|uudestaan|taas)\b/g, "not sure about meeting"],
   [/\b(?:en ole varma|en tieda)[^.!?]*?haluanko tavata\b/g, "not sure about meeting"],
   // Unrelated subjects stay unread: food, weather, a film or a venue
   // with a feedback adjective is not counterpart sentiment.
   [/\b(?:ruoka|elokuva|saa|illallinen|tuoli) oli (?:todella )?(?:mahtavaa|mahtava|tylsa|kiinnostava|hyva|epamukava|kamala)\b/g, "it was noted"],
   [/\b(?:tarjoilija|opettaja|kuljettaja) oli (?:todella )?(?:epakohtelias|mukava)\b/g, "it was noted"],
-  [/\b(?:haluan|haluaisin) nahda (?:elokuvan|elokuvaa) (?:uudelleen|taas)\b/g, "it was noted"],
+  [/\b(?:haluan|haluaisin) nahda (?:elokuvan|elokuvaa) (?:uudelleen|uudestaan|taas)\b/g, "it was noted"],
   [/\ben pitanyt (?:ruoasta|elokuvasta|illallisesta)\b/g, "it was noted"],
   // Negated negatives stay negated in the shape the negation reader reads.
   [/\bei ollut tylsaa\b|\bkeskustelu ei ollut tylsaa\b|\btapaaminen ei ollut tylsa\b/g, "it was not boring"],
@@ -1593,15 +1608,18 @@ const FI_FEEDBACK_TABLE: [RegExp, string][] = [
   [FI_NAMED_DECLINE_MEET, "don't want to meet them again"],
   [FI_NAMED_DECLINE_SEE, "don't want to meet them again"],
   [FI_NAMED_DECLINE_WITH, "don't want to meet them again"],
-  [/\b(?:en|emme)(?:pa)? (?:halua|haluaisi) (?:enaa )?tavata (?:(?:uudelleen|taas|enaa) )?(?:hanen|heidan) kanssa(?: enaa)?\b/g, "don't want to meet them again"],
-  // "enää" (anymore) declines in every position it can sit in:
-  // "en halua enää nähdä häntä", "en halua nähdä häntä enää",
-  // "en halua nähdä enää häntä" and the "tavata" forms alike.
-  [/\b(?:en|emme)(?:pa)? (?:halua|haluaisi) (?:enaa )?(?:tavata|nahda) (?:enaa )?(?:hanta|hanet|heita) (?:uudelleen|taas|enaa)\b/g, "don't want to meet them again"],
-  [/\b(?:en|emme)(?:pa)? (?:halua|haluaisi) enaa (?:tavata|nahda)(?: (?:hanta|hanet|heita))?\b/g, "don't want to meet them again"],
-  [/\b(?:en|emme)(?:pa)? (?:halua|haluaisi) (?:tavata|nahda) enaa(?: (?:hanta|hanet|heita))?\b/g, "don't want to meet them again"],
-  [/\b(?:en|emme)(?:pa)? (?:halua|haluaisi) (?:tavata|nahda) (?:uudelleen|taas)(?: hanta| hanet| heita)?\b/g, "don't want to meet them again"],
-  [/\bei ole jarkea tavata (?:uudelleen|taas)\b/g, "don't want to meet them again"],
+  [new RegExp(String.raw`\b(?:en|emme)(?:pa)? (?:halua|haluaisi) ${FI_OPT_ADVERBS}tavata (?:${FI_REPEAT} )?${FI_OPT_ADVERBS}(?:hanen|heidan|kenenkaan) kanssa(?: (?:${FI_TIME_ADVERB}|${FI_FREQ_ADVERB}))*(?: ${FI_REPEAT})?\b`, "g"), "don't want to meet them again"],
+  // The generic decline: filler that is not a name — "ketään"
+  // (anyone), a pronoun, a time adverb — stands around the repeat
+  // marker in any order, and "enää" (anymore) declines in every
+  // position it can sit in: "en halua tavata ketään uudelleen",
+  // "en halua tavata huomenna uudelleen", "en halua nähdä häntä
+  // enää", "en halua nähdä enää häntä" and the "tavata" forms
+  // alike. The repeat marker is required here, so a bare time
+  // adverb ("en halua tavata huomenna") stays scheduling.
+  [new RegExp(String.raw`\b(?:en|emme)(?:pa)? (?:halua|haluaisi) ${FI_OPT_ADVERBS}(?:tavata|nahda) (?:${FI_DECLINE_FILLER} )*${FI_REPEAT}(?: ${FI_DECLINE_FILLER})*\b`, "g"), "don't want to meet them again"],
+  [new RegExp(String.raw`\b(?:en|emme)(?:pa)? (?:halua|haluaisi) (?:enaa (?:koskaan |ikina )?|(?:koskaan|ikina) enaa )(?:tavata|nahda)(?: ${FI_DECLINE_FILLER})*\b`, "g"), "don't want to meet them again"],
+  [new RegExp(String.raw`\bei ole jarkea (?:tavata|nahda) (?:${FI_DECLINE_FILLER} )*${FI_REPEAT}(?: ${FI_DECLINE_FILLER})*\b`, "g"), "don't want to meet them again"],
   [/\b(?:yksi )?kerta riitti\b/g, "don't want to meet them again"],
   // Negative: no chemistry, no click, nothing in common, not my type.
   [/\b(?:ei ollut kemiaa|ei kemiaa|kemiaa ei ollut)(?: valillamme)?\b/g, "no chemistry"],
@@ -1641,11 +1659,11 @@ const FI_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\boli (?:todella )?(?:mahtavaa|mahtava|ihanaa)\b|\btodella mukava\b/g, "it was great"],
   [/\bhan on (?:todella )?(?:mukava|hauska|kiinnostava|sympaattinen|ystavallinen)\b|\bhe ovat (?:todella )?(?:mukavia|hauskoja|kiinnostavia|sympaattisia|ystavallisia)\b/g, "they are great"],
   // Meeting again: a repeat, another meeting, or doing it again.
-  [/\b(?:haluaisin|haluan) tavata (?:uudelleen|taas)(?: hanet| hanta)?\b/g, "want to meet again"],
-  [/\b(?:haluaisin|haluan) (?:tavata|nahda) [a-z][a-z'-]* (?:uudelleen|taas)\b/g, "want to meet again"],
-  [/\btavataan (?:uudelleen|taas)\b/g, "want to meet again"],
-  [/\btoivon,? etta tapaamme (?:uudelleen|taas)\b|\btapaamme (?:uudelleen|taas)\b/g, "want to meet again"],
-  [/\b(?:haluaisin|haluan) nahda (?:hanet|hanta) (?:uudelleen|taas)\b|\bnakisin hanet mielellani (?:uudelleen|taas)\b/g, "want to meet again"],
+  [/\b(?:haluaisin|haluan) tavata (?:uudelleen|uudestaan|taas)(?: hanet| hanta)?\b/g, "want to meet again"],
+  [/\b(?:haluaisin|haluan) (?:tavata|nahda) [a-z][a-z'-]* (?:uudelleen|uudestaan|taas)\b/g, "want to meet again"],
+  [/\btavataan (?:uudelleen|uudestaan|taas)\b/g, "want to meet again"],
+  [/\btoivon,? etta tapaamme (?:uudelleen|uudestaan|taas)\b|\btapaamme (?:uudelleen|uudestaan|taas)\b/g, "want to meet again"],
+  [/\b(?:haluaisin|haluan) nahda (?:hanet|hanta) (?:uudelleen|uudestaan|taas)\b|\bnakisin hanet mielellani (?:uudelleen|uudestaan|taas)\b/g, "want to meet again"],
 ];
 function finnishNameVariants(name: string): string[] {
   const variants = new Set([name]);
