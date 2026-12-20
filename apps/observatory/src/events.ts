@@ -98,9 +98,9 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
       const by = p.reviewer ? ` by ${p.reviewer}` : "";
       if (p.decision === "reroll") { text = `Re-rolled${by}: ${p.out ? name(p.out) : "nobody"} out, ${p.in ? name(p.in) : "no alternate (back to the engine)"}`; keep("out", "in", "next"); }
       else if (p.decision === "reject") { text = `Rejected in review${by}${p.reason ? ` (${human(p.reason)})` : ""}`; severity = "warn"; }
-      else { text = `Approved${Array.isArray(p.edited) && p.edited.length ? " with edits" : ""}${by}`; severity = "good"; }
+      else { text = `Approved${Array.isArray(p.edited) && p.edited.some((e: unknown) => typeof e === "string" && e.trim()) ? " with edits" : ""}${by}`; severity = "good"; }
       keep("decision", "reason", "reviewer", "secondsSpent");
-      if (Array.isArray(p.edited)) detail.edited = p.edited.join(",");
+      if (Array.isArray(p.edited)) { const edited = p.edited.filter((e: unknown) => typeof e === "string" && e.trim()); if (edited.length) detail.edited = edited.join(","); }
       break;
     }
     case "review_expired": text = "Review SLA missed: expired, never sent"; severity = "warn"; break;
