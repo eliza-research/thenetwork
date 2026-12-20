@@ -595,4 +595,39 @@ describe.skipIf(!pgAvailable)("The Network <-> AutoGTM integration bridge (isola
       count: 6,
     });
   });
+
+  test("paging a batch of simultaneous STOPs delivers each suppression exactly once", async () => {
+    const env = { GTM_SUPPRESSION_HMAC_KEY: HMAC_KEY };
+    const expected = [];
+    const atMs = nowMs + 60_000;
+    for (const local of ["a", "b", "c"]) {
+      expected.push(await recordBridgeSuppressionDigest(sql, env, {
+        channel: "email", rawContact: local + "@example.org", source: "network", reason: "stopped",
+        permanent: true, atMs,
+      }));
+    }
+    const get = async (since: string) => {
+      const path = GTM_BRIDGE_PATHS.suppressions + "?" + new URLSearchParams({ since, limit: "1", channel: "email" });
+      const request = new Request("http://api.example.test" + path, {
+        headers: signGtmBridgeHeaders(BRIDGE_SECRET, { method: "GET", path, id: randomUUID(), body: "", nowS }),
+      });
+      return handleGtmBridgeRequest(makeDeps(env), request);
+    };
+    let cursor = new Date(atMs - 1).toISOString();
+    const received = [];
+    for (let index = 0; index < expected.length; index++) {
+      const response = await get(cursor);
+      expect(response.status).toBe(200);
+      const page = await response.json();
+      expect(page.items).toHaveLength(1);
+      expect(page.hasMore).toBe(index < expected.length - 1);
+      received.push(page.items[0].digest);
+      expect(page.nextCursor).not.toContain(page.items[0].digest);
+      cursor = page.nextCursor;
+    }
+    expect(received.sort()).toEqual(expected.sort());
+    expect(await (await get(cursor)).json()).toMatchObject({ items: [], hasMore: false });
+    expect((await get(cursor + "~broken")).status).toBe(400);
+  });
+
 });

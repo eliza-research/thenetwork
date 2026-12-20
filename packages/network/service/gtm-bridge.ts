@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readCapped } from "@thenetwork/core/body";
 import {
   activeGtmDigestScheme,
@@ -470,6 +471,13 @@ export async function isBridgeDigestSuppressed(
   }
 }
 
+function suppressionCursor(value: string) {
+  const [time, tie, ...extra] = value.split("~");
+  const date = parseIsoOrNull(time);
+  if (!date || extra.length || (tie !== undefined && !isValidGtmDigestHex(tie))) return;
+  return { at: date.getTime(), tie };
+}
+
 export interface ListSuppressionsOptions {
   readonly since?: string | null;
   readonly limit?: number;
@@ -488,7 +496,7 @@ export async function listGtmSuppressions(
   const nowMs = opts.nowMs ?? Date.now();
   const nowDate = new Date(nowMs);
   const limit = Math.max(1, Math.min(GTM_SUPPRESSIONS_MAX_BATCH, Math.floor(opts.limit ?? GTM_SUPPRESSIONS_DEFAULT_LIMIT)));
-  const sinceDate = parseIsoOrNull(opts.since);
+  const cursor = opts.since ? suppressionCursor(opts.since) : undefined;
 
   const byDigest = new Map<string, GtmSuppressionRecord>();
   const addRecord = (rec: GtmSuppressionRecord) => {
@@ -586,14 +594,28 @@ export async function listGtmSuppressions(
     }
   }
 
-  const sinceMs = sinceDate ? sinceDate.getTime() : null;
+  const ties = new Map<string, string>();
+  const orderKey = (item: GtmSuppressionRecord) => {
+    const cached = ties.get(item.digest);
+    if (cached) return cached;
+    const key = createHash("sha256").update("gtm-page:" + item.digest).digest("hex");
+    ties.set(item.digest, key);
+    return key;
+  };
   const sorted = [...byDigest.values()]
-    .filter(item => sinceMs === null || Date.parse(item.at) > sinceMs)
-    .sort((a, b) => (Date.parse(a.at) - Date.parse(b.at)) || a.digest.localeCompare(b.digest));
+    .filter(item => {
+      if (!cursor) return true;
+      const at = Date.parse(item.at);
+      return at > cursor.at || (at === cursor.at && cursor.tie !== undefined && orderKey(item).localeCompare(cursor.tie) > 0);
+    })
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || orderKey(a).localeCompare(orderKey(b)));
 
   const hasMore = sorted.length > limit;
   const page = sorted.slice(0, limit);
-  const nextCursor = page.length > 0 ? page[page.length - 1]!.at : (opts.since ?? null);
+  const last = page.at(-1);
+  const nextCursor = !last ? opts.since ?? null : sorted[limit]?.at === last.at
+    ? last.at + "~" + orderKey(last)
+    : last.at;
 
   return {
     ok: true,
@@ -1032,7 +1054,7 @@ export async function handleGtmBridgeRequest(deps: GtmBridgeDeps, req: Request):
   if (path === GTM_BRIDGE_PATHS.suppressions) {
     if (req.method === "GET") {
       const since = url.searchParams.get("since");
-      if (since && !parseIsoOrNull(since)) return noStoreJson({ ok: false, error: "invalid_since" }, 400);
+      if (since && !suppressionCursor(since)) return noStoreJson({ ok: false, error: "invalid_since" }, 400);
       const rawLimit = url.searchParams.get("limit");
       const limit = rawLimit ? Number(rawLimit) : GTM_SUPPRESSIONS_DEFAULT_LIMIT;
       if (!Number.isInteger(limit) || limit < 1 || limit > GTM_SUPPRESSIONS_MAX_BATCH) {
