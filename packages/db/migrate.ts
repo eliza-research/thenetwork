@@ -87,7 +87,7 @@ export function checkNumbers(ids: string[]): void {
 }
 
 /**
- * Ledger ids of migrations that moved to the next free number when 0073_qsm_state_machine_fixes took 0073.
+ * Ledger ids of migrations that moved to a free number when two branches used the same number.
  * A database that applied a file under its old id keeps that row under the new id, so the file does not run twice.
  */
 export const RENUMBERED: ReadonlyArray<readonly [string, string]> = [
@@ -112,6 +112,7 @@ export const RENUMBERED: ReadonlyArray<readonly [string, string]> = [
   ["0092_privacy_support_requests", "0093_privacy_support_requests"],
   ["0093_privacy_replay_stop_and_claim", "0094_privacy_replay_stop_and_claim"],
   ["0094_matching_signup_eligibility", "0095_matching_signup_eligibility"],
+  ["0137_monthly_gatherings_multi_city_app", "0139_monthly_gatherings_multi_city_app"],
 ];
 
 const checksum = (text: string) => createHash("sha256").update(text).digest("hex");

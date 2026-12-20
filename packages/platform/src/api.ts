@@ -30,7 +30,7 @@ import { devLoopbackOrigin, isLoopbackHostname } from "../../core/src/dev-loopba
 import { productionCloudDelegation } from "./cloud-delegation.ts";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { type AccountHooks, Accounts, type HomeInput, type MemberHookContext, parseHome, parseJoin, publicMembership, type UpdateMemberDomainsResult, type Who } from "./accounts.ts";
-import { APPS, type AppId, type AppInfo, appForHost, DEFAULT_HOST_MAP, DEV_HOST_MAP, type DomainId, isDomainId, publicAppInfo, siteHosts, stagingSiteOrigins } from "./apps.ts";
+import { APPS, type AppId, type AppInfo, appForHost, DEFAULT_HOST_MAP, DEV_HOST_MAP, type DomainId, isCareerDomain, isDomainId, publicAppInfo, siteHosts, stagingSiteOrigins } from "./apps.ts";
 import { DEFAULT_MEMBER_WORK_MODES, type MemberWorkModes } from "../../core/src/types.ts";
 import { getTagNode, isKnownTagId, isProtectedCulturalFacet, maxActiveTagsPerMember, TAG_FACET_TO_SPEC } from "../../core/src/tags/ontology.ts";
 import { devShortcutsAllowed, type Env } from "./env.ts";
@@ -125,6 +125,15 @@ export interface PublicApiOptions extends AccountHooks {
     enable: DomainId[];
     disable: DomainId[];
   }) => Promise<UpdateMemberDomainsResult>;
+  /** Self-serve employer work-email domain OTP verification for peon.biz (career). */
+  onEmployerVerifyStart?: (
+    ctx: MemberHookContext,
+    input: { company: string; email: string; companyDomain?: string },
+  ) => Promise<{ ok: true; challengeId: string; company: string; domain: string; expiresAt: number } | { ok: false; error: string }>;
+  onEmployerVerifyConfirm?: (
+    ctx: MemberHookContext,
+    input: { email: string; code: string },
+  ) => Promise<{ ok: true; company: string; domain: string; verifiedAt: number } | { ok: false; error: string }>;
   /** GET /api/demo: a synthetic, scrubbed replay for the landing page. 404 without it. */
   demo?: (app: AppId) => unknown | Promise<unknown>;
   log?: (s: string) => void;
@@ -993,6 +1002,62 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
           if (!live) return json(c.reason === "review" ? 403 : 400, { ok: false, error: c.reason === "review" ? "review" : "not_member", ...(c.reason === "review" ? { message: REVIEW_MESSAGE } : {}) });
           await o.onResume!({ app, personId: live.personId, memberId: live.memberId, e164: who.e164 });
           return json(200, { ok: true });
+        });
+
+      case "POST /api/employer/verify/start":
+        if (!o.onEmployerVerifyStart || !isCareerDomain(appId)) return json(404, { ok: false, error: "not_found" });
+        return withSession(async who => {
+          const company = typeof b.company === "string" ? b.company.trim() : "";
+          const email = typeof b.email === "string" ? b.email.trim() : "";
+          const companyDomain = typeof b.companyDomain === "string" && b.companyDomain.trim() ? b.companyDomain.trim() : undefined;
+          if (!company || company.length > 80 || !email || email.length > 254 || (companyDomain && companyDomain.length > 253)) {
+            return json(400, { ok: false, error: "invalid" });
+          }
+          const c = await accounts.canJoin(app, who);
+          const live = c.reason === "member" && c.membership && c.person ? c.membership : undefined;
+          if (!live || (who.personId !== null && who.personId !== live.personId) || live.state !== "active") {
+            return json(c.reason === "review" ? 403 : 400, { ok: false, error: c.reason === "review" ? "review" : "not_member", ...(c.reason === "review" ? { message: REVIEW_MESSAGE } : {}) });
+          }
+          const r = await o.onEmployerVerifyStart!(
+            { app, personId: live.personId, memberId: live.memberId, e164: who.e164 },
+            { company, email, ...(companyDomain ? { companyDomain } : {}) },
+          );
+          if (!r.ok) {
+            const status = r.error === "rate_limited" ? 429
+              : r.error === "email_transport_unavailable" || r.error === "email_send_failed" ? 503
+              : r.error === "adults_only" || r.error === "review" ? 403
+              : r.error === "opt_in" || r.error === "not_ready" ? 409
+              : 400;
+            return json(status, { ok: false, error: r.error });
+          }
+          return json(200, r);
+        });
+
+      case "POST /api/employer/verify/confirm":
+        if (!o.onEmployerVerifyConfirm || !isCareerDomain(appId)) return json(404, { ok: false, error: "not_found" });
+        return withSession(async who => {
+          const email = typeof b.email === "string" ? b.email.trim() : "";
+          const code = typeof b.code === "string" ? b.code.trim() : "";
+          if (!email || email.length > 254 || !/^\d{6}$/.test(code)) {
+            return json(400, { ok: false, error: "invalid_code" });
+          }
+          const c = await accounts.canJoin(app, who);
+          const live = c.reason === "member" && c.membership && c.person ? c.membership : undefined;
+          if (!live || (who.personId !== null && who.personId !== live.personId) || live.state !== "active") {
+            return json(c.reason === "review" ? 403 : 400, { ok: false, error: c.reason === "review" ? "review" : "not_member", ...(c.reason === "review" ? { message: REVIEW_MESSAGE } : {}) });
+          }
+          const r = await o.onEmployerVerifyConfirm!(
+            { app, personId: live.personId, memberId: live.memberId, e164: who.e164 },
+            { email, code },
+          );
+          if (!r.ok) {
+            const status = r.error === "too_many_attempts" ? 429
+              : r.error === "adults_only" || r.error === "review" ? 403
+              : r.error === "opt_in" || r.error === "not_ready" ? 409
+              : 400;
+            return json(status, { ok: false, error: r.error });
+          }
+          return json(200, r);
         });
 
       case "POST /api/join":

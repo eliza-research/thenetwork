@@ -22,10 +22,23 @@ export const canRatePhotos = (s: RatingSubject | undefined): boolean => photoSub
 export interface AppearanceRater {
   id: string;
   rate(subject: RatingSubject, photos: readonly PhotoRef[]): Promise<AppearanceScore | null>;
+  rateWithReadiness?(subject: RatingSubject, photos: readonly PhotoRef[]): Promise<{
+    score: AppearanceScore | null;
+    readiness: PhotoReadinessDiagnostic | null;
+  }>;
 }
 
 export function adultsOnly(r: AppearanceRater): AppearanceRater {
-  return { id: r.id, rate: (s, photos) => (canRatePhotos(s) ? r.rate(s, photos) : Promise.resolve(null)) };
+  return {
+    id: r.id,
+    rate: (s, photos) => (canRatePhotos(s) ? r.rate(s, photos) : Promise.resolve(null)),
+    ...(r.rateWithReadiness
+      ? {
+          rateWithReadiness: (s: RatingSubject, photos: readonly PhotoRef[]) =>
+            canRatePhotos(s) ? r.rateWithReadiness!(s, photos) : Promise.resolve({ score: null, readiness: null }),
+        }
+      : {}),
+  };
 }
 
 const clampZ = (x: number) => Math.max(-3, Math.min(3, Number.isFinite(x) ? x : 0));

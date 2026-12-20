@@ -81,13 +81,39 @@ export async function loadGigPostings(tx: SQL, app: string, ownerId?: MemberId):
   });
 }
 
-/** Staff verified this hiring manager's company (an id like "acme"): the company facts every seat of theirs carries. */
-export async function verifyEmployer(tx: SQL, app: string, memberId: MemberId, company: string, at: number): Promise<void> {
+/**
+ * Mark a hiring manager's company (an id like "acme") as verified: writes the company and `career:verified`
+ * facts every job seat of theirs carries. Supports both manual staff verification and self-serve work-email OTP.
+ */
+export async function verifyEmployer(
+  tx: SQL,
+  app: string,
+  memberId: MemberId,
+  company: string,
+  at: number,
+  opts: { source?: "staff" | "work_email_otp"; domain?: string } = {},
+): Promise<void> {
   const co = careerCompanyKey(company);
+  const source = opts.source ?? "staff";
+  const verifiedTags = opts.domain ? ["career:verified", `career:domain:${opts.domain}`] : ["career:verified"];
   await tx`delete from network.facets where app_id = ${app} and member_id = ${memberId} and id in (${`${memberId}-career-company`}, ${`${memberId}-career-verified`})`;
   await tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status, valid_from) values
-    (${app}, ${`${memberId}-career-company`}, ${memberId}, 'fact', ${`Company: ${company.slice(0, 80)}`}, ${tx.array([`career:company:${co}`], "TEXT")}, 'shareable', 'vouched', 'staff', 1, 'confirmed', ${new Date(at)}),
-    (${app}, ${`${memberId}-career-verified`}, ${memberId}, 'fact', 'Employer verified', ${tx.array(["career:verified"], "TEXT")}, 'matchable', 'vouched', 'staff', 1, 'confirmed', ${new Date(at)})`;
+    (${app}, ${`${memberId}-career-company`}, ${memberId}, 'fact', ${`Company: ${company.slice(0, 80)}`}, ${tx.array([`career:company:${co}`], "TEXT")}, 'shareable', 'vouched', ${source}, 1, 'confirmed', ${new Date(at)}),
+    (${app}, ${`${memberId}-career-verified`}, ${memberId}, 'fact', 'Employer verified', ${tx.array(verifiedTags, "TEXT")}, 'matchable', 'vouched', ${source}, 1, 'confirmed', ${new Date(at)})`;
+}
+
+export interface EmployerEmailVerifyStartAnswer {
+  ok: true;
+  challengeId: string;
+  company: string;
+  domain: string;
+  expiresAt: number;
+}
+export interface EmployerEmailVerifyConfirmAnswer {
+  ok: true;
+  company: string;
+  domain: string;
+  verifiedAt: number;
 }
 
 export interface PostingRouteDeps {
@@ -101,6 +127,14 @@ export interface PostingRouteDeps {
   now(): number;
   /** The service log (a failed "result" audit row is logged, as in service.ts staffAction). */
   log(message: string): void;
+  startEmployerEmailVerify?: (
+    memberId: MemberId,
+    input: { company: string; email: string; companyDomain?: string },
+  ) => Promise<EmployerEmailVerifyStartAnswer | { ok: false; error: string }>;
+  confirmEmployerEmailVerify?: (
+    memberId: MemberId,
+    input: { email: string; code: string },
+  ) => Promise<EmployerEmailVerifyConfirmAnswer | { ok: false; error: string }>;
 }
 
 const MAX_POSTING_BODY_BYTES = 256 * 1024;
@@ -154,8 +188,10 @@ export function jobPostingRoutes(deps: PostingRouteDeps): (req: Request, path: s
   return async (req, path) => {
     const close = path.match(/^\/postings\/([^/]+)\/close$/);
     const verify = path.match(/^\/employers\/([^/]+)\/verify$/);
+    const verifyEmailStart = path.match(/^\/employers\/([^/]+)\/verify-email\/start$/);
+    const verifyEmailConfirm = path.match(/^\/employers\/([^/]+)\/verify-email\/confirm$/);
     const closeGig = path.match(/^\/gigs\/([^/]+)\/close$/);
-    if (path !== "/postings" && !close && !verify && path !== "/gigs" && !closeGig) return undefined;
+    if (path !== "/postings" && !close && !verify && !verifyEmailStart && !verifyEmailConfirm && path !== "/gigs" && !closeGig) return undefined;
     if (!isCareerDomain(rt.app.id)) return json({ ok: false, error: "not_found" }, 404);
     if (req.method === "GET" && path === "/postings") {
       const no = deps.need(["admin", "reviewer"]); if (no) return no;
@@ -236,6 +272,39 @@ export function jobPostingRoutes(deps: PostingRouteDeps): (req: Request, path: s
         return { ok: true as const };
       });
       return json({ ok: true });
+    }
+    if (verifyEmailStart) {
+      if (!deps.startEmployerEmailVerify) return json({ ok: false, error: "not_found" }, 404);
+      let memberId: string;
+      try { memberId = decodeURIComponent(verifyEmailStart[1]!); } catch { return json({ ok: false, error: "invalid_id" }, 400); }
+      const company = str(b.company, 80), email = str(b.email, 254), companyDomain = str(b.companyDomain, 253);
+      if (!ID.test(memberId) || !company || !email) return json({ ok: false, error: "company_and_email_required" }, 400);
+      const r = await deps.startEmployerEmailVerify(memberId, { company, email, ...(companyDomain ? { companyDomain } : {}) });
+      await audit("start_employer_email_verification", r.ok, memberId, { company, ...(r.ok ? { domain: r.domain } : { error: r.error }) });
+      if (!r.ok) {
+        const status = r.error === "rate_limited" ? 429
+          : r.error === "email_transport_unavailable" || r.error === "email_send_failed" ? 503
+          : r.error === "adults_only" || r.error === "opt_in" || r.error === "not_ready" ? 409
+          : 400;
+        return json({ ok: false, error: r.error }, status);
+      }
+      return json(r);
+    }
+    if (verifyEmailConfirm) {
+      if (!deps.confirmEmployerEmailVerify) return json({ ok: false, error: "not_found" }, 404);
+      let memberId: string;
+      try { memberId = decodeURIComponent(verifyEmailConfirm[1]!); } catch { return json({ ok: false, error: "invalid_id" }, 400); }
+      const email = str(b.email, 254), code = str(b.code, 16);
+      if (!ID.test(memberId) || !email || !code) return json({ ok: false, error: "email_and_code_required" }, 400);
+      const r = await deps.confirmEmployerEmailVerify(memberId, { email, code });
+      await audit("confirm_employer_email_verification", r.ok, memberId, r.ok ? { company: r.company, domain: r.domain } : { error: r.error });
+      if (!r.ok) {
+        const status = r.error === "too_many_attempts" ? 429
+          : r.error === "adults_only" || r.error === "opt_in" || r.error === "not_ready" ? 409
+          : 400;
+        return json({ ok: false, error: r.error }, status);
+      }
+      return json(r);
     }
     let posting: JobPosting;
     const now = deps.now();

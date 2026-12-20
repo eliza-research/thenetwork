@@ -174,7 +174,8 @@ import { PhotoRelayService, PgPhotoRelayStore, type PhotoRelayItem } from "@then
 import { PhotoPages } from "@thenetwork/platform/photo-pages";
 import { photoScreenFromEnv, type PhotoScreen } from "@thenetwork/platform/photo-screen";
 import { PhotoUploadLinks } from "@thenetwork/platform/photo-upload-link";
-import { APPEARANCE_PREFIX, appearanceFacet, type AppearanceScore, type RatingSubject } from "../../engine/src/packs/love/appearance.ts";
+import { APPEARANCE_PREFIX, appearanceFacet, appearanceLeak, type AppearanceScore, type PhotoReadinessDiagnostic, type RatingSubject } from "../../engine/src/packs/love/appearance.ts";
+import { emptyStateCoachingText, parsePhotoReadiness, photoReadinessFacet, photoReadinessFacetId, resolveLovePhotoReadiness } from "./readiness-coaching.ts";
 import { memberExportFacetAllowed, memberExportGatheringsAllowed } from "@thenetwork/core/rules/accountPrivacy";
 import { fetchMediaCapped, PHOTO_APP, PhotoIntake, type PhotoIntakeDeps } from "./photoIntake.ts";
 import { phoneChangeLinkReply, phoneChangeLinkRequest } from "./phone-change-link.ts";
@@ -207,6 +208,7 @@ import { learningConsentContextEndpoint } from "./learning-consent-context-endpo
 import { SUGGESTION_PATH, profileSuggestionEndpoint, type SuggestionIdentityResolver } from "./profile-suggestion-endpoint.ts";
 import { RELAY_PATH, relayClassifierFromEnv, relayEndpoint } from "./relay-endpoint.ts";
 import { jobPostingRoutes } from "./postings.ts";
+import { EmployerEmailVerifier, type EmployerVerifyConfirmResult, type EmployerVerifyStartResult } from "./employer-verification.ts";
 import { applyCareerSearchCommand, namesCareerSearch, careerSearchCommand, careerSearchReplyCurrent, purgeCareerSearchDrafts } from "./career-candidate-search.ts";
 import type { RelayClassifierHook } from "../../engine/src/relay.ts";
 import { qualifiedJudge, readJudgeQualifications, type JudgeQualification } from "./review-qualified.ts";
@@ -322,7 +324,7 @@ export function turnSecretProblem(env: Record<string, string | undefined> = proc
 }
 /** The tables the service needs (pnpm run db:migrate). */
 const REQUIRED_TABLES = [
-  ...["members", "channel_identities", "facets", "intents", "presence", "edges", "messages", "events", "matching_runs", "staff_audit", "network_state", "opportunities", "review_items", "requests", "bounded_home_help", "bounded_home_help_consent", "bounded_home_help_venue", "monthly_gatherings", "monthly_gathering_rsvps", "monthly_gathering_invitation_reviews", "monthly_gathering_invitees", "monthly_gathering_grouping_reviews", "monthly_gathering_group_members", "monthly_gathering_attendance", "monthly_gathering_followup_choices", "review_judgments", "review_judge_requests", "review_judge_reservations", "venue_visits", "venue_rejections", "meetup_arrivals"].map(t => `network.${t}`),
+  ...["members", "channel_identities", "facets", "intents", "presence", "edges", "messages", "events", "matching_runs", "staff_audit", "network_state", "opportunities", "review_items", "requests", "bounded_home_help", "bounded_home_help_consent", "bounded_home_help_venue", "monthly_gatherings", "monthly_gathering_rsvps", "monthly_gathering_invitation_reviews", "monthly_gathering_invitees", "monthly_gathering_grouping_reviews", "monthly_gathering_group_members", "monthly_gathering_attendance", "monthly_gathering_followup_choices", "employer_email_verifications", "review_judgments", "review_judge_requests", "review_judge_reservations", "venue_visits", "venue_rejections", "meetup_arrivals"].map(t => `network.${t}`),
   ...["apps", "cities", "networks", "people", "phone_identities", "memberships", "consent_events", "person_blocks", "staff_safety_holds", "report_safety_carryovers", "age_check_carryovers", "app_lines", "share_grants", "eliza_notices", "member_invitations", "member_invitation_reviews", "expected_member_invitations", "expected_invitation_contacts", "outbound_recipient_window", "seed_invitation_batches", "seed_invitations", "seed_invitation_attributions", "profile_fact_edit_drafts", "calendar_invites", "venues", "venue_api_cache", "venue_concurrent_holds", "matchmaker_personas", "external_events", "external_event_rsvps", "external_prospects", "external_prospect_suppressions", "external_sourcing_tickets"].map(t => `platform.${t}`),
 ];
 /** The dev-only key for keyed phone hashes (the platform's own default). Production needs PLATFORM_HASH_KEY. */
@@ -931,6 +933,7 @@ export class NetworkService implements RuntimeHost {
       eligible: (personId, app, tx) => this.verifiedAdult(personId, app, tx),
       banned: (personId, tx) => this.personBanned(personId, tx),
       onRating: (personId, app, score, subject, selected) => this.writeRating(personId, app, score, subject, selected),
+      onReadiness: (personId, app, diagnostic, subject, selected) => this.writePhotoReadiness(personId, app, diagnostic, subject, selected),
       onRemoved: (personId, app) => this.dropRatings(personId, app),
     });
     this.photoRelay = new PhotoRelayService({
@@ -1380,7 +1383,7 @@ export class NetworkService implements RuntimeHost {
       await this.homeHelpVenue().purgeExpired(tx, app);
     }).catch(() => this.log(`[purge] home-help plans failed (${rt.id})`));
     if (rt.net.allowedCategories.has("help")) await this.projectHomeHelpConsent(rt).catch(() => this.log(`[home-help] consent projection waits (${rt.id})`));
-    if (rt.app.id === "ntwrk" && rt.city === "nyc") {
+    if (isAppId(rt.app.id) && isCity(rt.city)) {
       await queueReviewedGatheringInvitations(rt, tx => this.accountsFor(tx), () => this.clock.now())
         .catch(() => this.log(`[gathering] invitation projection waits (${rt.id})`));
       await queueGatheringNotices(rt, tx => this.accountsFor(tx), () => this.clock.now())
@@ -1393,6 +1396,10 @@ export class NetworkService implements RuntimeHost {
       if (expired) this.log(`[alert] review SLA ${rt.id}: ${expired} selected photo(s) expired unsent before a review`);
     }
     if (PHOTO_APPS.includes(rt.app.id)) await this.weeklyBias(rt);
+    if (rt.matchingAllowed && rt.net.matchingEnabled() && this.readinessCoachingEnabled()) {
+      const photoOnly = !this.externalFallbackEnabled() && this.env.NETWORK_READINESS_COACHING !== "1";
+      await this.proactiveReadinessCoachingTick(rt, { photoOnly }).catch(e => this.log(`[readiness-coaching] pass waits (${rt.id}): ${(e as Error).message}`));
+    }
     if (this.externalFallbackEnabled()) {
       await this.proactiveColdStartFallbackTick(rt).catch(e => this.log(`[fallback] proactive cold-start pass waits (${rt.id}): ${(e as Error).message}`));
       await this.proposeWarmSharedExternalEventPeers(rt).catch(e => this.log(`[fallback] warm shared event peers pass waits (${rt.id}): ${(e as Error).message}`));
@@ -1415,6 +1422,220 @@ export class NetworkService implements RuntimeHost {
   private externalFallbackEnabled(): boolean {
     const raw = this.env.NETWORK_EXTERNAL_FALLBACK?.trim().toLowerCase();
     return raw === "1" || raw === "true";
+  }
+
+  private readinessCoachingEnabled(): boolean {
+    const raw = this.env.NETWORK_READINESS_COACHING?.trim().toLowerCase();
+    return raw !== "0" && raw !== "false";
+  }
+
+  /**
+   * Evaluate empty-state and photo-readiness coaching for one verified adult member using
+   * `photoReadinessDiagnostic` and `classifyEmptyStateRemedy` (`ConsentNetwork.coldStartRemedyFor`).
+   * Never runs for minors or held/inactive members, and never exposes aesthetic scores.
+   */
+  async evaluateMemberReadinessCoaching(
+    rt: NetworkRuntime,
+    memberId: MemberId,
+    opts: { densityTier?: "sparse" | "medium" | "dense"; reason?: string } = {},
+  ): Promise<{
+    remedy: ReturnType<NetworkRuntime["net"]["coldStartRemedyFor"]>;
+    photoDiagnostic: PhotoReadinessDiagnostic | null;
+    text: string | null;
+  }> {
+    const now = this.clock.now();
+    const appId = rt.app.id;
+    const loaded = await rt.scoped(async tx => {
+      await tx`select set_config('app.age_as_of', ${new Date(now).toISOString()}, true)`;
+      const [member] = await tx<(AgeRow & {
+        id: string;
+        person_id: string | null;
+        age: number | null;
+        account_status: string;
+        opted_out: boolean;
+        minor_signal_at: Date | null;
+        banned: boolean | null;
+        staff_held: boolean | null;
+        report_held: boolean | null;
+        age_conflict: boolean | null;
+      })[]>`
+        select m.id, m.person_id::text as person_id, coalesce(a.age, m.age) as age, a.age as matching_age,
+          m.account_status, m.opted_out, a.minor_signal_at, a.banned, a.staff_held, a.report_held,
+          (greatest(a.birth_lower, a.floor_birth_lower) is not null
+            and least(a.birth_upper, a.floor_birth_upper) is not null
+            and greatest(a.birth_lower, a.floor_birth_lower) >= least(a.birth_upper, a.floor_birth_upper)) as age_conflict,
+          ${birthColumns(tx)}
+        from network.members m
+        left join platform.matching_ages a on a.app_id = m.app_id and a.member_id = m.id
+        where m.app_id = ${appId} and m.id = ${memberId}
+        limit 1`;
+      if (!member) return undefined;
+      const [facets, intents, photoCountRows] = await Promise.all([
+        tx<{ id: string; tags: string[]; value: string; privacy_scope: string }[]>`
+          select id, tags, value, privacy_scope from network.facets
+          where app_id = ${appId} and member_id = ${memberId} and status = 'confirmed'`,
+        tx<{ id: string }[]>`
+          select id from network.intents
+          where app_id = ${appId} and member_id = ${memberId} and status = 'active'
+          order by created_at desc, id limit 1`,
+        appId === "love" && member.person_id
+          ? tx<{ n: number }[]>`
+              select count(*)::int as n from platform.photos
+              where person_id = ${member.person_id}::uuid and app_id = ${appId}
+                and stored_at is not null and deleted_at is null`.catch(() => [{ n: 0 }])
+          : Promise.resolve([{ n: 0 }]),
+      ]);
+      return { member, facets, intentId: intents[0]?.id ?? `${memberId}:active`, storedPhotoCount: Number(photoCountRows[0]?.n ?? 0) };
+    });
+    if (!loaded) return { remedy: null, photoDiagnostic: null, text: null };
+    const { member, facets, intentId, storedPhotoCount } = loaded;
+    if (
+      member.account_status !== "active"
+      || member.opted_out
+      || member.minor_signal_at != null
+      || member.banned === true
+      || member.staff_held === true
+      || member.report_held === true
+      || member.age_conflict === true
+      || birthFieldsOf(member, now).ageConflict === true
+    ) {
+      return { remedy: null, photoDiagnostic: null, text: null };
+    }
+    const age = effectiveAgeOf(member, now) ?? member.age ?? undefined;
+    if (!canBeMatched(age) || isMinor(age ?? 0)) {
+      return { remedy: null, photoDiagnostic: null, text: null };
+    }
+    const readinessFacet = facets.find(f => f.id === photoReadinessFacetId(memberId));
+    const storedDiagnostic = readinessFacet ? parsePhotoReadiness(readinessFacet.tags ?? []) : undefined;
+    const ageVerified = member.person_id ? await this.verifiedAdult(member.person_id, appId).catch(() => true) : true;
+    const photoDiagnostic = appId === "love"
+      ? resolveLovePhotoReadiness({ age, ageVerified, storedPhotoCount, storedDiagnostic })
+      : null;
+    const photoReadinessIssues = Boolean(photoDiagnostic && !photoDiagnostic.ready);
+    const reason = opts.reason ?? "no_candidates";
+    const remedy = await rt.readState(net => net.coldStartRemedyFor(intentId, memberId, reason, {
+      appId,
+      ...(isCity(rt.city) ? { city: rt.city } : {}),
+      ...(opts.densityTier ? { densityTier: opts.densityTier } : {}),
+      ...(photoReadinessIssues ? { photoReadinessIssues: true } : {}),
+    }));
+    const rawText = emptyStateCoachingText(remedy, photoDiagnostic);
+    if (!rawText || appearanceLeak(rawText) !== null) {
+      return { remedy, photoDiagnostic, text: null };
+    }
+    const privateFactValues = facets
+      .filter(f => f.privacy_scope === "agent_private" && f.id !== photoReadinessFacetId(memberId) && f.id !== `${memberId}:appearance` && typeof f.value === "string" && f.value.trim().length >= 4)
+      .map(f => f.value.trim());
+    const memberGuard = new LeakGuard({ forbidden: privateFactValues, facts: privateFactValues, canaries: [], contacts: true });
+    if (memberGuard.check(rawText, { exceptOwner: memberId }).length > 0) {
+      return { remedy, photoDiagnostic, text: null };
+    }
+    return { remedy, photoDiagnostic, text: rawText };
+  }
+
+  /**
+   * Proactive readiness coaching tick: delivers helpful, non-judgmental coaching (photo readiness,
+   * intent clarity, facet enrichment, or step-ahead recalibration) to verified adult members facing
+   * empty-state blockers, throttled to at most one nudge per remedy kind per 7 days.
+   */
+  async proactiveReadinessCoachingTick(
+    rt: NetworkRuntime,
+    opts: { minWaitHours?: number; photoOnly?: boolean } = {},
+  ): Promise<number> {
+    if (!isCity(rt.city)) return 0;
+    const appId = rt.app.id;
+    if (opts.photoOnly && appId !== "love") return 0;
+    const now = this.clock.now();
+    const minWaitHours = opts.minWaitHours ?? 24;
+    const city = rt.city as City;
+    const { activeMembers, activeGatheringMembers } = await rt.scoped(async tx => {
+      await tx`select set_config('app.age_as_of', ${new Date(now).toISOString()}, true)`;
+      const [rows, gatheringRows] = await Promise.all([
+        tx<(AgeRow & {
+          id: string;
+          joined_at: Date | null;
+          age: number | null;
+          unanswered_proactive: number;
+          minor_signal_at: Date | null;
+          banned: boolean | null;
+          staff_held: boolean | null;
+          report_held: boolean | null;
+          age_conflict: boolean | null;
+        })[]>`
+          select m.id, m.joined_at, coalesce(a.age, m.age) as age, a.age as matching_age,
+            m.unanswered_proactive,
+            a.minor_signal_at, a.banned, a.staff_held, a.report_held,
+            (greatest(a.birth_lower, a.floor_birth_lower) is not null
+              and least(a.birth_upper, a.floor_birth_upper) is not null
+              and greatest(a.birth_lower, a.floor_birth_lower) >= least(a.birth_upper, a.floor_birth_upper)) as age_conflict,
+            ${birthColumns(tx)}
+          from network.members m
+          left join platform.matching_ages a on a.app_id = m.app_id and a.member_id = m.id
+          where m.app_id = ${appId}
+            and m.home_city = ${city}
+            and m.account_status = 'active'
+            and not m.opted_out
+            and a.minor_signal_at is null
+            and not coalesce(a.banned, false)
+            and not coalesce(a.staff_held, false)
+            and not coalesce(a.report_held, false)
+          order by m.joined_at asc nulls last, m.id asc`,
+        tx<{ member_id: string }[]>`
+          select distinct r.member_id
+          from network.monthly_gathering_rsvps r
+          join network.monthly_gatherings g
+            on g.app_id = r.app_id and g.id = r.gathering_id and g.revision = r.revision
+          where r.app_id = ${appId} and r.choice <> 'withdrawn' and g.ends_at > ${new Date(now)}
+        `.catch(() => []),
+      ]);
+      return {
+        activeMembers: rows,
+        activeGatheringMembers: new Set(gatheringRows.map(r => r.member_id)),
+      };
+    });
+    if (activeMembers.length === 0) return 0;
+    const activeOppMembers = new Set<string>();
+    for (const opp of rt.net.opps.values()) {
+      if (opp.stage === "probing" || opp.stage === "scheduled" || opp.stage === "review") {
+        for (const p of opp.participants) activeOppMembers.add(p);
+      }
+    }
+    const busyAwaitingKinds = new Set(["probe", "booked", "confirmation", "checkin", "gathering"]);
+    const awaitingMembers = new Set<string>(
+      rt.net.memberList().filter(m => m.awaiting !== undefined && busyAwaitingKinds.has(m.awaiting.kind)).map(m => m.id),
+    );
+    const adultCount = activeMembers.filter(m => {
+      const a = effectiveAgeOf(m, now) ?? m.age ?? 0;
+      return canBeMatched(a) && !isMinor(a) && m.age_conflict !== true && birthFieldsOf(m, now).ageConflict !== true;
+    }).length;
+    const densityTier: "sparse" | "medium" | "dense" = adultCount < 10 ? "sparse" : adultCount < 40 ? "medium" : "dense";
+    const weekBucket = Math.floor(now / (7 * DAY));
+    let delivered = 0;
+    for (const member of activeMembers) {
+      const memberId = member.id as MemberId;
+      if (activeOppMembers.has(memberId) || activeGatheringMembers.has(memberId) || awaitingMembers.has(memberId)) continue;
+      if ((member.unanswered_proactive ?? 0) >= 2) continue;
+      if (member.age_conflict === true || birthFieldsOf(member, now).ageConflict === true) continue;
+      const age = effectiveAgeOf(member, now) ?? member.age ?? 0;
+      if (!canBeMatched(age) || isMinor(age)) continue;
+      const joinedAtMs = member.joined_at instanceof Date ? member.joined_at.getTime() : member.joined_at ? Date.parse(String(member.joined_at)) : NaN;
+      if (!Number.isFinite(joinedAtMs)) continue;
+      if (Math.floor((now - joinedAtMs) / HOUR) < minWaitHours) continue;
+      const evaluation = await this.evaluateMemberReadinessCoaching(rt, memberId, { densityTier });
+      if (!evaluation.remedy || !evaluation.text) continue;
+      if (evaluation.remedy.stage !== "readiness_coaching") continue;
+      if (opts.photoOnly && evaluation.remedy.remedyKind !== "photo_readiness_coaching") continue;
+      const sendId = `readiness_coach:${appId}:${memberId}:${evaluation.remedy.remedyKind}:${weekBucket}`;
+      const alreadySent = await rt.scoped(tx => tx<{ id: string }[]>`
+        select id from network.messages where app_id = ${appId} and id = ${sendId} limit 1
+      `).then(rows => rows.length > 0).catch(() => false);
+      if (alreadySent) continue;
+      await rt.unitOfWork(() => {
+        rt.system(memberId, sendId, evaluation.text!, "proactive", "readiness_coaching");
+      }).catch(() => {});
+      delivered++;
+    }
+    return delivered;
   }
 
   private externalMatchmakerAutonomousEnabled(): boolean {
@@ -3584,6 +3805,16 @@ export class NetworkService implements RuntimeHost {
       onManageDomains: ctx => this.manageMemberDomains(ctx),
       home: ctx => this.memberHome(ctx),
       onHome: (ctx, input) => this.correctHome(ctx, input),
+      onEmployerVerifyStart: async (ctx, input) => {
+        const rt = await this.runtimeOfMember(ctx.app.id, ctx.memberId) ?? this.runtimeFor(ctx.app.id);
+        if (!rt) return { ok: false, error: "not_ready" };
+        return this.startEmployerEmailVerification(rt, ctx.memberId as MemberId, input);
+      },
+      onEmployerVerifyConfirm: async (ctx, input) => {
+        const rt = await this.runtimeOfMember(ctx.app.id, ctx.memberId) ?? this.runtimeFor(ctx.app.id);
+        if (!rt) return { ok: false, error: "not_ready" };
+        return this.confirmEmployerEmailVerification(rt, ctx.memberId as MemberId, input, ctx.personId);
+      },
       homeHelpVenue: (app, who, input) => this.privateHomeHelpVenue(app, who, input),
       calendarInvite: async (app, code) => (await this.runtimeFor(app.id)?.scoped(tx => requestedCalendarFile(tx, this.accountsFor(tx), app, code, () => this.clock.now())))
         ?? Response.json({ ok: false, error: "not_found" }, { status: 404, headers: { "cache-control": "no-store" } }),
@@ -6145,8 +6376,82 @@ export class NetworkService implements RuntimeHost {
       const rt = this.runtimeFor(m.app);
       if (!rt) continue;
       await rt.scoped(tx => tx`delete from network.facets where app_id = ${m.app} and member_id = ${m.memberId}
-        and (id = ${`${m.memberId}:appearance`} or (source = 'photo_rater' and privacy_scope = 'agent_private'))`);
+        and (id = ${`${m.memberId}:appearance`} or id = ${photoReadinessFacetId(m.memberId as MemberId)} or (source = 'photo_rater' and privacy_scope = 'agent_private'))`);
     }
+  }
+
+  /** Self-serve employer work-email domain verification: issue time-bounded 6-digit OTP via WorkEmailTransport. */
+  async startEmployerEmailVerification(
+    rt: NetworkRuntime,
+    memberId: MemberId,
+    input: { company: string; email: string; companyDomain?: string },
+  ): Promise<EmployerVerifyStartResult | { ok: false; error: "adults_only" | "opt_in" | "not_ready" }> {
+    if (!isCareerDomain(rt.app.id)) return { ok: false, error: "not_ready" };
+    const why = await rt.readState(n => n.managerProblem(memberId));
+    if (why) return { ok: false, error: why };
+    const verifier = new EmployerEmailVerifier({
+      hashKey: this.hashKey,
+      now: () => this.clock.now(),
+      transport: this.workEmailTransport,
+    });
+    return rt.scoped(tx => verifier.start(tx, {
+      app: rt.app.id,
+      memberId,
+      company: input.company,
+      email: input.email,
+      ...(input.companyDomain ? { companyDomain: input.companyDomain } : {}),
+    }));
+  }
+
+  /** Self-serve employer work-email domain verification: verify OTP and grant `career:verified`. */
+  async confirmEmployerEmailVerification(
+    rt: NetworkRuntime,
+    memberId: MemberId,
+    input: { email: string; code: string },
+    personId?: string,
+  ): Promise<EmployerVerifyConfirmResult | { ok: false; error: "adults_only" | "opt_in" | "not_ready" }> {
+    if (!isCareerDomain(rt.app.id)) return { ok: false, error: "not_ready" };
+    const why = await rt.readState(n => n.managerProblem(memberId));
+    if (why) return { ok: false, error: why };
+    const verifier = new EmployerEmailVerifier({
+      hashKey: this.hashKey,
+      now: () => this.clock.now(),
+      transport: this.workEmailTransport,
+    });
+    const res = await rt.scoped(tx => verifier.confirm(tx, {
+      app: rt.app.id,
+      memberId,
+      email: input.email,
+      code: input.code,
+    }));
+    if (res.ok) {
+      const now = this.clock.now();
+      await this.audit.write({
+        at: now,
+        actor: memberId,
+        roles: [],
+        action: "self_verify_employer_email",
+        targetType: "member",
+        targetId: memberId,
+        mode: "real",
+        ok: true,
+        app: rt.app.id,
+        detail: { company: res.company, domain: res.domain, method: "work_email_otp" },
+      }).catch(e => this.log(`[audit] employer self-verify audit failed: ${(e as Error).message}`));
+      const targetPersonId = personId ?? await this.personOfMember(rt, memberId).catch(() => undefined);
+      if (this.notify && targetPersonId) {
+        await this.notify.add({
+          personId: targetPersonId,
+          app: rt.app.id,
+          eventType: "employer_verified",
+          subjectId: `employer_verified:${memberId}:${res.domain}`,
+          urgency: "normal",
+          summary: `Your hiring manager account for ${res.company} is verified. Active job postings can now be matched with candidates.`,
+          expiresAt: now + 7 * DAY,
+        }, now).catch(() => {});
+      }
+    }
+    return res;
   }
 
   /**
@@ -6179,6 +6484,36 @@ export class NetworkService implements RuntimeHost {
       return { discard: () => rt.scoped(async db => {
         await db`delete from network.facets where app_id=${app} and id=${f.id} and xmin=${written.write_version}::xid`;
       }) };
+    });
+  }
+
+  /**
+   * Persist the private photo-readiness diagnostic (only `gate.*`/`aux.*` codes, zero aesthetic scores)
+   * so readiness coaching can guide verified adults who uploaded blurry, dim, or group-only photos.
+   */
+  private async writePhotoReadiness(
+    personId: string,
+    app: AppId,
+    diagnostic: PhotoReadinessDiagnostic,
+    subject: RatingSubject,
+    selected: string[],
+  ): Promise<void> {
+    const rt = this.runtimeFor(app);
+    if (!rt) return;
+    await rt.scoped(async tx => {
+      const [person] = await tx`select id from platform.people where id=${personId}::uuid and deleted_at is null for update`;
+      if (!person) return;
+      const refused = await this.photos.ratingSelectionRefusal(personId, app, selected, tx);
+      if (refused) return;
+      const membership = await new PgPeopleStore(tx).getMembership(personId, app);
+      if (!membership) return;
+      const at = this.clock.now();
+      const f = photoReadinessFacet(membership.memberId as MemberId, subject, diagnostic, at);
+      await tx`insert into network.facets (app_id, id, member_id, kind, value, tags,
+          privacy_scope, provenance, source, confidence, status, valid_from)
+        values (${app}, ${f.id}, ${membership.memberId}, ${f.kind}, ${f.value}, ${tx.array([...f.tags], "TEXT")},
+          'agent_private', 'inferred', 'photo_rater', ${f.confidence}, 'confirmed', ${new Date(at)})
+        on conflict (id) do update set tags=excluded.tags, confidence=excluded.confidence, valid_from=excluded.valid_from`;
     });
   }
 
@@ -7169,7 +7504,7 @@ export class NetworkService implements RuntimeHost {
       const need = (roles: StaffRole[]) => (allowed(user, roles, rt.app.id, "real") ? undefined : json({ ok: false, code: "forbidden", error: `needs role ${roles.map(r => `${r}@${rt.app.id}`).join(" or ")}` }, 403));
       const gatheringRead = path.match(/^\/gatherings\/([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\/(roster|priority)$/);
       if (scoped && gatheringRead) {
-        if (rt.app.id !== "ntwrk" || rt.city !== "nyc") return json({ ok: false, error: "not_found" }, 404);
+        if (!isAppId(rt.app.id) || !isCity(rt.city)) return json({ ok: false, error: "not_found" }, 404);
         const no = need(["admin"]); if (no) return no;
         if (req.method !== "GET") return json({ ok: false, error: "method_not_allowed" }, 405);
         const rev = url.searchParams.get("revision") ?? "";
@@ -7193,7 +7528,7 @@ export class NetworkService implements RuntimeHost {
           withRecommendation: async run => await rt.readState(net => run((tx, key, capacity) => {
             const now = this.clock.now();
             const ranked = rankGatheringInvitees(net.gatheringPriorityEvidence(now));
-            return eligibleGatheringInvitees(tx, this.accountsFor(tx), rt.app, key, ranked, capacity, now);
+            return eligibleGatheringInvitees(tx, this.accountsFor(tx), rt.app, key, ranked, capacity, now, rt.city);
           })),
         });
         if (invitationReview) return invitationReview;
@@ -7798,7 +8133,11 @@ export class NetworkService implements RuntimeHost {
         return r.ok ? json(r) : json({ ok: false, reason: r.reason }, r.reason === "photos_off" ? 503 : 403);
       }
       // Career job and gig postings include read routes. The handler enforces the app, method and staff role.
-      const postingResponse = await jobPostingRoutes({ rt, user, need, audit: e => this.audit.write(e), now: () => this.clock.now(), log: m => this.log(m) })(req, path);
+      const postingResponse = await jobPostingRoutes({
+        rt, user, need, audit: e => this.audit.write(e), now: () => this.clock.now(), log: m => this.log(m),
+        startEmployerEmailVerify: (memberId, input) => this.startEmployerEmailVerification(rt, memberId, input),
+        confirmEmployerEmailVerify: (memberId, input) => this.confirmEmployerEmailVerification(rt, memberId, input),
+      })(req, path);
       if (postingResponse) return postingResponse;
       const exchangeResponse = await handleExchangeStaff(
         {

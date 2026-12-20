@@ -1,3 +1,4 @@
+import { CITY_TZ, cityTimezone, getCity, isAppId, isCity } from "@thenetwork/core";
 import { attention } from "@thenetwork/engine";
 import type { QueueRow, RecipientCheck } from "@thenetwork/blooio/queue";
 import {
@@ -49,19 +50,31 @@ export const gatheringLocalStart = (startsAt: Date, tz = "America/New_York"): st
   return fmt.format(startsAt);
 };
 
-function invitationCard(event: ReviewedInvite, id: string): string {
-  return attention.withPausePath(`The Network's monthly gathering is ${gatheringLocalStart(event.starts_at)} New York time at ${event.venue_name}. Reply with the first line below to reserve a place. Reply with the second line to also let staff consider you for a small conversation group.\n`
+function gatheringBrandName(app: AppInfo): string {
+  return app.id === "ntwrk" ? "The Network" : app.name;
+}
+
+function gatheringCityTimeLabel(city: string): string {
+  if (city === "nyc") return "New York time";
+  const info = isCity(city) ? getCity(city) : undefined;
+  return `${info?.name ?? city} time`;
+}
+
+function invitationCard(event: ReviewedInvite, id: string, app: AppInfo): string {
+  const tz = cityTimezone(event.city) ?? CITY_TZ.nyc;
+  return attention.withPausePath(`${gatheringBrandName(app)}'s monthly gathering is ${gatheringLocalStart(event.starts_at, tz)} ${gatheringCityTimeLabel(event.city)} at ${event.venue_name}. Reply with the first line below to reserve a place. Reply with the second line to also let staff consider you for a small conversation group.\n`
     + `RSVP GATHERING ${gatheringRsvpReference(id)} ${event.revision} YES\n`
     + `RSVP GATHERING ${gatheringRsvpReference(id)} ${event.revision} YES WITH GROUPING`);
 }
 
 /** The card queued before the grouping line was offered; admission still honors it for that transition. */
-function legacyInvitationCard(event: ReviewedInvite, id: string): string {
-  return attention.withPausePath(`The Network's monthly gathering is ${gatheringLocalStart(event.starts_at)} New York time at ${event.venue_name}. Reply with the line below to reserve a place.\n`
+function legacyInvitationCard(event: ReviewedInvite, id: string, app: AppInfo): string {
+  const tz = cityTimezone(event.city) ?? CITY_TZ.nyc;
+  return attention.withPausePath(`${gatheringBrandName(app)}'s monthly gathering is ${gatheringLocalStart(event.starts_at, tz)} ${gatheringCityTimeLabel(event.city)} at ${event.venue_name}. Reply with the line below to reserve a place.\n`
     + `RSVP GATHERING ${gatheringRsvpReference(id)} ${event.revision} YES`);
 }
 
-async function reviewedInvite(tx: SQL, app: AppInfo, key: GatheringRsvpKey, memberId: string): Promise<ReviewedInvite | undefined> {
+async function reviewedInvite(tx: SQL, app: AppInfo, key: GatheringRsvpKey, memberId: string, city?: string): Promise<ReviewedInvite | undefined> {
   const [event] = await tx<ReviewedInvite[]>`select g.*,r.reviewed_at as selection_reviewed_at,
       exists (select 1 from network.monthly_gathering_rsvps s where s.app_id=g.app_id and s.gathering_id=g.id
         and s.revision=g.revision and s.member_id=i.member_id) as has_rsvp,
@@ -70,7 +83,7 @@ async function reviewedInvite(tx: SQL, app: AppInfo, key: GatheringRsvpKey, memb
     from network.monthly_gatherings g join network.monthly_gathering_invitation_reviews r
       on r.app_id=g.app_id and r.gathering_id=g.id and r.revision=g.revision
     join network.monthly_gathering_invitees i on i.app_id=r.app_id and i.gathering_id=r.gathering_id and i.revision=r.revision
-    where g.app_id=${app.id} and g.city='nyc' and g.id=${key.id} and g.revision=${key.revision}
+    where g.app_id=${app.id} ${city ? tx`and g.city=${city}` : tx``} and g.id=${key.id} and g.revision=${key.revision}
       and i.member_id=${memberId} and i.position<=r.recipient_count and r.recipient_count<=g.capacity`;
   return event;
 }
@@ -89,10 +102,11 @@ async function recipientCurrent(tx: SQL, accounts: GatheringAccounts, app: AppIn
 }
 export async function queueReviewedGatheringInvitations(rt: NetworkRuntime, accountsFor: (tx: SQL) => GatheringAccounts, now: () => number): Promise<void> {
   const { app, adapter } = rt;
-  if (app.id !== "ntwrk" || rt.city !== "nyc" || !rt.matchingAllowed || !rt.net.matchingEnabled() || !(adapter instanceof BlooioAdapter)) return;
+  const city = rt.city || "nyc";
+  if (!isAppId(app.id) || !isCity(city) || !rt.matchingAllowed || !rt.net.matchingEnabled() || !(adapter instanceof BlooioAdapter)) return;
   const candidates = await rt.scoped(tx => tx<InviteeRow[]>`select g.id,g.revision,i.member_id
     from network.monthly_gatherings g join network.monthly_gathering_invitees i on i.app_id=g.app_id and i.gathering_id=g.id and i.revision=g.revision
-    where g.app_id=${app.id} and g.city='nyc' and g.status='approved' and g.starts_at>${new Date(now())}
+    where g.app_id=${app.id} and g.city=${city} and g.status='approved' and g.starts_at>${new Date(now())}
       and not exists (select 1 from network.monthly_gathering_rsvps s where s.app_id=g.app_id and s.gathering_id=g.id
         and s.revision=g.revision and s.member_id=i.member_id)
       and not exists (select 1 from network.messages m where m.app_id=g.app_id
@@ -109,10 +123,10 @@ export async function queueReviewedGatheringInvitations(rt: NetworkRuntime, acco
       const notice = await rt.scoped(async tx => {
         const [stored] = await tx`select id from network.messages where app_id=${app.id} and id=${id}`;
         if (stored) return;
-        const event = await reviewedInvite(tx, app, candidate, memberId);
+        const event = await reviewedInvite(tx, app, candidate, memberId, city);
         const at = now();
         if (event && await reviewCurrent(tx, event, candidate.revision, true, at) &&
-          await recipientCurrent(tx, accountsFor(tx), app, event, memberId, address, true, at)) return invitationCard(event, candidate.id);
+          await recipientCurrent(tx, accountsFor(tx), app, event, memberId, address, true, at)) return invitationCard(event, candidate.id, app);
       });
       if (notice) net.askReviewedGatheringInvitation(memberId, id, notice);
     }
@@ -120,7 +134,7 @@ export async function queueReviewedGatheringInvitations(rt: NetworkRuntime, acco
 }
 export async function lockGatheringAdmission(tx: SQL, app: string, runtimeId: string, row: QueueRow, prefix = monthlyGatheringInvitePrefix): Promise<void> {
   const key = gatheringDeliveryEvent(row, prefix);
-  if (app !== "ntwrk" || row.app !== app || !key) return;
+  if (!isAppId(app) || row.app !== app || !key) return;
   await tx`select id from network.network_state where id=${runtimeId} and app_id=${app} for share`;
   const [event] = await tx<{ venue_kind: string }[]>`select venue_kind from network.monthly_gatherings where app_id=${app} and id=${key.id} for share`;
   if (event?.venue_kind === "listing") await lockPublicEventCatalog(tx);
@@ -130,7 +144,7 @@ export async function gatheringInvitationAdmission(tx: SQL, app: AppInfo, runtim
   const refused: RecipientCheck = { ok: false, reason: "gathering_invitation_changed" };
   const key = gatheringDeliveryEvent(row);
   const memberId = row.memberId;
-  if (!key || !memberId || app.id !== "ntwrk" || row.app !== app.id || row.kind !== "proactive" || row.oppId ||
+  if (!key || !memberId || !isAppId(app.id) || row.app !== app.id || row.kind !== "proactive" || row.oppId ||
     row.mediaUrls.length) return refused;
   const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where id=${runtimeId} and app_id=${app.id}`;
   const event = await reviewedInvite(tx, app, key, memberId);
@@ -140,5 +154,5 @@ export async function gatheringInvitationAdmission(tx: SQL, app: AppInfo, runtim
     storedGatheringInviteRecipientCurrent(saved.state, memberId, now), now);
   const [message] = await tx`select id from network.messages where app_id=${app.id} and id=${row.id} and member_id=${memberId}
       and direction='outbound' and type='info' and not system and proactive and opportunity_id is null and body=${row.text}`;
-  return gatheringInvitationMayAdmit(currentReview, eligible, (row.text === invitationCard(event, key.id) || row.text === legacyInvitationCard(event, key.id)), true, !!message) ? { ok: true } : refused;
+  return gatheringInvitationMayAdmit(currentReview, eligible, (row.text === invitationCard(event, key.id, app) || row.text === legacyInvitationCard(event, key.id, app)), true, !!message) ? { ok: true } : refused;
 }
