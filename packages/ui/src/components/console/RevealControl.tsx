@@ -94,7 +94,7 @@ export function RevealControl({
             onCancel();
           }}
         />
-        <Select className="w-24" aria-label="Minutes" value={String(reveal.minutes)} onValueChange={(value) => onMinutesChange(Number(value))}>
+        <Select className="w-24" aria-label="Minutes" value={String(reveal.minutes)} disabled={reveal.phase === "RevealSending"} onValueChange={(value) => onMinutesChange(Number(value))}>
           {revealMinuteChoices.map((minutes) => (
             <SelectItem key={minutes} value={String(minutes)}>
               {minutes} min
