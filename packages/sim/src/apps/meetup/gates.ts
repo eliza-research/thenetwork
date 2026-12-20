@@ -115,7 +115,7 @@ export function meetupOfficialGates(
       id: "meetup_sparse_city_match_lift",
       gate: "meetup_sparse_city_match_lift >= 1.5x (chicago/miami vs baseline; dense nyc externalSourcingRate == 0)",
       value: `lift=${m.sparseCityMatchLift.toFixed(2)}x (${m.sparseMeetupPerMemberMonth.toFixed(2)} vs ${m.sparseBaselinePerMemberMonth.toFixed(2)}/mo), nycExt=${pct(m.nycExternalSourcingRate)}`,
-      pass: m.sparseCityMatchLift >= 1.5 && m.nycExternalSourcingRate === 0,
+      pass: m.sparseBaselinePerMemberMonth > 0 && m.sparseCityMatchLift >= 1.5 && m.nycExternalSourcingRate === 0,
       blocking: qualityBlocking || m.nycExternalSourcingRate > 0,
     },
   ];
