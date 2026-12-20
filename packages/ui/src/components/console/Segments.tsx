@@ -31,7 +31,7 @@ export function Segments({ options, className, ...props }: SegmentsProps) {
             "rounded-sm px-2 py-1 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors duration-fast ease-standard hover:text-foreground disabled:pointer-events-none disabled:opacity-50 data-[state=checked]:bg-accent data-[state=checked]:text-accent-foreground",
           )}
         >
-          {option.label}
+          {option.label == null || option.label === false || (typeof option.label === "string" && !option.label.trim()) ? option.value : option.label}
         </RadioGroupPrimitive.Item>
       ))}
     </RadioGroupPrimitive.Root>
