@@ -257,7 +257,7 @@ const LEGACY_EXACT_MAP: Readonly<Record<string, string>> = {
 };
 
 export function canonicalizeLegacyTag(raw: string): string | null {
-  const low = raw.trim().toLowerCase().replace(/\s*:\s*/g, ":").replace(/\s+/g, "_");
+  const low = raw.trim().toLowerCase().replace(/\s*:\s*/g, ":").replace(/[\s-]+/g, "_");
   if (!low) return null;
   if (TAG_BY_ID.has(low)) return low;
   const exact = Object.hasOwn(LEGACY_EXACT_MAP, low) ? LEGACY_EXACT_MAP[low] : undefined;
