@@ -7,7 +7,8 @@ describe("Finnish counterpart feedback", () => {
       "pidin hänestä todella paljon", "tapaaminen oli mahtava",
       "tapaaminen oli todella mukava", "keskustelu oli kiinnostava",
       "oli todella mahtavaa", "todella mukava",
-      "tulimme hyvin toimeen", "meillä oli kemiaa",
+      "tulimme hyvin toimeen", "sovimme hyvin yhteen",
+      "meillä oli kemiaa",
       "helppo puhua hänen kanssaan", "nauroimme paljon",
       "viihdyin hyvin", "meillä on paljon yhteistä",
       "hän on mukava", "hän on todella hauska",
@@ -19,6 +20,8 @@ describe("Finnish counterpart feedback", () => {
     ];
     for (const sample of positive) {
       expect(feedbackOf(sample).sentiment, sample).toBe("positive");
+      // Praise alone is not a repeat request.
+      expect(feedbackOf(sample).again, sample).toBe(false);
     }
   });
 
@@ -53,6 +56,7 @@ describe("Finnish counterpart feedback", () => {
       "tapaamme uudelleen", "haluaisin nähdä hänet uudelleen",
       "näkisin hänet mielelläni uudelleen",
       "haluaisin tavata Mariaa uudelleen",
+      "haluan nähdä hänet uudelleen",
       "tapaaminen oli mahtava, haluaisin tavata uudelleen",
     ];
     for (const sample of again) {
@@ -69,6 +73,17 @@ describe("Finnish counterpart feedback", () => {
       "en halua tavata häntä uudelleen",
       "en  halua  tavata  uudelleen",
       "emme halua tavata uudelleen",
+      "en halua nähdä häntä enää",
+      "en halua enää nähdä häntä",
+      "en halua nähdä enää häntä",
+      "en halua tavata häntä enää",
+      "en halua enää tavata häntä",
+      "en halua tavata enää häntä",
+      "en halua nähdä enää",
+      "en halua tavata enää",
+      "en haluaisi nähdä häntä enää",
+      "emme halua nähdä häntä enää",
+      "en halua tavata hänen kanssa enää",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -85,6 +100,18 @@ describe("Finnish counterpart feedback", () => {
     expect(againDeclineForCounterpart("en halua tavata uudelleen Marian kanssa", ["Maria"])).toBe(true);
     expect(againDeclineForCounterpart("en halua tavata Renéeä uudelleen", ["Renée"])).toBe(true);
     expect(againDeclineForCounterpart("haluaisin tavata Mariaa uudelleen", ["Maria"])).toBe(false);
+    expect(againDeclineForCounterpart("en halua nähdä Mariaa enää", ["Maria"])).toBe(true);
+    expect(againDeclineForCounterpart("en halua nähdä Mariaa enää", ["Juhani"])).toBe(false);
+    expect(againDeclineForCounterpart("en halua enää tavata Mariaa", ["Maria"])).toBe(true);
+    expect(againDeclineForCounterpart("en halua tavata enää Mariaa", ["Maria"])).toBe(true);
+    expect(againDeclineForCounterpart("en halua tavata Marian kanssa enää", ["Maria"])).toBe(true);
+  });
+
+  test("praise with an enää decline keeps sentiment, drops again", () => {
+    const sample = "meillä oli kemiaa, mutta en halua nähdä häntä enää";
+    expect(feedbackOf(sample).sentiment).toBe("positive");
+    expect(feedbackOf(sample).again).toBe(false);
+    expect(againDeclineForCounterpart(sample, [])).toBe(true);
   });
 
   test("benign controls stay unread", () => {
@@ -104,6 +131,7 @@ describe("Finnish counterpart feedback", () => {
       ["sää oli mahtava", "neutral", false],
       ["tarjoilija oli epäkohtelias", "neutral", false],
       ["haluaisin nähdä elokuvan uudelleen", "neutral", false],
+      ["haluan nähdä elokuvan uudelleen", "neutral", false],
       ["olen väsynyt", "neutral", false],
       ["vielä yksi kahvi, kiitos", "neutral", false],
       ["hän saapuu huomenna", "neutral", false],
