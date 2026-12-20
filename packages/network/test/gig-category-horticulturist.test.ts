@@ -22,3 +22,9 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("alternate spelling: horticulturalist(s)", () => {
+  expect(parseGigPosting("post a gig: need a horticulturalist in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need 2 horticulturalists in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+  expect(parseGigPosting("post a gig: need two horticulturalists in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+});
