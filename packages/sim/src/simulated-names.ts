@@ -13,6 +13,7 @@ export function simulatedNameMatcher(personas: Iterable<{ id: MemberId; name: st
     aliases.set(alias, previous === undefined || previous === id ? id : null);
   };
   for (const { id, name } of personas) {
+    if (order.has(id)) continue;
     const full = normalize(name);
     const [first, surname] = full.split(" ");
     if (!first) continue;
