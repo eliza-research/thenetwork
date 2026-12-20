@@ -584,8 +584,9 @@ export function networkGrowth(ctx: GenCtx): Candidate[] {
     }
   }
   const asked = new Set<MemberId>();
-  for (const gap of gaps.slice(0, MAX_GAPS)) {
-    if (!gap.tags.length) continue;
+  // A gap with no coverable tags can never produce a candidate, so it must not
+  // consume one of the MAX_GAPS slots ahead of an actionable gap.
+  for (const gap of gaps.filter(g => g.tags.length).slice(0, MAX_GAPS)) {
     const hits = new Map<MemberId, number>();
     for (const tag of gap.tags) for (const id of w.tagPostings.get(tag) ?? []) hits.set(id, (hits.get(id) ?? 0) + 1);
     const connectors = [...hits].filter(([id]) => {
