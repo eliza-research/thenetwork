@@ -16,12 +16,13 @@ export type SiteFooterProps = Omit<ComponentProps<"footer">, "children"> & {
  * Its rules come from `spec/sitePages.md`, a spec of decisions with no state of its own.
  */
 export function SiteFooter({ pages = footerLinks, origin = "", className, ...props }: SiteFooterProps) {
+  const base = origin.trim().replace(/\/+$/, "");
   return (
     <footer className={cn("flex flex-wrap gap-x-5 gap-y-1.5 pt-5 pb-7 text-sm", className)} {...props}>
       {pages.map((page) => {
         const link = sitePageLinks[page];
         return link ? (
-          <Link key={page} variant="quiet" href={`${origin}${link.href}`} className="font-normal text-muted-foreground hover:text-foreground">
+          <Link key={page} variant="quiet" href={`${base}${link.href}`} className="font-normal text-muted-foreground hover:text-foreground">
             {link.label}
           </Link>
         ) : null;
