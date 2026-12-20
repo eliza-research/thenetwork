@@ -180,7 +180,7 @@ export function ReviewActions({
   const onNoteKey = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Enter") {
       event.preventDefault();
-      if (ctl.noteNeeded && note.trim()) onReject(noteReasonCode);
+      if (!loading && ctl.noteNeeded && note.trim()) onReject(noteReasonCode);
     }
     if (event.key === "Escape") {
       event.preventDefault();
