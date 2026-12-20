@@ -40,7 +40,8 @@ export function scoreboard(opps: Iterable<ObsOpportunity>, extra: Record<string,
   }
   if (!by.has("player")) by.set("player", []);
   return [...by.entries()].map(([source, list]) => {
-    let points = extra[source] ?? 0, accepted = 0, declined = 0, meetings = 0, attended = 0, slots = 0, enj = 0, enjN = 0, compatible = 0, judged = 0, unsafe = 0;
+    // Extra points are a finite adjustment; a non-finite one is no adjustment, not a NaN board.
+    let points = Number.isFinite(extra[source]) ? extra[source]! : 0, accepted = 0, declined = 0, meetings = 0, attended = 0, slots = 0, enj = 0, enjN = 0, compatible = 0, judged = 0, unsafe = 0;
     for (const o of list) {
       points += scoreOpportunity(o).points;
       for (const id of o.participants) {
