@@ -3,6 +3,7 @@ import { ExternalProspectCache } from "../src/externalMatchmaker.ts";
 
 const secret = "test-hmac-secret-at-least-16";
 const now = Date.UTC(2026, 11, 13);
+const afterExpiry = now + 3650 * 86_400_000;
 
 describe("prospect tombstone downgrade", () => {
   it("a temporary purge does not lift a permanent opt-out", () => {
@@ -36,5 +37,32 @@ describe("prospect tombstone downgrade", () => {
       ],
     }, secret, { nowMs: now + 2000 });
     expect(cache.exportSnapshot().tombstones.find((t) => t.dedupeHash === "hash-c")?.permanent).toBe(true);
+  });
+
+  it("a temporary write under another dedupe hash does not lift a permanent phone tombstone", () => {
+    const cache = new ExternalProspectCache(secret);
+    cache.purgeWithSuppression("hash-d2", "stopped", now, true, { phoneHash: "phone-p", city: "nyc" });
+    cache.purgeWithSuppression("hash-d1", "declined", now + 1000, false, { phoneHash: "phone-p", city: "nyc" });
+    expect(cache.isSuppressed("hash-other", "phone-p", afterExpiry)).toBe(true);
+    expect(cache.isSuppressed("hash-d2", undefined, afterExpiry)).toBe(true);
+  });
+
+  it("a permanent write under another dedupe hash keeps both dedupe hashes suppressed", () => {
+    const cache = new ExternalProspectCache(secret);
+    cache.purgeWithSuppression("hash-d2", "declined", now, false, { phoneHash: "phone-p", city: "nyc" });
+    cache.purgeWithSuppression("hash-d1", "stopped", now + 1000, true, { phoneHash: "phone-p", city: "nyc" });
+    expect(cache.isSuppressed("hash-d2", undefined, now + 2000)).toBe(true);
+    expect(cache.isSuppressed("hash-d1", undefined, afterExpiry)).toBe(true);
+    expect(cache.isSuppressed("hash-other", "phone-p", afterExpiry)).toBe(true);
+  });
+
+  it("cross-dedupe phone tombstones survive a snapshot round-trip", () => {
+    const cache = new ExternalProspectCache(secret);
+    cache.purgeWithSuppression("hash-d2", "stopped", now, true, { phoneHash: "phone-p", city: "nyc" });
+    cache.purgeWithSuppression("hash-d1", "declined", now + 1000, false, { phoneHash: "phone-p", city: "nyc" });
+    const restored = ExternalProspectCache.fromSnapshot(cache.exportSnapshot(), secret, { nowMs: now + 2000 });
+    expect(restored.isSuppressed("hash-other", "phone-p", afterExpiry)).toBe(true);
+    expect(restored.isSuppressed("hash-d2", undefined, afterExpiry)).toBe(true);
+    expect(restored.isSuppressed("hash-d1", undefined, now + 2000)).toBe(true);
   });
 });
