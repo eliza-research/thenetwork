@@ -101,11 +101,11 @@ export interface JourneyCohort {
 function ageForBracket(bracket: JourneyAgeBracket, r: Rng): number {
   switch (bracket) {
     case "under13": return r.int(11, 12);
-    case "teen_13_17": return r.int(14, 17);
+    case "teen_13_17": return r.int(13, 17);
     case "young_adult_18_22": return r.int(18, 22);
     case "prime_23_34": return r.int(23, 34);
     case "midlife_35_54": return r.int(35, 54);
-    case "senior_55_75": return r.int(55, 74);
+    case "senior_55_75": return r.int(55, 75);
   }
 }
 
