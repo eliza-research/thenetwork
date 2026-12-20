@@ -103,6 +103,8 @@ export function DrawerTabs({
     if (size === undefined) setInnerSize(next);
     onSizeChange?.(next);
   };
+  const name = label.trim() ? label : "Drawer";
+  const toggleLabel = nav.drawerOpen ? (collapseLabel.trim() ? collapseLabel : "Collapse") : expandLabel.trim() ? expandLabel : "Expand";
   const facts = factsOf(nav);
   const tabs = drawerTabOrder.filter((tab) => tabVisible(tab, facts));
   const shown = tabNow(nav);
@@ -121,7 +123,7 @@ export function DrawerTabs({
   }, [isFull, size, onSizeChange]);
   return (
     <section
-      aria-label={label}
+      aria-label={name}
       role={isFull ? "dialog" : undefined}
       aria-modal={isFull ? true : undefined}
       data-drawer-size={open ? activeSize : "closed"}
@@ -130,7 +132,7 @@ export function DrawerTabs({
     >
       <Tabs value={open ? shown : ""} activationMode="manual" className="min-h-0 flex-1 gap-0">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 sm:flex-nowrap">
-          <TabsList aria-label={label} className="min-w-0 flex-1 overflow-x-auto border-b-0">
+          <TabsList aria-label={name} className="min-w-0 flex-1 overflow-x-auto border-b-0">
             {tabs.map((tab) => {
               const count = counts[tab];
               return (
@@ -163,7 +165,7 @@ export function DrawerTabs({
                 ))}
               </div>
             ) : null}
-            <Button variant="ghost" size="icon" aria-label={open ? collapseLabel : expandLabel} aria-expanded={open} onClick={onToggleDrawer}>
+            <Button variant="ghost" size="icon" aria-label={toggleLabel} aria-expanded={open} onClick={onToggleDrawer}>
               <Icon name="chevronDown" className={cn("transition-transform duration-fast", open ? "" : "rotate-180")} />
             </Button>
           </div>
