@@ -7,16 +7,26 @@ export type FriendshipArm = FriendshipMatcher | ((w: FriendshipWorld) => Friends
 
 /** The arms by name; `pack` takes an optional JSON override of the pack's knobs. */
 export function friendshipArms(packOverride: Record<string, unknown> = {}): Record<string, FriendshipArm> {
+  // An ablation changes one knob of the pack under test: the override's other knobs
+  // (policy and pcfg) carry into every ablation, or the comparison confounds the
+  // ablated knob with every overridden one.
+  const base = packOverride as { policy?: Record<string, unknown>; pcfg?: Record<string, unknown> };
+  const ablation = (name: string, policy: Record<string, unknown>): FriendshipMatcher =>
+    friendshipPackMatcher({
+      ...(base.pcfg ? { pcfg: base.pcfg } : {}),
+      name,
+      policy: { ...(base.policy ?? {}), ...policy },
+    } as Parameters<typeof friendshipPackMatcher>[0]);
   return {
     pack: friendshipPackMatcher(packOverride),
     "pack-teen": friendshipTeenMatcher(friendshipPackMatcher(packOverride)),
     random: BASELINES.random, greedy: BASELINES.greedy, oracle: BASELINES.oracle,
-    "pack-no-crews": friendshipPackMatcher({ name: "pack-no-crews", policy: { crews: false } }),
-    "pack-no-repeat": friendshipPackMatcher({ name: "pack-no-repeat", policy: { crews: false, repeat: false } }),
-    "pack-no-universal": friendshipPackMatcher({ name: "pack-no-universal", policy: { universal: false } }),
-    "pack-no-partner": friendshipPackMatcher({ name: "pack-no-partner", policy: { partnerIntros: 0 } }),
-    "pack-spread": friendshipPackMatcher({ name: "pack-spread", policy: { spreadNew: true } }),
-    "pack-options3": friendshipPackMatcher({ name: "pack-options3", policy: { tableOptions: 3, split: true } }),
+    "pack-no-crews": ablation("pack-no-crews", { crews: false }),
+    "pack-no-repeat": ablation("pack-no-repeat", { crews: false, repeat: false }),
+    "pack-no-universal": ablation("pack-no-universal", { universal: false }),
+    "pack-no-partner": ablation("pack-no-partner", { partnerIntros: 0 }),
+    "pack-spread": ablation("pack-spread", { spreadNew: true }),
+    "pack-options3": ablation("pack-options3", { tableOptions: 3, split: true }),
   };
 }
 
