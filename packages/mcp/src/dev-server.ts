@@ -5,14 +5,14 @@ import { serveHttp } from "@thenetwork/core/runtime/http";
 // the Inspector:  PLATFORM_ENV=dev node --import tsx --env-file-if-exists=.env packages/mcp/src/dev-server.ts [--port 4849] [--app ntwrk]
 import { parseArgs } from "node:util";
 import { Accounts, APPS, type AppInfo, devShortcutsAllowed, DevConsoleProvider, MemoryPeopleStore, OtpService, SessionService } from "@thenetwork/platform";
-import { isMcpAppId, type McpAppId } from "./apps.ts";
+import { toMcpAppId, type McpAppId } from "./apps.ts";
 import { createMcpHandler } from "./handler.ts";
 import { platformHooks } from "./hooks.ts";
 
 if (!devShortcutsAllowed()) throw new Error("dev-server.ts runs only with PLATFORM_ENV=dev");
 const { values: a } = parseArgs({ options: { port: { type: "string", default: "4849" }, app: { type: "string", default: "ntwrk" } } });
-if (!isMcpAppId(a.app)) throw new Error("--app must be ntwrk, love, career or friends");
-const app: McpAppId = a.app;
+const app: McpAppId | undefined = toMcpAppId(a.app);
+if (!app) throw new Error("--app must be ntwrk, love (slop), career (peon) or friendship (friends)");
 const port = Number(a.port);
 const local = `http://127.0.0.1:${port}`;
 const people = new MemoryPeopleStore();
