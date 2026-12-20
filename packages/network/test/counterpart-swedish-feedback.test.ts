@@ -12,6 +12,7 @@ describe("Swedish counterpart feedback", () => {
       "det klickade", "vi förstod varandra direkt", "vi kom bra överens",
       "hon är riktigt trevlig", "han är rolig", "jag tyckte hon var charmig",
       "bra stämning", "jag njöt", "hon är charmig",
+      "det klickade verkligen", "vi klickade verkligen", "vi klickade direkt",
     ];
     for (const sample of positive) {
       expect(feedbackOf(sample).sentiment, sample).toBe("positive");
@@ -29,6 +30,17 @@ describe("Swedish counterpart feedback", () => {
       "det var tråkigt", "samtalet var tråkigt", "han är tråkig",
       "hon är konstig", "det var konstigt", "dålig stämning",
       "det var sådär", "det var hemskt", "det var inte roligt",
+      // An emphatic adverb before "inte" must not let the positive row win.
+      "Det klickade verkligen inte.", "vi klickade verkligen inte",
+      "det klickade faktiskt inte", "det klickade absolut inte",
+      "det klickade tyvärr inte", "vi förstod verkligen inte varandra",
+      "vi kom verkligen inte överens", "vi kom inte bra överens",
+      "det fanns verkligen ingen kemi", "jag tyckte verkligen inte om henne",
+      "det gick verkligen inte bra", "det gick inte riktigt bra",
+      "det var verkligen inte roligt", "det var inte särskilt trevligt",
+      "samtalet flöt inte bra", "samtalet flöt verkligen inte bra",
+      "jag hade inte roligt", "jag hade verkligen inte roligt",
+      "jag njöt inte", "jag njöt verkligen inte",
     ];
     for (const sample of negative) {
       expect(feedbackOf(sample).sentiment, sample).toBe("negative");
@@ -52,6 +64,7 @@ describe("Swedish counterpart feedback", () => {
       "jag vill inte träffa henne igen", "jag vill inte se honom igen", "jag vill helst inte träffa henne igen",
       "jag vill inte träffa någon igen", "ingen ny träff", "jag vill inte ha en ny träff",
       "vi ses inte igen", "jag vill inte ses igen",
+      "jag vill verkligen inte träffa henne igen", "jag vill absolut inte se honom igen",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -65,6 +78,8 @@ describe("Swedish counterpart feedback", () => {
     expect(againDeclineForCounterpart("jag vill helst inte träffa Maria igen", ["Maria"])).toBe(true);
     expect(againDeclineForCounterpart("jag vill inte träffa Renée igen", ["Renée"])).toBe(true);
     expect(againDeclineForCounterpart("jag vill inte se Maria igen", ["Maria"])).toBe(true);
+    expect(againDeclineForCounterpart("jag vill verkligen inte träffa Maria igen", ["Maria"])).toBe(true);
+    expect(againDeclineForCounterpart("jag vill verkligen inte träffa Maria igen", ["Jan"])).toBe(false);
     expect(againDeclineForCounterpart("jag vill träffa Maria igen", ["Maria"])).toBe(false);
   });
 
@@ -79,6 +94,9 @@ describe("Swedish counterpart feedback", () => {
       ["han var inte oartig", "neutral", false],
       ["det var inte tråkigt", "neutral", false],
       ["det var inte hemskt", "neutral", false],
+      ["det var verkligen inte pinsamt", "neutral", false],
+      ["han var verkligen inte oartig", "neutral", false],
+      ["det var verkligen inte tråkigt", "neutral", false],
       ["maten var god", "neutral", false],
       ["maten var fantastisk", "neutral", false],
       ["jag tyckte inte om restaurangen", "neutral", false],

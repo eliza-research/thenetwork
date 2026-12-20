@@ -1553,7 +1553,7 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // never declines Jan.
 const SV_FEEDBACK_MARKER = /\b(?:fantastiskt|underbart|jattebra|mysigt|trevligt|roligt|pinsamt|obehagligt|obekvamt|trakigt|hemskt|kemi|klickade|gemensamt|min typ|tack|skrattade|njot|stamning|trevlig|charmig|oartig|ohovlig|konstig|sadar|igen|traffa|traffas|ses igen|samtalet|latt att prata|jag vill|jag skulle garna|det var|det gick|hon ar|han ar|jag tyckte|inte for mig|ny traff|en traff till|en gang till|hoppas vi ses|forstod|overens|kande mig)\b/;
 const SV_NAME = String.raw`(?<name>(?!henne\b|honom\b|nagon\b|filmen\b|maten\b|igen\b|mer\b|inte\b|garna\b|en\b|ett\b|det\b|den\b)[a-z]+)`;
-const SV_NAMED_DECLINE = new RegExp(String.raw`\bjag\s+vill\s+inte\s+(?:traffa|se)\s+${SV_NAME}\s+(?:igen|mer)\b|\bjag\s+vill\s+helst\s+inte\s+(?:traffa|se)\s+${SV_NAME}\s+(?:igen|mer)\b`, "g");
+const SV_NAMED_DECLINE = new RegExp(String.raw`\bjag\s+vill\s+(?:(?:verkligen|faktiskt|absolut|tyvarr)\s+)?inte\s+(?:traffa|se)\s+${SV_NAME}\s+(?:igen|mer)\b|\bjag\s+vill\s+helst\s+inte\s+(?:traffa|se)\s+${SV_NAME}\s+(?:igen|mer)\b`, "g");
 const SV_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "tack igen" reads as "thanks again",
   // which the again reader already strips before a yes.
@@ -1569,28 +1569,31 @@ const SV_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\bjag\s+vill\s+(?:se\s+filmen|ata\s+maten)\s+igen\b|\bjag\s+vill\s+inte\s+se\s+filmen\s+igen\b/g, "it was noted"],
   [/\b(?:servitrisen|servitoren|lararen|chefen)\s+(?:ar|var)\s+(?:trevlig|oartig|ohovlig|konstig)\b/g, "it was noted"],
   // Negated negatives stay negated in the shape the negation reader reads.
-  [/\bdet\s+var\s+inte\s+(?:pinsamt|obehagligt|obekvamt|konstigt)\b/g, "it was not awkward"],
-  [/\bdet\s+var\s+inte\s+trakigt\b|\bsamtalet\s+var\s+inte\s+trakigt\b/g, "it was not boring"],
-  [/\bdet\s+var\s+inte\s+hemskt\b/g, "it was not terrible"],
-  [/\b(?:han|hon)\s+var\s+inte\s+(?:oartig|ohovlig|trakig|konstig)\b/g, "they were not rude"],
-  [/\bjag\s+kande\s+mig\s+inte\s+obekvam\b/g, "not uncomfortable"],
+  [/\bdet\s+var\s+(?:(?:verkligen|faktiskt|absolut)\s+)?inte\s+(?:pinsamt|obehagligt|obekvamt|konstigt)\b/g, "it was not awkward"],
+  [/\bdet\s+var\s+(?:(?:verkligen|faktiskt|absolut)\s+)?inte\s+trakigt\b|\bsamtalet\s+var\s+(?:(?:verkligen|faktiskt|absolut)\s+)?inte\s+trakigt\b/g, "it was not boring"],
+  [/\bdet\s+var\s+(?:(?:verkligen|faktiskt|absolut)\s+)?inte\s+hemskt\b/g, "it was not terrible"],
+  [/\b(?:han|hon)\s+var\s+(?:(?:verkligen|faktiskt|absolut)\s+)?inte\s+(?:oartig|ohovlig|trakig|konstig)\b/g, "they were not rude"],
+  [/\bjag\s+kande\s+mig\s+(?:(?:verkligen|faktiskt|absolut)\s+)?inte\s+obekvam\b/g, "not uncomfortable"],
   // Declining to meet again, named or not, before any repeat cue is read.
   [SV_NAMED_DECLINE, "don't want to meet them again"],
-  [/\bjag\s+vill\s+inte\s+(?:traffa|se)\s+(?:henne|honom)\s+(?:igen|mer)\b/g, "don't want to meet them again"],
+  [/\bjag\s+vill\s+(?:(?:verkligen|faktiskt|absolut|tyvarr)\s+)?inte\s+(?:traffa|se)\s+(?:henne|honom)\s+(?:igen|mer)\b/g, "don't want to meet them again"],
   [/\bjag\s+vill\s+helst\s+inte\s+(?:traffa|se)\s+(?:henne|honom)\s+(?:igen|mer)\b/g, "don't want to meet them again"],
-  [/\bjag\s+vill\s+inte\s+traffa\s+nagon\s+igen\b/g, "don't want to meet them again"],
-  [/\bjag\s+vill\s+inte\s+ha\s+en\s+ny\s+traff\b|\bingen\s+ny\s+traff\b/g, "don't want to meet them again"],
-  [/\bvi\s+ses\s+inte\s+igen\b|\bjag\s+vill\s+inte\s+ses\s+igen\b/g, "don't want to meet them again"],
+  [/\bjag\s+vill\s+(?:(?:verkligen|faktiskt|absolut|tyvarr)\s+)?inte\s+traffa\s+nagon\s+igen\b/g, "don't want to meet them again"],
+  [/\bjag\s+vill\s+(?:(?:verkligen|faktiskt|absolut|tyvarr)\s+)?inte\s+ha\s+en\s+ny\s+traff\b|\bingen\s+ny\s+traff\b/g, "don't want to meet them again"],
+  [/\bvi\s+ses\s+(?:(?:verkligen|faktiskt|absolut|tyvarr)\s+)?inte\s+igen\b|\bjag\s+vill\s+(?:(?:verkligen|faktiskt|absolut|tyvarr)\s+)?inte\s+ses\s+igen\b/g, "don't want to meet them again"],
   // Negative: no chemistry, no click, nothing in common, not my type.
-  [/\bingen\s+kemi\b|\bdet\s+fanns\s+ingen\s+kemi\b/g, "no chemistry"],
-  [/\bdet\s+klickade\s+inte\b|\bvi\s+klickade\s+inte\b/g, "didn't click"],
-  [/\bvi\s+forstod\s+inte\s+varandra\b|\bvi\s+kom\s+inte\s+overens\b/g, "didn't click"],
+  [/\bingen\s+kemi\b|\bdet\s+fanns\s+(?:(?:verkligen|faktiskt|absolut)\s+)?ingen\s+kemi\b/g, "no chemistry"],
+  // An emphatic adverb before "inte" ("det klickade verkligen inte") is
+  // still a no-click; without it the positive row below consumed
+  // "klickade verkligen" and recorded positive sentiment.
+  [/\b(?:det|vi)\s+klickade\s+(?:(?:verkligen|faktiskt|absolut|tyvarr)\s+)?inte\b/g, "didn't click"],
+  [/\bvi\s+forstod\s+(?:(?:verkligen|faktiskt|absolut|tyvarr)\s+)?inte\s+varandra\b|\bvi\s+kom\s+(?:(?:verkligen|faktiskt|absolut|tyvarr)\s+)?inte\s+(?:bra\s+)?overens\b/g, "didn't click"],
   [/\binget\s+gemensamt\b|\bvi\s+hade\s+inget\s+gemensamt\b/g, "nothing in common"],
   [/\blite\s+gemensamt\b|\binte\s+mycket\s+gemensamt\b/g, "not much in common"],
   [/\b(?:han|hon)\s+ar\s+inte\s+min\s+typ\b|\binte\s+min\s+typ\b/g, "not my type"],
   [/\binte\s+for\s+mig\b|\b(?:han|hon)\s+passar\s+inte\s+for\s+mig\b/g, "not for me"],
-  [/\bjag\s+tyckte\s+inte\s+om\s+(?:henne|honom)\b/g, "didn't enjoy"],
-  [/\bdet\s+gick\s+inte\s+bra\b|\bdet\s+gick\s+daligt\b|\bdet\s+var\s+inte\s+(?:roligt|trevligt|mysigt|fantastiskt)\b/g, "was not great"],
+  [/\bjag\s+tyckte\s+(?:(?:verkligen|faktiskt|absolut|tyvarr)\s+)?inte\s+om\s+(?:henne|honom)\b|\bjag\s+hade\s+(?:(?:verkligen|faktiskt|absolut|tyvarr)\s+)?inte\s+roligt\b|\bjag\s+njot\s+(?:(?:verkligen|faktiskt|absolut|tyvarr)\s+)?inte\b/g, "didn't enjoy"],
+  [/\bdet\s+gick\s+(?:(?:verkligen|faktiskt|absolut|tyvarr)\s+)?inte\s+(?:riktigt\s+|sarskilt\s+)?bra\b|\bdet\s+gick\s+daligt\b|\bsamtalet\s+flot\s+(?:(?:verkligen|faktiskt|absolut|tyvarr)\s+)?inte\s+bra\b|\bdet\s+var\s+(?:(?:verkligen|faktiskt|absolut|tyvarr)\s+)?inte\s+(?:riktigt\s+|sarskilt\s+)?(?:roligt|trevligt|mysigt|fantastiskt|underbart|jattebra)\b/g, "was not great"],
   // Negative: awkward, uncomfortable, rude, boring, weird, meh. Bare
   // adjectives stay anchored to the meeting or the person, so a self
   // state ("jag ar trott") or a chair never reads.
@@ -1606,7 +1609,7 @@ const SV_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\bdet\s+var\s+sadar\b|\bdet\s+var\s+sa\s+dar\b/g, "was mid"],
   // Positive: chemistry, a click, easy talk, fun, praise of the person.
   [/\bdet\s+fanns\s+kemi\b|\bvi\s+hade\s+kemi\b/g, "we clicked"],
-  [/\bdet\s+klickade(?:\s+(?:direkt|verkligen))?\b|\bvi\s+klickade(?:\s+direkt)?\b/g, "we clicked"],
+  [/\b(?:det|vi)\s+klickade(?:\s+(?:direkt|verkligen))?\b/g, "we clicked"],
   [/\bvi\s+forstod\s+varandra\s+direkt\b|\bvi\s+kom\s+bra\s+overens\b/g, "easy to talk"],
   [/\blatt\s+att\s+prata\s+med\s+(?:henne|honom)\b|\blatt\s+att\s+prata\b/g, "easy to talk"],
   [/\bsamtalet\s+flot\s+(?:riktigt\s+)?bra\b|\bsamtalet\s+var\s+(?:riktigt\s+)?(?:trevligt|roligt|intressant)\b/g, "easy to talk"],
