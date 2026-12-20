@@ -167,4 +167,26 @@ describe("Azerbaijani counterpart feedback", () => {
       expect(feedbackOf(sample).again, sample).toBe(again);
     }
   });
+
+  test("a bir daha hedge, a fronted film and an English Ali stay unread", () => {
+    // The hedge guards consume "bir daha" in their own clause
+    // too, not only "yenidən": uncertainty is not a yes, while
+    // a yes in the next clause still reads.
+    expect(feedbackOf("bilmirəm bir daha görüşmək istəyirəm ya yox").again).toBe(false);
+    expect(feedbackOf("əmin deyiləm bir daha görüşmək istəyirəm").again).toBe(false);
+    expect(feedbackOf("bilmirəm. Bir daha görüşmək istəyirəm").again).toBe(true);
+    // The film guard covers both word orders, so moving the
+    // adverb never makes the film a counterpart.
+    expect(feedbackOf("yenidən filmi görmək istəyirəm").again).toBe(false);
+    expect(feedbackOf("bir daha filmi görmək istəyirəm").again).toBe(false);
+    expect(againDeclineForCounterpart("yenidən filmi görmək istəmirəm", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("bir daha filmi görmək istəmirəm", ["Ana"])).toBe(false);
+    // Azerbaijani inflections are read only off a captured
+    // direct object; English keeps literal matching, so
+    // declining Ali never declines Al.
+    expect(againDeclineForCounterpart("I don't want to meet Ali again", ["Al"])).toBe(false);
+    expect(againDeclineForCounterpart("I don't want to meet Ali again", ["Ali"])).toBe(true);
+    expect(againDeclineForCounterpart("I don't want to meet Al again", ["Al"])).toBe(true);
+    expect(againDeclineForCounterpart("Ananı yenidən görmək istəmirəm", ["Ana"])).toBe(true);
+  });
 });

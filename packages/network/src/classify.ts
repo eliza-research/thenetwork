@@ -1576,7 +1576,7 @@ function azerbaijaniLatinText(t: string): string {
   return t.replace(/ə/g, "e").replace(/ı/g, "i").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 }
 const AZ_FEEDBACK_MARKER = /\b(?:gorus|sohbet|xosuma|xos|kimya|tesekkur|darixdirici|narahat|kobud|mehriban|maraqli|ortaq|cehet|yeniden|kifayet|istemirem|istemezdim|isteyirem|qeribe|dehsetli|eylen|gulduk|zovq|tanis|yemek|qehve|musiqi|film|hava|ofisiant|stul|sabah|yorgun|emin|belke|bilmirem|tekrarlamaq|danismaq|tipim|uygun|axsam|cox|ela|gozel|yaxsi|pis|dadli|sirin|soyuq|atmosfer|menasi|ikinci|zehmet|sag ol|xususi|vaxt)/;
-const AZ_NAME = String.raw`(?<name>(?!(?:onu|onunla|amma|ve|yeniden|bir|daha|sabah|bugun|bunu|ikinci|hec|kimse|menim|senin|sizin)(?![a-z]))[a-z][a-z'-]*)`;
+const AZ_NAME = String.raw`(?<name>(?!(?:onu|onunla|amma|ve|yeniden|bir|daha|sabah|bugun|bunu|ikinci|hec|kimse|menim|senin|sizin|filmi|film)(?![a-z]))[a-z][a-z'-]*)`;
 const AZ_NAMED_DECLINE_ME_FIRST = new RegExp(String.raw`\b${AZ_NAME} ile (?:yeniden|bir daha) gorusmek (?:istemirem|istemezdim)\b`, "g");
 const AZ_NAMED_DECLINE_ME = new RegExp(String.raw`\b(?:yeniden|bir daha) ${AZ_NAME} ile gorusmek (?:istemirem|istemezdim)\b`, "g");
 const AZ_NAMED_DECLINE_SEE_FIRST = new RegExp(String.raw`\b${AZ_NAME} (?:yeniden|bir daha) gormek (?:istemirem|istemezdim)\b`, "g");
@@ -1589,7 +1589,7 @@ const AZ_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\b(?:cox )?tesekkur edirem\b|\bcox sag ol(?:un)?\b/g, "thanks"],
   // A hedge about repeating is not a yes, and consumes its
   // repeat cue within its own clause.
-  [/\b(?:yeniden|bir daha) gorusmek istediyime emin deyilem\b|\bemin deyilem\b[^.!?;]*?(?:yeniden|tekrarlamaq)\b|\bbilmirem\b[^.!?;]*?(?:yeniden|tekrarlamaq)\b/g, "not sure about meeting"],
+  [/\b(?:yeniden|bir daha) gorusmek istediyime emin deyilem\b|\bemin deyilem\b[^.!?;]*?(?:yeniden|bir daha|tekrarlamaq)\b|\bbilmirem\b[^.!?;]*?(?:yeniden|bir daha|tekrarlamaq)\b/g, "not sure about meeting"],
   [/\bbelke (?:yeniden|bir daha) gorusmek isteyerem\b|\bbelke onu (?:yeniden|bir daha) gormek isteyerem\b|\bbelke (?:yeniden|bir daha) gorusek\b/g, "not sure about meeting"],
   // Unrelated subjects stay unread: food, weather, a film or a
   // venue with a feedback adjective is not counterpart
@@ -1597,7 +1597,7 @@ const AZ_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\byemek (?:cox )?(?:dadli|ela|pis) idi\b|\bfilm (?:cox )?(?:darixdirici|maraqli|ela|eylenceli) idi\b|\bhava (?:cox )?(?:gozel|pis|soyuq) idi\b|\bmusiqi (?:cox )?(?:gozel|darixdirici) idi\b/g, "it was noted"],
   [/\bstul narahat idi\b/g, "it was noted"],
   [/\bofisiant (?:cox )?(?:kobud|mehriban) idi\b/g, "it was noted"],
-  [/\bfilmi (?:yeniden|bir daha) gormek (?:isteyirem|istemirem)\b/g, "it was noted"],
+  [/\bfilmi (?:yeniden|bir daha) gormek (?:isteyirem|istemirem)\b|\b(?:yeniden|bir daha) filmi gormek (?:isteyirem|istemirem)\b/g, "it was noted"],
   [/\b(?:filmden|yemekden|musiqiden|qehveden) zovq aldim\b/g, "it was noted"],
   // Liking the food, coffee, music or film is not praise of the
   // counterpart, with or without the demonstrative "bu": the
@@ -1755,20 +1755,49 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = azerbaijaniFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
+  const lowered = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = azerbaijaniFeedbackText(lowered, true);
+  // The Azerbaijani table keeps a named decline in the shape
+  // the readers below read, so a name is matched folded and
+  // in its accusative too: "Ana ile yeniden gorusmek
+  // istemirem" and "Anani yeniden gormek istemirem" both
+  // decline the counterpart on file as Ana, and "Muradi
+  // yeniden gormek istemirem" the one as Murad. Those extra
+  // shapes are read only off a name the Azerbaijani patterns
+  // actually captured -- the folded shape off any captured
+  // name, an accusative only off a captured direct object --
+  // so plain English keeps literal matching and declining
+  // Ali never declines the counterpart on file as Al.
+  const foldedBody = azerbaijaniLatinText(lowered).replace(/\s+/g, " ");
+  const captured = new Set<string>();
+  const capturedDirectObjects = new Set<string>();
+  if (AZ_FEEDBACK_MARKER.test(foldedBody)) {
+    for (const rx of [AZ_NAMED_DECLINE_ME_FIRST, AZ_NAMED_DECLINE_ME]) {
+      for (const m of foldedBody.matchAll(new RegExp(rx.source, "g"))) {
+        if (m.groups?.name) captured.add(m.groups.name);
+      }
+    }
+    for (const rx of [AZ_NAMED_DECLINE_SEE_FIRST, AZ_NAMED_DECLINE_SEE]) {
+      for (const m of foldedBody.matchAll(new RegExp(rx.source, "g"))) {
+        if (m.groups?.name) {
+          captured.add(m.groups.name);
+          capturedDirectObjects.add(m.groups.name);
+        }
+      }
+    }
+  }
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
-    // The Azerbaijani table keeps a named decline in the shape
-    // the readers below read, so a name is matched folded and
-    // in its accusative too: "Ana ile yeniden gorusmek
-    // istemirem" and "Anani yeniden gormek istemirem" both
-    // decline the counterpart on file as Ana, and "Muradi
-    // yeniden gormek istemirem" the one as Murad.
     const folded = azerbaijaniLatinText(key);
     const inflected = /[aeiou]$/.test(folded) ? [`${folded}ni`, `${folded}nu`]
       : [`${folded}i`, `${folded}u`];
-    for (const variant of new Set([key, folded, ...inflected])) {
+    const variants = [key];
+    if (captured.has(folded)) variants.push(folded);
+    for (const variant of inflected) {
+      if (capturedDirectObjects.has(variant)) variants.push(variant);
+    }
+    for (const variant of new Set(variants)) {
       const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       t = t
         .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
