@@ -281,7 +281,9 @@ export function planChecks(records: RunRecord[], consent: ConsentNetwork, person
     if (meta?.type === "plan_probe" && meta.plan) {
       const o = consent.opps.get(meta.plan.planId);
       const words = new Set(` ${m.msg.body.toLowerCase().replace(/[^\p{L}]+/gu, " ")} `.split(" ").filter(Boolean));
-      for (const id of [...(o?.participants ?? []), ...(o?.alternates ?? [])]) if (id !== m.msg.memberId && (personas.get(id)?.name ?? "").toLowerCase().split(/\s+/).some(w => w.length >= 3 && words.has(w))) namesBeforeBooking++;
+      // Tokenise the name the same way as the body, so a hyphenated or apostrophised name
+      // ("Mary-Jane", "O'Brien") is checked as the words the body actually carries.
+      for (const id of [...(o?.participants ?? []), ...(o?.alternates ?? [])]) if (id !== m.msg.memberId && (personas.get(id)?.name ?? "").toLowerCase().replace(/[^\p{L}]+/gu, " ").split(" ").some(w => w.length >= 3 && words.has(w))) namesBeforeBooking++;
     }
     if (meta?.booked && meta.proposalId && consent.opps.get(meta.proposalId)?.plan && !(m.msg.ts >= (bookedAt.get(meta.proposalId) ?? Infinity))) revealsBeforeQuorum++;
   }
