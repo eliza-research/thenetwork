@@ -1536,6 +1536,121 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Czech counterpart feedback, read from one table: every cue is rewritten
+// to the canonical English shape the readers below already read, so
+// "bylo to skvělé", "kliklo to hned", "nic společného", "chci se s ní
+// znovu setkat" and "nechci se s ním už setkávat" land in the same
+// positive / negative / again / decline states as their English forms.
+// Diacritics are folded by decomposition (áčďéěíňóřšťúůýž). Guards run
+// first: gratitude ("děkuji znovu" is thanks, not a repeat), a hedge
+// ("nevím, jestli se s ní chci znovu setkat") and a negated negative
+// ("nebylo to trapné", "on nebyl hrubý") stay unread, matching the
+// English readers; praise and dislike stay anchored to the meeting or
+// the person, so food, venue and film remarks ("jídlo bylo fantastické",
+// "chci znovu vidět film", "film byl nudný") never read as counterpart
+// sentiment. A body with no Czech marker is left untouched. A named
+// decline keeps its name when the caller asks about one counterpart, so
+// declining Marie never declines Jan; the Czech oblique case is read
+// back to the nominative ("s Marií" / "vidět Marii" both name Marie,
+// "s Petrem" names Petr).
+const CS_FEEDBACK_MARKER = /\b(?:skvele|uzasne|bajecne|chemie|chemii|kliklo|jiskra|spolecneho|muj typ|dekuji|nasmali|bavil|bavila|atmosfera|okouzlujici|sympaticky|sympaticka|vtipny|vtipna|trapne|nepohodlne|hruby|hruba|nezdvorila|nezdvorily|nudne|nudna|nudny|divna|divny|divne|hrozne|nijake|znovu|setkat|setkavat|setkani|dalsi|zadne|konverzace|libilo|libila|libil|bylo|chci|nechci|rad bych|rada bych|doufam|zopakovat|zopakujme|rozumeli|sedli|prijemne|prijemna|vecer|mluvilo|povidalo|plynula|spatne|pro me|slo|mila|mily|nekliklo|nerozumeli|nesedli|nelibila|nelibil|neslo|neprijemne|nesetkame)\b/;
+const CS_NAME = String.raw`(?<name>(?!ni\b|nim\b|ji\b|ho\b|ten\b|tu\b|to\b|filmu\b|film\b|jidla\b|znovu\b|uz\b|se\b|s\b|ne\b)[a-z]+)`;
+const CS_NAMED_DECLINE_INSTR = new RegExp(String.raw`\bnechci\s+se\s+(?:znovu|uz)\s+(?:setkat|setkavat)\s+s\s+${CS_NAME}\b`, "g");
+const CS_NAMED_DECLINE_ACC = new RegExp(String.raw`\bnechci\s+(?:znovu|uz)\s+videt\s+${CS_NAME}\b`, "g");
+const CS_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "děkuji znovu" reads as "thanks again",
+  // which the again reader already strips before a yes.
+  [/\b(?:moc\s+)?dekuji\s+(?:moc\s+)?(?:znovu|jeste jednou)\b/g, "thanks again"],
+  [/\bdekuji\b/g, "thanks"],
+  // A hedge about repeating is not a yes, and consumes its repeat cue.
+  [/\bnevim,?\s+jestli\s+se\s+s\s+(?:ni|nim)\s+chci\s+znovu\s+setkat\b/g, "not sure about meeting"],
+  [/\bnevim,?\s+jestli\s+bychom\s+se\s+meli\s+znovu\s+setkat\b|\bnevim,?\s+jestli\s+se\s+chci\s+znovu\s+setkat\b/g, "not sure about meeting"],
+  // Unrelated subjects stay unread: a film, food or a venue with a
+  // feedback adjective is not counterpart sentiment.
+  [/\b(?:film|jidlo|lekce|restaurace|bar|kavarna|pizza|vino|kava)\s+(?:byl|byla|bylo)\s+(?:moc\s+|opravdu\s+)?(?:skvely|skvela|skvele|fantasticky|fantasticka|fantasticke|vyborne|vyborna|nudny|nudna|nudne|hrozny|hrozna|fajn|mily|mila)\b/g, "it was noted"],
+  [/\bnelibila\s+se\s+mi\s+(?:restaurace|kavarna|pizza|lekce)\b|\blibilo\s+se\s+mi\s+(?:jidlo|vino|misto)\b|\blibil\s+se\s+mi\s+film\b/g, "it was noted"],
+  [/\bchci\s+znovu\s+videt\s+(?:ten\s+)?film\b|\bnechci\s+znovu\s+videt\s+(?:ten\s+)?film\b/g, "it was noted"],
+  [/\b(?:servirka|cisnik|ucitel|ucitelka|sef|sefova)\s+(?:je|byl|byla)\s+(?:moc\s+)?(?:mila|mily|hruby|hruba|divna|divny)\b/g, "it was noted"],
+  // Negated negatives stay negated in the shape the negation reader reads.
+  [/\bnebylo\s+to\s+(?:trapne|neprijemne|divne)\b/g, "it was not awkward"],
+  [/\bnebylo\s+to\s+nudne\b|\bkonverzace\s+nebyla\s+nudna\b/g, "it was not boring"],
+  [/\bnebylo\s+to\s+hrozne\b/g, "it was not terrible"],
+  [/\b(?:on|ona)\s+nebyl\s+(?:hruby|nezdvorily|nudny|divny)\b|\b(?:on|ona)\s+nebyla\s+(?:hruba|nezdvorila|nudna|divna)\b/g, "they were not rude"],
+  [/\bnecitil\s+jsem\s+se\s+(?:trapne|neprijemne|nepohodlne)\b|\bnecitila\s+jsem\s+se\s+(?:trapne|neprijemne|nepohodlne)\b/g, "not uncomfortable"],
+  // Declining to meet again, named or not, before any repeat cue is read.
+  [CS_NAMED_DECLINE_INSTR, "don't want to meet them again"],
+  [CS_NAMED_DECLINE_ACC, "don't want to meet them again"],
+  [/\bnechci\s+se\s+s\s+(?:ni|nim)\s+(?:znovu|uz)\s+(?:setkat|setkavat)\b|\bnechci\s+se\s+(?:znovu|uz)\s+setkat\s+s\s+(?:ni|nim)\b/g, "don't want to meet them again"],
+  [/\bnechci\s+(?:ji|ho)\s+znovu\s+videt\b|\bnechci\s+znovu\s+videt\s+(?:ji|ho)\b/g, "don't want to meet them again"],
+  [/\bnechci\s+se\s+uz\s+(?:setkat|setkavat)\b|\bnechci\s+(?:dalsi|jeste jedno)\s+setkani\b|\bzadne\s+dalsi\s+setkani\b/g, "don't want to meet them again"],
+  [/\buz\s+se\s+nesetkame\b/g, "don't want to meet them again"],
+  // Negative: no chemistry, no click, nothing in common, not my type.
+  [/\bzadna\s+chemie\b|\bnebyla\s+tam\s+chemie\b|\bbez\s+chemie\b/g, "no chemistry"],
+  [/\bnekliklo\s+to\b|\bnepreskocila\s+jiskra\b/g, "didn't click"],
+  [/\bnerozumeli\s+jsme\s+si\b|\bnesedli\s+jsme\s+si\b/g, "didn't click"],
+  [/\bnemame\s+nic\s+spolecneho\b|\bnic\s+spolecneho\b/g, "nothing in common"],
+  [/\bmalo\s+spolecneho\b/g, "not much in common"],
+  [/\bneni\s+muj\s+typ\b/g, "not my type"],
+  [/\bneni\s+pro\s+me\b/g, "not for me"],
+  [/\bnelibila\s+se\s+mi\b|\bnelibil\s+se\s+mi\b|\bnelibilo\s+se\s+mi\s+to\b/g, "didn't enjoy"],
+  [/\bslo\s+to\s+spatne\b|\bneslo\s+to\s+dobre\b|\bnebylo\s+to\s+(?:fajn|prijemne|hezke)\b/g, "was not great"],
+  // Negative: awkward, uncomfortable, rude, boring, weird, meh. Bare
+  // adjectives stay anchored to the meeting or the person, so a self
+  // state ("jsem unavený") or a chair never reads.
+  [/\bbylo\s+to\s+(?:moc\s+|opravdu\s+)?(?:trapne|neprijemne)\b/g, "it was awkward"],
+  [/\bcitil\s+jsem\s+se\s+(?:moc\s+)?(?:trapne|neprijemne|nepohodlne)\b|\bcitila\s+jsem\s+se\s+(?:moc\s+)?(?:trapne|neprijemne|nepohodlne)\b/g, "uncomfortable"],
+  [/\b(?:on|ona)\s+(?:byl|byla)\s+(?:moc\s+)?(?:hruby|hruba|nezdvorily|nezdvorila|neprijemny|neprijemna)\b/g, "rude"],
+  [/\bbylo\s+to\s+(?:moc\s+|opravdu\s+)?hrozne\b/g, "it was terrible"],
+  [/\bbylo\s+to\s+(?:moc\s+)?nudne\b|\bkonverzace\s+byla\s+(?:moc\s+)?nudna\b/g, "it was boring"],
+  [/\b(?:on|ona)\s+je\s+(?:moc\s+)?(?:nudny|nudna)\b/g, "boring"],
+  [/\b(?:on|ona)\s+je\s+(?:moc\s+)?(?:divny|divna)\b/g, "creepy"],
+  [/\bbylo\s+to\s+(?:moc\s+)?divne\b/g, "felt off"],
+  [/\bspatna\s+atmosfera\b|\bdivna\s+atmosfera\b/g, "weird vibes"],
+  [/\bbylo\s+to\s+(?:takove\s+)?nijake\b/g, "was mid"],
+  // Positive: chemistry, a click, easy talk, fun, praise of the person.
+  [/\bbyla\s+tam\s+chemie\b|\bje\s+tam\s+chemie\b|\bcitil\s+jsem\s+chemii\b|\bcitila\s+jsem\s+chemii\b/g, "we clicked"],
+  [/\bkliklo\s+to\s+hned\b|\bhned\s+to\s+kliklo\b|\bkliklo\s+to\b|\bpreskocila\s+jiskra\b/g, "we clicked"],
+  [/\bhned\s+jsme\s+si\s+rozumeli\b|\bdobre\s+jsme\s+si\s+(?:rozumeli|sedli)\b|\bsedli\s+jsme\s+si\b/g, "easy to talk"],
+  [/\bsnadno\s+se\s+s\s+(?:ni|nim)\s+mluvilo\b|\bdobre\s+se\s+s\s+(?:ni|nim)\s+povidalo\b|\bsnadno\s+se\s+mluvilo\b/g, "easy to talk"],
+  [/\bkonverzace\s+plynula\b|\bdobre\s+se\s+povidalo\b|\bkonverzace\s+byla\s+(?:moc\s+)?(?:mila|zajimava|prijemna)\b/g, "easy to talk"],
+  [/\bhodne\s+jsme\s+se\s+nasmali\b/g, "had fun"],
+  [/\bbavil\s+jsem\s+se\s+(?:skvele|moc\s+dobre)\b|\bbavila\s+jsem\s+se\s+(?:skvele|moc\s+dobre)\b|\bmel\s+jsem\s+(?:hezky|prijemny)\s+vecer\b|\bmela\s+jsem\s+(?:hezky|prijemny)\s+vecer\b/g, "had a good time"],
+  [/\bslo\s+to\s+(?:skvele|moc\s+dobre|dobre)\b/g, "went well"],
+  [/\bdobra\s+atmosfera\b|\bprijemna\s+atmosfera\b/g, "good vibes"],
+  [/\blibilo\s+se\s+mi\s+to\b|\blibila\s+se\s+mi\b|\blibil\s+se\s+mi\b/g, "really enjoyed"],
+  [/\bbylo\s+to\s+(?:moc\s+|opravdu\s+)?(?:skvele|uzasne|fantasticke|bajecne)\b|\bsetkani\s+bylo\s+(?:moc\s+)?(?:skvele|uzasne|prijemne)\b/g, "it was great"],
+  [/\bbylo\s+to\s+(?:moc\s+|opravdu\s+)?(?:fajn|prijemne|hezke|mile|super)\b/g, "it was fun"],
+  [/\b(?:ona|on)\s+je\s+(?:moc\s+|velmi\s+)?(?:mila|mily|vtipna|vtipny|okouzlujici|sympaticka|sympaticky|skvela|skvely)\b/g, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it again.
+  [/\bchci\s+se\s+s\s+(?:ni|nim)\s+znovu\s+setkat\b|\bchci\s+se\s+znovu\s+setkat\s+s\s+(?:ni|nim)\b/g, "want to meet again"],
+  [/\brad\s+bych\s+se\s+s\s+(?:ni|nim)\s+znovu\s+setkal\b|\brada\s+bych\s+se\s+s\s+(?:ni|nim)\s+znovu\s+setkala\b|\brad\s+bych\s+se\s+znovu\s+setkal\b|\brada\s+bych\s+se\s+znovu\s+setkala\b/g, "want to meet again"],
+  [/\bchci\s+(?:ji|ho)\s+znovu\s+videt\b|\bchci\s+znovu\s+videt\s+(?:ji|ho)\b/g, "want to meet again"],
+  [/\bchci\s+se\s+znovu\s+setkat\b|\bmeli\s+bychom\s+se\s+znovu\s+setkat\b|\bmusime\s+se\s+znovu\s+setkat\b/g, "want to meet again"],
+  [/\bdoufam,?\s+ze\s+se\s+znovu\s+uvidime\b|\bdoufam\s+v\s+dalsi\s+setkani\b/g, "want to meet again"],
+  [/\bjeste\s+jedno\s+setkani\b/g, "want to meet again"],
+  [/\bpojdme\s+to\s+zopakovat\b|\bzopakujme\s+to\b/g, "want to meet again"],
+];
+function czechNameNominative(name: string, accusative = false): string {
+  if (/ii$/.test(name)) return name.replace(/ii$/, "ie");
+  if (!accusative && /ou$/.test(name)) return name.replace(/ou$/, "a");
+  if (!accusative && /em$/.test(name)) return name.replace(/em$/, "");
+  if (accusative && /u$/.test(name)) return name.replace(/u$/, "a");
+  if (accusative && /a$/.test(name)) return name.replace(/a$/, "");
+  if (accusative && /se$/.test(name)) return name.replace(/e$/, "");
+  return name;
+}
+function czechFeedbackText(t: string, keepNamedDecline = false): string {
+  const folded = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (!CS_FEEDBACK_MARKER.test(folded)) return t;
+  let out = folded;
+  if (keepNamedDecline) {
+    out = out.replace(CS_NAMED_DECLINE_INSTR, (_m, name) => `don't want to meet ${czechNameNominative(name)} again`);
+    out = out.replace(CS_NAMED_DECLINE_ACC, (_m, name) => `don't want to meet ${czechNameNominative(name, true)} again`);
+  }
+  for (const [rx, repl] of CS_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1666,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = czechFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,16 +1719,22 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = czechFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
-    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    t = t
-      .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
-      .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    // The Czech table folds diacritics, so a name is matched folded too:
+    // "nechci se znovu setkat s Renée" (folded) still declines the
+    // counterpart on file under that name.
+    const folded = key.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    for (const variant of new Set([key, folded])) {
+      const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      t = t
+        .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
+        .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    }
   }
   return againDecline(t);
 }
