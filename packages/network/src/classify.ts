@@ -1457,7 +1457,9 @@ export function extractProfile(body: string, city?: CityId): Profile {
     notWanted: [...notWanted], negatedAsk: negatedAsk && !desires.size,
     eveningsOpen: eveningRefusal || /evenings are tight|evenings are busy|no evenings|evenings (?:don'?t|do not|won'?t) work/.test(t) ? false
       : workForMe.has("evenings") || eveningOffer || /evenings are (pretty )?open|free most evenings/.test(t) ? true : undefined,
-    groups: workForMe.has("groups") || /small groups|groups are (good|great|better|my thing)|prefer groups/.test(t) ? true : undefined,
+    groups: workForMe.has("groups") || /small groups|groups are (good|great|better|my thing)|prefer groups/.test(t) ? true
+      : /(?:prefer|like|love)\s+one[- ]on[- ]one\b|\bone[- ]on[- ]one\s+(?:is\s+)?(?:best|only)\b|\bone[- ]on[- ]one\s+for\s+me\b/.test(t)
+        && !/\b(?:not|never|don't|do not)\s+(?:really\s+)?(?:prefer|like|love)\s+one[- ]on[- ]one\b/.test(t) ? false : undefined,
     weekends: workForMe.has("weekends") || /weekends are best|prefer weekends/.test(t) ? true : undefined,
   };
 }
