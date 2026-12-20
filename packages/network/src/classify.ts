@@ -1536,6 +1536,110 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Italian counterpart feedback, read from one table: every cue is rewritten
+// to the canonical English shape the readers below already read, so
+// "è stato bellissimo", "è scattata la scintilla", "niente in comune",
+// "vorrei rivederla" and "non voglio più vederlo" land in the same
+// positive / negative / again / decline states as their English forms.
+// Accents are folded (è/à/ò/ù/ì read as e/a/o/u/i, and the trailing-
+// apostrophe spellings e'/gia'/piu' read the same). Guards run first:
+// gratitude ("grazie ancora" is thanks, not a repeat), a hedge ("non so se
+// voglio rivederla") and a negated negative ("non è stato imbarazzante",
+// "lui non è stato scortese") stay unread, matching the English readers;
+// praise and dislike stay anchored to the meeting or the person, so food,
+// venue and film remarks ("il cibo era buonissimo", "voglio rivedere il
+// film", "il film è stato noioso") never read as counterpart sentiment. A
+// body with no Italian marker is left untouched. A named decline keeps its
+// name when the caller asks about one counterpart, so declining Maria
+// never declines Paolo.
+const IT_FEEDBACK_MARKER = /\b(?:rivederla|rivederlo|rivederci|rivedere|rivedremo|vederla|vederlo|incontrarla|incontrarlo|facile parlare|stran[oa]|scintilla|chimica|imbarazzante|scortese|maleducat[oa]|noios[oa]|simpatico|simpatica|incantevole|adorabile|affascinante|in comune|mio tipo|fa per me|grazie|divertit[oaie]|abbiamo riso|a disagio|atmosfera|cosi cosi|bellissimo|meraviglioso|e stato|e stata|e andata|ci siamo|mi sono|non voglio|vorrei|mi piacerebbe|altro incontro|altro appuntamento|facciamolo|rifacciamolo|conversazione|serata|piaciut[oa]|capiti|trovati bene)\b/;
+const IT_NAME = String.raw`(?<name>(?!nessuno\b|lui\b|lei\b|il\b|la\b|lo\b|le\b|gli\b|questo\b|questa\b|questi\b|queste\b|quel\b|quella\b|un\b|una\b|uno\b|mio\b|mia\b|tuo\b|tua\b|suo\b|sua\b|piu\b|ancora\b|di\b|film\b)[a-z]+)`;
+const IT_NAMED_DECLINE = new RegExp(String.raw`\bnon\s+(?:voglio|vorrei)\s+(?:piu\s+)?(?:rivedere|vedere|incontrare)\s+${IT_NAME}(?:\s+piu)?\b|\bnon\s+mi\s+va\s+di\s+(?:rivedere|vedere|incontrare)\s+${IT_NAME}\b`, "g");
+const IT_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "grazie ancora" reads as "thanks again",
+  // which the again reader already strips before looking for a yes.
+  [/\bgrazie\s+(?:ancora|di nuovo)\b/g, "thanks again"],
+  [/\bgrazie\b/g, "thanks"],
+  // A hedge about repeating is not a yes, and consumes its repeat cue.
+  [/\bnon\s+so\s+se\s+(?:voglio|vorrei)\s+(?:rivederla|rivederlo|vederla|vederlo)\b/g, "not sure about meeting"],
+  [/\bnon\s+sono\s+sicur[oa]\s+di\s+voler(?:la|lo)\s+rivedere\b/g, "not sure about meeting"],
+  // Unrelated subjects stay unread: a film, a lesson, food or a venue with
+  // a feedback adjective is not counterpart sentiment.
+  [/\b(?:il film|la lezione|il cibo|il ristorante|il posto|il locale|il bar|la pizza|il vino|il caffe)\s+e\s+stat[oa]\s+(?:molto\s+|davvero\s+)?(?:bellissimo|meraviglioso|fantastico|buonissimo|eccellente|noioso|noiosa|terribile|orribile|imbarazzante|piacevole|divertente|strano|strana)\b/g, "it was noted"],
+  [/\b(?:il cibo|la pizza|il vino)\s+era\s+(?:molto\s+)?(?:buonissimo|eccellente|ottimo|terribile|orribile)\b/g, "it was noted"],
+  [/\b(?:il posto|il locale|il ristorante|il bar)\s+era\s+(?:molto\s+)?(?:bellissimo|meraviglioso|fantastico|terribile|orribile)\b/g, "it was noted"],
+  [/\b(?:il ristorante|il cibo|il film|il posto|il locale)\s+non\s+mi\s+e\s+piaciuto\b/g, "it was noted"],
+  [/\bmi\s+e\s+piaciuto\s+(?:il film|il cibo|il posto|il locale|il ristorante)\b/g, "it was noted"],
+  [/\bho\s+adorato\s+(?:il cibo|il film|il posto|il locale|la pizza)\b/g, "it was noted"],
+  // Negated negatives stay negated in the shape the negation reader reads.
+  [/\bnon\s+e\s+stato\s+(?:imbarazzante|strano)\b/g, "it was not awkward"],
+  [/\bnon\s+e\s+stato\s+noioso\b|\bnon\s+e\s+stata\s+noiosa\b/g, "it was not boring"],
+  [/\bnon\s+e\s+stato\s+(?:terribile|orribile)\b/g, "it was not terrible"],
+  [/\b(?:lui|lei)\s+non\s+e\s+stat[oa]\s+(?:scortese|maleducato|maleducata|noioso|noiosa|strano|strana)\b/g, "they were not rude"],
+  [/\bnon\s+mi\s+sono\s+sentit[oa]\s+a\s+disagio\b/g, "not uncomfortable"],
+  // Declining to meet again, named or not, before any repeat cue is read.
+  [IT_NAMED_DECLINE, "don't want to meet them again"],
+  [/\bnon\s+(?:voglio|vorrei)\s+(?:piu\s+)?(?:rivederla|rivederlo|vederla|vederlo|incontrarla|incontrarlo)(?:\s+piu)?\b/g, "don't want to meet them again"],
+  [/\bnon\s+(?:voglio|vorrei)\s+rivedere\s+nessuno\b/g, "don't want to meet them again"],
+  [/\bnon\s+mi\s+va\s+di\s+(?:rivederla|rivederlo|vederla|vederlo)\b|\bnon\s+ho\s+voglia\s+di\s+(?:rivederla|rivederlo)\b/g, "don't want to meet them again"],
+  [/\bpreferirei\s+non\s+(?:rivederla|rivederlo|vederla|vederlo)\b/g, "don't want to meet them again"],
+  [/\bnon\s+(?:voglio|vorrei)\s+un\s+altro\s+(?:incontro|appuntamento)\b|\bnessun\s+altro\s+(?:incontro|appuntamento)\b/g, "don't want to meet them again"],
+  [/\bnon\s+ci\s+rivedremo\b|\bnon\s+ci\s+rivediamo\s+piu\b/g, "don't want to meet them again"],
+  // Negative: no chemistry, no spark, nothing in common, not my type.
+  [/\bnessuna\s+chimica\b|\bnon\s+c'e\s+(?:stata\s+)?chimica\b|\bnon\s+c'era\s+chimica\b/g, "no chemistry"],
+  [/\bnon\s+e\s+scattata\s+la\s+scintilla\b|\bnon\s+c'e\s+stata\s+la\s+scintilla\b/g, "didn't click"],
+  [/\bnon\s+ci\s+siamo\s+(?:capiti|intesi)\b|\bnon\s+ci\s+siamo\s+trovati\s+bene\b/g, "didn't click"],
+  [/\b(?:non\s+abbiamo\s+)?(?:niente|nulla)\s+in\s+comune\b/g, "nothing in common"],
+  [/\bpoco\s+in\s+comune\b|\bnon\s+molto\s+in\s+comune\b/g, "not much in common"],
+  [/\bnon\s+e\s+il\s+mio\s+tipo\b/g, "not my type"],
+  [/\bnon\s+fa\s+per\s+me\b/g, "not for me"],
+  [/\b(?:lei|lui)\s+non\s+mi\s+e\s+piaciut[oa]\b|\bnon\s+mi\s+e\s+piaciuta\s+lei\b|\bnon\s+mi\s+e\s+piaciuto\s+lui\b/g, "didn't enjoy"],
+  [/\bnon\s+l'ho\s+trovat[oa]\s+(?:simpatico|simpatica|affascinante)\b/g, "didn't enjoy"],
+  [/\be\s+andata\s+male\b|\bnon\s+e\s+andata\s+bene\b|\bnon\s+e\s+stato\s+(?:bello|piacevole|divertente|bellissimo)\b/g, "was not great"],
+  // Negative: awkward, uncomfortable, rude, boring, weird, meh. Bare
+  // adjectives stay anchored to the meeting or the person, so a self state
+  // ("sono annoiato") or a seat never reads.
+  [/\be\s+stato\s+(?:molto\s+|davvero\s+)?imbarazzante\b/g, "it was awkward"],
+  [/\bmi\s+sono\s+sentit[oa]\s+a\s+disagio\b|\bmi\s+sentivo\s+a\s+disagio\b/g, "uncomfortable"],
+  [/\b(?:lui|lei)\s+e\s+stat[oa]\s+(?:molto\s+)?(?:scortese|maleducato|maleducata)\b/g, "rude"],
+  [/\be\s+stato\s+(?:molto\s+|davvero\s+)?(?:terribile|orribile)\b/g, "it was terrible"],
+  [/\be\s+stato\s+(?:molto\s+|davvero\s+)?noioso\b|\bla\s+conversazione\s+e\s+stata\s+noiosa\b/g, "it was boring"],
+  [/\b(?:lui|lei)\s+e\s+(?:molto\s+)?(?:noioso|noiosa)\b|\bl'ho\s+trovat[oa]\s+noios[oa]\b/g, "boring"],
+  [/\b(?:lui|lei)\s+e\s+(?:molto\s+)?(?:strano|strana)\b|\bl'ho\s+trovat[oa]\s+stran[oa]\b/g, "creepy"],
+  [/\be\s+stato\s+(?:molto\s+)?strano\b/g, "felt off"],
+  [/\bbrutta\s+atmosfera\b|\batmosfera\s+strana\b/g, "weird vibes"],
+  [/\be\s+stato\s+cosi\s+cosi\b|\be\s+stato\s+mediocre\b/g, "was mid"],
+  // Positive: chemistry, a spark, easy talk, fun, praise of the person.
+  [/\bc'e\s+(?:stata\s+)?chimica\b|\bc'era\s+chimica\b|\be\s+scattata\s+la\s+scintilla\b|\bc'e\s+stata\s+la\s+scintilla\b/g, "we clicked"],
+  [/\bci\s+siamo\s+capiti\s+subito\b|\bci\s+siamo\s+trovati\s+bene\b|\bci\s+siamo\s+intesi\b|\be\s+facile\s+parlare\s+con\s+(?:lui|lei)\b|\bla\s+conversazione\s+e\s+stata\s+(?:fluida|scorrevole)\b/g, "easy to talk"],
+  [/\babbiamo\s+riso\s+(?:molto|tanto|tantissimo)\b|\bci\s+siamo\s+divertiti\s+(?:molto|tanto|tantissimo)\b/g, "had fun"],
+  [/\bho\s+passato\s+(?:una\s+bella\s+serata|un\s+bel\s+momento)\b|\be\s+stata\s+una\s+bella\s+serata\b/g, "had a good time"],
+  [/\be\s+andata\s+(?:molto\s+|davvero\s+)?bene\b|\be\s+andato\s+(?:molto\s+)?bene\b/g, "went well"],
+  [/\bbella\s+atmosfera\b|\bbuona\s+atmosfera\b|\batmosfera\s+piacevole\b/g, "good vibes"],
+  [/\bmi\s+sono\s+divertit[oa]\s+(?:molto|tanto|tantissimo)?\b|\b(?:lei|lui)\s+mi\s+e\s+piaciut[oa]\s+(?:molto|tantissimo)\b|\bmi\s+e\s+piaciuta\s+la\s+conversazione\b/g, "really enjoyed"],
+  [/\bl'ho\s+trovat[oa]\s+(?:molto\s+)?(?:simpatico|simpatica|affascinante|adorabile|incantevole)\b/g, "really enjoyed"],
+  [/\bla\s+conversazione\s+e\s+stata\s+(?:molto\s+)?(?:piacevole|bellissima|interessante)\b/g, "great conversation"],
+  [/\b(?:e\s+stato|l'incontro\s+e\s+stato)\s+(?:molto\s+|davvero\s+)?(?:bellissimo|meraviglioso|fantastico|splendido)\b/g, "it was great"],
+  [/\be\s+stato\s+(?:molto\s+|davvero\s+)?(?:bello|piacevole|divertente)\b/g, "it was fun"],
+  [/\b(?:lei|lui)\s+e\s+(?:molto\s+|davvero\s+)?(?:adorabile|incantevole|affascinante|simpatico|simpatica|fantastico|fantastica)\b/g, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it again.
+  [/\b(?:vorrei|voglio|mi\s+piacerebbe)\s+(?:rivederla|rivederlo|vederla\s+di\s+nuovo|vederlo\s+di\s+nuovo|vederla\s+ancora|vederlo\s+ancora|incontrarla\s+di\s+nuovo|incontrarlo\s+di\s+nuovo)\b/g, "want to meet again"],
+  [/\bdovremmo\s+rivederci\b|\bspero\s+di\s+rivederci\b|\bvorrei\s+che\s+ci\s+rivedessimo\b/g, "want to meet again"],
+  [/\b(?:vorrei|voglio)\s+un\s+altro\s+(?:incontro|appuntamento)\b/g, "want to meet again"],
+  [/\bfacciamolo\s+di\s+nuovo\b|\brifacciamolo\b/g, "want to meet again"],
+];
+function italianFeedbackText(t: string, keepNamedDecline = false): string {
+  const folded = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/([a-z])'(?=[\s.!?,;:]|$)/g, "$1");
+  if (!IT_FEEDBACK_MARKER.test(folded)) return t;
+  let out = folded;
+  if (keepNamedDecline) {
+    out = out.replace(IT_NAMED_DECLINE, "don't want to meet $<name> again");
+  }
+  for (const [rx, repl] of IT_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1655,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = italianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,16 +1708,22 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = italianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
-    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    t = t
-      .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
-      .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    // The Italian table folds accents, so a name is matched folded too:
+    // "non voglio rivedere Sofía" (accent folded) still declines the
+    // counterpart on file under that name.
+    const folded = key.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    for (const variant of new Set([key, folded])) {
+      const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      t = t
+        .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
+        .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    }
   }
   return againDecline(t);
 }
