@@ -1567,7 +1567,10 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // present-tense twins ("jeg likte henne godt", "vi hadde kjemi",
 // "det gikk bra", "hun var sot", "det var kjedelig", "det var
 // veldig kleint"), and a softened never-click ("vi klikket slett
-// ikke", "vi klikket egentlig ikke") is matched before praise. The
+// ikke", "vi klikket egentlig ikke") is matched before praise, with
+// the same softeners on its sibling rows ("vi passet egentlig ikke
+// sammen", "vi hadde slett ikke god kjemi", "jeg likte henne
+// egentlig ikke"). The
 // folded "not" of "jeg not" is a marker only after "jeg", so an
 // English "not Soren" (with the slashed o) is left unfolded. A body
 // with no Norwegian marker is left untouched,
@@ -1610,13 +1613,13 @@ const NO_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\bjeg vil ikke gjore det igjen\b/g, "don't want to meet them again"],
   [/\ben gang er nok\b/g, "don't want to meet them again"],
   // Negative: no chemistry, no click, nothing in common, not my type.
-  [/\bdet var ingen kjemi\b|\bingen kjemi\b|\babsolutt ingen kjemi\b|\b(?:vi hadde|det var) (?:aldri|overhodet ikke|ikke) (?:noen |god )?kjemi\b/g, "no chemistry"],
-  [/\bvi klikket (?:overhodet ikke|absolutt ikke|virkelig ikke|slett ikke|egentlig ikke|ikke|aldri)(?: sammen)?\b|\bvi passet (?:overhodet ikke|absolutt ikke|ikke|aldri) sammen\b/g, "didn't click"],
+  [/\bdet var ingen kjemi\b|\bingen kjemi\b|\babsolutt ingen kjemi\b|\b(?:vi hadde|det var) (?:aldri|overhodet ikke|absolutt ikke|virkelig ikke|slett ikke|egentlig ikke|ikke) (?:noen |god )?kjemi\b/g, "no chemistry"],
+  [/\bvi klikket (?:overhodet ikke|absolutt ikke|virkelig ikke|slett ikke|egentlig ikke|ikke|aldri)(?: sammen)?\b|\bvi passet (?:overhodet ikke|absolutt ikke|virkelig ikke|slett ikke|egentlig ikke|ikke|aldri) sammen\b/g, "didn't click"],
   [/\bingenting til felles\b|\bvi har ingenting til felles\b/g, "nothing in common"],
   [/\bikke mye til felles\b/g, "not much in common"],
   [/\bikke min type\b/g, "not my type"],
   [/\bikke noe for meg\b/g, "not for me"],
-  [/\bjeg likte ikke (?:ham|henne|det)\b|\bjeg likte (?:ham|henne) ikke\b|\bjeg not det ikke\b/g, "didn't enjoy"],
+  [/\bjeg likte (?:overhodet |absolutt |virkelig |slett |egentlig )?ikke (?:ham|henne|det)\b|\bjeg likte (?:ham|henne) (?:overhodet |absolutt |virkelig |slett |egentlig )?ikke\b|\bjeg not det ikke\b/g, "didn't enjoy"],
   [/\bdet gikk helt galt\b|\bubehagelig opplevelse\b/g, "was not great"],
   [/\bdet var ikke (?:morsomt|goy)\b/g, "was not fun"],
   // Negative: awkward, uncomfortable, rude, boring, weird, meh. Bare

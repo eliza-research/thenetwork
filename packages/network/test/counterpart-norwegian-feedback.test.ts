@@ -46,6 +46,9 @@ describe("Norwegian counterpart feedback", () => {
       "vi passet aldri sammen", "vi hadde aldri god kjemi",
       "det var veldig kleint", "det var kjedelig",
       "vi klikket slett ikke", "vi klikket egentlig ikke",
+      "vi passet slett ikke sammen", "vi passet egentlig ikke sammen",
+      "vi hadde slett ikke god kjemi", "vi hadde egentlig ikke god kjemi",
+      "jeg likte henne egentlig ikke", "jeg likte egentlig ikke henne",
     ];
     for (const sample of negative) {
       expect(feedbackOf(sample).sentiment, sample).toBe("negative");
@@ -152,6 +155,8 @@ describe("Norwegian counterpart feedback", () => {
       "vi klikket ikke", "vi klikket absolutt ikke",
       "vi klikket aldri sammen", "vi passet overhodet ikke sammen",
       "vi klikket slett ikke", "vi klikket egentlig ikke",
+      "Vi  klikket  slett  ikke", "vi klikket egentlig ikke sammen",
+      "vi passet slett ikke sammen", "vi passet egentlig ikke sammen",
     ];
     for (const sample of neverClicked) {
       expect(feedbackOf(sample).sentiment, sample).toBe("negative");
