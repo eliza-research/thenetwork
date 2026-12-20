@@ -51,6 +51,12 @@ test.each([
   expect(proposals[0]?.participants.toSorted()).toEqual(["asker", "partner"]);
 });
 
+test("an anchored pair also counts the partner intent it covers as matched", () => {
+  const { proposals, unmatchedIntents } = match(workPair("Find a mentor", "Mentor someone earlier in their career"));
+  expect(proposals).toHaveLength(1);
+  expect(unmatchedIntents).toEqual(new Set());
+});
+
 test("structured partner skills preserve the member's stated lane", () => {
   const { w, proposals } = match(workPair("Get feedback on a pitch deck", "Meet people doing similar work",
     { details: "format: one_to_one; tags: startups,pitch_feedback,fundraising" }));
