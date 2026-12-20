@@ -1536,6 +1536,149 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Hindi counterpart feedback, read from one table: every cue
+// is rewritten to the canonical English shape the readers
+// below already read, so "मुझे मुलाकात बहुत पसंद आई",
+// "हमारी अच्छी बनी", "हमारे बीच कुछ भी समान नहीं है",
+// "मैं असहज था", "मैं उससे फिर मिलना चाहता हूँ" and "मैं
+// उससे फिर नहीं मिलना चाहता हूँ" land in the same positive /
+// negative / again / decline states as their English forms.
+// The text is NFC normalized first, so a precomposed nukta
+// letter ("म\u095bेदार", "कॉ\u095eी") reads exactly like the
+// decomposed form NFC produces, and repeated spaces collapse,
+// so a double-spaced decline ("मैं  उससे  फिर  नहीं  मिलना
+// चाहता  हूँ") still declines. Word edges are Unicode letter
+// boundaries, not \b (Devanagari vowel signs are marks, so
+// \b would split inside a word), and a captured name is one
+// full Unicode token, so "José" is never read as "Jos" and
+// declining "Robin" never declines "Rob"; Hindi names do not
+// inflect before the postposition "से", so the captured name
+// is matched literally and only that name. Both gendered verb
+// forms read the same ("चाहता हूँ" / "चाहती हूँ", "असहज था" /
+// "असहज थी"). Guards run first: gratitude ("फिर से धन्यवाद"
+// is thanks, not a repeat), a hedge ("मुझे यकीन नहीं है कि
+// मैं उससे फिर मिलना चाहता हूँ", "शायद मैं Ana से फिर मिलना
+// चाहता हूँ") and a negated negative ("मुलाकात उबाऊ नहीं
+// थी", "वह असभ्य नहीं था") stay unread, matching the English
+// readers; the hedge consumes its repeat cue for a named
+// counterpart exactly as for an unnamed one. A negated
+// meet-again ("मैं Ana से फिर नहीं मिलना चाहता हूँ", "मैं Ana
+// से दोबारा नहीं मिलना चाहती हूँ") is a decline, never an
+// again, and is matched before the generic fallback, so
+// praise plus refusal ("वह बहुत दयालु है, लेकिन मैं उससे
+// फिर नहीं मिलना चाहता हूँ") still declines and declining
+// Ana never declines Marko. Praise and dislike stay anchored
+// to the meeting or the person, and the unrelated-object
+// guard (खाना, कॉफ़ी, संगीत, फिल्म) runs before the generic
+// "मुझे वह पसंद है" rewrite in both word orders, so food,
+// coffee, music, weather, staff and film remarks never read
+// as counterpart sentiment. Chemistry praise ("हमारी अच्छी
+// बनी") rewrites to "really enjoyed", never "we clicked",
+// which the again reader reads as a repeat. A body with no
+// Hindi marker is left untouched.
+const HI_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:मुलाकात|बातचीत|शाम|मुझे|हमने|हमारे|हम|फिर|दोबारा|धन्यवाद|शायद|यकीन|उबाऊ|असभ्य|बदतमीज़|असहज|सहज|दयालु|मिलनसार|समान|माहौल|अजीब|खाना|कॉफ़ी|संगीत|फिल्म|कर्मचारी|कुर्सी|भाई|बहन|दोस्त|थका|थकी|कल|पसंद|मज़ा|मज़ेदार|खुशी|विनम्र|टाइप|जुड़ाव|केमिस्ट्री|मौसम|रेस्तरां|काफी|योजना|चाहता|चाहती|मिलना|मिलकर|हँसे|बिताया|आसान|खास|बुरी|अच्छी|अच्छा|उससे|उनसे|बनी|जमी)(?![\p{L}\p{M}])/u;
+const HI_NAME = String.raw`(?<name>(?!(?:उससे|उस|वह|भाई|बहन|दोस्त|फिल्म|कॉफ़ी|खाना|संगीत|लेकिन|कल|कर्मचारी|staff)(?![\p{L}\p{M}]))[\p{L}][\p{L}\p{M}'-]*)`;
+const HI_NAMED_DECLINE = new RegExp(String.raw`(?<![\p{L}\p{M}])मैं ${HI_NAME} से (?:फिर|दोबारा) नहीं मिलना (?:चाहता|चाहती) हूँ(?![\p{L}\p{M}])`, "gu");
+const HI_OBJECT = String.raw`(?:कॉफ़ी|खाना|संगीत|फिल्म)`;
+const HI_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "फिर से धन्यवाद" reads as
+  // "thanks again", which the again reader already strips.
+  [/(?<![\p{L}\p{M}])(?:फिर से धन्यवाद|धन्यवाद फिर से)(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:बहुत )?धन्यवाद(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or unnamed,
+  // and consumes its repeat cue within its own clause.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:मुझे यकीन नहीं है|मुझे पता नहीं|शायद)[^.!?;।]*?(?:फिर|दोबारा) मिलना (?:चाहता|चाहती) हूँ(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])मैं (?:उससे |${HI_NAME} से )?(?:फिर|दोबारा) मिलना (?:चाहता|चाहती) हूँ[^.!?;।]*?लेकिन मुझे यकीन नहीं है(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film, a
+  // venue or its staff with a feedback adjective is not
+  // counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:खाना|संगीत|मौसम|रेस्तरां) (?:बहुत )?(?:अच्छा|उबाऊ|अजीब|बुरा) था(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:फिल्म|कॉफ़ी) (?:बहुत )?(?:अच्छी|उबाऊ|अजीब|बुरी) थी(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])कुर्सी (?:कठोर|असहज) थी(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])कर्मचारी (?:बहुत )?(?:दयालु|असभ्य|मिलनसार) थे(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])मैं फिल्म (?:फिर|दोबारा) (?:नहीं )?देखना (?:चाहता|चाहती) हूँ(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])मैं (?:अपने भाई|अपनी बहन|अपने दोस्त) से (?:फिर|दोबारा) (?:नहीं )?मिलना (?:चाहता|चाहती) हूँ(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the food, coffee, music or film is not praise of
+  // the counterpart: the object guard runs before the generic
+  // "मुझे वह पसंद है" rewrite, for dislike as for praise, in
+  // both word orders.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])मुझे ${HI_OBJECT} (?:बहुत )?पसंद (?:नहीं )?है(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${HI_OBJECT} मुझे (?:बहुत )?पसंद (?:नहीं )?है(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  // Negated negatives stay negated in the shape the negation
+  // reader reads.
+  [/(?<![\p{L}\p{M}])(?:मुलाकात|बातचीत) उबाऊ नहीं थी(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])वह असभ्य नहीं (?:था|थी)(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])मैं असहज नहीं (?:था|थी)(?![\p{L}\p{M}])/gu, "not uncomfortable"],
+  [/(?<![\p{L}\p{M}])मुलाकात बुरी नहीं थी(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  [/(?<![\p{L}\p{M}])माहौल अजीब नहीं था(?![\p{L}\p{M}])/gu, "it was not weird"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false, never
+  // again=true, and a named decline declines only that name.
+  [HI_NAMED_DECLINE, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])मैं उससे (?:फिर|दोबारा) नहीं मिलना (?:चाहता|चाहती) हूँ(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])मैं (?:फिर|दोबारा) नहीं मिलना (?:चाहता|चाहती) हूँ(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])मेरी उससे (?:फिर|दोबारा) मिलने की कोई योजना नहीं है(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])मैं यह (?:फिर|दोबारा) नहीं करना (?:चाहता|चाहती) हूँ(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])एक बार ही काफी है(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my type.
+  [/(?<![\p{L}\p{M}])हमारे बीच कोई (?:जुड़ाव|केमिस्ट्री) नहीं (?:था|थी)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])हमारे बीच ज़्यादा कुछ समान नहीं है(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])हमारे बीच कुछ भी समान नहीं है(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])वह मेरे टाइप (?:का|की) नहीं है(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])मुझे (?:मुलाकात|बातचीत) पसंद नहीं आई(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])मुझे वह पसंद नहीं है(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:मुलाकात|शाम) (?:अच्छी|मज़ेदार) नहीं थी(?![\p{L}\p{M}])/gu, "was not fun"],
+  [/(?<![\p{L}\p{M}])हमारी नहीं बनी(?![\p{L}\p{M}])/gu, "no chemistry"],
+  // Negative: awkward, uncomfortable, rude, boring, weird,
+  // meh. Bare adjectives stay anchored to the meeting or the
+  // person, so a self state ("मैं थका हुआ हूँ") or a chair
+  // never reads.
+  [/(?<![\p{L}\p{M}])मैं (?:बहुत )?असहज (?:महसूस कर रहा था|महसूस कर रही थी|था|थी)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])वह (?:बहुत )?(?:असभ्य|बदतमीज़) (?:था|थी)(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])वह विनम्र नहीं (?:था|थी)(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])मुलाकात बहुत बुरी थी(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:मुलाकात|बातचीत) (?:बहुत )?उबाऊ थी(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])माहौल (?:बहुत )?अजीब था(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])कुछ खास नहीं था(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really enjoyed",
+  // never "we clicked", which the again reader reads as a
+  // repeat.
+  [/(?<![\p{L}\p{M}])हमारी (?:बहुत )?अच्छी बनी(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])हम दोनों की खूब जमी(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:उससे|उनसे) बात करना आसान (?:है|था)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])हम बहुत हँसे(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])मुझे बहुत मज़ा आया(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:हमारे बीच|हम दोनों में) बहुत कुछ समान है(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])मुझे उससे मिलकर बहुत खुशी हुई(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])मैं (?:बहुत )?सहज (?:महसूस कर रहा था|महसूस कर रही थी|था|थी)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])मुझे (?:मुलाकात|बातचीत) (?:बहुत )?पसंद आई(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])मुझे वह (?:बहुत )?पसंद है(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])सब कुछ (?:बहुत )?अच्छा रहा(?![\p{L}\p{M}])/gu, "went well"],
+  [/(?<![\p{L}\p{M}])हमने बहुत अच्छा समय बिताया(?![\p{L}\p{M}])/gu, "had a good time"],
+  [/(?<![\p{L}\p{M}])(?:मुलाकात|बातचीत|शाम) (?:बहुत )?(?:अच्छी|मज़ेदार) थी(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])वह (?:बहुत )?(?:दयालु|मिलनसार|मज़ेदार|अच्छा|अच्छी) (?:है|था|थी)(?![\p{L}\p{M}])/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it
+  // again. Named forms first, then the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])मैं ${HI_NAME} से (?:फिर|दोबारा) मिलना (?:चाहता|चाहती) हूँ(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [/(?<![\p{L}\p{M}])मैं उससे (?:फिर|दोबारा) मिलना (?:चाहता|चाहती) हूँ(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])मैं (?:फिर|दोबारा) मिलना (?:चाहता|चाहती) हूँ(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])चलो (?:फिर|दोबारा) मिलते हैं(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])उम्मीद है (?:कि )?हम (?:फिर|दोबारा) मिलेंगे(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])मैं यह (?:फिर|दोबारा) करना (?:चाहता|चाहती) हूँ(?![\p{L}\p{M}])/gu, "want to meet again"],
+];
+function hindiFeedbackText(t: string, keepNamedDecline = false): string {
+  const nfc = t.normalize("NFC");
+  if (!HI_FEEDBACK_MARKER.test(nfc)) return t;
+  let out = nfc.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name} again`;
+    out = out.replace(HI_NAMED_DECLINE, keep);
+  }
+  for (const [rx, repl] of HI_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1694,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = hindiFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1747,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = hindiFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
