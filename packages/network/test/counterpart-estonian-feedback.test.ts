@@ -213,4 +213,52 @@ describe("Estonian counterpart feedback", () => {
       expect(feedbackOf(sample).again, sample).toBe(again);
     }
   });
+
+  test("conditional repeat, bare decline and two-word names read like their siblings", () => {
+    // The conditional is symmetric: pronoun, named and repeat rows
+    // all take tahaksin/tahaks, not just "tahaksin uuesti kohtuda".
+    for (const sample of [
+      "tahaksin teda uuesti näha", "tahaksin neid uuesti näha",
+      "tahaksin Annat uuesti näha", "tahaks Annat uuesti näha",
+      "tahaksin uuesti Annaga kohtuda", "tahaksin uuesti kohtuda Annaga",
+      "tahaksin temaga uuesti kohtuda", "tahaksin seda korrata",
+    ]) {
+      expect(feedbackOf(sample).again, sample).toBe(true);
+    }
+    // A hedged conditional is still not a yes.
+    expect(feedbackOf("võib-olla tahaksin teda uuesti näha").again).toBe(false);
+    expect(feedbackOf("pole kindel, kas tahaksin teda uuesti näha").again).toBe(false);
+    expect(feedbackOf("tahaksin filmi uuesti vaadata").again).toBe(false);
+    // The bare refusal declines with no repeat adverb at all.
+    for (const sample of [
+      "ei taha kohtuda", "ei tahaks kohtuda",
+      "ei taha teda näha", "ei taha neid näha", "ei tahaks teda näha",
+      "ei taha temaga kohtuda", "ei taha kohtuda temaga",
+    ]) {
+      expect(feedbackOf(sample).again, sample).toBe(false);
+      expect(againDeclineForCounterpart(sample, []), sample).toBe(true);
+    }
+    // A bare named decline still declines only that counterpart.
+    for (const sample of [
+      "ei taha Annaga kohtuda", "ei taha kohtuda Annaga", "ei taha Annat näha",
+    ]) {
+      expect(againDeclineForCounterpart(sample, ["Anna"]), sample).toBe(true);
+      expect(againDeclineForCounterpart(sample, ["Jaan"]), sample).toBe(false);
+    }
+    // Two-word names: only the second word inflects, and only the
+    // full name on file fires.
+    for (const sample of [
+      "ei taha Anna Mariaga kohtuda", "ei taha enam Anna Mariaga kohtuda",
+      "ei taha kohtuda Anna Mariaga", "ei taha Anna Mariat näha",
+    ]) {
+      expect(againDeclineForCounterpart(sample, ["Anna Maria"]), sample).toBe(true);
+      expect(againDeclineForCounterpart(sample, ["Jaan"]), sample).toBe(false);
+      expect(againDeclineForCounterpart(sample, ["Maria"]), sample).toBe(false);
+    }
+    expect(feedbackOf("tahaksin uuesti Anna Mariaga kohtuda").again).toBe(true);
+    expect(feedbackOf("tahaksin Anna Mariat uuesti näha").again).toBe(true);
+    // A film is still never a counterpart, bare or not.
+    expect(againDeclineForCounterpart("ei taha filmi näha", [])).toBe(false);
+    expect(feedbackOf("ei taha filmi näha").again).toBe(false);
+  });
 });

@@ -1569,14 +1569,22 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // form it can stand for is spelled out and only the one matching
 // the counterpart on file can fire.
 const ET_FEEDBACK_MARKER = /(?:kohtum|kohtuda|vestlus|keemia|meeldis|meeldinud|aitah|igav|ebamugav|ebaviisak|lobus|sobralik|uhist|film|kelner|tool|kohv|muusika|homme|kindel|motet|piisab|imelik|kohutav|ohkkond|tore|huvitav|naersime|nautisin|nautinud|tahan|tahaks|naha|korrata|kordame|erilist|halvasti|ebameeldiv|kulm|armas|naljakas|tutvuda|tuttavaks|lahe|imeline|suureparane|toit|ohtusook|muuseum|pildid|klappinud|tuup|veel kord|uuesti|ei tea|pole|polnud|raakida|veetsime|loodan|laks|hasti|voib-olla)/;
-const ET_NAME_GA = String.raw`(?<name>(?!(?:temaga|nendega|filmiga)(?![a-z]))[a-z][a-z'-]*ga)`;
-const ET_NAME = String.raw`(?<name>(?!(?:filmi|toitu|ohtusooki|teda|neid)(?![a-z]))[a-z][a-z'-]*[a-z])`;
+// A counterpart name may be two words ("Anna Mariaga", "Anna
+// Mariat"): the first word stands as written and only the second
+// carries the comitative or partitive ending, so the name slot
+// takes an optional leading word before the inflected one.
+// The leading word may not be a pronoun, adverb or verb either, so
+// "ei taha teda enam näha" cannot enter the slot as a two-word name.
+const ET_NAME_GA = String.raw`(?<name>(?:(?!(?:temaga|nendega|filmiga|teda|neid|enam|uuesti|kohtuda)(?![a-z]))[a-z][a-z'-]* )?(?!(?:temaga|nendega|filmiga|enam|uuesti)(?![a-z]))[a-z][a-z'-]*ga)`;
+const ET_NAME = String.raw`(?<name>(?:(?!(?:filmi|toitu|ohtusooki|teda|neid|enam|uuesti|kohtuda|temaga)(?![a-z]))[a-z][a-z'-]* )?(?!(?:filmi|toitu|ohtusooki|teda|neid|enam|uuesti)(?![a-z]))[a-z][a-z'-]*[a-z])`;
 // Both named orders take the same repeat adverbs, so "ei taha enam
 // kohtuda Annaga" and "ei taha veel kord Annaga kohtuda" decline
 // Anna alone instead of falling through to the generic decline.
-const ET_NAMED_DECLINE_GA = new RegExp(String.raw`\b(?:ei taha|ei tahaks) (?:enam|uuesti|veel kord) ${ET_NAME_GA} kohtuda\b`, "g");
-const ET_NAMED_DECLINE_GA_AFTER = new RegExp(String.raw`\b(?:ei taha|ei tahaks) (?:enam|uuesti|veel kord) kohtuda ${ET_NAME_GA}\b`, "g");
-const ET_NAMED_DECLINE_SEE = new RegExp(String.raw`\b(?:ei taha|ei tahaks) (?:enam|uuesti|veel kord) ${ET_NAME} naha\b`, "g");
+// The adverb is optional: the bare "ei taha Annaga kohtuda" /
+// "ei taha Annat näha" declines Anna alone too.
+const ET_NAMED_DECLINE_GA = new RegExp(String.raw`\b(?:ei taha|ei tahaks) (?:(?:enam|uuesti|veel kord) )?${ET_NAME_GA} kohtuda\b`, "g");
+const ET_NAMED_DECLINE_GA_AFTER = new RegExp(String.raw`\b(?:ei taha|ei tahaks) (?:(?:enam|uuesti|veel kord) )?kohtuda ${ET_NAME_GA}\b`, "g");
+const ET_NAMED_DECLINE_SEE = new RegExp(String.raw`\b(?:ei taha|ei tahaks) (?:(?:enam|uuesti|veel kord) )?${ET_NAME} naha\b`, "g");
 // One unrelated-object vocabulary shared by the adjective, like and
 // dislike guards, so "kohv oli tore" and "mulle ei meeldinud
 // muusika" stay unread just like "toit oli väga hea" always did.
@@ -1597,7 +1605,7 @@ const ET_FEEDBACK_TABLE: [RegExp, string][] = [
   // adjective, like and dislike guards share ET_UNRELATED, so no
   // object is guarded in one shape and read in another.
   [new RegExp(String.raw`\b${ET_UNRELATED} oli (?:vaga )?(?:hea|halb|tore|huvitav|igav|suureparane|ilus|kohutav|ebamugav|ebaviisakas|sobralik|lobus|lahe|imeline)\b|\bpildid olid (?:vaga )?(?:toredad|ilusad|huvitavad|igavad|kohutavad)\b`, "g"), "it was noted"],
-  [/\b(?:tahan|ei taha) filmi (?:uuesti|veel kord) (?:vaadata|naha)\b/g, "it was noted"],
+  [/\b(?:tahan|tahaksin|tahaks|ei taha|ei tahaks) filmi (?:uuesti|veel kord) (?:vaadata|naha)\b/g, "it was noted"],
   // Liking the food (or film/dinner) is not praise of the counterpart:
   // the object guard runs before the generic "mulle meeldis" rewrite,
   // in either word order ("mulle meeldis kohv", "kohv meeldis mulle").
@@ -1611,11 +1619,13 @@ const ET_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\bei olnud kohutav\b/g, "it was not terrible"],
   // Declining to meet again, named or not, before any repeat cue is
   // read: a negated meet-again reads again=false, never again=true.
+  // The bare refusal declines too ("ei taha kohtuda", "ei taha teda
+  // näha") — no repeat adverb is required.
   [ET_NAMED_DECLINE_GA, "don't want to meet them again"],
   [ET_NAMED_DECLINE_GA_AFTER, "don't want to meet them again"],
   [ET_NAMED_DECLINE_SEE, "don't want to meet them again"],
-  [/\b(?:ei taha|ei tahaks) (?:enam|uuesti|veel kord) (?:temaga )?kohtuda\b|\bei taha temaga (?:enam|uuesti) kohtuda\b|\benam ei taha kohtuda\b/g, "don't want to meet them again"],
-  [/\bei taha (?:teda|neid) (?:enam|uuesti) naha\b/g, "don't want to meet them again"],
+  [/\b(?:ei taha|ei tahaks) (?:(?:enam|uuesti|veel kord) )?(?:temaga )?kohtuda\b|\bei taha temaga (?:enam|uuesti) kohtuda\b|\b(?:ei taha|ei tahaks) kohtuda temaga\b|\benam ei taha kohtuda\b/g, "don't want to meet them again"],
+  [/\b(?:ei taha|ei tahaks) (?:teda|neid)(?: (?:enam|uuesti|veel kord))? naha\b/g, "don't want to meet them again"],
   [/\bei taha (?:teist|uut) kohtumist\b/g, "don't want to meet them again"],
   [/\b(?:pole|ei ole) motet uuesti kohtuda\b/g, "don't want to meet them again"],
   [/\bei taha seda korrata\b/g, "don't want to meet them again"],
@@ -1655,14 +1665,17 @@ const ET_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\boli (?:vaga )?(?:tore|lobus|lahe)\b/g, "it was great"],
   [/\bta (?:on |oli )?(?:vaga )?(?:tore|sobralik|huvitav|armas|naljakas)\b|\bnad (?:on|olid) (?:vaga )?(?:toredad|sobralikud|huvitavad)\b/g, "they are great"],
   // Meeting again: a repeat, another meeting, or doing it again.
-  [new RegExp(String.raw`\b(?:tahan|tahaksin) uuesti ${ET_NAME_GA} kohtuda\b`, "g"), "want to meet again"],
-  [new RegExp(String.raw`\b(?:tahan|tahaksin) uuesti kohtuda ${ET_NAME_GA}\b`, "g"), "want to meet again"],
-  [new RegExp(String.raw`\btahan ${ET_NAME} uuesti naha\b`, "g"), "want to meet again"],
-  [/\b(?:tahan|tahaksin|tahaks) (?:uuesti|veel kord) (?:temaga )?kohtuda\b|\b(?:tahan|tahaksin) temaga uuesti kohtuda\b/g, "want to meet again"],
-  [/\b(?:tahan|tahaksin) (?:teda|neid) uuesti naha\b/g, "want to meet again"],
+  // Every want row takes the conditional too, so "tahaksin teda
+  // uuesti näha" and "tahaksin Annat uuesti näha" read exactly like
+  // "tahaksin uuesti kohtuda".
+  [new RegExp(String.raw`\b(?:tahan|tahaksin|tahaks) uuesti ${ET_NAME_GA} kohtuda\b`, "g"), "want to meet again"],
+  [new RegExp(String.raw`\b(?:tahan|tahaksin|tahaks) uuesti kohtuda ${ET_NAME_GA}\b`, "g"), "want to meet again"],
+  [new RegExp(String.raw`\b(?:tahan|tahaksin|tahaks) ${ET_NAME} uuesti naha\b`, "g"), "want to meet again"],
+  [/\b(?:tahan|tahaksin|tahaks) (?:uuesti|veel kord) (?:temaga )?kohtuda\b|\b(?:tahan|tahaksin|tahaks) temaga uuesti kohtuda\b/g, "want to meet again"],
+  [/\b(?:tahan|tahaksin|tahaks) (?:teda|neid) uuesti naha\b/g, "want to meet again"],
   [/\bloodan,? et kohtume uuesti\b|\bloodan uuesti kohtuda\b/g, "want to meet again"],
   [/\bkohtume uuesti\b/g, "want to meet again"],
-  [/\btahan seda korrata\b|\bkordame seda\b/g, "want to meet again"],
+  [/\b(?:tahan|tahaksin|tahaks) seda korrata\b|\bkordame seda\b/g, "want to meet again"],
 ];
 function estonianNameVariants(name: string): string[] {
   const variants = new Set([name]);
