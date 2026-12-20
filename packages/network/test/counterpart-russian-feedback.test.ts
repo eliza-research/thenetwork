@@ -55,6 +55,13 @@ describe("Russian counterpart feedback", () => {
       "встреча прошла отлично, хочу снова видеть её", "хочу снова видеть Marko",
       "хочу встретиться с Ana ещё раз", "хочу видеть её",
       "давай встретимся ещё раз", "хочу сделать это снова",
+      "хочу её снова видеть", "хочу её видеть",
+      "хочу его ещё раз видеть", "хочу их снова видеть",
+      "хочу её видеть снова", "хочу снова её видеть",
+      "очень хочу её снова видеть",
+      "очень хочу снова встретиться с ней",
+      "хочу снова встретиться с Ana",
+      "хочу с Ana снова встретиться",
     ];
     for (const sample of again) {
       expect(feedbackOf(sample).again, sample).toBe(true);
@@ -71,6 +78,21 @@ describe("Russian counterpart feedback", () => {
       "не хочу снова встречаться", "одного раза хватит",
       "не хочу видеть её", "не очень хочу снова видеть её",
       "не хочу с ней встречаться", "не хочу снова видеться",
+      "не хочу снова встретиться с ней",
+      "не очень хочу снова встретиться с ней",
+      "мы отлично поладили, но я не очень хочу снова встретиться с ней",
+      "не хочу встретиться с ней", "не хочу с ней встретиться",
+      "не хочу с ней снова встретиться",
+      "не очень хочу с ней встретиться",
+      "не хочу снова встретиться", "не хочу встретиться снова",
+      "не очень хочу встретиться",
+      "я не очень хочу сделать это снова",
+      "не хочу сделать это снова",
+      "не хочу её видеть", "не хочу её снова видеть",
+      "не очень хочу её видеть", "не хочу снова её видеть",
+      "не собираюсь её видеть", "не хочу его ещё раз видеть",
+      "не хочу их видеть снова",
+      "она очень дружелюбная, но не хочу её снова видеть",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -103,6 +125,44 @@ describe("Russian counterpart feedback", () => {
     expect(againDeclineForCounterpart("может быть, хочу снова видеть Ana", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("не хочу снова видеть сестру", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("не хочу видеть Ana снова", ["Ana"])).toBe(true);
+    // Perfective "встретиться" declines in both named word
+    // orders, soft refusal included, and only that name.
+    expect(againDeclineForCounterpart("не хочу снова встретиться с Ana", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("не хочу снова встретиться с Ana", ["Marko"])).toBe(false);
+    expect(againDeclineForCounterpart("не хочу с Ana встретиться", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("не хочу с Ana снова встретиться", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("не очень хочу снова встретиться с Ana", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("не очень хочу с Ana встретиться", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("не хочу встретиться с Ana Maria", ["Ana Maria"])).toBe(true);
+    expect(againDeclineForCounterpart("не хочу с Ana Maria встретиться", ["Ana Maria"])).toBe(true);
+    expect(againDeclineForCounterpart("не хочу встретиться с Ana Maria", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("хочу снова встретиться с Ana", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("хочу с Ana встретиться", ["Ana"])).toBe(false);
+    // The comparison key is normalized like the text: NFC,
+    // ё-folding, curly apostrophes and collapsed spaces, so
+    // an NFD or curly-apostrophe name on file still matches,
+    // while an unaccented name stays a distinct person.
+    const zoeNfd = "Zoë".normalize("NFD");
+    expect(againDeclineForCounterpart("не хочу снова видеть " + zoeNfd, [zoeNfd])).toBe(true);
+    expect(againDeclineForCounterpart("не хочу снова видеть Zoë", [zoeNfd])).toBe(true);
+    expect(againDeclineForCounterpart("не хочу снова видеть " + zoeNfd, ["Zoë"])).toBe(true);
+    expect(againDeclineForCounterpart("не хочу снова встретиться с " + zoeNfd, [zoeNfd])).toBe(true);
+    expect(againDeclineForCounterpart("не хочу снова видеть Zoë", ["Zoe"])).toBe(false);
+    expect(againDeclineForCounterpart("не хочу снова видеть Zoe", ["Zoë"])).toBe(false);
+    expect(againDeclineForCounterpart("не хочу снова видеть O’Neil", ["O’Neil"])).toBe(true);
+    expect(againDeclineForCounterpart("не хочу снова видеть O’Neil", ["O'Neil"])).toBe(true);
+    expect(againDeclineForCounterpart("не хочу снова видеть O'Neil", ["O’Neil"])).toBe(true);
+    expect(againDeclineForCounterpart("не хочу снова видеть O’Neil", ["Neil"])).toBe(false);
+    expect(againDeclineForCounterpart("не хочу снова видеть Алёна", ["Алена"])).toBe(true);
+    expect(againDeclineForCounterpart("не хочу снова видеть Алена", ["Алёна"])).toBe(true);
+    expect(againDeclineForCounterpart("не хочу снова видеть Ana Maria", ["Ana  Maria"])).toBe(true);
+    // Pronoun-first declines decline the counterpart; a
+    // sibling named before the verb never does.
+    expect(againDeclineForCounterpart("не хочу её видеть", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("не очень хочу её снова видеть", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("хочу её снова видеть", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("не хочу брата видеть", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("не хочу фильм снова видеть", ["Ana"])).toBe(false);
   });
 
   test("benign controls stay unread", () => {
@@ -155,6 +215,15 @@ describe("Russian counterpart feedback", () => {
       ["музыка была отличной", "neutral", false],
       ["до свидания", "neutral", false],
       ["спасибо, до свидания", "neutral", false],
+      ["не уверен, что хочу её снова видеть", "neutral", false],
+      ["может быть, хочу её видеть", "neutral", false],
+      ["хочу её снова видеть, но не уверен", "neutral", false],
+      ["не уверен, но хочу её снова видеть", "neutral", true],
+      ["не уверен, но не хочу её видеть", "neutral", false],
+      ["хочу брата снова видеть", "neutral", false],
+      ["не хочу брата видеть", "neutral", false],
+      ["хочу фильм снова видеть", "neutral", false],
+      ["хочу её снова посмотреть", "neutral", false],
     ];
     for (const [sample, sentiment, again] of benign) {
       expect(feedbackOf(sample).sentiment, sample).toBe(sentiment);

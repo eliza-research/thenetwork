@@ -1588,11 +1588,11 @@ const RU_NAMED_DECLINE_SEE = new RegExp(
   "gu",
 );
 const RU_NAMED_DECLINE_MEET = new RegExp(
-  String.raw`(?<![\p{L}\p{M}])${RU_NEGWANT} ${RU_AGAIN_ADV}(?:встречаться|видеться) с ${RU_NAME}(?![\p{L}\p{M}])`,
+  String.raw`(?<![\p{L}\p{M}])${RU_NEGWANT} ${RU_AGAIN_ADV}(?:встречаться|видеться|встретиться) с ${RU_NAME}(?![\p{L}\p{M}])`,
   "gu",
 );
 const RU_NAMED_DECLINE_WITH = new RegExp(
-  String.raw`(?<![\p{L}\p{M}])${RU_NEGWANT} с ${RU_NAME} ${RU_AGAIN_ADV}(?:встречаться|видеться)(?![\p{L}\p{M}])`,
+  String.raw`(?<![\p{L}\p{M}])${RU_NEGWANT} с ${RU_NAME} ${RU_AGAIN_ADV}(?:встречаться|видеться|встретиться)(?![\p{L}\p{M}])`,
   "gu",
 );
 const RU_OBJECT = String.raw`(?:кофе|музыку|музыка|фильмы|фильм|еду|еда)`;
@@ -1634,13 +1634,19 @@ const RU_FEEDBACK_TABLE: [RegExp, string][] = [
   // Declining to meet again, named before the generic
   // fallback: a negated meet-again reads again=false, never
   // again=true, and a named decline declines only that name.
+  // Perfective forms ("встретиться", "сделать это снова")
+  // decline in both word orders too, so a soft refusal
+  // ("не очень хочу снова встретиться с ней") never falls
+  // through to the positive rows, and the pronoun may come
+  // before the verb ("не хочу её видеть").
   [RU_NAMED_DECLINE_SEE, "don't want to meet them again"],
   [RU_NAMED_DECLINE_MEET, "don't want to meet them again"],
   [RU_NAMED_DECLINE_WITH, "don't want to meet them again"],
   [new RegExp(String.raw`(?<![\p{L}\p{M}])${RU_NEGWANT} ${RU_AGAIN_ADV}(?:видеть|встречать) ${RU_PRONOUN}(?: снова| еще раз)?(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
-  [new RegExp(String.raw`(?<![\p{L}\p{M}])${RU_NEGWANT} (?:${RU_AGAIN_ADV}(?:встречаться|видеться) с ${RU_WITH_PRONOUN}|с ${RU_WITH_PRONOUN} ${RU_AGAIN_ADV}(?:встречаться|видеться))(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
-  [new RegExp(String.raw`(?<![\p{L}\p{M}])${RU_NEGWANT} ${RU_AGAIN_ADV}(?:встречаться|видеться)(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
-  [new RegExp(String.raw`(?<![\p{L}\p{M}])${RU_NEGWANT} (?:повторять|повторить|делать это снова)(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${RU_NEGWANT} (?:${RU_PRONOUN} ${RU_AGAIN_ADV}|${RU_AGAIN_ADV}${RU_PRONOUN} )(?:видеть|встречать)(?: снова| еще раз)?(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${RU_NEGWANT} (?:${RU_AGAIN_ADV}(?:встречаться|видеться|встретиться) с ${RU_WITH_PRONOUN}|с ${RU_WITH_PRONOUN} ${RU_AGAIN_ADV}(?:встречаться|видеться|встретиться))(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${RU_NEGWANT} ${RU_AGAIN_ADV}(?:встречаться|видеться|встретиться)(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${RU_NEGWANT} (?:повторять|повторить|делать это снова|сделать это снова)(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
   [/(?<![\p{L}\p{M}])одного раза (?:достаточно|хватит)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
   // Negative: no connection, nothing in common, not my type.
   [/(?<![\p{L}\p{M}])(?:у нас не было химии|не было искры|мы не сошлись|мы не поладили)(?![\p{L}\p{M}])/gu, "no chemistry"],
@@ -1672,19 +1678,23 @@ const RU_FEEDBACK_TABLE: [RegExp, string][] = [
   [/(?<![\p{L}\p{M}])(?:встреча прошла отлично|свидание прошло отлично|вечер прошел отлично|встреча была отличной|разговор был приятным)(?![\p{L}\p{M}])/gu, "it was great"],
   [/(?<![\p{L}\p{M}])(?:он|она) очень (?:дружелюбный|дружелюбная|смешной|смешная|милый|милая|приятный|приятная)(?![\p{L}\p{M}])/gu, "they are great"],
   // Meeting again: a repeat, another meeting, or doing it
-  // again, with or without the again-adverb. Named forms
-  // first, then the generic fallback.
+  // again, with or without the again-adverb, and with the
+  // pronoun before the verb ("хочу её снова видеть") as
+  // well as after it. Named forms first, then the generic
+  // fallback.
   [new RegExp(String.raw`(?<![\p{L}\p{M}])(?<!не )хочу ${RU_AGAIN_ADV}(?:видеть|встречать) ${RU_NAME}(?: снова| еще раз)?(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
   [new RegExp(String.raw`(?<![\p{L}\p{M}])(?<!не )хочу ${RU_AGAIN_ADV}(?:встречаться|видеться|встретиться) с ${RU_NAME}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
   [new RegExp(String.raw`(?<![\p{L}\p{M}])(?<!не )хочу с ${RU_NAME} ${RU_AGAIN_ADV}(?:встречаться|видеться|встретиться)(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
   [new RegExp(String.raw`(?<![\p{L}\p{M}])(?<!не )хочу ${RU_AGAIN_ADV}(?:видеть|встречать) ${RU_PRONOUN}(?: снова| еще раз)?(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?<!не )хочу (?:${RU_PRONOUN} ${RU_AGAIN_ADV}|${RU_AGAIN_ADV}${RU_PRONOUN} )(?:видеть|встречать)(?: снова| еще раз)?(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
   [new RegExp(String.raw`(?<![\p{L}\p{M}])(?<!не )хочу (?:${RU_AGAIN_ADV}(?:встречаться|видеться|встретиться) с ${RU_WITH_PRONOUN}|с ${RU_WITH_PRONOUN} ${RU_AGAIN_ADV}(?:встречаться|видеться|встретиться))(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
   [new RegExp(String.raw`(?<![\p{L}\p{M}])(?<!не )хочу (?:${RU_AGAIN_ADV}(?:встречаться|видеться|встретиться)|(?:встретиться|видеться) (?:снова|еще раз))(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
   [/(?<![\p{L}\p{M}])(?:надеюсь,? (?:мы )?еще увидимся|давай встретимся еще раз|с удовольствием встречусь еще раз)(?![\p{L}\p{M}])/gu, "want to meet again"],
   [new RegExp(String.raw`(?<![\p{L}\p{M}])(?<!не )хочу (?:повторить|сделать это снова)(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
 ];
+const ruNormalize = (s: string): string => s.normalize("NFC").replace(/ё/g, "е");
 function russianFeedbackText(t: string, keepNamedDecline = false): string {
-  const normalized = t.normalize("NFC").replace(/ё/g, "е");
+  const normalized = ruNormalize(t);
   if (!RU_FEEDBACK_MARKER.test(normalized)) return t;
   let out = normalized.replace(/\s+/g, " ");
   if (keepNamedDecline) {
@@ -1764,9 +1774,17 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = russianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
+  const lowered = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  // Russian text is NFC normalized, ё-folded and space-collapsed
+  // before a kept name is compared, so the comparison key gets
+  // the same normalization (plus the curly-apostrophe fold the
+  // text already had): an NFD "Zoë" or a curly "O’Neil" on file
+  // still matches, while unaccented "Zoe" stays a distinct name.
+  const russian = RU_FEEDBACK_MARKER.test(ruNormalize(lowered));
+  let t = russianFeedbackText(lowered, true);
   for (const name of names) {
-    const key = name.trim().toLowerCase();
+    const folded = name.trim().toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+    const key = russian ? ruNormalize(folded).replace(/\s+/g, " ") : folded;
     if (key.length < 2) continue;
     const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     t = t
