@@ -1,0 +1,111 @@
+import { describe, expect, test } from "vitest";
+import { againDeclineForCounterpart, feedbackOf } from "../src/classify.ts";
+
+describe("Dutch counterpart feedback", () => {
+  test("positive cues read as positive", () => {
+    const positive = [
+      "Het was geweldig", "het was fantastisch", "het was heel leuk",
+      "het was gezellig", "het ging heel goed", "we hebben veel gelachen",
+      "ik heb me erg vermaakt", "ik heb het erg naar mijn zin gehad", "ik heb een leuke avond gehad",
+      "makkelijk praten met haar", "het gesprek verliep vlot", "er was chemie",
+      "er was een klik", "we hadden een klik", "het klikte meteen",
+      "het klikte", "we begrepen elkaar meteen", "we konden het goed vinden",
+      "zij is erg aardig", "hij is heel leuk", "ik vond haar erg aardig",
+      "goede sfeer", "ik heb genoten", "zij is charmant",
+    ];
+    for (const sample of positive) {
+      expect(feedbackOf(sample).sentiment, sample).toBe("positive");
+    }
+  });
+
+  test("negative cues read as negative", () => {
+    const negative = [
+      "geen chemie", "er was geen chemie", "er was geen klik",
+      "het klikte niet", "we begrepen elkaar niet", "niets gemeen",
+      "weinig gemeen", "niet mijn type", "hij is niet mijn type",
+      "niet voor mij", "ik vond haar niet leuk", "zij beviel me niet",
+      "het ging niet goed", "het ging slecht", "het was ongemakkelijk",
+      "ik voelde me ongemakkelijk", "hij was onbeleefd", "zij was onvriendelijk",
+      "het was saai", "het gesprek was saai", "hij is saai",
+      "zij is raar", "het was raar", "slechte sfeer",
+      "het was zo-zo", "het was verschrikkelijk", "het was niet leuk",
+    ];
+    for (const sample of negative) {
+      expect(feedbackOf(sample).sentiment, sample).toBe("negative");
+    }
+  });
+
+  test("meet-again cues read as again", () => {
+    const again = [
+      "ik wil haar weer zien", "ik zou haar graag weer zien", "ik wil hem opnieuw zien",
+      "ik wil haar nog een keer zien", "ik zou hem graag opnieuw ontmoeten", "laten we elkaar weer zien",
+      "we moeten elkaar weer zien", "ik hoop dat we elkaar weer zien", "ik wil nog een afspraak",
+      "laten we het nog een keer doen", "het was geweldig, ik wil haar weer zien",
+    ];
+    for (const sample of again) {
+      expect(feedbackOf(sample).again, sample).toBe(true);
+    }
+  });
+
+  test("declines read as no again", () => {
+    const decline = [
+      "ik wil haar niet meer zien", "ik wil hem niet opnieuw zien", "ik zie haar liever niet meer",
+      "ik wil niemand meer zien", "geen nieuwe afspraak", "ik wil geen nieuwe afspraak",
+      "we zien elkaar niet meer", "ik ontmoet hem liever niet opnieuw",
+    ];
+    for (const sample of decline) {
+      expect(feedbackOf(sample).again, sample).toBe(false);
+      expect(againDeclineForCounterpart(sample, []), sample).toBe(true);
+    }
+  });
+
+  test("a named decline declines only that counterpart", () => {
+    expect(againDeclineForCounterpart("ik wil Maria niet meer zien", ["Maria"])).toBe(true);
+    expect(againDeclineForCounterpart("ik wil Maria niet meer zien", ["Jan"])).toBe(false);
+    expect(againDeclineForCounterpart("ik zie Maria liever niet meer", ["Maria"])).toBe(true);
+    expect(againDeclineForCounterpart("ik wil Renée niet meer zien", ["Renée"])).toBe(true);
+    expect(againDeclineForCounterpart("ik wil Maria niet opnieuw ontmoeten", ["Maria"])).toBe(true);
+    expect(againDeclineForCounterpart("ik wil Maria weer zien", ["Maria"])).toBe(false);
+  });
+
+  test("benign controls stay unread", () => {
+    const benign: [string, "positive" | "neutral" | "negative", boolean][] = [
+      ["nogmaals bedankt", "neutral", false],
+      ["bedankt", "neutral", false],
+      ["bedankt nog eens", "neutral", false],
+      ["ik weet niet of ik haar weer wil zien", "neutral", false],
+      ["ik weet niet zeker of ik hem opnieuw wil zien", "neutral", false],
+      ["het was niet ongemakkelijk", "neutral", false],
+      ["hij was niet onbeleefd", "neutral", false],
+      ["het was niet saai", "neutral", false],
+      ["het was niet verschrikkelijk", "neutral", false],
+      ["het eten was heerlijk", "neutral", false],
+      ["de plek was geweldig", "neutral", false],
+      ["het restaurant beviel me niet", "neutral", false],
+      ["ik vond het eten lekker", "neutral", false],
+      ["ik vond de film leuk", "neutral", false],
+      ["de film was saai", "neutral", false],
+      ["de les was saai", "neutral", false],
+      ["de film was geweldig", "neutral", false],
+      ["de serveerster is aardig", "neutral", false],
+      ["de leraar was onbeleefd", "neutral", false],
+      ["ik wil terug naar deze bar", "neutral", false],
+      ["goed om te weten", "neutral", false],
+      ["ik verveel me", "neutral", false],
+      ["de stoel was ongemakkelijk", "neutral", false],
+      ["ik ben moe", "neutral", false],
+      ["ik wil de film niet meer zien", "neutral", false],
+      ["ik wil de film nog een keer zien", "neutral", false],
+      ["het was al laat", "neutral", false],
+      ["it was great", "positive", false],
+      ["nothing in common", "negative", false],
+      ["thanks again", "neutral", false],
+      ["ik wil een koffie", "neutral", false],
+      ["zij komt morgen", "neutral", false],
+    ];
+    for (const [sample, sentiment, again] of benign) {
+      expect(feedbackOf(sample).sentiment, sample).toBe(sentiment);
+      expect(feedbackOf(sample).again, sample).toBe(again);
+    }
+  });
+});
