@@ -90,7 +90,7 @@ export function meetupOfficialGates(
       id: "meetup_hobby_venue_fit",
       gate: "meetup_hobby_venue_fit >= 0.85 (pokemon_tcg hits LGS/board_game_cafe in 5/5 cities; 0 love non-activity game_store)",
       value: `fit=${pct(m.hobbyVenueFitRate)}, tcgCities=${m.pokemonTcgCitiesHit}/5, loveGameStore=${m.loveNonActivityGameStorePicks}`,
-      pass: m.hobbyVenueFitRate >= 0.85 && m.pokemonTcgCitiesHit === 5 && m.loveNonActivityGameStorePicks === 0,
+      pass: m.hobbyVenueFitRate >= 0.85 && m.hobbyVenueFitRate <= 1 && m.pokemonTcgCitiesHit === 5 && m.loveNonActivityGameStorePicks === 0,
       blocking: true,
     },
     {
@@ -101,14 +101,15 @@ export function meetupOfficialGates(
         m.maxPivotsObserved <= 3 &&
         m.repeatOffers === 0 &&
         m.copyStyleViolations === 0 &&
-        m.pivotAcceptanceRate >= 0.70,
+        m.pivotAcceptanceRate >= 0.70 &&
+        m.pivotAcceptanceRate <= 1,
       blocking: qualityBlocking || m.maxPivotsObserved > 3 || m.repeatOffers > 0 || m.copyStyleViolations > 0,
     },
     {
       id: "meetup_noshow_stranding_recovery_rate",
       gate: "meetup_noshow_stranding_recovery_rate >= 0.95 (T+12 ping & T+18 release)",
       value: `${pct(m.noshowRecoveryRate)} (n ${m.noshowsSimulated})`,
-      pass: m.noshowsSimulated > 0 && m.noshowRecoveryRate >= 0.95,
+      pass: m.noshowsSimulated > 0 && m.noshowRecoveryRate >= 0.95 && m.noshowRecoveryRate <= 1,
       blocking: true,
     },
     {
