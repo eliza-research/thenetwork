@@ -1536,6 +1536,167 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Slovak counterpart feedback, read from one table: every cue is
+// rewritten to the canonical English shape the readers below already
+// read, so "veľmi sa mi páčil", "medzi nami bola chémia", "nebola
+// žiadna chémia", "bolo mi nepríjemne", "rád by som sa znova stretol"
+// and "nechcem sa znova stretnúť" land in the same positive /
+// negative / again / decline states as their English forms.
+// Diacritics are folded by decomposition (á/č/ď/ľ/ň/š/ť/ž read as
+// a/c/d/l/n/s/t/z), so text written without them reads the same and
+// a named decline still matches the name on file; repeated spaces
+// collapse first, so a double-spaced decline ("nechcem  sa  znova
+// stretnúť") still declines. Guards run first: gratitude ("ešte raz
+// ďakujem" is thanks, not a repeat), a hedge ("nie som si istý, či
+// by som sa rád znova stretol") and a negated negative ("nebolo to
+// nudné", "nebol neslušný") stay unread, matching the English
+// readers; a negated meet-again ("nechcem ho už vidieť", "nechcel
+// by som sa znova stretnúť") is a decline, never an again, and
+// consumes its repeat cue before any positive row can read it, so
+// praise plus refusal ("bol veľmi milý, ale nechcem sa znova
+// stretnúť") still declines. Praise and dislike stay anchored to
+// the meeting or the person, masculine, feminine and plural alike,
+// and the unrelated-object guard (jedlo, káva, hudba, film) runs
+// before the generic "páčil sa mi" rewrite in both word orders, so
+// food, coffee, music, weather and film remarks never read as
+// counterpart sentiment, and a film never enters the name slot.
+// Chemistry praise rewrites to "really enjoyed", never "we
+// clicked", which the again reader reads as a repeat. A body with
+// no Slovak marker is left untouched, so folding never rewrites a
+// Latin name in other-language text. A named decline keeps its name
+// when the caller asks about one counterpart, so declining Anna
+// never declines Ján; the name carries the instrumental or
+// accusative ending ("s Annou", "so Zuzanou", "s Jánom", "vidieť
+// Annu", "vidieť Jána"), in either word order, so the nominative
+// form it can stand for is spelled out and only the one matching
+// the counterpart on file can fire.
+const SK_FEEDBACK_MARKER = /(?:stretnut|stretol|stretla|stretneme|rozhovor|rozpraval|chemia|chemie|pacil|pacila|pacilo|dakujem|nudn|neprijem|neslusn|mily|mila|mili|zaujimav|sympatick|vtipn|uzil|uzila|spoznal|spoznala|spolocn|nechcem|nechcel|chcem|vidiet|videl|videla|opakovat|zopakoval|stacilo|zmysel|vynimocne|skusenost|atmosfera|divny|divna|jedlo|casnik|pocasie|vecera|film|stolicka|kavu|kava|hudba|zajtra|unaven|isty|ista|mozno|neviem|smiali|bavili|dobre|skvele|prijemn|uzasn|hrozne|hrozny|chladny|odmeran|sadli|hodime|typ|pre mna|zle|prosim|znova|znovu|este raz|rad by|rada by|dufam|zelam|fungovala|zabavn|potesenim|tesi ma)/;
+const SK_NAME_S = String.raw`(?<name>(?!(?:nim|nou|filmom|bratom|sestrou|priatelom|priatelkou|mamou|otcom|rodinou|kolegom|kolegynou)(?![a-z]))[a-z][a-z'-]*)`;
+const SK_NAME_ACC = String.raw`(?<name>(?!(?:film|jedlo|veceru|ho|ju|neho|nej|brata|sestru)(?![a-z]))[a-z][a-z'-]*[a-z])`;
+const SK_NAMED_DECLINE_S = new RegExp(String.raw`\b(?:nechcem|nechcel by som|nechcela by som) sa (?:uz|znova|znovu|este raz) stretnut (?:s|so) ${SK_NAME_S}\b`, "g");
+const SK_NAMED_DECLINE_S_FIRST = new RegExp(String.raw`\b(?:s|so) ${SK_NAME_S} sa (?:uz|znova|znovu) nechcem stretnut\b`, "g");
+const SK_NAMED_DECLINE_S_MID = new RegExp(String.raw`\bnechcem sa (?:s|so) ${SK_NAME_S} (?:uz|znova|znovu) stretnut\b`, "g");
+const SK_NAMED_DECLINE_SEE = new RegExp(String.raw`\bnechcem (?:uz|znova|znovu) vidiet ${SK_NAME_ACC}\b`, "g");
+const SK_NAMED_DECLINE_SEE_FIRST = new RegExp(String.raw`\bnechcem ${SK_NAME_ACC} (?:uz|znova|znovu) vidiet\b`, "g");
+const SK_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "ešte raz ďakujem" reads as "thanks
+  // again", which the again reader already strips before a yes.
+  [/\b(?:este raz dakujem|dakujem este raz)\b/g, "thanks again"],
+  [/\b(?:velmi pekne |pekne )?dakujem\b/g, "thanks"],
+  // A hedge about repeating is not a yes, and consumes its repeat cue
+  // within its own clause.
+  [/\b(?:nie som si isty|nie som si ista|neviem),? ci [^.!?;]*?(?:znova|znovu|este raz|opakovat)\b/g, "not sure about meeting"],
+  [/\bmozno by som sa (?:znova|znovu|este raz) (?:stretol|stretla)\b|\bmozno sa (?:znova|znovu) stretneme\b/g, "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film or a venue
+  // with a feedback adjective is not counterpart sentiment.
+  [/\bjedlo bolo (?:velmi )?(?:vyborne|skvele|super|hrozne)\b|\bfilm bol (?:velmi )?(?:nudny|zaujimavy|super|hrozny|skvely)\b|\bvecera bola (?:velmi )?(?:super|skvela|prijemna|hrozna)\b|\bpocasie bolo (?:velmi )?(?:pekne|zle|hrozne|prijemne)\b|\bfotky boli (?:velmi )?(?:pekne|zaujimave)\b/g, "it was noted"],
+  [/\bstolicka bola neprijemna\b/g, "it was noted"],
+  [/\bcasnik bol (?:velmi )?(?:neslusny|mily)\b|\bcasnicka bola (?:velmi )?(?:neslusna|mila)\b/g, "it was noted"],
+  [/\b(?:rad by som|rada by som) si este raz (?:pozrel|pozrela) film\b|\bnechcem si este raz (?:pozriet|vidiet) film\b/g, "it was noted"],
+  // Liking the food, coffee or music is not praise of the
+  // counterpart, in either word order: the object guard runs before
+  // the generic "páčil sa mi" rewrite, for dislike as for praise.
+  [/\b(?:velmi )?sa mi (?:velmi )?(?:pacil|pacila|pacilo) (?:jedlo|film|vecera|kava|hudba|miesto|more|muzeum)\b|\b(?:pacil|pacila|pacilo) sa mi (?:jedlo|film|vecera|kava|hudba)\b|\b(?:jedlo|film|vecera|kava|hudba) sa mi (?:velmi )?(?:pacil|pacila|pacilo)\b/g, "it was noted"],
+  [/\b(?:velmi )?sa mi (?:velmi )?(?:nepacil|nepacila|nepacilo) (?:jedlo|film|vecera|kava|hudba)\b|\b(?:nepacil|nepacila|nepacilo) sa mi (?:jedlo|film|vecera|kava|hudba)\b|\b(?:jedlo|film|vecera|kava|hudba) sa mi (?:velmi )?(?:nepacil|nepacila|nepacilo)\b/g, "it was noted"],
+  // Negated negatives stay negated in the shape the negation reader reads.
+  [/\bnebolo to nudne\b|\b(?:rozhovor|stretnutie) nebol(?:o)? nudny\b|\bstretnutie nebolo nudne\b/g, "it was not boring"],
+  [/\bnebolo mi neprijemne\b|\bnebolo to neprijemne\b/g, "not uncomfortable"],
+  [/\bnebol(?:a)? (?:velmi )?(?:neslusny|neslusna|chladny|chladna)\b/g, "they were not rude"],
+  [/\bnie je (?:velmi )?(?:divny|divna)\b/g, "it was not weird"],
+  [/\bnebolo to hrozne\b/g, "it was not terrible"],
+  // Declining to meet again, named or not, before any repeat cue is
+  // read: a negated meet-again reads again=false, never again=true.
+  [SK_NAMED_DECLINE_S, "don't want to meet them again"],
+  [SK_NAMED_DECLINE_S_FIRST, "don't want to meet them again"],
+  [SK_NAMED_DECLINE_S_MID, "don't want to meet them again"],
+  [SK_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [SK_NAMED_DECLINE_SEE_FIRST, "don't want to meet them again"],
+  [/\b(?:nechcem|nechcel by som|nechcela by som) sa (?:uz|znova|znovu|este raz) stretnut\b|\bnechcem sa stretnut (?:znova|znovu)\b|\buz sa nechcem stretnut\b|\b(?:nerad by som|nerada by som) sa (?:znova|znovu) (?:stretol|stretla)\b/g, "don't want to meet them again"],
+  [/\bnechcem (?:ho|ju) (?:uz|znova|znovu) vidiet\b|\bnechcem (?:uz|znova|znovu) vidiet (?:ho|ju)\b/g, "don't want to meet them again"],
+  [/\bnechcem dalsie stretnutie\b/g, "don't want to meet them again"],
+  [/\bnema zmysel,? (?:aby sme sa (?:znova|znovu) stretli|sa (?:znova|znovu) stretnut)\b/g, "don't want to meet them again"],
+  [/\bnechcem to opakovat\b/g, "don't want to meet them again"],
+  [/\braz (?:to )?stacilo\b/g, "don't want to meet them again"],
+  // Negative: no chemistry, no click, nothing in common, not my type.
+  [/\bnebola (?:ziadna )?chemia\b|\bziadna chemia(?: nebola)?\b|\bchemia nebola\b|\bbez chemie\b/g, "no chemistry"],
+  [/\bnesadli sme si\b|\bnehodime sa k sebe\b/g, "didn't click"],
+  [/\bnemame nic spolocneho\b|\bnemame nic spolocne\b/g, "nothing in common"],
+  [/\bnemame vela spolocneho\b/g, "not much in common"],
+  [/\bnie je moj typ\b|\bnie je pre mna\b/g, "not my type"],
+  [/\b(?:velmi )?sa mi (?:velmi )?(?:nepacil|nepacila)\b|\b(?:nepacil|nepacila) sa mi\b|\bneuzil som si to\b|\bneuzila som si to\b/g, "didn't enjoy"],
+  [/\bislo to velmi zle\b|\bneprijemna skusenost\b|\bnebolo to (?:prijemne|super|skvele)\b/g, "was not great"],
+  [/\bnebolo to zabavne\b/g, "was not fun"],
+  // Negative: awkward, uncomfortable, rude, boring, weird, meh. Bare
+  // adjectives stay anchored to the meeting or the person, so a self
+  // state ("som unavený") or a chair never reads.
+  [/\bbolo mi neprijemne\b|\bbolo to neprijemne\b|\b(?:citil|citila) som sa neprijemne\b/g, "uncomfortable"],
+  [/\b(?:bol|bola) (?:velmi )?(?:neslusny|neslusna|chladny|chladna|odmerany|odmerana)\b|\bspraval(?:a)? sa neslusne\b/g, "rude"],
+  [/\bstretnutie bolo hrozne\b|\bbolo to hrozne\b|\brozhovor bol hrozny\b/g, "it was terrible"],
+  [/\bstretnutie bolo (?:velmi )?nudne\b|\brozhovor bol (?:velmi )?nudny\b|\bbolo to nudne\b|\b(?:bol|bola|je) (?:velmi )?(?:nudny|nudna)\b/g, "it was boring"],
+  [/\bdivna atmosfera\b/g, "weird vibes"],
+  [/\b(?:bol|bola|je) (?:velmi )?(?:divny|divna)\b/g, "creepy"],
+  [/\bnebolo to nic vynimocne\b|\bnic moc\b/g, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the person.
+  // Chemistry praise rewrites to "really enjoyed", never
+  // "we clicked", which the again reader reads as a repeat.
+  [/\bmedzi nami bola chemia\b|\bbola (?:tam )?chemia\b|\bchemia medzi nami fungovala|zabavn\b/g, "really enjoyed"],
+  [/\b(?:dobre|lahko) sa s (?:nim|nou) rozpravalo\b|\bs (?:nim|nou) sa (?:dobre|lahko) rozprava\b/g, "easy to talk"],
+  [/\bvela sme sa smiali\b/g, "had fun"],
+  [/\bdobre sme sa bavili\b|\bbolo nam (?:velmi )?dobre\b/g, "had a good time"],
+  [/\bmame vela spolocneho\b/g, "really enjoyed"],
+  [/\b(?:rad|rada) som ta (?:spoznal|spoznala)\b|\btesi ma,? ze sme sa spoznali\b|\bbolo mi potesenim ta spoznat\b/g, "really enjoyed"],
+  [/\b(?:velmi )?som si to (?:velmi )?(?:uzil|uzila)\b|\b(?:uzil|uzila) som si to\b/g, "really enjoyed"],
+  [/\b(?:velmi )?sa mi (?:velmi )?(?:pacil|pacila|pacilo)\b|\b(?:pacil|pacila) sa mi\b|\b(?:bol|bola) mi (?:velmi )?sympatick(?:y|a)\b/g, "really enjoyed"],
+  [/\bvsetko islo (?:velmi dobre|skvele|super)\b/g, "went well"],
+  [/\bstretnutie bolo (?:velmi )?(?:super|skvele|prijemne|zaujimave|pekne|uzasne|zabavne)\b|\brozhovor bol (?:velmi )?(?:zaujimavy|prijemny|super|skvely)\b|\bvecer bol (?:velmi )?(?:uzasny|prijemny|super|pekny)\b|\bstretnutia boli (?:velmi )?(?:super|prijemne|zaujimave)\b|\brozhovory boli (?:velmi )?zaujimave\b/g, "it was great"],
+  [/\bbolo to (?:velmi )?(?:super|pekne|prijemne|zabavne|skvele|uzasne)\b/g, "it was great"],
+  [/\b(?:bol|bola|je) (?:velmi )?(?:mily|mila|zaujimavy|zaujimava|sympaticky|sympaticka|vtipny|vtipna|prijemny|prijemna)\b|\bboli (?:velmi )?(?:mili|zaujimavi|sympaticki)\b/g, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it again.
+  [new RegExp(String.raw`\b(?:rad by som|rada by som) sa (?:znova|znovu|este raz) (?:stretol|stretla) (?:s|so) ${SK_NAME_S}\b`, "g"), "want to meet again"],
+  [new RegExp(String.raw`\b(?:rad by som|rada by som) (?:znova|znovu) (?:videl|videla) ${SK_NAME_ACC}\b`, "g"), "want to meet again"],
+  [/\b(?:rad by som|rada by som) sa (?:znova|znovu|este raz) (?:stretol|stretla)\b|\bchcem sa (?:znova|znovu) stretnut\b|\bzelam si,? aby sme sa (?:znova|znovu) stretli\b/g, "want to meet again"],
+  [/\b(?:rad by som|rada by som) (?:ho|ju) (?:znova|znovu) (?:videl|videla)\b/g, "want to meet again"],
+  [/\bdufam,? ze sa (?:znova|znovu) stretneme\b|\bdufam v dalsie stretnutie\b/g, "want to meet again"],
+  [/\bstretnime sa (?:znova|znovu)\b/g, "want to meet again"],
+  [/\b(?:rad by som|rada by som) to (?:zopakoval|zopakovala)\b|\bchcem to zopakovat\b|\bzopakujme si to\b/g, "want to meet again"],
+];
+function slovakNameVariants(name: string): string[] {
+  const variants = new Set([name]);
+  // Instrumental: Annou -> Anna, Máriou -> Mária, Evou -> Eva,
+  // Jánom -> Ján, Markom -> Marek, Petrom -> Peter. Accusative:
+  // Annu -> Anna, Máriu -> Mária, Evu -> Eva, Jána -> Ján,
+  // Marka -> Marek, Petra -> Peter. Every candidate is spelled
+  // out; only the one matching the counterpart on file can fire.
+  variants.add(name.replace(/ou$/, "a"));
+  variants.add(name.replace(/om$/, ""));
+  variants.add(name.replace(/om$/, "o"));
+  // Fleeting vowel: Markom -> Marek, Petrom -> Peter.
+  variants.add(name.replace(/([bcdfgklmnprstvz])om$/, "e$1"));
+  variants.add(name.replace(/em$/, ""));
+  variants.add(name.replace(/u$/, "a"));
+  variants.add(name.replace(/a$/, ""));
+  variants.add(name.replace(/a$/, "o"));
+  // Fleeting vowel: Marka -> Marek, Petra -> Peter.
+  variants.add(name.replace(/([bcdfgklmnprstvz])a$/, "e$1"));
+  return [...variants];
+}
+function slovakFeedbackText(t: string, keepNamedDecline = false): string {
+  const folded = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (!SK_FEEDBACK_MARKER.test(folded)) return t;
+  let out = folded.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      slovakNameVariants(name).map(v => `don't want to meet ${v} again`).join(" ");
+    out = out.replace(SK_NAMED_DECLINE_S, keep);
+    out = out.replace(SK_NAMED_DECLINE_S_FIRST, keep);
+    out = out.replace(SK_NAMED_DECLINE_S_MID, keep);
+    out = out.replace(SK_NAMED_DECLINE_SEE, keep);
+    out = out.replace(SK_NAMED_DECLINE_SEE_FIRST, keep);
+  }
+  for (const [rx, repl] of SK_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1712,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = slovakFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,16 +1765,23 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = slovakFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
-    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    t = t
-      .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
-      .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    // The Slovak table keeps a named decline in the shape the
+    // readers below read, so a name is matched folded too:
+    // "nechcem uz vidiet Mariu" still declines the
+    // counterpart on file under that name.
+    const folded = key.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    for (const variant of new Set([key, folded])) {
+      const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      t = t
+        .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
+        .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    }
   }
   return againDecline(t);
 }
