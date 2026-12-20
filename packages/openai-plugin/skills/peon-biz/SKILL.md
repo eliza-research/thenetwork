@@ -26,7 +26,7 @@ Never invent age, profile facts, consent, verification, saved data or introducti
 A draft is not saved until the site confirms it. A saved profile is not a match.
 
 peon.biz introduces people looking for work to teams that are hiring, by text message. It is
-open to join today. Introductions have not started yet. Software only suggests possible fits.
+open to join today. Software only suggests possible fits.
 Every introduction is checked automatically before anyone is contacted, and the team that hires makes every hiring decision. Candidates never pay a fee.
 An introduction happens only when both the candidate and the team say yes.
 

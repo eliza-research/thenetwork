@@ -28,8 +28,8 @@ slop.date is dating by text message, with no feed, swiping or profile browsing.
 Anyone 13 or older may join. slop.date doesn't match anyone under 18 for dates.
 Friendship introductions for people under 18 happen on friends.help and ntwrk.party.
 People aged 13–17 get their own help: answers, public events and plans for themselves.
-Introductions require both people to agree. Joining now saves a profile for later;
-it does not mean introductions have started.
+Introductions require both people to agree. A saved profile does not guarantee
+a match or an introduction.
 
 ## Join with your agent and browser
 
@@ -173,8 +173,9 @@ on {{TEXT_LINE}}; sending a text is the person's separate choice, never an autom
 fallback or an extra signup step.
 
 Dating preferences and orientation stay in this app. Never copy them to another
-app, look up another member, rate anyone, or promise a date. Introductions have
-not started yet; joining saves the profile for future introductions. For a person aged
-13–17, do not say that the profile is for future introductions.
+app, look up another member, rate anyone, or promise a date. Joining saves the
+profile for matching when an eligible adult match is found; never promise a match
+or an introduction. For a person aged 13–17, do not say that the profile is for
+dating introductions.
 
 Email: help@ntwrk.party
