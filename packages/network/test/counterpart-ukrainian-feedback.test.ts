@@ -66,6 +66,9 @@ describe("Ukrainian counterpart feedback", () => {
       "не хочу зустрічатися з нею ще раз", "одного разу достатньо",
       "не бачу сенсу зустрічатися ще раз",
       "більше не хочу зустрічатися з тобою",
+      "не хочу зустрітися ще раз", "не хочу побачитися ще раз",
+      "більше не хочу побачитися", "не хочу зустрітись ще раз",
+      "не хочу побачитись ще раз", "не хотіла б зустрітися ще раз",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -81,6 +84,10 @@ describe("Ukrainian counterpart feedback", () => {
     expect(againDeclineForCounterpart("не хочу зустрічатися з Marie ще раз", ["Marie"])).toBe(true);
     expect(againDeclineForCounterpart("не хочу більше зустрічатися з Оленою", ["Олена"])).toBe(true);
     expect(againDeclineForCounterpart("хочу зустрітися з Марією ще раз", ["Марія"])).toBe(false);
+    expect(againDeclineForCounterpart("не хочу зустрітися з Марією ще раз", ["Марія"])).toBe(true);
+    expect(againDeclineForCounterpart("не хочу зустрітися з Марією ще раз", ["Ян"])).toBe(false);
+    expect(feedbackOf("не хочу зустрітися ще раз").again).toBe(false);
+    expect(feedbackOf("хочу зустрітися ще раз").again).toBe(true);
   });
 
   test("negated fun is negative in Ukrainian as in English", () => {
