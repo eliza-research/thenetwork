@@ -53,6 +53,8 @@ describe("Greek counterpart feedback", () => {
       "ελπίζω να ξανασυναντηθούμε", "θα ξανασυναντηθούμε",
       "θέλω να την ξαναδώ", "θέλω να ξαναβρεθούμε",
       "ήταν υπέροχα, θέλω να ξανασυναντηθούμε", "θέλω να ξανασυναντήσω τη Μαρία", "θα ήθελα να ξαναδώ τον Γιώργο", "θέλω να συναντήσω τη Μαρία ξανά",
+      "θα ξαναβρεθούμε", "θα βρεθούμε ξανά", "θα βρεθούμε πάλι", "ας βρεθούμε ξανά",
+      "ελπίζω να ξαναβρεθούμε", "θέλω να ξανασυναντήσω τη Renée",
     ];
     for (const sample of again) {
       expect(feedbackOf(sample).again, sample).toBe(true);
@@ -66,6 +68,7 @@ describe("Greek counterpart feedback", () => {
       "δεν θέλω να τον δω ξανά", "μία φορά αρκεί",
       "δεν βλέπω τον λόγο να ξανασυναντηθούμε",
       "δεν θέλω να ξαναβρεθούμε", "δε θέλω να ξανασυναντηθούμε", "δεν  θέλω να ξανασυναντηθούμε", "δεν θα ξανασυναντηθούμε", "δε θα ξαναβρεθούμε",
+      "δεν θα ξαναβρεθούμε", "δεν θα βρεθούμε πάλι", "δεν βλέπω τον λόγο να ξαναβρεθούμε",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -83,6 +86,11 @@ describe("Greek counterpart feedback", () => {
     expect(againDeclineForCounterpart("θέλω να ξανασυναντήσω τη Μαρία", ["Μαρία"])).toBe(false);
     expect(againDeclineForCounterpart("δε θέλω να ξαναδώ τη Μαρία", ["Μαρία"])).toBe(true);
     expect(againDeclineForCounterpart("δε θέλω να ξαναδώ τη Μαρία", ["Γιώργος"])).toBe(false);
+    // A counterpart name stored decomposed (NFD) still matches, and
+    // other accented Latin names survive the Greek folding too.
+    expect(againDeclineForCounterpart("δεν θέλω να ξανασυναντήσω τη Renée", ["Renée".normalize("NFD")])).toBe(true);
+    expect(againDeclineForCounterpart("δεν θέλω να ξαναδώ τον François", ["François"])).toBe(true);
+    expect(againDeclineForCounterpart("δεν θέλω να ξανασυναντήσω τη Renée", ["Μαρία"])).toBe(false);
   });
 
   test("a Latin accent survives Greek tonos folding", () => {
@@ -100,6 +108,8 @@ describe("Greek counterpart feedback", () => {
       ["ξανά ευχαριστώ", "neutral", false],
       ["δεν είμαι σίγουρη ότι θέλω να ξανασυναντηθούμε", "neutral", false],
       ["δεν ξέρω αν θέλω να συναντηθούμε ξανά", "neutral", false],
+      ["δεν είμαι σίγουρη ότι θα ξαναβρεθούμε", "neutral", false],
+      ["δεν είμαι σίγουρη ότι θα βρεθούμε ξανά", "neutral", false],
       ["δεν ήταν βαρετά", "neutral", false],
       ["η συζήτηση δεν ήταν βαρετή", "neutral", false],
       ["αυτός δεν ήταν αγενής", "neutral", false],

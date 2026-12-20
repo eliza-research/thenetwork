@@ -1560,7 +1560,7 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // accusative after the article ("τη Μαρία", "τον Γιώργο"), so the
 // nominative form it can stand for is spelled out and only the one
 // matching the counterpart on file can fire.
-const EL_FEEDBACK_MARKER = /(?:συναντ|ξανα|ευχαριστω|χημεια|ταιρια|κοινα|βαρετ|αβολ|αμηχα|αγεν|υπεροχ|περασα|αρεσε|γελασαμε|γνωρισ|τυποσ μου|για μενα|περιεργ|φρικτ|διασκεδασ|συζητηση|βραδια|γλυκ|αστει|συμπαθητ|ενδιαφερ|φαγητο|ταινια|καιροσ|σερβιτοροσ|δειπνο|αρκει|λογο να|σιγουρ|ξερω αν|κουρασμεν|καφε|αυριο|ωραι|ευκολο|γνωριμ|πηγαν|κοινο|ψυχρ|ετσι κι|ιδιαιτερο|ασχημα|δυσαρεστ|τελεια|φανταστικ|συνεννο|απαισ|πηγε|καρεκλα|εστιατοριο|σερβιτορ|δασκαλ|οδηγο|δισταζ|συμπεριφερθ|χαρηκα|χαιρομαι|ελπιζ|μια φορα)/u;
+const EL_FEEDBACK_MARKER = /(?:συναντ|ξανα|ευχαριστω|χημεια|ταιρια|κοινα|βαρετ|αβολ|αμηχα|αγεν|υπεροχ|περασα|αρεσε|γελασαμε|γνωρισ|τυποσ μου|για μενα|περιεργ|φρικτ|διασκεδασ|συζητηση|βραδια|γλυκ|αστει|συμπαθητ|ενδιαφερ|φαγητο|ταινια|καιροσ|σερβιτοροσ|δειπνο|αρκει|λογο να|σιγουρ|ξερω αν|κουρασμεν|καφε|αυριο|ωραι|ευκολο|γνωριμ|πηγαν|κοινο|ψυχρ|ετσι κι|ιδιαιτερο|ασχημα|δυσαρεστ|τελεια|φανταστικ|συνεννο|απαισ|πηγε|βρεθ|καρεκλα|εστιατοριο|σερβιτορ|δασκαλ|οδηγο|δισταζ|συμπεριφερθ|χαρηκα|χαιρομαι|ελπιζ|μια φορα)/u;
 const EL_NAME = String.raw`(?<name>(?!(?:αυτη|αυτην|αυτον|αυτοσ|εσενα|εμενα|ξανα|παλι)(?!\p{L}))\p{L}[\p{L}'-]*\p{L})`;
 const EL_NAMED_DECLINE_BEFORE = new RegExp(String.raw`(?<!\p{L})δεν (?:θελω|θα ηθελα) να (?:ξανασυναντησω|ξαναδω|συναντησω ξανα|δω ξανα) (?:τη|την|τον|το) ${EL_NAME}(?: ξανα)?(?!\p{L})`, "gu");
 const EL_NAMED_DECLINE_AFTER = new RegExp(String.raw`(?<!\p{L})δεν (?:θελω|θα ηθελα) να (?:συναντησω|δω) (?:τη|την|τον|το) ${EL_NAME} ξανα(?!\p{L})`, "gu");
@@ -1570,7 +1570,7 @@ const EL_FEEDBACK_TABLE: [RegExp, string][] = [
   [/(?<!\p{L})(?:ευχαριστω ξανα|ξανα ευχαριστω)(?!\p{L})/gu, "thanks again"],
   [/(?<!\p{L})ευχαριστω(?: πολυ)?(?!\p{L})/gu, "thanks"],
   // A hedge about repeating is not a yes, and consumes its repeat cue.
-  [/(?<!\p{L})(?:δεν ειμαι σιγουρ(?:η|οσ)(?: οτι)?|δεν ξερω αν|δισταζω να)[^.!?]*?(?:ξανασυναντηθουμε|συναντηθουμε (?:ξανα|παλι)|ξαναβρεθουμε)(?!\p{L})/gu, "not sure about meeting"],
+  [/(?<!\p{L})(?:δεν ειμαι σιγουρ(?:η|οσ)(?: οτι)?|δεν ξερω αν|δισταζω να)[^.!?]*?(?:ξανασυναντηθουμε|συναντηθουμε (?:ξανα|παλι)|ξαναβρεθουμε|βρεθουμε (?:ξανα|παλι))(?!\p{L})/gu, "not sure about meeting"],
   // Unrelated subjects stay unread: food, weather, a film or a venue
   // with a feedback adjective is not counterpart sentiment.
   [/(?<!\p{L})(?:το φαγητο|η ταινια|ο καιροσ|το δειπνο|η καρεκλα|το εστιατοριο) ηταν (?:πολυ )?(?:υπεροχ(?:ο|η|οσ)|βαρετ(?:η|ο)|ενδιαφερουσα|ωραι(?:α|ο)|αβολη|δυσαρεστο)(?!\p{L})/gu, "it was noted"],
@@ -1587,10 +1587,10 @@ const EL_FEEDBACK_TABLE: [RegExp, string][] = [
   // read: a negated meet-again reads again=false, never again=true.
   [EL_NAMED_DECLINE_BEFORE, "don't want to meet them again"],
   [EL_NAMED_DECLINE_AFTER, "don't want to meet them again"],
-  [/(?<!\p{L})δεν (?:θελω|θα ηθελα) να (?:ξανασυναντηθουμε|συναντηθουμε (?:ξανα|παλι)|ξαναβρεθουμε|βρεθουμε ξανα)(?!\p{L})/gu, "don't want to meet them again"],
+  [/(?<!\p{L})δεν (?:θελω|θα ηθελα) να (?:ξανασυναντηθουμε|συναντηθουμε (?:ξανα|παλι)|ξαναβρεθουμε|βρεθουμε (?:ξανα|παλι))(?!\p{L})/gu, "don't want to meet them again"],
   [/(?<!\p{L})δεν θελω να (?:την|τον) (?:ξαναδω|δω ξανα)(?!\p{L})/gu, "don't want to meet them again"],
-  [/(?<!\p{L})δεν θα (?:ξανασυναντηθουμε|συναντηθουμε (?:ξανα|παλι)|ξαναβρεθουμε|βρεθουμε ξανα)(?!\p{L})/gu, "don't want to meet them again"],
-  [/(?<!\p{L})δεν βλεπω τον λογο να (?:ξανασυναντηθουμε|συναντηθουμε ξανα)(?!\p{L})/gu, "don't want to meet them again"],
+  [/(?<!\p{L})δεν θα (?:ξανασυναντηθουμε|συναντηθουμε (?:ξανα|παλι)|ξαναβρεθουμε|βρεθουμε (?:ξανα|παλι))(?!\p{L})/gu, "don't want to meet them again"],
+  [/(?<!\p{L})δεν βλεπω τον λογο να (?:ξανασυναντηθουμε|συναντηθουμε (?:ξανα|παλι)|ξαναβρεθουμε|βρεθουμε (?:ξανα|παλι))(?!\p{L})/gu, "don't want to meet them again"],
   [/(?<!\p{L})μια φορα (?:αρκει|ειναι αρκετη)(?!\p{L})/gu, "don't want to meet them again"],
   // Negative: no chemistry, no click, nothing in common, not my type.
   [/(?<!\p{L})(?:δεν υπηρχε χημεια|δεν ειχαμε χημεια|καμια χημεια)(?: μεταξυ μασ)?(?!\p{L})/gu, "no chemistry"],
@@ -1629,10 +1629,10 @@ const EL_FEEDBACK_TABLE: [RegExp, string][] = [
   // Meeting again: a repeat, another meeting, or doing it again.
   [new RegExp(String.raw`(?<!\p{L})(?:θελω|θα ηθελα) να (?:ξανασυναντησω|ξαναδω|συναντησω ξανα|δω ξανα) (?:τη|την|τον|το) (?!ταινια(?!\p{L}))\p{L}[\p{L}'-]*\p{L}(?: ξανα)?(?!\p{L})`, "gu"), "want to meet again"],
   [new RegExp(String.raw`(?<!\p{L})(?:θελω|θα ηθελα) να (?:συναντησω|δω) (?:τη|την|τον|το) (?!ταινια(?!\p{L}))\p{L}[\p{L}'-]*\p{L} ξανα(?!\p{L})`, "gu"), "want to meet again"],
-  [/(?<!\p{L})(?:θελω|θα ηθελα) να (?:ξανασυναντηθουμε|συναντηθουμε (?:ξανα|παλι)|ξαναβρεθουμε|βρεθουμε ξανα)(?!\p{L})/gu, "want to meet again"],
-  [/(?<!\p{L})ασ (?:ξανασυναντηθουμε|συναντηθουμε ξανα|ξαναβρεθουμε)(?!\p{L})/gu, "want to meet again"],
-  [/(?<!\p{L})ελπιζω να (?:ξανασυναντηθουμε|συναντηθουμε ξανα)(?!\p{L})/gu, "want to meet again"],
-  [/(?<!\p{L})θα (?:ξανασυναντηθουμε|συναντηθουμε ξανα)(?!\p{L})/gu, "want to meet again"],
+  [/(?<!\p{L})(?:θελω|θα ηθελα) να (?:ξανασυναντηθουμε|συναντηθουμε (?:ξανα|παλι)|ξαναβρεθουμε|βρεθουμε (?:ξανα|παλι))(?!\p{L})/gu, "want to meet again"],
+  [/(?<!\p{L})ασ (?:ξανασυναντηθουμε|συναντηθουμε (?:ξανα|παλι)|ξαναβρεθουμε|βρεθουμε (?:ξανα|παλι))(?!\p{L})/gu, "want to meet again"],
+  [/(?<!\p{L})ελπιζω να (?:ξανασυναντηθουμε|συναντηθουμε (?:ξανα|παλι)|ξαναβρεθουμε|βρεθουμε (?:ξανα|παλι))(?!\p{L})/gu, "want to meet again"],
+  [/(?<!\p{L})θα (?:ξανασυναντηθουμε|συναντηθουμε (?:ξανα|παλι)|ξαναβρεθουμε|βρεθουμε (?:ξανα|παλι))(?!\p{L})/gu, "want to meet again"],
   [/(?<!\p{L})θελω να (?:την|τον) (?:ξαναδω|δω ξανα)(?!\p{L})/gu, "want to meet again"],
 ];
 function greekNameVariants(name: string): string[] {
@@ -1644,15 +1644,18 @@ function greekNameVariants(name: string): string[] {
   return [...variants];
 }
 function greekFeedbackText(t: string, keepNamedDecline = false): string {
-  // Fold tonos on Greek letters only: a Latin name in a mixed reply
-  // ("Renée ήταν υπέροχη") keeps its accent for the name readers.
+  // Fold tonos on Greek letters only, then recompose: a Latin name
+  // in a mixed reply ("Renée ήταν υπέροχη") keeps its accent for
+  // the name readers, and no combining mark is left to interrupt
+  // the named-decline / named-again name match. Greek tonos marks
+  // are already stripped above, so NFC only recomposes the rest.
   // Whitespace collapses and the short negator "δε" before a verb
   // ("δε θέλω…") reads as "δεν", so a refusal never leaks its
   // affirmative tail ("θέλω να ξανασυναντηθούμε") as a repeat.
   const folded = t.normalize("NFD").replace(/([\u0370-\u03ff\u1f00-\u1fff])[\u0300-\u036f]+/g, "$1").replace(/ς/g, "σ")
     .replace(/\s+/g, " ").replace(/(?<!\p{L})δε (?=\p{L})/gu, "δεν ");
   if (!EL_FEEDBACK_MARKER.test(folded)) return t;
-  let out = folded;
+  let out = folded.normalize("NFC");
   if (keepNamedDecline) {
     const keep = (_m: string, name: string) =>
       greekNameVariants(name).map(v => `don't want to meet ${v} again`).join(" ");
@@ -1733,7 +1736,7 @@ function againDecline(t: string): boolean {
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
   let t = greekFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
-    const key = name.trim().toLowerCase();
+    const key = name.trim().toLowerCase().normalize("NFC");
     if (key.length < 2) continue;
     // The Greek table keeps a named decline in the shape the
     // readers below read, so a name is matched folded too:
