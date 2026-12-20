@@ -57,6 +57,27 @@ test("an anchored pair also counts the partner intent it covers as matched", () 
   expect(unmatchedIntents).toEqual(new Set());
 });
 
+test.each(["a", "z"])("the best anchored pair wins the seeker's only slot, whatever the weaker mentor is called (%s)", weak => {
+  const input = emptyInput();
+  const skills = ["fundraising", "design", "software"];
+  for (const [id, objective, offers] of [
+    [weak, "Mentor someone earlier in their career", ["design"]],
+    ["b", "Mentor someone earlier in their career", skills],
+    ["c", "Find a mentor", skills],
+  ] as const) {
+    input.members.push(baseMember(id));
+    input.intents.push({ id: `intent-${id}`, memberId: id, objective, category: "professional", horizonDays: 14, status: "active", createdAt: input.now - DAY });
+    input.facets.push(
+      facet(id, 0, "offer", "Work experience I can share", [...offers]),
+      facet(id, 1, "desire", "Work experience I seek", skills, "matchable"),
+      facet(id, 2, "interest", "Software and startups", ["software", "startups"]),
+    );
+  }
+  const { proposals } = match(input);
+  expect(proposals).toHaveLength(1);
+  expect(proposals[0]?.participants.toSorted()).toEqual(["b", "c"]);
+});
+
 test("structured partner skills preserve the member's stated lane", () => {
   const { w, proposals } = match(workPair("Get feedback on a pitch deck", "Meet people doing similar work",
     { details: "format: one_to_one; tags: startups,pitch_feedback,fundraising" }));

@@ -91,6 +91,7 @@ function anchoredPairs(ctx: GenCtx): AnchoredRun {
   const pairs: AnchoredPair[] = [];
   const paired = new Set<string>();
   const perIntent = new Map<string, number>();
+  const edges: { pair: AnchoredPair; counts: readonly string[] }[] = [];
   const requestedIntents = w.input.standingIntentSearch && new Set(w.input.standingIntentSearch);
   for (const profile of w.match.profiles) {
     const cofounder = profile.lane === "Cofounder";
@@ -100,19 +101,14 @@ function anchoredPairs(ctx: GenCtx): AnchoredRun {
     if (cofounder && (!signed || (requestedIntents && !requestedIntents.has(signed.id)))) continue;
     if (!intents.length) continue;
     for (const { profile: partner, value } of searchFor(ctx, profile).kept) {
-      const key = pairKey(profile.memberId, partner.memberId);
-      if (paired.has(key)) continue;
       if (signed) {
         const peer = networkCofounderIntentOf(w, partner.memberId);
         if (!peer) continue;
         if (!pairPassesVectorGuard(w, profile.memberId, partner.memberId, signed)) continue;
-        const used = perIntent.get(signed.id) ?? 0;
-        const peerUsed = perIntent.get(peer.id) ?? 0;
-        if (used >= w.cfg.maxPerIntent || peerUsed >= w.cfg.maxPerIntent) continue;
-        perIntent.set(signed.id, used + 1);
-        perIntent.set(peer.id, peerUsed + 1);
-        paired.add(key);
-        pairs.push({ profile, partner, value, intent: signed, cofounderIntents: { [profile.memberId]: signed.id, [partner.memberId]: peer.id } });
+        edges.push({
+          pair: { profile, partner, value, intent: signed, cofounderIntents: { [profile.memberId]: signed.id, [partner.memberId]: peer.id } },
+          counts: [signed.id, peer.id],
+        });
         continue;
       }
       const offers = memberTags(w, partner.memberId).offers;
@@ -124,14 +120,21 @@ function anchoredPairs(ctx: GenCtx): AnchoredRun {
       const partnerIntent = (w.get(partner.memberId)?.intents ?? [])
         .filter(i => i.category !== "help" && wantHas(intentWant(w, i), partner) && partnerCovered(i) > 0)
         .reduce<Intent | undefined>((best, i) => (!best || partnerCovered(i) > partnerCovered(best) ? i : best), undefined);
-      const used = perIntent.get(intent.id) ?? 0;
-      const partnerUsed = partnerIntent ? perIntent.get(partnerIntent.id) ?? 0 : 0;
-      if (used >= w.cfg.maxPerIntent || partnerUsed >= w.cfg.maxPerIntent) continue;
-      perIntent.set(intent.id, used + 1);
-      if (partnerIntent) perIntent.set(partnerIntent.id, partnerUsed + 1);
-      paired.add(key);
-      pairs.push({ profile, partner, value, intent, offer: coveringOffer(w, partner.memberId, intentWant(w, intent).seeks) });
+      edges.push({
+        pair: { profile, partner, value, intent, offer: coveringOffer(w, partner.memberId, intentWant(w, intent).seeks) },
+        counts: partnerIntent ? [intent.id, partnerIntent.id] : [intent.id],
+      });
     }
+  }
+  edges.sort((x, y) => y.pair.value - x.pair.value
+    || compareText(x.pair.profile.id, y.pair.profile.id) || compareText(x.pair.partner.id, y.pair.partner.id));
+  for (const { pair, counts } of edges) {
+    const key = pairKey(pair.profile.memberId, pair.partner.memberId);
+    if (paired.has(key)) continue;
+    if (counts.some(id => (perIntent.get(id) ?? 0) >= w.cfg.maxPerIntent)) continue;
+    for (const id of new Set(counts)) perIntent.set(id, (perIntent.get(id) ?? 0) + 1);
+    paired.add(key);
+    pairs.push(pair);
   }
   const unmatched = w.ids.flatMap(id => (w.get(id)?.intents ?? [])
     .filter(i => i.category !== "help" && intentWant(w, i).roles.some(role => role.lane !== "Cofounder") && !perIntent.has(i.id)).map(i => i.id));
