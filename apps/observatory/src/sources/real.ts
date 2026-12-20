@@ -657,7 +657,7 @@ export class RealSource implements DataSource {
         id: String(v.id), name: String(v.name), lat: Number(v.lat), lng: Number(v.lon),
         neighborhood: v.neighborhood ? String(v.neighborhood) : undefined,
         ...(v.arrival_landmark ? { arrivalLandmark: String(v.arrival_landmark) } : {}),
-        status: toCoreVenueStatus(v.status), category: String(v.category), priceTier: Number(v.price_tier) as VenuePriceTier,
+        status: toCoreVenueStatus(v.status), category: String(v.category), priceTier: venuePriceTier(v.price_tier),
       });
     }
     const venueEvByOpp = new Map<string, NonNullable<ObsOpportunity["venue"]>>();
@@ -1774,6 +1774,11 @@ function parsePersonaStats(raw: unknown, fallback?: unknown): Record<string, { a
   return out;
 }
 
+function venuePriceTier(raw: unknown): VenuePriceTier {
+  const n = typeof raw === "number" || (typeof raw === "string" && raw.trim() !== "") ? Number(raw) : Number.NaN;
+  return Number.isInteger(n) && n >= 0 && n <= 4 ? (n as VenuePriceTier) : 2;
+}
+
 export function obsVenueFromRow(r: any): ObsVenue {
   return {
     id: String(r.id),
@@ -1784,7 +1789,7 @@ export function obsVenueFromRow(r: any): ObsVenue {
     lat: Number(r.lat),
     lng: Number(r.lon),
     category: String(r.category),
-    priceTier: Number(r.price_tier ?? 2) as VenuePriceTier,
+    priceTier: venuePriceTier(r.price_tier),
     status: toCoreVenueStatus(r.status),
     ...(r.yelp_rating != null ? { yelpRating: Number(r.yelp_rating) } : {}),
     ...(r.yelp_review_count != null ? { yelpReviewCount: Number(r.yelp_review_count) } : {}),
