@@ -123,7 +123,7 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
       text = p.expired ? `${name(p.memberId)}: probe expired unanswered` : `${name(p.memberId)}: ${p.yes ? "available" : "not available"}${p.yes && pk ? ` · picked ${pk}` : ""}`;
       severity = p.yes ? "good" : undefined; keep("yes", "expired"); if (pk) detail.picked = pk; break;
     }
-    case "probe_unclear": text = `${name(p.memberId)}: probe answer unclear; asked again, nothing booked`; break;
+    case "probe_unclear": text = `${typeof p.memberId === "string" && p.memberId.trim() ? name(p.memberId) : "A member"}: probe answer unclear; asked again, nothing booked`; break;
     case "time_answer": { const pk = picks(p.picked); text = `${name(p.memberId)}: other times offered · picked ${pk ?? "none"}`; if (pk) detail.picked = pk; break; }
     case "send_deferred":
       // Interruptions (probes, asks, the weekly check-in) wait for the member's send window; logistics only for quiet hours (network.md 6.4).
