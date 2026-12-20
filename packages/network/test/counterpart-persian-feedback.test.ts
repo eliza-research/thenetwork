@@ -56,6 +56,9 @@ describe("Persian counterpart feedback", () => {
       "ملاقات خیلی خوب بود، می‌خواهم دوباره او را ببینم",
       "می‌خواهم دوباره Marko را ببینم", "می‌خواهم دوباره Ana Maria را ببینم",
       "می‌خواهم او را ببینم", "می‌خواهم دوباره با او ملاقات کنم",
+      "می‌خواهم با Ana ملاقات کنم", "دوست دارم با Ana ملاقات کنم",
+      "می‌خواهم با Ana Maria ملاقات کنم", "می‌خواهم با او ملاقات کنم",
+      "می‌خواهم دوباره با Ana ملاقات کنم",
     ];
     for (const sample of again) {
       expect(feedbackOf(sample).again, sample).toBe(true);
@@ -72,6 +75,7 @@ describe("Persian counterpart feedback", () => {
       "نمی‌خواهم دوباره ملاقات کنیم", "یک بار کافی است.",
       "نمی‌خواهم او را ببینم", "نمی‌خواهم دوباره او را ببینم.",
       "نمی‌خواهم دوباره با او ملاقات کنم", "دیگر نمی‌خواهم او را دوباره ببینم",
+      "نمی‌خواهم با او ملاقات کنم",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -104,6 +108,15 @@ describe("Persian counterpart feedback", () => {
     expect(againDeclineForCounterpart("شاید می‌خواهم دوباره Ana را ببینم", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("نمی‌خواهم دوباره خواهرم را ببینم", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("نمی‌خواهم دوباره با Ana ملاقات کنم", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("نمی‌خواهم با Ana ملاقات کنم", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("نمی‌خواهم با Ana ملاقات کنم", ["Marko"])).toBe(false);
+    expect(feedbackOf("نمی‌خواهم با Ana ملاقات کنم").again).toBe(false);
+    expect(againDeclineForCounterpart("نمی‌خواهم با Ana Maria ملاقات کنم", ["Ana Maria"])).toBe(true);
+    expect(againDeclineForCounterpart("نمی‌خواهم با Ana Maria ملاقات کنم", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("دوست ندارم با Ana ملاقات کنم", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("دیگر نمی‌خواهم با Ana ملاقات کنم", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("می‌خواهم با Ana ملاقات کنم", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("نمی‌خواهم با برادرم ملاقات کنم", ["Ana"])).toBe(false);
   });
 
   test("benign controls stay unread", () => {
@@ -156,6 +169,10 @@ describe("Persian counterpart feedback", () => {
       ["رستوران خیلی خوب بود", "neutral", false],
       ["فیلم عجیب بود", "neutral", false],
       ["آهنگ خسته‌کننده بود", "neutral", false],
+      ["شاید می‌خواهم با Ana ملاقات کنم", "neutral", false],
+      ["مطمئن نیستم که می‌خواهم با Ana ملاقات کنم", "neutral", false],
+      ["می‌خواهم با برادرم ملاقات کنم", "neutral", false],
+      ["نمی‌خواهم با خواهرم ملاقات کنم", "neutral", false],
     ];
     for (const [sample, sentiment, again] of benign) {
       expect(feedbackOf(sample).sentiment, sample).toBe(sentiment);

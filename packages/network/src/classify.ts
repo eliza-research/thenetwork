@@ -1565,10 +1565,12 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // swallows a negated decline, and stops at a
 // contrast-clause boundary, so "مطمئن نیستم، اما می‌خواهم
 // دوباره او را ببینم" still reads as a yes. A negated
-// meet-again, with or without the again-adverb
+// meet-again, with or without the again-adverb, in both
+// the "را" and the "با … ملاقات کنم" shapes
 // ("نمی‌خواهم دوباره Ana را ببینم", "نمی‌خواهم Ana را
-// دوباره ببینم", "نمی‌خواهم Ana را ببینم", "دیگر
-// نمی‌خواهم او را ببینم"), is a decline, never an again,
+// دوباره ببینم", "نمی‌خواهم Ana را ببینم",
+// "نمی‌خواهم با Ana ملاقات کنم", "دیگر نمی‌خواهم او را
+// ببینم"), is a decline, never an again,
 // and is matched before the generic fallback, so praise
 // plus refusal ("او خیلی مهربان است، اما نمی‌خواهم دوباره
 // او را ببینم") still declines and declining Ana never
@@ -1588,7 +1590,7 @@ const FA_NAME = String.raw`(?<name>(?!${FA_STOP}(?![\p{L}\p{M}]))${FA_TOKEN}(?: 
 const FA_WANT = String.raw`(?:میخواهم|دوست دارم)`;
 const FA_NEGWANT = String.raw`(?:نمیخواهم|دوست ندارم)`;
 const FA_NAMED_DECLINE = new RegExp(String.raw`(?<![\p{L}\p{M}])(?:دیگر )?${FA_NEGWANT} (?:دوباره )?${FA_NAME} را (?:دوباره )?ببینم(?![\p{L}\p{M}])`, "gu");
-const FA_NAMED_DECLINE_ALT = new RegExp(String.raw`(?<![\p{L}\p{M}])(?:دیگر )?${FA_NEGWANT} دوباره با ${FA_NAME} ملاقات کنم(?![\p{L}\p{M}])`, "gu");
+const FA_NAMED_DECLINE_ALT = new RegExp(String.raw`(?<![\p{L}\p{M}])(?:دیگر )?${FA_NEGWANT} (?:دوباره )?با ${FA_NAME} ملاقات کنم(?![\p{L}\p{M}])`, "gu");
 const FA_OBJECT = String.raw`(?:غذا|قهوه|آهنگ|موسیقی|فیلم)`;
 const FA_HEDGE_GAP = String.raw`(?:(?!(?:اما|ولی|نمیخواهم)(?![\p{L}\p{M}]))[^.!?;])*?`;
 const FA_FEEDBACK_TABLE: [RegExp, string][] = [
@@ -1610,7 +1612,7 @@ const FA_FEEDBACK_TABLE: [RegExp, string][] = [
   [/(?<![\p{L}\p{M}])(?:کارکنان|پرسنل) (?:خیلی )?(?:مهربان|بیادب|دوستانه) (?:بودند|بود)(?![\p{L}\p{M}])/gu, "it was noted"],
   [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:${FA_WANT}|${FA_NEGWANT}) (?:دوباره )?(?:این )?فیلم را (?:دوباره )?ببینم(?![\p{L}\p{M}])`, "gu"), "it was noted"],
   [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:${FA_WANT}|${FA_NEGWANT}) (?:دوباره )?(?:برادرم|خواهرم|دوستم|مادرم|پدرم) را (?:دوباره )?ببینم(?![\p{L}\p{M}])`, "gu"), "it was noted"],
-  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:${FA_WANT}|${FA_NEGWANT}) دوباره با (?:برادرم|خواهرم|دوستم) ملاقات کنم(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:${FA_WANT}|${FA_NEGWANT}) (?:دوباره )?با (?:برادرم|خواهرم|دوستم) ملاقات کنم(?![\p{L}\p{M}])`, "gu"), "it was noted"],
   // Liking the food, coffee, music or film is not praise of
   // the counterpart: the object guard runs before the generic
   // "از او خوشم آمد" rewrite, for dislike as for praise, in
@@ -1670,7 +1672,7 @@ const FA_FEEDBACK_TABLE: [RegExp, string][] = [
   // again, with or without the again-adverb. Named forms
   // first, then the generic fallback.
   [new RegExp(String.raw`(?<![\p{L}\p{M}])${FA_WANT} (?:دوباره )?${FA_NAME} را (?:دوباره )?ببینم(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
-  [new RegExp(String.raw`(?<![\p{L}\p{M}])${FA_WANT} دوباره با ${FA_NAME} ملاقات کنم(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${FA_WANT} (?:دوباره )?با ${FA_NAME} ملاقات کنم(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
   [new RegExp(String.raw`(?<![\p{L}\p{M}])${FA_WANT} (?:دوباره |باز هم )?او را (?:دوباره |باز هم )?ببینم(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
   [new RegExp(String.raw`(?<![\p{L}\p{M}])${FA_WANT} (?:دوباره )?با او ملاقات کنم(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
   [new RegExp(String.raw`(?<![\p{L}\p{M}])${FA_WANT} دوباره (?:ببینمش|ملاقات کنیم)(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
