@@ -1,0 +1,137 @@
+import { describe, expect, test } from "vitest";
+import { againDeclineForCounterpart, feedbackOf } from "../src/classify.ts";
+
+describe("Bulgarian counterpart feedback", () => {
+  test("positive cues read as positive", () => {
+    const positive = [
+      "тя много ми хареса", "срещата беше страхотна",
+      "срещата беше много приятна", "разговорът беше интересен",
+      "беше много приятно", "той е много мил",
+      "между нас имаше химия", "паснахме си",
+      "лесно се говори с нея", "много се смяхме",
+      "прекарахме чудесно", "имаме много общо",
+      "тя е мила", "тя е много забавна",
+      "той е интересен", "хареса ми да се запознаем",
+      "мина много добре", "прекарахме страхотно",
+      "беше забавно", "вечерта беше чудесна",
+      "тя е симпатична", "те са мили",
+      "срещите бяха страхотни", "разговорите бяха интересни",
+      "радвам се, че се запознахме",
+    ];
+    for (const sample of positive) {
+      expect(feedbackOf(sample).sentiment, sample).toBe("positive");
+    }
+  });
+
+  test("negative cues read as negative", () => {
+    const negative = [
+      "нямаше химия", "никаква химия",
+      "не си паснахме", "нямаме нищо общо",
+      "нямаме много общо", "не е моят тип",
+      "не е за мен", "тя не ми хареса",
+      "не се забавлявах", "срещата беше скучна",
+      "разговорът беше скучен", "той беше много скучен",
+      "чувствах се неудобно", "беше неловко",
+      "той беше груб", "държа се грубо",
+      "тя беше студена", "срещата беше ужасна",
+      "беше ужасно", "тя е странна",
+      "странна атмосфера", "нищо особено",
+      "мина много зле", "не беше забавно",
+      "неприятно изживяване", "скучаех",
+      "не ми хареса", "той е странен",
+      "беше скучно", "беше неприятно",
+    ];
+    for (const sample of negative) {
+      expect(feedbackOf(sample).sentiment, sample).toBe("negative");
+    }
+  });
+
+  test("meet-again cues read as again", () => {
+    const again = [
+      "бих искала да се срещнем отново", "искам да я видя отново",
+      "искам да го видя отново", "нека се срещнем отново",
+      "надявам се да се срещнем отново",
+      "надявам се, че ще се срещнем отново",
+      "искам да видя Мария отново",
+      "искам да се срещна с Мария отново",
+      "искам да се срещнем пак",
+      "искам да го направим отново",
+      "срещата беше страхотна, искам да се срещнем отново",
+      "бих искал да се срещнем отново",
+    ];
+    for (const sample of again) {
+      expect(feedbackOf(sample).again, sample).toBe(true);
+    }
+  });
+
+  test("negated meet-again declines read as no again", () => {
+    const decline = [
+      "не искам да се срещнем отново", "не искам да я виждам повече",
+      "не искам да го виждам повече",
+      "нямам желание да се срещнем отново",
+      "един път е достатъчно", "няма смисъл да се срещнем отново",
+      "не искам да ги виждам повече",
+      "не  искам  да  се  срещнем  отново",
+      "повече не искам да се срещам",
+      "не бих искала да се срещнем отново",
+      "не искам да го правим отново",
+    ];
+    for (const sample of decline) {
+      expect(feedbackOf(sample).again, sample).toBe(false);
+      expect(againDeclineForCounterpart(sample, []), sample).toBe(true);
+    }
+  });
+
+  test("a named decline declines only that counterpart", () => {
+    expect(againDeclineForCounterpart("не искам да видя Мария отново", ["Мария"])).toBe(true);
+    expect(againDeclineForCounterpart("не искам да видя Мария отново", ["Иван"])).toBe(false);
+    expect(againDeclineForCounterpart("не искам да видя Иван отново", ["Иван"])).toBe(true);
+    expect(againDeclineForCounterpart("не искам да се срещам с Мария повече", ["Мария"])).toBe(true);
+    expect(againDeclineForCounterpart("не искам да се срещна с Анна-Мария отново", ["Анна-Мария"])).toBe(true);
+    expect(againDeclineForCounterpart("не искам да видя Renée отново", ["Renée"])).toBe(true);
+    expect(againDeclineForCounterpart("искам да видя Мария отново", ["Мария"])).toBe(false);
+    expect(againDeclineForCounterpart("не искам да видя филма отново", ["Мария"])).toBe(false);
+  });
+
+  test("benign controls stay unread", () => {
+    const benign: [string, "positive" | "neutral" | "negative", boolean][] = [
+      ["благодаря отново", "neutral", false],
+      ["отново благодаря", "neutral", false],
+      ["много благодаря", "neutral", false],
+      ["благодаря", "neutral", false],
+      ["не съм сигурна дали искам да се срещнем отново", "neutral", false],
+      ["не знам дали искам да я видя отново", "neutral", false],
+      ["не беше скучно", "neutral", false],
+      ["разговорът не беше скучен", "neutral", false],
+      ["той не беше груб", "neutral", false],
+      ["не се чувствах неудобно", "neutral", false],
+      ["не беше неудобно", "neutral", false],
+      ["филмът беше скучен", "neutral", false],
+      ["храната беше страхотна", "neutral", false],
+      ["времето беше хубаво", "neutral", false],
+      ["сервитьорът беше груб", "neutral", false],
+      ["искам да гледам филма отново", "neutral", false],
+      ["не искам да гледам филма отново", "neutral", false],
+      ["уморена съм", "neutral", false],
+      ["още едно кафе, моля", "neutral", false],
+      ["той пристига утре", "neutral", false],
+      ["не знам", "neutral", false],
+      ["it was great", "positive", false],
+      ["nothing in common", "negative", false],
+      ["thanks again", "neutral", false],
+      ["вечерята беше чудесна", "neutral", false],
+      ["срещата е утре в седем", "neutral", false],
+      ["филмът беше интересен", "neutral", false],
+      ["столът беше неудобен", "neutral", false],
+      ["it was great, благодаря", "positive", false],
+      ["не ми хареса храната", "neutral", false],
+      ["тя не е странна", "neutral", false],
+      ["искам да видя филма отново", "neutral", false],
+      ["не искам да видя филма отново", "neutral", false],
+    ];
+    for (const [sample, sentiment, again] of benign) {
+      expect(feedbackOf(sample).sentiment, sample).toBe(sentiment);
+      expect(feedbackOf(sample).again, sample).toBe(again);
+    }
+  });
+});
