@@ -37,7 +37,7 @@ const SLOT_PARTS: Readonly<Record<string, readonly number[]>> = {
   any: [0, 1, 2], all: [0, 1, 2],
 };
 
-const SLOT_LEADING_PARTS = new Set(["am", "morning", "mornings", "pm", "afternoon", "afternoons", "eve", "evening", "evenings", "night", "nights"]);
+const SLOT_LEADING_PARTS = new Set(["am", "morning", "mornings", "pm", "afternoon", "afternoons", "day", "daytime", "eve", "evening", "evenings", "night", "nights"]);
 
 function parseSlotTokenMask(raw: string): number {
   let token = raw.trim().toLowerCase();
