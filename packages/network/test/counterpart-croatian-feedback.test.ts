@@ -59,6 +59,7 @@ describe("Croatian counterpart feedback", () => {
       "nadam se da ćemo se opet naći",
       "nadam se da ćemo se ponovno vidjeti",
       "želim opet vidjeti Anu",
+      "želim opet vidjeti Morenu",
       "želim se opet naći s Anom",
       "želim se opet naći",
       "želim to ponoviti",
@@ -106,6 +107,10 @@ describe("Croatian counterpart feedback", () => {
     expect(againDeclineForCounterpart("ne želim opet vidjeti Anđelu", ["Irena"])).toBe(false);
     expect(againDeclineForCounterpart("ne želim opet vidjeti more", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("ne želim opet vidjeti fotografije", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("ne želim opet vidjeti muzej", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("ne želim opet vidjeti hotel", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("ne želim se opet naći s muzejom", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("ne želim opet vidjeti Morenu", ["Morena"])).toBe(true);
   });
 
   test("a hedge about repeating is neither a yes nor a decline", () => {
@@ -113,6 +118,14 @@ describe("Croatian counterpart feedback", () => {
       "nisam sigurna da želim to ponoviti",
       "nisam siguran da želim to ponoviti",
       "ne znam želim li to ponoviti",
+      "nisam baš sigurna da želim to ponoviti",
+      "nisam više sigurna da želim to ponoviti",
+      "nisam baš siguran da želim to ponoviti",
+      "nisam više siguran želim li se opet naći",
+      "nisam baš sigurna želim li se opet naći",
+      "nisam sasvim sigurna da želim je opet vidjeti",
+      "nisam potpuno siguran da želim to ponoviti",
+      "ne znam baš želim li to ponoviti",
     ]) {
       expect(feedbackOf(sample).sentiment, sample).toBe("neutral");
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -165,6 +178,25 @@ describe("Croatian counterpart feedback", () => {
       ["želim opet vidjeti fotografije", "neutral", false],
       ["ne želim opet vidjeti more", "neutral", false],
       ["ne želim opet vidjeti fotografije", "neutral", false],
+      ["želim opet vidjeti muzej", "neutral", false],
+      ["želim opet vidjeti hotel", "neutral", false],
+      ["želim opet vidjeti restoran", "neutral", false],
+      ["želim opet vidjeti mjesto", "neutral", false],
+      ["želim opet vidjeti auto", "neutral", false],
+      ["želim opet vidjeti kafić", "neutral", false],
+      ["želim opet vidjeti kino", "neutral", false],
+      ["želim opet vidjeti park", "neutral", false],
+      ["želim opet vidjeti galeriju", "neutral", false],
+      ["želim opet vidjeti kazalište", "neutral", false],
+      ["ne želim opet vidjeti muzej", "neutral", false],
+      ["ne želim opet vidjeti hotel", "neutral", false],
+      ["ne želim opet vidjeti restoran", "neutral", false],
+      ["želim se opet naći s muzejom", "neutral", false],
+      ["ne želim se više nalaziti s hotelom", "neutral", false],
+      ["svidio mi se muzej", "neutral", false],
+      ["nije mi se svidjela galerija", "neutral", false],
+      ["nisam baš sigurna da želim to ponoviti", "neutral", false],
+      ["nisam više sigurna da želim to ponoviti", "neutral", false],
     ];
     for (const [sample, sentiment, again] of benign) {
       expect(feedbackOf(sample).sentiment, sample).toBe(sentiment);
