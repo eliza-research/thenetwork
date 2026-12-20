@@ -1613,8 +1613,8 @@ const SR_FEEDBACK_TABLE: [RegExp, string][] = [
   // Liking the food, coffee or music is not praise of the
   // counterpart, in either word order: the object guard runs before
   // the generic "dopao mi se" rewrite, for dislike as for praise.
-  [/\b(?:mnogo |bas |veoma )?mi se (?:mnogo |bas )?(?:dopao|dopala|dopalo) (?:hrana|film|vecera|kafa|muzika|mesto|more|muzej)\b|\b(?:dopao|dopala|dopalo) mi se (?:hrana|film|vecera|kafa|muzika)\b|\b(?:hrana|film|vecera|kafa|muzika) mi se (?:mnogo |bas )?(?:dopao|dopala|dopalo)\b/g, "it was noted"],
-  [/\bnije mi se (?:dopao|dopala|dopalo) (?:hrana|film|vecera|kafa|muzika)\b|\b(?:hrana|film|vecera|kafa|muzika) mi se nije (?:dopao|dopala|dopalo)\b/g, "it was noted"],
+  [/\b(?:mnogo |bas |veoma )?mi se (?:mnogo |bas )?(?:dopao|dopala|dopalo) (?:(?:ova|ovaj|ovo|ta|taj|to|ona|onaj|ono) )?(?:hrana|film|vecera|kafa|muzika|mesto|more|muzej)\b|\b(?:dopao|dopala|dopalo) mi se (?:(?:ova|ovaj|ovo|ta|taj|to|ona|onaj|ono) )?(?:hrana|film|vecera|kafa|muzika)\b|\b(?:(?:ova|ovaj|ovo|ta|taj|to|ona|onaj|ono) )?(?:hrana|film|vecera|kafa|muzika) mi se (?:mnogo |bas )?(?:dopao|dopala|dopalo)\b/g, "it was noted"],
+  [/\bnije mi se (?:dopao|dopala|dopalo) (?:(?:ova|ovaj|ovo|ta|taj|to|ona|onaj|ono) )?(?:hrana|film|vecera|kafa|muzika)\b|\b(?:(?:ova|ovaj|ovo|ta|taj|to|ona|onaj|ono) )?(?:hrana|film|vecera|kafa|muzika) mi se nije (?:dopao|dopala|dopalo)\b/g, "it was noted"],
   // Negated negatives stay negated in the shape the negation reader reads.
   [/\bnije bilo dosadno\b|\b(?:razgovor|sastanak) nije bio dosadan\b/g, "it was not boring"],
   [/\bnije mi bilo neprijatno\b|\bnije bilo neprijatno\b/g, "not uncomfortable"],
@@ -1632,7 +1632,7 @@ const SR_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\bne zelim (?:vise|ponovo) da (?:ga|je) vidim\b|\bne zelim da (?:ga|je) (?:vise|ponovo) vidim\b|\bne zelim (?:vise|ponovo) da vidim (?:njega|nju)\b/g, "don't want to meet them again"],
   [/\bne zelim (?:novi|jos jedan) sastanak\b/g, "don't want to meet them again"],
   [/\bnema smisla da se (?:ponovo|jos jednom) vidimo\b/g, "don't want to meet them again"],
-  [/\bne zelim da (?:ponavljamo|to ponovimo)\b/g, "don't want to meet them again"],
+  [/\bne zelim da (?:ponavljamo|(?:to )?ponovimo)\b/g, "don't want to meet them again"],
   [/\bjednom je (?:bilo )?dovoljno\b/g, "don't want to meet them again"],
   // Negative: no chemistry, no click, nothing in common, not my type.
   [/\bnije bilo (?:nikakve )?hemije\b|\bnikakve hemije\b|\bhemije nije bilo\b|\bbez hemije\b/g, "no chemistry"],
@@ -1689,6 +1689,10 @@ function serbianNameVariants(name: string): string[] {
   // Fleeting vowel: Petrom -> Petar, Aleksandrom -> Aleksandar.
   variants.add(name.replace(/([bcdfgklmnprstvz])om$/, "a$1"));
   variants.add(name.replace(/em$/, "e"));
+  // Instrumental of a consonant-final name: Milosem -> Milos,
+  // Urosem -> Uros, Sergejem -> Sergej (the -e candidate above
+  // keeps Djordjem -> Djordje).
+  variants.add(name.replace(/em$/, ""));
   variants.add(name.replace(/u$/, "a"));
   variants.add(name.replace(/a$/, "o"));
   variants.add(name.replace(/a$/, "e"));

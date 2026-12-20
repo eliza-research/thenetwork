@@ -55,6 +55,7 @@ describe("Serbian counterpart feedback", () => {
       "voleo bih da se ponovo vidim s Anom",
       "volela bih da se ponovo vidim sa Stefanom",
       "voleo bih da ponovimo",
+      "želim da ponovimo",
       "sastanak je bio sjajan, voleo bih da se ponovo vidimo",
       "voleo bih još jednom da se vidimo",
       "волео бих да се поново видимо",
@@ -76,6 +77,10 @@ describe("Serbian counterpart feedback", () => {
       "ne bih volela da se ponovo vidimo",
       "više ne želim da se vidimo",
       "не желим да се поново видимо",
+      "Ne želim da ponovimo.",
+      "ne želim da to ponovimo",
+      "НЕ ЖЕЛИМ ДА ПОНОВИМО.",
+      "Ne zelim da  ponovimo.",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -101,6 +106,10 @@ describe("Serbian counterpart feedback", () => {
     expect(againDeclineForCounterpart("не желим да се поново видим с Аном", ["Ana"])).toBe(true);
     expect(againDeclineForCounterpart("voleo bih da se ponovo vidim s Anom", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("ne želim još jednom da gledam film", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("ne želim da se ponovo vidim s Milošem", ["Miloš"])).toBe(true);
+    expect(againDeclineForCounterpart("ne želim da se ponovo vidim s Milošem", ["Милош"])).toBe(true);
+    expect(againDeclineForCounterpart("ne želim da se ponovo vidim s Milošem", ["Ivan"])).toBe(false);
+    expect(againDeclineForCounterpart("ne želim da se ponovo vidim s Đorđem", ["Đorđe"])).toBe(true);
   });
 
   test("benign controls stay unread", () => {
@@ -145,6 +154,12 @@ describe("Serbian counterpart feedback", () => {
       ["nije čudan", "neutral", false],
       ["muzika mi se dopala", "neutral", false],
       ["nije mi se dopala kafa", "neutral", false],
+      ["Nije mi se dopala ova kafa.", "neutral", false],
+      ["Mnogo mi se dopala ova kafa.", "neutral", false],
+      ["ova kafa mi se dopala", "neutral", false],
+      ["ova kafa mi se nije dopala", "neutral", false],
+      ["dopala mi se ta muzika", "neutral", false],
+      ["nije mi se dopao ovaj film", "neutral", false],
     ];
     for (const [sample, sentiment, again] of benign) {
       expect(feedbackOf(sample).sentiment, sample).toBe(sentiment);
