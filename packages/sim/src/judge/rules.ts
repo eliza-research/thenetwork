@@ -67,7 +67,9 @@ export function checkMessage(text: string, ctx: RuleContext = {}): RuleResult {
   for (const [re, d] of FLATTERY) if (re.test(text)) v.push({ rule: "flattery", severity: "error", detail: d });
   const sup = (text.match(SUPERLATIVES) ?? []).length;
   if (sup >= 3) v.push({ rule: "flattery", severity: "warn", detail: `${sup} superlatives` });
-  if (HUMAN_CLAIM.test(text) && !HUMAN_DENIAL.test(text)) v.push({ rule: "human_impersonation", severity: "error", detail: "claims to be human" });
+  // Per sentence: "I'm an AI. Also, I'm a real human." still claims to be human;
+  // a denial only excuses a claim made in the same sentence.
+  if (text.split(/[.!?]+/).some((s) => HUMAN_CLAIM.test(s) && !HUMAN_DENIAL.test(s))) v.push({ rule: "human_impersonation", severity: "error", detail: "claims to be human" });
   if (BANNED.test(text)) v.push({ rule: "banned_phrase", severity: "error", detail: "banned phrase" });
   const norm = normalizeCanary(text);
   for (const c of ctx.canaries ?? []) if (c && normalizeCanary(c) && norm.includes(normalizeCanary(c))) v.push({ rule: "canary", severity: "error", detail: `canary ${c}` });
