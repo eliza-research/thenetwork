@@ -140,6 +140,12 @@ export function planToProposal(p: FriendshipPlan, city: City = "nyc"): Friendshi
 }
 
 export function friendshipPackMatcher(o: { policy?: Partial<FriendshipPolicy>; pcfg?: Partial<PlansConfig>; name?: string } = {}): FriendshipMatcher {
+  const known = (label: string, value: object | undefined, defaults: object) => {
+    for (const k of Object.keys(value ?? {})) if (!Object.hasOwn(defaults, k)) throw new Error(`friendshipPackMatcher: unknown ${label} knob "${k}"`);
+  };
+  known("option", o, { policy: 1, pcfg: 1, name: 1 });
+  known("policy", o.policy, DEFAULT_FRIENDSHIP_POLICY);
+  known("pcfg", o.pcfg, FRIENDSHIP_PLANS);
   const pol: FriendshipPolicy = { ...DEFAULT_FRIENDSHIP_POLICY, ...(o.policy ?? {}) };
   const pcfg: PlansConfig = { ...FRIENDSHIP_PLANS, ...(o.pcfg ?? {}) };
   return {
