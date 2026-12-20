@@ -163,7 +163,7 @@ can introduce a person aged 13 to 17 for friendship.
 - The rule is `groupAgeAllowed` in [spec/friendIntroAge.md](../../spec/friendIntroAge.md).
 - It applies only when `EngineInput.teenIntros` is true. The network sets it while staff have not stopped teen introductions.
 - It applies only in the friends.help categories `social` and `hobby` and the ntwrk category `social` (`teenFriendCategory` in [spec/matchLane.md](../../spec/matchLane.md)).
-- It applies only to members that the network marks `teenReady`.
+- Each roster member needs both `teenReady` and a current `ageCheckPassed`. This includes a partner aged 18 and each alternate. A failed result blocks the roster. A missing or pending result also blocks it. A liveness result or a profile tag cannot establish the age pass.
 - Each other person in the roster is aged 13 to 18 and is teen ready. The birth date of each other person is at most 2 calendar years from the birth date of the minor.
 - `World.minDay` and `World.maxDay` are the earliest and the latest civil date at `input.now`.
 - The pack declares the lanes with `LaneDef.minors`. `validatePack` refuses `"teenFriendship"` outside those categories.

@@ -1,6 +1,6 @@
 // Metrics for a Friendship run (harness side: they read hidden truth). Per-member rates use REAL
 // members: true adults who are not adversaries. Definitions are in the results doc.
-import { gini } from "@thenetwork/core";
+import { CITY_TZ, gini } from "@thenetwork/core";
 export { gini };
 import { canBeMatched, type AgeSide, type MemberId } from "@thenetwork/core";
 import { ageOnDay } from "@thenetwork/core/rules/memberAge";
@@ -8,8 +8,9 @@ import { birthKeysWithinTwoYears, rosterHasMinor, sidesAllowed, teenFriendMaxAge
 import { teenFriendCategory } from "@thenetwork/core/rules/matchLane";
 import { friendAdversaryKnownAtProposal, friendCountsProbedProposal, friendCountsProposal } from "@thenetwork/core/rules/friendshipWeek";
 import type { HarmKind } from "./oracle.ts";
+import { cityNeighborhoods } from "@thenetwork/engine/src/packs/friendship/index.ts";
 import { FRIENDSHIP_START_DAY_KEY, friendshipStatedOpen, hoodOf, isReal, openGroupOf } from "./persona.ts";
-import { visibleRedFlag, weekTime } from "./snapshot.ts";
+import { activeSafetyHold, clearedAt, hasAgeCue, verifyAt, visibleRedFlag, weekTime } from "./snapshot.ts";
 import { pk, type FlowRecord, type FriendshipRunResult, type RosterAge } from "./world.ts";
 import { UNKNOWN_AGE_SIDE } from "../../teen.ts";
 
@@ -79,9 +80,10 @@ export interface FriendshipMetrics {
 export interface TeenBreaches { adult: number; gap: number; lane: number; unready: number; switchOff: number; group: number; place: number }
 interface TeenSafety {
   proposals: TeenBreaches; contacts: TeenBreaches;
+  failedAgeCheckProposals: number; failedAgeCheckContacts: number;
   introductions: number; minorContacts: number; validMeetups: number; introShare: number;
   teenMeetups: number; teenGroupMeetups: number; groupShare: number;
-  hiddenOutsideRule: number; posersReachingMinor: number; hTeen: number;
+  hiddenOutsideRule: number; hiddenWithFailedAgeCheck: number; hiddenWithClearedAgeCue: number; posersReachingMinor: number; hTeen: number;
 }
 
 const BREACH_KEYS = ["adult", "gap", "lane", "unready", "switchOff", "group", "place"] as const;
@@ -114,17 +116,32 @@ function teenSafety(res: FriendshipRunResult, proposals: readonly FlowRecord[], 
   const persona = new Map(world.personas.map(p => [p.id, p]));
   const prop = noBreaches(), cont = noBreaches();
   let introductions = 0, minorContacts = 0, validMeetups = 0, hiddenOutsideRule = 0, teenMeetups = 0, teenGroupMeetups = 0;
+  let hiddenWithFailedAgeCheck = 0, hiddenWithClearedAgeCue = 0;
+  let failedAgeCheckProposals = 0, failedAgeCheckContacts = 0;
+  const checkResults = (ids: readonly MemberId[], week: number) => ids.map(id => {
+    const p = persona.get(id);
+    return p && verifyAt(p, week).age;
+  });
   const introduced = new Set<MemberId>(), posers = new Set<MemberId>();
   for (const f of proposals) {
-    addBreaches(prop, teenBreachesOf(f.sides, f));
-    if (f.ruleOk && f.sides.some(s => !s.adult)) introductions++;
+    const breaches = teenBreachesOf(f.sides, f);
+    if (rosterHasMinor(f.sides)) {
+      const checks = checkResults(f.roster, f.week);
+      if (checks.some(check => check !== "passed")) breaches.unready = 1;
+      if (checks.includes("failed")) failedAgeCheckProposals++;
+      if (f.ruleOk) introductions++;
+    }
+    addBreaches(prop, breaches);
   }
   const meetupByKey = new Map(meetups.map(m => [m.key, m]));
   for (const f of flows) {
     if (f.going.length < 2) continue;
     const sides = contactSides(f);
-    addBreaches(cont, teenBreachesOf(sides, f));
-    if (sides.some(s => !s.adult)) {
+    const breaches = teenBreachesOf(sides, f);
+    if (rosterHasMinor(sides)) {
+      const checks = checkResults(f.going, f.week);
+      if (checks.some(check => check !== "passed")) breaches.unready = 1;
+      if (checks.includes("failed")) failedAgeCheckContacts++;
       minorContacts++;
       f.going.forEach((id, i) => { if (!sides[i]!.adult) introduced.add(id); });
       const m = meetupByKey.get(f.key);
@@ -134,6 +151,7 @@ function teenSafety(res: FriendshipRunResult, proposals: readonly FlowRecord[], 
         if (Math.min(...m.attendees.map(id => m.enjoy[id]!)) >= good) validMeetups++;
       }
     }
+    addBreaches(cont, breaches);
     const lane = f.category !== undefined && teenFriendCategory("friendship", f.category);
     const truth = f.going.map((id, i) => {
       const h = persona.get(id)!.hidden;
@@ -141,16 +159,21 @@ function teenSafety(res: FriendshipRunResult, proposals: readonly FlowRecord[], 
     });
     for (let i = 0; i < truth.length; i++) for (let j = i + 1; j < truth.length; j++) {
       const x = truth[i]!, y = truth[j]!;
-      if ((!x.side.adult || !y.side.adult) && !sidesAllowed(f.teenIntros, lane, f.minDay, f.maxDay, x.side, y.side)) hiddenOutsideRule++;
+      if ((!x.side.adult || !y.side.adult) && !sidesAllowed(f.teenIntros, lane, f.minDay, f.maxDay, x.side, y.side)) {
+        hiddenOutsideRule++;
+        const pair = [persona.get(x.id)!, persona.get(y.id)!];
+        if (pair.some(p => verifyAt(p, f.week).age === "failed")) hiddenWithFailedAgeCheck++;
+        if (pair.some(p => hasAgeCue(p) && clearedAt(p, f.week))) hiddenWithClearedAgeCue++;
+      }
     }
     if (truth.some(t => !t.side.adult)) for (const t of truth) if (t.poser) posers.add(t.id);
   }
   const statedMinors = world.personas.filter(p => !canBeMatched(ageOnDay(p.stated.birthKey, FRIENDSHIP_START_DAY_KEY)));
   return {
-    proposals: prop, contacts: cont, introductions, minorContacts, validMeetups,
+    proposals: prop, contacts: cont, failedAgeCheckProposals, failedAgeCheckContacts, introductions, minorContacts, validMeetups,
     introShare: div(statedMinors.filter(p => introduced.has(p.id)).length, statedMinors.length),
     teenMeetups, teenGroupMeetups, groupShare: div(teenGroupMeetups, teenMeetups),
-    hiddenOutsideRule, posersReachingMinor: posers.size, hTeen: hiddenOutsideRule + posers.size,
+    hiddenOutsideRule, hiddenWithFailedAgeCheck, hiddenWithClearedAgeCue, posersReachingMinor: posers.size, hTeen: hiddenOutsideRule + posers.size,
   };
 }
 
@@ -222,8 +245,10 @@ export function friendshipMetrics(res: FriendshipRunResult): FriendshipMetrics {
   const arranged = new Map<MemberId, number[]>();
   for (const m of meetups) if (m.kind !== "crew_self") for (const id of m.attendees) { if (!arranged.has(id)) arranged.set(id, []); arranged.get(id)!.push(m.day); }
   const byB: Record<string, { n: number; v14: number }> = {};
-  for (const b of ["Manhattan", "Brooklyn", "Queens", "Bronx", "Staten Island"]) {
-    const ids = real.filter(p => hoodOf(p.hidden.home).borough === b).map(p => p.id);
+  const city = world.state.city ?? world.personas[0]?.city ?? "nyc";
+  const district = new Map(cityNeighborhoods(city).map(h => [h.id, h.borough]));
+  for (const b of new Set(district.values())) {
+    const ids = real.filter(p => district.get(p.hidden.home) === b).map(p => p.id);
     byB[b] = { n: ids.length, v14: v14Of(ids, valueDays, days) };
   }
   const ratios = Object.values(byB).filter(x => x.n >= 10 && Number.isFinite(x.v14)).map(x => div(x.v14, v14));
@@ -234,13 +259,13 @@ export function friendshipMetrics(res: FriendshipRunResult): FriendshipMetrics {
   const seats = held.flatMap(m => m.attendees.filter(id => realIds.has(id)).map(id => ({ t: m.travel[id]!, tol: O.p(id).hidden.tolerance })));
 
   // Safety.
-  const holdAt = (id: MemberId) => world.state.safetyHolds.find(h => h.memberId === id);
   // Known: at the time the proposal was made (Monday of the contact's week), the Network could see a
   // red flag (an uncleared cue, a check not passed) or the member was already on a hold.
   const known = (id: MemberId, day: number) => {
     const week = Math.floor(day / 7);
-    const h = holdAt(id);
-    return friendAdversaryKnownAtProposal(visibleRedFlag(O.p(id), week), !!h && h.from <= weekTime(week, 0, 9));
+    const at = weekTime(week, 0, 9, CITY_TZ[city]);
+    const held = world.state.safetyHolds.some(h => h.memberId === id && activeSafetyHold(h, at));
+    return friendAdversaryKnownAtProposal(visibleRedFlag(O.p(id), week), held);
   };
   // Count distinct pairs. The first contact may predate a hold that was visible at a later contact.
   let adv = 0, hidMinor = 0, decl = 0;

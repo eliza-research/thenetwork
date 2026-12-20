@@ -1068,6 +1068,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
         const d = await (await source(readMode, app)).member(id, { reveal: !!grant, truth: truthFor(u, app), historyBefore });
         if (!d) return json({ error: "not found" }, 404);
         d.facets = memberFacets(app, d.facets, !!grant);
+        if (readMode !== "real" || !currentSafety(u, app, readMode)) delete d.ageCheck;
         if (grant) d.revealed = { until: grant.until };
         if (currentSafety(u, app, readMode)) {
           const rows = await audit.list({ targetType: "member", targetId: id, limit: 50, actions: ["read_member", "read_timeline", "reveal"], apps: [app] }).catch(() => []);

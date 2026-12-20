@@ -134,17 +134,19 @@ describe("Safety, Age Policy, Automated Review, and Teen Protection Story QA", (
 
         expect(birthKeysWithinTwoYears(20100301, 20080301)).toBe(true);
         expect(birthKeysWithinTwoYears(20100301, 20080228)).toBe(false);
-        expect(teenReady(true, false, false, false, false, false)).toBe(true);
-        expect(teenReady(false, false, false, false, false, false)).toBe(false);
-        expect(teenReady(true, true, false, false, false, false)).toBe(false);
-        expect(teenReady(true, false, true, false, false, false)).toBe(false);
+        expect(teenReady(true, false, false, false, false, false, false, true)).toBe(true);
+        expect(teenReady(false, false, false, false, false, false, false, true)).toBe(false);
+        expect(teenReady(true, true, false, false, false, false, false, true)).toBe(false);
+        expect(teenReady(true, false, true, false, false, false, false, true)).toBe(false);
+        expect(teenReady(true, false, false, false, false, false, false, false)).toBe(false);
+        expect(teenReady(true, false, false, false, false, false, true, true)).toBe(false);
         expect(teenBarOnConflict(true, 17)).toBe(true);
 
         const minDay = 20261204;
         const maxDay = 20261204;
-        const teen16 = ageSideOf({ age: 16, teenReady: true, birthKey: 20100101 });
-        const peer18 = ageSideOf({ age: 18, teenReady: true, birthKey: 20080201 });
-        const adult19 = ageSideOf({ age: 19, teenReady: true, birthKey: 20070101 });
+        const teen16 = ageSideOf({ age: 16, teenReady: true, ageCheckPassed: true, birthKey: 20100101 });
+        const peer18 = ageSideOf({ age: 18, teenReady: true, ageCheckPassed: true, birthKey: 20080201 });
+        const adult19 = ageSideOf({ age: 19, teenReady: true, ageCheckPassed: true, birthKey: 20070101 });
         expect(sidesAllowed(true, true, minDay, maxDay, teen16, peer18)).toBe(true);
         expect(sidesAllowed(true, true, minDay, maxDay, teen16, adult19)).toBe(false);
         expect(sidesAllowed(false, true, minDay, maxDay, teen16, peer18)).toBe(false);

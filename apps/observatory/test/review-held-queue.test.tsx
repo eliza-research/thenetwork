@@ -30,10 +30,24 @@ test("pending queue and detail actions cover only judge-held items; the pipeline
     oppAwaiting: { opportunity: awaiting, members: [], messages: [], events: [] },
     oppHeld: { opportunity: held, members: [], messages: [], events: [] },
   };
+  const ageWrites: unknown[] = [];
+  const ageMember: ObsMember = { ...member("m4", "Devon Park"), sourceApp: "friendship", minor: true, age: 16 };
   const api = await serveHttp({
     hostname: "127.0.0.1", port: 0,
     fetch: async (req) => {
       const u = new URL(req.url);
+      if (u.pathname === "/api/mode") return Response.json({ mode: "real" });
+      if (u.pathname === "/api/staff/review/judged") return Response.json({ items: [] });
+      if (u.pathname === "/api/member/m4" && u.searchParams.get("app") === "friendship") {
+        return Response.json({
+          member: ageMember, facets: [], intents: [], presence: [], messages: [], opportunities: [], edges: [],
+          ageCheck: ageWrites.length ? { result: "pass", version: "recorded" } : { result: "pending", version: "pending" },
+        });
+      }
+      if (u.pathname === "/api/staff/members/m4/verify" && req.method === "POST") {
+        ageWrites.push({ app: u.searchParams.get("app"), body: await req.json() });
+        return Response.json({ ok: true });
+      }
       const m = /^\/api\/opportunity\/([^/]+)$/.exec(u.pathname);
       if (m && details[m[1]]) return Response.json(details[m[1]]);
       return Response.json({ error: "unexpected" }, { status: 404 });
@@ -115,6 +129,42 @@ test("pending queue and detail actions cover only judge-held items; the pipeline
     await wait(() => drawerText().includes("Maya + Jon") && drawerText().includes("Maya + Leo"), "both pipeline cards");
     expect(drawerText()).toContain("Maya + Jon");
     expect(drawerText()).toContain("Maya + Leo");
+    await act(async () => {
+      store.mode = "real";
+      store.env = { mode: "real", label: "Real", dataset: "synthetic",
+        capabilities: { canStep: false, canIntervene: false, hiddenTruth: false, readOnly: true, staffActions: true } };
+      store.members.set(ageMember.id, ageMember);
+      store.setUI({ drawer: "review", drawerOpen: true, reviewView: "pending", focus: null });
+    });
+    await wait(() => drawerText().includes("Judged"), "empty queue retains judged tab");
+    expect(store.reviewPending()).toHaveLength(0);
+    await act(async () => { store.setUI({ reviewView: "judged" }); });
+    await wait(() => drawerText().includes("No judge-approved items yet."), "judged list");
+    await act(async () => { store.focus({ kind: "member", id: "m4" }); });
+    await wait(() => !!buttonText("Record pass"), "staff age check");
+    await act(async () => { buttonText("Record pass")!.click(); });
+    expect(ageWrites).toHaveLength(0);
+    expect(inspectorText()).toContain("Devon Park on friendship");
+    await act(async () => { buttonText("Cancel")!.click(); });
+    expect(ageWrites).toHaveLength(0);
+    await act(async () => { buttonText("Record pass")!.click(); });
+    await act(async () => { buttonText("Confirm result")!.click(); });
+    await wait(() => inspectorText().includes("Passed"), "recorded age check");
+    expect(ageWrites).toEqual([{ app: "friendship", body: {
+      check: "age", result: "pass", expectedAgeVersion: "pending", note: expect.any(String),
+    } }]);
+    expect(buttonText("Record pass")).toBeUndefined();
+    await act(async () => {
+      store.me = { id: "staff", roles: ["reviewer"], grants: [{ role: "reviewer", app: "*" }], via: "token" };
+      store.setUI({ reviewView: "pending" });
+    });
+    await wait(() => !buttonText("Record failure"), "age control removed for reviewer");
+    expect(drawerText()).toContain("Judged");
+    await act(async () => { await store.load(); });
+    expect(store.me).toBeUndefined();
+    expect(store.isAdmin()).toBe(false);
+    expect(store.members.size).toBe(0);
+    expect(store.connected).toBe(false);
   } finally {
     await act(async () => { drawerRoot.unmount(); inspectorRoot.unmount(); });
     globalThis.fetch = nativeFetch;

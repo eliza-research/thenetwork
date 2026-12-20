@@ -160,6 +160,7 @@ import { detectKeyword as platformKeyword, keywordEvent, leaveTarget, type Keywo
 import { devShortcutsAllowed, isProduction, MIN_SECRET_LENGTH, platformEnv, type Env } from "@thenetwork/platform/env";
 import { keyedHash, maskPhone, normalizePhone, safeEqual } from "@thenetwork/platform/phone";
 import { ledgerOptedOut, PgPeopleStore } from "@thenetwork/platform/postgres";
+import { staffAgeCheckCurrent } from "@thenetwork/core/rules/consoleMemberView";
 import { ageOnDay, confirmedUnderage, textUseAllowedAtAge } from "@thenetwork/core/rules/memberAge";
 import type { Membership, PeopleStore, PendingText, Person, SignupBirth } from "@thenetwork/platform/store";
 import { createPublicApi, type HomeHelpVenueAnswer, type HomeHelpVenueRequest, type MemberParticipation, type PublicApi, type PublicApiOptions } from "@thenetwork/platform/api";
@@ -320,7 +321,7 @@ export function turnSecretProblem(env: Record<string, string | undefined> = proc
 /** The tables the service needs (pnpm run db:migrate). */
 const REQUIRED_TABLES = [
   ...["members", "channel_identities", "facets", "intents", "presence", "edges", "messages", "events", "matching_runs", "staff_audit", "network_state", "opportunities", "review_items", "requests", "bounded_home_help", "bounded_home_help_consent", "bounded_home_help_venue", "monthly_gatherings", "monthly_gathering_rsvps", "monthly_gathering_invitation_reviews", "monthly_gathering_invitees", "monthly_gathering_grouping_reviews", "monthly_gathering_group_members", "monthly_gathering_attendance", "monthly_gathering_followup_choices", "review_judgments", "review_judge_requests", "review_judge_reservations", "venue_visits", "venue_rejections", "meetup_arrivals"].map(t => `network.${t}`),
-  ...["apps", "cities", "networks", "people", "phone_identities", "memberships", "consent_events", "person_blocks", "staff_safety_holds", "report_safety_carryovers", "app_lines", "share_grants", "eliza_notices", "member_invitations", "member_invitation_reviews", "expected_member_invitations", "expected_invitation_contacts", "outbound_recipient_window", "seed_invitation_batches", "seed_invitations", "seed_invitation_attributions", "profile_fact_edit_drafts", "calendar_invites", "venues", "venue_api_cache", "venue_concurrent_holds", "matchmaker_personas", "external_events", "external_event_rsvps", "external_prospects", "external_prospect_suppressions", "external_sourcing_tickets"].map(t => `platform.${t}`),
+  ...["apps", "cities", "networks", "people", "phone_identities", "memberships", "consent_events", "person_blocks", "staff_safety_holds", "report_safety_carryovers", "age_check_carryovers", "app_lines", "share_grants", "eliza_notices", "member_invitations", "member_invitation_reviews", "expected_member_invitations", "expected_invitation_contacts", "outbound_recipient_window", "seed_invitation_batches", "seed_invitations", "seed_invitation_attributions", "profile_fact_edit_drafts", "calendar_invites", "venues", "venue_api_cache", "venue_concurrent_holds", "matchmaker_personas", "external_events", "external_event_rsvps", "external_prospects", "external_prospect_suppressions", "external_sourcing_tickets"].map(t => `platform.${t}`),
 ];
 /** The dev-only key for keyed phone hashes (the platform's own default). Production needs PLATFORM_HASH_KEY. */
 const DEV_HASH_KEY = "dev-only-platform-hash-key";
@@ -2488,6 +2489,8 @@ export class NetworkService implements RuntimeHost {
 
   private async inboxUpdateOutcomes(tx: SQL, personId: string, app: AppId, items: InboxItem[], passesLeakGate: (summary: string) => boolean): Promise<Map<string, ConnectorUpdateOutcome>> {
     if (!items.length) return new Map();
+    const now = this.clock.now();
+    await tx`select set_config('app.age_as_of', ${new Date(now).toISOString()}, true)`;
     const subjects = items.map(item => {
       const messageId = item.deliveryId?.startsWith("net:") ? item.deliveryId.slice(4) : undefined;
       const suffix = messageId ? `#${messageId}` : undefined;
@@ -2510,7 +2513,6 @@ export class NetworkService implements RuntimeHost {
       join platform.matching_ages a on a.app_id=m.app_id and a.member_id=m.id
       left join platform.people p on p.id=m.person_id
       where m.app_id=${app} and m.person_id=${personId}::uuid`;
-    const now = this.clock.now();
     const readerMatchable = !!reader && canBeMatched(effectiveAgeOf(reader, now));
     const teen = new Map<string, { status: StoredTeenStatus; minor: boolean }>();
     for (const id of new Set(rows.map(row => row.opportunity_id).filter((x): x is string => !!x))) {
@@ -6150,21 +6152,39 @@ export class NetworkService implements RuntimeHost {
    * Staff record a verification result (PRD 40.5: liveness and age, until a vendor writes them):
    * verify:<check>:<pass|fail> on the member, agent_private, provenance "vouched". Audited before and after.
    */
-  async verify(user: StaffUser, rt: NetworkRuntime, memberId: MemberId, check: "age" | "liveness", result: "pass" | "fail", note: string): Promise<ActionResult> {
+  async verify(user: StaffUser, rt: NetworkRuntime, memberId: MemberId, check: "age" | "liveness", result: "pass" | "fail", note: string, expectedAgeVersion?: string): Promise<ActionResult> {
     const base = { actor: user.id, roles: user.roles, action: "safety", targetType: "member" as const, targetId: memberId, mode: "real" as const, app: rt.app.id };
     await this.audit.write({ ...base, at: this.clock.now(), ok: true, detail: { safety: "verify", check, result, note, phase: "requested" } });
     const now = new Date(this.clock.now());
     const n = await rt.scoped(async tx => {
-      const [m] = await tx`select age from network.members where app_id = ${rt.app.id} and id = ${memberId} and account_status not in ('invited', 'removed')`;
+      const [m] = await tx`select person_id from network.members where app_id = ${rt.app.id} and id = ${memberId} and account_status not in ('invited', 'removed')`;
       if (!m) return 0;
+      if (check === "age" && m.person_id) {
+        const [owner] = await tx`select id from platform.people where id=${m.person_id} and deleted_at is null for update`;
+        if (!owner) return 0;
+      }
+      if (check === "age") {
+        const [member] = await tx`select id from network.members where app_id = ${rt.app.id} and id = ${memberId}
+          and person_id is not distinct from ${m.person_id} and account_status not in ('invited', 'removed') for update`;
+        if (!member) return 0;
+        if (expectedAgeVersion !== undefined) {
+          const [stored] = await tx<{ revision: string }[]>`select md5(app_id || ':' || id || ':' || xmin::text) as revision
+            from network.facets where app_id = ${rt.app.id} and member_id = ${memberId} and id = ${`${memberId}:verify:age`} for update`;
+          if (!staffAgeCheckCurrent(expectedAgeVersion, stored?.revision ?? "pending")) return -1;
+        }
+      }
       await tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status, valid_from)
         values (${rt.app.id}, ${`${memberId}:verify:${check}`}, ${memberId}, 'fact', ${`${check} check ${result === "pass" ? "passed" : "failed"}`}, ${tx.array([`verify:${check}:${result}`], "TEXT")},
           'agent_private', 'vouched', 'staff', 0.95, 'confirmed', ${now})
-        on conflict (id) do update set tags = excluded.tags, value = excluded.value, valid_from = excluded.valid_from`;
+        on conflict (id) do update set tags = excluded.tags, value = excluded.value, valid_from = excluded.valid_from,
+          valid_to = null, source = excluded.source, status = excluded.status, provenance = excluded.provenance, privacy_scope = excluded.privacy_scope`;
+      if (check === "age" && result === "pass" && m.person_id) {
+        await tx`delete from platform.age_check_carryovers where person_id = ${m.person_id} and app_id = ${rt.app.id}`;
+      }
       return 1;
     });
-    const r: ActionResult = n ? { ok: true } : { ok: false, reason: "unknown_member" };
-    if (n && check === "age" && result === "fail") { const pid = await this.personOfMember(rt, memberId); if (pid) { await this.photos.deleteFor(pid, rt.app.id); await this.dropRatings(pid, rt.app.id); } }
+    const r: ActionResult = n === 1 ? { ok: true } : { ok: false, reason: n === -1 ? "age_check_stale" : "unknown_member" };
+    if (r.ok && check === "age" && result === "fail") { const pid = await this.personOfMember(rt, memberId); if (pid) { await this.photos.deleteFor(pid, rt.app.id); await this.dropRatings(pid, rt.app.id); } }
     await this.audit.write({ ...base, at: this.clock.now(), ok: r.ok, detail: { safety: "verify", check, result, phase: "result", ...(r.ok ? {} : { reason: r.reason }) } }).catch(e => this.log(`[audit] result row failed: ${(e as Error).message}`));
     return r;
   }
@@ -7837,7 +7857,9 @@ export class NetworkService implements RuntimeHost {
         if (!b || (b.check !== "age" && b.check !== "liveness") || (b.result !== "pass" && b.result !== "fail") || typeof b.note !== "string" || b.note.trim().length < 5 || b.note.length > 2000 || id.length > 200) {
           return json({ ok: false, error: "invalid_verify" }, 400);
         }
-        return result(await this.verify(user, rt, id, b.check, b.result, b.note));
+        if (b.expectedAgeVersion !== undefined && (b.check !== "age" || typeof b.expectedAgeVersion !== "string" ||
+            !/^(?:pending|[a-f0-9]{32})$/.test(b.expectedAgeVersion))) return json({ ok: false, error: "invalid_verify" }, 400);
+        return result(await this.verify(user, rt, id, b.check, b.result, b.note, b.expectedAgeVersion));
       }
       if (path === "/invite/seed" && scoped) {
         return await this.issueSeedInvitationBatch(req, rt, user);

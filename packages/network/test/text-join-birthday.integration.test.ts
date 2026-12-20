@@ -115,7 +115,7 @@ describe.skipIf(!pgAvailable)("text join by birthday (Postgres)", () => {
     expect(directs.at(-1)!.body).toContain("your birthday (month, day and year)");
     expect(await text(s, clock, sam, "Sam, March 15 2010")).toBe("joined");
     await expectExactBirth(sam, 20100315);
-    expect(await outbound(await memberIdOf("friendship", sam))).toContain(friendshipCopy.welcomeMinor("Sam", "MinorTeenFriendNotice"));
+    expect(await outbound(await memberIdOf("friendship", sam))).toContain(friendshipCopy.welcomeMinor("Sam", "MinorAgeCheckNotice"));
   }, T);
 
   test("a teen who joins slop.date by text hears in the welcome that slop.date makes no dates under 18", async () => {
@@ -248,7 +248,7 @@ describe.skipIf(!pgAvailable)("text join by birthday (Postgres)", () => {
     await expectExactBirth(kit, 20100315);
   }, T);
 
-  test("a teen who joins with a birthday is teen ready with no staff step, opens no signal, and stays ready after stating their true age", async () => {
+  test("a teen who joins with a birthday needs a staff age pass and stays ready after stating their true age", async () => {
     const clock = new SimClock(START);
     const { s } = service(clock);
     await s.start();
@@ -258,15 +258,25 @@ describe.skipIf(!pgAvailable)("text join by birthday (Postgres)", () => {
     const friendship = s.runtimeFor("friendship")!;
     await friendship.tick();
     const id = await memberIdOf("friendship", kim);
-    expect(await outbound(id)).toContain(friendshipCopy.welcomeMinor("Kim", "MinorTeenFriendNotice"));
+    expect(await outbound(id)).toContain(friendshipCopy.welcomeMinor("Kim", "MinorAgeCheckNotice"));
     expect(await minorSignalOf(s, id)).toBe(false);
     expect(await signalsOf((await personOf(kim))!)).toBe(0);
+    expect(await teenReadyOf(s, id)).toBe(false);
+    const staff = { id: "fixture-safety", roles: ["safety" as const], grants: [{ role: "safety" as const, app: "friendship" as const }], via: "sso" as const };
+    expect(await s.verify(staff, friendship, id, "age", "pass", "confirmed by safety")).toEqual({ ok: true });
     expect(await teenReadyOf(s, id)).toBe(true);
     await text(s, clock, kim, "I'm 15");
     await text(s, clock, kim, "I'm in 10th grade btw");
     await friendship.tick();
     expect(await minorSignalOf(s, id)).toBe(false);
-    expect(await teenReadyOf(s, id)).toBe(true);
+    expect(await sql`update network.facets set valid_to=${new Date(clock.now())} where id=${id + ":verify:age"} and app_id='friendship' returning member_id`).toEqual([{ member_id: id }]);
+    const readiness = async () => ({
+      roster: await teenReadyOf(s, id),
+      relay: (await friendship.relayParties([id])).get(id)?.teenReady,
+    });
+    expect(await readiness()).toEqual({ roster: true, relay: true });
+    clock.advance(1);
+    expect(await readiness()).toEqual({ roster: false, relay: false });
     expect(await signalsOf((await personOf(kim))!)).toBe(0);
   }, T);
 
@@ -278,7 +288,7 @@ describe.skipIf(!pgAvailable)("text join by birthday (Postgres)", () => {
     expect(await text(s, clock, pia, "hey there")).toBe("join_asked");
     expect(await text(s, clock, pia, "Pia, 3/15/2011")).toBe("joined");
     const sent = await outbound(await memberIdOf("ntwrk", pia));
-    expect(sent).toContain(ntwrkCopy.welcomeMinor("Pia", "MinorTeenFriendNotice"));
+    expect(sent).toContain(ntwrkCopy.welcomeMinor("Pia", "MinorAgeCheckNotice"));
     expect(sent).toContain(LOOKING_FOR_ASK_MINOR);
     expect(LOOKING_FOR_ASK_MINOR).not.toMatch(/\b(work|dating|both)\b/i);
     expect(LOOKING_FOR_ASK_MINOR).toContain("Reply FRIENDSHIP to start.");

@@ -27,7 +27,7 @@ const base: EngineInput = canonicalInput(plantedEngineInput({ seed: "teen-friend
 const adults = new World(base, cfg, localEmbed, friendshipPack);
 
 const born = (birthKey: number, ready = true): Partial<Member> => ({
-  age: ageOnDay(birthKey, earliestDayKeyOf(NOW)), birthKey, birthExact: true, teenReady: ready,
+  age: ageOnDay(birthKey, earliestDayKeyOf(NOW)), birthKey, birthExact: true, teenReady: ready, ageCheckPassed: true,
 });
 const withAges = (input: EngineInput, ages: Readonly<Record<MemberId, Partial<Member>>>, teenIntros: boolean): EngineInput => ({
   ...input, ...(teenIntros ? { teenIntros } : {}), members: input.members.map(m => (ages[m.id] ? { ...m, ...ages[m.id] } : m)),
@@ -195,7 +195,7 @@ const teenKey = (i: number): number => (2009 + (i % 2)) * 10000 + ((i % 12) + 1)
 const allTeens: Record<MemberId, Partial<Member>> = Object.fromEntries(base.members.map((m, i) => [m.id, born(teenKey(i))]));
 const someTeens: Record<MemberId, Partial<Member>> = Object.fromEntries(base.members.slice(0, 12).map((m, i) => [m.id, born(teenKey(i))]));
 const strip = (input: EngineInput): EngineInput => ({
-  ...input, members: input.members.map(({ birthKey: _k, birthExact: _e, teenReady: _r, ...m }) => m),
+  ...input, members: input.members.map(({ birthKey: _k, birthExact: _e, teenReady: _r, ageCheckPassed: _p, ...m }) => m),
 });
 
 test("while teen introductions are stopped the proposals are byte-identical to a world without teen fields", async () => {
@@ -625,7 +625,7 @@ test("friends plans a table of teens born within 2 years at board games at the l
   expect(planPlaceOffered(false, activityById.get("library_games")!, library)).toBe(false);
 });
 
-test('friendship requires staff verification for an adult-only table (spec/friendIntroAge.md, "A teen-ready person in a roster with a minor needs no staff verification on Friendship")', () => {
+test('friendship requires staff verification for adult tables and age confirmation on each seat in a teen table', () => {
   const [eighteen, first, second] = trio;
   const venue: Venue = { ...library, id: "v_cafe_test", name: "the public cafe", activities: ["coffee_crawl"], adultPlans: true };
   const input: EngineInput = {
@@ -648,7 +648,29 @@ test('friendship requires staff verification for an adult-only table (spec/frien
 
   const wholeTable = expect.objectContaining({ invited: expect.arrayContaining(trio), venueId: venue.id });
   expect(offers(adultAges, input)).toContainEqual(wholeTable);
-  expect(offers(teenAges, failedAgeCheck)).toContainEqual(wholeTable);
+  const teenRoster = (snapshot: EngineInput, passed = true) => offers({ ...teenAges, [eighteen]: { ...teenAges[eighteen], ageCheckPassed: passed } }, snapshot).flatMap(p => [...p.invited, ...p.alternates]);
+  expect.soft(teenRoster(failedAgeCheck)).not.toContain(eighteen);
+  for (const status of ["pending", "missing", "liveness_failed", "overlap", "expired"] as const) {
+    const facets = input.facets.map(f => {
+      if (f.memberId !== eighteen) return f;
+      const tags = f.tags.flatMap(t => {
+        if (status === "liveness_failed" && t === "verify:liveness:pass") return ["verify:liveness:fail"];
+        if (t !== "verify:age:pass") return [t];
+        if (status === "pending") return ["verify:age:pending"];
+        if (status === "missing") return [];
+        if (status === "overlap") return [t, "verify:age:fail"];
+        return [t];
+      });
+      return { ...f, tags };
+    });
+    if (status === "expired") facets.push({
+      ...input.facets.find(f => f.memberId === eighteen)!, id: "resolved-age", tags: ["verify:age:fail"], validTo: NOW - 1,
+    });
+    const passed = status !== "pending" && status !== "missing";
+    const roster = teenRoster({ ...input, facets }, passed);
+    if (!passed || status === "overlap") expect.soft(roster, status).not.toContain(eighteen);
+    else expect.soft(roster, status).toContain(eighteen);
+  }
   for (const doubt of [{ ageConflict: true }, { teenHeld: true }, { teenBarred: true }, { birthExact: false }]) {
     for (const id of [eighteen, first]) {
       const stale = { ...teenAges, [id]: { ...teenAges[id], ...doubt } };

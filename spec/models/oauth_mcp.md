@@ -14,7 +14,9 @@ Browser cookie names are part of the HTTP shell. Local app origins on one loopba
 
 Outside this model: the [signup draft rules](../mcpSignupDraft.md) (draft preparation, the keep or delete decision at the Finish signup step of the connection page, the deletion after signup, at a staff ban and at a recorded age that the app does not allow, the one-use prefill of the Finish signup form ([authorization pages](../authorizationPages.md)), and the ten-minute expiry) and the Finish signup enrollment with its stored handoff state ([signup handoff](../agentPhoneHandoff.md)). None of them writes grant, token or request state. `packages/mcp/test/signup-draft.test.ts`, `packages/mcp/test/signup-draft-prefill.test.ts` and `packages/test/e2e/connector-signup.e2e.test.ts` cover them.
 
-A reader who is not an adult reads an update about another member only while the item is a teen item that the rule allows now (`teenFriendAgeRule`; [friend introductions with a minor](../friendIntroAge.md), [connector tools](../connectorTools.md) `readerAgeAllowed`, `ConsentNetwork.teenItemCurrent`): staff have not stopped teen introductions, the reader is teen ready, and the item was not closed by the teen sweep. A stop, a report and the sweep end readability for good (`teenSwitchOffNoMinor`). A minor with an exact birth date (`teenBirthDate`, `birthExact`) and no barred phone is teen ready (`teenReadyIn`), with no staff step. Teen introductions are on from the start (`teenStopped` is false); the staff roles of `teenStop` and `teenResume` are in [review_desk](review_desk.md) and [opportunity](opportunity.md). Erasure deletes the birth date, and a bar stays on the number. This model's apps are friends, career and love: a teen item is a friends.help item here, and an ntwrk `Friend`-lane teen item takes the same path in the code (`teenFriendApp`). A report is a bar here (a stricter abstraction: the code keeps a minor report as a doubt until the teen doubt clear of [safety_trust](safety_trust.md)). `minorIntroTest` shows that a minor reads their own items (four steps after a connection). Changed (owner decision 2026-11-22, answers A1 to A5): a minor may read a current teen friendship item, because the owner allowed teen friendship introductions with no staff confirm step.
+A reader who is not an adult reads an update about another member only while the item is a teen item that the rule allows now (`teenFriendAgeRule`; [friend introductions with a minor](../friendIntroAge.md), [connector tools](../connectorTools.md) `readerAgeAllowed`, `ConsentNetwork.teenItemCurrent`): staff have not stopped teen introductions, the reader is teen ready, and the item was not closed by the teen sweep. A stop, a report and the sweep end readability for good (`teenSwitchOffNoMinor`). A minor with an exact birth date (`teenBirthDate`, `birthExact`) and no barred phone also needs a confirmed age pass on friends.help (`teenAgePass`). The read checks the current roster, including an adult partner aged 18. In this model an exact birthday for the adult in a teen item represents age 18. The reader's pass and the other participants' combined result each require confirmation on the app and no outstanding linked failure. The [join model](join_age.md) checks how failures persist across apps. A read while a check is missing retires the item for good. If staff resolve it before the first read, the item can appear only if it is still open, no sweep closed it and the roster is eligible again. An item withheld by the leak check stays unread. The model records the reason for retirement at read time. Teen introductions are on from the start (`teenStopped` is false); the staff roles of `teenStop` and `teenResume` are in [review_desk](review_desk.md) and [opportunity](opportunity.md). Erasure deletes the birth date, and a bar stays on the number. This model's apps are friendship, career and love: a teen item is a friends.help item here, and an ntwrk `Friend`-lane teen item takes the same path in the code (`teenFriendApp`). A report is a bar here (a stricter abstraction: the code keeps a minor report as a doubt until the teen doubt clear of [safety_trust](safety_trust.md)). `minorIntroTest` shows that a minor reads their own items (four steps after a connection). Changed (owner decision 2026-11-22, answers A1 to A5): a minor may read a current teen friendship item. The owner decision of 11 December 2026 requires a current age pass as well.
+
+A completed leave erases that app's inbox items. Rejoining cannot restore them. Erasure or an under-13 decline removes all items. A person below the minimum age cannot rejoin. The [join model](join_age.md) checks the age authority and birthday changes.
 
 The tools `listLookingFor`, `pauseLookingFor` and `resumeLookingFor` ([connector tools](../connectorTools.md), "The agent can list the person's standing things") have the grant owner check of `checkStatus` and serve only an active member; a resume serves only an adult (`lookingForOnlyActive`, `agentResumeOnlyAdult`; `noBannedUse`, `servedOnLiveOwnGrant` and `heldIsHeld` cover the three calls). The network change, its daily limit of three agent changes and the text to the person are in [standing changes](../standingIntentManagement.md). A grant holds the profile read scope only when its request asked for it; the model fixes this by request number (`readsProfile`: grant 2 only). A list needs that scope, and `listed` records that a result showed summaries; `lookingForListNeedsProfileRead` states that only a grant with the profile read scope sees them, from `submit_profile` and the change results too. Changed (owner decision D5 of 2026-11-22, standing changes): the model adds the three tools and the profile read scope, so that it can show that `submit_profile` gives the list only to a grant with that scope.
 
@@ -157,8 +159,7 @@ module oauth_mcp {
   type Tok = { g: int, kind: str, origin: str, rotated: bool, revoked: bool, expired: bool }
   type Client = { exists: bool, old: bool }
   type Quota = { count: int, accepted: int }
-  // teenOk: a teen item that the rule allowed when it was made and that no sweep has ended (teenItemCurrent).
-  type Item = { live: bool, person: str, app: str, kind: str, seen: bool, oppOpen: bool, leaky: bool, teenOk: bool }
+  type Item = { live: bool, person: str, app: str, kind: str, seen: bool, oppOpen: bool, leaky: bool, teenOk: bool, peersPassed: bool, retiredForAge: bool }
   type Effect = { kind: str, person: str, grant: int, ok: bool, status: str, items: Set[int], listed: bool, app: str }
 
   type OAuth = {
@@ -172,9 +173,10 @@ module oauth_mcp {
     member: (str, str) -> str, forgotten: Set[(str, str)],
     // The stored teen stop (the key teenStop is present), the people with an exact birth date, and the barred
     // phones (platform.teen_pool_bars, keyed by phone_hash: a bar stays on the number after erasure).
-    teenStopped: bool, birthExact: Set[str], teenBarred: Set[str],
+    teenStopped: bool, birthExact: Set[str], agePassed: Set[str], teenBarred: Set[str],
   }
   type Inbox = { items: int -> Item, active: Set[str] }
+  pure val EMPTY_ITEM: Item = { live: false, person: NONE, app: "", kind: "", seen: false, oppOpen: false, leaky: false, teenOk: false, peersPassed: false, retiredForAge: false }
   type Procs = { appr: int -> str, deny: int -> str, exch: int -> str, refr: int -> str }
   /**
    * `audits` are the rows of oauth.audit (real state: the sweep reads consent_granted rows).
@@ -287,10 +289,10 @@ module oauth_mcp {
       banned: Set(), holdNum: Set(), netHeld: Set(), minor: Set(), under13: Set(), deleted: Set(),
       member: tuples(PERSONS, APPS).mapBy(k => if (k._1 == "p1") "active" else "none"),
       forgotten: Set(),
-      teenStopped: false, birthExact: Set(), teenBarred: Set(),
+      teenStopped: false, birthExact: Set(), agePassed: Set(), teenBarred: Set(),
     },
     ib' = {
-      items: ITEMS.mapBy(i => { live: false, person: NONE, app: "", kind: "", seen: false, oppOpen: false, leaky: false, teenOk: false }),
+      items: ITEMS.mapBy(i => EMPTY_ITEM),
       active: Set(),
     },
     pc' = { appr: REQS.mapBy(r => "idle"), deny: REQS.mapBy(r => "idle"), exch: REQS.mapBy(g => "idle"), refr: Map() },
@@ -621,11 +623,13 @@ module oauth_mcp {
     if (not(stillTheirs(gr.person, now))) toolInvalidGrant(g, "getUpdates")
     else {
       val mine = ITEMS.filter(i => ib.items.get(i).live and not(ib.items.get(i).seen) and ib.items.get(i).person == now and ib.items.get(i).app == gr.app and now != NONE)
-      val retired = mine.filter(i => not(ib.items.get(i).oppOpen) or (ib.items.get(i).kind != "own" and pf.minor.contains(now) and not(teenReadable(i))))
+      val ineligible = mine.filter(i => ib.items.get(i).kind != "own" and
+        (if (ib.items.get(i).teenOk) not(teenReadable(i)) else pf.minor.contains(now)))
+      val retired = mine.filter(i => not(ib.items.get(i).oppOpen) or ineligible.contains(i))
       val withheld = mine.filter(i => not(retired.contains(i)) and ib.items.get(i).leaky)
       val shown = mine.filter(i => not(retired.contains(i)) and not(ib.items.get(i).leaky))
       all {
-        ib' = { ...ib, items: ib.items.keys().mapBy(i => if (mine.contains(i) and not(withheld.contains(i))) { ...ib.items.get(i), seen: true } else ib.items.get(i)) },
+        ib' = { ...ib, items: ib.items.keys().mapBy(i => if (mine.contains(i) and not(withheld.contains(i))) { ...ib.items.get(i), seen: true, retiredForAge: ineligible.contains(i) } else ib.items.get(i)) },
         gh' = { ...gh, last: { kind: "getUpdates", person: now, grant: g, ok: true, status: "", items: shown, listed: false, app: gr.app } },
         oa' = oa, pf' = pf, pc' = pc,
       }
@@ -832,15 +836,24 @@ module oauth_mcp {
     pf' = { ...pf, minor: pf.minor.union(Set(p)) },
     oa' = oa, ib' = ib, pc' = pc, gh' = { ...gh, last: eff("minor", p, 0, true) },
   }
-  /**
-   * Owner decision 2026-11-22, answers A2 to A5. spec/friendIntroAge.md teenReady, derived: a minor with an exact
-   * birth date and no barred phone is teen ready, with no staff step.
-   */
   def teenReadyIn(q: Platform, p: str): bool =
-    q.minor.contains(p) and q.birthExact.contains(p) and phonesOf(q, p).forall(n => not(q.teenBarred.contains(n)))
-  /** The person states an exact birth date (the join or the text line, a birth-date reading). */
+    q.member.get((p, "friendship")) == "active" and not(q.under13.contains(p)) and q.birthExact.contains(p)
+      and q.agePassed.contains(p) and phonesOf(q, p).forall(n => not(q.teenBarred.contains(n)))
+  action teenAgePass(p: str, passed: bool): bool = all {
+    pf.member.get((p, "friendship")) == "active", pf.agePassed.contains(p) != passed,
+    pf' = { ...pf, agePassed: if (passed) pf.agePassed.union(Set(p)) else pf.agePassed.exclude(Set(p)) },
+    ib' = ib,
+    oa' = oa, pc' = pc, gh' = { ...gh, last: eff("teenAgePass", p, 0, true) },
+  }
+
+  action peerAgePass(i: int, passed: bool): bool = all {
+    ib.items.get(i).teenOk, ib.items.get(i).oppOpen, ib.items.get(i).peersPassed != passed,
+    ib' = { ...ib, items: ib.items.setBy(i, x => { ...x, peersPassed: passed }) },
+    oa' = oa, pf' = pf, pc' = pc, gh' = { ...gh, last: eff("peerAgePass", NONE, 0, true) },
+  }
+
   action teenBirthDate(p: str): bool = all {
-    pf.minor.contains(p), not(pf.birthExact.contains(p)),
+    not(pf.birthExact.contains(p)),
     not(pf.under13.contains(p)), not(pf.banned.contains(p)), not(pf.deleted.contains(p)), phonesOf(pf, p).size() > 0,
     pf' = { ...pf, birthExact: pf.birthExact.union(Set(p)) },
     oa' = oa, ib' = ib, pc' = pc, gh' = { ...gh, last: eff("teenBirthDate", p, 0, true) },
@@ -854,14 +867,14 @@ module oauth_mcp {
   action teenReadyLost(p: str): bool = all {
     teenReadyIn(pf, p),
     pf' = { ...pf, teenBarred: pf.teenBarred.union(phonesOf(pf, p)) },
-    ib' = { ...ib, items: ib.items.keys().mapBy(i => if (ib.items.get(i).person == p) { ...ib.items.get(i), teenOk: false } else ib.items.get(i)) },
+    ib' = { ...ib, items: ib.items.keys().mapBy(i => if (ib.items.get(i).person == p and ib.items.get(i).teenOk) { ...ib.items.get(i), oppOpen: false } else ib.items.get(i)) },
     oa' = oa, pc' = pc, gh' = { ...gh, last: eff("teenReadyLost", p, 0, true) },
   }
   /** The staff stop (spec/teenIntroSwitch.md; on from the start). A stop ends every teen item for good. */
   action teenStop: bool = all {
     not(pf.teenStopped),
     pf' = { ...pf, teenStopped: true },
-    ib' = { ...ib, items: ib.items.keys().mapBy(i => { ...ib.items.get(i), teenOk: false }) },
+    ib' = { ...ib, items: ib.items.keys().mapBy(i => if (ib.items.get(i).teenOk) { ...ib.items.get(i), oppOpen: false } else ib.items.get(i)) },
     oa' = oa, pc' = pc, gh' = { ...gh, last: eff("teenStop", NONE, 0, true) },
   }
   /** One admin turns teen introductions on again; the items that the stop ended stay ended. */
@@ -872,8 +885,8 @@ module oauth_mcp {
   }
   /** The teen sweep closes a teen item (a birthday at 19, a rule change): it is no longer current. */
   action teenItemEnds(i: int): bool = all {
-    ib.items.get(i).teenOk,
-    ib' = { ...ib, items: ib.items.setBy(i, x => { ...x, teenOk: false, oppOpen: false }) },
+    ib.items.get(i).teenOk, ib.items.get(i).oppOpen,
+    ib' = { ...ib, items: ib.items.setBy(i, x => { ...x, oppOpen: false }) },
     oa' = oa, pf' = pf, pc' = pc, gh' = { ...gh, last: eff("teenItemEnds", NONE, 0, true) },
   }
   /** A new person for a number with none (p2 joins later on n2). */
@@ -884,7 +897,7 @@ module oauth_mcp {
   }
   /** POST /api/join (accounts.join refuses banned people). */
   action join(p: str, a: str): bool = all {
-    phonesOf(pf, p).size() > 0, not(pf.banned.contains(p)),
+    phonesOf(pf, p).size() > 0, not(pf.banned.contains(p)), not(pf.under13.contains(p)),
     pf.member.get((p, a)) == "none" or pf.member.get((p, a)) == "removed",
     pf' = { ...pf, member: pf.member.set((p, a), "active") },
     oa' = oa, ib' = ib, pc' = pc, gh' = { ...gh, last: eff("join", p, 0, true) },
@@ -897,18 +910,13 @@ module oauth_mcp {
   action produceItem(i: int, p: str, a: str, kind: str, leaky: bool): bool = all {
     not(ib.items.get(i).live), pf.member.get((p, a)) == "active", not(pf.banned.contains(p)),
     kind != "intro" or not(pf.minor.contains(p)),
-    ib' = { ...ib, items: ib.items.set(i, { live: true, person: p, app: a, kind: kind, seen: false, oppOpen: true, leaky: leaky, teenOk: false }) },
+    ib' = { ...ib, items: ib.items.set(i, { live: true, person: p, app: a, kind: kind, seen: false, oppOpen: true, leaky: leaky, teenOk: false, peersPassed: false, retiredForAge: false }) },
     oa' = oa, pf' = pf, pc' = pc, gh' = { ...gh, last: eff("item", p, 0, true) },
   }
-  /**
-   * Owner decision 2026-11-22: a friends.help teen item (an intro or a probe of a teen friendship introduction)
-   * for a teen-ready minor, made only while teen introductions are not stopped and the rule holds (P9 to P15 in
-   * the network).
-   */
   action produceTeenItem(i: int, p: str, kind: str, leaky: bool): bool = all {
     not(ib.items.get(i).live), pf.member.get((p, "friendship")) == "active", not(pf.banned.contains(p)),
     kind != "own", not(pf.teenStopped), teenReadyIn(pf, p),
-    ib' = { ...ib, items: ib.items.set(i, { live: true, person: p, app: "friendship", kind: kind, seen: false, oppOpen: true, leaky: leaky, teenOk: true }) },
+    ib' = { ...ib, items: ib.items.set(i, { live: true, person: p, app: "friendship", kind: kind, seen: false, oppOpen: true, leaky: leaky, teenOk: true, peersPassed: true, retiredForAge: false }) },
     oa' = oa, pf' = pf, pc' = pc, gh' = { ...gh, last: eff("teenItem", p, 0, true) },
   }
   /** The opportunity behind an item closes (completed, cancelled, skipped). The item is not touched. */
@@ -934,7 +942,14 @@ module oauth_mcp {
     REQS.filter(g => liveG(o, g) and ns.contains(o.grants.get(g).phone) and apps.contains(o.grants.get(g).app))
   /** Every app of the number (pg-store.ts forgetPhone and forgetPerson with no app), also love. */
   def forgetAllOa(o: OAuth, ns: Set[str]): OAuth = APPS.fold(o, (acc, a) => revokeAllForgetOa(acc, ns, a))
-  /** The ghost and inbox side of a forget of `apps` on the numbers `ns`. */
+  def forgetInbox(p: str, apps: Set[str], updated: OAuth, gone: Set[int]): Inbox = {
+    active: unlinkAfter(ib.active, oa, updated, gone),
+    items: ITEMS.mapBy(i => {
+      val update = ib.items.get(i)
+      if (update.person == p and apps.contains(update.app)) EMPTY_ITEM else update
+    }),
+  }
+
   def forgetGh(gone: Set[int], last: Effect): Ghost =
     { ...gh, audits: gh.audits.union(gone.map(g => ("revoked", g))), revokedEver: gh.revokedEver.union(gone), last: last }
 
@@ -954,10 +969,10 @@ module oauth_mcp {
         oa' = oa, ib' = ib, pf' = pf, gh' = { ...gh, last: eff("leave", p, 0, false) },
       } else all {
         oa' = o2,
-        ib' = { ...ib, active: unlinkAfter(ib.active, oa, o2, gone) },
+        ib' = forgetInbox(p, Set(a), o2, gone),
         gh' = forgetGh(gone, eff("leave", p, 0, true)),
         // The Network forgets the member: a later join is a new member with no hold.
-        pf' = { ...pf, member: pf.member.set((p, a), "removed"), forgotten: pf.forgotten.union(ns.map(n => (n, a))),
+        pf' = { ...pf, member: pf.member.set((p, a), "removed"), agePassed: if (a == "friendship") pf.agePassed.exclude(Set(p)) else pf.agePassed, forgotten: pf.forgotten.union(ns.map(n => (n, a))),
                 netHeld: pf.netHeld.exclude(Set((p, a))) },
       },
       pc' = pc,
@@ -976,12 +991,12 @@ module oauth_mcp {
     all {
       ns.size() > 0,
       oa' = o2,
-      ib' = { ...ib, active: unlinkAfter(ib.active, oa, o2, gone) },
+      ib' = forgetInbox(p, APPS, o2, gone),
       gh' = forgetGh(gone, eff("deleteAll", p, 0, true)),
       pf' = { ...pf,
         owner: pf.owner.keys().mapBy(n => if (ns.contains(n)) NONE else pf.owner.get(n)),
         deleted: pf.deleted.union(Set(p)), netHeld: pf.netHeld.filter(k => k._1 != p),
-        birthExact: pf.birthExact.exclude(Set(p)),
+        birthExact: pf.birthExact.exclude(Set(p)), agePassed: pf.agePassed.exclude(Set(p)),
         member: pf.member.keys().mapBy(k => if (k._1 == p) "removed" else pf.member.get(k)),
         forgotten: pf.forgotten.union(tuples(ns, APPS)) },
       pc' = pc,
@@ -1000,10 +1015,10 @@ module oauth_mcp {
     all {
       ns.size() > 0, apps.size() > 0,
       oa' = o2,
-      ib' = { ...ib, active: unlinkAfter(ib.active, oa, o2, gone) },
+      ib' = forgetInbox(p, APPS, o2, gone),
       gh' = forgetGh(gone, eff("decline", p, 0, true)),
       pf' = { ...pf, member: pf.member.keys().mapBy(k => if (k._1 == p) "removed" else pf.member.get(k)),
-              minor: pf.minor.union(Set(p)), under13: pf.under13.union(Set(p)), forgotten: pf.forgotten.union(tuples(ns, APPS)),
+              minor: pf.minor.union(Set(p)), under13: pf.under13.union(Set(p)), agePassed: pf.agePassed.exclude(Set(p)), forgotten: pf.forgotten.union(tuples(ns, APPS)),
               netHeld: pf.netHeld.filter(k => k._1 != p) },
       pc' = pc,
     }
@@ -1059,7 +1074,7 @@ module oauth_mcp {
       flowFamily(r, c, n, a, h, b, b2), clientFamily(r, t), toolFamily(t, h, a), ownEndpointTools(t, h, a),
       grantItemFamily(i, kind, b),
       // Owner decision 2026-11-22: the teen path (birth date, stop, resume, teen item, sweep, report).
-      any { teenBirthDate(p), teenStop, teenResume, produceTeenItem(i, p, kind, b), teenItemEnds(i), teenReadyLost(p) },
+      any { teenBirthDate(p), teenAgePass(p, b), peerAgePass(i, b), teenStop, teenResume, produceTeenItem(i, p, kind, b), teenItemEnds(i), teenReadyLost(p) },
       // the environment: the person cancels or revokes, a process stops, clocks and the sweep,
       // the network and its inbox, staff and account changes
       any {
@@ -1226,11 +1241,12 @@ module oauth_mcp {
    * is still readable (spec/connectorTools.md).
    */
   def teenReadable(i: int): bool =
-    ib.items.get(i).teenOk and not(pf.teenStopped) and teenReadyIn(pf, ib.items.get(i).person)
+    ib.items.get(i).teenOk and ib.items.get(i).peersPassed and not(pf.teenStopped) and teenReadyIn(pf, ib.items.get(i).person)
   // Changed (owner decision 2026-11-22, spec/friendIntroAge.md teenFriendAgeRule): a reader who is not an adult
   // reads about another member only through a teen item that the rule allows now.
   val teenFriendAgeRule = gh.last.kind == "getUpdates" implies
-    gh.last.items.forall(i => not(ib.items.get(i).kind != "own" and pf.minor.contains(gh.last.person)) or teenReadable(i))
+    gh.last.items.forall(i => ib.items.get(i).kind == "own" or
+      (not(ib.items.get(i).teenOk) and not(pf.minor.contains(gh.last.person))) or teenReadable(i))
   // While teen introductions are stopped a minor reads only items about themselves (the earlier noIntroToMinor).
   val teenSwitchOffNoMinor = (gh.last.kind == "getUpdates" and pf.teenStopped) implies
     gh.last.items.forall(i => not(ib.items.get(i).kind != "own" and pf.minor.contains(gh.last.person)))
@@ -1240,7 +1256,7 @@ module oauth_mcp {
    * is marked seen only when it was retired for a reader who cannot be matched.
    */
   val withheldStaysUnseen = ITEMS.forall(i => (ib.items.get(i).live and ib.items.get(i).leaky and ib.items.get(i).oppOpen and ib.items.get(i).seen)
-    implies (ib.items.get(i).kind != "own" and pf.minor.contains(ib.items.get(i).person) and not(teenReadable(i))))
+    implies (ib.items.get(i).kind != "own" and ib.items.get(i).retiredForAge))
 
   /**
    * SD-430. next_step "They answer by replying to the text": an update shown as new must still
@@ -1297,7 +1313,15 @@ module oauth_mcp {
     gh.last.status == clientHost(gr.client) and gh.last.app == gr.app
   }
 
+  val removedHasNoInbox = ITEMS.forall(i => {
+    val update = ib.items.get(i)
+    if (update.live) pf.member.get((update.person, update.app)) != "removed" else true
+  })
+  val belowMinimumCannotJoin =
+    pf.under13.forall(p => APPS.forall(a => pf.member.get((p, a)) == "removed"))
+
   val safety = and {
+    removedHasNoInbox, belowMinimumCannotJoin,
     noBannedUse, replayIsTrue, codeOnce, oneRefreshHead, revokedTerminal, servedOnLiveOwnGrant,
     activeKeptWhileLive, grantDiesWithPerson, heldIsHeld, teenFriendAgeRule, teenSwitchOffNoMinor, withheldStaysUnseen, noStaleUpdate,
     everyRevocationAudited, oneOutcome, grantHasCodeAndAudit, requestRetention, clientKeptOnceGranted,
@@ -1444,6 +1468,16 @@ module oauth_mcp {
       .then(refrCheck(2)).then(consentsRevoke(1)).then(refrRotate(2))
       .expect(gh.last.kind == "refreshStale" and not(gh.audits.contains(("refresh_replay", 1))) and safety)
 
+  run leaveRejoinInboxTest =
+    init.then(produceItem(1, "p1", "friendship", "intro", false)).then(produceItem(2, "p1", "career", "own", false))
+      .then(leave("p1", "friendship", false)).then(join("p1", "friendship")).then(connect(1, "cF", false))
+      .then(getUpdates(1, "friendship", "friendship"))
+      .expect(gh.last.items == Set() and not(ib.items.get(1).live) and ib.items.get(2).live and safety)
+      .then(deleteAll("p1")).expect(ITEMS.forall(i => not(ib.items.get(i).live)) and safety)
+
+  run underAgeRejoinTest =
+    init.then(declineUnder13("p1")).then(join("p1", "friendship")).fail()
+
   /** SD-089 fix (e2e "an under-13 decline deletes the person's grants on every app"). */
   run declineDeletesGrantTest =
     init.then(connect(1, "cF", false)).then(connect(2, "cP", false))
@@ -1492,12 +1526,33 @@ module oauth_mcp {
       .then(becomeMinor("p1")).then(getUpdates(1, "friendship", "friendship"))
       .expect(gh.last.items == Set(2) and ib.items.get(1).seen and ib.items.get(2).seen and teenFriendAgeRule and safety)
 
-  /**
-   * Owner decision 2026-11-22, answers A2 to A5: a minor with an exact birth date reads a friends.help teen intro
-   * with no staff step; after the stop the next teen intro is retired, and the minor reads only their own items.
-   */
-  run teenIntroReadTest =
+  run agePassNeededBeforeIntroTest =
     init.then(connect(1, "cF", false)).then(becomeMinor("p1")).then(teenBirthDate("p1"))
+      .then(produceTeenItem(1, "p1", "intro", false)).fail()
+
+  run passRestoredBeforeReadTest =
+    init.then(connect(1, "cF", false)).then(becomeMinor("p1")).then(teenBirthDate("p1")).then(teenAgePass("p1", true))
+      .then(produceTeenItem(1, "p1", "intro", false)).then(teenAgePass("p1", false)).then(teenAgePass("p1", true))
+      .then(getUpdates(1, "friendship", "friendship")).expect(gh.last.items == Set(1) and ib.items.get(1).seen and safety)
+
+  run ageFailureAtReadRetiresTest =
+    init.then(connect(1, "cF", false)).then(becomeMinor("p1")).then(teenBirthDate("p1")).then(teenAgePass("p1", true))
+      .then(produceTeenItem(1, "p1", "intro", false)).then(teenAgePass("p1", false))
+      .then(getUpdates(1, "friendship", "friendship")).expect(gh.last.items == Set() and ib.items.get(1).seen and safety)
+      .then(teenAgePass("p1", true)).then(getUpdates(1, "friendship", "friendship"))
+      .expect(gh.last.items == Set() and ib.items.get(1).retiredForAge and safety)
+
+  run adultPartnerChecksRosterAtReadTest =
+    init.then(connect(1, "cF", false)).then(teenBirthDate("p1")).then(teenAgePass("p1", true))
+      .then(produceTeenItem(1, "p1", "intro", false)).then(peerAgePass(1, false)).then(peerAgePass(1, true))
+      .then(getUpdates(1, "friendship", "friendship")).expect(gh.last.items == Set(1) and safety)
+      .then(produceTeenItem(2, "p1", "probe", false)).then(peerAgePass(2, false))
+      .then(getUpdates(1, "friendship", "friendship")).expect(gh.last.items == Set() and ib.items.get(2).retiredForAge and safety)
+      .then(peerAgePass(2, true)).then(getUpdates(1, "friendship", "friendship"))
+      .expect(gh.last.items == Set() and safety)
+
+  run teenIntroReadTest =
+    init.then(connect(1, "cF", false)).then(becomeMinor("p1")).then(teenBirthDate("p1")).then(teenAgePass("p1", true))
       .then(produceTeenItem(1, "p1", "intro", false)).then(getUpdates(1, "friendship", "friendship"))
       .expect(gh.last.items == Set(1) and teenFriendAgeRule and safety)
       .then(produceTeenItem(2, "p1", "probe", false)).then(teenStop).then(getUpdates(1, "friendship", "friendship"))
@@ -1505,21 +1560,21 @@ module oauth_mcp {
 
   /** A minor without an exact birth date gets no teen item; a barred minor gets none either. */
   run teenNoBirthDateTest =
-    init.then(connect(1, "cF", false)).then(becomeMinor("p1"))
+    init.then(connect(1, "cF", false)).then(becomeMinor("p1")).then(teenAgePass("p1", true))
       .then(produceTeenItem(1, "p1", "intro", false)).fail()
   run teenBarredTest =
-    init.then(connect(1, "cF", false)).then(becomeMinor("p1")).then(teenBirthDate("p1")).then(teenReadyLost("p1"))
+    init.then(connect(1, "cF", false)).then(becomeMinor("p1")).then(teenBirthDate("p1")).then(teenAgePass("p1", true)).then(teenReadyLost("p1"))
       .then(produceTeenItem(1, "p1", "intro", false)).fail()
   /** The bar is on the number. After erasure a new minor on the same number with a birth date is not teen ready. */
   run teenBarAfterEraseTest =
-    init.then(becomeMinor("p1")).then(teenBirthDate("p1")).then(teenReadyLost("p1"))
+    init.then(becomeMinor("p1")).then(teenBirthDate("p1")).then(teenAgePass("p1", true)).then(teenReadyLost("p1"))
       .then(deleteAll("p1")).then(createPerson("n1")).then(becomeMinor("p2"))
-      .then(join("p2", "friendship")).then(teenBirthDate("p2"))
+      .then(join("p2", "friendship")).then(teenBirthDate("p2")).then(teenAgePass("p2", true))
       .expect(pf.owner.get("n1") == "p2" and pf.teenBarred.contains("n1") and not(teenReadyIn(pf, "p2")) and safety)
       .then(produceTeenItem(1, "p2", "intro", false)).fail()
   /** The bar moves with a number change: the person on the new number is still barred. */
   run teenBarMovesTest =
-    init.then(becomeMinor("p1")).then(teenBirthDate("p1")).then(teenReadyLost("p1"))
+    init.then(becomeMinor("p1")).then(teenBirthDate("p1")).then(teenAgePass("p1", true)).then(teenReadyLost("p1"))
       .then(movePhone("p1", "n1", "n2"))
       .expect(pf.teenBarred.contains("n2") and not(teenReadyIn(pf, "p1")) and safety)
       .then(produceTeenItem(1, "p1", "intro", false)).fail()

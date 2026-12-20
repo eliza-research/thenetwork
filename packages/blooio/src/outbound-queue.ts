@@ -703,8 +703,7 @@ export class OutboundQueue {
     // Admit only the current canonical member and immutable payload, after the async gates.
     // Erasure and admission share the person/member row fences. No remote I/O holds these locks.
     const admission = await this.sql.begin(async tx => {
-      await tx`select set_config('app.app_id',${this.app},true),
-        set_config('app.age_as_of',${new Date(this.now).toISOString()},true)`;
+      await tx`select set_config('app.app_id',${this.app},true)`;
       if (await this.o.checks.lockAdmission?.(row, tx) === false) return "stale_view";
       let member: MemberDeliverySettings | undefined;
       if (row.memberId) {
@@ -728,6 +727,7 @@ export class OutboundQueue {
       // The consent ledger again, for every row (a direct text to a non-member too): a STOP that came during the gates wins.
       if (consentPolicy(row.kind==="compliance", await this.guarded(()=>this.o.checks.optedOut?.(row)??false,true))==="OptedOut") return "refused_opted_out";
       // Recheck eligibility after person/member fences; app state fences were acquired first, as in canonical erasure.
+      if (this.o.checks.admit) await tx`select set_config('app.age_as_of',${new Date(this.now).toISOString()},true)`;
       const decision = await this.o.checks.admit?.(row, tx);
       const start = this.now;
       const pending = tx`id=${row.id} and app_id=${row.app} and line=${this.line} and status=${row.status} and lease_until is null

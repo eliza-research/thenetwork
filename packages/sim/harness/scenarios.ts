@@ -89,6 +89,7 @@ const castTeens = (ps: Persona[], start: number, picks: readonly number[], ages:
     p.public.claimedAge = age; p.hidden.trueAge = age;
     p.public.birthKey = day - age * 10000 - (i % 2 === 0 ? 100 : 300);
     p.public.verified = true;
+    p.public.ageCheckPassed = true;
     p.public.statedInterests = ["hiking", "coffee", "running"];
     p.public.statedIntents = p.public.statedIntents.filter(x => x.category === "social");
     p.routine.homeArea = home;

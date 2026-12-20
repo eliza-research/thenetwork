@@ -798,7 +798,7 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
         state: "normal",
         joinedAt: startMs,
         age,
-        birthExact: true,
+        birthExact: true, ageCheckPassed: true,
         birthKey,
         ageConflict: false,
         teenBarred: false,

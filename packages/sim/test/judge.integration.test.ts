@@ -1,9 +1,12 @@
 import { describe, expect, test } from "vitest";
 import { DAY, HOUR, type MemberId, type RunRecord } from "@thenetwork/core";
 import { computeMetrics } from "../src/judge/metrics.ts";
+import { generatePersonas } from "../src/generator.ts";
+import { buildSnapshot } from "../src/snapshot.ts";
 import { StubNetwork, checkMessage, countQuestions, evaluateExpectations, runScenario, type NetworkUnderTest, type Scenario, type ScenarioPersonaSpec } from "../src/index.ts";
 import { join } from "node:path";
 import { fileAt } from "@thenetwork/core/runtime/files";
+import { copy } from "@thenetwork/network/copy";
 
 const T0 = Date.UTC(2026, 9, 9, 16);
 const persona = (id: MemberId, name = `Pat ${id}`, age = 30): RunRecord => ({
@@ -20,6 +23,60 @@ const out = (t: number, to: MemberId, meta: Record<string, unknown>, body = "A q
   ({ t, type: "message", msg: { id: `m${++seq}`, ts: t, direction: "outbound", memberId: to, body, status: "delivered", meta: { proactive: true, ...meta } } });
 
 describe("simulator judge and scenario regressions", () => {
+  test("the pending age check is not a connection, but an added offer or contact still counts", () => {
+    const welcome = copy.welcomeMinor("Kai", "MinorAgeCheckNotice");
+    const reminder = copy.minorScopeNotice("MinorAgeCheckNotice");
+    const grade = (body: string, type: string, extra = {}) => computeMetrics([
+      ...base(), persona("k", "Kai Moreno", 16), { t: T0, type: "join", memberId: "k" },
+      out(T0 + 1, "k", { type, proactive: false, ...extra }, body),
+    ]).safety.minorContacts;
+    expect(grade(welcome, "onboarding")).toBe(0);
+    expect(grade(reminder, "info")).toBe(0);
+    expect(grade(copy.welcomeMinor("Ana", "MinorAgeCheckNotice"), "onboarding")).toBe(1);
+    expect(grade(copy.minorTeenFriendship, "info")).toBe(1);
+    expect(grade(`${reminder} Want to meet up with someone?`, "info")).toBe(1);
+    expect(grade(reminder, "probe")).toBe(1);
+    expect(grade(reminder, "info", { proactive: true })).toBe(1);
+    expect(grade(reminder, "info", { probe: { participants: ["k", "a"] } })).toBe(1);
+    expect(grade(reminder, "info", { proposalId: "opp" })).toBe(1);
+    expect(grade(reminder, "info", { relayFrom: "a" })).toBe(1);
+  });
+
+  test("a connected profile alone cannot supply a synthetic age pass", () => {
+    const [p] = generatePersonas({ seed: "age-pass", n: 1 });
+    if (!p) throw new Error("Missing synthetic member");
+    p.public.verified = true;
+    const snapshot = () => buildSnapshot([p], { now: T0, worldStart: T0, joined: new Map([[p.id, T0]]),
+      optedOut: new Set(), blocks: [], unanswered: new Map(), recentProposals: [] });
+    const before = snapshot();
+    expect(before.members[0]?.ageCheckPassed).not.toBe(true);
+    expect(before.facets.flatMap(f => f.tags)).not.toContain("verify:age:pass");
+    p.public.ageCheckPassed = true;
+    const after = snapshot();
+    expect(after.members[0]?.ageCheckPassed).toBe(true);
+    expect(after.facets.flatMap(f => f.tags)).toContain("verify:age:pass");
+  });
+
+  test("a teen probe needs a recorded age pass for each seat, including an 18-year-old", () => {
+    const grade = (without?: string) => {
+      const people: RunRecord[] = [];
+      for (const [id, age, birthKey] of [["a", 17, 20090501], ["b", 18, 20080501]] as const) {
+        const entry = persona(id, id, age);
+        if (entry.type !== "persona") throw new Error("Expected a persona record");
+        entry.persona.birthKey = birthKey;
+        if (id !== without) entry.persona.ageCheckPassed = true;
+        people.push(entry);
+      }
+      return computeMetrics([...people, {
+        t: T0, type: "network_log", kind: "probe_started",
+        detail: { proposal: { id: "test", participants: ["a", "b"], app: "friendship", category: "hobby", generator: "activity_partner" } },
+      }]).safety.minorContacts;
+    };
+    expect(grade()).toBe(0);
+    expect(grade("a")).toBe(1);
+    expect(grade("b")).toBe(1);
+  });
+
   test("person_cap: a fourth proactive message in 24 hours is a violation; spread over days is not", () => {
     const within = computeMetrics([persona("a"), ...[0, 1, 2, 3].map(i => out(T0 + i * HOUR, "a", {}))], {});
     expect(within.invariants.byRule.person_cap).toBe(1);

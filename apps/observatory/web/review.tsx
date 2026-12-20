@@ -183,15 +183,15 @@ function useReviewCtl(cardKey: string): ReviewDraft {
 }
 
 function teenIntroBlock(o: Opp): string | undefined {
-  const participants = o.participants.map(id => store.members.get(id));
-  const roster = [...o.participants, ...(o.alternates ?? [])].map(id => store.members.get(id));
+  const roster = [...new Set([...o.participants, ...(o.alternates ?? [])])].map(id => store.members.get(id));
   if (!roster.some(m => m?.minor)) return undefined;
   if (store.game?.unified?.teenStop || store.teenIntrosStopped) return "Teen introductions are stopped";
   if (!teenFriendApp(store.app)) return "Members under 18 are never introduced on this app";
   if (o.domain && o.domain !== "friendship") return "Members under 18 receive friendship introductions only";
   if (o.category && !teenFriendCategory(store.app, o.category)) return "Members under 18 receive friendship introductions only";
-  if (!teenRosterSizeAllowed(true, o.participants.length)) return "Teen introductions must have 2 to 6 people";
-  if (participants.some(m => !m || m.ageUnknown) || roster.some(m => m?.ageUnknown)) return "A participant has an unknown age";
+  if (!teenRosterSizeAllowed(true, roster.length)) return "Teen introductions must have 2 to 6 people";
+  if (roster.some(m => !m || m.ageUnknown)) return "A participant has an unknown age";
+  if (o.teenChecksPending) return "Every participant needs a current staff age check on this app";
   for (const m of roster) {
     if (m?.age !== undefined && (m.age < teenFriendMinAge || m.age > teenFriendMaxAge)) {
       return "Nobody aged 19 or older can be introduced to a minor";
