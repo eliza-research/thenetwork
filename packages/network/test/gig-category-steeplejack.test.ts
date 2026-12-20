@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import { isGigCommand, parseGigPosting } from "../src/gigs.ts";
 
 test("a steeplejack gig reads as labor_moving like a roofer gig", () => {
