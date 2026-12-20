@@ -75,6 +75,7 @@ export function landingAgents(app: AppKey): AgentId[] {
 export function agentHref(agent: AgentId, links: Pick<LandingLinks, "prompt" | "skillUrl">): string | undefined {
   const template = agentLinkTemplate(agent);
   if (template === "") return undefined;
+  if ((template.includes("{q}") && !links.prompt.trim()) || (template.includes("{skill}") && !links.skillUrl.trim())) return undefined;
   return template.replace("{q}", encodeURIComponent(links.prompt)).replace("{skill}", encodeURIComponent(links.skillUrl));
 }
 
