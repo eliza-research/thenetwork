@@ -174,7 +174,8 @@ export function buildPublicView(snap: WorldSnapshot, cfg: ScreenConfig, o: Publi
     }
     const a = refOf.get(e.from), b = refOf.get(e.to);
     if (!a || !b || a === b) continue;
-    const k = `${a}|${b}|${e.type}`;
+    const symmetric = e.type === "knows" || e.type === "met";
+    const k = symmetric && b < a ? `${b}|${a}|${e.type}` : `${a}|${b}|${e.type}`;
     if (seen.has(k)) continue;
     seen.add(k);
     relationships.push({ a, b, type: e.type === "blocked" ? `${a} blocked ${b}` : e.type });
