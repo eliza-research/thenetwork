@@ -40,7 +40,9 @@ describe("Vietnamese counterpart feedback", () => {
       "tôi không thích buổi hẹn", "buổi hẹn rất tệ",
       "cảm thấy khó xử", "anh ấy thô lỗ",
       "không hợp nhau chút nào", "buổi gặp tệ",
-      "cuộc trò chuyện chán",
+      "cuộc trò chuyện chán", "tôi không thích anh ấy",
+      "TÔI KHÔNG THÍCH CÔ ẤY.", "không thích cô ấy",
+      "tôi không thích anh ấy chút nào",
     ];
     for (const sample of negative) {
       expect(feedbackOf(sample).sentiment, sample).toBe("negative");
@@ -103,6 +105,12 @@ describe("Vietnamese counterpart feedback", () => {
     expect(againDeclineForCounterpart("không muốn gặp lại Minh", ["Minh"])).toBe(true);
     expect(againDeclineForCounterpart("không muốn gặp Minh lần nữa", ["Minh"])).toBe(true);
     expect(againDeclineForCounterpart("có lẽ tôi muốn gặp lại Ana", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("Tôi không có ý định gặp lại Ana.", ["Marko"])).toBe(false);
+    expect(againDeclineForCounterpart("Tôi không có ý định gặp lại Ana.", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("không có ý định gặp lại José", ["José"])).toBe(true);
+    expect(againDeclineForCounterpart("không có ý định gặp lại José", ["Jos"])).toBe(false);
+    expect(againDeclineForCounterpart("không có ý định gặp lại", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("không có ý định gặp lại anh ấy", ["Ana"])).toBe(true);
   });
 
   test("benign controls stay unread", () => {

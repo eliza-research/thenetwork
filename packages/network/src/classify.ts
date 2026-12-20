@@ -1572,6 +1572,7 @@ const VI_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:gặp|buổi|hợp nhau|cảm ơ
 const VI_NAME = String.raw`(?<name>(?!(?:anh|chị|cô|ông|bà|họ|em|bạn|trai|gái|phim|nữa|lại|lần|mai|nhưng|thêm|việc|điều|ấy|không|chắc|muốn|vui|nhé)(?![\p{L}\p{M}]))[\p{L}][\p{L}\p{M}'-]*)`;
 const VI_NAMED_DECLINE_AGAIN = new RegExp(String.raw`(?<![\p{L}\p{M}])(?:không|chẳng) muốn gặp lại ${VI_NAME}(?![\p{L}\p{M}])`, "gu");
 const VI_NAMED_DECLINE_ONCE_MORE = new RegExp(String.raw`(?<![\p{L}\p{M}])(?:không|chẳng) muốn gặp ${VI_NAME} (?:lần nữa|nữa)(?![\p{L}\p{M}])`, "gu");
+const VI_NAMED_DECLINE_NO_INTENTION = new RegExp(String.raw`(?<![\p{L}\p{M}])(?:tôi )?không có ý định gặp lại ${VI_NAME}(?![\p{L}\p{M}])`, "gu");
 const VI_OBJECT = String.raw`(?:món ăn|cà phê|âm nhạc|bộ phim|phim|thời tiết)`;
 const VI_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "cảm ơn lần nữa" reads as
@@ -1610,6 +1611,7 @@ const VI_FEEDBACK_TABLE: [RegExp, string][] = [
   [VI_NAMED_DECLINE_ONCE_MORE, "don't want to meet them again"],
   [/(?<![\p{L}\p{M}])(?:tôi )?(?:không|chẳng) muốn gặp lại(?: anh ấy| cô ấy| bạn ấy| nữa)?(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
   [/(?<![\p{L}\p{M}])(?:tôi )?(?:không|chẳng) muốn gặp (?:anh ấy |cô ấy |bạn ấy )?lần nữa(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [VI_NAMED_DECLINE_NO_INTENTION, "don't want to meet them again"],
   [/(?<![\p{L}\p{M}])(?:tôi )?không có ý định gặp lại(?: anh ấy| cô ấy)?(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
   [/(?<![\p{L}\p{M}])(?:tôi )?(?:không|chẳng) muốn (?:làm lại|lặp lại) (?:việc này|điều này)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
   [/(?<![\p{L}\p{M}])một lần là đủ(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
@@ -1619,7 +1621,7 @@ const VI_FEEDBACK_TABLE: [RegExp, string][] = [
   [/(?<![\p{L}\p{M}])(?:chúng tôi )?không có điểm chung(?![\p{L}\p{M}])/gu, "nothing in common"],
   [/(?<![\p{L}\p{M}])(?:chúng tôi )?không có nhiều điểm chung(?![\p{L}\p{M}])/gu, "not much in common"],
   [/(?<![\p{L}\p{M}])(?:anh ấy |cô ấy )?không phải gu của tôi(?![\p{L}\p{M}])/gu, "not my type"],
-  [/(?<![\p{L}\p{M}])(?:tôi )?không thích (?:buổi gặp|buổi hẹn)(?: chút nào)?(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:tôi )?không thích (?:buổi gặp|buổi hẹn|anh ấy|cô ấy)(?: chút nào)?(?![\p{L}\p{M}])/gu, "didn't enjoy"],
   [/(?<![\p{L}\p{M}])(?:buổi gặp|buổi hẹn) không vui(?![\p{L}\p{M}])/gu, "was not fun"],
   [/(?<![\p{L}\p{M}])không vui chút nào(?![\p{L}\p{M}])/gu, "was not fun"],
   // Negative: awkward, uncomfortable, rude, boring, weird,
@@ -1668,6 +1670,7 @@ function vietnameseFeedbackText(t: string, keepNamedDecline = false): string {
       `don't want to meet ${name} again`;
     out = out.replace(VI_NAMED_DECLINE_AGAIN, keep);
     out = out.replace(VI_NAMED_DECLINE_ONCE_MORE, keep);
+    out = out.replace(VI_NAMED_DECLINE_NO_INTENTION, keep);
   }
   for (const [rx, repl] of VI_FEEDBACK_TABLE) out = out.replace(rx, repl);
   return out;
