@@ -28,3 +28,17 @@ test("spaced/hyphenated spelling also reads as labor_moving with counted slots",
   expect(parseGigPosting("post a gig: need 2 steeple-jacks in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
   expect(parseGigPosting("post a gig: need two steeple-jacks in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
 });
+
+describe("steeplejack assistant head noun", () => {
+  it("classifies a steeplejack's assistant as writing_ops", () => {
+    expect(parseGigPosting("post a gig: need a steeplejack's assistant in Brooklyn, $50/hr").category).toBe("writing_ops");
+  });
+  it("classifies counted steeplejack assistants as writing_ops with slots", () => {
+    const parsed = parseGigPosting("post a gig: need 2 steeplejack assistants in Brooklyn, $50/hr");
+    expect(parsed.category).toBe("writing_ops");
+    expect(parsed.slots).toBe(2);
+  });
+  it("still classifies a plain steeplejack as labor_moving", () => {
+    expect(parseGigPosting("post a gig: need a steeplejack in Brooklyn, $50/hr").category).toBe("labor_moving");
+  });
+});
