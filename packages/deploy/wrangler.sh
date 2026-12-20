@@ -72,9 +72,9 @@ decide() {
       dryrun) case "$a" in --dry-run) dry_run=1; last=dry_run ;; --dry-run=true) dry_run=1 ;; *) dry_run=0 ;; esac; continue ;;
       nodryrun) dry_run=0; continue ;;
       remote|r) case "$a" in *=false) remote=0 ;; *=*) remote=1 ;; *) remote=1; last=remote ;; esac; continue ;;
-      noremote|nor) remote=0; continue ;;
+      noremote|nor) case "${a#*=}" in "$a"|true) remote=0 ;; *) remote=1 ;; esac; continue ;;
       tunnel) case "$a" in *=false) tunnel=0 ;; *=*) tunnel=1 ;; *) tunnel=1; last=tunnel ;; esac; continue ;;
-      notunnel) tunnel=0; continue ;;
+      notunnel) case "${a#*=}" in "$a"|true) tunnel=0 ;; *) tunnel=1 ;; esac; continue ;;
       help|h) case "$a" in --help|-h) help=1; last=help ;; --help=true|-h=true) help=1 ;; *) help=0 ;; esac; continue ;;
       nohelp|noh) help=0; continue ;;
     esac
