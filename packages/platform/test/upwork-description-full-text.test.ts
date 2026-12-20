@@ -101,4 +101,29 @@ describe("UpworkGigProvider reads the full description, not the display snippet"
       "Short summary without budget or stack details.",
     );
   });
+
+  test("falls back to the summary when description is an empty string", async () => {
+    const fetchImpl: ExternalRecFetchContext["fetchImpl"] = async () =>
+      new Response(
+        JSON.stringify({
+          jobs: [
+            {
+              id: "upw_full_3",
+              title: "Build customer portal",
+              summary: "Stack: Postgres. Budget: $4,000 - $6,000 for the milestone.",
+              description: "",
+              clientName: "Acme Labs",
+            },
+          ],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+
+    const res = await new UpworkGigProvider().fetchCandidates(QUERY, ctx(fetchImpl));
+
+    expect(res.ok).toBe(true);
+    expect(res.candidates).toHaveLength(1);
+    expect(res.candidates[0]!.priceCents).toBe(500_000);
+    expect(res.candidates[0]!.tags).toContain("skill:backend_postgres");
+  });
 });
