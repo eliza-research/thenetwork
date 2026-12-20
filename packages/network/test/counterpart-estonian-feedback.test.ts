@@ -101,6 +101,70 @@ describe("Estonian counterpart feedback", () => {
     expect(againDeclineForCounterpart("ei taha filmi uuesti vaadata", ["Anna"])).toBe(false);
   });
 
+  test("a hedged bare repeat is not a yes, the bare repeat still is", () => {
+    const hedged = [
+      "pole kindel, kas kohtume uuesti",
+      "pole kindel kas kohtume uuesti",
+      "ei tea, kas kohtume uuesti",
+      "ei ole kindel, kas kohtume uuesti",
+      "pole kindel, kas kohtume veel kord",
+      "võib-olla kohtume uuesti",
+      "võib-olla kohtume veel kord",
+      "võib-olla tahaksin uuesti kohtuda",
+      "võib-olla tahan teda uuesti näha",
+      "võib-olla tahan veel kord kohtuda",
+    ];
+    for (const sample of hedged) {
+      expect(feedbackOf(sample).again, sample).toBe(false);
+      expect(feedbackOf(sample).sentiment, sample).toBe("neutral");
+    }
+    expect(feedbackOf("kohtume uuesti").again).toBe(true);
+    expect(feedbackOf("loodan, et kohtume uuesti").again).toBe(true);
+  });
+
+  test("every repeat adverb declines only the named counterpart, either order", () => {
+    for (const adverb of ["enam", "uuesti", "veel kord"]) {
+      for (const sample of [
+        `ei taha ${adverb} Annaga kohtuda`,
+        `ei taha ${adverb} kohtuda Annaga`,
+        `ei taha ${adverb} Annat näha`,
+      ]) {
+        expect(againDeclineForCounterpart(sample, ["Anna"]), sample).toBe(true);
+        expect(againDeclineForCounterpart(sample, ["Jaan"]), sample).toBe(false);
+        expect(feedbackOf(sample).again, sample).toBe(false);
+      }
+    }
+    expect(againDeclineForCounterpart("ei tahaks enam kohtuda Annaga", ["Anna"])).toBe(true);
+    expect(againDeclineForCounterpart("ei tahaks enam kohtuda Annaga", ["Jaan"])).toBe(false);
+  });
+
+  test("unrelated objects stay unread in adjective, like and dislike shapes", () => {
+    const unrelated = [
+      "kohv oli tore", "kohv oli väga tore", "kohv oli hea",
+      "muusika oli igav", "muusika oli tore",
+      "koht oli tore", "koht oli ebamugav",
+      "tool oli tore", "kelner oli igav",
+      "ilm oli tore", "ilm oli igav",
+      "meri oli ilus", "muuseum oli huvitav",
+      "mulle ei meeldinud muusika", "mulle ei meeldinud koht",
+      "mulle ei meeldinud meri", "mulle ei meeldinud muuseum",
+      "mulle ei meeldinud ilm", "mulle ei meeldinud tool",
+      "mulle ei meeldinud kelner",
+      "mulle meeldis kohv", "mulle meeldis muusika",
+      "mulle väga meeldis muusika", "mulle meeldis väga kohv",
+      "kohv meeldis mulle", "muusika meeldis mulle väga",
+      "film meeldis mulle",
+    ];
+    for (const sample of unrelated) {
+      expect(feedbackOf(sample).sentiment, sample).toBe("neutral");
+      expect(feedbackOf(sample).again, sample).toBe(false);
+    }
+    // The person-shaped controls still read.
+    expect(feedbackOf("ta meeldis mulle väga").sentiment).toBe("positive");
+    expect(feedbackOf("mulle ei meeldinud").sentiment).toBe("negative");
+    expect(feedbackOf("kohtumine oli tore").sentiment).toBe("positive");
+  });
+
   test("benign controls stay unread", () => {
     const benign: [string, "positive" | "neutral" | "negative", boolean][] = [
       ["veel kord aitäh", "neutral", false],

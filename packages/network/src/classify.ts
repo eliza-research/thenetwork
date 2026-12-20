@@ -1548,7 +1548,9 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // double-spaced decline ("ei  taha  uuesti  kohtuda") still
 // declines. Guards run first: gratitude ("veel kord aitäh" is
 // thanks, not a repeat), a hedge ("pole kindel, kas tahan uuesti
-// kohtuda") and a negated negative ("ei olnud igav", "ta ei olnud
+// kohtuda", and the bare "pole kindel, kas kohtume uuesti" /
+// "võib-olla kohtume uuesti" with no "tahan" at all) and a negated
+// negative ("ei olnud igav", "ta ei olnud
 // ebaviisakas") stay unread, matching the English readers; a negated
 // meet-again ("ei taha teda enam näha", "ei tahaks uuesti kohtuda")
 // is a decline, never an again, and consumes its repeat cue before
@@ -1566,31 +1568,41 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // ending ("Annaga", "Annat", "Jaaniga", "Jaani"), so the nominative
 // form it can stand for is spelled out and only the one matching
 // the counterpart on file can fire.
-const ET_FEEDBACK_MARKER = /(?:kohtum|kohtuda|vestlus|keemia|meeldis|meeldinud|aitah|igav|ebamugav|ebaviisak|lobus|sobralik|uhist|film|kelner|tool|kohv|homme|kindel|motet|piisab|imelik|kohutav|ohkkond|tore|huvitav|naersime|nautisin|nautinud|tahan|tahaks|naha|korrata|kordame|erilist|halvasti|ebameeldiv|kulm|armas|naljakas|tutvuda|tuttavaks|lahe|imeline|suureparane|toit|ohtusook|muuseum|pildid|klappinud|tuup|veel kord|uuesti|ei tea|pole|polnud|raakida|veetsime|loodan|laks|hasti|voib-olla)/;
+const ET_FEEDBACK_MARKER = /(?:kohtum|kohtuda|vestlus|keemia|meeldis|meeldinud|aitah|igav|ebamugav|ebaviisak|lobus|sobralik|uhist|film|kelner|tool|kohv|muusika|homme|kindel|motet|piisab|imelik|kohutav|ohkkond|tore|huvitav|naersime|nautisin|nautinud|tahan|tahaks|naha|korrata|kordame|erilist|halvasti|ebameeldiv|kulm|armas|naljakas|tutvuda|tuttavaks|lahe|imeline|suureparane|toit|ohtusook|muuseum|pildid|klappinud|tuup|veel kord|uuesti|ei tea|pole|polnud|raakida|veetsime|loodan|laks|hasti|voib-olla)/;
 const ET_NAME_GA = String.raw`(?<name>(?!(?:temaga|nendega|filmiga)(?![a-z]))[a-z][a-z'-]*ga)`;
 const ET_NAME = String.raw`(?<name>(?!(?:filmi|toitu|ohtusooki|teda|neid)(?![a-z]))[a-z][a-z'-]*[a-z])`;
-const ET_NAMED_DECLINE_GA = new RegExp(String.raw`\b(?:ei taha|ei tahaks) (?:enam|uuesti) ${ET_NAME_GA} kohtuda\b`, "g");
-const ET_NAMED_DECLINE_GA_AFTER = new RegExp(String.raw`\b(?:ei taha|ei tahaks) uuesti kohtuda ${ET_NAME_GA}\b`, "g");
-const ET_NAMED_DECLINE_SEE = new RegExp(String.raw`\b(?:ei taha|ei tahaks) (?:enam|uuesti) ${ET_NAME} naha\b`, "g");
+// Both named orders take the same repeat adverbs, so "ei taha enam
+// kohtuda Annaga" and "ei taha veel kord Annaga kohtuda" decline
+// Anna alone instead of falling through to the generic decline.
+const ET_NAMED_DECLINE_GA = new RegExp(String.raw`\b(?:ei taha|ei tahaks) (?:enam|uuesti|veel kord) ${ET_NAME_GA} kohtuda\b`, "g");
+const ET_NAMED_DECLINE_GA_AFTER = new RegExp(String.raw`\b(?:ei taha|ei tahaks) (?:enam|uuesti|veel kord) kohtuda ${ET_NAME_GA}\b`, "g");
+const ET_NAMED_DECLINE_SEE = new RegExp(String.raw`\b(?:ei taha|ei tahaks) (?:enam|uuesti|veel kord) ${ET_NAME} naha\b`, "g");
+// One unrelated-object vocabulary shared by the adjective, like and
+// dislike guards, so "kohv oli tore" and "mulle ei meeldinud
+// muusika" stay unread just like "toit oli väga hea" always did.
+const ET_UNRELATED = String.raw`(?:toit|film|ohtusook|kohv|muusika|koht|meri|muuseum|ilm|tool|kelner)`;
 const ET_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "veel kord aitäh" reads as "thanks
   // again", which the again reader already strips before a yes.
   [/\b(?:veel kord aitah|aitah veel kord)\b/g, "thanks again"],
   [/\b(?:suur )?aitah\b/g, "thanks"],
   // A hedge about repeating is not a yes, and consumes its repeat cue
-  // within its own clause.
-  [/\b(?:pole kindel|ei ole kindel|ei tea),? kas (?:tahan|tahaksin|tahaks)[^.!?;]*?(?:uuesti|veel kord|korrata)\b/g, "not sure about meeting"],
-  [/\bvoib-olla (?:tahan|tahaksin) uuesti kohtuda\b/g, "not sure about meeting"],
+  // within its own clause — including the bare repeat with no
+  // "tahan" ("pole kindel, kas kohtume uuesti", "võib-olla kohtume
+  // uuesti"), which must not reach the "kohtume uuesti" row below.
+  [/\b(?:pole kindel|ei ole kindel|ei tea),? kas (?:(?!\baga\b)[^.!?;])*?(?:uuesti|veel kord|korrata)\b/g, "not sure about meeting"],
+  [/\bvoib-olla,? (?:(?!\baga\b)[^.!?;])*?(?:uuesti|veel kord|korrata)\b/g, "not sure about meeting"],
   // Unrelated subjects stay unread: food, weather, a film or a venue
-  // with a feedback adjective is not counterpart sentiment.
-  [/\b(?:toit|film|ohtusook|muuseum|meri) oli (?:vaga )?(?:hea|tore|huvitav|igav|suureparane|ilus|kohutav)\b|\bpildid olid (?:vaga )?(?:toredad|ilusad|huvitavad)\b|\bilm oli (?:vaga )?(?:hea|halb|ilus|kohutav)\b/g, "it was noted"],
-  [/\btool oli ebamugav\b/g, "it was noted"],
-  [/\bkelner oli (?:vaga )?(?:ebaviisakas|sobralik|tore)\b/g, "it was noted"],
+  // with a feedback adjective is not counterpart sentiment. The
+  // adjective, like and dislike guards share ET_UNRELATED, so no
+  // object is guarded in one shape and read in another.
+  [new RegExp(String.raw`\b${ET_UNRELATED} oli (?:vaga )?(?:hea|halb|tore|huvitav|igav|suureparane|ilus|kohutav|ebamugav|ebaviisakas|sobralik|lobus|lahe|imeline)\b|\bpildid olid (?:vaga )?(?:toredad|ilusad|huvitavad|igavad|kohutavad)\b`, "g"), "it was noted"],
   [/\b(?:tahan|ei taha) filmi (?:uuesti|veel kord) (?:vaadata|naha)\b/g, "it was noted"],
   // Liking the food (or film/dinner) is not praise of the counterpart:
-  // the object guard runs before the generic "mulle meeldis" rewrite.
-  [/\bmulle (?:vaga )?meeldis (?:toit|film|ohtusook|kohv|muusika|koht|meri|muuseum)\b/g, "it was noted"],
-  [/\bmulle ei meeldinud (?:toit|film|ohtusook|kohv)\b/g, "it was noted"],
+  // the object guard runs before the generic "mulle meeldis" rewrite,
+  // in either word order ("mulle meeldis kohv", "kohv meeldis mulle").
+  [new RegExp(String.raw`\bmulle (?:vaga )?meeldis (?:vaga )?${ET_UNRELATED}\b|\b${ET_UNRELATED} meeldis mulle(?: vaga)?\b`, "g"), "it was noted"],
+  [new RegExp(String.raw`\bmulle ei meeldinud ${ET_UNRELATED}\b|\b${ET_UNRELATED} ei meeldinud mulle\b`, "g"), "it was noted"],
   // Negated negatives stay negated in the shape the negation reader reads.
   [/\b(?:ei olnud|polnud) igav\b|\b(?:vestlus|kohtumine) ei olnud igav\b/g, "it was not boring"],
   [/\bei tundnud end ebamugavalt\b|\b(?:polnud|ei olnud) ebamugav\b/g, "not uncomfortable"],
