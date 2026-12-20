@@ -38,7 +38,8 @@ describe("Danish counterpart feedback", () => {
       "det var okay", "ikke noget særligt",
       "det gik helt galt", "det var ikke sjovt",
       "ubehagelig oplevelse", "jeg kedede mig",
-      "vi passede ikke sammen",
+      "vi passede ikke sammen", "vi klikkede slet ikke",
+      "vi klikkede overhovedet ikke", "vi passede slet ikke sammen",
     ];
     for (const sample of negative) {
       expect(feedbackOf(sample).sentiment, sample).toBe("negative");
@@ -55,6 +56,10 @@ describe("Danish counterpart feedback", () => {
       "jeg vil meget gerne se ham igen",
       "jeg vil gerne gøre det igen",
       "mødet var fantastisk, jeg vil gerne mødes igen",
+      "jeg vil gerne mødes med ham igen",
+      "jeg vil meget gerne mødes med hende igen",
+      "jeg kunne godt tænke mig at mødes med hende igen",
+      "jeg vil meget gerne gøre det igen",
     ];
     for (const sample of again) {
       expect(feedbackOf(sample).again, sample).toBe(true);
@@ -71,6 +76,14 @@ describe("Danish counterpart feedback", () => {
       "jeg  vil  ikke  mødes  igen",
       "vi skal ikke mødes igen",
       "jeg ønsker ikke at mødes igen",
+      "jeg vil ikke mødes med ham igen",
+      "jeg vil ikke mødes med hende igen",
+      "jeg vil ikke mødes med dem igen",
+      "vi havde god kemi, men jeg vil ikke mødes med ham igen",
+      "jeg har ikke lyst til at mødes med ham igen",
+      "vi skal ikke mødes med hende igen",
+      "jeg ønsker ikke at mødes med dem igen",
+      "der er ingen grund til at mødes med ham igen",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -87,6 +100,13 @@ describe("Danish counterpart feedback", () => {
     expect(againDeclineForCounterpart("jeg vil ikke mødes med Maria igen", ["Maria"])).toBe(true);
     expect(againDeclineForCounterpart("jeg vil ikke møde Renée igen", ["Renée"])).toBe(true);
     expect(againDeclineForCounterpart("jeg vil gerne møde Maria igen", ["Maria"])).toBe(false);
+    expect(againDeclineForCounterpart("jeg vil ikke mødes med Maria igen", ["Jonas"])).toBe(false);
+  });
+
+  test("praise with a decline stays positive but not again", () => {
+    const sample = "vi havde god kemi, men jeg vil ikke mødes med ham igen";
+    expect(feedbackOf(sample).sentiment).toBe("positive");
+    expect(feedbackOf(sample).again).toBe(false);
   });
 
   test("benign controls stay unread", () => {
@@ -106,6 +126,10 @@ describe("Danish counterpart feedback", () => {
       ["vejret var dejligt", "neutral", false],
       ["tjeneren var uhøflig", "neutral", false],
       ["jeg vil gerne se filmen igen", "neutral", false],
+      ["jeg vil meget gerne se filmen igen", "neutral", false],
+      ["vi havde god kemi", "positive", false],
+      ["vi klikkede godt", "positive", false],
+      ["vi klikkede slet ikke", "negative", false],
       ["jeg er træt", "neutral", false],
       ["en kop kaffe mere, tak", "neutral", false],
       ["han kommer i morgen", "neutral", false],

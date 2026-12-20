@@ -1550,7 +1550,9 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // ("jeg er ikke sikker på, om jeg vil mødes igen") and a negated
 // negative ("det var ikke kedeligt", "han var ikke uhøflig") stay
 // unread, matching the English readers; a negated meet-again ("jeg
-// vil ikke mødes igen") is a decline, never an again. Praise and
+// vil ikke mødes igen", "jeg vil ikke mødes med ham igen") is a
+// decline, never an again, and praise alone ("vi havde god kemi")
+// stays positive without reading as an explicit repeat request. Praise and
 // dislike stay anchored to the meeting or the person, singular and
 // plural alike, so food, weather and film remarks ("maden var
 // fantastisk", "filmen var kedelig", "jeg vil gerne se filmen igen")
@@ -1574,7 +1576,7 @@ const DA_FEEDBACK_TABLE: [RegExp, string][] = [
   // with a feedback adjective is not counterpart sentiment.
   [/\b(?:maden|filmen|vejret|middagen|stolen) var (?:virkelig )?(?:fantastisk|kedelig|interessant|dejligt|ubehagelig|god)\b/g, "it was noted"],
   [/\b(?:tjeneren|laereren|chauffeuren) var (?:virkelig )?(?:uhoflig|sod)\b/g, "it was noted"],
-  [/\bjeg vil gerne se filmen igen\b/g, "it was noted"],
+  [/\bjeg vil (?:meget )?gerne (?:(?:se|mode)|modes med) (?:filmen|maden|middagen) igen\b|\bjeg kunne godt taenke mig at modes med (?:filmen|maden|middagen) igen\b/g, "it was noted"],
   [/\bjeg kunne ikke lide (?:maden|filmen|middagen)\b/g, "it was noted"],
   // Negated negatives stay negated in the shape the negation reader reads.
   [/\bdet var ikke kedeligt\b|\bsamtalen var ikke kedelig\b|\bmodet var ikke kedeligt\b/g, "it was not boring"],
@@ -1586,15 +1588,15 @@ const DA_FEEDBACK_TABLE: [RegExp, string][] = [
   // read: a negated meet-again reads again=false, never again=true.
   [DA_NAMED_DECLINE_MEET, "don't want to meet them again"],
   [DA_NAMED_DECLINE_WITH, "don't want to meet them again"],
-  [/\bjeg vil ikke modes igen\b|\bjeg vil ikke (?:mode|se) (?:ham|hende|dem) igen\b/g, "don't want to meet them again"],
-  [/\bjeg har ikke lyst til at (?:modes|mode (?:ham|hende|dem)) igen\b/g, "don't want to meet them again"],
-  [/\bvi skal ikke modes igen\b|\bjeg onsker ikke at modes igen\b/g, "don't want to meet them again"],
-  [/\bder er ingen grund til at modes igen\b/g, "don't want to meet them again"],
+  [/\bjeg vil ikke modes(?: med (?:ham|hende|dem))? igen\b|\bjeg vil ikke (?:mode|se) (?:ham|hende|dem) igen\b/g, "don't want to meet them again"],
+  [/\bjeg har ikke lyst til at (?:modes(?: med (?:ham|hende|dem))?|mode (?:ham|hende|dem)) igen\b/g, "don't want to meet them again"],
+  [/\bvi skal ikke modes(?: med (?:ham|hende|dem))? igen\b|\bjeg onsker ikke at modes(?: med (?:ham|hende|dem))? igen\b/g, "don't want to meet them again"],
+  [/\bder er ingen grund til at modes(?: med (?:ham|hende|dem))? igen\b/g, "don't want to meet them again"],
   [/\bjeg vil ikke gore det igen\b/g, "don't want to meet them again"],
   [/\ben gang er nok\b/g, "don't want to meet them again"],
   // Negative: no chemistry, no click, nothing in common, not my type.
   [/\bder var ingen kemi\b|\bingen kemi\b|\bslet ingen kemi\b/g, "no chemistry"],
-  [/\bvi klikkede ikke\b|\bvi passede ikke sammen\b/g, "didn't click"],
+  [/\bvi klikkede (?:slet |overhovedet )?ikke\b|\bvi passede (?:slet |overhovedet )?ikke sammen\b/g, "didn't click"],
   [/\bintet til faelles\b|\bvi har intet til faelles\b/g, "nothing in common"],
   [/\bikke meget til faelles\b/g, "not much in common"],
   [/\bikke min type\b/g, "not my type"],
@@ -1614,8 +1616,8 @@ const DA_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\bmaerkelig stemning\b|\bstemningen var maerkelig\b/g, "weird vibes"],
   [/\bdet var okay\b|\bikke noget saerligt\b/g, "was mid"],
   // Positive: chemistry, a click, easy talk, fun, praise of the person.
-  [/\bvi havde god kemi\b|\bder var god kemi\b/g, "we clicked"],
-  [/\bvi klikkede(?: godt)?\b|\bvi passede godt sammen\b/g, "we clicked"],
+  [/\bvi havde god kemi\b|\bder var god kemi\b/g, "really enjoyed"],
+  [/\bvi klikkede(?: godt)?\b(?!\s+(?:slet\s+|overhovedet\s+)?ikke\b)|\bvi passede godt sammen\b/g, "really enjoyed"],
   [/\b(?:nem|let) at tale med\b/g, "easy to talk"],
   [/\bvi grinede meget\b|\bjeg havde det (?:virkelig )?sjovt\b|\bvi havde det sjovt\b/g, "had fun"],
   [/\bvi havde det hyggeligt\b/g, "had a good time"],
@@ -1627,12 +1629,12 @@ const DA_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\bdet var (?:virkelig )?(?:dejligt|fantastisk|hyggeligt)\b|\bvirkelig sod\b/g, "it was great"],
   [/\b(?:han|hun) er (?:virkelig )?(?:sod|sjov|interessant|sympatisk|venlig)\b|\bde er (?:virkelig )?(?:sode|sjove|interessante|sympatiske|venlige)\b/g, "they are great"],
   // Meeting again: a repeat, another meeting, or doing it again.
-  [/\bjeg vil (?:meget )?gerne modes igen\b/g, "want to meet again"],
+  [/\bjeg vil (?:meget )?gerne modes(?: med (?:ham|hende|dem|[a-z][a-z'-]*))? igen\b/g, "want to meet again"],
   [/\bjeg vil (?:meget )?gerne (?:mode|se) (?:ham|hende|dem|[a-z][a-z'-]*) igen\b/g, "want to meet again"],
   [/\blad os modes igen\b/g, "want to meet again"],
   [/\bjeg haber,? (?:at )?vi modes igen\b/g, "want to meet again"],
-  [/\bjeg kunne godt taenke mig at modes igen\b/g, "want to meet again"],
-  [/\bjeg vil gerne gore det igen\b/g, "want to meet again"],
+  [/\bjeg kunne godt taenke mig at modes(?: med (?:ham|hende|dem|[a-z][a-z'-]*))? igen\b/g, "want to meet again"],
+  [/\bjeg vil (?:meget )?gerne gore det igen\b/g, "want to meet again"],
 ];
 function danishFeedbackText(t: string, keepNamedDecline = false): string {
   const folded = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
