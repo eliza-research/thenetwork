@@ -131,7 +131,7 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
       keep("kind", "until", "city"); break;
     case "gate_reason": {
       const who = Array.isArray(p.members) ? (p.members as string[]).map(name).join(" + ") : "";
-      text = `Engine proposal${who ? ` for ${who}` : ""} not started: ${human(p.reason)}`; keep("reason", "proposalKey"); break;
+      const reason = typeof p.reason === "string" && p.reason.trim() ? human(p.reason) : "unspecified reason"; text = `Engine proposal${who ? ` for ${who}` : ""} not started: ${reason}`; keep("reason", "proposalKey"); break;
     }
     case "booked_cancelled": text = `${name(p.memberId)} called off the booked plan${p.told ? " (told us)" : " (no reply to us)"}; the others hear it is off, not why`; severity = "warn"; keep("told"); break;
     case "plan_confirmed": text = `${name(p.memberId)} confirmed the booked plan${p.how === "silence" ? " (silence: the 48-hour opt-out passed)" : ""}`; severity = "good"; keep("how"); break;
