@@ -147,6 +147,8 @@ import { parseRescheduleCommand, RESCHEDULE_QUEUE_PREFIX } from "../src/reschedu
 import { tzForCity } from "../src/outreach.ts";
 import { interruptionFeedbackAnswer } from "../src/interruption-feedback.ts";
 import { APP_IDS, APPS, DEFAULT_SLA_HOURS, defaultDomainsForBrand, DOMAIN_ALIAS_PATTERNS, isAppId, keywordApp, lookingFor, parseDomainCommand, POWERED_BY, splitNetworkId, stagingSiteOrigins, type AppId, type AppInfo, type DomainCommand } from "@thenetwork/platform/apps";
+import { extractSmsAttribution } from "@thenetwork/platform/attribution-tag";
+import { handleGtmBridgeRequest, isBridgeDigestSuppressed, isGtmBridgePath, recordBridgeSuppressionDigest } from "./gtm-bridge.ts";
 import { isPostingCommand } from "../src/jobs.ts";
 import { Accounts, homeCityOf, joinProfileText, JoinReviewRequired, type AccountHooks, type EnrollmentReferral, type ExtraDomainProvisionContext, type HomeInput, type JoinAttributionContext, type JoinHookContext, type MemberHookContext, type TeenAgeFacts, type UpdateMemberDomainsResult, type Who } from "@thenetwork/platform/accounts";
 import {
@@ -544,7 +546,7 @@ const joinSuffixKind = (segment: string, head: string, appWords: readonly string
  * ("Sounds good, 7 works for me") it is not an age.
  */
 export function parseJoinText(text: string, appWords: readonly string[], nameOk: boolean, dayKey: number): { age?: number; birthDate?: number; unclearDate?: UnclearBirthDate; ageConflict?: boolean; name?: string; homeCity?: CityId; invalidHome?: boolean } {
-  const normalized = text.normalize("NFKC").trim();
+  const normalized = extractSmsAttribution(text).cleanedText.normalize("NFKC").trim();
   const baseFound = birthDateIn(normalized, dayKey);
   const twoDigit = baseFound.birthDate === undefined && !baseFound.unclear ? twoDigitBirthDateIn(baseFound.rest, dayKey) : undefined;
   const found = twoDigit && (twoDigit.birthDate !== undefined || twoDigit.unclear !== undefined) ? twoDigit : baseFound;
@@ -1132,6 +1134,7 @@ export class NetworkService implements RuntimeHost {
   private async invitationRecipientMayRedeem(tx: SQL, app: AppId, to: string): Promise<boolean> {
     const accounts = this.accountsFor(tx);
     return !await accounts.held(to) && !await accounts.banned(to) && !await accounts.store.isSuppressed(accounts.phoneHash(to))
+      && !await isBridgeDigestSuppressed(tx, this.env, "phone", to, this.clock.now())
       && resolveConsent(await accounts.store.lastConsent(to, app)) !== "opted_out";
   }
 
@@ -1139,7 +1142,9 @@ export class NetworkService implements RuntimeHost {
     const accounts = this.accountsFor(tx);
     const phone = await accounts.store.findPhone(to);
     if (normalizePhone(to) !== to || phone?.personId || phone?.hold || await accounts.banned(to)
-      || await accounts.store.isSuppressed(accounts.phoneHash(to)) || resolveConsent(await accounts.store.lastConsent(to, app)) === "opted_out") return false;
+      || await accounts.store.isSuppressed(accounts.phoneHash(to))
+      || await isBridgeDigestSuppressed(tx, this.env, "phone", to, this.clock.now())
+      || resolveConsent(await accounts.store.lastConsent(to, app)) === "opted_out") return false;
     const age = await accounts.lowestAge(to, undefined);
     return age === undefined || canJoin(age);
   }
@@ -2857,6 +2862,17 @@ export class NetworkService implements RuntimeHost {
       commitExistingBrowserBirth: (ctx, at) => this.commitExistingBrowserBirth(ctx, at),
       onStop: ctx => this.stopped(ctx.app, ctx.personId, "global"),
       onForget: async (ctx, reason) => {
+        if (reason === "account_erasure" && ctx.e164) {
+          await recordBridgeSuppressionDigest(this.sql, this.env, {
+            channel: "phone",
+            rawContact: ctx.e164,
+            source: "network",
+            reason: "deleted",
+            permanent: true,
+            phoneHash: this.phoneKey(ctx.e164),
+            atMs: this.clock.now(),
+          }).catch(() => {});
+        }
         const endsAccess = forgetEndsAppAccess(reason === "join_failed");
         if (endsAccess && !(await this.personBanned(ctx.personId))) await this.photos.deleteFor(ctx.personId, ctx.app.id);
         await this.forget(ctx.app, ctx.memberId, reason === "leave" ? ctx.personId : undefined);
@@ -5325,9 +5341,20 @@ export class NetworkService implements RuntimeHost {
     const receivedAt = this.consentAt(ev);
     const { event, reply } = keywordEvent(kw, e164 ?? from, app, await this.stopAt(e164, app, "global", receivedAt), { line, ref });
     const turn = this.inboundTurn();
-    if (e164 && event) await this.accounts.recordCarrierStop(event, {
-      receivedAt, signedSender: !!turn && normalizeAddress(from) === normalizeAddress(turn.from),
-    });
+    if (e164 && event) {
+      await this.accounts.recordCarrierStop(event, {
+        receivedAt, signedSender: !!turn && normalizeAddress(from) === normalizeAddress(turn.from),
+      });
+      await recordBridgeSuppressionDigest(this.sql, this.env, {
+        channel: "phone",
+        rawContact: e164,
+        source: "network",
+        reason: "stopped",
+        permanent: true,
+        phoneHash: this.phoneKey(e164),
+        atMs: event.at,
+      }).catch(() => {});
+    }
     if (turn && event) turn.consent = {state: "opted_out", scope: "all", app: null, at: event.at};
     // The STOP is recorded: its confirmation goes out even if a later step of this turn fails (Inbox.rescueCompliance).
     if (turn && event && reply && normalizeAddress(from) === normalizeAddress(turn.from)) turn.confirmation = {id: `sys:${ref}`, body: reply};
@@ -5452,6 +5479,12 @@ export class NetworkService implements RuntimeHost {
     }
     let p = await this.pendingOf(e164, "join");
     if (p && !pendingMatchesApp(p.app, app.id)) p = undefined;
+    const smsExtracted = extractSmsAttribution(ev.text);
+    const mergedSmsAttribution = {
+      ...(p?.attribution ?? {}),
+      ...(smsExtracted.attribution ?? {}),
+    };
+    const hasSmsAttribution = Object.keys(mergedSmsAttribution).length > 0;
     const said = pendingJoinAnswer(ev.text, this.appWords(), dayKey, p);
     const age = said.unclearDate || said.ageConflict ? undefined : lowestAge(said.age, p?.age);
     const name = said.name ?? p?.name ?? undefined;
@@ -5479,7 +5512,7 @@ export class NetworkService implements RuntimeHost {
     if (answer.phase === "AskForHome") return requestHome();
     if (answer.phase === "AskForAge") {
       const nextBirthChoice = said.unclearDate ? said.unclearDate.monthFirstKey : null;
-      await this.people.putPending({ phoneHash: key, kind: "join", app: app.id, name: name ?? null, age: null, birthDate: nextBirthChoice, ...(homeCity ? { homeCity: homeCity as City } : {}), at: t });
+      await this.people.putPending({ phoneHash: key, kind: "join", app: app.id, name: name ?? null, age: null, birthDate: nextBirthChoice, ...(homeCity ? { homeCity: homeCity as City } : {}), ...(hasSmsAttribution ? { attribution: mergedSmsAttribution } : {}), at: t });
       const { count } = await this.people.hit(`join_ask:${app.id}:${key}`, DAY, t);
       const again = said.unclearDate
         ? c.birthdayWhich(said.unclearDate.monthFirst, said.unclearDate.dayFirst)
@@ -5498,7 +5531,7 @@ export class NetworkService implements RuntimeHost {
     if (ageCheck.phase === "RefuseAge") return declineAge(true);
     if (ageCheck.phase === "AskForHome") return requestHome();
     if (ageCheck.phase === "AskForName") {
-      await this.people.putPending({ phoneHash: key, kind: "join", app: app.id, name: null, age, birthDate: birthDate ?? null, ...(homeCity ? { homeCity: homeCity as City } : {}), at: t });
+      await this.people.putPending({ phoneHash: key, kind: "join", app: app.id, name: null, age, birthDate: birthDate ?? null, ...(homeCity ? { homeCity: homeCity as City } : {}), ...(hasSmsAttribution ? { attribution: mergedSmsAttribution } : {}), at: t });
       await this.direct(rt, ev.from, c.joinNeedName, `sys:${rowId}`, "reply");
       return "join_asked";
     }
@@ -5525,6 +5558,16 @@ export class NetworkService implements RuntimeHost {
     const effectiveJoinAge = Math.min(age, check.effective ?? age);
     if (!await this.createMember(rt, membership, { age: effectiveJoinAge,
       recordedAge: Math.min(age, known.independent ?? age), firstName: name, homeCity })) return "held";
+    if (hasSmsAttribution) {
+      await this.recordJoinAttribution({
+        app,
+        personId: who.id,
+        memberId: membership.memberId,
+        isAdultVerified: effectiveJoinAge >= ADULT_AGE,
+        attribution: { ...mergedSmsAttribution, entrySurface: "sms" },
+        at: t,
+      });
+    }
     await this.convertExternalOnJoin(rt, e164, membership.memberId as MemberId, effectiveJoinAge);
     if (!optedIn) { await this.stopped(app, who.id, "app", undefined, e164); return "joined"; }
     if (effectiveJoinAge < ADULT_AGE) {
@@ -7075,6 +7118,15 @@ export class NetworkService implements RuntimeHost {
     }
     if (url.pathname.startsWith(SUGGESTION_PATH)) return profileSuggestionEndpoint({ sql: this.sql, now: () => this.clock.now(), secret: this.env.SERVICE_TURN_SECRET, routePolicy: this.routePolicy, resolveIdentity: this.suggestionIdentity, authorizeSource: this.suggestionAuthorization }, req);
     if ([TURN_PATH, TURN_RECEIPT_PATH, SET_STATE_PATH, SIGNALS_PATH, UPDATES_PATH].includes(url.pathname)) return this.sharedTurn(req);
+    if (isGtmBridgePath(url.pathname)) {
+      return handleGtmBridgeRequest({
+        sql: this.sql,
+        env: this.env,
+        now: () => this.clock.now(),
+        phoneHash: e164 => this.phoneKey(e164),
+        recentSupplyGapSignals: () => this.getRecentSupplyGapSignals(),
+      }, req);
+    }
     if (url.pathname === RELAY_PATH) return relayEndpoint({ sql: this.sql, clock: this.clock, secret: this.env.SERVICE_TURN_SECRET, routePolicy: this.routePolicy, accounts: this.accounts, photoRequest: input => this.photoRelayFlow.relay(input), runtimeFor: app => this.runtimeFor(app), runtimeOfMember: (app, memberId) => this.runtimeOfMember(app, memberId), hookFor: this.relayHookFor }, req);
     let path = url.pathname.replace(/\/+$/, "") || "/";
     try {

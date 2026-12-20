@@ -140,16 +140,20 @@ const consent = (r: Row): ConsentEvent => ({
   e164: r.e164, app: r.app_id ?? null, line: r.line ?? null, state: r.state, source: r.source, wording: r.wording ?? null,
   wordingVersion: r.wording_version ?? null, namedApp: r.named_app ?? null, ref: r.ref ?? null, at: ms(r.at)!,
 });
-const pendingRow = (r: Row): PendingText => ({
-  phoneHash: r.phone_hash,
-  kind: r.kind,
-  app: r.app_id,
-  name: r.name ?? null,
-  age: r.age ?? null,
-  ...(r.birth_date === null || r.birth_date === undefined ? {} : { birthDate: Number(r.birth_date) }),
-  ...(r.home_city ? { homeCity: r.home_city } : {}),
-  at: ms(r.at)!,
-});
+const pendingRow = (r: Row): PendingText => {
+  const attr = r.attribution ? json<Record<string, string | undefined>>(r.attribution) : undefined;
+  return {
+    phoneHash: r.phone_hash,
+    kind: r.kind,
+    app: r.app_id,
+    name: r.name ?? null,
+    age: r.age ?? null,
+    ...(r.birth_date === null || r.birth_date === undefined ? {} : { birthDate: Number(r.birth_date) }),
+    ...(r.home_city ? { homeCity: r.home_city } : {}),
+    ...(attr && typeof attr === "object" && Object.keys(attr).length > 0 ? { attribution: attr } : {}),
+    at: ms(r.at)!,
+  };
+};
 const challenge = (r: Row): OtpChallenge => ({
   id: String(r.id), app: r.app_id, e164: r.e164, provider: r.provider, providerRef: r.provider_ref ?? null, providerChatId: r.provider_chat_id ?? null, codeHash: r.code_hash ?? null, attempts: r.attempts,
   createdAt: ms(r.created_at)!, expiresAt: ms(r.expires_at)!, consumedAt: ms(r.consumed_at),
@@ -936,8 +940,20 @@ export class PgPeopleStore implements PeopleStore {
     return r ? pendingRow(r) : undefined;
   }
   async putPending(p: PendingText) {
+    const attrJson = p.attribution && Object.keys(p.attribution).length > 0 ? p.attribution : null;
     const run = async (tx: SQL) => {
       if (p.kind !== "share") await tx`delete from platform.pending_texts where phone_hash = ${p.phoneHash} and kind = ${p.kind}`;
+      if (attrJson !== null) {
+        try {
+          await tx`insert into platform.pending_texts (phone_hash, kind, app_id, name, age, birth_date, home_city, attribution, at)
+            values (${p.phoneHash}, ${p.kind}, ${p.app}, ${p.name}, ${p.age}, ${p.birthDate ?? null}, ${p.homeCity ?? null}, ${attrJson}::jsonb, ${ts(p.at)})
+            on conflict (phone_hash, kind, app_id) do update set name = excluded.name, age = excluded.age, birth_date = excluded.birth_date,
+              home_city = excluded.home_city, attribution = coalesce(excluded.attribution, platform.pending_texts.attribution), at = excluded.at`;
+          return;
+        } catch (err) {
+          if ((err as { code?: string })?.code !== "42703") throw err;
+        }
+      }
       await tx`insert into platform.pending_texts (phone_hash, kind, app_id, name, age, birth_date, home_city, at)
         values (${p.phoneHash}, ${p.kind}, ${p.app}, ${p.name}, ${p.age}, ${p.birthDate ?? null}, ${p.homeCity ?? null}, ${ts(p.at)})
         on conflict (phone_hash, kind, app_id) do update set name = excluded.name, age = excluded.age, birth_date = excluded.birth_date,
