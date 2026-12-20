@@ -23,3 +23,8 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $25/hr").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $25/hr").category).toBe("tutoring");
 });
+
+test("hyphenated coffee-roaster reads as event_staff", () => {
+  expect(parseGigPosting("post a gig: need a coffee-roaster in Brooklyn, $25/hr").category).toBe("event_staff");
+  expect(parseGigPosting("post a gig: need 2 coffee-roasters in Brooklyn, $25/hr")).toMatchObject({ category: "event_staff", slots: 2 });
+});
