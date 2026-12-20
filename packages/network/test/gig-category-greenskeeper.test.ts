@@ -5,6 +5,8 @@ test("a greenskeeper gig reads as labor_moving like a groundskeeper gig", () => 
   expect(parseGigPosting("post a gig: need a greenskeeper in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need 2 greenskeepers in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
   expect(parseGigPosting("post a gig: need two greenskeepers in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+  expect(parseGigPosting("post a gig: need a greenkeeper in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need two greenkeepers in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
   expect(parseGigPosting("post a gig: need a groundskeeper in Brooklyn, $50/hr").category).toBe("labor_moving");
 });
 
