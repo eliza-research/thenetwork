@@ -1553,11 +1553,19 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // helemaal niet meer zien") is consumed by the negative rule, so the
 // positive rule never reads "het klikte echt" out of a negated phrase.
 // A named decline keeps its name when the caller asks about one
-// counterpart, so declining Maria never declines Jan.
+// counterpart, so declining Maria never declines Jan. A name may span
+// several tokens ("Anne Marie", "Mary-Jane", "Jan van der Berg",
+// "Anne de Jong"); every token still excludes the stop words, so an
+// intensifier or "liever" after the name is never swallowed into it
+// ("ik wil Maria echt niet meer zien", "ik zie Maria liever niet
+// meer") and an article-led object ("ik wil de film niet meer zien")
+// stays unread.
 const NL_FEEDBACK_MARKER = /\b(?:geweldig|gezellig|ongemakkelijk|onbeleefd|onvriendelijk|saai|chemie|klik|klikte|gemeen|mijn type|bedankt|gelachen|vermaakt|sfeer|aardig|charmant|vriendelijk|verschrikkelijk|vreselijk|opnieuw|nog een keer|weer zien|weer ontmoeten|elkaar|gesprek|leuke avond|naar mijn zin|beviel|begrepen|opschieten|makkelijk praten|ik wil|ik zou graag|liever (?:echt |helemaal )?niet|afspraak|ontmoeting|het was|het ging|zij is|hij is|ik vond|ik heb|niet meer zien|niet leuk|raar|vreemd|matig|genoten|konden|niet (?:echt )?voor mij)\b/;
 const NL_INT = String.raw`(?:(?:echt|helemaal|zeker|totaal|gewoon|absoluut)\s+){0,2}`;
-const NL_NAME = String.raw`(?<name>(?!haar\b|hem\b|niemand\b|de\b|het\b|een\b|mijn\b|deze\b|dit\b|die\b|dat\b|film\b|meer\b|opnieuw\b|weer\b|nog\b|liever\b|niet\b|echt\b|helemaal\b|zeker\b|totaal\b|gewoon\b|absoluut\b|graag\b)[a-z]+)`;
-const NL_NAMED_DECLINE = new RegExp(String.raw`\bik\s+wil\s+${NL_NAME}\s+${NL_INT}niet\s+(?:meer\s+|opnieuw\s+|weer\s+)?(?:zien|ontmoeten)\b|\bik\s+zie\s+${NL_NAME}\s+liever\s+${NL_INT}niet\s+meer\b`, "g");
+const NL_NAME_STOP = String.raw`haar|hem|niemand|de|het|een|mijn|deze|dit|die|dat|film|meer|opnieuw|weer|nog|liever|niet|echt|helemaal|zeker|totaal|gewoon|absoluut|graag|zien|ontmoeten|ik|hij|zij|wij|ze`;
+const NL_NAME_TOKEN = String.raw`(?!(?:${NL_NAME_STOP})\b)[a-z]+(?:[-'][a-z]+)*`;
+const NL_NAME = String.raw`(?<name>${NL_NAME_TOKEN}(?:\s+(?:(?:van|der|den|de|ten|ter|het|von|'t)\s+){0,2}${NL_NAME_TOKEN}){0,3})`;
+const NL_NAMED_DECLINE = new RegExp(String.raw`\bik\s+wil\s+${NL_NAME}\s+${NL_INT}niet\s+(?:meer\s+|opnieuw\s+|weer\s+)?(?:zien|ontmoeten)\b|\bik\s+zie\s+${NL_NAME}\s+liever\s+${NL_INT}niet\s+meer\b|\bik\s+ontmoet\s+${NL_NAME}\s+liever\s+${NL_INT}niet\s+(?:opnieuw|meer)\b`, "g");
 const NL_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "nogmaals bedankt" reads as "thanks
   // again", which the again reader already strips before a yes.
@@ -1630,6 +1638,7 @@ const NL_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\bik\s+(?:wil|zou)\s+(?:haar|hem)\s+(?:graag\s+)?(?:weer|opnieuw|nog een keer|nog eens)\s+(?:zien|ontmoeten)\b/g, "want to meet again"],
   [/\bik\s+zou\s+(?:haar|hem)\s+graag\s+(?:weer|opnieuw|nog een keer|nog eens)\s+(?:zien|ontmoeten)\b/g, "want to meet again"],
   [/\bik\s+wil\s+(?:haar|hem)\s+graag\s+(?:weer|opnieuw)\s+(?:zien|ontmoeten)\b/g, "want to meet again"],
+  [new RegExp(String.raw`\bik\s+(?:wil|zou)\s+(?:graag\s+)?${NL_NAME}\s+(?:graag\s+)?(?:weer|opnieuw|nog een keer|nog eens)\s+(?:zien|ontmoeten)\b`, "g"), "want to meet again"],
   [/\blaten\s+we\s+elkaar\s+(?:weer|opnieuw|nog een keer)\s+(?:zien|ontmoeten)\b|\bwe\s+moeten\s+elkaar\s+(?:weer|opnieuw)\s+(?:zien|ontmoeten)\b/g, "want to meet again"],
   [/\bik\s+hoop\s+(?:dat\s+we\s+elkaar\s+(?:weer|opnieuw)\s+(?:zien|ontmoeten)|(?:haar|hem)\s+(?:weer|opnieuw)\s+te\s+zien)\b/g, "want to meet again"],
   [/\bik\s+(?:wil|zou\s+graag)\s+nog\s+een\s+(?:afspraak|ontmoeting)\b|\bgraag\s+nog\s+een\s+(?:afspraak|ontmoeting)\b|\bik\s+zou\s+graag\s+nog\s+een\s+keer\s+afspreken\b/g, "want to meet again"],

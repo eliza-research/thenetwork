@@ -54,6 +54,9 @@ describe("Dutch counterpart feedback", () => {
       "ik wil haar nog een keer zien", "ik zou hem graag opnieuw ontmoeten", "laten we elkaar weer zien",
       "we moeten elkaar weer zien", "ik hoop dat we elkaar weer zien", "ik wil nog een afspraak",
       "laten we het nog een keer doen", "het was geweldig, ik wil haar weer zien",
+      // A named repeat, including a two-word or hyphenated name.
+      "ik wil Maria weer zien", "ik wil Anne Marie weer zien",
+      "ik wil Mary-Jane weer zien", "ik zou Anne Marie graag weer zien",
     ];
     for (const sample of again) {
       expect(feedbackOf(sample).again, sample).toBe(true);
@@ -68,6 +71,11 @@ describe("Dutch counterpart feedback", () => {
       "ik wil haar echt niet meer zien", "ik wil hem helemaal niet opnieuw zien",
       "we zien elkaar echt niet meer", "ik zie haar liever echt niet meer",
       "ik wil echt niemand meer zien", "ik wil echt niet meer zien",
+      // A two-word, hyphenated or particle name is still a decline,
+      // not a miss: no pronoun row catches these.
+      "ik wil Anne Marie niet meer zien", "ik wil Mary-Jane niet meer zien",
+      "ik zie Anne Marie liever niet meer", "ik wil Anne Marie echt niet meer zien",
+      "ik wil Jan van der Berg niet meer zien", "ik ontmoet Anne Marie liever niet opnieuw",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -85,6 +93,25 @@ describe("Dutch counterpart feedback", () => {
     expect(againDeclineForCounterpart("ik wil Maria echt niet meer zien", ["Maria"])).toBe(true);
     expect(againDeclineForCounterpart("ik wil Maria echt niet meer zien", ["Jan"])).toBe(false);
     expect(againDeclineForCounterpart("ik zie Maria liever echt niet meer", ["Maria"])).toBe(true);
+    // Multi-token names keep the whole name: declining Anne Marie (or
+    // Mary-Jane, or Jan van der Berg) declines that counterpart only,
+    // and the stop words after the name are never swallowed into it.
+    expect(againDeclineForCounterpart("ik wil Anne Marie niet meer zien", ["Anne Marie"])).toBe(true);
+    expect(againDeclineForCounterpart("ik wil Anne Marie niet meer zien", ["Marie"])).toBe(false);
+    expect(againDeclineForCounterpart("ik wil Anne Marie niet meer zien", ["Jan"])).toBe(false);
+    expect(againDeclineForCounterpart("ik wil Mary-Jane niet meer zien", ["Mary-Jane"])).toBe(true);
+    expect(againDeclineForCounterpart("ik wil Mary-Jane niet meer zien", ["Mary"])).toBe(false);
+    expect(againDeclineForCounterpart("ik zie Anne Marie liever niet meer", ["Anne Marie"])).toBe(true);
+    expect(againDeclineForCounterpart("ik zie Anne Marie liever echt niet meer", ["Anne Marie"])).toBe(true);
+    expect(againDeclineForCounterpart("ik ontmoet Anne Marie liever niet opnieuw", ["Anne Marie"])).toBe(true);
+    expect(againDeclineForCounterpart("ik wil Anne Marie echt niet meer zien", ["Anne Marie"])).toBe(true);
+    expect(againDeclineForCounterpart("ik wil Anne Marie niet opnieuw ontmoeten", ["Anne Marie"])).toBe(true);
+    expect(againDeclineForCounterpart("ik wil Renée Marie niet meer zien", ["Renée Marie"])).toBe(true);
+    expect(againDeclineForCounterpart("ik wil Anne de Jong niet meer zien", ["Anne de Jong"])).toBe(true);
+    expect(againDeclineForCounterpart("ik wil Jan van der Berg niet meer zien", ["Jan van der Berg"])).toBe(true);
+    expect(againDeclineForCounterpart("ik wil Jan van der Berg niet meer zien", ["Jan"])).toBe(false);
+    expect(againDeclineForCounterpart("ik wil Mary-Jane van den Berg niet meer zien", ["Mary-Jane van den Berg"])).toBe(true);
+    expect(againDeclineForCounterpart("ik wil Anne Marie weer zien", ["Anne Marie"])).toBe(false);
   });
 
   test("benign controls stay unread", () => {
@@ -126,6 +153,11 @@ describe("Dutch counterpart feedback", () => {
       ["het was niet echt saai", "neutral", false],
       ["er was geen slechte sfeer", "neutral", false],
       ["ik weet echt niet of ik haar weer wil zien", "neutral", false],
+      // Article-led objects are not names, however many tokens follow.
+      ["ik wil de serveerster niet meer zien", "neutral", false],
+      ["ik wil het restaurant niet meer zien", "neutral", false],
+      ["ik wil deze film niet meer zien", "neutral", false],
+      ["ik wil de film weer zien", "neutral", false],
     ];
     for (const [sample, sentiment, again] of benign) {
       expect(feedbackOf(sample).sentiment, sample).toBe(sentiment);
