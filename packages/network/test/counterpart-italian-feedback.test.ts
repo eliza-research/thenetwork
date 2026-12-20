@@ -13,6 +13,10 @@ describe("Italian counterpart feedback", () => {
       "è stato piacevole", "mi sono divertita molto", "è stata una bella serata",
       "è stato bello", "lei è incantevole", "mi è piaciuta la conversazione",
       "e' stato bellissimo",
+      "è andata benissimo", "è andato benissimo", "ci siamo divertite molto",
+      "ci siamo divertite tantissimo", "è stata bellissima",
+      "è stata meravigliosa", "è stata fantastica", "ci siamo capite subito",
+      "ci siamo trovate bene",
     ];
     for (const sample of positive) {
       expect(feedbackOf(sample).sentiment, sample).toBe("positive");
@@ -30,6 +34,8 @@ describe("Italian counterpart feedback", () => {
       "lui è noioso", "lei è strana", "è stato strano", "brutta atmosfera",
       "è stato così così", "è stato terribile", "non l'ho trovata simpatica",
       "non ci siamo trovati bene", "nulla in comune",
+      "è stata noiosa", "è stata imbarazzante", "lui è stato davvero scortese",
+      "non è andata molto bene", "non ci siamo capite",
     ];
     for (const sample of negative) {
       expect(feedbackOf(sample).sentiment, sample).toBe("negative");
@@ -42,6 +48,8 @@ describe("Italian counterpart feedback", () => {
       "dovremmo rivederci", "spero di rivederci", "vorrei un altro incontro",
       "facciamolo di nuovo", "rifacciamolo",
       "è stato bellissimo, vorrei rivederla", "vorrei incontrarlo di nuovo",
+      "vorrei rivedere Maria", "voglio vedere Maria di nuovo",
+      "mi piacerebbe incontrare Maria di nuovo", "vorrei vedere di nuovo Maria",
     ];
     for (const sample of again) {
       expect(feedbackOf(sample).again, sample).toBe(true);
@@ -104,6 +112,19 @@ describe("Italian counterpart feedback", () => {
       ["thanks again", "neutral", false],
       ["voglio un caffè", "neutral", false],
       ["lei arriva domani", "neutral", false],
+      ["Non è stato davvero imbarazzante", "neutral", false],
+      ["Non è stato molto noioso", "neutral", false],
+      ["Lui non è stato molto scortese", "neutral", false],
+      ["Lei non è stata davvero maleducata", "neutral", false],
+      ["Non è stato davvero terribile", "neutral", false],
+      ["Non è stata molto noiosa", "neutral", false],
+      ["Il film che abbiamo visto è stato noioso", "neutral", false],
+      ["Il film che abbiamo visto è stato bellissimo", "neutral", false],
+      ["La lezione che ho seguito è stata noiosa", "neutral", false],
+      ["il cibo che abbiamo mangiato era buonissimo", "neutral", false],
+      ["il film che abbiamo visto non mi è piaciuto", "neutral", false],
+      ["non so se voglio rivedere Maria", "neutral", false],
+      ["il film che abbiamo visto è stato noioso, ma lei è adorabile", "positive", false],
     ];
     for (const [sample, sentiment, again] of benign) {
       expect(feedbackOf(sample).sentiment, sample).toBe(sentiment);
