@@ -25,3 +25,13 @@ test("negation and audience handling are inherited from the counted-role machine
   expect(parseGigPosting("post a gig: need a tutor for three clockmakers").slots).toBeUndefined();
   expect(isGigCommand("Do you need two clockmakers?")).toBe(false);
 });
+
+test("article-led clockmaker routes into gig posting, question guard kept", () => {
+  expect(isGigCommand("need a clockmaker in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("need a clockmaker in Brooklyn?")).toBe(false);
+});
+
+test("hyphenated clockmaker continuations stay outside gig posting", () => {
+  expect(isGigCommand("Need two clockmaker-themed mugs")).toBe(false);
+  expect(parseGigPosting("post a gig: need two clockmaker-themed mugs").category).toBeUndefined();
+});
