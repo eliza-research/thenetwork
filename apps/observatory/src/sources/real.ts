@@ -26,7 +26,7 @@ import { CONNECTION } from "@thenetwork/network";
 import { facetOf, intentOf, loadSnapshot, presenceOf } from "@thenetwork/network/service/snapshot";
 import { confirmedProactiveDeliveryStatuses } from "@thenetwork/core/rules/consolePanels";
 import { runEngineSummarized, storedRunSummary, type StoredRunSummary } from "../engineCapture.ts";
-import { describe, onTimeline, requestLabel, type EventRow } from "../events.ts";
+import { describe, onTimeline, proposalLabels, requestLabel, type EventRow } from "../events.ts";
 import { ALERT_WINDOW, growthStats, healthAlerts, hours, reportsFromCases, safetyInfo, scorecard, type MsgMeta } from "../health.ts";
 import { memberFacets } from "../appProfile.ts";
 import { ACCEPTED_PARTICIPATION_STATUSES, countsAsAcceptance } from "../projector.ts";
@@ -942,9 +942,10 @@ export class RealSource implements DataSource {
       this.feedSeen.add(key);
       const p = e.payload ?? {};
       const ids: string[] = p.participants ?? (e.actor_id ? [e.actor_id] : []);
+      const proposal = proposalLabels(p);
       const map: Record<string, [FeedKind, string, ObsFeedItem["severity"]?]> = {
         member_joined: ["join", `${nm(e.actor_id)} joined the Network`],
-        opportunity_proposed: ["proposal", `${p.source ?? "engine"} proposed ${String(p.kind ?? "an opportunity").replace(/_/g, " ")}: ${(p.participants ?? []).map(nm).join(" & ")}`],
+        opportunity_proposed: ["proposal", `${proposal.source} proposed ${proposal.feedKind}: ${(Array.isArray(p.participants) ? p.participants : []).map(nm).join(" & ")}`],
         member_accepted: ["accept", `${nm(e.actor_id)} said yes`, "good"],
         member_declined: ["decline", `${nm(e.actor_id)} passed`],
         meeting_scheduled: ["meeting", `Meeting set: ${(p.participants ?? []).map(nm).join(" & ")}`, "good"],

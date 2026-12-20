@@ -25,6 +25,13 @@ function subjectOf(row: EventRow): MemberId | undefined {
 
 export const toMs = (at: EventRow["at"]) => (typeof at === "number" ? at : new Date(at).getTime());
 const human = (s: unknown) => String(s ?? "").replace(/_/g, " ");
+/** Proposal source/kind labels shared by event history and the real-mode feed: only a non-blank
+ * string is stated (underscores read as spaces); anything else falls back to the defaults. */
+export function proposalLabels(p: { source?: unknown; kind?: unknown }): { source: string; kind: string; feedKind: string } {
+  const source = typeof p.source === "string" && p.source.trim() ? human(p.source) : "engine";
+  const kind = typeof p.kind === "string" && p.kind.trim() ? human(p.kind) : undefined;
+  return { source, kind: kind ?? "opportunity", feedKind: kind ?? "an opportunity" };
+}
 const CITY_TIME_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
 function timeFormatterFor(city?: unknown): { fmt: Intl.DateTimeFormat; label: string; tz: string } {
   const c: City = isCity(city) ? city : "nyc";
@@ -67,7 +74,7 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
   const keep = (...keys: string[]) => { for (const k of keys) if (isEventScalar(p[k]) && p[k] !== undefined) detail[k] = p[k]; };
   switch (row.type) {
     case "member_joined": text = "Joined the Network"; break;
-    case "opportunity_proposed": { const src = typeof p.source === "string" && p.source.trim() ? human(p.source) : "engine"; const kind = typeof p.kind === "string" && p.kind.trim() ? human(p.kind) : "opportunity"; text = `${src} proposed a ${kind}`; keep("source", "kind"); break; }
+    case "opportunity_proposed": { const labels = proposalLabels(p); text = `${labels.source} proposed a ${labels.kind}`; keep("source", "kind"); break; }
     case "member_accepted": text = `${name(row.actor_id ?? "")} said yes`; severity = "good"; break;
     case "member_declined": text = `${name(row.actor_id ?? "")} passed`; break;
     case "meeting_scheduled":
