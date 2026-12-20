@@ -26,6 +26,15 @@ describe("Spanish paso and no creo in the consent reader", () => {
     expect(classifyYesNo("si, no creo que falte")).toBe("yes");
   });
 
+  test('"i\'ll pass by" stops by instead of refusing, in both readers', () => {
+    expect(consentOf("i'll pass by your place thursday").answer).toBe("unclear");
+    expect(classifyYesNo("i'll pass by your place thursday")).toBe("unsure");
+    expect(consentOf("yes, i'll pass by your place thursday").answer).toBe("yes");
+    expect(classifyYesNo("yes, i'll pass by your place thursday")).toBe("yes");
+    expect(consentOf("i'll pass").answer).toBe("no");
+    expect(classifyYesNo("i'll pass")).toBe("no");
+  });
+
   test('"qué pasó" asks what happened instead of refusing', () => {
     expect(consentOf("¿qué pasó?").answer).toBe("unclear");
     expect(classifyYesNo("¿qué pasó?")).toBe("unsure");

@@ -27,6 +27,16 @@ describe("Spanish paso and no creo answer only as refusals", () => {
     }
   });
 
+  test('"i\'ll pass by" stops by instead of refusing, like "paso por"', () => {
+    for (const reply of ["i'll pass by your place thursday", "i pass by your place on my way home", "gonna pass through town thursday"]) {
+      expect(parseReply(reply).answer, reply).toBe("unsure");
+    }
+    expect(parseReply("yes, i'll pass by your place thursday").answer).toBe("yes");
+    for (const reply of ["i'll pass", "i pass", "hard pass", "i'll pass on this", "i must pass"]) {
+      expect(parseReply(reply).answer, reply).toBe("no");
+    }
+  });
+
   test('"no creo que" before a reassurance is not "don\'t think so"', () => {
     for (const reply of ["no creo que falte", "no creo que haya problema"]) {
       expect(parseReply(reply).answer, reply).toBe("unsure");
