@@ -1536,6 +1536,140 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Swahili counterpart feedback, read from one table: every cue
+// is rewritten to the canonical English shape the readers below
+// already read, so "nilifurahia sana", "kulikuwa na kemia kati
+// yetu", "hakukuwa na kemia", "nilijisikia vibaya", "nataka
+// kukutana tena" and "sitaki kukutana tena" land in the same
+// positive / negative / again / decline states as their English
+// forms. Repeated spaces collapse first, so a double-spaced
+// decline ("sitaki  kukutana  tena") still declines. Guards run
+// first: gratitude ("asante tena" is thanks, not a repeat), a
+// hedge ("sina uhakika kama nataka kukutana tena") and a
+// negated negative ("mkutano haukuwa wa kuchosha", "hakuwa
+// mkali") stay unread, matching the English readers; a negated
+// meet-again ("sitaki kumwona tena", "singependa kukutana
+// tena") is a decline, never an again, and consumes its repeat
+// cue before any positive row can read it, so praise plus
+// refusal ("alikuwa mkarimu sana, lakini sitaki kukutana
+// tena") still declines. Praise and dislike stay anchored to
+// the meeting or the person, and the unrelated-object guard
+// (kahawa, chakula, muziki, filamu) runs before the generic
+// "nilifurahia" rewrite, so food, coffee, music, weather and
+// film remarks never read as counterpart sentiment. Chemistry
+// praise rewrites to "really enjoyed", never "we clicked",
+// which the again reader reads as a repeat. A body with no
+// Swahili marker is left untouched. A named decline keeps its
+// name when the caller asks about one counterpart, so
+// declining Ana ("sitaki kukutana na Ana tena", "sitaki
+// kukutana tena na Ana", "sitaki kumwona Ana tena") never
+// declines Marko; only the name matching the counterpart on
+// file can fire.
+const SW_FEEDBACK_MARKER = /\b(?:mkutano|mazungumzo|kemia|asante|kuchosha|wasiwasi|mkali|mkarimu|kuvutia|tena|sitaki|nataka|kukutana|kumwona|nilifurahia|sikufurahia|kahawa|chakula|filamu|muziki|mhudumu|kiti|kesho|nimechoka|uhakika|labda|sijui|kurudia|pamoja|hanifai|ajabu|maalum|jioni|tulicheka|kuzungumza|mcheshi|adabu|inatosha|singependa|ningependa|hatukuendana|nilijisikia|sikujisikia|kila kitu|aina yangu|tulikuwa|alikuwa|ulikuwa|yalikuwa|hakukuwa|kulikuwa|haukuwa|hakuwa|natumaini|tukutane|mara moja|hali ya hewa|nimefurahi|nilimpenda|tulifurahi)/;
+const SW_NAME = String.raw`(?<name>(?!(?:naye|yeye|tena|kesho|filamu|kahawa|chakula|muziki|lakini|mtu|kaka|dada)(?![a-z]))[a-z][a-z'-]*)`;
+const SW_NAMED_DECLINE_WITH = new RegExp(String.raw`\b(?:sitaki|singependa) kukutana na ${SW_NAME} tena\b`, "g");
+const SW_NAMED_DECLINE_WITH_LATE = new RegExp(String.raw`\b(?:sitaki|singependa) kukutana tena na ${SW_NAME}\b`, "g");
+const SW_NAMED_DECLINE_SEE = new RegExp(String.raw`\b(?:sitaki|singependa) kumwona ${SW_NAME} tena\b`, "g");
+const SW_OBJECT = String.raw`(?:kahawa|chakula|muziki|filamu)`;
+const SW_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "asante tena" reads as "thanks
+  // again", which the again reader already strips.
+  [/\basante tena\b/g, "thanks again"],
+  [/\basante(?: sana)?\b/g, "thanks"],
+  // A hedge about repeating is not a yes, and consumes its
+  // repeat cue within its own clause.
+  [/\bsina uhakika\b[^.!?;]*?\btena\b|\bsijui kama\b[^.!?;]*?\btena\b/g, "not sure about meeting"],
+  [/\blabda (?:nataka|ningependa) (?:kukutana(?: naye)?|kumwona) tena\b|\blabda tukutane tena\b/g, "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film or a
+  // venue with a feedback adjective is not counterpart
+  // sentiment.
+  [/\bchakula kilikuwa kitamu\b|\bfilamu ilikuwa ya (?:kuchosha|kuvutia|kufurahisha)\b|\bhali ya hewa ilikuwa (?:nzuri|mbaya)\b|\bmuziki ulikuwa mzuri\b|\bkahawa ilikuwa (?:nzuri|mbaya)(?: sana)?\b/g, "it was noted"],
+  [/\bkiti kilikuwa kigumu\b/g, "it was noted"],
+  [/\bmhudumu alikuwa (?:mkali|mkarimu)(?: sana)?\b/g, "it was noted"],
+  [/\b(?:nataka|sitaki) kuiona filamu tena\b/g, "it was noted"],
+  // Liking the food, coffee, music or film is not praise of
+  // the counterpart: the object guard runs before the generic
+  // "nilifurahia" rewrite, for dislike as for praise.
+  [new RegExp(String.raw`\b(?:nilifurahia|sikufurahia)(?: sana)? ${SW_OBJECT}(?: hii)?(?: sana)?\b`, "g"), "it was noted"],
+  [new RegExp(String.raw`\b${SW_OBJECT}(?: hii)? (?:nilifurahia|sikufurahia)(?: sana)?\b`, "g"), "it was noted"],
+  // Negated negatives stay negated in the shape the negation
+  // reader reads.
+  [/\bmkutano haukuwa wa kuchosha\b|\bmazungumzo hayakuwa ya kuchosha\b|\bhaukuwa wa kuchosha\b/g, "it was not boring"],
+  [/\bsikujisikia vibaya\b/g, "not uncomfortable"],
+  [/\bhakuwa mkali\b/g, "they were not rude"],
+  [/\bhakuwa wa ajabu\b/g, "it was not weird"],
+  [/\bmkutano haukuwa mbaya\b/g, "it was not terrible"],
+  // Declining to meet again, named or not, before any repeat
+  // cue is read: a negated meet-again reads again=false, never
+  // again=true.
+  [SW_NAMED_DECLINE_WITH, "don't want to meet them again"],
+  [SW_NAMED_DECLINE_WITH_LATE, "don't want to meet them again"],
+  [SW_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [/\b(?:sitaki|singependa) kukutana(?: naye)? tena\b|\b(?:sitaki|singependa) kumwona tena\b/g, "don't want to meet them again"],
+  [/\bsitaki mkutano wa pili\b/g, "don't want to meet them again"],
+  [/\bhakuna maana ya kukutana tena\b/g, "don't want to meet them again"],
+  [/\bsitaki kurudia hili\b|\bsitaki tufanye hili tena\b/g, "don't want to meet them again"],
+  [/\bmara moja inatosha\b/g, "don't want to meet them again"],
+  // Negative: no chemistry, no click, nothing in common, not
+  // my type.
+  [/\bhakukuwa na kemia(?: kati yetu)?\b/g, "no chemistry"],
+  [/\bhatukuendana(?: kabisa)?\b/g, "didn't click"],
+  [/\bhatuna mambo ya pamoja\b/g, "nothing in common"],
+  [/\bhatuna mengi ya pamoja\b/g, "not much in common"],
+  [/\b(?:yeye )?si aina yangu\b|\bhanifai\b/g, "not my type"],
+  [/\bsikufurahia(?: mkutano| mazungumzo)?(?: kabisa)?\b/g, "didn't enjoy"],
+  [/\bkila kitu kilikwenda vibaya\b|\bmkutano haukuwa mzuri\b|\bhaukuwa mzuri\b/g, "was not great"],
+  [/\bmkutano haukuwa wa kufurahisha\b|\bhaukuwa wa kufurahisha\b/g, "was not fun"],
+  // Negative: awkward, uncomfortable, rude, boring, weird,
+  // meh. Bare adjectives stay anchored to the meeting or the
+  // person, so a self state ("nimechoka") or a chair never
+  // reads.
+  [/\bnilijisikia vibaya\b|\bnilikuwa na wasiwasi\b|\bsikujisikia huru\b|\bkulikuwa na hali ya wasiwasi\b/g, "uncomfortable"],
+  [/\balikuwa mkali(?: sana)?\b|\bhana adabu\b/g, "rude"],
+  [/\bmkutano ulikuwa mbaya sana\b|\bkila kitu kilikuwa kibaya(?: sana)?\b/g, "it was terrible"],
+  [/\bmkutano ulikuwa wa kuchosha\b|\bmazungumzo yalikuwa ya kuchosha\b|\balikuwa wa kuchosha\b|\bilikuwa ya kuchosha sana\b/g, "it was boring"],
+  [/\bkulikuwa na hali ya ajabu\b/g, "weird vibes"],
+  [/\balikuwa wa ajabu(?: sana)?\b/g, "creepy"],
+  [/\bhakukuwa na chochote maalum\b/g, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the person.
+  // Chemistry praise rewrites to "really enjoyed", never "we
+  // clicked", which the again reader reads as a repeat.
+  [/\bkulikuwa na kemia(?: kati yetu)?\b|\btulikuwa na kemia\b/g, "really enjoyed"],
+  [/\bilikuwa rahisi kuzungumza naye\b|\brahisi kuzungumza naye\b/g, "easy to talk"],
+  [/\btulicheka sana\b/g, "had fun"],
+  [/\btulifurahi sana\b/g, "had fun"],
+  [/\btulikuwa na wakati mzuri(?: sana)?\b/g, "had a good time"],
+  [/\btuna mambo mengi ya pamoja\b/g, "really enjoyed"],
+  [/\bnimefurahi kukutana (?:nawe|naye)\b/g, "really enjoyed"],
+  [/\bnilifurahia kukutana naye\b|\bnilimpenda(?: sana)?\b/g, "really enjoyed"],
+  [/\bnilifurahia(?: sana)?\b/g, "really enjoyed"],
+  [/\bkila kitu kilikwenda vizuri\b/g, "went well"],
+  [/\bmkutano ulikuwa (?:mzuri|wa kufurahisha)(?: sana)?\b|\bmazungumzo yalikuwa (?:mazuri|ya kuvutia)(?: sana)?\b|\bjioni ilikuwa nzuri(?: sana)?\b/g, "it was great"],
+  [/\balikuwa (?:mkarimu|mcheshi|mzuri|mwenye kuvutia)(?: sana)?\b/g, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it
+  // again.
+  [new RegExp(String.raw`\b(?:nataka|ningependa) kukutana na ${SW_NAME} tena\b`, "g"), "want to meet again"],
+  [new RegExp(String.raw`\b(?:nataka|ningependa) kukutana tena na ${SW_NAME}\b`, "g"), "want to meet again"],
+  [new RegExp(String.raw`\b(?:nataka|ningependa) kumwona ${SW_NAME} tena\b`, "g"), "want to meet again"],
+  [/\b(?:nataka|ningependa) kukutana(?: naye)? tena\b|\b(?:nataka|ningependa) kumwona tena\b/g, "want to meet again"],
+  [/\btukutane tena\b/g, "want to meet again"],
+  [/\bnatumaini tutakutana tena\b/g, "want to meet again"],
+  [/\bnataka kurudia hili\b|\bnataka tufanye hili tena\b/g, "want to meet again"],
+];
+function swahiliFeedbackText(t: string, keepNamedDecline = false): string {
+  if (!SW_FEEDBACK_MARKER.test(t)) return t;
+  let out = t.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name} again`;
+    out = out.replace(SW_NAMED_DECLINE_WITH, keep);
+    out = out.replace(SW_NAMED_DECLINE_WITH_LATE, keep);
+    out = out.replace(SW_NAMED_DECLINE_SEE, keep);
+  }
+  for (const [rx, repl] of SW_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1685,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = swahiliFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1738,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = swahiliFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
