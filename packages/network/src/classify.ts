@@ -1548,10 +1548,13 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // a venue return ("je veux retourner dans ce bar") stay unread, matching
 // the English readers. A body with no French marker is left untouched. A
 // named decline keeps its name when the caller asks about one counterpart,
-// so declining Marie never declines Paul.
+// so declining Marie never declines Paul, and a hyphenated or apostrophised
+// name ("Jean-Pierre", "O'Neil") is kept whole, never truncated to "Jean".
 const FR_FEEDBACK_MARKER = /\b(?:c'etait|c'est|j'ai|je|elle|chimie|courant|revoir|merci|genial|geniale|genant|genante|ennuyeux|ennuyeuse|impoli|impolie|grossier|grossiere|sympa|adorable|charmant|charmante|rigole|commun|envie|aimerais|voudrais|jamais|encore|conversation|rencontre|rendez-vous|moment|passe|clique|malaisant|bof|mitige|mitigee|etait|ambiance|refait|refaire|horrible|mauvaise|bonne|mon type|pour moi)\b/;
-const FR_NAMED_DECLINE = /\bje\s+ne\s+(?:veux|voudrais)\s+(?:pas|plus)\s+(?:revoir|voir)\s+(?<name>(?!personne\b|rien\b|lui\b|elle\b|eux\b|ce\b|cette\b|le\b|la\b|les\b|un\b|une\b|mon\b|ma\b|mes\b|ton\b|ta\b|tes\b|son\b|sa\b|ses\b)[a-z]+)\b/g;
-const FR_NAMED_DECLINE_ENVIE = /\b(?:je\s+n'ai\s+)?pas\s+envie\s+de\s+(?:revoir|voir)\s+(?<name>(?!personne\b|rien\b|lui\b|elle\b|eux\b|ce\b|cette\b|le\b|la\b|les\b|un\b|une\b|mon\b|ma\b|mes\b|ton\b|ta\b|tes\b|son\b|sa\b|ses\b)[a-z]+)\b/g;
+const FR_NAMED_DECLINE = /\bje\s+ne\s+(?:veux|voudrais)\s+(?:pas|plus)\s+(?:revoir|voir)\s+(?<name>(?!personne\b|rien\b|lui\b|elle\b|eux\b|ce\b|cette\b|le\b|la\b|les\b|un\b|une\b|mon\b|ma\b|mes\b|ton\b|ta\b|tes\b|son\b|sa\b|ses\b)[a-z]+(?:[-'][a-z]+)*)\b/g;
+const FR_NAMED_DECLINE_ENVIE = /\b(?:je\s+n'ai\s+)?pas\s+envie\s+de\s+(?:revoir|voir)\s+(?<name>(?!personne\b|rien\b|lui\b|elle\b|eux\b|ce\b|cette\b|le\b|la\b|les\b|un\b|une\b|mon\b|ma\b|mes\b|ton\b|ta\b|tes\b|son\b|sa\b|ses\b)[a-z]+(?:[-'][a-z]+)*)\b/g;
+const FR_NAMED_DECLINE_PREFERE = /\b(?:je\s+prefere\s+ne\s+pas|plus\s+jamais)\s+(?:revoir|voir)\s+(?<name>(?!personne\b|rien\b|lui\b|elle\b|eux\b|ce\b|cette\b|le\b|la\b|les\b|un\b|une\b|mon\b|ma\b|mes\b|ton\b|ta\b|tes\b|son\b|sa\b|ses\b)[a-z]+(?:[-'][a-z]+)*)\b/g;
+const FR_NAMED_AGAIN = /\b(?:je\s+veux|j'aimerais|je\s+voudrais|j'ai\s+envie\s+de)\s+revoir\s+(?<name>(?!personne\b|rien\b|lui\b|elle\b|eux\b|ce\b|cette\b|le\b|la\b|les\b|un\b|une\b|mon\b|ma\b|mes\b|ton\b|ta\b|tes\b|son\b|sa\b|ses\b)[a-z]+(?:[-'][a-z]+)*)\b/g;
 const FR_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "merci encore" reads as "thanks again",
   // which the again reader already strips before looking for a yes.
@@ -1562,6 +1565,7 @@ const FR_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\bje\s+ne\s+suis\s+pas\s+sur[e]?\s+de\s+vouloir\s+(?:(?:le|la|les)\s+revoir|se\s+revoir)\b/g, "not sure about meeting"],
   // "Pas terrible" is French for not great, not a negated negative.
   [/\b(?:c'etait|c'est|ce\s+n'etait)\s+pas\s+terrible\b/g, "was not great"],
+  [/\bc'etait\s+pas\s+(?:genial|geniale|super|superbe|formidable|merveilleux|excellent|bien)\b/g, "was not great"],
   // Negated negatives stay negated in the shape the negation reader reads.
   [/\bce\s+n'etait\s+pas\s+(?:genant|malaisant|bizarre)\b/g, "it was not awkward"],
   [/\bce\s+n'etait\s+pas\s+ennuyeux\b/g, "it was not boring"],
@@ -1579,6 +1583,7 @@ const FR_FEEDBACK_TABLE: [RegExp, string][] = [
   // Declining to meet again, named or not, before any repeat cue is read.
   [FR_NAMED_DECLINE, "don't want to meet them again"],
   [FR_NAMED_DECLINE_ENVIE, "don't want to meet them again"],
+  [FR_NAMED_DECLINE_PREFERE, "don't want to meet them again"],
   [/\bje\s+ne\s+(?:veux|voudrais)\s+(?:pas|plus)\s+(?:(?:le|la|les)\s+revoir|se\s+revoir|refaire\s+ca)\b/g, "don't want to meet them again"],
   [/\bje\s+n'ai\s+pas\s+envie\s+de\s+(?:(?:le|la|les)\s+revoir|se\s+revoir|refaire\s+ca)\b/g, "don't want to meet them again"],
   [/\bpas\s+envie\s+de\s+(?:(?:le|la|les)\s+revoir|se\s+revoir)\b/g, "don't want to meet them again"],
@@ -1596,7 +1601,7 @@ const FR_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\bje\s+n'ai\s+pas\s+(?:aime|apprecie)(?:\s+(?:la\s+conversation|la\s+rencontre|le\s+rendez-vous))?\b/g, "didn't enjoy"],
   [/\bje\s+ne\s+l'ai\s+pas\s+trouve[e]?\s+sympa\b/g, "didn't enjoy"],
   [/\bca\s+ne\s+s'est\s+pas\s+bien\s+passe\b/g, "was not great"],
-  [/\bce\s+n'etait\s+pas\s+(?:genial|super|formidable|merveilleux|excellent|bien)\b/g, "was not great"],
+  [/\bce\s+n'etait\s+pas\s+(?:genial|geniale|super|superbe|formidable|merveilleux|excellent|bien)\b/g, "was not great"],
   // Negative: awkward, uncomfortable, rude, boring, weird, meh. Bare
   // adjectives stay anchored to the meeting or the person, so a self state
   // ("je m'ennuie") or a seat ("la chaise etait inconfortable") never reads.
@@ -1605,7 +1610,7 @@ const FR_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\b(?:il|elle)\s+(?:a\s+ete|etait|est)\s+(?:tres\s+)?(?:impoli|impolie|grossier|grossiere)\b/g, "rude"],
   [/\bc'etait\s+(?:tres\s+|super\s+|vraiment\s+)?(?:horrible|affreux|nul)\b/g, "it was terrible"],
   [/\bc'etait\s+(?:tres\s+|super\s+|vraiment\s+)?ennuyeux\b|\bla\s+conversation\s+etait\s+ennuyeuse\b/g, "it was boring"],
-  [/\b(?:il|elle)\s+est\s+(?:tres\s+)?(?:ennuyeux|ennuyeuse)\b/g, "boring"],
+  [/\b(?:il|elle)\s+(?:etait|est)\s+(?:tres\s+)?(?:ennuyeux|ennuyeuse)\b/g, "boring"],
   [/\b(?:il|elle)\s+(?:etait|est)\s+(?:tres\s+)?bizarre\b|\bje\s+l'ai\s+trouve[e]?\s+bizarre\b/g, "creepy"],
   [/\bc'etait\s+(?:tres\s+)?bizarre\b/g, "felt off"],
   [/\b(?:mauvaise|bizarre)\s+ambiance\b|\bambiance\s+(?:bizarre|mauvaise)\b/g, "weird vibes"],
@@ -1621,11 +1626,13 @@ const FR_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\bj'ai\s+adore\s+(?:parler|discuter)\b|\bje\s+l'ai\s+adore[e]?\b/g, "loved"],
   [/\bj'ai\s+(?:beaucoup\s+)?aime\s+(?:parler|discuter)\b|\bje\s+l'ai\s+trouve[e]?\s+(?:tres\s+|super\s+)?sympa\b/g, "really enjoyed"],
   [/\bla\s+conversation\s+etait\s+(?:tres\s+)?(?:geniale|bonne|agreable|super)\b/g, "great conversation"],
-  [/\bc'etait\s+(?:tres\s+|super\s+|vraiment\s+)?(?:genial|formidable|merveilleux|excellent|parfait)\b/g, "it was great"],
+  [/\bc'etait\s+(?:tres\s+|super\s+|vraiment\s+)?(?:genial|geniale|superbe|formidable|merveilleux|excellent|parfait)\b/g, "it was great"],
   [/\bc'etait\s+(?:tres\s+|super\s+|vraiment\s+)?(?:super|bien|agreable|sympa)\b/g, "it was fun"],
-  [/\b(?:il|elle)\s+est\s+(?:tres\s+|super\s+|vraiment\s+)?(?:genial|geniale|adorable|charmant|charmante|agreable|sympa|super)\b/g, "they are great"],
-  [/\bc'est\s+(?:quelqu'un\s+de\s+)?(?:tres\s+|super\s+)?(?:genial|geniale|adorable|charmant|charmante|sympa)\b/g, "they are great"],
-  // Meeting again: a repeat, another meeting, or doing it again.
+  [/\b(?:il|elle)\s+(?:etait|est)\s+(?:tres\s+|super\s+|vraiment\s+)?(?:genial|geniale|superbe|adorable|charmant|charmante|agreable|sympa|super)\b/g, "they are great"],
+  [/\bc'est\s+(?:quelqu'un\s+de\s+)?(?:tres\s+|super\s+)?(?:genial|geniale|superbe|adorable|charmant|charmante|sympa)\b/g, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it again. A named
+  // repeat ("je veux revoir Marie-Claire") reads the same as the pronoun form.
+  [FR_NAMED_AGAIN, "want to meet again"],
   [/\b(?:je\s+veux|j'aimerais|je\s+voudrais|j'ai\s+envie\s+de)\s+(?:(?:le|la|les)\s+revoir|se\s+revoir)\b/g, "want to meet again"],
   [/\bon\s+devrait\s+se\s+revoir\b|\bse\s+revoir\s+bientot\b/g, "want to meet again"],
   [/\b(?:je\s+veux|j'aimerais|je\s+voudrais)\s+un\s+autre\s+(?:rendez-vous|rencontre)\b/g, "want to meet again"],
@@ -1638,7 +1645,8 @@ function frenchFeedbackText(t: string, keepNamedDecline = false): string {
   if (keepNamedDecline) {
     out = out
       .replace(FR_NAMED_DECLINE, "don't want to meet $<name> again")
-      .replace(FR_NAMED_DECLINE_ENVIE, "don't want to meet $<name> again");
+      .replace(FR_NAMED_DECLINE_ENVIE, "don't want to meet $<name> again")
+      .replace(FR_NAMED_DECLINE_PREFERE, "don't want to meet $<name> again");
   }
   for (const [rx, repl] of FR_FEEDBACK_TABLE) out = out.replace(rx, repl);
   return out;
@@ -1714,7 +1722,7 @@ function againDecline(t: string): boolean {
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
   let t = frenchFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
-    const key = name.trim().toLowerCase();
+    const key = name.trim().toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
     if (key.length < 2) continue;
     // The French table folds accents, so a name is matched folded too:
     // "je ne veux pas revoir Marie" declines the Marie on file.

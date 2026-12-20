@@ -11,6 +11,7 @@ describe("French counterpart feedback", () => {
       "je l'ai trouvé très sympa", "j'ai adoré parler avec lui", "bonne ambiance",
       "la conversation était géniale", "c'était agréable", "elle est géniale",
       "j'ai beaucoup apprécié", "on a passé un bon moment", "c'etait merveilleux", "il est charmant",
+      "c'était géniale", "c'était superbe", "elle était géniale", "il était sympa",
     ];
     for (const sample of positive) {
       expect(feedbackOf(sample).sentiment, sample).toBe("positive");
@@ -27,6 +28,7 @@ describe("French counterpart feedback", () => {
       "c'était ennuyeux", "la conversation était ennuyeuse", "il est ennuyeux",
       "elle était bizarre", "c'était bizarre", "mauvaise ambiance", "c'était moyen",
       "c'était bof", "c'était pas terrible", "c'était horrible", "je ne l'ai pas trouvé sympa",
+      "ce n'était pas géniale", "c'était pas génial", "c'était pas géniale", "il était ennuyeux",
     ];
     for (const sample of negative) {
       expect(feedbackOf(sample).sentiment, sample).toBe("negative");
@@ -38,6 +40,7 @@ describe("French counterpart feedback", () => {
       "je veux la revoir", "j'aimerais le revoir", "j'ai envie de la revoir",
       "on devrait se revoir", "se revoir bientôt", "je veux un autre rendez-vous",
       "on refait ça", "à refaire", "c'était génial, je veux la revoir",
+      "je veux revoir Marie", "je veux revoir Marie-Claire", "j'ai envie de revoir Jean-Pierre",
     ];
     for (const sample of again) {
       expect(feedbackOf(sample).again, sample).toBe(true);
@@ -62,6 +65,16 @@ describe("French counterpart feedback", () => {
     expect(againDeclineForCounterpart("pas envie de revoir Marie", ["Marie"])).toBe(true);
     expect(againDeclineForCounterpart("je ne veux plus voir Léa", ["Lea"])).toBe(true);
     expect(againDeclineForCounterpart("je veux revoir Marie", ["Marie"])).toBe(false);
+    // A hyphenated or apostrophised name is kept whole: declining Jean-Pierre
+    // declines Jean-Pierre, never the shorter Jean, and vice versa.
+    expect(againDeclineForCounterpart("Je ne veux pas revoir Jean-Pierre.", ["Jean-Pierre", "Jean-Pierre Martin"])).toBe(true);
+    expect(againDeclineForCounterpart("Je ne veux pas revoir Jean-Pierre.", ["Jean", "Jean Martin"])).toBe(false);
+    expect(againDeclineForCounterpart("je ne veux pas revoir Marie-Claire", ["Marie-Claire"])).toBe(true);
+    expect(againDeclineForCounterpart("je ne veux pas revoir Marie-Claire", ["Marie"])).toBe(false);
+    expect(againDeclineForCounterpart("Pas envie de voir O'Neil.", ["O'Neil"])).toBe(true);
+    expect(againDeclineForCounterpart("Pas envie de voir O'Neil.", ["Neil"])).toBe(false);
+    expect(againDeclineForCounterpart("je préfère ne pas revoir Jean-Pierre", ["Jean-Pierre"])).toBe(true);
+    expect(againDeclineForCounterpart("je préfère ne pas revoir Jean-Pierre", ["Jean"])).toBe(false);
   });
 
   test("benign controls stay unread", () => {
@@ -88,6 +101,7 @@ describe("French counterpart feedback", () => {
       ["je suis fatiguée", "neutral", false],
       ["je ne veux pas revoir ce film", "neutral", false],
       ["je veux revoir ce film", "neutral", false],
+      ["je ne sais pas si je veux revoir Marie", "neutral", false],
       ["it was great", "positive", false],
       ["nothing in common", "negative", false],
       ["thanks again", "neutral", false],
