@@ -8,9 +8,6 @@ import {
 const NOW = Date.UTC(2026, 11, 16, 12, 0, 0);
 const fixedClock: Clock = { now: () => NOW };
 
-// The Upwork GraphQL query asks for the full job `description`, and real
-// postings put the scope pitch first and the budget and stack at the end,
-// well past the 220-char display snippet.
 const FILLER =
   "We run a small studio and need help shipping a customer portal. " +
   "You will pair with our designer, join a short daily standup, " +
@@ -31,7 +28,7 @@ function ctx(fetchImpl: ExternalRecFetchContext["fetchImpl"]): ExternalRecFetchC
 
 const QUERY = {
   city: "nyc",
-  domain: "business",
+  domain: "career",
   kind: "ExtJobOrGig",
   audienceCeiling: "AudienceAdult18",
   publicTags: [],
@@ -39,6 +36,19 @@ const QUERY = {
 } as const;
 
 describe("UpworkGigProvider reads the full description, not the display snippet", () => {
+  test("uses a late summary budget ahead of supply costs and keeps structured pay first", async () => {
+    const job = {
+      title: "Build customer portal",
+      summary: `${FILLER} Budget: $400. Stack: Postgres and distributed systems.`,
+      description: "Supplies cost $40 - $60.",
+    };
+    const res = await new UpworkGigProvider().fetchCandidates(QUERY, ctx(async () =>
+      Response.json({ jobs: [{ ...job, id: "summary" }, { ...job, id: "structured", budgetCents: 50000 }] }),
+    ));
+    expect(res.candidates.map(c => c.priceCents)).toEqual([40000, 50000]);
+    expect(res.candidates[0]?.tags).toContain("skill:backend_postgres");
+  });
+
   test("parses budget and stack tags past char 220 when no structured amount is present", async () => {
     const description =
       `${FILLER}` +
@@ -66,7 +76,6 @@ describe("UpworkGigProvider reads the full description, not the display snippet"
     expect(res.candidates).toHaveLength(1);
     expect(res.candidates[0]!.priceCents).toBe(500_000);
     expect(res.candidates[0]!.tags).toContain("skill:backend_postgres");
-    // The display summary stays the short snippet.
     expect(res.candidates[0]!.summary.length).toBeLessThanOrEqual(220);
   });
 
@@ -96,7 +105,6 @@ describe("UpworkGigProvider reads the full description, not the display snippet"
     expect(res.candidates).toHaveLength(1);
     expect(res.candidates[0]!.priceCents).toBe(500_000);
     expect(res.candidates[0]!.tags).toContain("skill:backend_postgres");
-    // The display summary still comes from the short summary field.
     expect(res.candidates[0]!.summary).toBe(
       "Short summary without budget or stack details.",
     );
@@ -106,21 +114,13 @@ describe("UpworkGigProvider reads the full description, not the display snippet"
     const fetchImpl: ExternalRecFetchContext["fetchImpl"] = async () =>
       new Response(
         JSON.stringify({
-          jobs: [
-            {
-              id: "upw_full_3",
-              title: "Build customer portal",
-              summary: "Stack: Postgres. Budget: $4,000 - $6,000 for the milestone.",
-              description: "",
-              clientName: "Acme Labs",
-            },
-          ],
+          jobs: [{ id: "upw_full_3", title: "Build customer portal",
+            summary: "Stack: Postgres. Budget: $4,000 - $6,000 for the milestone.",
+            description: "", clientName: "Acme Labs" }],
         }),
         { status: 200, headers: { "content-type": "application/json" } },
       );
-
     const res = await new UpworkGigProvider().fetchCandidates(QUERY, ctx(fetchImpl));
-
     expect(res.ok).toBe(true);
     expect(res.candidates).toHaveLength(1);
     expect(res.candidates[0]!.priceCents).toBe(500_000);
