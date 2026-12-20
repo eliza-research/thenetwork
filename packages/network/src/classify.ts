@@ -1536,6 +1536,120 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Ukrainian counterpart feedback, read from one table: every cue is
+// rewritten to the canonical English shape the readers below already
+// read, so "мені дуже сподобалося", "знайшли спільну мову", "хімії не
+// було", "хочу зустрітися ще раз" and "не хочу більше зустрічатися"
+// land in the same positive / negative / again / decline states as
+// their English forms. Cyrillic letters are not ASCII word characters,
+// so boundaries are letter lookarounds instead of \b. Guards run first:
+// gratitude ("ще раз дякую" is thanks, not a repeat), a hedge ("не
+// впевнена, що хочу зустрітися ще раз") and a negated negative ("не
+// було нудно", "він не був грубим") stay unread, matching the English
+// readers; praise and dislike stay anchored to the meeting or the
+// person, so food, weather and film remarks ("їжа була чудова",
+// "фільм був нудний", "хочу ще раз подивитися фільм") never read as
+// counterpart sentiment. A body with no Ukrainian marker is left
+// untouched. A named decline keeps its name when the caller asks about
+// one counterpart, so declining Марія never declines Ян; the name is
+// written in the instrumental case after "з" ("з Марією", "з
+// Олегом"), so the nominative forms it can stand for are spelled out
+// and only the one matching the counterpart on file can fire.
+const UK_FEEDBACK_MARKER = /(?:[іїєґ]|зустр|бачити|побач|дякую|хімі|спільн|сподоб|приємн|нудн|незручн|ніяков|груб|чудов|класн|весел|сміял|розмов|спілкув|знайом|ще раз|більше|хочу|так собі|жахлив|дивн|порозуміл|добре|пройшло|мил|достатньо|погано|для мене)/u;
+const UK_NAME = String.raw`(?<name>(?!(?:більше|ще|ним|нею|ними|тобою)(?!\p{L}))\p{L}[\p{L}'-]*\p{L})`;
+const UK_NAMED_DECLINE_BEFORE = new RegExp(String.raw`(?<!\p{L})не хочу (?:більше )?(?:зустрічатися|бачитися|зустрічатись|бачитись) з ${UK_NAME}(?: ще раз| більше)?(?!\p{L})`, "gu");
+const UK_NAMED_DECLINE_AFTER = new RegExp(String.raw`(?<!\p{L})більше не хочу (?:зустрічатися|бачитися|зустрічатись|бачитись) з ${UK_NAME}(?!\p{L})`, "gu");
+const UK_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "ще раз дякую" reads as "thanks again",
+  // which the again reader already strips before a yes.
+  [/(?<!\p{L})(?:ще раз дякую|дякую ще раз)(?!\p{L})/gu, "thanks again"],
+  [/(?<!\p{L})(?:дуже )?дякую(?!\p{L})/gu, "thanks"],
+  // A hedge about repeating is not a yes, and consumes its repeat cue.
+  [/(?<!\p{L})(?:не впевнен(?:ий|а)(?:,| що)?|не знаю,? чи|вагаюся)[^.!?]*?(?:зустрітися|зустрічатися|побачитися|бачитися)(?: ще раз| більше)?(?!\p{L})/gu, "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film or a venue
+  // with a feedback adjective is not counterpart sentiment.
+  [/(?<!\p{L})(?:їжа|фільм|погода|ресторан|вечеря|стілець)(?!\p{L})[^.!?]*?(?<!\p{L})(?:чудов|нудн|цікав|смачн|приємн|жахлив|незручн)\p{L}*/gu, "it was noted"],
+  [/(?<!\p{L})(?:офіціант|вчитель|водій) (?:був|була) (?:дуже )?(?:груб|приємн|мил)\p{L}*/gu, "it was noted"],
+  [/(?<!\p{L})хочу ще раз (?:подивитися|побачити) фільм(?!\p{L})/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the negation reader reads.
+  [/(?<!\p{L})не було нудно(?!\p{L})|(?<!\p{L})(?:розмова|зустріч) не була нудною(?!\p{L})/gu, "it was not boring"],
+  [/(?<!\p{L})не було ніяково(?!\p{L})/gu, "it was not awkward"],
+  [/(?<!\p{L})(?:він|вона) не (?:був|була) (?:дуже )?груб(?:ий|а|им|ою)(?!\p{L})/gu, "they were not rude"],
+  [/(?<!\p{L})не було незручно(?!\p{L})/gu, "not uncomfortable"],
+  // Declining to meet again, named or not, before any repeat cue is read.
+  [UK_NAMED_DECLINE_BEFORE, "don't want to meet them again"],
+  [UK_NAMED_DECLINE_AFTER, "don't want to meet them again"],
+  [/(?<!\p{L})не хочу (?:більше )?(?:зустрічатися|бачитися|зустрічатись|бачитись)(?: ще раз| більше)?(?: з (?:ним|нею|тобою|ними))?(?: ще раз)?(?!\p{L})/gu, "don't want to meet them again"],
+  [/(?<!\p{L})більше не хочу (?:зустрічатися|бачитися|зустрічатись|бачитись)(?: з (?:ним|нею|тобою|ними))?(?!\p{L})/gu, "don't want to meet them again"],
+  [/(?<!\p{L})не бачу сенсу (?:зустрічатися|бачитися) ще раз(?!\p{L})/gu, "don't want to meet them again"],
+  [/(?<!\p{L})одного разу достатньо(?!\p{L})/gu, "don't want to meet them again"],
+  // Negative: no chemistry, no click, nothing in common, not my type.
+  [/(?<!\p{L})(?:хімії не було|не було хімії|немає хімії|хімії немає)(?!\p{L})/gu, "no chemistry"],
+  [/(?<!\p{L})не знайшли спільної мови(?!\p{L})|(?<!\p{L})не зійшлися(?: характерами)?(?!\p{L})/gu, "didn't click"],
+  [/(?<!\p{L})нічого спільного(?!\p{L})/gu, "nothing in common"],
+  [/(?<!\p{L})(?:мало|небагато) спільного(?!\p{L})/gu, "not much in common"],
+  [/(?<!\p{L})не мій тип(?!\p{L})/gu, "not my type"],
+  [/(?<!\p{L})не для мене(?!\p{L})/gu, "not for me"],
+  [/(?<!\p{L})(?:мені )?не сподобал(?:ося|ось|ася|ися)(?!\p{L})|(?<!\p{L})зовсім не весело(?!\p{L})/gu, "didn't enjoy"],
+  [/(?<!\p{L})зустріч не вдалася(?!\p{L})|(?<!\p{L})все пройшло погано(?!\p{L})|(?<!\p{L})було не дуже(?!\p{L})/gu, "was not great"],
+  // Negative: awkward, uncomfortable, rude, boring, weird, meh. Bare
+  // adjectives stay anchored to the meeting or the person, so a self
+  // state ("я дуже втомлена") or a chair never reads.
+  [/(?<!\p{L})було ніяково(?!\p{L})|(?<!\p{L})почува(?:вся|лася|лась) ніяково(?!\p{L})/gu, "it was awkward"],
+  [/(?<!\p{L})(?:мені )?було незручно(?!\p{L})|(?<!\p{L})почува(?:вся|лася|лась) незручно(?!\p{L})/gu, "uncomfortable"],
+  [/(?<!\p{L})(?:він|вона) (?:був|була) (?:дуже )?груб(?:ий|а|им|ою)(?!\p{L})|(?<!\p{L})поводи(?:вся|лася|лась) грубо(?!\p{L})|(?<!\p{L})(?:був|була) дуже холодн(?:им|ою)(?!\p{L})/gu, "rude"],
+  [/(?<!\p{L})зустріч була жахлив(?:а|ою)(?!\p{L})|(?<!\p{L})було жахливо(?!\p{L})/gu, "it was terrible"],
+  [/(?<!\p{L})(?:було|стало) нудно(?!\p{L})|(?<!\p{L})(?:розмова|зустріч) була нудн(?:ою|а)(?!\p{L})|(?<!\p{L})(?:він|вона) (?:дуже )?нудн(?:ий|а)(?!\p{L})/gu, "it was boring"],
+  [/(?<!\p{L})(?:він|вона) (?:дуже )?дивн(?:ий|а)(?!\p{L})/gu, "creepy"],
+  [/(?<!\p{L})було якось дивно(?!\p{L})|(?<!\p{L})дивні відчуття(?!\p{L})/gu, "weird vibes"],
+  [/(?<!\p{L})так собі(?!\p{L})|(?<!\p{L})нічого особливого(?!\p{L})/gu, "was mid"],
+  // Positive: chemistry, a click, easy talk, fun, praise of the person.
+  [/(?<!\p{L})між нами була хімія(?!\p{L})|(?<!\p{L})хімія була(?!\p{L})/gu, "we clicked"],
+  [/(?<!\p{L})знайшли спільну мову(?!\p{L})|(?<!\p{L})порозумілися(?!\p{L})/gu, "we clicked"],
+  [/(?<!\p{L})легко (?:спілкуватися|розмовляти)(?!\p{L})|(?<!\p{L})легко спілкувалося(?!\p{L})/gu, "easy to talk"],
+  [/(?<!\p{L})багато сміялися(?!\p{L})|(?<!\p{L})було (?:дуже )?весело(?!\p{L})/gu, "had fun"],
+  [/(?<!\p{L})(?:добре|чудово|приємно) провели час(?!\p{L})/gu, "had a good time"],
+  [/(?<!\p{L})багато спільного(?!\p{L})/gu, "really enjoyed"],
+  [/(?<!\p{L})(?:мені )?(?:дуже )?сподобал(?:ося|ось|ася|ися)(?!\p{L})/gu, "really enjoyed"],
+  [/(?<!\p{L})приємно було познайомитися(?!\p{L})|(?<!\p{L})(?:радий|рада) знайомству(?!\p{L})/gu, "really enjoyed"],
+  [/(?<!\p{L})все пройшло (?:дуже )?(?:добре|чудово)(?!\p{L})/gu, "went well"],
+  [/(?<!\p{L})(?:зустріч|розмова) була (?:дуже )?(?:чудов|прекрасн|класн|приємн|цікав)(?:а|ою)(?!\p{L})|(?<!\p{L})вечір був чудов(?:ий|им)(?!\p{L})|(?<!\p{L})спілкування було (?:дуже )?приємним(?!\p{L})/gu, "it was great"],
+  [/(?<!\p{L})було (?:дуже )?(?:класно|чудово|приємно)(?!\p{L})/gu, "it was great"],
+  [/(?<!\p{L})(?:він|вона) (?:дуже )?(?:мил(?:ий|а)|приємн(?:ий|а)|смішн(?:ий|а)|цікав(?:ий|а))(?!\p{L})/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it again.
+  [/(?<!\p{L})(?:хочу|хотів би|хотіла б|хотілося б) (?:ще раз )?(?:зустрітися|побачитися|зустрітись|побачитись)(?: ще раз)?(?!\p{L})/gu, "want to meet again"],
+  [/(?<!\p{L})(?:давай|давайте) (?:зустрінемося|побачимося)(?: ще(?: раз)?)?(?!\p{L})/gu, "want to meet again"],
+  [/(?<!\p{L})сподіваюся,? (?:що )?(?:ще )?(?:зустрінемося|побачимося)(?: ще раз)?(?!\p{L})/gu, "want to meet again"],
+  [/(?<!\p{L})(?:зустрінемося|побачимося) ще раз(?!\p{L})|(?<!\p{L})(?:з радістю )?зустрінуся ще раз(?!\p{L})/gu, "want to meet again"],
+];
+function ukrainianNameVariants(name: string): string[] {
+  const variants = new Set([name]);
+  // Instrumental case after "з": Марією -> Марія, Оленою -> Олена,
+  // Олегом -> Олег, Андрієм -> Андрій. Every candidate is spelled out;
+  // only the one matching the counterpart on file can fire a decline.
+  if (/(?:ою|ею|єю)$/.test(name)) {
+    variants.add(name.slice(0, -2) + "а");
+    variants.add(name.slice(0, -2) + "я");
+  }
+  if (/(?:ом|ем|єм)$/.test(name)) {
+    variants.add(name.slice(0, -2));
+    variants.add(name.slice(0, -2) + "й");
+  }
+  return [...variants];
+}
+function ukrainianFeedbackText(t: string, keepNamedDecline = false): string {
+  if (!UK_FEEDBACK_MARKER.test(t)) return t;
+  let out = t;
+  if (keepNamedDecline) {
+    const keep = (_m, name) =>
+      ukrainianNameVariants(name).map(v => `don't want to meet ${v} again`).join(" ");
+    out = out.replace(UK_NAMED_DECLINE_BEFORE, keep);
+    out = out.replace(UK_NAMED_DECLINE_AFTER, keep);
+  }
+  for (const [rx, repl] of UK_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1665,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = ukrainianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,16 +1718,23 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = ukrainianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
-    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    t = t
-      .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
-      .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    // The Ukrainian table keeps a named decline in the shape the
+    // readers below read, so a name is matched folded too:
+    // "не хочу зустрічатися з Renée ще раз" still declines the
+    // counterpart on file under that name.
+    const folded = key.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    for (const variant of new Set([key, folded])) {
+      const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      t = t
+        .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
+        .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    }
   }
   return againDecline(t);
 }
