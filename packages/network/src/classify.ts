@@ -1568,10 +1568,10 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // counterpart on file can fire.
 const LV_FEEDBACK_MARKER = /(?:tiksanas|sarun|kimij|patika|paldies|garlaicig|neert|rupj|jautr|jauk|smejamies|kopiga|filma|viesmilis|kresls|nogurus|kafiju|rit|dros|jegas|vienas|pietiek|divain|briesmig|atmosfer|lielisk|interesant|labi|iepazities|jauki|vakar|ediens|laiks|gribu|veletos|redzet|satikt|satiksimies|ceru|atkartot|velreiz|nezinu|ipas|slikti|aukst|izbaud|draudz|mil|viegli|runat|starp mums|tips|pieredze|vakarinas|garlaicigi)/;
 const LV_NAME = String.raw`(?<name>(?!(?:filmu|edienu|vakarinas|vinu|vinas|vinus)(?![a-z]))[a-z][a-z'-]*[a-z])`;
-const LV_NAMED_DECLINE_SEE = new RegExp(String.raw`\bnegribu atkal satikt ${LV_NAME}\b`, "g");
-const LV_NAMED_DECLINE_SEE_AFTER = new RegExp(String.raw`\bnegribu satikt ${LV_NAME} atkal\b`, "g");
-const LV_NAMED_DECLINE_MEET = new RegExp(String.raw`\bnegribu atkal satikties ar ${LV_NAME}\b`, "g");
-const LV_NAMED_DECLINE_MEET_MORE = new RegExp(String.raw`\bnegribu vairs satikties ar ${LV_NAME}\b`, "g");
+const LV_NAMED_DECLINE_SEE = new RegExp(String.raw`\b(?:negribu|neveletos) (?:atkal|velreiz) satikt ${LV_NAME}\b`, "g");
+const LV_NAMED_DECLINE_SEE_AFTER = new RegExp(String.raw`\b(?:negribu|neveletos) satikt ${LV_NAME} (?:atkal|velreiz)\b`, "g");
+const LV_NAMED_DECLINE_MEET = new RegExp(String.raw`\b(?:negribu|neveletos) (?:atkal|velreiz) satikties ar ${LV_NAME}\b`, "g");
+const LV_NAMED_DECLINE_MEET_MORE = new RegExp(String.raw`\b(?:negribu|neveletos) vairs satikties ar ${LV_NAME}\b`, "g");
 const LV_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "vēlreiz paldies" reads as "thanks
   // again", which the again reader already strips before a yes.
@@ -1579,7 +1579,7 @@ const LV_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\b(?:liels )?paldies\b/g, "thanks"],
   // A hedge about repeating is not a yes, and consumes its repeat cue
   // within its own clause.
-  [/\b(?:neesmu dros|neesmu drosa|nezinu),? vai gribu[^.!?;]*?(?:atkal|velreiz)\b/g, "not sure about meeting"],
+  [/\b(?:neesmu dross|neesmu drosa|nezinu),? vai (?:gribu|veletos)[^.!?;]*?(?:atkal|velreiz|atkartot)\b/g, "not sure about meeting"],
   // Unrelated subjects stay unread: food, weather, a film or a venue
   // with a feedback adjective is not counterpart sentiment.
   [/\b(?:ediens) bija (?:loti )?(?:lielisks|garlaicigs|interesants)\b|\bvakarinas bija (?:loti )?(?:lieliskas|garlaicigas|interesantas)\b|\bfilma bija (?:loti )?(?:lieliska|garlaiciga|interesanta|laba)\b|\blaiks bija (?:loti )?(?:labs|lielisks|slikts)\b/g, "it was noted"],
@@ -1587,6 +1587,9 @@ const LV_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\bviesmilis bija (?:loti )?(?:rupjs|jauks)\b|\bviesmile bija (?:loti )?(?:rupja|jauka)\b/g, "it was noted"],
   [/\b(?:ne)?gribu atkal (?:noskatities|redzet) filmu\b/g, "it was noted"],
   [/\bman nepatika (?:ediens|vakarinas|filma)\b/g, "it was noted"],
+  // Liking the food (or film/dinner) is not praise of the counterpart:
+  // the object guard runs before the generic "man patika" rewrite.
+  [/\bman (?:loti )?patika (?:ediens|vakarinas|filma|kafija|muzika|vieta)\b/g, "it was noted"],
   // Negated negatives stay negated in the shape the negation reader reads.
   [/\bnebija garlaicigi\b|\b(?:saruna|tiksanas) nebija garlaiciga\b/g, "it was not boring"],
   [/\bnebija neerti\b|\bnejutos neerti\b/g, "not uncomfortable"],
@@ -1598,7 +1601,7 @@ const LV_FEEDBACK_TABLE: [RegExp, string][] = [
   [LV_NAMED_DECLINE_SEE_AFTER, "don't want to meet them again"],
   [LV_NAMED_DECLINE_MEET, "don't want to meet them again"],
   [LV_NAMED_DECLINE_MEET_MORE, "don't want to meet them again"],
-  [/\bnegribu (?:atkal|velreiz) satikties\b|\bneveletos atkal satikties\b|\bvairs negribu satikties\b|\bnegribu vairs satikties\b/g, "don't want to meet them again"],
+  [/\bnegribu (?:atkal|velreiz) satikties\b|\bneveletos (?:atkal|velreiz) satikties\b|\bvairs negribu satikties\b|\bnegribu vairs satikties\b/g, "don't want to meet them again"],
   [/\bnegribu (?:vinu|vinas|vinus) vairs redzet\b|\bnegribu (?:vinu) atkal (?:redzet|satikt)\b/g, "don't want to meet them again"],
   [/\bnegribu (?:citu|vel vienu) tiksanos\b/g, "don't want to meet them again"],
   [/\bnav jegas atkal satikties\b/g, "don't want to meet them again"],
@@ -1655,6 +1658,7 @@ function latvianNameVariants(name: string): string[] {
   variants.add(name.replace(/u$/, "a"));
   variants.add(name.replace(/u$/, "s"));
   variants.add(name.replace(/i$/, "is"));
+  variants.add(name.replace(/i$/, "e"));
   return [...variants];
 }
 function latvianFeedbackText(t: string, keepNamedDecline = false): string {
