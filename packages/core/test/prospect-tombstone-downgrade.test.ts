@@ -65,4 +65,14 @@ describe("prospect tombstone downgrade", () => {
     expect(restored.isSuppressed("hash-d2", undefined, afterExpiry)).toBe(true);
     expect(restored.isSuppressed("hash-d1", undefined, now + 2000)).toBe(true);
   });
+
+  it("a permanent tombstone without a phone hash is carried into the phone index by a later temporary write", () => {
+    const cache = new ExternalProspectCache(secret);
+    cache.purgeWithSuppression("hash-e", "stopped", now, true);
+    cache.purgeWithSuppression("hash-e", "declined", now + 1000, false, { phoneHash: "phone-e", city: "nyc" });
+    expect(cache.isSuppressed("hash-other", "phone-e", afterExpiry)).toBe(true);
+    expect(cache.isSuppressed("hash-e", undefined, afterExpiry)).toBe(true);
+    const restored = ExternalProspectCache.fromSnapshot(cache.exportSnapshot(), secret, { nowMs: now + 2000 });
+    expect(restored.isSuppressed("hash-other", "phone-e", afterExpiry)).toBe(true);
+  });
 });
