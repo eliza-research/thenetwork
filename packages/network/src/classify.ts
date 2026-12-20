@@ -1536,6 +1536,157 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Albanian counterpart feedback, read from one table: every cue is
+// rewritten to the canonical English shape the readers below already
+// read, so "me pelqeu shume", "mes nesh kishte kimi", "nuk kishte
+// kimi", "u ndjeva ne siklet", "do te doja te takoheshim perseri"
+// and "nuk dua te takoheshim perseri" land in the same positive /
+// negative / again / decline states as their English forms.
+// Diacritics are folded by decomposition (e with diaeresis and c
+// with cedilla read as e and c), so text written without them reads
+// the same; repeated spaces collapse first, so a double-spaced
+// decline ("nuk dua  te  takoheshim  perseri") still declines.
+// Guards run first: gratitude ("faleminderit perseri" is thanks,
+// not a repeat), a hedge ("nuk jam i sigurt nese dua te takoheshim
+// perseri") and a negated negative ("nuk ishte i merzitshem",
+// "nuk ishte i pasjellshem") stay unread, matching the English
+// readers; a negated meet-again ("nuk dua ta shoh me", "nuk do te
+// doja te takoheshim perseri") is a decline, never an again, and
+// consumes its repeat cue before any positive row can read it, so
+// praise plus refusal ("ishte shume i sjellshem, por nuk dua te
+// takoheshim perseri") still declines. Praise and dislike stay
+// anchored to the meeting or the person, masculine, feminine and
+// plural alike, and the unrelated-object guard (ushqimi, kafeja,
+// muzika, filmi, with demonstratives: "kjo kafe") runs before the
+// generic "me pelqeu" rewrite in both word orders, so food,
+// coffee, music, weather and film remarks never read as
+// counterpart sentiment, and a film never enters the name slot.
+// Chemistry praise rewrites to "really enjoyed", never "we
+// clicked", which the again reader reads as a repeat. A body with
+// no Albanian marker is left untouched, so folding never rewrites
+// a name in other-language text. A named decline keeps its name
+// when the caller asks about one counterpart, so declining Ana
+// never declines Marko; Albanian names take the definite
+// accusative after "me" and as a direct object ("me Anen", "ta
+// shoh Anen", "me Arbenin", "ta shoh Markon"), in either word
+// order, so the name on file is matched in that inflected shape
+// too and only the matching one can fire.
+function albanianLatinText(t: string): string {
+  return t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+const SQ_FEEDBACK_MARKER = /\b(?:takim|bised|kimi|pelqeu|faleminderit|merzit|pakendsh|sjellsh|interesant|simpatik|kenaqa|njoha|perbashket|takoheshim|takohemi|takohesha|perseri|mjafton|vecante|pervoje|atmosfere|cuditsh|ushqim|kafe|muzik|film|moti|kamerier|karrig|darka|neser|lodhur|sigurt|ndoshta|qeshem|kaluam|shkoi|mbremja|kendsh|shkelqyer|mrekulluesh|argetu|humor|lehte|flisje|bisedosh|siklet|tmerrsh|pasjellsh|ftohte|perserisim|pershtat|klikuam|shpresoj|hajde|lutem|gezohem)|(?:\bdua\b|\btipi im\b|\bper mua\b)/;
+const SQ_NAME = String.raw`(?<name>(?!(?:filmin|film|darken|ushqimin|kafene|muziken|vellain|motren|mikun|shoqen|shokun|familjen|ate|askend|neser|sot|perseri|tjeter|por|dhe|me|te)(?![a-z]))[a-z][a-z'-]*)`;
+const SQ_NAMED_DECLINE_ME = new RegExp(String.raw`\b(?:nuk dua|nuk do te doja) te takohesha (?:perseri|me) me ${SQ_NAME}\b`, "g");
+const SQ_NAMED_DECLINE_ME_FIRST = new RegExp(String.raw`\bme ${SQ_NAME} nuk dua te takohesha (?:perseri|me)\b`, "g");
+const SQ_NAMED_DECLINE_ME_LAST = new RegExp(String.raw`\bnuk dua te takohesha me ${SQ_NAME} (?:perseri|me)\b`, "g");
+const SQ_NAMED_DECLINE_SEE = new RegExp(String.raw`\b(?:nuk dua|nuk do te doja) (?:perseri |me )?ta (?:shoh|takoj) ${SQ_NAME}(?: perseri| me)?\b`, "g");
+const SQ_NAMED_DECLINE_SEE_FIRST = new RegExp(String.raw`\b${SQ_NAME} nuk dua ta (?:shoh|takoj)(?: perseri| me)?\b`, "g");
+const SQ_OBJECT = String.raw`(?:ushqimi|ushqim|kafeja|kafe|muzika|muzike|filmi|film|darka|darke|vendi|deti|muzeu)`;
+const SQ_DEMONSTRATIVE = String.raw`(?:kjo |ky |ajo |ai )?`;
+const SQ_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "faleminderit perseri" reads as
+  // "thanks again", which the again reader already strips.
+  [/\b(?:faleminderit perseri|perseri faleminderit)\b/g, "thanks again"],
+  [/\b(?:shume )?faleminderit\b/g, "thanks"],
+  // A hedge about repeating is not a yes, and consumes its repeat
+  // cue within its own clause.
+  [/\b(?:nuk jam i sigurt|nuk jam e sigurt|nuk e di),? nese [^.!?;]*?(?:perseri|perserisim)\b/g, "not sure about meeting"],
+  [/\bndoshta (?:do te doja|do doja|dua) te (?:takoheshim|takohemi) perseri\b|\bndoshta do te takoheshim perseri\b/g, "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film or a
+  // venue with a feedback adjective is not counterpart sentiment.
+  [/\bushqimi ishte (?:shume )?(?:i shkelqyer|i tmerrshem|i mire)\b|\bfilmi ishte (?:shume )?(?:i merzitshem|interesant|i shkelqyer|argetues)\b|\bdarka ishte (?:shume )?(?:e shkelqyer|e tmerrshme|e kendshme)\b|\bmuzika ishte (?:shume )?(?:e bukur|e merzitshme)\b|\bmoti ishte (?:shume )?(?:i bukur|i keq|i tmerrshem)\b|\bfotografite ishin (?:shume )?(?:te bukura|interesante)\b/g, "it was noted"],
+  [/\bkarrigia ishte e pakendshme\b/g, "it was noted"],
+  [/\bkamerieri ishte (?:shume )?(?:i pasjellshem|i sjellshem)\b|\bkamerierja ishte (?:shume )?(?:e pasjellshme|e sjellshme)\b/g, "it was noted"],
+  [/\b(?:do te doja|do doja|dua) ta shoh filmin perseri\b|\bnuk dua ta shoh filmin perseri\b/g, "it was noted"],
+  [/\bu kenaqa me (?:filmin|darken|muziken|ushqimin|kafene)\b/g, "it was noted"],
+  // Liking the food, coffee or music is not praise of the
+  // counterpart, in either word order and with a demonstrative:
+  // the object guard runs before the generic "me pelqeu" rewrite,
+  // for dislike as for praise.
+  [new RegExp(String.raw`\b(?:shume )?me pelqeu (?:shume )?${SQ_DEMONSTRATIVE}${SQ_OBJECT}\b|\b${SQ_DEMONSTRATIVE}${SQ_OBJECT} me pelqeu(?: shume)?\b`, "g"), "it was noted"],
+  [new RegExp(String.raw`\bnuk me pelqeu ${SQ_DEMONSTRATIVE}${SQ_OBJECT}\b|\b${SQ_DEMONSTRATIVE}${SQ_OBJECT} nuk me pelqeu\b`, "g"), "it was noted"],
+  // Negated negatives stay negated in the shape the negation
+  // reader reads.
+  [/\bnuk ishte (?:i merzitshem|e merzitshme|merzitshem)\b|\b(?:takimi|biseda) nuk ishte (?:i merzitshem|e merzitshme)\b/g, "it was not boring"],
+  [/\bnuk u ndjeva ne siklet\b|\bnuk ndjeva siklet\b/g, "not uncomfortable"],
+  [/\bnuk ishte (?:shume )?(?:i pasjellshem|e pasjellshme)\b/g, "they were not rude"],
+  [/\bnuk eshte (?:shume )?(?:i cuditshem|e cuditshme)\b/g, "it was not weird"],
+  [/\bnuk ishte (?:e tmerrshme|i tmerrshem)\b/g, "it was not terrible"],
+  // Declining to meet again, named or not, before any repeat cue
+  // is read: a negated meet-again reads again=false, never
+  // again=true.
+  [SQ_NAMED_DECLINE_ME_FIRST, "don't want to meet them again"],
+  [SQ_NAMED_DECLINE_SEE_FIRST, "don't want to meet them again"],
+  [SQ_NAMED_DECLINE_ME, "don't want to meet them again"],
+  [SQ_NAMED_DECLINE_ME_LAST, "don't want to meet them again"],
+  [SQ_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [/\bnuk dua te (?:takoheshim|takohemi) (?:perseri|me)\b|\bnuk dua (?:perseri|me) te (?:takoheshim|takohemi)\b|\bnuk do te doja te (?:takoheshim|takohemi) perseri\b/g, "don't want to meet them again"],
+  [/\bnuk dua ta (?:shoh|takoj) (?:perseri|me)\b|\bnuk dua (?:perseri|me) ta (?:shoh|takoj)\b/g, "don't want to meet them again"],
+  [/\bnuk dua te takohesha (?:perseri|me) me te\b|\bme te nuk dua te takohesha (?:perseri|me)\b/g, "don't want to meet them again"],
+  [/\bnuk dua (?:nje )?takim tjeter\b/g, "don't want to meet them again"],
+  [/\bnuk ka kuptim te (?:takoheshim|takohemi) perseri\b/g, "don't want to meet them again"],
+  [/\bnuk dua ta perserisim\b/g, "don't want to meet them again"],
+  [/\bnje here mjafton\b/g, "don't want to meet them again"],
+  // Negative: no chemistry, no click, nothing in common, not my
+  // type.
+  [/\bnuk kishte (?:asnje )?kimi\b|\basnje kimi\b|\bpa kimi\b|\bkimi nuk kishte\b/g, "no chemistry"],
+  [/\bnuk u pershtatem\b|\bnuk klikuam\b|\bnuk patem lidhje\b/g, "didn't click"],
+  [/\bnuk kemi asgje te perbashket\b/g, "nothing in common"],
+  [/\bnuk kemi shume te perbashketa\b/g, "not much in common"],
+  [/\bnuk eshte tipi im\b|\bnuk eshte per mua\b/g, "not my type"],
+  [/\bnuk me pelqeu\b|\bnuk u kenaqa\b/g, "didn't enjoy"],
+  [/\bshkoi shume keq\b|\bpervoje e pakendshme\b|\bnuk ishte (?:shume )?(?:kendshem|bukur|mire)\b/g, "was not great"],
+  [/\bnuk ishte (?:shume )?(?:argetues|argetuese)\b/g, "was not fun"],
+  // Negative: awkward, uncomfortable, rude, boring, weird, meh.
+  // Bare adjectives stay anchored to the meeting or the person,
+  // so a self state ("jam i lodhur") or a chair never reads.
+  [/\bu ndjeva ne siklet\b|\bndjeva siklet\b|\bishte e sikletshme\b|\btakimi ishte i sikletshem\b|\bbiseda ishte e sikletshme\b/g, "uncomfortable"],
+  [/\b(?:ishte|eshte) (?:shume )?(?:i pasjellshem|e pasjellshme|i ftohte|e ftohte)\b|\bshume (?:i pasjellshem|e pasjellshme) eshte\b/g, "rude"],
+  [/\btakimi ishte i tmerrshem\b|\bbiseda ishte e tmerrshme\b|\bishte e tmerrshme\b|\bishte tmerr\b/g, "it was terrible"],
+  [/\btakimi ishte (?:shume )?i merzitshem\b|\bbiseda ishte (?:shume )?e merzitshme\b|\bishte merzitshem\b|\b(?:ishte|eshte) (?:shume )?(?:i merzitshem|e merzitshme)\b|\bshume (?:i merzitshem|e merzitshme) eshte\b/g, "it was boring"],
+  [/\batmosfere e cuditshme\b/g, "weird vibes"],
+  [/\b(?:ishte|eshte) (?:shume )?(?:i cuditshem|e cuditshme)\b|\bshume (?:i cuditshem|e cuditshme) eshte\b/g, "creepy"],
+  [/\bnuk ishte asgje e vecante\b|\basgje e vecante\b/g, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the person.
+  // Chemistry praise rewrites to "really enjoyed", never "we
+  // clicked", which the again reader reads as a repeat.
+  [/\bmes nesh kishte kimi\b|\bkishte kimi mes nesh\b|\bkimia funksionoi\b/g, "really enjoyed"],
+  [/\bishte lehte te flisje me te\b|\bme te flitet lehte\b|\blehte te bisedosh me te\b/g, "easy to talk"],
+  [/\bqeshem shume\b/g, "had fun"],
+  [/\bkaluam shume mire\b|\be kaluam bukur\b|\bkaluam mire\b/g, "had a good time"],
+  [/\bkemi shume te perbashketa\b/g, "really enjoyed"],
+  [/\bme vjen mire qe te njoha\b|\bgezohem qe u njohem\b/g, "really enjoyed"],
+  [/\bu kenaqa shume\b|\bu kenaqa\b/g, "really enjoyed"],
+  [/\bme pelqeu shume\b|\bshume me pelqeu\b|\bme pelqeu\b/g, "really enjoyed"],
+  [/\bshkoi shume mire\b|\bshkoi shkelqyeshem\b|\btakimi shkoi mire\b/g, "went well"],
+  [/\btakimi ishte (?:shume )?(?:i shkelqyer|i mrekullueshem|i kendshem|i mire|argetues|interesant)\b|\bbiseda ishte (?:shume )?(?:interesante|e kendshme|e mrekullueshme)\b|\bmbremja ishte (?:shume )?(?:e mrekullueshme|e bukur|e kendshme)\b|\btakimet ishin (?:shume )?(?:te shkelqyera|te kendshme)\b|\bbisedat ishin (?:shume )?interesante\b/g, "it was great"],
+  [/\bishte shume (?:kendshem|bukur|argetuese|mire)\b|\bishte (?:kendshem|bukur|argetuese)\b/g, "it was great"],
+  [/\b(?:ishte|eshte) (?:shume )?(?:i sjellshem|e sjellshme|i kendshem|e kendshme|interesant|interesante|simpatik|simpatike)\b|\bshume (?:i sjellshem|e sjellshme|i kendshem|e kendshme|interesant|interesante|simpatik|simpatike) eshte\b|\bishin shume te (?:sjellshem|kendshhem)\b|\bka shume humor\b/g, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it again.
+  [new RegExp(String.raw`\b(?:do te doja|do doja|dua) te takohesha perseri me ${SQ_NAME}\b`, "g"), "want to meet again"],
+  [new RegExp(String.raw`\b(?:do te doja|do doja|dua) ta (?:shoh|takoj) ${SQ_NAME} perseri\b`, "g"), "want to meet again"],
+  [/\b(?:do te doja|do doja|dua) te (?:takoheshim|takohemi) perseri\b|\b(?:do te doja|do doja) perseri te (?:takoheshim|takohemi)\b|\bshpresoj te (?:takoheshim|takohemi) perseri\b/g, "want to meet again"],
+  [/\b(?:do te doja|do doja|dua) ta (?:shoh|takoj) perseri\b|\b(?:do te doja|do doja) perseri ta (?:shoh|takoj)\b/g, "want to meet again"],
+  [/\bhajde te (?:takoheshim|takohemi) perseri\b/g, "want to meet again"],
+  [/\b(?:do te doja|do doja|dua) ta perserisim\b|\bhajde ta perserisim\b/g, "want to meet again"],
+];
+function albanianFeedbackText(t: string, keepNamedDecline = false): string {
+  const folded = albanianLatinText(t);
+  if (!SQ_FEEDBACK_MARKER.test(folded)) return t;
+  let out = folded.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name} again`;
+    out = out.replace(SQ_NAMED_DECLINE_ME_FIRST, keep);
+    out = out.replace(SQ_NAMED_DECLINE_SEE_FIRST, keep);
+    out = out.replace(SQ_NAMED_DECLINE_ME, keep);
+    out = out.replace(SQ_NAMED_DECLINE_ME_LAST, keep);
+    out = out.replace(SQ_NAMED_DECLINE_SEE, keep);
+  }
+  for (const [rx, repl] of SQ_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1702,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = albanianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,16 +1755,28 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = albanianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
-    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    t = t
-      .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
-      .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    // The Albanian table keeps a named decline in the shape the
+    // readers below read, so a name is matched folded and in
+    // its definite accusative too: "nuk dua te takohesha
+    // perseri me Anen" still declines the counterpart on
+    // file as Ana, and "ta shoh Markon" the one as Marko.
+    const folded = albanianLatinText(key);
+    const accusative = folded.endsWith("a") ? [`${folded.slice(0, -1)}en`]
+      : folded.endsWith("e") || folded.endsWith("o") || folded.endsWith("u") ? [`${folded}n`]
+      : folded.endsWith("i") ? [`${folded.slice(0, -1)}in`, `${folded}n`]
+      : [`${folded}in`];
+    for (const variant of new Set([key, folded, ...accusative])) {
+      const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      t = t
+        .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
+        .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    }
   }
   return againDecline(t);
 }
