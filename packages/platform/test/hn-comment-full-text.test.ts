@@ -9,8 +9,6 @@ import {
 const NOW = Date.UTC(2026, 11, 16, 12, 0, 0);
 const fixedClock: Clock = { now: () => NOW };
 
-// Real "Who is hiring?" comments put the pitch first and the pay range and
-// stack later, well past the 260-char display snippet.
 const FILLER =
   "We are a small team building tools for independent clinics. " +
   "You will own features end to end, talk to customers every week, " +
@@ -23,7 +21,7 @@ function hnFetch(commentText: string, storyTitle: string): ExternalRecFetchConte
     if (url.includes("ask_hn")) {
       return new Response(
         JSON.stringify({
-          hits: [{ objectID: "46000001", title: storyTitle, created_at_i: Math.floor(NOW / 1000) - 86_400 }],
+          hits: storyTitle ? [{ objectID: "46000001", title: storyTitle, created_at_i: Math.floor(NOW / 1000) - 86_400 }] : [],
         }),
         { status: 200, headers: { "content-type": "application/json" } },
       );
@@ -58,7 +56,7 @@ function ctx(fetchImpl: ExternalRecFetchContext["fetchImpl"]): ExternalRecFetchC
 
 const QUERY = {
   city: "nyc",
-  domain: "business",
+  domain: "career",
   kind: "ExtJobOrGig",
   audienceCeiling: "AudienceAdult18",
   publicTags: [],
@@ -66,6 +64,18 @@ const QUERY = {
 } as const;
 
 describe("HN providers read the full comment, not the display snippet", () => {
+  test("recognizes late hiring and work cues when the discussion is missing", async () => {
+    const intro = FILLER.repeat(2);
+    const hiring = await new HnHiringProvider().fetchCandidates(
+      QUERY, ctx(hnFetch(`${intro}Hiring a developer. Compensation: $120,000 per year. Travel costs $40 - $60.`, "")),
+    );
+    expect(hiring.candidates[0]?.priceCents).toBe(1_000_000);
+    const seeking = await new HnSeekingWorkProvider().fetchCandidates(
+      QUERY, ctx(hnFetch(`${intro}Seeking work in NYC.`, "")),
+    );
+    expect(seeking.candidates).toHaveLength(1);
+  });
+
   test("HnHiringProvider parses pay and stack tags past char 260", async () => {
     const comment =
       `FreshLabs | Staff Backend Engineer | NYC Hybrid | ${FILLER}` +
@@ -81,7 +91,6 @@ describe("HN providers read the full comment, not the display snippet", () => {
     expect(res.candidates).toHaveLength(1);
     expect(res.candidates[0]!.priceCents).toBe(Math.round((220_000 * 100) / 12));
     expect(res.candidates[0]!.tags).toContain("skill:backend_postgres");
-    // The display summary stays the short snippet.
     expect(res.candidates[0]!.summary.length).toBeLessThanOrEqual(260);
   });
 
