@@ -83,6 +83,22 @@ describe("Ukrainian counterpart feedback", () => {
     expect(againDeclineForCounterpart("хочу зустрітися з Марією ще раз", ["Марія"])).toBe(false);
   });
 
+  test("negated fun is negative in Ukrainian as in English", () => {
+    expect(feedbackOf("It was not fun.").sentiment).toBe("negative");
+    expect(feedbackOf("Не було весело.").sentiment).toBe("negative");
+    expect(feedbackOf("було весело").sentiment).toBe("positive");
+  });
+
+  test("a film aside does not swallow separate counterpart praise", () => {
+    expect(feedbackOf("Фільм був класний, а зустріч була чудова.").sentiment).toBe("positive");
+    expect(feedbackOf("фільм був класний").sentiment).toBe("neutral");
+    expect(feedbackOf("фільм був дуже нудний").sentiment).toBe("neutral");
+  });
+
+  test("uppercase and punctuation preserve positive feedback", () => {
+    expect(feedbackOf("«ЗУСТРІЧ БУЛА ЧУДОВА!»").sentiment).toBe("positive");
+  });
+
   test("benign controls stay unread", () => {
     const benign: [string, "positive" | "neutral" | "negative", boolean][] = [
       ["ще раз дякую", "neutral", false],

@@ -1567,8 +1567,10 @@ const UK_FEEDBACK_TABLE: [RegExp, string][] = [
   // A hedge about repeating is not a yes, and consumes its repeat cue.
   [/(?<!\p{L})(?:не впевнен(?:ий|а)(?:,| що)?|не знаю,? чи|вагаюся)[^.!?]*?(?:зустрітися|зустрічатися|побачитися|бачитися)(?: ще раз| більше)?(?!\p{L})/gu, "not sure about meeting"],
   // Unrelated subjects stay unread: food, weather, a film or a venue
-  // with a feedback adjective is not counterpart sentiment.
-  [/(?<!\p{L})(?:їжа|фільм|погода|ресторан|вечеря|стілець)(?!\p{L})[^.!?]*?(?<!\p{L})(?:чудов|нудн|цікав|смачн|приємн|жахлив|незручн)\p{L}*/gu, "it was noted"],
+  // with a feedback adjective is not counterpart sentiment. The guard
+  // stops at a clause boundary (",", ";") and before a meeting noun, so
+  // "фільм був класний, а зустріч була чудова" keeps its praise.
+  [/(?<!\p{L})(?:їжа|фільм|погода|ресторан|вечеря|стілець)(?!\p{L})(?:(?!(?:зустріч|розмова|спілкування)(?!\p{L}))[^.!?,;])*?(?<!\p{L})(?:чудов|нудн|цікав|смачн|приємн|жахлив|незручн|класн|весел)\p{L}*/gu, "it was noted"],
   [/(?<!\p{L})(?:офіціант|вчитель|водій) (?:був|була) (?:дуже )?(?:груб|приємн|мил)\p{L}*/gu, "it was noted"],
   [/(?<!\p{L})хочу ще раз (?:подивитися|побачити) фільм(?!\p{L})/gu, "it was noted"],
   // Negated negatives stay negated in the shape the negation reader reads.
@@ -1592,6 +1594,9 @@ const UK_FEEDBACK_TABLE: [RegExp, string][] = [
   [/(?<!\p{L})не для мене(?!\p{L})/gu, "not for me"],
   [/(?<!\p{L})(?:мені )?не сподобал(?:ося|ось|ася|ися)(?!\p{L})|(?<!\p{L})зовсім не весело(?!\p{L})/gu, "didn't enjoy"],
   [/(?<!\p{L})зустріч не вдалася(?!\p{L})|(?<!\p{L})все пройшло погано(?!\p{L})|(?<!\p{L})було не дуже(?!\p{L})/gu, "was not great"],
+  // Negated fun is negative, matched whole before the fun rule below
+  // can consume "було весело" and leave "не" outside the phrase.
+  [/(?<!\p{L})(?:не було (?:дуже )?весело|було не (?:дуже )?весело)(?!\p{L})/gu, "it was not fun"],
   // Negative: awkward, uncomfortable, rude, boring, weird, meh. Bare
   // adjectives stay anchored to the meeting or the person, so a self
   // state ("я дуже втомлена") or a chair never reads.
@@ -1641,7 +1646,7 @@ function ukrainianFeedbackText(t: string, keepNamedDecline = false): string {
   if (!UK_FEEDBACK_MARKER.test(t)) return t;
   let out = t;
   if (keepNamedDecline) {
-    const keep = (_m, name) =>
+    const keep = (_m: string, name: string) =>
       ukrainianNameVariants(name).map(v => `don't want to meet ${v} again`).join(" ");
     out = out.replace(UK_NAMED_DECLINE_BEFORE, keep);
     out = out.replace(UK_NAMED_DECLINE_AFTER, keep);
