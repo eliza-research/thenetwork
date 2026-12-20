@@ -1536,6 +1536,159 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Bengali counterpart feedback, read from one table: every cue
+// is rewritten to the canonical English shape the readers
+// below already read, so "দেখা করে খুব ভালো লেগেছে",
+// "আমাদের মধ্যে অনেক মিল আছে", "আমাদের মধ্যে কোনো মিল
+// নেই", "আমি অস্বস্তি বোধ করেছি", "আমি ওর সাথে আবার
+// দেখা করতে চাই" and "আমি ওর সাথে আবার দেখা করতে চাই
+// না" land in the same positive / negative / again / decline
+// states as their English forms. The text is NFC normalized
+// first, so a precomposed য় (U+09DF, in "হয়েছে") reads
+// exactly like the decomposed form NFC produces, and repeated
+// spaces collapse, so a double-spaced decline ("আমি  ওর
+// সাথে  আবার  দেখা  করতে  চাই  না") still declines. Word
+// edges are Unicode letter boundaries, not \b (Bengali vowel
+// signs are marks, so \b would split inside a word), and a
+// captured name is one full Unicode token before the
+// genitive "-র"/"-এর" plus "সাথে", so "José" is never read
+// as "Jos" and declining "Robin" never declines "Rob"; the
+// captured name is matched literally and only that name.
+// Guards run first: gratitude ("আবার ধন্যবাদ" is thanks, not
+// a repeat), a hedge ("আমি নিশ্চিত নই যে আমি ওর সাথে আবার
+// দেখা করতে চাই", "হয়তো আমি Ana-র সাথে আবার দেখা করতে
+// চাই") and a negated negative ("সাক্ষাৎটা বিরক্তিকর ছিল
+// না", "সে অভদ্র ছিল না") stay unread, matching the English
+// readers; the hedge consumes its repeat cue for a named
+// counterpart exactly as for an unnamed one, and stops at a
+// contrast-clause boundary, so "আমি নিশ্চিত নই, কিন্তু আমি
+// ওর সাথে আবার দেখা করতে চাই" still reads as a yes. A
+// negated meet-again ("আমি Ana-র সাথে আবার দেখা করতে চাই
+// না", "আমি আবার Ana-র সাথে দেখা করতে চাই না") is a
+// decline, never an again, and is matched before the generic
+// fallback, so praise plus refusal ("সে খুব দয়ালু, কিন্তু
+// আমি ওর সাথে আবার দেখা করতে চাই না") still declines and
+// declining Ana never declines Marko. Praise and dislike
+// stay anchored to the meeting or the person, and the
+// unrelated-object guard (কফি, খাবার, গান, সিনেমা) runs
+// before the generic "ওকে আমার পছন্দ" rewrite in both word
+// orders, so food, coffee, music, weather, staff and film
+// remarks never read as counterpart sentiment. Chemistry
+// praise ("আমাদের মধ্যে অনেক মিল আছে") rewrites to
+// "really enjoyed", never "we clicked", which the again
+// reader reads as a repeat. A body with no Bengali marker
+// is left untouched.
+const BN_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:সাক্ষাৎটা|সাক্ষাৎ|কথাবার্তাটা|কথাবার্তা|সন্ধ্যাটা|সন্ধ্যা|খাবারটা|কফিটা|গানটা|সিনেমাটা|কর্মীরা|চেয়ারটা|পরিবেশটা|রেস্তোরাঁটা|আমি|আমাদের|আমরা|আবার|ধন্যবাদ|হয়তো|নিশ্চিত|বিরক্তিকর|অভদ্র|অস্বস্তি|স্বস্তি|দয়ালু|বন্ধুসুলভ|মিল|পরিবেশ|অদ্ভুত|খাবার|কফি|গান|সিনেমা|কর্মী|চেয়ার|ভাই|বোন|বন্ধু|ক্লান্ত|কাল|পছন্দ|মজা|মজার|খুশি|ভদ্র|টাইপের|সংযোগ|বোঝাপড়া|আবহাওয়া|রেস্তোরাঁ|যথেষ্ট|পরিকল্পনা|চাই|দেখা|হেসেছি|সহজ|বিশেষ|খারাপ|ভালো|ওর|তার|কিন্তু)(?![\p{L}\p{M}])/u;
+const BN_NAME = String.raw`(?<name>(?!(?:ওর|তার|ভাই|বোন|বন্ধু|সিনেমা|কফি|খাবার|গান|কিন্তু|কাল|কর্মী|আমার|staff)(?![\p{L}\p{M}]))[\p{L}][\p{L}\p{M}']*(?:-(?!(?:র|এর)(?![\p{L}\p{M}]))[\p{L}][\p{L}\p{M}']*)*)`;
+const BN_NAMED_DECLINE = new RegExp(String.raw`(?<![\p{L}\p{M}])আমি ${BN_NAME}(?:-র|-এর)? (?:সাথে|সঙ্গে) আবার দেখা করতে চাই না(?![\p{L}\p{M}])`, "gu");
+const BN_NAMED_DECLINE_ALT = new RegExp(String.raw`(?<![\p{L}\p{M}])আমি আবার ${BN_NAME}(?:-র|-এর)? (?:সাথে|সঙ্গে) দেখা করতে চাই না(?![\p{L}\p{M}])`, "gu");
+const BN_OBJECT = String.raw`(?:কফি|খাবার|গান|সিনেমা)`;
+const BN_HEDGE_GAP = String.raw`(?:(?!(?:কিন্তু|তবে)(?![\p{L}\p{M}]))[^.!?;।])*?`;
+const BN_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "আবার ধন্যবাদ" reads as
+  // "thanks again", which the again reader already strips.
+  [/(?<![\p{L}\p{M}])(?:আবার ধন্যবাদ|ধন্যবাদ আবার)(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:অনেক |খুব )?ধন্যবাদ(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or unnamed,
+  // and consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("কিন্তু"/"তবে").
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:আমি নিশ্চিত নই(?: যে)?|আমি জানি না(?: যে)?|হয়তো)${BN_HEDGE_GAP}(?:আবার )?দেখা করতে চাই(?![\p{L}\p{M}])(?!\s+না(?![\p{L}\p{M}]))`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])আমি${BN_HEDGE_GAP}দেখা করতে চাই(?![\p{L}\p{M}])(?!\s+না(?![\p{L}\p{M}]))\s*,?\s*(?:কিন্তু|তবে) আমি নিশ্চিত নই(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film, a
+  // venue or its staff with a feedback adjective is not
+  // counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:খাবার|গান|আবহাওয়া|রেস্তোরাঁ)(?:টা)? (?:খুব )?(?:ভালো|বিরক্তিকর|অদ্ভুত|খারাপ) ছিল(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:সিনেমা|কফি)(?:টা)? (?:খুব )?(?:ভালো|বিরক্তিকর|অদ্ভুত|খারাপ) ছিল(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])চেয়ার(?:টা)? (?:শক্ত|অস্বস্তিকর) ছিল(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])কর্মীরা (?:খুব )?(?:দয়ালু|অভদ্র|বন্ধুসুলভ) (?:ছিল|ছিলেন)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])আমি (?:আবার )?সিনেমা(?:টা)? (?:আবার )?(?:দেখতে চাই|দেখতে চাই না)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])আমি আমার (?:ভাইয়ের|বোনের|বন্ধুর) (?:সাথে|সঙ্গে) আবার দেখা করতে (?:চাই|চাই না)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the food, coffee, music or film is not praise of
+  // the counterpart: the object guard runs before the generic
+  // "ওকে আমার পছন্দ" rewrite, for dislike as for praise, in
+  // both word orders.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])আমার ${BN_OBJECT}(?:টা)? (?:খুব )?পছন্দ(?: নয়)?(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${BN_OBJECT}(?:টা)? আমার (?:খুব )?পছন্দ(?: নয়)?(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  // Negated negatives stay negated in the shape the negation
+  // reader reads.
+  [/(?<![\p{L}\p{M}])(?:সাক্ষাৎ|কথাবার্তা)(?:টা)? বিরক্তিকর ছিল না(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])সে অভদ্র ছিল না(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])আমি অস্বস্তি বোধ করিনি(?![\p{L}\p{M}])/gu, "not uncomfortable"],
+  [/(?<![\p{L}\p{M}])সাক্ষাৎ(?:টা)? খারাপ ছিল না(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  [/(?<![\p{L}\p{M}])পরিবেশ(?:টা)? অদ্ভুত ছিল না(?![\p{L}\p{M}])/gu, "it was not weird"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false, never
+  // again=true, and a named decline declines only that name.
+  [BN_NAMED_DECLINE, "don't want to meet them again"],
+  [BN_NAMED_DECLINE_ALT, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])আমি (?:ওর|তার) (?:সাথে|সঙ্গে) আবার দেখা করতে চাই না(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])আমি আবার (?:ওর|তার) (?:সাথে|সঙ্গে) দেখা করতে চাই না(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])আমি আবার দেখা করতে চাই না(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:ওর|তার) সাথে আবার দেখা করার কোনো পরিকল্পনা নেই(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])আমি এটা আবার করতে চাই না(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])একবারই যথেষ্ট(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my type.
+  [/(?<![\p{L}\p{M}])আমাদের মধ্যে কোনো (?:সংযোগ|বোঝাপড়া) ছিল না(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])আমাদের বোঝাপড়া হয়নি(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])আমাদের মধ্যে তেমন মিল নেই(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])আমাদের মধ্যে কোনো মিল নেই(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])সে আমার টাইপের নয়(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:দেখা করে|সাক্ষাৎ(?:টা)?) ভালো লাগেনি(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:ওকে|তাকে) আমার পছন্দ (?:হয়নি|নয়)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:সাক্ষাৎ|কথাবার্তা|সন্ধ্যা)(?:টা)? (?:ভালো|মজার) ছিল না(?![\p{L}\p{M}])/gu, "was not fun"],
+  [/(?<![\p{L}\p{M}])সে (?:দয়ালু|বন্ধুসুলভ) নয়(?![\p{L}\p{M}])/gu, "rude"],
+  // Negative: awkward, uncomfortable, rude, boring, weird,
+  // meh. Bare adjectives stay anchored to the meeting or the
+  // person, so a self state ("আমি ক্লান্ত") or a chair never
+  // reads.
+  [/(?<![\p{L}\p{M}])আমি (?:খুব )?অস্বস্তি বোধ করেছি(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])সে (?:খুব )?অভদ্র(?: ছিল)?(?![\p{L}\p{M}])(?!\s+ছিল না(?![\p{L}\p{M}]))/gu, "rude"],
+  [/(?<![\p{L}\p{M}])সে ভদ্র ছিল না(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])সাক্ষাৎ(?:টা)? খুব খারাপ ছিল(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:সাক্ষাৎ|কথাবার্তা)(?:টা)? (?:খুব )?বিরক্তিকর ছিল(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])পরিবেশ(?:টা)? (?:খুব )?অদ্ভুত ছিল(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])তেমন বিশেষ কিছু ছিল না(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really enjoyed",
+  // never "we clicked", which the again reader reads as a
+  // repeat.
+  [/(?<![\p{L}\p{M}])আমাদের মধ্যে (?:অনেক|খুব) মিল আছে(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])আমাদের মধ্যে ভালো বোঝাপড়া হয়েছে(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:ওর|তার) সাথে কথা বলা সহজ(?: ছিল)?(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])আমরা খুব হেসেছি(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:খুব মজা হয়েছে|আমি খুব মজা পেয়েছি)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:ওর|তার) সাথে দেখা করে খুব খুশি হয়েছি(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])আমি (?:খুব )?স্বস্তি বোধ করেছি(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:দেখা করে|সাক্ষাৎ(?:টা)?) (?:খুব )?ভালো লেগেছে(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:ওকে|তাকে) আমার (?:খুব )?পছন্দ(?: হয়েছে)?(?![\p{L}\p{M}])(?!\s+(?:নয়|হয়নি)(?![\p{L}\p{M}]))/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])সবকিছু (?:খুব )?ভালো গেছে(?![\p{L}\p{M}])/gu, "went well"],
+  [/(?<![\p{L}\p{M}])একসাথে (?:খুব )?ভালো সময় কেটেছে(?![\p{L}\p{M}])/gu, "had a good time"],
+  [/(?<![\p{L}\p{M}])(?:সাক্ষাৎ|কথাবার্তা|সন্ধ্যা)(?:টা)? (?:খুব )?(?:ভালো|মজার) ছিল(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])সে (?:খুব )?(?:দয়ালু|বন্ধুসুলভ|মজার|ভালো)(?: ছিল)?(?![\p{L}\p{M}])(?!\s+(?:নয়|ছিল না)(?![\p{L}\p{M}]))/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it
+  // again. Named forms first, then the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])আমি ${BN_NAME}(?:-র|-এর)? (?:সাথে|সঙ্গে) আবার দেখা করতে চাই(?![\p{L}\p{M}])(?!\s+না(?![\p{L}\p{M}]))`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])আমি আবার ${BN_NAME}(?:-র|-এর)? (?:সাথে|সঙ্গে) দেখা করতে চাই(?![\p{L}\p{M}])(?!\s+না(?![\p{L}\p{M}]))`, "gu"), "want to meet again"],
+  [/(?<![\p{L}\p{M}])আমি (?:ওর|তার) (?:সাথে|সঙ্গে) আবার দেখা করতে চাই(?![\p{L}\p{M}])(?!\s+না(?![\p{L}\p{M}]))/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])আমি আবার (?:ওর|তার) (?:সাথে|সঙ্গে) দেখা করতে চাই(?![\p{L}\p{M}])(?!\s+না(?![\p{L}\p{M}]))/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])আমি আবার দেখা করতে চাই(?![\p{L}\p{M}])(?!\s+না(?![\p{L}\p{M}]))/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])চলো আবার দেখা করি(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])আশা করি (?:আমরা )?আবার দেখা করব(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])আমি এটা আবার করতে চাই(?![\p{L}\p{M}])(?!\s+না(?![\p{L}\p{M}]))/gu, "want to meet again"],
+];
+function bengaliFeedbackText(t: string, keepNamedDecline = false): string {
+  const nfc = t.normalize("NFC");
+  if (!BN_FEEDBACK_MARKER.test(nfc)) return t;
+  let out = nfc.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name} again`;
+    out = out.replace(BN_NAMED_DECLINE, keep);
+    out = out.replace(BN_NAMED_DECLINE_ALT, keep);
+  }
+  for (const [rx, repl] of BN_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1704,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = bengaliFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1757,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = bengaliFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
