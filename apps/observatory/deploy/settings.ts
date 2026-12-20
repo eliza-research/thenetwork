@@ -34,7 +34,22 @@ export function consoleSettings(env: ConsoleDeployEnv): Record<string, string> {
   if (settings.OBSERVATORY_TRUST_CF_ACCESS !== "1" || !settings.OBSERVATORY_CF_ACCESS_TEAM || !settings.OBSERVATORY_CF_ACCESS_AUD) {
     throw new Error("The console needs OBSERVATORY_TRUST_CF_ACCESS=1 with OBSERVATORY_CF_ACCESS_TEAM and OBSERVATORY_CF_ACCESS_AUD");
   }
-  if (!settings.OBSERVATORY_ALLOWED_ORIGINS) throw new Error("OBSERVATORY_ALLOWED_ORIGINS must name the console's Access-protected origin");
+  // Each entry must be an origin the server can match against an Origin header (it lower-cases
+  // entries and strips trailing slashes): https, no userinfo, path, query, fragment or default
+  // port. A wildcard, a bare host or a page URL would deploy a console whose listed origin can
+  // never match, so the misconfiguration is refused here instead of at the first request.
+  const origins = (settings.OBSERVATORY_ALLOWED_ORIGINS ?? "").split(",").map((o) => o.trim()).filter(Boolean);
+  const originOk = (o: string): boolean => {
+    try {
+      const u = new URL(o);
+      return u.protocol === "https:" && !u.username && !u.password && o.toLowerCase().replace(/\/+$/, "") === u.origin;
+    } catch {
+      return false;
+    }
+  };
+  if (!origins.length || !origins.every(originOk)) {
+    throw new Error("OBSERVATORY_ALLOWED_ORIGINS must list the console's Access-protected https origin(s), comma-separated, with no path");
+  }
   if (!settings.NETWORK_DATABASE_URL) throw new Error("NETWORK_DATABASE_URL is required");
   // The image has no writable directory: the staff audit log must go to its own database login.
   if (!settings.OBSERVATORY_AUDIT_DATABASE_URL) throw new Error("OBSERVATORY_AUDIT_DATABASE_URL is required (the staff audit log)");
