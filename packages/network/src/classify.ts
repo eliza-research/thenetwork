@@ -1536,6 +1536,172 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Macedonian counterpart feedback, read from one table: every cue is
+// rewritten to the canonical English shape the readers below already
+// read, so "mnogu mi se dopadna", "megju nas imase hemija", "nemase
+// hemija", "mi bese neprijatno", "bi sakal da se vidime povtorno"
+// and "ne sakam da se vidime povtorno" land in the same positive /
+// negative / again / decline states as their English forms.
+// Macedonian is written in Cyrillic, so it is first transliterated
+// to Latin ("многу ми се допадна" reads as "mnogu mi se dopadna",
+// "со Ана" as "so ana") and diacritics are then folded by
+// decomposition (č/š/ž read as c/s/z, ǵ/ḱ as gj/kj, đ as dj), so
+// text written without them reads the same and a named decline
+// still matches the name on file in either script; repeated spaces
+// collapse first, so a double-spaced decline ("ne sakam  da  se
+// vidime povtorno") still declines. Guards run first: gratitude
+// ("blagodaram uste ednas" is thanks, not a repeat), a hedge ("ne
+// sum siguren dali sakam da se vidime povtorno") and a negated
+// negative ("ne bese dosadno", "ne bese neljubezen") stay unread,
+// matching the English readers; a negated meet-again ("ne sakam
+// poveke da go vidam", "ne bi sakal da se vidime povtorno") is a
+// decline, never an again, and consumes its repeat cue before any
+// positive row can read it, so praise plus refusal ("bese mnogu
+// ljubezen, no ne sakam da se vidime povtorno") still declines.
+// Praise and dislike stay anchored to the meeting or the person,
+// masculine, feminine and plural alike, and the unrelated-object
+// guard (hranata, kafeto, muzikata, filmot, with demonstratives:
+// "ova kafe") runs before the generic "mi se dopadna" rewrite in
+// both word orders, so food, coffee, music, weather and film
+// remarks never read as counterpart sentiment, and a film never
+// enters the name slot. Chemistry praise rewrites to "really
+// enjoyed", never "we clicked", which the again reader reads as a
+// repeat. A body with no Macedonian marker is left untouched, so
+// folding never rewrites a Latin name in other-language text. A
+// named decline keeps its name when the caller asks about one
+// counterpart, so declining Ana never declines Marko; Macedonian
+// names carry no case ending ("so Ana", "da ja vidam Ana", "da go
+// vidam Marko"), in either word order, so the name as written is
+// the nominative form on file and only the matching one can fire.
+const MK_CYRILLIC: Record<string, string> = {
+  а: "a", б: "b", в: "v", г: "g", д: "d", ѓ: "ǵ", е: "e", ж: "ž",
+  з: "z", ѕ: "dz", и: "i", ј: "j", к: "k", л: "l", љ: "lj", м: "m",
+  н: "n", њ: "nj", о: "o", п: "p", р: "r", с: "s", т: "t", ќ: "ḱ",
+  у: "u", ф: "f", х: "h", ц: "c", ч: "č", џ: "dž", ш: "š",
+};
+function macedonianLatinText(t: string): string {
+  return t
+    .replace(/[абвгдежзијклмнопрстуфхцчшѓѕљњќџ]/g, ch => MK_CYRILLIC[ch] ?? ch)
+    .replace(/đ/g, "dj")
+    .replace(/ǵ/g, "gj")
+    .replace(/ḱ/g, "kj")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
+const MK_FEEDBACK_MARKER = /(?:sredba|razgovor|hemija|dopadna|blagodaram|fala|dosad|neprijatn|ljubez|interesen|interesna|simpatic|duhovit|uzivav|zapoznav|zaednicko|sakam|vidime|vidam|povtorno|povtorime|dovolno|posebno|iskustvo|atmosfera|cuden|cudna|hrana|kafe|muzika|film|vreme|kelner|stol|vecera|vecerta|utre|umoren|umorna|siguren|sigurna|ne znam|mozebi|smeevme|pominavme|pomina|bese|megju|medju|drago mi e|razgovara|uste ednas|nisto|vklopivme|kliknavme|molam|doagja|prekrasn|sjajn|odlicn|zabavn|prijatn|ubavo|laden|ladna|uzasn|loso|ajde|moj tip|ne e za mene)/;
+const MK_NAME_SO = String.raw`(?<name>(?!(?:nego|nea|brat|sestra|majka|tatko|prijatel|prijatelka|kolega|koleginica|familijata)(?![a-z]))[a-z][a-z'-]*)`;
+const MK_NAME_ACC = String.raw`(?<name>(?!(?:filmot|film|vecerata|hranata|kafeto|muzikata|nego|nea|brat|sestra)(?![a-z]))[a-z][a-z'-]*)`;
+const MK_NAMED_DECLINE_SO = new RegExp(String.raw`\b(?:ne sakam|ne bi sakal|ne bi sakala) da se vidam (?:povtorno|povekje|poveke|uste ednas) so ${MK_NAME_SO}\b`, "g");
+const MK_NAMED_DECLINE_SO_FIRST = new RegExp(String.raw`\bso ${MK_NAME_SO} ne sakam (?:povtorno|povekje|poveke) da se vidam\b`, "g");
+const MK_NAMED_DECLINE_SO_LAST = new RegExp(String.raw`\bne sakam da se vidam so ${MK_NAME_SO} (?:povtorno|povekje|poveke)\b`, "g");
+const MK_NAMED_DECLINE_SEE = new RegExp(String.raw`\b(?:ne sakam|ne bi sakal|ne bi sakala) (?:povtorno|povekje|poveke|uste ednas) da (?:go|ja) vidam ${MK_NAME_ACC}\b`, "g");
+const MK_NAMED_DECLINE_SEE_FIRST = new RegExp(String.raw`\bne sakam ${MK_NAME_ACC} (?:povtorno|povekje|poveke) da (?:go|ja) vidam\b`, "g");
+const MK_OBJECT = String.raw`(?:hrana|hranata|kafe|kafeto|muzika|muzikata|film|filmot|vecera|vecerata|mesto|mestoto|more|moreto|muzej|muzejot)`;
+const MK_DEMONSTRATIVE = String.raw`(?:ova |ovoj |ovaa |taa |toj |toa )?`;
+const MK_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "blagodaram uste ednas" reads as
+  // "thanks again", which the again reader already strips.
+  [/\b(?:blagodaram uste ednas|uste ednas blagodaram|fala uste ednas|uste ednas fala)\b/g, "thanks again"],
+  [/\b(?:mnogu |bas )?(?:blagodaram|fala)\b/g, "thanks"],
+  // A hedge about repeating is not a yes, and consumes its repeat
+  // cue within its own clause.
+  [/\b(?:ne sum siguren|ne sum sigurna|ne znam),? dali [^.!?;]*?(?:povtorno|uste ednas|povtorime)\b/g, "not sure about meeting"],
+  [/\bmozebi bi (?:sakal|sakala) da se (?:povtorno|uste ednas) vidime\b|\bmozebi bi (?:sakal|sakala) da se vidime (?:povtorno|uste ednas)\b|\bmozebi (?:ke|kje) se vidime povtorno\b/g, "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film or a
+  // venue with a feedback adjective is not counterpart sentiment.
+  [/\bhranata bese (?:mnogu |bas )?(?:odlicna|sjajna|super|uzasna|ubava)\b|\bfilmot bese (?:mnogu |bas )?(?:dosaden|interesen|super|uzasan|sjajen|zabaven)\b|\bvecerata bese (?:mnogu |bas )?(?:super|sjajna|prijatna|uzasna|odlicna)\b|\bmuzikata bese (?:mnogu |bas )?(?:ubava|super|dosadna)\b|\bvremeto bese (?:mnogu |bas )?(?:ubavo|loso|uzasno|prijatno)\b|\bfotografiite bea (?:mnogu |bas )?(?:ubavi|interesni)\b/g, "it was noted"],
+  [/\bstolot bese neprijaten\b/g, "it was noted"],
+  [/\bkelnerot bese (?:mnogu )?(?:neljubezen|ljubezen)\b|\bkelnerkata bese (?:mnogu )?(?:neljubezna|ljubezna)\b/g, "it was noted"],
+  [/\b(?:bi sakal|bi sakala) uste ednas da go gledam filmot\b|\bne sakam uste ednas da go gledam filmot\b/g, "it was noted"],
+  [/\buzivav vo (?:filmot|vecerata|muzikata|hranata|kafeto)\b/g, "it was noted"],
+  // Liking the food, coffee or music is not praise of the
+  // counterpart, in either word order and with a demonstrative:
+  // the object guard runs before the generic "mi se dopadna"
+  // rewrite, for dislike as for praise.
+  [new RegExp(String.raw`\b(?:mnogu |bas )?mi se dopadna ${MK_DEMONSTRATIVE}${MK_OBJECT}\b|\bdopadna mi se ${MK_DEMONSTRATIVE}${MK_OBJECT}\b|\b${MK_DEMONSTRATIVE}${MK_OBJECT} mi se dopadna\b`, "g"), "it was noted"],
+  [new RegExp(String.raw`\bne mi se dopadna ${MK_DEMONSTRATIVE}${MK_OBJECT}\b|\b${MK_DEMONSTRATIVE}${MK_OBJECT} ne mi se dopadna\b`, "g"), "it was noted"],
+  // Negated negatives stay negated in the shape the negation
+  // reader reads.
+  [/\bne bese dosadno\b|\b(?:razgovorot|sredbata) ne bese (?:dosaden|dosadna)\b/g, "it was not boring"],
+  [/\bne mi bese neprijatno\b|\bne bese neprijatno\b/g, "not uncomfortable"],
+  [/\bne bese (?:mnogu )?(?:neljubezen|laden)\b|\bne bese (?:mnogu )?(?:neljubezna|ladna)\b/g, "they were not rude"],
+  [/\bne e (?:mnogu )?(?:cuden|cudna)\b/g, "it was not weird"],
+  [/\bne bese uzasno\b/g, "it was not terrible"],
+  // Declining to meet again, named or not, before any repeat cue
+  // is read: a negated meet-again reads again=false, never
+  // again=true.
+  [MK_NAMED_DECLINE_SO, "don't want to meet them again"],
+  [MK_NAMED_DECLINE_SO_FIRST, "don't want to meet them again"],
+  [MK_NAMED_DECLINE_SO_LAST, "don't want to meet them again"],
+  [MK_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [MK_NAMED_DECLINE_SEE_FIRST, "don't want to meet them again"],
+  [/\bne sakam da se vidime (?:povtorno|povekje|poveke|uste ednas)\b|\bne sakam (?:povtorno|povekje|poveke) da se vidime\b|\b(?:povekje|poveke) ne sakam da se vidime\b|\b(?:ne bi sakal|ne bi sakala) da se vidime (?:povtorno|uste ednas)\b/g, "don't want to meet them again"],
+  [/\bne sakam (?:povekje|poveke|povtorno) da (?:go|ja) vidam\b|\bne sakam da (?:go|ja) vidam (?:povekje|poveke|povtorno)\b/g, "don't want to meet them again"],
+  [/\bne sakam da se vidam (?:povtorno|povekje|poveke) so (?:nego|nea)\b|\bso (?:nego|nea) ne sakam (?:povtorno|povekje|poveke) da se vidam\b/g, "don't want to meet them again"],
+  [/\bne sakam (?:nova sredba|uste edna sredba)\b/g, "don't want to meet them again"],
+  [/\bnema smisla da se vidime povtorno\b/g, "don't want to meet them again"],
+  [/\bne sakam da (?:povtorime|go povtorime toa|go povtorime)\b/g, "don't want to meet them again"],
+  [/\bednas (?:e|bese) dovolno\b/g, "don't want to meet them again"],
+  // Negative: no chemistry, no click, nothing in common, not my
+  // type.
+  [/\bnemase (?:nikakva )?hemija\b|\bnikakva hemija\b|\bhemija nemase\b|\bbez hemija\b/g, "no chemistry"],
+  [/\bne se vklopivme\b|\bne kliknavme\b/g, "didn't click"],
+  [/\bnemame nisto zaednicko\b/g, "nothing in common"],
+  [/\bnemame mnogu zaednicko\b/g, "not much in common"],
+  [/\bne e moj tip\b|\bne e za mene\b/g, "not my type"],
+  [/\bne mi se dopadna\b|\bne uzivav\b/g, "didn't enjoy"],
+  [/\bpomina mnogu loso\b|\bbese mnogu loso\b|\bneprijatno iskustvo\b|\bne bese (?:prijatno|ubavo|odlicno|super)\b/g, "was not great"],
+  [/\bne bese zabavno\b/g, "was not fun"],
+  // Negative: awkward, uncomfortable, rude, boring, weird, meh.
+  // Bare adjectives stay anchored to the meeting or the person,
+  // so a self state ("umoren sum") or a chair never reads.
+  [/\bmi bese neprijatno\b|\bbese neprijatno\b|\bse cuvstvuvav neprijatno\b|\bsredbata bese neprijatna\b|\brazgovorot bese neprijaten\b/g, "uncomfortable"],
+  [/\b(?:bese|e) (?:mnogu |bas )?(?:neljubezen|laden)\b|\b(?:bese|e) (?:mnogu |bas )?(?:neljubezna|ladna)\b|\b(?:mnogu|bas) e (?:neljubezen|neljubezna|laden|ladna)\b/g, "rude"],
+  [/\bsredbata bese uzasna\b|\brazgovorot bese uzasan\b|\bbese uzasno\b/g, "it was terrible"],
+  [/\bsredbata bese (?:mnogu )?dosadna\b|\brazgovorot bese (?:mnogu )?dosaden\b|\bbese dosadno\b|\b(?:bese|e) (?:mnogu |bas )?(?:dosaden|dosadna)\b|\b(?:mnogu|bas) e (?:dosaden|dosadna)\b/g, "it was boring"],
+  [/\bcudna atmosfera\b/g, "weird vibes"],
+  [/\b(?:bese|e) (?:mnogu |bas )?(?:cuden|cudna)\b|\b(?:mnogu|bas) e (?:cuden|cudna)\b/g, "creepy"],
+  [/\bne bese nisto posebno\b|\bnisto posebno\b/g, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the person.
+  // Chemistry praise rewrites to "really enjoyed", never "we
+  // clicked", which the again reader reads as a repeat.
+  [/\b(?:megju|medju) nas imase hemija\b|\bimase hemija (?:megju|medju) nas\b|\bhemijata funkcionirase\b/g, "really enjoyed"],
+  [/\blesno se razgovarase so (?:nego|nea)\b|\bprijatno e da se razgovara so (?:nego|nea)\b|\bso (?:nego|nea) lesno se razgovara\b/g, "easy to talk"],
+  [/\bmnogu se smeevme\b/g, "had fun"],
+  [/\bubavo si pominavme\b|\bsi pominavme ubavo\b|\bni bese (?:mnogu |bas )?(?:ubavo|prijatno|odlicno)\b/g, "had a good time"],
+  [/\bimame mnogu zaednicko\b/g, "really enjoyed"],
+  [/\bdrago mi e sto te zapoznav\b|\bdrago mi e sto se zapoznavme\b/g, "really enjoyed"],
+  [/\b(?:mnogu|bas) uzivav\b|\buzivav\b/g, "really enjoyed"],
+  [/\b(?:mnogu|bas) mi se dopadna\b|\bmi se dopadna\b|\bdopadna mi se\b/g, "really enjoyed"],
+  [/\bse pomina (?:odlicno|sjajno|super|ubavo)\b|\bpomina (?:odlicno|sjajno)\b/g, "went well"],
+  [/\bsredbata bese (?:mnogu |bas )?(?:odlicna|sjajna|prekrasna|prijatna|zabavna|interesna|super|ubava)\b|\brazgovorot bese (?:mnogu |bas )?(?:interesen|prijaten|sjajen|odlicen|zabaven)\b|\bvecerta bese (?:mnogu |bas )?(?:prekrasna|prijatna|ubava|odlicna)\b|\bsredbite bea (?:mnogu |bas )?(?:odlicni|prijatni|interesni)\b|\brazgovorite bea (?:mnogu |bas )?interesni\b/g, "it was great"],
+  [/\bbese (?:mnogu |bas )?(?:prijatno|ubavo|zabavno|odlicno|sjajno|prekrasno|super)\b/g, "it was great"],
+  [/\b(?:bese|e) (?:mnogu |bas )?(?:ljubezen|ljubezna|interesen|interesna|simpaticen|simpaticna|duhovit|duhovita|prijaten|prijatna)\b|\b(?:mnogu|bas) e (?:ljubezen|ljubezna|interesen|interesna|simpaticen|simpaticna|duhovit|duhovita|prijaten|prijatna)\b|\bbea (?:mnogu |bas )?(?:ljubezni|interesni|simpaticni)\b/g, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it again.
+  [new RegExp(String.raw`\b(?:bi sakal|bi sakala|sakam) da se vidam (?:povtorno|uste ednas) so ${MK_NAME_SO}\b`, "g"), "want to meet again"],
+  [new RegExp(String.raw`\b(?:bi sakal|bi sakala) (?:povtorno|uste ednas) da (?:go|ja) vidam ${MK_NAME_ACC}\b`, "g"), "want to meet again"],
+  [/\b(?:bi sakal|bi sakala|sakam) da se vidime (?:povtorno|uste ednas)\b|\b(?:bi sakal|bi sakala) (?:povtorno|uste ednas) da se vidime\b|\bse nadevam deka (?:ke|kje) se vidime povtorno\b/g, "want to meet again"],
+  [/\b(?:bi sakal|bi sakala) (?:povtorno|uste ednas) da (?:go|ja) vidam\b|\b(?:bi sakal|bi sakala) da (?:go|ja) vidam (?:povtorno|uste ednas)\b/g, "want to meet again"],
+  [/\bajde da se vidime povtorno\b/g, "want to meet again"],
+  [/\b(?:bi sakal|bi sakala|sakam) da povtorime\b|\bajde da povtorime\b/g, "want to meet again"],
+];
+function macedonianFeedbackText(t: string, keepNamedDecline = false): string {
+  const folded = macedonianLatinText(t);
+  if (!MK_FEEDBACK_MARKER.test(folded)) return t;
+  let out = folded.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name} again`;
+    out = out.replace(MK_NAMED_DECLINE_SO, keep);
+    out = out.replace(MK_NAMED_DECLINE_SO_FIRST, keep);
+    out = out.replace(MK_NAMED_DECLINE_SO_LAST, keep);
+    out = out.replace(MK_NAMED_DECLINE_SEE, keep);
+    out = out.replace(MK_NAMED_DECLINE_SEE_FIRST, keep);
+  }
+  for (const [rx, repl] of MK_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1717,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = macedonianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,16 +1770,23 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = macedonianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
-    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    t = t
-      .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
-      .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    // The Macedonian table keeps a named decline in the shape the
+    // readers below read, so a name is matched folded too:
+    // "ne sakam da se vidam povtorno so Ana" still declines the
+    // counterpart on file under that name, in either script.
+    const folded = macedonianLatinText(key);
+    for (const variant of new Set([key, folded])) {
+      const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      t = t
+        .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
+        .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    }
   }
   return againDecline(t);
 }
