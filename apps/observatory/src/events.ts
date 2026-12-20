@@ -152,10 +152,12 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
       const view = requestEventView(typeof p.outcome === "string" ? p.outcome : "");
       if (view === "RequestBooked" || view === "RequestFulfilled") {
         const action = view === "RequestBooked" ? "booked" : "fulfilled";
-        text = `Request ${action} in ${p.hours}h`;
+        const hours = typeof p.hours === "number" && Number.isFinite(p.hours) && p.hours >= 0 ? p.hours : undefined;
+        text = `Request ${action}${hours !== undefined ? ` in ${hours}h` : ""}`;
         severity = "good";
       } else if (view === "RequestProbing") {
-        text = `Request: checking ${p.candidates ?? ""} candidates`.replace("  ", " ");
+        const candidates = Number.isSafeInteger(p.candidates) && p.candidates >= 0 ? p.candidates : undefined;
+        text = candidates !== undefined ? `Request: checking ${candidates} candidates` : "Request: checking candidates";
       } else {
         text = `Request waiting (${human(p.reason)})`;
         if (view === "RequestWaiting") severity = "warn";
