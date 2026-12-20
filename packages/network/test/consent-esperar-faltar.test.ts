@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { classifyYesNo, consentOf } from "../src/classify.ts";
+import { parseYesNo, consentOf } from "../src/classify.ts";
 
 describe("consent miss and esperar idioms", () => {
   const yeses = [
@@ -18,7 +18,7 @@ describe("consent miss and esperar idioms", () => {
   for (const text of yeses) {
     test(`"${text}" reads as a consent yes in both readers`, () => {
       expect(consentOf(text).answer).toBe("yes");
-      expect(classifyYesNo(text)).toBe("yes");
+      expect(parseYesNo(text)).toBe("yes");
     });
   }
 
