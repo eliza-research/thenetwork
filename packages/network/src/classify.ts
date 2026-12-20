@@ -1561,7 +1561,7 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // other-language text. A named decline keeps its name when the
 // caller asks about one counterpart, so declining Maria never
 // declines Jonas.
-const DA_FEEDBACK_MARKER = /(?:modes|modet|moderne|mode|igen|tak|kemi|faelles|kedelig|akavet|ubehagelig|uhoflig|fantastisk|hyggelig|dejlig|sod|sjov|interessant|sympatisk|grinede|klikkede|lide|nod|gik|aftenen|samtal|maden|filmen|vejret|tjeneren|middagen|stolen|traet|kaffe|morgen|maerkelig|forfaerdelig|stemning|saerligt|galt|oplevelse|passede|lyst|grund|onsker|haber|taenke|gore|klokken|kommer|virkelig|rigtig|intet|ingen|sikker|ved ikke|nok|nem at tale|let at tale|min type|noget for mig|kold|okay|kedede)/;
+const DA_FEEDBACK_MARKER = /(?:modes|modet|moderne|mode|igen|tak|kemi|faelles|kedelig|akavet|ubehagelig|uhoflig|fantastisk|hyggelig|dejlig|sod|sjov|interessant|sympatisk|venlig|grinede|klikkede|lide|nod|gik|aftenen|samtal|maden|filmen|vejret|tjeneren|middagen|stolen|traet|kaffe|morgen|maerkelig|forfaerdelig|stemning|saerligt|galt|oplevelse|passede|lyst|grund|onsker|haber|taenke|gore|klokken|kommer|virkelig|rigtig|intet|ingen|sikker|ved ikke|nok|nem at tale|let at tale|min type|noget for mig|kold|okay|kedede)/;
 const DA_NAME = String.raw`(?<name>(?!(?:ham|hende|dem|igen|filmen|maden)(?![a-z]))[a-z][a-z'-]*[a-z])`;
 const DA_NAMED_DECLINE_MEET = new RegExp(String.raw`\bjeg vil ikke (?:mode|se) ${DA_NAME} igen\b`, "g");
 const DA_NAMED_DECLINE_WITH = new RegExp(String.raw`\bjeg vil ikke modes med ${DA_NAME} igen\b`, "g");

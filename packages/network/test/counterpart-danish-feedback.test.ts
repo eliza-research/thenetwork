@@ -15,6 +15,7 @@ describe("Danish counterpart feedback", () => {
       "det gik rigtig godt", "vi havde det hyggeligt",
       "jeg nød mødet", "aftenen var dejlig",
       "hun er sympatisk", "de er søde",
+      "han er venlig", "de er venlige",
       "møderne var fantastiske", "samtalerne var interessante",
     ];
     for (const sample of positive) {
@@ -125,6 +126,7 @@ describe("Danish counterpart feedback", () => {
       ["maden var fantastisk", "neutral", false],
       ["vejret var dejligt", "neutral", false],
       ["tjeneren var uhøflig", "neutral", false],
+      ["tjeneren var venlig", "neutral", false],
       ["jeg vil gerne se filmen igen", "neutral", false],
       ["jeg vil meget gerne se filmen igen", "neutral", false],
       ["vi havde god kemi", "positive", false],
