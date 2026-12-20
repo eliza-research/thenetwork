@@ -28,3 +28,17 @@ test("spaced/hyphenated spelling also reads as creative with counted slots", () 
   expect(parseGigPosting("post a gig: need 2 cap makers in Brooklyn, $50/hr")).toMatchObject({ category: "creative", slots: 2 });
   expect(parseGigPosting("post a gig: need two cap makers in Brooklyn, $50/hr")).toMatchObject({ category: "creative", slots: 2 });
 });
+
+describe("capmaker assistant head noun", () => {
+  it("classifies a capmaker's assistant as writing_ops", () => {
+    expect(parseGigPosting("post a gig: need a capmaker's assistant in Brooklyn, $50/hr").category).toBe("writing_ops");
+  });
+  it("classifies counted capmaker assistants as writing_ops with slots", () => {
+    const parsed = parseGigPosting("post a gig: need 2 capmaker assistants in Brooklyn, $50/hr");
+    expect(parsed.category).toBe("writing_ops");
+    expect(parsed.slots).toBe(2);
+  });
+  it("still classifies a plain capmaker as creative", () => {
+    expect(parseGigPosting("post a gig: need a capmaker in Brooklyn, $50/hr").category).toBe("creative");
+  });
+});
