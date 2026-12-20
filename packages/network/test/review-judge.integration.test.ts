@@ -132,6 +132,7 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
           consent: { sms: true, wording: APPS.friendship.consent.text },
         });
         if (!joined.ok) throw new Error(`Teen fixture join failed for ${name}: ${joined.error}`);
+        await fx.verifyFriendshipAge(joined.membership.personId);
         members.push(joined.membership);
         for (const text of ["I enjoy climbing and hiking.", "Weekends mostly.", "A small group is good."]) {
           await fx.sendTurn(phone, text, { app: "friendship" });
@@ -836,6 +837,7 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
           consent: { sms: true, wording: APPS.friendship.consent.text },
         });
         if (!joined.ok) throw new Error(`Teen fixture join failed for ${name}: ${joined.error}`);
+        await fx.verifyFriendshipAge(joined.membership.personId);
         members.push(joined.membership);
         for (const text of ["I enjoy climbing and hiking.", "Weekends mostly.", "A small group is good."]) {
           await fx.sendTurn(phone, text, { app: "friendship" });

@@ -21,6 +21,7 @@ export type SignedTurnFixture = {
   service: NetworkService;
   createMember(about?: Partial<Record<FixtureApp, string>>, signup?: FixtureSignup): Promise<FixtureMember>;
   verifyFriendshipAdult(member: FixtureMember): Promise<void>;
+  verifyFriendshipAge(personId: string): Promise<void>;
   sendTurn(phone: string, text: string, options?: Partial<FixtureTurn>): Promise<{ response: TurnResponse; receivedAt: number; messageId: string; request: TurnRequest }>;
   replayTurn(request: TurnRequest): Promise<Response>;
   sendReceipt(input: TurnReceiptRequest): Promise<Response>;
@@ -100,14 +101,14 @@ async function serveFixture(url: string, run: (fixture: SignedTurnFixture) => Pr
       return { phone, personId: person.id };
     }
 
-    async function verifyFriendshipAdult({ personId }: FixtureMember) {
+    async function verifyFriendship(personId: string, checks: readonly ("age" | "liveness")[]) {
       const member = await app.people.getMembership(personId, "friendship");
       if (!member) throw new Error("The fixture member did not join Friendship");
-      for (const check of ["age", "liveness"]) {
+      for (const check of checks) {
         const response = await fetch(new URL(`/apps/friendship/members/${encodeURIComponent(member.memberId)}/verify`, http.url), {
           method: "POST", signal: AbortSignal.timeout(10_000),
           headers: { authorization: `Bearer ${safety}`, "content-type": "application/json" },
-          body: JSON.stringify({ check, result: "pass", note: "Adult Friendship conformance fixture" }),
+          body: JSON.stringify({ check, result: "pass", note: "Synthetic Friendship verification" }),
         });
         if (!response.ok || !(await response.json() as { ok: boolean }).ok) {
           throw new Error(`Friendship ${check} verification failed (${response.status})`);
@@ -153,7 +154,9 @@ async function serveFixture(url: string, run: (fixture: SignedTurnFixture) => Pr
     }
 
     await run({
-      clock, service: app, createMember, verifyFriendshipAdult, sendTurn,
+      clock, service: app, createMember, sendTurn,
+      verifyFriendshipAdult: member => verifyFriendship(member.personId, ["age", "liveness"]),
+      verifyFriendshipAge: personId => verifyFriendship(personId, ["age"]),
       replayTurn: input => postSigned(TURN_PATH, input.messageId, input),
       sendReceipt: input => postSigned(TURN_RECEIPT_PATH, `${input.messageId}:receipt`, input),
       reviewQueue: () => review(""), decideReview: ({ oppId, revision }, decision, reason) => review(`/${encodeURIComponent(oppId)}`, { decision, reason, revision }),

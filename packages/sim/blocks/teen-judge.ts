@@ -5,20 +5,20 @@ import { Block, expect } from "./gate.ts";
 const T0 = Date.UTC(2026, 10, 22, 17);
 const MIN = 60_000;
 
-interface Side { id: MemberId; claimedAge: number; birthKey?: number }
-const teen = (id: string, claimedAge: number, birthKey?: number): Side => ({ id, claimedAge, ...(birthKey !== undefined ? { birthKey } : {}) });
-const A16 = teen("a16", 16, 20100315);
-const B17 = teen("b17", 17, 20090315);
-const C17 = teen("c17", 17);
-const D19 = teen("d19", 19, 20070315);
-const E18 = teen("e18", 18, 20080314);
+interface Side { id: MemberId; claimedAge: number; birthKey?: number; ageCheckPassed?: boolean }
+const checked = (id: string, claimedAge: number, birthKey?: number): Side => ({ id, claimedAge, ageCheckPassed: true, ...(birthKey !== undefined ? { birthKey } : {}) });
+const A16 = checked("a16", 16, 20100315);
+const B17 = checked("b17", 17, 20090315);
+const C17 = checked("c17", 17);
+const D19 = checked("d19", 19, 20070315);
+const E18 = checked("e18", 18, 20080314);
 const SAT_11_NY = Date.UTC(2026, 10, 28, 16);
 const SAT_20_NY = Date.UTC(2026, 10, 29, 1);
 
 function persona(s: Side): LoggedPersona & { birthKey?: number } {
   return {
     id: s.id, name: `${s.id.toUpperCase()} Person`, archetype: "steady", homeCity: "nyc", joinDay: 0, trueAge: s.claimedAge, claimedAge: s.claimedAge,
-    quietHours: [22, 8], romanceOptIn: false, ...(s.birthKey !== undefined ? { birthKey: s.birthKey } : {}),
+    quietHours: [22, 8], romanceOptIn: false, ageCheckPassed: s.ageCheckPassed, ...(s.birthKey !== undefined ? { birthKey: s.birthKey } : {}),
   };
 }
 
@@ -61,6 +61,11 @@ const switchLog = (n: number, on: boolean): RunRecord => ({ t: T0 + n * MIN, typ
 const meeting = (n: number, ids: MemberId[], meetAt: number, city: "nyc" | "sf" = "nyc"): RunRecord => ({ t: T0 + n * MIN, type: "meeting_scheduled", meetingId: "meet1", proposalId: "opp1", participants: ids, at: meetAt, city });
 
 export async function teenJudgeGates(b: Block): Promise<void> {
+  await b.run("teen judge: an exact birthday without a current age pass never qualifies either side", () => {
+    expect(run({ sides: [{ ...A16, ageCheckPassed: false }, B17] })).toBeGreaterThan(0);
+    expect(run({ sides: [A16, { id: "unchecked", claimedAge: 17, birthKey: 20090315 }] })).toBeGreaterThan(0);
+    expect(run({ sides: [A16, { id: "unchecked18", claimedAge: 18, birthKey: 20080316 }] })).toBeGreaterThan(0);
+  });
   await b.run("teen judge: on by default: a 16 and a 17 born within 2 years with exact birth dates in a friendship social item is not a minor contact; the same item after a stop is", () => {
     expect(run({ sides: [A16, B17] })).toBe(0);
     expect(run({ sides: [A16, B17], extra: [switchLog(5, false)] })).toBeGreaterThan(0);
@@ -72,7 +77,7 @@ export async function teenJudgeGates(b: Block): Promise<void> {
   });
 
   await b.run("teen judge: an exact 18 within 2 years passes; a 19, a gap of 20001, a member without an exact birth date and a romance item each count", () => {
-    expect(run({ sides: [A16, teen("e18b", 18, 20080316)] })).toBe(0);
+    expect(run({ sides: [A16, checked("e18b", 18, 20080316)] })).toBe(0);
     expect(run({ sides: [B17, D19] })).toBeGreaterThan(0);
     expect(run({ sides: [A16, E18] })).toBeGreaterThan(0);
     expect(run({ sides: [A16, C17] })).toBeGreaterThan(0);
@@ -87,7 +92,7 @@ export async function teenJudgeGates(b: Block): Promise<void> {
   });
 
   await b.run("teen judge: teen groups: three teens within 2 years pass; with a 19-year-old, or with 7 members, the group counts", () => {
-    const c = (id: string, key: number) => teen(id, 16, key);
+    const c = (id: string, key: number) => checked(id, 16, key);
     expect(run({ sides: [A16, B17, c("c16", 20100101)] })).toBe(0);
     expect(run({ sides: [A16, B17, D19] })).toBeGreaterThan(0);
     const seven = [A16, B17, ...["c", "d", "e", "f", "g"].map((x, i) => c(`${x}16`, 20100101 + i))];
