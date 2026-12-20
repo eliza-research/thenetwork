@@ -124,7 +124,7 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
       severity = p.yes ? "good" : undefined; keep("yes", "expired"); if (pk) detail.picked = pk; break;
     }
     case "probe_unclear": text = `${name(p.memberId)}: probe answer unclear; asked again, nothing booked`; break;
-    case "time_answer": { const pk = picks(p.picked); text = `${name(p.memberId)}: other times offered · picked ${pk ?? "none"}`; if (pk) detail.picked = pk; break; }
+    case "time_answer": { const pk = picks(p.picked); text = `${typeof p.memberId === "string" && p.memberId.trim() ? name(p.memberId) : "A member"}: other times offered · picked ${pk ?? "none"}`; if (pk) detail.picked = pk; break; }
     case "send_deferred":
       // Interruptions (probes, asks, the weekly check-in) wait for the member's send window; logistics only for quiet hours (network.md 6.4).
       text = `${human(p.kind)} waits for ${p.kind === "probe" || SLOT_KINDS.has(p.kind as SendKind) ? "their send window" : "quiet hours to end"} (until ${cityTime(p.until, p.city)} ${timeFormatterFor(p.city).label})`;
