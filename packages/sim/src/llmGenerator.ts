@@ -17,7 +17,8 @@ const ENRICH_SYSTEM_PROMPT = [
 
 export async function enrichPersona(p: Persona, llm: LLM): Promise<Persona> {
   const h = p.hidden;
-  const userPrompt = `City: ${p.homeCity === "sf" ? "San Francisco" : "New York City"}
+  const cityName = { sf: "San Francisco", nyc: "New York City", la: "Los Angeles", chicago: "Chicago", miami: "Miami" }[p.homeCity];
+  const userPrompt = `City: ${cityName}
 Facts (must stay consistent):
 - Name: ${p.name}; age they state: ${p.public.claimedAge}; gender: ${p.gender}; neighborhood: ${p.routine.homeArea}
 - Life situation archetype: ${p.archetype.replace("_", " ")}
