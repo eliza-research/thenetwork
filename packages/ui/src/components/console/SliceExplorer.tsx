@@ -82,8 +82,68 @@ const chartTypeOptions: { value: SliceChartType; label: string }[] = [
 
 const forbiddenSql = /\b(insert|update|delete|drop|alter|truncate|create|grant|revoke|copy|execute|attach|pragma|merge|replace|call|set)\b/i;
 
-function validateReadOnlySql(raw: string): string | null {
-  const trimmed = raw.trim().replace(/;+\s*$/, "");
+/**
+ * Blanks out string literals, quoted identifiers and comments, so the checks below read only the SQL itself:
+ * a label filter such as `WHERE label = 'delete; set'` is data, not a write statement or a second statement.
+ * PostgreSQL quoting is followed: `''` and `""` are escaped quotes, a backslash escapes only inside `E'…'`,
+ * dollar-quoted strings run to their tag, and block comments nest.
+ */
+function maskSqlLiterals(raw: string): string {
+  let masked = "";
+  let index = 0;
+  while (index < raw.length) {
+    const char = raw[index];
+    const next = raw[index + 1] ?? "";
+    if (char === "-" && next === "-") {
+      const end = raw.indexOf("\n", index);
+      const stop = end === -1 ? raw.length : end;
+      masked += " ".repeat(stop - index);
+      index = stop;
+      continue;
+    }
+    if (char === "/" && next === "*") {
+      let depth = 1;
+      let stop = index + 2;
+      while (stop < raw.length && depth > 0) {
+        if (raw[stop] === "/" && raw[stop + 1] === "*") depth += 1;
+        else if (raw[stop] === "*" && raw[stop + 1] === "/") depth -= 1;
+        stop += depth > 0 ? 1 : 2;
+      }
+      masked += " ".repeat(stop - index);
+      index = stop;
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      const backslashEscapes = char === "'" && /[eE]$/.test(raw.slice(0, index)) && !/[A-Za-z0-9_$][eE]$/.test(raw.slice(0, index));
+      let stop = index + 1;
+      while (stop < raw.length) {
+        if (backslashEscapes && raw[stop] === "\\") stop += 2;
+        else if (raw[stop] === char && raw[stop + 1] === char) stop += 2;
+        else if (raw[stop] === char) {
+          stop += 1;
+          break;
+        } else stop += 1;
+      }
+      masked += char + " ".repeat(Math.max(0, stop - index - 2)) + (stop - index > 1 ? char : "");
+      index = stop;
+      continue;
+    }
+    const dollarTag = char === "$" ? /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/.exec(raw.slice(index))?.[0] : undefined;
+    if (dollarTag) {
+      const end = raw.indexOf(dollarTag, index + dollarTag.length);
+      const stop = end === -1 ? raw.length : end + dollarTag.length;
+      masked += " ".repeat(stop - index);
+      index = stop;
+      continue;
+    }
+    masked += char;
+    index += 1;
+  }
+  return masked;
+}
+
+export function validateReadOnlySql(raw: string): string | null {
+  const trimmed = maskSqlLiterals(raw).trim().replace(/;+\s*$/, "");
   if (!trimmed) return "Enter a read-only SELECT query.";
   if (trimmed.includes(";")) return "Only a single read-only statement is allowed.";
   if (!/^(select|with)\b/i.test(trimmed)) return "Query must start with SELECT or WITH.";
