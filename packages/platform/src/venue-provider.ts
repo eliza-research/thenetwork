@@ -140,8 +140,12 @@ function mapYelpCategory(categories: Array<{ alias?: string; title?: string }> =
 }
 
 function parseHhmm(hhmm: string): number {
-  const clean = hhmm.padStart(4, "0");
-  return Number(clean.slice(0, 2)) * 60 + Number(clean.slice(2, 4));
+  if (typeof hhmm !== "string") return Number.NaN;
+  const clean = hhmm.trim().padStart(4, "0");
+  if (!/^\d{4}$/.test(clean)) return Number.NaN;
+  const hour = Number(clean.slice(0, 2)), minute = Number(clean.slice(2, 4));
+  if (minute > 59 || hour > 24 || (hour === 24 && minute !== 0)) return Number.NaN;
+  return hour * 60 + minute;
 }
 
 function parseYelpHours(hoursList?: Array<{ open?: Array<{ day: number; start: string; end: string; is_overnight?: boolean }> }>): VenueHoursSlot[] {
@@ -153,7 +157,8 @@ function parseYelpHours(hoursList?: Array<{ open?: Array<{ day: number; start: s
     if (s.is_overnight || closeMin <= openMin) closeMin += 1440;
     return { weekday: s.day, openMin, closeMin };
   }).filter(slot => Number.isInteger(slot.weekday) && slot.weekday >= 0 && slot.weekday <= 6
-    && Number.isFinite(slot.openMin) && Number.isFinite(slot.closeMin));
+    && Number.isFinite(slot.openMin) && Number.isFinite(slot.closeMin)
+    && slot.openMin >= 0 && slot.openMin < 1440 && slot.closeMin > slot.openMin && slot.closeMin <= 2880);
 }
 
 export class YelpFusionProvider implements VenueExternalProvider {
@@ -372,10 +377,16 @@ export function parseGoogleHours(opening?: { periods?: Array<{ open?: { day: num
   for (const p of periods) {
     if (!p.open) continue;
     const day = p.open.day ?? 0;
+    const openHour = p.open.hour ?? 0, openMinute = p.open.minute ?? 0;
+    const closeDay = p.close?.day ?? day, closeHour = p.close?.hour ?? 0, closeMinute = p.close?.minute ?? 0;
+    const validDay = (d: number) => Number.isInteger(d) && d >= 0 && d <= 6;
+    const validTime = (h: number, m: number) => Number.isInteger(h) && Number.isInteger(m) && h >= 0 && h <= 23 && m >= 0 && m <= 59;
+    if (!validDay(day) || !validTime(openHour, openMinute)) continue;
+    if (p.close && (!validDay(closeDay) || !validTime(closeHour, closeMinute))) continue;
     const weekday = (day + 6) % 7;
-    const openMin = (p.open.hour ?? 0) * 60 + (p.open.minute ?? 0);
-    let closeMin = p.close ? (p.close.hour ?? 0) * 60 + (p.close.minute ?? 0) : 24 * 60;
-    if (p.close && ((p.close.day ?? 0) !== day || closeMin <= openMin)) closeMin += 1440;
+    const openMin = openHour * 60 + openMinute;
+    let closeMin = p.close ? closeHour * 60 + closeMinute : 24 * 60;
+    if (p.close && (closeDay !== day || closeMin <= openMin)) closeMin += 1440;
     out.push({ weekday, openMin, closeMin });
   }
   return out;

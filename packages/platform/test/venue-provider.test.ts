@@ -597,6 +597,45 @@ describe("buildVenueReservationDeepLink (Resy & OpenTable deep-links ONLY, zero 
   });
 });
 
+describe("provider hours with out-of-range fields are not trusted slots", () => {
+  test("google minute 99, close hour 25, day 9 and fractional hour yield no slot", () => {
+    expect(parseGoogleHours({ periods: [{ open: { day: 1, hour: 9, minute: 99 }, close: { day: 1, hour: 22, minute: 0 } }] })).toEqual([]);
+    expect(parseGoogleHours({ periods: [{ open: { day: 1, hour: 9, minute: 0 }, close: { day: 1, hour: 25, minute: 0 } }] })).toEqual([]);
+    expect(parseGoogleHours({ periods: [{ open: { day: 9, hour: 9, minute: 0 }, close: { day: 9, hour: 22, minute: 0 } }] })).toEqual([]);
+    expect(parseGoogleHours({ periods: [{ open: { day: 1, hour: 9.5, minute: 0 }, close: { day: 1, hour: 22, minute: 0 } }] })).toEqual([]);
+  });
+
+  test("valid google period still parses, overnight close still rolls past midnight", () => {
+    expect(parseGoogleHours({ periods: [{ open: { day: 1, hour: 9, minute: 0 }, close: { day: 1, hour: 22, minute: 0 } }] }))
+      .toEqual([{ weekday: 0, openMin: 540, closeMin: 1320 }]);
+    expect(parseGoogleHours({ periods: [{ open: { day: 5, hour: 18, minute: 0 }, close: { day: 6, hour: 2, minute: 0 } }] }))
+      .toEqual([{ weekday: 4, openMin: 1080, closeMin: 1560 }]);
+  });
+
+  test("yelp start 1260 and end 2500 yield no trusted hours", async () => {
+    const nowMs = fromLocal(2026, 11, 18, 14, "America/New_York");
+    const provider = new YelpFusionProvider({
+apiKey: <redacted>
+      fetchImpl: async () => Response.json({
+        businesses: [{
+          id: "b-bad-hours",
+          name: "Bad Hours Cafe",
+          is_closed: false,
+          coordinates: { latitude: 40.72, longitude: -73.99 },
+          categories: [{ alias: "coffee", title: "Coffee & Tea" }],
+          location: { display_address: ["10 Main St", "New York, NY"] },
+          rating: 4.5,
+          hours: [{ open: [{ day: 1, start: "1260", end: "2500" }] }],
+        }],
+      }),
+    });
+    const found = await provider.searchVenues({ city: "nyc", lat: 40.72, lng: -73.99 }, nowMs);
+    expect(found).toHaveLength(1);
+    expect(found[0]!.hours).toEqual([]);
+    expect(found[0]!.lastVerifiedAt).toBe(0);
+  });
+});
+
 describe("venue-provider invariants", () => {
   test("contains zero Date.now() or zero-arg new Date() calls", () => {
     const src = readFileSync(new URL("../src/venue-provider.ts", import.meta.url), "utf8");
