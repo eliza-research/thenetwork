@@ -8,6 +8,8 @@ describe("consent greeting-prefixed answers", () => {
     "hey, no",
     "hi no",
     "buenas, no",
+    "buenas tardes, no",
+    "buenas noches, no",
     "hello, nope",
     "que tal, no",
   ];
@@ -38,5 +40,12 @@ describe("consent greeting-prefixed answers", () => {
   test("great/perfect describing the moment stays unclear", () => {
     expect(parseYesNo("this is great timing")).toBe("unclear");
     expect(parseYesNo("the timing is great")).toBe("unclear");
+  });
+
+  test("a greeting plus an adjective plus a noun compliments, it does not answer", () => {
+    expect(parseYesNo("hey great photos")).toBe("unclear");
+    expect(parseYesNo("hello perfect weather")).toBe("unclear");
+    expect(parseYesNo("hey perfect!")).toBe("yes");
+    expect(parseYesNo("hey perfect, see you then")).toBe("yes");
   });
 });
