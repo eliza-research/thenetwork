@@ -9,7 +9,7 @@ import { SQL } from "@thenetwork/core/runtime/postgres";
 import { signCalendarToken, verifyCalendarToken } from "@thenetwork/core/runtime/calendar-token";
 import { isDeepStrictEqual } from "node:util";
 import {
-  APP_TO_DOMAIN, buildMeetupIcs, buildMemberExpectationScript, buildPostEventExternalInviteMessage, buildQualityGatedNetworkInviteScript, canonicalizeTagInput, checkChildcareOrRideshareBoundary, checkExternalEventT24Quorum, DAY, DEFAULT_MATCHMAKER_REGISTRY, DEFAULT_MODEL, dispatchLumaCancelEvent, dispatchLumaCreateEvent, dispatchLumaUpdateGuestStatus, dispatchMeetupCancelEvent, dispatchMeetupCreateEvent, dispatchMeetupPollRsvps, DOMAIN_LABELS, DOMAIN_TO_APP, evaluateOpportunityRoute, EXTERNAL_PROSPECT_QUALITY_FLOOR, externalDefaultMinInNetwork, formatAnchorOrQuorumCancel, frontierJudgeLLM, getCity, getCityIds, HOUR, isCareerDomain, isCity, isLoveDomain, isDevLoopbackUrl, isFriendshipDomain, isFrontierProvider, isFrontierReviewModel, isLoopbackHostname, isMinor, isTagAllowedInContext, judgeLLM, judgeModelOf, LAUNCH_CITIES, LeakGuard, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, privacyScopeForTag, providerKeyPresent, RealClock, recommenderLLM, scoreExternalProspect, TAG_BY_ID, timeZoneOf, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
+  APP_TO_DOMAIN, buildMeetupIcs, buildMemberExpectationScript, buildPostEventExternalInviteMessage, buildQualityGatedNetworkInviteScript, canonicalizeTagInput, checkChildcareOrRideshareBoundary, checkExternalEventT24Quorum, DAY, DEFAULT_MATCHMAKER_REGISTRY, DEFAULT_MODEL, dispatchLumaCancelEvent, dispatchLumaCreateEvent, dispatchLumaUpdateGuestStatus, dispatchMeetupCancelEvent, dispatchMeetupCreateEvent, dispatchMeetupPollRsvps, DOMAIN_LABELS, DOMAIN_TO_APP, evaluateOpportunityRoute, EXTERNAL_PROSPECT_QUALITY_FLOOR, extractMemberRedLines, externalDefaultMinInNetwork, formatAnchorOrQuorumCancel, frontierJudgeLLM, getCity, getCityIds, HOUR, isCareerDomain, isCity, isLoveDomain, isDevLoopbackUrl, isFriendshipDomain, isFrontierProvider, isFrontierReviewModel, isLoopbackHostname, isMinor, isTagAllowedInContext, judgeLLM, judgeModelOf, LAUNCH_CITIES, LeakGuard, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, privacyScopeForTag, providerKeyPresent, RealClock, recommenderLLM, scoreExternalProspect, TAG_BY_ID, timeZoneOf, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
   type City, type CityId, type Clock, type DomainId, type ExchangeSubCategory, type ExternalEventDraft, type ExternalEventSource, type ExternalProspectMemberCriteria, type ExternalProspectPlatform, type ExternalProspectRecord, type ExternalRecDomain, type ExternalRecKind, type ExternalSourcingState, type Intent, type LLM, type MemberGender, type MemberId, type MemberWorkModes, type PersonaHealthStatus, type StructuredTagRecord, type TagLaneContext, type VenueCategory, type VenuePriceTier, type VenueRecord, type VenueStatus,
 } from "@thenetwork/core";
 import type { BufferedTrajectoryWriter } from "@thenetwork/core/trajectory";
@@ -43,7 +43,7 @@ import * as BirthDay from "../../core/src/birth-date.ts";
 import { standingIntentCommand } from "../src/standing-intents.ts";
 import { cancelTravelPresence, saveTravelPresence, travelCancellationCommand, travelOwner, travelPresenceCommand } from "./travel-presence.ts";
 import { soloReplyReplayAllowed } from "@thenetwork/core/rules/soloConcierge";
-import { readSoloConciergePlan, soloConciergeReply, soloConciergeRequest, soloVenueFallbacks } from "./solo-concierge.ts";
+import { budgetTierToMaxCents, normalizeBudgetTier, readSoloConciergePlan, soloConciergeReply, soloConciergeRequest, soloVenueFallbacks } from "./solo-concierge.ts";
 import { purgeExpiredVenueCache } from "@thenetwork/platform/venue-store";
 import { applyCareerGigSearchCommand, namesCareerGigSearch, careerGigSearchCommand, careerGigSearchReplyCurrent, purgeCareerGigDrafts } from "./career-gig-search.ts";
 import { canonicalExchangeRef, defaultExchangeTtlMs, EXCHANGE_REF_RE, parseExchangeCommand, resolveMemberExchangeTarget } from "../src/exchange.ts";
@@ -641,6 +641,62 @@ export function venueProviderFromEnv(
   if (yelp.isConfigured()) providers.push(yelp);
   if (providers.length === 0) return undefined;
   return new CompositeVenueProvider({ pool, providers, clock });
+}
+
+
+// Pure derivation behind fallbackMemberFilters: stored confirmed facets +
+// member row + profile red lines -> the filters a "more" reply reloads.
+// Exported so the service-level derivation is testable without a database.
+// The budget cap intentionally applies the solo tier derivation (missing/
+// invalid maxBudgetTier defaults to tier 2, $75) in every domain: a "more"
+// page must never be less screened than the solo first page, and the
+// cold-start first page's facet budget still wins via Math.min when stricter.
+export function deriveFallbackMemberFilters(
+  facets: readonly { kind: string; tags: string[]; value: string }[],
+  member: { readonly home_area: string | null; readonly prefs: unknown },
+  profileRedLines: unknown,
+  age: number,
+) {
+  const excludedEmployers = [...new Set(
+    facets
+      .filter(f => f.kind === "boundary" || (f.tags ?? []).some(t => t.toLowerCase().startsWith("peon:exclude:")))
+      .flatMap(f => [
+        ...(f.tags ?? [])
+          .filter(t => t.toLowerCase().startsWith("peon:exclude:"))
+          .map(t => t.slice("peon:exclude:".length).trim()),
+        ...(f.kind === "boundary" && /exclude|never.*work.*at|current employer/i.test(f.value)
+          ? [f.value.replace(/^.*?(?:exclude|at|employer)[:\s]+/i, "").trim()]
+          : []),
+      ])
+      .filter(v => v.length >= 2 && v.length <= 80),
+  )];
+  const extracted = extractMemberRedLines(
+    facets.filter(f => f.kind !== "availability_pattern"),
+    Array.isArray(profileRedLines) ? profileRedLines.filter((t): t is string => typeof t === "string") : [],
+  );
+  const redLines = {
+    // Match the solo-concierge first page: minors are always strict-sober.
+    ...(extracted.strictSober || isMinor(age) ? { strictSober: true } : {}),
+    ...(extracted.nonDrinker || isMinor(age) ? { nonDrinker: true } : {}),
+    ...(extracted.lowWalking ? { lowWalking: true } : {}),
+    ...(extracted.lowNoiseRequired ? { lowNoise: true } : {}),
+    ...(extracted.daytimeOnly ? { daytimeOnly: true } : {}),
+  };
+  const budgetFacet = facets.find(f =>
+    (f.kind === "boundary" || f.kind === "preference") && /\$\s*(\d{1,4})\b/.test(f.value),
+  );
+  const budgetMatch = budgetFacet ? /\$\s*(\d{1,4})\b/.exec(budgetFacet.value) : null;
+  const facetBudgetCents = budgetMatch ? Number(budgetMatch[1]) * 100 : undefined;
+  const rawTier = (member.prefs as { maxBudgetTier?: unknown } | null)?.maxBudgetTier;
+  const tierBudgetCents = budgetTierToMaxCents(normalizeBudgetTier(rawTier));
+  const budgets = [facetBudgetCents, tierBudgetCents].filter((v): v is number => v !== undefined);
+  const maxBudgetCents = budgets.length > 0 ? Math.min(...budgets) : undefined;
+  return {
+    ...(member.home_area ? { memberNeighborhood: member.home_area } : {}),
+    ...(excludedEmployers.length > 0 ? { excludedEmployers } : {}),
+    ...(Object.keys(redLines).length > 0 ? { redLines } : {}),
+    ...(maxBudgetCents !== undefined ? { maxBudgetCents } : {}),
+  };
 }
 
 export class NetworkService implements RuntimeHost {
@@ -1420,6 +1476,26 @@ export class NetworkService implements RuntimeHost {
     if (appId === "love") return { domain: "love", kind: "ExtLoveSingles" };
     if (appId === "career") return { domain: "career", kind: "ExtJobOrGig" };
     return { domain: "friendship", kind: "ExtPublicEvent" };
+  }
+
+  // Reload the member's external-rec filters live for a "more" reply, using the
+  // same facet derivations as the cold-start and solo-concierge first pages.
+  // Nothing here is persisted in the fallback session: excluded employer names
+  // are private, and a red line added after page 1 must apply to page 2.
+  private async fallbackMemberFilters(
+    tx: SQL,
+    appId: AppId,
+    memberId: MemberId,
+    member: { readonly home_area: string | null; readonly prefs: unknown },
+    profileRedLines: unknown,
+    age: number,
+  ) {
+    const facets = await tx<{ kind: string; tags: string[]; value: string }[]>`
+      select kind, tags, value from network.facets
+      where app_id = ${appId} and member_id = ${memberId}
+        and status = 'confirmed'
+    `;
+    return deriveFallbackMemberFilters(facets, member, profileRedLines, age);
   }
 
   private async emitSupplyGap(signal: SupplyGapPocketSignal): Promise<void> {
@@ -4596,11 +4672,15 @@ export class NetworkService implements RuntimeHost {
           if (!binding?.member) return;
           const age = await accounts.lowestAge(signedDirect.from, binding.person);
           if (age === undefined) return;
+          const filters = fallbackCmd.kind === "more"
+            ? await this.fallbackMemberFilters(tx, rt.app.id, memberId, binding.member, binding.membership.profile.redLines, age)
+            : {};
           const reply = await this.fallback.handleSmsCommand(tx, {
             appId: rt.app.id,
             memberId,
             memberAge: age,
             command: fallbackCmd,
+            ...filters,
           });
           if (!reply) return;
           rt.unit.inbound = inbound;
