@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { parseReply } from "../src/replies.ts";
+import { parseReply, REPLY_LEXICON } from "../src/replies.ts";
 
 describe("parseReply sleep-on-it hedges", () => {
   const hedged = [
@@ -21,5 +21,16 @@ describe("parseReply sleep-on-it hedges", () => {
 
   test("a hedge with a yes stays unsure", () => {
     expect(parseReply("i'm torn, but yes").answer).toBe("unsure");
+  });
+
+  test("still deciding hedges in core like the network reader", () => {
+    expect(parseReply("still deciding").answer).toBe("unsure");
+    expect(parseReply("haven't decided yet").answer).toBe("unsure");
+  });
+
+  test("the lexicon hedge list carries the regex hedges", () => {
+    for (const phrase of ["torn", "sleep on it", "still deciding", "haven't decided"]) {
+      expect(REPLY_LEXICON.hedge, phrase).toContain(phrase);
+    }
   });
 });
