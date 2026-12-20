@@ -1553,8 +1553,8 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // caller asks about one counterpart, so declining Maria never declines
 // Jan.
 const PL_FEEDBACK_MARKER = /\b(?:fantastycznie|swietnie|wspaniale|cudownie|fajnie|chemia|chemii|chemie|czulem|czulam|kliknelo|zaiskrzylo|wspolnego|moj typ|moim typie|dziekuje|smialismy|bawilem|bawilam|atmosfera|urocza|niezrecznie|niekomfortowo|nieuprzejmy|niegrzeczna|nudno|nudna|nudny|dziwna|dziwnie|okropnie|znowu|spotkac|spotkamy|spotkanie|spotkania|kolejnego|zadnego|rozmowa|latwo sie|podobalo|podobala|spodobal|poszlo|bylo|chce|chcialbym|chcialabym|powinnismy|mam nadzieje|zrobmy|jeszcze raz|nie dla mnie|tak sobie|dogadywalismy|zrozumielismy|zabawny|mila|wieczor)\b/;
-const PL_NAME = String.raw`(?<name>(?!nia\b|nim\b|jej\b|go\b|filmu\b|filmem\b|jedzenia\b|znowu\b|wiecej\b|sie\b|z\b|nie\b)[a-z]+)`;
-const PL_NAMED_DECLINE = new RegExp(String.raw`\bnie\s+chce\s+sie\s+(?:znowu|wiecej)\s+(?:spotkac|spotykac)\s+z\s+${PL_NAME}\b|\bnie\s+chce\s+(?:znowu|wiecej)\s+(?:spotkac|widziec)\s+${PL_NAME}\b`, "g");
+const PL_NAME = String.raw`(?<name>(?!nia\b|nim\b|jej\b|ja\b|go\b|filmu\b|filmem\b|jedzenia\b|znowu\b|wiecej\b|sie\b|z\b|nie\b)[a-z]+)`;
+const PL_NAMED_DECLINE = new RegExp(String.raw`\bnie\s+(?:chce|chcialbym|chcialabym)\s+sie\s+(?:znowu|wiecej)\s+(?:spotkac|spotykac)\s+z\s+${PL_NAME}\b|\bnie\s+(?:chce|chcialbym|chcialabym)\s+sie\s+z\s+${PL_NAME}\s+(?:znowu|wiecej)\s+(?:spotkac|spotykac)\b|\bnie\s+(?:chce|chcialbym|chcialabym)\s+(?:znowu|wiecej)\s+(?:spotkac|widziec|zobaczyc)\s+${PL_NAME}\b|\bnie\s+(?:chce|chcialbym|chcialabym)\s+${PL_NAME}\s+znowu\s+(?:widziec|zobaczyc)\b`, "g");
 const PL_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "dziękuję jeszcze raz" reads as "thanks
   // again", which the again reader already strips before a yes.
@@ -1563,6 +1563,8 @@ const PL_FEEDBACK_TABLE: [RegExp, string][] = [
   // A hedge about repeating is not a yes, and consumes its repeat cue.
   [/\bnie\s+wiem,?\s+czy\s+chce\s+sie\s+z\s+(?:nia|nim)\s+znowu\s+spotkac\b/g, "not sure about meeting"],
   [/\bnie\s+wiem,?\s+czy\s+powinnismy\s+sie\s+znowu\s+spotkac\b/g, "not sure about meeting"],
+  [/\bnie\s+wiem,?\s+czy\s+(?:chce|chcialbym|chcialabym)\s+sie\s+(?:z\s+(?:nia|nim)\s+)?znowu\s+spotkac\b/g, "not sure about meeting"],
+  [/\bnie\s+mam\s+nadziei,?\s+ze\s+sie\s+znowu\s+spotkamy\b|\bnie\s+mam\s+nadziei\s+na\s+kolejne\s+spotkanie\b/g, "not sure about meeting"],
   // Unrelated subjects stay unread: a film, food or a venue with a
   // feedback adjective is not counterpart sentiment.
   [/\b(?:film|jedzenie|lekcja|restauracja|bar|kawiarnia|pizza|wino|kawa)\s+(?:byl|byla|bylo)\s+(?:bardzo\s+|naprawde\s+)?(?:fantastyczny|fantastyczna|fantastyczne|pyszne|pyszna|nudny|nudna|nudne|okropny|okropna|fajny|fajna|mily|mila|mile)\b/g, "it was noted"],
@@ -1577,10 +1579,13 @@ const PL_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\bnie\s+czulem\s+sie\s+(?:niezrecznie|niekomfortowo)\b|\bnie\s+czulam\s+sie\s+(?:niezrecznie|niekomfortowo)\b/g, "not uncomfortable"],
   // Declining to meet again, named or not, before any repeat cue is read.
   [PL_NAMED_DECLINE, "don't want to meet them again"],
-  [/\bnie\s+chce\s+sie\s+z\s+(?:nia|nim)\s+(?:znowu|wiecej)\s+(?:spotkac|spotykac)\b|\bnie\s+chce\s+sie\s+(?:znowu|wiecej)\s+spotkac\s+z\s+(?:nia|nim)\b/g, "don't want to meet them again"],
-  [/\bnie\s+chce\s+(?:jej|go)\s+znowu\s+widziec\b|\bnie\s+chce\s+znowu\s+widziec\s+(?:jej|go)\b/g, "don't want to meet them again"],
-  [/\bnie\s+chce\s+sie\s+wiecej\s+(?:spotkac|spotykac)\b|\bnie\s+chce\s+kolejnego\s+spotkania\b|\bzadnego\s+kolejnego\s+spotkania\b/g, "don't want to meet them again"],
-  [/\bnie\s+spotkamy\s+sie\s+wiecej\b/g, "don't want to meet them again"],
+  // Standalone and conditional refusals ("nie chcę się znowu spotkać",
+  // "nie chciałbym się z nią znowu spotkać") decline before the positive
+  // suffix can be read as a repeat request.
+  [/\bnie\s+(?:chce|chcialbym|chcialabym)\s+sie\s+(?:z\s+(?:nia|nim)\s+)?(?:znowu|wiecej)\s+(?:spotkac|spotykac)(?:\s+z\s+(?:nia|nim))?\b|\bnie\s+(?:chce|chcialbym|chcialabym)\s+sie\s+z\s+(?:nia|nim)\s+(?:znowu|wiecej)\s+(?:spotkac|spotykac)\b|\bnie\s+(?:chce|chcialbym|chcialabym)\s+znowu\s+sie\s+z\s+(?:nia|nim)\s+(?:spotkac|spotykac)\b/g, "don't want to meet them again"],
+  [/\bnie\s+(?:chce|chcialbym|chcialabym)\s+(?:jej|go|ja)\s+znowu\s+(?:widziec|zobaczyc)\b|\bnie\s+(?:chce|chcialbym|chcialabym)\s+znowu\s+(?:widziec|zobaczyc)\s+(?:jej|go|ja)\b/g, "don't want to meet them again"],
+  [/\bnie\s+(?:chce|chcialbym|chcialabym)\s+(?:kolejnego\s+spotkania|jeszcze\s+jednego\s+spotkania|jeszcze\s+jedno\s+spotkanie)\b|\bzadnego\s+kolejnego\s+spotkania\b/g, "don't want to meet them again"],
+  [/\bnie\s+(?:powinnismy|musimy)\s+sie\s+znowu\s+spotkac\b|\bnie\s+spotkamy\s+sie\s+(?:wiecej|znowu)\b|\bnie\s+zrobmy\s+tego\s+jeszcze\s+raz\b|\bnie\s+powtorzmy\s+tego\b/g, "don't want to meet them again"],
   // Negative: no chemistry, no click, nothing in common, not my type.
   [/\bbrak\s+chemii\b|\bnie\s+bylo\s+chemii\b|\bzero\s+chemii\b/g, "no chemistry"],
   [/\bnie\s+kliknelo\b|\bnie\s+zaiskrzylo\b/g, "didn't click"],
