@@ -166,6 +166,8 @@ export async function runLlmParetoBenchmark(
   sizes: readonly number[] = [150, 300],
   seeds: readonly number[] = [1, 2],
 ): Promise<LlmParetoReport> {
+  if (!sizes.every(n => Number.isSafeInteger(n) && n > 0)) throw new RangeError("sizes must be positive integers");
+  if (!seeds.every(n => Number.isSafeInteger(n) && n > 0)) throw new RangeError("seeds must be positive integers");
   const comparisons: ParetoComparison[] = [];
   for (const n of sizes) {
     for (const seed of seeds) {
