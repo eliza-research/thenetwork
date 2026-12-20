@@ -58,6 +58,9 @@ describe("Lithuanian counterpart feedback", () => {
       "noriu tai pakartoti",
       "susitikimas buvo puikus, noriu vėl susitikti",
       "norėčiau dar kartą susitikti",
+      "norėčiau vėl pamatyti Oną", "noriu dar kartą pamatyti Oną",
+      "noriu dar kartą susitikti su Ona", "norėčiau tai pakartoti",
+      "norėčiau dar kartą susitikti su Ona",
     ];
     for (const sample of again) {
       expect(feedbackOf(sample).again, sample).toBe(true);
@@ -74,7 +77,8 @@ describe("Lithuanian counterpart feedback", () => {
       "nenoriu  vėl  susitikti",
       "daugiau nenoriu susitikti",
       "nenorėčiau vėl susitikti",
-      "nenoriu to kartoti",
+      "nenoriu to kartoti", "nenorėčiau dar kartą susitikti",
+      "nenoriu tai pakartoti", "nenorėčiau tai pakartoti",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -89,6 +93,16 @@ describe("Lithuanian counterpart feedback", () => {
     expect(againDeclineForCounterpart("nenoriu daugiau susitikti su Ona", ["Ona"])).toBe(true);
     expect(againDeclineForCounterpart("nenoriu vėl susitikti su Marija", ["Marija"])).toBe(true);
     expect(againDeclineForCounterpart("nenoriu vėl pamatyti Renée", ["Renée"])).toBe(true);
+    expect(againDeclineForCounterpart("nenoriu dar kartą susitikti su Ona", ["Ona"])).toBe(true);
+    expect(againDeclineForCounterpart("nenoriu dar kartą susitikti su Ona", ["Jonas"])).toBe(false);
+    expect(againDeclineForCounterpart("nenoriu dar kartą pamatyti Oną", ["Ona"])).toBe(true);
+    expect(againDeclineForCounterpart("nenoriu dar kartą pamatyti Oną", ["Jonas"])).toBe(false);
+    expect(againDeclineForCounterpart("nenorėčiau vėl susitikti su Ona", ["Ona"])).toBe(true);
+    expect(againDeclineForCounterpart("nenorėčiau dar kartą pamatyti Joną", ["Jonas"])).toBe(true);
+    expect(againDeclineForCounterpart("nenorėčiau dar kartą pamatyti Joną", ["Ona"])).toBe(false);
+    expect(againDeclineForCounterpart("nenoriu pamatyti Oną dar kartą", ["Ona"])).toBe(true);
+    expect(againDeclineForCounterpart("nežinau, ar nenoriu vėl susitikti", [])).toBe(false);
+    expect(againDeclineForCounterpart("nenoriu vėl pamatyti jūrą", ["Ona"])).toBe(false);
     expect(againDeclineForCounterpart("noriu vėl pamatyti Oną", ["Ona"])).toBe(false);
     expect(againDeclineForCounterpart("nenoriu vėl pamatyti filmą", ["Ona"])).toBe(false);
   });
@@ -128,6 +142,21 @@ describe("Lithuanian counterpart feedback", () => {
       ["ji nėra keista", "neutral", false],
       ["noriu vėl pamatyti filmą", "neutral", false],
       ["nenoriu vėl pamatyti filmą", "neutral", false],
+      ["nežinau, ar norėčiau vėl susitikti", "neutral", false],
+      ["nesu tikra, ar norėčiau dar kartą susitikti", "neutral", false],
+      ["nežinau, ar noriu tai pakartoti", "neutral", false],
+      ["nesu tikras, ar norėčiau tai pakartoti", "neutral", false],
+      ["nežinau, ar norėčiau ją vėl pamatyti", "neutral", false],
+      ["nežinau, ar nenoriu vėl susitikti", "neutral", false],
+      ["noriu vėl pamatyti jūrą", "neutral", false],
+      ["noriu vėl pamatyti miestą", "neutral", false],
+      ["noriu vėl pamatyti muziejų", "neutral", false],
+      ["noriu vėl pamatyti nuotraukas", "neutral", false],
+      ["noriu vėl pamatyti spektaklį", "neutral", false],
+      ["noriu vėl pamatyti parodą", "neutral", false],
+      ["noriu vėl pamatyti kalnus", "neutral", false],
+      ["noriu vėl pamatyti ežerą", "neutral", false],
+      ["nenoriu vėl pamatyti jūrą", "neutral", false],
     ];
     for (const [sample, sentiment, again] of benign) {
       expect(feedbackOf(sample).sentiment, sample).toBe(sentiment);

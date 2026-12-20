@@ -1548,15 +1548,19 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // first, so a double-spaced decline ("nenoriu  vėl  susitikti")
 // still declines. Guards run first: gratitude ("ačiū vėl" is
 // thanks, not a repeat), a hedge ("nesu tikra, ar noriu vėl
-// susitikti") and a negated negative ("nebuvo nuobodu", "jis
+// susitikti", "nežinau, ar norėčiau vėl susitikti", "nežinau, ar
+// noriu tai pakartoti" — uncertainty is not a yes, whichever verb
+// carries it) and a negated negative ("nebuvo nuobodu", "jis
 // nebuvo grubus") stay unread, matching the English readers; a
 // negated meet-again ("nenoriu jos daugiau matyti", "nenorėčiau
 // vėl susitikti") is a decline, never an again. Praise and dislike
 // stay anchored to the meeting or the person, singular and plural
 // alike, so food, weather and film remarks ("maistas buvo
 // puikus", "filmas buvo nuobodus", "noriu vėl pažiūrėti filmą")
-// never read as counterpart sentiment, and a film never enters the
-// name slot. Chemistry praise rewrites to "really enjoyed", never
+// never read as counterpart sentiment, and an object — a film, the
+// sea, a city, a museum, photos, a play, an exhibition, mountains,
+// a lake ("noriu vėl pamatyti jūrą") — never enters the name slot,
+// so only a person ("noriu vėl pamatyti Oną") reads as a repeat. Chemistry praise rewrites to "really enjoyed", never
 // "we clicked", which the again reader reads as a repeat. A body
 // with no Lithuanian marker is left untouched, so folding never
 // rewrites a Latin name in other-language text. A named decline
@@ -1566,11 +1570,11 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // "su Jonu"), so the nominative form it can stand for is spelled
 // out and only the one matching the counterpart on file can fire.
 const LT_FEEDBACK_MARKER = /(?:susitik|pokalb|chemij|patiko|aciu|nuobod|nepatog|nejauk|grub|links|malon|juokem|bendro|filmas|padavej|kede|pavarg|kavos|rytoj|tikr|prasmes|vieno|pakanka|keist|bais|siaubing|atmosfer|puik|idom|gerai|susipazin|smag|vakar|maist|oras|noriu|noreciau|matyti|pamatyti|kartoti|pakartok|zinau|ypatingo|blogai|salta|saltas|megav|draugisk|miel|lengva|kalbetis|tarp musu|nesusikalbe|tipas|patirtis|vakariene|skan|tikiuosi|pasimatyk|jauciausi|elgesi)/;
-const LT_NAME = String.raw`(?<name>(?!(?:filma|maista|vakariene|ja|ji|juos|jos|jo)(?![a-z]))[a-z][a-z'-]*[a-z])`;
-const LT_NAMED_DECLINE_SEE = new RegExp(String.raw`\bnenoriu vel pamatyti ${LT_NAME}\b`, "g");
-const LT_NAMED_DECLINE_SEE_AFTER = new RegExp(String.raw`\bnenoriu pamatyti ${LT_NAME} vel\b`, "g");
-const LT_NAMED_DECLINE_MEET = new RegExp(String.raw`\bnenoriu vel susitikti su ${LT_NAME}\b`, "g");
-const LT_NAMED_DECLINE_MEET_MORE = new RegExp(String.raw`\bnenoriu daugiau susitikti su ${LT_NAME}\b`, "g");
+const LT_NAME = String.raw`(?<name>(?!(?:filma|maista|vakariene|jura|miesta|muzieju|nuotraukas|spektakli|paroda|kalnus|ezera|ja|ji|juos|jos|jo)(?![a-z]))[a-z][a-z'-]*[a-z])`;
+const LT_NAMED_DECLINE_SEE = new RegExp(String.raw`\b(?:nenoriu|nenoreciau) (?:vel|dar karta) pamatyti ${LT_NAME}\b`, "g");
+const LT_NAMED_DECLINE_SEE_AFTER = new RegExp(String.raw`\b(?:nenoriu|nenoreciau) pamatyti ${LT_NAME} (?:vel|dar karta)\b`, "g");
+const LT_NAMED_DECLINE_MEET = new RegExp(String.raw`\b(?:nenoriu|nenoreciau) (?:vel|dar karta) susitikti su ${LT_NAME}\b`, "g");
+const LT_NAMED_DECLINE_MEET_MORE = new RegExp(String.raw`\b(?:nenoriu|nenoreciau) daugiau susitikti su ${LT_NAME}\b`, "g");
 const LT_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "ačiū vėl" reads as "thanks
   // again", which the again reader already strips before a yes.
@@ -1578,13 +1582,13 @@ const LT_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\b(?:labai )?aciu\b/g, "thanks"],
   // A hedge about repeating is not a yes, and consumes its repeat cue
   // within its own clause.
-  [/\b(?:nesu tikras|nesu tikra|nezinau),? ar noriu[^.!?;]*?(?:vel|dar karta)\b/g, "not sure about meeting"],
+  [/\b(?:nesu tikras|nesu tikra|nezinau),? ar (?:nenoriu|nenoreciau|noriu|noreciau)\b[^.!?;]*?(?:vel|dar karta|pakartoti)\b/g, "not sure about meeting"],
   // Unrelated subjects stay unread: food, weather, a film or a venue
   // with a feedback adjective is not counterpart sentiment.
   [/\b(?:maistas|vakariene) buvo (?:labai )?(?:puikus|puiki|skanus|skani|nuobodus|nuobodi|idomus|idomi)\b|\bfilmas buvo (?:labai )?(?:puikus|nuobodus|idomus|geras)\b|\boras buvo (?:labai )?(?:geras|puikus|blogas)\b/g, "it was noted"],
   [/\bkede buvo nepatogi\b/g, "it was noted"],
   [/\bpadavejas buvo (?:labai )?(?:grubus|malonus)\b|\bpadaveja buvo (?:labai )?(?:grubi|maloni)\b/g, "it was noted"],
-  [/\b(?:ne)?noriu vel (?:paziureti|pamatyti) filma\b/g, "it was noted"],
+  [/\b(?:nenoriu|nenoreciau|noriu|noreciau) (?:vel|dar karta) (?:paziureti|pamatyti) (?:filma|jura|miesta|muzieju|nuotraukas|spektakli|paroda|kalnus|ezera)\b/g, "it was noted"],
   [/\bman nepatiko (?:maistas|vakariene|filmas)\b/g, "it was noted"],
   // Negated negatives stay negated in the shape the negation reader reads.
   [/\bnebuvo nuobodu\b|\b(?:pokalbis|susitikimas) nebuvo nuobodus\b/g, "it was not boring"],
@@ -1597,11 +1601,11 @@ const LT_FEEDBACK_TABLE: [RegExp, string][] = [
   [LT_NAMED_DECLINE_SEE_AFTER, "don't want to meet them again"],
   [LT_NAMED_DECLINE_MEET, "don't want to meet them again"],
   [LT_NAMED_DECLINE_MEET_MORE, "don't want to meet them again"],
-  [/\bnenoriu (?:vel|dar karta) susitikti\b|\bnenoreciau vel susitikti\b|\bdaugiau nenoriu susitikti\b|\bnenoriu daugiau susitikti\b|\bnebenoriu susitikti\b/g, "don't want to meet them again"],
-  [/\bnenoriu (?:jos|jo|ju) daugiau matyti\b|\bnenoriu (?:jos|jo) vel (?:matyti|pamatyti)\b/g, "don't want to meet them again"],
+  [/\b(?:nenoriu|nenoreciau) (?:vel|dar karta) susitikti\b|\bdaugiau (?:nenoriu|nenoreciau) susitikti\b|\b(?:nenoriu|nenoreciau) daugiau susitikti\b|\bnebenoriu susitikti\b/g, "don't want to meet them again"],
+  [/\b(?:nenoriu|nenoreciau) (?:jos|jo|ju) daugiau matyti\b|\b(?:nenoriu|nenoreciau) (?:jos|jo|ju) (?:vel|dar karta) (?:matyti|pamatyti)\b/g, "don't want to meet them again"],
   [/\bnenoriu (?:kito|dar vieno) susitikimo\b/g, "don't want to meet them again"],
-  [/\bnera prasmes vel susitikti\b/g, "don't want to meet them again"],
-  [/\bnenoriu to kartoti\b/g, "don't want to meet them again"],
+  [/\bnera prasmes (?:vel|dar karta) susitikti\b/g, "don't want to meet them again"],
+  [/\b(?:nenoriu|nenoreciau) (?:to kartoti|tai pakartoti)\b/g, "don't want to meet them again"],
   [/\bvieno (?:karto|susitikimo) pakanka\b/g, "don't want to meet them again"],
   // Negative: no chemistry, no click, nothing in common, not my type.
   [/\b(?:nebuvo|jokios|be) chemijos\b/g, "no chemistry"],
@@ -1638,13 +1642,14 @@ const LT_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\bbuvo (?:labai )?(?:malonu|smagu|puiku)\b/g, "it was great"],
   [/\bjis (?:labai )?(?:malonus|draugiskas|idomus|linksmas|mielas)\b|\bji (?:labai )?(?:maloni|draugiska|idomi|linksma|miela)\b|\bjie (?:labai )?(?:malonus|draugiski|idomus|linksmi|mieli)\b/g, "they are great"],
   // Meeting again: a repeat, another meeting, or doing it again.
-  [new RegExp(String.raw`\bnoriu vel pamatyti ${LT_NAME}\b`, "g"), "want to meet again"],
-  [new RegExp(String.raw`\bnoriu vel susitikti su ${LT_NAME}\b`, "g"), "want to meet again"],
+  [new RegExp(String.raw`\b(?:noriu|noreciau) (?:vel|dar karta) pamatyti ${LT_NAME}\b`, "g"), "want to meet again"],
+  [new RegExp(String.raw`\b(?:noriu|noreciau) pamatyti ${LT_NAME} (?:vel|dar karta)\b`, "g"), "want to meet again"],
+  [new RegExp(String.raw`\b(?:noriu|noreciau) (?:vel|dar karta) susitikti su ${LT_NAME}\b`, "g"), "want to meet again"],
   [/\b(?:noriu|noreciau) (?:vel|dar karta) susitikti\b/g, "want to meet again"],
-  [/\b(?:noriu|noreciau) (?:ja|ji|juos) vel pamatyti\b/g, "want to meet again"],
+  [/\b(?:noriu|noreciau) (?:ja|ji|juos) (?:vel|dar karta) pamatyti\b/g, "want to meet again"],
   [/\btikiuosi,? kad vel susitiksime\b|\btikiuosi vel susitikti\b/g, "want to meet again"],
   [/\bsusitikime vel\b|\bpasimatykime vel\b/g, "want to meet again"],
-  [/\bnoriu tai pakartoti\b|\bpakartokime tai\b/g, "want to meet again"],
+  [/\b(?:noriu|noreciau) tai pakartoti\b|\bpakartokime tai\b/g, "want to meet again"],
 ];
 function lithuanianNameVariants(name: string): string[] {
   const variants = new Set([name]);
