@@ -49,6 +49,11 @@ test("Spanish positive feedback reads as positive", () => {
     "química entre nosotros",
     "me reí mucho",
     "me gustó mucho conversar con él",
+    "me encantó",
+    "me gustó",
+    "me gustó mucho",
+    "me encantó mucho.",
+    "me gustó él",
   ]) {
     expect(feedbackOf(reply).sentiment, reply).toBe("positive");
   }
@@ -103,6 +108,10 @@ test("Spanish negative feedback reads as negative", () => {
     "no me cayó bien",
     "la pasé mal",
     "no hubo quimica, no quiero otra vez",
+    "no me gustó",
+    "no me encantó",
+    "no me gustó nada.",
+    "no me gustó él",
   ]) {
     expect(feedbackOf(reply).sentiment, reply).toBe("negative");
     expect(feedbackOf(reply).again, reply).toBe(false);
@@ -128,6 +137,10 @@ test("Spanish meet-again feedback reads as again", () => {
     "gracias otra vez, sí quiero",
     "quiero encontrarme con él de nuevo",
     "me gustaría verlo otra vez",
+    "me gustaría repetir",
+    "me encantaría repetir",
+    "quisiera repetir",
+    "sí, gracias otra vez",
     "quiero volver a salir con ella",
   ]) {
     expect(feedbackOf(reply).again, reply).toBe(true);
@@ -154,6 +167,21 @@ test("Spanish meet-again declines do not read as again", () => {
     "no quiero otra vez",
     "no quiero salir con él otra vez",
     "no quiero ver a nadie otra vez",
+    "No me gustaría repetir.",
+    "no me gustaria repetir",
+    "no me encantaría repetir",
+    "no quisiera repetir",
+    "no me gustaría repetir el encuentro",
+    "No me gustaría verla otra vez.",
+    "no me gustaría verlo de nuevo",
+    "no me encantaría volver a verla",
+    "no me gustaría otro encuentro",
+    "no me gustaría otra cita",
+    "no me gustaría otra vez",
+    "no me gustaría salir con él otra vez",
+    "no me gustaría ver a nadie otra vez",
+    "preferiría no verlo otra vez",
+    "nunca más me gustaría verlo",
   ]) {
     expect(feedbackOf(reply).again, reply).toBe(false);
   }
@@ -161,6 +189,10 @@ test("Spanish meet-again declines do not read as again", () => {
   expect(againDeclineForCounterpart("no quiero ver a Juan de nuevo", ["Juan"])).toBe(true);
   expect(againDeclineForCounterpart("no quiero ver a María otra vez", ["Juan"])).toBe(false);
   expect(againDeclineForCounterpart("quiero ver a María otra vez", ["María"])).toBe(false);
+  expect(againDeclineForCounterpart("No me gustaría repetir.", ["Ana"])).toBe(true);
+  expect(againDeclineForCounterpart("No me gustaría ver a Ana otra vez", ["Ana"])).toBe(true);
+  expect(againDeclineForCounterpart("No me gustaría ver a Ana otra vez", ["Juan"])).toBe(false);
+  expect(againDeclineForCounterpart("me gustaría ver a Ana otra vez", ["Ana"])).toBe(false);
 });
 
 test("Spanish gratitude, negations, food and venue praise stay unread as counterpart feedback", () => {
@@ -199,6 +231,11 @@ test("Spanish gratitude, negations, food and venue praise stay unread as counter
     "me gustó el café",
     "quiero volver a ese bar otra vez",
     "fue genial el lugar",
+    "no me gustó el café",
+    "me encantaría volver a ese bar otra vez",
+    "no sé si me gustaría repetir",
+    "no me gustó el tiempo",
+    "me gustó el tiempo",
   ]) {
     const v = feedbackOf(reply);
     expect(v.sentiment, reply).toBe("neutral");
