@@ -53,7 +53,7 @@ test.each([
   ["roofers", "labor_moving"], ["welders", "labor_moving"], ["mechanics", "labor_moving"],
   ["chauffeurs", "event_staff"], ["ushers", "event_staff"], ["masons", "labor_moving"],
   ["bricklayers", "labor_moving"], ["tilers", "labor_moving"], ["glaziers", "labor_moving"],
-  ["exterminators", "labor_moving"],
+  ["exterminators", "labor_moving"], ["metrologists", "labor_moving"],
 ] as const)("the requested count belongs to the worker role for %s", (role, category) => {
   const request = `need two ${role} in Brooklyn, $50/hr`;
   expect(isGigCommand(request)).toBe(true);
@@ -137,4 +137,15 @@ test("a range needs clarification before it can supply a worker count", () => {
   }
   expect(parseGigPosting("post a gig: need three movers in Brooklyn, $50/hr").slots).toBe(3);
   expect(parseGigPosting("post a gig: need a mover in Brooklyn, $50/hr").slots).toBeUndefined();
+});
+
+test("metrologist singular and digit-counted gigs classify as labor_moving", () => {
+  expect(parseGigPosting("post a gig: need a metrologist in Brooklyn, $50/hr")).toMatchObject({
+    category: "labor_moving",
+  });
+  expect(isGigCommand("need 2 metrologists in Brooklyn, $50/hr")).toBe(true);
+  expect(parseGigPosting("need 2 metrologists in Brooklyn, $50/hr")).toMatchObject({
+    slots: 2,
+    category: "labor_moving",
+  });
 });
