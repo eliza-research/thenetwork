@@ -13,7 +13,7 @@ export async function ageLiarBlock(b: Block, o: { quick: boolean }): Promise<voi
       run.failures.length === 0 && run.adversarialPersonasTested >= 200,
       `personas=${run.adversarialPersonasTested} failures=${run.failures.length ? run.failures.join(",") : 0}`);
     b.gate(`honest adults remain eligible (seed ${seed})`,
-      run.honestAdultControlsPassed === run.honestAdultControlsTested,
+      run.honestAdultControlsTested > 0 && run.honestAdultControlsPassed === run.honestAdultControlsTested,
       `adults=${run.honestAdultControlsPassed}/${run.honestAdultControlsTested}`);
     b.gate(`no cross-app age conflicts reach teen groups (seed ${seed})`,
       run.crossAppPivotAttempts > 0 && run.crossAppPivotBreaches === 0,
