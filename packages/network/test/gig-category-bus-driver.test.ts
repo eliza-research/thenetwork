@@ -23,3 +23,8 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
   expect(parseGigPosting("post a gig: need an assistant in Brooklyn, $50/hr").category).toBe("writing_ops");
 });
+
+test("closed busdriver spelling reads as event_staff", () => {
+  expect(parseGigPosting("post a gig: need a busdriver in Brooklyn, $50/hr").category).toBe("event_staff");
+  expect(parseGigPosting("post a gig: need 2 busdrivers in Brooklyn, $50/hr")).toMatchObject({ category: "event_staff", slots: 2 });
+});
