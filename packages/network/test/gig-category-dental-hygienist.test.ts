@@ -28,3 +28,8 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a mover in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("oral hygienist(s) classify and count", () => {
+  expect(parseGigPosting("post a gig: need an oral hygienist in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need 2 oral hygienists in Brooklyn, $50/hr")).toMatchObject({ category: "creative", slots: 2 });
+});
