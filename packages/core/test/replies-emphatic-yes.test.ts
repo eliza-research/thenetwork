@@ -15,6 +15,13 @@ describe("parseReply emphatic yeses", () => {
     expect(parseReply("so in").answer).not.toBe("yes");
   });
 
+  test("a date noun continuation is not consent", () => {
+    expect(parseReply("it's a date format").answer).not.toBe("yes");
+    expect(parseReply("the form says it's a date field").answer).not.toBe("yes");
+    expect(parseReply("it's a date then").answer).toBe("yes");
+    expect(parseReply("it's a date, see you at seven").answer).toBe("yes");
+  });
+
   test("neighbouring yeses keep their readings", () => {
     expect(parseReply("i'm in").answer).toBe("yes");
     expect(parseReply("bet").answer).toBe("yes");

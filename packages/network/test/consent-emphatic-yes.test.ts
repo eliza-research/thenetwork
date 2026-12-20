@@ -15,4 +15,11 @@ describe("consent emphatic yeses", () => {
     expect(parseYesNo("the date is friday")).toBe("unclear");
     expect(parseYesNo("it's a dateline")).toBe("unclear");
   });
+
+  test("a date noun continuation is not consent", () => {
+    expect(parseYesNo("it's a date format")).toBe("unclear");
+    expect(parseYesNo("the form says it's a date field")).toBe("unclear");
+    expect(parseYesNo("it's a date then")).toBe("yes");
+    expect(consentOf("it's a date, see you at seven").why).toBe("affirm");
+  });
 });
