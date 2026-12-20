@@ -1536,6 +1536,112 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// German counterpart feedback, read from one table: every cue is rewritten
+// to the canonical English shape the readers below already read, so
+// "es war toll", "es hat gefunkt", "nichts gemeinsam",
+// "ich möchte sie wiedersehen" and "ich will ihn nicht mehr sehen" land in
+// the same positive / negative / again / decline states as their English
+// forms. Umlauts are folded, the ae/oe/ue spellings of the cue words are
+// folded to the same shape, and ss reads for the sharp s. Guards run first: gratitude
+// ("danke nochmal" is thanks, not a repeat), a hedge ("ich weiß nicht, ob
+// ich ihn wiedersehen möchte") and a negated negative ("es war nicht
+// peinlich", "er war nicht unhöflich") stay unread, matching the English
+// readers; praise and dislike stay anchored to the meeting or the person,
+// so food and venue remarks ("das Essen war ausgezeichnet", "ich möchte
+// den Film wiedersehen") never read as counterpart sentiment. A body with
+// no German marker is left untouched. A named decline keeps its name when
+// the caller asks about one counterpart, so declining Marie never
+// declines Paul.
+const DE_FEEDBACK_MARKER = /\b(?:wiedersehen|wiederzusehen|chemie|gefunkt|gesprach|peinlich|unhoflich|unfreundlich|langweilig|sympathisch|grossartig|wunderbar|angenehm|unangenehm|unwohl|stimmung|gemeinsam|mein typ|nicht fur mich|keine lust|nochmal|nicht wieder|nie wieder|danke|gelacht|verstanden|genossen|gefallen|bezaubernd|liebenswert|seltsam|mittelmassig|so lala|es war|ich mochte|ich will|ich wurde|wir sollten|schone zeit|tolle zeit|weiteres treffen|charmant|schrecklich|lief|fand|grob|komisch|sehen uns wieder|ist toll|gut mit (?:ihr|ihm))\b/;
+const DE_NAME = String.raw`(?<name>(?!ihn\b|sie\b|es\b|uns\b|euch\b|mich\b|dich\b|niemanden\b|jemanden\b|alle\b|den\b|das\b|die\b|der\b|diesen\b|diese\b|dieses\b|einen\b|eine\b|keinen\b|keine\b|meinen\b|meine\b)[a-z]+)`;
+const DE_NAMED_DECLINE = new RegExp(String.raw`\bich\s+(?:mochte|will|wurde)\s+${DE_NAME}\s+(?:nicht\s+(?:wiedersehen|mehr\s+(?:sehen|treffen)|wieder\s+sehen)|nie\s+wieder\s+(?:sehen|treffen))\b`, "g");
+const DE_NAMED_DECLINE_LUST = new RegExp(String.raw`\bkeine\s+lust,?\s+${DE_NAME}\s+wiederzusehen\b`, "g");
+const DE_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "danke nochmal" reads as "thanks again",
+  // which the again reader already strips before looking for a yes.
+  [/\b(?:vielen\s+)?danke\s+nochmal\b/g, "thanks again"],
+  [/\bdanke\b/g, "thanks"],
+  // A hedge about repeating is not a yes, and consumes its repeat cue.
+  [/\bich\s+weiss\s+nicht,?\s+ob\s+ich\s+(?:ihn|sie)\s+wiedersehen\s+(?:mochte|will)\b/g, "not sure about meeting"],
+  [/\bich\s+bin\s+(?:mir\s+)?nicht\s+sicher,?\s+ob\s+ich\s+(?:ihn|sie)\s+wiedersehen\s+(?:mochte|will)\b/g, "not sure about meeting"],
+  // Negated negatives stay negated in the shape the negation reader reads.
+  [/\bes\s+war\s+(?:gar\s+)?nicht\s+(?:peinlich|unangenehm|seltsam)\b/g, "it was not awkward"],
+  [/\bes\s+war\s+(?:gar\s+)?nicht\s+langweilig\b/g, "it was not boring"],
+  [/\bes\s+war\s+(?:gar\s+)?nicht\s+schrecklich\b/g, "it was not terrible"],
+  [/\b(?:er|sie)\s+war\s+(?:gar\s+)?nicht\s+(?:unhoflich|unfreundlich|grob|langweilig|komisch)\b/g, "they were not rude"],
+  [/\bich\s+habe\s+mich\s+nicht\s+unwohl\s+gefuhlt\b/g, "not uncomfortable"],
+  // Declining to meet again, named or not, before any repeat cue is read.
+  [DE_NAMED_DECLINE, "don't want to meet them again"],
+  [DE_NAMED_DECLINE_LUST, "don't want to meet them again"],
+  [/\bich\s+(?:mochte|will|wurde)\s+(?:ihn|sie)\s+nicht\s+(?:wiedersehen|mehr\s+(?:sehen|treffen)|wieder\s+sehen)\b/g, "don't want to meet them again"],
+  [/\bich\s+(?:mochte|will)\s+niemanden\s+mehr\s+(?:sehen|treffen)\b/g, "don't want to meet them again"],
+  [/\bkeine\s+lust,?\s+(?:ihn|sie)\s+wiederzusehen\b|\bkeine\s+lust\s+auf\s+ein\s+weiteres\s+treffen\b/g, "don't want to meet them again"],
+  [/\bich\s+wurde\s+(?:ihn|sie)\s+lieber\s+nicht\s+wiedersehen\b|\blieber\s+nicht\s+(?:ihn|sie)\s+wiedersehen\b/g, "don't want to meet them again"],
+  [/\b(?:ihn|sie)\s+nie\s+wieder\s+(?:sehen|treffen)\b|\bnie\s+wieder\s+(?:ihn|sie)\s+(?:sehen|treffen)\b/g, "don't want to meet them again"],
+  [/\bwir\s+sehen\s+uns\s+nicht\s+wieder\b/g, "don't want to meet them again"],
+  [/\bkein\s+weiteres\s+treffen\b/g, "don't want to meet them again"],
+  // Negative: no chemistry, no click, nothing in common, not my type.
+  [/\bkeine\s+chemie\b|\bchemie\s+hat\s+nicht\s+gestimmt\b/g, "no chemistry"],
+  [/\bes\s+hat\s+nicht\s+gefunkt\b|\bwir\s+haben\s+uns\s+nicht\s+gut\s+verstanden\b/g, "didn't click"],
+  [/\bnichts\s+gemeinsam\b/g, "nothing in common"],
+  [/\bnicht\s+viel\s+gemeinsam\b|\bwenig\s+gemeinsam\b/g, "not much in common"],
+  [/\bnicht\s+mein\s+typ\b/g, "not my type"],
+  [/\bnicht\s+fur\s+mich\b/g, "not for me"],
+  [/\bhat\s+mir\s+nicht\s+gefallen\b|\bmir\s+hat\s+(?:es|das\s+(?:gesprach|treffen))\s+nicht\s+gefallen\b/g, "didn't enjoy"],
+  [/\bich\s+fand\s+(?:ihn|sie)\s+nicht\s+(?:sympathisch|nett)\b/g, "didn't enjoy"],
+  [/\bes\s+lief\s+nicht\s+gut\b|\bes\s+war\s+nicht\s+(?:toll|grossartig|wunderbar|gut)\b|\bes\s+war\s+nicht\s+so\s+toll\b/g, "was not great"],
+  // Negative: awkward, uncomfortable, rude, boring, weird, meh. Bare
+  // adjectives stay anchored to the meeting or the person, so a self state
+  // ("mir ist langweilig") or a seat never reads.
+  [/\bes\s+war\s+(?:sehr\s+|wirklich\s+)?(?:peinlich|unangenehm)\b/g, "it was awkward"],
+  [/\bich\s+habe\s+mich\s+unwohl\s+gefuhlt\b/g, "uncomfortable"],
+  [/\b(?:er|sie)\s+war\s+(?:sehr\s+)?(?:unhoflich|unfreundlich|grob)\b/g, "rude"],
+  [/\bes\s+war\s+(?:sehr\s+|wirklich\s+)?schrecklich\b/g, "it was terrible"],
+  [/\bes\s+war\s+(?:sehr\s+|wirklich\s+)?langweilig\b|\bdas\s+gesprach\s+war\s+langweilig\b/g, "it was boring"],
+  [/\b(?:er|sie)\s+war\s+(?:sehr\s+)?langweilig\b|\bich\s+fand\s+(?:ihn|sie)\s+langweilig\b/g, "boring"],
+  [/\b(?:er|sie)\s+war\s+(?:sehr\s+)?komisch\b|\bich\s+fand\s+(?:ihn|sie)\s+komisch\b/g, "creepy"],
+  [/\bes\s+war\s+(?:sehr\s+)?seltsam\b/g, "felt off"],
+  [/\bschlechte\s+stimmung\b/g, "weird vibes"],
+  [/\bes\s+war\s+mittelmassig\b|\bes\s+war\s+so\s+lala\b/g, "was mid"],
+  // Positive: chemistry, a click, easy talk, fun, praise of the person.
+  [/\bchemie\s+hat\s+gestimmt\b|\bes\s+hat\s+gefunkt\b/g, "we clicked"],
+  [/\bwir\s+haben\s+uns\s+gut\s+verstanden\b|\bman\s+konnte\s+gut\s+mit\s+(?:ihr|ihm)\s+reden\b|\bleicht,?\s+mit\s+(?:ihr|ihm)\s+zu\s+reden\b|\bdas\s+gesprach\s+war\s+flussig\b/g, "easy to talk"],
+  [/\bwir\s+haben\s+(?:viel\s+|sehr\s+)?gelacht\b|\bich\s+habe\s+viel\s+gelacht\b/g, "had fun"],
+  [/\bich\s+hatte\s+eine\s+(?:schone|tolle|wunderbare)\s+zeit\b|\bwir\s+hatten\s+eine\s+(?:schone|tolle)\s+zeit\b/g, "had a good time"],
+  [/\bes\s+lief\s+(?:sehr\s+)?gut\b/g, "went well"],
+  [/\bgute\s+stimmung\b/g, "good vibes"],
+  [/\bich\s+habe\s+es\s+genossen\b|\bhat\s+mir\s+(?:sehr\s+)?gefallen\b|\bmir\s+hat\s+(?:es|das\s+(?:gesprach|treffen))\s+(?:sehr\s+)?gefallen\b/g, "really enjoyed"],
+  [/\bich\s+fand\s+(?:ihn|sie)\s+(?:sehr\s+|wirklich\s+)?(?:sympathisch|nett|toll|charmant)\b/g, "really enjoyed"],
+  [/\bdas\s+gesprach\s+war\s+(?:sehr\s+)?(?:toll|angenehm|gut)\b/g, "great conversation"],
+  [/\b(?:es|das\s+treffen|der\s+abend)\s+war\s+(?:sehr\s+|wirklich\s+)?(?:toll|grossartig|wunderbar|fantastisch)\b/g, "it was great"],
+  [/\bes\s+war\s+(?:sehr\s+|wirklich\s+)?(?:super|angenehm|nett)\b|\bes\s+war\s+schon(?=\s*(?:[.!]|$))/g, "it was fun"],
+  [/\bich\s+fand\s+es\s+(?:sehr\s+)?(?:toll|wunderbar|grossartig)\b/g, "it was great"],
+  [/\b(?:er|sie)\s+ist\s+(?:sehr\s+|wirklich\s+)?(?:toll|bezaubernd|liebenswert|charmant|sympathisch|nett|super)\b/g, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it again.
+  [/\bich\s+(?:mochte|will)\s+(?:ihn|sie)\s+wiedersehen\b|\bich\s+wurde\s+(?:ihn|sie)\s+gern(?:e)?\s+wiedersehen\b/g, "want to meet again"],
+  [/\bich\s+habe\s+lust,?\s+(?:ihn|sie)\s+wiederzusehen\b/g, "want to meet again"],
+  [/\bwir\s+sollten\s+uns\s+wiedersehen\b|\buns\s+bald\s+wiedersehen\b|\bwir\s+sehen\s+uns\s+wieder\b|\bich\s+hoffe,?\s+wir\s+sehen\s+uns\s+wieder\b/g, "want to meet again"],
+  [/\bich\s+(?:mochte|hatte\s+gern(?:e)?)\s+ein\s+weiteres\s+treffen\b/g, "want to meet again"],
+  [/\bmachen\s+wir\s+das\s+nochmal\b|\bdas\s+machen\s+wir\s+nochmal\b/g, "want to meet again"],
+];
+function germanFeedbackText(t: string, keepNamedDecline = false): string {
+  const folded = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss")
+    .replace(/\bmoechte\b/g, "mochte").replace(/\bwuerde\b/g, "wurde")
+    .replace(/\bschoen(e)?\b/g, "schon$1").replace(/\bgespraech\b/g, "gesprach")
+    .replace(/\bunhoeflich\b/g, "unhoflich").replace(/\bgefuehlt\b/g, "gefuhlt")
+    .replace(/\bfluessig\b/g, "flussig").replace(/\bfuer\b/g, "fur")
+    .replace(/\bmittelmaessig\b/g, "mittelmassig").replace(/\bhaette\b/g, "hatte");
+  if (!DE_FEEDBACK_MARKER.test(folded)) return t;
+  let out = folded;
+  if (keepNamedDecline) {
+    out = out
+      .replace(DE_NAMED_DECLINE, "don't want to meet $<name> again")
+      .replace(DE_NAMED_DECLINE_LUST, "don't want to meet $<name> again");
+  }
+  for (const [rx, repl] of DE_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1657,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = germanFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,16 +1710,23 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = germanFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
-    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    t = t
-      .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
-      .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    // The German table folds umlauts, so a name is matched folded too:
+    // "ich möchte Jörg nicht wiedersehen" (umlauts folded) declines the
+    // counterpart on file, and the oe spelling of the name matches too.
+    const folded = key.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss");
+    const expanded = key.replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss");
+    for (const variant of new Set([key, folded, expanded])) {
+      const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      t = t
+        .replace(new RegExp(`\bmeet up with ${escaped} again\b`, "g"), "meet again")
+        .replace(new RegExp(`\b(meet|see)\s+${escaped}\s+again\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\b(meeting|seeing)\s+${escaped}\s+again\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\b(hang out|get together)\s+with\s+${escaped}\s+again\b`, "g"), "$1 again");
+    }
   }
   return againDecline(t);
 }
