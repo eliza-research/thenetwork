@@ -56,6 +56,13 @@ describe("Urdu counterpart feedback", () => {
       "ملاقات بہت اچھی تھی، میں اس سے دوبارہ ملنا چاہتا ہوں",
       "میں Marko سے دوبارہ ملنا چاہتا ہوں", "میں Ana Maria سے دوبارہ ملنا چاہتا ہوں",
       "میں دوبارہ اس سے ملنا چاہتا ہوں", "امید ہے دوبارہ ملیں گے",
+      // No repeat adverb (دوبارہ/پھر): a plain want-to-meet
+      // in counterpart feedback is still a meet-again.
+      "میں اس سے ملنا چاہتا ہوں", "میں اس سے ملنا چاہتی ہوں",
+      "میں Ana سے ملنا چاہتا ہوں", "میں Ana Maria سے ملنا چاہتا ہوں",
+      "میں ملنا چاہتا ہوں", "چلو ملتے ہیں",
+      "امید ہے ہم ملیں گے", "امید ہے ملیں گے",
+      "ملاقات بہت اچھی تھی، میں اس سے ملنا چاہتا ہوں",
     ];
     for (const sample of again) {
       expect(feedbackOf(sample).again, sample).toBe(true);
@@ -72,11 +79,21 @@ describe("Urdu counterpart feedback", () => {
       "میں دوبارہ ملنا نہیں چاہتا", "ایک بار کافی ہے۔",
       "میں اس سے پھر نہیں ملنا چاہتا", "میں اس سے دوبارہ نہیں ملنا چاہتا۔",
       "میں دوبارہ نہیں ملنا چاہتی", "میں اس سے دوبارہ ملنا نہیں چاہتی",
+      // No repeat adverb, either negation position: a plain
+      // "I don't want to meet them" still declines.
+      "میں اس سے نہیں ملنا چاہتا", "میں اس سے ملنا نہیں چاہتا",
+      "میں نہیں ملنا چاہتا", "میں ملنا نہیں چاہتا",
+      "اس سے ملنے کا کوئی ارادہ نہیں", "میں اس سے نہیں ملنا چاہتی",
+      "میں  اس  سے  نہیں  ملنا  چاہتا", "میں اس سے نہیں ملنا چاہتا۔",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
+      expect(feedbackOf(sample).sentiment, sample).not.toBe("positive");
       expect(againDeclineForCounterpart(sample, []), sample).toBe(true);
     }
+    // Praise plus an adverb-free refusal still declines.
+    expect(feedbackOf("وہ بہت مہربان ہے، لیکن میں اس سے نہیں ملنا چاہتا").again).toBe(false);
+    expect(againDeclineForCounterpart("وہ بہت مہربان ہے، لیکن میں اس سے نہیں ملنا چاہتا", ["Ana"])).toBe(true);
   });
 
   test("a named decline declines only that counterpart", () => {
@@ -104,6 +121,20 @@ describe("Urdu counterpart feedback", () => {
     expect(againDeclineForCounterpart("شاید میں Ana سے دوبارہ ملنا چاہتا ہوں", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("میں اپنی بہن سے دوبارہ نہیں ملنا چاہتا", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("میں Ana سے دوبارہ نہیں ملنا چاہتی", ["Ana"])).toBe(true);
+    // Named declines without the repeat adverb decline only
+    // that counterpart, in either negation position.
+    expect(againDeclineForCounterpart("میں Ana سے نہیں ملنا چاہتا", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("میں Ana سے نہیں ملنا چاہتا", ["Marko"])).toBe(false);
+    expect(againDeclineForCounterpart("میں Ana سے ملنا نہیں چاہتا", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("میں Ana Maria سے نہیں ملنا چاہتا", ["Ana Maria"])).toBe(true);
+    expect(againDeclineForCounterpart("میں Ana Maria سے نہیں ملنا چاہتا", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("میں José سے نہیں ملنا چاہتا", ["José"])).toBe(true);
+    expect(againDeclineForCounterpart("میں José سے نہیں ملنا چاہتا", ["Jos"])).toBe(false);
+    expect(againDeclineForCounterpart("میں Robin سے نہیں ملنا چاہتا", ["Rob"])).toBe(false);
+    expect(againDeclineForCounterpart("میں Ana سے ملنا چاہتا ہوں", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("میں اپنے بھائی سے نہیں ملنا چاہتا", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("میں اپنی بہن سے نہیں ملنا چاہتا", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("میں اس سے نہیں ملنا چاہتا", ["Ana"])).toBe(true);
   });
 
   test("benign controls stay unread", () => {
@@ -156,6 +187,17 @@ describe("Urdu counterpart feedback", () => {
       ["ریسٹورنٹ بہت اچھا تھا", "neutral", false],
       ["فلم عجیب تھی", "neutral", false],
       ["گانا بورنگ تھا", "neutral", false],
+      // Adverb-free neighbours: hedges and unrelated people
+      // stay unread, a contrast clause still reads as a yes.
+      ["شاید میں اس سے ملنا چاہتا ہوں", "neutral", false],
+      ["مجھے یقین نہیں کہ میں اس سے ملنا چاہتا ہوں", "neutral", false],
+      ["شاید میں Ana سے ملنا چاہتا ہوں", "neutral", false],
+      ["میں Ana سے ملنا چاہتا ہوں، لیکن مجھے یقین نہیں", "neutral", false],
+      ["مجھے یقین نہیں، لیکن میں اس سے ملنا چاہتا ہوں", "neutral", true],
+      ["میں اپنے بھائی سے ملنا چاہتا ہوں", "neutral", false],
+      ["میں اپنی بہن سے نہیں ملنا چاہتا", "neutral", false],
+      ["میں دوست سے ملنا چاہتا ہوں", "neutral", false],
+      ["میں فلم دیکھنا چاہتا ہوں", "neutral", false],
     ];
     for (const [sample, sentiment, again] of benign) {
       expect(feedbackOf(sample).sentiment, sample).toBe(sentiment);
