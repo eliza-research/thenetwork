@@ -1449,6 +1449,7 @@ export function extractProfile(body: string, city?: CityId): Profile {
   const eveningOffer = /(?:^|[.,!;])\s*(?:(?:i'm |i am )?free in the evenings|(?:my )?evenings (?:are )?(?:usually )?free)(?=\s*(?:$|[.,!;]))/.test(t);
   const workForMe = new Set([...t.matchAll(/(?:^|[.,!;])\s*(weekends|groups|evenings) work(?: (?:best|well))?(?: for me)?(?=\s*(?:$|[.,!;]))/g)]
     .map(match => match[1]));
+    const groupRefusal = /(?:^|[.,!;])\s*(?:groups (?:don't|do not|won't) work(?: for me)?|no groups(?: for me)?|(?:i'm |i am )?not a group person|groups (?:aren't|are not) for me)(?=\s*(?:$|[.,!;]))/.test(t);
   return {
     interests: [...interests], skills: [...skills], desireIds: ALL_DESIRES.map(d => d.id).filter(id => desires.has(id)),
     redLines: extractRedLineTags(body),
@@ -1457,7 +1458,7 @@ export function extractProfile(body: string, city?: CityId): Profile {
     notWanted: [...notWanted], negatedAsk: negatedAsk && !desires.size,
     eveningsOpen: eveningRefusal || /evenings are tight|evenings are busy|no evenings|evenings (?:don'?t|do not|won'?t) work/.test(t) ? false
       : workForMe.has("evenings") || eveningOffer || /evenings are (pretty )?open|free most evenings/.test(t) ? true : undefined,
-    groups: workForMe.has("groups") || /small groups|groups are (good|great|better|my thing)|prefer groups/.test(t) ? true : undefined,
+    groups: groupRefusal ? false : workForMe.has("groups") || /small groups|groups are (good|great|better|my thing)|prefer groups/.test(t) ? true : undefined,
     weekends: workForMe.has("weekends") || /weekends are best|prefer weekends/.test(t) ? true : undefined,
   };
 }
