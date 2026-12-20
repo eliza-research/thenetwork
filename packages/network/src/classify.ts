@@ -1659,6 +1659,7 @@ const REFUSAL_RX: RegExp[] = [
   new RegExp(`(?:^|[^\\w'])no+(?=\\s*$|\\s*[^\\w\\s']|\\s+(?:${NO_NEXT})\\b)`),
   /\b(?:that'?s a|it'?s a|gonna be a|answer is a?|hard) no\b/,
   /\bnope\b|\bnah+\b|\bnay\b|\bnel\b|\bno can do\b/,
+  /\bno dice\b|\bnot a chance\b(?![^,.!?]*\bmiss\b)/,
   /\b(?:i'?ll|i will|gonna|going to|i'?m going to|i'?m gonna|i have to|i'?ve got to|i gotta|will have to|i'?d|i would|i think i'?ll|i shall|i must)\s+(?:have to\s+)?(?:pass|skip|decline)\b/,
   /\b(?:hard |gonna |i )?pass\b(?!\s+(?:the|it|along|by|me|on (?:the|my)|through))/,
   /\bno time\b(?! pressure)/,
