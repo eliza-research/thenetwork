@@ -14,5 +14,7 @@ describe("displayName PII scrubbing", () => {
     expect(displayName("Maya", false)).toBe("Maya");
     expect(displayName("maya@example.com Smith", true)).toBe("maya@example.com Smith");
     expect(displayName(null, false)).toBe("Unnamed member");
+    // A surname starting outside the BMP keeps its whole first code point as the initial.
+    expect(displayName("Maya \u{20000}\u660e", false)).toBe("Maya \u{20000}.");
   });
 });
