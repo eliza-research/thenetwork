@@ -50,12 +50,16 @@ export const resolvePlanOptions = (o: boolean | PlanAgentOptions | undefined): R
 // ------------------------------------------------------------------------------------------------
 // Activity liking
 
+/** True when `phrase` appears in `text` as whole words, not inside another word ("ai" in "trail", "a play" in "a playground"). */
+const namesPhrase = (text: string, phrase: string): boolean =>
+  new RegExp(`(?<![\\p{L}\\p{N}])${phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "u").test(text);
+
 /** The engine activity named by `text`: its id, its label, or a label it contains. */
 export function resolveActivity(text: string | undefined): ActivityType | undefined {
   if (!text) return undefined;
   const t = text.toLowerCase().trim();
   return activityById.get(t) ?? ACTIVITIES.find(a => a.label.toLowerCase() === t)
-    ?? ACTIVITIES.find(a => t.includes(a.label.toLowerCase()) || t.includes(a.id.replace(/_/g, " ")));
+    ?? ACTIVITIES.find(a => namesPhrase(t, a.label.toLowerCase()) || namesPhrase(t, a.id.replace(/_/g, " ")));
 }
 
 /** Hidden liking of an activity (harness hiddenLike): 1 a held interest or skill; 0.8 a held want it serves; 0.35 a liked family; else 0.1. */
@@ -72,7 +76,7 @@ export function activityLike(p: Persona, activity: string | undefined): number {
   const a = resolveActivity(activity);
   if (a) return hiddenLike(p, a);
   const t = (activity ?? "").toLowerCase();
-  const named = p.hidden.interests.some(tag => t.includes(tag.replace(/_/g, " ")) || t.includes((INTERESTS.find(i => i.tag === tag)?.label ?? "\u0000").toLowerCase()));
+  const named = p.hidden.interests.some(tag => namesPhrase(t, tag.replace(/_/g, " ")) || namesPhrase(t, (INTERESTS.find(i => i.tag === tag)?.label ?? "\u0000").toLowerCase()));
   return named ? 1 : 0.1;
 }
 
