@@ -1536,6 +1536,136 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Finnish counterpart feedback, read from one table: every cue is
+// rewritten to the canonical English shape the readers below already
+// read, so "pidin hänestä", "meillä oli kemiaa", "ei ollut kemiaa",
+// "oli kiusallista", "haluaisin tavata uudelleen" and "en halua
+// tavata uudelleen" land in the same positive / negative / again /
+// decline states as their English forms. Accents are folded by
+// decomposition (ä/ö read as a/o), so text written without them
+// reads the same and a named decline still matches the name on
+// file; repeated spaces collapse first, so a double-spaced decline
+// ("en  halua  tavata  uudelleen") still declines. Guards run
+// first: gratitude ("kiitos taas" is thanks, not a repeat), a hedge
+// ("en ole varma, haluanko tavata uudelleen") and a negated
+// negative ("ei ollut tylsää", "hän ei ollut epäkohtelias") stay
+// unread, matching the English readers; a negated meet-again ("en
+// halua tavata uudelleen", short negator and all) is a decline,
+// never an again. Praise and dislike stay anchored to the meeting
+// or the person, singular and plural alike, so food, weather and
+// film remarks ("ruoka oli mahtavaa", "elokuva oli tylsä",
+// "haluaisin nähdä elokuvan uudelleen") never read as counterpart
+// sentiment. A body with no Finnish marker is left untouched, so
+// folding never rewrites a Latin name in other-language text. A
+// named decline keeps its name when the caller asks about one
+// counterpart, so declining Maria never declines Juhani; the name
+// carries the partitive or genitive ending ("Mariaa", "Juhania",
+// "Pekkaa", "Päiviä", "Marian kanssa"), so the nominative form it
+// can stand for is spelled out and only the one matching the
+// counterpart on file can fire.
+const FI_FEEDBACK_MARKER = /(?:tapaam|tavata|tavataan|tapaamme|uudelleen|taas|enaa|kiitos|kemia|yhteista|tylsa|kiusall|epamukav|epakohtelias|epamiellyttava|mahtava|mukav|hauska|kiinnostava|sympaattinen|ystavallinen|nauro|viihdy|viihtynyt|pidin|pitanyt|toimeen|helppo puhua|ilo tutustua|meni|ilta|keskustelu|tyyppini|riitti|jarkea|varma|tieda|ruoka|elokuva|tarjoilija|illallinen|tuoli|vasynyt|kahvi|huomenna|kylma|outo|kamala|erityista|pieleen|huonosti|tunnelma|nahda|halua|haluaisi|toivon|mielellani|kanssaan|tuntui|kayttaytyi|sopineet|sopi|han on|he ovat|saapuu|vielä yksi|viela yksi|ihan ok|tanaan|seitsemat|ihanasta|ihanasti|todella)/;
+const FI_NAME = String.raw`(?<name>(?!(?:hanta|hanet|heita|uudelleen|taas|elokuvaa|elokuvan|ketan|ketaan)(?![a-z]))[a-z][a-z'-]*[a-z])`;
+const FI_NAMED_DECLINE_MEET = new RegExp(String.raw`\ben(?:pa)? (?:halua|haluaisi) (?:enaa )?tavata ${FI_NAME}(?: uudelleen| taas)?\b`, "g");
+const FI_NAMED_DECLINE_SEE = new RegExp(String.raw`\ben(?:pa)? (?:halua|haluaisi) (?:enaa )?nahda ${FI_NAME}(?: uudelleen| taas)?\b`, "g");
+const FI_NAMED_DECLINE_WITH = new RegExp(String.raw`\ben(?:pa)? (?:halua|haluaisi) tavata (?:uudelleen|taas) ${FI_NAME} kanssa\b`, "g");
+const FI_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "kiitos taas" reads as "thanks
+  // again", which the again reader already strips before a yes.
+  [/\bkiitos (?:taas|uudelleen)\b/g, "thanks again"],
+  [/\bkiitos(?: paljon)?\b/g, "thanks"],
+  // A hedge about repeating is not a yes, and consumes its repeat cue.
+  [/\b(?:en ole varma|en tieda|en ole ihan varma)[^.!?]*?(?:uudelleen|taas)\b/g, "not sure about meeting"],
+  [/\b(?:en ole varma|en tieda)[^.!?]*?haluanko tavata\b/g, "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film or a venue
+  // with a feedback adjective is not counterpart sentiment.
+  [/\b(?:ruoka|elokuva|saa|illallinen|tuoli) oli (?:todella )?(?:mahtavaa|mahtava|tylsa|kiinnostava|hyva|epamukava|kamala)\b/g, "it was noted"],
+  [/\b(?:tarjoilija|opettaja|kuljettaja) oli (?:todella )?(?:epakohtelias|mukava)\b/g, "it was noted"],
+  [/\bhaluaisin nahda elokuvan (?:uudelleen|taas)\b/g, "it was noted"],
+  [/\ben pitanyt (?:ruoasta|elokuvasta|illallisesta)\b/g, "it was noted"],
+  // Negated negatives stay negated in the shape the negation reader reads.
+  [/\bei ollut tylsaa\b|\bkeskustelu ei ollut tylsaa\b|\btapaaminen ei ollut tylsa\b/g, "it was not boring"],
+  [/\bei ollut kiusallista\b|\bei tuntunut kiusalliselta\b/g, "it was not awkward"],
+  [/\bhan ei ollut (?:todella )?epakohtelias\b/g, "they were not rude"],
+  [/\bei tuntunut epamukavalta\b|\bei ollut epamukavaa\b/g, "not uncomfortable"],
+  [/\bhan ei ollut outo\b/g, "it was not weird"],
+  // Declining to meet again, named or not, before any repeat cue is
+  // read: a negated meet-again reads again=false, never again=true.
+  [FI_NAMED_DECLINE_MEET, "don't want to meet them again"],
+  [FI_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [FI_NAMED_DECLINE_WITH, "don't want to meet them again"],
+  [/\b(?:en|emme)(?:pa)? (?:halua|haluaisi) (?:enaa )?tavata (?:(?:uudelleen|taas)(?: hanta| hanet)?|(?:hanta|hanet) (?:uudelleen|taas))\b/g, "don't want to meet them again"],
+  [/\ben(?:pa)? (?:halua|haluaisi) (?:enaa )?nahda (?:hanta|hanet) (?:uudelleen|taas)\b/g, "don't want to meet them again"],
+  [/\ben(?:pa)? halua enaa tavata\b/g, "don't want to meet them again"],
+  [/\bei ole jarkea tavata (?:uudelleen|taas)\b/g, "don't want to meet them again"],
+  [/\b(?:yksi )?kerta riitti\b/g, "don't want to meet them again"],
+  // Negative: no chemistry, no click, nothing in common, not my type.
+  [/\b(?:ei ollut kemiaa|ei kemiaa|kemiaa ei ollut)(?: valillamme)?\b/g, "no chemistry"],
+  [/\bemme sopineet yhteen\b|\bei sovi yhteen\b|\bemme tulleet toimeen\b/g, "didn't click"],
+  [/\bei mitaan yhteista\b|\bmeilla ei ole mitaan yhteista\b/g, "nothing in common"],
+  [/\bvahan yhteista\b|\bei paljon yhteista\b/g, "not much in common"],
+  [/\bei minun tyyppini\b/g, "not my type"],
+  [/\bei minulle sopiva\b|\bei sovi minulle\b/g, "not for me"],
+  [/\ben pitanyt(?: tapaamisesta)?\b|\ben viihtynyt\b|\bei ollut hauskaa\b/g, "didn't enjoy"],
+  [/\bkaikki meni (?:pieleen|huonosti)\b|\bei ollut (?:erityisen )?(?:hyva|mahtava)\b/g, "was not great"],
+  // Negative: awkward, uncomfortable, rude, boring, weird, meh. Bare
+  // adjectives stay anchored to the meeting or the person, so a self
+  // state ("olen väsynyt") or a chair never reads.
+  [/\boli kiusallista\b|\btuntui kiusalliselta\b|\btapaaminen oli kiusallinen\b/g, "it was awkward"],
+  [/\btuntui epamukavalta\b|\boli epamukavaa\b|\btapaaminen oli epamukava\b/g, "uncomfortable"],
+  [/\bhan oli (?:todella )?epakohtelias\b|\bkayttaytyi epakohteliaasti\b|\bhan oli (?:todella )?kylma\b/g, "rude"],
+  [/\btapaaminen oli kamala\b|\boli kamalaa\b/g, "it was terrible"],
+  [/\b(?:tapaaminen|keskustelu) oli tylsa\b|\bhan oli (?:todella )?tylsa\b|\boli tylsaa\b/g, "it was boring"],
+  [/\bhan oli (?:todella )?outo\b/g, "creepy"],
+  [/\bouto tunnelma\b|\btunnelma oli outo\b/g, "weird vibes"],
+  [/\bihan ok\b|\bei mitaan erityista\b/g, "was mid"],
+  [/\bepamiellyttava kokemus\b/g, "was not great"],
+  // Positive: chemistry, a click, easy talk, fun, praise of the person.
+  [/\bmeilla oli kemiaa\b|\bkemia toimi\b|\boli kemiaa valillamme\b/g, "we clicked"],
+  [/\btulimme hyvin toimeen\b|\bsovimme hyvin yhteen\b/g, "we clicked"],
+  [/\bhelppo puhua(?: hanen kanssaan)?\b/g, "easy to talk"],
+  [/\bnauroimme paljon\b|\bmeilla oli hauskaa\b|\boli todella hauskaa\b/g, "had fun"],
+  [/\bviihdyin hyvin\b|\bminulla oli hyva olla\b/g, "had a good time"],
+  [/\bpaljon yhteista\b|\bmeilla on paljon yhteista\b/g, "really enjoyed"],
+  [/\bpidin hanesta todella paljon\b|\bpidin hanesta\b|\bpidin tapaamisesta\b/g, "really enjoyed"],
+  [/\boli ilo tutustua\b|\bilo tutustua\b/g, "really enjoyed"],
+  [/\bkaikki meni hyvin\b/g, "went well"],
+  [/\b(?:tapaaminen|ilta) oli (?:todella )?(?:mahtava|ihana|hyva|mukava)\b|\bkeskustelu oli (?:todella )?(?:kiinnostava|hyva|mukava)\b|\btapaamiset olivat mahtavia\b|\bkeskustelut olivat kiinnostavia\b/g, "it was great"],
+  [/\boli (?:todella )?(?:mahtavaa|mahtava|ihanaa)\b|\btodella mukava\b/g, "it was great"],
+  [/\bhan on (?:todella )?(?:mukava|hauska|kiinnostava|sympaattinen|ystavallinen)\b|\bhe ovat (?:todella )?(?:mukavia|hauskoja|kiinnostavia|sympaattisia|ystavallisia)\b/g, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it again.
+  [/\b(?:haluaisin|haluan) tavata (?:uudelleen|taas)(?: hanet| hanta)?\b/g, "want to meet again"],
+  [/\b(?:haluaisin|haluan) (?:tavata|nahda) [a-z][a-z'-]* (?:uudelleen|taas)\b/g, "want to meet again"],
+  [/\btavataan (?:uudelleen|taas)\b/g, "want to meet again"],
+  [/\btoivon,? etta tapaamme (?:uudelleen|taas)\b|\btapaamme (?:uudelleen|taas)\b/g, "want to meet again"],
+  [/\b(?:haluaisin|haluan) nahda (?:hanet|hanta) (?:uudelleen|taas)\b|\bnakisin hanet mielellani (?:uudelleen|taas)\b/g, "want to meet again"],
+];
+function finnishNameVariants(name: string): string[] {
+  const variants = new Set([name]);
+  // Partitive: Mariaa -> Maria, Juhania -> Juhani, Pekkaa -> Pekka,
+  // Päiviä -> Päivi (folded paivia -> paivi), Renée folded reneeta
+  // -> renee. Genitive before "kanssa": Marian -> Maria. Every
+  // candidate is spelled out; only the one matching the counterpart
+  // on file can fire.
+  variants.add(name.replace(/ta$/, ""));
+  variants.add(name.replace(/a$/, ""));
+  variants.add(name.replace(/n$/, ""));
+  return [...variants];
+}
+function finnishFeedbackText(t: string, keepNamedDecline = false): string {
+  const folded = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (!FI_FEEDBACK_MARKER.test(folded)) return t;
+  let out = folded.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      finnishNameVariants(name).map(v => `don't want to meet ${v} again`).join(" ");
+    out = out.replace(FI_NAMED_DECLINE_WITH, keep);
+    out = out.replace(FI_NAMED_DECLINE_MEET, keep);
+    out = out.replace(FI_NAMED_DECLINE_SEE, keep);
+  }
+  for (const [rx, repl] of FI_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1681,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = finnishFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,16 +1734,23 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = finnishFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
-    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    t = t
-      .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
-      .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    // The Finnish table keeps a named decline in the shape the
+    // readers below read, so a name is matched folded too:
+    // "en halua tavata Renéeä uudelleen" still declines the
+    // counterpart on file under that name.
+    const folded = key.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    for (const variant of new Set([key, folded])) {
+      const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      t = t
+        .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
+        .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    }
   }
   return againDecline(t);
 }
