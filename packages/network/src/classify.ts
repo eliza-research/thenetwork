@@ -1536,6 +1536,126 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Hungarian counterpart feedback, read from one table: every cue is
+// rewritten to the canonical English shape the readers below already
+// read, so "nagyon tetszett", "megvolt a kémia", "nem volt kémia",
+// "kínos volt", "szeretnék újra találkozni" and "nem szeretnék újra
+// találkozni" land in the same positive / negative / again / decline
+// states as their English forms. Accents are folded by decomposition,
+// so text written without them reads the same and a named decline
+// still matches the name on file. Guards run first: gratitude
+// ("köszönöm újra" is thanks, not a repeat), a hedge ("nem vagyok
+// biztos benne, hogy szeretnék újra találkozni") and a negated
+// negative ("nem volt unalmas", "ő nem volt udvariatlan") stay unread,
+// matching the English readers; a negated meet-again ("nem szeretnék
+// újra találkozni") is a decline, never an again. Praise and dislike
+// stay anchored to the meeting or the person, so food, weather and
+// film remarks ("az étel nagyszerű volt", "a film unalmas volt",
+// "szeretném újra látni a filmet") never read as counterpart
+// sentiment. A body with no Hungarian marker is left untouched. A
+// named decline keeps its name when the caller asks about one
+// counterpart, so declining Mária never declines Péter; the name
+// carries the instrumental or accusative ending ("Máriával",
+// "Péterrel", "Máriát"), so the nominative form it can stand for is
+// spelled out and only the one matching the counterpart on file can
+// fire.
+const HU_FEEDBACK_MARKER = /(?:talalkoz|ujra|megint|koszonom|kemia|passzol|kozos|unalmas|kinos|kellemetlen|udvariatlan|nagyszeru|tetszett|nevettunk|beszelget|tipusom|nekem valo|furcsa|borzalmas|szorakoz|orulok|orultem|megismertem|hullamhossz|kijovunk|kedves|vicces|szimpatikus|erdekes|etel|film|pincer|vacsora|szek|faradt|kavet|holnap|biztos|tudom|hideg|semmilyen|kulonos|rosszul|egyszer eleg|ertelmet|latni|latnam|remelem|szivesen|jol|jo volt|jovunk)/;
+const HU_NAME = String.raw`(?<name>(?!(?:ot|vele|ujra|megint|a|az|ezt|azt)(?![a-z]))[a-z][a-z'-]*[a-z])`;
+const HU_NAMED_DECLINE_WITH = new RegExp(String.raw`\bnem (?:szeretnek|akarok) (?:ujra|megint) talalkozni ${HU_NAME}\b`, "g");
+const HU_NAMED_DECLINE_SEE = new RegExp(String.raw`\bnem szeretnem (?:ujra|megint) latni ${HU_NAME}\b`, "g");
+const HU_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "köszönöm újra" reads as "thanks
+  // again", which the again reader already strips before a yes.
+  [/\b(?:koszonom ujra|ujra koszonom)\b/g, "thanks again"],
+  [/\bkoszonom(?: szepen)?\b/g, "thanks"],
+  // A hedge about repeating is not a yes, and consumes its repeat cue.
+  [/\b(?:nem vagyok biztos(?: benne)?(?:,? hogy)?|nem tudom(?:,? hogy)?|bizonytalan vagyok)[^.!?]*?(?:ujra|megint) (?:talalkozni|talalkozzunk|latni)\b/g, "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film or a venue
+  // with a feedback adjective is not counterpart sentiment.
+  [/\b(?:az etel|a film|az ido|a vacsora|a szek|az etterem) (?:nagyon )?(?:nagyszeru|unalmas|erdekes|jo|kellemetlen|borzalmas) volt\b/g, "it was noted"],
+  [/\b(?:a pincer|a pincerno|a tanar|a sofor) (?:nagyon )?(?:udvariatlan|kedves) volt\b/g, "it was noted"],
+  [/\b(?:nem )?tetszett (?:az etel|a film|a vacsora)\b/g, "it was noted"],
+  [/\bszeretnem (?:ujra|megint) latni a filmet\b/g, "it was noted"],
+  // Negated negatives stay negated in the shape the negation reader reads.
+  [/\bnem volt unalmas\b|\ba beszelgetes nem volt unalmas\b/g, "it was not boring"],
+  [/\bnem volt kinos\b|\bnem ereztem magam kinosan\b/g, "it was not awkward"],
+  [/\bo nem volt (?:nagyon )?udvariatlan\b/g, "they were not rude"],
+  [/\bnem volt kellemetlen\b|\bnem ereztem magam kellemetlenul\b/g, "not uncomfortable"],
+  [/\bnem volt furcsa\b/g, "it was not weird"],
+  // Declining to meet again, named or not, before any repeat cue is
+  // read: a negated meet-again reads again=false, never again=true.
+  [HU_NAMED_DECLINE_WITH, "don't want to meet them again"],
+  [HU_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [/\bnem (?:szeretnek|akarok) (?:ujra|megint) talalkozni(?: vele)?\b/g, "don't want to meet them again"],
+  [/\bnem szeretnem (?:ujra|megint) latni(?: ot)?\b/g, "don't want to meet them again"],
+  [/\bnem latom ertelmet(?:,? hogy)? (?:ujra|megint) talalkozzunk\b/g, "don't want to meet them again"],
+  [/\begyszer eleg(?: volt)?\b/g, "don't want to meet them again"],
+  // Negative: no chemistry, no click, nothing in common, not my type.
+  [/\b(?:nem volt kemia|semmi kemia|nem volt meg a kemia)(?: kozottunk)?\b/g, "no chemistry"],
+  [/\bnem passzolunk ossze\b|\bnem jovunk ki egymassal\b/g, "didn't click"],
+  [/\bsemmi kozos nincs bennunk\b|\bnincs semmi kozosunk\b|\bnem volt semmi kozosunk\b/g, "nothing in common"],
+  [/\bkeves kozos van bennunk\b|\bnincs sok kozosunk\b/g, "not much in common"],
+  [/\bnem az en tipusom\b/g, "not my type"],
+  [/\bnem nekem valo\b/g, "not for me"],
+  [/\bnem tetszett(?: a talalkozas)?\b|\bnem volt szorakoztato\b/g, "didn't enjoy"],
+  [/\bminden rosszul ment\b|\bnem volt (?:kulonosebben )?(?:jo|nagyszeru)\b/g, "was not great"],
+  // Negative: awkward, uncomfortable, rude, boring, weird, meh. Bare
+  // adjectives stay anchored to the meeting or the person, so a self
+  // state ("fáradt vagyok") or a chair never reads.
+  [/\bkinos volt\b|\bkinosan ereztem magam\b/g, "it was awkward"],
+  [/\bkellemetlenul ereztem magam\b|\bkellemetlen volt\b/g, "uncomfortable"],
+  [/\bo (?:nagyon )?udvariatlan volt\b|\budvariatlanul viselkedett\b|\bo nagyon hideg volt\b/g, "rude"],
+  [/\ba talalkozas borzalmas volt\b|\bborzalmas volt\b/g, "it was terrible"],
+  [/\bunalmas volt\b|\ba (?:beszelgetes|talalkozas) unalmas volt\b|\bo (?:nagyon )?unalmas\b/g, "it was boring"],
+  [/\bo (?:nagyon )?furcsa\b/g, "creepy"],
+  [/\bfurcsa volt a hangulat\b|\bfurcsa hangulat volt\b/g, "weird vibes"],
+  [/\bolyan semmilyen volt\b|\bsemmi kulonos\b/g, "was mid"],
+  [/\bkellemetlen elmeny volt\b/g, "was not great"],
+  // Positive: chemistry, a click, easy talk, fun, praise of the person.
+  [/\bmegvolt a kemia(?: kozottunk)?\b|\bvolt kemia kozottunk\b|\bkemia volt kozottunk\b/g, "we clicked"],
+  [/\bosszepasszolunk\b|\bjol kijovunk egymassal\b|\begy hullamhosszon vagyunk\b/g, "we clicked"],
+  [/\bkonnyu (?:vele )?beszelgetni(?: vele)?\b/g, "easy to talk"],
+  [/\bsokat nevettunk\b|\bjol szorakoztunk\b|\bnagyon szorakoztato volt\b/g, "had fun"],
+  [/\bjol ereztuk magunkat\b|\bnagyon jol ereztem magam\b/g, "had a good time"],
+  [/\bsok kozos van bennunk\b|\bsok kozosunk van\b/g, "really enjoyed"],
+  [/\bnagyon tetszett\b|\btetszett a talalkozas\b|\btetszett vele beszelgetni\b/g, "really enjoyed"],
+  [/\borulok,? hogy megismertem\b|\borultem a talalkozasnak\b|\borulok a talalkozasnak\b/g, "really enjoyed"],
+  [/\bminden jol ment\b|\bjol ment minden\b/g, "went well"],
+  [/\ba talalkozas (?:nagyon )?(?:nagyszeru|csodalatos|jo) volt\b|\ba beszelgetes (?:nagyon )?(?:erdekes|jo|nagyszeru) volt\b|\baz este nagyszeru volt\b/g, "it was great"],
+  [/\b(?:nagyszeru|csodalatos|szuper) volt\b|\bnagyon jo volt\b/g, "it was great"],
+  [/\bo (?:nagyon )?(?:kedves|vicces|erdekes|szimpatikus)\b/g, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it again.
+  [/\b(?:szeretnek|akarok) (?:ujra|megint|meg egyszer) talalkozni(?: vele)?\b/g, "want to meet again"],
+  [/\bszivesen talalkoznek (?:ujra|megint)(?: vele)?\b|\bujra talalkoznek vele\b/g, "want to meet again"],
+  [/\btalalkozzunk (?:ujra|megint)\b/g, "want to meet again"],
+  [/\bremelem,? (?:hogy )?(?:ujra|megint) talalkozunk\b|\bujra talalkozunk\b/g, "want to meet again"],
+  [/\bszeretnem (?:ujra|megint) latni(?: ot)?\b|\bujra latnam\b/g, "want to meet again"],
+];
+function hungarianNameVariants(name: string): string[] {
+  const variants = new Set([name]);
+  // Instrumental: Máriával -> Mária, Renée-vel -> Renée, and the
+  // assimilated Péterrel -> Péter / Gáborral -> Gábor. Accusative:
+  // Máriát -> Mária, Pétert -> Péter. Every candidate is spelled
+  // out; only the one matching the counterpart on file can fire.
+  variants.add(name.replace(/-?(?:val|vel)$/, ""));
+  variants.add(name.replace(/(.)\1(?:al|el)$/, "$1"));
+  variants.add(name.replace(/t$/, ""));
+  return [...variants];
+}
+function hungarianFeedbackText(t: string, keepNamedDecline = false): string {
+  const folded = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (!HU_FEEDBACK_MARKER.test(folded)) return t;
+  let out = folded;
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      hungarianNameVariants(name).map(v => `don't want to meet ${v} again`).join(" ");
+    out = out.replace(HU_NAMED_DECLINE_WITH, keep);
+    out = out.replace(HU_NAMED_DECLINE_SEE, keep);
+  }
+  for (const [rx, repl] of HU_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1671,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = hungarianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,16 +1724,23 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = hungarianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
-    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    t = t
-      .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
-      .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    // The Greek table keeps a named decline in the shape the
+    // readers below read, so a name is matched folded too:
+    // "nem szeretnék újra találkozni Renée-vel" still declines the
+    // counterpart on file under that name.
+    const folded = key.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    for (const variant of new Set([key, folded])) {
+      const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      t = t
+        .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
+        .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    }
   }
   return againDecline(t);
 }
