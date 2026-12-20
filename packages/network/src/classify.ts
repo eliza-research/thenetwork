@@ -1564,15 +1564,128 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // ăn, cà phê, âm nhạc, bộ phim) runs before the generic
 // "thích" rewrite in both word orders, so food, coffee, music,
 // weather, staff and film remarks never read as counterpart
-// sentiment. Chemistry praise ("chúng tôi hợp nhau") rewrites
+// sentiment. The candidate is NFC-normalized and whitespace-
+// collapsed before the marker gate, so a decomposed spelling
+// ("Hà" in NFD) and a double-spaced refusal ("một  lần  là
+// đủ") read the same as their canonical forms, while a body
+// with no marker is returned untouched. A captured name may
+// be two tokens ("Ana Maria", "Minh Anh"), and a decline naming a known
+// counterpart is matched against the full name on file
+// first, so declining "Ana Maria" never declines "Ana" or
+// "Maria" alone. Diacritic-less Vietnamese ("khong muon gap
+// lai", "toi rat thich buoi gap") is first restored to its
+// diacritic spelling, gated on a strong Vietnamese phrase
+// so English text is never rewritten, with the name after
+// "gap lai" protected from the syllable mapping. Chemistry praise ("chúng tôi hợp nhau") rewrites
 // to "really enjoyed", never "we clicked", which the again
 // reader reads as a repeat. A body with no Vietnamese marker
 // is left untouched.
-const VI_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:gặp|buổi|hợp nhau|cảm ơn|muốn|thích|chán|khó xử|thô lỗ|điểm chung|gu của|một lần là đủ|có lẽ|không chắc|chưa chắc|món ăn|cà phê|bộ phim|nhân viên|thời tiết|thoải mái|tốt bụng|thân thiện|hài hước|dễ thương|cuộc trò chuyện|diễn ra|lần nữa|làm lại việc|hy vọng|chúng tôi|anh ấy|cô ấy|kỳ lạ|đặc biệt|dễ nói chuyện|khoảng thời gian|vui)(?![\p{L}\p{M}])/u;
-const VI_NAME = String.raw`(?<name>(?!(?:anh|chị|cô|ông|bà|họ|em|bạn|trai|gái|phim|nữa|lại|lần|mai|nhưng|thêm|việc|điều|ấy|không|chắc|muốn|vui|nhé)(?![\p{L}\p{M}]))[\p{L}][\p{L}\p{M}'-]*)`;
+const VI_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:gặp|buổi|hợp nhau|cảm ơn|muốn|thích|chán|khó xử|thô lỗ|điểm chung|gu của|một lần là đủ|có lẽ|không chắc|chưa chắc|không rõ|món ăn|cà phê|bộ phim|nhân viên|thời tiết|thoải mái|tốt bụng|thân thiện|hài hước|dễ thương|cuộc trò chuyện|diễn ra|lần nữa|làm lại việc|lặp lại|điều này|ý định|chẳng|nhà hàng|âm nhạc|ghế|xem lại|cảm thấy|tuyệt|thú vị|hy vọng|chúng tôi|anh ấy|cô ấy|kỳ lạ|đặc biệt|dễ nói chuyện|khoảng thời gian|vui)(?![\p{L}\p{M}])/u;
+// Vietnamese function words that can follow a name but are
+// never the second token of one ("gặp lại Ana nhưng…",
+// "gặp lại Ana hôm nay", "gặp Ana lần nữa").
+const VI_NOT_NAME = String.raw`chị|cô|ông|bà|họ|em|bạn|trai|gái|phim|nữa|lại|lần|mai|nhưng|thêm|việc|điều|ấy|không|chắc|muốn|vui|nhé|nha|lắm|rồi|đâu|vậy|thế|sao|thì|là|có|đã|sẽ|đang|cũng|chỉ|hơi|khá|thật|luôn|ngay|hôm|ngày|tuần|tháng|năm|tối|sáng|chiều|đêm|buổi|cuộc|chuyện|và|với|ở|tại|trong|ngoài|trên|dưới|trước|sau|khi|nếu|vì|nên|còn|hay|hoặc|để|cho|của|này|đó|kia|gì|nào|ai|quá|rất|được|bị|phải|cần|thích|ghét|yêu|nhớ|biết|nghĩ|thấy|nghe|đến|đi|về|nói|cười|gặp|hẹn|ạ|ơi|à|ừ|vẫn|chưa|tốt|đẹp|ngon|tệ|chán|tuyệt|thú|vị|khó|dễ|thân|thiện|hài|hước|thương|bụng|thô|lỗ|kỳ|lạ|đặc|biệt|thoải|mái|xử|hợp|nhau|chung|điểm|gu|ý|định|hy|vọng|cảm|ơn|thấy|giác`;
+const VI_NAME_TOKEN = String.raw`[\p{L}][\p{L}\p{M}'-]*`;
+// One or two name tokens: "Ana", "Ana Maria", "Minh Anh".
+// The second token is refused when it is a function word,
+// so "gặp lại Ana nữa" still names only Ana.
+const VI_NAME_CORE = String.raw`(?!(?:anh|${VI_NOT_NAME})(?![\p{L}\p{M}]))${VI_NAME_TOKEN}(?: (?!(?:${VI_NOT_NAME})(?![\p{L}\p{M}]))${VI_NAME_TOKEN})?`;
+const VI_NAME = String.raw`(?<name>${VI_NAME_CORE})`;
 const VI_NAMED_DECLINE_AGAIN = new RegExp(String.raw`(?<![\p{L}\p{M}])(?:không|chẳng) muốn gặp lại ${VI_NAME}(?![\p{L}\p{M}])`, "gu");
 const VI_NAMED_DECLINE_ONCE_MORE = new RegExp(String.raw`(?<![\p{L}\p{M}])(?:không|chẳng) muốn gặp ${VI_NAME} (?:lần nữa|nữa)(?![\p{L}\p{M}])`, "gu");
 const VI_NAMED_DECLINE_NO_INTENTION = new RegExp(String.raw`(?<![\p{L}\p{M}])(?:tôi )?không có ý định gặp lại ${VI_NAME}(?![\p{L}\p{M}])`, "gu");
+// Diacritic-less Vietnamese, gated on a phrase that cannot
+// be English, is restored syllable by syllable to the
+// spelling the table reads. Ambiguous syllables resolve as
+// phrases first ("co ay" is "cô ấy", "co le" is "có lẽ",
+// "buoi toi" is "buổi tối", "ky la" is "kỳ lạ").
+const VI_ASCII_MARKER = /(?<![\p{L}\p{M}])(?:khong muon|muon gap|gap lai|buoi (?:gap|hen|toi)|diem chung|rat thich|khong thich|cam on|chua chac|khong chac|mot lan la du|chung toi|hop nhau|anh ay|co ay|co le|kho xu|tho lo|than thien|tot bung|de noi chuyen|cuoc tro chuyen|lam lai viec|lap lai dieu|y dinh gap|rat tuyet|rat vui|rat chan|khong vui|ky la|dac biet|thoai mai|hai huoc|de thuong|gu cua toi|cuoi rat nhieu|khoang thoi gian|dien ra|vui duoc gap|noi chuyen|cam thay|khong hop)(?![\p{L}\p{M}])/u;
+const VI_ASCII_PHRASES: [RegExp, string][] = [
+  [/(?<![\p{L}\p{M}])co ay(?![\p{L}\p{M}])/gu, "cô ấy"],
+  [/(?<![\p{L}\p{M}])co le(?![\p{L}\p{M}])/gu, "có lẽ"],
+  [/(?<![\p{L}\p{M}])buoi toi(?![\p{L}\p{M}])/gu, "buổi tối"],
+  [/(?<![\p{L}\p{M}])tuyet voi(?![\p{L}\p{M}])/gu, "tuyệt vời"],
+  [/(?<![\p{L}\p{M}])ky la(?![\p{L}\p{M}])/gu, "kỳ lạ"],
+  [/(?<![\p{L}\p{M}])thoai mai(?![\p{L}\p{M}])/gu, "thoải mái"],
+  [/(?<![\p{L}\p{M}])tho lo(?![\p{L}\p{M}])/gu, "thô lỗ"],
+  [/(?<![\p{L}\p{M}])chac lam(?![\p{L}\p{M}])/gu, "chắc lắm"],
+  [/(?<![\p{L}\p{M}])diem chung(?![\p{L}\p{M}])/gu, "điểm chung"],
+  [/(?<![\p{L}\p{M}])chung toi(?![\p{L}\p{M}])/gu, "chúng tôi"],
+  [/(?<![\p{L}\p{M}])khoang thoi gian(?![\p{L}\p{M}])/gu, "khoảng thời gian"],
+  [/(?<![\p{L}\p{M}])cuoc tro chuyen(?![\p{L}\p{M}])/gu, "cuộc trò chuyện"],
+  [/(?<![\p{L}\p{M}])noi chuyen(?![\p{L}\p{M}])/gu, "nói chuyện"],
+  [/(?<![\p{L}\p{M}])cam thay(?![\p{L}\p{M}])/gu, "cảm thấy"],
+  [/(?<![\p{L}\p{M}])cam giac(?![\p{L}\p{M}])/gu, "cảm giác"],
+  [/(?<![\p{L}\p{M}])cam on(?![\p{L}\p{M}])/gu, "cảm ơn"],
+  [/(?<![\p{L}\p{M}])tot dep(?![\p{L}\p{M}])/gu, "tốt đẹp"],
+  [/(?<![\p{L}\p{M}])de thuong(?![\p{L}\p{M}])/gu, "dễ thương"],
+  [/(?<![\p{L}\p{M}])hai huoc(?![\p{L}\p{M}])/gu, "hài hước"],
+  [/(?<![\p{L}\p{M}])than thien(?![\p{L}\p{M}])/gu, "thân thiện"],
+  [/(?<![\p{L}\p{M}])tot bung(?![\p{L}\p{M}])/gu, "tốt bụng"],
+  [/(?<![\p{L}\p{M}])mon an(?![\p{L}\p{M}])/gu, "món ăn"],
+  [/(?<![\p{L}\p{M}])ca phe(?![\p{L}\p{M}])/gu, "cà phê"],
+  [/(?<![\p{L}\p{M}])am nhac(?![\p{L}\p{M}])/gu, "âm nhạc"],
+  [/(?<![\p{L}\p{M}])bo phim(?![\p{L}\p{M}])/gu, "bộ phim"],
+  [/(?<![\p{L}\p{M}])thoi tiet(?![\p{L}\p{M}])/gu, "thời tiết"],
+  [/(?<![\p{L}\p{M}])nhan vien(?![\p{L}\p{M}])/gu, "nhân viên"],
+  [/(?<![\p{L}\p{M}])nha hang(?![\p{L}\p{M}])/gu, "nhà hàng"],
+  [/(?<![\p{L}\p{M}])dac biet(?![\p{L}\p{M}])/gu, "đặc biệt"],
+  [/(?<![\p{L}\p{M}])y dinh(?![\p{L}\p{M}])/gu, "ý định"],
+  [/(?<![\p{L}\p{M}])hy vong(?![\p{L}\p{M}])/gu, "hy vọng"],
+  [/(?<![\p{L}\p{M}])chut nao(?![\p{L}\p{M}])/gu, "chút nào"],
+  [/(?<![\p{L}\p{M}])viec nay(?![\p{L}\p{M}])/gu, "việc này"],
+  [/(?<![\p{L}\p{M}])dieu nay(?![\p{L}\p{M}])/gu, "điều này"],
+  [/(?<![\p{L}\p{M}])lan nua(?![\p{L}\p{M}])/gu, "lần nữa"],
+  [/(?<![\p{L}\p{M}])mot lan(?![\p{L}\p{M}])/gu, "một lần"],
+  [/(?<![\p{L}\p{M}])la du(?![\p{L}\p{M}])/gu, "là đủ"],
+  [/(?<![\p{L}\p{M}])gu cua(?![\p{L}\p{M}])/gu, "gu của"],
+  [/(?<![\p{L}\p{M}])vui ve(?![\p{L}\p{M}])/gu, "vui vẻ"],
+  [/(?<![\p{L}\p{M}])duoc gap(?![\p{L}\p{M}])/gu, "được gặp"],
+  [/(?<![\p{L}\p{M}])thu vi(?![\p{L}\p{M}])/gu, "thú vị"],
+  [/(?<![\p{L}\p{M}])chi gai(?![\p{L}\p{M}])/gu, "chị gái"],
+  [/(?<![\p{L}\p{M}])em gai(?![\p{L}\p{M}])/gu, "em gái"],
+  [/(?<![\p{L}\p{M}])ban toi(?![\p{L}\p{M}])/gu, "bạn tôi"],
+  [/(?<![\p{L}\p{M}])ghe( rat)? cung(?![\p{L}\p{M}])/gu, "ghế$1 cứng"],
+];
+const VI_ASCII_WORDS: Record<string, string> = {
+  toi: "tôi", rat: "rất", thich: "thích", buoi: "buổi", gap: "gặp",
+  hen: "hẹn", hop: "hợp", noi: "nói", chuyen: "chuyện",
+  voi: "với", ay: "ấy", de: "dễ", cuoi: "cười", nhieu: "nhiều",
+  da: "đã", co: "có", muon: "muốn", khong: "không", chang: "chẳng",
+  lai: "lại", nua: "nữa", lan: "lần", mot: "một", la: "là", du: "đủ",
+  lam: "làm", lap: "lặp", viec: "việc", nay: "này", dieu: "điều",
+  cam: "cảm", chac: "chắc", chua: "chưa", ro: "rõ", nhung: "nhưng",
+  qua: "quá", chan: "chán", te: "tệ", ky: "kỳ", dac: "đặc",
+  biet: "biệt", gi: "gì", tho: "thô", lo: "lỗ", kho: "khó", xu: "xử",
+  thay: "thấy", tot: "tốt", bung: "bụng", thien: "thiện", huoc: "hước",
+  thuong: "thương", moi: "mọi", thu: "thứ", dien: "diễn", dep: "đẹp",
+  duoc: "được", cuoc: "cuộc", tuyet: "tuyệt", mon: "món", phe: "phê",
+  nhac: "nhạc", thoi: "thời", tiet: "tiết", nhan: "nhân", vien: "viên",
+  ghe: "ghế", nha: "nhà", hang: "hàng", quan: "quán", gai: "gái",
+  chi: "chị", ban: "bạn", cua: "của", diem: "điểm", phai: "phải",
+  nhe: "nhé", chut: "chút", nao: "nào", thoai: "thoải", giac: "giác",
+  dinh: "định", vong: "vọng",
+};
+function vietnameseAsciiText(t: string): string {
+  if (!VI_ASCII_MARKER.test(t)) return t;
+  // Protect the name after "gap lai" / before "lan nua" from
+  // the syllable mapping: a counterpart called Lan, Thu or
+  // Mai keeps their name ("khong muon gap lai Lan").
+  const held: string[] = [];
+  const hold = (name: string) => `\uE000${held.push(name) - 1}\uE001`;
+  let out = t.replace(
+    /(?<![\p{L}\p{M}])gap lai (?!anh ay(?![\p{L}\p{M}])|co ay(?![\p{L}\p{M}])|ban ay(?![\p{L}\p{M}])|anh trai(?![\p{L}\p{M}])|chi gai(?![\p{L}\p{M}])|em trai(?![\p{L}\p{M}])|em gai(?![\p{L}\p{M}])|ban toi(?![\p{L}\p{M}]))([\p{L}][\p{L}\p{M}'-]*)(?: (?!nhung(?![\p{L}\p{M}])|rat(?![\p{L}\p{M}])|qua(?![\p{L}\p{M}])|lam(?![\p{L}\p{M}])|roi(?![\p{L}\p{M}])|nua(?![\p{L}\p{M}])|lan(?![\p{L}\p{M}])|nhe(?![\p{L}\p{M}]))([\p{L}][\p{L}\p{M}'-]*))?/gu,
+    (_m, first: string, second?: string) =>
+      `gap lai ${hold(second ? `${first} ${second}` : first)}`,
+  );
+  out = out.replace(
+    /(?<![\p{L}\p{M}])gap (?!anh ay(?![\p{L}\p{M}])|co ay(?![\p{L}\p{M}])|ban ay(?![\p{L}\p{M}]))([\p{L}][\p{L}\p{M}'-]*)(?= (?:lan nua|nua)(?![\p{L}\p{M}]))/gu,
+    (_m, name: string) => `gap ${hold(name)}`,
+  );
+  for (const [rx, repl] of VI_ASCII_PHRASES) out = out.replace(rx, repl);
+  out = out.replace(/[\p{L}][\p{L}\p{M}'-]*/gu, (word) => VI_ASCII_WORDS[word] ?? word);
+  return out.replace(/\uE000(\d+)\uE001/g, (_m, i: string) => held[Number(i)] ?? "");
+}
 const VI_OBJECT = String.raw`(?:món ăn|cà phê|âm nhạc|bộ phim|phim|thời tiết)`;
 const VI_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "cảm ơn lần nữa" reads as
@@ -1581,8 +1694,16 @@ const VI_FEEDBACK_TABLE: [RegExp, string][] = [
   [/(?<![\p{L}\p{M}])cảm ơn(?: nhiều)?(?![\p{L}\p{M}])/gu, "thanks"],
   // A hedge about repeating is not a yes, named or unnamed,
   // and consumes its repeat cue within its own clause.
-  [/(?<![\p{L}\p{M}])(?:tôi )?(?:không chắc|chưa chắc|không rõ|có lẽ)[^.!?;]*?(?:gặp lại(?: [\p{L}][\p{L}\p{M}'-]*)?|gặp (?:[\p{L}][\p{L}\p{M}'-]* )?lần nữa|làm lại việc này)(?![\p{L}\p{M}])/gu, "not sure about meeting"],
-  [/(?<![\p{L}\p{M}])(?:tôi )?(?:rất )?muốn gặp lại(?: [\p{L}][\p{L}\p{M}'-]*)?[^.!?;]*?nhưng (?:tôi )?(?:không chắc|chưa chắc)(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  // The hedge consumes every repeat shape the again rows
+  // below read — "gặp lại", "gặp <name/pronoun> lần nữa",
+  // "gặp <name> nữa", "làm/lặp lại việc/điều này" — within
+  // its own clause, whether the hedge leads ("chưa chắc tôi
+  // muốn gặp Ana nữa", "có lẽ tôi muốn gặp cô ấy lần nữa")
+  // or trails across a comma ("tôi muốn gặp Ana lần nữa,
+  // nhưng không chắc lắm"). A definite yes in a later
+  // sentence still counts.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:tôi )?(?:không chắc|chưa chắc|không rõ|có lẽ)[^.!?;]*?(?:gặp lại(?: (?:anh ấy|cô ấy|bạn ấy|${VI_NAME_CORE}))?|gặp (?:(?:anh ấy|cô ấy|bạn ấy|${VI_NAME_CORE}) )?(?:lần nữa|nữa)|(?:làm lại|lặp lại) (?:việc này|điều này))(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:tôi )?(?:rất )?muốn (?:gặp lại(?: (?:anh ấy|cô ấy|bạn ấy|${VI_NAME_CORE}))?|gặp (?:anh ấy|cô ấy|bạn ấy|${VI_NAME_CORE}) (?:lần nữa|nữa)|(?:làm lại|lặp lại) (?:việc này|điều này))[^.!?;]*?(?:nhưng )?(?:tôi )?(?:không chắc|chưa chắc)(?: lắm)?(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
   // Unrelated subjects stay unread: food, weather, a film, a
   // venue or its staff with a feedback adjective is not
   // counterpart sentiment.
@@ -1662,10 +1783,32 @@ const VI_FEEDBACK_TABLE: [RegExp, string][] = [
   [/(?<![\p{L}\p{M}])gặp lại nhé(?![\p{L}\p{M}])/gu, "want to meet again"],
   [/(?<![\p{L}\p{M}])(?:tôi )?(?:rất )?muốn (?:làm lại|lặp lại) (?:việc này|điều này)(?![\p{L}\p{M}])/gu, "want to meet again"],
 ];
-function vietnameseFeedbackText(t: string, keepNamedDecline = false): string {
-  if (!VI_FEEDBACK_MARKER.test(t)) return t;
-  let out = t.replace(/\s+/g, " ");
+function vietnameseFeedbackText(t: string, keepNamedDecline = false, knownNames: readonly string[] = []): string {
+  // Normalize before the marker gate: a decomposed (NFD)
+  // spelling and doubled spaces must not slip past it
+  // ("một  lần  là  đủ" declines, NFD "Hà" is "Hà"). A body
+  // with no Vietnamese marker is returned untouched.
+  const candidate = vietnameseAsciiText(t.normalize("NFC").replace(/\s+/g, " "));
+  if (!VI_FEEDBACK_MARKER.test(candidate)) return t;
+  let out = candidate;
   if (keepNamedDecline) {
+    // A decline naming the counterpart on file is matched
+    // against the full stored name first (longest first, NFC
+    // on both sides), and only when no further name token
+    // follows it, so declining "Ana Maria" declines neither
+    // "Ana" nor "Maria" alone.
+    const keys = knownNames
+      .map((name) => name.trim().toLowerCase().normalize("NFC").replace(/\s+/g, " "))
+      .filter((key) => key.length >= 2)
+      .sort((a, b) => b.length - a.length);
+    for (const key of keys) {
+      const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const notAnotherName = String.raw`(?![\p{L}\p{M}])(?! (?!(${VI_NOT_NAME})(?![\p{L}\p{M}]))${VI_NAME_TOKEN})`;
+      out = out
+        .replace(new RegExp(String.raw`(?<![\p{L}\p{M}])(?:không|chẳng) muốn gặp lại ${escaped}${notAnotherName}`, "gu"), `don't want to meet ${key} again`)
+        .replace(new RegExp(String.raw`(?<![\p{L}\p{M}])(?:không|chẳng) muốn gặp ${escaped} (?:lần nữa|nữa)(?![\p{L}\p{M}])`, "gu"), `don't want to meet ${key} again`)
+        .replace(new RegExp(String.raw`(?<![\p{L}\p{M}])(?:tôi )?không có ý định gặp lại ${escaped}${notAnotherName}`, "gu"), `don't want to meet ${key} again`);
+    }
     const keep = (_m: string, name: string) =>
       `don't want to meet ${name} again`;
     out = out.replace(VI_NAMED_DECLINE_AGAIN, keep);
@@ -1690,7 +1833,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = vietnameseFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
+  const t = vietnameseFeedbackText(body.toLowerCase().normalize("NFC").replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1743,9 +1886,9 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = vietnameseFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
+  let t = vietnameseFeedbackText(body.toLowerCase().normalize("NFC").replace(/[\u2018\u2019\u02bc]/g, "'"), true, names);
   for (const name of names) {
-    const key = name.trim().toLowerCase();
+    const key = name.trim().toLowerCase().normalize("NFC").replace(/\s+/g, " ");
     if (key.length < 2) continue;
     const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     t = t

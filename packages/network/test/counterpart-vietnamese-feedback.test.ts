@@ -166,4 +166,96 @@ describe("Vietnamese counterpart feedback", () => {
       expect(feedbackOf(sample).again, sample).toBe(again);
     }
   });
+
+  test("a hedge consumes every repeat shape in its clause", () => {
+    const hedged = [
+      "chưa chắc tôi muốn gặp Ana nữa",
+      "có lẽ tôi muốn gặp cô ấy lần nữa",
+      "có lẽ tôi muốn lặp lại điều này",
+      "có lẽ tôi muốn làm lại việc này",
+      "tôi không chắc có muốn gặp Ana nữa không",
+      "có lẽ tôi muốn gặp Ana nữa",
+      "chưa chắc tôi muốn lặp lại điều này",
+      "tôi muốn gặp lại, nhưng không chắc lắm",
+      "tôi muốn gặp lại Ana, nhưng không chắc lắm",
+      "tôi muốn gặp Ana lần nữa, nhưng không chắc",
+      "tôi muốn gặp Ana nữa, nhưng không chắc lắm",
+      "tôi muốn lặp lại điều này, nhưng không chắc",
+      "tôi muốn làm lại việc này, nhưng chưa chắc lắm",
+    ];
+    for (const sample of hedged) {
+      expect(feedbackOf(sample).again, sample).toBe(false);
+    }
+    // Positive controls: the same cues without a hedge, and a
+    // definite yes in a later sentence, still read as again.
+    expect(feedbackOf("tôi muốn gặp Ana nữa").again).toBe(true);
+    expect(feedbackOf("tôi muốn lặp lại điều này").again).toBe(true);
+    expect(feedbackOf("có lẽ tôi muốn gặp lại Ana. Tôi muốn gặp lại Ana.").again).toBe(true);
+    expect(feedbackOf("tôi muốn gặp lại Ana, nhưng không chắc lắm. Tôi muốn gặp lại Ana.").again).toBe(true);
+  });
+
+  test("doubled spaces and decomposed spellings read the same", () => {
+    expect(againDeclineForCounterpart("một  lần  là  đủ", ["Ana"])).toBe(true);
+    expect(feedbackOf("một  lần  là  đủ").again).toBe(false);
+    expect(feedbackOf("không  có  điểm  chung").sentiment).toBe("negative");
+    expect(feedbackOf("tôi  rất  thích  buổi  gặp").sentiment).toBe("positive");
+    const msg = "tôi không muốn gặp lại Hà";
+    expect(againDeclineForCounterpart(msg.normalize("NFD"), ["Hà"])).toBe(true);
+    expect(againDeclineForCounterpart(msg, ["Hà".normalize("NFD")])).toBe(true);
+    expect(againDeclineForCounterpart(msg.normalize("NFD"), ["Marko"])).toBe(false);
+    expect(feedbackOf("tôi rất thích buổi gặp".normalize("NFD")).sentiment).toBe("positive");
+    // Accents still distinguish names after normalization.
+    expect(againDeclineForCounterpart("không muốn gặp lại Hà Anh", ["Hà"])).toBe(false);
+    expect(againDeclineForCounterpart("không muốn gặp lại Hà Anh".normalize("NFD"), ["Hà Anh"])).toBe(true);
+  });
+
+  test("a two-word name declines only that counterpart", () => {
+    expect(againDeclineForCounterpart("không muốn gặp lại Ana Maria", ["Ana Maria"])).toBe(true);
+    expect(againDeclineForCounterpart("không muốn gặp lại Ana Maria", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("không muốn gặp lại Ana Maria", ["Maria"])).toBe(false);
+    expect(againDeclineForCounterpart("không muốn gặp lại Ana Maria", ["Marko"])).toBe(false);
+    expect(againDeclineForCounterpart("không muốn gặp Ana Maria lần nữa", ["Ana Maria"])).toBe(true);
+    expect(againDeclineForCounterpart("không muốn gặp Ana Maria lần nữa", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("không có ý định gặp lại Ana Maria", ["Ana Maria"])).toBe(true);
+    expect(againDeclineForCounterpart("không có ý định gặp lại Ana Maria", ["Maria"])).toBe(false);
+    expect(againDeclineForCounterpart("không muốn gặp lại Minh Anh", ["Minh Anh"])).toBe(true);
+    expect(againDeclineForCounterpart("không muốn gặp lại Minh Anh", ["Minh"])).toBe(false);
+    // Positive controls: a single name, and a name followed
+    // by a function word, still decline that counterpart.
+    expect(againDeclineForCounterpart("không muốn gặp lại Ana", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("không muốn gặp lại Ana", ["Ana Maria"])).toBe(false);
+    expect(againDeclineForCounterpart("không muốn gặp lại Ana hôm nay", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("không muốn gặp lại Ana Maria, nhưng cảm ơn", ["Ana Maria"])).toBe(true);
+    expect(feedbackOf("tôi muốn gặp lại Ana Maria").again).toBe(true);
+    expect(feedbackOf("có lẽ tôi muốn gặp lại Ana Maria").again).toBe(false);
+  });
+
+  test("diacritic-less Vietnamese reads like the diacritic form", () => {
+    expect(feedbackOf("khong muon gap lai").again).toBe(false);
+    expect(againDeclineForCounterpart("khong muon gap lai", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("khong muon gap lai Ana", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("khong muon gap lai Ana", ["Marko"])).toBe(false);
+    expect(againDeclineForCounterpart("khong muon gap lai Ana Maria", ["Ana Maria"])).toBe(true);
+    expect(againDeclineForCounterpart("khong muon gap lai Ana Maria", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("khong muon gap lai Lan", ["Lan"])).toBe(true);
+    expect(againDeclineForCounterpart("khong muon gap lai Lan", ["Marko"])).toBe(false);
+    expect(againDeclineForCounterpart("toi khong co y dinh gap lai Ana", ["Marko"])).toBe(false);
+    expect(againDeclineForCounterpart("toi khong co y dinh gap lai Ana", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("mot lan la du", ["Ana"])).toBe(true);
+    expect(feedbackOf("toi rat thich buoi gap").sentiment).toBe("positive");
+    expect(feedbackOf("toi muon gap lai").again).toBe(true);
+    expect(feedbackOf("toi muon gap Ana nua").again).toBe(true);
+    expect(feedbackOf("khong co diem chung").sentiment).toBe("negative");
+    expect(feedbackOf("chung toi khong hop nhau").sentiment).toBe("negative");
+    expect(feedbackOf("chung toi hop nhau").sentiment).toBe("positive");
+    expect(feedbackOf("toi khong thich anh ay").sentiment).toBe("negative");
+    expect(feedbackOf("buoi gap rat tuyet").sentiment).toBe("positive");
+    expect(feedbackOf("co le toi muon gap lai Ana").again).toBe(false);
+    expect(feedbackOf("toi muon gap lai, nhung khong chac lam").again).toBe(false);
+    // Benign controls stay unread without diacritics too.
+    expect(feedbackOf("toi thich ca phe").sentiment).toBe("neutral");
+    expect(feedbackOf("toi khong thich ca phe").sentiment).toBe("neutral");
+    expect(feedbackOf("bo phim rat chan").sentiment).toBe("neutral");
+    expect(feedbackOf("cam on lan nua").again).toBe(false);
+  });
 });
