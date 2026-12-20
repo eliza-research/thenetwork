@@ -22,3 +22,8 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
   expect(parseGigPosting("post a gig: need an assistant in Brooklyn, $50/hr").category).toBe("writing_ops");
 });
+
+test("seaman/seamen synonym reads as labor_moving", () => {
+  expect(parseGigPosting("post a gig: need a seaman in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need 2 seamen in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+});
