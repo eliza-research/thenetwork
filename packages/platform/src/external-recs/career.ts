@@ -662,7 +662,8 @@ export class PublicAtsJobsProvider implements ExternalRecProvider {
         // the 8,192-character listing text above; parse compensation from
         // the whole description (bounded at 32,768 characters so a
         // pathological posting cannot force unbounded regex work) so a
-        // stated range still reaches priceCents.
+        // stated range still reaches priceCents. Tags, relevance, and the
+        // summary keep using descriptionText unchanged.
         const compensationText = stripInlineContacts(
           cleanExternalSnippet(rawDescription, 32_768),
         );
