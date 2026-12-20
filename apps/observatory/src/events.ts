@@ -175,7 +175,7 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
     case "age_conflict": text = p.attestedAge === undefined ? "Said an age under 13, not as an explicit age: treated as under 18; staff to check" : "Stated age conflicts with the age on record: treated as under 18; staff to check"; severity = "warn"; break;
     case "minor_signal": text = "Signal of under 18: single-player and out of every introduction until staff clear the signal"; severity = "warn"; break;
     case "join_declined": text = "Someone under 13 tried to join: declined, nothing kept"; severity = "warn"; break;
-    case "invite": text = `Invited a friend${p.newMemberId ? ` (${name(p.newMemberId)} joined)` : " (they did not join)"}`; severity = "good"; break;
+    case "invite": text = `Invited a friend${typeof p.newMemberId === "string" && p.newMemberId.trim() ? ` (${name(p.newMemberId)} joined)` : " (they did not join)"}`; severity = "good"; break;
     case "growth_ask": text = `Growth ask (${human(p.kind)})`; keep("kind"); break;
     case "reengagement": text = "Re-engagement message (the one allowed after silence)"; break;
     case "only_when_asked": text = `Moved to "only when I ask" after ${p.unanswered} unanswered`; severity = "warn"; keep("unanswered"); break;
