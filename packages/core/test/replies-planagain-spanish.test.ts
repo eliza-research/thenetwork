@@ -3,7 +3,7 @@ import { explicitRepeatRequest, planAgainOf } from "../src/replies.ts";
 
 describe("planAgainOf Spanish answers", () => {
   test("Spanish refusals read as no, like their English twins", () => {
-    for (const reply of ["nunca mas", "nunca más", "para nada", "de ninguna manera", "de ninguna forma", "ni loco", "ni hablar", "ni de broma", "jamás", "nunca", "en absoluto", "qué va", "imposible", "paso", "gracias, nunca mas", "nunca mas, gracias", "si, nunca mas", "nunca mas otra vez"]) {
+    for (const reply of ["nunca mas", "nunca más", "para nada", "de ninguna manera", "de ninguna forma", "ni loco", "ni hablar", "ni de broma", "jamás", "nunca", "en absoluto", "qué va", "imposible", "paso", "gracias, nunca mas", "nunca mas, gracias", "si, nunca mas", "nunca mas otra vez", "jamás otra vez", "nunca otra vez", "jamás de nuevo", "nunca de nuevo", "no, jamás", "jamás en la vida", "nunca jamás"]) {
       expect(planAgainOf(reply), reply).toBe("no");
     }
   });
@@ -15,7 +15,7 @@ describe("planAgainOf Spanish answers", () => {
   });
 
   test("Spanish hedges, attendance facts and roster changes stay unclear", () => {
-    for (const reply of ["tal vez", "quizas", "no se", "no sé", "no estoy seguro", "no sé si puedo", "si puedo", "nunca he ido", "el nunca va", "nunca mas mensajes", "nunca mas he ido", "no pude ir", "no fui", "nadie mas vino", "si, pero con otro grupo", "con otro grupo", "otra gente", "sin ellos", "gracias otra vez", "sin problema, fue divertido", "vamos a ver"]) {
+    for (const reply of ["tal vez", "quizas", "no se", "no sé", "no estoy seguro", "no sé si puedo", "si puedo", "nunca he ido", "el nunca va", "nunca mas mensajes", "nunca mas he ido", "no pude ir", "no fui", "nadie mas vino", "si, pero con otro grupo", "con otro grupo", "otra gente", "sin ellos", "gracias otra vez", "sin problema, fue divertido", "vamos a ver", "jamás he ido", "jamas he ido", "él jamás va", "el jamas va", "jamás ha ido", "ella jamás viene", "yo jamás he ido", "jamás fui", "nunca he ido otra vez", "jamás he ido otra vez"]) {
       expect(planAgainOf(reply), reply).toBe("unclear");
     }
     expect(planAgainOf("quizas otra vez")).toBe("yes");
