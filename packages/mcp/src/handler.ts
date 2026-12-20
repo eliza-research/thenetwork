@@ -434,9 +434,6 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
   async function getClient(id: string, c: Ctx): Promise<OAuthClient | undefined> {
     if (id.length > 512) return undefined;
     const known = await store.getClient(id);
-    // A client first seen on another site keeps that home: refreshing its stale
-    // metadata here would re-home the stored row to this site, so answer with the
-    // stored row (callers refuse a client of another app) without fetching.
     if (known && known.app !== c.host.id) return known;
     if (known && (known.kind === "dcr" || now() - known.createdAt < 24 * 3_600_000)) return known;
     const allowLoopbackCimd = dev && env.PLATFORM_ENV === "dev" && isDevLoopbackUrl(id, env);
@@ -467,7 +464,7 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
     if (surface === "openai" && !openAiOn(c)) return undefined;
     const client: OAuthClient = {
       id, secretHash: null, name: typeof doc.client_name === "string" ? doc.client_name.replace(/[\u0000-\u001f]/g, "").slice(0, 100) || u.hostname : u.hostname,
-      redirectUris: uris, authMethod: "none", app: (await store.getClient(id))?.app ?? c.host.id, surface, kind: "cimd", createdAt: now(),
+      redirectUris: uris, authMethod: "none", app: c.host.id, surface, kind: "cimd", createdAt: now(),
     };
     await store.putClient(client);
     return client;
