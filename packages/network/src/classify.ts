@@ -1563,11 +1563,11 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // "Pekkaa", "Päiviä", "Marian kanssa"), so the nominative form it
 // can stand for is spelled out and only the one matching the
 // counterpart on file can fire.
-const FI_FEEDBACK_MARKER = /(?:tapaam|tavata|tavataan|tapaamme|uudelleen|taas|enaa|kiitos|kemia|yhteista|tylsa|kiusall|epamukav|epakohtelias|epamiellyttava|mahtava|mukav|hauska|kiinnostava|sympaattinen|ystavallinen|nauro|viihdy|viihtynyt|pidin|pitanyt|toimeen|helppo puhua|ilo tutustua|meni|ilta|keskustelu|tyyppini|riitti|jarkea|varma|tieda|ruoka|elokuva|tarjoilija|illallinen|tuoli|vasynyt|kahvi|huomenna|kylma|outo|kamala|erityista|pieleen|huonosti|tunnelma|nahda|halua|haluaisi|toivon|mielellani|kanssaan|tuntui|kayttaytyi|sopineet|sopi|han on|he ovat|saapuu|vielä yksi|viela yksi|ihan ok|tanaan|seitsemat|ihanasta|ihanasti|todella)/;
-const FI_NAME = String.raw`(?<name>(?!(?:hanta|hanet|heita|uudelleen|taas|elokuvaa|elokuvan|ketan|ketaan)(?![a-z]))[a-z][a-z'-]*[a-z])`;
-const FI_NAMED_DECLINE_MEET = new RegExp(String.raw`\ben(?:pa)? (?:halua|haluaisi) (?:enaa )?tavata ${FI_NAME}(?: uudelleen| taas)?\b`, "g");
-const FI_NAMED_DECLINE_SEE = new RegExp(String.raw`\ben(?:pa)? (?:halua|haluaisi) (?:enaa )?nahda ${FI_NAME}(?: uudelleen| taas)?\b`, "g");
-const FI_NAMED_DECLINE_WITH = new RegExp(String.raw`\ben(?:pa)? (?:halua|haluaisi) tavata (?:uudelleen|taas) ${FI_NAME} kanssa\b`, "g");
+const FI_FEEDBACK_MARKER = /(?:tapaam|tavata|tavataan|tapaamme|uudelleen|taas|enaa|kiitos|kemia|yhteista|tylsa|kiusall|epamukav|epakohtelias|epamiellyttava|mahtava|mukav|hauska|kiinnostava|sympaattinen|ystavallinen|nauro|viihdy|viihtynyt|pidin|pitanyt|toimeen|helppo puhua|ilo tutustua|meni|ilta|keskustelu|tyyppini|riitti|jarkea|varma|tieda|ruoka|elokuva|tarjoilija|illallinen|tuoli|vasynyt|kahvi|huomenna|kylma|outo|kamala|erityista|pieleen|huonosti|tunnelma|nahda|halua|haluaisi|toivon|mielellani|kanssaan|tuntui|kayttaytyi|sopineet|sovimme|sopi|han on|he ovat|saapuu|vielä yksi|viela yksi|ihan ok|tanaan|seitsemat|ihanasta|ihanasti|todella)/;
+const FI_NAME = String.raw`(?<name>(?!(?:hanta|hanet|heita|hanen|heidan|uudelleen|taas|enaa|elokuvaa|elokuvan|ketan|ketaan)(?![a-z]))[a-z][a-z'-]*[a-z])`;
+const FI_NAMED_DECLINE_MEET = new RegExp(String.raw`\ben(?:pa)? (?:halua|haluaisi) (?:enaa )?tavata (?:enaa )?${FI_NAME}(?: uudelleen| taas| enaa)?\b`, "g");
+const FI_NAMED_DECLINE_SEE = new RegExp(String.raw`\ben(?:pa)? (?:halua|haluaisi) (?:enaa )?nahda (?:enaa )?${FI_NAME}(?: uudelleen| taas| enaa)?\b`, "g");
+const FI_NAMED_DECLINE_WITH = new RegExp(String.raw`\ben(?:pa)? (?:halua|haluaisi) (?:enaa )?tavata (?:(?:uudelleen|taas|enaa) )?${FI_NAME} kanssa(?: enaa)?\b`, "g");
 const FI_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "kiitos taas" reads as "thanks
   // again", which the again reader already strips before a yes.
@@ -1580,7 +1580,7 @@ const FI_FEEDBACK_TABLE: [RegExp, string][] = [
   // with a feedback adjective is not counterpart sentiment.
   [/\b(?:ruoka|elokuva|saa|illallinen|tuoli) oli (?:todella )?(?:mahtavaa|mahtava|tylsa|kiinnostava|hyva|epamukava|kamala)\b/g, "it was noted"],
   [/\b(?:tarjoilija|opettaja|kuljettaja) oli (?:todella )?(?:epakohtelias|mukava)\b/g, "it was noted"],
-  [/\bhaluaisin nahda elokuvan (?:uudelleen|taas)\b/g, "it was noted"],
+  [/\b(?:haluan|haluaisin) nahda (?:elokuvan|elokuvaa) (?:uudelleen|taas)\b/g, "it was noted"],
   [/\ben pitanyt (?:ruoasta|elokuvasta|illallisesta)\b/g, "it was noted"],
   // Negated negatives stay negated in the shape the negation reader reads.
   [/\bei ollut tylsaa\b|\bkeskustelu ei ollut tylsaa\b|\btapaaminen ei ollut tylsa\b/g, "it was not boring"],
@@ -1593,9 +1593,14 @@ const FI_FEEDBACK_TABLE: [RegExp, string][] = [
   [FI_NAMED_DECLINE_MEET, "don't want to meet them again"],
   [FI_NAMED_DECLINE_SEE, "don't want to meet them again"],
   [FI_NAMED_DECLINE_WITH, "don't want to meet them again"],
-  [/\b(?:en|emme)(?:pa)? (?:halua|haluaisi) (?:enaa )?tavata (?:(?:uudelleen|taas)(?: hanta| hanet)?|(?:hanta|hanet) (?:uudelleen|taas))\b/g, "don't want to meet them again"],
-  [/\ben(?:pa)? (?:halua|haluaisi) (?:enaa )?nahda (?:hanta|hanet) (?:uudelleen|taas)\b/g, "don't want to meet them again"],
-  [/\ben(?:pa)? halua enaa tavata\b/g, "don't want to meet them again"],
+  [/\b(?:en|emme)(?:pa)? (?:halua|haluaisi) (?:enaa )?tavata (?:(?:uudelleen|taas|enaa) )?(?:hanen|heidan) kanssa(?: enaa)?\b/g, "don't want to meet them again"],
+  // "enää" (anymore) declines in every position it can sit in:
+  // "en halua enää nähdä häntä", "en halua nähdä häntä enää",
+  // "en halua nähdä enää häntä" and the "tavata" forms alike.
+  [/\b(?:en|emme)(?:pa)? (?:halua|haluaisi) (?:enaa )?(?:tavata|nahda) (?:enaa )?(?:hanta|hanet|heita) (?:uudelleen|taas|enaa)\b/g, "don't want to meet them again"],
+  [/\b(?:en|emme)(?:pa)? (?:halua|haluaisi) enaa (?:tavata|nahda)(?: (?:hanta|hanet|heita))?\b/g, "don't want to meet them again"],
+  [/\b(?:en|emme)(?:pa)? (?:halua|haluaisi) (?:tavata|nahda) enaa(?: (?:hanta|hanet|heita))?\b/g, "don't want to meet them again"],
+  [/\b(?:en|emme)(?:pa)? (?:halua|haluaisi) (?:tavata|nahda) (?:uudelleen|taas)(?: hanta| hanet| heita)?\b/g, "don't want to meet them again"],
   [/\bei ole jarkea tavata (?:uudelleen|taas)\b/g, "don't want to meet them again"],
   [/\b(?:yksi )?kerta riitti\b/g, "don't want to meet them again"],
   // Negative: no chemistry, no click, nothing in common, not my type.
@@ -1620,8 +1625,11 @@ const FI_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\bihan ok\b|\bei mitaan erityista\b/g, "was mid"],
   [/\bepamiellyttava kokemus\b/g, "was not great"],
   // Positive: chemistry, a click, easy talk, fun, praise of the person.
-  [/\bmeilla oli kemiaa\b|\bkemia toimi\b|\boli kemiaa valillamme\b/g, "we clicked"],
-  [/\btulimme hyvin toimeen\b|\bsovimme hyvin yhteen\b/g, "we clicked"],
+  // Praise alone is not a repeat request, so it reads "really
+  // enjoyed", never "we clicked" (the again reader reads a click
+  // as a yes; a repeat needs its own explicit cue below).
+  [/\bmeilla oli kemiaa\b|\bkemia toimi\b|\boli kemiaa valillamme\b/g, "really enjoyed"],
+  [/\btulimme hyvin toimeen\b|\bsovimme hyvin yhteen\b/g, "really enjoyed"],
   [/\bhelppo puhua(?: hanen kanssaan)?\b/g, "easy to talk"],
   [/\bnauroimme paljon\b|\bmeilla oli hauskaa\b|\boli todella hauskaa\b/g, "had fun"],
   [/\bviihdyin hyvin\b|\bminulla oli hyva olla\b/g, "had a good time"],
