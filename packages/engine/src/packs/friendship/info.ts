@@ -33,7 +33,7 @@ export interface FriendshipInfo {
 const FRIEND_GENDER: Readonly<Record<string, StatedGender>> = { woman: "GenderWoman", man: "GenderMan", nonbinary: "GenderNonbinary" };
 const FRIEND_OPENNESS: Readonly<Record<string, FriendOpenness>> = { women: "FriendshipWithWomen", men: "FriendshipWithMen", anyone: "FriendshipWithAnyone" };
 function friendStatementOf(gender: string | undefined, openGender: string | undefined): FriendStatement {
-  return { friendGender: FRIEND_GENDER[gender ?? ""] ?? "GenderUnstated", friendOpenness: FRIEND_OPENNESS[openGender ?? ""] ?? friendOpennessUnanswered };
+  return { friendGender: FRIEND_GENDER[gender?.trim().toLowerCase() ?? ""] ?? "GenderUnstated", friendOpenness: FRIEND_OPENNESS[openGender?.trim().toLowerCase() ?? ""] ?? friendOpennessUnanswered };
 }
 
 export const VERIFY_PASS = "pass";
