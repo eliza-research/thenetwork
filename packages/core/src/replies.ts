@@ -306,7 +306,7 @@ const RULES: Rule[] = [
   // ("lo he hecho", "esta hecho", "bien hecho", "trato de ir", "buen trato" stay unsure).
   r("yes", "(?<=(?:^|[.,!?;:]\\s*)(?:(?:pero|y|muy|ok|okay|si|gracias) ){0,2})va(?= *(?:$|[.,!;]|gracias|porfa|por favor|pues|perfecto|dale))"),
   r("yes", "(?<=^|[\\s,.!])(?<!he )(?<!ha )(?<!esta )(?<!fue )(?<!bien )(?<!mal )(?<!recien )(?:trato )?hecho(?= *(?:$|[.,!;]|gracias|porfa|por favor))"),
-  r("yes", "(?<=^|[\\s,.!])(?<!buen )trato(?= *(?:$|[.,!;]|gracias|porfa|por favor|hecho))"),
+  r("yes", "(?<=(?:^|[.,!?;:]\\s*)(?:(?:pero|y|muy|ok|okay|si|gracias) ){0,2})trato(?= *(?:$|[.,!;]|gracias|porfa|por favor|hecho))"),
   r("yes", "^in[!. ]*$"),
   r("no", "^pass[!. ]*$", true),
   // "si" is "yes" when it stands alone; "si + verb" is "if".
