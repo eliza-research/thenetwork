@@ -92,7 +92,7 @@ function validateReadOnlySql(raw: string): string | null {
 }
 
 function ResultTable({ rows, columnKeys, empty }: { rows: SliceTableRow[]; columnKeys?: string[]; empty: string }) {
-  const keys = columnKeys && columnKeys.length > 0 ? columnKeys : rows[0] ? Object.keys(rows[0]) : [];
+  const keys = columnKeys && columnKeys.length > 0 ? [...new Set(columnKeys)] : [...new Set(rows.flatMap((row) => Object.keys(row)))];
   if (!keys.length) {
     return <p className="rounded-md border border-border bg-card p-4 text-sm text-muted-foreground">{empty}</p>;
   }
