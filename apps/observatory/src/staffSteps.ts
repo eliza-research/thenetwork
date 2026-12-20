@@ -80,10 +80,12 @@ async function readObject(req: Request): Promise<Record<string, unknown> | "too_
   } catch { return undefined; }
 }
 
-function reasonOf(body: Record<string, unknown> | undefined): string | undefined {
-  const text = typeof body?.reason === "string" ? body.reason : typeof body?.note === "string" ? body.note : undefined;
-  const trimmed = text?.trim().slice(0, 500);
-  return trimmed ? trimmed : undefined;
+export function reasonOf(body: Record<string, unknown> | undefined): string | undefined {
+  for (const text of [body?.reason, body?.note]) {
+    const trimmed = typeof text === "string" ? text.trim().slice(0, 500) : "";
+    if (trimmed) return trimmed;
+  }
+  return undefined;
 }
 
 function handler(d: StaffStepDeps, s: ConsoleStep) {
