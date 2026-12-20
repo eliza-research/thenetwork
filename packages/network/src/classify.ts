@@ -1536,6 +1536,151 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Slovenian counterpart feedback, read from one table: every cue is
+// rewritten to the canonical English shape the readers below already
+// read, so "zelo mi je bil všeč", "med nama je bila kemija",
+// "ni bilo kemije", "bilo mi je neprijetno", "rad bi se spet srečal"
+// and "nočem se več srečati" land in the same positive / negative /
+// again / decline states as their English forms. Diacritics are
+// folded by decomposition (č/š/ž read as c/s/z), so text written
+// without them reads the same and a named decline still matches the
+// name on file; repeated spaces collapse first, so a double-spaced
+// decline ("nočem  se  več  srečati") still declines. Guards run
+// first: gratitude ("hvala še enkrat" is thanks, not a repeat), a
+// hedge ("nisem prepričan, ali bi se rad spet srečal") and a negated
+// negative ("ni bilo dolgočasno", "ni bil nesramen") stay unread,
+// matching the English readers; a negated meet-again ("nočem ga več
+// videti", "ne bi se rad spet srečal") is a decline, never an again,
+// and consumes its repeat cue before any positive row can read it.
+// Praise and dislike stay anchored to the meeting or the person,
+// masculine, feminine and plural alike, so food, weather and film
+// remarks ("hrana je bila odlična", "film je bil dolgočasen",
+// "rad bi še enkrat pogledal film") never read as counterpart
+// sentiment, and a film never enters the name slot. Chemistry praise
+// rewrites to "really enjoyed", never "we clicked", which the again
+// reader reads as a repeat. A body with no Slovenian marker is left
+// untouched, so folding never rewrites a Latin name in
+// other-language text. A named decline keeps its name when the
+// caller asks about one counterpart, so declining Ana never
+// declines Jan; the name carries the instrumental or genitive
+// ending ("z Ano", "z Janom", "videti Ane", "videti Jana"), so the
+// nominative form it can stand for is spelled out and only the one
+// matching the counterpart on file can fire.
+const SL_FEEDBACK_MARKER = /(?:srecan|srecat|srecal|srecala|srecava|pogovor|pogovar|kemij|vsec|hvala|dolgocas|neprijet|nesram|prijazen|prijazna|zanimiv|simpatic|smesen|smesna|uzival|spoznat|skupnega|nocem|zelim|videti|videl|videla|ponov|dovolj|smisla|posebnega|izkusnja|vzdusje|cuden|cudna|hrana|natakar|vreme|vecerja|film|stol|kavo|jutri|utrujen|preprican|morda|mogoce|smejala|smejali|imela|imeli|tip|zame|slabo|lepo|rad bi|rada bi|spet|se enkrat|ujela|ujemava|hladen|hladna|grozno|grozen|zabavno|prijetn|odlicn|cudovit|najlepsa)/;
+const SL_NAME_Z = String.raw`(?<name>(?!(?:njim|njo|filmom|bratom|sestro|prijateljem|prijateljico|mamo|ocetom|druzino|sodelavcem|sodelavko)(?![a-z]))[a-z][a-z'-]*)`;
+const SL_NAME = String.raw`(?<name>(?!(?:filma|film|hrane|hrano|vecerje|ga|je|njega|nje|brata|sestre)(?![a-z]))[a-z][a-z'-]*[a-z])`;
+const SL_NAMED_DECLINE_Z = new RegExp(String.raw`\b(?:nocem|ne zelim) se (?:vec|spet) srecati z ${SL_NAME_Z}\b`, "g");
+const SL_NAMED_DECLINE_Z_RAD = new RegExp(String.raw`\bne bi se (?:rad|rada) (?:vec|spet) (?:srecal|srecala) z ${SL_NAME_Z}\b`, "g");
+const SL_NAMED_DECLINE_SEE = new RegExp(String.raw`\b(?:nocem|ne zelim) (?:vec|spet) videti ${SL_NAME}\b`, "g");
+const SL_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "hvala še enkrat" reads as "thanks
+  // again", which the again reader already strips before a yes.
+  [/\b(?:hvala se enkrat|se enkrat hvala)\b/g, "thanks again"],
+  [/\b(?:najlepsa |hvala )?(?:hvala lepa|hvala)\b/g, "thanks"],
+  // A hedge about repeating is not a yes, and consumes its repeat cue
+  // within its own clause.
+  [/\b(?:nisem preprican|nisem prepricana|ne vem),? ali [^.!?;]*?(?:spet|se enkrat|ponoviti)\b/g, "not sure about meeting"],
+  [/\b(?:morda|mogoce) bi se (?:spet|se enkrat) (?:srecal|srecala)\b/g, "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film or a venue
+  // with a feedback adjective is not counterpart sentiment.
+  [/\bhrana je bila (?:zelo )?(?:odlicna|dobra|super|grozna)\b|\bfilm je bil (?:zelo )?(?:dolgocasen|zanimiv|super|grozen|odlicen)\b|\bvecerja je bila (?:zelo )?(?:super|odlicna|prijetna|grozna)\b|\bvreme je bilo (?:zelo )?(?:lepo|slabo|grozno|prijetno)\b|\bslike so bile (?:zelo )?(?:lepe|zanimive)\b/g, "it was noted"],
+  [/\bstol je bil neprijeten\b/g, "it was noted"],
+  [/\bnatakar je bil (?:zelo )?(?:nesramen|prijazen)\b|\bnatakarica je bila (?:zelo )?(?:nesramna|prijazna)\b/g, "it was noted"],
+  [/\b(?:rad bi|rada bi) se enkrat (?:pogledal|pogledala) film\b|\b(?:nocem|ne zelim) se enkrat (?:pogledati|videti) filma\b/g, "it was noted"],
+  // Liking the food (or film/dinner) is not praise of the counterpart:
+  // the object guard runs before the generic "všeč" rewrite.
+  [/\b(?:zelo )?mi je (?:bil|bila) (?:zelo )?vsec (?:hrana|film|vecerja|kava|glasba|kraj|morje|muzej)\b|\bvsec mi je (?:bil|bila) (?:hrana|film|vecerja)\b|\b(?:film|hrana|vecerja) mi je (?:bil|bila) (?:zelo )?vsec\b/g, "it was noted"],
+  [/\b(?:hrana|vecerja) mi ni bila vsec\b|\bfilm mi ni bil vsec\b|\bni mi (?:bil|bila) vsec (?:film|hrana|vecerja)\b/g, "it was noted"],
+  // Negated negatives stay negated in the shape the negation reader reads.
+  [/\bni bilo dolgocasno\b|\b(?:pogovor|srecanje) ni (?:bil|bilo) dolgocasen\b|\bsrecanje ni bilo dolgocasno\b/g, "it was not boring"],
+  [/\bni mi bilo neprijetno\b|\bni bilo neprijetno\b/g, "not uncomfortable"],
+  [/\bni (?:bil|bila) (?:zelo )?(?:nesramen|nesramna|hladen|hladna)\b/g, "they were not rude"],
+  [/\bni (?:zelo )?(?:cuden|cudna)\b/g, "it was not weird"],
+  [/\bni bilo grozno\b/g, "it was not terrible"],
+  // Declining to meet again, named or not, before any repeat cue is
+  // read: a negated meet-again reads again=false, never again=true.
+  [SL_NAMED_DECLINE_Z, "don't want to meet them again"],
+  [SL_NAMED_DECLINE_Z_RAD, "don't want to meet them again"],
+  [SL_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [/\b(?:nocem|ne zelim) se (?:vec|spet) srecati\b|\bne bi se (?:rad|rada) (?:vec|spet) (?:srecal|srecala)\b/g, "don't want to meet them again"],
+  [/\b(?:nocem|ne zelim) (?:ga|je|njega|nje) (?:vec|spet) videti\b|\b(?:nocem|ne zelim) (?:vec|spet) videti (?:ga|je)\b/g, "don't want to meet them again"],
+  [/\b(?:ne zelim|nocem) drugega srecanja\b/g, "don't want to meet them again"],
+  [/\bnima smisla,? (?:da se spet srecava|se spet srecati)\b|\bni smisla,? (?:da se spet srecava|se spet srecati)\b/g, "don't want to meet them again"],
+  [/\b(?:nocem|ne zelim) tega ponoviti\b/g, "don't want to meet them again"],
+  [/\benkrat je (?:bilo )?dovolj\b/g, "don't want to meet them again"],
+  // Negative: no chemistry, no click, nothing in common, not my type.
+  [/\bni bilo (?:nobene )?kemije\b|\bnobene kemije ni bilo\b|\bkemije ni bilo\b|\bbrez kemije\b/g, "no chemistry"],
+  [/\bnisva se (?:ujela|ujemala)\b|\bne ujemava se\b/g, "didn't click"],
+  [/\bnimava (?:nic|nicesar) skupnega\b/g, "nothing in common"],
+  [/\bnimava veliko skupnega\b/g, "not much in common"],
+  [/\bni moj tip\b|\bni zame\b/g, "not my type"],
+  [/\bni mi (?:bil|bila) vsec\b|\bni mi vsec\b|\bnisem (?:uzival|uzivala)\b/g, "didn't enjoy"],
+  [/\bslo je zelo slabo\b|\bneprijetna izkusnja\b|\bni bilo (?:prijetno|super|lepo)\b/g, "was not great"],
+  [/\bni bilo zabavno\b/g, "was not fun"],
+  // Negative: awkward, uncomfortable, rude, boring, weird, meh. Bare
+  // adjectives stay anchored to the meeting or the person, so a self
+  // state ("utrujen sem") or a chair never reads.
+  [/\bbilo mi je neprijetno\b|\bbilo je neprijetno\b|\b(?:pocutil|pocutila) sem se neprijetno\b/g, "uncomfortable"],
+  [/\b(?:bil je|bila je) (?:zelo )?(?:nesramen|nesramna|hladen|hladna)\b|\b(?:obnasal|obnasala) se je nesramno\b/g, "rude"],
+  [/\bsrecanje je bilo grozno\b|\bbilo je grozno\b|\bpogovor je bil grozen\b/g, "it was terrible"],
+  [/\bsrecanje je bilo (?:zelo )?dolgocasno\b|\bpogovor je bil (?:zelo )?dolgocasen\b|\bbilo je dolgocasno\b|\b(?:bil je|bila je|je) (?:zelo )?(?:dolgocasen|dolgocasna)\b/g, "it was boring"],
+  [/\bcudno vzdusje\b/g, "weird vibes"],
+  [/\b(?:bil je|bila je|je) (?:zelo )?(?:cuden|cudna)\b/g, "creepy"],
+  [/\bni bilo nic posebnega\b/g, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the person.
+  // Chemistry praise rewrites to "really enjoyed", never
+  // "we clicked", which the again reader reads as a repeat.
+  [/\bmed nama je bila kemija\b|\bbila je kemija\b/g, "really enjoyed"],
+  [/\bz (?:njim|njo) se je bilo lahko pogovarjati\b|\blahko se je bilo pogovarjati\b|\bz (?:njim|njo) je bilo lahko govoriti\b/g, "easy to talk"],
+  [/\bveliko sva se (?:smejala|smejali)\b/g, "had fun"],
+  [/\b(?:lepo|dobro|super) sva se (?:imela|imeli)\b/g, "had a good time"],
+  [/\bimava veliko skupnega\b/g, "really enjoyed"],
+  [/\blepo te je bilo spoznati\b|\b(?:vesel|vesela) sem,? da sva se spoznala\b|\blepo je bilo spoznati\b/g, "really enjoyed"],
+  [/\b(?:zelo )?(?:uzival|uzivala) sem\b|\bzelo sem (?:uzival|uzivala)\b/g, "really enjoyed"],
+  [/\b(?:zelo )?mi je (?:bil|bila) (?:zelo )?vsec\b|\b(?:bil|bila) mi je (?:zelo )?vsec\b|\bvsec mi je (?:bil|bila)\b|\bzelo mi je vsec\b/g, "really enjoyed"],
+  [/\bvse je slo (?:zelo dobro|odlicno|super)\b/g, "went well"],
+  [/\bsrecanje je bilo (?:zelo )?(?:super|odlicno|prijetno|zanimivo|lepo|cudovito|zabavno)\b|\bpogovor je bil (?:zelo )?(?:zanimiv|prijeten|super|odlicen)\b|\bvecer je bil (?:zelo )?(?:cudovit|prijeten|super|lep)\b|\bsrecanja so bila (?:zelo )?(?:super|prijetna|zanimiva)\b|\bpogovori so bili (?:zelo )?zanimivi\b/g, "it was great"],
+  [/\bbilo je (?:zelo )?(?:super|lepo|prijetno|zabavno|odlicno|cudovito)\b/g, "it was great"],
+  [/\b(?:bil je|bila je|je) (?:zelo )?(?:prijazen|prijazna|zanimiv|zanimiva|simpaticen|simpaticna|smesen|smesna|prijeten|prijetna)\b|\bzelo sta (?:prijazna|zanimiva|simpaticna)\b/g, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it again.
+  [new RegExp(String.raw`\b(?:rad bi|rada bi) se spet (?:srecal|srecala) z ${SL_NAME_Z}\b`, "g"), "want to meet again"],
+  [new RegExp(String.raw`\b(?:rad bi|rada bi) spet (?:videl|videla) ${SL_NAME}\b`, "g"), "want to meet again"],
+  [/\b(?:rad bi|rada bi) se (?:spet|se enkrat) (?:srecal|srecala)\b|\bzelim se spet srecati\b|\bzelim si,? da se spet srecava\b/g, "want to meet again"],
+  [/\b(?:rad bi|rada bi) (?:ga|jo) spet (?:videl|videla)\b|\bspet bi (?:ga|jo) (?:rad|rada) (?:videl|videla)\b/g, "want to meet again"],
+  [/\bupam,? da se (?:spet|se) srecava\b|\bupam na ponovno srecanje\b/g, "want to meet again"],
+  [/\bsrecajva se spet\b/g, "want to meet again"],
+  [/\b(?:rad bi|rada bi) to (?:ponovil|ponovila)\b|\bzelim to ponoviti\b|\bponoviva to\b/g, "want to meet again"],
+];
+function slovenianNameVariants(name: string): string[] {
+  const variants = new Set([name]);
+  // Instrumental: Ano -> Ana, Marijo -> Marija, Janom -> Jan,
+  // Markom -> Marko. Genitive: Ane -> Ana, Marije -> Marija,
+  // Jana -> Jan. Every candidate is spelled out; only the one
+  // matching the counterpart on file can fire.
+  variants.add(name.replace(/o$/, "a"));
+  variants.add(name.replace(/om$/, ""));
+  variants.add(name.replace(/om$/, "o"));
+  variants.add(name.replace(/em$/, ""));
+  variants.add(name.replace(/e$/, "a"));
+  variants.add(name.replace(/a$/, ""));
+  variants.add(name.replace(/a$/, "o"));
+  return [...variants];
+}
+function slovenianFeedbackText(t: string, keepNamedDecline = false): string {
+  const folded = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (!SL_FEEDBACK_MARKER.test(folded)) return t;
+  let out = folded.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      slovenianNameVariants(name).map(v => `don't want to meet ${v} again`).join(" ");
+    out = out.replace(SL_NAMED_DECLINE_Z, keep);
+    out = out.replace(SL_NAMED_DECLINE_Z_RAD, keep);
+    out = out.replace(SL_NAMED_DECLINE_SEE, keep);
+  }
+  for (const [rx, repl] of SL_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1696,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = slovenianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,16 +1749,23 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = slovenianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
-    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    t = t
-      .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
-      .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    // The Slovenian table keeps a named decline in the shape the
+    // readers below read, so a name is matched folded too:
+    // "nočem več videti Marije" still declines the
+    // counterpart on file under that name.
+    const folded = key.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    for (const variant of new Set([key, folded])) {
+      const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      t = t
+        .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
+        .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    }
   }
   return againDecline(t);
 }
