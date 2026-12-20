@@ -528,9 +528,10 @@ export class Projector {
       case "venue": {
         const o = s.opps.get(d.oppId);
         if (o) {
-          o.venue = {
+          const coords = mainVenueCoords(d.lat, d.lng);
+          if (coords) o.venue = {
             ...(typeof d.venueId === "string" ? { id: d.venueId } : {}),
-            name: d.venue, lat: d.lat, lng: d.lng,
+            name: d.venue, ...coords,
             ...(typeof d.neighborhood === "string" ? { neighborhood: d.neighborhood } : {}),
             ...(typeof d.arrivalLandmark === "string" ? { arrivalLandmark: d.arrivalLandmark } : {}),
           };
@@ -690,3 +691,10 @@ const ORIGIN_LABEL: Record<string, string> = { request: "Request", plans: "Plans
 const originLabel = (o: string) => ORIGIN_LABEL[o] ?? o;
 
 export { emptyCounters };
+
+/** Main-venue coordinates from a log detail: only real in-range numbers, else no venue is recorded. */
+export function mainVenueCoords(lat: unknown, lng: unknown): { lat: number; lng: number } | undefined {
+  if (typeof lat !== "number" || typeof lng !== "number") return undefined;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) return undefined;
+  return { lat, lng };
+}
