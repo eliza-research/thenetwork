@@ -58,12 +58,13 @@ export function landingLinks(app: AppKey, { textLine, siteHost = "" }: LandingIn
   // spec/landingEntry.md, "The prompt names the host of the site that serves it"
   const location = `${promptHost(app, siteHost)}${promptSkillPath}`;
   const joinMessage = `${joinMessagePrefix}${joinKeyword(app)}`;
+  const line = textLine.trim();
   return {
     prompt: `${promptLead}${location}${promptTail}`,
     skillUrl: `https://${location}`,
     joinMessage,
-    textLine,
-    messagesHref: `sms:${textLine}?body=${encodeURIComponent(joinMessage)}`,
+    textLine: line,
+    messagesHref: `sms:${line}?body=${encodeURIComponent(joinMessage)}`,
   };
 }
 
