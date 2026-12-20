@@ -1536,6 +1536,160 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Arabic counterpart feedback, read from one table: every
+// cue is rewritten to the canonical English shape the
+// readers below already read, so "استمتعت كثيرا", "كان
+// بيننا انسجام كبير", "لا يوجد انسجام بيننا", "شعرت
+// بعدم الارتياح", "أريد أن أراه مرة أخرى" and "لا أريد
+// أن أراه مرة أخرى" land in the same positive / negative
+// / again / decline states as their English forms. The
+// text is NFC normalized first, vowel marks and tatweel
+// drop, أ/إ/آ fold to ا, ى folds to ي, ة folds to ه (so
+// "رائعة" and "رائعه" read alike), repeated spaces
+// collapse (so a double-spaced decline still declines),
+// and Arabic sentence separators (، ؛ ؟) normalize to
+// their Latin shapes. Word edges are Unicode letter
+// boundaries, not \b, and a captured name is one or two
+// full Unicode tokens after "أرى" / "رؤية" / "مقابلة" (so
+// a two-word name like "Ana Maria" is kept whole), matched
+// literally and only that name: "José" is never read as
+// "Jos" and declining "Robin" never declines "Rob".
+// Guards run first: gratitude ("شكرا مرة أخرى" is thanks,
+// not a repeat), a hedge ("لست متأكدا أنني أريد أن أراه
+// مرة أخرى", "ربما أريد أن أرى Ana مرة أخرى") and a
+// negated negative ("لم يكن اللقاء مملا", "لم يكن وقحا")
+// stay unread, matching the English readers; the hedge
+// consumes its repeat cue for a named counterpart exactly
+// as for an unnamed one, covers a hedged action ("لست
+// متأكدا أنني أريد أن أفعل هذا مرة أخرى"), never swallows
+// a negated decline, and stops at a contrast-clause
+// boundary, so "لست متأكدا، لكن أريد أن أراه مرة أخرى"
+// still reads as a yes. A negated meet-again, with or
+// without the again-adverb ("لا أريد أن أراه مرة أخرى",
+// "لا أريد أن أراه", "لا أريد رؤية Ana مرة أخرى"), is a
+// decline, never an again, and is matched before the
+// generic fallback, so praise plus refusal ("هو لطيف
+// جدا، لكن لا أريد أن أراه مرة أخرى") still declines and
+// declining Ana never declines Marko. Praise and dislike
+// stay anchored to the meeting or the person, and the
+// unrelated-object guard (الطعام, القهوة, الموسيقى,
+// الفيلم) runs before the generic "أعجبني" rewrite, so
+// food, coffee, music, weather, staff and film remarks
+// never read as counterpart sentiment. Chemistry praise
+// ("كان بيننا انسجام كبير") rewrites to "really enjoyed",
+// never "we clicked", which the again reader reads as a
+// repeat. A body with no Arabic marker is left untouched.
+const AR_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:اللقاء|الحديث|المحادثه|الامسيه|الطعام|القهوه|الموسيقي|الفيلم|الموظفون|العاملون|الكرسي|الجو|المطعم|الطقس|بيننا|مره|اخري|شكرا|ربما|متاكدا|مملا|ممله|وقحا|الارتياح|لطيف|لطيفه|ودود|ودوده|انسجام|مشتركه|مشتركا|غريبا|اخي|اختي|صديقي|متعبا|غدا|استمتعت|اعجبني|اعجبتني|اريد|اود|اراه|اري|ضحكنا|مميزا|قصد|تكفي|نلتقي|امل|افعل|نوعي|يعجبني|قواسم|لطفاء|وقحين|كل|شيء|لدينا|القواسم|المشتركه|قضينا|وقتا|جميلا|معا|مضحك|مضحكه|استمتع|وقح|لطيفا|ودودا|بالحرج|محرجا|واريد)(?![\p{L}\p{M}])/u;
+const AR_WORD = String.raw`[\p{L}][\p{L}\p{M}']*(?:-[\p{L}][\p{L}\p{M}']*)*`;
+const AR_STOP = String.raw`(?:الفيلم|اخي|اختي|صديقي|صديقتي|مره|اخري|مجددا|لكن|غدا|الموظفون|العاملون|staff)`;
+const AR_NAME = String.raw`(?<name>(?!${AR_STOP}(?![\p{L}\p{M}]))${AR_WORD}(?: (?!${AR_STOP}(?![\p{L}\p{M}]))${AR_WORD})?)`;
+const AR_WANT = String.raw`(?:واريد|اريد|اود)`;
+const AR_NEGWANT = String.raw`(?:ولا اريد|لا اريد|لا اود|لا ارغب في)`;
+const AR_SEE = String.raw`(?:ان اري|رؤيه|مقابله)`;
+const AR_AGAIN = String.raw`(?: مره اخري| مجددا)`;
+const AR_NAMED_DECLINE = new RegExp(String.raw`(?<![\p{L}\p{M}])${AR_NEGWANT} ${AR_SEE} ${AR_NAME}(?:${AR_AGAIN})?(?![\p{L}\p{M}])`, "gu");
+const AR_OBJECT = String.raw`(?:الطعام|القهوه|الموسيقي|الفيلم)`;
+const AR_HEDGE_GAP = String.raw`(?:(?!(?:لكن|لا اريد)(?![\p{L}\p{M}]))[^.!?;])*?`;
+const AR_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "شكرا مرة أخرى" reads as
+  // "thanks again", which the again reader already strips.
+  [/(?<![\p{L}\p{M}])شكرا(?: جزيلا)? مره اخري(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])شكرا(?: جزيلا| كثيرا)?(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or unnamed,
+  // and consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("لكن") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:لست متاكدا(?: انني)?|ربما)${AR_HEDGE_GAP}(?:مره اخري|مجددا|اراه|مقابلته|رؤيته)(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${AR_WANT}${AR_HEDGE_GAP}(?:مره اخري|مجددا)(?![\p{L}\p{M}])\s*[,;]?\s*لكن لست متاكدا(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film, a
+  // venue or its staff with a feedback adjective is not
+  // counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:كان|كانت) (?:الطعام|الفيلم|الطقس|المطعم|الموسيقي|القهوه) (?:رائعا|رائعه|جميلا|جميله|مملا|ممله|غريبا|غريبه|سيئا|سيئه)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])كان الكرسي (?:صلبا|غير مريح)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:كان )?(?:الموظفون|العاملون) (?:وقحين|لطفاء|ودودين)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:${AR_WANT}|${AR_NEGWANT}) ${AR_SEE} (?:الفيلم|اخي|اختي|صديقي|صديقتي)(?:${AR_AGAIN})?(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  // Liking the food, coffee, music or film is not praise of
+  // the counterpart: the object guard runs before the generic
+  // "أعجبني" rewrite, for dislike as for praise.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:اعجبني|اعجبتني) ${AR_OBJECT}(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:لم يعجبني|لم تعجبني) ${AR_OBJECT}(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:احب|لا احب) ${AR_OBJECT}(?: كثيرا)?(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  // Negated negatives stay negated in the shape the negation
+  // reader reads.
+  [/(?<![\p{L}\p{M}])لم يكن (?:اللقاء|الحديث) مملا(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])لم يكن وقحا(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])لم اشعر بعدم الارتياح(?![\p{L}\p{M}])/gu, "not uncomfortable"],
+  [/(?<![\p{L}\p{M}])لم يكن اللقاء سيئا(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  [/(?<![\p{L}\p{M}])لم يكن الجو غريبا(?![\p{L}\p{M}])/gu, "it was not weird"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false, never
+  // again=true, and a named decline declines only that name.
+  [AR_NAMED_DECLINE, "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${AR_NEGWANT} ان اراه(?:${AR_AGAIN})?(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${AR_NEGWANT} (?:مقابلته|رؤيته)(?:${AR_AGAIN})?(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${AR_NEGWANT} ان (?:نلتقي|التقي به)(?:${AR_AGAIN})?(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])لا انوي رؤيته(?: مره اخري| مجددا)?(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])لم اعد ارغب في رؤيته(?: مره اخري| مجددا)?(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${AR_NEGWANT} ان افعل هذا(?:${AR_AGAIN})?(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])مره واحده تكفي(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my type.
+  [/(?<![\p{L}\p{M}])(?:لا يوجد(?: اي)? انسجام بيننا|ليس بيننا انسجام|لا انسجام بيننا)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])(?:لا شيء مشترك بيننا|ليس لدينا شيء مشترك|ليس لدينا قواسم مشتركه)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])(?:ليس|ليست) من (?:نوعي|النوع الذي يعجبني)(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])لم استمتع(?: بلقائه| بلقائها| بوقتي)?(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:لم يعجبني|لم تعجبني)(?: اللقاء)?(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])لم يكن (?:اللقاء|الحديث|المحادثه) (?:جيدا|جيده|ممتعا|ممتعه)(?![\p{L}\p{M}])/gu, "was not fun"],
+  [/(?<![\p{L}\p{M}])(?:هو ليس لطيفا|هي ليست لطيفه|هو ليس ودودا|هي ليست ودوده)(?![\p{L}\p{M}])/gu, "rude"],
+  // Negative: awkward, uncomfortable, rude, boring, weird,
+  // meh. Bare adjectives stay anchored to the meeting or the
+  // person, so a self state ("كنت متعبا") or a chair never
+  // reads.
+  [/(?<![\p{L}\p{M}])(?:شعرت بعدم الارتياح(?: كثيرا)?|شعرت بالحرج)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:كان|هو) وقحا?(?: جدا)?(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:كان اللقاء سيئا جدا|كانت الامسيه سيئه)(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:كان اللقاء|كان الحديث) مملا(?: جدا)?(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])كانت المحادثه ممله(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])كان الجو غريبا(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])لم يكن شيئا مميزا(?![\p{L}\p{M}])/gu, "was mid"],
+  [/(?<![\p{L}\p{M}])كان اللقاء محرجا(?![\p{L}\p{M}])/gu, "awkward"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really enjoyed",
+  // never "we clicked", which the again reader reads as a
+  // repeat.
+  [/(?<![\p{L}\p{M}])(?:كان بيننا انسجام كبير|بيننا انسجام كبير|لدينا الكثير من القواسم المشتركه|لدينا قواسم مشتركه كثيره)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])كان الحديث معه سهلا(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])ضحكنا كثيرا(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])استمتعت (?:كثيرا|بلقائه|بلقائها|بوقتي|بالحديث معه)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:اعجبني|اعجبتني) (?:كثيرا|جدا)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])سار كل شيء علي ما يرام(?![\p{L}\p{M}])/gu, "went well"],
+  [/(?<![\p{L}\p{M}])قضينا وقتا جميلا معا(?![\p{L}\p{M}])/gu, "had a good time"],
+  [/(?<![\p{L}\p{M}])(?:كان اللقاء|كان الحديث) (?:رائعا|جميلا|ممتعا)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])كانت (?:الامسيه|المحادثه) (?:رائعه|جميله|ممتعه)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:هو|هي) (?:لطيف|لطيفه|ودود|ودوده|مضحك|مضحكه)(?: جدا)?(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:انا سعيد بلقائه|هو شخص رائع)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting, or doing it
+  // again, with or without the again-adverb. Named forms
+  // first, then the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${AR_WANT} ${AR_SEE} ${AR_NAME}(?:${AR_AGAIN})?(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${AR_WANT} ان اراه(?:${AR_AGAIN})?(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${AR_WANT} (?:مقابلته|رؤيته)(?:${AR_AGAIN})?(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${AR_WANT} ان (?:نلتقي|التقي به)(?:${AR_AGAIN})?(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [/(?<![\p{L}\p{M}])(?:دعنا نلتقي مره اخري|امل ان نلتقي مره اخري)(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${AR_WANT} ان افعل هذا(?:${AR_AGAIN})?(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function arabicFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC").replace(/[ً-ٰٟـ]/g, "").replace(/[أإآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/ی/g, "ي").replace(/ک/g, "ك");
+  if (!AR_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ").replace(/،/g, ",").replace(/؛/g, ";").replace(/؟/g, "?");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name} again`;
+    out = out.replace(AR_NAMED_DECLINE, keep);
+  }
+  for (const [rx, repl] of AR_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1705,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = arabicFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1758,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = arabicFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'", true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
