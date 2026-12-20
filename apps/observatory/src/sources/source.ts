@@ -101,14 +101,19 @@ export class Listeners<T> {
 
 /** A search query as a case-blind literal (no regex syntax from the caller). */
 export function searchPattern(q: string): RegExp {
-  return new RegExp(q.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+  const needle = q.trim();
+  // A blank query is no search, not a pattern that matches every member and message.
+  if (!needle) return /(?!)/;
+  return new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
 }
 
 /** A short piece of text around the first match. */
 export function snippet(text: string, re: RegExp, width = 60): string {
+  // A non-finite or negative width is the default window, not an empty snippet around a real match.
+  const w = Number.isFinite(width) ? Math.max(0, Math.floor(width)) : 60;
   const m = re.exec(text);
-  if (!m) return text.slice(0, width * 2);
-  const a = Math.max(0, m.index - width), b = Math.min(text.length, m.index + m[0].length + width);
+  if (!m) return text.slice(0, w * 2);
+  const a = Math.max(0, m.index - w), b = Math.min(text.length, m.index + m[0].length + w);
   return `${a > 0 ? "…" : ""}${text.slice(a, b)}${b < text.length ? "…" : ""}`;
 }
 
