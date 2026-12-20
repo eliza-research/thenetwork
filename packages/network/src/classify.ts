@@ -1543,11 +1543,15 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // "nakakailang ang pagkikita", "gusto kong makipagkita ulit"
 // and "ayokong makipagkita ulit" land in the same positive /
 // negative / again / decline states as their English forms.
-// Repeated spaces collapse first, so a double-spaced decline
-// ("ayokong  makipagkita  ulit") still declines. Word edges
-// are Unicode letter boundaries, not \b, and a captured name
-// is one full Unicode token, so "José" is never read as "Jos"
-// and declining "Robin" never declines "Rob". Guards run
+// Repeated spaces collapse before the marker gate, so a
+// double-spaced cue whose only marker is a multiword phrase
+// ("maayos  ang  lahat", "sapat  na") is still read, as is a
+// double-spaced decline ("ayokong  makipagkita  ulit"). Word
+// edges are Unicode letter boundaries, not \b, and a captured
+// name is one or more full Unicode tokens up to "ulit", so a
+// two-word name ("Ana Maria") declines only that counterpart,
+// never "Ana" or "Maria" alone, and "José" is never read as
+// "Jos" nor declining "Robin" as declining "Rob". Guards run
 // first: gratitude ("salamat ulit" is thanks, not a repeat),
 // a hedge ("hindi ako sigurado kung gusto kong makipagkita
 // ulit", "baka gusto kong makipagkita kay Ana ulit") and a
@@ -1573,7 +1577,9 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // never "we clicked", which the again reader reads as a
 // repeat. A body with no Tagalog marker is left untouched.
 const TL_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:pagkikita|magkasundo|salamat|gusto|ayoko|makipagkita|magkita|ulit|nakakabagot|bastos|mabait|palakaibigan|pagkakapareho|komportable|nakakailang|usapan|pelikula|pagkain|kape|panahon|nagustuhan|masaya|maganda|madaling kausap|nakakatawa|espesyal|sigurado|baka|kapatid|upuan|tauhan|masarap|pangit|kakaiba|musika|maayos ang lahat|nakilala|tawa|nag-enjoy|type|nakaramdam|sapat na|ulitin|madali siyang kausap)(?![\p{L}\p{M}])/u;
-const TL_NAME = String.raw`(?<name>(?!(?:siya|kapatid|kaibigan|pelikula|ulit|pero|bukas|mamaya|tauhan|staff|kanya|ito|iyan)(?![\p{L}\p{M}]))[\p{L}][\p{L}\p{M}'-]*)`;
+const TL_NAME_TOKEN = String.raw`(?!(?:siya|kapatid|kaibigan|pelikula|ulit|pero|bukas|mamaya|tauhan|staff|kanya|ito|iyan)(?![\p{L}\p{M}]))[\p{L}][\p{L}\p{M}'-]*`;
+const TL_NAME_ANY = String.raw`${TL_NAME_TOKEN}(?: ${TL_NAME_TOKEN})*`;
+const TL_NAME = String.raw`(?<name>${TL_NAME_ANY})`;
 const TL_NAMED_DECLINE_KAY = new RegExp(String.raw`(?<![\p{L}\p{M}])(?:ayokong|ayoko nang|hindi ko gustong) makipagkita kay ${TL_NAME} ulit(?![\p{L}\p{M}])`, "gu");
 const TL_NAMED_DECLINE_SI = new RegExp(String.raw`(?<![\p{L}\p{M}])(?:ayokong|ayoko nang|hindi ko gustong) makita si ${TL_NAME} ulit(?![\p{L}\p{M}])`, "gu");
 const TL_OBJECT = String.raw`(?:pagkain|kape|musika|pelikula)`;
@@ -1584,8 +1590,8 @@ const TL_FEEDBACK_TABLE: [RegExp, string][] = [
   [/(?<![\p{L}\p{M}])salamat(?: nang marami)?(?![\p{L}\p{M}])/gu, "thanks"],
   // A hedge about repeating is not a yes, named or unnamed,
   // and consumes its repeat cue within its own clause.
-  [/(?<![\p{L}\p{M}])(?:hindi ako sigurado|hindi sigurado|baka|siguro)[^.!?;]*?(?:makipagkita(?: kay [\p{L}][\p{L}\p{M}'-]*| sa kanya)? ulit|makita (?:si [\p{L}][\p{L}\p{M}'-]*|siya) ulit|magkita ulit|kita ulit|ulitin ito)(?![\p{L}\p{M}])/gu, "not sure about meeting"],
-  [/(?<![\p{L}\p{M}])(?:gusto kong|ayokong) (?:makipagkita(?: kay [\p{L}][\p{L}\p{M}'-]*| sa kanya)?|makita (?:si [\p{L}][\p{L}\p{M}'-]*|siya)) ulit[^.!?;]*?pero hindi ako sigurado(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:hindi ako sigurado|hindi sigurado|baka|siguro)[^.!?;]*?(?:makipagkita(?: kay ${TL_NAME_ANY}| sa kanya)? ulit|makita (?:si ${TL_NAME_ANY}|siya) ulit|magkita ulit|kita ulit|ulitin ito)(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:gusto kong|ayokong) (?:makipagkita(?: kay ${TL_NAME_ANY}| sa kanya)?|makita (?:si ${TL_NAME_ANY}|siya)) ulit[^.!?;]*?pero hindi ako sigurado(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
   // Unrelated subjects stay unread: food, weather, a film, a
   // venue or its staff with a feedback adjective is not
   // counterpart sentiment. Tagalog puts the predicate first
@@ -1678,8 +1684,9 @@ const TL_FEEDBACK_TABLE: [RegExp, string][] = [
   [/(?<![\p{L}\p{M}])gusto kong ulitin ito(?![\p{L}\p{M}])/gu, "want to meet again"],
 ];
 function tagalogFeedbackText(t: string, keepNamedDecline = false): string {
-  if (!TL_FEEDBACK_MARKER.test(t)) return t;
-  let out = t.replace(/\s+/g, " ");
+  const collapsed = t.replace(/\s+/g, " ");
+  if (!TL_FEEDBACK_MARKER.test(collapsed)) return t;
+  let out = collapsed;
   if (keepNamedDecline) {
     const keep = (_m: string, name: string) =>
       `don't want to meet ${name} again`;

@@ -152,6 +152,71 @@ describe("Tagalog counterpart feedback", () => {
     expect(againDeclineForCounterpart("baka gusto kong makipagkita kay Ana ulit", ["Ana"])).toBe(false);
   });
 
+  test("double-spaced multiword markers and two-word names read exactly", () => {
+    // The marker gate sees the collapsed text, so a cue whose
+    // only marker is a multiword phrase reads the same double-
+    // spaced, tabbed or single-spaced.
+    for (const sample of [
+      "maayos ang lahat", "maayos  ang  lahat",
+      "madaling kausap siya", "madaling  kausap siya",
+      "madali siyang kausap", "madali  siyang  kausap",
+    ]) {
+      expect(feedbackOf(sample).sentiment, sample).toBe("positive");
+      expect(feedbackOf(sample).again, sample).toBe(false);
+    }
+    for (const sample of [
+      "hindi madaling kausap siya", "hindi madaling  kausap siya",
+      "hindi maayos ang lahat", "hindi maayos\tang\tlahat",
+    ]) {
+      expect(feedbackOf(sample).sentiment, sample).toBe("negative");
+      expect(feedbackOf(sample).again, sample).toBe(false);
+    }
+    for (const sample of [
+      "isang beses lang, sapat na", "isang beses lang, sapat  na",
+      "isang beses lang, sapat\nna",
+    ]) {
+      expect(feedbackOf(sample).again, sample).toBe(false);
+      expect(againDeclineForCounterpart(sample, []), sample).toBe(true);
+    }
+    // Benign controls: collapsing whitespace invents no cue.
+    for (const sample of [
+      "maayos  ang  pelikula", "sapat  na ang kape",
+      "hindi masaya  ang pelikula", "salamat  ulit",
+    ]) {
+      expect(feedbackOf(sample).sentiment, sample).toBe("neutral");
+      expect(feedbackOf(sample).again, sample).toBe(false);
+      expect(againDeclineForCounterpart(sample, ["Ana"]), sample).toBe(false);
+    }
+    // A two-word (or longer) name declines only that full name,
+    // never either token alone or a prefix of it.
+    expect(againDeclineForCounterpart("ayokong makipagkita kay Ana Maria ulit", ["Ana Maria"])).toBe(true);
+    expect(againDeclineForCounterpart("ayokong makipagkita kay Ana Maria ulit", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("ayokong makipagkita kay Ana Maria ulit", ["Maria"])).toBe(false);
+    expect(againDeclineForCounterpart("ayokong makipagkita kay Ana Maria ulit", ["Ana Mari"])).toBe(false);
+    expect(againDeclineForCounterpart("ayokong makita si Mary Ann ulit", ["Mary Ann"])).toBe(true);
+    expect(againDeclineForCounterpart("hindi ko gustong makita si Juan Carlos ulit", ["Juan Carlos"])).toBe(true);
+    expect(againDeclineForCounterpart("ayokong makipagkita kay Ana Maria Clara ulit", ["Ana Maria Clara"])).toBe(true);
+    expect(againDeclineForCounterpart("ayokong makipagkita kay Ana Maria Clara ulit", ["Ana Maria"])).toBe(false);
+    expect(againDeclineForCounterpart("ayokong  makipagkita  kay  Ana  Maria  ulit", ["Ana Maria"])).toBe(true);
+    expect(feedbackOf("ayokong makipagkita kay Ana Maria ulit").again).toBe(false);
+    // Positive controls: a two-word name still reads as a
+    // meet-again, and a hedge over it still blocks the repeat.
+    expect(feedbackOf("gusto kong makipagkita kay Ana Maria ulit").again).toBe(true);
+    expect(feedbackOf("gusto kong makita si Mary Ann ulit").again).toBe(true);
+    expect(againDeclineForCounterpart("gusto kong makipagkita kay Ana Maria ulit", ["Ana Maria"])).toBe(false);
+    for (const sample of [
+      "baka gusto kong makipagkita kay Ana Maria ulit",
+      "siguro gusto kong makita si Mary Ann ulit",
+      "gusto kong makipagkita kay Ana Maria ulit, pero hindi ako sigurado",
+    ]) {
+      expect(feedbackOf(sample).again, sample).toBe(false);
+      expect(againDeclineForCounterpart(sample, ["Ana Maria"]), sample).toBe(false);
+    }
+    // Stoplisted tokens never join a name.
+    expect(againDeclineForCounterpart("ayokong makipagkita kay Ana bukas ulit", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("ayokong makipagkita kay kapatid ulit", ["Ana"])).toBe(false);
+  });
+
   test("benign controls stay unread", () => {
     const benign: [string, "positive" | "neutral" | "negative", boolean][] = [
       ["salamat ulit", "neutral", false],
