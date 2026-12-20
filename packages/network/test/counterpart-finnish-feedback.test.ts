@@ -140,6 +140,8 @@ describe("Finnish counterpart feedback", () => {
     expect(againDeclineForCounterpart("en halua tavata Mariaa huomenna uudelleen", ["Juhani"])).toBe(false);
     expect(againDeclineForCounterpart("en halua tavata huomenna Marian kanssa uudelleen", ["Maria"])).toBe(true);
     expect(againDeclineForCounterpart("en halua tavata huomenna Marian kanssa uudelleen", ["Juhani"])).toBe(false);
+    // A hedge naming the counterpart is not a decline of her.
+    expect(againDeclineForCounterpart("en ole varma, haluanko tavata Mariaa uudestaan", ["Maria"])).toBe(false);
   });
 
   test("praise with an enää decline keeps sentiment, drops again", () => {
@@ -180,6 +182,12 @@ describe("Finnish counterpart feedback", () => {
       ["tuoli oli epämukava", "neutral", false],
       ["it was great, kiitos", "positive", false],
       ["kiitos uudestaan", "neutral", false],
+      // Hedge + named counterpart + "uudestaan": neutral, no
+      // again, and (via the loop below) no decline for Maria.
+      ["en ole varma, haluanko tavata Mariaa uudestaan", "neutral", false],
+      ["en tiedä, haluanko tavata Mariaa uudestaan", "neutral", false],
+      ["en ole ihan varma, haluanko tavata Mariaa uudestaan", "neutral", false],
+      ["en ole varma, haluanko nähdä Mariaa uudestaan", "neutral", false],
       ["haluan nähdä elokuvan uudestaan", "neutral", false],
       // A bare time adverb is scheduling, not a decline.
       ["en halua tavata huomenna", "neutral", false],
