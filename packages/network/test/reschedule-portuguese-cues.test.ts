@@ -140,9 +140,12 @@ describe("Portuguese reschedule answers, from one table", () => {
   });
 
   it("keeps the English reading", () => {
-    expect(parseNaturalReschedule("change it to Sunday at 6pm", opts)?.proposedAt).toBe(1791756000000);
-    expect(parseNaturalReschedule("move it to Friday at 7", opts)?.proposedAt).toBe(1791586800000);
-    expect(parseNaturalReschedule("push it back an hour", opts)?.proposedAt).toBe(1791673200000);
+    expect(parseNaturalReschedule("change it to Sunday at 6pm", opts))
+      .toEqual({ kind: "request", originalAt: ORIGINAL, proposedAt: 1791756000000 });
+    expect(parseNaturalReschedule("move it to Friday at 7", opts))
+      .toEqual({ kind: "request", originalAt: ORIGINAL, proposedAt: 1791586800000 });
+    expect(parseNaturalReschedule("push it back an hour", opts))
+      .toEqual({ kind: "request", originalAt: ORIGINAL, proposedAt: 1791673200000 });
     expect(parseNaturalReschedule("don't change it to Sunday at 6pm", opts)).toBeUndefined();
   });
 });
