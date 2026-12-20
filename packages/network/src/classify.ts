@@ -1554,13 +1554,18 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // "Rob". Guards run first: gratitude ("دوبارہ شکریہ" is
 // thanks, not a repeat), a hedge ("مجھے یقین نہیں کہ میں اس
 // سے دوبارہ ملنا چاہتا ہوں", "شاید میں Ana سے دوبارہ ملنا
-// چاہتا ہوں") and a negated negative ("ملاقات بورنگ نہیں
-// تھی", "وہ بدتمیز نہیں تھا") stay unread, matching the
-// English readers; the hedge consumes its repeat cue for a
-// named counterpart exactly as for an unnamed one, and
-// stops at a contrast-clause boundary, so "مجھے یقین نہیں،
-// لیکن میں اس سے دوبارہ ملنا چاہتا ہوں" still reads as a
-// yes. A meet-again needs no repeat adverb: "میں اس سے
+// چاہتا ہوں", "شاید میں یہ دوبارہ کرنا چاہتا ہوں", trailing
+// "میں یہ دوبارہ کرنا چاہتا ہوں، مگر مجھے یقین نہیں") and a
+// negated negative ("ملاقات بورنگ نہیں تھی", "وہ بدتمیز
+// نہیں تھا") stay unread, matching the English readers; the
+// hedge consumes its repeat cue for a named counterpart
+// exactly as for an unnamed one, and stops at a
+// contrast-clause or sentence boundary ("؟"/"؛" included),
+// so "مجھے یقین نہیں، لیکن میں اس سے دوبارہ ملنا چاہتا ہوں"
+// and "شاید کل؟ میں اس سے دوبارہ ملنا چاہتا ہوں" still read
+// as a yes. Doing it again declines in either negation
+// order ("میں یہ دوبارہ نہیں کرنا چاہتا", "میں یہ دوبارہ
+// کرنا نہیں چاہتا ہوں"). A meet-again needs no repeat adverb: "میں اس سے
 // ملنا چاہتا ہوں" reads as again and its negations in
 // either position ("میں اس سے نہیں ملنا چاہتا", "میں اس
 // سے ملنا نہیں چاہتا", named "میں Ana سے نہیں ملنا
@@ -1589,7 +1594,7 @@ const UR_WANT = String.raw`چاہ(?:تا|تی)(?: ہوں)?`;
 const UR_NAMED_DECLINE = new RegExp(String.raw`(?<![\p{L}\p{M}])میں ${UR_NAME} سے (?:(?:دوبارہ|پھر) )?(?:نہیں ملنا|ملنا نہیں) ${UR_WANT}(?![\p{L}\p{M}])`, "gu");
 const UR_NAMED_DECLINE_ALT = new RegExp(String.raw`(?<![\p{L}\p{M}])میں (?:دوبارہ|پھر) ${UR_NAME} سے (?:نہیں ملنا|ملنا نہیں) ${UR_WANT}(?![\p{L}\p{M}])`, "gu");
 const UR_OBJECT = String.raw`(?:کھانا|کافی|گانا|موسیقی|فلم)`;
-const UR_HEDGE_GAP = String.raw`(?:(?!(?:لیکن|مگر|نہیں)(?![\p{L}\p{M}]))[^.!?;۔])*?`;
+const UR_HEDGE_GAP = String.raw`(?:(?!(?:لیکن|مگر|نہیں)(?![\p{L}\p{M}]))[^.!?;۔؟؛])*?`;
 const UR_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "دوبارہ شکریہ" reads as
   // "thanks again", which the again reader already strips.
@@ -1599,8 +1604,8 @@ const UR_FEEDBACK_TABLE: [RegExp, string][] = [
   // and consumes its repeat cue within its own clause,
   // stopping at a contrast-clause boundary ("لیکن"/"مگر")
   // and never swallowing a negated decline.
-  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:مجھے یقین نہیں(?: کہ)?|شاید)${UR_HEDGE_GAP}ملنا ${UR_WANT}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
-  [new RegExp(String.raw`(?<![\p{L}\p{M}])میں${UR_HEDGE_GAP}ملنا ${UR_WANT}(?![\p{L}\p{M}])\s*[,،]?\s*(?:لیکن|مگر) مجھے یقین نہیں(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:مجھے یقین نہیں(?: کہ)?|شاید)${UR_HEDGE_GAP}(?:ملنا|یہ (?:دوبارہ|پھر) کرنا) ${UR_WANT}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])میں${UR_HEDGE_GAP}(?:ملنا|یہ (?:دوبارہ|پھر) کرنا) ${UR_WANT}(?![\p{L}\p{M}])\s*[,،]?\s*(?:لیکن|مگر) مجھے یقین نہیں(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
   // Unrelated subjects stay unread: food, weather, a film, a
   // venue or its staff with a feedback adjective is not
   // counterpart sentiment.
@@ -1633,7 +1638,7 @@ const UR_FEEDBACK_TABLE: [RegExp, string][] = [
   [new RegExp(String.raw`(?<![\p{L}\p{M}])میں (?:دوبارہ|پھر) اس سے (?:نہیں ملنا|ملنا نہیں) ${UR_WANT}(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
   [new RegExp(String.raw`(?<![\p{L}\p{M}])میں (?:(?:دوبارہ|پھر) )?(?:نہیں ملنا|ملنا نہیں) ${UR_WANT}(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
   [/(?<![\p{L}\p{M}])اس سے (?:(?:دوبارہ|پھر) )?ملنے کا کوئی ارادہ نہیں(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
-  [new RegExp(String.raw`(?<![\p{L}\p{M}])میں یہ (?:دوبارہ|پھر) نہیں کرنا ${UR_WANT}(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])میں یہ (?:دوبارہ|پھر) (?:نہیں کرنا|کرنا نہیں) ${UR_WANT}(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
   [/(?<![\p{L}\p{M}])ایک بار کافی ہے(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
   // Negative: no connection, nothing in common, not my type.
   [/(?<![\p{L}\p{M}])ہمارے درمیان کوئی (?:مطابقت|تعلق) نہیں(?: بنا)?(?![\p{L}\p{M}])/gu, "no chemistry"],

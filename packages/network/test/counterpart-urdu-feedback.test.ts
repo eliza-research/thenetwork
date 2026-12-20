@@ -63,6 +63,14 @@ describe("Urdu counterpart feedback", () => {
       "میں ملنا چاہتا ہوں", "چلو ملتے ہیں",
       "امید ہے ہم ملیں گے", "امید ہے ملیں گے",
       "ملاقات بہت اچھی تھی، میں اس سے ملنا چاہتا ہوں",
+      "میں یہ پھر کرنا چاہتا ہوں",
+      // A hedge in the previous clause/sentence does not
+      // swallow this one: ؟ and ؛ end the hedge gap, and a
+      // contrast clause still reads as a yes.
+      "شاید کل؟ میں اس سے دوبارہ ملنا چاہتا ہوں",
+      "شاید کل؛ میں اس سے دوبارہ ملنا چاہتا ہوں",
+      "شاید کل؟ میں یہ دوبارہ کرنا چاہتا ہوں",
+      "مجھے یقین نہیں، لیکن میں یہ دوبارہ کرنا چاہتا ہوں",
     ];
     for (const sample of again) {
       expect(feedbackOf(sample).again, sample).toBe(true);
@@ -85,6 +93,9 @@ describe("Urdu counterpart feedback", () => {
       "میں نہیں ملنا چاہتا", "میں ملنا نہیں چاہتا",
       "اس سے ملنے کا کوئی ارادہ نہیں", "میں اس سے نہیں ملنا چاہتی",
       "میں  اس  سے  نہیں  ملنا  چاہتا", "میں اس سے نہیں ملنا چاہتا۔",
+      // Doing it again, negation after کرنا as before it.
+      "میں یہ دوبارہ کرنا نہیں چاہتا ہوں", "میں یہ پھر کرنا نہیں چاہتی",
+      "میں یہ دوبارہ کرنا نہیں چاہتا",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -94,6 +105,7 @@ describe("Urdu counterpart feedback", () => {
     // Praise plus an adverb-free refusal still declines.
     expect(feedbackOf("وہ بہت مہربان ہے، لیکن میں اس سے نہیں ملنا چاہتا").again).toBe(false);
     expect(againDeclineForCounterpart("وہ بہت مہربان ہے، لیکن میں اس سے نہیں ملنا چاہتا", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("میں یہ دوبارہ کرنا نہیں چاہتا ہوں", ["Ana"])).toBe(true);
   });
 
   test("a named decline declines only that counterpart", () => {
@@ -198,6 +210,13 @@ describe("Urdu counterpart feedback", () => {
       ["میں اپنی بہن سے نہیں ملنا چاہتا", "neutral", false],
       ["میں دوست سے ملنا چاہتا ہوں", "neutral", false],
       ["میں فلم دیکھنا چاہتا ہوں", "neutral", false],
+      // Uncertainty about doing it again is not a yes, in
+      // either hedge position.
+      ["شاید میں یہ دوبارہ کرنا چاہتا ہوں", "neutral", false],
+      ["شاید میں یہ پھر کرنا چاہتی ہوں", "neutral", false],
+      ["مجھے یقین نہیں کہ میں یہ دوبارہ کرنا چاہتا ہوں", "neutral", false],
+      ["میں یہ دوبارہ کرنا چاہتا ہوں، مگر مجھے یقین نہیں", "neutral", false],
+      ["میں یہ دوبارہ کرنا چاہتا ہوں، لیکن مجھے یقین نہیں", "neutral", false],
     ];
     for (const [sample, sentiment, again] of benign) {
       expect(feedbackOf(sample).sentiment, sample).toBe(sentiment);
