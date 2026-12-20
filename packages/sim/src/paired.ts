@@ -1,6 +1,17 @@
 const T975 = [12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.16, 2.145, 2.131, 2.12, 2.11, 2.101, 2.093, 2.086, 2.08, 2.074, 2.069, 2.064, 2.06, 2.056, 2.052, 2.048, 2.045, 2.042];
 const T80 = [1.376, 1.061, 0.978, 0.941, 0.92, 0.906, 0.896, 0.889, 0.883, 0.879, 0.876, 0.873, 0.87, 0.868, 0.866, 0.865, 0.863, 0.862, 0.861, 0.86, 0.859, 0.858, 0.858, 0.857, 0.856, 0.856, 0.855, 0.855, 0.854, 0.854];
-const tq = (table: number[], z: number, df: number) => (df < 1 ? NaN : df <= 30 ? table[df - 1]! : z);
+// Past the table the t quantile still sits above z (df 31: 2.040, not 1.96), so
+// falling back to z would shrink every 95% CI and MDE the moment n passes 31.
+// Cornish-Fisher expansion of the t quantile around z, accurate to ~1e-4 here.
+const tq = (table: number[], z: number, df: number): number => {
+  if (df < 1) return NaN;
+  if (df <= 30) return table[df - 1]!;
+  const z2 = z * z;
+  return z
+    + (z * z2 + z) / (4 * df)
+    + (5 * z2 * z2 * z + 16 * z * z2 + 3 * z) / (96 * df * df)
+    + (3 * z2 * z2 * z2 * z + 19 * z2 * z2 * z + 17 * z * z2 - 15 * z) / (384 * df * df * df);
+};
 
 export interface Paired {
   n: number; meanA: number; meanB: number;
