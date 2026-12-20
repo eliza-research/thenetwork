@@ -11,6 +11,8 @@ import { APP_IDS, isAppId, isPrivateApp, PRIVATE_APPS, type AppId } from "./apps
 import type { PersonAppPanel, PersonSummary } from "./types.ts";
 
 const ms = (d: Date | string | null | undefined) => (d ? new Date(d).getTime() : undefined);
+/** A safety case's opened time from the console state row: only a real epoch time, else 0 (unknown). */
+export const caseOpenedAt = (v: unknown): number => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; };
 const json = <T>(v: unknown): T => (typeof v === "string" ? JSON.parse(v) : v) as T;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -101,7 +103,7 @@ export class PeopleView {
       trust: (st?.trust.get(id) as PersonAppPanel["trust"]) ?? "ok",
       messages: { in: g.n_in ?? 0, out: g.n_out ?? 0, last: ms(g.last) },
       opportunities: (opps as any[])[0]?.n ?? 0,
-      cases: (st?.cases ?? []).filter(c => c.memberId === id).map(c => ({ id: String(c.id), level: String(c.level), status: String(c.status), opened: Number(c.opened) || 0 })),
+      cases: (st?.cases ?? []).filter(c => c.memberId === id).map(c => ({ id: String(c.id), level: String(c.level), status: String(c.status), opened: caseOpenedAt(c.opened) })),
     };
   }
 
