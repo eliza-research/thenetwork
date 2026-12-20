@@ -1536,6 +1536,142 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Vietnamese counterpart feedback, read from one table: every
+// cue is rewritten to the canonical English shape the readers
+// below already read, so "tôi rất thích buổi gặp", "chúng tôi
+// hợp nhau", "không có điểm chung", "tôi cảm thấy khó xử",
+// "tôi muốn gặp lại" and "tôi không muốn gặp lại" land in the
+// same positive / negative / again / decline states as their
+// English forms. Repeated spaces collapse first, so a
+// double-spaced decline ("không  muốn  gặp  lại") still
+// declines. Word edges are Unicode letter boundaries, not \b
+// (which is ASCII-only and splits words like "muốn" at the
+// diacritic), and a captured name is one full Unicode token,
+// so "José" is never read as "Jos" and declining "Robin"
+// never declines "Rob". Guards run first: gratitude ("cảm ơn
+// lần nữa" is thanks, not a repeat), a hedge ("tôi không chắc
+// có muốn gặp lại không", "có lẽ tôi muốn gặp lại Ana") and a
+// negated negative ("buổi gặp không chán", "anh ấy không thô
+// lỗ") stay unread, matching the English readers; the hedge
+// consumes its repeat cue for a named counterpart exactly as
+// for an unnamed one. A negated meet-again ("không muốn gặp
+// lại Ana", "không muốn gặp Ana lần nữa") is a decline, never
+// an again, and is matched before the generic fallback, so
+// praise plus refusal ("anh ấy rất tốt bụng, nhưng tôi không
+// muốn gặp lại") still declines and declining Ana never
+// declines Marko. Praise and dislike stay anchored to the
+// meeting or the person, and the unrelated-object guard (món
+// ăn, cà phê, âm nhạc, bộ phim) runs before the generic
+// "thích" rewrite in both word orders, so food, coffee, music,
+// weather, staff and film remarks never read as counterpart
+// sentiment. Chemistry praise ("chúng tôi hợp nhau") rewrites
+// to "really enjoyed", never "we clicked", which the again
+// reader reads as a repeat. A body with no Vietnamese marker
+// is left untouched.
+const VI_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:gặp|buổi|hợp nhau|cảm ơn|muốn|thích|chán|khó xử|thô lỗ|điểm chung|gu của|một lần là đủ|có lẽ|không chắc|chưa chắc|món ăn|cà phê|bộ phim|nhân viên|thời tiết|thoải mái|tốt bụng|thân thiện|hài hước|dễ thương|cuộc trò chuyện|diễn ra|lần nữa|làm lại việc|hy vọng|chúng tôi|anh ấy|cô ấy|kỳ lạ|đặc biệt|dễ nói chuyện|khoảng thời gian|vui)(?![\p{L}\p{M}])/u;
+const VI_NAME = String.raw`(?<name>(?!(?:anh|chị|cô|ông|bà|họ|em|bạn|trai|gái|phim|nữa|lại|lần|mai|nhưng|thêm|việc|điều|ấy|không|chắc|muốn|vui|nhé)(?![\p{L}\p{M}]))[\p{L}][\p{L}\p{M}'-]*)`;
+const VI_NAMED_DECLINE_AGAIN = new RegExp(String.raw`(?<![\p{L}\p{M}])(?:không|chẳng) muốn gặp lại ${VI_NAME}(?![\p{L}\p{M}])`, "gu");
+const VI_NAMED_DECLINE_ONCE_MORE = new RegExp(String.raw`(?<![\p{L}\p{M}])(?:không|chẳng) muốn gặp ${VI_NAME} (?:lần nữa|nữa)(?![\p{L}\p{M}])`, "gu");
+const VI_OBJECT = String.raw`(?:món ăn|cà phê|âm nhạc|bộ phim|phim|thời tiết)`;
+const VI_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "cảm ơn lần nữa" reads as
+  // "thanks again", which the again reader already strips.
+  [/(?<![\p{L}\p{M}])cảm ơn(?: nhiều)? lần nữa(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])cảm ơn(?: nhiều)?(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or unnamed,
+  // and consumes its repeat cue within its own clause.
+  [/(?<![\p{L}\p{M}])(?:tôi )?(?:không chắc|chưa chắc|không rõ|có lẽ)[^.!?;]*?(?:gặp lại(?: [\p{L}][\p{L}\p{M}'-]*)?|gặp (?:[\p{L}][\p{L}\p{M}'-]* )?lần nữa|làm lại việc này)(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [/(?<![\p{L}\p{M}])(?:tôi )?(?:rất )?muốn gặp lại(?: [\p{L}][\p{L}\p{M}'-]*)?[^.!?;]*?nhưng (?:tôi )?(?:không chắc|chưa chắc)(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film, a
+  // venue or its staff with a feedback adjective is not
+  // counterpart sentiment.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:món ăn|cà phê|bộ phim|phim|âm nhạc|thời tiết|nhà hàng|quán)(?: này)? (?:rất )?(?:ngon|hay|chán|tệ|kỳ lạ|đẹp|tuyệt vời|tuyệt|dở|vui)(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [/(?<![\p{L}\p{M}])ghế(?: này)? (?:rất )?(?:cứng|thoải mái)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])nhân viên (?:rất )?(?:thân thiện|thô lỗ|tốt bụng|khó chịu)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:muốn|không muốn) xem lại (?:bộ phim|phim)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:muốn|không muốn) gặp lại (?:anh trai|chị gái|em trai|em gái|bạn tôi)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the food, coffee, music or film is not praise of
+  // the counterpart: the object guard runs before the generic
+  // "thích" rewrite, for dislike as for praise, in both word
+  // orders.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:tôi )?(?:rất )?(?:thích|không thích) ${VI_OBJECT}(?: này)?(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${VI_OBJECT}(?: này)? tôi (?:rất )?(?:không )?thích(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  // Negated negatives stay negated in the shape the negation
+  // reader reads.
+  [/(?<![\p{L}\p{M}])(?:buổi gặp|buổi hẹn|cuộc trò chuyện) không (?:quá )?chán(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])(?:anh ấy|cô ấy) không (?:quá )?thô lỗ(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])(?:tôi )?không cảm thấy (?:khó xử|không thoải mái)(?![\p{L}\p{M}])/gu, "not uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:buổi gặp|buổi hẹn) không (?:quá )?tệ(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  [/(?<![\p{L}\p{M}])không (?:quá )?kỳ lạ(?![\p{L}\p{M}])/gu, "it was not weird"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false, never
+  // again=true, and a named decline declines only that name.
+  [VI_NAMED_DECLINE_AGAIN, "don't want to meet them again"],
+  [VI_NAMED_DECLINE_ONCE_MORE, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:tôi )?(?:không|chẳng) muốn gặp lại(?: anh ấy| cô ấy| bạn ấy| nữa)?(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:tôi )?(?:không|chẳng) muốn gặp (?:anh ấy |cô ấy |bạn ấy )?lần nữa(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:tôi )?không có ý định gặp lại(?: anh ấy| cô ấy)?(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:tôi )?(?:không|chẳng) muốn (?:làm lại|lặp lại) (?:việc này|điều này)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])một lần là đủ(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no chemistry, no click, nothing in common, not
+  // my type.
+  [/(?<![\p{L}\p{M}])(?:chúng tôi )?không hợp nhau(?: chút nào)?(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])(?:chúng tôi )?không có điểm chung(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])(?:chúng tôi )?không có nhiều điểm chung(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])(?:anh ấy |cô ấy )?không phải gu của tôi(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:tôi )?không thích (?:buổi gặp|buổi hẹn)(?: chút nào)?(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:buổi gặp|buổi hẹn) không vui(?![\p{L}\p{M}])/gu, "was not fun"],
+  [/(?<![\p{L}\p{M}])không vui chút nào(?![\p{L}\p{M}])/gu, "was not fun"],
+  // Negative: awkward, uncomfortable, rude, boring, weird,
+  // meh. Bare adjectives stay anchored to the meeting or the
+  // person, so a self state ("tôi mệt") or a chair never
+  // reads.
+  [/(?<![\p{L}\p{M}])(?:tôi )?cảm thấy (?:rất )?khó xử(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:tôi )?cảm thấy không thoải mái(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:anh ấy|cô ấy) (?:rất )?thô lỗ(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:buổi gặp|buổi hẹn) (?:rất )?tệ(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])mọi thứ diễn ra (?:rất )?tệ(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:buổi gặp|buổi hẹn|cuộc trò chuyện) (?:rất )?chán(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:cảm giác |rất )?kỳ lạ(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])không có gì đặc biệt(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the person.
+  // Chemistry praise rewrites to "really enjoyed", never "we
+  // clicked", which the again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:chúng tôi )?(?:rất )?hợp nhau(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:nói chuyện (?:với (?:anh ấy|cô ấy) )?rất dễ(?: dàng)?|dễ nói chuyện)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])chúng tôi cười rất nhiều(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:tôi )?đã có (?:một )?khoảng thời gian (?:vui vẻ|tuyệt vời)(?![\p{L}\p{M}])/gu, "had a good time"],
+  [/(?<![\p{L}\p{M}])(?:chúng tôi )?có nhiều điểm chung(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])rất vui được gặp (?:anh ấy|cô ấy|bạn)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])chúng tôi nói chuyện rất hợp(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:tôi )?cảm thấy (?:rất )?thoải mái(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:tôi )?(?:rất )?thích (?:buổi gặp|buổi hẹn|anh ấy|cô ấy)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])mọi thứ diễn ra tốt đẹp(?![\p{L}\p{M}])/gu, "went well"],
+  [/(?<![\p{L}\p{M}])(?:buổi gặp|buổi hẹn|buổi tối) (?:rất )?(?:tuyệt vời|tuyệt|vui|thú vị)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])cuộc trò chuyện (?:rất )?thú vị(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:anh ấy|cô ấy) (?:rất )?(?:tốt bụng|thân thiện|hài hước|dễ thương)(?![\p{L}\p{M}])/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it
+  // again. Named forms first, then the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:tôi )?(?:rất )?muốn gặp lại ${VI_NAME}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:tôi )?(?:rất )?muốn gặp ${VI_NAME} (?:lần nữa|nữa)(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [/(?<![\p{L}\p{M}])(?:tôi )?(?:rất )?muốn gặp lại(?: anh ấy| cô ấy| bạn ấy| nữa)?(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])(?:tôi )?(?:rất )?muốn gặp (?:anh ấy |cô ấy |bạn ấy )?lần nữa(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])(?:tôi )?hy vọng (?:sẽ )?gặp lại(?: anh ấy| cô ấy)?(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])gặp lại nhé(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])(?:tôi )?(?:rất )?muốn (?:làm lại|lặp lại) (?:việc này|điều này)(?![\p{L}\p{M}])/gu, "want to meet again"],
+];
+function vietnameseFeedbackText(t: string, keepNamedDecline = false): string {
+  if (!VI_FEEDBACK_MARKER.test(t)) return t;
+  let out = t.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name} again`;
+    out = out.replace(VI_NAMED_DECLINE_AGAIN, keep);
+    out = out.replace(VI_NAMED_DECLINE_ONCE_MORE, keep);
+  }
+  for (const [rx, repl] of VI_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1687,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = vietnameseFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1740,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = vietnameseFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
