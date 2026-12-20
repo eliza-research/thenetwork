@@ -54,6 +54,8 @@ test.each([
   ["I can't see why not", "yes"],
   ["Why the heck not!", "yes"],
   ["Let's do that.", "yes"],
+  ["That's a no from him.", "unsure"],
+  ["It's a no from her.", "unsure"],
   ["That would work for me.", "yes"],
   ["That wouldn't work for me.", "no"],
   ["Let's not do that.", "no"],
