@@ -4797,6 +4797,23 @@ export class NetworkService implements RuntimeHost {
         const membership = await this.people.getMembership(person.id, rt.app.id);
         if (membership?.memberId !== memberId || membership.state !== "active" || membership.review !== null) return "ignored";
       }
+      if (signedDirect && !reportReply && rt.app.id === "ntwrk" && /^join\s/i.test(ev.text.trim())
+        && this.namedApp(ev.text) === rt.app.id && rt.signedMemberTurn(memberId, rowId)) {
+        rt.unit.memberCommand = async tx => {
+          const owner = { app: rt.app, memberId, e164: signedDirect.from };
+          const binding = await memberCommandOwner(tx, this.accountsFor(tx), owner);
+          if (!binding?.member) return;
+          const status = !rt.matchingAllowed || !n.matchingEnabled()
+            ? "New introductions are paused here."
+            : effectiveParticipation(binding.member, t).state === "paused"
+              ? "You paused introductions. Say “resume matching” to turn them back on."
+              : "This message didn’t start a new search. Tell me who you’d like to meet.";
+          rt.unit.inbound = inbound;
+          rt.guardedSystemReply(memberId, `sys:${rowId}`,
+            `You’ve already joined The Network. ${status} Ask “Anything fun?” for public events.`, "membership_status");
+        };
+        return "handled" as const;
+      }
       const careerSearch = commandText && isCareerDomain(rt.app.id) && careerSearchCommand(ev.text);
       if (careerSearch) {
         const reason = "career_candidate_search" as const;

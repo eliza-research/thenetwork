@@ -725,6 +725,53 @@ test("a Network member's question that names a seat or swap word does not post a
 }, 60_000);
 
 // spec/soloConcierge.md, "Story: Get ideas for my own time"
+// spec/product/stories.md, "Routing and authorization are app-bound"
+// spec/soloConciergeJourney.md, "Story: Get current public ideas without involving other members"
+test("a repeat join checks this membership and offers a real solo next step while introductions are paused", async () => {
+  const phone = "+12125550982";
+  const ask = async (step: string, text: string) => {
+    clock.advance(MINUTE);
+    const request = turn(`first-value-${step}`, phone, text);
+    const response = await post(request);
+    expect(response.status).toBe(200);
+    const value = await response.json();
+    expect(await (await post(request)).json()).toEqual(value);
+    return value;
+  };
+  const before = escaped;
+  expect(await ask("new", "join network")).toMatchObject({ outcome: "handled", reason: "onboarding_asked" });
+  expect(await ask("join", "Casey, 30")).toMatchObject({ reason: "joined" });
+  await ask("interest", "Friends, that's all");
+  await ask("location", "I live in Greenpoint and like climbing.");
+  await ask("time", "Tuesday after 6 pm");
+  await ask("format", "One on one");
+  const person = await service.accounts.personFor(phone);
+  if (!person) throw new Error("Missing account after joining");
+  const memberships = await service.people.memberships(person.id);
+  const receipt = await ask("return", "join network");
+  expect(receipt).toMatchObject({ outcome: "handled", app: "ntwrk", delivery: "collected" });
+  expect(receipt.replies).toHaveLength(1);
+  expect(receipt.replies[0]).toMatch(/already.*joined.*Network/i);
+  expect(receipt.replies[0]).toMatch(/introductions.*paused/i);
+  expect(receipt.replies[0]).toMatch(/anything fun/i);
+  expect(receipt.replies[0]).not.toMatch(/Casey|friends[.]help|Greenpoint|climbing/i);
+  expect(await service.people.memberships(person.id)).toEqual(memberships);
+  const url = "https://www.nycgovparks.org/events/2026/10/13/beginner-climbing";
+  expect(await importPublicEvents(sql, clock, async () => Response.json([{
+    guid: "9812", title: "Beginner climbing night", categories: "Climbing | All ages", location: "McCarren Park",
+    coordinates: "40.7206,-73.9518", starttime: "2026-10-13T19:00:00", endtime: "2026-10-13T20:00:00", link: { url },
+  }]))).toMatchObject({ published: true, events: 1 });
+  const plan = await ask("solo", "Anything fun?");
+  expect(plan).toMatchObject({ outcome: "handled", reason: "solo_events" });
+  expect(plan.replies[0]).toContain("Beginner climbing night");
+  expect(plan.replies[0]).toContain(url);
+  expect(plan.replies[0]).not.toMatch(/booked|confirmed a partner/i);
+  await ask("stop", "STOP");
+  const stopped = await ask("after-stop", "join network");
+  expect(stopped.replies.join(" ")).not.toMatch(/already.*joined|anything fun|Casey|Greenpoint/i);
+  expect(escaped).toBe(before);
+});
+
 test("signed solo concierge offers current public listings without recruiting another member", async () => {
   await server.stop(true);
   await service.close();
@@ -795,7 +842,7 @@ test("signed solo concierge offers current public listings without recruiting an
     const adultWelcome = "Hi Ari, I'm friends.help's planner (an AI). Now and then I'll suggest a person or plan that seems worth your time, and you can always ask me for something. Reply STOP anytime to opt out. To start: what would you like more of in your life right now?";
     expect(welcomes).toEqual(new Map([
       [adult, adultWelcome],
-      [teen, "Hi Ari, I'm friends.help's planner (an AI). Since you're under 18, I won't introduce you to other members, but I can suggest public places and events. If you tell me your birthday (month, day and year), I can look for friends close to your age. Reply STOP anytime to opt out. What are you into?"],
+      [teen, "Hi Ari, I'm friends.help's planner (an AI). I can suggest public places and events now. For friendship introductions, we need your birthday (month, day and year) and must verify everyone's age. Reply STOP anytime to opt out. What are you into?"],
       [senior, adultWelcome],
     ]));
     const before = escaped;
