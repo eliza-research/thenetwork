@@ -48,7 +48,8 @@ describe.skipIf(!pgAvailable)("ops precision (Postgres)", () => {
       expect(g.state().opportunities.find(o => o.id === id)).toMatchObject({ source: "player", review: { decision: "approve" } });
       expect(await read()).toEqual({ decided: 1, clean: 0 });
       // An engine proposal approved without an edit counts.
-      const next = g.state().opportunities.find(o => o.source === "engine" && o.state === "IN_REVIEW")!;
+      const next = g.state().opportunities.find(o => o.source === "engine" && o.state === "IN_REVIEW"
+        && o.participants.every(member => g.consent?.eligible(member, o.id)))!;
       expect(next).toBeDefined();
       await control({ type: "review", oppId: next.id, decision: "approve", secondsSpent: 15 });
       expect(await read()).toEqual({ decided: 2, clean: 1 });
