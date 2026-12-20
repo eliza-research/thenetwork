@@ -1505,8 +1505,138 @@ function unnegatedMatch(rx: RegExp, t: string): boolean {
   return false;
 }
 
+// Spanish venue feedback, read from one table: every cue is rewritten to the
+// canonical English shape the readers above already read, so "el lugar estaba
+// cerrado", "muy ruidoso", "sin sitio para sentarse" and "no quiero volver
+// alli" land in the same closed / issue / no-return states as their English
+// forms (the Spanish twin of the Portuguese table in #26440). Accents are
+// optional. Guards run first: a regular-hours schedule ("cierra los lunes"),
+// a negated cue ("no estaba lleno", "sin cola") and praise or dislike of the
+// food rather than the venue stay unread, matching the English readers. A
+// body with no Spanish marker is left untouched.
+const ES_VENUE_MARKER = /\b(?:lugar|sitio|estaba|estaban|cerrado|cerrada|cerrados|cerradas|cerro|cierra|cierran|ruidoso|ruidosa|ruidosisimo|ruido|lleno|llena|llenisimo|abarrotado|caro|cara|carisimo|gusto|encanto|odie|volver|vuelvo|vuelve|cola|fila|sillas|mesas|asientos|raro|rara|extrano|extrana|sospechoso|sospechosa|acogedor|acogedora|genial|maravilloso|maravillosa|precioso|preciosa|restaurante|parque|cafeteria|cerveceria|plaza|terraza|habia|podia|pudimos|conseguimos|prefiero|ambiente|vibra|precios?|espacio|sentarse|sentarnos|interesa|interes|ensordecedor|quebro|tapiado|tapiada|apagadas|funciona|funcionar|robo|fortuna|incomodo|incomoda|incomodos|incomodas|musica|espera|hombro|clausurado|clausurada|muerto|muerta|alli|ahi|proxima|descarto|paso|malisimo|buenisima|comida|tranquilo|apretado|apretada|inflados|abusivos|absurdo|absurdos|exorbitantes|lunes|martes|miercoles|jueves|viernes|sabados|domingos|reformas|llave|puertas|alfiler)\b|\bsolo de pie\b|\bde pie\b/;
+const ES_VENUE_TABLE: [RegExp, string][] = [
+  // Regular hours are a schedule, not a closure (the English reader drops these).
+  [/\b(?:cerrado|cerrada|cierra|cierran)\s+(?:los\s+)?lunes\b/g, "closed on mondays"],
+  [/\b(?:cerrado|cerrada|cierra|cierran)\s+(?:los\s+)?martes\b/g, "closed on tuesdays"],
+  [/\b(?:cerrado|cerrada|cierra|cierran)\s+(?:los\s+)?miercoles\b/g, "closed on wednesdays"],
+  [/\b(?:cerrado|cerrada|cierra|cierran)\s+(?:los\s+)?jueves\b/g, "closed on thursdays"],
+  [/\b(?:cerrado|cerrada|cierra|cierran)\s+(?:los\s+)?viernes\b/g, "closed on fridays"],
+  [/\b(?:cerrado|cerrada|cierra|cierran)\s+(?:los\s+)?sabados\b/g, "closed on saturdays"],
+  [/\b(?:cerrado|cerrada|cierra|cierran)\s+(?:los\s+)?domingos\b/g, "closed on sundays"],
+  [/\b(?:cerrado|cerrada|cierra|cierran)\s+(?:entre semana|los dias de semana)\b/g, "closed on weekdays"],
+  [/\b(?:cerrado|cerrada|cierra|cierran)\s+(?:los\s+)?fines de semana\b/g, "closed on weekends"],
+  // Negated cues stay negated in the shape the negation reader understands.
+  [/\bno\s+(?:estaba|esta|era|fue)\s+(?:todo\s+)?cerrad[oa]\b/g, "the place was open"],
+  [/\bno\s+cerro\b/g, "did not close"],
+  [/\bno\s+(?:estaba|esta|era|fue)?\s*(?:muy|tan|demasiado)?\s*ruidos[oa]\b/g, "not too loud"],
+  [/\bni\s+(?:siquiera\s+)?(?:muy\s+)?ruidos[oa]\b/g, "not too loud"],
+  [/\bno\s+(?:estaba|esta|era|fue)?\s*(?:muy|tan|demasiado)?\s*(?:lleno|llena|abarrotado|abarrotada)\b/g, "not crowded"],
+  [/\bni\s+(?:siquiera\s+)?(?:muy\s+)?(?:lleno|llena|abarrotado|abarrotada)\b/g, "not crowded"],
+  [/\bno\s+(?:estaba|esta|era|fue)?\s*(?:muy|tan|demasiado)?\s*car[oa]\b/g, "not too expensive"],
+  [/\bno\s+habia\s+(?:mucha\s+)?(?:cola|fila)\b/g, "no long line"],
+  [/\bsin\s+(?:cola|fila)\b/g, "no long line"],
+  [/\bno\s+me\s+encanto\s+(?:el|la)\s+(?:lugar|sitio|bar|cafe|restaurante|parque|plaza|cafeteria|cerveceria|local)\b/g, "did not love the place"],
+  [/\bno\s+era\s+un\s+(?:lugar|sitio)\s+(?:malo|horrible|terrible)\b/g, "the place was not bad"],
+  [/\bhabia\s+(?:mucho\s+|bastante\s+)?(?:sitio|lugar)\s+para\s+sentarse\b/g, "there was seating"],
+  // No return / rejection of this venue.
+  [/\bno\s+(?:quiero|pienso|voy\s+a|pretendo)\s+volver(?:\s+(?:alli|ahi|a\s+ese\s+(?:lugar|sitio|bar)|a\s+ese\s+restaurante))?\b/g, "won't go back there"],
+  [/\bnunca\s+mas\s+(?:vuelvo|volvere|voy)(?:\s+(?:alli|ahi|a\s+ese\s+(?:lugar|sitio|bar)))?\b/g, "never going back"],
+  [/\bno\s+vuelvo(?:\s+(?:alli|ahi|a\s+ese\s+(?:lugar|sitio|bar)))?\b/g, "not going back there"],
+  [/\bno\s+me\s+interesa\s+(?:ese|este|aquel|esa|esta|aquella)\s+(?:lugar|sitio|bar|cafe|restaurante|parque|plaza|cafeteria|cerveceria|local)\b/g, "not interested in that place"],
+  [/\bsin\s+interes\s+en\s+(?:ese|este|aquel)\s+(?:lugar|sitio|bar|restaurante)\b/g, "not interested in that place"],
+  [/\bno\s+tengo\s+interes\s+en\s+(?:ese|este|aquel|esa|esta|aquella)\s+(?:lugar|sitio|bar|cafe|restaurante|parque|plaza|cafeteria|cerveceria|local)\b/g, "not interested in that place"],
+  [/\bno\s+me\s+gusto\s+(?:ese|este|aquel)\s+(?:lugar|sitio|bar|cafe|restaurante|parque|plaza|cafeteria|cerveceria|local)\b/g, "don't like that place"],
+  [/\bno\s+me\s+interesa\s+(?:en\s+)?(?:el\s+|la\s+)?/g, "not interested in "],
+  [/\bno\s+tengo\s+interes\s+en\s+(?:el\s+|la\s+)?/g, "not interested in "],
+  [/\bprefiero\s+(?:ir\s+)?a\s+otro\s+(?:lugar|sitio|bar|restaurante)\b/g, "rather go somewhere else"],
+  [/\b(?:mejor\s+)?otro\s+(?:lugar|sitio|bar|restaurante)\s+la\s+proxima\s+vez\b/g, "different place next time"],
+  [/\bla\s+proxima\s+vez\s+otro\s+(?:lugar|sitio|bar|restaurante)\b/g, "different place next time"],
+  [/\b(?:descarto|paso\s+de)\s+(?:ese|este|aquel)\s+(?:lugar|sitio|bar|restaurante)\b/g, "skip that place"],
+  // Closed.
+  [/\b(?:el\s+|la\s+|ese\s+|este\s+)?(?:lugar|sitio|bar|restaurante|cafe|cafeteria|cerveceria|parque|local)\s+cerro\s+(?:definitivamente|para\s+siempre|sus\s+puertas|permanentemente)\b/g, "the place closed down"],
+  [/\bcerro\s+(?:definitivamente|para\s+siempre|sus\s+puertas)\b/g, "closed down"],
+  [/\bcerrad[oa]\s+por\s+(?:reformas|obras)\b/g, "closed for renovations"],
+  [/\bcerrad[oa]\s+por\s+(?:un\s+)?evento\s+privado\b/g, "closed for a private event"],
+  [/\bcerrad[oa]\s+(?:definitivamente|permanentemente)\b/g, "permanently closed"],
+  [/\bcerro\s+permanentemente\b/g, "permanently closed"],
+  [/\b(?:el\s+|la\s+|ese\s+)?(?:lugar|sitio|bar|restaurante|cafe|cafeteria|cerveceria|parque|plaza|local)\s+(?:ya\s+no\s+funciona|dejo\s+de\s+funcionar)\b/g, "the place shut down"],
+  [/\b(?:el\s+|la\s+|ese\s+)?(?:lugar|sitio|bar|restaurante|cafe|cafeteria|cerveceria|parque|plaza|local)\s+quebro\b/g, "the place out of business"],
+  [/\bluces\s+(?:estaban\s+)?apagadas\b/g, "lights were off"],
+  [/\b(?:estaba|esta)\s+cerrad[oa]\s+con\s+llave\b/g, "it was locked up"],
+  [/\b(?:estaba|esta)\s+(?:todo\s+)?cerrad[oa]\b/g, "it was closed"],
+  [/\b(?:el\s+|la\s+|ese\s+|este\s+|esa\s+)?(?:lugar|sitio|bar|restaurante|cafe|cafeteria|cerveceria|parque|plaza|local)\s+(?:estaba|esta|fue)\s+cerrad[oa]\b/g, "the place was closed"],
+  [/\bcerrad[oa]\s+hoy\b/g, "the place is closed"],
+  [/\b(?:estaba|esta)\s+clausurad[oa]\b/g, "it was closed"],
+  [/\b(?:estaba|esta)\s+tapiad[oa]\b/g, "it was boarded up"],
+  [/\bcon\s+tablones\b/g, "boarded up"],
+  // Issues: loud, crowded, expensive, seating, vibe.
+  [/\bno\s+se\s+podia\s+(?:oir|escuchar)\b|\bno\s+podia\s+(?:oir|escuchar)\b|\bno\s+se\s+escuchaba\b/g, "couldn't hear"],
+  [/\b(?:musica|sonido)\s+(?:estaba\s+|era\s+|fue\s+)?muy\s+alt[oa]\b/g, "too loud"],
+  [/\bmuy\s+ruidos[oa]\b|\bdemasiado\s+ruidos[oa]\b|\bdemasiado\s+ruido\b|\bmucho\s+ruido\b|\bruidosisim[oa]\b/g, "too loud"],
+  [/\bensordecedor(?:a)?\b/g, "deafening"],
+  [/\b(?:estaba|esta|era)\s+ruidos[oa]\b/g, "too loud"],
+  [/\bmuy\s+(?:lleno|llena|abarrotado|abarrotada)\b|\bdemasiado\s+(?:lleno|llena|abarrotado|abarrotada)\b|\bllenisim[oa]\b/g, "too crowded"],
+  [/\b(?:estaba|esta|era)\s+(?:lleno|llena|abarrotado|abarrotada)\b/g, "crowded"],
+  [/\bsin\s+espacio\b/g, "no space"],
+  [/\b(?:cola|fila)\s+(?:muy\s+)?(?:larga|enorme)\b|\bmucha\s+(?:cola|fila)\b/g, "long line"],
+  [/\buna\s+hora\s+de\s+(?:espera|cola|fila)\b|\bespera\s+(?:larga|enorme|de\s+una\s+hora)\b/g, "hour wait"],
+  [/\bhombro\s+con\s+hombro\b/g, "shoulder to shoulder"],
+  [/\bmuy\s+apretad[oa]s?\b|\bno\s+cabia\s+un\s+alfiler\b/g, "packed"],
+  [/\bmuy\s+car[oa]\b|\bdemasiado\s+car[oa]\b|\bcarisim[oa]\b/g, "too expensive"],
+  [/\bprecios?\s+(?:abusivos?|absurdos?|exorbitantes?|inflados?)\b/g, "overpriced"],
+  [/\bfue\s+un\s+robo\b|\bun\s+robo\b/g, "rip off"],
+  [/\bcosto\s+una\s+fortuna\b/g, "cost a fortune"],
+  [/\b(?:estaba|esta|era)\s+car[oa]\b/g, "too expensive"],
+  [/\bsin\s+(?:sitio|lugar)\s+para\s+sentarse\b|\bno\s+habia\s+(?:donde|sitio|lugar)\s+para\s+sentarse\b|\bno\s+habia\s+donde\s+sentarse\b|\bno\s+encontramos\s+(?:sitio|lugar)\s+para\s+sentarnos\b/g, "nowhere to sit"],
+  [/\bsin\s+sillas\b/g, "no chairs"],
+  [/\bsin\s+mesas(?:\s+libres)?\b/g, "no tables"],
+  [/\bsin\s+asientos\b/g, "no seats"],
+  [/\bsolo\s+(?:habia\s+(?:sitio|lugar)\s+)?de\s+pie\b/g, "standing room only"],
+  [/\bsillas\s+incomodas\b/g, "uncomfortable chairs"],
+  [/\bno\s+(?:pudimos\s+conseguir|conseguimos)\s+(?:una\s+)?mesa\b/g, "couldn't get a table"],
+  [/\basientos\s+(?:malos|incomodos)\b/g, "bad seating"],
+  [/\b(?:ambiente|clima|vibra)\s+(?:muy\s+)?(?:rar[oa]|extran[oa])\b/g, "weird vibe"],
+  [/\b(?:lugar|sitio)\s+(?:medio\s+)?(?:raro|extrano|sospechoso)\b|\bmedio\s+sospechoso\b/g, "sketchy place"],
+  [/\b(?:estaba\s+)?muert[oa]\s+(?:alli|ahi)\s+dentro\b/g, "dead in there"],
+  [/\bambiente\s+incomodo\b/g, "awkward place"],
+  // Liked / disliked the venue itself (not the food: those nouns never match).
+  [/\bodie\s+(?:el|la|ese|este|esa)\s+(?:lugar|sitio|bar|cafe|restaurante|parque|plaza|cafeteria|cerveceria|local)\b/g, "hated the place"],
+  [/\bno\s+me\s+gusto\s+(?:el|la)\s+(?:lugar|sitio|bar|cafe|restaurante|parque|plaza|cafeteria|cerveceria|local)\b/g, "hated the place"],
+  [/\bque\s+(?:lugar|sitio)\s+tan\s+(?:horrible|terrible|malisimo)\b/g, "terrible place"],
+  [/\b(?:lugar|sitio)\s+(?:horrible|terrible|malisimo)\b/g, "terrible place"],
+  [/\b(?:lugar|sitio)\s+sucio\b/g, "dirty place"],
+  [/\b(?:el\s+|la\s+|ese\s+)?(?:lugar|sitio|bar|restaurante|cafe|cafeteria|parque|plaza|local)\s+(?:estaba|esta|era|fue)\s+(?:horrible|terrible|malisimo)\b/g, "the place was terrible"],
+  [/\b(?:el\s+|la\s+|ese\s+)?(?:lugar|sitio|bar|restaurante|cafe|cafeteria|parque|plaza|local)\s+(?:estaba|esta|era|fue)\s+sucio\b/g, "the place was dirty"],
+  [/\bme\s+(?:encanto|gusto\s+mucho|gusto)\s+(?:el|la|ese|esa|este|esta)\s+(?:lugar|sitio|bar|cafe|restaurante|parque|plaza|cafeteria|cerveceria|local)\b/g, "loved the place"],
+  [/\bque\s+(?:lugar|sitio)\s+tan\s+acogedor\b/g, "cozy place"],
+  [/\bque\s+(?:lugar|sitio)\s+tan\s+(?:genial|increible|bonito|maravilloso|precioso|agradable|bueno)\b/g, "great place"],
+  [/\b(?:lugar|sitio)\s+acogedor\b/g, "cozy place"],
+  [/\b(?:lugar|sitio)\s+(?:genial|increible|bonito|maravilloso|precioso)\b/g, "great place"],
+  [/\b(?:el\s+|la\s+|ese\s+|este\s+)?(?:lugar|sitio|bar|restaurante|cafe|cafeteria|parque|plaza|local)\s+(?:estaba|esta|era|fue)\s+acogedor\b/g, "the place was cozy"],
+  [/\b(?:el\s+|la\s+|ese\s+|este\s+)?(?:lugar|sitio|bar|restaurante|cafe|cafeteria|parque|plaza|local)\s+(?:estaba|esta|era|fue)\s+(?:genial|increible|bonito|maravilloso|precioso|agradable|bueno)\b/g, "the place was great"],
+  // Venue nouns, so a plain mention still reads neutral like the English one.
+  [/\brestaurante\b/g, "restaurant"],
+  [/\bcafeteria\b/g, "coffee shop"],
+  [/\bcerveceria\b/g, "brewery"],
+  [/\bparque\b/g, "park"],
+  [/\bplaza\b/g, "park"],
+  [/\bterraza\b/g, "patio"],
+  [/\blugar\b/g, "place"],
+  [/\bsitio\b/g, "place"],
+  [/\blocal\b/g, "place"],
+];
+function spanishVenueText(t: string): string {
+  const folded = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (!ES_VENUE_MARKER.test(folded)) return t;
+  let out = folded;
+  for (const [rx, repl] of ES_VENUE_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedbackExtracted {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const raw = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = spanishVenueText(raw);
   // "Closed on Mondays" is a regular-hours schedule, not a closed venue: drop the
   // plural-weekday schedule before testing, so only a real closure counts.
   const report = t.replace(/\bclosed(?:\s+down)?\s+(?:on\s+)?(?:mondays|tuesdays|wednesdays|thursdays|fridays|saturdays|sundays|weekdays|weekends)\b/g, "");
@@ -1517,9 +1647,15 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
     if (unnegatedMatch(rx, t)) venueIssues.push(issue);
   }
   const refusal = /^(?:i'm |i am |we're |we are )?not interested in ([^,;!?\n]+?)(?:[,;]\s*([^;!?\n]+))?[.!]*$/.exec(t.trim());
-  const namedRefusal = !!refusal && (!refusal[2] || venueIssues.length > 0) && (bookedVenue
-    ? normText(bookedVenue) === refusal[1]
-    : CITY_IDS.some(city => seedVenuesForCity(city).some(v => normText(v.name) === refusal[1])));
+  // Match a named refusal against the name as written, before the venue-noun
+  // rewrites turn "Cafeteria Aurora" into "coffee shop aurora".
+  const rawFolded = raw.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const rawRefusal = /^(?:i'm |i am |we're |we are )?(?:not interested in|no me interesa(?: en)?(?: el| la)?|no tengo interes en(?: el| la)?) ([^,;!?\n]+?)(?:[,;]\s*([^;!?\n]+))?[.!]*$/.exec(rawFolded.trim());
+  const target = rawRefusal?.[1] ?? refusal?.[1];
+  const foldName = (s: string) => normText(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const namedRefusal = !!target && (!(rawRefusal?.[2] ?? refusal?.[2]) || venueIssues.length > 0) && (bookedVenue
+    ? foldName(bookedVenue) === foldName(target)
+    : CITY_IDS.some(city => seedVenuesForCity(city).some(v => foldName(v.name) === foldName(target))));
   const notInterested = VENUE_REJECT_RX.test(t) || VENUE_NO_RETURN.test(t) || namedRefusal;
   const disliked = venueClosed || venueIssues.length > 0 || notInterested || unnegatedMatch(VENUE_DISLIKED_RX, t);
   const liked = !disliked && unnegatedMatch(VENUE_LIKED_RX, t);
