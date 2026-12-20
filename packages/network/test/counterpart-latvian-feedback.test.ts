@@ -74,6 +74,7 @@ describe("Latvian counterpart feedback", () => {
       "negribu  atkal  satikties",
       "vairs negribu satikties",
       "nevēlētos atkal satikties",
+      "nevēlētos vēlreiz satikties",
       "negribu to atkārtot",
     ];
     for (const sample of decline) {
@@ -89,6 +90,13 @@ describe("Latvian counterpart feedback", () => {
     expect(againDeclineForCounterpart("negribu vairs satikties ar Annu", ["Anna"])).toBe(true);
     expect(againDeclineForCounterpart("negribu atkal satikties ar Mariju", ["Marija"])).toBe(true);
     expect(againDeclineForCounterpart("negribu atkal satikt Renée", ["Renée"])).toBe(true);
+    expect(againDeclineForCounterpart("negribu vēlreiz satikties ar Annu", ["Anna"])).toBe(true);
+    expect(againDeclineForCounterpart("negribu vēlreiz satikties ar Annu", ["Juris"])).toBe(false);
+    expect(againDeclineForCounterpart("nevēlētos atkal satikties ar Annu", ["Anna"])).toBe(true);
+    expect(againDeclineForCounterpart("negribu atkal satikt Ilzi", ["Ilze"])).toBe(true);
+    expect(againDeclineForCounterpart("negribu atkal satikt Ilzi", ["Juris"])).toBe(false);
+    expect(againDeclineForCounterpart("negribu atkal satikt Lieni", ["Liene"])).toBe(true);
+    expect(againDeclineForCounterpart("negribu atkal satikt Daci", ["Dace"])).toBe(true);
     expect(againDeclineForCounterpart("gribu atkal satikt Annu", ["Anna"])).toBe(false);
     expect(againDeclineForCounterpart("negribu atkal redzēt filmu", ["Anna"])).toBe(false);
   });
@@ -101,6 +109,13 @@ describe("Latvian counterpart feedback", () => {
       ["paldies", "neutral", false],
       ["neesmu droša, vai gribu atkal satikties", "neutral", false],
       ["nezinu, vai gribu viņu atkal satikt", "neutral", false],
+      ["nezinu, vai vēlētos atkal satikties", "neutral", false],
+      ["neesmu drošs, vai gribu atkal satikties", "neutral", false],
+      ["neesmu drošs, vai vēlētos vēlreiz satikties", "neutral", false],
+      ["nezinu, vai gribu to atkārtot", "neutral", false],
+      ["Man ļoti patika ēdiens.", "neutral", false],
+      ["Man loti patika ediens.", "neutral", false],
+      ["man patika filma", "neutral", false],
       ["nebija garlaicīgi", "neutral", false],
       ["saruna nebija garlaicīga", "neutral", false],
       ["viņš nebija rupjš", "neutral", false],
