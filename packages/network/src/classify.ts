@@ -1557,8 +1557,8 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // and only the one matching the counterpart on file can fire.
 const UK_FEEDBACK_MARKER = /(?:[іїєґ]|зустр|бачити|побач|дякую|хімі|спільн|сподоб|приємн|нудн|незручн|ніяков|груб|чудов|класн|весел|сміял|розмов|спілкув|знайом|ще раз|більше|хочу|так собі|жахлив|дивн|порозуміл|добре|пройшло|мил|достатньо|погано|для мене)/u;
 const UK_NAME = String.raw`(?<name>(?!(?:більше|ще|ним|нею|ними|тобою)(?!\p{L}))\p{L}[\p{L}'-]*\p{L})`;
-const UK_NAMED_DECLINE_BEFORE = new RegExp(String.raw`(?<!\p{L})не хочу (?:більше )?(?:зустрічатися|бачитися|зустрічатись|бачитись) з ${UK_NAME}(?: ще раз| більше)?(?!\p{L})`, "gu");
-const UK_NAMED_DECLINE_AFTER = new RegExp(String.raw`(?<!\p{L})більше не хочу (?:зустрічатися|бачитися|зустрічатись|бачитись) з ${UK_NAME}(?!\p{L})`, "gu");
+const UK_NAMED_DECLINE_BEFORE = new RegExp(String.raw`(?<!\p{L})не (?:хочу|хотів би|хотіла б) (?:більше )?(?:зустрітися|побачитися|зустрітись|побачитись|зустрічатися|бачитися|зустрічатись|бачитись)(?: ще раз)? з ${UK_NAME}(?: ще раз| більше)?(?!\p{L})`, "gu");
+const UK_NAMED_DECLINE_AFTER = new RegExp(String.raw`(?<!\p{L})більше не хочу (?:зустрітися|побачитися|зустрітись|побачитись|зустрічатися|бачитися|зустрічатись|бачитись) з ${UK_NAME}(?!\p{L})`, "gu");
 const UK_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "ще раз дякую" reads as "thanks again",
   // which the again reader already strips before a yes.
@@ -1581,9 +1581,10 @@ const UK_FEEDBACK_TABLE: [RegExp, string][] = [
   // Declining to meet again, named or not, before any repeat cue is read.
   [UK_NAMED_DECLINE_BEFORE, "don't want to meet them again"],
   [UK_NAMED_DECLINE_AFTER, "don't want to meet them again"],
-  [/(?<!\p{L})не хочу (?:більше )?(?:зустрічатися|бачитися|зустрічатись|бачитись)(?: ще раз| більше)?(?: з (?:ним|нею|тобою|ними))?(?: ще раз)?(?!\p{L})/gu, "don't want to meet them again"],
-  [/(?<!\p{L})більше не хочу (?:зустрічатися|бачитися|зустрічатись|бачитись)(?: з (?:ним|нею|тобою|ними))?(?!\p{L})/gu, "don't want to meet them again"],
-  [/(?<!\p{L})не бачу сенсу (?:зустрічатися|бачитися) ще раз(?!\p{L})/gu, "don't want to meet them again"],
+  [/(?<!\p{L})не хочу (?:більше )?(?:зустрітися|побачитися|зустрітись|побачитись|зустрічатися|бачитися|зустрічатись|бачитись)(?: ще раз| більше)?(?: з (?:ним|нею|тобою|ними))?(?: ще раз)?(?!\p{L})/gu, "don't want to meet them again"],
+  [/(?<!\p{L})більше не хочу (?:зустрітися|побачитися|зустрітись|побачитись|зустрічатися|бачитися|зустрічатись|бачитись)(?: з (?:ним|нею|тобою|ними))?(?!\p{L})/gu, "don't want to meet them again"],
+  [/(?<!\p{L})не (?:хотів би|хотіла б|хотілося б) (?:більше )?(?:зустрітися|побачитися|зустрітись|побачитись|зустрічатися|бачитися)(?: ще раз| більше)?(?: з (?:ним|нею|тобою|ними))?(?: ще раз)?(?!\p{L})/gu, "don't want to meet them again"],
+  [/(?<!\p{L})не бачу сенсу (?:зустрітися|побачитися|зустрічатися|бачитися) ще раз(?!\p{L})/gu, "don't want to meet them again"],
   [/(?<!\p{L})одного разу достатньо(?!\p{L})/gu, "don't want to meet them again"],
   // Negative: no chemistry, no click, nothing in common, not my type.
   [/(?<!\p{L})(?:хімії не було|не було хімії|немає хімії|хімії немає)(?!\p{L})/gu, "no chemistry"],
