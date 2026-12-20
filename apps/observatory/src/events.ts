@@ -84,7 +84,7 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
       severity = held ? "good" : "warn"; detail.showed = showed; break;
     }
     case "feedback_given": text = `${name(row.actor_id ?? "")} gave feedback`; break;
-    case "member_blocked": text = `${name(row.actor_id ?? "")} blocked ${name(row.object_id ?? "")}`; severity = "warn"; break;
+    case "member_blocked": text = `${typeof row.actor_id === "string" && row.actor_id.trim() ? name(row.actor_id) : "A member"} blocked ${typeof row.object_id === "string" && row.object_id.trim() ? name(row.object_id) : "a member"}`; severity = "warn"; break;
     case "member_opted_out": text = "Texted STOP (opted out)"; severity = "warn"; break;
     case "safety_flag": text = `Safety flag: ${human(p.kind)}`; severity = "bad"; keep("kind"); break;
     case "report_received":
