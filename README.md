@@ -121,6 +121,55 @@ The simulator runs offline and calls no model. The integration and e2e suites
 use real Postgres and HTTP. [CONTRIBUTING.md](CONTRIBUTING.md#6-the-validation-layer)
 lists the checks and test requirements.
 
+### Shared browser-agent checks
+
+Use Node 26 and a trusted
+[vibestack-emulators](https://github.com/lalalune/vibestack-emulators)
+archive or source checkout. Extract the archive on the test machine. For
+a source checkout, run `pnpm install` there first. Set the directory
+below to the folder that contains `qa/agent.mjs`. In The Network checkout,
+run these commands.
+
+```bash
+export VIBESTACK_EMULATORS_DIR=/absolute/path/to/vibestack-emulators
+pnpm run test:browser-agents --install --websites craigslist gmail
+pnpm run test:browser-agents --websites
+```
+
+`--websites` selects the shared website suite. Omit the site IDs to run
+every site in the catalog. The runner starts a local server on a free port
+and closes it at the end. It uses `startWebsiteTwins` from the agent.
+For older packages, it loads `src/server.ts`. Set `VIBESTACK_TWINS_URL`
+to use an existing loopback server. Run the browser, server and client
+on the same host.
+
+The shared API signs in to a new synthetic run and approves its demo
+challenge. The Network browser agent finds the search field by its
+accessible name, reads back a unique query from the accessibility tree
+and reopens the page to verify the saved query. The JSON field `verified`
+lists the sites that passed.
+
+With a shared package that exports `resultActionVersion = 1`, the agent
+also searches for a known item, checks the result form and opens the
+matching detail or Gmail thread. The `opened` list records each site
+where the agent verified the detail heading. Older packages return only
+`verified`. Each check resets its own run and needs no model or provider
+account. The regular `test:browser-agents` suite uses the built-in HTTP twins.
+
+To run the shared practice tasks, set the mode for one command and add
+`--browse`. The driver uses a fresh local simulation and resets it on exit.
+
+```bash
+VIBESTACK_TWINS_PRACTICE=read-only pnpm run test:browser-agents --websites --browse craigslist gmail
+VIBESTACK_TWINS_PRACTICE=approve-local pnpm run test:browser-agents --websites --browse --run example gmail gcal
+```
+
+`read-only` searches each selected site and checks for results.
+`approve-local` permits the listed task's final action in the simulation.
+If you attach a server, `--run` selects the run that supplies the site
+restrictions. A restricted site stays read-only. The attached run is unchanged.
+The command fails if the shared checkout lacks native action support.
+
 ## Deployment
 
 | Part | Where it runs |
@@ -273,6 +322,7 @@ from The Network root.
 | | `pnpm run spec:emulate <audit\|status\|capture\|verify>` | Audit, check status, capture, and verify stateful external-service emulators (`packages/test/emulation/emulators/manifest.json`). |
 | | `pnpm run spec:qa <plan\|run\|record\|status\|clean>` | Run change-scoped, cached story-driven QA keyed to `spec/**/*.md` stories. |
 | | `pnpm run mocks:dev` | Start the [Vibestack agent sandbox](packages/test/emulation/README.md#run-an-agent-against-the-provider). Add `--json` for its loopback URLs and test environment. |
+| | `pnpm run test:browser-agents --websites` | Run the browser agent against all shared local websites. Append IDs such as `craigslist gmail` to select sites. |
 | | `pnpm run quint:check` | Exercise the action-based flows in `spec/models/`. |
 | | `pnpm run typecheck`, `pnpm run test:integration`, `pnpm run test:e2e`, `pnpm run test:qa`, `pnpm run test:browser-agents`, `pnpm run sim`, `pnpm run sim:full` | Check the application, QA and browser-agent suites, and simulation harnesses. |
 
