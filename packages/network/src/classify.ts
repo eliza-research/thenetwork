@@ -1536,6 +1536,101 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Turkish counterpart feedback, read from one table: every cue is
+// rewritten to the canonical English shape the readers below already
+// read, so "çok eğlendim", "kimyamız tuttu", "aramızda kimya yoktu",
+// "tekrar buluşmak isterim" and "tekrar buluşmak istemiyorum" land in
+// the same positive / negative / again / decline states as their
+// English forms. Diacritics are folded by decomposition (and dotless
+// ı to i) so a named decline still matches the name on file. Guards
+// run first: gratitude ("tekrar teşekkürler" is thanks, not a repeat),
+// a hedge ("tekrar buluşmak istediğimden emin değilim") and a negated
+// negative ("sohbet sıkıcı değildi", "o kaba değildi") stay unread,
+// matching the English readers; praise and dislike stay anchored to
+// the meeting or the person, so food, weather and film remarks
+// ("yemek çok güzeldi", "film çok sıkıcıydı", "filmi tekrar izlemek
+// isterim") never read as counterpart sentiment. A body with no
+// Turkish marker is left untouched. A named decline keeps its name
+// when the caller asks about one counterpart, so declining Marie
+// never declines Jan.
+const TR_FEEDBACK_MARKER = /\b(?:cok|bulusma|bulusalim|goruselim|gorusmek|sohbet|kimya|kimyamiz|tesekkur|eglendim|eglenceli|eglenmedim|harikaydi|sikiciydi|garip|rahatsiz|kaba|kabaydi|tipim|ortak|uyumlu|uyumluyduk|anlastik|anlasamadik|kaynastik|tekrar|isterim|istiyorum|istemiyorum|gulduk|keyif|keyifliydi|tatliydi|kibardi|komikti|berbatti|gergindi|idare ederdi|elektrigimiz|akiciydi|sevindim|tanistigimiza|hoslanmadim|tuhafti|havasi|soguktu|degildi|bir daha|bir kez yeter|vakit|boyleydi)\b/;
+const TR_NAME = String.raw`(?<name>(?!onunla\b|tekrar\b|bir\b|yine\b)[a-z]+)`;
+const TR_WITH = String.raw`(?:\s+ile|'yle|'yla|\s+yle|\s+yla)`;
+const TR_NAMED_DECLINE_BEFORE = new RegExp(String.raw`\b${TR_NAME}${TR_WITH}\s+(?:tekrar|bir daha|yine)\s+(?:bulusmak|gorusmek)\s+istemiyorum\b`, "g");
+const TR_NAMED_DECLINE_AFTER = new RegExp(String.raw`\b(?:tekrar|bir daha|yine)\s+${TR_NAME}${TR_WITH}\s+(?:bulusmak|gorusmek)\s+istemiyorum\b`, "g");
+const TR_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "tekrar teşekkürler" reads as "thanks
+  // again", which the again reader already strips before a yes.
+  [/\b(?:tekrar|yine)\s+tesekkur(?:ler| ederim)?\b/g, "thanks again"],
+  [/\btesekkur(?:ler| ederim)?\b/g, "thanks"],
+  // A hedge about repeating is not a yes, and consumes its repeat cue.
+  [/\b(?:tekrar|bir daha|yine)\s+(?:bulusmak|gorusmek)\b[^.!?]*\b(?:emin degilim|kararsizim)\b/g, "not sure about meeting"],
+  [/\b(?:emin degilim|kararsizim)\b[^.!?]*\b(?:tekrar|bir daha|yine)\s+(?:bulusmak|gorusmek)\b/g, "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film or a venue
+  // with a feedback adjective is not counterpart sentiment.
+  [/\b(?:yemek|yemegi|film|filmi|hava|restoran|restorani|sandalye|kursu)\b[^.!?]*\b(?:cok\s+)?(?:guzeldi|eglenceliydi|sikiciydi|kotuuydu|kotuydu|rahatsizdi|lezzetliydi|harikaydi)\b/g, "it was noted"],
+  [/\b(?:garson|ogretmen|sofor)\s+cok\s+(?:kibardi|kabaydi)\b/g, "it was noted"],
+  [/\bfilmi\s+tekrar\s+izlemek\s+isterim\b/g, "it was noted"],
+  // Negated negatives stay negated in the shape the negation reader reads.
+  [/\b(?:sohbet|bulusma)\s+(?:cok\s+)?sikici\s+degildi\b/g, "it was not boring"],
+  [/\bgarip\s+degildi\b/g, "it was not awkward"],
+  [/\bo\s+kaba\s+degildi\b/g, "they were not rude"],
+  [/\brahatsiz\s+olmadim\b/g, "not uncomfortable"],
+  // Declining to meet again, named or not, before any repeat cue is read.
+  [TR_NAMED_DECLINE_BEFORE, "don't want to meet them again"],
+  [TR_NAMED_DECLINE_AFTER, "don't want to meet them again"],
+  [/\b(?:onunla\s+)?(?:tekrar|bir daha|yine)\s+(?:bulusmak|gorusmek)\s+istemiyorum\b/g, "don't want to meet them again"],
+  [/\b(?:tekrar|bir daha)\s+(?:bulusmayalim|gorusmeyelim)\b/g, "don't want to meet them again"],
+  [/\bbir\s+(?:kez|kere)\s+yeter\b/g, "don't want to meet them again"],
+  // Negative: no chemistry, no click, nothing in common, not my type.
+  [/\b(?:aramizda\s+)?kimya\s+yoktu\b|\bkimyamiz\s+tutmadi\b/g, "no chemistry"],
+  [/\bhic\s+anlasamadik\b|\buyumlu\s+degildik\b/g, "didn't click"],
+  [/\bortak\s+hicbir\s+seyimiz\s+yoktu\b|\bortak\s+noktamiz\s+yoktu\b/g, "nothing in common"],
+  [/\bcok\s+az\s+ortak\s+noktamiz\s+vardi\b/g, "not much in common"],
+  [/\btipim\s+degil\b/g, "not my type"],
+  [/\bbana\s+gore\s+degil\b/g, "not for me"],
+  [/\bondan\s+hoslanmadim\b|\bhic\s+eglenmedim\b/g, "didn't enjoy"],
+  [/\b(?:bulusma\s+)?(?:eglenceli|guzel)\s+degildi\b|\bbulusma\s+iyi\s+gecmedi\b/g, "was not great"],
+  // Negative: awkward, uncomfortable, rude, boring, weird, meh. Bare
+  // adjectives stay anchored to the meeting or the person, so a self
+  // state ("çok yorgunum") or a chair never reads.
+  [/\bkendimi\s+garip\s+hissettim\b|\bgarip\s+hissettim\b/g, "it was awkward"],
+  [/\bkendimi\s+rahatsiz\s+hissettim\b|\brahatsiz\s+oldum\b/g, "uncomfortable"],
+  [/\bo\s+cok\s+kabaydi\b|\bkaba\s+davrandi\b|\bbana\s+karsi\s+cok\s+soguktu\b/g, "rude"],
+  [/\bbulusma\s+(?:berbatti|cok\s+kotuydu)\b/g, "it was terrible"],
+  [/\b(?:sohbet|bulusma|o)\s+cok\s+sikiciydi\b/g, "it was boring"],
+  [/\bo\s+cok\s+tuhafti\b/g, "creepy"],
+  [/\bgarip\s+bir\s+havasi\s+vardi\b|\bbulusma\s+cok\s+gergindi\b|\bsohbet\s+gergindi\b/g, "weird vibes"],
+  [/\bidare\s+ederdi\b|\boyle\s+boyleydi\b/g, "was mid"],
+  // Positive: chemistry, a click, easy talk, fun, praise of the person.
+  [/\baramizda\s+kimya\s+vardi\b|\bkimyamiz\s+tuttu\b|\belektrigimiz\s+tuttu\b/g, "we clicked"],
+  [/\bcok\s+iyi\s+anlastik\b|\bhemen\s+kaynastik\b/g, "we clicked"],
+  [/\bsohbet\s+cok\s+akiciydi\b|\bonunla\s+konusmak\s+cok\s+kolaydi\b/g, "easy to talk"],
+  [/\bcok\s+gulduk\b|\bcok\s+eglendim\b/g, "had fun"],
+  [/\biyi\s+vakit\s+gecirdim\b|\bcok\s+keyif\s+aldim\b/g, "had a good time"],
+  [/\bcok\s+uyumluyduk\b|\bbulusma\s+cok\s+iyi\s+gecti\b/g, "went well"],
+  [/\bcok\s+ortak\s+noktamiz\s+vardi\b/g, "really enjoyed"],
+  [/\btanistigimiza\s+cok\s+sevindim\b/g, "really enjoyed"],
+  [/\b(?:bulusma|sohbet|aksam)\s+(?:cok\s+)?(?:guzeldi|keyifliydi|harikaydi)\b|\bonunla\s+sohbet\s+etmek\s+cok\s+keyifliydi\b/g, "it was great"],
+  [/\bbulusma\s+harikaydi\b/g, "it was great"],
+  [/\bo\s+cok\s+(?:tatliydi|kibardi|komikti|iyiydi)\b/g, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it again.
+  [/\b(?:onunla\s+)?(?:tekrar|yine)\s+(?:bulusmak|gorusmek)\s+(?:isterim|istiyorum)\b/g, "want to meet again"],
+  [/\b(?:bir\s+ara\s+)?(?:tekrar|yine|bir daha)\s+(?:bulusalim|goruselim)\b/g, "want to meet again"],
+  [/\bumarim\s+tekrar\s+bulusuruz\b/g, "want to meet again"],
+];
+function turkishFeedbackText(t: string, keepNamedDecline = false): string {
+  const folded = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ı/g, "i");
+  if (!TR_FEEDBACK_MARKER.test(folded)) return t;
+  let out = folded;
+  if (keepNamedDecline) {
+    out = out.replace(TR_NAMED_DECLINE_BEFORE, (_m, name) => `don't want to meet ${name} again`);
+    out = out.replace(TR_NAMED_DECLINE_AFTER, (_m, name) => `don't want to meet ${name} again`);
+  }
+  for (const [rx, repl] of TR_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1646,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = turkishFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,16 +1699,22 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = turkishFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
-    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    t = t
-      .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
-      .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    // The Turkish table folds diacritics, so a name is matched folded
+    // too: "Renée ile tekrar buluşmak istemiyorum" (folded) still declines the
+    // counterpart on file under that name.
+    const folded = key.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    for (const variant of new Set([key, folded])) {
+      const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      t = t
+        .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
+        .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    }
   }
   return againDecline(t);
 }
