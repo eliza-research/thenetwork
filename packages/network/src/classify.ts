@@ -1386,13 +1386,17 @@ export function extractProfile(body: string, city?: CityId): Profile {
       const partOffset = x.indexOf(part, nextPartOffset);
       nextPartOffset = partOffset + part.length;
       const neg = NEG_WANT.exec(part);
-      const negAt = neg ? neg.index : Infinity;
+      // A bare "no <thing>" after a comma refuses that thing, as at the
+      // start of a sentence ("I love cooking, no hiking"); idioms such as
+      // "no problem" do not.
+      const bareNo = /,\s*(no)\b(?!\s+(?:plans?|problem|prob|probs|worries|worry|rush|pressure|biggie|doubt|stress|sweat|complaints|thanks|thank)\b)/.exec(part);
+      const negAt = Math.min(neg ? neg.index : Infinity, bareNo ? bareNo.index + bareNo[0].indexOf(bareNo[1]!) : Infinity);
       const excluded = /\b(?:anything|everything|anyone|anybody)\s+(?:but|except)\s*$/i.test(x.slice(0, partOffset))
         && !/(?:\b(?:not|never)\b|n't\b)/i.test(x.slice(0, partOffset))
         && !/^\s*(?:(?:[a-z]+ly\s+)?(?:i|i'm|im|i'd|i'll|i've|we|you|he|she|they|my|it|that|this)\b|(?:[a-z]+ly\s+)?(?:would\s+(?:love|like|prefer)|want(?:ing)?|looking\s+for|hoping\s+to|trying\s+to|love\s+to|like\s+to|down\s+(?:for|to)|open\s+to|interested\s+in)\b)/i.test(part);
       const effNegAt = excluded ? 0 : negAt;
       const wantCtx = WANT_CTX.test(part);
-      if (neg && /\b(looking for|find|meet|anyone|anybody|someone|somebody|want|need|set me up|introduce|match|suggest)\w*\b/.test(part.slice(negAt))) negatedAsk = true;
+      if ((neg || bareNo) && /\b(looking for|find|meet|anyone|anybody|someone|somebody|want|need|set me up|introduce|match|suggest)\w*\b/.test(part.slice(negAt))) negatedAsk = true;
       // What is not under a negation: the taxonomy-label pass below reads only this.
       kept.push(part.slice(0, Number.isFinite(effNegAt) ? effNegAt : undefined));
       for (const [id, rxs] of Object.entries(WANT_LEX)) for (const rx of rxs) {
@@ -1400,7 +1404,7 @@ export function extractProfile(body: string, city?: CityId): Profile {
         if (!m) continue;
         // Negated before the want ("I don't want to meet founders"), or right after it ("dating isn't for me").
         const after = part.slice(m.index + m[0].length);
-        if (excluded || NEG_WANT.test(part.slice(0, m.index)) || /^\s*(?:is|are|'s|'re)?\s*(?:n't|not|isn'?t|aren'?t)\b(?! only)/.test(after)) notWanted.add(id);
+        if (excluded || negAt < m.index || /^\s*(?:is|are|'s|'re)?\s*(?:n't|not|isn'?t|aren'?t)\b(?! only)/.test(after)) notWanted.add(id);
         else if (wantCtx || SELF_WANTS.has(id)) desires.add(id);
         break;
       }
