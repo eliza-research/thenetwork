@@ -128,9 +128,13 @@ const MAX_DATE_MS = 8_640_000_000_000_000;
 const MONTH_INDEX: Record<string, number> = {
   Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11,
 };
-const IMF_DATE_RX = /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),\s+(\d{2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{4}\s+(\d{2}):(\d{2}):(\d{2})\s+(?:GMT|UTC)$/;
-const RFC850_DATE_RX = /^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),\s+(\d{2})-(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-\d{2}\s+(\d{2}):(\d{2}):(\d{2})\s+(?:GMT|UTC)$/;
-const ASCTIME_DATE_RX = /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\s?\d|\d{2})\s+(\d{2}):(\d{2}):(\d{2})\s+\d{4}$/;
+const WEEKDAY_INDEX: Record<string, number> = {
+  Sun: 0, Sunday: 0, Mon: 1, Monday: 1, Tue: 2, Tuesday: 2, Wed: 3, Wednesday: 3,
+  Thu: 4, Thursday: 4, Fri: 5, Friday: 5, Sat: 6, Saturday: 6,
+};
+const IMF_DATE_RX = /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun),\s+(\d{2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{4}\s+(\d{2}):(\d{2}):(\d{2})\s+(?:GMT|UTC)$/;
+const RFC850_DATE_RX = /^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),\s+(\d{2})-(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-\d{2}\s+(\d{2}):(\d{2}):(\d{2})\s+(?:GMT|UTC)$/;
+const ASCTIME_DATE_RX = /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\s?\d|\d{2})\s+(\d{2}):(\d{2}):(\d{2})\s+\d{4}$/;
 
 function parseRetryAfter(res: Response, clock: Clock): number | undefined {
   const h = res.headers.get("retry-after")?.trim();
@@ -142,11 +146,14 @@ function parseRetryAfter(res: Response, clock: Clock): number | undefined {
   const dated = IMF_DATE_RX.exec(h) ?? RFC850_DATE_RX.exec(h);
   const asctime = dated ? null : ASCTIME_DATE_RX.exec(h);
   if (!dated && !asctime) return undefined;
-  const [, day, month, hour, minute, second] = dated ?? ["", asctime![2], asctime![1], asctime![3], asctime![4], asctime![5]];
+  const [, weekday, day, month, hour, minute, second] = dated
+    ?? ["", asctime![1], asctime![3], asctime![2], asctime![4], asctime![5], asctime![6]];
   const at = Date.parse(asctime ? `${h} GMT` : h);
   if (!Number.isFinite(at)) return undefined;
   const parsed = new Date(at);
-  const rolledOver = parsed.getUTCDate() !== Number(day) || parsed.getUTCMonth() !== MONTH_INDEX[month!]
+  // Date.parse ignores the weekday: a header whose weekday contradicts its date is not a valid HTTP-date.
+  const rolledOver = parsed.getUTCDay() !== WEEKDAY_INDEX[weekday!]
+    || parsed.getUTCDate() !== Number(day) || parsed.getUTCMonth() !== MONTH_INDEX[month!]
     || parsed.getUTCHours() !== Number(hour) || parsed.getUTCMinutes() !== Number(minute)
     || parsed.getUTCSeconds() !== Number(second);
   if (rolledOver) return undefined;
