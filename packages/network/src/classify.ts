@@ -1589,7 +1589,7 @@ const SK_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\bmozno by som sa (?:znova|znovu|este raz) (?:stretol|stretla)\b|\bmozno sa (?:znova|znovu) stretneme\b/g, "not sure about meeting"],
   // Unrelated subjects stay unread: food, weather, a film or a venue
   // with a feedback adjective is not counterpart sentiment.
-  [/\bjedlo bolo (?:velmi )?(?:vyborne|skvele|super|hrozne)\b|\bfilm bol (?:velmi )?(?:nudny|zaujimavy|super|hrozny|skvely)\b|\bvecera bola (?:velmi )?(?:super|skvela|prijemna|hrozna)\b|\bpocasie bolo (?:velmi )?(?:pekne|zle|hrozne|prijemne)\b|\bfotky boli (?:velmi )?(?:pekne|zaujimave)\b/g, "it was noted"],
+  [/\bjedlo bolo (?:velmi )?(?:vyborne|skvele|super|hrozne)\b|\bfilm bol (?:velmi )?(?:nudny|zaujimavy|super|hrozny|skvely|zabavny)\b|\bhudba bola (?:velmi )?zabavna\b|\bzabavna hudba\b|\bvecera bola (?:velmi )?(?:super|skvela|prijemna|hrozna)\b|\bpocasie bolo (?:velmi )?(?:pekne|zle|hrozne|prijemne)\b|\bfotky boli (?:velmi )?(?:pekne|zaujimave)\b/g, "it was noted"],
   [/\bstolicka bola neprijemna\b/g, "it was noted"],
   [/\bcasnik bol (?:velmi )?(?:neslusny|mily)\b|\bcasnicka bola (?:velmi )?(?:neslusna|mila)\b/g, "it was noted"],
   [/\b(?:rad by som|rada by som) si este raz (?:pozrel|pozrela) film\b|\bnechcem si este raz (?:pozriet|vidiet) film\b/g, "it was noted"],
@@ -1639,7 +1639,7 @@ const SK_FEEDBACK_TABLE: [RegExp, string][] = [
   // Positive: chemistry, easy talk, fun, praise of the person.
   // Chemistry praise rewrites to "really enjoyed", never
   // "we clicked", which the again reader reads as a repeat.
-  [/\bmedzi nami bola chemia\b|\bbola (?:tam )?chemia\b|\bchemia medzi nami fungovala|zabavn\b/g, "really enjoyed"],
+  [/\bmedzi nami bola chemia\b|\bbola (?:tam )?chemia\b|\bchemia medzi nami fungovala\b/g, "really enjoyed"],
   [/\b(?:dobre|lahko) sa s (?:nim|nou) rozpravalo\b|\bs (?:nim|nou) sa (?:dobre|lahko) rozprava\b/g, "easy to talk"],
   [/\bvela sme sa smiali\b/g, "had fun"],
   [/\bdobre sme sa bavili\b|\bbolo nam (?:velmi )?dobre\b/g, "had a good time"],
@@ -1650,7 +1650,7 @@ const SK_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\bvsetko islo (?:velmi dobre|skvele|super)\b/g, "went well"],
   [/\bstretnutie bolo (?:velmi )?(?:super|skvele|prijemne|zaujimave|pekne|uzasne|zabavne)\b|\brozhovor bol (?:velmi )?(?:zaujimavy|prijemny|super|skvely)\b|\bvecer bol (?:velmi )?(?:uzasny|prijemny|super|pekny)\b|\bstretnutia boli (?:velmi )?(?:super|prijemne|zaujimave)\b|\brozhovory boli (?:velmi )?zaujimave\b/g, "it was great"],
   [/\bbolo to (?:velmi )?(?:super|pekne|prijemne|zabavne|skvele|uzasne)\b/g, "it was great"],
-  [/\b(?:bol|bola|je) (?:velmi )?(?:mily|mila|zaujimavy|zaujimava|sympaticky|sympaticka|vtipny|vtipna|prijemny|prijemna)\b|\bboli (?:velmi )?(?:mili|zaujimavi|sympaticki)\b/g, "they are great"],
+  [/\b(?:bol|bola|je) (?:velmi )?(?:mily|mila|zaujimavy|zaujimava|sympaticky|sympaticka|vtipny|vtipna|prijemny|prijemna|zabavny|zabavna)\b|\bboli (?:velmi )?(?:mili|zaujimavi|sympaticki)\b/g, "they are great"],
   // Meeting again: a repeat, another meeting, or doing it again.
   [new RegExp(String.raw`\b(?:rad by som|rada by som) sa (?:znova|znovu|este raz) (?:stretol|stretla) (?:s|so) ${SK_NAME_S}\b`, "g"), "want to meet again"],
   [new RegExp(String.raw`\b(?:rad by som|rada by som) (?:znova|znovu) (?:videl|videla) ${SK_NAME_ACC}\b`, "g"), "want to meet again"],

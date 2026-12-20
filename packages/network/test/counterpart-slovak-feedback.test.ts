@@ -16,7 +16,7 @@ describe("Slovak counterpart feedback", () => {
       "je veľmi sympatická", "boli veľmi milí",
       "rozhovory boli zaujímavé", "stretnutie bolo príjemné",
       "veľmi som si to užil", "páčil sa mi",
-      "je veľmi vtipný",
+      "je veľmi vtipný", "je veľmi zábavný",
     ];
     for (const sample of positive) {
       expect(feedbackOf(sample).sentiment, sample).toBe("positive");
@@ -139,6 +139,8 @@ describe("Slovak counterpart feedback", () => {
       ["večera bola super", "neutral", false],
       ["stretnutie zajtra o siedmej", "neutral", false],
       ["film bol zaujímavý", "neutral", false],
+      ["film bol zabavny", "neutral", false],
+      ["zabavna hudba", "neutral", false],
       ["stolička bola nepríjemná", "neutral", false],
       ["it was great, ďakujem", "positive", false],
       ["jedlo sa mi nepáčilo", "neutral", false],
