@@ -39,18 +39,19 @@ export function FilterBar({ drawerOpen, tab, items, focus, onReset, resetLabel =
       {focus}
       {items.map((item) => {
         const dimmed = filterDimmed(drawerOpen, tab, item.filterKey);
+        const label = item.label?.trim() ? item.label : undefined;
         return (
           <div
             key={item.filterKey}
             role="group"
-            aria-label={item.label}
+            aria-label={label}
             data-dimmed={dimmed || undefined}
             title={dimmed ? `Does not apply to ${drawerTabLabel[tab]}` : undefined}
             className={cn("flex items-center gap-2", dimmed && "text-muted-foreground **:text-muted-foreground")}
           >
-            {item.label ? (
+            {label ? (
               <span aria-hidden className="text-muted-foreground">
-                {item.label}
+                {label}
               </span>
             ) : null}
             {item.control}
@@ -60,7 +61,7 @@ export function FilterBar({ drawerOpen, tab, items, focus, onReset, resetLabel =
       {onReset ? (
         <Link asChild>
           <button type="button" onClick={onReset}>
-            {resetLabel}
+            {resetLabel.trim() ? resetLabel : "Reset"}
           </button>
         </Link>
       ) : null}
