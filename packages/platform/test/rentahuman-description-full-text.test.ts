@@ -102,4 +102,16 @@ describe("RentAHumanBountiesProvider full description parsing", () => {
     expect(c.tags).toContain("service_type:furniture_assembly");
     expect(c.summary).toBe("Help wanted this weekend.");
   });
+
+  test("falls back to the summary when description is an empty string", async () => {
+    const c = await fetchOne({
+      id: "bnty-100",
+      title: "Weekend helper needed",
+      summary: "Furniture assembly help. Budget: $300 - $500 for the day.",
+      description: "",
+      location: "New York, NY",
+    });
+    expect(c.priceCents).toBe(40_000);
+    expect(c.tags).toContain("service_type:furniture_assembly");
+  });
 });
