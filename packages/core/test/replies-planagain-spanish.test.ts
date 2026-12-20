@@ -3,7 +3,7 @@ import { explicitRepeatRequest, planAgainOf } from "../src/replies.ts";
 
 describe("planAgainOf Spanish answers", () => {
   test("Spanish refusals read as no, like their English twins", () => {
-    for (const reply of ["nunca mas", "nunca más", "para nada", "de ninguna manera", "de ninguna forma", "ni loco", "ni hablar", "ni de broma", "jamás", "nunca", "en absoluto", "qué va", "imposible", "paso", "gracias, nunca mas", "nunca mas, gracias", "si, nunca mas", "nunca mas otra vez", "jamás otra vez", "nunca otra vez", "jamás de nuevo", "nunca de nuevo", "no, jamás", "jamás en la vida", "nunca jamás"]) {
+    for (const reply of ["nunca mas", "nunca más", "para nada", "de ninguna manera", "de ninguna forma", "ni loco", "ni hablar", "ni de broma", "jamás", "nunca", "en absoluto", "qué va", "imposible", "paso", "gracias, nunca mas", "nunca mas, gracias", "si, nunca mas", "nunca mas otra vez", "jamás otra vez", "nunca otra vez", "jamás de nuevo", "nunca de nuevo", "no, jamás", "jamás en la vida", "nunca jamás", "¡jamás!"]) {
       expect(planAgainOf(reply), reply).toBe("no");
     }
   });
