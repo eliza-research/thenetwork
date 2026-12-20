@@ -923,8 +923,9 @@ export function scrubSqlRows(rows: Record<string, unknown>[], maxRows = 500): Ob
     for (const col of columns) {
       const val = row[col];
       if (val === null || val === undefined) out[col] = null;
-      else if (typeof val === "boolean" || typeof val === "number") out[col] = val;
-      else if (val instanceof Date) out[col] = val.toISOString();
+      else if (typeof val === "boolean") out[col] = val;
+      else if (typeof val === "number") out[col] = Number.isFinite(val) ? val : null;
+      else if (val instanceof Date) out[col] = Number.isFinite(val.getTime()) ? val.toISOString() : null;
       else if (typeof val === "string") out[col] = maskPii(val);
       else out[col] = maskPii(JSON.stringify(val));
     }
