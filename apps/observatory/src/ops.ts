@@ -36,6 +36,8 @@ export interface CostSummary {
 }
 
 const r4 = (x: number) => Math.round(x * 10_000) / 10_000;
+/** A share of a total: ledger rows can disagree (cached tokens above prompt tokens, an estimate above the total), but a share still reads between 0 and 1. */
+export const costShare = (part: number, total: number) => total > 0 && Number.isFinite(part) && Number.isFinite(total) ? r4(Math.min(1, Math.max(0, part / total))) : 0;
 
 export class CostView {
   private pools = new Map<string, SQL>();
@@ -120,7 +122,7 @@ export class CostView {
       cacheWriteTokens: Number(lm?.cache_write_tokens ?? 0),
       completionTokens: Number(lm?.completion_tokens ?? 0),
       reasoningTokens: Number(lm?.reasoning_tokens ?? 0),
-      cacheHitRate: promptTokens > 0 ? r4(cachedPromptTokens / promptTokens) : 0,
+      cacheHitRate: costShare(cachedPromptTokens, promptTokens),
       fallbacks: Number(lm?.fallbacks ?? 0),
       regrows: Number(lm?.regrows ?? 0),
       latencyMs: avgLatency !== null ? {
@@ -136,7 +138,7 @@ export class CostView {
       for (const kind of Object.keys(d.byKind)) d.byKind[kind] = r4(d.byKind[kind]!);
     }
     todayUse.app = r4(todayUse.app); todayUse.shared = r4(todayUse.shared);
-    return { app, days: [...byDay.values()], today: todayUse, budgets, estimatedShare: total > 0 ? r4(est / total) : 0, quantities, llm };
+    return { app, days: [...byDay.values()], today: todayUse, budgets, estimatedShare: costShare(est, total), quantities, llm };
   }
 
   async close() { for (const s of this.pools.values()) await s.close().catch(() => {}); this.pools.clear(); }
