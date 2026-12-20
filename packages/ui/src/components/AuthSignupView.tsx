@@ -51,6 +51,7 @@ export function AuthSignupView({
   ...props
 }: AuthSignupViewProps) {
   const offers = offersFor("SignupView");
+  const origin = siteOrigin.replace(/\/+$/, "");
   const prefilled = !!prefill?.firstName;
   const startingLane = primaryLaneLabel(props.app);
   const teenFriendlyHost = props.app === "Friendship" || props.app === "Ntwrk";
@@ -58,7 +59,7 @@ export function AuthSignupView({
     ? "If you are under 18, we never match you for dates or for work. Friendship introductions on friends.help and the ntwrk Friend lane are only with people aged 13 to 18 within 2 years of your birthday, and may be paused by staff."
     : "If you are under 18, we never match you for dates or for work. Matching is 18+ only, except friendship for ages 13–17 (with people aged 13 to 18 within 2 years of your birthday, and may be paused by staff).";
   return (
-    <AuthShell title="Join The Network" chrome={chromeFor("SignupView")} siteOrigin={siteOrigin} {...props}>
+    <AuthShell title="Join The Network" chrome={chromeFor("SignupView")} siteOrigin={origin} {...props}>
       {startingLane ? <p className="text-sm text-muted-foreground">One Network account. Starting with {startingLane}.</p> : null}
       <form method="post" action="/oauth/authorize/signup" className="flex flex-col gap-4" aria-describedby={error ? "signup-error" : undefined}>
         <input type="hidden" name="rid" value={rid} />
@@ -106,7 +107,7 @@ export function AuthSignupView({
           <Label htmlFor="signup-sms-consent" className="font-normal">{consent.text}</Label>
         </div>
         <p className="text-sm text-muted-foreground">
-          <Link href={`${siteOrigin}/terms#sms`}>Text messaging terms</Link>, <Link href={`${siteOrigin}/terms`}>terms</Link> and <Link href={`${siteOrigin}/privacy`}>privacy policy</Link>.
+          <Link href={`${origin}/terms#sms`}>Text messaging terms</Link>, <Link href={`${origin}/terms`}>terms</Link> and <Link href={`${origin}/privacy`}>privacy policy</Link>.
         </p>
         <FieldError id="signup-error">{error}</FieldError>
         {offers.finishSignup ? <Button type="submit" size="lg">Finish signup</Button> : null}
