@@ -797,11 +797,11 @@ describe("Client ID Metadata Documents", () => {
   test("a stale CIMD client is not re-homed to another site on metadata refresh", async () => {
     const seen: string[] = [];
     const env = setup({ cimdFetch: fakeFetch(doc, seen) });
-    const first = await browserFlow(env, PEON, CID, PHONE_A);
+    const first = await browserFlow(env, CAREER, CID, PHONE_A);
     expect(first.location).toContain("code=");
     expect(seen).toHaveLength(1);
     env.clock.t += 25 * 60 * 60_000;
-    const second = await browserFlow(env, SLOP, CID, PHONE_A);
+    const second = await browserFlow(env, LOVE, CID, PHONE_A);
     expect(second.location).toBeNull();
     expect(second.html).toContain("not registered");
     expect(seen).toHaveLength(1);
