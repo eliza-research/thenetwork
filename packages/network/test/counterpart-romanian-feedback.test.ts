@@ -38,7 +38,7 @@ describe("Romanian counterpart feedback", () => {
       "ea e foarte ciudată", "a fost ciudat",
       "așa și așa", "nimic special",
       "totul a mers prost", "nu a fost deloc distractiv",
-      "a fost foarte neplăcut",
+      "a fost foarte neplăcut", "nu a fost distractiv",
     ];
     for (const sample of negative) {
       expect(feedbackOf(sample).sentiment, sample).toBe("negative");
@@ -66,6 +66,12 @@ describe("Romanian counterpart feedback", () => {
       "nu vreau să-l mai văd", "o dată e de ajuns",
       "nu văd rostul să ne întâlnim din nou",
       "nu mai vreau să ne vedem",
+      "nu vreau să mă mai întâlnesc cu ea",
+      "nu vreau să mă întâlnesc cu el din nou",
+      "nu aș vrea să ne mai vedem",
+      "nu aș vrea să ne întâlnim din nou",
+      "nu vreau să o văd din nou", "nu vreau să îl văd din nou",
+      "nu aș vrea să o mai văd", "nu m-aș întâlni din nou cu ea",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -81,6 +87,10 @@ describe("Romanian counterpart feedback", () => {
     expect(againDeclineForCounterpart("nu vreau să mă mai întâlnesc cu Ștefan", ["Ștefan"])).toBe(true);
     expect(againDeclineForCounterpart("nu vreau să mă mai întâlnesc cu Renée", ["Renée"])).toBe(true);
     expect(againDeclineForCounterpart("vreau să mă întâlnesc cu Maria din nou", ["Maria"])).toBe(false);
+    expect(againDeclineForCounterpart("nu aș vrea să mă mai întâlnesc cu Maria", ["Maria"])).toBe(true);
+    expect(feedbackOf("vreau să mă mai întâlnesc cu ea").again).toBe(true);
+    expect(feedbackOf("aș vrea să ne mai vedem").again).toBe(true);
+    expect(feedbackOf("vreau să o văd din nou").again).toBe(true);
   });
 
   test("benign controls stay unread", () => {
