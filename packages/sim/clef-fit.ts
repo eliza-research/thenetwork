@@ -42,7 +42,14 @@ const range = (v: string) => list(v).flatMap(x => { const [a, b] = x.split("-").
 async function jsonl<T>(path: string): Promise<T[]> {
   const f = fileAt(path);
   if (!(await f.exists())) die(`not found: ${path}`);
-  return (await f.text()).split("\n").filter(l => l.trim()).map((l, i) => { try { return JSON.parse(l) as T; } catch { die(`${path}:${i + 1}: not JSON`); } });
+  const rows: T[] = [];
+  const lines = (await f.text()).split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (!line.trim()) continue;
+    try { rows.push(JSON.parse(line) as T); } catch { die(`${path}:${i + 1}: not JSON`); }
+  }
+  return rows;
 }
 const sha256 = (data: string | Uint8Array) => hashForNode("sha256").update(data).digest("hex");
 async function fileSha(paths: string[]): Promise<string> { const h = hashForNode("sha256"); for (const p of paths) h.update(await fileAt(p).bytes()); return h.digest("hex"); }
