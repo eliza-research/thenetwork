@@ -10,7 +10,8 @@ const domainList = (value: unknown): DomainId[] | undefined => {
   const out: DomainId[] = [];
   for (const item of value) {
     const domain = typeof item === "string" ? toDomainId(item) : undefined;
-    if (domain && !out.includes(domain)) out.push(domain);
+    if (!domain) return undefined;
+    if (!out.includes(domain)) out.push(domain);
   }
   return out;
 };
