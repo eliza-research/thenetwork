@@ -36,11 +36,12 @@ const LOVE_PACK = /^love:/;
 
 /** The facets a member detail may carry for this app: never a score; love facts only while revealed. */
 export function memberFacets(app: string, facets: Facet[], revealed: boolean): Facet[] {
+  const normalizedApp = app.trim().toLowerCase();
   return facets.filter(f => {
     if (isScoreFacet(f)) return false;
     if (revealed) return true;
-    if (app === "love") return !isLove(f);
-    if (app === "ntwrk") return !f.tags.some(t => LOVE_PACK.test(t));
+    if (normalizedApp === "love") return !isLove(f);
+    if (normalizedApp === "ntwrk") return !f.tags.some(t => LOVE_PACK.test(t));
     return true;
   });
 }
