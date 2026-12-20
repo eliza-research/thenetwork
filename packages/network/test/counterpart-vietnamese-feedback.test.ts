@@ -1,0 +1,161 @@
+import { describe, expect, test } from "vitest";
+import { againDeclineForCounterpart, feedbackOf } from "../src/classify.ts";
+
+describe("Vietnamese counterpart feedback", () => {
+  test("positive cues read as positive", () => {
+    const positive = [
+      "tôi rất thích buổi gặp", "buổi gặp rất tuyệt",
+      "buổi hẹn rất vui", "chúng tôi hợp nhau",
+      "chúng tôi rất hợp nhau", "nói chuyện với anh ấy rất dễ",
+      "dễ nói chuyện", "chúng tôi cười rất nhiều",
+      "tôi đã có khoảng thời gian vui vẻ",
+      "chúng tôi có nhiều điểm chung", "anh ấy rất tốt bụng",
+      "cô ấy rất thân thiện", "mọi thứ diễn ra tốt đẹp",
+      "rất vui được gặp anh ấy", "tôi thích anh ấy",
+      "tôi rất thích cô ấy", "buổi tối rất tuyệt",
+      "cuộc trò chuyện rất thú vị", "anh ấy rất hài hước",
+      "cô ấy rất dễ thương", "chúng tôi nói chuyện rất hợp",
+      "buổi gặp rất thú vị", "buổi hẹn rất tuyệt vời",
+      "tôi cảm thấy rất thoải mái", "buổi tối rất vui",
+    ];
+    for (const sample of positive) {
+      expect(feedbackOf(sample).sentiment, sample).toBe("positive");
+    }
+  });
+
+  test("negative cues read as negative", () => {
+    const negative = [
+      "chúng tôi không hợp nhau", "không hợp nhau",
+      "không có điểm chung", "không có nhiều điểm chung",
+      "không phải gu của tôi", "anh ấy không phải gu của tôi",
+      "tôi không thích buổi gặp", "buổi gặp rất chán",
+      "cuộc trò chuyện rất chán", "tôi cảm thấy khó xử",
+      "tôi cảm thấy không thoải mái", "anh ấy rất thô lỗ",
+      "cô ấy thô lỗ", "buổi gặp rất tệ",
+      "mọi thứ diễn ra tệ", "cảm giác kỳ lạ",
+      "không có gì đặc biệt", "buổi hẹn không vui",
+      "không vui chút nào", "buổi hẹn rất chán",
+      "buổi gặp chán", "rất kỳ lạ",
+      "chúng tôi không hợp nhau chút nào",
+      "tôi không thích buổi hẹn", "buổi hẹn rất tệ",
+      "cảm thấy khó xử", "anh ấy thô lỗ",
+      "không hợp nhau chút nào", "buổi gặp tệ",
+      "cuộc trò chuyện chán",
+    ];
+    for (const sample of negative) {
+      expect(feedbackOf(sample).sentiment, sample).toBe("negative");
+    }
+  });
+
+  test("meet-again cues read as again", () => {
+    const again = [
+      "tôi muốn gặp lại", "tôi muốn gặp lại anh ấy",
+      "tôi muốn gặp lại cô ấy", "gặp lại nhé",
+      "tôi hy vọng gặp lại", "tôi muốn gặp lại Ana",
+      "tôi muốn gặp Ana lần nữa", "tôi muốn làm lại việc này",
+      "buổi gặp rất tuyệt, tôi muốn gặp lại",
+      "tôi rất muốn gặp lại", "muốn gặp lần nữa",
+      "tôi muốn lặp lại điều này", "tôi muốn gặp Ana nữa",
+    ];
+    for (const sample of again) {
+      expect(feedbackOf(sample).again, sample).toBe(true);
+    }
+  });
+
+  test("negated meet-again declines read as no again", () => {
+    const decline = [
+      "tôi không muốn gặp lại", "không muốn gặp lại anh ấy",
+      "không muốn gặp lại cô ấy", "một lần là đủ",
+      "không có ý định gặp lại", "tôi không muốn làm lại việc này",
+      "không  muốn  gặp  lại", "chẳng muốn gặp lại",
+      "không muốn gặp lần nữa", "Tôi không muốn gặp lại.",
+      "KHÔNG MUỐN GẶP LẠI.", "Không  muốn  gặp  lại.",
+      "không muốn lặp lại điều này", "không muốn gặp lại nữa",
+      "tôi chẳng muốn gặp lại", "không có ý định gặp lại cô ấy",
+    ];
+    for (const sample of decline) {
+      expect(feedbackOf(sample).again, sample).toBe(false);
+      expect(againDeclineForCounterpart(sample, []), sample).toBe(true);
+    }
+  });
+
+  test("a named decline declines only that counterpart", () => {
+    expect(againDeclineForCounterpart("không muốn gặp lại Ana", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("không muốn gặp lại Ana", ["Marko"])).toBe(false);
+    expect(againDeclineForCounterpart("không muốn gặp lại Marko", ["Marko"])).toBe(true);
+    expect(againDeclineForCounterpart("không muốn gặp Ana lần nữa", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("không muốn gặp Ana nữa", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("chẳng muốn gặp lại Ana", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("không muốn gặp lại Linh", ["Linh"])).toBe(true);
+    expect(againDeclineForCounterpart("không muốn gặp Linh lần nữa", ["Linh"])).toBe(true);
+    expect(againDeclineForCounterpart("không muốn gặp lại Ana", ["Linh"])).toBe(false);
+    expect(againDeclineForCounterpart("không muốn gặp lại José", ["José"])).toBe(true);
+    expect(againDeclineForCounterpart("không muốn gặp lại José", ["Jos"])).toBe(false);
+    expect(againDeclineForCounterpart("không muốn gặp lại Robin", ["Robin"])).toBe(true);
+    expect(againDeclineForCounterpart("không muốn gặp lại Robin", ["Rob"])).toBe(false);
+    expect(againDeclineForCounterpart("không muốn gặp lại Jon", ["Jo"])).toBe(false);
+    expect(againDeclineForCounterpart("muốn gặp lại Ana", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("không muốn xem lại bộ phim", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("không muốn gặp lại anh trai", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("không muốn gặp lại", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("chẳng muốn gặp Ana lần nữa", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("không muốn gặp Marko lần nữa", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("không muốn gặp lại Minh", ["Minh"])).toBe(true);
+    expect(againDeclineForCounterpart("không muốn gặp Minh lần nữa", ["Minh"])).toBe(true);
+    expect(againDeclineForCounterpart("có lẽ tôi muốn gặp lại Ana", ["Ana"])).toBe(false);
+  });
+
+  test("benign controls stay unread", () => {
+    const benign: [string, "positive" | "neutral" | "negative", boolean][] = [
+      ["cảm ơn lần nữa", "neutral", false],
+      ["cảm ơn nhiều", "neutral", false],
+      ["cảm ơn", "neutral", false],
+      ["tôi không chắc có muốn gặp lại không", "neutral", false],
+      ["có lẽ tôi muốn gặp lại", "neutral", false],
+      ["có lẽ tôi muốn gặp lại Ana", "neutral", false],
+      ["tôi không chắc có muốn gặp lại Ana không", "neutral", false],
+      ["chưa chắc tôi muốn gặp Ana lần nữa", "neutral", false],
+      ["muốn gặp lại Ana, nhưng không chắc", "neutral", false],
+      ["tôi thích cà phê", "neutral", false],
+      ["tôi thích món ăn", "neutral", false],
+      ["tôi thích âm nhạc", "neutral", false],
+      ["tôi thích bộ phim", "neutral", false],
+      ["tôi không thích cà phê", "neutral", false],
+      ["cà phê này tôi rất thích", "neutral", false],
+      ["âm nhạc này tôi không thích", "neutral", false],
+      ["buổi gặp không chán", "neutral", false],
+      ["buổi gặp không quá chán", "neutral", false],
+      ["anh ấy không thô lỗ", "neutral", false],
+      ["tôi không cảm thấy khó xử", "neutral", false],
+      ["buổi gặp không tệ", "neutral", false],
+      ["bộ phim rất chán", "neutral", false],
+      ["món ăn rất ngon", "neutral", false],
+      ["thời tiết rất đẹp", "neutral", false],
+      ["nhân viên rất thô lỗ", "neutral", false],
+      ["nhân viên rất thân thiện", "neutral", false],
+      ["muốn xem lại bộ phim", "neutral", false],
+      ["không muốn xem lại bộ phim", "neutral", false],
+      ["tôi mệt", "neutral", false],
+      ["cà phê nữa nhé", "neutral", false],
+      ["anh ấy đến ngày mai", "neutral", false],
+      ["tôi không chắc", "neutral", false],
+      ["it was great", "positive", false],
+      ["nothing in common", "negative", false],
+      ["thanks again", "neutral", false],
+      ["bộ phim rất hay", "neutral", false],
+      ["ghế rất cứng", "neutral", false],
+      ["it was great, cảm ơn nhiều", "positive", false],
+      ["cà phê này rất ngon", "neutral", false],
+      ["không quá kỳ lạ", "neutral", false],
+      ["thời tiết rất tệ", "neutral", false],
+      ["nhà hàng rất đẹp", "neutral", false],
+      ["cà phê tôi thích", "neutral", false],
+      ["có lẽ gặp lại nhé", "neutral", false],
+      ["bộ phim rất kỳ lạ", "neutral", false],
+    ];
+    for (const [sample, sentiment, again] of benign) {
+      expect(feedbackOf(sample).sentiment, sample).toBe(sentiment);
+      expect(feedbackOf(sample).again, sample).toBe(again);
+    }
+  });
+});
