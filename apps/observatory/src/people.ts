@@ -10,7 +10,12 @@ import { SQL } from "@thenetwork/core/runtime/postgres";
 import { APP_IDS, isAppId, isPrivateApp, PRIVATE_APPS, type AppId } from "./apps.ts";
 import type { PersonAppPanel, PersonSummary } from "./types.ts";
 
-const ms = (d: Date | string | null | undefined) => (d ? new Date(d).getTime() : undefined);
+/** Epoch ms for a stored timestamp; an unparseable value is absent, never NaN (which `?? 0` cannot catch). */
+export const ms = (d: Date | string | null | undefined): number | undefined => {
+  if (!d) return undefined;
+  const t = new Date(d).getTime();
+  return Number.isFinite(t) ? t : undefined;
+};
 const json = <T>(v: unknown): T => (typeof v === "string" ? JSON.parse(v) : v) as T;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
