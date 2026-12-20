@@ -100,7 +100,7 @@ export const venueAllAges = (v: Pick<Venue, "allAges" | "ageMin">): boolean => v
 
 /** Activities whose tags include an event's tag (public listings become plan activities with a fixed venue and time). */
 export function activitiesForTags(tags: readonly string[]): ActivityType[] {
-  const ts = new Set(tags.map(t => t.toLowerCase()));
+  const ts = new Set(tags.map(t => t.trim().toLowerCase()).filter(Boolean));
   return ACTIVITIES.filter(a => a.tags.some(t => ts.has(t)));
 }
 
