@@ -42,5 +42,15 @@ export function inventName(r: Rng, gender: Gender, used: Set<string>): string {
     const name = `${first} ${sur}`;
     if (!used.has(name.toLowerCase())) { used.add(name.toLowerCase()); return name; }
   }
+  // The random tries can keep landing on used names while most of the space is still
+  // free (or a seeded stream repeats itself); scan deterministically before giving up.
+  for (const first of [...pool, ...NEUTRAL]) {
+    for (const a of SUR_A) {
+      for (const b of SUR_B) {
+        const name = `${first} ${a}${b}`;
+        if (!used.has(name.toLowerCase())) { used.add(name.toLowerCase()); return name; }
+      }
+    }
+  }
   throw new Error("name space exhausted");
 }
