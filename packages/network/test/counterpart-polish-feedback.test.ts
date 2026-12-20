@@ -53,6 +53,15 @@ describe("Polish counterpart feedback", () => {
       "nie chcę się z nią znowu spotkać", "nie chcę jej znowu widzieć", "nie chcę się z nim więcej spotykać",
       "nie chcę się więcej spotykać", "nie chcę kolejnego spotkania", "żadnego kolejnego spotkania",
       "nie spotkamy się więcej", "nie chcę się znowu spotkać z nią",
+      // Standalone and conditional refusals: the negation must not be
+      // left outside a positive "want to meet again" rewrite.
+      "nie chcę się znowu spotkać", "nie chciałbym się z nią znowu spotkać",
+      "nie chciałabym się z nim znowu spotkać", "nie chciałbym się znowu spotkać",
+      "NIE CHCĘ SIĘ ZNOWU SPOTKAĆ", "nie chce sie znowu spotkac",
+      "nie chcę znowu się z nią spotkać", "nie chcę się znowu spotykać",
+      "nie chcę ją znowu zobaczyć", "nie chciałbym jej znowu widzieć",
+      "nie chcę jeszcze jednego spotkania", "nie powinniśmy się znowu spotkać",
+      "nie musimy się znowu spotkać", "nie zróbmy tego jeszcze raz",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -67,6 +76,10 @@ describe("Polish counterpart feedback", () => {
     expect(againDeclineForCounterpart("nie chcę się znowu spotkać z Renée", ["Renée"])).toBe(true);
     expect(againDeclineForCounterpart("nie chcę się więcej spotkać z Marią", ["Maria"])).toBe(true);
     expect(againDeclineForCounterpart("chcę się znowu spotkać z Marią", ["Maria"])).toBe(false);
+    expect(againDeclineForCounterpart("nie chciałbym się znowu spotkać z Marią", ["Maria"])).toBe(true);
+    expect(againDeclineForCounterpart("nie chciałbym się znowu spotkać z Marią", ["Jan"])).toBe(false);
+    expect(againDeclineForCounterpart("nie chcę się z Marią znowu spotkać", ["Maria"])).toBe(true);
+    expect(againDeclineForCounterpart("nie chcę się z Marią znowu spotkać", ["Jan"])).toBe(false);
   });
 
   test("benign controls stay unread", () => {
@@ -76,6 +89,8 @@ describe("Polish counterpart feedback", () => {
       ["dziękuję bardzo jeszcze raz", "neutral", false],
       ["nie wiem, czy chcę się z nią znowu spotkać", "neutral", false],
       ["nie wiem, czy powinniśmy się znowu spotkać", "neutral", false],
+      ["nie wiem, czy chcę się znowu spotkać", "neutral", false],
+      ["nie mam nadziei, że się znowu spotkamy", "neutral", false],
       ["nie było niezręcznie", "neutral", false],
       ["on nie był nieuprzejmy", "neutral", false],
       ["nie było nudno", "neutral", false],
