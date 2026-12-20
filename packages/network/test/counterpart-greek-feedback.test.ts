@@ -13,7 +13,7 @@ describe("Greek counterpart feedback", () => {
       "αυτή είναι πολύ γλυκιά", "αυτός είναι πολύ αστείος",
       "αυτή είναι πολύ ενδιαφέρουσα", "χάρηκα που την γνώρισα",
       "χάρηκα για τη γνωριμία", "όλα πήγαν καλά",
-      "ήταν διασκεδαστικά", "διασκεδάσαμε πολύ",
+      "ήταν διασκεδαστικά", "διασκεδάσαμε πολύ", "συνεννοούμαστε καλά", "πήγε πολύ καλά",
       "μου άρεσε η συνάντηση", "η βραδιά ήταν υπέροχη",
       "αυτός είναι πολύ συμπαθητικός", "πέρασα πολύ καλά",
     ];
@@ -38,7 +38,7 @@ describe("Greek counterpart feedback", () => {
       "αυτή είναι πολύ περίεργη", "ήταν περίεργα",
       "έτσι κι έτσι", "τίποτα το ιδιαίτερο",
       "όλα πήγαν άσχημα", "δεν ήταν καθόλου διασκεδαστικά",
-      "ήταν πολύ δυσάρεστα",
+      "ήταν πολύ δυσάρεστα", "ήταν απαίσια", "δεν ήταν διασκεδαστικά", "δεν περάσαμε καλά",
     ];
     for (const sample of negative) {
       expect(feedbackOf(sample).sentiment, sample).toBe("negative");
@@ -52,7 +52,7 @@ describe("Greek counterpart feedback", () => {
       "ας ξανασυναντηθούμε", "ας συναντηθούμε ξανά",
       "ελπίζω να ξανασυναντηθούμε", "θα ξανασυναντηθούμε",
       "θέλω να την ξαναδώ", "θέλω να ξαναβρεθούμε",
-      "ήταν υπέροχα, θέλω να ξανασυναντηθούμε",
+      "ήταν υπέροχα, θέλω να ξανασυναντηθούμε", "θέλω να ξανασυναντήσω τη Μαρία", "θα ήθελα να ξαναδώ τον Γιώργο", "θέλω να συναντήσω τη Μαρία ξανά",
     ];
     for (const sample of again) {
       expect(feedbackOf(sample).again, sample).toBe(true);
@@ -65,7 +65,7 @@ describe("Greek counterpart feedback", () => {
       "δεν θα ήθελα να ξανασυναντηθούμε", "δεν θέλω να την ξαναδώ",
       "δεν θέλω να τον δω ξανά", "μία φορά αρκεί",
       "δεν βλέπω τον λόγο να ξανασυναντηθούμε",
-      "δεν θέλω να ξαναβρεθούμε",
+      "δεν θέλω να ξαναβρεθούμε", "δε θέλω να ξανασυναντηθούμε", "δεν  θέλω να ξανασυναντηθούμε", "δεν θα ξανασυναντηθούμε", "δε θα ξαναβρεθούμε",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -81,6 +81,15 @@ describe("Greek counterpart feedback", () => {
     expect(againDeclineForCounterpart("δεν θέλω να ξανασυναντήσω τον Γιάννη", ["Γιάννης"])).toBe(true);
     expect(againDeclineForCounterpart("δεν θέλω να ξανασυναντήσω τη Renée", ["Renée"])).toBe(true);
     expect(againDeclineForCounterpart("θέλω να ξανασυναντήσω τη Μαρία", ["Μαρία"])).toBe(false);
+    expect(againDeclineForCounterpart("δε θέλω να ξαναδώ τη Μαρία", ["Μαρία"])).toBe(true);
+    expect(againDeclineForCounterpart("δε θέλω να ξαναδώ τη Μαρία", ["Γιώργος"])).toBe(false);
+  });
+
+  test("a Latin accent survives Greek tonos folding", () => {
+    // The Greek cue folds, but "Renée" reaches the name readers
+    // with its accent, so absence/name matching still sees her.
+    expect(feedbackOf("Renée ήταν υπέροχη").sentiment).toBe("neutral");
+    expect(againDeclineForCounterpart("δεν θέλω να ξανασυναντήσω τη Renée, ήταν υπέροχη", ["Renée"])).toBe(true);
   });
 
   test("benign controls stay unread", () => {
