@@ -1536,6 +1536,110 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Dutch counterpart feedback, read from one table: every cue is rewritten
+// to the canonical English shape the readers below already read, so
+// "het was geweldig", "er was een klik", "niets gemeen", "ik wil haar
+// graag weer zien" and "ik wil hem niet meer zien" land in the same
+// positive / negative / again / decline states as their English forms.
+// Accents are folded (é/ë read as e). Guards run first: gratitude
+// ("nogmaals bedankt" is thanks, not a repeat), a hedge ("ik weet niet
+// of ik haar weer wil zien") and a negated negative ("het was niet
+// ongemakkelijk", "hij was niet onbeleefd") stay unread, matching the
+// English readers; praise and dislike stay anchored to the meeting or
+// the person, so food, venue and film remarks ("het eten was heerlijk",
+// "ik wil de film nog een keer zien", "de film was saai") never read as
+// counterpart sentiment. A body with no Dutch marker is left untouched.
+// A named decline keeps its name when the caller asks about one
+// counterpart, so declining Maria never declines Jan.
+const NL_FEEDBACK_MARKER = /\b(?:geweldig|gezellig|ongemakkelijk|onbeleefd|onvriendelijk|saai|chemie|klik|klikte|gemeen|mijn type|bedankt|gelachen|vermaakt|sfeer|aardig|charmant|vriendelijk|verschrikkelijk|vreselijk|opnieuw|nog een keer|weer zien|weer ontmoeten|elkaar|gesprek|leuke avond|naar mijn zin|beviel|begrepen|opschieten|makkelijk praten|ik wil|ik zou graag|liever niet|afspraak|ontmoeting|het was|het ging|zij is|hij is|ik vond|ik heb|niet meer zien|niet leuk|raar|vreemd|matig|genoten|konden|niet voor mij)\b/;
+const NL_NAME = String.raw`(?<name>(?!haar\b|hem\b|niemand\b|de\b|het\b|een\b|mijn\b|deze\b|dit\b|die\b|dat\b|film\b|meer\b|opnieuw\b|weer\b|nog\b|liever\b|niet\b)[a-z]+)`;
+const NL_NAMED_DECLINE = new RegExp(String.raw`\bik\s+wil\s+${NL_NAME}\s+niet\s+(?:meer\s+|opnieuw\s+|weer\s+)?(?:zien|ontmoeten)\b|\bik\s+zie\s+${NL_NAME}\s+liever\s+niet\s+meer\b`, "g");
+const NL_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "nogmaals bedankt" reads as "thanks
+  // again", which the again reader already strips before a yes.
+  [/\b(?:nogmaals|nog eens|opnieuw)\s+bedankt\b|\bbedankt\s+(?:nogmaals|nog eens|opnieuw)\b/g, "thanks again"],
+  [/\bbedankt\b/g, "thanks"],
+  // A hedge about repeating is not a yes, and consumes its repeat cue.
+  [/\bik\s+weet\s+niet\s+(?:zeker\s+)?of\s+ik\s+(?:haar|hem)\s+(?:weer|opnieuw|nog een keer)\s+wil\s+(?:zien|ontmoeten)\b/g, "not sure about meeting"],
+  [/\bik\s+weet\s+niet\s+zeker\s+of\s+ik\s+(?:haar|hem)\s+wil\s+(?:zien|ontmoeten)\b/g, "not sure about meeting"],
+  // Unrelated subjects stay unread: a film, food or a venue with a
+  // feedback adjective is not counterpart sentiment.
+  [/\b(?:de film|het eten|het restaurant|de plek|het cafe|de bar|de pizza|de wijn|de koffie|de les)\s+was\s+(?:heel\s+|erg\s+|echt\s+)?(?:geweldig|fantastisch|heerlijk|lekker|saai|verschrikkelijk|vreselijk|slecht|ongemakkelijk|leuk|gezellig|raar)\b/g, "it was noted"],
+  [/\b(?:het restaurant|het eten|de film|de plek)\s+beviel\s+me\s+niet\b/g, "it was noted"],
+  [/\bik\s+vond\s+(?:het eten|de film|de plek|het restaurant|de pizza)\s+(?:heel\s+|erg\s+)?(?:lekker|heerlijk|leuk|saai|slecht)\b/g, "it was noted"],
+  [/\bik\s+wil\s+(?:de film|het eten)\s+(?:nog een keer|opnieuw|weer)\s+zien\b|\bik\s+wil\s+(?:de film|het eten)\s+niet\s+(?:meer\s+|opnieuw\s+)?zien\b/g, "it was noted"],
+  // Negated negatives stay negated in the shape the negation reader reads.
+  [/\bhet\s+was\s+niet\s+(?:ongemakkelijk|raar|vreemd)\b/g, "it was not awkward"],
+  [/\bhet\s+was\s+niet\s+saai\b|\bhet\s+gesprek\s+was\s+niet\s+saai\b/g, "it was not boring"],
+  [/\bhet\s+was\s+niet\s+(?:verschrikkelijk|vreselijk)\b/g, "it was not terrible"],
+  [/\b(?:hij|zij)\s+was\s+niet\s+(?:onbeleefd|onvriendelijk|grof|saai|raar)\b/g, "they were not rude"],
+  [/\bik\s+voelde\s+me\s+niet\s+ongemakkelijk\b/g, "not uncomfortable"],
+  // Declining to meet again, named or not, before any repeat cue is read.
+  [NL_NAMED_DECLINE, "don't want to meet them again"],
+  [/\bik\s+wil\s+(?:haar|hem)\s+niet\s+(?:meer\s+|opnieuw\s+|weer\s+)?(?:zien|ontmoeten)\b/g, "don't want to meet them again"],
+  [/\bik\s+wil\s+niemand\s+(?:meer\s+|opnieuw\s+)?(?:zien|ontmoeten)\b/g, "don't want to meet them again"],
+  [/\bik\s+zie\s+(?:haar|hem)\s+liever\s+niet\s+meer\b|\bik\s+ontmoet\s+(?:haar|hem)\s+liever\s+niet\s+(?:opnieuw|meer)\b/g, "don't want to meet them again"],
+  [/\bik\s+wil\s+geen\s+(?:nieuwe|tweede|andere)\s+(?:afspraak|ontmoeting)\b|\bgeen\s+(?:nieuwe|tweede)\s+(?:afspraak|ontmoeting)\b/g, "don't want to meet them again"],
+  [/\bwe\s+zien\s+elkaar\s+niet\s+meer\b|\bwe\s+ontmoeten\s+elkaar\s+niet\s+meer\b/g, "don't want to meet them again"],
+  // Negative: no chemistry, no click, nothing in common, not my type.
+  [/\bgeen\s+chemie\b|\ber\s+was\s+geen\s+chemie\b|\ber\s+is\s+geen\s+chemie\b/g, "no chemistry"],
+  [/\ber\s+was\s+geen\s+klik\b|\bwe\s+hadden\s+geen\s+klik\b|\bgeen\s+klik\b|\bhet\s+klikte\s+niet\b/g, "didn't click"],
+  [/\bwe\s+begrepen\s+elkaar\s+niet\b|\bwe\s+konden\s+(?:het\s+)?niet\s+(?:goed\s+)?(?:met\s+elkaar\s+)?(?:vinden|opschieten)\b/g, "didn't click"],
+  [/\bniets\s+gemeen\b|\bniets\s+gemeenschappelijk\b|\bwe\s+hadden\s+niets\s+gemeen\b/g, "nothing in common"],
+  [/\bweinig\s+gemeen\b|\bniet\s+veel\s+gemeen\b/g, "not much in common"],
+  [/\b(?:hij|zij)\s+is\s+niet\s+mijn\s+type\b|\bniet\s+mijn\s+type\b/g, "not my type"],
+  [/\bniet\s+voor\s+mij\b|\b(?:hij|zij)\s+past\s+niet\s+bij\s+mij\b/g, "not for me"],
+  [/\bik\s+vond\s+(?:haar|hem)\s+niet\s+(?:leuk|aardig|charmant)\b|\b(?:zij|hij)\s+beviel\s+me\s+niet\b/g, "didn't enjoy"],
+  [/\bik\s+heb\s+het\s+niet\s+naar\s+mijn\s+zin\s+gehad\b/g, "didn't enjoy"],
+  [/\bhet\s+ging\s+niet\s+goed\b|\bhet\s+ging\s+slecht\b|\bhet\s+was\s+niet\s+(?:leuk|gezellig|geweldig)\b/g, "was not great"],
+  // Negative: awkward, uncomfortable, rude, boring, weird, meh. Bare
+  // adjectives stay anchored to the meeting or the person, so a self
+  // state ("ik verveel me") or a chair never reads.
+  [/\bhet\s+was\s+(?:heel\s+|erg\s+|echt\s+)?ongemakkelijk\b/g, "it was awkward"],
+  [/\bik\s+voelde\s+me\s+(?:heel\s+|erg\s+)?ongemakkelijk\b/g, "uncomfortable"],
+  [/\b(?:hij|zij)\s+was\s+(?:heel\s+|erg\s+)?(?:onbeleefd|onvriendelijk|grof)\b/g, "rude"],
+  [/\bhet\s+was\s+(?:heel\s+|erg\s+|echt\s+)?(?:verschrikkelijk|vreselijk)\b/g, "it was terrible"],
+  [/\bhet\s+was\s+(?:heel\s+|erg\s+|echt\s+)?saai\b|\bhet\s+gesprek\s+was\s+(?:heel\s+|erg\s+)?saai\b/g, "it was boring"],
+  [/\b(?:hij|zij)\s+is\s+(?:heel\s+|erg\s+)?saai\b|\bik\s+vond\s+(?:haar|hem)\s+saai\b/g, "boring"],
+  [/\b(?:hij|zij)\s+is\s+(?:heel\s+|erg\s+)?(?:raar|vreemd)\b|\bik\s+vond\s+(?:haar|hem)\s+(?:raar|vreemd)\b/g, "creepy"],
+  [/\bhet\s+was\s+(?:heel\s+|erg\s+)?(?:raar|vreemd)\b/g, "felt off"],
+  [/\bslechte\s+sfeer\b|\brare\s+sfeer\b|\bvreemde\s+sfeer\b/g, "weird vibes"],
+  [/\bhet\s+was\s+(?:zo-zo|matig|mwah)\b/g, "was mid"],
+  // Positive: chemistry, a click, easy talk, fun, praise of the person.
+  [/\ber\s+(?:was|is)\s+chemie\b/g, "we clicked"],
+  [/\ber\s+was\s+(?:echt\s+)?een\s+klik\b|\bwe\s+hadden\s+(?:echt\s+)?een\s+klik\b|\bhet\s+klikte(?:\s+(?:meteen|echt|goed))?\b/g, "we clicked"],
+  [/\bwe\s+begrepen\s+elkaar\s+meteen\b|\bwe\s+konden\s+het\s+goed\s+vinden\b|\bwe\s+konden\s+goed\s+met\s+elkaar\s+opschieten\b/g, "easy to talk"],
+  [/\bmakkelijk\s+(?:om\s+)?(?:met\s+(?:haar|hem)\s+)?te\s+praten\b|\bmakkelijk\s+praten\s+met\s+(?:haar|hem)\b/g, "easy to talk"],
+  [/\bhet\s+gesprek\s+verliep\s+(?:heel\s+|erg\s+)?vlot\b|\bhet\s+gesprek\s+was\s+(?:heel\s+|erg\s+)?(?:vlot|fijn|leuk)\b/g, "easy to talk"],
+  [/\bwe\s+hebben\s+(?:veel|erg\s+veel|heel\s+veel)\s+gelachen\b/g, "had fun"],
+  [/\bik\s+heb\s+me\s+(?:heel\s+|erg\s+|echt\s+)?vermaakt\b|\bik\s+heb\s+het\s+(?:heel\s+|erg\s+|echt\s+)?naar\s+mijn\s+zin\s+gehad\b|\bik\s+heb\s+een\s+(?:leuke|fijne|gezellige)\s+avond\s+gehad\b/g, "had a good time"],
+  [/\bhet\s+ging\s+(?:heel\s+|erg\s+|echt\s+)?goed\b/g, "went well"],
+  [/\bgoede\s+sfeer\b|\bfijne\s+sfeer\b|\bleuke\s+sfeer\b/g, "good vibes"],
+  [/\bik\s+heb\s+(?:heel\s+|erg\s+|echt\s+)?genoten\b|\bik\s+vond\s+het\s+gesprek\s+(?:heel\s+|erg\s+)?(?:leuk|fijn|interessant)\b/g, "really enjoyed"],
+  [/\bik\s+vond\s+(?:haar|hem)\s+(?:heel\s+|erg\s+|echt\s+)?(?:aardig|leuk|charmant|vriendelijk)\b/g, "really enjoyed"],
+  [/\bhet\s+was\s+(?:heel\s+|erg\s+|echt\s+|super\s+)?(?:geweldig|fantastisch|superleuk)\b|\bde\s+ontmoeting\s+was\s+(?:heel\s+|erg\s+)?(?:geweldig|fantastisch|leuk)\b/g, "it was great"],
+  [/\bhet\s+was\s+(?:heel\s+|erg\s+|echt\s+|super\s+)?(?:leuk|gezellig|fijn)\b/g, "it was fun"],
+  [/\b(?:zij|hij)\s+is\s+(?:heel\s+|erg\s+|echt\s+)?(?:aardig|leuk|charmant|vriendelijk|geweldig)\b/g, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it again.
+  [/\bik\s+(?:wil|zou)\s+(?:haar|hem)\s+(?:graag\s+)?(?:weer|opnieuw|nog een keer|nog eens)\s+(?:zien|ontmoeten)\b/g, "want to meet again"],
+  [/\bik\s+zou\s+(?:haar|hem)\s+graag\s+(?:weer|opnieuw|nog een keer|nog eens)\s+(?:zien|ontmoeten)\b/g, "want to meet again"],
+  [/\bik\s+wil\s+(?:haar|hem)\s+graag\s+(?:weer|opnieuw)\s+(?:zien|ontmoeten)\b/g, "want to meet again"],
+  [/\blaten\s+we\s+elkaar\s+(?:weer|opnieuw|nog een keer)\s+(?:zien|ontmoeten)\b|\bwe\s+moeten\s+elkaar\s+(?:weer|opnieuw)\s+(?:zien|ontmoeten)\b/g, "want to meet again"],
+  [/\bik\s+hoop\s+(?:dat\s+we\s+elkaar\s+(?:weer|opnieuw)\s+(?:zien|ontmoeten)|(?:haar|hem)\s+(?:weer|opnieuw)\s+te\s+zien)\b/g, "want to meet again"],
+  [/\bik\s+(?:wil|zou\s+graag)\s+nog\s+een\s+(?:afspraak|ontmoeting)\b|\bgraag\s+nog\s+een\s+(?:afspraak|ontmoeting)\b|\bik\s+zou\s+graag\s+nog\s+een\s+keer\s+afspreken\b/g, "want to meet again"],
+  [/\blaten\s+we\s+het\s+nog\s+een\s+keer\s+doen\b|\bdoen\s+we\s+het\s+nog\s+een\s+keer\b/g, "want to meet again"],
+];
+function dutchFeedbackText(t: string, keepNamedDecline = false): string {
+  const folded = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (!NL_FEEDBACK_MARKER.test(folded)) return t;
+  let out = folded;
+  if (keepNamedDecline) {
+    out = out.replace(NL_NAMED_DECLINE, "don't want to meet $<name> again");
+  }
+  for (const [rx, repl] of NL_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1655,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = dutchFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,16 +1708,22 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = dutchFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
-    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    t = t
-      .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
-      .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    // The Dutch table folds accents, so a name is matched folded too:
+    // "ik wil Renée niet meer zien" (accent folded) still declines the
+    // counterpart on file under that name.
+    const folded = key.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    for (const variant of new Set([key, folded])) {
+      const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      t = t
+        .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
+        .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    }
   }
   return againDecline(t);
 }
