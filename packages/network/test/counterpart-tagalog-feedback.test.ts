@@ -52,6 +52,46 @@ describe("Tagalog counterpart feedback", () => {
     }
   });
 
+  test("negated praise in either word order reads negative, never positive", () => {
+    const negated = [
+      "hindi magkasundo kami", "hindi kami magkasundo",
+      "talagang hindi magkasundo kami", "hindi talaga magkasundo kami",
+      "hindi masaya ang pagkikita", "hindi masaya ang pagkikita namin",
+      "hindi masaya ang usapan", "hindi maganda ang usapan",
+      "hindi masaya ang gabi", "hindi maganda ang gabi",
+      "hindi maganda ang pagkikita namin",
+      "hindi komportable ako", "hindi ako komportable",
+      "hindi mabait siya", "hindi siya mabait",
+      "hindi palakaibigan siya", "hindi nakakatawa siya",
+      "hindi madaling kausap siya", "hindi siya madaling kausap",
+      "hindi madali siyang kausap", "hindi nag-enjoy ako",
+      "hindi maayos ang lahat", "hindi masaya akong nakilala siya",
+      "hindi marami kaming pagkakapareho",
+      "hindi ko gusto siya", "hindi ko gusto ang pagkikita",
+    ];
+    for (const sample of negated) {
+      expect(feedbackOf(sample).sentiment, sample).toBe("negative");
+      expect(feedbackOf(sample).again, sample).toBe(false);
+    }
+    // Positive controls: the same praise without the negation
+    // still reads positive, and negated film praise stays unread.
+    for (const sample of [
+      "magkasundo kami", "talagang magkasundo kami",
+      "masaya ang pagkikita", "masaya ang usapan",
+      "maganda ang gabi", "masaya ang pagkikita namin",
+      "komportable ako", "mabait siya", "madaling kausap siya",
+      "nag-enjoy ako", "maayos ang lahat",
+      "masaya akong nakilala siya", "marami kaming pagkakapareho",
+      "gusto ko siya", "gusto ko ang pagkikita",
+    ]) {
+      expect(feedbackOf(sample).sentiment, sample).toBe("positive");
+      expect(feedbackOf(sample).again, sample).toBe(false);
+    }
+    for (const sample of ["hindi masaya ang pelikula", "hindi maganda ang pelikula"]) {
+      expect(feedbackOf(sample).sentiment, sample).toBe("neutral");
+    }
+  });
+
   test("meet-again cues read as again", () => {
     const again = [
       "gusto kong makipagkita ulit", "gusto kong makipagkita sa kanya ulit",
