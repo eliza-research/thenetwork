@@ -1548,24 +1548,28 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // names do not decline for case, so a named decline keeps the name in
 // the shape it is on file under ("не искам да видя Мария отново").
 // Guards run first: gratitude ("благодаря отново" is thanks, not a
-// repeat), a hedge ("не съм сигурна дали искам да се срещнем отново")
+// repeat), a hedge ("не съм сигурна дали искам да се срещнем отново",
+// "не съм сигурна, че искам да я видя пак")
 // and a negated negative ("не беше скучно", "той не беше груб") stay
 // unread, matching the English readers; a negated meet-again ("не
 // искам да я виждам повече", "не бих искала да се срещнем отново") is
 // a decline, never an again. Praise and dislike stay anchored to the
 // meeting or the person, singular and plural alike, so food, weather
 // and film remarks ("храната беше страхотна", "филмът беше скучен",
-// "искам да видя филма отново") never read as counterpart sentiment,
-// and a film never enters the name slot. Chemistry praise rewrites to
+// "искам да видя филма отново", "искам да видя морето отново") never
+// read as counterpart sentiment, and a film or the sea never enters
+// the name slot. Every meet-again cue is paired with its negated form
+// consumed first, so adding "не" never leaves a positive substring.
+// Chemistry praise rewrites to
 // "really enjoyed", never "we clicked", which the again reader reads
 // as a repeat. A body with no Bulgarian marker is left untouched. A
 // named decline keeps its name when the caller asks about one
 // counterpart, so declining Мария never declines Иван.
 const BG_FEEDBACK_MARKER = /(?:срещ|разговор|хими|харес|благодар|ску[чн]|скуча|неловк|неудоб|груб|забав|симпат|мил|смях|общо|тип|филм|сервитьор|стол|умор|кафе|утре|сигур|смисъл|веднъж|достатъчно|стран|ужас|атмосфер|прият|страхот|чудес|интерес|хубав|мина|запозна|паснах|говор|прекарах|вечер|храна|време|желание|искам|отново|студен|изживяване|особено|знам|гледам|радвам|за мен)/u;
-const BG_NAME = String.raw`(?<name>(?!(?:филма|филмът|храната|вечерята|тя|той|те|нея|него|тях)(?!\p{L}))\p{L}[\p{L}'-]*\p{L})`;
-const BG_NAMED_DECLINE_SEE = new RegExp(String.raw`(?<!\p{L})не (?:искам|бих искал|бих искала) да видя ${BG_NAME} отново(?!\p{L})`, "gu");
-const BG_NAMED_DECLINE_MEET = new RegExp(String.raw`(?<!\p{L})не искам да се срещам с ${BG_NAME} повече(?!\p{L})`, "gu");
-const BG_NAMED_DECLINE_MEET_AGAIN = new RegExp(String.raw`(?<!\p{L})не искам да се срещна с ${BG_NAME} отново(?!\p{L})`, "gu");
+const BG_NAME = String.raw`(?<name>(?!(?:филма|филмът|храната|вечерята|морето|море|града|градът|планината|планина|залеза|залезът|изгрева|небето|мястото|ресторанта|кафето|книгата|песента|концерта|музея|парка|улицата|къщата|апартамента|офиса|хотела|плажа|езерото|реката|гората|острова|селото|квартала|тя|той|те|нея|него|тях)(?!\p{L}))\p{L}[\p{L}'-]*\p{L})`;
+const BG_NAMED_DECLINE_SEE = new RegExp(String.raw`(?<!\p{L})не (?:искам|бих искала?) да видя ${BG_NAME} (?:отново|пак)(?!\p{L})`, "gu");
+const BG_NAMED_DECLINE_MEET = new RegExp(String.raw`(?<!\p{L})не (?:искам|бих искала?) да се срещам с ${BG_NAME} повече(?!\p{L})`, "gu");
+const BG_NAMED_DECLINE_MEET_AGAIN = new RegExp(String.raw`(?<!\p{L})не (?:искам|бих искала?) да се срещна с ${BG_NAME} (?:отново|пак)(?!\p{L})`, "gu");
 const BG_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "благодаря отново" reads as "thanks
   // again", which the again reader already strips before a yes.
@@ -1573,13 +1577,13 @@ const BG_FEEDBACK_TABLE: [RegExp, string][] = [
   [/(?<!\p{L})(?:много )?благодаря(?!\p{L})/gu, "thanks"],
   // A hedge about repeating is not a yes, and consumes its repeat cue
   // within its own clause.
-  [/(?<!\p{L})(?:не съм сигур(?:ен|на) дали|не знам дали)[^.!?;]*?(?:срещнем|видя)(?: отново| пак)?(?!\p{L})/gu, "not sure about meeting"],
+  [/(?<!\p{L})(?:не съм сигур(?:ен|на),? (?:дали|че)|не знам дали)[^.!?;]*?(?:срещнем|срещна с \p{L}[\p{L}'-]*|видя(?: \p{L}[\p{L}'-]*)?|направим|правим)(?: отново| пак| повече)?(?!\p{L})/gu, "not sure about meeting"],
   // Unrelated subjects stay unread: food, weather, a film or a venue
   // with a feedback adjective is not counterpart sentiment.
   [/(?<!\p{L})(?:храната|филмът|вечерята|времето) беше (?:много )?(?:страхотн|чудесн|скучн|интересн|хубав|приятн)\p{L}*(?!\p{L})/gu, "it was noted"],
   [/(?<!\p{L})столът беше неудобен(?!\p{L})/gu, "it was noted"],
   [/(?<!\p{L})(?:сервитьорът|сервитьорката|учителят|учителката) беше (?:много )?(?:груб|груба|мил|мила)(?!\p{L})/gu, "it was noted"],
-  [/(?<!\p{L})(?:не )?искам да (?:гледам|видя) филма отново(?!\p{L})/gu, "it was noted"],
+  [/(?<!\p{L})(?:не )?(?:искам|бих искала?) да (?:гледам|видя) (?:филма|морето|море) (?:отново|пак)(?!\p{L})/gu, "it was noted"],
   [/(?<!\p{L})не ми хареса (?:храната|филмът|вечерята)(?!\p{L})/gu, "it was noted"],
   // Negated negatives stay negated in the shape the negation reader reads.
   [/(?<!\p{L})не беше скучно(?!\p{L})|(?<!\p{L})разговорът не беше скучен(?!\p{L})|(?<!\p{L})срещата не беше скучна(?!\p{L})/gu, "it was not boring"],
@@ -1591,12 +1595,14 @@ const BG_FEEDBACK_TABLE: [RegExp, string][] = [
   [BG_NAMED_DECLINE_SEE, "don't want to meet them again"],
   [BG_NAMED_DECLINE_MEET, "don't want to meet them again"],
   [BG_NAMED_DECLINE_MEET_AGAIN, "don't want to meet them again"],
-  [/(?<!\p{L})не (?:искам|бих искал|бих искала) да се срещнем отново(?!\p{L})/gu, "don't want to meet them again"],
-  [/(?<!\p{L})не искам да (?:я|го|ги) виждам повече(?!\p{L})/gu, "don't want to meet them again"],
-  [/(?<!\p{L})нямам желание да се срещнем отново(?!\p{L})/gu, "don't want to meet them again"],
-  [/(?<!\p{L})няма смисъл да се срещнем отново(?!\p{L})/gu, "don't want to meet them again"],
+  [/(?<!\p{L})не (?:искам|бих искала?) да се срещнем (?:отново|пак|повече)(?!\p{L})/gu, "don't want to meet them again"],
+  [/(?<!\p{L})не (?:искам|бих искала?) да (?:я|го|ги) (?:видя|виждам) (?:отново|пак|повече|никога повече)(?!\p{L})/gu, "don't want to meet them again"],
+  [/(?<!\p{L})нямам желание да се срещнем (?:отново|пак|повече)(?!\p{L})/gu, "don't want to meet them again"],
+  [/(?<!\p{L})няма смисъл да се срещнем (?:отново|пак|повече)(?!\p{L})/gu, "don't want to meet them again"],
   [/(?<!\p{L})повече не искам да се срещам(?!\p{L})|(?<!\p{L})не искам да се срещам повече(?!\p{L})/gu, "don't want to meet them again"],
-  [/(?<!\p{L})не искам да го правим отново(?!\p{L})/gu, "don't want to meet them again"],
+  [/(?<!\p{L})не (?:искам|бих искала?) да го (?:правим|направим) (?:отново|пак|повече)(?!\p{L})/gu, "don't want to meet them again"],
+  [/(?<!\p{L})(?:не (?:нека|да)|нека не|да не) се срещнем (?:отново|пак)(?!\p{L})/gu, "don't want to meet them again"],
+  [/(?<!\p{L})(?:не надявам се|не се надявам),? (?:да |че ще )?се срещнем (?:отново|пак)(?!\p{L})/gu, "don't want to meet them again"],
   [/(?<!\p{L})(?:един път|веднъж) е достатъчно(?!\p{L})/gu, "don't want to meet them again"],
   // Negative: no chemistry, no click, nothing in common, not my type.
   [/(?<!\p{L})(?:нямаше химия|няма химия|никаква химия)(?!\p{L})/gu, "no chemistry"],
@@ -1635,19 +1641,21 @@ const BG_FEEDBACK_TABLE: [RegExp, string][] = [
   [/(?<!\p{L})беше (?:много )?(?:приятно|забавно|страхотно|чудесно)(?!\p{L})/gu, "it was great"],
   [/(?<!\p{L})той е (?:много )?(?:мил|забавен|интересен|приятен|симпатичен)(?!\p{L})|(?<!\p{L})тя е (?:много )?(?:мила|забавна|интересна|приятна|симпатична)(?!\p{L})|(?<!\p{L})те са (?:много )?(?:мили|забавни|интересни|приятни|симпатични)(?!\p{L})/gu, "they are great"],
   // Meeting again: a repeat, another meeting, or doing it again.
-  [new RegExp(String.raw`(?<!\p{L})(?:искам|бих искал|бих искала) да видя ${BG_NAME} отново(?!\p{L})`, "gu"), "want to meet again"],
-  [new RegExp(String.raw`(?<!\p{L})искам да се срещна с ${BG_NAME} отново(?!\p{L})`, "gu"), "want to meet again"],
-  [/(?<!\p{L})(?:искам|бих искал|бих искала) да се срещнем (?:отново|пак)(?!\p{L})/gu, "want to meet again"],
-  [/(?<!\p{L})искам да (?:я|го|ги) видя (?:отново|пак)(?!\p{L})/gu, "want to meet again"],
-  [/(?<!\p{L})надявам се,? (?:да |че ще )?се срещнем отново(?!\p{L})/gu, "want to meet again"],
-  [/(?<!\p{L})нека се срещнем отново(?!\p{L})|(?<!\p{L})да се срещнем отново(?!\p{L})/gu, "want to meet again"],
-  [/(?<!\p{L})искам да го направим отново(?!\p{L})/gu, "want to meet again"],
+  [new RegExp(String.raw`(?<!\p{L})(?:искам|бих искала?) да видя ${BG_NAME} (?:отново|пак)(?!\p{L})`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<!\p{L})(?:искам|бих искала?) да се срещна с ${BG_NAME} (?:отново|пак)(?!\p{L})`, "gu"), "want to meet again"],
+  [/(?<!\p{L})(?:искам|бих искала?) да се срещнем (?:отново|пак)(?!\p{L})/gu, "want to meet again"],
+  [/(?<!\p{L})(?:искам|бих искала?) да (?:я|го|ги) видя (?:отново|пак)(?!\p{L})/gu, "want to meet again"],
+  [/(?<!\p{L})надявам се,? (?:да |че ще )?се срещнем (?:отново|пак)(?!\p{L})/gu, "want to meet again"],
+  [/(?<!\p{L})(?:нека|да) се срещнем (?:отново|пак)(?!\p{L})/gu, "want to meet again"],
+  [/(?<!\p{L})(?:искам|бих искала?) да го (?:правим|направим) (?:отново|пак)(?!\p{L})/gu, "want to meet again"],
 ];
 function bulgarianFeedbackText(t: string, keepNamedDecline = false): string {
   if (!BG_FEEDBACK_MARKER.test(t)) return t;
   let out = t.replace(/\s+/g, " ");
   if (keepNamedDecline) {
-    const keep = (_m: string, name: string) => `don't want to meet ${name} again`;
+    // Fold the kept name too, so "Renée" in the body matches a
+    // counterpart filed as "Renee" and the reverse spelling alike.
+    const keep = (_m: string, name: string) => `don't want to meet ${name.normalize("NFD").replace(/[\u0300-\u036f]/g, "")} again`;
     out = out.replace(BG_NAMED_DECLINE_MEET, keep);
     out = out.replace(BG_NAMED_DECLINE_MEET_AGAIN, keep);
     out = out.replace(BG_NAMED_DECLINE_SEE, keep);
@@ -1729,9 +1737,9 @@ export function againDeclineForCounterpart(body: string, names: string[]): boole
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
     // The Bulgarian table keeps a named decline in the shape the
-    // readers below read, so a name is matched folded too:
-    // "не искам да видя Renée отново" still declines the
-    // counterpart on file under that name.
+    // readers below read and folds the kept name, so a name is
+    // matched folded too: "не искам да видя Renée отново" declines
+    // the counterpart filed as "Renee", and the reverse alike.
     const folded = key.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     for (const variant of new Set([key, folded])) {
       const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

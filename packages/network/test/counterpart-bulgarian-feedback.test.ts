@@ -89,8 +89,69 @@ describe("Bulgarian counterpart feedback", () => {
     expect(againDeclineForCounterpart("не искам да се срещам с Мария повече", ["Мария"])).toBe(true);
     expect(againDeclineForCounterpart("не искам да се срещна с Анна-Мария отново", ["Анна-Мария"])).toBe(true);
     expect(againDeclineForCounterpart("не искам да видя Renée отново", ["Renée"])).toBe(true);
+    // Accent folding runs both ways: the kept name is folded too.
+    expect(againDeclineForCounterpart("не искам да видя Renée отново", ["Renee"])).toBe(true);
+    expect(againDeclineForCounterpart("не искам да видя Renee отново", ["Renée"])).toBe(true);
+    expect(againDeclineForCounterpart("не искам да видя Renée отново", ["Мария"])).toBe(false);
     expect(againDeclineForCounterpart("искам да видя Мария отново", ["Мария"])).toBe(false);
     expect(againDeclineForCounterpart("не искам да видя филма отново", ["Мария"])).toBe(false);
+  });
+
+  test("every meet-again cue paired with its negation declines", () => {
+    const pairs: [string, string][] = [
+      ["искам да я видя отново", "не искам да я видя отново"],
+      ["искам да го видя пак", "не искам да го видя пак"],
+      ["искам да ги видя отново", "не искам да ги видя отново"],
+      ["искам да се срещнем отново", "не искам да се срещнем отново"],
+      ["искам да се срещнем пак", "не искам да се срещнем пак"],
+      ["бих искала да се срещнем отново", "не бих искала да се срещнем отново"],
+      ["бих искала да се срещнем пак", "не бих искала да се срещнем пак"],
+      ["бих искал да се срещнем пак", "не бих искал да се срещнем пак"],
+      ["искам да го направим отново", "не искам да го направим отново"],
+      ["искам да го направим пак", "не искам да го направим пак"],
+      ["искам да го правим отново", "не искам да го правим отново"],
+      ["нека се срещнем отново", "нека не се срещнем отново"],
+      ["да се срещнем отново", "да не се срещнем отново"],
+      ["надявам се да се срещнем отново", "не надявам се да се срещнем отново"],
+      ["искам да видя Мария отново", "не искам да видя Мария отново"],
+      ["искам да видя Мария пак", "не искам да видя Мария пак"],
+      ["искам да се срещна с Мария отново", "не искам да се срещна с Мария отново"],
+      ["искам да се срещна с Мария пак", "не искам да се срещна с Мария пак"],
+    ];
+    for (const [positive, negated] of pairs) {
+      expect(feedbackOf(positive).again, positive).toBe(true);
+      expect(feedbackOf(negated).again, negated).toBe(false);
+      const names = negated.includes("Мария") ? ["Мария"] : [];
+      expect(againDeclineForCounterpart(negated, names), negated).toBe(true);
+    }
+  });
+
+  test("a сигурна, че hedge is neither a yes nor a refusal", () => {
+    const hedges = [
+      "не съм сигурна, че искам да я видя пак",
+      "не съм сигурен, че искам да го видя пак",
+      "не съм сигурна, че искам да се срещнем отново",
+      "не съм сигурна, че искам да видя Мария отново",
+      "не съм сигурна дали искам да го направим отново",
+      "не знам дали искам да я видя пак",
+    ];
+    for (const sample of hedges) {
+      expect(feedbackOf(sample).again, sample).toBe(false);
+      expect(feedbackOf(sample).sentiment, sample).toBe("neutral");
+      expect(againDeclineForCounterpart(sample, ["Мария"]), sample).toBe(false);
+    }
+  });
+
+  test("the sea never enters the name slot", () => {
+    const sea = [
+      "искам да видя морето отново", "искам да видя морето пак",
+      "не искам да видя морето отново", "бих искала да видя морето отново",
+    ];
+    for (const sample of sea) {
+      expect(feedbackOf(sample).again, sample).toBe(false);
+      expect(againDeclineForCounterpart(sample, ["Мария"]), sample).toBe(false);
+    }
+    expect(feedbackOf("искам да видя Мария отново").again).toBe(true);
   });
 
   test("benign controls stay unread", () => {
