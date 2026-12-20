@@ -1536,6 +1536,114 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// French counterpart feedback, read from one table: every cue is rewritten
+// to the canonical English shape the readers below already read, so
+// "c'etait genial", "le courant est bien passe", "rien en commun",
+// "je veux la revoir" and "je ne veux plus le revoir" land in the same
+// positive / negative / again / decline states as their English forms.
+// Accents are optional. Guards run first: gratitude ("merci encore" is
+// thanks, not a repeat), a hedge ("je ne sais pas si je veux le revoir"),
+// a negated negative ("ce n'etait pas genant", "il n'etait pas impoli"),
+// praise or dislike of the food or the venue rather than the person, and
+// a venue return ("je veux retourner dans ce bar") stay unread, matching
+// the English readers. A body with no French marker is left untouched. A
+// named decline keeps its name when the caller asks about one counterpart,
+// so declining Marie never declines Paul.
+const FR_FEEDBACK_MARKER = /\b(?:c'etait|c'est|j'ai|je|elle|chimie|courant|revoir|merci|genial|geniale|genant|genante|ennuyeux|ennuyeuse|impoli|impolie|grossier|grossiere|sympa|adorable|charmant|charmante|rigole|commun|envie|aimerais|voudrais|jamais|encore|conversation|rencontre|rendez-vous|moment|passe|clique|malaisant|bof|mitige|mitigee|etait|ambiance|refait|refaire|horrible|mauvaise|bonne|mon type|pour moi)\b/;
+const FR_NAMED_DECLINE = /\bje\s+ne\s+(?:veux|voudrais)\s+(?:pas|plus)\s+(?:revoir|voir)\s+(?<name>(?!personne\b|rien\b|lui\b|elle\b|eux\b|ce\b|cette\b|le\b|la\b|les\b|un\b|une\b|mon\b|ma\b|mes\b|ton\b|ta\b|tes\b|son\b|sa\b|ses\b)[a-z]+)\b/g;
+const FR_NAMED_DECLINE_ENVIE = /\b(?:je\s+n'ai\s+)?pas\s+envie\s+de\s+(?:revoir|voir)\s+(?<name>(?!personne\b|rien\b|lui\b|elle\b|eux\b|ce\b|cette\b|le\b|la\b|les\b|un\b|une\b|mon\b|ma\b|mes\b|ton\b|ta\b|tes\b|son\b|sa\b|ses\b)[a-z]+)\b/g;
+const FR_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "merci encore" reads as "thanks again",
+  // which the again reader already strips before looking for a yes.
+  [/\bmerci\s+encore(?:\s+une\s+fois)?\b/g, "thanks again"],
+  [/\bmerci\b/g, "thanks"],
+  // A hedge about repeating is not a yes, and consumes its repeat cue.
+  [/\bje\s+ne\s+sais\s+pas\s+si\s+(?:je\s+)?(?:veux|voudrais|aimerais)(?:\s+(?:le|la|les)\s+revoir|\s+se\s+revoir)?\b/g, "not sure about meeting"],
+  [/\bje\s+ne\s+suis\s+pas\s+sur[e]?\s+de\s+vouloir\s+(?:(?:le|la|les)\s+revoir|se\s+revoir)\b/g, "not sure about meeting"],
+  // "Pas terrible" is French for not great, not a negated negative.
+  [/\b(?:c'etait|c'est|ce\s+n'etait)\s+pas\s+terrible\b/g, "was not great"],
+  // Negated negatives stay negated in the shape the negation reader reads.
+  [/\bce\s+n'etait\s+pas\s+(?:genant|malaisant|bizarre)\b/g, "it was not awkward"],
+  [/\bce\s+n'etait\s+pas\s+ennuyeux\b/g, "it was not boring"],
+  [/\bce\s+n'etait\s+pas\s+(?:horrible|affreux|nul)\b/g, "it was not terrible"],
+  [/\b(?:il|elle)\s+n'etait\s+pas\s+(?:impoli|impolie|grossier|grossiere|bizarre|ennuyeux|ennuyeuse)\b/g, "they were not rude"],
+  [/\bje\s+ne\s+me\s+suis\s+pas\s+senti[e]?\s+mal\s+a\s+l'aise\b/g, "not uncomfortable"],
+  // Food and venue praise or dislike is not counterpart sentiment.
+  [/\bj'ai\s+(?:adore|aime|apprecie)(?:\s+(?:beaucoup|vraiment))?\s+(?:le|la|ce|cette)\s+(?:restaurant|bar|cafe|lieu|endroit|nourriture|cuisine|plat|parc|repas|film|livre|musique)\b/g, "liked the food"],
+  [/\bje\s+n'ai\s+pas\s+(?:aime|apprecie)\s+(?:le|la|ce|cette)\s+(?:restaurant|bar|cafe|lieu|endroit|nourriture|cuisine|plat|parc|repas|film|livre|musique)\b/g, "did not like the food"],
+  [/\b(?:la\s+)?(?:nourriture|cuisine)\s+etait\s+(?:excellente|geniale|bonne|horrible|mauvaise|affreuse)\b/g, "the food was fine"],
+  [/\b(?:le|la|ce|cette)\s+(?:restaurant|bar|cafe|lieu|endroit|parc|salle|chaise|table)\s+etait\s+(?:genial|geniale|super|beau|belle|horrible|sale|bruyant|bruyante|inconfortable|ennuyeux|ennuyeuse|bizarre)\b/g, "the place was fine"],
+  [/\bc'est\s+bon\s+a\s+savoir\b/g, "good to know"],
+  // Returning to a venue is not meeting the person again.
+  [/\b(?:je\s+veux|j'aimerais|je\s+voudrais)\s+(?:retourner|revenir)\s+(?:dans|a|au|aux)\s+(?:ce|cette|le|la|au)?\s*(?:restaurant|bar|cafe|lieu|endroit|parc)\b/g, "want to go back"],
+  // Declining to meet again, named or not, before any repeat cue is read.
+  [FR_NAMED_DECLINE, "don't want to meet them again"],
+  [FR_NAMED_DECLINE_ENVIE, "don't want to meet them again"],
+  [/\bje\s+ne\s+(?:veux|voudrais)\s+(?:pas|plus)\s+(?:(?:le|la|les)\s+revoir|se\s+revoir|refaire\s+ca)\b/g, "don't want to meet them again"],
+  [/\bje\s+n'ai\s+pas\s+envie\s+de\s+(?:(?:le|la|les)\s+revoir|se\s+revoir|refaire\s+ca)\b/g, "don't want to meet them again"],
+  [/\bpas\s+envie\s+de\s+(?:(?:le|la|les)\s+revoir|se\s+revoir)\b/g, "don't want to meet them again"],
+  [/\bje\s+prefere\s+ne\s+pas\s+(?:(?:le|la|les)\s+revoir|se\s+revoir)\b/g, "don't want to meet them again"],
+  [/\bplus\s+jamais\s+(?:le|la|les)\s+revoir\b|\bne\s+(?:le|la|les)\s+revoir\s+plus\s+jamais\b/g, "don't want to meet them again"],
+  [/\bje\s+ne\s+veux\s+plus\s+voir\s+personne\b/g, "don't want to meet them again"],
+  [/\bje\s+ne\s+veux\s+pas\s+d'autre\s+(?:rendez-vous|rencontre)\b/g, "don't want to meet them again"],
+  // Negative: no chemistry, no click, nothing in common, not my type.
+  [/\b(?:il\s+n'y\s+avait|aucune|pas\s+de|zero)\s+(?:de\s+la\s+|de\s+|la\s+)?chimie\b/g, "no chemistry"],
+  [/\ble\s+courant\s+n'est\s+pas\s+passe\b|\bca\s+n'a\s+pas\s+clique\b|\bon\s+n'a\s+pas\s+clique\b/g, "didn't click"],
+  [/\b(?:on\s+n'a|nous\s+n'avons)\s+rien\s+en\s+commun\b|\brien\s+en\s+commun\b/g, "nothing in common"],
+  [/\bpas\s+grand-chose\s+en\s+commun\b|\bpeu\s+de\s+choses\s+en\s+commun\b/g, "not much in common"],
+  [/\bce\s+n'est\s+pas\s+mon\s+type\b|\b(?:il|elle)\s+n'est\s+pas\s+mon\s+type\b/g, "not my type"],
+  [/\bce\s+n'est\s+pas\s+pour\s+moi\b/g, "not for me"],
+  [/\bje\s+n'ai\s+pas\s+(?:aime|apprecie)(?:\s+(?:la\s+conversation|la\s+rencontre|le\s+rendez-vous))?\b/g, "didn't enjoy"],
+  [/\bje\s+ne\s+l'ai\s+pas\s+trouve[e]?\s+sympa\b/g, "didn't enjoy"],
+  [/\bca\s+ne\s+s'est\s+pas\s+bien\s+passe\b/g, "was not great"],
+  [/\bce\s+n'etait\s+pas\s+(?:genial|super|formidable|merveilleux|excellent|bien)\b/g, "was not great"],
+  // Negative: awkward, uncomfortable, rude, boring, weird, meh. Bare
+  // adjectives stay anchored to the meeting or the person, so a self state
+  // ("je m'ennuie") or a seat ("la chaise etait inconfortable") never reads.
+  [/\bc'etait\s+(?:tres\s+|super\s+|vraiment\s+)?(?:genant|malaisant)\b|\bambiance\s+(?:genante|malaisante)\b/g, "it was awkward"],
+  [/\bje\s+me\s+suis\s+senti[e]?\s+mal\s+a\s+l'aise\b/g, "uncomfortable"],
+  [/\b(?:il|elle)\s+(?:a\s+ete|etait|est)\s+(?:tres\s+)?(?:impoli|impolie|grossier|grossiere)\b/g, "rude"],
+  [/\bc'etait\s+(?:tres\s+|super\s+|vraiment\s+)?(?:horrible|affreux|nul)\b/g, "it was terrible"],
+  [/\bc'etait\s+(?:tres\s+|super\s+|vraiment\s+)?ennuyeux\b|\bla\s+conversation\s+etait\s+ennuyeuse\b/g, "it was boring"],
+  [/\b(?:il|elle)\s+est\s+(?:tres\s+)?(?:ennuyeux|ennuyeuse)\b/g, "boring"],
+  [/\b(?:il|elle)\s+(?:etait|est)\s+(?:tres\s+)?bizarre\b|\bje\s+l'ai\s+trouve[e]?\s+bizarre\b/g, "creepy"],
+  [/\bc'etait\s+(?:tres\s+)?bizarre\b/g, "felt off"],
+  [/\b(?:mauvaise|bizarre)\s+ambiance\b|\bambiance\s+(?:bizarre|mauvaise)\b/g, "weird vibes"],
+  [/\bc'etait\s+(?:moyen|bof|mitige|mitigee)\b|\bc'est\s+bof\b/g, "was mid"],
+  // Positive: chemistry, a click, easy talk, fun, praise of the person.
+  [/\b(?:il\s+y\s+avait|une\s+vraie|beaucoup\s+de)\s+(?:de\s+la\s+|la\s+)?chimie\b|\ble\s+courant\s+est\s+(?:tres\s+)?bien\s+passe\b|\bca\s+a\s+(?:tout\s+de\s+suite\s+)?clique\b|\bon\s+a\s+clique\b/g, "we clicked"],
+  [/\bfacile\s+de\s+(?:parler|discuter)(?:\s+avec\s+(?:lui|elle))?\b|\bla\s+conversation\s+etait\s+fluide\b/g, "easy to talk"],
+  [/\bon\s+a\s+(?:beaucoup\s+|bien\s+)?rigole\b|\bj'ai\s+(?:beaucoup\s+)?rigole\b/g, "had fun"],
+  [/\bj'ai\s+passe\s+un\s+(?:super|tres\s+bon|bon|merveilleux)\s+moment\b|\bon\s+a\s+passe\s+un\s+(?:super|tres\s+bon|bon)\s+moment\b/g, "had a good time"],
+  [/\bca\s+s'est\s+(?:tres\s+)?bien\s+passe\b|\btout\s+s'est\s+bien\s+passe\b/g, "went well"],
+  [/\bbonne\s+ambiance\b|\bbonnes\s+vibes\b/g, "good vibes"],
+  [/\bj'ai\s+(?:beaucoup\s+|vraiment\s+)?apprecie\b/g, "really enjoyed"],
+  [/\bj'ai\s+adore\s+(?:parler|discuter)\b|\bje\s+l'ai\s+adore[e]?\b/g, "loved"],
+  [/\bj'ai\s+(?:beaucoup\s+)?aime\s+(?:parler|discuter)\b|\bje\s+l'ai\s+trouve[e]?\s+(?:tres\s+|super\s+)?sympa\b/g, "really enjoyed"],
+  [/\bla\s+conversation\s+etait\s+(?:tres\s+)?(?:geniale|bonne|agreable|super)\b/g, "great conversation"],
+  [/\bc'etait\s+(?:tres\s+|super\s+|vraiment\s+)?(?:genial|formidable|merveilleux|excellent|parfait)\b/g, "it was great"],
+  [/\bc'etait\s+(?:tres\s+|super\s+|vraiment\s+)?(?:super|bien|agreable|sympa)\b/g, "it was fun"],
+  [/\b(?:il|elle)\s+est\s+(?:tres\s+|super\s+|vraiment\s+)?(?:genial|geniale|adorable|charmant|charmante|agreable|sympa|super)\b/g, "they are great"],
+  [/\bc'est\s+(?:quelqu'un\s+de\s+)?(?:tres\s+|super\s+)?(?:genial|geniale|adorable|charmant|charmante|sympa)\b/g, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it again.
+  [/\b(?:je\s+veux|j'aimerais|je\s+voudrais|j'ai\s+envie\s+de)\s+(?:(?:le|la|les)\s+revoir|se\s+revoir)\b/g, "want to meet again"],
+  [/\bon\s+devrait\s+se\s+revoir\b|\bse\s+revoir\s+bientot\b/g, "want to meet again"],
+  [/\b(?:je\s+veux|j'aimerais|je\s+voudrais)\s+un\s+autre\s+(?:rendez-vous|rencontre)\b/g, "want to meet again"],
+  [/\bon\s+refait\s+ca\b|\ba\s+refaire\b|\brefaire\s+ca\b/g, "want to meet again"],
+];
+function frenchFeedbackText(t: string, keepNamedDecline = false): string {
+  const folded = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (!FR_FEEDBACK_MARKER.test(folded)) return t;
+  let out = folded;
+  if (keepNamedDecline) {
+    out = out
+      .replace(FR_NAMED_DECLINE, "don't want to meet $<name> again")
+      .replace(FR_NAMED_DECLINE_ENVIE, "don't want to meet $<name> again");
+  }
+  for (const [rx, repl] of FR_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1659,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = frenchFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,16 +1712,21 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = frenchFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
-    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    t = t
-      .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
-      .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    // The French table folds accents, so a name is matched folded too:
+    // "je ne veux pas revoir Marie" declines the Marie on file.
+    const folded = key.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    for (const variant of new Set([key, folded])) {
+      const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      t = t
+        .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
+        .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    }
   }
   return againDecline(t);
 }
