@@ -1551,7 +1551,14 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // tornar a veure-la") and a negated negative ("no va ser avorrit",
 // "ell no va ser maleducat") stay unread, matching the English
 // readers; a negated meet-again ("no vull tornar a veure-la", "no
-// m'agradaria tornar a veure-la") is a decline, never an again.
+// m'agradaria tornar a veure-la", "no vull que tornem a quedar")
+// is a decline, never an again, and a negated positive ("no vam
+// tenir bona quimica", "no m'ha agradat molt") reads negative,
+// never as the praise inside it. A hedge consumes its named form
+// too ("no se si vull tornar a veure la Maria"), non-person
+// objects ("la serie", "el partit") never enter the name slot,
+// and an elided article is consumed before the name, so "no vull
+// tornar a veure l'Anna" declines Anna.
 // Praise and dislike stay anchored to the meeting or the person,
 // singular and plural alike, so food, weather and film remarks ("el
 // menjar era fantastic", "la pel-licula era avorrida", "vull tornar a
@@ -1561,9 +1568,9 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // other-language text. A named decline keeps its name when the caller
 // asks about one counterpart, so declining Maria never declines Joan.
 const CA_FEEDBACK_MARKER = /(?:trobad|convers|quimica|agrad|torn|qued|gracies|avorr|incomod|maleduc|divert|simpat|dolc|riure|comu|tipus|gaudir|menjar|pellicula|cambrer|cadira|cans|cafe|dema|segur|motiu|vegada|connect|estrany|terrible|ambient|especial|malament|ganes|espero|meravell|fantastic|interessant|coneixer|facil parlar|passar|va anar|per a mi|altre cop|fred|experiencia|sopar|feia bon temps|prou|suficient|encantad|bonic)/;
-const CA_NAME = String.raw`(?<name>(?!(?:ella|ell|ells|elles|pellicula|menjar)(?![a-z]))[a-z][a-z'-]*[a-z])`;
-const CA_NAMED_DECLINE_SEE = new RegExp(String.raw`\bno (?:vull|m'agradaria) tornar a veure (?:la |el |en )?${CA_NAME}\b`, "g");
-const CA_NAMED_DECLINE_WITH = new RegExp(String.raw`\bno (?:vull|m'agradaria) tornar a quedar amb (?:la |el |en )?${CA_NAME}\b`, "g");
+const CA_NAME = String.raw`(?<name>(?!(?:ella|ell|ells|elles|la|el|en|pellicula|menjar|serie|partit|sopar|concert|teatre|espectacle|programa|llibre|equip|temporada|episodi|capitol|ciutat|platja|museu)(?![a-z])|l')[a-z][a-z'-]*[a-z])`;
+const CA_NAMED_DECLINE_SEE = new RegExp(String.raw`\bno (?:vull|m'agradaria) tornar a veure (?:la |el |en |l')?${CA_NAME}\b`, "g");
+const CA_NAMED_DECLINE_WITH = new RegExp(String.raw`\bno (?:vull|m'agradaria) tornar a quedar amb (?:la |el |en |l')?${CA_NAME}\b`, "g");
 const CA_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "gracies de nou" reads as "thanks
   // again", which the again reader already strips before a yes.
@@ -1571,7 +1578,7 @@ const CA_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\bmoltes gracies\b|\bgracies\b/g, "thanks"],
   // A hedge about repeating is not a yes, and consumes its repeat cue
   // within its own clause.
-  [/\b(?:no estic (?:segur|segura)|no se si)\b[^.!?;]*?\b(?:veure(?:-la|-les|'l|'ls)|quedar)\b/g, "not sure about meeting"],
+  [new RegExp(String.raw`\b(?:no estic (?:segur|segura)|no se si)\b[^.!?;]*?\b(?:veure(?:-la|-les|'l|'ls| (?:la |el |en |l')?${CA_NAME})|quedar)\b`, "g"), "not sure about meeting"],
   // Unrelated subjects stay unread: food, weather, a film or a venue
   // with a feedback adjective is not counterpart sentiment.
   [/\b(?:el menjar|la pellicula|el sopar) era (?:molt )?(?:fantastic|fantastica|avorrit|avorrida|interessant|bo|bona)\b/g, "it was noted"],
@@ -1590,18 +1597,19 @@ const CA_FEEDBACK_TABLE: [RegExp, string][] = [
   [CA_NAMED_DECLINE_WITH, "don't want to meet them again"],
   [/\bno (?:vull|m'agradaria) tornar a veure(?:-la|-les|'l|'ls)\b/g, "don't want to meet them again"],
   [/\bno (?:vull|m'agradaria) tornar a quedar(?: amb (?:ella|ell|ells|elles))?\b/g, "don't want to meet them again"],
+  [/\bno (?:vull|m'agradaria) que (?:tornem|tornessim) a quedar\b/g, "don't want to meet them again"],
   [/\bno tinc ganes de tornar a (?:quedar|veure(?:-la|-les|'l|'ls))\b/g, "don't want to meet them again"],
   [/\bno tornarem a quedar\b|\bno hi ha cap motiu per tornar a quedar\b/g, "don't want to meet them again"],
   [/\bno (?:vull|m'agradaria) tornar a fer-ho\b/g, "don't want to meet them again"],
   [/\buna vegada es suficient\b|\bamb una vegada n'hi ha prou\b/g, "don't want to meet them again"],
   // Negative: no chemistry, no click, nothing in common, not my type.
-  [/\bno hi havia (?:gens de )?quimica\b|\bgens de quimica\b/g, "no chemistry"],
+  [/\bno hi havia (?:gens de )?quimica\b|\bgens de quimica\b|\bno vam tenir (?:bona )?quimica\b|\bno hi havia bona quimica\b/g, "no chemistry"],
   [/\bno vam connectar\b/g, "didn't click"],
   [/\bno tenim res en comu\b/g, "nothing in common"],
   [/\bno tenim gaire en comu\b/g, "not much in common"],
   [/\bno es el meu tipus\b/g, "not my type"],
   [/\bno es per a mi\b/g, "not for me"],
-  [/\b(?:ella|ell) no em va agradar\b|\bno em va agradar\b|\bno en vaig gaudir\b/g, "didn't enjoy"],
+  [/\b(?:ella|ell) no em va agradar\b|\bno em va agradar\b|\bno en vaig gaudir\b|\bno m'ha agradat(?: molt| gaire)?\b/g, "didn't enjoy"],
   [/\bva anar molt malament\b|\buna experiencia incomoda\b/g, "was not great"],
   [/\bno va ser (?:divertit|divertida)\b/g, "was not fun"],
   // Negative: awkward, uncomfortable, rude, boring, weird, meh. Bare
@@ -1629,7 +1637,7 @@ const CA_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\b(?:ell|ella) es (?:molt )?(?:dolc|dolca|divertit|divertida|interessant|simpat|simpatica|agradable|bonic|bonica)\b|\b(?:ells|elles) son (?:molt )?(?:dolcos|dolces|divertits|divertides|interessants|simpatics|simpatiques)\b/g, "they are great"],
   // Meeting again: a repeat, another meeting, or doing it again.
   [/\b(?:vull|m'agradaria) tornar a veure(?:-la|-les|'l|'ls)\b/g, "want to meet again"],
-  [new RegExp(String.raw`\b(?:vull|m'agradaria) tornar a veure (?:la |el |en )?${CA_NAME}\b`, "g"), "want to meet again"],
+  [new RegExp(String.raw`\b(?:vull|m'agradaria) tornar a veure (?:la |el |en |l')?${CA_NAME}\b`, "g"), "want to meet again"],
   [/\b(?:vull|m'agradaria) tornar a quedar(?: amb (?:ella|ell|ells|elles))?\b/g, "want to meet again"],
   [/\btornem a quedar\b|\bquedem un altre cop\b/g, "want to meet again"],
   [/\bespero,? que tornem a quedar\b/g, "want to meet again"],

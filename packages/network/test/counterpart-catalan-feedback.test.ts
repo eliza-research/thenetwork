@@ -39,9 +39,21 @@ describe("Catalan counterpart feedback", () => {
       "una experiència incòmoda", "em vaig avorrir",
       "no em va agradar", "ella és estranya",
       "va ser avorrit",
+      "no vam tenir bona química", "no vam tenir química",
+      "no m'ha agradat", "no m'ha agradat molt",
     ];
     for (const sample of negative) {
       expect(feedbackOf(sample).sentiment, sample).toBe("negative");
+    }
+  });
+
+  test("negated positives read negative with no again", () => {
+    for (const sample of [
+      "no vam tenir bona química", "no vam tenir química",
+      "no m'ha agradat", "no m'ha agradat molt",
+    ]) {
+      expect(feedbackOf(sample).sentiment, sample).toBe("negative");
+      expect(feedbackOf(sample).again, sample).toBe(false);
     }
   });
 
@@ -71,6 +83,8 @@ describe("Catalan counterpart feedback", () => {
       "no  vull  tornar  a  quedar",
       "no tornarem a quedar",
       "no m'agradaria tornar a veure-la",
+      "no vull que tornem a quedar",
+      "no m'agradaria que tornéssim a quedar",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -87,6 +101,10 @@ describe("Catalan counterpart feedback", () => {
     expect(againDeclineForCounterpart("no vull tornar a quedar amb la Maria", ["Maria"])).toBe(true);
     expect(againDeclineForCounterpart("no vull tornar a veure la Renée", ["Renée"])).toBe(true);
     expect(againDeclineForCounterpart("vull tornar a veure la Maria", ["Maria"])).toBe(false);
+    expect(againDeclineForCounterpart("no vull tornar a veure l'Anna", ["Anna"])).toBe(true);
+    expect(againDeclineForCounterpart("no vull tornar a veure l'Anna", ["Joan"])).toBe(false);
+    expect(againDeclineForCounterpart("no vull tornar a quedar amb l'Anna", ["Anna"])).toBe(true);
+    expect(againDeclineForCounterpart("no vull tornar a quedar amb l'Anna", ["Joan"])).toBe(false);
   });
 
   test("benign controls stay unread", () => {
@@ -96,6 +114,12 @@ describe("Catalan counterpart feedback", () => {
       ["moltes gràcies", "neutral", false],
       ["no estic segura de si vull tornar a veure-la", "neutral", false],
       ["no sé si vull tornar a quedar", "neutral", false],
+      ["no sé si vull tornar a veure la Maria", "neutral", false],
+      ["no estic segura de si vull tornar a veure l'Anna", "neutral", false],
+      ["vull tornar a veure la sèrie", "neutral", false],
+      ["vull tornar a veure el partit", "neutral", false],
+      ["no vull tornar a veure la sèrie", "neutral", false],
+      ["no sé si vull tornar a veure la sèrie", "neutral", false],
       ["no va ser avorrit", "neutral", false],
       ["la conversa no va ser avorrida", "neutral", false],
       ["ell no va ser maleducat", "neutral", false],
