@@ -1507,7 +1507,7 @@ export class NetworkService implements RuntimeHost {
     }
     const readinessFacet = facets.find(f => f.id === photoReadinessFacetId(memberId));
     const storedDiagnostic = readinessFacet ? parsePhotoReadiness(readinessFacet.tags ?? []) : undefined;
-    const ageVerified = member.person_id ? await this.verifiedAdult(member.person_id, appId).catch(() => true) : true;
+    const ageVerified = !!member.person_id && await this.verifiedAdult(member.person_id, appId).catch(() => false);
     const photoDiagnostic = appId === "love"
       ? resolveLovePhotoReadiness({ age, ageVerified, storedPhotoCount, storedDiagnostic })
       : null;
@@ -1600,7 +1600,7 @@ export class NetworkService implements RuntimeHost {
         for (const p of opp.participants) activeOppMembers.add(p);
       }
     }
-    const busyAwaitingKinds = new Set(["probe", "booked", "confirmation", "checkin", "gathering"]);
+    const busyAwaitingKinds = new Set(["probe", "booked", "confirmation", "checkin", "gathering", "feedback"]);
     const awaitingMembers = new Set<string>(
       rt.net.memberList().filter(m => m.awaiting !== undefined && busyAwaitingKinds.has(m.awaiting.kind)).map(m => m.id),
     );
