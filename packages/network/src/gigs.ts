@@ -97,7 +97,7 @@ function isKnownGigArea(area: string | undefined, city?: City): boolean {
 }
 
 const GIG_ROLE_HINTS: readonly [GigCategory, RegExp, RegExp?][] = [
-  ["photography", /photographers?/, /photo(?:graphy|shoot)?|headshots?|portraits?/],
+  ["photography", /photographers?|retouchers?/, /photo(?:graphy|shoot)?|headshots?|portraits?/],
   ["audio_video", /videographers?|djs?|camera(?:man|men|woman|women)/, /video(?:graphy)?|filming|sound\s+tech|audio|podcast|livestream|av\s+tech/],
   ["dev_design", /developers?|designers?|programmers?|coders?|software\s+engineers?/, /react|typescript|javascript|python|shopify|figma|web\s+dev|frontend|backend|ui\/ux|landing\s+page|freelance\s+dev/],
   ["labor_moving", /movers?|handym(?:an|en)|carpenters?|electricians?|plumbers?|cleaners?|janitors?|housekeepers?|maids?|gardeners?|landscapers?|groundskeepers?|locksmiths?|arborists?|roofers?|welders?|mechanics?|masons?(?!\s+jars?\b)|bricklayers?|tilers?|glaziers?|exterminators?/, /moving|furniture|haul(?:ing)?|assembly|ikea|painting|heavy\s+lifting|labor|cleaning|drywall|pest\s+control|hvac|landscaping|snow\s+removal/],
