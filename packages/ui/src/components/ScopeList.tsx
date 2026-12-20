@@ -12,7 +12,7 @@ export type ScopeListProps = Omit<ComponentProps<"ul">, "children"> & {
 };
 
 function textOf(name: ScopeId): string {
-  const scope = knownScopes.find((known) => scopeName(known) === name);
+  const scope = knownScopes.find((known) => scopeName(known) === name.trim());
   if (scope === undefined) throw new Error(`the consent page cannot describe the scope ${name}`);
   return scopeText(scope);
 }
