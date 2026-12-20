@@ -1536,6 +1536,141 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Haitian Creole counterpart feedback, read from one table:
+// every cue is rewritten to the canonical English shape the
+// readers below already read, so "mwen te renmen rankont la",
+// "nou te byen antann nou", "nou pa gen anyen an komen",
+// "mwen te malalèz", "mwen vle wè l ankò" and "mwen pa vle
+// wè l ankò" land in the same positive / negative / again /
+// decline states as their English forms. The text is NFC
+// normalized first, so a decomposed "mèsi" or "petèt" (e plus
+// a combining grave) reads exactly like the composed form,
+// and repeated spaces collapse, so a double-spaced decline
+// ("mwen pa  vle  wè l  ankò") still declines. Word edges are
+// Unicode letter boundaries, not \b, and a captured name is
+// one full Unicode token, so "José" is never read as "Jos"
+// and declining "Robin" never declines "Rob"; Haitian Creole
+// names do not inflect, so the captured name is matched
+// literally and only that name. Guards run first: gratitude
+// ("mèsi ankò" is thanks, not a repeat), a hedge ("mwen pa
+// sèten si m vle wè l ankò", "petèt mwen vle wè Ana ankò")
+// and a negated negative ("rankont la pa t annwiyan", "li pa
+// malelve") stay unread, matching the English readers; the
+// hedge consumes its repeat cue for a named counterpart
+// exactly as for an unnamed one. A negated meet-again ("mwen
+// pa vle wè Ana ankò", "mwen pa ta renmen rankontre Ana
+// ankò") is a decline, never an again, and is matched before
+// the generic fallback, so praise plus refusal ("li janti
+// anpil, men mwen pa vle wè l ankò") still declines and
+// declining Ana never declines Marko. Praise and dislike
+// stay anchored to the meeting or the person, and the
+// unrelated-object guard (manje, kafe, mizik, fim) runs
+// before the generic "mwen renmen l" rewrite in both word
+// orders, so food, coffee, music, weather, staff and film
+// remarks never read as counterpart sentiment. Chemistry
+// praise ("nou te byen antann nou") rewrites to "really
+// enjoyed", never "we clicked", which the again reader
+// reads as a repeat. A body with no Haitian Creole marker
+// is left untouched.
+const HC_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:rankont|reyinyon|mwen|nou|ankò|mèsi|petèt|sèten|annwiyan|malelve|malalèz|janti|zanmitay|konvèsasyon|sware|komen|alèz|dwòl|espesyal|antann|fim|kafe|manje|mizik|anplwaye|chèz|frè|zanmi|fatige|demen|sifi|koneksyon|amizan|polit|terib|bèl|restoran|gade|vle|renmen|kontan|plezi|refè|fasil|komik|pale|ri|pase)(?![\p{L}\p{M}])/u;
+const HC_NAME = String.raw`(?<name>(?!(?:l|li|frè|sè|zanmi|fim|kafe|manje|mizik|ankò|men|demen|anplwaye|staff)(?![\p{L}\p{M}]))[\p{L}][\p{L}\p{M}'-]*)`;
+const HC_NAMED_DECLINE = new RegExp(String.raw`(?<![\p{L}\p{M}])mwen pa (?:vle|ta renmen) (?:wè|rankontre) ${HC_NAME} ankò(?![\p{L}\p{M}])`, "gu");
+const HC_OBJECT = String.raw`(?:manje a|kafe a|mizik la|fim nan)`;
+const HC_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "mèsi ankò" reads as "thanks
+  // again", which the again reader already strips.
+  [/(?<![\p{L}\p{M}])mèsi(?: anpil)? ankò(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])mèsi(?: anpil)?(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or unnamed,
+  // and consumes its repeat cue within its own clause.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:mwen pa sèten|mwen pa konnen|petèt)[^.!?;]*?(?:(?:wè|rankontre) (?:l|${HC_NAME}) ankò|rankontre ankò|fè sa ankò)(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])mwen (?:vle|ta renmen) (?:wè|rankontre) (?:l|${HC_NAME}) ankò[^.!?;]*?men mwen pa sèten(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film, a
+  // venue or its staff with a feedback adjective is not
+  // counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:manje a|kafe a|fim nan|mizik la|tan an|restoran an) te (?:bon anpil|bèl|annwiyan|dwòl|terib)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])chèz la te (?:di|konfòtab)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])anplwaye (?:yo|a) te (?:janti|malelve|zanmitay)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])mwen (?:pa )?(?:vle|ta renmen) gade fim nan ankò(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])mwen (?:pa )?(?:vle|ta renmen) (?:wè|rankontre) (?:frè m|sè m|zanmi m) ankò(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the food, coffee, music or film is not praise of
+  // the counterpart: the object guard runs before the generic
+  // "mwen renmen l" rewrite, for dislike as for praise, in
+  // both word orders.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])mwen (?:pa )?renmen ${HC_OBJECT}(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${HC_OBJECT},? mwen (?:pa )?renmen l(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  // Negated negatives stay negated in the shape the negation
+  // reader reads.
+  [/(?<![\p{L}\p{M}])(?:rankont la|konvèsasyon an) pa t annwiyan(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])li pa malelve(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])mwen pa t (?:santi m )?malalèz(?![\p{L}\p{M}])/gu, "not uncomfortable"],
+  [/(?<![\p{L}\p{M}])rankont la pa t terib(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  [/(?<![\p{L}\p{M}])anbyans la pa t dwòl(?![\p{L}\p{M}])/gu, "it was not weird"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false, never
+  // again=true, and a named decline declines only that name.
+  [HC_NAMED_DECLINE, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])mwen pa (?:vle|ta renmen) (?:wè l|rankontre l|rankontre) ankò(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])mwen pa gen plan pou m (?:wè l|rankontre l) ankò(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])mwen pa vle fè sa ankò(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])yon sèl fwa,? sifi(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my type.
+  [/(?<![\p{L}\p{M}])(?:nou )?pa t gen koneksyon ant nou(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])nou pa gen anpil bagay an komen(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])nou pa gen anyen an komen(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])li pa tip mwen(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])mwen pa t renmen (?:rankont la|konvèsasyon an)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])mwen pa renmen l(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:rankont la|sware a) pa t (?:bon|amizan)(?![\p{L}\p{M}])/gu, "was not fun"],
+  [/(?<![\p{L}\p{M}])nou pa t byen antann nou(?![\p{L}\p{M}])/gu, "no chemistry"],
+  // Negative: awkward, uncomfortable, rude, boring, weird,
+  // meh. Bare adjectives stay anchored to the meeting or the
+  // person, so a self state ("mwen fatige") or a chair never
+  // reads.
+  [/(?<![\p{L}\p{M}])mwen te (?:santi m )?malalèz(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])li (?:te )?malelve(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])li pa t polit(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])rankont la te terib(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:rankont la|konvèsasyon an|reyinyon an) te annwiyan(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])anbyans la te dwòl(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])pa t gen anyen espesyal(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really enjoyed",
+  // never "we clicked", which the again reader reads as a
+  // repeat.
+  [/(?<![\p{L}\p{M}])nou te byen antann nou(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])li fasil pou pale (?:avè l|avèk li)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])nou te ri anpil(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])mwen te pran plezi anpil(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])nou gen anpil bagay an komen(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])mwen te kontan rankontre l(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])mwen te (?:santi m )?alèz(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])mwen te renmen (?:rankont la|konvèsasyon an)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])mwen renmen l(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])tout bagay te pase byen(?![\p{L}\p{M}])/gu, "went well"],
+  [/(?<![\p{L}\p{M}])nou te pase yon bon (?:moman|sware)(?![\p{L}\p{M}])/gu, "had a good time"],
+  [/(?<![\p{L}\p{M}])(?:rankont la|reyinyon an|konvèsasyon an|sware a) te (?:bon anpil|amizan)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])li (?:te )?(?:janti anpil|zanmitay|komik)(?![\p{L}\p{M}])/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it
+  // again. Named forms first, then the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])mwen (?:vle|ta renmen) (?:wè|rankontre) ${HC_NAME} ankò(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [/(?<![\p{L}\p{M}])mwen (?:vle|ta renmen) (?:wè l|rankontre l|rankontre) ankò(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])(?:ann rankontre ankò|ann refè sa)(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])espere nou rankontre ankò(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])mwen vle fè sa ankò(?![\p{L}\p{M}])/gu, "want to meet again"],
+];
+function haitianCreoleFeedbackText(t: string, keepNamedDecline = false): string {
+  const nfc = t.normalize("NFC");
+  if (!HC_FEEDBACK_MARKER.test(nfc)) return t;
+  let out = nfc.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name} again`;
+    out = out.replace(HC_NAMED_DECLINE, keep);
+  }
+  for (const [rx, repl] of HC_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1686,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = haitianCreoleFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1739,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = haitianCreoleFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
