@@ -105,4 +105,44 @@ describe("German counterpart feedback", () => {
       expect(feedbackOf(sample).again, sample).toBe(again);
     }
   });
+
+  // Review regressions: the named-decline patterns keep their regex escapes,
+  // food and venue "gefallen" stays out of counterpart sentiment, and meeting
+  // praise reaches the table even when the marker list does not spell it out.
+  test.each([
+    ["I don't want to meet Marie again.", ["Marie"], true],
+    ["I don't want to see Marie again.", ["Paul"], false],
+    ["I don't want to meet up with Marie again.", ["Marie"], true],
+    ["I don't feel like meeting Marie again.", ["Marie"], true],
+    ["I don't want to hang out with Marie again.", ["Marie"], true],
+    ["Ich möchte Marie nicht wiedersehen.", ["Marie"], true],
+    ["Ich möchte Marie nicht wiedersehen.", ["Paul"], false],
+    ["ICH MOECHTE ANNA-LENA NICHT WIEDERSEHEN.", ["Anna-Lena"], true],
+    ["Keine Lust, Anna-Lena wiederzusehen.", ["Anna-Lena"], true],
+  ] as const)("targeted repeat decline: %s", (reply, names, expected) => {
+    expect(againDeclineForCounterpart(reply, [...names])).toBe(expected);
+  });
+
+  test.each([
+    ["Das Essen hat mir sehr gefallen.", "neutral"],
+    ["Das Restaurant hat mir nicht gefallen.", "neutral"],
+    ["Mir hat das Essen gefallen.", "neutral"],
+    ["Mir hat das Restaurant gefallen.", "neutral"],
+    ["Der Film hat mir gefallen.", "neutral"],
+    ["Mir hat das Treffen gefallen.", "positive"],
+    ["Es hat mir gefallen.", "positive"],
+    ["Sie hat mir gefallen.", "positive"],
+    ["Hat mir sehr gefallen.", "positive"],
+    ["Hat mir nicht gefallen.", "negative"],
+    ["Das Gespräch hat mir nicht gefallen.", "negative"],
+    ["Das Treffen war toll.", "positive"],
+    ["DER ABEND WAR FANTASTISCH!", "positive"],
+    ["Das Treffen war fantastisch.", "positive"],
+    ["Der Abend war toll.", "positive"],
+    ["Sie ist nett.", "positive"],
+    ["Er ist super.", "positive"],
+    ["Leicht, mit ihr zu reden.", "positive"],
+  ] as const)("counterpart sentiment: %s", (reply, expected) => {
+    expect(feedbackOf(reply).sentiment).toBe(expected);
+  });
 });

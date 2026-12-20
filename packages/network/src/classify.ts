@@ -1547,13 +1547,15 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // ich ihn wiedersehen möchte") and a negated negative ("es war nicht
 // peinlich", "er war nicht unhöflich") stay unread, matching the English
 // readers; praise and dislike stay anchored to the meeting or the person,
-// so food and venue remarks ("das Essen war ausgezeichnet", "ich möchte
-// den Film wiedersehen") never read as counterpart sentiment. A body with
-// no German marker is left untouched. A named decline keeps its name when
+// so food and venue remarks ("das Essen war ausgezeichnet", "das Essen hat
+// mir sehr gefallen", "ich möchte den Film wiedersehen") never read as
+// counterpart sentiment; a subjectless "hat mir gefallen" reads only as a
+// whole standalone reply, never as the tail of a food or venue sentence. A
+// body with no German marker and no matching table row is left untouched. A named decline keeps its name when
 // the caller asks about one counterpart, so declining Marie never
 // declines Paul.
 const DE_FEEDBACK_MARKER = /\b(?:wiedersehen|wiederzusehen|chemie|gefunkt|gesprach|peinlich|unhoflich|unfreundlich|langweilig|sympathisch|grossartig|wunderbar|angenehm|unangenehm|unwohl|stimmung|gemeinsam|mein typ|nicht fur mich|keine lust|nochmal|nicht wieder|nie wieder|danke|gelacht|verstanden|genossen|gefallen|bezaubernd|liebenswert|seltsam|mittelmassig|so lala|es war|ich mochte|ich will|ich wurde|wir sollten|schone zeit|tolle zeit|weiteres treffen|charmant|schrecklich|lief|fand|grob|komisch|sehen uns wieder|ist toll|gut mit (?:ihr|ihm))\b/;
-const DE_NAME = String.raw`(?<name>(?!ihn\b|sie\b|es\b|uns\b|euch\b|mich\b|dich\b|niemanden\b|jemanden\b|alle\b|den\b|das\b|die\b|der\b|diesen\b|diese\b|dieses\b|einen\b|eine\b|keinen\b|keine\b|meinen\b|meine\b)[a-z]+)`;
+const DE_NAME = String.raw`(?<name>(?!ihn\b|sie\b|es\b|uns\b|euch\b|mich\b|dich\b|niemanden\b|jemanden\b|alle\b|den\b|das\b|die\b|der\b|diesen\b|diese\b|dieses\b|einen\b|eine\b|keinen\b|keine\b|meinen\b|meine\b)[a-z]+(?:-[a-z]+)*)`;
 const DE_NAMED_DECLINE = new RegExp(String.raw`\bich\s+(?:mochte|will|wurde)\s+${DE_NAME}\s+(?:nicht\s+(?:wiedersehen|mehr\s+(?:sehen|treffen)|wieder\s+sehen)|nie\s+wieder\s+(?:sehen|treffen))\b`, "g");
 const DE_NAMED_DECLINE_LUST = new RegExp(String.raw`\bkeine\s+lust,?\s+${DE_NAME}\s+wiederzusehen\b`, "g");
 const DE_FEEDBACK_TABLE: [RegExp, string][] = [
@@ -1587,7 +1589,7 @@ const DE_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\bnicht\s+viel\s+gemeinsam\b|\bwenig\s+gemeinsam\b/g, "not much in common"],
   [/\bnicht\s+mein\s+typ\b/g, "not my type"],
   [/\bnicht\s+fur\s+mich\b/g, "not for me"],
-  [/\bhat\s+mir\s+nicht\s+gefallen\b|\bmir\s+hat\s+(?:es|das\s+(?:gesprach|treffen))\s+nicht\s+gefallen\b/g, "didn't enjoy"],
+  [/\b(?:es|er|sie|das\s+(?:gesprach|treffen)|der\s+abend)\s+hat\s+mir\s+(?:gar\s+)?nicht\s+gefallen\b|\bmir\s+hat\s+(?:es|er|sie|das\s+(?:gesprach|treffen)|der\s+abend)\s+(?:gar\s+)?nicht\s+gefallen\b|^\s*hat\s+mir\s+(?:gar\s+)?nicht\s+gefallen\s*[.!]*\s*$/g, "didn't enjoy"],
   [/\bich\s+fand\s+(?:ihn|sie)\s+nicht\s+(?:sympathisch|nett)\b/g, "didn't enjoy"],
   [/\bes\s+lief\s+nicht\s+gut\b|\bes\s+war\s+nicht\s+(?:toll|grossartig|wunderbar|gut)\b|\bes\s+war\s+nicht\s+so\s+toll\b/g, "was not great"],
   // Negative: awkward, uncomfortable, rude, boring, weird, meh. Bare
@@ -1610,7 +1612,7 @@ const DE_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\bich\s+hatte\s+eine\s+(?:schone|tolle|wunderbare)\s+zeit\b|\bwir\s+hatten\s+eine\s+(?:schone|tolle)\s+zeit\b/g, "had a good time"],
   [/\bes\s+lief\s+(?:sehr\s+)?gut\b/g, "went well"],
   [/\bgute\s+stimmung\b/g, "good vibes"],
-  [/\bich\s+habe\s+es\s+genossen\b|\bhat\s+mir\s+(?:sehr\s+)?gefallen\b|\bmir\s+hat\s+(?:es|das\s+(?:gesprach|treffen))\s+(?:sehr\s+)?gefallen\b/g, "really enjoyed"],
+  [/\bich\s+habe\s+es\s+genossen\b|\b(?:es|er|sie|das\s+(?:gesprach|treffen)|der\s+abend)\s+hat\s+mir\s+(?:sehr\s+|wirklich\s+)?gefallen\b|\bmir\s+hat\s+(?:es|er|sie|das\s+(?:gesprach|treffen)|der\s+abend)\s+(?:sehr\s+|wirklich\s+)?gefallen\b|^\s*hat\s+mir\s+(?:sehr\s+|wirklich\s+)?gefallen\s*[.!]*\s*$/g, "really enjoyed"],
   [/\bich\s+fand\s+(?:ihn|sie)\s+(?:sehr\s+|wirklich\s+)?(?:sympathisch|nett|toll|charmant)\b/g, "really enjoyed"],
   [/\bdas\s+gesprach\s+war\s+(?:sehr\s+)?(?:toll|angenehm|gut)\b/g, "great conversation"],
   [/\b(?:es|das\s+treffen|der\s+abend)\s+war\s+(?:sehr\s+|wirklich\s+)?(?:toll|grossartig|wunderbar|fantastisch)\b/g, "it was great"],
@@ -1631,7 +1633,12 @@ function germanFeedbackText(t: string, keepNamedDecline = false): string {
     .replace(/\bunhoeflich\b/g, "unhoflich").replace(/\bgefuehlt\b/g, "gefuhlt")
     .replace(/\bfluessig\b/g, "flussig").replace(/\bfuer\b/g, "fur")
     .replace(/\bmittelmaessig\b/g, "mittelmassig").replace(/\bhaette\b/g, "hatte");
-  if (!DE_FEEDBACK_MARKER.test(folded)) return t;
+  // The marker is a fast path, not the gate: a cue the marker list does not
+  // spell out ("das Treffen war toll", "der Abend war fantastisch", "sie ist
+  // nett") still runs when a table row itself matches, so no row sits
+  // unreachable behind the marker.
+  if (!DE_FEEDBACK_MARKER.test(folded)
+    && !DE_FEEDBACK_TABLE.some(([rx]) => { rx.lastIndex = 0; const hit = rx.test(folded); rx.lastIndex = 0; return hit; })) return t;
   let out = folded;
   if (keepNamedDecline) {
     out = out
@@ -1722,10 +1729,10 @@ export function againDeclineForCounterpart(body: string, names: string[]): boole
     for (const variant of new Set([key, folded, expanded])) {
       const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       t = t
-        .replace(new RegExp(`\bmeet up with ${escaped} again\b`, "g"), "meet again")
-        .replace(new RegExp(`\b(meet|see)\s+${escaped}\s+again\b`, "g"), "$1 them again")
-        .replace(new RegExp(`\b(meeting|seeing)\s+${escaped}\s+again\b`, "g"), "$1 them again")
-        .replace(new RegExp(`\b(hang out|get together)\s+with\s+${escaped}\s+again\b`, "g"), "$1 again");
+        .replace(new RegExp(String.raw`\bmeet up with ${escaped} again\b`, "g"), "meet again")
+        .replace(new RegExp(String.raw`\b(meet|see)\s+${escaped}\s+again\b`, "g"), "$1 them again")
+        .replace(new RegExp(String.raw`\b(meeting|seeing)\s+${escaped}\s+again\b`, "g"), "$1 them again")
+        .replace(new RegExp(String.raw`\b(hang out|get together)\s+with\s+${escaped}\s+again\b`, "g"), "$1 again");
     }
   }
   return againDecline(t);
