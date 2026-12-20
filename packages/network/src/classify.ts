@@ -1557,7 +1557,12 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // caller asks about one counterpart, so declining Maria never
 // declines Jan.
 const RO_FEEDBACK_MARKER = /\b(?:intaln\w*|placut|multumesc|chimie|in comun|stanjen\w*|plictis\w*|nepoliticos|nepoliticoasa|grozav\w*|minunat\w*|dragut\w*|amuzant\w*|simpatic\w*|distrat|ciudat\w*|groaznic\w*|conversatia|din nou|tipul meu|pentru mine|inteles|potrivit|inconfortabil|placere|cunostinta|mers bine|mers prost|neplacut\w*|jenant\w*|asa si asa|nimic special|de ajuns|rostul|ne mai|sa ne|usor|ras|interesant\w*|distractiv|bucur|cunoscut|rece|vad)\b/;
-const RO_NAME = String.raw`(?<name>(?!(?:ea|el|tine|noi|voi|din|nou|mai)\b)[a-z]+(?:-[a-z]+)?)`;
+// A counterpart name may be two or three words ("Mary Jane", "Ana
+// Maria Popescu"); each token is checked against the stop words so
+// "din nou" and a trailing time word ("cu Maria mâine") are never
+// swallowed into the name.
+const RO_NAME_TOKEN = String.raw`(?!(?:ea|el|tine|noi|voi|din|nou|mai|maine|azi|curand|vreodata|niciodata|multumesc)\b)[a-z]+(?:-[a-z]+)?`;
+const RO_NAME = String.raw`(?<name>${RO_NAME_TOKEN}(?: ${RO_NAME_TOKEN}){0,2})`;
 const RO_NAMED_DECLINE_BEFORE = new RegExp(String.raw`\bnu (?:vreau sa ma mai intalnesc|mai vreau sa ma intalnesc|vreau sa ma intalnesc|as vrea sa ma mai intalnesc|as vrea sa ma intalnesc) cu ${RO_NAME}(?: din nou)?\b`, "g");
 const RO_NAMED_DECLINE_AFTER = new RegExp(String.raw`\bnu (?:vreau|as vrea) sa ma intalnesc din nou cu ${RO_NAME}\b`, "g");
 const RO_FEEDBACK_TABLE: [RegExp, string][] = [

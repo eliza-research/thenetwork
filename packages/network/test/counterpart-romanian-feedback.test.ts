@@ -88,6 +88,14 @@ describe("Romanian counterpart feedback", () => {
     expect(againDeclineForCounterpart("nu vreau să mă mai întâlnesc cu Renée", ["Renée"])).toBe(true);
     expect(againDeclineForCounterpart("vreau să mă întâlnesc cu Maria din nou", ["Maria"])).toBe(false);
     expect(againDeclineForCounterpart("nu aș vrea să mă mai întâlnesc cu Maria", ["Maria"])).toBe(true);
+    expect(againDeclineForCounterpart("nu vreau să mă mai întâlnesc cu Mary Jane", ["Mary Jane"])).toBe(true);
+    expect(againDeclineForCounterpart("nu vreau să mă mai întâlnesc cu Mary Jane", ["Jan"])).toBe(false);
+    expect(againDeclineForCounterpart("nu vreau să mă mai întâlnesc cu Mary Jane", ["Mary"])).toBe(false);
+    expect(againDeclineForCounterpart("nu vreau să mă întâlnesc cu Mary Jane din nou", ["Mary Jane"])).toBe(true);
+    expect(againDeclineForCounterpart("nu vreau să mă întâlnesc din nou cu Mary Jane", ["Mary Jane"])).toBe(true);
+    expect(againDeclineForCounterpart("nu vreau să mă mai întâlnesc cu Ana Maria Popescu", ["Ana Maria Popescu"])).toBe(true);
+    expect(againDeclineForCounterpart("nu vreau să mă mai întâlnesc cu Ana Maria Popescu", ["Jan"])).toBe(false);
+    expect(againDeclineForCounterpart("nu vreau să mă mai întâlnesc cu Maria mâine", ["Maria"])).toBe(true);
     expect(feedbackOf("vreau să mă mai întâlnesc cu ea").again).toBe(true);
     expect(feedbackOf("aș vrea să ne mai vedem").again).toBe(true);
     expect(feedbackOf("vreau să o văd din nou").again).toBe(true);
