@@ -1536,6 +1536,161 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Urdu counterpart feedback, read from one table: every cue
+// is rewritten to the canonical English shape the readers
+// below already read, so "مل کر بہت اچھا لگا", "ہمارے
+// درمیان بہت مطابقت ہے", "ہمارے درمیان کوئی مطابقت نہیں",
+// "مجھے بے چینی محسوس ہوئی", "میں اس سے دوبارہ ملنا چاہتا
+// ہوں" and "میں اس سے دوبارہ نہیں ملنا چاہتا" land in the
+// same positive / negative / again / decline states as
+// their English forms. The text is NFC normalized first and
+// repeated spaces collapse, so a double-spaced decline
+// ("میں  اس  سے  دوبارہ  نہیں  ملنا  چاہتا") still
+// declines. Word edges are Unicode letter boundaries, not
+// \b, and a captured name is one or two full Unicode tokens
+// before "سے" (so a two-word name like "Ana Maria" is kept
+// whole), matched literally and only that name: "José" is
+// never read as "Jos" and declining "Robin" never declines
+// "Rob". Guards run first: gratitude ("دوبارہ شکریہ" is
+// thanks, not a repeat), a hedge ("مجھے یقین نہیں کہ میں اس
+// سے دوبارہ ملنا چاہتا ہوں", "شاید میں Ana سے دوبارہ ملنا
+// چاہتا ہوں") and a negated negative ("ملاقات بورنگ نہیں
+// تھی", "وہ بدتمیز نہیں تھا") stay unread, matching the
+// English readers; the hedge consumes its repeat cue for a
+// named counterpart exactly as for an unnamed one, and
+// stops at a contrast-clause boundary, so "مجھے یقین نہیں،
+// لیکن میں اس سے دوبارہ ملنا چاہتا ہوں" still reads as a
+// yes. A negated meet-again in either negation position
+// ("میں Ana سے دوبارہ نہیں ملنا چاہتا", "میں Ana سے دوبارہ
+// ملنا نہیں چاہتا", "میں دوبارہ Ana سے نہیں ملنا چاہتا")
+// is a decline, never an again, and is matched before the
+// generic fallback, so praise plus refusal ("وہ بہت
+// مہربان ہے، لیکن میں اس سے دوبارہ نہیں ملنا چاہتا") still
+// declines and declining Ana never declines Marko. Praise
+// and dislike stay anchored to the meeting or the person,
+// and the unrelated-object guard (کھانا, کافی, گانا, فلم)
+// runs before the generic "مجھے وہ پسند آیا" rewrite in both
+// word orders, so food, coffee, music, weather, staff and
+// film remarks never read as counterpart sentiment.
+// Chemistry praise ("ہمارے درمیان بہت مطابقت ہے") rewrites
+// to "really enjoyed", never "we clicked", which the again
+// reader reads as a repeat. A body with no Urdu marker is
+// left untouched.
+const UR_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:ملاقات|بات|شام|کھانا|کافی|گانا|فلم|عملہ|ملازمین|کرسی|ماحول|ریسٹورنٹ|موسم|میں|مجھے|ہمارے|ہم|دوبارہ|شکریہ|شاید|یقین|بورنگ|بدتمیز|بے|چینی|مہربان|دوستانہ|مطابقت|مشترک|عجیب|بھائی|بہن|دوست|تھکا|کل|پسند|مزہ|مزے|خوشی|اچھا|اچھی|برا|بری|اس|وہ|لیکن|چاہتا|چاہتی|ملنا|ہنسے|سکون|خاص|ارادہ|کافی)(?![\p{L}\p{M}])/u;
+const UR_TOKEN = String.raw`[\p{L}][\p{L}\p{M}']*(?:-[\p{L}][\p{L}\p{M}']*)*`;
+const UR_STOP = String.raw`(?:اس|وہ|اپنے|اپنی|میرے|میری|بھائی|بہن|دوست|فلم|کافی|کھانا|گانا|لیکن|مگر|کل|عملہ|ملازمین|سے|دوبارہ|پھر|ملنا|نہیں|چاہتا|چاہتی|staff)`;
+const UR_NAME = String.raw`(?<name>(?!${UR_STOP}(?![\p{L}\p{M}]))${UR_TOKEN}(?: (?!${UR_STOP}(?![\p{L}\p{M}]))${UR_TOKEN})?)`;
+const UR_WANT = String.raw`چاہ(?:تا|تی)(?: ہوں)?`;
+const UR_NAMED_DECLINE = new RegExp(String.raw`(?<![\p{L}\p{M}])میں ${UR_NAME} سے (?:دوبارہ|پھر) (?:نہیں ملنا|ملنا نہیں) ${UR_WANT}(?![\p{L}\p{M}])`, "gu");
+const UR_NAMED_DECLINE_ALT = new RegExp(String.raw`(?<![\p{L}\p{M}])میں (?:دوبارہ|پھر) ${UR_NAME} سے (?:نہیں ملنا|ملنا نہیں) ${UR_WANT}(?![\p{L}\p{M}])`, "gu");
+const UR_OBJECT = String.raw`(?:کھانا|کافی|گانا|موسیقی|فلم)`;
+const UR_HEDGE_GAP = String.raw`(?:(?!(?:لیکن|مگر|نہیں)(?![\p{L}\p{M}]))[^.!?;۔])*?`;
+const UR_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "دوبارہ شکریہ" reads as
+  // "thanks again", which the again reader already strips.
+  [/(?<![\p{L}\p{M}])(?:دوبارہ شکریہ|پھر شکریہ|شکریہ دوبارہ)(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:بہت )?شکریہ(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or unnamed,
+  // and consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("لیکن"/"مگر")
+  // and never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:مجھے یقین نہیں(?: کہ)?|شاید)${UR_HEDGE_GAP}ملنا ${UR_WANT}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])میں${UR_HEDGE_GAP}ملنا ${UR_WANT}(?![\p{L}\p{M}])\s*[,،]?\s*(?:لیکن|مگر) مجھے یقین نہیں(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film, a
+  // venue or its staff with a feedback adjective is not
+  // counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:کھانا|گانا|موسم|ریسٹورنٹ) (?:بہت )?(?:اچھا|بورنگ|عجیب|برا) تھا(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:فلم|کافی) (?:بہت )?(?:اچھی|بورنگ|عجیب|بری) تھی(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])کرسی (?:سخت|تکلیف دہ) تھی(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])عملہ (?:بہت )?(?:مہربان|بدتمیز|دوستانہ) تھا(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ملازمین (?:بہت )?(?:مہربان|بدتمیز|دوستانہ) تھے(?![\p{L}\p{M}])/gu, "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])میں فلم (?:دوبارہ|پھر) (?:نہیں دیکھنا|دیکھنا نہیں|دیکھنا) ${UR_WANT}(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])میں (?:اپنے|اپنی) (?:بھائی|بہن|دوست) سے (?:دوبارہ|پھر) (?:نہیں ملنا|ملنا نہیں|ملنا) ${UR_WANT}(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  // Liking the food, coffee, music or film is not praise of
+  // the counterpart: the object guard runs before the generic
+  // "مجھے وہ پسند آیا" rewrite, for dislike as for praise, in
+  // both word orders.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])مجھے ${UR_OBJECT} (?:بہت )?پسند (?:ہے|نہیں|آیا|آئی)(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${UR_OBJECT} مجھے (?:بہت )?پسند (?:ہے|نہیں)(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  // Negated negatives stay negated in the shape the negation
+  // reader reads.
+  [/(?<![\p{L}\p{M}])(?:ملاقات|بات چیت) بورنگ نہیں تھی(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])وہ بدتمیز نہیں (?:تھا|تھی|ہے)(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])مجھے بے چینی محسوس نہیں ہوئی(?![\p{L}\p{M}])/gu, "not uncomfortable"],
+  [/(?<![\p{L}\p{M}])ملاقات بری نہیں تھی(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  [/(?<![\p{L}\p{M}])ماحول عجیب نہیں تھا(?![\p{L}\p{M}])/gu, "it was not weird"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false, never
+  // again=true, and a named decline declines only that name.
+  [UR_NAMED_DECLINE, "don't want to meet them again"],
+  [UR_NAMED_DECLINE_ALT, "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])میں اس سے (?:دوبارہ|پھر) (?:نہیں ملنا|ملنا نہیں) ${UR_WANT}(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])میں (?:دوبارہ|پھر) اس سے (?:نہیں ملنا|ملنا نہیں) ${UR_WANT}(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])میں (?:دوبارہ|پھر) (?:نہیں ملنا|ملنا نہیں) ${UR_WANT}(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])اس سے (?:دوبارہ|پھر) ملنے کا کوئی ارادہ نہیں(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])میں یہ (?:دوبارہ|پھر) نہیں کرنا ${UR_WANT}(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ایک بار کافی ہے(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my type.
+  [/(?<![\p{L}\p{M}])ہمارے درمیان کوئی (?:مطابقت|تعلق) نہیں(?: بنا)?(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])ہمارے درمیان (?:زیادہ )?کچھ مشترک نہیں(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])وہ میری پسند ک[اےی] نہیں(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])مل کر اچھا نہیں لگا(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])مجھے وہ پسند نہیں (?:آیا|آئی)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])وہ مجھے پسند نہیں(?: ہے)?(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:ملاقات|بات چیت|شام) (?:اچھی|مزے دار) نہیں تھی(?![\p{L}\p{M}])/gu, "was not fun"],
+  [/(?<![\p{L}\p{M}])وہ (?:مہربان|دوستانہ) نہیں ہے(?![\p{L}\p{M}])/gu, "rude"],
+  // Negative: awkward, uncomfortable, rude, boring, weird,
+  // meh. Bare adjectives stay anchored to the meeting or the
+  // person, so a self state ("میں تھکا ہوا ہوں") or a chair
+  // never reads.
+  [/(?<![\p{L}\p{M}])مجھے (?:بہت )?بے چینی محسوس ہوئی(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])میں بے چین (?:تھا|تھی)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])وہ (?:بہت )?بدتمیز (?:تھا|تھی|ہے)(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])ملاقات بہت بری تھی(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:ملاقات|بات چیت) (?:بہت )?بورنگ تھی(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])ماحول (?:بہت )?عجیب تھا(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])کچھ خاص نہیں تھا(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really enjoyed",
+  // never "we clicked", which the again reader reads as a
+  // repeat.
+  [/(?<![\p{L}\p{M}])ہمارے درمیان (?:بہت مطابقت ہے|بہت کچھ مشترک ہے)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])اس سے بات کرنا آسان تھا(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])ہم بہت ہنسے(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])بہت مزہ آیا(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:اس سے )?مل کر خوشی ہوئی(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])مجھے سکون محسوس ہوا(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:اس سے )?مل کر (?:بہت )?اچھا لگا(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])مجھے وہ (?:بہت )?پسند (?:آیا|آئی)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])وہ مجھے (?:بہت )?پسند ہے(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])سب کچھ اچھا رہا(?![\p{L}\p{M}])/gu, "went well"],
+  [/(?<![\p{L}\p{M}])ساتھ اچھا وقت گزرا(?![\p{L}\p{M}])/gu, "had a good time"],
+  [/(?<![\p{L}\p{M}])(?:ملاقات|بات چیت|شام) (?:بہت )?(?:اچھی|مزے دار) تھی(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])وہ (?:بہت )?(?:مہربان|دوستانہ|مزے دار) (?:ہے|تھا|تھی)(?![\p{L}\p{M}])/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it
+  // again. Named forms first, then the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])میں ${UR_NAME} سے (?:دوبارہ|پھر) ملنا ${UR_WANT}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])میں (?:دوبارہ|پھر) ${UR_NAME} سے ملنا ${UR_WANT}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])میں اس سے (?:دوبارہ|پھر) ملنا ${UR_WANT}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])میں (?:دوبارہ|پھر) اس سے ملنا ${UR_WANT}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])میں (?:دوبارہ|پھر) ملنا ${UR_WANT}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [/(?<![\p{L}\p{M}])چلو (?:دوبارہ|پھر) ملتے ہیں(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])امید ہے (?:ہم )?(?:دوبارہ|پھر) ملیں گے(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])میں یہ (?:دوبارہ|پھر) کرنا ${UR_WANT}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function urduFeedbackText(t: string, keepNamedDecline = false): string {
+  const nfc = t.normalize("NFC");
+  if (!UR_FEEDBACK_MARKER.test(nfc)) return t;
+  let out = nfc.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name} again`;
+    out = out.replace(UR_NAMED_DECLINE, keep);
+    out = out.replace(UR_NAMED_DECLINE_ALT, keep);
+  }
+  for (const [rx, repl] of UR_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1706,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = urduFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1759,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = urduFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
