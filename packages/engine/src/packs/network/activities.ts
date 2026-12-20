@@ -94,7 +94,7 @@ export const activityById = new Map(ACTIVITIES.map(a => [a.id, a]));
 const ADULT_ACTIVITY_TAGS: ReadonlySet<string> = new Set(["wine", "hosting"]);
 
 export const activityAllAges = (a: Pick<ActivityType, "allAges" | "ageMin" | "riskClass" | "tags">): boolean =>
-  a.allAges === true && allAgesMarkValid(true, a.ageMin, a.riskClass === "low", a.tags.some(t => ADULT_ACTIVITY_TAGS.has(t)));
+  a.allAges === true && allAgesMarkValid(true, a.ageMin, a.riskClass === "low", a.tags.some(t => ADULT_ACTIVITY_TAGS.has(t.trim().toLowerCase())));
 
 export const venueAllAges = (v: Pick<Venue, "allAges" | "ageMin">): boolean => v.allAges === true && allAgesMarkValid(true, v.ageMin, true, false);
 
