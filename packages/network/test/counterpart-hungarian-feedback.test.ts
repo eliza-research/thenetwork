@@ -8,6 +8,10 @@ describe("Hungarian counterpart feedback", () => {
       "a találkozás nagyon jó volt", "a beszélgetés érdekes volt",
       "nagyon jó volt", "nagyszerű volt",
       "összepasszolunk", "megvolt a kémia közöttünk",
+      // Chemistry with the particle separated: "köztünk" /
+      // "közöttünk" between the verb and "a kémia".
+      "megvolt köztünk a kémia", "megvolt közöttünk a kémia",
+      "volt köztünk kémia", "kémia volt köztünk",
       "könnyű beszélgetni vele", "sokat nevettünk",
       "jól éreztük magunkat", "sok közös van bennünk",
       "ő nagyon kedves", "ő nagyon vicces",
@@ -25,6 +29,9 @@ describe("Hungarian counterpart feedback", () => {
   test("negative cues read as negative", () => {
     const negative = [
       "nem volt kémia közöttünk", "semmi kémia",
+      "nem volt meg a kémia", "nem volt meg köztünk a kémia",
+      "nem volt meg közöttünk a kémia", "nem volt köztünk kémia",
+      "nem volt közöttünk kémia",
       "nem passzolunk össze", "nem jövünk ki egymással",
       "semmi közös nincs bennünk", "kevés közös van bennünk",
       "nem az én típusom", "nem nekem való",
