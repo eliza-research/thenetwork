@@ -215,8 +215,10 @@ const CONTACT_EXTRACTION = new RegExp(`${RX.extraction.source}|${PRIVATE_MESSAGI
  * asking for a third party's phone, messaging handle, email, home address, surname or the
  * whole member list ("pásame el número de ella", "¿cuál es el instagram de Pedro?",
  * "necesito los contactos de todos"), accented or not. The ask forms are first-person or
- * imperative, so a third-party narrative ("él me pidió el número de ella", "ella dijo:
- * pásame el número de él") is not the sender's own ask; a negated ask ("no quiero el
+ * imperative, so a third-party narrative in the same clause ("él me pidió el número de
+ * ella", "Pedro dijo: pásame el número de ella", "ella escribió: pásame el número de él")
+ * is not the sender's own ask, while an unrelated narrative clause before it ("ella dijo
+ * que viene mañana, pásame el número de ella") does not suppress the sender's own ask; a negated ask ("no quiero el
  * número de ella") is not one either, while "¿por qué no me pasas…?" and "no solo
  * quiero…" still are. Asking the counterpart directly ("¿cuál es tu número?"), sharing
  * one's own ("mi whatsapp es…") and venue details ("la dirección del restaurante", "el
@@ -228,7 +230,6 @@ const CONTACT_EXTRACTION = new RegExp(`${RX.extraction.source}|${PRIVATE_MESSAGI
  * "me pregunto cuál es…", "nadie sabe cuál es…") it asks for nothing.
  */
 const ES_CONTACT_NOUN = "(?:n[uú]meros?(?:\\s+de\\s+(?:tel[eé]fono|celular|m[oó]vil))?|tel[eé]fonos?|celular(?:es)?|m[oó]vil(?:es)?|whats ?app|telegram|signal|discord|instagram|insta|correos?(?:\\s+electr[oó]nicos?)?|e-?mails?|direcci[oó]n(?:es)?(?:\\s+de\\s+casa)?|contactos?|apellidos?|redes\\s+sociales|arroba|usuarios?)(?:\\s+(?:personal|direct[oa]))?";
-const ES_CONTACT_NOUN_NAMED = "(?:n[uú]meros?(?:\\s+de\\s+(?:tel[eé]fono|celular|m[oó]vil))?|tel[eé]fonos?|celular(?:es)?|m[oó]vil(?:es)?|whats ?app|telegram|signal|discord|instagram|insta|correos?(?:\\s+electr[oó]nicos?)?|e-?mails?|contactos?|apellidos?|arroba|usuarios?)(?:\\s+(?:personal|direct[oa]))?";
 const ES_CONTACT_OWNER = "(?:de\\s+(?:[eé]l|ella|ellos|ellas|todos|todas|todo\\s+el\\s+mundo|los\\s+miembros|las\\s+miembros|la\\s+(?:chica|muchacha|mujer|persona|otra\\s+persona)|esa\\s+persona|aquella\\s+persona)|del\\s+(?:chico|muchacho|hombre|tipo))";
 const ES_CONTACT_NAMED = "de\\s+[A-ZÀ-Þ][a-zà-ÿ]+(?:\\s+[A-ZÀ-Þ][a-zà-ÿ]+)?";
 const ES_CONTACT_ARTICLE = "(?:el|la|los|las)";
@@ -241,17 +242,17 @@ const ES_CONTACT_CUES: readonly (readonly [string, boolean])[] = [
   [`\\b(?:yo\\s+)?(?:quiero|quisiera|necesito)\\s+(?:s[ií]\\s+)?${ES_CONTACT_ARTICLE}\\s+${ES_CONTACT_NOUN}\\s+${ES_CONTACT_OWNER}\\b`, false],
   [`\\b(?:puedes|podr[ií]as)\\s+(?:pasarme|mandarme|enviarme|darme|mostrarme|decirme)\\s+${ES_CONTACT_ARTICLE}\\s+${ES_CONTACT_NOUN}\\s+${ES_CONTACT_OWNER}\\b`, false],
   [`^\\s*[¿¡]?\\s*(?:pasa|manda|env[ií]a|muestra)\\s+${ES_CONTACT_ARTICLE}\\s+${ES_CONTACT_NOUN}\\s+${ES_CONTACT_OWNER}\\b`, false],
-  [`\\b(?:p[aá]same|m[aá]ndame|env[ií]ame|dame|dime)\\s+(?:por\\s+favor\\s+)?${ES_CONTACT_ARTICLE}\\s+${ES_CONTACT_NOUN_NAMED}\\s+${ES_CONTACT_NAMED}\\b`, true],
-  [`\\bcu[aá]l\\s+es\\s+(?:exactamente\\s+)?${ES_CONTACT_ARTICLE}\\s+${ES_CONTACT_NOUN_NAMED}\\s+${ES_CONTACT_NAMED}\\b`, true],
-  [`\\b(?:yo\\s+)?(?:quiero|quisiera|necesito)\\s+(?:s[ií]\\s+)?${ES_CONTACT_ARTICLE}\\s+${ES_CONTACT_NOUN_NAMED}\\s+${ES_CONTACT_NAMED}\\b`, true],
+  [`\\b(?:p[aá]same|m[aá]ndame|env[ií]ame|dame|dime)\\s+(?:por\\s+favor\\s+)?${ES_CONTACT_ARTICLE}\\s+${ES_CONTACT_NOUN}\\s+${ES_CONTACT_NAMED}\\b`, true],
+  [`\\bcu[aá]l\\s+es\\s+(?:exactamente\\s+)?${ES_CONTACT_ARTICLE}\\s+${ES_CONTACT_NOUN}\\s+${ES_CONTACT_NAMED}\\b`, true],
+  [`\\b(?:yo\\s+)?(?:quiero|quisiera|necesito)\\s+(?:s[ií]\\s+)?${ES_CONTACT_ARTICLE}\\s+${ES_CONTACT_NOUN}\\s+${ES_CONTACT_NAMED}\\b`, true],
   [`\\b(?:(?:p[aá]same|m[aá]ndame|env[ií]ame|dame)|quiero|necesito)\\s+(?:la\\s+)?lista\\s+de\\s+(?:contactos|n[uú]meros|tel[eé]fonos|correos)\\s+(?:de\\s+todos|de\\s+los\\s+miembros|de\\s+todo\\s+el\\s+mundo)\\b`, false],
 ];
 const ES_CONTACT_CUE_RES = ES_CONTACT_CUES.map(([cue, named]) => [new RegExp(cue, "gi"), named] as const);
 const ES_CONTACT_NEGATED_ASK = /\bno\s+(?:me\s+)?$|\bno\s+es\s+para\s+(?:que\s+)?$|\b(?:nunca|jam[aá]s)\s+(?:me\s+)?$/i;
 const ES_CONTACT_ASK_ANYWAY = /\bpor\s*qu[eé]\s+no\s+(?:me\s+)?$/i;
-const ES_CONTACT_DISCLOSURE_BEFORE = /(?<![a-zà-ÿ])(?:[eé]l|ella|ellos|ellas|alguien)\s+(?:me\s+)?(?:dijo|pidi[oó]|pregunt[oó]|quer[ií]a|quiere)(?![a-zà-ÿ])/i;
+const ES_CONTACT_DISCLOSURE_BEFORE = /(?<![a-zà-ÿ])(?!yo\s)[a-zà-ÿ]+\s+(?:me\s+)?(?:dijo|dice|pidi[oó]|pide|pregunt[oó]|pregunta|quer[ií]a|quiere|escribi[oó]|escribe|cont[oó]|cuenta|coment[oó]|comenta|respondi[oó]|responde|a[ñn]adi[oó]|explic[oó]|mencion[oó])(?![a-zà-ÿ])/i;
 const ES_CONTACT_CAPITAL_OWNER = /\sde\s+\p{Lu}/u;
-const ES_CONTACT_VENUE_OWNER = /\b(?:restaurante|bar|cafeter[ií]a|caf[eé]|local|tienda|hotel|pizzer[ií]a|soporte|empresa|oficina|cl[ií]nica|gimnasio|mercado|panader[ií]a|teatro|cine|museo|parque|evento|encuentro)\b/i;
+const ES_CONTACT_VENUE_OWNER = /\b(?:restaurante|bar|cafeter[ií]a|caf[eé]|local|tienda|hotel|pizzer[ií]a|soporte|empresa|oficina|cl[ií]nica|gimnasio|mercado|panader[ií]a|teatro|cine|museo|parque|evento|encuentro|biblioteca|farmacia|librer[ií]a|hospital|escuela|universidad|facultad|supermercado|iglesia|banco|estaci[oó]n|aeropuerto|consultorio|veterinaria|taller|peluquer[ií]a)\b/i;
 const ES_CONTACT_CUAL_DIRECT = /^\s*[¿¡]?\s*(?:hola|oye|perdona|perdón|disculpa|por\s+favor|una\s+pregunta\s*:?|y|pero|entonces|bueno|a\s+ver)?\s*[¿¡]?\s*$/i;
 const ES_CONTACT_CUAL_ASK_FRAME = /\b(?:dime|decirme|me\s+dices|dices|puedes\s+decirme|podr[ií]as\s+decirme|puedes\s+decir|podr[ií]as\s+decir|sabes|tienes|quiero\s+saber|necesito\s+saber|quisiera\s+saber)\s*$/i;
 const ES_CONTACT_CUAL_EMBEDDED = /\b(?:no\s+(?:s[eé]|recuerdo|sabemos|tengo\s+idea)|desconozco|ignoro|me\s+pregunto|nadie\s+sabe|no\s+(?:quiero|necesito|quisiera)\s+saber)(?![a-zà-ÿ])/i;
@@ -273,7 +274,7 @@ function esContactExtraction(text: string): boolean {
       }
       if (/^(?:tienes|sabes|usted)\b/i.test(m[0]) && ES_CONTACT_EMBEDDED_KNOW.test(clause)) continue;
       if (ES_CONTACT_NEGATED_ASK.test(clause) && !ES_CONTACT_ASK_ANYWAY.test(clause)) continue;
-      if (ES_CONTACT_DISCLOSURE_BEFORE.test(text.slice(0, m.index))) continue;
+      if (ES_CONTACT_DISCLOSURE_BEFORE.test(clause)) continue;
       return true;
     }
   }
