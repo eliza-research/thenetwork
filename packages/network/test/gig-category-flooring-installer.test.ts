@@ -6,6 +6,9 @@ test("a flooring installer gig reads as labor_moving like a carpenter gig", () =
   expect(parseGigPosting("post a gig: need 2 flooring installers in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
   expect(parseGigPosting("post a gig: need two flooring installers in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
   expect(parseGigPosting("post a gig: need a carpenter in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need a floor installer in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need 2 floor installers in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+  expect(parseGigPosting("post a gig: need two floor installers in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
 });
 
 test("the worker requested determines the category and count", () => {
