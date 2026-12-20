@@ -22,3 +22,9 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need an assistant in Brooklyn, $50/hr").category).toBe("writing_ops");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("alternate spelling: court-reporter(s)", () => {
+  expect(parseGigPosting("post a gig: need a court-reporter in Brooklyn, $50/hr").category).toBe("writing_ops");
+  expect(parseGigPosting("post a gig: need 2 court-reporters in Brooklyn, $50/hr")).toMatchObject({ category: "writing_ops", slots: 2 });
+  expect(parseGigPosting("post a gig: need two court-reporters in Brooklyn, $50/hr")).toMatchObject({ category: "writing_ops", slots: 2 });
+});
