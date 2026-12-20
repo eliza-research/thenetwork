@@ -1536,6 +1536,159 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Korean counterpart feedback, read from one table: every
+// cue is rewritten to the canonical English shape the
+// readers below already read, so "정말 즐거웠어요",
+// "잘 맞았어요", "잘 안 맞았어요", "불편했어요",
+// "다시 만나고 싶어요" and "다시 만나고 싶지 않아요" land
+// in the same positive / negative / again / decline states
+// as their English forms. The text is NFC normalized first
+// and runs of whitespace collapse to one space, so a
+// double-spaced decline still declines, while the space
+// inside a two-word name is kept. Korean particles attach
+// directly to a name ("Ana를 다시 만나고 싶지 않아요"), so
+// a captured name is one or two full non-Korean Unicode
+// tokens before the particle "를" / "와" / "랑" / "하고"
+// (so "Ana Maria를 다시 만나고 싶지 않아요" keeps the
+// whole name), matched literally and only that name:
+// "José" is never read as "Jos" and declining "Robin"
+// never declines "Rob". Guards run first: gratitude
+// ("감사합니다" is thanks, not a repeat), a hedge
+// ("다시 만나고 싶을지 모르겠어요", "아마 다시 만나고
+// 싶어요", "Ana를 다시 만나고 싶을지 모르겠어요") and a
+// negated negative ("대화는 지루하지 않았어요",
+// "어색하지 않았어요") stay unread, matching the English
+// readers; the hedge consumes its repeat cue for a named
+// counterpart exactly as for an unnamed one, covers a
+// hedged action ("다시 이야기하고 싶을지 모르겠어요"),
+// never swallows a negated decline, and stops at a
+// contrast-clause boundary, so "모르겠지만 다시 만나고
+// 싶어요" still reads as a yes. A negated meet-again, with
+// or without the again-adverb ("다시 만나고 싶지 않아요",
+// "Ana를 만나고 싶지 않아요"), is a decline, never an
+// again, and is matched before the generic fallback, so
+// praise plus refusal ("정말 친절했어요 하지만 다시
+// 만나고 싶지 않아요") still declines and declining Ana
+// never declines Marko. Praise and dislike stay anchored
+// to the meeting or the person, and the unrelated-object
+// guard (커피, 음악, 영화, 음식) runs before any generic
+// reading, so food, coffee, music, weather, staff and film
+// remarks never read as counterpart sentiment, and a film
+// or a sibling ("형을 다시 만나고 싶지 않아요") never
+// declines the
+// counterpart on file. Chemistry praise ("잘 맞았어요")
+// rewrites to "really enjoyed", never "we clicked", which
+// the again reader reads as a repeat. A body with no
+// Korean marker is left untouched.
+const KO_FEEDBACK_MARKER = /(?:즐거|즐겁|좋은|통하|만나|잘 맞|안 맞|맞지 않|공통|이야기|대화|웃었|친절|재미|인상|편안|편했|통했|타입|취향|지루|불편|어색|분위기|무례|최악|애매|궁합|만나고|만날|충분|생각은|데이트|만남|반가웠|금방|친근|멋진|이상했|감사|모르겠|아마|어쩌면|커피|영화|음악|음식|요리|날씨|직원|스태프|식당|의자|좋아|형을|여동생|피곤|배고|내일|안녕히|좋았|끔찍|딱딱|맛있)/u;
+const KO_TOKEN = String.raw`(?:(?![\uac00-\ud7a3])[\p{L}\p{M}])+(?:['-](?:(?![\uac00-\ud7a3])[\p{L}\p{M}])+)*`;
+const KO_NAME_STOP = String.raw`(?:film|movie|brother|sister)`;
+const KO_NAME = String.raw`(?<name>(?!${KO_NAME_STOP}(?![\p{L}\p{M}]))${KO_TOKEN}(?: (?!${KO_NAME_STOP}(?![\p{L}\p{M}]))${KO_TOKEN})?)`;
+const KO_AGAIN_ADV = String.raw`(?:다시 |또 |더 이상 )?`;
+const KO_DECLINE_END = String.raw`만나고 싶지(?:는)? (?:않아요|않습니다|않아)`;
+const KO_NAMED_DECLINE = new RegExp(
+  String.raw`${KO_NAME}(?: 씨)?(?:를|와|랑|하고) ${KO_AGAIN_ADV}${KO_DECLINE_END}`,
+  "gu",
+);
+const KO_OBJECT = String.raw`(?:커피|음악|영화|음식|요리)`;
+const KO_HEDGE_GAP = String.raw`(?:(?!하지만|그렇지만|싶지)[^.!?;])*?`;
+const KO_REPEAT_CUE = String.raw`(?:다시 만나고 싶어요|또 만나고 싶어요|다시 이야기하고 싶어요|또 이야기하고 싶어요|다음에도 만나고 싶어요)(?!지)`;
+const KO_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "감사합니다" reads as
+  // "thanks", which the again reader already strips.
+  [/(?:정말 )?감사합니다|감사해요|고마워요/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or unnamed,
+  // and consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("하지만") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?:${KO_TOKEN}(?: ${KO_TOKEN})?(?: 씨)?(?:를|와|랑|하고) )?(?:다시 |또 )?(?:만나고|이야기하고) 싶(?:을지|은지) 모르겠어요`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?:아마|어쩌면)${KO_HEDGE_GAP}${KO_REPEAT_CUE}`, "gu"), "not sure about meeting"],
+  [/(?:다시 |또 )?만나고 싶지만 (?:아직 )?모르겠어요/gu, "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film, a
+  // venue or its staff with a feedback adjective is not
+  // counterpart sentiment.
+  [/(?:영화|음악|음식|요리|커피|날씨|식당|의자)(?:가|는|이|은) (?:정말 )?(?:즐거웠어요|좋았어요|나빴어요|안 좋았어요|지루했어요|맛있었어요|재미있었어요|재미없었어요|끔찍했어요|딱딱했어요)/gu, "it was noted"],
+  [/(?:직원|스태프)(?:가|는) (?:정말 )?(?:친절했어요|무례했어요|인상이 좋았어요)/gu, "it was noted"],
+  [/(?:형|누나|오빠|언니|여동생|남동생|가족|친구)(?:를|을|와|랑|하고) (?:다시 |또 )?만나고 싶지 (?:않아요|않습니다)/gu, "it was noted"],
+  [/(?:형|누나|오빠|언니|여동생|남동생|가족|친구)(?:를|을|와|랑|하고) (?:다시 |또 )?만나고 싶어요(?!지)/gu, "it was noted"],
+  [/(?:영화를 (?:다시 |또 )?보고 싶어요|다시 영화를 보고 싶어요)/gu, "it was noted"],
+  // Liking the food, coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [new RegExp(String.raw`${KO_OBJECT}(?:를|을|는|은) (?:정말 )?(?:좋아해요|좋아하지 않아요)`, "gu"), "it was noted"],
+  [/(?:음악 듣는 걸 좋아해요|영화 보는 걸 좋아해요|커피 마시는 걸 좋아해요)/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the negation
+  // reader reads.
+  [/(?:대화는 지루하지 않았어요|데이트는 지루하지 않았어요)/gu, "it was not boring"],
+  [/어색하지 않았어요/gu, "it was not awkward"],
+  [/무례하지 않았어요/gu, "they were not rude"],
+  [/불편하지 않았어요/gu, "not uncomfortable"],
+  [/분위기는 이상하지 않았어요/gu, "it was not weird"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false, never
+  // again=true, and a named decline declines only that name.
+  [KO_NAMED_DECLINE, "don't want to meet them again"],
+  [new RegExp(String.raw`(?:그녀를|그를) ${KO_AGAIN_ADV}${KO_DECLINE_END}`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`${KO_AGAIN_ADV}${KO_DECLINE_END}`, "gu"), "don't want to meet them again"],
+  [/(?:다시 |또 )?이야기하고 싶지 (?:않아요|않습니다)/gu, "don't want to meet them again"],
+  [/(?:다시 )?만날 생각은 없어요/gu, "don't want to meet them again"],
+  [/(?:다시 )?만나고 싶다는 생각은 안 들어요/gu, "don't want to meet them again"],
+  [/한 번(?:이면|으로) 충분(?:해요|합니다)/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my type.
+  [/(?:잘 안 맞았어요|서로 안 맞았어요|별로 안 맞았어요|서로 맞지 않았어요|궁합이 안 맞았어요|대화가 안 통했어요|통하는 게 없었어요)/gu, "no chemistry"],
+  [/(?:공통점이 없었어요|공통 관심사가 없었어요|할 이야기가 없었어요)/gu, "nothing in common"],
+  [/(?:제 타입이 아니었어요|제 취향이 아니었어요)/gu, "not my type"],
+  [/(?:별로 )?즐겁지 않았어요/gu, "didn't enjoy"],
+  [/대화가 이어지지 않았어요/gu, "didn't enjoy"],
+  [/(?:무례한 사람이었어요|정말 무례했어요)/gu, "rude"],
+  // Negative: awkward, uncomfortable, boring, weird, meh.
+  // Bare adjectives stay anchored to the meeting or the
+  // person, so a self state ("피곤해요") or a chair never
+  // reads.
+  [/불편했어요/gu, "uncomfortable"],
+  [/(?:분위기가 어색했어요|어색했어요)/gu, "awkward"],
+  [/(?:최악의 시간이었어요|데이트가 최악이었어요)/gu, "it was terrible"],
+  [/(?:대화가 지루했어요|데이트가 지루했어요|지루한 시간이었어요|대화가 재미없었어요)/gu, "it was boring"],
+  [/분위기가 이상했어요/gu, "weird vibes"],
+  [/(?:애매한 느낌이었어요|느낌이 애매했어요)/gu, "was mid"],
+  [/(?:별로 )?재미없었어요/gu, "didn't enjoy"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really enjoyed",
+  // never "we clicked", which the again reader reads as a
+  // repeat.
+  [/(?:잘 맞았어요|서로 잘 맞았어요|공통점이 많았어요|공통 관심사가 많았어요)/gu, "really enjoyed"],
+  [/(?:이야기하기 편했어요|대화가 잘 통했어요|친근했어요|편하게 이야기했어요)/gu, "easy to talk"],
+  [/(?:정말 즐거웠어요|너무 즐거웠어요|많이 웃었어요)/gu, "had fun"],
+  [/만나서 반가웠어요/gu, "really enjoyed"],
+  [/(?:즐거운 시간이었어요|좋은 시간이었어요|좋은 만남이었어요)/gu, "had a good time"],
+  [/(?:대화가 즐거웠어요|데이트가 즐거웠어요|시간이 금방 갔어요)/gu, "had a good time"],
+  [/(?:정말 좋았어요|편안했어요)/gu, "it was great"],
+  [/(?:정말 )?인상이 좋았어요/gu, "they are great"],
+  [/(?:정말 친절했어요|재미있는 사람이었어요|친절한 사람이었어요|멋진 사람이었어요)/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it
+  // again, with or without the again-adverb. Named forms
+  // first, then the generic fallback.
+  [new RegExp(String.raw`${KO_TOKEN}(?: ${KO_TOKEN})?(?: 씨)?(?:를|와|랑|하고) (?:다시 |또 )만나고 싶어요(?!지|을지|은지)`, "gu"), "want to meet again"],
+  [/(?:그녀를|그를|그녀와|그와) (?:다시 |또 )만나고 싶어요(?!지)/gu, "want to meet again"],
+  [/(?:다시 |또 )만나고 싶어요(?!지|을지|은지)/gu, "want to meet again"],
+  [/(?:다시 |또 )만나고 싶습니다/gu, "want to meet again"],
+  [/다음에도 만나고 싶어요(?!지)/gu, "want to meet again"],
+  [/(?:다시 |또 )이야기하고 싶어요(?!지|을지|은지)/gu, "want to meet again"],
+  [/(?:다시 만나요|다시 데이트하고 싶어요|다시 만나면 좋겠어요)/gu, "want to meet again"],
+];
+function koreanFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!KO_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(KO_NAMED_DECLINE, keep);
+  }
+  for (const [rx, repl] of KO_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1704,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = koreanFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1757,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = koreanFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
