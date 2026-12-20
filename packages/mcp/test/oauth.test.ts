@@ -805,7 +805,7 @@ describe("Client ID Metadata Documents", () => {
     expect(second.location).toBeNull();
     expect(second.html).toContain("not registered");
     expect(seen).toHaveLength(1);
-    expect((await env.store.getClient(CID))?.app).toBe("peon");
+    expect((await env.store.getClient(CID))?.app).toBe("career");
   });
 
   test("rejects password-only userinfo before fetch and caps streamed CIMD response bodies", async () => {
