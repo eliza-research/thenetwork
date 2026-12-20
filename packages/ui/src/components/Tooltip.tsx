@@ -10,8 +10,14 @@ export type TooltipProps = Omit<ComponentProps<typeof TooltipPrimitive.Root>, "c
     children: ReactElement;
   };
 
+const isBlankContent = (node: ReactNode): boolean =>
+  node === null || node === undefined || typeof node === "boolean"
+  || (typeof node === "string" && node.trim() === "")
+  || (Array.isArray(node) && node.every(isBlankContent));
+
 /** A short hint for a control, shown on hover and keyboard focus and given to the control as its description. */
 export function Tooltip({ content, side = "top", align, className, children, ...props }: TooltipProps) {
+  if (isBlankContent(content)) return children;
   return (
     <TooltipPrimitive.Provider>
       <TooltipPrimitive.Root {...props}>
