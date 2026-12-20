@@ -37,7 +37,18 @@ const has = (k: string) => argv.includes(`--${k}`);
 const num = (k: string, d: number) => { const v = arg(k); if (v === undefined) return d; const n = Number(v); if (!Number.isFinite(n)) die(`--${k} must be a number`); return n; };
 function die(msg: string, code = 2): never { console.error(msg); process.exit(code); }
 const list = (v: string | undefined) => (v ?? "").split(",").map(s => s.trim()).filter(Boolean);
-const range = (v: string) => list(v).flatMap(x => { const [a, b] = x.split("-").map(Number); return b ? Array.from({ length: b - a! + 1 }, (_, i) => a! + i) : [a!]; });
+/** Seeds for `synth --curve`: "1,3-5" -> [1, 3, 4, 5]. A reversed, negative or fractional
+ *  range is refused instead of silently reading as other seeds ("-5" used to mean 0..5,
+ *  "3-1" no seeds at all, "1-0" just seed 1). */
+export function parseSeedRange(v: string): number[] {
+  return list(v).flatMap(x => {
+    const m = /^(\d+)(?:-(\d+))?$/.exec(x);
+    if (!m) die(`--seeds takes whole-number seeds and ranges like 1-3, got "${x}"`);
+    const a = Number(m[1]), b = m[2] === undefined ? a : Number(m[2]);
+    if (b < a) die(`--seeds range "${x}" ends before it starts`);
+    return Array.from({ length: b - a + 1 }, (_, i) => a + i);
+  });
+}
 
 async function jsonl<T>(path: string): Promise<T[]> {
   const f = fileAt(path);
@@ -180,7 +191,7 @@ async function audit() {
 async function synth() {
   const { labelCurve, synthFit, synthLabels, synthPhotos } = await import("./src/apps/love/clefSynth.ts");
   if (has("curve")) {
-    const seeds = range(arg("seeds") ?? "1-3"), counts = list(arg("counts") ?? "125,250,500,1000,2000,4000,8000").map(Number);
+    const seeds = parseSeedRange(arg("seeds") ?? "1-3"), counts = list(arg("counts") ?? "125,250,500,1000,2000,4000,8000").map(Number);
     const c = labelCurve({ seeds, counts });
     console.log(`label budget curve (overall; seeds ${seeds.join(",")}; 6 raters incl. one careless; held-out photos never labelled)`);
     console.log(`placeholder weights tau ${c.placeholderTau.toFixed(3)}; ceiling (20k noiseless labels) tau ${c.ceilingTau.toFixed(3)}`);
@@ -206,5 +217,7 @@ async function synth() {
 }
 
 const CMDS: Record<string, () => Promise<void>> = { fit, calibrate, features, audit, synth };
-if (!cmd || !CMDS[cmd]) die(`usage: pnpm run clef <${Object.keys(CMDS).join("|")}> ... (see packages/sim/clef-fit.ts)`);
-await CMDS[cmd]!();
+if (import.meta.main) {
+  if (!cmd || !CMDS[cmd]) die(`usage: pnpm run clef <${Object.keys(CMDS).join("|")}> ... (see packages/sim/clef-fit.ts)`);
+  await CMDS[cmd]!();
+}
