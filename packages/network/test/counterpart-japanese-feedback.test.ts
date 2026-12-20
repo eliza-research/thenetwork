@@ -55,6 +55,8 @@ describe("Japanese counterpart feedback", () => {
       "また話したい", "もう一度話したい",
       "また会いましょう", "次も会いたい",
       "またデートしたい", "Anaともう一度会いたい",
+      "また会えたら嬉しい", "もう一度会えたら嬉しい",
+      "また会えたらうれしい", "Anaにまた会えたら嬉しい",
     ];
     for (const sample of again) {
       expect(feedbackOf(sample).again, sample).toBe(true);
@@ -71,6 +73,10 @@ describe("Japanese counterpart feedback", () => {
       "また  会いたくない", "また話したくない",
       "もう一度話したくない", "彼に会いたくない",
       "また会いたくないです", "会いたいとは思わない",
+      "また会いたくありません", "会いたくありません",
+      "もう会いたくありません", "また会いたいとは思いません",
+      "会いたいとは思いません", "また話したくありません",
+      "また会うつもりはありません", "彼女にまた会いたくありません",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -103,6 +109,24 @@ describe("Japanese counterpart feedback", () => {
     expect(againDeclineForCounterpart("Anaにまた会いたいかわからない", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("妹にまた会いたくない", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("Anaさんにまた会いたくない", ["Ana"])).toBe(true);
+    // Every refusal register keeps its name: a polite or
+    // formal refusal of Ana declines Ana only, never Marko,
+    // and never reads as a request to meet again.
+    for (const sample of [
+      "Anaにまた会いたいとは思わない",
+      "Anaにまた会いたいとは思いません",
+      "Anaにまた会いたくありません",
+      "Anaとはまた会いたくありません",
+      "Anaとまた会いたいとは思いません",
+      "Anaさんにまた会いたくありません",
+    ]) {
+      expect(againDeclineForCounterpart(sample, ["Ana"]), sample).toBe(true);
+      expect(againDeclineForCounterpart(sample, ["Marko"]), sample).toBe(false);
+      expect(feedbackOf(sample, ["Ana"]).again, sample).toBe(false);
+    }
+    expect(againDeclineForCounterpart("Ana Mariaにまた会いたくありません", ["Ana Maria"])).toBe(true);
+    expect(againDeclineForCounterpart("Ana Mariaにまた会いたくありません", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("Anaにまた会えたら嬉しい", ["Ana"])).toBe(false);
   });
 
   test("benign controls stay unread", () => {
@@ -142,6 +166,9 @@ describe("Japanese counterpart feedback", () => {
       ["映画をまた見たい", "neutral", false],
       ["兄にまた会いたい", "neutral", false],
       ["妹にまた会いたくない", "neutral", false],
+      ["兄にまた会いたくありません", "neutral", false],
+      ["兄にまた会いたいとは思いません", "neutral", false],
+      ["兄にまた会えたら嬉しい", "neutral", false],
       ["会話は退屈じゃなかった", "neutral", false],
       ["気まずくなかった", "neutral", false],
       ["彼は失礼じゃなかった", "neutral", false],

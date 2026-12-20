@@ -1565,7 +1565,13 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // decline, and stops at a contrast-clause boundary, so
 // "わからないけど、また会いたい" still reads as a yes. A
 // negated meet-again, with or without the again-adverb
-// ("また会いたくない", "Anaに会いたくない"), is a decline,
+// ("また会いたくない", "Anaに会いたくない"), is a decline
+// in every register: the plain and polite refusal endings
+// ("会いたくない", "会いたくありません",
+// "会いたいとは思わない", "会いたいとは思いません") are
+// one shared set, so a polite refusal never falls through
+// to the positive prefix and a named refusal in any
+// register declines only that name,
 // never an again, and is matched before the generic
 // fallback, so praise plus refusal ("とても優しかったけど、
 // また会いたくない") still declines and declining Ana never
@@ -1579,26 +1585,32 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // rewrites to "really enjoyed", never "we clicked", which
 // the again reader reads as a repeat. A body with no
 // Japanese marker is left untouched.
-const JA_FEEDBACK_MARKER = /(?:楽し|気が合|共通|話しやす|話が弾|笑った|優し|面白い人|親しみ|素敵|感じが|居心地|あっという間|会えて|タイプ|退屈|気まず|雰囲気|失礼|最悪|微妙|合わな|続かな|話すこと|楽しめ|つまらな|相性|会いた|話した|会いましょう|デートしたい|十分|つもりはない|思わない|ありがとう|わからない|分からない|たぶん|もしかしたら|コーヒー|音楽|映画|食事|料理|天気|店員|スタッフ|レストラン|椅子|好き|兄|妹|弟|姉|疲れた|お腹|明日|さようなら|またね|時間だった|よかった|良かった)/u;
+const JA_FEEDBACK_MARKER = /(?:楽し|気が合|共通|話しやす|話が弾|笑った|優し|面白い人|親しみ|素敵|感じが|居心地|あっという間|会えて|会えたら|タイプ|退屈|気まず|雰囲気|失礼|最悪|微妙|合わな|続かな|話すこと|楽しめ|つまらな|相性|会いた|話した|会いましょう|デートしたい|十分|つもりは|思わない|ありがとう|わからない|分からない|たぶん|もしかしたら|コーヒー|音楽|映画|食事|料理|天気|店員|スタッフ|レストラン|椅子|好き|兄|妹|弟|姉|疲れた|お腹|明日|さようなら|またね|時間だった|よかった|良かった)/u;
 const JA_TOKEN = String.raw`(?:(?![\u3040-\u30ff\u4e00-\u9fff])[\p{L}\p{M}])+`;
 const JA_NAME_STOP = String.raw`(?:film|movie|brother|sister)`;
 const JA_NAME = String.raw`(?<name>(?!${JA_NAME_STOP}(?![\p{L}\p{M}]))${JA_TOKEN}(?: (?!${JA_NAME_STOP}(?![\p{L}\p{M}]))${JA_TOKEN})?)`;
 const JA_AGAIN_ADV = String.raw`(?:また|もう一度|もう)?`;
+// One refusal-ending set for every register, shared by the
+// named patterns, the sibling guard and the generic
+// fallback: plain "会いたくない" / "会いたいとは思わない"
+// and polite "会いたくありません" /
+// "会いたいとは思いません" decline identically.
+const JA_REFUSAL = String.raw`(?:会いたくない|会いたくありません|会いたいとは思わない|会いたいとは思いません)`;
 const JA_NAMED_DECLINE_NI = new RegExp(
-  String.raw`${JA_NAME}(?:さん)?に${JA_AGAIN_ADV}会いたくない`,
+  String.raw`${JA_NAME}(?:さん)?に${JA_AGAIN_ADV}${JA_REFUSAL}`,
   "gu",
 );
 const JA_NAMED_DECLINE_TOHA = new RegExp(
-  String.raw`${JA_NAME}(?:さん)?とは${JA_AGAIN_ADV}会いたくない`,
+  String.raw`${JA_NAME}(?:さん)?とは${JA_AGAIN_ADV}${JA_REFUSAL}`,
   "gu",
 );
 const JA_NAMED_DECLINE_TO = new RegExp(
-  String.raw`${JA_NAME}(?:さん)?と${JA_AGAIN_ADV}会いたくない`,
+  String.raw`${JA_NAME}(?:さん)?と${JA_AGAIN_ADV}${JA_REFUSAL}`,
   "gu",
 );
 const JA_OBJECT = String.raw`(?:コーヒー|音楽|映画|食事|料理)`;
-const JA_HEDGE_GAP = String.raw`(?:(?!けど|でも|会いたくない)[^。！？；.!?;])*?`;
-const JA_REPEAT_CUE = String.raw`(?:また会いたい|もう一度会いたい|また話したい|もう一度話したい|次も会いたい)(?!くない|とは思わない)`;
+const JA_HEDGE_GAP = String.raw`(?:(?!けど|でも|会いたくない|会いたくありません|会いたいとは思)[^。！？；.!?;])*?`;
+const JA_REPEAT_CUE = String.raw`(?:また会いたい|もう一度会いたい|また話したい|もう一度話したい|次も会いたい)(?!くない|とは思わない|とは思いません)`;
 const JA_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "ありがとう" reads as
   // "thanks", which the again reader already strips.
@@ -1615,8 +1627,8 @@ const JA_FEEDBACK_TABLE: [RegExp, string][] = [
   // counterpart sentiment.
   [/(?:映画|音楽|食事|料理|コーヒー|天気|レストラン|店|椅子)(?:が|は)(?:とても)?(?:楽しかった|よかった|良かった|悪かった|つまらなかった|退屈だった|美味しかった|面白かった|ひどかった|硬かった)/gu, "it was noted"],
   [/(?:店員|スタッフ)(?:が|は)(?:とても)?(?:優しかった|親切だった|失礼だった|感じがよかった)/gu, "it was noted"],
-  [/(?:兄|妹|弟|姉|家族|友達|友人)(?:に|と)(?:また|もう一度)?会いたくない/gu, "it was noted"],
-  [/(?:兄|妹|弟|姉|家族|友達|友人)(?:に|と)(?:また|もう一度)?会いたい(?!くない)/gu, "it was noted"],
+  [new RegExp(String.raw`(?:兄|妹|弟|姉|家族|友達|友人)(?:に|とは|と)${JA_AGAIN_ADV}${JA_REFUSAL}`, "gu"), "it was noted"],
+  [/(?:兄|妹|弟|姉|家族|友達|友人)(?:に|と)(?:また|もう一度)?(?:会いたい(?!くない|とは思わない|とは思いません)|会えたら(?:嬉しい|うれしい))/gu, "it was noted"],
   [/(?:映画を(?:また|もう一度)見たい|また映画を見たい)/gu, "it was noted"],
   // Liking the food, coffee, music or film is not praise of
   // the counterpart: the object guard runs before any
@@ -1636,11 +1648,10 @@ const JA_FEEDBACK_TABLE: [RegExp, string][] = [
   [JA_NAMED_DECLINE_NI, "don't want to meet them again"],
   [JA_NAMED_DECLINE_TOHA, "don't want to meet them again"],
   [JA_NAMED_DECLINE_TO, "don't want to meet them again"],
-  [/(?:彼女|彼)に(?:また|もう一度|もう)?会いたくない/gu, "don't want to meet them again"],
-  [/(?:また|もう一度|もう)?会いたくない/gu, "don't want to meet them again"],
-  [/(?:また|もう一度)?話したくない/gu, "don't want to meet them again"],
-  [/(?:また)?会うつもりはない/gu, "don't want to meet them again"],
-  [/(?:また)?会いたいとは思わない/gu, "don't want to meet them again"],
+  [new RegExp(String.raw`(?:彼女|彼)に${JA_AGAIN_ADV}${JA_REFUSAL}`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`${JA_AGAIN_ADV}${JA_REFUSAL}`, "gu"), "don't want to meet them again"],
+  [/(?:また|もう一度)?(?:話したくない|話したくありません)/gu, "don't want to meet them again"],
+  [/(?:また)?会うつもりは(?:ない|ありません)/gu, "don't want to meet them again"],
   [/(?:一度|一回)で十分/gu, "don't want to meet them again"],
   // Negative: no connection, nothing in common, not my type.
   [/(?:気が合わなかった|話が合わなかった|あまり合わなかった|合わないと思った|相性が悪かった|相性がよくなかった)/gu, "no chemistry"],
@@ -1675,12 +1686,12 @@ const JA_FEEDBACK_TABLE: [RegExp, string][] = [
   // Meeting again: a repeat, another meeting, or doing it
   // again, with or without the again-adverb. Named forms
   // first, then the generic fallback.
-  [new RegExp(String.raw`${JA_TOKEN}(?: ${JA_TOKEN})?(?:さん)?(?:に|と)(?:また|もう一度)会いたい(?!くない|とは思わない|かわからない|かどうか)`, "gu"), "want to meet again"],
-  [/(?:彼女|彼)(?:に|と)(?:また|もう一度)会いたい(?!くない|とは思わない)/gu, "want to meet again"],
-  [/(?:また|もう一度)会いたい(?!くない|とは思わない|かわからない|かどうか)/gu, "want to meet again"],
+  [new RegExp(String.raw`${JA_TOKEN}(?: ${JA_TOKEN})?(?:さん)?(?:に|と)(?:また|もう一度)会いたい(?!くない|とは思わない|とは思いません|かわからない|かどうか)`, "gu"), "want to meet again"],
+  [/(?:彼女|彼)(?:に|と)(?:また|もう一度)会いたい(?!くない|とは思わない|とは思いません)/gu, "want to meet again"],
+  [/(?:また|もう一度)会いたい(?!くない|とは思わない|とは思いません|かわからない|かどうか)/gu, "want to meet again"],
   [/次も会いたい(?!くない)/gu, "want to meet again"],
   [/(?:また|もう一度)話したい(?!くない|かわからない)/gu, "want to meet again"],
-  [/(?:また会いましょう|またデートしたい|また会えたら嬉しい)/gu, "want to meet again"],
+  [/(?:また会いましょう|またデートしたい|(?:また|もう一度)会えたら(?:嬉しい|うれしい))/gu, "want to meet again"],
 ];
 function japaneseFeedbackText(t: string, keepNamedDecline = false): string {
   const normalized = t.normalize("NFC");
