@@ -13,9 +13,10 @@ const reviewers: readonly StaffRole[] = ["reviewer", "safety"];
 export async function staffInvitationReviewQueue(tx: SQL, app: AppId, user: StaffUser, at: number): Promise<MemberInvitationReview[] | undefined> {
   if (!allowed(user, reviewers, app, "real")) return;
   const roles = [...rolesFor(user, app, "real")];
+  const queue = await listMemberInvitationReviews(tx, app, at);
   await tx`insert into network.staff_audit (at, actor, roles, action, mode, ok, app_id)
     values (${new Date(at)}, ${user.id}, ${tx.array(roles, "TEXT")}, 'read_member_invitation_reviews', 'real', true, ${app})`;
-  return listMemberInvitationReviews(tx, app, at);
+  return queue;
 }
 
 /** An append-only audit and an exact pending decision commit together. This function never sends. */
