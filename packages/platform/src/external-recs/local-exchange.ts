@@ -194,7 +194,8 @@ function normalizeNeighborhoodSlug(city: City, rawNeighborhood?: string): { read
 
 function normalizeBudgetDollars(maxBudgetCents?: number): number | null {
   if (typeof maxBudgetCents !== "number" || !Number.isFinite(maxBudgetCents) || maxBudgetCents <= 0) return null;
-  const dollars = Math.round(maxBudgetCents / 100);
+  // Deep links take whole dollars; floor so the cap never exceeds the member maximum.
+  const dollars = Math.floor(maxBudgetCents / 100);
   if (dollars < 1 || dollars > 50_000) return null;
   return dollars;
 }
