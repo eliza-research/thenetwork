@@ -1568,7 +1568,8 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // before the generic "mwen renmen l" rewrite in both word
 // orders, so food, coffee, music, weather, staff and film
 // remarks never read as counterpart sentiment. Chemistry
-// praise ("nou te byen antann nou") rewrites to "really
+// praise ("nou te byen antann nou", present-tense "nou byen
+// antann nou" alike) rewrites to "really
 // enjoyed", never "we clicked", which the again reader
 // reads as a repeat. A body with no Haitian Creole marker
 // is left untouched.
@@ -1622,7 +1623,7 @@ const HC_FEEDBACK_TABLE: [RegExp, string][] = [
   [/(?<![\p{L}\p{M}])mwen pa t renmen (?:rankont la|konvèsasyon an)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
   [/(?<![\p{L}\p{M}])mwen pa renmen l(?![\p{L}\p{M}])/gu, "didn't enjoy"],
   [/(?<![\p{L}\p{M}])(?:rankont la|sware a) pa t (?:bon|amizan)(?![\p{L}\p{M}])/gu, "was not fun"],
-  [/(?<![\p{L}\p{M}])nou pa t byen antann nou(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])nou pa (?:t )?byen antann nou(?![\p{L}\p{M}])/gu, "no chemistry"],
   // Negative: awkward, uncomfortable, rude, boring, weird,
   // meh. Bare adjectives stay anchored to the meeting or the
   // person, so a self state ("mwen fatige") or a chair never
@@ -1638,7 +1639,7 @@ const HC_FEEDBACK_TABLE: [RegExp, string][] = [
   // person. Chemistry praise rewrites to "really enjoyed",
   // never "we clicked", which the again reader reads as a
   // repeat.
-  [/(?<![\p{L}\p{M}])nou te byen antann nou(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])nou (?:te )?byen antann nou(?![\p{L}\p{M}])/gu, "really enjoyed"],
   [/(?<![\p{L}\p{M}])li fasil pou pale (?:avè l|avèk li)(?![\p{L}\p{M}])/gu, "easy to talk"],
   [/(?<![\p{L}\p{M}])nou te ri anpil(?![\p{L}\p{M}])/gu, "had fun"],
   [/(?<![\p{L}\p{M}])mwen te pran plezi anpil(?![\p{L}\p{M}])/gu, "really enjoyed"],
