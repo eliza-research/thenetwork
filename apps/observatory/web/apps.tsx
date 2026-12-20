@@ -7,6 +7,7 @@ import {
 } from "@thenetwork/ui/console";
 import { canOpenPerson, type ConsoleView, personLookupShown } from "../../../packages/core/src/generated/consoleNavigation.ts";
 import type { AppHealth, PersonAppPanel, PersonSummary } from "../src/types.ts";
+import { isPersonId } from "./person-id.ts";
 import { store, useStore } from "./store.ts";
 import { ago, consoleNav, humanize, localDate } from "./ui.tsx";
 
@@ -77,7 +78,7 @@ export function PersonLookup() {
   const find = async () => {
     const q = member.trim();
     if (!q) return;
-    if (/^[0-9a-f-]{36}$/i.test(q)) { store.openPerson(q); return; }
+    if (isPersonId(q)) { store.openPerson(q); return; }
     const r = await store.findPerson(q, app);
     if (r.data) store.openPerson(r.data.personId); else setError(r.error);
   };
