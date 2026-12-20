@@ -42,7 +42,12 @@ const cityTime = (t: unknown, city?: unknown) => (typeof t === "number" && Numbe
 /** Picked time keys ("a", "c"), or "none". */
 const picks = (p: unknown) => (Array.isArray(p) ? (p.length ? p.join(", ") : "none") : undefined);
 /** Availability tags ("evening:Tue") as words ("Tue evening"). */
-const availability = (tags: unknown) => (Array.isArray(tags) ? tags.map(t => { const [part, day] = String(t).split(":"); return day ? `${day} ${part}` : human(part); }).join(", ") : "");
+const availability = (tags: unknown) => (Array.isArray(tags) ? tags.flatMap(t => {
+  if (typeof t !== "string") return [];
+  const parts = t.split(":");
+  if (parts.length === 1) return parts[0] ? [human(parts[0])] : [];
+  return parts.length === 2 && parts[0] && parts[1] ? [`${parts[1]} ${parts[0]}`] : [];
+}).join(", ") : "");
 
 /** A request's want as the Network phrases it ("find a weekend tennis partner"), never the member's words. */
 export function requestLabel(d: { kind?: unknown; desireId?: unknown; tags?: unknown; category?: unknown }): string {
