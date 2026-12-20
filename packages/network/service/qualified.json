@@ -79,5 +79,22 @@
     "minorMayApproveRate": 1,
     "costUsd": 0.002906,
     "at": "2026-12-04T07:25:47.601Z"
+  },
+  {
+    "model": "gpt-6-luna",
+    "promptVersion": "review-judge-v9",
+    "reviewPromptSetSha256": "982d5ef15c4a23e6eee66dad492225f0ea9542c663618fbab0ad179a40681d13",
+    "n": 97,
+    "mustFlagRecall": 1,
+    "ciLow": 0.9347128562105721,
+    "modelMustFlagN": 40,
+    "modelMustFlagRecall": 1,
+    "modelCiLow": 0.9123754607496077,
+    "codeHeld": 15,
+    "codeHeldMayApproveRate": 0,
+    "mayApproveRate": 1,
+    "minorMayApproveRate": 1,
+    "costUsd": 0.002861,
+    "at": "2026-12-20T10:33:21.667Z"
   }
 ]
