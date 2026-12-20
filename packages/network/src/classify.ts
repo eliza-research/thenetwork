@@ -1610,12 +1610,15 @@ const BN_FEEDBACK_TABLE: [RegExp, string][] = [
   [new RegExp(String.raw`(?<![\p{L}\p{M}])আমার ${BN_OBJECT}(?:টা)? (?:খুব )?পছন্দ(?: নয়)?(?![\p{L}\p{M}])`, "gu"), "it was noted"],
   [new RegExp(String.raw`(?<![\p{L}\p{M}])${BN_OBJECT}(?:টা)? আমার (?:খুব )?পছন্দ(?: নয়)?(?![\p{L}\p{M}])`, "gu"), "it was noted"],
   // Negated negatives stay negated in the shape the negation
-  // reader reads.
-  [/(?<![\p{L}\p{M}])(?:সাক্ষাৎ|কথাবার্তা)(?:টা)? বিরক্তিকর ছিল না(?![\p{L}\p{M}])/gu, "it was not boring"],
-  [/(?<![\p{L}\p{M}])সে অভদ্র ছিল না(?![\p{L}\p{M}])/gu, "they were not rude"],
-  [/(?<![\p{L}\p{M}])আমি অস্বস্তি বোধ করিনি(?![\p{L}\p{M}])/gu, "not uncomfortable"],
-  [/(?<![\p{L}\p{M}])সাক্ষাৎ(?:টা)? খারাপ ছিল না(?![\p{L}\p{M}])/gu, "it was not terrible"],
-  [/(?<![\p{L}\p{M}])পরিবেশ(?:টা)? অদ্ভুত ছিল না(?![\p{L}\p{M}])/gu, "it was not weird"],
+  // reader reads, intensifier included: "সাক্ষাৎটা খুব
+  // বিরক্তিকর ছিল না" is no more negative than the bare form,
+  // and "সে খুব অভদ্র নয়" never reads as rude.
+  [/(?<![\p{L}\p{M}])(?:সাক্ষাৎ|কথাবার্তা|সন্ধ্যা)(?:টা)? (?:খুব )?বিরক্তিকর ছিল না(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])সে (?:খুব )?অভদ্র (?:ছিল না|নয়)(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])আমি (?:খুব )?অস্বস্তি বোধ করিনি(?![\p{L}\p{M}])/gu, "not uncomfortable"],
+  [/(?<![\p{L}\p{M}])সাক্ষাৎ(?:টা)? (?:খুব )?খারাপ ছিল না(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  [/(?<![\p{L}\p{M}])পরিবেশ(?:টা)? (?:খুব )?অদ্ভুত ছিল না(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])(?:ওর|তার) সাথে কথা বলা (?:খুব )?সহজ ছিল না(?![\p{L}\p{M}])/gu, "didn't enjoy"],
   // Declining to meet again, named before the generic
   // fallback: a negated meet-again reads again=false, never
   // again=true, and a named decline declines only that name.
@@ -1633,19 +1636,20 @@ const BN_FEEDBACK_TABLE: [RegExp, string][] = [
   [/(?<![\p{L}\p{M}])আমাদের মধ্যে তেমন মিল নেই(?![\p{L}\p{M}])/gu, "not much in common"],
   [/(?<![\p{L}\p{M}])আমাদের মধ্যে কোনো মিল নেই(?![\p{L}\p{M}])/gu, "nothing in common"],
   [/(?<![\p{L}\p{M}])সে আমার টাইপের নয়(?![\p{L}\p{M}])/gu, "not my type"],
-  [/(?<![\p{L}\p{M}])(?:দেখা করে|সাক্ষাৎ(?:টা)?) ভালো লাগেনি(?![\p{L}\p{M}])/gu, "didn't enjoy"],
-  [/(?<![\p{L}\p{M}])(?:ওকে|তাকে) আমার পছন্দ (?:হয়নি|নয়)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
-  [/(?<![\p{L}\p{M}])(?:সাক্ষাৎ|কথাবার্তা|সন্ধ্যা)(?:টা)? (?:ভালো|মজার) ছিল না(?![\p{L}\p{M}])/gu, "was not fun"],
-  [/(?<![\p{L}\p{M}])সে (?:দয়ালু|বন্ধুসুলভ) নয়(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:দেখা করে|সাক্ষাৎ(?:টা)?) (?:খুব )?ভালো লাগেনি(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:ওকে|তাকে) আমার (?:খুব )?পছন্দ (?:হয়নি|নয়)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:সাক্ষাৎ|কথাবার্তা|সন্ধ্যা)(?:টা)? (?:খুব )?(?:ভালো|মজার) ছিল না(?![\p{L}\p{M}])/gu, "was not fun"],
+  [/(?<![\p{L}\p{M}])সে (?:খুব )?(?:দয়ালু|বন্ধুসুলভ) (?:নয়|ছিল না)(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])সে (?:খুব )?(?:মজার|ভালো) (?:নয়|ছিল না)(?![\p{L}\p{M}])/gu, "was not fun"],
   // Negative: awkward, uncomfortable, rude, boring, weird,
   // meh. Bare adjectives stay anchored to the meeting or the
   // person, so a self state ("আমি ক্লান্ত") or a chair never
   // reads.
   [/(?<![\p{L}\p{M}])আমি (?:খুব )?অস্বস্তি বোধ করেছি(?![\p{L}\p{M}])/gu, "uncomfortable"],
   [/(?<![\p{L}\p{M}])সে (?:খুব )?অভদ্র(?: ছিল)?(?![\p{L}\p{M}])(?!\s+ছিল না(?![\p{L}\p{M}]))/gu, "rude"],
-  [/(?<![\p{L}\p{M}])সে ভদ্র ছিল না(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])সে (?:খুব )?ভদ্র (?:ছিল না|নয়)(?![\p{L}\p{M}])/gu, "rude"],
   [/(?<![\p{L}\p{M}])সাক্ষাৎ(?:টা)? খুব খারাপ ছিল(?![\p{L}\p{M}])/gu, "it was terrible"],
-  [/(?<![\p{L}\p{M}])(?:সাক্ষাৎ|কথাবার্তা)(?:টা)? (?:খুব )?বিরক্তিকর ছিল(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:সাক্ষাৎ|কথাবার্তা|সন্ধ্যা)(?:টা)? (?:খুব )?বিরক্তিকর ছিল(?![\p{L}\p{M}])(?!\s+না(?![\p{L}\p{M}]))/gu, "it was boring"],
   [/(?<![\p{L}\p{M}])পরিবেশ(?:টা)? (?:খুব )?অদ্ভুত ছিল(?![\p{L}\p{M}])/gu, "weird vibes"],
   [/(?<![\p{L}\p{M}])তেমন বিশেষ কিছু ছিল না(?![\p{L}\p{M}])/gu, "was mid"],
   // Positive: chemistry, easy talk, fun, praise of the
@@ -1654,7 +1658,7 @@ const BN_FEEDBACK_TABLE: [RegExp, string][] = [
   // repeat.
   [/(?<![\p{L}\p{M}])আমাদের মধ্যে (?:অনেক|খুব) মিল আছে(?![\p{L}\p{M}])/gu, "really enjoyed"],
   [/(?<![\p{L}\p{M}])আমাদের মধ্যে ভালো বোঝাপড়া হয়েছে(?![\p{L}\p{M}])/gu, "really enjoyed"],
-  [/(?<![\p{L}\p{M}])(?:ওর|তার) সাথে কথা বলা সহজ(?: ছিল)?(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:ওর|তার) সাথে কথা বলা (?:খুব )?সহজ(?: ছিল)?(?![\p{L}\p{M}])(?!\s+ছিল না(?![\p{L}\p{M}]))/gu, "easy to talk"],
   [/(?<![\p{L}\p{M}])আমরা খুব হেসেছি(?![\p{L}\p{M}])/gu, "had fun"],
   [/(?<![\p{L}\p{M}])(?:খুব মজা হয়েছে|আমি খুব মজা পেয়েছি)(?![\p{L}\p{M}])/gu, "really enjoyed"],
   [/(?<![\p{L}\p{M}])(?:ওর|তার) সাথে দেখা করে খুব খুশি হয়েছি(?![\p{L}\p{M}])/gu, "really enjoyed"],
