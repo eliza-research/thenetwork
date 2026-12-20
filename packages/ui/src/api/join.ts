@@ -73,7 +73,7 @@ export async function readApp(): Promise<AppAnswer> {
   const answer = await call("GET", "/api/app");
   if (!answer.ok) return { read: false, unreachable: answer.error === "api_unreachable" };
   const { joinMode, minJoinAge } = answer.data;
-  if ((joinMode !== "open" && joinMode !== "invite" && joinMode !== "waitlist") || !Number.isSafeInteger(minJoinAge)) return { read: false, unreachable: false };
+  if ((joinMode !== "open" && joinMode !== "invite" && joinMode !== "waitlist") || !Number.isSafeInteger(minJoinAge) || (minJoinAge as number) < 0 || (minJoinAge as number) > 150) return { read: false, unreachable: false };
   return { read: true, inviteOnly: joinMode === "invite", minJoinAge: minJoinAge as number };
 }
 
