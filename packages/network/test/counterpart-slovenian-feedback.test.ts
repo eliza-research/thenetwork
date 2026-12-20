@@ -76,6 +76,7 @@ describe("Slovenian counterpart feedback", () => {
       "ne bi se rada več srečala",
       "nočem se spet srečati",
       "nočem tega ponoviti",
+      "ne želim si, da se spet srečava",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -99,6 +100,30 @@ describe("Slovenian counterpart feedback", () => {
     expect(againDeclineForCounterpart("nočem spet videti Marka", ["Marko"])).toBe(true);
     expect(againDeclineForCounterpart("rad bi se spet srečal z Ano", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("nočem še enkrat pogledati filma", ["Ana"])).toBe(false);
+  });
+
+  test("adding ne to želim si flips a repeat request into a decline", () => {
+    // Removing just "ne" flips the preference back to a repeat.
+    expect(feedbackOf("želim si, da se spet srečava").again).toBe(true);
+    expect(feedbackOf("ne želim si, da se spet srečava").again).toBe(false);
+    expect(againDeclineForCounterpart("ne želim si, da se spet srečava", [])).toBe(true);
+    // Praise before the refusal keeps its positive sentiment.
+    const mixed = "srečanje je bilo super, ampak ne želim si, da se spet srečava";
+    expect(feedbackOf(mixed).sentiment).toBe("positive");
+    expect(feedbackOf(mixed).again).toBe(false);
+    expect(againDeclineForCounterpart(mixed, [])).toBe(true);
+  });
+
+  test("an s-name decline declines only that counterpart", () => {
+    // The preposition is "s" before a voiceless consonant ("s Tino"),
+    // and the name must survive instead of falling into the generic
+    // decline that would decline anyone.
+    expect(againDeclineForCounterpart("nočem se več srečati s Tino", ["Tina"])).toBe(true);
+    expect(againDeclineForCounterpart("nočem se več srečati s Tino", ["Maja"])).toBe(false);
+    expect(againDeclineForCounterpart("ne bi se rada spet srečala s Tino", ["Tina"])).toBe(true);
+    expect(againDeclineForCounterpart("ne bi se rada spet srečala s Tino", ["Maja"])).toBe(false);
+    expect(againDeclineForCounterpart("nočem se več srečati z Ano", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("nočem se več srečati z Ano", ["Jan"])).toBe(false);
   });
 
   test("benign controls stay unread", () => {

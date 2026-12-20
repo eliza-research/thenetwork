@@ -1563,14 +1563,15 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // other-language text. A named decline keeps its name when the
 // caller asks about one counterpart, so declining Ana never
 // declines Jan; the name carries the instrumental or genitive
-// ending ("z Ano", "z Janom", "videti Ane", "videti Jana"), so the
+// ending ("z Ano", "z Janom", "videti Ane", "videti Jana"; the
+// preposition is "s" before a voiceless consonant, "s Tino"), so the
 // nominative form it can stand for is spelled out and only the one
 // matching the counterpart on file can fire.
 const SL_FEEDBACK_MARKER = /(?:srecan|srecat|srecal|srecala|srecava|pogovor|pogovar|kemij|vsec|hvala|dolgocas|neprijet|nesram|prijazen|prijazna|zanimiv|simpatic|smesen|smesna|uzival|spoznat|skupnega|nocem|zelim|videti|videl|videla|ponov|dovolj|smisla|posebnega|izkusnja|vzdusje|cuden|cudna|hrana|natakar|vreme|vecerja|film|stol|kavo|jutri|utrujen|preprican|morda|mogoce|smejala|smejali|imela|imeli|tip|zame|slabo|lepo|rad bi|rada bi|spet|se enkrat|ujela|ujemava|hladen|hladna|grozno|grozen|zabavno|prijetn|odlicn|cudovit|najlepsa)/;
 const SL_NAME_Z = String.raw`(?<name>(?!(?:njim|njo|filmom|bratom|sestro|prijateljem|prijateljico|mamo|ocetom|druzino|sodelavcem|sodelavko)(?![a-z]))[a-z][a-z'-]*)`;
 const SL_NAME = String.raw`(?<name>(?!(?:filma|film|hrane|hrano|vecerje|ga|je|njega|nje|brata|sestre)(?![a-z]))[a-z][a-z'-]*[a-z])`;
-const SL_NAMED_DECLINE_Z = new RegExp(String.raw`\b(?:nocem|ne zelim) se (?:vec|spet) srecati z ${SL_NAME_Z}\b`, "g");
-const SL_NAMED_DECLINE_Z_RAD = new RegExp(String.raw`\bne bi se (?:rad|rada) (?:vec|spet) (?:srecal|srecala) z ${SL_NAME_Z}\b`, "g");
+const SL_NAMED_DECLINE_Z = new RegExp(String.raw`\b(?:nocem|ne zelim) se (?:vec|spet) srecati [sz] ${SL_NAME_Z}\b`, "g");
+const SL_NAMED_DECLINE_Z_RAD = new RegExp(String.raw`\bne bi se (?:rad|rada) (?:vec|spet) (?:srecal|srecala) [sz] ${SL_NAME_Z}\b`, "g");
 const SL_NAMED_DECLINE_SEE = new RegExp(String.raw`\b(?:nocem|ne zelim) (?:vec|spet) videti ${SL_NAME}\b`, "g");
 const SL_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "hvala še enkrat" reads as "thanks
@@ -1605,6 +1606,7 @@ const SL_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\b(?:nocem|ne zelim) se (?:vec|spet) srecati\b|\bne bi se (?:rad|rada) (?:vec|spet) (?:srecal|srecala)\b/g, "don't want to meet them again"],
   [/\b(?:nocem|ne zelim) (?:ga|je|njega|nje) (?:vec|spet) videti\b|\b(?:nocem|ne zelim) (?:vec|spet) videti (?:ga|je)\b/g, "don't want to meet them again"],
   [/\b(?:ne zelim|nocem) drugega srecanja\b/g, "don't want to meet them again"],
+  [/\bne zelim si,? da se spet srecava\b/g, "don't want to meet them again"],
   [/\bnima smisla,? (?:da se spet srecava|se spet srecati)\b|\bni smisla,? (?:da se spet srecava|se spet srecati)\b/g, "don't want to meet them again"],
   [/\b(?:nocem|ne zelim) tega ponoviti\b/g, "don't want to meet them again"],
   [/\benkrat je (?:bilo )?dovolj\b/g, "don't want to meet them again"],
