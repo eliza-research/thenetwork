@@ -23,3 +23,9 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("alternate spelling: emergency medical technician(s)", () => {
+  expect(parseGigPosting("post a gig: need a emergency medical technician in Brooklyn, $50/hr").category).toBe("event_staff");
+  expect(parseGigPosting("post a gig: need 2 emergency medical technicians in Brooklyn, $50/hr")).toMatchObject({ category: "event_staff", slots: 2 });
+  expect(parseGigPosting("post a gig: need two emergency medical technicians in Brooklyn, $50/hr")).toMatchObject({ category: "event_staff", slots: 2 });
+});
