@@ -1552,10 +1552,15 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // stay anchored to the meeting or the person, so food, weather and
 // film remarks ("az étel nagyszerű volt", "a film unalmas volt",
 // "szeretném újra látni a filmet") never read as counterpart
-// sentiment. A body with no Hungarian marker is left untouched. A
-// named decline keeps its name when the caller asks about one
-// counterpart, so declining Mária never declines Péter; the name
-// carries the instrumental or accusative ending ("Máriával",
+// sentiment. "még egyszer" is folded to "újra" before the table
+// runs, so that spelling of "again" reaches every guard and cue
+// "újra" reaches — gratitude, hedge, film guard, named and generic
+// decline, and the affirmative forms — instead of only the
+// affirmative one, which read "nem szeretnék még egyszer
+// találkozni" as a yes. A body with no Hungarian marker is left
+// untouched. A named decline keeps its name when the caller asks
+// about one counterpart, so declining Mária never declines Péter;
+// the name carries the instrumental or accusative ending ("Máriával",
 // "Péterrel", "Máriát"), so the nominative form it can stand for is
 // spelled out and only the one matching the counterpart on file can
 // fire.
@@ -1625,7 +1630,7 @@ const HU_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\b(?:nagyszeru|csodalatos|szuper) volt\b|\bnagyon jo volt\b/g, "it was great"],
   [/\bo (?:nagyon )?(?:kedves|vicces|erdekes|szimpatikus)\b/g, "they are great"],
   // Meeting again: a repeat, another meeting, or doing it again.
-  [/\b(?:szeretnek|akarok) (?:ujra|megint|meg egyszer) talalkozni(?: vele)?\b/g, "want to meet again"],
+  [/\b(?:szeretnek|akarok) (?:ujra|megint) talalkozni(?: vele)?\b/g, "want to meet again"],
   [/\bszivesen talalkoznek (?:ujra|megint)(?: vele)?\b|\bujra talalkoznek vele\b/g, "want to meet again"],
   [/\btalalkozzunk (?:ujra|megint)\b/g, "want to meet again"],
   [/\bremelem,? (?:hogy )?(?:ujra|megint) talalkozunk\b|\bujra talalkozunk\b/g, "want to meet again"],
@@ -1645,7 +1650,12 @@ function hungarianNameVariants(name: string): string[] {
 function hungarianFeedbackText(t: string, keepNamedDecline = false): string {
   const folded = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   if (!HU_FEEDBACK_MARKER.test(folded)) return t;
-  let out = folded;
+  // One canonical "again": collapse spacing, then fold the two-word
+  // "meg egyszer" to "ujra" before name handling and the table, so
+  // a negated, hedged or named "meg egyszer" can never fall through
+  // to the affirmative cue the way it did when only that cue knew
+  // the spelling.
+  let out = folded.replace(/\s+/g, " ").replace(/\bmeg egyszer\b/g, "ujra");
   if (keepNamedDecline) {
     const keep = (_m: string, name: string) =>
       hungarianNameVariants(name).map(v => `don't want to meet ${v} again`).join(" ");
@@ -1728,7 +1738,7 @@ export function againDeclineForCounterpart(body: string, names: string[]): boole
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
-    // The Greek table keeps a named decline in the shape the
+    // The Hungarian table keeps a named decline in the shape the
     // readers below read, so a name is matched folded too:
     // "nem szeretnék újra találkozni Renée-vel" still declines the
     // counterpart on file under that name.
