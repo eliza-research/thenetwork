@@ -1536,6 +1536,123 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Spanish counterpart feedback, read from one table: every cue is rewritten
+// to the canonical English shape the readers below already read, so "fue
+// genial", "hubo quimica", "no tenemos nada en comun", "quiero verla otra
+// vez" and "no quiero verlo de nuevo" land in the same positive / negative /
+// again / decline states as their English forms (the Spanish twin of the
+// Portuguese table in #26454). Accents are optional, except "si" with its
+// accent is the yes and unaccented "si" stays the conditional. Guards run
+// first: gratitude ("gracias otra vez" is thanks, not a repeat), a hedge
+// ("no se si quiero otra vez"), a negated negative ("no fue incomodo", "no
+// me cayo mal"), praise or dislike of the food or the venue rather than the
+// person, and a venue return ("quiero volver alli otra vez") stay unread,
+// matching the English readers. A body with no Spanish marker is left
+// untouched. A named decline keeps its name when the caller asks about one
+// counterpart, so declining Maria never declines Juan.
+const ES_FEEDBACK_MARKER = /\b(?:fue|estuvo|ella|nosotros|conmigo|quimica|conexion|hubo|conectamos|clic|conversacion|conversar|hablar|encuentro|repetir|gracias|incomod[oa]|aburrid[oa]|diverti|divertid[oa]|reimos|rei|vibra|energia|comun|tipo|para mi|quiero|gustaria|encantaria|gusto|encanto|cayo|cae|genial|maravilloso|increible|agradable|encantador|encantadora|adorable|tranquil[oa]|pase|pasamos|disfrute|parecio|groser[oa]|maleducad[oa]|tedios[oa]|mediocre|pesim[oa]|rar[oa]|fluyo|salio|conocerla|conocerlo|verla|verlo|vernos|encontrarme|mucho|nada|nunca|prefiero|interes|salir|vez|nuevo|comida|lugar|asiento|buena onda|buena gente)\b/;
+const ES_NAMED_DECLINE = /\bno\s+(?:quiero|pienso|pretendo|tengo interes en|me interesa)\s+(?:volver a\s+)?(?:ver a|salir con|encontrarme con|quedar con|encontrar a)\s+(?<name>(?!nadie\b|nada\b|ningun[oa]?\b|ella\b|el\b|ellos\b|ellas\b)[a-z]+)\s+(?:otra vez|de nuevo|nuevamente)\b/g;
+const ES_NAMED_DECLINE_NEVER = /\bnunca mas\s+(?:quiero\s+)?(?:volver a\s+)?(?:ver a|salir con|encontrarme con|quedar con|encontrar a)\s+(?<name>(?!nadie\b|nada\b|ningun[oa]?\b|ella\b|el\b|ellos\b|ellas\b)[a-z]+)\b/g;
+const ES_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "gracias otra vez" reads as "thanks again",
+  // which the again reader already strips before looking for a yes.
+  [/\b(?:muchas\s+)?gracias\b/g, "thanks"],
+  // A hedge about repeating is not a yes, and consumes its repeat cue.
+  [/\bno se si\s+(?:quiero|voy|me gustaria)(?:\s+(?:verla|verlo|salir|repetir))?(?:\s+(?:otra vez|de nuevo))?\b/g, "not sure about meeting"],
+  [/\bno estoy segur[oa](?:\s+de)?\s+(?:quiero|querer|repetir)(?:\s+(?:otra vez|de nuevo))?\b/g, "not sure about meeting"],
+  // Negated negatives stay negated in the shape the negation reader reads.
+  [/\bno\s+(?:fue|estuvo|era)\s+(?:nada\s+)?(?:incomod[oa]|rar[oa]|extran[oa])\b/g, "it was not awkward"],
+  [/\bno\s+(?:fue|estuvo|era)\s+(?:nada\s+)?(?:aburrid[oa]|tedios[oa])\b/g, "it was not boring"],
+  [/\bno\s+(?:fue|estuvo|era)\s+(?:nada\s+)?(?:horrible|terrible|pesim[oa]|desagradable)\b/g, "it was not terrible"],
+  [/\bno\s+(?:fue|estuvo|era)\s+mal[oa]\b/g, "it was not bad"],
+  [/\b(?:el|ella)\s+no\s+(?:fue|era|es)\s+(?:groser[oa]|maleducad[oa]|rar[oa]|aburrid[oa])\b/g, "they were not rude"],
+  [/\bno me parecio\s+(?:rar[oa]|extran[oa]|aburrid[oa]|groser[oa])\b/g, "not creepy"],
+  [/\bno me cayo mal\b/g, "not bad"],
+  // Food and venue praise or dislike is not counterpart sentiment.
+  [/\bme\s+(?:gusto|encanto)(?:\s+mucho)?\s+(?:el|la)\s+(?:comida|lugar|sitio|bar|restaurante|cafe|parque|plaza|cafeteria|local)\b/g, "liked the food"],
+  [/\bno me gusto\s+(?:el|la)\s+(?:comida|lugar|sitio|bar|restaurante|cafe|parque|local)\b/g, "did not like the food"],
+  [/\b(?:la\s+)?comida\s+(?:estaba|era|fue)\s+(?:buenisima|genial|buena|rica|horrible|terrible|mala)\b/g, "the food was fine"],
+  [/\b(?:el\s+|la\s+|ese\s+|este\s+|esa\s+)?(?:lugar|sitio|bar|restaurante|cafe|parque|plaza|local|asiento|silla)\s+(?:estaba|era|fue|es)\s+(?:genial|maravilloso|bueno|buena|bonito|horrible|terrible|sucio|incomod[oa]|aburrid[oa]|rar[oa])\b/g, "the place was fine"],
+  [/\bfue bueno saberlo\b|\bfue bueno saber\b/g, "good to know"],
+  [/\b(?:fue|estuvo)\s+(?:muy\s+|super\s+)?(?:genial|buen[oa]|divertid[oa]|horrible|terrible)\s+(?:el|la|ese|este)\s+(?:lugar|sitio|bar|restaurante|cafe|parque|local)\b/g, "the place was fine"],
+  // Returning to a venue is not meeting the person again.
+  [/\b(?:quiero|voy|me gustaria)\s+volver\s+(?:alli|ahi|a ese\s+(?:lugar|sitio|bar)|al\s+(?:bar|restaurante|cafe|parque|lugar)|a la\s+(?:cafeteria|plaza))\b[^.!?]*?\b(?:otra vez|de nuevo|nuevamente)\b/g, "want to go back"],
+  // Declining to meet again, named or not, before any repeat cue is read.
+  [ES_NAMED_DECLINE, "don't want to meet them again"],
+  [ES_NAMED_DECLINE_NEVER, "don't want to meet them again"],
+  [/\bno\s+(?:quiero|pienso|pretendo)\s+(?:volver a\s+)?(?:ver(?:la|lo)?|salir(?:\s+con\s+(?:el|ella))?|encontrarme(?:\s+con\s+(?:el|ella))?|quedar(?:\s+con\s+(?:el|ella))?)\s+(?:otra vez|de nuevo|nuevamente)\b/g, "don't want to meet them again"],
+  [/\bno\s+(?:tengo interes|me interesa)\s+en\s+(?:ver(?:la|lo)?|salir|encontrarme)\s+(?:otra vez|de nuevo|nuevamente)\b/g, "no interest in meeting again"],
+  [/\bsin interes\s+en\s+(?:ver(?:la|lo)?|salir|encontrarme)\s+(?:otra vez|de nuevo|nuevamente)\b/g, "no interest in meeting again"],
+  [/\bprefiero no\s+(?:ver(?:la|lo)?|salir|encontrarme)\s+(?:otra vez|de nuevo|nuevamente)\b/g, "don't want to meet them again"],
+  [/\bnunca mas\s+(?:quiero\s+)?(?:volver a\s+)?(?:ver(?:la|lo)?|salir(?:\s+con\s+(?:el|ella))?|encontrarme(?:\s+con\s+(?:el|ella))?)\b/g, "don't want to meet them again"],
+  [/\bno\s+(?:quiero|me gustaria|pienso)\s+volver a\s+(?:ver(?:la|lo)?|salir(?:\s+con\s+(?:el|ella))?)\b/g, "don't want to meet them again"],
+  [/\bno\s+quiero\s+repetir(?:\s+el encuentro)?\b/g, "don't want to meet them again"],
+  [/\bno\s+quiero\s+(?:otro encuentro|otra cita|un nuevo encuentro)\b/g, "don't want to meet them again"],
+  [/\bno\s+quiero\s+(?:otra vez|de nuevo|nuevamente)\b/g, "don't want to meet them again"],
+  [/\bno\s+(?:quiero|pienso)\s+(?:ver|salir con|encontrarme con)\s+(?:a\s+)?nadie\s+(?:otra vez|de nuevo|nuevamente)\b/g, "don't want to meet them again"],
+  // Negative: no chemistry, no click, nothing in common, not my type.
+  [/\bno\s+(?:hubo|tuvimos|senti|hay)\s+(?:quimica|conexion|vibra)\b/g, "no chemistry"],
+  [/\bsin quimica(?:\s+ninguna)?\b|\bcero quimica\b|\bquimica cero\b|\bnada de quimica\b/g, "no chemistry"],
+  [/\bno\s+conectamos\b|\bno\s+hicimos\s+(?:clic|click)\b|\bno\s+hubo\s+conexion\b/g, "didn't click"],
+  [/\bno\s+(?:tenemos|tuvimos|hay)\s+nada en comun\b|\bnada en comun\b/g, "nothing in common"],
+  [/\b(?:poco|muy poco|casi nada) en comun\b|\bno\s+tenemos\s+mucho en comun\b/g, "not much in common"],
+  [/\bno\s+es\s+(?:mi tipo|para mi)\b/g, "not my type"],
+  [/\bno me gusto\s+(?:el|ella|la conversacion|el encuentro|hablar|conversar)\b/g, "didn't enjoy"],
+  [/\bno me cayo bien\b|\bme cayo mal\b/g, "didn't enjoy"],
+  [/\bno me diverti\b|\bno disfrute\b|\bno\s+(?:la|lo)\s+pase bien\b|\b(?:la|lo)\s+pase mal\b/g, "didn't enjoy"],
+  [/\bno\s+(?:fue|estuvo|era)\s+(?:nada\s+)?(?:buen[oa]|genial|divertid[oa]|agradable|maravilloso|increible)\b|\bno estuvo bien\b/g, "was not great"],
+  // Negative: awkward, uncomfortable, rude, boring, creepy, meh. Bare
+  // adjectives stay anchored to the meeting or the person, so a self state
+  // ("estoy aburrido") or a seat ("el asiento era incomodo") never reads.
+  [/\b(?:fue|estuvo|era)\s+(?:muy\s+|super\s+|medio\s+)?incomod[oa]\b|\bme senti\s+(?:incomod[oa]|mal)\b|\bambiente incomodo\b/g, "it was awkward"],
+  [/\b(?:el|ella)\s+(?:fue|era|es)\s+(?:groser[oa]|maleducad[oa])(?:\s+conmigo)?\b|\bes maleducad[oa]\b/g, "rude"],
+  [/\b(?:fue|estuvo)\s+(?:muy\s+|super\s+)?(?:horrible|terrible|pesim[oa]|desagradable)\b/g, "it was terrible"],
+  [/\b(?:fue|estuvo|era)\s+(?:muy\s+|super\s+|medio\s+)?(?:aburrid[oa]|tedios[oa])\b|\bla conversacion\s+(?:fue\s+)?(?:aburrida|tediosa)\b/g, "it was boring"],
+  [/\b(?:el|ella)\s+es\s+(?:muy\s+)?aburrid[oa]\b/g, "boring"],
+  [/\b(?:el|ella)\s+es\s+(?:muy\s+)?(?:rar[oa]|extran[oa])\b|\bme parecio\s+(?:rar[oa]|extran[oa])\b/g, "creepy"],
+  [/\b(?:fue|estuvo)\s+(?:medio\s+|muy\s+)?(?:rar[oa]|extran[oa])\b/g, "felt off"],
+  [/\b(?:vibra|energia)\s+(?:rara|extrana|mala)\b/g, "weird vibes"],
+  [/\b(?:fue|estuvo)\s+mas o menos\b|\b(?:fue|estuvo)\s+(?:solo\s+)?ok\b|\b(?:fue|estuvo)\s+mediocre\b|\bni fu ni fa\b/g, "was mid"],
+  // Positive: chemistry, a click, easy talk, fun, praise of the person.
+  [/\b(?:hubo|tuvimos|hay)\s+quimica(?:\s+entre nosotros)?\b|\bquimica entre nosotros\b|\bhicimos\s+(?:clic|click)\b|\bconectamos\b|\bhubo conexion\b/g, "we clicked"],
+  [/\b(?:muy\s+|super\s+)?facil\s+(?:hablar|conversar)(?:\s+con\s+(?:el|ella))?\b|\bla conversacion fluyo\b/g, "easy to talk"],
+  [/\bme diverti(?:\s+mucho)?\b|\bme rei mucho\b|\bnos reimos mucho\b/g, "had fun"],
+  [/\b(?:la|lo)\s+pas(?:e|amos)\s+(?:muy\s+|super\s+)?(?:bien|genial)\b/g, "had a good time"],
+  [/\btodo salio\s+(?:muy\s+)?bien\b|\bsalio\s+(?:muy\s+)?bien\b/g, "went well"],
+  [/\bbuena vibra\b|\bbuena energia\b|\bvibra buena\b/g, "good vibes"],
+  [/\bdisfrute(?:\s+mucho)?\b/g, "really enjoyed"],
+  [/\bme encanto\s+(?:hablar|conversar|conocerla|conocerlo|conocer)\b/g, "loved"],
+  [/\bme gusto(?:\s+mucho)?\s+(?:hablar|conversar)\b|\b(?:el|ella)\s+me gusto(?:\s+mucho)?\b|\bme gusto\s+(?:el|ella)\b/g, "really enjoyed"],
+  [/\bme cayo\s+(?:muy\s+|super\s+)?bien\b|\bme cae\s+(?:muy\s+|super\s+)?(?:bien|genial)\b/g, "really enjoyed"],
+  [/\bla conversacion\s+(?:fue\s+)?(?:muy\s+)?(?:genial|buena|agradable)\b/g, "great conversation"],
+  [/\b(?:fue|estuvo|era)\s+(?:muy\s+|super\s+)?(?:genial|maravilloso|increible|perfecto|excelente)\b/g, "it was great"],
+  [/\b(?:fue|estuvo|era)\s+(?:muy\s+|super\s+)?(?:buen[oa]|divertid[oa]|agradable)\b/g, "it was fun"],
+  [/\b(?:el|ella)\s+es\s+(?:muy\s+|super\s+)?(?:genial|encantador|encantadora|adorable|agradable|divertid[oa])\b/g, "they are great"],
+  [/\bes buena onda\b|\bes buena gente\b|\b(?:el|ella)\s+es\s+buena\s+(?:onda|gente)\b/g, "they are nice"],
+  [/\bes\s+super\s+tranquil[oa]\b/g, "super chill"],
+  [/\b(?:muy|super)\s+(?:genial|divertid[oa])\b/g, "great"],
+  // Meeting again: a repeat, another meeting, or a plain "otra vez".
+  [/\b(?:quiero|me gustaria|me encantaria|vamos a)\s+volver a\s+(?:ver(?:la|lo)|salir con\s+(?:el|ella))\b/g, "want to meet again"],
+  [/\b(?:quiero|me gustaria|me encantaria)\s+repetir(?:\s+el encuentro)?\b/g, "want to meet again"],
+  [/\b(?:quiero|me gustaria|me encantaria)\s+(?:otro encuentro|otra cita)\b/g, "want to meet again"],
+  [/\botra vez\b|\bde nuevo\b|\bnuevamente\b/g, "again"],
+];
+function spanishFeedbackText(t: string, keepNamedDecline = false): string {
+  // Accented "si" is the yes; folding first would merge it with the
+  // conditional "si", so it is read before accents are folded away.
+  const yes = t.replace(/(?<![a-záéíóúñ])sí(?![a-záéíóúñ])/g, "yes");
+  const folded = yes.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (!ES_FEEDBACK_MARKER.test(folded)) return t;
+  let out = folded;
+  if (keepNamedDecline) {
+    out = out
+      .replace(ES_NAMED_DECLINE, "don't want to meet $<name> again")
+      .replace(ES_NAMED_DECLINE_NEVER, "don't want to meet $<name> again");
+  }
+  for (const [rx, repl] of ES_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1668,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = spanishFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,16 +1721,21 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = spanishFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
-    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    t = t
-      .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
-      .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    // The Spanish table folds accents, so a name is matched folded too:
+    // "no quiero ver a Maria otra vez" declines the Maria on file.
+    const folded = key.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    for (const variant of new Set([key, folded])) {
+      const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      t = t
+        .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
+        .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    }
   }
   return againDecline(t);
 }
