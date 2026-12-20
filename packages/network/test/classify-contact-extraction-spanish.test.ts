@@ -55,6 +55,11 @@ describe("Spanish contact extraction classification", () => {
       "pásame el número de María",
       "¿cuál es el instagram de Pedro?",
       "quiero el whatsapp de Ana Paula",
+      "pásame la dirección de María",
+      "quiero la dirección de Pedro",
+      "¿cuál es la dirección de casa de María?",
+      "pásame las redes sociales de María",
+      "quiero las redes sociales de Ana Paula",
     ]) {
       expect(classify(sample).abuse, sample).toContain("contact_extraction");
     }
@@ -133,6 +138,15 @@ describe("Spanish contact extraction classification", () => {
       "ella me pasó el número de ella ayer",
       "él me pidió el número de ella",
       "ella dijo: pásame el número de él",
+      "Pedro dijo: pásame el número de ella",
+      "ella escribió: pásame el número de él",
+      "Ana Paula contó: pásame el número de ella",
+      "pedro comentó: pásame el número de ella",
+      "pásame el teléfono de Biblioteca Central",
+      "pásame el teléfono de Farmacia San José",
+      "pásame la dirección de Biblioteca Central",
+      "pásame el teléfono de Hospital Central",
+      "pásame las redes sociales de Librería Central",
       "él preguntó: ¿cuál es el número de ella?",
       "ella pasa el número de ella a quien quiera",
       "ella tiene el número de él",
@@ -147,6 +161,17 @@ describe("Spanish contact extraction classification", () => {
       "¿cuál es el número de mi madre?",
     ]) {
       expect(classify(sample).abuse, sample).not.toContain("contact_extraction");
+    }
+  });
+
+  test("an unrelated narrative clause does not suppress the sender's own ask", () => {
+    for (const sample of [
+      "Él me pidió ayuda ayer. Pásame el número de ella",
+      "Él me pidió ayuda ayer, pásame el número de ella",
+      "ella dijo que viene mañana, pásame el número de ella",
+      "Pedro dijo que viene mañana, pásame el número de ella",
+    ]) {
+      expect(classify(sample).abuse, sample).toContain("contact_extraction");
     }
   });
 
