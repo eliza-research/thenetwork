@@ -121,7 +121,10 @@ export function LanePicker({
     const nextSet = new Set(active);
     if (checked) nextSet.add(domain);
     else nextSet.delete(domain);
-    onChange(ordered.filter((item) => nextSet.has(item)));
+    // A lane that became restricted (for example Dating after a minor
+    // birthdate is entered) renders unchecked, so it must not ride along
+    // in the next selection just because it was selected before.
+    onChange(ordered.filter((item) => nextSet.has(item) && !disabledSet.has(item)));
   };
 
   return (
