@@ -81,12 +81,16 @@ const num = (env: Env, k: string): number | undefined => {
 
 /** The prices, with the COST_* overrides. */
 export function costRatesFromEnv(env: Env = process.env): CostRates {
+  const blooioLines = num(env, "COST_BLOOIO_LINES") ?? DEFAULT_RATES.blooioLines;
+  if (!Number.isSafeInteger(blooioLines)) {
+    throw new Error(`COST_BLOOIO_LINES must be a whole number of lines, 0 or more (got ${JSON.stringify(env.COST_BLOOIO_LINES)})`);
+  }
   return {
     twilioVerifyUsd: num(env, "COST_TWILIO_VERIFY_USD") ?? DEFAULT_RATES.twilioVerifyUsd,
     clefPhotoUsd: num(env, "COST_CLEF_PHOTO_USD") ?? DEFAULT_RATES.clefPhotoUsd,
     smsUsd: num(env, "COST_SMS_USD") ?? DEFAULT_RATES.smsUsd,
     blooioLineMonthlyUsd: num(env, "COST_BLOOIO_LINE_MONTHLY_USD"),
-    blooioLines: num(env, "COST_BLOOIO_LINES") ?? DEFAULT_RATES.blooioLines,
+    blooioLines,
     clefRelayUsd: num(env, "COST_CLEF_RELAY_USD"),
   };
 }
