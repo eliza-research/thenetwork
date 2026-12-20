@@ -17,6 +17,9 @@ describe("Bulgarian counterpart feedback", () => {
       "тя е симпатична", "те са мили",
       "срещите бяха страхотни", "разговорите бяха интересни",
       "радвам се, че се запознахме",
+      "тя беше мила", "той беше мил", "те бяха мили",
+      "беше ми приятно", "беше ми много приятно",
+      "срещата мина страхотно", "мина страхотно",
     ];
     for (const sample of positive) {
       expect(feedbackOf(sample).sentiment, sample).toBe("positive");
@@ -58,6 +61,9 @@ describe("Bulgarian counterpart feedback", () => {
       "искам да го направим отново",
       "срещата беше страхотна, искам да се срещнем отново",
       "бих искал да се срещнем отново",
+      "искам да се видим отново", "искам да се видим пак",
+      "желая да се срещнем отново", "желая да я видя отново",
+      "да се срещнем отново",
     ];
     for (const sample of again) {
       expect(feedbackOf(sample).again, sample).toBe(true);
@@ -75,6 +81,10 @@ describe("Bulgarian counterpart feedback", () => {
       "повече не искам да се срещам",
       "не бих искала да се срещнем отново",
       "не искам да го правим отново",
+      "не желая да се срещнем отново", "не желая да се срещнем пак",
+      "не искам да се видим отново", "не желая да се видим отново",
+      "не желая да я видя отново", "не желая да го видя пак",
+      "не желая да го направим отново",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -95,6 +105,10 @@ describe("Bulgarian counterpart feedback", () => {
     expect(againDeclineForCounterpart("не искам да видя Renée отново", ["Мария"])).toBe(false);
     expect(againDeclineForCounterpart("искам да видя Мария отново", ["Мария"])).toBe(false);
     expect(againDeclineForCounterpart("не искам да видя филма отново", ["Мария"])).toBe(false);
+    expect(againDeclineForCounterpart("не желая да видя Мария отново", ["Мария"])).toBe(true);
+    expect(againDeclineForCounterpart("не желая да видя Мария отново", ["Иван"])).toBe(false);
+    expect(againDeclineForCounterpart("не желая да се срещна с Мария отново", ["Мария"])).toBe(true);
+    expect(againDeclineForCounterpart("не желая да се срещам с Мария повече", ["Мария"])).toBe(true);
   });
 
   test("every meet-again cue paired with its negation declines", () => {
@@ -117,6 +131,16 @@ describe("Bulgarian counterpart feedback", () => {
       ["искам да видя Мария пак", "не искам да видя Мария пак"],
       ["искам да се срещна с Мария отново", "не искам да се срещна с Мария отново"],
       ["искам да се срещна с Мария пак", "не искам да се срещна с Мария пак"],
+      ["желая да се срещнем отново", "не желая да се срещнем отново"],
+      ["желая да се срещнем пак", "не желая да се срещнем пак"],
+      ["желая да я видя отново", "не желая да я видя отново"],
+      ["желая да го видя пак", "не желая да го видя пак"],
+      ["желая да го направим отново", "не желая да го направим отново"],
+      ["желая да видя Мария отново", "не желая да видя Мария отново"],
+      ["желая да се срещна с Мария отново", "не желая да се срещна с Мария отново"],
+      ["искам да се видим отново", "не искам да се видим отново"],
+      ["искам да се видим пак", "не искам да се видим пак"],
+      ["желая да се видим отново", "не желая да се видим отново"],
     ];
     for (const [positive, negated] of pairs) {
       expect(feedbackOf(positive).again, positive).toBe(true);
@@ -134,6 +158,8 @@ describe("Bulgarian counterpart feedback", () => {
       "не съм сигурна, че искам да видя Мария отново",
       "не съм сигурна дали искам да го направим отново",
       "не знам дали искам да я видя пак",
+      "не съм сигурна дали искам да се видим отново",
+      "не съм сигурна, че желая да се срещнем отново",
     ];
     for (const sample of hedges) {
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -148,6 +174,22 @@ describe("Bulgarian counterpart feedback", () => {
       "не искам да видя морето отново", "бих искала да видя морето отново",
     ];
     for (const sample of sea) {
+      expect(feedbackOf(sample).again, sample).toBe(false);
+      expect(againDeclineForCounterpart(sample, ["Мария"]), sample).toBe(false);
+    }
+    expect(feedbackOf("искам да видя Мария отново").again).toBe(true);
+  });
+
+  test("photos, an exhibition and a performance never enter the name slot", () => {
+    const objects = [
+      "искам да видя снимките отново", "не искам да видя снимките отново",
+      "желая да видя снимките отново", "не желая да видя снимките отново",
+      "искам да видя изложбата отново", "не искам да видя изложбата отново",
+      "искам да видя спектакъла отново", "не искам да видя спектакъла отново",
+      "не желая да видя изложбата отново", "не желая да видя спектакъла отново",
+    ];
+    for (const sample of objects) {
+      expect(feedbackOf(sample).sentiment, sample).toBe("neutral");
       expect(feedbackOf(sample).again, sample).toBe(false);
       expect(againDeclineForCounterpart(sample, ["Мария"]), sample).toBe(false);
     }
@@ -189,6 +231,10 @@ describe("Bulgarian counterpart feedback", () => {
       ["тя не е странна", "neutral", false],
       ["искам да видя филма отново", "neutral", false],
       ["не искам да видя филма отново", "neutral", false],
+      ["тя не беше мила", "neutral", false],
+      ["той не беше мил", "neutral", false],
+      ["не беше ми приятно", "neutral", false],
+      ["срещата не мина страхотно", "neutral", false],
     ];
     for (const [sample, sentiment, again] of benign) {
       expect(feedbackOf(sample).sentiment, sample).toBe(sentiment);

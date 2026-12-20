@@ -1556,20 +1556,21 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // a decline, never an again. Praise and dislike stay anchored to the
 // meeting or the person, singular and plural alike, so food, weather
 // and film remarks ("храната беше страхотна", "филмът беше скучен",
-// "искам да видя филма отново", "искам да видя морето отново") never
-// read as counterpart sentiment, and a film or the sea never enters
-// the name slot. Every meet-again cue is paired with its negated form
+// "искам да видя филма отново", "искам да видя морето отново",
+// "искам да видя снимките отново") never read as counterpart
+// sentiment, and a film, the sea, photos, an exhibition or a
+// performance never enters the name slot. Every meet-again cue is paired with its negated form
 // consumed first, so adding "не" never leaves a positive substring.
 // Chemistry praise rewrites to
 // "really enjoyed", never "we clicked", which the again reader reads
 // as a repeat. A body with no Bulgarian marker is left untouched. A
 // named decline keeps its name when the caller asks about one
 // counterpart, so declining Мария never declines Иван.
-const BG_FEEDBACK_MARKER = /(?:срещ|разговор|хими|харес|благодар|ску[чн]|скуча|неловк|неудоб|груб|забав|симпат|мил|смях|общо|тип|филм|сервитьор|стол|умор|кафе|утре|сигур|смисъл|веднъж|достатъчно|стран|ужас|атмосфер|прият|страхот|чудес|интерес|хубав|мина|запозна|паснах|говор|прекарах|вечер|храна|време|желание|искам|отново|студен|изживяване|особено|знам|гледам|радвам|за мен)/u;
-const BG_NAME = String.raw`(?<name>(?!(?:филма|филмът|храната|вечерята|морето|море|града|градът|планината|планина|залеза|залезът|изгрева|небето|мястото|ресторанта|кафето|книгата|песента|концерта|музея|парка|улицата|къщата|апартамента|офиса|хотела|плажа|езерото|реката|гората|острова|селото|квартала|тя|той|те|нея|него|тях)(?!\p{L}))\p{L}[\p{L}'-]*\p{L})`;
-const BG_NAMED_DECLINE_SEE = new RegExp(String.raw`(?<!\p{L})не (?:искам|бих искала?) да видя ${BG_NAME} (?:отново|пак)(?!\p{L})`, "gu");
-const BG_NAMED_DECLINE_MEET = new RegExp(String.raw`(?<!\p{L})не (?:искам|бих искала?) да се срещам с ${BG_NAME} повече(?!\p{L})`, "gu");
-const BG_NAMED_DECLINE_MEET_AGAIN = new RegExp(String.raw`(?<!\p{L})не (?:искам|бих искала?) да се срещна с ${BG_NAME} (?:отново|пак)(?!\p{L})`, "gu");
+const BG_FEEDBACK_MARKER = /(?:срещ|разговор|хими|харес|благодар|ску[чн]|скуча|неловк|неудоб|груб|забав|симпат|мил|смях|общо|тип|филм|сервитьор|стол|умор|кафе|утре|сигур|смисъл|веднъж|достатъчно|стран|ужас|атмосфер|прият|страхот|чудес|интерес|хубав|мина|запозна|паснах|говор|прекарах|вечер|храна|време|жела|видим|искам|отново|студен|изживяване|особено|знам|гледам|радвам|за мен)/u;
+const BG_NAME = String.raw`(?<name>(?!(?:филма|филмът|храната|вечерята|морето|море|снимките|снимката|снимки|изложбата|изложба|спектакъла|спектакъл|града|градът|планината|планина|залеза|залезът|изгрева|небето|мястото|ресторанта|кафето|книгата|песента|концерта|музея|парка|улицата|къщата|апартамента|офиса|хотела|плажа|езерото|реката|гората|острова|селото|квартала|тя|той|те|нея|него|тях)(?!\p{L}))\p{L}[\p{L}'-]*\p{L})`;
+const BG_NAMED_DECLINE_SEE = new RegExp(String.raw`(?<!\p{L})не (?:искам|бих искала?|желая) да видя ${BG_NAME} (?:отново|пак)(?!\p{L})`, "gu");
+const BG_NAMED_DECLINE_MEET = new RegExp(String.raw`(?<!\p{L})не (?:искам|бих искала?|желая) да се срещам с ${BG_NAME} повече(?!\p{L})`, "gu");
+const BG_NAMED_DECLINE_MEET_AGAIN = new RegExp(String.raw`(?<!\p{L})не (?:искам|бих искала?|желая) да се срещна с ${BG_NAME} (?:отново|пак)(?!\p{L})`, "gu");
 const BG_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "благодаря отново" reads as "thanks
   // again", which the again reader already strips before a yes.
@@ -1577,13 +1578,13 @@ const BG_FEEDBACK_TABLE: [RegExp, string][] = [
   [/(?<!\p{L})(?:много )?благодаря(?!\p{L})/gu, "thanks"],
   // A hedge about repeating is not a yes, and consumes its repeat cue
   // within its own clause.
-  [/(?<!\p{L})(?:не съм сигур(?:ен|на),? (?:дали|че)|не знам дали)[^.!?;]*?(?:срещнем|срещна с \p{L}[\p{L}'-]*|видя(?: \p{L}[\p{L}'-]*)?|направим|правим)(?: отново| пак| повече)?(?!\p{L})/gu, "not sure about meeting"],
+  [/(?<!\p{L})(?:не съм сигур(?:ен|на),? (?:дали|че)|не знам дали)[^.!?;]*?(?:срещнем|срещна с \p{L}[\p{L}'-]*|видя(?: \p{L}[\p{L}'-]*)?|направим|правим|видим)(?: отново| пак| повече)?(?!\p{L})/gu, "not sure about meeting"],
   // Unrelated subjects stay unread: food, weather, a film or a venue
   // with a feedback adjective is not counterpart sentiment.
   [/(?<!\p{L})(?:храната|филмът|вечерята|времето) беше (?:много )?(?:страхотн|чудесн|скучн|интересн|хубав|приятн)\p{L}*(?!\p{L})/gu, "it was noted"],
   [/(?<!\p{L})столът беше неудобен(?!\p{L})/gu, "it was noted"],
   [/(?<!\p{L})(?:сервитьорът|сервитьорката|учителят|учителката) беше (?:много )?(?:груб|груба|мил|мила)(?!\p{L})/gu, "it was noted"],
-  [/(?<!\p{L})(?:не )?(?:искам|бих искала?) да (?:гледам|видя) (?:филма|морето|море) (?:отново|пак)(?!\p{L})/gu, "it was noted"],
+  [/(?<!\p{L})(?:не )?(?:искам|бих искала?|желая) да (?:гледам|видя) (?:филма|морето|море|снимките|снимката|изложбата|спектакъла) (?:отново|пак)(?!\p{L})/gu, "it was noted"],
   [/(?<!\p{L})не ми хареса (?:храната|филмът|вечерята)(?!\p{L})/gu, "it was noted"],
   // Negated negatives stay negated in the shape the negation reader reads.
   [/(?<!\p{L})не беше скучно(?!\p{L})|(?<!\p{L})разговорът не беше скучен(?!\p{L})|(?<!\p{L})срещата не беше скучна(?!\p{L})/gu, "it was not boring"],
@@ -1595,12 +1596,13 @@ const BG_FEEDBACK_TABLE: [RegExp, string][] = [
   [BG_NAMED_DECLINE_SEE, "don't want to meet them again"],
   [BG_NAMED_DECLINE_MEET, "don't want to meet them again"],
   [BG_NAMED_DECLINE_MEET_AGAIN, "don't want to meet them again"],
-  [/(?<!\p{L})не (?:искам|бих искала?) да се срещнем (?:отново|пак|повече)(?!\p{L})/gu, "don't want to meet them again"],
-  [/(?<!\p{L})не (?:искам|бих искала?) да (?:я|го|ги) (?:видя|виждам) (?:отново|пак|повече|никога повече)(?!\p{L})/gu, "don't want to meet them again"],
+  [/(?<!\p{L})не (?:искам|бих искала?|желая) да се срещнем (?:отново|пак|повече)(?!\p{L})/gu, "don't want to meet them again"],
+  [/(?<!\p{L})не (?:искам|бих искала?|желая) да се видим (?:отново|пак|повече)(?!\p{L})/gu, "don't want to meet them again"],
+  [/(?<!\p{L})не (?:искам|бих искала?|желая) да (?:я|го|ги) (?:видя|виждам) (?:отново|пак|повече|никога повече)(?!\p{L})/gu, "don't want to meet them again"],
   [/(?<!\p{L})нямам желание да се срещнем (?:отново|пак|повече)(?!\p{L})/gu, "don't want to meet them again"],
   [/(?<!\p{L})няма смисъл да се срещнем (?:отново|пак|повече)(?!\p{L})/gu, "don't want to meet them again"],
   [/(?<!\p{L})повече не искам да се срещам(?!\p{L})|(?<!\p{L})не искам да се срещам повече(?!\p{L})/gu, "don't want to meet them again"],
-  [/(?<!\p{L})не (?:искам|бих искала?) да го (?:правим|направим) (?:отново|пак|повече)(?!\p{L})/gu, "don't want to meet them again"],
+  [/(?<!\p{L})не (?:искам|бих искала?|желая) да го (?:правим|направим) (?:отново|пак|повече)(?!\p{L})/gu, "don't want to meet them again"],
   [/(?<!\p{L})(?:не (?:нека|да)|нека не|да не) се срещнем (?:отново|пак)(?!\p{L})/gu, "don't want to meet them again"],
   [/(?<!\p{L})(?:не надявам се|не се надявам),? (?:да |че ще )?се срещнем (?:отново|пак)(?!\p{L})/gu, "don't want to meet them again"],
   [/(?<!\p{L})(?:един път|веднъж) е достатъчно(?!\p{L})/gu, "don't want to meet them again"],
@@ -1636,18 +1638,20 @@ const BG_FEEDBACK_TABLE: [RegExp, string][] = [
   [/(?<!\p{L})имаме много общо(?!\p{L})/gu, "really enjoyed"],
   [/(?<!\p{L})хареса ми да се запознаем(?!\p{L})|(?<!\p{L})радвам се, че се запознахме(?!\p{L})/gu, "really enjoyed"],
   [/(?<!\p{L})(?:тя |той )?(?:много )?ми хареса(?!\p{L})|(?<!\p{L})хареса ми(?: много)?(?!\p{L})/gu, "really enjoyed"],
-  [/(?<!\p{L})(?:всичко )?мина (?:много )?добре(?!\p{L})/gu, "went well"],
+  [/(?<!\p{L})(?<!не )(?:всичко )?мина (?:много )?(?:добре|страхотно)(?!\p{L})/gu, "went well"],
   [/(?<!\p{L})(?:срещата|вечерта) беше (?:много )?(?:страхотна|чудесна|приятна|хубава)(?!\p{L})|(?<!\p{L})разговорът беше (?:много )?(?:интересен|приятен|страхотен|хубав)(?!\p{L})|(?<!\p{L})(?:срещите|разговорите) бяха (?:много )?(?:страхотни|интересни|приятни|хубави|чудесни)(?!\p{L})/gu, "it was great"],
-  [/(?<!\p{L})беше (?:много )?(?:приятно|забавно|страхотно|чудесно)(?!\p{L})/gu, "it was great"],
+  [/(?<!\p{L})(?<!не )беше (?:много )?(?:ми )?(?:много )?(?:приятно|забавно|страхотно|чудесно)(?!\p{L})/gu, "it was great"],
   [/(?<!\p{L})той е (?:много )?(?:мил|забавен|интересен|приятен|симпатичен)(?!\p{L})|(?<!\p{L})тя е (?:много )?(?:мила|забавна|интересна|приятна|симпатична)(?!\p{L})|(?<!\p{L})те са (?:много )?(?:мили|забавни|интересни|приятни|симпатични)(?!\p{L})/gu, "they are great"],
+  [/(?<!\p{L})той беше (?:много )?(?:мил|забавен|интересен|приятен|симпатичен)(?!\p{L})|(?<!\p{L})тя беше (?:много )?(?:мила|забавна|интересна|приятна|симпатична)(?!\p{L})|(?<!\p{L})те бяха (?:много )?(?:мили|забавни|интересни|приятни|симпатични)(?!\p{L})/gu, "they are great"],
   // Meeting again: a repeat, another meeting, or doing it again.
-  [new RegExp(String.raw`(?<!\p{L})(?:искам|бих искала?) да видя ${BG_NAME} (?:отново|пак)(?!\p{L})`, "gu"), "want to meet again"],
-  [new RegExp(String.raw`(?<!\p{L})(?:искам|бих искала?) да се срещна с ${BG_NAME} (?:отново|пак)(?!\p{L})`, "gu"), "want to meet again"],
-  [/(?<!\p{L})(?:искам|бих искала?) да се срещнем (?:отново|пак)(?!\p{L})/gu, "want to meet again"],
-  [/(?<!\p{L})(?:искам|бих искала?) да (?:я|го|ги) видя (?:отново|пак)(?!\p{L})/gu, "want to meet again"],
+  [new RegExp(String.raw`(?<!\p{L})(?:искам|бих искала?|желая) да видя ${BG_NAME} (?:отново|пак)(?!\p{L})`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<!\p{L})(?:искам|бих искала?|желая) да се срещна с ${BG_NAME} (?:отново|пак)(?!\p{L})`, "gu"), "want to meet again"],
+  [/(?<!\p{L})(?:искам|бих искала?|желая) да се срещнем (?:отново|пак)(?!\p{L})/gu, "want to meet again"],
+  [/(?<!\p{L})(?:искам|бих искала?|желая) да се видим (?:отново|пак)(?!\p{L})/gu, "want to meet again"],
+  [/(?<!\p{L})(?:искам|бих искала?|желая) да (?:я|го|ги) видя (?:отново|пак)(?!\p{L})/gu, "want to meet again"],
   [/(?<!\p{L})надявам се,? (?:да |че ще )?се срещнем (?:отново|пак)(?!\p{L})/gu, "want to meet again"],
   [/(?<!\p{L})(?:нека|да) се срещнем (?:отново|пак)(?!\p{L})/gu, "want to meet again"],
-  [/(?<!\p{L})(?:искам|бих искала?) да го (?:правим|направим) (?:отново|пак)(?!\p{L})/gu, "want to meet again"],
+  [/(?<!\p{L})(?:искам|бих искала?|желая) да го (?:правим|направим) (?:отново|пак)(?!\p{L})/gu, "want to meet again"],
 ];
 function bulgarianFeedbackText(t: string, keepNamedDecline = false): string {
   if (!BG_FEEDBACK_MARKER.test(t)) return t;
