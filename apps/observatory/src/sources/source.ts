@@ -95,7 +95,11 @@ export interface DataSource {
 export class Listeners<T> {
   private fns = new Set<(x: T) => void>();
   add(fn: (x: T) => void) { this.fns.add(fn); return () => { this.fns.delete(fn); }; }
-  emit(x: T) { for (const fn of this.fns) { try { fn(x); } catch { /* a broken listener must not stop the source */ } } }
+  emit(x: T) {
+    // Snapshot first: a listener added while an event is being delivered waits for the next
+    // event, and one removed mid-delivery still hears the event it was present for.
+    for (const fn of [...this.fns]) { try { fn(x); } catch { /* a broken listener must not stop the source */ } }
+  }
   get size() { return this.fns.size; }
 }
 
