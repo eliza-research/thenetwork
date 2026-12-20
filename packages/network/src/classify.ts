@@ -1536,6 +1536,166 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Russian counterpart feedback, read from one table: every
+// cue is rewritten to the canonical English shape the
+// readers below already read, so "мне очень понравилось",
+// "мы отлично поладили", "у нас не было химии", "мне было
+// некомфортно", "хочу снова видеть её" and "не хочу снова
+// видеть её" land in the same positive / negative / again /
+// decline states as their English forms. The text is NFC
+// normalized first, "ё" folds to "е" (so "ещё" and "еще"
+// read alike) and repeated spaces collapse, so a
+// double-spaced decline still declines. Cyrillic words have
+// no ASCII word boundary, so each row anchors on Unicode
+// letter lookarounds instead of \b, and a captured name is
+// one or two full Unicode tokens (so a two-word name like
+// "Ana Maria" is kept whole), matched literally and only
+// that name: "José" is never read as "Jos" and declining
+// "Robin" never declines "Rob". Guards run first: gratitude
+// ("ещё раз спасибо" is thanks, not a repeat), a hedge ("не
+// уверен, что хочу снова видеть её", "может быть, хочу
+// снова видеть Ana") and a negated negative ("встреча не
+// была скучной", "он не грубый") stay unread, matching the
+// English readers; the hedge consumes its repeat cue for a
+// named counterpart exactly as for an unnamed one, covers a
+// hedged action ("не уверен, хочу ли я повторить"), never
+// swallows a negated decline, and stops at a contrast-clause
+// boundary, so "не уверен, но хочу снова видеть её" still
+// reads as a yes. A negated meet-again, with or without the
+// again-adverb ("не хочу снова видеть её", "не хочу видеть
+// Ana"), is a decline, never an again, and is matched
+// before the generic fallback, so praise plus refusal ("она
+// очень дружелюбная, но не хочу снова видеть её") still
+// declines and declining Ana never declines Marko. Praise
+// and dislike stay anchored to the meeting or the person,
+// and the unrelated-object guard (кофе, музыка, фильм, еда)
+// runs before the generic "люблю" rewrite, so food, coffee,
+// music, weather, staff and film remarks never read as
+// counterpart sentiment. Chemistry praise ("мы отлично
+// поладили") rewrites to "really enjoyed", never "we
+// clicked", which the again reader reads as a repeat. A
+// body with no Russian marker is left untouched.
+const RU_FEEDBACK_MARKER = /(?:понравил|встреч|свидани|поладили|хими|общ|общаться|разговаривать|смеял|дружелюб|смешн|прошл|провел|провела|разговор|неловко|некомфорт|груб|ужасн|странн|скучн|особенн|так себе|сошлись|искр|невежлив|плохо|задался|не очень|видеть|видеться|встречаться|встретиться|увидеться|повторить|повторять|спасибо|уверен|может быть|возможно|кофе|музык|фильм|погод|ресторан|официант|персонал|стул|еда|люблю|нравится|брата|сестру|устал|голоден|голодна|завтра|свидания|одного раза|желания|собираюсь|планирую|хочу|надеюсь|давай|весело|вечер|атмосфер|по себе|тип)/u;
+const RU_TOKEN = String.raw`[\p{L}\p{M}]+(?:[-'][\p{L}\p{M}]+)?`;
+const RU_NAME_STOP = String.raw`(?:ее|его|их|ней|ним|ними|брата|сестру|фильм|снова|еще|больше|завтра|встречаться|видеться|встретиться|увидеться|повторить|но|и)`;
+const RU_NAME = String.raw`(?<name>(?!${RU_NAME_STOP}(?![\p{L}\p{M}]))${RU_TOKEN}(?: (?!${RU_NAME_STOP}(?![\p{L}\p{M}]))${RU_TOKEN})?)`;
+const RU_NEGWANT = String.raw`(?:не хочу|не очень хочу|не собираюсь|не планирую|нет желания|не буду)`;
+const RU_AGAIN_ADV = String.raw`(?:снова |еще раз |больше )?`;
+const RU_PRONOUN = String.raw`(?:ее|его|их)`;
+const RU_WITH_PRONOUN = String.raw`(?:ней|ним|ними)`;
+const RU_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${RU_NEGWANT} ${RU_AGAIN_ADV}(?:видеть|встречать) ${RU_NAME}(?: снова| еще раз)?(?![\p{L}\p{M}])`,
+  "gu",
+);
+const RU_NAMED_DECLINE_MEET = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${RU_NEGWANT} ${RU_AGAIN_ADV}(?:встречаться|видеться) с ${RU_NAME}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const RU_NAMED_DECLINE_WITH = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${RU_NEGWANT} с ${RU_NAME} ${RU_AGAIN_ADV}(?:встречаться|видеться)(?![\p{L}\p{M}])`,
+  "gu",
+);
+const RU_OBJECT = String.raw`(?:кофе|музыку|музыка|фильмы|фильм|еду|еда)`;
+const RU_HEDGE_GAP = String.raw`(?:(?!(?:но|не хочу|не собираюсь|не планирую)(?![\p{L}\p{M}]))[^.!?;])*?`;
+const RU_REPEAT_CUE = String.raw`(?:еще раз|снова|видеться|встречаться|встретиться|увидеться|видеть|повторить)`;
+const RU_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "ещё раз спасибо" reads as
+  // "thanks again", which the again reader already strips.
+  [/(?<![\p{L}\p{M}])(?:еще раз спасибо|спасибо еще раз)(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])спасибо(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or unnamed,
+  // and consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("но") and never
+  // swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:я )?не (?:очень )?уверен(?:а)?${RU_HEDGE_GAP}${RU_REPEAT_CUE}`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:может быть|возможно)${RU_HEDGE_GAP}${RU_REPEAT_CUE}`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?<!не )хочу${RU_HEDGE_GAP}(?:видеть|встретиться|видеться|встречаться)(?:[^.!?;]|[,;])*?но (?:я )?не (?:очень )?уверен(?:а)?`, "gu"), "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film, a
+  // venue or its staff with a feedback adjective is not
+  // counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:еда|фильм|погода|ресторан|музыка|кофе) был(?:а|о)? (?:вкусной|вкусным|отличной|отличным|хорошей|хорошим|скучным|скучной|ужасным|ужасной|странной|странным)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])стул был (?:жестким|неудобным)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:официант|официантка|персонал) был(?:а)? (?:грубым|грубой|вежливым|вежливой|дружелюбным|дружелюбной)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:не )?хочу (?:снова |еще раз )?(?:посмотреть (?:этот )?фильм|видеть (?:брата|сестру|фильм))`, "gu"), "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:не хочу|не собираюсь) видеть (?:брата|сестру|фильм)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the food, coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any generic
+  // "люблю" reading, for dislike as for praise.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:я )?(?:очень )?(?:не )?люблю (?:пить |слушать |смотреть )?${RU_OBJECT}(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])мне (?:не )?нравится ${RU_OBJECT}(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  // Negated negatives stay negated in the shape the negation
+  // reader reads.
+  [/(?<![\p{L}\p{M}])(?:встреча не была скучной|разговор не был скучным)(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])(?:он|она) не (?:грубый|грубая)(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])мне не было некомфортно(?![\p{L}\p{M}])/gu, "not uncomfortable"],
+  [/(?<![\p{L}\p{M}])встреча не была ужасной(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  [/(?<![\p{L}\p{M}])атмосфера не была странной(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])(?:атмосфера не была неловкой|мне не было неловко)(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false, never
+  // again=true, and a named decline declines only that name.
+  [RU_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [RU_NAMED_DECLINE_MEET, "don't want to meet them again"],
+  [RU_NAMED_DECLINE_WITH, "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${RU_NEGWANT} ${RU_AGAIN_ADV}(?:видеть|встречать) ${RU_PRONOUN}(?: снова| еще раз)?(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${RU_NEGWANT} (?:${RU_AGAIN_ADV}(?:встречаться|видеться) с ${RU_WITH_PRONOUN}|с ${RU_WITH_PRONOUN} ${RU_AGAIN_ADV}(?:встречаться|видеться))(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${RU_NEGWANT} ${RU_AGAIN_ADV}(?:встречаться|видеться)(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${RU_NEGWANT} (?:повторять|повторить|делать это снова)(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])одного раза (?:достаточно|хватит)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my type.
+  [/(?<![\p{L}\p{M}])(?:у нас не было химии|не было искры|мы не сошлись|мы не поладили)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])(?:у нас нет ничего общего|у нас мало общего|у нас не было общих тем|нет общих интересов)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])(?:он|она) не мой тип(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:мне не понравилось|мне не понравилась встреча|мне (?:он|она) не понравил(?:ся|ась))(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:встреча прошла плохо|разговор не задался)(?![\p{L}\p{M}])/gu, "was not fun"],
+  [/(?<![\p{L}\p{M}])(?:он|она) был(?:а)? (?:грубым|грубой|невежливым|невежливой)(?![\p{L}\p{M}])/gu, "rude"],
+  // Negative: awkward, uncomfortable, boring, weird, meh.
+  // Bare adjectives stay anchored to the meeting or the
+  // person, so a self state ("я устал") or a chair never
+  // reads.
+  [/(?<![\p{L}\p{M}])(?:мне было некомфортно|мне было не по себе)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:было неловко|атмосфера была неловкой)(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])встреча была ужасной(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:встреча была скучной|свидание было скучным|разговор был скучным)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])атмосфера была странной(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])(?:ничего особенного|было так себе|встреча была не очень)(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really enjoyed",
+  // never "we clicked", which the again reader reads as a
+  // repeat.
+  [/(?<![\p{L}\p{M}])(?:мы отлично поладили|у нас была химия|у нас много общего|у нас много общих тем)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:с (?:ним|ней) легко (?:общаться|разговаривать)|общаться было легко)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:было очень весело|мы много смеялись)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:мне очень понравилось|мне понравилось|мне понравилась встреча|мне (?:она|он) очень понравил(?:ся|ась))(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])все прошло хорошо(?![\p{L}\p{M}])/gu, "went well"],
+  [/(?<![\p{L}\p{M}])(?:мы отлично провели время|я отлично провел время|я отлично провела время|мы отлично пообщались)(?![\p{L}\p{M}])/gu, "had a good time"],
+  [/(?<![\p{L}\p{M}])(?:встреча прошла отлично|свидание прошло отлично|вечер прошел отлично|встреча была отличной|разговор был приятным)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:он|она) очень (?:дружелюбный|дружелюбная|смешной|смешная|милый|милая|приятный|приятная)(?![\p{L}\p{M}])/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it
+  // again, with or without the again-adverb. Named forms
+  // first, then the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?<!не )хочу ${RU_AGAIN_ADV}(?:видеть|встречать) ${RU_NAME}(?: снова| еще раз)?(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?<!не )хочу ${RU_AGAIN_ADV}(?:встречаться|видеться|встретиться) с ${RU_NAME}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?<!не )хочу с ${RU_NAME} ${RU_AGAIN_ADV}(?:встречаться|видеться|встретиться)(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?<!не )хочу ${RU_AGAIN_ADV}(?:видеть|встречать) ${RU_PRONOUN}(?: снова| еще раз)?(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?<!не )хочу (?:${RU_AGAIN_ADV}(?:встречаться|видеться|встретиться) с ${RU_WITH_PRONOUN}|с ${RU_WITH_PRONOUN} ${RU_AGAIN_ADV}(?:встречаться|видеться|встретиться))(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?<!не )хочу (?:${RU_AGAIN_ADV}(?:встречаться|видеться|встретиться)|(?:встретиться|видеться) (?:снова|еще раз))(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [/(?<![\p{L}\p{M}])(?:надеюсь,? (?:мы )?еще увидимся|давай встретимся еще раз|с удовольствием встречусь еще раз)(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?<!не )хочу (?:повторить|сделать это снова)(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function russianFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC").replace(/ё/g, "е");
+  if (!RU_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(RU_NAMED_DECLINE_SEE, keep).replace(RU_NAMED_DECLINE_MEET, keep).replace(RU_NAMED_DECLINE_WITH, keep);
+  }
+  for (const [rx, repl] of RU_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1711,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = russianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1764,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = russianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
