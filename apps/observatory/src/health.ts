@@ -149,10 +149,11 @@ export function scorecard(x: ScoreInput): ScoreMetric[] {
   }
 
   const agreed = opps.filter(o => observatoryCompletionBooking(o.state, o.meetingAt !== undefined, o.meetingAt ?? 0, x.now));
-  const held = agreed.filter(o => HELD.has(o.state) && observatoryMeetingHeld(o.participants.filter(id => o.status[id] === "attended").length));
+  const attendedIds = (o: ObsOpportunity) => [...new Set(o.participants.filter(id => o.status[id] === "attended"))];
+  const held = agreed.filter(o => HELD.has(o.state) && observatoryMeetingHeld(attendedIds(o).length));
 
   // Repeat edges: pairs whose first held meeting was positive for both, who met again within 60 days.
-  const meetings = held.map(o => ({ t: o.meetingAt ?? o.updatedAt, ids: o.participants.filter(id => o.status[id] === "attended"), o })).sort((a, b) => a.t - b.t);
+  const meetings = held.map(o => ({ t: o.meetingAt ?? o.updatedAt, ids: attendedIds(o), o })).sort((a, b) => a.t - b.t);
   const firstMeet = new Map<string, { t: number; positive: boolean }>();
   const again = new Set<string>();
   for (const m of meetings) for (let i = 0; i < m.ids.length; i++) for (let j = i + 1; j < m.ids.length; j++) {
