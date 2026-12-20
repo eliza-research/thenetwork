@@ -22,3 +22,8 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a mover in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("spaced/hyphenated electro plater reads as labor_moving", () => {
+  expect(parseGigPosting("post a gig: need an electro plater in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need 2 electro-platers in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+});
