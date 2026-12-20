@@ -87,6 +87,45 @@ export class BiometricRetentionProhibitedError extends Error {
 }
 
 /**
+ * Stems matched inside a squashed key when the value carries a payload (string, array, or
+ * binary). Exact-key matching alone misses ordinary vendor spellings such as `idPhotoBase64`,
+ * `selfieImage`, or `govIdImage`; boolean/number attestation flags (e.g. `selfieVerified`)
+ * carry no payload and stay allowed.
+ */
+const PROHIBITED_BIOMETRIC_OR_ID_STEMS = [
+  "selfie",
+  "biometric",
+  "facevector",
+  "faceembedding",
+  "faceprint",
+  "faceimage",
+  "facephoto",
+  "idimage",
+  "idscan",
+  "idphoto",
+  "idbytes",
+  "govid",
+  "passportimage",
+  "passportphoto",
+  "documentscan",
+  "documentimage",
+  "documentphoto",
+  "rawphoto",
+  "driverslicense",
+  "licenseimage",
+  "licensephoto",
+] as const;
+
+function carriesBiometricPayload(value: unknown): boolean {
+  return (
+    typeof value === "string" ||
+    Array.isArray(value) ||
+    ArrayBuffer.isView(value) ||
+    value instanceof ArrayBuffer
+  );
+}
+
+/**
  * Recursively asserts that a payload carries ZERO raw government ID scans, selfies, or
  * biometric templates. Throws `BiometricRetentionProhibitedError` on any violation.
  */
@@ -97,12 +136,19 @@ export function assertZeroBiometricRetention(payload: unknown, depth = 0): void 
   while (stack.length > 0) {
     const { value, key } = stack.pop()!;
     if (typeof value === "string") {
-      if (/^data:image\/[a-z0-9.+-]+;base64,/i.test(value)) {
+      // Any base64 data URI (any mediatype or parameters, optional leading whitespace),
+      // or any image data URI, is a raw payload regardless of the key it sits under.
+      if (/^\s*data:[^,]*;base64,/i.test(value) || /^\s*data:image\//i.test(value)) {
         throw new BiometricRetentionProhibitedError(key);
       }
       continue;
     }
     if (value === null || value === undefined || typeof value !== "object") continue;
+    // Raw byte containers (Uint8Array/Buffer/DataView/ArrayBuffer) are binary payloads;
+    // they have no legitimate place in an age-assurance request or token.
+    if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) {
+      throw new BiometricRetentionProhibitedError(key);
+    }
     if (seen.has(value)) continue;
     seen.add(value);
     if (Array.isArray(value)) {
@@ -113,6 +159,12 @@ export function assertZeroBiometricRetention(payload: unknown, depth = 0): void 
       const norm = k.trim().toLowerCase().replace(/[^a-z0-9_]/g, "");
       const squashed = norm.replace(/_/g, "");
       if (PROHIBITED_BIOMETRIC_OR_ID_KEYS.has(norm) || PROHIBITED_BIOMETRIC_OR_ID_KEYS.has(squashed)) {
+        throw new BiometricRetentionProhibitedError(k);
+      }
+      if (
+        carriesBiometricPayload(v) &&
+        PROHIBITED_BIOMETRIC_OR_ID_STEMS.some((stem) => squashed.includes(stem))
+      ) {
         throw new BiometricRetentionProhibitedError(k);
       }
       stack.push({ value: v, key: k });
