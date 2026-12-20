@@ -127,7 +127,7 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
     case "time_answer": { const pk = picks(p.picked); text = `${name(p.memberId)}: other times offered · picked ${pk ?? "none"}`; if (pk) detail.picked = pk; break; }
     case "send_deferred":
       // Interruptions (probes, asks, the weekly check-in) wait for the member's send window; logistics only for quiet hours (network.md 6.4).
-      text = `${human(p.kind)} waits for ${p.kind === "probe" || SLOT_KINDS.has(p.kind as SendKind) ? "their send window" : "quiet hours to end"} (until ${cityTime(p.until, p.city)} ${timeFormatterFor(p.city).label})`;
+      text = `${typeof p.kind === "string" && p.kind.trim() ? human(p.kind) : "unspecified"} waits for ${p.kind === "probe" || SLOT_KINDS.has(p.kind as SendKind) ? "their send window" : "quiet hours to end"} (until ${cityTime(p.until, p.city)} ${timeFormatterFor(p.city).label})`;
       keep("kind", "until", "city"); break;
     case "gate_reason": {
       const who = Array.isArray(p.members) ? (p.members as string[]).map(name).join(" + ") : "";
