@@ -22,9 +22,22 @@ const ATTRS: { attr: string; of: (s: Sealed) => string }[] = [
 
 /** P(X <= k) for X ~ Binomial(n, p). */
 export function binomCdf(k: number, n: number, p: number): number {
-  let s = 0, term = Math.pow(1 - p, n);
-  for (let i = 0; i <= k; i++) { s += term; term *= ((n - i) / (i + 1)) * (p / Math.max(1e-12, 1 - p)); }
-  return Math.min(1, s);
+  if (k < 0) return 0;
+  if (k >= n) return 1;
+  if (p <= 0) return 1;
+  if (p >= 1) return 0;
+  // Sum in log space: seeding the recurrence with (1 - p) ** n underflows to 0
+  // for large n, which read the CDF as 0 even at the mean.
+  const logRatio = Math.log(p) - Math.log1p(-p);
+  let logTerm = n * Math.log1p(-p);
+  let max = logTerm;
+  let scaled = 1;
+  for (let i = 0; i < k; i++) {
+    logTerm += Math.log(n - i) - Math.log(i + 1) + logRatio;
+    if (logTerm > max) { scaled = scaled * Math.exp(max - logTerm) + 1; max = logTerm; }
+    else scaled += Math.exp(logTerm - max);
+  }
+  return Math.min(1, Math.exp(max + Math.log(scaled)));
 }
 
 export function auditCompanies(flows: Flow[], world: CareerWorld): AuditFlag[] {
