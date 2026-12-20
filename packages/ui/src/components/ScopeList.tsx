@@ -22,6 +22,7 @@ function textOf(name: ScopeId): string {
  * @model spec/authorizationPages.md
  */
 export function ScopeList({ scopes, className, ...props }: ScopeListProps) {
+  if (!scopes.length) return null;
   return (
     <ul className={cn("flex list-disc flex-col gap-1 pl-5 text-sm", className)} {...props}>
       {scopes.map((scope) => (
