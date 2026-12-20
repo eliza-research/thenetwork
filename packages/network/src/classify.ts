@@ -1555,7 +1555,7 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // never declines Jan.
 const TR_FEEDBACK_MARKER = /\b(?:cok|bulusma|bulusalim|goruselim|gorusmek|sohbet|kimya|kimyamiz|tesekkur|eglendim|eglenceli|eglenmedim|harikaydi|sikiciydi|garip|rahatsiz|kaba|kabaydi|tipim|ortak|uyumlu|uyumluyduk|anlastik|anlasamadik|kaynastik|tekrar|isterim|istiyorum|istemiyorum|gulduk|keyif|keyifliydi|tatliydi|kibardi|komikti|berbatti|gergindi|idare ederdi|elektrigimiz|akiciydi|sevindim|tanistigimiza|hoslanmadim|tuhafti|havasi|soguktu|degildi|bir daha|bir kez yeter|vakit|boyleydi)\b/;
 const TR_NAME = String.raw`(?<name>(?!onunla\b|tekrar\b|bir\b|yine\b)[a-z]+)`;
-const TR_WITH = String.raw`(?:\s+ile|'yle|'yla|\s+yle|\s+yla)`;
+const TR_WITH = String.raw`(?:\s+ile|'yle|'yla|'le|'la|\s+yle|\s+yla)`;
 const TR_NAMED_DECLINE_BEFORE = new RegExp(String.raw`\b${TR_NAME}${TR_WITH}\s+(?:tekrar|bir daha|yine)\s+(?:bulusmak|gorusmek)\s+istemiyorum\b`, "g");
 const TR_NAMED_DECLINE_AFTER = new RegExp(String.raw`\b(?:tekrar|bir daha|yine)\s+${TR_NAME}${TR_WITH}\s+(?:bulusmak|gorusmek)\s+istemiyorum\b`, "g");
 const TR_FEEDBACK_TABLE: [RegExp, string][] = [
@@ -1703,11 +1703,12 @@ export function againDeclineForCounterpart(body: string, names: string[]): boole
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
-    // The Turkish table folds diacritics, so a name is matched folded
-    // too: "Renée ile tekrar buluşmak istemiyorum" (folded) still declines the
-    // counterpart on file under that name.
+    // The Turkish table folds diacritics (and dotless ı to i), so a name
+    // is matched folded the same way: "Renée ile tekrar buluşmak
+    // istemiyorum" and "Barış ile tekrar buluşmak istemiyorum" (both
+    // folded) still decline the counterpart on file under that name.
     const folded = key.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-    for (const variant of new Set([key, folded])) {
+    for (const variant of new Set([key, folded, folded.replace(/ı/g, "i")])) {
       const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       t = t
         .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")

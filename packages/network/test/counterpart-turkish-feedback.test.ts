@@ -71,6 +71,22 @@ describe("Turkish counterpart feedback", () => {
     expect(againDeclineForCounterpart("Renée ile tekrar buluşmak istemiyorum", ["Renée"])).toBe(true);
     expect(againDeclineForCounterpart("Marie'yle tekrar görüşmek istemiyorum", ["Marie"])).toBe(true);
     expect(againDeclineForCounterpart("Marie ile tekrar buluşmak isterim", ["Marie"])).toBe(false);
+    // Consonant-final names take the short 'la/'le suffix, in either order.
+    expect(againDeclineForCounterpart("Can'la tekrar buluşmak istemiyorum", ["Can"])).toBe(true);
+    expect(againDeclineForCounterpart("Can'la tekrar buluşmak istemiyorum", ["Jan"])).toBe(false);
+    expect(againDeclineForCounterpart("tekrar Can'la buluşmak istemiyorum", ["Can"])).toBe(true);
+    expect(againDeclineForCounterpart("tekrar Can'la buluşmak istemiyorum", ["Jan"])).toBe(false);
+    expect(againDeclineForCounterpart("Can’la tekrar görüşmek istemiyorum", ["Can"])).toBe(true);
+    expect(againDeclineForCounterpart("Can’la tekrar görüşmek istemiyorum", ["Jan"])).toBe(false);
+    // Names with dotless ı fold to i in the body, so the lookup folds too.
+    expect(againDeclineForCounterpart("Barış ile tekrar buluşmak istemiyorum", ["Barış"])).toBe(true);
+    expect(againDeclineForCounterpart("Barış ile tekrar buluşmak istemiyorum", ["Jan"])).toBe(false);
+    expect(againDeclineForCounterpart("Işıl ile tekrar buluşmak istemiyorum", ["Işıl"])).toBe(true);
+    expect(againDeclineForCounterpart("Işıl ile tekrar buluşmak istemiyorum", ["Jan"])).toBe(false);
+    expect(againDeclineForCounterpart("tekrar Barış'la buluşmak istemiyorum", ["Barış"])).toBe(true);
+    expect(againDeclineForCounterpart("tekrar Barış'la buluşmak istemiyorum", ["Jan"])).toBe(false);
+    expect(againDeclineForCounterpart("Işıl'la tekrar buluşmak istemiyorum", ["Işıl"])).toBe(true);
+    expect(againDeclineForCounterpart("Işıl'la tekrar buluşmak istemiyorum", ["Jan"])).toBe(false);
   });
 
   test("benign controls stay unread", () => {
