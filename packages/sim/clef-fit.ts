@@ -158,6 +158,7 @@ async function audit() {
   type Row = AuditMember & { photos?: string[]; overall?: number };
   const rows = await jsonl<Row>(mp);
   let w: ClefWeights | undefined, feats: Map<string, Record<string, number>> | undefined;
+  if (!!arg("weights") !== !!arg("features")) die("usage: pnpm run clef audit --members members.jsonl [--weights clefWeights.json --features features.jsonl] [--min-n 15] [--threshold 0.8] (--weights and --features go together)");
   if (arg("weights") && arg("features")) { w = await loadClefWeights(arg("weights")!); feats = await featureRows(arg("features")!); }
   const members: AuditMember[] = [];
   let unscored = 0;
