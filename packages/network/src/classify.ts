@@ -1553,7 +1553,7 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // left untouched. A named decline keeps its name when the caller asks
 // about one counterpart, so declining Marie never declines Jan.
 const ID_NEG = String.raw`(?:nggak|gak|ga|tidak|tak)`;
-const ID_FEEDBACK_MARKER = /\b(?:seru|asik|asyik|nyambung|canggung|membosankan|ketemu|ketemuan|ngobrol|obrolan|kesamaan|tipeku|terima kasih|makasih|nggak|banget|ramah|menyenangkan|nyaman|kikuk|betah|ngalir|cocok|suasana|kesan|garing|kaku|ogah|pengen|semoga|lagi sama dia|klik|chemistry|ketawa|vibes-nya|tipeku|tipe saya|kesamaannya|kasar|aneh|biasa aja|parah|cukup sekali|jalan lagi)\b/;
+const ID_FEEDBACK_MARKER = /\b(?:seru|asik|asyik|nyambung|canggung|membosankan|ketemu|ketemuan|ngobrol|obrolan|kesamaan|tipeku|terima kasih|makasih|nggak|banget|ramah|menyenangkan|nyaman|kikuk|betah|ngalir|cocok|suasana|kesan|garing|kaku|ogah|pengen|semoga|lagi sama dia|klik|chemistry|ketawa|vibes-nya|tipeku|tipe saya|kesamaannya|kasar|aneh|biasa aja|parah|cukup sekali|jalan lagi|dia (?:asik|asyik|ramah|lucu|baik|menyenangkan))\b/;
 const ID_NAME = String.raw`(?<name>(?!dia\b|film\b|lagi\b|sama\b|yuk\b|ya\b)[a-z]+)`;
 const ID_NAMED_DECLINE_BEFORE = new RegExp(String.raw`\b${ID_NEG}\s+(?:mau|pengen|ingin)\s+(?:ketemu|ketemuan|jalan)\s+(?:lagi\s+sama\s+)?${ID_NAME}\s+lagi\b`, "g");
 const ID_NAMED_DECLINE_AFTER = new RegExp(String.raw`\b${ID_NEG}\s+(?:mau|pengen|ingin)\s+(?:ketemu|ketemuan|jalan)\s+lagi\s+sama\s+${ID_NAME}\b`, "g");
@@ -1566,7 +1566,7 @@ const ID_FEEDBACK_TABLE: [RegExp, string][] = [
   [new RegExp(String.raw`\b(?:${ID_NEG}\s+yakin|ragu|masih ragu)\b[^.!?]*\b(?:ketemu|ketemuan|jalan)\s+lagi\b`, "g"), "not sure about meeting"],
   // Unrelated subjects stay unread: a film, food or a venue with a
   // feedback adjective is not counterpart sentiment.
-  [/\b(?:filmnya|makanannya|restorannya|tempatnya|pelajarannya|kursinya)\s+(?:\w+\s+)?(?:seru|enak|membosankan|nyaman|nggak enak|nggak nyaman)(?:\s+banget)?\b/g, "it was noted"],
+  [/\b(?:film|makanan|restoran|tempat|pelajaran|kursi)(?:nya|\s+itu)\s+(?:\w+\s+)?(?:seru|asik|asyik|lucu|enak|membosankan|nyaman|nggak enak|nggak nyaman)(?:\s+banget)?\b/g, "it was noted"],
   [new RegExp(String.raw`\b${ID_NEG}\s+suka\s+(?:restorannya|tempatnya|makanannya|filmnya)\b|\bpelayannya\s+ramah(?:\s+banget)?\b|\bgurunya\s+kasar\b`, "g"), "it was noted"],
   [/\b(?:mau|pengen)\s+nonton\s+film\s+itu\s+lagi\b/g, "it was noted"],
   [new RegExp(String.raw`\b${ID_NEG}\s+mau\s+nonton\s+film\s+itu\s+lagi\b`, "g"), "it was noted"],

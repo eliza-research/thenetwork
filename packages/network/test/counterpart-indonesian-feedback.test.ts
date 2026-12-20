@@ -11,7 +11,7 @@ describe("Indonesian counterpart feedback", () => {
       "dia menyenangkan", "betah ngobrol sama dia", "obrolannya ngalir banget",
       "banyak ketawa", "malam yang menyenangkan", "senang banget ketemu dia",
       "kesannya bagus banget", "suasananya enak banget", "vibes-nya enak",
-      "dia baik banget", "seru ngobrol sama dia", "asik diajak ngobrol",
+      "dia baik banget", "dia baik", "DIA LUCU", "dia lucu", "dia ramah", "seru ngobrol sama dia", "asik diajak ngobrol",
     ];
     for (const sample of positive) {
       expect(feedbackOf(sample).sentiment, sample).toBe("positive");
@@ -82,6 +82,11 @@ describe("Indonesian counterpart feedback", () => {
       ["filmnya membosankan", "neutral", false],
       ["nggak suka restorannya", "neutral", false],
       ["filmnya seru banget", "neutral", false],
+      ["film itu seru banget", "neutral", false],
+      ["film itu membosankan", "neutral", false],
+      ["film itu lucu banget", "neutral", false],
+      ["film itu nggak seru", "neutral", false],
+      ["makanan itu enak banget", "neutral", false],
       ["pelayannya ramah banget", "neutral", false],
       ["gurunya kasar", "neutral", false],
       ["mau nonton film itu lagi", "neutral", false],
