@@ -38,7 +38,9 @@ describe("Norwegian counterpart feedback", () => {
       "det var greit", "ikke noe spesielt",
       "det gikk helt galt", "det var ikke morsomt",
       "ubehagelig opplevelse", "jeg kjedet meg",
-      "vi passet ikke sammen",
+      "vi passet ikke sammen", "vi klikket aldri",
+      "vi klikket overhodet ikke", "vi klikket absolutt ikke",
+      "vi passet aldri sammen", "vi hadde aldri god kjemi",
     ];
     for (const sample of negative) {
       expect(feedbackOf(sample).sentiment, sample).toBe("negative");
@@ -71,6 +73,9 @@ describe("Norwegian counterpart feedback", () => {
       "jeg  vil  ikke  møtes  igjen",
       "vi skal ikke møtes igjen",
       "jeg ønsker ikke å møtes igjen",
+      "jeg ønsker ikke å møte ham igjen",
+      "jeg ønsker ikke å se henne igjen",
+      "jeg ønsker ikke å møte hende igjen",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -87,6 +92,11 @@ describe("Norwegian counterpart feedback", () => {
     expect(againDeclineForCounterpart("jeg vil ikke møtes med Maria igjen", ["Maria"])).toBe(true);
     expect(againDeclineForCounterpart("jeg vil ikke møte Renée igjen", ["Renée"])).toBe(true);
     expect(againDeclineForCounterpart("jeg vil gjerne møte Maria igjen", ["Maria"])).toBe(false);
+    expect(againDeclineForCounterpart("jeg ønsker ikke å møte Maria igjen", ["Maria"])).toBe(true);
+    expect(againDeclineForCounterpart("jeg ønsker ikke å møte Maria igjen", ["Jonas"])).toBe(false);
+    expect(againDeclineForCounterpart("jeg ønsker ikke å se Freja igjen", ["Freja"])).toBe(true);
+    expect(againDeclineForCounterpart("jeg vil ikke se serien igjen", ["Serien"])).toBe(false);
+    expect(againDeclineForCounterpart("jeg vil ikke se filmen igjen", [])).toBe(false);
   });
 
   test("benign controls stay unread", () => {
@@ -106,6 +116,10 @@ describe("Norwegian counterpart feedback", () => {
       ["været var fint", "neutral", false],
       ["kelneren var uhøflig", "neutral", false],
       ["jeg vil gjerne se filmen igjen", "neutral", false],
+      ["jeg vil veldig gjerne se filmen igjen", "neutral", false],
+      ["jeg vil gjerne se serien igjen", "neutral", false],
+      ["jeg vil veldig gjerne se serien igjen", "neutral", false],
+      ["serien var interessant", "neutral", false],
       ["jeg er trøtt", "neutral", false],
       ["en kopp kaffe til, takk", "neutral", false],
       ["han kommer i morgen", "neutral", false],
@@ -122,6 +136,52 @@ describe("Norwegian counterpart feedback", () => {
     for (const [sample, sentiment, again] of benign) {
       expect(feedbackOf(sample).sentiment, sample).toBe(sentiment);
       expect(feedbackOf(sample).again, sample).toBe(again);
+    }
+  });
+
+  test("a never-click is negative and never a repeat", () => {
+    const neverClicked = [
+      "vi klikket aldri", "vi klikket overhodet ikke",
+      "vi klikket ikke", "vi klikket absolutt ikke",
+      "vi klikket aldri sammen", "vi passet overhodet ikke sammen",
+    ];
+    for (const sample of neverClicked) {
+      expect(feedbackOf(sample).sentiment, sample).toBe("negative");
+      expect(feedbackOf(sample).again, sample).toBe(false);
+    }
+  });
+
+  test("praise alone is sentiment, not a repeat preference", () => {
+    const praise = [
+      "vi hadde god kjemi", "det var god kjemi",
+      "vi klikket godt", "vi klikket", "vi passet godt sammen",
+    ];
+    for (const sample of praise) {
+      expect(feedbackOf(sample).sentiment, sample).toBe("positive");
+      expect(feedbackOf(sample).again, sample).toBe(false);
+    }
+    // An explicit repeat cue after praise still reads as again.
+    expect(feedbackOf("vi klikket godt, jeg vil gjerne møtes igjen").again).toBe(true);
+    expect(feedbackOf("vi hadde god kjemi, jeg vil gjerne se henne igjen").again).toBe(true);
+  });
+
+  test("praise with a refusal or a hedge saves no repeat", () => {
+    const refused = "vi hadde god kjemi, men jeg ønsker ikke å møte ham igjen";
+    expect(feedbackOf(refused).sentiment).toBe("positive");
+    expect(feedbackOf(refused).again).toBe(false);
+    expect(againDeclineForCounterpart(refused, [])).toBe(true);
+    const refusedSee = "vi klikket godt, men jeg ønsker ikke å se henne igjen";
+    expect(feedbackOf(refusedSee).again).toBe(false);
+    expect(againDeclineForCounterpart(refusedSee, [])).toBe(true);
+    const hedged = [
+      "vi hadde god kjemi, men jeg vet ikke om jeg vil møtes igjen",
+      "vi klikket godt, men jeg vet ikke om jeg vil møtes igjen",
+      "jeg vet ikke om jeg vil møtes igjen, men vi klikket godt",
+    ];
+    for (const sample of hedged) {
+      expect(feedbackOf(sample).sentiment, sample).toBe("positive");
+      expect(feedbackOf(sample).again, sample).toBe(false);
+      expect(againDeclineForCounterpart(sample, []), sample).toBe(false);
     }
   });
 });

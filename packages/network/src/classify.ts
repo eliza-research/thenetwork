@@ -1551,18 +1551,28 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // and a negated negative ("det var ikke kjedelig", "han var ikke
 // uhøflig") stay unread, matching the English readers; a negated
 // meet-again ("jeg vil ikke møtes igjen") is a decline, never an
-// again. Praise and dislike stay anchored to the meeting or the
-// person, singular and plural alike, so food, weather and film
-// remarks ("maten var fantastisk", "filmen var kjedelig", "jeg vil
-// gjerne se filmen igjen") never read as counterpart sentiment. A
-// body with no Norwegian marker is left untouched, so folding never
-// rewrites a Latin name in other-language text. A named decline keeps
-// its name when the caller asks about one counterpart, so declining
+// again; the non-reciprocal wish ("jeg ønsker ikke å møte ham
+// igjen") declines the same way. A never-click ("vi klikket aldri",
+// "vi klikket overhodet ikke") is matched before praise, and praise
+// itself ("vi klikket godt", "vi hadde god kjemi") rewrites to a
+// sentiment-only shape, never a repeat signal: only an explicit
+// meet-again cue reads again=true, so praise plus a hedge ("jeg vet
+// ikke om jeg vil møtes igjen") stays undecided. Praise and dislike
+// stay anchored to the meeting or the person, singular and plural
+// alike, so food, weather and film remarks ("maten var fantastisk",
+// "filmen var kjedelig", "jeg vil veldig gjerne se filmen igjen",
+// "jeg vil gjerne se serien igjen") never read as counterpart
+// sentiment, and a non-person object never fills the name slot of a
+// meet-again cue. A body with no Norwegian marker is left untouched,
+// so folding never rewrites a Latin name in other-language text. A
+// named decline keeps its name when the caller asks about one
+// counterpart, so declining
 // Maria never declines Jonas.
-const NO_FEEDBACK_MARKER = /(?:motes|motet|motene|mote|igjen|takk|kjemi|felles|kjedelig|kleint|ubehagelig|uhoflig|fantastisk|hyggelig|sot|morsom|interessant|sympatisk|lo mye|klikket|likte|not|gikk|kvelden|samtal|maten|filmen|vaeret|kelneren|middagen|stolen|trott|kaffe|morgen|merkelig|rar|forferdelig|stemning|spesielt|galt|opplevelse|passet|lyst|grunn|onsker|haper|tenke|gjore|klokken|kommer|veldig|ingenting|ingen|sikker|vet ikke|nok|lett a snakke|enkel a snakke|min type|noe for meg|kald|greit|kjedet|pinlig|snill)/;
-const NO_NAME = String.raw`(?<name>(?!(?:ham|henne|dem|igjen|filmen|maten)(?![a-z]))[a-z][a-z'-]*[a-z])`;
-const NO_NAMED_DECLINE_MEET = new RegExp(String.raw`\bjeg vil ikke (?:mote|se) ${NO_NAME} igjen\b`, "g");
-const NO_NAMED_DECLINE_WITH = new RegExp(String.raw`\bjeg vil ikke motes med ${NO_NAME} igjen\b`, "g");
+const NO_FEEDBACK_MARKER = /(?:motes|motet|motene|mote|igjen|takk|kjemi|felles|kjedelig|kleint|ubehagelig|uhoflig|fantastisk|hyggelig|sot|morsom|interessant|sympatisk|lo mye|klikket|likte|not|gikk|kvelden|samtal|maten|filmen|vaeret|kelneren|middagen|stolen|trott|kaffe|morgen|merkelig|rar|forferdelig|stemning|spesielt|galt|opplevelse|passet|lyst|grunn|onsker|haper|tenke|gjore|klokken|kommer|veldig|ingenting|ingen|sikker|vet ikke|nok|lett a snakke|enkel a snakke|min type|noe for meg|kald|greit|kjedet|pinlig|snill|aldri|overhodet|serien)/;
+const NO_NONPERSON = "filmen|serien|maten|middagen|vaeret|stolen|boken|boka|sangen|konserten|forestillingen|utstillingen|kampen|episoden|sesongen|programmet|showet|byen|stedet|huset|kafeen|restauranten|baren|kelneren";
+const NO_NAME = String.raw`(?<name>(?!(?:ham|henne|hende|dem|igjen|${NO_NONPERSON})(?![a-z]))[a-z][a-z'-]*[a-z])`;
+const NO_NAMED_DECLINE_MEET = new RegExp(String.raw`\b(?:jeg vil ikke|jeg onsker ikke a) (?:mote|se) ${NO_NAME} igjen\b`, "g");
+const NO_NAMED_DECLINE_WITH = new RegExp(String.raw`\b(?:jeg vil ikke|jeg onsker ikke a) motes med ${NO_NAME} igjen\b`, "g");
 const NO_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "takk igjen" reads as "thanks again",
   // which the again reader already strips before a yes.
@@ -1572,10 +1582,10 @@ const NO_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\b(?:jeg er ikke sikker|jeg vet ikke)[^.!?]*?\bigjen\b/g, "not sure about meeting"],
   // Unrelated subjects stay unread: food, weather, a film or a venue
   // with a feedback adjective is not counterpart sentiment.
-  [/\b(?:maten|filmen|vaeret|middagen|stolen) var (?:veldig )?(?:fantastisk|kjedelig|interessant|fint|ubehagelig|bra)\b/g, "it was noted"],
+  [/\b(?:maten|filmen|serien|vaeret|middagen|stolen|boken|konserten) var (?:veldig )?(?:fantastisk|kjedelig|interessant|fint|ubehagelig|bra)\b/g, "it was noted"],
   [/\b(?:kelneren|laereren|sjaforen) var (?:veldig )?(?:uhoflig|sot)\b/g, "it was noted"],
-  [/\bjeg vil gjerne se filmen igjen\b/g, "it was noted"],
-  [/\bjeg likte ikke (?:maten|filmen|middagen)\b/g, "it was noted"],
+  [new RegExp(String.raw`\bjeg vil (?:veldig )?gjerne se (?:${NO_NONPERSON}) igjen\b`, "g"), "it was noted"],
+  [/\bjeg likte ikke (?:maten|filmen|serien|middagen)\b/g, "it was noted"],
   // Negated negatives stay negated in the shape the negation reader reads.
   [/\bdet var ikke kjedelig\b|\bsamtalen var ikke kjedelig\b|\bmotet var ikke kjedelig\b/g, "it was not boring"],
   [/\bdet var ikke kleint\b|\bdet foltes ikke kleint\b/g, "it was not awkward"],
@@ -1586,15 +1596,15 @@ const NO_FEEDBACK_TABLE: [RegExp, string][] = [
   // read: a negated meet-again reads again=false, never again=true.
   [NO_NAMED_DECLINE_MEET, "don't want to meet them again"],
   [NO_NAMED_DECLINE_WITH, "don't want to meet them again"],
-  [/\bjeg vil ikke motes igjen\b|\bjeg vil ikke (?:mote|se) (?:ham|henne|dem) igjen\b/g, "don't want to meet them again"],
+  [/\bjeg vil ikke motes igjen\b|\bjeg vil ikke (?:mote|se) (?:ham|henne|hende|dem) igjen\b/g, "don't want to meet them again"],
   [/\bjeg har ikke lyst til a (?:motes|mote (?:ham|henne|dem)) igjen\b/g, "don't want to meet them again"],
-  [/\bvi skal ikke motes igjen\b|\bjeg onsker ikke a motes igjen\b/g, "don't want to meet them again"],
+  [/\bvi skal ikke motes igjen\b|\bjeg onsker ikke a (?:motes|(?:mote|se) (?:ham|henne|hende|dem)) igjen\b/g, "don't want to meet them again"],
   [/\bdet er ingen grunn til a motes igjen\b/g, "don't want to meet them again"],
   [/\bjeg vil ikke gjore det igjen\b/g, "don't want to meet them again"],
   [/\ben gang er nok\b/g, "don't want to meet them again"],
   // Negative: no chemistry, no click, nothing in common, not my type.
-  [/\bdet var ingen kjemi\b|\bingen kjemi\b|\babsolutt ingen kjemi\b/g, "no chemistry"],
-  [/\bvi klikket ikke\b|\bvi passet ikke sammen\b/g, "didn't click"],
+  [/\bdet var ingen kjemi\b|\bingen kjemi\b|\babsolutt ingen kjemi\b|\b(?:vi hadde|det var) (?:aldri|overhodet ikke|ikke) (?:noen |god )?kjemi\b/g, "no chemistry"],
+  [/\bvi klikket (?:overhodet ikke|absolutt ikke|virkelig ikke|ikke|aldri)(?: sammen)?\b|\bvi passet (?:overhodet ikke|absolutt ikke|ikke|aldri) sammen\b/g, "didn't click"],
   [/\bingenting til felles\b|\bvi har ingenting til felles\b/g, "nothing in common"],
   [/\bikke mye til felles\b/g, "not much in common"],
   [/\bikke min type\b/g, "not my type"],
@@ -1614,8 +1624,8 @@ const NO_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\bmerkelig stemning\b|\bstemningen var merkelig\b/g, "weird vibes"],
   [/\bdet var greit\b|\bikke noe spesielt\b/g, "was mid"],
   // Positive: chemistry, a click, easy talk, fun, praise of the person.
-  [/\bvi hadde god kjemi\b|\bdet var god kjemi\b/g, "we clicked"],
-  [/\bvi klikket(?: godt)?\b|\bvi passet godt sammen\b/g, "we clicked"],
+  [/\bvi hadde god kjemi\b|\bdet var god kjemi\b/g, "really enjoyed"],
+  [/\bvi klikket(?: godt)?\b|\bvi passet godt sammen\b/g, "really enjoyed"],
   [/\b(?:lett|enkel) a snakke med\b/g, "easy to talk"],
   [/\bvi lo mye\b|\bjeg hadde det (?:veldig )?(?:morsomt|goy)\b|\bvi hadde det morsomt\b/g, "had fun"],
   [/\bvi hadde det hyggelig\b/g, "had a good time"],
@@ -1628,7 +1638,7 @@ const NO_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\b(?:han|hun) er (?:veldig )?(?:sot|morsom|interessant|sympatisk|hyggelig|snill)\b|\bde er (?:veldig )?(?:sote|morsomme|interessante|sympatiske|hyggelige|snille)\b/g, "they are great"],
   // Meeting again: a repeat, another meeting, or doing it again.
   [/\bjeg vil (?:veldig )?gjerne motes igjen\b/g, "want to meet again"],
-  [/\bjeg vil (?:veldig )?gjerne (?:mote|se) (?:ham|henne|dem|[a-z][a-z'-]*) igjen\b/g, "want to meet again"],
+  [new RegExp(String.raw`\bjeg vil (?:veldig )?gjerne (?:mote|se) (?:ham|henne|hende|dem|(?!(?:${NO_NONPERSON})(?![a-z]))[a-z][a-z'-]*) igjen\b`, "g"), "want to meet again"],
   [/\bla oss motes igjen\b/g, "want to meet again"],
   [/\bjeg haper,? (?:at )?vi motes igjen\b/g, "want to meet again"],
   [/\bjeg kunne tenke meg a motes igjen\b/g, "want to meet again"],
