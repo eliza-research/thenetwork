@@ -87,6 +87,50 @@ export class BiometricRetentionProhibitedError extends Error {
 }
 
 /**
+ * Whether an array carries the signature of an L2-normalized float embedding
+ * — the canonical form of a face-recognition template (ArcFace 512-dim,
+ * dlib/FaceNet 128-dim, MobileFaceNet 192-dim): at least 64 finite
+ * non-integer components in [-1, 1], unit L2 norm, mixed signs, and
+ * near-all-distinct values. The conjunction is what makes this precise:
+ * score lists are short, probability distributions and histograms are
+ * non-negative (and distributions have L2 norm far below 1), count and
+ * timestamp arrays are integers, and unnormalized feature vectors do not
+ * have unit norm. Nothing in an age-assurance request or token legitimately
+ * carries a dense unit-norm float vector, so an array matching every trait
+ * at once is an embedding, and under a stem-free key (`features`, `vector`,
+ * `data`) the key checks above cannot see it.
+ */
+function isFloatEmbeddingTemplate(value: unknown[]): boolean {
+  if (value.length < 64) {
+    return false;
+  }
+  let sumSquares = 0;
+  let negatives = 0;
+  let positives = 0;
+  let nonIntegers = 0;
+  const distinct = new Set<number>();
+  for (const item of value) {
+    if (typeof item !== "number" || !Number.isFinite(item) || item < -1 || item > 1) {
+      return false;
+    }
+    sumSquares += item * item;
+    if (item < 0) negatives += 1;
+    else if (item > 0) positives += 1;
+    if (!Number.isInteger(item)) nonIntegers += 1;
+    distinct.add(item);
+  }
+  const l2Norm = Math.sqrt(sumSquares);
+  return (
+    l2Norm >= 0.99 &&
+    l2Norm <= 1.01 &&
+    negatives >= value.length * 0.1 &&
+    positives >= value.length * 0.1 &&
+    nonIntegers >= value.length * 0.9 &&
+    distinct.size >= value.length * 0.9
+  );
+}
+
+/**
  * Recursively asserts that a payload carries ZERO raw government ID scans, selfies, or
  * biometric templates. Throws `BiometricRetentionProhibitedError` on any violation.
  */
@@ -106,6 +150,9 @@ export function assertZeroBiometricRetention(payload: unknown, depth = 0): void 
     if (seen.has(value)) continue;
     seen.add(value);
     if (Array.isArray(value)) {
+      if (isFloatEmbeddingTemplate(value)) {
+        throw new BiometricRetentionProhibitedError(key);
+      }
       for (const item of value) stack.push({ value: item, key });
       continue;
     }
