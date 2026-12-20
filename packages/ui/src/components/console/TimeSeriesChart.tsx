@@ -108,7 +108,7 @@ export function TimeSeriesChart({
 
   const visibleSeries = resolved.filter((item) => item.visible);
   const allValues = visibleSeries.flatMap((item) => item.values.filter((v): v is number => v !== null && Number.isFinite(v)));
-  const rawMax = allValues.length ? Math.max(...allValues) : 1;
+  const rawMax = allValues.length ? Math.max(0, ...allValues) : 1;
   const rawMin = allValues.length ? Math.min(0, ...allValues) : 0;
   const maxVal = rawMax <= rawMin ? rawMin + 1 : rawMax;
   const minVal = rawMin;
