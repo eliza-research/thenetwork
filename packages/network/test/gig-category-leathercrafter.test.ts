@@ -22,3 +22,9 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a mover in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("a role marked not required does not set the category", () => {
+  expect(parseGigPosting("post a gig: need someone to fix a zipper in Brooklyn, leathercrafter not required, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a tailor in Brooklyn, leathercrafter not needed, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need 2 leathercrafters in Brooklyn, $50/hr")).toMatchObject({ category: "creative", slots: 2 });
+});
