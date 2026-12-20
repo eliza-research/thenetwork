@@ -84,10 +84,34 @@ function orderSpans(spans: TraceSpan[]): OrderedSpan[] {
   return result;
 }
 
+/** The payload as text. A circular reference, a BigInt or a value JSON cannot name is marked, never thrown. */
+function serializePayload(value: unknown): string {
+  if (typeof value === "string") return value;
+  const stack: unknown[] = [];
+  try {
+    const text = JSON.stringify(
+      value,
+      function (this: unknown, _key, each: unknown) {
+        if (typeof each === "bigint") return `${each}n`;
+        if (typeof each === "object" && each !== null) {
+          while (stack.length > 0 && stack[stack.length - 1] !== this) stack.pop();
+          if (stack.includes(each)) return "[circular]";
+          stack.push(each);
+        }
+        return each;
+      },
+      2,
+    );
+    return text ?? String(value);
+  } catch {
+    return String(value);
+  }
+}
+
 function PayloadBlock({ title, value }: { title: string; value: unknown }) {
   if (value === undefined) return null;
   const shredded = value === SHREDDED_TOKEN;
-  const serialized = shredded ? SHREDDED_TOKEN : typeof value === "string" ? value : JSON.stringify(value, null, 2);
+  const serialized = shredded ? SHREDDED_TOKEN : serializePayload(value);
   const containsShredded = !shredded && serialized.includes(SHREDDED_TOKEN);
 
   return (
