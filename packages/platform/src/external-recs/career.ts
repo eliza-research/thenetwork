@@ -39,6 +39,7 @@ function parseMcpStreamableBody(res: Response, body: string): Record<string, unk
   const trimmed = body.trim();
   if (contentType.includes("text/event-stream") || trimmed.startsWith("event:") || trimmed.startsWith("data:")) {
     let lastObj: Record<string, unknown> | undefined;
+    let lastResponse: Record<string, unknown> | undefined;
     let dataLines: string[] = [];
     const flush = () => {
       if (dataLines.length === 0) return;
@@ -49,6 +50,9 @@ function parseMcpStreamableBody(res: Response, body: string): Record<string, unk
         const parsed = JSON.parse(joined) as unknown;
         if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
           lastObj = parsed as Record<string, unknown>;
+          // A stream may carry JSON-RPC notifications/requests around the response;
+          // only the response (result/error, no method) answers the call.
+          if (!("method" in lastObj) && ("result" in lastObj || "error" in lastObj)) lastResponse = lastObj;
         }
       } catch {
         // ignore non-JSON SSE event
@@ -62,7 +66,7 @@ function parseMcpStreamableBody(res: Response, body: string): Record<string, unk
       }
     }
     flush();
-    return lastObj;
+    return lastResponse ?? lastObj;
   }
   try {
     const parsed = JSON.parse(trimmed) as unknown;
