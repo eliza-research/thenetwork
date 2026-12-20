@@ -1536,6 +1536,142 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Tagalog counterpart feedback, read from one table: every
+// cue is rewritten to the canonical English shape the readers
+// below already read, so "nagustuhan ko ang pagkikita",
+// "magkasundo kami", "wala kaming pagkakapareho",
+// "nakakailang ang pagkikita", "gusto kong makipagkita ulit"
+// and "ayokong makipagkita ulit" land in the same positive /
+// negative / again / decline states as their English forms.
+// Repeated spaces collapse first, so a double-spaced decline
+// ("ayokong  makipagkita  ulit") still declines. Word edges
+// are Unicode letter boundaries, not \b, and a captured name
+// is one full Unicode token, so "José" is never read as "Jos"
+// and declining "Robin" never declines "Rob". Guards run
+// first: gratitude ("salamat ulit" is thanks, not a repeat),
+// a hedge ("hindi ako sigurado kung gusto kong makipagkita
+// ulit", "baka gusto kong makipagkita kay Ana ulit") and a
+// negated negative ("hindi nakakabagot ang pagkikita", "hindi
+// siya bastos") stay unread, matching the English readers;
+// the hedge consumes its repeat cue for a named counterpart
+// exactly as for an unnamed one. A negated meet-again
+// ("ayokong makipagkita kay Ana ulit", "hindi ko gustong
+// makita si Ana ulit") is a decline, never an again, and is
+// matched before the generic fallback, so praise plus refusal
+// ("mabait siya, pero ayokong makipagkita ulit") still
+// declines and declining Ana never declines Marko. Praise and
+// dislike stay anchored to the meeting or the person, and the
+// unrelated-object guard (pagkain, kape, musika, pelikula)
+// runs before the generic "gusto ko" rewrite in both word
+// orders, so food, coffee, music, weather, staff and film
+// remarks never read as counterpart sentiment. Chemistry
+// praise ("magkasundo kami") rewrites to "really enjoyed",
+// never "we clicked", which the again reader reads as a
+// repeat. A body with no Tagalog marker is left untouched.
+const TL_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:pagkikita|magkasundo|salamat|gusto|ayoko|makipagkita|magkita|ulit|nakakabagot|bastos|mabait|palakaibigan|pagkakapareho|komportable|nakakailang|usapan|pelikula|pagkain|kape|panahon|nagustuhan|masaya|maganda|madaling kausap|nakakatawa|espesyal|sigurado|baka|kapatid|upuan|tauhan|masarap|pangit|kakaiba|musika|maayos ang lahat|nakilala|tawa|nag-enjoy|type|nakaramdam|sapat na|ulitin|madali siyang kausap)(?![\p{L}\p{M}])/u;
+const TL_NAME = String.raw`(?<name>(?!(?:siya|kapatid|kaibigan|pelikula|ulit|pero|bukas|mamaya|tauhan|staff|kanya|ito|iyan)(?![\p{L}\p{M}]))[\p{L}][\p{L}\p{M}'-]*)`;
+const TL_NAMED_DECLINE_KAY = new RegExp(String.raw`(?<![\p{L}\p{M}])(?:ayokong|ayoko nang|hindi ko gustong) makipagkita kay ${TL_NAME} ulit(?![\p{L}\p{M}])`, "gu");
+const TL_NAMED_DECLINE_SI = new RegExp(String.raw`(?<![\p{L}\p{M}])(?:ayokong|ayoko nang|hindi ko gustong) makita si ${TL_NAME} ulit(?![\p{L}\p{M}])`, "gu");
+const TL_OBJECT = String.raw`(?:pagkain|kape|musika|pelikula)`;
+const TL_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "salamat ulit" reads as
+  // "thanks again", which the again reader already strips.
+  [/(?<![\p{L}\p{M}])salamat(?: nang marami)? ulit(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])salamat(?: nang marami)?(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or unnamed,
+  // and consumes its repeat cue within its own clause.
+  [/(?<![\p{L}\p{M}])(?:hindi ako sigurado|hindi sigurado|baka|siguro)[^.!?;]*?(?:makipagkita(?: kay [\p{L}][\p{L}\p{M}'-]*| sa kanya)? ulit|makita (?:si [\p{L}][\p{L}\p{M}'-]*|siya) ulit|magkita ulit|kita ulit|ulitin ito)(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [/(?<![\p{L}\p{M}])(?:gusto kong|ayokong) (?:makipagkita(?: kay [\p{L}][\p{L}\p{M}'-]*| sa kanya)?|makita (?:si [\p{L}][\p{L}\p{M}'-]*|siya)) ulit[^.!?;]*?pero hindi ako sigurado(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film, a
+  // venue or its staff with a feedback adjective is not
+  // counterpart sentiment. Tagalog puts the predicate first
+  // ("masarap ang pagkain"), so that order is guarded too.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:masarap|maganda|nakakabagot|pangit|kakaiba|masaya) ang (?:pagkain|kape|pelikula|panahon|musika|restaurant)(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:matigas|komportable) ang upuan(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:bastos|mabait|palakaibigan) ang (?:tauhan|staff)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:gusto kong|ayokong) panoorin ulit ang pelikula(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:gusto kong|ayokong|hindi ko gustong) makipagkita sa (?:kapatid|kaibigan) ko ulit(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the food, coffee, music or film is not praise of
+  // the counterpart: the object guard runs before the generic
+  // "gusto ko" rewrite, for dislike as for praise, in both
+  // word orders.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:hindi ko gusto|gusto ko) ang ${TL_OBJECT}(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])ang ${TL_OBJECT},? (?:hindi ko gusto|gusto ko)(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  // Negated negatives stay negated in the shape the negation
+  // reader reads.
+  [/(?<![\p{L}\p{M}])hindi nakakabagot ang (?:pagkikita|usapan)(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])hindi siya bastos(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])(?:hindi nakakailang ang pagkikita|hindi ako nakaramdam ng ilang)(?![\p{L}\p{M}])/gu, "not uncomfortable"],
+  [/(?<![\p{L}\p{M}])hindi pangit ang pagkikita(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  [/(?<![\p{L}\p{M}])hindi kakaiba ang pakiramdam(?![\p{L}\p{M}])/gu, "it was not weird"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false, never
+  // again=true, and a named decline declines only that name.
+  [TL_NAMED_DECLINE_KAY, "don't want to meet them again"],
+  [TL_NAMED_DECLINE_SI, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:ayokong|ayoko nang|hindi ko gustong) makipagkita(?: sa kanya)? ulit(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:ayokong|ayoko nang|hindi ko gustong) makita siya ulit(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])wala akong balak(?: na)? makipagkita ulit(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ayokong ulitin ito(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])isang beses(?: lang)?,? sapat na(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no chemistry, no click, nothing in common, not
+  // my type.
+  [/(?<![\p{L}\p{M}])hindi kami magkasundo(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])wala kaming masyadong pagkakapareho(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])wala kaming pagkakapareho(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])kaunti lang ang pagkakapareho namin(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])hindi ko (?:siya )?type(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])hindi ko nagustuhan ang pagkikita(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])hindi (?:masaya|maganda) ang pagkikita(?![\p{L}\p{M}])/gu, "was not fun"],
+  // Negative: awkward, uncomfortable, rude, boring, weird,
+  // meh. Bare adjectives stay anchored to the meeting or the
+  // person, so a self state ("pagod ako") or a chair never
+  // reads.
+  [/(?<![\p{L}\p{M}])nakakailang ang pagkikita(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])nakaramdam ako ng ilang(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])hindi ako komportable(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])bastos siya(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])pangit ang pagkikita(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])nakakabagot ang (?:pagkikita|usapan)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])kakaiba ang pakiramdam(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])walang espesyal(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really enjoyed",
+  // never "we clicked", which the again reader reads as a
+  // repeat.
+  [/(?<![\p{L}\p{M}])(?:talagang )?magkasundo kami(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:madaling kausap siya|madali siyang kausap)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])tawa kami nang tawa(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])nag-enjoy ako(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])marami kaming pagkakapareho(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])masaya akong nakilala siya(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])komportable ako(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:nagustuhan ko ang pagkikita|gusto ko ang pagkikita|gusto ko siya)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])maayos ang lahat(?![\p{L}\p{M}])/gu, "went well"],
+  [/(?<![\p{L}\p{M}])(?:masaya|maganda) ang (?:pagkikita|usapan|gabi)(?: namin)?(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:mabait|palakaibigan|nakakatawa) siya(?![\p{L}\p{M}])/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it
+  // again. Named forms first, then the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])gusto kong makipagkita kay ${TL_NAME} ulit(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])gusto kong makita si ${TL_NAME} ulit(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [/(?<![\p{L}\p{M}])gusto kong makipagkita(?: sa kanya)? ulit(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])gusto ko siyang makita ulit(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])sana (?:magkita ulit tayo|makipagkita ulit)(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])(?:kita ulit tayo|magkita ulit tayo)(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])gusto kong ulitin ito(?![\p{L}\p{M}])/gu, "want to meet again"],
+];
+function tagalogFeedbackText(t: string, keepNamedDecline = false): string {
+  if (!TL_FEEDBACK_MARKER.test(t)) return t;
+  let out = t.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name} again`;
+    out = out.replace(TL_NAMED_DECLINE_KAY, keep);
+    out = out.replace(TL_NAMED_DECLINE_SI, keep);
+  }
+  for (const [rx, repl] of TL_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1687,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = tagalogFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1740,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = tagalogFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
