@@ -20,6 +20,12 @@ describe("whole-offer rejection spelled with options/slots", () => {
     "none of the dates work for me",
     "those times don't work",
     "both times don't work",
+    "both dates don't work",
+    "both dates are bad",
+    "both of those dates don't work",
+    "all dates don't work",
+    "all the dates don't work",
+    "yes, but both dates don't work",
   ])("reads %j as yes-but-none-of-those, refusing every offered key", reply => {
     const parsed = parseProbeReply(reply, opts);
     expect(parsed.keys, reply).toEqual([]);
@@ -28,6 +34,8 @@ describe("whole-offer rejection spelled with options/slots", () => {
 
   test("a positive options reply still picks", () => {
     expect(parseProbeReply("both options work", opts).keys).toEqual(["a", "b"]);
+    expect(parseProbeReply("both dates work", opts).keys).toEqual(["a", "b"]);
+    expect(parseProbeReply("both dates are good", opts).keys).toEqual(["a", "b"]);
     const pick = parseProbeReply("Saturday doesn't work, Sunday does", opts);
     expect(pick.answer).toBe("yes");
     expect(pick.keys).toEqual(["b"]);
