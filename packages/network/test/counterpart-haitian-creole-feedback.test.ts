@@ -9,6 +9,7 @@ describe("Haitian Creole counterpart feedback", () => {
       "sware a te bon anpil", "rankont la te amizan",
       "nou te pase yon bon moman", "nou te ri anpil",
       "mwen te pran plezi anpil", "nou te byen antann nou",
+      "nou byen antann nou",
       "nou gen anpil bagay an komen", "li fasil pou pale avè l",
       "li fasil pou pale avèk li", "li janti anpil",
       "li zanmitay", "li komik",
@@ -34,7 +35,8 @@ describe("Haitian Creole counterpart feedback", () => {
       "mwen te malalèz", "li te malelve",
       "li pa t polit", "rankont la te terib",
       "anbyans la te dwòl", "pa t gen anyen espesyal",
-      "nou pa t byen antann nou", "reyinyon an te annwiyan",
+      "nou pa t byen antann nou", "nou pa byen antann nou",
+      "reyinyon an te annwiyan",
       "sware a pa t bon", "li malelve, rankont la te annwiyan",
       "nou pa gen anyen an komen, li pa tip mwen",
       "mwen te malalèz, anbyans la te dwòl",
@@ -147,6 +149,10 @@ describe("Haitian Creole counterpart feedback", () => {
       ["nothing in common", "negative", false],
       ["thanks again", "neutral", false],
       ["fim nan te bon anpil", "neutral", false],
+      // Present-tense chemistry: praise is not a repeat, and
+      // the negated form never falls through to a positive cue.
+      ["nou byen antann nou", "positive", false],
+      ["nou pa byen antann nou", "negative", false],
       ["chèz la te di", "neutral", false],
       ["it was great, mèsi anpil", "positive", false],
       ["kafe a te bon anpil", "neutral", false],
