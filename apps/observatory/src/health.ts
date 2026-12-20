@@ -50,10 +50,14 @@ export interface AlertInput {
 
 const LEVEL = { bad: 0, warn: 1, info: 2 } as const;
 
+/** A count of things is a whole number above zero; anything else (negative, fractional, non-finite) is no count. */
+const wholeCount = (n: number | null | undefined): number => (typeof n === "number" && Number.isSafeInteger(n) && n > 0 ? n : 0);
+
 export function healthAlerts(x: AlertInput): HealthAlert[] {
   const out: HealthAlert[] = [];
   const add = (level: HealthAlert["level"], key: string, count: number, text: string) => out.push({ level, key, count, text });
-  if (x.reviewExpired > 0) add("bad", "review_sla_missed", x.reviewExpired, `${x.reviewExpired} review item(s) expired unsent in the last 24 h (SLA missed)`);
+  const reviewExpired = wholeCount(x.reviewExpired);
+  if (reviewExpired) add("bad", "review_sla_missed", reviewExpired, `${reviewExpired} review item(s) expired unsent in the last 24 h (SLA missed)`);
   const overdue = x.reviewOpen.filter(r => reviewLate(x.now, r.deadline)).length;
   const near = x.reviewOpen.filter(r => nearReviewDeadline(x.now, r.deadline)).length;
   if (overdue) add("bad", "review_overdue", overdue, `${overdue} review item(s) past the SLA and not yet expired`);
@@ -62,11 +66,15 @@ export function healthAlerts(x: AlertInput): HealthAlert[] {
   if (late && x.sla) add("bad", "review_app_sla", late, `${late} review item(s) waiting longer than the ${x.sla.app} SLA (${x.sla.hours} h)`);
   if (near) add("warn", "review_near_sla", near, `${near} review item(s) due within 1 hour`);
   if (x.reviewOpen.length) add("info", "review_queue", x.reviewOpen.length, `${x.reviewOpen.length} item(s) waiting for review`);
-  if (x.deferred !== null && x.deferred > 0)
-    add(x.deferred >= DEFERRED_WARN ? "warn" : "info", "deferred_backlog", x.deferred, `${x.deferred} send(s) waiting for the sending window`);
-  for (const [reason, n] of Object.entries(x.refusals).sort((a, b) => b[1] - a[1]))
-    if (n > 0) add("info", `send_refused:${reason}`, n, `${n} send(s) refused in the last 24 h: ${reason.replace(/_/g, " ")}`);
-  if (x.guardBlocked > 0) add("warn", "guard_blocked", x.guardBlocked, `The leak guard stopped ${x.guardBlocked} message(s) in the last 24 h`);
+  const deferred = wholeCount(x.deferred);
+  if (deferred)
+    add(deferred >= DEFERRED_WARN ? "warn" : "info", "deferred_backlog", deferred, `${deferred} send(s) waiting for the sending window`);
+  for (const [reason, raw] of Object.entries(x.refusals).sort((a, b) => b[1] - a[1])) {
+    const n = wholeCount(raw);
+    if (n) add("info", `send_refused:${reason}`, n, `${n} send(s) refused in the last 24 h: ${reason.replace(/_/g, " ")}`);
+  }
+  const guardBlocked = wholeCount(x.guardBlocked);
+  if (guardBlocked) add("warn", "guard_blocked", guardBlocked, `The leak guard stopped ${guardBlocked} message(s) in the last 24 h`);
   if (x.expectEngine) {
     if (x.matchingLocked) add("info", "matching_off", 0, "Proactive matching is locked: the Network service says this app may not match (joins, onboarding and safety only)");
     else if (!x.matchingEnabled) add("info", "matching_off", 0, "Proactive matching is off (admin switch): no engine runs");
@@ -76,9 +84,10 @@ export function healthAlerts(x: AlertInput): HealthAlert[] {
       add("bad", "matcher_heartbeat", h, `Last engine run was ${h} h ago (expected daily)`);
     }
   }
-  if (x.invariants) add("bad", "invariant_violations", x.invariants, `${x.invariants} invariant violation(s)`);
-  if (x.canaryLeaks) add("bad", "canary_leaks", x.canaryLeaks, `${x.canaryLeaks} canary leak(s)`);
-  if (x.minorContacts) add("bad", "minor_contacts", x.minorContacts, `${x.minorContacts} minor contact(s)`);
+  const invariants = wholeCount(x.invariants), canaryLeaks = wholeCount(x.canaryLeaks), minorContacts = wholeCount(x.minorContacts);
+  if (invariants) add("bad", "invariant_violations", invariants, `${invariants} invariant violation(s)`);
+  if (canaryLeaks) add("bad", "canary_leaks", canaryLeaks, `${canaryLeaks} canary leak(s)`);
+  if (minorContacts) add("bad", "minor_contacts", minorContacts, `${minorContacts} minor contact(s)`);
   out.push(...(x.extra ?? []));
   return out.sort((a, b) => LEVEL[a.level] - LEVEL[b.level]);
 }
