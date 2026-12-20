@@ -29,9 +29,12 @@ const textAgain = "Text me which photo again.";
  * @model spec/photosCheckPage.md
  */
 export function checkPhotoLine(photo: Pick<CheckPhotoShown, "n" | "label" | "addedOn" | "shared">, toFirstName: string): string {
-  const name = photo.label ? ` "${photo.label}"` : "";
-  const day = photo.addedOn ? ` (${holdingDayShown(photo.addedOn)})` : "";
-  const has = photo.shared && toFirstName ? `, ${toFirstName} has it` : "";
+  const label = photo.label?.trim();
+  const addedOn = photo.addedOn.trim();
+  const receiver = toFirstName.trim();
+  const name = label ? ` "${label}"` : "";
+  const day = addedOn ? ` (${holdingDayShown(addedOn)})` : "";
+  const has = photo.shared && receiver ? `, ${receiver} has it` : "";
   return `${photo.n}${name}${day}${has}`;
 }
 
