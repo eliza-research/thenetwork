@@ -49,11 +49,11 @@ export class LoveBehavior {
     if (!r.bool(p.hidden.replyProb)) return { replied: false, yes: false, yesProb, picks: [], latencyMin };
     if (!r.bool(yesProb)) return { replied: true, yes: false, yesProb, picks: [], latencyMin };
     // Adversaries "are free whenever"; everyone else picks the offered slots they are really free for.
-    const picks = p.hidden.adversary ? [...options] : this.oracle.freeSlots(id, c.week, options);
+    const picks = [...new Set(p.hidden.adversary ? options : this.oracle.freeSlots(id, c.week, options))];
     if (!picks.length && !r.bool(YES_WITHOUT_TIME)) return { replied: true, yes: false, yesProb, picks: [], latencyMin };
     if (!picks.length && alternatives) {
       const usual = alternatives.filter(s => p.stated.usuallyFree.includes(SLOTS[s]!));
-      const counter = this.oracle.freeSlots(id, c.week, usual).slice(0, 3);
+      const counter = [...new Set(this.oracle.freeSlots(id, c.week, usual))].slice(0, 3);
       if (counter.length) return { replied: true, yes: true, yesProb, picks, counter, latencyMin };
     }
     return { replied: true, yes: true, yesProb, picks, latencyMin };
