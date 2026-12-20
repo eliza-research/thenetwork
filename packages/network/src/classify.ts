@@ -1594,7 +1594,7 @@ const SQ_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\bndoshta (?:do te doja|do doja|dua) te (?:takoheshim|takohemi) perseri\b|\bndoshta do te takoheshim perseri\b/g, "not sure about meeting"],
   // Unrelated subjects stay unread: food, weather, a film or a
   // venue with a feedback adjective is not counterpart sentiment.
-  [/\bushqimi ishte (?:shume )?(?:i shkelqyer|i tmerrshem|i mire)\b|\bfilmi ishte (?:shume )?(?:i merzitshem|interesant|i shkelqyer|argetues)\b|\bdarka ishte (?:shume )?(?:e shkelqyer|e tmerrshme|e kendshme)\b|\bmuzika ishte (?:shume )?(?:e bukur|e merzitshme)\b|\bmoti ishte (?:shume )?(?:i bukur|i keq|i tmerrshem)\b|\bfotografite ishin (?:shume )?(?:te bukura|interesante)\b/g, "it was noted"],
+  [/\bushqimi ishte (?:shume )?(?:i shkelqyer|i tmerrshem|i mire)\b|\bfilmi ishte (?:shume )?(?:i merzitshem|interesant|i shkelqyer|argetues|i kendshem|i bukur|i mire|i tmerrshem)\b|\bdarka ishte (?:shume )?(?:e shkelqyer|e tmerrshme|e kendshme|e merzitshme|e bukur|e mire)\b|\bmuzika ishte (?:shume )?(?:e bukur|e merzitshme)\b|\bmoti ishte (?:shume )?(?:i bukur|i keq|i tmerrshem)\b|\bfotografite ishin (?:shume )?(?:te bukura|interesante)\b/g, "it was noted"],
   [/\bkarrigia ishte e pakendshme\b/g, "it was noted"],
   [/\bkamerieri ishte (?:shume )?(?:i pasjellshem|i sjellshem)\b|\bkamerierja ishte (?:shume )?(?:e pasjellshme|e sjellshme)\b/g, "it was noted"],
   [/\b(?:do te doja|do doja|dua) ta shoh filmin perseri\b|\bnuk dua ta shoh filmin perseri\b/g, "it was noted"],
@@ -1607,7 +1607,7 @@ const SQ_FEEDBACK_TABLE: [RegExp, string][] = [
   [new RegExp(String.raw`\bnuk me pelqeu ${SQ_DEMONSTRATIVE}${SQ_OBJECT}\b|\b${SQ_DEMONSTRATIVE}${SQ_OBJECT} nuk me pelqeu\b`, "g"), "it was noted"],
   // Negated negatives stay negated in the shape the negation
   // reader reads.
-  [/\bnuk ishte (?:i merzitshem|e merzitshme|merzitshem)\b|\b(?:takimi|biseda) nuk ishte (?:i merzitshem|e merzitshme)\b/g, "it was not boring"],
+  [/\bnuk ishte (?:shume )?(?:i merzitshem|e merzitshme|merzitshem)\b|\b(?:takimi|biseda) nuk ishte (?:shume )?(?:i merzitshem|e merzitshme)\b/g, "it was not boring"],
   [/\bnuk u ndjeva ne siklet\b|\bnuk ndjeva siklet\b/g, "not uncomfortable"],
   [/\bnuk ishte (?:shume )?(?:i pasjellshem|e pasjellshme)\b/g, "they were not rude"],
   [/\bnuk eshte (?:shume )?(?:i cuditshem|e cuditshme)\b/g, "it was not weird"],
@@ -1620,12 +1620,12 @@ const SQ_FEEDBACK_TABLE: [RegExp, string][] = [
   [SQ_NAMED_DECLINE_ME, "don't want to meet them again"],
   [SQ_NAMED_DECLINE_ME_LAST, "don't want to meet them again"],
   [SQ_NAMED_DECLINE_SEE, "don't want to meet them again"],
-  [/\bnuk dua te (?:takoheshim|takohemi) (?:perseri|me)\b|\bnuk dua (?:perseri|me) te (?:takoheshim|takohemi)\b|\bnuk do te doja te (?:takoheshim|takohemi) perseri\b/g, "don't want to meet them again"],
-  [/\bnuk dua ta (?:shoh|takoj) (?:perseri|me)\b|\bnuk dua (?:perseri|me) ta (?:shoh|takoj)\b/g, "don't want to meet them again"],
+  [/\bnuk (?:dua|do te doja|do doja) te (?:takoheshim|takohemi) (?:perseri|me)\b|\bnuk (?:dua|do te doja|do doja) (?:perseri|me) te (?:takoheshim|takohemi)\b/g, "don't want to meet them again"],
+  [/\bnuk (?:dua|do te doja|do doja) ta (?:shoh|takoj) (?:perseri|me)\b|\bnuk (?:dua|do te doja|do doja) (?:perseri|me) ta (?:shoh|takoj)\b/g, "don't want to meet them again"],
   [/\bnuk dua te takohesha (?:perseri|me) me te\b|\bme te nuk dua te takohesha (?:perseri|me)\b/g, "don't want to meet them again"],
   [/\bnuk dua (?:nje )?takim tjeter\b/g, "don't want to meet them again"],
   [/\bnuk ka kuptim te (?:takoheshim|takohemi) perseri\b/g, "don't want to meet them again"],
-  [/\bnuk dua ta perserisim\b/g, "don't want to meet them again"],
+  [/\bnuk (?:dua|do te doja|do doja) ta perserisim\b/g, "don't want to meet them again"],
   [/\bnje here mjafton\b/g, "don't want to meet them again"],
   // Negative: no chemistry, no click, nothing in common, not my
   // type.
@@ -1755,7 +1755,18 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = albanianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
+  const lowered = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  // Inflected variants only count for a name the Albanian table
+  // actually captured: generating "robin" from Rob would turn an
+  // English refusal of Robin into a refusal of Rob.
+  const captured = new Set<string>();
+  const foldedBody = albanianLatinText(lowered).replace(/\s+/g, " ");
+  for (const rx of [SQ_NAMED_DECLINE_ME_FIRST, SQ_NAMED_DECLINE_SEE_FIRST, SQ_NAMED_DECLINE_ME, SQ_NAMED_DECLINE_ME_LAST, SQ_NAMED_DECLINE_SEE]) {
+    for (const m of foldedBody.matchAll(new RegExp(rx.source, "g"))) {
+      if (m.groups?.name) captured.add(m.groups.name);
+    }
+  }
+  let t = albanianFeedbackText(lowered, true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
@@ -1769,7 +1780,7 @@ export function againDeclineForCounterpart(body: string, names: string[]): boole
       : folded.endsWith("e") || folded.endsWith("o") || folded.endsWith("u") ? [`${folded}n`]
       : folded.endsWith("i") ? [`${folded.slice(0, -1)}in`, `${folded}n`]
       : [`${folded}in`];
-    for (const variant of new Set([key, folded, ...accusative])) {
+    for (const variant of new Set([key, folded, ...accusative.filter((v) => captured.has(v))])) {
       const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       t = t
         .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
