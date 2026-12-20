@@ -1558,8 +1558,8 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // declines Jan.
 const RO_FEEDBACK_MARKER = /\b(?:intaln\w*|placut|multumesc|chimie|in comun|stanjen\w*|plictis\w*|nepoliticos|nepoliticoasa|grozav\w*|minunat\w*|dragut\w*|amuzant\w*|simpatic\w*|distrat|ciudat\w*|groaznic\w*|conversatia|din nou|tipul meu|pentru mine|inteles|potrivit|inconfortabil|placere|cunostinta|mers bine|mers prost|neplacut\w*|jenant\w*|asa si asa|nimic special|de ajuns|rostul|ne mai|sa ne|usor|ras|interesant\w*|distractiv|bucur|cunoscut|rece|vad)\b/;
 const RO_NAME = String.raw`(?<name>(?!(?:ea|el|tine|noi|voi|din|nou|mai)\b)[a-z]+(?:-[a-z]+)?)`;
-const RO_NAMED_DECLINE_BEFORE = new RegExp(String.raw`\bnu (?:vreau sa ma mai intalnesc|mai vreau sa ma intalnesc|vreau sa ma intalnesc) cu ${RO_NAME}(?: din nou)?\b`, "g");
-const RO_NAMED_DECLINE_AFTER = new RegExp(String.raw`\bnu vreau sa ma intalnesc din nou cu ${RO_NAME}\b`, "g");
+const RO_NAMED_DECLINE_BEFORE = new RegExp(String.raw`\bnu (?:vreau sa ma mai intalnesc|mai vreau sa ma intalnesc|vreau sa ma intalnesc|as vrea sa ma mai intalnesc|as vrea sa ma intalnesc) cu ${RO_NAME}(?: din nou)?\b`, "g");
+const RO_NAMED_DECLINE_AFTER = new RegExp(String.raw`\bnu (?:vreau|as vrea) sa ma intalnesc din nou cu ${RO_NAME}\b`, "g");
 const RO_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "mulțumesc din nou" reads as "thanks
   // again", which the again reader already strips before a yes.
@@ -1582,8 +1582,9 @@ const RO_FEEDBACK_TABLE: [RegExp, string][] = [
   // Declining to meet again, named or not, before any repeat cue is read.
   [RO_NAMED_DECLINE_BEFORE, "don't want to meet them again"],
   [RO_NAMED_DECLINE_AFTER, "don't want to meet them again"],
-  [/\bnu vreau sa ne mai (?:intalnim|vedem)\b|\bnu vreau sa ne (?:intalnim|vedem) din nou\b|\bnu mai vreau sa ne (?:intalnim|vedem)\b/g, "don't want to meet them again"],
-  [/\bnu mai vreau sa (?:o|il) vad\b|\bnu vreau sa (?:o|il) mai vad\b|\bnu vreau sa-l mai vad\b|\bnu mai vreau sa-l vad\b/g, "don't want to meet them again"],
+  [/\bnu (?:vreau|as vrea) sa ne mai (?:intalnim|vedem)\b|\bnu (?:vreau|as vrea) sa ne (?:intalnim|vedem) din nou\b|\bnu mai vreau sa ne (?:intalnim|vedem)\b|\bnu ne vom mai (?:intalni|vedea)\b/g, "don't want to meet them again"],
+  [/\bnu (?:vreau|as vrea) sa ma (?:mai )?intalnesc cu (?:ea|el)(?: din nou)?\b|\bnu (?:vreau|as vrea) sa ma intalnesc din nou cu (?:ea|el)\b|\bnu m-as intalni din nou cu (?:ea|el)\b/g, "don't want to meet them again"],
+  [/\bnu mai vreau sa (?:o|il) vad\b|\bnu (?:vreau|as vrea) sa (?:o|il) mai vad\b|\bnu (?:vreau|as vrea) sa (?:o|il) vad din nou\b|\bnu (?:vreau|as vrea) sa-l mai vad\b|\bnu mai vreau sa-l vad\b|\bnu (?:vreau|as vrea) sa-l vad din nou\b/g, "don't want to meet them again"],
   [/\bnu vad rostul sa ne (?:mai )?(?:intalnim|vedem)(?: din nou)?\b/g, "don't want to meet them again"],
   [/\bo data (?:e|este) de ajuns\b|\bo data ajunge\b|\bo data e suficient\b/g, "don't want to meet them again"],
   // Negative: no chemistry, no click, nothing in common, not my type.
@@ -1593,7 +1594,7 @@ const RO_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\bputine in comun\b|\bnu avem multe in comun\b/g, "not much in common"],
   [/\bnu (?:e|este) tipul meu\b/g, "not my type"],
   [/\bnu (?:e|este) pentru mine\b/g, "not for me"],
-  [/\bnu mi-a placut(?: intalnirea| de ea| de el)?\b|\bnu a fost deloc distractiv\b/g, "didn't enjoy"],
+  [/\bnu mi-a placut(?: intalnirea| de ea| de el)?\b|\bnu a fost (?:deloc )?distractiv\b/g, "didn't enjoy"],
   [/\bintalnirea nu a mers bine\b|\btotul a mers prost\b|\ba mers prost\b|\bnu a fost (?:foarte )?grozav[ae]?\b|\bnu a fost (?:foarte )?placut[ae]?\b/g, "was not great"],
   // Negative: awkward, uncomfortable, rude, boring, weird, meh. Bare
   // adjectives stay anchored to the meeting or the person, so a self
@@ -1633,7 +1634,7 @@ function romanianFeedbackText(t: string, keepNamedDecline = false): string {
   if (!RO_FEEDBACK_MARKER.test(folded)) return t;
   let out = folded;
   if (keepNamedDecline) {
-    const keep = (_m, name) => `don't want to meet ${name} again`;
+    const keep = (_m: string, name: string) => `don't want to meet ${name} again`;
     out = out.replace(RO_NAMED_DECLINE_BEFORE, keep);
     out = out.replace(RO_NAMED_DECLINE_AFTER, keep);
   }
