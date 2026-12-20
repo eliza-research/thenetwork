@@ -136,7 +136,7 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
     case "booked_cancelled": text = `${name(p.memberId)} called off the booked plan${p.told ? " (told us)" : " (no reply to us)"}; the others hear it is off, not why`; severity = "warn"; keep("told"); break;
     case "plan_confirmed": text = `${name(p.memberId)} confirmed the booked plan${p.how === "silence" ? " (silence: the 48-hour opt-out passed)" : ""}`; severity = "good"; keep("how"); break;
     case "plan_conflict": text = `${name(p.memberId)} was left out at booking: already booked near the start or a calendar conflict; they hear only that the plan did not come together`; severity = "warn"; break;
-    case "plan_probe_unavailable": text = `${name(p.memberId)}: the plan invitation never went out (known not delivered); the seat was released, not a decline or an unanswered invitation`; severity = "warn"; keep("reason"); break;
+    case "plan_probe_unavailable": text = `${typeof p.memberId === "string" && p.memberId.trim() ? name(p.memberId) : "A member"}: the plan invitation never went out (known not delivered); the seat was released, not a decline or an unanswered invitation`; severity = "warn"; keep("reason"); break;
     case "availability_offer": text = "Offered calendar free/busy (CALENDAR) and the weekly check-in (WEEKLY), once, in the first booked plan"; break;
     case "calendar_consent": text = p.on === false ? "Calendar free/busy turned off" : "Calendar free/busy: consent recorded (no calendar source yet)"; keep("on"); break;
     case "weekly_checkin_consent": text = p.on === false ? "Weekly check-in turned off" : "Weekly check-in on (Sundays, in their send window)"; keep("on"); break;
