@@ -109,7 +109,7 @@ export async function call(method: "GET" | "POST", path: string, body?: Readonly
   if (response.ok) return object ? { ok: true, data: object } : { ok: false, error: "api_unreachable", status: response.status };
   if (response.status === 401) return { ok: false, error: "unauthorized", status: 401 };
   if (response.status === 429) return { ok: false, error: "rate_limited", status: 429 };
-  const named = object && typeof object.error === "string" ? platformErrors[object.error] : undefined;
+  const named = object && typeof object.error === "string" ? platformErrors[object.error.trim()] : undefined;
   if (named) return { ok: false, error: named, status: response.status };
   if (!object) return { ok: false, error: "api_unreachable", status: response.status };
   return { ok: false, error: response.status >= 500 ? "server" : "unknown", status: response.status };
