@@ -653,8 +653,10 @@ export class RealSource implements DataSource {
       });
     }
     for (const v of (dbVenues as any[] | null) ?? []) {
+      const coords = venueCoords(v);
+      if (!coords) continue; // a venue row without real coordinates is not a place a meeting can be
       venueById.set(String(v.id), {
-        id: String(v.id), name: String(v.name), lat: Number(v.lat), lng: Number(v.lon),
+        id: String(v.id), name: String(v.name), lat: coords.lat, lng: coords.lng,
         neighborhood: v.neighborhood ? String(v.neighborhood) : undefined,
         ...(v.arrival_landmark ? { arrivalLandmark: String(v.arrival_landmark) } : {}),
         status: toCoreVenueStatus(v.status), category: String(v.category), priceTier: Number(v.price_tier) as VenuePriceTier,
@@ -1772,6 +1774,12 @@ function parsePersonaStats(raw: unknown, fallback?: unknown): Record<string, { a
     }
   }
   return out;
+}
+
+/** A database venue row's coordinates: only a real place on Earth, else no venue. */
+export function venueCoords(v: any): { lat: number; lng: number } | undefined {
+  const lat = Number(v?.lat), lng = Number(v?.lon ?? v?.lng);
+  return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : undefined;
 }
 
 export function obsVenueFromRow(r: any): ObsVenue {
