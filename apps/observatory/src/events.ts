@@ -38,7 +38,9 @@ function timeFormatterFor(city?: unknown): { fmt: Intl.DateTimeFormat; label: st
   const label = c === "nyc" ? "New York" : (spec?.name ?? "New York");
   return { fmt, label, tz };
 }
-const cityTime = (t: unknown, city?: unknown) => (typeof t === "number" && Number.isFinite(t) ? timeFormatterFor(city).fmt.format(t) : "later");
+/** A timestamp Intl can actually format: finite is not enough, Date range is +-8.64e15 ms. */
+const formattableTime = (t: unknown): t is number => typeof t === "number" && Number.isFinite(t) && Math.abs(t) <= 8.64e15;
+const cityTime = (t: unknown, city?: unknown) => (formattableTime(t) ? timeFormatterFor(city).fmt.format(t) : "later");
 /** Picked time keys ("a", "c"), or "none". */
 const picks = (p: unknown) => (Array.isArray(p) ? (p.length ? p.join(", ") : "none") : undefined);
 /** Availability tags ("evening:Tue") as words ("Tue evening"). */
@@ -71,7 +73,7 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
     case "member_accepted": text = `${name(row.actor_id ?? "")} said yes`; severity = "good"; break;
     case "member_declined": text = `${name(row.actor_id ?? "")} passed`; break;
     case "meeting_scheduled":
-      if (typeof p.previousAt === "number" && Number.isFinite(p.previousAt) && Number.isFinite(p.at)) {
+      if (formattableTime(p.previousAt) && formattableTime(p.at)) {
         const { tz, label } = timeFormatterFor(p.city);
         text = `Meeting rescheduled: ${describeBookingStart(p.previousAt, tz)} → ${describeBookingStart(p.at, tz)} (${label} time)`;
         keep("previousAt", "at", "city");
