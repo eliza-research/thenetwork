@@ -1536,6 +1536,108 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Polish counterpart feedback, read from one table: every cue is rewritten
+// to the canonical English shape the readers below already read, so
+// "było fantastycznie", "kliknęło od razu", "nic wspólnego", "chcę się
+// z nią znowu spotkać" and "nie chcę się z nim więcej spotykać" land in
+// the same positive / negative / again / decline states as their English
+// forms. Diacritics are folded (ą/ć/ę/ń/ó/ś/ź/ż by decomposition, ł as l).
+// Guards run first: gratitude ("dziękuję jeszcze raz" is thanks, not a
+// repeat), a hedge ("nie wiem, czy chcę się z nią znowu spotkać") and a
+// negated negative ("nie było niezręcznie", "on nie był nieuprzejmy")
+// stay unread, matching the English readers; praise and dislike stay
+// anchored to the meeting or the person, so food, venue and film remarks
+// ("jedzenie było fantastyczne", "chcę znowu zobaczyć film", "film był
+// nudny") never read as counterpart sentiment. A body with no Polish
+// marker is left untouched. A named decline keeps its name when the
+// caller asks about one counterpart, so declining Maria never declines
+// Jan.
+const PL_FEEDBACK_MARKER = /\b(?:fantastycznie|swietnie|wspaniale|cudownie|fajnie|chemia|chemii|chemie|czulem|czulam|kliknelo|zaiskrzylo|wspolnego|moj typ|moim typie|dziekuje|smialismy|bawilem|bawilam|atmosfera|urocza|niezrecznie|niekomfortowo|nieuprzejmy|niegrzeczna|nudno|nudna|nudny|dziwna|dziwnie|okropnie|znowu|spotkac|spotkamy|spotkanie|spotkania|kolejnego|zadnego|rozmowa|latwo sie|podobalo|podobala|spodobal|poszlo|bylo|chce|chcialbym|chcialabym|powinnismy|mam nadzieje|zrobmy|jeszcze raz|nie dla mnie|tak sobie|dogadywalismy|zrozumielismy|zabawny|mila|wieczor)\b/;
+const PL_NAME = String.raw`(?<name>(?!nia\b|nim\b|jej\b|go\b|filmu\b|filmem\b|jedzenia\b|znowu\b|wiecej\b|sie\b|z\b|nie\b)[a-z]+)`;
+const PL_NAMED_DECLINE = new RegExp(String.raw`\bnie\s+chce\s+sie\s+(?:znowu|wiecej)\s+(?:spotkac|spotykac)\s+z\s+${PL_NAME}\b|\bnie\s+chce\s+(?:znowu|wiecej)\s+(?:spotkac|widziec)\s+${PL_NAME}\b`, "g");
+const PL_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "dziękuję jeszcze raz" reads as "thanks
+  // again", which the again reader already strips before a yes.
+  [/\bdziekuje\s+(?:bardzo\s+)?jeszcze\s+raz\b/g, "thanks again"],
+  [/\bdziekuje\b/g, "thanks"],
+  // A hedge about repeating is not a yes, and consumes its repeat cue.
+  [/\bnie\s+wiem,?\s+czy\s+chce\s+sie\s+z\s+(?:nia|nim)\s+znowu\s+spotkac\b/g, "not sure about meeting"],
+  [/\bnie\s+wiem,?\s+czy\s+powinnismy\s+sie\s+znowu\s+spotkac\b/g, "not sure about meeting"],
+  // Unrelated subjects stay unread: a film, food or a venue with a
+  // feedback adjective is not counterpart sentiment.
+  [/\b(?:film|jedzenie|lekcja|restauracja|bar|kawiarnia|pizza|wino|kawa)\s+(?:byl|byla|bylo)\s+(?:bardzo\s+|naprawde\s+)?(?:fantastyczny|fantastyczna|fantastyczne|pyszne|pyszna|nudny|nudna|nudne|okropny|okropna|fajny|fajna|mily|mila|mile)\b/g, "it was noted"],
+  [/\bnie\s+podobala\s+mi\s+sie\s+(?:restauracja|kawiarnia|pizza|lekcja)\b|\bpodobalo\s+mi\s+sie\s+(?:jedzenie|wino|miejsce)\b|\bpodobal\s+mi\s+sie\s+film\b/g, "it was noted"],
+  [/\bchce\s+znowu\s+zobaczyc\s+film\b|\bnie\s+chce\s+znowu\s+widziec\s+filmu\b/g, "it was noted"],
+  [/\b(?:kelnerka|kelner|nauczyciel|nauczycielka|szef|szefowa)\s+(?:jest|byl|byla)\s+(?:bardzo\s+)?(?:mila|mily|nieuprzejmy|nieuprzejma|dziwna|dziwny)\b/g, "it was noted"],
+  // Negated negatives stay negated in the shape the negation reader reads.
+  [/\bnie\s+bylo\s+(?:niezrecznie|niekomfortowo|dziwnie)\b/g, "it was not awkward"],
+  [/\bnie\s+bylo\s+nudno\b|\brozmowa\s+nie\s+byla\s+nudna\b/g, "it was not boring"],
+  [/\bnie\s+bylo\s+okropnie\b/g, "it was not terrible"],
+  [/\b(?:on|ona)\s+nie\s+(?:byl|byla)\s+(?:nieuprzejmy|nieuprzejma|niegrzeczny|niegrzeczna|nudny|nudna|dziwny|dziwna)\b/g, "they were not rude"],
+  [/\bnie\s+czulem\s+sie\s+(?:niezrecznie|niekomfortowo)\b|\bnie\s+czulam\s+sie\s+(?:niezrecznie|niekomfortowo)\b/g, "not uncomfortable"],
+  // Declining to meet again, named or not, before any repeat cue is read.
+  [PL_NAMED_DECLINE, "don't want to meet them again"],
+  [/\bnie\s+chce\s+sie\s+z\s+(?:nia|nim)\s+(?:znowu|wiecej)\s+(?:spotkac|spotykac)\b|\bnie\s+chce\s+sie\s+(?:znowu|wiecej)\s+spotkac\s+z\s+(?:nia|nim)\b/g, "don't want to meet them again"],
+  [/\bnie\s+chce\s+(?:jej|go)\s+znowu\s+widziec\b|\bnie\s+chce\s+znowu\s+widziec\s+(?:jej|go)\b/g, "don't want to meet them again"],
+  [/\bnie\s+chce\s+sie\s+wiecej\s+(?:spotkac|spotykac)\b|\bnie\s+chce\s+kolejnego\s+spotkania\b|\bzadnego\s+kolejnego\s+spotkania\b/g, "don't want to meet them again"],
+  [/\bnie\s+spotkamy\s+sie\s+wiecej\b/g, "don't want to meet them again"],
+  // Negative: no chemistry, no click, nothing in common, not my type.
+  [/\bbrak\s+chemii\b|\bnie\s+bylo\s+chemii\b|\bzero\s+chemii\b/g, "no chemistry"],
+  [/\bnie\s+kliknelo\b|\bnie\s+zaiskrzylo\b/g, "didn't click"],
+  [/\bnie\s+zrozumielismy\s+sie\b|\bnie\s+dogadywalismy\s+sie\b/g, "didn't click"],
+  [/\bnic\s+wspolnego\b|\bnie\s+mamy\s+nic\s+wspolnego\b/g, "nothing in common"],
+  [/\bmalo\s+wspolnego\b|\bniewiele\s+wspolnego\b/g, "not much in common"],
+  [/\bnie\s+moj\s+typ\b|\b(?:ona|on)\s+nie\s+jest\s+w\s+moim\s+typie\b/g, "not my type"],
+  [/\bnie\s+dla\s+mnie\b/g, "not for me"],
+  [/\bnie\s+podobala\s+mi\s+sie\b|\bnie\s+spodobal\s+mi\s+sie\b|\bnie\s+spodobala\s+mi\s+sie\b/g, "didn't enjoy"],
+  [/\bposzlo\s+zle\b|\bnie\s+poszlo\s+dobrze\b|\bnie\s+bylo\s+(?:fajnie|milo|przyjemnie)\b/g, "was not great"],
+  // Negative: awkward, uncomfortable, rude, boring, weird, meh. Bare
+  // adjectives stay anchored to the meeting or the person, so a self
+  // state ("jestem zmęczony") or a chair never reads.
+  [/\bbylo\s+(?:bardzo\s+|naprawde\s+)?(?:niezrecznie|niekomfortowo)\b/g, "it was awkward"],
+  [/\bczulem\s+sie\s+(?:bardzo\s+)?(?:niezrecznie|niekomfortowo)\b|\bczulam\s+sie\s+(?:bardzo\s+)?(?:niezrecznie|niekomfortowo)\b/g, "uncomfortable"],
+  [/\b(?:on|ona)\s+(?:byl|byla)\s+(?:bardzo\s+)?(?:nieuprzejmy|nieuprzejma|niegrzeczny|niegrzeczna)\b/g, "rude"],
+  [/\bbylo\s+(?:bardzo\s+|naprawde\s+)?okropnie\b/g, "it was terrible"],
+  [/\bbylo\s+(?:bardzo\s+)?nudno\b|\brozmowa\s+byla\s+(?:bardzo\s+)?nudna\b/g, "it was boring"],
+  [/\b(?:on|ona)\s+jest\s+(?:bardzo\s+)?(?:nudny|nudna)\b/g, "boring"],
+  [/\b(?:on|ona)\s+jest\s+(?:bardzo\s+)?(?:dziwny|dziwna)\b/g, "creepy"],
+  [/\bbylo\s+(?:bardzo\s+)?dziwnie\b/g, "felt off"],
+  [/\bzla\s+atmosfera\b|\bdziwna\s+atmosfera\b/g, "weird vibes"],
+  [/\bbylo\s+tak\s+sobie\b/g, "was mid"],
+  // Positive: chemistry, a click, easy talk, fun, praise of the person.
+  [/\bbyla\s+chemia\b|\bjest\s+chemia\b|\bczulem\s+chemie\b|\bczulam\s+chemie\b/g, "we clicked"],
+  [/\bkliknelo\s+od\s+razu\b|\bod\s+razu\s+kliknelo\b|\bkliknelo\b|\bzaiskrzylo\b/g, "we clicked"],
+  [/\bod\s+razu\s+sie\s+zrozumielismy\b|\bdobrze\s+sie\s+dogadywalismy\b|\bswietnie\s+sie\s+dogadujemy\b/g, "easy to talk"],
+  [/\blatwo\s+sie\s+z\s+(?:nia|nim)\s+rozmawialo\b|\blatwo\s+sie\s+rozmawialo\b/g, "easy to talk"],
+  [/\brozmowa\s+plynela\b|\bdobrze\s+sie\s+rozmawialo\b|\brozmowa\s+byla\s+(?:bardzo\s+)?(?:mila|ciekawa|przyjemna)\b/g, "easy to talk"],
+  [/\bduzo\s+sie\s+smialismy\b|\bsmialismy\s+sie\s+duzo\b/g, "had fun"],
+  [/\bbawilem\s+sie\s+(?:swietnie|bardzo\s+dobrze)\b|\bbawilam\s+sie\s+(?:swietnie|bardzo\s+dobrze)\b|\bmialem\s+mily\s+wieczor\b|\bmialam\s+mily\s+wieczor\b/g, "had a good time"],
+  [/\bposzlo\s+(?:swietnie|bardzo\s+dobrze|dobrze)\b/g, "went well"],
+  [/\bdobra\s+atmosfera\b|\bmila\s+atmosfera\b/g, "good vibes"],
+  [/\bpodobalo\s+mi\s+sie\b|\bspodobala\s+mi\s+sie\b|\bspodobal\s+mi\s+sie\b/g, "really enjoyed"],
+  [/\bbylo\s+(?:bardzo\s+|naprawde\s+)?(?:fantastycznie|swietnie|wspaniale|cudownie)\b|\bspotkanie\s+bylo\s+(?:bardzo\s+)?(?:fantastyczne|wspaniale|mile)\b/g, "it was great"],
+  [/\bbylo\s+(?:bardzo\s+|naprawde\s+)?(?:fajnie|milo|przyjemnie|super)\b/g, "it was fun"],
+  [/\b(?:ona|on)\s+jest\s+(?:bardzo\s+)?(?:mila|mily|zabawna|zabawny|urocza|uroczy|fantastyczna|fantastyczny)\b/g, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it again.
+  [/\bchce\s+sie\s+z\s+(?:nia|nim)\s+znowu\s+spotkac\b|\bchce\s+znowu\s+sie\s+z\s+(?:nia|nim)\s+spotkac\b/g, "want to meet again"],
+  [/\bchcialbym\s+sie\s+z\s+(?:nia|nim)\s+znowu\s+spotkac\b|\bchcialabym\s+sie\s+z\s+(?:nia|nim)\s+znowu\s+spotkac\b|\bchcialbym\s+sie\s+znowu\s+spotkac\b|\bchcialabym\s+sie\s+znowu\s+spotkac\b/g, "want to meet again"],
+  [/\bchce\s+(?:ja|go)\s+znowu\s+zobaczyc\b|\bchce\s+znowu\s+zobaczyc\s+(?:ja|go)\b/g, "want to meet again"],
+  [/\bchce\s+sie\s+znowu\s+spotkac\b|\bpowinnismy\s+sie\s+znowu\s+spotkac\b|\bmusimy\s+sie\s+znowu\s+spotkac\b/g, "want to meet again"],
+  [/\bmam\s+nadzieje,?\s+ze\s+sie\s+znowu\s+spotkamy\b|\bmam\s+nadzieje\s+na\s+kolejne\s+spotkanie\b/g, "want to meet again"],
+  [/\bchce\s+jeszcze\s+jedno\s+spotkanie\b|\bjeszcze\s+jedno\s+spotkanie\b/g, "want to meet again"],
+  [/\bzrobmy\s+to\s+jeszcze\s+raz\b|\bpowtorzmy\s+to\b/g, "want to meet again"],
+];
+function polishFeedbackText(t: string, keepNamedDecline = false): string {
+  const folded = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ł/g, "l");
+  if (!PL_FEEDBACK_MARKER.test(folded)) return t;
+  let out = folded;
+  if (keepNamedDecline) {
+    out = out.replace(PL_NAMED_DECLINE, "don't want to meet $<name> again");
+  }
+  for (const [rx, repl] of PL_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1653,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = polishFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,16 +1706,22 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = polishFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
-    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    t = t
-      .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
-      .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    // The Polish table folds diacritics, so a name is matched folded too:
+    // "nie chcę się znowu spotkać z Renée" (folded) still declines the
+    // counterpart on file under that name.
+    const folded = key.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ł/g, "l");
+    for (const variant of new Set([key, folded])) {
+      const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      t = t
+        .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
+        .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    }
   }
   return againDecline(t);
 }
