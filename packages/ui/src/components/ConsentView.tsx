@@ -49,7 +49,7 @@ export function ConsentView({ view = "ConsentView", rid, clientName, redirectHos
       {parts.unavailableNotice ? (
         <Alert variant="warn">We can’t check your connection right now. Wait a moment, then try again below, or return to your agent or text conversation.</Alert>
       ) : null}
-      {parts.scopeList ? (
+      {parts.scopeList && scopes.length > 0 ? (
         <Card className="gap-2 p-4">
           <p>It will be able to:</p>
           <ScopeList scopes={scopes} />
