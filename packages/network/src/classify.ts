@@ -1596,7 +1596,7 @@ const HU_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\bnem latom ertelmet(?:,? hogy)? (?:ujra|megint) talalkozzunk\b/g, "don't want to meet them again"],
   [/\begyszer eleg(?: volt)?\b/g, "don't want to meet them again"],
   // Negative: no chemistry, no click, nothing in common, not my type.
-  [/\b(?:nem volt kemia|semmi kemia|nem volt meg a kemia)(?: kozottunk)?\b/g, "no chemistry"],
+  [/\b(?:nem volt (?:kemia|meg (?:(?:koztunk|kozottunk) )?a kemia|meg kemia|(?:koztunk|kozottunk) kemia)|semmi kemia)(?: kozottunk| koztunk)?\b/g, "no chemistry"],
   [/\bnem passzolunk ossze\b|\bnem jovunk ki egymassal\b/g, "didn't click"],
   [/\bsemmi kozos nincs bennunk\b|\bnincs semmi kozosunk\b|\bnem volt semmi kozosunk\b/g, "nothing in common"],
   [/\bkeves kozos van bennunk\b|\bnincs sok kozosunk\b/g, "not much in common"],
@@ -1617,7 +1617,7 @@ const HU_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\bolyan semmilyen volt\b|\bsemmi kulonos\b/g, "was mid"],
   [/\bkellemetlen elmeny volt\b/g, "was not great"],
   // Positive: chemistry, a click, easy talk, fun, praise of the person.
-  [/\bmegvolt a kemia(?: kozottunk)?\b|\bvolt kemia kozottunk\b|\bkemia volt kozottunk\b/g, "we clicked"],
+  [/\bmegvolt (?:(?:koztunk|kozottunk) )?a kemia(?: kozottunk| koztunk)?\b|\bvolt kemia (?:koztunk|kozottunk)\b|\bvolt (?:koztunk|kozottunk) kemia\b|\bkemia volt (?:koztunk|kozottunk)\b/g, "we clicked"],
   [/\bosszepasszolunk\b|\bjol kijovunk egymassal\b|\begy hullamhosszon vagyunk\b/g, "we clicked"],
   [/\bkonnyu (?:vele )?beszelgetni(?: vele)?\b/g, "easy to talk"],
   [/\bsokat nevettunk\b|\bjol szorakoztunk\b|\bnagyon szorakoztato volt\b/g, "had fun"],
