@@ -23,3 +23,8 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a mover in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("review spellings for compositor classify as writing_ops", () => {
+  expect(parseGigPosting("post a gig: need a typesetter in Brooklyn, $50/hr").category).toBe("writing_ops");
+  expect(parseGigPosting("post a gig: need 2 typesetters in Brooklyn, $50/hr")).toMatchObject({ category: "writing_ops", slots: 2 });
+});
