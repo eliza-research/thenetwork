@@ -1544,7 +1544,7 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // negative / again / decline states as their English
 // forms. The text is NFC normalized first, common
 // Traditional characters fold to Simplified (見→见, 還→还,
-// 喜歡→喜欢, 謝謝→谢谢, so a Traditional reply reads
+// 喜歡→喜欢, 謝謝→谢谢, 妳→她, so a Traditional reply reads
 // alike), repeated spaces collapse (so a double-spaced
 // decline still declines), and fullwidth sentence
 // separators (，。；？！) normalize to their Latin shapes.
@@ -1587,7 +1587,7 @@ const ZH_TRAD_MAP: Record<string, string> = {
   飲: "饮", 魯: "鲁", 禮: "礼", 開: "开", 順: "顺", 機: "机", 類: "类",
   夠: "够", 約: "约", 別: "别", 樣: "样", 興: "兴", 願: "愿", 謝: "谢",
   確: "确", 許: "许", 飯: "饭", 電: "电", 輕: "轻", 鬆: "松", 處: "处",
-  沒: "没", 尷: "尴", 個: "个", 時: "时", 間: "间", 親: "亲",
+  沒: "没", 尷: "尴", 個: "个", 時: "时", 間: "间", 親: "亲", 妳: "她",
 };
 const ZH_TOKEN = String.raw`(?!\p{Script=Han})[\p{L}](?:(?!\p{Script=Han})[\p{L}\p{M}'])*(?:-(?!\p{Script=Han})[\p{L}](?:(?!\p{Script=Han})[\p{L}\p{M}'])*)*`;
 const ZH_HAN_NAME = String.raw`(?:(?![了的一次她他电影哥弟姐妹朋友面会])\p{Script=Han}){2,4}`;
@@ -1618,13 +1618,21 @@ const ZH_FEEDBACK_TABLE: [RegExp, string][] = [
   // never swallowing a negated decline.
   [new RegExp(String.raw`(?:我)?(?:还)?不(?:太)?确定${ZH_HEDGE_GAP}(?:再见|再约|再来一次|再这样做|见面)`, "gu"), "not sure about meeting"],
   [new RegExp(String.raw`(?:也许|(?<!尽)可能|说不准)(?:我)?(?:会)?${ZH_HEDGE_GAP}(?:再见|再约|再来一次|再这样做|见面)`, "gu"), "not sure about meeting"],
-  [new RegExp(String.raw`(?<![不没])${ZH_WANT}${ZH_HEDGE_GAP}(?:再见|再约|见面)(?:[^.!?;]|[,;])*?但(?:是)?(?:我)?(?:还)?不(?:太)?确定`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![不没])${ZH_WANT}${ZH_HEDGE_GAP}(?:再见|再约|再来一次|再这样做|见面)(?:[^.!?;]|[,;])*?但(?:是)?(?:我)?(?:还)?不(?:太)?确定`, "gu"), "not sure about meeting"],
+  // A negated expectation ("我没有期待下次见面", "我不太
+  // 希望下次还能见面") is undecided, never a yes.
+  [/(?:没有|不太|不是很|并不|一点也不|不|没)(?:期待|希望)(?:下次还能见面|下次见面|能再见面|再见面)/gu, "not sure about meeting"],
   // Unrelated subjects stay unread: food, weather, a film, a
   // venue or its staff with a feedback adjective is not
   // counterpart sentiment.
   [/(?:食物|饭菜|咖啡|音乐|电影|天气|餐厅)(?:很|真|挺|非常)?(?:棒|好|好吃|好喝|无聊|糟糕|奇怪|愉快)/gu, "it was noted"],
   [/椅子(?:很)?(?:硬|不舒服)/gu, "it was noted"],
   [/(?:服务员|员工)(?:很|真)?(?:粗鲁|没礼貌|友好|友善)/gu, "it was noted"],
+  // "没什么特别的" about a venue, film or other unrelated
+  // subject is not counterpart sentiment; about the meeting
+  // itself ("这次见面没什么特别的") it still reads negative
+  // via the bare row below.
+  [/(?:这家|这间|这部|这个|那家|那部|那个)?(?:餐厅|饭店|咖啡馆|电影|食物|饭菜|音乐|天气|服务员|员工|椅子|地方|场所|店|书|节目)(?:环境|氛围|气氛|剧情|味道)?(?:真|真的|确实)?(?:没什么特别的|感觉很一般)/gu, "it was noted"],
   [new RegExp(String.raw`(?:${ZH_WANT}|${ZH_NEGWANT})(?:再)?(?:看|见)(?:这部)?(?:电影|我哥哥|我弟弟|我姐姐|我妹妹|哥哥|弟弟|姐姐|妹妹|朋友)`, "gu"), "it was noted"],
   // Liking the food, coffee, music or film is not praise of
   // the counterpart: the object guard runs before the generic
@@ -1687,13 +1695,16 @@ const ZH_FEEDBACK_TABLE: [RegExp, string][] = [
   [new RegExp(String.raw`(?<![不没])${ZH_WANT}(?:再)?(?:见|约)${ZH_PRONOUN}${ZH_TAIL}`, "gu"), "want to meet again"],
   [new RegExp(String.raw`(?<![不没])${ZH_WANT}和${ZH_PRONOUN}(?:再)?见面${ZH_TAIL}`, "gu"), "want to meet again"],
   [new RegExp(String.raw`(?<![不没])${ZH_WANT}(?:我们能)?(?:再)?见面${ZH_TAIL}`, "gu"), "want to meet again"],
-  [/(?:期待下次见面|希望下次还能见面|我们再见面吧|我们再约吧)/gu, "want to meet again"],
+  // A negated expectation ("我不期待下次见面", "我真的不
+  // 希望下次还能见面") is not a yes: the first two
+  // alternatives must not be preceded by 不 / 没.
+  [/(?:(?<![不没])期待下次见面|(?<![不没])希望下次还能见面|我们再见面吧|我们再约吧)/gu, "want to meet again"],
   [new RegExp(String.raw`(?<![不没])${ZH_WANT}(?:再来一次|再这样做(?:一次)?)${ZH_TAIL}`, "gu"), "want to meet again"],
 ];
 function mandarinFeedbackText(t: string, keepNamedDecline = false): string {
   const normalized = t
     .normalize("NFC")
-    .replace(/[見還這們歡樂談氣圍無麼過來會讓說話覺員務廳飲魯禮開順機類夠約別樣興願謝確許飯電輕鬆處沒尷個時親]/g, (ch) => ZH_TRAD_MAP[ch] ?? ch);
+    .replace(/[見還這們歡樂談氣圍無麼過來會讓說話覺員務廳飲魯禮開順機類夠約別樣興願謝確許飯電輕鬆處沒尷個時親妳]/g, (ch) => ZH_TRAD_MAP[ch] ?? ch);
   if (!ZH_FEEDBACK_MARKER.test(normalized)) return t;
   let out = normalized
     .replace(/\s+/g, " ")

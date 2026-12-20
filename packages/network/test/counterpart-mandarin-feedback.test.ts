@@ -16,7 +16,7 @@ describe("Mandarin counterpart feedback", () => {
       "我们笑了很多", "很有默契",
       "有很多共同话题", "聊天很轻松",
       "我很享受这次见面", "这次见面很开心",
-      "聊得很投机",
+      "聊得很投机", "妳很友善",
     ];
     for (const sample of positive) {
       expect(feedbackOf(sample).sentiment, sample).toBe("positive");
@@ -40,6 +40,7 @@ describe("Mandarin counterpart feedback", () => {
       "对她没感觉", "没有默契",
       "共同点很少", "聊天不顺利",
       "这次见面不好", "见面很一般",
+      "这次见面没什么特别的", "她没什么特别的",
     ];
     for (const sample of negative) {
       expect(feedbackOf(sample).sentiment, sample).toBe("negative");
@@ -55,6 +56,9 @@ describe("Mandarin counterpart feedback", () => {
       "这次见面很棒，我想再见她", "我想再见 Marko",
       "我想和 Ana 再见面", "我想见她",
       "我们再见面吧", "我想再來一次",
+      "我想再見妳", "我希望下次还能见面",
+      "我不确定，但是我想再这样做一次",
+      "我不确定，但是我想再来一次",
     ];
     for (const sample of again) {
       expect(feedbackOf(sample).again, sample).toBe(true);
@@ -71,6 +75,7 @@ describe("Mandarin counterpart feedback", () => {
       "不想再见面了", "见一次就够了",
       "不想见她了", "不太想再见她",
       "不想和她再见面了", "不是很想再见她",
+      "不想再見妳了",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -155,6 +160,23 @@ describe("Mandarin counterpart feedback", () => {
       ["音乐很棒", "neutral", false],
       ["再见", "neutral", false],
       ["谢谢，再见", "neutral", false],
+      ["这家餐厅没什么特别的", "neutral", false],
+      ["这家餐廳沒什麼特別的", "neutral", false],
+      ["这部电影没什么特别的", "neutral", false],
+      ["餐厅没什么特别的", "neutral", false],
+      ["这家店没什么特别的", "neutral", false],
+      ["这部电影感觉很一般", "neutral", false],
+      ["我们很合拍，但我不期待下次见面", "positive", false],
+      ["我真的不希望下次还能见面", "neutral", false],
+      ["我不期待下次见面", "neutral", false],
+      ["没期待下次见面", "neutral", false],
+      ["我想再这样做一次，但我不确定", "neutral", false],
+      ["我想再来一次，但我不确定", "neutral", false],
+      ["餐厅环境没什么特别的", "neutral", false],
+      ["这部电影剧情没什么特别的", "neutral", false],
+      ["我没有期待下次见面", "neutral", false],
+      ["我不太期待下次见面", "neutral", false],
+      ["我没有希望下次还能见面", "neutral", false],
     ];
     for (const [sample, sentiment, again] of benign) {
       expect(feedbackOf(sample).sentiment, sample).toBe(sentiment);
