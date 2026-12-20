@@ -72,6 +72,7 @@ export class Store {
   member(id: MemberId) { return this.members.get(id); }
 
   addEdge(e: Omit<ObsEdge, "id">): boolean {
+    if (!Number.isFinite(e.strength)) return false; // a non-finite strength is no edge, not the strongest one
     const id = edgeId(e.type, e.from, e.to);
     const cur = this.edges.get(id);
     if (cur) {
