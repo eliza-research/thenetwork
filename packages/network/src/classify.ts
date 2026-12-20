@@ -1536,6 +1536,120 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Catalan counterpart feedback, read from one table: every cue is
+// rewritten to the canonical English shape the readers below already
+// read, so "ella m'ha agradat molt", "vam tenir bona quimica", "no hi
+// havia quimica", "va ser incomode", "vull tornar a quedar" and "no
+// vull tornar a quedar" land in the same positive / negative / again /
+// decline states as their English forms. Accents are folded by
+// decomposition (a-grave reads as a, c-cedilla as c, the middle dot in
+// "pel-licula" drops), so text written without them reads the same and
+// a named decline still matches the name on file; repeated spaces
+// collapse first, so a double-spaced decline ("no  vull  tornar  a
+// quedar") still declines. Guards run first: gratitude ("gracies de
+// nou" is thanks, not a repeat), a hedge ("no estic segura de si vull
+// tornar a veure-la") and a negated negative ("no va ser avorrit",
+// "ell no va ser maleducat") stay unread, matching the English
+// readers; a negated meet-again ("no vull tornar a veure-la", "no
+// m'agradaria tornar a veure-la") is a decline, never an again.
+// Praise and dislike stay anchored to the meeting or the person,
+// singular and plural alike, so food, weather and film remarks ("el
+// menjar era fantastic", "la pel-licula era avorrida", "vull tornar a
+// veure la pel-licula") never read as counterpart sentiment, and a
+// film never enters the name slot. A body with no Catalan marker is
+// left untouched, so folding never rewrites a Latin name in
+// other-language text. A named decline keeps its name when the caller
+// asks about one counterpart, so declining Maria never declines Joan.
+const CA_FEEDBACK_MARKER = /(?:trobad|convers|quimica|agrad|torn|qued|gracies|avorr|incomod|maleduc|divert|simpat|dolc|riure|comu|tipus|gaudir|menjar|pellicula|cambrer|cadira|cans|cafe|dema|segur|motiu|vegada|connect|estrany|terrible|ambient|especial|malament|ganes|espero|meravell|fantastic|interessant|coneixer|facil parlar|passar|va anar|per a mi|altre cop|fred|experiencia|sopar|feia bon temps|prou|suficient|encantad|bonic)/;
+const CA_NAME = String.raw`(?<name>(?!(?:ella|ell|ells|elles|pellicula|menjar)(?![a-z]))[a-z][a-z'-]*[a-z])`;
+const CA_NAMED_DECLINE_SEE = new RegExp(String.raw`\bno (?:vull|m'agradaria) tornar a veure (?:la |el |en )?${CA_NAME}\b`, "g");
+const CA_NAMED_DECLINE_WITH = new RegExp(String.raw`\bno (?:vull|m'agradaria) tornar a quedar amb (?:la |el |en )?${CA_NAME}\b`, "g");
+const CA_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "gracies de nou" reads as "thanks
+  // again", which the again reader already strips before a yes.
+  [/\bgracies (?:de nou|un altre cop)\b/g, "thanks again"],
+  [/\bmoltes gracies\b|\bgracies\b/g, "thanks"],
+  // A hedge about repeating is not a yes, and consumes its repeat cue
+  // within its own clause.
+  [/\b(?:no estic (?:segur|segura)|no se si)\b[^.!?;]*?\b(?:veure(?:-la|-les|'l|'ls)|quedar)\b/g, "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film or a venue
+  // with a feedback adjective is not counterpart sentiment.
+  [/\b(?:el menjar|la pellicula|el sopar) era (?:molt )?(?:fantastic|fantastica|avorrit|avorrida|interessant|bo|bona)\b/g, "it was noted"],
+  [/\bla cadira era incomoda\b|\bfeia bon temps\b|\bel temps era bo\b/g, "it was noted"],
+  [/\b(?:el cambrer|la cambrera|el professor|la professora) era (?:molt )?(?:maleducat|maleducada|dolc|dolca)\b/g, "it was noted"],
+  [/\b(?:vull|m'agradaria) tornar a veure la pellicula\b/g, "it was noted"],
+  [/\bno em va agradar (?:el menjar|la pellicula|el sopar)\b/g, "it was noted"],
+  // Negated negatives stay negated in the shape the negation reader reads.
+  [/\bno va ser (?:avorrit|avorrida)\b|\b(?:la conversa|la trobada) no va ser avorrida\b/g, "it was not boring"],
+  [/\bno va ser (?:incomode|incomoda)\b|\bno em vaig sentir (?:incomode|incomoda)\b/g, "not uncomfortable"],
+  [/\b(?:ell|ella) no va ser (?:molt )?(?:maleducat|maleducada)\b/g, "they were not rude"],
+  [/\b(?:ell|ella) no es (?:estrany|estranya)\b/g, "it was not weird"],
+  // Declining to meet again, named or not, before any repeat cue is
+  // read: a negated meet-again reads again=false, never again=true.
+  [CA_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [CA_NAMED_DECLINE_WITH, "don't want to meet them again"],
+  [/\bno (?:vull|m'agradaria) tornar a veure(?:-la|-les|'l|'ls)\b/g, "don't want to meet them again"],
+  [/\bno (?:vull|m'agradaria) tornar a quedar(?: amb (?:ella|ell|ells|elles))?\b/g, "don't want to meet them again"],
+  [/\bno tinc ganes de tornar a (?:quedar|veure(?:-la|-les|'l|'ls))\b/g, "don't want to meet them again"],
+  [/\bno tornarem a quedar\b|\bno hi ha cap motiu per tornar a quedar\b/g, "don't want to meet them again"],
+  [/\bno (?:vull|m'agradaria) tornar a fer-ho\b/g, "don't want to meet them again"],
+  [/\buna vegada es suficient\b|\bamb una vegada n'hi ha prou\b/g, "don't want to meet them again"],
+  // Negative: no chemistry, no click, nothing in common, not my type.
+  [/\bno hi havia (?:gens de )?quimica\b|\bgens de quimica\b/g, "no chemistry"],
+  [/\bno vam connectar\b/g, "didn't click"],
+  [/\bno tenim res en comu\b/g, "nothing in common"],
+  [/\bno tenim gaire en comu\b/g, "not much in common"],
+  [/\bno es el meu tipus\b/g, "not my type"],
+  [/\bno es per a mi\b/g, "not for me"],
+  [/\b(?:ella|ell) no em va agradar\b|\bno em va agradar\b|\bno en vaig gaudir\b/g, "didn't enjoy"],
+  [/\bva anar molt malament\b|\buna experiencia incomoda\b/g, "was not great"],
+  [/\bno va ser (?:divertit|divertida)\b/g, "was not fun"],
+  // Negative: awkward, uncomfortable, rude, boring, weird, meh. Bare
+  // adjectives stay anchored to the meeting or the person, so a self
+  // state ("estic cansada") or a chair never reads.
+  [/\bva ser (?:molt )?(?:incomode|incomoda)\b|\bem vaig sentir (?:incomode|incomoda)\b/g, "uncomfortable"],
+  [/\b(?:ell|ella) va ser (?:molt )?(?:maleducat|maleducada)\b|\bes va comportar de manera maleducada\b|\b(?:ell|ella) era (?:fred|freda)\b/g, "rude"],
+  [/\bla trobada va ser terrible\b|\bva ser terrible\b/g, "it was terrible"],
+  [/\b(?:la trobada|la conversa) va ser avorrida\b|\b(?:ell|ella) era (?:molt )?(?:avorrit|avorrida)\b|\bem vaig avorrir\b|\bva ser avorrit\b/g, "it was boring"],
+  [/\b(?:ell|ella) es (?:molt )?(?:estrany|estranya)\b/g, "creepy"],
+  [/\bambient estrany\b|\bl'ambient era estrany\b/g, "weird vibes"],
+  [/\bno va ser res d'especial\b|\bres d'especial\b/g, "was mid"],
+  // Positive: chemistry, a click, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really enjoyed", never
+  // "we clicked", which the again reader reads as a repeat.
+  [/\bvam tenir bona quimica\b|\bhi havia bona quimica\b|\bvam connectar(?: molt be)?\b/g, "really enjoyed"],
+  [/\bes facil parlar amb (?:ella|ell)\b/g, "easy to talk"],
+  [/\bvam riure molt\b|\bm'ho vaig passar molt be\b|\bens ho vam passar molt be\b/g, "had fun"],
+  [/\btenim molt en comu\b|\bmolt en comu\b/g, "really enjoyed"],
+  [/\b(?:ella|ell) m'ha agradat molt\b|\bm'ha agradat molt\b|\bem va agradar molt\b|\bvaig gaudir de la trobada\b/g, "really enjoyed"],
+  [/\bm'ha agradat coneixer(?:-la|-lo)\b|\b(?:encantat|encantada) de coneixer(?:-la|-lo)\b/g, "really enjoyed"],
+  [/\bva anar molt be\b/g, "went well"],
+  [/\b(?:la trobada|la nit) va ser (?:molt )?(?:fantastica|meravellosa|agradable|bona)\b|\bla conversa va ser (?:molt )?(?:interessant|agradable|bona)\b|\bles trobades van ser fantastiques\b|\bles converses van ser interessants\b/g, "it was great"],
+  [/\bva ser molt agradable\b|\bva ser (?:meravellos|meravellosa)\b|\bmolt (?:dolc|dolca)\b/g, "it was great"],
+  [/\b(?:ell|ella) es (?:molt )?(?:dolc|dolca|divertit|divertida|interessant|simpat|simpatica|agradable|bonic|bonica)\b|\b(?:ells|elles) son (?:molt )?(?:dolcos|dolces|divertits|divertides|interessants|simpatics|simpatiques)\b/g, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it again.
+  [/\b(?:vull|m'agradaria) tornar a veure(?:-la|-les|'l|'ls)\b/g, "want to meet again"],
+  [new RegExp(String.raw`\b(?:vull|m'agradaria) tornar a veure (?:la |el |en )?${CA_NAME}\b`, "g"), "want to meet again"],
+  [/\b(?:vull|m'agradaria) tornar a quedar(?: amb (?:ella|ell|ells|elles))?\b/g, "want to meet again"],
+  [/\btornem a quedar\b|\bquedem un altre cop\b/g, "want to meet again"],
+  [/\bespero,? que tornem a quedar\b/g, "want to meet again"],
+  [/\bm'agradaria que tornessim a quedar\b/g, "want to meet again"],
+  [/\b(?:vull|m'agradaria) fer-ho un altre cop\b|\bvull tornar a fer-ho\b/g, "want to meet again"],
+];
+function catalanFeedbackText(t: string, keepNamedDecline = false): string {
+  const folded = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/·/g, "");
+  if (!CA_FEEDBACK_MARKER.test(folded)) return t;
+  let out = folded.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) => `don't want to meet ${name} again`;
+    out = out.replace(CA_NAMED_DECLINE_WITH, keep);
+    out = out.replace(CA_NAMED_DECLINE_SEE, keep);
+  }
+  for (const [rx, repl] of CA_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1665,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = catalanFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,16 +1718,23 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = catalanFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
-    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    t = t
-      .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
-      .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    // The Catalan table keeps a named decline in the shape the
+    // readers below read, so a name is matched folded too:
+    // "no vull tornar a veure la Núria" still declines the
+    // counterpart on file under that name.
+    const folded = key.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/·/g, "");
+    for (const variant of new Set([key, folded])) {
+      const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      t = t
+        .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
+        .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    }
   }
   return againDecline(t);
 }
