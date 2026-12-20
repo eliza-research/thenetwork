@@ -5,6 +5,8 @@ test("a shuttle driver gig reads as event_staff like a chauffeur gig", () => {
   expect(parseGigPosting("post a gig: need a shuttle driver in Brooklyn, $50/hr").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need 2 shuttle drivers in Brooklyn, $50/hr")).toMatchObject({ category: "event_staff", slots: 2 });
   expect(parseGigPosting("post a gig: need two shuttle drivers in Brooklyn, $50/hr")).toMatchObject({ category: "event_staff", slots: 2 });
+  expect(parseGigPosting("post a gig: need a shuttle-driver in Brooklyn, $50/hr").category).toBe("event_staff");
+  expect(parseGigPosting("post a gig: need two shuttle-drivers in Brooklyn, $50/hr")).toMatchObject({ category: "event_staff", slots: 2 });
   expect(parseGigPosting("post a gig: need a chauffeur in Brooklyn, $50/hr").category).toBe("event_staff");
 });
 
