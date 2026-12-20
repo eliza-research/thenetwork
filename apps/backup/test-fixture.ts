@@ -47,7 +47,7 @@ export async function backupCli(command: "backup" | "restore", args: string[], e
     `import { mock } from "node:test"; mock.timers.enable({ apis: ["Date"], now: ${startedAt} });`,
   )}`];
   const child = spawnProcess([process.execPath, ...clock, "--import", "tsx", script, ...args], {
-    env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", TMPDIR: process.env.TMPDIR ?? "", ...env },
+    env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", TMPDIR: process.env.TMPDIR ?? "", PG_BIN_DIR: process.env.PG_BIN_DIR ?? "", ...env },
     stdout: "pipe",
     stderr: "pipe",
   });
