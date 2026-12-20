@@ -53,8 +53,9 @@ const msg = {
   meta: { type: "proposal", proposalId: "p1", participants: ["m1", "m2"] },
 } as unknown as SimMessage;
 
-async function answerAsPlayer(text: string) {
+async function answerAsPlayer(text: string, prior?: { decision: string; plannedShow: boolean }) {
   const ctx = ctxFor();
+  if (prior) ctx.memory.proposals["p1"] = { ...prior, enjoyment: 0, others: ["m2"] } as never;
   const agent = new TakeoverAgent(inner, 0);
   agent.controlled.add("m1" as never);
   const replyPromise = agent.respond(ctx, msg);
@@ -75,5 +76,18 @@ describe("TakeoverAgent player decisions", () => {
     const { reply, plan } = await answerAsPlayer("Yes, sounds good");
     expect(reply).toMatchObject({ intent: "accept", decision: "accept", proposalId: "p1" });
     expect(plan).toMatchObject({ decision: "accept", plannedShow: true });
+  });
+
+  test("a no declines and does not commit the persona to show", async () => {
+    const { reply, plan } = await answerAsPlayer("No, I can't make it");
+    expect(reply).toMatchObject({ intent: "decline", decision: "decline", proposalId: "p1" });
+    expect(plan).toMatchObject({ decision: "decline", plannedShow: false });
+  });
+
+  test("re-answering flips plannedShow with the new decision", async () => {
+    const countered = await answerAsPlayer("How about another day?", { decision: "accept", plannedShow: true });
+    expect(countered.plan).toMatchObject({ decision: "counter", plannedShow: false });
+    const accepted = await answerAsPlayer("Yes, sounds good", { decision: "counter", plannedShow: false });
+    expect(accepted.plan).toMatchObject({ decision: "accept", plannedShow: true });
   });
 });
