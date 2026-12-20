@@ -22,3 +22,10 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a chauffeur in Brooklyn, $50/hr").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("review spellings for blocklayer classify as labor_moving", () => {
+  expect(parseGigPosting("post a gig: need a block layer in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need 2 block layers in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+  expect(parseGigPosting("post a gig: need a block-layer in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need 2 block-layers in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+});
