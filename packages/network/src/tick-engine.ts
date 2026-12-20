@@ -65,7 +65,7 @@ export function preparedEngine(prepared: { request: EngineRequest; result: Engin
     }
     return {
       ...result,
-      proposals: result.proposals.filter(p => commits([...p.participants, ...p.alternates,
+      proposals: result.proposals.filter(p => commits([...p.participants, ...p.alternates, ...(p.via ? [p.via] : []),
         ...(p.anchor?.type === "event" ? [eventOwner(p.anchor.id)] : [])])),
       asks: result.asks.filter(a => commits([a.memberId])),
       ...(result.memberStanding ? { memberStanding: result.memberStanding.filter(row => commits([row.memberId])) } : {}),
