@@ -115,9 +115,10 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
     case "review_stopped": text = `Stopped by staff before the reveal${p.by ? ` (${p.by})` : ""}`; severity = "warn"; keep("revision", "by"); break;
     case "matching_switch": text = `Proactive matching turned ${p.on ? "on" : "off"}${p.actor ? ` by ${p.actor}` : ""}`; severity = p.on ? "info" : "warn"; keep("on", "actor"); break;
     case "probe_started": text = `Availability check started (${human(p.origin)})${typeof p.first === "string" ? `: ${name(p.first)} first, one at a time` : ""}; no names yet`; keep("origin", "first"); break;
-    case "probe_sent":
-      text = `Probe sent${p.category ? ` (${p.category})` : ""}${p.options ? ` with ${p.options} time option${p.options === 1 ? "" : "s"}` : ""}${p.invite === true ? " · initial invite (counts on the cap)" : p.invite === false ? " · requester's time question" : ""}`;
-      keep("category", "options", "invite"); break;
+    case "probe_sent": {
+      const options = typeof p.options === "number" && Number.isInteger(p.options) && p.options > 0 ? p.options : undefined;
+      text = `Probe sent${p.category ? ` (${p.category})` : ""}${options ? ` with ${options} time option${options === 1 ? "" : "s"}` : ""}${p.invite === true ? " · initial invite (counts on the cap)" : p.invite === false ? " · requester's time question" : ""}`;
+      keep("category", "options", "invite"); break; }
     case "probe_answer": {
       const pk = picks(p.picked);
       text = p.expired ? `${name(p.memberId)}: probe expired unanswered` : `${name(p.memberId)}: ${p.yes ? "available" : "not available"}${p.yes && pk ? ` · picked ${pk}` : ""}`;
