@@ -82,6 +82,8 @@ export function SearchBox({
 }: SearchBoxProps) {
   const [active, setActive] = useState(-1);
   const [dismissed, setDismissed] = useState(false);
+  const name = label.trim() ? label : "Search members, neighborhoods and opportunity ids";
+  const shownPlaceholder = placeholder.trim() ? placeholder : "Search";
   const query = value.trim();
   const shownHits = conversation ? [] : hits;
   const open = !dismissed && groups !== "NoHits" && (shownHits.length > 0 || conversationSearch || !!conversation);
@@ -169,8 +171,8 @@ export function SearchBox({
             type="search"
             role="combobox"
             value={value}
-            placeholder={placeholder}
-            aria-label={label}
+            placeholder={shownPlaceholder}
+            aria-label={name}
             title={hint}
             aria-autocomplete="list"
             aria-expanded={open}
@@ -188,7 +190,7 @@ export function SearchBox({
       </PopoverPrimitive.Anchor>
       <PopoverContent
         align="start"
-        aria-label={label}
+        aria-label={name}
         className="max-h-96 w-(--radix-popover-trigger-width) gap-1 overflow-y-auto p-1"
         onOpenAutoFocus={(event) => event.preventDefault()}
         onCloseAutoFocus={(event) => event.preventDefault()}
