@@ -180,8 +180,8 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
     case "reengagement": text = "Re-engagement message (the one allowed after silence)"; break;
     case "only_when_asked": text = `Moved to "only when I ask" after ${p.unanswered} unanswered`; severity = "warn"; keep("unanswered"); break;
     case "outreach_resumed": text = "Outreach resumed (they wrote again)"; break;
-    case "ask_sent": text = `Profile question sent (${human(p.reason)})`; keep("reason"); break;
-    case "ask_answered": text = `Profile question answered (${human(p.reason)})`; keep("reason"); break;
+    case "ask_sent": { const reason = typeof p.reason === "string" && p.reason.trim() ? human(p.reason) : "unspecified reason"; text = `Profile question sent (${reason})`; keep("reason"); break; }
+    case "ask_answered": { const reason = typeof p.reason === "string" && p.reason.trim() ? human(p.reason) : "unspecified reason"; text = `Profile question answered (${reason})`; keep("reason"); break; }
     case "empty_intent_followup": text = "The Network offered a public event search because a match was unavailable"; keep("reason"); break;
     default: break;
   }
