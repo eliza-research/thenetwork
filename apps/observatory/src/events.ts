@@ -49,8 +49,8 @@ export function requestLabel(d: { kind?: unknown; desireId?: unknown; tags?: unk
   if (d.kind === "plans") return "plans nearby";
   const want = d.desireId ? desireById.get(String(d.desireId))?.text : undefined;
   if (want) return want;
-  const tag = Array.isArray(d.tags) && d.tags[0] ? human(d.tags[0]) : undefined;
-  return tag ? `someone into ${tag}` : `a ${String(d.category ?? "social")} request`;
+  const tag = Array.isArray(d.tags) && typeof d.tags[0] === "string" && d.tags[0].trim() ? human(d.tags[0]) : undefined;
+  return tag ? `someone into ${tag}` : `a ${typeof d.category === "string" && d.category.trim() ? d.category : "social"} request`;
 }
 
 /**
