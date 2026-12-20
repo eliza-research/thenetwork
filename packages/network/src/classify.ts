@@ -1586,9 +1586,12 @@ const LV_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\bkresls bija neerts\b/g, "it was noted"],
   [/\bviesmilis bija (?:loti )?(?:rupjs|jauks)\b|\bviesmile bija (?:loti )?(?:rupja|jauka)\b/g, "it was noted"],
   [/\b(?:ne)?gribu atkal (?:noskatities|redzet) filmu\b/g, "it was noted"],
-  [/\bman nepatika (?:ediens|vakarinas|filma)\b/g, "it was noted"],
-  // Liking the food (or film/dinner) is not praise of the counterpart:
-  // the object guard runs before the generic "man patika" rewrite.
+  // Liking or disliking the food, coffee, music or place is not
+  // sentiment about the counterpart: both object guards share the
+  // same object list and run before the generic "man (ne)patika"
+  // rewrites, so "man nepatika kafija" stays neutral just as
+  // "man patika kafija" does.
+  [/\bman (?:loti )?nepatika (?:ediens|vakarinas|filma|kafija|muzika|vieta)\b/g, "it was noted"],
   [/\bman (?:loti )?patika (?:ediens|vakarinas|filma|kafija|muzika|vieta)\b/g, "it was noted"],
   // Negated negatives stay negated in the shape the negation reader reads.
   [/\bnebija garlaicigi\b|\b(?:saruna|tiksanas) nebija garlaiciga\b/g, "it was not boring"],
@@ -1613,7 +1616,7 @@ const LV_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\bmums nav neka kopiga\b/g, "nothing in common"],
   [/\bmums nav daudz kopiga\b/g, "not much in common"],
   [/\b(?:vina |vins )?nav mans tips\b/g, "not my type"],
-  [/\b(?:vina |vins )?man nepatika\b|\bman nepatika\b|\bneizbaudiju\b/g, "didn't enjoy"],
+  [/\b(?:vina |vins )?man (?:loti )?nepatika\b|\bman (?:loti )?nepatika\b|\bneizbaudiju\b/g, "didn't enjoy"],
   [/\bnoriteja (?:loti )?slikti\b|\bnepatikama pieredze\b|\bnebija jauki\b/g, "was not great"],
   [/\bnebija jautri\b/g, "was not fun"],
   // Negative: awkward, uncomfortable, rude, boring, weird, meh. Bare
@@ -1624,7 +1627,7 @@ const LV_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\btiksanas bija briesmiga\b|\bbija briesmigi\b/g, "it was terrible"],
   [/\b(?:tiksanas|saruna) bija garlaiciga\b|\bvins bija (?:loti )?garlaicigs\b|\bvina bija (?:loti )?garlaiciga\b|\bbija garlaicigi\b/g, "it was boring"],
   [/\bdivaina atmosfera\b/g, "weird vibes"],
-  [/\bvins (?:loti )?divains\b|\bvina (?:loti )?divaina\b/g, "creepy"],
+  [/\bvins (?:bija )?(?:loti )?divains\b|\bvina (?:bija )?(?:loti )?divaina\b/g, "creepy"],
   [/\bnekas ipas\b|\bnekas ipass\b/g, "was mid"],
   // Positive: chemistry, easy talk, fun, praise of the person.
   // Chemistry praise rewrites to "really enjoyed", never
@@ -1640,7 +1643,7 @@ const LV_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\b(?:viss )?noriteja (?:loti )?labi\b/g, "went well"],
   [/\b(?:tiksanas|saruna) bija (?:loti )?(?:lieliska|jauka|interesanta|laba)\b|\bvakars bija (?:loti )?(?:lielisks|jauks|interesants)\b|\bsarunas bija (?:loti )?(?:lieliskas|jaukas|interesantas)\b/g, "it was great"],
   [/\bbija (?:loti )?(?:jauki|jautri|lieliski)\b/g, "it was great"],
-  [/\bvins (?:loti )?(?:jauks|draudzigs|interesants|jautrs|mils)\b|\bvina (?:loti )?(?:jauka|draudziga|interesanta|jautra|mila)\b|\bvini (?:loti )?(?:jauki|draudzigi|interesanti|jautri|mili)\b/g, "they are great"],
+  [/\bvins (?:bija )?(?:loti )?(?:jauks|draudzigs|interesants|jautrs|mils)\b|\bvina (?:bija )?(?:loti )?(?:jauka|draudziga|interesanta|jautra|mila)\b|\bvini (?:bija )?(?:loti )?(?:jauki|draudzigi|interesanti|jautri|mili)\b/g, "they are great"],
   // Meeting again: a repeat, another meeting, or doing it again.
   [new RegExp(String.raw`\bgribu atkal satikt ${LV_NAME}\b`, "g"), "want to meet again"],
   [new RegExp(String.raw`\bgribu atkal satikties ar ${LV_NAME}\b`, "g"), "want to meet again"],
@@ -1653,10 +1656,14 @@ const LV_FEEDBACK_TABLE: [RegExp, string][] = [
 function latvianNameVariants(name: string): string[] {
   const variants = new Set([name]);
   // Accusative: Annu -> Anna, Mariju -> Marija, Jani -> Janis,
-  // Tomu -> Toms. Every candidate is spelled out; only the one
-  // matching the counterpart on file can fire.
+  // Tomu -> Toms, Markusu -> Markus. Every candidate is spelled
+  // out; only the one matching the counterpart on file can fire.
+  // The -us nominative is only derived from an -usu accusative,
+  // so Annu never also yields Ann. Names stay single-token: a
+  // two-word name in a decline is not read as one name.
   variants.add(name.replace(/u$/, "a"));
   variants.add(name.replace(/u$/, "s"));
+  if (/usu$/.test(name)) variants.add(name.slice(0, -1));
   variants.add(name.replace(/i$/, "is"));
   variants.add(name.replace(/i$/, "e"));
   return [...variants];

@@ -17,6 +17,9 @@ describe("Latvian counterpart feedback", () => {
       "sarunas bija interesantas", "tikšanās bija jauka",
       "ļoti izbaudīju", "viņš man ļoti patika",
       "viņa ļoti jautra",
+      "viņa bija ļoti jauka", "viņš bija jauks",
+      "viņi bija ļoti jauki", "viņa bija draudzīga",
+      "viņš bija interesants", "viņi bija jautri",
     ];
     for (const sample of positive) {
       expect(feedbackOf(sample).sentiment, sample).toBe("positive");
@@ -40,6 +43,8 @@ describe("Latvian counterpart feedback", () => {
       "nepatīkama pieredze", "bija garlaicīgi",
       "viņš man nepatika", "viņš dīvains",
       "viņa bija garlaicīga", "viņš bija auksts",
+      "viņš bija dīvains", "viņa bija dīvaina",
+      "viņš man ļoti nepatika",
     ];
     for (const sample of negative) {
       expect(feedbackOf(sample).sentiment, sample).toBe("negative");
@@ -97,6 +102,11 @@ describe("Latvian counterpart feedback", () => {
     expect(againDeclineForCounterpart("negribu atkal satikt Ilzi", ["Juris"])).toBe(false);
     expect(againDeclineForCounterpart("negribu atkal satikt Lieni", ["Liene"])).toBe(true);
     expect(againDeclineForCounterpart("negribu atkal satikt Daci", ["Dace"])).toBe(true);
+    expect(againDeclineForCounterpart("negribu atkal satikt Markusu", ["Markus"])).toBe(true);
+    expect(againDeclineForCounterpart("negribu atkal satikt Markusu", ["Juris"])).toBe(false);
+    expect(againDeclineForCounterpart("negribu atkal satikties ar Markusu", ["Markus"])).toBe(true);
+    expect(againDeclineForCounterpart("negribu atkal satikt Ingusu", ["Ingus"])).toBe(true);
+    expect(againDeclineForCounterpart("negribu atkal satikt Annu", ["Ann"])).toBe(false);
     expect(againDeclineForCounterpart("gribu atkal satikt Annu", ["Anna"])).toBe(false);
     expect(againDeclineForCounterpart("negribu atkal redzēt filmu", ["Anna"])).toBe(false);
   });
@@ -143,6 +153,22 @@ describe("Latvian counterpart feedback", () => {
       ["viņa nav dīvaina", "neutral", false],
       ["gribu atkal redzēt filmu", "neutral", false],
       ["negribu atkal redzēt filmu", "neutral", false],
+      ["man nepatika kafija", "neutral", false],
+      ["man nepatika mūzika", "neutral", false],
+      ["man nepatika muzika", "neutral", false],
+      ["man nepatika vieta", "neutral", false],
+      ["man nepatika vakariņas", "neutral", false],
+      ["man nepatika filma", "neutral", false],
+      ["man ļoti nepatika kafija", "neutral", false],
+      ["man ļoti nepatika mūzika", "neutral", false],
+      ["man patika kafija", "neutral", false],
+      ["man patika mūzika", "neutral", false],
+      ["man patika vieta", "neutral", false],
+      ["man ļoti patika kafija", "neutral", false],
+      ["viņš nebija jauks", "neutral", false],
+      ["viņa nebija jauka", "neutral", false],
+      ["viesmīlis bija jauks", "neutral", false],
+      ["filma bija jauka", "neutral", false],
     ];
     for (const [sample, sentiment, again] of benign) {
       expect(feedbackOf(sample).sentiment, sample).toBe(sentiment);
