@@ -556,6 +556,7 @@ export function computeTimeSeries(
     }
     if (filter.desireLane && resolveDesireLane({ appId: filter.appId && filter.appId !== "all" ? filter.appId : undefined }) !== filter.desireLane) continue;
     if (filter.campaignId || filter.entrySurface) continue;
+    if (!Number.isFinite(item.t) || Number.isNaN(new Date(item.t).getTime())) continue;
     const iso = new Date(item.t).toISOString();
     const bucket = granularity === "hour"
       ? `${iso.slice(0, 13)}:00Z`
