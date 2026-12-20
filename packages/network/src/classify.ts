@@ -1536,6 +1536,157 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Azerbaijani counterpart feedback, read from one table: every cue
+// is rewritten to the canonical English shape the readers below
+// already read, so "cox xosuma geldi", "aramizda kimya var idi",
+// "kimya yox idi", "ozumu narahat hiss etdim", "yeniden gorusmek
+// isteyirem" and "yeniden gorusmek istemirem" land in the same
+// positive / negative / again / decline states as their English
+// forms. Diacritics are folded (schwa reads as e, dotless i as i,
+// and s, c, g, o and u with their marks read plain by
+// decomposition), so text written without them reads the same;
+// repeated spaces collapse first, so a double-spaced decline
+// ("yeniden  gorusmek  istemirem") still declines. Guards run
+// first: gratitude ("bir daha tesekkur edirem" is thanks, not a
+// repeat), a hedge ("yeniden gorusmek istediyime emin deyilem")
+// and a negated negative ("darixdirici deyildi", "kobud deyildi")
+// stay unread, matching the English readers; a negated
+// meet-again ("onu bir daha gormek istemirem", "yeniden gorusmek
+// istemezdim") is a decline, never an again, and consumes its
+// repeat cue before any positive row can read it, so praise plus
+// refusal ("o cox mehriban idi, amma yeniden gorusmek
+// istemirem") still declines. Praise and dislike stay anchored
+// to the meeting or the person, and the unrelated-object guard
+// (yemek, qehve, musiqi, film, with the demonstrative "bu")
+// runs before the generic "xosuma geldi" rewrite, so food,
+// coffee, music, weather and film remarks never read as
+// counterpart sentiment. Chemistry praise rewrites to "really
+// enjoyed", never "we clicked", which the again reader reads as
+// a repeat. A body with no Azerbaijani marker is left untouched,
+// so folding never rewrites a name in other-language text. A
+// named decline keeps its name when the caller asks about one
+// counterpart, so declining Ana never declines Marko; the name
+// stays nominative before "ile" ("Ana ile yeniden gorusmek
+// istemirem") and takes the accusative as a direct object
+// ("Anani yeniden gormek istemirem", "Muradi yeniden gormek
+// istemirem"), in either word order, so the name on file is
+// matched in those inflected shapes too and only the matching
+// one can fire.
+function azerbaijaniLatinText(t: string): string {
+  return t.replace(/ə/g, "e").replace(/ı/g, "i").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+const AZ_FEEDBACK_MARKER = /\b(?:gorus|sohbet|xosuma|xos|kimya|tesekkur|darixdirici|narahat|kobud|mehriban|maraqli|ortaq|cehet|yeniden|kifayet|istemirem|istemezdim|isteyirem|qeribe|dehsetli|eylen|gulduk|zovq|tanis|yemek|qehve|musiqi|film|hava|ofisiant|stul|sabah|yorgun|emin|belke|bilmirem|tekrarlamaq|danismaq|tipim|uygun|axsam|cox|ela|gozel|yaxsi|pis|dadli|sirin|soyuq|atmosfer|menasi|ikinci|zehmet|sag ol|xususi|vaxt)/;
+const AZ_NAME = String.raw`(?<name>(?!(?:onu|onunla|amma|ve|yeniden|bir|daha|sabah|bugun|bunu|ikinci|hec|kimse|menim|senin|sizin)(?![a-z]))[a-z][a-z'-]*)`;
+const AZ_NAMED_DECLINE_ME_FIRST = new RegExp(String.raw`\b${AZ_NAME} ile (?:yeniden|bir daha) gorusmek (?:istemirem|istemezdim)\b`, "g");
+const AZ_NAMED_DECLINE_ME = new RegExp(String.raw`\b(?:yeniden|bir daha) ${AZ_NAME} ile gorusmek (?:istemirem|istemezdim)\b`, "g");
+const AZ_NAMED_DECLINE_SEE_FIRST = new RegExp(String.raw`\b${AZ_NAME} (?:yeniden|bir daha) gormek (?:istemirem|istemezdim)\b`, "g");
+const AZ_NAMED_DECLINE_SEE = new RegExp(String.raw`\b(?:yeniden|bir daha) ${AZ_NAME} gormek (?:istemirem|istemezdim)\b`, "g");
+const AZ_OBJECT = String.raw`(?:yemek|qehve|musiqi|film)`;
+const AZ_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "bir daha tesekkur edirem" reads
+  // as "thanks again", which the again reader already strips.
+  [/\bbir daha tesekkur edirem\b/g, "thanks again"],
+  [/\b(?:cox )?tesekkur edirem\b|\bcox sag ol(?:un)?\b/g, "thanks"],
+  // A hedge about repeating is not a yes, and consumes its
+  // repeat cue within its own clause.
+  [/\b(?:yeniden|bir daha) gorusmek istediyime emin deyilem\b|\bemin deyilem\b[^.!?;]*?(?:yeniden|tekrarlamaq)\b|\bbilmirem\b[^.!?;]*?(?:yeniden|tekrarlamaq)\b/g, "not sure about meeting"],
+  [/\bbelke (?:yeniden|bir daha) gorusmek isteyerem\b|\bbelke onu (?:yeniden|bir daha) gormek isteyerem\b|\bbelke (?:yeniden|bir daha) gorusek\b/g, "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film or a
+  // venue with a feedback adjective is not counterpart
+  // sentiment.
+  [/\byemek (?:cox )?(?:dadli|ela|pis) idi\b|\bfilm (?:cox )?(?:darixdirici|maraqli|ela|eylenceli) idi\b|\bhava (?:cox )?(?:gozel|pis|soyuq) idi\b|\bmusiqi (?:cox )?(?:gozel|darixdirici) idi\b/g, "it was noted"],
+  [/\bstul narahat idi\b/g, "it was noted"],
+  [/\bofisiant (?:cox )?(?:kobud|mehriban) idi\b/g, "it was noted"],
+  [/\bfilmi (?:yeniden|bir daha) gormek (?:isteyirem|istemirem)\b/g, "it was noted"],
+  [/\b(?:filmden|yemekden|musiqiden|qehveden) zovq aldim\b/g, "it was noted"],
+  // Liking the food, coffee, music or film is not praise of the
+  // counterpart, with or without the demonstrative "bu": the
+  // object guard runs before the generic "xosuma geldi"
+  // rewrite, for dislike as for praise.
+  [new RegExp(String.raw`\b(?:bu )?${AZ_OBJECT} (?:cox )?xosuma (?:geldi|gelir|gelmedi)\b`, "g"), "it was noted"],
+  // Negated negatives stay negated in the shape the negation
+  // reader reads.
+  [/\b(?:gorus|sohbet) darixdirici deyildi\b|\bdarixdirici deyildi\b/g, "it was not boring"],
+  [/\bozumu narahat hiss etmedim\b/g, "not uncomfortable"],
+  [/\bkobud deyildi\b|\bsoyuq deyildi\b/g, "they were not rude"],
+  [/\bqeribe deyil\b/g, "it was not weird"],
+  [/\bdehsetli deyildi\b/g, "it was not terrible"],
+  // Declining to meet again, named or not, before any repeat
+  // cue is read: a negated meet-again reads again=false, never
+  // again=true.
+  [AZ_NAMED_DECLINE_ME_FIRST, "don't want to meet them again"],
+  [AZ_NAMED_DECLINE_SEE_FIRST, "don't want to meet them again"],
+  [AZ_NAMED_DECLINE_ME, "don't want to meet them again"],
+  [AZ_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [/\b(?:yeniden|bir daha) gorusmek (?:istemirem|istemezdim)\b|\bonunla (?:yeniden|bir daha) gorusmek (?:istemirem|istemezdim)\b|\b(?:yeniden|bir daha) onunla gorusmek (?:istemirem|istemezdim)\b/g, "don't want to meet them again"],
+  [/\bonu (?:yeniden|bir daha) gormek (?:istemirem|istemezdim)\b|\b(?:yeniden|bir daha) onu gormek (?:istemirem|istemezdim)\b/g, "don't want to meet them again"],
+  [/\bikinci gorus istemirem\b/g, "don't want to meet them again"],
+  [/\b(?:yeniden|bir daha) gorusmeyin menasi yoxdur\b/g, "don't want to meet them again"],
+  [/\bbunu tekrarlamaq istemirem\b/g, "don't want to meet them again"],
+  [/\bbir defe kifayetdir\b/g, "don't want to meet them again"],
+  // Negative: no chemistry, no click, nothing in common, not
+  // my type.
+  [/\baramizda kimya yox idi\b|\bkimya yox idi\b/g, "no chemistry"],
+  [/\bbir-birimize uygun deyildik\b|\buygun deyildik\b|\buygun gelmedik\b/g, "didn't click"],
+  [/\bortaq hec neyimiz yoxdur\b/g, "nothing in common"],
+  [/\bortaq cehetimiz azdir\b/g, "not much in common"],
+  [/\bmenim tipim deyil\b|\bmene uygun deyil\b/g, "not my type"],
+  [/\bxosuma gelmedi\b|\bzovq almadim\b/g, "didn't enjoy"],
+  [/\bher sey (?:cox )?pis kecdi\b|\b(?:xos|gozel) deyildi\b/g, "was not great"],
+  [/\beylenceli deyildi\b/g, "was not fun"],
+  // Negative: awkward, uncomfortable, rude, boring, weird,
+  // meh. Bare adjectives stay anchored to the meeting or the
+  // person, so a self state ("yorgunam") or a chair never
+  // reads.
+  [/\bozumu narahat hiss etdim\b|\bnarahat hiss etdim\b|\bnarahat idim\b|\bnarahat atmosfer\b/g, "uncomfortable"],
+  [/\bo (?:cox )?(?:kobud|soyuq) idi\b/g, "rude"],
+  [/\b(?:gorus|her sey) dehsetli idi\b/g, "it was terrible"],
+  [/\b(?:gorus|sohbet) (?:cox )?darixdirici idi\b|\bo (?:cox )?darixdirici idi\b|\bcox darixdirici idi\b/g, "it was boring"],
+  [/\bqeribe atmosfer(?: var idi)?\b/g, "weird vibes"],
+  [/\bo (?:cox )?qeribe idi\b/g, "creepy"],
+  [/\bxususi hec ne yox idi\b/g, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the person.
+  // Chemistry praise rewrites to "really enjoyed", never "we
+  // clicked", which the again reader reads as a repeat.
+  [/\baramizda kimya var idi\b|\bkimya var idi\b/g, "really enjoyed"],
+  [/\bonunla danismaq asan idi\b|\bdanismaq asan idi\b/g, "easy to talk"],
+  [/\bcox gulduk\b/g, "had fun"],
+  [/\b(?:cox )?eylendik\b/g, "had fun"],
+  [/\byaxsi vaxt kecirdik\b/g, "had a good time"],
+  [/\bortaq cehet(?:ler)?imiz coxdur\b/g, "really enjoyed"],
+  [/\b(?:sizinle|seninle) tanis olmagima sadam\b/g, "really enjoyed"],
+  [/\b(?:cox )?zovq aldim\b/g, "really enjoyed"],
+  [/\b(?:cox )?xosuma (?:geldi|gelir)\b/g, "really enjoyed"],
+  [/\bher sey (?:cox )?yaxsi kecdi\b|\bgorus yaxsi kecdi\b/g, "went well"],
+  [/\b(?:gorus|sohbet) (?:cox )?(?:ela|yaxsi|maraqli|gozel|xos|eylenceli) idi\b|\baxsam (?:cox )?(?:gozel|ela|xos) idi\b|\bher sey ela idi\b|\b(?:gorusler|sohbetler) (?:cox )?(?:ela|maraqli|yaxsi) idi\b/g, "it was great"],
+  [/\bo (?:cox )?(?:mehriban|maraqli|xos|sirin) idi\b/g, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it
+  // again.
+  [new RegExp(String.raw`\b${AZ_NAME} ile (?:yeniden|bir daha) gorusmek isteyirem\b`, "g"), "want to meet again"],
+  [new RegExp(String.raw`\b(?:yeniden|bir daha) ${AZ_NAME} ile gorusmek isteyirem\b`, "g"), "want to meet again"],
+  [new RegExp(String.raw`\b${AZ_NAME} (?:yeniden|bir daha) gormek isteyirem\b`, "g"), "want to meet again"],
+  [new RegExp(String.raw`\b(?:yeniden|bir daha) ${AZ_NAME} gormek isteyirem\b`, "g"), "want to meet again"],
+  [/\b(?:yeniden|bir daha) gorusmek isteyirem\b|\bonunla (?:yeniden|bir daha) gorusmek isteyirem\b|\b(?:yeniden|bir daha) onunla gorusmek isteyirem\b/g, "want to meet again"],
+  [/\bonu (?:yeniden|bir daha) gormek isteyirem\b|\b(?:yeniden|bir daha) onu gormek isteyirem\b/g, "want to meet again"],
+  [/\bgelin (?:yeniden|bir daha) gorusek\b/g, "want to meet again"],
+  [/\bumid edirem (?:ki )?(?:yeniden|bir daha) goruseceyik\b/g, "want to meet again"],
+  [/\bbunu tekrarlamaq isteyirem\b/g, "want to meet again"],
+];
+function azerbaijaniFeedbackText(t: string, keepNamedDecline = false): string {
+  const folded = azerbaijaniLatinText(t);
+  if (!AZ_FEEDBACK_MARKER.test(folded)) return t;
+  let out = folded.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name} again`;
+    out = out.replace(AZ_NAMED_DECLINE_ME_FIRST, keep);
+    out = out.replace(AZ_NAMED_DECLINE_SEE_FIRST, keep);
+    out = out.replace(AZ_NAMED_DECLINE_ME, keep);
+    out = out.replace(AZ_NAMED_DECLINE_SEE, keep);
+  }
+  for (const [rx, repl] of AZ_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1702,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = azerbaijaniFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,16 +1755,27 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = azerbaijaniFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
-    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    t = t
-      .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
-      .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    // The Azerbaijani table keeps a named decline in the shape
+    // the readers below read, so a name is matched folded and
+    // in its accusative too: "Ana ile yeniden gorusmek
+    // istemirem" and "Anani yeniden gormek istemirem" both
+    // decline the counterpart on file as Ana, and "Muradi
+    // yeniden gormek istemirem" the one as Murad.
+    const folded = azerbaijaniLatinText(key);
+    const inflected = /[aeiou]$/.test(folded) ? [`${folded}ni`, `${folded}nu`]
+      : [`${folded}i`, `${folded}u`];
+    for (const variant of new Set([key, folded, ...inflected])) {
+      const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      t = t
+        .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
+        .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    }
   }
   return againDecline(t);
 }
