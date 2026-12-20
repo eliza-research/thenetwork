@@ -87,6 +87,52 @@ export class BiometricRetentionProhibitedError extends Error {
 }
 
 /**
+ * True when the first bytes match a raster image signature (JPEG, PNG, GIF,
+ * WebP, BMP, TIFF, HEIC/AVIF ftyp box).
+ */
+function hasImageMagic(bytes: ArrayLike<number>): boolean {
+  const startsWith = (magic: readonly number[], offset = 0): boolean =>
+    magic.every((byte, index) => bytes[offset + index] === byte);
+  if (startsWith([0xff, 0xd8, 0xff])) return true; // JPEG
+  if (startsWith([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return true; // PNG
+  if (startsWith([0x47, 0x49, 0x46, 0x38])) return true; // GIF
+  if (startsWith([0x52, 0x49, 0x46, 0x46]) && startsWith([0x57, 0x45, 0x42, 0x50], 8)) return true; // WebP
+  if (startsWith([0x42, 0x4d])) return true; // BMP
+  if (startsWith([0x49, 0x49, 0x2a, 0x00]) || startsWith([0x4d, 0x4d, 0x2a, 0x00])) return true; // TIFF
+  if (startsWith([0x66, 0x74, 0x79, 0x70], 4)) return true; // HEIC/AVIF ftyp box
+  return false;
+}
+
+/**
+ * True when a string is a hex encoding of image bytes. Hex and JSON byte
+ * arrays are the canonical JSON encodings of binary payloads besides
+ * base64; the guard's data-URI and key checks see neither. The length floor
+ * keeps 256-bit digest fields (`signature`, `subjectHash`, 64 hex chars)
+ * and nonces allowed: only hex longer than a digest whose decoded prefix
+ * matches an image signature is refused.
+ */
+function isHexImage(value: string): boolean {
+  const compact = value.replace(/\s+/g, "");
+  if (compact.length <= 64 || compact.length % 2 !== 0) return false;
+  if (!/^[0-9a-fA-F]+$/.test(compact)) return false;
+  const bytes = Buffer.from(compact.slice(0, 32), "hex");
+  return bytes.length >= 12 && hasImageMagic(bytes);
+}
+
+/**
+ * True when a JSON number array carries image bytes (integers 0-255 whose
+ * prefix matches an image signature). Typed arrays are binary containers;
+ * a plain number array is how the same bytes arrive after JSON transport.
+ * Float arrays, short arrays, and non-image byte arrays stay allowed.
+ */
+function isByteArrayImage(value: unknown): boolean {
+  if (!Array.isArray(value) || value.length < 12) return false;
+  const head = value.slice(0, 16);
+  if (!head.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)) return false;
+  return hasImageMagic(head);
+}
+
+/**
  * Recursively asserts that a payload carries ZERO raw government ID scans, selfies, or
  * biometric templates. Throws `BiometricRetentionProhibitedError` on any violation.
  */
@@ -100,12 +146,18 @@ export function assertZeroBiometricRetention(payload: unknown, depth = 0): void 
       if (/^data:image\/[a-z0-9.+-]+;base64,/i.test(value)) {
         throw new BiometricRetentionProhibitedError(key);
       }
+      if (isHexImage(value)) {
+        throw new BiometricRetentionProhibitedError(key);
+      }
       continue;
     }
     if (value === null || value === undefined || typeof value !== "object") continue;
     if (seen.has(value)) continue;
     seen.add(value);
     if (Array.isArray(value)) {
+      if (isByteArrayImage(value)) {
+        throw new BiometricRetentionProhibitedError(key);
+      }
       for (const item of value) stack.push({ value: item, key });
       continue;
     }
