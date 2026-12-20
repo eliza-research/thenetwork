@@ -27,11 +27,13 @@ export type DataTableProps = ComponentProps<"table"> & {
   children?: ReactNode;
 };
 
+const hasText = (node: ReactNode): boolean => (typeof node === "string" ? node.trim() !== "" : node !== null && node !== undefined && node !== false);
+
 /** Records that share their fields, under one row of column names. */
 export function DataTable({ columns, caption, empty, className, children, ...props }: DataTableProps) {
   return (
     <Table className={className} {...props}>
-      {caption ? <TableCaption>{caption}</TableCaption> : null}
+      {hasText(caption) ? <TableCaption>{caption}</TableCaption> : null}
       <TableHeader>
         <TableRow>
           {columns.map((column) => (
@@ -43,7 +45,7 @@ export function DataTable({ columns, caption, empty, className, children, ...pro
       </TableHeader>
       <TableBody>
         {children}
-        {empty ? (
+        {hasText(empty) ? (
           <TableRow>
             <TableCell colSpan={columns.length} className="text-muted-foreground">
               {empty}
