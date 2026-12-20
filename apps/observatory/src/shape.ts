@@ -13,7 +13,7 @@ export function stripOracle(o: ObsOpportunity, truth: boolean): ObsOpportunity {
   return rest;
 }
 
-export const anonName = (id: string) => `Member ${id.replace(/^.*[:-]/, "").slice(-4) || id.slice(-4)}`;
+export const anonName = (id: string) => typeof id === "string" && id.trim() ? `Member ${id.replace(/^.*[:-]/, "").slice(-4) || id.slice(-4)}` : "Member ••••";
 
 export function countsMember(m: ObsMember): ObsMember {
   const { age: _a, minor: _m, ageUnknown: _u, trust: _t, occupation: _o, controlled: _c, declined: _d, weekly: _w, calendar: _k, community: _g, ...rest } = m;
