@@ -60,6 +60,8 @@ describe("every Spanish minor cue in a report reads as minor from one table", ()
     ["ella cumplió diecisiete años la semana pasada", 17],
     ["él cumple 18 años mañana", 17],
     ["ella va a cumplir dieciocho años el próximo mes", 17],
+    ["ella cumple dieciocho años en enero", 17],
+    ["él va a cumplir 18 años en diciembre", 17],
     ["él cumple 18 años la semana que viene", 17],
     ["ella cumplió diecisiete años la semana pasada", 17],
     ["él cumplió dieciséis años el mes pasado", 16],
