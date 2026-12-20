@@ -1096,7 +1096,7 @@ function thirdPersonHome(before: string): boolean {
 const RED_LINE_NEG_BEFORE = /\b(?:not|never|no longer|don't|do not|doesn't|does not|without needing|no need for)\s+(?:really\s+|strictly\s+|keep\s+|eat\s+|need\s+|use\s+|have\s+)?$/i;
 const RED_LINE_RULES: readonly [string, RegExp, boolean?][] = [
   ["strict_sober", /\b(?:strictly\s+sober|in\s+recovery|recovering\s+alcoholic|sober(?![- ]curious\b)(?:\s+(?:only|lifestyle|living|for\s+\d+|since))?|alcohol[- ]?free|no\s+alcohol|zero\s+alcohol|can'?t\s+be\s+around\s+alcohol|avoid(?:ing)?\s+bars?|no\s+bars?(?:\s+please)?|don'?t\s+go\s+to\s+bars?|not\s+around\s+alcohol|12[- ]?step|in\s+aa)\b/i, true],
-  ["non_drinker", /\b(?:non[- ]?drinker|teetotal(?:er)?|(?:i\s+)?(?:don'?t|do\s+not|never)\s+drink(?:\s+alcohol)?|doesn'?t\s+drink(?:\s+alcohol)?|no\s+drinking)\b/i, true],
+  ["non_drinker", /\b(?:non[- ]?drinker|teetotal(?:er)?|(?:i\s+)?(?:don'?t|do\s+not|never)\s+(?:drink(?:\s+alcohol)?|touch\s+alcohol)|doesn'?t\s+drink(?:\s+alcohol)?|no\s+drinking)\b/i, true],
   ["halal", /\b(?:halal(?:\s+(?:only|food|friendly|diet|spots?|places?))?|keep(?:s|ing)?\s+halal|eat(?:s|ing)?\s+halal)\b/i],
   ["kosher", /\b(?:(?:glatt\s+)?kosher(?:\s+(?:only|food|friendly|diet|spots?|places?))?|keep(?:s|ing)?\s+kosher|eat(?:s|ing)?\s+kosher)\b/i],
   ["gluten_free", /\b(?:gluten[- ]?free|celiac|coeliac|no\s+gluten|gluten\s+(?:allergy|intoleran\w*))\b/i],
