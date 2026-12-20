@@ -1536,6 +1536,151 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Estonian counterpart feedback, read from one table: every cue is
+// rewritten to the canonical English shape the readers below already
+// read, so "ta meeldis mulle väga", "meie vahel oli keemia",
+// "keemiat ei olnud", "oli ebamugav", "tahaksin uuesti kohtuda" and
+// "ei taha uuesti kohtuda" land in the same positive / negative /
+// again / decline states as their English forms. Diacritics are
+// folded by decomposition (ä/ö/ü/õ/š/ž read as a/o/u/o/s/z), so text
+// written without them reads the same and a named decline still
+// matches the name on file; repeated spaces collapse first, so a
+// double-spaced decline ("ei  taha  uuesti  kohtuda") still
+// declines. Guards run first: gratitude ("veel kord aitäh" is
+// thanks, not a repeat), a hedge ("pole kindel, kas tahan uuesti
+// kohtuda") and a negated negative ("ei olnud igav", "ta ei olnud
+// ebaviisakas") stay unread, matching the English readers; a negated
+// meet-again ("ei taha teda enam näha", "ei tahaks uuesti kohtuda")
+// is a decline, never an again, and consumes its repeat cue before
+// any positive row can read it. Praise and dislike stay anchored to
+// the meeting or the person, singular and plural alike, so food,
+// weather and film remarks ("toit oli väga hea", "film oli igav",
+// "tahan filmi uuesti vaadata") never read as counterpart sentiment,
+// and a film never enters the name slot. Chemistry praise rewrites
+// to "really enjoyed", never "we clicked", which the again reader
+// reads as a repeat. A body with no Estonian marker is left
+// untouched, so folding never rewrites a Latin name in
+// other-language text. A named decline keeps its name when the
+// caller asks about one counterpart, so declining Anna never
+// declines Jaan; the name carries the comitative or partitive
+// ending ("Annaga", "Annat", "Jaaniga", "Jaani"), so the nominative
+// form it can stand for is spelled out and only the one matching
+// the counterpart on file can fire.
+const ET_FEEDBACK_MARKER = /(?:kohtum|kohtuda|vestlus|keemia|meeldis|meeldinud|aitah|igav|ebamugav|ebaviisak|lobus|sobralik|uhist|film|kelner|tool|kohv|homme|kindel|motet|piisab|imelik|kohutav|ohkkond|tore|huvitav|naersime|nautisin|nautinud|tahan|tahaks|naha|korrata|kordame|erilist|halvasti|ebameeldiv|kulm|armas|naljakas|tutvuda|tuttavaks|lahe|imeline|suureparane|toit|ohtusook|muuseum|pildid|klappinud|tuup|veel kord|uuesti|ei tea|pole|polnud|raakida|veetsime|loodan|laks|hasti|voib-olla)/;
+const ET_NAME_GA = String.raw`(?<name>(?!(?:temaga|nendega|filmiga)(?![a-z]))[a-z][a-z'-]*ga)`;
+const ET_NAME = String.raw`(?<name>(?!(?:filmi|toitu|ohtusooki|teda|neid)(?![a-z]))[a-z][a-z'-]*[a-z])`;
+const ET_NAMED_DECLINE_GA = new RegExp(String.raw`\b(?:ei taha|ei tahaks) (?:enam|uuesti) ${ET_NAME_GA} kohtuda\b`, "g");
+const ET_NAMED_DECLINE_GA_AFTER = new RegExp(String.raw`\b(?:ei taha|ei tahaks) uuesti kohtuda ${ET_NAME_GA}\b`, "g");
+const ET_NAMED_DECLINE_SEE = new RegExp(String.raw`\b(?:ei taha|ei tahaks) (?:enam|uuesti) ${ET_NAME} naha\b`, "g");
+const ET_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "veel kord aitäh" reads as "thanks
+  // again", which the again reader already strips before a yes.
+  [/\b(?:veel kord aitah|aitah veel kord)\b/g, "thanks again"],
+  [/\b(?:suur )?aitah\b/g, "thanks"],
+  // A hedge about repeating is not a yes, and consumes its repeat cue
+  // within its own clause.
+  [/\b(?:pole kindel|ei ole kindel|ei tea),? kas (?:tahan|tahaksin|tahaks)[^.!?;]*?(?:uuesti|veel kord|korrata)\b/g, "not sure about meeting"],
+  [/\bvoib-olla (?:tahan|tahaksin) uuesti kohtuda\b/g, "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film or a venue
+  // with a feedback adjective is not counterpart sentiment.
+  [/\b(?:toit|film|ohtusook|muuseum|meri) oli (?:vaga )?(?:hea|tore|huvitav|igav|suureparane|ilus|kohutav)\b|\bpildid olid (?:vaga )?(?:toredad|ilusad|huvitavad)\b|\bilm oli (?:vaga )?(?:hea|halb|ilus|kohutav)\b/g, "it was noted"],
+  [/\btool oli ebamugav\b/g, "it was noted"],
+  [/\bkelner oli (?:vaga )?(?:ebaviisakas|sobralik|tore)\b/g, "it was noted"],
+  [/\b(?:tahan|ei taha) filmi (?:uuesti|veel kord) (?:vaadata|naha)\b/g, "it was noted"],
+  // Liking the food (or film/dinner) is not praise of the counterpart:
+  // the object guard runs before the generic "mulle meeldis" rewrite.
+  [/\bmulle (?:vaga )?meeldis (?:toit|film|ohtusook|kohv|muusika|koht|meri|muuseum)\b/g, "it was noted"],
+  [/\bmulle ei meeldinud (?:toit|film|ohtusook|kohv)\b/g, "it was noted"],
+  // Negated negatives stay negated in the shape the negation reader reads.
+  [/\b(?:ei olnud|polnud) igav\b|\b(?:vestlus|kohtumine) ei olnud igav\b/g, "it was not boring"],
+  [/\bei tundnud end ebamugavalt\b|\b(?:polnud|ei olnud) ebamugav\b/g, "not uncomfortable"],
+  [/\bta ei olnud (?:vaga )?(?:ebaviisakas|kulm)\b/g, "they were not rude"],
+  [/\bta (?:pole|ei ole) imelik\b/g, "it was not weird"],
+  [/\bei olnud kohutav\b/g, "it was not terrible"],
+  // Declining to meet again, named or not, before any repeat cue is
+  // read: a negated meet-again reads again=false, never again=true.
+  [ET_NAMED_DECLINE_GA, "don't want to meet them again"],
+  [ET_NAMED_DECLINE_GA_AFTER, "don't want to meet them again"],
+  [ET_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [/\b(?:ei taha|ei tahaks) (?:enam|uuesti|veel kord) (?:temaga )?kohtuda\b|\bei taha temaga (?:enam|uuesti) kohtuda\b|\benam ei taha kohtuda\b/g, "don't want to meet them again"],
+  [/\bei taha (?:teda|neid) (?:enam|uuesti) naha\b/g, "don't want to meet them again"],
+  [/\bei taha (?:teist|uut) kohtumist\b/g, "don't want to meet them again"],
+  [/\b(?:pole|ei ole) motet uuesti kohtuda\b/g, "don't want to meet them again"],
+  [/\bei taha seda korrata\b/g, "don't want to meet them again"],
+  [/\buhest korrast piisab\b/g, "don't want to meet them again"],
+  // Negative: no chemistry, no click, nothing in common, not my type.
+  [/\bkeemiat (?:ei olnud|polnud)\b|\bpolnud keemiat\b|\bmingit keemiat ei olnud\b/g, "no chemistry"],
+  [/\b(?:me )?ei klappinud\b/g, "didn't click"],
+  [/\bmeil (?:pole|ei ole) midagi uhist\b/g, "nothing in common"],
+  [/\bmeil pole palju uhist\b/g, "not much in common"],
+  [/\b(?:ta )?(?:pole|ei ole) minu tuup\b/g, "not my type"],
+  [/\bta ei meeldinud mulle\b|\bmulle ei meeldinud\b|\b(?:ma )?ei nautinud\b/g, "didn't enjoy"],
+  [/\blaks (?:vaga )?halvasti\b|\bebameeldiv kogemus\b|\b(?:ei olnud|polnud) tore\b/g, "was not great"],
+  [/\b(?:polnud|ei olnud) lobus\b/g, "was not fun"],
+  // Negative: awkward, uncomfortable, rude, boring, weird, meh. Bare
+  // adjectives stay anchored to the meeting or the person, so a self
+  // state ("olen väsinud") or a chair never reads.
+  [/\boli ebamugav\b|\btundsin end ebamugavalt\b/g, "uncomfortable"],
+  [/\bta oli (?:vaga )?(?:ebaviisakas|kulm)\b|\bkaitus ebaviisakalt\b/g, "rude"],
+  [/\b(?:kohtumine|vestlus) oli kohutav\b|\boli kohutav\b/g, "it was terrible"],
+  [/\b(?:kohtumine|vestlus) oli (?:vaga )?igav\b|\bta oli (?:vaga )?igav\b|\boli igav\b/g, "it was boring"],
+  [/\bimelik ohkkond\b/g, "weird vibes"],
+  [/\bta (?:on )?(?:vaga )?imelik\b/g, "creepy"],
+  [/\bei olnud midagi erilist\b/g, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the person.
+  // Chemistry praise rewrites to "really enjoyed", never
+  // "we clicked", which the again reader reads as a repeat.
+  [/\b(?:meie vahel|meil) oli keemia\b|\boli keemia\b/g, "really enjoyed"],
+  [/\btemaga (?:oli|on) lihtne raakida\b|\blihtne temaga raakida\b/g, "easy to talk"],
+  [/\bnaersime palju\b/g, "had fun"],
+  [/\bveetsime (?:toredalt|hasti) aega\b/g, "had a good time"],
+  [/\bmeil on palju uhist\b/g, "really enjoyed"],
+  [/\boli tore tuttavaks saada\b|\b(?:oli )?tore tutvuda\b/g, "really enjoyed"],
+  [/\b(?:vaga )?nautisin(?: seda)?(?: vaga)?\b/g, "really enjoyed"],
+  [/\b(?:ta )?mulle (?:vaga )?meeldis\b|\bmeeldis mulle(?: vaga)?\b/g, "really enjoyed"],
+  [/\b(?:koik )?laks (?:vaga )?hasti\b/g, "went well"],
+  [/\b(?:kohtumine|vestlus|ohtu) oli (?:vaga )?(?:tore|huvitav|lahe|imeline|suureparane|hea)\b|\bvestlused olid (?:vaga )?(?:toredad|huvitavad)\b/g, "it was great"],
+  [/\boli (?:vaga )?(?:tore|lobus|lahe)\b/g, "it was great"],
+  [/\bta (?:on |oli )?(?:vaga )?(?:tore|sobralik|huvitav|armas|naljakas)\b|\bnad (?:on|olid) (?:vaga )?(?:toredad|sobralikud|huvitavad)\b/g, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it again.
+  [new RegExp(String.raw`\b(?:tahan|tahaksin) uuesti ${ET_NAME_GA} kohtuda\b`, "g"), "want to meet again"],
+  [new RegExp(String.raw`\b(?:tahan|tahaksin) uuesti kohtuda ${ET_NAME_GA}\b`, "g"), "want to meet again"],
+  [new RegExp(String.raw`\btahan ${ET_NAME} uuesti naha\b`, "g"), "want to meet again"],
+  [/\b(?:tahan|tahaksin|tahaks) (?:uuesti|veel kord) (?:temaga )?kohtuda\b|\b(?:tahan|tahaksin) temaga uuesti kohtuda\b/g, "want to meet again"],
+  [/\b(?:tahan|tahaksin) (?:teda|neid) uuesti naha\b/g, "want to meet again"],
+  [/\bloodan,? et kohtume uuesti\b|\bloodan uuesti kohtuda\b/g, "want to meet again"],
+  [/\bkohtume uuesti\b/g, "want to meet again"],
+  [/\btahan seda korrata\b|\bkordame seda\b/g, "want to meet again"],
+];
+function estonianNameVariants(name: string): string[] {
+  const variants = new Set([name]);
+  // Comitative: Annaga -> Anna, Jaaniga -> Jaani -> Jaan.
+  // Partitive: Annat -> Anna, Reneed -> Renee, Jaani -> Jaan,
+  // Marti -> Mart. Every candidate is spelled out; only the one
+  // matching the counterpart on file can fire.
+  variants.add(name.replace(/ga$/, ""));
+  for (const base of [...variants]) {
+    variants.add(base.replace(/t$/, ""));
+    variants.add(base.replace(/d$/, ""));
+    variants.add(base.replace(/i$/, ""));
+  }
+  return [...variants];
+}
+function estonianFeedbackText(t: string, keepNamedDecline = false): string {
+  const folded = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (!ET_FEEDBACK_MARKER.test(folded)) return t;
+  let out = folded.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      estonianNameVariants(name).map(v => `don't want to meet ${v} again`).join(" ");
+    out = out.replace(ET_NAMED_DECLINE_GA, keep);
+    out = out.replace(ET_NAMED_DECLINE_GA_AFTER, keep);
+    out = out.replace(ET_NAMED_DECLINE_SEE, keep);
+  }
+  for (const [rx, repl] of ET_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1696,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = estonianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,16 +1749,23 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = estonianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
-    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    t = t
-      .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
-      .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    // The Estonian table keeps a named decline in the shape the
+    // readers below read, so a name is matched folded too:
+    // "ei taha uuesti Reneed näha" still declines the
+    // counterpart on file under that name.
+    const folded = key.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    for (const variant of new Set([key, folded])) {
+      const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      t = t
+        .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
+        .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    }
   }
   return againDecline(t);
 }
