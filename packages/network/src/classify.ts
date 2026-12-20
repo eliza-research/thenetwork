@@ -1536,6 +1536,183 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Mandarin counterpart feedback, read from one table: every
+// cue is rewritten to the canonical English shape the
+// readers below already read, so "我玩得很开心", "我们很
+// 合拍", "我们之间没有火花", "我感到不舒服", "我想再见
+// 她" and "不想再见她了" land in the same positive /
+// negative / again / decline states as their English
+// forms. The text is NFC normalized first, common
+// Traditional characters fold to Simplified (見→见, 還→还,
+// 喜歡→喜欢, 謝謝→谢谢, so a Traditional reply reads
+// alike), repeated spaces collapse (so a double-spaced
+// decline still declines), and fullwidth sentence
+// separators (，。；？！) normalize to their Latin shapes.
+// Mandarin cues are contiguous phrases with no word
+// spaces, so each row anchors on its subject or verb
+// phrase instead of \b, and a captured name is one or two
+// full Unicode tokens after "见" / "约" (so a two-word
+// name like "Ana Maria" is kept whole) or a two-to-four
+// character Han name, matched literally and only that
+// name: "José" is never read as "Jos" and declining
+// "Robin" never declines "Rob". A bare "再见" is goodbye,
+// not a repeat, and stays unread. Guards run first:
+// gratitude ("再次感谢" is thanks, not a repeat), a hedge
+// ("我不确定是否想再见她", "也许我想再见 Ana") and a
+// negated negative ("见面不无聊", "他不粗鲁") stay unread,
+// matching the English readers; the hedge consumes its
+// repeat cue for a named counterpart exactly as for an
+// unnamed one, covers a hedged action ("我不确定是否想
+// 再这样做一次"), never swallows a negated decline, and
+// stops at a contrast-clause boundary, so "我不确定，
+// 但是我想再见她" still reads as a yes. A negated
+// meet-again, with or without the again-adverb ("不想再
+// 见她了", "不想见 Ana 了"), is a decline, never an
+// again, and is matched before the generic fallback, so
+// praise plus refusal ("她很友善，但是不想再见她了")
+// still declines and declining Ana never declines Marko.
+// Praise and dislike stay anchored to the meeting or the
+// person, and the unrelated-object guard (食物, 咖啡,
+// 音乐, 电影) runs before the generic "喜欢" rewrite, so
+// food, coffee, music, weather, staff and film remarks
+// never read as counterpart sentiment. Chemistry praise
+// ("我们很合拍") rewrites to "really enjoyed", never "we
+// clicked", which the again reader reads as a repeat. A
+// body with no Mandarin marker is left untouched.
+const ZH_FEEDBACK_MARKER = /(?:见面|再见|谢谢|感谢|不确定|也许|咖啡|音乐|电影|天气|餐厅|服务员|员工|椅子|食物|饭菜|合拍|默契|火花|共同|无聊|尴尬|不舒服|粗鲁|没礼貌|友好|友善|幽默|开心|愉快|顺利|投机|喜欢|类型|哥哥|弟弟|姐姐|妹妹|一次就够|下次|再约|气氛|特别|糟糕|奇怪|再来一次|这样做|打算|兴趣|希望|期待|愿意|聊天|感觉|亲切|笑|相处|享受|聊|我的菜|棒|想见|不想见|见她|见他|约她|约他|想约|不想约)/u;
+const ZH_TRAD_MAP: Record<string, string> = {
+  見: "见", 還: "还", 這: "这", 們: "们", 歡: "欢", 樂: "乐", 談: "谈",
+  氣: "气", 圍: "围", 無: "无", 麼: "么", 過: "过", 來: "来", 會: "会",
+  讓: "让", 說: "说", 話: "话", 覺: "觉", 員: "员", 務: "务", 廳: "厅",
+  飲: "饮", 魯: "鲁", 禮: "礼", 開: "开", 順: "顺", 機: "机", 類: "类",
+  夠: "够", 約: "约", 別: "别", 樣: "样", 興: "兴", 願: "愿", 謝: "谢",
+  確: "确", 許: "许", 飯: "饭", 電: "电", 輕: "轻", 鬆: "松", 處: "处",
+  沒: "没", 尷: "尴", 個: "个", 時: "时", 間: "间", 親: "亲",
+};
+const ZH_TOKEN = String.raw`(?!\p{Script=Han})[\p{L}](?:(?!\p{Script=Han})[\p{L}\p{M}'])*(?:-(?!\p{Script=Han})[\p{L}](?:(?!\p{Script=Han})[\p{L}\p{M}'])*)*`;
+const ZH_HAN_NAME = String.raw`(?:(?![了的一次她他电影哥弟姐妹朋友面会])\p{Script=Han}){2,4}`;
+const ZH_NAME = String.raw`(?<name> ?(?:${ZH_TOKEN}(?: ${ZH_TOKEN})?|${ZH_HAN_NAME}))`;
+const ZH_WANT = String.raw`(?:还想|很想|想|希望能|希望|期待|愿意)`;
+const ZH_NEGWANT = String.raw`(?:不想|不太想|不是很想|不打算|没打算|没兴趣|不会)`;
+const ZH_PRONOUN = String.raw`(?:她|他|她们|他们|对方)`;
+const ZH_TAIL = String.raw`(?: ?一次|了)?`;
+const ZH_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`${ZH_NEGWANT}(?:再)?(?:见|约)${ZH_NAME}${ZH_TAIL}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const ZH_NAMED_DECLINE_MEET = new RegExp(
+  String.raw`${ZH_NEGWANT}和${ZH_NAME} ?(?:再)?见面${ZH_TAIL}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const ZH_OBJECT = String.raw`(?:咖啡|音乐|电影|食物|饭菜)`;
+const ZH_HEDGE_GAP = String.raw`(?:(?!(?:但是|但|不想|不打算|没兴趣))[^.!?;])*?`;
+const ZH_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "再次感谢" reads as "thanks
+  // again", which the again reader already strips, and a
+  // bare "再见" is goodbye.
+  [/(?:再次感谢|谢谢你再次|再次谢谢)/gu, "thanks again"],
+  [/(?:谢谢你|谢谢|感谢)/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or unnamed,
+  // and consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("但是") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?:我)?(?:还)?不(?:太)?确定${ZH_HEDGE_GAP}(?:再见|再约|再来一次|再这样做|见面)`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?:也许|(?<!尽)可能|说不准)(?:我)?(?:会)?${ZH_HEDGE_GAP}(?:再见|再约|再来一次|再这样做|见面)`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![不没])${ZH_WANT}${ZH_HEDGE_GAP}(?:再见|再约|见面)(?:[^.!?;]|[,;])*?但(?:是)?(?:我)?(?:还)?不(?:太)?确定`, "gu"), "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film, a
+  // venue or its staff with a feedback adjective is not
+  // counterpart sentiment.
+  [/(?:食物|饭菜|咖啡|音乐|电影|天气|餐厅)(?:很|真|挺|非常)?(?:棒|好|好吃|好喝|无聊|糟糕|奇怪|愉快)/gu, "it was noted"],
+  [/椅子(?:很)?(?:硬|不舒服)/gu, "it was noted"],
+  [/(?:服务员|员工)(?:很|真)?(?:粗鲁|没礼貌|友好|友善)/gu, "it was noted"],
+  [new RegExp(String.raw`(?:${ZH_WANT}|${ZH_NEGWANT})(?:再)?(?:看|见)(?:这部)?(?:电影|我哥哥|我弟弟|我姐姐|我妹妹|哥哥|弟弟|姐姐|妹妹|朋友)`, "gu"), "it was noted"],
+  // Liking the food, coffee, music or film is not praise of
+  // the counterpart: the object guard runs before the generic
+  // "喜欢" rewrite, for dislike as for praise.
+  [new RegExp(String.raw`(?:我)?(?:很)?(?:不)?喜欢(?:喝|听|看)?${ZH_OBJECT}`, "gu"), "it was noted"],
+  // Negated negatives stay negated in the shape the negation
+  // reader reads.
+  [/(?:见面|聊天)不无聊/gu, "it was not boring"],
+  [/(?:他|她)不粗鲁/gu, "they were not rude"],
+  [/(?:我没有感到不舒服|我不觉得不舒服)/gu, "not uncomfortable"],
+  [/(?:见面|这次见面)不糟糕/gu, "it was not terrible"],
+  [/气氛不奇怪/gu, "it was not weird"],
+  [/(?:气氛不尴尬|我不觉得尴尬)/gu, "it was not awkward"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false, never
+  // again=true, and a named decline declines only that name.
+  [ZH_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [ZH_NAMED_DECLINE_MEET, "don't want to meet them again"],
+  [new RegExp(String.raw`${ZH_NEGWANT}(?:再)?(?:见|约)${ZH_PRONOUN}${ZH_TAIL}`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`${ZH_NEGWANT}和${ZH_PRONOUN}(?:再)?见面${ZH_TAIL}`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`${ZH_NEGWANT}(?:再)?见面${ZH_TAIL}`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`${ZH_NEGWANT}(?:再来一次|再这样做(?:一次)?)${ZH_TAIL}`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`${ZH_NEGWANT}(?:再见|再约)了`, "gu"), "don't want to meet them again"],
+  [/(?:一次就够了|见一次就够了)/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my type.
+  [/(?:我们之间没有火花|我们没有火花|没有默契|我们不太合拍|我们不合拍|聊不来|话不投机|对(?:他|她)没(?:有)?感觉)/gu, "no chemistry"],
+  [/(?:没有共同点|没什么共同点|没有共同话题|没什么共同话题|共同点很少)/gu, "nothing in common"],
+  [/(?:不是我喜欢的类型|不是我的菜)/gu, "not my type"],
+  [/(?:我玩得不开心|这次见面不开心|见面不愉快|这次约会不愉快|我不喜欢这次见面|我不喜欢(?:他|她))/gu, "didn't enjoy"],
+  [/(?:聊天不顺利|见面不顺利|这次见面不好)/gu, "was not fun"],
+  [/(?:他|她)(?:很粗鲁|没礼貌|不太友好|不友好)/gu, "rude"],
+  // Negative: awkward, uncomfortable, boring, weird, meh.
+  // Bare adjectives stay anchored to the meeting or the
+  // person, so a self state ("我很累") or a chair never
+  // reads.
+  [/(?:我感到不舒服|我觉得不舒服)/gu, "uncomfortable"],
+  [/(?:气氛很尴尬|见面很尴尬|我觉得很尴尬)/gu, "awkward"],
+  [/(?:这次见面很糟糕|见面很糟糕|约会很糟糕)/gu, "it was terrible"],
+  [/(?:这次见面很无聊|见面很无聊|聊天很无聊|约会很无聊)/gu, "it was boring"],
+  [/(?:气氛很奇怪|感觉很奇怪)/gu, "weird vibes"],
+  [/(?:没什么特别的|感觉很一般|见面很一般)/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really enjoyed",
+  // never "we clicked", which the again reader reads as a
+  // repeat.
+  [/(?:我们之间很有火花|我们很合拍|很有默契|很有火花|我们有很多共同点|有很多共同话题|共同话题很多)/gu, "really enjoyed"],
+  [/(?:和(?:他|她)聊天很轻松|聊天很轻松|和(?:他|她)很容易聊)/gu, "easy to talk"],
+  [/(?:聊得很开心|聊得很投机|我们笑了很多|笑了很多)/gu, "had fun"],
+  [/(?:我玩得很开心|玩得很开心|过得很开心|我很享受这次见面|享受这次见面)/gu, "really enjoyed"],
+  [/(?:我很喜欢这次见面|我很喜欢(?:他|她))/gu, "really enjoyed"],
+  [/(?:一切都很顺利|见面很顺利)/gu, "went well"],
+  [/(?:我们相处得很愉快|相处得很愉快|这次见面很开心)/gu, "had a good time"],
+  [/(?:这次见面很棒|见面很棒|这次约会很棒|这次见面很愉快|见面很愉快|晚上很愉快|聊天很愉快)/gu, "it was great"],
+  [/(?:他|她)(?:很友好|很友善|很幽默|很亲切)/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it
+  // again, with or without the again-adverb. Named forms
+  // first, then the generic fallback.
+  [new RegExp(String.raw`(?<![不没])${ZH_WANT}(?:再)?(?:见|约)${ZH_NAME}${ZH_TAIL}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![不没])${ZH_WANT}和${ZH_NAME} ?(?:再)?见面${ZH_TAIL}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![不没])${ZH_WANT}(?:再)?(?:见|约)${ZH_PRONOUN}${ZH_TAIL}`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![不没])${ZH_WANT}和${ZH_PRONOUN}(?:再)?见面${ZH_TAIL}`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![不没])${ZH_WANT}(?:我们能)?(?:再)?见面${ZH_TAIL}`, "gu"), "want to meet again"],
+  [/(?:期待下次见面|希望下次还能见面|我们再见面吧|我们再约吧)/gu, "want to meet again"],
+  [new RegExp(String.raw`(?<![不没])${ZH_WANT}(?:再来一次|再这样做(?:一次)?)${ZH_TAIL}`, "gu"), "want to meet again"],
+];
+function mandarinFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t
+    .normalize("NFC")
+    .replace(/[見還這們歡樂談氣圍無麼過來會讓說話覺員務廳飲魯禮開順機類夠約別樣興願謝確許飯電輕鬆處沒尷個時親]/g, (ch) => ZH_TRAD_MAP[ch] ?? ch);
+  if (!ZH_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized
+    .replace(/\s+/g, " ")
+    .replace(/(?<=\p{Script=Han}) (?=\p{Script=Han})/gu, "")
+    .replace(/ (?=了|一次)/g, "")
+    .replace(/，/g, ",")
+    .replace(/。/g, ".")
+    .replace(/；/g, ";")
+    .replace(/？/g, "?")
+    .replace(/！/g, "!");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(ZH_NAMED_DECLINE_SEE, keep).replace(ZH_NAMED_DECLINE_MEET, keep);
+  }
+  for (const [rx, repl] of ZH_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1728,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = mandarinFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1781,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = mandarinFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
