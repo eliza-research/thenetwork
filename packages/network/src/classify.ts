@@ -1536,6 +1536,118 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Danish counterpart feedback, read from one table: every cue is
+// rewritten to the canonical English shape the readers below already
+// read, so "jeg kunne godt lide hende", "vi havde god kemi", "der
+// var ingen kemi", "det var akavet", "jeg vil gerne mødes igen" and
+// "jeg vil ikke mødes igen" land in the same positive / negative /
+// again / decline states as their English forms. Accents are folded
+// by decomposition (å reads as a, æ as ae, ø as o), so text written
+// without them reads the same and a named decline still matches the
+// name on file; repeated spaces collapse first, so a double-spaced
+// decline ("jeg  vil  ikke  mødes  igen") still declines. Guards run
+// first: gratitude ("tak igen" is thanks, not a repeat), a hedge
+// ("jeg er ikke sikker på, om jeg vil mødes igen") and a negated
+// negative ("det var ikke kedeligt", "han var ikke uhøflig") stay
+// unread, matching the English readers; a negated meet-again ("jeg
+// vil ikke mødes igen") is a decline, never an again. Praise and
+// dislike stay anchored to the meeting or the person, singular and
+// plural alike, so food, weather and film remarks ("maden var
+// fantastisk", "filmen var kedelig", "jeg vil gerne se filmen igen")
+// never read as counterpart sentiment. A body with no Danish marker
+// is left untouched, so folding never rewrites a Latin name in
+// other-language text. A named decline keeps its name when the
+// caller asks about one counterpart, so declining Maria never
+// declines Jonas.
+const DA_FEEDBACK_MARKER = /(?:modes|modet|moderne|mode|igen|tak|kemi|faelles|kedelig|akavet|ubehagelig|uhoflig|fantastisk|hyggelig|dejlig|sod|sjov|interessant|sympatisk|grinede|klikkede|lide|nod|gik|aftenen|samtal|maden|filmen|vejret|tjeneren|middagen|stolen|traet|kaffe|morgen|maerkelig|forfaerdelig|stemning|saerligt|galt|oplevelse|passede|lyst|grund|onsker|haber|taenke|gore|klokken|kommer|virkelig|rigtig|intet|ingen|sikker|ved ikke|nok|nem at tale|let at tale|min type|noget for mig|kold|okay|kedede)/;
+const DA_NAME = String.raw`(?<name>(?!(?:ham|hende|dem|igen|filmen|maden)(?![a-z]))[a-z][a-z'-]*[a-z])`;
+const DA_NAMED_DECLINE_MEET = new RegExp(String.raw`\bjeg vil ikke (?:mode|se) ${DA_NAME} igen\b`, "g");
+const DA_NAMED_DECLINE_WITH = new RegExp(String.raw`\bjeg vil ikke modes med ${DA_NAME} igen\b`, "g");
+const DA_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "tak igen" reads as "thanks again",
+  // which the again reader already strips before a yes.
+  [/\btak igen\b/g, "thanks again"],
+  [/\bmange tak\b|\btak\b/g, "thanks"],
+  // A hedge about repeating is not a yes, and consumes its repeat cue.
+  [/\b(?:jeg er ikke sikker|jeg ved ikke)[^.!?]*?\bigen\b/g, "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film or a venue
+  // with a feedback adjective is not counterpart sentiment.
+  [/\b(?:maden|filmen|vejret|middagen|stolen) var (?:virkelig )?(?:fantastisk|kedelig|interessant|dejligt|ubehagelig|god)\b/g, "it was noted"],
+  [/\b(?:tjeneren|laereren|chauffeuren) var (?:virkelig )?(?:uhoflig|sod)\b/g, "it was noted"],
+  [/\bjeg vil gerne se filmen igen\b/g, "it was noted"],
+  [/\bjeg kunne ikke lide (?:maden|filmen|middagen)\b/g, "it was noted"],
+  // Negated negatives stay negated in the shape the negation reader reads.
+  [/\bdet var ikke kedeligt\b|\bsamtalen var ikke kedelig\b|\bmodet var ikke kedeligt\b/g, "it was not boring"],
+  [/\bdet var ikke akavet\b|\bdet foltes ikke akavet\b/g, "it was not awkward"],
+  [/\b(?:han|hun) var ikke (?:virkelig )?uhoflig\b/g, "they were not rude"],
+  [/\bdet foltes ikke ubehageligt\b|\bdet var ikke ubehageligt\b/g, "not uncomfortable"],
+  [/\b(?:han|hun) var ikke maerkelig\b/g, "it was not weird"],
+  // Declining to meet again, named or not, before any repeat cue is
+  // read: a negated meet-again reads again=false, never again=true.
+  [DA_NAMED_DECLINE_MEET, "don't want to meet them again"],
+  [DA_NAMED_DECLINE_WITH, "don't want to meet them again"],
+  [/\bjeg vil ikke modes igen\b|\bjeg vil ikke (?:mode|se) (?:ham|hende|dem) igen\b/g, "don't want to meet them again"],
+  [/\bjeg har ikke lyst til at (?:modes|mode (?:ham|hende|dem)) igen\b/g, "don't want to meet them again"],
+  [/\bvi skal ikke modes igen\b|\bjeg onsker ikke at modes igen\b/g, "don't want to meet them again"],
+  [/\bder er ingen grund til at modes igen\b/g, "don't want to meet them again"],
+  [/\bjeg vil ikke gore det igen\b/g, "don't want to meet them again"],
+  [/\ben gang er nok\b/g, "don't want to meet them again"],
+  // Negative: no chemistry, no click, nothing in common, not my type.
+  [/\bder var ingen kemi\b|\bingen kemi\b|\bslet ingen kemi\b/g, "no chemistry"],
+  [/\bvi klikkede ikke\b|\bvi passede ikke sammen\b/g, "didn't click"],
+  [/\bintet til faelles\b|\bvi har intet til faelles\b/g, "nothing in common"],
+  [/\bikke meget til faelles\b/g, "not much in common"],
+  [/\bikke min type\b/g, "not my type"],
+  [/\bikke noget for mig\b/g, "not for me"],
+  [/\bjeg kunne ikke lide (?:ham|hende|det)\b|\bjeg nod det ikke\b/g, "didn't enjoy"],
+  [/\bdet gik helt galt\b|\bubehagelig oplevelse\b/g, "was not great"],
+  [/\bdet var ikke sjovt\b/g, "was not fun"],
+  // Negative: awkward, uncomfortable, rude, boring, weird, meh. Bare
+  // adjectives stay anchored to the meeting or the person, so a self
+  // state ("jeg er træt") or a chair never reads.
+  [/\bdet var akavet\b|\bdet foltes akavet\b|\bmodet var akavet\b/g, "it was awkward"],
+  [/\bdet var ubehageligt\b|\bdet foltes ubehageligt\b/g, "uncomfortable"],
+  [/\b(?:han|hun) var (?:virkelig )?uhoflig\b|\b(?:han|hun) opforte sig uhofligt\b|\b(?:han|hun) var kold\b/g, "rude"],
+  [/\bmodet var forfaerdeligt\b|\bdet var forfaerdeligt\b/g, "it was terrible"],
+  [/\b(?:modet|samtalen) var kedelig(?:t)?\b|\b(?:han|hun) var (?:virkelig )?kedelig\b|\bjeg kedede mig\b/g, "it was boring"],
+  [/\b(?:han|hun) var (?:virkelig )?maerkelig\b/g, "creepy"],
+  [/\bmaerkelig stemning\b|\bstemningen var maerkelig\b/g, "weird vibes"],
+  [/\bdet var okay\b|\bikke noget saerligt\b/g, "was mid"],
+  // Positive: chemistry, a click, easy talk, fun, praise of the person.
+  [/\bvi havde god kemi\b|\bder var god kemi\b/g, "we clicked"],
+  [/\bvi klikkede(?: godt)?\b|\bvi passede godt sammen\b/g, "we clicked"],
+  [/\b(?:nem|let) at tale med\b/g, "easy to talk"],
+  [/\bvi grinede meget\b|\bjeg havde det (?:virkelig )?sjovt\b|\bvi havde det sjovt\b/g, "had fun"],
+  [/\bvi havde det hyggeligt\b/g, "had a good time"],
+  [/\bmeget til faelles\b|\bvi har meget til faelles\b/g, "really enjoyed"],
+  [/\bjeg kunne (?:rigtig )?godt lide (?:ham|hende)\b|\bjeg nod modet\b/g, "really enjoyed"],
+  [/\bdejligt at mode (?:ham|hende|dig)\b/g, "really enjoyed"],
+  [/\bdet gik (?:rigtig )?godt\b/g, "went well"],
+  [/\b(?:modet|aftenen) var (?:virkelig )?(?:fantastisk|dejlig|hyggeligt|godt)\b|\bsamtalen var (?:virkelig )?(?:interessant|god|hyggelig)\b|\bmoderne var fantastiske\b|\bsamtalerne var interessante\b/g, "it was great"],
+  [/\bdet var (?:virkelig )?(?:dejligt|fantastisk|hyggeligt)\b|\bvirkelig sod\b/g, "it was great"],
+  [/\b(?:han|hun) er (?:virkelig )?(?:sod|sjov|interessant|sympatisk|venlig)\b|\bde er (?:virkelig )?(?:sode|sjove|interessante|sympatiske|venlige)\b/g, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it again.
+  [/\bjeg vil (?:meget )?gerne modes igen\b/g, "want to meet again"],
+  [/\bjeg vil (?:meget )?gerne (?:mode|se) (?:ham|hende|dem|[a-z][a-z'-]*) igen\b/g, "want to meet again"],
+  [/\blad os modes igen\b/g, "want to meet again"],
+  [/\bjeg haber,? (?:at )?vi modes igen\b/g, "want to meet again"],
+  [/\bjeg kunne godt taenke mig at modes igen\b/g, "want to meet again"],
+  [/\bjeg vil gerne gore det igen\b/g, "want to meet again"],
+];
+function danishFeedbackText(t: string, keepNamedDecline = false): string {
+  const folded = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/æ/g, "ae").replace(/ø/g, "o");
+  if (!DA_FEEDBACK_MARKER.test(folded)) return t;
+  let out = folded.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) => `don't want to meet ${name} again`;
+    out = out.replace(DA_NAMED_DECLINE_WITH, keep);
+    out = out.replace(DA_NAMED_DECLINE_MEET, keep);
+  }
+  for (const [rx, repl] of DA_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1663,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = danishFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,16 +1716,23 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = danishFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
-    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    t = t
-      .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
-      .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    // The Danish table keeps a named decline in the shape the
+    // readers below read, so a name is matched folded too:
+    // "jeg vil ikke møde Søren igen" still declines the
+    // counterpart on file under that name.
+    const folded = key.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/æ/g, "ae").replace(/ø/g, "o");
+    for (const variant of new Set([key, folded])) {
+      const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      t = t
+        .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
+        .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    }
   }
   return againDecline(t);
 }
