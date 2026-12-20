@@ -1750,7 +1750,7 @@ function consentScan(body: string): Consent & { separateYes?: boolean } {
         if (/^sure/.test(word) && /\b(?:not(?:\s+(?:at\s+all|\w+))?|un|i'?m|im|make|be)\s*$/.test(before)) { if (/\bnot(?:\s+(?:at\s+all|\w+))?\s*$/.test(before)) hedge = true; }
         // "Great" and the like are a yes only at the start of their clause ("great!", "perfect, see you then"):
         // "this is great timing" describes the moment, not an answer.
-        else if (/^(?:great|perfect|awesome|amazing)$/.test(word) && !/^[\s\W]*(?:(?:oh|ok|okay|so|just|really|yes|yeah|yep|that'?s|is|it'?s)\s+)*$/.test(before)) { /* a description, not an answer */ }
+        else if (/^(?:great|perfect|awesome|amazing)$/.test(word) && !/^[\s\W]*(?:(?:oh|ok|okay|so|just|really|yes|yeah|yep|that'?s|is|it'?s|hey|hi|hello|hola)\s+)*$/.test(before)) { /* a description, not an answer */ }
         else if (AFFIRM_NEG_BEFORE.test(before)) refusalAt = Math.min(refusalAt, at + am.index);
         else if (/^down/.test(word) && /\bfeel(?:ing)?\s*$/.test(before)) { /* "feeling down" */ }
         else affirmAt = Math.min(affirmAt, at + am.index);
@@ -1792,7 +1792,7 @@ export function consentOf(body: string): Consent {
 
 // Use the same refusal phrases when the complete reply could instead be a person’s name.
 const COMPLETE_REFUSAL = new RegExp(`^(?:${REFUSAL_RX.map(rx => rx.source).join("|")}|(?:(?:i|we) )?(?:${CANT.source}))$`);
-const REFUSAL_COURTESY_LEAD = /^(?:(?:sorry|please|thanks|thank you|ok(?:ay)?|yeah|yes|sure|actually)[\s,.!;:]+)+/;
+const REFUSAL_COURTESY_LEAD = /^(?:(?:sorry|please|thanks|thank you|ok(?:ay)?|yeah|yes|sure|actually|hola|hey|hi|hello|buenas|buenos d[ií]as|buenas tardes|buenas noches|qu[eé] tal|saludos)[\s,.!;:]+)+/;
 const REFUSAL_COURTESY_TAIL = /(?:[\s,.!;:]+(?:please|pls|sorry|thanks|thank you))+$/;
 
 export function isCompleteParticipationRefusal(body: string): boolean {
