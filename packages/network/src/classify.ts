@@ -1536,6 +1536,156 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Bosnian counterpart feedback, read from one table: every cue is
+// rewritten to the canonical English shape the readers below already
+// read, so "svida mi se mnogo", "bilo je hemije medu nama", "nije
+// bilo hemije", "osjecao sam se neugodno", "volio bih se ponovo
+// vidjeti" and "ne zelim se ponovo vidjeti" land in the same
+// positive / negative / again / decline states as their English
+// forms. Diacritics are folded by decomposition (c, s and z with
+// caron or acute read as c, s and z) and d with stroke reads as d,
+// so text written without them reads the same; repeated spaces
+// collapse first, so a double-spaced decline ("ne zelim  se
+// ponovo  vidjeti") still declines. Guards run first: gratitude
+// ("hvala jos jednom" is thanks, not a repeat), a hedge ("nisam
+// siguran da li zelim se ponovo vidjeti") and a negated negative
+// ("nije bio dosadan", "nije bio nepristojan") stay unread,
+// matching the English readers; a negated meet-again ("ne zelim
+// ga vise vidjeti", "ne bih volio se ponovo vidjeti") is a
+// decline, never an again, and consumes its repeat cue before any
+// positive row can read it, so praise plus refusal ("on je veoma
+// ljubazan, ali ne zelim se ponovo vidjeti") still declines.
+// Praise and dislike stay anchored to the meeting or the person,
+// masculine, feminine and plural alike, and the unrelated-object
+// guard (hrana, kafa, muzika, film, with demonstratives: "ova
+// kafa") runs before the generic "svida mi se" rewrite in both
+// word orders, so food, coffee, music, weather and film remarks
+// never read as counterpart sentiment, and a film never enters the
+// name slot. Chemistry praise rewrites to "really enjoyed", never
+// "we clicked", which the again reader reads as a repeat. A body
+// with no Bosnian marker is left untouched, so folding never
+// rewrites a name in other-language text. A named decline keeps
+// its name when the caller asks about one counterpart, so
+// declining Ana never declines Marko; Bosnian names take the
+// instrumental after "s" and the accusative as a direct object
+// ("s Anom", "vidjeti Anu", "s Markom", "vidjeti Marka"), in
+// either word order, so the name on file is matched in those
+// inflected shapes too and only the matching one can fire.
+function bosnianLatinText(t: string): string {
+  return t.replace(/đ/g, "d").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+const BS_FEEDBACK_MARKER = /\b(?:sastanak|sastanci|razgovor|hemij|svida|hvala|dosad|neugod|nepristoj|ljubaz|zanimljiv|simpatic|uziva|upozna|zajednick|ponovo|dovoljno|posebno|iskustvo|atmosfer|cud|ugod|zabav|hlad|njom|njim|hrana|kafa|muzika|film|vrijeme|konobar|stolica|vecera|vecer|sutra|umoran|umorna|siguran|sigurna|mozda|smijali|proveli|proslo|vidjeti|sastati|ponoviti|volio|voljela|zelim|nadam|hajdemo|osjecao|osjecala|lijepo|odlicno|sjajno|divno|uzasno|humora|kliknuli|povezali|razgovarati|moj tip|za mene)/;
+const BS_NAME = String.raw`(?<name>(?!(?:film|veceru|hranu|kafu|muziku|brata|sestru|prijatelja|prijateljicu|porodicu|njega|nju|njim|njom|ga|je|nikoga|sutra|danas|ponovo|vise|drugi|ali|i|se)(?![a-z]))[a-z][a-z'-]*)`;
+const BS_NAMED_DECLINE_ME = new RegExp(String.raw`\b(?:ne zelim|ne bih volio|ne bih voljela) se (?:ponovo|vise) (?:vidjeti|sastati) (?:s|sa) ${BS_NAME}\b`, "g");
+const BS_NAMED_DECLINE_ME_FIRST = new RegExp(String.raw`\b(?:s|sa) ${BS_NAME} se ne zelim (?:ponovo|vise) (?:vidjeti|sastati)\b`, "g");
+const BS_NAMED_DECLINE_ME_LAST = new RegExp(String.raw`\bne zelim se (?:vidjeti|sastati) (?:s|sa) ${BS_NAME} (?:ponovo|vise)\b`, "g");
+const BS_NAMED_DECLINE_SEE = new RegExp(String.raw`\b(?:ne zelim|ne bih volio|ne bih voljela) (?:ponovo |vise )?vidjeti ${BS_NAME}(?: ponovo| vise)?\b`, "g");
+const BS_NAMED_DECLINE_SEE_FIRST = new RegExp(String.raw`\b${BS_NAME} ne zelim (?:ponovo |vise )?vidjeti(?: ponovo| vise)?\b`, "g");
+const BS_OBJECT = String.raw`(?:hrana|kafa|muzika|film|vecera|mjesto|more|muzej)`;
+const BS_DEMONSTRATIVE = String.raw`(?:ova |ovaj |ona |onaj )?`;
+const BS_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "hvala jos jednom" reads as
+  // "thanks again", which the again reader already strips.
+  [/\bhvala jos jednom\b/g, "thanks again"],
+  [/\b(?:mnogo )?hvala\b/g, "thanks"],
+  // A hedge about repeating is not a yes, and consumes its repeat
+  // cue within its own clause.
+  [/\b(?:nisam siguran|nisam sigurna|ne znam),? da li [^.!?;]*?(?:ponovo|ponoviti)\b/g, "not sure about meeting"],
+  [/\bmozda (?:bih volio|bih voljela|zelim) se (?:ponovo )?(?:vidjeti|sastati)(?: ponovo)?\b|\bmozda se ponovo vidimo\b/g, "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film or a
+  // venue with a feedback adjective is not counterpart sentiment.
+  [/\bhrana je bila (?:veoma )?(?:odlicna|uzasna|dobra)\b|\bfilm je bio (?:veoma )?(?:dosadan|zanimljiv|odlican|zabavan)\b|\bvecera je bila (?:veoma )?(?:divna|uzasna|ugodna)\b|\bmuzika je bila (?:veoma )?(?:lijepa|dosadna)\b|\bvrijeme je bilo (?:veoma )?(?:lijepo|lose|uzasno)\b|\bfotografije su bile (?:veoma )?(?:lijepe|zanimljive)\b/g, "it was noted"],
+  [/\bstolica je bila neugodna\b/g, "it was noted"],
+  [/\bkonobar je bio (?:veoma )?(?:nepristojan|ljubazan)\b|\bkonobarica je bila (?:veoma )?(?:nepristojna|ljubazna)\b/g, "it was noted"],
+  [/\b(?:volio bih|voljela bih|zelim) ponovo vidjeti film\b|\bne zelim ponovo vidjeti film\b/g, "it was noted"],
+  [/\b(?:uzivao|uzivala) sam u (?:filmu|veceri|muzici|hrani|kafi)\b/g, "it was noted"],
+  // Liking the food, coffee or music is not praise of the
+  // counterpart, in either word order and with a demonstrative:
+  // the object guard runs before the generic "svida mi se"
+  // rewrite, for dislike as for praise.
+  [new RegExp(String.raw`\bsvida mi se (?:mnogo )?${BS_DEMONSTRATIVE}${BS_OBJECT}\b|\b${BS_DEMONSTRATIVE}${BS_OBJECT} mi se svida(?: mnogo)?\b`, "g"), "it was noted"],
+  [new RegExp(String.raw`\bne svida mi se ${BS_DEMONSTRATIVE}${BS_OBJECT}\b|\b${BS_DEMONSTRATIVE}${BS_OBJECT} mi se ne svida\b`, "g"), "it was noted"],
+  // Negated negatives stay negated in the shape the negation
+  // reader reads.
+  [/\bnije (?:bio|bila) dosad(?:an|na)\b|\b(?:sastanak|razgovor) nije bio dosadan\b|\bnije bilo dosadno\b/g, "it was not boring"],
+  [/\bnisam se (?:osjecao|osjecala) neugodno\b/g, "not uncomfortable"],
+  [/\bnije (?:bio|bila) (?:veoma )?(?:nepristojan|nepristojna)\b/g, "they were not rude"],
+  [/\bnije (?:veoma )?(?:cudan|cudna)\b/g, "it was not weird"],
+  [/\bnije bilo uzasno\b/g, "it was not terrible"],
+  // Declining to meet again, named or not, before any repeat cue
+  // is read: a negated meet-again reads again=false, never
+  // again=true.
+  [BS_NAMED_DECLINE_ME_FIRST, "don't want to meet them again"],
+  [BS_NAMED_DECLINE_SEE_FIRST, "don't want to meet them again"],
+  [BS_NAMED_DECLINE_ME, "don't want to meet them again"],
+  [BS_NAMED_DECLINE_ME_LAST, "don't want to meet them again"],
+  [BS_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [/\bne zelim se (?:ponovo|vise) (?:vidjeti|sastati)\b|\bne zelim se (?:vidjeti|sastati) (?:ponovo|vise)\b|\bne bih (?:volio|voljela) se ponovo (?:vidjeti|sastati)\b/g, "don't want to meet them again"],
+  [/\bne zelim (?:ga|je) (?:ponovo|vise) vidjeti\b|\bne zelim (?:ponovo|vise) vidjeti (?:ga|je)\b/g, "don't want to meet them again"],
+  [/\bne zelim se (?:ponovo|vise) (?:vidjeti|sastati) (?:s|sa) (?:njim|njom)\b|\b(?:s|sa) (?:njim|njom) se ne zelim (?:ponovo|vise) (?:vidjeti|sastati)\b/g, "don't want to meet them again"],
+  [/\bne zelim drugi sastanak\b/g, "don't want to meet them again"],
+  [/\bnema smisla (?:ponovo se (?:vidjeti|sastajati)|se ponovo (?:vidjeti|sastajati))\b/g, "don't want to meet them again"],
+  [/\bne zelim ovo ponoviti\b/g, "don't want to meet them again"],
+  [/\bjednom je dovoljno\b/g, "don't want to meet them again"],
+  // Negative: no chemistry, no click, nothing in common, not my
+  // type.
+  [/\bnije bilo (?:nikakve )?hemije\b|\bbez hemije\b|\bhemije nije bilo\b/g, "no chemistry"],
+  [/\bnismo kliknuli\b|\bnismo se povezali\b/g, "didn't click"],
+  [/\bnemamo nista zajednicko\b/g, "nothing in common"],
+  [/\bnemamo mnogo zajednickog\b/g, "not much in common"],
+  [/\bnije moj tip\b|\bnije za mene\b/g, "not my type"],
+  [/\bne svida mi se\b|\bnisam (?:uzivao|uzivala)\b/g, "didn't enjoy"],
+  [/\bproslo je veoma lose\b|\bneugodno iskustvo\b|\bnije bilo (?:veoma )?(?:lijepo|ugodno|divno)\b/g, "was not great"],
+  [/\bnije bilo (?:veoma )?zabavno\b/g, "was not fun"],
+  // Negative: awkward, uncomfortable, rude, boring, weird, meh.
+  // Bare adjectives stay anchored to the meeting or the person,
+  // so a self state ("umoran sam") or a chair never reads.
+  [/\b(?:osjecao|osjecala) sam se neugodno\b|\bbilo je neugodno\b|\bsastanak je bio neugodan\b|\brazgovor je bio neugodan\b|\bneugodna atmosfera\b/g, "uncomfortable"],
+  [/\b(?:bio je|bila je|on je|ona je) (?:veoma )?(?:nepristojan|nepristojna|hladan|hladna)\b/g, "rude"],
+  [/\bsastanak je bio uzasan\b|\bbilo je uzasno\b/g, "it was terrible"],
+  [/\b(?:sastanak|razgovor) je bio (?:veoma )?dosadan\b|\bbilo je dosadno\b|\b(?:bio je|bila je|on je|ona je) (?:veoma )?(?:dosadan|dosadna)\b/g, "it was boring"],
+  [/\bcudna atmosfera\b/g, "weird vibes"],
+  [/\b(?:bio je|bila je|on je|ona je) (?:veoma )?(?:cudan|cudna)\b/g, "creepy"],
+  [/\bnije bilo nista posebno\b|\bnista posebno\b/g, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the person.
+  // Chemistry praise rewrites to "really enjoyed", never "we
+  // clicked", which the again reader reads as a repeat.
+  [/\bbilo je hemije medu nama\b|\bimali smo hemiju\b|\bhemija je radila\b/g, "really enjoyed"],
+  [/\bbilo je lako razgovarati (?:s|sa) (?:njim|njom)\b|\blako je razgovarati (?:s|sa) (?:njim|njom)\b/g, "easy to talk"],
+  [/\bmnogo smo se smijali\b/g, "had fun"],
+  [/\b(?:lijepo|odlicno) smo se proveli\b/g, "had a good time"],
+  [/\bimamo mnogo zajednickog\b/g, "really enjoyed"],
+  [/\bdrago mi je sto sam (?:te|vas) (?:upoznao|upoznala)\b/g, "really enjoyed"],
+  [/\b(?:uzivao|uzivala) sam(?: mnogo)?\b/g, "really enjoyed"],
+  [/\bmnogo mi se svida\b|\bsvida mi se mnogo\b|\bsvida mi se\b/g, "really enjoyed"],
+  [/\bproslo je (?:veoma dobro|odlicno)\b|\bsastanak je prosao dobro\b/g, "went well"],
+  [/\bsastanak je bio (?:veoma )?(?:odlican|divan|ugodan|dobar|zabavan|zanimljiv)\b|\brazgovor je bio (?:veoma )?(?:zanimljiv|ugodan)\b|\bvecer je bila (?:veoma )?(?:divna|lijepa|ugodna)\b|\bsastanci su bili (?:veoma )?odlicni\b|\brazgovori su bili (?:veoma )?zanimljivi\b/g, "it was great"],
+  [/\bbilo je (?:veoma )?(?:ugodno|lijepo|zabavno|divno|odlicno|sjajno)\b/g, "it was great"],
+  [/\b(?:bio je|bila je|on je|ona je) (?:veoma )?(?:ljubazan|ljubazna|ugodan|ugodna|zanimljiv|zanimljiva|simpatican|simpaticna)\b|\bbili su veoma ljubazni\b|\bima (?:mnogo humora|dobar smisao za humor)\b/g, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it again.
+  [new RegExp(String.raw`\b(?:volio bih|voljela bih|zelim) se ponovo (?:vidjeti|sastati) (?:s|sa) ${BS_NAME}\b`, "g"), "want to meet again"],
+  [new RegExp(String.raw`\b(?:volio bih|voljela bih|zelim) ponovo vidjeti ${BS_NAME}\b`, "g"), "want to meet again"],
+  [/\b(?:volio bih|voljela bih|zelim) se ponovo (?:vidjeti|sastati)\b|\bnadam se da cemo se ponovo (?:vidjeti|sastati)\b/g, "want to meet again"],
+  [/\b(?:volio bih|voljela bih|zelim) (?:ga|je) ponovo vidjeti\b|\b(?:volio bih|voljela bih) ponovo vidjeti (?:ga|je)\b/g, "want to meet again"],
+  [/\bhajdemo se ponovo (?:vidjeti|sastati)\b/g, "want to meet again"],
+  [/\b(?:volio bih|voljela bih|zelim) ovo ponoviti\b|\bhajdemo ovo ponoviti\b/g, "want to meet again"],
+];
+function bosnianFeedbackText(t: string, keepNamedDecline = false): string {
+  const folded = bosnianLatinText(t);
+  if (!BS_FEEDBACK_MARKER.test(folded)) return t;
+  let out = folded.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name} again`;
+    out = out.replace(BS_NAMED_DECLINE_ME_FIRST, keep);
+    out = out.replace(BS_NAMED_DECLINE_SEE_FIRST, keep);
+    out = out.replace(BS_NAMED_DECLINE_ME, keep);
+    out = out.replace(BS_NAMED_DECLINE_ME_LAST, keep);
+    out = out.replace(BS_NAMED_DECLINE_SEE, keep);
+  }
+  for (const [rx, repl] of BS_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1701,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = bosnianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,16 +1754,27 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = bosnianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
-    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    t = t
-      .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
-      .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    // The Bosnian table keeps a named decline in the shape the
+    // readers below read, so a name is matched folded and in
+    // its instrumental and accusative too: "ne zelim se
+    // ponovo vidjeti s Anom" still declines the counterpart
+    // on file as Ana, and "vidjeti Marka" the one as Marko.
+    const folded = bosnianLatinText(key);
+    const inflected = folded.endsWith("a") ? [`${folded.slice(0, -1)}u`, `${folded.slice(0, -1)}om`]
+      : folded.endsWith("o") ? [`${folded.slice(0, -1)}a`, `${folded}m`]
+      : [`${folded}a`, `${folded}om`];
+    for (const variant of new Set([key, folded, ...inflected])) {
+      const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      t = t
+        .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
+        .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    }
   }
   return againDecline(t);
 }
