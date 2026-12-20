@@ -1550,12 +1550,17 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // not a repeat), a hedge ("nisam sigurna želim li se opet naći") and
 // a negated negative ("nije bilo dosadno", "on nije bio grub") stay
 // unread, matching the English readers; a negated meet-again ("ne
-// želim je više vidjeti", "ne bih htjela opet se naći") is a
-// decline, never an again. Praise and dislike stay anchored to the
-// meeting or the person, singular and plural alike, so food,
-// weather and film remarks ("hrana je bila sjajna", "film je bio
-// dosadan", "želim opet pogledati film") never read as counterpart
-// sentiment, and a film never enters the name slot. Chemistry
+// želim je više vidjeti", "ne želim ga opet vidjeti", "ne bih
+// htjela opet se naći") is a decline, never an again, and a hedge
+// through its repeat cue ("nisam sigurna da želim to ponoviti") is
+// neither. Praise and dislike stay anchored to the meeting or the
+// person, singular and plural alike: a bare like or dislike reads
+// only as a standalone clause or with the counterpart or meeting
+// named, so food, weather, film and music remarks ("hrana je bila
+// sjajna", "film je bio dosadan", "svidio mi se film", "nije mi se
+// svidjela glazba", "želim opet pogledati film") never read as
+// counterpart sentiment, and a film, the sea or photos ("more",
+// "fotografije") never enter the name slot. Chemistry
 // praise rewrites to "really enjoyed", never "we clicked", which
 // the again reader reads as a repeat. A body with no Croatian
 // marker is left untouched, so folding never rewrites a Latin name
@@ -1566,7 +1571,10 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // form it can stand for is spelled out and only the one matching
 // the counterpart on file can fire.
 const HR_FEEDBACK_MARKER = /(?:sastan|razgov|kemij|svid|hvala|dosad|neugod|grub|zabav|simpatic|ljubaz|smijali|zajednic|film|konobar|stolica|umorn|kavu|sutra|sigurn|smisla|jednom|dovoljno|cud|uzas|atmosfer|ugod|sjaj|zanimljiv|lijep|proslo|upozna|kliknuli|proveli|vecer|hrana|vrijeme|zelj|zelim|opet|ponovno|hlad|iskustvo|posebno|znam|pogledati|drago|uziva|naci|vidjeti|nalaziti|ponoviti|za mene|moj tip)/;
-const HR_NAME = String.raw`(?<name>(?!(?:film|hranu|veceru|nju|njega|njih|je|ga|ih)(?![a-z]))[a-z][a-z'-]*[a-z])`;
+const HR_NAME = String.raw`(?<name>(?!(?:film|filmom|hranu|veceru|glazbu|glazbom|pjesmu|knjigu|seriju|predstavu|izlozbu|fotografije|fotografiju|fotografijama|slike|sliku|slikama|more|morem|plazu|grad|koncert|utakmicu|emisiju|nju|njega|njih|je|ga|ih)(?![a-z]))[a-z][a-z'-]*[a-z])`;
+const HR_UNRELATED_SUBJECT = "film|glazba|pjesma|hrana|vecera|rucak|dorucak|kava|vino|pivo|serija|predstava|knjiga|izlozba|koncert|utakmica|emisija|fotografije|slike|more|plaza|grad|mjesto|lokal|restoran|kafic|stolica|konobar|konobarica|vrijeme|jelo|desert|posao|skola|hotel|auto";
+const HR_LIKE_PREFIX = String.raw`(?:^|[.!?,;:]\s*|\b(?:ali|i|pa|hvala|jako|bas|stvarno)\s+)`;
+const HR_LIKE_TAIL = String.raw`(?=\s*(?:$|[.!?,;:]|\b(?:ali|i|pa|jako|puno|bas|uopce|stvarno|hvala|on|ona|sastanak|razgovor|susret|vecer)\b))`;
 const HR_NAMED_DECLINE_SEE = new RegExp(String.raw`\bne zelim (?:opet|ponovno) vidjeti ${HR_NAME}\b`, "g");
 const HR_NAMED_DECLINE_SEE_AFTER = new RegExp(String.raw`\bne zelim vidjeti ${HR_NAME} (?:opet|ponovno)\b`, "g");
 const HR_NAMED_DECLINE_MEET = new RegExp(String.raw`\bne zelim se (?:opet|ponovno) naci s ${HR_NAME}\b`, "g");
@@ -1578,16 +1586,17 @@ const HR_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\b(?:puno )?hvala\b/g, "thanks"],
   // A hedge about repeating is not a yes, and consumes its repeat cue
   // within its own clause.
-  [/\b(?:nisam siguran|nisam sigurna|ne znam) zelim li[^.!?;]*?(?:opet|ponovno)\b/g, "not sure about meeting"],
+  [/\b(?:nisam siguran|nisam sigurna|ne znam) (?:da (?:li )?zelim|zelim li)\b[^.!?;]*?(?:ponoviti|ponovni|opet|ponovno)\b/g, "not sure about meeting"],
   // Unrelated subjects stay unread: food, weather, a film or a venue
   // with a feedback adjective is not counterpart sentiment.
   [/\b(?:hrana|vecera) je bila (?:jako )?(?:sjajna|dosadna|zanimljiva|lijepa|ugodna)\b|\bfilm je bio (?:jako )?(?:sjajan|dosadan|zanimljiv|lijep|ugodan)\b|\bvrijeme je bilo (?:jako )?(?:sjajno|dosadno|zanimljivo|lijepo|ugodno)\b/g, "it was noted"],
   [/\bstolica je bila neugodna\b/g, "it was noted"],
   [/\bkonobar je bio (?:jako )?(?:grub|ljubazan)\b|\bkonobarica je bila (?:jako )?(?:gruba|ljubazna)\b/g, "it was noted"],
   [/\b(?:ne )?zelim (?:opet|ponovno) (?:pogledati|vidjeti) film\b/g, "it was noted"],
-  [/\bnije mi se svidjela (?:hrana|vecera)\b|\bnije mi se svidio film\b/g, "it was noted"],
+  [new RegExp(String.raw`\b(?:${HR_UNRELATED_SUBJECT}) mi se (?:nije )?svid(?:jela|io|jelo)\b`, "g"), "it was noted"],
+  [new RegExp(String.raw`\b(?:nije mi se|mi se nije|mi se) svid(?:jela|io|jelo) (?:jako )?(?:${HR_UNRELATED_SUBJECT})\b|\bsvid(?:jela|io|jelo) mi se (?:jako )?(?:${HR_UNRELATED_SUBJECT})\b`, "g"), "it was noted"],
   // Negated negatives stay negated in the shape the negation reader reads.
-  [/\bnije bilo dosadno\b|\b(?:razgov|sastanak) nije bio dosadan\b/g, "it was not boring"],
+  [/\bnije bilo dosadno\b|\b(?:razgovor|sastanak) nije bio (?:jako )?dosadan\b/g, "it was not boring"],
   [/\bnije bilo neugodno\b|\bnisam se osjeca[ol]a? neugodno\b/g, "not uncomfortable"],
   [/\bon nije bio (?:jako )?grub\b|\bona nije bila (?:jako )?gruba\b/g, "they were not rude"],
   [/\bon nije cudan\b|\bona nije cudna\b/g, "it was not weird"],
@@ -1598,7 +1607,7 @@ const HR_FEEDBACK_TABLE: [RegExp, string][] = [
   [HR_NAMED_DECLINE_MEET, "don't want to meet them again"],
   [HR_NAMED_DECLINE_MEET_MORE, "don't want to meet them again"],
   [/\bne zelim se (?:opet|ponovno) naci\b|\bne bih (?:htio|htjela) (?:opet|ponovno) se naci\b|\bne bih (?:htio|htjela) da se (?:opet|ponovno) nademo\b/g, "don't want to meet them again"],
-  [/\bne zelim (?:je|ga|ih) vise vidjeti\b/g, "don't want to meet them again"],
+  [/\bne zelim (?:je|ga|ih) (?:vise|opet|ponovno) vidjeti\b|\bne zelim (?:vise|opet|ponovno) vidjeti (?:je|ga|ih)\b|\bne zelim (?:je|ga|ih) vidjeti (?:vise|opet|ponovno)\b/g, "don't want to meet them again"],
   [/\bne zelim ponovni sastanak\b/g, "don't want to meet them again"],
   [/\bnema smisla da se (?:opet|ponovno) nademo\b/g, "don't want to meet them again"],
   [/\bvise se ne zelim nalaziti\b|\bne zelim se vise nalaziti\b/g, "don't want to meet them again"],
@@ -1611,7 +1620,7 @@ const HR_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\bnemamo puno zajednickog\b/g, "not much in common"],
   [/\bnije moj tip\b/g, "not my type"],
   [/\bnije za mene\b/g, "not for me"],
-  [/\b(?:ona |on )?mi se nije svid(?:jela|io)\b|\bnije mi se svid(?:jela|io)\b|\bnisam se zabavi(?:la|o)\b/g, "didn't enjoy"],
+  [new RegExp(String.raw`\b(?:ona|on|sastanak|razgovor|susret|vecer) mi se nije svid(?:jela|io)\b|${HR_LIKE_PREFIX}mi se nije svid(?:jela|io)${HR_LIKE_TAIL}|${HR_LIKE_PREFIX}nije mi se svid(?:jela|io)${HR_LIKE_TAIL}|\bnisam se zabavi(?:la|o)\b`, "g"), "didn't enjoy"],
   [/\bproslo je (?:jako )?lose\b|\bneugodno iskustvo\b|\bnije bilo ugodno\b/g, "was not great"],
   [/\bnije bilo zabavno\b/g, "was not fun"],
   // Negative: awkward, uncomfortable, rude, boring, weird, meh. Bare
@@ -1619,8 +1628,8 @@ const HR_FEEDBACK_TABLE: [RegExp, string][] = [
   // state ("umorna sam") or a chair never reads.
   [/\bbilo je neugodno\b|\bosjeca(?:o|la) sam se neugodno\b/g, "uncomfortable"],
   [/\bon je bio (?:jako )?(?:grub|hladan)\b|\bona je bila (?:jako )?(?:gruba|hladna)\b|\bponasa(?:o|la) se grubo\b/g, "rude"],
-  [/\bsastanak je bio (?:uzasan|grozan)\b|\bbilo je (?:uzasno|grozno)\b/g, "it was terrible"],
-  [/\b(?:sastanak|razgovor) je bio dosadan\b|\bon je bio (?:jako )?dosadan\b|\bona je bila (?:jako )?dosadna\b|\bbilo je dosadno\b/g, "it was boring"],
+  [/\bsastanak je bio (?:jako )?(?:uzasan|grozan)\b|\bbilo je (?:jako )?(?:uzasno|grozno)\b/g, "it was terrible"],
+  [/\b(?:sastanak|razgovor) je bio (?:jako )?dosadan\b|\b(?:sastanci|razgovori) su bili (?:jako )?dosadni\b|\bon je bio (?:jako )?dosadan\b|\bona je bila (?:jako )?dosadna\b|\bbilo je (?:jako )?dosadno\b/g, "it was boring"],
   [/\bon je (?:jako )?cudan\b|\bona je (?:jako )?cudna\b/g, "creepy"],
   [/\bcudna atmosfera\b/g, "weird vibes"],
   [/\bnista posebno\b/g, "was mid"],
@@ -1635,7 +1644,7 @@ const HR_FEEDBACK_TABLE: [RegExp, string][] = [
   [/\bimamo puno toga zajednickog\b/g, "really enjoyed"],
   [/\bdrago mi je sto smo se upoznali\b|\bbilo mi je drago upoznati (?:je|ga)\b/g, "really enjoyed"],
   [/\b(?:jako )?sam uziva(?:o|la)\b|\buziva(?:o|la) sam\b/g, "really enjoyed"],
-  [/\b(?:ona |on )?mi se (?:jako )?svid(?:jela|io)\b|\bsvid(?:jela|io) mi se\b/g, "really enjoyed"],
+  [new RegExp(String.raw`\b(?:ona|on|sastanak|razgovor|susret|vecer) mi se (?:jako )?svid(?:jela|io)\b|${HR_LIKE_PREFIX}mi se (?:jako )?svid(?:jela|io)${HR_LIKE_TAIL}|${HR_LIKE_PREFIX}svid(?:jela|io) mi se${HR_LIKE_TAIL}`, "g"), "really enjoyed"],
   [/\b(?:sve )?proslo je (?:jako )?dobro\b/g, "went well"],
   [/\b(?:sastanak|razgovor) je bio (?:jako )?(?:sjajan|ugodan|zanimljiv|lijep)\b|\bvecer je bila (?:jako )?(?:sjajna|ugodna|zanimljiva|lijepa)\b|\b(?:sastanci|razgovori) su bili (?:jako )?(?:sjajni|ugodni|zanimljivi|lijepi)\b/g, "it was great"],
   [/\bbilo je (?:jako )?(?:ugodno|zabavno|sjajno|lijepo)\b/g, "it was great"],
@@ -1753,10 +1762,11 @@ export function againDeclineForCounterpart(body: string, names: string[]): boole
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
     // The Croatian table keeps a named decline in the shape the
-    // readers below read, so a name is matched folded too:
-    // "ne želim opet vidjeti Renée" still declines the
-    // counterpart on file under that name.
-    const folded = key.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    // readers below read, so a name is matched folded too, đ as d
+    // on both sides: "ne želim opet vidjeti Renée" and "ne želim
+    // opet vidjeti Anđelu" still decline the counterpart on file
+    // under that name.
+    const folded = key.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
     for (const variant of new Set([key, folded])) {
       const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       t = t

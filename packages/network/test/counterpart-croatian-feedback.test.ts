@@ -17,6 +17,9 @@ describe("Croatian counterpart feedback", () => {
       "ona je simpatična", "oni su ljubazni",
       "sastanci su bili sjajni", "razgovori su bili zanimljivi",
       "jako sam uživao",
+      "svidio mi se", "svidjela mi se",
+      "razgovor mi se svidio", "sastanak mi se svidio",
+      "kliknuli smo, ali svidio mi se",
     ];
     for (const sample of positive) {
       expect(feedbackOf(sample).sentiment, sample).toBe("positive");
@@ -40,6 +43,9 @@ describe("Croatian counterpart feedback", () => {
       "neugodno iskustvo", "bilo je dosadno",
       "nije mi se svidio", "on je čudan",
       "osjećala sam se neugodno", "sastanak je bio grozan",
+      "razgovor je bio jako dosadan",
+      "SASTANAK JE BIO JAKO DOSADAN",
+      "sastanak je bio jako dosadan",
     ];
     for (const sample of negative) {
       expect(feedbackOf(sample).sentiment, sample).toBe("negative");
@@ -58,6 +64,7 @@ describe("Croatian counterpart feedback", () => {
       "želim to ponoviti",
       "sastanak je bio sjajan, želim se opet naći",
       "htio bih se opet naći",
+      "želim je ponovno vidjeti",
     ];
     for (const sample of again) {
       expect(feedbackOf(sample).again, sample).toBe(true);
@@ -75,6 +82,10 @@ describe("Croatian counterpart feedback", () => {
       "više se ne želim nalaziti",
       "ne bih htjela opet se naći",
       "ne želim to ponoviti",
+      "ne želim ga opet vidjeti",
+      "ne želim je opet vidjeti",
+      "ne želim ih ponovno vidjeti",
+      "kliknuli smo, ali ne želim ga opet vidjeti",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -91,6 +102,22 @@ describe("Croatian counterpart feedback", () => {
     expect(againDeclineForCounterpart("ne želim opet vidjeti Renée", ["Renée"])).toBe(true);
     expect(againDeclineForCounterpart("želim opet vidjeti Anu", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("ne želim opet vidjeti film", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("ne želim opet vidjeti Anđelu", ["Anđela"])).toBe(true);
+    expect(againDeclineForCounterpart("ne želim opet vidjeti Anđelu", ["Irena"])).toBe(false);
+    expect(againDeclineForCounterpart("ne želim opet vidjeti more", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("ne želim opet vidjeti fotografije", ["Ana"])).toBe(false);
+  });
+
+  test("a hedge about repeating is neither a yes nor a decline", () => {
+    for (const sample of [
+      "nisam sigurna da želim to ponoviti",
+      "nisam siguran da želim to ponoviti",
+      "ne znam želim li to ponoviti",
+    ]) {
+      expect(feedbackOf(sample).sentiment, sample).toBe("neutral");
+      expect(feedbackOf(sample).again, sample).toBe(false);
+      expect(againDeclineForCounterpart(sample, []), sample).toBe(false);
+    }
   });
 
   test("benign controls stay unread", () => {
@@ -128,6 +155,16 @@ describe("Croatian counterpart feedback", () => {
       ["ona nije čudna", "neutral", false],
       ["želim opet vidjeti film", "neutral", false],
       ["ne želim opet vidjeti film", "neutral", false],
+      ["svidio mi se film", "neutral", false],
+      ["nije mi se svidjela glazba", "neutral", false],
+      ["glazba mi se svidjela", "neutral", false],
+      ["film mi se nije svidio", "neutral", false],
+      ["svidjela mi se glazba", "neutral", false],
+      ["nisam sigurna da želim to ponoviti", "neutral", false],
+      ["želim opet vidjeti more", "neutral", false],
+      ["želim opet vidjeti fotografije", "neutral", false],
+      ["ne želim opet vidjeti more", "neutral", false],
+      ["ne želim opet vidjeti fotografije", "neutral", false],
     ];
     for (const [sample, sentiment, again] of benign) {
       expect(feedbackOf(sample).sentiment, sample).toBe(sentiment);
