@@ -18,6 +18,9 @@ describe("parseReply miss and esperar idioms", () => {
     "i don't want to miss it",
     "not gonna miss it",
     "can't miss out on this",
+    "i can't miss out",
+    "no puedo esperar más",
+    "no voy a faltar a la cita",
   ];
   for (const text of yeses) {
     test(`"${text}" reads as a yes, like "wouldn't miss it" / "can't wait"`, () => {
@@ -41,5 +44,11 @@ describe("parseReply miss and esperar idioms", () => {
     expect(parseReply("i can't miss work").answer).toBe("no");
     expect(parseReply("i won't miss work").answer).toBe("no");
     expect(parseReply("no way i can miss work").answer).toBe("no");
+    expect(parseReply("i can't miss out on work").answer).toBe("no");
+    expect(parseReply("i won't miss out on overtime").answer).toBe("no");
+    expect(parseReply("no voy a faltar al trabajo").answer).toBe("no");
+    expect(parseReply("no puedo esperar más de diez minutos").answer).toBe("no");
+    expect(parseReply("no puedo esperar a que llegues").answer).toBe("no");
+    expect(parseReply("imposible que falte al trabajo").answer).toBe("no");
   });
 });

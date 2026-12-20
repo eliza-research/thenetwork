@@ -14,6 +14,9 @@ describe("consent miss and esperar idioms", () => {
     "i don't want to miss it",
     "not gonna miss it",
     "wouldn't miss it",
+    "i can't miss out",
+    "no puedo esperar más",
+    "no voy a faltar a la cita",
   ];
   for (const text of yeses) {
     test(`"${text}" reads as a consent yes in both readers`, () => {
@@ -26,6 +29,9 @@ describe("consent miss and esperar idioms", () => {
     expect(consentOf("can't believe it!").answer).toBe("unclear");
     expect(consentOf("no puedo creerlo").answer).toBe("unclear");
     expect(consentOf("yes, can't believe it!").answer).toBe("yes");
+    expect(consentOf("can't complain").answer).toBe("unclear");
+    expect(consentOf("can't resist").answer).toBe("unclear");
+    expect(consentOf("can't go wrong").answer).toBe("unclear");
   });
 
   test("the plain refusals underneath stay refusals", () => {
@@ -34,5 +40,11 @@ describe("consent miss and esperar idioms", () => {
     expect(consentOf("no quiero perder tiempo").answer).toBe("no");
     expect(consentOf("i can't miss work").answer).toBe("no");
     expect(consentOf("no way i can miss work").answer).toBe("no");
+    expect(consentOf("i can't miss out on work").answer).toBe("no");
+    expect(consentOf("i won't miss out on overtime").answer).toBe("no");
+    expect(consentOf("no voy a faltar al trabajo").answer).toBe("no");
+    expect(consentOf("no puedo esperar más de diez minutos").answer).toBe("no");
+    expect(consentOf("no puedo esperar a que llegues").answer).toBe("no");
+    expect(consentOf("imposible que falte al trabajo").answer).toBe("no");
   });
 });
