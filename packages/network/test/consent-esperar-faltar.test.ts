@@ -44,6 +44,7 @@ describe("consent miss and esperar idioms", () => {
     expect(consentOf("i won't miss out on overtime").answer).toBe("no");
     expect(consentOf("no voy a faltar al trabajo").answer).toBe("no");
     expect(consentOf("no puedo esperar más de diez minutos").answer).toBe("no");
+    expect(consentOf("no puedo esperar más, me voy").answer).toBe("no");
     expect(consentOf("no puedo esperar a que llegues").answer).toBe("no");
     expect(consentOf("imposible que falte al trabajo").answer).toBe("no");
   });
