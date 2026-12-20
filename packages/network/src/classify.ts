@@ -1564,7 +1564,11 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // unrelated-object guard (pagkain, kape, musika, pelikula)
 // runs before the generic "gusto ko" rewrite in both word
 // orders, so food, coffee, music, weather, staff and film
-// remarks never read as counterpart sentiment. Chemistry
+// remarks never read as counterpart sentiment. Negated praise
+// is matched before the bare praise cue it contains, in either
+// word order, so "hindi magkasundo kami" and "hindi masaya ang
+// usapan" read negative, never as the praise inside them.
+// Chemistry
 // praise ("magkasundo kami") rewrites to "really enjoyed",
 // never "we clicked", which the again reader reads as a
 // repeat. A body with no Tagalog marker is left untouched.
@@ -1616,13 +1620,26 @@ const TL_FEEDBACK_TABLE: [RegExp, string][] = [
   [/(?<![\p{L}\p{M}])isang beses(?: lang)?,? sapat na(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
   // Negative: no chemistry, no click, nothing in common, not
   // my type.
-  [/(?<![\p{L}\p{M}])hindi kami magkasundo(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])(?:talagang )?hindi (?:talaga )?(?:kami magkasundo|magkasundo kami)(?![\p{L}\p{M}])/gu, "no chemistry"],
   [/(?<![\p{L}\p{M}])wala kaming masyadong pagkakapareho(?![\p{L}\p{M}])/gu, "not much in common"],
   [/(?<![\p{L}\p{M}])wala kaming pagkakapareho(?![\p{L}\p{M}])/gu, "nothing in common"],
   [/(?<![\p{L}\p{M}])kaunti lang ang pagkakapareho namin(?![\p{L}\p{M}])/gu, "not much in common"],
   [/(?<![\p{L}\p{M}])hindi ko (?:siya )?type(?![\p{L}\p{M}])/gu, "not my type"],
   [/(?<![\p{L}\p{M}])hindi ko nagustuhan ang pagkikita(?![\p{L}\p{M}])/gu, "didn't enjoy"],
-  [/(?<![\p{L}\p{M}])hindi (?:masaya|maganda) ang pagkikita(?![\p{L}\p{M}])/gu, "was not fun"],
+  [/(?<![\p{L}\p{M}])hindi (?:masaya|maganda) ang (?:pagkikita|usapan|gabi)(?: namin)?(?![\p{L}\p{M}])/gu, "was not fun"],
+  // Negated praise in either word order: each form contains a
+  // bare praise cue below ("magkasundo kami", "masaya ang
+  // usapan", "mabait siya"), so it is consumed here first and
+  // can never rewrite to the praise inside the negation.
+  [/(?<![\p{L}\p{M}])hindi masaya akong nakilala siya(?![\p{L}\p{M}])/gu, "was not fun"],
+  [/(?<![\p{L}\p{M}])hindi (?:mabait|palakaibigan|nakakatawa) siya(?![\p{L}\p{M}])/gu, "was not fun"],
+  [/(?<![\p{L}\p{M}])hindi siya (?:mabait|palakaibigan|nakakatawa|madaling kausap)(?![\p{L}\p{M}])/gu, "was not fun"],
+  [/(?<![\p{L}\p{M}])(?:hindi madaling kausap siya|hindi madali siyang kausap)(?![\p{L}\p{M}])/gu, "was not fun"],
+  [/(?<![\p{L}\p{M}])hindi komportable ako(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])hindi nag-enjoy ako(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])hindi maayos ang lahat(?![\p{L}\p{M}])/gu, "was not fun"],
+  [/(?<![\p{L}\p{M}])hindi marami kaming pagkakapareho(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])hindi ko gusto (?:siya|ang pagkikita)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
   // Negative: awkward, uncomfortable, rude, boring, weird,
   // meh. Bare adjectives stay anchored to the meeting or the
   // person, so a self state ("pagod ako") or a chair never
