@@ -91,6 +91,15 @@ const CITY_DISPLAY: Record<string, string> = {
   austin: "Austin",
 };
 
+/** Display name for a city key; unknown cities pass through as written. Only own keys of
+ * CITY_DISPLAY count, so a city named e.g. "constructor" is not resolved through the prototype. */
+function cityDisplay(city: string | undefined, fallback: string): string {
+  const trimmed = city?.trim();
+  if (!trimmed) return fallback;
+  const key = trimmed.toLowerCase();
+  return Object.hasOwn(CITY_DISPLAY, key) ? CITY_DISPLAY[key]! : trimmed;
+}
+
 const LANE_LABEL: Record<MarketingDesireLane, string> = {
   love: "real dates without swiping",
   friendship_belonging: "making close friends",
@@ -528,7 +537,7 @@ export function renderMarketingTemplate(
   rng?: Rng,
 ): MarketingTemplateResponse {
   const stream = rng ?? new Rng(hash32("mkt-tpl", req.platform, req.role, req.sentiment, req.seedKey));
-  const city = CITY_DISPLAY[req.city?.toLowerCase() ?? "nyc"] ?? req.city ?? "NYC";
+  const city = cityDisplay(req.city, "NYC");
   const lane = LANE_LABEL[req.desireLane ?? "friendship_belonging"];
   const venue = req.venueName ?? "Neighborhood Roasters";
   const brand = req.brandName ?? "The Network";
@@ -597,7 +606,7 @@ export function renderBrandOutreachTemplate(params: {
   seedKey: string;
 }): string {
   const stream = new Rng(hash32("brand-copy", params.persona, params.city, params.desireLane, params.seedKey));
-  const city = CITY_DISPLAY[params.city.toLowerCase()] ?? params.city;
+  const city = cityDisplay(params.city, params.city);
   const lane = LANE_LABEL[params.desireLane];
   const tpl = stream.pick(BRAND_COPY[params.persona]);
   return renderTokens(tpl, {
