@@ -77,7 +77,9 @@ export function memberReliabilityMultiplier(evidence: ReliabilityEvidence | unde
     ? excessStrikes / firstNoShowStrikes
     : 1 + (excessStrikes - firstNoShowStrikes) / repeatNoShowStrikes;
   const effectiveAdverse = weightedAdverse + 1.5 * impliedNoShows;
-  const score = (completed + 5) / (completed + effectiveAdverse + 5);
+  if (!Number.isFinite(effectiveAdverse)) return 0.5;
+  const scale = Math.max(completed, effectiveAdverse, 5);
+  const score = (completed / scale + 5 / scale) / (completed / scale + effectiveAdverse / scale + 5 / scale);
   return Math.max(0.5, Math.min(1, score));
 }
 
