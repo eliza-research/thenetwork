@@ -305,7 +305,7 @@ const RULES: Rule[] = [
   // and in the network reader) and "trato" agree only as answers, not as participles or nouns
   // ("lo he hecho", "esta hecho", "bien hecho", "trato de ir", "buen trato" stay unsure).
   r("yes", "(?<=(?:^|[.,!?;:]\\s*)(?:(?:pero|y|muy|ok|okay|si|gracias) ){0,2})va(?= *(?:$|[.,!;]|gracias|porfa|por favor|pues|perfecto|dale))"),
-  r("yes", "(?<=^|[\\s,.!])(?<!he )(?<!ha )(?<!esta )(?<!fue )(?<!bien )(?<!mal )(?<!recien )(?:trato )?hecho(?= *(?:$|[.,!;]|gracias|porfa|por favor))"),
+  r("yes", "(?<=^|[\\s,.!])(?<!no )(?<!nunca )(?<!jamas )(?<!tampoco )(?<!no trato )(?<!nunca trato )(?<!jamas trato )(?<!tampoco trato )(?<!he )(?<!ha )(?<!esta )(?<!fue )(?<!bien )(?<!mal )(?<!recien )(?:trato )?hecho(?= *(?:$|[.,!;]|gracias|porfa|por favor))"),
   r("yes", "(?<=(?:^|[.,!?;:]\\s*)(?:(?:pero|y|muy|ok|okay|si|gracias) ){0,2})trato(?= *(?:$|[.,!;]|gracias|porfa|por favor|hecho))"),
   r("yes", "^in[!. ]*$"),
   r("no", "^pass[!. ]*$", true),
