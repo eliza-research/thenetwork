@@ -1536,6 +1536,111 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Romanian counterpart feedback, read from one table: every cue is
+// rewritten to the canonical English shape the readers below already
+// read, so "mi-a plăcut foarte mult", "ne-am înțeles foarte bine", "nu
+// a fost chimie", "a fost stânjenitor", "vreau să ne întâlnim din nou"
+// and "nu vreau să ne mai întâlnim" land in the same positive /
+// negative / again / decline states as their English forms. Diacritics
+// are folded (ă/â/î by decomposition, ș/ț explicitly, since the
+// comma-below forms do not decompose), so text written without
+// diacritics reads the same and a named decline still matches the
+// name on file. Guards run first: gratitude ("mulțumesc din nou" is
+// thanks, not a repeat), a hedge ("nu sunt sigură că vreau să ne
+// întâlnim din nou") and a negated negative ("nu a fost plictisitor",
+// "el nu a fost nepoliticos") stay unread, matching the English
+// readers; praise and dislike stay anchored to the meeting or the
+// person, so food, weather and film remarks ("mâncarea a fost
+// minunată", "filmul a fost plictisitor", "vreau să văd filmul din
+// nou") never read as counterpart sentiment. A body with no Romanian
+// marker is left untouched. A named decline keeps its name when the
+// caller asks about one counterpart, so declining Maria never
+// declines Jan.
+const RO_FEEDBACK_MARKER = /\b(?:intaln\w*|placut|multumesc|chimie|in comun|stanjen\w*|plictis\w*|nepoliticos|nepoliticoasa|grozav\w*|minunat\w*|dragut\w*|amuzant\w*|simpatic\w*|distrat|ciudat\w*|groaznic\w*|conversatia|din nou|tipul meu|pentru mine|inteles|potrivit|inconfortabil|placere|cunostinta|mers bine|mers prost|neplacut\w*|jenant\w*|asa si asa|nimic special|de ajuns|rostul|ne mai|sa ne|usor|ras|interesant\w*|distractiv|bucur|cunoscut|rece|vad)\b/;
+const RO_NAME = String.raw`(?<name>(?!(?:ea|el|tine|noi|voi|din|nou|mai)\b)[a-z]+(?:-[a-z]+)?)`;
+const RO_NAMED_DECLINE_BEFORE = new RegExp(String.raw`\bnu (?:vreau sa ma mai intalnesc|mai vreau sa ma intalnesc|vreau sa ma intalnesc) cu ${RO_NAME}(?: din nou)?\b`, "g");
+const RO_NAMED_DECLINE_AFTER = new RegExp(String.raw`\bnu vreau sa ma intalnesc din nou cu ${RO_NAME}\b`, "g");
+const RO_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "mulțumesc din nou" reads as "thanks
+  // again", which the again reader already strips before a yes.
+  [/\b(?:multumesc(?: mult| foarte mult)? din nou|din nou,? multumesc)\b/g, "thanks again"],
+  [/\bmultumesc\b/g, "thanks"],
+  // A hedge about repeating is not a yes, and consumes its repeat cue.
+  [/\b(?:nu sunt sigur[ae]?|nu stiu daca|ezit)\b[^.!?]*?\b(?:intalnim|vedem|intalnesc)(?: din nou)?\b/g, "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film or a venue
+  // with a feedback adjective is not counterpart sentiment.
+  [/\b(?:mancarea|cina|filmul|film|vremea|restaurantul|scaunul) a fost (?:foarte )?(?:minunat[ae]?|plictisitor|plictisitoare|interesant[ae]?|grozav[ae]?|inconfortabil|placut[ae]?|neplacut[ae]?)\b/g, "it was noted"],
+  [/\b(?:chelnerul|chelnerita|profesorul|profesoara|soferul) a fost (?:foarte )?(?:nepoliticos|nepoliticoasa|placut[ae]?|dragut[ae]?)\b/g, "it was noted"],
+  [/\b(?:nu )?mi-a placut (?:mancarea|filmul|cina|vremea|restaurantul)\b/g, "it was noted"],
+  [/\bvreau sa (?:vad filmul din nou|mai vad filmul)\b/g, "it was noted"],
+  // Negated negatives stay negated in the shape the negation reader reads.
+  [/\bnu a fost plictisitor\b|\bconversatia nu a fost plictisitoare\b/g, "it was not boring"],
+  [/\bnu a fost stanjenitor\b|\bnu m-am simtit stanjenit[ae]?\b/g, "it was not awkward"],
+  [/\b(?:el|ea) nu a fost (?:foarte )?nepoliticos\b|\b(?:el|ea) nu a fost (?:foarte )?nepoliticoasa\b/g, "they were not rude"],
+  [/\bnu a fost inconfortabil\b|\bnu m-am simtit inconfortabil\b/g, "not uncomfortable"],
+  [/\bnu a fost ciudat\b/g, "it was not weird"],
+  // Declining to meet again, named or not, before any repeat cue is read.
+  [RO_NAMED_DECLINE_BEFORE, "don't want to meet them again"],
+  [RO_NAMED_DECLINE_AFTER, "don't want to meet them again"],
+  [/\bnu vreau sa ne mai (?:intalnim|vedem)\b|\bnu vreau sa ne (?:intalnim|vedem) din nou\b|\bnu mai vreau sa ne (?:intalnim|vedem)\b/g, "don't want to meet them again"],
+  [/\bnu mai vreau sa (?:o|il) vad\b|\bnu vreau sa (?:o|il) mai vad\b|\bnu vreau sa-l mai vad\b|\bnu mai vreau sa-l vad\b/g, "don't want to meet them again"],
+  [/\bnu vad rostul sa ne (?:mai )?(?:intalnim|vedem)(?: din nou)?\b/g, "don't want to meet them again"],
+  [/\bo data (?:e|este) de ajuns\b|\bo data ajunge\b|\bo data e suficient\b/g, "don't want to meet them again"],
+  // Negative: no chemistry, no click, nothing in common, not my type.
+  [/\bnu a fost (?:nicio )?chimie(?: intre noi)?\b|\bn-a fost chimie\b|\bfara chimie\b|\bnu exista chimie\b|\bnu a existat chimie\b/g, "no chemistry"],
+  [/\bnu ne-am inteles\b|\bnu ne-am potrivit\b|\bnu ne potrivim\b/g, "didn't click"],
+  [/\b(?:nu avem )?nimic in comun\b/g, "nothing in common"],
+  [/\bputine in comun\b|\bnu avem multe in comun\b/g, "not much in common"],
+  [/\bnu (?:e|este) tipul meu\b/g, "not my type"],
+  [/\bnu (?:e|este) pentru mine\b/g, "not for me"],
+  [/\bnu mi-a placut(?: intalnirea| de ea| de el)?\b|\bnu a fost deloc distractiv\b/g, "didn't enjoy"],
+  [/\bintalnirea nu a mers bine\b|\btotul a mers prost\b|\ba mers prost\b|\bnu a fost (?:foarte )?grozav[ae]?\b|\bnu a fost (?:foarte )?placut[ae]?\b/g, "was not great"],
+  // Negative: awkward, uncomfortable, rude, boring, weird, meh. Bare
+  // adjectives stay anchored to the meeting or the person, so a self
+  // state ("sunt foarte obosită") or a chair never reads.
+  [/\ba fost stanjenitor\b|\bm-am simtit stanjenit[ae]?\b|\ba fost jenant[ae]?\b/g, "it was awkward"],
+  [/\bm-am simtit (?:foarte )?inconfortabil\b|\ba fost inconfortabil\b/g, "uncomfortable"],
+  [/\b(?:el|ea) a fost (?:foarte )?(?:nepoliticos|nepoliticoasa)\b|\bs-a purtat nepoliticos\b|\b(?:el|ea) a fost (?:foarte )?rece\b/g, "rude"],
+  [/\bintalnirea a fost (?:groaznica|teribila)\b|\ba fost (?:groaznic|teribil)\b/g, "it was terrible"],
+  [/\ba fost plictisitor\b|\b(?:conversatia|intalnirea) a fost plictisitoare\b|\b(?:el|ea) (?:e|este) (?:foarte )?(?:plictisitor|plictisitoare)\b/g, "it was boring"],
+  [/\b(?:ea|el) (?:e|este) (?:foarte )?(?:ciudata|ciudat)\b/g, "creepy"],
+  [/\ba fost ciudat\b|\bo senzatie ciudata\b|\bo atmosfera ciudata\b/g, "weird vibes"],
+  [/\basa si asa\b|\bnimic special\b/g, "was mid"],
+  [/\ba fost (?:foarte )?neplacut[ae]?\b|\bconversatia a fost neplacuta\b/g, "was not great"],
+  // Positive: chemistry, a click, easy talk, fun, praise of the person.
+  [/\b(?:a fost|a existat|este|e) chimie intre noi\b|\bchimie intre noi\b/g, "we clicked"],
+  [/\bne-am inteles (?:foarte )?bine\b/g, "we clicked"],
+  [/\busor de vorbit cu (?:ea|el)\b|\be usor sa vorbesti cu (?:ea|el)\b|\ba fost usor sa vorbim\b/g, "easy to talk"],
+  [/\bam ras mult\b|\bne-am distrat (?:foarte )?mult\b|\bm-am distrat (?:foarte )?mult\b|\ba fost distractiv\b/g, "had fun"],
+  [/\bam petrecut (?:o seara|un timp) (?:minunata|minunat|placuta|placut)\b|\btimp placut impreuna\b/g, "had a good time"],
+  [/\bavem multe in comun\b/g, "really enjoyed"],
+  [/\bmi-a placut(?: foarte mult| mult| intalnirea| de ea| de el)?\b|\bmi-a placut sa vorbesc cu (?:ea|el)\b/g, "really enjoyed"],
+  [/\bmi-a facut placere sa (?:o|il) cunosc\b|\bmi-a facut placere sa-l cunosc\b|\bma bucur ca am cunoscut-o\b|\bma bucur ca te-am cunoscut\b|\bincantat[ae]? de cunostinta\b/g, "really enjoyed"],
+  [/\btotul a mers (?:foarte )?bine\b|\ba mers (?:foarte )?bine\b/g, "went well"],
+  [/\bintalnirea a fost (?:foarte )?(?:minunata|placuta|grozava|frumoasa)\b|\bconversatia a fost (?:foarte )?(?:interesanta|placuta|minunata)\b|\bseara a fost (?:minunata|placuta|grozava)\b|\ba fost o seara minunata\b/g, "it was great"],
+  [/\ba fost (?:foarte )?(?:placut|grozav|minunat)\b|\bm-am simtit bine\b/g, "it was great"],
+  [/\b(?:ea|el) (?:este|e) (?:foarte )?(?:draguta|dragut|amuzanta|amuzant|interesanta|interesant|simpatica|simpatic|placuta|placut)\b/g, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it again.
+  [/\b(?:vreau|as vrea) sa ne (?:mai (?:intalnim|vedem)|(?:intalnim|vedem) din nou)\b/g, "want to meet again"],
+  [/\bhai sa ne (?:mai (?:intalnim|vedem)|(?:intalnim|vedem) din nou)\b/g, "want to meet again"],
+  [/\bsper sa ne (?:mai (?:intalnim|vedem)|(?:intalnim|vedem) din nou)\b/g, "want to meet again"],
+  [/\bne vom intalni din nou\b|\bne intalnim din nou\b/g, "want to meet again"],
+  [/\bvreau sa (?:o|il) mai vad\b|\bvreau sa o vad din nou\b|\bvreau sa-l mai vad\b/g, "want to meet again"],
+  [/\b(?:vreau|as vrea) sa ma (?:mai )?intalnesc cu (?:ea|el)(?: din nou)?\b|\bm-as intalni din nou cu (?:ea|el)\b/g, "want to meet again"],
+];
+function romanianFeedbackText(t: string, keepNamedDecline = false): string {
+  const folded = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ș/g, "s").replace(/ț/g, "t");
+  if (!RO_FEEDBACK_MARKER.test(folded)) return t;
+  let out = folded;
+  if (keepNamedDecline) {
+    const keep = (_m, name) => `don't want to meet ${name} again`;
+    out = out.replace(RO_NAMED_DECLINE_BEFORE, keep);
+    out = out.replace(RO_NAMED_DECLINE_AFTER, keep);
+  }
+  for (const [rx, repl] of RO_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1656,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = romanianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,16 +1709,23 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = romanianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
-    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    t = t
-      .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
-      .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
-      .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    // The Romanian table keeps a named decline in the shape the
+    // readers below read, so a name is matched folded too:
+    // "nu vreau să mă mai întâlnesc cu Renée" still declines the
+    // counterpart on file under that name.
+    const folded = key.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ș/g, "s").replace(/ț/g, "t");
+    for (const variant of new Set([key, folded])) {
+      const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      t = t
+        .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
+        .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(meeting|seeing)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
+        .replace(new RegExp(`\\b(hang out|get together)\\s+with\\s+${escaped}\\s+again\\b`, "g"), "$1 again");
+    }
   }
   return againDecline(t);
 }
