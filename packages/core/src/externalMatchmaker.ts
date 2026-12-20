@@ -1218,12 +1218,18 @@ const PROSPECT_BIRTH_YEAR_RE =
 function prospectClassYearRe(nowYear: number): RegExp {
   const years = Array.from({ length: 14 }, (_, i) => nowYear + i);
   const four = years.join("|");
-  const two = years.map(y => String(y).slice(-2)).join("|");
-  return new RegExp(`\\b(?:class\\s*of|c\\/o)\\s*(?:'?(?:${two})|${four})\\b`, "gi");
+  // Two-digit forms only while the window stays inside one century: past 2099,
+  // '00-'08 would match the adult classes of 2000-2008 instead.
+  const two = nowYear + 13 <= 2099 ? years.map(y => String(y).slice(-2)).join("|") : null;
+  const twoDigit = two === null ? "" : `'?(?:${two})|`;
+  return new RegExp(`\\b(?:class\\s*of|c\\/o)\\s*(?:${twoDigit}${four})\\b`, "gi");
 }
 const PROSPECT_HIGHER_ED_RE = /\b(?:college|university|uni|undergrad|b\.?a\.?|b\.?s\.?|mba|phd|law|med|grad(?:uate)?)\b/i;
 
-function hasMinorBirthOrClassYear(text: string, nowYear = 2026): boolean {
+function hasMinorBirthOrClassYear(
+  text: string,
+  nowYear = new Date().getFullYear()
+): boolean {
   PROSPECT_BIRTH_YEAR_RE.lastIndex = 0;
   for (const m of text.matchAll(PROSPECT_BIRTH_YEAR_RE)) {
     const year = Number(m[1] ?? m[2]);
@@ -1299,7 +1305,9 @@ export function parseExternalProspectReply(
     relayMinorAge(raw, true) !== undefined ||
     relayMinorEstimate(raw) ||
     folded.some(variant => PROSPECT_UNDERAGE_RE.test(variant)) ||
-    folded.some(variant => hasMinorBirthOrClassYear(variant, opts.nowYear ?? 2026));
+    folded.some(variant =>
+      hasMinorBirthOrClassYear(variant, opts.nowYear ?? new Date().getFullYear())
+    );
   if (underage) {
     return {
       intent: "underage",
