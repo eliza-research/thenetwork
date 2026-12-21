@@ -1536,6 +1536,176 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Assamese counterpart feedback, read from one table: every
+// cue is rewritten to the canonical English shape the
+// readers below already read, so "বহুত ভাল লাগিল",
+// "আমাৰ বহুত মিল আছে", "আমাৰ মিল নাই", "মোৰ অস্বস্তি
+// লাগিল", "আকৌ লগ পাব বিচাৰো" and "আকৌ লগ পাব
+// নিবিচাৰো" land in the same positive / negative /
+// again / decline states as their English forms. The text
+// is NFC normalized first and runs of whitespace collapse
+// to one space, so a double-spaced decline still declines,
+// while the space inside a two-word name is kept. A name
+// sits before the accusative "ক" or "ৰ লগত" ("anaক আকৌ
+// লগ পাব নিবিচাৰো", "ana ক আকৌ লগ পাব নিবিচাৰো",
+// "anaৰ লগত আকৌ কথা পাতিব নিবিচাৰো"), or before a
+// postposed title "ডাঙৰীয়া" / "ডাঙৰীয়ানী" inside that
+// frame ("ana maria ডাঙৰীয়ানীক আকৌ লগ পাব নিবিচাৰো"),
+// so a captured name is one or two full Unicode tokens
+// there (so "ana mariaক আকৌ লগ পাব নিবিচাৰো" keeps the
+// whole name), matched literally and only that name:
+// "josé" is never read as "jos" and declining "robin"
+// never declines "rob". Guards run first: gratitude
+// ("ধন্যবাদ" is thanks, not a repeat), a hedge ("নিশ্চিত
+// নহয়, আকৌ লগ পাব বিচাৰো", "হয়তো আকৌ লগ পাব বিচাৰো",
+// "হয়তো anaক আকৌ লগ পাব বিচাৰো") and a negated
+// negative ("কথাবতৰা আমনি লগা নাছিল", "মোৰ অস্বস্তি লগা
+// নাছিল") stay unread, matching the English readers; a
+// maybe/hedge prefix before a meet-again cue never sets
+// wouldMeetAgain, the hedge consumes its repeat cue for a
+// named counterpart exactly as for an unnamed one, covers
+// a hedged action ("নিশ্চিত নহয়, আকৌ কথা পাতিব বিচাৰো
+// নে নিবিচাৰো"), never swallows a negated decline, and
+// stops at a contrast-clause boundary, so "নিশ্চিত নহয়,
+// কিন্তু আকৌ লগ পাব বিচাৰো" still reads as a yes. A
+// negated meet-again, with the again-adverb in either form
+// ("আকৌ লগ পাব নিবিচাৰো", "ana mariaক আকৌ এবাৰ লগ পাব
+// নিবিচাৰো") and either refusal verb ("নিবিচাৰো" /
+// "নোখোজো"), is a decline, never an again, and is matched
+// before the generic fallback, so praise plus refusal
+// ("তেওঁ বহুত দয়ালু, কিন্তু আকৌ লগ পাব নিবিচাৰো") still
+// declines and declining ana never declines marko. Praise
+// and dislike stay anchored to the meeting or the person,
+// and the unrelated-subject guard runs before any generic
+// reading: a film as subject with a feedback adjective
+// ("চিনেমাখন বহুত মজাৰ আছিল", "চিনেমাখন বৰ আমনি
+// লাগিল", "চিনেমাখন বহুত ভাল আছিল") is not counterpart
+// sentiment, and neither are food, coffee, music, weather,
+// a venue or its staff, and a film or a sibling ("দাদাক
+// আকৌ লগ পাব নিবিচাৰো", or the affirmative "দাদাৰ লগত
+// আকৌ কথা পাতিব বিচাৰো") never flips the counterpart on
+// file. Chemistry praise ("আমাৰ বহুত মিল আছে") rewrites
+// to "really enjoyed", never "we clicked", which the
+// again reader reads as a repeat. A body with no Assamese
+// marker is left untouched. Word boundaries are Unicode
+// lookarounds, since \b is ASCII-only and never fires
+// around Assamese letters.
+const AS_FEEDBACK_MARKER = /(?:আকৌ|ধন্যবাদ|হয়তো|বিশ্বাস|নিশ্চিত|ভাল|কথা|লগ|মিল|আমনি|অস্বস্তি|অভদ্ৰ|বিচাৰো|খোজো|মজা|সাধাৰণ|হাঁহি|দয়ালু|আৰাম|ৰুচি|ধৰণ|শৈলী|অদ্ভুত|চাপ|ভাগৰ|ভোক|খাদ্য|কফি|চিনেমা|সংগীত|কৰ্মচাৰী|ৰেষ্টুৰেণ্ট|বতৰ|চকী|দাদা|ভাইটি|বাইদেউ|ভনী|এবাৰেই|আনন্দ|সহজ|কঠিন|ভদ্ৰ|যোৰা|সময়|শুনিব|চাব|পাওঁ|নাপাওঁ|যথেষ্ট|নালাগে|পুনৰ)/u;
+const AS_WORD = String.raw`[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)?`;
+const AS_NAME_STOP = String.raw`(?:ডাঙৰীয়ানীক|ডাঙৰীয়াক|ডাঙৰীয়ানী|ডাঙৰীয়া|দাদাক|ভাইটিক|বাইদেউক|ভনীক|তেওঁক|আপোনাক|তোমাক|দাদাৰ|ভাইটিৰ|বাইদেউৰ|ভনীৰ|তেওঁৰ|আপোনাৰ|মই|মোক|মোৰ|আপুনি|তুমি|তেওঁ|আমি|আমাৰ|দাদা|ভাইটি|বাইদেউ|ভনী|চিনেমাখন|চিনেমা|হয়তো|কিন্তু|আনন্দৰে|আকৌ|কফি|সংগীত|খাদ্য|সঁচাকৈ|আজি|কাইলৈ|এতিয়া|কৰ্মচাৰী|ৰেষ্টুৰেণ্টখন|বতৰ|চকীখন|লগত|সৈতে|নিশ্চিত|বিশ্বাস|নহয়|নাই)`;
+const AS_NAME = String.raw`(?<name>(?!${AS_NAME_STOP}(?![\p{L}\p{M}]))${AS_WORD}(?: (?!${AS_NAME_STOP}(?![\p{L}\p{M}]))${AS_WORD})?)`;
+const AS_FRAME = String.raw`(?: (?:ডাঙৰীয়া|ডাঙৰীয়ানী))?(?:ক| ক|ৰ লগত| ৰ লগত|ৰ সৈতে| ৰ সৈতে)`;
+const AS_WANT_NEG = String.raw`(?:নিবিচাৰো|নোখোজো)`;
+const AS_AGAIN_ADV = String.raw`(?:আকৌ এবাৰ|আকৌ|পুনৰ)`;
+const AS_NAMED_DECLINE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${AS_NAME}${AS_FRAME} ${AS_AGAIN_ADV} (?:লগ পাব|কথা পাতিব) ${AS_WANT_NEG}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const AS_NAMED_DECLINE_LATE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${AS_AGAIN_ADV} ${AS_NAME}${AS_FRAME} (?:লগ পাব|কথা পাতিব) ${AS_WANT_NEG}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const AS_GUARDED_NAME = String.raw`(?:(?!${AS_NAME_STOP}(?![\p{L}\p{M}]))${AS_WORD}(?: (?!${AS_NAME_STOP}(?![\p{L}\p{M}]))${AS_WORD})?)`;
+const AS_REPEAT_CUE = String.raw`(?:(?:মই )?(?:${AS_GUARDED_NAME}${AS_FRAME} )?(?:আনন্দৰে )?আকৌ (?:লগ পাব|কথা পাতিব) (?:বিচাৰো|খোজো)|(?:তেওঁক|আপোনাক|তোমাক) আকৌ (?:লগ পাব|কথা পাতিব) বিচাৰো|আকৌ লগ পাম|পৰৱৰ্তী বাৰ আনন্দৰে লগ পাব বিচাৰো)`;
+const AS_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "ধন্যবাদ" reads as
+  // "thanks", which the again reader already strips.
+  [/(?<![\p{L}\p{M}])আকৌ ধন্যবাদ(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:আপোনাক বহুত ধন্যবাদ|বহুত ধন্যবাদ|ধন্যবাদ)(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a maybe/hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("কিন্তু") and
+  // never swallowing a negated decline.
+  [/(?<![\p{L}\p{M}])(?:নিশ্চিত নহয়|বিশ্বাস নাই),? আকৌ কথা পাতিব বিচাৰো নে নিবিচাৰো(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:নিশ্চিত নহয়|বিশ্বাস নাই),? ${AS_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])হয়তো ${AS_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${AS_REPEAT_CUE},? কিন্তু (?:নিশ্চিত নহয়|বিশ্বাস নাই)(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // Unrelated subjects stay unread: a film as subject with
+  // a feedback adjective ("চিনেমাখন বহুত মজাৰ আছিল" /
+  // "চিনেমাখন বৰ আমনি লাগিল"), food, weather, a venue or
+  // its staff is not counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:চিনেমাখন বহুত মজাৰ আছিল|চিনেমাখন বৰ আমনি লাগিল|চিনেমাখন বহুত ভাল আছিল|চিনেমাখন আমনি লাগিল|কফি বহুত ভাল আছিল|খাদ্য বহুত ভাল আছিল|সংগীত বহুত ভাল আছিল|ৰেষ্টুৰেণ্টখন বহুত ভাল আছিল|ৰেষ্টুৰেণ্টখন বহুত বেয়া আছিল)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])বতৰ বহুত (?:ভাল আছিল|বেয়া আছিল)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])চকীখন বহুত টান আছিল(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])কৰ্মচাৰী বহুত (?:দয়ালু আছিল|অভদ্ৰ আছিল)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:দাদা|ভাইটি|বাইদেউ|ভনী)(?:ক| ক|ৰ লগত| ৰ লগত) ${AS_AGAIN_ADV} (?:লগ পাব|কথা পাতিব) ${AS_WANT_NEG}(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:দাদা|ভাইটি|বাইদেউ|ভনী)(?:ক| ক|ৰ লগত| ৰ লগত) আকৌ (?:লগ পাব|কথা পাতিব) বিচাৰো(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])আকৌ চিনেমা চাব বিচাৰো(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise of the
+  // counterpart: the object guard runs before any generic
+  // reading, for dislike as for praise.
+  [/(?<![\p{L}\p{M}])মই (?:কফি|সংগীত) ভাল (?:পাওঁ|নাপাওঁ)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:সংগীত শুনিব বিচাৰো|চিনেমা চাব বিচাৰো)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])কথাবতৰা আমনি লগা নাছিল(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])মোৰ অস্বস্তি লগা নাছিল(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])তেওঁ অভদ্ৰ নাছিল(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])পৰিস্থিতিটো অদ্ভুত নাছিল(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])লগ পোৱাটো বহুত বেয়া নাছিল(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false,
+  // never again=true, and a named decline declines only
+  // that name.
+  [AS_NAMED_DECLINE, "don't want to meet them again"],
+  [AS_NAMED_DECLINE_LATE, "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:তেওঁক|আপোনাক|তোমাক|মই)? ?${AS_AGAIN_ADV} (?:লগ পাব|কথা পাতিব) ${AS_WANT_NEG}(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])তেওঁৰ লগত ${AS_AGAIN_ADV} কথা পাতিব ${AS_WANT_NEG}(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:আকৌ লগ পোৱাৰ পৰিকল্পনা নাই|আমি আকৌ লগ পাম বুলি নাভাবো)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:মোৰ বাবে এবাৰেই যথেষ্ট|এবাৰেই যথেষ্ট)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:দ্বিতীয়বাৰ লগ পাব নালাগে|আৰু এবাৰ লগ পাব নালাগে)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my
+  // type.
+  [/(?<![\p{L}\p{M}])(?:আমাৰ মাজত মিল নাই|আমাৰ মিল নাই|কোনো মিল নাই)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])(?:সাধাৰণ একো নাই|সাধাৰণ ৰুচি নাই|কথা পাতিবলৈ একো নাছিল)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])(?:তেওঁ মোৰ ধৰণৰ মানুহ নহয়|তেওঁ মোৰ শৈলীৰ মানুহ নহয়|মোৰ ধৰণৰ নহয়|মোৰ শৈলীৰ নহয়)(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:মোৰ একেবাৰে ভাল নালাগিল|মোৰ মুঠেই ভাল নালাগিল|কথাবতৰা ভাল নালাগিল|কথাবতৰা সহজ নাছিল|লগ পোৱাটো ভাল নালাগিল|মোৰ ভাল নালাগিল)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])তেওঁৰ লগত কথা পাতিবলৈ কঠিন আছিল(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:তেওঁ ভদ্ৰ নাছিল|তেওঁ বহুত অভদ্ৰ|তেওঁ অভদ্ৰ আছিল)(?![\p{L}\p{M}])/gu, "rude"],
+  // Negative: awkward, uncomfortable, boring, weird, meh.
+  // Bare adjectives stay anchored to the meeting or the
+  // person, so a self state ("মোৰ ভাগৰ লাগিছে") or a
+  // chair never reads, and the film-subject guard above
+  // runs before the bare boring form.
+  [/(?<![\p{L}\p{M}])(?:মোৰ অস্বস্তি লাগিল|মোৰ বহুত চাপ লাগিল)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])লগ পোৱাটো বহুত বেয়া আছিল(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:কথাবতৰা বহুত আমনি লাগিল|কথাবতৰা আমনি লাগিল|লগ পোৱাটো আমনি লাগিল|আমনি লাগিল)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:পৰিৱেশটো অদ্ভুত আছিল|পৰিস্থিতিটো অদ্ভুত আছিল)(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])সাধাৰণ আছিল(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really
+  // enjoyed", never "we clicked", which the again reader
+  // reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:আমাৰ মাজত বহুত মিল আছে|আমাৰ বহুত মিল আছে|আমি ভাল যোৰা|একে ধৰণৰ ৰুচি আছে)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:কথা পাতিবলৈ সহজ আছিল|কথাবতৰা সহজ আছিল|মোৰ আৰাম লাগিল)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:কথাবতৰা মজাৰ আছিল|আমি বহুত হাঁহিলো|বহুত মজাৰ আছিল)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:আপোনাক লগ পাই বহুত ভাল লাগিল|আপোনাক লগ পাই ভাল লাগিল|তেওঁক লগ পাই ভাল লাগিল)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])ভাল সময় পাৰ কৰিলো(?![\p{L}\p{M}])/gu, "had a good time"],
+  [/(?<![\p{L}\p{M}])(?:কথাবতৰা বহুত ভাল লাগিল|লগ পোৱাটো বহুত ভাল লাগিল|মই বহুত আনন্দ পালো|সেইটো বৰ ভাল আছিল|বহুত ভাল লাগিল|বৰ ভাল লাগিল|সঁচাকৈ ভাল লাগিল|বহুত ভাল আছিল)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:তেওঁ বহুত দয়ালু|তেওঁ বৰ মজাৰ মানুহ|তেওঁ বহুত ভাল মানুহ)(?![\p{L}\p{M}])/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it
+  // again, with or without the again-adverb. Named forms
+  // first, then the generic fallback.
+  [/(?<![\p{L}\p{M}])পৰৱৰ্তী বাৰ আনন্দৰে লগ পাব বিচাৰো(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])আনন্দৰে আকৌ লগ পাব বিচাৰো(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:${AS_GUARDED_NAME}${AS_FRAME} |তেওঁক |আপোনাক |তোমাক |মই |সঁচাকৈ |আনন্দৰে )?আকৌ (?:লগ পাব|কথা পাতিব) (?:বিচাৰো|খোজো)(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [/(?<![\p{L}\p{M}])আকৌ লগ পাম(?![\p{L}\p{M}])/gu, "want to meet again"],
+];
+function assameseFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!AS_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(AS_NAMED_DECLINE, keep);
+    out = out.replace(AS_NAMED_DECLINE_LATE, keep);
+  }
+  for (const [rx, repl] of AS_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1721,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = assameseFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,9 +1774,9 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = assameseFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
-    const key = name.trim().toLowerCase();
+    const key = name.trim().toLowerCase().normalize("NFC").replace(/[\u2018\u2019\u02bc]/g, "'");
     if (key.length < 2) continue;
     const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     t = t
