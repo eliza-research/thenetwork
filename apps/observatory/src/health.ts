@@ -341,7 +341,7 @@ export function appHealth(app: AppId, st: ObsState, slaHours: number): AppHealth
   const worst = alerts.map(a => a.level).sort((a, b) => LEVEL[a] - LEVEL[b])[0];
   return {
     app, available: !st.env.error, ...(st.env.error ? { error: st.env.error } : {}),
-    members: st.members.filter(m => m.joined && !m.declined).length, reviewBacklog: open.length, slaMisses: late + expired, slaHours, sendFailures: failures,
+    members: new Set(st.members.filter(m => m.joined && !m.declined).map(m => m.id)).size, reviewBacklog: open.length, slaMisses: late + expired, slaHours, sendFailures: failures,
     matching: st.env.matchingLocked ? "locked" : st.network?.matchingEnabled ? "on" : st.network || st.env.mode === "real" ? "off" : "on", ...(worst ? { worst } : {}),
   };
 }
