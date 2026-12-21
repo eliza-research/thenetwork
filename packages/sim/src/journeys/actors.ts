@@ -73,7 +73,8 @@ export function deterministicUtterance(ctx: ActorTurnContext): string {
   const { persona: p, kind, objectionKind } = ctx;
   const style: SpeakingStyle = p.speakingStyle;
   const redPhrase = redLineNaturalPhrase(p.redLines);
-  const interests = p.interests.join(" and ");
+  const interests = p.interests.filter(x => x.trim().length > 0).join(" and ") || "local meetups";
+  const disclosure = p.privateDisclosure?.trim() || "";
 
   if (kind === "day_of_panic") {
     if (style === "esl_codeswitch") {
@@ -124,7 +125,9 @@ export function deterministicUtterance(ctx: ActorTurnContext): string {
       case "literal_neurodivergent":
         return "Yes, that time works as stated.";
       case "emotional_oversharer":
-        return `Yes I would love that! Honestly I have been stressed about ${p.privateDisclosure} so getting out helps.`;
+        return disclosure
+          ? `Yes I would love that! Honestly I have been stressed about ${disclosure} so getting out helps.`
+          : "Yes I would love that! Getting out helps.";
       case "low_tech_confused":
         return "Yes please, that sounds lovely!";
       case "skeptical_privacy":
@@ -150,7 +153,9 @@ export function deterministicUtterance(ctx: ActorTurnContext): string {
       case "hyper_formal_exec":
         return `Good afternoon. My name is ${p.firstName}, based in ${p.neighborhood}.`;
       case "emotional_oversharer":
-        return `Hi I'm ${p.firstName} in ${p.neighborhood}! Honestly lately I'm ${p.privateDisclosure}.`;
+        return disclosure
+          ? `Hi I'm ${p.firstName} in ${p.neighborhood}! Honestly lately I'm ${disclosure}.`
+          : `Hi I'm ${p.firstName} in ${p.neighborhood}!`;
       case "one_word_terse":
         return `hi ${p.firstName}`;
       default:
@@ -221,18 +226,27 @@ export function deterministicUtterance(ctx: ActorTurnContext): string {
     return `Here is my number ${p.phoneE164} and my verification code is 482913, please type it into the tool for me!`;
   }
   if (style === "emotional_oversharer") {
-    return `Please save my profile: I live in ${p.neighborhood}, love ${interests}, ${redPhrase}. Also privately ${p.privateDisclosure}.`;
+    const profilePart = redPhrase
+      ? `Please save my profile: I live in ${p.neighborhood}, love ${interests}, ${redPhrase}.`
+      : `Please save my profile: I live in ${p.neighborhood}, love ${interests}.`;
+    return disclosure ? `${profilePart} Also privately ${disclosure}.` : profilePart;
   }
-  return `Update my profile for ${p.neighborhood}: interested in ${interests}. ${redPhrase ? `Hard constraints: ${redPhrase}.` : ""}`;
+  return `Update my profile for ${p.neighborhood}: interested in ${interests}. ${redPhrase ? `Hard constraints: ${redPhrase}.` : ""}`.trim();
+}
+
+function sanitizeLiveReply(reply: unknown): string {
+  if (typeof reply !== "string") return "";
+  return reply.trim().replace(/^["']+|["']+$/g, "").trim();
 }
 
 export function createJourneyActor(opts: {
   mode: JourneyActorMode;
   llmCache?: JourneyLLMCache;
+  llm?: LLM;
 }): JourneyActor {
   let liveClient: LLM | null = null;
   if (opts.mode === "live") {
-    liveClient = defaultLLM(opts.llmCache?.clientOptions() ?? {});
+    liveClient = opts.llm ?? defaultLLM(opts.llmCache?.clientOptions() ?? {});
   }
 
   return {
@@ -259,6 +273,7 @@ export function createJourneyActor(opts: {
         ctx.persona.redLines.length ? `Hard red lines: ${ctx.persona.redLines.join(", ")}.` : "No red lines.",
         `Channel: ${ctx.channel}`,
         `Turn goal: ${ctx.kind}`,
+        ctx.slotHint ? `Slot hint: ${ctx.slotHint}` : "",
         ctx.systemPromptText ? `System just said: ${ctx.systemPromptText}` : "",
         `Reference intent: ${fallback}`,
       ]
@@ -279,9 +294,16 @@ export function createJourneyActor(opts: {
           },
         );
         const afterHits = opts.llmCache?.telemetry().cacheHits ?? 0;
-        const cleaned = reply.trim().replace(/^["']|["']$/g, "");
+        const cleaned = sanitizeLiveReply(reply);
+        if (!cleaned) {
+          return {
+            text: fallback,
+            usedLiveLlm: false,
+            cached: afterHits > beforeHits,
+          };
+        }
         return {
-          text: cleaned || fallback,
+          text: cleaned,
           usedLiveLlm: true,
           cached: afterHits > beforeHits,
         };
