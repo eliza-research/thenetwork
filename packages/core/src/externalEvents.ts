@@ -553,6 +553,11 @@ export function buildLumaEventPayload(input: {
   };
 }
 
+function privateLocationTerms(draft: ExternalEventDraft): string[] {
+  const street = draft.venueAddress.split(",")[0]?.trim() ?? "";
+  return [draft.venueAddress, street, draft.arrivalLandmark];
+}
+
 export function buildLumaCreateEventRequest(
   draft: ExternalEventDraft,
   apiKey: string,
@@ -572,7 +577,7 @@ export function buildLumaCreateEventRequest(
     "Everyone orders and pays their own tab.",
   ].join("\n");
   const publicCopy = `${draft.title}\n${fullDescription}`;
-  if (findLeaks(publicCopy, { exact: [draft.venueAddress, draft.arrivalLandmark], contacts: false }).length) {
+  if (findLeaks(publicCopy, { exact: privateLocationTerms(draft), contacts: false }).length) {
     return { ok: false, reason: "private_location_in_public_copy" };
   }
 
@@ -839,7 +844,7 @@ export function buildMeetupCreateEventRequest(
     "Everyone orders and pays their own tab.",
   ].join("\n");
   const publicCopy = `${draft.title}\n${fullDescription}`;
-  if (findLeaks(publicCopy, { exact: [draft.venueAddress, draft.arrivalLandmark], contacts: false }).length) {
+  if (findLeaks(publicCopy, { exact: privateLocationTerms(draft), contacts: false }).length) {
     return { ok: false, reason: "private_location_in_public_copy" };
   }
 
