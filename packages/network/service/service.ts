@@ -257,34 +257,42 @@ export function parseMemberTagCommand(text: string): MemberTagCommand | undefine
     .map(c => c.trim())
     .filter(Boolean);
   if (clauses.length === 0 || clauses.length > 3) return undefined;
-  const add: string[] = [];
-  const remove: string[] = [];
+  // The caller applies removals before additions, so a tag named by two
+  // clauses must keep only its last clause: "into chess, not into chess"
+  // is a correction to remove, not an add that runs after the removal.
+  const add: { phrase: string; tagId: string }[] = [];
+  const remove: { phrase: string; tagId: string }[] = [];
+  const record = (target: typeof add, phrase: string): boolean => {
+    const resolved = canonicalizeTagInput(phrase);
+    if (!resolved) return false;
+    for (const list of [add, remove]) {
+      const at = list.findIndex(entry => entry.tagId === resolved.tagId);
+      if (at !== -1) list.splice(at, 1);
+    }
+    target.push({ phrase, tagId: resolved.tagId });
+    return true;
+  };
   for (const clause of clauses) {
     const speakRem = TAG_NATURAL_SPEAK_REMOVE_RE.exec(clause);
     if (speakRem) {
-      const phrase = speakRem[1]!.trim();
-      if (!canonicalizeTagInput(phrase)) return undefined;
-      remove.push(phrase);
+      if (!record(remove, speakRem[1]!.trim())) return undefined;
       continue;
     }
     const rem = TAG_NATURAL_REMOVE_RE.exec(clause);
     if (rem) {
       const phrase = rem[1]!.trim().replace(/^(?:speaking|speak|playing|doing)\s+/i, "");
-      if (!canonicalizeTagInput(phrase)) return undefined;
-      remove.push(phrase);
+      if (!record(remove, phrase)) return undefined;
       continue;
     }
     const ins = TAG_NATURAL_ADD_RE.exec(clause);
     if (ins) {
-      const phrase = ins[1]!.trim();
-      if (!canonicalizeTagInput(phrase)) return undefined;
-      add.push(phrase);
+      if (!record(add, ins[1]!.trim())) return undefined;
       continue;
     }
     return undefined;
   }
   if (add.length === 0 && remove.length === 0) return undefined;
-  return { kind: "natural", add, remove };
+  return { kind: "natural", add: add.map(entry => entry.phrase), remove: remove.map(entry => entry.phrase) };
 }
 
 export const CONTEXT_UNAVAILABLE_REPLY = "Sorry, I can't help with that right now. Please try again later.";
