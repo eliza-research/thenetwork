@@ -14,7 +14,7 @@ describe("storedRunSummary copies", () => {
   });
 
   test("mutating the read summary does not rewrite the stored one", () => {
-    const outcomes = [{ memberId: "m1" }] as unknown as StoredRunSummary["searchOutcomes"];
+    const outcomes = [{ memberId: "m1" }] as unknown as NonNullable<StoredRunSummary["searchOutcomes"]>;
     const read = storedRunSummary(stored({ ...emptySearchTally, refusals: { budget: 1 } }, outcomes));
     read.search.refusals.budget = 9;
     read.searchOutcomes.push({} as never);
