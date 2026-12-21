@@ -1536,6 +1536,158 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Georgian counterpart feedback, read from one table: every
+// cue is rewritten to the canonical English shape the
+// readers below already read, so "ძალიან კარგი იყო",
+// "კარგად გავუგეთ ერთმანეთს", "ერთმანეთს ვერ გავუგეთ",
+// "თავს არაკომფორტულად ვგრძნობდი", "კიდევ მინდა
+// შეხვედრა" and "აღარ მინდა შეხვედრა" land in the same
+// positive / negative / again / decline states as their
+// English forms. The text is NFC normalized first and runs
+// of whitespace collapse to one space, so a double-spaced
+// decline still declines, while the space inside a two-word
+// name is kept. A name carries the comitative suffix
+// ("აღარ მინდა Ana-სთან შეხვედრა", "აღარ მინდა ბატონ
+// Ana-სთან შეხვედრა"), so a captured name is one or two
+// full non-Georgian Unicode tokens before "-სთან" (so
+// "აღარ მინდა Ana Maria-სთან შეხვედრა" keeps the whole
+// name), matched literally and only that name: "José" is
+// never read as "Jos" and declining "Robin" never declines
+// "Rob". Guards run first: gratitude ("მადლობა" is thanks,
+// not a repeat), a hedge ("არ ვარ დარწმუნებული რომ კიდევ
+// მინდა შეხვედრა", "შეიძლება კიდევ მინდა შეხვედრა",
+// "შეიძლება კიდევ მინდა Ana-სთან შეხვედრა") and a negated
+// negative ("საუბარი მოსაწყენი არ იყო", "დაძაბული არ
+// ვიყავი") stay unread, matching the English readers; a
+// maybe/hedge prefix before a meet-again cue never sets
+// wouldMeetAgain, the hedge consumes its repeat cue for a
+// named counterpart exactly as for an unnamed one, covers a
+// hedged action ("არ ვარ დარწმუნებული მინდა თუ არა კიდევ
+// საუბარი"), never swallows a negated decline, and stops at
+// a contrast-clause boundary, so "არ ვარ დარწმუნებული
+// მაგრამ კიდევ მინდა შეხვედრა" still reads as a yes. A
+// negated meet-again, with or without the again-adverb
+// ("აღარ მინდა შეხვედრა", "აღარ მინდა Ana-სთან
+// შეხვედრა"), is a decline, never an again, and is matched
+// before the generic fallback, so praise plus refusal ("ის
+// ძალიან კეთილია მაგრამ აღარ მინდა შეხვედრა") still
+// declines and declining Ana never declines Marko. Praise
+// and dislike stay anchored to the meeting or the person,
+// and the unrelated-object guard (ყავა, მუსიკა, ფილმი,
+// საჭმელი) runs before any generic reading, so food,
+// coffee, music, weather, staff and film remarks never read
+// as counterpart sentiment, and a film or a sibling ("აღარ
+// მინდა ჩემს ძმასთან შეხვედრა") never declines the
+// counterpart on file. Chemistry praise ("კარგად გავუგეთ
+// ერთმანეთს") rewrites to "really enjoyed", never "we
+// clicked", which the again reader reads as a repeat. A
+// body with no Georgian marker is left untouched.
+const KA_FEEDBACK_MARKER = /(?:ძალიან|კარგი|მომეწონა|ვისიამოვნე|სასიამოვნო|გაცნობა|ლაპარაკი|საუბარი|გავუგეთ|საერთო|ვიცინეთ|კეთილია|სასაცილოა|კომფორტულად|დრო|შთამბეჭდავი|შეხვედრა|ქიმია|ინტერესები|სახალისო|მიხარია|ადამიანია|ვერ|არაფერი|ტიპი|მოსაწყენი|არაკომფორტულად|უცნაური|ატმოსფერო|უხეშია|საშინელი|ასე რა|სალაპარაკო|დაძაბული|თავაზიანი|სტილი|კიდევ|მინდა|მსურს|შეგხვდე|შეგხვდები|შევხვდეთ|აღარ|საკმარისია|ვაპირებ|ვფიქრობ|მადლობა|დარწმუნებული|შეიძლება|მაგრამ|ყავა|ფილმი|მუსიკა|საჭმელი|ამინდი|მიმტანი|პერსონალი|რესტორანი|სკამი|მიყვარს|ძმასთან|დასთან|დაღლილი|მშია|ხვალ|სახლში|წვიმს|ერთხელ|სიამოვნებით|მოდი|შემდეგ|ჯერზე|თავს|ვგრძნობდი|ადვილი|მიდიოდა|გავატარე|სწრაფად|გავიდა)/u;
+const KA_TOKEN = String.raw`(?![\u10a0-\u10ff])[\p{L}\p{M}](?:(?![\u10a0-\u10ff])[\p{L}\p{M}']|-(?=(?![\u10a0-\u10ff])[\p{L}\p{M}]))*`;
+const KA_NAME_STOP = String.raw`(?:film|movie|brother|sister)`;
+const KA_NAME = String.raw`(?<name>(?!${KA_NAME_STOP}(?![\p{L}\p{M}]))${KA_TOKEN}(?: (?!${KA_NAME_STOP}(?![\p{L}\p{M}]))${KA_TOKEN})?)`;
+const KA_NAMED_DECLINE = new RegExp(
+  String.raw`(?:აღარ მინდა|არ მინდა კიდევ|კიდევ არ მინდა) (?:ბატონ |ქალბატონ )?${KA_NAME}-სთან(?: (?:შეხვედრა|საუბარი))?`,
+  "gu",
+);
+const KA_OBJECT = String.raw`(?:ყავა|მუსიკა|ფილმი|საჭმელი)`;
+const KA_HEDGE_GAP = String.raw`(?:(?!მაგრამ|აღარ მინდა|არ მინდა)[^.!?;])*?`;
+const KA_REPEAT_CUE = String.raw`(?:კიდევ (?:მინდა|მსურს)|(?:მინდა|მსურს) კიდევ|სიამოვნებით კიდევ შეგხვდები)(?: (?:${KA_TOKEN}(?: ${KA_TOKEN})?-სთან|შენთან|მასთან))?(?: (?:შეხვედრა|საუბარი|შეგხვდე))?`;
+const KA_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "მადლობა" reads as
+  // "thanks", which the again reader already strips.
+  [/(?:დიდი მადლობა შენ|დიდი მადლობა|მადლობა)/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or unnamed:
+  // a maybe/hedge prefix before a meet-again cue consumes
+  // its repeat cue within its own clause, stopping at a
+  // contrast-clause boundary ("მაგრამ") and never swallowing
+  // a negated decline.
+  [new RegExp(String.raw`არ ვარ დარწმუნებული (?:რომ )?${KA_REPEAT_CUE}`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`შეიძლება ${KA_REPEAT_CUE}`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`შეიძლება${KA_HEDGE_GAP}${KA_REPEAT_CUE}`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`${KA_REPEAT_CUE} მაგრამ არ ვარ დარწმუნებული`, "gu"), "not sure about meeting"],
+  [/შეიძლება კიდევ შევხვდეთ/gu, "not sure about meeting"],
+  [/არ ვარ დარწმუნებული მინდა თუ არა კიდევ საუბარი/gu, "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film, a
+  // venue or its staff with a feedback adjective is not
+  // counterpart sentiment.
+  [/(?:ყავა|საჭმელი|ფილმი|რესტორანი|ამინდი|მუსიკა) (?:ძალიან )?(?:კარგი|მოსაწყენი|საშინელი) იყო/gu, "it was noted"],
+  [/სკამი ძალიან მყარი იყო/gu, "it was noted"],
+  [/(?:მიმტანი|პერსონალი) (?:ძალიან კეთილია|ძალიან უხეშია|უხეშია)/gu, "it was noted"],
+  [/აღარ მინდა ჩემს (?:ძმასთან|დასთან|მეგობართან) შეხვედრა/gu, "it was noted"],
+  [/(?:კიდევ მინდა|აღარ მინდა) ფილმის ყურება/gu, "it was noted"],
+  // Liking the food, coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [new RegExp(String.raw`(?:არ )?მიყვარს ${KA_OBJECT}`, "gu"), "it was noted"],
+  [/(?:მიყვარს მუსიკის მოსმენა|მიყვარს ფილმის ყურება)/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the negation
+  // reader reads.
+  [/საუბარი მოსაწყენი არ იყო/gu, "it was not boring"],
+  [/დაძაბული არ ვიყავი/gu, "it was not awkward"],
+  [/ის უხეში არ იყო/gu, "they were not rude"],
+  [/სიტუაცია უცნაური არ იყო/gu, "it was not weird"],
+  [/შეხვედრა საშინელი არ იყო/gu, "it was not terrible"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false, never
+  // again=true, and a named decline declines only that name.
+  [KA_NAMED_DECLINE, "don't want to meet them again"],
+  [/აღარ მინდა (?:შეხვედრა|შეგხვდე|საუბარი|შენთან შეხვედრა|მასთან შეხვედრა|მასთან საუბარი|მას შევხვდე)/gu, "don't want to meet them again"],
+  [/(?:არ მინდა კიდევ (?:შეხვედრა|შეგხვდე|საუბარი)|კიდევ შეხვედრა არ მინდა)/gu, "don't want to meet them again"],
+  [/აღარ ვაპირებ შეხვედრას/gu, "don't want to meet them again"],
+  [/არ ვფიქრობ რომ კიდევ შევხვდებით/gu, "don't want to meet them again"],
+  [/ერთხელ საკმარისია(?: ჩემთვის)?/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my type.
+  [/(?:საერთოდ ვერ გავუგეთ ერთმანეთს|ერთმანეთს ვერ გავუგეთ|ქიმია არ გვაქვს|კარგი ქიმია არ გვაქვს|ქიმია საერთოდ არ გვაქვს)/gu, "no chemistry"],
+  [/(?:საერთო არაფერი გვაქვს|საერთო ინტერესები არ გვაქვს|სალაპარაკო არაფერი გვქონდა)/gu, "nothing in common"],
+  [/(?:ის ჩემი ტიპი არ არის|ჩემი ტიპი არ არის|ჩემი სტილი არ არის)/gu, "not my type"],
+  [/(?:საერთოდ არ მომეწონა|საერთოდ არ ვისიამოვნე|საუბარი კარგი არ იყო|საუბარი არ მიდიოდა|შეხვედრა კარგი არ იყო|არ მომეწონა)/gu, "didn't enjoy"],
+  [/ძნელი იყო მასთან ლაპარაკი/gu, "didn't enjoy"],
+  [/(?:ის არ არის თავაზიანი|ის ძალიან უხეშია|ის უხეშია)/gu, "rude"],
+  // Negative: awkward, uncomfortable, boring, weird, meh.
+  // Bare adjectives stay anchored to the meeting or the
+  // person, so a self state ("დაღლილი ვარ") or a chair
+  // never reads.
+  [/(?:თავს არაკომფორტულად ვგრძნობდი|დაძაბული ვიყავი)/gu, "uncomfortable"],
+  [/შეხვედრა საშინელი იყო/gu, "it was terrible"],
+  [/(?:საუბარი ძალიან მოსაწყენი იყო|საუბარი მოსაწყენი იყო|შეხვედრა მოსაწყენი იყო|მოსაწყენი იყო)/gu, "it was boring"],
+  [/(?:უცნაური ატმოსფერო იყო|სიტუაცია უცნაური იყო)/gu, "weird vibes"],
+  [/ასე რა/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really enjoyed",
+  // never "we clicked", which the again reader reads as a
+  // repeat.
+  [/(?:კარგად გავუგეთ ერთმანეთს|კარგი ქიმია გვაქვს|ბევრი საერთო გვაქვს|საერთო ინტერესები გვაქვს)/gu, "really enjoyed"],
+  [/(?:ადვილი იყო ლაპარაკი|საუბარი კარგად მიდიოდა|თავს კომფორტულად ვგრძნობდი)/gu, "easy to talk"],
+  [/(?:ძალიან სახალისო იყო|ბევრი ვიცინეთ|კარგად გავატარე დრო)/gu, "had fun"],
+  [/(?:სასიამოვნო იყო შენი გაცნობა|სასიამოვნო იყო მისი გაცნობა|მიხარია რომ გაგიცანი)/gu, "really enjoyed"],
+  [/(?:ძალიან სასიამოვნო იყო|დრო სწრაფად გავიდა)/gu, "had a good time"],
+  [/(?:საუბარი ძალიან კარგი იყო|შეხვედრა ძალიან კარგი იყო|ძალიან კარგად ვგრძნობდი თავს|ძალიან ვისიამოვნე|ძალიან კარგი იყო)/gu, "it was great"],
+  [/(?:ძალიან შთამბეჭდავი იყო|ძალიან მომეწონა)/gu, "they are great"],
+  [/(?:ის ძალიან კეთილია|ის ძალიან სასაცილოა|ის ძალიან კარგი ადამიანია)/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it
+  // again, with or without the again-adverb. Named forms
+  // first, then the generic fallback.
+  [new RegExp(String.raw`კიდევ (?:მინდა|მსურს) (?:ბატონ |ქალბატონ )?${KA_TOKEN}(?: ${KA_TOKEN})?-სთან (?:შეხვედრა|საუბარი)`, "gu"), "want to meet again"],
+  [/კიდევ (?:მინდა|მსურს) (?:შეხვედრა|შეგხვდე|საუბარი|შენთან შეხვედრა|მასთან შეხვედრა)/gu, "want to meet again"],
+  [/(?:მინდა|მსურს) კიდევ (?:შეხვედრა|შეგხვდე)/gu, "want to meet again"],
+  [/სიამოვნებით კიდევ შეგხვდები/gu, "want to meet again"],
+  [/შემდეგ ჯერზე სიამოვნებით შეგხვდები/gu, "want to meet again"],
+  [/(?:მოდი კიდევ შევხვდეთ|კიდევ შევხვდეთ)/gu, "want to meet again"],
+];
+function georgianFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!KA_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(KA_NAMED_DECLINE, keep);
+  }
+  for (const [rx, repl] of KA_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1703,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = georgianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1756,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = georgianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
