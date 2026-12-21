@@ -3,10 +3,11 @@ import { priceFor, usageOf } from "../src/llm.ts";
 
 describe("priceFor prototype keys", () => {
   test("inherited Object keys are not prices", () => {
-    for (const model of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+    for (const model of ["constructor", "toString", "__proto__", "hasOwnProperty", "openai/constructor", "constructor-20260101", " Constructor "]) {
       expect(priceFor(model)).toBeUndefined();
     }
     expect(priceFor("gpt-6-luna")).toBeDefined();
+    expect(priceFor("openai/gpt-6-luna-20260101")).toEqual(priceFor("gpt-6-luna"));
   });
 
   test("prototype model id does not fake costKnown or block requested fallback", () => {
