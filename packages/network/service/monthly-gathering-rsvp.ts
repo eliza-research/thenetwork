@@ -26,8 +26,9 @@ const RSVP = new RegExp(`^RSVP GATHERING (${RSVP_REFERENCE}) ([1-9][0-9]{0,8}) Y
 const WITHDRAW = new RegExp(`^WITHDRAW GATHERING (${RSVP_REFERENCE}) ([1-9][0-9]{0,8})[.!]?$`, "i");
 const UUID = new RegExp(`^${ID}$`, "i");
 const REFERENCE_LETTERS = "abcdefghijklmnop";
+const MAX_INT4 = 2_147_483_647;
 export function gatheringRsvpReference(id: string): string {
-  return id.replace(/-/g, "").replace(/[0-9a-f]/g, hex => REFERENCE_LETTERS[Number.parseInt(hex, 16)]!);
+  return id.toLowerCase().replace(/-/g, "").replace(/[0-9a-f]/g, hex => REFERENCE_LETTERS[Number.parseInt(hex, 16)]!);
 }
 
 function gatheringIdFromReference(reference: string): string {
@@ -59,7 +60,7 @@ interface MemberRow extends AgeRow {
 }
 
 function gathering(tx: SQL, app: AppInfo, key: GatheringRsvpKey, lock: boolean) {
-  if (!isAppId(app.id) || !UUID.test(key.id) || !Number.isSafeInteger(key.revision) || key.revision < 1) return;
+  if (!isAppId(app.id) || !UUID.test(key.id) || !Number.isSafeInteger(key.revision) || key.revision < 1 || key.revision > MAX_INT4) return;
   return tx<GatheringRow[]>`select city,status,revision,capacity,reviewed_at,starts_at,ends_at,month,venue_kind,venue_ref,venue_name
     from network.monthly_gatherings where app_id=${app.id} and id=${key.id} ${lock ? tx`for update` : tx``}`;
 }
@@ -103,6 +104,7 @@ export async function currentGatheringMember(tx: SQL, accounts: RsvpAccounts, ow
 
 async function currentRsvpContext(tx: SQL, accounts: RsvpAccounts, owner: MemberCommandOwner,
   command: GatheringRsvpCommand, turn: RsvpTurn, now: number, lock: boolean) {
+  if (!Number.isFinite(now) || !Number.isFinite(turn.at)) return;
   const rows = await gathering(tx, owner.app, command, lock);
   const event = rows?.[0];
   const withdrawing = command.choice === "withdrawn";
@@ -156,6 +158,7 @@ export async function gatheringRsvpReplyCurrent(tx: SQL, accounts: RsvpAccounts,
 export interface GatheringRosterMember { memberId: string; grouping: boolean }
 export async function gatheringRsvpRoster(tx: SQL, accounts: RsvpAccounts, app: AppInfo,
   key: GatheringRsvpKey, now: number, lockGroupingMembers = false): Promise<GatheringRosterMember[] | undefined> {
+  if (!Number.isFinite(now)) return;
   const rows = await gathering(tx, app, key, false);
   const event = rows?.[0];
   if (!event || !gatheringRsvpRosterAllowed(event.status === "approved", event.revision === key.revision,
