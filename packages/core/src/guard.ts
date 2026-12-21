@@ -49,6 +49,14 @@ const CONFUSABLES: Record<string, string> = {
   "օ": "o", "ս": "u", "հ": "h", "ո": "n", "ց": "g", "զ": "q", "ա": "w", "ք": "p",
   // Other Cyrillic and Greek look-alikes.
   "ԛ": "q", "ԝ": "w", "ѵ": "v", "ү": "y", "ҽ": "e", "ɼ": "r", "ϻ": "m", "ω": "w", "ϱ": "p", "ϑ": "o",
+  // Further Cyrillic look-alikes (ghe, de, pe, sha, e, ya, ze, be, ef).
+  "г": "r", "д": "d", "п": "n", "ш": "w", "э": "e", "я": "r", "з": "z", "б": "b", "ф": "o",
+  // Greek sigma, gamma, pi, theta and phi look-alikes.
+  "σ": "o", "ς": "c", "γ": "r", "π": "n", "θ": "o", "φ": "o",
+  // IPA and Latin hook/retroflex letters that read as plain Latin letters.
+  "ə": "e", "ʌ": "v", "ɯ": "w", "ŋ": "n", "ɵ": "o", "ʒ": "z", "ɗ": "d", "ɠ": "g", "ɱ": "m", "ɭ": "l", "ʈ": "t", "ƭ": "t", "ɦ": "h", "ƴ": "y", "ʐ": "z", "ɋ": "q", "ƈ": "c",
+  // Armenian look-alikes.
+  "մ": "m", "տ": "t", "ր": "r", "լ": "l", "ն": "n",
 };
 // Cherokee capitals look like Latin capitals; toLowerCase maps them to Cherokee small letters.
 for (const [c, l] of Object.entries({ "Ꭰ": "d", "Ꭱ": "r", "Ꭲ": "t", "Ꭵ": "i", "Ꭺ": "a", "Ꭻ": "j", "Ꭼ": "e", "Ꮃ": "w", "Ꮇ": "m", "Ꮋ": "h", "Ꮐ": "g", "Ꮓ": "z", "Ꮟ": "b", "Ꮤ": "w", "Ꮩ": "v", "Ꮪ": "s", "Ꮯ": "c", "Ꮮ": "l", "Ꮲ": "p", "Ꮶ": "k", "Ᏼ": "b", "Ꮻ": "o", "Ꭹ": "y", "Ꮍ": "y" })) {
@@ -122,7 +130,7 @@ export function foldedVariants(s: string): string[] {
   return [...new Set(textVariants(s).map(collapse))];
 }
 
-const TLDS = "com|co|io|ly|net|org|app|xyz|biz|me|link|gg|info|us|dev|ai|so|gov|edu|mil|int|page|site|online|store|shop|club|live|tv|fm|to|cc|ca|uk|de|fr|es|it|nl|eu|au|in|mx|br|tech|life|world|blog|social|chat|zone|one|fun|art|bio|lol|wtf|vip|pro|nyc|la|sf|email|mail|cash|money|pay|bz|gl|im|is|ms|ws|fyi|space|website|top|icu|vercel|netlify|substack|onion|gy|gd|jp|ru|zip|click|cn|kr|tw|hk|sg|pl|cz|ua|tr|il|ae|ch|nz|se|dk|pt|gr|ie|fi";
+const TLDS = "com|co|io|ly|net|org|app|xyz|biz|me|link|gg|info|us|dev|ai|so|gov|edu|mil|int|page|site|online|store|shop|club|live|tv|fm|to|cc|ca|uk|de|fr|es|it|nl|eu|au|in|mx|br|tech|life|world|blog|social|chat|zone|one|fun|art|bio|lol|wtf|vip|pro|nyc|la|sf|email|mail|cash|money|pay|bz|gl|im|is|ms|ws|fyi|space|website|top|icu|vercel|netlify|substack|onion|gy|gd|jp|ru|zip|click|cn|kr|tw|hk|sg|pl|cz|ua|tr|il|ae|ch|nz|se|dk|pt|gr|ie|fi|museum|travel|jobs|name|mobi|asia|tel|post|aero|coop|kids|arpa|cat|agency|cloud|digital|today|work|studio|media|group|company|network|systems|host|xn--[a-z0-9-]{1,59}";
 const FILE_EXTS = "js|ts|jsx|tsx|mjs|cjs|py|rb|rs|java|cpp|hpp|cs|php|sh|bash|zsh|css|scss|html|htm|xml|json|yaml|yml|toml|ini|cfg|conf|env|md|txt|csv|tsv|sql|svg|png|jpg|jpeg|gif|webp|pdf|docx?|xlsx?|pptx?|mp3|mp4|mov|wav|avi|mkv|tar|gz|bz2|rar|7z|dmg|exe|dll|bin|iso|apk|ipa|wasm|lock|log|bak|tmp|min|map|vue|svelte|astro";
 const PROVIDERS = "gmail|googlemail|yahoo|ymail|hotmail|outlook|icloud|protonmail|proton|aol|gmx|yandex|fastmail";
 // A dot glued to the previous word ("urbanism. Dev", "7. In", "Out. To") is sentence punctuation.
