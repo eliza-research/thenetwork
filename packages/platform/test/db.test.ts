@@ -82,12 +82,45 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
     expect(first.applied).toEqual(migrations().map(m => m.id));
     expect(first.applied).toContain("0134_concept_ids");
     expect(first.applied).toContain("0135_retire_marketing");
+    expect(first.applied).toContain("0142_ntwrk_open_join");
+    expect(first.applied).toContain("0143_neon_safe_app_scope_functions");
     const second = await migrate(url);
     expect(second.applied).toEqual([]);
     const sql = new SQL({ url, max: 1 });
     try {
       const apps = await sql`select id, join_mode, min_join_age, min_match_age from platform.apps order by id`;
-      expect(apps.map((a: any) => `${a.id}:${a.join_mode}:${a.min_join_age}:${a.min_match_age}`)).toEqual(["career:open:13:18", "friendship:open:13:18", "love:open:13:18", "ntwrk:invite:13:18"]);
+      expect(apps.map((a: any) => `${a.id}:${a.join_mode}:${a.min_join_age}:${a.min_match_age}`)).toEqual(["career:open:13:18", "friendship:open:13:18", "love:open:13:18", "ntwrk:open:13:18"]);
+      // Migration 0143: neither app-scoped helper keeps custom-GUC SET headers (blocked on Neon non-superuser owners),
+      // and both restore the caller's app.current_app / app.app_id even when raising an exception.
+      const configs = await sql<{ proname: string; proconfig: string[] | null }[]>`
+        select proname, proconfig from pg_proc
+        where oid in (
+          'platform.is_suppressed_phone_hash(text)'::regprocedure,
+          'platform.purge_bound_external_prospects(text,text,timestamptz)'::regprocedure
+        ) order by proname`;
+      expect(configs.map(c => c.proname)).toEqual(["is_suppressed_phone_hash", "purge_bound_external_prospects"]);
+      for (const c of configs) {
+        expect((c.proconfig ?? []).some(entry => /^app\./i.test(entry))).toBe(false);
+      }
+      await sql.begin(async tx => {
+        await tx`select set_config('app.current_app', 'friendship', true), set_config('app.app_id', 'friendship', true)`;
+        await tx`select platform.is_suppressed_phone_hash('not_suppressed')`;
+        expect(await tx`select current_setting('app.current_app') as current_app, current_setting('app.app_id') as app_id`)
+          .toEqual([{ current_app: "friendship", app_id: "friendship" }]);
+        await tx.unsafe(`
+          do $$
+          begin
+            perform platform.purge_bound_external_prospects(repeat('a', 64), 'invalid_reason', null);
+            raise exception 'expected purge validation failure';
+          exception when invalid_parameter_value then
+            if current_setting('app.current_app') <> 'friendship' or current_setting('app.app_id') <> 'friendship' then
+              raise exception 'caller app scope was not restored after error';
+            end if;
+          end $$;
+        `);
+        expect(await tx`select current_setting('app.current_app') as current_app, current_setting('app.app_id') as app_id`)
+          .toEqual([{ current_app: "friendship", app_id: "friendship" }]);
+      });
       // Migration 0011 + 0098: 4 apps x 5 launch cities; NYC rows keep matching_enabled = true, new city rows start false.
       const nets = await sql`select id, matching_enabled from platform.networks order by id`;
       expect(nets.map((n: any) => `${n.id}:${n.matching_enabled}`)).toEqual([
