@@ -22,6 +22,12 @@ test("the worker requested determines the category and count", () => {
   expect(parseGigPosting("post a gig: need a cook in Brooklyn, $50/hr").category).toBeUndefined();
   expect(isGigCommand("need a short-order cook in Brooklyn, $50/hr")).toBe(true);
   expect(isGigCommand("need two short order cooks in Brooklyn, $50/hr")).toBe(true);
+  expect(parseGigPosting("post a gig: short-order cooking isn't required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: short order cook is not needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need tutoring, short-order cooking isn't required, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: we need a short order  cook in Brooklyn, $50/hr").category).toBe("event_staff");
+  expect(isGigCommand("We need a short order  cook in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("need two short  order  cooks in Brooklyn, $50/hr")).toBe(true);
   expect(isGigCommand("Need a short-order cook?")).toBe(false);
 });
 
