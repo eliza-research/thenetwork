@@ -17,19 +17,30 @@ import { friendshipVectors } from "./vectors.ts";
 
 export const FRIENDSHIP_PACK_VERSION = "friendship-pack-0.1.0";
 
+function deepFreezeClone<T>(value: T): T {
+  if (value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) return Object.freeze(value.map(v => deepFreezeClone(v))) as unknown as T;
+  const copy: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    copy[k] = deepFreezeClone(v);
+  }
+  return Object.freeze(copy) as T;
+}
+
 function frozenReadonlySet<T>(values: Iterable<T>): ReadonlySet<T> {
   const backing = new Set<T>(values);
-  return Object.freeze<ReadonlySet<T>>({
+  const wrapper: ReadonlySet<T> = Object.freeze<ReadonlySet<T>>({
     get size() { return backing.size; },
     has: (value: T) => backing.has(value),
     forEach: (cb: (value: T, value2: T, set: ReadonlySet<T>) => void, thisArg?: unknown) => {
-      backing.forEach((v, v2) => cb.call(thisArg, v, v2, backing));
+      backing.forEach((v, v2) => cb.call(thisArg, v, v2, wrapper));
     },
     entries: () => backing.entries(),
     keys: () => backing.keys(),
     values: () => backing.values(),
     [Symbol.iterator]: () => backing[Symbol.iterator](),
   });
+  return wrapper;
 }
 
 export const friendshipGeo: GeoModel = {
@@ -68,13 +79,13 @@ const eligibility = (): EligibilityPolicy => (elig ??= Object.freeze({
   candidatePostRules: FRIENDSHIP_CANDIDATE_POST_RULES,
 }));
 
-const FRIEND_OBJECTIVES = Object.freeze(OBJECTIVES.filter(o => !o.romance));
+const FRIEND_OBJECTIVES = Object.freeze(OBJECTIVES.filter(o => !o.romance).map(o => deepFreezeClone(o)));
 const FRIEND_LANES = Object.freeze([
   Object.freeze({ id: "social" as const, minors: "teenFriendship" as const }),
   Object.freeze({ id: "hobby" as const, minors: "teenFriendship" as const }),
 ]);
 const FRIEND_WARM_EDGES = frozenReadonlySet(["would_interact_again", "enjoyed", "knows", "vouched_for", "invited_by"]);
-const FRIEND_ACTIVITIES = Object.freeze(ACTIVITIES.filter(a => !FRIENDSHIP_EXCLUDED_ACTIVITIES.has(a.id)));
+const FRIEND_ACTIVITIES = Object.freeze(ACTIVITIES.filter(a => !FRIENDSHIP_EXCLUDED_ACTIVITIES.has(a.id)).map(a => deepFreezeClone(a)));
 
 export const friendshipPack: AppPack = {
   id: "friendship",
