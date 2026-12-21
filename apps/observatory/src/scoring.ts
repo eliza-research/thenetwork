@@ -94,7 +94,8 @@ export const MISSIONS: MissionDef[] = [
       const me = ctx.scores.find(s => s.source === "player"), eng = ctx.scores.find(s => s.source === "engine");
       const days = Math.floor((ctx.now - ctx.start) / DAY);
       const resolved = p.filter(o => isTerminal(o.state)).length;
-      const ok = !!me && !!eng && days >= 7 && me.proposals >= 5 && me.perProposal > eng.perProposal;
+      const raw = (line: ScoreLine | undefined) => line && line.proposals > 0 ? line.points / line.proposals : line?.perProposal ?? 0;
+      const ok = !!me && !!eng && days >= 7 && me.proposals >= 5 && raw(me) > raw(eng);
       return { done: ok, progress: `${me?.perProposal ?? 0} vs ${eng?.perProposal ?? 0} pts/proposal · ${resolved} resolved` };
     } },
 ];
