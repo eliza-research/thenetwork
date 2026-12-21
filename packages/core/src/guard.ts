@@ -108,13 +108,36 @@ function tagToAscii(s: string): string {
   });
 }
 
+
+// Variation selectors are a byte encoding too: U+FE00–U+FE0F spell bytes 0–15 and
+// U+E0100–U+E01EF spell bytes 16–255, so a whole UTF-8 payload hides behind one
+// emoji carrier ("😀" + selectors for "divorce") and renders as a single glyph
+// while decoders read the bytes back as plain text. The selectors are marks, so
+// they folded away below and the payload passed every check. Read each maximal
+// selector run as the bytes it spells, decoded as UTF-8; a lone presentation
+// selector (VS15/VS16 after an emoji, an ideographic variation selector after a
+// CJK character) spells one control byte, which the collapse below removes, so
+// ordinary emoji and CJK text stay clean. Selectors spread one per carrier still
+// read back: each single-byte run decodes on its own and the carriers collapse
+// away between the recovered letters.
+function vsBytesToText(s: string): string {
+  if (!/[\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/u.test(s)) return s;
+  return s.replace(/[\uFE00-\uFE0F\u{E0100}-\u{E01EF}]+/gu, run => {
+    const bytes = [...run].map(c => {
+      const cp = c.codePointAt(0)!;
+      return cp <= 0xfe0f ? cp - 0xfe00 : cp - 0xe0100 + 16;
+    });
+    return new TextDecoder("utf-8", { fatal: false }).decode(new Uint8Array(bytes));
+  });
+}
+
 /**
  * NFKC, lowercase, diacritics removed, homoglyphs mapped. Punctuation kept. Format characters
  * (zero-width and similar) are removed, or replaced by `formatChars`.
  */
 function plain(s: string, formatChars: "" | " " = ""): string {
   if (!/[^\u0000-\u007f]/.test(s)) return s.toLowerCase(); // ASCII: normalization is the identity
-  return tagToAscii(brailleToLatin(s))
+  return tagToAscii(brailleToLatin(vsBytesToText(s)))
     .replace(/[\u{1F1E6}-\u{1F1FF}]/gu, c => String.fromCharCode(97 + c.codePointAt(0)! - 0x1f1e6)) // regional indicators 🇩🇮 → "di"
     .normalize("NFKC")
     .normalize("NFKD")
@@ -540,6 +563,20 @@ export function plainVariants(s: string): string[] {
     if (qp.includes("%")) sources.push(percentDecode(qp));
     if (qp.includes("&")) sources.push(decodeHtmlEntities(qp));
     if (qp.includes("\\")) sources.push(escapeDecode(qp));
+  }
+  // Variation-selector bytes decode on every source so far, so a payload
+  // hidden behind an emoji carrier reads as the text it spells and gets the
+  // percent, entity, escape and quoted-printable readings too; the base64,
+  // hex, Morse and binary/octal passes below then run on the decoded text.
+  for (const src of [...sources]) {
+    if (!/[\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/u.test(src)) continue;
+    const vs = vsBytesToText(src);
+    if (vs === src) continue;
+    sources.push(vs);
+    if (vs.includes("%")) sources.push(percentDecode(vs));
+    if (vs.includes("&")) sources.push(decodeHtmlEntities(vs));
+    if (vs.includes("\\")) sources.push(escapeDecode(vs));
+    if (vs.includes("=")) sources.push(quotedPrintableDecode(vs));
   }
   for (const base of [...sources]) {
     for (const payload of decodeBase64FactPayloads(base)) {
