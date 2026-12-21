@@ -1611,7 +1611,7 @@ const PA_FEEDBACK_TABLE: [RegExp, string][] = [
   // a negated decline.
   [new RegExp(String.raw`(?<![\p{L}\p{M}])ਪੱਕਾ ਨਹੀਂ,? ਫਿਰ ਗੱਲ ਕਰਨਾ ${PA_WANT} ਹਾਂ ਕਿ ਨਹੀਂ(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
   [new RegExp(String.raw`(?<![\p{L}\p{M}])ਪੱਕਾ ਨਹੀਂ,? ${PA_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
-  [new RegExp(String.raw`(?<![\p{L}\p{M}])ਸ਼ਾਇਦ ${PA_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])ਸ਼ਾਇਦ,? ${PA_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
   [new RegExp(String.raw`(?<![\p{L}\p{M}])${PA_REPEAT_CUE},? ਪਰ ਪੱਕਾ ਨਹੀਂ(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
   // Unrelated subjects stay unread: food, weather, a film, a
   // venue or its staff with a feedback adjective is not
@@ -1621,6 +1621,7 @@ const PA_FEEDBACK_TABLE: [RegExp, string][] = [
   [/(?<![\p{L}\p{M}])ਕੁਰਸੀ ਬਹੁਤ ਸਖ਼ਤ ਸੀ(?![\p{L}\p{M}])/gu, "it was noted"],
   [/(?<![\p{L}\p{M}])(?:ਸਟਾਫ਼|ਕਰਮਚਾਰੀ) ਬਹੁਤ (?:ਦਿਆਲੂ|ਬਦਤਮੀਜ਼) ਸੀ(?![\p{L}\p{M}])/gu, "it was noted"],
   [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:ਭਰਾ|ਭੈਣ) (?:ਨੂੰ|ਨਾਲ) (?:ਫਿਰ|ਮੁੜ) (?:ਮਿਲਣਾ|ਗੱਲ ਕਰਨਾ) ਨਹੀਂ ${PA_WANT}(?: ਹਾਂ)?(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:ਭਰਾ|ਭੈਣ) (?:ਨੂੰ|ਨਾਲ) (?:ਖੁਸ਼ੀ ਨਾਲ )?(?:(?:ਫਿਰ|ਮੁੜ) (?:ਮਿਲਣਾ|ਗੱਲ ਕਰਨਾ) ${PA_WANT} ਹਾਂ|ਫਿਰ ਮਿਲਣਾ ਪਸੰਦ (?:ਕਰਾਂਗਾ|ਕਰਾਂਗੀ))(?![\p{L}\p{M}])`, "gu"), "it was noted"],
   [new RegExp(String.raw`(?<![\p{L}\p{M}])ਫਿਰ (?:ਫ਼ਿਲਮ|ਫਿਲਮ) ਦੇਖਣਾ ${PA_WANT} ਹਾਂ(?![\p{L}\p{M}])`, "gu"), "it was noted"],
   // Liking the food, coffee, music or film is not praise of
   // the counterpart: the object guard runs before any
@@ -1763,9 +1764,9 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = punjabiFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
+  let t = punjabiFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true).normalize("NFC").replace(/\s+/g, " ");
   for (const name of names) {
-    const key = name.trim().toLowerCase();
+    const key = name.trim().toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'").normalize("NFC").replace(/\s+/g, " ");
     if (key.length < 2) continue;
     const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     t = t
