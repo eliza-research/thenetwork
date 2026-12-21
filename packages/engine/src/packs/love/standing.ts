@@ -16,14 +16,17 @@ import { LOVE_LANE } from "./rules.ts";
 
 export interface LoveStandingValidity { positives: number; negatives: number; concordantTwice: number; predicts: boolean }
 
-export const UNKNOWN_LOVE_STANDING: EntityStanding = { standing: standingMiddle, uncertainty: standingUncertaintyCeiling };
-export const UNRATED_PREDICTIVE_LOVE_STANDING: EntityStanding = { standing: standingMiddle, uncertainty: 10 };
+export const UNKNOWN_LOVE_STANDING: EntityStanding = Object.freeze({ standing: standingMiddle, uncertainty: standingUncertaintyCeiling });
+export const UNRATED_PREDICTIVE_LOVE_STANDING: EntityStanding = Object.freeze({ standing: standingMiddle, uncertainty: 10 });
 
 const poolKey = (market: City, p: LoveProfile): string => `${market}|${p.is ?? "unstated"}`;
 
 function ratingOf(p: LoveProfile, o: LovePackOptions): number | undefined {
   const r = p.appearance;
-  return r && r.confidence >= o.appearance.minConfidence && standingReadable(p.adult, p.optedIn) ? ratingPermille(r.overall) : undefined;
+  if (!r || !Number.isFinite(r.confidence) || !Number.isFinite(r.overall) || !Number.isFinite(o.appearance.minConfidence)) {
+    return undefined;
+  }
+  return r.confidence >= o.appearance.minConfidence && standingReadable(p.adult, p.optedIn) ? ratingPermille(r.overall) : undefined;
 }
 
 function countBelow(sorted: readonly number[], x: number): number {
@@ -79,12 +82,14 @@ export class LoveStandings {
     if (!placed) return UNRATED_PREDICTIVE_LOVE_STANDING;
     const { rating, pool } = placed;
     const r = p.appearance!;
-    const spread = r.spread === undefined ? { low: 0, high: standingCeiling }
+    const spread = r.spread === undefined || !Number.isFinite(r.spread) || r.spread < 0
+      ? { low: 0, high: standingCeiling }
       : { low: pool.percentile(ratingPermille(r.overall - r.spread)), high: pool.percentile(ratingPermille(r.overall + r.spread)) };
+    const photos = typeof r.photos === "number" && Number.isFinite(r.photos) && r.photos >= 0 ? Math.trunc(r.photos) : 0;
     return {
       standing: pool.percentile(rating),
-      uncertainty: ratingUncertainty(r.photos ?? 0, spread.low, spread.high),
-      evidenceIds: p.appearanceEvidenceIds,
+      uncertainty: ratingUncertainty(photos, spread.low, spread.high),
+      ...(p.appearanceEvidenceIds ? { evidenceIds: [...p.appearanceEvidenceIds] } : {}),
     };
   }
 
