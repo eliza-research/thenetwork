@@ -292,6 +292,10 @@ export function reportsFromCases(cases: SafetyInput["cases"], opps: ObsOpportuni
 
 /** Post-date reports with urgency, due time and earlier reports about the same subject; open ones first (urgent, then oldest). */
 export function reportQueue(now: number, rows: NonNullable<SafetyInput["reports"]>): SafetyReport[] {
+  // The same report listed twice (a re-read page, a merged source) is one report:
+  // it must not queue twice or count as its own prior report.
+  const seen = new Set<string>();
+  rows = rows.filter(r => !seen.has(r.id) && (seen.add(r.id), true));
   const out = rows.map((r): SafetyReport => {
     const urgent = URGENT_REPORTS.has(r.kind);
     const dueAt = safetyDueAt(r.at, urgent);
