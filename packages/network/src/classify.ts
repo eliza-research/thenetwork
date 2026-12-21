@@ -1600,7 +1600,7 @@ const TG_NAMED_DECLINE_LATE = new RegExp(
 );
 const TG_OBJECT = String.raw`(?:қаҳваро|мусиқиро|филмро|хӯрокро)`;
 const TG_GUARDED_NAME = String.raw`бо (?:ҷаноб |хонум )?(?:(?!${TG_NAME_STOP}(?![\p{L}\p{M}]))${TG_TOKEN}(?: (?!${TG_NAME_STOP}(?![\p{L}\p{M}]))${TG_TOKEN})?)`;
-const TG_REPEAT_CUE = String.raw`(?:${TG_GUARDED_NAME} боз (?:вохӯрдан|сӯҳбат кардан) мехоҳам|боз ${TG_GUARDED_NAME} (?:вохӯрдан|сӯҳбат кардан) мехоҳам|боз (?:вохӯрдан|сӯҳбат кардан|дидан) мехоҳам|вохӯрии дигарро мехоҳам|бо хурсандӣ боз вомехӯрам|биёед боз вохӯрем|боз вохӯрем)`;
+const TG_REPEAT_CUE = String.raw`(?:дар ҳақиқат )?(?:дафъаи оянда бо хурсандӣ вомехӯрам|${TG_GUARDED_NAME} боз (?:вохӯрдан|сӯҳбат кардан) мехоҳам|боз ${TG_GUARDED_NAME} (?:вохӯрдан|сӯҳбат кардан) мехоҳам|бо (?:ӯ|ту) боз (?:вохӯрдан|сӯҳбат кардан) мехоҳам|боз бо (?:ӯ|ту) (?:вохӯрдан|сӯҳбат кардан) мехоҳам|боз (?:вохӯрдан|сӯҳбат кардан|дидан) мехоҳам|вохӯрии дигарро мехоҳам|бо хурсандӣ боз вомехӯрам|биёед боз вохӯрем|боз вохӯрем)`;
 const TG_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "ташаккур" reads as
   // "thanks", which the again reader already strips.
@@ -1612,7 +1612,7 @@ const TG_FEEDBACK_TABLE: [RegExp, string][] = [
   // stopping at a contrast-clause boundary ("вале") and
   // never swallowing a negated decline.
   [new RegExp(String.raw`(?<![\p{L}\p{M}])боварӣ надорам,? ${TG_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
-  [new RegExp(String.raw`(?<![\p{L}\p{M}])шояд ${TG_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])шояд,? ${TG_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
   [new RegExp(String.raw`(?<![\p{L}\p{M}])${TG_REPEAT_CUE},? вале боварӣ надорам(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
   [/(?<![\p{L}\p{M}])боварӣ надорам,? боз сӯҳбат кардан мехоҳам ё не(?![\p{L}\p{M}])/gu, "not sure about meeting"],
   // Unrelated subjects stay unread: food, weather, a
@@ -1622,11 +1622,11 @@ const TG_FEEDBACK_TABLE: [RegExp, string][] = [
   // хуб буд") and the praise adjective "аҷоиб" ("филм
   // аҷоиб буд"), which otherwise reach the generic
   // positive/negative rules below.
-  [/(?<![\p{L}\p{M}])(?:қаҳва|хӯрок|филм|тарабхона|мусиқӣ) (?:ҳам )?(?:хеле )?(?:хуб|аҷоиб|дилгиркунанда|даҳшатнок) буд(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:қаҳва|хӯрок|филм|тарабхона|мусиқӣ) (?:ҳам )?(?:хеле )?(?:хуб|аҷоиб|дилгиркунанда|даҳшатнок|миёна) буд(?![\p{L}\p{M}])/gu, "it was noted"],
   [/(?<![\p{L}\p{M}])обу ҳаво (?:ҳам )?(?:хеле )?(?:хуб|аҷоиб|даҳшатнок) буд(?![\p{L}\p{M}])/gu, "it was noted"],
   [/(?<![\p{L}\p{M}])курсӣ (?:ҳам )?хеле сахт буд(?![\p{L}\p{M}])/gu, "it was noted"],
   [/(?<![\p{L}\p{M}])(?:пешхизмат|кормандон) (?:ҳам )?хеле (?:меҳрубон|беадаб) (?:буд|буданд)(?![\p{L}\p{M}])/gu, "it was noted"],
-  [/(?<![\p{L}\p{M}])(?:бо (?:бародарам|хоҳарам) боз|боз бо (?:бародарам|хоҳарам)) вохӯрдан намехоҳам(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:бо (?:бародарам|хоҳарам) (?:боз|дигар)|(?:боз|дигар) бо (?:бародарам|хоҳарам)) (?:вохӯрдан|сӯҳбат кардан) намехоҳам(?![\p{L}\p{M}])/gu, "it was noted"],
   [/(?<![\p{L}\p{M}])боз филм дидан мехоҳам(?![\p{L}\p{M}])/gu, "it was noted"],
   // Liking the food, coffee, music or film is not praise
   // of the counterpart: the object guard runs before any
