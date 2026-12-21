@@ -169,6 +169,7 @@ export function scorecard(x: ScoreInput): ScoreMetric[] {
   const fast = due.filter(m => { const t = first.get(m.id); return t !== undefined && t - m.joinedAt! <= FIRST_VALUE_DAYS * DAY; }).length;
 
   const decided = x.opps.filter(o => (o.source === "engine" || o.source === "shadow") && o.review?.reviewer
+    && o.review.approver !== "judge"
     && ((o.review.decision === "approve" && o.review.approver === "staff") || o.review.decision === "reject"));
   const clean = decided.filter(o => o.review!.decision === "approve" && !(o.review!.edits?.length)).length;
 
