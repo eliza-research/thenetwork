@@ -47,19 +47,24 @@ export function useHomeHelpPage({ siteKey }: HomeHelpOptions): HomeHelpControlle
   const current = useRef(start);
   const link = useRef<HomeHelpLink | undefined>(undefined);
   const linkText = useRef("");
+  const mounted = useRef(true);
+  const generation = useRef(0);
 
   const [actions] = useState(() => {
     const commit = (next: HelpData) => {
+      if (!mounted.current) return;
       current.current = next;
       setData(next);
     };
     const patch = (fields: Partial<HelpData>) => commit({ ...current.current, ...fields });
     const send = (event: Event, fields: Partial<HelpData> = {}): HomeHelpPage | undefined => {
+      if (!mounted.current) return undefined;
       const before = current.current;
       if (!enabled(before.page, event)) return undefined;
       const page = step(before.page, event);
       const merged = { ...before, ...fields, page };
-      commit(page.addressHeld ? merged : { ...merged, revealedAddress: "" });
+      const withPrivacyCleared = page.screen === "HelpSignIn" ? { ...merged, address: "", revealedAddress: "" } : merged;
+      commit(page.addressHeld ? withPrivacyCleared : { ...withPrivacyCleared, revealedAddress: "" });
       return page;
     };
     const signIn = createSignIn({
@@ -70,7 +75,9 @@ export function useHomeHelpPage({ siteKey }: HomeHelpOptions): HomeHelpControlle
       patch: (fields: Partial<SignInFields>) => patch(fields),
       beforeCloud: () => keepLinkFragment("home-help", linkText.current),
       afterVerified: async () => {
+        const gen = generation.current;
         const read = await statusAfter(await readStepSession());
+        if (!mounted.current || generation.current !== gen) return;
         await signInReady(send({ type: "homeHelpSessionRead", session: read.session, status: read.status }));
       },
     });
@@ -81,9 +88,11 @@ export function useHomeHelpPage({ siteKey }: HomeHelpOptions): HomeHelpControlle
       return { session: read.signedOut ? ("SessionSignedOut" as const) : session, status: read.status };
     };
     const signInReady = async (page: HomeHelpPage | undefined) => {
+      if (!mounted.current) return;
       if (page?.screen === "HelpSignIn" && page.signIn.auth === "SignInModePending") await signIn.readMode();
     };
     const open = async () => {
+      const gen = ++generation.current;
       const cloudReturn: CloudReturn = takeCloudReturn();
       const fromAddress = takeLinkFragment();
       const kept = takeKeptFragment("home-help");
@@ -93,13 +102,24 @@ export function useHomeHelpPage({ siteKey }: HomeHelpOptions): HomeHelpControlle
       link.current = read.link;
       linkText.current = read.text;
       const loaded = await statusAfter(await readStepSession());
+      if (!mounted.current || generation.current !== gen) return;
       await signInReady(send({ type: "homeHelpLoaded", session: loaded.session, status: loaded.status, cloudReturn }));
+    };
+    const reloadOnHashChange = () => {
+      if (!mounted.current || window.location.hash === "") return;
+      generation.current += 1;
+      link.current = undefined;
+      linkText.current = "";
+      commit(start);
+      void open();
     };
     const run = async (action: VenueAction, event: Event, address?: string) => {
       const target = link.current;
+      const gen = generation.current;
       const next = send(event);
       if (!next || next.pending === "HelpIdle" || !target) return;
       const result = await sendVenue(action, target, address);
+      if (!mounted.current || generation.current !== gen) return;
       const after = send({ type: "answerVenue", venueAnswer: result.answer });
       if (after?.screen === "HelpRevealed" && result.address !== undefined) patch({ revealedAddress: result.address });
       if (after?.screen === "HelpSaved") patch({ address: "" });
@@ -107,6 +127,13 @@ export function useHomeHelpPage({ siteKey }: HomeHelpOptions): HomeHelpControlle
     };
     return {
       open,
+      reloadOnHashChange,
+      cleanup: () => {
+        mounted.current = false;
+        generation.current += 1;
+        link.current = undefined;
+        linkText.current = "";
+      },
       handlers: { ...signIn },
       onAddressChange: (address: string) => patch({ address }),
       onChooseAdd: () => void send({ type: "chooseAdd" }),
@@ -121,7 +148,13 @@ export function useHomeHelpPage({ siteKey }: HomeHelpOptions): HomeHelpControlle
   });
 
   useEffect(() => {
+    mounted.current = true;
     void actions.open();
+    window.addEventListener("hashchange", actions.reloadOnHashChange);
+    return () => {
+      window.removeEventListener("hashchange", actions.reloadOnHashChange);
+      actions.cleanup();
+    };
   }, [actions]);
 
   const { handlers } = actions;
