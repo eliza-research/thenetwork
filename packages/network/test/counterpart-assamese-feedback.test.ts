@@ -55,6 +55,8 @@ describe("Assamese counterpart feedback", () => {
       "পৰৱৰ্তী বাৰ আনন্দৰে লগ পাব বিচাৰো", "আপোনাক আকৌ লগ পাব বিচাৰো",
       "anaৰ লগত আকৌ কথা পাতিব বিচাৰো", "মই আকৌ লগ পাব বিচাৰো",
       "আকৌ লগ পাব খোজো", "মই আকৌ লগ পাব খোজো",
+      "আপোনাক আকৌ লগ পাব খোজো", "তেওঁক আকৌ কথা পাতিব খোজো",
+      "alpha-betaক আকৌ লগ পাব বিচাৰো",
     ];
     for (const sample of again) {
       expect(feedbackOf(sample).again, sample).toBe(true);
@@ -103,6 +105,13 @@ describe("Assamese counterpart feedback", () => {
     expect(againDeclineForCounterpart("হয়তো anaক আকৌ লগ পাব বিচাৰো", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("বাইদেউক আকৌ লগ পাব নিবিচাৰো", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("ana ডাঙৰীয়াক আকৌ লগ পাব নিবিচাৰো", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("alpha-betaক আকৌ লগ পাব নিবিচাৰো", ["Alpha-Beta"])).toBe(true);
+    expect(againDeclineForCounterpart("alpha-betaক আকৌ লগ পাব নিবিচাৰো", ["Beta"])).toBe(false);
+    expect(againDeclineForCounterpart("alpha-betaক আকৌ লগ পাব নিবিচাৰো", ["Alpha"])).toBe(false);
+    expect(againDeclineForCounterpart("আকৌ alpha-betaক লগ পাব নিবিচাৰো", ["Alpha-Beta"])).toBe(true);
+    expect(againDeclineForCounterpart("আকৌ alpha-betaক লগ পাব নিবিচাৰো", ["Beta"])).toBe(false);
+    expect(againDeclineForCounterpart("alpha-betaৰ লগত আকৌ কথা পাতিব নিবিচাৰো", ["Alpha-Beta"])).toBe(true);
+    expect(againDeclineForCounterpart("alpha-betaৰ লগত আকৌ কথা পাতিব নিবিচাৰো", ["Beta"])).toBe(false);
   });
 
   test("benign controls stay unread", () => {
@@ -121,9 +130,25 @@ describe("Assamese counterpart feedback", () => {
       ["আকৌ লগ পাব বিচাৰো, কিন্তু নিশ্চিত নহয়", "neutral", false],
       ["নিশ্চিত নহয়, আকৌ কথা পাতিব বিচাৰো নে নিবিচাৰো", "neutral", false],
       ["হয়তো আকৌ কথা পাতিব বিচাৰো", "neutral", false],
+      ["হয়তো আপোনাক আকৌ লগ পাব খোজো", "neutral", false],
+      ["হয়তো তেওঁক আকৌ কথা পাতিব খোজো", "neutral", false],
+      ["হয়তো মই আপোনাক আকৌ লগ পাব খোজো", "neutral", false],
+      ["নিশ্চিত নহয়, আপোনাক আকৌ লগ পাব খোজো", "neutral", false],
+      ["হয়তো সঁচাকৈ আকৌ লগ পাব বিচাৰো", "neutral", false],
+      ["হয়তো alpha-betaক আকৌ লগ পাব বিচাৰো", "neutral", false],
       ["নিশ্চিত নহয়, কিন্তু আকৌ লগ পাব বিচাৰো", "neutral", true],
       ["নিশ্চিত নহয়, কিন্তু anaক আকৌ লগ পাব বিচাৰো", "neutral", true],
       ["কফি বহুত ভাল আছিল", "neutral", false],
+      ["কফি বহুত ভাল লাগিল", "neutral", false],
+      ["কফি ভাল লাগিল", "neutral", false],
+      ["কফি বৰ ভাল লাগিল", "neutral", false],
+      ["খাদ্য বহুত ভাল লাগিল", "neutral", false],
+      ["সংগীত বহুত ভাল লাগিল", "neutral", false],
+      ["চিনেমাখন বহুত ভাল লাগিল", "neutral", false],
+      ["ৰেষ্টুৰেণ্টখন বহুত ভাল লাগিল", "neutral", false],
+      ["বতৰ বহুত ভাল লাগিল", "neutral", false],
+      ["কফি বহুত মজাৰ আছিল", "neutral", false],
+      ["কফি আমনি লাগিল", "neutral", false],
       ["খাদ্য বহুত ভাল আছিল", "neutral", false],
       ["চিনেমাখন বহুত ভাল আছিল", "neutral", false],
       ["চিনেমাখন বহুত মজাৰ আছিল", "neutral", false],

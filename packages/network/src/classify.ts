@@ -1554,11 +1554,14 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // so a captured name is one or two full Unicode tokens
 // there (so "ana mariaক আকৌ লগ পাব নিবিচাৰো" keeps the
 // whole name), matched literally and only that name:
-// "josé" is never read as "jos" and declining "robin"
-// never declines "rob". Guards run first: gratitude
+// "josé" is never read as "jos", declining "robin"
+// never declines "rob", and an internal hyphen is part
+// of the name, so declining "alpha-beta" never declines
+// "beta" (or "alpha") alone. Guards run first: gratitude
 // ("ধন্যবাদ" is thanks, not a repeat), a hedge ("নিশ্চিত
 // নহয়, আকৌ লগ পাব বিচাৰো", "হয়তো আকৌ লগ পাব বিচাৰো",
-// "হয়তো anaক আকৌ লগ পাব বিচাৰো") and a negated
+// "হয়তো anaক আকৌ লগ পাব বিচাৰো", "হয়তো আপোনাক
+// আকৌ লগ পাব খোজো") and a negated
 // negative ("কথাবতৰা আমনি লগা নাছিল", "মোৰ অস্বস্তি লগা
 // নাছিল") stay unread, matching the English readers; a
 // maybe/hedge prefix before a meet-again cue never sets
@@ -1579,7 +1582,8 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // and the unrelated-subject guard runs before any generic
 // reading: a film as subject with a feedback adjective
 // ("চিনেমাখন বহুত মজাৰ আছিল", "চিনেমাখন বৰ আমনি
-// লাগিল", "চিনেমাখন বহুত ভাল আছিল") is not counterpart
+// লাগিল", "চিনেমাখন বহুত ভাল আছিল", "কফি বহুত ভাল
+// লাগিল") is not counterpart
 // sentiment, and neither are food, coffee, music, weather,
 // a venue or its staff, and a film or a sibling ("দাদাক
 // আকৌ লগ পাব নিবিচাৰো", or the affirmative "দাদাৰ লগত
@@ -1591,7 +1595,7 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // lookarounds, since \b is ASCII-only and never fires
 // around Assamese letters.
 const AS_FEEDBACK_MARKER = /(?:আকৌ|ধন্যবাদ|হয়তো|বিশ্বাস|নিশ্চিত|ভাল|কথা|লগ|মিল|আমনি|অস্বস্তি|অভদ্ৰ|বিচাৰো|খোজো|মজা|সাধাৰণ|হাঁহি|দয়ালু|আৰাম|ৰুচি|ধৰণ|শৈলী|অদ্ভুত|চাপ|ভাগৰ|ভোক|খাদ্য|কফি|চিনেমা|সংগীত|কৰ্মচাৰী|ৰেষ্টুৰেণ্ট|বতৰ|চকী|দাদা|ভাইটি|বাইদেউ|ভনী|এবাৰেই|আনন্দ|সহজ|কঠিন|ভদ্ৰ|যোৰা|সময়|শুনিব|চাব|পাওঁ|নাপাওঁ|যথেষ্ট|নালাগে|পুনৰ)/u;
-const AS_WORD = String.raw`[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)?`;
+const AS_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
 const AS_NAME_STOP = String.raw`(?:ডাঙৰীয়ানীক|ডাঙৰীয়াক|ডাঙৰীয়ানী|ডাঙৰীয়া|দাদাক|ভাইটিক|বাইদেউক|ভনীক|তেওঁক|আপোনাক|তোমাক|দাদাৰ|ভাইটিৰ|বাইদেউৰ|ভনীৰ|তেওঁৰ|আপোনাৰ|মই|মোক|মোৰ|আপুনি|তুমি|তেওঁ|আমি|আমাৰ|দাদা|ভাইটি|বাইদেউ|ভনী|চিনেমাখন|চিনেমা|হয়তো|কিন্তু|আনন্দৰে|আকৌ|কফি|সংগীত|খাদ্য|সঁচাকৈ|আজি|কাইলৈ|এতিয়া|কৰ্মচাৰী|ৰেষ্টুৰেণ্টখন|বতৰ|চকীখন|লগত|সৈতে|নিশ্চিত|বিশ্বাস|নহয়|নাই)`;
 const AS_NAME = String.raw`(?<name>(?!${AS_NAME_STOP}(?![\p{L}\p{M}]))${AS_WORD}(?: (?!${AS_NAME_STOP}(?![\p{L}\p{M}]))${AS_WORD})?)`;
 const AS_FRAME = String.raw`(?: (?:ডাঙৰীয়া|ডাঙৰীয়ানী))?(?:ক| ক|ৰ লগত| ৰ লগত|ৰ সৈতে| ৰ সৈতে)`;
@@ -1606,7 +1610,7 @@ const AS_NAMED_DECLINE_LATE = new RegExp(
   "gu",
 );
 const AS_GUARDED_NAME = String.raw`(?:(?!${AS_NAME_STOP}(?![\p{L}\p{M}]))${AS_WORD}(?: (?!${AS_NAME_STOP}(?![\p{L}\p{M}]))${AS_WORD})?)`;
-const AS_REPEAT_CUE = String.raw`(?:(?:মই )?(?:${AS_GUARDED_NAME}${AS_FRAME} )?(?:আনন্দৰে )?আকৌ (?:লগ পাব|কথা পাতিব) (?:বিচাৰো|খোজো)|(?:তেওঁক|আপোনাক|তোমাক) আকৌ (?:লগ পাব|কথা পাতিব) বিচাৰো|আকৌ লগ পাম|পৰৱৰ্তী বাৰ আনন্দৰে লগ পাব বিচাৰো)`;
+const AS_REPEAT_CUE = String.raw`(?:(?:মই )?(?:${AS_GUARDED_NAME}${AS_FRAME} )?(?:সঁচাকৈ |আনন্দৰে )?আকৌ (?:লগ পাব|কথা পাতিব) (?:বিচাৰো|খোজো)|(?:মই )?(?:তেওঁক|আপোনাক|তোমাক) আকৌ (?:লগ পাব|কথা পাতিব) (?:বিচাৰো|খোজো)|আকৌ লগ পাম|পৰৱৰ্তী বাৰ আনন্দৰে লগ পাব বিচাৰো)`;
 const AS_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "ধন্যবাদ" reads as
   // "thanks", which the again reader already strips.
@@ -1625,7 +1629,7 @@ const AS_FEEDBACK_TABLE: [RegExp, string][] = [
   // a feedback adjective ("চিনেমাখন বহুত মজাৰ আছিল" /
   // "চিনেমাখন বৰ আমনি লাগিল"), food, weather, a venue or
   // its staff is not counterpart sentiment.
-  [/(?<![\p{L}\p{M}])(?:চিনেমাখন বহুত মজাৰ আছিল|চিনেমাখন বৰ আমনি লাগিল|চিনেমাখন বহুত ভাল আছিল|চিনেমাখন আমনি লাগিল|কফি বহুত ভাল আছিল|খাদ্য বহুত ভাল আছিল|সংগীত বহুত ভাল আছিল|ৰেষ্টুৰেণ্টখন বহুত ভাল আছিল|ৰেষ্টুৰেণ্টখন বহুত বেয়া আছিল)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:চিনেমাখন|কফি|খাদ্য|সংগীত|ৰেষ্টুৰেণ্টখন|বতৰ|কৰ্মচাৰী|চকীখন) (?:বহুত |বৰ |সঁচাকৈ )?(?:ভাল লাগিল|ভাল আছিল|বেয়া আছিল|মজাৰ আছিল|আমনি লাগিল)(?![\p{L}\p{M}])/gu, "it was noted"],
   [/(?<![\p{L}\p{M}])বতৰ বহুত (?:ভাল আছিল|বেয়া আছিল)(?![\p{L}\p{M}])/gu, "it was noted"],
   [/(?<![\p{L}\p{M}])চকীখন বহুত টান আছিল(?![\p{L}\p{M}])/gu, "it was noted"],
   [/(?<![\p{L}\p{M}])কৰ্মচাৰী বহুত (?:দয়ালু আছিল|অভদ্ৰ আছিল)(?![\p{L}\p{M}])/gu, "it was noted"],
