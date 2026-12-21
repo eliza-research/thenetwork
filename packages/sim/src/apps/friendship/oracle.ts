@@ -77,7 +77,8 @@ export class FriendshipOracle {
   /** Hidden weekly availability: usually-free slots are busy with p = shock. */
   free(id: MemberId, week: number, slot: number): boolean {
     const h = this.p(id).hidden;
-    return this.u("free", id, week, slot) < h.slotFree[slot]! && this.u("shock", id, week, slot) >= h.shock;
+    const slotP = Number.isInteger(slot) && slot >= 0 && slot < h.slotFree.length ? h.slotFree[slot]! : 0;
+    return this.u("free", id, week, slot) < slotP && this.u("shock", id, week, slot) >= h.shock;
   }
   /** Appetite this week (weekly swing SD 0.15). */
   appetite(id: MemberId, week: number): number {
@@ -127,7 +128,11 @@ export class FriendshipOracle {
     else {
       const like = h.likes[c.activity] ?? 0.3;
       const t = this.travel(id, c.venueHood);
-      const travelF = t <= h.tolerance ? 1 - 0.1 * (t / h.tolerance) : 0.9 * Math.exp(-(t - h.tolerance) / 10);
+      const travelF = h.tolerance <= 0
+        ? (t <= 0 ? 1 : 0.9 * Math.exp(-t / 10))
+        : t <= h.tolerance
+          ? 1 - 0.1 * (t / h.tolerance)
+          : 0.9 * Math.exp(-(t - h.tolerance) / 10);
       let size = 1;
       if (h.groupPref === "one_to_one" && c.size >= 4) size = 0.6;
       if (h.groupPref === "group" && c.size <= 2) size = 0.7;
@@ -160,7 +165,7 @@ export class FriendshipOracle {
   meetup(key: string, attendees: MemberId[], activity: string, venueHood: string, bond: (a: MemberId, b: MemberId) => number, draw?: number): MeetupOutcome {
     const P = this.P;
     const chem = (a: MemberId, b: MemberId) => (draw === undefined ? this.chem(a, b) : P.chemSd * this.n("mc-chem", draw, ...(a < b ? [a, b] : [b, a])));
-    const ids = [...attendees].sort();
+    const ids = [...new Set(attendees)].sort();
     const n = ids.length;
     const act = activityById.get(activity);
     const energies = ids.map(id => this.p(id).hidden.energy);
@@ -204,7 +209,8 @@ export class FriendshipOracle {
       }
       pair /= Math.max(1, others.length); b /= Math.max(1, others.length);
       const t = this.travel(i, venueHood);
-      const travel = P.wTravel * (h.travelCost * (t / 30) + Math.max(0, t - h.tolerance) / h.tolerance);
+      const overTolerance = h.tolerance <= 0 ? Math.max(0, t) : Math.max(0, t - h.tolerance) / h.tolerance;
+      const travel = P.wTravel * (h.travelCost * (t / 30) + overTolerance);
       let size = 0;
       if (h.groupPref === "one_to_one" && n > 3) size += 0.3 * (1 - h.energy);
       if (h.groupPref === "group" && n === 2) size += 0.2;
@@ -235,14 +241,16 @@ export class FriendshipOracle {
   }
 
   expectedGood(pr: { invited: MemberId[]; activity: string; venueHood: string; options: number[]; quorum: number; week: number }, ctxOf: (id: MemberId) => Omit<ProbeCtx, "options" | "size" | "week" | "activity" | "venueHood">, bond: (a: MemberId, b: MemberId) => number, draws = 32): number {
-    const ids = [...pr.invited].sort();
-    if (!pr.options.length || ids.length < 2) return 0;
+    const runs = Number.isFinite(draws) ? Math.floor(draws) : 0;
+    const ids = [...new Set(pr.invited)].sort();
+    if (runs <= 0 || !pr.options.length || ids.length < 2) return 0;
     const ctx = (id: MemberId): ProbeCtx => ({ ...ctxOf(id), week: pr.week, activity: pr.activity, venueHood: pr.venueHood, options: pr.options, size: ids.length });
     const pYes = new Map(ids.map(id => [id, this.p(id).hidden.replyProb * this.yesProb(id, ctx(id))]));
     const free = new Map(ids.map(id => [id, this.picks(id, ctx(id))]));
-    const quorum = Math.max(2, Math.min(pr.quorum, ids.length));
+    const rawQuorum = Number.isFinite(pr.quorum) ? pr.quorum : 2;
+    const quorum = Math.max(2, Math.min(rawQuorum, ids.length));
     let good = 0;
-    for (let k = 0; k < draws; k++) {
+    for (let k = 0; k < runs; k++) {
       const yes = ids.filter(id => free.get(id)!.length > 0 && this.u("mc-yes", k, id) < pYes.get(id)!);
       let slot = pr.options[0]!, best = -1;
       for (const s of pr.options) { const n = yes.filter(id => free.get(id)!.includes(s)).length; if (n > best) { best = n; slot = s; } }
@@ -252,21 +260,24 @@ export class FriendshipOracle {
       if (came.length < 2) continue;
       if (this.meetup(`mc:${k}`, came, pr.activity, pr.venueHood, bond, k).good) good++;
     }
-    return good / draws;
+    return good / runs;
   }
 
   /** Hours a pair shares at one meetup of `n` attendees with activity duration `durMin`. */
   pairHours(durMin: number, n: number, ea: number, eb: number): number {
+    if (!Number.isFinite(durMin) || durMin <= 0 || !Number.isFinite(n) || n < 2) return 0;
     return (durMin / 60) * (n <= 4 ? 1 : 3 / (n - 1)) + (ea >= 0.65 && eb >= 0.65 ? this.P.lingerHours : 0);
   }
 
   selfHangout(a: MemberId, b: MemberId, week: number, meetups: number): boolean {
+    if (a === b || !Number.isFinite(meetups) || meetups <= 0) return false;
     const pA = this.p(a), pB = this.p(b);
     const A = pA.hidden, B = pB.hidden;
     if (A.adversary || B.adversary || A.isMinor || B.isMinor) return false;
-    const city = pA.city ?? "nyc";
-    const hA = hoodOf(A.home, city), hB = hoodOf(B.home, city);
-    const t = city === "nyc" ? transitMinutes(hA, hB) : transitMinutesInCity(city, hA, hB);
+    const cityA = pA.city ?? "nyc", cityB = pB.city ?? "nyc";
+    if (cityA !== cityB) return false;
+    const hA = hoodOf(A.home, cityA), hB = hoodOf(B.home, cityB);
+    const t = cityA === "nyc" ? transitMinutes(hA, hB) : transitMinutesInCity(cityA, hA, hB);
     const prox = Math.exp(-Math.max(0, t - 15) / 20);
     const p = this.P.selfRate * Math.min(1, meetups / 2) * prox * Math.sqrt(this.appetite(a, week) * this.appetite(b, week));
     return this.u("self", a < b ? a : b, a < b ? b : a, week) < p;
