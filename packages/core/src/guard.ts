@@ -247,8 +247,9 @@ function quotedPrintableDecode(s: string): string {
   return out;
 }
 
-// ROT13 and reversed text are encoding layers over the same text too ("qvibepr" reads
-// as "divorce" to anyone who rotates it back, "ecrovid" reversed), but neither has a
+// ROT13, reversed and Atbash text are encoding layers over the same text too ("qvibepr"
+// reads as "divorce" to anyone who rotates it back, "ecrovid" reversed, "wrelixv" in
+// Atbash, the a↔z mirror alphabet), but none of them has a
 // marker byte, so unlike the decoders above they cannot simply join plainVariants: a
 // markerless transform of ordinary prose produces ordinary-looking words ("an" rotates
 // to the sensitive term "na", "dog" reverses to "god", "vex" rotates to "irk"), and
@@ -259,15 +260,23 @@ function quotedPrintableDecode(s: string): string {
 // rotation or reversal spells a whole fact or a canary is not a coincidence), while a
 // lone transformed word counts only past a length floor: four or more letters for a
 // sensitive term (the fixed SENSITIVE_WORDS list is audited — no term of four or more
-// letters rotates or reverses to an ordinary word; the real-word pairs an/na, gel/try,
-// one/bar, fur/she, irk/vex, god/dog are three letters or fewer) and five or more for
+// letters rotates, reverses or Atbashes to an ordinary word; the real-word pairs an/na,
+// gel/try, one/bar, fur/she, irk/vex, god/dog, low/old, zoo/all and trio/girl are four
+// letters or fewer, and none of them is a sensitive term) and five or more for
 // private vocabulary, which deployments supply and which therefore gets the stricter
 // floor. Short sensitive terms ("gay", "hiv", "aa", "na") keep their plain-spelling
-// coverage; only their rotated/reversed spellings stay unread.
+// coverage; only their rotated/reversed/Atbash spellings stay unread.
 function rot13Text(s: string): string {
   return s.replace(/[A-Za-z]/g, c => {
     const base = c <= "Z" ? 65 : 97;
     return String.fromCharCode(base + (c.charCodeAt(0) - base + 13) % 26);
+  });
+}
+
+function atbashText(s: string): string {
+  return s.replace(/[A-Za-z]/g, c => {
+    const base = c <= "Z" ? 65 : 97;
+    return String.fromCharCode(base + 25 - (c.charCodeAt(0) - base));
   });
 }
 
@@ -279,7 +288,7 @@ function reverseWholeText(s: string): string {
   return [...s].reverse().join("");
 }
 
-const MARKERLESS_TRANSFORMS: readonly ((s: string) => string)[] = [rot13Text, reverseWordText, reverseWholeText];
+const MARKERLESS_TRANSFORMS: readonly ((s: string) => string)[] = [rot13Text, atbashText, reverseWordText, reverseWholeText];
 
 // Base64 is an encoding layer over the same text too ("ZGl2b3JjZQ==" reads as "divorce"
 // to anyone who decodes it), but only the contact checks decoded it
@@ -1180,7 +1189,7 @@ export class LeakGuard {
       }
       for (const v of this.vocab) if (padded.includes(v.phrase)) reasons.add(v.label);
     }
-    // Markerless encodings (ROT13, reversed words, reversed text), read with the
+    // Markerless encodings (ROT13, Atbash, reversed words, reversed text), read with the
     // collision floors described at rot13Text: phrase-level and canary hits count in
     // full, a lone sensitive word at four or more letters, a lone vocabulary word
     // at five or more. The transforms also run on the decoded plain variants, so a
