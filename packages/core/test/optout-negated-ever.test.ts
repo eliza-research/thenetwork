@@ -9,6 +9,8 @@ describe("negated opt-out with ever intensifier", () => {
       "do not ever stop texting me",
       "I don't want you to ever stop texting me",
       "don't ever unsubscribe me",
+      "don't you ever stop texting me",
+      "don't you stop texting me",
     ]) {
       expect(parseOptOut(text).match, text).toBe("none");
       expect(optOutPhrase(text), text).toBe(false);
