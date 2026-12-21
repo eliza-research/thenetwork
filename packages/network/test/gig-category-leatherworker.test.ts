@@ -6,6 +6,8 @@ test("a leatherworker gig reads as creative like a tailor gig", () => {
   expect(parseGigPosting("post a gig: need 2 leatherworkers in Brooklyn, $50/hr")).toMatchObject({ category: "creative", slots: 2 });
   expect(parseGigPosting("post a gig: need two leatherworkers in Brooklyn, $50/hr")).toMatchObject({ category: "creative", slots: 2 });
   expect(parseGigPosting("post a gig: need a tailor in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need leatherwork help in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need leatherworking help in Brooklyn, $50/hr").category).toBe("creative");
 });
 
 test("the worker requested determines the category and count", () => {
