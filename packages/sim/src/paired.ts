@@ -25,7 +25,9 @@ export function paired(a: readonly number[], b: readonly number[]): Paired {
 const f = (x: number, d = 3) => (Number.isFinite(x) ? Number(x.toFixed(d)).toString() : "-");
 
 export function meanInterval(xs: readonly number[], unit = "seed"): string {
-  const n = xs.length, m = mean(xs), se = n > 1 ? sdOf(xs) / Math.sqrt(n) : NaN, t = tq(T975, 1.96, n - 1);
+  // No observations have no mean: mean([]) is 0 by the helper's guard, which would
+  // report a measured-looking "0.00 per seed" for a run that produced nothing.
+  const n = xs.length, m = n ? mean(xs) : NaN, se = n > 1 ? sdOf(xs) / Math.sqrt(n) : NaN, t = tq(T975, 1.96, n - 1);
   return `${f(m, 2)} per ${unit} (95% CI ${f(m - t * se, 2)} to ${f(m + t * se, 2)}, n ${n} ${unit}s)`;
 }
 
