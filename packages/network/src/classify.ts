@@ -1536,6 +1536,182 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Luxembourgish counterpart feedback, read from one
+// table: every cue is rewritten to the canonical English
+// shape the readers below already read, so "et war
+// wonnerbar", "mir hunn eis gutt verstanen", "mir hunn
+// näischt gemeinsam", "ech hunn mech onwuel gefillt",
+// "ech géif dech gär erëm gesinn" and "ech wëll dech net
+// erëm gesinn" land in the same positive / negative /
+// again / decline states as their English forms. The
+// text is NFC normalized first and runs of whitespace
+// collapse to one space, so a double-spaced decline
+// still declines, while the space inside a two-word name
+// is kept. A name stands as the object of "wëll ... net
+// erëm gesinn" / "keen intressi, ... erëm ze gesinn"
+// ("ech wëll ana net erëm gesinn", "ech hunn keen
+// intressi, ana maria erëm ze gesinn"), so a captured
+// name is one or two full Unicode tokens there, matched
+// literally and only that name: "josé" is never read as
+// "jos", declining "robin" never declines "rob", and an
+// internal hyphen is part of the name, so declining
+// "alpha-beta" never declines "beta" (or "alpha") alone.
+// Guards run first: gratitude ("villmools merci" is
+// thanks, not a repeat; "nach eng kéier merci" is thanks
+// again), a hedge ("ech si net sécher, ech géif dech gär
+// erëm gesinn", "vläicht gesinn mir eis erëm", "ech si
+// net sécher, ech géif ana gär erëm gesinn") and a
+// negated negative ("et war net langweileg", "hien war
+// net onhéiflech") stay unread, matching the English
+// readers; a hedge prefix before a meet-again cue never
+// sets again, the hedge consumes its repeat cue for a
+// named counterpart exactly as for an unnamed one, never
+// swallows a negated decline, and stops at a
+// contrast-clause boundary, so "ech si net sécher, awer
+// ech géif dech gär erëm gesinn" still reads as a yes. A
+// negated meet-again, with any refusal frame ("wëll ...
+// net erëm gesinn", "wëll ... net méi gesinn", "keen
+// intressi, ... erëm ze gesinn"), is a decline, never an
+// again, and is matched before the generic fallback, so
+// praise plus refusal still declines and declining ana
+// never declines marko. Praise and dislike stay anchored
+// to the meeting or the person, and the unrelated-subject
+// guard runs before any generic reading: a film as
+// subject with a feedback adjective ("de film war
+// wonnerbar" / "de film war langweileg", "de kaffi war
+// gutt") is not counterpart sentiment, and neither are
+// food, coffee, music, weather, a venue or its staff,
+// and a film or a sibling ("ech wëll mäi brudder net
+// erëm gesinn", or the affirmative "ech géif meng
+// schwëster gär erëm gesinn") never flips the counterpart
+// on file. Chemistry praise ("mir hunn eis gutt
+// verstanen") rewrites to "really enjoyed", never "we
+// clicked", which the again reader reads as a repeat. A
+// body with no Luxembourgish marker is left untouched.
+// Word boundaries are Unicode lookarounds, since \b is
+// ASCII-only and never fires around accented letters.
+const LBZ_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:wonnerbar|herrlech|schéin|flott|spaass|chemie|gemeinsam|erëm|gesinn|géif|wëll|merci|villmools|sécher|vläicht|awer|brudder|schwëster|kaffi|iessen|musek|wieder|stull|onwuel|peinlech|langweileg|schrecklech|mëttelméisseg|onhéiflech|genoss|harmonéiert|gepasst|gestëmmt|verstanen|liicht|schwätzen|gelaf|léif|treffen|gespréich|owend|stëmmung|intressi|eemol|genuch|weidert|midd|hong|schaffen|muer|mäin|näischt|wéineg|keng|kee|huet|hunn|dech|him|hatt|hien|gefillt|komesch|gär|kéier|plaz|personal|bequem|onbequem|gutt|schlecht|vill|net|war|et|ech|mir|eis)(?![\p{L}\p{M}])/u;
+const LBZ_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const LBZ_NAME_STOP = String.raw`(?:dech|eis|mäi|meng|de|awer|merci|sécher|vläicht|erëm|net|gär|gesinn|wëll|géif|intressi|brudder|schwëster|film|musek|kaffi|méi|ze|keen|ech|mir|him|hatt|hien)`;
+const LBZ_NAME = String.raw`(?<name>(?!${LBZ_NAME_STOP}(?![\p{L}\p{M}]))${LBZ_WORD}(?: (?!${LBZ_NAME_STOP}(?![\p{L}\p{M}]))${LBZ_WORD})?)`;
+const LBZ_GUARDED_NAME = String.raw`(?:(?!${LBZ_NAME_STOP}(?![\p{L}\p{M}]))${LBZ_WORD}(?: (?!${LBZ_NAME_STOP}(?![\p{L}\p{M}]))${LBZ_WORD})?)`;
+const LBZ_NAMED_DECLINE_MEET = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])ech wëll ${LBZ_NAME} net (?:erëm|méi) gesinn(?![\p{L}\p{M}])`,
+  "gu",
+);
+const LBZ_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])ech hunn keen intressi,? ${LBZ_NAME} erëm ze gesinn(?![\p{L}\p{M}])`,
+  "gu",
+);
+const LBZ_REPEAT_CUE = String.raw`(?:ech (?:wëll|géif) dech (?:gär )?erëm gesinn|ech géif ${LBZ_GUARDED_NAME} gär erëm gesinn|ech wëll ${LBZ_GUARDED_NAME} erëm gesinn|mir gesinn eis erëm|ech hoffen,? mir gesinn eis erëm|ech géif gär erëm mat dir schwätzen|ech géif gär erëm mat him schwätzen|ech géif gär erëm mat hatt schwätzen)`;
+const LBZ_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "merci" reads as
+  // "thanks", which the again reader strips.
+  [/(?<![\p{L}\p{M}])nach eng kéier (?:villmools )?merci(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:villmools )?merci(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("awer") and
+  // never swallowing a negated decline.
+  [/(?<![\p{L}\p{M}])vläicht gesinn mir eis erëm(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:ech si net sécher|ech sinn net sécher),? ${LBZ_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])vläicht ${LBZ_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${LBZ_REPEAT_CUE},? awer (?:ech si net sécher|ech sinn net sécher)(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A sibling never flips the counterpart on file, as
+  // object of a decline or of an affirmative repeat.
+  [/(?<![\p{L}\p{M}])ech wëll (?:mäi brudder|meng schwëster) net (?:erëm|méi) gesinn(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ech géif (?:mäi brudder|meng schwëster) gär erëm gesinn(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ech géif de film gär erëm gesinn(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ech géif d'musek gär erëm héieren(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as subject
+  // with a feedback adjective ("de film war wonnerbar"
+  // / "de film war langweileg", "de kaffi war gutt"),
+  // food, weather, a venue or its staff is not
+  // counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:de film|d'musek|d'plaz) war (?:wonnerbar|langweileg)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])de kaffi war (?:gutt|schlecht)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])d'iessen war (?:gutt|schlecht)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])d'wieder war schrecklech(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])de personal war (?:léif|onhéiflech)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])de stull war onbequem(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [/(?<![\p{L}\p{M}])ech hunn (?:de kaffi|de film|d'iessen) gär(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:de film|d'musek) huet mir gefall(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ech hunn (?:de kaffi|de film|d'iessen) net gär(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:de film|d'musek) huet mir net gefall(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])(?:et war net langweileg|d'gespréich war net langweileg)(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])ech hunn mech net onwuel gefillt(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])(?:hien war net onhéiflech|hatt war net onhéiflech)(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])et war net komesch(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])et war net schrecklech(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false,
+  // never again=true, and a named decline declines
+  // only that name.
+  [LBZ_NAMED_DECLINE_MEET, "don't want to meet them again"],
+  [LBZ_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ech wëll dech net (?:erëm|méi) gesinn(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ech hunn keen intressi,? dech erëm ze gesinn(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ech wëll eis net (?:erëm|méi) gesinn(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])eemol war genuch(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])et brauch kee weidert treffen(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my
+  // type.
+  [/(?<![\p{L}\p{M}])(?:et gouf keng chemie(?: tëscht eis)?|keng chemie tëscht eis)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])mir hunn näischt gemeinsam(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])(?:mir hunn wéineg gemeinsam|mir hunn net vill gemeinsam)(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])(?:hien ass net mäin typ|hatt ass net mäin typ|net mäin typ)(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:ech hunn et net genoss|et huet kee spaass gemaach)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:mir hunn net harmonéiert|et huet net gepasst|d'chemie huet net gestëmmt)(?![\p{L}\p{M}])/gu, "didn't click"],
+  [/(?<![\p{L}\p{M}])(?:hien war onhéiflech|hatt war onhéiflech)(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:et war net wonnerbar|d'treffen war net wonnerbar)(?![\p{L}\p{M}])/gu, "it wasn't great"],
+  [/(?<![\p{L}\p{M}])et ass net gutt gelaf(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  // Negative: awkward, uncomfortable, boring, weird,
+  // meh. Bare adjectives stay anchored to the meeting
+  // or the person, so a self state ("ech si midd") or
+  // a chair never reads, and the film-subject guard
+  // above runs before the bare boring form.
+  [/(?<![\p{L}\p{M}])ech hunn mech onwuel gefillt(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:et war schrecklech|d'treffen war schrecklech)(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:et war langweileg|d'gespréich war langweileg)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:et war peinlech|et war ganz peinlech)(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])(?:d'stëmmung war komesch|et war komesch)(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])(?:et war mëttelméisseg|d'treffen war mëttelméisseg)(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really
+  // enjoyed", never "we clicked", which the again
+  // reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:ech hunn et ganz genoss|mir hunn eis gutt verstanen|d'chemie huet gestëmmt|et huet gutt gepasst)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:et war liicht mat him ze schwätzen|et war liicht mat hatt ze schwätzen|d'gespréich war liicht)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:ech hat vill spaass|et huet vill spaass gemaach)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:et war wonnerbar|et war herrlech|et war ganz schéin|d'treffen war wonnerbar|d'treffen war herrlech|d'gespréich war wonnerbar|den owend war ganz schéin)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])et ass (?:gutt|ganz gutt) gelaf(?![\p{L}\p{M}])/gu, "went well"],
+  [/(?<![\p{L}\p{M}])(?:hien ass ganz léif|hatt ass ganz léif|hien ass wonnerbar|hatt ass wonnerbar)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:d'gespréich huet mir gefall|d'treffen huet mir gefall)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting, or doing
+  // it again. Named forms first, then the generic
+  // fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${LBZ_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function luxembourgishFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!LBZ_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(LBZ_NAMED_DECLINE_MEET, keep);
+    out = out.replace(LBZ_NAMED_DECLINE_SEE, keep);
+  }
+  for (const [rx, repl] of LBZ_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1727,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = luxembourgishFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1780,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = luxembourgishFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
