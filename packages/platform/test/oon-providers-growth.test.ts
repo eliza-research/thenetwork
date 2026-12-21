@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { validateExternalUrl, type Clock, type SanitizedExternalQuery } from "@thenetwork/core";
+import { screenExternalRecommendation, validateExternalUrl, type Clock, type SanitizedExternalQuery } from "@thenetwork/core";
 import {
   CompositeExternalRecProvider,
   createCareerExternalProviders,
@@ -305,6 +305,8 @@ describe("5 new adult-only OON career/gig/cofounder/talent providers", () => {
     expect(validateExternalUrl(res.candidates[0]!.url)).toBe("https://github.com/janedev");
     expect(res.candidates[0]!.summary).toContain("Staff React & TS engineer");
     expect(res.candidates[0]!.summary).not.toContain("jane@private.io");
+    expect(res.candidates[0]!.title).not.toContain("@janedev");
+    expect(screenExternalRecommendation(res.candidates[0]!, "nyc", fixedClock)).toMatchObject({ ok: true });
     expect(seenUrls.some(u => u.endsWith("/users/notopen"))).toBe(true);
     // Auth/settings GitHub paths remain blocked by allowlist.
     expect(validateExternalUrl("https://github.com/settings/profile")).toBeNull();

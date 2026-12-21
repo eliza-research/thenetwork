@@ -2124,7 +2124,7 @@ export class GithubPublicTalentProvider implements ExternalRecProvider {
         provider: this.id,
         kind: "ExtJobOrGig",
         domain: "career",
-        title: `${displayName} (@${login}) — Open to Work on GitHub`,
+        title: `${displayName} — Open to Work on GitHub`,
         summary: bio || `Public opt-in GitHub profile (${location || (citySpec?.name ?? query.city)}).`,
         url: `https://github.com/${login}`,
         ...(company ? { venue: company } : {}),
