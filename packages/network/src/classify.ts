@@ -1536,6 +1536,181 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Bhojpuri counterpart feedback, read from one table:
+// every cue is rewritten to the canonical English shape
+// the readers below already read, so "मुलाकात बहुत
+// बढ़िया रहल", "हमनी के सुर मिल गइल", "हमनी में कुछो
+// साझे नइखे", "हमरा बेचैनी भइल", "हम फेर मिले के
+// चाहत बानी" and "हमरा फेर मिले के मन नइखे" land in
+// the same positive / negative / again / decline states
+// as their English forms. The text is NFC normalized
+// first and runs of whitespace collapse to one space,
+// so a double-spaced decline still declines, while the
+// space inside a two-word name is kept. A name sits
+// before "से" ("हमरा ana से फेर मिले के मन नइखे", "हम
+// फेर ana से ना मिलब") or before "के" in the see frame
+// ("हम ana के फेर ना देखब"), so a captured name is one
+// or two full Unicode tokens there (so "हमरा ana maria
+// से फेर मिले के मन नइखे" keeps the whole name),
+// matched literally and only that name: "josé" is never
+// read as "jos", declining "robin" never declines
+// "rob", and an internal hyphen is part of the name, so
+// declining "alpha-beta" never declines "beta" (or
+// "alpha") alone. Guards run first: gratitude ("फेर से
+// धन्यवाद" is thanks, not a repeat), a hedge ("हमरा
+// पक्का नइखे, हम फेर मिले के चाहत बानी", "शायद फेर
+// भेंट होई", "हमरा पक्का नइखे, हम ana से फेर मिले के
+// चाहत बानी") and a negated negative ("मुलाकात उबाऊ ना
+// रहल", "माहौल अजीब ना रहल") stay unread, matching the
+// English readers; a hedge prefix before a meet-again
+// cue never sets again, the hedge consumes its repeat
+// cue for a named counterpart exactly as for an unnamed
+// one, never swallows a negated decline, and stops at a
+// contrast-clause boundary, so "हमरा पक्का नइखे बाकिर
+// हम फेर मिले के चाहत बानी" still reads as a yes. A
+// negated meet-again, with any refusal frame ("हमरा
+// फेर मिले के मन नइखे", "हम फेर ना मिलब", "हम फेर
+// मिलल नइखीं चाहत", "फेर मिले के जरूरत नइखे"), is a
+// decline, never an again, and is matched before the
+// generic fallback, so praise plus refusal still
+// declines and declining ana never declines marko.
+// Praise and dislike stay anchored to the meeting or
+// the person, and the unrelated-subject guard runs
+// before any generic reading: a film as subject with a
+// feedback adjective ("फिल्म बहुत बढ़िया रहल" / "फिल्म
+// बहुत उबाऊ रहल", "कॉफी नीमन रहल") is not counterpart
+// sentiment, and neither are food, coffee, music,
+// weather, a venue or its staff, and a film or a
+// sibling ("हमरा हमार भाई से फेर मिले के मन नइखे", or
+// the affirmative "हम हमार बहिन से फेर मिले के चाहत
+// बानी") never flips the counterpart on file. Chemistry
+// praise ("हमनी के सुर मिल गइल") rewrites to "really
+// enjoyed", never "we clicked", which the again reader
+// reads as a repeat. A body with no Bhojpuri marker is
+// left untouched. Word boundaries are Unicode
+// lookarounds, since \b is ASCII-only and never fires
+// around Devanagari letters.
+const BHO_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:रहल|रहलन|रहली|बानी|बाड़न|बाड़ी|नइखे|नइखन|नइखी|नइखीं|फेर|भइल|गइल|आइल|लागल|पसन|नीमन|हमनी|हमरा|हमार|रउआ|तहरा|कवनो|कुछो|कुछु|बाकिर|भेंट|बहिन|काल्ह|एके|काफी|बेर|मिले|मिलब|देखब|चाहत|धन्यवाद|उबाऊ|बदतमीज़|बेचैनी|मज़ा|मुलाकात|बातचीत|शायद|पक्का|जरूरत|कर्मचारी|फिल्म|कॉफी|थाक|भूख)(?![\p{L}\p{M}])/u;
+const BHO_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const BHO_NAME_STOP = String.raw`(?:हम|हमरा|हमार|भाई|बहिन|तू|रउआ|तहरा|तोहरा|ऊ|उहाँ|उनसे|से|के|फेर|बाकिर|पक्का|शायद|फिल्म|कॉफी|खाना|गाना|मौसम|जगह|कर्मचारी|कुर्सी|काल्ह|आज|मिले|मिलब|देखब|चाहत|बानी|मन|नइखे|ना|भेंट|बात|मुलाकात|बातचीत|नीमन|बढ़िया|एक|एके|बेर|काफी|जरूरत)`;
+const BHO_NAME = String.raw`(?<name>(?!${BHO_NAME_STOP}(?![\p{L}\p{M}]))${BHO_WORD}(?: (?!${BHO_NAME_STOP}(?![\p{L}\p{M}]))${BHO_WORD})?)`;
+const BHO_GUARDED_NAME = String.raw`(?:(?!${BHO_NAME_STOP}(?![\p{L}\p{M}]))${BHO_WORD}(?: (?!${BHO_NAME_STOP}(?![\p{L}\p{M}]))${BHO_WORD})?)`;
+const BHO_NAMED_DECLINE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])हमरा ${BHO_NAME} से फेर (?:मिले|भेंट करे) के मन नइखे(?![\p{L}\p{M}])`,
+  "gu",
+);
+const BHO_NAMED_DECLINE_MID = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])हम ${BHO_NAME} से फेर ना मिलब(?![\p{L}\p{M}])`,
+  "gu",
+);
+const BHO_NAMED_DECLINE_FER = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])हम फेर ${BHO_NAME} से ना मिलब(?![\p{L}\p{M}])`,
+  "gu",
+);
+const BHO_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])हम ${BHO_NAME} के फेर ना देखब(?![\p{L}\p{M}])`,
+  "gu",
+);
+const BHO_REPEAT_CUE = String.raw`(?:हम (?:${BHO_GUARDED_NAME} से |रउआ से |तहरा से )?फेर मिले के चाहत बानी|हम फेर (?:${BHO_GUARDED_NAME} से |रउआ से |तहरा से )?मिले के चाहत बानी|हमरा फेर मिले के मन बा|फेर मिले के मन बा|हम ${BHO_GUARDED_NAME} के फेर देखल चाहत बानी|हम फेर बात करे के चाहत बानी|आशा बा कि फेर भेंट होई)`;
+const BHO_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "फेर से धन्यवाद" reads
+  // as "thanks again", which the again reader strips.
+  [/(?<![\p{L}\p{M}])(?:फेर से धन्यवाद|फेर धन्यवाद)(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:बहुत-बहुत धन्यवाद|रउआ के बहुत धन्यवाद|बहुत धन्यवाद)(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("बाकिर")
+  // and never swallowing a negated decline.
+  [/(?<![\p{L}\p{M}])शायद फेर भेंट होई(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [/(?<![\p{L}\p{M}])हमरा पक्का नइखे फेर मिले के बारे में(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:हमरा पक्का नइखे|शायद),? ${BHO_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${BHO_REPEAT_CUE},? बाकिर हमरा पक्का नइखे(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A sibling never flips the counterpart on file, as
+  // object of a decline or of an affirmative repeat.
+  [/(?<![\p{L}\p{M}])(?:हमरा हमार (?:भाई|बहिन) से फेर मिले के मन नइखे|हम हमार (?:भाई|बहिन) से फेर ना मिलब)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])हम हमार (?:भाई|बहिन) से फेर मिले के चाहत बानी(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])हम फिल्म फेर देखे के चाहत बानी(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as subject
+  // with a feedback adjective ("फिल्म बहुत बढ़िया रहल"
+  // / "फिल्म बहुत उबाऊ रहल"), food, weather, a venue
+  // or its staff is not counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:फिल्म|कॉफी|खाना|गाना|मौसम|जगह) (?:बहुत बढ़िया|बहुत उबाऊ|नीमन|बढ़िया|खराब) रहल(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])कर्मचारी (?:नीमन|बदतमीज़) रहलन(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])कुर्सी बहुत कड़ा रहल(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [/(?<![\p{L}\p{M}])हमरा (?:कॉफी|गाना|फिल्म|खाना) पसन (?:ना )?पड़ल(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])मुलाकात उबाऊ ना रहल(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])माहौल अजीब ना रहल(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])ऊ बदतमीज़ ना रहलन(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])मुलाकात खराब ना रहल(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false,
+  // never again=true, and a named decline declines
+  // only that name.
+  [BHO_NAMED_DECLINE, "don't want to meet them again"],
+  [BHO_NAMED_DECLINE_MID, "don't want to meet them again"],
+  [BHO_NAMED_DECLINE_FER, "don't want to meet them again"],
+  [BHO_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:हमरा फेर (?:मिले|भेंट करे) के (?:कवनो )?मन नइखे|हम फेर ना मिलब|हम फेर मिलल नइखीं चाहत|हम रउआ से फेर ना मिलब|हम तहरा से फेर ना मिलब|फेर मिले के जरूरत नइखे)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:एके बेर काफी बा|एक बेर काफी बा)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my
+  // type.
+  [/(?<![\p{L}\p{M}])(?:कवनो तालमेल नइखे|कवनो जुड़ाव महसूस ना भइल|हमनी के बात ना बनल|कवनो बात ना बनल)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])(?:हमनी में कुछो साझे नइखे|हमनी में कुछो मिलत-जुलत नइखे|हमनी के बीच कुछु साझे ना रहल)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])(?:ऊ हमरा टाइप के नइखन|ऊ हमरा टाइप के नइखी)(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:हमरा मज़ा ना आइल|बातचीत में मज़ा ना आइल|ऊ हमरा पसन ना पड़लन|ऊ हमरा पसन ना पड़ली|मन ना लागल)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:ऊ बदतमीज़ रहलन|ऊ बदतमीज़ रहली|ऊ बहुत बदतमीज़ रहलन)(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])मुलाकात बढ़िया ना रहल(?![\p{L}\p{M}])/gu, "it wasn't great"],
+  [/(?<![\p{L}\p{M}])मुलाकात नीमन ना रहल(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  // Negative: awkward, uncomfortable, boring, weird,
+  // meh. Bare adjectives stay anchored to the meeting
+  // or the person, so a self state ("हम थाक गइल बानी")
+  // or a chair never reads, and the film-subject guard
+  // above runs before the bare boring form.
+  [/(?<![\p{L}\p{M}])(?:हमरा बेचैनी भइल|हमरा असहज लागल|मन बेचैन रहल)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:मुलाकात बहुत खराब रहल|सब कुछ बहुत खराब रहल)(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:बातचीत बहुत उबाऊ रहल|मुलाकात बहुत उबाऊ रहल|ऊ बहुत उबाऊ रहलन|बातचीत उबाऊ रहल)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])बातचीत ना जमल(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])(?:माहौल अजीब रहल|मुलाकात अजीब रहल)(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])(?:बस ठीक-ठाक रहल|मुलाकात ठीक-ठाक रहल)(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really
+  // enjoyed", never "we clicked", which the again
+  // reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:हमनी के सुर मिल गइल|हमनी के आपस में खूब जमल|मुलाकात से मन खुश हो गइल)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:उनसे बात करे में आसानी भइल|बातचीत आसान रहल|बात करके बहुत नीमन लागल)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:हमनी के बहुत मज़ा आइल|हमरा बहुत मज़ा आइल|बहुत मज़ा आइल|बातचीत में मज़ा आइल|हमनी के बहुत हँसी-मज़ाक भइल)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:साथे समय बहुत नीमन बीतल|समय बहुत नीमन बीतल)(?![\p{L}\p{M}])/gu, "had a good time"],
+  [/(?<![\p{L}\p{M}])(?:मुलाकात बहुत बढ़िया रहल|बातचीत बहुत बढ़िया रहल|मुलाकात बहुत खास रहल|सब बढ़िया रहल)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:मुलाकात नीमन रहल|हमनी के बातचीत बहुत नीमन रहल|बहुत नीमन लागल)(?![\p{L}\p{M}])/gu, "went well"],
+  [/(?<![\p{L}\p{M}])(?:ऊ बहुत नीमन बाड़न|ऊ बहुत नीमन बाड़ी|ऊ बहुत हँसमुख बाड़न|ऊ बहुत हँसमुख बाड़ी|ऊ बहुत समझदार बाड़न|ऊ बहुत मिलनसार बाड़न|ऊ बहुत मिलनसार बाड़ी|ऊ हमरा बहुत पसन पड़लन|ऊ हमरा बहुत पसन पड़ली)(?![\p{L}\p{M}])/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing
+  // it again. Named forms first, then the generic
+  // fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${BHO_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [/(?<![\p{L}\p{M}])फेर भेंट होखे(?![\p{L}\p{M}])/gu, "want to meet again"],
+];
+function bhojpuriFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!BHO_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(BHO_NAMED_DECLINE, keep);
+    out = out.replace(BHO_NAMED_DECLINE_MID, keep);
+    out = out.replace(BHO_NAMED_DECLINE_FER, keep);
+    out = out.replace(BHO_NAMED_DECLINE_SEE, keep);
+  }
+  for (const [rx, repl] of BHO_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1726,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = bhojpuriFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1779,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = bhojpuriFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
