@@ -60,6 +60,12 @@ const CONFUSABLES: Record<string, string> = {
   "ɫ": "l", "ɬ": "l", "ɳ": "n", "ɲ": "n", "ɶ": "oe",
   "ꞯ": "q", "ɹ": "r", "ᴚ": "r", "ɽ": "r", "ɺ": "r", "ɻ": "r", "ʂ": "s", "ʇ": "t",
   "ᴧ": "v", "ʍ": "w", "ʎ": "y", "ʑ": "z",
+  // Reversed C (U+2183 capital, U+2184 small): a Latin letterform with no NFKC
+  // decomposition, unlike the Roman numerals U+2160-U+217F which NFKC folds to
+  // letters. It reads as the c it shows ("divor\u2184e", "A\u2183-4821-XYZ"), so
+  // map the small form here; plain() lowercases the capital to it and the
+  // case-preserved skeleton uppercases the mapping back to C.
+  "\u2184": "c",
 };
 // Cherokee capitals look like Latin capitals; toLowerCase maps them to Cherokee small letters.
 for (const [c, l] of Object.entries({ "Ꭰ": "d", "Ꭱ": "r", "Ꭲ": "t", "Ꭵ": "i", "Ꭺ": "a", "Ꭻ": "j", "Ꭼ": "e", "Ꮃ": "w", "Ꮇ": "m", "Ꮋ": "h", "Ꮐ": "g", "Ꮓ": "z", "Ꮟ": "b", "Ꮤ": "w", "Ꮩ": "v", "Ꮪ": "s", "Ꮯ": "c", "Ꮮ": "l", "Ꮲ": "p", "Ꮶ": "k", "Ᏼ": "b", "Ꮻ": "o", "Ꭹ": "y", "Ꮍ": "y" })) {
