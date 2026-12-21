@@ -87,7 +87,7 @@ import { profileReviewFromEnv } from "./profile-review-factory.ts";
 import { profileReadRequest, savedProfileText } from "./profile-read.ts";
 import { step as stepProfileRead } from "@thenetwork/core/rules/savedProfileRead";
 import { profileFactEditMayRead, profileFactEditMayReplay } from "@thenetwork/core/rules/profileFactEdit";
-import { memberCommandOwner } from "./member-command.ts";
+import { memberCommandOwner, memberQuestion, publicNetworkAnswer } from "./member-command.ts";
 import { participationCommand, saveParticipationControl } from "./participation-controls.ts";
 import { agentSignalsOpenCase, handleAgentSignalReview, parseAgentSignals, recordAgentSignals } from "./agent-signals.ts";
 import { turnWatchMetrics } from "./turn-watch.ts";
@@ -461,7 +461,7 @@ export interface RunNetworkExternalMatchmakerTickOptions
 
 export type InboundOutcome =
   | "open" | "handled" | "duplicate" | "unknown_sender" | "ignored" | "ignored_group" | "status" | "reaction" | "safety"
-  | "invite_only" | "join_asked" | "joined" | "under_age" | "stopped" | "left" | "no_network" | "held" | "standing_intents" | "travel_presence" | "solo_events" | "exchange" | "external_fallback" | "member_tags" | "phone_change_link" | "photo_delete" | "photo_add" | AtomicReplyReason;
+  | "membership_status" | "invite_only" | "join_asked" | "joined" | "under_age" | "stopped" | "left" | "no_network" | "held" | "standing_intents" | "travel_presence" | "solo_events" | "exchange" | "external_fallback" | "member_tags" | "phone_change_link" | "photo_delete" | "photo_add" | AtomicReplyReason;
 
 const SIGNED_COMMAND_REPLIES: ReadonlySet<InboundOutcome> = new Set<InboundOutcome>([
   "participation_controls", "travel_presence", "solo_events", "profile_fact_edit", "calendar_invite", "standing_intents", "member_tags", "exchange", "gathering_rsvp", "inbox_updates", "career_candidate_search", "bounded_home_help", "member_invitation_delivery", "phone_change_link", "photo_delete", "photo_add",
@@ -3847,7 +3847,8 @@ export class NetworkService implements RuntimeHost {
     const profileApp = dedicated ? undefined : profileReadRequest(ev.text, this.apps)?.app;
     const survey = dedicated ? undefined : interruptionFeedbackAnswer(ev.text);
     const surveyApp = survey && isAppId(survey.app) ? survey.app : undefined;
-    const keywordApp = dedicated || profileApp || surveyApp ? undefined : this.namedApp(ev.text);
+    const namesNetwork = !!this.inboundTurn() && !ev.mediaUrls?.length && memberQuestion(ev.text)?.namedNetwork;
+    const keywordApp = dedicated || profileApp || surveyApp ? undefined : namesNetwork ? "ntwrk" : this.namedApp(ev.text);
     const e164 = normalizePhone(ev.from);
     const bare = lower(ev.text.trim()).replace(/[.!?]+$/, "");
     const pendingEnrollmentAnswer = !!keywordApp && (bare === keywordApp || bare === publicAppId(keywordApp)) && !!this.runtimeFor(keywordApp)
@@ -4775,6 +4776,25 @@ export class NetworkService implements RuntimeHost {
     return out;
   }
 
+  /** Reused on delivery replay so an earlier read cannot speak for a changed account or switch. */
+  private async membershipReply(tx: SQL, rt: NetworkRuntime, memberId: MemberId, e164: string, text: string, matching: boolean) {
+    const binding = await memberCommandOwner(tx, this.accountsFor(tx), { app: rt.app, memberId, e164 });
+    if (!binding?.member || this.runtimeForHome(rt.app.id, binding.member.home_city) !== rt) return;
+    const question = memberQuestion(text);
+    const info = question && publicNetworkAnswer(question.kind);
+    if (info) return info;
+    const paused = effectiveParticipation(binding.member, this.clock.now()).state === "paused";
+    const regionOn = rt.matchingAllowed && matching && binding.member.home_city === rt.city;
+    const status = !regionOn
+      ? paused ? "You paused introductions. New introductions are also paused here." : "New introductions are paused here."
+      : paused ? "You paused introductions. Say “resume matching” to turn them back on."
+      : question ? "Introductions are open in your area. That alone doesn’t confirm your eligibility or a match."
+      : "This message didn’t start a new search. Tell me who you’d like to meet.";
+    if (!question) return `You’ve already joined The Network. ${status} Ask “Anything fun?” for public events.`;
+    const alert = question.kind === "notification" ? " I can’t promise a match alert." : "";
+    return `${status}${alert}${this.notify ? " Text UPDATES to check your inbox." : ""}`;
+  }
+
   private memberUnit(rt: NetworkRuntime, memberId: MemberId, ev: Extract<ChannelEvent, { kind: "message" }>, rowId: string, kw: ReturnType<typeof platformKeyword>, systemReply?: string, fromAssistant = false, reportReply?: SharedReportChoiceOwner, allowOnboardingReply = false): Promise<InboundOutcome> {
     const keyword = kw === "stop" || kw === "stop_all" ? "STOP" : kw === "start" ? "START" : kw === "help" ? "HELP" : undefined;
     return rt.unitOfWork(async n => {
@@ -4797,22 +4817,16 @@ export class NetworkService implements RuntimeHost {
         const membership = await this.people.getMembership(person.id, rt.app.id);
         if (membership?.memberId !== memberId || membership.state !== "active" || membership.review !== null) return "ignored";
       }
-      if (signedDirect && !reportReply && rt.app.id === "ntwrk" && /^join\s/i.test(ev.text.trim())
-        && this.namedApp(ev.text) === rt.app.id && rt.signedMemberTurn(memberId, rowId)) {
+      if (signedDirect && !reportReply && rt.app.id === "ntwrk" && !ev.mediaUrls?.length
+        && (memberQuestion(ev.text) || (/^join\s/i.test(ev.text.trim()) && this.namedApp(ev.text) === "ntwrk"))
+        && rt.signedMemberTurn(memberId, rowId)) {
         rt.unit.memberCommand = async tx => {
-          const owner = { app: rt.app, memberId, e164: signedDirect.from };
-          const binding = await memberCommandOwner(tx, this.accountsFor(tx), owner);
-          if (!binding?.member) return;
-          const status = !rt.matchingAllowed || !n.matchingEnabled()
-            ? "New introductions are paused here."
-            : effectiveParticipation(binding.member, t).state === "paused"
-              ? "You paused introductions. Say “resume matching” to turn them back on."
-              : "This message didn’t start a new search. Tell me who you’d like to meet.";
+          const body = await this.membershipReply(tx, rt, memberId, signedDirect.from, ev.text, n.matchingEnabled());
+          if (!body) return;
           rt.unit.inbound = inbound;
-          rt.guardedSystemReply(memberId, `sys:${rowId}`,
-            `You’ve already joined The Network. ${status} Ask “Anything fun?” for public events.`, "membership_status");
+          rt.guardedSystemReply(memberId, `sys:${rowId}`, body, "membership_status");
         };
-        return "handled" as const;
+        return "membership_status" as const;
       }
       const careerSearch = commandText && isCareerDomain(rt.app.id) && careerSearchCommand(ev.text);
       if (careerSearch) {
@@ -5757,6 +5771,20 @@ export class NetworkService implements RuntimeHost {
       return "under_age";
     };
     if (answer.phase === "RefuseAge") return declineAge(false);
+    // A question during signup must never supply a name or consent. Preserve the
+    // pending answer and apply the same recorded age floor and reply limits.
+    const question = memberQuestion(ev.text);
+    if (question || (p?.age != null && !p.name && /[?？]/u.test(ev.text) && statedAge === undefined)) {
+      if (floor !== undefined && !canJoinApp(floor, app)) return declineAge(false);
+      const info = sharedNetwork && this.inboundTurn() && question && !ev.mediaUrls?.length
+        ? publicNetworkAnswer(question.kind) ?? "I need an active Network membership to check introductions."
+        : undefined;
+      const prompt = p?.age != null && !p.name ? c.joinNeedName
+        : info && !p ? "To start signup, text JOIN NETWORK." : ask;
+      const { count } = await this.people.hit(`join_ask:${app.id}:${key}`, DAY, t);
+      if (count <= 3) await this.direct(rt, ev.from, info ? `${info} ${prompt}` : prompt, `sys:${rowId}`, "reply");
+      return "join_asked";
+    }
     if (answer.phase === "AskForHome") return requestHome();
     if (answer.phase === "AskForAge") {
       const nextBirthChoice = said.unclearDate ? said.unclearDate.monthFirstKey : null;
@@ -7168,7 +7196,7 @@ export class NetworkService implements RuntimeHost {
       // DELETE PHOTOS works on every line, even when no Love runtime can answer.
       // The inbound still resets the line once, without recording a collected reply.
       const silentPhotoDelete = outcome === "photo_delete" && collected.length === 0;
-      if ((!SIGNED_COMMAND_REPLIES.has(outcome) || silentPhotoDelete) && outcome !== "gathering_followup" && accountEligible && binding && binding.membership.memberId === turn.memberId) {
+      if (outcome !== "membership_status" && (!SIGNED_COMMAND_REPLIES.has(outcome) || silentPhotoDelete) && outcome !== "gathering_followup" && accountEligible && binding && binding.membership.memberId === turn.memberId) {
         await this.lineAdapter()?.engaged?.(input.from);
       }
       if (outcome === "open" && !collected.length && turn.app && turn.memberId) {
@@ -7305,6 +7333,20 @@ export class NetworkService implements RuntimeHost {
         const rt = handled.app && memberId ? await this.runtimeOfMember(handled.app, memberId) : undefined;
         const binding = rt && memberId && await rt.scoped(tx => memberCommandOwner(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: input.from }));
         if (!binding || !binding.member) return json({error: "turn_participation_account_changed", retryable: false}, 409);
+      }
+      if (handled.reason === "membership_status" && handled.replyKind === "reply" && handled.replies.length) {
+        const memberId = handled.memberId;
+        const rt = handled.app === "ntwrk" && memberId ? await this.runtimeOfMember("ntwrk", memberId) : undefined;
+        const current = rt && memberId ? await rt.readState(net => rt.scoped(tx =>
+          this.membershipReply(tx, rt, memberId, input.from, input.text, net.matchingEnabled()))) : undefined;
+        if (!current || handled.replies.length !== 1 || handled.replies[0] !== current)
+          return json({ error: "turn_membership_changed", retryable: false }, 409);
+      }
+      if (handled.reason === "join_asked" && handled.replyKind === "reply" && handled.app && handled.replies.length && memberQuestion(input.text)) {
+        const current = await admission(handled.app);
+        const joined = current.person && await this.people.getMembership(current.person.id, handled.app);
+        if (!current.allowed || (current.age !== undefined && !canJoinApp(current.age, this.apps[handled.app])) || joined?.state === "active")
+          return json({ error: "turn_onboarding_changed", retryable: false }, 409);
       }
       if (handled.reason === "solo_events" && handled.replies.length) {
         const rt = handled.app && handled.memberId ? await this.runtimeOfMember(handled.app, handled.memberId) : undefined;

@@ -729,6 +729,8 @@ test("a Network member's question that names a seat or swap word does not post a
 // spec/soloConciergeJourney.md, "Story: Get current public ideas without involving other members"
 test("a repeat join checks this membership and offers a real solo next step while introductions are paused", async () => {
   const phone = "+12125550982";
+  const initialAt = clock.now() + MINUTE;
+  const first = { ...turn("first-value-before-enrollment", phone, "What is The Network?"), receivedAt: initialAt };
   const ask = async (step: string, text: string) => {
     clock.advance(MINUTE);
     const request = turn(`first-value-${step}`, phone, text);
@@ -739,8 +741,18 @@ test("a repeat join checks this membership and offers a real solo next step whil
     return value;
   };
   const before = escaped;
+  const info = await ask("before-enrollment", "What is The Network?");
+  expect(info).toMatchObject({ reason: "onboarding_asked", memberId: null, accountEligible: false, replyKind: "reply" });
+  expect(info.replies.join(" ")).toMatch(/things to do.*people to meet/i);
+  expect(info.replies.at(-1)).toMatch(/JOIN NETWORK/);
+  expect(info.replies.at(-1)).not.toMatch(/birthday|first name/i);
+  expect(await service.accounts.personFor(phone)).toBeFalsy();
   expect(await ask("new", "join network")).toMatchObject({ outcome: "handled", reason: "onboarding_asked" });
   expect(await ask("join", "Casey, 30")).toMatchObject({ reason: "joined" });
+  expect((await post(first)).status).toBe(409);
+  const paused = await ask("early", "Any matches?");
+  expect(paused).toMatchObject({ outcome: "handled", app: "ntwrk", delivery: "collected" });
+  expect(paused.replies).toEqual([expect.stringMatching(/introductions.*paused/i)]);
   await ask("interest", "Friends, that's all");
   await ask("location", "I live in Greenpoint and like climbing.");
   await ask("time", "Tuesday after 6 pm");
@@ -755,7 +767,35 @@ test("a repeat join checks this membership and offers a real solo next step whil
   expect(receipt.replies[0]).toMatch(/introductions.*paused/i);
   expect(receipt.replies[0]).toMatch(/anything fun/i);
   expect(receipt.replies[0]).not.toMatch(/Casey|friends[.]help|Greenpoint|climbing/i);
+  for (const [key, question, answer] of [
+    ["pause", "Is matching paused?", /introductions.*paused/i],
+    ["spacing", "Any matches ?", /introductions.*paused/i],
+    ["activate", "Is matching on The Network?", /introductions.*paused/i],
+    ["product", "What is the network?", /The Network.*things to do.*people to meet/i],
+    ["roster", "Who else has joined the network?", /member list.*private/i],
+    ["status", "Any matches on The Network?", /introductions.*paused/i],
+    ["alert", "Will you let me know when I have a match?", /introductions.*paused/i],
+  ] as const) {
+    const read = await ask(key, question);
+    expect(read, question).toMatchObject({ outcome: "handled", app: "ntwrk", delivery: "collected" });
+    expect(read.replies).toEqual([expect.stringMatching(answer)]);
+    expect(read.replies[0]).not.toMatch(/slop[.]date|friends[.]help|Greenpoint|climbing|Casey|I.ll (ping|notify|text|let)|you.ll (get|hear)/i);
+  }
   expect(await service.people.memberships(person.id)).toEqual(memberships);
+  const savedQuestion = turn("verified-pause-change", phone, "Any matches?");
+  expect((await post(savedQuestion)).status).toBe(200);
+  const region = service.runtimeFor("ntwrk")!;
+  const current = await service.people.getMembership(person.id, "ntwrk");
+  if (!current) throw new Error("No active member to check");
+  await region.scoped(tx => tx`update network.members set participation_state='paused' where app_id='ntwrk' and id=${current.memberId}`);
+  expect((await post(savedQuestion)).status).toBe(409);
+  const both = await ask("dual-pause", "Is matching paused?");
+  expect(both.replies[0]).toMatch(/also paused here/i);
+  expect(both.replies[0]).not.toMatch(/resume matching/i);
+  await region.scoped(tx => tx`update network.members set participation_state='normal' where app_id='ntwrk' and id=${current.memberId}`);
+  const earlier = await ask("inbox", "UPDATES");
+  expect(earlier).toMatchObject({ outcome: "handled", delivery: "collected" });
+  expect(earlier.replies.length).toBeGreaterThan(0);
   const url = "https://www.nycgovparks.org/events/2026/10/13/beginner-climbing";
   expect(await importPublicEvents(sql, clock, async () => Response.json([{
     guid: "9812", title: "Beginner climbing night", categories: "Climbing | All ages", location: "McCarren Park",
@@ -769,6 +809,32 @@ test("a repeat join checks this membership and offers a real solo next step whil
   await ask("stop", "STOP");
   const stopped = await ask("after-stop", "join network");
   expect(stopped.replies.join(" ")).not.toMatch(/already.*joined|anything fun|Casey|Greenpoint/i);
+  const afterStop = await ask("status-after-stop", "Any matches?");
+  expect(afterStop.replies.join(" ")).not.toMatch(/introductions|your matches|Casey|Greenpoint/i);
+  for (const [suffix, target] of [["1", "friends"], ["2", "network"]] as const) {
+    const sender = "+1212555087" + suffix;
+    const send = async (id: string, text: string) => {
+      clock.advance(MINUTE);
+      return (await post(turn(`pending-${suffix}-${id}`, sender, text))).json();
+    };
+    await send("join", `JOIN ${target}`);
+    await send("age", "30");
+    if (target === "friends") {
+      const lookup = await send("about", "What is The Network?");
+      expect(lookup.app).toBe("ntwrk");
+      expect(lookup.replies.at(-1)).toMatch(/JOIN NETWORK/);
+      expect(lookup.replies.at(-1)).not.toMatch(/birthday|first name/i);
+    }
+    const reply = await send("status", "Any matches?");
+    expect(reply).toMatchObject({ app: target === "network" ? "ntwrk" : "friends", memberId: null });
+    expect(await service.accounts.personFor(sender)).toBeFalsy();
+    expect(await send("name", "Cameron")).toMatchObject({ reason: "joined" });
+  }
+  const declined = "+12125550873";
+  await post(turn("decline-known-age", declined, "JOIN NETWORK, 12"));
+  const followUp = await (await post(turn("decline-question", declined, "Any matches?"))).json();
+  expect(followUp.replies.join(" ")).not.toMatch(/join network|to get started|introductions are on/i);
+  expect(await service.accounts.personFor(declined)).toBeFalsy();
   expect(escaped).toBe(before);
 });
 
