@@ -55,8 +55,10 @@ function relabel<T>(v: T, ids: ReadonlyMap<string, string>): T {
   if (Array.isArray(v)) return v.map(x => relabel(x, ids)) as T;
   if (v instanceof Map) return new Map([...v].map(([k, x]) => [relabel(k, ids), relabel(x, ids)])) as T;
   if (v instanceof Set) return new Set([...v].map(x => relabel(x, ids))) as T;
-  if (v !== null && typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype)
-    return Object.fromEntries(Object.entries(v).map(([k, x]) => [ids.get(k) ?? k, relabel(x, ids)])) as T;
+  if (v !== null && typeof v === "object" && !(v instanceof Date) && !(v instanceof RegExp)) {
+    const relabelled = Object.fromEntries(Object.entries(v).map(([k, x]) => [ids.get(k) ?? k, relabel(x, ids)]));
+    return Object.setPrototypeOf(relabelled, Object.getPrototypeOf(v)) as T;
+  }
   return v;
 }
 
