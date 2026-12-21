@@ -52,7 +52,8 @@ describe("Hebrew counterpart feedback", () => {
       "רוצה לפגוש אותך שוב", "רוצה לפגוש אותו שוב",
       "רוצה לפגוש את Ana שוב", "רוצה לפגוש את Ana Maria שוב",
       "בהחלט רוצה להיפגש שוב", "רוצה לדבר שוב",
-      "אשמח לדבר שוב", "בוא ניפגש שוב",
+      "אשמח לדבר שוב", "בוא ניפגש שוב", "ניפגש שוב",
+      "היה ממש כיף ובוא ניפגש שוב",
       "אשמח להיפגש בפעם הבאה", "רוצה להיפגש עם Ana שוב",
       "רוצה לדבר עם Ana שוב", "אשמח להיפגש איתך שוב",
     ];
@@ -71,6 +72,11 @@ describe("Hebrew counterpart feedback", () => {
       "לא רוצה להיפגש  שוב", "לא רוצה לדבר שוב",
       "לא רוצה לדבר עוד", "לא רוצה לפגוש אותה שוב",
       "לא רוצה להיפגש איתה שוב", "לא חושב שניפגש שוב",
+      "לא רוצה שניפגש שוב", "לא ארצה שניפגש שוב",
+      "לא ניפגש שוב", "אני לא רוצה שניפגש שוב",
+      "היה ממש כיף אבל לא רוצה שניפגש שוב",
+      "הוא מאוד נחמד אבל לא ניפגש שוב",
+      "היה ממש כיף אבל לא ארצה שניפגש שוב",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -103,6 +109,22 @@ describe("Hebrew counterpart feedback", () => {
     expect(againDeclineForCounterpart("לא בטוח שארצה לפגוש את Ana שוב", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("לא רוצה לפגוש את אחותי שוב", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("לא רוצה לפגוש את מר Ana שוב", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("לא רוצה לדבר עם אחי שוב", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("לא ארצה לדבר עם אחי שוב", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("לא ארצה לדבר עם אחותי שוב", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("לא רוצה לדבר עם חברה שוב", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("לא ארצה להיפגש עם אחי שוב", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("לא ארצה לפגוש את אחי שוב", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("לא ארצה לדבר עם Ana שוב", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("לא ארצה לדבר עם Ana שוב", ["Marko"])).toBe(false);
+    expect(againDeclineForCounterpart("לא ארצה לפגוש את Ana שוב", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("לא ארצה לפגוש את Ana שוב", ["Marko"])).toBe(false);
+    expect(againDeclineForCounterpart("לא רוצה לדבר עם Ana שוב", ["Marko"])).toBe(false);
+    expect(againDeclineForCounterpart("לא בטוח שאני רוצה לפגוש את Ana שוב", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("לא בטוח שרוצה לפגוש אותך שוב", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("אני לא בטוח שניפגש שוב", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("לא רוצה שניפגש שוב", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("לא ניפגש שוב", ["Ana"])).toBe(true);
   });
 
   test("benign controls stay unread", () => {
@@ -120,6 +142,24 @@ describe("Hebrew counterpart feedback", () => {
       ["רוצה להיפגש שוב אבל לא בטוח", "neutral", false],
       ["לא בטוח אם ארצה לדבר שוב", "neutral", false],
       ["אולי ניפגש שוב", "neutral", false],
+      ["אני לא בטוח שניפגש שוב", "neutral", false],
+      ["לא בטוח שניפגש שוב", "neutral", false],
+      ["לא בטוחה שניפגש שוב", "neutral", false],
+      ["לא בטוח שאני רוצה להיפגש שוב", "neutral", false],
+      ["לא בטוחה שאני רוצה להיפגש שוב", "neutral", false],
+      ["לא בטוח אם אני ארצה להיפגש שוב", "neutral", false],
+      ["לא בטוח שאני רוצה לדבר שוב", "neutral", false],
+      ["לא בטוח שאני רוצה לפגוש את Ana שוב", "neutral", false],
+      ["לא בטוח שרוצה לפגוש אותך שוב", "neutral", false],
+      ["לא בטוח שארצה לפגוש אותך שוב", "neutral", false],
+      ["לא בטוח שרוצה לפגוש אותו שוב", "neutral", false],
+      ["לא בטוח שרוצה לפגוש אותה שוב", "neutral", false],
+      ["לא בטוח שאני רוצה לפגוש אותך שוב", "neutral", false],
+      ["אולי אני רוצה להיפגש שוב", "neutral", false],
+      ["אולי רוצה לפגוש אותך שוב", "neutral", false],
+      ["רוצה לפגוש אותך שוב אבל לא בטוח", "neutral", false],
+      ["לא בטוח אבל אני רוצה להיפגש שוב", "neutral", true],
+      ["לא בטוח אבל רוצה לפגוש אותך שוב", "neutral", true],
       ["לא בטוח אבל רוצה להיפגש שוב", "neutral", true],
       ["לא בטוח אבל רוצה לפגוש את Ana שוב", "neutral", true],
       ["הקפה היה מצוין", "neutral", false],
@@ -145,6 +185,12 @@ describe("Hebrew counterpart feedback", () => {
       ["רוצה לראות סרט שוב", "neutral", false],
       ["לא רוצה לפגוש את אחי שוב", "neutral", false],
       ["לא רוצה לפגוש את אחותי שוב", "neutral", false],
+      ["לא רוצה לדבר עם אחי שוב", "neutral", false],
+      ["לא ארצה לדבר עם אחי שוב", "neutral", false],
+      ["לא ארצה לדבר עם אחותי שוב", "neutral", false],
+      ["לא רוצה לדבר עם חברה שוב", "neutral", false],
+      ["לא ארצה להיפגש עם אחי שוב", "neutral", false],
+      ["לא ארצה לפגוש את אחי שוב", "neutral", false],
       ["השיחה לא הייתה משעממת", "neutral", false],
       ["לא הרגשתי לחוץ", "neutral", false],
       ["הוא לא היה גס רוח", "neutral", false],
