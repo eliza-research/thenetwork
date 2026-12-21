@@ -1536,6 +1536,198 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Occitan counterpart feedback, read from one table:
+// every cue is rewritten to the canonical English
+// shape the readers below already read, so
+// "l'encontre es estat excellent", "i a una bona
+// quimia entre nosautres", "avèm res en comun",
+// "me soi sentit mal a l'aise", "vòli te veire un
+// autre còp" and "vòli pas te veire un autre còp"
+// land in the same positive / negative / again /
+// decline states as their English forms. The text
+// is NFC normalized first and runs of whitespace
+// collapse to one space, so a double-spaced decline
+// still declines, while the space inside a two-word
+// name is kept. A name stands after "veire" in
+// "vòli pas veire ... un autre còp" and after
+// "rescontrar" in "vòli pas rescontrar ... un autre
+// còp" / "ai pas d'interès a rescontrar ... un autre
+// còp" ("vòli pas veire ana un autre còp", "vòli pas
+// rescontrar ana maria un autre còp"), so a captured
+// name is one or two full Unicode tokens there,
+// matched literally and only that name: "josé" is
+// never read as "jos", declining "robin" never
+// declines "rob", and an internal hyphen is part of
+// the name, so declining "alpha-beta" never declines
+// "beta" (or "alpha") alone. Guards run first:
+// gratitude ("mercés fòrça" is thanks, not a repeat;
+// "mercés tornarmai" is thanks again), a hedge
+// ("soi pas segur, vòli te veire un autre còp",
+// "benlèu nos tornarem veire", "soi pas segur, vòli
+// veire ana un autre còp") and a negated negative
+// ("l'encontre es pas estat enutjós", "sès pas estat
+// maleducat") stay unread, matching the English
+// readers; a hedge prefix before a meet-again cue
+// never sets again, the hedge consumes its repeat
+// cue for a named counterpart exactly as for an
+// unnamed one, never swallows a negated decline,
+// and stops at a contrast-clause boundary, so "soi
+// pas segur, mas vòli te veire un autre còp" still
+// reads as a yes. A negated meet-again, with any
+// refusal frame ("vòli pas te rescontrar un autre
+// còp", "vòli pas te veire un autre còp", "ai pas
+// d'interès a te rescontrar un autre còp"), is a
+// decline, never an again, and is matched before
+// the generic fallback, so praise plus refusal
+// still declines and declining ana never declines
+// marko. Praise and dislike stay anchored to the
+// meeting or the person, and the unrelated-subject
+// guard runs before any generic reading: a film as
+// subject with a feedback adjective ("lo film es
+// estat excellent" / "lo film es estat enutjós",
+// "lo cafè es estat bon") is not counterpart
+// sentiment, and neither are food, coffee, music,
+// weather, a venue or its staff, and a film or a
+// sibling ("vòli pas veire mon fraire un autre
+// còp", or the affirmative "vòli veire ma sòrre un
+// autre còp") never flips the counterpart on file.
+// Chemistry praise ("i a una bona quimia entre
+// nosautres") rewrites to "really enjoyed", never
+// "we clicked", which the again reader reads as a
+// repeat. A body with no Occitan marker is left
+// untouched. Word boundaries are Unicode
+// lookarounds, since \b is ASCII-only and never
+// fires around accented letters.
+const OC_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:encontre|conversacion|serada|excellenta|bèu|bèla|agradat|agrada|quimia|comun|enutjós|enutjosa|terribla|orrìble|maleducat|mercés|benlèu|segur|fraire|sòrre|film|cafè|musica|temps|cadièra|fatigat|deman|atmosfèra|divertit|divertits|agradable|simpatica|estranha|estranh|mediòcre|especial|interès|besonh|vòli|rescontrar|veire|parlar|nosautres|gaire|fòrça|facil|compatibles|sentit|aise|tornarem|podèm|espèri|sufís|manjar|luòc|escotar|aquò|lèu|avèm|sèm|sès|soi|incomòde|incomòda|tornarmai|clicat|tipe|passat|passada)(?![\p{L}\p{M}])/u;
+const OC_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const OC_NAME_STOP = String.raw`(?:fraire|sòrre|mon|ma|film|musica|cafè|manjar|mercés|benlèu|segur|tu|te|vòli|veire|rescontrar|interès|ai|lo|la|amb|parlar|pas|fòrça|a|de|en|que|un|autre|còp)`;
+const OC_NAME = String.raw`(?<name>(?!${OC_NAME_STOP}(?![\p{L}\p{M}]))${OC_WORD}(?: (?!${OC_NAME_STOP}(?![\p{L}\p{M}]))${OC_WORD})?)`;
+const OC_GUARDED_NAME = String.raw`(?:(?!${OC_NAME_STOP}(?![\p{L}\p{M}]))${OC_WORD}(?: (?!${OC_NAME_STOP}(?![\p{L}\p{M}]))${OC_WORD})?)`;
+const OC_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])vòli pas veire ${OC_NAME} un autre còp(?![\p{L}\p{M}])`,
+  "gu",
+);
+const OC_NAMED_DECLINE_MEET = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])vòli pas rescontrar ${OC_NAME} un autre còp(?![\p{L}\p{M}])`,
+  "gu",
+);
+const OC_NAMED_DECLINE_INTEREST = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])ai pas d'interès a rescontrar ${OC_NAME} un autre còp(?![\p{L}\p{M}])`,
+  "gu",
+);
+const OC_REPEAT_CUE = String.raw`(?:vòli te veire un autre còp|vòli te rescontrar un autre còp|vòli parlar amb tu un autre còp|vòli veire ${OC_GUARDED_NAME} un autre còp|vòli rescontrar ${OC_GUARDED_NAME} un autre còp|espèri que nos tornarem veire|podèm nos tornar veire|nos tornarem veire|vòli tornar far aquò)`;
+const OC_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "mercés fòrça" reads
+  // as "thanks", which the again reader strips.
+  [/(?<![\p{L}\p{M}])(?:mercés tornarmai|tornarmai mercés)(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:mercés fòrça|mercés)(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("mas")
+  // and never swallowing a negated decline.
+  [/(?<![\p{L}\p{M}])benlèu nos tornarem veire(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])soi pas segur,? ${OC_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${OC_REPEAT_CUE},? mas soi pas segur(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A sibling never flips the counterpart on file,
+  // as object of a decline or of an affirmative
+  // repeat.
+  [/(?<![\p{L}\p{M}])vòli pas veire (?:mon fraire|ma sòrre) un autre còp(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])vòli veire (?:mon fraire|ma sòrre) un autre còp(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])vòli veire lo film un autre còp(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])vòli pas veire lo film un autre còp(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])vòli escotar la musica un autre còp(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as
+  // subject with a feedback adjective ("lo film es
+  // estat excellent" / "lo film es estat enutjós",
+  // "lo cafè es estat bon"), food, weather, a venue
+  // or its staff is not counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:lo film|la musica) es estat (?:excellent|enutjós|orrìble)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])la musica es estada (?:excellenta|enutjosa|terribla)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:lo cafè|lo temps) es estat (?:bon|orrìble|excellent)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])lo manjar es estat (?:bon|orrìble)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])lo luòc es estat bèu(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])lo personal es estat (?:agradable|maleducat)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])la cadièra es estada incomòda(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise
+  // of the counterpart: the object guard runs
+  // before any generic reading, for dislike as for
+  // praise.
+  [/(?<![\p{L}\p{M}])m'agrada (?:lo cafè|lo film|lo manjar|la musica)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])m'agrada pas (?:lo cafè|lo film|lo manjar|la musica)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])l'encontre es pas estat enutjós(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])la conversacion es pas estada enutjosa(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])sès pas estat maleducat(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])l'encontre es pas estat estranh(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])l'encontre es pas estat orrìble(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  [/(?<![\p{L}\p{M}])me soi pas sentit mal a l'aise(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again reads
+  // again=false, never again=true, and a named
+  // decline declines only that name.
+  [OC_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [OC_NAMED_DECLINE_MEET, "don't want to meet them again"],
+  [OC_NAMED_DECLINE_INTEREST, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:vòli pas te rescontrar un autre còp|vòli pas te veire un autre còp|ai pas d'interès a te rescontrar un autre còp)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])un còp sufís(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ai pas besonh d'un autre encontre(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not
+  // my type. Negated positives run before the
+  // positive forms they contain.
+  [/(?<![\p{L}\p{M}])(?:i a pas de quimia entre nosautres|ges de quimia entre nosautres)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])(?:avèm res en comun|res en comun)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])avèm pas gaire en comun(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])(?:sès pas mon tipe|sèm pas compatibles)(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:l'encontre m'a pas agradat|la conversacion m'a pas agradat|me soi pas divertit)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:avèm pas clicat|la conversacion s'es pas plan passada)(?![\p{L}\p{M}])/gu, "didn't click"],
+  [/(?<![\p{L}\p{M}])(?:sès estat maleducat|sès maleducat)(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])l'encontre es pas estat excellent(?![\p{L}\p{M}])/gu, "it wasn't great"],
+  [/(?<![\p{L}\p{M}])(?:l'encontre es pas estat bon|la conversacion es pas estada bona)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  // Negative: awkward, uncomfortable, boring,
+  // weird, meh. Bare adjectives stay anchored to
+  // the meeting or the person, so a self state
+  // ("soi fatigat") or a chair never reads, and the
+  // film-subject guard above runs before the bare
+  // boring form.
+  [/(?<![\p{L}\p{M}])(?:me soi sentit mal a l'aise|me soi sentit mal amb tu)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:l'encontre es estat orrìble|la conversacion es estada terribla|la serada es estada terribla)(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:l'encontre es estat enutjós|la conversacion es estada enutjosa|la serada es estada enutjosa)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:l'encontre es estat incomòde|l'atmosfèra es estada incomòda)(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])l'atmosfèra es estada estranha(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])l'encontre es estat (?:mediòcre|res d'especial)(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of
+  // the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which
+  // the again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:i a una bona quimia entre nosautres|avèm una bona quimia|avèm fòrça en comun|me soi sentit ben amb tu)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])es facil de parlar amb tu(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:me soi plan divertit|nos sèm plan divertits)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:l'encontre es estat (?:excellent|bèu|bon)|la conversacion es estada (?:excellenta|bona)|la serada es estada (?:excellenta|bèla))(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:s'es plan passat|tot s'es plan passat)(?![\p{L}\p{M}])/gu, "went well"],
+  [/(?<![\p{L}\p{M}])sès (?:agradable|simpatica)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:l'encontre m'a agradat fòrça|la conversacion m'a agradat fòrça|l'encontre m'a agradat)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting, or
+  // doing it again. Named forms first, then the
+  // generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${OC_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function occitanFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!OC_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(OC_NAMED_DECLINE_SEE, keep);
+    out = out.replace(OC_NAMED_DECLINE_MEET, keep);
+    out = out.replace(OC_NAMED_DECLINE_INTEREST, keep);
+  }
+  for (const [rx, repl] of OC_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1743,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = occitanFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1796,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = occitanFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
