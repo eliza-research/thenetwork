@@ -1593,7 +1593,7 @@ const HY_NAMED_DECLINE = new RegExp(
   "gu",
 );
 const HY_OBJECT = String.raw`(?:սուրճ|երաժշտություն|ֆիլմ|ուտելիք)`;
-const HY_HEDGE_GAP = String.raw`(?:(?!բայց|այլևս չեմ ուզում|չեմ ուզում)[^.!?;])*?`;
+const HY_HEDGE_GAP = String.raw`(?:(?!բայց|այլևս չեմ ուզում|չեմ ուզում)[^.!?;։])*?`;
 const HY_REPEAT_CUE = String.raw`(?:կրկին (?:ուզում եմ|ցանկանում եմ)|(?:ուզում եմ|ցանկանում եմ) կրկին|հաճույքով կրկին կհանդիպեմ)(?: (?:${HY_TOKEN}(?: ${HY_TOKEN})?-ի հետ|քեզ հետ|նրա հետ))?(?: (?:հանդիպել|խոսել|հանդիպեմ))?`;
 const HY_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "շնորհակալություն" reads
@@ -1604,10 +1604,10 @@ const HY_FEEDBACK_TABLE: [RegExp, string][] = [
   // its repeat cue within its own clause, stopping at a
   // contrast-clause boundary ("բայց") and never swallowing
   // a negated decline.
-  [new RegExp(String.raw`վստահ չեմ (?:որ )?${HY_REPEAT_CUE}`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`վստահ չեմ,? (?:որ )?${HY_REPEAT_CUE}`, "gu"), "not sure about meeting"],
   [new RegExp(String.raw`գուցե ${HY_REPEAT_CUE}`, "gu"), "not sure about meeting"],
   [new RegExp(String.raw`գուցե${HY_HEDGE_GAP}${HY_REPEAT_CUE}`, "gu"), "not sure about meeting"],
-  [new RegExp(String.raw`${HY_REPEAT_CUE} բայց վստահ չեմ`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`${HY_REPEAT_CUE},? բայց վստահ չեմ`, "gu"), "not sure about meeting"],
   [/գուցե կրկին հանդիպենք/gu, "not sure about meeting"],
   [/վստահ չեմ ուզում եմ թե ոչ կրկին խոսել/gu, "not sure about meeting"],
   // Unrelated subjects stay unread: food, weather, a film, a
@@ -1636,6 +1636,7 @@ const HY_FEEDBACK_TABLE: [RegExp, string][] = [
   [HY_NAMED_DECLINE, "don't want to meet them again"],
   [/այլևս չեմ ուզում (?:հանդիպել|հանդիպեմ|խոսել|քեզ հետ հանդիպել|նրա հետ հանդիպել|նրա հետ խոսել|նրան հանդիպել)/gu, "don't want to meet them again"],
   [/(?:չեմ ուզում կրկին (?:հանդիպել|հանդիպեմ|խոսել)|կրկին հանդիպել չեմ ուզում)/gu, "don't want to meet them again"],
+  [/(?:այլևս )?չեմ (?:ուզում|ցանկանում),? որ կրկին հանդիպենք/gu, "don't want to meet them again"],
   [/այլևս չեմ պլանավորում հանդիպել/gu, "don't want to meet them again"],
   [/չեմ կարծում որ կրկին կհանդիպենք/gu, "don't want to meet them again"],
   [/մեկ անգամը բավական է(?: ինձ համար)?/gu, "don't want to meet them again"],
