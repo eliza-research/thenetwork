@@ -66,4 +66,29 @@ test("affirmative draft redirects to another match still work, including photo e
     target: { kind: "one", thread: { recipientMemberId: "maya" } },
     numbers: [1],
   });
+  expect(readPhotoMessage("scratch that, send it to Maya", ctx)).toMatchObject({
+    kind: "send",
+    target: { kind: "one", thread: { recipientMemberId: "maya" } },
+    numbers: [1],
+  });
+  expect(readPhotoMessage("never mind Alex, send it to Maya", ctx)).toMatchObject({
+    kind: "send",
+    target: { kind: "one", thread: { recipientMemberId: "maya" } },
+    numbers: [1],
+  });
+  expect(readPhotoMessage("don't send #2, send #1 to Maya", ctx)).toMatchObject({
+    kind: "send",
+    target: { kind: "one", thread: { recipientMemberId: "maya" } },
+    numbers: [1],
+  });
+  expect(readPhotoMessage("changed my mind, send it to Maya", ctx)).toMatchObject({
+    kind: "send",
+    target: { kind: "one", thread: { recipientMemberId: "maya" } },
+    numbers: [1],
+  });
+  expect(readPhotoMessage("send #1, #2 to Maya", ctx)).toMatchObject({
+    kind: "send",
+    target: { kind: "one", thread: { recipientMemberId: "maya" } },
+    numbers: [1, 2],
+  });
 });

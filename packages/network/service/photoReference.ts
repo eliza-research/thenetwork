@@ -601,26 +601,38 @@ function otherRecipient(words: string[], ctx: ReaderContext, draft: ReaderDraft)
 
 const REDIRECT_CANCEL = new Set(["don't", "dont", "never", "stop", "cancel", "withdraw", "unsend", "scratch"]);
 const SEND_GERUNDS = new Set(["sending", "sharing", "showing", "giving", "forwarding", "passing", "texting"]);
+const CLAUSE_BREAK = new Set([",", "but"]);
 
-function redirectNegated(words: string[], from: number): boolean {
-  if (words[from - 1] === "not") return true;
-  for (let i = 0; i < words.length; i++) {
-    const w = words[i]!, next = words[i + 1] ?? "";
+function clauseHasNegation(clause: string[], recipientAt: number): boolean {
+  if (recipientAt > 0 && clause[recipientAt - 1] === "not") return true;
+  for (let i = 0; i < clause.length; i++) {
+    const w = clause[i]!, next = clause[i + 1] ?? "";
     if (REDIRECT_CANCEL.has(w)) return true;
     if (w === "do" && next === "not") return true;
     if (w === "hold" && next === "off") return true;
-    if (w === "changed" && next === "my" && words[i + 2] === "mind") return true;
+    if (w === "changed" && next === "my" && clause[i + 2] === "mind") return true;
     if (w === "not" && (VERBS.has(next) || SEND_GERUNDS.has(next))) return true;
   }
   return false;
+}
+
+function redirectClauseStart(words: string[], from: number): number {
+  for (let i = from - 1; i >= 0; i--) {
+    if (CLAUSE_BREAK.has(words[i]!)) return i + 1;
+  }
+  return 0;
 }
 
 function redirectOf(words: string[], original: string, ctx: ReaderContext, draft: ReaderDraft): PhotoReading | null {
   const found = otherRecipient(words, ctx, draft);
   if (!found) return null;
   const from = RECIPIENT_PREPS.has(words[found.at - 1] ?? "") ? found.at - 1 : found.at;
-  if (redirectNegated(words, from)) return null;
-  const phrase = [...words.slice(0, from), ...words.slice(found.at + found.len)].filter(w => !VERBS.has(w) && !AUX.has(w));
+  const clauseStart = redirectClauseStart(words, from);
+  const recipientClause = words.slice(clauseStart);
+  if (clauseHasNegation(recipientClause, from - clauseStart)) return null;
+  const dropPrefix = clauseStart > 0 && clauseHasNegation(words.slice(0, clauseStart - 1), -1);
+  const start = dropPrefix ? clauseStart : 0;
+  const phrase = [...words.slice(start, from), ...words.slice(found.at + found.len)].filter(w => !VERBS.has(w) && !AUX.has(w));
   const target = found.target;
   if (target.kind === "ask" && target.ambiguous) return { kind: "ambiguous_match" };
   const recipients = target.kind === "one" ? 1 : target.recipients;
