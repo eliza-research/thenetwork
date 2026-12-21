@@ -84,6 +84,41 @@ test.each([
     .toEqual([["Overnight craft market"], ["Overnight craft market"]]);
 });
 
+test.each([
+  ["Luma", "https://lu.ma/future-market", () => new LumaEventsProvider()],
+  ["Eventbrite", "https://www.eventbrite.com/e/future-market-1234", () => new EventbriteEventsProvider()],
+  ["Partiful", partifulUrl, () => new PartifulMemberEventsProvider({ submittedUrlsByCity: { nyc: [partifulUrl] } })],
+] as const)("%s floors a contradictory end at the start-day bound", async (_, url, makeProvider) => {
+  for (const endDate of ["2026-12-09T18:00:00-05:00", "2026-12-09"]) {
+    const clock = new SimClock(Date.parse("2026-12-10T17:00:00Z"));
+    const makeComposite = () => new CompositeExternalRecProvider({
+      clock, providers: [makeProvider()],
+      env: { LUMA_PUBLIC_CITY_DISCOVERY: "1", EVENTBRITE_PUBLIC_CITY_DISCOVERY: "1" },
+      fetchImpl: async () => new Response(`<script type="application/ld+json">${JSON.stringify({
+        "@type": "Event", name: "Future craft market", url,
+        startDate: "2026-12-11", endDate,
+        location: {
+          "@type": "Place", name: "Brooklyn Hall",
+          address: { "@type": "PostalAddress", addressLocality: "New York", addressRegion: "NY", addressCountry: "US" },
+        },
+      })}</script>`),
+    });
+    const cached = makeComposite();
+    const before = await cached.query(overnightQuery);
+    expect(before.items.map(item => item.title), endDate).toEqual(["Future craft market"]);
+    expect(before.items[0]?.startsAt, endDate).toBeUndefined();
+    expect(before.items[0]?.startsBefore, endDate).toBe(Date.parse("2026-12-12T05:00:00Z"));
+    clock.advance(Date.parse("2026-12-12T04:59:59Z") - clock.now());
+    const kept = [await cached.query(overnightQuery), await makeComposite().query(overnightQuery)];
+    expect(kept.map(result => result.items.map(item => item.title)), endDate)
+      .toEqual([["Future craft market"], ["Future craft market"]]);
+    clock.advance(1_000);
+    const dropped = [await cached.query(overnightQuery), await makeComposite().query(overnightQuery)];
+    expect(dropped.map(result => result.cacheHit), endDate).toEqual([true, false]);
+    expect(dropped.map(result => result.items.map(item => item.title)), endDate).toEqual([[], []]);
+  }
+});
+
 test("structured Eventbrite timed end clamps the local-midnight bound in fresh and cached reads", async () => {
   const clock = new SimClock(Date.parse("2026-12-11T22:00:00Z"));
   const makeComposite = () => new CompositeExternalRecProvider({

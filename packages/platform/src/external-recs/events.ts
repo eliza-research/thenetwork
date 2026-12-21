@@ -95,14 +95,14 @@ function parseIsoMs(raw: unknown): number | undefined {
   return Number.isFinite(ms) ? ms : undefined;
 }
 
-function dateOnlyLocalBound(raw: unknown, city: City): number | undefined {
+function dateOnlyLocalBound(raw: unknown, city: City, dayOffset = 1): number | undefined {
   if (!isDateOnlyString(raw)) return undefined;
   const date = new Date(raw.trim());
   if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== raw.trim()) return undefined;
-  return fromLocal(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate() + 1, 0, timeZoneOf(city));
+  return fromLocal(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate() + dayOffset, 0, timeZoneOf(city));
 }
 
-function parseEventDateTime(
+export function parseEventDateTime(
   raw: unknown,
   nowMs: number | undefined,
   city?: City,
@@ -116,8 +116,20 @@ function parseEventDateTime(
     // Do not set startsAt to UTC midnight (which becomes 19:00 EST and falsely triggers isAfterDark).
     // The event still ends with its local day (or its date-only end day), so expire
     // at that local midnight instead of a fixed UTC grace into the next morning.
+    // A valid timed end is the explicit cutoff, including one earlier the same
+    // day. An end at or before the start day begins contradicts the start
+    // date, so it is floored at the start-day bound instead of expiring a
+    // future event before its day begins.
+    const startBound = city ? dateOnlyLocalBound(trimmed, city) : undefined;
+    const startDayStart = city ? dateOnlyLocalBound(trimmed, city, 0) : undefined;
     const timedEnd = isDateOnlyString(endRaw) ? undefined : parseIsoMs(endRaw);
-    const startsBefore = timedEnd ?? (city ? dateOnlyLocalBound(endRaw, city) ?? dateOnlyLocalBound(trimmed, city) : undefined);
+    const endBound = timedEnd ?? (city ? dateOnlyLocalBound(endRaw, city) : undefined);
+    const startsBefore = endBound !== undefined && startDayStart !== undefined && endBound <= startDayStart
+      ? startBound
+      : endBound ?? startBound;
+    // Without a city no local midnight is known, so the legacy fixed UTC
+    // grace applies and no startsBefore bound is set. Every current provider
+    // passes its query city; this only covers a future city-less caller.
     const isPast = startsBefore !== undefined
       ? isEventPast(startsBefore, nowMs)
       : nowMs !== undefined && Number.isFinite(dayStartUtc) && dayStartUtc + 36 * HOUR <= nowMs;
@@ -650,7 +662,12 @@ export function parseEventbriteCityJsonLd(
       ? Math.max(localBound, parsed.startsBefore)
       : localBound ?? parsed.startsBefore;
     const endsAt = isDateOnlyString(ev.endDate) ? undefined : parseIsoMs(ev.endDate);
+    // Clamp to a valid timed end, but not to a contradictory end at or before
+    // the start day begins, which the shared parser floors to the start-day
+    // bound. This keeps Eventbrite consistent with Luma and Partiful.
+    const startDayStart = dateOnlyLocalBound(ev.startDate, city, 0);
     const startsBefore = laterBound !== undefined && endsAt !== undefined
+      && (startDayStart === undefined || endsAt > startDayStart)
       ? Math.min(laterBound, endsAt)
       : laterBound;
     const { startsAt, isPast } = parsed;

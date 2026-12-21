@@ -37,6 +37,7 @@ import {
   parameterizeLocalExchangeUrl,
   parseCompensationCents,
   parseEventbriteCityJsonLd,
+  parseEventDateTime,
   parseLumaPublicCityHtml,
   parseMunicipalOpenDataRows,
   rankExternalRecommendations,
@@ -633,6 +634,39 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
     });
     expect(res.candidates.map(c => c.title)).toEqual(["Partiful Multi Day"]);
     expect(res.candidates[0]!.startsBefore).toBe(Date.UTC(2026, 11, 14, 5, 0, 0));
+  });
+
+  test("date-only bound pins DST midnights, the year boundary, and the city-less fallback", () => {
+    const query = { city: "nyc", domain: "friendship", kind: "ExtPublicEvent", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 } as const;
+    const page = (startDate: string) =>
+      `<html><script type="application/ld+json">${JSON.stringify({
+        "@type": "Event",
+        name: "Boundary Night",
+        url: "https://lu.ma/boundary-night",
+        startDate,
+        location: { "@type": "Place", name: "Brooklyn Hall" },
+      })}</script></html>`;
+    const cases = [
+      // Spring-forward day in New York is 23 hours; its closing midnight is 04:00Z.
+      ["2026-03-08", "2026-03-09T04:00:00Z"],
+      // Fall-back day in New York is 25 hours; its closing midnight is 05:00Z.
+      ["2026-11-01", "2026-11-02T05:00:00Z"],
+      ["2026-12-31", "2027-01-01T05:00:00Z"],
+    ] as const;
+    for (const [startDate, bound] of cases) {
+      const boundMs = Date.parse(bound);
+      const kept = parseLumaPublicCityHtml(page(startDate), "nyc", query, 3600, boundMs - 1_000);
+      expect(kept.map(c => c.title), startDate).toEqual(["Boundary Night"]);
+      expect(kept[0]!.startsBefore, startDate).toBe(boundMs);
+      expect(parseLumaPublicCityHtml(page(startDate), "nyc", query, 3600, boundMs), startDate).toEqual([]);
+    }
+    // No city means no local midnight is known: the legacy fixed UTC grace
+    // (day start + 36h) still applies and no startsBefore bound is set.
+    // Every current provider passes its query city, so this only pins the
+    // fallback a future city-less caller would get.
+    const cityLess = parseEventDateTime("2026-12-11", Date.parse("2026-12-12T11:59:59Z"));
+    expect(cityLess).toEqual({ startsAt: undefined, startsBefore: undefined, isPast: false });
+    expect(parseEventDateTime("2026-12-11", Date.parse("2026-12-12T12:00:00Z")).isPast).toBe(true);
   });
 
   test("Luma (owned calendar API without ?city= + public JSON-LD), Eventbrite (org API + city JSON-LD, zero /v3/events/search/), Meetup, Partiful, ATS+Comp, Indeed MCP/Adzuna, and TaskRabbit/Thumbtack work cleanly", async () => {
