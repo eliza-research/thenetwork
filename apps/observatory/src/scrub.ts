@@ -62,6 +62,10 @@ export function scrubText(text: string, reveal: boolean): string {
   if (reveal) return text;
   // Canary refs first: their ids can look like handles or phone numbers.
   let t = (text ?? "").replace(CANARY_REF, "(ref [private])");
+  // Format characters (zero-width space/joiner, word joiner, soft hyphen, BOM) are invisible
+  // on screen, so "212\u200b555\u200b0102" reads as a phone number while no mask matches across
+  // them. The leak guard's plain() removes them before matching (core guard.ts); do the same.
+  t = t.replace(/\p{Cf}/gu, "");
   for (const m of EXTRA) t = t.replace(m.re, (x: string, keep?: unknown) => (m.when && !m.when(x) ? x : m.keep && typeof keep === "string" ? keep + m.label : m.label));
   const spans = OVERLAPPING_MASKS.flatMap(({ re, label }) => Array.from(t.matchAll(re), match => ({
     start: match.index + (/^[\s(]/.test(match[0]) ? 1 : 0),
