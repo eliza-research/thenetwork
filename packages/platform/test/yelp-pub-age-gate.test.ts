@@ -28,6 +28,24 @@ describe("Yelp pub categories carry the adult age gate", () => {
             rating: 4.4,
           },
           {
+            id: "public-services-1",
+            name: "Public Services Office",
+            is_closed: false,
+            coordinates: { latitude: 40.75, longitude: -73.99 },
+            categories: [{ alias: "publicservicesgovt", title: "Public Services & Government" }],
+            location: { display_address: ["16 Main St", "New York, NY"] },
+            rating: 4.2,
+          },
+          {
+            id: "public-plaza-1",
+            name: "Public Plaza",
+            is_closed: false,
+            coordinates: { latitude: 40.76, longitude: -73.99 },
+            categories: [{ alias: "publicplazas", title: "Public Plazas" }],
+            location: { display_address: ["18 Main St", "New York, NY"] },
+            rating: 4.1,
+          },
+          {
             id: "diner-1",
             name: "Plain Diner",
             is_closed: false,
@@ -50,5 +68,10 @@ describe("Yelp pub categories carry the adult age gate", () => {
     }
     expect(byId.get("yelp-diner-1")?.ageMin).toBe(0);
     expect(byId.get("yelp-diner-1")?.isAlcoholCentric).toBe(false);
+    for (const id of ["yelp-public-services-1", "yelp-public-plaza-1"]) {
+      expect(byId.get(id)?.ageMin).toBe(0);
+      expect(byId.get(id)?.isAlcoholCentric).toBe(false);
+      expect(byId.get(id)?.isBarOnly).toBe(false);
+    }
   });
 });
