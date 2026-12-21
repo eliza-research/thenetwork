@@ -75,6 +75,7 @@ export function PersonLookup() {
   const [member, setMember] = useState("");
   const [error, setError] = useState<string | null>(null);
   const lookup = useRef(0);
+  useEffect(() => () => { lookup.current++; }, []);
   const find = async () => {
     const q = member.trim();
     if (!q) return;

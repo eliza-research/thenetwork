@@ -35,7 +35,7 @@ test("a late answer for the first lookup does not open that person over the seco
     });
     const form = box.querySelector("form")!;
     await act(async () => {
-      form.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }) as unknown as Event);
+      form.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
     });
   };
   try {
@@ -44,7 +44,6 @@ test("a late answer for the first lookup does not open that person over the seco
     await submit("member-2");
     expect(find.mock.calls.map(([id]) => id)).toEqual(["member-1", "member-2"]);
 
-    // The second lookup answers first, then the first lookup's late answer lands.
     await act(async () => { pending.get("member-2")!({ status: 200, data: { personId: "person-2" }, error: "" }); });
     expect(open.mock.calls).toEqual([["person-2"]]);
     await act(async () => { pending.get("member-1")!({ status: 200, data: { personId: "person-1" }, error: "" }); });
