@@ -10,7 +10,7 @@ describe("normalizeSliceQuery groupBy", () => {
     const r = normalizeSliceQuery({ groupBy: ["channel", "city", "ageBand"] }, "ntwrk" as never);
     expect(r.ok && r.query.groupBy).toEqual(["channel", "city"]);
   });
-}  test("a padded array dimension reads like the trimmed string form", () => {
+  test("a padded array dimension reads like the trimmed string form", () => {
     const r = normalizeSliceQuery({ groupBy: [" city ", "channel"] }, "ntwrk" as never);
     expect(r.ok && r.query.groupBy).toEqual(["city", "channel"]);
   });
