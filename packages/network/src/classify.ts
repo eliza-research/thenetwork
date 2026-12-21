@@ -1536,6 +1536,192 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Breton counterpart feedback, read from one
+// table: every cue is rewritten to the canonical
+// English shape the readers below already read, so
+// "dispar e oa an emgav", "en em glevout mat a
+// reomp", "n'hon eus netra e boutin", "en em santet
+// on diaes", "c'hoant am eus d'en em welout en-dro"
+// and "n'am eus ket c'hoant d'en em welout en-dro"
+// land in the same positive / negative / again /
+// decline states as their English forms. The text
+// is NFC normalized first and runs of whitespace
+// collapse to one space, so a double-spaced decline
+// still declines, while the space inside a two-word
+// name is kept. A name stands before "en-dro" in
+// "n'am eus ket c'hoant da welout ... en-dro" /
+// "n'on ket dedennet gant gwelout ... en-dro" /
+// "n'am eus ket c'hoant d'en em gavout gant ...
+// en-dro" ("n'am eus ket c'hoant da welout ana
+// en-dro", "n'on ket dedennet gant gwelout ana
+// maria en-dro"), so a captured name is one or two
+// full Unicode tokens there, matched literally and
+// only that name: "josé" is never read as "jos",
+// declining "robin" never declines "rob", and an
+// internal hyphen is part of the name, so declining
+// "alpha-beta" never declines "beta" (or "alpha")
+// alone. Guards run first: gratitude ("trugarez
+// vras" is thanks, not a repeat; "trugarez en-dro"
+// is thanks again), a hedge ("n'on ket sur, c'hoant
+// am eus d'en em welout en-dro", "marteze en em
+// welimp en-dro", "n'on ket sur, c'hoant am eus da
+// welout ana en-dro") and a negated negative ("ne
+// oa ket skuizhus an emgav", "n'oc'h ket dichek")
+// stay unread, matching the English readers; a
+// hedge prefix before a meet-again cue never sets
+// again, the hedge consumes its repeat cue for a
+// named counterpart exactly as for an unnamed one,
+// never swallows a negated decline, and stops at a
+// contrast-clause boundary, so "n'on ket sur, met
+// c'hoant am eus d'en em welout en-dro" still reads
+// as a yes. A negated meet-again, with any refusal
+// frame ("n'am eus ket c'hoant d'en em welout
+// en-dro", "n'on ket dedennet gant en em welout
+// en-dro", "n'am eus ket c'hoant da welout
+// ac'hanoc'h en-dro"), is a decline, never an
+// again, and is matched before the generic
+// fallback, so praise plus refusal still declines
+// and declining ana never declines marko. Praise
+// and dislike stay anchored to the meeting or the
+// person, and the unrelated-subject guard runs
+// before any generic reading: a film as subject
+// with a feedback adjective ("brav e oa ar film" /
+// "skuizhus e oa ar film", "mat e oa ar c'hafe") is
+// not counterpart sentiment, and neither are food,
+// coffee, music, weather, a venue or its staff, and
+// a film or a sibling ("n'am eus ket c'hoant da
+// welout ma breur en-dro", or the affirmative
+// "c'hoant am eus da welout ma c'hoar en-dro") never
+// flips the counterpart on file. Chemistry praise
+// ("en em glevout mat a reomp") rewrites to
+// "really enjoyed", never "we clicked", which the
+// again reader reads as a repeat. A body with no
+// Breton marker is left untouched. Word boundaries
+// are Unicode lookarounds, since \b is ASCII-only
+// and never fires around accented letters.
+const BR_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:emgav|abardaez|gaoz|gwelout|welout|welimp|c'hoant|trugarez|plijus|plijet|dispar|dreist|dudius|boutin|gimiezh|dichek|skuizhus|terrubl|iskis|breur|c'hoar|film|c'hafe|boued|sonerezh|implijidi|gador|warc'hoazh|skuizh|naon|labourat|aergelc'h|jentil|hegarat|laouen|anaoudegezh|kaozeal|gaozeal|ganeoc'h|ganit|marteze|dedennet|wech|a-walc'h|mare|brav|diaes|souezhus|ordiner|lec'h|amzer|selaou|plijout|blij|glevout|glevomp|santet|santan|santout|tremenet|doare|glotomp|vank|nebeut|kalz|netra|ac'hanoc'h|emichañs|karout|gavout|traoù|pep|vezañ|en-dro|buan)(?![\p{L}\p{M}])/u;
+const BR_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const BR_NAME_STOP = String.raw`(?:ar|an|al|ma|breur|c'hoar|film|sonerezh|c'hafe|warc'hoazh|met|trugarez|sur|marteze|en-dro|ket|c'hoant|am|eus|da|welout|gwelout|gant|dedennet|on|oc'h|buan|ac'hanoc'h|gaozeal|kaozeal|selaou)`;
+const BR_NAME = String.raw`(?<name>(?!${BR_NAME_STOP}(?![\p{L}\p{M}]))${BR_WORD}(?: (?!${BR_NAME_STOP}(?![\p{L}\p{M}]))${BR_WORD})?)`;
+const BR_GUARDED_NAME = String.raw`(?:(?!${BR_NAME_STOP}(?![\p{L}\p{M}]))${BR_WORD}(?: (?!${BR_NAME_STOP}(?![\p{L}\p{M}]))${BR_WORD})?)`;
+const BR_NAMED_DECLINE_WEL = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])n'am eus ket c'hoant da welout ${BR_NAME} en-dro(?![\p{L}\p{M}])`,
+  "gu",
+);
+const BR_NAMED_DECLINE_DEDENNET = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])n'on ket dedennet gant gwelout ${BR_NAME} en-dro(?![\p{L}\p{M}])`,
+  "gu",
+);
+const BR_NAMED_DECLINE_GAV = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])n'am eus ket c'hoant d'en em gavout gant ${BR_NAME} en-dro(?![\p{L}\p{M}])`,
+  "gu",
+);
+const BR_REPEAT_CUE = String.raw`(?:c'hoant am eus d'en em welout en-dro|c'hoant am eus d'en em gavout en-dro|c'hoant am eus da welout ac'hanoc'h en-dro|c'hoant am eus da welout ${BR_GUARDED_NAME} en-dro|c'hoant am eus d'en em gavout gant ${BR_GUARDED_NAME} en-dro|c'hoant am eus da gaozeal (?:ganeoc'h|ganit) en-dro|karout a rafen en em welout en-dro|emichañs en em welimp en-dro|en em welimp en-dro)`;
+const BR_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "trugarez" reads as
+  // "thanks", which the again reader strips.
+  [/(?<![\p{L}\p{M}])(?:trugarez en-dro|en-dro trugarez)(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:mil trugarez|trugarez(?: vras)?)(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("met")
+  // and never swallowing a negated decline.
+  [/(?<![\p{L}\p{M}])marteze en em welimp en-dro(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])n'on ket sur,? ${BR_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])marteze ${BR_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${BR_REPEAT_CUE},? met n'on ket sur(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A sibling never flips the counterpart on file, as
+  // object of a decline or of an affirmative repeat.
+  [/(?<![\p{L}\p{M}])n'am eus ket c'hoant da welout ma (?:breur|c'hoar) en-dro(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])c'hoant am eus da welout ma (?:breur|c'hoar) en-dro(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])c'hoant am eus da welout ar film en-dro(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])n'am eus ket c'hoant da welout ar film en-dro(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])c'hoant am eus da selaou ar sonerezh en-dro(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as subject
+  // with a feedback adjective ("brav e oa ar film" /
+  // "skuizhus e oa ar film", "mat e oa ar c'hafe"),
+  // food, weather, a venue or its staff is not
+  // counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:brav|plijus|skuizhus|terrubl|mat) e oa (?:ar film|al lec'h|ar c'hafe|ar boued|ar sonerezh|an amzer)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:jentil|dichek) e oa an implijidi(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])diaes e oa ar gador(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [/(?<![\p{L}\p{M}])plijout a ra din (?:ar c'hafe|ar film|ar boued|ar sonerezh)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ne blij ket din (?:ar c'hafe|ar film|ar boued|ar sonerezh)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])ne oa ket skuizhus (?:an emgav|ar gaoz)(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])n'oc'h ket dichek(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])ne oa ket iskis an emgav(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])ne oa ket terrubl an emgav(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  [/(?<![\p{L}\p{M}])ne oa ket diaes an emgav(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false,
+  // never again=true, and a named decline declines
+  // only that name.
+  [BR_NAMED_DECLINE_WEL, "don't want to meet them again"],
+  [BR_NAMED_DECLINE_DEDENNET, "don't want to meet them again"],
+  [BR_NAMED_DECLINE_GAV, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:n'am eus ket c'hoant d'en em welout en-dro|n'am eus ket c'hoant d'en em gavout en-dro|n'am eus ket c'hoant da welout ac'hanoc'h en-dro|n'on ket dedennet gant en em welout en-dro|n'on ket dedennet gant gwelout ac'hanoc'h en-dro)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ur wech a-walc'h eo(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])n'eo ket ret un eil emgav(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not
+  // my type. Negated positives run before the
+  // positive forms they contain.
+  [/(?<![\p{L}\p{M}])(?:n'eus ket a gimiezh etrezomp|ar gimiezh a vank|ne glotomp ket an eil gant egile)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])n'hon eus netra e boutin(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])(?:nebeut a draoù hon eus e boutin|n'hon eus ket kalz e boutin)(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])(?:n'oc'h ket ma doare|n'eo ket ma doare)(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:n'on ket bet plijet gant an emgav|ne oa ket plijus an emgav|n'on ket laouen da vezañ graet anaoudegezh (?:ganeoc'h|ganit))(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:ne en em glevomp ket mat|diaes e oa kaozeal (?:ganeoc'h|ganit))(?![\p{L}\p{M}])/gu, "didn't click"],
+  [/(?<![\p{L}\p{M}])dichek (?:oc'h|e oa)(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])ne oa ket dispar an emgav(?![\p{L}\p{M}])/gu, "it wasn't great"],
+  [/(?<![\p{L}\p{M}])n'eo ket aet mat an emgav(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  // Negative: awkward, uncomfortable, boring, weird,
+  // meh. Bare adjectives stay anchored to the meeting
+  // or the person, so a self state ("skuizh on") or a
+  // chair never reads, and the film-subject guard
+  // above runs before the bare boring form.
+  [/(?<![\p{L}\p{M}])(?:en em santet on diaes(?:-kenañ)?|ne en em santan ket mat (?:ganeoc'h|ganit))(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:terrubl(?:-kenañ)? e oa an emgav|terrubl e oa ar gaoz)(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])skuizhus e oa (?:an emgav|ar gaoz)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:diaes-kenañ e oa an emgav|diaes e oa an aergelc'h)(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])(?:souezhus e oa an aergelc'h|iskis e oa an emgav)(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])(?:etre daou|ordiner|boutin) e oa an emgav(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of
+  // the person. Chemistry praise rewrites to "really
+  // enjoyed", never "we clicked", which the again
+  // reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:en em glevout mat a reomp|mat-kenañ en em glevomp|kalz traoù hon eus e boutin|en em santout mat a ran (?:ganeoc'h|ganit))(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])aes eo kaozeal (?:ganeoc'h|ganit)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])laouen(?:-kenañ)? on da vezañ graet anaoudegezh (?:ganeoc'h|ganit)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:(?:brav|plijus|dispar|dreist|dudius) e oa an (?:emgav|abardaez)|plijus-kenañ e oa ar gaoz)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:mat eo aet pep tra|mat-kenañ eo aet an emgav)(?![\p{L}\p{M}])/gu, "went well"],
+  [/(?<![\p{L}\p{M}])(?:(?:jentil-kenañ|hegarat-kenañ|dudius-kenañ) oc'h|un den dispar oc'h)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:plijet(?:-kenañ)? on bet gant (?:an emgav|ar gaoz)|tremenet em eus ur mare brav (?:ganeoc'h|ganit)|ur mare brav em eus tremenet (?:ganeoc'h|ganit))(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting, or
+  // doing it again. Named forms first, then the
+  // generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${BR_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function bretonFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!BR_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(BR_NAMED_DECLINE_WEL, keep);
+    out = out.replace(BR_NAMED_DECLINE_DEDENNET, keep);
+    out = out.replace(BR_NAMED_DECLINE_GAV, keep);
+  }
+  for (const [rx, repl] of BR_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1737,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = bretonFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1790,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = bretonFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
