@@ -855,7 +855,7 @@ export function toProbe(f: ProbeFlow): MemberId[] {
   return [];
 }
 export function recordProbeAnswer(f: ProbeFlow, member: MemberId, yes: boolean): ProbeFlow {
-  if (!(member in f.answers) || f.stage === "closed" || f.stage === "revealed") return f;
+  if (!Object.hasOwn(f.answers, member) || f.stage === "closed" || f.stage === "revealed") return f;
   if (!f.group && f.stage === "probing_first" && member !== f.first) return f; // partner is never probed before the first says yes
   const answers = { ...f.answers, [member]: (yes ? "yes" : "no") as ProbeAnswer };
   const yesN = Object.values(answers).filter(a => a === "yes").length;
