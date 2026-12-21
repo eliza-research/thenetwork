@@ -700,12 +700,14 @@ function readHomeAreaWithOmission(t: string, market: City): Cand<Location> | und
 function readLocation(t: string, asked: OnboardField | undefined, market?: City): Cand<Location> | undefined {
   let best: Cand<Location> | undefined;
   for (const s of sentences(t)) {
-    for (const m of all(/(?<![\d$#.\-\/])(?<!\d,)(\d{5})(?:-\d{4})?(?![\d\/])/, s.text)) {
+    for (const m of all(/(?<![\d$#.\-\/])(?<!\d,)(\d{5})(?:-\d{4})?(?![\d\/]|-\d)/, s.text)) {
       if (/^\s*(?:mi\b|miles|dollars|bucks|steps|people|followers)/.test(s.text.slice(m.index + m[0].length))) continue;
       const before = s.text.slice(0, m.index);
       if (/\$\s*$/.test(before) || /\bnot\s*$/.test(before) || nonHomeLocationContext(before)) continue;
       const zip = m[1]!;
-      best = cand<Location>({ zip, known: isKnownZip(zip) }, s, m, 0.95);
+      const known = isKnownZip(zip);
+      if (!known && best?.value.known) continue;
+      best = cand<Location>({ zip, known }, s, m, 0.95);
     }
     if (best?.value.known && best.start >= s.start) continue;
     const short = s.text.trim().split(/\s+/).length <= 4;
@@ -1312,7 +1314,8 @@ export function loveReaderPrompt(text: string, ctx: { asked?: OnboardField; miss
   ];
 }
 
-const zipStandaloneInText = (src: string, zip: string) => new RegExp(`(?<!\\d)(?<!\\d,)${zip}(?!\\d)(?!,\\d)`).test(src);
+const zipStandaloneInText = (src: string, zip: string) =>
+  new RegExp(`(?<!\\d|\\d-)(?<!\\d,)${zip}(?:-\\d{4})?(?!\\d|-\\d|,\\d)`).test(src);
 
 export function validateLoveReading(raw: unknown, text: string): LoveLlmReading {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("not_object");

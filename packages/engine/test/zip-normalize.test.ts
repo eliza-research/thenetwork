@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { extractLoveProfile, loveOnboardTags, validateLoveReading } from "../src/packs/love/extract.ts";
 import { cellMiles, isKnownZip, normalizeZip, zipCentroid, zipForArea } from "../src/packs/love/zips.ts";
 
 describe("normalizeZip ZIP+4 boundary", () => {
@@ -52,5 +53,28 @@ describe("zipForArea phrase matching and cellMiles numeric safety", () => {
     const antipodal = cellMiles({ id: "n", lat: 0, lon: 0 }, { id: "s", lat: 0, lon: 180 });
     expect(Number.isFinite(antipodal)).toBe(true);
     expect(antipodal).toBeGreaterThan(12000);
+  });
+
+  test("preserves known home ZIP over later unknown 5-digit numbers and rejects malformed ZIP+4 in onboarding extraction and quote validation", () => {
+    const zipTags = (text: string) =>
+      loveOnboardTags(extractLoveProfile([{ text, asked: "location" }], undefined, { market: "nyc" }))
+        .tags.map(({ tag }) => tag)
+        .filter(tag => tag.startsWith("love:zip:"));
+
+    const withLaterBuilding = "My home ZIP is 10025. The building number is 54321.";
+    expect(normalizeZip(withLaterBuilding)).toBe("10025");
+    expect(zipTags(withLaterBuilding)).toEqual(["love:zip:10025"]);
+
+    const malformed = "10025-10027";
+    expect(normalizeZip(malformed)).toBeUndefined();
+    expect(zipTags(malformed)).toEqual([]);
+    expect(() =>
+      validateLoveReading({ location: { value: { zip: "10025", known: true }, quote: malformed } }, malformed),
+    ).toThrow("bad_value:location");
+
+    expect(zipForArea("EAST HARLEM", "nyc")?.zip).toBe("10029");
+    expect(zipForArea("I live in East-Harlem.", "nyc")?.zip).toBe("10029");
+    expect(zipForArea(" East   Harlem ", "nyc")?.zip).toBe("10029");
+    expect(zipForArea("   ", "nyc")).toBeUndefined();
   });
 });
