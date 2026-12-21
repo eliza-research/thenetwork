@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { InvitationUnavailable } from "../src/invite-links.ts";
 import { SeedInvitations } from "../src/seed-invitations.ts";
 describe("SeedInvitations issuer trimming", () => {
   test("padded and clean issuer ids derive the same batch", async () => {
@@ -33,5 +34,44 @@ describe("SeedInvitations issuer trimming", () => {
       expect(padded.out.batchId).toBe(clean.out.batchId);
     }
     expect(padded.calls[0]?.[2]).toBe("iss1");
+  });
+
+  test("rejects blank secrets, non-finite/out-of-range clocks, and blank member ids", async () => {
+    expect(() => new SeedInvitations("", () => 0)).toThrow();
+    expect(() => new SeedInvitations("   ", () => 0)).toThrow();
+
+    let sqlCalls = 0;
+    const tx = Object.assign(
+      ((_strings: TemplateStringsArray, ..._values: unknown[]) => {
+        sqlCalls += 1;
+        return Promise.resolve([]);
+      }) as never,
+      { array: (v: unknown) => v },
+    );
+
+    for (const badNow of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 8.64e15 + 1]) {
+      const svc = new SeedInvitations("valid-secret", () => badNow);
+      const issued = await svc.issue(tx as never, {
+        app: "ntwrk" as never, issuerId: "iss1", requestId: "req1",
+        entries: [{ e164: "+12125550144", homeCity: "nyc", vouchNote: "known builder" }],
+      });
+      expect(issued).toEqual({ kind: "unavailable" });
+      expect(await svc.decline(tx as never, { app: "ntwrk" as never, e164: "+12125550144" })).toBe(0);
+    }
+
+    const nearMaxSvc = new SeedInvitations("valid-secret", () => 8.64e15);
+    expect(await nearMaxSvc.issue(tx as never, {
+      app: "ntwrk" as never, issuerId: "iss1", requestId: "req1",
+      entries: [{ e164: "+12125550144", homeCity: "nyc", vouchNote: "known builder" }],
+    })).toEqual({ kind: "unavailable" });
+
+    const validSvc = new SeedInvitations("valid-secret", () => Date.UTC(2026, 11, 13));
+    await expect(validSvc.consume(tx as never, {
+      app: "ntwrk" as never,
+      referral: { kind: "seed", tokenHash: "h", batchId: "b", issuerId: "i", homeCity: "nyc" },
+      e164: "+12125550144",
+      memberId: "   ",
+    })).rejects.toBeInstanceOf(InvitationUnavailable);
+    expect(sqlCalls).toBe(0);
   });
 });
