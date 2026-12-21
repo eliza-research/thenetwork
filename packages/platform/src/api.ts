@@ -986,11 +986,19 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
 
       case "POST /api/me/resume":
         // End an availability pause (set by text, by the agent or here). It is not START: a STOP stays a STOP.
+        // Resume and stop below check the session person here because they act on the number's owner
+        // directly. The neighbouring me routes re-check ownership in their own paths instead (export
+        // and delete in Accounts, phone start/confirm in currentPhoneForChange), so do not copy this
+        // route's shape without that check. A null personId is a legacy unbound session, grandfathered
+        // as phone-scoped on both routes.
         if (!o.onResume) return json(404, { ok: false, error: "not_found" });
         return withSession(async who => {
+          // Binding first, before the membership branch: a mismatched session gets the same 401
+          // whatever the membership state, so it cannot read that state off the response.
+          const ownerId = (await o.store.findPhone(who.e164))?.personId ?? null;
+          if (who.personId !== null && who.personId !== ownerId) return json(401, { ok: false, error: "unauthorized" });
           const c = await accounts.canJoin(app, who);
           const live = c.reason === "member" && c.membership && c.person ? c.membership : undefined;
-          if (live && who.personId !== null && who.personId !== live.personId) return json(401, { ok: false, error: "unauthorized" });
           if (!live) return json(c.reason === "review" ? 403 : 400, { ok: false, error: c.reason === "review" ? "review" : "not_member", ...(c.reason === "review" ? { message: REVIEW_MESSAGE } : {}) });
           await o.onResume!({ app, personId: live.personId, memberId: live.memberId, e164: who.e164 });
           return json(200, { ok: true });
@@ -1042,9 +1050,10 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
 
       case "POST /api/me/stop":
         return withSession(async who => {
-          const person = await accounts.personFor(who.e164);
-          if (who.personId !== null && who.personId !== (person?.id ?? null)) return json(401, { ok: false, error: "unauthorized" });
-          // stop re-checks the binding against its own read; a flip in between is still a 401.
+          const ownerId = (await o.store.findPhone(who.e164))?.personId ?? null;
+          if (who.personId !== null && who.personId !== ownerId) return json(401, { ok: false, error: "unauthorized" });
+          // stop re-checks the binding and writes conditionally on the owner, so a flip after
+          // this read is still a 401 and writes nothing for the new owner.
           if (!(await accounts.stop(app, who))) return json(401, { ok: false, error: "unauthorized" });
           return json(200, { ok: true });
         });
