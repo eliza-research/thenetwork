@@ -187,6 +187,22 @@ describe("gig close command", () => {
     expect(gigs[0]).toMatchObject({ rateUnit: "hourly", rateMinCents: 5000 });
   });
 
+  test.each([
+    ["$150 a day", "daily", 15000],
+    ["$150 per day", "daily", 15000],
+    ["$200 flat", "fixed", 20000],
+  ] as const)("an explicit rate-unit correction (%s) overrides the previous hourly unit", async (correction, expectedUnit, expectedCents) => {
+    const { w, gigs, last } = world();
+    await w.onboard("mgr");
+    await w.say("mgr", "need a mover in Brooklyn $10/hr");
+    expect(last()).toMatch(/between \$15 and \$500 an hour/);
+    await w.say("mgr", correction);
+    expect(last()).toContain(`Ready to post gig: mover (`);
+    expect(last()).toContain(expectedUnit);
+    await w.say("mgr", "yes");
+    expect(gigs[0]).toMatchObject({ rateUnit: expectedUnit, rateMinCents: expectedCents });
+  });
+
   test("a correction that completes the gig draft is read back at the retry cap", async () => {
     const { w, gigs, last } = world();
     await w.onboard("mgr");
