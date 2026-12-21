@@ -128,7 +128,7 @@ export class TsIncidentRunbook {
       createdAtMs: nowMs,
     };
     this.ageConflicts.push(record);
-    return record;
+    return structuredClone(record);
   }
 
   prepareNcmecEscalation(input: NcmecEscalationInput): NcmecEscalationRecord {
@@ -182,8 +182,8 @@ export class TsIncidentRunbook {
   commitNcmecEscalation(record: NcmecEscalationRecord): NcmecEscalationRecord {
     this.seq += 1;
     if (record.teenStopTriggered) this.teenStopActive = true;
-    this.ncmecReports.push(record);
-    return record;
+    this.ncmecReports.push(structuredClone(record));
+    return structuredClone(record);
   }
 
   escalateNcmecCyberTipline(input: NcmecEscalationInput): NcmecEscalationRecord {
@@ -197,8 +197,8 @@ export class TsIncidentRunbook {
   } {
     return {
       teenStopActive: this.teenStopActive,
-      ageConflicts: [...this.ageConflicts],
-      ncmecEscalations: [...this.ncmecReports],
+      ageConflicts: structuredClone(this.ageConflicts),
+      ncmecEscalations: structuredClone(this.ncmecReports),
     };
   }
 }
