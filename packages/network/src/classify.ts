@@ -1536,6 +1536,151 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Thai counterpart feedback, read from one table: every
+// cue is rewritten to the canonical English shape the
+// readers below already read, so "สนุกมาก",
+// "เข้ากันได้ดีมาก", "เข้ากันไม่ได้", "รู้สึกอึดอัด",
+// "อยากเจออีกครั้ง" and "ไม่อยากเจออีกแล้ว" land in the
+// same positive / negative / again / decline states as
+// their English forms. The text is NFC normalized first
+// and runs of whitespace collapse to one space, so a
+// double-spaced decline still declines, while the space
+// inside a two-word name is kept. A name follows the
+// meeting verb ("ไม่อยากเจอ Ana อีกแล้ว", "ไม่อยากคุยกับ
+// Ana อีกแล้ว", the honorific "ไม่อยากเจอคุณ Ana
+// อีกแล้ว"), so a captured name is one or two full
+// non-Thai Unicode tokens after "เจอ" / "คุยกับ" (so
+// "ไม่อยากเจอ Ana Maria อีกแล้ว" keeps the whole name),
+// matched literally and only that name: "José" is never
+// read as "Jos" and declining "Robin" never declines
+// "Rob". Guards run first: gratitude ("ขอบคุณ" is
+// thanks, not a repeat), a hedge ("ไม่แน่ใจว่าอยากเจออีก
+// ไหม", "อาจจะอยากเจออีกครั้ง", "ไม่แน่ใจว่าอยากเจอ Ana
+// อีกไหม") and a negated negative ("บทสนทนาไม่น่าเบื่อ",
+// "รู้สึกไม่อึดอัด") stay unread, matching the English
+// readers; the hedge consumes its repeat cue for a named
+// counterpart exactly as for an unnamed one, covers a
+// hedged action ("ไม่แน่ใจว่าอยากคุยอีกไหม"), never
+// swallows a negated decline, and stops at a
+// contrast-clause boundary, so "ไม่แน่ใจ แต่
+// อยากเจออีกครั้ง" still reads as a yes. A negated
+// meet-again, with or without the again-adverb
+// ("ไม่อยากเจออีกแล้ว", "ไม่อยากเจอ Ana"), is a decline,
+// never an again, and is matched before the generic
+// fallback, so praise plus refusal ("ใจดีมากแต่ไม่อยากเจอ
+// อีกแล้ว") still declines and declining Ana never
+// declines Marko. Praise and dislike stay anchored to
+// the meeting or the person, and the unrelated-object
+// guard (กาแฟ, เพลง, หนัง, อาหาร) runs before any
+// generic reading, so food, coffee, music, weather,
+// staff and film remarks never read as counterpart
+// sentiment, and a film or a sibling ("ไม่อยากเจอน้องสาว
+// อีกแล้ว") never declines the counterpart on file.
+// Chemistry praise ("เข้ากันได้ดีมาก") rewrites to
+// "really enjoyed", never "we clicked", which the again
+// reader reads as a repeat. A body with no Thai marker
+// is left untouched.
+const TH_FEEDBACK_MARKER = /(?:สนุก|มีความสุข|เวลาที่ดี|ดีใจ|คุยง่าย|บทสนทนา|เข้ากัน|เหมือนกัน|หัวเราะ|ใจดี|เป็นคน|เป็นกันเอง|ผ่านไปเร็ว|สบายใจ|ประทับใจ|การพบกัน|ดีมาก|คุยกันสบาย|การเจอกัน|เคมี|ความสนใจ|รู้สึกดี|ไม่สนุก|น่าเบื่อ|ไม่ใช่|ไม่มีอะไร|อึดอัด|แปลก|ไม่สุภาพ|แย่|ธรรมดา|เครียด|อยากเจอ|อยากคุย|เจอกัน|ครั้งหน้า|ไม่อยาก|ครั้งเดียว|ไม่คิด|ขอบคุณ|ไม่แน่ใจ|อาจจะ|กาแฟ|หนัง|เพลง|อาหาร|อากาศ|พนักงาน|เจ้าหน้าที่|ร้านอาหาร|เก้าอี้|ชอบ|พี่ชาย|น้องสาว|เหนื่อย|หิว|พรุ่งนี้|กลับบ้าน|ฝนตก|หยาบคาย|อร่อย|แข็ง|ยากมาก)/u;
+const TH_TOKEN = String.raw`(?![\u0e00-\u0e7f])[\p{L}\p{M}](?:(?![\u0e00-\u0e7f])[\p{L}\p{M}']|-(?=(?![\u0e00-\u0e7f])[\p{L}\p{M}]))*`;
+const TH_NAME_STOP = String.raw`(?:film|movie|brother|sister)`;
+const TH_NAME = String.raw`(?<name>(?!${TH_NAME_STOP}(?![\p{L}\p{M}]))${TH_TOKEN}(?: (?!${TH_NAME_STOP}(?![\p{L}\p{M}]))${TH_TOKEN})?)`;
+const TH_MEET = String.raw`(?:(?:เจอ|พบ)(?:กับ)?|คุยกับ)`;
+const TH_NAMED_DECLINE = new RegExp(
+  String.raw`ไม่อยาก${TH_MEET} ?(?:คุณ )?${TH_NAME} ?(?:อีกแล้ว|อีกต่อไป|อีก)?`,
+  "gu",
+);
+const TH_OBJECT = String.raw`(?:กาแฟ|เพลง|หนัง|อาหาร)`;
+const TH_HEDGE_GAP = String.raw`(?:(?!แต่|ไม่อยาก)[^.!?;])*?`;
+const TH_REPEAT_CUE = String.raw`อยาก${TH_MEET} ?(?:คุณ )?(?:${TH_TOKEN}(?: ${TH_TOKEN})? ?|เธอ ?|เขา ?|กัน ?)?อีก(?:ครั้ง)?`;
+const TH_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "ขอบคุณ" reads as
+  // "thanks", which the again reader already strips.
+  [/(?:ขอบคุณมากเลย|ขอบคุณมาก|ขอบคุณ)/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or unnamed,
+  // and consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("แต่") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`ไม่แน่ใจว่า${TH_REPEAT_CUE}ไหม`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`ไม่แน่ใจว่าอยากคุย(?:กัน)?อีกไหม`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`อาจจะ${TH_HEDGE_GAP}${TH_REPEAT_CUE}`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`${TH_REPEAT_CUE}แต่ยังไม่แน่ใจ`, "gu"), "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film, a
+  // venue or its staff with a feedback adjective is not
+  // counterpart sentiment.
+  [/(?:ร้านอาหาร|หนัง|เพลง|อาหาร|กับข้าว|กาแฟ|อากาศ|เก้าอี้)(?:อร่อยมาก|อร่อย|สนุกมาก|ดีมากเลย|ดีมาก|แย่มาก|น่าเบื่อ|แข็งมาก)/gu, "it was noted"],
+  [/(?:พนักงาน|เจ้าหน้าที่)(?:ใจดีมาก|ไม่สุภาพ)/gu, "it was noted"],
+  [/(?:ไม่อยาก|อยาก)(?:เจอ|คุยกับ)(?:พี่สาว|น้องสาว|พี่ชาย|น้องชาย|เพื่อน)(?:อีกแล้ว|อีก)?/gu, "it was noted"],
+  [/(?:อยาก|ไม่อยาก)ดูหนัง(?:อีกครั้ง|อีกแล้ว|อีก)?/gu, "it was noted"],
+  // Liking the food, coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [new RegExp(String.raw`(?:ไม่)?ชอบ${TH_OBJECT}`, "gu"), "it was noted"],
+  [/(?:ชอบฟังเพลง|ชอบดูหนัง|ชอบดื่มกาแฟ)/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the negation
+  // reader reads.
+  [/บทสนทนาไม่น่าเบื่อ/gu, "it was not boring"],
+  [/รู้สึกไม่อึดอัด/gu, "it was not awkward"],
+  [/เขาไม่ได้หยาบคาย/gu, "they were not rude"],
+  [/สถานการณ์ไม่แปลก/gu, "it was not weird"],
+  [/การพบกันไม่แย่/gu, "it was not terrible"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false, never
+  // again=true, and a named decline declines only that name.
+  [TH_NAMED_DECLINE, "don't want to meet them again"],
+  [/ไม่อยาก(?:เจอ|พบ)(?:เธอ|เขา|กัน)?(?:อีกแล้ว|อีกต่อไป|อีก)?/gu, "don't want to meet them again"],
+  [/ไม่อยากคุย(?:กัน)?(?:อีกแล้ว|อีกต่อไป|อีก)?/gu, "don't want to meet them again"],
+  [/ไม่คิดอยากเจอ(?:อีก)?/gu, "don't want to meet them again"],
+  [/(?:ครั้งเดียวก็พอ|ครั้งเดียวพอ)/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my type.
+  [/(?:เข้ากันไม่ได้(?:เลย|จริงๆ)?|เคมีไม่ตรงกัน)/gu, "no chemistry"],
+  [/(?:ไม่มีอะไรเหมือนกันเลย|ไม่มีความสนใจร่วมกัน|ไม่มีอะไรจะคุย)/gu, "nothing in common"],
+  [/(?:เขาไม่ใช่สไตล์ของฉัน|ไม่ใช่แบบของฉัน)/gu, "not my type"],
+  [/(?:ไม่สนุก(?:เลย)?|ไม่มีความสุขเลย|บทสนทนาไม่ค่อยดี|บทสนทนาไปต่อไม่ได้|บทสนทนาไม่ดีเลย|การพบกันไม่ดีเลย)/gu, "didn't enjoy"],
+  [/คุยกับเขายากมาก/gu, "didn't enjoy"],
+  [/(?:เขาทำตัวไม่สุภาพมาก|เขาไม่สุภาพ)/gu, "rude"],
+  // Negative: awkward, uncomfortable, boring, weird, meh.
+  // Bare adjectives stay anchored to the meeting or the
+  // person, so a self state ("รู้สึกเหนื่อย") or a chair
+  // never reads.
+  [/(?:รู้สึกอึดอัด|อึดอัดมาก|รู้สึกเครียด)/gu, "uncomfortable"],
+  [/(?:เป็นเวลาที่แย่|การพบกันแย่มาก)/gu, "it was terrible"],
+  [/(?:บทสนทนาน่าเบื่อ|การพบกันน่าเบื่อ|เป็นเวลาที่น่าเบื่อ)/gu, "it was boring"],
+  [/(?:บรรยากาศแปลกๆ|สถานการณ์แปลกมาก)/gu, "weird vibes"],
+  [/ก็ธรรมดาๆ/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really enjoyed",
+  // never "we clicked", which the again reader reads as a
+  // repeat.
+  [/(?:เข้ากันได้ดีมาก|เคมีตรงกันมาก|มีเรื่องเหมือนกันเยอะมาก|มีความสนใจเหมือนกันเยอะ)/gu, "really enjoyed"],
+  [/(?:คุยง่ายมาก|คุยกันสบายมาก|เป็นกันเองมาก)/gu, "easy to talk"],
+  [/(?:สนุกมาก|มีความสุขมาก|หัวเราะเยอะมาก)/gu, "had fun"],
+  [/(?:ดีใจที่ได้เจอเธอ|ดีใจที่ได้เจอ)/gu, "really enjoyed"],
+  [/(?:เป็นเวลาที่ดีมาก|บทสนทนาสนุกมาก|การเจอกันสนุกมาก|เวลาผ่านไปเร็วมาก)/gu, "had a good time"],
+  [/(?:บทสนทนาดีมาก|การพบกันดีมาก|ดีมากเลย|รู้สึกสบายใจมาก|รู้สึกดีมาก)/gu, "it was great"],
+  [/ประทับใจมาก/gu, "they are great"],
+  [/(?:ใจดีมาก|เป็นคนสนุก|เป็นคนใจดี)/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it
+  // again, with or without the again-adverb. Named forms
+  // first, then the generic fallback.
+  [new RegExp(String.raw`อยาก${TH_MEET} ?(?:คุณ )?${TH_TOKEN}(?: ${TH_TOKEN})? ?อีก(?:ครั้ง)?`, "gu"), "want to meet again"],
+  [/อยาก(?:เจอ|พบ)(?:เธอ|เขา|กัน)?อีก(?:ครั้ง)?/gu, "want to meet again"],
+  [/อยากคุย(?:กัน)?อีก(?:ครั้ง)?/gu, "want to meet again"],
+  [/เจอกันอีกนะ/gu, "want to meet again"],
+  [/ครั้งหน้าก็อยากเจอ/gu, "want to meet again"],
+];
+function thaiFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!TH_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(TH_NAMED_DECLINE, keep);
+  }
+  for (const [rx, repl] of TH_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1696,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = thaiFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1749,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = thaiFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
