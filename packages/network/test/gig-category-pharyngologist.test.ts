@@ -1,0 +1,20 @@
+import { expect, test } from "vitest";
+import { isGigCommand, parseGigPosting } from "../src/gigs.ts";
+
+test("a pharyngologist gig reads as writing_ops, singular and counted plural alike", () => {
+  expect(parseGigPosting("post a gig: need a pharyngologist in Brooklyn, $50/hr").category).toBe("writing_ops");
+  expect(parseGigPosting("post a gig: need 2 pharyngologists in Brooklyn, $50/hr")).toMatchObject({ slots: 2, category: "writing_ops" });
+  expect(isGigCommand("need two pharyngologists in Brooklyn, $50/hr")).toBe(true);
+  expect(parseGigPosting("need two pharyngologists in Brooklyn, $50/hr")).toMatchObject({ slots: 2, category: "writing_ops" });
+});
+
+test("the requested count belongs to the worker role for pharyngologists", () => {
+  expect(parseGigPosting("not two pharyngologists, need three tutors")).toMatchObject({ slots: 3, category: "tutoring" });
+  expect(parseGigPosting("need a tutor to help three pharyngologists").slots).toBeUndefined();
+  expect(isGigCommand("Do you need two pharyngologists?")).toBe(false);
+});
+
+test("existing gig category readings are unchanged", () => {
+  expect(parseGigPosting("post a gig: need a mover in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need a helper in Brooklyn, $50/hr, photography").category).toBe("photography");
+});
