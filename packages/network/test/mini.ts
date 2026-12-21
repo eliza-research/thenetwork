@@ -22,7 +22,7 @@ export interface Spec {
 export class Mini {
   readonly clock = new SimClock(START);
   /** `reply`: the Network sent it as a direct answer (NetworkContext.send), which a delivery queue sends past quiet hours and caps. */
-  readonly sent: { t: number; to: MemberId; body: string; meta: SimMeta; reply?: boolean }[] = [];
+  readonly sent: { deliveryId: string; t: number; to: MemberId; body: string; meta: SimMeta; reply?: boolean }[] = [];
   readonly logs: { t: number; kind: string; detail: Record<string, unknown> }[] = [];
   readonly meetings: MeetingReport[] = [];
   readonly proposals: { t: number; source: string; proposal: Proposal }[] = [];
@@ -76,8 +76,9 @@ export class Mini {
       clock: this.clock,
       send: (memberId, body, o) => {
         const t = this.clock.now();
-        this.sent.push({ t, to: memberId, body, meta: o?.meta ?? {}, ...(o?.reply ? { reply: true } : {}) });
-        return { id: `o${++this.seq}`, ts: t, direction: "outbound", channel: "sms", from: "network", to: memberId, memberId, body, status: "delivered", meta: o?.meta } satisfies SimMessage;
+        const deliveryId = `o${++this.seq}`;
+        this.sent.push({ deliveryId, t, to: memberId, body, meta: o?.meta ?? {}, ...(o?.reply ? { reply: true } : {}) });
+        return { id: deliveryId, ts: t, direction: "outbound", channel: "sms", from: "network", to: memberId, memberId, body, status: "delivered", meta: o?.meta } satisfies SimMessage;
       },
       snapshot: () => ({ now: this.clock.now(), members: this.members, facets: this.facets, intents: this.intents, presence: this.presence, edges: this.edges, recentProposals: [] }),
       recordProposal: (p, source = "network") => { this.proposals.push({ t: this.clock.now(), source, proposal: p }); },
@@ -90,8 +91,8 @@ export class Mini {
   }
 
   /** The member writes to the Network now. */
-  async say(id: MemberId, body: string) {
-    await this.net.onInbound({ id: `i${++this.seq}`, memberId: id, body, ts: this.clock.now(), channel: "sms" });
+  async say(id: MemberId, body: string, replyToDeliveryId?: string | null) {
+    await this.net.onInbound({ id: `i${++this.seq}`, memberId: id, body, ts: this.clock.now(), channel: "sms", ...(replyToDeliveryId !== undefined ? { replyToDeliveryId } : {}) });
   }
 
   /** Join and finish onboarding (the welcome question, then availability and format). */

@@ -4831,6 +4831,20 @@ export class NetworkService implements RuntimeHost {
     return `${status}${alert}${this.notify ? " Text UPDATES to check your inbox." : ""}`;
   }
 
+  // spec/probeDispatch.md, "A threaded reply stays with the invitation it answers"
+  private async resolveThreadParent(rt: NetworkRuntime, memberId: MemberId, ev: Extract<ChannelEvent, { kind: "message" }>) {
+    const parent = ev.replyToMessageId;
+    if (parent === undefined) return undefined;
+    if (!parent || !ev.to || ev.isGroup || ev.channel !== "blooio") return null;
+    const rows = await rt.scoped(tx => tx<{id: string}[]>`select o.id from platform.outbound o
+      where o.app_id=${rt.app.id} and o.member_id=${memberId} and o.line=${normalizeAddress(ev.to!)}
+        and o.to_address=${normalizeAddress(ev.from)} and o.status in ('accepted','sent','delivered','read')
+        and o.sent_at <= ${new Date(ev.receivedAt)}
+        and (o.provider_message_id=${parent} or o.provider_message_ids ? ${parent})
+      limit 2`);
+    return rows.length === 1 ? rows[0]!.id : null;
+  }
+
   private memberUnit(rt: NetworkRuntime, memberId: MemberId, ev: Extract<ChannelEvent, { kind: "message" }>, rowId: string, kw: ReturnType<typeof platformKeyword>, systemReply?: string, fromAssistant = false, reportReply?: SharedReportChoiceOwner, allowOnboardingReply = false): Promise<InboundOutcome> {
     const keyword = kw === "stop" || kw === "stop_all" ? "STOP" : kw === "start" ? "START" : kw === "help" ? "HELP" : undefined;
     return rt.unitOfWork(async n => {
@@ -5388,10 +5402,13 @@ export class NetworkService implements RuntimeHost {
         rt.unit.memberCommand = tx => this.saveCofounderIntent(tx, rt, rowId, signedDirect.from, intent);
       } : undefined;
       try {
+        const replyToDeliveryId = !keyword && !fromAssistant && ev.replyToMessageId !== undefined
+          && n.member(memberId).awaiting?.kind === "probe" ? await this.resolveThreadParent(rt, memberId, ev) : undefined;
         const textSignup = !!signedDirect && !!stageIntent && !keyword && rt.app.id === "ntwrk" && n.member(memberId).awaiting?.kind === "interview"
           && (await this.people.lastConsent(signedDirect.from, rt.app.id)).app?.source === "inbound_message";
         disposition = await n.onInbound({ id: rowId, memberId, body: ev.text, ts: signedDirect ? Math.min(t, ev.receivedAt) : t, channel,
           ...(signedDirect ? { signedReceivedAt: ev.receivedAt, textSignup } : {}),
+          ...(replyToDeliveryId === undefined ? {} : { replyToDeliveryId }),
           ...(keyword ? { keyword } : {}), ...(fromAssistant ? { source: "mcp" as const, ...(allowOnboardingReply ? { allowOnboardingReply: true } : {}) } : {}) }, stageIntent, reportReply?.choice);
       } finally { rt.replyingTo = undefined; }
       if (rt.unit.memberCommand) return "cofounder_intent" as const;
@@ -7171,7 +7188,8 @@ export class NetworkService implements RuntimeHost {
           await tx`update network.messages set status=${status} where app_id=${response.app} and inbound_id=${id}
             and id in ${tx(replyIds)} and status = any(${tx.array(gatewayReceiptMoves(delivery), "TEXT")})`;
           const runtime = response.memberId ? await this.runtimeOfMember(response.app, response.memberId) : this.runtimeFor(response.app);
-          if (runtime) await collectedReplyGuard(runtime.adapter).collectedReceipt(tx, replyIds, delivery, this.clock.now());
+          if (runtime) await collectedReplyGuard(runtime.adapter).collectedReceipt(tx, replyIds, delivery, this.clock.now(),
+            b.channel === "blooio" ? b.providerMessageIds as string[] : undefined);
         },
         writeReceipt: async () => {
           await tx`update platform.inbound set receipt_hash=${digest},receipt=${b}::jsonb where id=${id}`;
@@ -7190,7 +7208,9 @@ export class NetworkService implements RuntimeHost {
       }
       return json({ok: true, replayed: phase === "Replayed"});
     }
-    if (auth.id !== b.messageId || Object.keys(b).some(k => !["messageId","channel","from","to","text","transport","receivedAt","app","networkAuthority"].includes(k))
+    if (auth.id !== b.messageId || Object.keys(b).some(k => !["messageId","replyToMessageId","channel","from","to","text","transport","receivedAt","app","networkAuthority"].includes(k))
+      || (b.replyToMessageId !== undefined && (b.channel !== "blooio" || typeof b.replyToMessageId !== "string" ||
+        !b.replyToMessageId.trim() || b.replyToMessageId.length > 512 || /[\r\n\u0000]/.test(b.replyToMessageId)))
       || typeof b.from !== "string" || normalizePhone(b.from) !== b.from
       || (b.to !== null && (typeof b.to !== "string" || normalizePhone(b.to) !== b.to))
       || typeof b.text !== "string" || !b.text.trim() || !["imessage","sms","rcs","unknown"].includes(b.transport as string)
@@ -7206,6 +7226,7 @@ export class NetworkService implements RuntimeHost {
     };
     const result = await this.inbox.signed(input, digest, async turn => {
       const outcome = await this.inbound({kind: "message", channel: input.channel, messageId: input.messageId, from: input.from, to: input.to,
+        ...(input.replyToMessageId !== undefined ? { replyToMessageId: input.replyToMessageId } : {}),
         chatId: input.from, isGroup: false, text: input.text, mediaUrls: [], transport: input.transport, receivedAt: input.receivedAt}, {app: input.app});
       if (outcome === "duplicate") throw new Error("Unresolved turn effects");
       const [row] = await this.sql`select replies from platform.inbound where id=${turn.id}`;

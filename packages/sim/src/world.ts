@@ -406,6 +406,7 @@ export class World {
       const m = ev.data.msg;
       const inbound: InboundMessage = { id: m.id, memberId: m.memberId, body: m.body, ts: m.ts, channel: m.channel, keyword: m.keyword };
       if (m.meta?.reaction) inbound.reaction = m.meta.reaction;
+      if (m.meta?.inReplyTo !== undefined) inbound.replyToDeliveryId = m.meta.inReplyTo;
       try { await network.onInbound(inbound); } catch (e) { this.rec({ type: "network_error", error: String((e as Error)?.stack ?? e) }); }
     });
     const tickMs = (this.opts.tickMinutes ?? 60) * MINUTE;

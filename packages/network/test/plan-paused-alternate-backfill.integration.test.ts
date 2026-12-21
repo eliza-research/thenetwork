@@ -26,6 +26,21 @@ async function openClimbingPlan(id: string) {
   return { w, item };
 }
 
+test("a reply to a different thread cannot fill or release a place on the current plan", async () => {
+  const { w, item } = await openClimbingPlan("threaded_plan");
+  const question = w.net.member("d").awaiting?.probeReceiptId;
+  const other = w.net.member("c").awaiting?.probeReceiptId;
+  expect(question).toBeTruthy();
+  expect(other).toBeTruthy();
+  const plan = () => w.net.opps.get(item.oppId)?.planRun;
+  await w.say("d", "no", other);
+  await w.say("d", "yes", null);
+  expect(plan()?.answers.d).toBe("pending");
+  expect(w.net.member("d").awaiting?.probeReceiptId).toBe(question);
+  await w.say("d", "yes", question);
+  expect(plan()?.answers.d).toBe("yes");
+});
+
 test("plan backfill skips an alternate who paused matching and probes the next eligible alternate", async () => {
   const { w, item } = await openClimbingPlan("paused_alternate_backfill");
 

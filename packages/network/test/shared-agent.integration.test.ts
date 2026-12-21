@@ -100,6 +100,22 @@ test("signed turns collect direct replies, replay immutable JSON and isolate con
   expect(escaped).toBe(0);
 },60_000);
 
+test("a signed Blooio reply binds the provider parent and keeps STOP independent of that parent", async () => {
+  const from = "+12125550682";
+  const input = { ...turn("existing-thread", from, "HELP"), replyToMessageId: "msg_older_prompt" };
+  const result = await post(input);
+  expect(result.status).toBe(200);
+  expect(await (await post(input)).json()).toEqual(await result.json());
+  expect((await post({ ...input, replyToMessageId: "msg_other" })).status).toBe(409);
+  expect((await post({ ...input, channel: "twilio" })).status).toBe(400);
+  for (const replyToMessageId of ["", "  ", "multi\nline", "a\u0000b", "x".repeat(513)]) {
+    expect((await post({ ...input, replyToMessageId })).status).toBe(400);
+  }
+  const stopped = await post({ ...turn("stop-other-thread", from, "STOP"), replyToMessageId: "msg_unrelated" });
+  expect(stopped.status).toBe(200);
+  expect(await stopped.json()).toMatchObject({ outcome: "handled", consent: { state: "opted_out", scope: "all" } });
+}, 60_000);
+
 test("a domain command must name the domain it turns on or off", async () => {
   const phone = "+12125550186", before = escaped;
   const say = async (id: string, text: string) => {

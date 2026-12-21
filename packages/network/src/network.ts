@@ -92,7 +92,7 @@ import { currentFriendPlanSeatFits, friendshipPartnerPlanFits, planBookingConsen
 import {
   alternateAllowed, canRecordReply, groupMayRemainWithoutAlternate, mayTryAlternate, mayUsePriorIntent, needsOtherTimes,
   needsProbeSend, probeAvailability, probeExpired, probeExpiryDeadline, probeIsInvite, probeQuestionHoldUntil, probeResponseMs,
-  agreedToRoster, canRecordProbeSent, groupBackfillKeepsYeses, initial as initialProbe, partnerPlanBackfill, probeTiming, queuedProbeCurrent, reviewProbePreviewCurrent, questionHoldMs, replacementJudged, replacementRoute, shouldLookForOtherTimes, loveProbeReplyCurrent, step as stepProbe, turnReached, type ParticipantProbe,
+  agreedToRoster, canRecordProbeSent, groupBackfillKeepsYeses, initial as initialProbe, partnerPlanBackfill, probeThreadCurrent, probeTiming, queuedProbeCurrent, reviewProbePreviewCurrent, questionHoldMs, replacementJudged, replacementRoute, shouldLookForOtherTimes, loveProbeReplyCurrent, step as stepProbe, turnReached, type ParticipantProbe,
 } from "@thenetwork/core/rules/probeDispatch";
 import { reviewLate, reviewRevisionCurrent } from "@thenetwork/core/rules/reviewDeadline";
 import { reviewPlanPreviewCurrent } from "@thenetwork/core/rules/staffReview";
@@ -747,7 +747,7 @@ interface MemberState {
   awaiting?: {
     kind: "probe" | "booked" | "feedback" | "growth" | "interview" | "age" | "checkin" | "crew" | "posting" | "gig_posting" | "cofounder_intake";
     oppId?: string; ask?: AskRecord; at: number; crewId?: string; clarified?: boolean; timeChoice?: boolean;
-    probeReceiptId?: string; probeInboundCount?: number; crewOfferReceiptId?: string; engineQuestionDeliveryId?: string;
+    probeReceiptId?: string; probeClarificationId?: string; probeInboundCount?: number; crewOfferReceiptId?: string; engineQuestionDeliveryId?: string;
     bookedCheckIn?: { meetingAt: number; revision: number };
     counterBody?: string;
     birthChoice?: BirthChoice;
@@ -2210,6 +2210,11 @@ export class ConsentNetwork implements NetworkUnderTest {
           aw = m.awaiting;
         }
       }
+    }
+    if (aw?.kind === "probe") {
+      // spec/probeDispatch.md, "A threaded reply stays with the invitation it answers"
+      const ref = msg.replyToDeliveryId;
+      if (!probeThreadCurrent(ref !== undefined, !!ref && ref === aw.probeReceiptId, !!ref && ref === aw.probeClarificationId)) return "open" as const;
     }
     if (aw?.kind === "probe" && this.opps.get(aw.oppId!)?.plan) {
       // A plan probe: yes or no to that plan at that time ("can't make that time" is a no, and a time they are not free).
@@ -11344,6 +11349,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       : o.hook?.t === "arrival_relay" ? `${arrivalRelayDeliveryPrefix}${encodeURIComponent(o.hook.oppId)}:${encodeURIComponent(o.hook.venueId)}:r${o.hook.scheduleRevision ?? 0}:`
       : o.hook?.t === "ask" && o.hook.engineQuestion ? engineQuestionDeliveryPrefix : "";
     const delivery = this.ctx.send(m.id, text, { meta, idempotencyKey: o.key ?? `${idPrefix}${m.id}:${++this.seq}`, reply });
+    if (meta.type === "question" && m.awaiting?.kind === "probe" && m.awaiting.clarified && meta.proposalId === m.awaiting.oppId)
+      m.awaiting.probeClarificationId = delivery.id;
     m.outboundIds = [...(m.outboundIds ?? []), delivery.id].slice(-20);
     if (unsol) m.unsolIds = [...(m.unsolIds ?? []), delivery.id].slice(-20);
     const hook = o.hook;

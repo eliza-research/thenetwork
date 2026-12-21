@@ -11,13 +11,14 @@ import { newPhone, pgAvailable, startStack, TURN_SECRET, webJoin } from "./harne
 
 test.skipIf(!pgAvailable)("a returning member can ask for a climbing partner without disclosing either name before mutual consent", async () => {
   const casey = newPhone(), riley = newPhone();
-  const sent: { to: string; text: string }[] = [];
+  const line = "+12125550199";
+  const sent: { to: string; text: string; providerId: string }[] = [];
   const st = await startStack({
-    simulatedOutbound: { line: "+12125550199", provider: {
+    simulatedOutbound: { line, provider: {
       kind: "sim",
       async send(req) {
         expect([casey, riley]).toContain(req.to);
-        sent.push({ to: req.to, text: req.text });
+        sent.push({ to: req.to, text: req.text, providerId: req.idempotencyKey });
         return { providerMessageId: req.idempotencyKey, chatId: req.to, status: "sent", transport: "sim", historyRecorded: true };
       },
     } },
@@ -36,10 +37,11 @@ test.skipIf(!pgAvailable)("a returning member can ask for a climbing partner wit
       expect(result.status).toBe(200);
       return result.json();
     };
-    const say = async (from: string, messageId: string, text: string) => {
+    const say = async (from: string, messageId: string, text: string, parent?: string) => {
       st.clock.advance(MINUTE);
       const response: TurnResponse = await post(TURN_PATH, messageId, {
-        channel: "blooio", transport: "imessage", app: "ntwrk", from, to: null, receivedAt: st.clock.now(), messageId, text,
+        channel: "blooio", transport: "imessage", app: "ntwrk", from, to: parent ? line : null, receivedAt: st.clock.now(), messageId, text,
+        ...(parent ? { replyToMessageId: parent } : {}),
       });
       if (response.outcome !== "handled") throw new Error("Unresolved signed turn: " + messageId);
       if (response.replyIds.length) {
@@ -94,12 +96,29 @@ test.skipIf(!pgAvailable)("a returning member can ask for a climbing partner wit
     expect(sent[marker]?.text).toMatch(/Tuesday/i);
     expect(sent.slice(marker).map(m => m.to)).toEqual([casey]);
     expect(sent[marker]?.text).not.toMatch(/Casey|Riley/);
-    expect(await say(casey, "first-yes", "Yes, Tuesday at 7pm works for me.")).not.toContain("Riley");
+    // spec/probeDispatch.md, "A threaded reply stays with the invitation it answers"
+    const replyElsewhere = async (from: string, messageId: string, parent: string) => {
+      st.clock.advance(MINUTE);
+      const answer: TurnResponse = await post(TURN_PATH, messageId, {
+        channel: "blooio", transport: "imessage", app: "ntwrk", from, to: line, receivedAt: st.clock.now(),
+        messageId, text: "Yes, Tuesday at 7pm works for me.", replyToMessageId: parent,
+      });
+      expect(answer.outcome).toBe("open");
+      expect((await read())?.meetingAt).toBeUndefined();
+    };
+    await replyElsewhere(casey, "old-thread", "public-option-0");
+    expect(sent.slice(marker).map(m => m.to)).toEqual([casey]);
+    const invitation = sent[marker]!.providerId;
+    const question = await say(casey, "clarify", "See you there.", invitation);
+    expect(question).not.toContain("Riley");
+    expect(question.length).toBeGreaterThan(0);
+    expect(await say(casey, "first-yes", "Yes, Tuesday at 7pm works for me.", "clarify-0")).not.toContain("Riley");
     await rt.tick();
     expect(sent.slice(marker).map(m => m.to)).toEqual([casey, riley]);
     expect(sent.slice(marker).map(m => m.text).join(" ")).not.toMatch(/Casey|Riley/);
     expect((await read())?.meetingAt).toBeUndefined();
-    expect(await say(riley, "second-yes", "Yes, Tuesday at 7pm works for me.")).toContain("Casey");
+    await replyElsewhere(riley, "someone-elses-thread", invitation);
+    expect(await say(riley, "second-yes", "Yes, Tuesday at 7pm works for me.", sent[marker + 1]!.providerId)).toContain("Casey");
     await rt.tick();
     const booked = await read();
     expect(booked?.stage).toBe("scheduled");

@@ -72,6 +72,12 @@ export declare function recordReceipt(receipt: TurnReceipt): TurnReceipt;
 /** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) @throws {never} */
 export declare function receiptAccepted(delivery: string): boolean;
 /** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) @throws {never} */
+export declare function bindReplyParents(delivery: string, replyCount: number, providerCount: number): boolean;
+/** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) @throws {never} */
+export declare function lawAmbiguousReceiptHasNoParent(delivery: string, replyCount: number, providerCount: number): boolean;
+/** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) @throws {never} */
+export declare function lawAcceptedSingleReplyKeepsParent(providerCount: number): boolean;
+/** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) @throws {never} */
 export declare function receiptFinal(delivery: string): boolean;
 /** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) @throws {never} */
 export declare function receiptMessageStatus(delivery: string): string;
