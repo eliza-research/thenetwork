@@ -430,6 +430,7 @@ export class McpInboxAdapter implements OutboundTransport {
   readonly defaultUnitCostUsd: number;
   readonly delivered: McpInboxDelivery[] = [];
   private readonly seenKeys = new Set<string>();
+  private readonly inFlight = new Map<string, Promise<AdapterSendResponse>>();
   private readonly opts: { sink?: McpInboxSink; unitCostUsd?: number };
 
   constructor(opts: { sink?: McpInboxSink; unitCostUsd?: number } = {}) {
@@ -454,28 +455,40 @@ export class McpInboxAdapter implements OutboundTransport {
       };
     }
     const id = `mcp_${req.message.idempotencyKey}`;
-    if (!this.seenKeys.has(req.message.idempotencyKey)) {
-      const item: McpInboxDelivery = {
-        id,
-        idempotencyKey: req.message.idempotencyKey,
-        personId: req.message.personId,
-        brand: req.message.brand,
-        summary: req.message.text,
-        atMs: req.atMs,
-      };
+    const key = req.message.idempotencyKey;
+    if (this.seenKeys.has(key)) {
+      return { ok: true, providerMessageId: id, costUsd: this.defaultUnitCostUsd };
+    }
+    const existing = this.inFlight.get(key);
+    if (existing) {
+      return existing;
+    }
+    const item: McpInboxDelivery = {
+      id,
+      idempotencyKey: key,
+      personId: req.message.personId,
+      brand: req.message.brand,
+      summary: req.message.text,
+      atMs: req.atMs,
+    };
+    const delivery = (async (): Promise<AdapterSendResponse> => {
       try {
         await this.opts.sink?.deliver(item);
+        this.seenKeys.add(key);
+        this.delivered.push(item);
+        return { ok: true, providerMessageId: id, costUsd: this.defaultUnitCostUsd };
       } catch (err) {
         return {
           ok: false,
           errorCode: "MCP_SINK_ERROR",
           errorMessage: err instanceof Error ? err.message : String(err),
         };
+      } finally {
+        this.inFlight.delete(key);
       }
-      this.seenKeys.add(req.message.idempotencyKey);
-      this.delivered.push(item);
-    }
-    return { ok: true, providerMessageId: id, costUsd: this.defaultUnitCostUsd };
+    })();
+    this.inFlight.set(key, delivery);
+    return delivery;
   }
 }
 
@@ -505,6 +518,7 @@ export class WebPwaEmailAdapter implements OutboundTransport {
   readonly defaultUnitCostUsd: number;
   readonly delivered: WebPwaEmailDelivery[] = [];
   private readonly seenKeys = new Set<string>();
+  private readonly inFlight = new Map<string, Promise<AdapterSendResponse>>();
   private readonly opts: {
     emailBaseUrl?: string;
     fetchImpl?: typeof fetch;
@@ -558,29 +572,41 @@ export class WebPwaEmailAdapter implements OutboundTransport {
         };
       }
     }
-    if (!this.seenKeys.has(req.message.idempotencyKey)) {
-      const item: WebPwaEmailDelivery = {
-        id,
-        idempotencyKey: req.message.idempotencyKey,
-        personId: req.message.personId,
-        brand: req.message.brand,
-        from: req.senderPool.emailFrom,
-        to,
-        text: req.message.text,
-        atMs: req.atMs,
-      };
+    const key = req.message.idempotencyKey;
+    if (this.seenKeys.has(key)) {
+      return { ok: true, providerMessageId: id, costUsd: this.defaultUnitCostUsd };
+    }
+    const existing = this.inFlight.get(key);
+    if (existing) {
+      return existing;
+    }
+    const item: WebPwaEmailDelivery = {
+      id,
+      idempotencyKey: key,
+      personId: req.message.personId,
+      brand: req.message.brand,
+      from: req.senderPool.emailFrom,
+      to,
+      text: req.message.text,
+      atMs: req.atMs,
+    };
+    const delivery = (async (): Promise<AdapterSendResponse> => {
       try {
         await this.opts.sink?.deliver(item);
+        this.seenKeys.add(key);
+        this.delivered.push(item);
+        return { ok: true, providerMessageId: id, costUsd: this.defaultUnitCostUsd };
       } catch (err) {
         return {
           ok: false,
           errorCode: "WEB_EMAIL_SINK_ERROR",
           errorMessage: err instanceof Error ? err.message : String(err),
         };
+      } finally {
+        this.inFlight.delete(key);
       }
-      this.seenKeys.add(req.message.idempotencyKey);
-      this.delivered.push(item);
-    }
-    return { ok: true, providerMessageId: id, costUsd: this.defaultUnitCostUsd };
+    })();
+    this.inFlight.set(key, delivery);
+    return delivery;
   }
 }

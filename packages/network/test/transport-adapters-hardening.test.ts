@@ -116,3 +116,45 @@ test("BlooioAdapter treats whitespace-only baseUrl as unavailable and fails clos
   expect(res.ok).toBe(false);
   expect(res.errorCode).toBe("BLOOIO_UNCONFIGURED");
 });
+
+test("McpInboxAdapter and WebPwaEmailAdapter coalesce concurrent sends with the same idempotencyKey without duplicate delivery", async () => {
+  let releaseMcp!: () => void;
+  let mcpCalls = 0;
+  const mcp = new McpInboxAdapter({
+    sink: {
+      deliver: () =>
+        new Promise<void>((resolve) => {
+          mcpCalls++;
+          releaseMcp = resolve;
+        }),
+    },
+  });
+  const p1 = mcp.send(makeReq("mcp-concurrent-1"));
+  const p2 = mcp.send(makeReq("mcp-concurrent-1"));
+  releaseMcp();
+  const [r1, r2] = await Promise.all([p1, p2]);
+  expect(r1.ok).toBe(true);
+  expect(r2.ok).toBe(true);
+  expect(mcpCalls).toBe(1);
+  expect(mcp.delivered).toHaveLength(1);
+
+  let releaseWeb!: () => void;
+  let webCalls = 0;
+  const web = new WebPwaEmailAdapter({
+    sink: {
+      deliver: () =>
+        new Promise<void>((resolve) => {
+          webCalls++;
+          releaseWeb = resolve;
+        }),
+    },
+  });
+  const w1 = web.send(makeReq("web-concurrent-1"));
+  const w2 = web.send(makeReq("web-concurrent-1"));
+  releaseWeb();
+  const [wr1, wr2] = await Promise.all([w1, w2]);
+  expect(wr1.ok).toBe(true);
+  expect(wr2.ok).toBe(true);
+  expect(webCalls).toBe(1);
+  expect(web.delivered).toHaveLength(1);
+});
