@@ -1591,7 +1591,7 @@ const HE_NAMED_DECLINE = new RegExp(
 );
 const HE_OBJECT = String.raw`(?:קפה|מוזיקה|סרטים|אוכל)`;
 const HE_HEDGE_GAP = String.raw`(?:(?!אבל|לא רוצה|לא ארצה)[^.!?;])*?`;
-const HE_REPEAT_CUE = String.raw`(?:רוצה|ארצה|אשמח) (?:להיפגש|לפגוש|לדבר)(?: (?:עם|את) ?(?:${HE_TOKEN}(?: ${HE_TOKEN})?|אותך|אותו|אותה)| איתך| איתו| איתה)? ?(?:שוב|בפעם הבאה)`;
+const HE_REPEAT_CUE = String.raw`(?:רוצה|ארצה|אשמח) (?:להיפגש|לפגוש|לדבר)(?: (?:עם|את) ?(?:${HE_TOKEN}(?: ${HE_TOKEN})?|אותך|אותו|אותה)| (?:אותך|אותו|אותה|איתך|איתו|איתה))? ?(?:שוב|בפעם הבאה)`;
 const HE_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "תודה" reads as
   // "thanks", which the again reader already strips.
@@ -1601,18 +1601,19 @@ const HE_FEEDBACK_TABLE: [RegExp, string][] = [
   // its repeat cue within its own clause, stopping at a
   // contrast-clause boundary ("אבל") and never swallowing
   // a negated decline.
-  [new RegExp(String.raw`לא (?:בטוח|בטוחה) (?:אם )?ש?${HE_REPEAT_CUE}`, "gu"), "not sure about meeting"],
-  [new RegExp(String.raw`אולי ${HE_REPEAT_CUE}`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`לא (?:בטוח|בטוחה) (?:אם )?ש?(?:אני )?${HE_REPEAT_CUE}`, "gu"), "not sure about meeting"],
+  [/לא (?:בטוח|בטוחה) (?:אם )?ש?ניפגש שוב/gu, "not sure about meeting"],
+  [new RegExp(String.raw`אולי (?:אני )?${HE_REPEAT_CUE}`, "gu"), "not sure about meeting"],
   [new RegExp(String.raw`אולי${HE_HEDGE_GAP}${HE_REPEAT_CUE}`, "gu"), "not sure about meeting"],
   [new RegExp(String.raw`${HE_REPEAT_CUE} אבל לא (?:בטוח|בטוחה)`, "gu"), "not sure about meeting"],
-  [/אולי ניפגש שוב/gu, "not sure about meeting"],
+  [/אולי ש?ניפגש שוב/gu, "not sure about meeting"],
   // Unrelated subjects stay unread: food, weather, a film, a
   // venue or its staff with a feedback adjective is not
   // counterpart sentiment.
   [/(?:הקפה|האוכל|הסרט|המסעדה|מזג האוויר|המוזיקה) (?:היה|הייתה) (?:מצוין|מצוינת|משעמם|נורא|נוראה)/gu, "it was noted"],
   [/הכיסא היה קשה מאוד/gu, "it was noted"],
   [/(?:המלצר|המלצרית|העובד|העובדת|הצוות) (?:היה |הייתה )?(?:מאוד נחמד|מאוד נחמדה|לא מנומס|לא מנומסת)/gu, "it was noted"],
-  [/לא רוצה (?:לפגוש את|להיפגש עם) (?:אחי|אחותי|חבר|חברה)(?: שוב| עוד)?/gu, "it was noted"],
+  [/לא (?:רוצה|ארצה) (?:לפגוש את|להיפגש עם|לדבר עם) (?:אחי|אחותי|חבר|חברה)(?: שוב| עוד| יותר)?/gu, "it was noted"],
   [/(?:רוצה|לא רוצה) לראות סרט(?: שוב| עוד)?/gu, "it was noted"],
   // Liking the food, coffee, music or film is not praise of
   // the counterpart: the object guard runs before any
@@ -1635,6 +1636,8 @@ const HE_FEEDBACK_TABLE: [RegExp, string][] = [
   [/לא (?:רוצה|ארצה) לדבר(?: איתך| איתו| איתה)?(?: שוב| עוד| יותר)?/gu, "don't want to meet them again"],
   [/לא (?:מתכנן|מתכננת) להיפגש שוב/gu, "don't want to meet them again"],
   [/לא (?:חושב|חושבת) שניפגש שוב/gu, "don't want to meet them again"],
+  [/לא (?:רוצה|ארצה) שניפגש שוב/gu, "don't want to meet them again"],
+  [/לא ניפגש שוב/gu, "don't want to meet them again"],
   [/פעם אחת (?:מספיקה|מספיק)/gu, "don't want to meet them again"],
   // Negative: no connection, nothing in common, not my type.
   [/(?:לא הסתדרנו(?: בכלל)?|אין כימיה|לא הייתה כימיה)/gu, "no chemistry"],
