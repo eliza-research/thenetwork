@@ -56,49 +56,49 @@ function makeVerifiedEvent(opts: {
   };
 }
 
-describe("age-launch-policy (v1 18+ launch default)", () => {
-  test("defaults to 18+ adults only unless NETWORK_ALLOW_MINORS=1", () => {
-    expect(DEFAULT_ALLOW_MINORS).toBe(false);
-    expect(allowMinorsFromEnv({})).toBe(false);
+describe("age-launch-policy (13-17 verified teen branch default)", () => {
+  test("defaults to verified 13-17 friendship enabled and supports NETWORK_ALLOW_MINORS=0 18+ override", () => {
+    expect(DEFAULT_ALLOW_MINORS).toBe(true);
+    expect(allowMinorsFromEnv({})).toBe(true);
     expect(allowMinorsFromEnv({ NETWORK_ALLOW_MINORS: "0" })).toBe(false);
     expect(allowMinorsFromEnv({ NETWORK_ALLOW_MINORS: "false" })).toBe(false);
     expect(allowMinorsFromEnv({ NETWORK_ALLOW_MINORS: "1" })).toBe(true);
     expect(allowMinorsFromEnv({ NETWORK_ALLOW_MINORS: "true" })).toBe(true);
     expect(minJoinAgeForPolicy(false)).toBe(18);
     expect(minJoinAgeForPolicy(true)).toBe(13);
-    expect(canMatchTeenIntrosUnderLaunchPolicy({})).toBe(false);
-    expect(canMatchTeenIntrosUnderLaunchPolicy({ NETWORK_ALLOW_MINORS: "1" })).toBe(true);
+    expect(canMatchTeenIntrosUnderLaunchPolicy({})).toBe(true);
+    expect(canMatchTeenIntrosUnderLaunchPolicy({ NETWORK_ALLOW_MINORS: "0" })).toBe(false);
   });
 
   test("enforces lane eligibility across ages and env settings", () => {
-    // Under 18+ default: 16yo blocked everywhere, 18yo allowed everywhere
-    expect(canJoinUnderLaunchPolicy(16, {})).toBe(false);
-    expect(canJoinUnderLaunchPolicy(18, {})).toBe(true);
-    expect(canEnterLaneUnderLaunchPolicy(16, "friendship", {})).toBe(false);
-    expect(canEnterLaneUnderLaunchPolicy(16, "ntwrk", {})).toBe(false);
+    // Explicit 18+ mode: 16yo blocked everywhere, 18yo allowed everywhere
+    const adultOnlyEnv = { NETWORK_ALLOW_MINORS: "0" };
+    expect(canJoinUnderLaunchPolicy(16, adultOnlyEnv)).toBe(false);
+    expect(canJoinUnderLaunchPolicy(18, adultOnlyEnv)).toBe(true);
+    expect(canEnterLaneUnderLaunchPolicy(16, "friendship", adultOnlyEnv)).toBe(false);
+    expect(canEnterLaneUnderLaunchPolicy(16, "ntwrk", adultOnlyEnv)).toBe(false);
+    expect(canEnterLaneUnderLaunchPolicy(16, "love", adultOnlyEnv)).toBe(false);
+    expect(canEnterLaneUnderLaunchPolicy(16, "career", adultOnlyEnv)).toBe(false);
+
+    // Branch default (minors enabled): 13-17 allowed in friendship/ntwrk ONLY, never dating or work; <13 always blocked
+    expect(canJoinUnderLaunchPolicy(12, {})).toBe(false);
+    expect(canJoinUnderLaunchPolicy(16, {})).toBe(true);
+    expect(canEnterLaneUnderLaunchPolicy(12, "friendship", {})).toBe(false);
+    expect(canEnterLaneUnderLaunchPolicy(16, "friendship", {})).toBe(true);
+    expect(canEnterLaneUnderLaunchPolicy(16, "ntwrk", {})).toBe(true);
     expect(canEnterLaneUnderLaunchPolicy(16, "love", {})).toBe(false);
     expect(canEnterLaneUnderLaunchPolicy(16, "career", {})).toBe(false);
-
-    // With NETWORK_ALLOW_MINORS=1: 13-17 allowed in friendship/ntwrk ONLY, never dating or work; <13 always blocked
-    const allowEnv = { NETWORK_ALLOW_MINORS: "1" };
-    expect(canJoinUnderLaunchPolicy(12, allowEnv)).toBe(false);
-    expect(canJoinUnderLaunchPolicy(16, allowEnv)).toBe(true);
-    expect(canEnterLaneUnderLaunchPolicy(12, "friendship", allowEnv)).toBe(false);
-    expect(canEnterLaneUnderLaunchPolicy(16, "friendship", allowEnv)).toBe(true);
-    expect(canEnterLaneUnderLaunchPolicy(16, "ntwrk", allowEnv)).toBe(true);
-    expect(canEnterLaneUnderLaunchPolicy(16, "love", allowEnv)).toBe(false);
-    expect(canEnterLaneUnderLaunchPolicy(16, "career", allowEnv)).toBe(false);
-    expect(canEnterLaneUnderLaunchPolicy(24, "love", allowEnv)).toBe(true);
+    expect(canEnterLaneUnderLaunchPolicy(24, "love", {})).toBe(true);
 
     expect(agePolicySummary({})).toMatchObject({
-      allowMinors: false,
-      minJoinAge: 18,
+      allowMinors: true,
+      minJoinAge: 13,
       minDatingAge: 18,
       minWorkAge: 18,
-      teenFriendshipIntrosAllowed: false,
+      teenFriendshipIntrosAllowed: true,
     });
-    expect(requiresAgeVerification({ age: 19, app: "friendship", requireYoungAdultStepUp: true })).toBe(true);
-    expect(requiresAgeVerification({ age: 25, app: "friendship", requireYoungAdultStepUp: true })).toBe(false);
+    expect(requiresAgeVerification({ age: 19, app: "friendship" })).toBe(true);
+    expect(requiresAgeVerification({ age: 25, app: "friendship" })).toBe(false);
     expect(requiresAgeVerification({ age: 25, app: "love" })).toBe(true);
   });
 });
@@ -252,8 +252,8 @@ describe("handleStripeIdentityWebhookEvent — age, spoofing, launch policy & id
     }
   });
 
-  test("verified minor 13-17 is rejected under 18+ default, and when minors allowed writes friendship pass ONLY (never dating/work)", async () => {
-    // Under v1 18+ launch default (NETWORK_ALLOW_MINORS unset)
+  test("verified minor 13-17 writes friendship pass ONLY by default (never dating/work) and is rejected when NETWORK_ALLOW_MINORS=0", async () => {
+    // Explicit 18+ override (NETWORK_ALLOW_MINORS=0)
     const launchStore = createMemoryStripeIdentityStore({
       membersByPerson: {
         "person-teen": [{ appId: "friendship", memberId: "fr_teen", claimedAge: 16 }],
@@ -269,7 +269,7 @@ describe("handleStripeIdentityWebhookEvent — age, spoofing, launch policy & id
       event: teenEvent,
       store: launchStore,
       nowMs: NOW_MS,
-      env: {},
+      env: { NETWORK_ALLOW_MINORS: "0" },
     });
     expect(launchRes).toMatchObject({
       outcome: "minor_disallowed_at_launch",

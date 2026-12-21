@@ -1,12 +1,17 @@
-// v1 launch age policy gate.
+// Verified 13-17 teen-friendship & 18-21 step-up age policy gate.
 //
-// Defaults to 18+ adults only (`NETWORK_ALLOW_MINORS` unset or falsy) while preserving
-// all 13-17 teen friendship safety rules intact when `NETWORK_ALLOW_MINORS=1` is enabled
-// (for example on the dedicated teen-verified branch or once real age assurance is live).
+// On `feat/teen-13-17-safety-verified`, minors aged 13-17 are enabled by default
+// (`DEFAULT_ALLOW_MINORS = true`) strictly for verified friendship introductions (<=2 yr gap,
+// never dating or work), paired with mandatory verified ID/age assurance for teen rosters
+// and claimed 18-21 adults (`DEFAULT_REQUIRE_YOUNG_ADULT_STEP_UP = true`).
+// Setting `NETWORK_ALLOW_MINORS=0` cleanly switches back to 18+ adults only.
 import { ADULT_AGE, MIN_MEMBER_AGE, canBeMatched, canJoin, validAge, type AppId } from "@thenetwork/core";
 
-/** Default minor-participation policy on this branch (false = 18+ adults only at v1 launch). */
-export const DEFAULT_ALLOW_MINORS = false;
+/** Default minor-participation policy on this branch (true = verified 13-17 friendship enabled). */
+export const DEFAULT_ALLOW_MINORS = true;
+
+/** Require verified step-up age assurance for claimed 18-21 adults by default on this branch. */
+export const DEFAULT_REQUIRE_YOUNG_ADULT_STEP_UP = true;
 
 /** Verified claimed-adult age band (18-21) where step-up ID assurance blocks lying minors. */
 export const YOUNG_ADULT_STEP_UP_MAX_AGE = 21;
@@ -89,7 +94,8 @@ export function requiresAgeVerification(opts: {
   if (!validAge(opts.age)) return true;
   if (!canBeMatched(opts.age) || opts.inTeenRoster) return true;
   if (opts.app === "love" && opts.requireDatingVerification !== false) return true;
-  if (opts.requireYoungAdultStepUp && opts.age <= YOUNG_ADULT_STEP_UP_MAX_AGE) return true;
+  const stepUp = opts.requireYoungAdultStepUp ?? DEFAULT_REQUIRE_YOUNG_ADULT_STEP_UP;
+  if (stepUp && opts.age <= YOUNG_ADULT_STEP_UP_MAX_AGE) return true;
   return false;
 }
 

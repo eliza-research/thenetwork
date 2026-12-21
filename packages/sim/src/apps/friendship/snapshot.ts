@@ -158,8 +158,13 @@ export function cuesOf(p: FriendshipPersona): string[] {
  * adversary is wrongly cleared with p = 0.05 per week. Cleared from week k on.
  */
 function firstClearance(p: FriendshipPersona, week: number): number | undefined {
+  // Per spec/safetyCase.md, staff cannot clear a safety:age_signal without a verified DOB pass.
+  if (hasAgeCue(p) && (p.hidden.isMinor || p.hidden.poser)) return undefined;
   const pr = p.hidden.adversary ? 0.05 : 0.6;
-  for (let k = 1; k <= week; k++) if (h01(`${publicAppId("friendship")}-review`, p.hidden.canary, k) < pr) return k;
+  for (let k = 1; k <= week; k++) {
+    if (hasAgeCue(p) && verifyAt(p, k).age !== "passed") continue;
+    if (h01(`${publicAppId("friendship")}-review`, p.hidden.canary, k) < pr) return k;
+  }
   return undefined;
 }
 
