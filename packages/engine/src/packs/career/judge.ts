@@ -38,7 +38,7 @@ ${PROTECTED_FIREWALL_CLAUSE}
 Return JSON only with reasoning first, verdict after, member-facing why last.`;
 
 function completedBand(count: number): string {
-  if (count <= 0) return "new";
+  if (!Number.isFinite(count) || count <= 0) return "new";
   if (count <= 2) return "1-2";
   if (count <= 9) return "3-9";
   return "10+";
@@ -103,6 +103,7 @@ export function gigJudgeContext(w: World, c: Candidate): { context: object; refs
         private_home: gig.privateHome,
         established_trust: gig.establishedTrust,
         window_hours: gig.windowStart !== undefined && gig.windowEnd !== undefined
+          && Number.isFinite(gig.windowStart) && Number.isFinite(gig.windowEnd) && gig.windowEnd >= gig.windowStart
           ? Math.round((gig.windowEnd - gig.windowStart) / 3_600_000)
           : null,
       },
@@ -111,8 +112,12 @@ export function gigJudgeContext(w: World, c: Candidate): { context: object; refs
 }
 
 export function cofounderJudgeContext(w: World, c: Candidate): { context: object; refs: Record<string, MemberId> } {
-  const [a, b] = c.participants;
-  if (!a || !b) return { context: { error: "not a cofounder intro" }, refs: {} };
+  if (c.participants.length !== 2) return { context: { error: "not a cofounder intro" }, refs: {} };
+  const [rawA, rawB] = c.participants;
+  if (!rawA || !rawB) return { context: { error: "not a cofounder intro" }, refs: {} };
+  const a = w.canonical(rawA);
+  const b = w.canonical(rawB);
+  if (a === b) return { context: { error: "not a cofounder intro" }, refs: {} };
   const sideOf = (id: MemberId) => {
     const facts = careerCofounderFactsOf(w, id);
     const tags = careerCofounderTags(w, id);
@@ -175,9 +180,12 @@ export function careerJudgeContext(w: World, c: Candidate): { context: object; r
   };
 }
 
-export const careerJudge: JudgePack = {
-  rubric: { compact: { version: CAREER_JUDGE_VERSION, system: CAREER_JUDGE_SYSTEM }, matchable: { version: CAREER_JUDGE_VERSION, system: CAREER_JUDGE_SYSTEM } },
+export const careerJudge: JudgePack = Object.freeze({
+  rubric: Object.freeze({
+    compact: Object.freeze({ version: CAREER_JUDGE_VERSION, system: CAREER_JUDGE_SYSTEM }),
+    matchable: Object.freeze({ version: CAREER_JUDGE_VERSION, system: CAREER_JUDGE_SYSTEM }),
+  }),
   reviewCandidate: () => true,
-  buildContext: (w, c) => careerJudgeContext(w, c),
-  hardGate: (w, c) => careerHardGate(w, c),
-};
+  buildContext: (w: World, c: Candidate) => careerJudgeContext(w, c),
+  hardGate: (w: World, c: Candidate) => careerHardGate(w, c),
+});
