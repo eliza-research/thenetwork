@@ -256,12 +256,22 @@ pure val eval_witness_sometimesAsksWhatTheyWant = (
 
 ### A current Network member's answer controls other-app enrollment
 
+A reply in a thread can answer the service offer only if the accepted parent identifies the current offer for that person on that line. An unthreaded reply to a more recent invitation or other open question belongs to that conversation. A polite refusal to the current service offer clears the offer and ends the question. A refusal to an invitation is never consumed as a refusal of optional services.
+
 Handle an eligible answer to the pending question only if it names a running app other than The Network. Recheck the person, Network membership and ban before acting. Process each named app separately. Love and career require adult eligibility in this path even if an underage member could join them directly, so a member under 18 is enrolled only in friends.help. An existing membership can be acknowledged. Otherwise enforce that app's join age before writing the app membership and its own consent. A created member binds the signed turn only for the routed app and verified sender. Creating a member of another app leaves the original reply bound to The Network. Changed (owner decision 2026-11-22, answers A2 to A5): before, a member under 18 could enroll in peon.biz from this answer; the owner chose "Friendship only" for a minor, so the question offers a minor friends only and the answer enrolls a minor in no work or dating app.
 
 ```quint
 type OtherAppOutcome = SkipOtherApp | KeepOtherApp | CreateOtherApp
 pure def shouldReadLookingFor(hasKeyword: bool, profileRead: bool, isNetwork: bool): bool =
   not(hasKeyword or profileRead) and isNetwork
+pure def answersServiceOffer(threaded: bool, currentOffer: bool, otherQuestion: bool): bool =
+  if (threaded) currentOffer else not(otherQuestion)
+pure def lawOldThreadCannotSelectAService(otherQuestion: bool): bool =
+  not(answersServiceOffer(true, false, otherQuestion))
+pure def lawUnthreadedAnswerStaysWithOpenQuestion(currentOffer: bool): bool =
+  not(answersServiceOffer(false, currentOffer, true))
+pure def lawAnAnswerToThisOfferIsScoped(otherQuestion: bool): bool =
+  answersServiceOffer(true, true, otherQuestion)
 pure def namedOtherApp(appName: str, running: bool): bool = appName != "ntwrk" and running
 pure def networkEnrollmentAllowed(hasPerson: bool, hasNetworkMembership: bool, banned: bool): bool =
   hasPerson and hasNetworkMembership and not(banned)

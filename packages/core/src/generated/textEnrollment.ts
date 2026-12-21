@@ -383,6 +383,33 @@ export function shouldReadLookingFor(hasKeyword: boolean, profileRead: boolean, 
 
 /** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) @throws {never} */
 //@ pure
+export function answersServiceOffer(threaded: boolean, currentOffer: boolean, otherQuestion: boolean): boolean {
+  return threaded ? currentOffer : !otherQuestion;
+}
+
+/** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) @throws {never} */
+//@ pure
+export function lawOldThreadCannotSelectAService(otherQuestion: boolean): boolean {
+  //@ ensures \result === true
+  return !answersServiceOffer(true, false, otherQuestion);
+}
+
+/** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) @throws {never} */
+//@ pure
+export function lawUnthreadedAnswerStaysWithOpenQuestion(currentOffer: boolean): boolean {
+  //@ ensures \result === true
+  return !answersServiceOffer(false, currentOffer, true);
+}
+
+/** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) @throws {never} */
+//@ pure
+export function lawAnAnswerToThisOfferIsScoped(otherQuestion: boolean): boolean {
+  //@ ensures \result === true
+  return answersServiceOffer(true, true, otherQuestion);
+}
+
+/** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) @throws {never} */
+//@ pure
 export function namedOtherApp(appName: string, running: boolean): boolean {
   return appName !== "ntwrk" && running;
 }

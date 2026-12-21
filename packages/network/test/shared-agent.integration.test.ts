@@ -161,6 +161,51 @@ test("a domain command must name the domain it turns on or off", async () => {
   expect(escaped).toBe(before);
 }, 60_000);
 
+test("a polite refusal closes only the current service question and does not restart the interview", async () => {
+  const phone = "+12125550683";
+  const send = async (id: string, body: string) => {
+    clock.advance(MINUTE);
+    const input = turn(id, phone, body);
+    const first = await post(input);
+    expect(first.status).toBe(200);
+    const answer = await first.json();
+    expect(await (await post(input)).json()).toEqual(answer);
+    return answer;
+  };
+  await send("offer-hello", "JOIN NETWORK");
+  await send("offer-joined", "Mia, 29, San Francisco");
+  const pending = () => service.people.getPending(service.accounts.phoneHash(phone), "looking_for");
+  expect(await pending()).toMatchObject({ app: "ntwrk" });
+  const later = await send("offer-later", "No thanks, not now.");
+  expect(later).toMatchObject({ outcome: "handled", app: "ntwrk", reason: "membership_status" });
+  expect(later.replies).toHaveLength(1);
+  expect(later.replies[0]).toMatch(/didn.t sign you up for another service/i);
+  expect(later.replies[0]).not.toMatch(/\?|Hi Mia|what would you like|tell me/i);
+  expect(await pending()).toBeUndefined();
+  expect(await sql`select app_id from platform.consent_events where e164=${phone} and source='looking_for'`).toHaveLength(0);
+}, 60_000);
+
+test("a quoted answer to an unrelated message does not opt into other services", async () => {
+  const phone = "+12125550684";
+  const send = async (id: string, body: string, parent?: string) => {
+    clock.advance(MINUTE);
+    const result = await post({ ...turn(id, phone, body), to: "+12125550160", ...(parent ? { replyToMessageId: parent } : {}) });
+    expect(result.status).toBe(200);
+    return result.json();
+  };
+  await send("quote-hello", "JOIN NETWORK");
+  await send("quote-joined", "Dee, 29, San Francisco");
+  const pending = () => service.people.getPending(service.accounts.phoneHash(phone), "looking_for");
+  expect(await pending()).toMatchObject({ app: "ntwrk" });
+  await send("quote-other", "friends", "msg_older_question");
+  expect(await pending()).toMatchObject({ app: "ntwrk" });
+  const granted = () => sql`select app_id from platform.consent_events where e164=${phone} and source='looking_for'`;
+  expect(await granted()).toHaveLength(0);
+  await send("quote-own", "friends");
+  expect(await granted()).toEqual([{ app_id: "friendship" }]);
+  expect(await pending()).toBeUndefined();
+}, 60_000);
+
 test("signed answers to the enrollment question require a positive app choice", async () => {
   // spec/textEnrollment.md, "A current Network member's answer controls other-app enrollment"
   const cases = [

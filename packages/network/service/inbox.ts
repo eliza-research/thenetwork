@@ -64,6 +64,8 @@ export interface InboundTurn {
   consent?: {state: "opted_in" | "opted_out"; scope: "all" | "app"; app: AppId | null; at: number};
   /** The fixed confirmation of a consent change this turn recorded (STOP, leave): sent even if a later step of the turn fails. */
   confirmation?: {id: string; body: string};
+  /** Only set when this turn answered the member's current optional-service question. */
+  serviceChoiceAnswered?: true;
   /** This unit attempted to store its own complete reply. The row determines whether it committed. */
   atomicReplyCompletion?: true;
   /** Publish the notice key only in the completion write for this exact collected reply. */

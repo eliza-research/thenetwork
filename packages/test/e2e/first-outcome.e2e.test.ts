@@ -9,7 +9,8 @@ import { REVIEW_JUDGE_PROMPT_VERSION, SIM_REVIEW_JUDGE } from "../../engine/src/
 import { importPublicEvents } from "../../network/service/import-public-events.ts";
 import { newPhone, pgAvailable, startStack, TURN_SECRET, webJoin } from "./harness.ts";
 
-test.skipIf(!pgAvailable)("a returning member can ask for a climbing partner without disclosing either name before mutual consent", async () => {
+test.skipIf(!pgAvailable).each(["accept", "decline"] as const)(
+  "a returning member can ask for a climbing partner without disclosing either name before mutual consent (%s)", async decision => {
   const casey = newPhone(), riley = newPhone();
   const line = "+12125550199";
   const sent: { to: string; text: string; providerId: string }[] = [];
@@ -118,6 +119,15 @@ test.skipIf(!pgAvailable)("a returning member can ask for a climbing partner wit
     expect(sent.slice(marker).map(m => m.text).join(" ")).not.toMatch(/Casey|Riley/);
     expect((await read())?.meetingAt).toBeUndefined();
     await replyElsewhere(riley, "someone-elses-thread", invitation);
+    if (decision === "decline") {
+      const answer = await say(riley, "second-no", "No thanks", sent[marker + 1]!.providerId);
+      expect(answer).not.toMatch(/Casey|another service/i);
+      await rt.tick();
+      expect((await read())?.stage).toBe("closed");
+      expect((await read())?.meetingAt).toBeUndefined();
+      expect(sent.slice(marker).map(m => m.text).join(" ")).not.toMatch(/Casey|Riley/);
+      return;
+    }
     expect(await say(riley, "second-yes", "Yes, Tuesday at 7pm works for me.", sent[marker + 1]!.providerId)).toContain("Casey");
     await rt.tick();
     const booked = await read();

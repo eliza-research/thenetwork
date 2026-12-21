@@ -87,7 +87,7 @@ import { profileReviewFromEnv } from "./profile-review-factory.ts";
 import { profileReadRequest, savedProfileText } from "./profile-read.ts";
 import { step as stepProfileRead } from "@thenetwork/core/rules/savedProfileRead";
 import { profileFactEditMayRead, profileFactEditMayReplay } from "@thenetwork/core/rules/profileFactEdit";
-import { memberCommandOwner, memberQuestion, publicNetworkAnswer, skipServiceChoice } from "./member-command.ts";
+import { memberCommandOwner, memberQuestion, publicNetworkAnswer } from "./member-command.ts";
 import { participationCommand, saveParticipationControl } from "./participation-controls.ts";
 import { agentSignalsOpenCase, handleAgentSignalReview, parseAgentSignals, recordAgentSignals } from "./agent-signals.ts";
 import { turnWatchMetrics } from "./turn-watch.ts";
@@ -99,7 +99,7 @@ import { openTurnAnswer, unavailableReplySent } from "@thenetwork/core/rules/sha
 import { recordSignedTurnReceipt } from "../../core/src/vibe/turnReceiptShell.js";
 import {
   bindTextJoinMember, checkExplicitRoute, checkFallbackRoute, firstContactMayCheckAge, firstContactNoticeAllowed, initial as textJoinInitial, initialRoute,
-  namedOtherApp, networkEnrollmentAllowed, openRouteOpportunityStates, otherAppAllowed, otherAppEnrollment, pendingMatchesApp, preparedCareerTextNamesApp, shouldReadLookingFor,
+  answersServiceOffer, namedOtherApp, networkEnrollmentAllowed, openRouteOpportunityStates, otherAppAllowed, otherAppEnrollment, pendingMatchesApp, preparedCareerTextNamesApp, shouldReadLookingFor,
   sendAgeDecline, shouldReadPendingAnswer, step as stepTextJoin, textJoinKeepsMemberId, birthdayRecorded, joinBirthDateKept, joinTypedAgeKept, type JoinMembership, type MinorNotice,
 } from "@thenetwork/core/rules/textEnrollment";
 import { checkLineAge, checkLineBan, checkLineInviteDecline, checkLineNumberHold, initial as lineGateStart, leaveReply, lineHeldNumberGetsHelp, lineNumberHoldReadNeeded, readLineCommand, safetyAnswerClaims, safetyAppReadNeeded, safetyClaimLeads, safetyCommandClaims, safetyRouteReadNeeded, type LineCommand } from "@thenetwork/core/rules/lineRouting";
@@ -4218,14 +4218,26 @@ export class NetworkService implements RuntimeHost {
       // The answer to The Network's "what are you looking for?": enroll in the apps they named.
       if (!intentCommand && !controls && !calendar && !travel && !soloEvents && shouldReadLookingFor(!!kw, !!profileRead, app.id === "ntwrk") && e164 && (await this.pendingOf(e164, "looking_for"))) {
         const wants = ev.mediaUrls?.length ? [] : enrollmentApps(ev.text).filter(a => namedOtherApp(a, a !== "ntwrk" && !!this.runtimeFor(a)));
-        if (wants.length || skipServiceChoice(ev.text)) {
+        const answer = !ev.mediaUrls?.length && memberQuestion(ev.text)?.kind;
+        if (wants.length || answer === "skip" || answer === "undecided") {
           const settled = await this.people.withLock(`join:${e164}`, async () => {
             const offer = await this.pendingOf(e164, "looking_for", "ntwrk");
             const binding = await this.accounts.activeMembership(this.apps.ntwrk, { e164, personId: null });
             if (!binding || binding.membership.memberId !== memberId || !offer || offer.at > this.consentAt(ev)) return;
             if (await this.accounts.hasActiveSafetyHoldOrQuarantine(binding.person.id)) return;
+            // spec/textEnrollment.md, "A current Network member's answer controls other-app enrollment"
+            const parent = await this.resolveThreadParent(rt, memberId, ev);
+            const matchesOffer = !!parent && parent.startsWith("ask:") && await rt.scoped(async tx => !!(await tx`
+              select 1 from network.messages where app_id='ntwrk' and member_id=${memberId} and id=${parent}
+                and direction='outbound' and ts >= ${new Date(offer.at)}`).length);
+            const otherQuestion = parent === undefined && await rt.readState(n => {
+              const current = n.memberList().find(m => m.id === memberId)?.awaiting;
+              return !!current && current.kind !== "interview";
+            });
+            if (!answersServiceOffer(parent !== undefined, matchesOffer, otherQuestion)) return;
             if (!wants.length) {
-              await this.people.deletePending(this.phoneKey(e164), "looking_for", "ntwrk");
+              if (answer === "skip") await this.people.deletePending(this.phoneKey(e164), "looking_for", "ntwrk");
+              if (turn) turn.serviceChoiceAnswered = true;
               return;
             }
             return this.enroll(rt, memberId, e164, wants, ev, rowId);
@@ -4867,8 +4879,11 @@ export class NetworkService implements RuntimeHost {
         const membership = await this.people.getMembership(person.id, rt.app.id);
         if (membership?.memberId !== memberId || membership.state !== "active" || membership.review !== null) return "ignored";
       }
-      if (signedDirect && !reportReply && rt.app.id === "ntwrk" && !ev.mediaUrls?.length
-        && (memberQuestion(ev.text) || (/^join\s/i.test(ev.text.trim()) && this.namedApp(ev.text) === "ntwrk"))
+      const directNetwork = signedDirect && !reportReply && rt.app.id === "ntwrk" && !ev.mediaUrls?.length;
+      const question = directNetwork ? memberQuestion(ev.text) : undefined;
+      const offerOnly = question?.kind === "skip" || question?.kind === "undecided";
+      if (directNetwork && (!offerOnly || signedDirect.serviceChoiceAnswered)
+        && (question || (/^join\s/i.test(ev.text.trim()) && this.namedApp(ev.text) === "ntwrk"))
         && rt.signedMemberTurn(memberId, rowId)) {
         rt.unit.memberCommand = async tx => {
           const body = await this.membershipReply(tx, rt, memberId, signedDirect.from, ev.text, n.matchingEnabled());

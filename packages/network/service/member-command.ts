@@ -6,8 +6,10 @@ import { homeCityOf, type Accounts } from "@thenetwork/platform/accounts";
 export interface MemberCommandOwner { app: AppInfo; memberId: string; e164: string }
 interface MemberRow { home_city: City; home_area: string | null; prefs: Partial<Preferences>; participation_state: ParticipationState; participation_window: unknown }
 
-export function skipServiceChoice(text: string) {
-  return /^(?:skip|no thanks|no thank you|none|none of (?:those|these|them)|just (?:the )?network|only (?:the )?network|maybe later|i(?:'m| am) not interested in any of (?:that|those|these)|i only want to use (?:the )?network)[.!]*$/i.test(text.normalize("NFKC").replace(/’/g, "'").trim());
+function skipServiceChoice(text: string) {
+  const words = text.normalize("NFKC").toLowerCase().replace(/’/g, "'").replace(/[,.!]+/g, " ").trim().replace(/\s+/g, " ");
+  return /^(?:skip|none|none of (?:those|these|them)|(?:just|only) (?:the )?network|maybe later|not (?:right )?now|not interested|i(?:'m| am) not interested in any of (?:that|those|these)|i only want to use (?:the )?network)$/.test(words)
+    || /^no thank(?:s| you)(?: not (?:right )?now| maybe later)?$/.test(words);
 }
 
 /** Whole questions only. An unnamed follow-up stays with the app selected by the usual router. */
@@ -35,7 +37,9 @@ export function memberQuestion(text: string) {
     return { kind: "membership", namedNetwork: words.includes("network") } as const;
   if (/^(?:when (?:can|will) you introduce me|when (?:can|will) i (?:be matched|get a match)|are there (?:any )?matches)$/.test(words))
     return { kind: "status", namedNetwork: false } as const;
-  if (skipServiceChoice(words)) return {kind:"skip",namedNetwork:false} as const;
+  if (skipServiceChoice(text)) return { kind: "skip", namedNetwork: false } as const;
+  if (/^(?:i (?:don't|do not) know yet|i(?:'m| am) (?:still )?not sure(?: about (?:friends|dating|work))?|maybe (?:friends|dating|work) later|i(?:'m| am) (?:still )?thinking about (?:friends|dating|work))$/.test(words))
+    return { kind: "undecided", namedNetwork: false } as const;
   if (/^(?:all|both|what do all three do|(?:what(?:'s| is) the difference between|do you mean) friends and work|do you mean dating or work|all three|friends|friendship|dating|love|work|career)$/.test(words) && (/[?？]/.test(text) || /^(?:all|both)$/.test(words)))
     return { kind: "choice", namedNetwork: false } as const;
   if (/^(?:what does (?:work|career|dating|love|friends|friendship) (?:include|mean)|what (?:is|are) (?:friends|dating|work)|how does (?:work|career|dating|love|friends|friendship) work|is the work app free|why would i (?:want dating|need a job)|tell me about (?:dating|friends|work))$/.test(words))
@@ -58,6 +62,7 @@ export function publicNetworkAnswer(kind: NonNullable<ReturnType<typeof memberQu
   if (kind === "age") return "I use your birthday to check age eligibility and protect younger people. You can skip signup and ask for a solo plan.";
   if (kind === "privacy") return "Your profile isn’t public. I use your choices to suggest plans and ask before an introduction. I won’t give out your number just because you joined.";
   if (kind === "support") return "For account help, a data export or deletion, text HELP to get our support address. Keep codes and passwords out of this thread.";
+  if (kind === "undecided") return "No rush. I haven’t added another service. You can decide later or ask for a solo idea.";
   if (kind === "skip") return "I didn’t sign you up for another service. You can ask for a solo idea anytime.";
   if (kind === "about") return "The Network helps you find things to do and people to meet. Each person decides whether to meet. For a solo idea, ask PLAN FOR ME.";
   if (kind === "roster") return "I keep the member list private. I only introduce people after everyone agrees.";
