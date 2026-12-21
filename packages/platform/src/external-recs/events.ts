@@ -387,6 +387,32 @@ export function parseLumaPublicCityHtml(
   return candidates;
 }
 
+function lumaVenueLabel(
+  geo: Record<string, unknown> | undefined,
+  location: unknown,
+): string {
+  const full = cleanExternalSnippet(geo?.full_address, 200);
+  if (full) {
+    const label = full
+      .split(",")
+      .map(segment => segment.trim())
+      .find(
+        segment =>
+          segment.length > 0 &&
+          !/^\d+[A-Za-z]?\s+\S/.test(segment) &&
+          !/^p\.?\s*o\.?\s+box\b/i.test(segment) &&
+          !/^[A-Z]{2}(?:\s+\d{5}(?:-\d{4})?)?$/.test(segment) &&
+          !/^\d{5}(?:-\d{4})?$/.test(segment),
+      );
+    if (label) return stripInlineContacts(cleanExternalSnippet(label, 100));
+  }
+  return stripInlineContacts(
+    cleanExternalSnippet(geo?.neighborhood, 100) ||
+      cleanExternalSnippet(geo?.city_state, 100) ||
+      cleanExternalSnippet(location, 100),
+  );
+}
+
 /**
  * Luma events provider with two cleanly separated modes:
  * 1. Official Luma Public API (`GET /v1/calendars/events/list` — strictly scoped to owned/partner
@@ -493,7 +519,7 @@ export class LumaEventsProvider implements ExternalRecProvider {
             : undefined;
           const cityField = [geo?.city, geo?.city_state, geo?.full_address].filter((v): v is string => typeof v === "string").join(" ");
           if (cityField && !cityMatchesAddress(cityField, query.city)) continue;
-          const venue = stripInlineContacts(cleanExternalSnippet(geo?.full_address ?? geo?.city_state ?? ev.location, 100));
+          const venue = lumaVenueLabel(geo, ev.location);
           const neighborhood = typeof geo?.neighborhood === "string" ? geo.neighborhood : undefined;
           const category = typeof ev.category === "string" ? ev.category : undefined;
           const summary = stripInlineContacts(cleanExternalSnippet(ev.description, 220)) || `Luma calendar event in ${spec?.name ?? query.city}`;
