@@ -400,6 +400,7 @@ function lumaVenueLabel(
         segment =>
           segment.length > 0 &&
           !/^\d+(?:[-/]\d+)?[A-Za-z]?\s+\S/.test(segment) &&
+          !/\b(?:ave|avenue|st|street|blvd|boulevard|rd|road|dr|drive|ln|lane|pl|place|ct|court|hwy|highway|pkwy|parkway|sq|square|ter|terrace|trl|trail|way)\.?\s+\d+(?:[-/]\d+)?[A-Za-z]?$/i.test(segment) &&
           !/^p\.?\s*o\.?\s+box\b/i.test(segment) &&
           !/^[A-Z]{2}(?:\s+\d{5}(?:-\d{4})?)?$/.test(segment) &&
           !/^\d{5}(?:-\d{4})?$/.test(segment),
