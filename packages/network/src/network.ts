@@ -6472,7 +6472,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       isCareerDomain(this.app.id) ? "professional" : o.participants.length >= 3 ? "group" : "love";
     const excludedIds = this.venues.excludedIdsFor(o.participants);
     const prefs = this.memberVenuePrefs(o.participants);
-    const useVenuePrefs = city !== "nyc" || excludedIds.size > 0 || prefs.nonDrinker || prefs.maxBudgetTier !== undefined;
+    const useVenuePrefs = city !== "nyc" || excludedIds.size > 0 || prefs.nonDrinker || prefs.maxBudgetTier !== undefined || prefs.maxTravelMinutes !== undefined;
     const place = (at: number) => {
       const packVenue = published?.listing ? {
         id: published.id, name: published.listing.venue, neighborhood: published.area ?? city, lat: published.listing.lat, lng: published.listing.lng,
@@ -6488,7 +6488,12 @@ export class ConsentNetwork implements NetworkUnderTest {
       }
       if (validatedFixedVenue) {
         const rec = this.venues.getVenue(validatedFixedVenue.id) ?? this.findVenueRecordInPool(validatedFixedVenue, venuePool);
-        if ((anyRedLines && !rec) || (rec && !this.venueRecordPassesRedLines(rec, memberPrefs, at, bookingTz, teenFriendAllowed))) {
+        const fixedWorst = Math.max(0, ...areas.filter((a): a is string => !!a).map(a => travelMinutesInCity(city, a, validatedFixedVenue!.neighborhood) ?? 0));
+        if (
+          (anyRedLines && !rec)
+          || (rec && !this.venueRecordPassesRedLines(rec, memberPrefs, at, bookingTz, teenFriendAllowed))
+          || (prefs.maxTravelMinutes !== undefined && fixedWorst > prefs.maxTravelMinutes)
+        ) {
           validatedFixedVenue = undefined;
         }
       }
@@ -6515,6 +6520,7 @@ export class ConsentNetwork implements NetworkUnderTest {
           excludeIds: excludedIds,
           nonDrinker: prefs.nonDrinker,
           ...(prefs.maxBudgetTier !== undefined ? { maxBudgetTier: prefs.maxBudgetTier } : {}),
+          ...(prefs.maxTravelMinutes !== undefined ? { maxTravelMinutes: prefs.maxTravelMinutes } : {}),
           ...(city !== "nyc" ? { venues: this.venues.listVenues(city) } : {}),
         } : undefined);
   if (!spot) return undefined;
@@ -11761,7 +11767,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     id: MemberId,
     extraVisited: readonly string[] = [],
     facetsByMember?: ReadonlyMap<MemberId, Facet[]>,
-  ): { prefs: MemberVenuePrefs; hasRedLines: boolean; nonDrinker: boolean; explicitBudgetTier?: VenuePriceTier } {
+  ): { prefs: MemberVenuePrefs; hasRedLines: boolean; nonDrinker: boolean; explicitBudgetTier?: VenuePriceTier; maxTravelMinutes?: number } {
     const m = this.members.get(id);
     const snapFacets = (facetsByMember ?? this.snapshotRows().facets).get(id) ?? [];
     const extraTags = [
@@ -11792,10 +11798,15 @@ export class ConsentNetwork implements NetworkUnderTest {
       ? [...new Set([...this.venues.visitedBy(id), ...extraVisited])]
       : this.venues.visitedBy(id);
     const rejectedVenueIds = this.venues.rejectedBy(id);
+    const rawMaxTravel = this.record(id)?.prefs.maxTravelMinutes;
+    const maxTravelMinutes = typeof rawMaxTravel === "number" && Number.isFinite(rawMaxTravel) && rawMaxTravel > 0
+      ? rawMaxTravel
+      : undefined;
     return {
       hasRedLines: rl.hasVenueRedLines,
       nonDrinker: rl.nonDrinker,
       ...(explicitBudgetTier !== undefined ? { explicitBudgetTier } : {}),
+      ...(maxTravelMinutes !== undefined ? { maxTravelMinutes } : {}),
       prefs: {
         memberId: id,
         age,
@@ -11813,6 +11824,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         lowNoiseRequired: rl.lowNoiseRequired,
         daytimeOnly: rl.daytimeOnly,
         maxBudgetTier: explicitBudgetTier ?? 4,
+        ...(maxTravelMinutes !== undefined ? { maxTravelMinutes } : {}),
         visitedVenueIds,
         rejectedVenueIds,
         hobbies,
@@ -11820,17 +11832,25 @@ export class ConsentNetwork implements NetworkUnderTest {
     };
   }
 
-  private memberVenuePrefs(ids: readonly MemberId[]): { nonDrinker: boolean; maxBudgetTier?: VenuePriceTier } {
+  private memberVenuePrefs(ids: readonly MemberId[]): { nonDrinker: boolean; maxBudgetTier?: VenuePriceTier; maxTravelMinutes?: number } {
     let nonDrinker = false;
     let maxBudgetTier: VenuePriceTier | undefined;
+    let maxTravelMinutes: number | undefined;
     for (const id of ids) {
       const p = this.venuePrefsOf(id);
       if (p.nonDrinker) nonDrinker = true;
       if (p.explicitBudgetTier !== undefined) {
         maxBudgetTier = maxBudgetTier === undefined ? p.explicitBudgetTier : (Math.min(maxBudgetTier, p.explicitBudgetTier) as VenuePriceTier);
       }
+      if (p.maxTravelMinutes !== undefined) {
+        maxTravelMinutes = maxTravelMinutes === undefined ? p.maxTravelMinutes : Math.min(maxTravelMinutes, p.maxTravelMinutes);
+      }
     }
-    return { nonDrinker, ...(maxBudgetTier !== undefined ? { maxBudgetTier } : {}) };
+    return {
+      nonDrinker,
+      ...(maxBudgetTier !== undefined ? { maxBudgetTier } : {}),
+      ...(maxTravelMinutes !== undefined ? { maxTravelMinutes } : {}),
+    };
   }
   private memberZone(id: MemberId): string {
     const home = this.record(id)?.homeCity;

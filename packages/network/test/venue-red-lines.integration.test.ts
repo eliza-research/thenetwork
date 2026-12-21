@@ -585,3 +585,39 @@ test("a member's own access request excludes a venue with steps", async () => {
   expect(w.net.venuePassesRedLines({ ...venue, wheelchairAccessible: true }, ["a"], start)).toBe(true);
   expect(w.net.venuePassesRedLines({ ...venue, wheelchairAccessible: false }, ["a"], start)).toBe(false);
 });
+
+test("booking honors members' maxTravelMinutes ceiling (spec/venueSelection.md)", async () => {
+  const runWithLimit = async (maxTravelMinutes: number) => {
+    const ids = ["a", "b"] as const;
+    const v = new Mini(
+      ids.map((id, i) => ({
+        id,
+        name: ["Alice Able", "Boris Bell"][i]!,
+        age: 30,
+        area: "SoHo",
+        interests: ["coffee", "books"],
+      })),
+      { app: "friendship", plans: false, growth: false, arrivalBriefs: false },
+    );
+    for (const m of v.members) m.prefs.maxTravelMinutes = maxTravelMinutes;
+    v.verify(...ids);
+    await v.onboard(...ids);
+    v.propose([...ids]);
+    await v.answerProbes([...ids]);
+    return {
+      meetings: v.meetings.length,
+      venueLogs: v.log("venue"),
+    };
+  };
+
+  const strict = await runWithLimit(10);
+  for (const entry of strict.venueLogs) {
+    const worst = (entry as { worstMinutes?: number }).worstMinutes;
+    if (typeof worst === "number") {
+      expect(worst).toBeLessThanOrEqual(10);
+    }
+  }
+
+  const relaxed = await runWithLimit(30);
+  expect(relaxed.meetings).toBe(1);
+});
