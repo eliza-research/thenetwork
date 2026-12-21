@@ -29,6 +29,29 @@ async function installEarlierSchema(sql: SQL, earlier: readonly Migration[], old
 }
 
 describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
+  test("an upgrade leaves the old reward ledger intact if it still holds records", async () => {
+    const url = await emptyDb("retained_rewards");
+    urls.push(url);
+    const sql = new SQL({ url, max: 1 });
+    const steps = migrations();
+    const retirement = "0136_retire_member_rewards";
+    const next = steps.findIndex(m => m.id === retirement);
+    expect(next).toBeGreaterThan(0);
+    try {
+      await withDevMigrationLock(url, () => sql.begin(async tx => {
+        await installEarlierSchema(tx, steps.slice(0, next));
+        await tx`create table network.capital_events (app_id text, id text, event jsonb)`;
+        await tx`insert into network.capital_events values ('friendship', 'test-entry', '{"fixture":true}')`;
+      }));
+      await expect(migrate(url, { lockTimeout: "5s" })).rejects.toThrow("network.capital_events");
+      expect(await sql`select id from network.capital_events`).toEqual([{ id: "test-entry" }]);
+      expect(await sql`select id from public.__migrations where id=${retirement}`).toEqual([]);
+      await sql`delete from network.capital_events where id='test-entry' and app_id='friendship'`;
+      expect((await migrate(url)).applied).toContain(retirement);
+      expect((await migrate(url)).applied).toEqual([]);
+    } finally { await sql.close(); }
+  }, T);
+
   test("retiring the legacy service preserves outstanding opt-outs and existing suppressions", async () => {
     const url = await migratedDb("retire_queue");
     urls.push(url);

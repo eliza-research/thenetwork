@@ -147,6 +147,17 @@ export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?
           out.skipped.push(m.id);
           continue;
         }
+        if (m.id === "0136_retire_member_rewards") {
+          const [legacy] = await tx`select to_regclass('network.capital_events') is not null as present`;
+          if (legacy.present) {
+            await tx`lock table network.capital_events in access exclusive mode`;
+            const [check] = await tx`select row_security_active('network.capital_events') as filtered,
+              exists(select 1 from network.capital_events) as populated`;
+            if (check.filtered || check.populated) {
+              throw new Error("Cannot confirm network.capital_events is empty. Review the existing reward records before retirement.");
+            }
+          }
+        }
         await tx.unsafe(texts[i]);
         await tx`insert into public.__migrations (id, checksum, repeatable) values (${m.id}, ${sum}, ${m.repeatable})
           on conflict (id) do update set checksum = excluded.checksum, applied_at = now()`;
