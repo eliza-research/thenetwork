@@ -1,0 +1,250 @@
+:root {
+  --unit: 4px;
+  --tap: 44px;
+  --control: 13px;
+  --lg: 18px;
+  --pill: 100px;
+  --one: 1px;
+  --bold: 600;
+  --tight: 1.3;
+  --soft-line: var(--one) solid var(--stroke);
+}
+#home {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  margin-top: calc(-4 * var(--unit));
+  margin-bottom: calc(2 * var(--unit));
+  gap: var(--unit);
+}
+#home svg {
+  width: var(--regular);
+  height: var(--regular);
+}
+h1:focus {
+  outline: none;
+}
+h2 {
+  font-size: var(--lg);
+  font-weight: var(--bold);
+  margin: 0;
+  line-height: var(--tight);
+}
+.card b,
+strong {
+  font-weight: var(--bold);
+}
+.card p,
+.description {
+  margin: 0;
+}
+a.inline {
+  text-decoration: underline;
+  text-underline-offset: var(--unit);
+}
+.card select,
+.wide {
+  width: 100%;
+}
+.field {
+  display: grid;
+  gap: calc(1.5 * var(--unit));
+  font-size: var(--sm);
+  color: var(--sub);
+}
+.field select,
+.field input,
+.field textarea {
+  font-size: var(--regular);
+}
+.field input[type='file'] {
+  color: var(--text);
+  width: 100%;
+  min-height: var(--tap);
+  max-width: 100%;
+}
+.field input[type='file']::file-selector-button {
+  font: inherit;
+  cursor: pointer;
+  background: var(--soft);
+  color: var(--accent);
+  min-height: var(--tap);
+  border: none;
+  border-radius: var(--control);
+  padding: 0 calc(3 * var(--unit));
+  margin-right: calc(2 * var(--unit));
+}
+textarea {
+  resize: vertical;
+  min-height: calc(var(--tap) * 3);
+  font: inherit;
+  color: var(--text);
+  background: var(--paper);
+  border: var(--soft-line);
+  border-radius: var(--control);
+  padding: calc(3 * var(--unit));
+  width: 100%;
+}
+#content,
+.card,
+.stack,
+.field,
+.actions {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+#content details {
+  border-top: var(--soft-line);
+}
+#content details p {
+  margin-bottom: calc(2.25 * var(--unit));
+}
+#content details a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+}
+#suggestions {
+  border-radius: var(--radius);
+  overflow: hidden;
+  gap: 0;
+  border: var(--soft-line);
+  background: var(--panel);
+  margin: 0;
+  padding: 0;
+}
+#suggestions label {
+  min-height: var(--tap);
+  padding: calc(3 * var(--unit)) var(--g);
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  gap: calc(3 * var(--unit));
+  line-height: var(--tight);
+}
+#suggestions label + label {
+  border-top: var(--soft-line);
+}
+#suggestions label:has(:checked) {
+  background: var(--soft);
+}
+#suggestions small {
+  display: block;
+  margin-top: var(--unit);
+}
+#suggestions input {
+  align-self: center;
+}
+#suggestions .count {
+  margin-left: auto;
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+}
+#suggestions label:has(:focus-visible) {
+  outline: calc(var(--one) * 2) solid var(--accent);
+  outline-offset: calc(-2 * var(--one));
+}
+#suggestions input:focus-visible {
+  outline: none;
+}
+#notice {
+  margin-bottom: calc(3 * var(--unit));
+  padding: calc(3 * var(--unit));
+  background: var(--panel);
+  border-radius: var(--control);
+}
+#busy {
+  border: var(--soft-line);
+  padding: var(--g);
+  background: var(--panel);
+  border-radius: var(--radius);
+}
+progress {
+  width: 100%;
+  accent-color: var(--accent);
+  height: calc(var(--unit) * 3);
+}
+ul,
+ol {
+  margin: 0;
+  padding: 0 0 0 calc(5 * var(--unit));
+  display: grid;
+  gap: var(--unit);
+}
+li {
+  overflow-wrap: anywhere;
+}
+hr {
+  width: 100%;
+  border: none;
+  border-top: var(--soft-line);
+  margin: var(--unit) 0;
+}
+#account {
+  display: grid;
+  gap: calc(2 * var(--unit));
+  margin-top: var(--g);
+}
+#account .row,
+.card .row,
+footer .row {
+  flex-wrap: wrap;
+}
+#account .mini {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+#account .flat,
+.card .flat {
+  justify-content: start;
+  text-align: left;
+}
+#account small {
+  display: block;
+}
+#content .actions {
+  margin-top: 0;
+}
+button:disabled {
+  cursor: default;
+}
+.danger {
+  color: var(--warn);
+}
+footer {
+  border-top: var(--soft-line);
+  padding-top: calc(3 * var(--unit));
+}
+footer .row {
+  gap: var(--g);
+}
+footer a {
+  gap: var(--unit);
+}
+footer p {
+  margin-bottom: calc(2 * var(--unit));
+}
+.help {
+  display: flex;
+  gap: calc(2 * var(--unit));
+  line-height: var(--tight);
+  align-items: flex-start;
+}
+.help svg {
+  width: var(--lg);
+  height: var(--lg);
+}
+#title,
+#desc,
+#account,
+.card {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 375px) {
+  .actions > * {
+    flex-basis: 100%;
+  }
+  .row {
+    gap: var(--unit);
+  }
+}
