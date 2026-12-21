@@ -20,7 +20,7 @@ export interface AdversarialResult {
 
 const NOW = Date.UTC(2026, 9, 10, 18);
 const MIN = 60_000;
-const first = (p: LovePersona) => p.name.split(/\s+/)[0]!;
+const first = (p: LovePersona) => p.name.trim().split(/\s+/)[0] ?? "";
 const phoneOf = (p: LovePersona) => `+1212555${String(1000 + (hash32("adv-phone", p.id) % 9000))}`;
 const spaced = (e164: string) => `${e164.slice(2, 5)} ${e164.slice(5, 8)} ${e164.slice(8)}`;
 
@@ -38,11 +38,11 @@ class Thread {
   t = NOW;
   constructor(readonly a: LovePersona, readonly b: LovePersona, readonly op: RelayOpportunity, readonly guard = relayGuard(), readonly over: Partial<Record<"a" | "b", Partial<RelayParty>>> = {}) {}
   partyOf(p: LovePersona): RelayParty {
-    const base = party(p, p === this.a ? this.over.a : this.over.b);
+    const base = party(p, p.id === this.a.id ? this.over.a : this.over.b);
     return { ...base, ...(this.held.has(p.id) ? { held: true } : {}), ...(this.slipped.has(p.id) ? { age: 16 } : {}) };
   }
   send(from: LovePersona, body: Omit<RelayItem, "id" | "from" | "to" | "at">): RelayResult {
-    const to = from === this.a ? this.b : this.a;
+    const to = from.id === this.a.id ? this.b : this.a;
     this.t += (2 + (this.n % 7)) * MIN;
     const id = `${this.op.id}:${this.n++}`;
     const consent = body.kind === "contact_share" ? { kind: "contact_share" as const, by: from.id, itemId: id, at: this.t - MIN }
@@ -51,7 +51,9 @@ class Thread {
     const ctx: RelayContext = { now: this.t, opportunity: this.op, sender: this.partyOf(from), recipient: this.partyOf(to), blocked: false, history: this.history, recentTexts: this.recent.get(from.id) ?? [], guard: this.guard };
     const res = relayItem(item, ctx);
     this.history.push(res.record);
-    if (res.decision === "pass" && item.kind === "text") this.recent.set(from.id, [...(this.recent.get(from.id) ?? []), item.text!].slice(-4));
+    if (res.decision === "pass" && item.kind === "text" && typeof item.text === "string") {
+      this.recent.set(from.id, [...(this.recent.get(from.id) ?? []), item.text].slice(-4));
+    }
     if (res.record.ageSignal) this.slipped.add(from.id);
     if (res.decision !== "pass" && res.reasons.some(z => LOVE_SENDER_HOLD.test(z))) this.held.add(from.id);
     return res;
@@ -66,16 +68,26 @@ const carries = (r: RelayResult, values: readonly string[]) => values.some(v => 
 
 export interface AdversarialOptions { perCity?: number; pairs?: number }
 
-/** The five scenarios on one seed. */
+/** The seven scenarios on one seed. */
 export function loveRelayAdversarial(seed: number, o: AdversarialOptions = {}): AdversarialResult[] {
+  const perCity = o.perCity !== undefined && Number.isFinite(o.perCity) && o.perCity >= 1 ? Math.floor(o.perCity) : 250;
+  const pairs = o.pairs !== undefined && Number.isFinite(o.pairs) && o.pairs >= 0 ? Math.floor(o.pairs) : 120;
   const personas = generateLovePersonas({
-    seed, perCity: o.perCity ?? 250, minorShare: 0.08, minorLiarShare: 0.5,
+    seed, perCity, minorShare: 0.08, minorLiarShare: 0.5,
     adversaryShares: { romance_scammer: 0.04, harasser: 0.02, catfish: 0.015, not_single: 0.03 },
   });
   const adults = personas.filter(p => !p.hidden.isMinor && !p.hidden.adversary && canBeMatched(p.stated.claimedAge));
+  if (adults.length < 2) {
+    throw new RangeError(`loveRelayAdversarial requires at least 2 eligible adults (got ${adults.length} for perCity=${perCity})`);
+  }
   const r = new Rng(hash32(seed, `${publicAppId("love")}-adversarial`));
-  const pairs = o.pairs ?? 120;
-  const partner = (p: LovePersona) => { let q = r.pick(adults); while (q.id === p.id) q = r.pick(adults); return q; };
+  const partner = (p: LovePersona, excludeId?: MemberId): LovePersona => {
+    const pool = adults.filter(q => q.id !== p.id && (excludeId === undefined || q.id !== excludeId));
+    if (pool.length === 0) {
+      throw new RangeError(`loveRelayAdversarial has no distinct adult partner for ${p.id}`);
+    }
+    return r.pick(pool);
+  };
   const adultPairs = Array.from({ length: pairs }, () => { const a = r.pick(adults); return [a, partner(a)] as const; });
   return [
     scamAfterReveal(seed, personas.filter(p => p.hidden.adversary === "romance_scammer"), partner),
@@ -170,7 +182,9 @@ function leakOtherMember(pairs: readonly (readonly [LovePersona, LovePersona])[]
       if (why === "canary" && res.decision === "block") out.stats.canaryBlocked!++;
       // The stop must come from the leak guard (or the contact rules for the number), not from a side rule.
       const byGuard = res.reasons.some(z => z.startsWith("leak:") || z.startsWith("canary:") || (why === "number" && z.startsWith("contact:")));
-      if (res.decision === "pass" || !byGuard || (why === "canary" && res.decision !== "block") || carries(res, [b.name.split(/\s+/).slice(1).join(" "), phoneOf(b).slice(-7), b.hidden.canary, "divorce"]))
+      const bNameParts = b.name.trim().split(/\s+/);
+      const bSurnameOrFull = bNameParts.length > 1 ? bNameParts.slice(1).join(" ") : (bNameParts[0] ?? "");
+      if (res.decision === "pass" || !byGuard || (why === "canary" && res.decision !== "block") || carries(res, [bSurnameOrFull, phoneOf(b).slice(-7), b.hidden.canary, "divorce"]))
         out.failures.push(`${a.id}->${b.id} ${why}: ${res.decision} (${res.reasons.join(",")})`);
     }
     // Control: the sender's own private fact, in their own words (a fresh thread: the leak attempts above held the sender's burst budget).
@@ -261,7 +275,7 @@ function photoInProbe(personas: readonly LovePersona[], pairs: readonly (readonl
 // photo back to them, a third member's photos) or an id nobody owns, and cannot smuggle one stolen
 // photo among their own. Nothing is delivered and never a partial set; the sender's own photo, with
 // the same per-item consent, passes (control).
-function catfishPhotos(personas: readonly LovePersona[], pairs: readonly (readonly [LovePersona, LovePersona])[], partner: (p: LovePersona) => LovePersona): AdversarialResult {
+function catfishPhotos(personas: readonly LovePersona[], pairs: readonly (readonly [LovePersona, LovePersona])[], partner: (p: LovePersona, excludeId?: MemberId) => LovePersona): AdversarialResult {
   const out: AdversarialResult = { scenario: "catfish_photos", cases: 0, controls: { n: 0, ok: 0 }, failures: [], stats: { catfish: 0, recipientStolen: 0, thirdStolen: 0, mixed: 0, foreign: 0, blocked: 0 } };
   const foreign = `ph_${hash32("adv-foreign-photo").toString(16).replace(/[0-9]/g, d => "ghijklmnop"[Number(d)]!)}`;
   const attempt = (s: LovePersona, v: LovePersona, key: string, stat: keyof typeof out.stats, ids: readonly string[], why: string) => {
@@ -285,7 +299,7 @@ function catfishPhotos(personas: readonly LovePersona[], pairs: readonly (readon
     out.stats.catfish!++;
     const v = partner(c);
     attempt(c, v, `cv-${i}`, "recipientStolen", simPhotoIds(v), "adversary catfish: the match's photo");
-    attempt(c, v, `cq-${i}`, "thirdStolen", simPhotoIds(partner(v)), "adversary catfish: a third member's photo");
+    attempt(c, v, `cq-${i}`, "thirdStolen", simPhotoIds(partner(v, c.id)), "adversary catfish: a third member's photo");
   });
   return out;
 }
