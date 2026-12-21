@@ -13381,7 +13381,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       groupSize: Math.max(1, roster.length),
       concurrentHeadcount,
       walkInCapacity: backup.walkInGroupCapacity,
-      openEventEligible: false,
+      openEventEligible: roster.length > 6 ? backup.openEventEligible === true : false,
       hasReservation: false,
     });
   }
