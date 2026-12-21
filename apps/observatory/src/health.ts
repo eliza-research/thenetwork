@@ -304,7 +304,9 @@ export function reportQueue(now: number, rows: NonNullable<SafetyInput["reports"
 
 export function safetyInfo(x: SafetyInput): SafetyInfo {
   const name = new Map(x.members.map(m => [m.id, m.name]));
-  const cases = x.cases.map((c): ObsSafetyCase => {
+  // The same case listed twice is one case, not two rows in the console.
+  const seenCases = new Set<string>();
+  const cases = x.cases.filter(c => !seenCases.has(c.id) && (seenCases.add(c.id), true)).map((c): ObsSafetyCase => {
     const urgent = c.level === "hold" || c.events.some(e => URGENT.has(e.kind));
     const dueAt = safetyDueAt(c.opened, urgent);
     return {
