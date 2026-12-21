@@ -513,6 +513,9 @@ export function stem(w: string): string {
   return r;
 }
 for (const w of SENSITIVE_WORDS) if (w.length > 4) SENSITIVE_STEMS.set(stem(w), w);
+// Stemmed sensitive phrases, so a stored inflected form ("eating disorders", "self-harming"
+// after folding) earns the same stem matching as the singular form in SENSITIVE_PHRASES.
+const SENSITIVE_PHRASE_STEMS = new Set(SENSITIVE_PHRASES.map(ph => ph.split(" ").map(stem).join(" ")));
 
 const splitWords = (folded: string): string[] => folded.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 const tokens = (folded: string): string[] => splitWords(folded).map(w => (STOPWORDS.has(w) ? `~${w}` : stem(w)));
@@ -690,10 +693,13 @@ export class LeakGuard {
     for (const v of o.privateVocab ?? []) {
       const f = /^[a-z0-9]+$/.test(v) ? v : fold(v);
       if (!f) continue;
-      if (f.includes(" ")) this.vocab.push({ phrase: ` ${f} `, label: `private_vocab:${labelHash(v)}`,
+      if (f.includes(" ")) { const stemmed = words(f).map(stem).join(" ");
+        this.vocab.push({ phrase: ` ${f} `, label: `private_vocab:${labelHash(v)}`,
         // Inflected forms of a sensitive phrase ("eating disorders", "self harming") are the
-        // same disclosure as the singular; generic phrases stay exact, as with vocabStems.
-        ...(SENSITIVE_PHRASES.includes(f) ? { stemPhrase: ` ${words(f).map(stem).join(" ")} ` } : {}) });
+        // same disclosure as the singular, whichever form is stored; generic phrases stay
+        // exact, as with vocabStems. Comparing stemmed forms also covers punctuation that
+        // folding already collapsed ("eating disorders!", "self-harming").
+        ...(SENSITIVE_PHRASE_STEMS.has(stemmed) ? { stemPhrase: ` ${stemmed} ` } : {}) }); }
       else if (!this.vocabWords.has(f)) { this.vocabWords.set(f, v); // Inflections ("divorced" for "divorce") only for sensitive terms: engine vocabularies hold
         // every private word, and stems of generic ones ("socially" → "social") would block ordinary text.
         if (isSensitiveTerm(f) && !this.vocabStems.has(stem(f))) this.vocabStems.set(stem(f), v); }
