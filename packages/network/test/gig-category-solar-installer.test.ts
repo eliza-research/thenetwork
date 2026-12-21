@@ -29,6 +29,10 @@ test("the worker requested determines the category and count", () => {
   expect(parseGigPosting("post a gig: need a solarinstallerx in Brooklyn, $50/hr").category).toBeUndefined();
   expect(parseGigPosting("post a gig: need solar installationx in Brooklyn, $50/hr").category).toBeUndefined();
   expect(parseGigPosting("post a gig: need a solar panel in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a solar panel installer in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need 2 solar panel installers in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+  expect(parseGigPosting("post a gig: no solar panel installers needed").category).toBeUndefined();
+  expect(isGigCommand("need a solar panel installer in Brooklyn, $50/hr")).toBe(true);
   expect(isGigCommand("need a solar installer in Brooklyn, $50/hr")).toBe(true);
   expect(isGigCommand("need a solar-installer in Brooklyn, $50/hr")).toBe(true);
   expect(isGigCommand("need two solar installers in Brooklyn, $50/hr")).toBe(true);
