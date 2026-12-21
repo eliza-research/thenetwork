@@ -16,6 +16,23 @@ describe("feedbackOf never-negated positive cues", () => {
     }
   });
 
+  test("comparative praise stays positive and again, later negative cue still wins", () => {
+    for (const text of [
+      "I've never clicked with someone so fast!",
+      "I've never enjoyed a date more.",
+    ]) {
+      expect(feedbackOf(text).sentiment, text).toBe("positive");
+      expect(feedbackOf(text).again, text).toBe(true);
+    }
+    for (const text of [
+      "I've never clicked with him.",
+      "I've never clicked with someone so fast! But no chemistry.",
+    ]) {
+      expect(feedbackOf(text).sentiment, text).toBe("negative");
+      expect(feedbackOf(text).again, text).toBe(false);
+    }
+  });
+
   test("plain positive and didn't-click controls are unchanged", () => {
     expect(feedbackOf("we clicked").sentiment).toBe("positive");
     expect(feedbackOf("we clicked").again).toBe(true);
