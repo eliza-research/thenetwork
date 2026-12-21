@@ -72,6 +72,8 @@ describe("Maithili counterpart feedback", () => {
       "फेर गप्प करबाक इच्छा नहि अछि", "फेर भेंट करबाक इच्छा नहि अछि",
       "हम फेर भेंट करए नहि चाहैत छी", "हम सभ फेर भेंट करब से नहि सोचैत छी",
       "दोसर बेर भेंट करबाक जरूरत नहि अछि", "आर एक बेर भेंट करबाक जरूरत नहि अछि",
+      "आर एक बेर भेंट करबाक इच्छा नहि अछि", "हुनका सँ फेर भेंट करबाक इच्छा नहि अछि",
+      "अहाँ सँ फेर गप्प करबाक इच्छा नहि अछि", "हुनका संग फेर गप्प करबाक इच्छा नहि अछि",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -111,6 +113,38 @@ describe("Maithili counterpart feedback", () => {
     expect(againDeclineForCounterpart("फेर alpha-beta केँ भेंट करए नहि चाहैत छी", ["Beta"])).toBe(false);
     expect(againDeclineForCounterpart("alpha-beta संग फेर गप्प करए नहि चाहैत छी", ["Alpha-Beta"])).toBe(true);
     expect(againDeclineForCounterpart("alpha-beta संग फेर गप्प करए नहि चाहैत छी", ["Beta"])).toBe(false);
+    expect(againDeclineForCounterpart("ana केँ फेर भेंट करबाक इच्छा नहि अछि", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("ana केँ फेर भेंट करबाक इच्छा नहि अछि", ["Marko"])).toBe(false);
+    expect(againDeclineForCounterpart("फेर ana केँ भेंट करबाक इच्छा नहि अछि", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("फेर ana केँ भेंट करबाक इच्छा नहि अछि", ["Marko"])).toBe(false);
+    expect(againDeclineForCounterpart("marko केँ फेर भेंट करबाक इच्छा नहि अछि", ["Marko"])).toBe(true);
+    expect(againDeclineForCounterpart("marko केँ फेर भेंट करबाक इच्छा नहि अछि", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("ana संग फेर गप्प करबाक इच्छा नहि अछि", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("ana संग फेर गप्प करबाक इच्छा नहि अछि", ["Marko"])).toBe(false);
+    expect(againDeclineForCounterpart("फेर ana संग गप्प करबाक इच्छा नहि अछि", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("फेर ana संग गप्प करबाक इच्छा नहि अछि", ["Marko"])).toBe(false);
+    expect(againDeclineForCounterpart("ana maria केँ फेर भेंट करबाक इच्छा नहि अछि", ["Ana Maria"])).toBe(true);
+    expect(againDeclineForCounterpart("ana maria केँ फेर भेंट करबाक इच्छा नहि अछि", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("फेर ana maria केँ भेंट करबाक इच्छा नहि अछि", ["Ana Maria"])).toBe(true);
+    expect(againDeclineForCounterpart("फेर ana maria केँ भेंट करबाक इच्छा नहि अछि", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("ana maria केँ आर एक बेर भेंट करबाक इच्छा नहि अछि", ["Ana Maria"])).toBe(true);
+    expect(againDeclineForCounterpart("आर एक बेर ana केँ भेंट करबाक इच्छा नहि अछि", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("आर एक बेर ana केँ भेंट करबाक इच्छा नहि अछि", ["Marko"])).toBe(false);
+    expect(againDeclineForCounterpart("ana बाबू केँ फेर भेंट करबाक इच्छा नहि अछि", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("alpha-beta केँ फेर भेंट करबाक इच्छा नहि अछि", ["Alpha-Beta"])).toBe(true);
+    expect(againDeclineForCounterpart("alpha-beta केँ फेर भेंट करबाक इच्छा नहि अछि", ["Beta"])).toBe(false);
+    expect(againDeclineForCounterpart("फेर alpha-beta केँ भेंट करबाक इच्छा नहि अछि", ["Alpha-Beta"])).toBe(true);
+    expect(againDeclineForCounterpart("फेर alpha-beta केँ भेंट करबाक इच्छा नहि अछि", ["Alpha"])).toBe(false);
+    expect(againDeclineForCounterpart("josé केँ फेर भेंट करबाक इच्छा नहि अछि", ["Jos\u00e9"])).toBe(true);
+    expect(againDeclineForCounterpart("josé केँ फेर भेंट करबाक इच्छा नहि अछि", ["Jos"])).toBe(false);
+    expect(againDeclineForCounterpart("robin केँ फेर भेंट करबाक इच्छा नहि अछि", ["Robin"])).toBe(true);
+    expect(againDeclineForCounterpart("robin केँ फेर भेंट करबाक इच्छा नहि अछि", ["Rob"])).toBe(false);
+    expect(feedbackOf("ana केँ फेर भेंट करबाक इच्छा नहि अछि").again).toBe(false);
+    expect(feedbackOf("फेर ana केँ भेंट करबाक इच्छा नहि अछि").again).toBe(false);
+    expect(againDeclineForCounterpart("ana केँ फेर भेंट करबाक इच्छा अछि", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("भाइ केँ फेर भेंट करबाक इच्छा नहि अछि", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("फेर भाइ केँ भेंट करबाक इच्छा नहि अछि", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("बहिन संग फेर गप्प करबाक इच्छा नहि अछि", ["Ana"])).toBe(false);
   });
 
   test("benign controls stay unread", () => {
@@ -170,6 +204,10 @@ describe("Maithili counterpart feedback", () => {
       ["फेर फिल्म देखए चाहैत छी", "neutral", false],
       ["भाइ केँ फेर भेंट करए नहि चाहैत छी", "neutral", false],
       ["बहिन केँ फेर भेंट करए नहि चाहैत छी", "neutral", false],
+      ["भाइ केँ फेर भेंट करबाक इच्छा नहि अछि", "neutral", false],
+      ["बहिन संग फेर गप्प करबाक इच्छा नहि अछि", "neutral", false],
+      ["फेर भाइ केँ भेंट करबाक इच्छा नहि अछि", "neutral", false],
+      ["फेर फिल्म देखबाक इच्छा नहि अछि", "neutral", false],
       ["बातचीत उबाऊ नहि छल", "neutral", false],
       ["हमरा असहज नहि लागल", "neutral", false],
       ["ओ अभद्र नहि छलाह", "neutral", false],

@@ -1598,15 +1598,15 @@ const MAI_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
 const MAI_NAME_STOP = String.raw`(?:बाबू|मैडम|भाइ|बहिन|हुनका|अहाँ|हम|हमरा|हमर|ओ|फिल्म|शायद|मुदा|खुशी|फेर|कफी|संगीत|खाना|साँचो|काल्हि|आजु|अखन|कर्मचारी|रेस्टोरेंट|मौसम|कुर्सी|संग|निश्चित|पक्का|नहि|अछि|छी|सभ|आर|एक|बेर|गप्प|भेंट)`;
 const MAI_NAME = String.raw`(?<name>(?!${MAI_NAME_STOP}(?![\p{L}\p{M}]))${MAI_WORD}(?: (?!${MAI_NAME_STOP}(?![\p{L}\p{M}]))${MAI_WORD})?)`;
 const MAI_FRAME = String.raw`(?: (?:बाबू|मैडम) केँ| केँ| के| संग| सँ)`;
-const MAI_WANT_NEG = String.raw`(?:नहि चाहैत छी)`;
 const MAI_AGAIN_ADV = String.raw`(?:आर एक बेर|फेर)`;
 const MAI_ACTION = String.raw`(?:भेंट करए|गप्प करए)`;
+const MAI_ACTION_NEG = String.raw`(?:(?:भेंट|गप्प) करए नहि चाहैत छी|(?:भेंट|गप्प) करबाक इच्छा नहि अछि)`;
 const MAI_NAMED_DECLINE = new RegExp(
-  String.raw`(?<![\p{L}\p{M}])${MAI_NAME}${MAI_FRAME} ${MAI_AGAIN_ADV} ${MAI_ACTION} ${MAI_WANT_NEG}(?![\p{L}\p{M}])`,
+  String.raw`(?<![\p{L}\p{M}])${MAI_NAME}${MAI_FRAME} ${MAI_AGAIN_ADV} ${MAI_ACTION_NEG}(?![\p{L}\p{M}])`,
   "gu",
 );
 const MAI_NAMED_DECLINE_LATE = new RegExp(
-  String.raw`(?<![\p{L}\p{M}])${MAI_AGAIN_ADV} ${MAI_NAME}${MAI_FRAME} ${MAI_ACTION} ${MAI_WANT_NEG}(?![\p{L}\p{M}])`,
+  String.raw`(?<![\p{L}\p{M}])${MAI_AGAIN_ADV} ${MAI_NAME}${MAI_FRAME} ${MAI_ACTION_NEG}(?![\p{L}\p{M}])`,
   "gu",
 );
 const MAI_GUARDED_NAME = String.raw`(?:(?!${MAI_NAME_STOP}(?![\p{L}\p{M}]))${MAI_WORD}(?: (?!${MAI_NAME_STOP}(?![\p{L}\p{M}]))${MAI_WORD})?)`;
@@ -1633,7 +1633,7 @@ const MAI_FEEDBACK_TABLE: [RegExp, string][] = [
   [/(?<![\p{L}\p{M}])मौसम बहुत (?:नीक छल|खराब छल)(?![\p{L}\p{M}])/gu, "it was noted"],
   [/(?<![\p{L}\p{M}])कुर्सी बहुत कठोर छल(?![\p{L}\p{M}])/gu, "it was noted"],
   [/(?<![\p{L}\p{M}])कर्मचारी बहुत (?:दयालु छलाह|अभद्र छलाह)(?![\p{L}\p{M}])/gu, "it was noted"],
-  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:भाइ|बहिन)(?: केँ| संग) ${MAI_AGAIN_ADV} ${MAI_ACTION} ${MAI_WANT_NEG}(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:भाइ|बहिन)(?: केँ| संग) ${MAI_AGAIN_ADV} ${MAI_ACTION_NEG}(?![\p{L}\p{M}])`, "gu"), "it was noted"],
   [/(?<![\p{L}\p{M}])(?:भाइ|बहिन) संग फेर (?:भेंट करए|गप्प करए) चाहैत छी(?![\p{L}\p{M}])/gu, "it was noted"],
   [/(?<![\p{L}\p{M}])फेर फिल्म देखए चाहैत छी(?![\p{L}\p{M}])/gu, "it was noted"],
   // Liking the coffee, music or film is not praise of the
@@ -1654,12 +1654,11 @@ const MAI_FEEDBACK_TABLE: [RegExp, string][] = [
   // that name.
   [MAI_NAMED_DECLINE, "don't want to meet them again"],
   [MAI_NAMED_DECLINE_LATE, "don't want to meet them again"],
-  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:हुनका सँ|अहाँ सँ|हम)? ?${MAI_AGAIN_ADV} ${MAI_ACTION} ${MAI_WANT_NEG}(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
-  [new RegExp(String.raw`(?<![\p{L}\p{M}])हुनका संग ${MAI_AGAIN_ADV} गप्प करए ${MAI_WANT_NEG}(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:हुनका सँ|अहाँ सँ|हम)? ?${MAI_AGAIN_ADV} ${MAI_ACTION_NEG}(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])हुनका संग ${MAI_AGAIN_ADV} गप्प (?:करए नहि चाहैत छी|करबाक इच्छा नहि अछि)(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
   [/(?<![\p{L}\p{M}])(?:फेर भेंटक कोनो योजना नहि अछि|हम सभ फेर भेंट करब से नहि सोचैत छी)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
   [/(?<![\p{L}\p{M}])(?:हमरा लेल एक बेर काफी अछि|एक बेर काफी अछि)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
   [/(?<![\p{L}\p{M}])(?:दोसर बेर भेंट करबाक जरूरत नहि अछि|आर एक बेर भेंट करबाक जरूरत नहि अछि)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
-  [/(?<![\p{L}\p{M}])(?:फेर|आर एक बेर) (?:भेंट|गप्प) करबाक इच्छा नहि अछि(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
   // Negative: no connection, nothing in common, not my
   // type.
   [/(?<![\p{L}\p{M}])(?:हमरा सभक बीच मेल नहि अछि|हमरा सभक मेल नहि अछि|कोनो मेल नहि अछि)(?![\p{L}\p{M}])/gu, "no chemistry"],
