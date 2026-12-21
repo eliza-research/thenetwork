@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { feedbackOf } from "../src/classify.ts";
 import { VenueManager } from "../src/venue-manager.ts";
 
 describe("VenueManager.recordOrganicMention non-ASCII and collision handling", () => {
@@ -45,5 +46,22 @@ describe("VenueManager.recordOrganicMention non-ASCII and collision handling", (
     expect(cafe2.id).toBe(cafe1.id);
     expect(cafe1.id).toBe("org-sf-cafe-flore");
     expect(vm.count("sf")).toBe(2);
+  });
+
+  it("extracts and records distinct non-ASCII and mixed venue names through feedbackOf", () => {
+    for (const pair of [
+      ["カフェ東京", "Кофемания"],
+      ["Bar 東京", "Bar 大阪"],
+      ["Café Flore", "Blue Bottle Coffee"],
+    ] as const) {
+      const vm = new VenueManager({ seedVenues: [] });
+      const recorded = pair.map(name => {
+        const mention = feedbackOf(`We went to ${name}.`).venue?.mentionedVenue;
+        return mention ? vm.recordOrganicMention("nyc", mention, "SoHo").name : undefined;
+      });
+      expect(recorded).toEqual([...pair]);
+      expect(vm.count("nyc")).toBe(2);
+    }
+    expect(feedbackOf("We went to a coffee shop.").venue?.mentionedVenue).toBeUndefined();
   });
 });
