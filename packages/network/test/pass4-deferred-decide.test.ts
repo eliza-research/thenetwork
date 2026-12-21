@@ -310,6 +310,17 @@ describe("Pass 4 [DECIDE-3]: Pure ConsentNetwork availability/red-lines & expand
     expect(w.net.setMemberAvailability("a", { quietHours: { start: "99:00", end: "08:00" } }, w.clock.now()).ok).toBe(false);
     expect(w.net.setMemberAvailability("a", { days: ["Tue"], timezone: "Mars/Olympus" }, w.clock.now()).ok).toBe(false);
 
+    // Unreadable days/windows must fail atomically, not save only quiet hours (#27480).
+    const partial = w.net.setMemberAvailability("a", { days: ["banana"], windows: ["whenever"], quietHours: { start: "23:00", end: "07:00" } }, w.clock.now());
+    expect(partial.ok).toBe(false);
+    expect(partial.error).toBe("invalid_availability");
+    expect(w.net.exportState().members.find(m => m.id === "a")!.quietHours).toEqual([22.25, 7.75]);
+    const unreadable = w.net.setMemberAvailability("a", { days: ["banana"], windows: ["whenever"] }, w.clock.now());
+    expect(unreadable).toEqual({ ok: false, error: "invalid_availability" });
+    const quietOnly = w.net.setMemberAvailability("a", { quietHours: { start: "23:00", end: "07:00" } }, w.clock.now());
+    expect(quietOnly.ok).toBe(true);
+    expect(quietOnly.quietHours).toEqual([23, 7]);
+
     const rl1 = w.net.setMemberRedLines("a", ["I'm strictly sober", "peanut allergy"], "merge");
     expect(rl1).toEqual({ ok: true, redLines: ["severe_allergen", "strict_sober"] });
     const rl2 = w.net.setMemberRedLines("a", ["halal"], "merge");

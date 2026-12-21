@@ -10432,10 +10432,15 @@ export class ConsentNetwork implements NetworkUnderTest {
     } else if (windows.length) {
       phrases.push(windows.join(" and "));
     }
-    if (notes) phrases.push(notes);
     const tagSet = new Set<string>();
     for (const phrase of phrases) {
       for (const tag of availabilityTags(phrase, now, tz)) tagSet.add(tag);
+    }
+    if ((days.length || windows.length) && !tagSet.size) {
+      return { ok: false, error: "invalid_availability" };
+    }
+    if (notes) {
+      for (const tag of availabilityTags(notes, now, tz)) tagSet.add(tag);
     }
     const tags = [...tagSet].sort();
     if (!tags.length && !quietHours) return { ok: false, error: "no_availability_changes" };
