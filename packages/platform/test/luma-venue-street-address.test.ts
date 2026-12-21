@@ -92,6 +92,17 @@ describe("Luma owned-calendar venue label", () => {
     expect(screenExternalRecommendation(candidate, "nyc", clock).ok).toBe(true);
   });
 
+  test("a suite, unit, floor, or bare-number segment is not the venue", async () => {
+    for (const segment of ["Suite 400", "Ste 400", "Unit 4B", "Apt 4B", "#400", "4th Floor", "Floor 4", "400"]) {
+      const { candidate, clock } = await fetchOne({
+        city: "New York",
+        full_address: `123 Bedford Ave, ${segment}, Brooklyn, NY 11211`,
+      });
+      expect(candidate.venue).toBe("Brooklyn");
+      expect(screenExternalRecommendation(candidate, "nyc", clock).ok).toBe(true);
+    }
+  });
+
   test("a venue-name full_address keeps its label", async () => {
     const { candidate } = await fetchOne({
       city: "New York",

@@ -402,6 +402,9 @@ function lumaVenueLabel(
           !/^\d+(?:[-/]\d+)?[A-Za-z]?\s+\S/.test(segment) &&
           !/\b(?:ave|avenue|st|street|blvd|boulevard|rd|road|dr|drive|ln|lane|pl|place|ct|court|hwy|highway|pkwy|parkway|sq|square|ter|terrace|trl|trail|way)\.?\s+\d+(?:[-/]\d+)?[A-Za-z]?$/i.test(segment) &&
           !/^p\.?\s*o\.?\s+box\b/i.test(segment) &&
+          !/^(?:suite|ste\.?|unit|apt\.?|apartment|rm\.?|room|fl\.?|floor|level|dept\.?|bldg\.?)\s*#?\s*[A-Za-z0-9][A-Za-z0-9-]*$/i.test(segment) &&
+          !/^\d+(?:st|nd|rd|th)\s+(?:floor|fl\.?)$/i.test(segment) &&
+          !/^(?:#\s*)?\d+(?:[-/]\d+)?[A-Za-z]?$/.test(segment) &&
           !/^[A-Z]{2}(?:\s+\d{5}(?:-\d{4})?)?$/.test(segment) &&
           !/^\d{5}(?:-\d{4})?$/.test(segment),
       );
