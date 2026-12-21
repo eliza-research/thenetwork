@@ -54,6 +54,7 @@ describe("Uzbek counterpart feedback", () => {
       "haqiqatan ham yana uchrashishni xohlayman", "yana ko'rishishni xohlayman",
       "keling yana uchrashaylik", "keyingi safar mamnuniyat bilan uchrashaman",
       "sen bilan yana uchrashishni xohlayman", "ana bilan yana gaplashishni xohlayman",
+      "yana u bilan uchrashishni xohlayman", "yana sen bilan gaplashishni istayman",
       "yana uchrashishni istayman", "yana uchrashaylik",
     ];
     for (const sample of again) {
@@ -103,6 +104,14 @@ describe("Uzbek counterpart feedback", () => {
     expect(againDeclineForCounterpart("balki ana bilan yana uchrashishni xohlayman", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("opam bilan yana uchrashishni xohlamayman", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("janob ana bilan yana uchrashishni xohlamayman", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("éva bilan yana uchrashishni xohlamayman", ["Éva"])).toBe(true);
+    expect(againDeclineForCounterpart("éva bilan yana uchrashishni xohlamayman", ["Va"])).toBe(false);
+    expect(againDeclineForCounterpart("éva bilan yana uchrashishni xohlamayman", ["Marko"])).toBe(false);
+    expect(againDeclineForCounterpart("yana éva bilan uchrashishni xohlamayman", ["Éva"])).toBe(true);
+    expect(againDeclineForCounterpart("ана bilan yana uchrashishni xohlamayman", ["Ана"])).toBe(true);
+    expect(againDeclineForCounterpart("ана bilan yana uchrashishni xohlamayman", ["Marko"])).toBe(false);
+    expect(againDeclineForCounterpart("yana ана bilan uchrashishni xohlamayman", ["Ана"])).toBe(true);
+    expect(againDeclineForCounterpart("yana ана bilan uchrashishni xohlamayman", ["Marko"])).toBe(false);
   });
 
   test("benign controls stay unread", () => {
@@ -115,6 +124,14 @@ describe("Uzbek counterpart feedback", () => {
       ["balki yana uchrashishni istayman", "neutral", false],
       ["balki mamnuniyat bilan yana uchrashaman", "neutral", false],
       ["balki ana bilan yana uchrashishni xohlayman", "neutral", false],
+      ["balki u bilan yana uchrashishni xohlayman", "neutral", false],
+      ["balki sen bilan yana uchrashishni xohlayman", "neutral", false],
+      ["balki u bilan yana gaplashishni istayman", "neutral", false],
+      ["balki sen bilan boshqa gaplashishni xohlayman", "neutral", false],
+      ["balki yana u bilan uchrashishni xohlayman", "neutral", false],
+      ["ishonchim komil emas, u bilan yana uchrashishni xohlayman", "neutral", false],
+      ["ishonchim komil emas, sen bilan yana gaplashishni istayman", "neutral", false],
+      ["u bilan yana uchrashishni xohlayman, lekin ishonchim komil emas", "neutral", false],
       ["ishonchim komil emas, yana uchrashishni xohlayman", "neutral", false],
       ["ishonchim komil emas yana uchrashishni xohlayman", "neutral", false],
       ["ishonchim komil emas, ana bilan yana uchrashishni xohlayman", "neutral", false],
@@ -123,6 +140,8 @@ describe("Uzbek counterpart feedback", () => {
       ["balki yana uchrashaylik", "neutral", false],
       ["ishonchim komil emas, lekin yana uchrashishni xohlayman", "neutral", true],
       ["ishonchim komil emas, lekin ana bilan yana uchrashishni xohlayman", "neutral", true],
+      ["ishonchim komil emas, lekin u bilan yana uchrashishni xohlayman", "neutral", true],
+      ["ishonchim komil emas, lekin sen bilan yana gaplashishni istayman", "neutral", true],
       ["qahva juda yaxshi edi", "neutral", false],
       ["ovqat juda yaxshi edi", "neutral", false],
       ["film juda yaxshi edi", "neutral", false],
