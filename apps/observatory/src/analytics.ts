@@ -633,11 +633,12 @@ export function exportAnalyticsPayload(data: unknown, format: "json" | "csv"): {
   }
   if (format === "csv") {
     const sqlRes = data as ObservatorySqlResult;
-    const cols = Array.isArray(sqlRes?.columns) ? sqlRes.columns : [];
+    const cols = (Array.isArray(sqlRes?.columns) ? sqlRes.columns : []).filter((c): c is string => typeof c === "string");
     const rows = Array.isArray(sqlRes?.rows) ? sqlRes.rows : [];
     const lines = [cols.map(escapeCsvCell).join(",")];
     for (const r of rows) {
-      lines.push(cols.map(c => escapeCsvCell(r[c])).join(","));
+      const row = r && typeof r === "object" ? (r as Record<string, unknown>) : {};
+      lines.push(cols.map(c => escapeCsvCell(row[c])).join(","));
     }
     return { body: lines.join("\n"), contentType: "text/csv; charset=utf-8" };
   }
