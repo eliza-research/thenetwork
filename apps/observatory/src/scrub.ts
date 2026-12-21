@@ -62,6 +62,11 @@ export function scrubText(text: string, reveal: boolean): string {
   if (reveal) return text;
   // Canary refs first: their ids can look like handles or phone numbers.
   let t = (text ?? "").replace(CANARY_REF, "(ref [private])");
+  // Combining marks render on the previous character, so a mark inside a number or
+  // address ("2\u0301125550102", "sa\u0301m@gmail.com") reads as the plain contact
+  // detail on screen but breaks every mask below. Decompose and drop the marks
+  // before masking, the same step plain() takes in core guard.ts.
+  t = t.normalize("NFD").replace(/\p{Mn}/gu, "");
   for (const m of EXTRA) t = t.replace(m.re, (x: string, keep?: unknown) => (m.when && !m.when(x) ? x : m.keep && typeof keep === "string" ? keep + m.label : m.label));
   const spans = OVERLAPPING_MASKS.flatMap(({ re, label }) => Array.from(t.matchAll(re), match => ({
     start: match.index + (/^[\s(]/.test(match[0]) ? 1 : 0),
