@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { describe as describeEvent } from "../src/events.ts";
 
-const row = (type: string, payload: Record<string, unknown> = {}) => ({ type, at: 0, payload }) as never;
+const row = (type: string, payload: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) => ({ type, at: 0, payload, ...extra }) as never;
 
 describe("minor safety events in event lines", () => {
   test("a staff age correction to under 18 is named and warned, not a bare kind", () => {
@@ -15,5 +15,13 @@ describe("minor safety events in event lines", () => {
     const bare = describeEvent(row("minor_after_contact"));
     expect(bare.text).toContain("after contact");
     expect(bare.severity).toBe("bad");
+  });
+  test("a member carried only by object_id is still named, and the counterpart is named and kept", () => {
+    const ev = describeEvent(row("minor_after_contact", { by: "a30" }, { object_type: "member", object_id: "m2" }));
+    expect(ev.text).toContain("m2");
+    expect(ev.text).toContain("a30");
+    expect(ev.detail?.by).toBe("a30");
+    const rec = describeEvent(row("minor_record", {}, { object_type: "member", object_id: "m3" }));
+    expect(rec.text).toContain("m3");
   });
 });

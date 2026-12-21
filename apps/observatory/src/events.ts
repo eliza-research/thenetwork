@@ -174,8 +174,8 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
     case "age_resolved": text = `Age given: ${p.minor ? "under 18 (single-player only)" : "18 or over"}`; keep("minor"); break;
     case "age_conflict": text = p.attestedAge === undefined ? "Said an age under 13, not as an explicit age: treated as under 18; staff to check" : "Stated age conflicts with the age on record: treated as under 18; staff to check"; severity = "warn"; break;
     case "minor_signal": text = "Signal of under 18: single-player and out of every introduction until staff clear the signal"; severity = "warn"; break;
-    case "minor_record": text = `${typeof p.memberId === "string" && p.memberId ? `${name(p.memberId)}: ` : ""}Record now says under 18 (staff age correction): single-player only until staff review`; severity = "warn"; break;
-    case "minor_after_contact": text = `${typeof p.memberId === "string" && p.memberId ? `${name(p.memberId)}: ` : ""}Found to be under 18 after contact had already happened: staff to check what was shared`; severity = "bad"; break;
+    case "minor_record": { const who = subjectOf(row); text = `${who ? `${name(who)}: ` : ""}Record now says under 18 (staff age correction): single-player only until staff review`; severity = "warn"; break; }
+    case "minor_after_contact": { const who = subjectOf(row); const by = typeof p.by === "string" && p.by ? ` (contact with ${name(p.by)})` : ""; text = `${who ? `${name(who)}: ` : ""}Found to be under 18 after contact had already happened${by}: staff to check what was shared`; severity = "bad"; keep("by"); break; }
     case "join_declined": text = "Someone under 13 tried to join: declined, nothing kept"; severity = "warn"; break;
     case "invite": text = `Invited a friend${p.newMemberId ? ` (${name(p.newMemberId)} joined)` : " (they did not join)"}`; severity = "good"; break;
     case "growth_ask": text = `Growth ask (${human(p.kind)})`; keep("kind"); break;
