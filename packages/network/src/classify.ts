@@ -1536,6 +1536,192 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Welsh counterpart feedback, read from one table: every
+// cue is rewritten to the canonical English shape the
+// readers below already read, so "roedd e'n wych",
+// "roedden ni'n cyd-dynnu'n dda", "doedd dim byd yn
+// gyffredin rhyngon ni", "roeddwn i'n anghyfforddus",
+// "hoffwn i gyfarfod eto" and "hoffwn i ddim cyfarfod
+// eto" land in the same positive / negative / again /
+// decline states as their English forms. The text is
+// NFC normalized first and runs of whitespace collapse
+// to one space, so a double-spaced decline still
+// declines, while the space inside a two-word name is
+// kept. A name sits after "â" or "ag" ("hoffwn i ddim
+// cyfarfod ag ana eto", "dydw i ddim eisiau cyfarfod
+// eto â marko") or after "gweld" ("hoffwn i ddim gweld
+// ana eto"), so a captured name is one or two full
+// Unicode tokens there (so "cyfarfod ag ana maria eto"
+// keeps the whole name), matched literally and only
+// that name: "josé" is never read as "jos", declining
+// "robin" never declines "rob", and an internal hyphen
+// is part of the name, so declining "alpha-beta" never
+// declines "beta" (or "alpha") alone. Guards run
+// first: gratitude ("diolch" is thanks, not a repeat),
+// a hedge ("dw i ddim yn siŵr, hoffwn i gyfarfod eto",
+// "efallai y byddwn ni'n cyfarfod eto", "dw i ddim yn
+// siŵr, hoffwn i gyfarfod ag ana eto") and a negated
+// negative ("doedd e ddim yn ddiflas", "doedd e ddim yn
+// lletchwith") stay unread, matching the English
+// readers; a hedge prefix before a meet-again cue never
+// sets again, the hedge consumes its repeat cue for a
+// named counterpart exactly as for an unnamed one, never
+// swallows a negated decline, and stops at a
+// contrast-clause boundary, so "dw i ddim yn siŵr, ond
+// hoffwn i gyfarfod eto" still reads as a yes. A negated
+// meet-again, with any refusal frame ("hoffwn i ddim",
+// "dydw i ddim eisiau", "byddai'n well gen i beidio â",
+// "does gen i ddim diddordeb mewn"), is a decline,
+// never an again, and is matched before the generic
+// fallback, so praise plus refusal still declines and
+// declining ana never declines marko. Praise and
+// dislike stay anchored to the meeting or the person,
+// and the unrelated-subject guard runs before any
+// generic reading: a film as subject with a feedback
+// adjective ("roedd y ffilm yn wych" / "roedd y ffilm
+// yn ddiflas", "roedd y coffi'n dda") is not counterpart
+// sentiment, and neither are food, coffee, music,
+// weather, a venue or its staff, and a film or a
+// sibling ("hoffwn i ddim cyfarfod â fy mrawd eto", or
+// the affirmative "hoffwn i gyfarfod â fy chwaer eto")
+// never flips the counterpart on file. Chemistry praise
+// ("roedden ni'n cyd-dynnu'n dda") rewrites to "really
+// enjoyed", never "we clicked", which the again reader
+// reads as a repeat. A body with no Welsh marker is
+// left untouched. Word boundaries are Unicode
+// lookarounds, since \b is ASCII-only and never fires
+// around accented letters.
+const CYM_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:eto|cyfarfod|chyfarfod|roedd|roedden|hoffwn|sgwrs|diolch|siŵr|efallai|ddiflas|lletchwith|anghyfforddus|anghwrtais|rhyfedd|cysylltiad|cemeg|gyffredin|mrawd|chwaer|ffilm|coffi|mwynhau|fwynhau|fwynheais|mwynheais|nid|dydy|cyd-dynnu|hyfryd|caredig|garedig|doniol|ddoniol|ofnadwy|weddol|awyrgylch|diddordeb|peidio|unwaith|ddigon|angen|yfory|flinedig|llwglyd|gwaith|rhyngon|hoffi|hwyl|aeth|cawson|teimlais|wych|dda|gas|wael|galed|gweld|siarad|eisiau|gobeithio|gadewch)(?![\p{L}\p{M}])/u;
+const CYM_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const CYM_NAME_STOP = String.raw`(?:fy|mrawd|chwaer|fi|chi|ti|e|hi|ni|eto|cyfarfod|chyfarfod|â|ag|ond|siŵr|efallai|y|ffilm|coffi|bwyd|cerddoriaeth|gerddoriaeth|tywydd|lle|staff|gadair|yfory|heddiw|heno|yn|dda|wych|hyfryd|gweld|siarad|ddim|eisiau|hoffwn|diddordeb|mewn|peidio|unwaith|ddigon|angen|diolch|gobeithio)`;
+const CYM_NAME = String.raw`(?<name>(?!${CYM_NAME_STOP}(?![\p{L}\p{M}]))${CYM_WORD}(?: (?!${CYM_NAME_STOP}(?![\p{L}\p{M}]))${CYM_WORD})?)`;
+const CYM_DECLINE_MEET = String.raw`(?:(?:hoffwn i ddim|dydw i ddim eisiau) cyfarfod|byddai'n well gen i beidio â chyfarfod|does gen i ddim diddordeb mewn cyfarfod)`;
+const CYM_DECLINE = String.raw`(?:hoffwn i ddim|dydw i ddim eisiau)`;
+const CYM_WANT = String.raw`(?:hoffwn i|byddwn i'n hoffi)`;
+const CYM_WANT_MEET = String.raw`(?:hoffwn i gyfarfod|byddwn i'n hoffi cyfarfod)`;
+const CYM_NAMED_DECLINE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${CYM_DECLINE_MEET} (?:â|ag) ${CYM_NAME} eto(?![\p{L}\p{M}])`,
+  "gu",
+);
+const CYM_NAMED_DECLINE_MID = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${CYM_DECLINE_MEET} eto (?:â|ag) ${CYM_NAME}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const CYM_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${CYM_DECLINE} gweld ${CYM_NAME} eto(?![\p{L}\p{M}])`,
+  "gu",
+);
+const CYM_GUARDED_NAME = String.raw`(?:(?!${CYM_NAME_STOP}(?![\p{L}\p{M}]))${CYM_WORD}(?: (?!${CYM_NAME_STOP}(?![\p{L}\p{M}]))${CYM_WORD})?)`;
+const CYM_REPEAT_CUE = String.raw`(?:${CYM_WANT_MEET} (?:(?:â|ag) ${CYM_GUARDED_NAME} |â chi |â ti )?eto|${CYM_WANT_MEET} eto (?:(?:â|ag) ${CYM_GUARDED_NAME}|â chi)|hoffwn i (?:dy weld di|weld ${CYM_GUARDED_NAME}) eto|gobeithio y byddwn ni'n cyfarfod eto|gadewch i ni gyfarfod eto)`;
+const CYM_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "diolch" reads as
+  // "thanks", which the again reader strips.
+  [/(?<![\p{L}\p{M}])(?:diolch unwaith eto|diolch eto)(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:diolch yn fawr|diolch)(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("ond") and
+  // never swallowing a negated decline.
+  [/(?<![\p{L}\p{M}])efallai y byddwn ni'n cyfarfod eto(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [/(?<![\p{L}\p{M}])(?:dw i ddim yn siŵr|dw i ddim yn gwbl siŵr) am gyfarfod eto(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:dw i ddim yn siŵr|dw i ddim yn gwbl siŵr|efallai),? ${CYM_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${CYM_REPEAT_CUE},? ond dw i ddim yn siŵr(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A sibling never flips the counterpart on file, as
+  // object of a decline or of an affirmative repeat.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${CYM_DECLINE_MEET} â fy (?:mrawd|chwaer) eto(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${CYM_DECLINE_MEET} eto â fy (?:mrawd|chwaer)(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${CYM_WANT_MEET} â fy (?:mrawd|chwaer) eto(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${CYM_WANT_MEET} eto â fy (?:mrawd|chwaer)(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [/(?<![\p{L}\p{M}])hoffwn i weld y ffilm eto(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as subject
+  // with a feedback adjective ("roedd y ffilm yn wych"
+  // / "roedd y ffilm yn ddiflas"), food, weather, a
+  // venue or its staff is not counterpart sentiment.
+  [/(?<![\p{L}\p{M}])roedd y (?:ffilm|coffi|bwyd|gerddoriaeth|tywydd|lle)(?:'n| yn) (?:wych|dda|hyfryd|wael|ddiflas|ofnadwy|rhyfedd)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])roedd y staff yn (?:garedig|anghwrtais|gas|hyfryd)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])roedd y gadair yn galed(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [/(?<![\p{L}\p{M}])(?:roeddwn i'n hoffi'r|doeddwn i ddim yn hoffi'r) (?:coffi|gerddoriaeth|ffilm|bwyd)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])hoffwn i (?:weld y ffilm|wrando ar y gerddoriaeth)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])doedd e ddim yn ddiflas(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])doedd e ddim yn lletchwith(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])doedd e ddim yn anghwrtais(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])doedd e ddim yn rhyfedd(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])doedd e ddim yn ofnadwy(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false,
+  // never again=true, and a named decline declines
+  // only that name.
+  [CYM_NAMED_DECLINE, "don't want to meet them again"],
+  [CYM_NAMED_DECLINE_MID, "don't want to meet them again"],
+  [CYM_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${CYM_DECLINE_MEET} (?:â chi |â ti )?eto(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${CYM_DECLINE_MEET} eto â chi(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])hoffwn i ddim dy weld di eto(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:mae unwaith yn ddigon|unwaith yn ddigon)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])does dim angen cyfarfod eto(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my
+  // type.
+  [/(?<![\p{L}\p{M}])(?:doedd dim cemeg rhyngon ni|doedd dim cysylltiad rhyngon ni|doedd dim cysylltiad o gwbl)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])(?:doedd dim byd yn gyffredin rhyngon ni|doedd dim llawer yn gyffredin rhyngon ni|doedd dim llawer i'w ddweud rhyngon ni)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])(?:nid fy math i yw e|nid fy math i yw hi|dydy e ddim yn fy math i|dydy hi ddim yn fy math i)(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:nes i ddim mwynhau|ni fwynheais i|doeddwn i ddim yn hoffi'r sgwrs)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:roedd e'n anghwrtais|roedd hi'n anghwrtais|roedd e'n gas|roedd hi'n gas)(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:doedd e ddim yn wych|doedd hi ddim yn wych)(?![\p{L}\p{M}])/gu, "it wasn't great"],
+  [/(?<![\p{L}\p{M}])doedd e ddim yn dda(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  // Negative: awkward, uncomfortable, boring, weird,
+  // meh. Bare adjectives stay anchored to the meeting
+  // or the person, so a self state ("roeddwn i'n
+  // flinedig") or a chair never reads, and the
+  // film-subject guard above runs before the bare
+  // boring form.
+  [/(?<![\p{L}\p{M}])(?:roeddwn i'n anghyfforddus|teimlais i'n anghyfforddus|fe deimlais i'n anghyfforddus)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:roedd e'n ofnadwy|roedd e'n wael)(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:roedd y sgwrs yn ddiflas|roedd e'n ddiflas|roedd e'n hynod ddiflas)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])roedd e'n lletchwith(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])(?:roedd yr awyrgylch yn rhyfedd|roedd e'n rhyfedd)(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])roedd e'n weddol(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really
+  // enjoyed", never "we clicked", which the again
+  // reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:roedden ni'n cyd-dynnu'n dda|fe wnaethon ni gyd-dynnu'n dda|roedd cemeg dda rhyngon ni|roedd cysylltiad da rhyngon ni|fe wnes i fwynhau'n fawr|mwynheais i'n fawr)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:roedd hi'n hawdd siarad ag e|roedd hi'n hawdd siarad â hi|roedd y sgwrs yn hawdd|roeddwn i'n hoffi'r sgwrs)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:fe gawson ni hwyl|roedden ni'n cael hwyl|roedd llawer o hwyl)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:cawson ni amser gwych|cawson ni amser da)(?![\p{L}\p{M}])/gu, "had a good time"],
+  [/(?<![\p{L}\p{M}])(?:roedd e'n wych|roedd y sgwrs yn wych|roedd y cyfarfod yn wych|roedd hi'n wych)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:roedd e'n dda|aeth e'n dda|aeth hi'n dda|aeth popeth yn dda)(?![\p{L}\p{M}])/gu, "went well"],
+  [/(?<![\p{L}\p{M}])(?:roedd e'n hyfryd|roedd hi'n hyfryd|roedd e'n garedig|roedd hi'n garedig|roedd e'n ddoniol|roedd hi'n ddoniol|mae e'n berson hyfryd|mae hi'n berson hyfryd)(?![\p{L}\p{M}])/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing
+  // it again. Named forms first, then the generic
+  // fallback.
+  [/(?<![\p{L}\p{M}])gobeithio y byddwn ni'n cyfarfod eto(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])gadewch i ni gyfarfod eto(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${CYM_WANT_MEET} (?:(?:â|ag) ${CYM_GUARDED_NAME} |â chi |â ti )?eto(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${CYM_WANT_MEET} eto (?:(?:â|ag) ${CYM_GUARDED_NAME}|â chi)(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])hoffwn i (?:dy weld di|weld ${CYM_GUARDED_NAME}) eto(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [/(?<![\p{L}\p{M}])hoffwn i siarad (?:â chi )?eto(?![\p{L}\p{M}])/gu, "want to meet again"],
+];
+function welshFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!CYM_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(CYM_NAMED_DECLINE, keep);
+    out = out.replace(CYM_NAMED_DECLINE_MID, keep);
+    out = out.replace(CYM_NAMED_DECLINE_SEE, keep);
+  }
+  for (const [rx, repl] of CYM_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1737,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = welshFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1790,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = welshFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
