@@ -1,0 +1,74 @@
+import { describe, expect, test } from "vitest";
+import { resolveConfig } from "../src/config.ts";
+import { localEmbed } from "../src/embed.ts";
+import { parseScreenVerdict, screenSnapshot } from "../src/judgeScreen.ts";
+import { randomWorld } from "../src/testkit.ts";
+import { World } from "../src/world.ts";
+
+describe("judgeScreen hardening", () => {
+  test("parseScreenVerdict ignores prototype-inherited accept_probability keys and rejects non-plain accept_probability", () => {
+    const proto = Object.prototype as Record<string, unknown>;
+    const origP1 = proto.P1;
+    try {
+      proto.P1 = 0.91;
+      const base = {
+        reasoning: "clear mutual overlap",
+        dealbreaker: false,
+        verdict: "yes",
+        match_probability: 0.82,
+        accept_probability: { P2: 0.75 },
+        member_why: "Shared schedule and interests.",
+      };
+      // P1 is missing as an own property on accept_probability; inherited Object.prototype.P1 must be rejected
+      expect(() => parseScreenVerdict(base, ["P1", "P2"])).toThrow(/accept_probability\.P1/);
+
+      // Array / non-plain accept_probability must also be rejected even when attending is empty
+      expect(() =>
+        parseScreenVerdict({ ...base, accept_probability: [0.8, 0.9] }, []),
+      ).toThrow(/accept_probability/);
+
+      // Valid own properties pass
+      const ok = parseScreenVerdict(
+        { ...base, accept_probability: { P1: 0.85, P2: 0.75 } },
+        ["P1", "P2"],
+      );
+      expect(ok.acceptProbability).toEqual({ P1: 0.85, P2: 0.75 });
+    } finally {
+      if (origP1 === undefined) delete proto.P1; else proto.P1 = origP1;
+    }
+  });
+
+  test("parseScreenVerdict safely writes __proto__ attending ref as own property without mutating prototype", () => {
+    const raw = {
+      reasoning: "clear fit",
+      dealbreaker: false,
+      verdict: "yes",
+      match_probability: 0.7,
+      accept_probability: JSON.parse('{"__proto__": 0.65}'),
+      member_why: "Good overlap.",
+    };
+    const res = parseScreenVerdict(raw, ["__proto__"]);
+    expect(Object.hasOwn(res.acceptProbability, "__proto__")).toBe(true);
+    expect(res.acceptProbability["__proto__"]).toBe(0.65);
+    expect(Object.getPrototypeOf(res.acceptProbability)).toBe(Object.prototype);
+  });
+
+  test("screenSnapshot freezes cached snapshot and its arrays/entries against caller mutation", () => {
+    const input = randomWorld({ seed: 11, members: 10, minors: false });
+    const w = new World(input, resolveConfig({ seed: 11 }), localEmbed);
+    const snap1 = screenSnapshot(w);
+    const snap2 = screenSnapshot(w);
+    expect(snap1).toBe(snap2);
+    expect(Object.isFrozen(snap1)).toBe(true);
+    expect(Object.isFrozen(snap1.facets)).toBe(true);
+    expect(Object.isFrozen(snap1.intents)).toBe(true);
+    expect(Object.isFrozen(snap1.presence)).toBe(true);
+    expect(Object.isFrozen(snap1.edges)).toBe(true);
+    if (snap1.facets.length > 0) {
+      expect(Object.isFrozen(snap1.facets[0])).toBe(true);
+    }
+    expect(() => {
+      (snap1.intents as unknown[]).push({} as never);
+    }).toThrow(TypeError);
+  });
+});

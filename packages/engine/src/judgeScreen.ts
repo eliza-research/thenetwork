@@ -41,6 +41,12 @@ export interface ScreenVerdict {
   reasoningFirst: boolean;
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
 /** Validate a raw pass-1 reply. Throws on schema errors (counted as parse failures). */
 export function parseScreenVerdict(raw: unknown, attending: string[]): ScreenVerdict {
   const f = new ReplyFields(raw, "not an object");
@@ -49,8 +55,18 @@ export function parseScreenVerdict(raw: unknown, attending: string[]): ScreenVer
   const verdict = f.verdict(false);
   const mp = f.prob("match_probability");
   f.bool("dealbreaker");
+  const accObj = isPlainRecord(o.accept_probability) ? o.accept_probability : undefined;
+  if (o.accept_probability !== undefined && !accObj) {
+    f.errs.push("accept_probability must be an object");
+  }
   const acc: Record<string, number> = {};
-  for (const r of attending) { const p = f.prob(`accept_probability.${r}`, o.accept_probability?.[r]); if (p !== undefined) acc[r] = p; }
+  for (const r of attending) {
+    const val = accObj && Object.hasOwn(accObj, r) ? accObj[r] : undefined;
+    const p = f.prob(`accept_probability.${r}`, val);
+    if (p !== undefined) {
+      Object.defineProperty(acc, r, { value: p, enumerable: true, writable: true, configurable: true });
+    }
+  }
   const reasoningFirst = f.reasoningFirst();
   if (reasoning && verdict && !reasoningFirst) f.errs.push("reasoning must appear before verdict");
   f.done("schema: ", ", ");
@@ -77,13 +93,13 @@ export function screenSnapshot(w: World): World["input"] {
   if (cached) return cached;
   const C = w.canonical, now = w.now;
   const inp = w.input;
-  const snap: World["input"] = {
+  const snap: World["input"] = Object.freeze({
     ...inp,
-    facets: inp.facets.map(f => ({ ...f, memberId: C(f.memberId) })),
-    intents: inp.intents.filter(i => standingIntentLive(i, now)).map(i => ({ ...i, memberId: C(i.memberId) })),
-    presence: inp.presence.map(p => ({ ...p, memberId: C(p.memberId) })),
-    edges: inp.edges.map(e => ({ ...e, from: C(e.from), to: C(e.to) })),
-  };
+    facets: Object.freeze(inp.facets.map(f => Object.freeze({ ...f, memberId: C(f.memberId) }))) as World["input"]["facets"],
+    intents: Object.freeze(inp.intents.filter(i => standingIntentLive(i, now)).map(i => Object.freeze({ ...i, memberId: C(i.memberId) }))) as World["input"]["intents"],
+    presence: Object.freeze(inp.presence.map(p => Object.freeze({ ...p, memberId: C(p.memberId) }))) as World["input"]["presence"],
+    edges: Object.freeze(inp.edges.map(e => Object.freeze({ ...e, from: C(e.from), to: C(e.to) }))) as World["input"]["edges"],
+  });
   screenSnapshotCache.set(w, snap);
   return snap;
 }
