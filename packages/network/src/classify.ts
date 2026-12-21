@@ -1536,6 +1536,190 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Galician counterpart feedback, read from one table: every
+// cue is rewritten to the canonical English shape the
+// readers below already read, so "foi xenial", "conectamos
+// moi ben", "non temos nada en común", "sentinme incómodo",
+// "gustaríame quedar outra vez" and "non quero quedar
+// outra vez" land in the same positive / negative / again /
+// decline states as their English forms. The text is
+// NFC normalized first and runs of whitespace collapse
+// to one space, so a double-spaced decline still
+// declines, while the space inside a two-word name is
+// kept. A name sits after "con" ("non quero quedar con
+// ana outra vez", "non quero quedar outra vez con marko")
+// or after "ver a" ("non quero ver a ana outra vez"), so a
+// captured name is one or two full Unicode tokens there
+// (so "quedar con ana maria outra vez" keeps the whole
+// name), matched literally and only that name: "xosé" is
+// never read as "xos", declining "robin" never declines
+// "rob", and an internal hyphen is part of the name, so
+// declining "alpha-beta" never declines "beta" (or
+// "alpha") alone. Guards run first: gratitude ("grazas"
+// is thanks, not a repeat), a hedge ("non estou seguro,
+// gustaríame quedar outra vez", "quizais quedemos outra
+// vez", "non estou seguro, gustaríame quedar con ana
+// outra vez") and a negated negative ("non foi aburrido",
+// "non foi incómodo") stay unread, matching the English
+// readers; a hedge prefix before a meet-again cue never
+// sets again, the hedge consumes its repeat cue for a
+// named counterpart exactly as for an unnamed one, never
+// swallows a negated decline, and stops at a
+// contrast-clause boundary, so "non estou seguro, pero
+// gustaríame quedar outra vez" still reads as a yes. A
+// negated meet-again, with any refusal frame ("non quero",
+// "non me gustaría", "prefiro non", "non teño interese
+// en"), is a decline, never an again, and is matched
+// before the generic fallback, so praise plus refusal
+// still declines and declining ana never declines marko.
+// Praise and dislike stay anchored to the meeting or the
+// person, and the unrelated-subject guard runs before any
+// generic reading: a film as subject with a feedback
+// adjective ("a película foi xenial" / "a película foi
+// aburrida", "o café estaba bo") is not counterpart
+// sentiment, and neither are food, coffee, music,
+// weather, a venue or its staff, and a film or a sibling
+// ("non quero quedar co meu irmán outra vez", or the
+// affirmative "gustaríame quedar coa miña irmá outra
+// vez") never flips the counterpart on file. Chemistry
+// praise ("conectamos moi ben") rewrites to "really
+// enjoyed", never "we clicked", which the again reader
+// reads as a repeat. A body with no Galician marker is
+// left untouched. Word boundaries are Unicode
+// lookarounds, since \b is ASCII-only and never fires
+// around accented letters.
+const GLG_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:xenial|gustaríame|outra|quedar|quedemos|quedamos|conversa|sentinme|irmán|irmá|grazas|quizais|seguro|segura|película|café|comida|música|tempo|lugar|persoal|cadeira|mañá|química|común|aburrido|aburrida|incómodo|incómoda|maleducado|maleducada|agradable|simpático|simpática|divertido|divertida|pasámolo|gustoume|gustou|gocei|conectamos|levámonos|estupendo|estupenda|marabilloso|marabillosa|desagradable|ambiente|raro|unha|abonda|interese|prefiro|contigo|verte|espero|falar|fácil|moito|moita|moi|ben|teño|fame|canso|traballo|escoitar|conexión|tipo|estilo|horrible|espantoso|pasable|así|malo)(?![\p{L}\p{M}])/u;
+const GLG_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const GLG_NAME_STOP = String.raw`(?:meu|miña|irmán|irmá|co|coa|con|contigo|outra|vez|quedar|ver|verte|película|café|comida|música|tempo|lugar|persoal|cadeira|mañá|hoxe|pero|grazas|quizais|seguro|segura|non|quero|gustaríame|interese|prefiro|unha|fai|falta|a|o|el|ela|eu|ti|foi|xenial|ben|moi|conversa|cita|ambiente|raro|aburrido|aburrida|incómodo|incómoda|maleducado|maleducada|agradable|simpático|simpática|divertido|divertida|espero|quedemos|falar|fácil|escoitar)`;
+const GLG_NAME = String.raw`(?<name>(?!${GLG_NAME_STOP}(?![\p{L}\p{M}]))${GLG_WORD}(?: (?!${GLG_NAME_STOP}(?![\p{L}\p{M}]))${GLG_WORD})?)`;
+const GLG_DECLINE_MEET = String.raw`(?:(?:non quero|non me gustaría|prefiro non) quedar|non teño interese en quedar)`;
+const GLG_DECLINE_SEE = String.raw`(?:(?:non quero|non me gustaría|prefiro non) ver|non teño interese en ver)`;
+const GLG_DECLINE = String.raw`(?:non quero|non me gustaría|prefiro non)`;
+const GLG_WANT_MEET = String.raw`(?:gustaríame|quero) quedar`;
+const GLG_NAMED_DECLINE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${GLG_DECLINE_MEET} con ${GLG_NAME} outra vez(?![\p{L}\p{M}])`,
+  "gu",
+);
+const GLG_NAMED_DECLINE_MID = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${GLG_DECLINE_MEET} outra vez con ${GLG_NAME}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const GLG_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${GLG_DECLINE_SEE} (?:a )?${GLG_NAME} outra vez(?![\p{L}\p{M}])`,
+  "gu",
+);
+const GLG_GUARDED_NAME = String.raw`(?:(?!${GLG_NAME_STOP}(?![\p{L}\p{M}]))${GLG_WORD}(?: (?!${GLG_NAME_STOP}(?![\p{L}\p{M}]))${GLG_WORD})?)`;
+const GLG_REPEAT_CUE = String.raw`(?:${GLG_WANT_MEET} (?:con ${GLG_GUARDED_NAME} |contigo )?outra vez|${GLG_WANT_MEET} outra vez (?:con ${GLG_GUARDED_NAME}|contigo)|(?:gustaríame|quero) (?:verte|ver (?:a )?${GLG_GUARDED_NAME}) outra vez|espero que quedemos outra vez|quedemos outra vez)`;
+const GLG_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "grazas" reads as
+  // "thanks", which the again reader strips.
+  [/(?<![\p{L}\p{M}])(?:moitas )?grazas (?:outra vez|de novo)(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:moitas grazas|grazas)(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("pero") and
+  // never swallowing a negated decline.
+  [/(?<![\p{L}\p{M}])quizais quedemos outra vez(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [/(?<![\p{L}\p{M}])non estou segur[oa] de quedar outra vez(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:non estou segur[oa]|quizais),? ${GLG_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${GLG_REPEAT_CUE},? pero non estou segur[oa](?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A sibling never flips the counterpart on file, as
+  // object of a decline or of an affirmative repeat.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${GLG_DECLINE_MEET} (?:co meu irmán|coa miña irmá) outra vez(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${GLG_DECLINE_MEET} outra vez (?:co meu irmán|coa miña irmá)(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${GLG_WANT_MEET} (?:co meu irmán|coa miña irmá) outra vez(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${GLG_WANT_MEET} outra vez (?:co meu irmán|coa miña irmá)(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [/(?<![\p{L}\p{M}])gustaríame ver a película outra vez(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as subject
+  // with a feedback adjective ("a película foi xenial"
+  // / "a película foi aburrida", "o café estaba bo"),
+  // food, weather, a venue or its staff is not
+  // counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:a película|a música|o lugar|o tempo) foi (?:xenial|marabillos[oa]|estupend[oa]|aburrid[oa]|horrible|terrible|desagradable|raro)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:o café|a comida) estaba (?:bo|boa|malo|mala)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])o persoal foi (?:agradable|maleducado|desagradable)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])a cadeira era dura(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [/(?<![\p{L}\p{M}])(?:gustoume|non me gustou) (?:o café|a música|a película|a comida)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])gustaríame (?:ver a película|escoitar a música)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])non foi aburrido(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])non foi incómodo(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])non foi maleducado(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])non foi raro(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])non foi horrible(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false,
+  // never again=true, and a named decline declines
+  // only that name.
+  [GLG_NAMED_DECLINE, "don't want to meet them again"],
+  [GLG_NAMED_DECLINE_MID, "don't want to meet them again"],
+  [GLG_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${GLG_DECLINE_MEET} (?:contigo )?outra vez(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${GLG_DECLINE_MEET} outra vez contigo(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${GLG_DECLINE} verte outra vez(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])unha vez (?:é suficiente|abonda)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])non fai falta quedar outra vez(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my
+  // type.
+  [/(?<![\p{L}\p{M}])(?:non houbo química|non houbo conexión|non temos química)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])non temos nada en común(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])non temos moito en común(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])(?:non é o meu tipo|non é o meu estilo)(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:non me gustou|non gocei)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])foi (?:maleducad[oa]|desagradable)(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])non foi xenial(?![\p{L}\p{M}])/gu, "it wasn't great"],
+  [/(?<![\p{L}\p{M}])non foi (?:moi )?ben(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  // Negative: awkward, uncomfortable, boring, weird,
+  // meh. Bare adjectives stay anchored to the meeting
+  // or the person, so a self state ("estaba canso") or
+  // a chair never reads, and the film-subject guard
+  // above runs before the bare boring form.
+  [/(?<![\p{L}\p{M}])sentinme incómod[oa](?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])foi (?:horrible|espantoso|moi malo)(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:a conversa foi aburrida|foi aburrido)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])foi incómodo(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])(?:o ambiente foi raro|foi raro)(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])(?:foi pasable|foi así así)(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really
+  // enjoyed", never "we clicked", which the again
+  // reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:conectamos moi ben|levámonos moi ben|houbo moita química|temos moita química|gocei moito|gustoume moito)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:foi fácil falar con el|foi fácil falar con ela|a conversa foi fácil|gustoume a conversa)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:pasámolo xenial|pasámolo moi ben|paseino xenial|divertinme moito)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:foi xenial|a conversa foi xenial|a cita foi xenial|foi estupend[oa]|foi marabillos[oa])(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:foi moi ben|saíu moi ben|todo foi moi ben)(?![\p{L}\p{M}])/gu, "went well"],
+  [/(?<![\p{L}\p{M}])é moi (?:agradable|simpátic[oa]|divertid[oa])(?![\p{L}\p{M}])/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing
+  // it again. Named forms first, then the generic
+  // fallback.
+  [/(?<![\p{L}\p{M}])espero que quedemos outra vez(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])quedemos outra vez(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${GLG_WANT_MEET} (?:con ${GLG_GUARDED_NAME} |contigo )?outra vez(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${GLG_WANT_MEET} outra vez (?:con ${GLG_GUARDED_NAME}|contigo)(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:gustaríame|quero) (?:verte|ver (?:a )?${GLG_GUARDED_NAME}) outra vez(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [/(?<![\p{L}\p{M}])gustaríame falar (?:contigo )?outra vez(?![\p{L}\p{M}])/gu, "want to meet again"],
+];
+function galicianFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!GLG_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(GLG_NAMED_DECLINE, keep);
+    out = out.replace(GLG_NAMED_DECLINE_MID, keep);
+    out = out.replace(GLG_NAMED_DECLINE_SEE, keep);
+  }
+  for (const [rx, repl] of GLG_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1735,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = galicianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1788,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = galicianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
