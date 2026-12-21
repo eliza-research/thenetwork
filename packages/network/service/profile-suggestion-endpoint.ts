@@ -32,27 +32,39 @@ export interface SuggestionEndpointDeps {
   resolveIdentity?: SuggestionIdentityResolver;
   authorizeSource?: SuggestionAuthorization;
 }
+const MAX_TIMESTAMP_MS = 253_402_300_799_999;
+const CONTROL_CHAR = /[\u0000-\u001f\u007f]/u;
+const LONE_SURROGATE = /(?:[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF])/;
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
-const validId = (v: unknown, max: number): v is string => typeof v === "string" && !!v.trim() && v.length <= max && !/[\u0000-\u001f\u007f]/u.test(v);
+const validTimestamp = (at: unknown): at is number => typeof at === "number" && Number.isSafeInteger(at) && at >= 0 && at <= MAX_TIMESTAMP_MS;
+const validId = (v: unknown, max: number): v is string => typeof v === "string" && !!v.trim() && v.length <= max && !CONTROL_CHAR.test(v) && !LONE_SURROGATE.test(v);
 const uuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(v);
 
 export async function profileSuggestionEndpoint(d: SuggestionEndpointDeps, req: Request): Promise<Response> {
-  const url = new URL(req.url), action = url.pathname.slice(SUGGESTION_PATH.length);
+  let url: URL;
+  try { url = new URL(req.url); } catch { return json({ error: "invalid_request" }, 400); }
+  if (!url.pathname.startsWith(SUGGESTION_PATH)) return json({ error: "not_found" }, 404);
+  const action = url.pathname.slice(SUGGESTION_PATH.length);
   if (!["preview", "decide", "delete", "collect"].includes(action)) return json({ error: "not_found" }, 404);
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   if (url.search) return json({ error: "invalid_request" }, 400);
+  if (!d || typeof d.now !== "function" || !d.sql) return json({ error: "review_unavailable" }, 503);
+  const requestNow = d.now();
+  if (!validTimestamp(requestNow)) return json({ error: "review_unavailable" }, 503);
   const bytes = await readCapped(req, 16 * 1024);
   if (bytes === "too_large") return json({ error: "payload_too_large" }, 413);
   let raw: string;
   try { raw = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
   catch { return json({ error: "invalid_request" }, 400); }
-  const auth = await svcVerify(d.secret, { method: req.method, path: url.pathname, headers: req.headers, body: raw, nowS: Math.floor(d.now() / 1000) });
+  const auth = await svcVerify(d.secret, { method: req.method, path: url.pathname, headers: req.headers, body: raw, nowS: Math.floor(requestNow / 1000) });
   if (!auth.ok) return json({ error: auth.reason }, auth.reason === "no_secret" ? 503 : 401);
   if (!d.resolveIdentity) return json({ error: "identity_unavailable" }, 503);
   let b: Record<string, unknown>;
   try { b = JSON.parse(raw); } catch { return json({ error: "invalid_request" }, 400); }
-  const keys = ["channel", "messageId", "batchId", ...(action === "preview" ? [] : ["text"]), ...(action === "collect" ? ["proposal"] : []), ...(b?.networkAuthority === undefined ? [] : ["networkAuthority"])];
+  const hasNetworkAuthority = !!b && typeof b === "object" && !Array.isArray(b) && Object.hasOwn(b, "networkAuthority");
+  const keys = ["channel", "messageId", "batchId", ...(action === "preview" ? [] : ["text"]), ...(action === "collect" ? ["proposal"] : []), ...(hasNetworkAuthority ? ["networkAuthority"] : [])];
   if (!b || typeof b !== "object" || Array.isArray(b) || Object.keys(b).length !== keys.length || Object.keys(b).some(k => !keys.includes(k))
+    || (hasNetworkAuthority && (b.networkAuthority === null || typeof b.networkAuthority !== "object" || Array.isArray(b.networkAuthority)))
     || (b.channel !== "blooio" && b.channel !== "twilio") || !validId(b.messageId, 512) || !uuid(b.batchId)
     || auth.id !== `${b.messageId}:suggestions:${action}` || (action !== "preview" && !validId(b.text, 2000))) return json({ error: "invalid_request" }, 400);
   const proposal = action === "collect" ? parseCollectionProposal(b.proposal) : undefined;
@@ -93,10 +105,14 @@ export async function profileSuggestionEndpoint(d: SuggestionEndpointDeps, req: 
     const store = new ProfileSuggestions(d.sql, d.authorizeSource ?? (async () => false), async (who, tx) => {
       const current = await resolve(tx);
       return !!current && Object.keys(who).every(k => who[k as keyof SuggestionOwner] === current[k as keyof SuggestionOwner]);
-    }, { now: d.now, valid: () => (proofValidUntil === undefined || d.now() < proofValidUntil)
-      && (!proofValid || proofValid())
-      && routeEnvelopeAllowed(d.routePolicy, b.networkAuthority, d.now())
-      && (!d.routePolicy || d.now() < d.routePolicy.admitUntil) });
+    }, { now: d.now, valid: () => {
+      const at = d.now();
+      return validTimestamp(at)
+        && (proofValidUntil === undefined || at < proofValidUntil)
+        && (!proofValid || proofValid())
+        && routeEnvelopeAllowed(d.routePolicy, b.networkAuthority, at)
+        && (!d.routePolicy || at < d.routePolicy.admitUntil);
+    } });
     if (action === "collect") {
       const batch = await store.propose(owner, proposal!, d.now(), { batchId, turnId: `msg:${channel}:${messageId}`,
         requestSha256: createHash("sha256").update(raw).digest("hex"), commandSha256: createHash("sha256").update(b.text as string).digest("hex") });
@@ -136,8 +152,9 @@ function parseCollectionProposal(value: unknown): SuggestionProposal | undefined
   const p = value as Record<string, unknown>;
   const keys = ["windowStart", "windowEnd", "timezone", "expiresAt", "retainOnDisconnect", "allowedKinds", "suggestions"];
   if (Object.keys(p).length !== keys.length || Object.keys(p).some(k => !keys.includes(k))
-    || ![p.windowStart, p.windowEnd, p.expiresAt].every(Number.isSafeInteger) || typeof p.timezone !== "string"
-    || p.timezone.length > 100 || typeof p.retainOnDisconnect !== "boolean" || !Array.isArray(p.allowedKinds)
+    || !validTimestamp(p.windowStart) || !validTimestamp(p.windowEnd) || !validTimestamp(p.expiresAt)
+    || p.windowEnd < p.windowStart || p.expiresAt <= p.windowStart
+    || !validId(p.timezone, 100) || typeof p.retainOnDisconnect !== "boolean" || !Array.isArray(p.allowedKinds)
     || !p.allowedKinds.length || p.allowedKinds.length > 3 || new Set(p.allowedKinds).size !== p.allowedKinds.length
     || p.allowedKinds.some(k => !["interest", "goal", "availability_pattern"].includes(k))
     || !Array.isArray(p.suggestions) || !p.suggestions.length || p.suggestions.length > 10) return undefined;
@@ -145,10 +162,11 @@ function parseCollectionProposal(value: unknown): SuggestionProposal | undefined
   for (const v of p.suggestions) {
     if (!v || typeof v !== "object" || Array.isArray(v) || Object.keys(v).length !== suggestionKeys.length
       || Object.keys(v).some(k => !suggestionKeys.includes(k)) || !uuid(v.connectionId)
-      || !["gmail", "google_calendar"].includes(v.source) || !Number.isSafeInteger(v.observedAt)
-      || !p.allowedKinds.includes(v.kind) || typeof v.value !== "string" || v.value.length > 400 || /[\u0000-\u001f\u007f]/u.test(v.value)
-      || !Array.isArray(v.tags) || v.tags.some((t: unknown) => typeof t !== "string") || v.tags.length > 12
-      || typeof v.confidence !== "number" || !Number.isFinite(v.confidence) || !["agent_private", "matchable"].includes(v.scope)) return undefined;
+      || !["gmail", "google_calendar"].includes(v.source) || !validTimestamp(v.observedAt)
+      || !p.allowedKinds.includes(v.kind) || !validId(v.value, 400)
+      || !Array.isArray(v.tags) || v.tags.some((t: unknown) => !validId(t, 64)) || v.tags.length > 12
+      || typeof v.confidence !== "number" || !Number.isFinite(v.confidence) || v.confidence < 0 || v.confidence > 1
+      || !["agent_private", "matchable"].includes(v.scope)) return undefined;
   }
   return value as SuggestionProposal;
 }
