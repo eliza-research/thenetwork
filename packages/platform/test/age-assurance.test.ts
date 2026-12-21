@@ -243,7 +243,7 @@ describe("Privacy-Preserving Age-Assurance Adapter & Loopback Twin (Issue #1684)
     expect(pivot.ageConflict).toBe(true);
     expect(pivot.teenReady).toBe(false);
     expect(pivot.escalateToHeldForStaff).toBe(true);
-    expect(pivot.reasons).toContain("cross_app_love_date_minor_conflict");
+    expect(pivot.reasons).toContain("cross_app_love_minor_conflict");
     expect(pivot.reasons).toContain("multi_account_dob_probing_velocity");
   });
 
@@ -263,5 +263,16 @@ describe("Privacy-Preserving Age-Assurance Adapter & Loopback Twin (Issue #1684)
     const cyclic: Record<string, unknown> = { note: "ok" };
     cyclic.self = cyclic;
     expect(() => assertZeroBiometricRetention(cyclic)).not.toThrow();
+  });
+
+  test("zero-retention guard rejects percent-encoded and quoted-printable image and template payloads", () => {
+    const jpegB64 = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0xff, 0xdb, 0x00, 0x43, 0x00, 0x08, 0x06, 0x06, 0x07, 0x06, 0x05, 0x08]).toString("base64");
+    const pctSpecials = jpegB64.replace(/\//g, "%2F").replace(/\+/g, "%2B").replace(/=/g, "%3D");
+    expect(() => assertZeroBiometricRetention({ metadata: { blob: pctSpecials } })).toThrow(BiometricRetentionProhibitedError);
+
+    const gifQp = [0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0x21, 0xf9, 0x04, 0x01, 0x00, 0x00, 0x00, 0x00].map((b) => "=" + b.toString(16).toUpperCase().padStart(2, "0")).join("");
+    expect(() => assertZeroBiometricRetention({ metadata: { payload: gifQp } })).toThrow(BiometricRetentionProhibitedError);
+
+    expect(() => assertZeroBiometricRetention({ metadata: { notes: "50% off, 100% verified adults only", callback: "https://vendor.example/hook?name=acme%20verify" } })).not.toThrow();
   });
 });

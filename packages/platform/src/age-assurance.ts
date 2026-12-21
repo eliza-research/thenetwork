@@ -1,5 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import type { Clock } from "../../core/src/clock.ts";
+import type { Clock } from "@thenetwork/core";
 import { canBeMatched, canJoin, isMinor } from "../../core/src/policy.ts";
 import { teenReady } from "@thenetwork/core/rules/friendIntroAge";
 
@@ -90,6 +90,103 @@ export class BiometricRetentionProhibitedError extends Error {
  * Recursively asserts that a payload carries ZERO raw government ID scans, selfies, or
  * biometric templates. Throws `BiometricRetentionProhibitedError` on any violation.
  */
+
+const IMAGE_MAGIC: Array<{ prefix: number[]; webp?: boolean }> = [
+  { prefix: [0xff, 0xd8, 0xff] },
+  { prefix: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] },
+  { prefix: [0x47, 0x49, 0x46, 0x38] },
+  { prefix: [0x52, 0x49, 0x46, 0x46], webp: true },
+];
+
+function looksLikeProhibitedBytes(bytes: Uint8Array): boolean {
+  for (const { prefix, webp } of IMAGE_MAGIC) {
+    if (bytes.length < prefix.length) continue;
+    if (!prefix.every((b, i) => bytes[i] === b)) continue;
+    if (webp && !(bytes.length >= 12 && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50)) continue;
+    return true;
+  }
+  if (bytes.length >= 128 && bytes.length % 4 === 0) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let sumSq = 0;
+    for (let i = 0; i < bytes.length; i += 4) {
+      const f = view.getFloat32(i, true);
+      if (!Number.isFinite(f)) return false;
+      sumSq += f * f;
+    }
+    if (Math.abs(Math.sqrt(sumSq) - 1) < 0.01) return true;
+  }
+  return false;
+}
+
+function percentDecodeToBytes(value: string): Uint8Array | null {
+  if (!/%[0-9a-fA-F]{2}/.test(value)) return null;
+  const out: number[] = [];
+  for (let i = 0; i < value.length; i++) {
+    if (value[i] === "%" && /^[0-9a-fA-F]{2}$/.test(value.slice(i + 1, i + 3))) {
+      out.push(parseInt(value.slice(i + 1, i + 3), 16));
+      i += 2;
+    } else {
+      out.push(value.charCodeAt(i) & 0xff);
+    }
+  }
+  return new Uint8Array(out);
+}
+
+function quotedPrintableToBytes(value: string): Uint8Array | null {
+  if (!/=[0-9a-fA-F]{2}/.test(value)) return null;
+  const flat = value.replace(/=\r?\n/g, "");
+  const out: number[] = [];
+  for (let i = 0; i < flat.length; i++) {
+    if (flat[i] === "=" && /^[0-9a-fA-F]{2}$/.test(flat.slice(i + 1, i + 3))) {
+      out.push(parseInt(flat.slice(i + 1, i + 3), 16));
+      i += 2;
+    } else {
+      out.push(flat.charCodeAt(i) & 0xff);
+    }
+  }
+  return new Uint8Array(out);
+}
+
+function transportDecodedCandidates(value: string): string[] {
+  const texts: string[] = [];
+  const queue: string[] = [value];
+  const seen = new Set<string>([value]);
+  while (queue.length > 0 && texts.length < 6) {
+    const cur = queue.shift()!;
+    for (const decode of [percentDecodeToBytes, quotedPrintableToBytes]) {
+      const bytes = decode(cur);
+      if (!bytes) continue;
+      if (looksLikeProhibitedBytes(bytes)) throw new Error("__prohibited__");
+      const text = Buffer.from(bytes).toString("latin1");
+      if (!seen.has(text)) {
+        seen.add(text);
+        texts.push(text);
+        queue.push(text);
+      }
+    }
+  }
+  return texts;
+}
+
+function stringCarriesProhibitedPayload(value: string): boolean {
+  if (/^data:image\/[a-z0-9.+-]+;base64,/i.test(value)) return true;
+  let candidates: string[];
+  try {
+    candidates = transportDecodedCandidates(value);
+  } catch {
+    return true;
+  }
+  for (const text of candidates) {
+    if (/^data:image\/[a-z0-9.+-]+;base64,/i.test(text)) return true;
+    const compact = text.replace(/\s+/g, "");
+    if (/^[A-Za-z0-9+/]+={0,2}$/.test(compact) && compact.length % 4 === 0 && compact.length >= 16) {
+      const bytes = Buffer.from(compact, "base64");
+      if (bytes.length > 0 && looksLikeProhibitedBytes(new Uint8Array(bytes))) return true;
+    }
+  }
+  return false;
+}
+
 export function assertZeroBiometricRetention(payload: unknown, depth = 0): void {
   void depth; // kept for signature compatibility; the scan is iterative and has no depth cap
   const seen = new WeakSet<object>();
@@ -97,7 +194,7 @@ export function assertZeroBiometricRetention(payload: unknown, depth = 0): void 
   while (stack.length > 0) {
     const { value, key } = stack.pop()!;
     if (typeof value === "string") {
-      if (/^data:image\/[a-z0-9.+-]+;base64,/i.test(value)) {
+      if (stringCarriesProhibitedPayload(value)) {
         throw new BiometricRetentionProhibitedError(key);
       }
       continue;
@@ -159,6 +256,24 @@ export function verifyAgeAssuranceSignature(
   const b = Buffer.from(expected, "hex");
   if (a.length !== b.length) return false;
   return timingSafeEqual(a, b);
+}
+
+function tokenFailure(
+  token: SignedAgeAssuranceToken,
+  secret: string,
+  nowMs: number,
+  issuer?: string,
+): AgeAssuranceVerificationResult | undefined {
+  const denied = { ok: false, canJoinPlatform: false, isMinorBand: true, canBeAdultMatched: false };
+  if (typeof token.provider !== "string" || !token.provider.trim() || (issuer !== undefined && token.provider !== issuer) ||
+      !["under_13", "minor_13_17", "adult_18_plus"].includes(token.ageBand) ||
+      !Number.isSafeInteger(token.issuedAtMs) || !Number.isSafeInteger(token.expiresAtMs) ||
+      token.expiresAtMs < token.issuedAtMs || !verifyAgeAssuranceSignature(token, secret)) {
+    return { ...denied, reason: "invalid_signature" };
+  }
+  if (nowMs > token.expiresAtMs || token.issuedAtMs > nowMs + 60_000) {
+    return { ...denied, reason: "token_expired" };
+  }
 }
 
 export function ageBandFromBirthDate(birthDate: string, asOfMs: number): VerifiedAgeBand | null {
@@ -236,25 +351,8 @@ export class MemoryAgeAssuranceAdapter implements AgeAssuranceAdapter {
 
   async verifyToken(token: SignedAgeAssuranceToken): Promise<AgeAssuranceVerificationResult> {
     assertZeroBiometricRetention(token);
-    const nowMs = this.clock.now();
-    if (!verifyAgeAssuranceSignature(token, this.secret)) {
-      return {
-        ok: false,
-        reason: "invalid_signature",
-        canJoinPlatform: false,
-        isMinorBand: true,
-        canBeAdultMatched: false,
-      };
-    }
-    if (nowMs > token.expiresAtMs || token.issuedAtMs > nowMs + 60_000) {
-      return {
-        ok: false,
-        reason: "token_expired",
-        canJoinPlatform: false,
-        isMinorBand: true,
-        canBeAdultMatched: false,
-      };
-    }
+    const failure = tokenFailure(token, this.secret, this.clock.now(), this.provider);
+    if (failure) return failure;
     if (this.usedNonces.has(token.nonce)) {
       return {
         ok: false,
@@ -325,24 +423,8 @@ export class HttpAgeAssuranceAdapter implements AgeAssuranceAdapter {
 
   async verifyToken(token: SignedAgeAssuranceToken): Promise<AgeAssuranceVerificationResult> {
     assertZeroBiometricRetention(token);
-    if (!verifyAgeAssuranceSignature(token, this.secret)) {
-      return {
-        ok: false,
-        reason: "invalid_signature",
-        canJoinPlatform: false,
-        isMinorBand: true,
-        canBeAdultMatched: false,
-      };
-    }
-    if (this.clock.now() > token.expiresAtMs) {
-      return {
-        ok: false,
-        reason: "token_expired",
-        canJoinPlatform: false,
-        isMinorBand: true,
-        canBeAdultMatched: false,
-      };
-    }
+    const failure = tokenFailure(token, this.secret, this.clock.now());
+    if (failure) return failure;
     const res = await this.fetchImpl(`${this.baseUrl}/verify`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -473,7 +555,7 @@ export class AgeVelocityMonitor {
       (hadLoveEnrollment && (band === "minor_13_17" || band === "under_13")) ||
       (sub.app === "love" && (band === "minor_13_17" || band === "under_13" || hadMinorClaim))
     ) {
-      reasons.push("cross_app_love_date_minor_conflict");
+      reasons.push("cross_app_love_minor_conflict");
     }
     if (recentDifferentAccounts.size >= 2 && distinctBirthDates.size > 0 && !distinctBirthDates.has(sub.birthDate)) {
       reasons.push("multi_account_dob_probing_velocity");
