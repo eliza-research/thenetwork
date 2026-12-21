@@ -72,6 +72,7 @@ export class Store {
   member(id: MemberId) { return this.members.get(id); }
 
   addEdge(e: Omit<ObsEdge, "id">): boolean {
+    if (e.from === e.to) return false; // an edge joins two members; a self-loop is not a connection
     const id = edgeId(e.type, e.from, e.to);
     const cur = this.edges.get(id);
     if (cur) {
