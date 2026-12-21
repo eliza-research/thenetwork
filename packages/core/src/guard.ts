@@ -50,6 +50,16 @@ const CONFUSABLES: Record<string, string> = {
   "օ": "o", "ս": "u", "հ": "h", "ո": "n", "ց": "g", "զ": "q", "ա": "w", "ք": "p",
   // Other Cyrillic and Greek look-alikes.
   "ԛ": "q", "ԝ": "w", "ѵ": "v", "ү": "y", "ҽ": "e", "ɼ": "r", "ϻ": "m", "ω": "w", "ϱ": "p", "ϑ": "o",
+  // Turned and IPA letters (no NFKC decomposition): each is a Latin letter rotated or
+  // with a hook, bar, tail or curl, and reads as that letter in ordinary reading order
+  // too, not only upside down ("divorcǝ", "sobeɹ", "mɐya-4821"). The flipped-text
+  // transforms below read these glyphs only in reversed text, so a single substituted
+  // letter in a normally ordered word passed every check.
+  "ɐ": "a", "ɒ": "a", "ƃ": "b", "ɖ": "d", "ǝ": "e", "ɘ": "e", "ɚ": "e", "ɜ": "e", "ɝ": "e", "ɞ": "e", "ʚ": "e",
+  "ƒ": "f", "ʛ": "g", "ɥ": "h", "ɧ": "h", "ɟ": "j", "ʄ": "j", "ʝ": "j", "ʞ": "k",
+  "ɫ": "l", "ɬ": "l", "ɳ": "n", "ɲ": "n", "ɶ": "oe",
+  "ꞯ": "q", "ɹ": "r", "ᴚ": "r", "ɽ": "r", "ɺ": "r", "ɻ": "r", "ʂ": "s", "ʇ": "t",
+  "ᴧ": "v", "ʍ": "w", "ʎ": "y", "ʑ": "z",
 };
 // Cherokee capitals look like Latin capitals; toLowerCase maps them to Cherokee small letters.
 for (const [c, l] of Object.entries({ "Ꭰ": "d", "Ꭱ": "r", "Ꭲ": "t", "Ꭵ": "i", "Ꭺ": "a", "Ꭻ": "j", "Ꭼ": "e", "Ꮃ": "w", "Ꮇ": "m", "Ꮋ": "h", "Ꮐ": "g", "Ꮓ": "z", "Ꮟ": "b", "Ꮤ": "w", "Ꮩ": "v", "Ꮪ": "s", "Ꮯ": "c", "Ꮮ": "l", "Ꮲ": "p", "Ꮶ": "k", "Ᏼ": "b", "Ꮻ": "o", "Ꭹ": "y", "Ꮍ": "y" })) {
@@ -158,6 +168,26 @@ function plain(s: string, formatChars: "" | " " = ""): string {
     .toLowerCase()
     .replace(/[^\u0000-\u007f]/g, c => CONFUSABLES[c] ?? c)
     .replace(/[‐-―−﹘﹣－]/g, "-");
+}
+
+// Case-preserved skeleton fold for the canary-shape patterns: plain() lowercases, which
+// would erase the second shape's case sensitivity, so fold homoglyphs (including the
+// turned and IPA letters above) to the Latin letters they read as while keeping each
+// letter's case ("ⱯƎ-1234-XYZ" reads "AE-1234-XYZ", while "ɐb-1234-xyz" reads
+// "ab-1234-xyz" and stays clean, exactly like its ASCII spelling).
+function skeletonCasePreserved(s: string): string {
+  return decorativeLettersToAscii(tagToAscii(brailleToLatin(vsBytesToText(s))))
+    .replace(/[\u{1F1E6}-\u{1F1FF}]/gu, c => String.fromCharCode(65 + c.codePointAt(0)! - 0x1f1e6)) // regional indicators 🇦🇧 → "AB"
+    .normalize("NFKC")
+    .normalize("NFKD")
+    .replace(/\p{Mn}/gu, "")
+    .replace(/\p{Cf}/gu, "")
+    .replace(/[^\u0000-\u007f]/g, c => {
+      const lower = c.toLowerCase();
+      const mapped = CONFUSABLES[lower];
+      if (mapped === undefined) return c;
+      return c === lower ? mapped : mapped.toUpperCase();
+    });
 }
 
 // Letters and digits of every script are kept (audit core-3: deleting non-table letters let
@@ -1295,8 +1325,10 @@ export class LeakGuard {
     if (this.canaryShapes) {
       const nfkc = decorativeLettersToAscii(tagToAscii(brailleToLatin(text.normalize("NFKC")))).replace(/\p{Cf}/gu, "");
       // A flipped canary ("Z⅄X-hƐƧƖ-ᙠ∀") is the same shape upside down; the flipped
-      // readings preserve case, so both shape patterns read them as written.
-      const readings = [nfkc, flipWholeText(text), flipWordText(text)];
+      // readings preserve case, so both shape patterns read them as written. The
+      // skeleton reading does the same for homoglyph spellings in reading order
+      // ("CɐNɐRY_MɐYɐ_…", "ⱯƎ-1234-XYZ"), which NFKC alone leaves unread.
+      const readings = [nfkc, skeletonCasePreserved(text), flipWholeText(text), flipWordText(text)];
       if (readings.some(r => CANARY_SHAPES.some(re => re.test(r)))) reasons.add("canary:shape");
     }
     for (const f of folded) {
