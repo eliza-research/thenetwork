@@ -275,7 +275,16 @@ export class VenueManager {
 
   upsertVenue(v: VenueRecord): boolean {
     if (v.public !== true) return false;
-    this.putCatalog(cloneVenue(v));
+    const existing = this.catalog.get(v.id);
+    const next = cloneVenue(v);
+    if (existing && existing.status !== "active" && next.status === "active") {
+      next.status = existing.status;
+      next.closureReports = Math.max(existing.closureReports, next.closureReports);
+      if (existing.quarantinedUntil !== undefined) {
+        next.quarantinedUntil = Math.max(existing.quarantinedUntil, next.quarantinedUntil ?? 0);
+      }
+    }
+    this.putCatalog(next);
     return true;
   }
 
@@ -362,15 +371,21 @@ export class VenueManager {
       const maxChecks = 3;
       for (let attempt = 0; attempt < maxChecks && pick.primary; attempt++) {
         if (!pick.primary.needsOpenCheck) break;
+        const candidate = pick.primary.venue;
         this.openCheckCount++;
-        const rawStatus = await this.provider.checkOpen(pick.primary.venue, nowMs);
+        const rawStatus = await this.provider.checkOpen(candidate, nowMs);
         const providerCode = normalizeProviderCode(rawStatus) ?? "ProviderOpen";
         const closed = providerCode !== "ProviderOpen";
+        const current = this.catalog.get(candidate.id);
+        if (!current || (!closed && current.status !== "active")) {
+          pick = this.pickForMatch(request, nowMs);
+          continue;
+        }
         const updated = applyVenueFeedback(
-          pick.primary.venue,
+          current,
           [],
           {
-            venueId: pick.primary.venue.id,
+            venueId: current.id,
             memberId: request.members[0]?.memberId ?? "system",
             at: nowMs,
             outcome: closed ? "closed" : "ok",
