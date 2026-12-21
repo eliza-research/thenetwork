@@ -321,6 +321,16 @@ describe("Pass 4 [DECIDE-3]: Pure ConsentNetwork availability/red-lines & expand
     expect(quietOnly.ok).toBe(true);
     expect(quietOnly.quietHours).toEqual([23, 7]);
 
+    // A mixed valid/invalid save must also fail atomically: one unreadable
+    // entry may not be silently dropped while the readable rest saves.
+    const mixedDay = w.net.setMemberAvailability("a", { days: ["Tue", "banana"], windows: ["evening"], quietHours: { start: "22:00", end: "06:00" } }, w.clock.now());
+    expect(mixedDay).toEqual({ ok: false, error: "invalid_availability" });
+    expect(w.net.exportState().members.find(m => m.id === "a")!.quietHours).toEqual([23, 7]);
+    const mixedWindow = w.net.setMemberAvailability("a", { days: ["Tue"], windows: ["evening", "whenever"] }, w.clock.now());
+    expect(mixedWindow).toEqual({ ok: false, error: "invalid_availability" });
+    const mixedValid = w.net.setMemberAvailability("a", { days: ["Tue", "Thu"], windows: ["evening"] }, w.clock.now());
+    expect(mixedValid.ok).toBe(true);
+
     const rl1 = w.net.setMemberRedLines("a", ["I'm strictly sober", "peanut allergy"], "merge");
     expect(rl1).toEqual({ ok: true, redLines: ["severe_allergen", "strict_sober"] });
     const rl2 = w.net.setMemberRedLines("a", ["halal"], "merge");
