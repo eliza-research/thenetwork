@@ -385,15 +385,24 @@ export function directedTagAffinityPm(
 
   let scorePm = weightTotal > 0 ? Math.floor(weightedScore / weightTotal) : 0;
 
-  // Soft-conflict attenuation with floor 500 permille (never silently vetoes)
+  // Soft-conflict attenuation with floor 500 permille (never silently vetoes).
+  // One (a tag, b tag) pair attenuates once, at its strongest matching edge:
+  // a b tag subsumed by two edge destinations (marriage_minded is broader to
+  // long_term) is one conflict, not two stacked ones.
   let softMult = 1000;
+  const pairWeight = new Map<string, number>();
   for (const sa of a) {
     for (const edge of softConflictsOf(sa.tagId)) {
       if (!edgeActiveInLane(edge.lanes, lane)) continue;
-      if (b.some(sb => tagSubsumes(edge.dst, sb.tagId))) {
-        softMult = Math.max(500, Math.floor((softMult * edge.weightPm) / 1000));
+      for (const sb of b) {
+        if (!tagSubsumes(edge.dst, sb.tagId)) continue;
+        const key = `${sa.tagId} ${sb.tagId}`;
+        pairWeight.set(key, Math.min(pairWeight.get(key) ?? 1000, edge.weightPm));
       }
     }
+  }
+  for (const weightPm of pairWeight.values()) {
+    softMult = Math.max(500, Math.floor((softMult * weightPm) / 1000));
   }
   scorePm = Math.max(0, Math.min(1000, Math.floor((scorePm * softMult) / 1000)));
 

@@ -382,6 +382,19 @@ describe("Bitmasks, hard filters, FHA exemption & Zero-Tag-Invariant affinity", 
     const multiConflict = directedTagAffinityPm(stackedA, stackedB, idf, "Housing");
     expect(multiConflict.scorePm).toBeGreaterThanOrEqual(Math.floor((baseStacked.scorePm * 500) / 1000));
 
+    // One B tag subsumed by two soft-conflict edges attenuates once, at the
+    // strongest edge: marriage_minded is broader to long_term, so casual vs
+    // marriage_minded matches both the 600 and 650 edges for the same pair.
+    const casual = [makeTag("interest:bouldering"), makeTag("love_preference:casual")];
+    const loveNeutral = [makeTag("interest:bouldering"), makeTag("lifestyle:vegetarian")];
+    const marriageMinded = [makeTag("interest:bouldering"), makeTag("love_preference:marriage_minded")];
+    const longTerm = [makeTag("interest:bouldering"), makeTag("love_preference:long_term")];
+    const loveBase = directedTagAffinityPm(casual, loveNeutral, idf, "Love");
+    expect(directedTagAffinityPm(casual, marriageMinded, idf, "Love").scorePm)
+      .toBe(Math.floor((loveBase.scorePm * 600) / 1000));
+    expect(directedTagAffinityPm(casual, longTerm, idf, "Love").scorePm)
+      .toBe(Math.floor((loveBase.scorePm * 650) / 1000));
+
     // Lane firewall strips disallowed tags before scoring
     const workProtected = projectTagsForLane([makeTag("ethnicity:south_asian")], "Hire", false, true);
     expect(workProtected).toEqual([]);
