@@ -149,9 +149,14 @@ export function useHomeHelpPage({ siteKey }: HomeHelpOptions): HomeHelpControlle
 
   useEffect(() => {
     mounted.current = true;
-    void actions.open();
+    let active = true;
+    queueMicrotask(() => {
+      if (!active || !mounted.current) return;
+      void actions.open();
+    });
     window.addEventListener("hashchange", actions.reloadOnHashChange);
     return () => {
+      active = false;
       window.removeEventListener("hashchange", actions.reloadOnHashChange);
       actions.cleanup();
     };
