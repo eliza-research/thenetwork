@@ -14,39 +14,137 @@ export interface ProfileReviewWithdrawalProof extends ProfileReviewWithdrawalReq
   cutoffAt: number; issuedAt: number; expiresAt: number;
   channel: "blooio" | "twilio"; messageId: string; commandSha256: string;
 }
-const keys = ["version", "operation", "app", "personId", "memberId", "connectionId", "withdrawalId", "requestNonce"];
+const keys = ["version", "operation", "app", "personId", "memberId", "connectionId", "withdrawalId", "requestNonce"] as const;
+const OPERATIONS = new Set<ProfileReviewWithdrawalRequest["operation"]>(["withdraw", "delete", "readback"]);
+const CHANNELS = new Set<ProfileReviewWithdrawalProof["channel"]>(["blooio", "twilio"]);
 const uuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(v);
 const id = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_:.-]{1,128}$/u.test(v);
 const digest = (v: unknown): v is string => typeof v === "string" && /^[a-f0-9]{64}$/u.test(v);
+
 export function parseProfileReviewWithdrawalRequest(value: unknown): ProfileReviewWithdrawalRequest | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return;
   const v = value as Record<string, unknown>;
-  if (Object.keys(v).length !== keys.length || Object.keys(v).some(k => !keys.includes(k)) || v.version !== 2
-    || !["withdraw", "delete", "readback"].includes(String(v.operation)) || !isAppId(v.app)
-    || !uuid(v.personId) || !id(v.memberId) || !uuid(v.connectionId) || !uuid(v.withdrawalId) || !uuid(v.requestNonce)) return;
-  return value as ProfileReviewWithdrawalRequest;
+  const ownKeys = Object.keys(v);
+  if (ownKeys.length !== keys.length || ownKeys.some(k => !(keys as readonly string[]).includes(k))) return;
+  const version = v.version;
+  const operation = v.operation;
+  const app = v.app;
+  const personId = v.personId;
+  const memberId = v.memberId;
+  const connectionId = v.connectionId;
+  const withdrawalId = v.withdrawalId;
+  const requestNonce = v.requestNonce;
+  if (
+    version !== 2
+    || typeof operation !== "string"
+    || !OPERATIONS.has(operation as ProfileReviewWithdrawalRequest["operation"])
+    || !isAppId(app)
+    || !uuid(personId)
+    || !id(memberId)
+    || !uuid(connectionId)
+    || !uuid(withdrawalId)
+    || !uuid(requestNonce)
+  ) return;
+  return {
+    version: 2,
+    operation: operation as ProfileReviewWithdrawalRequest["operation"],
+    app,
+    personId,
+    memberId,
+    connectionId,
+    withdrawalId,
+    requestNonce,
+  };
 }
+
 export function parseProfileReviewWithdrawalProofRequest(value: unknown): { request: ProfileReviewWithdrawalRequest; requestSha256: string } | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return;
   const v = value as Record<string, unknown>;
-  if (Object.keys(v).length !== 2 || !Object.hasOwn(v, "request") || !Object.hasOwn(v, "requestSha256")
-    || !parseProfileReviewWithdrawalRequest(v.request) || !digest(v.requestSha256)) return;
-  return value as { request: ProfileReviewWithdrawalRequest; requestSha256: string };
+  if (Object.keys(v).length !== 2 || !Object.hasOwn(v, "request") || !Object.hasOwn(v, "requestSha256")) return;
+  const request = parseProfileReviewWithdrawalRequest(v.request);
+  const requestSha256 = v.requestSha256;
+  if (!request || !digest(requestSha256)) return;
+  return { request, requestSha256 };
 }
+
 /** Only after Cloud service signature verification; event derives from actual canonical owner command. */
 export function parseProfileReviewWithdrawalProof(value: unknown, request: ProfileReviewWithdrawalRequest, hash: string, now: number): ProfileReviewWithdrawalProof | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return;
+  const validRequest = parseProfileReviewWithdrawalRequest(request);
+  if (!validRequest || !digest(hash) || !Number.isSafeInteger(now)) return;
   const v = value as Record<string, unknown>;
   const all = [...keys, "purpose", "requestSha256", "userId", "organizationId", "chatId", "cutoffAt", "issuedAt", "expiresAt", "channel", "messageId", "commandSha256"];
-  if (Object.keys(v).length !== all.length || Object.keys(v).some(k => !all.includes(k)) || !parseProfileReviewWithdrawalRequest(request)
-    || keys.some(k => v[k] !== request[k as keyof ProfileReviewWithdrawalRequest])
-    || v.purpose !== "network-profile-review-withdrawal-v2" || !digest(hash) || v.requestSha256 !== hash
-    || !uuid(v.userId) || !uuid(v.organizationId) || typeof v.chatId !== "string" || !v.chatId.startsWith("personal:") || !uuid(v.chatId.slice(9))
-    || !Number.isSafeInteger(now) || !Number.isSafeInteger(v.cutoffAt) || !Number.isSafeInteger(v.issuedAt) || !Number.isSafeInteger(v.expiresAt)
-    || (v.cutoffAt as number) < 0 || (v.cutoffAt as number) > (v.issuedAt as number)
-    || (v.issuedAt as number) > now || (v.expiresAt as number) <= now || (v.expiresAt as number) <= (v.issuedAt as number)
-    || (v.expiresAt as number) - (v.issuedAt as number) > 30_000
-    || !["blooio", "twilio"].includes(String(v.channel))
-    || typeof v.messageId !== "string" || !/^[A-Za-z0-9_:.-]{1,200}$/u.test(v.messageId) || !digest(v.commandSha256)) return;
-  return value as ProfileReviewWithdrawalProof;
+  const ownKeys = Object.keys(v);
+  if (ownKeys.length !== all.length || ownKeys.some(k => !all.includes(k))) return;
+  const version = v.version;
+  const operation = v.operation;
+  const app = v.app;
+  const personId = v.personId;
+  const memberId = v.memberId;
+  const connectionId = v.connectionId;
+  const withdrawalId = v.withdrawalId;
+  const requestNonce = v.requestNonce;
+  const purpose = v.purpose;
+  const proofSha256 = v.requestSha256;
+  const userId = v.userId;
+  const organizationId = v.organizationId;
+  const chatId = v.chatId;
+  const cutoffAt = v.cutoffAt;
+  const issuedAt = v.issuedAt;
+  const expiresAt = v.expiresAt;
+  const channel = v.channel;
+  const messageId = v.messageId;
+  const commandSha256 = v.commandSha256;
+  if (
+    version !== validRequest.version
+    || operation !== validRequest.operation
+    || app !== validRequest.app
+    || personId !== validRequest.personId
+    || memberId !== validRequest.memberId
+    || connectionId !== validRequest.connectionId
+    || withdrawalId !== validRequest.withdrawalId
+    || requestNonce !== validRequest.requestNonce
+    || purpose !== "network-profile-review-withdrawal-v2"
+    || proofSha256 !== hash
+    || !uuid(userId)
+    || !uuid(organizationId)
+    || typeof chatId !== "string"
+    || !chatId.startsWith("personal:")
+    || !uuid(chatId.slice(9))
+    || !Number.isSafeInteger(cutoffAt)
+    || !Number.isSafeInteger(issuedAt)
+    || !Number.isSafeInteger(expiresAt)
+    || (cutoffAt as number) < 0
+    || (cutoffAt as number) > (issuedAt as number)
+    || (issuedAt as number) > now
+    || (expiresAt as number) <= now
+    || (expiresAt as number) <= (issuedAt as number)
+    || (expiresAt as number) - (issuedAt as number) > 30_000
+    || typeof channel !== "string"
+    || !CHANNELS.has(channel as ProfileReviewWithdrawalProof["channel"])
+    || typeof messageId !== "string"
+    || !/^[A-Za-z0-9_:.-]{1,200}$/u.test(messageId)
+    || !digest(commandSha256)
+  ) return;
+  return {
+    version: validRequest.version,
+    operation: validRequest.operation,
+    app: validRequest.app,
+    personId: validRequest.personId,
+    memberId: validRequest.memberId,
+    connectionId: validRequest.connectionId,
+    withdrawalId: validRequest.withdrawalId,
+    requestNonce: validRequest.requestNonce,
+    purpose: "network-profile-review-withdrawal-v2",
+    requestSha256: hash,
+    userId,
+    organizationId,
+    chatId,
+    cutoffAt: cutoffAt as number,
+    issuedAt: issuedAt as number,
+    expiresAt: expiresAt as number,
+    channel: channel as ProfileReviewWithdrawalProof["channel"],
+    messageId,
+    commandSha256,
+  };
 }
