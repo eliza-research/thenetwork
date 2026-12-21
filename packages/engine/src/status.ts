@@ -184,6 +184,7 @@ export function solveSpringRank(
 
   const reg = Number.isFinite(lambdaReg) ? Math.max(1e-3, lambdaReg) : 1.0;
   const outRaw = new Float64Array(n);
+  const outMax = new Float64Array(n);
   const validEdges: { u: number; v: number; w: number }[] = [];
   const seenEdges = new Set<string>();
   for (const e of directedEdges) {
@@ -194,7 +195,15 @@ export function solveSpringRank(
     const u = idxOf.get(e.from), v = idxOf.get(e.to);
     if (u === undefined || v === undefined) continue;
     outRaw[u] = outRaw[u]! + e.weight;
+    if (e.weight > outMax[u]!) outMax[u] = e.weight;
     validEdges.push({ u, v, w: e.weight });
+  }
+
+  const outScaledSum = new Float64Array(n);
+  for (const e of validEdges) {
+    if (!Number.isFinite(outRaw[e.u]!) && outMax[e.u]! > 0) {
+      outScaledSum[e.u] = outScaledSum[e.u]! + e.w / outMax[e.u]!;
+    }
   }
 
   const dIn = new Float64Array(n);
@@ -202,8 +211,9 @@ export function solveSpringRank(
   const pairSym = new Map<string, { u: number; v: number; w: number }>();
   const normDirected: { u: number; v: number; w: number }[] = [];
   for (const e of validEdges) {
-    const scale = outRaw[e.u]! > 1 ? 1 / outRaw[e.u]! : 1;
-    const w = e.w * scale;
+    const w = !Number.isFinite(outRaw[e.u]!)
+      ? (e.w / outMax[e.u]!) / outScaledSum[e.u]!
+      : e.w * (outRaw[e.u]! > 1 ? 1 / outRaw[e.u]! : 1);
     dOut[e.u] = dOut[e.u]! + w;
     dIn[e.v] = dIn[e.v]! + w;
     normDirected.push({ u: e.u, v: e.v, w });
@@ -330,6 +340,7 @@ export function solveEigenTrust(
 
   const outEdges: { to: number; w: number }[][] = Array.from({ length: n }, () => []);
   const rowSum = new Float64Array(n);
+  const rowMax = new Float64Array(n);
   const seenTrustEdges = new Set<string>();
   for (const e of trustEdges) {
     const edgeKey = `${e.from}\u0000${e.to}\u0000${e.weight}`;
@@ -340,8 +351,20 @@ export function solveEigenTrust(
     if (u === undefined || v === undefined) continue;
     outEdges[u]!.push({ to: v, w: e.weight });
     rowSum[u] = rowSum[u]! + e.weight;
+    if (e.weight > rowMax[u]!) rowMax[u] = e.weight;
   }
-  for (let i = 0; i < n; i++) outEdges[i]!.sort((x, y) => x.to - y.to);
+  for (let i = 0; i < n; i++) {
+    if (!Number.isFinite(rowSum[i]!) && rowMax[i]! > 0) {
+      let scaled = 0;
+      const scale = rowMax[i]!;
+      for (const nb of outEdges[i]!) {
+        nb.w = nb.w / scale;
+        scaled += nb.w;
+      }
+      rowSum[i] = scaled;
+    }
+    outEdges[i]!.sort((x, y) => x.to - y.to);
+  }
 
   let t = new Float64Array(pSeed);
   let next = new Float64Array(n);
@@ -498,7 +521,7 @@ export function worldStatusBeliefs(w: World): ReadonlyMap<MemberId, StatusBelief
   const negFbCount = new Map<MemberId, number>();
   for (const fb of feedback.values()) {
     if (fb.sentiment === "negative") negReceived.add(fb.about);
-    if (!adultSet.has(fb.about)) continue;
+    if (!adultSet.has(fb.about) || !adultSet.has(fb.from)) continue;
     if (fb.sentiment === "positive" || fb.wouldMeetAgain === true) posFbCount.set(fb.about, (posFbCount.get(fb.about) ?? 0) + 1);
     else if (fb.sentiment === "negative" || fb.wouldMeetAgain === false) negFbCount.set(fb.about, (negFbCount.get(fb.about) ?? 0) + 1);
   }
@@ -669,7 +692,10 @@ export function worldStatusBeliefs(w: World): ReadonlyMap<MemberId, StatusBelief
       const vouchPrior = !isCareer && vec ? 0.30 * (vec.capital.social.vouchQuality.value - 0.35) : 0;
       const socScore = 0.55 * (eigenZ.get(id) ?? 0) + 0.45 * (springZ.get(id) ?? 0) + 0.12 * Math.log1p(mi.degree) + brokPrior + vouchPrior;
       const invId = mi.m.invitedBy ? w.canonical(mi.m.invitedBy) : undefined;
-      const invLift = invId && cohortSet.has(invId) ? 0.35 * Math.max(0, eigenZ.get(invId) ?? 0) : 0;
+      const invBlocked = invId !== undefined && w.blocked.has(id < invId ? `${id}|${invId}` : `${invId}|${id}`);
+      const invLift = invId && invId !== id && !invBlocked && cohortSet.has(invId)
+        ? 0.35 * Math.max(0, eigenZ.get(invId) ?? 0)
+        : 0;
       const potScore = facetSignal(mi.match, POT_RE) + 0.45 * vouchedCount + invLift + 0.2 * Math.min(4, mi.caps.length)
         + 0.15 * topVerifiedRung + (!isCareer && vec ? 0.25 * (vec.capital.social.vouchQuality.value - 0.35) : 0);
 
@@ -753,6 +779,7 @@ export function worldStatusBeliefs(w: World): ReadonlyMap<MemberId, StatusBelief
     .sort((a, b) => (a.at - b.at) || (a.id < b.id ? -1 : 1));
   const SENT = { positive: 1, neutral: 0.5, negative: 0 } as const;
   for (const fb of sortedFb) {
+    if (!Object.hasOwn(SENT, fb.sentiment)) continue;
     const y = fb.wouldMeetAgain === undefined ? SENT[fb.sentiment] : 0.5 * (SENT[fb.sentiment] + (fb.wouldMeetAgain ? 1 : 0));
     const mT = muWork.get(fb.about)!, sT = sigWork.get(fb.about)!;
     const mJ = muWork.get(fb.from)!, sJ = sigWork.get(fb.from)!;
@@ -795,6 +822,8 @@ export function worldStatusBeliefs(w: World): ReadonlyMap<MemberId, StatusBelief
   return out;
 }
 
+const posFinite = (v: number | undefined): number => (v !== undefined && Number.isFinite(v) && v > 0 ? v : 0);
+
 export function directionalStatusMultiplier(
   a: StatusBelief,
   b: StatusBelief,
@@ -805,12 +834,13 @@ export function directionalStatusMultiplier(
   const sA = sampleA ?? a.mu;
   const sB = sampleB ?? b.mu;
   const isLove = isLoveDomain(K.appId);
+  const baseGapFree = posFinite(K.gapFree);
 
   let pamSq = 0;
   for (let d = 0; d < 6; d++) {
-    const w = d === 0 ? physDimensionWeight(isLove, K.D[0]) : Math.max(0, K.D[d]!);
+    const w = d === 0 ? physDimensionWeight(isLove, K.D[0]) : posFinite(K.D[d]);
     if (w <= 0) continue;
-    const effGap = effectiveAssortativeGap(sA[d] ?? 0, sB[d] ?? 0, K.gapFree);
+    const effGap = effectiveAssortativeGap(sA[d] ?? 0, sB[d] ?? 0, baseGapFree);
     pamSq += w * effGap * effGap;
   }
 
@@ -824,14 +854,15 @@ export function directionalStatusMultiplier(
   const capNorm = (s: readonly number[]) => {
     let acc = 0;
     for (let d = 0; d < 6; d++) {
-      const w = d === 0 ? physDimensionWeight(isLove, K.parityWeights[0]) : Math.max(0, K.parityWeights[d]!);
-      const pos = Math.max(0, s[d] ?? 0);
+      const w = d === 0 ? physDimensionWeight(isLove, K.parityWeights[0]) : posFinite(K.parityWeights[d]);
+      const raw = s[d] ?? 0;
+      const pos = Number.isFinite(raw) ? Math.max(0, raw) : 0;
       acc += w * pos * pos;
     }
     return Math.sqrt(acc);
   };
-  const parityGap = effectiveAssortativeGap(capNorm(sA), capNorm(sB), K.gapFree + 0.25);
-  const parityPen = Math.max(0, K.parityPenalty) * parityGap * parityGap;
+  const parityGap = effectiveAssortativeGap(capNorm(sA), capNorm(sB), baseGapFree + 0.25);
+  const parityPen = posFinite(K.parityPenalty) * parityGap * parityGap;
 
   const warmthPen = warmthFloorPenalty(sB[4] ?? 0, K.warmthFloor);
 
@@ -876,12 +907,14 @@ export function explorationPairAllowed(
   const capOf = (s: StatusBelief) => {
     let acc = 0;
     for (let d = 0; d < 6; d++) {
-      const wt = d === 0 ? physDimensionWeight(isLove, K.parityWeights[0]) : Math.max(0, K.parityWeights[d]!);
-      const pos = Math.max(0, s.mu[d]!);
+      const wt = d === 0 ? physDimensionWeight(isLove, K.parityWeights[0]) : posFinite(K.parityWeights[d]);
+      const raw = s.mu[d]!;
+      const pos = Number.isFinite(raw) ? Math.max(0, raw) : 0;
       acc += wt * pos * pos;
     }
     return Math.sqrt(acc);
   };
+  const baseGapFree = posFinite(K.gapFree);
   const meanSigma = (s: StatusBelief) => (s.sigma[1] + s.sigma[2] + s.sigma[3] + s.sigma[4]) / 4;
   const capA = capOf(bA), capB = capOf(bB);
   const uncalA = meanSigma(bA) > 0.65 && bA.observations < 2;
@@ -890,7 +923,7 @@ export function explorationPairAllowed(
   const p80B = typeof p80ShadowPrice === "function" ? p80ShadowPrice(b) : p80ShadowPrice;
   const aboveA = (shadowPrice.get(a) ?? -Infinity) > p80A;
   const aboveB = (shadowPrice.get(b) ?? -Infinity) > p80B;
-  const okAToB = explorationTargetAllowed(uncalA, aboveB, memberWelcomesNewcomers(w, b), capA + K.gapFree + 0.35 >= capB);
-  const okBToA = explorationTargetAllowed(uncalB, aboveA, memberWelcomesNewcomers(w, a), capB + K.gapFree + 0.35 >= capA);
+  const okAToB = explorationTargetAllowed(uncalA, aboveB, memberWelcomesNewcomers(w, b), capA + baseGapFree + 0.35 >= capB);
+  const okBToA = explorationTargetAllowed(uncalB, aboveA, memberWelcomesNewcomers(w, a), capB + baseGapFree + 0.35 >= capA);
   return okAToB && okBToA;
 }
