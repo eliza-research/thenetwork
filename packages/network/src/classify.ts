@@ -1593,14 +1593,14 @@ const TA_NAME_STOP = String.raw`(?:film|movie|brother|sister)`;
 const TA_NAME = String.raw`(?<name>(?!${TA_NAME_STOP}(?![\p{L}\p{M}]))${TA_TOKEN}(?: (?!${TA_NAME_STOP}(?![\p{L}\p{M}]))${TA_TOKEN})?)`;
 const TA_SUFFIX = String.raw`(?: அவர்களை| அவர்களுடன்|-?(?:வை|ஐ|உடன்|ஓடு)| உடன்| ஓடு)`;
 const TA_AGAIN_ADV = String.raw`(?:மீண்டும் |மறுபடியும் |இனி )?`;
-const TA_DECLINE_END = String.raw`(?:சந்திக்க|பேச) விரும்பவில்லை`;
+const TA_DECLINE_END = String.raw`(?:(?:சந்திக்க|பேச) விரும்பவில்லை|சந்திக்கும் எண்ணம் இல்லை|சந்திக்க விருப்பம் இல்லை)`;
 const TA_NAMED_DECLINE = new RegExp(
   String.raw`${TA_NAME}${TA_SUFFIX} ${TA_AGAIN_ADV}${TA_DECLINE_END}`,
   "gu",
 );
 const TA_OBJECT = String.raw`(?:காபி|இசை|திரைப்படம்|உணவு)`;
 const TA_HEDGE_GAP = String.raw`(?:(?!ஆனால்|விரும்பவில்லை)[^.!?;])*?`;
-const TA_REPEAT_CUE = String.raw`(?:மீண்டும் சந்திக்க விரும்புகிறேன்|மறுபடியும் சந்திக்க விரும்புகிறேன்|மீண்டும் பேச விரும்புகிறேன்|மறுபடியும் பேச விரும்புகிறேன்)(?![\u0b80-\u0bff])`;
+const TA_REPEAT_CUE = String.raw`(?:மீண்டும் சந்திக்க விரும்புகிறேன்|மறுபடியும் சந்திக்க விரும்புகிறேன்|மீண்டும் பேச விரும்புகிறேன்|மறுபடியும் பேச விரும்புகிறேன்|மீண்டும் சந்திப்போம்|மீண்டும் சந்திக்க விருப்பம் இருக்கிறது|அடுத்த முறையும் சந்திக்க விரும்புகிறேன்)(?![\u0b80-\u0bff])`;
 const TA_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "நன்றி" reads as
   // "thanks", which the again reader already strips.
@@ -1617,7 +1617,7 @@ const TA_FEEDBACK_TABLE: [RegExp, string][] = [
   // counterpart sentiment.
   [/(?:திரைப்படம்|இசை|உணவு|சமையல்|காபி|வானிலை|உணவகம்|நாற்காலி) (?:மிகவும் |ரொம்ப )?(?:சுவையாக|நன்றாக|மோசமாக|சலிப்பாக|வேடிக்கையாக|கடினமாக|மகிழ்ச்சியாக) இருந்தது/gu, "it was noted"],
   [/(?:பணியாளர்|ஊழியர்) (?:(?:மிகவும் )?(?:அன்பாக|மரியாதையற்றவராக) இருந்தார்|மிகவும் மரியாதையற்ற முறையில் நடந்துகொண்டார்)/gu, "it was noted"],
-  [/(?:அண்ணனை|அக்காவை|தங்கையை|தம்பியை|நண்பரை|நண்பியை|அண்ணனுடன்|தங்கையுடன்) (?:மீண்டும் |மறுபடியும் )?சந்திக்க விரும்ப(?:ுகிறேன்|வில்லை)/gu, "it was noted"],
+  [/(?:அண்ணனை|அக்காவை|தங்கையை|தம்பியை|நண்பரை|நண்பியை|அண்ணனுடன்|அக்காவுடன்|தங்கையுடன்|தம்பியுடன்|நண்பருடன்|நண்பியுடன்) (?:மீண்டும் |மறுபடியும் )?(?:(?:சந்திக்க|பேச) விரும்ப(?:ுகிறேன்|வில்லை)|சந்திக்கும் எண்ணம் இல்லை|சந்திக்க விருப்பம் இல்லை)/gu, "it was noted"],
   [/திரைப்படத்தை (?:மீண்டும் |மறுபடியும் )?பார்க்க விரும்புகிறேன்/gu, "it was noted"],
   // Liking the food, coffee, music or film is not praise of
   // the counterpart: the object guard runs before any
