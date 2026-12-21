@@ -241,6 +241,63 @@ describe("MultiChannelTransportRouter & Brand Sender Firewall (Issue #1682)", ()
     expect(cogs.withinTargetBudget).toBe(true);
   });
 
+  test("concurrent sends with one idempotencyKey deliver at most once", async () => {
+    const clock = new SimClock(START_MS);
+    const consent = new MemoryTcpaConsentStore(clock);
+    const phone = "+12125550194";
+    await consent.recordOptIn({
+      personId: "p_concurrent",
+      phone,
+      channelType: "twilio_sms",
+      brandFamily: "ntwrk",
+      source: "web_double_opt_in",
+      ipAddress: "203.0.113.42",
+      sessionId: "sess_concurrent_1",
+      optInText: "Express written consent for twilio_sms on ntwrk.party",
+      wordingVersion: "v2026-12",
+    });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let sends = 0;
+    const sms: OutboundTransport = {
+      channel: "twilio_sms",
+      provider: "twilio_10dlc_sms",
+      costChannelTag: "sms",
+      defaultUnitCostUsd: 0.0083,
+      isAvailable: () => true,
+      async send() {
+        sends += 1;
+        await gate;
+        return { ok: true, providerMessageId: `sms_msg_${sends}`, costUsd: 0.0083 };
+      },
+    };
+    const router = new MultiChannelTransportRouter({
+      clock,
+      consentStore: consent,
+      leakGuard: new LeakGuard({ canaryShapes: true, contacts: true }),
+      adapters: [sms],
+      env: {},
+    });
+    const msg = {
+      idempotencyKey: "concurrent-001",
+      personId: "p_concurrent",
+      brand: "ntwrk" as const,
+      recipient: phone,
+      text: "You have a confirmed coffee introduction on Thursday at 3 pm.",
+      preferredChannel: "twilio_sms" as const,
+      timeZone: "America/New_York",
+    };
+    const both = Promise.all([router.send(msg), router.send(msg)]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    release();
+    const [a, b] = await both;
+    expect(sends).toBe(1);
+    expect(a.ok).toBe(true);
+    expect(b.ok).toBe(true);
+    expect([a, b].filter((r) => r.duplicateSuppressed)).toHaveLength(1);
+    expect(a.providerMessageId).toBe(b.providerMessageId);
+  });
+
   test("Universal STOP and non-standard FCC revocation phrases halt ALL channels within 1 tick", async () => {
     // Verify FCC revocation phrase coverage vs quiet-hours exclusion.
     expect(detectFccRevocation("STOP").revoked).toBe(true);

@@ -173,6 +173,7 @@ export class MultiChannelTransportRouter {
   private readonly adapters = new Map<TransportChannelId, OutboundTransport>();
   private readonly senderPools: Readonly<Record<BrandAppId, BrandSenderPool>>;
   private readonly deliveredReceipts = new Map<string, TransportSendResult>();
+  private readonly inFlight = new Map<string, Promise<TransportSendResult>>();
   private readonly opts: MultiChannelRouterOptions;
 
   constructor(opts: MultiChannelRouterOptions) {
@@ -243,6 +244,26 @@ export class MultiChannelTransportRouter {
   }
 
   async send(msg: TransportMessage): Promise<TransportSendResult> {
+    const pending = this.inFlight.get(msg.idempotencyKey);
+    if (pending) {
+      const first = await pending;
+      if (first.ok) {
+        return { ...first, duplicateSuppressed: true };
+      }
+      return this.send(msg);
+    }
+    const attempt = this.sendOnce(msg);
+    this.inFlight.set(msg.idempotencyKey, attempt);
+    try {
+      return await attempt;
+    } finally {
+      if (this.inFlight.get(msg.idempotencyKey) === attempt) {
+        this.inFlight.delete(msg.idempotencyKey);
+      }
+    }
+  }
+
+  private async sendOnce(msg: TransportMessage): Promise<TransportSendResult> {
     const atMs = this.opts.clock.now();
 
     // 1. Single-delivery idempotency: never duplicate an already-delivered approved message.
