@@ -86,4 +86,37 @@ describe("relayClef validation and fail-closed decision hardening", () => {
     expect(out).toEqual({ flags: [], unavailable: true });
     expect(events).toEqual(["error"]);
   });
+
+  test("clefRelayClassifier does not cache malformed live responses so subsequent calls can succeed", async () => {
+    const cache = new Map<string, ClefResult>();
+    let calls = 0;
+    const validAnswers = Object.fromEntries(
+      Object.keys(RELAY_CLEF_QUESTIONS).map((k) => [k, { noul: 0.05, confidence: 0.9 }]),
+    );
+    const classify = clefRelayClassifier({
+      token: "test-token",
+      accountId: "test-account",
+      answers: (key) => cache.get(key),
+      record: (key, result) => { cache.set(key, result); },
+      fetch: async () => {
+        calls += 1;
+        const answers = calls === 1 ? true : validAnswers;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ success: true, result: { answers } }),
+        };
+      },
+    });
+
+    const first = await classify({ text: "coffee next week?", kind: "text" });
+    expect(first).toEqual({ flags: [], unavailable: true });
+    expect(cache.size).toBe(0);
+
+    const second = await classify({ text: "coffee next week?", kind: "text" });
+    expect(second.unavailable).toBeUndefined();
+    expect(second.flags).toEqual([]);
+    expect(cache.size).toBe(1);
+    expect(calls).toBe(2);
+  });
 });

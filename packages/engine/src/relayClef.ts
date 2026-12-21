@@ -309,14 +309,16 @@ export function clefRelayClassifier(opts: ClefRelayOptions = {}): RelayClassifie
         const status = e instanceof ClefError ? e.status : undefined;
         return fallback(status === 408 ? "timeout" : "error", status);
       } finally { if (timer) clearTimeout(timer); }
-      try { await opts.record?.(key, result); } catch { /* a cache write failure does not change the decision */ }
     }
     let row: ReturnType<typeof clefFeatureRow>;
     try {
-      if (!result.answers || typeof result.answers !== "object") return fallback("error");
+      if (!result.answers || typeof result.answers !== "object" || Array.isArray(result.answers)) return fallback("error");
       row = clefFeatureRow(questions, result.answers);
     } catch {
       return fallback("error");
+    }
+    if (outcome === "ok") {
+      try { await opts.record?.(key, result); } catch { /* a cache write failure does not change the decision */ }
     }
     const { x, confidence } = row;
     // After the first date, talk about moving off-platform is not an early move: the rules skip it too.
