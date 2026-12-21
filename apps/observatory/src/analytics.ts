@@ -218,7 +218,7 @@ function analyticsDimensions(appId: AppId, get: (key: string) => unknown): Analy
 /** A window stated backwards names the same span: read its ends in order, never as an empty range. */
 function orderedWindow(filter: AnalyticsFilter): AnalyticsFilter {
   if (filter.fromMs !== undefined && filter.toMs !== undefined && filter.fromMs > filter.toMs) {
-    [filter.fromMs, filter.toMs] = [filter.toMs, filter.fromMs];
+    return { ...filter, fromMs: filter.toMs, toMs: filter.fromMs };
   }
   return filter;
 }
@@ -253,14 +253,13 @@ export function normalizeSliceQuery(raw: Record<string, unknown>, appId: AppId):
   const filter = analyticsDimensions(appId, key => rawFilter[key]);
   if (typeof rawFilter.fromMs === "number" && Number.isFinite(rawFilter.fromMs)) filter.fromMs = rawFilter.fromMs;
   if (typeof rawFilter.toMs === "number" && Number.isFinite(rawFilter.toMs)) filter.toMs = rawFilter.toMs;
-  orderedWindow(filter);
   return {
     ok: true,
     query: {
       metric: metricRaw as SliceMetric,
       groupBy: groupBy.slice(0, 2),
       granularity: normalizeSliceGranularity(raw.granularity),
-      filter,
+      filter: orderedWindow(filter),
     },
   };
 }
