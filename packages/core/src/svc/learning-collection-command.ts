@@ -68,9 +68,70 @@ export function networkCollectionDeadline(turnReceivedAt: number, now: number): 
   return Number.isSafeInteger(expiresAt) && now < expiresAt ? expiresAt : undefined;
 }
 
+const VALID_COLLECTION_SOURCES: ReadonlySet<string> = new Set(["gmail", "google_calendar"]);
+const VALID_COLLECTION_FIELDS: ReadonlySet<string> = new Set(["interest", "goal", "availability_pattern"]);
+const hasControl = (value: string): boolean => /[\u0000-\u001f\u007f]/u.test(value);
+const validEpoch = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
 /** Stable key order, explicit source order from the command, exact connector IDs; no identity fields. */
 export function serializeNetworkCollectionSelection(selection: NetworkCollectionSelection): string {
-  return JSON.stringify({ sources: selection.sources.map(s => ({ source: s.source, connectionId: s.connectionId })), windowStart: selection.windowStart, windowEnd: selection.windowEnd, timezone: selection.timezone, fields: selection.fields, retainAcceptedOnDisconnect: selection.retainAcceptedOnDisconnect, pendingExpiresAt: selection.pendingExpiresAt, expiresAt: selection.expiresAt });
+  if (!selection || typeof selection !== "object" || Array.isArray(selection)) {
+    throw new RangeError("invalid network collection selection");
+  }
+  if (!Array.isArray(selection.sources) || selection.sources.length === 0) {
+    throw new RangeError("selection.sources must be a non-empty array");
+  }
+  const sources: { source: NetworkCollectionSource; connectionId: string }[] = [];
+  for (let i = 0; i < selection.sources.length; i += 1) {
+    if (!(i in selection.sources)) throw new RangeError("selection.sources must not be sparse");
+    const entry = selection.sources[i];
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      throw new RangeError("invalid selection source entry");
+    }
+    if (typeof entry.source !== "string" || !VALID_COLLECTION_SOURCES.has(entry.source)) {
+      throw new RangeError(`invalid selection source: ${String(entry.source)}`);
+    }
+    if (typeof entry.connectionId !== "string" || entry.connectionId.trim().length === 0 || entry.connectionId.trim() !== entry.connectionId || hasControl(entry.connectionId)) {
+      throw new RangeError("invalid selection connectionId");
+    }
+    sources.push({ source: entry.source as NetworkCollectionSource, connectionId: entry.connectionId });
+  }
+  if (!validEpoch(selection.windowStart) || !validEpoch(selection.windowEnd) || selection.windowEnd <= selection.windowStart) {
+    throw new RangeError("invalid selection window timestamps");
+  }
+  if (typeof selection.timezone !== "string" || selection.timezone.trim().length === 0 || selection.timezone.length > 100 || hasControl(selection.timezone)) {
+    throw new RangeError("invalid selection timezone");
+  }
+  if (!Array.isArray(selection.fields) || selection.fields.length === 0 || selection.fields.length > 3) {
+    throw new RangeError("selection.fields must be a non-empty array of 1-3 fields");
+  }
+  const fields: NetworkCollectionField[] = [];
+  const seenFields = new Set<string>();
+  for (let i = 0; i < selection.fields.length; i += 1) {
+    if (!(i in selection.fields)) throw new RangeError("selection.fields must not be sparse");
+    const field = selection.fields[i];
+    if (typeof field !== "string" || !VALID_COLLECTION_FIELDS.has(field) || seenFields.has(field)) {
+      throw new RangeError(`invalid or duplicate selection field: ${String(field)}`);
+    }
+    seenFields.add(field);
+    fields.push(field as NetworkCollectionField);
+  }
+  if (typeof selection.retainAcceptedOnDisconnect !== "boolean") {
+    throw new RangeError("selection.retainAcceptedOnDisconnect must be a boolean");
+  }
+  if (!validEpoch(selection.pendingExpiresAt) || !validEpoch(selection.expiresAt)) {
+    throw new RangeError("invalid selection expiration timestamps");
+  }
+  return JSON.stringify({
+    sources,
+    windowStart: selection.windowStart,
+    windowEnd: selection.windowEnd,
+    timezone: selection.timezone,
+    fields,
+    retainAcceptedOnDisconnect: selection.retainAcceptedOnDisconnect,
+    pendingExpiresAt: selection.pendingExpiresAt,
+    expiresAt: selection.expiresAt,
+  });
 }
 
 /** Hash the stable DTO, never a normalized replacement for commandSha256(original inbound bytes). */
