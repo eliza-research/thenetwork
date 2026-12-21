@@ -122,7 +122,7 @@ export function foldedVariants(s: string): string[] {
   return [...new Set(textVariants(s).map(collapse))];
 }
 
-const TLDS = "com|co|io|ly|net|org|app|xyz|biz|me|link|gg|info|us|dev|ai|so|gov|edu|mil|int|page|site|online|store|shop|club|live|tv|fm|to|cc|ca|uk|de|fr|es|it|nl|eu|au|in|mx|br|tech|life|world|blog|social|chat|zone|one|fun|art|bio|lol|wtf|vip|pro|nyc|la|sf|email|mail|cash|money|pay|bz|gl|im|is|ms|ws|fyi|space|website|top|icu|vercel|netlify|substack|onion|gy|gd|jp|ru|zip|click|cn|kr|tw|hk|sg|pl|cz|ua|tr|il|ae|ch|nz|se|dk|pt|gr|ie|fi";
+const TLDS = "com|co|io|ly|net|org|app|xyz|biz|me|link|gg|info|us|dev|ai|so|gov|edu|mil|int|page|site|online|store|shop|club|live|tv|fm|to|cc|ca|uk|de|fr|es|it|nl|eu|au|in|mx|br|tech|life|world|blog|social|chat|zone|one|fun|art|bio|lol|wtf|vip|pro|nyc|la|sf|email|mail|cash|money|pay|bz|gl|im|is|ms|ws|fyi|space|website|top|icu|vercel|netlify|substack|onion|gy|gd|jp|ru|zip|click|cn|kr|tw|hk|sg|pl|cz|ua|tr|il|ae|ch|nz|se|dk|pt|gr|ie|fi|museum|travel|jobs|name|mobi|asia|tel|post|aero|coop|kids|arpa|cat|agency|cloud|digital|today|work|studio|media|group|company|network|systems|host|xn--[a-z0-9-]{1,59}";
 const FILE_EXTS = "js|ts|jsx|tsx|mjs|cjs|py|rb|rs|java|cpp|hpp|cs|php|sh|bash|zsh|css|scss|html|htm|xml|json|yaml|yml|toml|ini|cfg|conf|env|md|txt|csv|tsv|sql|svg|png|jpg|jpeg|gif|webp|pdf|docx?|xlsx?|pptx?|mp3|mp4|mov|wav|avi|mkv|tar|gz|bz2|rar|7z|dmg|exe|dll|bin|iso|apk|ipa|wasm|lock|log|bak|tmp|min|map|vue|svelte|astro";
 const PROVIDERS = "gmail|googlemail|yahoo|ymail|hotmail|outlook|icloud|protonmail|proton|aol|gmx|yandex|fastmail";
 // A dot glued to the previous word ("urbanism. Dev", "7. In", "Out. To") is sentence punctuation.
@@ -184,9 +184,9 @@ export const CONTACT_PATTERNS: { name: string; re: RegExp }[] = [
   // Bounded quantifiers: linear time on adversarial input (core-7).
   { name: "email", re: /(?<![a-z0-9._%+-])[a-z0-9._%+-]{1,64}@[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){0,8}\.[a-z]{2,24}(?![a-z])/ },
   // "sam@gmail", "sam at gmail", "sam<at>gmail" (well-known providers need no TLD).
-  { name: "email", re: new RegExp(`\\b[a-z0-9._%+-]{1,64}\\s{0,3}@\\s{0,3}(?:${PROVIDERS})\\b|\\b[a-z0-9._%+-]{2,64}\\s{0,3}(?:\\(at\\)|\\[at\\]|<at>|\\{at\\}|\\bat\\b)\\s{0,3}(?:${PROVIDERS})(?=\\s*(?:$|[.,;!?)]|dot\\b|com\\b))`) },
+  { name: "email", re: new RegExp(`\\b[a-z0-9._%+-]{1,64}\\s{0,3}@\\s{0,3}(?:${PROVIDERS})\\b|\\b[a-z0-9._%+-]{2,64}\\s{0,3}(?:\\(at\\)|\\[at\\]|<at>|\\{at\\}|\\bat\\b|\\barroba\\b|\\barobase\\b|\\bchiocciola\\b)\\s{0,3}(?:${PROVIDERS})(?=\\s*(?:$|[.,;!?)]|(?:dot|punto|ponto|punkt|punt|point|titik)\\b|com\\b))`) },
   // "maya at example dot com", "maya [at] example [dot] com", "maya<at>example<dot>com".
-  { name: "email_spelled", re: /\b[a-z0-9._%+-]{1,64}[\s([{<]{1,3}at[\s)\]}>]{1,3}[a-z0-9-]{1,63}(?:[\s([{<]{1,3}dot[\s)\]}>]{1,3}[a-z0-9-]{1,63}){0,4}[\s([{<]{1,3}dot[\s)\]}>]{1,3}[a-z]{2,10}\b/ },
+  { name: "email_spelled", re: /\b[a-z0-9._%+-]{1,64}[\s([{<]{1,3}(?:at|arroba|arobase|chiocciola)[\s)\]}>]{1,3}[a-z0-9-]{1,63}(?:[\s([{<]{1,3}(?:dot|punto|ponto|punkt|titik)[\s)\]}>]{1,3}[a-z0-9-]{1,63}){0,4}[\s([{<]{1,3}(?:dot|punto|ponto|punkt|titik)[\s)\]}>]{1,3}[a-z]{2,10}\b/ },
   // "123 Bedford Ave", "40 W 25th St" (a number, one to three words, a street suffix).
   // Not a time ("7 PM at St. Mary's Park") and no preposition in between.
   { name: "street_address", re: /\b\d{1,5}(?!\s*(?:am|pm|a\.m|p\.m|:\d))(?:\s+(?!(?:at|in|on|near|by|to|from)\b)[a-z0-9.]+){1,3}\s+(?:st|street|ave|avenue|rd|road|blvd|boulevard|ln|lane|dr|drive|ct|court|pl|place|ter|terrace|pkwy|parkway)\b/ },
@@ -205,6 +205,15 @@ export const CONTACT_PATTERNS: { name: string; re: RegExp }[] = [
 const NUMBER_WORDS: Record<string, string> = {
   zero: "0", one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9",
   cero: "0", uno: "1", dos: "2", tres: "3", cuatro: "4", cinco: "5", seis: "6", siete: "7", ocho: "8", nueve: "9",
+  // Indonesian, German, French, Portuguese, Italian and Dutch digit words (folded forms), so a
+  // phone dictated in those languages reads like the English/Spanish one. Short articles ("un",
+  // "um", "een") only matter inside a 7+ digit run, exactly as "one" does.
+  nol: "0", satu: "1", dua: "2", tiga: "3", empat: "4", lima: "5", enam: "6", tujuh: "7", delapan: "8", sembilan: "9",
+  null: "0", eins: "1", zwei: "2", drei: "3", vier: "4", funf: "5", sechs: "6", sieben: "7", acht: "8", neun: "9",
+  un: "1", deux: "2", trois: "3", quatre: "4", cinq: "5", sept: "7", huit: "8", neuf: "9",
+  um: "1", dois: "2", quatro: "4", sete: "7", oito: "8", nove: "9",
+  due: "2", tre: "3", quattro: "4", cinque: "5", sei: "6", sette: "7", otto: "8",
+  nul: "0", een: "1", twee: "2", drie: "3", vijf: "5", zes: "6", zeven: "7", negen: "9",
 };
 
 /** Decimal digits of any script ("٢١٢", "२१२") as ASCII digits. */
@@ -219,7 +228,12 @@ export function asciiDigits(s: string): string {
 }
 
 // Angle brackets are included: "<dot>" and "<at>" are the same defang as "[dot]" and "(at)".
-const SPELLED_DOT = new RegExp(`[\\s([{<]+(?:dot|punto)[\\s)\\]}>]+(?=(?:${TLDS})\\b|[a-z0-9-]+[\\s([{<]+(?:dot|punto)\\b)`, "g");
+const SPELLED_DOT = new RegExp(`[\\s([{<]+(?:dot|punto|ponto|punkt|titik)[\\s)\\]}>]+(?=(?:${TLDS})\\b|[a-z0-9-]+[\\s([{<]+(?:dot|punto|ponto|punkt|titik)\\b)`, "g");
+// "point" and "punt" are ordinary English words ("the point is..."), so bare they only read as a
+// dot before a short TLD list that excludes word-shaped ccTLDs like "is"; bracketed ("[point]")
+// they read as a dot before any TLD, like "[dot]".
+const POINT_TLDS = "com|net|org|io|xyz|biz|info|fr|de|id|nl|it|pt|es|eu|co|me|ai|app|dev|site|online|mail|email";
+const SPELLED_POINT = new RegExp(`[([{<]\\s{0,3}(?:point|punt)\\s{0,3}[)\\]}>]+(?=(?:${TLDS})\\b)|[\\s([{<]+(?:point|punt)[\\s)\\]}>]+(?=(?:${POINT_TLDS})\\b|[a-z0-9-]+[\\s([{<]+(?:dot|punto|ponto|punkt|titik)\\b)`, "g");
 // Space before the dot: "example . ai", and "example 。 co" after the lookalike becomes ".".
 const SPACED_DOT = new RegExp(`(?<=[a-z0-9])\\s+\\.\\s*(?=(?:${TLDS})\\b)`, "g");
 const SENTENCE_DOT = new RegExp(`(?<=[a-z0-9])\\.\\s+(?=(?:${SENTENCE_DOT_TLDS})\\b)`, "g");
@@ -260,15 +274,16 @@ export function contactVariants(s: string, allow: readonly string[] = []): strin
     v = v.replace(/\b[a-z]+\b/g, w => NUMBER_WORDS[w] ?? w);
     v = v.replace(/\boh\b(?=[\s.\-]*\d)|(?<=\d[\s.\-]*)\boh\b/g, "0");
     v = v.replace(/(?<=\d[\s.\-]{0,2})[o](?![a-z])|(?<![a-z])[o](?=[\s.\-]{0,2}\d)/g, "0").replace(/(?<=\d[\s.\-]{0,2})[li](?![a-z])|(?<![a-z])[li](?=[\s.\-]{0,2}\d)/g, "1");
-    if (/\b(?:at|dot)\b|@/.test(v)) v = v.replace(/\b(?:[a-z][ \t]){2,63}[a-z]\b/g, letters => letters.replace(/[ \t]/g, ""));
+    if (/\b(?:at|dot|punto|ponto|punkt|punt|point|titik|arroba|arobase|chiocciola)\b|@/.test(v)) v = v.replace(/\b(?:[a-z][ \t]){2,63}[a-z]\b/g, letters => letters.replace(/[ \t]/g, ""));
     out.add(v);
     // Spelled "dot" only before a known TLD or another spelled dot; spelled "at" only before a domain.
     SPELLED_DOT.lastIndex = 0;
-    const dotted = v.replace(SPELLED_DOT, ".");
+    SPELLED_POINT.lastIndex = 0;
+    const dotted = v.replace(SPELLED_DOT, ".").replace(SPELLED_POINT, ".");
     SPACED_DOT.lastIndex = 0;
     SENTENCE_DOT.lastIndex = 0;
     const closed = dotted.replace(/\s*@\s*/g, "@").replace(SPACED_DOT, ".").replace(SENTENCE_DOT, ".")
-      .replace(/[\s([{<]+at[\s)\]}>]+(?=[a-z0-9-]+\.[a-z]{2,})/g, "@");
+      .replace(/[\s([{<]+(?:at|arroba|arobase|chiocciola)[\s)\]}>]+(?=[a-z0-9-]+\.[a-z]{2,})/g, "@");
     out.add(closed);
     // A hyphen, tilde, slash or plus can join the words of a defanged address
     // ("sam-at-gmail-dot-com", "sam~at~gmail~dot~com", "sam/at/gmail/dot/com",

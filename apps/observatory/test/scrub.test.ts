@@ -42,3 +42,18 @@ describe("scrubText defanged contact details", () => {
       .toBe("version 1.2.3 shipped on 2026.12.11");
   });
 });
+
+describe("scrubText multilingual spelled contacts", () => {
+  test("masks digit-word phones and spelled emails whole", () => {
+    expect(scrubText("hubungi dua satu dua lima lima lima nol satu nol dua ya", false)).toBe("hubungi [phone] ya");
+    expect(scrubText("ruf fünf fünf fünf null eins null zwei an", false)).toBe("ruf [phone] an");
+    expect(scrubText("mail sam at gmail punkt com please", false)).toBe("mail [email] please");
+    expect(scrubText("mail sam at gmail point com please", false)).toBe("mail [email] please");
+    expect(scrubText("mail sam arroba gmail ponto com please", false)).toBe("mail [email] please");
+  });
+  test("leaves ordinary multilingual prose alone", () => {
+    expect(scrubText("kita bertemu jam dua siang ini", false)).toBe("kita bertemu jam dua siang ini");
+    expect(scrubText("the point is we meet at noon", false)).toBe("the point is we meet at noon");
+    expect(scrubText("ich habe zwei hunde", false)).toBe("ich habe zwei hunde");
+  });
+});

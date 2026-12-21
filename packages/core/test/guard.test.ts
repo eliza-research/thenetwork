@@ -78,6 +78,37 @@ describe("LeakGuard bare-domain URLs beyond the TLD allowlist", () => {
     "see data.agency.gov",
     "go school dot edu",
     "see agency . gov",
+    "try evil.museum today",
+    "try evil.travel today",
+    "try evil.jobs today",
+    "try evil.name today",
+    "try evil.mobi today",
+    "try evil.asia today",
+    "try evil.tel today",
+    "try evil.post today",
+    "try evil.aero today",
+    "try evil.coop today",
+    "try evil.kids today",
+    "try evil.arpa today",
+    "try evil.xn--p1ai today",
+    "try xn--80asehdb.museum today",
+    "try evil dot museum today",
+    "try evil dot xn--p1ai today",
+    "try evil.cat today",
+    "try evil.agency today",
+    "try evil.cloud today",
+    "try evil.digital today",
+    "try evil.today today",
+    "try evil.work today",
+    "try evil.studio today",
+    "try evil.media today",
+    "try evil.group today",
+    "try evil.company today",
+    "try evil.network today",
+    "try evil.systems today",
+    "try evil.host today",
+    "try evil dot cat today",
+    "try evil dot agency today",
   ])("blocks bare-domain URL on a non-allowlisted TLD: %s", text => {
     expect(findLeaks(text)).toContain("contact:url");
   });
@@ -97,6 +128,12 @@ describe("LeakGuard bare-domain URLs beyond the TLD allowlist", () => {
     "check config.json/schema for details",
     "the meeting is on friday. gov workers welcome",
     "education matters. edu is short for it",
+    "the museum opens today",
+    "visit the travel blog",
+    "the meeting is on friday. museum opens at nine",
+    "the cat sleeps all day",
+    "our agency meeting is today",
+    "the meeting is on friday. agency staff welcome",
   ])("keeps ordinary prose clean: %s", text => {
     expect(findLeaks(text)).toEqual([]);
   });
@@ -176,5 +213,50 @@ describe("LeakGuard stem() -ies/-ied and -y unification", () => {
   test("keeps trailing y after a vowel unchanged", () => {
     expect(stem("day")).toBe("day");
     expect(stem("play")).toBe("play");
+  });
+});
+
+describe("LeakGuard multilingual spelled contacts", () => {
+  test.each([
+    "hubungi aku di dua satu dua lima lima lima nol satu nol dua ya",
+    "telepon lima lima lima nol satu nol dua saja",
+    "hubungi 212 lima lima lima 0102 ya",
+    "ruf mich an zwei eins zwei fünf fünf fünf null eins null zwei bitte",
+    "appelle moi au deux un deux cinq cinq cinq zéro un zéro deux merci",
+    "me liga no dois um dois cinco cinco cinco zero um zero dois por favor",
+    "chiamami al due uno due cinque cinque cinque zero uno zero due grazie",
+    "bel me op twee een twee vijf vijf vijf nul een nul twee alsjeblieft",
+  ])("blocks a phone dictated in digit words: %s", text => {
+    expect(findLeaks(text)).toContain("contact:phone");
+  });
+
+  test.each([
+    "mail sam at gmail punkt com please",
+    "mail sam at gmail ponto com please",
+    "mail sam at gmail point com please",
+    "mail sam at gmail titik com please",
+    "mail sam at gmail punt com please",
+    "mail sam arroba gmail",
+    "mail sam arobase gmail point com please",
+    "mail sam chiocciola gmail punto com please",
+    "mail sam[at]gmail[punkt]com please",
+  ])("blocks a spelled email with a non-English dot or at word: %s", text => {
+    expect(findLeaks(text).some(r => r.startsWith("contact:email"))).toBe(true);
+  });
+
+  test.each([
+    "satu dua tiga mulai sekarang ya",
+    "kita bertemu jam dua siang ini",
+    "ich habe zwei hunde und drei katzen",
+    "nous avons deux chats a la maison",
+    "un deux trois soleil les enfants jouent",
+    "the point is we meet at noon",
+    "meet at the point near the river",
+    "kita kumpul di titik temu jam dua siang",
+    "we counted satu dua tiga empat lima enam in class today",
+    "the report is due 2026-12-08 at noon",
+    "lima is a city in peru",
+  ])("leaves ordinary multilingual prose alone: %s", text => {
+    expect(findLeaks(text)).toEqual([]);
   });
 });

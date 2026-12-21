@@ -56,3 +56,13 @@ describe("maskPii grouped card/account numbers and IBANs", () => {
     expect(maskPii("ref 1234567890123456789012")).toBe("ref [number]");
   });
 });
+
+describe("maskPii multilingual spelled contacts", () => {
+  it("masks digit-word phones whole and spelled emails", () => {
+    expect(maskPii("hubungi dua satu dua lima lima lima nol satu nol dua ya")).toBe("hubungi [phone] ya");
+    expect(maskPii("ruf fünf fünf fünf null eins null zwei an")).toBe("ruf [phone] an");
+    expect(maskPii("mail sam at gmail punkt com please")).toContain("[email]");
+    expect(maskPii("mail sam at gmail punkt com please")).not.toContain("gmail");
+    expect(maskPii("kita bertemu jam dua siang ini")).toBe("kita bertemu jam dua siang ini");
+  });
+});
