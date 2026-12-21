@@ -526,9 +526,11 @@ test("landing pages keep agent onboarding and the Messages entry", () => {
     expect(row, s.domain).not.toContain("sms:");
     if (s.app === "ntwrk") {
       expect(home).not.toContain('href="sms:');
-      expect(home).toContain("iMessage signup paused");
-      expect(home.indexOf("Web signup requires a phone invitation or link")).toBeGreaterThan(0);
-      expect(home.indexOf("Web signup requires a phone invitation or link")).toBeLessThan(home.indexOf("Open in ChatGPT"));
+      expect(home).toContain("Web signup is by invitation. Introductions are paused.");
+      for (const page of [home, desktop, phone]) {
+        expect(page).not.toMatch(/<details\b|<summary\b|Another plan|Solo plan · No signup|chatgpt\.com\/plugins/);
+        expect(page.indexOf(prompt)).toBeLessThan(page.indexOf("Web signup is by invitation."));
+      }
     } else {
       expect(home, s.domain).toContain("Use in iMessage");
       expect(home, s.domain).toContain(`href="sms:${TEXT_LINE}?body=${encodeURIComponent(joinMessageFor(s))}"`);

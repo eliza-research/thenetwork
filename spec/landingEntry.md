@@ -262,7 +262,7 @@ pure def sometimesAgentWithoutScript(s: Landing): bool = not(s.mounted) and s.ag
 
 ### The Messages entry writes `join <keyword>` to the shared line
 
-The ntwrk build omits the destination and presents a paused state unless the release explicitly enables a verified Messages route. Other apps keep their own destinations. An available entry says "Use in iMessage". It links to the shared line with the body `join <keyword>`. The keyword comes from the brand record, so the shared line routes the message to this app. The entry is not in the agent row.
+The ntwrk build omits the Messages entry unless the release explicitly enables a verified route. Other apps keep their own destinations. An available entry says "Use in iMessage". It links to the shared line with the body `join <keyword>`. The keyword comes from the brand record, so the shared line routes the message to this app. The entry is not in the agent row.
 
 ```quint
 pure val messagesEntryLabel = "Use in iMessage"
@@ -335,7 +335,7 @@ pure def sometimesDesktopShowsNumberAtOnce(s: Landing): bool = s.messages == Mes
 
 ### The landing page shows the brand, the prompt, the agents, the Messages entry, the status line and two legal links
 
-For ntwrk, the headline area gives a solo plan without signup, the current status of introductions, and the invitation requirement before the assistant handoff. The page shows the brand mark, the headline, the prompt, the Copy button, the agent row, the Messages entry, the status line, and the Privacy and Terms links. The headline is the one heading, so the page has exactly one heading. The page has fewer than 45 words. It never shows a sign-in link, a settings link, a member dashboard, a safety notice, compliance text or an explanation block. [Brand identity](./brandIdentity.md) controls which app names the page can show. The status line stays empty until the page script has something to say.
+For ntwrk, the headline leads straight to the prompt. The invitation requirement and the current introduction status appear together below the agent row. Activity suggestions belong in the conversation. Keep menus, extra buttons and example plans off this page. The page shows the brand mark, the headline, the prompt, the Copy button, the agent row, the Messages entry, the status line, and the Privacy and Terms links. The headline is the one heading, so the page has exactly one heading. The page has fewer than 45 words. It never shows a sign-in link, a settings link, a member dashboard, a safety notice, compliance text or an explanation block. [Brand identity](./brandIdentity.md) controls which app names the page can show. The status line stays empty until the page script has something to say.
 
 ```quint
 type LandingItem = BrandMarkItem | HeadlineItem | PromptItem | CopyButtonItem | AgentRowItem |
