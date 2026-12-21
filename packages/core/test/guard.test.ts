@@ -178,3 +178,52 @@ describe("LeakGuard stem() -ies/-ied and -y unification", () => {
     expect(stem("play")).toBe("play");
   });
 });
+
+describe("LeakGuard prose-joined phones and spelled providers", () => {
+  test.each([
+    "call two one two, then five five five, then zero one zero two please",
+    "call 212, then 555, then 0102 please",
+    "my number is 212 followed by 555 followed by 0102",
+    "call two one two and five five five and zero one zero two",
+    "call 212 dash 555 dash 0102 please",
+    "call 212 dot 555 dot 0102 please",
+    "call 212, next 555, next 0102 please",
+    "call two one two, triple five, zero one zero two",
+    "call five five five, double oh, two three please",
+    "call (212) then 555 then 0102 please",
+    "call 555, then 0102 please",
+  ])("blocks a phone whose groups are joined by prose words: %s", text => {
+    expect(findLeaks(text)).toContain("contact:phone");
+  });
+
+  test.each([
+    "email sam at gee mail please",
+    "email sam at hot mail please",
+    "email sam at out look please",
+    "email sam at eye cloud please",
+    "email sam at g m a i l please",
+    "email sam at gee-mail please",
+    "my email: sam, at gmail, dot com",
+    "my email: sam, at example, dot com",
+  ])("blocks a spelled provider or comma-set spelled address: %s", text => {
+    expect(findLeaks(text).some(r => r.startsWith("contact:email"))).toBe(true);
+  });
+
+  test.each([
+    "look at gmail settings today",
+    "we counted one, two, then three, then four in class",
+    "in 2020 and 2021 and 2022 we grew a lot",
+    "in 2020, then 2021, then 2022 we grew a lot",
+    "rooms 101 and 202 and 303 are booked",
+    "mix 2 cups, then 3 eggs, then 4 spoons of sugar",
+    "double check the list please",
+    "we need double five chairs for the party",
+    "first 212 then 555 is the code",
+    "meet sam, at noon tomorrow",
+    "we met at noon, dot the i later",
+    "version 1 dot 2 dot 3 shipped today",
+    "we saw 212 birds and 555 fish at the lake",
+  ])("keeps ordinary prose clean: %s", text => {
+    expect(findLeaks(text)).toEqual([]);
+  });
+});

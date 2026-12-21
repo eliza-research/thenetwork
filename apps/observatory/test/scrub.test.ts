@@ -42,3 +42,21 @@ describe("scrubText defanged contact details", () => {
       .toBe("version 1.2.3 shipped on 2026.12.11");
   });
 });
+
+describe("scrubText prose-joined phones and spelled providers", () => {
+  test("masks phones whose groups are joined by prose words", () => {
+    expect(scrubText("call 212, then 555, then 0102 tonight", false)).toBe("call [phone] tonight");
+    expect(scrubText("call two one two, then five five five, then zero one zero two tonight", false)).toBe("call [phone] tonight");
+    expect(scrubText("call 555, then 0102 tonight", false)).toBe("call [phone] tonight");
+  });
+
+  test("masks spelled provider addresses", () => {
+    expect(scrubText("email sam at gee mail please", false)).toBe("email [email] please");
+    expect(scrubText("email sam at g m a i l dot com please", false)).toBe("email [email] please");
+  });
+
+  test("leaves year lists and recipes alone", () => {
+    expect(scrubText("in 2020 and 2021 and 2022 we grew", false)).toBe("in 2020 and 2021 and 2022 we grew");
+    expect(scrubText("mix 2 cups, then 3 eggs, then 4 spoons", false)).toBe("mix 2 cups, then 3 eggs, then 4 spoons");
+  });
+});

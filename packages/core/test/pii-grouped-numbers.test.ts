@@ -56,3 +56,21 @@ describe("maskPii grouped card/account numbers and IBANs", () => {
     expect(maskPii("ref 1234567890123456789012")).toBe("ref [number]");
   });
 });
+
+describe("maskPii prose-joined phones and spelled providers", () => {
+  it("masks a phone whose groups are joined by prose words whole", () => {
+    expect(maskPii("call 212, then 555, then 0102 tonight")).toBe("call [phone] tonight");
+    expect(maskPii("call 212 dash 555 dash 0102 tonight")).toBe("call [phone] tonight");
+    expect(maskPii("call 555, then 0102 tonight")).toBe("call [phone] tonight");
+  });
+
+  it("masks a spelled provider address", () => {
+    expect(maskPii("email sam at gee mail please")).toBe("email [email] please");
+  });
+
+  it("preserves year lists, recipes and room lists", () => {
+    expect(maskPii("in 2020 and 2021 and 2022 we grew")).toBe("in 2020 and 2021 and 2022 we grew");
+    expect(maskPii("mix 2 cups, then 3 eggs, then 4 spoons")).toBe("mix 2 cups, then 3 eggs, then 4 spoons");
+    expect(maskPii("rooms 101 and 202 and 303 are booked")).toBe("rooms 101 and 202 and 303 are booked");
+  });
+});

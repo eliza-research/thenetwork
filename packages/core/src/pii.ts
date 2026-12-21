@@ -34,8 +34,19 @@ function maskGroupedDigits(match: string): string {
 }
 
 /** The text with SSNs, IBANs, grouped card/account numbers, contact details and long digit runs replaced by labels. */
+// Digit groups joined by prose words ("212, then 555, then 0102", "212 dash 555 dash 0102")
+// read as the space-separated number when they hold 7 or more digits, so the phone mask
+// takes the whole number. Short runs, counts and year lists keep their words.
+function proseDigits(text: string): string {
+  return text.replace(/\b\d{1,4}(?:[\s,.()\-]*(?:followed by|after that|then|next|and|dash|hyphen|dot|space|slash|comma|pause|break)[\s,.()\-]*\d{1,4})+\b/gi, run => {
+    const digits = run.replace(/\D/g, "");
+    if ((digits.length !== 7 && digits.length < 10) || digits.length > 15 || /^(?:19|20)\d\d(?:19|20)\d\d/.test(digits)) return run;
+    return run.replace(/(?:followed by|after that|then|next|and|dash|hyphen|dot|space|slash|comma|pause|break)/gi, " ");
+  });
+}
+
 function maskContactPatterns(text: string): string {
-  let t = text
+  let t = proseDigits(text)
     .replace(US_SSN, "[REDACTED_SSN]")
     .replace(IBAN, maskIban)
     .replace(GROUPED_LONG_DIGITS, maskGroupedDigits);

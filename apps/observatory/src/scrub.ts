@@ -10,10 +10,17 @@ const MASK_LABEL: Record<string, string> = { email_spelled: "email", street_addr
 
 const NUM_WORD = "(?:zero|oh|one|two|three|four|five|six|seven|eight|nine|cero|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|\\d{1,4})";
 /** A run of number words and digit groups is a phone when it holds 7 or more digits and at least one word. */
+const PROSE_SEP_WORDS = "(?:followed by|after that|then|next|and|dash|hyphen|dot|space|slash|comma|pause|break)";
 const spelledPhone = (run: string) => {
-  const parts = run.split(/[\s,.\-]+/).filter(Boolean);
+  const expanded = run.replace(/\bdouble\s+(\S+)/gi, "$1 $1").replace(/\btriple\s+(\S+)/gi, "$1 $1 $1");
+  const parts = expanded.split(new RegExp(`[\\s,.\\-]+|\\b${PROSE_SEP_WORDS}\\b`, "i")).filter(Boolean);
   const digits = parts.reduce((n, p) => n + (/^\d+$/.test(p) ? p.length : 1), 0);
   return digits >= 7 && parts.some(p => !/^\d+$/.test(p));
+};
+/** Digit groups joined by prose words hold a phone when they total 7+ digits and are not a year list. */
+const prosePhone = (run: string) => {
+  const digits = run.replace(/\D/g, "");
+  return (digits.length === 7 || (digits.length >= 10 && digits.length <= 15)) && !/^(?:19|20)\d\d(?:19|20)\d\d/.test(digits);
 };
 const APPS = "(?:ig|insta|instagram|snap|snapchat|tiktok|twitter|telegram|whatsapp|discord|venmo|cashapp|cash app|kik|signal)";
 /** Console-only masks, run before the guard's (a card number would otherwise be cut into a phone and a digit). */
@@ -28,6 +35,14 @@ const EXTRA: { re: RegExp; label: string; keep?: boolean; when?: (match: string)
   { re: /\b(?:\+?\d{1,3}[·•・])?\d{3}[·•・](?:\d{3}[·•・])?\d{4}\b/g, label: "[phone]" },
   // Number words and digit groups in a row that hold 7 or more digits: "five five five, oh one two three", "212 five five five 0114".
   { re: new RegExp(`\\b${NUM_WORD}(?:[\\s,.\\-]+${NUM_WORD}){2,}\\b`, "gi"), label: "[phone]", when: spelledPhone },
+  // Number words joined by prose separator words or repeats: "two one two, then five five five", "triple five".
+  { re: new RegExp(`\\b(?:(?:double|triple)\\s+)?${NUM_WORD}(?:(?:[\\s,.\\-]+|\\s+${PROSE_SEP_WORDS}\\s+|[\\s,.\\-]+${PROSE_SEP_WORDS}[\\s,.\\-]+)(?:(?:double|triple)\\s+)?${NUM_WORD}){1,}\\b`, "gi"), label: "[phone]", when: spelledPhone },
+  // Digit groups joined by prose words: "212, then 555, then 0102", "555 dash 0102".
+  { re: new RegExp(`\\b\\d{1,4}(?:[\\s,.()\\-]*${PROSE_SEP_WORDS}[\\s,.()\\-]*\\d{1,4})+\\b`, "gi"), label: "[phone]", when: prosePhone },
+  // A provider spelled out in words or letters: "sam at gee mail", "sam at g m a i l dot com".
+  { re: /\b[a-z0-9._%+-]{1,64}\s+at\s+(?:gee[ \t-]+mail|g[ \t-]+mail|google[ \t-]+mail|hot[ \t-]+mail|out[ \t-]+look|eye[ \t-]+cloud|i[ \t-]+cloud|ya[ \t-]+hoo|y[ \t-]+mail|why[ \t-]+mail|gee[ \t-]+em[ \t-]+ex|fast[ \t-]+mail|pro[ \t-]+ton[ \t-]+mail|pro[ \t-]+ton|g[ \t]m[ \t]a[ \t]i[ \t]l|h[ \t]o[ \t]t[ \t]m[ \t]a[ \t]i[ \t]l|o[ \t]u[ \t]t[ \t]l[ \t]o[ \t]o[ \t]k|y[ \t]a[ \t]h[ \t]o[ \t]o|i[ \t]c[ \t]l[ \t]o[ \t]u[ \t]d|a[ \t]o[ \t]l|g[ \t]m[ \t]x|p[ \t]r[ \t]o[ \t]t[ \t]o[ \t]n(?:[ \t]m[ \t]a[ \t]i[ \t]l)?|f[ \t]a[ \t]s[ \t]t[ \t]m[ \t]a[ \t]i[ \t]l|y[ \t]m[ \t]a[ \t]i[ \t]l|g[ \t]o[ \t]o[ \t]g[ \t]l[ \t]e[ \t]m[ \t]a[ \t]i[ \t]l)(?:[\s,]+dot\s+[a-z]{2,10})?\b/gi, label: "[email]" },
+  // A spelled address set off by commas: "sam, at gmail, dot com".
+  { re: /\b[a-z0-9._%+-]{1,64},\s*at\s+(?:gmail|googlemail|yahoo|ymail|hotmail|outlook|icloud|protonmail|proton|aol|gmx|yandex|fastmail|[a-z0-9-]+,\s*dot\s+[a-z]{2,10})\b/gi, label: "[email]" },
   // "insta: maya.rose", "venmo: maya-rose", "snap = mayaxo": the app, a colon, the handle, hyphens included.
   { re: new RegExp(`(\\b${APPS}\\s*[:=]\\s*)[@$]?(?:[a-z0-9_.]{2,}(?:-[a-z0-9_.]+)+|[a-z0-9_.]{3,})`, "gi"), label: "[handle]", keep: true },
   // "my insta is maya.rose", "add me on snap mayaxo", "my cash app is $maya-rose".

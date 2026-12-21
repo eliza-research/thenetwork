@@ -226,6 +226,13 @@ const SENTENCE_DOT = new RegExp(`(?<=[a-z0-9])\\.\\s+(?=(?:${SENTENCE_DOT_TLDS})
 // "example · com" only. A spaced middle dot before another word is prose, not a domain.
 const PROSE_SEP_DOMAIN = new RegExp(`(?<=[a-z0-9])\\s+[\\u00b7\\u2022\\u30fb]\\s*(?=(?:${SENTENCE_DOT_TLDS})\\b)`, "g");
 const BRACKET_AT = new RegExp(`(?<=[a-z0-9._%+-])\\s{0,3}(?:\\[\\s{0,3}@\\s{0,3}\\]|\\(\\s{0,3}@\\s{0,3}\\)|\\{\\s{0,3}@\\s{0,3}\\}|<\\s{0,3}@\\s{0,3}>)\\s{0,3}(?=(?:${PROVIDERS})\\b|[a-z0-9-]{1,63}(?:\\.[a-z0-9-]{1,63}){0,8}\\.[a-z]{2,24}(?![a-z]))`, "g");
+// Providers spelled as words or single letters, keyed by the spelling with spaces and hyphens removed.
+const SPELLED_PROVIDERS: Record<string, string> = {
+  geemail: "gmail", gmail: "gmail", googlemail: "googlemail", hotmail: "hotmail", outlook: "outlook",
+  eyecloud: "icloud", icloud: "icloud", yahoo: "yahoo", ymail: "ymail", whymail: "ymail",
+  geeemex: "gmx", gmx: "gmx", aol: "aol", fastmail: "fastmail", protonmail: "protonmail", proton: "proton",
+};
+const SPELLED_PROVIDER_AT = /\bat[ \t]+(gee[ \t-]+mail|g[ \t-]+mail|google[ \t-]+mail|hot[ \t-]+mail|out[ \t-]+look|eye[ \t-]+cloud|i[ \t-]+cloud|ya[ \t-]+hoo|y[ \t-]+mail|why[ \t-]+mail|gee[ \t-]+em[ \t-]+ex|fast[ \t-]+mail|pro[ \t-]+ton[ \t-]+mail|pro[ \t-]+ton|g[ \t]m[ \t]a[ \t]i[ \t]l|h[ \t]o[ \t]t[ \t]m[ \t]a[ \t]i[ \t]l|o[ \t]u[ \t]t[ \t]l[ \t]o[ \t]o[ \t]k|y[ \t]a[ \t]h[ \t]o[ \t]o|i[ \t]c[ \t]l[ \t]o[ \t]u[ \t]d|a[ \t]o[ \t]l|g[ \t]m[ \t]x|p[ \t]r[ \t]o[ \t]t[ \t]o[ \t]n[ \t]m[ \t]a[ \t]i[ \t]l|p[ \t]r[ \t]o[ \t]t[ \t]o[ \t]n|f[ \t]a[ \t]s[ \t]t[ \t]m[ \t]a[ \t]i[ \t]l|y[ \t]m[ \t]a[ \t]i[ \t]l|g[ \t]o[ \t]o[ \t]g[ \t]l[ \t]e[ \t]m[ \t]a[ \t]i[ \t]l)\b/g;
 
 /**
  * Variants of `plain` text for the contact checks (audit core-2): number words as digits ("two one
@@ -260,6 +267,26 @@ export function contactVariants(s: string, allow: readonly string[] = []): strin
     v = v.replace(/\b[a-z]+\b/g, w => NUMBER_WORDS[w] ?? w);
     v = v.replace(/\boh\b(?=[\s.\-]*\d)|(?<=\d[\s.\-]*)\boh\b/g, "0");
     v = v.replace(/(?<=\d[\s.\-]{0,2})[o](?![a-z])|(?<![a-z])[o](?=[\s.\-]{0,2}\d)/g, "0").replace(/(?<=\d[\s.\-]{0,2})[li](?![a-z])|(?<![a-z])[li](?=[\s.\-]{0,2}\d)/g, "1");
+    // A comma before a spelled "at"/"dot" is prose punctuation ("sam, at gmail, dot com"),
+    // but only where an address actually follows ("met at noon, dot the i" keeps its comma).
+    v = v.replace(new RegExp(`,\\s*(?=at\\s+(?:(?:${PROVIDERS})\\b|[a-z0-9-]+,?\\s+dot\\b))`, "g"), " ")
+      .replace(new RegExp(`,\\s*(?=dot\\s+(?:${TLDS})\\b)`, "g"), " ");
+    // Dictation repeats a digit ("double five", "triple oh") instead of saying it twice.
+    v = v.replace(/\bdouble\s+(oh|o|\d)\b/g, (_m, d: string) => { const n = d === "oh" || d === "o" ? "0" : d; return `${n} ${n}`; })
+      .replace(/\btriple\s+(oh|o|\d)\b/g, (_m, d: string) => { const n = d === "oh" || d === "o" ? "0" : d; return `${n} ${n} ${n}`; });
+    // A comma between single dictated digits ("five five five, double oh, two") is dictation
+    // punctuation; thousands separators ("1,000,000") keep theirs.
+    v = v.replace(/(?<=\b\d),\s*(?=\d\b)/g, " ");
+    // Prose words can join the groups of a dictated number ("212, then 555, then 0102",
+    // "two one two dash five five five", "212 followed by 555"). Open only a separator word
+    // sitting between digits, so recipes ("2 cups, then 3 eggs"), counts and year lists keep
+    // theirs and the phone patterns plus isPhone decide as before.
+    v = v.replace(/(?<=\d)[\s,.()\-]*(?:followed by|after that|then|next|and|dash|hyphen|dot|space|slash|comma|pause|break)\b[\s,.()\-]*(?=\d)/g, " ");
+    // A provider spelled out in words or letters after "at" ("gee mail", "hot mail",
+    // "g m a i l", "gee-mail") is a defang like "[at]", so it reads as "@gmail" and needs
+    // no TLD. The plain provider pattern keeps its end-of-sentence lookahead, so ordinary
+    // prose ("look at gmail settings") is untouched.
+    v = v.replace(SPELLED_PROVIDER_AT, (_m, spelled: string) => "@" + (SPELLED_PROVIDERS[spelled.replace(/[ \t-]/g, "")] ?? spelled));
     if (/\b(?:at|dot)\b|@/.test(v)) v = v.replace(/\b(?:[a-z][ \t]){2,63}[a-z]\b/g, letters => letters.replace(/[ \t]/g, ""));
     out.add(v);
     // Spelled "dot" only before a known TLD or another spelled dot; spelled "at" only before a domain.
