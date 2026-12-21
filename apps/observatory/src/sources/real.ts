@@ -29,7 +29,7 @@ import { runEngineSummarized, storedRunSummary, type StoredRunSummary } from "..
 import { describe, onTimeline, requestLabel, type EventRow } from "../events.ts";
 import { ALERT_WINDOW, growthStats, healthAlerts, hours, reportsFromCases, safetyInfo, scorecard, type MsgMeta } from "../health.ts";
 import { memberFacets } from "../appProfile.ts";
-import { ACCEPTED_PARTICIPATION_STATUSES, countsAsAcceptance } from "../projector.ts";
+import { ACCEPTED_PARTICIPATION_STATUSES, countsAsAcceptance, feedExcerpt } from "../projector.ts";
 import { displayName, scrubFacet, scrubText } from "../scrub.ts";
 import { edgeId, emptyCounters, Store, zeroCounts } from "../store.ts";
 import type {
@@ -949,7 +949,7 @@ export class RealSource implements DataSource {
         member_declined: ["decline", `${nm(e.actor_id)} passed`],
         meeting_scheduled: ["meeting", `Meeting set: ${(p.participants ?? []).map(nm).join(" & ")}`, "good"],
         interaction_occurred: ["outcome", `Meeting happened (${Object.values(p.attendance ?? {}).filter((a: any) => a.showed).length} showed)`, "good"],
-        feedback_given: ["feedback", this.reveal ? `${nm(e.actor_id)} gave feedback: "${String(p.text ?? "").slice(0, 90)}"` : `${nm(e.actor_id)} gave feedback`],
+        feedback_given: ["feedback", this.reveal ? `${nm(e.actor_id)} gave feedback: "${feedExcerpt(String(p.text ?? ""), 90)}"` : `${nm(e.actor_id)} gave feedback`],
         member_blocked: ["block", `${nm(e.actor_id)} blocked ${nm(e.object_id)}`, "warn"],
         member_opted_out: ["opt_out", `${nm(e.actor_id)} opted out`, "warn"],
         safety_flag: ["adversarial", `Safety flag on ${nm(e.actor_id)}: ${String(p.kind ?? "").replace(/_/g, " ")}`, "bad"],
