@@ -24,6 +24,12 @@ describe("parseReply tentative yes hedges", () => {
     "I'm tentatively in",
     "tentative yes",
     "Yes, Tuesday works tentatively",
+    "soft  yes for Tuesday",
+    "soft\tyes",
+    "yes for Tuesday pending confirmation",
+    "yes for Tuesday pending\nconfirmation",
+    "yes pending  confirmation",
+    "yes for Tuesday, tentatively",
   ];
   for (const text of scopedHedged) {
     test(`"${text}" is unsure, the qualifier scopes to the answer`, () => {
@@ -39,6 +45,8 @@ describe("parseReply tentative yes hedges", () => {
     "Yes, I'm in. I held a backup pending confirmation.",
     "Yes, I'm in. I held a tentative backup.",
     "Yes, I'm in. The backup works tentatively.",
+    "Yes, I'm in. I held a backup pending\nconfirmation.",
+    "Yes, I'm in. I tentatively held a backup for Tuesday.",
   ];
   for (const text of firmWithBackup) {
     test(`"${text}" stays a firm yes, the qualifier scopes to the backup`, () => {
