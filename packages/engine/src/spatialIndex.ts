@@ -435,13 +435,23 @@ export class SpatialIndex {
     const windowEnd = opts.now + opts.windowDays * DAY;
     const minAdult = Math.max(ADULT_AGE, opts.adultMin);
 
+    const disqualified = new Set<MemberId>();
+    for (let i = 0; i < members.length; i++) {
+      const item = members[i]!;
+      const m = item.m;
+      if (!Number.isFinite(m.age) || !canBeMatched(m.age) || !canIndexMember(m.age, minAdult, item.held, m.state === "paused")) {
+        disqualified.add(m.id);
+      }
+    }
+
     const eligible: SpatialMemberInput[] = [];
+    const seenIds = new Set<MemberId>();
     const sorted = [...members].sort((a, b) => (a.m.id < b.m.id ? -1 : a.m.id > b.m.id ? 1 : 0));
     for (let i = 0; i < sorted.length; i++) {
       const item = sorted[i]!;
       const m = item.m;
-      if (!Number.isFinite(m.age) || !canBeMatched(m.age)) continue;
-      if (!canIndexMember(m.age, minAdult, item.held, m.state === "paused")) continue;
+      if (disqualified.has(m.id) || seenIds.has(m.id)) continue;
+      seenIds.add(m.id);
       eligible.push(item);
     }
 
@@ -753,8 +763,11 @@ export class SpatialIndex {
       return { ids: out, exact: true };
     }
 
-    const limit = Math.max(120, opts.candidateLimit ?? 320);
-    const floorShare = opts.exposureFloorShare ?? 0.15;
+    const rawLimit = opts.candidateLimit !== undefined && Number.isFinite(opts.candidateLimit) ? opts.candidateLimit : 320;
+    const limit = Math.max(120, Math.floor(rawLimit));
+    const floorShare = opts.exposureFloorShare !== undefined && Number.isFinite(opts.exposureFloorShare)
+      ? Math.max(0, Math.min(1, opts.exposureFloorShare))
+      : 0.15;
     const floorTarget = Math.max(12, Math.ceil(limit * floorShare));
     const picked = new Uint8Array(M);
     const candidates: number[] = [];
