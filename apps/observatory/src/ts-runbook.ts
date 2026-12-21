@@ -140,6 +140,8 @@ export class TsIncidentRunbook {
     if (!isValidNcmecSeverity(input.severity)) {
       throw new Error("Invalid NCMEC severity classification.");
     }
+    if (!input.evidenceSummary.trim()) throw new Error("evidenceSummary is required.");
+    if (!input.actor.trim()) throw new Error("actor is required.");
 
     const nowMs = this.clock.now();
     const id = this.seq + 1;
@@ -172,7 +174,7 @@ export class TsIncidentRunbook {
       teenStopTriggered: triggerTeenStop,
       evidenceDigestSha256,
       officerName,
-      actor: input.actor,
+      actor: input.actor.trim(),
       reason,
       escalatedAtMs: nowMs,
       status: "escalated_to_ncmec",
