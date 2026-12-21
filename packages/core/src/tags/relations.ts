@@ -146,11 +146,45 @@ export const TAG_RELATIONS: readonly TagRelationEdge[] = [
   { src: "housing_type:furnished", dst: "housing_type:unfurnished", kind: "conflicts_soft", weightPm: 800, lanes: ["Housing", "Exchange"] },
 ];
 
+function freezeEdge(edge: TagRelationEdge): TagRelationEdge {
+  if (edge.lanes) Object.freeze(edge.lanes);
+  return Object.freeze(edge);
+}
+
+function freezeReadonlySet<T>(source: Set<T>): ReadonlySet<T> {
+  const view: ReadonlySet<T> = {
+    get size() {
+      return source.size;
+    },
+    has(value: T) {
+      return source.has(value);
+    },
+    forEach(callbackfn: (value: T, value2: T, set: ReadonlySet<T>) => void, thisArg?: unknown) {
+      source.forEach((value) => callbackfn.call(thisArg, value, value, view));
+    },
+    entries() {
+      return source.entries();
+    },
+    keys() {
+      return source.keys();
+    },
+    values() {
+      return source.values();
+    },
+    [Symbol.iterator]() {
+      return source[Symbol.iterator]();
+    },
+  };
+  return Object.freeze(view);
+}
+
 for (const edge of TAG_RELATIONS) {
   if (!TAG_BY_ID.has(edge.src)) throw new Error(`unknown relation src tag: ${edge.src}`);
   if (!TAG_BY_ID.has(edge.dst)) throw new Error(`unknown relation dst tag: ${edge.dst}`);
   if (edge.src === edge.dst) throw new Error(`self relation on tag: ${edge.src}`);
+  freezeEdge(edge);
 }
+Object.freeze(TAG_RELATIONS);
 
 const PARENTS_BY = new Map<string, string[]>();
 const CHILDREN_BY = new Map<string, string[]>();
@@ -170,23 +204,27 @@ for (const edge of TAG_RELATIONS) {
     push(CHILDREN_BY, edge.dst, edge.src);
   } else if (edge.kind === "complements") {
     push(COMPLEMENTS_BY, edge.src, edge);
-    push(COMPLEMENTS_BY, edge.dst, {
+    push(COMPLEMENTS_BY, edge.dst, freezeEdge({
       ...edge,
       src: edge.dst,
       dst: edge.src,
       srcPolarity: edge.dstPolarity,
       dstPolarity: edge.srcPolarity,
-    });
+    }));
   } else if (edge.kind === "conflicts_hard") {
     push(HARD_CONFLICTS_BY, edge.src, edge);
-    push(HARD_CONFLICTS_BY, edge.dst, { ...edge, src: edge.dst, dst: edge.src });
+    push(HARD_CONFLICTS_BY, edge.dst, freezeEdge({ ...edge, src: edge.dst, dst: edge.src }));
   } else if (edge.kind === "conflicts_soft") {
     push(SOFT_CONFLICTS_BY, edge.src, edge);
-    push(SOFT_CONFLICTS_BY, edge.dst, { ...edge, src: edge.dst, dst: edge.src });
+    push(SOFT_CONFLICTS_BY, edge.dst, freezeEdge({ ...edge, src: edge.dst, dst: edge.src }));
   }
 }
 
-const DECAY_BY_DEPTH: Readonly<Record<1 | 2 | 3, number>> = { 1: 500, 2: 250, 3: 100 };
+for (const list of COMPLEMENTS_BY.values()) Object.freeze(list);
+for (const list of HARD_CONFLICTS_BY.values()) Object.freeze(list);
+for (const list of SOFT_CONFLICTS_BY.values()) Object.freeze(list);
+
+const DECAY_BY_DEPTH: Readonly<Record<1 | 2 | 3, number>> = Object.freeze({ 1: 500, 2: 250, 3: 100 });
 
 const ANCESTORS_BY = new Map<string, readonly TagAncestor[]>();
 const DESCENDANTS_BY = new Map<string, ReadonlySet<string>>();
@@ -208,9 +246,11 @@ function computeAncestors(start: string): readonly TagAncestor[] {
       }
     }
   }
-  return [...visited.entries()]
-    .map(([tagId, depth]) => ({ tagId, depth, decayPm: DECAY_BY_DEPTH[depth] }))
-    .sort((a, b) => a.depth - b.depth || (a.tagId < b.tagId ? -1 : 1));
+  return Object.freeze(
+    [...visited.entries()]
+      .map(([tagId, depth]) => Object.freeze({ tagId, depth, decayPm: DECAY_BY_DEPTH[depth] }))
+      .sort((a, b) => a.depth - b.depth || (a.tagId < b.tagId ? -1 : 1)),
+  );
 }
 
 function computeDescendants(start: string): ReadonlySet<string> {
@@ -222,7 +262,7 @@ function computeDescendants(start: string): ReadonlySet<string> {
     out.add(cur);
     for (const child of CHILDREN_BY.get(cur) ?? []) stack.push(child);
   }
-  return out;
+  return freezeReadonlySet(out);
 }
 
 for (const id of TAG_BY_ID.keys()) {
@@ -230,9 +270,13 @@ for (const id of TAG_BY_ID.keys()) {
   DESCENDANTS_BY.set(id, computeDescendants(id));
 }
 
-const EMPTY_ANCESTORS: readonly TagAncestor[] = [];
-const EMPTY_EDGES: readonly TagRelationEdge[] = [];
-const EMPTY_SET: ReadonlySet<string> = new Set();
+const EMPTY_ANCESTORS: readonly TagAncestor[] = Object.freeze([]);
+const EMPTY_EDGES: readonly TagRelationEdge[] = Object.freeze([]);
+const EMPTY_SET: ReadonlySet<string> = freezeReadonlySet(new Set());
+
+function isNonBlankTag(tagId: unknown): tagId is string {
+  return typeof tagId === "string" && tagId.trim().length > 0;
+}
 
 export function ancestorsOf(tagId: string): readonly TagAncestor[] {
   return ANCESTORS_BY.get(tagId) ?? EMPTY_ANCESTORS;
@@ -255,10 +299,12 @@ export function softConflictsOf(tagId: string): readonly TagRelationEdge[] {
 }
 
 export function tagSubsumes(broaderTagId: string, candidateTagId: string): boolean {
+  if (!isNonBlankTag(broaderTagId) || !isNonBlankTag(candidateTagId)) return false;
   return broaderTagId === candidateTagId || descendantsOf(broaderTagId).has(candidateTagId);
 }
 
 export function hierarchyCreditPm(tagA: string, tagB: string): number {
+  if (!isNonBlankTag(tagA) || !isNonBlankTag(tagB)) return 0;
   if (tagA === tagB) return 1000;
   for (const anc of ancestorsOf(tagA)) {
     if (anc.tagId === tagB) return anc.decayPm;
