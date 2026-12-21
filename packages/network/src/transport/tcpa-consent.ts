@@ -275,12 +275,17 @@ function assertTcpaIdempotencyMatch(
     brandFamily: BrandAppId;
     action: TcpaProofAction;
     source: string;
+    ipAddress?: string;
+    sessionId?: string;
     text: string;
     wordingVersion?: string;
     revocationPhraseKind?: string;
     atMs?: number;
   },
 ): void {
+  const inputIpHash = input.ipAddress ? hashConsentField(input.ipAddress) : undefined;
+  const inputSessionHash = input.sessionId ? hashConsentField(input.sessionId) : undefined;
+  const inputWording = input.wordingVersion || undefined;
   if (
     existing.personIdHash !== (input.personId ? hashConsentField(input.personId) : undefined) ||
     existing.phoneHash !== hashPhoneIdentifier(input.phone) ||
@@ -288,13 +293,22 @@ function assertTcpaIdempotencyMatch(
     existing.brandFamily !== input.brandFamily ||
     existing.action !== input.action ||
     existing.source !== input.source ||
+    existing.ipHash !== inputIpHash ||
+    existing.sessionHash !== inputSessionHash ||
     existing.optInTextHash !== hashConsentField(input.text) ||
-    (input.wordingVersion !== undefined && (existing.wordingVersion ?? "") !== input.wordingVersion) ||
+    existing.wordingVersion !== inputWording ||
     existing.revocationPhraseKind !== (input.revocationPhraseKind || undefined) ||
     (input.atMs !== undefined && existing.recordedAtMs !== input.atMs)
   ) {
     throw new Error("tcpa_idempotency_conflict");
   }
+}
+
+function assertValidRecordedAtMs(recordedAtMs: number): number {
+  if (typeof recordedAtMs !== "number" || !Number.isFinite(recordedAtMs) || Math.abs(recordedAtMs) > 8_640_000_000_000_000) {
+    throw new Error("tcpa_invalid_timestamp");
+  }
+  return recordedAtMs;
 }
 
 export class MemoryTcpaConsentStore implements TcpaConsentStore {
@@ -331,7 +345,7 @@ export class MemoryTcpaConsentStore implements TcpaConsentStore {
         return existing;
       }
     }
-    const recordedAtMs = input.atMs ?? this.clock.now();
+    const recordedAtMs = assertValidRecordedAtMs(input.atMs ?? this.clock.now());
     const personIdHash = input.personId ? hashConsentField(input.personId) : undefined;
     const phoneHash = hashPhoneIdentifier(input.phone);
     const ipHash = input.ipAddress ? hashConsentField(input.ipAddress) : undefined;
@@ -351,7 +365,7 @@ export class MemoryTcpaConsentStore implements TcpaConsentStore {
       revocationPhraseKind: input.revocationPhraseKind,
       recordedAtMs,
     });
-    const record: TcpaConsentProofRecord = {
+    const record: TcpaConsentProofRecord = Object.freeze({
       id: `tcpa_${++this.seq}_${proofHash.slice(0, 12)}`,
       ...(input.idempotencyKey !== undefined ? { idempotencyKey: input.idempotencyKey } : {}),
       ...(personIdHash ? { personIdHash } : {}),
@@ -367,7 +381,7 @@ export class MemoryTcpaConsentStore implements TcpaConsentStore {
       ...(input.revocationPhraseKind ? { revocationPhraseKind: input.revocationPhraseKind } : {}),
       proofHash,
       recordedAtMs,
-    };
+    });
     this.records.push(record);
     if (input.idempotencyKey !== undefined) {
       this.byIdempotencyKey.set(input.idempotencyKey, record);
@@ -465,7 +479,7 @@ function rowToRecord(r: PgTcpaRow): TcpaConsentProofRecord {
   // Historical proofs retain the signed brand family, including its original hash.
   const brandFamily = toAppId(r.brand_family);
   if (!brandFamily) throw new Error("Unknown consent proof brand");
-  return {
+  return Object.freeze({
     id: r.id,
     ...(r.idempotency_key !== null ? { idempotencyKey: r.idempotency_key } : {}),
     ...(r.person_id_hash ? { personIdHash: r.person_id_hash } : {}),
@@ -481,7 +495,7 @@ function rowToRecord(r: PgTcpaRow): TcpaConsentProofRecord {
     ...(r.revocation_phrase_kind ? { revocationPhraseKind: r.revocation_phrase_kind } : {}),
     proofHash: r.proof_hash,
     recordedAtMs: new Date(r.recorded_at).getTime(),
-  };
+  });
 }
 
 /**
@@ -524,7 +538,7 @@ export class PgTcpaConsentStore implements TcpaConsentStore {
         return record;
       }
     }
-    const recordedAtMs = input.atMs ?? this.clock.now();
+    const recordedAtMs = assertValidRecordedAtMs(input.atMs ?? this.clock.now());
     const personIdHash = input.personId ? hashConsentField(input.personId) : null;
     const phoneHash = hashPhoneIdentifier(input.phone);
     const ipHash = input.ipAddress ? hashConsentField(input.ipAddress) : null;
