@@ -282,6 +282,137 @@ function decodeBase64FactPayloads(raw: string): string[] {
   return out;
 }
 
+// Bare hex, Morse and binary/octal spellings are encoding layers over the same
+// text too ("6469766f726365", "-.. .. ...- --- .-. -.-. ." and
+// "01100100 01101001 ..." all read as "divorce" to anyone who decodes them),
+// but no decoder above reads them: percent, entity, escape and
+// quoted-printable need their marker bytes, and the base64 reader rejects
+// these tokens (their base64 payloads are not printable text). Decode here,
+// in plainVariants, so every matcher reads the payload text as well. Each
+// form is markerful and gated so ordinary text stays untouched: a hex token
+// must be even-length with a hex letter (or carry a "0x" prefix, or be a run
+// of four or more spaced byte pairs) and decode to short printable text with
+// a letter, so hashes, UUIDs and colour codes stay literal; a Morse run
+// needs four or more letter codes with both a dot and a dash in it, so
+// ellipses and "SOS" stay literal; binary needs four or more 8-bit groups
+// (spaced or one 32-plus-bit run) and octal four or more 3-digit groups (or
+// backslash-octal escapes), every group decoding to printable text, so file
+// permissions, dates and short bit patterns stay literal. At most 8 payloads
+// decode per form per text; one round of double-encoded hex reads too.
+function factTextFromBytes(bytes: Uint8Array): string | null {
+  if (bytes.length < 4) return null;
+  let decoded: string;
+  try {
+    decoded = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+  if (!PRINTABLE_FACT_PAYLOAD.test(decoded) || !/[A-Za-z]/.test(decoded)) return null;
+  return decoded;
+}
+
+function decodeHexFactToken(tok: string): string | null {
+  const hex = tok.replace(/^0[xX]/, "");
+  if (hex.length < 8 || hex.length % 2 !== 0) return null;
+  if (!/^0[xX]/.test(tok) && !/[a-fA-F]/.test(hex)) return null;
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let j = 0; j < bytes.length; j++) bytes[j] = Number.parseInt(hex.slice(j * 2, j * 2 + 2), 16);
+  return factTextFromBytes(bytes);
+}
+
+function decodeHexFactPayloads(raw: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const consider = (decoded: string | null) => {
+    if (decoded !== null && !seen.has(decoded) && out.length < 8) { seen.add(decoded); out.push(decoded); }
+  };
+  for (const tok of raw.match(/(?:0[xX])?[0-9a-fA-F]{8,}/g) ?? []) consider(decodeHexFactToken(tok));
+  // Spaced byte pairs ("64 69 76 ...", "0x64 0x69 ..."): runs of four or more.
+  let run: number[] = [];
+  const flush = () => { if (run.length >= 4) consider(factTextFromBytes(new Uint8Array(run))); run = []; };
+  for (const tok of raw.split(/\s+/)) {
+    const m = /^(?:0[xX])?([0-9a-fA-F]{2})$/.exec(tok);
+    if (m) run.push(Number.parseInt(m[1], 16));
+    else flush();
+  }
+  flush();
+  // One round of double encoding: hex payloads of hex payloads. The outer
+  // layer of a double encoding is all digits (the inner hex text is bytes
+  // 0x30-0x39 and 0x61-0x66), so it carries no hex letter of its own; it
+  // counts only when it decodes to a hex token that itself decodes.
+  for (const tok of raw.match(/\b[0-9]{16,}\b/g) ?? []) {
+    if (tok.length % 2 !== 0) continue;
+    const bytes = new Uint8Array(tok.length / 2);
+    for (let j = 0; j < bytes.length; j++) bytes[j] = Number.parseInt(tok.slice(j * 2, j * 2 + 2), 16);
+    const inner = factTextFromBytes(bytes);
+    if (inner !== null) for (const innerTok of inner.match(/(?:0[xX])?[0-9a-fA-F]{8,}/g) ?? []) consider(decodeHexFactToken(innerTok));
+  }
+  for (const payload of [...out]) for (const tok of payload.match(/(?:0[xX])?[0-9a-fA-F]{8,}/g) ?? []) consider(decodeHexFactToken(tok));
+  return out;
+}
+
+const MORSE_FACT_CODES: Record<string, string> = {
+  ".-": "a", "-...": "b", "-.-.": "c", "-..": "d", ".": "e", "..-.": "f", "--.": "g", "....": "h",
+  "..": "i", ".---": "j", "-.-": "k", ".-..": "l", "--": "m", "-.": "n", "---": "o", ".--.": "p",
+  "--.-": "q", ".-.": "r", "...": "s", "-": "t", "..-": "u", "...-": "v", ".--": "w", "-..-": "x",
+  "-.--": "y", "--..": "z", "-----": "0", ".----": "1", "..---": "2", "...--": "3", "....-": "4",
+  ".....": "5", "-....": "6", "--...": "7", "---..": "8", "----.": "9", ".--.-.": "@", ".-.-.-": ".",
+  "-....-": "-", "..--.-": "_",
+};
+
+function decodeMorseFactPayloads(raw: string): string[] {
+  const out: string[] = [];
+  let run: string[] = [];
+  let letters = 0;
+  const flush = () => {
+    if (letters >= 4 && run.some(c => c.includes(".")) && run.some(c => c.includes("-"))) {
+      const decoded = run.map(c => (c === "/" ? " " : MORSE_FACT_CODES[c])).join("").trim();
+      if (decoded.length >= 4 && !out.includes(decoded) && out.length < 8) out.push(decoded);
+    }
+    run = [];
+    letters = 0;
+  };
+  for (const tok of raw.split(/\s+/)) {
+    if (tok === "/" && run.length) { run.push("/"); continue; }
+    if (MORSE_FACT_CODES[tok] !== undefined) { run.push(tok); letters++; }
+    else flush();
+  }
+  flush();
+  return out;
+}
+
+function decodeBinaryOctalFactPayloads(raw: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const consider = (decoded: string | null) => {
+    if (decoded !== null && !seen.has(decoded) && out.length < 8) { seen.add(decoded); out.push(decoded); }
+  };
+  for (const tok of raw.match(/\b[01]{32,}\b/g) ?? []) {
+    if (tok.length % 8 !== 0) continue;
+    const bytes = new Uint8Array(tok.length / 8);
+    for (let j = 0; j < bytes.length; j++) bytes[j] = Number.parseInt(tok.slice(j * 8, j * 8 + 8), 2);
+    consider(factTextFromBytes(bytes));
+  }
+  for (const runText of raw.match(/(?:\\[0-7]{3}){4,}/g) ?? []) {
+    const bytes = new Uint8Array(runText.length / 4);
+    for (let j = 0; j < bytes.length; j++) bytes[j] = Number.parseInt(runText.slice(j * 4 + 1, j * 4 + 4), 8);
+    consider(factTextFromBytes(bytes));
+  }
+  // Spaced groups: 8-bit binary or 3-digit octal, four or more in a row.
+  let bin: number[] = [];
+  let oct: number[] = [];
+  const flushBin = () => { if (bin.length >= 4) consider(factTextFromBytes(new Uint8Array(bin))); bin = []; };
+  const flushOct = () => { if (oct.length >= 4) consider(factTextFromBytes(new Uint8Array(oct))); oct = []; };
+  for (const tok of raw.split(/\s+/)) {
+    if (/^[01]{8}$/.test(tok)) { bin.push(Number.parseInt(tok, 2)); flushOct(); }
+    else if (/^[0-7]{3}$/.test(tok)) { oct.push(Number.parseInt(tok, 8)); flushBin(); }
+    else { flushBin(); flushOct(); }
+  }
+  flushBin();
+  flushOct();
+  return out;
+}
+
 /** Folded variants of `s` for contact/identifier checks (no letter substitutions); punctuation kept. HTML entities decode to the text they render as ("d&#105;vorce" reads as "divorce"). */
 export function plainVariants(s: string): string[] {
   const out = new Set<string>();
@@ -322,6 +453,20 @@ export function plainVariants(s: string): string[] {
       if (payload.includes("&")) sources.push(decodeHtmlEntities(payload));
       if (payload.includes("\\")) sources.push(escapeDecode(payload));
       if (payload.includes("=")) sources.push(quotedPrintableDecode(payload));
+    }
+  }
+  // Bare hex, Morse and binary/octal payloads decode on every source so far,
+  // so a "%36" or "&#54;" that an earlier decoding turned into a hex digit
+  // reads as the payload it spells; the decoded text gets the percent,
+  // entity, escape, quoted-printable and base64 readings too.
+  for (const base of [...sources]) {
+    for (const payload of [...decodeHexFactPayloads(base), ...decodeMorseFactPayloads(base), ...decodeBinaryOctalFactPayloads(base)]) {
+      sources.push(payload);
+      if (payload.includes("%")) sources.push(percentDecode(payload));
+      if (payload.includes("&")) sources.push(decodeHtmlEntities(payload));
+      if (payload.includes("\\")) sources.push(escapeDecode(payload));
+      if (payload.includes("=")) sources.push(quotedPrintableDecode(payload));
+      for (const inner of decodeBase64FactPayloads(payload)) sources.push(inner);
     }
   }
   for (const source of sources) {
