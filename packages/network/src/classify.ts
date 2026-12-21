@@ -1536,6 +1536,159 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Telugu counterpart feedback, read from one table: every
+// cue is rewritten to the canonical English shape the
+// readers below already read, so "చాలా సంతోషంగా ఉంది",
+// "బాగా కలిసిపోయాం", "కలిసిపోలేదు", "ఇబ్బందిగా ఉంది",
+// "మళ్ళీ కలవాలనుకుంటున్నాను" and "మళ్ళీ
+// కలవాలనుకోవడం లేదు" land in the same positive /
+// negative / again / decline states as their English
+// forms. The text is NFC normalized first and runs of
+// whitespace collapse to one space, so a double-spaced
+// decline still declines, while the space inside a
+// two-word name is kept. A Telugu case suffix attaches to
+// a name ("Ana-ని మళ్ళీ కలవాలనుకోవడం లేదు", "Ana తో
+// మళ్ళీ కలవాలనుకోవడం లేదు"), so a captured name is one
+// or two full non-Telugu Unicode tokens before the suffix
+// "-ని" / "-తో" or the honorific "గారిని" (so "Ana
+// Maria-ని మళ్ళీ కలవాలనుకోవడం లేదు" keeps the whole
+// name), matched literally and only that name: "José" is
+// never read as "Jos" and declining "Robin" never
+// declines "Rob". Guards run first: gratitude
+// ("ధన్యవాదాలు" is thanks, not a repeat), a hedge ("మళ్ళీ
+// కలవాలనుకుంటున్నానో లేదో తెలియదు", "బహుశా మళ్ళీ
+// కలవాలనుకుంటున్నాను", "Ana-ని మళ్ళీ
+// కలవాలనుకుంటున్నానో లేదో తెలియదు") and a negated
+// negative ("సంభాషణ విసుగుగా లేదు", "ఇబ్బందిగా లేదు")
+// stay unread, matching the English readers; the hedge
+// consumes its repeat cue for a named counterpart exactly
+// as for an unnamed one, covers a hedged action ("మళ్ళీ
+// మాట్లాడాలనుకుంటున్నానో లేదో తెలియదు"), never swallows
+// a negated decline, and stops at a contrast-clause
+// boundary, so "తెలియదు కానీ మళ్ళీ కలవాలనుకుంటున్నాను"
+// still reads as a yes. A negated meet-again, with or
+// without the again-adverb ("మళ్ళీ కలవాలనుకోవడం లేదు",
+// "Ana-ని కలవాలనుకోవడం లేదు"), is a decline, never an
+// again, and is matched before the generic fallback, so
+// praise plus refusal ("చాలా దయగా ఉన్నారు కానీ మళ్ళీ
+// కలవాలనుకోవడం లేదు") still declines and declining Ana
+// never declines Marko. Praise and dislike stay anchored
+// to the meeting or the person, and the unrelated-object
+// guard (కాఫీ, సంగీతం, సినిమా, ఆహారం) runs before any
+// generic reading, so food, coffee, music, weather, staff
+// and film remarks never read as counterpart sentiment,
+// and a film or a sibling ("చెల్లిని మళ్ళీ
+// కలవాలనుకోవడం లేదు") never declines the counterpart on
+// file. Chemistry praise ("బాగా కలిసిపోయాం") rewrites to
+// "really enjoyed", never "we clicked", which the again
+// reader reads as a repeat. A body with no Telugu marker
+// is left untouched.
+const TE_FEEDBACK_MARKER = /(?:సంతోష|ఆనంద|సమయం|కలిసి|కలవ|కలుద్దాం|కలయిక|మాట్లాడ|సంభాషణ|సమావేశం|ఉమ్మడి|నవ్వాను|దయగా|దయగల|సరదా|స్నేహపూర్వక|సౌకర్యంగా|అభిప్రాయం|మనసు|ఆసక్తులు|విసుగు|ఇబ్బంది|వింత|అమర్యాద|చెడ్డ|సాధారణంగా|ఒత్తిడి|బాగుంది|బాగోలేదు|కష్టంగా|ఆలోచన|కోరిక|మళ్ళీ|మళ్లీ|చాలు|ధన్యవాదాలు|తెలియదు|బహుశా|కాఫీ|సినిమా|సంగీతం|ఆహారం|వంట|వాతావరణం|సిబ్బంది|ఉద్యోగి|రెస్టారెంట్|కుర్చీ|ఇష్టం|అన్నను|చెల్లిని|అలసట|ఆకలి|రేపు|పని|రుచిగా|గట్టిగా|అభిరుచి|రకం|కొనసాగలేదు|సాగలేదు|సాగింది|హాయిగా|త్వరగా|గడిచి|గడిపాను)/u;
+const TE_TOKEN = String.raw`(?![\u0c00-\u0c7f])[\p{L}\p{M}](?:(?![\u0c00-\u0c7f])[\p{L}\p{M}']|-(?=(?![\u0c00-\u0c7f])[\p{L}\p{M}]))*`;
+const TE_NAME_STOP = String.raw`(?:film|movie|brother|sister)`;
+const TE_NAME = String.raw`(?<name>(?!${TE_NAME_STOP}(?![\p{L}\p{M}]))${TE_TOKEN}(?: (?!${TE_NAME_STOP}(?![\p{L}\p{M}]))${TE_TOKEN})?)`;
+const TE_SUFFIX = String.raw`(?: గారిని| గారితో|-?(?:ని|తో)| తో)`;
+const TE_AGAIN_ADV = String.raw`(?:మళ్ళీ |మళ్లీ |ఇక )?`;
+const TE_DECLINE_END = String.raw`(?:కలవాలనుకోవడం|మాట్లాడాలనుకోవడం) లేదు`;
+const TE_NAMED_DECLINE = new RegExp(
+  String.raw`${TE_NAME}${TE_SUFFIX} ${TE_AGAIN_ADV}${TE_DECLINE_END}`,
+  "gu",
+);
+const TE_OBJECT = String.raw`(?:కాఫీ|సంగీతం|సినిమా|ఆహారం)`;
+const TE_HEDGE_GAP = String.raw`(?:(?!కానీ|కలవాలనుకోవడం లేదు|మాట్లాడాలనుకోవడం లేదు)[^.!?;])*?`;
+const TE_REPEAT_CUE = String.raw`(?:మళ్ళీ కలవాలనుకుంటున్నాను|మళ్లీ కలవాలనుకుంటున్నాను|మళ్ళీ మాట్లాడాలనుకుంటున్నాను|మళ్లీ మాట్లాడాలనుకుంటున్నాను)(?![\u0c00-\u0c7f])`;
+const TE_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "ధన్యవాదాలు" reads as
+  // "thanks", which the again reader already strips.
+  [/(?:చాలా )?ధన్యవాదాలు/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or unnamed,
+  // and consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("కానీ") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?:${TE_TOKEN}(?: ${TE_TOKEN})?${TE_SUFFIX} )?(?:మళ్ళీ |మళ్లీ )?(?:కలవాలనుకుంటున్నానో|మాట్లాడాలనుకుంటున్నానో) లేదో తెలియదు`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`బహుశా${TE_HEDGE_GAP}${TE_REPEAT_CUE}`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?:${TE_TOKEN}(?: ${TE_TOKEN})?${TE_SUFFIX} )?(?:మళ్ళీ |మళ్లీ )?కలవాలనుకుంటున్నాను కానీ (?:ఇంకా )?తెలియదు`, "gu"), "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film, a
+  // venue or its staff with a feedback adjective is not
+  // counterpart sentiment.
+  [/(?:సినిమా|సంగీతం|ఆహారం|వంట|కాఫీ|వాతావరణం|రెస్టారెంట్|కుర్చీ) (?:చాలా )?(?:రుచిగా ఉంది|బాగుంది|చెడ్డగా ఉంది|విసుగుగా ఉంది|సరదాగా ఉంది|గట్టిగా ఉంది|సంతోషంగా ఉంది)/gu, "it was noted"],
+  [/(?:సిబ్బంది|ఉద్యోగి) (?:చాలా )?(?:దయగా|అమర్యాదగా) ఉన్నారు/gu, "it was noted"],
+  [/(?:అన్నను|అక్కను|చెల్లిని|తమ్ముడిని|స్నేహితుడిని|స్నేహితురాలిని|అన్నతో|చెల్లితో) (?:మళ్ళీ |మళ్లీ )?(?:కలవాలనుకుంటున్నాను|కలవాలనుకోవడం లేదు)/gu, "it was noted"],
+  [/సినిమాను (?:మళ్ళీ |మళ్లీ )?చూడాలనుకుంటున్నాను/gu, "it was noted"],
+  // Liking the food, coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [new RegExp(String.raw`${TE_OBJECT} ఇష్టం(?: లేదు)?`, "gu"), "it was noted"],
+  [/(?:సంగీతం వినడం|సినిమా చూడటం|కాఫీ తాగడం) ఇష్టం/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the negation
+  // reader reads.
+  [/(?:సంభాషణ|సమావేశం) విసుగుగా లేదు/gu, "it was not boring"],
+  [/ఇబ్బందిగా లేదు/gu, "it was not awkward"],
+  [/అమర్యాదగా లేరు/gu, "they were not rude"],
+  [/పరిస్థితి వింతగా లేదు/gu, "it was not weird"],
+  [/సమావేశం చెడ్డగా లేదు/gu, "it was not terrible"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false, never
+  // again=true, and a named decline declines only that name.
+  [TE_NAMED_DECLINE, "don't want to meet them again"],
+  [new RegExp(String.raw`(?:ఆమెను|ఆయనను|అతన్ని) ${TE_AGAIN_ADV}${TE_DECLINE_END}`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`${TE_AGAIN_ADV}${TE_DECLINE_END}`, "gu"), "don't want to meet them again"],
+  [/(?:మళ్ళీ |మళ్లీ )?కలవాలన్న ఆలోచన లేదు/gu, "don't want to meet them again"],
+  [/(?:మళ్ళీ |మళ్లీ )?కలవాలన్న కోరిక లేదు/gu, "don't want to meet them again"],
+  [/(?:ఒకసారి చాలు|ఒకసారే చాలు)/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my type.
+  [/(?:బాగా )?కలిసిపోలేదు|మనసులు కలవలేదు|అస్సలు కలిసిపోలేదు/gu, "no chemistry"],
+  [/(?:ఉమ్మడి విషయాలు ఏమీ లేవు|ఉమ్మడి ఆసక్తులు లేవు|మాట్లాడటానికి ఏమీ లేదు)/gu, "nothing in common"],
+  [/(?:నా రకం కాదు|నా అభిరుచికి తగిన వ్యక్తి కాదు)/gu, "not my type"],
+  [/(?:సంతోషంగా లేదు|సరదాగా లేదు|సంభాషణ సరిగా సాగలేదు|సంభాషణ కొనసాగలేదు)/gu, "didn't enjoy"],
+  [/(?:సంభాషణ|సమావేశం) బాగోలేదు/gu, "didn't enjoy"],
+  [/ఆయనతో మాట్లాడటం కష్టంగా ఉంది/gu, "didn't enjoy"],
+  [/(?:అమర్యాదగా ఉన్నారు|చాలా అమర్యాదగా ప్రవర్తించారు)/gu, "rude"],
+  // Negative: awkward, uncomfortable, boring, weird, meh.
+  // Bare adjectives stay anchored to the meeting or the
+  // person, so a self state ("అలసటగా ఉంది") or a chair
+  // never reads.
+  [/(?:ఇబ్బందిగా ఉంది|ఇబ్బందిగా అనిపించింది|ఒత్తిడిగా ఉంది)/gu, "uncomfortable"],
+  [/(?:చెడ్డ సమయం గడిచింది|సమావేశం చాలా బాగోలేదు)/gu, "it was terrible"],
+  [/(?:సంభాషణ విసుగుగా ఉంది|సమావేశం విసుగుగా ఉంది|విసుగు కలిగించే సమయం)/gu, "it was boring"],
+  [/(?:వింత వాతావరణం ఉంది|పరిస్థితి వింతగా ఉంది)/gu, "weird vibes"],
+  [/సాధారణంగానే ఉంది/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really enjoyed",
+  // never "we clicked", which the again reader reads as a
+  // repeat.
+  [/(?:బాగా కలిసిపోయాం|మనసులు కలిశాయి|చాలా ఉమ్మడి విషయాలు ఉన్నాయి|ఉమ్మడి ఆసక్తులు చాలా ఉన్నాయి)/gu, "really enjoyed"],
+  [/(?:మాట్లాడటం చాలా సులభంగా ఉంది|మాట్లాడుతూ ఉండటం హాయిగా ఉంది|స్నేహపూర్వకంగా ఉన్నారు)/gu, "easy to talk"],
+  [/(?:చాలా సంతోషంగా ఉంది|చాలా ఆనందంగా ఉంది|చాలా నవ్వాను)/gu, "had fun"],
+  [/కలిసినందుకు సంతోషం/gu, "really enjoyed"],
+  [/(?:మంచి సమయం గడిచింది|మంచి సమయం గడిపాను)/gu, "had a good time"],
+  [/(?:సంభాషణ సరదాగా ఉంది|కలయిక సంతోషంగా గడిచింది|సమయం త్వరగా గడిచిపోయింది)/gu, "had a good time"],
+  [/(?:సంభాషణ చాలా బాగా సాగింది|సమావేశం బాగుంది|చాలా బాగుంది|చాలా సౌకర్యంగా అనిపించింది)/gu, "it was great"],
+  [/మంచి అభిప్రాయం ఏర్పడింది/gu, "they are great"],
+  [/(?:చాలా దయగా ఉన్నారు|సరదాగా ఉండే వ్యక్తి|దయగల వ్యక్తి)/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it
+  // again, with or without the again-adverb. Named forms
+  // first, then the generic fallback.
+  [new RegExp(String.raw`${TE_TOKEN}(?: ${TE_TOKEN})?${TE_SUFFIX} (?:మళ్ళీ |మళ్లీ )కలవాలనుకుంటున్నాను(?![\u0c00-\u0c7f])`, "gu"), "want to meet again"],
+  [/(?:ఆమెను|ఆయనను|అతన్ని) (?:మళ్ళీ |మళ్లీ )కలవాలనుకుంటున్నాను(?![\u0c00-\u0c7f])/gu, "want to meet again"],
+  [/(?:ఖచ్చితంగా )?(?:మళ్ళీ |మళ్లీ )కలవాలనుకుంటున్నాను(?![\u0c00-\u0c7f])/gu, "want to meet again"],
+  [/వచ్చేసారి కూడా కలవాలనుకుంటున్నాను(?![\u0c00-\u0c7f])/gu, "want to meet again"],
+  [/(?:మళ్ళీ |మళ్లీ )మాట్లాడాలనుకుంటున్నాను(?![\u0c00-\u0c7f])/gu, "want to meet again"],
+  [/(?:మళ్ళీ కలుద్దాం|మళ్ళీ కలవాలని ఉంది)/gu, "want to meet again"],
+];
+function teluguFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!TE_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(TE_NAMED_DECLINE, keep);
+  }
+  for (const [rx, repl] of TE_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1704,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = teluguFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1757,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = teluguFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
