@@ -326,9 +326,10 @@ export function careerCofounderIntentOf(w: World, id: MemberId): Intent | undefi
 }
 
 export function careerCofounderMarkets(w: World, id: MemberId): City[] {
-  const member = w.get(id);
+  const canon = w.canonical(id);
+  const member = w.get(canon);
   if (!member) return [];
-  const facts = careerCofounderFactsOf(w, id);
+  const facts = careerCofounderFactsOf(w, canon);
   if (facts.remoteOk) return [...w.cfg.cities];
   return w.cfg.cities.includes(member.m.homeCity) ? [member.m.homeCity] : [];
 }

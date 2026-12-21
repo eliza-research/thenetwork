@@ -5,6 +5,7 @@ import { CAREER_ENGINE_CONFIG, careerPack } from "../src/packs/career/index.ts";
 import {
   careerCofounderFactsOf,
   careerCofounderGenerator,
+  careerCofounderMarkets,
   careerCofounderMembership,
   careerCofounderPair,
   careerCofounderTags,
@@ -12,6 +13,7 @@ import {
   cofounderPackValue,
   cofounderStructuredTagsFor,
 } from "../src/packs/career/cofounder.ts";
+import { careerMarkets } from "../src/packs/career/rules.ts";
 import { baseMember, emptyInput, facet } from "../src/testkit.ts";
 import type { MatchProfile } from "../src/match/profile.ts";
 import { World } from "../src/world.ts";
@@ -68,5 +70,29 @@ describe("career cofounder hardening", () => {
     expect(cofounderBasePackValue(w, pA, pAlias)).toBe(0);
     expect(cofounderPackValue(w, pA, pAlias)).toBe(0);
     expect(Object.isFrozen(careerCofounderGenerator)).toBe(true);
+  });
+
+  it("canonicalizes member aliases in careerCofounderMarkets, careerMarkets, and World.location", () => {
+    const input = {
+      ...emptyInput(NOW),
+      members: [baseMember("ari", { homeCity: "nyc", apps: ["career"] })],
+      facets: [
+        {
+          ...facet("ari", 1, "fact", "remote", ["cofounder:remote:ok"], "matchable"),
+          app: "career" as const,
+          confirmedByMember: true,
+        },
+      ],
+      idAliases: { "ari-alias": "ari" },
+    };
+    const w = new World(input, resolveConfig(CAREER_ENGINE_CONFIG), localEmbed, careerPack);
+
+    const canonicalMarkets = careerCofounderMarkets(w, "ari");
+    expect(canonicalMarkets.length).toBeGreaterThan(1);
+    expect(careerCofounderMarkets(w, "ari-alias")).toEqual(canonicalMarkets);
+    expect(careerMarkets(w, "ari-alias")).toEqual(careerMarkets(w, "ari"));
+    const locAlias = w.location("ari-alias", NOW, NOW + 3600_000);
+    const locCanon = w.location("ari", NOW, NOW + 3600_000);
+    expect([...locAlias.keys()]).toEqual([...locCanon.keys()]);
   });
 });
