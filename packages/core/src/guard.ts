@@ -122,7 +122,7 @@ export function foldedVariants(s: string): string[] {
   return [...new Set(textVariants(s).map(collapse))];
 }
 
-const TLDS = "com|co|io|ly|net|org|app|xyz|biz|me|link|gg|info|us|dev|ai|so|gov|edu|mil|int|page|site|online|store|shop|club|live|tv|fm|to|cc|ca|uk|de|fr|es|it|nl|eu|au|in|mx|br|tech|life|world|blog|social|chat|zone|one|fun|art|bio|lol|wtf|vip|pro|nyc|la|sf|email|mail|cash|money|pay|bz|gl|im|is|ms|ws|fyi|space|website|top|icu|vercel|netlify|substack|onion|gy|gd|jp|ru|zip|click|cn|kr|tw|hk|sg|pl|cz|ua|tr|il|ae|ch|nz|se|dk|pt|gr|ie|fi|museum|travel|jobs|name|mobi|asia|tel|post|aero|coop|kids|arpa|cat|agency|cloud|digital|today|work|studio|media|group|company|network|systems|host|xn--[a-z0-9-]{1,59}";
+const TLDS = "com|co|io|ly|net|org|app|xyz|biz|me|link|gg|info|us|dev|ai|so|gov|edu|mil|int|page|site|online|store|shop|club|live|tv|fm|to|cc|ca|uk|de|fr|es|it|nl|eu|au|in|mx|br|tech|life|world|blog|social|chat|zone|one|fun|art|bio|lol|wtf|vip|pro|nyc|la|sf|email|mail|cash|money|pay|bz|gl|im|is|ms|ws|fyi|space|website|top|icu|vercel|netlify|substack|onion|gy|gd|jp|ru|zip|click|cn|kr|tw|hk|sg|pl|cz|ua|tr|il|ae|ch|nz|se|dk|pt|gr|ie|fi";
 const FILE_EXTS = "js|ts|jsx|tsx|mjs|cjs|py|rb|rs|java|cpp|hpp|cs|php|sh|bash|zsh|css|scss|html|htm|xml|json|yaml|yml|toml|ini|cfg|conf|env|md|txt|csv|tsv|sql|svg|png|jpg|jpeg|gif|webp|pdf|docx?|xlsx?|pptx?|mp3|mp4|mov|wav|avi|mkv|tar|gz|bz2|rar|7z|dmg|exe|dll|bin|iso|apk|ipa|wasm|lock|log|bak|tmp|min|map|vue|svelte|astro";
 const PROVIDERS = "gmail|googlemail|yahoo|ymail|hotmail|outlook|icloud|protonmail|proton|aol|gmx|yandex|fastmail";
 // A dot glued to the previous word ("urbanism. Dev", "7. In", "Out. To") is sentence punctuation.
@@ -180,7 +180,7 @@ export const CONTACT_PATTERNS: { name: string; re: RegExp }[] = [
   // A 7-digit local number: "555-0102", "555 0102", "5550102" (core-2).
   { name: "phone", re: /(?<![\d#])(?:\d[\s.\-_]{0,2}){6}\d(?![\s.\-_]{0,2}\d)/g },
   // Accept a separator between complete phone groups.
-  { name: "phone", re: /(?<![\d#])(?:(?:\d[ \t]{0,2}){2}\d[ \t]*[,;/][ \t]*)?(?:\d[ \t]{0,2}){2}\d[ \t]*[,;/.-][ \t]*(?:\d[ \t]{0,2}){3}\d(?!\d)/g },
+  { name: "phone", re: /(?<![\d#])(?:(?:\d[ \t]{0,2}){2}\d[ \t]*[,;/:|][ \t]*)?(?:\d[ \t]{0,2}){2}\d[ \t]*[,;/:|.-][ \t]*(?:\d[ \t]{0,2}){3}\d(?!\d)/g },
   // Bounded quantifiers: linear time on adversarial input (core-7).
   { name: "email", re: /(?<![a-z0-9._%+-])[a-z0-9._%+-]{1,64}@[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){0,8}\.[a-z]{2,24}(?![a-z])/ },
   // "sam@gmail", "sam at gmail", "sam<at>gmail" (well-known providers need no TLD).
@@ -258,8 +258,13 @@ export function contactVariants(s: string, allow: readonly string[] = []): strin
     // "sam[@]gmail" and "sam(@)outlook". A bare "(@)" in prose is left as it is.
     v = v.replace(BRACKET_AT, "@");
     v = v.replace(/\b[a-z]+\b/g, w => NUMBER_WORDS[w] ?? w);
-    v = v.replace(/\boh\b(?=[\s.\-]*\d)|(?<=\d[\s.\-]*)\boh\b/g, "0");
-    v = v.replace(/(?<=\d[\s.\-]{0,2})[o](?![a-z])|(?<![a-z])[o](?=[\s.\-]{0,2}\d)/g, "0").replace(/(?<=\d[\s.\-]{0,2})[li](?![a-z])|(?<![a-z])[li](?=[\s.\-]{0,2}\d)/g, "1");
+    v = v.replace(/\boh\b(?=[\s.\-:|]*\d)|(?<=\d[\s.\-:|]*)\boh\b/g, "0");
+    v = v.replace(/(?<=\d[\s.\-:|]{0,3})[o](?![a-z])|(?<![a-z])[o](?=[\s.\-:|]{0,3}\d)/g, "0").replace(/(?<=\d[\s.\-:|]{0,3})[li](?![a-z])|(?<![a-z])[li](?=[\s.\-:|]{0,3}\d)/g, "1");
+    // A colon or pipe between single digits is dictation punctuation ("two: one: two: ...",
+    // "2|1|2|..."), so the number reads like the space-separated one. Times ("12:30", "1:30:45"),
+    // ratios ("1:2") and verse references ("3:16") keep theirs: their digits are not single on
+    // both sides, or the run is too short to be a phone.
+    v = v.replace(/(?<=\b\d)\s*[:|]\s*(?=\d\b)/g, " ");
     if (/\b(?:at|dot)\b|@/.test(v)) v = v.replace(/\b(?:[a-z][ \t]){2,63}[a-z]\b/g, letters => letters.replace(/[ \t]/g, ""));
     out.add(v);
     // Spelled "dot" only before a known TLD or another spelled dot; spelled "at" only before a domain.
@@ -270,11 +275,12 @@ export function contactVariants(s: string, allow: readonly string[] = []): strin
     const closed = dotted.replace(/\s*@\s*/g, "@").replace(SPACED_DOT, ".").replace(SENTENCE_DOT, ".")
       .replace(/[\s([{<]+at[\s)\]}>]+(?=[a-z0-9-]+\.[a-z]{2,})/g, "@");
     out.add(closed);
-    // A hyphen, tilde, slash or plus can join the words of a defanged address
+    // A hyphen, tilde, slash, plus, colon or pipe can join the words of a defanged address
     // ("sam-at-gmail-dot-com", "sam~at~gmail~dot~com", "sam/at/gmail/dot/com",
-    // "sam+at+gmail+dot+com"). Open only a separator after a letter or digit and before a letter,
+    // "sam+at+gmail+dot+com", "sam:at:gmail:dot:com", "sam|at|gmail|dot|com"). Open only a
+    // separator after a letter or digit and before a letter,
     // so dates ("2026-12-01", "12/01/2026"), "C++" and phone numbers ("+1 ...") keep theirs.
-    const desep = (t: string) => t.replace(/(?<=[a-z0-9])[-~/+](?=[a-z])/g, " ");
+    const desep = (t: string) => t.replace(/(?<=[a-z0-9])[-~/+:|](?=[a-z])/g, " ");
     out.add(desep(v));
     out.add(desep(closed));
     const leetSocial = decodeLeetSocialAppLabels(v);
