@@ -125,7 +125,7 @@ export function businessProfile(d: MemberDetail, app: "career" | "ntwrk" = "care
   const roles: CareerProfile360["roles"] = entity === "job"
     ? [{
       ...(job ? { title: job.objective.replace(/^hire:\s*/i, "") } : {}), ...(one("career:family:") ? { family: one("career:family:") } : {}),
-      ...(num("career:seniority:") !== undefined ? { seniority: num("career:seniority:") } : {}), ...(one("career:pay:") ? { pay: `$${one("career:pay:")}k` } : {}),
+      ...(num("career:seniority:") !== undefined ? { seniority: num("career:seniority:") } : {}), ...(num("career:pay:") !== undefined && num("career:pay:")! > 0 ? { pay: `$${num("career:pay:")}k` } : {}),
       ...(one("career:mode:") ? { mode: one("career:mode:") } : {}), ...(one("career:market:") ? { market: one("career:market:") } : {}),
       ...(num("career:openings:") !== undefined ? { openings: num("career:openings:") } : {}), verified: t.includes("career:verified"),
     }]
