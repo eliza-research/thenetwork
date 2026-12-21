@@ -328,6 +328,13 @@ describe("Pass 4 [DECIDE-3]: Pure ConsentNetwork availability/red-lines & expand
     expect(w.net.exportState().members.find(m => m.id === "a")!.quietHours).toEqual([23, 7]);
     const mixedWindow = w.net.setMemberAvailability("a", { days: ["Tue"], windows: ["evening", "whenever"] }, w.clock.now());
     expect(mixedWindow).toEqual({ ok: false, error: "invalid_availability" });
+    // With several readable days the days prefix alone yields tags, so an
+    // unreadable window must still fail on its own text, not ride the days.
+    const mixedWindowMultiDay = w.net.setMemberAvailability("a", { days: ["Tue", "Thu"], windows: ["evening", "whenever"], quietHours: { start: "21:00", end: "06:00" } }, w.clock.now());
+    expect(mixedWindowMultiDay).toEqual({ ok: false, error: "invalid_availability" });
+    expect(w.net.exportState().members.find(m => m.id === "a")!.quietHours).toEqual([23, 7]);
+    const unreadableWindowMultiDay = w.net.setMemberAvailability("a", { days: ["Tue", "Thu"], windows: ["whenever"] }, w.clock.now());
+    expect(unreadableWindowMultiDay).toEqual({ ok: false, error: "invalid_availability" });
     const mixedValid = w.net.setMemberAvailability("a", { days: ["Tue", "Thu"], windows: ["evening"] }, w.clock.now());
     expect(mixedValid.ok).toBe(true);
 

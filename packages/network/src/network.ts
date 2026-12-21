@@ -10443,8 +10443,11 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (!availabilityTags(day, now, tz).length) return { ok: false, error: "invalid_availability" };
     }
     for (const windowText of windows) {
-      const phrase = days.length ? `${days.join(" and ")} ${windowText}` : windowText;
-      if (!availabilityTags(phrase, now, tz).length) return { ok: false, error: "invalid_availability" };
+      const readable = ["Sat", "Tue"].some(probeDay => {
+        const probed = availabilityTags(`${probeDay} ${windowText}`, now, tz);
+        return probed.length > 0 && probed.join() !== availabilityTags(probeDay, now, tz).join();
+      });
+      if (!readable) return { ok: false, error: "invalid_availability" };
     }
     if (notes) {
       for (const tag of availabilityTags(notes, now, tz)) tagSet.add(tag);
