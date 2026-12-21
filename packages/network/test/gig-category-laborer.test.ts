@@ -26,3 +26,9 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a carpenter in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("mason jars supply requests do not read as mason worker gigs", () => {
+  expect(parseGigPosting("post a gig: need 2 mason jars in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a mason jar in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need 2 masons in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+});
