@@ -30,6 +30,7 @@ export function meanInterval(xs: readonly number[], unit = "seed"): string {
 }
 
 export function pairedLine(a: readonly number[], b: readonly number[], d = 3): string {
+  if (!Number.isSafeInteger(d) || d < 0 || d > 100) throw new RangeError(`pairedLine decimals must be an integer in [0, 100], got ${d}`);
   const p = paired(a, b);
   return `diff/seed [${a.map((x, i) => f(b[i]! - x, d)).join(", ")}]; mean ${f(p.diff, d)} (A ${f(p.meanA, d)}, B ${f(p.meanB, d)}), sd ${f(p.sd, d)}, se ${f(p.se, d)}, 95% CI [${f(p.lo, d)}, ${f(p.hi, d)}], corr ${f(p.corr, 2)}, MDE ${f(p.mde, d)} (n ${p.n})`;
 }
