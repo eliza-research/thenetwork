@@ -75,4 +75,33 @@ describe("prospect tombstone downgrade", () => {
     const restored = ExternalProspectCache.fromSnapshot(cache.exportSnapshot(), secret, { nowMs: now + 2000 });
     expect(restored.isSuppressed("hash-other", "phone-e", afterExpiry)).toBe(true);
   });
+
+  it("a permanent write without a phone hash upgrades the phone index entry inherited from the weaker tombstone", () => {
+    const cache = new ExternalProspectCache(secret);
+    cache.purgeWithSuppression("hash-f", "declined", now, false, { phoneHash: "phone-f", city: "nyc" });
+    cache.purgeWithSuppression("hash-f", "stopped", now + 1000, true);
+    expect(cache.isSuppressed("hash-other", "phone-f", afterExpiry)).toBe(true);
+    expect(cache.isSuppressed("hash-f", undefined, afterExpiry)).toBe(true);
+  });
+
+  it("fromSnapshot upgrades the phone index when a permanent duplicate without a phone hash follows a temporary phone entry", () => {
+    const cache = ExternalProspectCache.fromSnapshot({
+      prospects: [],
+      personaLocks: {},
+      tombstones: [
+        {
+          dedupeHash: "hash-g",
+          phoneHash: "phone-g",
+          city: "nyc",
+          reason: "declined",
+          suppressedAtMs: now,
+          suppressUntilMs: now + 86_400_000,
+          permanent: false,
+        },
+        { dedupeHash: "hash-g", city: "nyc", reason: "stopped", suppressedAtMs: now + 1000, permanent: true },
+      ],
+    }, secret, { nowMs: now + 2000 });
+    expect(cache.isSuppressed("hash-other", "phone-g", afterExpiry)).toBe(true);
+    expect(cache.isSuppressed("hash-g", undefined, afterExpiry)).toBe(true);
+  });
 });
