@@ -21,8 +21,19 @@ describe("resolveCity embedded unambiguous neighborhood", () => {
     expect(resolveCity("meet in FiDi")).toBeUndefined();
   });
 
+  test("does not resolve neighborhoods from two cities, whatever the alias lengths", () => {
+    expect(resolveCity("Williamsburg and Wynwood")).toBeUndefined();
+    expect(resolveCity("Wynwood and Williamsburg")).toBeUndefined();
+    expect(resolveCity("pickup in Williamsburg or Wynwood")).toBeUndefined();
+  });
+
+  test("still resolves two neighborhoods from the same city", () => {
+    expect(resolveCity("Williamsburg and Bushwick")).toBe("nyc");
+  });
+
   test("does not resolve a negated neighborhood, but a later valid one wins", () => {
     expect(resolveCity("not in Williamsburg")).toBeUndefined();
     expect(resolveCity("not in Williamsburg, pickup in Wynwood")).toBe("miami");
+    expect(resolveCity("not in Wynwood, pickup in Williamsburg")).toBe("nyc");
   });
 });

@@ -1619,32 +1619,31 @@ export function resolveCity(text: string): CityId | undefined {
   }
   const uniqueHoodOwner = globalNeighborhoodOwner.get(q);
   if (uniqueHoodOwner) return uniqueHoodOwner;
-  for (const idx of indexRegistry.values()) {
-    if (idx.normName && new RegExp(`\\b${idx.normName}\\b`).test(q)) return idx.spec.id;
-    for (let i = 0; i < idx.longNormAliases.length; i++) {
-      if (new RegExp(`\\b${idx.longNormAliases[i]!}\\b`).test(q)) return idx.spec.id;
-    }
-  }
-  let bestOwner: CityId | undefined;
-  let bestLen = 0;
-  let tied = false;
-  for (const [alias, owner] of globalNeighborhoodOwner) {
-    if (!owner || alias.length < 4 || alias.length < bestLen) continue;
+  const mentions: { owner: CityId; start: number; end: number }[] = [];
+  const collect = (alias: string, owner: CityId) => {
     const pattern = new RegExp(`\\b${alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "g");
     for (const match of q.matchAll(pattern)) {
       const before = q.slice(0, match.index);
       if (/\b(?:not|never|no longer)(?:\s+(?:really|actually|currently|living|based))?(?:\s+(?:in|near|at|from))?\s*$/.test(before)) continue;
-      if (alias.length > bestLen) {
-        bestOwner = owner;
-        bestLen = alias.length;
-        tied = false;
-      } else if (owner !== bestOwner) {
-        tied = true;
-      }
+      mentions.push({ owner, start: match.index, end: match.index + match[0].length });
       break;
     }
+  };
+  for (const idx of indexRegistry.values()) {
+    if (idx.normName) collect(idx.normName, idx.spec.id);
+    for (const alias of idx.longNormAliases) collect(alias, idx.spec.id);
   }
-  return tied ? undefined : bestOwner;
+  for (const [alias, owner] of globalNeighborhoodOwner) {
+    if (owner && alias.length >= 4) collect(alias, owner);
+  }
+  mentions.sort((a, b) => b.end - b.start - (a.end - a.start));
+  const accepted: { owner: CityId; start: number; end: number }[] = [];
+  for (const mention of mentions) {
+    if (accepted.some((m) => mention.start < m.end && m.start < mention.end)) continue;
+    if (accepted.some((m) => m.owner !== mention.owner)) return undefined;
+    accepted.push(mention);
+  }
+  return accepted[0]?.owner;
 }
 
 /** Resolve a neighborhood name or alias within a city using pre-indexed aliases; returns undefined if unknown. */
