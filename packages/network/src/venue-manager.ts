@@ -225,8 +225,8 @@ export class VenueManager {
     this.provider = opts.provider;
     this.onClosureReport = opts.onClosureReport;
     this.sufficiencyThreshold = opts.sufficiencyThreshold ?? defaultLocalSufficiencyThreshold;
-    this.apiBudgetRemaining = opts.apiBudgetRemaining ?? 100;
-    this.initialApiBudget = this.apiBudgetRemaining;
+    this.initialApiBudget = sanitizeBudgetCap(opts.apiBudgetRemaining ?? 100);
+    this.apiBudgetRemaining = this.initialApiBudget;
     this.defaultSeedMode = opts.seedVenues === undefined;
     const seeds = opts.seedVenues ?? ALL_SEED_VENUES;
     for (const v of seeds) {
@@ -576,11 +576,12 @@ export class VenueManager {
     this.openCheckCount = state.openCheckCount ?? 0;
     const budgetCap = sanitizeBudgetCap(state.initialApiBudget ?? this.initialApiBudget);
     this.initialApiBudget = budgetCap;
+    const remainingFromFetchCount = Number.isFinite(this.externalFetchCount)
+      ? Math.max(0, budgetCap - Math.max(0, Math.floor(this.externalFetchCount)))
+      : 0;
     this.apiBudgetRemaining =
       state.apiBudgetRemaining === undefined
-        ? Number.isFinite(this.externalFetchCount)
-          ? Math.max(0, budgetCap - Math.max(0, Math.floor(this.externalFetchCount)))
-          : 0
-        : sanitizeBudgetRemaining(state.apiBudgetRemaining, budgetCap);
+        ? remainingFromFetchCount
+        : Math.min(sanitizeBudgetRemaining(state.apiBudgetRemaining, budgetCap), remainingFromFetchCount);
   }
 }

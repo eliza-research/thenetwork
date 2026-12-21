@@ -127,4 +127,79 @@ describe("VenueManager external API budget persistence", () => {
     expect(searches).toBe(0);
     expect(vm.exportState().apiBudgetRemaining).toBe(0);
   });
+
+  test("corrupt constructor budget is sanitised fail-closed", () => {
+    const cases: Array<[number, number]> = [
+      [Number.NaN, 0],
+      [Number.POSITIVE_INFINITY, 0],
+      [Number.NEGATIVE_INFINITY, 0],
+      [1.9, 1],
+      [-5, 0],
+    ];
+    for (const [budget, expected] of cases) {
+      const vm = new VenueManager({ seedVenues: [], apiBudgetRemaining: budget });
+      const exported = JSON.parse(JSON.stringify(vm.exportState()));
+      expect(exported.apiBudgetRemaining).toBe(expected);
+      expect(exported.initialApiBudget).toBe(expected);
+    }
+  });
+
+  test("imported remaining reconciles against external fetch count", () => {
+    const cases: Array<[number, number, number]> = [
+      [100, 999, 0],
+      [80, 30, 70],
+      [50, 30, 50],
+      [100, Number.NaN, 0],
+    ];
+    for (const [remaining, fetchCount, expected] of cases) {
+      const vm = new VenueManager({ seedVenues: [], apiBudgetRemaining: 100 });
+      vm.importState({
+        venues: [],
+        visited: [],
+        rejected: [],
+        externalFetchCount: fetchCount,
+        openCheckCount: 0,
+        apiBudgetRemaining: remaining,
+        initialApiBudget: 100,
+        customCatalog: true,
+      });
+      expect(vm.exportState().apiBudgetRemaining).toBe(expected);
+    }
+  });
+
+  test("Infinity is fail-closed as a cap but clamps to the cap as a remaining", () => {
+    const constructed = new VenueManager({
+      seedVenues: [],
+      apiBudgetRemaining: Number.POSITIVE_INFINITY,
+    });
+    expect(constructed.exportState().initialApiBudget).toBe(0);
+    expect(constructed.exportState().apiBudgetRemaining).toBe(0);
+
+    const importedRemaining = new VenueManager({ seedVenues: [], apiBudgetRemaining: 2 });
+    importedRemaining.importState({
+      venues: [],
+      visited: [],
+      rejected: [],
+      externalFetchCount: 0,
+      openCheckCount: 0,
+      apiBudgetRemaining: Number.POSITIVE_INFINITY,
+      initialApiBudget: 2,
+      customCatalog: true,
+    });
+    expect(importedRemaining.exportState().apiBudgetRemaining).toBe(2);
+
+    const importedCap = new VenueManager({ seedVenues: [], apiBudgetRemaining: 2 });
+    importedCap.importState({
+      venues: [],
+      visited: [],
+      rejected: [],
+      externalFetchCount: 0,
+      openCheckCount: 0,
+      apiBudgetRemaining: 2,
+      initialApiBudget: Number.POSITIVE_INFINITY,
+      customCatalog: true,
+    });
+    expect(importedCap.exportState().initialApiBudget).toBe(0);
+    expect(importedCap.exportState().apiBudgetRemaining).toBe(0);
+  });
 });
