@@ -149,9 +149,7 @@ function preferredActivity(current: string | undefined, activity: string): strin
 }
 
 export function isNonDrinkerProfile(p: LoveProfile): boolean {
-  if (p.redLines) return p.redLines.nonDrinker;
-  const drink = p.values.drinking?.trim().toLowerCase() ?? "";
-  return DRINKING_VALUE_NON_DRINKER_TOKENS.has(drink);
+  return profileRedLinesOf(p).nonDrinker;
 }
 
 /** Soft borough/river transit friction multiplier in [0.85, 1.00] (preserves formal loveRadius mile gate). */
@@ -311,26 +309,20 @@ function freeMaskOf(p: LoveProfile): number {
   return mask;
 }
 
-function sharedSortedStrings(a: readonly string[], b: readonly string[]): number {
-  const al = a.length, bl = b.length;
-  if (al === 0 || bl === 0) return 0;
-  let i = 0, j = 0, count = 0;
-  while (i < al && j < bl) {
-    const x = a[i]!, y = b[j]!;
-    if (x === y) { count++; i++; j++; }
-    else if (x < y) i++;
-    else j++;
-  }
-  return count;
-}
-
 function sharedInterestsCount(a: LoveProfile, b: LoveProfile): number {
   const ai = a.interests, bi = b.interests;
   const al = ai.length, bl = bi.length;
   if (al === 0 || bl === 0) return 0;
-  if (al <= 12 && bl <= 12) return sharedSortedStrings(ai, bi);
+  const [small, large] = al <= bl ? [ai, bi] : [bi, ai];
+  const seen = new Set<string>();
+  const lookup = large.length > 8 ? new Set(large) : undefined;
   let count = 0;
-  for (let i = 0; i < al; i++) if (bi.includes(ai[i]!)) count++;
+  for (let i = 0; i < small.length; i++) {
+    const tag = small[i]!;
+    if (seen.has(tag)) continue;
+    seen.add(tag);
+    if (lookup ? lookup.has(tag) : large.includes(tag)) count++;
+  }
   return count;
 }
 
