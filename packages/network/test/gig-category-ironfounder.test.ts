@@ -24,3 +24,9 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a mover in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("open/hyphenated iron founder forms are labor_moving (reviewer)", () => {
+  expect(parseGigPosting("post a gig: need an iron founder in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need 2 iron-founders in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+  expect(parseGigPosting("post a gig: need iron-founding in Brooklyn, $50/hr").category).toBe("labor_moving");
+});
