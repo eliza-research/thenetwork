@@ -9,7 +9,7 @@ const HELD = new Set(["COMPLETED", "FEEDBACK_COLLECTED"]);
 
 export const isHeld = (o: ObsOpportunity) => HELD.has(o.state);
 export function meanEnjoyment(o: ObsOpportunity): number {
-  const v = Object.values(o.enjoyment);
+  const v = Object.values(o.enjoyment).filter(Number.isFinite).map(x => Math.min(1, Math.max(0, x)));
   return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0;
 }
 
