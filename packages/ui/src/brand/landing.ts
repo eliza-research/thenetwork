@@ -60,7 +60,7 @@ export function landingLinks(app: AppKey, { textLine, siteHost = "", messagesRea
   const location = `${promptHost(app, siteHost)}${promptSkillPath}`;
   const joinMessage = `${joinMessagePrefix}${joinKeyword(app)}`;
   return {
-    prompt: `${promptLead}${location}${promptTail}`,
+    prompt: `${promptLead}${location}${promptTail(app)}`,
     skillUrl: `https://${location}`,
     joinMessage,
     textLine,

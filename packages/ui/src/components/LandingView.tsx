@@ -58,7 +58,7 @@ export function LandingView({ brand, links, state, promptRef, onCopy, onChooseAg
         {landingShows("HeadlineItem") && <Headline lead={brand.headlineLead} mark={brand.headlineMark} tail={brand.headlineTail} className={network ? "leading-tight" : undefined} />}
         {network && (
           <div className="mt-5 flex max-w-xl flex-col gap-4">
-            <p className="text-lg text-balance">New members need an invitation by phone or link. Introductions paused.</p>
+            <p className="text-lg text-balance">Web signup requires a phone invitation or link. Introductions paused.</p>
             <details className="rounded-xl border border-border" onToggle={event => { if (event.currentTarget.open && !idea) setIdea(1); }}>
               <summary className={cn(focusRing, "cursor-pointer rounded-xl px-4 py-3 font-medium")}>Solo plan · No signup</summary>
               <div className="flex flex-col items-start gap-3 px-4 pb-4">
@@ -66,7 +66,7 @@ export function LandingView({ brand, links, state, promptRef, onCopy, onChooseAg
                 {state.mounted && idea > 0 ? <Button type="button" variant="outline" onClick={() => setIdea(idea % plans.length + 1)}>Another plan</Button> : null}
               </div>
             </details>
-            <p className="font-medium">Choose your assistant</p>
+            <p className="font-medium">Paste in chat</p>
           </div>
         )}
         {landingShows("PromptItem") && (

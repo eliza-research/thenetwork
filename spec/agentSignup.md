@@ -1,6 +1,6 @@
 # Sign up through the person's own agent
 
-A person asks their own agent to help join an app. The agent drafts the profile in conversation. For ntwrk.party, slop.date and friends.help, the app's native connector brings the person to their own browser for phone confirmation, enrollment and authorization. The browser owns credentials and signup consent. A narrowly authorized connector records the approved profile through MCP afterward. [Connector browser authorization](oauthBrowserAuthorization.md) and [connector tools](connectorTools.md) define the serving rules. The agent never uses a website account portal, a direct phone API or a private cookie jar.
+The Network starts in the person's current conversation. A person can get a plan or review a draft without installing anything or giving an agent access. An existing connection can carry out a separately approved signup. This story also covers the signup steps for the other apps.
 
 The site build checks the step markers of each served skill and of each plugin snapshot against this model. It replays every path of the model through the marked steps: with the connector tools, after the connector setup step, without them, and each stop at each marked step. This checks documented step order. The app and connector independently enforce membership and OAuth authority on each request. The model keeps no phone numbers, codes, invitation secrets or profile values.
 
@@ -10,14 +10,16 @@ The site build checks the step markers of each served skill and of each plugin s
 
 ### The selected app determines the available transport
 
-The three native connector skills require that exact app's supported connector. Reading a skill gives no tools or grants. When the agent does not have the app's connector tools, it first checks whether the client can add a supported connector for the selected app. If the client can add one, the agent tells the person to add this app's own endpoint in the client's connector settings, and then to continue in the same conversation. This endpoint is on ntwrk.party for every app ([connector tools](connectorTools.md)): `https://ntwrk.party/mcp` for The Network and `https://ntwrk.party/mcp/<app>` for each other app, with `/openai` added in ChatGPT. The skill names the endpoint and the app. The agent gives this setup step one time only. Only after this check can the agent choose a path without connector tools. A native skill without connector tools then stops before it asks for a profile, with "Signup isn't supported in this agent yet." The OpenAI surface serves every app from ntwrk.party, so a ChatGPT client gets the setup step for slop.date too, with `https://ntwrk.party/mcp/slop/openai`. Career retains its existing connector and Messages paths, pending separate production qualification. On the Career connector path, the person confirms their own phone and chooses access in their own browser before the agent checks the status.
+The Network checks only for tools already available for this app. It never asks the person to add a connector, visit settings or switch agents. With no tools, the person edits a draft in the conversation. An approved draft alone cannot save a profile, grant text consent or sign anyone up. The agent can offer the independent Messages entry if the person asks to continue and the site offers it. That link contains just the join keyword. The person sends the text. The direct phone conversation applies its own eligibility and permission checks. Never ask the person to paste a code or credential in chat.
+
+Friends and Love check whether the client can add the app's connector. If possible they give one setup step. Without an available connector they stop before collecting a profile. Career retains its own connector and Messages paths. All existing connections are scoped to the selected app ([connector tools](connectorTools.md)).
 
 ```quint
 import brandIdentity.* from "./brandIdentity"
 import agentPhoneHandoff as H from "./agentPhoneHandoff"
 
-type Transport = TransportUndecided | NativeConnectorHandoff | ConnectorHandoff | MessagesHandoff | NoTransport
-type SkillKind = NativeConnectorSkill | CareerSkill
+type Transport = TransportUndecided | NativeConnectorHandoff | ConnectorHandoff | MessagesHandoff | ConversationDraft | NoTransport
+type SkillKind = NativeConnectorSkill | CareerSkill | NetworkSkill
 type ConnectorSetup = SetupNotChecked | SetupOffered | SetupImpossible
 type AgeBand = AgeNotStated | Under13 | Teen | Adult
 type SignupPhase =
@@ -26,7 +28,7 @@ type SignupPhase =
   ReadyForHandoff | HandedOff | CheckingStatus | ExistingMember |
   NeedsInvite | InvitationUnavailable | OnReview | MessagesStopped |
   SaveUnconfirmed | ReadyToSubmit | ConfirmingProfile | ProfileNotSent |
-  Saved | HandedToMessages
+  Saved | HandedToMessages | DraftReady
 type AgentSignup = {
   phase: SignupPhase,
   transport: Transport,
@@ -46,11 +48,16 @@ pure val initial: AgentSignup = {
 }
 
 pure def skillKindFor(app: AppKey): SkillKind =
-  if (app == Career) CareerSkill else NativeConnectorSkill
+  if (app == Ntwrk) NetworkSkill else if (app == Career) CareerSkill else NativeConnectorSkill
 
 pure def transportFor(skillKind: SkillKind, connectorTools: bool): Transport =
   if (skillKind == CareerSkill) (if (connectorTools) ConnectorHandoff else MessagesHandoff)
-  else if (connectorTools) NativeConnectorHandoff else NoTransport
+  else if (connectorTools) NativeConnectorHandoff
+  else if (skillKind == NetworkSkill) ConversationDraft else NoTransport
+
+pure def lawNetworkNeedsNoSetup(connectorTools: bool): bool =
+  transportFor(skillKindFor(Ntwrk), connectorTools) ==
+    (if (connectorTools) NativeConnectorHandoff else ConversationDraft)
 
 pure def lawNativeSkillRequiresItsConnector(connectorTools: bool): bool =
   (transportFor(NativeConnectorSkill, connectorTools) == NativeConnectorHandoff) iff connectorTools
@@ -66,8 +73,10 @@ pure def canResumeAfterConnector(s: AgentSignup): bool = s.phase == AwaitingConn
 
 pure def resumeAfterConnector(s: AgentSignup): AgentSignup = { ...s, phase: CheckingCapability }
 
-pure def canChooseTransport(s: AgentSignup, connectorTools: bool): bool =
-  s.phase == CheckingCapability and (connectorTools or s.connectorSetup != SetupNotChecked)
+pure def canChooseTransport(s: AgentSignup, skillKind: SkillKind, connectorTools: bool): bool =
+  s.phase == CheckingCapability and
+  (if (skillKind == NetworkSkill) s.connectorSetup == SetupNotChecked
+   else connectorTools or s.connectorSetup != SetupNotChecked)
 
 pure def chooseTransport(s: AgentSignup, skillKind: SkillKind, connectorTools: bool): AgentSignup =
   val chosen = transportFor(skillKind, connectorTools)
@@ -82,6 +91,10 @@ pure def alwaysAwaitingConnectorWasOffered(s: AgentSignup): bool =
 
 pure def alwaysNoConnectorPathFollowsSetupCheck(s: AgentSignup): bool =
   (s.transport == NoTransport or s.transport == MessagesHandoff) implies s.connectorSetup != SetupNotChecked
+
+pure def alwaysDraftStaysInChat(s: AgentSignup): bool =
+  s.transport == ConversationDraft implies
+    (s.connectorSetup == SetupNotChecked and s.submits == 0 and s.handoffs == 0 and not(s.browserEnrolled))
 
 pure def canReadAppFacts(s: AgentSignup): bool = s.phase == ReadingApp and s.transport == NativeConnectorHandoff
 
@@ -127,7 +140,7 @@ pure def decideApproval(s: AgentSignup, decision: H::Approval): AgentSignup =
     { ...s, approved: true, phase:
       if (s.transport == NativeConnectorHandoff) ReadyForHandoff
       else if (s.transport == ConnectorHandoff) HandedOff
-      else HandedToMessages }
+      else if (s.transport == ConversationDraft) DraftReady else HandedToMessages }
   else if (decision == H::AskChanges) { ...s, phase: Drafting }
   else { ...s, phase: Declined }
 
@@ -311,11 +324,12 @@ pure def refinesH(s: AgentSignup): H::PhoneHandoff =
 type SignupReport =
   ReportWorking | ReportSaved | ReportSaveUnconfirmed | ReportAlreadyMember | ReportUnderAge |
   ReportInviteNeeded | ReportInviteUnavailable | ReportOnHold | ReportStopped | ReportUnsupported |
-  ReportNotSaved | ReportDeclined | ReportOtherApp | ReportSendTheText
+  ReportNotSaved | ReportDeclined | ReportOtherApp | ReportSendTheText | ReportDraftOnly
 
 pure def reportFor(phase: SignupPhase): SignupReport =
   if (phase == Saved) ReportSaved
   else if (phase == SaveUnconfirmed) ReportSaveUnconfirmed
+  else if (phase == DraftReady) ReportDraftOnly
   else if (phase == HandedToMessages) ReportSendTheText
   else if (phase == ExistingMember) ReportAlreadyMember
   else if (phase == BelowJoinAge) ReportUnderAge
@@ -331,6 +345,7 @@ pure def reportFor(phase: SignupPhase): SignupReport =
 
 pure def endReportFor(transport: Transport): SignupReport =
   if (transport == NativeConnectorHandoff or transport == ConnectorHandoff) ReportSaved
+  else if (transport == ConversationDraft) ReportDraftOnly
   else if (transport == MessagesHandoff) ReportSendTheText
   else ReportUnsupported
 
@@ -346,6 +361,8 @@ pure def sometimesSavedWithBrowserInvitation(s: AgentSignup): bool =
   s.phase == Saved and s.transport == NativeConnectorHandoff and s.inviteOnly and s.inviteAccepted
 pure def sometimesSavedThroughCareerConnector(s: AgentSignup): bool =
   s.phase == Saved and s.transport == ConnectorHandoff
+pure def sometimesDraftedInChat(s: AgentSignup): bool =
+  s.phase == DraftReady and s.transport == ConversationDraft and s.approved
 pure def sometimesHandedToMessages(s: AgentSignup): bool = s.phase == HandedToMessages
 pure def sometimesExistingMember(s: AgentSignup): bool = s.phase == ExistingMember
 pure def sometimesUnconfirmed(s: AgentSignup): bool = s.phase == SaveUnconfirmed
@@ -364,6 +381,12 @@ pure def sometimesDeclined(s: AgentSignup): bool = s.phase == Declined
 pure def sometimesWrongApp(s: AgentSignup): bool = s.phase == WrongApp
 pure def sometimesProfileNotSent(s: AgentSignup): bool = s.phase == ProfileNotSent
 pure def sometimesMessagesStopped(s: AgentSignup): bool = s.phase == MessagesStopped
+
+pure val eval_witness_sometimesDraftedInChat = (
+  ("chooseTransport", NetworkSkill, false),
+  ("draftProfile", Adult),
+  ("decideApproval", H::ApproveExact)
+)
 
 pure val eval_witness_sometimesSavedThroughCareerConnector = (
   ("chooseTransport", CareerSkill, true),

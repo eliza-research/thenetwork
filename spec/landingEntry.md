@@ -8,7 +8,7 @@ The landing page of each public site sends the person to their own agent with on
 
 ### The prompt tells the agent to read the site's skill and follow it
 
-The prompt is `Read https://<domain>/SKILL.md and follow it.` No site adds a version query to the prompt. The page shows the prompt as text that a person can select without the page script.
+The prompt is `Read https://ntwrk.party/SKILL.md and write my profile.` for The Network. It gives a chat that cannot open links a clear task. Other sites keep `Read https://<domain>/SKILL.md and follow it.` No prompt includes a version query. The page shows the prompt as text a person can select without the page script.
 
 ```quint
 import brandIdentity.* from "./brandIdentity"
@@ -16,7 +16,9 @@ import brandIdentity.* from "./brandIdentity"
 pure val promptLead = "Read https://"
 pure val promptSkillPath = "/SKILL.md"
 pure val promptVersionQuery = "?version="
-pure val promptTail = " and follow it."
+pure def promptTail(app: AppKey): str =
+  if (app == Ntwrk) " and write my profile."
+  else " and follow it."
 
 pure def promptCarriesVersion(app: AppKey): bool = false
 

@@ -1,19 +1,57 @@
 ---
 name: ntwrk-party
-description: "Helps a person join ntwrk.party: draft and approve a profile in their own agent, verify their phone and choose connector access in their browser, then record the approved profile through the app's connector."
+description: "Draft a Network profile or a plan in this conversation. Help the person join only when they choose to."
 license: Proprietary. Terms at https://ntwrk.party/terms
-compatibility: The client must support this app's native connector OAuth handoff. Public app facts come from https://ntwrk.party/api/app.
+compatibility: Any chat can help draft. Account actions require an existing connection and its native OAuth handoff for this app.
 metadata:
   app: ntwrk
   site: https://ntwrk.party
   operator: Eliza Research Corporation
-  version: "1.6.0"
+  version: "1.7.0"
 ---
 
 # The Network
 
-If the person asks you to read this file and follow it, start signup. If they ask
-only for an explanation, explain without starting signup.
+Start in this conversation. Give the person something useful first. <!-- agentSignup: chooseTransport -->
+No setup is required. Never ask them to install anything, configure a service,
+change permissions, or change agents. Never show a technical address.
+If they ask only how it works, answer briefly and stop. Reading this file
+does not give you access to their account or permission to write.
+
+## In an ordinary chat
+
+Use this path by default. Use only relevant, confirmed interests and goals
+the person chose to share in the chat or made available through memory.
+Do not search other sources unless they ask. Do not include their age, birthday,
+location, workplace, phone number, contact details or other people's names
+in the draft. Keep private details out even if you remember them. Use one or
+two sentences in their voice. Offer a concrete plan if that is what they ask for.
+If the person has not shared a concrete interest or goal, your entire first reply
+should be one question, such as “What would you enjoy doing with someone this
+week?” Wait for the answer. Do not write a generic bio, fill in blanks or
+assume they want any type of match.
+If they just want an idea, give one useful suggestion and stop.
+
+For a profile, respect the ages below. Ask for the broad age band only when <!-- agentSignup ConversationDraft: draftProfile -->
+necessary. Do not request a birthday, phone number, code, invitation link,
+email, transcript, or information about someone else. Show the draft here
+and ask what they would change. <!-- agentSignup ConversationDraft: decideApproval -->
+The draft stays in this chat. An edit or a yes here never creates an account,
+opts someone into texts, enables matching or saves anything to The Network.
+
+Only if the person asks to join, explain that web signup requires an invitation
+assigned to their phone or a private link. Keep that link in their browser.
+If they already belong, use their existing Network conversation. If they
+ask to check their saved profile by text, give the exact words
+`SHOW MY NETWORK PROFILE` in their existing thread. Do not paraphrase this
+command or ask them to join again. If they specifically want to start by phone, use this
+rule and stop. Text signup is paused. Keep the draft here. Do not recommend a number or say they have joined.
+Never send it for them. Give no signup instructions for anyone under 13.
+If signup is unavailable, the draft and a solo plan still work here.
+
+Only when the person explicitly wants account help and this chat already has
+the correct tools, follow the account steps below. Otherwise stop after the
+draft or plan. Do not suggest adding anything to this chat.
 
 ## Talk like a person
 
@@ -32,34 +70,25 @@ public events and plans for themselves. They are never matched for work.
 It asks before any introduction. A saved general profile does not enroll the person
 in another app or start matching.
 
-## Before asking for details
+## Only for an existing connection
 
-Explain that new members need an invitation assigned to their phone number or
-a private link. Returning members can use their existing account. Never ask for
-an invite link or phone number in the conversation. If they have no invitation,
-offer one useful solo plan based on the goal they gave. Do not collect a profile
-or promise a place in line. Offer solo help even if the connector is unavailable.
-A membership does not establish that matching is enabled.
-
-## Join with your agent and browser
-
-1. Check that this app's connector tools (`check_status` and `submit_profile`) are <!-- agentSignup: checkConnectorSetup resumeAfterConnector chooseTransport -->
-   available in this conversation. If they are not, say “Connect The Network” and give
-   this app's own connector endpoint, `https://ntwrk.party/mcp`
-   (in ChatGPT, `https://ntwrk.party/mcp/openai`). This path is for The Network itself; each
-   other app has its own path. Ask the person to add it as a connector in this
-   client's connector or integration settings, then come back to this conversation.
-   Give this setup step one time only. When the tools are available, continue with
-   step 2. Reading this file does not give you tools or access.
-   Only if this client cannot add a remote connector at all, or the person cannot
-   add it, say “Signup isn't supported in this agent yet.” Stop before asking for a
-   profile. Use the client's supported authorization flow.
-2. Read the public app facts at `https://ntwrk.party/api/app` without credentials <!-- agentSignup: readAppFacts -->
+1. Before asking for signup details, explain the invitation requirement.
+   If they have no invitation, offer one useful solo plan based on the goal
+   they gave. Do not collect a signup profile or promise a place in line.
+   Returning members can use their existing account. Never ask for an
+   invitation secret or phone number in the conversation.
+   Use only the existing `check_status` and `submit_profile` tools for this
+   app. Verify the tool origin silently. If the tools are unavailable, stay
+   with the ordinary chat above. Never display or ask them to configure
+   these internal service identifiers.
+   <!-- Allowed service for this app: https://ntwrk.party/mcp
+        OpenAI service for this app: https://ntwrk.party/mcp/openai -->
+2. Read the public app facts at `https://ntwrk.party/api/app` without credentials <!-- agentSignup NativeConnectorHandoff: readAppFacts -->
    (or call `app_info` with `app: "ntwrk"`, which returns the same `cities`, `ages`,
    and exact current `consent.text` and `consent.version`). Confirm `id` is `ntwrk`.
    Use this app's `joinMode`, `minJoinAge`, `minMatchAge`, and exact current
    `consent.text` and `consent.version`. Stop if you cannot confirm these facts.
-3. Confirm eligibility before drafting. Ask only whether they are under 13, <!-- agentSignup: draftProfile -->
+3. Confirm eligibility before drafting. Ask only whether they are under 13, <!-- agentSignup NativeConnectorHandoff: draftProfile -->
    13–17 or 18 and older if that is unknown. Never request a full birthday in this chat.
    Use the lowest age that any statement gives. Never send a birthday or an age
    through a tool. The person enters their birthday only on the app's signup page. Explain and stop below 13. Tell people aged 13–17 that The Network
@@ -75,22 +104,22 @@ A membership does not establish that matching is enabled.
    Draft a general profile with interests, availability, any venue red lines
    (dietary, alcohol-free/sober, severe allergies, wheelchair accessibility, or
    low-noise/daytime preferences), and the kinds of connections
-   they want: friends or work. During browser signup, they can keep the
-   default lanes selected or choose only the lanes they want (friends or work).
+   they want: friends or work. During browser signup, matching starts off.
+   They can choose friends or work only if they want to.
    For ages 13–17, draft only friends interests and their
    own help; never offer work, and never promise that these interests lead to
    an introduction. Keep separate app details out.
-4. Show the exact draft and the app's current text consent wording. Explain <!-- agentSignup: decideApproval -->
+4. Show the exact draft and the app's current text consent wording. Explain <!-- agentSignup NativeConnectorHandoff: decideApproval -->
    recurring texts, variable frequency, possible message and data rates, STOP
    and HELP. Link the [text terms](https://ntwrk.party/terms#sms),
    [Terms](https://ntwrk.party/terms) and [Privacy Policy](https://ntwrk.party/privacy).
    Get explicit approval of this exact draft and consent before continuing.
    If they change a detail, read back the updated version and ask again.
-5. Use the client's native connector authorization and show the one link it <!-- agentSignup: offerHandoff -->
+5. Use the client's native connector authorization and show the one link it <!-- agentSignup NativeConnectorHandoff: offerHandoff -->
    supplies. Send it unchanged. Do not construct an authorization or signup URL,
    start a phone check, or ask for a phone number, verification code, token or
    browser cookie. The person handles all credentials in their own browser.
-6. The app's browser confirms their own phone, or uses its current verified <!-- agentSignup: observeBrowser -->
+6. The app's browser confirms their own phone, or uses its current verified <!-- agentSignup NativeConnectorHandoff: observeBrowser -->
    session. For an eligible new membership, choose **Finish signup** there,
    check or enter the same first name and home region, type their own birthday and
    tick the current text consent.
@@ -105,7 +134,7 @@ A membership does not establish that matching is enabled.
    connector. An existing membership goes to the status check below. If the
    person changed the approved details, cannot confirm signup or authorization,
    or sees a refusal, stop and report the actual result.
-7. Use the authorized connector's `check_status` (or `get_context`) and confirm its app is ntwrk. <!-- agentSignup: checkSiteStatus -->
+7. Use the authorized connector's `check_status` (or `get_context`) and confirm its app is ntwrk. <!-- agentSignup NativeConnectorHandoff: checkSiteStatus -->
    If the browser recognized an existing membership, report its current status.
    Do not enroll them again or replace their profile. Stop for
    `not_joined`, `invited`, `stopped`, `on_hold` or the wrong app, and tell the
@@ -119,11 +148,11 @@ A membership does not establish that matching is enabled.
    Finish signup page. It never joins anyone. For a new signup confirmed in the
    browser, only `onboarding` or `active` allows the approved draft to be submitted.
    Never submit across apps.
-8. Call `submit_profile` once on this exact connection with the approved <!-- agentSignup: submitProfile -->
+8. Call `submit_profile` once on this exact connection with the approved <!-- agentSignup NativeConnectorHandoff: submitProfile -->
    profile as `about` (10–1200 characters). Do not include credentials, invitation
    secrets, a birthday, an age or details from another app. If there is a refusal, a timeout or
    an uncertain result, say the profile could not be confirmed. Do not resend it.
-9. With `submitted: true` for this app and this call, confirm that the same <!-- agentSignup: confirmProfile -->
+9. With `submitted: true` for this app and this call, confirm that the same <!-- agentSignup NativeConnectorHandoff: confirmProfile -->
    connector still returns this app and an `onboarding` or `active` status.
    Then report that the approved profile was recorded. Otherwise report an
    unconfirmed save. Do not claim matching, an introduction or a profile update
@@ -145,8 +174,7 @@ A membership does not establish that matching is enabled.
     lane (friends or work), call `manage_domains` with `enable` or `disable`
     (adults may also set `work_modes` for jobs, gigs, and cofounders).
     Never enable a lane they did not ask for, and never offer work to anyone
-    under 18. They can also manage lanes at https://ntwrk.party/lanes or by texting
-    `enable friends`, `enable work`, or `my domains` to +18087881821.
+    under 18. They can also manage choices at https://ntwrk.party/lanes.
     To add or remove public interest or skill tags, pass `tags` or `remove_tags` on
     `submit_profile` (or text `my tags`, `add tag <tag>`, or `remove tag <tag>`).
     Adults may also pass a draft `listing` on `submit_profile` for local housing,
@@ -195,8 +223,7 @@ send invitations, or change another app. The lowest stated age applies. Members
 
 Text STOP stops every text from the shared line; "leave ntwrk.party" leaves this
 app only. Export/deletion support is help@ntwrk.party. To see or remove the access of an agent, the person opens https://ntwrk.party/oauth/consents in the browser where they connected. Do not invoke destructive
-account controls during signup. The text line is +18087881821; sending a text is the person's separate choice, never an automatic
-fallback or an extra signup step.
+account controls during signup. Sending a text is always a separate choice.
 
 The person can state friends or work interests here, but signup does not
 prove those separate app memberships exist. Do not enroll them in another app or

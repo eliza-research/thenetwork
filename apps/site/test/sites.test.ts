@@ -254,8 +254,15 @@ describe.each(SITES)("$domain", (s) => {
       expect(skill).toContain(`Confirm \`id\` is \`${s.app}\``);
       expect(skill).toContain(`confirm its app is ${s.app}`);
       expect(skill).toMatch(/never submit across apps/i);
-      expect(skill).toContain(`“Connect ${s.app === "ntwrk" ? "The Network" : s.domain}” and give`);
-      expect(skill).toContain("then come back to this conversation");
+      if (s.app === "ntwrk") {
+        expect(skill).toContain("Start in this conversation.");
+        expect(skill).toContain("The draft stays in this chat.");
+        expect(skill).not.toMatch(/connector settings|integration settings|connect the network|add (it|a connector)|signup isn't supported in this agent|copy private address/i);
+        expect(skill).not.toContain("sms:");
+      } else {
+        expect(skill).toContain(`“Connect ${s.domain}” and give`);
+        expect(skill).toContain("then come back to this conversation");
+      }
       expect(skill).not.toContain("RESPONSE_STYLE");
       expect(skill).toContain(`https://ntwrk.party${hubPath(s.app)}/openai`);
       expect(skill).toContain("the person opens https://ntwrk.party/oauth/consents in the browser where they connected");
@@ -263,9 +270,11 @@ describe.each(SITES)("$domain", (s) => {
       expect(skill).not.toContain("cannot add this app's connector");
       if (["friendship", "love", "ntwrk"].includes(s.app)) {
         expect(skill).toContain("native connector authorization");
-        expect(skill).toContain(`this app's own connector endpoint, \`https://ntwrk.party${hubPath(s.app)}\``);
-        expect(skill).toContain(`(in ChatGPT, \`https://ntwrk.party${hubPath(s.app)}/openai\`)`);
-        expect(skill.replace(/\s+/g, " ")).toContain("Only if this client cannot add a remote connector at all, or the person cannot add it, say “Signup isn't supported in this agent yet.”");
+        if (s.app !== "ntwrk") {
+          expect(skill).toContain(`this app's own connector endpoint, \`https://ntwrk.party${hubPath(s.app)}\``);
+          expect(skill).toContain(`(in ChatGPT, \`https://ntwrk.party${hubPath(s.app)}/openai\`)`);
+          expect(skill.replace(/\s+/g, " ")).toContain("Only if this client cannot add a remote connector at all, or the person cannot add it, say “Signup isn't supported in this agent yet.”");
+        }
         expect(skill).toContain("the one link");
         expect(skill).toContain("**Finish signup**");
         expect(skill).toContain("**Allow**");
@@ -390,7 +399,12 @@ test("staging builds keep the served entry, skills and signed router on configur
     expect(enabledHome).toContain(`href="sms:${TEXT_LINE}?body=${encodeURIComponent(joinMessageFor(hub))}"`);
     expect(keywordApp(joinMessageFor(hub))).toBe("ntwrk");
     const hubSkill = readFileSync(join(hubDirectory, "SKILL.md"), "utf8");
-    const hubPrompt = `Read ${origins.ntwrk}/SKILL.md and follow it.`;
+    expect(hubSkill).toContain("Text signup is paused.");
+    expect(hubSkill).not.toContain("sms:");
+    const routedSkill = readFileSync(join(routed, "SKILL.md"), "utf8");
+    expect(routedSkill.match(/sms:[^)]+/g)).toEqual([`sms:${TEXT_LINE}?body=${encodeURIComponent(joinMessageFor(hub))}`]);
+    expect(routedSkill).not.toContain("Text signup is paused.");
+    const hubPrompt = `Read ${origins.ntwrk}/SKILL.md and write my profile.`;
     expect(hubHome).toContain(`https://chatgpt.com/?q=${encodeURIComponent(hubPrompt)}`);
     expect(hubHome).not.toContain("?version=");
     for (const origin of ["https://chatgpt.com/", "https://claude.ai/new", "https://grok.com/", "https://gemini.google.com/app", "https://www.perplexity.ai/search"]) {
@@ -470,7 +484,7 @@ test("landing pages keep agent onboarding and the Messages entry", () => {
     const home = read(s, "index.html");
     const version = skillVersion(read(s, "SKILL.md"));
     const skillUrl = skillUrlFor(s);
-    const prompt = `Read ${skillUrl} and follow it.`;
+    const prompt = `Read ${skillUrl} and ${s.app === "ntwrk" ? "write my profile." : "follow it."}`;
     const q = encodeURIComponent(prompt);
     const options = { skillVersion: version, textLine: TEXT_LINE };
     const desktop = renderLanding(s.key, mounted("OtherDesktop"), options);
@@ -513,8 +527,8 @@ test("landing pages keep agent onboarding and the Messages entry", () => {
     if (s.app === "ntwrk") {
       expect(home).not.toContain('href="sms:');
       expect(home).toContain("iMessage signup paused");
-      expect(home.indexOf("New members need an invitation")).toBeGreaterThan(0);
-      expect(home.indexOf("New members need an invitation")).toBeLessThan(home.indexOf("Open in ChatGPT"));
+      expect(home.indexOf("Web signup requires a phone invitation or link")).toBeGreaterThan(0);
+      expect(home.indexOf("Web signup requires a phone invitation or link")).toBeLessThan(home.indexOf("Open in ChatGPT"));
     } else {
       expect(home, s.domain).toContain("Use in iMessage");
       expect(home, s.domain).toContain(`href="sms:${TEXT_LINE}?body=${encodeURIComponent(joinMessageFor(s))}"`);

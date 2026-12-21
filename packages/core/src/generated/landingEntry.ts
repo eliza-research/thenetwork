@@ -39,8 +39,6 @@ export const promptLead: string = "Read https://";
 export const promptSkillPath: string = "/SKILL.md";
 /** Story: Take the signup prompt to my agent / The prompt tells the agent to read the site's skill and follow it (spec/landingEntry.md) */
 export const promptVersionQuery: string = "?version=";
-/** Story: Take the signup prompt to my agent / The prompt tells the agent to read the site's skill and follow it (spec/landingEntry.md) */
-export const promptTail: string = " and follow it.";
 /** Story: Take the signup prompt to my agent / The Copy button shows only when the page script runs (spec/landingEntry.md) */
 export const initial: Landing = { mounted: false, device: "NotDetected", copy: "CopyHidden", status: "StatusEmpty", messages: "MessagesIdle", messageCopied: false, agentFollowed: false, lastAgent: "ChatGpt", statusAgent: "ChatGpt" };
 /** Story: Open my agent from its tile / The agent row lists nine agents in a fixed order, each with a kind, a name, a logo and a link (spec/landingEntry.md) */
@@ -74,6 +72,12 @@ export const neverOnLanding: LandingItem[] = (["SignInItem", "SettingsItem", "Da
 //@ pure
 export function inv(current: Landing): boolean {
   return alwaysCopyButtonNeedsScript(current) && alwaysDeviceKnownOnlyWithScript(current) && alwaysFollowedAgentHasLink(current) && alwaysNoDesktopAgentOnPhone(current) && alwaysAgentStatusNamesPressedAgent(current) && alwaysWaitOnlyWhereMessagesOpens(current) && alwaysLinkFollowedOnlyWithoutScript(current) && alwaysFallbackNeedsScript(current) && alwaysStatusNeedsScript(current);
+}
+
+/** Story: Take the signup prompt to my agent / The prompt tells the agent to read the site's skill and follow it (spec/landingEntry.md) @throws {never} */
+//@ pure
+export function promptTail(app: brandIdentity_AppKey): string {
+  return app === "Ntwrk" ? " and write my profile." : " and follow it.";
 }
 
 /** Story: Take the signup prompt to my agent / The prompt tells the agent to read the site's skill and follow it (spec/landingEntry.md) @throws {never} */

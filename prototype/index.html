@@ -239,7 +239,7 @@
       }
 
       function promptText() {
-        return `Read https://${state.brand.domain}/SKILL.md and follow it.`;
+        return `Read https://${state.brand.domain}/SKILL.md and ${state.brand.app === "ntwrk" ? "write my profile." : "follow it."}`;
       }
 
       function joinMessage() {
@@ -395,12 +395,13 @@
           </header>
           <main id="main" class="landing-wrap landing-main">
             <h1 class="landing-headline" data-proto-id="landing-headline">${P.escapeHtml(b.headlineLead)}<mark>${P.escapeHtml(b.headlineMark)}</mark>${P.escapeHtml(b.headlineTail)}</h1>
-            ${b.id === "network" ? `<p>New members need an invitation by phone or link. Introductions paused.</p>
+            ${b.id === "network" ? `<p>Web signup requires a phone invitation or link. Introductions paused.</p>
             <details class="card" data-proto-id="solo-plan">
               <summary>Solo plan · No signup</summary>
               <p data-idea>Take a short walk in daylight. Photograph three details in the same color. Make a three-picture story.</p>
               <button class="btn btn-outline" type="button" data-next-plan>Another plan</button>
-            </details>` : ""}
+            </details>
+            <p>Paste in chat</p>` : ""}
             <div class="prompt-box" data-proto-id="prompt-copy-box">
               <code class="prompt-code" data-proto-id="prompt-text">${P.escapeHtml(q)}</code>
               ${mounted ? `<button type="button" class="btn btn-primary prompt-copy-btn" data-copy-prompt data-proto-id="copy-prompt-btn">${P.escapeHtml(copyLabel())}</button>` : ""}
