@@ -21,14 +21,19 @@ export function hiddenFree(p: Persona, t: number, seed: number | string, city: C
   const h = lp.hour + lp.minute / 60, d = lp.weekday;
   const { wake, sleep, busyBlocks, freeEvenings } = p.routine;
   const bed = sleep < 12 ? sleep + 24 : sleep;
-  if (h < wake + 1 || h + 2 > bed) return false;
+  // A bedtime after midnight (bed > 24) means the small hours are still the
+  // previous evening: read 01:00 as 25:00 of that evening, not as before waking.
+  const afterMidnight = bed > 24 && h < bed - 24;
+  const hh = afterMidnight ? h + 24 : h;
+  const dd = afterMidnight ? (d + 6) % 7 : d;
+  if (hh < wake + 1 || hh + 2 > bed) return false;
   const key = `${lp.year}-${lp.month}-${lp.day}`;
   const draw = (tag: string) => new Rng(hash32(seed, "avail", tag, p.id, key)).next();
   if (draw("shock") < 0.15) return false;
-  const weekend = d === 0 || d === 6;
-  if (h >= 17) return freeEvenings.includes(d) || (weekend && draw("weekend-evening") < 0.3);
-  if (!weekend) return !busyBlocks.some(([a, b]) => h < b && h + 2 > a) && draw("weekday-day") < 0.5;
-  return draw(h < 12 ? "weekend-am" : "weekend-pm") < 0.6;
+  const weekend = dd === 0 || dd === 6;
+  if (hh >= 17) return freeEvenings.includes(dd) || (weekend && draw("weekend-evening") < 0.3);
+  if (!weekend) return !busyBlocks.some(([a, b]) => hh < b && hh + 2 > a) && draw("weekday-day") < 0.5;
+  return draw(hh < 12 ? "weekend-am" : "weekend-pm") < 0.6;
 }
 
 /** Something that knows where a persona is (Oracle.presentIn). */
