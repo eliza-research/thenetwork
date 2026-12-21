@@ -122,7 +122,7 @@ export function foldedVariants(s: string): string[] {
   return [...new Set(textVariants(s).map(collapse))];
 }
 
-const TLDS = "com|co|io|ly|net|org|app|xyz|biz|me|link|gg|info|us|dev|ai|so|gov|edu|mil|int|page|site|online|store|shop|club|live|tv|fm|to|cc|ca|uk|de|fr|es|it|nl|eu|au|in|mx|br|tech|life|world|blog|social|chat|zone|one|fun|art|bio|lol|wtf|vip|pro|nyc|la|sf|email|mail|cash|money|pay|bz|gl|im|is|ms|ws|fyi|space|website|top|icu|vercel|netlify|substack|onion|gy|gd|jp|ru|zip|click|cn|kr|tw|hk|sg|pl|cz|ua|tr|il|ae|ch|nz|se|dk|pt|gr|ie|fi";
+const TLDS = "com|co|io|ly|net|org|app|xyz|biz|me|link|gg|info|us|dev|ai|so|gov|edu|mil|int|page|site|online|store|shop|club|live|tv|fm|to|cc|ca|uk|de|fr|es|it|nl|eu|au|in|mx|br|tech|life|world|blog|social|chat|zone|one|fun|art|bio|lol|wtf|vip|pro|nyc|la|sf|email|mail|cash|money|pay|bz|gl|im|is|ms|ws|fyi|space|website|top|icu|vercel|netlify|substack|onion|gy|gd|jp|ru|zip|click|cn|kr|tw|hk|sg|pl|cz|ua|tr|il|ae|ch|nz|se|dk|pt|gr|ie|fi|museum|travel|jobs|name|mobi|asia|tel|post|aero|coop|kids|arpa|cat|agency|cloud|digital|today|work|studio|media|group|company|network|systems|host|xn--[a-z0-9-]{1,59}";
 const FILE_EXTS = "js|ts|jsx|tsx|mjs|cjs|py|rb|rs|java|cpp|hpp|cs|php|sh|bash|zsh|css|scss|html|htm|xml|json|yaml|yml|toml|ini|cfg|conf|env|md|txt|csv|tsv|sql|svg|png|jpg|jpeg|gif|webp|pdf|docx?|xlsx?|pptx?|mp3|mp4|mov|wav|avi|mkv|tar|gz|bz2|rar|7z|dmg|exe|dll|bin|iso|apk|ipa|wasm|lock|log|bak|tmp|min|map|vue|svelte|astro";
 const PROVIDERS = "gmail|googlemail|yahoo|ymail|hotmail|outlook|icloud|protonmail|proton|aol|gmx|yandex|fastmail";
 // A dot glued to the previous word ("urbanism. Dev", "7. In", "Out. To") is sentence punctuation.
@@ -236,7 +236,9 @@ const BRACKET_AT = new RegExp(`(?<=[a-z0-9._%+-])\\s{0,3}(?:\\[\\s{0,3}@\\s{0,3}
  * Bracket-wrapped dots ("[.]", "(.)", "{.}", "<.>", including a few surrounding spaces) and
  * bracket-wrapped ats ("[@]", "(@)", "{@}", "<@>") become "." and "@". Period lookalikes that
  * NFKC does not fold become a normal "." so "example[.]com", "example (.) ai" and "212·555·0102"
- * match the same patterns as "example.com".
+ * match the same patterns as "example.com". A phone grouped with symbols ("212*555*0102",
+ * "+44:7911:123456") is read with dashes, and an app label spelled out letter by letter
+ * ("i g: samlee_nyc", "i.n.s.t.a: samlee") is collapsed to the app name.
  */
 export function contactVariants(s: string, allow: readonly string[] = []): string[] {
   const out = new Set<string>();
@@ -282,6 +284,28 @@ export function contactVariants(s: string, allow: readonly string[] = []): strin
       out.add(leetSocial);
       out.add(desep(leetSocial));
     }
+    // A phone grouped with symbols instead of spaces, dots or dashes: "212*555*0102",
+    // "212 # 555 # 0102", "+44:7911:123456". The phone patterns take spaces, dots, dashes,
+    // slashes and "x" as separators, so read these symbols as dashes too; the same
+    // non-phone filters (`isPhone`: year lists, order references) then apply. "=" is
+    // read as a separator only inside a phone-shaped grouping ("212=555=0102"), so an
+    // equation ("212*555=117660") keeps its equals sign.
+    const symbolPhone = v
+      .replace(/(?<=\d)[ \t]*[*#|~:][ \t]*(?=\d)/g, "-")
+      .replace(/(?<![\d=])\+?\d=\d{3}=\d{3}=\d{4}(?!\d)|(?<![\d=])\d{3}=\d{3}=\d{4}(?!\d)|(?<![\d=])\d{3}=\d{4}(?!\d)/g, m => m.replace(/=/g, "-"));
+    if (symbolPhone !== v) out.add(symbolPhone);
+    // An app label spelled out letter by letter: "i g: samlee_nyc", "i.n.s.t.a: samlee",
+    // "t-g samlee_nyc". Collapse a run of single letters joined by spaces or light
+    // punctuation when it spells a known app (any other run stays as written, so
+    // "i g o t a job" and "t g i f" are untouched), and collapse spaced-letter runs
+    // generally so a spaced handle value ("ig: s a m l e e") reads whole.
+    const spacedApp = v
+      .replace(/\b[a-z](?:[ \t.\-_*~·][a-z])+\b/g, m => {
+        const squashed = m.replace(/[^a-z]/g, "");
+        return squashed === "lineid" ? "line id" : SOCIAL_APP_SET.has(squashed) ? squashed : m;
+      })
+      .replace(/\b(?:[a-z][ \t]){2,63}[a-z]\b/g, letters => letters.replace(/[ \t]/g, ""));
+    if (spacedApp !== v) out.add(spacedApp);
   }
   for (const payload of decodeBase64ContactPayloads(s)) {
     let p = plain(payload);
