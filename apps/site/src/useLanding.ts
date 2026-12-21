@@ -46,6 +46,23 @@ function selectText(node: HTMLElement | null) {
   selection.addRange(range);
 }
 
+/** Whether the page has left during the Messages wait: hidden and then visible again is not leaving, but a pagehide is. */
+export function pageLeftTracker() {
+  let hidden = false;
+  let left = false;
+  return {
+    leave() {
+      left = true;
+    },
+    visibility(state: string) {
+      hidden = state === "hidden";
+    },
+    get pageLeft() {
+      return left || hidden;
+    },
+  };
+}
+
 /**
  * The landing page state over the generated landingEntry machine, for the links that the prerender wrote into the page. Each handler checks the generated guard, does the outside effect (clipboard, device read, Messages wait), then applies the generated transition.
  * @model spec/landingEntry.md
@@ -64,16 +81,12 @@ export function useLanding(links: LandingLinks): LandingController {
 
   useEffect(() => {
     if (!waiting) return;
-    let pageLeft = false;
-    const leave = () => {
-      pageLeft = true;
-    };
-    const visibility = () => {
-      if (document.visibilityState === "hidden") pageLeft = true;
-    };
+    const tracker = pageLeftTracker();
+    const leave = () => tracker.leave();
+    const visibility = () => tracker.visibility(document.visibilityState);
     window.addEventListener("pagehide", leave);
     document.addEventListener("visibilitychange", visibility);
-    const timer = window.setTimeout(() => setState((current) => step(current, { type: "settleMessages", pageLeft })), messagesWaitMs);
+    const timer = window.setTimeout(() => setState((current) => step(current, { type: "settleMessages", pageLeft: tracker.pageLeft })), messagesWaitMs);
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener("pagehide", leave);
