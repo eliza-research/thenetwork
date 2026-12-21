@@ -87,6 +87,95 @@ export class BiometricRetentionProhibitedError extends Error {
 }
 
 /**
+ * True when bytes carry a document signature: a PDF header (`%PDF-<digit>`,
+ * accepted by PDF readers within the first 1024 bytes) or a ZIP archive
+ * signature at offset 0 (local file header, empty archive, spanned archive).
+ * Government ID scans are ordinarily delivered as PDF documents or ZIP
+ * archives wrapping scans, not as raster images, so image-signature checks
+ * never see them. The signatures are multi-byte and positional, so text,
+ * JSON, digests, and prose that merely mention a format do not match.
+ */
+function hasDocumentMagic(bytes: ArrayLike<number>): boolean {
+  if (bytes.length < 6) {
+    return false;
+  }
+  if (
+    bytes[0] === 0x50 &&
+    bytes[1] === 0x4b &&
+    ((bytes[2] === 0x03 && bytes[3] === 0x04) ||
+      (bytes[2] === 0x05 && bytes[3] === 0x06) ||
+      (bytes[2] === 0x07 && bytes[3] === 0x08))
+  ) {
+    return true;
+  }
+  const limit = Math.min(bytes.length - 5, 1024);
+  for (let i = 0; i < limit; i += 1) {
+    if (
+      bytes[i] === 0x25 &&
+      bytes[i + 1] === 0x50 &&
+      bytes[i + 2] === 0x44 &&
+      bytes[i + 3] === 0x46 &&
+      bytes[i + 4] === 0x2d &&
+      bytes[i + 5]! >= 0x30 &&
+      bytes[i + 5]! <= 0x39
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function decodeBase64Head(compact: string): Buffer | undefined {
+  const normalized = compact.replace(/-/g, "+").replace(/_/g, "/");
+  const body = normalized.replace(/=+$/, "");
+  if (normalized.length - body.length > 2 || body.length % 4 === 1) {
+    return undefined;
+  }
+  return Buffer.from(body.slice(0, 2048), "base64");
+}
+
+/**
+ * True when a string carries a document payload: raw PDF text, a document
+ * data URI embedded in a text field, or a bare base64/base64url or hex
+ * encoding of PDF/ZIP bytes under any key. Only the decoded head is sniffed,
+ * and only for the document signatures above, so base64 text, JSON
+ * attestations, digests, and non-document data URIs stay allowed.
+ */
+function isDocumentPayloadString(value: string): boolean {
+  if (/^%PDF-\d/.test(value)) {
+    return true;
+  }
+  const embedded = value.match(/data:[^;,]*;base64,([A-Za-z0-9+/=_-]{16,})/i);
+  if (embedded) {
+    const head = decodeBase64Head(embedded[1]!);
+    if (head && hasDocumentMagic(head)) {
+      return true;
+    }
+  }
+  const compact = value.replace(/\s+/g, "");
+  let bytes: Buffer | undefined;
+  if (/^[0-9a-fA-F]+$/.test(compact) && compact.length % 2 === 0 && compact.length > 64) {
+    bytes = Buffer.from(compact.slice(0, 4096), "hex");
+  } else if (compact.length >= 64 && /^[A-Za-z0-9+/=_-]+$/.test(compact)) {
+    bytes = decodeBase64Head(compact);
+  }
+  return bytes !== undefined && bytes.length >= 32 && hasDocumentMagic(bytes);
+}
+
+/** True when a JSON byte array carries PDF/ZIP bytes (every element a byte). */
+function isDocumentByteArray(value: unknown[]): boolean {
+  if (value.length < 32) {
+    return false;
+  }
+  for (const item of value) {
+    if (!Number.isInteger(item) || (item as number) < 0 || (item as number) > 255) {
+      return false;
+    }
+  }
+  return hasDocumentMagic(value as number[]);
+}
+
+/**
  * Recursively asserts that a payload carries ZERO raw government ID scans, selfies, or
  * biometric templates. Throws `BiometricRetentionProhibitedError` on any violation.
  */
@@ -100,12 +189,18 @@ export function assertZeroBiometricRetention(payload: unknown, depth = 0): void 
       if (/^data:image\/[a-z0-9.+-]+;base64,/i.test(value)) {
         throw new BiometricRetentionProhibitedError(key);
       }
+      if (isDocumentPayloadString(value)) {
+        throw new BiometricRetentionProhibitedError(key);
+      }
       continue;
     }
     if (value === null || value === undefined || typeof value !== "object") continue;
     if (seen.has(value)) continue;
     seen.add(value);
     if (Array.isArray(value)) {
+      if (isDocumentByteArray(value)) {
+        throw new BiometricRetentionProhibitedError(key);
+      }
       for (const item of value) stack.push({ value: item, key });
       continue;
     }
