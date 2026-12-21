@@ -127,6 +127,8 @@ describe("Nepali counterpart feedback", () => {
       ["खाना धेरै राम्रो थियो", "neutral", false],
       ["फिल्म धेरै राम्रो थियो", "neutral", false],
       ["फिल्म दिक्कलाग्दो थियो", "neutral", false],
+      ["फिल्म धेरै रमाइलो थियो", "neutral", false],
+      ["फिल्म धेरै दिक्कलाग्दो थियो", "neutral", false],
       ["संगीत धेरै राम्रो थियो", "neutral", false],
       ["मौसम धेरै राम्रो थियो", "neutral", false],
       ["मौसम धेरै नराम्रो थियो", "neutral", false],
