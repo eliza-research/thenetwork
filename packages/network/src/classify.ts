@@ -1536,6 +1536,181 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Maithili counterpart feedback, read from one table: every
+// cue is rewritten to the canonical English shape the
+// readers below already read, so "बहुत नीक लागल",
+// "हमरा सभक बहुत मेल अछि", "हमरा सभक मेल नहि अछि",
+// "हमरा असहज लागल", "फेर भेंट करए चाहैत छी" and
+// "फेर भेंट करए नहि चाहैत छी" land in the same
+// positive / negative / again / decline states as their
+// English forms. The text is NFC normalized first and runs
+// of whitespace collapse to one space, so a double-spaced
+// decline still declines, while the space inside a
+// two-word name is kept. A name sits before the accusative
+// "केँ" or "संग" ("ana केँ फेर भेंट करए नहि चाहैत छी",
+// "ana संग फेर गप्प करए नहि चाहैत छी"), or before a
+// postposed title "बाबू" / "मैडम" inside that frame
+// ("ana बाबू केँ फेर भेंट करए नहि चाहैत छी"), so a
+// captured name is one or two full Unicode tokens there
+// (so "ana maria केँ फेर भेंट करए नहि चाहैत छी" keeps
+// the whole name), matched literally and only that name:
+// "josé" is never read as "jos", declining "robin" never
+// declines "rob", and an internal hyphen is part of the
+// name, so declining "alpha-beta" never declines "beta"
+// (or "alpha") alone. Guards run first: gratitude
+// ("धन्यवाद" is thanks, not a repeat), a hedge
+// ("निश्चित नहि, फेर भेंट करए चाहैत छी", "शायद फेर भेंट
+// करए चाहैत छी", "शायद ana केँ फेर भेंट करए चाहैत छी",
+// "शायद अहाँ सँ फेर भेंट करए चाहैत छी") and a negated
+// negative ("बातचीत उबाऊ नहि छल", "हमरा असहज नहि लागल")
+// stay unread, matching the English readers; a maybe/hedge
+// prefix before a meet-again cue never sets again, the
+// hedge consumes its repeat cue for a named counterpart
+// exactly as for an unnamed one, covers a hedged action
+// ("निश्चित नहि, फेर गप्प करए चाहैत छी कि नहि चाहैत
+// छी"), never swallows a negated decline, and stops at a
+// contrast-clause boundary, so "निश्चित नहि, मुदा फेर
+// भेंट करए चाहैत छी" still reads as a yes. A negated
+// meet-again, with the again-adverb in either form
+// ("फेर भेंट करए नहि चाहैत छी", "ana maria केँ आर एक
+// बेर भेंट करए नहि चाहैत छी") and either refusal verb
+// ("नहि चाहैत छी" / "इच्छा नहि अछि"), is a decline,
+// never an again, and is matched before the generic
+// fallback, so praise plus refusal still declines and
+// declining ana never declines marko. Praise and dislike
+// stay anchored to the meeting or the person, and the
+// unrelated-subject guard runs before any generic reading:
+// a film as subject with a feedback adjective ("फिल्म
+// बहुत मजेदार छल" / "फिल्म बहुत उबाऊ छल", "कफी बहुत
+// नीक लागल") is not counterpart sentiment, and neither
+// are food, coffee, music, weather, a venue or its staff,
+// and a film or a sibling ("भाइ केँ फेर भेंट करए नहि
+// चाहैत छी", or the affirmative "भाइ संग फेर गप्प करए
+// चाहैत छी") never flips the counterpart on file.
+// Chemistry praise ("हमरा सभक बहुत मेल अछि") rewrites to
+// "really enjoyed", never "we clicked", which the again
+// reader reads as a repeat. A body with no Maithili marker
+// is left untouched. Word boundaries are Unicode
+// lookarounds, since \b is ASCII-only and never fires
+// around Devanagari letters.
+const MAI_FEEDBACK_MARKER = /(?:फेर|धन्यवाद|शायद|निश्चित|पक्का|नीक|गप्प|भेंट|मेल|उबाऊ|असहज|अभद्र|चाहैत|मजेदार|मजा|छथि|लोक|साझा|हँसल|दयालु|आराम|रुचि|प्रकारक|तरहक|अजीब|दबाव|थकान|भूख|खाना|कफी|फिल्म|संगीत|कर्मचारी|रेस्टोरेंट|मौसम|कुर्सी|भाइ|बहिन|बेर|खुश|आसान|कठिन|भद्र|जोड़ी|समय|सुनए|देखए|पसिन्न|काफी|जरूरत|छी|छल|अछि|लागल)/u;
+const MAI_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const MAI_NAME_STOP = String.raw`(?:बाबू|मैडम|भाइ|बहिन|हुनका|अहाँ|हम|हमरा|हमर|ओ|फिल्म|शायद|मुदा|खुशी|फेर|कफी|संगीत|खाना|साँचो|काल्हि|आजु|अखन|कर्मचारी|रेस्टोरेंट|मौसम|कुर्सी|संग|निश्चित|पक्का|नहि|अछि|छी|सभ|आर|एक|बेर|गप्प|भेंट)`;
+const MAI_NAME = String.raw`(?<name>(?!${MAI_NAME_STOP}(?![\p{L}\p{M}]))${MAI_WORD}(?: (?!${MAI_NAME_STOP}(?![\p{L}\p{M}]))${MAI_WORD})?)`;
+const MAI_FRAME = String.raw`(?: (?:बाबू|मैडम) केँ| केँ| के| संग| सँ)`;
+const MAI_WANT_NEG = String.raw`(?:नहि चाहैत छी)`;
+const MAI_AGAIN_ADV = String.raw`(?:आर एक बेर|फेर)`;
+const MAI_ACTION = String.raw`(?:भेंट करए|गप्प करए)`;
+const MAI_NAMED_DECLINE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${MAI_NAME}${MAI_FRAME} ${MAI_AGAIN_ADV} ${MAI_ACTION} ${MAI_WANT_NEG}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const MAI_NAMED_DECLINE_LATE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${MAI_AGAIN_ADV} ${MAI_NAME}${MAI_FRAME} ${MAI_ACTION} ${MAI_WANT_NEG}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const MAI_GUARDED_NAME = String.raw`(?:(?!${MAI_NAME_STOP}(?![\p{L}\p{M}]))${MAI_WORD}(?: (?!${MAI_NAME_STOP}(?![\p{L}\p{M}]))${MAI_WORD})?)`;
+const MAI_REPEAT_CUE = String.raw`(?:(?:हम )?(?:${MAI_GUARDED_NAME}${MAI_FRAME} )?(?:साँचो |खुशी सँ )?(?:फेर|आर एक बेर) ${MAI_ACTION} चाहैत छी|(?:हम )?(?:हुनका सँ|अहाँ सँ) (?:फेर|आर एक बेर) ${MAI_ACTION} चाहैत छी|फेर भेंट करब|अगिला बेर खुशी सँ भेंट करए चाहैत छी)`;
+const MAI_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "धन्यवाद" reads as
+  // "thanks", which the again reader already strips.
+  [/(?<![\p{L}\p{M}])फेर धन्यवाद(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:अहाँ केँ बहुत धन्यवाद|बहुत धन्यवाद|धन्यवाद)(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a maybe/hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("मुदा") and
+  // never swallowing a negated decline.
+  [/(?<![\p{L}\p{M}])(?:निश्चित नहि|पक्का नहि),? फेर गप्प करए चाहैत छी कि नहि चाहैत छी(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:निश्चित नहि|पक्का नहि),? ${MAI_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])शायद ${MAI_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${MAI_REPEAT_CUE},? मुदा (?:निश्चित नहि|पक्का नहि)(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // Unrelated subjects stay unread: a film as subject with
+  // a feedback adjective ("फिल्म बहुत मजेदार छल" /
+  // "फिल्म बहुत उबाऊ छल"), food, weather, a venue or its
+  // staff is not counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:फिल्म|कफी|खाना|संगीत|रेस्टोरेंट|मौसम|कर्मचारी|कुर्सी) (?:बहुत |साँचो )?(?:नीक लागल|नीक छल|खराब छल|मजेदार छल|उबाऊ छल|कठोर छल)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])मौसम बहुत (?:नीक छल|खराब छल)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])कुर्सी बहुत कठोर छल(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])कर्मचारी बहुत (?:दयालु छलाह|अभद्र छलाह)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:भाइ|बहिन)(?: केँ| संग) ${MAI_AGAIN_ADV} ${MAI_ACTION} ${MAI_WANT_NEG}(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:भाइ|बहिन) संग फेर (?:भेंट करए|गप्प करए) चाहैत छी(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])फेर फिल्म देखए चाहैत छी(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise of the
+  // counterpart: the object guard runs before any generic
+  // reading, for dislike as for praise.
+  [/(?<![\p{L}\p{M}])हम (?:कफी|संगीत) पसिन्न (?:नहि )?करैत छी(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:संगीत सुनए|फिल्म देखए) चाहैत छी(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])बातचीत उबाऊ नहि छल(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])हमरा असहज नहि लागल(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])ओ अभद्र नहि छलाह(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])स्थिति अजीब नहि छल(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])भेंट बहुत खराब नहि छल(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false,
+  // never again=true, and a named decline declines only
+  // that name.
+  [MAI_NAMED_DECLINE, "don't want to meet them again"],
+  [MAI_NAMED_DECLINE_LATE, "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:हुनका सँ|अहाँ सँ|हम)? ?${MAI_AGAIN_ADV} ${MAI_ACTION} ${MAI_WANT_NEG}(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])हुनका संग ${MAI_AGAIN_ADV} गप्प करए ${MAI_WANT_NEG}(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:फेर भेंटक कोनो योजना नहि अछि|हम सभ फेर भेंट करब से नहि सोचैत छी)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:हमरा लेल एक बेर काफी अछि|एक बेर काफी अछि)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:दोसर बेर भेंट करबाक जरूरत नहि अछि|आर एक बेर भेंट करबाक जरूरत नहि अछि)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:फेर|आर एक बेर) (?:भेंट|गप्प) करबाक इच्छा नहि अछि(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my
+  // type.
+  [/(?<![\p{L}\p{M}])(?:हमरा सभक बीच मेल नहि अछि|हमरा सभक मेल नहि अछि|कोनो मेल नहि अछि)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])(?:किछु साझा नहि अछि|साझा रुचि नहि अछि|गप्प करबा लेल किछु नहि छल)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])(?:ओ हमर तरहक लोक नहि छथि|ओ हमर प्रकारक लोक नहि छथि|हमर तरहक नहि|हमर प्रकारक नहि)(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:हमरा बिल्कुल नीक नहि लागल|हमरा कनेको नीक नहि लागल|बातचीत नीक नहि लागल|बातचीत आसान नहि छल|भेंट नीक नहि लागल|हमरा नीक नहि लागल)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])हुनका संग गप्प करब कठिन छल(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:ओ भद्र नहि छलाह|ओ बहुत अभद्र छथि|ओ अभद्र छलाह)(?![\p{L}\p{M}])/gu, "rude"],
+  // Negative: awkward, uncomfortable, boring, weird, meh.
+  // Bare adjectives stay anchored to the meeting or the
+  // person, so a self state ("हमरा थकान लागैत अछि") or a
+  // chair never reads, and the film-subject guard above
+  // runs before the bare boring form.
+  [/(?<![\p{L}\p{M}])(?:हमरा असहज लागल|हमरा बहुत दबाव लागल)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])भेंट बहुत खराब छल(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:बातचीत बहुत उबाऊ छल|बातचीत उबाऊ छल|भेंट उबाऊ छल|उबाऊ लागल)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:माहौल अजीब छल|स्थिति अजीब छल)(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])साधारण छल(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really
+  // enjoyed", never "we clicked", which the again reader
+  // reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:हमरा सभक बीच बहुत मेल अछि|हमरा सभक बहुत मेल अछि|हम सभ नीक जोड़ी छी|एके तरहक रुचि अछि)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:गप्प करब आसान छल|बातचीत आसान छल|हमरा आराम लागल)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:बातचीत मजेदार छल|हम सभ बहुत हँसलहुँ|बहुत मजा आएल)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:अहाँ सँ भेंट कए बहुत नीक लागल|अहाँ सँ भेंट कए नीक लागल|हुनका सँ भेंट कए नीक लागल)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])नीक समय बितल(?![\p{L}\p{M}])/gu, "had a good time"],
+  [/(?<![\p{L}\p{M}])(?:बातचीत बहुत नीक लागल|भेंट बहुत नीक लागल|हम बहुत खुश भेलहुँ|ई बहुत नीक छल|बहुत नीक लागल|साँचो नीक लागल|बहुत नीक छल)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:ओ बहुत दयालु छथि|ओ बहुत मजेदार लोक छथि|ओ बहुत नीक लोक छथि)(?![\p{L}\p{M}])/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it
+  // again, with or without the again-adverb. Named forms
+  // first, then the generic fallback.
+  [/(?<![\p{L}\p{M}])अगिला बेर खुशी सँ भेंट करए चाहैत छी(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])खुशी सँ फेर भेंट करए चाहैत छी(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:${MAI_GUARDED_NAME}${MAI_FRAME} |हुनका सँ |अहाँ सँ |हम |साँचो |खुशी सँ )?(?:फेर|आर एक बेर) ${MAI_ACTION} चाहैत छी(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [/(?<![\p{L}\p{M}])फेर भेंट करब(?![\p{L}\p{M}])/gu, "want to meet again"],
+];
+function maithiliFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!MAI_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(MAI_NAMED_DECLINE, keep);
+    out = out.replace(MAI_NAMED_DECLINE_LATE, keep);
+  }
+  for (const [rx, repl] of MAI_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1726,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = maithiliFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,9 +1779,9 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = maithiliFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
-    const key = name.trim().toLowerCase();
+    const key = name.trim().toLowerCase().normalize("NFC").replace(/[\u2018\u2019\u02bc]/g, "'");
     if (key.length < 2) continue;
     const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     t = t
