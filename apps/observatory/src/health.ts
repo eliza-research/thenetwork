@@ -182,7 +182,12 @@ export function scorecard(x: ScoreInput): ScoreMetric[] {
         unit: "share", n: x.worthwhileAnswers.total, target: { op: ">=", value: 0.7 }, how: "Yes responses among answered surveys on sampled invitations." })
       : metric({ key: "worthwhile_interruption", label: "Worthwhile interruptions (proxy)", value: share(worthwhile, proactive),
         unit: "share", n: proactive, target: { op: ">=", value: 0.7 }, how: "Proactive messages the simulated member answered within 72 hours without a STOP." }),
-    metric({ key: "opt_in", label: "Opt-in rate", value: share(x.accepts, x.invites), unit: "share", n: x.invites, target: { op: ">=", value: 0.4 },
+    metric({ key: "opt_in", label: "Opt-in rate",
+      // Accepts are a subset of the invites sent: a malformed tally reads within 0..1, never above it.
+      value: x.invites > 0 && Number.isFinite(x.invites)
+        ? Math.min(1, Math.max(0, share(Number.isFinite(x.accepts) ? x.accepts : 0, x.invites) ?? 0))
+        : null,
+      unit: "share", n: x.invites > 0 && Number.isFinite(x.invites) ? x.invites : 0, target: { op: ">=", value: 0.4 },
       how: "Yes answers to sent proposals (reveals) over proposals sent to a member." }),
     metric({ key: "completion", label: "Completion", value: share(held.length, agreed.length), unit: "share", n: agreed.length, target: { op: ">=", value: 0.7 },
       how: "Meetings held over mutually accepted opportunities whose meeting time has passed." }),
