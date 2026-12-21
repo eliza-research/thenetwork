@@ -361,6 +361,8 @@ export interface VenueRecord {
   hours: VenueHoursSlot[];
   yelpRating?: number;
   googlePlaceId?: string;
+  /** Public booking link for the venue, when the seed/listing carries one. */
+  bookingUrl?: string;
   yelpId?: string;
   externalPlaceId?: string;
   source: VenueSource;
