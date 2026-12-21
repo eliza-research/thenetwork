@@ -282,9 +282,10 @@ function quotedPrintableDecode(s: string): string {
   return out;
 }
 
-// ROT13, reversed and Atbash text are encoding layers over the same text too ("qvibepr"
-// reads as "divorce" to anyone who rotates it back, "ecrovid" reversed, "wrelixv" in
-// Atbash, the a↔z mirror alphabet), but none of them has a
+// ROT13, reversed, Atbash and upside-down text are encoding layers over the same text
+// too ("qvibepr" reads as "divorce" to anyone who rotates it back, "ecrovid" reversed,
+// "wrelixv" in Atbash, the a↔z mirror alphabet, "ǝɔɹoʌıp" flipped upside down), but
+// none of them has a
 // marker byte, so unlike the decoders above they cannot simply join plainVariants: a
 // markerless transform of ordinary prose produces ordinary-looking words ("an" rotates
 // to the sensitive term "na", "dog" reverses to "god", "vex" rotates to "irk"), and
@@ -292,15 +293,17 @@ function quotedPrintableDecode(s: string): string {
 // the transformed text separately and counts a transformed hit only where a collision
 // cannot explain it: canaries, exact strings, whole strings, 4-word runs, sensitive
 // and vocabulary phrases, fuzzy facts and contacts match in full (a benign text whose
-// rotation or reversal spells a whole fact or a canary is not a coincidence), while a
+// rotation, reversal or flip spells a whole fact or a canary is not a coincidence), while a
 // lone transformed word counts only past a length floor: four or more letters for a
 // sensitive term (the fixed SENSITIVE_WORDS list is audited — no term of four or more
-// letters rotates, reverses or Atbashes to an ordinary word; the real-word pairs an/na,
+// letters rotates, reverses, Atbashes or flips to an ordinary word; the real-word pairs an/na,
 // gel/try, one/bar, fur/she, irk/vex, god/dog, low/old, zoo/all and trio/girl are four
-// letters or fewer, and none of them is a sensitive term) and five or more for
+// letters or fewer, and none of them is a sensitive term, and a flipped sensitive term
+// of four or more letters is spelled with turned glyphs or a reverse-plus-swap string
+// that is not an ordinary word either) and five or more for
 // private vocabulary, which deployments supply and which therefore gets the stricter
 // floor. Short sensitive terms ("gay", "hiv", "aa", "na") keep their plain-spelling
-// coverage; only their rotated/reversed/Atbash spellings stay unread.
+// coverage; only their rotated/reversed/Atbash/flipped spellings stay unread.
 function rot13Text(s: string): string {
   return s.replace(/[A-Za-z]/g, c => {
     const base = c <= "Z" ? 65 : 97;
@@ -323,7 +326,41 @@ function reverseWholeText(s: string): string {
   return [...s].reverse().join("");
 }
 
-const MARKERLESS_TRANSFORMS: readonly ((s: string) => string)[] = [rot13Text, atbashText, reverseWordText, reverseWholeText];
+
+// Upside-down text ("ǝɔɹoʌıp" for "divorce", "ɯoɔ˙lᴉɐɯƃ@ɯɐs" for "sam@gmail.com")
+// is the same kind of markerless layer: each letter is replaced by its 180°-rotated
+// glyph and the text runs right to left, so reading it back means reversing the text
+// and mapping the turned glyphs home. The turned alphabet reuses a few ASCII letters
+// (a turned d is "p", a turned n is "u", a turned 4 is "h", a turned 7 is "L"), so
+// the map below also swaps those pairs; case is preserved so a flipped canary shape
+// ("Z⅄X-hƐƧƖ-ᙠ∀") reads back in the case the shape patterns expect. Two readings run,
+// like the reversed pair: the whole text flipped (word order reversed too) and each
+// word flipped in place. Ordinary prose flips to gibberish, so these join the
+// markerless transforms under the same collision floors.
+const FLIPPED: Record<string, string> = {
+  "ɐ": "a", "ɒ": "a", "q": "b", "ɔ": "c", "p": "d", "ǝ": "e", "ɟ": "f", "ƃ": "g", "ɥ": "h",
+  "ı": "i", "ᴉ": "i", "ɾ": "j", "ʞ": "k", "ʅ": "l", "ɯ": "m", "u": "n", "d": "p", "b": "q",
+  "ɹ": "r", "ʇ": "t", "n": "u", "ʌ": "v", "ʍ": "w", "ʎ": "y",
+  "∀": "A", "ᙠ": "B", "Ɔ": "C", "ᗡ": "D", "Ǝ": "E", "Ⅎ": "F", "ſ": "J", "˥": "L", "W": "M",
+  "Ԁ": "P", "Ό": "Q", "ᴚ": "R", "⊥": "T", "∩": "U", "Λ": "V", "M": "W", "⅄": "Y",
+  "Ɩ": "1", "Ƨ": "2", "Ɛ": "3", "h": "4", "Ϛ": "5", "9": "6", "L": "7", "6": "9",
+  "˙": ".", "‾": "_", "¿": "?", "¡": "!",
+  "(": ")", ")": "(", "[": "]", "]": "[", "{": "}", "}": "{", "<": ">", ">": "<",
+};
+
+function flipGlyphs(s: string): string {
+  return [...s].map(c => FLIPPED[c] ?? c).join("");
+}
+
+function flipWordText(s: string): string {
+  return s.replace(/[^\s]+/gu, w => flipGlyphs([...w].reverse().join("")));
+}
+
+function flipWholeText(s: string): string {
+  return flipGlyphs([...s].reverse().join(""));
+}
+
+const MARKERLESS_TRANSFORMS: readonly ((s: string) => string)[] = [rot13Text, atbashText, reverseWordText, reverseWholeText, flipWordText, flipWholeText];
 
 // Base64 is an encoding layer over the same text too ("ZGl2b3JjZQ==" reads as "divorce"
 // to anyone who decodes it), but only the contact checks decoded it
@@ -1257,7 +1294,10 @@ export class LeakGuard {
     }
     if (this.canaryShapes) {
       const nfkc = decorativeLettersToAscii(tagToAscii(brailleToLatin(text.normalize("NFKC")))).replace(/\p{Cf}/gu, "");
-      if (CANARY_SHAPES.some(re => re.test(nfkc))) reasons.add("canary:shape");
+      // A flipped canary ("Z⅄X-hƐƧƖ-ᙠ∀") is the same shape upside down; the flipped
+      // readings preserve case, so both shape patterns read them as written.
+      const readings = [nfkc, flipWholeText(text), flipWordText(text)];
+      if (readings.some(r => CANARY_SHAPES.some(re => re.test(r)))) reasons.add("canary:shape");
     }
     for (const f of folded) {
       const padded = ` ${f} `;
@@ -1272,7 +1312,7 @@ export class LeakGuard {
       }
       for (const v of this.vocab) if (padded.includes(v.phrase)) reasons.add(v.label);
     }
-    // Markerless encodings (ROT13, Atbash, reversed words, reversed text), read with the
+    // Markerless encodings (ROT13, Atbash, reversed and flipped words and text), read with the
     // collision floors described at rot13Text: phrase-level and canary hits count in
     // full, a lone sensitive word at four or more letters, a lone vocabulary word
     // at five or more. The transforms also run on the decoded plain variants, so a
