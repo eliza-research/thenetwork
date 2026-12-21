@@ -190,6 +190,24 @@ describe("rankExternalRecs", () => {
     expect(new Set(ranked.slice(0, 2).map(r => r.rec.provider)).size).toBe(2);
   });
 
+  test("ranks only the requested domain when the context names one", () => {
+    const love = makeRec({ id: "love_rec", domain: "love", title: "Singles Jazz Night" });
+    const friend = makeRec({ id: "friend_rec", domain: "friendship" });
+
+    const friendship = rankExternalRecs(
+      [love, friend],
+      { city: "nyc", age: 29, appId: "friendship", domain: "friendship", tags: ["jazz"] },
+      NOW,
+    );
+    expect(friendship.map(r => r.rec.id)).toEqual(["friend_rec"]);
+
+    const career = rankExternalRecs([love], { city: "nyc", age: 29, domain: "career" }, NOW);
+    expect(career).toEqual([]);
+
+    const noDomain = rankExternalRecs([love, friend], { city: "nyc", age: 29, tags: ["jazz"] }, NOW);
+    expect(new Set(noDomain.map(r => r.rec.id))).toEqual(new Set(["love_rec", "friend_rec"]));
+  });
+
   test("does not resolve a rec neighborhood from inside another word in the rec copy", () => {
     const admission = makeRec({
       id: "admission_open_house",
