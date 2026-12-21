@@ -990,6 +990,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
         return withSession(async who => {
           const c = await accounts.canJoin(app, who);
           const live = c.reason === "member" && c.membership && c.person ? c.membership : undefined;
+          if (live && who.personId !== null && who.personId !== live.personId) return json(401, { ok: false, error: "unauthorized" });
           if (!live) return json(c.reason === "review" ? 403 : 400, { ok: false, error: c.reason === "review" ? "review" : "not_member", ...(c.reason === "review" ? { message: REVIEW_MESSAGE } : {}) });
           await o.onResume!({ app, personId: live.personId, memberId: live.memberId, e164: who.e164 });
           return json(200, { ok: true });
@@ -1040,7 +1041,11 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
           : json(200, await accounts.exportApp(app, who), { "content-disposition": `attachment; filename="${appId}-export.json"` }));
 
       case "POST /api/me/stop":
-        return withSession(async who => { await accounts.stop(app, who); return json(200, { ok: true }); });
+        return withSession(async who => {
+          const person = await accounts.personFor(who.e164);
+          if (who.personId !== null && who.personId !== (person?.id ?? null)) return json(401, { ok: false, error: "unauthorized" });
+          await accounts.stop(app, who); return json(200, { ok: true });
+        });
 
       case "POST /api/me/phone/start": {
         const t0 = performance.now();
