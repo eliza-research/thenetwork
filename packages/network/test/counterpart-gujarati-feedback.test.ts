@@ -105,6 +105,30 @@ describe("Gujarati counterpart feedback", () => {
     expect(againDeclineForCounterpart("શ્રી ana ને ફરી મળવા માંગતો નથી", ["Ana"])).toBe(true);
   });
 
+  test("a double-spaced counterpart name still matches its decline", () => {
+    expect(againDeclineForCounterpart("ana maria ને ફરી મળવા માંગતો નથી", ["Ana  Maria"])).toBe(true);
+    expect(againDeclineForCounterpart("ana maria ને ફરી મળવા માંગતો નથી", ["Ana\tMaria"])).toBe(true);
+    expect(againDeclineForCounterpart("ana maria ને ફરી મળવા માંગતો નથી", ["Ana  Marko"])).toBe(false);
+    expect(againDeclineForCounterpart("ana maria ને ફરી મળવા માંગતો નથી", ["Ana Maria"])).toBe(true);
+  });
+
+  test("feedbackOf scopes a named decline to the counterpart on file", () => {
+    const declineMarko = "ખૂબ સરસ હતું, ana ને ફરી મળવા માંગું છું, પણ marko ને ફરી મળવા માંગતો નથી";
+    expect(feedbackOf(declineMarko, ["Ana"]).sentiment).toBe("positive");
+    expect(feedbackOf(declineMarko, ["Ana"]).again).toBe(true);
+    expect(feedbackOf(declineMarko, [], ["Marko"]).again).toBe(true);
+    expect(feedbackOf("marko ને ફરી મળવા માંગતો નથી", ["Ana"]).again).toBe(false);
+    expect(feedbackOf("marko ને ફરી મળવા માંગતો નથી", ["Ana"]).notInterested).toBe(false);
+    const declineAna = "ખૂબ સરસ હતું, ana ને ફરી મળવા માંગું છું, પણ ana ને ફરી મળવા માંગતો નથી";
+    expect(feedbackOf(declineAna, ["Ana"]).sentiment).toBe("positive");
+    expect(feedbackOf(declineAna, ["Ana"]).again).toBe(false);
+    const declineAnaMaria = "ખૂબ સરસ હતું, ana maria ને ફરી મળવા માંગું છું, પણ ana maria ને ફરી મળવા માંગતો નથી";
+    expect(feedbackOf(declineAnaMaria, ["Ana  Maria"]).again).toBe(false);
+    expect(feedbackOf(declineAnaMaria, ["Ana"]).again).toBe(true);
+    const unnamedDecline = "ખૂબ સરસ હતું, ફરી મળવા માંગું છું, પણ ફરી મળવા માંગતો નથી";
+    expect(feedbackOf(unnamedDecline, ["Ana"]).again).toBe(false);
+  });
+
   test("benign controls stay unread", () => {
     const benign: [string, "positive" | "neutral" | "negative", boolean][] = [
       ["આભાર", "neutral", false],

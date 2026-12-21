@@ -1681,7 +1681,10 @@ const GU_FEEDBACK_TABLE: [RegExp, string][] = [
   [/(?<![\p{L}\p{M}])ફરી મળવાનું પસંદ કરીશ(?![\p{L}\p{M}])/gu, "want to meet again"],
   [/(?<![\p{L}\p{M}])ફરી મળીએ(?![\p{L}\p{M}])/gu, "want to meet again"],
 ];
-function gujaratiFeedbackText(t: string, keepNamedDecline = false): string {
+function normalizeCounterpartName(name: string): string {
+  return name.normalize("NFC").toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'").replace(/\s+/g, " ").trim();
+}
+function gujaratiFeedbackText(t: string, keepNamedDecline = false, counterpartNames: readonly string[] = [], knownOtherNames: readonly string[] = []): string {
   const normalized = t.normalize("NFC");
   if (!GU_FEEDBACK_MARKER.test(normalized)) return t;
   let out = normalized.replace(/\s+/g, " ");
@@ -1690,6 +1693,17 @@ function gujaratiFeedbackText(t: string, keepNamedDecline = false): string {
       `don't want to meet ${name.trim()} again`;
     out = out.replace(GU_NAMED_DECLINE, keep);
     out = out.replace(GU_NAMED_DECLINE_LATE, keep);
+  } else if (counterpartNames.length || knownOtherNames.length) {
+    const counterparts = new Set(counterpartNames.map(normalizeCounterpartName));
+    const knownOthers = new Set(knownOtherNames.map(normalizeCounterpartName));
+    const scoped = (_m: string, name: string) => {
+      const key = normalizeCounterpartName(name);
+      if (counterparts.has(key)) return "don't want to meet them again";
+      if (counterparts.size || knownOthers.has(key)) return "it was noted";
+      return "don't want to meet them again";
+    };
+    out = out.replace(GU_NAMED_DECLINE, scoped);
+    out = out.replace(GU_NAMED_DECLINE_LATE, scoped);
   }
   for (const [rx, repl] of GU_FEEDBACK_TABLE) out = out.replace(rx, repl);
   return out;
@@ -1710,7 +1724,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = gujaratiFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
+  const t = gujaratiFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), false, counterpartNames, knownOtherNames);
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1765,9 +1779,9 @@ function againDecline(t: string): boolean {
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
   let t = gujaratiFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
-    const key = name.trim().toLowerCase();
+    const key = normalizeCounterpartName(name);
     if (key.length < 2) continue;
-    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "\\s+");
     t = t
       .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), "meet again")
       .replace(new RegExp(`\\b(meet|see)\\s+${escaped}\\s+again\\b`, "g"), "$1 them again")
