@@ -51,4 +51,24 @@ describe("Luma URL canonicalization", () => {
       "https://lu.ma/slashed-night",
     ]);
   });
+
+  test("non-Luma hosts and a bare lu.ma host are dropped, not shown as event links", () => {
+    const candidates = parseLumaPublicCityHtml(
+      page([
+        event("Lookalike Host Night", "http://lu.ma.evil.example/x"),
+        event("Foreign Https Night", "https://evil.example/x"),
+        event("Foreign Relative Night", "//evil.example/x"),
+        event("Foreign Bare Host Night", "evil.example/x"),
+        event("Bare Luma Host", "lu.ma"),
+        event("Bare Www Luma Host", "www.lu.ma/"),
+        event("Empty Luma Path", "https://lu.ma/"),
+        event("Real Luma Night", "https://lu.ma/real-night"),
+      ]),
+      "nyc",
+      query,
+      3600,
+    );
+
+    expect(candidates.map(c => c.url)).toEqual(["https://lu.ma/real-night"]);
+  });
 });

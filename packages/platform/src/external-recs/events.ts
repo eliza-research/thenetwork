@@ -42,14 +42,23 @@ export function normalizeVerifiedPartifulUrl(rawUrl: string): string | null {
 function lumaCanonicalUrl(rawUrl: string): string {
   const trimmed = rawUrl.trim();
   if (!trimmed) return "";
-  const hostPrefixed = trimmed
-    .replace(/^(?:https?:)?\/\/(?:www\.)?lu\.ma\//i, "")
-    .replace(/^(?:www\.)?lu\.ma\//i, "");
-  if (hostPrefixed !== trimmed) return `https://lu.ma/${hostPrefixed.replace(/^\/+/, "")}`;
-  if (/^https:\/\//i.test(trimmed)) return trimmed;
-  if (/^http:\/\//i.test(trimmed)) return `https://${trimmed.slice("http://".length)}`;
-  if (trimmed.startsWith("//")) return `https:${trimmed}`;
-  return `https://lu.ma/${trimmed.replace(/^\/+/, "")}`;
+  const absolute = /^(?:https?:)?\/\/([^/?#]+)(?:\/([^?#]*))?([?#].*)?$/i.exec(trimmed);
+  if (absolute) {
+    const host = (absolute[1] ?? "").toLowerCase();
+    const slug = (absolute[2] ?? "").replace(/^\/+/, "");
+    if ((host !== "lu.ma" && host !== "www.lu.ma") || !slug) return "";
+    return `https://lu.ma/${slug}${absolute[3] ?? ""}`;
+  }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) return "";
+  const hostPrefixed = /^(?:www\.)?lu\.ma\/(.+)$/i.exec(trimmed);
+  if (hostPrefixed) {
+    const slug = (hostPrefixed[1] ?? "").replace(/^\/+/, "");
+    return slug ? `https://lu.ma/${slug}` : "";
+  }
+  if (/^(?:www\.)?lu\.ma\/?$/i.test(trimmed)) return "";
+  const slug = trimmed.replace(/^\/+/, "");
+  if (!/^[a-z0-9_-]+(?:[/?#].*)?$/i.test(slug)) return "";
+  return `https://lu.ma/${slug}`;
 }
 
 function isCancelledOrPostponedJsonLdEvent(obj: Record<string, unknown>): boolean {
