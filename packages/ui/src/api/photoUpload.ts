@@ -86,10 +86,11 @@ const kindOf = (answer: StepAnswer): PhotoAnswerKind => {
   return "UploadInvalid";
 };
 
-const savedCountOf = (answer: StepAnswer): number => {
+const savedCountOf = (answer: StepAnswer, sent: number): number => {
   if (!answer.reached) return 0;
   const stored = answer.data.stored;
-  return typeof stored === "number" && Number.isSafeInteger(stored) && stored > 0 ? stored : 0;
+  // No more photos were saved than were sent, whatever the answer claims.
+  return typeof stored === "number" && Number.isSafeInteger(stored) && stored > 0 ? Math.min(stored, sent) : 0;
 };
 
 const refusalsOf = (answer: StepAnswer): PhotoRefusalShown[] => {
@@ -112,5 +113,5 @@ export async function sendPhotos(token: string, files: readonly File[], consentV
   const kind = kindOf(answer);
   const closing = kind === "UploadStored" || kind === "UploadAllRefused";
   const refused = closing ? refusalsOf(answer) : [];
-  return { answer: { kind, savedCount: kind === "UploadStored" ? savedCountOf(answer) : 0, someRefused: refused.length > 0 }, refused };
+  return { answer: { kind, savedCount: kind === "UploadStored" ? savedCountOf(answer, files.length) : 0, someRefused: refused.length > 0 }, refused };
 }
