@@ -18,7 +18,7 @@ export async function lockPublicEventCatalog(tx: SQL): Promise<void> {
 type PublicEvent = NetworkEvent & { soloAllAges?: boolean; soloMinimumAge?: number };
 
 export async function readPublicEvents(sql: SQL, now: number, city?: string, eventId?: string, projection?: "solo"): Promise<PublicEvent[]> {
-  const targetCity = city?.trim().toLowerCase() ?? "nyc";
+  const targetCity = city?.trim().toLowerCase() || "nyc";
   const eventKey = eventId?.match(/^([^:]+):([^:]+)$/u);
   if (eventId !== undefined && !eventKey) return [];
   const out: PublicEvent[] = [];
