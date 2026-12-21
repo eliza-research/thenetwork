@@ -57,7 +57,7 @@ export async function recordAgentSignals(tx: SQL, o: {
   const pause = o.signals.find(signal => agentSignalRoute(signal.kind) === "SignalPausesApp");
   if (!pause) return { recorded: o.signals.length };
   const [member] = await tx<{ participation_state: string; opted_out: boolean }[]>`select participation_state,opted_out from network.members
-    where app_id=${app} and id=${o.memberId}`;
+    where app_id=${app} and id=${o.memberId} for update`;
   if (!member) throw new Error("Agent opt-out member is unavailable");
   const state = agentOptOutParticipation(pause.kind, member.participation_state);
   const saved = await tx`update network.members set participation_state=${state}, participation_window=null
@@ -107,7 +107,8 @@ async function audit(tx: SQL, d: AgentSignalReviewDeps, entry: { action: string;
 }
 
 function parseDecision(input: unknown): { dismiss: boolean; reason: string } | undefined {
-  if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length !== 2) return;
+  if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length !== 2
+    || !Object.hasOwn(input, "decision") || !Object.hasOwn(input, "reason")) return;
   const { decision, reason } = input as Record<string, unknown>;
   if ((decision !== "reviewed" && decision !== "dismissed") || typeof reason !== "string" || reason.length > 2000 || reason.trim().length < 5) return;
   return { dismiss: decision === "dismissed", reason: reason.trim() };
@@ -121,15 +122,15 @@ export async function handleAgentSignalReview(req: Request, path: string, d: Age
     if (!allowed(d.user, ["reviewer", "safety"], d.app, "real")) return forbidden(["reviewer", "safety"]);
     const rows = await d.scoped(async tx => {
       await audit(tx, d, { action: "read_agent_signals", ok: true, detail: {} });
-      return tx<{ id: string; member_id: string; tags: string[]; value: string; valid_from: Date }[]>`select id,member_id,tags,value,valid_from from network.facets
-        where app_id=${d.app} and status='proposed' and tags && ${tx.array(WAITING_TAGS, "TEXT")} order by valid_from desc, id limit 200`;
+      return tx<{ id: string; member_id: string; tags: string[]; value: string; valid_from: Date | null }[]>`select id,member_id,tags,value,valid_from from network.facets
+        where app_id=${d.app} and status='proposed' and tags && ${tx.array(WAITING_TAGS, "TEXT")} order by valid_from desc nulls last, id limit 200`;
     });
     const members = [...new Set(rows.map(row => row.member_id))];
     const cases = await d.openCases(members);
     const doubt = await d.ageInDoubt(members);
     return json({ ok: true, signals: rows.map(row => ({ id: row.id, memberId: row.member_id,
       kind: row.tags.find(tag => WAITING_TAGS.includes(tag))!.slice("signal:".length),
-      ...(agentSignalEvidenceShown(safetyRole, doubt.has(row.member_id)) ? { evidence: row.value } : { minor: true }), at: row.valid_from.getTime(),
+      ...(agentSignalEvidenceShown(safetyRole, doubt.has(row.member_id)) ? { evidence: row.value } : { minor: true }), at: row.valid_from ? row.valid_from.getTime() : null,
       caseId: cases.get(row.member_id) ?? null })) });
   }
   const match = SIGNAL_PATH.exec(path);
@@ -138,6 +139,7 @@ export async function handleAgentSignalReview(req: Request, path: string, d: Age
   if (!safetyRole) return forbidden(["safety"]);
   let id: string;
   try { id = decodeURIComponent(match[1]!); } catch { return json({ ok: false, error: "invalid_signal" }, 400); }
+  if (!id || id.includes("\0")) return json({ ok: false, error: "invalid_signal" }, 400);
   const bytes = await readCapped(req, BODY_LIMIT);
   if (bytes === "too_large") return json({ ok: false, error: "payload_too_large" }, 413);
   let input: unknown;
@@ -149,7 +151,7 @@ export async function handleAgentSignalReview(req: Request, path: string, d: Age
       where app_id=${d.app} and id=${id} and tags && ${tx.array(WAITING_TAGS, "TEXT")} for update`;
     const detail = { signal: id, decision: decision.dismiss ? "dismissed" : "reviewed" };
     await audit(tx, d, { action: "decide_agent_signal", ok: true, memberId: row?.member_id, reason: decision.reason, detail: { ...detail, phase: "requested" } });
-    const phase = row ? PHASE[row.status] : undefined;
+    const phase = row && Object.hasOwn(PHASE, row.status) ? PHASE[row.status] : undefined;
     const next = phase && agentSignalAfterDecision(phase, safetyRole, decision.dismiss);
     if (!row || !phase || next === phase) {
       const refused = row ? "already_decided" : "unknown_signal";
