@@ -135,13 +135,13 @@ export function usePhotosMinePage(): PhotosMineController {
         if (link === "") return;
         const next = send({ type: "takeBack" }, { marks: { ...before.marks, [key]: "GrantTakingBack" } });
         if (!next || !canAnswerTakeBack(next)) return;
-        generation.current += 1;
         const kind = await takeBackShare(link, key);
         if (!mounted.current || token.current !== link) return;
         const after = send({ type: "answerTakeBack", takeBackAnswer: kind }, { marks: { ...current.current.marks, [key]: grantMarkAfter(kind) } });
         forgetIfClosed(after);
         const reopened = send({ type: "reopenAfterTakeBack" });
         if (!reopened || !canAnswerOpen(reopened)) return;
+        generation.current += 1;
         release();
         commit({ ...current.current, photos: [], marks: {}, images: {} });
         await read();
@@ -157,8 +157,15 @@ export function usePhotosMinePage(): PhotosMineController {
 
   useEffect(() => {
     mounted.current = true;
-    void actions.open();
-    return () => actions.cleanup();
+    let active = true;
+    queueMicrotask(() => {
+      if (!active || !mounted.current) return;
+      void actions.open();
+    });
+    return () => {
+      active = false;
+      actions.cleanup();
+    };
   }, [actions]);
 
   return {

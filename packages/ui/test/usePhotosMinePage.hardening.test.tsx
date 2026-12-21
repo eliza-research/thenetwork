@@ -1,5 +1,5 @@
 import { Window } from "happy-dom";
-import { act } from "react";
+import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type PhotosMineController, usePhotosMinePage } from "../src/hooks/usePhotosMinePage.ts";
@@ -173,7 +173,7 @@ describe("usePhotosMinePage hardening", () => {
         }
         if (url.endsWith("/answer")) {
           answerUrls.push(url);
-          return Promise.resolve(Response.json({ result: "taken_back" }));
+          return Promise.resolve(Response.json({ state: "taken_back" }));
         }
         return Promise.resolve(makeOpenResponse());
       }),
@@ -206,13 +206,101 @@ describe("usePhotosMinePage hardening", () => {
       await Promise.resolve();
     });
     expect(answerUrls).toHaveLength(1);
+    expect(imageResolvers).toHaveLength(2);
 
     // Resolve the stale first-generation image fetch — its object URL must be revoked immediately
     await act(async () => {
-      imageResolvers[0]!(new Response(new Blob(["stale"], { type: "image/jpeg" }), { status: 200, headers: { "content-type": "image/jpeg" } }));
+      imageResolvers[0]?.(new Response(new Blob(["stale"], { type: "image/jpeg" }), { status: 200, headers: { "content-type": "image/jpeg" } }));
       await Promise.resolve();
       await Promise.resolve();
     });
+    expect(ctrl.images[1]?.tile).toBe("TileLoading");
     expect(revoked).toContain("blob:mine-1");
+  });
+
+  it.each([
+    [200, { state: "nothing_open" }],
+    [503, { error: "unreachable" }],
+    [400, { error: "invalid" }],
+  ])("keeps loading current photos when take-back returns %i without closing or reloading", async (status, body) => {
+    const imageResolvers: Array<(resp: Response) => void> = [];
+    const created: string[] = [];
+
+    vi.spyOn(URL, "createObjectURL").mockImplementation(() => {
+      const id = `blob:mine-${created.length + 1}`;
+      created.push(id);
+      return id;
+    });
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+
+    const fetchStub = vi.fn((input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith("/image")) {
+        return new Promise<Response>((resolve) => {
+          imageResolvers.push(resolve);
+        });
+      }
+      if (url.endsWith("/answer")) return Promise.resolve(Response.json(body, { status }));
+      return Promise.resolve(makeOpenResponse());
+    });
+    vi.stubGlobal("fetch", fetchStub);
+
+    let ctrl!: PhotosMineController;
+    function Harness() {
+      ctrl = usePhotosMinePage();
+      return null;
+    }
+
+    await act(async () => {
+      root.render(<Harness />);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(imageResolvers).toHaveLength(1);
+
+    await act(async () => {
+      ctrl.onTakeBack(SHARE_REF);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(ctrl.page.screen).toBe("HoldingsList");
+
+    await act(async () => {
+      imageResolvers[0]?.(new Response(new Blob(["img1"], { type: "image/jpeg" }), { status: 200, headers: { "content-type": "image/jpeg" } }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(ctrl.images[1]?.tile).toBe("TileShown");
+    expect(imageResolvers).toHaveLength(2);
+  });
+
+  it("opens a valid My Photos link under React StrictMode without losing the one-time fragment", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.endsWith("/image")) return Promise.resolve(new Response(null, { status: 404 }));
+        return Promise.resolve(makeOpenResponse());
+      }),
+    );
+
+    let ctrl!: PhotosMineController;
+    function Harness() {
+      ctrl = usePhotosMinePage();
+      return null;
+    }
+
+    await act(async () => {
+      root.render(
+        <StrictMode>
+          <Harness />
+        </StrictMode>,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(ctrl.page.screen).toBe("HoldingsList");
+    expect(ctrl.photos).toHaveLength(2);
   });
 });
