@@ -1536,6 +1536,157 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Hebrew counterpart feedback, read from one table: every
+// cue is rewritten to the canonical English shape the
+// readers below already read, so "היה ממש כיף",
+// "הסתדרנו מצוין", "לא הסתדרנו", "הרגשתי לא בנוח",
+// "רוצה להיפגש שוב" and "לא רוצה להיפגש שוב" land in
+// the same positive / negative / again / decline states
+// as their English forms. The text is NFC normalized
+// first and runs of whitespace collapse to one space, so
+// a double-spaced decline still declines, while the space
+// inside a two-word name is kept. A name follows the
+// meeting verb ("לא רוצה לפגוש את Ana שוב", "לא רוצה
+// לדבר עם Ana שוב", the title "לא רוצה לפגוש את מר Ana
+// שוב"), so a captured name is one or two full non-Hebrew
+// Unicode tokens after "לפגוש את" / "להיפגש עם" / "לדבר
+// עם" (so "לא רוצה לפגוש את Ana Maria שוב" keeps the
+// whole name), matched literally and only that name:
+// "José" is never read as "Jos" and declining "Robin"
+// never declines "Rob". Guards run first: gratitude
+// ("תודה" is thanks, not a repeat), a hedge ("לא בטוח
+// שארצה להיפגש שוב", "אולי רוצה להיפגש שוב", "לא בטוח
+// שארצה לפגוש את Ana שוב") and a negated negative
+// ("השיחה לא הייתה משעממת", "לא הרגשתי לחוץ") stay
+// unread, matching the English readers; a maybe/hedge
+// prefix before a meet-again cue never sets wouldMeetAgain,
+// the hedge consumes its repeat cue for a named counterpart
+// exactly as for an unnamed one, covers a hedged action
+// ("לא בטוח אם ארצה לדבר שוב"), never swallows a negated
+// decline, and stops at a contrast-clause boundary, so
+// "לא בטוח אבל רוצה להיפגש שוב" still reads as a yes. A
+// negated meet-again, with or without the again-adverb
+// ("לא רוצה להיפגש שוב", "לא רוצה לפגוש את Ana"), is a
+// decline, never an again, and is matched before the
+// generic fallback, so praise plus refusal ("הוא מאוד
+// נחמד אבל לא רוצה להיפגש שוב") still declines and
+// declining Ana never declines Marko. Praise and dislike
+// stay anchored to the meeting or the person, and the
+// unrelated-object guard (קפה, מוזיקה, סרט, אוכל) runs
+// before any generic reading, so food, coffee, music,
+// weather, staff and film remarks never read as
+// counterpart sentiment, and a film or a sibling ("לא
+// רוצה לפגוש את אחי שוב") never declines the counterpart
+// on file. Chemistry praise ("הסתדרנו מצוין") rewrites to
+// "really enjoyed", never "we clicked", which the again
+// reader reads as a repeat. A body with no Hebrew marker
+// is left untouched.
+const HE_FEEDBACK_MARKER = /(?:ממש|כיף|נהניתי|שמחתי|לדבר|השיחה|הסתדרנו|במשותף|צחקנו|נחמד|מצחיק|מצחיקה|בנוח|עבר מהר|התרשמתי|המפגש|נעים|זרמה|כימיה|תחומי עניין|הרגשתי|משעמם|משעממת|מוזר|מוזרה|גס|מנומס|מנומסת|נורא|ככה ככה|לחוץ|לחוצה|להיפגש|לפגוש|שוב|תודה|בטוח|בטוחה|אולי|קפה|סרט|מוזיקה|אוכל|מזג האוויר|מלצר|מלצרית|עובד|עובדת|צוות|כיסא|אוהב|אוהבת|אחי|אחותי|עייף|רעב|מחר|הביתה|גשם|פעם אחת|הסגנון|הטיפוס|אווירה|ניפגש|מתכנן|מתכננת|חושב|מסעדה|קשה מאוד)/u;
+const HE_TOKEN = String.raw`(?![\u0590-\u05ff])[\p{L}\p{M}](?:(?![\u0590-\u05ff])[\p{L}\p{M}']|-(?=(?![\u0590-\u05ff])[\p{L}\p{M}]))*`;
+const HE_NAME_STOP = String.raw`(?:film|movie|brother|sister)`;
+const HE_NAME = String.raw`(?<name>(?!${HE_NAME_STOP}(?![\p{L}\p{M}]))${HE_TOKEN}(?: (?!${HE_NAME_STOP}(?![\p{L}\p{M}]))${HE_TOKEN})?)`;
+const HE_NAMED_DECLINE = new RegExp(
+  String.raw`לא (?:רוצה|ארצה) (?:לפגוש את|להיפגש עם|לדבר עם) ?(?:מר |גברת )?${HE_NAME} ?(?:שוב|עוד|יותר)?`,
+  "gu",
+);
+const HE_OBJECT = String.raw`(?:קפה|מוזיקה|סרטים|אוכל)`;
+const HE_HEDGE_GAP = String.raw`(?:(?!אבל|לא רוצה|לא ארצה)[^.!?;])*?`;
+const HE_REPEAT_CUE = String.raw`(?:רוצה|ארצה|אשמח) (?:להיפגש|לפגוש|לדבר)(?: (?:עם|את) ?(?:${HE_TOKEN}(?: ${HE_TOKEN})?|אותך|אותו|אותה)| איתך| איתו| איתה)? ?(?:שוב|בפעם הבאה)`;
+const HE_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "תודה" reads as
+  // "thanks", which the again reader already strips.
+  [/(?:תודה רבה לך|תודה רבה|תודה)/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or unnamed:
+  // a maybe/hedge prefix before a meet-again cue consumes
+  // its repeat cue within its own clause, stopping at a
+  // contrast-clause boundary ("אבל") and never swallowing
+  // a negated decline.
+  [new RegExp(String.raw`לא (?:בטוח|בטוחה) (?:אם )?ש?${HE_REPEAT_CUE}`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`אולי ${HE_REPEAT_CUE}`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`אולי${HE_HEDGE_GAP}${HE_REPEAT_CUE}`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`${HE_REPEAT_CUE} אבל לא (?:בטוח|בטוחה)`, "gu"), "not sure about meeting"],
+  [/אולי ניפגש שוב/gu, "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film, a
+  // venue or its staff with a feedback adjective is not
+  // counterpart sentiment.
+  [/(?:הקפה|האוכל|הסרט|המסעדה|מזג האוויר|המוזיקה) (?:היה|הייתה) (?:מצוין|מצוינת|משעמם|נורא|נוראה)/gu, "it was noted"],
+  [/הכיסא היה קשה מאוד/gu, "it was noted"],
+  [/(?:המלצר|המלצרית|העובד|העובדת|הצוות) (?:היה |הייתה )?(?:מאוד נחמד|מאוד נחמדה|לא מנומס|לא מנומסת)/gu, "it was noted"],
+  [/לא רוצה (?:לפגוש את|להיפגש עם) (?:אחי|אחותי|חבר|חברה)(?: שוב| עוד)?/gu, "it was noted"],
+  [/(?:רוצה|לא רוצה) לראות סרט(?: שוב| עוד)?/gu, "it was noted"],
+  // Liking the food, coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [new RegExp(String.raw`(?:לא )?(?:אוהב|אוהבת) ${HE_OBJECT}`, "gu"), "it was noted"],
+  [/(?:אוהב להאזין למוזיקה|אוהבת להאזין למוזיקה|אוהב לצפות בסרט|אוהבת לצפות בסרט)/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the negation
+  // reader reads.
+  [/השיחה לא הייתה משעממת/gu, "it was not boring"],
+  [/לא הרגשתי לחוץ/gu, "it was not awkward"],
+  [/הוא לא היה גס רוח/gu, "they were not rude"],
+  [/המצב לא היה מוזר/gu, "it was not weird"],
+  [/המפגש לא היה נורא/gu, "it was not terrible"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false, never
+  // again=true, and a named decline declines only that name.
+  [HE_NAMED_DECLINE, "don't want to meet them again"],
+  [/לא (?:רוצה|ארצה) להיפגש(?: איתך| איתו| איתה)?(?: שוב| עוד| יותר)?/gu, "don't want to meet them again"],
+  [/לא (?:רוצה|ארצה) לפגוש (?:אותך|אותו|אותה)(?: שוב| עוד| יותר)?/gu, "don't want to meet them again"],
+  [/לא (?:רוצה|ארצה) לדבר(?: איתך| איתו| איתה)?(?: שוב| עוד| יותר)?/gu, "don't want to meet them again"],
+  [/לא (?:מתכנן|מתכננת) להיפגש שוב/gu, "don't want to meet them again"],
+  [/לא (?:חושב|חושבת) שניפגש שוב/gu, "don't want to meet them again"],
+  [/פעם אחת (?:מספיקה|מספיק)/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my type.
+  [/(?:לא הסתדרנו(?: בכלל)?|אין כימיה|לא הייתה כימיה)/gu, "no chemistry"],
+  [/(?:אין לנו שום דבר במשותף|אין שום דבר במשותף|אין תחומי עניין משותפים|לא היה על מה לדבר)/gu, "nothing in common"],
+  [/(?:הוא לא הסגנון שלי|היא לא הסגנון שלי|לא הטיפוס שלי)/gu, "not my type"],
+  [/(?:לא נהניתי(?: בכלל)?|לא היה כיף בכלל|השיחה לא הייתה טובה|השיחה לא זרמה|המפגש לא היה טוב)/gu, "didn't enjoy"],
+  [/היה קשה לדבר איתו/gu, "didn't enjoy"],
+  [/(?:הוא לא מנומס|היא לא מנומסת|הוא היה גס רוח|היא הייתה גסת רוח)/gu, "rude"],
+  // Negative: awkward, uncomfortable, boring, weird, meh.
+  // Bare adjectives stay anchored to the meeting or the
+  // person, so a self state ("אני עייף") or a chair
+  // never reads.
+  [/(?:הרגשתי לא בנוח|הרגשתי לחוץ|הרגשתי לחוצה)/gu, "uncomfortable"],
+  [/המפגש היה נורא/gu, "it was terrible"],
+  [/(?:השיחה הייתה משעממת|המפגש היה משעמם|היה משעמם)/gu, "it was boring"],
+  [/(?:אווירה מוזרה|המצב היה מוזר)/gu, "weird vibes"],
+  [/ככה ככה/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really enjoyed",
+  // never "we clicked", which the again reader reads as a
+  // repeat.
+  [/(?:הסתדרנו מצוין|כימיה טובה מאוד|היה לנו הרבה במשותף|תחומי עניין משותפים)/gu, "really enjoyed"],
+  [/(?:היה קל לדבר|השיחה זרמה מצוין|הרגשתי בנוח)/gu, "easy to talk"],
+  [/(?:היה ממש כיף|היה כיף מאוד|צחקנו הרבה)/gu, "had fun"],
+  [/(?:שמחתי להכיר אותך|שמחתי לפגוש אותך|שמחתי להכיר אותו|שמחתי להכיר אותה)/gu, "really enjoyed"],
+  [/(?:היה ממש טוב|היה ממש נעים|הזמן עבר מהר)/gu, "had a good time"],
+  [/(?:השיחה הייתה מצוינת|המפגש היה מצוין|הרגשתי טוב מאוד|נהניתי מאוד)/gu, "it was great"],
+  [/התרשמתי מאוד/gu, "they are great"],
+  [/(?:הוא מאוד נחמד|היא מאוד נחמדה|הוא מצחיק|היא מצחיקה)/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it
+  // again, with or without the again-adverb. Named forms
+  // first, then the generic fallback.
+  [new RegExp(String.raw`(?:רוצה|ארצה|אשמח) (?:לפגוש את|להיפגש עם|לדבר עם) ?(?:מר |גברת )?${HE_TOKEN}(?: ${HE_TOKEN})? ?שוב`, "gu"), "want to meet again"],
+  [/(?:רוצה|ארצה|אשמח) להיפגש(?: איתך| איתו| איתה)? שוב/gu, "want to meet again"],
+  [/(?:רוצה|ארצה|אשמח) לפגוש (?:אותך|אותו|אותה) שוב/gu, "want to meet again"],
+  [/(?:רוצה|ארצה|אשמח) לדבר(?: איתך)? שוב/gu, "want to meet again"],
+  [/אשמח להיפגש בפעם הבאה/gu, "want to meet again"],
+  [/(?:בוא ניפגש שוב|ניפגש שוב)/gu, "want to meet again"],
+];
+function hebrewFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!HE_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(HE_NAMED_DECLINE, keep);
+  }
+  for (const [rx, repl] of HE_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1702,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = hebrewFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1755,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = hebrewFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
