@@ -71,6 +71,28 @@ describe("5 benchmark intent phrases (offline deterministic extraction + routing
     expect(parseNaturalGigIntent("Looking for a freelance tutor?")).toBeUndefined();
     expect(parseNaturalGigIntent("I have a gig tonight")).toBeUndefined();
     expect(parseNaturalGigIntent("I need a paid gig via wire transfer")).toBeUndefined();
+
+    // Explicit onsite/hybrid gig searches without areas must not silently flip to remote,
+    // and negated remote must not produce a remote gig draft.
+    expect(parseNaturalGigIntent("I need a paid gig onsite")).toMatchObject({ side: "seeking", mode: "onsite" });
+    expect(careerGigSearchCommand("I need a paid gig onsite")).toBeUndefined();
+    expect(careerGigSearchCommand("I need a paid gig in person")).toBeUndefined();
+    expect(careerGigSearchCommand("I need a paid gig hybrid")).toBeUndefined();
+    expect(careerGigSearchCommand("I need a paid gig, not remote")).toBeUndefined();
+    expect(careerGigSearchCommand("I need a paid gig in brooklyn, not remote")).toMatchObject({
+      kind: "draft",
+      terms: {
+        modes: ["onsite"],
+        areas: ["brooklyn"],
+      },
+    });
+    expect(careerGigSearchCommand("I need a paid gig onsite in manhattan")).toMatchObject({
+      kind: "draft",
+      terms: {
+        modes: ["onsite"],
+        areas: ["manhattan"],
+      },
+    });
   });
 
   test("2. 'I'm a photographer selling portraits' routes to service offering, photography_pro skill, and exchange create", () => {
