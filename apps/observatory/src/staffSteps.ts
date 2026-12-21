@@ -80,10 +80,15 @@ async function readObject(req: Request): Promise<Record<string, unknown> | "too_
   } catch { return undefined; }
 }
 
-function reasonOf(body: Record<string, unknown> | undefined): string | undefined {
+export function reasonOf(body: Record<string, unknown> | undefined): string | undefined {
   const text = typeof body?.reason === "string" ? body.reason : typeof body?.note === "string" ? body.note : undefined;
-  const trimmed = text?.trim().slice(0, 500);
-  return trimmed ? trimmed : undefined;
+  const trimmed = text?.trim();
+  if (!trimmed) return undefined;
+  let cut = trimmed.slice(0, 500);
+  // A character outside the BMP at the cap must not be cut in half: the audit record
+  // would otherwise carry a lone surrogate where the reason was truncated.
+  if (cut.length === 500 && /[\uD800-\uDBFF]/.test(cut.charAt(499))) cut = cut.slice(0, 499);
+  return cut.trimEnd() || undefined;
 }
 
 function handler(d: StaffStepDeps, s: ConsoleStep) {
