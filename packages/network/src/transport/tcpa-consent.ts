@@ -91,18 +91,45 @@ export interface FccRevocationMatch {
 }
 
 const TIME_BOUND_RE = /\b(?:after|before|between|until|past|during)\s+(?:\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)?|midnight|noon|work|business\s+hours)\b/i;
+const UNCONDITIONAL_MODIFIER_RE = /\b(?:again|anymore|ever)\b/i;
+const TRAILING_CLAUSE_BREAK_RE = /\b(?:because|since|and|but|or|so)\b/i;
 
-const FCC_REASONABLE_MEANS_PHRASES: readonly { label: string; re: RegExp }[] = [
+const FCC_REASONABLE_MEANS_PHRASES: readonly { label: string; re: RegExp; allowTimeBound?: boolean }[] = [
   { label: "fcc_leave_me_alone", re: /\b(?:please\s+)?leave\s+me\s+alone\b/i },
   { label: "fcc_lose_my_number", re: /\b(?:please\s+)?lose\s+my\s+(?:number|contact)\b/i },
   { label: "fcc_take_me_off", re: /\b(?:take|get|pull)\s+me\s+off\s+(?:this|your|the)\s+(?:list|texts?|messages?|alerts?|system)\b/i },
   { label: "fcc_remove_me", re: /\bremove\s+(?:me|my\s+number)\s+from\s+(?:this|your|the)?\s*(?:list|texts?|messages?|alerts?|system|all)\b/i },
   { label: "fcc_revoke_consent", re: /\b(?:i\s+)?(?:revoke|withdraw|rescind)\s+(?:my\s+)?(?:sms|text|messaging|communication|all)?\s*consent\b/i },
-  { label: "fcc_do_not_contact", re: /\b(?:please\s+)?(?:do\s+not|don't|dont|never)\s+(?:contact|text|message|reach\s+out\s+to)\s+me(?:\s+(?:again|anymore|ever))?\b/i },
+  { label: "fcc_do_not_contact", re: /\b(?:please\s+)?(?:do\s+not|don't|dont|never)\s+(?:contact|text|message|reach\s+out\s+to)\s+me(?:\s+(?:again|anymore|ever))?\b/i, allowTimeBound: true },
   { label: "fcc_opt_me_out", re: /\b(?:please\s+)?opt\s+me\s+out(?:\s+of\s+(?:everything|all|texts?|messages?))?\b/i },
-  { label: "fcc_stop_contacting", re: /\b(?:please\s+)?stop\s+(?:contacting|messaging|texting|reaching\s+out\s+to)\s+me\b/i },
+  { label: "fcc_stop_contacting", re: /\b(?:please\s+)?stop\s+(?:contacting|messaging|texting|reaching\s+out\s+to)\s+me\b/i, allowTimeBound: true },
   { label: "fcc_wrong_number_stop", re: /\bwrong\s+number\b.*\b(?:stop|do\s+not|don't|dont|remove)\b/i },
 ];
+
+function isTimeBoundedPhraseMatch(trimmed: string, match: RegExpExecArray): boolean {
+  if (UNCONDITIONAL_MODIFIER_RE.test(match[0])) return false;
+  const trailingClause = trimmed.slice(match.index + match[0].length).split(/[.!?;,\n]/, 1)[0] ?? "";
+  const trailingTime = TIME_BOUND_RE.exec(trailingClause);
+  if (trailingTime) {
+    const beforeTime = trailingClause.slice(0, trailingTime.index).trim();
+    if (!TRAILING_CLAUSE_BREAK_RE.test(beforeTime) && beforeTime.split(/\s+/).filter(Boolean).length <= 3) {
+      return true;
+    }
+  }
+  const leadingSentence = trimmed.slice(0, match.index).split(/[.!?;\n]/).pop() ?? "";
+  const leadingTime = TIME_BOUND_RE.exec(leadingSentence);
+  if (leadingTime) {
+    const beforeLeading = leadingSentence.slice(0, leadingTime.index).trim();
+    const afterLeading = leadingSentence.slice(leadingTime.index + leadingTime[0].length).trim();
+    if (
+      /^(?:please)?$/i.test(beforeLeading) &&
+      /^(?:(?:and|to|-)\s+\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)?)?[,]?\s*(?:please)?$/i.test(afterLeading)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /**
  * Deterministic FCC TCPA consent-revocation detector covering standard carrier keywords
@@ -120,14 +147,18 @@ export function detectFccRevocation(text: string): FccRevocationMatch {
   if (optOutPhrase(trimmed)) {
     return { revoked: true, kind: "fcc_natural_phrase", reason: "core_opt_out_phrase" };
   }
-  const timeBounded = TIME_BOUND_RE.test(trimmed);
-  for (const { label, re } of FCC_REASONABLE_MEANS_PHRASES) {
-    if (re.test(trimmed)) {
-      if (refusalStopsLine(true, timeBounded)) {
-        return { revoked: true, kind: "fcc_natural_phrase", reason: label };
-      }
-      return { revoked: false, kind: "none", reason: "time_bounded_quiet_hours" };
+  let sawTimeBounded = false;
+  for (const { label, re, allowTimeBound } of FCC_REASONABLE_MEANS_PHRASES) {
+    const match = re.exec(trimmed);
+    if (!match) continue;
+    const timeBounded = allowTimeBound === true && isTimeBoundedPhraseMatch(trimmed, match);
+    if (refusalStopsLine(true, timeBounded)) {
+      return { revoked: true, kind: "fcc_natural_phrase", reason: label };
     }
+    sawTimeBounded = true;
+  }
+  if (sawTimeBounded) {
+    return { revoked: false, kind: "none", reason: "time_bounded_quiet_hours" };
   }
   return { revoked: false, kind: "none", reason: "no_revocation" };
 }
