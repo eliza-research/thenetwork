@@ -37,8 +37,7 @@ export function AuthPhoneView({ rid, fieldError = "NoFieldError", turnstileSiteK
     <AuthShell title="Confirm your phone number" chrome={chromeFor("PhoneView")} {...props}>
       {props.app === "Ntwrk" ? (
         <div className="flex flex-col gap-2">
-          <p>Use the number already on your account or the one that received your invitation.</p>
-          <p className="text-sm text-muted-foreground">New here? You need an invitation assigned to your number or a private invite link. Without one, you can still get a solo plan from the home page.</p>
+          <p>Use your own phone number to sign in or finish signup.</p>
           <p className="text-sm text-muted-foreground">Enter your code here only. Verification does not sign you up for recurring texts.</p>
         </div>
       ) : null}

@@ -61,6 +61,7 @@ export interface JoinBody {
   inviteToken?: string;
   firstName: string;
   birthdate: string;
+  about?: string;
   domains?: DomainId[];
   consent: { sms: true; wording: string };
   attribution?: JoinAttribution;

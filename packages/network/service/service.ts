@@ -157,7 +157,7 @@ import { peerOpportunityContactRestricted } from "./peer-opportunity-admission.t
 import { parseRescheduleCommand, RESCHEDULE_QUEUE_PREFIX } from "../src/rescheduling.ts";
 import { tzForCity } from "../src/outreach.ts";
 import { interruptionFeedbackAnswer } from "../src/interruption-feedback.ts";
-import { APP_IDS, APPS, DEFAULT_SLA_HOURS, defaultDomainsForBrand, DOMAIN_ALIAS_PATTERNS, isAppId, keywordApp, enrollmentApps, parseDomainCommand, POWERED_BY, splitNetworkId, stagingSiteOrigins, type AppId, type AppInfo, type DomainCommand } from "@thenetwork/platform/apps";
+import { APP_IDS, APPS, DEFAULT_SLA_HOURS, defaultDomainsForBrand, DOMAIN_ALIAS_PATTERNS, isAppId, keywordApp, enrollmentApps, parseDomainCommand, parseJoinWithDraft, POWERED_BY, splitNetworkId, stagingSiteOrigins, type AppId, type AppInfo, type DomainCommand } from "@thenetwork/platform/apps";
 import { extractSmsAttribution } from "@thenetwork/platform/attribution-tag";
 import { handleGtmBridgeRequest, isBridgeDigestSuppressed, isGtmBridgePath, recordBridgeSuppressionDigest } from "./gtm-bridge.ts";
 import { isPostingCommand } from "../src/jobs.ts";
@@ -198,6 +198,8 @@ import { biasAlerts, biasReport, type BiasMember, type StoredBiasReport } from "
 import { weeklyBiasDue } from "@thenetwork/core/rules/weeklyBias";
 import { waitExceedsSla } from "@thenetwork/core/rules/operationsTiming";
 import { applyBaseProfileGrants } from "./base-profile-share.ts";
+import { collectSharedBaseProfile, propagateSharedUpdateToEnabledLanes, syncSharedProfileToTarget, type UnifiedProfileDeps } from "./unified-profile.ts";
+import { ConnectedSourcesService, isValidGoogleCapability, isValidSyncMode, type GoogleConnectCapability } from "./connected-sources.ts";
 import { unshareRevokesGrant } from "@thenetwork/core/rules/baseProfileShare";
 import type { Ban } from "@thenetwork/platform/store";
 import { parseBlooioWebhook, SIGNATURE_HEADER, verifyBlooioSignature } from "@thenetwork/blooio/webhook";
@@ -377,6 +379,8 @@ export interface ServiceOptions {
   profileSuggestionIdentity?: SuggestionIdentityResolver;
   /** Test or host transport for the separately configured calendar authority. */
   calendarFreeBusyFetch?: typeof fetch;
+  /** Test or host transport for connected-source OAuth calls (Eliza Cloud Google vault). */
+  connectedSourcesFetch?: typeof fetch;
   profileSuggestionAuthorization?: SuggestionAuthorization;
   profileSuggestionRevokedOwner?: SuggestionRevokedOwnerResolver;
   profileSuggestionWithdrawalOwner?: SuggestionWithdrawalOwnerResolver;
@@ -734,11 +738,24 @@ export class NetworkService implements RuntimeHost {
 
   private readonly routePolicy: NetworkRoutePolicy | undefined;
   private readonly calendarScheduling?: CalendarSchedulingBridge;
+  readonly connectedSources: ConnectedSourcesService;
   readonly trajectoryWriter?: BufferedTrajectoryWriter;
   readonly fallback: ExternalFallbackOrchestrator;
   readonly externalMatchmaker: ExternalMatchmakerRunner;
   private readonly recentSupplyGapSignals: SupplyGapPocketSignal[] = [];
   private signupAttributionTableExists?: boolean;
+  private readonly pendingJoinDrafts = new Map<string, { app: AppId; draft: string; at: number }>();
+  private readonly pendingLaneConsents = new Map<string, { app: AppId; firstName: string; age: number; homeCity?: City; draft?: string; at: number }>();
+
+  private unifiedProfileDeps(): UnifiedProfileDeps {
+    return {
+      people: this.people,
+      runtimeOfMember: (app, memberId) => this.runtimeOfMember(app, memberId),
+      runtimeFor: app => this.runtimeFor(app),
+      now: () => this.clock.now(),
+      log: this.log,
+    };
+  }
 
   constructor(o: ServiceOptions) {
     this.relayClassifier = o.relayClassifier;
@@ -749,7 +766,7 @@ export class NetworkService implements RuntimeHost {
     this.env = o.env ?? process.env;
     this.judgeModel = judgeModelOf(this.env);
     this.routePolicy = networkRoutePolicy(this.env);
-    this.calendarScheduling = this.routePolicy ? undefined : calendarSchedulingBridgeFromEnv(this.env, () => this.clock.now(), o.calendarFreeBusyFetch);
+    this.calendarScheduling = calendarSchedulingBridgeFromEnv(this.env, () => this.clock.now(), o.calendarFreeBusyFetch);
     this.secret = o.webhookSecret;
     this.consoleToken = o.consoleToken || undefined;
     this.secrets = o.webhookSecrets ?? {};
@@ -789,6 +806,28 @@ export class NetworkService implements RuntimeHost {
     });
     // Each parallel network tick holds one advisory-lock connection plus a worker connection, so keep at least 2 * specs.length + 4 to prevent pool self-deadlock.
     this.sql = new SQL({ url: o.url, max: Math.max(8, 2 * specs.length + 4), connection: { application_name: `network-service:${this.instance}` } });
+    this.connectedSources = new ConnectedSourcesService({
+      sql: this.sql,
+      env: this.env,
+      now: () => this.clock.now(),
+      fetchImpl: o.connectedSourcesFetch,
+      onFactsAccepted: async (personId, sourceApp) => {
+        const memberships = await this.people.memberships(personId);
+        const person = await this.people.getPerson(personId);
+        const age = person?.lowestAge ?? ADULT_AGE;
+        for (const m of memberships) {
+          if (m.app === sourceApp || m.state !== "active") continue;
+          const rt = (await this.runtimeOfMember(m.app, m.memberId)) ?? this.runtimeFor(m.app);
+          if (!rt) continue;
+          await syncSharedProfileToTarget(this.unifiedProfileDeps(), personId, {
+            app: m.app,
+            memberId: m.memberId,
+            runtime: rt,
+            age,
+          }).catch(() => {});
+        }
+      },
+    });
     this.meetup = new PgMeetupStore(this.sql, this.clock);
     this.venueProvider = o.venueProvider !== undefined
       ? (o.venueProvider ?? undefined)
@@ -915,10 +954,14 @@ export class NetworkService implements RuntimeHost {
     });
     this.accounts = new Accounts(this.people, { hashKey: this.hashKey, now: () => this.clock.now(), apps: id => this.apps[id], hooks: this.hooks(), sql: this.sql });
     if (o.notify !== false) this.notify = new Notifier(o.notify ?? new PgNotifyStore(this.sql), { get: personId => this.notifyRecipient(personId) });
+    const hasDedicatedLaneRuntimes = specs.some(s => s.app !== "ntwrk");
     for (const { id, app, city, matchingEnabled } of specs) {
       // Dev only: the stored switch of these networks starts on (a new state); production always starts off.
       const devOn = (o.devMatching ?? []).includes(id);
       if (devOn && !devShortcutsAllowed(this.env)) throw new Error("devMatching is for PLATFORM_ENV=dev only: production matching is turned on by an admin in the console");
+      // Founder Decision #2: ntwrk.party is the hub/account shell, never a separate 4th duplicate matching pool
+      // when dedicated lane runtimes (friendship/love/career) are mounted.
+      const hubPoolDisabled = app === "ntwrk" && hasDedicatedLaneRuntimes;
       const engineLLM = engineJudgeFor(app);
       const calendarLinksEnabled = o.calendarLinks === true || this.env.NETWORK_CALENDAR_REVEAL_LINKS === "1";
       const network = {
@@ -929,13 +972,13 @@ export class NetworkService implements RuntimeHost {
           ? { calendarLinkFor: (opp: Parameters<NonNullable<NetworkOptions["calendarLinkFor"]>>[0], recipient: MemberId) => this.calendarLinkFor(app, opp, recipient) }
           : {}),
         judgeReviewer: judgeFor(app)?.reviewer ?? REVIEW_JUDGE_REVIEWER,
-        ...(devOn ? { matchingEnabled: true } : {}),
+        ...(devOn && !hubPoolDisabled ? { matchingEnabled: true } : {}),
       };
       // The homes this network owns (runtimeForHome): its own city, and for the app's first network
       // every home that no network of the app serves.
       const mine = specs.filter(x => x.app === app);
       const cities = conversationCities().filter(c => (mine.find(x => x.city === c) ?? mine[0])?.id === id);
-      this.runtimes.set(id, new NetworkRuntime(this, { id, app: this.apps[app], city, cities, matchingAllowed: matchingEnabled ?? true, network, calendarScheduling: this.calendarScheduling, adapter: o.adapter }));
+      this.runtimes.set(id, new NetworkRuntime(this, { id, app: this.apps[app], city, cities, matchingAllowed: hubPoolDisabled ? false : (matchingEnabled ?? true), network, calendarScheduling: this.calendarScheduling, adapter: o.adapter }));
     }
     this.photoBaseUrl = o.photoBaseUrl ?? this.env.PHOTO_VIEW_BASE_URL ?? undefined;
     this.photos = new PhotoService({
@@ -3117,6 +3160,7 @@ export class NetworkService implements RuntimeHost {
         if (endsAccess) for (const f of this.forgetListeners) await f(ctx);
       },
       onEraseAccount: async personId => {
+        await this.connectedSources.erasePerson(personId).catch(e => this.log(`[connected-sources] erase failed: ${(e as Error).message}`));
         if (this.trajectoryWriter) {
           await this.trajectoryWriter.shredPerson(personId).catch(e => this.log(`[trajectory] shred failed: ${(e as Error).message}`));
         }
@@ -3832,6 +3876,93 @@ export class NetworkService implements RuntimeHost {
         if (!rt) return { ok: false, error: "not_ready" };
         return this.confirmEmployerEmailVerification(rt, ctx.memberId as MemberId, input, ctx.personId);
       },
+      onListSources: async ({ personId, app }) => {
+        const [sources, pendingBatches] = await Promise.all([
+          this.connectedSources.listSources(personId),
+          this.connectedSources.listPendingBatches(personId, app),
+        ]);
+        return {
+          sources: sources.map(s => ({
+            id: s.id,
+            provider: s.provider,
+            scopes: s.scopes,
+            syncMode: s.syncMode,
+            status: s.status,
+            lastSyncedAt: s.lastSyncedAt !== null ? new Date(s.lastSyncedAt).toISOString() : null,
+          })),
+          pendingBatches: pendingBatches.map(b => ({
+            batchId: b.batchId,
+            app: b.app,
+            revision: b.revision,
+            expiresAt: new Date(b.expiresAt).toISOString(),
+            pendingCount: b.pendingCount,
+          })),
+        };
+      },
+      onStartGoogleSource: async ({ personId, app, siteOrigin }, input) => {
+        if (input.capabilities && !input.capabilities.every(isValidGoogleCapability)) {
+          return { ok: false, error: "invalid" };
+        }
+        if (input.syncMode !== undefined && !isValidSyncMode(input.syncMode)) {
+          return { ok: false, error: "invalid" };
+        }
+        const started = await this.connectedSources.startGoogleConnect({
+          personId,
+          app,
+          siteOrigin,
+          capabilities: input.capabilities as GoogleConnectCapability[] | undefined,
+          syncMode: input.syncMode,
+          returnPath: input.returnPath,
+        });
+        if (!started.ok) return started;
+        return {
+          ok: true,
+          url: started.url,
+          source: {
+            id: started.source.id,
+            provider: started.source.provider,
+            scopes: started.source.scopes,
+            syncMode: started.source.syncMode,
+            status: started.source.status,
+            lastSyncedAt: started.source.lastSyncedAt !== null ? new Date(started.source.lastSyncedAt).toISOString() : null,
+          },
+        };
+      },
+      onUpdateSourceSyncMode: async ({ personId, sourceId }, syncMode) => {
+        if (!isValidSyncMode(syncMode)) return null;
+        const updated = await this.connectedSources.updateSyncMode(personId, sourceId, syncMode);
+        if (!updated) return null;
+        return {
+          id: updated.id,
+          provider: updated.provider,
+          scopes: updated.scopes,
+          syncMode: updated.syncMode,
+          status: updated.status,
+          lastSyncedAt: updated.lastSyncedAt !== null ? new Date(updated.lastSyncedAt).toISOString() : null,
+        };
+      },
+      onDisconnectSource: async ({ personId, sourceId }) => this.connectedSources.disconnectSource(personId, sourceId),
+      onGetSuggestionBatch: async ({ personId, app, batchId }) => {
+        const batch = await this.connectedSources.getSuggestionBatch(personId, app, batchId);
+        if (!batch) return null;
+        return {
+          id: batch.id,
+          revision: batch.revision,
+          expiresAt: new Date(batch.expiresAt).toISOString(),
+          suggestions: batch.suggestions.map(s => ({
+            id: s.id,
+            source: s.source,
+            observedAt: new Date(s.observedAt).toISOString(),
+            kind: s.kind,
+            value: s.value,
+            tags: s.tags,
+            confidence: s.confidence,
+            scope: s.scope,
+          })),
+        };
+      },
+      onDecideSuggestionBatch: async ({ personId, app, batchId }, input) =>
+        this.connectedSources.decideSuggestionBatch(personId, app, { batchId, revision: input.revision, decisions: input.decisions }),
       homeHelpVenue: (app, who, input) => this.privateHomeHelpVenue(app, who, input),
       calendarInvite: async (app, code) => (await this.runtimeFor(app.id)?.scoped(tx => requestedCalendarFile(tx, this.accountsFor(tx), app, code, () => this.clock.now())))
         ?? Response.json({ ok: false, error: "not_found" }, { status: 404, headers: { "cache-control": "no-store" } }),
@@ -3904,6 +4035,17 @@ export class NetworkService implements RuntimeHost {
       && pending !== undefined && pending.age !== null && !pending.name
       && joinNameAnswer(ev.text, this.appWords(), pendingDayKey);
     const safetyApp = await this.safetyRoute(mine, ev.text, answerHasAge);
+    if (!safetyApp && e164 && pending && !alreadyInPendingApp) {
+      const pendingLane = this.pendingLaneConsents.get(`${this.phoneKey(e164)}:${pending.app}`);
+      if (
+        pendingLane
+        && this.clock.now() - pendingLane.at < PENDING_MS
+        && /^(?:yes|yeah|yep|yup|sure|ok|okay|confirm|turn it on|enable it|go ahead|no|nope|nah|cancel|skip|never ?mind)\b/i.test(ev.text.trim())
+        && !mine.some(x => x.lastItem !== null && x.lastItem > pendingLane.at)
+      ) {
+        return shared(pending.app);
+      }
+    }
     const fallback = checkFallbackRoute(explicit, {
       safetyClaim: !!safetyApp, hasPendingJoin: !!pending, alreadyInPendingApp, hasMembership, answerHasAge,
       answerCompletesPendingJoin, hasOpenItem: mine.some(x => x.lastItem !== null),
@@ -3978,7 +4120,7 @@ export class NetworkService implements RuntimeHost {
 
   private appWords() { return Object.values(this.apps).flatMap(a => [a.id, ...a.domain.split(".")]); }
 
-  /** A standalone app keyword, a prepared Career signup, or an explicitly app-named Career command. */
+  /** A standalone app keyword, a 1-tap `join <door> <draft>` handoff, a prepared Career signup, or an explicitly app-named Career command. */
   namedApp(text: string): AppId | undefined {
     if (namesCareerSearch(text) || namesCareerGigSearch(text)) return "career";
     const lineBreak = text.indexOf("\n");
@@ -3987,7 +4129,7 @@ export class NetworkService implements RuntimeHost {
       const normalized = header === `join ${publicAppId("career")}` ? "join career" : header;
       if (preparedCareerTextNamesApp(normalized, !!text.slice(lineBreak + 1).trim())) return "career";
     }
-    return keywordApp(text, this.apps);
+    return keywordApp(text, this.apps) ?? parseJoinWithDraft(text, this.apps)?.app;
   }
 
   /** A pending text flow of this phone that is not older than a day. */
@@ -4216,6 +4358,18 @@ export class NetworkService implements RuntimeHost {
     if (route.reportReply === "ambiguous") return "handled";
     if (memberId) {
       const reply = kw === "help" ? app.brand.help : undefined;
+      const memberJoinDraft = !kw && e164 && !ev.mediaUrls?.length ? parseJoinWithDraft(ev.text, this.apps) : undefined;
+      if (memberJoinDraft && memberJoinDraft.app === app.id && e164) {
+        const person = await this.accounts.personFor(e164);
+        if (person && await this.accounts.optedIn(app.id, e164)) {
+          const m = await this.people.getMembership(person.id, app.id);
+          if (m && ["active", "onboarding"].includes(m.state)) {
+            await this.people.putMembership({ ...m, profile: { ...m.profile, about: memberJoinDraft.draft } });
+            await this.submitProfile(person.id, app.id, e164, memberJoinDraft.draft, { allowOnboardingReply: true });
+            return "handled";
+          }
+        }
+      }
       if (!kw && e164 && /^\s*share\W*$/i.test(ev.text)) {
         if (await this.pendingOf(e164, "share", app.id)) return this.share(rt, app, memberId, e164, ev, rowId);
         if (route.shared) {
@@ -4451,8 +4605,22 @@ export class NetworkService implements RuntimeHost {
     const ev: Extract<ChannelEvent, { kind: "message" }> = {
       kind: "message", channel: "imessage" as never, messageId: rowId, from: e164, to: null, chatId: e164, isGroup: false, text, mediaUrls: [], transport: "imessage" as never, receivedAt: t,
     };
+    const trimmedAbout = text.trim().slice(0, 1200);
+    if (trimmedAbout && trimmedAbout !== m.profile.about) {
+      await this.people.putMembership({ ...m, profile: { ...m.profile, about: trimmedAbout } }).catch(() => {});
+    }
     await this.memberMessage(rt, m.memberId as MemberId, ev, rowId, undefined, undefined, false, undefined, options?.allowOnboardingReply);
     await rt.projectRecordedAges(m.memberId as MemberId);
+    const personForSync = await this.people.getPerson(personId);
+    const syncAge = (await this.accounts.lowestAge(e164, personForSync)) ?? ADULT_AGE;
+    const addedTagIds = (extras?.tags ?? []).map(raw => canonicalizeTagInput(raw)?.tagId).filter((x): x is string => Boolean(x));
+    const removedTagIds = (extras?.removeTags ?? []).map(raw => canonicalizeTagInput(raw)?.tagId ?? raw.trim().toLowerCase()).filter(Boolean);
+    await propagateSharedUpdateToEnabledLanes(this.unifiedProfileDeps(), personId, appId, syncAge, {
+      ...(trimmedAbout ? { about: trimmedAbout } : {}),
+      ...(redLines.length ? { redLines: { values: redLines, mode: "merge" } } : {}),
+      ...(addedTagIds.length ? { addTags: addedTagIds } : {}),
+      ...(removedTagIds.length ? { removeTags: removedTagIds } : {}),
+    });
     return "accepted";
   }
 
@@ -4533,6 +4701,11 @@ export class NetworkService implements RuntimeHost {
           on conflict (id) do update set value=excluded.value, tags=excluded.tags, privacy_scope='agent_private', provenance='said', source='ai_memory', status='confirmed', valid_to=null, observed_at=${new Date(now)}`;
       }
     });
+    const availAge = (await this.accounts.lowestAge(who.e164, who.person)) ?? ADULT_AGE;
+    await propagateSharedUpdateToEnabledLanes(this.unifiedProfileDeps(), personId, appId, availAge, {
+      ...(res.quietHours ? { quietHours: res.quietHours } : {}),
+      ...(res.tags?.length ? { availability: { value: res.summary ?? res.tags.join(", "), tags: res.tags } } : {}),
+    });
     return { ok: true, ...(res.summary ? { summary: res.summary } : {}) };
   }
 
@@ -4570,6 +4743,10 @@ export class NetworkService implements RuntimeHost {
       ? [...finalRedLines]
       : [...new Set([...prior, ...finalRedLines])].sort();
     await this.people.putMembership({ ...m, profile: { ...m.profile, redLines: nextProfileRedLines } });
+    const redLineAge = (await this.accounts.lowestAge(who.e164, who.person)) ?? ADULT_AGE;
+    await propagateSharedUpdateToEnabledLanes(this.unifiedProfileDeps(), personId, appId, redLineAge, {
+      redLines: { values: finalRedLines, mode },
+    });
     return { ok: true, redLines: nextProfileRedLines };
   }
 
@@ -4875,9 +5052,10 @@ export class NetworkService implements RuntimeHost {
     return rows.length === 1 ? rows[0]!.id : null;
   }
 
-  private memberUnit(rt: NetworkRuntime, memberId: MemberId, ev: Extract<ChannelEvent, { kind: "message" }>, rowId: string, kw: ReturnType<typeof platformKeyword>, systemReply?: string, fromAssistant = false, reportReply?: SharedReportChoiceOwner, allowOnboardingReply = false): Promise<InboundOutcome> {
+  private async memberUnit(rt: NetworkRuntime, memberId: MemberId, ev: Extract<ChannelEvent, { kind: "message" }>, rowId: string, kw: ReturnType<typeof platformKeyword>, systemReply?: string, fromAssistant = false, reportReply?: SharedReportChoiceOwner, allowOnboardingReply = false): Promise<InboundOutcome> {
     const keyword = kw === "stop" || kw === "stop_all" ? "STOP" : kw === "start" ? "START" : kw === "help" ? "HELP" : undefined;
-    return rt.unitOfWork(async n => {
+    let tagSyncJob: { personId: string; addedTagIds: string[]; removedTagIds: string[]; age?: number } | undefined;
+    const outcome = await rt.unitOfWork(async n => {
       if ((await rt.scoped(tx => tx`select 1 from network.messages where app_id = ${rt.app.id} and id = ${rowId}`)).length) return "duplicate" as const;
       if (n.isDeclined(memberId)) return "handled" as const;
       const t = this.clock.now();
@@ -5086,17 +5264,22 @@ export class NetworkService implements RuntimeHost {
               await tx`delete from network.entity_tags
                 where app_id = ${rt.app.id} and member_id = ${memberId} and entity_type = 'member' and tag_id = ${node.id}`;
               await rt.clearMemberTagProjections(tx, memberId, node.id);
+              tagSyncJob = { personId: binding.person.id, addedTagIds: [], removedTagIds: [node.id], age };
               body = `Removed tag: ${node.label}.`;
             } else if (!isTagAllowedInContext(node.id, lane, "soft", "explicit_user", minor, false)) {
               body = minor
                 ? "That tag isn't available for teen accounts."
                 : "That tag isn't available in this lane.";
             } else {
-              body = await saveChatTag(node) ? `Added tag: ${node.label}.` : capReply;
+              const saved = await saveChatTag(node);
+              if (saved) tagSyncJob = { personId: binding.person.id, addedTagIds: [node.id], removedTagIds: [], age };
+              body = saved ? `Added tag: ${node.label}.` : capReply;
             }
           } else {
             const removedLabels: string[] = [];
             const addedLabels: string[] = [];
+            const removedIds: string[] = [];
+            const addedIds: string[] = [];
             let blockedMsg: string | undefined;
             for (const phrase of tagCmd.remove) {
               const resolved = canonicalizeTagInput(phrase);
@@ -5106,6 +5289,7 @@ export class NetworkService implements RuntimeHost {
                 where app_id = ${rt.app.id} and member_id = ${memberId} and entity_type = 'member' and tag_id = ${node.id}`;
               await rt.clearMemberTagProjections(tx, memberId, node.id);
               removedLabels.push(node.label);
+              removedIds.push(node.id);
             }
             for (const phrase of tagCmd.add) {
               const resolved = canonicalizeTagInput(phrase);
@@ -5117,8 +5301,14 @@ export class NetworkService implements RuntimeHost {
                   : "That tag isn't available in this lane.";
                 continue;
               }
-              if (await saveChatTag(node)) addedLabels.push(node.label);
+              if (await saveChatTag(node)) {
+                addedLabels.push(node.label);
+                addedIds.push(node.id);
+              }
               else blockedMsg = capReply;
+            }
+            if (addedIds.length || removedIds.length) {
+              tagSyncJob = { personId: binding.person.id, addedTagIds: addedIds, removedTagIds: removedIds, age };
             }
             const parts: string[] = [];
             if (removedLabels.length) parts.push(`removed ${removedLabels.join(", ")}`);
@@ -5570,6 +5760,16 @@ export class NetworkService implements RuntimeHost {
     }, !fromAssistant && !kw && !calendarPreferenceCommand(ev.text) && this.inboundTurn()?.memberId === memberId
       ? { kind: "member", memberId, reschedule: parseRescheduleCommand(ev.text, tzForCity(rt.city)),
         namedReschedule: { text: ev.text, timeZone: tzForCity(rt.city), receivedAt: ev.receivedAt } } : undefined);
+    if (tagSyncJob && (tagSyncJob.addedTagIds.length || tagSyncJob.removedTagIds.length)) {
+      await propagateSharedUpdateToEnabledLanes(
+        this.unifiedProfileDeps(),
+        tagSyncJob.personId,
+        rt.app.id,
+        tagSyncJob.age ?? ADULT_AGE,
+        { addTags: tagSyncJob.addedTagIds, removeTags: tagSyncJob.removedTagIds },
+      ).catch(() => {});
+    }
+    return outcome;
   }
 
   private async cofounderIntentOwner(tx: SQL, rt: NetworkRuntime, memberId: MemberId, e164: string): Promise<boolean> {
@@ -5816,7 +6016,12 @@ export class NetworkService implements RuntimeHost {
     if (turn && event) turn.consent = {state: "opted_out", scope: "all", app: null, at: event.at};
     // The STOP is recorded: its confirmation goes out even if a later step of this turn fails (Inbox.rescueCompliance).
     if (turn && event && reply && normalizeAddress(from) === normalizeAddress(turn.from)) turn.confirmation = {id: `sys:${ref}`, body: reply};
-    if (e164) await this.people.deletePending(this.phoneKey(e164));
+    if (e164) {
+      const pKey = this.phoneKey(e164);
+      await this.people.deletePending(pKey);
+      this.pendingJoinDrafts.delete(pKey);
+      this.pendingLaneConsents.delete(pKey);
+    }
     const resumed = !!(e164 && event) && (await this.accounts.optedIn(app.id, e164));
     if (memberId && resumed) { if (reply) await this.direct(rt, from, reply, `sys:${ref}`, "compliance"); }
     else if (memberId && ev) await this.memberMessage(rt, memberId, ev, ref, kw, reply);
@@ -5917,11 +6122,134 @@ export class NetworkService implements RuntimeHost {
     const invited = existing?.state === "invited";
     const sharedNetwork = route.shared && app.id === "ntwrk";
     const dayKey = BirthDay.earliestDayKeyOf(t);
+    const joinDraftMatch = parseJoinWithDraft(ev.text, this.apps);
+    const draftKey = `${key}:${app.id}`;
+    if (joinDraftMatch && joinDraftMatch.app === app.id) {
+      this.pendingJoinDrafts.set(draftKey, { app: app.id, draft: joinDraftMatch.draft, at: t });
+    }
+    const storedJoinDraft = this.pendingJoinDrafts.get(draftKey);
+    const activeJoinDraft = storedJoinDraft && t - storedJoinDraft.at < PENDING_MS ? storedJoinDraft.draft : undefined;
+    if (storedJoinDraft && !activeJoinDraft) this.pendingJoinDrafts.delete(draftKey);
+
+    // Founder Decision #2: an existing verified account adding a new door/lane NEVER re-asks name/DOB
+    // from scratch, while ALWAYS requiring explicit YES + recording that lane's own consent wording.
+    if (person && (!existing || existing.state === "removed" || existing.state === "invited")) {
+      const otherActive = (await this.people.memberships(person.id)).filter(m => m.app !== app.id && m.state !== "removed" && m.state !== "invited");
+      if (otherActive.length > 0 && app.joinMode !== "invite") {
+        const knownExisting = await this.accounts.knownAges(e164, person);
+        const existingAge = knownExisting.effective;
+        const sharedBase = await collectSharedBaseProfile(this.unifiedProfileDeps(), person.id, app.id);
+        const knownName = sharedBase.firstName;
+        if (existingAge !== undefined && knownName && joinAgeCheck(existingAge, existingAge, app).ok) {
+          const pendingLane = this.pendingLaneConsents.get(draftKey);
+          const freshPending = pendingLane && t - pendingLane.at < PENDING_MS ? pendingLane : undefined;
+          if (!freshPending) {
+            this.pendingLaneConsents.set(draftKey, {
+              app: app.id,
+              firstName: knownName,
+              age: existingAge,
+              homeCity: sharedBase.homeCity,
+              ...(activeJoinDraft ? { draft: activeJoinDraft } : {}),
+              at: t,
+            });
+            await this.people.putPending({
+              phoneHash: key,
+              kind: "join",
+              app: app.id,
+              name: knownName,
+              age: existingAge,
+              ...(sharedBase.homeCity ? { homeCity: sharedBase.homeCity } : {}),
+              at: t,
+            });
+            await this.direct(rt, ev.from, `You already have a Network account as ${knownName}. Reply YES to turn on ${app.name}: ${app.consent.text}`, `sys:${rowId}`, "reply");
+            return "join_asked";
+          }
+          const trimmedReply = ev.text.trim();
+          if (/^(?:no|nope|nah|cancel|skip|never ?mind)\b/i.test(trimmedReply)) {
+            this.pendingLaneConsents.delete(draftKey);
+            this.pendingJoinDrafts.delete(draftKey);
+            await this.people.deletePending(key, "join", app.id);
+            await this.direct(rt, ev.from, `Okay, I left ${app.name} off.`, `sys:${rowId}`, "reply");
+            return "handled";
+          }
+          if (/^(?:yes|yeah|yep|yup|sure|ok|okay|confirm|turn it on|enable it|go ahead)\b/i.test(trimmedReply)) {
+            this.pendingLaneConsents.delete(draftKey);
+            this.pendingJoinDrafts.delete(draftKey);
+            await this.people.deletePending(key, "join", app.id);
+            const laneHome = freshPending.homeCity ?? sharedBase.homeCity;
+            const laneDraft = freshPending.draft ?? activeJoinDraft;
+            const laneProfile: Record<string, unknown> = {
+              ...(laneHome ? { homeCity: laneHome } : {}),
+              ...(sharedBase.neighborhood ? { neighborhood: sharedBase.neighborhood } : {}),
+              ...(laneDraft ? { about: laneDraft } : sharedBase.about ? { about: sharedBase.about } : {}),
+              ...(sharedBase.redLines.length ? { redLines: sharedBase.redLines } : {}),
+            };
+            const membership: Membership = {
+              app: app.id,
+              personId: person.id,
+              memberId: existing?.state === "invited" ? existing.memberId : `${app.id}_${randomUUID()}`,
+              state: "active",
+              review: null,
+              firstName: knownName,
+              profile: laneProfile,
+              joinedAt: t,
+              leftAt: null,
+            };
+            const joinAt = this.consentAt(ev);
+            const admitted = await this.people.admitMembership(membership, {
+              e164,
+              app: app.id,
+              line: ev.to ? normalizeAddress(ev.to) : null,
+              state: "opted_in",
+              source: "inbound_lane_consent",
+              wording: app.consent.text,
+              wordingVersion: app.consent.version,
+              ref: rowId,
+              at: joinAt,
+            }, key, null);
+            if (!admitted) return "held";
+            const turn = this.inboundTurn();
+            const optedIn = await this.accounts.optedIn(app.id, e164);
+            if (turn && optedIn) turn.consent = { state: "opted_in", scope: "app", app: app.id, at: joinAt };
+            rt = this.runtimeForHome(app.id, laneHome ?? rt.city) ?? rt;
+            if (!await this.createMember(rt, membership, {
+              age: existingAge,
+              recordedAge: knownExisting.independent ?? existingAge,
+              firstName: knownName,
+              homeCity: laneHome,
+              neighborhood: sharedBase.neighborhood,
+            })) return "held";
+            await syncSharedProfileToTarget(this.unifiedProfileDeps(), person.id, {
+              app: app.id,
+              memberId: membership.memberId,
+              runtime: rt,
+              age: existingAge,
+            }, sharedBase);
+            for (const domain of defaultDomainsForBrand(app.id, existingAge)) {
+              await this.people.setMemberDomain({ personId: person.id, domain, enabled: true, originBrand: app.id, source: "inbound_lane_consent", at: t });
+            }
+            if (laneDraft) {
+              await this.learnJoinProfile(rt, person.id, e164, membership);
+            }
+            await rt.unitOfWork(async n => {
+              n.registerJoined(membership.memberId as MemberId);
+              rt.unit.inbound = { id: rowId, member_id: membership.memberId, direction: "inbound", channel: ev.transport === "sms" ? "sms" : "imessage", body: ev.text, status: "received", type: null, opportunity_id: null, proactive: false, system: false, ts: new Date(t) };
+              rt.system(membership.memberId, `welcome:${rowId}`, `You’re now on ${app.name}, ${knownName}. Your shared profile is ready — tell me anything specific you want for ${app.name}.`, "reply", "info");
+            });
+            return "joined";
+          }
+          await this.direct(rt, ev.from, `Reply YES to turn on ${app.name}, or NO to cancel.`, `sys:${rowId}`, "reply");
+          return "join_asked";
+        }
+      }
+    }
     const recordJoinAge = async (who: Person | undefined, stated: number, birthKey: number | null | undefined) => {
       if (typeof birthKey === "number" && birthdayRecorded(birthKey, dayKey)) await this.accounts.recordBirthDate(e164, who, birthKey);
       await this.accounts.recordAge(e164, who, stated);
     };
-    const first = parseJoinText(ev.text, this.appWords(), false, dayKey);
+    const first = joinDraftMatch && joinDraftMatch.app === app.id
+      ? {}
+      : parseJoinText(ev.text, this.appWords(), false, dayKey);
     const statedAge = first.age;
     let invitation = stepTextJoin(ban, { type: "checkInvitation", inviteOnly: app.joinMode === "invite", invited, sharedNetwork, hasAge: statedAge !== undefined });
     if (invitation.phase === "AwaitingInviteAgeRecord" && statedAge !== undefined) {
@@ -5943,13 +6271,36 @@ export class NetworkService implements RuntimeHost {
       ...(smsExtracted.attribution ?? {}),
     };
     const hasSmsAttribution = Object.keys(mergedSmsAttribution).length > 0;
+    const ask = invited ? c.invited(app.minJoinAge) : c.joinAsk(app.minJoinAge);
+    if (joinDraftMatch && joinDraftMatch.app === app.id) {
+      const floorForDraft = await this.accounts.lowestAge(e164, person);
+      if (floorForDraft !== undefined && !canJoinApp(floorForDraft, app)) {
+        await this.people.deletePending(key, "join");
+        const { ok } = await this.people.hit(`under_age:${app.id}:${key}`, DAY, t, { minGapMs: DAY });
+        if (sendAgeDecline(false, !ok)) await this.sendAgeRefusal(rt, ev.from, rowId);
+        return "under_age";
+      }
+      await this.people.putPending({
+        phoneHash: key,
+        kind: "join",
+        app: app.id,
+        name: p?.name ?? null,
+        age: p?.age ?? null,
+        birthDate: p?.birthDate ?? null,
+        ...(p?.homeCity ? { homeCity: p.homeCity } : {}),
+        ...(hasSmsAttribution ? { attribution: mergedSmsAttribution } : {}),
+        at: t,
+      });
+      const { count } = await this.people.hit(`join_ask:${app.id}:${key}`, DAY, t);
+      if (count <= 3) await this.direct(rt, ev.from, `Got your draft. ${ask}`, `sys:${rowId}`, "reply");
+      return "join_asked";
+    }
     const correctedCity = p?.name && p.age != null ? homeCityOf(ev.text) : undefined;
     const said: ReturnType<typeof parseJoinText> = correctedCity ? { homeCity: correctedCity } : pendingJoinAnswer(ev.text, this.appWords(), dayKey, p);
     const age = said.unclearDate || said.ageConflict ? undefined : lowestAge(said.age, p?.age);
     const name = said.name ?? p?.name ?? undefined;
     const birthDate = said.birthDate ?? (p?.age !== null ? p?.birthDate ?? undefined : undefined);
     const homeCity = said.homeCity ?? p?.homeCity;
-    const ask = invited ? c.invited(app.minJoinAge) : c.joinAsk(app.minJoinAge);
     const floor = await this.accounts.lowestAge(e164, person);
     const answer = stepTextJoin(invitation, {
       type: "readJoinAnswer", answerFacts: { hasAge: age !== undefined, hasName: !!name, invalidHome: !!said.invalidHome,
@@ -6018,9 +6369,12 @@ export class NetworkService implements RuntimeHost {
     await recordJoinAge(who, age, birthDate);
     const others = (await this.people.memberships(who.id)).filter(m => m.app !== app.id && m.state !== "removed" && m.state !== "invited");
     const kept = existing && existing.state !== "removed" ? existing : undefined;
+    this.pendingJoinDrafts.delete(draftKey);
     const membership: Membership = {
       app: app.id, personId: who.id, memberId: textJoinKeepsMemberId(joinMembershipOf(existing?.state)) && existing ? existing.memberId : `${app.id}_${randomUUID()}`,
-      state: app.joinMode === "waitlist" ? "onboarding" : "active", review: kept?.review ?? null, firstName: name, profile: homeCity ? { homeCity } : {}, joinedAt: t, leftAt: null,
+      state: app.joinMode === "waitlist" ? "onboarding" : "active", review: kept?.review ?? null, firstName: name,
+      profile: { ...(homeCity ? { homeCity } : {}), ...(activeJoinDraft ? { about: activeJoinDraft } : {}) },
+      joinedAt: t, leftAt: null,
     };
     const joinAt = this.consentAt(ev);
     const admitted = await this.people.admitMembership(membership, { e164, app: app.id, line: ev.to ? normalizeAddress(ev.to) : null,
@@ -6075,6 +6429,9 @@ export class NetworkService implements RuntimeHost {
         await this.people.putPending({ phoneHash: key, kind: "share", app: app.id, name: null, age: null, at: t });
       }
     }
+    if (activeJoinDraft) {
+      await this.learnJoinProfile(rt, who.id, e164, membership);
+    }
     return "joined";
   }
 
@@ -6108,6 +6465,12 @@ export class NetworkService implements RuntimeHost {
           wording: asked, ref: `${rowId}:${id}`, at: this.consentAt(ev) }, key, null);
         if (!admitted || (m.state === "active" && !await this.createMember(art, m, { age: lowest, recordedAge: independent ?? null, firstName: ntwrk.firstName ?? "there", homeCity }))) continue;
         if (m.state === "active") {
+          await syncSharedProfileToTarget(this.unifiedProfileDeps(), person.id, {
+            app: id,
+            memberId: m.memberId,
+            runtime: art,
+            age: lowest,
+          }).catch(() => {});
           await this.convertExternalOnJoin(art, e164, m.memberId as MemberId, lowest);
         }
         if (m.state === "active" && !turn) {
@@ -6191,6 +6554,12 @@ export class NetworkService implements RuntimeHost {
           where app_id = ${membership.app} and id = ${membership.memberId}`;
       });
     }
+    await syncSharedProfileToTarget(this.unifiedProfileDeps(), personId, {
+      app: membership.app,
+      memberId: membership.memberId,
+      runtime: targetRt,
+      age,
+    });
     await targetRt.unitOfWork(n => { n.registerJoined(membership.memberId as MemberId); });
   }
 

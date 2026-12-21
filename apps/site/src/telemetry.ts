@@ -233,7 +233,7 @@ export function enrichLandingLinks(links: LandingLinks, attr: SiteAttribution | 
     ...links,
     prompt: `${links.prompt} (ref: ${tag})`,
     joinMessage,
-    messagesHref: `sms:${links.textLine}?body=${encodeURIComponent(joinMessage)}`,
+    messagesHref: links.messagesHref === "" ? "" : `sms:${links.textLine}?body=${encodeURIComponent(joinMessage)}`,
   };
 }
 

@@ -55,7 +55,7 @@ export interface LandingInput {
  * The prompt, skill URL and Messages link of one app. The text line number and the site host are inputs, never constants.
  * Only the prerender calls it: the page script reads the links that the prerender wrote, so that both show the same prompt.
  */
-export function landingLinks(app: AppKey, { textLine, siteHost = "", messagesReady = false }: LandingInput): LandingLinks {
+export function landingLinks(app: AppKey, { textLine, siteHost = "", messagesReady = true }: LandingInput): LandingLinks {
   // spec/landingEntry.md, "The prompt names the host of the site that serves it"
   const location = `${promptHost(app, siteHost)}${promptSkillPath}`;
   const joinMessage = `${joinMessagePrefix}${joinKeyword(app)}`;
@@ -64,7 +64,7 @@ export function landingLinks(app: AppKey, { textLine, siteHost = "", messagesRea
     skillUrl: `https://${location}`,
     joinMessage,
     textLine,
-    messagesHref: app === "Ntwrk" && !messagesReady ? "" : `sms:${textLine}?body=${encodeURIComponent(joinMessage)}`,
+    messagesHref: !messagesReady ? "" : `sms:${textLine}?body=${encodeURIComponent(joinMessage)}`,
   };
 }
 

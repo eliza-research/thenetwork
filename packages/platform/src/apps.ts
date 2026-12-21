@@ -182,7 +182,7 @@ function brand(name: string, domain: string, agentName: string, what: string, mi
 
 export const APPS: Record<AppId, AppInfo> = {
   ntwrk: {
-    id: "ntwrk", name: "The Network", domain: "ntwrk.party", joinMode: "invite", minJoinAge: MIN_MEMBER_AGE, minMatchAge: ADULT_AGE,
+    id: "ntwrk", name: "The Network", domain: "ntwrk.party", joinMode: "open", minJoinAge: MIN_MEMBER_AGE, minMatchAge: ADULT_AGE,
     brand: brand("The Network", "ntwrk.party", "the Network's agent", "messages about people, plans, and events you asked for.", MIN_MEMBER_AGE),
     consent: { version: CONSENT_VERSION, text: consentText("The Network", "replies, introductions and plans I ask for, reminders, and occasional suggestions") },
   },
@@ -221,6 +221,27 @@ export function keywordApp(text: string, apps: Record<AppId, Pick<AppInfo, "id" 
   // The Network by name ("the network", "network") joins ntwrk like its keyword.
   if ((bare === "the network" || bare === "network") && "ntwrk" in apps) return "ntwrk";
   return undefined;
+}
+
+const JOIN_DRAFT_PREFIX_RE = /^\s*join\s+(the\s+network|network|ntwrk\.party|www\.ntwrk\.party|ntwrk|friends\.help|www\.friends\.help|friends|friendship|slop\.date|www\.slop\.date|slop|love|peon\.biz|www\.peon\.biz|peon|career)(?:\s*(?:\r?\n|:|—|–|-)\s*|\s+)(.+)$/is;
+
+/**
+ * Matches a 1-tap iMessage handoff starting with `join <door>` followed by a pasted profile draft
+ * (e.g. `join friends\nAlex in NYC, into bouldering...` or `join slop: ...`).
+ * Returns undefined for bare keywords (handled by `keywordApp`) or short non-draft sentences.
+ */
+export function parseJoinWithDraft(
+  text: string,
+  apps: Record<AppId, Pick<AppInfo, "id" | "domain">> = APPS,
+): { app: AppId; draft: string } | undefined {
+  const withoutRef = text.replace(JOIN_REF_TAG_RE, " ").trim();
+  const match = JOIN_DRAFT_PREFIX_RE.exec(withoutRef);
+  if (!match) return undefined;
+  const app = keywordApp(`join ${match[1]!}`, apps);
+  if (!app) return undefined;
+  const draft = match[2]!.trim();
+  if (draft.length < 10) return undefined;
+  return { app, draft: draft.slice(0, 1200) };
 }
 
 export { enrollmentApps, enrollmentReading, lookingFor, lookingForDomains, lookingForReading } from "./looking-for.ts";

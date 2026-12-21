@@ -1,8 +1,9 @@
 // spec/sitePages.md, "The terms name the join page as a way to opt in only where the site serves it"
 import type { LegalText } from "./types.ts";
+import { Link } from "../../components/Link.tsx";
 import { PrivacyLink, SupportEmail } from "./parts.tsx";
 
-/** The terms of friends.help. friends.help has no join page, so a person opts in through the agent or by text. */
+/** The terms of friends.help. */
 export const friendshipTerms: LegalText = {
   title: "Terms of service",
   effective: "Effective November 22, 2026.",
@@ -19,6 +20,7 @@ export const friendshipTerms: LegalText = {
         optIn: {
           label: <strong>How you opt in:</strong>,
           ways: {
+            OptInOnJoinPage: <>on the <Link href="/join">join page</Link>, you enter your number, confirm it with a code, and tick a box that says: "I agree to receive recurring text messages from friends.help at this number: questions about what I like to do, invitations to plans, plan details and reminders. Message frequency varies. Message and data rates may apply. Reply STOP to stop and HELP for help. Consent is not a condition of any purchase." We record that wording with the date and time.</>,
             OptInInAgent: <>in your AI agent, you ask the agent to sign you up, confirm your number with a code, and approve this wording: "I agree to receive recurring text messages from friends.help at this number: questions about what I like to do, invitations to plans, plan details and reminders. Message frequency varies. Message and data rates may apply. Reply STOP to stop and HELP for help. Consent is not a condition of any purchase." We record that wording with the date and time.</>,
             OptInByText: <>You can also opt in by text: send <strong>friends</strong> or <strong>friends.help</strong> as your first message to our number. We record that message as your opt-in.</>,
           },

@@ -66,6 +66,8 @@ function pageText(brand: Brand, page: SitePage): { title: string; description: s
       return { title: `Change your number · ${brand.name}`, description: `Change the number you use with ${brand.name}.` };
     case "LanesPage":
       return { title: `Your lanes · ${brand.name}`, description: "Choose which introductions you want." };
+    case "ConnectPage":
+      return { title: `Connect Google · ${brand.name}`, description: "Optionally connect Gmail and Google Calendar." };
     case "HomeHelpPage":
       return { title: `Home-help address · ${brand.name}`, description: "Add or read a home-help address." };
     case "PhotosAddPage":
@@ -111,7 +113,7 @@ export const render: RenderPage = (app, page, input) => {
     `<meta name="theme-color" content="${escapeText(accent.light)}" media="(prefers-color-scheme: light)">`,
     `<meta name="theme-color" content="${escapeText(accent.dark)}" media="(prefers-color-scheme: dark)">`,
     ...faviconLinks({ LightScheme: input.favicon, DarkScheme: input.faviconDark }),
-    ...(page === "JoinPage" || page === "PhonePage" || page === "LanesPage" || page === "HomeHelpPage"
+    ...(page === "JoinPage" || page === "PhonePage" || page === "LanesPage" || page === "ConnectPage" || page === "HomeHelpPage"
       ? [
           '<meta name="turnstile-sitekey" content="{{TURNSTILE_SITE_KEY}}">',
           `<meta name="turnstile-script-url" content="${input.turnstileScriptUrl !== undefined ? escapeText(input.turnstileScriptUrl) : "{{TURNSTILE_SCRIPT_URL}}"}">`,
