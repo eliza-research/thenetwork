@@ -13,6 +13,8 @@ describe("unsafe report casual verbs", () => {
   it("still reads person-directed grabbed/forced/violent as unsafe", () => {
     expect(reportKindOf("he grabbed my arm and would not let go")).toBe("unsafe");
     expect(reportKindOf("he grabbed me")).toBe("unsafe");
+    expect(reportKindOf("he grabbed him")).toBe("unsafe");
+    expect(reportKindOf("she grabbed them")).toBe("unsafe");
     expect(reportKindOf("he forced me to stay")).toBe("unsafe");
     expect(reportKindOf("he was violent")).toBe("unsafe");
     expect(reportKindOf("he got violent with me")).toBe("unsafe");
