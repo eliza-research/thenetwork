@@ -11,6 +11,8 @@ test.each([
   ["I don't avoid bars", "strict_sober"],
   ["no wheelchair needed", "wheelchair"],
   ["wheelchair not needed", "wheelchair"],
+  ["daytime only, doesn't work for me", "daytime_only"],
+  ["women only, doesn't work for me", "women_only"],
 ] as const)("does not store a negated red line from %j", (text, tag) => {
   expect(extractRedLineTags(text)).not.toContain(tag);
 });
@@ -22,6 +24,7 @@ test.each([
   ["no loud places", "low_noise"],
   ["no alcohol", "strict_sober"],
   ["I don't drink", "non_drinker"],
+  ["No I don't drink", "non_drinker"],
   ["wheelchair accessible please", "wheelchair"],
   ["not only halal but also kosher", "halal"],
 ] as const)("still stores a stated red line from %j", (text, tag) => {

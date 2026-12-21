@@ -1095,9 +1095,9 @@ function thirdPersonHome(before: string): boolean {
 
 const RED_LINE_NEG_BEFORE = /\b(?:not|never|no longer|don't|do not|doesn't|does not|without needing|no need for|no)\s+(?:really\s+|strictly\s+|keep\s+|eat\s+|need\s+|want\s+|require\s+|use\s+|have\s+)?$/i;
 /** A match that is itself the negative statement ("no alcohol", "don't drink") is not negated by a preceding cue the way "not daytime only" is. */
-const RED_LINE_INTRINSIC_NEG = /^(?:no|don't|do not|doesn't|does not|never|can't|cannot|not)\b/i;
+const RED_LINE_INTRINSIC_NEG = /^(?:i\s+)?(?:no|don't|do not|doesn't|does not|never|can't|cannot|not)\b/i;
 /** A trailing refusal of the named red line ("daytime only doesn't work for me", "wheelchair not needed"). */
-const RED_LINE_NEG_AFTER = /^\s+(?:(?:doesn't|don't|do not|won't|isn't|aren't)\s+(?:work|apply)|(?:is|are)\s+not\s+for me|not\s+(?:needed|required|necessary|for me))\b/i;
+const RED_LINE_NEG_AFTER = /^[\s,;]+(?:(?:doesn't|don't|do not|won't|isn't|aren't)\s+(?:work|apply)|(?:is|are)\s+not\s+for me|not\s+(?:needed|required|necessary|for me))\b/i;
 const RED_LINE_RULES: readonly [string, RegExp, boolean?][] = [
   ["strict_sober", /\b(?:strictly\s+sober|in\s+recovery|recovering\s+alcoholic|sober(?![- ]curious\b)(?:\s+(?:only|lifestyle|living|for\s+\d+|since))?|alcohol[- ]?free|no\s+alcohol|zero\s+alcohol|can'?t\s+be\s+around\s+alcohol|avoid(?:ing)?\s+bars?|no\s+bars?(?:\s+please)?|don'?t\s+go\s+to\s+bars?|not\s+around\s+alcohol|12[- ]?step|in\s+aa)\b/i, true],
   ["non_drinker", /\b(?:non[- ]?drinker|teetotal(?:er)?|(?:i\s+)?(?:don'?t|do\s+not|never)\s+drink(?:\s+alcohol)?|doesn'?t\s+drink(?:\s+alcohol)?|no\s+drinking)\b/i, true],
