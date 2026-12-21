@@ -335,7 +335,8 @@ export async function propagateSharedUpdateToEnabledLanes(
     // Update membership JSONB fields (about, homeCity, neighborhood, redLines).
     const nextProfile: Record<string, unknown> = { ...m.profile };
     let changed = false;
-    if (update.about && sourceApp !== "love") {
+    const hasOwnAbout = typeof nextProfile.about === "string" && nextProfile.about.trim().length > 0;
+    if (update.about && sourceApp !== "love" && m.app !== "love" && !hasOwnAbout) {
       nextProfile.about = update.about;
       changed = true;
     }

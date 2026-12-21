@@ -161,4 +161,4 @@ await withSignedTurnFixture(async ({ clock, service, createMember, sendTurn, rep
 
     observeOutput: () => output,
   });
-});
+}, { env: { NETWORK_ALLOW_MINORS: "1" } });

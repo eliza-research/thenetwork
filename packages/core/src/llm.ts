@@ -52,15 +52,19 @@ export const LLM_TRANSPORT_ERRORS = ["network", "timeout", "aborted"] as const s
  */
 export class LLMError extends Error {
   override name = "LLMError";
+  readonly code: LLMErrorCode;
+  readonly detail: { host?: string; status?: number; length?: number; retries?: number };
   /** First 300 chars of the provider's error body, for an HTTP failure. It may echo request text, so it is never in `message`; do not log it by default. */
   declare readonly body?: string;
   constructor(
-    readonly code: LLMErrorCode,
+    code: LLMErrorCode,
     message: string,
-    readonly detail: { host?: string; status?: number; length?: number; retries?: number } = {},
+    detail: { host?: string; status?: number; length?: number; retries?: number } = {},
     body?: string,
   ) {
     super(message);
+    this.code = code;
+    this.detail = detail;
     if (body !== undefined) Object.defineProperty(this, "body", { value: body, enumerable: false });
   }
 }
@@ -117,7 +121,10 @@ export class LLMBudget {
   requests = 0;
   /** Responses that used tokens but had no known price (charged as 0). */
   unpricedResponses = 0;
-  constructor(readonly limits: { maxCostMicro?: number; maxRequests?: number } = {}) {}
+  readonly limits: { maxCostMicro?: number; maxRequests?: number };
+  constructor(limits: { maxCostMicro?: number; maxRequests?: number } = {}) {
+    this.limits = limits;
+  }
   get exhausted(): boolean {
     const { maxCostMicro, maxRequests } = this.limits;
     return (maxCostMicro !== undefined && this.spentMicro >= maxCostMicro) || (maxRequests !== undefined && this.requests >= maxRequests);
@@ -883,13 +890,15 @@ export class OpenAILLM implements LLM {
   private model: string;
   private baseUrl: string;
   private fallbacks: Endpoint[];
+  private hooks: ClientOptions;
   constructor(
     apiKey?: string,
     model?: string,
     baseUrl?: string,
-    private hooks: ClientOptions = {},
+    hooks: ClientOptions = {},
     fallbacks: Endpoint[] = [],
   ) {
+    this.hooks = hooks;
     const env = hooks.env ?? process.env;
     const resolvedApiKey = apiKey ?? env.OPENAI_API_KEY ?? "";
     const resolvedModel = model ?? nonEmpty(env.JUDGE_MODEL, DEFAULT_MODEL);

@@ -72,27 +72,27 @@
       ],
       "Story: Know which app I am joining / Each site has one brand record with its name, domain, app, keyword, join mode, accent, logo and headline": [
         "6960a66385bb",
-        "f75ae6dd58f9"
+        "68cbfd63bd29"
       ],
       "Story: Know which app I am joining / Two sites never share a name, domain, keyword, accent, logo or skill": [
         "a591c3929a27",
         "80286903ba84",
-        "9a758a823fc4"
+        "4d33de4a94a2"
       ],
       "Story: Know which app I am joining / Each app has one design-system brand": [
         "5b64b846e368",
         "bfd425780971",
-        "9a758a823fc4"
+        "4d33de4a94a2"
       ],
-      "Story: Know which app I am joining / Only The Network asks for an invitation": [
-        "bbaa9cc96f09",
-        "d94a94772689",
-        "9a758a823fc4"
+      "Story: Know which app I am joining / Every site is open to join": [
+        "890881ba8e76",
+        "04238536003b",
+        "4d33de4a94a2"
       ],
       "Story: Know which app I am joining / Each accent has one color for light mode and one for dark mode": [
         "99f76ffe59d1",
         "72ddaf4a307d",
-        "9a758a823fc4"
+        "4d33de4a94a2"
       ],
       "## Story: Each site keeps its own brand": [
         "6451d8e8cc77"
@@ -100,20 +100,20 @@
       "Story: Each site keeps its own brand / An app site keeps its own brand and names The Network only on unified signup and lanes surfaces": [
         "a14ac5678c4e",
         "2b4f029fbbef",
-        "9a758a823fc4"
+        "4d33de4a94a2"
       ],
       "Story: Each site keeps its own brand / ntwrk.party names no app on its landing page, its not-found page or its own skill": [
         "b5d3dd90f082",
         "1fa36082df42",
-        "2e2a53f186b0"
+        "32f214894d1e"
       ],
       "## Story: One component set for every brand": [
         "fd4f7f2fe5aa"
       ],
-      "Story: One component set for every brand / Every site uses the same parts, and only peon.biz adds the browser join flow": [
-        "534b0f0c2961",
-        "3aaf91ff649b",
-        "67d38bf467c0"
+      "Story: One component set for every brand / Every site uses the same parts, including the browser join flow": [
+        "73d32d3c44d2",
+        "4b5e330bab4f",
+        "eae7f1cb4d42"
       ],
       "Story: One component set for every brand / The focus ring, the hover fill, the state colors and the inverse surface obey fixed color rules": [
         "2dfe23feb70e",
@@ -122,7 +122,7 @@
       "Story: One component set for every brand / The logo and the favicon take only tokens, and the favicon has one variant for each color scheme": [
         "fadaae26539a",
         "38a3e76b5304",
-        "9a758a823fc4"
+        "4d33de4a94a2"
       ]
     },
     "spec/agentEntry.md": {
@@ -133,19 +133,19 @@
         "173cc1dbf843"
       ],
       "Story: Get from an app site or a text into my own agent / The Claude plugin lists four skills and the OpenAI plugin lists three, and every skill uses the ntwrk.party endpoint of its app": [
-        "ea25ff4a9b24",
+        "b013d9e99a79",
         "c550dad4c082",
-        "9a758a823fc4"
+        "4d33de4a94a2"
       ],
       "Story: Get from an app site or a text into my own agent / The entry decides the route, and the agent loads only the app's own skill": [
         "223967d9b79a",
         "0cadb7d44760",
-        "1b100ffb173a"
+        "354592f411f2"
       ],
       "Story: Get from an app site or a text into my own agent / An update reference shows only the person's own update on their own connection": [
         "ef41808f6992",
         "5b707f881a80",
-        "b9c7e9cc797f"
+        "cd16065e6c79"
       ],
       "Story: Get from an app site or a text into my own agent / An update text links to an assistant only when the person uses one": [
         "a30e640e3738",
@@ -154,7 +154,7 @@
       "Story: Get from an app site or a text into my own agent / Every entry can reach its result": [
         "fb35954fbadd",
         "0f0e913b5eed",
-        "b9c7e9cc797f"
+        "cd16065e6c79"
       ]
     },
     "spec/agentPhoneHandoff.md": {
@@ -181,65 +181,65 @@
     },
     "spec/agentSignup.md": {
       "@document": [
-        "4ecfb18907c1"
+        "4fcf0e357f53"
       ],
       "## Story: Join through my agent and confirm my own phone": [
         "d982022c0243"
       ],
       "Story: Join through my agent and confirm my own phone / The selected app determines the available transport": [
-        "159891c08f72",
-        "14195b1827d2",
-        "9a758a823fc4"
+        "60a9f6f2d886",
+        "38cab94dcf6f",
+        "4d33de4a94a2"
       ],
       "Story: Join through my agent and confirm my own phone / A client without a transport stops": [
         "902ca4efac12",
         "9c97fcf4b5fd",
-        "a9f77c7c32c5"
+        "8099b49c4f6a"
       ],
       "Story: Join through my agent and confirm my own phone / The person approves the exact draft and current text consent": [
-        "13f861ca2607",
-        "0463e9364e86",
-        "799766ad0e4b"
+        "a2b95b46ae32",
+        "2c1e6ec20789",
+        "2e5dce3b022a"
       ],
       "Story: Join through my agent and confirm my own phone / Nothing is approved before the person decides": [
         "1fb68e8ca124",
         "5d38ed5ae296",
-        "a9f77c7c32c5"
+        "8099b49c4f6a"
       ],
       "Story: Join through my agent and confirm my own phone / The app's browser confirms the owner, enrolls if eligible and asks separately for connector access": [
         "dc16b76a0ffe",
         "27bec3bd3199",
-        "a9f77c7c32c5"
+        "8099b49c4f6a"
       ],
       "Story: Join through my agent and confirm my own phone / The Career connector path also confirms the phone in the browser": [
         "4b48f7e20af2",
         "0ac8b4ef3fcc",
-        "a9f77c7c32c5"
+        "8099b49c4f6a"
       ],
       "Story: Join through my agent and confirm my own phone / A native browser result follows the one handoff": [
         "e00c2f53ba5a",
         "ce07bad1ea26",
-        "a9f77c7c32c5"
+        "8099b49c4f6a"
       ],
       "Story: Join through my agent and confirm my own phone / The connector submits once and reports saved only after the exact durable result": [
         "99501b627500",
         "205b08ed2b18",
-        "a9f77c7c32c5"
+        "8099b49c4f6a"
       ],
       "Story: Join through my agent and confirm my own phone / No profile is sent before the status check allows it": [
         "b183fdef7f22",
         "8eeeba4f81d9",
-        "a9f77c7c32c5"
+        "8099b49c4f6a"
       ],
       "Story: Join through my agent and confirm my own phone / Each native signup is a run of the signup handoff": [
         "9e5de3a765f8",
         "ad5b861c454e",
-        "799766ad0e4b"
+        "2e5dce3b022a"
       ],
       "Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report": [
         "e3b0c44298fc",
-        "d48ef47f56a2",
-        "4b9df6c80a28"
+        "562e550ec14d",
+        "41d1501421a4"
       ]
     },
     "spec/authorizationPages.md": {
@@ -1619,6 +1619,13 @@
       "@document": [
         "ea46490e536c"
       ],
+      "## Story: Record a staff age check": [
+        "74b24616b71c"
+      ],
+      "Story: Record a staff age check / Record a result only on the current member and version": [
+        "3d99dbad7f80",
+        "5029ea24d6c6"
+      ],
       "## Story: Read details for the current subject": [
         "bff9c3e38fd5"
       ],
@@ -1750,17 +1757,17 @@
         "2323d9f00ae5"
       ],
       "Story: Introduce a minor for friendship only to people close in age / Only a teen-ready person enters a teen introduction": [
-        "68326fc7086e",
-        "409a130c1a7d",
+        "c31b723e8788",
+        "5b26c61b7623",
         "3597f5350b25"
       ],
-      "Story: Introduce a minor for friendship only to people close in age / A teen-ready person in a roster with a minor needs no staff verification on friends.help": [
-        "cd968d6dc91c",
-        "aab3bd614670",
-        "2a174c8935ae"
+      "Story: Introduce a minor for friendship only to people close in age / Each member of a Friends roster with a minor needs a confirmed age pass": [
+        "0e499fc637eb",
+        "97e35fbe88c3",
+        "e6a7d16de060"
       ],
       "Story: Introduce a minor for friendship only to people close in age / A pair with a minor needs teen introductions not stopped, a friendship lane and the age rule": [
-        "8356f31a691f",
+        "f025f28482fd",
         "c53890749e28",
         "4ed7a8719102"
       ],
@@ -1889,7 +1896,7 @@
         "a156aa24948a"
       ],
       "Story: Clear a mistaken minor signal after checking ages / Staff clear doubt about a teen's age only for a clean teen birth date": [
-        "e19d65b74928",
+        "dbec934646fe",
         "21cf0aa0868a",
         "4e7e20ada768"
       ],
@@ -2404,7 +2411,7 @@
         "9724ae412cf3"
       ],
       "Story: Book and conclude a proposal that comes together / Closing an underfilled proposal releases the members who accepted": [
-        "e6a1381205af",
+        "ec4e2722124e",
         "0623f8ead781",
         "9724ae412cf3"
       ],
@@ -2450,6 +2457,10 @@
         "4570b4ef964d",
         "b4184e1fb951",
         "ef63ccc41057"
+      ],
+      "Story: Hear about one reviewed opportunity at a time / A threaded reply stays with the invitation it answers": [
+        "5431eb83f18a",
+        "4e1da85d1c38"
       ],
       "Story: Hear about one reviewed opportunity at a time / A Love answer follows acceptance of the exact question": [
         "663287b1c3a5",
@@ -2751,7 +2762,7 @@
         "4afee9da84f2"
       ],
       "Story: Find time with familiar people or meet someone nearby / The simulator counts contact after a visible concern": [
-        "17b016ceeae5",
+        "3804b5419f29",
         "75d45cb64aa4"
       ]
     },
@@ -2901,19 +2912,19 @@
         "920d57d889b7"
       ],
       "Story: Do one step from a link / Each step page is on the sites that can do the step": [
-        "fcff640e1ade",
-        "efa90a48bdc6",
-        "9a758a823fc4"
+        "353ac15b7a5c",
+        "07c270824889",
+        "4d33de4a94a2"
       ],
       "Story: Do one step from a link / A photo link page names its own purpose in each call": [
         "344fc9166474",
         "4e4286368aed",
-        "f8bc5ea8400c"
+        "0c26f10c5b70"
       ],
       "Story: Do one step from a link / The link stays in the fragment, and only the home-help link is kept across Cloud sign-in": [
         "689428ece5c7",
-        "505257340462",
-        "f8bc5ea8400c"
+        "3b2fe2c73495",
+        "0c26f10c5b70"
       ],
       "Story: Do one step from a link / A step page shows one shared notice above the step": [
         "d959c6e3b48c",
@@ -3128,15 +3139,15 @@
       "## Story: Take the signup prompt to my agent": [
         "c7d19ca84f38"
       ],
-      "Story: Take the signup prompt to my agent / The prompt tells the agent to read the site's skill and follow it": [
-        "33a132e4561d",
-        "7ff7961a842a",
-        "9a758a823fc4"
+      "Story: Take the signup prompt to my agent / The prompt tells the agent to read the site's skill and write the person's profile": [
+        "1bd5ced3efdf",
+        "454888191e05",
+        "4d33de4a94a2"
       ],
       "Story: Take the signup prompt to my agent / The prompt names the host of the site that serves it": [
         "6dc57294db5f",
         "c0053b0b8ca6",
-        "191d0b6fb15a"
+        "b7c44e2661ec"
       ],
       "Story: Take the signup prompt to my agent / The Copy button shows only when the page script runs": [
         "bfd72183d551",
@@ -3163,7 +3174,7 @@
       "Story: Open my agent from its tile / The agent row never shows an agent that the app's connector refuses": [
         "11caa566902d",
         "5fcf8c2657b9",
-        "600a90eebf00"
+        "89b20164bf92"
       ],
       "Story: Open my agent from its tile / A desktop-only tile is hidden on a phone, and a copy-only tile needs the page script": [
         "52e434409970",
@@ -3179,9 +3190,9 @@
         "19e58dea7b8d"
       ],
       "Story: Start in Messages instead / The Messages entry writes `join <keyword>` to the shared line": [
-        "44144322e31a",
+        "a110e596d38c",
         "fc2dfa830449",
-        "9a758a823fc4"
+        "4d33de4a94a2"
       ],
       "Story: Start in Messages instead / The device decides whether the entry opens Messages or shows the number": [
         "14a01476e0a9",
@@ -3197,7 +3208,7 @@
         "a0c72a7a5b47"
       ],
       "Story: See only what I need to start / The landing page shows the brand, the prompt, the agents, the Messages entry, the status line and two legal links": [
-        "bed1e801a05e",
+        "2794cc137f61",
         "7948bb704e62",
         "57659fb5fe8d"
       ]
@@ -3267,7 +3278,7 @@
         "6bf66e5f64dd"
       ],
       "Story: Join the apps I asked for from The Network / A refused app is never enrolled, even with \"all of them\"": [
-        "f298e8bb69aa",
+        "9e94e8b74820",
         "47feb9fa62fb"
       ],
       "## Story: Report a person in the app where I met them": [
@@ -3776,7 +3787,7 @@
         "e750f03b120c"
       ],
       "Story: Enable domains safely by brand and age / Signup lane choice respects age eligibility and falls back to brand defaults": [
-        "bc3071a780e0",
+        "d6854368564d",
         "0abcedc4e8d3",
         "634aa851ab87"
       ],
@@ -4598,6 +4609,10 @@
         "656aae568efd",
         "c80484164ad8"
       ],
+      "Story: Recheck a queued message at send time / A replacement can leave an earlier acceptance open": [
+        "03285b0183a2",
+        "64330e253dfb"
+      ],
       "Story: Recheck a queued message at send time / A cancelled booking can notify a participant who received the booked plan": [
         "cf7c3d59525a",
         "91153e107a17"
@@ -4612,8 +4627,8 @@
         "ed53fc44f5d0"
       ],
       "Story: Recheck a queued message at send time / Recheck blocks between the participants before contact": [
-        "ec3a9b895ebd",
-        "f5152428f1fd",
+        "b11c3279447e",
+        "80d1e61400dc",
         "ed53fc44f5d0"
       ],
       "Story: Recheck a queued message at send time / Replies, quiet hours and unanswered messages limit when a send can go out": [
@@ -4821,7 +4836,7 @@
         "70c735c5a992"
       ],
       "Story: Change when and about what Eliza can contact me / Pause and resume apply immediately to matching": [
-        "f826fa392172",
+        "bf41d304ccef",
         "2eccbeec5d9e"
       ]
     },
@@ -6358,19 +6373,19 @@
         "537459515788"
       ],
       "Story: Read the pages of the site / Every site serves public pages and each special page has one site": [
-        "da75b8ed118d",
-        "50cb741c0c68",
-        "f9988c17a62a"
+        "7c9812e9ed21",
+        "6d1c9241c711",
+        "3665a9cddd38"
       ],
       "Story: Read the pages of the site / Each one-step page is on the sites that can do its step": [
-        "799db983bd83",
-        "3922fcc6482b",
-        "608a2b09049d"
+        "afcfa654a71e",
+        "7eb698e5d662",
+        "a20efd5d895e"
       ],
       "Story: Read the pages of the site / Every page links the privacy policy and the terms in its footer": [
         "bb1b97eadac3",
         "f5cff7c1b82f",
-        "608a2b09049d"
+        "a20efd5d895e"
       ],
       "Story: Read the pages of the site / The terms page has a text messaging section that a link can open": [
         "b97f321d22e8",
@@ -6381,23 +6396,23 @@
       ],
       "Story: Old links never open a retired page / A request routes by its path kind, the site and the method": [
         "fd61042bff15",
-        "8de4b406fc92",
-        "608a2b09049d"
+        "e32262233c2c",
+        "a20efd5d895e"
       ],
       "Story: Old links never open a retired page / A retired path answers with no page and is never cached": [
         "baaa9c5f7629",
         "0e1bdcd83fe2",
-        "60a18db27ee6"
+        "68f1567dc7ec"
       ],
       "Story: Old links never open a retired page / The terms name the join page as a way to opt in only where the site serves it": [
         "c13309ae912d",
         "7ea6a08df137",
-        "711a5a1da70a"
+        "57c0b21cd236"
       ],
       "Story: Old links never open a retired page / An unknown path shows the not-found page and every served page exists": [
         "a4c812fe2e0d",
-        "2d618552878d",
-        "db221f1e1528"
+        "f9c61e45a776",
+        "f79c63969631"
       ],
       "## Story: Open an update text in my assistant": [
         "555a8f575e27"
@@ -6405,7 +6420,7 @@
       "Story: Open an update text in my assistant / The update handoff accepts only a canonical reference on the hub": [
         "2a167a930c95",
         "36e6d4bfe649",
-        "711a5a1da70a"
+        "57c0b21cd236"
       ],
       "## Story: Let my agent read the signup skill from the site": [
         "9d6cb2f43be7"
@@ -6413,7 +6428,7 @@
       "Story: Let my agent read the signup skill from the site / Each site serves its own skill at /SKILL.md and lists it in its catalog": [
         "aa5c006b8136",
         "45c39e0f31e8",
-        "bf0ab0f3a6f1"
+        "8476b68528dc"
       ],
       "Story: Let my agent read the signup skill from the site / Skill files are plain text that any origin can read": [
         "29e2e979a695",
@@ -6422,7 +6437,7 @@
       "Story: Let my agent read the signup skill from the site / Backend paths go to the shared backend": [
         "c3e2b35fb3f9",
         "8f7ed7d49543",
-        "60a18db27ee6"
+        "68f1567dc7ec"
       ]
     },
     "spec/soloConcierge.md": {
@@ -6433,7 +6448,7 @@
         "b827197d4582"
       ],
       "Story: Get ideas for my own time / A current request can use only listings safe for the member's age and location": [
-        "3db7080bd9b7",
+        "1d3c1bb93769",
         "1b2a88f51739",
         "7c89a67a7dd8"
       ],
@@ -6504,7 +6519,7 @@
         "6bdc091adbe0"
       ],
       "## Story: Take a gate or safety step in the console as myself": [
-        "75fae02f4d82"
+        "d7df9b66518a"
       ],
       "Story: Take a gate or safety step in the console as myself / Each console staff step needs the role that its staff route needs": [
         "12ac18a122ee",
@@ -6804,7 +6819,7 @@
     },
     "spec/teenIntroSwitch.md": {
       "@document": [
-        "1f8d6012a057"
+        "73ff72ee114c"
       ],
       "## Story: Stop teen introductions at once": [
         "37fa304678f5"
@@ -6898,8 +6913,8 @@
         "edba0d82e523"
       ],
       "Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment": [
-        "04d036396e85",
-        "033b24514066"
+        "56c1db0736b8",
+        "0f90451f1072"
       ],
       "Story: Choose other apps from The Network / A first-contact notice cannot substitute for enrollment": [
         "893131e51751",
@@ -6937,8 +6952,8 @@
         "3597f5350b25"
       ],
       "Story: Tell a teen what the text line does with their age / A minor hears which introductions the app makes": [
-        "74d1b5613530",
-        "ccd8fc44a451",
+        "5ebd2e2d623f",
+        "9f0ab57a5fa2",
         "d5d9a4e15a48"
       ],
       "Story: Tell a teen what the text line does with their age / A minor on slop.date or peon.biz hears once what they get": [
@@ -7051,8 +7066,8 @@
         "26694e70684f"
       ],
       "Story: Record the gateway's delivery result once / Update the turn and the reply history together": [
-        "42fde1285de1",
-        "752ecd39c0ac",
+        "6311d92bd91d",
+        "0a6e38e7e836",
         "26694e70684f"
       ]
     },
@@ -7066,12 +7081,12 @@
       "Story: Keep a single delivery result for a collected reply / A receipt and its reply status change together": [
         "10605c3f73fe",
         "ea08c01a41d9",
-        "b4588a50c657"
+        "8bcb10df7c49"
       ],
       "Story: Keep a single delivery result for a collected reply / An exact replay leaves both records unchanged": [
         "7fe15660c9d2",
         "89e09f67df5b",
-        "9917f95bf01e"
+        "a7650f6bdb9d"
       ]
     },
     "spec/venueBookingLink.md": {
