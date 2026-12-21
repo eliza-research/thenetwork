@@ -87,7 +87,8 @@ export class Store {
   /** Reconcile a complete, authorized database snapshot. Game edges use addEdge. */
   replaceEdges(incoming: ReadonlyMap<string, ObsEdge>): void {
     for (const id of new Set([...this.edges.keys(), ...incoming.keys()])) {
-      const before = this.edges.get(id), after = incoming.get(id);
+      const before = this.edges.get(id), rawAfter = incoming.get(id);
+      const after = rawAfter && rawAfter.from === rawAfter.to ? undefined : rawAfter; // a snapshot self-loop is not a connection; refresh drops any stored one
       const change = edgeProjectionChange(after !== undefined, JSON.stringify(before) === JSON.stringify(after));
       if (change === "ReplaceEdge") {
         this.edges.set(id, after!);

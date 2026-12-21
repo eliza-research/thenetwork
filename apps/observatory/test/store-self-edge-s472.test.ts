@@ -15,4 +15,11 @@ describe("store edges", () => {
     expect(s.edges.size).toBe(0);
     expect(s.stats().edgesByType).toEqual({});
   });
+  test("a database snapshot counts only the edge between distinct members", () => {
+    const s = store();
+    const self = { id: "knows:m1|m1", type: "knows", from: "m1", to: "m1", strength: 1, createdAt: 0, origin: "graph" } as const;
+    const pair = { ...self, id: "knows:m1|m2", to: "m2" } as const;
+    s.replaceEdges(new Map([[self.id, self], [pair.id, pair]]) as never);
+    expect(s.stats().edgesByType).toEqual({ knows: 1 });
+  });
 });
