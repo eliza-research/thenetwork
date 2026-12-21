@@ -9,6 +9,7 @@ import {
   LocalExchangeDeepLinkProvider,
   RentAHumanBountiesProvider,
   SinglesCuratedEventsProvider,
+  TaskRabbitThumbtackGigProvider,
   UpworkGigProvider,
   YcCofounderAndStartupProvider,
   type ExternalRecFetchContext,
@@ -548,5 +549,60 @@ describe("career city filter matches whole words, not substrings", () => {
       "rentahuman:nyc:nyc-queens",
       "rentahuman:nyc:nyc-remote",
     ]);
+  });
+});
+
+describe("structured zero-rate gigs are refused", () => {
+  test("RentAHuman and Upwork drop explicit zero budgets and recover malformed budgets from text", async () => {
+    const rahRes = await new RentAHumanBountiesProvider().fetchCandidates(
+      makeQuery({ limit: 10 }),
+      makeCtx(async () => new Response(JSON.stringify({
+        result: {
+          bounties: [
+            { id: "zero", title: "Pickup Flyers", location: "NYC", budgetCents: 0 },
+            { id: "paid", title: "Move Boxes", location: "NYC", budgetCents: 15_000 },
+            { id: "malformed", title: "Paint Fence", description: "Pay is $500 for the day", location: "NYC", budgetCents: -5 },
+          ],
+        },
+      }), { status: 200 })),
+    );
+    expect(rahRes.candidates.map(c => [c.id, c.priceCents])).toEqual([
+      ["rentahuman:nyc:paid", 15_000],
+      ["rentahuman:nyc:malformed", 50_000],
+    ]);
+
+    const upworkRes = await new UpworkGigProvider().fetchCandidates(
+      makeQuery({ limit: 10 }),
+      makeCtx(async () => new Response(JSON.stringify({
+        jobs: [
+          { id: "zero", title: "Free Contract", description: "Build it", budgetCents: 0 },
+          { id: "paid", title: "Paid Contract", description: "Build it", budgetCents: 90_000 },
+          { id: "malformed", title: "Text Contract", description: "Budget is $500", budgetCents: -5 },
+        ],
+      }), { status: 200 })),
+    );
+    expect(upworkRes.candidates.map(c => [c.id, c.priceCents])).toEqual([
+      ["upwork:paid", 90_000],
+      ["upwork:malformed", 50_000],
+    ]);
+  });
+
+  test("TaskRabbit and Thumbtack zero quotes do not publish a free price", async () => {
+    const res = await new TaskRabbitThumbtackGigProvider().fetchCandidates(
+      makeQuery({ limit: 10 }),
+      makeCtx(async (input) => {
+        const url = String(input);
+        if (url.includes("/exchange/taskrabbit/v1/taskers")) {
+          return new Response(JSON.stringify({
+            taskers: [{ id: "tr-zero", title: "Furniture Assembly", slug: "furniture-assembly", hourlyRateCents: 0 }],
+          }), { status: 200 });
+        }
+        return new Response(JSON.stringify({
+          pros: [{ id: "tt-zero", businessName: "Licensed Electricians", categorySlug: "electricians", estimateCents: 0 }],
+        }), { status: 200 });
+      }),
+    );
+    expect(res.candidates).toHaveLength(2);
+    expect(res.candidates.map(c => c.priceCents)).toEqual([undefined, undefined]);
   });
 });
