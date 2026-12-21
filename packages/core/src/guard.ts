@@ -144,6 +144,17 @@ function vsBytesToText(s: string): string {
 /**
  * NFKC, lowercase, diacritics removed, homoglyphs mapped. Punctuation kept. Format characters
  * (zero-width and similar) are removed, or replaced by `formatChars`.
+ *
+ * Decimal digits of other scripts (Arabic-Indic ٤٨٢١, Devanagari ४८२१, Bengali, Thai,
+ * Myanmar, Khmer, Mongolian, ...) are category Nd with no NFKC decomposition (fullwidth
+ * and mathematical digits do fold). asciiDigits already reads them as the ASCII digits
+ * they show, but only contactVariants applied it, so contacts were covered while
+ * everything plain() feeds was not: an exact identifier ("maya-٤٨٢١"), a configured
+ * canary ("CANARY_MAYA_PRIVATE_X٠"), a canary shape ("AB-٤٨٢١-XYZ") or a digit-bearing
+ * vocabulary phrase ("room ١٠٤٢") matched nothing and passed every check. Read them in
+ * plain() and the canary skeleton too, after NFKC so the styles NFKC folds keep folding
+ * there and only the no-decomposition digits reach asciiDigits; contactVariants keeps
+ * its own call, which is then a no-op for these digits.
  */
 // Negative circled (U+1F150-U+1F169) and negative squared (U+1F170-U+1F189) letters are
 // white-on-black letterforms with no NFKC decomposition and category So, so the collapse
@@ -186,9 +197,9 @@ function decorativeLettersToAscii(s: string): string {
 
 function plain(s: string, formatChars: "" | " " = ""): string {
   if (!/[^\u0000-\u007f]/.test(s)) return s.toLowerCase(); // ASCII: normalization is the identity
-  return decorativeLettersToAscii(tagToAscii(brailleToLatin(vsBytesToText(s))))
+  return asciiDigits(decorativeLettersToAscii(tagToAscii(brailleToLatin(vsBytesToText(s))))
     .replace(/[\u{1F1E6}-\u{1F1FF}]/gu, c => String.fromCharCode(97 + c.codePointAt(0)! - 0x1f1e6)) // regional indicators 🇩🇮 → "di"
-    .normalize("NFKC")
+    .normalize("NFKC"))
     .normalize("NFKD")
     .replace(/\p{Mn}/gu, "")
     .replace(/\p{Cf}/gu, formatChars)
@@ -203,9 +214,9 @@ function plain(s: string, formatChars: "" | " " = ""): string {
 // letter's case ("ⱯƎ-1234-XYZ" reads "AE-1234-XYZ", while "ɐb-1234-xyz" reads
 // "ab-1234-xyz" and stays clean, exactly like its ASCII spelling).
 function skeletonCasePreserved(s: string): string {
-  return decorativeLettersToAscii(tagToAscii(brailleToLatin(vsBytesToText(s))))
+  return asciiDigits(decorativeLettersToAscii(tagToAscii(brailleToLatin(vsBytesToText(s))))
     .replace(/[\u{1F1E6}-\u{1F1FF}]/gu, c => String.fromCharCode(65 + c.codePointAt(0)! - 0x1f1e6)) // regional indicators 🇦🇧 → "AB"
-    .normalize("NFKC")
+    .normalize("NFKC"))
     .normalize("NFKD")
     .replace(/\p{Mn}/gu, "")
     .replace(/\p{Cf}/gu, "")
