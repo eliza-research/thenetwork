@@ -546,6 +546,7 @@ function asPhotoRequest(t: string, region: string[]): string {
 
 function sendOf(t: string, original: string, ctx: ReaderContext): PhotoReading | null {
   const all = wordsOf(t), ends = sentenceEnds(t);
+  let refused = false;
   for (let v = 0; v < all.length; v++) {
     if (!VERBS.has(all[v]!)) continue;
     const words = all.slice(0, ends[v]);
@@ -570,7 +571,18 @@ function sendOf(t: string, original: string, ctx: ReaderContext): PhotoReading |
     if (!chosen) continue;
     let end = chosen.end;
     while (end < words.length && /^#?\d+$/.test(words[end]!)) end++;
-    if (!relayPhotoReferenceAllowed(asPhotoRequest(t, words.slice(v, end)))) return NONE;
+    const region = words.slice(v, end);
+    let candidateText = t;
+    const prevComma = words.lastIndexOf(",", v - 1);
+    if (prevComma > 0 && clauseHasNegation(words.slice(0, prevComma), -1)) {
+      const span = new RegExp(region.map(w => w.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")).join(String.raw`[\s,;:'"()\[\]?.!]*`)).exec(t);
+      const cut = span ? t.lastIndexOf(",", span.index) : -1;
+      if (cut >= 0) candidateText = t.slice(cut + 1).trimStart();
+    }
+    if (!relayPhotoReferenceAllowed(asPhotoRequest(candidateText, region))) {
+      refused = true;
+      continue;
+    }
     if (chosen.target.kind === "ask" && chosen.target.ambiguous) return { kind: "ambiguous_match" };
     const target = chosen.target.kind === "one" ? chosen.target.thread.recipientMemberId : null;
     const s = scopeOf(ctx, target, false);
@@ -579,7 +591,7 @@ function sendOf(t: string, original: string, ctx: ReaderContext): PhotoReading |
     const r = resolve(chosen.phrase, s, flagsOf(phraseText, original, s), recipients);
     return { kind: "send", target: chosen.target, result: r.result, numbers: numbersOf(r.result.chosen), wantsSet: r.wantsSet, why: r.why, alsoText: chosen.alsoText };
   }
-  return null;
+  return refused ? NONE : null;
 }
 
 function otherRecipient(words: string[], ctx: ReaderContext, draft: ReaderDraft): { target: Target; at: number; len: number } | null {
