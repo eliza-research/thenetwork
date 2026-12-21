@@ -916,6 +916,11 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
             ["evt-lv", "Desert Sunrise Hike", "Red Rock Visitor Center, Las Vegas, NV"],
             ["evt-mnl", "Makati Jazz Evening", "Ayala Triangle, Manila, Philippines"],
             ["evt-nola", "Frenchmen Street Brass Night", "Frenchmen St, New Orleans, LA 70116"],
+            ["evt-la-main", "Main Street Chess Social", "123 Main St, LA 90012"],
+            ["evt-la-mesa", "La Mesa Garden Walk", "123 Main St, La Mesa, CA 91941"],
+            ["evt-la-jolla", "Coast Surf Cleanup", "456 Coast Blvd, La Jolla, CA"],
+            ["evt-nola-nocomma", "Bywater Brass Night", "Frenchmen St, New Orleans LA 70116"],
+            ["evt-nola-full", "Marigny Brass Night", "Frenchmen St, New Orleans, Louisiana 70116"],
           ].map(([id, name, address]) => ({
             event: {
               api_id: id,
@@ -949,6 +954,25 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
       }
       return jsonResponse({}, 404);
     };
+    const providerCtx = {
+      clock,
+      allowLiveNetwork: true,
+      fetchImpl: fetchMock,
+      timeoutMs: 5000,
+      maxResponseBytes: 256 * 1024,
+      userAgent: "test-agent",
+      env: { LUMA_API_KEY: "l-key", EVENTBRITE_API_TOKEN: "eb-tok", EVENTBRITE_ORG_ID: "org-99" },
+    };
+    const laQuery = { city: "la", domain: "friendship", kind: "ExtPublicEvent", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 10 } as const;
+    const lumaLa = await new LumaEventsProvider().fetchCandidates(laQuery, providerCtx);
+    expect(lumaLa.candidates.map(c => c.url)).toEqual([
+      "https://lu.ma/evt-la",
+      "https://lu.ma/evt-la-main",
+      "https://lu.ma/evt-la-mesa",
+      "https://lu.ma/evt-la-jolla",
+    ]);
+    const ebLa = await new EventbriteEventsProvider().fetchCandidates(laQuery, providerCtx);
+    expect(ebLa.candidates).toEqual([]);
     const fallback = new ExternalFallbackOrchestrator({
       clock,
       provider: new CompositeExternalRecProvider({
