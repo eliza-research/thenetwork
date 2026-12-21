@@ -921,6 +921,9 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
             ["evt-la-jolla", "Coast Surf Cleanup", "456 Coast Blvd, La Jolla, CA"],
             ["evt-nola-nocomma", "Bywater Brass Night", "Frenchmen St, New Orleans LA 70116"],
             ["evt-nola-full", "Marigny Brass Night", "Frenchmen St, New Orleans, Louisiana 70116"],
+            ["evt-shreveport", "Red River Brass Night", "Shreveport LA 71101"],
+            ["evt-lafayette", "Cajun Dance Social", "Lafayette LA"],
+            ["evt-shreveport-st", "Main Street Board Games", "123 Main St Shreveport LA"],
           ].map(([id, name, address]) => ({
             event: {
               api_id: id,
