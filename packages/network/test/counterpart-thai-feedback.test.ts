@@ -55,6 +55,9 @@ describe("Thai counterpart feedback", () => {
       "อยากคุยกันอีก", "เจอกันอีกนะ",
       "ครั้งหน้าก็อยากเจอ", "อยากเจอกับ Ana อีกครั้ง",
       "อยากคุยกับ Ana อีกครั้ง", "อยากเจอกันอีกครั้ง",
+      "อยากพบอีกครั้ง", "ขอบคุณ อยากพบอีกครั้ง",
+      "อยากพบ Ana อีกครั้ง", "อยากพบกับ Ana อีกครั้ง",
+      "อยากคุย อีกครั้ง",
     ];
     for (const sample of again) {
       expect(feedbackOf(sample).again, sample).toBe(true);
@@ -103,6 +106,13 @@ describe("Thai counterpart feedback", () => {
     expect(againDeclineForCounterpart("ไม่แน่ใจว่าอยากเจอ Ana อีกไหม", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("ไม่อยากเจอพี่ชายอีกแล้ว", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("ไม่อยากเจอคุณ Ana อีกแล้ว", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("ไม่อยากพบพี่ชายอีกแล้ว", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("ไม่อยากพบพี่ชายอีกแล้ว", ["Marko"])).toBe(false);
+    expect(againDeclineForCounterpart("ไม่อยากพบกับน้องสาวอีกแล้ว", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("ไม่อยากเจอกับพี่ชายอีกแล้ว", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("ไม่อยากคุยกับพี่ชายอีกแล้ว", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("ไม่อยากพบ Ana อีกแล้ว", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("ไม่อยากพบ Ana อีกแล้ว", ["Marko"])).toBe(false);
   });
 
   test("benign controls stay unread", () => {
@@ -118,6 +128,17 @@ describe("Thai counterpart feedback", () => {
       ["ไม่แน่ใจ แต่ อยากเจออีกครั้ง", "neutral", true],
       ["ไม่แน่ใจ แต่ อยากเจอ Ana อีกครั้ง", "neutral", true],
       ["ไม่แน่ใจว่าอยากคุยอีกไหม", "neutral", false],
+      ["ไม่แน่ใจว่าอยากคุยอีกครั้งไหม", "neutral", false],
+      ["ไม่แน่ใจว่าอยากคุยกันอีกครั้งไหม", "neutral", false],
+      ["ไม่แน่ใจว่า อยากคุยอีกครั้ง ไหม", "neutral", false],
+      ["อาจจะอยากคุยอีกครั้ง", "neutral", false],
+      ["อาจจะอยากคุยกันอีกครั้ง", "neutral", false],
+      ["อยากคุยอีกครั้งแต่ยังไม่แน่ใจ", "neutral", false],
+      ["อยากคุยอีกครั้ง แต่ยังไม่แน่ใจ", "neutral", false],
+      ["ไม่แน่ใจ แต่ อยากคุยอีกครั้ง", "neutral", true],
+      ["ไม่แน่ใจ แต่ อยากพบอีกครั้ง", "neutral", true],
+      ["อยากพบพี่ชายอีกครั้ง", "neutral", false],
+      ["ไม่อยาก คุยอีกแล้ว", "neutral", false],
       ["กาแฟอร่อยมาก", "neutral", false],
       ["อาหารอร่อยมาก", "neutral", false],
       ["กับข้าวอร่อย", "neutral", false],

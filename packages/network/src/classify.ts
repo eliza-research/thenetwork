@@ -1560,7 +1560,7 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // "รู้สึกไม่อึดอัด") stay unread, matching the English
 // readers; the hedge consumes its repeat cue for a named
 // counterpart exactly as for an unnamed one, covers a
-// hedged action ("ไม่แน่ใจว่าอยากคุยอีกไหม"), never
+// hedged action ("ไม่แน่ใจว่าอยากคุยอีกครั้งไหม"), never
 // swallows a negated decline, and stops at a
 // contrast-clause boundary, so "ไม่แน่ใจ แต่
 // อยากเจออีกครั้ง" still reads as a yes. A negated
@@ -1580,7 +1580,7 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // "really enjoyed", never "we clicked", which the again
 // reader reads as a repeat. A body with no Thai marker
 // is left untouched.
-const TH_FEEDBACK_MARKER = /(?:สนุก|มีความสุข|เวลาที่ดี|ดีใจ|คุยง่าย|บทสนทนา|เข้ากัน|เหมือนกัน|หัวเราะ|ใจดี|เป็นคน|เป็นกันเอง|ผ่านไปเร็ว|สบายใจ|ประทับใจ|การพบกัน|ดีมาก|คุยกันสบาย|การเจอกัน|เคมี|ความสนใจ|รู้สึกดี|ไม่สนุก|น่าเบื่อ|ไม่ใช่|ไม่มีอะไร|อึดอัด|แปลก|ไม่สุภาพ|แย่|ธรรมดา|เครียด|อยากเจอ|อยากคุย|เจอกัน|ครั้งหน้า|ไม่อยาก|ครั้งเดียว|ไม่คิด|ขอบคุณ|ไม่แน่ใจ|อาจจะ|กาแฟ|หนัง|เพลง|อาหาร|อากาศ|พนักงาน|เจ้าหน้าที่|ร้านอาหาร|เก้าอี้|ชอบ|พี่ชาย|น้องสาว|เหนื่อย|หิว|พรุ่งนี้|กลับบ้าน|ฝนตก|หยาบคาย|อร่อย|แข็ง|ยากมาก)/u;
+const TH_FEEDBACK_MARKER = /(?:สนุก|มีความสุข|เวลาที่ดี|ดีใจ|คุยง่าย|บทสนทนา|เข้ากัน|เหมือนกัน|หัวเราะ|ใจดี|เป็นคน|เป็นกันเอง|ผ่านไปเร็ว|สบายใจ|ประทับใจ|การพบกัน|ดีมาก|คุยกันสบาย|การเจอกัน|เคมี|ความสนใจ|รู้สึกดี|ไม่สนุก|น่าเบื่อ|ไม่ใช่|ไม่มีอะไร|อึดอัด|แปลก|ไม่สุภาพ|แย่|ธรรมดา|เครียด|อยากเจอ|อยากพบ|อยากคุย|เจอกัน|ครั้งหน้า|ไม่อยาก|ครั้งเดียว|ไม่คิด|ขอบคุณ|ไม่แน่ใจ|อาจจะ|กาแฟ|หนัง|เพลง|อาหาร|อากาศ|พนักงาน|เจ้าหน้าที่|ร้านอาหาร|เก้าอี้|ชอบ|พี่ชาย|น้องสาว|เหนื่อย|หิว|พรุ่งนี้|กลับบ้าน|ฝนตก|หยาบคาย|อร่อย|แข็ง|ยากมาก)/u;
 const TH_TOKEN = String.raw`(?![\u0e00-\u0e7f])[\p{L}\p{M}](?:(?![\u0e00-\u0e7f])[\p{L}\p{M}']|-(?=(?![\u0e00-\u0e7f])[\p{L}\p{M}]))*`;
 const TH_NAME_STOP = String.raw`(?:film|movie|brother|sister)`;
 const TH_NAME = String.raw`(?<name>(?!${TH_NAME_STOP}(?![\p{L}\p{M}]))${TH_TOKEN}(?: (?!${TH_NAME_STOP}(?![\p{L}\p{M}]))${TH_TOKEN})?)`;
@@ -1591,7 +1591,8 @@ const TH_NAMED_DECLINE = new RegExp(
 );
 const TH_OBJECT = String.raw`(?:กาแฟ|เพลง|หนัง|อาหาร)`;
 const TH_HEDGE_GAP = String.raw`(?:(?!แต่|ไม่อยาก)[^.!?;])*?`;
-const TH_REPEAT_CUE = String.raw`อยาก${TH_MEET} ?(?:คุณ )?(?:${TH_TOKEN}(?: ${TH_TOKEN})? ?|เธอ ?|เขา ?|กัน ?)?อีก(?:ครั้ง)?`;
+const TH_TALK_CUE = String.raw`(?<!ไม่)อยาก ?คุย(?:กัน)? ?อีก(?:ครั้ง)?`;
+const TH_REPEAT_CUE = String.raw`(?:อยาก${TH_MEET} ?(?:คุณ )?(?:${TH_TOKEN}(?: ${TH_TOKEN})? ?|เธอ ?|เขา ?|กัน ?)?อีก(?:ครั้ง)?|${TH_TALK_CUE})`;
 const TH_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "ขอบคุณ" reads as
   // "thanks", which the again reader already strips.
@@ -1600,16 +1601,15 @@ const TH_FEEDBACK_TABLE: [RegExp, string][] = [
   // and consumes its repeat cue within its own clause,
   // stopping at a contrast-clause boundary ("แต่") and
   // never swallowing a negated decline.
-  [new RegExp(String.raw`ไม่แน่ใจว่า${TH_REPEAT_CUE}ไหม`, "gu"), "not sure about meeting"],
-  [new RegExp(String.raw`ไม่แน่ใจว่าอยากคุย(?:กัน)?อีกไหม`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`ไม่แน่ใจว่า ?${TH_REPEAT_CUE} ?ไหม`, "gu"), "not sure about meeting"],
   [new RegExp(String.raw`อาจจะ${TH_HEDGE_GAP}${TH_REPEAT_CUE}`, "gu"), "not sure about meeting"],
-  [new RegExp(String.raw`${TH_REPEAT_CUE}แต่ยังไม่แน่ใจ`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`${TH_REPEAT_CUE} ?แต่ยังไม่แน่ใจ`, "gu"), "not sure about meeting"],
   // Unrelated subjects stay unread: food, weather, a film, a
   // venue or its staff with a feedback adjective is not
   // counterpart sentiment.
   [/(?:ร้านอาหาร|หนัง|เพลง|อาหาร|กับข้าว|กาแฟ|อากาศ|เก้าอี้)(?:อร่อยมาก|อร่อย|สนุกมาก|ดีมากเลย|ดีมาก|แย่มาก|น่าเบื่อ|แข็งมาก)/gu, "it was noted"],
   [/(?:พนักงาน|เจ้าหน้าที่)(?:ใจดีมาก|ไม่สุภาพ)/gu, "it was noted"],
-  [/(?:ไม่อยาก|อยาก)(?:เจอ|คุยกับ)(?:พี่สาว|น้องสาว|พี่ชาย|น้องชาย|เพื่อน)(?:อีกแล้ว|อีก)?/gu, "it was noted"],
+  [new RegExp(String.raw`(?:ไม่อยาก|อยาก)${TH_MEET} ?(?:พี่สาว|น้องสาว|พี่ชาย|น้องชาย|เพื่อน) ?(?:อีกแล้ว|อีกต่อไป|อีกครั้ง|อีก)?`, "gu"), "it was noted"],
   [/(?:อยาก|ไม่อยาก)ดูหนัง(?:อีกครั้ง|อีกแล้ว|อีก)?/gu, "it was noted"],
   // Liking the food, coffee, music or film is not praise of
   // the counterpart: the object guard runs before any
@@ -1664,7 +1664,7 @@ const TH_FEEDBACK_TABLE: [RegExp, string][] = [
   // first, then the generic fallback.
   [new RegExp(String.raw`อยาก${TH_MEET} ?(?:คุณ )?${TH_TOKEN}(?: ${TH_TOKEN})? ?อีก(?:ครั้ง)?`, "gu"), "want to meet again"],
   [/อยาก(?:เจอ|พบ)(?:เธอ|เขา|กัน)?อีก(?:ครั้ง)?/gu, "want to meet again"],
-  [/อยากคุย(?:กัน)?อีก(?:ครั้ง)?/gu, "want to meet again"],
+  [new RegExp(String.raw`${TH_TALK_CUE}`, "gu"), "want to meet again"],
   [/เจอกันอีกนะ/gu, "want to meet again"],
   [/ครั้งหน้าก็อยากเจอ/gu, "want to meet again"],
 ];
