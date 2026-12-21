@@ -1536,6 +1536,182 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// West Frisian counterpart feedback, read from one
+// table: every cue is rewritten to the canonical
+// English shape the readers below already read, so
+// "de moeting wie tige noflik", "wy passe goed
+// byinoar", "wy hawwe neat mienskiplik", "ik fielde
+// my ûngemaklik", "ik wol dy wer moetsje" and "ik wol
+// dy net wer moetsje" land in the same positive /
+// negative / again / decline states as their English
+// forms. The text is NFC normalized first and runs of
+// whitespace collapse to one space, so a double-spaced
+// decline still declines, while the space inside a
+// two-word name is kept. A name stands before "wer" in
+// "ik wol ... net wer moetsje" / "ik bin net
+// ynteressearre om ... wer te moetsjen" ("ik wol ana
+// net wer moetsje", "ik bin net ynteressearre om ana
+// maria wer te moetsjen"), so a captured name is one
+// or two full Unicode tokens there, matched literally
+// and only that name: "josé" is never read as "jos",
+// declining "robin" never declines "rob", and an
+// internal hyphen is part of the name, so declining
+// "alpha-beta" never declines "beta" (or "alpha")
+// alone. Guards run first: gratitude ("tankewol tige"
+// is thanks, not a repeat; "nochris tankewol" is
+// thanks again), a hedge ("ik bin net wis, ik wol dy
+// wer moetsje", "miskien litte wy wer moetsje", "ik
+// bin net wis, ik wol ana wer moetsje") and a negated
+// negative ("de moeting wie net saai", "hy is net
+// ûnbeskoft") stay unread, matching the English
+// readers; a hedge prefix before a meet-again cue
+// never sets again, the hedge consumes its repeat cue
+// for a named counterpart exactly as for an unnamed
+// one, never swallows a negated decline, and stops at
+// a contrast-clause boundary, so "ik bin net wis, mar
+// ik wol dy wer moetsje" still reads as a yes. A
+// negated meet-again, with any refusal frame ("ik wol
+// ... net wer moetsje", "ik bin net ynteressearre om
+// ... wer te moetsjen", "ik wol dy net wer sjen"), is
+// a decline, never an again, and is matched before the
+// generic fallback, so praise plus refusal still
+// declines and declining ana never declines marko.
+// Praise and dislike stay anchored to the meeting or
+// the person, and the unrelated-subject guard runs
+// before any generic reading: a film as subject with a
+// feedback adjective ("de film wie geweldich" / "de
+// film wie saai", "de kofje wie lekker") is not
+// counterpart sentiment, and neither are food, coffee,
+// music, weather, a venue or its staff, and a film or
+// a sibling ("ik wol myn broer net wer moetsje", or
+// the affirmative "ik wol myn suster wer moetsje")
+// never flips the counterpart on file. Chemistry
+// praise ("wy passe goed byinoar") rewrites to "really
+// enjoyed", never "we clicked", which the again reader
+// reads as a repeat. A body with no Frisian marker is
+// left untouched. Word boundaries are Unicode
+// lookarounds, since \b is ASCII-only and never fires
+// around accented letters.
+const FY_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:moeting|moetsje|moetsjen|petear|noflik|geweldich|prachtich|hearlik|genoaten|gemy|mienskiplik|gemak|praten|prate|rûn|freonlik|persoan|wer|tankewol|nochris|wis|miskien|broer|suster|film|kofje|iten|muzyk|waar|personiel|stoel|hâld|sjen|hearre|hoopje|wurch|hongerich|wurkje|moarn|saai|frjemd|ferskriklik|ûnbeskoft|middelmatich|gewoan|lekker|plak|sfear|ynteressearre|genôch|nedich|jûn|maklik|bliid|ûngemaklik|pynlik|mist|passe|folle|neat|twadde|kear|hoege|litte|myn|tige|goed|tegearre|byinoar|mei-inoar)(?![\p{L}\p{M}])/u;
+const FY_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const FY_NAME_STOP = String.raw`(?:dy|myn|broer|suster|ik|wy|mar|tankewol|wis|miskien|wer|net|wol|soe|ynteressearre|moetsje|moetsjen|mei|film|muzyk|kofje|moarn|hoopje|en|dat|him|har|graach|sjen|om|te|litte|prate|gau)`;
+const FY_NAME = String.raw`(?<name>(?!${FY_NAME_STOP}(?![\p{L}\p{M}]))${FY_WORD}(?: (?!${FY_NAME_STOP}(?![\p{L}\p{M}]))${FY_WORD})?)`;
+const FY_GUARDED_NAME = String.raw`(?:(?!${FY_NAME_STOP}(?![\p{L}\p{M}]))${FY_WORD}(?: (?!${FY_NAME_STOP}(?![\p{L}\p{M}]))${FY_WORD})?)`;
+const FY_NAMED_DECLINE_WOL = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])ik wol ${FY_NAME} net wer moetsje(?![\p{L}\p{M}])`,
+  "gu",
+);
+const FY_NAMED_DECLINE_YNTERESSEARRE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])ik bin net ynteressearre om ${FY_NAME} wer te moetsjen(?![\p{L}\p{M}])`,
+  "gu",
+);
+const FY_REPEAT_CUE = String.raw`(?:ik (?:wol|soe) (?:dy|${FY_GUARDED_NAME}) (?:graach )?wer moetsje|ik wol wer moetsje|ik soe graach wer moetsje|ik wol dy wer sjen|ik wol wer mei dy prate|litte wy wer moetsje|ik hoopje dat wy wer moetsje)`;
+const FY_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "tankewol" reads as
+  // "thanks", which the again reader strips.
+  [/(?<![\p{L}\p{M}])(?:nochris tankewol|tankewol nochris)(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])tankewol(?: tige)?(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("mar") and
+  // never swallowing a negated decline.
+  [/(?<![\p{L}\p{M}])miskien litte wy wer moetsje(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])ik bin net wis,? ${FY_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])miskien ${FY_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${FY_REPEAT_CUE},? mar ik bin net wis(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A sibling never flips the counterpart on file, as
+  // object of a decline or of an affirmative repeat.
+  [/(?<![\p{L}\p{M}])ik wol myn (?:broer|suster) net wer moetsje(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ik wol myn (?:broer|suster) wer moetsje(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ik wol dy film wer sjen(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ik wol dy film net wer sjen(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ik wol dy muzyk wer hearre(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as subject
+  // with a feedback adjective ("de film wie geweldich"
+  // / "de film wie saai", "de kofje wie lekker"), food,
+  // weather, a venue or its staff is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])de (?:film|muzyk|plak) wie (?:geweldich|saai|noflik|ferskriklik)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:de kofje|it iten) wie (?:lekker|ferskriklik)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])it waar wie ferskriklik(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])it personiel wie (?:freonlik|ûnbeskoft)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])de stoel wie ûngemaklik(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [/(?<![\p{L}\p{M}])ik hâld fan dy (?:kofje|film|iten|muzyk)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ik hâld net fan dy (?:kofje|film|iten|muzyk)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])(?:de moeting|it petear) wie net saai(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])(?:hy|sy) is net ûnbeskoft(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])de moeting wie net frjemd(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])de moeting wie net ferskriklik(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  [/(?<![\p{L}\p{M}])de moeting wie net pynlik(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false,
+  // never again=true, and a named decline declines
+  // only that name.
+  [FY_NAMED_DECLINE_WOL, "don't want to meet them again"],
+  [FY_NAMED_DECLINE_YNTERESSEARRE, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ik wol dy net wer moetsje(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:ik wol dy net wer sjen|ik bin net ynteressearre om dy wer te moetsjen|ik bin net ynteressearre om wer te moetsjen)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])wy hoege net wer te moetsjen(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ien kear is genôch(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])in twadde moeting is net nedich(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not
+  // my type.
+  [/(?<![\p{L}\p{M}])(?:der is gjin gemy tusken ús|wy passe net byinoar|de gemy mist)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])(?:wy hawwe neat mienskiplik|wy hawwe neat mei-inoar mienskiplik)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])(?:wy hawwe in bytsje mienskiplik|wy hawwe net folle mienskiplik)(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])(?:hy is net myn type|sy is net myn type|net myn type)(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:ik haw net genoaten fan de moeting|de moeting wie net noflik|ik wie net bliid him te moetsjen)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:wy praten net maklik|it petear rûn net goed)(?![\p{L}\p{M}])/gu, "didn't click"],
+  [/(?<![\p{L}\p{M}])(?:hy|sy) is ûnbeskoft(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])de moeting wie net geweldich(?![\p{L}\p{M}])/gu, "it wasn't great"],
+  [/(?<![\p{L}\p{M}])de moeting rûn net goed(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  // Negative: awkward, uncomfortable, boring, weird,
+  // meh. Bare adjectives stay anchored to the meeting
+  // or the person, so a self state ("ik bin wurch") or
+  // a chair never reads, and the film-subject guard
+  // above runs before the bare boring form.
+  [/(?<![\p{L}\p{M}])(?:ik fielde my ûngemaklik|ik fielde my net op myn gemak)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:de moeting wie tige ferskriklik|de moeting wie ferskriklik|it petear wie ferskriklik)(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:de moeting|it petear) wie saai(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:de moeting wie tige pynlik|de moeting wie pynlik)(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])(?:de sfear wie frjemd|de moeting wie frjemd)(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])(?:de moeting wie middelmatich|de moeting wie allinnich gewoan|de moeting wie gewoan)(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of
+  // the person. Chemistry praise rewrites to "really
+  // enjoyed", never "we clicked", which the again
+  // reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:wy passe goed byinoar|der is goede gemy tusken ús|wy hawwe in soad mienskiplik|ik fielde my op myn gemak)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:wy praten maklik|it wie maklik om mei him te praten|it petear rûn goed)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:ik wie bliid him te moetsjen|ik wie bliid har te moetsjen)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:de moeting wie tige noflik|de moeting wie noflik|it petear wie noflik|de jûn wie tige noflik|de moeting wie geweldich|it petear wie geweldich|de moeting wie prachtich|de moeting wie hearlik)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:alles rûn goed|de moeting rûn goed)(?![\p{L}\p{M}])/gu, "went well"],
+  [/(?<![\p{L}\p{M}])(?:hy is tige freonlik|sy is in geweldich persoan|hy is tige goed)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:ik haw tige genoaten fan de moeting|ik haw tige genoaten fan it petear|ik haw genoaten fan ús tiid tegearre)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting, or
+  // doing it again. Named forms first, then the
+  // generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${FY_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function frisianFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!FY_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(FY_NAMED_DECLINE_WOL, keep);
+    out = out.replace(FY_NAMED_DECLINE_YNTERESSEARRE, keep);
+  }
+  for (const [rx, repl] of FY_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1727,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = frisianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1780,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = frisianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
