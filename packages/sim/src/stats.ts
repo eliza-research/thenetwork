@@ -24,7 +24,11 @@ export function topShare(values: readonly number[], frac = 0.1): number {
   const xs = [...values].sort((a, b) => b - a);
   const sum = xs.reduce((s, x) => s + x, 0);
   if (!sum) return 0;
-  const k = Math.max(1, Math.round(xs.length * frac));
+  // A zero (or negative, or non-finite) fraction asks for none of the total:
+  // the at-least-one item below would otherwise report the largest value's
+  // share for a top-0% reading.
+  if (!Number.isFinite(frac) || frac <= 0) return 0;
+  const k = Math.min(xs.length, Math.max(1, Math.round(xs.length * Math.min(frac, 1))));
   return xs.slice(0, k).reduce((s, x) => s + x, 0) / sum;
 }
 
