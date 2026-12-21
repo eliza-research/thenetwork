@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { APPS, Accounts, MemoryPeopleStore, OtpService, type AppInfo } from "@thenetwork/platform";
 import type { McpAppId } from "../src/apps.ts";
 import { platformHooks, type PlatformParts } from "../src/hooks.ts";
-import { FakeOtp } from "./harness.ts";
+import { addMember, call, connect, FakeOtp, origin, PHONE_A, setup } from "./harness.ts";
 
 const HASH_KEY = "test-hooks-authority-and-hold-key";
 const NOW = Date.UTC(2026, 11, 21, 15, 0, 0);
@@ -112,7 +112,49 @@ describe("platformHooks cloud authority and Network-level memberHeld guards", ()
 
     expect(result.ok).toBe(false);
     expect(result.error).toBe("on_hold");
+    expect(result.blocked).toEqual([{ domain: "love", reason: "held" }]);
     expect(customManageDomains).not.toHaveBeenCalled();
+  });
+
+  it("MCP manage_domains tool reports refusal when custom manageDomains is blocked by a hold on another app", async () => {
+    let held = false;
+    const fixture = setup();
+    await addMember(fixture, PHONE_A, [{ app: "career", state: "active" }, { app: "love", state: "active" }]);
+    await fixture.accounts.recordConsent({
+      e164: PHONE_A,
+      app: "career",
+      state: "opted_in",
+      source: "keyword:start",
+      at: fixture.clock.t,
+    });
+    const customManageDomains = vi.fn<NonNullable<PlatformParts["manageDomains"]>>(async (personId, app, e164, input) => {
+      const res = await fixture.accounts.updateDomains({ personId, e164, ...input, originBrand: app, source: "mcp", held });
+      return { ...res, ok: res.blocked.length === 0 };
+    });
+    const appHooks = platformHooks({
+      store: fixture.people,
+      otp: fixture.otp,
+      accounts: fixture.accounts,
+      sessions: fixture.sessions,
+      app: id => (APPS as Record<string, AppInfo | undefined>)[id],
+      cookieName: id => `sid_${id}`,
+      memberHeld: async app => app === "love" && held,
+      manageDomains: customManageDomains,
+    });
+    const appEnv = { ...setup({ platform: appHooks }), provider: fixture.provider };
+    const connection = await connect(appEnv, "peon.biz", PHONE_A, { scope: "membership:read profile:write" });
+    held = true;
+
+    const response = await call(appEnv, `${origin("peon.biz")}/mcp`, "manage_domains", {
+      work_modes: { jobsSeeking: true },
+    }, { token: connection.token.access_token });
+
+    expect(customManageDomains).not.toHaveBeenCalled();
+    expect(response.body?.result.structuredContent).toMatchObject({
+      updated: false,
+      blocked: [{ domain: "career", reason: "held" }],
+      next_step: "Requested domain changes were not allowed for this account.",
+    });
   });
 
   it("memberDomains withholds domain availability and workModes when memberHeld is true", async () => {

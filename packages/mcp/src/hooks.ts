@@ -366,7 +366,15 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
       const held = await isMemberHeld(personId, id);
       if (p.manageDomains) {
         if (held) {
-          return { ok: false, enabledDomains: [], availableDomains: [], blocked: [], error: "on_hold" };
+          const requestedDomains: DomainId[] = [
+            ...new Set([
+              ...(input.enable ?? []),
+              ...(input.disable ?? []),
+              ...(input.workModes && Object.keys(input.workModes).length > 0 ? (["career"] as const) : []),
+            ]),
+          ];
+          const blocked: BlockedDomain[] = requestedDomains.map(domain => ({ domain, reason: "held" }));
+          return { ok: false, enabledDomains: [], availableDomains: [], blocked, error: "on_hold" };
         }
         return p.manageDomains(personId, id, e164, input);
       }
