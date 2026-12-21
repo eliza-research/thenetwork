@@ -1619,7 +1619,7 @@ const KK_FEEDBACK_TABLE: [RegExp, string][] = [
   // Unrelated subjects stay unread: food, weather, a film, a
   // venue or its staff with a feedback adjective is not
   // counterpart sentiment.
-  [/(?<![\p{L}\p{M}])(?:кофе|тамақ|фильм|мейрамхана|музыка) (?:өте )?(?:жақсы|қызықсыз|қорқынышты) болды(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:кофе|тамақ|фильм|мейрамхана|музыка) (?:өте )?(?:жақсы|керемет|қызықсыз|қорқынышты) болды(?![\p{L}\p{M}])/gu, "it was noted"],
   [/(?<![\p{L}\p{M}])ауа райы (?:өте )?(?:жақсы|қорқынышты) болды(?![\p{L}\p{M}])/gu, "it was noted"],
   [/(?<![\p{L}\p{M}])орындық өте қатты болды(?![\p{L}\p{M}])/gu, "it was noted"],
   [/(?<![\p{L}\p{M}])(?:даяшы|қызметкерлер) өте (?:мейірімді|дөрекі) болды(?![\p{L}\p{M}])/gu, "it was noted"],
