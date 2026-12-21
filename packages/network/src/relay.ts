@@ -288,6 +288,10 @@ export class RelayDesk {
     if (relaySevereBlockCaseEvent(VERDICT[res.decision], res.reasons.some(r => SEVERE_REASON_FAMILIES.has(r.split(":")[0]!)))) this.host.severeBlock(item.from);
     const decision = stepRelay(initialRelay, { type: "recordVerdict", verdict: VERDICT[res.decision] });
     if (decision.phase !== "ReadyToSend") return { itemId: item.id, decision: "refused", reason: res.senderNotice };
+    if (this.isPanicTriggered(item.from, match.id) || this.isPanicTriggered(item.to, match.id)) {
+      this.undelivered(res.record);
+      return { itemId: item.id, decision: "refused", reason: NOTICE.panicHalted };
+    }
 
     const sent = this.deliver(res, match, item, contact);
     const delivery = stepRelay(decision, { type: "recordDelivery", delivery: DELIVERY_RESULT[sent] });
@@ -300,6 +304,9 @@ export class RelayDesk {
   }
 
   private deliver(res: RelayResult, match: RelayMatch, item: RelayItem, contact?: string): "sent" | "deferred" | "refused" {
+    if (this.isPanicTriggered(item.from, match.id) || this.isPanicTriggered(item.to, match.id)) {
+      return "refused";
+    }
     const sent = this.host.send(item.to, res.rendered, { from: item.from, matchId: match.id, key: `relay:${item.id}`, ...(contact ? { contact } : {}) });
     if (sent === "refused") return sent;
     const t = this.openThread(match);
@@ -319,6 +326,9 @@ export class RelayDesk {
       if (this.s.swaps.some(x => x.matchId === match.id && x.from === ask.from)) return { itemId: ask.itemId, decision: "waiting", reason: NOTICE.swapAlready };
       const probe = await this.decide(this.share(ask.itemId, ask.from, to, now, mineValue), match, o);
       if (probe.decision !== "pass") return this.apply(probe, match, this.share(ask.itemId, ask.from, to, now, mineValue));
+      if (this.isPanicTriggered(ask.from, match.id) || this.isPanicTriggered(to, match.id)) {
+        return { itemId: ask.itemId, decision: "refused", reason: NOTICE.panicHalted };
+      }
       const name = this.host.member(ask.from)?.firstName ?? "Your match";
       if (this.host.send(to, swapAsk(name), { from: ask.from, matchId: match.id, key: `relay:${ask.itemId}:ask`, noDefer: true }) !== "sent") {
         return { itemId: ask.itemId, decision: "refused", reason: NOTICE.swapFailed };
@@ -328,9 +338,15 @@ export class RelayDesk {
     }
     const theirValue = o.contactOf?.(to);
     if (!theirValue) return { itemId: ask.itemId, decision: "refused", reason: NOTICE.swapFailed };
-    this.s.swaps = this.s.swaps.filter(x => x !== theirs);
     const theirItem = this.share(theirs.itemId, to, ask.from, now, theirValue, theirs.at), myItem = this.share(ask.itemId, ask.from, to, now, mineValue);
     const theirRes = await this.decide(theirItem, match, o), myRes = await this.decide(myItem, match, o);
+    const stillPending = this.s.swaps.includes(theirs);
+    if (!stillPending || this.isPanicTriggered(ask.from, match.id) || this.isPanicTriggered(to, match.id)) {
+      if (stillPending) this.s.swaps = this.s.swaps.filter(x => x !== theirs);
+      this.undelivered(myRes.record);
+      return { itemId: ask.itemId, decision: "refused", reason: !stillPending ? NOTICE.swapFailed : NOTICE.panicHalted };
+    }
+    this.s.swaps = this.s.swaps.filter(x => x !== theirs);
     if (theirRes.decision === "pass" && myRes.decision === "pass") {
       const first = this.apply(theirRes, match, theirItem, theirValue);
       if (first.decision !== "sent") {
