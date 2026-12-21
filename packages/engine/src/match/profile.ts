@@ -179,6 +179,15 @@ export function worldHasEntityTags(w: World): boolean {
   return has;
 }
 
+function ownEntityTags(
+  map: World["input"]["entityTags"],
+  memberId: MemberId,
+): readonly StructuredTagRecord[] | undefined {
+  if (!map || !Object.hasOwn(map, memberId)) return undefined
+  const raw = map[memberId]
+  return Array.isArray(raw) && raw.length > 0 ? raw : undefined
+}
+
 export function memberStructuredTags(
   w: World,
   memberId: MemberId,
@@ -187,8 +196,8 @@ export function memberStructuredTags(
 ): readonly StructuredTagRecord[] {
   if (!worldHasEntityTags(w)) return EMPTY_STRUCTURED_TAGS;
   if (culturalOptIn !== ALLOW_USER_STATED_CULTURAL_PREF) {
-    const raw = w.input.entityTags?.[memberId];
-    return raw && raw.length > 0 ? projectTagsForLane(raw, lane, isMinor(w, memberId), culturalOptIn) : EMPTY_STRUCTURED_TAGS;
+    const raw = ownEntityTags(w.input.entityTags, memberId);
+    return raw ? projectTagsForLane(raw, lane, isMinor(w, memberId), culturalOptIn) : EMPTY_STRUCTURED_TAGS;
   }
   let byLane = worldProjectedTagCache.get(w);
   if (!byLane) { byLane = new Map(); worldProjectedTagCache.set(w, byLane); }
@@ -196,8 +205,8 @@ export function memberStructuredTags(
   if (!byMember) { byMember = new Map(); byLane.set(lane, byMember); }
   const cached = byMember.get(memberId);
   if (cached !== undefined) return cached;
-  const raw = w.input.entityTags?.[memberId];
-  const projected = raw && raw.length > 0 ? projectTagsForLane(raw, lane, isMinor(w, memberId), ALLOW_USER_STATED_CULTURAL_PREF) : EMPTY_STRUCTURED_TAGS;
+  const raw = ownEntityTags(w.input.entityTags, memberId);
+  const projected = raw ? projectTagsForLane(raw, lane, isMinor(w, memberId), ALLOW_USER_STATED_CULTURAL_PREF) : EMPTY_STRUCTURED_TAGS;
   byMember.set(memberId, projected);
   return projected;
 }
@@ -243,14 +252,9 @@ export function buildProfiles(w: World, standingUpdates?: MemberStandingRow[], m
   const traitCount = vectors.traits?.costs.length ?? 0;
   const attachTagMasks = worldHasEntityTags(w);
   let maskCount: number | undefined;
+  let sawUnmasked = false;
   const drafts: Draft[] = [];
   const seen = new Set<string>();
-  const partnerSets = new WeakMap<readonly string[], ReadonlySet<string>>();
-  const partnerSet = (partners: readonly string[]): ReadonlySet<string> => {
-    let set = partnerSets.get(partners);
-    if (!set) { set = new Set(partners); partnerSets.set(partners, set); }
-    return set;
-  };
   for (const memberId of w.ids) {
     for (const membership of vectors.memberships(w, memberId)) {
       const { id, lane, side, market } = membership;
@@ -274,11 +278,17 @@ export function buildProfiles(w: World, standingUpdates?: MemberStandingRow[], m
         : undefined;
       const combinedMasks = packMasks && tagMasks ? [...packMasks, ...tagMasks] : (packMasks ?? tagMasks);
       const masks = combinedMasks?.map(m => ({ own: maskBits(m.own), accepts: maskBits(m.accepts) }));
-      if (masks && masks.length !== (maskCount ??= masks.length)) throw new Error(`entity ${id} has ${masks.length} masks, another has ${maskCount}`);
+      if (masks) {
+        if (sawUnmasked) throw new Error(`entity ${id} has ${masks.length} masks, another has none`);
+        if (masks.length !== (maskCount ??= masks.length)) throw new Error(`entity ${id} has ${masks.length} masks, another has ${maskCount}`);
+      } else {
+        if (maskCount !== undefined) throw new Error(`entity ${id} has no masks, another has ${maskCount}`);
+        sawUnmasked = true;
+      }
       const packClass = vectors.packClasses ? wholeNumber(vectors.packClasses.of(w, entity), "pack class") : undefined;
       drafts.push({
         entity, id, key: blockKey(lane, side, market), capacity, traits,
-        ...(segment ? { segment: { own: segment.own, partners: partnerSet(segment.partners) } } : {}),
+        ...(segment ? { segment: { own: segment.own, partners: new Set(segment.partners) } } : {}),
         ...(masks ? { masks } : {}),
         ...(packClass !== undefined ? { packClass } : {}),
         tags: { offers: normalTags(raw.offers), seeks: normalTags(raw.seeks), interests: normalTags(raw.interests) },
