@@ -111,13 +111,15 @@ function redactPostgresUrl(url: string): string {
     const parsed = new URL(url);
     parsed.username = "";
     parsed.password = "";
+    parsed.hash = "";
     for (const key of [...parsed.searchParams.keys()]) {
       if (/password|passfile/i.test(key)) parsed.searchParams.set(key, "redacted");
     }
     return parsed.href;
   } catch {
     return url
-      .replace(/\/\/[^/?#]*@/, "//")
+      .replace(/\/\/[^/?]*@/, "//")
+          .replace(/#.*$/, "")
       .replace(/([?&][^=&#]*(?:password|passfile)[^=&#]*=)[^&#]*/gi, "$1redacted");
   }
 }
