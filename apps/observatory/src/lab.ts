@@ -155,7 +155,13 @@ export class Lab {
     };
     this.runs.set(id, run);
     for (const seed of req.seeds) this.queue.push({ run, seed });
-    await this.save(run);
+    try {
+      await this.save(run);
+    } catch (error) {
+      this.runs.delete(id);
+      this.queue = this.queue.filter(job => job.run !== run);
+      throw error;
+    }
     this.pump();
     return run;
   }
