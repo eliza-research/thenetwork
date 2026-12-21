@@ -1746,9 +1746,11 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(parseCompensationCents("$210k - $250k + equity")).toBe(Math.round((230_000 * 100) / 12));
      expect(parseCompensationCents("$0.4M - $0.5M + equity")).toBe(Math.round((450_000 * 100) / 12));
       expect(parseCompensationCents("$1.5M - $2M per year")).toBeUndefined();
-    expect(parseCompensationCents("$80 - $100/hr")).toBe(9_000);
+    expect(parseCompensationCents("$80 - $100/hr")).toBe(Math.round((90 * 100 * 40 * 52) / 12));
     expect(parseCompensationCents("$12,000/mo")).toBe(1_200_000);
-    expect(parseCompensationCents("$80/hr - $100/hr")).toBe(9_000);
+    expect(parseCompensationCents("$80/hr - $100/hr")).toBe(Math.round((90 * 100 * 40 * 52) / 12));
+    expect(parseCompensationCents("$500/day")).toBe(Math.round((500 * 100 * 5 * 52) / 12));
+    expect(parseCompensationCents("$500 daily")).toBe(Math.round((500 * 100 * 5 * 52) / 12));
     expect(parseCompensationCents("$100k/year - $150k/year")).toBe(Math.round((125_000 * 100) / 12));
     expect(parseCompensationCents("$80/hr - $100/day")).toBeUndefined();
     expect(parseCompensationCents("$2k - $3k/week")).toBe(Math.round((2_500 * 100 * 52) / 12));
