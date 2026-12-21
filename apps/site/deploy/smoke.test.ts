@@ -224,3 +224,24 @@ test("opt-in Cloud smoke requires Cloud mode and the same backend build on each 
     await server.close();
   }
 });
+
+test("smoke rejects non-origin base URLs, normalizes uppercase origins, and rejects array JSON responses", async () => {
+  for (const badBase of [
+    "file:///etc/passwd",
+    "https://user:pass@slop.date",
+    "https://slop.date/extra",
+    "https://slop.date?x=1",
+    "not-a-url",
+  ]) {
+    await expect(smoke(badBase, "love")).rejects.toThrow();
+  }
+
+  const server = await siteServer();
+  try {
+    const upperLove = NETWORK_FRESH_PERSON_SITES.love.toUpperCase() + "/";
+    const ok = await smoke(upperLove, "love", { cloudAuth: true, fetchFn: server.fetchFn });
+    expect(ok.filter(check => !check.ok)).toEqual([]);
+  } finally {
+    await server.close();
+  }
+});
