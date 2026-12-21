@@ -22,6 +22,14 @@ interface ConsoleStep {
 const ID = /^(?!\.{1,2}$)[^\s/]{1,600}$/;
 const REVISION = /^\d{1,9}$/;
 
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
 const CONSOLE_STAFF_STEPS: readonly ConsoleStep[] = [
   { step: "ReadPostings", method: "GET", console: "/api/staff/postings", service: () => "/postings", action: "step_read_postings", query: ["managerId"] },
   { step: "SavePosting", method: "POST", console: "/api/staff/postings", service: () => "/postings", action: "step_save_posting" },
@@ -97,11 +105,19 @@ function handler(d: StaffStepDeps, s: ConsoleStep) {
     }
     const changed = d.modeRefusal(req);
     if (changed) return changed;
+    const expectsId = s.console.includes("/:id");
+    const expectsRevision = s.console.includes("/:revision");
+    const params = req.params && typeof req.params === "object" ? req.params : {};
+    const rawId = Object.hasOwn(params, "id") ? params.id : undefined;
     let id: string | undefined;
-    try { id = req.params.id === undefined ? undefined : decodeURIComponent(req.params.id); } catch { id = ""; }
-    if (id !== undefined && !ID.test(id)) return d.json({ ok: false, error: "invalid id", code: "bad_id" }, 400);
-    const revision = req.params.revision;
-    if (revision !== undefined && !REVISION.test(revision)) return d.json({ ok: false, error: "invalid revision", code: "bad_revision" }, 400);
+    try { id = rawId === undefined ? undefined : decodeURIComponent(rawId); } catch { id = ""; }
+    if ((expectsId && id === undefined) || (id !== undefined && (!ID.test(id) || hasControlChar(id)))) {
+      return d.json({ ok: false, error: "invalid id", code: "bad_id" }, 400);
+    }
+    const revision = Object.hasOwn(params, "revision") ? params.revision : undefined;
+    if ((expectsRevision && revision === undefined) || (revision !== undefined && !REVISION.test(revision))) {
+      return d.json({ ok: false, error: "invalid revision", code: "bad_revision" }, 400);
+    }
     let body: Record<string, unknown> | undefined;
     if (s.method === "POST") {
       const read = await readObject(req);
@@ -139,7 +155,7 @@ function handler(d: StaffStepDeps, s: ConsoleStep) {
       if (write) await d.record(user, app, { action: s.action, ...target, ok: false, detail: { phase: "result", code: "service_unavailable" } }, "real");
       return d.json({ ok: false, error: `the Network service did not answer: ${(e as Error).message}`, code: "service_unavailable" }, 503);
     }
-    const ok = answer.status >= 200 && answer.status < 300 && answer.json.ok !== false;
+    const ok = answer.status >= 200 && answer.status < 300 && typeof answer.json === "object" && answer.json !== null && answer.json.ok !== false;
     if (write) await d.record(user, app, { action: s.action, ...target, ok, detail: { phase: "result", status: answer.status } }, "real");
     if (answer.status === 401) return d.json({ ok: false, error: "the Network service refused the console's token", code: "service_auth" }, 502);
     return d.json(answer.json, answer.status);
