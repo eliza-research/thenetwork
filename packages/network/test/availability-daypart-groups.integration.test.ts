@@ -17,6 +17,31 @@ test("a stated day part stays with its own day group in availability tags", () =
   expect(availabilityTags("mornings and evenings on weekends")).toEqual(["morning:Sun", "evening:Sun", "morning:Sat", "evening:Sat"]);
 });
 
+test("an excluded weekday range refuses its interior days too", () => {
+  // spec/planFormation.md, "The member's latest weekly answer takes precedence":
+  // named exclusions are removed from a group of days before storing.
+  expect(availabilityTags("weekday evenings except Wednesday through Friday"))
+    .toEqual(["evening:Mon", "evening:Tue"]);
+  expect(availabilityTags("weekday evenings except Wed-Fri"))
+    .toEqual(["evening:Mon", "evening:Tue"]);
+  expect(availabilityTags("Mon-Fri evenings but Tuesday through Thursday"))
+    .toEqual(["evening:Mon", "evening:Fri"]);
+  // Controls: separately named exclusions leave the day between them, a
+  // positive range keeps every day, and one named day excludes only itself.
+  expect(availabilityTags("weekday evenings except Wednesday and Friday"))
+    .toEqual(["evening:Mon", "evening:Tue", "evening:Thu"]);
+  expect(availabilityTags("Wednesday through Friday evenings"))
+    .toEqual(["evening:Wed", "evening:Thu", "evening:Fri"]);
+  expect(availabilityTags("weekday evenings except Thursday"))
+    .toEqual(["evening:Mon", "evening:Tue", "evening:Wed", "evening:Fri"]);
+  // A day part after the range qualifies every day in it, so the other part
+  // of those days stays available.
+  expect(availabilityTags("weekday mornings and evenings except Wednesday through Friday evenings"))
+    .toEqual(["morning:Mon", "evening:Mon", "morning:Tue", "evening:Tue", "morning:Wed", "morning:Thu", "morning:Fri"]);
+  expect(availabilityTags("mornings and evenings on weekdays except Wednesday through Friday mornings"))
+    .toEqual(["morning:Mon", "evening:Mon", "morning:Tue", "evening:Tue", "evening:Wed", "evening:Thu", "evening:Fri"]);
+});
+
 test("a weekly check-in with two day-part groups stores each part with its own days", async () => {
   // spec/product/stories.md, "Story F17 — Schedule a meeting": use stated availability.
   // spec/planFormation.md, "The member's latest weekly answer takes precedence"
