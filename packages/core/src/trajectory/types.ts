@@ -20,6 +20,15 @@ export type TrajectoryStatus =
   | "fallback"
   | "budget_blocked";
 
+export const TRAJECTORY_STATUS_SEVERITY: Record<TrajectoryStatus, number> = {
+  ok: 0,
+  fallback: 1,
+  budget_blocked: 2,
+  flagged: 3,
+  leak_blocked: 4,
+  error: 5,
+};
+
 export type TrajectoryEntityType =
   | "member"
   | "opportunity"

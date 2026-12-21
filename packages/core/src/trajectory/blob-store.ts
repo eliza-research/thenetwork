@@ -2,6 +2,7 @@ import { chmod, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises
 import { dirname, join, resolve, sep } from "node:path";
 import { ObjectStore } from "../runtime/object-store.ts";
 import type { SQL } from "../runtime/postgres.ts";
+import { TRAJECTORY_STATUS_SEVERITY } from "./types.ts";
 import type {
   TrajectoryApp,
   TrajectoryBlobStore,
@@ -211,8 +212,13 @@ export function aggregateManifestRows(rows: readonly TrajectoryManifestRow[]): T
   const latest = sorted[sorted.length - 1]!;
   const startedAt = first.startedAt;
   const endedAt = Math.max(...sorted.map(r => r.startedAt + r.durationMs));
+  const status = sorted.reduce(
+    (worst, r) => (TRAJECTORY_STATUS_SEVERITY[r.status] > TRAJECTORY_STATUS_SEVERITY[worst] ? r.status : worst),
+    first.status,
+  );
   return {
     ...latest,
+    status,
     spanCount: sorted.reduce((sum, r) => sum + r.spanCount, 0),
     inputTokens: sorted.reduce((sum, r) => sum + r.inputTokens, 0),
     outputTokens: sorted.reduce((sum, r) => sum + r.outputTokens, 0),
