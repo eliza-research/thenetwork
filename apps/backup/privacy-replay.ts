@@ -261,6 +261,8 @@ async function reconcilePendingPlatformStops(target: SQL, source: SQL): Promise<
     on conflict (phone_hash) do nothing
     returning phone_hash
   `;
+  const pendingHashes = pending.map(row => row.phone_hash);
+  await target`delete from platform.pending_texts where phone_hash = any(${pendingHashes}::text[])`;
   return inserted.length;
 }
 
@@ -324,12 +326,24 @@ export async function replayPrivacy(o: { sourceUrl: string; targetUrl: string; q
           return { ...row, projection_completed_at: null, person_id: null, phone_hash: row.phone_hash ?? sourceHash.get(person) ?? null };
         }, row => row.person_id !== null || row.phone_hash !== null);
         for (const ban of bans) {
-          if (typeof ban.person_id === "string") await tx`update platform.share_grants set revoked_at = ${new Date(String(ban.at))}
-            where person_id = ${ban.person_id}::uuid and revoked_at is null`;
-          await tx`delete from platform.pending_texts where phone_hash = ${typeof ban.phone_hash === "string" ? ban.phone_hash : null}
-            or phone_hash in (select phone_hash from platform.people where id = ${typeof ban.person_id === "string" ? ban.person_id : null}::uuid and phone_hash is not null)`;
+          const banPersonId = typeof ban.person_id === "string" ? ban.person_id : null;
+          const banPhoneHash = typeof ban.phone_hash === "string" ? ban.phone_hash : null;
+          await tx`update platform.share_grants set revoked_at = ${new Date(String(ban.at))}
+            where revoked_at is null
+              and (
+                person_id = ${banPersonId}::uuid
+                or (${banPhoneHash}::text is not null and person_id in (select id from platform.people where phone_hash = ${banPhoneHash}))
+              )`;
+          await tx`delete from platform.pending_texts where phone_hash = ${banPhoneHash}
+            or phone_hash in (select phone_hash from platform.people where id = ${banPersonId}::uuid and phone_hash is not null)`;
         }
         const suppressions = await copyMissing(src, tx, "suppression", "phone_hash");
+        const suppressedHashes = suppressions
+          .map(row => (typeof row.phone_hash === "string" ? row.phone_hash : null))
+          .filter((hash): hash is string => hash !== null);
+        if (suppressedHashes.length) {
+          await tx`delete from platform.pending_texts where phone_hash = any(${suppressedHashes}::text[])`;
+        }
         const pendingStops = await reconcilePendingPlatformStops(tx, src);
 
         const ledgerHere = new Set((await tx`select id::text from platform.erasure_ledger` as { id: string }[]).map(r => r.id));
@@ -367,8 +381,10 @@ export async function replayPrivacy(o: { sourceUrl: string; targetUrl: string; q
 
         const banned = new Set<string>();
         for (const ban of bans) {
-          if (typeof ban.person_id === "string") { banned.add(ban.person_id); continue; }
-          for (const p of await tx`select id::text from platform.people where phone_hash = ${String(ban.phone_hash)} and deleted_at is null` as { id: string }[]) banned.add(p.id);
+          if (typeof ban.person_id === "string") banned.add(ban.person_id);
+          if (typeof ban.phone_hash === "string") {
+            for (const p of await tx`select id::text from platform.people where phone_hash = ${ban.phone_hash} and deleted_at is null` as { id: string }[]) banned.add(p.id);
+          }
         }
         const queue = [
           ...erase.map(person => ({ kind: "erase", person_id: person, app_id: null, member_id: null })),
@@ -379,6 +395,10 @@ export async function replayPrivacy(o: { sourceUrl: string; targetUrl: string; q
         for (const q of queue) await tx`insert into platform.privacy_replay (kind, person_id, app_id, member_id, queued_at)
           values (${q.kind}, ${q.person_id}::uuid, ${q.app_id}, ${q.member_id}, ${o.queuedAt}) on conflict do nothing`;
         if (erase.length) {
+          await tx`update platform.share_grants set revoked_at = ${o.queuedAt}
+            where person_id = any(${erase}::uuid[]) and revoked_at is null`;
+          await tx`delete from platform.pending_texts
+            where phone_hash in (select phone_hash from platform.people where id = any(${erase}::uuid[]) and phone_hash is not null)`;
           const [analyticsTables] = await tx<{ has_deks: boolean; has_manifests: boolean; has_attribution: boolean }[]>`
             select to_regclass('analytics.trajectory_deks') is not null as has_deks,
                    to_regclass('analytics.trajectory_manifests') is not null as has_manifests,
