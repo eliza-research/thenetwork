@@ -620,7 +620,7 @@ export class LeakGuard {
   private exact: ExactEntry[] = [];
   private vocabWords = new Map<string, string>(); // one-word vocabulary (folded) → the original, hashed on a hit
   private vocabStems = new Map<string, string>();
-  private vocab: { phrase: string; label: string }[] = []; // multi-word vocabulary
+  private vocab: { phrase: string; label: string; stemPhrase?: string }[] = []; // multi-word vocabulary
   private canaries: { folded: string; label: string; word: boolean }[] = [];
   private allow: string[];
   private contacts: boolean;
@@ -690,7 +690,10 @@ export class LeakGuard {
     for (const v of o.privateVocab ?? []) {
       const f = /^[a-z0-9]+$/.test(v) ? v : fold(v);
       if (!f) continue;
-      if (f.includes(" ")) this.vocab.push({ phrase: ` ${f} `, label: `private_vocab:${labelHash(v)}` });
+      if (f.includes(" ")) this.vocab.push({ phrase: ` ${f} `, label: `private_vocab:${labelHash(v)}`,
+        // Inflected forms of a sensitive phrase ("eating disorders", "self harming") are the
+        // same disclosure as the singular; generic phrases stay exact, as with vocabStems.
+        ...(SENSITIVE_PHRASES.includes(f) ? { stemPhrase: ` ${words(f).map(stem).join(" ")} ` } : {}) });
       else if (!this.vocabWords.has(f)) { this.vocabWords.set(f, v); // Inflections ("divorced" for "divorce") only for sensitive terms: engine vocabularies hold
         // every private word, and stems of generic ones ("socially" → "social") would block ordinary text.
         if (isSensitiveTerm(f) && !this.vocabStems.has(stem(f))) this.vocabStems.set(stem(f), v); }
@@ -734,12 +737,16 @@ export class LeakGuard {
       const ws = words(f);
       if (this.ngrams.size) for (const g of grams(ws, N)) hit(this.ngrams.get(g));
       if (this.sensitive.size) for (const w of ws) hit(this.sensitive.get(stem(w)) ?? this.sensitive.get(w));
-      for (const [ph, e] of this.sensitivePhrases) if (padded.includes(` ${ph} `)) hit(e);
+      const stemPadded = this.sensitivePhrases.size || this.vocab.some(v => v.stemPhrase)
+        ? ` ${ws.map(stem).join(" ")} ` : "";
+      for (const [ph, e] of this.sensitivePhrases)
+        if (padded.includes(` ${ph} `) || stemPadded.includes(` ${words(ph).map(stem).join(" ")} `)) hit(e);
       if (this.vocabWords.size) for (const w of ws) {
         const v = this.vocabWords.get(w) ?? (this.vocabStems.size ? this.vocabStems.get(stem(w)) : undefined);
         if (v !== undefined) reasons.add(`private_vocab:${labelHash(v)}`);
       }
-      for (const v of this.vocab) if (padded.includes(v.phrase)) reasons.add(v.label);
+      for (const v of this.vocab)
+        if (padded.includes(v.phrase) || (v.stemPhrase && stemPadded.includes(v.stemPhrase))) reasons.add(v.label);
     }
     let cachedContacts: string[] | undefined;
     if (this.exact.length) {
