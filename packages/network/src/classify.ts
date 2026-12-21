@@ -1536,6 +1536,163 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Tamil counterpart feedback, read from one table: every
+// cue is rewritten to the canonical English shape the
+// readers below already read, so "மிகவும் மகிழ்ச்சியாக
+// இருந்தது", "நன்றாகப் பொருந்தினோம்", "பொருந்தவில்லை",
+// "சங்கடமாக இருந்தது", "மீண்டும் சந்திக்க
+// விரும்புகிறேன்" and "மீண்டும் சந்திக்க விரும்பவில்லை"
+// land in the same positive / negative / again / decline
+// states as their English forms. The text is NFC
+// normalized first and runs of whitespace collapse to one
+// space, so a double-spaced decline still declines, while
+// the space inside a two-word name is kept. A Tamil case
+// suffix attaches to a name ("Ana-வை மீண்டும் சந்திக்க
+// விரும்பவில்லை", "Ana உடன் மீண்டும் சந்திக்க
+// விரும்பவில்லை"), so a captured name is one or two full
+// non-Tamil Unicode tokens before the suffix "-வை" /
+// "-ஐ" / "-உடன்" / "-ஓடு" or the honorific "அவர்களை"
+// (so "Ana Maria-வை மீண்டும் சந்திக்க விரும்பவில்லை"
+// keeps the whole name), matched literally and only that
+// name: "José" is never read as "Jos" and declining
+// "Robin" never declines "Rob". Guards run first:
+// gratitude ("நன்றி" is thanks, not a repeat), a hedge
+// ("மீண்டும் சந்திக்க விரும்புகிறேனா என்று
+// தெரியவில்லை", "ஒருவேளை மீண்டும் சந்திக்க
+// விரும்புகிறேன்", "Ana-வை மீண்டும் சந்திக்க
+// விரும்புகிறேனா என்று தெரியவில்லை") and a negated
+// negative ("உரையாடல் சலிப்பாக இல்லை", "சங்கடமாக
+// இல்லை") stay unread, matching the English readers; the
+// hedge consumes its repeat cue for a named counterpart
+// exactly as for an unnamed one, covers a hedged action
+// ("மீண்டும் பேச விரும்புகிறேனா என்று தெரியவில்லை"),
+// never swallows a negated decline, and stops at a
+// contrast-clause boundary, so "தெரியவில்லை ஆனால்
+// மீண்டும் சந்திக்க விரும்புகிறேன்" still reads as a
+// yes. A negated meet-again, with or without the
+// again-adverb ("மீண்டும் சந்திக்க விரும்பவில்லை",
+// "Ana-வை சந்திக்க விரும்பவில்லை"), is a decline, never
+// an again, and is matched before the generic fallback,
+// so praise plus refusal ("மிகவும் அன்பாக இருந்தார்
+// ஆனால் மீண்டும் சந்திக்க விரும்பவில்லை") still
+// declines and declining Ana never declines Marko. Praise
+// and dislike stay anchored to the meeting or the person,
+// and the unrelated-object guard (காபி, இசை,
+// திரைப்படம், உணவு) runs before any generic reading, so
+// food, coffee, music, weather, staff and film remarks
+// never read as counterpart sentiment, and a film or a
+// sibling ("தங்கையை மீண்டும் சந்திக்க விரும்பவில்லை")
+// never declines the counterpart on file. Chemistry
+// praise ("நன்றாகப் பொருந்தினோம்") rewrites to "really
+// enjoyed", never "we clicked", which the again reader
+// reads as a repeat. A body with no Tamil marker is left
+// untouched.
+const TA_FEEDBACK_MARKER = /(?:மகிழ்ச்சி|சந்தோஷ|நேர|சந்தித்த|சந்திக்க|சந்திப்பு|பேச|உரையாடல்|பொருந்த|பொருத்த|பொதுவான|சிரித்தேன்|அன்பாக|அன்பான|வேடிக்கை|நட்பாக|வசதியாக|எண்ணம்|நன்றாக|சுகமாக|ஒத்துப்போ|ஆர்வங்கள்|சலிப்பு|சலிப்பாக|சலிப்பான|சங்கடம்|சங்கடமாக|விசித்திர|விசித்திரமாக|மரியாதை|மோச|மோசமாக|மாதிரியாக|பதற்றம்|பதற்றமாக|விரும்ப|விருப்பம்|மீண்டும்|மறுபடியும்|போதும்|நன்றி|தெரியவில்லை|ஒருவேளை|காபி|திரைப்படம்|திரைப்படத்தை|இசை|உணவு|சமையல்|வானிலை|பணியாளர்|ஊழியர்|உணவகம்|நாற்காலி|பிடிக்கும்|பிடிக்காது|அண்ணனை|தங்கையை|சோர்வாக|பசியாக|நாளை|வேலை|ரசனை|வகை|அமையவில்லை|தொடரவில்லை|கடினமாக|சுவையாக)/u;
+const TA_TOKEN = String.raw`(?:(?![\u0b80-\u0bff])[\p{L}\p{M}])+(?:[-'](?:(?![\u0b80-\u0bff])[\p{L}\p{M}])+)*`;
+const TA_NAME_STOP = String.raw`(?:film|movie|brother|sister)`;
+const TA_NAME = String.raw`(?<name>(?!${TA_NAME_STOP}(?![\p{L}\p{M}]))${TA_TOKEN}(?: (?!${TA_NAME_STOP}(?![\p{L}\p{M}]))${TA_TOKEN})?)`;
+const TA_SUFFIX = String.raw`(?: அவர்களை| அவர்களுடன்|-?(?:வை|ஐ|உடன்|ஓடு)| உடன்| ஓடு)`;
+const TA_AGAIN_ADV = String.raw`(?:மீண்டும் |மறுபடியும் |இனி )?`;
+const TA_DECLINE_END = String.raw`(?:சந்திக்க|பேச) விரும்பவில்லை`;
+const TA_NAMED_DECLINE = new RegExp(
+  String.raw`${TA_NAME}${TA_SUFFIX} ${TA_AGAIN_ADV}${TA_DECLINE_END}`,
+  "gu",
+);
+const TA_OBJECT = String.raw`(?:காபி|இசை|திரைப்படம்|உணவு)`;
+const TA_HEDGE_GAP = String.raw`(?:(?!ஆனால்|விரும்பவில்லை)[^.!?;])*?`;
+const TA_REPEAT_CUE = String.raw`(?:மீண்டும் சந்திக்க விரும்புகிறேன்|மறுபடியும் சந்திக்க விரும்புகிறேன்|மீண்டும் பேச விரும்புகிறேன்|மறுபடியும் பேச விரும்புகிறேன்)(?![\u0b80-\u0bff])`;
+const TA_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "நன்றி" reads as
+  // "thanks", which the again reader already strips.
+  [/(?:மிக்க |ரொம்ப )?நன்றி/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or unnamed,
+  // and consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("ஆனால்") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?:${TA_TOKEN}(?: ${TA_TOKEN})?${TA_SUFFIX} )?(?:மீண்டும் |மறுபடியும் )?(?:சந்திக்க|பேச) விரும்புகிறேனா என்று தெரியவில்லை`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`ஒருவேளை${TA_HEDGE_GAP}${TA_REPEAT_CUE}`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?:${TA_TOKEN}(?: ${TA_TOKEN})?${TA_SUFFIX} )?(?:மீண்டும் |மறுபடியும் )?சந்திக்க விரும்புகிறேன் ஆனால் (?:இன்னும் )?தெரியவில்லை`, "gu"), "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film, a
+  // venue or its staff with a feedback adjective is not
+  // counterpart sentiment.
+  [/(?:திரைப்படம்|இசை|உணவு|சமையல்|காபி|வானிலை|உணவகம்|நாற்காலி) (?:மிகவும் |ரொம்ப )?(?:சுவையாக|நன்றாக|மோசமாக|சலிப்பாக|வேடிக்கையாக|கடினமாக|மகிழ்ச்சியாக) இருந்தது/gu, "it was noted"],
+  [/(?:பணியாளர்|ஊழியர்) (?:மிகவும் )?(?:அன்பாக|மரியாதையற்றவராக) இருந்தார்/gu, "it was noted"],
+  [/(?:அண்ணனை|அக்காவை|தங்கையை|தம்பியை|நண்பரை|நண்பியை|அண்ணனுடன்|தங்கையுடன்) (?:மீண்டும் |மறுபடியும் )?சந்திக்க விரும்ப(?:ுகிறேன்|வில்லை)/gu, "it was noted"],
+  [/திரைப்படத்தை (?:மீண்டும் |மறுபடியும் )?பார்க்க விரும்புகிறேன்/gu, "it was noted"],
+  // Liking the food, coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [new RegExp(String.raw`${TA_OBJECT} (?:பிடிக்கும்|பிடிக்காது)`, "gu"), "it was noted"],
+  [/(?:இசை கேட்பது|திரைப்படம் பார்ப்பது|காபி குடிப்பது) பிடிக்கும்/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the negation
+  // reader reads.
+  [/(?:உரையாடல்|சந்திப்பு) சலிப்பாக இல்லை/gu, "it was not boring"],
+  [/சங்கடமாக இல்லை/gu, "it was not awkward"],
+  [/மரியாதையற்றவர் அல்ல/gu, "they were not rude"],
+  [/சூழல் விசித்திரமாக இல்லை/gu, "it was not weird"],
+  [/சந்திப்பு மோசமாக இல்லை/gu, "it was not terrible"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false, never
+  // again=true, and a named decline declines only that name.
+  [TA_NAMED_DECLINE, "don't want to meet them again"],
+  [new RegExp(String.raw`(?:அவளை|அவரை|அவனை) ${TA_AGAIN_ADV}${TA_DECLINE_END}`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`${TA_AGAIN_ADV}${TA_DECLINE_END}`, "gu"), "don't want to meet them again"],
+  [/(?:மீண்டும் |மறுபடியும் )?சந்திக்கும் எண்ணம் இல்லை/gu, "don't want to meet them again"],
+  [/(?:மீண்டும் |மறுபடியும் )?சந்திக்க விருப்பம் இல்லை/gu, "don't want to meet them again"],
+  [/ஒரு முறை(?:யே)? போதும்/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my type.
+  [/(?:நன்றாகப் )?பொருந்தவில்லை|எந்தப் பொருத்தமும் இல்லை|மனம் ஒத்துப்போகவில்லை/gu, "no chemistry"],
+  [/(?:பொதுவான விஷயங்கள் எதுவும் இல்லை|பொதுவான ஆர்வங்கள் இல்லை|பேச எதுவும் இல்லை)/gu, "nothing in common"],
+  [/(?:என் வகை அல்ல|என் ரசனைக்கு ஏற்றவர் அல்ல)/gu, "not my type"],
+  [/(?:மகிழ்ச்சியாக இல்லை|வேடிக்கையாக இல்லை|உரையாடல் சரியாக அமையவில்லை|உரையாடல் தொடரவில்லை)/gu, "didn't enjoy"],
+  [/(?:உரையாடல்|சந்திப்பு) நன்றாக இல்லை/gu, "didn't enjoy"],
+  [/அவருடன் பேசுவது கடினமாக இருந்தது/gu, "didn't enjoy"],
+  [/(?:மரியாதையற்றவராக இருந்தார்|மிகவும் மரியாதையற்ற முறையில் நடந்துகொண்டார்)/gu, "rude"],
+  // Negative: awkward, uncomfortable, boring, weird, meh.
+  // Bare adjectives stay anchored to the meeting or the
+  // person, so a self state ("சோர்வாக இருக்கிறேன்") or a
+  // chair never reads.
+  [/(?:சங்கடமாக இருந்தது|சங்கடமாக உணர்ந்தேன்|பதற்றமாக இருந்தது)/gu, "uncomfortable"],
+  [/(?:மோசமான நேரமாக இருந்தது|சந்திப்பு மிகவும் மோசமாக இருந்தது)/gu, "it was terrible"],
+  [/(?:உரையாடல் சலிப்பாக இருந்தது|சந்திப்பு சலிப்பாக இருந்தது|சலிப்பான நேரமாக இருந்தது)/gu, "it was boring"],
+  [/(?:விசித்திரமான சூழல் இருந்தது|சூழல் விசித்திரமாக இருந்தது)/gu, "weird vibes"],
+  [/ஒரு மாதிரியாக இருந்தது/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really enjoyed",
+  // never "we clicked", which the again reader reads as a
+  // repeat.
+  [/(?:நன்றாகப் பொருந்தினோம்|மனம் ஒத்துப்போனது|நிறைய பொதுவான விஷயங்கள் இருந்தன|பொதுவான ஆர்வங்கள் நிறைய இருந்தன)/gu, "really enjoyed"],
+  [/(?:பேசுவது எளிதாக இருந்தது|பேசிக்கொண்டிருப்பது சுகமாக இருந்தது|நட்பாக இருந்தார்)/gu, "easy to talk"],
+  [/(?:மிகவும் மகிழ்ச்சியாக இருந்தது|ரொம்ப சந்தோஷமாக இருந்தது|நிறைய சிரித்தேன்)/gu, "had fun"],
+  [/சந்தித்ததில் மகிழ்ச்சி/gu, "really enjoyed"],
+  [/(?:நல்ல நேரமாக இருந்தது|நல்ல நேரம் கழிந்தது)/gu, "had a good time"],
+  [/(?:உரையாடல் மகிழ்ச்சியாக இருந்தது|சந்திப்பு மகிழ்ச்சியாக இருந்தது|நேரம் விரைவாகக் கழிந்தது)/gu, "had a good time"],
+  [/(?:உரையாடல் நன்றாக இருந்தது|சந்திப்பு நன்றாக இருந்தது|ரொம்ப நன்றாக இருந்தது|மிகவும் வசதியாக உணர்ந்தேன்)/gu, "it was great"],
+  [/நல்ல எண்ணம் ஏற்பட்டது/gu, "they are great"],
+  [/(?:மிகவும் அன்பாக இருந்தார்|வேடிக்கையான நபராக இருந்தார்|அன்பான நபராக இருந்தார்)/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it
+  // again, with or without the again-adverb. Named forms
+  // first, then the generic fallback.
+  [new RegExp(String.raw`${TA_TOKEN}(?: ${TA_TOKEN})?${TA_SUFFIX} (?:மீண்டும் |மறுபடியும் )சந்திக்க விரும்புகிறேன்(?![\u0b80-\u0bff])`, "gu"), "want to meet again"],
+  [/(?:அவளை|அவரை|அவனை) (?:மீண்டும் |மறுபடியும் )சந்திக்க விரும்புகிறேன்(?![\u0b80-\u0bff])/gu, "want to meet again"],
+  [/(?:கண்டிப்பாக )?(?:மீண்டும் |மறுபடியும் )சந்திக்க விரும்புகிறேன்(?![\u0b80-\u0bff])/gu, "want to meet again"],
+  [/அடுத்த முறையும் சந்திக்க விரும்புகிறேன்(?![\u0b80-\u0bff])/gu, "want to meet again"],
+  [/(?:மீண்டும் |மறுபடியும் )பேச விரும்புகிறேன்(?![\u0b80-\u0bff])/gu, "want to meet again"],
+  [/(?:மீண்டும் சந்திப்போம்|மீண்டும் சந்திக்க விருப்பம் இருக்கிறது)/gu, "want to meet again"],
+];
+function tamilFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!TA_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(TA_NAMED_DECLINE, keep);
+  }
+  for (const [rx, repl] of TA_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1708,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = tamilFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1761,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = tamilFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
