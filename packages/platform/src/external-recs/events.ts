@@ -399,7 +399,7 @@ function lumaVenueLabel(
       .find(
         segment =>
           segment.length > 0 &&
-          !/^\d+[A-Za-z]?\s+\S/.test(segment) &&
+          !/^\d+(?:[-/]\d+)?[A-Za-z]?\s+\S/.test(segment) &&
           !/^p\.?\s*o\.?\s+box\b/i.test(segment) &&
           !/^[A-Z]{2}(?:\s+\d{5}(?:-\d{4})?)?$/.test(segment) &&
           !/^\d{5}(?:-\d{4})?$/.test(segment),
