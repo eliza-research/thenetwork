@@ -225,7 +225,7 @@ export function growthStats(x: GrowthInput): GrowthStats {
   const joined = all.filter(m => m.joined).length;
   return {
     invitesSent: x.invitesSent, inviteesJoined: all.filter(m => x.invitees.has(m.id) && m.joined).length, growthAsks: x.growthAsks,
-    inviterShare: joined ? r3(x.inviters / joined) : null,
+    inviterShare: joined && Number.isFinite(x.inviters) && x.inviters >= 0 ? r3(Math.min(x.inviters, joined) / joined) : null,
     seed: cohort(all.filter(m => !x.invitees.has(m.id))), invitees: cohort(all.filter(m => x.invitees.has(m.id))),
   };
 }
