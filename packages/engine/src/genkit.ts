@@ -68,8 +68,8 @@ function groundingFacets(w: World, a: MatchProfile, others: readonly MatchProfil
   for (const b of others) {
     const theirs = vectors.tags(w, entityOf(b));
     const hit = (mine: readonly string[], other: readonly string[]) => {
-      const set = new Set(other.map(normalTag));
-      for (const tag of mine.map(normalTag)) if (set.has(tag)) hits.add(tag);
+      const set = new Set(other.map(normalTag).filter(Boolean));
+      for (const tag of mine.map(normalTag)) if (tag && set.has(tag)) hits.add(tag);
     };
     hit(own.seeks, theirs.offers); hit(own.offers, theirs.seeks); hit(own.interests, theirs.interests);
   }
@@ -82,7 +82,7 @@ function groundingFacets(w: World, a: MatchProfile, others: readonly MatchProfil
 /** The generator's evidence for each participant, then the facets that ground the participant's pair values. */
 function groundedEvidence(w: World, profiles: readonly MatchProfile[], cited: Candidate["evidence"]): Candidate["evidence"] {
   return Object.fromEntries(profiles.map(p => {
-    const own = cited[p.memberId] ?? [];
+    const own = Object.hasOwn(cited, p.memberId) ? (cited[p.memberId] ?? []) : [];
     const grounds = groundingFacets(w, p, profiles.filter(q => q !== p));
     return [p.memberId, [...new Set([...own, ...grounds])].slice(0, Math.max(GROUNDING_FACETS, own.length))];
   }));
@@ -94,14 +94,17 @@ function entitiesOf(profiles: readonly MatchProfile[]): Record<MemberId, EntityI
   return named.length > 0 ? Object.fromEntries(named.map(p => [p.memberId, p.id])) : undefined;
 }
 
+const finiteNonNegativeFit = (value: number): number =>
+  Number.isFinite(value) && value > 0 ? value / pairValueScale : 0;
+
 /** A two-participant candidate from a searched pair: lane, entities, grounded evidence, fit = value / 1000, each side's own benefit. */
 export function pairCandidate(w: World, a: MatchProfile, b: MatchProfile, value: number, rest: MatchedFields): Candidate {
   const entities = entitiesOf([a, b]);
   return makeCandidate({
     ...rest, participants: [a.memberId, b.memberId], lane: a.lane, ...(entities ? { entities } : {}),
     evidence: groundedEvidence(w, [a, b], rest.evidence),
-    fit: Math.max(0, value) / pairValueScale,
-    benefit: { [a.memberId]: sideBenefit(w, a, b), [b.memberId]: sideBenefit(w, b, a) },
+    fit: finiteNonNegativeFit(value),
+    benefit: Object.fromEntries([[a.memberId, sideBenefit(w, a, b)], [b.memberId, sideBenefit(w, b, a)]]),
   });
 }
 
@@ -118,13 +121,18 @@ export function circleCandidate(w: World, circle: Circle, lane: MatchLane, rest:
   const benefit: Record<MemberId, number> = {};
   for (const p of profiles) {
     const others = profiles.filter(q => q !== p);
-    benefit[p.memberId] = others.reduce((t, q) => t + sideBenefit(w, p, q), 0) / Math.max(1, others.length);
+    Object.defineProperty(benefit, p.memberId, {
+      value: others.reduce((t, q) => t + sideBenefit(w, p, q), 0) / Math.max(1, others.length),
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
   const entities = entitiesOf(profiles);
   return makeCandidate({
     ...rest, participants: profiles.map(p => p.memberId), lane, ...(entities ? { entities } : {}),
     evidence: groundedEvidence(w, profiles, rest.evidence),
-    fit: circle.evidence.lowestPairValue / pairValueScale, benefit,
+    fit: finiteNonNegativeFit(circle.evidence.lowestPairValue), benefit,
   });
 }
 
@@ -135,7 +143,11 @@ export function circleCandidate(w: World, circle: Circle, lane: MatchLane, rest:
 export function eventMembers(ctx: GenCtx, ev: NetworkEvent, role: Role, timeSensitive: boolean): MemberId[] {
   const { w } = ctx;
   const ids = new Set<MemberId>();
-  for (const tag of ev.tags) for (const id of w.tagPostings.get(tag.toLowerCase()) ?? []) ids.add(id);
+  for (const tag of ev.tags) {
+    const key = normalTag(tag);
+    if (!key) continue;
+    for (const id of w.tagPostings.get(key) ?? []) ids.add(id);
+  }
   const out: MemberId[] = [];
   for (const id of [...ids].sort()) {
     const reason = memberReason(w, id, { category: ev.category, role, format: "event", timeSensitive });
@@ -147,7 +159,10 @@ export function eventMembers(ctx: GenCtx, ev: NetworkEvent, role: Role, timeSens
 /** A shareable label for a facet (tags first, then the short value). Only call with shareable facets. */
 export function label(f: Facet | undefined): string | undefined {
   if (!f || f.scope !== "shareable") return undefined;
-  return f.tags[0] ?? f.value.split(/[.,;]/)[0]!.slice(0, 40);
+  const firstTag = f.tags.find(tag => tag.trim().length > 0)?.trim();
+  if (firstTag) return firstTag;
+  const firstSegment = f.value.split(/[.,;]/).map(s => s.trim()).find(s => s.length > 0);
+  return firstSegment ? firstSegment.slice(0, 40) : undefined;
 }
 
 /**
