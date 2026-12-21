@@ -1596,7 +1596,7 @@ const PS_NAMED_DECLINE_LATE = new RegExp(
   "gu",
 );
 const PS_OBJECT = String.raw`(?:قهوه|موسیقي)`;
-const PS_GUARDED_NAME = String.raw`له (?:(?!${PS_NAME_STOP}(?![\p{L}\p{M}]))${PS_TOKEN}(?: (?!${PS_NAME_STOP}(?![\p{L}\p{M}]))${PS_TOKEN})?) سره`;
+const PS_GUARDED_NAME = String.raw`له (?:ښاغلي |آغلې )?(?:(?!${PS_NAME_STOP}(?![\p{L}\p{M}]))${PS_TOKEN}(?: (?!${PS_NAME_STOP}(?![\p{L}\p{M}]))${PS_TOKEN})?) سره`;
 const PS_REPEAT_CUE = String.raw`(?:(?:${PS_GUARDED_NAME} )?(?:بیا هم|بیا) (?:لیدل|خبرې کول|یې لیدل) غواړم|بیا (?:${PS_GUARDED_NAME} )?(?:لیدل|خبرې کول) غواړم|بیا ملاقات غواړم|په خوښۍ سره بیا لیدل غواړم|راځه بیا وګورو)`;
 const PS_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "مننه" reads as "thanks",
@@ -1619,7 +1619,7 @@ const PS_FEEDBACK_TABLE: [RegExp, string][] = [
   [/(?<![\p{L}\p{M}])هوا ډېره (?:ښه|بده) وه(?![\p{L}\p{M}])/gu, "it was noted"],
   [/(?<![\p{L}\p{M}])څوکۍ ډېره سخته وه(?![\p{L}\p{M}])/gu, "it was noted"],
   [/(?<![\p{L}\p{M}])(?:خدمتګار ډېر (?:مهربان|بې ادبه) و|کارکوونکي ډېر (?:مهربان|بې ادبه) وو)(?![\p{L}\p{M}])/gu, "it was noted"],
-  [/(?<![\p{L}\p{M}])له (?:ورور|خور) سره بیا لیدل نه غواړم(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:له (?:ورور|خور) سره (?:بیا|نور) (?:لیدل|خبرې کول|یې لیدل)|(?:بیا|نور) له (?:ورور|خور) سره (?:لیدل|خبرې کول|یې لیدل)) نه غواړم(?![\p{L}\p{M}])/gu, "it was noted"],
   [/(?<![\p{L}\p{M}])بیا فلم کتل غواړم(?![\p{L}\p{M}])/gu, "it was noted"],
   // Liking the food, coffee, music or film is not praise of
   // the counterpart: the object guard runs before any
@@ -1677,17 +1677,17 @@ const PS_FEEDBACK_TABLE: [RegExp, string][] = [
   // first, then the generic fallback.
   [/(?<![\p{L}\p{M}])بل ځل په خوښۍ سره لیدل غواړم(?![\p{L}\p{M}])/gu, "want to meet again"],
   [/(?<![\p{L}\p{M}])په خوښۍ سره بیا لیدل غواړم(?![\p{L}\p{M}])/gu, "want to meet again"],
-  [new RegExp(String.raw`(?<![\p{L}\p{M}])له (?:ښاغلي |آغلې )?${PS_GUARDED_NAME.slice(3)} (?:بیا هم|بیا) (?:لیدل|خبرې کول) غواړم(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
-  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:بیا هم|بیا) له (?:ښاغلي |آغلې )?${PS_GUARDED_NAME.slice(3)} (?:لیدل|خبرې کول) غواړم(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${PS_GUARDED_NAME} (?:بیا هم|بیا) (?:لیدل|خبرې کول) غواړم(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:بیا هم|بیا) ${PS_GUARDED_NAME} (?:لیدل|خبرې کول) غواړم(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
   [/(?<![\p{L}\p{M}])له (?:هغه|تا) سره (?:بیا هم|بیا) (?:لیدل|خبرې کول) غواړم(?![\p{L}\p{M}])/gu, "want to meet again"],
   [/(?<![\p{L}\p{M}])(?:بیا هم|بیا) (?:لیدل|خبرې کول|یې لیدل) غواړم(?![\p{L}\p{M}])/gu, "want to meet again"],
   [/(?<![\p{L}\p{M}])بیا ملاقات غواړم(?![\p{L}\p{M}])/gu, "want to meet again"],
   [/(?<![\p{L}\p{M}])راځه بیا وګورو(?![\p{L}\p{M}])/gu, "want to meet again"],
 ];
 function pashtoFeedbackText(t: string, keepNamedDecline = false): string {
-  const normalized = t.normalize("NFC");
+  const normalized = t.normalize("NFC").replace(/\s+/g, " ");
   if (!PS_FEEDBACK_MARKER.test(normalized)) return t;
-  let out = normalized.replace(/\s+/g, " ");
+  let out = normalized;
   if (keepNamedDecline) {
     const keep = (_m: string, name: string) =>
       `don't want to meet ${name.trim()} again`;

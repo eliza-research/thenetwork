@@ -55,6 +55,7 @@ describe("Pashto counterpart feedback", () => {
       "راځه بیا وګورو", "بل ځل په خوښۍ سره لیدل غواړم",
       "له تا سره بیا لیدل غواړم", "له ana سره بیا خبرې کول غواړم",
       "بیا ملاقات غواړم", "بیا هم لیدل غواړم",
+      "له آغلې ana سره بیا لیدل غواړم", "بیا له ښاغلي ana سره لیدل غواړم",
     ];
     for (const sample of again) {
       expect(feedbackOf(sample).again, sample).toBe(true);
@@ -70,7 +71,7 @@ describe("Pashto counterpart feedback", () => {
       "له هغه سره بیا لیدل نه غواړم", "بیا  لیدل نه غواړم",
       "نور خبرې کول نه غواړم", "له هغه سره بیا خبرې کول نه غواړم",
       "هغه بیا لیدل نه غواړم", "فکر نه کوم چې بیا وګورو",
-      "دویم ملاقات نه غواړم", "بیا ملاقات نه غواړم",
+      "دویم ملاقات نه غواړم", "بیا ملاقات نه غواړم", "بیا لیدل  نه غواړم",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -103,6 +104,10 @@ describe("Pashto counterpart feedback", () => {
     expect(againDeclineForCounterpart("ښايي له ana سره بیا لیدل غواړم", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("له خور سره بیا لیدل نه غواړم", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("له ښاغلي ana سره بیا لیدل نه غواړم", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("بیا لیدل  نه غواړم", [])).toBe(true);
+    expect(againDeclineForCounterpart("له ورور سره نور لیدل نه غواړم", ["Zorvi"])).toBe(false);
+    expect(againDeclineForCounterpart("له خور سره نور خبرې کول نه غواړم", ["Zorvi"])).toBe(false);
+    expect(againDeclineForCounterpart("نور له ورور سره لیدل نه غواړم", ["Zorvi"])).toBe(false);
   });
 
   test("benign controls stay unread", () => {
@@ -115,6 +120,9 @@ describe("Pashto counterpart feedback", () => {
       ["ښايي بیا ملاقات غواړم", "neutral", false],
       ["ښايي په خوښۍ سره بیا لیدل غواړم", "neutral", false],
       ["ښايي له ana سره بیا لیدل غواړم", "neutral", false],
+      ["ښايي له آغلې ana سره بیا لیدل غواړم", "neutral", false],
+      ["ډاډه نه یم، له ښاغلي ana سره بیا لیدل غواړم", "neutral", false],
+      ["له آغلې ana سره بیا لیدل غواړم، خو ډاډه نه یم", "neutral", false],
       ["ډاډه نه یم، بیا لیدل غواړم", "neutral", false],
       ["ډاډه نه یم بیا لیدل غواړم", "neutral", false],
       ["ډاډه نه یم، له ana سره بیا لیدل غواړم", "neutral", false],
@@ -145,6 +153,7 @@ describe("Pashto counterpart feedback", () => {
       ["بیا فلم کتل غواړم", "neutral", false],
       ["له ورور سره بیا لیدل نه غواړم", "neutral", false],
       ["له خور سره بیا لیدل نه غواړم", "neutral", false],
+      ["له ورور سره نور لیدل نه غواړم", "neutral", false],
       ["خبرې ستړې کوونکې نه وې", "neutral", false],
       ["ځان مې نارامه احساس نه کړ", "neutral", false],
       ["هغه بې ادبه نه و", "neutral", false],
