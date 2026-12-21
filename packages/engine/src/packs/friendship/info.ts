@@ -87,9 +87,10 @@ export function friendshipInfo(w: World): Map<MemberId, FriendshipInfo> {
       ts.find(t => t.startsWith(FT[k]))?.slice(FT[k].length);
     const matchVal = (k: keyof typeof FT) =>
       matchableTs.find(t => t.startsWith(FT[k]))?.slice(FT[k].length);
-    const tol = Number(val("maxTravel"));
+    const rawTol = val("maxTravel")?.trim();
+    const tol = rawTol ? Number(rawTol) : Number.NaN;
     m.set(id, {
-      city, home, often, tolerance: Number.isFinite(tol) && tol > 0 ? tol : DEFAULT_TOLERANCE,
+      city, home, often, tolerance: Number.isFinite(tol) && tol >= 0 ? tol : DEFAULT_TOLERANCE,
       verified: friendshipStaffVerified(ts),
       safetyCue: ts.some(t => t.startsWith(FT.safety)) && !safetyReviewCleared(fs, w.now),
       groupPref: val("groupPref"), energy: val("energy"), lifeStage: matchVal("lifeStage"),
