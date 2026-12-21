@@ -142,6 +142,59 @@ export function percentDecode(s: string): string {
   return out;
 }
 
+// Base64 is an encoding layer over the same text too ("ZGl2b3JjZQ==" reads as "divorce"
+// to anyone who decodes it), but only the contact checks decoded it
+// (decodeBase64ContactPayloads below): a base64 blob of a forbidden fact, private
+// vocabulary word, exact string or canary passed every fact check clean. Decode here,
+// in plainVariants, so every matcher reads the payload text as well. A token counts
+// only when it carries a base64 marker (padding, a digit, "+" or "/", or the URL-safe
+// "-" or "_") or is long mixed-case, and its payload is short printable ASCII text
+// with a letter in it, so ordinary words, hashes and identifiers stay untouched.
+// Chunked payloads (space- or newline-separated 4-aligned chunks) and one round of
+// double encoding read too; at most 8 payloads decode per text.
+const BASE64_FACT_TOKEN = /[A-Za-z0-9+/_-]{7,}={0,2}/g;
+const BASE64_FACT_CHUNK = /^[A-Za-z0-9+/_-]{4,}={0,2}$/;
+const PRINTABLE_FACT_PAYLOAD = /^[\x20-\x7e\r\n\t]{4,}$/;
+
+function decodeBase64FactToken(tok: string): string | null {
+  const unpadded = tok.replace(/=+$/, "");
+  if (unpadded.length < 7 || unpadded.length % 4 === 1) return null;
+  const marked = tok.includes("=") || /[0-9+/_-]/.test(unpadded)
+    || (unpadded.length >= 12 && /[A-Z]/.test(unpadded) && /[a-z]/.test(unpadded));
+  if (!marked) return null;
+  const std = unpadded.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = std.length % 4 === 0 ? std : std.padEnd(std.length + (4 - (std.length % 4)), "=");
+  const buf = Buffer.from(padded, "base64");
+  if (buf.length < 4) return null;
+  const decoded = buf.toString("utf8");
+  if (!PRINTABLE_FACT_PAYLOAD.test(decoded) || !/[A-Za-z]/.test(decoded)) return null;
+  return decoded;
+}
+
+function decodeBase64FactPayloads(raw: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const consider = (tok: string) => {
+    const decoded = decodeBase64FactToken(tok);
+    if (decoded !== null && !seen.has(decoded) && out.length < 8) { seen.add(decoded); out.push(decoded); }
+  };
+  for (const tok of raw.match(BASE64_FACT_TOKEN) ?? []) consider(tok);
+  // Chunked payloads: consecutive 4-aligned chunks split by single spaces or newlines.
+  const parts = raw.split(/([ \r\n]+)/);
+  let run: string[] = [];
+  const flush = () => { if (run.length >= 2) consider(run.join("")); run = []; };
+  for (const part of parts) {
+    if (/^[ \r\n]+$/.test(part)) { if (part.length > 1 && !part.includes("\n")) flush(); continue; }
+    const chunk = part.replace(/=+$/, "");
+    if (BASE64_FACT_CHUNK.test(part) && chunk.length % 4 === 0) run.push(part);
+    else flush();
+  }
+  flush();
+  // One round of double encoding: payloads of payloads.
+  for (const payload of [...out]) for (const tok of payload.match(BASE64_FACT_TOKEN) ?? []) consider(tok);
+  return out;
+}
+
 /** Folded variants of `s` for contact/identifier checks (no letter substitutions); punctuation kept. HTML entities decode to the text they render as ("d&#105;vorce" reads as "divorce"). */
 export function plainVariants(s: string): string[] {
   const out = new Set<string>();
@@ -150,6 +203,13 @@ export function plainVariants(s: string): string[] {
   if (s.includes("&")) sources.push(decodeHtmlEntities(s));
   if (s.includes("%") && s.includes("&")) sources.push(decodeHtmlEntities(percentDecode(s)));
   else if (s.includes("%")) { const chained = decodeHtmlEntities(percentDecode(s)); if (chained !== sources[1]) sources.push(chained); }
+  for (const base of [...sources]) {
+    for (const payload of decodeBase64FactPayloads(base)) {
+      sources.push(payload);
+      if (payload.includes("%")) sources.push(percentDecode(payload));
+      if (payload.includes("&")) sources.push(decodeHtmlEntities(payload));
+    }
+  }
   for (const source of sources) {
     out.add(plain(source));
     out.add(plain(source, " "));
