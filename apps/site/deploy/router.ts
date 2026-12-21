@@ -230,7 +230,8 @@ function strictNoStoreHeaders(extra: Record<string, string> = {}): Record<string
 }
 
 function isSameOriginTelemetry(req: Request, url: URL, siteHost: string): boolean {
-  if (req.headers.get("sec-fetch-site") === "cross-site") return false;
+  const fetchSite = req.headers.get("sec-fetch-site")?.trim().toLowerCase();
+  if (fetchSite === "cross-site") return false;
   const origin = req.headers.get("origin");
   if (!origin) return true;
   let parsed: URL;
@@ -240,8 +241,12 @@ function isSameOriginTelemetry(req: Request, url: URL, siteHost: string): boolea
     return false;
   }
   const loopback = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
-  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && loopback)) return false;
-  return parsed.host === url.host || parsed.hostname === siteHost;
+  if (parsed.protocol === "http:" && loopback) {
+    return parsed.host === url.host;
+  }
+  if (parsed.protocol !== "https:") return false;
+  const normalizedSiteHost = siteHost.trim().toLowerCase();
+  return parsed.host === url.host || (parsed.hostname.toLowerCase() === normalizedSiteHost && (parsed.port === "" || parsed.port === "443"));
 }
 
 async function deriveTelemetryVisitKey(env: Pick<Env, "TELEMETRY_SALT" | "PLATFORM_PROXY_SECRET">): Promise<CryptoKey> {
@@ -288,7 +293,7 @@ function parseTelemetryPayload(raw: string): Record<string, string> | null {
     const trimmed = value.trim();
     if (!trimmed) continue;
     if (trimmed.length > 128 || /[\r\n\0]/.test(trimmed) || piiLike(trimmed)) return null;
-    if (key === "path" && (!SAFE_RELATIVE_PATH_RE.test(trimmed) || trimmed.includes(".."))) return null;
+    if (key === "path" && (!SAFE_RELATIVE_PATH_RE.test(trimmed) || trimmed.startsWith("//") || trimmed.includes(".."))) return null;
     clean[key] = trimmed;
   }
   if (!clean.event || !ALLOWED_TELEMETRY_EVENTS.has(clean.event)) return null;
@@ -329,14 +334,21 @@ async function dispatchTelemetry(
 }
 
 function resolveSafeRedirectTarget(slug: string, url: URL, env: Env): string | null {
-  const mapped = env.SHORTLINK_TARGETS?.[slug];
+  const mapped = env.SHORTLINK_TARGETS && Object.hasOwn(env.SHORTLINK_TARGETS, slug) ? env.SHORTLINK_TARGETS[slug] : undefined;
   if (mapped !== undefined) {
     if (SAFE_RELATIVE_PATH_RE.test(mapped) && !mapped.startsWith("//") && !mapped.includes("..")) {
       return mapped;
     }
     try {
       const targetUrl = new URL(mapped);
-      if (targetUrl.protocol === "https:" && targetUrl.hostname === env.SITE_HOST) {
+      const normalizedSiteHost = env.SITE_HOST.trim().toLowerCase();
+      if (
+        targetUrl.protocol === "https:" &&
+        !targetUrl.username &&
+        !targetUrl.password &&
+        targetUrl.hostname.toLowerCase() === normalizedSiteHost &&
+        (targetUrl.port === "" || targetUrl.port === "443")
+      ) {
         return targetUrl.toString();
       }
     } catch {
@@ -494,14 +506,16 @@ async function serveStaticAsset(req: Request, env: Env): Promise<Response> {
   const scriptUrl = resolveRouterTurnstileScriptUrl(env);
   const rewritten = html.replaceAll(TURNSTILE_SCRIPT_PLACEHOLDER, scriptUrl);
   const out = new Response(rewritten, res);
+  out.headers.delete("content-length");
   if (scriptUrl) {
     const csp = out.headers.get("content-security-policy");
     if (csp) {
       const origin = new URL(scriptUrl).origin;
+      const hasToken = (rest: string) => rest.trim().split(/\s+/).includes(origin);
       const widened = csp
-        .replace(/script-src\s+([^;]+)/, (m, rest: string) => (rest.includes(origin) ? m : `script-src ${rest} ${origin}`))
-        .replace(/frame-src\s+([^;]+)/, (m, rest: string) => (rest.includes(origin) ? m : `frame-src ${rest} ${origin}`))
-        .replace(/connect-src\s+([^;]+)/, (m, rest: string) => (rest.includes(origin) ? m : `connect-src ${rest} ${origin}`));
+        .replace(/script-src\s+([^;]+)/, (m, rest: string) => (hasToken(rest) ? m : `script-src ${rest} ${origin}`))
+        .replace(/frame-src\s+([^;]+)/, (m, rest: string) => (hasToken(rest) ? m : `frame-src ${rest} ${origin}`))
+        .replace(/connect-src\s+([^;]+)/, (m, rest: string) => (hasToken(rest) ? m : `connect-src ${rest} ${origin}`));
       out.headers.set("content-security-policy", widened);
     }
   }
@@ -526,8 +540,19 @@ export async function handle(
   const retired = retiredSitePage(req, env.APP_ID);
   if (retired) return retired;
   if (workerRoute(req, env.APP_ID) !== "ForwardToBackend") return serveStaticAsset(req, env);
-  const secret = env.PLATFORM_PROXY_SECRET;
-  if (!secret || !env.BACKEND_ORIGIN || !env.APP_ID || !env.SITE_HOST) return jsonError(503, "proxy_not_configured");
+  const secret = env.PLATFORM_PROXY_SECRET?.trim();
+  const backendOriginRaw = env.BACKEND_ORIGIN?.trim();
+  const siteHost = env.SITE_HOST?.trim();
+  if (!secret || !backendOriginRaw || !env.APP_ID || !siteHost) return jsonError(503, "proxy_not_configured");
+  let backendOrigin: URL;
+  try {
+    backendOrigin = new URL(backendOriginRaw);
+  } catch {
+    return jsonError(503, "proxy_not_configured");
+  }
+  if ((backendOrigin.protocol !== "https:" && backendOrigin.protocol !== "http:") || backendOrigin.username || backendOrigin.password) {
+    return jsonError(503, "proxy_not_configured");
+  }
 
   const headers = new Headers();
   req.headers.forEach((v, k) => {
@@ -535,9 +560,10 @@ export async function handle(
     if (!DROP.has(key) && !isProxyHeader(key) && !key.startsWith("cf-")) headers.set(key, v);
   });
   const ip = req.headers.get("cf-connecting-ip") || UNKNOWN_IP;
-  const target = new URL(url.pathname + url.search, env.BACKEND_ORIGIN);
+  const target = new URL(url.pathname + url.search, backendOrigin);
+  if (target.origin !== backendOrigin.origin) return jsonError(400, "invalid_path");
   // The signature covers the path and query the backend receives (the same as the visitor's).
-  for (const [k, v] of Object.entries(await proxyHeaders({ secret, method: req.method, url: target, host: env.SITE_HOST, ip, now: now() }))) headers.set(k, v);
+  for (const [k, v] of Object.entries(await proxyHeaders({ secret, method: req.method, url: target, host: siteHost, ip, now: now() }))) headers.set(k, v);
 
   const hasBody = req.method !== "GET" && req.method !== "HEAD";
   // The backend reads at most 9 MB (apps/backend/backend.ts MAX_PUBLIC_BODY_BYTES): a bigger body is refused here, unread.
