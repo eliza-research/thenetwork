@@ -299,8 +299,16 @@ function parseRateCents(text: string): { unit: GigRateUnitSlug; explicitUnit: bo
   if (usd && !leadUnit && !firstUnit && !secondUnit) return undefined;
   if (firstUnit && secondUnit && firstUnit !== secondUnit) return { conflict: true };
   if (leadUnit && (firstUnit ?? secondUnit) && leadUnit !== (firstUnit ?? secondUnit)) return { conflict: true };
-  const explicitUnit = Boolean(secondUnit ?? firstUnit ?? leadUnit);
-  const unit: GigRateUnitSlug = secondUnit ?? firstUnit ?? leadUnit ?? "fixed";
+  const phraseFixedUnit: GigRateUnitSlug | undefined =
+    ((/\b(?:fixed|flat)\s+(?:(?:fee|price|pay)\s+)?(?:(?:of|at)\s+)?$/i.test(prefix)
+      && !/\b(?:not|no|never|without)\s+(?:an?\s+)?(?:fixed|flat)\s+(?:(?:fee|price|pay)\s+)?(?:(?:of|at)\s+)?$/i.test(prefix))
+      || /^in\s+total\b/i.test(tail))
+      ? "fixed"
+      : undefined;
+  const resolvedUnit = secondUnit ?? firstUnit ?? leadUnit;
+  if (phraseFixedUnit && resolvedUnit && resolvedUnit !== "fixed") return { conflict: true };
+  const explicitUnit = Boolean(resolvedUnit ?? phraseFixedUnit);
+  const unit: GigRateUnitSlug = resolvedUnit ?? phraseFixedUnit ?? "fixed";
   return { unit, explicitUnit, minCents: lo, maxCents: hi };
 }
 
