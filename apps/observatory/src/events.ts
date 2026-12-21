@@ -114,7 +114,7 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
     case "review_exception": text = `Held for staff: ${human(p.verdict)} (${human(p.reason)}); nobody contacted`; severity = "warn"; keep("verdict", "reason", "rubric", "revision"); break;
     case "review_stopped": text = `Stopped by staff before the reveal${p.by ? ` (${p.by})` : ""}`; severity = "warn"; keep("revision", "by"); break;
     case "matching_switch": text = `Proactive matching turned ${p.on ? "on" : "off"}${p.actor ? ` by ${p.actor}` : ""}`; severity = p.on ? "info" : "warn"; keep("on", "actor"); break;
-    case "probe_started": text = `Availability check started (${human(p.origin)})${typeof p.first === "string" ? `: ${name(p.first)} first, one at a time` : ""}; no names yet`; keep("origin", "first"); break;
+    case "probe_started": text = `Availability check started (${human(p.origin)})${typeof p.first === "string" && p.first.trim() ? `: ${name(p.first.trim())} first, one at a time` : ""}; no names yet`; keep("origin", "first"); break;
     case "probe_sent":
       text = `Probe sent${p.category ? ` (${p.category})` : ""}${p.options ? ` with ${p.options} time option${p.options === 1 ? "" : "s"}` : ""}${p.invite === true ? " · initial invite (counts on the cap)" : p.invite === false ? " · requester's time question" : ""}`;
       keep("category", "options", "invite"); break;
