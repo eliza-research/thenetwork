@@ -13,6 +13,9 @@ test("a balloon artist gig reads as creative like a magician gig", () => {
   expect(parseGigPosting("post a gig: need balloon artist work in Brooklyn, $50/hr").category).toBe("creative");
   expect(parseGigPosting("post a gig: need balloon-artist-work in Brooklyn, $50/hr").category).toBe("creative");
   expect(parseGigPosting("post a gig: need balloon artist working in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need a balloon twister in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need 2 balloon twisters in Brooklyn, $50/hr")).toMatchObject({ category: "creative", slots: 2 });
+  expect(parseGigPosting("post a gig: need two balloon twisters in Brooklyn, $50/hr")).toMatchObject({ category: "creative", slots: 2 });
   expect(parseGigPosting("post a gig: need a magician in Brooklyn, $50/hr").category).toBe("creative");
 });
 
@@ -29,6 +32,10 @@ test("the worker requested determines the category and count", () => {
   expect(parseGigPosting("post a gig: need a balloon artistx in Brooklyn, $50/hr").category).toBeUndefined();
   expect(parseGigPosting("post a gig: need balloon artx in Brooklyn, $50/hr").category).toBeUndefined();
   expect(parseGigPosting("post a gig: need a balloon in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no balloon twisters needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need 2 tutors, not a balloon twister")).toMatchObject({ category: "tutoring", slots: 2 });
+  expect(parseGigPosting("post a gig: need a balloon twisterx in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(isGigCommand("need a balloon twister in Brooklyn, $50/hr")).toBe(true);
   expect(isGigCommand("need a balloon artist in Brooklyn, $50/hr")).toBe(true);
   expect(isGigCommand("need a balloon-artist in Brooklyn, $50/hr")).toBe(true);
   expect(isGigCommand("need two balloon artists in Brooklyn, $50/hr")).toBe(true);
