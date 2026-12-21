@@ -182,10 +182,10 @@ describe("usePhotosCheckPage hardening", () => {
     expect(resolvers.length).toBe(2);
 
     await act(async () => {
-      resolvers[0]!(new Response(new Blob(["first"], { type: "image/jpeg" }), { status: 200 }));
+      resolvers[0]?.(new Response(new Blob(["first"], { type: "image/jpeg" }), { status: 200 }));
       await Promise.resolve();
       await Promise.resolve();
-      resolvers[1]!(new Response(new Blob(["second"], { type: "image/jpeg" }), { status: 200 }));
+      resolvers[1]?.(new Response(new Blob(["second"], { type: "image/jpeg" }), { status: 200 }));
       await Promise.resolve();
       await Promise.resolve();
     });

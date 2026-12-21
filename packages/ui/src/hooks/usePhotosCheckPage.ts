@@ -196,8 +196,15 @@ export function usePhotosCheckPage(): PhotosCheckController {
 
   useEffect(() => {
     mounted.current = true;
-    void actions.open();
-    return () => actions.cleanup();
+    let active = true;
+    queueMicrotask(() => {
+      if (!active || !mounted.current) return;
+      void actions.open();
+    });
+    return () => {
+      active = false;
+      actions.cleanup();
+    };
   }, [actions]);
 
   return {
