@@ -13,6 +13,8 @@ describe("venue bill was steep", () => {
   it("does not read a negated or hill steep form as too expensive", () => {
     expect(venueFeedbackOf("the bill wasn't steep").venueIssues).toEqual([]);
     expect(venueFeedbackOf("prices were not steep").venueIssues).toEqual([]);
+    expect(venueFeedbackOf("no steep prices here").venueIssues).toEqual([]);
+    expect(venueFeedbackOf("not steep prices at all").venueIssues).toEqual([]);
     expect(venueFeedbackOf("steep hill by the cafe").venueIssues).toEqual([]);
     expect(venueFeedbackOf("the place was cozy").venueSentiment).toBe("liked");
   });
