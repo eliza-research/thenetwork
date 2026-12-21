@@ -48,7 +48,7 @@ const NATURAL_DAY_TOKEN = `(?:(?:this|next)\\s+)?(?:${NATURAL_WEEKDAY_TOKEN})|to
 const NATURAL_PROP_DAY_TOKEN = NATURAL_DAY_TOKEN;
 const NATURAL_TIME_TOKEN = "\\d{1,2}(?::[0-5]\\d)?\\s*(?:a\\.?m\\.?|p\\.?m\\.?)?";
 const NATURAL_RESCHEDULE_WITH_ORIG = new RegExp(
-  `^(?:(?:can|could)\\s+we\\s+|please\\s+|let'?s\\s+)?(?:move|push|reschedule|shift|change)\\s+(?:(?:my|our|the)\\s+(?:meeting|meetup|date|plan)\\s+(?:on|from)\\s+)?(?<origDay>${NATURAL_DAY_TOKEN})(?:\\s+(?:at\\s+)?(?<origTime>${NATURAL_TIME_TOKEN}))?\\s+to\\s+(?<propDay>${NATURAL_PROP_DAY_TOKEN})(?:\\s+(?:at\\s+)?(?<propTime>${NATURAL_TIME_TOKEN}))?\\s*[.!?]*$`,
+  `^(?:(?:can|could)\\s+we\\s+|please\\s+|let'?s\\s+)?(?:move|push|reschedule|shift|change)\\s+(?:(?:my|our|the)\\s+(?:meeting|meetup|date|plan)\\s+(?:on|from)\\s+)?(?<origDay>${NATURAL_DAY_TOKEN})(?:\\s+(?:at\\s+)?(?<origTime>${NATURAL_TIME_TOKEN}))?\\s+to\\s+(?<propDay>${NATURAL_PROP_DAY_TOKEN})(?:\\s+(?:at\\s+)?(?<propTime>${NATURAL_TIME_TOKEN}))?(?:,?\\s+please)?\\s*[.!?]*$`,
   "i",
 );
 const NATURAL_RESCHEDULE_SINGLE = new RegExp(
@@ -77,6 +77,7 @@ function parse12hClock(raw: string, preferEvening = true): { hour: number; minut
     hour = (hour % 12) + (meridiem === "pm" ? 12 : 0);
   } else {
     if (hour > 23) return undefined;
+    if (m[1].startsWith("0") && m[2] !== undefined) return { hour, minute };
     if (hour >= 1 && hour <= 7) hour += 12;
     else if (preferEvening && hour >= 8 && hour <= 10) hour += 12;
   }

@@ -92,3 +92,61 @@ test("'this <weekday>' original refuses when only next week's booking exists", (
     }),
   ).toEqual({ kind: "format" });
 });
+
+test("trailing 'please' still reaches the exact-date check", () => {
+  const nextFriday6pm = Date.UTC(2026, 9, 16, 22, 0); // Fri Oct 16, 18:00 EDT
+  expect(
+    parseNamedRescheduleRequest("move this Friday to Sunday at 2pm please", {
+      now: NOW,
+      receivedAt: NOW,
+      tz: TZ,
+      bookings: [{ meetingAt: nextFriday6pm }],
+    }),
+  ).toEqual({ kind: "format" });
+
+  const friday7pm = Date.UTC(2026, 9, 9, 23, 0); // Fri Oct 9, 19:00 EDT
+  expect(
+    parseNamedRescheduleRequest("move this Wednesday to this Friday at 7pm please", {
+      now: NOW,
+      receivedAt: NOW,
+      tz: TZ,
+      bookings: BOOKINGS,
+    }),
+  ).toEqual({ kind: "request", originalAt: WEDNESDAY_6PM, proposedAt: friday7pm });
+});
+
+test("zero-padded morning time stays morning for proposed and original", () => {
+  const friday730am = Date.UTC(2026, 9, 9, 11, 30); // Fri Oct 9, 07:30 EDT
+  expect(
+    parseNamedRescheduleRequest("move this Wednesday to this Friday at 07:30", {
+      now: NOW,
+      receivedAt: NOW,
+      tz: TZ,
+      bookings: BOOKINGS,
+    }),
+  ).toEqual({ kind: "request", originalAt: WEDNESDAY_6PM, proposedAt: friday730am });
+
+  const wednesday730am = Date.UTC(2026, 9, 7, 11, 30); // Wed Oct 7, 07:30 EDT
+  const wednesday730pm = Date.UTC(2026, 9, 7, 23, 30); // Wed Oct 7, 19:30 EDT
+  const friday7pm = Date.UTC(2026, 9, 9, 23, 0);
+  expect(
+    parseNamedRescheduleRequest("move this Wednesday at 07:30 to this Friday at 7pm", {
+      now: NOW,
+      receivedAt: NOW,
+      tz: TZ,
+      bookings: [{ meetingAt: wednesday730am }, { meetingAt: wednesday730pm }],
+    }),
+  ).toEqual({ kind: "request", originalAt: wednesday730am, proposedAt: friday7pm });
+
+  const friday730pm = Date.UTC(2026, 9, 9, 23, 30); // Fri Oct 9, 19:30 EDT
+  for (const time of ["7:30", "07:30pm"]) {
+    expect(
+      parseNamedRescheduleRequest(`move this Wednesday to this Friday at ${time}`, {
+        now: NOW,
+        receivedAt: NOW,
+        tz: TZ,
+        bookings: BOOKINGS,
+      }),
+    ).toEqual({ kind: "request", originalAt: WEDNESDAY_6PM, proposedAt: friday730pm });
+  }
+});
