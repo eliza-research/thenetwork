@@ -71,8 +71,20 @@ export class Scheduler {
   at<T>(t: number, kind: string, data: T) { return this.queue.push(Math.max(t, this.clock.now()), kind, data); }
   after<T>(ms: number, kind: string, data: T) { return this.at(this.clock.now() + ms, kind, data); }
 
+  private running = false;
+
   /** Run events until the queue is empty or the next event is past `until`. */
   async runUntil(until: number): Promise<void> {
+    if (this.running) throw new Error("scheduler is already running");
+    this.running = true;
+    try {
+      await this.runUntilInner(until);
+    } finally {
+      this.running = false;
+    }
+  }
+
+  private async runUntilInner(until: number): Promise<void> {
     const sleep = this.opts.sleep ?? ((ms: number) => new Promise<void>(r => setTimeout(r, ms)));
     const speed = this.opts.mode === "realtime" ? 1 : this.opts.speed ?? 1440;
     let waitedUntil = this.clock.now();
