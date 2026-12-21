@@ -55,6 +55,11 @@ describe("Korean counterpart feedback", () => {
       "다시 이야기하고 싶어요", "또 이야기하고 싶어요",
       "다시 만나요", "다음에도 만나고 싶어요",
       "다시 데이트하고 싶어요", "Ana와 또 만나고 싶어요",
+      // Informal and formal endings read the same as polite:
+      "다시 만나고 싶어", "또 만나고 싶어",
+      "Ana를 다시 만나고 싶어", "그녀를 다시 만나고 싶어",
+      "다시 이야기하고 싶어", "다음에도 만나고 싶어",
+      "Ana를 다시 만나고 싶습니다",
     ];
     for (const sample of again) {
       expect(feedbackOf(sample).again, sample).toBe(true);
@@ -71,6 +76,10 @@ describe("Korean counterpart feedback", () => {
       "다시  만나고 싶지 않아요", "다시 이야기하고 싶지 않아요",
       "또 이야기하고 싶지 않아요", "그를 만나고 싶지 않아요",
       "다시 만나고 싶지는 않아요", "만나고 싶다는 생각은 안 들어요",
+      // Informal decline endings decline too:
+      "다시 만나고 싶지 않아", "또 만나고 싶지 않아",
+      "만나고 싶지 않아", "다시 만나고 싶지는 않아",
+      "다시 이야기하고 싶지 않아",
     ];
     for (const sample of decline) {
       expect(feedbackOf(sample).again, sample).toBe(false);
@@ -119,6 +128,21 @@ describe("Korean counterpart feedback", () => {
     expect(againDeclineForCounterpart("Robin을 다시 만나고 싶어요", ["Robin"])).toBe(false);
     expect(againDeclineForCounterpart("Robin을 다시 만나고 싶을지 모르겠어요", ["Robin"])).toBe(false);
     expect(againDeclineForCounterpart("형과 다시 만나고 싶지 않아요", ["Ana"])).toBe(false);
+    // Informal named decline keeps its name too:
+    expect(againDeclineForCounterpart("Ana를 다시 만나고 싶지 않아", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("Ana를 다시 만나고 싶지 않아", ["Marko"])).toBe(false);
+    // Family/friend guard shares every decline ending, so a
+    // brother, bare 동생, parent or friend refusal in any
+    // register never declines the counterpart on file:
+    expect(againDeclineForCounterpart("형을 다시 만나고 싶지는 않아요", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("형을 다시 만나고 싶지 않아", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("동생을 다시 만나고 싶지 않아요", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("동생과 다시 만나고 싶지 않아요", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("동생을 다시 만나고 싶지 않아", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("엄마를 다시 만나고 싶지 않아요", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("아빠를 다시 만나고 싶지 않아", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("친구를 다시 만나고 싶지 않아", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("의자가 불편했어요. 다시 만나고 싶지 않아요", [])).toBe(true);
   });
 
   test("benign controls stay unread", () => {
@@ -171,6 +195,28 @@ describe("Korean counterpart feedback", () => {
       ["영화를 다시 보고 싶어요", "neutral", false],
       ["형을 다시 만나고 싶어요", "neutral", false],
       ["여동생을 다시 만나고 싶지 않아요", "neutral", false],
+      // Family/friend repeat requests stay unread in every
+      // register (formal 싶습니다 and informal 싶어 included),
+      // bare 동생 and parents too; the bare formal control
+      // "다시 만나고 싶습니다" above still reads again:
+      ["형을 다시 만나고 싶습니다", "neutral", false],
+      ["형을 다시 만나고 싶어", "neutral", false],
+      ["동생을 다시 만나고 싶어요", "neutral", false],
+      ["동생을 다시 만나고 싶습니다", "neutral", false],
+      ["동생을 다시 만나고 싶어", "neutral", false],
+      ["엄마를 다시 만나고 싶어요", "neutral", false],
+      ["아빠를 다시 만나고 싶습니다", "neutral", false],
+      ["친구를 다시 만나고 싶습니다", "neutral", false],
+      ["아마 다시 만나고 싶어", "neutral", false],
+      ["아마 다시 만나고 싶습니다", "neutral", false],
+      // A chair complaint is not counterpart-negative and
+      // does not swallow a repeat request; bare 불편했어요
+      // above stays negative:
+      ["의자가 불편했어요", "neutral", false],
+      ["의자는 정말 불편했어요", "neutral", false],
+      ["의자가 불편했어요. 다시 만나고 싶어요", "neutral", true],
+      ["의자가 불편했어요. 다시 만나고 싶어", "neutral", true],
+      ["정말 친절했어요. 의자가 불편했어요", "positive", false],
       ["대화는 지루하지 않았어요", "neutral", false],
       ["어색하지 않았어요", "neutral", false],
       ["그는 무례하지 않았어요", "neutral", false],

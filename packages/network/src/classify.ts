@@ -1571,14 +1571,24 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // again, and is matched before the generic fallback, so
 // praise plus refusal ("정말 친절했어요 하지만 다시
 // 만나고 싶지 않아요") still declines and declining Ana
-// never declines Marko. Praise and dislike stay anchored
+// never declines Marko. Meet-again and decline endings are
+// shared in every register -- polite, formal and informal
+// ("싶어요" / "싶습니다" / "싶어", "싶지 않아요" /
+// "싶지 않습니다" / "싶지 않아") -- so the generic readers
+// and the family/friend guard below can never drift apart:
+// wanting to see a brother again ("형을 다시 만나고
+// 싶습니다") is not a repeat request about the counterpart
+// in any register. Praise and dislike stay anchored
 // to the meeting or the person, and the unrelated-object
 // guard (커피, 음악, 영화, 음식) runs before any generic
-// reading, so food, coffee, music, weather, staff and film
-// remarks never read as counterpart sentiment, and a film
-// or a sibling ("형을 다시 만나고 싶지 않아요") never
-// declines the
-// counterpart on file. Chemistry praise ("잘 맞았어요")
+// reading, so food, coffee, music, weather, staff, film and
+// chair remarks ("의자가 불편했어요. 다시 만나고 싶어요"
+// keeps its repeat request) never read as counterpart
+// sentiment, and a film or a family member or friend
+// ("형을 다시 만나고 싶지 않아요", bare "동생을 다시
+// 만나고 싶지 않아요") never declines the counterpart on
+// file. Bare "불편했어요" with no chair subject stays
+// negative. Chemistry praise ("잘 맞았어요")
 // rewrites to "really enjoyed", never "we clicked", which
 // the again reader reads as a repeat. A body with no
 // Korean marker is left untouched.
@@ -1588,13 +1598,18 @@ const KO_NAME_STOP = String.raw`(?:film|movie|brother|sister)`;
 const KO_NAME = String.raw`(?<name>(?!${KO_NAME_STOP}(?![\p{L}\p{M}]))${KO_TOKEN}(?: (?!${KO_NAME_STOP}(?![\p{L}\p{M}]))${KO_TOKEN})?)`;
 const KO_AGAIN_ADV = String.raw`(?:다시 |또 |더 이상 )?`;
 const KO_DECLINE_END = String.raw`만나고 싶지(?:는)? (?:않아요|않습니다|않아)`;
+const KO_TALK_DECLINE_END = String.raw`이야기하고 싶지(?:는)? (?:않아요|않습니다|않아)`;
+const KO_WANT_END = String.raw`싶(?:어요|습니다|어(?!요))`;
+const KO_MEET_AGAIN_END = String.raw`만나고 ${KO_WANT_END}`;
+const KO_TALK_AGAIN_END = String.raw`이야기하고 ${KO_WANT_END}`;
+const KO_FAMILY = String.raw`(?:형|누나|오빠|언니|여동생|남동생|동생|엄마|아빠|가족|친구)`;
 const KO_NAMED_DECLINE = new RegExp(
   String.raw`${KO_NAME}(?: 씨)?(?:를|을|와|과|이랑|랑|하고) ${KO_AGAIN_ADV}${KO_DECLINE_END}`,
   "gu",
 );
 const KO_OBJECT = String.raw`(?:커피|음악|영화|음식|요리)`;
 const KO_HEDGE_GAP = String.raw`(?:(?!하지만|그렇지만|싶지)[^.!?;])*?`;
-const KO_REPEAT_CUE = String.raw`(?:다시 만나고 싶어요|또 만나고 싶어요|다시 이야기하고 싶어요|또 이야기하고 싶어요|다음에도 만나고 싶어요)(?!지)`;
+const KO_REPEAT_CUE = String.raw`(?:(?:다시 |또 )(?:${KO_MEET_AGAIN_END}|${KO_TALK_AGAIN_END})|다음에도 ${KO_MEET_AGAIN_END})`;
 const KO_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "감사합니다" reads as
   // "thanks", which the again reader already strips.
@@ -1609,10 +1624,10 @@ const KO_FEEDBACK_TABLE: [RegExp, string][] = [
   // Unrelated subjects stay unread: food, weather, a film, a
   // venue or its staff with a feedback adjective is not
   // counterpart sentiment.
-  [/(?:영화|음악|음식|요리|커피|날씨|식당|의자)(?:가|는|이|은) (?:정말 )?(?:즐거웠어요|좋았어요|나빴어요|안 좋았어요|지루했어요|맛있었어요|재미있었어요|재미없었어요|끔찍했어요|딱딱했어요)/gu, "it was noted"],
+  [/(?:영화|음악|음식|요리|커피|날씨|식당|의자)(?:가|는|이|은) (?:정말 )?(?:즐거웠어요|좋았어요|나빴어요|안 좋았어요|지루했어요|맛있었어요|재미있었어요|재미없었어요|끔찍했어요|딱딱했어요|불편했어요)/gu, "it was noted"],
   [/(?:직원|스태프)(?:이|가|은|는) (?:정말 )?(?:친절했어요|무례했어요|인상이 좋았어요)/gu, "it was noted"],
-  [/(?:형|누나|오빠|언니|여동생|남동생|가족|친구)(?:를|을|와|과|이랑|랑|하고) (?:다시 |또 )?만나고 싶지 (?:않아요|않습니다)/gu, "it was noted"],
-  [/(?:형|누나|오빠|언니|여동생|남동생|가족|친구)(?:를|을|와|과|이랑|랑|하고) (?:다시 |또 )?만나고 싶어요(?!지)/gu, "it was noted"],
+  [new RegExp(String.raw`${KO_FAMILY}(?:를|을|와|과|이랑|랑|하고) ${KO_AGAIN_ADV}(?:${KO_DECLINE_END}|${KO_TALK_DECLINE_END})`, "gu"), "it was noted"],
+  [new RegExp(String.raw`${KO_FAMILY}(?:를|을|와|과|이랑|랑|하고) (?:다시 |또 )?(?:${KO_MEET_AGAIN_END}|${KO_TALK_AGAIN_END})`, "gu"), "it was noted"],
   [/(?:영화를 (?:다시 |또 )?보고 싶어요|다시 영화를 보고 싶어요)/gu, "it was noted"],
   // Liking the food, coffee, music or film is not praise of
   // the counterpart: the object guard runs before any
@@ -1632,7 +1647,7 @@ const KO_FEEDBACK_TABLE: [RegExp, string][] = [
   [KO_NAMED_DECLINE, "don't want to meet them again"],
   [new RegExp(String.raw`(?:그녀를|그를) ${KO_AGAIN_ADV}${KO_DECLINE_END}`, "gu"), "don't want to meet them again"],
   [new RegExp(String.raw`${KO_AGAIN_ADV}${KO_DECLINE_END}`, "gu"), "don't want to meet them again"],
-  [/(?:다시 |또 )?이야기하고 싶지 (?:않아요|않습니다)/gu, "don't want to meet them again"],
+  [new RegExp(String.raw`(?:다시 |또 )?${KO_TALK_DECLINE_END}`, "gu"), "don't want to meet them again"],
   [/(?:다시 )?만날 생각은 없어요/gu, "don't want to meet them again"],
   [/(?:다시 )?만나고 싶다는 생각은 안 들어요/gu, "don't want to meet them again"],
   [/한 번(?:이면|으로) 충분(?:해요|합니다)/gu, "don't want to meet them again"],
@@ -1670,12 +1685,11 @@ const KO_FEEDBACK_TABLE: [RegExp, string][] = [
   // Meeting again: a repeat, another meeting, or doing it
   // again, with or without the again-adverb. Named forms
   // first, then the generic fallback.
-  [new RegExp(String.raw`${KO_TOKEN}(?: ${KO_TOKEN})?(?: 씨)?(?:를|을|와|과|이랑|랑|하고) (?:다시 |또 )만나고 싶어요(?!지|을지|은지)`, "gu"), "want to meet again"],
-  [/(?:그녀를|그를|그녀와|그와) (?:다시 |또 )만나고 싶어요(?!지)/gu, "want to meet again"],
-  [/(?:다시 |또 )만나고 싶어요(?!지|을지|은지)/gu, "want to meet again"],
-  [/(?:다시 |또 )만나고 싶습니다/gu, "want to meet again"],
-  [/다음에도 만나고 싶어요(?!지)/gu, "want to meet again"],
-  [/(?:다시 |또 )이야기하고 싶어요(?!지|을지|은지)/gu, "want to meet again"],
+  [new RegExp(String.raw`${KO_TOKEN}(?: ${KO_TOKEN})?(?: 씨)?(?:를|을|와|과|이랑|랑|하고) (?:다시 |또 )${KO_MEET_AGAIN_END}(?!지|을지|은지)`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?:그녀를|그를|그녀와|그와) (?:다시 |또 )${KO_MEET_AGAIN_END}(?!지)`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?:다시 |또 )${KO_MEET_AGAIN_END}(?!지|을지|은지)`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`다음에도 ${KO_MEET_AGAIN_END}(?!지)`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?:다시 |또 )${KO_TALK_AGAIN_END}(?!지|을지|은지)`, "gu"), "want to meet again"],
   [/(?:다시 만나요|다시 데이트하고 싶어요|다시 만나면 좋겠어요)/gu, "want to meet again"],
 ];
 function koreanFeedbackText(t: string, keepNamedDecline = false): string {
