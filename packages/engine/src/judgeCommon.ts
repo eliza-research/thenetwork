@@ -61,8 +61,12 @@ function sameProvider(entry: { llm?: LLM; cacheId?: string }, llm?: LLM): boolea
 
 export class JudgeCache<V = JudgeVerdict> {
   private readonly entries = new Map<string, { verdict: V; at: number; llm?: LLM; cacheId?: string }>();
-  constructor(public ttlMs: number, public readonly maxEntries = DEFAULT_JUDGE_CACHE_MAX_ENTRIES) {}
+  public readonly maxEntries: number;
+  constructor(public ttlMs: number, maxEntries = DEFAULT_JUDGE_CACHE_MAX_ENTRIES) {
+    this.maxEntries = Number.isFinite(maxEntries) ? Math.max(0, Math.floor(maxEntries)) : DEFAULT_JUDGE_CACHE_MAX_ENTRIES;
+  }
   get(key: string, now: number, llm?: LLM): V | undefined {
+    if (!Number.isFinite(now) || Number.isNaN(this.ttlMs)) return undefined;
     const entry = this.entries.get(key);
     if (!entry) return undefined;
     const rewound = now < entry.at;
@@ -77,6 +81,7 @@ export class JudgeCache<V = JudgeVerdict> {
     }
   }
   set(key: string, verdict: V, now: number, llm?: LLM): void {
+    if (!Number.isFinite(now) || Number.isNaN(this.ttlMs)) return;
     const current = this.entries.get(key);
     // An older asynchronous run cannot overwrite a verdict from a later run.
     if (current && current.at > now) return;
@@ -90,6 +95,7 @@ export class JudgeCache<V = JudgeVerdict> {
     }
   }
   prune(now: number): void {
+    if (!Number.isFinite(now) || Number.isNaN(this.ttlMs)) return;
     for (const [key, entry] of this.entries) {
       if (now >= entry.at && cacheEntryExpired(now - entry.at, this.ttlMs, false)) this.entries.delete(key);
     }
@@ -123,7 +129,7 @@ function quantizeCacheValue(v: unknown, key?: string): unknown {
   if (Array.isArray(v)) return v.map(x => quantizeCacheValue(x));
   if (v && typeof v === "object") {
     const o = v as Record<string, unknown>;
-    const out: Record<string, unknown> = {};
+    const out: Record<string, unknown> = Object.create(null);
     for (const k of Object.keys(o)) out[k] = quantizeCacheValue(o[k], k);
     return out;
   }
@@ -206,7 +212,9 @@ export async function runCachedPass<V>(w: World, cands: Candidate[], llm: LLM, c
       rows.set(candidate.key, await judge(candidate));
     }
   };
-  await Promise.all(Array.from({ length: Math.min(cands.length || 1, Math.max(1, w.cfg.judge.concurrency)) }, worker));
+  const configuredConcurrency = w.cfg.judge.concurrency;
+  const concurrency = Number.isFinite(configuredConcurrency) ? Math.max(1, Math.floor(configuredConcurrency)) : 1;
+  await Promise.all(Array.from({ length: Math.min(cands.length || 1, concurrency) }, worker));
   log.push(...[...rows.values()].sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   return new Map([...rows].map(([key, row]) => [key, row.verdict]));
 }
@@ -229,19 +237,22 @@ export class ReplyFields {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error(notObject);
     this.o = raw as Record<string, any>;
   }
+  private own(key: string): unknown {
+    return Object.hasOwn(this.o, key) ? this.o[key] : undefined;
+  }
   /** Non-empty trimmed text (capped at 4000 chars); `err` is recorded when empty. */
-  text(key: string, err = key): string { const v = str(this.o[key]); if (!v) this.errs.push(err); return v; }
+  text(key: string, err = key): string { const v = str(this.own(key)); if (!v) this.errs.push(err); return v; }
   verdict(allowInsufficient: boolean, err = "verdict"): PassVerdict | undefined {
-    const v = parsePassVerdict(this.o.verdict, allowInsufficient);
+    const v = parsePassVerdict(this.own("verdict"), allowInsufficient);
     if (!v) this.errs.push(err);
     return v;
   }
-  prob(key: string, value: unknown = this.o[key], err = key): number | undefined {
+  prob(key: string, value: unknown = this.own(key), err = key): number | undefined {
     const p = prob(value);
     if (p === undefined) this.errs.push(err);
     return p;
   }
-  bool(key: string, err = key): void { if (typeof this.o[key] !== "boolean") this.errs.push(err); }
+  bool(key: string, err = key): void { if (typeof this.own(key) !== "boolean") this.errs.push(err); }
   /** Integer-ish score in [1,5] (undefined + error otherwise). */
   score(value: unknown, err: string): number | undefined {
     const v = typeof value === "number" ? value : typeof value === "string" && value.trim() !== "" ? Number(value) : NaN;
@@ -249,7 +260,7 @@ export class ReplyFields {
     return v;
   }
   done(prefix: string, sep: string): void { if (this.errs.length) throw new Error(`${prefix}${this.errs.join(sep)}`); }
-  citedFacts(): CitedFact[] { return parseCitedFacts(this.o.cited_facts); }
+  citedFacts(): CitedFact[] { return parseCitedFacts(this.own("cited_facts")); }
   /** The model wrote `before` keys before its verdict (JSON key order). */
   reasoningFirst(before: string[] = ["reasoning"]): boolean { return keyOrderOk(this.o, before, "verdict"); }
 }
@@ -327,12 +338,13 @@ export interface MemberTextCheck {
 }
 
 /** Compiled core guards per vocabulary set (privateVocabulary returns a fresh set per candidate). */
-const guards = new WeakMap<Set<string>, { size: number; guard: LeakGuard }>();
+const guards = new WeakMap<Set<string>, { words: readonly string[]; guard: LeakGuard }>();
 function vocabGuard(privateVocab: Set<string>): LeakGuard {
   const hit = guards.get(privateVocab);
-  if (hit && hit.size === privateVocab.size) return hit.guard;
-  const guard = new LeakGuard({ privateVocab: [...privateVocab] });
-  guards.set(privateVocab, { size: privateVocab.size, guard });
+  if (hit && hit.words.length === privateVocab.size && hit.words.every(word => privateVocab.has(word))) return hit.guard;
+  const words = [...privateVocab];
+  const guard = new LeakGuard({ privateVocab: words });
+  guards.set(privateVocab, { words, guard });
   return guard;
 }
 
@@ -409,7 +421,12 @@ export function basisOf(f: FacetProvenance): EvidenceBasis {
 
 /** Age of the evidence behind a fact in whole days (undefined if unknown). */
 export function factAgeDays(f: FacetProvenance, now: number): number | undefined {
-  const at = typeof f.observedAt === "number" ? f.observedAt : f.validFrom;
+  if (!Number.isFinite(now)) return undefined;
+  const at = typeof f.observedAt === "number" && Number.isFinite(f.observedAt)
+    ? f.observedAt
+    : typeof f.validFrom === "number" && Number.isFinite(f.validFrom)
+      ? f.validFrom
+      : undefined;
   return at !== undefined ? Math.max(0, Math.round((now - at) / 86_400_000)) : undefined;
 }
 
