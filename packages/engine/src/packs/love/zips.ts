@@ -430,27 +430,54 @@ export const SIM_HOME_ZIPS: readonly string[] = [
 ];
 
 const BY_ZIP = new Map(ZIPS.map(z => [z.zip, z]));
+const ZIP_TOKEN_RE = /(?<!\d|\d-)(\d{5})(?:-\d{4})?(?!\d|-\d)/g;
 /** The 5-digit zip in a member's text ("10025", "10025-1234", "zip 10025"); undefined if none. */
 export function normalizeZip(text: string | undefined): string | undefined {
-  return text?.match(/(?<!\d|\d-)(\d{5})(?:-\d{4})?(?!\d|-\d)/)?.[1];
+  if (typeof text !== "string") return undefined;
+  let first: string | undefined;
+  for (const match of text.matchAll(ZIP_TOKEN_RE)) {
+    const candidate = match[1];
+    if (!candidate) continue;
+    if (BY_ZIP.has(candidate)) return candidate;
+    if (first === undefined) first = candidate;
+  }
+  return first;
 }
 /** The centroid of a known zip (ZIP+4 and surrounding text are accepted); undefined for an unknown zip. */
-export const zipCentroid = (zip: string): ZipCentroid | undefined => BY_ZIP.get(normalizeZip(zip) ?? zip);
+export const zipCentroid = (zip: string): ZipCentroid | undefined => {
+  if (typeof zip !== "string") return undefined;
+  return BY_ZIP.get(zip) ?? BY_ZIP.get(normalizeZip(zip) ?? "");
+};
 /** True if the zip is in the table. */
-export const isKnownZip = (zip: string | undefined): boolean => !!zip && !!zipCentroid(zip);
+export const isKnownZip = (zip: string | undefined): boolean => typeof zip === "string" && !!zipCentroid(zip);
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const hasWholePhrase = (haystack: string, needle: string): boolean => ` ${haystack} `.includes(` ${needle} `);
 /**
  * The zip of a neighborhood a member named ("I'm in Astoria", "park slope"), optionally within one
- * market: an exact match on one part of an area label first ("Astoria", "Ditmars"), then a label
- * containing the text. The first zip in table order wins. Undefined when nothing matches.
+ * market: an exact match on one part of an area label first ("Astoria", "Ditmars"), then the longest
+ * whole-phrase area name mentioned in the text ("East Harlem" before "Harlem"), then an area label
+ * containing the text as a whole phrase. Ties break by table order. Undefined when nothing matches.
  */
 export function zipForArea(text: string | undefined, market?: City): ZipCentroid | undefined {
-  const t = text ? norm(text) : "";
+  const t = typeof text === "string" ? norm(text) : "";
   if (t.length < 3) return undefined;
   const pool = market ? ZIPS.filter(z => z.market === market) : ZIPS;
-  const parts = (z: ZipCentroid) => z.area.split(/\s*[\/,]\s*/).map(norm);
-  return pool.find(z => parts(z).includes(t)) ?? pool.find(z => parts(z).some(p => p.length >= 3 && (t.includes(p) || p.includes(t))));
+  const parts = (z: ZipCentroid) => z.area.split(/\s*[\/,]\s*/).map(norm).filter(Boolean);
+  const exact = pool.find(z => parts(z).includes(t));
+  if (exact) return exact;
+  let bestContained: ZipCentroid | undefined;
+  let bestLen = 0;
+  for (const z of pool) {
+    for (const p of parts(z)) {
+      if (p.length >= 3 && hasWholePhrase(t, p) && p.length > bestLen) {
+        bestLen = p.length;
+        bestContained = z;
+      }
+    }
+  }
+  if (bestContained) return bestContained;
+  return pool.find(z => parts(z).some(p => p.length >= 3 && hasWholePhrase(p, t)));
 }
 
 /**
@@ -473,11 +500,14 @@ export function cellOfZip(zip: string): Cell | undefined {
 /** Great-circle miles between two cells (Infinity when either is unknown). */
 export function cellMiles(a: Cell | undefined, b: Cell | undefined): number {
   if (!a || !b) return Infinity;
+  if (!Number.isFinite(a.lat) || !Number.isFinite(a.lon) || !Number.isFinite(b.lat) || !Number.isFinite(b.lon)) {
+    return Infinity;
+  }
   if (a.id === b.id) return 0;
   const R = 3958.8, rad = Math.PI / 180;
   const dLat = (b.lat - a.lat) * rad, dLon = (b.lon - a.lon) * rad;
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h));
+  return 2 * R * Math.asin(Math.sqrt(Math.min(1, Math.max(0, h))));
 }
 
 /** The only distance a member is ever shown: a band, never a number of miles or a coordinate. */
