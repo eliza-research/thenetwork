@@ -28,3 +28,13 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a mover in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("joined and underscore spellings route through gig intake", () => {
+  expect(parseGigPosting("post a gig: need souschef in Brooklyn, $50/hr").category).toBe("event_staff");
+  expect(parseGigPosting("post a gig: need sous_chef in Brooklyn, $50/hr").category).toBe("event_staff");
+  expect(parseGigPosting("post a gig: need souschefing in Brooklyn, $50/hr").category).toBe("event_staff");
+  expect(parseGigPosting("post a gig: need 2 souschefs in Brooklyn, $50/hr")).toMatchObject({ category: "event_staff", slots: 2 });
+  expect(parseGigPosting("post a gig: need two sous_chefs in Brooklyn, $50/hr")).toMatchObject({ category: "event_staff", slots: 2 });
+  expect(isGigCommand("need a souschef in Brooklyn, $50/hr")).toBe(true);
+  expect(parseGigPosting("post a gig: need 2 tutors, not souschefing in Brooklyn, $50/hr")).toMatchObject({ category: "tutoring", slots: 2 });
+});
