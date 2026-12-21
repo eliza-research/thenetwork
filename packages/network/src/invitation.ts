@@ -50,9 +50,10 @@ const restOfRequest = /^(?:to (?:the network|join)\b)?(?:\s*(,\s*)?please)?$/i;
 
 /** A concrete first name coupled to a direct request, with no phone number or third-party profile. */
 export function directInviteVouch(body: string, purpose: "request" | "privacy" = "request"): Pick<MemberInviteRequest, "firstName" | "relationship"> | undefined {
-  // "Mother in law" is the same relationship as the hyphenated "mother-in-law" in the table.
+  // "Mother in law" and the mixed-hyphen "mother in-law" / "mother-in law" are the same
+  // relationship as the hyphenated "mother-in-law" in the table.
   const clauses = body.normalize("NFKC")
-    .replace(/\b(sister|brother|mother|father|daughter|son) in law\b/gi, "$1-in-law")
+    .replace(/\b(sister|brother|mother|father|daughter|son)(?:\s+in\s+law|\s+in-law|-in\s+law)\b/gi, "$1-in-law")
     .split(/[.!?;\n]+/).map(clause => clause.trim()).filter(Boolean);
   for (const trimmed of clauses) {
     const vouch = namedVouch.exec(trimmed);
