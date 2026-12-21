@@ -41,6 +41,17 @@ describe("maskPii grouped card/account numbers and IBANs", () => {
     expect(maskPii("IBAN DE89\n3704\n0044\n0532\n0130\n00")).toBe("IBAN [number]");
   });
 
+  it("masks phones, SSNs and cards grouped with emoji or non-ASCII symbols whole", () => {
+    expect(maskPii("call 212💔555💔0102 tonight")).toBe("call [phone] tonight");
+    expect(maskPii("call +44💔7911💔123456 tonight")).toBe("call [phone] tonight");
+    expect(maskPii("call 555💔0102 tonight")).toBe("call [phone] tonight");
+    expect(maskPii("ssn 123💔45💔6789 here")).toBe("ssn [REDACTED_SSN] here");
+    expect(maskPii("card 4111💔1111💔1111💔1111 here")).toBe("card [number] here");
+    expect(maskPii("call 212★555★0102 tonight")).toBe("call [phone] tonight");
+    expect(maskPii("great job 🎉🎉 see you at 5")).toBe("great job 🎉🎉 see you at 5");
+    expect(maskPii("rated 5⭐ by 212 reviewers")).toBe("rated 5⭐ by 212 reviewers");
+  });
+
   it("preserves year and ISO date lists with repeated spaces", () => {
     expect(maskPii("Years 1996    2000    2004    2008")).toBe("Years 1996    2000    2004    2008");
     expect(maskPii("Dates 2026-12-08    2026-12-09")).toBe("Dates 2026-12-08    2026-12-09");
