@@ -39,6 +39,19 @@ export function normalizeVerifiedPartifulUrl(rawUrl: string): string | null {
   return match ? `https://partiful.com/e/${match[1]}` : null;
 }
 
+function lumaCanonicalUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return "";
+  const hostPrefixed = trimmed
+    .replace(/^(?:https?:)?\/\/(?:www\.)?lu\.ma\//i, "")
+    .replace(/^(?:www\.)?lu\.ma\//i, "");
+  if (hostPrefixed !== trimmed) return `https://lu.ma/${hostPrefixed.replace(/^\/+/, "")}`;
+  if (/^https:\/\//i.test(trimmed)) return trimmed;
+  if (/^http:\/\//i.test(trimmed)) return `https://${trimmed.slice("http://".length)}`;
+  if (trimmed.startsWith("//")) return `https:${trimmed}`;
+  return `https://lu.ma/${trimmed.replace(/^\/+/, "")}`;
+}
+
 function isCancelledOrPostponedJsonLdEvent(obj: Record<string, unknown>): boolean {
   const raw = obj.eventStatus;
   const values = typeof raw === "string" ? [raw] : Array.isArray(raw) ? raw : [];
@@ -351,11 +364,7 @@ export function parseLumaPublicCityHtml(
     if (isCancelledOrPostponedJsonLdEvent(ev)) continue;
     const title = stripInlineContacts(cleanExternalSnippet(ev.name, 140));
     const rawUrl = typeof ev.url === "string" ? ev.url.trim() : "";
-    const canonical = rawUrl.startsWith("https://")
-      ? rawUrl
-      : rawUrl
-        ? `https://lu.ma/${rawUrl.replace(/^\/+/, "")}`
-        : "";
+    const canonical = lumaCanonicalUrl(rawUrl);
     if (!title || !canonical) continue;
     const { startsAt, isPast } = parseEventDateTime(ev.startDate, nowMs);
     if (isPast) continue;
@@ -483,7 +492,7 @@ export class LumaEventsProvider implements ExternalRecProvider {
           const ev = (row.event && typeof row.event === "object" ? row.event : row) as Record<string, unknown>;
           const title = stripInlineContacts(cleanExternalSnippet(ev.name ?? ev.title, 140));
           const rawUrl = typeof ev.url === "string" ? ev.url.trim() : "";
-          const canonical = rawUrl.startsWith("https://") ? rawUrl : rawUrl ? `https://lu.ma/${rawUrl.replace(/^\/+/, "")}` : "";
+          const canonical = lumaCanonicalUrl(rawUrl);
           if (!title || !canonical) continue;
           const startsAt = parseIsoMs(ev.start_at);
           if (isEventPast(startsAt, nowMs)) continue;
