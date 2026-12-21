@@ -121,7 +121,7 @@ export class TsIncidentRunbook {
       teenReady: false,
       status: "HeldForStaff",
       teenStopTriggered: triggerTeenStop,
-      conflictSignals: input.conflictSignals.map((s) => s.trim()).filter(Boolean),
+      conflictSignals: [...new Set(input.conflictSignals.map((s) => s.trim()).filter(Boolean))],
       officerName,
       actor: input.actor,
       reason,
