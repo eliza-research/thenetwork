@@ -161,6 +161,32 @@ export function verifyAgeAssuranceSignature(
   return timingSafeEqual(a, b);
 }
 
+const MAX_DATE_MS = 8_640_000_000_000_000;
+
+function isValidTimestampMs(ms: number): boolean {
+  return Number.isFinite(ms) && Math.abs(ms) <= MAX_DATE_MS;
+}
+
+function resolveClaimedAgeBand(req: AgeAssuranceRequest, nowMs: number): VerifiedAgeBand {
+  let ageBand: VerifiedAgeBand | undefined;
+  if (req.claimedBirthDate !== undefined) {
+    const derived = ageBandFromBirthDate(req.claimedBirthDate, nowMs);
+    if (!derived) {
+      throw new Error("Unable to derive verified age band from claimedBirthDate.");
+    }
+    if (req.claimedAgeBand !== undefined && req.claimedAgeBand !== derived) {
+      throw new Error("claimedAgeBand conflicts with claimedBirthDate.");
+    }
+    ageBand = derived;
+  } else {
+    ageBand = req.claimedAgeBand;
+  }
+  if (!ageBand) {
+    throw new Error("Unable to derive verified age band from request.");
+  }
+  return ageBand;
+}
+
 function tokenFailure(
   token: SignedAgeAssuranceToken,
   secret: string,
@@ -169,24 +195,37 @@ function tokenFailure(
 ): AgeAssuranceVerificationResult | undefined {
   const denied = { ok: false, canJoinPlatform: false, isMinorBand: true, canBeAdultMatched: false };
   if (typeof token.provider !== "string" || !token.provider.trim() || (issuer !== undefined && token.provider !== issuer) ||
+      typeof token.nonce !== "string" || !token.nonce.trim() ||
       !["under_13", "minor_13_17", "adult_18_plus"].includes(token.ageBand) ||
       !Number.isSafeInteger(token.issuedAtMs) || !Number.isSafeInteger(token.expiresAtMs) ||
+      !isValidTimestampMs(token.issuedAtMs) || !isValidTimestampMs(token.expiresAtMs) ||
       token.expiresAtMs < token.issuedAtMs || !verifyAgeAssuranceSignature(token, secret)) {
     return { ...denied, reason: "invalid_signature" };
   }
-  if (nowMs > token.expiresAtMs || token.issuedAtMs > nowMs + 60_000) {
+  if (token.birthDateExact !== undefined) {
+    if (typeof token.birthDateExact !== "string") {
+      return { ...denied, reason: "invalid_signature" };
+    }
+    const derived = ageBandFromBirthDate(token.birthDateExact, token.issuedAtMs);
+    if (!derived || derived !== token.ageBand) {
+      return { ...denied, reason: "invalid_signature" };
+    }
+  }
+  if (!isValidTimestampMs(nowMs) || nowMs > token.expiresAtMs || token.issuedAtMs > nowMs + 60_000) {
     return { ...denied, reason: "token_expired" };
   }
 }
 
 export function ageBandFromBirthDate(birthDate: string, asOfMs: number): VerifiedAgeBand | null {
+  if (!isValidTimestampMs(asOfMs)) return null;
+  const now = new Date(asOfMs);
+  if (Number.isNaN(now.getTime())) return null;
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthDate.trim());
   if (!m) return null;
   const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
   if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
   const parsed = new Date(Date.UTC(y, mo - 1, d));
   if (parsed.getUTCFullYear() !== y || parsed.getUTCMonth() !== mo - 1 || parsed.getUTCDate() !== d) return null;
-  const now = new Date(asOfMs);
   let age = now.getUTCFullYear() - y;
   const curMo = now.getUTCMonth() + 1;
   const curD = now.getUTCDate();
@@ -224,12 +263,10 @@ export class MemoryAgeAssuranceAdapter implements AgeAssuranceAdapter {
   async requestAttestation(req: AgeAssuranceRequest): Promise<SignedAgeAssuranceToken> {
     assertZeroBiometricRetention(req);
     const nowMs = this.clock.now();
-    const ageBand =
-      (req.claimedBirthDate ? ageBandFromBirthDate(req.claimedBirthDate, nowMs) : null) ??
-      req.claimedAgeBand;
-    if (!ageBand) {
-      throw new Error("Unable to derive verified age band from request.");
+    if (!Number.isSafeInteger(nowMs) || !isValidTimestampMs(nowMs) || !isValidTimestampMs(nowMs + DEFAULT_TOKEN_TTL_MS)) {
+      throw new Error("Age assurance clock returned an invalid timestamp.");
     }
+    const ageBand = resolveClaimedAgeBand(req, nowMs);
     const id = ++this.seq;
     const nonce = createHash("sha256")
       .update(`${this.provider}:${id}:${nowMs}:${req.subjectId}`)
@@ -306,6 +343,13 @@ export class HttpAgeAssuranceAdapter implements AgeAssuranceAdapter {
 
   async requestAttestation(req: AgeAssuranceRequest): Promise<SignedAgeAssuranceToken> {
     assertZeroBiometricRetention(req);
+    const nowMs = this.clock.now();
+    if (!Number.isSafeInteger(nowMs) || !isValidTimestampMs(nowMs)) {
+      throw new Error("Age assurance clock returned an invalid timestamp.");
+    }
+    if (req.claimedBirthDate !== undefined) {
+      resolveClaimedAgeBand(req, nowMs);
+    }
     const res = await this.fetchImpl(`${this.baseUrl}/attest`, {
       method: "POST",
       headers: { "content-type": "application/json" },
