@@ -9,7 +9,7 @@ import type { Accounts } from "@thenetwork/platform/accounts";
 import { canMatchInApp } from "@thenetwork/platform/age";
 import { memberCommandOwner, type MemberCommandOwner } from "./member-command.ts";
 
-type ParticipationCommand = { kind: "mode"; pause: boolean; durationDays?: number; untilWeekday?: number; untilTomorrow?: boolean }
+type ParticipationCommand = { kind: "mode"; pause: boolean; walk?: boolean; durationDays?: number; untilWeekday?: number; untilTomorrow?: boolean }
   | { kind: "quiet"; hours?: [number, number]; start?: number; end?: number; ask?: "scoped" | "whole" }
   | { kind: "category"; category: Category; enable: boolean };
 
@@ -54,6 +54,8 @@ export function participationCommand(text: string): ParticipationCommand | undef
   // One mark may also come before a closing please or thanks ("Pause matching. Thanks!").
   const line = text.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim().replace(/ ?[.!]$/, "").replace(/^please /, "")
     .replace(/(?: ?[.!]|,)? (?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)$/, "");
+  const decline = /^(?:(i (?:only )?want (?:a )?(?:quiet |solo |photo )?walk (?:alone|by myself|on my own))[.,!]? (?:please )?)?(?:don['’]t|do not) (?:introduce me to anyone|match me with anyone)(?: please)?$/.exec(line);
+  if (decline) return { kind: "mode", pause: true, walk: !!decline[1] };
   const mode = /^(pause|resume) (?:my )?(?:matching|introductions|matches)$/.exec(line);
   if (mode) return { kind: "mode", pause: mode[1] === "pause" };
   const naturalPause = /^(?:(?:pause(?: me| my matching| matching| my matches| matches| my introductions| introductions)?|put me on pause)(?: (?:(for (?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d{1,2}) (?:days?|weeks?|months?))|until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)))?|pause(?: my texts| texts| my messages| messages) until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)|(?:i need to |let me )?take a break(?: (?:(for (?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d{1,2}) (?:days?|weeks?|months?))|until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)))?)$/.exec(line);
@@ -123,6 +125,7 @@ export async function saveParticipationControl(tx: SQL, accounts: Pick<Accounts,
       const resumeDay = command.untilTomorrow ? "tomorrow" : WEEKDAY_NAMES[command.untilWeekday!];
       return `Matching is paused for this app until ${resumeDay}. Say ‘resume matching’ when you're ready.`;
     }
+    if (command.pause && command.walk) return "Matching is paused for this app. For a quiet walk, choose a familiar public path in daylight and look for three details in one color. Say ‘resume matching’ when you’re ready.";
     return command.pause ? "Matching is paused for this app. Say ‘resume matching’ when you're ready." : "Matching is no longer paused for this app. Your category choices and quiet hours still apply.";
   }
 

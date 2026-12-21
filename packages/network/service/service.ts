@@ -87,7 +87,7 @@ import { profileReviewFromEnv } from "./profile-review-factory.ts";
 import { profileReadRequest, savedProfileText } from "./profile-read.ts";
 import { step as stepProfileRead } from "@thenetwork/core/rules/savedProfileRead";
 import { profileFactEditMayRead, profileFactEditMayReplay } from "@thenetwork/core/rules/profileFactEdit";
-import { memberCommandOwner, memberQuestion, publicNetworkAnswer } from "./member-command.ts";
+import { memberCommandOwner, memberQuestion, publicNetworkAnswer, skipServiceChoice } from "./member-command.ts";
 import { participationCommand, saveParticipationControl } from "./participation-controls.ts";
 import { agentSignalsOpenCase, handleAgentSignalReview, parseAgentSignals, recordAgentSignals } from "./agent-signals.ts";
 import { turnWatchMetrics } from "./turn-watch.ts";
@@ -146,7 +146,7 @@ import { peerOpportunityContactRestricted } from "./peer-opportunity-admission.t
 import { parseRescheduleCommand, RESCHEDULE_QUEUE_PREFIX } from "../src/rescheduling.ts";
 import { tzForCity } from "../src/outreach.ts";
 import { interruptionFeedbackAnswer } from "../src/interruption-feedback.ts";
-import { APP_IDS, APPS, DEFAULT_SLA_HOURS, defaultDomainsForBrand, DOMAIN_ALIAS_PATTERNS, isAppId, keywordApp, lookingFor, parseDomainCommand, POWERED_BY, splitNetworkId, stagingSiteOrigins, type AppId, type AppInfo, type DomainCommand } from "@thenetwork/platform/apps";
+import { APP_IDS, APPS, DEFAULT_SLA_HOURS, defaultDomainsForBrand, DOMAIN_ALIAS_PATTERNS, isAppId, keywordApp, enrollmentApps, parseDomainCommand, POWERED_BY, splitNetworkId, stagingSiteOrigins, type AppId, type AppInfo, type DomainCommand } from "@thenetwork/platform/apps";
 import { extractSmsAttribution } from "@thenetwork/platform/attribution-tag";
 import { handleGtmBridgeRequest, isBridgeDigestSuppressed, isGtmBridgePath, recordBridgeSuppressionDigest } from "./gtm-bridge.ts";
 import { isPostingCommand } from "../src/jobs.ts";
@@ -340,8 +340,8 @@ const PENDING_MS = DAY;
  */
 const LOOKING_FOR_DISCLOSURE = "Each app you pick will text you about it. Message frequency varies. Message and data rates may apply. Reply STOP to stop, HELP for help.";
 /** The Network's question after a join with no keyword (founder decision 2). */
-export const LOOKING_FOR_ASK = `What are you looking for: friendship, love, work, or all of these? You can pick more than one. ${LOOKING_FOR_DISCLOSURE} ${POWERED_BY}`;
-export const LOOKING_FOR_ASK_MINOR = `What are you looking for? Since you're under 18, I can help you find friendship. Reply FRIENDSHIP to start. ${LOOKING_FOR_DISCLOSURE} ${POWERED_BY}`;
+export const LOOKING_FOR_ASK = `What are you looking for? Reply FRIENDSHIP to join friends.help, LOVE to join slop.date or CAREER to join peon.biz. ALL THREE joins each service. SKIP keeps just The Network. ${LOOKING_FOR_DISCLOSURE} ${POWERED_BY}`;
+export const LOOKING_FOR_ASK_MINOR = `What are you looking for? Since you're under 18, I can help you find friends. Friends.help can suggest activities. Reply FRIENDSHIP to start. SKIP keeps just The Network. ${LOOKING_FOR_DISCLOSURE} ${POWERED_BY}`;
 export const lookingForAsk = (age: number | undefined) => (canBeMatched(age) ? LOOKING_FOR_ASK : LOOKING_FOR_ASK_MINOR);
 const listApps = (apps: AppInfo[]) => apps.map(a => a.domain).join(apps.length === 2 ? " and " : ", ");
 const SKEPTICAL_JOIN_RE = /\b(?:who is this|who are you|what is this|is this (?:a )?(?:scam|spam|bot|legit|real)|why do you need (?:my )?(?:age|birthday|dob|name)|what do you do with my (?:data|info|number)|how did you get my number|are you (?:a )?(?:bot|ai|real))\b/i;
@@ -3847,12 +3847,13 @@ export class NetworkService implements RuntimeHost {
     const profileApp = dedicated ? undefined : profileReadRequest(ev.text, this.apps)?.app;
     const survey = dedicated ? undefined : interruptionFeedbackAnswer(ev.text);
     const surveyApp = survey && isAppId(survey.app) ? survey.app : undefined;
-    const namesNetwork = !!this.inboundTurn() && !ev.mediaUrls?.length && memberQuestion(ev.text)?.namedNetwork;
+    const intent = !ev.mediaUrls?.length ? memberQuestion(ev.text) : undefined;
+    const namesNetwork = !!this.inboundTurn() && (intent?.namedNetwork || intent?.kind === "choice");
     const keywordApp = dedicated || profileApp || surveyApp ? undefined : namesNetwork ? "ntwrk" : this.namedApp(ev.text);
     const e164 = normalizePhone(ev.from);
     const bare = lower(ev.text.trim()).replace(/[.!?]+$/, "");
     const pendingEnrollmentAnswer = !!keywordApp && (bare === keywordApp || bare === publicAppId(keywordApp)) && !!this.runtimeFor(keywordApp)
-      && lookingFor(ev.text).includes(keywordApp) && !!e164 && !!await this.pendingOf(e164, "looking_for", "ntwrk")
+      && enrollmentApps(ev.text).includes(keywordApp) && !!e164 && !!await this.pendingOf(e164, "looking_for", "ntwrk")
       && !!await this.accounts.activeMembership(this.apps.ntwrk, { e164, personId: null });
     const explicitFacts = { dedicated: !!dedicated, profileApp: !!profileApp, surveyApp: !!surveyApp, pendingEnrollmentAnswer, appKeyword: !!keywordApp };
     const explicit = checkExplicitRoute(initialRoute, explicitFacts);
@@ -4166,6 +4167,15 @@ export class NetworkService implements RuntimeHost {
     if (!memberId && surveyAnswer) return "handled";
     const accountIntent = !!intentCommand
       && !refusedCommandPasses(intentCommand.kind, "target" in intentCommand && intentCommand.target.kind === "pending");
+    const visitorPlan = !memberId && !kw && memberQuestion(ev.text)?.kind === "solo";
+    if (!memberId && app.id === "ntwrk" && turn && e164 && !ev.mediaUrls?.length && (soloEvents || visitorPlan || profileRead)) {
+      const floor = await this.accounts.lowestAge(e164, await this.accounts.personFor(e164));
+      if (floor !== undefined && !canJoinApp(floor, app)) return declineAtAge();
+      if (await this.people.isSuppressed(this.phoneKey(e164)) || await this.accounts.held(e164)) return "held";
+      const answer = soloEvents || visitorPlan ? publicNetworkAnswer("solo") : "I can only show a profile to a verified member in this app.";
+      if (answer) await this.direct(rt, ev.from, answer, `sys:${rowId}`, "reply");
+      return "join_asked";
+    }
     if (!memberId && (profileRead || accountIntent || controls || calendar || travel || travelCancel || soloEvents)) {
       return controls ? "participation_controls" : calendar ? "calendar_invite" : travel || travelCancel ? "travel_presence" : soloEvents ? "solo_events" : "handled";
     }
@@ -4207,8 +4217,21 @@ export class NetworkService implements RuntimeHost {
       if (!kw && e164 && /^\s*unshare\W*$/i.test(ev.text)) return this.unshare(rt, app, memberId, e164, ev, rowId);
       // The answer to The Network's "what are you looking for?": enroll in the apps they named.
       if (!intentCommand && !controls && !calendar && !travel && !soloEvents && shouldReadLookingFor(!!kw, !!profileRead, app.id === "ntwrk") && e164 && (await this.pendingOf(e164, "looking_for"))) {
-        const wants = lookingFor(ev.text).filter(a => namedOtherApp(a, a !== "ntwrk" && !!this.runtimeFor(a)));
-        if (wants.length) return this.enroll(rt, memberId, e164, wants, ev, rowId);
+        const wants = ev.mediaUrls?.length ? [] : enrollmentApps(ev.text).filter(a => namedOtherApp(a, a !== "ntwrk" && !!this.runtimeFor(a)));
+        if (wants.length || skipServiceChoice(ev.text)) {
+          const settled = await this.people.withLock(`join:${e164}`, async () => {
+            const offer = await this.pendingOf(e164, "looking_for", "ntwrk");
+            const binding = await this.accounts.activeMembership(this.apps.ntwrk, { e164, personId: null });
+            if (!binding || binding.membership.memberId !== memberId || !offer || offer.at > this.consentAt(ev)) return;
+            if (await this.accounts.hasActiveSafetyHoldOrQuarantine(binding.person.id)) return;
+            if (!wants.length) {
+              await this.people.deletePending(this.phoneKey(e164), "looking_for", "ntwrk");
+              return;
+            }
+            return this.enroll(rt, memberId, e164, wants, ev, rowId);
+          });
+          if (settled) return settled;
+        }
       }
       const domainCmd = !kw && !leavingId && !profileRead && !intentCommand && !calendar && !travel && !soloEvents
         && !factCommand && !gatheringRsvp && !gatheringFollowup && !surveyAnswer
@@ -4783,6 +4806,12 @@ export class NetworkService implements RuntimeHost {
     const question = memberQuestion(text);
     const info = question && publicNetworkAnswer(question.kind);
     if (info) return info;
+    if (question?.kind === "membership") return "You’re a member of The Network. To check your saved details, text SHOW MY NETWORK PROFILE. Ask MY DOMAINS for your active categories.";
+    if (question?.kind === "choice") {
+      const age = await this.accountsFor(tx).lowestAge(e164, binding.person);
+      const next = canBeMatched(age) ? "Friendship is for activities, Love is for dating, and Career is for work." : "Friends helps with shared activities.";
+      return `${next} I didn’t enroll you. You can skip these extras and ask for a solo idea.`;
+    }
     const paused = effectiveParticipation(binding.member, this.clock.now()).state === "paused";
     const regionOn = rt.matchingAllowed && matching && binding.member.home_city === rt.city;
     const status = !regionOn
@@ -4790,7 +4819,14 @@ export class NetworkService implements RuntimeHost {
       : paused ? "You paused introductions. Say “resume matching” to turn them back on."
       : question ? "Introductions are open in your area. That alone doesn’t confirm your eligibility or a match."
       : "This message didn’t start a new search. Tell me who you’d like to meet.";
-    if (!question) return `You’ve already joined The Network. ${status} Ask “Anything fun?” for public events.`;
+    if (!question) {
+      const optionalSources = rt.app.id === "ntwrk" && this.env.PLATFORM_ENV === "staging"
+        && this.env.NETWORK_PROFILE_CONNECTIONS === "private-pilot" && stagingSiteOrigins(this.env).ntwrk;
+      const next = optionalSources
+        ? "Want help adding interests or free time? Text CONNECT for your assistant, Gmail or Calendar."
+        : "Ask “Anything fun?” for public events.";
+      return `You’ve already joined The Network. ${status} ${next}`;
+    }
     const alert = question.kind === "notification" ? " I can’t promise a match alert." : "";
     return `${status}${alert}${this.notify ? " Text UPDATES to check your inbox." : ""}`;
   }
@@ -5107,7 +5143,7 @@ export class NetworkService implements RuntimeHost {
             const useFallback = this.env.NETWORK_EXTERNAL_FALLBACK === "1" || this.env.NETWORK_EXTERNAL_FALLBACK === "true"
               ? this.fallback
               : undefined;
-            const reply = await soloConciergeReply(tx, accounts, owner, soloEvents, now, ev.receivedAt, useFallback);
+            const reply = await soloConciergeReply(tx, accounts, owner, soloEvents, now, ev.receivedAt, useFallback, { statedArea: n.member(memberId).learned.area });
             if (!reply) return;
             rt.unit.inbound = inbound;
             rt.collectedMemberReply(memberId, `sys:${rowId}`, reply.body, "solo_events", reply.publicLinks);
@@ -5352,8 +5388,10 @@ export class NetworkService implements RuntimeHost {
         rt.unit.memberCommand = tx => this.saveCofounderIntent(tx, rt, rowId, signedDirect.from, intent);
       } : undefined;
       try {
+        const textSignup = !!signedDirect && !!stageIntent && !keyword && rt.app.id === "ntwrk" && n.member(memberId).awaiting?.kind === "interview"
+          && (await this.people.lastConsent(signedDirect.from, rt.app.id)).app?.source === "inbound_message";
         disposition = await n.onInbound({ id: rowId, memberId, body: ev.text, ts: signedDirect ? Math.min(t, ev.receivedAt) : t, channel,
-          ...(signedDirect ? { signedReceivedAt: ev.receivedAt } : {}),
+          ...(signedDirect ? { signedReceivedAt: ev.receivedAt, textSignup } : {}),
           ...(keyword ? { keyword } : {}), ...(fromAssistant ? { source: "mcp" as const, ...(allowOnboardingReply ? { allowOnboardingReply: true } : {}) } : {}) }, stageIntent, reportReply?.choice);
       } finally { rt.replyingTo = undefined; }
       if (rt.unit.memberCommand) return "cofounder_intent" as const;
@@ -5747,7 +5785,8 @@ export class NetworkService implements RuntimeHost {
       ...(smsExtracted.attribution ?? {}),
     };
     const hasSmsAttribution = Object.keys(mergedSmsAttribution).length > 0;
-    const said = pendingJoinAnswer(ev.text, this.appWords(), dayKey, p);
+    const correctedCity = p?.name && p.age != null ? homeCityOf(ev.text) : undefined;
+    const said: ReturnType<typeof parseJoinText> = correctedCity ? { homeCity: correctedCity } : pendingJoinAnswer(ev.text, this.appWords(), dayKey, p);
     const age = said.unclearDate || said.ageConflict ? undefined : lowestAge(said.age, p?.age);
     const name = said.name ?? p?.name ?? undefined;
     const birthDate = said.birthDate ?? (p?.age !== null ? p?.birthDate ?? undefined : undefined);
@@ -5759,7 +5798,11 @@ export class NetworkService implements RuntimeHost {
         floorRefused: floor !== undefined && !canJoinApp(floor, app) },
     });
     const requestHome = async (): Promise<InboundOutcome> => {
-      await this.direct(rt, ev.from, ALL_LAUNCH_CITIES_HOME_ASK, `sys:${rowId}`, "reply");
+      if (name || age !== undefined) {
+        await this.people.putPending({ phoneHash: key, kind: "join", app: app.id, name: name ?? null, age: age ?? null, birthDate: birthDate ?? null, at: t });
+      }
+      const cityQuestion = name && age !== undefined ? "Which home city should I use? Reply New York, San Francisco, Los Angeles, Chicago or Miami. You can also skip signup." : ALL_LAUNCH_CITIES_HOME_ASK;
+      await this.direct(rt, ev.from, cityQuestion, `sys:${rowId}`, "reply");
       return "join_asked";
     };
     const declineAge = async (stated: boolean): Promise<InboundOutcome> => {
@@ -5774,13 +5817,12 @@ export class NetworkService implements RuntimeHost {
     // A question during signup must never supply a name or consent. Preserve the
     // pending answer and apply the same recorded age floor and reply limits.
     const question = memberQuestion(ev.text);
-    if (question || (p?.age != null && !p.name && /[?？]/u.test(ev.text) && statedAge === undefined)) {
+    if (question || (p?.age != null && !p.name && /[?？]/u.test(ev.text) && statedAge === undefined) || (sharedNetwork && /[?？]/u.test(ev.text) && statedAge === undefined)) {
       if (floor !== undefined && !canJoinApp(floor, app)) return declineAge(false);
       const info = sharedNetwork && this.inboundTurn() && question && !ev.mediaUrls?.length
-        ? publicNetworkAnswer(question.kind) ?? "I need an active Network membership to check introductions."
+        ? publicNetworkAnswer(question.kind) ?? (question.kind === "choice" ? "Each optional service has separate texts. I haven’t signed you up." : "I need an active Network membership to check introductions.")
         : undefined;
-      const prompt = p?.age != null && !p.name ? c.joinNeedName
-        : info && !p ? "To start signup, text JOIN NETWORK." : ask;
+      const prompt = info ? "To start signup, text JOIN NETWORK." : p?.age != null && !p.name ? c.joinNeedName : ask;
       const { count } = await this.people.hit(`join_ask:${app.id}:${key}`, DAY, t);
       if (count <= 3) await this.direct(rt, ev.from, info ? `${info} ${prompt}` : prompt, `sys:${rowId}`, "reply");
       return "join_asked";
@@ -5862,7 +5904,7 @@ export class NetworkService implements RuntimeHost {
         await this.memberMessage(rt, membership.memberId, ev, rowId, undefined);
         await rt.unitOfWork(() => { rt.system(membership.memberId, `ask:${rowId}`, askText, "reply", "info"); });
       } else {
-        const greeting = `Hi ${name}, welcome to ${app.name}.`;
+        const greeting = `Hi ${name}, you’re in ${app.name}. ${rt.matchingAllowed ? "" : "New introductions are paused. "}Ask “Anything fun this week?” for a solo idea.`;
         await rt.unitOfWork(async n => {
           n.registerJoined(membership.memberId as MemberId);
           rt.unit.inbound = { id: rowId, member_id: membership.memberId, direction: "inbound", channel: ev.transport === "sms" ? "sms" : "imessage", body: ev.text, status: "received", type: null, opportunity_id: null, proactive: false, system: false, ts: new Date(t) };
@@ -5936,7 +5978,7 @@ export class NetworkService implements RuntimeHost {
     await this.people.deletePending(key, "looking_for");
     return rt.unitOfWork(async () => {
       rt.unit.inbound = { id: rowId, member_id: memberId, direction: "inbound", channel: ev.transport === "sms" ? "sms" : "imessage", body: ev.text, status: "received", type: null, opportunity_id: null, proactive: false, system: false, ts: new Date(t) };
-      if (joined.length) rt.system(memberId, `sys:${rowId}`, enrolledText(joined), "reply", "info");
+      rt.system(memberId, `sys:${rowId}`, joined.length ? enrolledText(joined) : "I didn’t add another service. You can stay here and ask me for a plan.", "reply", "info");
       return "handled" as const;
     });
   }
@@ -7353,7 +7395,8 @@ export class NetworkService implements RuntimeHost {
         const memberId = handled.memberId;
         const period = soloConciergeRequest(input.text);
         const useFallback = this.externalFallbackEnabled() ? this.fallback : undefined;
-        const live = rt && memberId && period && await rt.scoped(tx => soloConciergeReply(
+        const live = rt && memberId && period && await rt.readState(n => n.exportState().members.find(m => m.id === memberId)?.learned.area)
+          .then(statedArea => rt.scoped(tx => soloConciergeReply(
           tx,
           this.accountsFor(tx),
           { app: rt.app, memberId, e164: input.from },
@@ -7361,8 +7404,8 @@ export class NetworkService implements RuntimeHost {
           this.clock.now(),
           input.receivedAt,
           useFallback,
-          { replay: true },
-        )).catch(() => null);
+          { replay: true, statedArea },
+        ))).catch(() => null);
         if (live === null) return json({error: "concierge_unavailable", retryable: true}, 503);
         const available = typeof live === "object" && live !== null;
         if (!soloReplyReplayAllowed(available, available && handled.replies.length === 1 && handled.replies[0] === live.body)) {

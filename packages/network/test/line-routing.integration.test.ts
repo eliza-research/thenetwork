@@ -10,7 +10,7 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
 import { dropDb, pgAvailable } from "../../db/test/pg.ts";
 import { cloneTestDb, devPgUp } from "../../db/dev-pg.ts";
-import { APPS, keywordApp, lookingForReading, type AppId } from "../../platform/src/apps.ts";
+import { APPS, keywordApp, lookingFor, lookingForReading, type AppId } from "../../platform/src/apps.ts";
 import { detectKeyword } from "../../platform/src/consent.ts";
 import { DryRunAdapter } from "../service/channel.ts";
 import { NetworkService, parseJoinText, WEBHOOK_PATH } from "../service/service.ts";
@@ -19,7 +19,7 @@ import { START } from "./mini.ts";
 type Row =
   | { kind: "first"; text: string; reading: { command: string; app: AppId | null }; decision: { outcome: string; app: AppId } }
   | { kind: "join"; text: string; reading: { age: number | null; name?: string }; decision: { outcome: string } }
-  | { kind: "lookingFor"; text: string; reading: Record<string, unknown>; decision: { apps: AppId[] } };
+  | { kind: "lookingFor"; text: string; explicitChoice?: true; reading: Record<string, unknown>; decision: { apps: AppId[] } };
 
 const REPO = resolve(import.meta.dirname, "../../..");
 const ROWS: Row[] = readFileSync(`${REPO}/packages/sim/evals/network/line-routing.jsonl`, "utf8").trim().split("\n").map(l => JSON.parse(l) as Row);
@@ -262,8 +262,16 @@ describe.skipIf(!pgAvailable)("shared-line routing corpus through the inbound pa
       expect(await text(s, clock, from, "hey")).toBe("join_asked");
       expect(await text(s, clock, from, "Mo, 30")).toBe("joined");
       await text(s, clock, from, row.text);
-      const apps = (await activeApps(from)).filter(a => a !== "ntwrk").sort((a, b) => ENROLL_ORDER.indexOf(a) - ENROLL_ORDER.indexOf(b));
-      compare(misses, row.text, { reading: lookingForReading(row.text), decision: { apps } }, { reading: row.reading, decision: row.decision });
+      const joined = async () => (await activeApps(from)).filter(a => a !== "ntwrk").sort((a, b) => ENROLL_ORDER.indexOf(a) - ENROLL_ORDER.indexOf(b));
+      const first = await joined();
+      const grants = await sql<{ app_id: string }[]>`select app_id from platform.consent_events where e164=${from} and source='looking_for'`;
+      const consent = grants.map(r => r.app_id).sort((a, b) => ENROLL_ORDER.indexOf(a) - ENROLL_ORDER.indexOf(b));
+      const approved = row.explicitChoice ? row.decision.apps : [];
+      compare(misses, row.text, { reading: lookingForReading(row.text), interpreted: lookingFor(row.text), first, consent },
+        { reading: row.reading, interpreted: row.decision.apps, first: approved, consent: approved });
+      // For an interest without permission, a later explicit choice must still work.
+      if (!row.explicitChoice && row.decision.apps.length) await text(s, clock, from, row.decision.apps.join(" and "));
+      compare(misses, row.text, { apps: await joined() }, row.decision);
     }
     expect(misses).toEqual([]);
   }, T);

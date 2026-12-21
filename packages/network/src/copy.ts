@@ -279,7 +279,7 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   crewNotFormed: "Not enough people for a weekly crew this time. I'll keep you in mind for the next plan.",
   // Joining by text (the platform service, before a member record exists). Nothing is stored until the age check passes.
   /** First message from someone who is not a member of an open app. */
-  joinAsk: (minAge: number) => `Hi, I'm ${b.agent} (an AI). To join ${b.name}, reply with your first name and your birthday (month, day and year). You need to be ${minAge} or older. Reply STOP anytime to opt out.`,
+  joinAsk: (minAge: number) => b.name === "the Network" ? `To join (${minAge}+), reply with your first name, birthday (month, day and year) and home city. You’ll get recurring texts. Message frequency varies. Message and data rates may apply. STOP to stop, HELP for help. For a solo idea without joining, text PLAN FOR ME.` : `Hi, I'm ${b.agent} (an AI). To join ${b.name}, reply with your first name and your birthday (month, day and year). You need to be ${minAge} or older. Reply STOP anytime to opt out.`,
   invited: (minAge: number) => `Hi, I'm ${b.agent} (an AI). You're invited to join ${b.name}. To accept, reply with your first name and your birthday (month, day and year). You need to be ${minAge} or older. Reply STOP anytime to opt out.`,
   /** An age came, but no first name. */
   joinNeedName: "Thanks. And your first name?",

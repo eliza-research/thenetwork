@@ -151,6 +151,28 @@ test("signed answers to the enrollment question require a positive app choice", 
     { text: "I'm not interested at all", apps: [] },
     { text: "Friends, that's all", apps: ["friendship"] },
     { text: "Not everything", apps: [] },
+    { text: "I don’t want friends, dating and work", apps: [] },
+    { text: "No work, friends, dating", apps: [] },
+    { text: "No friends, dating", apps: [] },
+    { text: "Everything except friends, dating and work", apps: [] },
+    { text: "No work, all three", apps: [] },
+    { text: "give me all of them", apps: ["friendship", "love"] },
+    { text: "Friends?", apps: [] },
+    { text: "I want a climbing partner", apps: [] },
+    { text: "What does dating mean?", apps: [] },
+    { text: "Will my friends see me?", apps: [] },
+    { text: "I already have a girlfriend", apps: [] },
+    { text: "I don't have a job", apps: [] },
+    { text: "A job", apps: [] },
+    { text: "Dating isn't my thing", apps: [] },
+    { text: "Partner", apps: [] },
+    { text: "No idea. Friends I guess", apps: [] },
+    { text: "All three?", apps: [] },
+    { text: "Maybe dating later.", apps: [] },
+    { text: "I want friends. What does work include?", apps: [] },
+    { text: "I just want to talk to a human about work", apps: [] },
+    { text: "My friend asked me to type dating", apps: [] },
+    { text: "I don’t want dating or work, just friends", apps: ["friendship"] },
     { text: "love", apps: ["love"] },
     { text: "friendship", apps: ["friendship"] },
     { text: "All apps except dating", apps: ["friendship"] },
@@ -158,7 +180,7 @@ test("signed answers to the enrollment question require a positive app choice", 
   ];
   const actual = [];
   for (const [i, { text, apps }] of cases.entries()) {
-    const phone = `+1212555076${i}`;
+    const phone = `+1212555${String(1200 + i)}`;
     const send = async (step: string, input: string) => {
       clock.advance(MINUTE);
       expect((await post(turn(`looking-for-${i}-${step}`, phone, input))).status).toBe(200);
@@ -1726,7 +1748,7 @@ test("a bare Friends answer to the pending shared-line question enrolls the curr
   expect(await say("enrollment-route-profile", "Ari, 29")).toMatchObject({ app: "ntwrk", reason: "joined" });
   const pending = () => service.people.getPending(service.accounts.phoneHash(phone), "looking_for");
   expect(await pending()).toMatchObject({ app: "ntwrk" });
-  expect(await sql`select status, body like 'What are you looking for:%' as disclosed
+  expect(await sql`select status, body like '%FRIENDSHIP%friends.help%LOVE%slop.date%CAREER%peon.biz%SKIP%Message frequency varies.%' as disclosed
     from network.messages where id='ask:in:blooio:enrollment-route-profile'`).toEqual([{ status: "collected", disclosed: true }]);
   expect(await say("enrollment-route-explicit", "join friends")).toMatchObject({ app: publicAppId("friendship"), reason: "join_asked" });
   expect(await pending()).toMatchObject({ app: "ntwrk" });
@@ -1779,6 +1801,43 @@ test("a signed shared-line reply to a live Friendship probe stays in Friendship 
   ]);
   expect(await ntwrkMessages()).toEqual(before);
   expect(await service.people.getMembership(person.id, "ntwrk")).toEqual(ntwrk);
+}, 60_000);
+
+// spec/lineRouting.md and spec/participationControls.md. Follow a signed conversation through the public commands.
+test("a visitor can ask for a plan after signup prompts and a member can get help and decline introductions", async () => {
+  const phone = "+12125551441", before = escaped;
+  let i = 0;
+  const say = async (text: string) => {
+    clock.advance(MINUTE);
+    const response = await post(turn(`solo-onboarding-${++i}`, phone, text));
+    expect(response.status).toBe(200);
+    return (await response.json() as { replies: string[] }).replies.join(" ");
+  };
+  for (const text of ["JOIN NETWORK", "hello", "hi"]) await say(text);
+  expect(await say("PLAN FOR ME")).toMatch(/photo walk/i);
+  expect(await service.accounts.personFor(phone)).toBeFalsy();
+  expect(await say("Ari, 30")).toContain("FRIENDSHIP");
+  expect(await say("How can I contact support?")).toContain("HELP");
+  expect(await say("Can I get a copy of my data?")).toContain("HELP");
+  expect(await say("Anything fun this week?")).toMatch(/home city/i);
+  expect(await say("I want a quiet walk by myself. Please don’t introduce me to anyone.")).toMatch(/paused.+walk/i);
+  expect(await say("Is matching on?")).toMatch(/you paused/i);
+  expect(await sql`select app_id from platform.consent_events where e164=${phone} and source='looking_for'`).toHaveLength(0);
+  expect(escaped).toBe(before);
+}, 60_000);
+
+test("finishing the Network interview on the shared line offers a next step", async () => {
+  const phone = "+12125551442";
+  let i = 0;
+  const say = async (text: string) => {
+    clock.advance(MINUTE);
+    const response = await post(turn(`solo-ending-${++i}`, phone, text));
+    expect(response.status).toBe(200);
+    return (await response.json() as { replies: string[] }).replies.join(" ");
+  };
+  for (const text of ["JOIN NETWORK", "Mia, 29, New York", "FRIENDS", "I live in Brooklyn and like climbing."]) await say(text);
+  expect(await say("Tuesday evenings")).toMatch(/small groups/i);
+  expect(await say("One on one")).toMatch(/PLAN FOR ME/i);
 }, 60_000);
 
 // spec/textEnrollment.md, "A pending join routes only a possible join answer"

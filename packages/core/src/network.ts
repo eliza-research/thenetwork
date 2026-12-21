@@ -136,6 +136,8 @@ export interface InboundMessage {
    */
   source?: "mcp";
   allowOnboardingReply?: boolean;
+  /** The verified text conversation is the member’s signup surface. */
+  textSignup?: boolean;
 }
 
 export interface MeetingReport {

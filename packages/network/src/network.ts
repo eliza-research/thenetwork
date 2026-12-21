@@ -162,7 +162,7 @@ import { currentPairAllowed } from "@thenetwork/core/rules/currentPairRestrictio
 import { draftUsesMatchingSlot, newMatchCategoryAllowed, newMatchParticipationAllowed, replacementCanTakeRole, reviewDraftWasUnsent } from "@thenetwork/core/rules/newMatchParticipation";
 import { allDesireById, DESIRES, INTERESTS, skillDefByTag, skillFirstPerson, SKILLS, type DesireDef } from "@thenetwork/engine/src/packs/network/vocabulary.ts";
 import { birthdayRecorded, minorNoticeFor, minorScopeNoticeDue, scopeNoticeTurnOpens, soloTeenApp, statedAgeNow, teenBirthDateContradicted, type MinorNotice } from "@thenetwork/core/rules/textEnrollment";
-import { againDeclineForCounterpart, ageAnswer, agesStated, allergyRetracted, attendanceRefusal, availabilityTags, bareYesNoAnswer, birthChoiceAnswer, birthDateAnswer, birthDateStated, classify, classifyStructuredTags, counterTimeChoices, explicitlyBusyThisWeek, explicitRepeatRequest, EXACT_COUNTER_DAY, extractCofounderDetails, extractProfile, extractRedLineTags, feedbackOf, redLineAdditionStated, isCompleteParticipationRefusal, isNamedProbeTime, isProbeCounterTime, NOBODY_CAME, consentOf, normText, parseProbeReply, planAgainOf, plansPlaceQuestionFor, plansPlaceQuestionForCity, probeCounterTimeDecision, publicPlanLocation, sentencesOf, statedAge, unclearBirthDateAnswer, type BirthChoice, type Classified, type CofounderDetails, type Profile, type TimeOption } from "./classify.ts";
+import { againDeclineForCounterpart, ageAnswer, agesStated, asksForPhotoCompany, allergyRetracted, attendanceRefusal, availabilityTags, bareYesNoAnswer, birthChoiceAnswer, birthDateAnswer, birthDateStated, classify, classifyStructuredTags, counterTimeChoices, explicitlyBusyThisWeek, explicitRepeatRequest, EXACT_COUNTER_DAY, extractCofounderDetails, extractProfile, extractRedLineTags, feedbackOf, redLineAdditionStated, isCompleteParticipationRefusal, isNamedProbeTime, isProbeCounterTime, NOBODY_CAME, consentOf, normText, parseProbeReply, planAgainOf, plansPlaceQuestionFor, plansPlaceQuestionForCity, probeCounterTimeDecision, publicPlanLocation, sentencesOf, statedAge, unclearBirthDateAnswer, type BirthChoice, type Classified, type CofounderDetails, type Profile, type TimeOption } from "./classify.ts";
 import { mergeConsent, type Understand, type Understood } from "./extract.ts";
 import {
   directInviteVouch, inviteReviewContactToken, inviteReviewReference, inviteVouchEvidence, inviteVouchRisk, isMemberInvitationLink,
@@ -2469,7 +2469,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       return this.invite(m, friend);
     }
     if (aw?.kind === "growth") m.awaiting = undefined; // they moved on; don't swallow what they said
-    return this.requestIntake(m, aw, c, body, c.kind === "plans_request" || (c.kind === "people_request" && c.directPeopleAsk === true));
+    return this.requestIntake(m, aw, c, body, c.kind === "plans_request" || (c.kind === "people_request" && c.directPeopleAsk === true), msg.textSignup);
   }
 
   private learnAssistantProfile(m: MemberState, c: Classified, parsed: Classified, body: string, causeId: string) {
@@ -2481,11 +2481,11 @@ export class ConsentNetwork implements NetworkUnderTest {
     return this.requestIntake(m, interview, c, body, false);
   }
 
-  private requestIntake(m: MemberState, aw: MemberState["awaiting"], c: Classified, body: string, directRequest: boolean) {
+  private requestIntake(m: MemberState, aw: MemberState["awaiting"], c: Classified, body: string, directRequest: boolean, textSignup = false) {
     const isRequest = c.kind === "people_request" || c.kind === "plans_request";
     // A profile answer teaches us about the member. A direct ask can move past the initial interview.
     if (learnDuringRequestIntake(aw?.kind === "interview", m.stage !== "active", directRequest)) {
-      this.onInterviewAnswer(m, body);
+      this.onInterviewAnswer(m, body, textSignup);
       // Only specific wants (a band, a climbing partner, a mentor): "new friends" is what everyone says.
       if (this.opts.onboardingRequests && c.kind === "people_request" && c.desireId && c.category !== "social" && !m.minor) this.openRequest(m, c, { quiet: true });
       return;
@@ -3277,6 +3277,9 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (!x.area && u.area) { x.area = u.area; delete x.areaUnknown; }
       if (!x.targetCity && u.targetCity) x.targetCity = u.targetCity;
     }
+    if (x.desireIds.includes("photo_walks") && !asksForPhotoCompany(body)) {
+      x.desireIds = x.desireIds.filter(id => id !== "photo_walks");
+    }
     const redLines = [...new Set([...extractedRedLines, ...(u?.redLines ?? [])])];
     const now = this.now();
     x.interests.forEach(t => m.learned.interests.add(t));
@@ -3431,7 +3434,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     return true;
   }
 
-  private onInterviewAnswer(m: MemberState, body: string) {
+  private onInterviewAnswer(m: MemberState, body: string, textSignup = false) {
     this.learnFrom(m, body);
     m.awaiting = undefined;
     const silentMcp = this.turnSilentMcp;
@@ -3445,6 +3448,14 @@ export class ConsentNetwork implements NetworkUnderTest {
       m.stage = next;
       if (!silentMcp) this.send(m, text, { type: "question", proactive: false }, "interview", { hook: { t: "interview" } });
     };
+    const finish = () => {
+      m.stage = "active";
+      if (silentMcp) return;
+      if (textSignup && this.app.id === "ntwrk" && this.memberReply && this.replyTo === m.id) {
+        const status = this.matchingEnabled() ? "I’ll ask before an introduction." : "New introductions are paused.";
+        this.ack(m, `That’s enough to get started. ${status} Text PLAN FOR ME for a solo idea.`, { direct: true });
+      } else this.ack(m, copy.ackLearned);
+    };
     const hasArea = Boolean(m.area);
     const hasAvail = m.learned.eveningsOpen !== undefined || (m.availability?.length ?? 0) > 0;
     const hasQ2 = hasArea && hasAvail;
@@ -3455,17 +3466,13 @@ export class ConsentNetwork implements NetworkUnderTest {
         return ask("q2", q2Text);
       }
       if (!hasQ3) return ask("q3", copy.interview.format);
-      m.stage = "active";
-      if (!silentMcp) this.ack(m, copy.ackLearned);
-      return;
+      return finish();
     }
     if (m.stage === "q2") {
       if (!hasQ3) return ask("q3", copy.interview.format);
-      m.stage = "active";
-      if (!silentMcp) this.ack(m, copy.ackLearned);
-      return;
+      return finish();
     }
-    if (m.stage === "q3") m.stage = "active";
+    if (m.stage === "q3") return finish();
     if (!silentMcp) this.ack(m, copy.ackLearned);
   }
 
