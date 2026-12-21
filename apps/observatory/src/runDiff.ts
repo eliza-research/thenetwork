@@ -9,7 +9,8 @@ function diffRecord(a: Record<string, number | number[]>, b: Record<string, numb
   for (const k of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) {
     const x = a[k], y = b[k];
     if (Array.isArray(x) || Array.isArray(y)) continue; // the Lorenz curve: not a number
-    const av = x ?? 0, bv = y ?? 0;
+    const av = typeof x === "number" && Number.isFinite(x) ? x : 0;
+    const bv = typeof y === "number" && Number.isFinite(y) ? y : 0;
     out[k] = { a: av, b: bv, delta: Math.round((bv - av) * 1e6) / 1e6 };
   }
   return out;
