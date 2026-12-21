@@ -102,3 +102,16 @@ test("a counteroffer earns no acceptance, points, mission, introduced edge or fl
   expect(scoreOpportunity(opportunity).points).toBe(20);
   expect(counts()).toEqual({ total: 2, members: [1, 1] });
 });
+
+test("a group member who changes their mind moves the declines count with their status", () => {
+  const { store, opportunity, reply } = simulatedOpportunity(["a", "b", "c"]);
+  reply("a", "decline");
+  expect(store.counts.declines).toBe(1);
+  reply("a", "accept");
+  expect(opportunity.status.a).toBe("accepted");
+  expect(store.counts.declines).toBe(0);
+  reply("a", "decline");
+  expect(store.counts.declines).toBe(1);
+  reply("a", "counter");
+  expect(store.counts.declines).toBe(0);
+});
