@@ -2115,7 +2115,13 @@ export class GithubPublicTalentProvider implements ExternalRecProvider {
         }
       }
       if (row.hireable === false) continue;
-      const displayName = stripInlineContacts(cleanExternalSnippet(row.name ?? login, 80));
+      // Same cleaning the summary gets, plus embedded handles (Jane@janedev)
+      // that stripInlineContacts only removes when space/punct separated.
+      const displayName = stripInlineContacts(cleanExternalSnippet(row.name ?? login, 80))
+        .replace(/@[a-z0-9_][a-z0-9_.-]*/gi, "")
+        .replace(/\(\s*\)/g, "")
+        .replace(/\s+/g, " ")
+        .trim() || "GitHub developer";
       const bio = stripInlineContacts(cleanExternalSnippet(row.bio ?? row.summary ?? "", 220));
       const company = stripInlineContacts(cleanExternalSnippet(row.company ?? "", 80));
       const location = stripInlineContacts(cleanExternalSnippet(row.location ?? "", 80));
