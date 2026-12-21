@@ -508,6 +508,15 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
     while (!p.partner && invited.length < p.invited.length && alternates.length) invited.push(alternates.shift()!);
     if (invited.length < (p.partner ? 2 : Math.min(p.quorum, 3))) return null;
     if (!p.partner && invited.length < pcfg.size.min && source === "new") return null;
+    // spec/friendshipWeek.md: a repeat rechecks the current fit of every seat.
+    // Red lines stated since the first meetup (or a venue record that lost a
+    // verified flag) must fail closed, as they do for new plans. The visited
+    // exclusion in venueFits must not apply: the repeat venue was visited.
+    if (source !== "new" && source !== "partner" && venue) {
+      const roster = [...invited, ...alternates];
+      if (!roster.every(id => w.get(id)!.m.age >= venue.ageMin)) return null;
+      if (!venueFitsRedLines(venue, a, roster, p.window.start)) return null;
+    }
     const plan: FriendshipPlan = {
       ...p, invited, alternates, minutes, source, options: [p.window],
       ...(venue ? { venueId: venue.id, place: { name: venue.name, area: venue.area } } : {}),
