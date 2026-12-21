@@ -16,6 +16,9 @@ const spelledPhone = (run: string) => {
   return digits >= 7 && parts.some(p => !/^\d+$/.test(p));
 };
 const APPS = "(?:ig|insta|instagram|snap|snapchat|tiktok|twitter|telegram|whatsapp|discord|venmo|cashapp|cash app|kik|signal)";
+// The same apps spelled out letter by letter: "i g: samlee_nyc", "i.n.s.t.a: samlee", "t-g samlee".
+const SPACED_APPS = ["ig", "insta", "instagram", "snap", "snapchat", "tiktok", "twitter", "telegram", "tg", "whatsapp", "discord", "venmo", "cashapp", "kik", "signal"]
+  .map(app => app.split("").join("[ \\t.\\-_*~·]?")).join("|");
 /** Console-only masks, run before the guard's (a card number would otherwise be cut into a phone and a digit). */
 const EXTRA: { re: RegExp; label: string; keep?: boolean; when?: (match: string) => boolean }[] = [
   // Defanged addresses the leak guard reads through contactVariants: "sam[@]gmail.com",
@@ -26,12 +29,18 @@ const EXTRA: { re: RegExp; label: string; keep?: boolean; when?: (match: string)
   { re: /\b[a-z0-9-]+\s{0,3}[[({<]\s{0,3}(?:\.|dot)\s{0,3}[\])}>]\s{0,3}[a-z]{2,}(?:\/\S*)?/gi, label: "[link]" },
   // A phone grouped with middle dots: "212·555·0102", "555·0102".
   { re: /\b(?:\+?\d{1,3}[·•・])?\d{3}[·•・](?:\d{3}[·•・])?\d{4}\b/g, label: "[phone]" },
+  // A phone grouped with symbols: "212*555*0102", "212 # 555 # 0102", "+44:7911:123456".
+  { re: /(?<![\d+])(?:\+\d{1,3}\s*[*#|~:]\s*)?\d{3,4}\s*[*#|~:]\s*(?:\d{3,4}\s*[*#|~:]\s*)?\d{4,6}\b/g, label: "[phone]" },
   // Number words and digit groups in a row that hold 7 or more digits: "five five five, oh one two three", "212 five five five 0114".
   { re: new RegExp(`\\b${NUM_WORD}(?:[\\s,.\\-]+${NUM_WORD}){2,}\\b`, "gi"), label: "[phone]", when: spelledPhone },
   // "insta: maya.rose", "venmo: maya-rose", "snap = mayaxo": the app, a colon, the handle, hyphens included.
-  { re: new RegExp(`(\\b${APPS}\\s*[:=]\\s*)[@$]?(?:[a-z0-9_.]{2,}(?:-[a-z0-9_.]+)+|[a-z0-9_.]{3,})`, "gi"), label: "[handle]", keep: true },
+  // The app may also be spelled out letter by letter: "i g: maya.rose", "i.n.s.t.a: maya.rose".
+  { re: new RegExp(`(\\b(?:${APPS}|${SPACED_APPS})\\s*[:=]\\s*)[@$]?(?:[a-z0-9_.]{2,}(?:-[a-z0-9_.]+)+|[a-z0-9_.]{3,})`, "gi"), label: "[handle]", keep: true },
   // "my insta is maya.rose", "add me on snap mayaxo", "my cash app is $maya-rose".
-  { re: new RegExp(`(\\b(?:my|on)\\s+${APPS}\\s+(?:is\\s+|at\\s+|as\\s+)?)[@$]?(?!\\[)(?:[a-z0-9_.]{2,}(?:-[a-z0-9_.]+)+|[a-z0-9_.]{3,})`, "gi"), label: "[handle]", keep: true },
+  { re: new RegExp(`(\\b(?:my|on)\\s+(?:${APPS}|${SPACED_APPS})\\s+(?:is\\s+|at\\s+|as\\s+)?)[@$]?(?!\\[)(?:[a-z0-9_.]{2,}(?:-[a-z0-9_.]+)+|[a-z0-9_.]{3,})`, "gi"), label: "[handle]", keep: true },
+  // A letter-spaced app with a bare handle: "t g samlee_nyc", "t-g samlee_nyc" (the guard's
+  // bare-handle form; the plain-app spelling is already masked by the guard patterns below).
+  { re: new RegExp(`(\\b(?:${SPACED_APPS})\\s+)@?(?:[a-z0-9_.]*[_.\\d#][a-z0-9_.#]*[a-z0-9])`, "gi"), label: "[handle]", keep: true },
 ];
 /** The leak guard's contact patterns (core guard.ts), made global and case-blind for masking. */
 const MASKS = CONTACT_PATTERNS.map(({ name, re }) => ({ re: new RegExp(re.source, "gi"), label: `[${MASK_LABEL[name] ?? name}]` }));
