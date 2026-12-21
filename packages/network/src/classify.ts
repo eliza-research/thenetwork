@@ -1536,6 +1536,188 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Cornish counterpart feedback, read from one
+// table: every cue is rewritten to the canonical
+// English shape the readers below already read, so
+// "an metyans o marthys", "ni a omvetas yn ta",
+// "nyns eus travyth kemmyn dhyn", "ankomfyr o
+// genev", "my a vynna metya genes arta" and "ny
+// vynnav metya genes arta" land in the same
+// positive / negative / again / decline states as
+// their English forms. The text is NFC normalized
+// first and runs of whitespace collapse to one
+// space, so a double-spaced decline still declines,
+// while the space inside a two-word name is kept. A
+// name stands after "gweles" in "ny vynnav gweles
+// ... arta" and after "metya gans" in "ny vynnav
+// metya gans ... arta" / "nyns eus les dhymm ow
+// metya gans ... arta" ("ny vynnav gweles ana
+// arta", "ny vynnav metya gans ana maria arta"), so
+// a captured name is one or two full Unicode tokens
+// there, matched literally and only that name:
+// "josé" is never read as "jos", declining "robin"
+// never declines "rob", and an internal hyphen is
+// part of the name, so declining "alpha-beta" never
+// declines "beta" (or "alpha") alone. Guards run
+// first: gratitude ("meur ras dhis" is thanks, not
+// a repeat; "meur ras arta" is thanks again), a
+// hedge ("nyns ov sur, my a vynna metya genes
+// arta", "martesen ni a vet arta", "nyns ov sur, my
+// a vynna gweles ana arta") and a negated negative
+// ("ny veu an metyans skwithus", "nyns os ta
+// diskortes") stay unread, matching the English
+// readers; a hedge prefix before a meet-again cue
+// never sets again, the hedge consumes its repeat
+// cue for a named counterpart exactly as for an
+// unnamed one, never swallows a negated decline,
+// and stops at a contrast-clause boundary, so
+// "nyns ov sur, mes my a vynna metya genes arta"
+// still reads as a yes. A negated meet-again, with
+// any refusal frame ("ny vynnav metya genes arta",
+// "ny vynnav dha weles arta", "nyns eus les dhymm
+// ow metya genes arta"), is a decline, never an
+// again, and is matched before the generic
+// fallback, so praise plus refusal still declines
+// and declining ana never declines marko. Praise
+// and dislike stay anchored to the meeting or the
+// person, and the unrelated-subject guard runs
+// before any generic reading: a film as subject
+// with a feedback adjective ("an fylm o marthys" /
+// "an fylm o skwithus", "an koffi o da") is not
+// counterpart sentiment, and neither are food,
+// coffee, music, weather, a venue or its staff, and
+// a film or a sibling ("ny vynnav gweles ow broder
+// arta", or the affirmative "my a vynna gweles ow
+// hwor arta") never flips the counterpart on file.
+// Chemistry praise ("ni a omvetas yn ta") rewrites
+// to "really enjoyed", never "we clicked", which
+// the again reader reads as a repeat. A body with
+// no Cornish marker is left untouched. Word
+// boundaries are Unicode lookarounds, since \b is
+// ASCII-only and never fires around accented
+// letters.
+const KW_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:metyans|keskows|gorthugher|marthys|bryntin|splann|genev|genes|genowgh|kemmyn|kemystri|eghenn|diskortes|hegar|ankomfyr|euthyk|skwithus|koynt|kresek|arta|meur|martesen|broder|hwor|koffi|boos|ilow|gewer|mayni|kador|fylm|skwith|nown|a-vorow|edhom|unnweyth|lowr|govenek|kewsel|gweles|weles|metya|vynna|vynnav|travyth|kales|konfort|ayr|tyller|spedyas|omvetas|omvetsons|lowen|dhymm|dhyn|yntredhon|omglew|yw)(?![\p{L}\p{M}])/u;
+const KW_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const KW_NAME_STOP = String.raw`(?:an|ow|broder|hwor|fylm|ilow|koffi|arta|mes|meur|ras|sur|martesen|genes|genowgh|ty|my|gweles|weles|metya|gans|vynna|vynn|vynnav|ny|nyns|eus|les|dhymm|yn|skon|dha|agas)`;
+const KW_NAME = String.raw`(?<name>(?!${KW_NAME_STOP}(?![\p{L}\p{M}]))${KW_WORD}(?: (?!${KW_NAME_STOP}(?![\p{L}\p{M}]))${KW_WORD})?)`;
+const KW_GUARDED_NAME = String.raw`(?:(?!${KW_NAME_STOP}(?![\p{L}\p{M}]))${KW_WORD}(?: (?!${KW_NAME_STOP}(?![\p{L}\p{M}]))${KW_WORD})?)`;
+const KW_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])ny vynnav gweles ${KW_NAME} arta(?![\p{L}\p{M}])`,
+  "gu",
+);
+const KW_NAMED_DECLINE_MEET = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])ny vynnav metya gans ${KW_NAME} arta(?![\p{L}\p{M}])`,
+  "gu",
+);
+const KW_NAMED_DECLINE_INTEREST = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])nyns eus les dhymm ow metya gans ${KW_NAME} arta(?![\p{L}\p{M}])`,
+  "gu",
+);
+const KW_REPEAT_CUE = String.raw`(?:my a (?:vynna|vynn) metya (?:genes|genowgh) arta|my a (?:vynna|vynn) dha weles arta|my a (?:vynna|vynn) agas gweles arta|my a (?:vynna|vynn) kewsel (?:genes|genowgh) arta|my a (?:vynna|vynn) gweles ${KW_GUARDED_NAME} arta|my a (?:vynna|vynn) metya gans ${KW_GUARDED_NAME} arta|govenek a'm beus ni dhe vetya arta|ni a vet arta|my a'th wel arta)`;
+const KW_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "meur ras" reads as
+  // "thanks", which the again reader strips.
+  [/(?<![\p{L}\p{M}])(?:meur ras arta|arta meur ras)(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:mil ras|meur ras(?: dhis| dhywgh)?)(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("mes")
+  // and never swallowing a negated decline.
+  [/(?<![\p{L}\p{M}])martesen ni a vet arta(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])nyns ov sur,? ${KW_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${KW_REPEAT_CUE},? mes nyns ov sur(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A sibling never flips the counterpart on file, as
+  // object of a decline or of an affirmative repeat.
+  [/(?<![\p{L}\p{M}])ny vynnav gweles ow (?:broder|hwor) arta(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])my a (?:vynna|vynn) gweles ow (?:broder|hwor) arta(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])my a (?:vynna|vynn) gweles an fylm arta(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ny vynnav gweles an fylm arta(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])my a (?:vynna|vynn) klewes an ilow arta(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as subject
+  // with a feedback adjective ("an fylm o marthys" /
+  // "an fylm o skwithus", "an koffi o da"), food,
+  // weather, a venue or its staff is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])an (?:fylm|koffi|boos|ilow|gewer|tyller) o (?:marthys|skwithus|euthyk|da)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])an mayni o (?:hegar|diskortes)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])an gador o ankomfyr(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [/(?<![\p{L}\p{M}])da yw genev an (?:koffi|fylm|boos|ilow)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])nyns yw da genev an (?:koffi|fylm|boos|ilow)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])ny veu (?:an metyans|an keskows) skwithus(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])nyns os ta diskortes(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])ny veu an metyans koynt(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])ny veu an metyans euthyk(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  [/(?<![\p{L}\p{M}])ny omglewis ankomfyr(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false,
+  // never again=true, and a named decline declines
+  // only that name.
+  [KW_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [KW_NAMED_DECLINE_MEET, "don't want to meet them again"],
+  [KW_NAMED_DECLINE_INTEREST, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:ny vynnav metya (?:genes|genowgh) arta|ny vynnav dha weles arta|ny vynnav agas gweles arta|nyns eus les dhymm ow metya (?:genes|genowgh) arta)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])unnweyth yw lowr(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])nyns eus edhom a vetyans arall(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not
+  // my type. Negated positives run before the
+  // positive forms they contain.
+  [/(?<![\p{L}\p{M}])(?:nyns eus kemystri yntredhon|kemystri a fyll yntredhon)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])nyns eus travyth kemmyn dhyn(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])nyns eus lies tra kemmyn dhyn(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])(?:nyns os ta ow eghenn vy|nyns os ta a'm eghenn)(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:ny veu da genev (?:an metyans|an keskows)|nyns ov lowen dhe vetya (?:genes|genowgh))(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:ny omvetsons ni yn ta|kales yw kewsel (?:genes|genowgh))(?![\p{L}\p{M}])/gu, "didn't click"],
+  [/(?<![\p{L}\p{M}])(?:ty yw diskortes|diskortes os ta)(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])ny veu an metyans marthys(?![\p{L}\p{M}])/gu, "it wasn't great"],
+  [/(?<![\p{L}\p{M}])(?:ny veu (?:an metyans|an keskows) da|ny spedyas an metyans yn ta)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  // Negative: awkward, uncomfortable, boring, weird,
+  // meh. Bare adjectives stay anchored to the meeting
+  // or the person, so a self state ("skwith ov") or
+  // a chair never reads, and the film-subject guard
+  // above runs before the bare boring form.
+  [/(?<![\p{L}\p{M}])(?:ankomfyr o genev|my a omglew ankomfyr|nyns eus konfort genev genes)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])an (?:metyans|keskows|gorthugher) o euthyk(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])an (?:metyans|keskows|gorthugher) o skwithus(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:an metyans o koynt|an ayr o ankomfyr)(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])an ayr o koynt(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])an metyans o (?:kresek|sempel)(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of
+  // the person. Chemistry praise rewrites to "really
+  // enjoyed", never "we clicked", which the again
+  // reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:ni a omvetas yn ta|lies tra kemmyn a'gan beus|konfort a'm beus genes)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])es yw kewsel (?:genes|genowgh)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])lowen ov vy dhe vetya (?:genes|genowgh)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:an (?:metyans|gorthugher) o (?:marthys|bryntin|splann)|an keskows o da)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:pub tra a spedyas yn ta|an metyans a spedyas yn ta)(?![\p{L}\p{M}])/gu, "went well"],
+  [/(?<![\p{L}\p{M}])(?:ty yw (?:hegar|da)|person hegar os ta)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:pur dha o genev (?:an metyans|an keskows)|da o genev an metyans pur dha)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting, or
+  // doing it again. Named forms first, then the
+  // generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${KW_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function cornishFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!KW_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(KW_NAMED_DECLINE_SEE, keep);
+    out = out.replace(KW_NAMED_DECLINE_MEET, keep);
+    out = out.replace(KW_NAMED_DECLINE_INTEREST, keep);
+  }
+  for (const [rx, repl] of KW_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1733,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = cornishFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1786,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = cornishFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
