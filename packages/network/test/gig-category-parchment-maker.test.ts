@@ -8,6 +8,9 @@ test("a parchment maker gig reads as creative like a florist gig", () => {
   expect(parseGigPosting("post a gig: need two parchmentmakers in Brooklyn, $50/hr")).toMatchObject({ category: "creative", slots: 2 });
   expect(parseGigPosting("post a gig: need parchment making in Brooklyn, $50/hr").category).toBe("creative");
   expect(parseGigPosting("post a gig: need parchmentmaking in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need a parchment-maker in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need 2 parchment-makers in Brooklyn, $50/hr")).toMatchObject({ category: "creative", slots: 2 });
+  expect(parseGigPosting("post a gig: need parchment-making in Brooklyn, $50/hr").category).toBe("creative");
   expect(parseGigPosting("post a gig: need an illustrator in Brooklyn, $50/hr").category).toBe("creative");
 });
 
