@@ -373,6 +373,56 @@ describe("AnalyticsEngine.slice stop_rate aggregation, actor k-anonymity, and gr
     );
   });
 
+  test("suppresses a small cell the same when a dimension moves from groupBy into filter", () => {
+    const start = Date.UTC(2026, 11, 7, 12, 0, 0);
+    const engine = new AnalyticsEngine({ clock: new SimClock(start) });
+    for (const actorKey of ["small_cell_0", "small_cell_1"]) {
+      engine.ingestEvents([
+        {
+          eventId: `${actorKey}-visit`,
+          occurredAt: start,
+          appId: "love",
+          city: "nyc",
+          stage: "site_visit",
+          actorKey,
+          channel: "email",
+          desireLane: "soulmate_dating",
+          ageBand: "18+",
+        },
+      ]);
+    }
+
+    const twoDim = engine.slice({
+      metric: "site_visits",
+      granularity: "total",
+      groupBy: ["city", "channel"],
+      filter: { appId: "love" },
+    });
+    expect(twoDim.rows).toEqual([
+      { bucket: "all", dimensions: { city: "nyc", channel: "email" }, value: 0, sampleCount: 0, suppressed: true },
+    ]);
+
+    const oneDimFiltered = engine.slice({
+      metric: "site_visits",
+      granularity: "total",
+      groupBy: ["channel"],
+      filter: { appId: "love", city: "nyc" },
+    });
+    expect(oneDimFiltered.rows).toEqual([
+      { bucket: "all", dimensions: { channel: "email" }, value: 0, sampleCount: 0, suppressed: true },
+    ]);
+
+    const zeroDimFiltered = engine.slice({
+      metric: "site_visits",
+      granularity: "total",
+      groupBy: [],
+      filter: { appId: "love", city: "nyc", channel: "email" },
+    });
+    expect(zeroDimFiltered.rows).toEqual([
+      { bucket: "all", dimensions: {}, value: 0, sampleCount: 0, suppressed: true },
+    ]);
+  });
+
   test.skipIf(!pgAvailable)("serves accurate stop_rate and actor-level k-anonymity over live Observatory HTTP + Postgres 16", async ({
     onTestFinished,
   }) => {

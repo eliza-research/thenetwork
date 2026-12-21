@@ -949,7 +949,11 @@ export class AnalyticsEngine {
       }
     }
 
-    const sensitiveSlice = groupBy.includes("ageBand") || Boolean(filter.ageBand) || groupBy.length >= 2;
+    const filterDims = (["city", "desireLane", "channel", "campaignId", "entrySurface"] as const).filter(
+      dim => filter[dim] && !groupBy.includes(dim),
+    );
+    const sensitiveSlice =
+      groupBy.includes("ageBand") || Boolean(filter.ageBand) || groupBy.length + filterDims.length >= 2;
     const rows: SliceRow[] = [...accs.values()]
       .map(acc => {
         const suppressed = sensitiveSlice && (isOutreachMetric ? acc.sampleCount < kFloor : acc.actors.size < kFloor);
