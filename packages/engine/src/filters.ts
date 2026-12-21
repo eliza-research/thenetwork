@@ -434,8 +434,10 @@ const REQUEST_FOR_OTHER = "(?:"
   + "|\\b(?:(?:can|could|would|will)\\s+(?:you|some(?:one|body)|any(?:one|body))|(?:any(?:one|body)|some(?:one|body))\\s+(?:(?:here|around)\\s+)?(?:available|free|willing|able|down)\\s+to|who\\s+(?:can|could|would|will))"
   + ")\\s+";
 const CHILD_TRANSPORT_REQUEST = `(?:${REQUEST_FOR_OTHER}|\\b(?:help(?:\\s+(?:me|us))?\\s+(?:to\\s+)?|(?:some(?:one|body)|any(?:one|body)|who|that)(?:\\s+(?:i|we)\\s+(?:want|need))?\\s+to\\s+))(?:take|bring|walk|fetch|escort)\\b(?:\\W+(?!(?:of|with)\\b)\\w+){0,3}?\\W+(?:(?:my|our|your|their|his|her|the|a|an|some)\\s+)?${CHILD_COUNT}${CHILD}(?!')`;
-const SPELLED_AMOUNT = "(?:(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)"
-  + "(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?(?:\\s+(?:hundred|thousand))?|a\\s+(?:hundred|thousand|grand))";
+const SPELLED_ONES = "(?:one|two|three|four|five|six|seven|eight|nine)";
+const SPELLED_UNDER_100 = `(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[ -]${SPELLED_ONES})?|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|${SPELLED_ONES})`;
+const SPELLED_HUNDREDS = `(?:(?:${SPELLED_ONES}|a)\\s+)?hundred(?:\\s+(?:and\\s+)?${SPELLED_UNDER_100})?`;
+const SPELLED_AMOUNT = `(?:(?:${SPELLED_HUNDREDS}|${SPELLED_UNDER_100}|a)\\s+thousand(?:\\s+(?:and\\s+)?(?:${SPELLED_HUNDREDS}|${SPELLED_UNDER_100}))?|${SPELLED_HUNDREDS}|${SPELLED_UNDER_100}|a\\s+grand)`;
 export const SAFETY_RISK_PATTERNS: readonly string[] = [
   // Care, transport or time alone with someone's child; a child's age may be written as digits or
   // words ("my 6 year old", "my 8yo", "15 y/o", "twelve-year-old").
