@@ -114,13 +114,16 @@ const share = (a: number, b: number) => (b > 0 ? a / b : null);
 /** When each member first got something of value: an attended meeting, a fulfilled people request, or an answered plans request. */
 export function firstValue(opps: ObsOpportunity[], requests: ObsRequest[]): Map<MemberId, number> {
   const first = new Map<MemberId, number>();
-  const see = (id: MemberId, t: number | undefined) => { if (t !== undefined && t < (first.get(id) ?? Infinity)) first.set(id, t); };
+  const see = (id: MemberId, t: number | undefined) => { if (t !== undefined && Number.isFinite(t) && t < (first.get(id) ?? Infinity)) first.set(id, t); };
+  // A malformed recorded time (NaN/Infinity) is not a time: fall back to the row's other timestamp
+  // instead of letting `??` keep it and `see` drop the outcome entirely.
+  const at = (t: number | undefined, fallback: number) => (t !== undefined && Number.isFinite(t) ? t : fallback);
   for (const o of opps) {
     if (o.source === "shadow" || !HELD.has(o.state)) continue;
-    for (const id of o.participants) if (o.status[id] === "attended") see(id, o.meetingAt ?? o.updatedAt);
+    for (const id of o.participants) if (o.status[id] === "attended") see(id, at(o.meetingAt, o.updatedAt));
   }
   for (const r of requests) {
-    if (r.outcome === "fulfilled") see(r.memberId, r.fulfilledAt ?? r.openedAt);
+    if (r.outcome === "fulfilled") see(r.memberId, at(r.fulfilledAt, r.openedAt));
     else if (r.outcome === "answered") see(r.memberId, r.openedAt);
   }
   return first;
