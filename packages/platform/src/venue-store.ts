@@ -31,7 +31,11 @@ import {
 type Row = Record<string, any>;
 
 const ms = (v: unknown): number | null => (v === null || v === undefined ? null : new Date(v as string | Date).getTime());
-const ts = (v: number | null | undefined): Date | null => (v === null || v === undefined ? null : new Date(v));
+const ts = (v: number | null | undefined): Date | null => {
+  if (v === null || v === undefined) return null;
+  if (!Number.isFinite(v)) throw new RangeError(`Invalid timestamp: ${v}`);
+  return new Date(Math.trunc(v));
+};
 const json = <T>(v: unknown, fallback: T): T => {
   if (v === null || v === undefined) return fallback;
   return (typeof v === "string" ? JSON.parse(v) : v) as T;
@@ -78,25 +82,28 @@ const WORK_CHANNEL_TO_DB: Record<WorkIntroChannelValue, PersistedWorkIntroChanne
 };
 
 export function venueStatusToDb(status: VenueStatus): string {
-  return STATUS_TO_DB[status] ?? "active";
+  return typeof status === "string" && Object.hasOwn(STATUS_TO_DB, status) ? STATUS_TO_DB[status]! : "active";
 }
 
 export function venueStatusFromDb(raw: unknown): VenueStatus {
   const key = String(raw ?? "active");
-  return STATUS_FROM_DB[key] ?? "active";
+  return Object.hasOwn(STATUS_FROM_DB, key) ? STATUS_FROM_DB[key]! : "active";
 }
 
 export function noiseLevelToDb(noise: NoiseLevel): string {
-  return NOISE_TO_DB[noise] ?? "conversational";
+  return typeof noise === "string" && Object.hasOwn(NOISE_TO_DB, noise) ? NOISE_TO_DB[noise]! : "conversational";
 }
 
 export function noiseLevelFromDb(raw: unknown): NoiseLevel {
   const key = String(raw ?? "conversational");
-  return NOISE_FROM_DB[key] ?? "conversational";
+  return Object.hasOwn(NOISE_FROM_DB, key) ? NOISE_FROM_DB[key]! : "conversational";
 }
 
 export function workIntroChannelToDb(channel: WorkIntroChannelValue): PersistedWorkIntroChannel {
-  return WORK_CHANNEL_TO_DB[channel];
+  if (typeof channel === "string" && Object.hasOwn(WORK_CHANNEL_TO_DB, channel)) {
+    return WORK_CHANNEL_TO_DB[channel]!;
+  }
+  throw new RangeError(`Unsupported work intro channel: ${String(channel)}`);
 }
 
 async function withApp<T>(pool: SQL, appId: AppId, fn: (tx: SQL) => Promise<T>): Promise<T> {
@@ -538,10 +545,15 @@ export async function getVenue(pool: SQL, id: string): Promise<VenueRecord | und
 }
 
 export async function listVenues(pool: SQL, filter: VenueListFilter = {}): Promise<VenueRecord[]> {
+  const rawLimit = filter.limit ?? 1000;
+  if (!Number.isFinite(rawLimit) || rawLimit < 0) {
+    throw new RangeError(`Invalid venue list limit: ${rawLimit}`);
+  }
+  const limit = Math.floor(rawLimit);
+  if (limit === 0) return [];
   const statuses = filter.status === undefined
     ? null
     : (Array.isArray(filter.status) ? filter.status : [filter.status]).map(venueStatusToDb);
-  const limit = filter.limit ?? 1000;
   const rows = await pool`
     select * from platform.venues
     where (${filter.city ?? null}::text is null or city = ${filter.city ?? null})
@@ -653,7 +665,11 @@ export async function upsertVenues(
         returning v.*`;
       savedRows.push(...refreshed);
     }
-    return savedRows.map(rowToVenue);
+    const dedupedRows = new Map<string, Row>();
+    for (const row of savedRows) {
+      dedupedRows.set(String(row.id), row);
+    }
+    return [...dedupedRows.values()].map(rowToVenue);
   });
 }
 
@@ -688,7 +704,8 @@ export async function putCachedSearch(pool: SQL, entry: VenueCacheEntry): Promis
 function venueOpenCheckKey(venue: VenueRecord, request: VenueRankRequest): string {
   const ids = venueProviderIds(venue);
   const prefix = ids.googlePlaceId ? "venue-open:dated:" : "venue-open:";
-  return `${prefix}${JSON.stringify([venue.id, ids.googlePlaceId, ids.yelpId, venue.lastVerifiedAt,
+  const verifiedMs = Number.isFinite(venue.lastVerifiedAt) ? Math.trunc(venue.lastVerifiedAt) : venue.lastVerifiedAt;
+  return `${prefix}${JSON.stringify([venue.id, ids.googlePlaceId, ids.yelpId, verifiedMs,
     Math.floor(request.startMs / MINUTE), request.mode, request.members.length >= 3])}`;
 }
 
@@ -831,6 +848,7 @@ type VenueProviderObservation = {
 };
 
 export async function recordVenueProviderObservation(pool: SQL, observed: VenueRecord, observation: VenueProviderObservation, app: AppId, nowMs: number) {
+  if (!Number.isFinite(nowMs)) throw new RangeError(`Invalid observation timestamp: ${nowMs}`);
   return withTx(pool, async tx => {
     const [row] = await tx`select * from platform.venues where id = ${observed.id} for update`;
     if (!row) return;
