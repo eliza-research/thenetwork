@@ -22,3 +22,8 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a mover in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("key cutting activity form is labor_moving (reviewer)", () => {
+  expect(parseGigPosting("post a gig: need key cutting help in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need keycutting help in Brooklyn, $50/hr").category).toBe("labor_moving");
+});
