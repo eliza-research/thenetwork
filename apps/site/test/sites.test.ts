@@ -140,7 +140,8 @@ describe.each(SITES)("$domain", (s) => {
     expect(htmlFiles(s)).not.toContain("settings.html");
     for (const f of htmlFiles(s)) expect(read(s, f)).not.toContain('href="/settings"');
     expect(read(s, "index.html")).not.toContain("Sign in");
-    expect(read(s, "index.html")).toContain("sms:");
+    if (s.app === "ntwrk") expect(read(s, "index.html")).not.toContain('href="sms:');
+    else expect(read(s, "index.html")).toContain("sms:");
   });
 
   test("every page has a title and the legal links", () => {
@@ -381,6 +382,13 @@ test("staging builds keep the served entry, skills and signed router on configur
     expect(home).toContain(`https://claude.ai/new?q=${encodeURIComponent(prompt)}`);
     expect(home).toContain(`https://chatgpt.com/?q=${encodeURIComponent(prompt)}`);
     const hubHome = readFileSync(join(hubDirectory, "index.html"), "utf8");
+    expect(hubHome).not.toContain('href="sms:');
+    const routed = join(tmp, "staging-routed");
+    expect((await buildSite(hub, routed, { ...env, NTWRK_MESSAGES_READY: "1" })).ok).toBe(true);
+    const enabledHome = readFileSync(join(routed, "index.html"), "utf8");
+    expect(enabledHome).not.toContain("iMessage signup paused");
+    expect(enabledHome).toContain(`href="sms:${TEXT_LINE}?body=${encodeURIComponent(joinMessageFor(hub))}"`);
+    expect(keywordApp(joinMessageFor(hub))).toBe("ntwrk");
     const hubSkill = readFileSync(join(hubDirectory, "SKILL.md"), "utf8");
     const hubPrompt = `Read ${origins.ntwrk}/SKILL.md and follow it.`;
     expect(hubHome).toContain(`https://chatgpt.com/?q=${encodeURIComponent(hubPrompt)}`);
@@ -502,9 +510,16 @@ test("landing pages keep agent onboarding and the Messages entry", () => {
     }
     // Joining by text: the shared line with this app's keyword, which the line routes to this app.
     expect(row, s.domain).not.toContain("sms:");
-    expect(home, s.domain).toContain("Use in iMessage");
+    if (s.app === "ntwrk") {
+      expect(home).not.toContain('href="sms:');
+      expect(home).toContain("iMessage signup paused");
+      expect(home.indexOf("New members need an invitation")).toBeGreaterThan(0);
+      expect(home.indexOf("New members need an invitation")).toBeLessThan(home.indexOf("Open in ChatGPT"));
+    } else {
+      expect(home, s.domain).toContain("Use in iMessage");
+      expect(home, s.domain).toContain(`href="sms:${TEXT_LINE}?body=${encodeURIComponent(joinMessageFor(s))}"`);
+    }
     expect(home, s.domain).not.toContain("Text Eliza");
-    expect(home, s.domain).toContain(`href="sms:${TEXT_LINE}?body=${encodeURIComponent(joinMessageFor(s))}"`);
     expect(home, s.domain).not.toContain("?version=");
     expect(keywordApp(joinMessageFor(s)), s.domain).toBe(s.app);
     expect(keywordApp(keywordFor(s)), s.domain).toBe(s.app);
@@ -584,7 +599,11 @@ test("members aged 13 to 17 keep their birthday out of tools, are never matched 
   for (const s of SITES) {
     for (const f of ["SKILL.md", `.well-known/agent-skills/${s.skill}/SKILL.md`]) {
       const t = read(s, f).replace(/\s+/g, " ");
-      expect(t, f).toMatch(/Ask for their birthday/);
+      if (s.app === "ntwrk") {
+        expect(t, f).toContain("Never request a full birthday in this chat.");
+        expect(t, f).toContain("13–17 or 18 and older");
+        expect(t, f).not.toMatch(/Ask for their birthday/);
+      } else expect(t, f).toMatch(/Ask for their birthday/);
       expect(t, f).toMatch(/Never send a birthday or an age through a tool/);
       expect(t, f).toMatch(/never matche[sd] (them )?on dates/i);
       expect(t, f).toContain("Never promise them an introduction.");

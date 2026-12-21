@@ -475,6 +475,7 @@ export async function buildSite(s: Site, outdir: string, env: Record<string, str
       faviconDark,
       siteHost,
       textLine: cfg.TEXT_LINE,
+      messagesReady: s.app !== "ntwrk" || env.NTWRK_MESSAGES_READY === "1",
       minJoinAge: APPS[s.app].minJoinAge,
       consentText: APPS[s.app].consent.text,
       turnstileSiteKey: turnstileKey(env),

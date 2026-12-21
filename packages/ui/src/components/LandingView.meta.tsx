@@ -31,7 +31,11 @@ const showsBrand = async ({ args, canvasElement }: Context) => {
   await expect(view.getAllByRole("heading")).toHaveLength(1);
   await expect(view.getByRole("heading").textContent).toContain(args.brand.headlineMark);
   await expect(view.getByText(args.links.prompt)).toBeTruthy();
-  await expect(view.getByRole("link", { name: messagesEntryLabel }).getAttribute("href")).toBe(args.links.messagesHref);
+  if (args.links.messagesHref) {
+    await expect(view.getByRole("link", { name: messagesEntryLabel }).getAttribute("href")).toBe(args.links.messagesHref);
+  } else {
+    await expect(view.queryByRole("link", { name: messagesEntryLabel })).toBeNull();
+  }
 };
 
 export const meta: ComponentMeta<LandingViewProps> = {
@@ -52,6 +56,7 @@ export const meta: ComponentMeta<LandingViewProps> = {
     "Message copied": { state: chooseMessages(onPc, true) },
     "Text the number": { state: chooseMessages(onPc, false) },
     Network: { brand: ntwrkBrand, links: landingLinks(ntwrkBrand.app, input), state: onMac },
+    "Network text available": { brand: ntwrkBrand, links: landingLinks(ntwrkBrand.app, { ...input, messagesReady: true }), state: onMac },
     Career: { brand: careerBrand, links: landingLinks(careerBrand.app, input), state: onMac },
     Friendship: { brand: friendshipBrand, links: landingLinks(friendshipBrand.app, input), state: onMac },
   },

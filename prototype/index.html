@@ -395,6 +395,12 @@
           </header>
           <main id="main" class="landing-wrap landing-main">
             <h1 class="landing-headline" data-proto-id="landing-headline">${P.escapeHtml(b.headlineLead)}<mark>${P.escapeHtml(b.headlineMark)}</mark>${P.escapeHtml(b.headlineTail)}</h1>
+            ${b.id === "network" ? `<p>New members need an invitation by phone or link. Introductions paused.</p>
+            <details class="card" data-proto-id="solo-plan">
+              <summary>Solo plan · No signup</summary>
+              <p data-idea>Take a short walk in daylight. Photograph three details in the same color. Make a three-picture story.</p>
+              <button class="btn btn-outline" type="button" data-next-plan>Another plan</button>
+            </details>` : ""}
             <div class="prompt-box" data-proto-id="prompt-copy-box">
               <code class="prompt-code" data-proto-id="prompt-text">${P.escapeHtml(q)}</code>
               ${mounted ? `<button type="button" class="btn btn-primary prompt-copy-btn" data-copy-prompt data-proto-id="copy-prompt-btn">${P.escapeHtml(copyLabel())}</button>` : ""}
@@ -403,10 +409,10 @@
               ${tiles}
             </div>
             <div class="messages-wrap">
-              <a class="btn btn-inverse messages-btn" href="sms:${b.smsNumber}?body=${encodeURIComponent(joinMessage())}" data-messages-btn data-proto-id="messages-cta">
+              ${b.id === "network" ? '<p class="muted">iMessage signup paused.</p>' : `<a class="btn btn-inverse messages-btn" href="sms:${b.smsNumber}?body=${encodeURIComponent(joinMessage())}" data-messages-btn data-proto-id="messages-cta">
                 ${P.imessageSvg()}
                 <span>Use in iMessage</span>
-              </a>
+              </a>`}
             </div>
             <p class="status-line" role="status" aria-live="polite" data-proto-id="status-line">${P.escapeHtml(statusText())}</p>
           </main>
@@ -549,6 +555,15 @@
               const agent = P.AGENTS.find((a) => a.id === el.getAttribute("data-agent-id"));
               if (agent) handleAgent(agent);
             });
+          });
+          const ideas = [
+            "Choose a task you repeat each week. Sketch a shortcut, then try it on three different examples.",
+            "Check your library’s calendar for a free talk. Confirm the time and save a question to ask.",
+            root.querySelector("[data-idea]")?.textContent,
+          ];
+          let ideaIndex = 0;
+          root.querySelector("[data-next-plan]")?.addEventListener("click", () => {
+            root.querySelector("[data-idea]").textContent = ideas[ideaIndex++ % ideas.length];
           });
           root.querySelector("[data-messages-btn]")?.addEventListener("click", handleMessages);
         }

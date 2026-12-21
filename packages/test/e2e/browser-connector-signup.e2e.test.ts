@@ -89,7 +89,12 @@ describe.skipIf(!pgAvailable || !runBrowserE2e)("LT-SITE-05 real browser connect
       if (!code) throw new Error("The OTP fixture did not issue a code");
       await page.getByLabel("Code", { exact: true }).fill(code);
       expect((await clickAndWait("Continue", "/oauth/authorize/code")).status()).toBe(200);
-      await page.getByRole("heading", { name: "Allow this assistant?" }).waitFor();
+      await page.getByRole("heading", { name: app === "ntwrk" ? "Your phone is verified" : "Allow this assistant?" }).waitFor();
+      if (app === "ntwrk") {
+        expect(await page.getByText("Assistant access only", { exact: true }).isVisible()).toBe(true);
+        expect(await page.getByRole("button", { name: "Allow", exact: true }).isVisible()).toBe(true);
+        expect(await sql`select id from oauth.grants`).toEqual([]);
+      }
       expect((await clickAndWait("Finish signup", signupPath)).status()).toBe(200);
       const birthday = page.getByLabel("Birthday", { exact: true });
       await birthday.waitFor();
@@ -211,6 +216,26 @@ describe.skipIf(!pgAvailable || !runBrowserE2e)("LT-SITE-05 real browser connect
     } finally { await flow.close(); }
   }, timeoutMs);
 
+  test("a new Network member can keep plans solo and grant no matching categories", async () => {
+    const phone = newPhone();
+    expect((await stack.staff("/apps/ntwrk/invite", { phone })).status).toBe(200);
+    const flow = await openSignup("ntwrk", phone, "network-solo-signup");
+    try {
+      await flow.details("Kim", "1995-04-08");
+      const boxes = flow.page.locator("input[data-lane-checkbox]");
+      expect(await boxes.count()).toBe(3);
+      expect(await flow.page.locator("input[data-lane-checkbox]:checked").count()).toBe(0);
+      await flow.consent.check();
+      expect((await flow.submit()).status()).toBe(200);
+      await flow.page.getByText("Signup confirmed.", { exact: true }).waitFor();
+      const member = await checkAccepted("ntwrk", phone, "Kim");
+      expect((await stack.svc.accounts.memberDomains(member.personId, phone)).enabledDomains).toEqual([]);
+      expect(await sql`select app_id, participation_state from network.members where person_id=${member.personId}`)
+        .toEqual([{ app_id:"ntwrk", participation_state:"paused" }]);
+      expect(await sql`select app_id from platform.consent_events where e164=${phone} and app_id <> 'ntwrk'`).toEqual([]);
+    } finally { await flow.close(); }
+  }, timeoutMs);
+
   test("Network requires an invitation and redeems a current member link through the browser", async () => {
     const inviterPhone = newPhone();
     expect((await stack.staff("/apps/ntwrk/invite", { phone: inviterPhone })).status).toBe(200);
@@ -233,6 +258,10 @@ describe.skipIf(!pgAvailable || !runBrowserE2e)("LT-SITE-05 real browser connect
       const love = page.getByRole("checkbox", { name: /^Dating/ });
       const work = page.getByRole("checkbox", { name: /^Work/ });
       await flow.details("Maya", "1997-01-15");
+      expect(await friendship.isChecked()).toBe(false);
+      expect(await love.isChecked()).toBe(false);
+      expect(await work.isChecked()).toBe(false);
+      await friendship.check();
       await consent.check();
       await page.getByRole("button", { name: "Finish signup", exact: true }).click();
       expect(await invitation.evaluate((field: HTMLInputElement) => field.validity.valueMissing)).toBe(true);
@@ -253,9 +282,9 @@ describe.skipIf(!pgAvailable || !runBrowserE2e)("LT-SITE-05 real browser connect
       await flow.details("Maya", "1997-01-15");
       await consent.check();
       expect(await friendship.isChecked()).toBe(true);
-      expect(await love.isChecked()).toBe(true);
-      expect(await work.isChecked()).toBe(true);
-      await love.uncheck();
+      expect(await love.isChecked()).toBe(false);
+      expect(await work.isChecked()).toBe(false);
+      await work.check();
       await invitation.fill(`https://ntwrk.party/SKILL.md#invite=${current.token}`);
       expect((await flow.submit()).status()).toBe(200);
       await page.getByRole("heading", { name: "Allow this assistant?" }).waitFor();

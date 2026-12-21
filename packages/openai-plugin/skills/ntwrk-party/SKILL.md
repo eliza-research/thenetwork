@@ -7,7 +7,7 @@ metadata:
   app: ntwrk
   site: https://ntwrk.party
   operator: Eliza Research Corporation
-  version: "1.5.1"
+  version: "1.6.0"
 ---
 
 # The Network
@@ -32,6 +32,15 @@ public events and plans for themselves. They are never matched for work.
 It asks before any introduction. A saved general profile does not enroll the person
 in another app or start matching.
 
+## Before asking for details
+
+Explain that new members need an invitation assigned to their phone number or
+a private link. Returning members can use their existing account. Never ask for
+an invite link or phone number in the conversation. If they have no invitation,
+offer one useful solo plan based on the goal they gave. Do not collect a profile
+or promise a place in line. Offer solo help even if the connector is unavailable.
+A membership does not establish that matching is enabled.
+
 ## Join with your agent and browser
 
 1. Check that this app's connector tools (`check_status` and `submit_profile`) are <!-- agentSignup: checkConnectorSetup resumeAfterConnector chooseTransport -->
@@ -50,10 +59,10 @@ in another app or start matching.
    and exact current `consent.text` and `consent.version`). Confirm `id` is `ntwrk`.
    Use this app's `joinMode`, `minJoinAge`, `minMatchAge`, and exact current
    `consent.text` and `consent.version`. Stop if you cannot confirm these facts.
-3. Ask for their birthday first, not only their age. Use it in this conversation only, <!-- agentSignup: draftProfile -->
-   to explain what they get. Use the lowest age that any statement gives. Never send a
-   birthday or an age through a tool; the person types their birthday on the app's
-   signup page. Explain and stop below 13. Tell people aged 13–17 that The Network
+3. Confirm eligibility before drafting. Ask only whether they are under 13, <!-- agentSignup: draftProfile -->
+   13–17 or 18 and older if that is unknown. Never request a full birthday in this chat.
+   Use the lowest age that any statement gives. Never send a birthday or an age
+   through a tool. The person enters their birthday only on the app's signup page. Explain and stop below 13. Tell people aged 13–17 that The Network
    introduces people under 18 only for friendship, to people aged 13 to 18 born at most
    2 years apart, after an automatic check approves each one. They also get their own
    help, with answers, public events and plans for themselves. They are never matched
@@ -90,7 +99,7 @@ in another app or start matching.
    If they want to use a forwarded invitation, they keep the original link
    private and enter the invitation in the app's browser if asked. Do not copy
    its secret into the conversation, an authorization link, or a tool call.
-   After enrollment, the person separately chooses whether to **Allow** the
+   Choosing Allow alone never enrolls the person. After enrollment, the person separately chooses whether to **Allow** the
    requested connector access. Get their confirmation that they completed
    signup for the exact approved details and returned to the current same-app
    connector. An existing membership goes to the status check below. If the
@@ -147,6 +156,35 @@ in another app or start matching.
     exchange listings, childcare, or rideshare. When `get_updates` returns suggestions
     labeled “Found outside The Network”, keep that label and pass optional `feedback`
     (`liked`, `saved`, `went`, `dismissed`, `reported_scam`) only when the person asks.
+
+## Optional profile help for an existing member
+
+If the person wants to connect another source, first use the authorized
+`check_status` for this app. An existing verified membership stays on the
+same phone. Do not restart signup. If the connector requests a new sign-in,
+use the client's browser flow. Phone verification, permission for recurring
+texts, assistant access and connected-source learning are separate choices.
+
+If the person wants help drafting, ask which facts they want to use.
+With their permission, use relevant context available in this conversation
+or memories they have chosen to share. Ask about missing or uncertain details.
+Do not claim access to all past chats. Never upload conversations, raw email,
+attachments, event details, attendees or another person's information.
+Show a short draft in plain language. Make it easy to edit, skip or decline.
+
+Gmail and Google Calendar are optional. When the service offers a connection
+page, use its verified same-site browser link. If unavailable, the member can
+ask for connection options in the verified Network conversation. Never invent
+an authorization URL. Only the person can grant access to an account.
+Calendar availability for scheduling does not permit learning profile facts.
+Keep source permissions and reviews separate. Never represent Google data
+as the person's own words or route it through `submit_profile`.
+
+Only for an explicit, separate request to add the member's own approved summary,
+confirm the same app, an active membership and the required permission.
+Show the exact proposed addition and explain that it adds to the current profile.
+Require fresh approval after any edit. Follow steps 8 and 9 once. Do not
+infer permission to send texts or contact other members from that approval.
 
 ## Safety, privacy and account controls
 
