@@ -512,8 +512,12 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
     // Red lines stated since the first meetup (or a venue record that lost a
     // verified flag) must fail closed, as they do for new plans. The visited
     // exclusion in venueFits must not apply: the repeat venue was visited.
-    if (source !== "new" && source !== "partner" && venue) {
-      const roster = [...invited, ...alternates];
+    if (source !== "new" && venue) {
+      // Partner venues already passed venueFits for the invited pair; the
+      // recheck keeps every non-new source fail-closed the same way. The
+      // roster includes the host anchor, who travel filtering can leave
+      // out of invited while hostId still seats them.
+      const roster = planRoster({ invited, alternates, hostId: p.hostId });
       if (!roster.every(id => w.get(id)!.m.age >= venue.ageMin)) return null;
       if (!venueFitsRedLines(venue, a, roster, p.window.start)) return null;
     }

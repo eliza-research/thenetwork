@@ -16,14 +16,14 @@ import type { PlanEvidence } from "../src/plans.ts";
 const NOW = fromLocal(2026, 11, 16, 9, "America/New_York"); // Monday 09:00 NYC
 const ids = ["m1", "m2", "m3"];
 
-function member(id: string): Member {
+function member(id: string, age = 28): Member {
   return {
     id,
     name: `Member ${id}`,
     homeCity: "nyc",
     state: "normal",
     joinedAt: NOW - 14 * DAY,
-    age: 28,
+    age,
     unansweredProactive: 0,
     prefs: {
       categoriesOptIn: ["social", "hobby", "romance", "professional"],
@@ -36,7 +36,7 @@ function member(id: string): Member {
   };
 }
 
-function weekWithVenue(venue: Venue) {
+function weekWithVenue(venue: Venue, opts: { ages?: Record<string, number>; areas?: Record<string, string>; crew?: boolean } = {}) {
   const facets: Facet[] = [
     ...ids.flatMap((id, i) => [
       {
@@ -72,10 +72,10 @@ function weekWithVenue(venue: Venue) {
       confidence: 1,
     },
   ];
-  const presence: Presence[] = ids.map(id => ({ memberId: id, city: "nyc", type: "home", areas: ["SoHo"] }));
+  const presence: Presence[] = ids.map(id => ({ memberId: id, city: "nyc", type: "home", areas: [opts.areas?.[id] ?? "SoHo"] }));
   const inp: EngineInput = {
     now: NOW,
-    members: ids.map(member),
+    members: ids.map(id => member(id, opts.ages?.[id])),
     facets,
     intents: [],
     presence,
@@ -96,7 +96,11 @@ function weekWithVenue(venue: Venue) {
     tz: "America/New_York",
     evidence,
     venues: [venue],
-    crews: [],
+    crews: opts.crew ? [{
+      id: "crew-1", activityId: "coffee_crawl", venueId: venue.id, city: "nyc" as const, members: ids,
+      cadenceDays: 7, hostRotation: ids, sessions: [], handedOff: false,
+      slot: { start: fromLocal(2026, 11, 19, 14, "America/New_York") },
+    }] : [],
     offered: [],
     outcomes: [{
       planId: "prev-plan",
@@ -111,7 +115,7 @@ function weekWithVenue(venue: Venue) {
     // Production venueExcluded covers visited venues; a repeat venue was
     // visited by definition, so that exclusion must not kill repeats.
     venueExcluded: () => true,
-  }, { ...DEFAULT_FRIENDSHIP_POLICY, crews: false, mutualPositive: false, openTable: true, spreadNew: true }, FRIENDSHIP_PLANS);
+  }, { ...DEFAULT_FRIENDSHIP_POLICY, crews: opts.crew ?? false, mutualPositive: false, openTable: true, spreadNew: true }, FRIENDSHIP_PLANS);
 }
 
 const unverifiedVenue: Venue = {
@@ -152,5 +156,31 @@ describe("friendship repeat venue red lines", () => {
     };
     const week = weekWithVenue(verifiedVenue);
     expect(week.repeats.some(p => p.venueId === verifiedVenue.id && p.invited.includes("m1"))).toBe(true);
+  });
+
+  test("a crew session rechecks the host age against a raised venue age minimum", () => {
+    const raised: Venue = {
+      ...unverifiedVenue, id: "db-age21-cafe", ageMin: 21, halalFriendly: true, wheelchairAccessible: true,
+      alcoholOptional: true, isBarOnly: false, isAlcoholCentric: false, noiseLevel: "conversational",
+      safetyScore: 9, transitScore: 4, walkInGroupCapacity: 12,
+    };
+    // The host lives too far to be seated, so only the hostId anchor carries
+    // them into the roster; the raised ageMin must still fail closed.
+    const far = { areas: { m1: "Far Rockaway" }, crew: true };
+    const under = weekWithVenue(raised, { ...far, ages: { m1: 20 } });
+    expect(under.sessions.some(p => p.venueId === raised.id)).toBe(false);
+    const ofAge = weekWithVenue(raised, far);
+    expect(ofAge.sessions.some(p => p.venueId === raised.id)).toBe(true);
+  });
+
+  test("a partner repeat rechecks the venue age minimum", () => {
+    const raised: Venue = {
+      ...unverifiedVenue, id: "db-age21-repeat", ageMin: 21, halalFriendly: true, wheelchairAccessible: true,
+      alcoholOptional: true, isBarOnly: false, isAlcoholCentric: false, noiseLevel: "conversational",
+      safetyScore: 9, transitScore: 4, walkInGroupCapacity: 12,
+    };
+    const week = weekWithVenue(raised, { ages: { m1: 20, m2: 20, m3: 20 } });
+    expect(week.repeats.some(p => p.venueId === raised.id)).toBe(false);
+    expect(week.partners.some(p => p.venueId === raised.id)).toBe(false);
   });
 });
