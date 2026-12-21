@@ -1536,6 +1536,171 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Uzbek counterpart feedback, read from one table: every
+// cue is rewritten to the canonical English shape the
+// readers below already read, so "juda yaxshi bo'ldi",
+// "yaxshi tushunishdik", "bir-birimizni tushunmadik",
+// "o'zimni noqulay his qildim", "yana uchrashishni
+// xohlayman" and "yana uchrashishni xohlamayman" land in
+// the same positive / negative / again / decline states as
+// their English forms. The text is NFC normalized first,
+// apostrophe variants (oʻ, oʼ, o‘) fold to one shape, and
+// runs of whitespace collapse to one space, so a
+// double-spaced decline still declines, while the space
+// inside a two-word name is kept. A name stays nominative
+// before "bilan" ("Ana bilan yana uchrashishni
+// xohlamayman", "janob Ana bilan yana uchrashishni
+// xohlamayman"), so a captured name is one or two full
+// Unicode tokens before "bilan" (so "Ana Maria bilan yana
+// uchrashishni xohlamayman" keeps the whole name), matched
+// literally and only that name: "José" is never read as
+// "Jos" and declining "Robin" never declines "Rob".
+// Guards run first: gratitude ("rahmat" is thanks, not a
+// repeat), a hedge ("ishonchim komil emas, yana
+// uchrashishni xohlayman", "balki yana uchrashishni
+// xohlayman", "balki Ana bilan yana uchrashishni
+// xohlayman") and a negated negative ("suhbat zerikarli
+// emas edi", "o'zimni noqulay his qilmadim") stay unread,
+// matching the English readers; a maybe/hedge prefix before
+// a meet-again cue never sets wouldMeetAgain, the hedge
+// consumes its repeat cue for a named counterpart exactly
+// as for an unnamed one, covers a hedged action
+// ("ishonchim komil emas, yana gaplashishni xohlaymanmi
+// yoki yo'q"), never swallows a negated decline, and stops
+// at a contrast-clause boundary, so "ishonchim komil emas,
+// lekin yana uchrashishni xohlayman" still reads as a yes.
+// A negated meet-again, with or without the again-adverb
+// ("boshqa uchrashishni xohlamayman", "Ana bilan boshqa
+// uchrashishni xohlamayman"), is a decline, never an again,
+// and is matched before the generic fallback, so praise
+// plus refusal ("u juda mehribon, lekin yana uchrashishni
+// xohlamayman") still declines and declining Ana never
+// declines Marko. Praise and dislike stay anchored to the
+// meeting or the person, and the unrelated-object guard
+// (qahva, musiqa, film, ovqat) runs before any generic
+// reading, so food, coffee, music, weather, staff and film
+// remarks never read as counterpart sentiment, and a film
+// or a sibling ("akam bilan yana uchrashishni
+// xohlamayman") never declines the counterpart on file.
+// Chemistry praise ("yaxshi tushunishdik") rewrites to
+// "really enjoyed", never "we clicked", which the again
+// reader reads as a repeat. A body with no Uzbek marker is
+// left untouched.
+const UZ_FEEDBACK_MARKER = /\b(?:juda yaxshi|yoqdi|yoqmadi|yoqimli|tanishish|suhbat|tushunishdik|tushunishmadik|tushunmadik|umumiy|kuldik|mehribon|qiziqarli|qulay his|vaqt tez|ta'sirli|uchrashuv|maroqli|davom etdi|mos keldik|qiziqishlarimiz|xursandman|ajoyib|kimyo|tipim|uslubim|zavqlanmadim|zerikarli|noqulay|g'alati|xushmuomala|qo'pol|dahshatli|o'rtacha|gaplashadigan|tarang his|gaplashish qiyin|yana uchrashishni|yana gaplashishni|boshqa uchrashishni|xohlayman|xohlamayman|istayman|istamayman|mamnuniyat|uchrashaylik|keling yana|keyingi safar|bir marta yetarli|rejalashtirmayman|o'ylamayman|ikkinchi uchrashuvni|rahmat|balki|ishonchim komil emas|qahva|ovqat|film|musiqa|ob-havo|ofitsiant|xodimlar|restoran|stul|yaxshi ko'raman|yoqtirmayman|tinglashni|tomosha qilishni|akam bilan|opam bilan|charchadim|ochman|ertaga|uyga ketyapman|yomg'ir|gaplashish oson|yaxshi odam|his qildim|his qilmadim)/u;
+const UZ_TOKEN = String.raw`[\p{L}][\p{L}\p{M}'-]*`;
+const UZ_NAME_STOP = String.raw`(?:yana|boshqa|lekin|balki|ham|juda|u|sen|men|biz|ular|film|akam|opam|ukam|singlim|janob|xonim|keyingi|haqiqatan|mamnuniyat)`;
+const UZ_NAME = String.raw`(?<name>(?!${UZ_NAME_STOP}(?![\p{L}\p{M}]))${UZ_TOKEN}(?: (?!${UZ_NAME_STOP}(?![\p{L}\p{M}]))${UZ_TOKEN})?)`;
+const UZ_NAMED_DECLINE = new RegExp(
+  String.raw`\b(?:janob |xonim )?${UZ_NAME} bilan (?:yana|boshqa) (?:uchrashishni|gaplashishni) (?:xohlamayman|istamayman)\b`,
+  "gu",
+);
+const UZ_NAMED_DECLINE_LATE = new RegExp(
+  String.raw`\b(?:yana|boshqa) (?:janob |xonim )?${UZ_NAME} bilan (?:uchrashishni|gaplashishni) (?:xohlamayman|istamayman)\b`,
+  "gu",
+);
+const UZ_OBJECT = String.raw`(?:qahvani|musiqani|filmni|ovqatni)`;
+const UZ_GUARDED_TOKEN = String.raw`(?!${UZ_NAME_STOP}(?![\p{L}\p{M}]))${UZ_TOKEN}`;
+const UZ_REPEAT_CUE = String.raw`(?:(?:${UZ_GUARDED_TOKEN}(?: ${UZ_GUARDED_TOKEN})? bilan )?(?:yana|boshqa) (?:uchrashishni|gaplashishni|ko'rishishni) (?:xohlayman|istayman)|(?:yana|boshqa) (?:${UZ_GUARDED_TOKEN}(?: ${UZ_GUARDED_TOKEN})? bilan )?(?:uchrashishni|gaplashishni) (?:xohlayman|istayman)|mamnuniyat bilan yana uchrashaman|yana uchrashaylik)`;
+const UZ_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "rahmat" reads as "thanks",
+  // which the again reader already strips.
+  [/\byana rahmat\b/gu, "thanks again"],
+  [/\b(?:senga katta rahmat|katta rahmat|rahmat)\b/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or unnamed:
+  // a maybe/hedge prefix before a meet-again cue consumes
+  // its repeat cue within its own clause, stopping at a
+  // contrast-clause boundary ("lekin") and never swallowing
+  // a negated decline.
+  [new RegExp(String.raw`\bishonchim komil emas,? ${UZ_REPEAT_CUE}\b`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`\bbalki ${UZ_REPEAT_CUE}\b`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`\b${UZ_REPEAT_CUE},? lekin ishonchim komil emas\b`, "gu"), "not sure about meeting"],
+  [/\bishonchim komil emas,? yana gaplashishni xohlaymanmi yoki yo'q\b/gu, "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film, a
+  // venue or its staff with a feedback adjective is not
+  // counterpart sentiment.
+  [/\b(?:qahva|ovqat|film|restoran|ob-havo|musiqa) (?:juda )?(?:yaxshi|zerikarli|dahshatli) edi\b/gu, "it was noted"],
+  [/\bstul juda qattiq edi\b/gu, "it was noted"],
+  [/\b(?:ofitsiant|xodimlar) juda (?:mehribon|qo'pol) edi\b/gu, "it was noted"],
+  [/\b(?:akam|opam|ukam|singlim) bilan yana uchrashishni xohlamayman\b/gu, "it was noted"],
+  [/\byana film tomosha qilishni xohlayman\b/gu, "it was noted"],
+  // Liking the food, coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [new RegExp(String.raw`\b${UZ_OBJECT} (?:yaxshi ko'raman|yoqtirmayman)\b`, "gu"), "it was noted"],
+  [/\b(?:musiqa tinglashni yaxshi ko'raman|film tomosha qilishni yaxshi ko'raman)\b/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the negation
+  // reader reads.
+  [/\bsuhbat zerikarli emas edi\b/gu, "it was not boring"],
+  [/\bo'zimni noqulay his qilmadim\b/gu, "it was not awkward"],
+  [/\bu qo'pol emas edi\b/gu, "they were not rude"],
+  [/\bvaziyat g'alati emas edi\b/gu, "it was not weird"],
+  [/\buchrashuv dahshatli emas edi\b/gu, "it was not terrible"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false, never
+  // again=true, and a named decline declines only that name.
+  [UZ_NAMED_DECLINE, "don't want to meet them again"],
+  [UZ_NAMED_DECLINE_LATE, "don't want to meet them again"],
+  [/\b(?:u|sen) bilan yana (?:uchrashishni|gaplashishni) (?:xohlamayman|istamayman)\b/gu, "don't want to meet them again"],
+  [/\byana (?:u|sen) bilan (?:uchrashishni|gaplashishni) (?:xohlamayman|istamayman)\b/gu, "don't want to meet them again"],
+  [/\b(?:yana|boshqa) (?:uchrashishni|gaplashishni|ko'rishishni|ko'rishni) (?:xohlamayman|istamayman)\b/gu, "don't want to meet them again"],
+  [/\buni yana ko'rishni xohlamayman\b/gu, "don't want to meet them again"],
+  [/\byana uchrashishni rejalashtirmayman\b/gu, "don't want to meet them again"],
+  [/\byana uchrashamiz deb o'ylamayman\b/gu, "don't want to meet them again"],
+  [/\bikkinchi uchrashuvni xohlamayman\b/gu, "don't want to meet them again"],
+  [/\b(?:menga bir marta yetarli|bir marta yetarli)\b/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my type.
+  [/\b(?:umuman tushunishmadik|bir-birimizni tushunmadik|oramizda kimyo yo'q|kimyo yo'q)\b/gu, "no chemistry"],
+  [/\b(?:umumiy hech narsamiz yo'q|umumiy qiziqishlarimiz yo'q|gaplashadigan hech narsa yo'q edi)\b/gu, "nothing in common"],
+  [/\b(?:u mening tipim emas|mening tipim emas|mening uslubim emas)\b/gu, "not my type"],
+  [/\b(?:menga umuman yoqmadi|umuman zavqlanmadim|suhbat yaxshi bo'lmadi|suhbat yaxshi ketmadi|uchrashuv yaxshi bo'lmadi|menga yoqmadi)\b/gu, "didn't enjoy"],
+  [/\bu bilan gaplashish qiyin edi\b/gu, "didn't enjoy"],
+  [/\b(?:u xushmuomala emas|u juda qo'pol|u qo'pol)\b/gu, "rude"],
+  // Negative: awkward, uncomfortable, boring, weird, meh.
+  // Bare adjectives stay anchored to the meeting or the
+  // person, so a self state ("charchadim") or a chair
+  // never reads.
+  [/\b(?:o'zimni noqulay his qildim|o'zimni tarang his qildim)\b/gu, "uncomfortable"],
+  [/\buchrashuv dahshatli edi\b/gu, "it was terrible"],
+  [/\b(?:suhbat juda zerikarli edi|suhbat zerikarli edi|uchrashuv zerikarli edi|zerikarli edi)\b/gu, "it was boring"],
+  [/\b(?:g'alati muhit edi|vaziyat g'alati edi)\b/gu, "weird vibes"],
+  [/\bo'rtacha edi\b/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really enjoyed",
+  // never "we clicked", which the again reader reads as a
+  // repeat.
+  [/\b(?:yaxshi tushunishdik|bir-birimizga mos keldik|ko'p umumiy narsalarimiz bor|umumiy qiziqishlarimiz bor)\b/gu, "really enjoyed"],
+  [/\b(?:gaplashish oson edi|suhbat yaxshi davom etdi|o'zimni qulay his qildim)\b/gu, "easy to talk"],
+  [/\b(?:juda qiziqarli edi|juda ko'p kuldik)\b/gu, "had fun"],
+  [/\b(?:sen bilan tanishish yoqimli edi|u bilan tanishish yoqimli edi|tanishganimizdan xursandman)\b/gu, "really enjoyed"],
+  [/\b(?:juda yoqimli edi|juda maroqli edi|vaqt tez o'tdi)\b/gu, "had a good time"],
+  [/\b(?:suhbat juda yaxshi bo'ldi|uchrashuv juda yaxshi bo'ldi|o'zimni juda yaxshi his qildim|ajoyib edi|juda yaxshi bo'ldi)\b/gu, "it was great"],
+  [/\b(?:juda ta'sirli edi|menga juda yoqdi)\b/gu, "they are great"],
+  [/\b(?:u juda mehribon|u juda qiziqarli|u juda yaxshi odam)\b/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it
+  // again, with or without the again-adverb. Named forms
+  // first, then the generic fallback.
+  [new RegExp(String.raw`\b(?:janob |xonim )?${UZ_GUARDED_TOKEN}(?: ${UZ_GUARDED_TOKEN})? bilan yana (?:uchrashishni|gaplashishni) (?:xohlayman|istayman)\b`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`\byana (?:janob |xonim )?${UZ_GUARDED_TOKEN}(?: ${UZ_GUARDED_TOKEN})? bilan (?:uchrashishni|gaplashishni) (?:xohlayman|istayman)\b`, "gu"), "want to meet again"],
+  [/\b(?:u|sen) bilan yana (?:uchrashishni|gaplashishni) (?:xohlayman|istayman)\b/gu, "want to meet again"],
+  [/\b(?:haqiqatan ham yana|yana) (?:uchrashishni|gaplashishni|ko'rishishni) (?:xohlayman|istayman)\b/gu, "want to meet again"],
+  [/\bkeyingi safar mamnuniyat bilan uchrashaman\b/gu, "want to meet again"],
+  [/\bmamnuniyat bilan yana uchrashaman\b/gu, "want to meet again"],
+  [/\b(?:keling yana uchrashaylik|yana uchrashaylik)\b/gu, "want to meet again"],
+];
+function uzbekFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC").replace(/[ʻʼ‘’]/g, "'");
+  if (!UZ_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(UZ_NAMED_DECLINE, keep);
+    out = out.replace(UZ_NAMED_DECLINE_LATE, keep);
+  }
+  for (const [rx, repl] of UZ_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1716,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = uzbekFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1769,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = uzbekFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
