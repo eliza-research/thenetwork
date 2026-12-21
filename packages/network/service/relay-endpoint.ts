@@ -84,8 +84,11 @@ class BoundedTtlLru<V> {
   }
 }
 
-const cacheBound = (value: number | undefined, fallback: number): number =>
-  value !== undefined && Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
+const cacheBound = (value: number | undefined, fallback: number): number => {
+  if (value === undefined || !Number.isFinite(value)) return fallback;
+  const whole = Math.floor(value);
+  return whole >= 1 ? whole : fallback;
+};
 
 export function createRelayClefCache(opts: RelayClefCacheOptions = {}) {
   const lru = new BoundedTtlLru<ClefResult>(

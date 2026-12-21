@@ -22,6 +22,15 @@ describe("createRelayClefCache bounds", () => {
     expect(cache.answers("k")).toBeUndefined();
   });
 
+  test("a sub-1 bound falls back instead of flooring to a zero bound", () => {
+    let now = 0;
+    const cache = createRelayClefCache({ maxEntries: 0.5, ttlMs: 0.5, now: () => now });
+    cache.record("k", result);
+    expect(cache.size).toBe(1);
+    now = 1;
+    expect(cache.answers("k")).toBe(result);
+  });
+
   test("a real bound is honoured as a whole count", () => {
     const cache = createRelayClefCache({ maxEntries: 2.9, ttlMs: 1000, now: () => 0 });
     cache.record("a", result);
