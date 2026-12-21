@@ -89,6 +89,8 @@ export function labArgs(r: LabRequest, seed: number): string[] {
 export class Lab {
   private runs = new Map<string, LabRun>();
   private queue: { run: LabRun; seed: number }[] = [];
+  /** Seeds reserved by starts whose first save is still in flight: they hold queue capacity but no job a pump can shift. */
+  private reserved = 0;
   private active = 0;
   private loaded: Promise<void>;
   private children = new Set<ReturnType<typeof spawnProcess>>();
@@ -154,14 +156,19 @@ export class Lab {
       file: join(this.dir, `${id}.json`),
     };
     this.runs.set(id, run);
-    for (const seed of req.seeds) this.queue.push({ run, seed });
+    // Reserve capacity across the first save, but enqueue only after it lands: a concurrent
+    // pump (another start, a finishing job) must not shift and execute a run whose save may
+    // still fail, or the failed start would resurrect on restart.
+    this.reserved += req.seeds.length;
     try {
       await this.save(run);
     } catch (error) {
+      this.reserved -= req.seeds.length;
       this.runs.delete(id);
-      this.queue = this.queue.filter(job => job.run !== run);
       throw error;
     }
+    this.reserved -= req.seeds.length;
+    for (const seed of req.seeds) this.queue.push({ run, seed });
     this.pump();
     return run;
   }
@@ -169,7 +176,7 @@ export class Lab {
   /** Children running now. */
   get running() { return this.active; }
   canQueue(seedCount: number): boolean {
-    return labHasQueueCapacity(this.queue.length, seedCount, LAB_LIMITS.maxQueued);
+    return labHasQueueCapacity(this.queue.length + this.reserved, seedCount, LAB_LIMITS.maxQueued);
   }
 
   /** Seeds waiting for a child. */
