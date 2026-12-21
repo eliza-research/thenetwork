@@ -50,7 +50,7 @@ function sideBenefit(w: World, a: MatchProfile, b: MatchProfile): number {
 
 /** Most facets one participant cites as the ground of a pair. */
 const GROUNDING_FACETS = 2;
-const normalTag = (tag: string): string => tag.trim().toLowerCase();
+export const normalTag = (tag: string): string => tag.trim().toLowerCase();
 const entityOf = (p: MatchProfile): MatchEntity =>
   ({ id: p.id, memberId: p.memberId, lane: p.lane, side: p.side, market: p.market, capacity: p.capacity });
 
