@@ -20,6 +20,7 @@ packages/mcp/src/pages/generated
 **/*.test.ts
 **/test/
 apps/backend/dev.ts
+apps/backend/deploy/
 packages/sim/**
 packages/test/**
 packages/scripts/**

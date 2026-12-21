@@ -1374,7 +1374,7 @@ describe("apps/backend/Dockerfile runtime & migration asset coverage", () => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         const full = resolve(dir, entry.name);
         if (entry.isDirectory()) {
-          if (["test", "tests", "fixtures", "node_modules", "dist"].includes(entry.name)) continue;
+          if (["test", "tests", "fixtures", "node_modules", "dist", "deploy"].includes(entry.name)) continue;
           walk(full);
           continue;
         }

@@ -24,6 +24,7 @@
   "exclude": [
     "**/node_modules",
     ".eliza/**",
+    "apps/backend/deploy/**",
     "packages/deploy/alchemy.run.ts",
     "packages/test/drivers/**",
     "packages/test/fixtures/**",
