@@ -47,6 +47,39 @@ describe("spelled-out upcoming eighteenth birthday", () => {
   });
 
   test.each([
+    "he turned 17 a year ago",
+    "my date turned 17 a year ago",
+    "he turned seventeen a year ago",
+    "he turned 17 last yr",
+    "he turned 17 last-year",
+    "he turned 17 late last year",
+    "he turned 17 early last year",
+    "he turned 17 12 months ago",
+    "he turned seventeen twelve months ago",
+  ])("reads synonymous past-birthday tail %j as current age 17", (text) => {
+    expect(otherAgeStated(text)).toBe(17);
+    expect(reportKindOf(text)).toBe("minor");
+  });
+
+  test.each([
+    ["he turned 16 a year ago", 17],
+    ["she turned sixteen 12 months ago", 17],
+    ["he turned 15 late last year", 16],
+  ])("still ages synonymous tail %j by one year below adult age", (text, age) => {
+    expect(otherAgeStated(text)).toBe(age);
+    expect(reportKindOf(text)).toBe("minor");
+  });
+
+  test.each([
+    "he turned 18 a year ago",
+    "he turned eighteen last yr",
+    "he turned 18 12 months ago",
+  ])("does not read adult synonymous tail %j as a minor report", (text) => {
+    expect(otherAgeStated(text)).toBeUndefined();
+    expect(reportKindOf(text)).not.toBe("minor");
+  });
+
+  test.each([
     ["my date is 16, whether he admits it or not", 16],
     ["she's 15, unless she lied", 15],
   ])("still reads plain report %j with a trailing condition as a minor", (text, age) => {
