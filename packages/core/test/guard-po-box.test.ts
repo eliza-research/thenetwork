@@ -8,9 +8,15 @@ describe("leak guard PO Box addresses", () => {
     "my mailing address is PO Box 98765",
     "Post Office Box 1234",
     "P O Box 1234",
+    "PO Box #1234",
+    "P.O.Box 1234",
+    "POBox 1234",
+    "post-office box 1234",
+    "PO Box1234",
+    "P.O. Box-1234",
   ])("withholds %s", (text) => {
     expect(findLeaks(text)).toContain("contact:street_address");
-    expect(maskPii(text)).not.toMatch(/box\s+\d+/i);
+    expect(maskPii(text)).not.toMatch(/box\s*[#-]*\s*\d+/i);
   });
 
   test.each([
