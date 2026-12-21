@@ -76,6 +76,18 @@ describe("Local Exchange Fair Housing (FHA) compliance", () => {
     // Ordinary listings stay clean.
     expect(checkFhaCompliance("Sunny 2BR near the Christian school, kids welcome, vouchers accepted, service animals welcome", "housing_apt").ok).toBe(true);
   });
+
+  test("blocks sexual orientation and gender identity discrimination, shared living included", () => {
+    expect(checkFhaCompliance("Sunny 2BR apartment, straight tenants only", "housing_apt").violations).toContain("fha_sexual_orientation_or_gender_identity");
+    expect(checkFhaCompliance("Sunny 2BR apartment, no LGBT tenants", "housing_apt").violations).toContain("fha_sexual_orientation_or_gender_identity");
+    expect(checkFhaCompliance("Sunny 2BR apartment, no gay or lesbian tenants", "housing_apt").violations).toContain("fha_sexual_orientation_or_gender_identity");
+    expect(checkFhaCompliance("Sunny 2BR apartment, cisgender only, no transgender tenants", "housing_apt").violations).toContain("fha_sexual_orientation_or_gender_identity");
+    // The shared-living carveout covers gender preference only, like race above.
+    expect(checkFhaCompliance("Shared 2BR, straight only", "housing_room_shared").ok).toBe(false);
+    // Welcoming listings stay clean.
+    expect(checkFhaCompliance("LGBTQ-friendly 2BR apartment, all welcome", "housing_apt").ok).toBe(true);
+    expect(checkFhaCompliance("Gay-friendly building, everyone welcome", "housing_apt").ok).toBe(true);
+  });
 });
 
 describe("Local Exchange housing price floor", () => {
