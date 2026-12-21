@@ -31,13 +31,15 @@ function profile(overrides: Partial<MatchProfile> = {}): MatchProfile {
 }
 
 describe("match/pair hardening", () => {
-  test("masksAdmit rejects sparse mask arrays and asymmetric undefined masks", () => {
+  test("masksAdmit rejects sparse mask arrays and non-integer mask entries while preserving undefined wildcard", () => {
     const sparse = new Array(1) as Array<{ own: number; accepts: number }>;
     const validMask = [{ own: 0b01, accepts: 0b10 }];
+    const nonIntMask = [{ own: Number.NaN, accepts: 0b10 }];
     expect(masksAdmit(profile({ masks: sparse }), profile({ id: eid("b"), memberId: "b", masks: validMask }))).toBe(false);
     expect(masksAdmit(profile({ masks: validMask }), profile({ id: eid("b"), memberId: "b", masks: sparse }))).toBe(false);
-    expect(masksAdmit(profile({ masks: validMask }), profile({ id: eid("b"), memberId: "b" }))).toBe(false);
-    expect(masksAdmit(profile(), profile({ id: eid("b"), memberId: "b", masks: validMask }))).toBe(false);
+    expect(masksAdmit(profile({ masks: nonIntMask }), profile({ id: eid("b"), memberId: "b", masks: validMask }))).toBe(false);
+    expect(masksAdmit(profile({ masks: validMask }), profile({ id: eid("b"), memberId: "b" }))).toBe(true);
+    expect(masksAdmit(profile(), profile({ id: eid("b"), memberId: "b", masks: validMask }))).toBe(true);
     expect(masksAdmit(profile(), profile({ id: eid("b"), memberId: "b" }))).toBe(true);
     expect(
       masksAdmit(

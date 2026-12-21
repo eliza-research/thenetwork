@@ -66,7 +66,7 @@ export const segmentReaches = (a: MatchProfile, b: MatchProfile): boolean =>
 function masksAccept(a: MatchProfile, b: MatchProfile): boolean {
   const mine = a.masks;
   const theirs = b.masks;
-  if (mine === undefined && theirs === undefined) return true;
+  if (mine === undefined || theirs === undefined) return true;
   if (!Array.isArray(mine) || !Array.isArray(theirs) || mine.length !== theirs.length) return false;
   for (let d = 0; d < mine.length; d++) {
     if (!(d in mine) || !(d in theirs)) return false;
