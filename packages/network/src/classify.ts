@@ -1536,6 +1536,196 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Sundanese counterpart feedback, read from one table: every
+// cue is rewritten to the canonical English shape the
+// readers below already read, so "alus pisan",
+// "urang cocok pisan", "teu aya kecocokan",
+// "kuring teu genah", "hayang panggih deui" and
+// "teu hayang panggih deui" land in the same
+// positive / negative / again / decline states as their
+// English forms. The text is NFC normalized first and runs
+// of whitespace collapse to one space, so a double-spaced
+// decline still declines, while the space inside a
+// two-word name is kept. A name sits between the meeting
+// verb and the again-adverb ("teu hayang panggih ana
+// deui"), after "jeung" ("teu hayang panggih deui jeung
+// ana", "teu hayang panggih jeung ana deui"), or after a
+// preposed title "kang" / "teh" inside that frame
+// ("teu hayang panggih teh ana deui"), so a captured name
+// is one or two full Unicode tokens there (so "teu hayang
+// panggih ana maria deui" keeps the whole name), matched
+// literally and only that name: "josé" is never read as
+// "jos", declining "robin" never declines "rob", and an
+// internal hyphen is part of the name, so declining
+// "alpha-beta" never declines "beta" (or "alpha") alone.
+// Guards run first: gratitude ("hatur nuhun" is thanks,
+// not a repeat), a hedge ("can tangtu, hayang panggih
+// deui", "meureun hayang panggih deui", "meureun
+// hayang panggih ana deui", "meureun hayang panggih
+// deui jeung maneh") and a negated negative ("obrolanana
+// teu pikaboseneun", "rasana teu kagok") stay unread,
+// matching the English readers; a maybe/hedge prefix
+// before a meet-again cue never sets again, the hedge
+// consumes its repeat cue for a named counterpart exactly
+// as for an unnamed one, covers a hedged action ("can
+// tangtu, hayang panggih deui atawa henteu"), never
+// swallows a negated decline, and stops at a
+// contrast-clause boundary, so "can tangtu, tapi hayang
+// panggih deui" still reads as a yes. A negated
+// meet-again, with the again-adverb in either form ("teu
+// hayang panggih deui", "teu hayang panggih ana maria
+// sakali deui") and either refusal verb ("teu hayang" /
+// "teu hoyong"), is a decline, never an again, and is
+// matched before the generic fallback, so praise plus
+// refusal still declines and declining ana never declines
+// marko. Praise and dislike stay anchored to the meeting
+// or the person, and the unrelated-subject guard runs
+// before any generic reading: a film as subject with a
+// feedback adjective ("filmna pikaresepeun pisan" /
+// "filmna pikaboseneun", "kopina ngeunah pisan") is not
+// counterpart sentiment, and neither are food, coffee,
+// music, weather, a venue or its staff, and a film or a
+// sibling ("teu hayang panggih adi kuring deui", or the
+// affirmative "hayang panggih adi kuring deui" / "hayang
+// panggih adi kuring sakali deui") never flips the
+// counterpart on file. Chemistry praise ("urang cocok
+// pisan") rewrites to "really enjoyed", never "we
+// clicked", which the again reader reads as a repeat. A
+// body with no Sundanese marker is left untouched. Word
+// boundaries are Unicode lookarounds, since \b is
+// ASCII-only and never fires around accented letters.
+const SUN_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:deui|hatur nuhun|meureun|pikaresepeun|genah|pikaboseneun|someah|bageur|manehna|anjeunna|obrolanana|patepunganana|hoyong|hayang|rame|nyambung|adi kuring|lanceuk kuring|can tangtu|teu tangtu|masih ragu|tapi|karesep|karesepna|alus|pisan|cocok|jeung|sareng|teu|panggih|tepang|ngobrol|isukan|lapar|cape|sakali|wae|biasa|lain|tipe|rasana|kagok|seuri|gampang|ngobrolna|cukup)(?![\p{L}\p{M}])/u;
+const SUN_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const SUN_NAME_STOP = String.raw`(?:kang|teh|adi|lanceuk|manehna|anjeunna|maneh|anjeun|kuring|abdi|urang|film|filmna|kopi|kopina|musik|musikna|dahareun|dahareunana|hawana|tempatna|pagawena|kursina|meureun|tapi|hatur|nuhun|resep|pisan|deui|sakali|panggih|tepang|ngobrol|jeung|sareng|teu|hayang|hoyong|can|tangtu|masih|ragu|isukan|ayeuna|nya|atawa|henteu|bungah|lamun|bisa)`;
+const SUN_NAME = String.raw`(?<name>(?!${SUN_NAME_STOP}(?![\p{L}\p{M}]))${SUN_WORD}(?: (?!${SUN_NAME_STOP}(?![\p{L}\p{M}]))${SUN_WORD})?)`;
+const SUN_TITLE = String.raw`(?:(?:kang|teh) )?`;
+const SUN_SELF = String.raw`(?:(?:kuring|abdi) )?`;
+const SUN_WANT_NEG = String.raw`(?:teu hayang|teu hoyong)`;
+const SUN_WANT = String.raw`(?:hayang|hoyong)`;
+const SUN_AGAIN_ADV = String.raw`(?:sakali deui|deui)`;
+const SUN_ACTION = String.raw`(?:panggih|tepang|ngobrol)`;
+const SUN_WITH = String.raw`(?:jeung|sareng)`;
+const SUN_PRON = String.raw`(?:manehna|anjeunna|maneh|anjeun)`;
+const SUN_NAMED_DECLINE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${SUN_SELF}${SUN_WANT_NEG} ${SUN_ACTION} ${SUN_TITLE}${SUN_NAME} ${SUN_AGAIN_ADV}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const SUN_NAMED_DECLINE_JEUNG = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${SUN_SELF}${SUN_WANT_NEG} ${SUN_ACTION} ${SUN_AGAIN_ADV} ${SUN_WITH} ${SUN_TITLE}${SUN_NAME}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const SUN_NAMED_DECLINE_JEUNG_MID = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${SUN_SELF}${SUN_WANT_NEG} ${SUN_ACTION} ${SUN_WITH} ${SUN_TITLE}${SUN_NAME} ${SUN_AGAIN_ADV}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const SUN_GUARDED_NAME = String.raw`(?:(?!${SUN_NAME_STOP}(?![\p{L}\p{M}]))${SUN_WORD}(?: (?!${SUN_NAME_STOP}(?![\p{L}\p{M}]))${SUN_WORD})?)`;
+const SUN_REPEAT_CUE = String.raw`(?:${SUN_SELF}${SUN_WANT} ${SUN_ACTION} (?:${SUN_TITLE}${SUN_GUARDED_NAME} |${SUN_WITH} (?:${SUN_TITLE}${SUN_GUARDED_NAME}|${SUN_PRON}) )?${SUN_AGAIN_ADV}|${SUN_SELF}${SUN_WANT} ${SUN_ACTION} ${SUN_AGAIN_ADV} ${SUN_WITH} (?:${SUN_TITLE}${SUN_GUARDED_NAME}|${SUN_PRON})|panggih deui nya|bungah lamun (?:bisa )?panggih deui)`;
+const SUN_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "hatur nuhun" reads as
+  // "thanks", which the again reader already strips.
+  [/(?<![\p{L}\p{M}])hatur nuhun deui(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:hatur nuhun pisan|hatur nuhun)(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a maybe/hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("tapi") and
+  // never swallowing a negated decline.
+  [/(?<![\p{L}\p{M}])(?:can tangtu|teu tangtu|masih ragu),? hayang panggih deui atawa henteu(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:can tangtu|teu tangtu|masih ragu),? ${SUN_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])meureun ${SUN_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${SUN_REPEAT_CUE},? tapi (?:can tangtu|teu tangtu|masih ragu)(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A sibling never flips the counterpart on file, in
+  // either again-adverb form ("deui" / "sakali deui"),
+  // as object or as subject, declining or affirming.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${SUN_SELF}${SUN_WANT_NEG} ${SUN_ACTION} (?:adi kuring|lanceuk kuring|adi|lanceuk) ${SUN_AGAIN_ADV}(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${SUN_SELF}${SUN_WANT_NEG} ${SUN_ACTION} ${SUN_AGAIN_ADV} ${SUN_WITH} (?:adi kuring|lanceuk kuring|adi|lanceuk)(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${SUN_SELF}${SUN_WANT} ${SUN_ACTION} (?:adi kuring|lanceuk kuring|adi|lanceuk) ${SUN_AGAIN_ADV}(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${SUN_SELF}${SUN_WANT} ${SUN_ACTION} ${SUN_AGAIN_ADV} ${SUN_WITH} (?:adi kuring|lanceuk kuring|adi|lanceuk)(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:adi kuring|lanceuk kuring) ${SUN_WANT} ${SUN_ACTION} ${SUN_AGAIN_ADV}(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [/(?<![\p{L}\p{M}])hayang nongton film deui(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as subject with
+  // a feedback adjective ("filmna pikaresepeun pisan" /
+  // "filmna pikaboseneun"), food, weather, a venue or its
+  // staff is not counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:filmna|kopina|dahareunana|musikna|hawana|tempatna) (?:alus pisan|ngeunah pisan|pikaresepeun pisan|pikaboseneun|awon pisan|alus|ngeunah|awon)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:kopi|dahareun|musik) (?:alus pisan|ngeunah pisan|alus|ngeunah)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])pagawena (?:someah pisan|kasar pisan|someah|kasar)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])kursina teuas pisan(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise of the
+  // counterpart: the object guard runs before any generic
+  // reading, for dislike as for praise.
+  [/(?<![\p{L}\p{M}])kuring (?:teu )?resep (?:kopi|musik|film)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])hayang (?:nongton film|ngadengekeun musik)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])obrolanana teu pikaboseneun(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])rasana teu kagok(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])manehna teu kasar(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])rasana teu aneh(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])patepunganana teu awon pisan(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false,
+  // never again=true, and a named decline declines only
+  // that name.
+  [SUN_NAMED_DECLINE, "don't want to meet them again"],
+  [SUN_NAMED_DECLINE_JEUNG, "don't want to meet them again"],
+  [SUN_NAMED_DECLINE_JEUNG_MID, "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${SUN_SELF}${SUN_WANT_NEG} ${SUN_ACTION} (?:${SUN_WITH} ${SUN_PRON} )?${SUN_AGAIN_ADV}(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${SUN_SELF}${SUN_WANT_NEG} ${SUN_ACTION} ${SUN_AGAIN_ADV} ${SUN_WITH} ${SUN_PRON}(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:teu aya rencana panggih deui|teu aya kahayang panggih deui)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:sakali wae cukup|keur kuring sakali wae cukup)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])teu perlu panggih (?:sakali )?deui(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my
+  // type.
+  [/(?<![\p{L}\p{M}])(?:urang teu cocok|teu aya kecocokan|teu cocok pisan|urang teu nyambung)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])(?:teu aya nu sarua|teu aya nu bisa diobrolkeun|karesep teu aya nu sarua)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])(?:lain tipe kuring|lain karesep kuring)(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:kuring teu resep pisan|kuring teu resep|obrolanana teu pikaresepeun|patepunganana teu pikaresepeun|ngobrol jeung manehna hese)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:manehna teu sopan|manehna kasar pisan|manehna kasar)(?![\p{L}\p{M}])/gu, "rude"],
+  // Negative: awkward, uncomfortable, boring, weird, meh.
+  // Bare adjectives stay anchored to the meeting or the
+  // person, so a self state ("kuring cape pisan") or a
+  // chair never reads, and the film-subject guard above
+  // runs before the bare boring form.
+  [/(?<![\p{L}\p{M}])(?:kuring teu genah|rasana kagok|kuring kagok pisan)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])patepunganana awon pisan(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:obrolanana pikaboseneun pisan|obrolanana pikaboseneun|patepunganana pikaboseneun|pikaboseneun pisan)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:suasanana rasana aneh|rasana aneh)(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])(?:biasa wae|kitu wae)(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really
+  // enjoyed", never "we clicked", which the again reader
+  // reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:urang cocok pisan|kuring jeung manehna cocok pisan|obrolanana nyambung pisan|nyambung pisan|karesepna sarua)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:ngobrolna gampang pisan|gampang diajak ngobrol|obrolanana gampang|rasana genah pisan|rasana genah)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:obrolanana rame pisan|obrolanana rame|kuring seuri terus|rame pisan)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:bungah pisan panggih jeung maneh|bungah panggih jeung maneh|bungah panggih jeung manehna)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])waktuna pikaresepeun pisan(?![\p{L}\p{M}])/gu, "had a good time"],
+  [/(?<![\p{L}\p{M}])(?:obrolanana alus pisan|patepunganana alus pisan|kuring bungah pisan|alus pisan|pikaresepeun pisan)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:manehna bageur pisan|manehna someah pisan|manehna lucu pisan|manehna bageur|manehna someah)(?![\p{L}\p{M}])/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it
+  // again, with or without the again-adverb. Named forms
+  // first, then the generic fallback.
+  [/(?<![\p{L}\p{M}])bungah lamun (?:bisa )?panggih deui(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])panggih deui nya(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${SUN_SELF}${SUN_WANT} ${SUN_ACTION} (?:${SUN_TITLE}${SUN_GUARDED_NAME} |${SUN_WITH} (?:${SUN_TITLE}${SUN_GUARDED_NAME}|${SUN_PRON}) )?${SUN_AGAIN_ADV}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${SUN_SELF}${SUN_WANT} ${SUN_ACTION} ${SUN_AGAIN_ADV} ${SUN_WITH} (?:${SUN_TITLE}${SUN_GUARDED_NAME}|${SUN_PRON})(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function sundaneseFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!SUN_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(SUN_NAMED_DECLINE, keep);
+    out = out.replace(SUN_NAMED_DECLINE_JEUNG, keep);
+    out = out.replace(SUN_NAMED_DECLINE_JEUNG_MID, keep);
+  }
+  for (const [rx, repl] of SUN_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1741,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = sundaneseFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,9 +1794,9 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = sundaneseFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
-    const key = name.trim().toLowerCase();
+    const key = name.trim().toLowerCase().normalize("NFC").replace(/[\u2018\u2019\u02bc]/g, "'");
     if (key.length < 2) continue;
     const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     t = t
