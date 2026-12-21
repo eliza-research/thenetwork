@@ -1536,6 +1536,180 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Afrikaans counterpart feedback, read from one
+// table: every cue is rewritten to the canonical English
+// shape the readers below already read, so "dit was
+// wonderlik", "ons het goed oor die weg gekom", "ons het
+// niks in gemeen nie", "ek het ongemaklik gevoel", "ek
+// wil jou weer sien" and "ek wil jou nie weer sien nie"
+// land in the same positive / negative / again / decline
+// states as their English forms. The text is NFC
+// normalized first and runs of whitespace collapse to one
+// space, so a double-spaced decline still declines, while
+// the space inside a two-word name is kept. A name stands
+// as the object of "wil ... nie weer sien nie" / "geen
+// belangstelling om ... weer te sien nie" ("ek wil ana
+// nie weer sien nie", "ek het geen belangstelling om ana
+// maria weer te sien nie"), so a captured name is one or
+// two full Unicode tokens there, matched literally and
+// only that name: "josé" is never read as "jos", declining
+// "robin" never declines "rob", and an internal hyphen is
+// part of the name, so declining "alpha-beta" never
+// declines "beta" (or "alpha") alone. Guards run first:
+// gratitude ("baie dankie" is thanks, not a repeat; "weer
+// eens dankie" is thanks again), a hedge ("ek is nie
+// seker nie, ek wil jou weer sien", "miskien sien ons
+// mekaar weer", "ek is nie seker nie, ek wil ana weer
+// sien") and a negated negative ("dit was nie vervelig
+// nie", "hy was nie onbeskof nie") stay unread, matching
+// the English readers; a hedge prefix before a meet-again
+// cue never sets again, the hedge consumes its repeat cue
+// for a named counterpart exactly as for an unnamed one,
+// never swallows a negated decline, and stops at a
+// contrast-clause boundary, so "ek is nie seker nie, maar
+// ek wil jou weer sien" still reads as a yes. A negated
+// meet-again, with any refusal frame ("wil ... nie weer
+// sien nie", "wil ... nie meer sien nie", "geen
+// belangstelling om ... weer te sien nie"), is a decline,
+// never an again, and is matched before the generic
+// fallback, so praise plus refusal still declines and
+// declining ana never declines marko. Praise and dislike
+// stay anchored to the meeting or the person, and the
+// unrelated-subject guard runs before any generic
+// reading: a film as subject with a feedback adjective
+// ("die film was wonderlik" / "die film was vervelig",
+// "die koffie was lekker") is not counterpart sentiment,
+// and neither are food, coffee, music, weather, a venue
+// or its staff, and a film or a sibling ("ek wil my broer
+// nie weer sien nie", or the affirmative "ek wil my
+// suster weer sien") never flips the counterpart on file.
+// Chemistry praise ("ons het goed oor die weg gekom")
+// rewrites to "really enjoyed", never "we clicked", which
+// the again reader reads as a repeat. A body with no
+// Afrikaans marker is left untouched. Word boundaries are
+// Unicode lookarounds, since \b is ASCII-only and never
+// fires around accented letters.
+const AF_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:wonderlik|heerlik|fantasties|uitstekend|lekker|pret|chemie|gemeen|weer|sien|dankie|seker|miskien|maar|broer|suster|koffie|kos|musiek|stoel|ongemaklik|vervelig|aaklig|verskriklik|middelmatig|gemiddeld|onbeskof|geniet|gepas|maklik|praat|gesels|ontmoeting|gesprek|aand|atmosfeer|vreemd|vriendelik|gaaf|belangstelling|belang|genoeg|moeg|honger|werk|môre|niks|geen|tipe|gevoel|hou|plek|personeel|sleg|baie|nie|mekaar|jou|hom|haar|graag|hoop|gekom|gevloei|gegaan|gehad|keer|tussen|stel|eens|nogmaals)(?![\p{L}\p{M}])/u;
+const AF_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const AF_NAME_STOP = String.raw`(?:jou|mekaar|my|die|maar|dankie|seker|miskien|weer|nie|graag|sien|wil|belangstelling|belang|broer|suster|film|musiek|koffie|meer|om|te|ek|ons|hom|haar|geen|stel|het|sal|sou)`;
+const AF_NAME = String.raw`(?<name>(?!${AF_NAME_STOP}(?![\p{L}\p{M}]))${AF_WORD}(?: (?!${AF_NAME_STOP}(?![\p{L}\p{M}]))${AF_WORD})?)`;
+const AF_GUARDED_NAME = String.raw`(?:(?!${AF_NAME_STOP}(?![\p{L}\p{M}]))${AF_WORD}(?: (?!${AF_NAME_STOP}(?![\p{L}\p{M}]))${AF_WORD})?)`;
+const AF_NAMED_DECLINE_MEET = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])ek wil ${AF_NAME} nie (?:weer|meer) sien nie(?![\p{L}\p{M}])`,
+  "gu",
+);
+const AF_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])(?:ek het geen belangstelling om|ek stel nie belang om) ${AF_NAME} weer te sien nie(?![\p{L}\p{M}])`,
+  "gu",
+);
+const AF_REPEAT_CUE = String.raw`(?:ek wil (?:jou|${AF_GUARDED_NAME}) (?:graag )?weer sien|ek sal (?:jou|${AF_GUARDED_NAME}) graag weer wil sien|ek sou (?:jou|${AF_GUARDED_NAME}) graag weer wil sien|ons sien mekaar weer|ek hoop ons sien mekaar weer|ek sal graag weer met (?:jou|hom|haar) wil (?:praat|gesels)|ek wil graag weer met (?:jou|hom|haar) (?:praat|gesels))`;
+const AF_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "dankie" reads as
+  // "thanks", which the again reader strips.
+  [/(?<![\p{L}\p{M}])(?:weer eens|nogmaals) (?:baie )?dankie(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:baie )?dankie(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("maar") and
+  // never swallowing a negated decline.
+  [/(?<![\p{L}\p{M}])miskien sien ons mekaar weer(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])ek is nie seker nie,? ${AF_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])miskien ${AF_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${AF_REPEAT_CUE},? maar ek is nie seker nie(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A sibling never flips the counterpart on file, as
+  // object of a decline or of an affirmative repeat.
+  [/(?<![\p{L}\p{M}])ek wil my (?:broer|suster) nie (?:weer|meer) sien nie(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ek wil my (?:broer|suster) (?:graag )?weer sien(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ek wil die film (?:graag )?weer sien(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ek wil die film nie (?:weer|meer) sien nie(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ek wil die musiek weer hoor(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as subject
+  // with a feedback adjective ("die film was wonderlik"
+  // / "die film was vervelig", "die koffie was lekker"),
+  // food, weather, a venue or its staff is not
+  // counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:die film|die musiek|die plek) was (?:wonderlik|vervelig)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])die koffie was (?:lekker|sleg)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])die kos was (?:lekker|sleg)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])die weer was aaklig(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])die personeel was (?:vriendelik|onbeskof)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])die stoel was ongemaklik(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [/(?<![\p{L}\p{M}])ek hou van die (?:koffie|film|kos|musiek)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ek hou nie van die (?:koffie|film|kos|musiek) nie(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])(?:dit was nie vervelig nie|die gesprek was nie vervelig nie)(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])ek het nie ongemaklik gevoel nie(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])(?:hy was nie onbeskof nie|sy was nie onbeskof nie)(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])dit was nie vreemd nie(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])dit was nie aaklig nie(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false,
+  // never again=true, and a named decline declines
+  // only that name.
+  [AF_NAMED_DECLINE_MEET, "don't want to meet them again"],
+  [AF_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ek wil jou nie (?:weer|meer) sien nie(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:ek het geen belangstelling om jou weer te sien nie|ek stel nie belang om jou weer te sien nie)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ons hoef mekaar nie weer te sien nie(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])een keer was genoeg(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])geen tweede ontmoeting nodig nie(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my
+  // type.
+  [/(?<![\p{L}\p{M}])(?:daar was geen chemie(?: tussen ons)? nie|geen chemie tussen ons nie|die chemie was nie daar nie)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])ons het niks in gemeen nie(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])(?:ons het min in gemeen|ons het nie veel in gemeen nie)(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])(?:hy is nie my tipe nie|sy is nie my tipe nie|nie my tipe nie)(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:ek het dit nie geniet nie|dit was nie pret nie)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:ons het nie goed oor die weg gekom nie|dit het nie gepas nie|ons pas nie by mekaar nie)(?![\p{L}\p{M}])/gu, "didn't click"],
+  [/(?<![\p{L}\p{M}])(?:hy was onbeskof|sy was onbeskof)(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:dit was nie wonderlik nie|die ontmoeting was nie wonderlik nie|dit was nie fantasties nie)(?![\p{L}\p{M}])/gu, "it wasn't great"],
+  [/(?<![\p{L}\p{M}])dit het nie goed gegaan nie(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  // Negative: awkward, uncomfortable, boring, weird,
+  // meh. Bare adjectives stay anchored to the meeting
+  // or the person, so a self state ("ek is moeg") or
+  // a chair never reads, and the film-subject guard
+  // above runs before the bare boring form.
+  [/(?<![\p{L}\p{M}])ek het ongemaklik gevoel(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:dit was aaklig|die ontmoeting was aaklig|dit was verskriklik)(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:dit was vervelig|die gesprek was vervelig)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:dit was ongemaklik|dit was baie ongemaklik)(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])(?:die atmosfeer was vreemd|dit was vreemd)(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])(?:dit was middelmatig|die ontmoeting was middelmatig|dit was maar gemiddeld|die ontmoeting was maar gemiddeld)(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really
+  // enjoyed", never "we clicked", which the again
+  // reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:ek het dit baie geniet|ons het goed oor die weg gekom|daar was chemie tussen ons|ons pas goed by mekaar)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:dit was maklik om met hom te praat|dit was maklik om met haar te praat|die gesprek het maklik gevloei)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:ek het baie pret gehad|dit was baie pret)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:dit was wonderlik|dit was heerlik|dit was fantasties|die ontmoeting was wonderlik|die ontmoeting was heerlik|die gesprek was wonderlik|die aand was baie lekker|dit was baie lekker)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])dit het (?:goed|baie goed) gegaan(?![\p{L}\p{M}])/gu, "went well"],
+  [/(?<![\p{L}\p{M}])(?:hy is baie gaaf|sy is baie gaaf|hy is wonderlik|sy is wonderlik)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:ek het die gesprek geniet|ek het die ontmoeting geniet)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting, or doing
+  // it again. Named forms first, then the generic
+  // fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${AF_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function afrikaansFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!AF_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(AF_NAMED_DECLINE_MEET, keep);
+    out = out.replace(AF_NAMED_DECLINE_SEE, keep);
+  }
+  for (const [rx, repl] of AF_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1725,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = afrikaansFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1778,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = afrikaansFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
