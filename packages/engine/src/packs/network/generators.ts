@@ -118,7 +118,8 @@ function anchoredPairs(ctx: GenCtx): AnchoredRun {
       const anchorOffers = memberTags(w, profile.memberId).offers;
       const partnerCovered = (i: Intent) => coverage(intentWant(w, i).seeks, anchorOffers);
       const partnerIntent = (w.get(partner.memberId)?.intents ?? [])
-        .filter(i => i.category !== "help" && wantHas(intentWant(w, i), partner) && partnerCovered(i) > 0)
+        .filter(i => i.category === intent.category && wantHas(intentWant(w, i), partner)
+          && intentWant(w, i).roles.some(role => role.lane === profile.lane) && partnerCovered(i) > 0)
         .reduce<Intent | undefined>((best, i) => (!best || partnerCovered(i) > partnerCovered(best) ? i : best), undefined);
       edges.push({
         pair: { profile, partner, value, intent, offer: coveringOffer(w, partner.memberId, intentWant(w, intent).seeks) },
@@ -128,11 +129,23 @@ function anchoredPairs(ctx: GenCtx): AnchoredRun {
   }
   edges.sort((x, y) => y.pair.value - x.pair.value
     || compareText(x.pair.profile.id, y.pair.profile.id) || compareText(x.pair.partner.id, y.pair.partner.id));
+  const intentById = new Map(w.ids.flatMap(id => (w.get(id)?.intents ?? []).map(i => [i.id, i] as const)));
+  const merged = new Map<string, { pair: AnchoredPair; counts: Set<string> }>();
   for (const { pair, counts } of edges) {
     const key = pairKey(pair.profile.memberId, pair.partner.memberId);
+    const winner = merged.get(key);
+    if (!winner) { merged.set(key, { pair, counts: new Set(counts) }); continue; }
+    for (const id of counts) {
+      const counted = intentById.get(id);
+      if (counted?.category === winner.pair.intent.category
+        && intentWant(w, counted).roles.some(role => role.lane === winner.pair.profile.lane)) winner.counts.add(id);
+    }
+  }
+  for (const { pair, counts } of merged.values()) {
+    const key = pairKey(pair.profile.memberId, pair.partner.memberId);
     if (paired.has(key)) continue;
-    if (counts.some(id => (perIntent.get(id) ?? 0) >= w.cfg.maxPerIntent)) continue;
-    for (const id of new Set(counts)) perIntent.set(id, (perIntent.get(id) ?? 0) + 1);
+    if ([...counts].some(id => (perIntent.get(id) ?? 0) >= w.cfg.maxPerIntent)) continue;
+    for (const id of counts) perIntent.set(id, (perIntent.get(id) ?? 0) + 1);
     paired.add(key);
     pairs.push(pair);
   }

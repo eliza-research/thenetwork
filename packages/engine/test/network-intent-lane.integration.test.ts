@@ -57,6 +57,26 @@ test("an anchored pair also counts the partner intent it covers as matched", () 
   expect(unmatchedIntents).toEqual(new Set());
 });
 
+test("a mentoring pair does not count a partner intent from another category as matched", () => {
+  const input = workPair("Find a mentor", "Mentor someone earlier in their career");
+  input.intents[1] = { ...input.intents[1]!, id: "intent-a-hobby", category: "hobby" };
+  input.intents.push({ id: "intent-partner", memberId: "partner", objective: "Mentor someone earlier in their career", category: "professional", horizonDays: 14, status: "active", createdAt: input.now - DAY });
+  const { proposals, unmatchedIntents } = match(input);
+  expect(proposals).toHaveLength(1);
+  expect(unmatchedIntents).toEqual(new Set(["intent-a-hobby"]));
+});
+
+test("a pair generated from both directions counts both directions' anchored intents", () => {
+  const input = workPair("Find a mentor", "Mentor someone earlier in their career");
+  input.intents.push(
+    { id: "intent-asker-offer", memberId: "asker", objective: "Mentor someone earlier in their career", category: "professional", horizonDays: 14, status: "active", createdAt: input.now - DAY },
+    { id: "intent-partner-seek", memberId: "partner", objective: "Find a mentor", category: "professional", horizonDays: 14, status: "active", createdAt: input.now - DAY },
+  );
+  const { proposals, unmatchedIntents } = match(input);
+  expect(proposals).toHaveLength(1);
+  expect(unmatchedIntents).toEqual(new Set());
+});
+
 test.each(["a", "z"])("the best anchored pair wins the seeker's only slot, whatever the weaker mentor is called (%s)", weak => {
   const input = emptyInput();
   const skills = ["fundraising", "design", "software"];
