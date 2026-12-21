@@ -97,6 +97,20 @@ const NATURAL_ROLE_HINTS: readonly [RegExp, string][] = [
   [/\b(?:warehouse|logistics|supply\s+chain|fulfillment)\b/i, "warehouse_logistics"],
 ];
 
+const MODE_NEGATION_PREFIX_RE = /(?:^|[\s,;(/—–-])(?:no|not|non|without|never|avoid(?:ing)?|no\s+more|don'?t\s+want|do\s+not\s+want)(?:[\s-]+(?:a|an|any|strictly|fully|purely|only))?[\s-]+$/i;
+
+function matchModeMention(normalized: string, pattern: RegExp): { affirmative: boolean; negated: boolean } {
+  const re = new RegExp(pattern.source, "gi");
+  let affirmative = false;
+  let negated = false;
+  for (let match = re.exec(normalized); match; match = re.exec(normalized)) {
+    const prefix = normalized.slice(0, match.index);
+    if (MODE_NEGATION_PREFIX_RE.test(prefix)) negated = true;
+    else affirmative = true;
+  }
+  return { affirmative, negated };
+}
+
 function naturalCandidateTerms(normalized: string): CandidateTerms | undefined {
   if (!NATURAL_CANDIDATE_SEEK_RE.test(normalized) || NATURAL_HIRING_GUARD_RE.test(normalized)) return undefined;
   const role = NATURAL_ROLE_HINTS.find(([rx]) => rx.test(normalized))?.[1];
@@ -110,18 +124,24 @@ function naturalCandidateTerms(normalized: string): CandidateTerms | undefined {
   const payHit = /(\$\d{1,6}(?:,\d{3})*(?:\.\d{1,3})?k?)\b/i.exec(normalized);
   const floorCents = payHit ? (annualPayFloorCents(payHit[1]!) ?? 0) : 0;
 
+  const remoteMention = matchModeMention(normalized, /\bremote\b/i);
+  const hybridMention = matchModeMention(normalized, /\bhybrid\b/i);
+  const onsiteMention = matchModeMention(normalized, /\b(?:on-?site|in[- ]?office|in[- ]?person)\b/i);
   const modes: string[] = [];
-  if (/\bremote\b/i.test(normalized)) modes.push("remote");
-  if (/\bhybrid\b/i.test(normalized)) modes.push("hybrid");
-  if (/\b(?:on-?site|in[- ]?office|in[- ]?person)\b/i.test(normalized)) modes.push("onsite");
+  if (remoteMention.affirmative) modes.push("remote");
+  if (hybridMention.affirmative) modes.push("hybrid");
+  if (onsiteMention.affirmative) modes.push("onsite");
   const areas = careerSearchAreas.filter(area => {
     const spaced = area.replaceAll("_", " ");
     return normalized.includes(spaced) || normalized.includes(area);
   }).slice(0, 3);
-  if (modes.length === 0) modes.push(areas.length > 0 ? "hybrid" : "remote");
-  if (modes.some(m => m !== "remote") && areas.length === 0) {
-    modes.length = 0;
-    modes.push("remote");
+  if (modes.length === 0) {
+    if (areas.length > 0) {
+      if (!hybridMention.negated) modes.push("hybrid");
+      else if (!onsiteMention.negated) modes.push("onsite");
+    } else if (!remoteMention.negated) {
+      modes.push("remote");
+    }
   }
   const skills: Skill[] = careerSearchSkills
     .filter(skill => new RegExp(`\\b${skill.replaceAll("_", "[ _]")}\\b`, "i").test(normalized))
