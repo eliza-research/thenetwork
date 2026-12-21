@@ -180,6 +180,23 @@ export class TsIncidentRunbook {
   }
 
   commitNcmecEscalation(record: NcmecEscalationRecord): NcmecEscalationRecord {
+    if (
+      !record ||
+      record.status !== "escalated_to_ncmec" ||
+      record.statute !== "18 U.S.C. § 2258A" ||
+      record.preservationHoldDays !== 90 ||
+      record.accountSuspended !== true ||
+      record.teenReadyForcedFalse !== true ||
+      !isValidNcmecSeverity(record.severity) ||
+      !record.incidentId?.trim() ||
+      !record.memberId?.trim() ||
+      (record.officerName?.trim().length ?? 0) < 2 ||
+      !record.actor?.trim() ||
+      (record.reason?.trim().length ?? 0) < 5 ||
+      !/^[0-9a-f]{64}$/.test(record.evidenceDigestSha256 ?? "")
+    ) {
+      throw new Error("Invalid NCMEC escalation record.");
+    }
     this.seq += 1;
     if (record.teenStopTriggered) this.teenStopActive = true;
     this.ncmecReports.push(record);
