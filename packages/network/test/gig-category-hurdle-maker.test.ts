@@ -8,6 +8,9 @@ test("a hurdle maker gig reads as labor_moving like a carpenter gig", () => {
   expect(parseGigPosting("post a gig: need two hurdlemakers in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
   expect(parseGigPosting("post a gig: need hurdle making in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need hurdlemaking in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need a hurdle-maker in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need 2 hurdle-makers in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+  expect(parseGigPosting("post a gig: need hurdle-making in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need a carpenter in Brooklyn, $50/hr").category).toBe("labor_moving");
 });
 
