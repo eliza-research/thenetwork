@@ -1536,6 +1536,214 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Basque counterpart feedback, read from one table: every
+// cue is rewritten to the canonical English shape the
+// readers below already read, so "zoragarria izan zen",
+// "oso ondo konpondu ginen", "ez dugu ezer komunean",
+// "deseroso sentitu nintzen", "berriro geratu nahiko
+// nuke" and "ez dut berriro geratu nahi" land in the
+// same positive / negative / again / decline states as
+// their English forms. The text is NFC normalized first
+// and runs of whitespace collapse to one space, so a
+// double-spaced decline still declines, while the space
+// inside a two-word name is kept. A name carries the
+// comitative "-rekin" suffix ("ez dut anarekin berriro
+// geratu nahi", "ez dut berriro markorekin geratu nahi")
+// or stands bare before "berriro ikusi" ("ez dut ana
+// berriro ikusi nahi"), so a captured name is one or two
+// full Unicode tokens there (so "ana mariarekin" keeps
+// the whole name), matched literally and only that name:
+// "josé" is never read as "jos", declining "robin"
+// never declines "rob", and an internal hyphen is part
+// of the name, so declining "alpha-beta" never declines
+// "beta" (or "alpha") alone. Guards run first: gratitude
+// ("eskerrik asko" is thanks, not a repeat), a hedge
+// ("ez nago ziur, berriro geratu nahiko nuke", "agian
+// berriro geratuko gara", "ez nago ziur, anarekin
+// berriro geratu nahiko nuke") and a negated negative
+// ("ez zen aspergarria izan", "ez zen deserosoa izan")
+// stay unread, matching the English readers; a hedge
+// prefix before a meet-again cue never sets again, the
+// hedge consumes its repeat cue for a named counterpart
+// exactly as for an unnamed one, never swallows a
+// negated decline, and stops at a contrast-clause
+// boundary, so "ez nago ziur, baina berriro geratu
+// nahiko nuke" still reads as a yes. A negated
+// meet-again, with any refusal frame ("ez dut", "ez
+// nuke", "nahiago dut", "ez dut interesik"), is a
+// decline, never an again, and is matched before the
+// generic fallback, so praise plus refusal still
+// declines and declining ana never declines marko.
+// Praise and dislike stay anchored to the meeting or the
+// person, and the unrelated-subject guard runs before
+// any generic reading: a film as subject with a feedback
+// adjective ("filma zoragarria izan zen" / "filma
+// aspergarria izan zen", "kafea ona zegoen") is not
+// counterpart sentiment, and neither are food, coffee,
+// music, weather, a venue or its staff, and a film or a
+// sibling ("ez dut nire anaiarekin berriro geratu nahi",
+// or the affirmative "nire arrebarekin berriro geratu
+// nahiko nuke") never flips the counterpart on file.
+// Chemistry praise ("oso ondo konpondu ginen") rewrites
+// to "really enjoyed", never "we clicked", which the
+// again reader reads as a repeat. A body with no Basque
+// marker is left untouched. Word boundaries are Unicode
+// lookarounds, since \b is ASCII-only and never fires
+// around accented letters.
+const EUS_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:zoragarria|bikaina|ederra|berriro|geratu|elkartu|elkarrizketa|hitzordua|deseroso|deserosoa|anaia|arreba|eskerrik|agian|ziur|filma|kafea|janaria|musika|eguraldia|lekua|langileak|aulkia|bihar|kimika|kimikarik|konexio|konexiorik|komunean|aspergarria|zakarra|desatsegina|atsegina|atseginak|zakarrak|jatorra|dibertigarria|gozatu|gustatu|pasatu|konpondu|giroa|arraroa|izugarria|hala|nahikoa|interesik|nahiago|espero|gaitezen|entzun|nekatuta|gose|lana|mota|estiloa|primeran|erraza|gogorra|zurekin|geratuko|geratzea|geratzeko|ikusteko|askorik|ezer|joan|sentitu|txarra|beharrezkoa|behin|ondo|gustura)(?![\p{L}\p{M}])/u;
+const EUS_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const EUS_REKIN_WORD = String.raw`(?:(?!(?:rekin)(?![\p{L}\p{M}]))[\p{L}\p{M}])+(?:['’-](?:(?!(?:rekin)(?![\p{L}\p{M}]))[\p{L}\p{M}])+)*`;
+const EUS_NAME_STOP = String.raw`(?:nire|anaia|arreba|zu|berriro|geratu|elkartu|ikusi|hitz|egin|nahi|nuke|dut|ez|filma|kafea|janaria|musika|eguraldia|lekua|langileak|aulkia|bihar|baina|eskerrik|agian|ziur|behin|nahikoa|beharrezkoa|interesik|nahiago|espero|gaitezen|elkarrizketa|hitzordua|giroa|zoragarria|aspergarria|deserosoa|zakarra|atsegina|jatorra|dibertigarria|zurekin|geratuko|geratzea|entzun)`;
+const EUS_NAME = String.raw`(?<name>(?!${EUS_NAME_STOP}(?![\p{L}\p{M}]))${EUS_WORD}(?: (?!${EUS_NAME_STOP}(?![\p{L}\p{M}]))${EUS_WORD})?)`;
+const EUS_REKIN_NAME = String.raw`(?<name>(?!(?:anaia|arreba|zu)rekin(?![\p{L}\p{M}]))(?!${EUS_NAME_STOP}(?![\p{L}\p{M}]))${EUS_REKIN_WORD}(?: (?!${EUS_NAME_STOP}(?![\p{L}\p{M}]))${EUS_REKIN_WORD})?)rekin`;
+const EUS_GUARDED_NAME = String.raw`(?:(?!${EUS_NAME_STOP}(?![\p{L}\p{M}]))${EUS_WORD}(?: (?!${EUS_NAME_STOP}(?![\p{L}\p{M}]))${EUS_WORD})?)`;
+const EUS_GUARDED_REKIN = String.raw`(?:(?!(?:anaia|arreba|zu)rekin(?![\p{L}\p{M}]))(?!${EUS_NAME_STOP}(?![\p{L}\p{M}]))${EUS_REKIN_WORD}(?: (?!${EUS_NAME_STOP}(?![\p{L}\p{M}]))${EUS_REKIN_WORD})?)rekin`;
+const EUS_NAMED_DECLINE_REKIN = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])(?:ez dut|ez nuke) ${EUS_REKIN_NAME} berriro geratu nahi(?![\p{L}\p{M}])`,
+  "gu",
+);
+const EUS_NAMED_DECLINE_REKIN_MID = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])(?:ez dut|ez nuke) berriro ${EUS_REKIN_NAME} geratu nahi(?![\p{L}\p{M}])`,
+  "gu",
+);
+const EUS_NAMED_DECLINE_REKIN_PREF = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])nahiago dut ${EUS_REKIN_NAME} berriro ez geratu(?![\p{L}\p{M}])`,
+  "gu",
+);
+const EUS_NAMED_DECLINE_REKIN_INT = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])ez dut interesik ${EUS_REKIN_NAME} berriro geratzeko(?![\p{L}\p{M}])`,
+  "gu",
+);
+const EUS_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])(?:ez dut|ez nuke) ${EUS_NAME} berriro ikusi nahi(?![\p{L}\p{M}])`,
+  "gu",
+);
+const EUS_NAMED_DECLINE_SEE_PREF = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])nahiago dut ${EUS_NAME} berriro ez ikusi(?![\p{L}\p{M}])`,
+  "gu",
+);
+const EUS_NAMED_DECLINE_SEE_INT = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])ez dut interesik ${EUS_NAME} berriro ikusteko(?![\p{L}\p{M}])`,
+  "gu",
+);
+const EUS_REPEAT_CUE = String.raw`(?:berriro (?:geratu|elkartu) nahiko nuke|berriro ikusi nahiko nuke|(?:zurekin|${EUS_GUARDED_REKIN}) berriro (?:geratu|elkartu) nahiko nuke|berriro (?:zurekin|${EUS_GUARDED_REKIN}) (?:geratu|elkartu) nahiko nuke|${EUS_GUARDED_NAME} berriro ikusi nahiko nuke|berriro ${EUS_GUARDED_NAME} ikusi nahiko nuke|zurekin berriro hitz egin nahiko nuke|berriro hitz egin nahiko nuke|espero dut berriro geratuko garela|geratu gaitezen berriro|berriro geratu nahi dut)`;
+const EUS_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "eskerrik asko" reads as
+  // "thanks", which the again reader strips.
+  [/(?<![\p{L}\p{M}])(?:eskerrik asko|mila esker) berriro(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:eskerrik asko|mila esker)(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("baina") and
+  // never swallowing a negated decline.
+  [/(?<![\p{L}\p{M}])agian berriro geratuko gara(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:ez nago ziur|agian),? ${EUS_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${EUS_REPEAT_CUE},? baina ez nago ziur(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A sibling never flips the counterpart on file, as
+  // object of a decline or of an affirmative repeat.
+  [/(?<![\p{L}\p{M}])(?:ez dut|ez nuke) nire (?:anaiarekin|arrebarekin) berriro geratu nahi(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:ez dut|ez nuke) berriro nire (?:anaiarekin|arrebarekin) geratu nahi(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:ez dut|ez nuke) nire (?:anaia|arreba) berriro ikusi nahi(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])nire (?:anaiarekin|arrebarekin) berriro geratu nahiko nuke(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])berriro nire (?:anaiarekin|arrebarekin) geratu nahiko nuke(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])nire (?:anaia|arreba) berriro ikusi nahiko nuke(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])filma berriro ikusi nahiko nuke(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as subject
+  // with a feedback adjective ("filma zoragarria izan
+  // zen" / "filma aspergarria izan zen", "kafea ona
+  // zegoen"), food, weather, a venue or its staff is not
+  // counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:filma|musika|lekua|eguraldia) (?:zoragarria|bikaina|aspergarria|izugarria|desatsegina|arraroa) izan zen(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:kafea|janaria) (?:ona|txarra) zegoen(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])langileak (?:atseginak|zakarrak|desatseginak) izan ziren(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])aulkia gogorra zen(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [/(?<![\p{L}\p{M}])(?:kafea|musika|filma|janaria) gustatu zitzaidan(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ez zitzaidan (?:kafea|musika|filma|janaria) gustatu(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])musika berriro entzun nahiko nuke(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])ez zen aspergarria izan(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])ez zen deserosoa izan(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])ez zen zakarra izan(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])ez zen arraroa izan(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])ez zen izugarria izan(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false,
+  // never again=true, and a named decline declines
+  // only that name.
+  [EUS_NAMED_DECLINE_REKIN, "don't want to meet them again"],
+  [EUS_NAMED_DECLINE_REKIN_MID, "don't want to meet them again"],
+  [EUS_NAMED_DECLINE_REKIN_PREF, "don't want to meet them again"],
+  [EUS_NAMED_DECLINE_REKIN_INT, "don't want to meet them again"],
+  [EUS_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [EUS_NAMED_DECLINE_SEE_PREF, "don't want to meet them again"],
+  [EUS_NAMED_DECLINE_SEE_INT, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:ez dut|ez nuke) (?:zurekin )?berriro (?:geratu|elkartu) nahi(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:ez dut|ez nuke) berriro zurekin (?:geratu|elkartu) nahi(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])nahiago dut berriro ez (?:geratu|elkartu)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ez dut interesik berriro geratzeko(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:ez dut|ez nuke) zu berriro ikusi nahi(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])behin nahikoa da(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ez da beharrezkoa berriro geratzea(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my
+  // type.
+  [/(?<![\p{L}\p{M}])(?:ez zen kimikarik izan|ez genuen konexiorik izan|ez dugu kimikarik)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])(?:ez dugu ezer komunean|ez genuen ezer komunean)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])ez dugu askorik komunean(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])(?:ez da nire mota|ez da nire estiloa)(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:ez zitzaidan gustatu|ez nuen gozatu|ez zitzaidan elkarrizketa gustatu|ez nintzen gustura egon)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:zakarra|desatsegina) izan zen(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])ez zen (?:zoragarria|bikaina) izan(?![\p{L}\p{M}])/gu, "it wasn't great"],
+  [/(?<![\p{L}\p{M}])ez zen ondo joan(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  // Negative: awkward, uncomfortable, boring, weird,
+  // meh. Bare adjectives stay anchored to the meeting
+  // or the person, so a self state ("nekatuta nago") or
+  // a chair never reads, and the film-subject guard
+  // above runs before the bare boring form.
+  [/(?<![\p{L}\p{M}])deseroso sentitu nintzen(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:oso txarra|izugarria) izan zen(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:elkarrizketa aspergarria izan zen|aspergarria izan zen)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])deserosoa izan zen(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])(?:giroa arraroa izan zen|arraroa izan zen)(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])hala-hola izan zen(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really
+  // enjoyed", never "we clicked", which the again
+  // reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:oso ondo konpondu ginen|konexio ona izan genuen|kimika ona izan genuen|asko gozatu nuen|oso gustura egon nintzen)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:erraza izan zen berarekin hitz egitea|elkarrizketa erraza izan zen|elkarrizketa gustatu zitzaidan)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:primeran pasatu nuen|primeran pasatu genuen|oso ondo pasatu nuen)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:zoragarria izan zen|(?:elkarrizketa|hitzordua) (?:zoragarria|bikaina) izan zen|bikaina izan zen|ederra izan zen)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:oso ondo joan zen|dena oso ondo joan zen)(?![\p{L}\p{M}])/gu, "went well"],
+  [/(?<![\p{L}\p{M}])oso (?:atsegina|jatorra|dibertigarria) da(?![\p{L}\p{M}])/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing
+  // it again. Named forms first, then the generic
+  // fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${EUS_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function basqueFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!EUS_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(EUS_NAMED_DECLINE_REKIN, keep);
+    out = out.replace(EUS_NAMED_DECLINE_REKIN_MID, keep);
+    out = out.replace(EUS_NAMED_DECLINE_REKIN_PREF, keep);
+    out = out.replace(EUS_NAMED_DECLINE_REKIN_INT, keep);
+    out = out.replace(EUS_NAMED_DECLINE_SEE, keep);
+    out = out.replace(EUS_NAMED_DECLINE_SEE_PREF, keep);
+    out = out.replace(EUS_NAMED_DECLINE_SEE_INT, keep);
+  }
+  for (const [rx, repl] of EUS_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1759,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = basqueFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1812,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = basqueFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
