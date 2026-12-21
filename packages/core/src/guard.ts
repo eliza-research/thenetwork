@@ -421,6 +421,15 @@ const MORSE_FACT_CODES: Record<string, string> = {
   "-....-": "-", "..--.-": "_",
 };
 
+// Morse is also spelled with typographic glyphs (bullet or middot dots,
+// minus or en/em dashes, as chat clients and word processors render it) and
+// with slashes between letter codes ("-../...-" for one word, "//" between
+// words). Fold those spellings onto the plain dot/dash codes before the same
+// gates apply: four or more letter codes with both a dot and a dash, so
+// bullet lists, date ranges and "and/or" prose stay literal.
+const MORSE_DOT_GLYPHS = /[\u2022\u00B7\u25CF\u2219\u22C5]/g;
+const MORSE_DASH_GLYPHS = /[\u2212\u2013\u2014\u2015]/g;
+
 function decodeMorseFactPayloads(raw: string): string[] {
   const out: string[] = [];
   let run: string[] = [];
@@ -433,10 +442,35 @@ function decodeMorseFactPayloads(raw: string): string[] {
     run = [];
     letters = 0;
   };
+  const pushCode = (code: string): boolean => {
+    if (MORSE_FACT_CODES[code] === undefined) return false;
+    run.push(code); letters++;
+    return true;
+  };
   for (const tok of raw.split(/\s+/)) {
-    if (tok === "/" && run.length) { run.push("/"); continue; }
-    if (MORSE_FACT_CODES[tok] !== undefined) { run.push(tok); letters++; }
-    else flush();
+    const folded = tok.replace(MORSE_DOT_GLYPHS, ".").replace(MORSE_DASH_GLYPHS, "-");
+    if (folded === "/" && run.length) { run.push("/"); continue; }
+    if (folded === "//" && run.length) { run.push("/"); continue; }
+    if (pushCode(folded)) continue;
+    // Slash-joined codes: "/" between letters of one word, "//" between words.
+    if (/^[.\-/]+$/.test(folded) && folded.includes("/")) {
+      let ok = true;
+      const pending: string[] = [];
+      for (const word of folded.split("//")) {
+        if (pending.length) pending.push("/");
+        for (const code of word.split("/")) {
+          if (code === "") continue;
+          if (MORSE_FACT_CODES[code] === undefined) { ok = false; break; }
+          pending.push(code);
+        }
+        if (!ok) break;
+      }
+      if (ok && pending.some(c => c !== "/")) {
+        for (const c of pending) { if (c === "/") run.push("/"); else pushCode(c); }
+        continue;
+      }
+    }
+    flush();
   }
   flush();
   return out;
