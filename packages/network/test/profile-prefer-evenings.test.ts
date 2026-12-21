@@ -14,4 +14,9 @@ test("prefer evenings reads as evenings open", () => {
   expect(extractProfile("my sister prefers evenings").eveningsOpen).toBeUndefined();
   expect(extractProfile("I don't prefer evenings").eveningsOpen).toBeUndefined();
   expect(extractProfile("evenings don't work for me").eveningsOpen).toBe(false);
+  expect(extractProfile("For my sister, evenings are best.").eveningsOpen).toBeUndefined();
+  expect(extractProfile("I prefer evenings, but I'm only free during the day.").eveningsOpen).toBe(false);
+  expect(extractProfile("Evenings preferred.").eveningsOpen).toBe(true);
+  expect(extractProfile("Evenings work best.").eveningsOpen).toBe(true);
+  expect(extractProfile("Best in the evenings.").eveningsOpen).toBe(true);
 });
