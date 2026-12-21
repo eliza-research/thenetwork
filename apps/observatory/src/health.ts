@@ -272,6 +272,7 @@ export function reportsFromCases(cases: SafetyInput["cases"], opps: ObsOpportuni
     }
   }
   const out: NonNullable<SafetyInput["reports"]> = [];
+  const seen = new Set<string>();
   for (const c of cases) {
     const kinds = new Set(c.events.map(e => e.kind));
     const kind: ReportKind = kinds.has("harassment") ? "harassment" : kinds.has("scam_money") ? "scam" : "other";
@@ -281,8 +282,11 @@ export function reportsFromCases(cases: SafetyInput["cases"], opps: ObsOpportuni
         .filter(d => d.at <= e.at)
         .sort((x, y) => y.at - x.at)[0]?.id;
       if (!opp) continue;
+      const id = `${c.id}:${e.by}:${e.at}`;
+      if (seen.has(id)) continue; // the same report event listed twice is one report, not two
+      seen.add(id);
       out.push({
-        id: `${c.id}:${e.by}:${e.at}`, kind, reporterId: e.by, subjectId: c.memberId, at: e.at, ...(opp ? { opportunityId: opp } : {}),
+        id, kind, reporterId: e.by, subjectId: c.memberId, at: e.at, ...(opp ? { opportunityId: opp } : {}),
         status: c.status === "closed" ? "dismissed" : c.level === "hold" || c.status === "held" ? "held" : "open",
       });
     }
