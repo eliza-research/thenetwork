@@ -43,7 +43,7 @@ function countsFeedLine(f: ObsFeedItem): string {
   if (f.kind === "game" && /^World ready: \d+ members, \d+ known connections\. Press play\.$/.test(f.text)) return f.text;
   if (f.kind === "engine") {
     const run = /^engine-v1 · [A-Z0-9_+ -]+: (\d+) (?:candidates proposed|proposals) from (\d+)\b/.exec(f.text);
-    if (run) return `Engine proposed ${run[1]} of ${run[2]} candidates`;
+    if (run && Number(run[1]) <= Number(run[2])) return `Engine proposed ${run[1]} of ${run[2]} candidates`;
     const shadow = /^Shadow run \(engine-v1, nothing sent\): (\d+) proposals\b/.exec(f.text);
     if (shadow) return `Shadow run with ${shadow[1]} proposals, none sent`;
   }
