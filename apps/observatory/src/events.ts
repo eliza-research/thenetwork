@@ -171,7 +171,7 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
     case "send_refused": text = `Send refused: ${human(p.kind)} (${human(p.reason)})`; severity = "warn"; keep("kind", "reason"); break;
     case "send_skipped": text = `Send skipped: ${human(p.kind)} (${human(p.reason)})`; keep("kind", "reason"); break;
     case "age_unknown": text = "No valid age: treated as under 18 until they say"; severity = "warn"; break;
-    case "age_resolved": text = `Age given: ${p.minor ? "under 18 (single-player only)" : "18 or over"}`; keep("minor"); break;
+    case "age_resolved": text = p.minor === true ? "Age given: under 18 (single-player only)" : p.minor === false ? "Age given: 18 or over" : "Age given: minor status unknown"; keep("minor"); break;
     case "age_conflict": text = p.attestedAge === undefined ? "Said an age under 13, not as an explicit age: treated as under 18; staff to check" : "Stated age conflicts with the age on record: treated as under 18; staff to check"; severity = "warn"; break;
     case "minor_signal": text = "Signal of under 18: single-player and out of every introduction until staff clear the signal"; severity = "warn"; break;
     case "join_declined": text = "Someone under 13 tried to join: declined, nothing kept"; severity = "warn"; break;
