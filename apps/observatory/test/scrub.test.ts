@@ -42,3 +42,23 @@ describe("scrubText defanged contact details", () => {
       .toBe("version 1.2.3 shipped on 2026.12.11");
   });
 });
+
+describe("scrubText multi-letter phones and glyph ats", () => {
+  test("masks multi-letter, varying-letter, backslash phones and glyph ats whole", () => {
+    expect(scrubText("call 212ab555ab0102 tonight", false)).toBe("call [phone] tonight");
+    expect(scrubText("call +44ab7911ab123456 tonight", false)).toBe("call [phone] tonight");
+    expect(scrubText("call 2a1b2c5d5e5f0g1h0i2 tonight", false)).toBe("call [phone] tonight");
+    expect(scrubText("call 212\\555\\0102 tonight", false)).toBe("call [phone] tonight");
+    expect(scrubText("mail sam💔gmail please", false)).toBe("mail [email] please");
+    expect(scrubText("mail sam💔example.com please", false)).toBe("mail [email] please");
+    expect(scrubText("@💔samlee_nyc", false)).toBe("@💔[handle]");
+    expect(scrubText("dm💔samlee_nyc", false)).toBe("dm💔[handle]");
+  });
+
+  test("leaves ordinary letter and emoji prose alone", () => {
+    expect(scrubText("the 2020ab2021ab2022 season", false)).toBe("the 2020ab2021ab2022 season");
+    expect(scrubText("code a1b2c3d4e5f6 is a serial", false)).toBe("code a1b2c3d4e5f6 is a serial");
+    expect(scrubText("i💔you, sam💔lee", false)).toBe("i💔you, sam💔lee");
+    expect(scrubText("room 212ab is free", false)).toBe("room 212ab is free");
+  });
+});

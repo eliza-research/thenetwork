@@ -178,3 +178,47 @@ describe("LeakGuard stem() -ies/-ied and -y unification", () => {
     expect(stem("play")).toBe("play");
   });
 });
+
+describe("LeakGuard multi-letter phones, backslash phones and glyph ats", () => {
+  test.each([
+    ["call me at 212ab555ab0102 anytime", "contact:phone"],
+    ["call me at 212xy555xy0102 anytime", "contact:phone"],
+    ["call me at 212ab555cd0102 anytime", "contact:phone"],
+    ["call me at 212 ab 555 ab 0102 anytime", "contact:phone"],
+    ["call me at 555ab0102 anytime", "contact:phone"],
+    ["call me at +44ab7911ab123456 anytime", "contact:phone"],
+    ["call me at 212and555and0102 anytime", "contact:phone"],
+    ["card 4111ab1111ab1111ab1111 here", "contact:phone"],
+    ["call me at 2a1b2c5d5e5f0g1h0i2 anytime", "contact:phone"],
+    ["call me at 5a5b5c0d1e0f2 anytime", "contact:phone"],
+    ["call me at 212\\555\\0102 anytime", "contact:phone"],
+    ["mail sam💔gmail please", "contact:email"],
+    ["mail sam🔥yahoo please", "contact:email"],
+    ["mail sam 💔 gmail please", "contact:email"],
+    ["mail sam💔example.com please", "contact:email"],
+    ["@💔samlee_nyc", "contact:handle"],
+    ["dm💔samlee_nyc", "contact:handle"],
+    ["hmu★samlee99 please", "contact:handle"],
+  ])("blocks %s", (text, kind) => {
+    expect(findLeaks(text)).toContain(kind);
+  });
+
+  test.each([
+    "room 212ab is down the hall",
+    "we scored 212ab555 points in the game",
+    "model 212ab555 is new",
+    "the 2020ab2021ab2022 season was busy",
+    "code a1b2c3d4e5f6 is a serial",
+    "version 2a1b shipped today",
+    "hex deadbeefcafe here",
+    "i💔you so much",
+    "sam💔lee is a name",
+    "mail me💔later please",
+    "dm💔you later",
+    "path folder\\212\\555 is short",
+    "zip 10001 on 2026-12-08",
+    "room 212 on 555 on 0102 is prose",
+  ])("keeps ordinary prose clean: %s", text => {
+    expect(findLeaks(text)).toEqual([]);
+  });
+});

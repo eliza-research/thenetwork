@@ -16,6 +16,11 @@ const spelledPhone = (run: string) => {
   return digits >= 7 && parts.some(p => !/^\d+$/.test(p));
 };
 const APPS = "(?:ig|insta|instagram|snap|snapchat|tiktok|twitter|telegram|whatsapp|discord|venmo|cashapp|cash app|kik|signal)";
+// An emoji or other non-ASCII symbol used as a separator in raw text ("sam💔gmail",
+// "@💔samlee_nyc"): non-ASCII, not a letter, number, mark or space, with variation
+// selectors and joiners allowed to ride along (raw text is not folded like the guard's).
+const GLYPH_SEP = "(?:[^\\x00-\\x7F\\p{L}\\p{N}\\s\\p{M}]|[\\u200d\\ufe0f])";
+const notYearGroups = (match: string) => !match.split(/[^\d]+/).filter(Boolean).every(g => /^(?:19|20)\d\d$/.test(g));
 /** Console-only masks, run before the guard's (a card number would otherwise be cut into a phone and a digit). */
 const EXTRA: { re: RegExp; label: string; keep?: boolean; when?: (match: string) => boolean }[] = [
   // Defanged addresses the leak guard reads through contactVariants: "sam[@]gmail.com",
@@ -24,6 +29,19 @@ const EXTRA: { re: RegExp; label: string; keep?: boolean; when?: (match: string)
   { re: /\b[a-z0-9._%+-]+[-~/+]at[-~/+](?:[a-z0-9-]+(?:[-~/+]dot[-~/+][a-z]{2,})+|gmail|googlemail|yahoo|ymail|hotmail|outlook|icloud|protonmail|proton|aol|gmx|yandex|fastmail)\b/gi, label: "[email]" },
   // A bracket-dot domain: "example[.]com/x".
   { re: /\b[a-z0-9-]+\s{0,3}[[({<]\s{0,3}(?:\.|dot)\s{0,3}[\])}>]\s{0,3}[a-z]{2,}(?:\/\S*)?/gi, label: "[link]" },
+  // A phone grouped with two or three letters, digitwise with varying letters, or with
+  // backslashes: "212ab555ab0102", "+44ab7911ab123456", "2a1b2c5d5e5f0g1h0i2",
+  // "212\\555\\0102". A year list ("2020ab2021ab2022") stays whole.
+  { re: /(?<![\d+])(?:\+\d{1,3}\s*[a-z]{2,3}\s*)?\d{3,4}\s*[a-z]{2,3}\s*(?:\d{3,4}\s*[a-z]{2,3}\s*)?\d{4,6}\b/gi, label: "[phone]", when: notYearGroups },
+  { re: /(?<![a-z0-9])\d(?:[a-z]\d){6,20}(?![a-z0-9])/gi, label: "[phone]" },
+  { re: /\b(?:\+?\d{1,3}\s*\\\s*)?\d{3,4}\s*\\\s*(?:\d{3,4}\s*\\\s*)?\d{4,6}\b/g, label: "[phone]" },
+  // An emoji or symbol standing in for "@" before a provider or domain: "sam💔gmail",
+  // "sam💔example.com". Ordinary emoji prose ("i💔you") has no such tail.
+  { re: new RegExp(`\\b[a-z0-9._%+-]{1,64}[ \\t]{0,3}(?:${GLYPH_SEP}{1,12}[ \\t]{0,3}){1,4}(?:gmail|googlemail|yahoo|ymail|hotmail|outlook|icloud|protonmail|proton|aol|gmx|yandex|fastmail|[a-z0-9-]+(?:\\.[a-z0-9-]+)+)\\b`, "giu"), label: "[email]" },
+  // An emoji riding between "@" and a handle, or after "dm"/"hmu": "@💔samlee_nyc",
+  // "dm💔samlee_nyc".
+  { re: new RegExp(`(@[ \\t]{0,3}(?:${GLYPH_SEP}{1,12}[ \\t]{0,3}){1,4})[a-z0-9_][a-z0-9_.]{1,29}`, "giu"), label: "[handle]", keep: true },
+  { re: new RegExp(`(\\b(?:dm|hmu)[ \\t]{0,3}(?:${GLYPH_SEP}{1,12}[ \\t]{0,3}){1,4})[@$]?(?:[a-z0-9_.]{2,}(?:-[a-z0-9_.]+)+|[a-z0-9_.]*[_.0-9#][a-z0-9_.#]*)`, "giu"), label: "[handle]", keep: true },
   // A phone grouped with middle dots: "212·555·0102", "555·0102".
   { re: /\b(?:\+?\d{1,3}[·•・])?\d{3}[·•・](?:\d{3}[·•・])?\d{4}\b/g, label: "[phone]" },
   // Number words and digit groups in a row that hold 7 or more digits: "five five five, oh one two three", "212 five five five 0114".

@@ -34,8 +34,29 @@ function maskGroupedDigits(match: string): string {
 }
 
 /** The text with SSNs, IBANs, grouped card/account numbers, contact details and long digit runs replaced by labels. */
+const PII_GLYPH_SEP = "(?:[^\\x00-\\x7F\\p{L}\\p{N}\\s\\p{M}]|[\\u200d\\ufe0f])";
+const PII_PROVIDERS = "gmail|googlemail|yahoo|ymail|hotmail|outlook|icloud|protonmail|proton|aol|gmx|yandex|fastmail";
+
+/** The guard's remaining separator readings, so each detail masks whole in the primary
+ * pass: two-or-three-letter and varying-letter digitwise phone groups and backslash
+ * groups read as dashes ("212ab555ab0102", "2a1b2c5d5e5f0g1h0i2", "212\\555\\0102"),
+ * and an emoji or symbol before a provider or domain reads as "@" ("sam💔gmail"). */
+function normalizeGlyphSeparators(text: string): string {
+  const wordSep = (m: string, pre: string, letters: string, post: string) =>
+    pre && post && /^(?:on|at|in|to|of|or|by|an|and|the|for)$/i.test(letters) ? m : "-";
+  const t = text
+    .replace(/(?<=\+\d{1,3})([ \t]?)([a-z]{2,3})([ \t]?)(?=\d{2})/gi, wordSep)
+    .replace(/(?<=\d{2})([ \t]?)([a-z]{2,3})([ \t]?)(?=\d{2})/gi, wordSep)
+    .replace(/(?<!\d)\d(?:[a-z]\d){6,20}(?!\d)/gi, m => m.replace(/[a-z]/gi, "-"))
+    .replace(/(?<=\d)[ \t]*\\[ \t]*(?=\d)/g, "-");
+  return t
+    .replace(new RegExp(`(?<=[a-z0-9._%+-])[ \\t]{0,3}(?:${PII_GLYPH_SEP}{1,12}[ \\t]{0,3}){1,4}(?=(?:${PII_PROVIDERS})\\b|[a-z0-9-]{1,63}(?:\\.[a-z0-9-]{1,63}){0,8}\\.[a-z]{2,24}(?![a-z]))`, "giu"), "@")
+    .replace(new RegExp(`(?<=@)[ \\t]{0,3}(?:${PII_GLYPH_SEP}{1,12}[ \\t]{0,3}){1,4}(?=[a-z0-9_])`, "giu"), "")
+    .replace(new RegExp(`\\b(dm|hmu)[ \\t]{0,3}(?:${PII_GLYPH_SEP}{1,12}[ \\t]{0,3}){1,4}(?=@?[a-z][a-z0-9_.]*[_.0-9#][a-z0-9_.#]*)`, "giu"), "$1 @");
+}
+
 function maskContactPatterns(text: string): string {
-  let t = text
+  let t = normalizeGlyphSeparators(text)
     .replace(US_SSN, "[REDACTED_SSN]")
     .replace(IBAN, maskIban)
     .replace(GROUPED_LONG_DIGITS, maskGroupedDigits);

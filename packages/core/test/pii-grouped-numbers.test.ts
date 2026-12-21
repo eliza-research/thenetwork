@@ -56,3 +56,16 @@ describe("maskPii grouped card/account numbers and IBANs", () => {
     expect(maskPii("ref 1234567890123456789012")).toBe("ref [number]");
   });
 });
+
+describe("maskPii multi-letter phones and glyph ats", () => {
+  it("masks multi-letter, varying-letter, backslash phones and glyph ats whole", () => {
+    expect(maskPii("call 212ab555ab0102 tonight")).toBe("call [phone] tonight");
+    expect(maskPii("call +44ab7911ab123456 tonight")).toBe("call [phone] tonight");
+    expect(maskPii("call 2a1b2c5d5e5f0g1h0i2 tonight")).toBe("call [phone] tonight");
+    expect(maskPii("call 212\\555\\0102 tonight")).toBe("call [phone] tonight");
+    expect(maskPii("mail sam💔gmail please")).toBe("mail [email] please");
+    expect(maskPii("mail sam💔example.com please")).toBe("mail [email] please");
+    expect(maskPii("@💔samlee_nyc")).toBe("[handle]");
+    expect(maskPii("i💔you")).toBe("i💔you");
+  });
+});

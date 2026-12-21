@@ -225,6 +225,13 @@ const SPACED_DOT = new RegExp(`(?<=[a-z0-9])\\s+\\.\\s*(?=(?:${TLDS})\\b)`, "g")
 const SENTENCE_DOT = new RegExp(`(?<=[a-z0-9])\\.\\s+(?=(?:${SENTENCE_DOT_TLDS})\\b)`, "g");
 // "example · com" only. A spaced middle dot before another word is prose, not a domain.
 const PROSE_SEP_DOMAIN = new RegExp(`(?<=[a-z0-9])\\s+[\\u00b7\\u2022\\u30fb]\\s*(?=(?:${SENTENCE_DOT_TLDS})\\b)`, "g");
+// An emoji or other non-ASCII symbol standing in for "@" or riding after "@"/"dm":
+// "sam💔gmail", "@💔samlee_nyc", "dm💔samlee_nyc". `plain` has already
+// dropped variation selectors and format chars, so the run is the glyphs themselves.
+const SEP_GLYPH = "[^\\x00-\\x7F\\p{L}\\p{N}\\s\\p{M}]";
+const GLYPH_AT = new RegExp(`(?<=[a-z0-9._%+-])[ \\t]{0,3}(?:${SEP_GLYPH}{1,12}[ \\t]{0,3}){1,4}(?=(?:${PROVIDERS})\\b|[a-z0-9-]{1,63}(?:\\.[a-z0-9-]{1,63}){0,8}\\.[a-z]{2,24}(?![a-z]))`, "gu");
+const AT_GLYPH = new RegExp(`(?<=@)[ \\t]{0,3}(?:${SEP_GLYPH}{1,12}[ \\t]{0,3}){1,4}(?=[a-z0-9_])`, "gu");
+const DM_GLYPH = new RegExp(`\\b(dm|hmu)[ \\t]{0,3}(?:${SEP_GLYPH}{1,12}[ \\t]{0,3}){1,4}(?=@?[a-z][a-z0-9_.]*[_.0-9#][a-z0-9_.#]*)`, "gu");
 const BRACKET_AT = new RegExp(`(?<=[a-z0-9._%+-])\\s{0,3}(?:\\[\\s{0,3}@\\s{0,3}\\]|\\(\\s{0,3}@\\s{0,3}\\)|\\{\\s{0,3}@\\s{0,3}\\}|<\\s{0,3}@\\s{0,3}>)\\s{0,3}(?=(?:${PROVIDERS})\\b|[a-z0-9-]{1,63}(?:\\.[a-z0-9-]{1,63}){0,8}\\.[a-z]{2,24}(?![a-z]))`, "g");
 
 /**
@@ -262,6 +269,43 @@ export function contactVariants(s: string, allow: readonly string[] = []): strin
     v = v.replace(/(?<=\d[\s.\-]{0,2})[o](?![a-z])|(?<![a-z])[o](?=[\s.\-]{0,2}\d)/g, "0").replace(/(?<=\d[\s.\-]{0,2})[li](?![a-z])|(?<![a-z])[li](?=[\s.\-]{0,2}\d)/g, "1");
     if (/\b(?:at|dot)\b|@/.test(v)) v = v.replace(/\b(?:[a-z][ \t]){2,63}[a-z]\b/g, letters => letters.replace(/[ \t]/g, ""));
     out.add(v);
+    // A phone grouped with two or three letters, or digitwise with a different letter
+    // between each pair of digits: "212ab555ab0102", "212xy555xy0102", "+44ab7911ab123456",
+    // "2a1b2c5d5e5f0g1h0i2". A single letter (or a doubled one) is already read as a dash
+    // elsewhere; a run of two or three letters between digit groups of two or more, and a
+    // digitwise run of seven or more digits joined by single letters, read the same way,
+    // and the same non-phone filters (`isPhone`: year lists, order references) then apply,
+    // so "2020ab2021ab2022" stays clean. An alternating serial that starts with a letter
+    // ("a1b2c3d4e5f6", six digits) keeps its letters: the digitwise run must start and end
+    // on a digit and hold at least seven. A spaced ordinary word between digit groups
+    // ("10001 on 2026-12-08") is prose, not a separator, and is left as written. A
+    // backslash between digits ("212\\555\\0102")
+    // reads as a dash too. Bounded quantifiers (core-7).
+    const wordSep = (m: string, pre: string, letters: string, post: string) =>
+      pre && post && /^(?:on|at|in|to|of|or|by|an|and|the|for)$/.test(letters) ? m : "-";
+    const multiSep = v
+      .replace(/(?<=\+\d{1,3})([ \t]?)([a-z]{2,3})([ \t]?)(?=\d{2})/g, wordSep)
+      .replace(/(?<=\d{2})([ \t]?)([a-z]{2,3})([ \t]?)(?=\d{2})/g, wordSep)
+      .replace(/(?<!\d)\d(?:[a-z]\d){6,20}(?!\d)/g, m => m.replace(/[a-z]/g, "-"))
+      .replace(/(?<=\d)[ \t]*\\[ \t]*(?=\d)/g, "-");
+    if (multiSep !== v) out.add(multiSep);
+    // An emoji or other non-ASCII symbol standing in for "@" before a mail provider or a
+    // domain ("sam💔gmail", "sam💔example.com"), riding between "@" and a handle
+    // ("@💔samlee_nyc"), or after "dm"/"hmu" before a handle-shaped value
+    // ("dm💔samlee_nyc"). Read as "@" (or dropped after "@"), the same readings as the "@"
+    // spellings; ordinary emoji prose ("i💔you", "sam💔lee") has no provider, domain or
+    // handle shape after the glyph and is left as written.
+    GLYPH_AT.lastIndex = 0;
+    AT_GLYPH.lastIndex = 0;
+    DM_GLYPH.lastIndex = 0;
+    const glyphAt = v.replace(GLYPH_AT, "@").replace(AT_GLYPH, "").replace(DM_GLYPH, "$1 @");
+    if (glyphAt !== v) out.add(glyphAt);
+    if (multiSep !== v && glyphAt !== v) {
+      GLYPH_AT.lastIndex = 0;
+      AT_GLYPH.lastIndex = 0;
+      DM_GLYPH.lastIndex = 0;
+      out.add(multiSep.replace(GLYPH_AT, "@").replace(AT_GLYPH, "").replace(DM_GLYPH, "$1 @"));
+    }
     // Spelled "dot" only before a known TLD or another spelled dot; spelled "at" only before a domain.
     SPELLED_DOT.lastIndex = 0;
     const dotted = v.replace(SPELLED_DOT, ".");
