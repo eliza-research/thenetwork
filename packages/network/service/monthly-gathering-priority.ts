@@ -19,7 +19,7 @@ interface GatheringRow {
 interface MemberPhones { id: string; phones: string[] }
 export async function eligibleGatheringInvitees(tx: SQL, accounts: Pick<Accounts, "activeMembership" | "lowestAge">,
   app: AppInfo, key: GatheringRsvpKey, ranked: readonly string[], capacity: number, now: number): Promise<string[]> {
-  if (app.id !== "ntwrk" || !ranked.length) return [];
+  if (app.id !== "ntwrk" || !ranked.length || !Number.isSafeInteger(capacity) || capacity < 1) return [];
   const city = "nyc";
   const members = await tx<MemberPhones[]>`select m.id,array_agg(p.e164 order by p.e164) as phones
     from network.members m join platform.phone_identities p on p.person_id=m.person_id and p.hold is null
