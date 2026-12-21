@@ -9,6 +9,7 @@ interface MockRow {
   id: string;
   app_id: string;
   network_id?: string | null;
+  admission_context_hash?: string | null;
   member_id: string | null;
   line: string;
   to_address: string | null;
@@ -100,6 +101,7 @@ function makeMockSql(state: MockState): SQL {
           id: String(obj.id),
           app_id: String(obj.app_id),
           ...("network_id" in obj ? { network_id: obj.network_id as string | null } : {}),
+          ...("admission_context_hash" in obj ? { admission_context_hash: obj.admission_context_hash as string | null } : {}),
           member_id: (obj.member_id as string | null) ?? null,
           line: String(obj.line),
           to_address: (obj.to_address as string | null) ?? null,
@@ -136,9 +138,13 @@ function makeMockSql(state: MockState): SQL {
         });
         return [{ id: obj.id }];
       }
-      if (text.startsWith("select fingerprint, app_id, member_id, opportunity_id, time_zone from platform.outbound where id =")) {
+      if (text.startsWith("select fingerprint,") && text.includes("from platform.outbound where id =")) {
         const r = state.rows.get(String(vals[0]));
-        return r ? [{ fingerprint: r.fingerprint, app_id: r.app_id, member_id: r.member_id, opportunity_id: r.opportunity_id, time_zone: r.time_zone }] : [];
+        return r ? [{
+          fingerprint: r.fingerprint, app_id: r.app_id, member_id: r.member_id, opportunity_id: r.opportunity_id,
+          time_zone: r.time_zone, line: r.line, network_id: r.network_id ?? null,
+          admission_context_hash: r.admission_context_hash ?? null,
+        }] : [];
       }
       if (text.startsWith("update platform.outbound set status =") && text.includes("lease_until <")) return [];
       if (text.startsWith("select * from platform.outbound where app_id =") && text.includes("status = 'held_awaiting_reply'")) return [];
@@ -344,6 +350,53 @@ describe("OutboundQueue unit coverage (network scoping + safety kind)", () => {
     await expect(q.enqueue(sql, [{ ...item, timeZone: "America/Los_Angeles" }])).rejects.toBeInstanceOf(IdempotencyConflictError);
     await expect(makeQ("other").enqueue(sql, [item])).rejects.toBeInstanceOf(IdempotencyConflictError);
     expect(state.rows.get("fp-1")?.member_id).toBe("m1");
+  });
+
+  test("enqueue replay on another network, line, or admission hash is an idempotency conflict, not a silent no-op", async () => {
+    const state: MockState = { rows: new Map(), convs: new Map(), lineSafety: new Map(), members: new Map(), queries: [] };
+    const sql = makeMockSql(state);
+    const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
+    const provider: ChannelAdapter = {
+      kind: "sim",
+      async send(req) { return { providerMessageId: `sim:${req.idempotencyKey}`, status: "sent" }; },
+    };
+    const makeQ = (network?: string, line = LINE) => new OutboundQueue({
+      sql, clock, provider, line, app: "friendship", network,
+      recipientWindowKey: recipientWindowHasher("synthetic-unit-secret"),
+      checks: { live: () => true },
+    });
+    const nyc = makeQ("friendship:nyc");
+    const sf = makeQ("friendship:sf");
+    const legacy = makeQ(undefined);
+    const otherLine = makeQ("friendship:nyc", "+12125550199");
+    const item = { id: "scope-1", memberId: "m1", to: "+12125550101", kind: "transactional" as const, text: "Hello", timeZone: NY };
+
+    // Same id and content, but the row belongs to friendship:nyc: the sf queue drains by
+    // network_id, so accepting the replay would silently lose the sf message.
+    await nyc.enqueue(sql, [item]);
+    await nyc.enqueue(sql, [item]); // identical replay is a no-op
+    await expect(sf.enqueue(sql, [item])).rejects.toBeInstanceOf(IdempotencyConflictError);
+    // Same id on another line (e.g. after BLOOIO_FROM changed): the old line's row is
+    // never drained by the new line, so this must conflict too.
+    await expect(otherLine.enqueue(sql, [item])).rejects.toBeInstanceOf(IdempotencyConflictError);
+
+    // The admission hash is part of the row's identity: a replay carrying another hash,
+    // or a hash where the stored row has none (or the reverse), is other content.
+    const hashed = { ...item, id: "scope-2", admissionContextHash: "hash-a" };
+    await nyc.enqueue(sql, [hashed]);
+    await nyc.enqueue(sql, [hashed]); // identical replay with hash is a no-op
+    await expect(nyc.enqueue(sql, [{ ...hashed, admissionContextHash: "hash-b" }])).rejects.toBeInstanceOf(IdempotencyConflictError);
+    await expect(nyc.enqueue(sql, [{ ...item, id: "scope-2" }])).rejects.toBeInstanceOf(IdempotencyConflictError);
+    await expect(nyc.enqueue(sql, [{ ...item, admissionContextHash: "hash-a" }])).rejects.toBeInstanceOf(IdempotencyConflictError);
+    expect(state.rows.get("scope-2")?.admission_context_hash).toBe("hash-a");
+
+    // A pre-network row (network_id null) is the legacy nyc row drain() backfills:
+    // replaying it from the nyc or no-network queue is a no-op, from sf a conflict.
+    const legacyItem = { ...item, id: "scope-3" };
+    await legacy.enqueue(sql, [legacyItem]);
+    await legacy.enqueue(sql, [legacyItem]);
+    await nyc.enqueue(sql, [legacyItem]);
+    await expect(sf.enqueue(sql, [legacyItem])).rejects.toBeInstanceOf(IdempotencyConflictError);
   });
 
   test("SD-475: safety kind bypasses quiet hours, invalid timezone, streak, line caps, and safety_held fence while keeping consent, hourly recipient cap, line safety, and leak guard", async () => {
