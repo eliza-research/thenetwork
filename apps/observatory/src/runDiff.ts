@@ -8,8 +8,13 @@ function diffRecord(a: Record<string, number | number[]>, b: Record<string, numb
   const out: Record<string, DiffNum> = {};
   for (const k of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) {
     const x = a[k], y = b[k];
-    if (Array.isArray(x) || Array.isArray(y)) continue; // the Lorenz curve: not a number
-    const av = x ?? 0, bv = y ?? 0;
+    // The Lorenz curve is an array on both sides: not a number. A key that is
+    // an array on one side and a number on the other changed shape between
+    // runs; the numeric reading is still reported, not dropped with the curve.
+    if (Array.isArray(x) && Array.isArray(y)) continue;
+    if ((Array.isArray(x) && y === undefined) || (Array.isArray(y) && x === undefined)) continue;
+    const av = typeof x === "number" && Number.isFinite(x) ? x : 0;
+    const bv = typeof y === "number" && Number.isFinite(y) ? y : 0;
     out[k] = { a: av, b: bv, delta: Math.round((bv - av) * 1e6) / 1e6 };
   }
   return out;
