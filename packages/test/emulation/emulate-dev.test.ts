@@ -74,6 +74,25 @@ describe("emulate:dev loopback Postgres guard & unified port defaults", () => {
     expect(queryPasswordErrMsg).not.toContain("query_secret");
     expect(queryPasswordErrMsg).not.toContain("ssl_secret");
     expect(queryPasswordErrMsg).toContain("password=redacted");
+    let fragmentPasswordErrMsg = "";
+    try {
+      assertLocalDevPostgresUrl("postgres://dev:p#ss@prod.example.com:54341/network", customEnv);
+    } catch (err) {
+      fragmentPasswordErrMsg = (err as Error).message;
+    }
+    expect(fragmentPasswordErrMsg).not.toContain("p#ss");
+    expect(fragmentPasswordErrMsg).toContain("prod.example.com");
+    let fragmentParamErrMsg = "";
+    try {
+      assertLocalDevPostgresUrl(
+        "postgres://dev@prod.example.com:54341/network#password=frag_secret",
+        customEnv,
+      );
+    } catch (err) {
+      fragmentParamErrMsg = (err as Error).message;
+    }
+    expect(fragmentParamErrMsg).not.toContain("frag_secret");
+    expect(fragmentParamErrMsg).toContain("prod.example.com");
 
     // Must fail closed on libpq host/hostaddr/service/passfile override query params
     expect(() =>
