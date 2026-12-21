@@ -1536,6 +1536,184 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Malay counterpart feedback, read from one table:
+// every cue is rewritten to the canonical English
+// shape the readers below already read, so
+// "pertemuan itu sangat menyeronokkan", "kami
+// serasi", "kami tiada persamaan", "saya rasa tidak
+// selesa", "saya nak jumpa awak lagi" and "saya tak
+// nak jumpa awak lagi" land in the same positive /
+// negative / again / decline states as their English
+// forms. The text is NFC normalized first and runs of
+// whitespace collapse to one space, so a
+// double-spaced decline still declines, while the
+// space inside a two-word name is kept. A name stands
+// as the object of "tak nak jumpa ... lagi" / "tidak
+// berminat untuk berjumpa dengan ... lagi" ("saya tak
+// nak jumpa ana lagi", "saya tidak berminat untuk
+// berjumpa dengan ana maria lagi"), so a captured
+// name is one or two full Unicode tokens there,
+// matched literally and only that name: "josé" is
+// never read as "jos", declining "robin" never
+// declines "rob", and an internal hyphen is part of
+// the name, so declining "alpha-beta" never declines
+// "beta" (or "alpha") alone. Guards run first:
+// gratitude ("terima kasih banyak" is thanks, not a
+// repeat; "sekali lagi terima kasih" is thanks
+// again), a hedge ("saya tidak pasti, saya nak jumpa
+// awak lagi", "mungkin kita jumpa lagi", "saya tidak
+// pasti, saya nak jumpa ana lagi") and a negated
+// negative ("pertemuan itu tidak membosankan", "dia
+// tidak biadab") stay unread, matching the English
+// readers; a hedge prefix before a meet-again cue
+// never sets again, the hedge consumes its repeat
+// cue for a named counterpart exactly as for an
+// unnamed one, never swallows a negated decline, and
+// stops at a contrast-clause boundary, so "saya tidak
+// pasti, tetapi saya nak jumpa awak lagi" still reads
+// as a yes. A negated meet-again, with any refusal
+// frame ("tak nak jumpa ... lagi", "tidak mahu
+// berjumpa dengan ... lagi", "tidak berminat untuk
+// berjumpa dengan ... lagi"), is a decline, never an
+// again, and is matched before the generic fallback,
+// so praise plus refusal still declines and declining
+// ana never declines marko. Praise and dislike stay
+// anchored to the meeting or the person, and the
+// unrelated-subject guard runs before any generic
+// reading: a film as subject with a feedback
+// adjective ("filem itu hebat" / "filem itu
+// membosankan", "kopi itu sedap") is not counterpart
+// sentiment, and neither are food, coffee, music,
+// weather, a venue or its staff, and a film or a
+// sibling ("saya tak nak jumpa abang saya lagi", or
+// the affirmative "saya nak jumpa kakak saya lagi")
+// never flips the counterpart on file. Chemistry
+// praise ("kami serasi") rewrites to "really
+// enjoyed", never "we clicked", which the again
+// reader reads as a repeat. A body with no Malay
+// marker is left untouched. Word boundaries are
+// Unicode lookarounds, since \b is ASCII-only and
+// never fires around accented letters.
+const MS_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:pertemuan|perjumpaan|perbualan|seronok|menyeronokkan|keserasian|serasi|persamaan|membosankan|kekok|biadab|berjumpa|jumpa|lagi|terima|kasih|pasti|mungkin|tetapi|abang|kakak|adik|filem|kopi|makanan|muzik|cuaca|kakitangan|kerusi|awak|saya|kami|kita|tidak|tak|nak|mahu|ingin|berminat|berbual|mesra|hebat|teruk|pelik|sedap|suka|tengok|dengar|harap|jom|penat|lapar|bekerja|esok|tiada|jenis|suasana|tempat|malam|masa|gembira|menikmati|mudah|senang|lancar|selesa|kasar|biasa|cukup|perlu|kedua|sekali)(?![\p{L}\p{M}])/u;
+const MS_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const MS_NAME_STOP = String.raw`(?:awak|dia|abang|kakak|adik|saya|kami|kita|tetapi|terima|kasih|pasti|mungkin|lagi|tidak|tak|nak|mahu|ingin|berminat|berjumpa|jumpa|dengan|untuk|filem|muzik|kopi|makanan|esok|harap|jom|dan|yang|itu|ini)`;
+const MS_NAME = String.raw`(?<name>(?!${MS_NAME_STOP}(?![\p{L}\p{M}]))${MS_WORD}(?: (?!${MS_NAME_STOP}(?![\p{L}\p{M}]))${MS_WORD})?)`;
+const MS_GUARDED_NAME = String.raw`(?:(?!${MS_NAME_STOP}(?![\p{L}\p{M}]))${MS_WORD}(?: (?!${MS_NAME_STOP}(?![\p{L}\p{M}]))${MS_WORD})?)`;
+const MS_NAMED_DECLINE_JUMPA = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])saya tak nak jumpa ${MS_NAME} lagi(?![\p{L}\p{M}])`,
+  "gu",
+);
+const MS_NAMED_DECLINE_BERJUMPA = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])(?:saya tidak mahu berjumpa dengan|saya tidak berminat untuk berjumpa dengan) ${MS_NAME} lagi(?![\p{L}\p{M}])`,
+  "gu",
+);
+const MS_REPEAT_CUE = String.raw`(?:saya (?:nak|mahu|ingin) jumpa (?:awak|${MS_GUARDED_NAME}) lagi|saya (?:nak|mahu|ingin) berjumpa dengan (?:awak|${MS_GUARDED_NAME}) lagi|saya (?:nak|mahu|ingin) berjumpa lagi|saya nak berbual dengan awak lagi|kita jumpa lagi|(?:saya )?harap kita (?:dapat )?berjumpa lagi|harap dapat berjumpa lagi|jom jumpa lagi)`;
+const MS_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "terima kasih" reads
+  // as "thanks", which the again reader strips.
+  [/(?<![\p{L}\p{M}])(?:sekali lagi terima kasih|terima kasih sekali lagi)(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])terima kasih(?: banyak)?(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("tetapi")
+  // and never swallowing a negated decline.
+  [/(?<![\p{L}\p{M}])mungkin kita jumpa lagi(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])saya tidak pasti,? ${MS_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])mungkin ${MS_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${MS_REPEAT_CUE},? tetapi saya tidak pasti(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A sibling never flips the counterpart on file, as
+  // object of a decline or of an affirmative repeat.
+  [/(?<![\p{L}\p{M}])saya tak nak jumpa (?:abang|kakak|adik) saya lagi(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])saya nak jumpa (?:abang|kakak|adik) saya lagi(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])saya nak tengok filem itu lagi(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])saya tak nak tengok filem itu lagi(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])saya nak dengar muzik itu lagi(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as subject
+  // with a feedback adjective ("filem itu hebat" /
+  // "filem itu membosankan", "kopi itu sedap"), food,
+  // weather, a venue or its staff is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])(?:filem|muzik|tempat) itu (?:hebat|membosankan|menyeronokkan|teruk)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:kopi|makanan) itu (?:sedap|teruk)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])cuaca itu teruk(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])kakitangan itu (?:mesra|biadab)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])kerusi itu tidak selesa(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [/(?<![\p{L}\p{M}])saya suka (?:kopi|filem|makanan|muzik) itu(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])saya tidak suka (?:kopi|filem|makanan|muzik) itu(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])(?:pertemuan|perbualan) itu tidak membosankan(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])dia tidak (?:biadab|kasar)(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])pertemuan itu tidak pelik(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])pertemuan itu tidak teruk(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  [/(?<![\p{L}\p{M}])pertemuan itu tidak kekok(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false,
+  // never again=true, and a named decline declines
+  // only that name.
+  [MS_NAMED_DECLINE_JUMPA, "don't want to meet them again"],
+  [MS_NAMED_DECLINE_BERJUMPA, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])saya tak nak jumpa awak lagi(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:saya tidak mahu berjumpa dengan awak lagi|saya tidak berminat untuk berjumpa dengan awak lagi|saya tidak berminat untuk berjumpa lagi)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])kita tidak perlu berjumpa lagi(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])sekali sudah cukup(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])tidak perlu pertemuan kedua(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not
+  // my type.
+  [/(?<![\p{L}\p{M}])(?:tiada keserasian antara kami|kami tidak serasi|keserasian itu tiada)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])(?:kami tiada persamaan|kami tidak mempunyai persamaan|kami tiada apa-apa persamaan)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])(?:persamaan kami sangat sedikit|kami tidak banyak persamaan)(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])(?:dia bukan jenis saya|bukan jenis saya)(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:saya tidak menikmati pertemuan itu|pertemuan itu tidak menyeronokkan|saya tidak seronok berjumpa dengannya)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:kami tidak mudah berbual|perbualan itu tidak mengalir dengan lancar)(?![\p{L}\p{M}])/gu, "didn't click"],
+  [/(?<![\p{L}\p{M}])dia (?:biadab|kasar)(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:pertemuan itu tidak hebat|perjumpaan itu tidak hebat)(?![\p{L}\p{M}])/gu, "it wasn't great"],
+  [/(?<![\p{L}\p{M}])pertemuan itu tidak berjalan dengan baik(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  // Negative: awkward, uncomfortable, boring, weird,
+  // meh. Bare adjectives stay anchored to the meeting
+  // or the person, so a self state ("saya penat") or
+  // a chair never reads, and the film-subject guard
+  // above runs before the bare boring form.
+  [/(?<![\p{L}\p{M}])(?:saya rasa tidak selesa|saya berasa tidak selesa)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:pertemuan itu sangat teruk|pertemuan itu teruk|perjumpaan itu teruk)(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:pertemuan itu membosankan|perbualan itu membosankan)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:pertemuan itu sangat kekok|pertemuan itu kekok)(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])(?:suasana itu pelik|pertemuan itu pelik)(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])(?:pertemuan itu biasa-biasa sahaja|perjumpaan itu biasa sahaja|pertemuan itu biasa sahaja)(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of
+  // the person. Chemistry praise rewrites to "really
+  // enjoyed", never "we clicked", which the again
+  // reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:kami serasi|ada keserasian antara kami|kami mempunyai banyak persamaan|saya rasa selesa dengannya)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:kami mudah berbual|senang berbual dengannya|perbualan kami mengalir dengan lancar)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:saya seronok berjumpa dengannya|saya gembira dapat berjumpa dengannya)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:pertemuan itu sangat menyeronokkan|pertemuan itu menyeronokkan|perjumpaan itu menyeronokkan|perbualan itu menyeronokkan|malam itu sangat menyeronokkan|pertemuan itu hebat|perjumpaan itu hebat|perbualan itu hebat|pertemuan itu sangat baik)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:semuanya berjalan lancar|pertemuan itu berjalan dengan baik)(?![\p{L}\p{M}])/gu, "went well"],
+  [/(?<![\p{L}\p{M}])(?:dia sangat mesra|dia seorang yang hebat|dia sangat baik)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:saya sangat menikmati pertemuan itu|saya sangat menikmati perbualan itu|saya menikmati masa bersama dengannya)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting, or
+  // doing it again. Named forms first, then the
+  // generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${MS_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function malayFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!MS_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(MS_NAMED_DECLINE_JUMPA, keep);
+    out = out.replace(MS_NAMED_DECLINE_BERJUMPA, keep);
+  }
+  for (const [rx, repl] of MS_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1729,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = malayFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1782,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = malayFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
