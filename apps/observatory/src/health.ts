@@ -316,7 +316,8 @@ export function safetyInfo(x: SafetyInput): SafetyInfo {
   });
   const rank = (c: ObsSafetyCase) => (c.status === "closed" ? 2 : c.urgent ? 0 : 1);
   cases.sort((a, b) => rank(a) - rank(b) || a.opened - b.opened);
-  const treated = x.members.filter(m => m.minor && !m.declined && m.joined);
+  const seenMinor = new Set<string>();
+  const treated = x.members.filter(m => m.minor && !m.declined && m.joined && !seenMinor.has(m.id) && (seenMinor.add(m.id), true));
   const minors = treated.filter(m => !m.ageUnknown).map(m => m.id), unknownAge = treated.filter(m => m.ageUnknown).map(m => m.id);
   const minorSet = new Set(treated.map(m => m.id));
   const inOpportunities = x.opps
