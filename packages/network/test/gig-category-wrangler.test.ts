@@ -19,6 +19,14 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("Need a wrangler?")).toBe(false);
 });
 
+test("wrangler apparel and data wrangling are not gigs", () => {
+  expect(isGigCommand("need 2 Wrangler jackets for the film shoot")).toBe(false);
+  expect(parseGigPosting("post a gig: need 2 Wrangler jackets for the film shoot")).toMatchObject({ category: undefined, slots: undefined });
+  expect(parseGigPosting("post a gig: need two Wrangler jeans in Brooklyn").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need help with data wrangling").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need 2 wranglers to handle horses")).toMatchObject({ category: "labor_moving", slots: 2 });
+});
+
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a gardener in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need a mover in Brooklyn, $50/hr").category).toBe("labor_moving");
