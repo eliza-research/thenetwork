@@ -40,6 +40,24 @@ test("an excluded weekday range refuses its interior days too", () => {
     .toEqual(["morning:Mon", "evening:Mon", "morning:Tue", "evening:Tue", "morning:Wed", "morning:Thu", "morning:Fri"]);
   expect(availabilityTags("mornings and evenings on weekdays except Wednesday through Friday mornings"))
     .toEqual(["morning:Mon", "evening:Mon", "morning:Tue", "evening:Tue", "evening:Wed", "evening:Thu", "evening:Fri"]);
+  // A meal after the range qualifies it like its day part: dinner is the
+  // evening, breakfast and brunch are the morning, so the other part of
+  // those days stays available instead of the whole days being refused.
+  const mealPrefix = "weekday mornings and evenings except Wed through Fri ";
+  expect(availabilityTags(`${mealPrefix}dinner`)).toEqual(availabilityTags(`${mealPrefix}evenings`));
+  expect(availabilityTags(`${mealPrefix}breakfast`)).toEqual(availabilityTags(`${mealPrefix}mornings`));
+  expect(availabilityTags(`${mealPrefix}brunch`)).toEqual(availabilityTags(`${mealPrefix}mornings`));
+  // Explicitly listed days get the same refused-range filtering as a group.
+  expect(availabilityTags("Monday Tuesday Wednesday Thursday Friday evenings except Wednesday through Friday"))
+    .toEqual(["evening:Mon", "evening:Tue"]);
+  expect(availabilityTags("Monday Tuesday Wednesday Thursday Friday mornings and evenings except Wednesday through Friday evenings"))
+    .toEqual(["morning:Mon", "evening:Mon", "morning:Tue", "evening:Tue", "morning:Wed", "morning:Thu", "morning:Fri"]);
+  // A refused range that wraps past Sunday refuses the wrapped days too,
+  // and the weeknights token filters against the completed refused set.
+  expect(availabilityTags("every evening except Friday through Monday"))
+    .toEqual(["evening:Tue", "evening:Wed", "evening:Thu"]);
+  expect(availabilityTags("weeknights except Wednesday through Friday"))
+    .toEqual(["evening:Mon", "evening:Tue"]);
 });
 
 test("a weekly check-in with two day-part groups stores each part with its own days", async () => {

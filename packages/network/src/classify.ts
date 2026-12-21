@@ -3327,7 +3327,7 @@ export function availabilityTags(body: string, now?: number, tz: string = "Ameri
     const from = DAY_RANGE_INDEX.findIndex(re => re.test(m[1]!));
     const to = DAY_RANGE_INDEX.findIndex(re => re.test(m[2]!));
     const endAt = m.index! + m[0].length - m[2]!.length;
-    const partAfter = /^\.?\s+(mornings?|afternoons?|lunch|evenings?|nights?|after work)\b/.exec(t.slice(endAt + m[2]!.length));
+    const partAfter = /^\.?\s+(mornings?|breakfast|brunch|afternoons?|lunch|evenings?|dinner|nights?|after work)\b/.exec(t.slice(endAt + m[2]!.length));
     const partRefused = partAfter !== null && negatedAt(t, endAt + m[2]!.length + partAfter[0].indexOf(partAfter[1]!), partAfter[1]!.length);
     if (from < 0 || to < 0) continue;
     const days: number[] = [];
