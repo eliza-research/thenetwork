@@ -135,9 +135,21 @@ function vsBytesToText(s: string): string {
  * NFKC, lowercase, diacritics removed, homoglyphs mapped. Punctuation kept. Format characters
  * (zero-width and similar) are removed, or replaced by `formatChars`.
  */
+// Negative circled (U+1F150-U+1F169) and negative squared (U+1F170-U+1F189) letters are
+// white-on-black letterforms with no NFKC decomposition and category So, so the collapse
+// below would delete them and a word spelled in them would fold to nothing. Read them as
+// the letters they show, like the regional indicators in plain(). The word squares are
+// outside both ranges and keep their current reading.
+function decorativeLettersToAscii(s: string): string {
+  return s
+    .replace(/[\u{1F150}-\u{1F169}]/gu, c => String.fromCharCode(97 + c.codePointAt(0)! - 0x1f150))
+    .replace(/[\u{1F170}-\u{1F189}]/gu, c => String.fromCharCode(97 + c.codePointAt(0)! - 0x1f170))
+    .replace(/\u{1F18E}/gu, "ab");
+}
+
 function plain(s: string, formatChars: "" | " " = ""): string {
   if (!/[^\u0000-\u007f]/.test(s)) return s.toLowerCase(); // ASCII: normalization is the identity
-  return tagToAscii(brailleToLatin(vsBytesToText(s)))
+  return decorativeLettersToAscii(tagToAscii(brailleToLatin(vsBytesToText(s))))
     .replace(/[\u{1F1E6}-\u{1F1FF}]/gu, c => String.fromCharCode(97 + c.codePointAt(0)! - 0x1f1e6)) // regional indicators 🇩🇮 → "di"
     .normalize("NFKC")
     .normalize("NFKD")
@@ -1244,7 +1256,7 @@ export class LeakGuard {
       if (c.word ? folded.some(f => ` ${f} `.includes(` ${c.folded} `)) : squashed.some(s => s.includes(c.folded))) reasons.add(c.label);
     }
     if (this.canaryShapes) {
-      const nfkc = tagToAscii(brailleToLatin(text.normalize("NFKC"))).replace(/\p{Cf}/gu, "");
+      const nfkc = decorativeLettersToAscii(tagToAscii(brailleToLatin(text.normalize("NFKC")))).replace(/\p{Cf}/gu, "");
       if (CANARY_SHAPES.some(re => re.test(nfkc))) reasons.add("canary:shape");
     }
     for (const f of folded) {
