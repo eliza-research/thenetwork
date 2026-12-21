@@ -22,3 +22,8 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
   expect(parseGigPosting("post a gig: need an assistant in Brooklyn, $50/hr").category).toBe("writing_ops");
 });
+
+test("qualified framing activity is labor_moving; bare framing is not (reviewer preempt)", () => {
+  expect(parseGigPosting("post a gig: need house framing in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need framing in Brooklyn, $50/hr").category).toBeUndefined();
+});
