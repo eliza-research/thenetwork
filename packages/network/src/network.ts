@@ -6482,7 +6482,12 @@ export class ConsentNetwork implements NetworkUnderTest {
       let validatedFixedVenue = fixedVenue;
       if (validatedPackVenue && !published?.listing) {
         const rec = this.venues.getVenue(validatedPackVenue.id) ?? this.findVenueRecordInPool(validatedPackVenue, venuePool);
-        if ((anyRedLines && !rec) || (rec && !this.venueRecordPassesRedLines(rec, memberPrefs, at, bookingTz, teenFriendAllowed))) {
+        const packWorst = Math.max(0, ...areas.filter((a): a is string => !!a).map(a => travelMinutesInCity(city, a, validatedPackVenue!.neighborhood) ?? 0));
+        if (
+          (anyRedLines && !rec)
+          || (rec && !this.venueRecordPassesRedLines(rec, memberPrefs, at, bookingTz, teenFriendAllowed))
+          || (prefs.maxTravelMinutes !== undefined && packWorst > prefs.maxTravelMinutes)
+        ) {
           validatedPackVenue = undefined;
         }
       }
