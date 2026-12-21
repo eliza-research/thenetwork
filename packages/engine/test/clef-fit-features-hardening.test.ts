@@ -21,16 +21,20 @@ describe("clef-fit features hardening", () => {
     expect(estimateCost(0, "clef").usd).toEqual([0, 0]);
   });
 
-  test("planExtraction rejects NaN/negative/non-finite bytes and deduplicates duplicate photo ids", () => {
+  test("planExtraction separates invalid/zero/NaN byte sizes from over-4-MiB files and deduplicates duplicate photo ids", () => {
     const manifest = new Map<string, ManifestRow>([
+      ["p_zero", { photo: "p_zero", subject: "s0", age: 26, ageVerified: true, consent: "c-0" }],
       ["p_nan", { photo: "p_nan", subject: "s1", age: 26, ageVerified: true, consent: "c-1" }],
       ["p_neg", { photo: "p_neg", subject: "s2", age: 26, ageVerified: true, consent: "c-2" }],
+      ["p_big", { photo: "p_big", subject: "s4", age: 26, ageVerified: true, consent: "c-4" }],
       ["p_dup", { photo: "p_dup", subject: "s3", age: 26, ageVerified: true, consent: "c-3" }],
     ]);
     const plan = planExtraction(
       [
+        { id: "p_zero", bytes: 0 },
         { id: "p_nan", bytes: Number.NaN },
         { id: "p_neg", bytes: -10 },
+        { id: "p_big", bytes: 4 * 1024 * 1024 + 1 },
         { id: "p_dup", bytes: 1024 },
         { id: "p_dup", bytes: 1024 },
       ],
@@ -38,7 +42,8 @@ describe("clef-fit features hardening", () => {
       { model: "clef" },
     );
     expect(plan.todo.map(t => t.id)).toEqual(["p_dup"]);
-    expect(plan.skipped["over 4 MiB"].sort()).toEqual(["p_nan", "p_neg"]);
+    expect(plan.skipped["invalid size"].sort()).toEqual(["p_nan", "p_neg", "p_zero"]);
+    expect(plan.skipped["over 4 MiB"]).toEqual(["p_big"]);
   });
 
   test("runExtraction handles NaN/Infinity concurrency, enforces actual read byte limit, and verifies photoId match", async () => {
@@ -50,7 +55,7 @@ describe("clef-fit features hardening", () => {
         { id: "p_mismatch", subject: { age: 25, ageVerified: true }, bytes: 100 },
         { id: "p_minor", subject: { age: 17, ageVerified: true }, bytes: 100 },
       ],
-      skipped: { "no manifest row": [], "no consent reference": [], "not a verified adult": [], "flagged by a rater": [], cached: [], "over 4 MiB": [] },
+      skipped: { "no manifest row": [], "no consent reference": [], "not a verified adult": [], "flagged by a rater": [], cached: [], "invalid size": [], "over 4 MiB": [] },
     };
     const res = await runExtraction(plan, {
       model: "clef",

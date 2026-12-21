@@ -122,7 +122,7 @@ async function features() {
   const dir = arg("photos"), mp = arg("manifest"), out = arg("out") ?? "features.jsonl";
   if (!dir || !mp) die("usage: pnpm run clef features --photos <dir> --manifest consent.jsonl [--out features.jsonl] [--model clef|clef-flash] [--live]");
   const model = (arg("model") ?? "clef") as ClefModel;
-  if (!(model in CLEF_MODEL_IDS)) die("--model must be clef or clef-flash");
+  if (!Object.hasOwn(CLEF_MODEL_IDS, model)) die("--model must be clef or clef-flash");
   const manifest = new Map((await jsonl<ManifestRow>(mp)).map(r => [r.photo, r]));
   const cache = (await fileAt(out).exists()) ? new Map((await jsonl<FeatureCacheRow>(out)).map(r => [r.id, r])) : new Map<string, FeatureCacheRow>();
   const flagged = new Set((await labelsFrom(list(arg("labels")))).flatMap(l => ("flag" in l ? [l.flag] : [])));

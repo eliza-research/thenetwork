@@ -30,7 +30,7 @@ export function estimateCost(photos: number, model: ClefModel): { photos: number
   return { photos, tokens: [lo, hi], usd: [lo * p, hi * p], model: CLEF_MODEL_IDS[model] };
 }
 
-export type SkipReason = "no manifest row" | "no consent reference" | "not a verified adult" | "flagged by a rater" | "cached" | "over 4 MiB";
+export type SkipReason = "no manifest row" | "no consent reference" | "not a verified adult" | "flagged by a rater" | "cached" | "invalid size" | "over 4 MiB";
 export interface ExtractionPlan {
   todo: { id: string; subject: RatingSubject; bytes: number }[];
   skipped: Record<SkipReason, string[]>;
@@ -38,7 +38,7 @@ export interface ExtractionPlan {
 
 /** Decide which photos to send, without reading any photo's bytes. */
 export function planExtraction(photos: readonly { id: string; bytes: number; sha256?: string }[], manifest: ReadonlyMap<string, ManifestRow>, o: { cache?: ReadonlyMap<string, FeatureCacheRow>; flagged?: ReadonlySet<string>; model: ClefModel }): ExtractionPlan {
-  const skipped: ExtractionPlan["skipped"] = { "no manifest row": [], "no consent reference": [], "not a verified adult": [], "flagged by a rater": [], cached: [], "over 4 MiB": [] };
+  const skipped: ExtractionPlan["skipped"] = { "no manifest row": [], "no consent reference": [], "not a verified adult": [], "flagged by a rater": [], cached: [], "invalid size": [], "over 4 MiB": [] };
   const todo: ExtractionPlan["todo"] = [];
   const seen = new Set<string>();
   for (const p of [...photos].sort((a, b) => (a.id < b.id ? -1 : 1))) {
@@ -50,7 +50,8 @@ export function planExtraction(photos: readonly { id: string; bytes: number; sha
     const subject: RatingSubject = { age: Number(m.age), ageVerified: m.ageVerified === true };
     if (m.ageVerified !== true || !canRatePhotos(subject)) { skipped["not a verified adult"].push(p.id); continue; }
     if (o.flagged?.has(p.id)) { skipped["flagged by a rater"].push(p.id); continue; }
-    if (!Number.isFinite(p.bytes) || p.bytes <= 0 || p.bytes > MAX_CLEF_PHOTO_BYTES) { skipped["over 4 MiB"].push(p.id); continue; }
+    if (!Number.isFinite(p.bytes) || p.bytes <= 0) { skipped["invalid size"].push(p.id); continue; }
+    if (p.bytes > MAX_CLEF_PHOTO_BYTES) { skipped["over 4 MiB"].push(p.id); continue; }
     const c = o.cache?.get(p.id);
     if (c && c.model === o.model && (!p.sha256 || c.sha256 === p.sha256)) { skipped.cached.push(p.id); continue; }
     todo.push({ id: p.id, subject, bytes: p.bytes });
