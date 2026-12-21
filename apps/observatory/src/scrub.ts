@@ -16,6 +16,14 @@ const spelledPhone = (run: string) => {
   return digits >= 7 && parts.some(p => !/^\d+$/.test(p));
 };
 const APPS = "(?:ig|insta|instagram|snap|snapchat|tiktok|twitter|telegram|whatsapp|discord|venmo|cashapp|cash app|kik|signal)";
+// An emoji or other non-ASCII symbol used as a separator in raw text ("ig💔samlee_nyc",
+// "example💔com"): non-ASCII, not a letter, number, mark or space, with variation selectors
+// and joiners allowed to ride along (raw text is not folded the way the guard folds it).
+const EMOJI_SEP = "(?:[^\\x00-\\x7F\\p{L}\\p{N}\\s\\p{M}]|[\\u200d\\ufe0f])";
+// TLDs an emoji separator may stand in for; ordinary-word TLDs ("me", "world", "chat") are
+// left out, matching the guard, so emoji prose ("i💔you", "hello💔world") stays whole.
+const EMOJI_DOT_TLDS = "(?:com|net|org|io|xyz|biz|info|co|app|dev|gg|link|site|online|vip|icu|click|onion|ai|gov|edu|mil|int|tech|email|mail|vercel|netlify|substack|ca|uk|de|fr|es|nl|eu|au|mx|br|jp|ru|cn|kr|tw|hk|sg|pl|cz|ua|tr|il|ae|ch|nz|se|dk|pt|gr|ie|fi|xn--[a-z0-9-]{1,59})";
+const notYearList = (match: string) => !match.split(/[^\d]+/).filter(Boolean).every(g => /^(?:19|20)\d\d$/.test(g));
 /** Console-only masks, run before the guard's (a card number would otherwise be cut into a phone and a digit). */
 const EXTRA: { re: RegExp; label: string; keep?: boolean; when?: (match: string) => boolean }[] = [
   // Defanged addresses the leak guard reads through contactVariants: "sam[@]gmail.com",
@@ -32,6 +40,16 @@ const EXTRA: { re: RegExp; label: string; keep?: boolean; when?: (match: string)
   { re: new RegExp(`(\\b${APPS}\\s*[:=]\\s*)[@$]?(?:[a-z0-9_.]{2,}(?:-[a-z0-9_.]+)+|[a-z0-9_.]{3,})`, "gi"), label: "[handle]", keep: true },
   // "my insta is maya.rose", "add me on snap mayaxo", "my cash app is $maya-rose".
   { re: new RegExp(`(\\b(?:my|on)\\s+${APPS}\\s+(?:is\\s+|at\\s+|as\\s+)?)[@$]?(?!\\[)(?:[a-z0-9_.]{2,}(?:-[a-z0-9_.]+)+|[a-z0-9_.]{3,})`, "gi"), label: "[handle]", keep: true },
+  // A phone grouped with letters: "212a555a0102", "+44a7911a123456", digitwise with one
+  // repeated letter "2a1a2a5a5a5a0a1a0a2". A year list ("2020a2021a2022") stays whole.
+  { re: /(?<![\d+])(?:\+\d{1,3}\s*[a-z]\s*)?\d{3,4}\s*[a-z]\s*(?:\d{3,4}\s*[a-z]\s*)?\d{4,6}\b/gi, label: "[phone]", when: notYearList },
+  { re: /\b\d([a-z])(?:\d\1){5,19}\d\b/gi, label: "[phone]" },
+  // An email or domain whose dot is an emoji or other non-ASCII symbol: "sam@gmail💔com",
+  // "example💔com", "sub💔example💔com".
+  { re: new RegExp(`\\b[a-z0-9._%+-]{1,64}@[a-z0-9-]+(?:[ \\t]{0,3}${EMOJI_SEP}{1,12}[ \\t]{0,3}[a-z0-9-]+)*[ \\t]{0,3}${EMOJI_SEP}{1,12}[ \\t]{0,3}[a-z]{2,24}\\b`, "giu"), label: "[email]" },
+  { re: new RegExp(`\\b[a-z0-9-]+(?:[ \\t]{0,3}${EMOJI_SEP}{1,12}[ \\t]{0,3}[a-z0-9-]+)*[ \\t]{0,3}${EMOJI_SEP}{1,12}[ \\t]{0,3}${EMOJI_DOT_TLDS}\\b(?:\\/\\S*)?`, "giu"), label: "[link]" },
+  // An app label separated from its handle by an emoji or symbol: "ig💔samlee_nyc".
+  { re: new RegExp(`(\\b${APPS}[ \\t]{0,3}(?:${EMOJI_SEP}{1,12}[ \\t]{0,3}){1,4})[@$]?(?:[a-z0-9_.]{2,}(?:-[a-z0-9_.]+)+|[a-z0-9_.]{3,})`, "giu"), label: "[handle]", keep: true },
 ];
 /** The leak guard's contact patterns (core guard.ts), made global and case-blind for masking. */
 const MASKS = CONTACT_PATTERNS.map(({ name, re }) => ({ re: new RegExp(re.source, "gi"), label: `[${MASK_LABEL[name] ?? name}]` }));

@@ -34,6 +34,23 @@ describe("scrubText defanged contact details", () => {
     expect(scrubText("card 4111\t1111\t1111\t1111 here", false)).toBe("card [card] here");
     expect(scrubText("ssn 123\t45\t6789 here", false)).toBe("ssn [ssn] here");
   });
+  test("masks letter-grouped phones, emoji-dot domains and emoji-separated handles", () => {
+    expect(scrubText("call 212a555a0102 tonight", false)).toBe("call [phone] tonight");
+    expect(scrubText("call +44a7911a123456 tonight", false)).toBe("call [phone] tonight");
+    expect(scrubText("call 2a1a2a5a5a5a0a1a0a2 tonight", false)).toBe("call [phone] tonight");
+    expect(scrubText("see example💔com today", false)).toBe("see [link] today");
+    expect(scrubText("see sub💔example💔com today", false)).toBe("see [link] today");
+    expect(scrubText("mail sam@mail💔example💔com please", false)).toBe("mail [email] please");
+    expect(scrubText("ig💔samlee_nyc", false)).toBe("ig💔[handle]");
+  });
+
+  test("leaves ordinary letter and emoji prose alone", () => {
+    expect(scrubText("the 2020a2021a2022 season was busy", false)).toBe("the 2020a2021a2022 season was busy");
+    expect(scrubText("code a1b2c3d4e5f6 is a serial", false)).toBe("code a1b2c3d4e5f6 is a serial");
+    expect(scrubText("i💔you so much", false)).toBe("i💔you so much");
+    expect(scrubText("hello💔world, room 123 is free", false)).toBe("hello💔world, room 123 is free");
+  });
+
   test("leaves ordinary prose and short number-word runs alone", () => {
     expect(scrubText("meet at the park, bring two or three friends", false))
       .toBe("meet at the park, bring two or three friends");

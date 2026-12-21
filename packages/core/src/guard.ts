@@ -122,7 +122,7 @@ export function foldedVariants(s: string): string[] {
   return [...new Set(textVariants(s).map(collapse))];
 }
 
-const TLDS = "com|co|io|ly|net|org|app|xyz|biz|me|link|gg|info|us|dev|ai|so|gov|edu|mil|int|page|site|online|store|shop|club|live|tv|fm|to|cc|ca|uk|de|fr|es|it|nl|eu|au|in|mx|br|tech|life|world|blog|social|chat|zone|one|fun|art|bio|lol|wtf|vip|pro|nyc|la|sf|email|mail|cash|money|pay|bz|gl|im|is|ms|ws|fyi|space|website|top|icu|vercel|netlify|substack|onion|gy|gd|jp|ru|zip|click|cn|kr|tw|hk|sg|pl|cz|ua|tr|il|ae|ch|nz|se|dk|pt|gr|ie|fi";
+const TLDS = "com|co|io|ly|net|org|app|xyz|biz|me|link|gg|info|us|dev|ai|so|gov|edu|mil|int|page|site|online|store|shop|club|live|tv|fm|to|cc|ca|uk|de|fr|es|it|nl|eu|au|in|mx|br|tech|life|world|blog|social|chat|zone|one|fun|art|bio|lol|wtf|vip|pro|nyc|la|sf|email|mail|cash|money|pay|bz|gl|im|is|ms|ws|fyi|space|website|top|icu|vercel|netlify|substack|onion|gy|gd|jp|ru|zip|click|cn|kr|tw|hk|sg|pl|cz|ua|tr|il|ae|ch|nz|se|dk|pt|gr|ie|fi|museum|travel|jobs|name|mobi|asia|tel|post|aero|coop|kids|arpa|cat|agency|cloud|digital|today|work|studio|media|group|company|network|systems|host|xn--[a-z0-9-]{1,59}";
 const FILE_EXTS = "js|ts|jsx|tsx|mjs|cjs|py|rb|rs|java|cpp|hpp|cs|php|sh|bash|zsh|css|scss|html|htm|xml|json|yaml|yml|toml|ini|cfg|conf|env|md|txt|csv|tsv|sql|svg|png|jpg|jpeg|gif|webp|pdf|docx?|xlsx?|pptx?|mp3|mp4|mov|wav|avi|mkv|tar|gz|bz2|rar|7z|dmg|exe|dll|bin|iso|apk|ipa|wasm|lock|log|bak|tmp|min|map|vue|svelte|astro";
 const PROVIDERS = "gmail|googlemail|yahoo|ymail|hotmail|outlook|icloud|protonmail|proton|aol|gmx|yandex|fastmail";
 // A dot glued to the previous word ("urbanism. Dev", "7. In", "Out. To") is sentence punctuation.
@@ -226,6 +226,17 @@ const SENTENCE_DOT = new RegExp(`(?<=[a-z0-9])\\.\\s+(?=(?:${SENTENCE_DOT_TLDS})
 // "example · com" only. A spaced middle dot before another word is prose, not a domain.
 const PROSE_SEP_DOMAIN = new RegExp(`(?<=[a-z0-9])\\s+[\\u00b7\\u2022\\u30fb]\\s*(?=(?:${SENTENCE_DOT_TLDS})\\b)`, "g");
 const BRACKET_AT = new RegExp(`(?<=[a-z0-9._%+-])\\s{0,3}(?:\\[\\s{0,3}@\\s{0,3}\\]|\\(\\s{0,3}@\\s{0,3}\\)|\\{\\s{0,3}@\\s{0,3}\\}|<\\s{0,3}@\\s{0,3}>)\\s{0,3}(?=(?:${PROVIDERS})\\b|[a-z0-9-]{1,63}(?:\\.[a-z0-9-]{1,63}){0,8}\\.[a-z]{2,24}(?![a-z]))`, "g");
+// An emoji or other non-ASCII symbol used as a separator ("ig💔samlee_nyc", "example💔com"):
+// non-ASCII, not a letter, number, mark or space (pictographs, symbols, non-ASCII punctuation).
+// `plain` has already dropped variation selectors and format chars, so the run is the glyphs.
+const EMOJI_SEP = "[^\\x00-\\x7F\\p{L}\\p{N}\\s\\p{M}]";
+// TLDs an emoji separator may stand in for. Ordinary-word TLDs ("me", "us", "world", "chat",
+// "live") are left out: an emoji between two words is ordinary prose ("i💔you", "hello💔world"),
+// so only a TLD that is not a word closes a domain here (compare SENTENCE_DOT_TLDS).
+const EMOJI_DOT_TLDS = "com|net|org|io|xyz|biz|info|co|app|dev|gg|link|site|online|vip|icu|click|onion|ai|gov|edu|mil|int|tech|email|mail|vercel|netlify|substack|ca|uk|de|fr|es|nl|eu|au|mx|br|jp|ru|cn|kr|tw|hk|sg|pl|cz|ua|tr|il|ae|ch|nz|se|dk|pt|gr|ie|fi|xn--[a-z0-9-]{1,59}";
+const EMOJI_DOT = new RegExp(`(?<=[a-z0-9])[ \\t]{0,3}(?:${EMOJI_SEP}{1,12}[ \\t]{0,3}){1,4}(?=(?:${EMOJI_DOT_TLDS})\\b)`, "gu");
+const EMOJI_DOT_CHAIN = new RegExp(`(?<=[a-z0-9])[ \\t]{0,3}(?:${EMOJI_SEP}{1,12}[ \\t]{0,3}){1,4}(?=[a-z0-9-]{1,63}\\.(?:${EMOJI_DOT_TLDS})\\b)`, "gu");
+const EMOJI_APP = new RegExp(`\\b(${SOCIAL_APPS}|handle|username|user name|screen name|gamertag)[ \\t]{0,3}(?:${EMOJI_SEP}{1,12}[ \\t]{0,3}){1,4}(?=@?[a-z0-9_])`, "gu");
 
 /**
  * Variants of `plain` text for the contact checks (audit core-2): number words as digits ("two one
@@ -270,6 +281,46 @@ export function contactVariants(s: string, allow: readonly string[] = []): strin
     const closed = dotted.replace(/\s*@\s*/g, "@").replace(SPACED_DOT, ".").replace(SENTENCE_DOT, ".")
       .replace(/[\s([{<]+at[\s)\]}>]+(?=[a-z0-9-]+\.[a-z]{2,})/g, "@");
     out.add(closed);
+    // A phone grouped with letters instead of spaces, dots or dashes: "212a555a0102",
+    // "212 a 555 a 0102", "+44a7911a123456", digitwise "2a1a2a5a5a5a0a1a0a2". The phone
+    // patterns take "x" as a separator but no other letter, so read a single letter (or a
+    // doubled one) between digit groups of two or more as a dash, and a digitwise run
+    // joined by one repeated letter the same way; the same non-phone filters (`isPhone`:
+    // year lists, order references) then apply, so "2020a2021a2022" stays clean. A serial
+    // of alternating letters and digits ("a1b2c3d4e5f6") keeps its letters: its groups are
+    // one digit and its separator letters differ. Bounded quantifiers (core-7).
+    const letterPhone = v
+      .replace(/(?<=\+\d{1,3})[ \t]?[a-z][ \t]?(?=\d{2})/g, "-")
+      .replace(/(?<=\d{2})[ \t]?([a-z])\1?[ \t]?(?=\d{2})/g, "-")
+      .replace(/(?<!\d)\d(?:[a-z]\d){6,20}(?!\d)/g, m => {
+        const letters = m.replace(/\d/g, "");
+        return [...letters].every(c => c === letters[0]) ? m.replace(/[a-z]/g, "-") : m;
+      });
+    if (letterPhone !== v) out.add(letterPhone);
+    // An emoji or other non-ASCII symbol standing in for the dot of a domain or the
+    // separator after an app label: "example💔com", "sub💔example💔com", "sam@mail💔example💔com",
+    // "ig💔samlee_nyc". Read the separator as "." before a known TLD (then before a label
+    // that now ends in one, so subdomains close too) and as ": " after an app label, the
+    // same readings as the dot and colon spellings; ordinary emoji prose ("i💔you",
+    // "hello💔world") has no such TLD or label and is left as written.
+    EMOJI_DOT.lastIndex = 0;
+    EMOJI_DOT_CHAIN.lastIndex = 0;
+    EMOJI_APP.lastIndex = 0;
+    let emojiSep = v.replace(EMOJI_DOT, ".");
+    for (let i = 0; i < 3; i++) emojiSep = emojiSep.replace(EMOJI_DOT_CHAIN, ".");
+    emojiSep = emojiSep.replace(EMOJI_APP, "$1: ");
+    if (emojiSep !== v) out.add(emojiSep);
+    // A phone mixing separator kinds ("212💔555a0102" once the emoji variant lands) reads
+    // whole only when both rewrites apply to the same text.
+    if (letterPhone !== v && emojiSep !== v) {
+      EMOJI_DOT.lastIndex = 0;
+      EMOJI_DOT_CHAIN.lastIndex = 0;
+      EMOJI_APP.lastIndex = 0;
+      let both = letterPhone.replace(EMOJI_DOT, ".");
+      for (let i = 0; i < 3; i++) both = both.replace(EMOJI_DOT_CHAIN, ".");
+      both = both.replace(EMOJI_APP, "$1: ");
+      out.add(both);
+    }
     // A hyphen, tilde, slash or plus can join the words of a defanged address
     // ("sam-at-gmail-dot-com", "sam~at~gmail~dot~com", "sam/at/gmail/dot/com",
     // "sam+at+gmail+dot+com"). Open only a separator after a letter or digit and before a letter,

@@ -78,6 +78,37 @@ describe("LeakGuard bare-domain URLs beyond the TLD allowlist", () => {
     "see data.agency.gov",
     "go school dot edu",
     "see agency . gov",
+    "try evil.museum today",
+    "try evil.travel today",
+    "try evil.jobs today",
+    "try evil.name today",
+    "try evil.mobi today",
+    "try evil.asia today",
+    "try evil.tel today",
+    "try evil.post today",
+    "try evil.aero today",
+    "try evil.coop today",
+    "try evil.kids today",
+    "try evil.arpa today",
+    "try evil.xn--p1ai today",
+    "try xn--80asehdb.museum today",
+    "try evil dot museum today",
+    "try evil dot xn--p1ai today",
+    "try evil.cat today",
+    "try evil.agency today",
+    "try evil.cloud today",
+    "try evil.digital today",
+    "try evil.today today",
+    "try evil.work today",
+    "try evil.studio today",
+    "try evil.media today",
+    "try evil.group today",
+    "try evil.company today",
+    "try evil.network today",
+    "try evil.systems today",
+    "try evil.host today",
+    "try evil dot cat today",
+    "try evil dot agency today",
   ])("blocks bare-domain URL on a non-allowlisted TLD: %s", text => {
     expect(findLeaks(text)).toContain("contact:url");
   });
@@ -97,6 +128,12 @@ describe("LeakGuard bare-domain URLs beyond the TLD allowlist", () => {
     "check config.json/schema for details",
     "the meeting is on friday. gov workers welcome",
     "education matters. edu is short for it",
+    "the museum opens today",
+    "visit the travel blog",
+    "the meeting is on friday. museum opens at nine",
+    "the cat sleeps all day",
+    "our agency meeting is today",
+    "the meeting is on friday. agency staff welcome",
   ])("keeps ordinary prose clean: %s", text => {
     expect(findLeaks(text)).toEqual([]);
   });
@@ -176,5 +213,47 @@ describe("LeakGuard stem() -ies/-ied and -y unification", () => {
   test("keeps trailing y after a vowel unchanged", () => {
     expect(stem("day")).toBe("day");
     expect(stem("play")).toBe("play");
+  });
+});
+
+describe("LeakGuard letter-grouped phones and emoji separators", () => {
+  test.each([
+    ["call me at 212a555a0102 anytime", "contact:phone"],
+    ["call me at 212b555b0102 anytime", "contact:phone"],
+    ["call me at +44a7911a123456 anytime", "contact:phone"],
+    ["call me at 555a0102 anytime", "contact:phone"],
+    ["call me at 2a1a2a5a5a5a0a1a0a2 anytime", "contact:phone"],
+    ["call me at 212 a 555 a 0102 anytime", "contact:phone"],
+    ["call me at 212aa555aa0102 anytime", "contact:phone"],
+    ["ig💔samlee_nyc", "contact:handle"],
+    ["ig 💔 samlee_nyc", "contact:handle"],
+    ["insta🔥samlee_nyc", "contact:handle"],
+    ["tg→samlee_nyc", "contact:handle"],
+    ["discord💔samlee#1234", "contact:handle"],
+    ["see example💔com today", "contact:url"],
+    ["see sub💔example💔com today", "contact:url"],
+    ["see www💔example💔com today", "contact:url"],
+    ["see example★net today", "contact:url"],
+    ["mail sam@mail💔example💔com please", "contact:email"],
+  ])("blocks %s", (text, reason) => {
+    expect(findLeaks(text)).toContain(reason);
+  });
+
+  test.each([
+    "room 212a is down the hall",
+    "flight 212a555 is boarding",
+    "code a1b2c3d4e5f6 is a serial",
+    "the 2020a2021a2022 season was busy",
+    "we scored 100a200 points in the game",
+    "i💔you so much",
+    "hello💔world, room 123 is free",
+    "example💔world is a phrase",
+    "you💔me and i💔you",
+    "lets💔chat tomorrow",
+    "ig is broken today",
+    "snap a photo of the sunset",
+    "score 3💔2 at halftime",
+  ])("keeps ordinary text clean: %s", text => {
+    expect(findLeaks(text)).toEqual([]);
   });
 });

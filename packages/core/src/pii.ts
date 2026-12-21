@@ -34,8 +34,30 @@ function maskGroupedDigits(match: string): string {
 }
 
 /** The text with SSNs, IBANs, grouped card/account numbers, contact details and long digit runs replaced by labels. */
-function maskContactPatterns(text: string): string {
+// Separator spellings the guard reads through contactVariants, normalised before the masks
+// so the whole contact detail is masked instead of only its plain parts: a phone grouped
+// with letters ("212a555a0102", digitwise "2a1a2a5a5a5a0a1a0a2"), a domain dot or app-label
+// separator written as an emoji or other non-ASCII symbol ("example💔com", "ig💔samlee_nyc").
+// Ordinary-word TLDs are left out, matching the guard, so emoji prose stays as written.
+const PII_EMOJI_SEP = "[^\\x00-\\x7F\\p{L}\\p{N}\\s\\p{M}]";
+const PII_EMOJI_DOT_TLDS = "com|net|org|io|xyz|biz|info|co|app|dev|gg|link|site|online|vip|icu|click|onion|ai|gov|edu|mil|int|tech|email|mail|vercel|netlify|substack|ca|uk|de|fr|es|nl|eu|au|mx|br|jp|ru|cn|kr|tw|hk|sg|pl|cz|ua|tr|il|ae|ch|nz|se|dk|pt|gr|ie|fi|xn--[a-z0-9-]{1,59}";
+function normalizeSeparators(text: string): string {
   let t = text
+    .replace(/(?<=\+\d{1,3})[ \t]?[a-z][ \t]?(?=\d{2})/gi, "-")
+    .replace(/(?<=\d{2})[ \t]?([a-z])\1?[ \t]?(?=\d{2})/gi, "-")
+    .replace(/(?<!\d)\d(?:[a-z]\d){6,20}(?!\d)/gi, m => {
+      const letters = m.replace(/\d/g, "").toLowerCase();
+      return [...letters].every(c => c === letters[0]) ? m.replace(/[a-z]/gi, "-") : m;
+    });
+  const dot = new RegExp(`(?<=[a-z0-9])[ \\t]{0,3}(?:${PII_EMOJI_SEP}{1,12}[ \\t]{0,3}){1,4}(?=(?:${PII_EMOJI_DOT_TLDS})\\b)`, "giu");
+  const chain = new RegExp(`(?<=[a-z0-9])[ \\t]{0,3}(?:${PII_EMOJI_SEP}{1,12}[ \\t]{0,3}){1,4}(?=[a-z0-9-]{1,63}\\.(?:${PII_EMOJI_DOT_TLDS})\\b)`, "giu");
+  t = t.replace(dot, ".");
+  for (let i = 0; i < 3; i++) t = t.replace(chain, ".");
+  return t.replace(new RegExp(`\\b(ig|insta|instagram|snap|snapchat|tiktok|twitter|telegram|tg|whatsapp|signal|discord|venmo|cashapp|cash app|kik|threads|bluesky|bsky|linkedin|fb|facebook|wechat|line id|handle|username|user name|screen name|gamertag)[ \\t]{0,3}(?:${PII_EMOJI_SEP}{1,12}[ \\t]{0,3}){1,4}(?=@?[a-z0-9_])`, "giu"), "$1: ");
+}
+
+function maskContactPatterns(text: string): string {
+  let t = normalizeSeparators(text)
     .replace(US_SSN, "[REDACTED_SSN]")
     .replace(IBAN, maskIban)
     .replace(GROUPED_LONG_DIGITS, maskGroupedDigits);
@@ -43,14 +65,72 @@ function maskContactPatterns(text: string): string {
   return t.replace(LONG_DIGITS, "[number]");
 }
 
-const contactRemains = (text: string) => findLeaks(text).some(reason => reason === "too_long" || reason.startsWith("contact:"));
+const contactRemains = (leaks: readonly string[]) => leaks.some(reason => reason === "too_long" || reason.startsWith("contact:"));
+
+function guardMasked(masked: string, leaks: readonly string[]): string {
+  if (!contactRemains(leaks)) return masked;
+  for (const variant of contactVariants(masked)) {
+    const cleaned = maskContactPatterns(variant);
+    if (!contactRemains(findLeaks(cleaned))) return cleaned;
+  }
+  return "[message withheld: contact details]";
+}
 
 export function maskPii(text: string): string {
   const masked = maskContactPatterns(text ?? "");
-  if (!contactRemains(masked)) return masked;
-  for (const variant of contactVariants(masked)) {
-    const cleaned = maskContactPatterns(variant);
-    if (!contactRemains(cleaned)) return cleaned;
+  return guardMasked(masked, findLeaks(masked));
+}
+
+function scrubTraceText(text: string): { value: string; leakDetected: boolean } {
+  const leaks = findLeaks(text);
+  const masked = maskContactPatterns(text);
+  return { value: guardMasked(masked, text === masked ? leaks : findLeaks(masked)), leakDetected: leaks.length > 0 };
+}
+
+const SENSITIVE_KEYS = new Set([
+  "authorization",
+  "cookie",
+  "password",
+  "secret",
+  "token",
+  "apikey",
+  "api_key",
+  "access_token",
+  "refresh_token",
+  "phone",
+  "e164",
+  "email",
+  "birth_date",
+  "birthdate",
+  "ssn",
+]);
+
+export function scrubTrajectoryValue(value: unknown, depth = 0): { value: unknown; leakDetected: boolean } {
+  if (depth > 8) return { value: "[truncated]", leakDetected: false };
+  if (typeof value === "string") return scrubTraceText(value);
+  if (Array.isArray(value)) {
+    let leakDetected = false;
+    const out = value.map(item => {
+      const cleaned = scrubTrajectoryValue(item, depth + 1);
+      if (cleaned.leakDetected) leakDetected = true;
+      return cleaned.value;
+    });
+    return { value: out, leakDetected };
   }
-  return "[message withheld: contact details]";
+  if (value !== null && typeof value === "object") {
+    let leakDetected = false;
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      if (SENSITIVE_KEYS.has(key.toLowerCase())) {
+        out[key] = "[redacted]";
+        leakDetected = true;
+        continue;
+      }
+      const cleaned = scrubTrajectoryValue(entry, depth + 1);
+      if (cleaned.leakDetected) leakDetected = true;
+      out[key] = cleaned.value;
+    }
+    return { value: out, leakDetected };
+  }
+  return { value, leakDetected: false };
 }
