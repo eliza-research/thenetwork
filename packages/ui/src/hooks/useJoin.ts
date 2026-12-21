@@ -91,7 +91,22 @@ const attributionKeys: readonly (keyof JoinAttribution)[] = [
   "referrerHost",
 ];
 
-function readJoinAttribution(): JoinAttribution | undefined {
+const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
+const CLOUD_RECEIPT_RE = /^[0-9a-f]{32}$/;
+
+export function isSafeCloudRedirectUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed || CONTROL_CHAR_RE.test(trimmed)) return false;
+  if (trimmed.startsWith("/")) return !trimmed.startsWith("//") && !trimmed.startsWith("/\\");
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+export function readJoinAttribution(): JoinAttribution | undefined {
   try {
     const raw = window.sessionStorage.getItem(attributionStorageKey);
     if (!raw) return undefined;
@@ -100,10 +115,11 @@ function readJoinAttribution(): JoinAttribution | undefined {
     const record = parsed as Record<string, unknown>;
     const out: JoinAttribution = {};
     for (const key of attributionKeys) {
+      if (!Object.hasOwn(record, key)) continue;
       const value = record[key];
       if (typeof value !== "string") continue;
       const trimmed = value.trim();
-      if (!trimmed || trimmed.length > 128 || /[\r\n\0]/.test(trimmed)) continue;
+      if (!trimmed || trimmed.length > 128 || CONTROL_CHAR_RE.test(trimmed)) continue;
       out[key] = trimmed;
     }
     return Object.keys(out).length > 0 ? out : undefined;
@@ -118,13 +134,16 @@ function clearJoinAttribution(): void {
   } catch { /* Private browser storage can be unavailable. */ }
 }
 
-function takeCloudReceipt(): string | undefined {
+export function takeCloudReceipt(): string | undefined {
   try {
     // A sign-in started before the site update may still return with a receipt.
-    const receipt = window.sessionStorage.getItem(cloudReceiptKey) ?? window.sessionStorage.getItem(priorCloudReceiptKey);
+    const primary = window.sessionStorage.getItem(cloudReceiptKey);
+    const prior = window.sessionStorage.getItem(priorCloudReceiptKey);
     window.sessionStorage.removeItem(cloudReceiptKey);
     window.sessionStorage.removeItem(priorCloudReceiptKey);
-    if (receipt && /^[0-9a-f]{32}$/.test(receipt)) return receipt;
+    if (primary && CLOUD_RECEIPT_RE.test(primary)) return primary;
+    if (prior && CLOUD_RECEIPT_RE.test(prior)) return prior;
+    return undefined;
   } catch { /* Private browser storage can be unavailable. */ }
 }
 
@@ -290,16 +309,20 @@ export function useJoin({ app = "Career", siteKey, pageMinAge, pageInviteOnly = 
         const next = send({ type: "continueWithPhone" });
         if (!next || !canAnswerCloudStart(next)) return;
         const answer = await startCloud(returnPath, { firstName: current.current.values.firstName, viaAgent: next.viaAgent });
-        const after = send({ type: "answerCloudStart", opened: answer.ok }, answer.ok ? {} : { failure: answer.error });
-        if (answer.ok && after?.screen === "LeftForCloud") {
+        const safeUrl = answer.ok && isSafeCloudRedirectUrl(answer.url) ? answer.url.trim() : undefined;
+        const after = send(
+          { type: "answerCloudStart", opened: Boolean(safeUrl) },
+          answer.ok ? {} : { failure: answer.error },
+        );
+        if (answer.ok && safeUrl && after?.screen === "LeftForCloud") {
           invitation.current = undefined;
           if (answer.receipt) saveCloudReceipt(answer.receipt);
-          window.location.assign(answer.url);
+          window.location.assign(safeUrl);
         }
       },
       onValuesChange: (values: Partial<ProfileValues>) => {
         const next = { ...current.current.values, ...values };
-        send({ type: "editProfile", birthdayGiven: next.birthdate !== "" }, { values: next });
+        send({ type: "editProfile", birthdayGiven: next.birthdate.trim() !== "" }, { values: next });
       },
       onSubmitProfile: async (consentWording: string) => {
         const { values } = current.current;
@@ -336,7 +359,13 @@ export function useJoin({ app = "Career", siteKey, pageMinAge, pageInviteOnly = 
         if (after?.screen === "Checking") await recheck();
       },
       onCheckPassed: (passed: string) => {
-        token.current = passed;
+        const trimmed = passed.trim();
+        if (!trimmed) {
+          token.current = undefined;
+          send({ type: "settleCheck", passed: false });
+          return;
+        }
+        token.current = trimmed;
         send({ type: "settleCheck", passed: true });
       },
       onCheckFailed: () => {
