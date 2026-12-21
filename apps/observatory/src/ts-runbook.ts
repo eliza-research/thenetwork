@@ -106,6 +106,9 @@ export class TsIncidentRunbook {
     if (officerName.length < 2) throw new Error("Named Trust & Safety Officer is required.");
     if (reason.length < 5) throw new Error("A reason of at least 5 characters is required.");
     if (!input.memberId.trim()) throw new Error("memberId is required.");
+    if (!input.actor.trim()) throw new Error("actor is required.");
+    const conflictSignals = input.conflictSignals.map((s) => s.trim()).filter(Boolean);
+    if (!conflictSignals.length) throw new Error("conflictSignals is required.");
 
     const nowMs = this.clock.now();
     const id = ++this.seq;
@@ -121,9 +124,9 @@ export class TsIncidentRunbook {
       teenReady: false,
       status: "HeldForStaff",
       teenStopTriggered: triggerTeenStop,
-      conflictSignals: input.conflictSignals.map((s) => s.trim()).filter(Boolean),
+      conflictSignals,
       officerName,
-      actor: input.actor,
+      actor: input.actor.trim(),
       reason,
       createdAtMs: nowMs,
     };
