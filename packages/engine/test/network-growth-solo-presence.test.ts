@@ -53,6 +53,35 @@ describe("network_growth solo presence", () => {
     expect(screenCandidate(w, growth)).toEqual({ phase: "Refused", refusal: "no_presence_overlap" });
   });
 
+  test("a one-participant candidate of another kind still needs a pair overlap", () => {
+    const { w, growth } = growthCandidate([
+      { memberId: "conn", city: "nyc", type: "home", areas: ["Williamsburg"] },
+    ]);
+    const solo = { ...growth, kind: "intro" as const };
+    expect(screenCandidate(w, solo)).toEqual({ phase: "Refused", refusal: "no_presence_overlap" });
+  });
+
+  test("a growth candidate without a gap city does not pass presence at home", () => {
+    const { w, growth } = growthCandidate([
+      { memberId: "conn", city: "nyc", type: "home", areas: ["Williamsburg"] },
+    ]);
+    const noGapCity = { ...growth, preferredCity: undefined };
+    expect(screenCandidate(w, noGapCity)).toEqual({ phase: "Refused", refusal: "no_presence_overlap" });
+  });
+
+  test("minOverlapHours is a floor for solo presence, not scaled down by a short fixed window", () => {
+    const presence: Presence[] = [
+      { memberId: "conn", city: "nyc", type: "home", areas: ["Williamsburg"] },
+    ];
+    const short = growthCandidate(presence);
+    const oneHour = { ...short.growth, fixedWindow: { start: NOW, end: NOW + HOUR } };
+    expect(screenCandidate(short.w, oneHour)).toEqual({ phase: "Refused", refusal: "no_presence_overlap" });
+
+    const long = growthCandidate(presence);
+    const fourHours = { ...long.growth, fixedWindow: { start: NOW, end: NOW + 4 * HOUR } };
+    expect(screenCandidate(long.w, fourHours)).toEqual({ phase: "Passed", alternates: [] });
+  });
+
   test("a fragmented NYC presence needs one continuous minimum window to be selected", async () => {
     const run = async (tripEndHour: number) => {
       const input = emptyInput(NOW);

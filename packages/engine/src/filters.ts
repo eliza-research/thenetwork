@@ -685,12 +685,16 @@ function keptAlternates(w: World, c: Candidate): MemberId[] {
 
 function soloPresence(w: World, c: Candidate, start: number, end: number) {
   const id = c.participants[0]!;
-  const city = c.preferredCity ?? w.get(id)?.m.homeCity;
+  // The gap city is the point of a growth ask, and the generator always names it
+  // (preferredCity is the connector's home city, which equals the gap city). No
+  // home-city fallback: a growth candidate without a gap city has no presence
+  // claim to verify.
+  const city = c.preferredCity;
   if (!city || !w.pack.geo.markets(w.cfg).includes(city)) return null;
   const intervals = w.locationCached(id, start, end).get(city) ?? [];
   const hours = intervals.reduce((s, [a, b]) => s + (b - a), 0) / HOUR;
-  const required = Math.min(w.cfg.minOverlapHours, ((end - start) / HOUR) * 0.99);
-  return hours >= required && intervals.length ? { city, intervals, hours } : null;
+  // minOverlapHours is a floor here: a short fixed window does not scale it down.
+  return hours >= w.cfg.minOverlapHours && intervals.length ? { city, intervals, hours } : null;
 }
 
 /** Resolve the shared city and window after the other checks (ME-011). */
@@ -699,10 +703,12 @@ function presenceReason(w: World, c: Candidate): FilterReason | null {
   const start = c.fixedWindow?.start ?? w.now;
   const end = c.fixedWindow?.end ?? w.now + cfg.windowDays * DAY;
   if (end <= w.now) return "no_presence_overlap";
-  // A one-participant candidate (network_growth) has no pair to overlap: pair overlap
-  // needs two distinct members, so resolve the solo member's own presence in the
-  // preferred (gap) city instead. Presence is still verified, not waived.
-  const ov = c.participants.length === 1 ? soloPresence(w, c, Math.max(start, w.now), end)
+  // A network_growth candidate is one-participant by design and has no pair to
+  // overlap: pair overlap needs two distinct members, so resolve the solo
+  // member's own presence in the preferred (gap) city instead. Presence is
+  // still verified, not waived. The kind gate keeps every other candidate,
+  // including a pair candidate that lost a participant upstream, on pair overlap.
+  const ov = c.kind === "network_growth" && c.participants.length === 1 ? soloPresence(w, c, Math.max(start, w.now), end)
     : w.overlap(c.participants, Math.max(start, w.now), end, c.preferredCity);
   if (!ov) {
     if (c.lane === "Cofounder" && c.participants.length === 2) {
