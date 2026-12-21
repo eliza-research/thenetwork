@@ -80,6 +80,15 @@ describe("spelled-out upcoming eighteenth birthday", () => {
   });
 
   test.each([
+    "he turned 17 13 months ago",
+    "he turned 17 24 months ago",
+    "she turned 15 99 months ago",
+  ])("does not read over-a-year digit tail %j as a minor report", (text) => {
+    expect(otherAgeStated(text)).toBeUndefined();
+    expect(reportKindOf(text)).not.toBe("minor");
+  });
+
+  test.each([
     ["my date is 16, whether he admits it or not", 16],
     ["she's 15, unless she lied", 15],
   ])("still reads plain report %j with a trailing condition as a minor", (text, age) => {
