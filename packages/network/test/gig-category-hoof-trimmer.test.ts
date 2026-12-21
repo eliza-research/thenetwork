@@ -8,6 +8,8 @@ test("a hoof trimmer gig reads as labor_moving like a mover gig", () => {
   expect(parseGigPosting("post a gig: need a hoof-trimmer in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need hoof trimming in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need a hoof trim in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need hoof trims for three horses in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need hoof-trimmed hooves in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need a mover in Brooklyn, $50/hr").category).toBe("labor_moving");
 });
 
