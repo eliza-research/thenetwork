@@ -19,6 +19,7 @@ export function inHourWindow(h: number, [start, end]: readonly [number, number])
 }
 
 export function nextLocalHour(t: number, city: City | string, hour: number): number {
+  if (!Number.isFinite(hour) || hour < 0 || hour >= 24) throw new RangeError(`nextLocalHour hour must be in [0, 24), got ${hour}`);
   const cur = localHour(t, city);
   let guess = t + (((hour - cur) + 24) % 24) * HOUR;
   for (let i = 0; i < 4 && Math.abs(localHour(guess, city) - hour) > 1 / 60; i++) {
