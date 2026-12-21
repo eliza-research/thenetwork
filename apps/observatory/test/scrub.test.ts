@@ -42,3 +42,16 @@ describe("scrubText defanged contact details", () => {
       .toBe("version 1.2.3 shipped on 2026.12.11");
   });
 });
+
+describe("scrubText colon- and pipe-separated digitwise phones", () => {
+  test("masks a phone dictated digit by digit with colons or pipes", () => {
+    expect(scrubText("call 2: 1: 2: 5: 5: 5: 0: 1: 0: 2 tonight", false)).toBe("call [phone] tonight");
+    expect(scrubText("call two|one|two|five|five|five|zero|one|zero|two tonight", false)).toBe("call [phone] tonight");
+    expect(scrubText("call 212|555|0102 tonight", false)).toBe("call [phone] tonight");
+  });
+
+  test("leaves times and short pipe lists alone", () => {
+    expect(scrubText("meet at 12:30 tomorrow", false)).toBe("meet at 12:30 tomorrow");
+    expect(scrubText("pick 1 | 2 | 3 from the menu", false)).toBe("pick 1 | 2 | 3 from the menu");
+  });
+});
