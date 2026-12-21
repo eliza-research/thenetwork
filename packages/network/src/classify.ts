@@ -1536,6 +1536,197 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Scottish Gaelic counterpart feedback, read from
+// one table: every cue is rewritten to the canonical
+// English shape the readers below already read, so
+// "bha a' choinneamh sgoinneil", "fhuair sinn air
+// adhart gu math còmhla", "chan eil dad againn ann
+// an cumantas", "bha mi mì-chofhurtail", "tha mi ag
+// iarraidh coinneachadh riut a-rithist" and "chan
+// eil mi ag iarraidh coinneachadh riut a-rithist"
+// land in the same positive / negative / again /
+// decline states as their English forms. The text
+// is NFC normalized first and runs of whitespace
+// collapse to one space, so a double-spaced decline
+// still declines, while the space inside a two-word
+// name is kept. A name stands before "fhaicinn
+// a-rithist" in "chan eil mi ag iarraidh ... fhaicinn
+// a-rithist" and after "coinneachadh ri" in "chan
+// eil mi ag iarraidh coinneachadh ri ... a-rithist" /
+// "chan eil ùidh agam ann a bhith a' coinneachadh ri
+// ... a-rithist" ("chan eil mi ag iarraidh ana
+// fhaicinn a-rithist", "chan eil mi ag iarraidh
+// coinneachadh ri ana maria a-rithist"), so a
+// captured name is one or two full Unicode tokens
+// there, matched literally and only that name:
+// "josé" is never read as "jos", declining "robin"
+// never declines "rob", and an internal hyphen is
+// part of the name, so declining "alpha-beta" never
+// declines "beta" (or "alpha") alone. Guards run
+// first: gratitude ("tapadh leibh" is thanks, not a
+// repeat; "tapadh leat a-rithist" is thanks again),
+// a hedge ("chan eil mi cinnteach, tha mi ag
+// iarraidh coinneachadh riut a-rithist", "'s dòcha
+// gun coinnich sinn a-rithist", "chan eil mi
+// cinnteach, bu mhath leam ana fhaicinn a-rithist")
+// and a negated negative ("cha robh a' choinneamh
+// leamh", "chan eil thu mì-mhodhail") stay unread,
+// matching the English readers; a hedge prefix
+// before a meet-again cue never sets again, the
+// hedge consumes its repeat cue for a named
+// counterpart exactly as for an unnamed one, never
+// swallows a negated decline, and stops at a
+// contrast-clause boundary, so "chan eil mi
+// cinnteach, ach tha mi ag iarraidh coinneachadh
+// riut a-rithist" still reads as a yes. A negated
+// meet-again, with any refusal frame ("chan eil mi
+// ag iarraidh coinneachadh riut a-rithist", "chan
+// eil mi ag iarraidh d' fhaicinn a-rithist", "chan
+// eil ùidh agam ann a bhith a' coinneachadh riut
+// a-rithist"), is a decline, never an again, and is
+// matched before the generic fallback, so praise
+// plus refusal still declines and declining ana
+// never declines marko. Praise and dislike stay
+// anchored to the meeting or the person, and the
+// unrelated-subject guard runs before any generic
+// reading: a film as subject with a feedback
+// adjective ("bha am film sgoinneil" / "bha am film
+// leamh", "bha an cofaidh math") is not counterpart
+// sentiment, and neither are food, coffee, music,
+// weather, a venue or its staff, and a film or a
+// sibling ("chan eil mi ag iarraidh mo bhràthair
+// fhaicinn a-rithist", or the affirmative "bu mhath
+// leam mo phiuthar fhaicinn a-rithist") never flips
+// the counterpart on file. Chemistry praise
+// ("fhuair sinn air adhart gu math còmhla") rewrites
+// to "really enjoyed", never "we clicked", which
+// the again reader reads as a repeat. A body with
+// no Scottish Gaelic marker is left untouched. Word
+// boundaries are Unicode lookarounds, since \b is
+// ASCII-only and never fires around accented
+// letters.
+const GD_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:coinneamh|choinneamh|còmhradh|feasgar|sgoinneil|mìorbhaileach|chòrd|cumantas|bruidhinn|toilichte|coinnich|cofhurtail|mì-chofhurtail|coibhneil|laghach|spòrs|ceimigeachd|cheimigeachd|sheòrsa|seòrsa|doirbh|mì-mhodhail|uabhasach|leamh|neònach|àile|meadhanach|àbhaisteach|a-rithist|tapadh|taing|cinnteach|dòcha|bràthair|bhràthair|phiuthar|cofaidh|biadh|ceòl|aimsir|luchd-obrach|cathair|sgìth|acras|a-màireach|ùidh|feum|eile|furasta|tòrr|dad|mòran|faireachdainn|fhaicinn|coinneachadh|iarraidh|mhath|leam|chì|coinnichidh|dòchas|leòr|càil|deagh|ùine|annad|riut|ribh|eadarainn|dhìth|faighinn|adhart|còmhla|chluinntinn)(?![\p{L}\p{M}])/u;
+const GD_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const GD_NAME_STOP = String.raw`(?:a|an|am|mo|bràthair|bhràthair|phiuthar|film|ceòl|cofaidh|a-rithist|ach|tapadh|cinnteach|dòcha|riut|ribh|thu|mi|fhaicinn|coinneachadh|ri|ag|iarraidh|bu|mhath|leam|chan|eil|ùidh|ann|bhith|gu|luath)`;
+const GD_NAME = String.raw`(?<name>(?!${GD_NAME_STOP}(?![\p{L}\p{M}]))${GD_WORD}(?: (?!${GD_NAME_STOP}(?![\p{L}\p{M}]))${GD_WORD})?)`;
+const GD_GUARDED_NAME = String.raw`(?:(?!${GD_NAME_STOP}(?![\p{L}\p{M}]))${GD_WORD}(?: (?!${GD_NAME_STOP}(?![\p{L}\p{M}]))${GD_WORD})?)`;
+const GD_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])chan eil mi ag iarraidh ${GD_NAME} fhaicinn a-rithist(?![\p{L}\p{M}])`,
+  "gu",
+);
+const GD_NAMED_DECLINE_MEET = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])chan eil mi ag iarraidh coinneachadh ri ${GD_NAME} a-rithist(?![\p{L}\p{M}])`,
+  "gu",
+);
+const GD_NAMED_DECLINE_INTEREST = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])chan eil ùidh agam ann a bhith a' coinneachadh ri ${GD_NAME} a-rithist(?![\p{L}\p{M}])`,
+  "gu",
+);
+const GD_REPEAT_CUE = String.raw`(?:tha mi ag iarraidh coinneachadh (?:riut|ribh) a-rithist|bu mhath leam coinneachadh (?:riut|ribh) a-rithist|tha mi ag iarraidh d' fhaicinn a-rithist|bu mhath leam d' fhaicinn a-rithist|tha mi ag iarraidh bruidhinn riut a-rithist|bu mhath leam ${GD_GUARDED_NAME} fhaicinn a-rithist|tha mi ag iarraidh coinneachadh ri ${GD_GUARDED_NAME} a-rithist|bu mhath leam coinneachadh ri ${GD_GUARDED_NAME} a-rithist|an dòchas gun coinnich sinn a-rithist|coinnichidh sinn a-rithist|chì mi thu a-rithist)`;
+const GD_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "tapadh leat" reads as
+  // "thanks", which the again reader strips.
+  [/(?<![\p{L}\p{M}])(?:tapadh leat a-rithist|a-rithist tapadh leat)(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:mòran taing|tapadh (?:leat|leibh)(?: gu mòr)?)(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("ach")
+  // and never swallowing a negated decline.
+  [/(?<![\p{L}\p{M}])(?:'s dòcha|is dòcha) gun coinnich sinn a-rithist(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])chan eil mi cinnteach,? ${GD_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${GD_REPEAT_CUE},? ach chan eil mi cinnteach(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A sibling never flips the counterpart on file, as
+  // object of a decline or of an affirmative repeat.
+  [/(?<![\p{L}\p{M}])chan eil mi ag iarraidh mo (?:bhràthair|phiuthar) fhaicinn a-rithist(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])bu mhath leam mo (?:bhràthair|phiuthar) fhaicinn a-rithist(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])bu mhath leam am film fhaicinn a-rithist(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])chan eil mi ag iarraidh am film fhaicinn a-rithist(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])bu mhath leam an ceòl a chluinntinn a-rithist(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as subject
+  // with a feedback adjective ("bha am film
+  // sgoinneil" / "bha am film leamh", "bha an cofaidh
+  // math"), food, weather, a venue or its staff is
+  // not counterpart sentiment.
+  [/(?<![\p{L}\p{M}])bha (?:am film|an cofaidh|am biadh|an ceòl|an aimsir|an t-àite) (?:sgoinneil|leamh|uabhasach|math)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])bha an luchd-obrach (?:coibhneil|mì-mhodhail)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])bha an cathair mì-chofhurtail(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [/(?<![\p{L}\p{M}])is toil leam (?:an cofaidh|am film|am biadh|an ceòl)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])chan eil (?:an cofaidh|am film|am biadh|an ceòl) a' còrdadh rium(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])cha robh (?:a' choinneamh|an còmhradh) leamh(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])chan eil thu mì-mhodhail(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])cha robh a' choinneamh neònach(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])cha robh a' choinneamh uabhasach(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  [/(?<![\p{L}\p{M}])cha robh mi mì-chofhurtail(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false,
+  // never again=true, and a named decline declines
+  // only that name.
+  [GD_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [GD_NAMED_DECLINE_MEET, "don't want to meet them again"],
+  [GD_NAMED_DECLINE_INTEREST, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:chan eil mi ag iarraidh coinneachadh (?:riut|ribh) a-rithist|chan eil mi ag iarraidh d' fhaicinn a-rithist|chan eil ùidh agam ann a bhith a' coinneachadh (?:riut|ribh) a-rithist)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])aon uair gu leòr(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])chan eil feum air coinneamh eile(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not
+  // my type. Negated positives run before the
+  // positive forms they contain.
+  [/(?<![\p{L}\p{M}])(?:chan eil ceimigeachd ann eadarainn|tha a' cheimigeachd a dhìth)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])chan eil dad againn ann an cumantas(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])chan eil mòran againn ann an cumantas(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])(?:chan e mo sheòrsa a th' annad|chan eil thu mar an seòrsa agam)(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:cha do chòrd (?:a' choinneamh|an còmhradh) rium|chan eil mi toilichte gun do choinnich mi (?:riut|ribh))(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:cha robh sinn a' faighinn air adhart|tha e doirbh bruidhinn (?:riut|ribh))(?![\p{L}\p{M}])/gu, "didn't click"],
+  [/(?<![\p{L}\p{M}])(?:tha thu|bha thu) mì-mhodhail(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])cha robh a' choinneamh sgoinneil(?![\p{L}\p{M}])/gu, "it wasn't great"],
+  [/(?<![\p{L}\p{M}])(?:cha robh (?:a' choinneamh|an còmhradh) math|cha deach a' choinneamh gu math)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  // Negative: awkward, uncomfortable, boring, weird,
+  // meh. Bare adjectives stay anchored to the meeting
+  // or the person, so a self state ("tha mi sgìth") or
+  // a chair never reads, and the film-subject guard
+  // above runs before the bare boring form.
+  [/(?<![\p{L}\p{M}])(?:bha mi (?:a' faireachdainn )?mì-chofhurtail|chan eil mi a' faireachdainn cofhurtail còmhla riut)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])bha (?:a' choinneamh|an còmhradh|an fheasgar) uabhasach(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])bha (?:a' choinneamh|an còmhradh|an fheasgar) leamh(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:bha a' choinneamh neònach|bha an àile mì-chofhurtail)(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])bha an àile neònach(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])bha a' choinneamh (?:meadhanach|àbhaisteach)(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of
+  // the person. Chemistry praise rewrites to "really
+  // enjoyed", never "we clicked", which the again
+  // reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:fhuair sinn air adhart gu math còmhla|chaidh sinn air adhart gu math|tha tòrr againn ann an cumantas|tha mi a' faireachdainn cofhurtail còmhla riut)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])tha e furasta bruidhinn (?:riut|ribh)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])tha mi toilichte gun do choinnich (?:mi (?:riut|ribh)|sinn)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:bha (?:a' choinneamh|an fheasgar) (?:sgoinneil|mìorbhaileach|laghach)|bha an còmhradh (?:math|sgoinneil))(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:chaidh a h-uile càil gu math|chaidh a' choinneamh gu math)(?![\p{L}\p{M}])/gu, "went well"],
+  [/(?<![\p{L}\p{M}])(?:tha thu (?:coibhneil|laghach)|duine (?:laghach|coibhneil) a th' annad)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:chòrd (?:a' choinneamh|an còmhradh|e) rium gu mòr|bha (?:spòrs|deagh ùine) agam còmhla riut)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting, or
+  // doing it again. Named forms first, then the
+  // generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${GD_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function scottishGaelicFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!GD_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(GD_NAMED_DECLINE_SEE, keep);
+    out = out.replace(GD_NAMED_DECLINE_MEET, keep);
+    out = out.replace(GD_NAMED_DECLINE_INTEREST, keep);
+  }
+  for (const [rx, repl] of GD_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1742,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = scottishGaelicFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1795,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = scottishGaelicFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
