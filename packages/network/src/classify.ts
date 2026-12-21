@@ -1536,6 +1536,179 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Tajik counterpart feedback, read from one table: every
+// cue is rewritten to the canonical English shape the
+// readers below already read, so "хеле хуб буд",
+// "забони муштарак пайдо кардем", "якдигарро
+// нафаҳмидем", "худро нороҳат ҳис кардам", "боз
+// вохӯрдан мехоҳам" and "боз вохӯрдан намехоҳам" land
+// in the same positive / negative / again / decline
+// states as their English forms. The text is NFC
+// normalized first and runs of whitespace collapse to
+// one space, so a double-spaced decline still declines,
+// while the space inside a two-word name is kept. A name
+// follows the preposition "бо" ("бо Ana боз вохӯрдан
+// намехоҳам", "бо хонум Ana Maria боз вохӯрдан
+// намехоҳам"), so a captured name is one or two full
+// Unicode tokens after "бо" (so "бо Ana Maria боз
+// вохӯрдан намехоҳам" keeps the whole name), matched
+// literally and only that name: "José" is never read as
+// "Jos" and declining "Robin" never declines "Rob".
+// Guards run first: gratitude ("ташаккур" is thanks, not
+// a repeat), a hedge ("боварӣ надорам, боз вохӯрдан
+// мехоҳам", "шояд боз вохӯрдан мехоҳам", "шояд бо Ana
+// боз вохӯрдан мехоҳам") and a negated negative
+// ("сӯҳбат дилгиркунанда набуд", "худро нороҳат ҳис
+// накардам") stay unread, matching the English readers;
+// a maybe/hedge prefix before a meet-again cue never
+// sets wouldMeetAgain, the hedge consumes its repeat cue
+// for a named counterpart exactly as for an unnamed one,
+// covers a hedged action ("боварӣ надорам, боз сӯҳбат
+// кардан мехоҳам ё не"), never swallows a negated
+// decline, and stops at a contrast-clause boundary, so
+// "боварӣ надорам, вале боз вохӯрдан мехоҳам" still
+// reads as a yes. A negated meet-again, with the
+// again-adverb or with "дигар" ("дигар вохӯрдан
+// намехоҳам", "бо Ana Maria дигар вохӯрдан намехоҳам"),
+// is a decline, never an again, and is matched before
+// the generic fallback, so praise plus refusal ("ӯ хеле
+// меҳрубон аст, вале боз вохӯрдан намехоҳам") still
+// declines and declining Ana never declines Marko.
+// Praise and dislike stay anchored to the meeting or the
+// person, and the unrelated-object guard (қаҳва, мусиқӣ,
+// филм, хӯрок) runs before any generic reading, so food,
+// coffee, music, weather, staff and film remarks never
+// read as counterpart sentiment, and a film or a sibling
+// ("бо бародарам боз вохӯрдан намехоҳам") never declines
+// the counterpart on file. Chemistry praise ("забони
+// муштарак пайдо кардем") rewrites to "really enjoyed",
+// never "we clicked", which the again reader reads as a
+// repeat. A body with no Tajik marker is left untouched.
+// Word boundaries are Unicode lookarounds, since \b is
+// ASCII-only and never fires around Cyrillic letters.
+const TG_FEEDBACK_MARKER = /(?:хеле хуб|маъқул|гуворо|шиносоӣ|сӯҳбат|забони муштарак|муштарак|хандидем|меҳрубон|шавқовар|роҳат ҳис|вақт зуд|таъсирбахш|вохӯрӣ|вохӯрии|давом кард|мувофиқ|хурсанд|одами хеле хуб|аҷоиб|вақти хуб|нафаҳмидем|химия|завқи ман|сабки ман|лаззат|дилгиркунанда|нороҳат|ғайриодӣ|беадаб|даҳшатнок|миёна буд|душвор|асабӣ|вохӯрдан|сӯҳбат кардан|дидан мехоҳам|дидан намехоҳам|вохӯрем|вомехӯрам|кофист|нақша намегирам|ташаккур|шояд|боварӣ надорам|қаҳва|хӯрок|филм|мусиқӣ|обу ҳаво|пешхизмат|кормандон|тарабхона|курсӣ|дӯст медорам|дӯст намедорам|бародарам|хоҳарам|хаста|гурусна|пагоҳ|ба хона|борон|набуд|накардам)/u;
+const TG_TOKEN = String.raw`[\p{L}\p{M}]+(?:['’ʼ-][\p{L}\p{M}]+)*`;
+const TG_NAME_STOP = String.raw`(?:боз|дигар|вале|шояд|хеле|ӯ|ту|ман|мо|онҳо|филм|бародарам|хоҳарам|ҷаноб|хонум|дафъаи|дар|ҳақиқат|хурсандӣ|хуб|зиёд)`;
+const TG_NAME = String.raw`бо (?:ҷаноб |хонум )?(?<name>(?!${TG_NAME_STOP}(?![\p{L}\p{M}]))${TG_TOKEN}(?: (?!${TG_NAME_STOP}(?![\p{L}\p{M}]))${TG_TOKEN})?)`;
+const TG_NAMED_DECLINE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${TG_NAME} (?:боз|дигар) (?:вохӯрдан|сӯҳбат кардан) намехоҳам(?![\p{L}\p{M}])`,
+  "gu",
+);
+const TG_NAMED_DECLINE_LATE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])(?:боз|дигар) ${TG_NAME} (?:вохӯрдан|сӯҳбат кардан) намехоҳам(?![\p{L}\p{M}])`,
+  "gu",
+);
+const TG_OBJECT = String.raw`(?:қаҳваро|мусиқиро|филмро|хӯрокро)`;
+const TG_GUARDED_NAME = String.raw`бо (?:ҷаноб |хонум )?(?:(?!${TG_NAME_STOP}(?![\p{L}\p{M}]))${TG_TOKEN}(?: (?!${TG_NAME_STOP}(?![\p{L}\p{M}]))${TG_TOKEN})?)`;
+const TG_REPEAT_CUE = String.raw`(?:${TG_GUARDED_NAME} боз (?:вохӯрдан|сӯҳбат кардан) мехоҳам|боз ${TG_GUARDED_NAME} (?:вохӯрдан|сӯҳбат кардан) мехоҳам|боз (?:вохӯрдан|сӯҳбат кардан|дидан) мехоҳам|вохӯрии дигарро мехоҳам|бо хурсандӣ боз вомехӯрам|биёед боз вохӯрем|боз вохӯрем)`;
+const TG_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "ташаккур" reads as
+  // "thanks", which the again reader already strips.
+  [/(?<![\p{L}\p{M}])боз ташаккур(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:ба ту ташаккури зиёд|ташаккури зиёд|ташаккур)(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a maybe/hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("вале") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])боварӣ надорам,? ${TG_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])шояд ${TG_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${TG_REPEAT_CUE},? вале боварӣ надорам(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [/(?<![\p{L}\p{M}])боварӣ надорам,? боз сӯҳбат кардан мехоҳам ё не(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a
+  // film, a venue or its staff with a feedback adjective
+  // is not counterpart sentiment, including with the
+  // particle "ҳам" after the subject ("қаҳва ҳам хеле
+  // хуб буд") and the praise adjective "аҷоиб" ("филм
+  // аҷоиб буд"), which otherwise reach the generic
+  // positive/negative rules below.
+  [/(?<![\p{L}\p{M}])(?:қаҳва|хӯрок|филм|тарабхона|мусиқӣ) (?:ҳам )?(?:хеле )?(?:хуб|аҷоиб|дилгиркунанда|даҳшатнок) буд(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])обу ҳаво (?:ҳам )?(?:хеле )?(?:хуб|аҷоиб|даҳшатнок) буд(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])курсӣ (?:ҳам )?хеле сахт буд(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:пешхизмат|кормандон) (?:ҳам )?хеле (?:меҳрубон|беадаб) (?:буд|буданд)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:бо (?:бародарам|хоҳарам) боз|боз бо (?:бародарам|хоҳарам)) вохӯрдан намехоҳам(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])боз филм дидан мехоҳам(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the food, coffee, music or film is not praise
+  // of the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${TG_OBJECT} дӯст (?:медорам|намедорам)(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:гӯш кардани мусиқиро|тамошои филмро) дӯст медорам(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])сӯҳбат дилгиркунанда набуд(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])худро нороҳат ҳис накардам(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])ӯ беадаб набуд(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])вазъият ғайриодӣ набуд(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])вохӯрӣ даҳшатнок набуд(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false,
+  // never again=true, and a named decline declines only
+  // that name.
+  [TG_NAMED_DECLINE, "don't want to meet them again"],
+  [TG_NAMED_DECLINE_LATE, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])бо (?:ӯ|ту) (?:боз|дигар) (?:вохӯрдан|сӯҳбат кардан) намехоҳам(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:боз|дигар) бо (?:ӯ|ту) (?:вохӯрдан|сӯҳбат кардан) намехоҳам(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:боз|дигар) (?:вохӯрдан|сӯҳбат кардан|дидан) намехоҳам(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ӯро боз дидан намехоҳам(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])вохӯрии бозро ба нақша намегирам(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])фикр намекунам,? ки боз вохӯрем(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])вохӯрии (?:дигарро|дуюмро) намехоҳам(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:ба ман як бор кофист|як бор кофист)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my
+  // type.
+  [/(?<![\p{L}\p{M}])(?:умуман забони муштарак пайдо накардем|якдигарро нафаҳмидем|байни мо химия нест|химия нест)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])(?:чизи муштарак надорем|манфиатҳои муштарак надорем|чизе барои сӯҳбат надоштем)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])(?:ӯ завқи ман нест|завқи ман нест|сабки ман нест)(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:ба ман умуман маъқул нашуд|ҳеҷ лаззат набурдам|сӯҳбат хуб нашуд|сӯҳбат хуб давом накард|ба ман маъқул нашуд|вохӯрӣ хуб нашуд)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])сӯҳбат бо ӯ (?:хеле )?душвор буд(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:ӯ хеле беадаб аст|ӯ беадаб аст)(?![\p{L}\p{M}])/gu, "rude"],
+  // Negative: awkward, uncomfortable, boring, weird,
+  // meh. Bare adjectives stay anchored to the meeting or
+  // the person, so a self state ("хаста шудам") or a
+  // chair never reads.
+  [/(?<![\p{L}\p{M}])(?:худро нороҳат ҳис кардам|худро асабӣ ҳис кардам)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])вохӯрӣ даҳшатнок буд(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:сӯҳбат хеле дилгиркунанда буд|сӯҳбат дилгиркунанда буд|вохӯрӣ дилгиркунанда буд|дилгиркунанда буд)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:муҳити ғайриодӣ буд|вазъият ғайриодӣ буд)(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])миёна буд(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really
+  // enjoyed", never "we clicked", which the again reader
+  // reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:забони муштарак пайдо кардем|ба якдигар мувофиқ омадем|чизҳои муштараки зиёд дорем|манфиатҳои муштарак дорем)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:сӯҳбат осон буд|сӯҳбат хуб давом кард|худро роҳат ҳис кардам)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:сӯҳбат шавқовар буд|хеле хандидем)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:аз шиносоӣ бо ту хурсандам|аз шиносоӣ бо ӯ хурсандам|аз шиносоӣ хурсандам)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:хеле гуворо буд|вақт зуд гузашт|вақти хуб гузаронидем)(?![\p{L}\p{M}])/gu, "had a good time"],
+  [/(?<![\p{L}\p{M}])(?:сӯҳбат хеле хуб буд|вохӯрӣ хеле хуб буд|худро хеле хуб ҳис кардам|аҷоиб буд|хеле хуб буд)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:хеле таъсирбахш буд|ба ман хеле маъқул шуд)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:ӯ хеле меҳрубон аст|ӯ хеле шавқовар аст|ӯ одами хеле хуб аст)(?![\p{L}\p{M}])/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing
+  // it again, with or without the again-adverb. Named
+  // forms first, then the generic fallback.
+  [/(?<![\p{L}\p{M}])дафъаи оянда бо хурсандӣ вомехӯрам(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])бо хурсандӣ боз вомехӯрам(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${TG_GUARDED_NAME} боз (?:вохӯрдан|сӯҳбат кардан) мехоҳам(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])боз ${TG_GUARDED_NAME} (?:вохӯрдан|сӯҳбат кардан) мехоҳам(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [/(?<![\p{L}\p{M}])бо (?:ӯ|ту) боз (?:вохӯрдан|сӯҳбат кардан) мехоҳам(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])боз (?:вохӯрдан|сӯҳбат кардан|дидан) мехоҳам(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])вохӯрии дигарро мехоҳам(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])биёед боз вохӯрем(?![\p{L}\p{M}])/gu, "want to meet again"],
+];
+function tajikFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!TG_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(TG_NAMED_DECLINE, keep);
+    out = out.replace(TG_NAMED_DECLINE_LATE, keep);
+  }
+  for (const [rx, repl] of TG_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1724,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = tajikFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1777,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = tajikFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
