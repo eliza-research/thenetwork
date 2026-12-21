@@ -1536,6 +1536,174 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Kazakh counterpart feedback, read from one table: every
+// cue is rewritten to the canonical English shape the
+// readers below already read, so "өте жақсы болды",
+// "жақсы тіл табыстық", "бір-бірімізді түсінбедік",
+// "өзімді ыңғайсыз сезіндім", "қайта кездескім келеді"
+// and "қайта кездескім келмейді" land in the same
+// positive / negative / again / decline states as their
+// English forms. The text is NFC normalized first and
+// runs of whitespace collapse to one space, so a
+// double-spaced decline still declines, while the space
+// inside a two-word name is kept. A name carries the
+// instrumental suffix -мен/-бен/-пен ("Anaмен қайта
+// кездескім келмейді", "ханым Ana Mariaмен қайта
+// кездескім келмейді"), so a captured name is one or two
+// full Unicode tokens before that suffix (so "Ana
+// Mariaмен қайта кездескім келмейді" keeps the whole
+// name), matched literally and only that name: "José" is
+// never read as "Jos" and declining "Robin" never
+// declines "Rob". Guards run first: gratitude ("рахмет"
+// is thanks, not a repeat), a hedge ("сенімді емеспін,
+// қайта кездескім келеді", "бәлкім қайта кездескім
+// келеді", "бәлкім Anaмен қайта кездескім келеді") and a
+// negated negative ("әңгіме қызықсыз емес еді", "өзімді
+// ыңғайсыз сезінбедім") stay unread, matching the English
+// readers; a maybe/hedge prefix before a meet-again cue
+// never sets wouldMeetAgain, the hedge consumes its
+// repeat cue for a named counterpart exactly as for an
+// unnamed one, covers a hedged action ("сенімді
+// емеспін, қайта сөйлескім келе ме, жоқ па"), never
+// swallows a negated decline, and stops at a
+// contrast-clause boundary, so "сенімді емеспін, бірақ
+// қайта кездескім келеді" still reads as a yes. A negated
+// meet-again, with or without the again-adverb ("енді
+// кездескім келмейді", "Ана Мариямен енді кездескім
+// келмейді"), is a decline, never an again, and is
+// matched before the generic fallback, so praise plus
+// refusal ("ол өте мейірімді, бірақ қайта кездескім
+// келмейді") still declines and declining Ana never
+// declines Marko. Praise and dislike stay anchored to the
+// meeting or the person, and the unrelated-object guard
+// (кофе, музыка, фильм, тамақ) runs before any generic
+// reading, so food, coffee, music, weather, staff and
+// film remarks never read as counterpart sentiment, and a
+// film or a sibling ("ағаммен қайта кездескім келмейді")
+// never declines the counterpart on file. Chemistry
+// praise ("жақсы тіл табыстық") rewrites to "really
+// enjoyed", never "we clicked", which the again reader
+// reads as a repeat. A body with no Kazakh marker is
+// left untouched. Word boundaries are Unicode
+// lookarounds, since \b is ASCII-only and never fires
+// around Cyrillic letters.
+const KK_FEEDBACK_MARKER = /(?:өте жақсы|ұнады|ұнамады|жағымды|танысқан|сөйлесу оңай|әңгіме|тіл табыстық|тіл табыса|ортақ|күлдік|мейірімді|қызықты|жайлы сезіндім|уақыт тез|әсерлі|кездесу|жалғасты|сай келдік|қызығушылықтарымыз|сезіндім|қуаныштымын|жақсы адам|керемет|уақыт өткіздік|түсінбедік|химия|ештеңеміз|жақсы болмады|талғамым|стилім|ләззат алмадым|қызықсыз|ыңғайсыз|біртүрлі|сыпайы емес|дөрекі|қорқынышты|орташа болды|әңгімелесетін|жақсы жүрмеді|шиеленіскен|сөйлесу қиын|кездескім|сөйлескім|көріскім|кездесейік|кездесемін|қуанышпен|келмейді|келесі жолы|қайта кездесуді|бір рет жеткілікті|жоспарламаймын|қайта көргім|қайта кездесеміз|екінші кездесуді|рахмет|бәлкім|сенімді емеспін|кофе|тамақ|фильм|музыка|ауа райы|даяшы|қызметкерлер|мейрамхана|орындық|жақсы көремін|ұнатпаймын|тыңдағанды|көргенді|ағаммен|әпкеммен|шаршадым|ашпын|ертең|үйге бара|жаңбыр|сезінбедім)/u;
+const KK_TOKEN = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const KK_NAME_STOP = String.raw`(?:қайта|тағы|енді|бірақ|бәлкім|өте|ол|сен|сені|мен|біз|олар|оны|фильм|ағам|әпкем|інім|қарындасым|мырза|ханым|келесі|шын|қуаныш|қуанышпен|жақсы|көп)`;
+const KK_NAME = String.raw`(?<name>(?!${KK_NAME_STOP}(?:мен|бен|пен)?(?![\p{L}\p{M}]))${KK_TOKEN}(?: (?!${KK_NAME_STOP}(?:мен|бен|пен)?(?![\p{L}\p{M}]))${KK_TOKEN})?)(?:мен|бен|пен)`;
+const KK_NAMED_DECLINE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])(?:мырза |ханым )?${KK_NAME} (?:қайта|енді) (?:кездескім|сөйлескім) келмейді(?![\p{L}\p{M}])`,
+  "gu",
+);
+const KK_NAMED_DECLINE_LATE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])(?:қайта|енді) (?:мырза |ханым )?${KK_NAME} (?:кездескім|сөйлескім) келмейді(?![\p{L}\p{M}])`,
+  "gu",
+);
+const KK_OBJECT = String.raw`(?:кофені|музыканы|фильмді|тамақты)`;
+const KK_GUARDED_NAME = String.raw`(?:(?!${KK_NAME_STOP}(?:мен|бен|пен)?(?![\p{L}\p{M}]))${KK_TOKEN}(?: (?!${KK_NAME_STOP}(?:мен|бен|пен)?(?![\p{L}\p{M}]))${KK_TOKEN})?)(?:мен|бен|пен)`;
+const KK_REPEAT_CUE = String.raw`(?:(?:${KK_GUARDED_NAME} )?(?:қайта|тағы) (?:кездескім|сөйлескім|көріскім) келеді|(?:қайта|тағы) (?:${KK_GUARDED_NAME} )?(?:кездескім|сөйлескім) келеді|(?:қайта|тағы) кездесуді қалаймын|қуанышпен қайта кездесемін|қайта кездесейік)`;
+const KK_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "рахмет" reads as "thanks",
+  // which the again reader already strips.
+  [/(?<![\p{L}\p{M}])қайта рахмет(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:саған үлкен рахмет|үлкен рахмет|рахмет)(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or unnamed:
+  // a maybe/hedge prefix before a meet-again cue consumes
+  // its repeat cue within its own clause, stopping at a
+  // contrast-clause boundary ("бірақ") and never swallowing
+  // a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])сенімді емеспін,? ${KK_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])бәлкім ${KK_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${KK_REPEAT_CUE},? бірақ сенімді емеспін(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [/(?<![\p{L}\p{M}])сенімді емеспін,? қайта сөйлескім келе ме, жоқ па(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film, a
+  // venue or its staff with a feedback adjective is not
+  // counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:кофе|тамақ|фильм|мейрамхана|музыка) (?:өте )?(?:жақсы|қызықсыз|қорқынышты) болды(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ауа райы (?:өте )?(?:жақсы|қорқынышты) болды(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])орындық өте қатты болды(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:даяшы|қызметкерлер) өте (?:мейірімді|дөрекі) болды(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:ағаммен|әпкеммен|ініммен|қарындасыммен) қайта кездескім келмейді(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])қайта фильм көргім келеді(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the food, coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${KK_OBJECT} (?:жақсы көремін|ұнатпаймын)(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:музыка тыңдағанды жақсы көремін|фильм көргенді жақсы көремін)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the negation
+  // reader reads.
+  [/(?<![\p{L}\p{M}])әңгіме қызықсыз емес еді(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])өзімді ыңғайсыз сезінбедім(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])ол дөрекі емес еді(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])жағдай біртүрлі емес еді(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])кездесу қорқынышты емес еді(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false, never
+  // again=true, and a named decline declines only that name.
+  [KK_NAMED_DECLINE, "don't want to meet them again"],
+  [KK_NAMED_DECLINE_LATE, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:онымен|сенімен) (?:қайта|енді) (?:кездескім|сөйлескім) келмейді(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:қайта|енді) (?:онымен|сенімен) (?:кездескім|сөйлескім) келмейді(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:қайта|енді) (?:кездескім|сөйлескім|көріскім|көргім) келмейді(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])оны қайта көргім келмейді(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])қайта кездесуді (?:жоспарламаймын|қаламаймын)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])қайта кездесеміз деп ойламаймын(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])екінші кездесуді қаламаймын(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:маған бір рет жеткілікті|бір рет жеткілікті)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my type.
+  [/(?<![\p{L}\p{M}])(?:мүлдем тіл табыса алмадық|бір-бірімізді түсінбедік|арамызда химия жоқ|химия жоқ)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])(?:ортақ ештеңеміз жоқ|ортақ қызығушылықтарымыз жоқ|әңгімелесетін ештеңе болмады)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])(?:ол менің талғамым емес|менің талғамым емес|менің стилім емес)(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:маған мүлдем ұнамады|еш ләззат алмадым|әңгіме жақсы болмады|әңгіме жақсы жүрмеді|кездесу жақсы болмады|маған ұнамады)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])онымен сөйлесу қиын болды(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:ол сыпайы емес|ол өте дөрекі|ол дөрекі)(?![\p{L}\p{M}])/gu, "rude"],
+  // Negative: awkward, uncomfortable, boring, weird, meh.
+  // Bare adjectives stay anchored to the meeting or the
+  // person, so a self state ("шаршадым") or a chair
+  // never reads.
+  [/(?<![\p{L}\p{M}])(?:өзімді ыңғайсыз сезіндім|өзімді шиеленіскен сезіндім)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])кездесу қорқынышты болды(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:әңгіме өте қызықсыз болды|әңгіме қызықсыз болды|кездесу қызықсыз болды|қызықсыз болды)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:біртүрлі орта болды|жағдай біртүрлі болды)(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])орташа болды(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really enjoyed",
+  // never "we clicked", which the again reader reads as a
+  // repeat.
+  [/(?<![\p{L}\p{M}])(?:жақсы тіл табыстық|бір-бірімізге сай келдік|ортақ нәрселеріміз көп|ортақ қызығушылықтарымыз бар)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:сөйлесу оңай болды|әңгіме жақсы жалғасты|өзімді жайлы сезіндім)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:әңгіме қызықты болды|көп күлдік)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:сенімен танысқан жағымды болды|онымен танысқан жағымды болды|танысқаныма қуаныштымын)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:өте жағымды болды|уақыт тез өтті|жақсы уақыт өткіздік)(?![\p{L}\p{M}])/gu, "had a good time"],
+  [/(?<![\p{L}\p{M}])(?:әңгіме өте жақсы болды|кездесу өте жақсы болды|өзімді өте жақсы сезіндім|керемет болды|өте жақсы болды)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:өте әсерлі болды|маған өте ұнады)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:ол өте мейірімді|ол өте қызықты|ол өте жақсы адам)(?![\p{L}\p{M}])/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it
+  // again, with or without the again-adverb. Named forms
+  // first, then the generic fallback.
+  [/(?<![\p{L}\p{M}])келесі жолы қуанышпен кездесемін(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])қуанышпен қайта кездесемін(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:мырза |ханым )?${KK_GUARDED_NAME} (?:қайта|тағы) (?:кездескім|сөйлескім) келеді(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:қайта|тағы) (?:мырза |ханым )?${KK_GUARDED_NAME} (?:кездескім|сөйлескім) келеді(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [/(?<![\p{L}\p{M}])(?:онымен|сенімен) (?:қайта|тағы) (?:кездескім|сөйлескім) келеді(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])(?:қайта|тағы) (?:кездескім|сөйлескім|көріскім) келеді(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])(?:қайта|тағы) кездесуді қалаймын(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])қайта кездесейік(?![\p{L}\p{M}])/gu, "want to meet again"],
+];
+function kazakhFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!KK_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(KK_NAMED_DECLINE, keep);
+    out = out.replace(KK_NAMED_DECLINE_LATE, keep);
+  }
+  for (const [rx, repl] of KK_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1719,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = kazakhFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1772,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = kazakhFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
