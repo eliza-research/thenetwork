@@ -1589,14 +1589,14 @@ const TE_NAME_STOP = String.raw`(?:film|movie|brother|sister)`;
 const TE_NAME = String.raw`(?<name>(?!${TE_NAME_STOP}(?![\p{L}\p{M}]))${TE_TOKEN}(?: (?!${TE_NAME_STOP}(?![\p{L}\p{M}]))${TE_TOKEN})?)`;
 const TE_SUFFIX = String.raw`(?: గారిని| గారితో|-?(?:ని|తో)| తో)`;
 const TE_AGAIN_ADV = String.raw`(?:మళ్ళీ |మళ్లీ |ఇక )?`;
-const TE_DECLINE_END = String.raw`(?:కలవాలనుకోవడం|మాట్లాడాలనుకోవడం) లేదు`;
+const TE_DECLINE_END = String.raw`(?:(?:కలవాలనుకోవడం|మాట్లాడాలనుకోవడం) లేదు|కలవాలన్న (?:ఆలోచన|కోరిక) లేదు)`;
 const TE_NAMED_DECLINE = new RegExp(
   String.raw`${TE_NAME}${TE_SUFFIX} ${TE_AGAIN_ADV}${TE_DECLINE_END}`,
   "gu",
 );
 const TE_OBJECT = String.raw`(?:కాఫీ|సంగీతం|సినిమా|ఆహారం)`;
 const TE_HEDGE_GAP = String.raw`(?:(?!కానీ|కలవాలనుకోవడం లేదు|మాట్లాడాలనుకోవడం లేదు)[^.!?;])*?`;
-const TE_REPEAT_CUE = String.raw`(?:మళ్ళీ కలవాలనుకుంటున్నాను|మళ్లీ కలవాలనుకుంటున్నాను|మళ్ళీ మాట్లాడాలనుకుంటున్నాను|మళ్లీ మాట్లాడాలనుకుంటున్నాను)(?![\u0c00-\u0c7f])`;
+const TE_REPEAT_CUE = String.raw`(?:(?:మళ్ళీ|మళ్లీ) (?:కలవాలనుకుంటున్నాను|మాట్లాడాలనుకుంటున్నాను|కలుద్దాం|కలవాలని ఉంది)|వచ్చేసారి కూడా కలవాలనుకుంటున్నాను)(?![\u0c00-\u0c7f])`;
 const TE_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "ధన్యవాదాలు" reads as
   // "thanks", which the again reader already strips.
@@ -1612,8 +1612,8 @@ const TE_FEEDBACK_TABLE: [RegExp, string][] = [
   // venue or its staff with a feedback adjective is not
   // counterpart sentiment.
   [/(?:సినిమా|సంగీతం|ఆహారం|వంట|కాఫీ|వాతావరణం|రెస్టారెంట్|కుర్చీ) (?:చాలా )?(?:రుచిగా ఉంది|బాగుంది|చెడ్డగా ఉంది|విసుగుగా ఉంది|సరదాగా ఉంది|గట్టిగా ఉంది|సంతోషంగా ఉంది)/gu, "it was noted"],
-  [/(?:సిబ్బంది|ఉద్యోగి) (?:చాలా )?(?:దయగా|అమర్యాదగా) ఉన్నారు/gu, "it was noted"],
-  [/(?:అన్నను|అక్కను|చెల్లిని|తమ్ముడిని|స్నేహితుడిని|స్నేహితురాలిని|అన్నతో|చెల్లితో) (?:మళ్ళీ |మళ్లీ )?(?:కలవాలనుకుంటున్నాను|కలవాలనుకోవడం లేదు)/gu, "it was noted"],
+  [/(?:సిబ్బంది|ఉద్యోగి) (?:చాలా )?(?:దయగా|అమర్యాదగా) (?:ఉన్నారు|ప్రవర్తించారు)/gu, "it was noted"],
+  [/(?:అన్నను|అక్కను|చెల్లిని|తమ్ముడిని|స్నేహితుడిని|స్నేహితురాలిని|అన్నతో|అక్కతో|చెల్లితో|తమ్ముడితో|స్నేహితుడితో|స్నేహితురాలితో) (?:మళ్ళీ |మళ్లీ )?(?:కలవాలనుకుంటున్నాను|కలవాలనుకోవడం లేదు|మాట్లాడాలనుకుంటున్నాను|మాట్లాడాలనుకోవడం లేదు)/gu, "it was noted"],
   [/సినిమాను (?:మళ్ళీ |మళ్లీ )?చూడాలనుకుంటున్నాను/gu, "it was noted"],
   // Liking the food, coffee, music or film is not praise of
   // the counterpart: the object guard runs before any
@@ -1674,7 +1674,7 @@ const TE_FEEDBACK_TABLE: [RegExp, string][] = [
   [/(?:ఖచ్చితంగా )?(?:మళ్ళీ |మళ్లీ )కలవాలనుకుంటున్నాను(?![\u0c00-\u0c7f])/gu, "want to meet again"],
   [/వచ్చేసారి కూడా కలవాలనుకుంటున్నాను(?![\u0c00-\u0c7f])/gu, "want to meet again"],
   [/(?:మళ్ళీ |మళ్లీ )మాట్లాడాలనుకుంటున్నాను(?![\u0c00-\u0c7f])/gu, "want to meet again"],
-  [/(?:మళ్ళీ కలుద్దాం|మళ్ళీ కలవాలని ఉంది)/gu, "want to meet again"],
+  [/(?:మళ్ళీ|మళ్లీ) (?:కలుద్దాం|కలవాలని ఉంది)/gu, "want to meet again"],
 ];
 function teluguFeedbackText(t: string, keepNamedDecline = false): string {
   const normalized = t.normalize("NFC");
