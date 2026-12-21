@@ -296,7 +296,7 @@ export function reportQueue(now: number, rows: NonNullable<SafetyInput["reports"
     const urgent = URGENT_REPORTS.has(r.kind);
     const dueAt = safetyDueAt(r.at, urgent);
     const priorReports = rows.filter(x => x.subjectId === r.subjectId && x.id !== r.id && x.at < r.at).length;
-    return { ...r, urgent, dueAt, overdue: safetyOverdue(now, dueAt, r.status === "open"), priorReports };
+    return { ...r, urgent, dueAt, overdue: safetyOverdue(now, dueAt, r.status === "open" || r.status === "held"), priorReports };
   });
   const rank = (r: SafetyReport) => (r.status !== "open" ? 2 : r.urgent ? 0 : 1);
   return out.sort((a, b) => rank(a) - rank(b) || a.at - b.at);
