@@ -915,6 +915,7 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
             ["evt-atl", "Midtown Film Club", "Peachtree Cinema, Atlanta, GA"],
             ["evt-lv", "Desert Sunrise Hike", "Red Rock Visitor Center, Las Vegas, NV"],
             ["evt-mnl", "Makati Jazz Evening", "Ayala Triangle, Manila, Philippines"],
+            ["evt-nola", "Frenchmen Street Brass Night", "Frenchmen St, New Orleans, LA 70116"],
           ].map(([id, name, address]) => ({
             event: {
               api_id: id,
@@ -936,6 +937,13 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
             url: "https://www.eventbrite.com/e/lake-eola-games-5501",
             start: { utc: "2026-11-22T17:00:00Z" },
             venue: { name: "Lakeside Pavilion", address: { city: "Orlando" } },
+          }, {
+            id: "eb-nola",
+            name: { text: "Bywater Porch Concert" },
+            description: { text: "Neighborhood music" },
+            url: "https://www.eventbrite.com/e/bywater-porch-5502",
+            start: { utc: "2026-11-22T17:00:00Z" },
+            venue: { name: "Porch House", address: { localized_address_display: "Frenchmen St, New Orleans, LA 70116" } },
           }],
         });
       }

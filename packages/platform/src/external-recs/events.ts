@@ -166,7 +166,7 @@ function extractLocationName(location: unknown): string {
 }
 
 function cityMatchesAddress(addressText: string, city: City): boolean {
-  const lower = addressText.trim().toLowerCase();
+  const lower = addressText.trim().toLowerCase().replace(/,\s*[a-z]{2}(?:\s+\d{5}(?:-\d{4})?)?\b/g, "");
   if (!lower) return true;
   const spec = getCity(city);
   if (!spec) return true;
