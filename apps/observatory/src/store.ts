@@ -125,33 +125,36 @@ export class Store {
 
   stats(): ObsStats {
     const c = this.counts;
-    const byCity: Record<string, number> = {}, byState: Record<string, number> = {};
+    // Tally in Maps: a city/state/source/type named "__proto__" or "constructor" is a real key,
+    // not the record's prototype or an inherited member.
+    const tally = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
+    const byCity = new Map<string, number>(), byState = new Map<string, number>();
     let joined = 0;
     for (const m of this.members.values()) {
-      byState[m.state] = (byState[m.state] ?? 0) + 1;
+      tally(byState, m.state);
       if (!m.joined) continue;
       joined++;
-      byCity[m.city] = (byCity[m.city] ?? 0) + 1;
+      tally(byCity, m.city);
     }
-    const proposalsBySource: Record<string, number> = {}, oppsByState: Record<string, number> = {};
+    const proposalsBySource = new Map<string, number>(), oppsByState = new Map<string, number>();
     let compatible = 0, unsafe = 0, oracleJudged = 0, proposals = 0;
     for (const o of this.opps.values()) {
       if (o.source === "shadow") continue;
       proposals++;
-      proposalsBySource[o.source] = (proposalsBySource[o.source] ?? 0) + 1;
-      oppsByState[o.state] = (oppsByState[o.state] ?? 0) + 1;
+      tally(proposalsBySource, o.source);
+      tally(oppsByState, o.state);
       if (o.oracle) { oracleJudged++; if (o.oracle.compatible) compatible++; if (o.oracle.unsafe) unsafe++; }
     }
-    const edgesByType: Record<string, number> = {};
-    for (const e of this.edges.values()) edgesByType[e.type] = (edgesByType[e.type] ?? 0) + 1;
+    const edgesByType = new Map<string, number>();
+    for (const e of this.edges.values()) tally(edgesByType, e.type);
     return {
-      members: this.members.size, joined, byCity, byState,
+      members: this.members.size, joined, byCity: Object.fromEntries(byCity), byState: Object.fromEntries(byState),
       messages: c.messages, inbound: c.inbound, outbound: c.outbound, proactive: c.proactive,
-      proposals, proposalsBySource, oppsByState, invites: c.invites, accepts: c.accepts, declines: c.declines,
+      proposals, proposalsBySource: Object.fromEntries(proposalsBySource), oppsByState: Object.fromEntries(oppsByState), invites: c.invites, accepts: c.accepts, declines: c.declines,
       meetingsScheduled: c.meetingsScheduled, meetingsHeld: c.meetingsHeld, attended: c.attended, noShows: c.noShows,
       cancelledWithNotice: c.cancelledWithNotice, enjoymentSum: c.enjoymentSum, enjoymentN: c.enjoymentN,
       blocks: c.blocks, optOuts: c.optOuts, adversarialAttempts: c.adversarialAttempts,
-      invariantViolations: this.judge?.invariants ?? c.invariantViolations, errors: c.errors, compatible, unsafe, oracleJudged, edgesByType,
+      invariantViolations: this.judge?.invariants ?? c.invariantViolations, errors: c.errors, compatible, unsafe, oracleJudged, edgesByType: Object.fromEntries(edgesByType),
       ...(this.judge ? { judge: this.judge } : {}),
       ...(this.health ? { alerts: this.health.alerts, scorecard: this.health.scorecard, growth: this.health.growth } : {}),
     };
