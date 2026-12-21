@@ -73,6 +73,33 @@ function plain(s: string, formatChars: "" | " " = ""): string {
     .replace(/[‐-―−﹘﹣－]/g, "-");
 }
 
+/**
+ * `plain` with a position map back to the original string, for callers that
+ * match on folded text but must act on the original (the observatory PII
+ * scrub masks the text as written). Folding runs per code point, so a span
+ * [a, b) of `text` covers the original span [start[a], end[b - 1]); a
+ * character that folds away (a combining mark, a format character) is
+ * covered by the span of its neighbours. Per-code-point folding differs
+ * from whole-string `plain` only where normalization composes across
+ * characters (Hangul jamo), which no contact pattern matches either way.
+ */
+export function plainWithMap(s: string): { text: string; start: number[]; end: number[] } {
+  let text = "";
+  const start: number[] = [];
+  const end: number[] = [];
+  let i = 0;
+  for (const ch of s) {
+    const folded = plain(ch);
+    for (let k = 0; k < folded.length; k++) {
+      start.push(i);
+      end.push(i + ch.length);
+    }
+    text += folded;
+    i += ch.length;
+  }
+  return { text, start, end };
+}
+
 // Letters and digits of every script are kept (audit core-3: deleting non-table letters let
 // "divօrce" with an Armenian o through, and compiled non-Latin facts to nothing).
 const collapse = (p: string) => p.replace(/[^\p{L}\p{N}]+/gu, " ").trim();
@@ -122,7 +149,7 @@ export function foldedVariants(s: string): string[] {
   return [...new Set(textVariants(s).map(collapse))];
 }
 
-const TLDS = "com|co|io|ly|net|org|app|xyz|biz|me|link|gg|info|us|dev|ai|so|gov|edu|mil|int|page|site|online|store|shop|club|live|tv|fm|to|cc|ca|uk|de|fr|es|it|nl|eu|au|in|mx|br|tech|life|world|blog|social|chat|zone|one|fun|art|bio|lol|wtf|vip|pro|nyc|la|sf|email|mail|cash|money|pay|bz|gl|im|is|ms|ws|fyi|space|website|top|icu|vercel|netlify|substack|onion|gy|gd|jp|ru|zip|click|cn|kr|tw|hk|sg|pl|cz|ua|tr|il|ae|ch|nz|se|dk|pt|gr|ie|fi";
+const TLDS = "com|co|io|ly|net|org|app|xyz|biz|me|link|gg|info|us|dev|ai|so|gov|edu|mil|int|page|site|online|store|shop|club|live|tv|fm|to|cc|ca|uk|de|fr|es|it|nl|eu|au|in|mx|br|tech|life|world|blog|social|chat|zone|one|fun|art|bio|lol|wtf|vip|pro|nyc|la|sf|email|mail|cash|money|pay|bz|gl|im|is|ms|ws|fyi|space|website|top|icu|vercel|netlify|substack|onion|gy|gd|jp|ru|zip|click|cn|kr|tw|hk|sg|pl|cz|ua|tr|il|ae|ch|nz|se|dk|pt|gr|ie|fi|museum|travel|jobs|name|mobi|asia|tel|post|aero|coop|kids|arpa|cat|agency|cloud|digital|today|work|studio|media|group|company|network|systems|host|xn--[a-z0-9-]{1,59}";
 const FILE_EXTS = "js|ts|jsx|tsx|mjs|cjs|py|rb|rs|java|cpp|hpp|cs|php|sh|bash|zsh|css|scss|html|htm|xml|json|yaml|yml|toml|ini|cfg|conf|env|md|txt|csv|tsv|sql|svg|png|jpg|jpeg|gif|webp|pdf|docx?|xlsx?|pptx?|mp3|mp4|mov|wav|avi|mkv|tar|gz|bz2|rar|7z|dmg|exe|dll|bin|iso|apk|ipa|wasm|lock|log|bak|tmp|min|map|vue|svelte|astro";
 const PROVIDERS = "gmail|googlemail|yahoo|ymail|hotmail|outlook|icloud|protonmail|proton|aol|gmx|yandex|fastmail";
 // A dot glued to the previous word ("urbanism. Dev", "7. In", "Out. To") is sentence punctuation.

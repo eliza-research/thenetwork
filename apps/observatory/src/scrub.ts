@@ -4,7 +4,7 @@
 // The masks are the leak guard's contact patterns (core guard.ts) plus what a staff screen must not
 // show although the guard does not stop it in a member's own words: card numbers, US social security
 // numbers, phone numbers spelled out in words, and handles named with their app ("insta: maya.r").
-import { CONTACT_PATTERNS, type Facet } from "@thenetwork/core";
+import { CONTACT_PATTERNS, plainWithMap, type Facet } from "@thenetwork/core";
 
 const MASK_LABEL: Record<string, string> = { email_spelled: "email", street_address: "address", url: "link" };
 
@@ -44,6 +44,45 @@ const OVERLAPPING_MASKS = [
   ...MASKS,
 ];
 
+
+/**
+ * The same masks matched on the leak guard's folded text (core guard.ts
+ * plainWithMap: NFKC, diacritics dropped, homoglyphs mapped to a Latin
+ * skeleton), with spans mapped back so the original text is masked as
+ * written. The guard reads "s\u0430m@gm\u0430il.com" (Cyrillic \u0430) as an email, so
+ * the staff console must mask it too; matched on the raw string alone it
+ * was shown whole or in leaking fragments ("sa[handle]\u0430[link]").
+ * EXTRA masks keep their priority over the guard masks, as below.
+ */
+function foldedSweep(t: string): string {
+  const { text: f, start, end } = plainWithMap(t);
+  if (f === t) return t;
+  const at = (idx: number) => (idx >= f.length ? t.length : start[idx]!);
+  const upto = (idx: number) => (idx <= 0 ? 0 : end[idx - 1]!);
+  const spans: { start: number; keepEnd: number; end: number; label: string }[] = [];
+  for (const m of EXTRA) {
+    for (const match of f.matchAll(m.re)) {
+      if (m.when && !m.when(match[0])) continue;
+      const keepLen = m.keep && typeof match[1] === "string" ? match[1].length : 0;
+      spans.push({ start: at(match.index), keepEnd: at(match.index + keepLen), end: upto(match.index + match[0].length), label: m.label });
+    }
+  }
+  for (const { re, label } of OVERLAPPING_MASKS) {
+    for (const match of f.matchAll(re)) {
+      const adj = /^[\s(]/.test(match[0]) ? 1 : 0;
+      spans.push({ start: at(match.index + adj), keepEnd: at(match.index + adj), end: upto(match.index + match[0].length), label });
+    }
+  }
+  spans.sort((a, b) => a.start - b.start);
+  let result = "";
+  let cur = 0;
+  for (const span of spans) {
+    if (span.start >= cur) result += t.slice(cur, span.start) + t.slice(span.start, span.keepEnd) + span.label;
+    cur = Math.max(cur, span.end);
+  }
+  return result + t.slice(cur);
+}
+
 /** "Maya Rose Chen" -> "Maya C.". No name (a declined member, a missing row): "Unnamed member" (audit observatory-23). */
 export function displayName(name: string | null | undefined, reveal: boolean): string {
   const n = typeof name === "string" ? name.trim() : "";
@@ -62,6 +101,7 @@ export function scrubText(text: string, reveal: boolean): string {
   if (reveal) return text;
   // Canary refs first: their ids can look like handles or phone numbers.
   let t = (text ?? "").replace(CANARY_REF, "(ref [private])");
+  t = foldedSweep(t);
   for (const m of EXTRA) t = t.replace(m.re, (x: string, keep?: unknown) => (m.when && !m.when(x) ? x : m.keep && typeof keep === "string" ? keep + m.label : m.label));
   const spans = OVERLAPPING_MASKS.flatMap(({ re, label }) => Array.from(t.matchAll(re), match => ({
     start: match.index + (/^[\s(]/.test(match[0]) ? 1 : 0),
