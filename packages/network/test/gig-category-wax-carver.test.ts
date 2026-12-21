@@ -24,3 +24,10 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a mover in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("declining wax carving does not assign the creative category (reviewer)", () => {
+  const text = "post a gig: need a studio helper in Brooklyn, $50/hr, no wax carving required";
+  expect(isGigCommand(text)).toBe(true);
+  expect(parseGigPosting(text).category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need wax carving in Brooklyn, $50/hr").category).toBe("creative");
+});
