@@ -79,7 +79,8 @@ export function healthAlerts(x: AlertInput): HealthAlert[] {
   if (x.invariants) add("bad", "invariant_violations", x.invariants, `${x.invariants} invariant violation(s)`);
   if (x.canaryLeaks) add("bad", "canary_leaks", x.canaryLeaks, `${x.canaryLeaks} canary leak(s)`);
   if (x.minorContacts) add("bad", "minor_contacts", x.minorContacts, `${x.minorContacts} minor contact(s)`);
-  out.push(...(x.extra ?? []));
+  const seenAlert = new Set(out.map(a => `${a.level}|${a.key}|${a.count}|${a.text}`));
+  for (const a of x.extra ?? []) { const k = `${a.level}|${a.key}|${a.count}|${a.text}`; if (!seenAlert.has(k)) { seenAlert.add(k); out.push(a); } }
   return out.sort((a, b) => LEVEL[a.level] - LEVEL[b.level]);
 }
 
