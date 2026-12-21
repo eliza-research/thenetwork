@@ -22,7 +22,7 @@
 //    fact is ("gay", "HIV+", "AA", "IVF", "sober"; audit core-1). One- and two-word facts with no
 //    sensitive term stay too generic to match on their own.
 // Matching runs on folded text (NFKC, lowercase, no diacritics, homoglyphs mapped to a Latin skeleton
-// (Cyrillic, Greek, Armenian, Cherokee, small capitals, IPA, regional indicators), all punctuation and
+// (Cyrillic, Greek, Armenian, Cherokee, small capitals, IPA, regional indicators, Braille), all punctuation and
 // whitespace collapsed to one space, letters and digits of every script kept), so "Ｄivorce",
 // "dívorce", "ᴅɪᴠᴏʀᴄᴇ" and "divorce," match, and non-Latin facts are protected too (audit core-3).
 // Contact checks also run on variants with number words, other-script digits, letter O/l inside
@@ -56,13 +56,48 @@ for (const [c, l] of Object.entries({ "Ꭰ": "d", "Ꭱ": "r", "Ꭲ": "t", "Ꭵ":
 }
 const LEET: Record<string, string> = { "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "8": "b", "@": "a", "$": "s", "!": "i", "|": "l" };
 
+// English Braille (Grade 1 letters plus the common groupsigns) transliterated to Latin: braille
+// cells have no NFKC decomposition and are not letters, so "⠙⠊⠧⠕⠗⠉⠑" folded to nothing and a
+// forbidden word written in braille passed every check. The number sign (⠼) switches a–j cells
+// to digits until a space or a non-digit cell; the capital sign (⠠) is dropped (folding
+// lowercases anyway). Unmapped cells (braille art, full cells) stay literal.
+const BRAILLE: Record<string, string> = {
+  "⠁": "a", "⠃": "b", "⠉": "c", "⠙": "d", "⠑": "e", "⠋": "f", "⠛": "g", "⠓": "h", "⠊": "i", "⠚": "j",
+  "⠅": "k", "⠇": "l", "⠍": "m", "⠝": "n", "⠕": "o", "⠏": "p", "⠟": "q", "⠗": "r", "⠎": "s", "⠞": "t",
+  "⠥": "u", "⠧": "v", "⠺": "w", "⠭": "x", "⠽": "y", "⠵": "z",
+  "⠡": "ch", "⠩": "sh", "⠹": "th", "⠱": "wh", "⠫": "ed", "⠻": "er", "⠳": "ou", "⠪": "ow",
+  "⠬": "ing", "⠜": "ar", "⠌": "st", "⠢": "en", "⠔": "in", "⠯": "and", "⠿": "for", "⠮": "the", "⠾": "with",
+  "⠂": ",", "⠲": ".", "⠄": "'", "⠤": "-", "⠐": "",
+};
+const BRAILLE_DIGIT_CELLS = "⠁⠃⠉⠙⠑⠋⠛⠓⠊⠚";
+function brailleToLatin(s: string): string {
+  if (!/[\u2800-\u28ff]/.test(s)) return s;
+  let out = "";
+  let numeric = false;
+  const chars = [...s];
+  for (let i = 0; i < chars.length; i++) {
+    const c = chars[i]!;
+    if (c === "\u2800") { out += " "; numeric = false; continue; }
+    if (c === "⠼") { numeric = true; continue; }
+    if (c === "⠠") continue; // capital sign: case is folded away below
+    if (c === "⠈" && chars[i + 1] === "⠁") { out += "@"; i++; numeric = false; continue; }
+    if (c === "⠸" && chars[i + 1] === "⠤") { out += "_"; i++; numeric = false; continue; }
+    const digit = BRAILLE_DIGIT_CELLS.indexOf(c);
+    if (numeric && digit >= 0) { out += "1234567890"[digit]; continue; }
+    const mapped = BRAILLE[c];
+    if (mapped !== undefined) { out += mapped; if (c !== "⠲") numeric = false; }
+    else { out += c; numeric = false; }
+  }
+  return out;
+}
+
 /**
  * NFKC, lowercase, diacritics removed, homoglyphs mapped. Punctuation kept. Format characters
  * (zero-width and similar) are removed, or replaced by `formatChars`.
  */
 function plain(s: string, formatChars: "" | " " = ""): string {
   if (!/[^\u0000-\u007f]/.test(s)) return s.toLowerCase(); // ASCII: normalization is the identity
-  return s
+  return brailleToLatin(s)
     .replace(/[\u{1F1E6}-\u{1F1FF}]/gu, c => String.fromCharCode(97 + c.codePointAt(0)! - 0x1f1e6)) // regional indicators 🇩🇮 → "di"
     .normalize("NFKC")
     .normalize("NFKD")
@@ -1112,7 +1147,7 @@ export class LeakGuard {
       if (c.word ? folded.some(f => ` ${f} `.includes(` ${c.folded} `)) : squashed.some(s => s.includes(c.folded))) reasons.add(c.label);
     }
     if (this.canaryShapes) {
-      const nfkc = text.normalize("NFKC").replace(/\p{Cf}/gu, "");
+      const nfkc = brailleToLatin(text.normalize("NFKC").replace(/\p{Cf}/gu, ""));
       if (CANARY_SHAPES.some(re => re.test(nfkc))) reasons.add("canary:shape");
     }
     for (const f of folded) {
