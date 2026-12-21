@@ -24,3 +24,9 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a mover in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("woodcarver/woodcarving forms are labor_moving (reviewer)", () => {
+  expect(parseGigPosting("post a gig: need a woodcarver in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need 2 woodcarvers in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+  expect(parseGigPosting("post a gig: need woodcarving in Brooklyn, $50/hr").category).toBe("labor_moving");
+});
