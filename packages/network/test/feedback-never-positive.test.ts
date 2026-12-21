@@ -1,0 +1,26 @@
+import { describe, expect, test } from "vitest";
+import { feedbackOf } from "../src/classify.ts";
+
+describe("feedbackOf never-negated positive cues", () => {
+  test("never clicked/enjoyed/loved reads negative and not again, like didn't click", () => {
+    for (const text of [
+      "we never clicked",
+      "we never really clicked",
+      "I never enjoyed it",
+      "never loved it",
+      "it was never great",
+      "we never had fun",
+    ]) {
+      expect(feedbackOf(text).sentiment, text).toBe("negative");
+      expect(feedbackOf(text).again, text).toBe(false);
+    }
+  });
+
+  test("plain positive and didn't-click controls are unchanged", () => {
+    expect(feedbackOf("we clicked").sentiment).toBe("positive");
+    expect(feedbackOf("we clicked").again).toBe(true);
+    expect(feedbackOf("we didn't click").sentiment).toBe("negative");
+    expect(feedbackOf("we didn't click").again).toBe(false);
+    expect(feedbackOf("not only clicked, we had fun").sentiment).toBe("positive");
+  });
+});

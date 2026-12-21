@@ -1577,7 +1577,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   };
 }
 const POSITIVE_FEEDBACK = /\b(?:great|clicked|loved|amazing|nice|easy to talk|had a blast|(?:super|so|really|very|lots of|a lot of) fun|super chill|went well|went great|really enjoyed|good vibes|vibes? were (?:great|good|immaculate)|lowkey great|slapped|10\/10|was (?:good|fun)|had fun|had a good time|enjoyed)\b|\b(?:it was|that was)\s+fire\b/;
-const NEGATIVE_FEEDBACK = /\b((was|is|it's|that's)?\s*(not|n't|wasn't|isn't)\s+(that |very |really |so |too |super )?(great|good|fun|nice|amazing)|(?:not|wasn't|isn't|didn't have|did not have) (?:lots of|a lot of) fun|not much in common|nothing in common|didn't (really |quite )?(click|connect|enjoy|vibe)|didn't have much|not (really )?for me|not my (thing|type)|no chemistry|zero chemistry)/;
+const NEGATIVE_FEEDBACK = /\b((was|is|it's|that's)?\s*(not|n't|wasn't|isn't)\s+(that |very |really |so |too |super )?(great|good|fun|nice|amazing)|(?:not|wasn't|isn't|didn't have|did not have) (?:lots of|a lot of) fun|not much in common|nothing in common|didn't (really |quite )?(click|connect|enjoy|vibe)|never (really |quite |ever )?(clicked|click|connected|connect|enjoyed|enjoy|loved|love|vibed|vibe)|never (really )?(great|good|fun|nice|amazing)|never had (fun|a good time)|didn't have much|not (really )?for me|not my (thing|type)|no chemistry|zero chemistry)/;
 const BARE_NEGATIVE_FEEDBACK = /\b(?:awkward|terrible|(?:awful|horrible|dreadful|boring)\b|rude|creepy|bummer|uncomfortable|cringe|(?:weird|bad|off) vibes?|felt off|kinda mid|pretty mid|was mid)/g;
 function negativeFeedback(t: string): boolean {
   if (NEGATIVE_FEEDBACK.test(t)) return true;
