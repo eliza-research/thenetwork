@@ -760,10 +760,10 @@ export class ExternalProspectCache {
       const existingDedupe = cache.tombstones.get(t.dedupeHash);
       const mergedDedupe = existingDedupe ? strongerTombstone(existingDedupe, incoming) : incoming;
       cache.tombstones.set(t.dedupeHash, { ...mergedDedupe, dedupeHash: t.dedupeHash });
-      if (t.phoneHash) {
-        const existingPhone = cache.phoneTombstones.get(t.phoneHash);
+      if (mergedDedupe.phoneHash) {
+        const existingPhone = cache.phoneTombstones.get(mergedDedupe.phoneHash);
         const mergedPhone = existingPhone ? strongerTombstone(existingPhone, mergedDedupe) : mergedDedupe;
-        cache.phoneTombstones.set(t.phoneHash, { ...mergedPhone, phoneHash: t.phoneHash });
+        cache.phoneTombstones.set(mergedDedupe.phoneHash, { ...mergedPhone, phoneHash: mergedDedupe.phoneHash });
       }
     }
     for (const [k, v] of Object.entries(snapshot.personaLocks)) {
@@ -1053,10 +1053,10 @@ export class ExternalProspectCache {
     const mergedDedupe = existingDedupe ? strongerTombstone(existingDedupe, tombstone) : tombstone;
     const storedDedupe = { ...mergedDedupe, dedupeHash };
     this.tombstones.set(dedupeHash, storedDedupe);
-    if (phoneHash) {
-      const existingPhone = this.phoneTombstones.get(phoneHash);
+    if (storedDedupe.phoneHash) {
+      const existingPhone = this.phoneTombstones.get(storedDedupe.phoneHash);
       const mergedPhone = existingPhone ? strongerTombstone(existingPhone, storedDedupe) : storedDedupe;
-      this.phoneTombstones.set(phoneHash, { ...mergedPhone, phoneHash });
+      this.phoneTombstones.set(storedDedupe.phoneHash, { ...mergedPhone, phoneHash: storedDedupe.phoneHash });
     }
     this.enforceBounds();
     return storedDedupe;
