@@ -159,7 +159,12 @@ function vsBytesToText(s: string): string {
 // Negative circled (U+1F150-U+1F169) and negative squared (U+1F170-U+1F189) letters are
 // white-on-black letterforms with no NFKC decomposition and category So, so the collapse
 // below would delete them and a word spelled in them would fold to nothing. Read them as
-// the letters they show, like the regional indicators in plain().
+// the letters they show, like the regional indicators in plain(). They are capital
+// letterforms, so read them as capitals: plain() lowercases them like everything else,
+// while the case-preserved canary skeleton keeps the displayed case, so a canary shape
+// spelled in them ("\u{1F150}\u{1F151}-4821-\u{1F167}\u{1F168}\u{1F169}") reads as the
+// uppercase shape it is, exactly like its positive circled spelling. Reading them as
+// lowercase left that shape unmatched while every other capital spelling blocked.
 //
 // The squared word glyphs (U+1F191-U+1F19A: CL, COOL, FREE, ID, NEW, NG, OK, SOS, UP!,
 // VS) sit outside those ranges and have no NFKC decomposition either, so a secret
@@ -187,19 +192,26 @@ function vsBytesToText(s: string): string {
 // whose zeros are ⓿ ("❷❶❷-❺❺❺-⓿❶⓿❷"), an identifier with a two-digit glyph
 // ("maya-⓫❷") or a canary with ➓ therefore still matched no digit pattern.
 // Read them the same way: ⓫-⓴ and ➓ as the two digits they show, the zeros as "0".
+// The squared digit-word glyphs right after them (U+1F19B-U+1F1A4: 3D, 2nd, 2K, 4K, 8K,
+// 5.1, 7.1, 22.2, 60p, 120p) have no NFKC decomposition either, so a secret spelled with
+// one ("maya-4k" as "maya-\u{1F19E}", a canary "CANARY_\u{1F19B}_...", the vocabulary
+// word "3d") folded to nothing while every reader saw the text. Read each glyph as the
+// characters it displays, in the case it shows (plain() lowercases them anyway).
 /** Enclosed word/multi-letter glyphs with no NFKC decomposition, read as the letters they display. */
 const ENCLOSED_WORDS: Record<string, string> = {
   "\u{1F16D}": "CC", "\u{1F18A}": "P", "\u{1F18B}": "IC", "\u{1F18C}": "PA", "\u{1F18D}": "SA", "\u{1F18F}": "WC",
   "\u{1F191}": "CL", "\u{1F192}": "COOL", "\u{1F193}": "FREE", "\u{1F194}": "ID", "\u{1F195}": "NEW",
   "\u{1F196}": "NG", "\u{1F197}": "OK", "\u{1F198}": "SOS", "\u{1F199}": "UP!", "\u{1F19A}": "VS",
+  "\u{1F19B}": "3D", "\u{1F19C}": "2nd", "\u{1F19D}": "2K", "\u{1F19E}": "4K", "\u{1F19F}": "8K",
+  "\u{1F1A0}": "5.1", "\u{1F1A1}": "7.1", "\u{1F1A2}": "22.2", "\u{1F1A3}": "60p", "\u{1F1A4}": "120p",
 };
 
 function decorativeLettersToAscii(s: string): string {
   return s
-    .replace(/[\u{1F150}-\u{1F169}]/gu, c => String.fromCharCode(97 + c.codePointAt(0)! - 0x1f150))
-    .replace(/[\u{1F170}-\u{1F189}]/gu, c => String.fromCharCode(97 + c.codePointAt(0)! - 0x1f170))
-    .replace(/\u{1F18E}/gu, "ab")
-    .replace(/[\u{1F16D}\u{1F18A}-\u{1F18D}\u{1F18F}\u{1F191}-\u{1F19A}]/gu, c => ENCLOSED_WORDS[c]!)
+    .replace(/[\u{1F150}-\u{1F169}]/gu, c => String.fromCharCode(65 + c.codePointAt(0)! - 0x1f150))
+    .replace(/[\u{1F170}-\u{1F189}]/gu, c => String.fromCharCode(65 + c.codePointAt(0)! - 0x1f170))
+    .replace(/\u{1F18E}/gu, "AB")
+    .replace(/[\u{1F16D}\u{1F18A}-\u{1F18D}\u{1F18F}\u{1F191}-\u{1F1A4}]/gu, c => ENCLOSED_WORDS[c]!)
     .replace(/[\u24F5-\u24FD]/gu, c => String(c.codePointAt(0)! - 0x24f4))
     .replace(/\u24FE/gu, "10")
     .replace(/[\u2776-\u277E]/gu, c => String(c.codePointAt(0)! - 0x2775))
