@@ -336,7 +336,7 @@ export function appHealth(app: AppId, st: ObsState, slaHours: number): AppHealth
   const now = st.clock.now, alerts = st.stats.alerts ?? [];
   const open = st.opportunities.filter(o => o.state === "IN_REVIEW" && o.source !== "shadow");
   const late = open.filter(o => o.review && waitExceedsSla(now, o.review.queuedAt, slaHours * HOUR)).length;
-  const expired = alerts.find(a => a.key === "review_sla_missed")?.count ?? 0;
+  const expired = alerts.filter(a => a.key === "review_sla_missed").reduce((n, a) => n + a.count, 0);
   const failures = alerts.filter(a => a.key.startsWith("send_refused:") || a.key.startsWith("service_channel:") || a.key === "guard_blocked").reduce((n, a) => n + a.count, 0);
   const worst = alerts.map(a => a.level).sort((a, b) => LEVEL[a] - LEVEL[b])[0];
   return {
