@@ -87,6 +87,101 @@ export class BiometricRetentionProhibitedError extends Error {
 }
 
 /**
+ * Whether a number sequence carries the signature of an L2-normalized float
+ * embedding — the canonical form of a face-recognition template (ArcFace
+ * 512-dim, dlib/FaceNet 128-dim, MobileFaceNet 192-dim): at least 64 finite
+ * non-integer components in [-1, 1], unit L2 norm, mixed signs, and
+ * near-all-distinct values. The conjunction is what makes this precise:
+ * score lists are short, probability distributions and histograms are
+ * non-negative (and distributions have L2 norm far below 1), count and
+ * timestamp sequences are integers, and unnormalized feature vectors do not
+ * have unit norm.
+ */
+function isEmbeddingSignature(values: ArrayLike<number>): boolean {
+  if (values.length < 64) {
+    return false;
+  }
+  let sumSquares = 0;
+  let negatives = 0;
+  let positives = 0;
+  let nonIntegers = 0;
+  const distinct = new Set<number>();
+  for (let i = 0; i < values.length; i += 1) {
+    const item = values[i]!;
+    if (!Number.isFinite(item) || item < -1 || item > 1) {
+      return false;
+    }
+    sumSquares += item * item;
+    if (item < 0) negatives += 1;
+    else if (item > 0) positives += 1;
+    if (!Number.isInteger(item)) nonIntegers += 1;
+    distinct.add(item);
+  }
+  const l2Norm = Math.sqrt(sumSquares);
+  return (
+    l2Norm >= 0.99 &&
+    l2Norm <= 1.01 &&
+    negatives >= values.length * 0.1 &&
+    positives >= values.length * 0.1 &&
+    nonIntegers >= values.length * 0.9 &&
+    distinct.size >= values.length * 0.9
+  );
+}
+
+/**
+ * True when a string serializes a biometric template. A template rarely
+ * travels as a JSON number array: vendors send the same float vector as
+ * base64 (or hex) binary float32/float64 bytes, or as a comma/whitespace
+ * separated float list, under stem-free keys (`features`, `vector`, `data`).
+ * None of those spellings is a data URI, a prohibited key, or an image
+ * payload, so the checks above pass them through. Decoding each canonical
+ * serialization and applying the embedding signature keeps the check
+ * precise: text blobs, digests, random binary, short score lists,
+ * probability distributions, and integer histograms do not decode to a
+ * dense unit-norm float vector.
+ */
+function isSerializedBiometricTemplate(value: string): boolean {
+  const trimmed = value.trim();
+  // Float list: comma, semicolon, or whitespace separated, optionally
+  // bracketed as a JSON array spelled out in a string.
+  const listBody = trimmed.startsWith("[") && trimmed.endsWith("]") ? trimmed.slice(1, -1) : trimmed;
+  const tokens = listBody.split(/[\s,;]+/).filter((token) => token.length > 0);
+  if (tokens.length >= 64 && tokens.every((token) => /^-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(token))) {
+    return isEmbeddingSignature(tokens.map((token) => Number(token)));
+  }
+  // Binary floats: hex or base64/base64url of float32/float64 bytes.
+  const compact = trimmed.replace(/\s+/g, "");
+  let bytes: Buffer | undefined;
+  if (/^[0-9a-fA-F]+$/.test(compact) && compact.length % 8 === 0 && compact.length >= 512) {
+    bytes = Buffer.from(compact, "hex");
+  } else if (compact.length >= 344 && /^[A-Za-z0-9+/=_-]+$/.test(compact)) {
+    const normalized = compact.replace(/-/g, "+").replace(/_/g, "/");
+    const body = normalized.replace(/=+$/, "");
+    if (normalized.length - body.length <= 2 && body.length % 4 !== 1) {
+      bytes = Buffer.from(body, "base64");
+    }
+  }
+  if (!bytes || bytes.length < 256) {
+    return false;
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const attempts: Array<{ width: number; read: (offset: number, littleEndian: boolean) => number }> = [
+    { width: 4, read: (offset, le) => view.getFloat32(offset, le) },
+    { width: 8, read: (offset, le) => view.getFloat64(offset, le) },
+  ];
+  for (const { width, read } of attempts) {
+    if (bytes.length % width !== 0) continue;
+    for (const littleEndian of [true, false]) {
+      const values = Array.from({ length: bytes.length / width }, (_, i) => read(i * width, littleEndian));
+      if (isEmbeddingSignature(values)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
  * Recursively asserts that a payload carries ZERO raw government ID scans, selfies, or
  * biometric templates. Throws `BiometricRetentionProhibitedError` on any violation.
  */
@@ -98,6 +193,9 @@ export function assertZeroBiometricRetention(payload: unknown, depth = 0): void 
     const { value, key } = stack.pop()!;
     if (typeof value === "string") {
       if (/^data:image\/[a-z0-9.+-]+;base64,/i.test(value)) {
+        throw new BiometricRetentionProhibitedError(key);
+      }
+      if (isSerializedBiometricTemplate(value)) {
         throw new BiometricRetentionProhibitedError(key);
       }
       continue;
