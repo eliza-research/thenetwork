@@ -17,6 +17,35 @@ describe("parseReply tentative yes hedges", () => {
     });
   }
 
+  const scopedHedged = [
+    "tentatively, yes",
+    "yes. tentatively.",
+    "pending confirmation, yes",
+    "I'm tentatively in",
+    "tentative yes",
+    "Yes, Tuesday works tentatively",
+  ];
+  for (const text of scopedHedged) {
+    test(`"${text}" is unsure, the qualifier scopes to the answer`, () => {
+      expect(parseReply(text).answer).toBe("unsure");
+    });
+  }
+
+  const firmWithBackup = [
+    "Yes, I'm in. I tentatively held a backup.",
+    "Yes, Tuesday works. I provisionally held Wednesday as a backup.",
+    "Yes, I tentatively held a backup.",
+    "Yes, tentatively held a backup.",
+    "Yes, I'm in. I held a backup pending confirmation.",
+    "Yes, I'm in. I held a tentative backup.",
+    "Yes, I'm in. The backup works tentatively.",
+  ];
+  for (const text of firmWithBackup) {
+    test(`"${text}" stays a firm yes, the qualifier scopes to the backup`, () => {
+      expect(parseReply(text).answer).toBe("yes");
+    });
+  }
+
   test("controls stay firm / hedged as before", () => {
     expect(parseReply("yes").answer).toBe("yes");
     const probably = parseReply("probably yes");
