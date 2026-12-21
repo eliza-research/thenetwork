@@ -3,7 +3,7 @@ export const simulationNumber = (value: string | undefined): number => Number(va
 
 export function simulationSeed(value: string | undefined): number {
   const seed = simulationNumber(value);
-  if (!Number.isFinite(seed)) throw new RangeError("--seed must be a finite number.");
+  if (!Number.isSafeInteger(seed)) throw new RangeError("--seed must be a safe integer.");
   return seed;
 }
 
@@ -19,8 +19,8 @@ export function simulationSeeds(value: string | undefined, commaList = false): n
     const first = simulationNumber(pair?.[1] ?? selection);
     const last = pair ? simulationNumber(pair[2]) : first;
     const count = Math.floor(last - first) + 1;
-    if (!Number.isFinite(first) || !Number.isFinite(last) || count < 1 || count > MAX_REPORTED_SEEDS - seeds.length) {
-      throw new RangeError("--seeds must select finite numbers or ascending ranges, up to 10,000 seeds.");
+    if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) || count < 1 || count > MAX_REPORTED_SEEDS - seeds.length) {
+      throw new RangeError("--seeds must select safe integers or ascending ranges, up to 10,000 seeds.");
     }
     for (let offset = 0; offset < count; offset++) seeds.push(first + offset);
   }
