@@ -27,7 +27,7 @@ const TABLES: Exclude<keyof NetworkRows, "app" | "venue_visits" | "venue_rejecti
 const EXTRA_TABLES = ["venue_visits", "venue_rejections", "meetup_arrivals", "work_intros"] as const;
 
 const AREA_CODES = ["415", "628", "212", "646", "917", "310", "213", "312", "773", "305", "786"];
-const date = (ms: number | undefined) => (ms === undefined || ms === null ? null : new Date(ms));
+const date = (ms: number | undefined) => (typeof ms === "number" && Number.isFinite(ms) ? new Date(ms) : null);
 function dbWorkIntroChannel(ch: WorkIntroChannel | undefined): string | null {
   if (ch === "WarmEmail") return "warm_email";
   if (ch === "ScheduledVideo") return "scheduled_video";
@@ -133,8 +133,19 @@ export function rowsFromGame(g: GameSource): NetworkRows {
       venue_id: o.venue?.id ?? null, backup_venue_id: o.backupVenue?.id ?? null, work_intro_channel: dbWorkIntroChannel(o.workIntroChannel),
       created_at: date(o.createdAt), updated_at: date(o.updatedAt),
     });
-    for (const id of o.participants) if (kept(id)) r.participations.push({ opportunity_id: o.id, member_id: id, role: "participant", status: o.status[id] ?? "pending", booked_told: told.has(`${o.id}|${id}`), enjoyment: o.enjoyment[id] ?? null, invited_at: null, responded_at: null });
-    for (const id of o.alternates) if (!o.participants.includes(id) && kept(id)) r.participations.push({ opportunity_id: o.id, member_id: id, role: "alternate", status: "alternate", booked_told: false, enjoyment: null, invited_at: null, responded_at: null });
+    const seenParticipants = new Set<string>();
+    for (const id of o.participants) {
+      if (!kept(id) || seenParticipants.has(id)) continue;
+      seenParticipants.add(id);
+      const status = Object.hasOwn(o.status, id) ? o.status[id] : undefined;
+      const enjoyment = Object.hasOwn(o.enjoyment, id) ? o.enjoyment[id] : undefined;
+      r.participations.push({ opportunity_id: o.id, member_id: id, role: "participant", status: status ?? "pending", booked_told: told.has(`${o.id}|${id}`), enjoyment: enjoyment ?? null, invited_at: null, responded_at: null });
+    }
+    for (const id of o.alternates) {
+      if (!kept(id) || seenParticipants.has(id)) continue;
+      seenParticipants.add(id);
+      r.participations.push({ opportunity_id: o.id, member_id: id, role: "alternate", status: "alternate", booked_told: false, enjoyment: null, invited_at: null, responded_at: null });
+    }
     const rv = o.review;
     if (rv) r.review_items.push({
       opportunity_id: o.id, queued_at: date(rv.queuedAt), deadline: date(rv.deadline), decision: rv.decision ?? null, reason: rv.reason ?? null,
@@ -159,7 +170,8 @@ export function rowsFromGame(g: GameSource): NetworkRows {
   const opps = s.opps;
   for (const rec of w.records) {
     if (rec.type === "feedback" && kept(rec.memberId)) {
-      const e = rec.proposalId ? opps.get(rec.proposalId)?.enjoyment[rec.memberId] : undefined;
+      const opp = rec.proposalId ? opps.get(rec.proposalId) : undefined;
+      const e = opp && Object.hasOwn(opp.enjoyment, rec.memberId) ? opp.enjoyment[rec.memberId] : undefined;
       r.feedback.push({
         from_id: rec.memberId, opportunity_id: rec.proposalId ?? null, about_id: null,
         sentiment: e === undefined ? null : e >= 0.6 ? "positive" : e < 0.3 ? "negative" : "neutral",
@@ -214,7 +226,7 @@ export async function writeRows(sql: SQL, rows: NetworkRows, opts: { truncate?: 
   await sql.begin(async tx => {
     await tx.unsafe("set local search_path to network");
     // Every app_id column defaults to network.current_app_id() (migration 0004), which reads this.
-    await tx.unsafe(`set local app.app_id = '${app}'`);
+    await tx`select set_config('app.app_id', ${app}, true)`;
     if (opts.truncate) await tx.unsafe(`truncate ${[...TABLES, ...EXTRA_TABLES].map(t => `network.${t}`).join(", ")} restart identity cascade`);
     // Members first without invite lineage (it references other members), then the lineage.
     await insert(tx, "members", rows.members.map(m => ({ ...m, invited_by: null })));
