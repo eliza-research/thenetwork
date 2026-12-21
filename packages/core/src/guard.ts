@@ -116,10 +116,41 @@ function decodeHtmlEntities(s: string): string {
   return out;
 }
 
+/**
+ * Percent-encoded text read plain ("d%69vorce" -> "divorce", "sam%40gmail%2Ecom" ->
+ * "sam@gmail.com", "d%C3%ADvorce" -> "divorce" after diacritic folding), up to three
+ * passes so double encoding ("%2569") reads too. Runs of %XX bytes decode as UTF-8;
+ * a bare "%" in prose ("40% off", "save 25%25") stays, and "+" is never read as a
+ * space (it is a literal in addresses: "sam+tag@gmail.com").
+ */
+export function percentDecode(s: string): string {
+  let out = s;
+  for (let i = 0; i < 3; i++) {
+    const next = out.replace(/(?:%[0-9a-fA-F]{2})+/g, run => {
+      const bytes = new Uint8Array(run.length / 3);
+      for (let j = 0; j < bytes.length; j++) bytes[j] = Number.parseInt(run.slice(j * 3 + 1, j * 3 + 3), 16);
+      try {
+        const decoded = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+        return /[\u0000-\u001f\u007f]/.test(decoded) ? run : decoded;
+      } catch {
+        return run;
+      }
+    });
+    if (next === out) break;
+    out = next;
+  }
+  return out;
+}
+
 /** Folded variants of `s` for contact/identifier checks (no letter substitutions); punctuation kept. HTML entities decode to the text they render as ("d&#105;vorce" reads as "divorce"). */
 export function plainVariants(s: string): string[] {
   const out = new Set<string>();
-  for (const source of s.includes("&") ? [s, decodeHtmlEntities(s)] : [s]) {
+  const sources = [s];
+  if (s.includes("%")) sources.push(percentDecode(s));
+  if (s.includes("&")) sources.push(decodeHtmlEntities(s));
+  if (s.includes("%") && s.includes("&")) sources.push(decodeHtmlEntities(percentDecode(s)));
+  else if (s.includes("%")) { const chained = decodeHtmlEntities(percentDecode(s)); if (chained !== sources[1]) sources.push(chained); }
+  for (const source of sources) {
     out.add(plain(source));
     out.add(plain(source, " "));
   }
