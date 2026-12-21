@@ -172,7 +172,7 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
     case "send_skipped": text = `Send skipped: ${human(p.kind)} (${human(p.reason)})`; keep("kind", "reason"); break;
     case "age_unknown": text = "No valid age: treated as under 18 until they say"; severity = "warn"; break;
     case "age_resolved": text = `Age given: ${p.minor ? "under 18 (single-player only)" : "18 or over"}`; keep("minor"); break;
-    case "age_conflict": text = p.attestedAge === undefined ? "Said an age under 13, not as an explicit age: treated as under 18; staff to check" : "Stated age conflicts with the age on record: treated as under 18; staff to check"; severity = "warn"; break;
+    case "age_conflict": text = p.attestedAge === undefined ? "Said an age under 13, not as an explicit age: treated as under 18; staff to check" : typeof p.attestedAge === "number" && Number.isFinite(p.attestedAge) ? "Stated age conflicts with the age on record: treated as under 18; staff to check" : "Age conflict recorded without a readable stated age: treated as under 18; staff to check"; severity = "warn"; break;
     case "minor_signal": text = "Signal of under 18: single-player and out of every introduction until staff clear the signal"; severity = "warn"; break;
     case "join_declined": text = "Someone under 13 tried to join: declined, nothing kept"; severity = "warn"; break;
     case "invite": text = `Invited a friend${p.newMemberId ? ` (${name(p.newMemberId)} joined)` : " (they did not join)"}`; severity = "good"; break;
