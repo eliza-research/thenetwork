@@ -180,6 +180,9 @@ export class TsIncidentRunbook {
   }
 
   commitNcmecEscalation(record: NcmecEscalationRecord): NcmecEscalationRecord {
+    if (this.ncmecReports.some((stored) => stored.incidentId === record.incidentId)) {
+      throw new Error(`NCMEC escalation ${record.incidentId} is already committed.`);
+    }
     this.seq += 1;
     if (record.teenStopTriggered) this.teenStopActive = true;
     this.ncmecReports.push(record);
