@@ -28,6 +28,15 @@ describe("Yelp pub categories carry the adult age gate", () => {
             rating: 4.4,
           },
           {
+            id: "brewpub-1",
+            name: "The Brewpub",
+            is_closed: false,
+            coordinates: { latitude: 40.745, longitude: -73.99 },
+            categories: [{ alias: "brewpubs", title: "Brewpubs" }, { alias: "restaurants", title: "Restaurants" }],
+            location: { display_address: ["15 Main St", "New York, NY"] },
+            rating: 4.6,
+          },
+          {
             id: "public-services-1",
             name: "Public Services Office",
             is_closed: false,
@@ -61,7 +70,7 @@ describe("Yelp pub categories carry the adult age gate", () => {
     const venues = await yelp.searchVenues({ city: "nyc", lat: 40.72, lng: -73.99 }, nowMs);
     const byId = new Map(venues.map(v => [v.id, v]));
 
-    for (const id of ["yelp-pub-1", "yelp-gastropub-1"]) {
+    for (const id of ["yelp-pub-1", "yelp-gastropub-1", "yelp-brewpub-1"]) {
       expect(byId.get(id)?.ageMin).toBe(21);
       expect(byId.get(id)?.isAlcoholCentric).toBe(true);
       expect(byId.get(id)?.allAges).toBe(false);
