@@ -104,7 +104,7 @@ const GIG_ROLE_HINTS: readonly [GigCategory, RegExp, RegExp?][] = [
   ["event_staff", /bartenders?|event\s+staff|servers?|waitstaff|waiters?|waitress(?:es)?|hostess(?:es)?|sommeliers?|valets?|barbacks?|bouncers?|door(?:man|men|woman|women)|security\s+guards?|chauffeurs?|ushers?/, /bartend(?:ing)?|cater(?:er|ing)?|coat\s+check|brand\s+ambassador|check[- ]in\s+staff/],
   ["tutoring", /tutors?|instructors?|trainers?/, /tutoring|math\s+tutor|sat\s+prep|guitar\s+lesson|piano\s+lesson|spanish\s+tutor|coach(?:ing)?/],
   ["writing_ops", /writers?|copywriters?|editors?|proofreaders?|bookkeepers?|assistants?|translators?|interpreters?|transcribers?/, /(?<!\bin )writing|copywriting|editing|proofread(?:ing)?|bookkeep(?:ing)?|data\s+entry|research\s+assistant|translat(?:ion|ing)|interpret(?:ing|ation)|transcri(?:ption|bing)/],
-  ["creative", /florists?|magicians?|barbers?|hairdressers?|tailors?|seamstress(?:es)?|macrame\s+(?:artists?|makers?)/, /illustrat(?:or|ion)|graphic\s+design|mural|music(?:ian)?|band|creative|stylist|floral|macrame\s+art/],
+  ["creative", /florists?|magicians?|barbers?|hairdressers?|tailors?|seamstress(?:es)?|macram[eé][\s-]+(?:artists?|makers?)/, /illustrat(?:or|ion)|graphic\s+design|mural|music(?:ian)?|band|creative|stylist|floral|macram[eé][\s-]+art/],
   ["labor_moving", /painters?/],
 ];
 const CATEGORY_HINTS: readonly [RegExp, GigCategory][] = GIG_ROLE_HINTS.map(([category, roles, terms]) => [
@@ -339,7 +339,7 @@ export function parseGigPosting(body: string): GigPostingDraft {
     d.rateMinCents = rate.minCents;
     d.rateMaxCents = rate.maxCents;
   }
-  const requested = t.replace(REFUSED_GIG_ROLE, " ");
+  const requested = t.replace(REFUSED_GIG_ROLE, " ").replace(/\b(?:(?:no|without|not|never)(?:\s+need\s+for)?\s+macram[eé][\s-]+art(?:\s+(?:required|needed))?|(?:don\'?t|do not|never)\s+need\s+macram[eé][\s-]+art|macram[eé][\s-]+art\s+(?:is\s+)?(?:not|isn\'t|no\s+longer|never)\s+(?:required|needed))\b/gi, " ");
   const roles = requested === t ? t : normalizeGigSlots(requested);
   const roleText = roles.replace(GIG_SLOTS, hit => hit.replace(/men$/i, "man").replace(/sses$/i, "ss").replace(/(?<!s)s$/i, ""));
   const primary = REQUESTED_GIG_ROLE.exec(roleText);
