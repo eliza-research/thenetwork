@@ -102,6 +102,11 @@ describe("Tajik counterpart feedback", () => {
     expect(againDeclineForCounterpart("бо minh боз сӯҳбат кардан намехоҳам", ["Minh"])).toBe(true);
     expect(againDeclineForCounterpart("шояд бо ana боз вохӯрдан мехоҳам", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("бо хоҳарам боз вохӯрдан намехоҳам", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("бо бародарам дигар вохӯрдан намехоҳам", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("бо бародарам боз сӯҳбат кардан намехоҳам", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("бо хоҳарам дигар сӯҳбат кардан намехоҳам", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("дигар бо бародарам вохӯрдан намехоҳам", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("боз бо хоҳарам сӯҳбат кардан намехоҳам", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("бо хонум ana боз вохӯрдан намехоҳам", ["Ana"])).toBe(true);
   });
 
@@ -123,6 +128,18 @@ describe("Tajik counterpart feedback", () => {
       ["шояд боз вохӯрем", "neutral", false],
       ["боварӣ надорам, вале боз вохӯрдан мехоҳам", "neutral", true],
       ["боварӣ надорам, вале бо ana боз вохӯрдан мехоҳам", "neutral", true],
+      ["шояд бо ӯ боз вохӯрдан мехоҳам", "neutral", false],
+      ["шояд бо ту боз сӯҳбат кардан мехоҳам", "neutral", false],
+      ["шояд, боз вохӯрдан мехоҳам", "neutral", false],
+      ["шояд, бо ӯ боз вохӯрдан мехоҳам", "neutral", false],
+      ["шояд дафъаи оянда бо хурсандӣ вомехӯрам", "neutral", false],
+      ["шояд дар ҳақиқат боз вохӯрдан мехоҳам", "neutral", false],
+      ["боварӣ надорам, бо ӯ боз вохӯрдан мехоҳам", "neutral", false],
+      ["бо ӯ боз вохӯрдан мехоҳам, вале боварӣ надорам", "neutral", false],
+      ["филм миёна буд", "neutral", false],
+      ["филм ҳам миёна буд", "neutral", false],
+      ["қаҳва миёна буд", "neutral", false],
+      ["бо бародарам дигар вохӯрдан намехоҳам", "neutral", false],
       ["қаҳва хеле хуб буд", "neutral", false],
       ["Қаҳва ҳам хеле хуб буд", "neutral", false],
       ["Филм ҳам дилгиркунанда буд", "neutral", false],
