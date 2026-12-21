@@ -40,7 +40,7 @@ const CANARY_REF = /\(ref [^)]+\)/g;
 const SEPARATOR = "(?:[ \\t\\u00a0]*(?:[-.]|\\r\\n?|\\n)[ \\t\\u00a0]*|[ \\t\\u00a0]+)";
 const OVERLAPPING_MASKS = [
   { re: new RegExp("\\b(?:\\d" + SEPARATOR + "?){12,18}\\d\\b|\\b\\d{4}(?:\\.\\d{4}){2}\\b", "g"), label: "[card]" },
-  { re: new RegExp("\\b\\d{3}" + SEPARATOR + "\\d{2}" + SEPARATOR + "\\d{4}\\b", "g"), label: "[ssn]" },
+  { re: new RegExp("\\b(?:\\d{3}" + SEPARATOR + "\\d{2}" + SEPARATOR + "\\d{4}|\\d{9})\\b", "g"), label: "[ssn]" },
   ...MASKS,
 ];
 
