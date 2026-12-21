@@ -25,3 +25,8 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("coachbuilding activity form is labor_moving, coach stays tutoring (review)", () => {
+  expect(parseGigPosting("post a gig: need coachbuilding for a vintage car, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need a coach in Brooklyn, $50/hr").category).toBe("tutoring");
+});
