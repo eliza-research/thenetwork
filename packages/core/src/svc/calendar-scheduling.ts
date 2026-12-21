@@ -17,10 +17,20 @@ export type CalendarSchedulingObservation = NonNullable<ReturnType<CalendarFreeB
 const uuid = (value: unknown): value is string => typeof value === "string"
   && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
 const timestamp = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+const nonEmptyToken = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0 && value.trim() === value;
 const object = (value: unknown, keys: readonly string[]): Record<string, unknown> | undefined => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return;
-  const row = value as Record<string, unknown>;
-  return Object.keys(row).length === keys.length && keys.every(key => Object.hasOwn(row, key)) ? row : undefined;
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return;
+  const ownKeys = Reflect.ownKeys(value);
+  if (ownKeys.length !== keys.length) return;
+  const out: Record<string, unknown> = Object.create(null);
+  for (const key of keys) {
+    const desc = Object.getOwnPropertyDescriptor(value, key);
+    if (!desc || !desc.enumerable || !("value" in desc)) return;
+    out[key] = desc.value;
+  }
+  return out;
 };
 
 export function calendarOwnerRequest(value: unknown): CalendarOwnerRequest | undefined {
@@ -33,6 +43,11 @@ export function calendarOwnerRequest(value: unknown): CalendarOwnerRequest | und
 }
 
 export function calendarReplyObservation(value: unknown, request: CalendarPreloadRequest, requestSha256: string, now: number): CalendarSchedulingObservation | undefined {
+  if (!timestamp(now) || !nonEmptyToken(requestSha256)) return;
+  if (!request || typeof request !== "object" || !isAppId(request.app)
+    || !nonEmptyToken(request.personId) || !nonEmptyToken(request.memberId)
+    || request.purpose !== calendarSchedulingPurpose
+    || !request.coverage || !timestamp(request.coverage.start) || !timestamp(request.coverage.end)) return;
   const reply = object(value, ["app", "personId", "memberId", "purpose", "requestSha256", "issuedAt", "expiresAt", "grant", "observation"]);
   if (!reply || !timestamp(reply.issuedAt) || !timestamp(reply.expiresAt)) return;
   const { app, personId, memberId, purpose, coverage } = request;
@@ -52,5 +67,22 @@ export function calendarReplyObservation(value: unknown, request: CalendarPreloa
 }
 
 export function calendarOwnerProof(owner: CalendarSchedulingOwner, requestSha256: string, now: number) {
-  return { ...owner, purpose: calendarSchedulingPurpose, requestSha256, issuedAt: now, expiresAt: now + calendarAuthorityLifetimeMs };
+  if (!owner || typeof owner !== "object" || !isAppId(owner.app) || !nonEmptyToken(owner.personId) || !nonEmptyToken(owner.memberId)) {
+    throw new RangeError("invalid calendar scheduling owner");
+  }
+  if (!nonEmptyToken(requestSha256)) {
+    throw new RangeError("invalid requestSha256");
+  }
+  if (!timestamp(now) || !Number.isSafeInteger(now + calendarAuthorityLifetimeMs)) {
+    throw new RangeError(`invalid proof timestamp: ${now}`);
+  }
+  return Object.freeze({
+    app: owner.app,
+    personId: owner.personId,
+    memberId: owner.memberId,
+    purpose: calendarSchedulingPurpose,
+    requestSha256,
+    issuedAt: now,
+    expiresAt: now + calendarAuthorityLifetimeMs,
+  });
 }
