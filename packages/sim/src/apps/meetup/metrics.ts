@@ -43,6 +43,13 @@ export function aggregateMeetupRuns(
   baselineRuns: readonly MeetupRunResult[],
   meetupRuns: readonly MeetupRunResult[]
 ): MeetupAggregateMetrics {
+  // The sparse-city lift compares the arms run by run (paired seeds, same
+  // weeks); an unpaired aggregate would compare different worlds as one result.
+  const paired =
+    baselineRuns.length === meetupRuns.length &&
+    baselineRuns.every((r, i) => r.seed === meetupRuns[i]!.seed && r.weeks === meetupRuns[i]!.weeks) &&
+    meetupRuns.every(r => r.weeks === meetupRuns[0]?.weeks);
+  if (!paired) throw new RangeError("meetup aggregate needs paired baseline and meetup runs: same seeds, same weeks");
   const sum = (fn: (r: MeetupRunResult) => number) => meetupRuns.reduce((s, r) => s + fn(r), 0);
   const max = (fn: (r: MeetupRunResult) => number) => meetupRuns.reduce((m, r) => Math.max(m, fn(r)), 0);
 
