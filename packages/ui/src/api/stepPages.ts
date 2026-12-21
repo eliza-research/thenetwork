@@ -27,6 +27,12 @@ const wholeSeconds = (value: string | null): number | undefined => {
  * @model spec/oneStepPage.md
  */
 export async function stepCall(path: string, init: StepRequest): Promise<StepAnswer> {
+  if (init.method === "GET" && (init.json !== undefined || init.form !== undefined)) {
+    throw new Error("stepCall GET cannot carry a json or form body");
+  }
+  if (init.json !== undefined && init.form !== undefined) {
+    throw new Error("stepCall takes either json or form, not both");
+  }
   const headers: Record<string, string> = { ...init.headers, accept: "application/json" };
   let body: string | FormData | undefined;
   if (init.form) body = init.form;
