@@ -22,3 +22,9 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a mover in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("costume designer/costuming is creative, plain designer stays dev_design (review)", () => {
+  expect(parseGigPosting("post a gig: need a costume designer for a play, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need costuming for a play, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need a designer in Brooklyn, $50/hr").category).toBe("dev_design");
+});
