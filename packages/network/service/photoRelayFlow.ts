@@ -135,6 +135,15 @@ function timeWords(at: number, zone: string): string {
 
 const inboundRowOf = (rowId: string) => `msg:${rowId.replace(/^in:/, "")}`;
 
+function renderLinkText(spoken: Spoken, link: string | null): string {
+  if (!spoken.link) return spoken.text;
+  if (link) return spoken.text.replaceAll(LINK, link);
+  return spoken.text
+    .replaceAll(` See it: ${LINK}`, "")
+    .replaceAll(` See them: ${LINK}`, "")
+    .replaceAll(LINK, "");
+}
+
 export class PhotoRelayFlow {
   constructor(private readonly d: PhotoRelayFlowDeps) {}
 
@@ -259,7 +268,7 @@ export class PhotoRelayFlow {
     if (!spoken) return { status: "refused", text: PHOTO_RELAY_TEXT.connectorSay };
     if (!spoken.draft) return { status: spoken.unavailable ? "unavailable" : scene.reading.kind === "take_back" && !spoken.asked ? "done" : "refused", text: spoken.text };
     const saved = await this.d.sql.begin(tx => this.d.relay.saveDraft(tx, { ...spoken.draft!, personId: input.personId, app: input.app, prompt: { via: "send" } }));
-    const body = spoken.link && saved.link ? spoken.text.replaceAll(LINK, saved.link) : spoken.text;
+    const body = renderLinkText(spoken, saved.link);
     const sent = await rt.unitOfWork(net => net.photoNotice(input.memberId as MemberId, saved.promptKey, body, "info", undefined, spoken.link && saved.link ? saved.link : undefined));
     return sent ? { status: "texted", text: PHOTO_RELAY_TEXT.connector } : { status: "unavailable", text: PHOTO_RELAY_TEXT.unavailable };
   }
@@ -516,10 +525,24 @@ export class PhotoRelayFlow {
   }
 
   private async rechosen(who: Who, scene: Scene, draft: PhotoDraft): Promise<Spoken> {
-    const kept = this.slotsOf(scene, draft.proposedIds);
-    const result: PhotoPickResult = kept.length ? { pick: "ProposePhotos", chosen: maskOf(kept.map(s => s.n)) }
-      : scene.slots.length ? { pick: "ListPhotos", chosen: maskOf(scene.slots.map(s => s.n)) } : { pick: "AddPhotosFirst", chosen: 0 };
-    return this.redraft(who, scene, draft, result, draft.wantsSet);
+    const to = draft.purpose === "send" ? draft.recipientMemberId : null;
+    const available = to === null ? scene.slots : scene.slots.filter(s => !s.sharedWith.includes(to));
+    const kept = this.slotsOf(scene, draft.proposedIds).filter(s => to === null || !s.sharedWith.includes(to));
+    let result: PhotoPickResult;
+    if (kept.length) {
+      result = { pick: "ProposePhotos", chosen: maskOf(kept.map(s => s.n)) };
+    } else if (!scene.slots.length) {
+      result = { pick: "AddPhotosFirst", chosen: 0 };
+    } else if (!available.length) {
+      result = { pick: "NoMatchingPhoto", chosen: 0 };
+    } else if (draft.purpose === "delete") {
+      result = { pick: "ChoosePhotos", chosen: maskOf(available.map(s => s.n)) };
+    } else {
+      result = { pick: "ListPhotos", chosen: maskOf(available.map(s => s.n)) };
+    }
+    const spoken = await this.redraft(who, scene, draft, result, draft.wantsSet);
+    if (!spoken.draft && spoken !== UNAVAILABLE) await this.d.sql.begin(tx => this.d.relay.dropDraft(tx, who.personId, who.app));
+    return spoken;
   }
 
   private async consented(who: Who, scene: Scene, draft: PhotoDraft): Promise<{ offered: boolean; text: string }> {
@@ -612,7 +635,7 @@ export class PhotoRelayFlow {
     return this.d.sql.begin(async tx => {
       const done = commit ? await commit(tx) : undefined;
       const saved = await this.d.relay.saveDraft(tx, { ...spoken.draft!, personId: who.personId, app: who.app, prompt });
-      const text = spoken.link && saved.link ? spoken.text.replaceAll(LINK, saved.link) : spoken.text;
+      const text = renderLinkText(spoken, saved.link);
       if (done) await done(text);
       return text;
     });
