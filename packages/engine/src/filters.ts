@@ -683,13 +683,27 @@ function keptAlternates(w: World, c: Candidate): MemberId[] {
   return kept.map(profile => profile.memberId);
 }
 
+function soloPresence(w: World, c: Candidate, start: number, end: number) {
+  const id = c.participants[0]!;
+  const city = c.preferredCity ?? w.get(id)?.m.homeCity;
+  if (!city || !w.pack.geo.markets(w.cfg).includes(city)) return null;
+  const intervals = w.locationCached(id, start, end).get(city) ?? [];
+  const hours = intervals.reduce((s, [a, b]) => s + (b - a), 0) / HOUR;
+  const required = Math.min(w.cfg.minOverlapHours, ((end - start) / HOUR) * 0.99);
+  return hours >= required && intervals.length ? { city, intervals, hours } : null;
+}
+
 /** Resolve the shared city and window after the other checks (ME-011). */
 function presenceReason(w: World, c: Candidate): FilterReason | null {
   const cfg = w.cfg;
   const start = c.fixedWindow?.start ?? w.now;
   const end = c.fixedWindow?.end ?? w.now + cfg.windowDays * DAY;
   if (end <= w.now) return "no_presence_overlap";
-  const ov = w.overlap(c.participants, Math.max(start, w.now), end, c.preferredCity);
+  // A one-participant candidate (network_growth) has no pair to overlap: pair overlap
+  // needs two distinct members, so resolve the solo member's own presence in the
+  // preferred (gap) city instead. Presence is still verified, not waived.
+  const ov = c.participants.length === 1 ? soloPresence(w, c, Math.max(start, w.now), end)
+    : w.overlap(c.participants, Math.max(start, w.now), end, c.preferredCity);
   if (!ov) {
     if (c.lane === "Cofounder" && c.participants.length === 2) {
       const app = isCareerDomain(w.pack.id) ? "career" : "ntwrk";
