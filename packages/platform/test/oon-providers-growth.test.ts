@@ -562,6 +562,9 @@ describe("structured zero-rate gigs are refused", () => {
             { id: "zero", title: "Pickup Flyers", location: "NYC", budgetCents: 0 },
             { id: "paid", title: "Move Boxes", location: "NYC", budgetCents: 15_000 },
             { id: "malformed", title: "Paint Fence", description: "Pay is $500 for the day", location: "NYC", budgetCents: -5 },
+            { id: "stringzero", title: "String Zero", description: "Budget is $500", location: "NYC", budgetCents: "0" },
+            { id: "stringpaid", title: "String Paid", description: "Budget is $500", location: "NYC", budgetCents: "15000" },
+            { id: "oversized", title: "Oversized", description: "Budget is $500", location: "NYC", budgetCents: 6_000_000 },
           ],
         },
       }), { status: 200 })),
@@ -569,6 +572,8 @@ describe("structured zero-rate gigs are refused", () => {
     expect(rahRes.candidates.map(c => [c.id, c.priceCents])).toEqual([
       ["rentahuman:nyc:paid", 15_000],
       ["rentahuman:nyc:malformed", 50_000],
+      ["rentahuman:nyc:stringpaid", 15_000],
+      ["rentahuman:nyc:oversized", undefined],
     ]);
 
     const upworkRes = await new UpworkGigProvider().fetchCandidates(
@@ -578,12 +583,17 @@ describe("structured zero-rate gigs are refused", () => {
           { id: "zero", title: "Free Contract", description: "Build it", budgetCents: 0 },
           { id: "paid", title: "Paid Contract", description: "Build it", budgetCents: 90_000 },
           { id: "malformed", title: "Text Contract", description: "Budget is $500", budgetCents: -5 },
+          { id: "stringzero", title: "String Zero", description: "Budget is $500", budgetCents: "0" },
+          { id: "stringpaid", title: "String Paid", description: "Budget is $500", budgetCents: "15000" },
+          { id: "oversized", title: "Oversized", description: "Budget is $500", budgetCents: 6_000_000 },
         ],
       }), { status: 200 })),
     );
     expect(upworkRes.candidates.map(c => [c.id, c.priceCents])).toEqual([
       ["upwork:paid", 90_000],
       ["upwork:malformed", 50_000],
+      ["upwork:stringpaid", 15_000],
+      ["upwork:oversized", undefined],
     ]);
   });
 
@@ -610,6 +620,12 @@ describe("structured zero-rate gigs are refused", () => {
                 node("blank", { description: "Budget is $500", amount: { rawValue: " ", currency: "USD" } }),
                 node("malformed", { description: "Budget is $600", amount: { rawValue: "abc", currency: "USD" } }),
                 node("absent", { description: "Budget is $700" }),
+                node("oversized", { description: "Budget is $500", amount: { rawValue: "60000", currency: "USD" } }),
+                node("oversizedhourly", {
+                  description: "Budget is $500",
+                  amount: { rawValue: "60000", currency: "USD" },
+                  hourlyBudgetMax: { rawValue: "45" },
+                }),
               ],
             },
           },
@@ -622,6 +638,8 @@ describe("structured zero-rate gigs are refused", () => {
       ["upwork:blank", 50_000],
       ["upwork:malformed", 60_000],
       ["upwork:absent", 70_000],
+      ["upwork:oversized", undefined],
+      ["upwork:oversizedhourly", 4_500],
     ]);
   });
 

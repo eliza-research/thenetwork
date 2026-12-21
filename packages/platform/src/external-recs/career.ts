@@ -253,22 +253,30 @@ const MAX_EXTERNAL_GIG_PRICE_CENTS = 5_000_000;
 type StructuredCents =
   | { state: "valid"; cents: number }
   | { state: "zero" }
+  | { state: "oversized" }
   | { state: "malformed" };
 
 function structuredCents(value: unknown): StructuredCents {
-  if (typeof value !== "number" || !Number.isFinite(value)) return { state: "malformed" };
-  const cents = Math.round(value);
+  const numeric = typeof value === "string" && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value.trim())
+    ? Number(value.trim())
+    : value;
+  if (typeof numeric !== "number" || !Number.isFinite(numeric)) return { state: "malformed" };
+  const cents = Math.round(numeric);
   if (cents === 0) return { state: "zero" };
-  if (cents < 0 || cents > MAX_EXTERNAL_GIG_PRICE_CENTS) return { state: "malformed" };
+  if (cents < 0) return { state: "malformed" };
+  if (cents > MAX_EXTERNAL_GIG_PRICE_CENTS) return { state: "oversized" };
   return { state: "valid", cents };
 }
 
 function firstStructuredCents(values: readonly StructuredCents[]): StructuredCents {
   let sawZero = false;
+  let sawOversized = false;
   for (const parsed of values) {
     if (parsed.state === "valid") return parsed;
     if (parsed.state === "zero") sawZero = true;
+    if (parsed.state === "oversized") sawOversized = true;
   }
+  if (sawOversized) return { state: "oversized" };
   return sawZero ? { state: "zero" } : { state: "malformed" };
 }
 
@@ -1570,7 +1578,9 @@ export class RentAHumanBountiesProvider implements ExternalRecProvider {
       if (structuredBudget.state === "zero") continue;
       const budgetCents = structuredBudget.state === "valid"
         ? structuredBudget.cents
-        : parseCompensationCents(`${title} ${fullDesc}`);
+        : structuredBudget.state === "oversized"
+          ? undefined
+          : parseCompensationCents(`${title} ${fullDesc}`);
       candidates.push({
         id: `rentahuman:${query.city}:${rawId}`,
         provider: this.id,
@@ -1762,7 +1772,8 @@ export class UpworkGigProvider implements ExternalRecProvider {
       if (!Number.isFinite(raw)) return { state: "malformed" };
       const cents = Math.round(raw * 100);
       if (cents === 0) return { state: "zero" };
-      if (cents < 0 || cents > MAX_EXTERNAL_GIG_PRICE_CENTS) return { state: "malformed" };
+      if (cents < 0) return { state: "malformed" };
+      if (cents > MAX_EXTERNAL_GIG_PRICE_CENTS) return { state: "oversized" };
       return { state: "valid", cents };
     };
 
@@ -1786,7 +1797,9 @@ export class UpworkGigProvider implements ExternalRecProvider {
       if (structuredPrice.state === "zero") continue;
       const priceCents = structuredPrice.state === "valid"
         ? structuredPrice.cents
-        : parseCompensationCents(`${title} ${fullDesc}`);
+        : structuredPrice.state === "oversized"
+          ? undefined
+          : parseCompensationCents(`${title} ${fullDesc}`);
       const skillNames = Array.isArray(row.skills)
         ? row.skills
             .map(s => (s && typeof s === "object" && typeof (s as { name?: unknown }).name === "string" ? (s as { name: string }).name : ""))
