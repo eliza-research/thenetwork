@@ -1536,6 +1536,171 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Kannada counterpart feedback, read from one table: every
+// cue is rewritten to the canonical English shape the
+// readers below already read, so "ತುಂಬಾ ಚೆನ್ನಾಗಿತ್ತು",
+// "ನಾವು ಚೆನ್ನಾಗಿ ಹೊಂದಿಕೊಂಡೆವು", "ನಾವು ಹೊಂದಿಕೊಂಡಿಲ್ಲ",
+// "ನನಗೆ ಅಸಹಜ ಅನಿಸಿತು", "ಮತ್ತೆ ಭೇಟಿಯಾಗಲು
+// ಬಯಸುತ್ತೇನೆ" and "ಮತ್ತೆ ಭೇಟಿಯಾಗಲು ಬಯಸುವುದಿಲ್ಲ"
+// land in the same positive / negative / again / decline
+// states as their English forms. The text is NFC normalized
+// first and runs of whitespace collapse to one space, so a
+// double-spaced decline still declines, while the space
+// inside a two-word name is kept. A name sits before
+// "ಅವರನ್ನು" / "ಜೊತೆ" ("ana ಅವರನ್ನು ಮತ್ತೆ ಭೇಟಿಯಾಗಲು
+// ಬಯಸುವುದಿಲ್ಲ", "ಶ್ರೀಮತಿ ana maria ಅವರನ್ನು ಮತ್ತೆ
+// ಭೇಟಿಯಾಗಲು ಬಯಸುವುದಿಲ್ಲ"), so a captured name is one or
+// two full Unicode tokens there (so "ana maria ಅವರನ್ನು
+// ಮತ್ತೆ ಭೇಟಿಯಾಗಲು ಬಯಸುವುದಿಲ್ಲ" keeps the whole name),
+// matched literally and only that name: "josé" is never
+// read as "jos" and declining "robin" never declines
+// "rob". Guards run first: gratitude ("ಧನ್ಯವಾದಗಳು" is
+// thanks, not a repeat), a hedge ("ಖಚಿತವಿಲ್ಲ, ಮತ್ತೆ
+// ಭೇಟಿಯಾಗಲು ಬಯಸುತ್ತೇನೆ", "ಬಹುಶಃ ಮತ್ತೆ ಭೇಟಿಯಾಗಲು
+// ಬಯಸುತ್ತೇನೆ", "ಬಹುಶಃ ana ಅವರನ್ನು ಮತ್ತೆ ಭೇಟಿಯಾಗಲು
+// ಬಯಸುತ್ತೇನೆ") and a negated negative ("ಮಾತುಕತೆ
+// ಬೇಸರವಾಗಿರಲಿಲ್ಲ", "ನನಗೆ ಅಸಹಜ ಅನಿಸಲಿಲ್ಲ") stay unread,
+// matching the English readers; a maybe/hedge prefix before
+// a meet-again cue never sets wouldMeetAgain, the hedge
+// consumes its repeat cue for a named counterpart exactly
+// as for an unnamed one, covers a hedged action
+// ("ಖಚಿತವಿಲ್ಲ, ಮತ್ತೆ ಮಾತನಾಡಲು ಬಯಸುತ್ತೇನೆಯೋ
+// ಇಲ್ಲವೋ"), never swallows a negated decline, and stops at
+// a contrast-clause boundary, so "ಖಚಿತವಿಲ್ಲ, ಆದರೆ ಮತ್ತೆ
+// ಭೇಟಿಯಾಗಲು ಬಯಸುತ್ತೇನೆ" still reads as a yes. A negated
+// meet-again, with the again-adverb in either form ("ಮತ್ತೆ
+// ಭೇಟಿಯಾಗಲು ಬಯಸುವುದಿಲ್ಲ", "ana maria ಅವರನ್ನು ಪುನಃ
+// ಭೇಟಿಯಾಗಲು ಬಯಸುವುದಿಲ್ಲ") and either refusal verb
+// ("ಬಯಸುವುದಿಲ್ಲ" / "ಇಷ್ಟವಿಲ್ಲ"), is a decline, never an
+// again, and is matched before the generic fallback, so
+// praise plus refusal ("ಅವರು ತುಂಬಾ ದಯಾಳು, ಆದರೆ ಮತ್ತೆ
+// ಭೇಟಿಯಾಗಲು ಬಯಸುವುದಿಲ್ಲ") still declines and declining
+// ana never declines marko. Praise and dislike stay
+// anchored to the meeting or the person, and the
+// unrelated-object guard (ಕಾಫಿ, ಸಂಗೀತ, ಸಿನಿಮಾ, ಊಟ) runs
+// before any generic reading, so food, coffee, music,
+// weather, staff and film remarks never read as counterpart
+// sentiment, and a film or a sibling ("ಸಹೋದರನನ್ನು ಮತ್ತೆ
+// ಭೇಟಿಯಾಗಲು ಬಯಸುವುದಿಲ್ಲ", or the affirmative "ಸಹೋದರ
+// ಜೊತೆ ಮತ್ತೆ ಮಾತನಾಡಲು ಬಯಸುತ್ತೇನೆ") never flips the
+// counterpart on file. Chemistry praise ("ನಾವು ಚೆನ್ನಾಗಿ
+// ಹೊಂದಿಕೊಂಡೆವು") rewrites to "really enjoyed", never "we
+// clicked", which the again reader reads as a repeat. A
+// body with no Kannada marker is left untouched. Word
+// boundaries are Unicode lookarounds, since \b is
+// ASCII-only and never fires around Kannada letters.
+const KN_FEEDBACK_MARKER = /(?:ಮತ್ತೆ|ಪುನಃ|ಧನ್ಯವಾದ|ಬಹುಶಃ|ಖಚಿತವಿಲ್ಲ|ಚೆನ್ನಾ|ಮಾತು|ಮಾತನಾಡ|ಭೇಟಿ|ಹೊಂದಿಕೊಂಡ|ಹೊಂದಾಣಿಕೆ|ಕೆಮಿಸ್ಟ್ರಿ|ಬೇಸರ|ಅಸಹಜ|ಒರಟ|ಇಷ್ಟ|ಕಾಫಿ|ಸಿನಿಮಾ|ಸಂಗೀತ|ಸಿಬ್ಬಂದಿ|ನೌಕರ|ರೆಸ್ಟೋರೆಂಟ್|ಹವಾಮಾನ|ಕುರ್ಚಿ|ಸಹೋದರ|ಸಹೋದರಿ|ಒಮ್ಮೆ|ಸಾಧಾರಣ|ಮಜಾ|ನಕ್ಕೆವು|ದಯಾಳು|ಆಸಕ್ತಿ|ಆರಾಮದಾಯಕ|ಸಾಮ್ಯತೆ|ಸಾಮಾನ್ಯ|ನನ್ನ ರೀತಿ|ನನ್ನ ಶೈಲಿ|ವಿಚಿತ್ರ|ಒತ್ತಡ|ಅದ್ಭುತ|ಸುಸ್ತ|ಹಸಿವ|ಮಳೆ|ಊಟ|ಸುಲಭ|ಸಮಯ|ಸರಿಯಾಗಿ|ಒಳ್ಳೆಯ|ವಿನಯ|ಖುಷಿ|ಸಂತೋಷ)/u;
+const KN_WORD = String.raw`[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)?`;
+const KN_NAME_STOP = String.raw`(?:ನಾನು|ನನಗೆ|ನಿಮಗೆ|ನಿಮ್ಮನ್ನು|ಅವನನ್ನು|ಅವಳನ್ನು|ಅವನು|ಅವಳು|ಅವರು|ಅವರನ್ನು|ಅವರ|ಅದು|ನಾವು|ಸಹೋದರ|ಸಹೋದರಿ|ಸಿನಿಮಾ|ಬಹುಶಃ|ಆದರೆ|ಮತ್ತು|ಅಥವಾ|ನಿಜವಾಗಿಯೂ|ಸಂತೋಷದಿಂದ|ಮತ್ತೆ|ಪುನಃ|ಶ್ರೀ|ಶ್ರೀಮತಿ|ಕಾಫಿ|ಸಂಗೀತ|ಊಟ|ತುಂಬಾ|ಇಂದು|ನಾಳೆ|ಈಗ|ನನ್ನ|ಸಿಬ್ಬಂದಿ|ನೌಕರರು|ರೆಸ್ಟೋರೆಂಟ್|ಹವಾಮಾನ|ಕುರ್ಚಿ|ಜೊತೆ|ಜೊತೆಗೆ)`;
+const KN_NAME = String.raw`(?<name>(?!${KN_NAME_STOP}(?![\p{L}\p{M}]))${KN_WORD}(?: (?!${KN_NAME_STOP}(?![\p{L}\p{M}]))${KN_WORD})?)`;
+const KN_FRAME = String.raw`(?:ಅವರನ್ನು|ಅವರ ಜೊತೆಗೆ|ಅವರ ಜೊತೆ|ಜೊತೆಗೆ|ಜೊತೆ)`;
+const KN_WANT_NEG = String.raw`(?:ಬಯಸುವುದಿಲ್ಲ|ಇಷ್ಟವಿಲ್ಲ)`;
+const KN_NAMED_DECLINE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])(?:ಶ್ರೀಮತಿ |ಶ್ರೀ )?${KN_NAME} ${KN_FRAME} (?:ಮತ್ತೆ|ಪುನಃ) (?:ಭೇಟಿಯಾಗಲು|ಮಾತನಾಡಲು) ${KN_WANT_NEG}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const KN_NAMED_DECLINE_LATE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])(?:ಮತ್ತೆ|ಪುನಃ) (?:ಶ್ರೀಮತಿ |ಶ್ರೀ )?${KN_NAME} ${KN_FRAME} (?:ಭೇಟಿಯಾಗಲು|ಮಾತನಾಡಲು) ${KN_WANT_NEG}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const KN_OBJECT = String.raw`(?:ಕಾಫಿ|ಸಂಗೀತ)`;
+const KN_GUARDED_NAME = String.raw`(?:(?!${KN_NAME_STOP}(?![\p{L}\p{M}]))${KN_WORD}(?: (?!${KN_NAME_STOP}(?![\p{L}\p{M}]))${KN_WORD})?)`;
+const KN_REPEAT_CUE = String.raw`(?:(?:ನಾನು )?(?:(?:ಶ್ರೀಮತಿ |ಶ್ರೀ )?${KN_GUARDED_NAME} ${KN_FRAME} )?(?:ಸಂತೋಷದಿಂದ )?(?:ಮತ್ತೆ ಭೇಟಿಯಾಗಲು ಬಯಸುತ್ತೇನೆ|ಮತ್ತೆ ಮಾತನಾಡಲು ಬಯಸುತ್ತೇನೆ|ಮತ್ತೆ ಭೇಟಿಯಾಗಲು ಇಷ್ಟಪಡುತ್ತೇನೆ)|(?:ಅವನನ್ನು|ಅವಳನ್ನು|ನಿಮ್ಮನ್ನು) ಮತ್ತೆ (?:ಭೇಟಿಯಾಗಲು|ಮಾತನಾಡಲು) ಬಯಸುತ್ತೇನೆ|ಮತ್ತೆ ಭೇಟಿಯಾಗೋಣ|ಮುಂದಿನ ಬಾರಿ ಸಂತೋಷದಿಂದ ಭೇಟಿಯಾಗಲು ಬಯಸುತ್ತೇನೆ)`;
+const KN_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "ಧನ್ಯವಾದಗಳು" reads as
+  // "thanks", which the again reader already strips.
+  [/(?<![\p{L}\p{M}])ಮತ್ತೆ ಧನ್ಯವಾದಗಳು(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:ನಿಮಗೆ ತುಂಬಾ ಧನ್ಯವಾದಗಳು|ತುಂಬಾ ಧನ್ಯವಾದಗಳು|ಧನ್ಯವಾದಗಳು)(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or unnamed:
+  // a maybe/hedge prefix before a meet-again cue consumes
+  // its repeat cue within its own clause, stopping at a
+  // contrast-clause boundary ("ಆದರೆ") and never swallowing
+  // a negated decline.
+  [/(?<![\p{L}\p{M}])ಖಚಿತವಿಲ್ಲ,? ಮತ್ತೆ ಮಾತನಾಡಲು ಬಯಸುತ್ತೇನೆಯೋ ಇಲ್ಲವೋ(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])ಖಚಿತವಿಲ್ಲ,? ${KN_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])ಬಹುಶಃ ${KN_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${KN_REPEAT_CUE},? ಆದರೆ ಖಚಿತವಿಲ್ಲ(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film, a
+  // venue or its staff with a feedback adjective is not
+  // counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:ಕಾಫಿ ತುಂಬಾ ಚೆನ್ನಾಗಿತ್ತು|ಊಟ ತುಂಬಾ ಚೆನ್ನಾಗಿತ್ತು|ಸಿನಿಮಾ ತುಂಬಾ ಚೆನ್ನಾಗಿತ್ತು|ಸಿನಿಮಾ ಬೇಸರವಾಗಿತ್ತು|ಸಂಗೀತ ತುಂಬಾ ಚೆನ್ನಾಗಿತ್ತು|ರೆಸ್ಟೋರೆಂಟ್ ತುಂಬಾ ಚೆನ್ನಾಗಿತ್ತು|ರೆಸ್ಟೋರೆಂಟ್ ತುಂಬಾ ಕೆಟ್ಟದಾಗಿತ್ತು)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ಹವಾಮಾನ ತುಂಬಾ (?:ಚೆನ್ನಾಗಿತ್ತು|ಕೆಟ್ಟದಾಗಿತ್ತು)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ಕುರ್ಚಿ ತುಂಬಾ ಗಟ್ಟಿಯಾಗಿತ್ತು(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:ಸಿಬ್ಬಂದಿ|ನೌಕರರು) ತುಂಬಾ (?:ದಯಾಳು ಆಗಿದ್ದರು|ಒರಟಾಗಿದ್ದರು)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:ಸಹೋದರನನ್ನು|ಸಹೋದರಿಯನ್ನು|ಸಹೋದರ ಜೊತೆಗೆ|ಸಹೋದರಿ ಜೊತೆಗೆ|ಸಹೋದರ ಜೊತೆ|ಸಹೋದರಿ ಜೊತೆ) (?:ಮತ್ತೆ|ಪುನಃ) (?:ಭೇಟಿಯಾಗಲು|ಮಾತನಾಡಲು) ${KN_WANT_NEG}(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:ಸಹೋದರನನ್ನು|ಸಹೋದರಿಯನ್ನು|ಸಹೋದರ ಜೊತೆಗೆ|ಸಹೋದರಿ ಜೊತೆಗೆ|ಸಹೋದರ ಜೊತೆ|ಸಹೋದರಿ ಜೊತೆ) ಮತ್ತೆ (?:ಭೇಟಿಯಾಗಲು|ಮಾತನಾಡಲು) ಬಯಸುತ್ತೇನೆ(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ಮತ್ತೆ ಸಿನಿಮಾ ನೋಡಲು ಬಯಸುತ್ತೇನೆ(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the food, coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])ನನಗೆ ${KN_OBJECT} (?:ಇಷ್ಟ|ಇಷ್ಟವಿಲ್ಲ)(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:ಸಂಗೀತ ಕೇಳುವುದು ಇಷ್ಟ|ಸಿನಿಮಾ ನೋಡುವುದು ಇಷ್ಟ)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the negation
+  // reader reads.
+  [/(?<![\p{L}\p{M}])ಮಾತುಕತೆ ಬೇಸರವಾಗಿರಲಿಲ್ಲ(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])ನನಗೆ ಅಸಹಜ ಅನಿಸಲಿಲ್ಲ(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])ಅವರು ಒರಟಾಗಿರಲಿಲ್ಲ(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])ಪರಿಸ್ಥಿತಿ ವಿಚಿತ್ರವಾಗಿರಲಿಲ್ಲ(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])ಭೇಟಿ ತುಂಬಾ ಕೆಟ್ಟದಾಗಿರಲಿಲ್ಲ(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false, never
+  // again=true, and a named decline declines only that name.
+  [KN_NAMED_DECLINE, "don't want to meet them again"],
+  [KN_NAMED_DECLINE_LATE, "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:ಅವನನ್ನು|ಅವಳನ್ನು|ನಿಮ್ಮನ್ನು|ನಾನು)? ?(?:ಮತ್ತೆ|ಪುನಃ) (?:ಭೇಟಿಯಾಗಲು|ಮಾತನಾಡಲು) ${KN_WANT_NEG}(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:ಅವರೊಂದಿಗೆ|ಅವರ ಜೊತೆಗೆ|ಅವರ ಜೊತೆ) (?:ಮತ್ತೆ|ಪುನಃ) ಮಾತನಾಡಲು ${KN_WANT_NEG}(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:ಮತ್ತೆ ಭೇಟಿಯಾಗುವ ಯೋಜನೆ ಇಲ್ಲ|ನಾವು ಮತ್ತೆ ಭೇಟಿಯಾಗುತ್ತೇವೆ ಅಂತ ಅನಿಸುವುದಿಲ್ಲ)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:ನನಗೆ ಒಮ್ಮೆ ಸಾಕು|ಒಮ್ಮೆ ಸಾಕು)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:ಎರಡನೇ ಭೇಟಿ ಬೇಡ|ಮತ್ತೊಂದು ಭೇಟಿ ಬೇಡ)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my type.
+  [/(?<![\p{L}\p{M}])(?:ನಾವು ಹೊಂದಿಕೊಂಡಿಲ್ಲ|ನಮ್ಮ ನಡುವೆ ಕೆಮಿಸ್ಟ್ರಿ ಇಲ್ಲ|ಯಾವುದೇ ಕೆಮಿಸ್ಟ್ರಿ ಇಲ್ಲ)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])(?:ನಮ್ಮಲ್ಲಿ ಏನೂ ಸಾಮ್ಯತೆ ಇಲ್ಲ|ಸಾಮಾನ್ಯ ಆಸಕ್ತಿಗಳಿಲ್ಲ|ಮಾತನಾಡಲು ಏನೂ ಇರಲಿಲ್ಲ)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])(?:ಅವನು ನನ್ನ ರೀತಿಯವನಲ್ಲ|ಅವಳು ನನ್ನ ರೀತಿಯವಳಲ್ಲ|ನನ್ನ ರೀತಿಯವನಲ್ಲ|ನನ್ನ ರೀತಿಯವಳಲ್ಲ|ನನ್ನ ಶೈಲಿಯಲ್ಲ)(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:ನನಗೆ ಸ್ವಲ್ಪವೂ ಇಷ್ಟವಾಗಲಿಲ್ಲ|ನನಗೆ ಏನೂ ಇಷ್ಟವಾಗಲಿಲ್ಲ|ಮಾತುಕತೆ ಚೆನ್ನಾಗಿರಲಿಲ್ಲ|ಮಾತುಕತೆ ಆರಾಮದಾಯಕವಾಗಿರಲಿಲ್ಲ|ಭೇಟಿ ಚೆನ್ನಾಗಿರಲಿಲ್ಲ|ನನಗೆ ಇಷ್ಟವಾಗಲಿಲ್ಲ)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])ಅವರೊಂದಿಗೆ ಮಾತನಾಡುವುದು ಕಷ್ಟವಾಗಿತ್ತು(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:ಅವರು ವಿನಯವಂತರಾಗಿರಲಿಲ್ಲ|ಅವರು ತುಂಬಾ ಒರಟು|ಅವರು ಒರಟಾಗಿದ್ದರು)(?![\p{L}\p{M}])/gu, "rude"],
+  // Negative: awkward, uncomfortable, boring, weird, meh.
+  // Bare adjectives stay anchored to the meeting or the
+  // person, so a self state ("ನಾನು ಸುಸ್ತಾಗಿದ್ದೇನೆ") or a
+  // chair never reads.
+  [/(?<![\p{L}\p{M}])(?:ನನಗೆ ಅಸಹಜ ಅನಿಸಿತು|ನನಗೆ ಒತ್ತಡ ಅನಿಸಿತು)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])ಭೇಟಿ ತುಂಬಾ ಕೆಟ್ಟದಾಗಿತ್ತು(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:ಮಾತುಕತೆ ತುಂಬಾ ಬೇಸರವಾಗಿತ್ತು|ಮಾತುಕತೆ ಬೇಸರವಾಗಿತ್ತು|ಭೇಟಿ ಬೇಸರವಾಗಿತ್ತು|ಬೇಸರವಾಗಿತ್ತು)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:ವಾತಾವರಣ ವಿಚಿತ್ರವಾಗಿತ್ತು|ಪರಿಸ್ಥಿತಿ ವಿಚಿತ್ರವಾಗಿತ್ತು)(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])ಸಾಧಾರಣವಾಗಿತ್ತು(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really enjoyed",
+  // never "we clicked", which the again reader reads as a
+  // repeat.
+  [/(?<![\p{L}\p{M}])(?:ನಾವು ಚೆನ್ನಾಗಿ ಹೊಂದಿಕೊಂಡೆವು|ನಾವು ಪರಸ್ಪರ ಸರಿಯಾಗಿದ್ದೇವೆ|ನಮ್ಮಲ್ಲಿ ತುಂಬಾ ಸಾಮ್ಯತೆ ಇದೆ|ಒಂದೇ ರೀತಿಯ ಆಸಕ್ತಿಗಳಿವೆ)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:ಮಾತನಾಡುವುದು ಸುಲಭವಾಗಿತ್ತು|ಮಾತುಕತೆ ಆರಾಮದಾಯಕವಾಗಿತ್ತು|ನನಗೆ ಆರಾಮದಾಯಕ ಅನಿಸಿತು)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:ಮಾತುಕತೆ ಆಸಕ್ತಿದಾಯಕವಾಗಿತ್ತು|ನಾವು ತುಂಬಾ ನಕ್ಕೆವು|ತುಂಬಾ ಮಜಾ ಬಂತು)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:ನಿಮ್ಮನ್ನು ಭೇಟಿಯಾಗಿ ತುಂಬಾ ಸಂತೋಷವಾಯಿತು|ನಿಮ್ಮನ್ನು ಭೇಟಿಯಾಗಿ ಸಂತೋಷವಾಯಿತು|ಅವಳನ್ನು ಭೇಟಿಯಾಗಿ ಸಂತೋಷವಾಯಿತು|ಅವನನ್ನು ಭೇಟಿಯಾಗಿ ಸಂತೋಷವಾಯಿತು)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:ಸಮಯ ಬೇಗ ಕಳೆಯಿತು|ಒಳ್ಳೆಯ ಸಮಯ ಕಳೆಯಿತು|ಚೆನ್ನಾಗಿ ಸಮಯ ಕಳೆಯಿತು)(?![\p{L}\p{M}])/gu, "had a good time"],
+  [/(?<![\p{L}\p{M}])(?:ಮಾತುಕತೆ ತುಂಬಾ ಚೆನ್ನಾಗಿತ್ತು|ಭೇಟಿ ತುಂಬಾ ಚೆನ್ನಾಗಿತ್ತು|ನನಗೆ ತುಂಬಾ ಚೆನ್ನಾಗಿ ಅನಿಸಿತು|ಅದ್ಭುತವಾಗಿತ್ತು|ತುಂಬಾ ಚೆನ್ನಾಗಿತ್ತು|ತುಂಬಾ ಒಳ್ಳೆಯದಾಗಿತ್ತು)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:ಅವರು ತುಂಬಾ ದಯಾಳು|ಅವರು ತುಂಬಾ ಆಸಕ್ತಿದಾಯಕ|ಅವರು ತುಂಬಾ ಒಳ್ಳೆಯ ವ್ಯಕ್ತಿ)(?![\p{L}\p{M}])/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it
+  // again, with or without the again-adverb. Named forms
+  // first, then the generic fallback.
+  [/(?<![\p{L}\p{M}])ಮುಂದಿನ ಬಾರಿ ಸಂತೋಷದಿಂದ ಭೇಟಿಯಾಗಲು ಬಯಸುತ್ತೇನೆ(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])ಸಂತೋಷದಿಂದ ಮತ್ತೆ ಭೇಟಿಯಾಗಲು ಬಯಸುತ್ತೇನೆ(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:(?:ಶ್ರೀಮತಿ |ಶ್ರೀ )?${KN_GUARDED_NAME} ${KN_FRAME} |ಅವನನ್ನು |ಅವಳನ್ನು |ನಿಮ್ಮನ್ನು |ನಾನು |ನಿಜವಾಗಿಯೂ )?ಮತ್ತೆ (?:ಭೇಟಿಯಾಗಲು|ಮಾತನಾಡಲು) (?:ಬಯಸುತ್ತೇನೆ|ಇಷ್ಟಪಡುತ್ತೇನೆ)(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [/(?<![\p{L}\p{M}])ಮತ್ತೆ ಭೇಟಿಯಾಗೋಣ(?![\p{L}\p{M}])/gu, "want to meet again"],
+];
+function kannadaFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!KN_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(KN_NAMED_DECLINE, keep);
+    out = out.replace(KN_NAMED_DECLINE_LATE, keep);
+  }
+  for (const [rx, repl] of KN_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1716,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = kannadaFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,9 +1769,9 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = kannadaFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
-    const key = name.trim().toLowerCase();
+    const key = name.trim().toLowerCase().normalize("NFC").replace(/[\u2018\u2019\u02bc]/g, "'");
     if (key.length < 2) continue;
     const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     t = t
