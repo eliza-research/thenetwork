@@ -22,7 +22,8 @@
 //    fact is ("gay", "HIV+", "AA", "IVF", "sober"; audit core-1). One- and two-word facts with no
 //    sensitive term stay too generic to match on their own.
 // Matching runs on folded text (NFKC, lowercase, no diacritics, homoglyphs mapped to a Latin skeleton
-// (Cyrillic, Greek, Armenian, Cherokee, small capitals, IPA, regional indicators, Braille), all punctuation and
+// (Cyrillic, Greek, Armenian, Cherokee, small capitals, IPA, regional indicators, Braille, tag
+// characters), all punctuation and
 // whitespace collapsed to one space, letters and digits of every script kept), so "Ｄivorce",
 // "dívorce", "ᴅɪᴠᴏʀᴄᴇ" and "divorce," match, and non-Latin facts are protected too (audit core-3).
 // Contact checks also run on variants with number words, other-script digits, letter O/l inside
@@ -91,13 +92,29 @@ function brailleToLatin(s: string): string {
   return out;
 }
 
+// Tag characters (U+E0000 block) are an invisible encoding of ASCII: U+E0064 is a tag
+// "d", and a whole word spelled in tags renders as nothing in most clients while
+// decoders (and models) read it back as plain text, so "divorce" in tags folded to
+// nothing — the tag characters are format characters, removed below — and passed every
+// check. Read them as the ASCII they encode (U+E0020–U+E007E map to U+0020–U+007E);
+// the deprecated language tag (U+E0001) and the cancel tag (U+E007F) that ends an
+// emoji subdivision flag sequence (🏴 + tag "gbeng" + cancel) drop out, so flags
+// read as their harmless subdivision letters and stay clean.
+function tagToAscii(s: string): string {
+  if (!/[\u{E0000}-\u{E007F}]/u.test(s)) return s;
+  return s.replace(/[\u{E0001}\u{E0020}-\u{E007F}]/gu, c => {
+    const cp = c.codePointAt(0)!;
+    return cp >= 0xe0020 && cp <= 0xe007e ? String.fromCharCode(cp - 0xe0000) : "";
+  });
+}
+
 /**
  * NFKC, lowercase, diacritics removed, homoglyphs mapped. Punctuation kept. Format characters
  * (zero-width and similar) are removed, or replaced by `formatChars`.
  */
 function plain(s: string, formatChars: "" | " " = ""): string {
   if (!/[^\u0000-\u007f]/.test(s)) return s.toLowerCase(); // ASCII: normalization is the identity
-  return brailleToLatin(s)
+  return tagToAscii(brailleToLatin(s))
     .replace(/[\u{1F1E6}-\u{1F1FF}]/gu, c => String.fromCharCode(97 + c.codePointAt(0)! - 0x1f1e6)) // regional indicators 🇩🇮 → "di"
     .normalize("NFKC")
     .normalize("NFKD")
@@ -1147,7 +1164,7 @@ export class LeakGuard {
       if (c.word ? folded.some(f => ` ${f} `.includes(` ${c.folded} `)) : squashed.some(s => s.includes(c.folded))) reasons.add(c.label);
     }
     if (this.canaryShapes) {
-      const nfkc = brailleToLatin(text.normalize("NFKC").replace(/\p{Cf}/gu, ""));
+      const nfkc = tagToAscii(brailleToLatin(text.normalize("NFKC"))).replace(/\p{Cf}/gu, "");
       if (CANARY_SHAPES.some(re => re.test(nfkc))) reasons.add("canary:shape");
     }
     for (const f of folded) {
