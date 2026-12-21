@@ -33,8 +33,11 @@ const LABELS: Record<string, string> = { player: "You", engine: "engine-v1", net
 
 export function scoreboard(opps: Iterable<ObsOpportunity>, extra: Record<string, number> = {}): ScoreLine[] {
   const by = new Map<string, ObsOpportunity[]>();
+  const seen = new Set<string>();
   for (const o of opps) {
     if (o.source === "shadow" || o.source === "scenario") continue;
+    // The same opportunity listed twice (a re-read page, a merged source) is one proposal, scored once.
+    if (typeof o.id === "string" && o.id) { if (seen.has(o.id)) continue; seen.add(o.id); }
     if (!by.has(o.source)) by.set(o.source, []);
     by.get(o.source)!.push(o);
   }
@@ -100,7 +103,13 @@ export const MISSIONS: MissionDef[] = [
 ];
 
 export function evaluateMissions(opps: Iterable<ObsOpportunity>, ctx: MissionContext, prev: Mission[] = []): Mission[] {
-  const player = [...opps].filter(o => o.source === "player");
+  const seen = new Set<string>();
+  const player = [...opps].filter(o => {
+    if (o.source !== "player") return false;
+    // A repeated listing of one opportunity must not pad mission counts (e.g. do_no_harm's 3 proposals).
+    if (typeof o.id === "string" && o.id) { if (seen.has(o.id)) return false; seen.add(o.id); }
+    return true;
+  });
   return MISSIONS.map(m => {
     const before = prev.find(x => x.id === m.id);
     if (before?.done) return before; // missions stay done
