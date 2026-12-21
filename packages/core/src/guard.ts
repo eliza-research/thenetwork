@@ -150,11 +150,27 @@ function vsBytesToText(s: string): string {
 // below would delete them and a word spelled in them would fold to nothing. Read them as
 // the letters they show, like the regional indicators in plain(). The word squares are
 // outside both ranges and keep their current reading.
+//
+// The enclosed digit families below are the digit twin of that gap: double-circled
+// (U+24F5-U+24FE), dingbat negative circled (U+2776-U+277F), dingbat circled sans
+// (U+2780-U+2789) and dingbat negative circled sans (U+278A-U+2792) digits have no
+// NFKC decomposition either (the plain circled digits ①-⑳ and ⓪ do, and already
+// fold). They survive the collapse as category No but are not ASCII digits, so a
+// phone number, exact identifier or canary spelled in them ("❷❶❷-❺❺❺-⓪❶⓪❷",
+// "maya-❹❽❷❶") matched no digit pattern and passed every check. Read each glyph as
+// the digit it shows; the three "10" glyphs (⓾, ❿, ➉) read as "10", like ⑩ under NFKC.
 function decorativeLettersToAscii(s: string): string {
   return s
     .replace(/[\u{1F150}-\u{1F169}]/gu, c => String.fromCharCode(97 + c.codePointAt(0)! - 0x1f150))
     .replace(/[\u{1F170}-\u{1F189}]/gu, c => String.fromCharCode(97 + c.codePointAt(0)! - 0x1f170))
-    .replace(/\u{1F18E}/gu, "ab");
+    .replace(/\u{1F18E}/gu, "ab")
+    .replace(/[\u24F5-\u24FD]/gu, c => String(c.codePointAt(0)! - 0x24f4))
+    .replace(/\u24FE/gu, "10")
+    .replace(/[\u2776-\u277E]/gu, c => String(c.codePointAt(0)! - 0x2775))
+    .replace(/\u277F/gu, "10")
+    .replace(/[\u2780-\u2788]/gu, c => String(c.codePointAt(0)! - 0x277f))
+    .replace(/\u2789/gu, "10")
+    .replace(/[\u278A-\u2792]/gu, c => String(c.codePointAt(0)! - 0x2789));
 }
 
 function plain(s: string, formatChars: "" | " " = ""): string {
