@@ -21,7 +21,7 @@ export function visibleProfiles(s: FriendshipSnapshot): Map<MemberId, VisiblePro
   const out = new Map<MemberId, VisibleProfile>();
   const held = new Set(s.safetyHolds.filter(h => h.from <= s.now && (h.to === undefined || h.to > s.now)).map(h => h.memberId));
   const liked = new Map<MemberId, number>();
-  for (const f of s.feedback) if (f.wouldMeetAgain) liked.set(f.about, (liked.get(f.about) ?? 0) + 1);
+  for (const f of s.feedback) if (f.wouldMeetAgain && f.from !== f.about) liked.set(f.about, (liked.get(f.about) ?? 0) + 1);
   for (const m of s.members) {
     const h = hoodForCity(m.homeCity, s.presence.find(p => p.memberId === m.id && p.type === "home")?.areas[0]);
     out.set(m.id, { id: m.id, claimedAge: m.age, adult: canBeMatched(m.age), home: h?.id, zone: h?.zone, borough: h?.borough, activities: [], free: [], tolerance: DEFAULT_TOLERANCE, held: held.has(m.id), liked: liked.get(m.id) ?? 0 });
