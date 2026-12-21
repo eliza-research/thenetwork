@@ -25,3 +25,8 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a mover in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("draftswoman/draftswomen forms are dev_design (reviewer)", () => {
+  expect(parseGigPosting("post a gig: need a draftswoman in Brooklyn, $50/hr").category).toBe("dev_design");
+  expect(parseGigPosting("post a gig: need 2 draftswomen in Brooklyn, $50/hr")).toMatchObject({ category: "dev_design", slots: 2 });
+});
