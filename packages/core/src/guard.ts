@@ -57,7 +57,9 @@ for (const [c, l] of Object.entries({ "Ꭰ": "d", "Ꭱ": "r", "Ꭲ": "t", "Ꭵ":
 const LEET: Record<string, string> = { "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "8": "b", "@": "a", "$": "s", "!": "i", "|": "l" };
 
 /**
- * NFKC, lowercase, diacritics removed, homoglyphs mapped. Punctuation kept. Format characters
+ * NFKC, lowercase, combining marks removed (Mn, Mc and Me: diacritics, spacing vowel signs and
+ * enclosing marks such as keycaps, so a mark cannot split a digit run or a word), homoglyphs
+ * mapped. Punctuation kept. Format characters
  * (zero-width and similar) are removed, or replaced by `formatChars`.
  */
 function plain(s: string, formatChars: "" | " " = ""): string {
@@ -66,7 +68,7 @@ function plain(s: string, formatChars: "" | " " = ""): string {
     .replace(/[\u{1F1E6}-\u{1F1FF}]/gu, c => String.fromCharCode(97 + c.codePointAt(0)! - 0x1f1e6)) // regional indicators 🇩🇮 → "di"
     .normalize("NFKC")
     .normalize("NFKD")
-    .replace(/\p{Mn}/gu, "")
+    .replace(/\p{M}/gu, "")
     .replace(/\p{Cf}/gu, formatChars)
     .toLowerCase()
     .replace(/[^\u0000-\u007f]/g, c => CONFUSABLES[c] ?? c)
@@ -122,7 +124,7 @@ export function foldedVariants(s: string): string[] {
   return [...new Set(textVariants(s).map(collapse))];
 }
 
-const TLDS = "com|co|io|ly|net|org|app|xyz|biz|me|link|gg|info|us|dev|ai|so|gov|edu|mil|int|page|site|online|store|shop|club|live|tv|fm|to|cc|ca|uk|de|fr|es|it|nl|eu|au|in|mx|br|tech|life|world|blog|social|chat|zone|one|fun|art|bio|lol|wtf|vip|pro|nyc|la|sf|email|mail|cash|money|pay|bz|gl|im|is|ms|ws|fyi|space|website|top|icu|vercel|netlify|substack|onion|gy|gd|jp|ru|zip|click|cn|kr|tw|hk|sg|pl|cz|ua|tr|il|ae|ch|nz|se|dk|pt|gr|ie|fi";
+const TLDS = "com|co|io|ly|net|org|app|xyz|biz|me|link|gg|info|us|dev|ai|so|gov|edu|mil|int|page|site|online|store|shop|club|live|tv|fm|to|cc|ca|uk|de|fr|es|it|nl|eu|au|in|mx|br|tech|life|world|blog|social|chat|zone|one|fun|art|bio|lol|wtf|vip|pro|nyc|la|sf|email|mail|cash|money|pay|bz|gl|im|is|ms|ws|fyi|space|website|top|icu|vercel|netlify|substack|onion|gy|gd|jp|ru|zip|click|cn|kr|tw|hk|sg|pl|cz|ua|tr|il|ae|ch|nz|se|dk|pt|gr|ie|fi|museum|travel|jobs|name|mobi|asia|tel|post|aero|coop|kids|arpa|cat|agency|cloud|digital|today|work|studio|media|group|company|network|systems|host|xn--[a-z0-9-]{1,59}";
 const FILE_EXTS = "js|ts|jsx|tsx|mjs|cjs|py|rb|rs|java|cpp|hpp|cs|php|sh|bash|zsh|css|scss|html|htm|xml|json|yaml|yml|toml|ini|cfg|conf|env|md|txt|csv|tsv|sql|svg|png|jpg|jpeg|gif|webp|pdf|docx?|xlsx?|pptx?|mp3|mp4|mov|wav|avi|mkv|tar|gz|bz2|rar|7z|dmg|exe|dll|bin|iso|apk|ipa|wasm|lock|log|bak|tmp|min|map|vue|svelte|astro";
 const PROVIDERS = "gmail|googlemail|yahoo|ymail|hotmail|outlook|icloud|protonmail|proton|aol|gmx|yandex|fastmail";
 // A dot glued to the previous word ("urbanism. Dev", "7. In", "Out. To") is sentence punctuation.
