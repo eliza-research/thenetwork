@@ -1554,7 +1554,10 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // Unicode tokens before "bilan" (so "Ana Maria bilan yana
 // uchrashishni xohlamayman" keeps the whole name), matched
 // literally and only that name: "José" is never read as
-// "Jos" and declining "Robin" never declines "Rob".
+// "Jos", declining "Robin" never declines "Rob", and a
+// name starting outside ASCII ("Éva", "Ана") is captured
+// whole, never truncated to "Va" or lost to the generic
+// fallback.
 // Guards run first: gratitude ("rahmat" is thanks, not a
 // repeat), a hedge ("ishonchim komil emas, yana
 // uchrashishni xohlayman", "balki yana uchrashishni
@@ -1563,8 +1566,10 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // emas edi", "o'zimni noqulay his qilmadim") stay unread,
 // matching the English readers; a maybe/hedge prefix before
 // a meet-again cue never sets wouldMeetAgain, the hedge
-// consumes its repeat cue for a named counterpart exactly
-// as for an unnamed one, covers a hedged action
+// consumes its repeat cue for a named or pronoun
+// counterpart ("balki u bilan yana uchrashishni
+// xohlayman") exactly as for an unnamed one, covers a
+// hedged action
 // ("ishonchim komil emas, yana gaplashishni xohlaymanmi
 // yoki yo'q"), never swallows a negated decline, and stops
 // at a contrast-clause boundary, so "ishonchim komil emas,
@@ -1591,7 +1596,7 @@ const UZ_TOKEN = String.raw`[\p{L}][\p{L}\p{M}'-]*`;
 const UZ_NAME_STOP = String.raw`(?:yana|boshqa|lekin|balki|ham|juda|u|sen|men|biz|ular|film|akam|opam|ukam|singlim|janob|xonim|keyingi|haqiqatan|mamnuniyat)`;
 const UZ_NAME = String.raw`(?<name>(?!${UZ_NAME_STOP}(?![\p{L}\p{M}]))${UZ_TOKEN}(?: (?!${UZ_NAME_STOP}(?![\p{L}\p{M}]))${UZ_TOKEN})?)`;
 const UZ_NAMED_DECLINE = new RegExp(
-  String.raw`\b(?:janob |xonim )?${UZ_NAME} bilan (?:yana|boshqa) (?:uchrashishni|gaplashishni) (?:xohlamayman|istamayman)\b`,
+  String.raw`(?<![\p{L}\p{M}\p{N}_'-])(?:janob |xonim )?${UZ_NAME} bilan (?:yana|boshqa) (?:uchrashishni|gaplashishni) (?:xohlamayman|istamayman)\b`,
   "gu",
 );
 const UZ_NAMED_DECLINE_LATE = new RegExp(
@@ -1600,7 +1605,7 @@ const UZ_NAMED_DECLINE_LATE = new RegExp(
 );
 const UZ_OBJECT = String.raw`(?:qahvani|musiqani|filmni|ovqatni)`;
 const UZ_GUARDED_TOKEN = String.raw`(?!${UZ_NAME_STOP}(?![\p{L}\p{M}]))${UZ_TOKEN}`;
-const UZ_REPEAT_CUE = String.raw`(?:(?:${UZ_GUARDED_TOKEN}(?: ${UZ_GUARDED_TOKEN})? bilan )?(?:yana|boshqa) (?:uchrashishni|gaplashishni|ko'rishishni) (?:xohlayman|istayman)|(?:yana|boshqa) (?:${UZ_GUARDED_TOKEN}(?: ${UZ_GUARDED_TOKEN})? bilan )?(?:uchrashishni|gaplashishni) (?:xohlayman|istayman)|mamnuniyat bilan yana uchrashaman|yana uchrashaylik)`;
+const UZ_REPEAT_CUE = String.raw`(?:(?:u|sen) bilan (?:yana|boshqa) (?:uchrashishni|gaplashishni) (?:xohlayman|istayman)|(?:yana|boshqa) (?:u|sen) bilan (?:uchrashishni|gaplashishni) (?:xohlayman|istayman)|(?:${UZ_GUARDED_TOKEN}(?: ${UZ_GUARDED_TOKEN})? bilan )?(?:yana|boshqa) (?:uchrashishni|gaplashishni|ko'rishishni) (?:xohlayman|istayman)|(?:yana|boshqa) (?:${UZ_GUARDED_TOKEN}(?: ${UZ_GUARDED_TOKEN})? bilan )?(?:uchrashishni|gaplashishni) (?:xohlayman|istayman)|mamnuniyat bilan yana uchrashaman|yana uchrashaylik)`;
 const UZ_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "rahmat" reads as "thanks",
   // which the again reader already strips.
@@ -1682,6 +1687,7 @@ const UZ_FEEDBACK_TABLE: [RegExp, string][] = [
   [new RegExp(String.raw`\b(?:janob |xonim )?${UZ_GUARDED_TOKEN}(?: ${UZ_GUARDED_TOKEN})? bilan yana (?:uchrashishni|gaplashishni) (?:xohlayman|istayman)\b`, "gu"), "want to meet again"],
   [new RegExp(String.raw`\byana (?:janob |xonim )?${UZ_GUARDED_TOKEN}(?: ${UZ_GUARDED_TOKEN})? bilan (?:uchrashishni|gaplashishni) (?:xohlayman|istayman)\b`, "gu"), "want to meet again"],
   [/\b(?:u|sen) bilan yana (?:uchrashishni|gaplashishni) (?:xohlayman|istayman)\b/gu, "want to meet again"],
+  [/\byana (?:u|sen) bilan (?:uchrashishni|gaplashishni) (?:xohlayman|istayman)\b/gu, "want to meet again"],
   [/\b(?:haqiqatan ham yana|yana) (?:uchrashishni|gaplashishni|ko'rishishni) (?:xohlayman|istayman)\b/gu, "want to meet again"],
   [/\bkeyingi safar mamnuniyat bilan uchrashaman\b/gu, "want to meet again"],
   [/\bmamnuniyat bilan yana uchrashaman\b/gu, "want to meet again"],
