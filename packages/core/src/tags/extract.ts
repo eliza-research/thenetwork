@@ -164,6 +164,7 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
       }
     }
 
+    let negatedInterestListEnd = -1;
     for (let i = 0; i < words.length; i++) {
       let node: TrieNode | undefined = ALIAS_TRIE;
       let best: { target: AliasTarget; end: number } | undefined;
@@ -209,9 +210,20 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
         .slice(Math.max(0, i - 7), i)
         .filter((_, k) => (wordRawOffsets[Math.max(0, i - 7) + k] ?? 0) > prevComma)
         .join(" ");
+      // A bare alias joined by "or"/"nor" to a refused interest shares the
+      // refusal ("not really a fan of bouldering or pottery"); any other
+      // intervening word is a new predicate and stops the inheritance.
+      const joinedRefusedList =
+        negatedInterestListEnd >= 0 &&
+        i === negatedInterestListEnd + 2 &&
+        (words[i - 1] === "or" || words[i - 1] === "nor") &&
+        !rawClause
+          .slice(wordRawOffsets[negatedInterestListEnd]! + words[negatedInterestListEnd]!.length, tagRawOffset)
+          .includes(",");
+      const negatedInterest = NEGATED_INTEREST_RE.test(extendedWindow) || joinedRefusedList;
+      negatedInterestListEnd = negatedInterest ? best.end : -1;
       const negated =
-        hasActiveNegation(commaSegmentBefore, dealbreakerClause) ||
-        NEGATED_INTEREST_RE.test(extendedWindow);
+        hasActiveNegation(commaSegmentBefore, dealbreakerClause) || negatedInterest;
       const polarity = defaultPolarityFor(nodeMeta.facet, best.target, beforeWindow, negated);
       const tagEnd = wordRawOffsets[best.end]! + words[best.end]!.length;
       const filterMode = defaultFilterModeFor(polarity, best.target, commaSegment, rawClause.slice(tagEnd));
