@@ -1,5 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import type { Clock } from "../../core/src/clock.ts";
+import type { Clock } from "@thenetwork/core";
 import { canBeMatched, canJoin, isMinor } from "../../core/src/policy.ts";
 import { teenReady } from "@thenetwork/core/rules/friendIntroAge";
 
@@ -86,6 +86,114 @@ export class BiometricRetentionProhibitedError extends Error {
   }
 }
 
+/** True when decoded bytes start with a raster image signature. */
+function hasImageMagic(bytes: Buffer): boolean {
+  if (bytes.length < 12) return false;
+  const startsWith = (magic: readonly number[], offset = 0): boolean =>
+    magic.every((byte, index) => bytes[offset + index] === byte);
+  if (startsWith([0xff, 0xd8, 0xff])) return true; // JPEG
+  if (startsWith([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return true; // PNG
+  if (startsWith([0x47, 0x49, 0x46, 0x38])) return true; // GIF
+  if (startsWith([0x52, 0x49, 0x46, 0x46]) && startsWith([0x57, 0x45, 0x42, 0x50], 8)) return true; // WebP
+  if (startsWith([0x42, 0x4d])) return true; // BMP
+  if (startsWith([0x49, 0x49, 0x2a, 0x00]) || startsWith([0x4d, 0x4d, 0x00, 0x2a])) return true; // TIFF
+  if (startsWith([0x66, 0x74, 0x79, 0x70], 4)) return true; // HEIC/AVIF ftyp box
+  return false;
+}
+
+/**
+ * True when decoded bytes are a raw little-endian float32 face template: at least
+ * 64 components, all finite and within [-1, 1], at least 90% non-integer and
+ * distinct, at least 10% of each sign, and unit L2 norm. Ordinary numeric data
+ * (scores, distributions, unnormalized weights) does not carry this signature.
+ */
+function isFloat32Template(bytes: Buffer): boolean {
+  if (bytes.length < 64 * 4 || bytes.length % 4 !== 0 || bytes.length > 16_384) return false;
+  const count = bytes.length / 4;
+  let normSq = 0;
+  let positives = 0;
+  let negatives = 0;
+  let nonIntegers = 0;
+  const distinct = new Set<number>();
+  for (let i = 0; i < count; i++) {
+    const v = bytes.readFloatLE(i * 4);
+    if (!Number.isFinite(v) || v < -1 || v > 1) return false;
+    if (v > 0) positives++;
+    else if (v < 0) negatives++;
+    if (!Number.isInteger(v)) nonIntegers++;
+    distinct.add(v);
+    normSq += v * v;
+  }
+  const norm = Math.sqrt(normSq);
+  return (
+    norm >= 0.99 && norm <= 1.01 &&
+    positives >= count * 0.1 && negatives >= count * 0.1 &&
+    nonIntegers >= count * 0.9 && distinct.size >= count * 0.9
+  );
+}
+
+/**
+ * Decodes a candidate base64/base64url string (whitespace tolerated) and returns
+ * its bytes, or null when the string is not well-formed base64 of at least 12
+ * decoded bytes. Pure-hex strings (token digests) never decode here.
+ */
+function decodeBase64Candidate(value: string): Buffer | null {
+  const compact = value.replace(/\s+/g, "");
+  if (compact.length < 16) return null; // fewer than 12 decoded bytes: no image header
+  if (/^[0-9a-fA-F]+$/.test(compact)) return null; // hex token fields
+  const normalized = compact.replace(/-/g, "+").replace(/_/g, "/");
+  const body = normalized.replace(/=+$/, "");
+  if (normalized.length - body.length > 2) return null;
+  if (!/^[A-Za-z0-9+/]+$/.test(body)) return null;
+  if (body.length % 4 === 1) return null;
+  const bytes = Buffer.from(body, "base64");
+  return bytes.length >= 12 ? bytes : null;
+}
+
+/** True when one base64 layer decodes to an image or a float32 face template. */
+function sniffBase64Payload(value: string): boolean {
+  const bytes = decodeBase64Candidate(value);
+  return bytes !== null && (hasImageMagic(bytes) || isFloat32Template(bytes));
+}
+
+/**
+ * True when a string is base64 whose decoded text is itself base64 (or an image
+ * data URI) carrying an image or face template. Single-encoded payloads are not
+ * this function's concern; only the extra encoding layer is unwrapped here.
+ */
+function isDoubleEncodedPayload(value: string): boolean {
+  const outer = decodeBase64Candidate(value);
+  if (outer === null) return false;
+  let inner = outer.toString("utf8").trim();
+  const uri = /^data:image\/[a-z0-9.+-]+;base64,/i.exec(inner);
+  if (uri) inner = inner.slice(uri[0].length);
+  return sniffBase64Payload(inner);
+}
+
+/** Collects the string leaves of a (possibly nested) array; false on any non-string leaf. */
+function collectChunkStrings(value: unknown, out: string[]): boolean {
+  if (typeof value === "string") {
+    if (value.replace(/\s+/g, "").length > 0) out.push(value);
+    return true;
+  }
+  if (!Array.isArray(value)) return false;
+  return value.every((item) => collectChunkStrings(item, out));
+}
+
+/**
+ * True when an array carries one base64 payload split across two or more string
+ * elements (nested arrays included) whose concatenation decodes to an image or a
+ * face template. Each chunk alone is too short or misaligned to sniff, so the
+ * joined form is what must be checked. Single-string payloads stay with the
+ * per-string checks; arrays of ordinary words, ids, or text chunks join to
+ * bytes without an image/template signature and stay allowed.
+ */
+function isSplitBase64Payload(value: unknown): boolean {
+  const chunks: string[] = [];
+  if (!collectChunkStrings(value, chunks) || chunks.length < 2) return false;
+  return sniffBase64Payload(chunks.join(""));
+}
+
 /**
  * Recursively asserts that a payload carries ZERO raw government ID scans, selfies, or
  * biometric templates. Throws `BiometricRetentionProhibitedError` on any violation.
@@ -100,12 +208,18 @@ export function assertZeroBiometricRetention(payload: unknown, depth = 0): void 
       if (/^data:image\/[a-z0-9.+-]+;base64,/i.test(value)) {
         throw new BiometricRetentionProhibitedError(key);
       }
+      if (isDoubleEncodedPayload(value)) {
+        throw new BiometricRetentionProhibitedError(key);
+      }
       continue;
     }
     if (value === null || value === undefined || typeof value !== "object") continue;
     if (seen.has(value)) continue;
     seen.add(value);
     if (Array.isArray(value)) {
+      if (isSplitBase64Payload(value)) {
+        throw new BiometricRetentionProhibitedError(key);
+      }
       for (const item of value) stack.push({ value: item, key });
       continue;
     }
@@ -159,6 +273,24 @@ export function verifyAgeAssuranceSignature(
   const b = Buffer.from(expected, "hex");
   if (a.length !== b.length) return false;
   return timingSafeEqual(a, b);
+}
+
+function tokenFailure(
+  token: SignedAgeAssuranceToken,
+  secret: string,
+  nowMs: number,
+  issuer?: string,
+): AgeAssuranceVerificationResult | undefined {
+  const denied = { ok: false, canJoinPlatform: false, isMinorBand: true, canBeAdultMatched: false };
+  if (typeof token.provider !== "string" || !token.provider.trim() || (issuer !== undefined && token.provider !== issuer) ||
+      !["under_13", "minor_13_17", "adult_18_plus"].includes(token.ageBand) ||
+      !Number.isSafeInteger(token.issuedAtMs) || !Number.isSafeInteger(token.expiresAtMs) ||
+      token.expiresAtMs < token.issuedAtMs || !verifyAgeAssuranceSignature(token, secret)) {
+    return { ...denied, reason: "invalid_signature" };
+  }
+  if (nowMs > token.expiresAtMs || token.issuedAtMs > nowMs + 60_000) {
+    return { ...denied, reason: "token_expired" };
+  }
 }
 
 export function ageBandFromBirthDate(birthDate: string, asOfMs: number): VerifiedAgeBand | null {
@@ -236,25 +368,8 @@ export class MemoryAgeAssuranceAdapter implements AgeAssuranceAdapter {
 
   async verifyToken(token: SignedAgeAssuranceToken): Promise<AgeAssuranceVerificationResult> {
     assertZeroBiometricRetention(token);
-    const nowMs = this.clock.now();
-    if (!verifyAgeAssuranceSignature(token, this.secret)) {
-      return {
-        ok: false,
-        reason: "invalid_signature",
-        canJoinPlatform: false,
-        isMinorBand: true,
-        canBeAdultMatched: false,
-      };
-    }
-    if (nowMs > token.expiresAtMs || token.issuedAtMs > nowMs + 60_000) {
-      return {
-        ok: false,
-        reason: "token_expired",
-        canJoinPlatform: false,
-        isMinorBand: true,
-        canBeAdultMatched: false,
-      };
-    }
+    const failure = tokenFailure(token, this.secret, this.clock.now(), this.provider);
+    if (failure) return failure;
     if (this.usedNonces.has(token.nonce)) {
       return {
         ok: false,
@@ -325,24 +440,8 @@ export class HttpAgeAssuranceAdapter implements AgeAssuranceAdapter {
 
   async verifyToken(token: SignedAgeAssuranceToken): Promise<AgeAssuranceVerificationResult> {
     assertZeroBiometricRetention(token);
-    if (!verifyAgeAssuranceSignature(token, this.secret)) {
-      return {
-        ok: false,
-        reason: "invalid_signature",
-        canJoinPlatform: false,
-        isMinorBand: true,
-        canBeAdultMatched: false,
-      };
-    }
-    if (this.clock.now() > token.expiresAtMs) {
-      return {
-        ok: false,
-        reason: "token_expired",
-        canJoinPlatform: false,
-        isMinorBand: true,
-        canBeAdultMatched: false,
-      };
-    }
+    const failure = tokenFailure(token, this.secret, this.clock.now());
+    if (failure) return failure;
     const res = await this.fetchImpl(`${this.baseUrl}/verify`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -473,7 +572,7 @@ export class AgeVelocityMonitor {
       (hadLoveEnrollment && (band === "minor_13_17" || band === "under_13")) ||
       (sub.app === "love" && (band === "minor_13_17" || band === "under_13" || hadMinorClaim))
     ) {
-      reasons.push("cross_app_love_date_minor_conflict");
+      reasons.push("cross_app_love_minor_conflict");
     }
     if (recentDifferentAccounts.size >= 2 && distinctBirthDates.size > 0 && !distinctBirthDates.has(sub.birthDate)) {
       reasons.push("multi_account_dob_probing_velocity");

@@ -243,7 +243,7 @@ describe("Privacy-Preserving Age-Assurance Adapter & Loopback Twin (Issue #1684)
     expect(pivot.ageConflict).toBe(true);
     expect(pivot.teenReady).toBe(false);
     expect(pivot.escalateToHeldForStaff).toBe(true);
-    expect(pivot.reasons).toContain("cross_app_love_date_minor_conflict");
+    expect(pivot.reasons).toContain("cross_app_love_minor_conflict");
     expect(pivot.reasons).toContain("multi_account_dob_probing_velocity");
   });
 
@@ -263,5 +263,51 @@ describe("Privacy-Preserving Age-Assurance Adapter & Loopback Twin (Issue #1684)
     const cyclic: Record<string, unknown> = { note: "ok" };
     cyclic.self = cyclic;
     expect(() => assertZeroBiometricRetention(cyclic)).not.toThrow();
+  });
+
+  test("zero-retention guard rejects split and double-encoded base64 image payloads", () => {
+    const jpegB64 = Buffer.from([
+      0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
+      0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0xff, 0xdb, 0x00, 0x43,
+      0x00, 0x08, 0x06, 0x06, 0x07, 0x06, 0x05, 0x08,
+    ]).toString("base64");
+    const chunk = (s: string, n: number): string[] => {
+      const out: string[] = [];
+      for (let i = 0; i < s.length; i += n) out.push(s.slice(i, i + n));
+      return out;
+    };
+    const dbl = (s: string): string => Buffer.from(s, "utf8").toString("base64");
+
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { chunks: chunk(jpegB64, 12) } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({
+        metadata: { parts: [jpegB64.slice(0, 10), jpegB64.slice(10)] },
+      }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { notes: dbl(jpegB64) } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({
+        metadata: { blob: dbl(`data:image/png;base64,${jpegB64}`) },
+      }),
+    ).toThrow(BiometricRetentionProhibitedError);
+
+    const textB64 = Buffer.from(
+      "vendor attestation blob: subject verified adult, no image attached here",
+      "utf8",
+    ).toString("base64");
+    expect(() =>
+      assertZeroBiometricRetention({
+        metadata: {
+          tags: ["verified", "adult", "carrier"],
+          notes: chunk(textB64, 16),
+          ref: dbl(textB64),
+          scores: [0.91, 0.05, 0.03, 0.01],
+        },
+      }),
+    ).not.toThrow();
   });
 });
