@@ -245,8 +245,12 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
   const cookieName = (id: McpAppId, host?: McpAppId) => host === "ntwrk" && id !== host && !p.cloudAuthorityRequired?.(id)
     ? `${secure ? "__Host-" : ""}mcp_sid_${id}`
     : p.cookieName?.(id) ?? "__Host-sid";
+  const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+  const maxAgeSeconds = typeof p.sessionMaxAge === "number" && Number.isFinite(p.sessionMaxAge) && p.sessionMaxAge > 0
+    ? Math.floor(p.sessionMaxAge)
+    : 30 * 24 * 3600;
   const siteCookie = (name: string, token: string) =>
-    `${name}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${p.sessionMaxAge ?? 30 * 24 * 3600}${secure ? "; Secure" : ""}`;
+    `${name}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secure ? "; Secure" : ""}`;
   return {
     cloudAuthorityRequired: p.cloudAuthorityRequired,
     beginCloudOAuth: p.beginCloudOAuth,
@@ -328,7 +332,7 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
       let exchangeEnabled = isAdult ? base.exchangeEnabled : undefined;
       if (isAdult && exchangeEnabled === undefined) {
         const ms = await p.store.memberships(personId);
-        const prefsHost = ms.find(m => m.state !== "removed" && m.state !== "invited" && typeof m.profile?.lanesPreferences === "object" && m.profile.lanesPreferences !== null);
+        const prefsHost = ms.find(m => m.state !== "removed" && m.state !== "invited" && isPlainObject(m.profile?.lanesPreferences));
         const raw = (prefsHost?.profile?.lanesPreferences as { exchangeEnabled?: unknown } | undefined)?.exchangeEnabled;
         if (typeof raw === "boolean") exchangeEnabled = raw;
       }
@@ -355,7 +359,11 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
         originBrand: id,
         source: "mcp",
       }));
-      const ok = res.blocked.length === 0 || res.applied.enabled.length > 0 || res.applied.disabled.length > 0 || res.workModes !== undefined;
+      const requestedWorkModes = isPlainObject(input.workModes) && Object.keys(input.workModes).length > 0;
+      const ok = res.blocked.length === 0
+        || res.applied.enabled.length > 0
+        || res.applied.disabled.length > 0
+        || (requestedWorkModes && res.workModes !== undefined);
       return {
         ok,
         enabledDomains: res.enabledDomains,
@@ -429,9 +437,9 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
       const { firstName, profile } = own.membership;
       const isAdult = canBeMatched(await p.accounts.lowestAge(e164, own.person));
       const allMemberships = await p.store.memberships(personId);
-      const prefsHost = typeof profile.lanesPreferences === "object" && profile.lanesPreferences !== null
+      const prefsHost = isPlainObject(profile.lanesPreferences)
         ? own.membership
-        : allMemberships.find(m => m.state !== "removed" && m.state !== "invited" && typeof m.profile?.lanesPreferences === "object" && m.profile.lanesPreferences !== null);
+        : allMemberships.find(m => m.state !== "removed" && m.state !== "invited" && isPlainObject(m.profile?.lanesPreferences));
       const lanesPrefs = prefsHost?.profile?.lanesPreferences as { exchangeEnabled?: unknown; publicTags?: unknown } | undefined;
       const rawTags: unknown[] = [
         ...(Array.isArray(profile.tags) ? profile.tags : []),
@@ -452,7 +460,7 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
           if (clean && tagVisibleForAge(clean) && !seenTagIds.has(clean)) { seenTagIds.add(clean); filteredTags.push(clean); }
         } else if (item && typeof item === "object" && !Array.isArray(item)) {
           const rec = item as Record<string, unknown>;
-          if (rec.privacyScope === "agent_private") continue;
+          if (typeof rec.privacyScope === "string" && rec.privacyScope.trim().toLowerCase() === "agent_private") continue;
           const tagId = typeof rec.tagId === "string" ? rec.tagId.trim() : "";
           if (tagId && tagVisibleForAge(tagId) && !seenTagIds.has(tagId)) { seenTagIds.add(tagId); filteredTags.push(item); }
         }
@@ -493,7 +501,7 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
       const token = cookieValue(req.headers.get("cookie"), name);
       const a = app && token ? await (p.authenticatedSiteSession ? p.authenticatedSiteSession(app.id, req, name) : p.sessions!.authenticate(app.id, token)) : undefined;
       if(a==="unavailable")return "unavailable";
-      if (!a || (await p.accounts.held(a.session.e164))) return undefined;
+      if (!a || (await p.accounts.banned(a.session.e164)) || (await p.accounts.held(a.session.e164))) return undefined;
       const personId = (await p.accounts.personFor(a.session.e164))?.id ?? null;
       if (a.session.personId !== null && a.session.personId !== personId) return undefined;
       return {
@@ -505,7 +513,7 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
     createSession: p.sessions && (async (id, who, host) => {
       if(p.cloudAuthorityRequired?.(id))return undefined;
       const app = p.app(id);
-      if (!app) return undefined;
+      if (!app || (await p.accounts.banned(who.e164)) || (await p.accounts.held(who.e164))) return undefined;
       const { token } = await p.sessions!.create(app.id, who.e164, who.personId);
       return siteCookie(cookieName(id, host), token);
     }),
