@@ -547,7 +547,7 @@ export function explicitRepeatRequest(body: string, options?: { requireCounterpa
 }
 
 /** Idioms with a no-word that do not say no: "yes, no doubt", "no complaints", "wouldn't miss it". */
-const AGAIN_YES_IDIOM = /\b(no (?:doubt|question|hesitation|complaints?|regrets?|notes)|(?:wouldn'?t|won'?t|would not|will not) (?:miss|change|hesitate|say no|swap (?:anyone|anybody|them))|(?:don'?t|do not) (?:want|wanna) to miss|(?:don'?t|do not) (?:want|wanna) a different (?:group|crowd|crew|table|lineup|roster)(?=\s*[,!.]?\s*(?:keep us together|stick with (?:this|the same)|same (?:group|people|crowd|crew)))|not gonna lie|not to lie)\b/g;
+const AGAIN_YES_IDIOM = /\b(no (?:doubt|question|hesitation|complaints?|regrets?|notes|changes?(?: needed)?|objections?|issues?|problems?|worries|rush)|(?:wouldn'?t|won'?t|would not|will not) (?:miss|change|hesitate|say no|swap (?:anyone|anybody|them))|(?:don'?t|do not) (?:want|wanna) to miss|(?:don'?t|do not) (?:want|wanna) a different (?:group|crowd|crew|table|lineup|roster)(?=\s*[,!.]?\s*(?:keep us together|stick with (?:this|the same)|same (?:group|people|crowd|crew)))|not gonna lie|not to lie)\b/g;
 
 /**
  * The answer to "Would you do it again with this group?" after a plan (plans ask 8): yes, no, or
