@@ -22,3 +22,8 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a mover in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("ceramics/pottery activity forms are creative (reviewer preempt)", () => {
+  expect(parseGigPosting("post a gig: need ceramics work in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need pottery work in Brooklyn, $50/hr").category).toBe("creative");
+});
