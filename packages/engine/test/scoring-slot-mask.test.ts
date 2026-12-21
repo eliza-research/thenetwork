@@ -65,6 +65,10 @@ describe("availability slot mask", () => {
     expect(overlap([], "not weekends", [], "sat morning")).toBeUndefined();
     expect(overlap([], "unavailable weekday evenings", [], "tue evening")).toBeUndefined();
     expect(overlap([], "not busy Monday", [], "mon morning")).toBeGreaterThan(0);
+    expect(overlap([], "Mon.-Fri. evenings except Friday", [], "wed evening")).toBeGreaterThan(0);
+    expect(overlap([], "Mon.-Fri. evenings except Friday", [], "fri evening")).toBe(0);
+    expect(overlap([], "I don't mind Saturday mornings", [], "sat morning")).toBe(1);
+    expect(overlap([], "I do not mind Saturday mornings", [], "sat morning")).toBe(1);
   });
 
   test("the existing free:mon_eve form still parses", () => {

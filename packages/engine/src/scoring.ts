@@ -103,7 +103,10 @@ const SLOT_NEGATION = /\b(?:unavailable|busy|never|not(?!\s+only\b)|no(?!\s+(?:p
 const SLOT_EXCEPTION = /\b(?:except|other than|apart from|instead of)\b/i;
 
 function parseAvailabilityValueMask(raw: string): { stated: number; refused: number } {
-  if (!SLOT_NEGATION.test(raw) && !SLOT_EXCEPTION.test(raw)) return { stated: parseSlotTokenMask(raw), refused: 0 };
+  const text = raw
+    .replace(/\b(mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)\.(?=[\s\-–—,;]|$)/gi, "$1")
+    .replace(/\b(?:do|does|would)(?:n't|n’t| not)\s+mind\b/gi, "free");
+  if (!SLOT_NEGATION.test(text) && !SLOT_EXCEPTION.test(text)) return { stated: parseSlotTokenMask(text), refused: 0 };
   let stated = 0;
   let refused = 0;
   let inheritedDays: readonly number[] = [];
@@ -120,7 +123,7 @@ function parseAvailabilityValueMask(raw: string): { stated: number; refused: num
     if (refusedClause) refused |= mask;
     else stated |= mask;
   };
-  for (const part of raw.split(/([,;.]|\bbut\b|\bexcept\b|\bother than\b|\bapart from\b|\binstead of\b)/i)) {
+  for (const part of text.split(/([,;.]|\bbut\b|\bexcept\b|\bother than\b|\bapart from\b|\binstead of\b)/i)) {
     if (/^(?:except|other than|apart from|instead of)$/i.test(part.trim())) {
       nextRefused = true;
       continue;
