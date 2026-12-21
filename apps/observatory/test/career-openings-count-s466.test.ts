@@ -10,7 +10,7 @@ const detail = (openings: string) => ({
 
 describe("businessProfile openings", () => {
   test("a negative, fractional or hex openings tag states no headcount", () => {
-    for (const bad of ["-2", "1.5", "0x10", "1e2", ""]) {
+    for (const bad of ["-2", "1.5", "0x10", "1e2", "", "9".repeat(400), "9007199254740993"]) {
       expect(businessProfile(detail(bad)).roles[0]).not.toHaveProperty("openings");
     }
   });

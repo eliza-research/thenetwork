@@ -122,7 +122,7 @@ export function businessProfile(d: MemberDetail, app: "career" | "ntwrk" = "care
   const entity = one("career:entity:");
   const num = (p: string) => { const v = one(p); return v !== undefined && Number.isFinite(Number(v)) ? Number(v) : undefined; };
   // Openings are a headcount: only a plain non-negative integer tag states one ("-2", "1.5", "0x10" do not).
-  const count = (p: string) => { const v = one(p)?.trim(); return v !== undefined && /^\d+$/.test(v) ? Number(v) : undefined; };
+  const count = (p: string) => { const v = one(p)?.trim(); const n = v !== undefined && /^\d+$/.test(v) ? Number(v) : undefined; return n !== undefined && Number.isSafeInteger(n) ? n : undefined; };
   const job = d.intents.find(i => i.details === "career:job" || /^hire:/i.test(i.objective));
   const roles: CareerProfile360["roles"] = entity === "job"
     ? [{
