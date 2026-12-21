@@ -21,6 +21,7 @@ export class CapturingEngine implements Engine {
     this.onStart?.(opts?.city);
     const seed = typeof opts?.seed === "number" ? opts.seed : 1;
     const { proposals, summary } = await runEngineSummarized(snapshot, { seed, city: opts?.city });
+    this.runOf.clear();
     for (const p of proposals) this.runOf.set(p.id, summary.id);
     this.onRun(summary);
     return proposals;
