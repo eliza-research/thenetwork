@@ -38,6 +38,7 @@ export interface VenueManagerState {
   rejected: [MemberId, string[]][];
   externalFetchCount: number;
   openCheckCount: number;
+  apiBudgetRemaining?: number;
   customCatalog?: boolean;
 }
 
@@ -199,6 +200,7 @@ export class VenueManager {
   private readonly onClosureReport?: (report: VenueFeedbackReport) => void;
   private readonly sufficiencyThreshold: number;
   private apiBudgetRemaining: number;
+  private readonly initialApiBudget: number;
 
   constructor(
     opts: {
@@ -213,6 +215,7 @@ export class VenueManager {
     this.onClosureReport = opts.onClosureReport;
     this.sufficiencyThreshold = opts.sufficiencyThreshold ?? defaultLocalSufficiencyThreshold;
     this.apiBudgetRemaining = opts.apiBudgetRemaining ?? 100;
+    this.initialApiBudget = this.apiBudgetRemaining;
     this.defaultSeedMode = opts.seedVenues === undefined;
     const seeds = opts.seedVenues ?? ALL_SEED_VENUES;
     for (const v of seeds) {
@@ -527,6 +530,7 @@ export class VenueManager {
       rejected: [...this.rejected.entries()].map(([id, set]) => [id, [...set]]),
       externalFetchCount: this.externalFetchCount,
       openCheckCount: this.openCheckCount,
+      apiBudgetRemaining: this.apiBudgetRemaining,
       ...(this.defaultSeedMode ? {} : { customCatalog: true }),
     };
   }
@@ -558,5 +562,6 @@ export class VenueManager {
     for (const [id, list] of state.rejected ?? []) this.rejected.set(id, new Set(list));
     this.externalFetchCount = state.externalFetchCount ?? 0;
     this.openCheckCount = state.openCheckCount ?? 0;
+    this.apiBudgetRemaining = state.apiBudgetRemaining ?? Math.max(0, this.initialApiBudget - this.externalFetchCount);
   }
 }
