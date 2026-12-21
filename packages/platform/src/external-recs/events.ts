@@ -95,18 +95,35 @@ function parseIsoMs(raw: unknown): number | undefined {
   return Number.isFinite(ms) ? ms : undefined;
 }
 
-function parseEventDateTime(raw: unknown, nowMs: number | undefined): { startsAt: number | undefined; isPast: boolean } {
-  if (typeof raw !== "string" || !raw.trim()) return { startsAt: undefined, isPast: false };
+function dateOnlyLocalBound(raw: unknown, city: City): number | undefined {
+  if (!isDateOnlyString(raw)) return undefined;
+  const date = new Date(raw.trim());
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== raw.trim()) return undefined;
+  return fromLocal(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate() + 1, 0, timeZoneOf(city));
+}
+
+function parseEventDateTime(
+  raw: unknown,
+  nowMs: number | undefined,
+  city?: City,
+  endRaw?: unknown,
+): { startsAt: number | undefined; startsBefore: number | undefined; isPast: boolean } {
+  if (typeof raw !== "string" || !raw.trim()) return { startsAt: undefined, startsBefore: undefined, isPast: false };
   const trimmed = raw.trim();
   if (DATE_ONLY_RE.test(trimmed)) {
     const dayStartUtc = Date.parse(`${trimmed}T00:00:00Z`);
     // Date-only values (e.g. Eventbrite JSON-LD "2026-12-11") carry no start hour.
     // Do not set startsAt to UTC midnight (which becomes 19:00 EST and falsely triggers isAfterDark).
-    const isPast = nowMs !== undefined && Number.isFinite(dayStartUtc) && dayStartUtc + 36 * HOUR <= nowMs;
-    return { startsAt: undefined, isPast };
+    // The event still ends with its local day (or its date-only end day), so expire
+    // at that local midnight instead of a fixed UTC grace into the next morning.
+    const startsBefore = city ? dateOnlyLocalBound(endRaw, city) ?? dateOnlyLocalBound(trimmed, city) : undefined;
+    const isPast = startsBefore !== undefined
+      ? isEventPast(startsBefore, nowMs)
+      : nowMs !== undefined && Number.isFinite(dayStartUtc) && dayStartUtc + 36 * HOUR <= nowMs;
+    return { startsAt: undefined, startsBefore, isPast };
   }
   const startsAt = parseIsoMs(trimmed);
-  return { startsAt, isPast: isEventPast(startsAt, nowMs) };
+  return { startsAt, startsBefore: undefined, isPast: isEventPast(startsAt, nowMs) };
 }
 
 function localEventStartBound(startDate: unknown, location: unknown, city: City): number | undefined {
@@ -357,7 +374,7 @@ export function parseLumaPublicCityHtml(
         ? `https://lu.ma/${rawUrl.replace(/^\/+/, "")}`
         : "";
     if (!title || !canonical) continue;
-    const { startsAt, isPast } = parseEventDateTime(ev.startDate, nowMs);
+    const { startsAt, startsBefore, isPast } = parseEventDateTime(ev.startDate, nowMs, city, ev.endDate);
     if (isPast) continue;
     const endsAt = isDateOnlyString(ev.endDate) ? undefined : parseIsoMs(ev.endDate);
     const venue = stripInlineContacts(cleanExternalSnippet(extractLocationName(ev.location), 100));
@@ -377,6 +394,7 @@ export function parseLumaPublicCityHtml(
       url: canonical,
       ...(venue ? { venue } : {}),
       ...(startsAt !== undefined ? { startsAt } : {}),
+      ...(startsBefore !== undefined ? { startsBefore } : {}),
       ...(endsAt !== undefined ? { endsAt } : {}),
       tags: extractEventTags([title, summary, category, venue], kind, "luma"),
       vettedAllAges: false,
@@ -625,8 +643,12 @@ export function parseEventbriteCityJsonLd(
     const title = stripInlineContacts(cleanExternalSnippet(ev.name, 140));
     const evUrl = typeof ev.url === "string" ? ev.url.trim() : "";
     if (!title || !evUrl) continue;
-    const startsBefore = localEventStartBound(ev.startDate, ev.location, city);
-    const { startsAt, isPast } = parseEventDateTime(ev.startDate, nowMs);
+    const parsed = parseEventDateTime(ev.startDate, nowMs, city, ev.endDate);
+    const localBound = localEventStartBound(ev.startDate, ev.location, city);
+    const startsBefore = localBound !== undefined && parsed.startsBefore !== undefined
+      ? Math.max(localBound, parsed.startsBefore)
+      : localBound ?? parsed.startsBefore;
+    const { startsAt, isPast } = parsed;
     if (startsBefore !== undefined ? isEventPast(startsBefore, nowMs) : isPast) continue;
     const endsAt = isDateOnlyString(ev.endDate) ? undefined : parseIsoMs(ev.endDate);
     const venue = stripInlineContacts(cleanExternalSnippet(extractLocationName(ev.location), 100));
@@ -958,7 +980,7 @@ export class PartifulMemberEventsProvider implements ExternalRecProvider {
           ),
         );
         if (!title) continue;
-        const { startsAt, isPast } = parseEventDateTime(ld?.startDate, ctx.clock.now());
+        const { startsAt, startsBefore, isPast } = parseEventDateTime(ld?.startDate, ctx.clock.now(), query.city, ld?.endDate);
         if (isPast) continue;
         const venue = stripInlineContacts(cleanExternalSnippet(extractLocationName(ld?.location), 100));
         const summary = stripInlineContacts(
@@ -980,6 +1002,7 @@ export class PartifulMemberEventsProvider implements ExternalRecProvider {
           url,
           ...(venue ? { venue } : {}),
           ...(startsAt !== undefined ? { startsAt } : {}),
+          ...(startsBefore !== undefined ? { startsBefore } : {}),
           tags: extractEventTags([title, summary, venue], "ExtPublicEvent", "partiful"),
           vettedAllAges: false,
           ttlMs: this.pacing.cacheTtlMs,

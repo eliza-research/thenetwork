@@ -595,6 +595,46 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
     ]);
   });
 
+  test("date-only events expire at local midnight, not the next morning", async () => {
+    const query = { city: "nyc", domain: "friendship", kind: "ExtPublicEvent", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 } as const;
+    const page = (name: string, url: string, extra: Record<string, unknown> = {}) =>
+      `<html><script type="application/ld+json">${JSON.stringify({
+        "@type": "Event",
+        name,
+        url,
+        startDate: "2026-12-11",
+        location: { "@type": "Place", name: "Brooklyn Hall" },
+        ...extra,
+      })}</script></html>`;
+    const luma = page("Date Only Night", "https://lu.ma/date-only-night");
+    const nextMorningNyc = Date.UTC(2026, 11, 12, 11, 0, 0);
+    expect(parseLumaPublicCityHtml(luma, "nyc", query, 3600, nextMorningNyc)).toEqual([]);
+    const lateEveningNyc = Date.UTC(2026, 11, 12, 4, 0, 0);
+    const kept = parseLumaPublicCityHtml(luma, "nyc", query, 3600, lateEveningNyc);
+    expect(kept.map(c => c.title)).toEqual(["Date Only Night"]);
+    expect(kept[0]!.startsAt).toBeUndefined();
+    expect(kept[0]!.startsBefore).toBe(Date.UTC(2026, 11, 12, 5, 0, 0));
+    const sfQuery = { ...query, city: "sf" } as const;
+    const lateEveningSf = Date.UTC(2026, 11, 12, 7, 0, 0);
+    expect(parseLumaPublicCityHtml(luma, "sf", sfQuery, 3600, lateEveningSf).map(c => c.title)).toEqual(["Date Only Night"]);
+
+    const pages = new Map([
+      ["https://partiful.com/e/dateOnlyPast", page("Partiful Yesterday", "https://partiful.com/e/dateOnlyPast")],
+      ["https://partiful.com/e/dateOnlyMulti", page("Partiful Multi Day", "https://partiful.com/e/dateOnlyMulti", { endDate: "2026-12-13" })],
+    ]);
+    const res = await new PartifulMemberEventsProvider({ submittedUrlsByCity: { nyc: [...pages.keys()] } }).fetchCandidates(query, {
+      clock: new SimClock(nextMorningNyc),
+      allowLiveNetwork: false,
+      timeoutMs: 5_000,
+      maxResponseBytes: 512 * 1024,
+      userAgent: "TestAgent/1.0",
+      env: {},
+      fetchImpl: async input => textResponse(pages.get(String(input)) ?? ""),
+    });
+    expect(res.candidates.map(c => c.title)).toEqual(["Partiful Multi Day"]);
+    expect(res.candidates[0]!.startsBefore).toBe(Date.UTC(2026, 11, 14, 5, 0, 0));
+  });
+
   test("Luma (owned calendar API without ?city= + public JSON-LD), Eventbrite (org API + city JSON-LD, zero /v3/events/search/), Meetup, Partiful, ATS+Comp, Indeed MCP/Adzuna, and TaskRabbit/Thumbtack work cleanly", async () => {
     const clock = new SimClock(START_MS);
     const seenUrls: string[] = [];
