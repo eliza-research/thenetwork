@@ -1599,10 +1599,11 @@ const KA_FEEDBACK_TABLE: [RegExp, string][] = [
   [/(?:დიდი მადლობა შენ|დიდი მადლობა|მადლობა)/gu, "thanks"],
   // A hedge about repeating is not a yes, named or unnamed:
   // a maybe/hedge prefix before a meet-again cue consumes
-  // its repeat cue within its own clause, stopping at a
-  // contrast-clause boundary ("მაგრამ") and never swallowing
-  // a negated decline.
-  [new RegExp(String.raw`არ ვარ დარწმუნებული (?:რომ )?${KA_REPEAT_CUE}`, "gu"), "not sure about meeting"],
+  // its repeat cue within its own clause (a comma before
+  // "რომ" keeps the hedge), stopping at a contrast-clause
+  // boundary ("მაგრამ") and never swallowing a negated
+  // decline.
+  [new RegExp(String.raw`არ ვარ დარწმუნებული,? (?:რომ )?${KA_REPEAT_CUE}`, "gu"), "not sure about meeting"],
   [new RegExp(String.raw`შეიძლება ${KA_REPEAT_CUE}`, "gu"), "not sure about meeting"],
   [new RegExp(String.raw`შეიძლება${KA_HEDGE_GAP}${KA_REPEAT_CUE}`, "gu"), "not sure about meeting"],
   [new RegExp(String.raw`${KA_REPEAT_CUE} მაგრამ არ ვარ დარწმუნებული`, "gu"), "not sure about meeting"],
@@ -1618,7 +1619,9 @@ const KA_FEEDBACK_TABLE: [RegExp, string][] = [
   [/(?:კიდევ მინდა|აღარ მინდა) ფილმის ყურება/gu, "it was noted"],
   // Liking the food, coffee, music or film is not praise of
   // the counterpart: the object guard runs before any
-  // generic reading, for dislike as for praise.
+  // generic reading, for dislike as for praise, including
+  // the object-first dislike ("ყავა საერთოდ არ მომეწონა").
+  [new RegExp(String.raw`${KA_OBJECT} (?:საერთოდ )?არ მომეწონა`, "gu"), "it was noted"],
   [new RegExp(String.raw`(?:არ )?მიყვარს ${KA_OBJECT}`, "gu"), "it was noted"],
   [/(?:მიყვარს მუსიკის მოსმენა|მიყვარს ფილმის ყურება)/gu, "it was noted"],
   // Negated negatives stay negated in the shape the negation

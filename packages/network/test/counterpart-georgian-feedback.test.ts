@@ -165,4 +165,12 @@ describe("Georgian counterpart feedback", () => {
       expect(feedbackOf(sample).again, sample).toBe(again);
     }
   });
+
+  test("a comma before the Georgian complement keeps the repeat hedged", () => {
+    expect(feedbackOf("არ ვარ დარწმუნებული, რომ კიდევ მინდა შეხვედრა").again).toBe(false);
+  });
+
+  test("Georgian dislike of coffee leaves counterpart sentiment neutral", () => {
+    expect(feedbackOf("ყავა საერთოდ არ მომეწონა").sentiment).toBe("neutral");
+  });
 });
