@@ -1455,9 +1455,9 @@ export function extractProfile(body: string, city?: CityId): Profile {
     ...(where.area ? { area: where.area } : {}), ...(where.unknown ? { areaUnknown: true } : {}),
     ...(targetCity ? { targetCity } : {}),
     notWanted: [...notWanted], negatedAsk: negatedAsk && !desires.size,
-    eveningsOpen: eveningRefusal || /evenings are tight|evenings are busy|no evenings|evenings (?:don'?t|do not|won'?t) work/.test(t) ? false
+    eveningsOpen: /\b(?:only free during the day|daytime only|mornings only)\b/.test(t) || eveningRefusal || /evenings are tight|evenings are busy|no evenings|evenings (?:don'?t|do not|won'?t) work/.test(t) ? false
       : workForMe.has("evenings") || eveningOffer || /evenings are (pretty )?open|free most evenings/.test(t) 
-      || /(?:^|[.,!;])\s*(?:(?:i\s+)?prefer\s+evenings|evenings\s+are\s+best(?:\s+for\s+me)?)(?=\s*(?:$|[.,!;]))/.test(t) ? true : undefined,
+      || /(?:^|[.!;])\s*(?:(?:i\s+)?prefer\s+evenings|evenings\s+(?:are\s+best(?:\s+for\s+me)?|preferred|work\s+best)|best\s+in\s+the\s+evenings)(?=\s*(?:$|[.,!;]))/.test(t) ? true : undefined,
     groups: workForMe.has("groups") || /small groups|groups are (good|great|better|my thing)|prefer groups/.test(t) ? true : undefined,
     weekends: workForMe.has("weekends") || /weekends are best|prefer weekends/.test(t) ? true : undefined,
   };
