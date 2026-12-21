@@ -1,5 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import type { Clock } from "../../core/src/clock.ts";
+import type { Clock } from "@thenetwork/core";
 import { canBeMatched, canJoin, isMinor } from "../../core/src/policy.ts";
 import { teenReady } from "@thenetwork/core/rules/friendIntroAge";
 
@@ -87,6 +87,50 @@ export class BiometricRetentionProhibitedError extends Error {
 }
 
 /**
+ * Whether a numeric sequence carries the signature of an L2-normalized float
+ * embedding — the canonical form of a face-recognition template (ArcFace
+ * 512-dim, dlib/FaceNet 128-dim, MobileFaceNet 192-dim): at least 64 finite
+ * non-integer components in [-1, 1], unit L2 norm, mixed signs, and
+ * near-all-distinct values. The conjunction is what makes this precise:
+ * score lists are short, probability distributions and histograms are
+ * non-negative (and distributions have L2 norm far below 1), count and
+ * timestamp sequences are integers, and unnormalized feature vectors do not
+ * have unit norm. Nothing in an age-assurance request or token legitimately
+ * carries a dense unit-norm float vector, so a sequence matching every trait
+ * at once is an embedding.
+ */
+function isFloatEmbeddingSequence(value: ArrayLike<number>): boolean {
+  if (value.length < 64) {
+    return false;
+  }
+  let sumSquares = 0;
+  let negatives = 0;
+  let positives = 0;
+  let nonIntegers = 0;
+  const distinct = new Set<number>();
+  for (let i = 0; i < value.length; i++) {
+    const item = value[i];
+    if (typeof item !== "number" || !Number.isFinite(item) || item < -1 || item > 1) {
+      return false;
+    }
+    sumSquares += item * item;
+    if (item < 0) negatives += 1;
+    else if (item > 0) positives += 1;
+    if (!Number.isInteger(item)) nonIntegers += 1;
+    distinct.add(item);
+  }
+  const l2Norm = Math.sqrt(sumSquares);
+  return (
+    l2Norm >= 0.99 &&
+    l2Norm <= 1.01 &&
+    negatives >= value.length * 0.1 &&
+    positives >= value.length * 0.1 &&
+    nonIntegers >= value.length * 0.9 &&
+    distinct.size >= value.length * 0.9
+  );
+}
+
+/**
  * Recursively asserts that a payload carries ZERO raw government ID scans, selfies, or
  * biometric templates. Throws `BiometricRetentionProhibitedError` on any violation.
  */
@@ -109,7 +153,26 @@ export function assertZeroBiometricRetention(payload: unknown, depth = 0): void 
       for (const item of value) stack.push({ value: item, key });
       continue;
     }
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    // Float views are how vendor SDKs hand over embeddings in-process.
+    // Enumerating one yields numeric indices whose number values the scan
+    // below skips, so the components are never examined; sniff the view
+    // directly instead. A view holds no nested objects, so this covers it.
+    if (value instanceof Float32Array || value instanceof Float64Array) {
+      if (isFloatEmbeddingSequence(value)) {
+        throw new BiometricRetentionProhibitedError(key);
+      }
+      continue;
+    }
+    const entries = Object.entries(value as Record<string, unknown>);
+    // A contiguous numeric-keyed object of numbers is the JSON transport
+    // form of a float view (JSON.stringify(new Float32Array(...))), so the
+    // same embedding survives the wire in this shape; sniff it the same way.
+    if (entries.length >= 64 && entries.every(([k, v], i) => k === String(i) && typeof v === "number")) {
+      if (isFloatEmbeddingSequence(entries.map(([, v]) => v as number))) {
+        throw new BiometricRetentionProhibitedError(key);
+      }
+    }
+    for (const [k, v] of entries) {
       const norm = k.trim().toLowerCase().replace(/[^a-z0-9_]/g, "");
       const squashed = norm.replace(/_/g, "");
       if (PROHIBITED_BIOMETRIC_OR_ID_KEYS.has(norm) || PROHIBITED_BIOMETRIC_OR_ID_KEYS.has(squashed)) {
@@ -159,6 +222,24 @@ export function verifyAgeAssuranceSignature(
   const b = Buffer.from(expected, "hex");
   if (a.length !== b.length) return false;
   return timingSafeEqual(a, b);
+}
+
+function tokenFailure(
+  token: SignedAgeAssuranceToken,
+  secret: string,
+  nowMs: number,
+  issuer?: string,
+): AgeAssuranceVerificationResult | undefined {
+  const denied = { ok: false, canJoinPlatform: false, isMinorBand: true, canBeAdultMatched: false };
+  if (typeof token.provider !== "string" || !token.provider.trim() || (issuer !== undefined && token.provider !== issuer) ||
+      !["under_13", "minor_13_17", "adult_18_plus"].includes(token.ageBand) ||
+      !Number.isSafeInteger(token.issuedAtMs) || !Number.isSafeInteger(token.expiresAtMs) ||
+      token.expiresAtMs < token.issuedAtMs || !verifyAgeAssuranceSignature(token, secret)) {
+    return { ...denied, reason: "invalid_signature" };
+  }
+  if (nowMs > token.expiresAtMs || token.issuedAtMs > nowMs + 60_000) {
+    return { ...denied, reason: "token_expired" };
+  }
 }
 
 export function ageBandFromBirthDate(birthDate: string, asOfMs: number): VerifiedAgeBand | null {
@@ -236,25 +317,8 @@ export class MemoryAgeAssuranceAdapter implements AgeAssuranceAdapter {
 
   async verifyToken(token: SignedAgeAssuranceToken): Promise<AgeAssuranceVerificationResult> {
     assertZeroBiometricRetention(token);
-    const nowMs = this.clock.now();
-    if (!verifyAgeAssuranceSignature(token, this.secret)) {
-      return {
-        ok: false,
-        reason: "invalid_signature",
-        canJoinPlatform: false,
-        isMinorBand: true,
-        canBeAdultMatched: false,
-      };
-    }
-    if (nowMs > token.expiresAtMs || token.issuedAtMs > nowMs + 60_000) {
-      return {
-        ok: false,
-        reason: "token_expired",
-        canJoinPlatform: false,
-        isMinorBand: true,
-        canBeAdultMatched: false,
-      };
-    }
+    const failure = tokenFailure(token, this.secret, this.clock.now(), this.provider);
+    if (failure) return failure;
     if (this.usedNonces.has(token.nonce)) {
       return {
         ok: false,
@@ -325,24 +389,8 @@ export class HttpAgeAssuranceAdapter implements AgeAssuranceAdapter {
 
   async verifyToken(token: SignedAgeAssuranceToken): Promise<AgeAssuranceVerificationResult> {
     assertZeroBiometricRetention(token);
-    if (!verifyAgeAssuranceSignature(token, this.secret)) {
-      return {
-        ok: false,
-        reason: "invalid_signature",
-        canJoinPlatform: false,
-        isMinorBand: true,
-        canBeAdultMatched: false,
-      };
-    }
-    if (this.clock.now() > token.expiresAtMs) {
-      return {
-        ok: false,
-        reason: "token_expired",
-        canJoinPlatform: false,
-        isMinorBand: true,
-        canBeAdultMatched: false,
-      };
-    }
+    const failure = tokenFailure(token, this.secret, this.clock.now());
+    if (failure) return failure;
     const res = await this.fetchImpl(`${this.baseUrl}/verify`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -473,7 +521,7 @@ export class AgeVelocityMonitor {
       (hadLoveEnrollment && (band === "minor_13_17" || band === "under_13")) ||
       (sub.app === "love" && (band === "minor_13_17" || band === "under_13" || hadMinorClaim))
     ) {
-      reasons.push("cross_app_love_date_minor_conflict");
+      reasons.push("cross_app_love_minor_conflict");
     }
     if (recentDifferentAccounts.size >= 2 && distinctBirthDates.size > 0 && !distinctBirthDates.has(sub.birthDate)) {
       reasons.push("multi_account_dob_probing_velocity");
