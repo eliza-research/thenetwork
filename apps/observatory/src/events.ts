@@ -156,9 +156,11 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
         severity = "good";
       } else if (view === "RequestProbing") {
         text = `Request: checking ${p.candidates ?? ""} candidates`.replace("  ", " ");
-      } else {
+      } else if (view === "RequestWaiting") {
         text = `Request waiting (${typeof p.reason === "string" && p.reason.trim() ? human(p.reason.trim()) : "unspecified"})`;
-        if (view === "RequestWaiting") severity = "warn";
+        severity = "warn";
+      } else {
+        text = p.outcome === "withdrawn" ? "Request withdrawn" : typeof p.outcome === "string" && p.outcome.trim() ? `Request ${human(p.outcome.trim())}` : "Request outcome unspecified";
       }
       keep("outcome", "reason", "hours", "candidates");
       break;
