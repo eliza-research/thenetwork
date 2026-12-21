@@ -1536,6 +1536,173 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Kyrgyz counterpart feedback, read from one table: every
+// cue is rewritten to the canonical English shape the
+// readers below already read, so "абдан жакшы болду",
+// "жакшы тил табыштык", "бири-бирибизди түшүнгөн
+// жокпуз", "өзүмдү ыңгайсыз сездим", "кайра жолуккум
+// келет" and "кайра жолуккум келбейт" land in the same
+// positive / negative / again / decline states as their
+// English forms. The text is NFC normalized first and
+// runs of whitespace collapse to one space, so a
+// double-spaced decline still declines, while the space
+// inside a two-word name is kept. A name carries the
+// postposition "менен" ("Ana менен кайра жолуккум
+// келбейт", "айым Ana Maria менен кайра жолуккум
+// келбейт"), so a captured name is one or two full
+// Unicode tokens before "менен" (so "Ana Maria менен
+// кайра жолуккум келбейт" keeps the whole name), matched
+// literally and only that name: "José" is never read as
+// "Jos" and declining "Robin" never declines "Rob".
+// Guards run first: gratitude ("рахмат" is thanks, not a
+// repeat), a hedge ("ишенимдүү эмесмин, кайра жолуккум
+// келет", "балким кайра жолуккум келет", "балким Ana
+// менен кайра жолуккум келет") and a negated negative
+// ("маек кызыксыз эмес эле", "өзүмдү ыңгайсыз сезген
+// жокмун") stay unread, matching the English readers; a
+// maybe/hedge prefix before a meet-again cue never sets
+// wouldMeetAgain, the hedge consumes its repeat cue for a
+// named counterpart exactly as for an unnamed one, covers
+// a hedged action ("ишенимдүү эмесмин, кайра сүйлөшкүм
+// келеби, жокпу"), never swallows a negated decline, and
+// stops at a contrast-clause boundary, so "ишенимдүү
+// эмесмин, бирок кайра жолуккум келет" still reads as a
+// yes. A negated meet-again, with or without the
+// again-adverb ("эми жолуккум келбейт", "Ana Maria менен
+// эми жолуккум келбейт"), is a decline, never an again,
+// and is matched before the generic fallback, so praise
+// plus refusal ("ал абдан мээримдүү, бирок кайра
+// жолуккум келбейт") still declines and declining Ana
+// never declines Marko. Praise and dislike stay anchored
+// to the meeting or the person, and the unrelated-object
+// guard (кофе, музыка, фильм, тамак) runs before any
+// generic reading, so food, coffee, music, weather, staff
+// and film remarks never read as counterpart sentiment,
+// and a film or a sibling ("агам менен кайра жолуккум
+// келбейт") never declines the counterpart on file.
+// Chemistry praise ("жакшы тил табыштык") rewrites to
+// "really enjoyed", never "we clicked", which the again
+// reader reads as a repeat. A body with no Kyrgyz marker
+// is left untouched. Word boundaries are Unicode
+// lookarounds, since \b is ASCII-only and never fires
+// around Cyrillic letters.
+const KY_FEEDBACK_MARKER = /(?:абдан жакшы|жакты|жаккан жок|жагымдуу|таанышканым|сүйлөшүү оңой|маек|тил табыштык|тил табыша|орток|күлдүк|мээримдүү|кызыктуу|ыңгайлуу сездим|убакыт тез|таасирдүү|жолугушуу|уланды|туура келдик|кызыкчылыктарыбыз|сездим|кубанычтуумун|жакшы адам|керемет|убакыт өткөрдүк|түшүнгөн жокпуз|химия|эч нерсебиз|жакшы болгон жок|табитим|стилим|ырахат алган жокмун|кызыксыз|ыңгайсыз|кызыктай|сылык эмес|одоно|коркунучтуу|орточо болду|сүйлөшө турган|жакшы жүргөн жок|чыңалган|сүйлөшүү кыйын|жолуккум|сүйлөшкүм|көргүм|жолугушалы|жолугушам|кубаныч|келбейт|кийинки жолу|кайра жолугушууну|бир жолу жетиштүү|пландабайм|кайра көргүм|жолугушабыз деп|экинчи жолугушууну|рахмат|балким|ишенимдүү эмесмин|кофе|тамак|фильм|музыка|аба ырайы|официант|кызматкерлер|ресторан|отургуч|жакшы көрөм|жактырбайм|укканды|көргөндү|агам менен|эжем менен|чарчадым|ачкамын|эртең|үйгө бара|жамгыр|сезген жокмун)/u;
+const KY_TOKEN = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const KY_NAME_STOP = String.raw`(?:кайра|дагы|эми|бирок|балким|абдан|ал|сен|сени|мен|биз|алар|аны|фильм|агам|эжем|иним|карындашым|мырза|айым|кийинки|чындыгында|кубаныч|жакшы|көп)`;
+const KY_NAME = String.raw`(?<name>(?!${KY_NAME_STOP}(?![\p{L}\p{M}]))${KY_TOKEN}(?: (?!${KY_NAME_STOP}(?![\p{L}\p{M}]))${KY_TOKEN})?) менен`;
+const KY_NAMED_DECLINE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])(?:мырза |айым )?${KY_NAME} (?:кайра|эми) (?:жолуккум|сүйлөшкүм) келбейт(?![\p{L}\p{M}])`,
+  "gu",
+);
+const KY_NAMED_DECLINE_LATE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])(?:кайра|эми) (?:мырза |айым )?${KY_NAME} (?:жолуккум|сүйлөшкүм) келбейт(?![\p{L}\p{M}])`,
+  "gu",
+);
+const KY_OBJECT = String.raw`(?:кофени|музыканы|фильмди|тамакты)`;
+const KY_GUARDED_NAME = String.raw`(?:(?!${KY_NAME_STOP}(?![\p{L}\p{M}]))${KY_TOKEN}(?: (?!${KY_NAME_STOP}(?![\p{L}\p{M}]))${KY_TOKEN})?) менен`;
+const KY_REPEAT_CUE = String.raw`(?:(?:${KY_GUARDED_NAME} )?(?:кайра|дагы) (?:жолуккум|сүйлөшкүм|көргүм) келет|(?:кайра|дагы) (?:${KY_GUARDED_NAME} )?(?:жолуккум|сүйлөшкүм) келет|кайра жолугушууну каалайм|кубаныч менен кайра жолугушам|кайра жолугушалы)`;
+const KY_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "рахмат" reads as "thanks",
+  // which the again reader already strips.
+  [/(?<![\p{L}\p{M}])кайра рахмат(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:сага чоң рахмат|чоң рахмат|рахмат)(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or unnamed:
+  // a maybe/hedge prefix before a meet-again cue consumes
+  // its repeat cue within its own clause, stopping at a
+  // contrast-clause boundary ("бирок") and never swallowing
+  // a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])ишенимдүү эмесмин,? ${KY_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])балким ${KY_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${KY_REPEAT_CUE},? бирок ишенимдүү эмесмин(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [/(?<![\p{L}\p{M}])ишенимдүү эмесмин,? кайра сүйлөшкүм келеби, жокпу(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film, a
+  // venue or its staff with a feedback adjective is not
+  // counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:кофе|тамак|фильм|ресторан|музыка) (?:абдан )?(?:жакшы|кызыксыз|коркунучтуу) болду(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])аба ырайы (?:абдан )?(?:жакшы|коркунучтуу) болду(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])отургуч абдан катуу болду(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:официант|кызматкерлер) абдан (?:мээримдүү|одоно) болду(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:агам|эжем|иним|карындашым) менен кайра жолуккум келбейт(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])кайра фильм көргүм келет(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the food, coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${KY_OBJECT} (?:жакшы көрөм|жактырбайм)(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:музыка укканды жакшы көрөм|фильм көргөндү жакшы көрөм)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the negation
+  // reader reads.
+  [/(?<![\p{L}\p{M}])маек кызыксыз эмес эле(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])өзүмдү ыңгайсыз сезген жокмун(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])ал одоно эмес эле(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])жагдай кызыктай эмес эле(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])жолугушуу коркунучтуу эмес эле(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false, never
+  // again=true, and a named decline declines only that name.
+  [KY_NAMED_DECLINE, "don't want to meet them again"],
+  [KY_NAMED_DECLINE_LATE, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:аны|сени) менен (?:кайра|эми) (?:жолуккум|сүйлөшкүм) келбейт(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:кайра|эми) (?:аны|сени) менен (?:жолуккум|сүйлөшкүм) келбейт(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:кайра|эми) (?:жолуккум|сүйлөшкүм|көргүм) келбейт(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])аны кайра көргүм келбейт(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])кайра жолугушууну (?:пландабайм|каалабайм)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])кайра жолугушабыз деп ойлобойм(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])экинчи жолугушууну каалабайм(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:мага бир жолу жетиштүү|бир жолу жетиштүү)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my type.
+  [/(?<![\p{L}\p{M}])(?:такыр тил табыша алган жокпуз|бири-бирибизди түшүнгөн жокпуз|арабызда химия жок|химия жок)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])(?:орток эч нерсебиз жок|орток кызыкчылыктарыбыз жок|сүйлөшө турган эч нерсе болгон жок)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])(?:ал менин табитим эмес|менин табитим эмес|менин стилим эмес)(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:мага такыр жаккан жок|эч ырахат алган жокмун|маек жакшы болгон жок|маек жакшы жүргөн жок|жолугушуу жакшы болгон жок|мага жаккан жок)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])аны менен сүйлөшүү кыйын болду(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:ал сылык эмес|ал абдан одоно|ал одоно)(?![\p{L}\p{M}])/gu, "rude"],
+  // Negative: awkward, uncomfortable, boring, weird, meh.
+  // Bare adjectives stay anchored to the meeting or the
+  // person, so a self state ("чарчадым") or a chair
+  // never reads.
+  [/(?<![\p{L}\p{M}])(?:өзүмдү ыңгайсыз сездим|өзүмдү чыңалган сездим)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])жолугушуу коркунучтуу болду(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:маек абдан кызыксыз болду|маек кызыксыз болду|жолугушуу кызыксыз болду|кызыксыз болду)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:кызыктай чөйрө болду|жагдай кызыктай болду)(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])орточо болду(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really enjoyed",
+  // never "we clicked", which the again reader reads as a
+  // repeat.
+  [/(?<![\p{L}\p{M}])(?:жакшы тил табыштык|бири-бирибизге туура келдик|орток нерселерибиз көп|орток кызыкчылыктарыбыз бар)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:сүйлөшүү оңой болду|маек жакшы уланды|өзүмдү ыңгайлуу сездим)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:маек кызыктуу болду|көп күлдүк)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:сени менен таанышканым жагымдуу болду|аны менен таанышканым жагымдуу болду|таанышканыма кубанычтуумун)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:абдан жагымдуу болду|убакыт тез өттү|жакшы убакыт өткөрдүк)(?![\p{L}\p{M}])/gu, "had a good time"],
+  [/(?<![\p{L}\p{M}])(?:маек абдан жакшы болду|жолугушуу абдан жакшы болду|өзүмдү абдан жакшы сездим|керемет болду|абдан жакшы болду)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:абдан таасирдүү болду|мага абдан жакты)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:ал абдан мээримдүү|ал абдан кызыктуу|ал абдан жакшы адам)(?![\p{L}\p{M}])/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it
+  // again, with or without the again-adverb. Named forms
+  // first, then the generic fallback.
+  [/(?<![\p{L}\p{M}])кийинки жолу кубаныч менен жолугушам(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])кубаныч менен кайра жолугушам(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:мырза |айым )?${KY_GUARDED_NAME} (?:кайра|дагы) (?:жолуккум|сүйлөшкүм) келет(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:кайра|дагы) (?:мырза |айым )?${KY_GUARDED_NAME} (?:жолуккум|сүйлөшкүм) келет(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [/(?<![\p{L}\p{M}])(?:аны|сени) менен (?:кайра|дагы) (?:жолуккум|сүйлөшкүм) келет(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])(?:кайра|дагы) (?:жолуккум|сүйлөшкүм|көргүм) келет(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])кайра жолугушууну каалайм(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])кайра жолугушалы(?![\p{L}\p{M}])/gu, "want to meet again"],
+];
+function kyrgyzFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!KY_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(KY_NAMED_DECLINE, keep);
+    out = out.replace(KY_NAMED_DECLINE_LATE, keep);
+  }
+  for (const [rx, repl] of KY_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1718,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = kyrgyzFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1771,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = kyrgyzFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
