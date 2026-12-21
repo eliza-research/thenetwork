@@ -60,7 +60,8 @@ export function requestLabel(d: { kind?: unknown; desireId?: unknown; tags?: unk
 export function describe(row: EventRow, name: (id: string) => string = id => id): SystemEvent {
   const p = (row.payload ?? {}) as Record<string, any>;
   const t = toMs(row.at);
-  const opportunityId = row.object_type === "opportunity" ? row.object_id ?? undefined : (p.oppId ?? p.proposalId) as string | undefined;
+  const rawOpportunityId = row.object_type === "opportunity" ? row.object_id : (p.oppId ?? p.proposalId);
+  const opportunityId = typeof rawOpportunityId === "string" && rawOpportunityId.trim() ? rawOpportunityId : undefined;
   let text: string = row.type.replace(/_/g, " ");
   let severity: SystemEvent["severity"];
   const detail: Record<string, string | number | boolean | null> = {};
