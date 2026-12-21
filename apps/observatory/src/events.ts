@@ -120,8 +120,8 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
       keep("category", "options", "invite"); break;
     case "probe_answer": {
       const pk = picks(p.picked);
-      text = p.expired ? `${name(p.memberId)}: probe expired unanswered` : `${name(p.memberId)}: ${p.yes ? "available" : "not available"}${p.yes && pk ? ` · picked ${pk}` : ""}`;
-      severity = p.yes ? "good" : undefined; keep("yes", "expired"); if (pk) detail.picked = pk; break;
+      text = p.expired === true ? `${name(p.memberId)}: probe expired unanswered` : p.yes === true ? `${name(p.memberId)}: available${pk ? ` · picked ${pk}` : ""}` : p.yes === false ? `${name(p.memberId)}: not available` : `${name(p.memberId)}: probe answer unknown`;
+      severity = p.expired !== true && p.yes === true ? "good" : undefined; keep("yes", "expired"); if (pk) detail.picked = pk; break;
     }
     case "probe_unclear": text = `${name(p.memberId)}: probe answer unclear; asked again, nothing booked`; break;
     case "time_answer": { const pk = picks(p.picked); text = `${name(p.memberId)}: other times offered · picked ${pk ?? "none"}`; if (pk) detail.picked = pk; break; }
