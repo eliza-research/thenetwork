@@ -1536,6 +1536,191 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Irish counterpart feedback, read from one table: every
+// cue is rewritten to the canonical English shape the
+// readers below already read, so "bhí sé go hiontach",
+// "chuamar go maith le chéile", "ní raibh aon rud i
+// bpáirt againn", "mhothaigh mé míchompordach", "ba
+// mhaith liom bualadh arís" and "níor mhaith liom
+// bualadh arís" land in the same positive / negative /
+// again / decline states as their English forms. The
+// text is NFC normalized first and runs of whitespace
+// collapse to one space, so a double-spaced decline
+// still declines, while the space inside a two-word
+// name is kept. A name sits after "le" ("níor mhaith
+// liom bualadh le ana arís", "níl mé ag iarraidh
+// bualadh arís le ana") or before "a fheiceáil" ("níor
+// mhaith liom ana a fheiceáil arís"), so a captured
+// name is one or two full Unicode tokens there (so
+// "bualadh le ana maria arís" keeps the whole name),
+// matched literally and only that name: "josé" is never
+// read as "jos", declining "robin" never declines
+// "rob", and an internal hyphen is part of the name, so
+// declining "alpha-beta" never declines "beta" (or
+// "alpha") alone. Guards run first: gratitude ("go
+// raibh maith agat" is thanks, not a repeat), a hedge
+// ("níl mé cinnte, ba mhaith liom bualadh arís",
+// "b'fhéidir go mbuailfimid arís", "níl mé cinnte, ba
+// mhaith liom bualadh le ana arís") and a negated
+// negative ("ní raibh sé leadránach", "ní raibh sé
+// ciotach") stay unread, matching the English readers;
+// a hedge prefix before a meet-again cue never sets
+// again, the hedge consumes its repeat cue for a named
+// counterpart exactly as for an unnamed one, never
+// swallows a negated decline, and stops at a
+// contrast-clause boundary, so "níl mé cinnte, ach ba
+// mhaith liom bualadh arís" still reads as a yes. A
+// negated meet-again, with any refusal frame ("níor
+// mhaith liom", "níl mé ag iarraidh", "b'fhearr liom
+// gan", "níl fonn orm"), is a decline, never an again,
+// and is matched before the generic fallback, so
+// praise plus refusal still declines and declining ana
+// never declines marko. Praise and dislike stay
+// anchored to the meeting or the person, and the
+// unrelated-subject guard runs before any generic
+// reading: a film as subject with a feedback adjective
+// ("bhí an scannán go hiontach" / "bhí an scannán
+// leadránach", "bhí an caife go maith") is not
+// counterpart sentiment, and neither are food, coffee,
+// music, weather, a venue or its staff, and a film or
+// a sibling ("níor mhaith liom bualadh le mo dheartháir
+// arís", or the affirmative "ba mhaith liom bualadh le
+// mo dheirfiúr arís") never flips the counterpart on
+// file. Chemistry praise ("chuamar go maith le chéile")
+// rewrites to "really enjoyed", never "we clicked",
+// which the again reader reads as a repeat. A body with
+// no Irish marker is left untouched. Word boundaries
+// are Unicode lookarounds, since \b is ASCII-only and
+// never fires around accented letters.
+const GAE_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:arís|bualadh|bhí|thaitin|comhrá|go raibh|cinnte|b'fhéidir|deartháir|deirfiúr|leadránach|ciotach|míchompordach|aisteach|cineálta|greannmhar|craic|bpáirt|ceangal|uafásach|measartha|fonn|b'fhearr|buíochas|scannán|caife|mhaith liom|bhreá liom|mbuailfimid|buailimis|taitneamh|chéile|fheiceáil|míchúirtéiseach|drochbhéasach|iontach|amárach|raibh|mórán|chuaigh|éirigh|réitímid|bhain|mhothaigh|bhraith|leat|measartha|tuirseach|ocras|duine|chineál|leor|uair|amháin|fonn|gan)(?![\p{L}\p{M}])/u;
+const GAE_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const GAE_NAME_STOP = String.raw`(?:mo|deartháir|deirfiúr|mé|tú|sé|sí|é|í|leat|leis|léi|linn|libh|leo|arís|bualadh|le|ach|cinnte|b'fhéidir|an|scannán|caife|bia|ceol|aimsir|áit|fhoireann|cathaoir|amárach|inniu|anocht|go|maith|iontach|deas|cineálta|fheiceáil|labhairt|gan|fonn|orm|ag|iarraidh|mhaith|bhreá|liom|níor|níl|b'fhearr|uair|amháin|leor)`;
+const GAE_NAME = String.raw`(?<name>(?!${GAE_NAME_STOP}(?![\p{L}\p{M}]))${GAE_WORD}(?: (?!${GAE_NAME_STOP}(?![\p{L}\p{M}]))${GAE_WORD})?)`;
+const GAE_DECLINE = String.raw`(?:níor mhaith liom|níl mé ag iarraidh|b'fhearr liom gan|níl (?:aon )?fonn orm)`;
+const GAE_WANT = String.raw`(?:ba mhaith liom|ba bhreá liom)`;
+const GAE_NAMED_DECLINE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${GAE_DECLINE} bualadh le ${GAE_NAME} arís(?![\p{L}\p{M}])`,
+  "gu",
+);
+const GAE_NAMED_DECLINE_MID = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${GAE_DECLINE} bualadh arís le ${GAE_NAME}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const GAE_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])níor mhaith liom ${GAE_NAME} a fheiceáil arís(?![\p{L}\p{M}])`,
+  "gu",
+);
+const GAE_GUARDED_NAME = String.raw`(?:(?!${GAE_NAME_STOP}(?![\p{L}\p{M}]))${GAE_WORD}(?: (?!${GAE_NAME_STOP}(?![\p{L}\p{M}]))${GAE_WORD})?)`;
+const GAE_REPEAT_CUE = String.raw`(?:${GAE_WANT} bualadh (?:le ${GAE_GUARDED_NAME} |leat )?arís|${GAE_WANT} bualadh arís le (?:${GAE_GUARDED_NAME}|leat)|ba mhaith liom (?:tú|${GAE_GUARDED_NAME}) a fheiceáil arís|tá súil agam go mbuailfimid arís|buailimis arís)`;
+const GAE_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "go raibh maith agat"
+  // reads as "thanks", which the again reader strips.
+  [/(?<![\p{L}\p{M}])(?:go raibh maith agat arís|míle buíochas arís)(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:go raibh míle maith agat|go raibh maith agat|míle buíochas)(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("ach") and
+  // never swallowing a negated decline.
+  [/(?<![\p{L}\p{M}])b'fhéidir go mbuailfimid arís(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [/(?<![\p{L}\p{M}])(?:níl mé cinnte|níl mé go hiomlán cinnte) faoi bualadh arís(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:níl mé cinnte|níl mé go hiomlán cinnte|b'fhéidir),? ${GAE_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${GAE_REPEAT_CUE},? ach níl mé cinnte(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A sibling never flips the counterpart on file, as
+  // object of a decline or of an affirmative repeat.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${GAE_DECLINE} bualadh le (?:mo dheartháir|mo dheirfiúr) arís(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${GAE_DECLINE} bualadh arís le (?:mo dheartháir|mo dheirfiúr)(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${GAE_WANT} bualadh le (?:mo dheartháir|mo dheirfiúr) arís(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${GAE_WANT} bualadh arís le (?:mo dheartháir|mo dheirfiúr)(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [/(?<![\p{L}\p{M}])ba mhaith liom an scannán a fheiceáil arís(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as subject
+  // with a feedback adjective ("bhí an scannán go
+  // hiontach" / "bhí an scannán leadránach"), food,
+  // weather, a venue or its staff is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])bhí an (?:scannán|caife|bia|ceol|aimsir|áit) (?:go hiontach|go maith|go deas|go dona|leadránach|uafásach|aisteach)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])bhí an fhoireann (?:cineálta|míchúirtéiseach|drochbhéasach|go deas)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])bhí an chathaoir crua(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [/(?<![\p{L}\p{M}])(?:thaitin|níor thaitin) an (?:caife|ceol|scannán|bia) liom(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ba mhaith liom (?:an scannán a fheiceáil|éisteacht leis an gceol)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])ní raibh sé leadránach(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])ní raibh sé ciotach(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])ní raibh sé drochbhéasach(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])ní raibh sé aisteach(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])ní raibh sé uafásach(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false,
+  // never again=true, and a named decline declines
+  // only that name.
+  [GAE_NAMED_DECLINE, "don't want to meet them again"],
+  [GAE_NAMED_DECLINE_MID, "don't want to meet them again"],
+  [GAE_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${GAE_DECLINE} bualadh (?:leat )?arís(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${GAE_DECLINE} bualadh arís le leat(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])níor mhaith liom tú a fheiceáil arís(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:is leor uair amháin|uair amháin go leor)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ní gá bualadh arís(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my
+  // type.
+  [/(?<![\p{L}\p{M}])(?:ní raibh aon cheangal ann|ní raibh ceangal ar bith ann|ní raibh aon cheangal eadrainn)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])(?:ní raibh aon rud i bpáirt againn|ní raibh mórán i bpáirt againn|ní raibh mórán le rá againn)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])(?:ní hé mo chineál é|ní hí mo chineál í)(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:níor thaitin sé liom|níor bhain mé taitneamh as|níor thaitin an comhrá liom)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:bhí sé míchúirtéiseach|bhí sí míchúirtéiseach|bhí sé drochbhéasach|bhí sí drochbhéasach)(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])ní raibh sé go hiontach(?![\p{L}\p{M}])/gu, "it wasn't great"],
+  [/(?<![\p{L}\p{M}])ní raibh sé go maith(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  // Negative: awkward, uncomfortable, boring, weird,
+  // meh. Bare adjectives stay anchored to the meeting
+  // or the person, so a self state ("bhí mé tuirseach")
+  // or a chair never reads, and the film-subject guard
+  // above runs before the bare boring form.
+  [/(?<![\p{L}\p{M}])(?:mhothaigh mé míchompordach|bhraith mé míchompordach|bhí mé míchompordach)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:bhí sé uafásach|bhí sé go dona)(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:bhí an comhrá leadránach|bhí sé leadránach|bhí sé an-leadránach)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])bhí sé ciotach(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])(?:bhí an t-atmaisféar aisteach|bhí sé aisteach)(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])bhí sé measartha(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really
+  // enjoyed", never "we clicked", which the again
+  // reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:chuamar go maith le chéile|réitímid go maith le chéile|bhain mé an-taitneamh as|thaitin sé go mór liom)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:bhí an comhrá éasca|bhí sé éasca labhairt leis|bhí sé éasca labhairt léi|thaitin an comhrá liom)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:bhí an-chraic againn|bhí craic mhaith againn|bhí an chraic go maith)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:bhí am iontach againn|bhí am maith againn)(?![\p{L}\p{M}])/gu, "had a good time"],
+  [/(?<![\p{L}\p{M}])(?:bhí sé go hiontach|bhí an comhrá iontach|bhí an comhrá go hiontach|bhí sé iontach)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:bhí sé go maith|chuaigh sé go maith|d'éirigh go maith linn)(?![\p{L}\p{M}])/gu, "went well"],
+  [/(?<![\p{L}\p{M}])(?:bhí sé an-deas|bhí sí an-deas|bhí sé cineálta|bhí sí cineálta|bhí sé greannmhar|bhí sí greannmhar|is duine deas é|is duine deas í)(?![\p{L}\p{M}])/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing
+  // it again. Named forms first, then the generic
+  // fallback.
+  [/(?<![\p{L}\p{M}])tá súil agam go mbuailfimid arís(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])buailimis arís(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${GAE_WANT} bualadh (?:le ${GAE_GUARDED_NAME} |leat )?arís(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${GAE_WANT} bualadh arís le (?:${GAE_GUARDED_NAME}|leat)(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])ba mhaith liom (?:tú|${GAE_GUARDED_NAME}) a fheiceáil arís(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [/(?<![\p{L}\p{M}])ba mhaith liom labhairt (?:leat )?arís(?![\p{L}\p{M}])/gu, "want to meet again"],
+];
+function irishFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!GAE_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(GAE_NAMED_DECLINE, keep);
+    out = out.replace(GAE_NAMED_DECLINE_MID, keep);
+    out = out.replace(GAE_NAMED_DECLINE_SEE, keep);
+  }
+  for (const [rx, repl] of GAE_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1736,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = irishFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1789,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = irishFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
