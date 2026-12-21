@@ -109,8 +109,8 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
     case "review_invalidated": text = `Approved, then stopped on the re-check (${human(p.reason)}): nobody contacted`; severity = "warn"; keep("reason"); break;
     case "review_refused": text = `Review action refused: ${human(p.decision)} (${human(p.reason)})`; severity = "warn"; keep("decision", "reason"); break;
     case "review_judgment":
-      text = p.stale ? `Review judge read an older version (${human(p.verdict)}): read again` : `Review judge: ${human(p.verdict)}${p.reason && p.reason !== "none" ? ` (${human(p.reason)})` : ""}${p.rubric === "minor" ? ", strict rubric" : ""}`;
-      severity = p.verdict === "approve" && !p.stale ? "good" : p.stale ? undefined : "warn"; keep("verdict", "reason", "rubric", "revision", "stale"); break;
+      text = p.stale === true ? `Review judge read an older version (${human(p.verdict)}): read again` : p.stale === false ? `Review judge: ${human(p.verdict)}${p.reason && p.reason !== "none" ? ` (${human(p.reason)})` : ""}${p.rubric === "minor" ? ", strict rubric" : ""}` : `Review judge: ${human(p.verdict)} (whether it read an older version is unknown)`;
+      severity = p.verdict === "approve" && p.stale === false ? "good" : p.stale === true ? undefined : "warn"; keep("verdict", "reason", "rubric", "revision", "stale"); break;
     case "review_exception": text = `Held for staff: ${human(p.verdict)} (${human(p.reason)}); nobody contacted`; severity = "warn"; keep("verdict", "reason", "rubric", "revision"); break;
     case "review_stopped": text = `Stopped by staff before the reveal${p.by ? ` (${p.by})` : ""}`; severity = "warn"; keep("revision", "by"); break;
     case "matching_switch": text = `Proactive matching turned ${p.on ? "on" : "off"}${p.actor ? ` by ${p.actor}` : ""}`; severity = p.on ? "info" : "warn"; keep("on", "actor"); break;
