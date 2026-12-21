@@ -14,15 +14,24 @@ const SEED_RANGE = new RegExp("^(" + RANGE_BOUND + ")\\s*-\\s*(" + RANGE_BOUND +
 export function simulationSeeds(value: string | undefined, commaList = false): number[] {
   const selections = commaList ? (value ?? "").split(",") : [value ?? ""];
   const seeds: number[] = [];
+  const seen = new Set<number>();
   for (const selection of selections) {
     const pair = SEED_RANGE.exec(selection.trim());
     const first = simulationNumber(pair?.[1] ?? selection);
     const last = pair ? simulationNumber(pair[2]) : first;
     const count = Math.floor(last - first) + 1;
-    if (!Number.isFinite(first) || !Number.isFinite(last) || count < 1 || count > MAX_REPORTED_SEEDS - seeds.length) {
+    if (!Number.isFinite(first) || !Number.isFinite(last) || count < 1 || count > MAX_REPORTED_SEEDS) {
       throw new RangeError("--seeds must select finite numbers or ascending ranges, up to 10,000 seeds.");
     }
-    for (let offset = 0; offset < count; offset++) seeds.push(first + offset);
+    // Overlapping selections ("1-3,2") name the same run twice: keep each seed once,
+    // in first-selected order, so a paired comparison never double-counts it.
+    for (let offset = 0; offset < count; offset++) {
+      const seed = first + offset;
+      if (!seen.has(seed)) { seen.add(seed); seeds.push(seed); }
+    }
+  }
+  if (seeds.length > MAX_REPORTED_SEEDS) {
+    throw new RangeError("--seeds must select finite numbers or ascending ranges, up to 10,000 seeds.");
   }
   return seeds;
 }
