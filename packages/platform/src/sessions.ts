@@ -59,11 +59,13 @@ export class SessionService {
     if (flow.phase !== "LookingUp" || !token) return undefined;
     const at = this.now();
     const s = await this.store.getSession(this.hash(token));
+    const phone = s?.app === app ? await this.store.findPhone(s.e164) : undefined;
+    const bindingLost = !!s && s.app === app && s.personId !== null && (phone?.personId !== s.personId || phone.hold !== null);
     // A ban made after sign-in ends the session at its next use.
     const banned = s?.app === app && await this.store.isBanned(this.opts.phoneHash(s.e164),
-      s.personId ?? (await this.store.findPhone(s.e164))?.personId ?? null);
+      s.personId ?? phone?.personId ?? null);
     flow = step(flow, { type: "readRow", sameAppRow: s?.app === app, expired: !!s && s.expiresAt <= at,
-      hasRevocation: s?.revokedAt != null, revocationDue: s?.revokedAt != null && s.revokedAt <= at, banned,
+      hasRevocation: s?.revokedAt != null || bindingLost, revocationDue: (s?.revokedAt != null && s.revokedAt <= at) || bindingLost, banned,
       rotationRequested: rotate, oldEnough: !!s && !(at - s.createdAt < (this.opts.rotateMs ?? SESSION_ROTATE_MS)), at });
     if (!s || flow.phase === "Refused") return undefined;
     if (flow.phase === "Usable") return { session: s, token, rotated: false };
