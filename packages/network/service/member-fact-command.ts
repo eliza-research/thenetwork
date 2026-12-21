@@ -121,7 +121,13 @@ const replies = {
   unavailable: "That fact or edit is unavailable. Use SHOW MY FACTS to get current references.",
 } as const;
 
-export function memberFactReply(outcome: keyof typeof replies): string { return replies[outcome]; }
+const editableScopeLabel: Record<EditableMemberFactScope, string> = {
+  agent_private: "agent_private", matchable: "matchable", shareable: "shareable",
+};
+
+export function memberFactReply(outcome: keyof typeof replies): string {
+  return Object.hasOwn(replies, outcome) ? replies[outcome] : replies.unavailable;
+}
 
 export function memberFactListText({ page, hasMore, facts }: { page: number; hasMore: boolean; facts: readonly MemberFactView[] }): string {
   if (!Number.isSafeInteger(page) || page < 1 || page > LAST_PAGE) return replies.unavailable;
@@ -149,8 +155,20 @@ export function memberFactListText({ page, hasMore, facts }: { page: number; has
 export function memberFactEditPrompt({ draft, fact, change }: { draft: string; fact: Pick<MemberFactView, "reference" | "kind" | "value">; change: MemberFactChange }): string {
   if (!DRAFT.test(draft) || !REFERENCE.test(fact.reference) || !Object.hasOwn(kindLabel, fact.kind)) return replies.unavailable;
   const target = `${fact.reference} (${kindLabel[fact.kind]}) “${quoted(fact.value)}”`;
-  const action = change.kind === "correct" ? `Replace fact ${target} with “${quoted(change.value)}”.`
-    : change.kind === "remove" ? `Remove fact ${target}.`
-      : `Set the scope of fact ${target} to ${scopeLabel[change.scope]}.`;
-  return `${action}\nReply CONFIRM FACT EDIT ${draft} to apply it, or CANCEL FACT EDIT ${draft}.`;
+  let action: string;
+  if (change.kind === "correct") {
+    if (typeof change.value !== "string") return replies.unavailable;
+    const replacement = quoted(change.value);
+    if (!replacement) return replies.unavailable;
+    action = `Replace fact ${target} with “${replacement}”.`;
+  } else if (change.kind === "remove") {
+    action = `Remove fact ${target}.`;
+  } else if (change.kind === "scope") {
+    if (!Object.hasOwn(editableScopeLabel, change.scope)) return replies.unavailable;
+    action = `Set the scope of fact ${target} to ${editableScopeLabel[change.scope]}.`;
+  } else {
+    return replies.unavailable;
+  }
+  const prompt = `${action}\nReply CONFIRM FACT EDIT ${draft} to apply it, or CANCEL FACT EDIT ${draft}.`;
+  return prompt.length <= REPLY_LENGTH ? prompt : replies.unavailable;
 }
