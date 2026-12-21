@@ -70,9 +70,32 @@ export class Block {
   }
 }
 
+/** A canonical spelling of a run output for `digest`: kinds JSON collapses stay apart. */
+function canonical(x: unknown, path: Set<object>): string {
+  if (x === undefined) return "#undefined";
+  if (x === null) return "null";
+  if (typeof x === "number")
+    return Number.isNaN(x) ? "#NaN" : x === Infinity ? "#Infinity" : x === -Infinity ? "#-Infinity" : Object.is(x, -0) ? "#-0" : String(x);
+  if (typeof x === "bigint") return `${x}n`;
+  if (typeof x === "string" || typeof x === "boolean") return JSON.stringify(x);
+  if (typeof x !== "object") return `#${typeof x}:${String(x)}`;
+  if (path.has(x)) return "#circular";
+  path.add(x);
+  try {
+    if (x instanceof Date) return `#date:${Number.isNaN(x.getTime()) ? "invalid" : x.toISOString()}`;
+    if (Array.isArray(x)) return `[${x.map(v => canonical(v, path)).join(",")}]`;
+    if (x instanceof Map)
+      return `#map{${[...x].map(([k, v]) => `${canonical(k, path)}=>${canonical(v, path)}`).sort().join(",")}}`;
+    if (x instanceof Set) return `#set{${[...x].map(v => canonical(v, path)).sort().join(",")}}`;
+    return `{${Object.keys(x).sort().map(k => `${JSON.stringify(k)}:${canonical((x as Record<string, unknown>)[k], path)}`).join(",")}}`;
+  } finally {
+    path.delete(x);
+  }
+}
+
 /** A short digest of a run's outputs: `pnpm run sim --json` before and after a refactor must match. */
 export function digest(x: unknown): string {
-  return hashForNode("sha256").update(JSON.stringify(x)).digest("hex").slice(0, 16);
+  return hashForNode("sha256").update(canonical(x, new Set())).digest("hex").slice(0, 16);
 }
 
 export function print(g: Gate): void {
