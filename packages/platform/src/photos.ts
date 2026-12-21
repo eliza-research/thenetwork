@@ -241,6 +241,7 @@ function riffChunks(b: Uint8Array, at: number, end: number, keep: Set<string>, s
         head[4] = size & 0xff; head[5] = (size >> 8) & 0xff; head[6] = (size >> 16) & 0xff; head[7] = (size >>> 24) & 0xff;
         chunks.push(head, inner);
       } else {
+        if (type === "VP8X" && len !== 10) throw new BadImage("webp: VP8X must be 10 bytes");
         const c = b.slice(i, i + 8 + Math.min(padded, end - i - 8));
         if (type === "VP8X" && c.length > 8) c[8] = c[8]! & ~0x2c;
         chunks.push(c);
