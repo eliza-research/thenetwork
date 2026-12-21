@@ -55,6 +55,7 @@ describe("Telugu counterpart feedback", () => {
       "మళ్లీ మాట్లాడాలనుకుంటున్నాను", "మళ్ళీ కలుద్దాం",
       "వచ్చేసారి కూడా కలవాలనుకుంటున్నాను", "Ana-తో మళ్లీ కలవాలనుకుంటున్నాను",
       "Ana తో మళ్ళీ కలవాలనుకుంటున్నాను", "మళ్ళీ కలవాలని ఉంది",
+      "మళ్లీ కలుద్దాం", "మళ్లీ కలవాలని ఉంది",
     ];
     for (const sample of again) {
       expect(feedbackOf(sample).again, sample).toBe(true);
@@ -103,6 +104,10 @@ describe("Telugu counterpart feedback", () => {
     expect(againDeclineForCounterpart("Ana-ని మళ్ళీ కలవాలనుకుంటున్నానో లేదో తెలియదు", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("అన్నను మళ్ళీ కలవాలనుకోవడం లేదు", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("Ana గారిని మళ్ళీ కలవాలనుకోవడం లేదు", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("Ana-ని మళ్ళీ కలవాలన్న కోరిక లేదు", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("Ana-ని మళ్ళీ కలవాలన్న కోరిక లేదు", ["Marko"])).toBe(false);
+    expect(againDeclineForCounterpart("Ana-ని కలవాలన్న ఆలోచన లేదు", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("Ana-ని కలవాలన్న ఆలోచన లేదు", ["Marko"])).toBe(false);
   });
 
   test("benign controls stay unread", () => {
@@ -114,6 +119,11 @@ describe("Telugu counterpart feedback", () => {
       ["Ana-ని మళ్ళీ కలవాలనుకుంటున్నానో లేదో తెలియదు", "neutral", false],
       ["బహుశా మళ్ళీ కలవాలనుకుంటున్నాను", "neutral", false],
       ["బహుశా Ana-ని మళ్ళీ కలవాలనుకుంటున్నాను", "neutral", false],
+      ["బహుశా మళ్ళీ కలుద్దాం", "neutral", false],
+      ["బహుశా మళ్లీ కలుద్దాం", "neutral", false],
+      ["బహుశా మళ్ళీ కలవాలని ఉంది", "neutral", false],
+      ["బహుశా వచ్చేసారి కూడా కలవాలనుకుంటున్నాను", "neutral", false],
+      ["బహుశా మళ్ళీ కలుద్దాం. మళ్ళీ కలవాలనుకుంటున్నాను", "neutral", true],
       ["మళ్ళీ కలవాలనుకుంటున్నాను కానీ ఇంకా తెలియదు", "neutral", false],
       ["తెలియదు కానీ మళ్ళీ కలవాలనుకుంటున్నాను", "neutral", true],
       ["తెలియదు కానీ Ana-ని మళ్ళీ కలవాలనుకుంటున్నాను", "neutral", true],
@@ -131,6 +141,9 @@ describe("Telugu counterpart feedback", () => {
       ["సిబ్బంది అమర్యాదగా ఉన్నారు", "neutral", false],
       ["ఉద్యోగి దయగా ఉన్నారు", "neutral", false],
       ["ఉద్యోగి అమర్యాదగా ఉన్నారు", "neutral", false],
+      ["సిబ్బంది చాలా అమర్యాదగా ప్రవర్తించారు", "neutral", false],
+      ["సిబ్బంది చాలా అమర్యాదగా ప్రవర్తించారు. మళ్ళీ కలవాలనుకుంటున్నాను", "neutral", true],
+      ["సిబ్బంది చాలా అమర్యాదగా ఉన్నారు. మళ్ళీ కలవాలనుకుంటున్నాను", "neutral", true],
       ["రెస్టారెంట్ బాగుంది", "neutral", false],
       ["రెస్టారెంట్ చెడ్డగా ఉంది", "neutral", false],
       ["కుర్చీ గట్టిగా ఉంది", "neutral", false],
@@ -141,6 +154,9 @@ describe("Telugu counterpart feedback", () => {
       ["సినిమాను మళ్ళీ చూడాలనుకుంటున్నాను", "neutral", false],
       ["అన్నను మళ్ళీ కలవాలనుకుంటున్నాను", "neutral", false],
       ["చెల్లిని మళ్ళీ కలవాలనుకోవడం లేదు", "neutral", false],
+      ["అన్నతో మళ్ళీ మాట్లాడాలనుకుంటున్నాను", "neutral", false],
+      ["అన్నతో మళ్ళీ మాట్లాడాలనుకోవడం లేదు", "neutral", false],
+      ["చెల్లితో మళ్లీ మాట్లాడాలనుకుంటున్నాను", "neutral", false],
       ["సంభాషణ విసుగుగా లేదు", "neutral", false],
       ["ఇబ్బందిగా లేదు", "neutral", false],
       ["ఆయన అమర్యాదగా లేరు", "neutral", false],
