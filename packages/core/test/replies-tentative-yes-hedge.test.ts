@@ -30,6 +30,13 @@ describe("parseReply tentative yes hedges", () => {
     "yes for Tuesday pending\nconfirmation",
     "yes pending  confirmation",
     "yes for Tuesday, tentatively",
+    "yes please, tentatively",
+    "sure thing, tentatively",
+    "yes — tentatively",
+    "tentatively — yes",
+    "tentative-yes",
+    "provisional-yes",
+    "soft-yes",
   ];
   for (const text of scopedHedged) {
     test(`"${text}" is unsure, the qualifier scopes to the answer`, () => {
@@ -53,6 +60,18 @@ describe("parseReply tentative yes hedges", () => {
       expect(parseReply(text).answer).toBe("yes");
     });
   }
+
+  // Decision: a bare standalone "Tentative." after a yes hedges that yes. It
+  // names no other referent, so the answer is the only thing it can qualify,
+  // and an ambiguous qualifier must not read as firm consent. A tentative
+  // statement that names its own referent (the backup) stays firm.
+  test("bare standalone tentative hedges, named-referent tentative does not", () => {
+    const bare = parseReply("Yes. Tentative.");
+    expect(bare.answer).toBe("unsure");
+    expect(bare.leaning).toBe("yes");
+    expect(parseReply("Yes. The backup is tentative.").answer).toBe("yes");
+    expect(parseReply("Yes. Tentative backup held.").answer).toBe("yes");
+  });
 
   test("controls stay firm / hedged as before", () => {
     expect(parseReply("yes").answer).toBe("yes");
