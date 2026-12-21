@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
-import { DAY, EngineRng, fromLocal, type Presence } from "@thenetwork/core";
+import { DAY, EngineRng, HOUR, fromLocal, type Presence } from "@thenetwork/core";
 import { resolveConfig } from "../src/config.ts";
+import { runEngine } from "../src/engine.ts";
 import { localEmbed } from "../src/embed.ts";
 import { screenCandidate } from "../src/filters.ts";
 import { networkGrowth } from "../src/packs/network/generators.ts";
@@ -50,5 +51,37 @@ describe("network_growth solo presence", () => {
       { memberId: "conn", city: "sf", type: "temporary", areas: ["SoMa"], from: NOW - DAY, to: NOW + 30 * DAY },
     ]);
     expect(screenCandidate(w, growth)).toEqual({ phase: "Refused", refusal: "no_presence_overlap" });
+  });
+
+  test("a fragmented NYC presence needs one continuous minimum window to be selected", async () => {
+    const run = async (tripEndHour: number) => {
+      const input = emptyInput(NOW);
+      input.members.push(
+        ...["a", "b", "c"].map(id => baseMember(id, { homeCity: "nyc", joinedAt: NOW - 90 * DAY })),
+        baseMember("conn", { homeCity: "nyc", joinedAt: NOW - 90 * DAY }),
+      );
+      input.facets.push({
+        id: "f1", memberId: "conn", kind: "offer", value: "hosts gatherings",
+        tags: ["host", "hosting"], scope: "shareable", confidence: 1, provenance: "said",
+      });
+      input.presence.push(
+        ...["a", "b", "c"].map(memberId => ({ memberId, city: "nyc" as const, type: "home" as const, areas: ["Williamsburg"] })),
+        { memberId: "conn", city: "nyc", type: "home", areas: ["SoHo"] },
+        { memberId: "conn", city: "sf", type: "temporary", areas: ["SoMa"], from: NOW + HOUR, to: NOW + tripEndHour * HOUR },
+      );
+      return runEngine(input, { cities: ["nyc", "sf"], seed: 1 });
+    };
+
+    const fragmented = await run(166);
+    expect(fragmented.runLog.funnel.byGenerator.network_growth).toBe(1);
+    expect(fragmented.proposals.filter(p => p.kind === "network_growth")).toEqual([]);
+
+    const continuous = await run(165);
+    expect(continuous.runLog.funnel.byGenerator.network_growth).toBe(1);
+    const selected = continuous.proposals.filter(p => p.kind === "network_growth");
+    expect(selected).toHaveLength(1);
+    expect(selected[0]!.participants).toEqual(["conn"]);
+    expect(selected[0]!.city).toBe("nyc");
+    expect(selected[0]!.window).toEqual({ start: NOW + 165 * HOUR, end: NOW + 168 * HOUR });
   });
 });
