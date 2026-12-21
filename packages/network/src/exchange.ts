@@ -414,6 +414,27 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
     }
   }
 
+  // An ordinal position ("pause the second listing", "close the 3rd draft") names the
+  // same listing its digit does, like the standing-intent ordinal positions.
+  const ordinalLifecycle = /^(pause|resume|unpause|close|take\s+down|remove|delete|cancel|keep|renew|publish|confirm)\s+(?:(?:my|the)\s+)?(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|\d{1,2}(?:st|nd|rd|th))\s+(?:listing|post|draft)[.!]?$/i.exec(command);
+  if (ordinalLifecycle) {
+    const ordinalWords: Record<string, number> = {
+      first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8,
+      ninth: 9, tenth: 10, eleventh: 11, twelfth: 12, thirteenth: 13, fourteenth: 14,
+      fifteenth: 15, sixteenth: 16, seventeenth: 17, eighteenth: 18, nineteenth: 19, twentieth: 20,
+    };
+    const token = ordinalLifecycle[2]!.toLowerCase();
+    const numeric = /^(\d{1,2})(st|nd|rd|th)$/.exec(token);
+    const idx = numeric ? Number(numeric[1]) : ordinalWords[token]!;
+    const suffix = idx % 100 >= 11 && idx % 100 <= 13 ? "th"
+      : idx % 10 === 1 ? "st" : idx % 10 === 2 ? "nd" : idx % 10 === 3 ? "rd" : "th";
+    if (idx >= 1 && idx <= 20 && (!numeric || numeric[2] === suffix)) {
+      const denied = guardLifecycle();
+      if (denied) return denied;
+      return { kind: "command", command: { kind: normalizeAction(ordinalLifecycle[1]!), index: idx } };
+    }
+  }
+
   const naturalLifecycle = /^(pause|resume|unpause|close|take\s+down|remove|delete|cancel|keep|renew|publish|confirm)\s+(?:(?:my|the)\s+)?([a-z0-9][a-z0-9 '&/-]{1,40}?)\s+(?:listing|post|draft)[.!]?$/i.exec(command);
   if (naturalLifecycle) {
     const query = naturalLifecycle[2]!.trim();
