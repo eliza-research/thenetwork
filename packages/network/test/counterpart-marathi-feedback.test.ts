@@ -125,6 +125,8 @@ describe("Marathi counterpart feedback", () => {
       ["खात्री नाही, पण ana ला पुन्हा भेटायचं आहे", "neutral", true],
       ["कॉफी खूप छान होती", "neutral", false],
       ["जेवण खूप छान होतं", "neutral", false],
+      ["जेवण खरंच खूप छान होतं", "neutral", false],
+      ["संगीत आज खूप छान होतं", "neutral", false],
       ["चित्रपट खूप छान होता", "neutral", false],
       ["चित्रपट कंटाळवाणा होता", "neutral", false],
       ["संगीत खूप छान होतं", "neutral", false],

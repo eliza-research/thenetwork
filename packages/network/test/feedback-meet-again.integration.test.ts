@@ -56,6 +56,16 @@ test("feedback that says the meeting was good records positive sentiment", async
   expect(post?.came).toBe(true);
 });
 
+test.each([
+  ["खूप छान होतं", "positive"],
+  ["जेवण खूप छान होतं", "neutral"],
+  ["जेवण खरंच खूप छान होतं", "neutral"],
+  ["संगीत आज खूप छान होतं", "neutral"],
+])("records counterpart sentiment for %s", async (reply, sentiment) => {
+  const { feedback } = await feedbackWorld(reply);
+  expect(feedback?.sentiment).toBe(sentiment);
+});
+
 test("plain good and fun feedback reads as positive sentiment", () => {
   for (const reply of [
     "It was good.",
