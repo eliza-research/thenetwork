@@ -587,6 +587,44 @@ describe("structured zero-rate gigs are refused", () => {
     ]);
   });
 
+  test("Upwork GraphQL zero and sub-cent amounts are refused, positive hourly wins, absent or malformed falls back to text", async () => {
+    const node = (id: string, extra: Record<string, unknown>) => ({
+      node: { id, ciphertext: `~${id}`, title: `Contract ${id}`, description: "Build it", ...extra },
+    });
+    const res = await new UpworkGigProvider().fetchCandidates(
+      makeQuery({ limit: 10 }),
+      makeCtx(
+        async () => new Response(JSON.stringify({
+          data: {
+            marketplaceJobPostings: {
+              edges: [
+                node("zeroempty", { description: "", amount: { rawValue: "0.00", currency: "USD" } }),
+                node("zerosupplies", { description: "Supplies cost $40 - $60.", amount: { rawValue: "0.00", currency: "USD" } }),
+                node("subcent", { amount: { rawValue: "0.004", currency: "USD" } }),
+                node("zerohourly", {
+                  amount: { rawValue: "0.00", currency: "USD" },
+                  hourlyBudgetMin: { rawValue: "30" },
+                  hourlyBudgetMax: { rawValue: "45" },
+                }),
+                node("hourlyzero", { description: "Budget is $500", hourlyBudgetMax: { rawValue: "0.00" } }),
+                node("blank", { description: "Budget is $500", amount: { rawValue: " ", currency: "USD" } }),
+                node("malformed", { description: "Budget is $600", amount: { rawValue: "abc", currency: "USD" } }),
+                node("absent", { description: "Budget is $700" }),
+              ],
+            },
+          },
+        }), { status: 200 }),
+        { PLATFORM_ENV: "production", MOCK_SERVICES_URL: undefined, UPWORK_API_TOKEN: "upw_oauth_tok" },
+      ),
+    );
+    expect(res.candidates.map(c => [c.id, c.priceCents])).toEqual([
+      ["upwork:zerohourly", 4_500],
+      ["upwork:blank", 50_000],
+      ["upwork:malformed", 60_000],
+      ["upwork:absent", 70_000],
+    ]);
+  });
+
   test("TaskRabbit and Thumbtack zero quotes do not publish a free price", async () => {
     const res = await new TaskRabbitThumbtackGigProvider().fetchCandidates(
       makeQuery({ limit: 10 }),

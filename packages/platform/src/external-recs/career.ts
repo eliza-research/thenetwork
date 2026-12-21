@@ -263,12 +263,13 @@ function structuredCents(value: unknown): StructuredCents {
   return { state: "valid", cents };
 }
 
-function firstStructuredCents(values: readonly unknown[]): StructuredCents {
-  for (const value of values) {
-    const parsed = structuredCents(value);
-    if (parsed.state !== "malformed") return parsed;
+function firstStructuredCents(values: readonly StructuredCents[]): StructuredCents {
+  let sawZero = false;
+  for (const parsed of values) {
+    if (parsed.state === "valid") return parsed;
+    if (parsed.state === "zero") sawZero = true;
   }
-  return { state: "malformed" };
+  return sawZero ? { state: "zero" } : { state: "malformed" };
 }
 
 const HN_MAX_RECENCY_MS = 45 * DAY;
@@ -1561,7 +1562,11 @@ export class RentAHumanBountiesProvider implements ExternalRecProvider {
       const location = stripInlineContacts(cleanExternalSnippet(row.location ?? row.city ?? "", 80));
       if (!rawId || !title) continue;
       if (location && !matchesCityOrRemote(location, query.city)) continue;
-      const structuredBudget = firstStructuredCents([row.budgetCents, row.rewardCents, row.priceCents]);
+      const structuredBudget = firstStructuredCents([
+        structuredCents(row.budgetCents),
+        structuredCents(row.rewardCents),
+        structuredCents(row.priceCents),
+      ]);
       if (structuredBudget.state === "zero") continue;
       const budgetCents = structuredBudget.state === "valid"
         ? structuredBudget.cents
@@ -1748,12 +1753,17 @@ export class UpworkGigProvider implements ExternalRecProvider {
       .filter((node): node is Record<string, unknown> => Boolean(node && typeof node === "object"));
     const rows = graphqlNodes.length > 0 ? graphqlNodes : (parsed.jobs ?? parsed.results ?? parsed.items ?? []);
 
-    const parseRawMoneyCents = (money: unknown): number | undefined => {
-      if (!money || typeof money !== "object") return undefined;
-      const raw = Number((money as { rawValue?: unknown }).rawValue);
-      if (!Number.isFinite(raw) || raw <= 0) return undefined;
+    const parseRawMoneyCents = (money: unknown): StructuredCents => {
+      if (!money || typeof money !== "object") return { state: "malformed" };
+      const rawValue = (money as { rawValue?: unknown }).rawValue;
+      if (typeof rawValue === "string" && rawValue.trim() === "") return { state: "malformed" };
+      if (typeof rawValue !== "number" && typeof rawValue !== "string") return { state: "malformed" };
+      const raw = Number(rawValue);
+      if (!Number.isFinite(raw)) return { state: "malformed" };
       const cents = Math.round(raw * 100);
-      return cents <= MAX_EXTERNAL_GIG_PRICE_CENTS ? cents : undefined;
+      if (cents === 0) return { state: "zero" };
+      if (cents < 0 || cents > MAX_EXTERNAL_GIG_PRICE_CENTS) return { state: "malformed" };
+      return { state: "valid", cents };
     };
 
     const candidates: RawExternalCandidate[] = [];
@@ -1766,14 +1776,17 @@ export class UpworkGigProvider implements ExternalRecProvider {
       const fullDesc = [row.description, row.summary].map(listingText).join("\n");
       const client = stripInlineContacts(cleanExternalSnippet(row.clientName ?? row.company ?? "", 80));
       if (!urlSlug || !title) continue;
-      const structuredPrice = firstStructuredCents([row.budgetCents, row.hourlyRateCents]);
+      const structuredPrice = firstStructuredCents([
+        structuredCents(row.budgetCents),
+        structuredCents(row.hourlyRateCents),
+        parseRawMoneyCents(row.amount),
+        parseRawMoneyCents(row.hourlyBudgetMax),
+        parseRawMoneyCents(row.hourlyBudgetMin),
+      ]);
       if (structuredPrice.state === "zero") continue;
       const priceCents = structuredPrice.state === "valid"
         ? structuredPrice.cents
-        : parseRawMoneyCents(row.amount) ??
-          parseRawMoneyCents(row.hourlyBudgetMax) ??
-          parseRawMoneyCents(row.hourlyBudgetMin) ??
-          parseCompensationCents(`${title} ${fullDesc}`);
+        : parseCompensationCents(`${title} ${fullDesc}`);
       const skillNames = Array.isArray(row.skills)
         ? row.skills
             .map(s => (s && typeof s === "object" && typeof (s as { name?: unknown }).name === "string" ? (s as { name: string }).name : ""))
