@@ -941,7 +941,8 @@ export class RealSource implements DataSource {
       if (this.feedSeen.has(key)) continue;
       this.feedSeen.add(key);
       const p = e.payload ?? {};
-      const ids: string[] = p.participants ?? (e.actor_id ? [e.actor_id] : []);
+      const ids: string[] = p.participants ?? (typeof e.actor_id === "string" && e.actor_id.trim() ? [e.actor_id] : []);
+      const feedbackActor = typeof e.actor_id === "string" && e.actor_id.trim() ? nm(e.actor_id) : "A member";
       const map: Record<string, [FeedKind, string, ObsFeedItem["severity"]?]> = {
         member_joined: ["join", `${nm(e.actor_id)} joined the Network`],
         opportunity_proposed: ["proposal", `${p.source ?? "engine"} proposed ${String(p.kind ?? "an opportunity").replace(/_/g, " ")}: ${(p.participants ?? []).map(nm).join(" & ")}`],
@@ -949,7 +950,7 @@ export class RealSource implements DataSource {
         member_declined: ["decline", `${nm(e.actor_id)} passed`],
         meeting_scheduled: ["meeting", `Meeting set: ${(p.participants ?? []).map(nm).join(" & ")}`, "good"],
         interaction_occurred: ["outcome", `Meeting happened (${Object.values(p.attendance ?? {}).filter((a: any) => a.showed).length} showed)`, "good"],
-        feedback_given: ["feedback", this.reveal ? `${nm(e.actor_id)} gave feedback: "${String(p.text ?? "").slice(0, 90)}"` : `${nm(e.actor_id)} gave feedback`],
+        feedback_given: ["feedback", this.reveal ? `${feedbackActor} gave feedback: "${String(p.text ?? "").slice(0, 90)}"` : `${feedbackActor} gave feedback`],
         member_blocked: ["block", `${nm(e.actor_id)} blocked ${nm(e.object_id)}`, "warn"],
         member_opted_out: ["opt_out", `${nm(e.actor_id)} opted out`, "warn"],
         safety_flag: ["adversarial", `Safety flag on ${nm(e.actor_id)}: ${String(p.kind ?? "").replace(/_/g, " ")}`, "bad"],
