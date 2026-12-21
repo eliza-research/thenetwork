@@ -57,6 +57,9 @@ export function gcraStep(
   const baseMs = Math.max(safeTatMs, nowMs);
   const nextTatMs = baseMs + incrementMs;
   const allowAtMs = nextTatMs - (toleranceMs + emissionIntervalMs);
+  if (!Number.isFinite(nextTatMs) || !Number.isFinite(allowAtMs)) {
+    return { allowed: false, nextTatMs: safeTatMs, retryAfterMs: Math.max(1000, windowMs) };
+  }
   if (nowMs < allowAtMs) {
     return {
       allowed: false,
