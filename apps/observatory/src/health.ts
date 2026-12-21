@@ -321,7 +321,7 @@ export function safetyInfo(x: SafetyInput): SafetyInfo {
   const minorSet = new Set(treated.map(m => m.id));
   const inOpportunities = x.opps
     .filter(o => o.source !== "shadow" && !CLOSED_OPP.has(o.state) && o.participants.length >= 2)
-    .flatMap(o => o.participants.filter(id => minorSet.has(id)).map(id => ({ opportunityId: o.id, memberId: id, state: o.state })));
+    .flatMap(o => [...new Set(o.participants)].filter(id => minorSet.has(id)).map(id => ({ opportunityId: o.id, memberId: id, state: o.state })));
   return {
     cases, watch: x.watch, hold: x.hold, minors: { members: minors, unknownAge, inOpportunities }, canAct: x.canAct,
     ...(x.reports ? { reports: reportQueue(x.now, x.reports) } : {}), ...(x.canBan !== undefined ? { canBan: x.canBan } : {}),
