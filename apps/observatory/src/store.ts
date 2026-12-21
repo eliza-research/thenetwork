@@ -180,6 +180,7 @@ export class Store {
     if (this.dirtyOpps.size) d.opportunities = [...this.dirtyOpps].map(id => this.opps.get(id)!).filter(Boolean).map(o => withAge(o, this.clock.now));
     if (this.removedOpps.size) d.removedOpportunities = [...this.removedOpps];
     if (this.newFeed.length) d.feed = this.newFeed;
+    if (this.requestsDirty) d.requests = this.requests;
     if (this.runsDirty) d.engineRuns = this.runs;
     if (this.requestsDirty) d.requests = this.requests;
     if (changed) d.stats = this.stats();
