@@ -31,12 +31,23 @@ function entryOf(result: Awaited<ReturnType<typeof build>>): string {
 
 export const TURNSTILE_SCRIPT_URL_PLACEHOLDER = "{{TURNSTILE_SCRIPT_URL}}";
 
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
+const MODULE_SCRIPT_TAG = /\s*<script\b(?=[^>]*\btype\s*=\s*(?:"module"|'module'|module(?:\s|>)))[^>]*>[\s\S]*?<\/script\s*>/gi;
+const MODULE_PRELOAD_LINK_TAG = /\s*<link\b(?=[^>]*\brel\s*=\s*(?:"modulepreload"|'modulepreload'|modulepreload(?:\s|>)))[^>]*>/gi;
+
 export function assemble(template: string, rendered: RenderedPage): string {
   const filled = template
-    .replace('<html lang="en">', `<html lang="en" data-brand="${rendered.brandId}">`)
+    .replace('<html lang="en">', `<html lang="en" data-brand="${escapeHtmlAttr(rendered.brandId)}">`)
     .replace("<!--app-head-->", rendered.head)
     .replace('<div id="root"><!--app-html--></div>', `<div id="root"${rendered.rootAttributes}>${rendered.html}</div>`);
-  return rendered.script ? filled : filled.replace(/\s*<script type="module"[^>]*><\/script>/g, "").replace(/\s*<link rel="modulepreload"[^>]*>/g, "");
+  return rendered.script ? filled : filled.replace(MODULE_SCRIPT_TAG, "").replace(MODULE_PRELOAD_LINK_TAG, "");
 }
 
 /**
@@ -62,28 +73,38 @@ async function buildApp(): Promise<SiteApp> {
   const clientDir = join(run, "client");
   const serverDir = join(run, "server");
   const shared: InlineConfig = { root: appDir, configFile: join(appDir, "vite.config.ts"), mode: "production", logLevel: "warn" };
-  const server = await asProduction(async () => {
-    await build({ ...shared, build: { outDir: clientDir, emptyOutDir: true } });
-    return build({
-      ...shared,
-      define: { "process.env.NODE_ENV": JSON.stringify("production") },
-      ssr: { noExternal: true },
-      build: { ssr: "src/entry-server.tsx", outDir: serverDir, emptyOutDir: true },
+  try {
+    const server = await asProduction(async () => {
+      await build({ ...shared, build: { outDir: clientDir, emptyOutDir: true } });
+      return build({
+        ...shared,
+        define: { "process.env.NODE_ENV": JSON.stringify("production") },
+        ssr: { noExternal: true },
+        build: { ssr: "src/entry-server.tsx", outDir: serverDir, emptyOutDir: true },
+      });
     });
-  });
-  const { render, favicon } = (await import(pathToFileURL(join(serverDir, entryOf(server))).href)) as { render: RenderPage; favicon: RenderFavicon };
-  rmSync(serverDir, { recursive: true, force: true });
-  const template = readFileSync(join(clientDir, "index.html"), "utf8");
-  if (!template.includes("<!--app-head-->") || !template.includes("<!--app-html-->")) throw new Error("the built index.html lost its prerender slots");
-  return { clientDir, page: (app, page, input) => assemble(template, render(app, page, input)), favicon };
+    const { render, favicon } = (await import(pathToFileURL(join(serverDir, entryOf(server))).href)) as { render: RenderPage; favicon: RenderFavicon };
+    rmSync(serverDir, { recursive: true, force: true });
+    const template = readFileSync(join(clientDir, "index.html"), "utf8");
+    if (!template.includes("<!--app-head-->") || !template.includes("<!--app-html-->")) throw new Error("the built index.html lost its prerender slots");
+    return { clientDir, page: (app, page, input) => assemble(template, render(app, page, input)), favicon };
+  } catch (error) {
+    const idx = runs.indexOf(run);
+    if (idx !== -1) runs.splice(idx, 1);
+    try { rmSync(run, { recursive: true, force: true }); } catch {}
+    throw error;
+  }
 }
 
 /** The site app for this process: built on the first call, then shared by every site. */
 export function siteApp(): Promise<SiteApp> {
-  pending ??= buildApp().catch((error: unknown) => {
-    pending = undefined;
-    throw error;
-  });
+  if (!pending) {
+    const created = buildApp().catch((error: unknown) => {
+      if (pending === created) pending = undefined;
+      throw error;
+    });
+    pending = created;
+  }
   return pending;
 }
 
@@ -94,7 +115,9 @@ export function resetSiteApp(): void {
 
 /** Removes every run folder of this process. */
 function removeRuns(): void {
-  for (const run of runs.splice(0)) rmSync(run, { recursive: true, force: true });
+  for (const run of runs.splice(0)) {
+    try { rmSync(run, { recursive: true, force: true }); } catch {}
+  }
 }
 
 process.once("exit", removeRuns);
