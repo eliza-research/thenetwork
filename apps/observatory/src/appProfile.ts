@@ -47,6 +47,8 @@ export function memberFacets(app: string, facets: Facet[], revealed: boolean): F
 
 const tagsOf = (facets: Facet[]) => facets.filter(f => !isScoreFacet(f)).flatMap(f => f.tags);
 const after = (tags: string[], prefix: string) => tags.filter(t => t.startsWith(prefix)).map(t => t.slice(prefix.length));
+/** A list-valued tag family: blank entries dropped, repeats kept once, first-seen order. */
+const listAfter = (tags: string[], prefix: string) => [...new Set(after(tags, prefix).map(v => v.trim()).filter(Boolean))];
 
 /** Adult for the photo rule: a valid age of 18 or more and not treated as under 18 by the Network (unknown age fails closed). */
 function adultOf(d: MemberDetail): boolean {
@@ -82,11 +84,11 @@ export function lovePrefs(facets: Facet[]): LovePrefs {
   for (const k of ["smoking", "drinking", "has_kids", "wants_kids", "religion", "religion_importance", "politics"]) { const v = one(`love:${k}:`); if (v !== undefined) values[k] = v; }
   const miles = one("love:max_miles:");
   return {
-    ...(one("romance:is:") ? { is: one("romance:is:") } : {}), seeks: after(t, "romance:seeks:"),
+    ...(one("romance:is:") ? { is: one("romance:is:") } : {}), seeks: listAfter(t, "romance:seeks:"),
     ...(age?.length === 2 && age.every(Number.isFinite) ? { ageRange: [age[0]!, age[1]!] as [number, number] } : {}),
     ...(one("love:scope:") ? { scope: one("love:scope:") } : {}), ...(miles !== undefined && Number.isFinite(Number(miles)) ? { maxMiles: Number(miles) } : {}),
     ...(one("love:goal:") ? { goal: one("love:goal:") } : {}),
-    values, dealbreakers: after(t, "love:dealbreaker:"), activities: after(t, "love:activity:"), free: after(t, "love:free:"),
+    values, dealbreakers: listAfter(t, "love:dealbreaker:"), activities: listAfter(t, "love:activity:"), free: listAfter(t, "love:free:"),
     verification: t.filter(x => x.startsWith("verify:")), safety: t.filter(x => x.startsWith("safety:")),
   };
 }
