@@ -335,13 +335,17 @@ export function safetyInfo(x: SafetyInput): SafetyInfo {
 export function appHealth(app: AppId, st: ObsState, slaHours: number): AppHealth {
   const now = st.clock.now, alerts = st.stats.alerts ?? [];
   const open = st.opportunities.filter(o => o.state === "IN_REVIEW" && o.source !== "shadow");
-  const late = open.filter(o => o.review && waitExceedsSla(now, o.review.queuedAt, slaHours * HOUR)).length;
+  // An unreadable SLA (NaN, infinite, zero or negative) names no deadline: it must not
+  // mark every queued review late (negative) or hide every late one behind NaN/Infinity
+  // while the line still reports that SLA as if it were in force.
+  const sla = Number.isFinite(slaHours) && slaHours > 0 ? slaHours : 0;
+  const late = sla ? open.filter(o => o.review && waitExceedsSla(now, o.review.queuedAt, sla * HOUR)).length : 0;
   const expired = alerts.find(a => a.key === "review_sla_missed")?.count ?? 0;
   const failures = alerts.filter(a => a.key.startsWith("send_refused:") || a.key.startsWith("service_channel:") || a.key === "guard_blocked").reduce((n, a) => n + a.count, 0);
   const worst = alerts.map(a => a.level).sort((a, b) => LEVEL[a] - LEVEL[b])[0];
   return {
     app, available: !st.env.error, ...(st.env.error ? { error: st.env.error } : {}),
-    members: st.members.filter(m => m.joined && !m.declined).length, reviewBacklog: open.length, slaMisses: late + expired, slaHours, sendFailures: failures,
+    members: st.members.filter(m => m.joined && !m.declined).length, reviewBacklog: open.length, slaMisses: late + expired, slaHours: sla, sendFailures: failures,
     matching: st.env.matchingLocked ? "locked" : st.network?.matchingEnabled ? "on" : st.network || st.env.mode === "real" ? "off" : "on", ...(worst ? { worst } : {}),
   };
 }
