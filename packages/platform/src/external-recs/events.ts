@@ -1103,6 +1103,8 @@ export class SinglesCuratedEventsProvider implements ExternalRecProvider {
       return { ok: true, provider: this.id, candidates: [], status: 200 };
     }
     const candidates: RawExternalCandidate[] = [];
+    let anyBackingSucceeded = false;
+    let firstFailure: ExternalRecProviderResult | undefined;
     for (const provider of this.backing) {
       if (!ctx.fetchImpl && !provider.isConfigured(ctx.env)) continue;
       const res = await provider.fetchCandidates(
@@ -1112,6 +1114,11 @@ export class SinglesCuratedEventsProvider implements ExternalRecProvider {
       if (res.captchaOrBlockDetected) {
         return { ...res, provider: this.id };
       }
+      if (!res.ok) {
+        firstFailure ??= res;
+        continue;
+      }
+      anyBackingSucceeded = true;
       for (const c of res.candidates) {
         if (!isSinglesEventCandidate(c)) continue;
         candidates.push({
@@ -1123,6 +1130,11 @@ export class SinglesCuratedEventsProvider implements ExternalRecProvider {
         });
       }
       if (candidates.length >= query.limit) break;
+    }
+    // Every backing provider failing (e.g. expired tokens) is a provider
+    // failure, not an empty success the composite would record as healthy.
+    if (!anyBackingSucceeded && candidates.length === 0 && firstFailure) {
+      return { ...firstFailure, provider: this.id, candidates: [] };
     }
     return { ok: true, provider: this.id, candidates: candidates.slice(0, query.limit), status: 200 };
   }
