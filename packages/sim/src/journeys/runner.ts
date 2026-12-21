@@ -554,9 +554,43 @@ function runBadActorAndLeagueJourneys(cohortMembers: readonly JourneyPersona[]):
   return outcomes;
 }
 
+const DEFAULT_JOURNEY_SEED = 42;
+const DEFAULT_MAX_COST_USD = 0.25;
+const DEFAULT_MAX_REQUESTS = 80;
+const DEFAULT_LLM_SAMPLE_SIZE = 4;
+
+export interface NormalizedJourneySimOptions {
+  readonly seed: number;
+  readonly maxCostUsd: number;
+  readonly maxRequests: number;
+  readonly sampleCount: number;
+}
+
+export function normalizeJourneySimOptions(
+  opts: JourneySimOptions,
+  totalOutcomes: number,
+): NormalizedJourneySimOptions {
+  const safeTotal = Number.isFinite(totalOutcomes) && totalOutcomes > 0 ? Math.floor(totalOutcomes) : 0;
+  const seed = typeof opts.seed === "number" && Number.isFinite(opts.seed)
+    ? Math.trunc(opts.seed)
+    : DEFAULT_JOURNEY_SEED;
+  const maxCostUsd = typeof opts.maxCostUsd === "number" && Number.isFinite(opts.maxCostUsd) && opts.maxCostUsd >= 0
+    ? opts.maxCostUsd
+    : DEFAULT_MAX_COST_USD;
+  const maxRequests = typeof opts.maxRequests === "number" && Number.isFinite(opts.maxRequests) && opts.maxRequests >= 0
+    ? Math.floor(opts.maxRequests)
+    : DEFAULT_MAX_REQUESTS;
+  const rawSample = opts.llmSampleSize;
+  const sampleCount = typeof rawSample === "number" && Number.isFinite(rawSample)
+    ? Math.max(0, Math.min(Math.floor(rawSample), safeTotal))
+    : Math.min(DEFAULT_LLM_SAMPLE_SIZE, safeTotal);
+  return { seed, maxCostUsd, maxRequests, sampleCount };
+}
+
 export async function runJourneySim(opts: JourneySimOptions = {}): Promise<JourneySimSummary> {
   const t0 = performance.now();
-  const seed = opts.seed ?? 42;
+  const initialOptions = normalizeJourneySimOptions(opts, 0);
+  const seed = initialOptions.seed;
   const cohort = generateJourneyCohort(seed, JOURNEY_EPOCH);
   const telemetry = emptyJourneyTelemetry();
 
@@ -568,6 +602,7 @@ export async function runJourneySim(opts: JourneySimOptions = {}): Promise<Journ
     ...runBadActorAndLeagueJourneys(cohort.members),
   ];
 
+  const normalized = normalizeJourneySimOptions(opts, outcomes.length);
   let llmSkippedReason: string | undefined;
   let llmGradedCount = 0;
   let llmRubricPassCount = 0;
@@ -578,8 +613,8 @@ export async function runJourneySim(opts: JourneySimOptions = {}): Promise<Journ
       llmSkippedReason = "no_provider_key";
     } else {
       const budget = new LLMBudget({
-        maxCostMicro: Math.round((opts.maxCostUsd ?? 0.25) * 1_000_000),
-        maxRequests: opts.maxRequests ?? 80,
+        maxCostMicro: Math.round(normalized.maxCostUsd * 1_000_000),
+        maxRequests: normalized.maxRequests,
       });
       const cacheClock = new SimClock(JOURNEY_EPOCH);
       const hooks = {
@@ -620,7 +655,7 @@ export async function runJourneySim(opts: JourneySimOptions = {}): Promise<Journ
         }
       }
 
-      const sampleCount = Math.min(opts.llmSampleSize ?? 4, outcomes.length);
+      const sampleCount = normalized.sampleCount;
       const privateFacts = cohort.members.slice(0, 6).map(m => m.privateFact);
       for (const outcome of outcomes.slice(0, sampleCount)) {
         if (budget.exhausted) break;
@@ -650,7 +685,7 @@ export async function runJourneySim(opts: JourneySimOptions = {}): Promise<Journ
       telemetry.llmCacheCoalesced = dStats.coalesced + jStats.coalesced;
       telemetry.budgetExhausted = budget.exhausted;
 
-      if (!budget.exhausted && (llmErrors.length > 0 || llmGradedCount === 0)) {
+      if (!budget.exhausted && (llmErrors.length > 0 || (sampleCount > 0 && llmGradedCount === 0))) {
         throw new Error(
           `[journeys:runner] live LLM execution failed (graded=${llmGradedCount}/${sampleCount}, errors=${llmErrors.length}${llmErrors[0] ? `, first=${llmErrors[0]}` : ""})`,
         );
@@ -715,21 +750,31 @@ if (isDirectRun) {
       report: { type: "string" },
     },
   });
-  const seed = Number(values.seed ?? "42");
-  const maxCostUsd = Number(values["max-cost-usd"] ?? "0.25");
-  const maxRequests = Number(values["max-requests"] ?? "80");
-  const res = await runJourneySim({ seed, llm: Boolean(values.llm), maxCostUsd, maxRequests });
+  const parsed = normalizeJourneySimOptions(
+    {
+      seed: Number(values.seed ?? "42"),
+      maxCostUsd: Number(values["max-cost-usd"] ?? "0.25"),
+      maxRequests: Number(values["max-requests"] ?? "80"),
+    },
+    0,
+  );
+  const res = await runJourneySim({
+    seed: parsed.seed,
+    llm: Boolean(values.llm),
+    maxCostUsd: parsed.maxCostUsd,
+    maxRequests: parsed.maxRequests,
+  });
   console.log(
     `journeys (${res.mode}): ${res.passedJourneys}/${res.totalJourneys} pass, leaks=${res.totalLeaks}, rankingLeaks=${res.totalRankingLeaks}, styles=${res.stylesCovered}, ageBrackets=${res.ageBracketsCovered}, channels=${res.channelsCovered}, digest=${res.digest}, wall=${res.elapsedMs}ms` +
       (res.llmSkippedReason ? `, llmSkipped=${res.llmSkippedReason}` : ""),
   );
   if (values.report) {
     const out = await writeJourneyReport(res, values.report, {
-      command: `node --import tsx packages/sim/src/journeys/runner.ts${values.llm ? " --llm" : ""} --seed ${seed}`,
+      command: `node --import tsx packages/sim/src/journeys/runner.ts${values.llm ? " --llm" : ""} --seed ${parsed.seed}`,
       model: values.llm ? `surplus/${process.env.DEFAULT_LLM_MODEL ?? DEFAULT_MODEL}` : "offline",
-      requestSettings: values.llm ? `maxCostUsd=${maxCostUsd}, maxRequests=${maxRequests}` : "offline deterministic",
+      requestSettings: values.llm ? `maxCostUsd=${parsed.maxCostUsd}, maxRequests=${parsed.maxRequests}` : "offline deterministic",
     });
     console.log(`report written: ${out.mdPath} (${out.jsonPath})`);
   }
-  process.exit(res.passedJourneys === res.totalJourneys && res.totalLeaks === 0 ? 0 : 1);
+  process.exit(res.passedJourneys === res.totalJourneys && res.totalLeaks === 0 && res.totalRankingLeaks === 0 ? 0 : 1);
 }
