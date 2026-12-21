@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { DAY, fromLocal, type Facet, type Member, type Presence } from "@thenetwork/core";
+import { DAY, fromLocal, localParts, type Facet, type Member, type Presence } from "@thenetwork/core";
 import {
   DEFAULT_FRIENDSHIP_POLICY,
   FRIENDSHIP_PLANS,
@@ -36,7 +36,7 @@ function member(id: string, age = 28): Member {
   };
 }
 
-function weekWithVenue(venue: Venue, opts: { ages?: Record<string, number>; areas?: Record<string, string>; crew?: boolean } = {}) {
+function weekWithVenue(venue: Venue, opts: { ages?: Record<string, number>; areas?: Record<string, string>; crew?: boolean; activityId?: string; redLineTags?: string[] } = {}) {
   const facets: Facet[] = [
     ...ids.flatMap((id, i) => [
       {
@@ -66,7 +66,7 @@ function weekWithVenue(venue: Venue, opts: { ages?: Record<string, number>; area
       memberId: "m1",
       kind: "boundary",
       value: "Strictly halal and wheelchair accessible please",
-      tags: ["diet:halal", "accessibility:wheelchair"],
+      tags: opts.redLineTags ?? ["diet:halal", "accessibility:wheelchair"],
       scope: "agent_private",
       provenance: "said",
       confidence: 1,
@@ -104,7 +104,7 @@ function weekWithVenue(venue: Venue, opts: { ages?: Record<string, number>; area
     offered: [],
     outcomes: [{
       planId: "prev-plan",
-      activityId: "coffee_crawl",
+      activityId: opts.activityId ?? "coffee_crawl",
       venueId: venue.id,
       city: "nyc",
       at: fromLocal(2026, 11, 14, 14, "America/New_York"),
@@ -182,5 +182,32 @@ describe("friendship repeat venue red lines", () => {
     const week = weekWithVenue(raised, { ages: { m1: 20, m2: 20, m3: 20 } });
     expect(week.repeats.some(p => p.venueId === raised.id)).toBe(false);
     expect(week.partners.some(p => p.venueId === raised.id)).toBe(false);
+  });
+
+  test("a daytime-only repeat offers no after-dark time option", () => {
+    const verifiedVenue: Venue = {
+      ...unverifiedVenue,
+      id: "db-daytime-cafe",
+      name: "Verified Daytime Cafe",
+      activities: ["group_run"],
+      halalFriendly: true,
+      wheelchairAccessible: true,
+      alcoholOptional: true,
+      isBarOnly: false,
+      isAlcoholCentric: false,
+      noiseLevel: "conversational",
+      safetyScore: 9,
+      transitScore: 4,
+      walkInGroupCapacity: 12,
+    };
+    const week = weekWithVenue(verifiedVenue, { activityId: "group_run", redLineTags: ["daytime_only"] });
+    const repeat = week.repeats.find(p => p.venueId === verifiedVenue.id && p.invited.includes("m1"));
+    expect(repeat).toBeDefined();
+    expect(repeat!.options.length).toBeGreaterThan(1);
+    for (const option of repeat!.options) {
+      const hour = localParts(option.start, "America/New_York").hour;
+      expect(hour).toBeGreaterThanOrEqual(7);
+      expect(hour).toBeLessThan(19);
+    }
   });
 });

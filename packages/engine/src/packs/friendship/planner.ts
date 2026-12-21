@@ -534,7 +534,10 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
   const timeOptions = (p: FriendshipPlan, venue: Venue | undefined): TimeSlot[] => {
     const a = activityById.get(p.activityId)!;
     const teen = hasMinor(planRoster(p));
-    const cands = slotsFor(a).filter(s => (!venue || venueOpen(venue, s, a.durationMin, tz, att)) && (!teen || teenPlanWindowAllowed(s, tz)));
+    // Start-dependent red lines (daytime-only after dark) must hold at each
+    // offered slot's own start, not only at the plan window start.
+    const roster = planRoster(p);
+    const cands = slotsFor(a).filter(s => (!venue || (venueOpen(venue, s, a.durationMin, tz, att) && venueFitsRedLines(venue, a, roster, s.start))) && (!teen || teenPlanWindowAllowed(s, tz)));
     const scored = cands.map(s => ({ s, e: p.invited.reduce((sum, id) => sum + (inp.evidence.get(id) ? planFreeProb(inp.evidence.get(id)!, s, now, pcfg, att).p : 0.3), 0) }))
       .filter(x => dayKey(x.s.start) !== dayKey(p.window.start)).sort((x, y) => (y.e - x.e) || (x.s.start - y.s.start));
     const opts: TimeSlot[] = [p.window];
