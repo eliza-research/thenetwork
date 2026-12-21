@@ -178,8 +178,13 @@ export function scorecard(x: ScoreInput): ScoreMetric[] {
 
   return [
     x.worthwhileAnswers
-      ? metric({ key: "worthwhile_interruption", label: "Worthwhile interruptions", value: share(x.worthwhileAnswers.yes, x.worthwhileAnswers.total),
-        unit: "share", n: x.worthwhileAnswers.total, target: { op: ">=", value: 0.7 }, how: "Yes responses among answered surveys on sampled invitations." })
+      ? metric({ key: "worthwhile_interruption", label: "Worthwhile interruptions",
+        // Yes answers are a subset of the answered surveys: a malformed tally reads within 0..1, never above it.
+        value: x.worthwhileAnswers.total > 0 && Number.isFinite(x.worthwhileAnswers.total)
+          ? Math.min(1, Math.max(0, share(Number.isFinite(x.worthwhileAnswers.yes) ? x.worthwhileAnswers.yes : 0, x.worthwhileAnswers.total) ?? 0))
+          : null,
+        unit: "share", n: x.worthwhileAnswers.total > 0 && Number.isFinite(x.worthwhileAnswers.total) ? x.worthwhileAnswers.total : 0,
+        target: { op: ">=", value: 0.7 }, how: "Yes responses among answered surveys on sampled invitations." })
       : metric({ key: "worthwhile_interruption", label: "Worthwhile interruptions (proxy)", value: share(worthwhile, proactive),
         unit: "share", n: proactive, target: { op: ">=", value: 0.7 }, how: "Proactive messages the simulated member answered within 72 hours without a STOP." }),
     metric({ key: "opt_in", label: "Opt-in rate", value: share(x.accepts, x.invites), unit: "share", n: x.invites, target: { op: ">=", value: 0.4 },
