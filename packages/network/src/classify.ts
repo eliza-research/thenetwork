@@ -1536,6 +1536,168 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Pashto counterpart feedback, read from one table: every
+// cue is rewritten to the canonical English shape the
+// readers below already read, so "ډېر ښه و", "ښه سره جوړ
+// شوو", "موږ یو بل ونه پوهېدو", "ځان مې نارامه احساس
+// کړ", "بیا لیدل غواړم" and "بیا لیدل نه غواړم" land in
+// the same positive / negative / again / decline states
+// as their English forms. The text is NFC normalized
+// first and runs of whitespace collapse to one space, so
+// a double-spaced decline still declines, while the space
+// inside a two-word name is kept. A name sits between
+// "له" and "سره" ("له Ana سره بیا لیدل نه غواړم", "له
+// آغلې Ana Maria سره بیا لیدل نه غواړم"), so a captured
+// name is one or two full Unicode tokens there (so "له
+// Ana Maria سره بیا لیدل نه غواړم" keeps the whole
+// name), matched literally and only that name: "José" is
+// never read as "Jos" and declining "Robin" never
+// declines "Rob". Guards run first: gratitude ("مننه" is
+// thanks, not a repeat), a hedge ("ډاډه نه یم، بیا لیدل
+// غواړم", "ښايي بیا لیدل غواړم", "ښايي له Ana سره بیا
+// لیدل غواړم") and a negated negative ("خبرې ستړې
+// کوونکې نه وې", "ځان مې نارامه احساس نه کړ") stay
+// unread, matching the English readers; a maybe/hedge
+// prefix before a meet-again cue never sets
+// wouldMeetAgain, the hedge consumes its repeat cue for a
+// named counterpart exactly as for an unnamed one, covers
+// a hedged action ("ډاډه نه یم، بیا خبرې کول غواړم که
+// نه"), never swallows a negated decline, and stops at a
+// contrast-clause boundary, so "ډاډه نه یم، خو بیا لیدل
+// غواړم" still reads as a yes. A negated meet-again, with
+// or without the again-adverb ("نور لیدل نه غواړم", "له
+// Ana Maria سره نور لیدل نه غواړم"), is a decline, never
+// an again, and is matched before the generic fallback,
+// so praise plus refusal ("هغه ډېر مهربان دی، خو بیا
+// لیدل نه غواړم") still declines and declining Ana never
+// declines Marko. Praise and dislike stay anchored to the
+// meeting or the person, and the unrelated-object guard
+// (قهوه، موسیقي، فلم، خواړه) runs before any generic
+// reading, so food, coffee, music, weather, staff and
+// film remarks never read as counterpart sentiment, and a
+// film or a sibling ("له ورور سره بیا لیدل نه غواړم")
+// never declines the counterpart on file. Chemistry
+// praise ("ښه سره جوړ شوو") rewrites to "really
+// enjoyed", never "we clicked", which the again reader
+// reads as a repeat. A body with no Pashto marker is left
+// untouched. Word boundaries are Unicode lookarounds,
+// since \b is ASCII-only and never fires around
+// Arabic-script letters.
+const PS_FEEDBACK_MARKER = /(?:ډېر ښه|خوښ شو|خوندور|پېژندګلوۍ|خبرې اسانه|خبرې ډېرې ښې|سره جوړ|ګډ شیان|وخندل|مهربان|په زړه پورې|آرام احساس|وخت ژر|ښه احساس|ملاقات ډېر ښه|خبرې په زړه|روانې وې|مناسب یو|ګډې علاقې|ځان مې ډېر ښه|ښه انسان|عالي و|ښه وخت|ونه پوهېدو|کیمیا|ګډ شیان نه|علاقې نه|خبرې ښې نه|ذوق|سټایل|خوښ نه شو|خوند مې|ستړې کوونکې|ستړی کوونکی|نارامه|عجیبه|عجیب و|مؤدب نه|بې ادبه|ملاقات ډېر بد|منځنی و|د خبرو هېڅ|روانې نه وې|کړکېچن|ملاقات ښه نه|خبرې سختې|لیدل غواړم|لیدل نه غواړم|خبرې کول|وګورو|بل ځل|ملاقات غواړم|یو ځل بس|پلان نه لرم|فکر نه کوم|دویم ملاقات|ملاقات نه غواړم|مننه|ښايي|ډاډه نه یم|قهوه|خواړه|فلم|موسیقي|موسیقۍ|هوا ډېره|خدمتګار|کارکوونکي|رستورانت|څوکۍ|خوښوم|ورور سره|خور سره|ستړی یم|وږی یم|سبا|کور ته روان|باران|احساس نه کړ)/u;
+const PS_TOKEN = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const PS_NAME_STOP = String.raw`(?:هغه|تا|زه|موږ|دوی|ورور|خور|فلم|خو|ښايي|بیا|نور|ډېر|ښاغلي|آغلې|رښتیا|خوښۍ|قهوه|موسیقي)`;
+const PS_NAME = String.raw`له (?<name>(?!${PS_NAME_STOP}(?![\p{L}\p{M}]))${PS_TOKEN}(?: (?!${PS_NAME_STOP}(?![\p{L}\p{M}]))${PS_TOKEN})?) سره`;
+const PS_NAMED_DECLINE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])له (?:ښاغلي |آغلې )?${PS_NAME.slice(3)} (?:بیا|نور) (?:لیدل|خبرې کول) نه غواړم(?![\p{L}\p{M}])`,
+  "gu",
+);
+const PS_NAMED_DECLINE_LATE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])(?:بیا|نور) له (?:ښاغلي |آغلې )?${PS_NAME.slice(3)} (?:لیدل|خبرې کول) نه غواړم(?![\p{L}\p{M}])`,
+  "gu",
+);
+const PS_OBJECT = String.raw`(?:قهوه|موسیقي)`;
+const PS_GUARDED_NAME = String.raw`له (?:(?!${PS_NAME_STOP}(?![\p{L}\p{M}]))${PS_TOKEN}(?: (?!${PS_NAME_STOP}(?![\p{L}\p{M}]))${PS_TOKEN})?) سره`;
+const PS_REPEAT_CUE = String.raw`(?:(?:${PS_GUARDED_NAME} )?(?:بیا هم|بیا) (?:لیدل|خبرې کول|یې لیدل) غواړم|بیا (?:${PS_GUARDED_NAME} )?(?:لیدل|خبرې کول) غواړم|بیا ملاقات غواړم|په خوښۍ سره بیا لیدل غواړم|راځه بیا وګورو)`;
+const PS_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "مننه" reads as "thanks",
+  // which the again reader already strips.
+  [/(?<![\p{L}\p{M}])بیا مننه(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:له تا ډېره مننه|ډېره مننه|مننه)(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or unnamed:
+  // a maybe/hedge prefix before a meet-again cue consumes
+  // its repeat cue within its own clause, stopping at a
+  // contrast-clause boundary ("خو") and never swallowing
+  // a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])ډاډه نه یم،? ${PS_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])ښايي ${PS_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${PS_REPEAT_CUE}،? خو ډاډه نه یم(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [/(?<![\p{L}\p{M}])ډاډه نه یم،? بیا خبرې کول غواړم که نه(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film, a
+  // venue or its staff with a feedback adjective is not
+  // counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:قهوه ډېره ښه وه|خواړه ډېر ښه وو|فلم ډېر ښه و|فلم ستړی کوونکی و|موسیقي ډېره ښه وه|رستورانت ډېر ښه و|رستورانت ډېر بد و)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])هوا ډېره (?:ښه|بده) وه(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])څوکۍ ډېره سخته وه(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:خدمتګار ډېر (?:مهربان|بې ادبه) و|کارکوونکي ډېر (?:مهربان|بې ادبه) وو)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])له (?:ورور|خور) سره بیا لیدل نه غواړم(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])بیا فلم کتل غواړم(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the food, coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${PS_OBJECT} (?:خوښوم|نه خوښوم)(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:د موسیقۍ اورېدل خوښوم|د فلم کتل خوښوم)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the negation
+  // reader reads.
+  [/(?<![\p{L}\p{M}])خبرې ستړې کوونکې نه وې(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])ځان مې نارامه احساس نه کړ(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])هغه بې ادبه نه و(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])حالت عجیب نه و(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])ملاقات ډېر بد نه و(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false, never
+  // again=true, and a named decline declines only that name.
+  [PS_NAMED_DECLINE, "don't want to meet them again"],
+  [PS_NAMED_DECLINE_LATE, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])له (?:هغه|تا) سره (?:بیا|نور) (?:لیدل|خبرې کول) نه غواړم(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:بیا|نور) (?:لیدل|خبرې کول|یې لیدل) نه غواړم(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])هغه بیا لیدل نه غواړم(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:د بیا ملاقات پلان نه لرم|بیا ملاقات نه غواړم|دویم ملاقات نه غواړم)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])فکر نه کوم چې بیا وګورو(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:زما لپاره یو ځل بس دی|یو ځل بس دی)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my type.
+  [/(?<![\p{L}\p{M}])(?:هېڅ سره جوړ نه شوو|موږ یو بل ونه پوهېدو|زموږ ترمنځ کیمیا نشته|کیمیا نشته)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])(?:هېڅ ګډ شیان نه لرو|ګډې علاقې نه لرو|د خبرو هېڅ شی نه و)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])(?:هغه زما ذوق نه دی|زما ذوق نه دی|زما سټایل نه دی)(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:هېڅ مې خوښ نه شو|هېڅ خوند مې ونه اخیست|خبرې ښې نه وې|خبرې ښې روانې نه وې|ملاقات ښه نه و|زما خوښ نه شو)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])له هغه سره خبرې سختې وې(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:هغه مؤدب نه و|هغه ډېر بې ادبه و|هغه بې ادبه و)(?![\p{L}\p{M}])/gu, "rude"],
+  // Negative: awkward, uncomfortable, boring, weird, meh.
+  // Bare adjectives stay anchored to the meeting or the
+  // person, so a self state ("ستړی یم") or a chair
+  // never reads.
+  [/(?<![\p{L}\p{M}])(?:ځان مې نارامه احساس کړ|ځان مې کړکېچن احساس کړ)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])ملاقات ډېر بد و(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:خبرې ډېرې ستړې کوونکې وې|خبرې ستړې کوونکې وې|ملاقات ستړی کوونکی و|ستړی کوونکی و)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:فضا عجیبه وه|حالت عجیب و)(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])منځنی و(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really enjoyed",
+  // never "we clicked", which the again reader reads as a
+  // repeat.
+  [/(?<![\p{L}\p{M}])(?:ښه سره جوړ شوو|یو بل ته مناسب یو|ډېر ګډ شیان لرو|ګډې علاقې لرو)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:خبرې اسانه وې|خبرې ښې روانې وې|ځان مې آرام احساس کړ)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:خبرې په زړه پورې وې|موږ ډېر وخندل)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:له تا سره په پېژندګلوۍ خوښ شوم|له هغه سره په پېژندګلوۍ خوښ شوم|ستا په پېژندګلوۍ خوښ یم)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:ډېر خوندور و|وخت ژر تېر شو|ښه وخت مو تېر کړ)(?![\p{L}\p{M}])/gu, "had a good time"],
+  [/(?<![\p{L}\p{M}])(?:خبرې ډېرې ښې وې|ملاقات ډېر ښه و|ځان مې ډېر ښه احساس کړ|عالي و|ډېر ښه و)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:ډېر ښه احساس و|ډېر مې خوښ شو)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:هغه ډېر مهربان دی|هغه ډېر په زړه پورې دی|هغه ډېر ښه انسان دی)(?![\p{L}\p{M}])/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it
+  // again, with or without the again-adverb. Named forms
+  // first, then the generic fallback.
+  [/(?<![\p{L}\p{M}])بل ځل په خوښۍ سره لیدل غواړم(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])په خوښۍ سره بیا لیدل غواړم(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])له (?:ښاغلي |آغلې )?${PS_GUARDED_NAME.slice(3)} (?:بیا هم|بیا) (?:لیدل|خبرې کول) غواړم(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:بیا هم|بیا) له (?:ښاغلي |آغلې )?${PS_GUARDED_NAME.slice(3)} (?:لیدل|خبرې کول) غواړم(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [/(?<![\p{L}\p{M}])له (?:هغه|تا) سره (?:بیا هم|بیا) (?:لیدل|خبرې کول) غواړم(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])(?:بیا هم|بیا) (?:لیدل|خبرې کول|یې لیدل) غواړم(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])بیا ملاقات غواړم(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])راځه بیا وګورو(?![\p{L}\p{M}])/gu, "want to meet again"],
+];
+function pashtoFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!PS_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(PS_NAMED_DECLINE, keep);
+    out = out.replace(PS_NAMED_DECLINE_LATE, keep);
+  }
+  for (const [rx, repl] of PS_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1713,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = pashtoFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1766,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = pashtoFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
