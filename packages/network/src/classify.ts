@@ -1536,6 +1536,198 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Sami counterpart feedback, read from one table:
+// every cue is rewritten to the canonical English
+// shape the readers below already read, so
+// "deaivvadeapmi lei erenoamáš buorre", "moai lea
+// buorre kemiija", "moai ean leat mihkkege
+// oktasaččat", "mun dovden eahpemugavaš", "mun
+// háliidan oaidnit du fas" and "mun in háliit
+// oaidnit du fas" land in the same positive /
+// negative / again / decline states as their
+// English forms. The text is NFC normalized first
+// and runs of whitespace collapse to one space, so
+// a double-spaced decline still declines, while the
+// space inside a two-word name is kept. A name
+// stands after "oaidnit" in "mun in háliit oaidnit
+// ... fas" and after "deaivvadit" in "mun in háliit
+// deaivvadit ... fas" / "mus ii leat beroštupmi
+// deaivvadit ... fas" ("mun in háliit oaidnit ana
+// fas", "mun in háliit deaivvadit ana marie fas"),
+// so a captured name is one or two full Unicode
+// tokens there, matched literally and only that
+// name: "josé" is never read as "jos", declining
+// "robin" never declines "rob", and an internal
+// hyphen is part of the name, so declining
+// "alpha-beta" never declines "beta" (or "alpha")
+// alone. Guards run first: gratitude ("giitu ollu"
+// is thanks, not a repeat; "giitu fas" is thanks
+// again), a hedge ("mun in leat sihkar, mun
+// háliidan oaidnit du fas", "vejolaččat moai
+// deaivvadeatne fas", "mun in leat sihkar, mun
+// háliidan oaidnit ana fas") and a negated negative
+// ("deaivvadeapmi ii lean bahá", "don it lean bahá")
+// stay unread, matching the English readers; a
+// hedge prefix before a meet-again cue never sets
+// again, the hedge consumes its repeat cue for a
+// named counterpart exactly as for an unnamed one,
+// never swallows a negated decline, and stops at a
+// contrast-clause boundary, so "mun in leat sihkar,
+// muhto mun háliidan oaidnit du fas" still reads as
+// a yes. A negated meet-again, with any refusal
+// frame ("mun in háliit deaivvadit duinna fas",
+// "mun in háliit oaidnit du fas", "mus ii leat
+// beroštupmi deaivvadit duinna fas"), is a decline,
+// never an again, and is matched before the generic
+// fallback, so praise plus refusal still declines
+// and declining ana never declines marko. Praise
+// and dislike stay anchored to the meeting or the
+// person, and the unrelated-subject guard runs
+// before any generic reading: a film as subject
+// with a feedback adjective ("filbma lei erenoamáš
+// buorre" / "filbma lei bahá", "káffe lei buorre")
+// is not counterpart sentiment, and neither are
+// food, coffee, music, weather, a venue or its
+// staff, and a film or a sibling ("mun in háliit
+// oaidnit mu vielja fas", or the affirmative "mun
+// háliidan oaidnit mu oabbá fas") never flips the
+// counterpart on file. Chemistry praise ("moai lea
+// buorre kemiija") rewrites to "really enjoyed",
+// never "we clicked", which the again reader reads
+// as a repeat. A body with no Sami marker is left
+// untouched. Word boundaries are Unicode
+// lookarounds, since \b is ASCII-only and never
+// fires around accented letters.
+const SM_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:deaivvadeapmi|deaivvadeapmái|deaivvadit|deaivvadeatne|ságastallan|ságastallamii|ságastallat|eahket|erenoamáš|buorre|liikon|liiko|kemiija|oktasaččat|bahá|hirbmat|eahpemugavaš|ipmaš|gaskamearálaš|giitu|vejolaččat|sihkar|vielja|oabbá|filbma|filbmii|káffe|káffái|musihkka|musihkkii|musihka|dálki|borramuš|borramuššii|báiki|bargit|stuollu|váibbaš|nelgu|ihttin|barggan|oaidnit|oainnán|háliidan|háliit|beroštupmi|duinna|somá|ustitlaš|álki|dovden|manai|bures|heivvolaččat|heiven|lágan|doarvái|dárbu|nuppi|oktasaččat|mihkkege|fas|muhto|geahččat|guldalit|doaivvun|sáhtte|dahkat|dán|áibmu|čáppa|heajos)(?![\p{L}\p{M}])/u;
+const SM_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const SM_NAME_STOP = String.raw`(?:vielja|oabbá|mu|filbma|musihkka|musihka|káffe|borramuš|giitu|vejolaččat|sihkar|don|du|mun|háliidan|háliit|oaidnit|deaivvadit|beroštupmi|lea|leat|lei|lean|ii|in|it|ean|moai|ollu|fas|ihttin|muhto|duinna|ahte|doaivvun|sáhtte|dahkat|dán|geahččat|guldalit|nuppi)`;
+const SM_NAME = String.raw`(?<name>(?!${SM_NAME_STOP}(?![\p{L}\p{M}]))${SM_WORD}(?: (?!${SM_NAME_STOP}(?![\p{L}\p{M}]))${SM_WORD})?)`;
+const SM_GUARDED_NAME = String.raw`(?:(?!${SM_NAME_STOP}(?![\p{L}\p{M}]))${SM_WORD}(?: (?!${SM_NAME_STOP}(?![\p{L}\p{M}]))${SM_WORD})?)`;
+const SM_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])mun in háliit oaidnit ${SM_NAME} fas(?![\p{L}\p{M}])`,
+  "gu",
+);
+const SM_NAMED_DECLINE_MEET = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])mun in háliit deaivvadit ${SM_NAME} fas(?![\p{L}\p{M}])`,
+  "gu",
+);
+const SM_NAMED_DECLINE_INTEREST = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])mus ii leat beroštupmi deaivvadit ${SM_NAME} fas(?![\p{L}\p{M}])`,
+  "gu",
+);
+const SM_REPEAT_CUE = String.raw`(?:mun háliidan deaivvadit duinna fas|mun háliidan oaidnit du fas|mun háliidan ságastallat duinna fas|mun háliidan oaidnit ${SM_GUARDED_NAME} fas|mun háliidan deaivvadit ${SM_GUARDED_NAME} fas|mun doaivvun ahte moai deaivvadeatne fas|moai sáhtte deaivvadit fas|moai deaivvadeatne fas|mun háliidan dahkat dán fas)`;
+const SM_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "giitu ollu" reads
+  // as "thanks", which the again reader strips.
+  [/(?<![\p{L}\p{M}])(?:giitu fas|fas giitu)(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:giitu ollu|giitu)(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("muhto")
+  // and never swallowing a negated decline.
+  [/(?<![\p{L}\p{M}])vejolaččat moai deaivvadeatne fas(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])mun in leat sihkar,? ${SM_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${SM_REPEAT_CUE},? muhto mun in leat sihkar(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A sibling never flips the counterpart on file,
+  // as object of a decline or of an affirmative
+  // repeat.
+  [/(?<![\p{L}\p{M}])mun in háliit oaidnit mu (?:vielja|oabbá) fas(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])mun háliidan oaidnit mu (?:vielja|oabbá) fas(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])mun háliidan geahččat filbma fas(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])mun in háliit oaidnit filbma fas(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])mun háliidan guldalit musihka fas(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as
+  // subject with a feedback adjective ("filbma lei
+  // erenoamáš buorre" / "filbma lei bahá", "káffe
+  // lei buorre"), food, weather, a venue or its
+  // staff is not counterpart sentiment.
+  [/(?<![\p{L}\p{M}])filbma lei (?:erenoamáš buorre|bahá|hirbmat)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])musihkka lei (?:erenoamáš buorre|bahá|hirbmat)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:káffe|dálki) lei (?:buorre|hirbmat|erenoamáš buorre)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])borramuš lei (?:buorre|hirbmat)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])báiki lei čáppa(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])bargit ledje (?:ustitlaš|bahát)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])stuollu lei eahpemugavaš(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise
+  // of the counterpart: the object guard runs
+  // before any generic reading, for dislike as for
+  // praise.
+  [/(?<![\p{L}\p{M}])mun liikon (?:káffái|filbmii|borramuššii|musihkkii)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])mun in liiko (?:káffái|filbmii|borramuššii|musihkkii)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])deaivvadeapmi ii lean bahá(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])ságastallan ii lean bahá(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])don it lean bahá(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])deaivvadeapmi ii lean ipmaš(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])deaivvadeapmi ii lean hirbmat(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  [/(?<![\p{L}\p{M}])mun in dovden eahpemugavaš(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again reads
+  // again=false, never again=true, and a named
+  // decline declines only that name.
+  [SM_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [SM_NAMED_DECLINE_MEET, "don't want to meet them again"],
+  [SM_NAMED_DECLINE_INTEREST, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:mun in háliit deaivvadit duinna fas|mun in háliit oaidnit du fas|mus ii leat beroštupmi deaivvadit duinna fas)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])oktai lea doarvái(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ii leat dárbu nuppi deaivvadeapmái(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not
+  // my type. Negated positives run before the
+  // positive forms they contain.
+  [/(?<![\p{L}\p{M}])(?:ii leat kemiija moai gaskkas|moai ean leat kemiija)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])(?:moai ean leat mihkkege oktasaččat|mihkkege oktasaččat)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])moai ean leat ollu oktasaččat(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])(?:don it leat mu lágan|moai ean leat heivvolaččat)(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:mun in liikon deaivvadeapmái|mun in liikon ságastallamii|mus ii lean somá)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:moai ean heiven|ságastallan ii mannan bures)(?![\p{L}\p{M}])/gu, "didn't click"],
+  [/(?<![\p{L}\p{M}])(?:don ledjet bahá|don leat bahá)(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])deaivvadeapmi ii lean erenoamáš buorre(?![\p{L}\p{M}])/gu, "it wasn't great"],
+  [/(?<![\p{L}\p{M}])(?:deaivvadeapmi ii lean buorre|ságastallan ii lean buorre)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  // Negative: awkward, uncomfortable, boring,
+  // weird, meh. Bare adjectives stay anchored to
+  // the meeting or the person, so a self state
+  // ("mun lean váibbaš") or a chair never reads, and
+  // the film-subject guard above runs before the
+  // bare boring form.
+  [/(?<![\p{L}\p{M}])(?:mun dovden eahpemugavaš|mun dovden eahpemugavaš duinna)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:deaivvadeapmi lei hirbmat|ságastallan lei hirbmat|eahket lei hirbmat)(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:deaivvadeapmi lei bahá|ságastallan lei bahá|eahket lei bahá)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:deaivvadeapmi lei eahpemugavaš|áibmu lei eahpemugavaš)(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])áibmu lei ipmaš(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])(?:deaivvadeapmi lei gaskamearálaš|deaivvadeapmi ii lean erenoamáš)(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of
+  // the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which the
+  // again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:moai lea buorre kemiija|mus lea buorre kemiija duinna|moai lea ollu oktasaččat|mun dovden bures duinna)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])munnje lei álki ságastallat duinna(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:mus lei hui somá|moai lei hui somá)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:deaivvadeapmi lei (?:erenoamáš buorre|hui buorre|buorre)|ságastallan lei (?:erenoamáš buorre|buorre)|eahket lei (?:erenoamáš buorre|buorre))(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:manai bures|buot manai bures)(?![\p{L}\p{M}])/gu, "went well"],
+  [/(?<![\p{L}\p{M}])don leat (?:ustitlaš|somá)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:mun liikon deaivvadeapmái hui ollu|mun liikon ságastallamii hui ollu|mun liikon deaivvadeapmái)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting, or
+  // doing it again. Named forms first, then the
+  // generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${SM_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function samiFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!SM_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(SM_NAMED_DECLINE_SEE, keep);
+    out = out.replace(SM_NAMED_DECLINE_MEET, keep);
+    out = out.replace(SM_NAMED_DECLINE_INTEREST, keep);
+  }
+  for (const [rx, repl] of SM_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1743,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = samiFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1796,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = samiFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
