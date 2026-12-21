@@ -1044,7 +1044,9 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
         return withSession(async who => {
           const person = await accounts.personFor(who.e164);
           if (who.personId !== null && who.personId !== (person?.id ?? null)) return json(401, { ok: false, error: "unauthorized" });
-          await accounts.stop(app, who); return json(200, { ok: true });
+          // stop re-checks the binding against its own read; a flip in between is still a 401.
+          if (!(await accounts.stop(app, who))) return json(401, { ok: false, error: "unauthorized" });
+          return json(200, { ok: true });
         });
 
       case "POST /api/me/phone/start": {

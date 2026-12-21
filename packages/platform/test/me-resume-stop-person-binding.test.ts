@@ -26,4 +26,30 @@ describe("person-bound session cannot resume or stop another person", () => {
     expect(stopped).toEqual([]);
     expect((await store.lastConsent(phone, "love")).global).toBeUndefined();
   });
+
+  test("owner flipping between the route check and stop is refused, new owner untouched", async () => {
+    const store = new MemoryPeopleStore();
+    const now = Date.UTC(2026, 9, 8, 15);
+    const stopped: unknown[] = [];
+    const api = createPublicApi({
+      store, otp: { name: "fake", async send() { return { code: "123456" }; } },
+      now: () => now, env: { PLATFORM_ENV: "dev" }, log: () => {}, minStartMs: 0, minVerifyMs: 0,
+      onStop: ctx => { stopped.push(ctx); },
+    });
+    const phone = "+12125550102";
+    const ownerA = await api.accounts.createPerson(phone, "otp_sms", 30);
+    const ownerB = await api.accounts.createPerson("+12125550103", "otp_sms", 30);
+    await store.putMembership({ app: "love", personId: ownerB.id, memberId: "love_B", state: "active", review: null, firstName: "Bee", profile: {}, joinedAt: now, leftAt: null });
+    await store.addConsent({ e164: phone, app: "love", state: "opted_in", source: "web_form", at: now });
+    const { token } = await api.sessions.create("love", phone, ownerA.id);
+    // Number change commits mid-request: route check still sees A, stop's own read sees B.
+    let reads = 0;
+    api.accounts.personFor = async () => (++reads === 1 ? ownerA : ownerB);
+    const res = await api.fetch(new Request("http://localhost:5102/api/me/stop", {
+      method: "POST", headers: { host: "localhost:5102", "content-type": "application/json", cookie: `sid_love=${token}` }, body: "{}",
+    }));
+    expect(res!.status).toBe(401);
+    expect(stopped).toEqual([]);
+    expect((await store.lastConsent(phone, "love")).global).toBeUndefined();
+  });
 });

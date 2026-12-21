@@ -1536,15 +1536,20 @@ export class Accounts {
     throw error;
   }
 
-  async stop(app: AppInfo, who: Who, source = "web_form"): Promise<void> {
+  /** False when a person-bound session no longer matches the number's owner: nothing is written. */
+  async stop(app: AppInfo, who: Who, source = "web_form"): Promise<boolean> {
     // The person is read first: a number change that commits before the write below does not lose the STOP.
     const person = await this.personFor(who.e164);
+    // Bind to the person acted on, not an earlier read: a number change committing between a
+    // caller's check and this read must not stop the new owner under the old owner's session.
+    if (who.personId !== null && who.personId !== (person?.id ?? null)) return false;
     await this.store.addConsent({ e164: who.e164, app: null, state: "opted_out", source, at: this.now() }, person?.id);
     // The ledger above is what the send path reads. The hooks pause the person's members: every app's,
     // even when the person has no membership on the app they stopped from.
     const m = person && (await this.store.getMembership(person.id, app.id));
     const live = m && m.state !== "removed" ? m : undefined;
     if (person) await this.hooks.onStop?.({ app, personId: person.id, memberId: live?.memberId, e164: who.e164 });
+    return true;
   }
 
   /**
