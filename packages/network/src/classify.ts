@@ -1080,8 +1080,10 @@ function areaMatchRejected(sentence: string, matchIndex: number, matchLength: nu
   const clause = (before.split(/[,;:]|\b(?:but|though|however)\b/).pop() ?? "")
     .replace(/\bnot only\b/gi, " ").replace(/\bcan'?t wait\b/gi, " ").replace(/\bno (?:wait|doubt|worries|problem)\b/gi, " ");
   if (/\b(?:not|never|no longer|no more|don't|do not|doesn't|does not|didn't|did not|can't|cannot|won't|wouldn't|no)\b/i.test(clause)) return true;
+  if (/\b(?:avoid|skip)(?:\s+(?:meeting\s+in|meet\s+in|going\s+to|in))?\s*$/i.test(before)) return true;
   const after = sentence.slice(matchIndex + matchLength).split(/[,;:]/)[0] ?? "";
-  return /\b(?:anymore|no longer|no more)\b|\bnot\s+(?:for me|anymore|where)\b|\bisn'?t\s+for me\b/i.test(after);
+  return /\b(?:anymore|no longer|no more)\b|\bnot\s+(?:for me|anymore|where)\b|\bisn'?t\s+for me\b/i.test(after)
+    || /^\s*(?:doesn'?t|does\s+not|won'?t|will\s+not|isn'?t|is\s+not|can'?t|cannot)\s+(?:really\s+)?work\b/i.test(after);
 }
 /** A third person stated as living at the place that follows ("my sister lives in …"), with no first-person subject sharing it. */
 const THIRD_PERSON_HOME = /\b(?:he|she|they|brothers?|sisters?|friends?|partners?|husbands?|wives|sons?|daughters?|moms?|dads?|mothers?|fathers?|parents?|kids?|child|children|coworkers?|colleagues?|roommates?|boyfriends?|girlfriends?)\b[^,;:]*\b(?:lives?|living|is based|based|stays?|home is|moved to)\b[^,;:]*$/;
