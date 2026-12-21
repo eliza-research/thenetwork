@@ -87,11 +87,12 @@ export function parseServiceHealth(json: unknown): ServiceHealth | undefined {
   const lock = h?.lockHolder === null ? null : record(h?.lockHolder);
   if (!h || typeof h.channel !== "string" || typeof h.matchingAllowed !== "boolean" || !tick || !backlog || !channelRefusals) return;
   const stored = timeOrNull(tick.stored), savedAt = timeOrNull(tick.savedAt);
-  if (stored === undefined || savedAt === undefined || !Number.isSafeInteger(backlog.outboundWaiting)) return;
+  if (stored === undefined || savedAt === undefined || (stored !== null && stored < 0) || (savedAt !== null && savedAt < 0)
+    || !Number.isSafeInteger(backlog.outboundWaiting) || (backlog.outboundWaiting as number) < 0) return;
   if (lock !== null && typeof lock?.application !== "string") return;
   const channel: Record<string, number> = {};
   for (const [status, n] of Object.entries(channelRefusals)) {
-    if (!Number.isSafeInteger(n)) return;
+    if (!Number.isSafeInteger(n) || (n as number) < 0) return;
     channel[status] = n as number;
   }
   return { channel: h.channel, matchingAllowed: h.matchingAllowed, lastTick: { stored, savedAt },
