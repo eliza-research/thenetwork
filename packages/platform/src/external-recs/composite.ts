@@ -429,6 +429,8 @@ export class CompositeExternalRecProvider {
 
     const accepted: ExternalRecommendation[] = [];
     const seenSimHashes: bigint[] = [];
+    const seenIds = new Set<string>();
+    const seenUrls = new Set<string>();
     const providersCalled: ExternalRecProviderId[] = [];
     let rejectedCount = 0;
     let blockedReason: string | undefined;
@@ -571,6 +573,15 @@ export class CompositeExternalRecProvider {
           rejectedCount += 1;
           continue;
         }
+        // Exact duplicates can slip the SimHash near-duplicate filter when the
+        // same listing arrives from two sources with different summaries
+        // (e.g. Luma owned calendar + public city page, both descriptionless).
+        if (seenIds.has(screened.rec.id) || seenUrls.has(screened.rec.url)) {
+          rejectedCount += 1;
+          continue;
+        }
+        seenIds.add(screened.rec.id);
+        seenUrls.add(screened.rec.url);
         seenSimHashes.push(screened.simHash);
         accepted.push(screened.rec);
       }
