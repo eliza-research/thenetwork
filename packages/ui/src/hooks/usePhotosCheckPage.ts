@@ -50,14 +50,17 @@ export function usePhotosCheckPage(): PhotosCheckController {
   const current = useRef(start);
   const token = useRef("");
   const revision = useRef(0);
+  const mounted = useRef(true);
 
   const [actions] = useState(() => {
     const commit = (next: PhotosCheckData) => {
+      if (!mounted.current) return;
       current.current = next;
       setData(next);
     };
     const patch = (fields: Partial<PhotosCheckData>) => commit({ ...current.current, ...fields });
     const send = (event: Event, fields: (page: PhotoCheck) => Partial<PhotosCheckData> = () => ({})): PhotoCheck | undefined => {
+      if (!mounted.current) return undefined;
       const before = current.current;
       if (!enabled(before.page, event)) return undefined;
       const page = step(before.page, event);
@@ -73,8 +76,13 @@ export function usePhotosCheckPage(): PhotosCheckController {
       revision.current = 0;
       patch({ photos: [], proposed: [], marked: [] });
     };
-    const setPhoto = (n: number, fields: Partial<CheckPhotoShown>) =>
+    const setPhoto = (n: number, fields: Partial<CheckPhotoShown>) => {
+      const existing = current.current.photos.find((photo) => photo.n === n);
+      if (existing?.src && "src" in fields && fields.src !== existing.src) {
+        URL.revokeObjectURL(existing.src);
+      }
       patch({ photos: current.current.photos.map((photo) => (photo.n === n ? { ...photo, ...fields } : photo)) });
+    };
     const checkSeen = () => {
       const { photos, proposed } = current.current;
       const loaded = proposed.length > 0 && proposed.every((n) => photos.some((photo) => photo.n === n && photo.state === "shown"));
@@ -87,24 +95,30 @@ export function usePhotosCheckPage(): PhotosCheckController {
         wanted.map(async ({ n }) => {
           const link = token.current;
           const blob = link === "" ? undefined : await loadCheckPhoto(link, n);
-          if (token.current === "" || token.current !== link) return;
+          if (!mounted.current || token.current === "" || token.current !== link) return;
+          if (!current.current.photos.some((photo) => photo.n === n)) return;
           setPhoto(n, blob ? { src: URL.createObjectURL(blob), state: "loading" } : { src: undefined, state: "failed" });
         }),
       );
     };
     const load = async () => {
-      const { opened, proposal } = await openPhotoCheck(token.current);
-      const after = send({ type: "answerOpen", opened }, (page) =>
-        proposal && (page.screen === "ProposalShown" || page.screen === "ProposalPicking")
-          ? {
-              toFirstName: proposal.toFirstName,
-              notice: proposal.notice,
-              photos: proposal.photos.map((photo) => ({ ...photo, src: undefined, state: "loading" as const })),
-              proposed: proposal.proposed,
-              marked: [],
-            }
-          : {},
-      );
+      const link = token.current;
+      if (link === "") return;
+      const { opened, proposal } = await openPhotoCheck(link);
+      if (!mounted.current || token.current !== link) return;
+      const after = send({ type: "answerOpen", opened }, (page) => {
+        if (proposal && (page.screen === "ProposalShown" || page.screen === "ProposalPicking")) {
+          revokeAll();
+          return {
+            toFirstName: proposal.toFirstName,
+            notice: proposal.notice,
+            photos: proposal.photos.map((photo) => ({ ...photo, src: undefined, state: "loading" as const })),
+            proposed: proposal.proposed,
+            marked: [],
+          };
+        }
+        return {};
+      });
       if (!after) return;
       if (proposalEnded(after.screen)) return forget();
       if (proposal && (after.screen === "ProposalShown" || after.screen === "ProposalPicking")) {
@@ -113,8 +127,11 @@ export function usePhotosCheckPage(): PhotosCheckController {
       }
     };
     const answer = async (request: CheckRequest) => {
+      const link = token.current;
+      if (link === "") return;
       const known = current.current.photos.map((photo) => photo.n);
-      const reply: CheckReply = await answerPhotoCheck(token.current, revision.current, request, known);
+      const reply: CheckReply = await answerPhotoCheck(link, revision.current, request, known);
+      if (!mounted.current || token.current !== link) return;
       const after = send({ type: "answerCheck", answer: reply.answer }, (page) =>
         page.screen === "ProposalShown" && reply.answer.kind === "CheckProposed" ? { proposed: reply.proposed, marked: [], text: "" } : { text: reply.text },
       );
@@ -137,12 +154,12 @@ export function usePhotosCheckPage(): PhotosCheckController {
         if (send({ type: "retryOpen" })?.pending === "ProposalLoading") await load();
       },
       onPhotoShown: (n: number) => {
+        const photo = current.current.photos.find((p) => p.n === n);
+        if (!photo || photo.src === undefined) return;
         setPhoto(n, { state: "shown" });
         checkSeen();
       },
       onPhotoFailed: (n: number) => {
-        const photo = current.current.photos.find((p) => p.n === n);
-        if (photo?.src) URL.revokeObjectURL(photo.src);
         setPhoto(n, { src: undefined, state: "failed" });
         checkSeen();
       },
@@ -168,13 +185,19 @@ export function usePhotosCheckPage(): PhotosCheckController {
         if (send({ type: "choosePicked" })?.pending !== "ProposalChoosing") return;
         await answer({ answer: "pick", numbers });
       },
-      revokeAll,
+      cleanup: () => {
+        mounted.current = false;
+        revokeAll();
+        token.current = "";
+        revision.current = 0;
+      },
     };
   });
 
   useEffect(() => {
+    mounted.current = true;
     void actions.open();
-    return () => actions.revokeAll();
+    return () => actions.cleanup();
   }, [actions]);
 
   return {
