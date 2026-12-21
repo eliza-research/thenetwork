@@ -73,11 +73,18 @@ export async function profileSuggestionEndpoint(d: SuggestionEndpointDeps, req: 
   const channel = b.channel, messageId = b.messageId, batchId = b.batchId;
   let proofValidUntil: number | undefined;
   let proofValid: (() => boolean) | undefined;
+  const readNow = (): number => {
+    const at = d.now();
+    if (!validTimestamp(at)) throw new RangeError("invalid_clock");
+    return at;
+  };
   const resolve = async (tx: SQL): Promise<SuggestionOwner | null> => {
-    if (!routeEnvelopeAllowed(d.routePolicy, b.networkAuthority, d.now())) return null;
+    const at = d.now();
+    if (!validTimestamp(at)) return null;
+    if (!routeEnvelopeAllowed(d.routePolicy, b.networkAuthority, at)) return null;
     const [turn] = await tx`select sender_hash,response,network_authority,arrived_at from platform.inbound where id=${`msg:${channel}:${messageId}`} and status='done'`;
     if (!turn || turn.response?.outcome !== "open" || !isAppId(turn.response.app) || !validId(turn.response.memberId, 256)
-      || !routeEnvelopeAllowed(d.routePolicy, turn.network_authority ?? undefined, d.now())) return null;
+      || !routeEnvelopeAllowed(d.routePolicy, turn.network_authority ?? undefined, at)) return null;
     const app = turn.response.app, memberId = turn.response.memberId;
     await tx`select set_config('app.app_id',${app},true)`;
     const [person] = await tx`select p.id from platform.people p join network.members n on n.person_id=p.id
@@ -86,15 +93,19 @@ export async function profileSuggestionEndpoint(d: SuggestionEndpointDeps, req: 
     const [message] = await tx`select body from network.messages where app_id=${app} and member_id=${memberId}
       and id=${`in:${channel}:${messageId}`} and direction='inbound'`;
     if (!message || typeof message.body !== "string" || (action !== "preview" && message.body !== b.text)) return null;
-    if (proposal && !collectionProposalMatchesStoredCommand(proposal, message.body, batchId, new Date(turn.arrived_at).getTime(), d.now())) return null;
+    const checkNow = d.now();
+    if (!validTimestamp(checkNow)) return null;
+    if (proposal && !collectionProposalMatchesStoredCommand(proposal, message.body, batchId, new Date(turn.arrived_at).getTime(), checkNow)) return null;
     const networkAuthority = parseNetworkRouteAuthorityV1(turn.network_authority);
     const binding = await d.resolveIdentity!({ personId: person.id, memberId, app, channel, messageId,
       action: action as SuggestionTurnIdentity["action"], batchId,
       commandSha256: createHash("sha256").update(message.body).digest("hex"),
       ...(proposal ? { pendingExpiresAt: proposal.expiresAt, collectionProposal: proposal } : {}),
       ...(networkAuthority ? { networkAuthority } : {}) }, tx);
+    const afterNow = d.now();
+    if (!validTimestamp(afterNow)) return null;
     if (!binding || !validId(binding.userId, 256) || !validId(binding.organizationId, 256) || !validId(binding.chatId, 256)) return null;
-    if (binding.validUntil !== undefined && (!Number.isSafeInteger(binding.validUntil) || binding.validUntil <= d.now())) return null;
+    if (binding.validUntil !== undefined && (!Number.isSafeInteger(binding.validUntil) || binding.validUntil <= afterNow)) return null;
     proofValidUntil = binding.validUntil;
     proofValid = binding.valid;
     return { personId: person.id, app, userId: binding.userId, organizationId: binding.organizationId, chatId: binding.chatId };
@@ -105,7 +116,7 @@ export async function profileSuggestionEndpoint(d: SuggestionEndpointDeps, req: 
     const store = new ProfileSuggestions(d.sql, d.authorizeSource ?? (async () => false), async (who, tx) => {
       const current = await resolve(tx);
       return !!current && Object.keys(who).every(k => who[k as keyof SuggestionOwner] === current[k as keyof SuggestionOwner]);
-    }, { now: d.now, valid: () => {
+    }, { now: readNow, valid: () => {
       const at = d.now();
       return validTimestamp(at)
         && (proofValidUntil === undefined || at < proofValidUntil)
@@ -114,9 +125,10 @@ export async function profileSuggestionEndpoint(d: SuggestionEndpointDeps, req: 
         && (!d.routePolicy || at < d.routePolicy.admitUntil);
     } });
     if (action === "collect") {
-      const batch = await store.propose(owner, proposal!, d.now(), { batchId, turnId: `msg:${channel}:${messageId}`,
+      const writeNow = readNow();
+      const batch = await store.propose(owner, proposal!, writeNow, { batchId, turnId: `msg:${channel}:${messageId}`,
         requestSha256: createHash("sha256").update(raw).digest("hex"), commandSha256: createHash("sha256").update(b.text as string).digest("hex") });
-      const reviewText = batch && renderSuggestionReview(batch, owner, d.now());
+      const reviewText = batch && renderSuggestionReview(batch, owner, readNow());
       return batch && reviewText ? json({ kind: "preview", batch, reviewText })
         : json({ kind: "denied", reviewText: "I couldn’t collect those suggestions. Nothing new was saved." }, 403);
     }
@@ -127,23 +139,33 @@ export async function profileSuggestionEndpoint(d: SuggestionEndpointDeps, req: 
       if (!result || result.kind === "denied") return denied();
       if (result.kind === "deleted") return deleted();
       if (result.kind === "saved") return json({ ...result, reviewText: `${result.accepted.length} saved; ${result.rejected.length} rejected.` });
-      const reviewText = renderSuggestionReview(result.batch, owner, d.now());
+      const reviewText = renderSuggestionReview(result.batch, owner, readNow());
       return reviewText ? json({ ...result, reviewText }) : denied();
     };
     if (action === "delete") {
       if (b.text !== `delete ${batchId}`) return json({ error: "invalid_command" }, 400);
-      return await store.deleteBatch(owner, batchId, { claim, now: d.now() }) ? deleted() : denied();
+      return await store.deleteBatch(owner, batchId, { claim, now: readNow() }) ? deleted() : denied();
     }
     if (action === "decide") {
-      const prior = await store.priorReview(owner, batchId, claim, d.now());
-      return reply(prior ?? await reviewSuggestionMessage(store, owner, batchId, b.text as string, d.now(), claim));
+      const prior = await store.priorReview(owner, batchId, claim, readNow());
+      return reply(prior ?? await reviewSuggestionMessage(store, owner, batchId, b.text as string, readNow(), claim));
     }
-    const batch = await store.getPendingBatch(owner, batchId, d.now());
-    const reviewText = batch && renderSuggestionReview(batch, owner, d.now());
+    const batch = await store.getPendingBatch(owner, batchId, readNow());
+    const reviewText = batch && renderSuggestionReview(batch, owner, readNow());
     if (!batch || !reviewText) return json({ kind: "denied", reviewText: "I couldn’t apply that review. Ask to see your current suggestions." }, 403);
     return json({ kind: "preview", batch, reviewText });
   } catch {
     return json({ error: "review_unavailable" }, 503);
+  }
+}
+
+function validIanaTimezone(value: unknown): value is string {
+  if (!validId(value, 100) || value.trim() !== value) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: value });
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -154,7 +176,7 @@ function parseCollectionProposal(value: unknown): SuggestionProposal | undefined
   if (Object.keys(p).length !== keys.length || Object.keys(p).some(k => !keys.includes(k))
     || !validTimestamp(p.windowStart) || !validTimestamp(p.windowEnd) || !validTimestamp(p.expiresAt)
     || p.windowEnd < p.windowStart || p.expiresAt <= p.windowStart
-    || !validId(p.timezone, 100) || typeof p.retainOnDisconnect !== "boolean" || !Array.isArray(p.allowedKinds)
+    || !validIanaTimezone(p.timezone) || typeof p.retainOnDisconnect !== "boolean" || !Array.isArray(p.allowedKinds)
     || !p.allowedKinds.length || p.allowedKinds.length > 3 || new Set(p.allowedKinds).size !== p.allowedKinds.length
     || p.allowedKinds.some(k => !["interest", "goal", "availability_pattern"].includes(k))
     || !Array.isArray(p.suggestions) || !p.suggestions.length || p.suggestions.length > 10) return undefined;

@@ -142,6 +142,8 @@ describe("profileSuggestionEndpoint routing, clock, and proposal bounds hardenin
       validProposal({ timezone: "" }),
       validProposal({ timezone: "   " }),
       validProposal({ timezone: "America/Los_Angeles\u0000" }),
+      validProposal({ timezone: "Not/AZone" }),
+      validProposal({ timezone: " America/New_York " }),
       validProposal({}, { value: "   " }),
       validProposal({}, { confidence: -0.1 }),
       validProposal({}, { confidence: 1.5 }),
