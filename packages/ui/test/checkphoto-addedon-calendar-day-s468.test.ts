@@ -11,14 +11,14 @@ const answer = (addedOn: string) => new Response(JSON.stringify({
 describe("check photo added-on day", () => {
   it("a day that does not exist makes the proposal unreadable", async () => {
     for (const addedOn of ["2026-02-31", "2026-13-01", "2026-00-10", "2023-02-29"]) {
-      vi.stubGlobal("fetch", vi.fn(async () => answer(addedOn)));
+      vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(answer(addedOn))));
       const opened = await openPhotoCheck("t".repeat(43));
       expect(opened.opened.kind).toBe("CheckOpenInvalid");
       expect(opened.proposal).toBeUndefined();
     }
   });
   it("a real leap day still reads", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => answer("2024-02-29")));
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(answer("2024-02-29"))));
     const opened = await openPhotoCheck("t".repeat(43));
     expect(opened.opened.kind).toBe("CheckOpenShown");
     expect(opened.proposal?.photos[0]?.addedOn).toBe("2024-02-29");
