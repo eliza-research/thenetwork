@@ -1625,7 +1625,26 @@ export function resolveCity(text: string): CityId | undefined {
       if (new RegExp(`\\b${idx.longNormAliases[i]!}\\b`).test(q)) return idx.spec.id;
     }
   }
-  return undefined;
+  let bestOwner: CityId | undefined;
+  let bestLen = 0;
+  let tied = false;
+  for (const [alias, owner] of globalNeighborhoodOwner) {
+    if (!owner || alias.length < 4 || alias.length < bestLen) continue;
+    const pattern = new RegExp(`\\b${alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "g");
+    for (const match of q.matchAll(pattern)) {
+      const before = q.slice(0, match.index);
+      if (/\b(?:not|never|no longer)(?:\s+(?:really|actually|currently|living|based))?(?:\s+(?:in|near|at|from))?\s*$/.test(before)) continue;
+      if (alias.length > bestLen) {
+        bestOwner = owner;
+        bestLen = alias.length;
+        tied = false;
+      } else if (owner !== bestOwner) {
+        tied = true;
+      }
+      break;
+    }
+  }
+  return tied ? undefined : bestOwner;
 }
 
 /** Resolve a neighborhood name or alias within a city using pre-indexed aliases; returns undefined if unknown. */

@@ -1,0 +1,28 @@
+import { describe, expect, test } from "vitest";
+import { resolveCity } from "../src/cities.ts";
+
+describe("resolveCity embedded unambiguous neighborhood", () => {
+  test("resolves an unambiguous neighborhood inside free-form text", () => {
+    expect(resolveCity("living in Williamsburg")).toBe("nyc");
+    expect(resolveCity("free couch, pickup in Williamsburg")).toBe("nyc");
+    expect(resolveCity("pickup in SoBe")).toBe("miami");
+    expect(resolveCity("near WeHo")).toBe("la");
+    expect(resolveCity("pickup in Wynwood")).toBe("miami");
+  });
+
+  test("keeps exact and embedded city controls", () => {
+    expect(resolveCity("Williamsburg")).toBe("nyc");
+    expect(resolveCity("living in downtown chicago")).toBe("chicago");
+  });
+
+  test("does not resolve an embedded ambiguous neighborhood", () => {
+    expect(resolveCity("pickup in Chinatown")).toBeUndefined();
+    expect(resolveCity("near Downtown")).toBeUndefined();
+    expect(resolveCity("meet in FiDi")).toBeUndefined();
+  });
+
+  test("does not resolve a negated neighborhood, but a later valid one wins", () => {
+    expect(resolveCity("not in Williamsburg")).toBeUndefined();
+    expect(resolveCity("not in Williamsburg, pickup in Wynwood")).toBe("miami");
+  });
+});
