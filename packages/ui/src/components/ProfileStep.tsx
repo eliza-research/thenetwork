@@ -17,6 +17,7 @@ import { StepFrame } from "./StepFrame.tsx";
 export interface ProfileValues {
   firstName: string;
   birthdate: string;
+  about?: string;
   domains?: DomainId[];
   consent: boolean;
 }
@@ -100,6 +101,18 @@ export function ProfileStep({
           loading={loading}
           onChange={(domains) => onValuesChange({ domains })}
         />
+        <Field label="Profile draft (optional)" description="Paste a profile drafted in your AI chat or write a couple lines about what you're looking for. Leave out birthdays and private contact details.">
+          <textarea
+            name="about"
+            rows={4}
+            maxLength={1200}
+            readOnly={loading}
+            value={values.about ?? ""}
+            onChange={(event) => onValuesChange({ about: event.target.value })}
+            placeholder="Paste your chat-drafted profile here…"
+            className="w-full rounded-md border border-input bg-background px-3 py-2 text-base text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          />
+        </Field>
         <div className="flex items-start gap-3">
           <Checkbox
             id={consentId}

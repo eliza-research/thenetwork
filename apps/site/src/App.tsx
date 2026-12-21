@@ -1,6 +1,7 @@
 // spec/sitePages.md, "Every site serves public pages and each special page has one site"
 import { useEffect, useRef } from "react";
 import {
+  ConnectPageView,
   HomeHelpPageView,
   JoinView,
   type LegalText,
@@ -13,6 +14,7 @@ import {
   PhotosMinePageView,
   PhotosViewPageView,
   PhotoUploadPageView,
+  useConnectPage,
   useHomeHelpPage,
   useJoin,
   useLanesPage,
@@ -79,6 +81,12 @@ export function App({ brand, view, site }: AppProps) {
       return (
         <PageShell brand={brand}>
           <Lanes brand={brand} site={site} />
+        </PageShell>
+      );
+    case "ConnectPage":
+      return (
+        <PageShell brand={brand}>
+          <Connect site={site} />
         </PageShell>
       );
     case "HomeHelpPage":
@@ -180,6 +188,13 @@ function PhoneChange({ site }: StepPartProps) {
  */
 function Lanes({ brand, site }: PartProps) {
   return <LanesPageView app={brand.app} {...useLanesPage({ siteKey: site.turnstileSiteKey })} />;
+}
+
+/**
+ * The 1-tap Google source connection and staged suggestion review page (`/connect`).
+ */
+function Connect({ site }: StepPartProps) {
+  return <ConnectPageView {...useConnectPage({ siteKey: site.turnstileSiteKey })} />;
 }
 
 /**

@@ -10,9 +10,9 @@ The site build checks the step markers of each served skill and of each plugin s
 
 ### The selected app determines the available transport
 
-The Network checks only for tools already available for this app. It never asks the person to add a connector, visit settings or switch agents. With no tools, the person edits a draft in the conversation. An approved draft alone cannot save a profile, grant text consent or sign anyone up. The agent can offer the independent Messages entry if the person asks to continue and the site offers it. That link contains just the join keyword. The person sends the text. The direct phone conversation applies its own eligibility and permission checks. Never ask the person to paste a code or credential in chat.
+Every front door (`ntwrk.party`, `friends.help`, `slop.date`, `peon.biz`) starts in the person's current conversation and checks only for tools already available for this app. It never asks the person to add a connector, visit settings or switch agents. With no tools, the person edits a draft in the conversation. An approved draft alone cannot save a profile, grant text consent or sign anyone up. Once approved, the agent gives the 1-tap iMessage handoff (`join <door>` plus their approved draft ready to paste/send to the shared line) or the optional web `/join` page. The person sends the text or completes the browser form themselves. Never ask the person to paste a birthday, phone number, code or credential in chat.
 
-Friends and Love check whether the client can add the app's connector. If possible they give one setup step. Without an available connector they stop before collecting a profile. Career retains its own connector and Messages paths. All existing connections are scoped to the selected app ([connector tools](connectorTools.md)).
+All existing connections remain scoped to the selected app ([connector tools](connectorTools.md)).
 
 ```quint
 import brandIdentity.* from "./brandIdentity"
@@ -47,8 +47,7 @@ pure val initial: AgentSignup = {
   approved: false, minorNotified: false, handoffs: 0, browserEnrolled: false, inviteAccepted: false, submits: 0
 }
 
-pure def skillKindFor(app: AppKey): SkillKind =
-  if (app == Ntwrk) NetworkSkill else if (app == Career) CareerSkill else NativeConnectorSkill
+pure def skillKindFor(app: AppKey): SkillKind = NetworkSkill
 
 pure def transportFor(skillKind: SkillKind, connectorTools: bool): Transport =
   if (skillKind == CareerSkill) (if (connectorTools) ConnectorHandoff else MessagesHandoff)
@@ -57,6 +56,10 @@ pure def transportFor(skillKind: SkillKind, connectorTools: bool): Transport =
 
 pure def lawNetworkNeedsNoSetup(connectorTools: bool): bool =
   transportFor(skillKindFor(Ntwrk), connectorTools) ==
+    (if (connectorTools) NativeConnectorHandoff else ConversationDraft)
+
+pure def lawEverySiteNeedsNoSetup(app: AppKey, connectorTools: bool): bool =
+  transportFor(skillKindFor(app), connectorTools) ==
     (if (connectorTools) NativeConnectorHandoff else ConversationDraft)
 
 pure def lawNativeSkillRequiresItsConnector(connectorTools: bool): bool =

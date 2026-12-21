@@ -64,7 +64,6 @@ export function LandingView({ brand, links, state, promptRef, onCopy, onChooseAg
             <MessagesButton href={links.messagesHref} onClick={onChooseMessages} />
           </div>
         )}
-        {brand.app === "Ntwrk" && <p className="mt-5 text-sm text-muted-foreground">Web signup is by invitation. Introductions are paused.</p>}
         {landingShows("StatusItem") && <StatusLine className="mt-5" status={state.status} agent={state.statusAgent} links={links} />}
       </main>
       <SiteFooter className={wrap} pages={footerOf("LandingPage")} />

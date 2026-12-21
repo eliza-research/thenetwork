@@ -7,7 +7,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statS
 import { dirname, join, relative } from "node:path";
 import { build as buildWorker, formatMessages } from "esbuild";
 import { parse as parseYaml } from "yaml";
-import { mcpUrlFor, networkTextEntry, skillsConfig } from "./skills.config.ts";
+import { doorTextEntry, mcpUrlFor, skillsConfig } from "./skills.config.ts";
 import { isDevLoopbackAllowed } from "../../packages/core/src/dev-loopback.ts";
 import { RUN_WORKER_FIRST, SITE_KEYS } from "./deploy/router.ts";
 import { APP_IDS, APPS, PAGES_PROJECT, stagingSiteOrigins } from "../../packages/platform/src/apps.ts";
@@ -113,6 +113,7 @@ export const PAGE_FILES: Record<SitePage, string> = {
   UpdateHandoffPage: updateHandoffAssetPath.slice(1) + ".html",
   PhonePage: "phone.html",
   LanesPage: "lanes.html",
+  ConnectPage: "connect.html",
   HomeHelpPage: "home-help.html",
   PhotosAddPage: "photos/add.html",
   PhotosCheckPage: "photos/check.html",
@@ -299,11 +300,11 @@ export function replaySignupPaths(s: Site, text: string): { problems: string[]; 
     if (m.transport !== null && !transports.includes(m.transport as Transport)) problems.push(`${s.skill}/SKILL.md:${m.line} marks a step for ${m.transport}, which the ${s.domain} skill does not use (${transports.join(", ")})`);
   }
   if (problems.length) return { problems, paths };
-  const setups: typeof SETUP_PATHS = s.app === "ntwrk" ? [
+  const setups: typeof SETUP_PATHS = kind === "NetworkSkill" ? [
     { setup: "ToolsPresent", clientCanAdd: null, connectorTools: true },
     { setup: "ConversationOnly", clientCanAdd: null, connectorTools: false },
   ] : SETUP_PATHS;
-  if (s.app === "ntwrk" && markers.some(m => m.event === "checkConnectorSetup" || m.event === "resumeAfterConnector"))
+  if (kind === "NetworkSkill" && markers.some(m => m.event === "checkConnectorSetup" || m.event === "resumeAfterConnector"))
     problems.push(`${s.skill}/SKILL.md must start in the current conversation without a setup step`);
   for (const setup of setups) {
     const path: PathContext = { ...setup, transport: transportFor(kind, setup.connectorTools) };
@@ -369,11 +370,15 @@ const PRODUCTION_HUB_MCP = mcpUrlFor("ntwrk.party", {});
 export function fill(text: string, env: Record<string, string | undefined> = process.env, domain = "ntwrk.party"): string {
   const cfg = skillsConfig(env);
   const key = turnstileKey(env);
+  const targetSite = SITES.find((x) => x.domain === domain);
+  const appKey: AppKey = targetSite?.key ?? "Ntwrk";
+  const textEntry = doorTextEntry(appKey, env.NTWRK_MESSAGES_READY !== "0", cfg.TEXT_LINE);
   let filled = text
     .replaceAll("{{BACKEND_ORIGIN}}", cfg.BACKEND_ORIGIN)
     .replaceAll("{{MCP_URL}}", mcpUrlFor(domain, env))
     .replaceAll("{{TEXT_LINE}}", cfg.TEXT_LINE)
-    .replaceAll("{{NETWORK_TEXT_ENTRY}}", networkTextEntry(env.NTWRK_MESSAGES_READY === "1", cfg.TEXT_LINE))
+    .replaceAll("{{DOOR_TEXT_ENTRY}}", textEntry)
+    .replaceAll("{{NETWORK_TEXT_ENTRY}}", textEntry)
     .replaceAll("{{TURNSTILE_SITE_KEY}}", key);
   const hubMcp = mcpUrlFor("ntwrk.party", env);
   if (hubMcp !== PRODUCTION_HUB_MCP) {
@@ -482,7 +487,7 @@ export async function buildSite(s: Site, outdir: string, env: Record<string, str
       faviconDark,
       siteHost,
       textLine: cfg.TEXT_LINE,
-      messagesReady: s.app !== "ntwrk" || env.NTWRK_MESSAGES_READY === "1",
+      messagesReady: env.NTWRK_MESSAGES_READY !== "0",
       minJoinAge: APPS[s.app].minJoinAge,
       consentText: APPS[s.app].consent.text,
       turnstileSiteKey: turnstileKey(env),

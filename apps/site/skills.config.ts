@@ -8,14 +8,21 @@
 // with the site's signed host, and the MCP server binds a client to that one app (packages/mcp).
 // https://api.ntwrk.party/mcp names no app and answers 404. MCP_URL is a template: "{domain}" is the
 // site's domain (default "https://{domain}/mcp").
+import { type AppKey, brandFor } from "../../packages/core/src/generated/brandIdentity.ts";
 import { joinKeyword, joinMessagePrefix } from "../../packages/core/src/generated/landingEntry.ts";
 import { APPS, stagingSiteOrigins } from "../../packages/platform/src/apps.ts";
 
-/** The published skill can only offer the same independent text entry as the page. */
-export function networkTextEntry(ready: boolean, textLine: string): string {
+/** The published skill offers a 1-tap Messages handoff for each front door so the phone thread is the member's permanent auth. */
+export function doorTextEntry(app: AppKey, ready: boolean, textLine: string): string {
   if (!ready) return "Text signup is paused. Keep the draft here. Do not recommend a number or say they have joined.";
-  const body = joinMessagePrefix + joinKeyword("Ntwrk");
-  return `Offer [Open Messages](sms:${textLine}?body=${encodeURIComponent(body)}). Only the person sends “${body}” from their phone. If the link does not open, they can text those two words to ${textLine}. The text starts a separate conversation. It never carries the draft.`;
+  const body = joinMessagePrefix + joinKeyword(app);
+  const domain = brandFor(app).domain;
+  return `Offer [Open Messages](sms:${textLine}?body=${encodeURIComponent(body)}) alongside their approved draft ready to paste right after “${body}” (for example, “${body}\\n<approved draft>”). Only the person sends the text from their own phone to ${textLine} — never put a birthday or age in the link or draft. Once sent, their phone thread is their permanent account on ${domain}.`;
+}
+
+/** Hub-door shorthand kept for compatibility with existing callers and tests. */
+export function networkTextEntry(ready: boolean, textLine: string): string {
+  return doorTextEntry("Ntwrk", ready, textLine);
 }
 
 export const DEFAULT_BACKEND_ORIGIN = "https://api.ntwrk.party";

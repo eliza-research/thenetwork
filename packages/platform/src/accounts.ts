@@ -314,7 +314,7 @@ export function parseJoin(body: unknown): JoinInput | undefined {
     if (list.some(i => !i)) return undefined;
     out.interests = list as string[];
   }
-  if (b.about !== undefined) { const v = str(b.about, 1000); if (!v) return undefined; out.about = v; }
+  if (b.about !== undefined) { const v = str(b.about, 1200); if (!v) return undefined; out.about = v; }
   if (b.domains !== undefined) {
     if (!Array.isArray(b.domains) || b.domains.some(d => !isDomainId(d))) return undefined;
     out.domains = [...new Set(b.domains as DomainId[])];
@@ -454,7 +454,18 @@ export async function updateMemberDomains(input: UpdateMemberDomainsInput): Prom
   const applied: { enabled: DomainId[]; disabled: DomainId[] } = { enabled: [], disabled: [] };
 
   const existingMemberships = await store.memberships(personId);
-  const existingFirstName = existingMemberships.find(m => m.state !== "removed" && m.firstName)?.firstName ?? null;
+  const liveExisting = existingMemberships.filter(m => m.state !== "removed" && m.state !== "invited");
+  const existingFirstName = liveExisting.find(m => m.firstName)?.firstName ?? null;
+  const sharedHomeCity = liveExisting.map(m => homeCityOf(m.profile.homeCity)).find(Boolean);
+  const sharedNeighborhood = liveExisting.map(m => typeof m.profile.neighborhood === "string" && m.profile.neighborhood.trim() ? m.profile.neighborhood.trim() : undefined).find(Boolean);
+  const sharedAbout = liveExisting.filter(m => m.app !== "love").map(m => typeof m.profile.about === "string" && m.profile.about.trim() ? m.profile.about.trim() : undefined).find(Boolean);
+  const sharedRedLines = [...new Set(liveExisting.flatMap(m => Array.isArray(m.profile.redLines) ? m.profile.redLines.filter((x): x is string => typeof x === "string" && x.trim().length > 0) : []))].sort();
+  const baseSharedProfile = (): Record<string, unknown> => ({
+    ...(sharedHomeCity ? { homeCity: sharedHomeCity } : {}),
+    ...(sharedNeighborhood ? { neighborhood: sharedNeighborhood } : {}),
+    ...(sharedAbout ? { about: sharedAbout } : {}),
+    ...(sharedRedLines.length ? { redLines: sharedRedLines } : {}),
+  });
 
   // Materialize any fallback-derived enabled domains before inserting new rows so fallback domains are preserved.
   if (!banned && !held) {
@@ -495,7 +506,7 @@ export async function updateMemberDomains(input: UpdateMemberDomainsInput): Prom
         state: "active",
         review: null,
         firstName: existingFirstName,
-        profile: {},
+        profile: baseSharedProfile(),
         joinedAt: at,
         leftAt: null,
       };
@@ -1461,7 +1472,11 @@ export class Accounts {
             state: "active",
             review: null,
             firstName: input.firstName,
-            profile: input.homeCity ? { homeCity: input.homeCity } : {},
+            profile: Object.fromEntries(Object.entries({
+              homeCity: input.homeCity,
+              neighborhood: input.neighborhood,
+              ...(app.id !== "love" && input.about ? { about: input.about } : {}),
+            }).filter(([, v]) => v !== undefined)),
             joinedAt: at,
             leftAt: null,
           };

@@ -211,7 +211,7 @@
 
       function renderPhoneView() {
         return `<div class="stack-md" data-proto-id="auth-phone-view">
-          ${state.brand.id === "network" ? '<p class="auth-sub">Use the number on your account or invitation. New members need an invitation assigned to their number or a private link. A solo plan is available from the home page without signup. Enter your code only here. Verification does not sign you up for recurring texts.</p>' : ""}
+          ${state.brand.id === "network" ? '<p class="auth-sub">Use your own phone number to sign in or finish signup. Enter your code only here. Verification does not sign you up for recurring texts.</p>' : ""}
           <div class="field">
             <label class="field-label" for="auth-phone">Your phone number</label>
             <input id="auth-phone" class="input input-lg" type="tel" placeholder="(212) 555-0100" value="${P.escapeHtml(state.phone)}" data-auth-phone data-proto-id="auth-phone-input" />
