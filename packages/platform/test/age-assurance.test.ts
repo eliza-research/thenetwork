@@ -264,4 +264,82 @@ describe("Privacy-Preserving Age-Assurance Adapter & Loopback Twin (Issue #1684)
     cyclic.self = cyclic;
     expect(() => assertZeroBiometricRetention(cyclic)).not.toThrow();
   });
+
+  test("zero-retention guard rejects image bytes in binary containers and byte maps", () => {
+    // Typed arrays and Buffers are how raw captures arrive from vendor SDKs
+    // in-process, and a numeric-keyed byte map is the same bytes after JSON
+    // transport; neither shape is a data URI or a prohibited key spelling.
+    const jpeg = [
+      0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00,
+      0x01, 0x00, 0x01, 0x00, 0x00, 0xff, 0xdb, 0x00, 0x43, 0x11, 0x11, 0x11, 0x11, 0xff, 0xd9,
+    ];
+    const png = [
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+      0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f,
+      0x15,
+    ];
+    const byteMap = (bytes: number[]) =>
+      Object.fromEntries(bytes.map((byte, index) => [String(index), byte]));
+
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { attachment: new Uint8Array(jpeg) } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { blob: Buffer.from(png) } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { data: new Uint8Array(jpeg).buffer } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({
+        metadata: { payload: new DataView(new Uint8Array(png).buffer) },
+      }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { extra: [new Uint8ClampedArray(jpeg)] } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { notes: byteMap(jpeg) } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { extra: [byteMap(png)] } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    // The JSON transport form of a typed array is a byte map.
+    expect(() =>
+      assertZeroBiometricRetention(
+        JSON.parse(JSON.stringify({ metadata: { attachment: new Uint8Array(jpeg) } })),
+      ),
+    ).toThrow(BiometricRetentionProhibitedError);
+    // Map and Set contents are invisible to Object.entries; walk them too.
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: new Map([["selfie", "x"]]) }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({
+        metadata: new Map([["attachment", new Uint8Array(png)]]),
+      }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { extra: new Set([Buffer.from(jpeg)]) } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+
+    // Text buffers, short prefixes, non-image containers, sparse or
+    // non-byte numeric objects, and benign collections stay allowed.
+    expect(() =>
+      assertZeroBiometricRetention({
+        metadata: {
+          notes: new Uint8Array(Buffer.from("vendor attestation: subject verified adult")),
+          blob: Buffer.from(JSON.stringify({ band: "adult_18_plus", assurance: "high" })),
+          data: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]),
+          histogram: new Uint8Array(Array.from({ length: 64 }, (_, i) => (i * 37) % 50)),
+          memo: byteMap([...Buffer.from("vendor attestation: subject verified adult")]),
+          sparse: { 0: 5, 2: 9, 7: 1 },
+          counts: { ...byteMap(jpeg), 3: 999 },
+          entries: new Map([["notes", "guardian confirmed by phone"]]),
+          checks: new Set(["carrier", "school"]),
+          selfieVerified: true,
+        },
+      }),
+    ).not.toThrow();
+  });
 });

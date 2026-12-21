@@ -86,6 +86,52 @@ export class BiometricRetentionProhibitedError extends Error {
   }
 }
 
+function isProhibitedKey(k: string): boolean {
+  const norm = k.trim().toLowerCase().replace(/[^a-z0-9_]/g, "");
+  const squashed = norm.replace(/_/g, "");
+  return PROHIBITED_BIOMETRIC_OR_ID_KEYS.has(norm) || PROHIBITED_BIOMETRIC_OR_ID_KEYS.has(squashed);
+}
+
+/**
+ * True when the first bytes match a raster image signature (JPEG, PNG, GIF,
+ * WebP, BMP, TIFF, HEIC/AVIF ftyp box).
+ */
+function hasImageMagic(bytes: ArrayLike<number>): boolean {
+  const startsWith = (magic: readonly number[], offset = 0): boolean =>
+    magic.every((byte, index) => bytes[offset + index] === byte);
+  if (startsWith([0xff, 0xd8, 0xff])) return true; // JPEG
+  if (startsWith([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return true; // PNG
+  if (startsWith([0x47, 0x49, 0x46, 0x38])) return true; // GIF
+  if (startsWith([0x52, 0x49, 0x46, 0x46]) && startsWith([0x57, 0x45, 0x42, 0x50], 8)) return true; // WebP
+  if (startsWith([0x42, 0x4d])) return true; // BMP
+  if (startsWith([0x49, 0x49, 0x2a, 0x00]) || startsWith([0x4d, 0x4d, 0x00, 0x2a])) return true; // TIFF
+  if (startsWith([0x66, 0x74, 0x79, 0x70], 4)) return true; // HEIC/AVIF ftyp box
+  return false;
+}
+
+/**
+ * The bytes of a numeric-keyed byte-map object (`{"0":255,"1":216,...}`),
+ * or undefined when the object is not one: keys must be exactly the
+ * contiguous indices `0..n-1` and every value a byte. A byte map is how a
+ * typed array's bytes arrive after JSON transport, so it carries the same
+ * payload as the view it came from.
+ */
+function byteMapBytes(value: Record<string, unknown>): number[] | undefined {
+  const keys = Object.keys(value);
+  if (keys.length < 12) {
+    return undefined;
+  }
+  const bytes: number[] = [];
+  for (let i = 0; i < keys.length; i += 1) {
+    const item = value[String(i)];
+    if (!Number.isInteger(item) || (item as number) < 0 || (item as number) > 255) {
+      return undefined;
+    }
+    bytes.push(item as number);
+  }
+  return bytes;
+}
+
 /**
  * Recursively asserts that a payload carries ZERO raw government ID scans, selfies, or
  * biometric templates. Throws `BiometricRetentionProhibitedError` on any violation.
@@ -105,14 +151,49 @@ export function assertZeroBiometricRetention(payload: unknown, depth = 0): void 
     if (value === null || value === undefined || typeof value !== "object") continue;
     if (seen.has(value)) continue;
     seen.add(value);
+    // Binary containers are how raw captures arrive from vendor SDKs
+    // in-process (Uint8Array, Buffer, ArrayBuffer, DataView). Enumerating a
+    // view yields numeric indices whose number values the scan skips, so the
+    // bytes themselves must be sniffed; a view holds no nested objects, so
+    // the sniff fully covers it. The length floor and image signature keep
+    // text buffers and non-image byte containers allowed.
+    if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
+      const bytes =
+        value instanceof ArrayBuffer
+          ? new Uint8Array(value)
+          : new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+      if (bytes.length >= 12 && hasImageMagic(bytes)) {
+        throw new BiometricRetentionProhibitedError(key);
+      }
+      continue;
+    }
+    // Map and Set contents are invisible to Object.entries, so a prohibited
+    // key or payload nested in one would pass unscanned; walk them like the
+    // plain objects and arrays they stand in for.
+    if (value instanceof Map) {
+      for (const [k, v] of value) {
+        if (typeof k === "string" && isProhibitedKey(k)) {
+          throw new BiometricRetentionProhibitedError(k);
+        }
+        if (k !== null && typeof k === "object") stack.push({ value: k, key });
+        stack.push({ value: v, key: typeof k === "string" ? k : key });
+      }
+      continue;
+    }
+    if (value instanceof Set) {
+      for (const item of value) stack.push({ value: item, key });
+      continue;
+    }
     if (Array.isArray(value)) {
       for (const item of value) stack.push({ value: item, key });
       continue;
     }
+    const byteMap = byteMapBytes(value as Record<string, unknown>);
+    if (byteMap && hasImageMagic(byteMap)) {
+      throw new BiometricRetentionProhibitedError(key);
+    }
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      const norm = k.trim().toLowerCase().replace(/[^a-z0-9_]/g, "");
-      const squashed = norm.replace(/_/g, "");
-      if (PROHIBITED_BIOMETRIC_OR_ID_KEYS.has(norm) || PROHIBITED_BIOMETRIC_OR_ID_KEYS.has(squashed)) {
+      if (isProhibitedKey(k)) {
         throw new BiometricRetentionProhibitedError(k);
       }
       stack.push({ value: v, key: k });
