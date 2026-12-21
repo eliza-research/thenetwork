@@ -33,3 +33,12 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a mover in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test.each(["countertop installation is not needed", "countertop-installation isn\u2019t needed"])(
+  "refused activity does not displace the requested tutoring activity: %s",
+  activity => {
+    const body = `post a gig: need tutoring in Brooklyn, $50/hr. ${activity}`;
+    expect(isGigCommand(body)).toBe(true);
+    expect(parseGigPosting(body).category).toBe("tutoring");
+  },
+);
