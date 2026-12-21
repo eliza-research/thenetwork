@@ -44,13 +44,17 @@ export function usePhotoUploadPage(): PhotoUploadController {
   const token = useRef("");
   const consent = useRef<PhotoConsentShown | undefined>(undefined);
   const files = useRef<File[]>([]);
+  const mounted = useRef(true);
+  const generation = useRef(0);
 
   const [actions] = useState(() => {
     const commit = (next: PhotoUploadData) => {
+      if (!mounted.current) return;
       current.current = next;
       setData(next);
     };
     const send = (event: Event, fields: Partial<PhotoUploadData> = {}): PhotoUploadPage | undefined => {
+      if (!mounted.current) return undefined;
       const before = current.current;
       if (!enabled(before.page, event)) return undefined;
       const page = step(before.page, event);
@@ -61,37 +65,66 @@ export function usePhotoUploadPage(): PhotoUploadController {
       if (!page || photoLinkHeld(page)) return;
       token.current = "";
       files.current = [];
+      consent.current = undefined;
     };
     const readStatus = async () => {
-      const result = await readPhotoLink(token.current);
+      const link = token.current;
+      if (link === "") return;
+      const gen = ++generation.current;
+      const result = await readPhotoLink(link);
+      if (!mounted.current || generation.current !== gen || token.current !== link) return;
       if (result.consent) consent.current = result.consent;
       const after = send({ type: "answerLinkStatus", linkStatus: result.linkStatus }, result.consent ? { consentText: result.consent.text } : {});
       forgetIfClosed(after);
     };
+    const open = async () => {
+      const fragment = takeLinkFragment().replace(/^#/, "");
+      const opened = send({ type: "openPhotoPage", tokenWellFormed: photoTokenWellFormed(fragment) });
+      if (!opened || !canAnswerLinkStatus(opened)) return;
+      token.current = fragment;
+      await readStatus();
+    };
+    const reloadOnHashChange = () => {
+      if (!mounted.current || window.location.hash === "") return;
+      generation.current += 1;
+      token.current = "";
+      files.current = [];
+      consent.current = undefined;
+      commit(start);
+      void open();
+    };
     return {
-      open: async () => {
-        const fragment = takeLinkFragment().replace(/^#/, "");
-        const opened = send({ type: "openPhotoPage", tokenWellFormed: photoTokenWellFormed(fragment) });
-        if (!opened || !canAnswerLinkStatus(opened)) return;
-        token.current = fragment;
-        await readStatus();
+      open,
+      reloadOnHashChange,
+      cleanup: () => {
+        mounted.current = false;
+        generation.current += 1;
+        token.current = "";
+        files.current = [];
+        consent.current = undefined;
+        current.current = start;
       },
       onRetry: async () => {
         const next = send({ type: "retryLinkStatus" });
         if (next && canAnswerLinkStatus(next)) await readStatus();
       },
       onChoose: (chosen: File[]) => {
-        const next = send({ type: "choosePhotos", batch: batchOf(chosen) }, { fileNames: chosen.map((file) => file.name) });
-        if (next) files.current = chosen;
+        const copy = [...chosen];
+        const next = send({ type: "choosePhotos", batch: batchOf(copy) }, { fileNames: copy.map((file) => file.name) });
+        if (next) files.current = copy;
       },
       onConsentChange: (ticked: boolean) => {
         send({ type: "tickConsent", ticked });
       },
       onUpload: async () => {
-        const chosen = files.current;
+        const link = token.current;
+        if (link === "") return;
+        const gen = generation.current;
+        const chosen = [...files.current];
         const next = send({ type: "uploadPhotos", batch: batchOf(chosen) });
         if (!next || !canAnswerUpload(next)) return;
-        const result = await sendPhotos(token.current, chosen, photoConsentHeaderSent(next) ? consent.current?.version : undefined);
+        const result = await sendPhotos(link, chosen, photoConsentHeaderSent(next) ? consent.current?.version : undefined);
+        if (!mounted.current || generation.current !== gen || token.current !== link) return;
         const after = send({ type: "answerUpload", answer: result.answer }, { refused: result.refused });
         forgetIfClosed(after);
       },
@@ -99,7 +132,18 @@ export function usePhotoUploadPage(): PhotoUploadController {
   });
 
   useEffect(() => {
-    void actions.open();
+    mounted.current = true;
+    let active = true;
+    queueMicrotask(() => {
+      if (!active || !mounted.current) return;
+      void actions.open();
+    });
+    window.addEventListener("hashchange", actions.reloadOnHashChange);
+    return () => {
+      active = false;
+      window.removeEventListener("hashchange", actions.reloadOnHashChange);
+      actions.cleanup();
+    };
   }, [actions]);
 
   return {
