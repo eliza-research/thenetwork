@@ -121,13 +121,15 @@ export function businessProfile(d: MemberDetail, app: "career" | "ntwrk" = "care
   const one = (p: string) => after(t, p)[0];
   const entity = one("career:entity:");
   const num = (p: string) => { const v = one(p); return v !== undefined && Number.isFinite(Number(v)) ? Number(v) : undefined; };
+  // Openings are a headcount: only a plain non-negative integer tag states one ("-2", "1.5", "0x10" do not).
+  const count = (p: string) => { const v = one(p)?.trim(); return v !== undefined && /^\d+$/.test(v) ? Number(v) : undefined; };
   const job = d.intents.find(i => i.details === "career:job" || /^hire:/i.test(i.objective));
   const roles: CareerProfile360["roles"] = entity === "job"
     ? [{
       ...(job ? { title: job.objective.replace(/^hire:\s*/i, "") } : {}), ...(one("career:family:") ? { family: one("career:family:") } : {}),
       ...(num("career:seniority:") !== undefined ? { seniority: num("career:seniority:") } : {}), ...(one("career:pay:") ? { pay: `$${one("career:pay:")}k` } : {}),
       ...(one("career:mode:") ? { mode: one("career:mode:") } : {}), ...(one("career:market:") ? { market: one("career:market:") } : {}),
-      ...(num("career:openings:") !== undefined ? { openings: num("career:openings:") } : {}), verified: t.includes("career:verified"),
+      ...(count("career:openings:") !== undefined ? { openings: count("career:openings:") } : {}), verified: t.includes("career:verified"),
     }]
     : after(t, "career:family:").map(family => ({ family, ...(num("career:seniority:") !== undefined ? { seniority: num("career:seniority:") } : {}), ...(after(t, "career:mode:").length ? { mode: after(t, "career:mode:").join("/") } : {}) }));
   const appsOpps = d.opportunities.filter(o =>
