@@ -765,11 +765,17 @@ const PERSONA_BLUEPRINTS: readonly PersonaBlueprint[] = [
 ];
 
 export function buildStratifiedCast(seed = 42): JourneyPersona[] {
-  const rng = new Rng(seed);
+  const safeSeed = Number.isFinite(seed) ? Math.trunc(seed) : 42;
+  const rng = new Rng(safeSeed);
   return PERSONA_BLUEPRINTS.map((bp, idx) => {
-    const citySpec = getCity(bp.city)!;
-    const hood = citySpec.neighborhoods[idx % citySpec.neighborhoods.length]!.name;
-    const tokenHex = Math.floor(rng.next() * 0xffffff)
+    const citySpec = getCity(bp.city);
+    if (!citySpec) {
+      throw new Error(`Unknown city blueprint: ${bp.city}`);
+    }
+    const hood = citySpec.neighborhoods.length > 0
+      ? citySpec.neighborhoods[idx % citySpec.neighborhoods.length]!.name
+      : citySpec.name;
+    const tokenHex = Math.floor(rng.next() * 0x1000000)
       .toString(16)
       .padStart(6, "0")
       .toUpperCase();
@@ -817,10 +823,12 @@ export function castCoverageSummary(cast: readonly JourneyPersona[]): {
   const byChannel = Object.fromEntries(JOURNEY_CHANNELS.map(k => [k, 0])) as Record<JourneyChannel, number>;
 
   for (const p of cast) {
-    byAgeBucket[p.ageBucket]++;
-    byStyle[p.speakingStyle]++;
-    byCity[p.city]++;
-    for (const ch of p.channels) byChannel[ch]++;
+    if (Object.hasOwn(byAgeBucket, p.ageBucket)) byAgeBucket[p.ageBucket] += 1;
+    if (Object.hasOwn(byStyle, p.speakingStyle)) byStyle[p.speakingStyle] += 1;
+    if (Object.hasOwn(byCity, p.city)) byCity[p.city] += 1;
+    for (const ch of new Set(p.channels)) {
+      if (Object.hasOwn(byChannel, ch)) byChannel[ch] += 1;
+    }
   }
   return { total: cast.length, byAgeBucket, byStyle, byCity, byChannel };
 }
