@@ -2,11 +2,17 @@ import { describe, expect, it } from "vitest";
 import {
   aggregateManifestRows,
   MemoryTrajectoryManifestStore,
+  queryTrajectoryManifestTraces,
 } from "../src/trajectory/blob-store.ts";
 import type { TrajectoryManifestRow, TrajectoryStatus } from "../src/trajectory/types.ts";
 
-const row = (status: TrajectoryStatus, startedAt: number, objectKey: string): TrajectoryManifestRow => ({
-  traceId: "trace-status",
+const row = (
+  status: TrajectoryStatus,
+  startedAt: number,
+  objectKey: string,
+  traceId = "trace-status",
+): TrajectoryManifestRow => ({
+  traceId,
   appId: "love",
   city: "nyc",
   kind: "llm",
@@ -49,5 +55,28 @@ describe("trajectory manifest aggregate status", () => {
         ?.status,
     ).toBe("budget_blocked");
     expect(aggregateManifestRows([row("ok", 1_000, "a"), row("ok", 2_000, "b")])?.status).toBe("ok");
+  });
+
+  it("filters a trace list by aggregate status, not by any single chunk", async () => {
+    const store = new MemoryTrajectoryManifestStore();
+    await store.insertBatch([
+      row("error", 1_000, "retry-1", "trace-retry"),
+      row("ok", 61_000, "retry-2", "trace-retry"),
+      row("ok", 2_000, "clean-1", "trace-clean"),
+    ]);
+
+    const ok = await queryTrajectoryManifestTraces(store, { appId: "love", status: "ok", limit: 1 });
+    expect(ok.map(trace => trace.traceId)).toEqual(["trace-clean"]);
+
+    const errors = await queryTrajectoryManifestTraces(store, { appId: "love", status: "error" });
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({ traceId: "trace-retry", status: "error", spanCount: 2 });
+
+    const retryOk = await queryTrajectoryManifestTraces(store, {
+      appId: "love",
+      traceId: "trace-retry",
+      status: "ok",
+    });
+    expect(retryOk).toEqual([]);
   });
 });

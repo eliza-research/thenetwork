@@ -252,6 +252,38 @@ export async function queryAllTraceManifestRows(
   }
 }
 
+export async function queryTrajectoryManifestTraces(
+  store: TrajectoryManifestStore,
+  filter: TrajectoryQuery,
+): Promise<TrajectoryManifestRow[]> {
+  if (!filter.status) return store.query(filter);
+  const limit = Math.max(1, Math.min(filter.limit ?? 100, 1000));
+  const offset = Math.max(0, filter.offset ?? 0);
+  const target = offset + limit;
+  const pageSize = 1000;
+  const seenChunks = new Set<string>();
+  const seenTraces = new Set<string>();
+  const traces: TrajectoryManifestRow[] = [];
+  for (let candidateOffset = 0; traces.length < target; candidateOffset += pageSize) {
+    const page = await store.query({ ...filter, limit: pageSize, offset: candidateOffset });
+    let added = 0;
+    for (const candidate of page) {
+      const chunkKey = `${candidate.appId}:${candidate.traceId}:${candidate.objectKey}:${candidate.byteOffset}`;
+      if (seenChunks.has(chunkKey)) continue;
+      seenChunks.add(chunkKey);
+      added += 1;
+      const traceKey = `${candidate.appId}:${candidate.traceId}`;
+      if (seenTraces.has(traceKey)) continue;
+      seenTraces.add(traceKey);
+      const aggregate = await store.getByTraceId(candidate.appId, candidate.traceId);
+      if (aggregate?.status === filter.status) traces.push(aggregate);
+      if (traces.length >= target) break;
+    }
+    if (page.length < pageSize || added === 0) break;
+  }
+  return traces.slice(offset, offset + limit);
+}
+
 export class MemoryTrajectoryManifestStore implements TrajectoryManifestStore {
   private readonly rows: TrajectoryManifestRow[] = [];
 

@@ -13,7 +13,7 @@ import {
   type AnalyticsFilter, type City, type CohortMatrix, type FunnelEvent, type FunnelResult, type MemberId, type OutreachHeatmap, type OutreachTelemetryRecord,
   type Proposal, type ScoreComponents, type SliceQuery, type SliceResult, type TrajectoryQuery, type TrajectorySpan,
 } from "@thenetwork/core";
-import { BufferedTrajectoryWriter, MemoryTrajectoryBlobStore, MemoryTrajectoryKeyRing, MemoryTrajectoryManifestStore } from "@thenetwork/core/trajectory";
+import { BufferedTrajectoryWriter, MemoryTrajectoryBlobStore, MemoryTrajectoryKeyRing, MemoryTrajectoryManifestStore, queryTrajectoryManifestTraces } from "@thenetwork/core/trajectory";
 import type { RunRecord } from "@thenetwork/core";
 import {
   computeMetrics, DEFAULT_START, DualResponseEngine, generatePersonas, PolicyPersonaAgent, startEmulatorProcess, StubNetwork, UNIFIED_SCENARIO_MAP, UnifiedSimCoordinator, World,
@@ -1449,7 +1449,7 @@ export class GameSource implements DataSource {
   async trajectories(query: TrajectoryQuery, opts: { allowPayload?: boolean } = {}): Promise<ObservatoryTrajectoriesResponse> {
     await this.trajectoryWriter?.flush().catch(() => {});
     const scoped: TrajectoryQuery = { ...query, appId: this.app, limit: Math.min(200, Math.max(1, query.limit ?? 50)) };
-    const traces = await this.trajectoryManifest.query(scoped);
+    const traces = await queryTrajectoryManifestTraces(this.trajectoryManifest, scoped);
     const hotTail = this.trajectoryWriter
       ? redactHotTailForRole(
         this.trajectoryWriter.tailHot({
