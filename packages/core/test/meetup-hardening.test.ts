@@ -626,6 +626,42 @@ describe("Pass 2 Core Meetup Hardening", () => {
       activity: "route 66 diner",
     });
 
+    // Colon-separated contacts (colon is the facet key's own separator) and
+    // ordinary spellings outside the original shapes must not persist either.
+    expect(
+      sanitizeProspectFacets({
+        interest: "call 212:555:0102",
+        activity: "meet at 123 Ocean Way",
+        "love:free:212:555:0102": true,
+        "love:free:123:bedford:ave": true,
+        "love:free:123 ocean way": true,
+        "love:goal:coffee ig samlee": true,
+        religion: "jewish",
+      })
+    ).toEqual({ religion: "jewish" });
+    expect(
+      sanitizeProspectFacets({
+        interest: "123 Martin Luther King Jr Blvd",
+        activity: "123456 Main St",
+        "love:free:p.o. box 456": true,
+        "love:free:ig samlee": true,
+      })
+    ).toEqual({});
+    // Benign facets near the widened shapes stay.
+    expect(
+      sanitizeProspectFacets({
+        interest: "ig stories",
+        activity: "discord server hangout",
+        "love:free:trail running": true,
+        "love:free:highway drives": true,
+      })
+    ).toEqual({
+      interest: "ig stories",
+      activity: "discord server hangout",
+      "love:free:trail running": true,
+      "love:free:highway drives": true,
+    });
+
     const uncontacted = {
       id: "p-ttl-1",
       city: "sf",
