@@ -116,7 +116,8 @@ function parseEventDateTime(
     // Do not set startsAt to UTC midnight (which becomes 19:00 EST and falsely triggers isAfterDark).
     // The event still ends with its local day (or its date-only end day), so expire
     // at that local midnight instead of a fixed UTC grace into the next morning.
-    const startsBefore = city ? dateOnlyLocalBound(endRaw, city) ?? dateOnlyLocalBound(trimmed, city) : undefined;
+    const timedEnd = isDateOnlyString(endRaw) ? undefined : parseIsoMs(endRaw);
+    const startsBefore = timedEnd ?? (city ? dateOnlyLocalBound(endRaw, city) ?? dateOnlyLocalBound(trimmed, city) : undefined);
     const isPast = startsBefore !== undefined
       ? isEventPast(startsBefore, nowMs)
       : nowMs !== undefined && Number.isFinite(dayStartUtc) && dayStartUtc + 36 * HOUR <= nowMs;
@@ -645,12 +646,15 @@ export function parseEventbriteCityJsonLd(
     if (!title || !evUrl) continue;
     const parsed = parseEventDateTime(ev.startDate, nowMs, city, ev.endDate);
     const localBound = localEventStartBound(ev.startDate, ev.location, city);
-    const startsBefore = localBound !== undefined && parsed.startsBefore !== undefined
+    const laterBound = localBound !== undefined && parsed.startsBefore !== undefined
       ? Math.max(localBound, parsed.startsBefore)
       : localBound ?? parsed.startsBefore;
+    const endsAt = isDateOnlyString(ev.endDate) ? undefined : parseIsoMs(ev.endDate);
+    const startsBefore = laterBound !== undefined && endsAt !== undefined
+      ? Math.min(laterBound, endsAt)
+      : laterBound;
     const { startsAt, isPast } = parsed;
     if (startsBefore !== undefined ? isEventPast(startsBefore, nowMs) : isPast) continue;
-    const endsAt = isDateOnlyString(ev.endDate) ? undefined : parseIsoMs(ev.endDate);
     const venue = stripInlineContacts(cleanExternalSnippet(extractLocationName(ev.location), 100));
     const category = typeof ev.category === "string" ? ev.category : undefined;
     const summary =
