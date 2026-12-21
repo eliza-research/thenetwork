@@ -243,7 +243,7 @@ describe("Privacy-Preserving Age-Assurance Adapter & Loopback Twin (Issue #1684)
     expect(pivot.ageConflict).toBe(true);
     expect(pivot.teenReady).toBe(false);
     expect(pivot.escalateToHeldForStaff).toBe(true);
-    expect(pivot.reasons).toContain("cross_app_love_date_minor_conflict");
+    expect(pivot.reasons).toContain("cross_app_love_minor_conflict");
     expect(pivot.reasons).toContain("multi_account_dob_probing_velocity");
   });
 
@@ -264,4 +264,36 @@ describe("Privacy-Preserving Age-Assurance Adapter & Loopback Twin (Issue #1684)
     cyclic.self = cyclic;
     expect(() => assertZeroBiometricRetention(cyclic)).not.toThrow();
   });
+  test("rejects object-chunked and triple-encoded base64 payloads, keeps ordinary metadata", () => {
+    const b64 = (bytes: number[]) => Buffer.from(bytes).toString("base64");
+    const jpeg = b64([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0xff, 0xdb, 0x00, 0x43, 0x00, 0x08, 0x06, 0x06, 0x07, 0x06, 0x05, 0x08]);
+    const png = b64([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00]);
+    const enc = (text: string) => Buffer.from(text, "utf8").toString("base64");
+    // Image base64 split across object values (named parts and numeric keys).
+    expect(() => assertZeroBiometricRetention({
+      metadata: { blob: { part1: jpeg.slice(0, 20), part2: jpeg.slice(20) } },
+    })).toThrow(BiometricRetentionProhibitedError);
+    expect(() => assertZeroBiometricRetention({
+      metadata: { data: { 0: png.slice(0, 16), 1: png.slice(16, 32), 2: png.slice(32) } },
+    })).toThrow(BiometricRetentionProhibitedError);
+    // Triple-encoded base64 (base64 of base64 of the image base64 / data URI).
+    expect(() => assertZeroBiometricRetention({
+      metadata: { notes: enc(enc(jpeg)) },
+    })).toThrow(BiometricRetentionProhibitedError);
+    expect(() => assertZeroBiometricRetention({
+      metadata: { blob: enc(enc(`data:image/png;base64,${png}`)) },
+    })).toThrow(BiometricRetentionProhibitedError);
+    // Ordinary metadata, chunked plain text, and triple-encoded text stay allowed.
+    const textB64 = b64([...Buffer.from("vendor attestation blob: subject verified adult, no image attached here")]);
+    expect(() => assertZeroBiometricRetention({
+      metadata: {
+        confidence: 0.98,
+        scores: { adult: 0.91, minor: 0.05, unknown: 0.04 },
+        notes: { part1: textB64.slice(0, 24), part2: textB64.slice(24) },
+        ref: enc(enc(textB64)),
+        vendor: { name: "acme-verify", requestId: "req_8f3ka92md" },
+      },
+    })).not.toThrow();
+  });
+
 });
