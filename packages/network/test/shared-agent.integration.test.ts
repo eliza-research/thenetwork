@@ -44,7 +44,7 @@ const start = async (routePolicy?: Record<string, unknown>, collectedQueue = fal
   if (realm?.database !== db || !["dev","staging"].includes(realm.value)) throw new Error("Owned test realm required");
   await sql`update platform.settings set value=${routePolicy ? "staging" : "dev"} where key='environment'`;
   service = new NetworkService({url, clock, photoStorage:null, instance:"signed-turn-integration",
-    env:{PLATFORM_ENV:routePolicy ? "staging" : "dev", PLATFORM_HASH_KEY:"synthetic-route-test-hash-key", SERVICE_TURN_SECRET:secret, ...(routePolicy ? {NETWORK_ROUTE_AUTHORITY_POLICY:JSON.stringify(routePolicy)} : {}), ...(venueProviderFetch ? { GOOGLE_PLACES_API_KEY: "fixture-places-key" } : {})}, networks:[{id:"ntwrk:nyc",matchingEnabled:false},{id:"love:nyc",matchingEnabled:false},{id:"friendship:nyc",matchingEnabled:false}],
+    env:{PLATFORM_ENV:routePolicy ? "staging" : "dev", PLATFORM_HASH_KEY:"synthetic-route-test-hash-key", SERVICE_TURN_SECRET:secret, NETWORK_ALLOW_MINORS:"1", ...(routePolicy ? {NETWORK_ROUTE_AUTHORITY_POLICY:JSON.stringify(routePolicy)} : {}), ...(venueProviderFetch ? { GOOGLE_PLACES_API_KEY: "fixture-places-key" } : {})}, networks:[{id:"ntwrk:nyc",matchingEnabled:false},{id:"love:nyc",matchingEnabled:false},{id:"friendship:nyc",matchingEnabled:false}],
     venueProviderFetch,
     network:{seed:1}, publicApi:{minStartMs:0,minVerifyMs:0,otp:{name:"fixture",send:async () => {code="314159";return {code};}}},
     adapter:(_net, rt) => {
@@ -1695,15 +1695,15 @@ test("UNSHARE takes a SHARE back, so a later grant read copies nothing", async (
   const loveCopy = copyFor(brandOf(APPS.love));
   const {joined} = await joinFriendshipByText(phone, "unshare");
   const friendshipMember = joined.memberId as string;
-  await service.runtimeFor("friendship")!.scoped(tx => tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, status, valid_from)
-    values ('friendship', ${`${friendshipMember}:unshare-climbing`}, ${friendshipMember}, 'interest', 'rock climbing', '{}', 'matchable', 'said', 'confirmed', ${new Date(clock.now() - DAY)})`);
   clock.advance(MINUTE);
   expect((await post(turn("unshare-love-start", phone, "slop.date", "love"))).status).toBe(200);
   clock.advance(MINUTE);
-  const loveJoin = await (await post(turn("unshare-love-profile", phone, "Kit, 29", "love"))).json() as any;
+  // Existing verified member confirms 2nd door via explicit YES without re-entering name/age.
+  const loveJoin = await (await post(turn("unshare-love-profile", phone, "YES", "love"))).json() as any;
   expect(loveJoin).toMatchObject({outcome: "handled", app: publicAppId("love"), reason: "joined"});
-  expect(loveJoin.replies).toContain(loveCopy.linkNotice);
   const loveMember = loveJoin.memberId as string;
+  await service.runtimeFor("friendship")!.scoped(tx => tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, status, valid_from)
+    values ('friendship', ${`${friendshipMember}:unshare-climbing`}, ${friendshipMember}, 'interest', 'rock climbing', '{}', 'matchable', 'said', 'confirmed', ${new Date(clock.now() - DAY)})`);
   clock.advance(MINUTE);
   const shared = await (await post(turn("unshare-share", phone, "SHARE", "love"))).json() as any;
   expect(shared).toMatchObject({outcome: "handled", app: publicAppId("love"), memberId: loveMember, replies: [loveCopy.shareDone]});
@@ -1731,6 +1731,13 @@ test("SHARE copies twenty new interests even when earlier source interests are a
   const {joined} = await joinFriendshipByText(phone, "sharelimit");
   const friendshipMember = joined.memberId as string;
   const friendshipRuntime = service.runtimeFor("friendship")!;
+  clock.advance(MINUTE);
+  expect((await post(turn("sharelimit-love-start", phone, "slop.date", "love"))).status).toBe(200);
+  clock.advance(MINUTE);
+  // Existing verified member confirms 2nd door via explicit YES without re-entering name/age.
+  const loveJoin = await (await post(turn("sharelimit-love-profile", phone, "YES", "love"))).json() as any;
+  expect(loveJoin).toMatchObject({outcome: "handled", app: publicAppId("love"), reason: "joined"});
+  const loveMember = loveJoin.memberId as string;
   for (let i = 0; i < 5; i++)
     await friendshipRuntime.scoped(tx => tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, status, valid_from)
       values ('friendship', ${`${friendshipMember}:held-${i}`}, ${friendshipMember}, 'interest', ${`held interest ${i}`}, '{}', 'matchable', 'said', 'confirmed', ${new Date(clock.now() - (30 - i) * DAY)})`);
@@ -1739,11 +1746,6 @@ test("SHARE copies twenty new interests even when earlier source interests are a
   for (let i = 0; i < 20; i++)
     await friendshipRuntime.scoped(tx => tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, status, valid_from)
       values ('friendship', ${`${friendshipMember}:new-${i}`}, ${friendshipMember}, 'interest', ${`new interest ${i}`}, '{}', 'matchable', 'said', 'confirmed', ${new Date(clock.now() - DAY)})`);
-  clock.advance(MINUTE);
-  expect((await post(turn("sharelimit-love-start", phone, "slop.date", "love"))).status).toBe(200);
-  clock.advance(MINUTE);
-  const loveJoin = await (await post(turn("sharelimit-love-profile", phone, "Kit, 29", "love"))).json() as any;
-  const loveMember = loveJoin.memberId as string;
   const loveRuntime = service.runtimeFor("love")!;
   for (let i = 0; i < 5; i++)
     await loveRuntime.scoped(tx => tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, status, valid_from)

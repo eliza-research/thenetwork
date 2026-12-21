@@ -137,11 +137,16 @@ export interface PublicApiOptions extends AccountHooks {
   /** 1-tap connected sources (/connect: Google Gmail + Calendar OAuth vault & staged suggestions). */
   onListSources?: (ctx: { personId: string; app: AppId }) => Promise<{ sources: unknown[]; pendingBatches: unknown[] }>;
   onStartGoogleSource?: (
-    ctx: { personId: string; app: AppId; siteOrigin: string },
+    ctx: { personId: string; e164: string; app: AppId; siteOrigin: string },
     input: { capabilities?: string[]; syncMode?: string; returnPath?: string },
   ) => Promise<{ ok: true; source: unknown; url: string } | { ok: false; error: "google_connect_unavailable" | "invalid" }>;
   onUpdateSourceSyncMode?: (ctx: { personId: string; sourceId: string }, syncMode: string) => Promise<unknown | null>;
-  onDisconnectSource?: (ctx: { personId: string; sourceId: string }) => Promise<boolean>;
+  onDisconnectSource?: (ctx: { personId: string; e164: string; sourceId: string }) => Promise<boolean>;
+  /** Stripe Identity verification start (POST /api/verify/identity/start, authenticated via web_sessions). */
+  onStartIdentityVerification?: (
+    req: Request,
+    ctx: { personId: string; appId: AppId; memberId?: string },
+  ) => Promise<Response>;
   onGetSuggestionBatch?: (ctx: { personId: string; app: AppId; batchId: string }) => Promise<unknown | null>;
   onDecideSuggestionBatch?: (
     ctx: { personId: string; app: AppId; batchId: string },
@@ -1257,7 +1262,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
         const syncMode = typeof b.syncMode === "string" ? b.syncMode : undefined;
         const returnPath = typeof b.returnPath === "string" ? b.returnPath : "/connect";
         const started = await o.onStartGoogleSource!(
-          { personId: actor.personId, app: appId, siteOrigin: siteOriginOf() },
+          { personId: actor.personId, e164: who.e164, app: appId, siteOrigin: siteOriginOf() },
           { capabilities, syncMode, returnPath },
         );
         if (!started.ok) {
@@ -1297,9 +1302,38 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
         if (actor.kind === "held") return json(403, { ok: false, error: "review", message: REVIEW_MESSAGE });
         if (actor.kind === "not_member") return json(403, { ok: false, error: "not_member" });
         if (actor.kind === "under_age") return json(403, { ok: false, error: "adults_only" });
-        const disconnected = await o.onDisconnectSource!({ personId: actor.personId, sourceId });
+        const disconnected = await o.onDisconnectSource!({ personId: actor.personId, e164: who.e164, sourceId });
         if (!disconnected) return json(404, { ok: false, error: "not_found" });
         return json(200, { ok: true });
+      });
+    }
+
+    if (req.method === "POST" && path === "/api/verify/identity/start") {
+      if (!o.onStartIdentityVerification) return json(404, { ok: false, error: "not_found" });
+      return withSession(async who => {
+        const phoneHeld = await accounts.held(who.e164);
+        const person = phoneHeld ? undefined : await accounts.personFor(who.e164);
+        const banned = await accounts.banned(who.e164, person);
+        const safetyHeld = person ? await accounts.hasActiveSafetyHoldOrQuarantine(person.id) : false;
+        const suppressed = await o.store.isSuppressed(accounts.phoneHash(who.e164));
+        if (phoneHeld || safetyHeld || suppressed || banned) {
+          return json(403, { ok: false, error: "review", message: REVIEW_MESSAGE });
+        }
+        if (!person) return json(403, { ok: false, error: "not_member" });
+        if (who.personId !== null && who.personId !== person.id) return json(401, { ok: false, error: "unauthorized" });
+        const membership = await o.store.getMembership(person.id, appId);
+        const forwardHeaders = new Headers(req.headers);
+        forwardHeaders.delete("content-length");
+        const forwardReq = new Request(req.url, {
+          method: "POST",
+          headers: forwardHeaders,
+          body: JSON.stringify(b),
+        });
+        return o.onStartIdentityVerification!(forwardReq, {
+          personId: person.id,
+          appId,
+          ...(membership?.memberId ? { memberId: membership.memberId } : {}),
+        });
       });
     }
 

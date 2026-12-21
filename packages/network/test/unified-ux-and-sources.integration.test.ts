@@ -64,13 +64,16 @@ describe.skipIf(!pgAvailable)("unified 1-account UX, shared profile sync, hub po
       const target = String(input);
       const parsedBody = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
       googleCloudCalls.push({ url: target, method: init?.method ?? "GET", body: parsedBody });
-      if (target.endsWith("/api/v1/eliza/google/connect/initiate")) {
+      if (target.endsWith("/api/internal/network/google/connect/initiate")) {
         return Response.json({
+          ok: true,
+          authUrl: "https://accounts.google.com/o/oauth2/v2/auth?state=test-state-1",
           url: "https://accounts.google.com/o/oauth2/v2/auth?state=test-state-1",
           connectionId: "eliza-google-conn-1",
+          state: "test-state-1",
         });
       }
-      if (target.endsWith("/api/v1/eliza/google/disconnect")) {
+      if (target.endsWith("/api/internal/network/google/connect/disconnect")) {
         return Response.json({ ok: true });
       }
       return Response.json({ ok: false }, { status: 404 });
@@ -274,9 +277,10 @@ describe.skipIf(!pgAvailable)("unified 1-account UX, shared profile sync, hub po
     expect(started.source.provider).toBe("google");
     expect(started.source.syncMode).toBe("continuous_proposals");
     expect(googleCloudCalls.some(c =>
-      c.url === "https://api-staging.eliza.app/api/v1/eliza/google/connect/initiate"
+      c.url === "https://api-staging.eliza.app/api/internal/network/google/connect/initiate"
       && c.body.side === "owner"
-      && c.body.purpose === "personal_google_context_v1",
+      && c.body.purpose === "personal_google_context_v1"
+      && c.body.phoneNumber === phone,
     )).toBe(true);
 
     // Update sync mode to scheduling_freebusy
@@ -345,7 +349,11 @@ describe.skipIf(!pgAvailable)("unified 1-account UX, shared profile sync, hub po
     expect(delRes.status).toBe(200);
     const afterDisconnect = await (await apiReq("GET", "/api/sources", undefined, sid))!.json() as { sources: unknown[] };
     expect(afterDisconnect.sources).toEqual([]);
-    expect(googleCloudCalls.some(c => c.url === "https://api-staging.eliza.app/api/v1/eliza/google/disconnect")).toBe(true);
+    expect(googleCloudCalls.some(c =>
+      c.url === "https://api-staging.eliza.app/api/internal/network/google/connect/disconnect"
+      && c.body.phoneNumber === phone
+      && c.body.cloudConnectionId === "eliza-google-conn-1",
+    )).toBe(true);
   });
 
   test("0141_connected_sources + ConnectedSourcesService pass under real Postgres FORCE RLS as network_service", async () => {

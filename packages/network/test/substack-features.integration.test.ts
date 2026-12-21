@@ -60,7 +60,7 @@ describe.skipIf(!pgAvailable)("Track 5 integration: Substack features end-to-end
     const svc = new NetworkService({
       url,
       clock,
-      env: { PLATFORM_ENV: "dev" },
+      env: { PLATFORM_ENV: "dev", NETWORK_ALLOW_MINORS: "1" },
       networks: [
         { id: "love:nyc", matchingEnabled: true },
         { id: "friendship:nyc", matchingEnabled: true },
@@ -187,7 +187,7 @@ describe.skipIf(!pgAvailable)("Track 5 integration: Substack features end-to-end
     const svc = new NetworkService({
       url,
       clock,
-      env: { PLATFORM_ENV: "dev" },
+      env: { PLATFORM_ENV: "dev", NETWORK_ALLOW_MINORS: "1" },
       networks: [{ id: "friendship:nyc" }],
       adapter: () => new DryRunAdapter(() => {}),
       notify: false,
@@ -293,7 +293,7 @@ describe.skipIf(!pgAvailable)("Track 5 integration: Substack features end-to-end
     const svc = new NetworkService({
       url,
       clock,
-      env: { PLATFORM_ENV: "dev" },
+      env: { PLATFORM_ENV: "dev", NETWORK_ALLOW_MINORS: "1" },
       networks: [
         { id: "ntwrk:nyc", matchingEnabled: false },
         { id: "friendship:sf", matchingEnabled: true },
@@ -401,7 +401,7 @@ describe.skipIf(!pgAvailable)("Track 5 integration: Substack features end-to-end
     const svc = new NetworkService({
       url,
       clock,
-      env: { PLATFORM_ENV: "dev" },
+      env: { PLATFORM_ENV: "dev", NETWORK_ALLOW_MINORS: "1" },
       networks: [{ id: "career:nyc", matchingEnabled: false }],
       tokens: "admin@career:tok-career-adm",
       workEmailTransport: transport,

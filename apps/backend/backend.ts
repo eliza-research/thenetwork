@@ -1,6 +1,6 @@
 import { backendBoot, backendBootRefused, backendWebhookServed, declaredEnvironment, minimumSecretLength, photoStorageSetup, type BackendBoot } from "../../packages/core/src/generated/bootPolicy.ts";
 import { configuredChannel, lineAndStaffFacts, lineAndStaffMessages, workersAiProblem, type ChannelName } from "../../packages/network/service/line-staff-boot.ts";
-import { isBlooioWebhookPath, isLumaWebhookPath, isWorkEmailWebhookPath } from "../../packages/network/service/serve.ts";
+import { isBlooioWebhookPath, isLumaWebhookPath, isStripeIdentityWebhookPath, isWorkEmailWebhookPath } from "../../packages/network/service/serve.ts";
 import {
   backendAcceptsWork, canStartTimer, initial as lifecycleInitial, step as stepBackendLifecycle,
 } from "../../packages/core/src/generated/backendLifecycle.ts";
@@ -416,8 +416,8 @@ export function createBackend(d: BackendDeps) {
         else res = await track(svc.publicFetch(n.req, server));
       } else if (isBlooioWebhookPath(path) && !c.blooioWebhook) {
         res = json(404, { ok: false, error: "webhook_not_served" });
-      } else if (isBlooioWebhookPath(path) || isLumaWebhookPath(path) || isWorkEmailWebhookPath(path) || INTERNAL_PATHS.has(path)) {
-        const cap = INTERNAL_PATHS.has(path) ? internalCap(path) : isWorkEmailWebhookPath(path) || isLumaWebhookPath(path) ? MAX_INTERNAL_BODY : undefined;
+      } else if (isBlooioWebhookPath(path) || isLumaWebhookPath(path) || isWorkEmailWebhookPath(path) || isStripeIdentityWebhookPath(path) || INTERNAL_PATHS.has(path)) {
+        const cap = INTERNAL_PATHS.has(path) ? internalCap(path) : isWorkEmailWebhookPath(path) || isLumaWebhookPath(path) || isStripeIdentityWebhookPath(path) ? MAX_INTERNAL_BODY : undefined;
         res = cap !== undefined && Number(req.headers.get("content-length") ?? "0") > cap ? json(413, { ok: false, error: "payload_too_large" }) : await track(svc.fetch(req));
       } else if (MCP_PATH.test(path)) {
         const n = await normalizeEdge(req, c.proxySecret, c.hostMap, (d.now ?? Date.now)(), c.proxySecretPrevious);

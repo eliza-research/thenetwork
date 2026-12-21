@@ -160,6 +160,13 @@ import { interruptionFeedbackAnswer } from "../src/interruption-feedback.ts";
 import { APP_IDS, APPS, DEFAULT_SLA_HOURS, defaultDomainsForBrand, DOMAIN_ALIAS_PATTERNS, isAppId, keywordApp, enrollmentApps, parseDomainCommand, parseJoinWithDraft, POWERED_BY, splitNetworkId, stagingSiteOrigins, type AppId, type AppInfo, type DomainCommand } from "@thenetwork/platform/apps";
 import { extractSmsAttribution } from "@thenetwork/platform/attribution-tag";
 import { handleGtmBridgeRequest, isBridgeDigestSuppressed, isGtmBridgePath, recordBridgeSuppressionDigest } from "./gtm-bridge.ts";
+import { agePolicySummary, allowMinorsFromEnv, minJoinAgeForPolicy } from "../src/age-launch-policy.ts";
+import {
+  createPgStripeIdentityStore,
+  handleStripeIdentityHttpRequest,
+  STRIPE_IDENTITY_WEBHOOK_PATH,
+  type StripeIdentityStore,
+} from "./stripe-identity.ts";
 import { isPostingCommand } from "../src/jobs.ts";
 import { Accounts, homeCityOf, joinProfileText, JoinReviewRequired, type AccountHooks, type EnrollmentReferral, type ExtraDomainProvisionContext, type HomeInput, type JoinAttributionContext, type JoinHookContext, type MemberHookContext, type TeenAgeFacts, type UpdateMemberDomainsResult, type Who } from "@thenetwork/platform/accounts";
 import {
@@ -311,6 +318,29 @@ export const WEBHOOK_PATH = "/webhooks/blooio";
 export const LUMA_WEBHOOK_PATH = "/webhooks/luma";
 export const WORK_EMAIL_WEBHOOK_PATH = "/webhooks/work-email";
 
+function applyLaunchAgePolicy(apps: Record<AppId, AppInfo>, env: Env): Record<AppId, AppInfo> {
+  const minJoin = minJoinAgeForPolicy(allowMinorsFromEnv(env));
+  const out = {} as Record<AppId, AppInfo>;
+  for (const id of APP_IDS) {
+    const app = apps[id];
+    if (app.minJoinAge >= minJoin) {
+      out[id] = app;
+      continue;
+    }
+    const displayName = app.name === "The Network" ? app.name : app.domain;
+    out[id] = {
+      ...app,
+      minJoinAge: minJoin,
+      brand: {
+        ...app.brand,
+        underAge: `Thanks for your interest in ${displayName}. You need to be at least ${minJoin} to join, so we can't sign you up.`,
+        underAgeEs: `Gracias por tu interés en ${displayName}. Necesitas tener al menos ${minJoin} años para unirte, así que no podemos registrarte. (You need to be at least ${minJoin} to join ${displayName}.)`,
+      },
+    };
+  }
+  return out;
+}
+
 /**
  * STOP, START, HELP and "leave <app>" have one owner: this service, inside the signed turn
  * (POST /internal/turn) or the legacy webhook. The handled turn reports the change as `consent`, and the
@@ -381,6 +411,8 @@ export interface ServiceOptions {
   calendarFreeBusyFetch?: typeof fetch;
   /** Test or host transport for connected-source OAuth calls (Eliza Cloud Google vault). */
   connectedSourcesFetch?: typeof fetch;
+  /** Optional fetch override for Stripe Identity API session creation (tests). */
+  stripeIdentityFetch?: typeof fetch;
   profileSuggestionAuthorization?: SuggestionAuthorization;
   profileSuggestionRevokedOwner?: SuggestionRevokedOwnerResolver;
   profileSuggestionWithdrawalOwner?: SuggestionWithdrawalOwnerResolver;
@@ -739,6 +771,8 @@ export class NetworkService implements RuntimeHost {
   private readonly routePolicy: NetworkRoutePolicy | undefined;
   private readonly calendarScheduling?: CalendarSchedulingBridge;
   readonly connectedSources: ConnectedSourcesService;
+  private readonly stripeIdentityFetch?: typeof fetch;
+  private readonly stripeIdentityStore: StripeIdentityStore;
   readonly trajectoryWriter?: BufferedTrajectoryWriter;
   readonly fallback: ExternalFallbackOrchestrator;
   readonly externalMatchmaker: ExternalMatchmakerRunner;
@@ -777,7 +811,8 @@ export class NetworkService implements RuntimeHost {
     if (turnProblem) throw new Error(turnProblem);
     for (const v of RETIRED_ENV) if (this.env[v]) this.log(`${v} is retired and ignored: STOP, START and HELP are answered inside the signed turn (README "The Eliza seam")`);
     this.apiOptions = o.publicApi;
-    this.apps = o.apps ?? APPS;
+    this.apps = applyLaunchAgePolicy(o.apps ?? APPS, this.env);
+    this.stripeIdentityFetch = o.stripeIdentityFetch;
     const key = this.env.PLATFORM_HASH_KEY ?? (devShortcutsAllowed(this.env) ? DEV_HASH_KEY : undefined);
     if (!key) throw new Error("PLATFORM_HASH_KEY is required in production and outside PLATFORM_ENV=dev");
     this.hashKey = key;
@@ -806,6 +841,7 @@ export class NetworkService implements RuntimeHost {
     });
     // Each parallel network tick holds one advisory-lock connection plus a worker connection, so keep at least 2 * specs.length + 4 to prevent pool self-deadlock.
     this.sql = new SQL({ url: o.url, max: Math.max(8, 2 * specs.length + 4), connection: { application_name: `network-service:${this.instance}` } });
+    this.stripeIdentityStore = createPgStripeIdentityStore({ networkSql: this.sql, platformSql: this.sql });
     this.connectedSources = new ConnectedSourcesService({
       sql: this.sql,
       env: this.env,
@@ -972,6 +1008,7 @@ export class NetworkService implements RuntimeHost {
           ? { calendarLinkFor: (opp: Parameters<NonNullable<NetworkOptions["calendarLinkFor"]>>[0], recipient: MemberId) => this.calendarLinkFor(app, opp, recipient) }
           : {}),
         judgeReviewer: judgeFor(app)?.reviewer ?? REVIEW_JUDGE_REVIEWER,
+        allowMinors: allowMinorsFromEnv(this.env),
         ...(devOn && !hubPoolDisabled ? { matchingEnabled: true } : {}),
       };
       // The homes this network owns (runtimeForHome): its own city, and for the app's first network
@@ -3899,7 +3936,7 @@ export class NetworkService implements RuntimeHost {
           })),
         };
       },
-      onStartGoogleSource: async ({ personId, app, siteOrigin }, input) => {
+      onStartGoogleSource: async ({ personId, e164, app, siteOrigin }, input) => {
         if (input.capabilities && !input.capabilities.every(isValidGoogleCapability)) {
           return { ok: false, error: "invalid" };
         }
@@ -3908,6 +3945,7 @@ export class NetworkService implements RuntimeHost {
         }
         const started = await this.connectedSources.startGoogleConnect({
           personId,
+          e164,
           app,
           siteOrigin,
           capabilities: input.capabilities as GoogleConnectCapability[] | undefined,
@@ -3941,7 +3979,19 @@ export class NetworkService implements RuntimeHost {
           lastSyncedAt: updated.lastSyncedAt !== null ? new Date(updated.lastSyncedAt).toISOString() : null,
         };
       },
-      onDisconnectSource: async ({ personId, sourceId }) => this.connectedSources.disconnectSource(personId, sourceId),
+      onDisconnectSource: async ({ personId, e164, sourceId }) => this.connectedSources.disconnectSource(personId, sourceId, true, e164),
+      onStartIdentityVerification: async (req, ctx) =>
+        (await handleStripeIdentityHttpRequest(req, {
+          store: this.stripeIdentityStore,
+          authenticateSession: async () => ({
+            personId: ctx.personId,
+            appId: ctx.appId,
+            ...(ctx.memberId ? { memberId: ctx.memberId as MemberId } : {}),
+          }),
+          env: this.env,
+          now: () => this.clock.now(),
+          fetchFn: this.stripeIdentityFetch,
+        })) ?? Response.json({ ok: false, error: "not_found" }, { status: 404 }),
       onGetSuggestionBatch: async ({ personId, app, batchId }) => {
         const batch = await this.connectedSources.getSuggestionBatch(personId, app, batchId);
         if (!batch) return null;
@@ -6236,6 +6286,7 @@ export class NetworkService implements RuntimeHost {
               rt.unit.inbound = { id: rowId, member_id: membership.memberId, direction: "inbound", channel: ev.transport === "sms" ? "sms" : "imessage", body: ev.text, status: "received", type: null, opportunity_id: null, proactive: false, system: false, ts: new Date(t) };
               rt.system(membership.memberId, `welcome:${rowId}`, `You’re now on ${app.name}, ${knownName}. Your shared profile is ready — tell me anything specific you want for ${app.name}.`, "reply", "info");
             });
+            await this.people.putPending({ phoneHash: key, kind: "share", app: app.id, name: null, age: null, at: t });
             return "joined";
           }
           await this.direct(rt, ev.from, `Reply YES to turn on ${app.name}, or NO to cancel.`, `sys:${rowId}`, "reply");
@@ -7570,6 +7621,7 @@ export class NetworkService implements RuntimeHost {
     const roles: StaffRole[] = on ? ["admin"] : ["admin", "safety"];
     const targets = [...this.runtimes.values()].filter(r => teenFriendApp(r.app.id)).sort((a, b) => a.id.localeCompare(b.id));
     if (!targets.length) return refuse([rt], "teen_intros_not_offered");
+    if (on && !allowMinorsFromEnv(this.env)) return refuse(targets, "minors_disabled_by_launch_policy");
     const missing = targets.filter(r => !allowed(user, roles, r.app.id, "real"));
     if (missing.length) return refuse(missing, "forbidden");
     const changed: string[] = [], failed: string[] = [];
@@ -7593,7 +7645,7 @@ export class NetworkService implements RuntimeHost {
     const base = await rt.health();
     this.judgeQualifications ??= readJudgeQualifications(line => this.log(line));
     const qualified = qualifiedJudge(this.judgeQualifications, this.judgeModel);
-    const h = { ...base, reviewJudge: { ...base.reviewJudge, qualified } };
+    const h = { ...base, reviewJudge: { ...base.reviewJudge, qualified }, agePolicy: agePolicySummary(this.env) };
     if (this.runtimes.size < 2) return h;
     const networks = [];
     for (const r of this.runtimes.values()) {
@@ -8232,6 +8284,16 @@ export class NetworkService implements RuntimeHost {
       if (path === WORK_EMAIL_WEBHOOK_PATH) {
         if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
         return await this.workEmailWebhook(req);
+      }
+      if (path === STRIPE_IDENTITY_WEBHOOK_PATH) {
+        const res = await handleStripeIdentityHttpRequest(req, {
+          store: this.stripeIdentityStore,
+          authenticateSession: async () => undefined,
+          env: this.env,
+          now: () => this.clock.now(),
+          fetchFn: this.stripeIdentityFetch,
+        });
+        if (res) return res;
       }
       if (path === WEBHOOK_PATH || path.startsWith(`${WEBHOOK_PATH}/`)) {
         if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);

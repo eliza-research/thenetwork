@@ -74,6 +74,7 @@ export interface WebSuggestionDecision {
 
 export interface GoogleConnectStartInput {
   personId: string;
+  e164?: string;
   app: AppId;
   siteOrigin: string;
   capabilities?: readonly GoogleConnectCapability[];
@@ -93,8 +94,8 @@ export interface ConnectedSourcesServiceOptions {
   onFactsAccepted?: (personId: string, app: AppId, acceptedIds: string[]) => Promise<void> | void;
 }
 
-const GOOGLE_INITIATE_PATH = "/api/v1/eliza/google/connect/initiate";
-const GOOGLE_DISCONNECT_PATH = "/api/v1/eliza/google/disconnect";
+const GOOGLE_INITIATE_PATH = "/api/internal/network/google/connect/initiate";
+const GOOGLE_DISCONNECT_PATH = "/api/internal/network/google/connect/disconnect";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const isMissingTable = (err: unknown): boolean => {
@@ -153,6 +154,22 @@ export class ConnectedSourcesService {
 
   private memKey(personId: string, provider: ConnectedSourceProvider): string {
     return `${personId}:${provider}`;
+  }
+
+  private async resolvePhoneNumber(personId: string, provided?: string): Promise<string | undefined> {
+    if (provided?.trim()) return provided.trim();
+    if (!this.sql || !UUID_RE.test(personId)) return undefined;
+    try {
+      const [row] = await this.sql<{ e164: string }[]>`
+        select e164 from platform.phone_identities
+        where person_id = ${personId}::uuid and hold is null
+        order by verified_at desc nulls last
+        limit 1`;
+      return row?.e164?.trim() || undefined;
+    } catch (e) {
+      if (isMissingTable(e)) return undefined;
+      throw e;
+    }
   }
 
   private mapRow(r: Record<string, unknown>): ConnectedSourceRecord {
@@ -297,12 +314,14 @@ export class ConnectedSourcesService {
       ? input.returnPath
       : "/connect";
     const redirectUrl = `${input.siteOrigin.replace(/\/+$/, "")}${safeReturnPath}?connected=google`;
+    const phoneNumber = await this.resolvePhoneNumber(input.personId, input.e164);
     const body = JSON.stringify({
       side: "owner",
       purpose: "personal_google_context_v1",
       redirectUrl,
       capabilities,
       personId: input.personId,
+      ...(phoneNumber ? { phoneNumber, e164: phoneNumber } : {}),
       app: input.app,
       syncMode,
     });
@@ -387,7 +406,7 @@ export class ConnectedSourcesService {
     return null;
   }
 
-  async disconnectSource(personId: string, sourceId: string, purgeDerived = true): Promise<boolean> {
+  async disconnectSource(personId: string, sourceId: string, purgeDerived = true, e164?: string): Promise<boolean> {
     if (!UUID_RE.test(sourceId)) return false;
     const at = this.now();
     const nowDate = new Date(at);
@@ -426,7 +445,13 @@ export class ConnectedSourcesService {
     if (!target) return false;
     const cloudOrigin = resolveCloudOrigin(this.env);
     if (cloudOrigin && target.provider === "google") {
-      const body = JSON.stringify({ personId, connectionId: target.cloudConnectionId });
+      const phoneNumber = await this.resolvePhoneNumber(personId, e164);
+      const body = JSON.stringify({
+        personId,
+        ...(phoneNumber ? { phoneNumber, e164: phoneNumber } : {}),
+        cloudConnectionId: target.cloudConnectionId,
+        connectionId: target.cloudConnectionId,
+      });
       const secret = this.env.SERVICE_TURN_SECRET?.trim();
       const headers: Record<string, string> = { "content-type": "application/json" };
       if (secret) {

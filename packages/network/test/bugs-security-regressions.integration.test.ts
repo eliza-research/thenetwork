@@ -9,11 +9,14 @@ import { migrate } from "../../db/migrate.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
+import { signStripeIdentityWebhookPayload } from "../service/stripe-identity.ts";
 
 const T = 120_000;
 const T0 = Date.UTC(2026, 9, 12, 16);
 const TURN_SECRET = "bugs-security-turn-secret-0123456789abcdef0123456789";
 const ADMIN_TOKEN = "bugs-security-admin-token-0123456789abcdef0123456789";
+const STRIPE_SECRET = "sk_test_staging_launch_integration_key";
+const STRIPE_WEBHOOK_SECRET = "whsec_staging_launch_integration_secret_0123456789";
 const LINE = "+12125550160";
 
 describe.skipIf(!pgAvailable)("Bugs & security regressions (isolated Postgres)", () => {
@@ -29,7 +32,17 @@ describe.skipIf(!pgAvailable)("Bugs & security regressions (isolated Postgres)",
     service = new NetworkService({
       url,
       clock,
-      env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: TURN_SECRET },
+      env: {
+        PLATFORM_ENV: "dev",
+        SERVICE_TURN_SECRET: TURN_SECRET,
+        STRIPE_SECRET_KEY: STRIPE_SECRET,
+        STRIPE_IDENTITY_WEBHOOK_SECRET: STRIPE_WEBHOOK_SECRET,
+      },
+      stripeIdentityFetch: (async () => Response.json({
+        id: "vs_test_staging_launch_01",
+        status: "requires_input",
+        url: "https://verify.stripe.com/start/test_staging_launch_01",
+      })) as typeof fetch,
       networks: [
         { id: "ntwrk:nyc", matchingEnabled: false },
         { id: "ntwrk:sf", matchingEnabled: false },
@@ -53,7 +66,7 @@ describe.skipIf(!pgAvailable)("Bugs & security regressions (isolated Postgres)",
       }),
       notify: false,
       log: () => {},
-      publicApi: { otp: { name: "fake", send: async () => ({ code: "123456" }) } },
+      publicApi: { minStartMs: 0, minVerifyMs: 0, otp: { name: "fake", send: async () => ({ code: "123456" }) } },
     });
     await service.start();
   }, T);
@@ -425,4 +438,131 @@ describe.skipIf(!pgAvailable)("Bugs & security regressions (isolated Postgres)",
     expect(def.cacheId).toContain("https://api.cerebras.ai/v1");
     expect(rec.cacheId).toContain('"model":"qwen-3.8-27b"');
   });
+
+  test("9. staging launch wires: default 18+ age launch policy + mounted Stripe Identity start & webhook routes", async () => {
+    // (a) Default launch policy (NETWORK_ALLOW_MINORS unset) enforces 18+ adults only
+    const appRes = await service.publicFetch(new Request("http://localhost:5101/api/app", {
+      headers: { host: "localhost:5101" },
+    }));
+    expect(appRes.status).toBe(200);
+    const appInfo = await appRes.json() as { minJoinAge: number };
+    expect(appInfo.minJoinAge).toBe(18);
+
+    // 16-year-old SMS join is declined cleanly under 18+ default policy
+    const minorPhone = "+12125558199";
+    clock.advance(MINUTE);
+    expect((await postTurn(turn("minor-launch-1", minorPhone, "JOIN FRIENDS"))).status).toBe(200);
+    clock.advance(MINUTE);
+    const minorJoin = await (await postTurn(turn("minor-launch-2", minorPhone, "Taylor, 16, New York"))).json() as { reason: string; replies: string[] };
+    expect(minorJoin.replies.join(" ")).toContain("at least 18");
+    expect(await service.accounts.personFor(minorPhone)).toBeUndefined();
+
+    // Staff cannot turn on teen-intros while NETWORK_ALLOW_MINORS is false
+    const teenToggle = await service.fetch(new Request("http://localhost/apps/friendship/teen-intros", {
+      method: "POST",
+      headers: { authorization: `Bearer ${ADMIN_TOKEN}`, "content-type": "application/json" },
+      body: JSON.stringify({ on: true }),
+    }));
+    expect(teenToggle.status).toBe(409);
+    expect(await teenToggle.json()).toMatchObject({ ok: false, reason: "minors_disabled_by_launch_policy" });
+
+    // /health exposes agePolicy summary
+    const healthRes = await service.fetch(new Request("http://localhost/health", {
+      headers: { authorization: `Bearer ${ADMIN_TOKEN}` },
+    }));
+    expect(healthRes.status).toBe(200);
+    expect(await healthRes.json()).toMatchObject({
+      agePolicy: { allowMinors: false, minJoinAge: 18, teenFriendshipIntrosAllowed: false },
+    });
+
+    // (b) Mounted POST /api/verify/identity/start requires web_sessions auth
+    const unauthStart = await service.publicFetch(new Request("http://localhost:5101/api/verify/identity/start", {
+      method: "POST",
+      headers: { host: "localhost:5101", origin: "http://localhost:5101", "content-type": "application/json" },
+      body: JSON.stringify({ returnUrl: "https://ntwrk.party/connect" }),
+    }));
+    expect(unauthStart.status).toBe(401);
+
+    // Adult joins via OTP + web_sessions cookie, starts Stripe Identity verification
+    const adultPhone = "+12125558188";
+    const apiReq = (method: string, path: string, body?: unknown, cookie?: string) =>
+      service.publicFetch(new Request(`http://localhost:5101${path}`, {
+        method,
+        headers: {
+          host: "localhost:5101",
+          origin: "http://localhost:5101",
+          ...(method === "POST" ? { "content-type": "application/json" } : {}),
+          ...(cookie ? { cookie } : {}),
+        },
+        ...(method === "POST" ? { body: JSON.stringify(body ?? {}) } : {}),
+      }));
+
+    expect((await apiReq("POST", "/api/auth/otp/start", { phone: adultPhone })).status).toBe(200);
+    const verifyRes = await apiReq("POST", "/api/auth/otp/verify", { phone: adultPhone, code: "123456" });
+    expect(verifyRes.status).toBe(200);
+    const sid = verifyRes.headers.getSetCookie()[0]!.split(";")[0]!;
+    expect((await apiReq("POST", "/api/join", {
+      firstName: "Avery",
+      birthdate: "1994-06-15",
+      homeCity: "nyc",
+      consent: { sms: true, wording: APPS.ntwrk.consent.text },
+    }, sid)).status).toBe(200);
+
+    const startRes = await apiReq("POST", "/api/verify/identity/start", {
+      returnUrl: "https://ntwrk.party/connect?verified=1",
+    }, sid);
+    expect(startRes.status).toBe(200);
+    expect(await startRes.json()).toMatchObject({
+      ok: true,
+      sessionId: "vs_test_staging_launch_01",
+      url: "https://verify.stripe.com/start/test_staging_launch_01",
+    });
+
+    // (c) Mounted POST /webhooks/stripe-identity rejects bad sig, accepts valid signed verified event & writes FORCE RLS facets
+    const person = (await service.accounts.personFor(adultPhone))!;
+    const membership = (await service.people.getMembership(person.id, "ntwrk"))!;
+    const webhookPayload = JSON.stringify({
+      id: "evt_staging_launch_01",
+      type: "identity.verification_session.verified",
+      data: {
+        object: {
+          id: "vs_test_staging_launch_01",
+          status: "verified",
+          metadata: { person_id: person.id, app_id: "ntwrk", member_id: membership.memberId },
+          verified_outputs: { dob: { year: 1994, month: 6, day: 15 } },
+        },
+      },
+    });
+    const badWebhook = await service.fetch(new Request("http://localhost/webhooks/stripe-identity", {
+      method: "POST",
+      headers: { "content-type": "application/json", "stripe-signature": "t=1,v1=deadbeef" },
+      body: webhookPayload,
+    }));
+    expect(badWebhook.status).toBe(401);
+
+    const goodSig = signStripeIdentityWebhookPayload(webhookPayload, STRIPE_WEBHOOK_SECRET, Math.floor(clock.now() / 1000));
+    const goodWebhook = await service.fetch(new Request("http://localhost/webhooks/stripe-identity", {
+      method: "POST",
+      headers: { "content-type": "application/json", "stripe-signature": goodSig },
+      body: webhookPayload,
+    }));
+    expect(goodWebhook.status).toBe(200);
+    expect(await goodWebhook.json()).toMatchObject({
+      received: true,
+      handled: true,
+      duplicate: false,
+      outcome: "verified_adult",
+      ageTag: "verify:age:pass",
+      livenessTag: "verify:liveness:pass",
+    });
+
+    const verifyFacets = await sql.begin(async tx => {
+      await tx`select set_config('app.app_id', 'ntwrk', true)`;
+      return tx<{ id: string; tags: string[] }[]>`
+        select id, tags from network.facets
+        where app_id = 'ntwrk' and member_id = ${membership.memberId} and id like ${`${membership.memberId}:verify:%`}
+        order by id`;
+    });
+    expect(verifyFacets.map(f => f.tags[0])).toEqual(["verify:age:pass", "verify:liveness:pass"]);
+  }, T);
 });

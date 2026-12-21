@@ -523,6 +523,8 @@ export interface NetworkOptions {
   lateArrivalTurnAllowed?: (memberId: MemberId, messageId: string) => boolean;
   /** Current, purpose-scoped calendar grant and anonymous observation from a trusted preloaded view. */
   calendarFreeBusy?: CalendarFreeBusyAuthority;
+  /** Whether 13-17 teen friendship introductions are permitted by the launch age policy (default true for direct engine tests; NetworkService gates via allowMinorsFromEnv). */
+  allowMinors?: boolean;
   /** Mark the input for private invitation retention in the current service transaction. */
   onPrivateInviteTurn?: (memberId: MemberId, messageId: string) => void;
   /** Private intake instructions for a current signed home-entry request. */
@@ -1608,6 +1610,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       homeHelpIntakePrompt: opts.homeHelpIntakePrompt,
       calendarLinkFor: opts.calendarLinkFor,
       probeOrder: opts.probeOrder,
+      allowMinors: opts.allowMinors ?? true,
     };
     this.venueRuntimeCtx = {
       ...(opts.venues !== undefined ? { venues: opts.venues } : {}),
@@ -8097,6 +8100,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   private knownMinor(id: MemberId): boolean { return this.members.has(id) && !this.adultMember(id); }
 
   teenIntrosEnabled(): boolean {
+    if (this.opts.allowMinors === false) return false;
     return teenIntrosStoredOn(teenFriendApp(this.app.id), this.teenStop !== undefined);
   }
 
