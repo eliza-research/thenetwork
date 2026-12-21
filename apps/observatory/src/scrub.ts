@@ -4,7 +4,7 @@
 // The masks are the leak guard's contact patterns (core guard.ts) plus what a staff screen must not
 // show although the guard does not stop it in a member's own words: card numbers, US social security
 // numbers, phone numbers spelled out in words, and handles named with their app ("insta: maya.r").
-import { CONTACT_PATTERNS, type Facet } from "@thenetwork/core";
+import { CONTACT_PATTERNS, findLeaks, percentDecode, type Facet } from "@thenetwork/core";
 
 const MASK_LABEL: Record<string, string> = { email_spelled: "email", street_address: "address", url: "link" };
 
@@ -58,10 +58,26 @@ export function displayName(name: string | null | undefined, reveal: boolean): s
   return last ? `${shown} ${last[0]!.toUpperCase()}.` : shown;
 }
 
+// A percent-encoded contact ("sam%40gmail%2Ecom", "212%2D555%2D0102", "%40samlee")
+// reads as the contact it encodes, so the masks below take it whole instead of
+// cutting it at the first plain label ("sam%[link]"). A run decodes only when the
+// decoded run itself holds a contact, an app label, an "@" or a digit group, so
+// ordinary percent text ("discount%20code", "room%20412", "save 25%25") keeps its
+// spelling.
+function percentDecodedContacts(text: string): string {
+  return text.replace(/\S*%[0-9a-fA-F]{2}\S*/g, run => {
+    const decoded = percentDecode(run);
+    if (decoded === run) return run;
+    const digitGroup = /^\+?[\d\s().\-]+$/.test(decoded);
+    const appLabel = /^(?:ig|insta|instagram|snap|snapchat|tiktok|twitter|telegram|whatsapp|discord|venmo|cashapp|kik|signal)[:=]$/i.test(decoded);
+    return decoded.includes("@") || digitGroup || appLabel || findLeaks(decoded).some(r => r.startsWith("contact:")) ? decoded : run;
+  });
+}
+
 export function scrubText(text: string, reveal: boolean): string {
   if (reveal) return text;
   // Canary refs first: their ids can look like handles or phone numbers.
-  let t = (text ?? "").replace(CANARY_REF, "(ref [private])");
+  let t = percentDecodedContacts((text ?? "").replace(CANARY_REF, "(ref [private])"));
   for (const m of EXTRA) t = t.replace(m.re, (x: string, keep?: unknown) => (m.when && !m.when(x) ? x : m.keep && typeof keep === "string" ? keep + m.label : m.label));
   const spans = OVERLAPPING_MASKS.flatMap(({ re, label }) => Array.from(t.matchAll(re), match => ({
     start: match.index + (/^[\s(]/.test(match[0]) ? 1 : 0),

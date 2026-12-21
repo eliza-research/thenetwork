@@ -215,3 +215,44 @@ describe("LeakGuard stem() -ies/-ied and -y unification", () => {
     expect(stem("play")).toBe("play");
   });
 });
+
+describe("LeakGuard percent-encoded contact details", () => {
+  test.each([
+    "email sam%40gmail%2Ecom please",
+    "email sam%40gmail%2ecom please",
+    "email sam%40gmail please",
+    "email %73%61%6d%40gmail.com please",
+    "email sam%2Btag%40gmail.com please",
+    "email sam%40my%2Dmail.com please",
+    "email sam%40example%20dot%20com please",
+    "email sam%2540gmail.com please",
+    "call 212%2D555%2D0102 tonight",
+    "call 212%20555%200102 tonight",
+    "call %32%31%32%20555%200102 tonight",
+    "call %2B1%20212%20555%200102 tonight",
+    "call %28212%29%20555%2D0102 tonight",
+    "find me %40samlee_nyc please",
+    "ig%3A samlee_nyc please",
+    "see example%2Ecom please",
+    "see www%2Eexample%2Ecom please",
+  ])("blocks a percent-encoded contact: %s", text => {
+    expect(findLeaks(text).some(r => r.startsWith("contact:"))).toBe(true);
+  });
+
+  test.each([
+    "we grew 40% this year",
+    "save 25%25 today only",
+    "the score was 50%2E5 percent",
+    "room%20412 is booked",
+    "100% sure we meet at 5",
+    "discount%20code inside",
+    "the ratio is 3%3A2 today",
+    "temperature rose 2%2E5 degrees",
+    "version 1.2.3 shipped on 2026.12.11",
+    "dates 2026%2D12%2D08 and 2026%2D12%2D09 are set",
+    "look at gmail settings today",
+    "meet at 12:30 pm today",
+  ])("keeps ordinary percent prose clean: %s", text => {
+    expect(findLeaks(text)).toEqual([]);
+  });
+});

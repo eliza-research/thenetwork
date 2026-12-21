@@ -207,6 +207,26 @@ const NUMBER_WORDS: Record<string, string> = {
   cero: "0", uno: "1", dos: "2", tres: "3", cuatro: "4", cinco: "5", seis: "6", siete: "7", ocho: "8", nueve: "9",
 };
 
+/**
+ * Percent-encoded ASCII read plain ("sam%40gmail%2Ecom" → "sam@gmail.com",
+ * "212%2D555%2D0102" → "212-555-0102"), up to three passes so double encoding
+ * ("sam%2540gmail") reads too. Only printable ASCII decodes; a bare "%" in prose
+ * ("40% off", "save 25%25") stays, and "+" is never read as a space (it is a
+ * literal in addresses: "sam+tag@gmail.com").
+ */
+export function percentDecode(s: string): string {
+  let out = s;
+  for (let i = 0; i < 3; i++) {
+    const next = out.replace(/%([0-9a-fA-F]{2})/g, (m, hex: string) => {
+      const code = Number.parseInt(hex, 16);
+      return code >= 0x20 && code <= 0x7e ? String.fromCharCode(code) : m;
+    });
+    if (next === out) break;
+    out = next;
+  }
+  return out;
+}
+
 /** Decimal digits of any script ("٢١٢", "२१२") as ASCII digits. */
 export function asciiDigits(s: string): string {
   return s.replace(/\p{Nd}/gu, c => {
@@ -245,6 +265,10 @@ export function contactVariants(s: string, allow: readonly string[] = []): strin
     let p = rawPlain;
     for (const a of allowed) p = p.split(a).join(" ");
     let v = asciiDigits(p).replace(/⃣/g, "");
+    // Percent-encoded ASCII ("sam%40gmail%2Ecom", "212%2D555%2D0102", "%40samlee")
+    // reads as the contact it encodes, so the patterns below decide as before.
+    // Decoded letters are folded back to lowercase like the rest of `plain` text.
+    v = percentDecode(v).toLowerCase();
     PROSE_SEP_DOMAIN.lastIndex = 0;
     BRACKET_AT.lastIndex = 0;
     v = v.replace(PROSE_SEP_DOMAIN, ".");
