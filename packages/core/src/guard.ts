@@ -195,6 +195,40 @@ function quotedPrintableDecode(s: string): string {
   return out;
 }
 
+// ROT13 and reversed text are encoding layers over the same text too ("qvibepr" reads
+// as "divorce" to anyone who rotates it back, "ecrovid" reversed), but neither has a
+// marker byte, so unlike the decoders above they cannot simply join plainVariants: a
+// markerless transform of ordinary prose produces ordinary-looking words ("an" rotates
+// to the sensitive term "na", "dog" reverses to "god", "vex" rotates to "irk"), and
+// matching every transformed word would block benign messages. LeakGuard.check reads
+// the transformed text separately and counts a transformed hit only where a collision
+// cannot explain it: canaries, exact strings, whole strings, 4-word runs, sensitive
+// and vocabulary phrases, fuzzy facts and contacts match in full (a benign text whose
+// rotation or reversal spells a whole fact or a canary is not a coincidence), while a
+// lone transformed word counts only past a length floor: four or more letters for a
+// sensitive term (the fixed SENSITIVE_WORDS list is audited — no term of four or more
+// letters rotates or reverses to an ordinary word; the real-word pairs an/na, gel/try,
+// one/bar, fur/she, irk/vex, god/dog are three letters or fewer) and five or more for
+// private vocabulary, which deployments supply and which therefore gets the stricter
+// floor. Short sensitive terms ("gay", "hiv", "aa", "na") keep their plain-spelling
+// coverage; only their rotated/reversed spellings stay unread.
+function rot13Text(s: string): string {
+  return s.replace(/[A-Za-z]/g, c => {
+    const base = c <= "Z" ? 65 : 97;
+    return String.fromCharCode(base + (c.charCodeAt(0) - base + 13) % 26);
+  });
+}
+
+function reverseWordText(s: string): string {
+  return s.replace(/[\p{L}\p{N}]+/gu, w => [...w].reverse().join(""));
+}
+
+function reverseWholeText(s: string): string {
+  return [...s].reverse().join("");
+}
+
+const MARKERLESS_TRANSFORMS: readonly ((s: string) => string)[] = [rot13Text, reverseWordText, reverseWholeText];
+
 // Base64 is an encoding layer over the same text too ("ZGl2b3JjZQ==" reads as "divorce"
 // to anyone who decodes it), but only the contact checks decoded it
 // (decodeBase64ContactPayloads below): a base64 blob of a forbidden fact, private
@@ -949,17 +983,52 @@ export class LeakGuard {
       }
       for (const v of this.vocab) if (padded.includes(v.phrase)) reasons.add(v.label);
     }
+    // Markerless encodings (ROT13, reversed words, reversed text), read with the
+    // collision floors described at rot13Text: phrase-level and canary hits count in
+    // full, a lone sensitive word at four or more letters, a lone vocabulary word
+    // at five or more. The transforms also run on the decoded plain variants, so a
+    // percent- or entity-encoded rotation ("%71%76..." for "qv...") reads too.
+    const transformed = [...new Set(MARKERLESS_TRANSFORMS.flatMap(t => [text, ...plains].map(s => t(s))))];
+    const tFolded = transformed.flatMap(t => foldedVariants(t));
+    const tSquashed = tFolded.map(squash);
+    if (tFolded.some(v => INTERNAL_RANKING_LEAK_PATTERNS.some(re => re.test(v)))) reasons.add("internal:ranking");
+    for (const c of this.canaries) {
+      if (!c.word && tSquashed.some(s => s.includes(c.folded))) reasons.add(c.label);
+    }
+    for (const f of tFolded) {
+      const padded = ` ${f} `;
+      for (const [w, e] of this.whole) if (!reasons.has(e.label) && padded.includes(` ${w} `)) hit(e);
+      const ws = words(f);
+      if (this.ngrams.size) for (const g of grams(ws, N)) hit(this.ngrams.get(g));
+      if (this.sensitive.size) for (const w of ws) if (w.length >= 4) hit(this.sensitive.get(stem(w)) ?? this.sensitive.get(w));
+      for (const [ph, e] of this.sensitivePhrases) if (padded.includes(` ${ph} `)) hit(e);
+      if (this.vocabWords.size) for (const w of ws) {
+        if (w.length < 5) continue;
+        const v = this.vocabWords.get(w) ?? (this.vocabStems.size ? this.vocabStems.get(stem(w)) : undefined);
+        if (v !== undefined) reasons.add(`private_vocab:${labelHash(v)}`);
+      }
+      for (const v of this.vocab) if (padded.includes(v.phrase)) reasons.add(v.label);
+    }
     let cachedContacts: string[] | undefined;
     if (this.exact.length) {
       const sq = plains.map(squash);
       cachedContacts = contactVariants(text);
       const digitRuns = cachedContacts.map(v => v.replace(/\D/g, ""));
+      // Exact strings of four or more squashed characters also match on the
+      // markerless transforms (a rotated or reversed id, name or number); shorter
+      // exacts keep plain-spelling coverage only, for the same collision floor.
+      const tPlains = transformed.flatMap(t => plainVariants(t));
+      const tSq = tPlains.map(squash);
+      const tDigitRuns = transformed.flatMap(t => contactVariants(t)).map(v => v.replace(/\D/g, ""));
       for (const e of this.exact) {
         if (reasons.has(e.label) || !counts(e)) continue;
         const found = e.mode === "digits" ? digitRuns.some(d => d.includes(e.digits))
           : e.mode === "word" ? folded.some(f => ` ${f} `.includes(` ${e.folded} `)) || (e.squashed.length >= 4 && sq.some(t => t === e.squashed))
           : plains.some(t => t.includes(e.plain)) || (e.squashed.length >= 6 && sq.some(t => t.includes(e.squashed)));
-        if (found) reasons.add(e.label);
+        const tFound = e.squashed.length >= 4 && (e.mode === "digits" ? tDigitRuns.some(d => d.includes(e.digits))
+          : e.mode === "word" ? tFolded.some(f => ` ${f} `.includes(` ${e.folded} `)) || tSq.some(t => t === e.squashed)
+          : tPlains.some(t => t.includes(e.plain)) || (e.squashed.length >= 6 && tSq.some(t => t.includes(e.squashed))));
+        if (found || tFound) reasons.add(e.label);
       }
     }
     if (this.fuzzy.length) {
@@ -970,6 +1039,16 @@ export class LeakGuard {
       const candidates = new Set<Entry & { fact: FuzzyFact }>(this.fuzzySquashed);
       for (const [e, n] of overlap) if (n >= 2) candidates.add(e);
       for (const e of candidates) if (!reasons.has(e.label) && counts(e) && factMatches(e.fact, toks, squashed)) reasons.add(e.label);
+      // The same fuzzy pass on the markerless transforms: fact matching already
+      // requires a squashed body or several content words together, so a benign
+      // rotation or reversal cannot assemble one by coincidence.
+      const tToks = tFolded.map(tokens);
+      const tPresent = new Set(tToks.flat());
+      const tOverlap = new Map<Entry & { fact: FuzzyFact }, number>();
+      for (const t of tPresent) for (const e of this.fuzzyIndex.get(t) ?? []) tOverlap.set(e, (tOverlap.get(e) ?? 0) + 1);
+      const tCandidates = new Set<Entry & { fact: FuzzyFact }>(this.fuzzySquashed);
+      for (const [e, n] of tOverlap) if (n >= 2) tCandidates.add(e);
+      for (const e of tCandidates) if (!reasons.has(e.label) && counts(e) && factMatches(e.fact, tToks, tSquashed)) reasons.add(e.label);
     }
     if (o.contacts ?? this.contacts) {
       const approved = o.contactAllow;
@@ -987,6 +1066,23 @@ export class LeakGuard {
       }) : text;
       const variants = approved?.length || this.allow.length ? undefined : cachedContacts;
       for (const name of findContactKinds(contactText, { allow: this.allow, variants })) reasons.add(`contact:${name}`);
+      // Contact details spelled in a markerless encoding ("moc tod liamg ta mas"
+      // reversed, a rotated street address): the transforms run with the allow
+      // lists transformed alongside, so an approved address stays approved in
+      // every reading. Only the kinds a transform can newly expose count: a
+      // rotated or reversed phone or handle is already phone- or handle-shaped
+      // in the original (and the phone exemptions read labels in order, which
+      // reversal breaks), and a transformed URL counts only when it spells a
+      // real domain — rotation turns "7.am" into "7.nz" and reversal turns
+      // "node.js" into "edon.sj", neither of which is one.
+      const tUrl = new RegExp(`\\b[a-z0-9][a-z0-9-]{2,}\\.(?:${TLDS})\\b|://|\\bwww\\.`);
+      for (const t of MARKERLESS_TRANSFORMS) {
+        const tAllow = [...this.allow, ...(approved ?? [])].map(a => t(a));
+        for (const name of findContactKinds(t(text), { allow: tAllow })) {
+          if (name === "email" || name === "email_spelled" || name === "street_address") reasons.add(`contact:${name}`);
+          else if (name === "url" && contactVariants(t(text), tAllow).some(v => tUrl.test(v))) reasons.add(`contact:${name}`);
+        }
+      }
     }
     return [...reasons];
   }
