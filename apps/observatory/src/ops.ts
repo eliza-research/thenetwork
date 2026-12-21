@@ -37,6 +37,10 @@ export interface CostSummary {
 
 const r4 = (x: number) => Math.round(x * 10_000) / 10_000;
 
+/** The cost window in whole days: a malformed count reads as the default, never NaN or a fraction. */
+export const costSummaryDays = (days?: number): number =>
+  Number.isFinite(days) ? Math.min(90, Math.max(1, Math.floor(days!))) : 14;
+
 export class CostView {
   private pools = new Map<string, SQL>();
   constructor(
@@ -58,7 +62,7 @@ export class CostView {
   async summary(app: AppId, now: number, o: { days?: number; everyApp?: boolean; env?: Record<string, string | undefined> } = {}): Promise<CostSummary | undefined> {
     const sql = this.sql(this.urlFor(app));
     if (!sql) return undefined;
-    const days = Math.min(90, Math.max(1, o.days ?? 14));
+    const days = costSummaryDays(o.days);
     const from = dayOf(now - (days - 1) * 86_400_000), today = dayOf(now);
     const rows = await sql`select day::text as day, app_id, kind, sum(cost_usd)::float8 as usd, sum(quantity)::float8 as qty, sum(case when estimated then cost_usd else 0 end)::float8 as est
       from network.cost_ledger where day between ${from}::date and ${today}::date and app_id in (${app}, 'shared') group by 1, 2, 3 order by 1 desc, 2, 3` as { day: string; app_id: string; kind: string; usd: number; qty: number; est: number }[];
