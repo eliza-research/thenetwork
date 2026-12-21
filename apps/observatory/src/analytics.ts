@@ -541,6 +541,8 @@ export function computeTimeSeries(
 
   for (const item of state.feed) {
     if (item.kind !== "opt_out") continue;
+    // A malformed feed time has no bucket; Date#toISOString would throw on it.
+    if (!Number.isFinite(item.t) || Math.abs(item.t) > 8.64e15) continue;
     if (filter.fromMs !== undefined && item.t < filter.fromMs) continue;
     if (filter.toMs !== undefined && item.t > filter.toMs) continue;
     const m = item.members?.[0] ? memberById.get(item.members[0]) : undefined;
