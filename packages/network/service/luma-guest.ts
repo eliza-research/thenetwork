@@ -26,14 +26,19 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function nonBlankString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim().length > 0 ? value : undefined;
+}
+
 function screeningAnswers(value: unknown): Array<{ question_id: string; value: string }> {
   if (!Array.isArray(value)) return [];
   const answers = value.filter(isObject);
   return screeningQuestionIds.flatMap(questionId => {
     const matches = answers.filter(answer => answer.question_id === questionId);
     const [answer] = matches;
-    return matches.length === 1 && answer?.question_type === "text" && typeof answer.value === "string"
-      ? [{ question_id: questionId, value: answer.value }]
+    const rawValue = answer?.value ?? answer?.answer;
+    return matches.length === 1 && answer?.question_type === "text" && typeof rawValue === "string"
+      ? [{ question_id: questionId, value: rawValue }]
       : [];
   });
 }
@@ -71,12 +76,12 @@ export async function readLumaGuest(input: {
       return { kind: "unavailable" };
     }
     const parsed: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
-    const guest: unknown = isObject(parsed) && isObject(parsed.guest) ? parsed.guest : parsed;
+    const guest: unknown = isObject(parsed) && Object.hasOwn(parsed, "guest") ? parsed.guest : parsed;
     if (!isObject(guest) || guest.id !== input.guestId) {
       return { kind: "unavailable" };
     }
-    const rawStatus = guest.approval_status !== undefined ? guest.approval_status : guest.status;
-    const rawAnswers = guest.registration_answers !== undefined ? guest.registration_answers : guest.custom_answers;
+    const rawStatus = guest.approval_status ?? guest.status;
+    const rawAnswers = guest.registration_answers ?? guest.custom_answers;
     if (!isGuestStatus(rawStatus)
       || (guest.phone_number !== undefined && guest.phone_number !== null && typeof guest.phone_number !== "string")
       || (rawAnswers !== undefined && rawAnswers !== null && !Array.isArray(rawAnswers))) {
@@ -89,8 +94,8 @@ export async function readLumaGuest(input: {
         id: guest.id,
         event: { id: input.eventId },
         approval_status: rawStatus,
-        user_first_name: guest.user_first_name,
-        user_name: guest.user_name ?? guest.name,
+        user_first_name: nonBlankString(guest.user_first_name),
+        user_name: nonBlankString(guest.user_name) ?? nonBlankString(guest.name),
         registration_answers: screeningAnswers(rawAnswers),
       },
     }, now.toISOString());
