@@ -215,6 +215,9 @@ export interface GrowthInput {
 }
 
 export function growthStats(x: GrowthInput): GrowthStats {
+  // The same member listed twice is one member in every cohort count.
+  const seenMembers = new Set<MemberId>();
+  x = { ...x, members: x.members.filter(m => !seenMembers.has(m.id) && (seenMembers.add(m.id), true)) };
   const first = firstValue(x.opps, x.requests);
   const cohort = (ms: ObsMember[]): CohortActivation => {
     const joined = ms.filter(m => m.joined && !m.declined);
