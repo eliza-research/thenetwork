@@ -9,6 +9,8 @@ describe("exchange weapon contraband terms", () => {
       "AK47 for sale $900",
       "Selling a stun gun $80",
       "Bullets for sale $40",
+      "Bullet for sale $5",
+      "Selling a bullet",
       "Selling a suppressor $500",
     ]) {
       expect(checkExchangeContraband(text).reasons, text).toContain("weapons_firearms");
@@ -22,6 +24,8 @@ describe("exchange weapon contraband terms", () => {
       "Revolver vinyl record for sale $25",
       "Bullet journal and pens for sale $15",
       "Chocolate bullets for sale $5",
+      "Chocolate bullet for sale $1",
+      "Candy bullet for sale $1",
       "Noise suppressor for sale $20",
       "Surge suppressor for sale $20",
     ]) {
