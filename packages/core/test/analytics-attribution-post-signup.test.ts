@@ -49,4 +49,27 @@ describe("computeAttribution touch eligibility", () => {
     expect(rows.reduce((sum, r) => sum + r.verifiedAdultSignups, 0)).toBe(0);
     expect(rows.find(r => r.channel === "qr_street")?.visits).toBe(1);
   });
+
+  test("triples whose separator-joined keys collide stay on separate rows", () => {
+    const engine = new AnalyticsEngine({ clock: new SimClock(START + 45 * 24 * 60 * MINUTE) });
+    engine.ingestEvents([
+      event({ eventId: "e1", occurredAt: START, stage: "site_visit", actorKey: "a1", channel: "email|cmp", campaignId: "pipe", spendCents: 700 }),
+      event({ eventId: "e2", occurredAt: START + 20 * MINUTE, stage: "signup_verified", actorKey: "a1", channel: "email|cmp", campaignId: "pipe", isAdultVerified: true }),
+      event({ eventId: "e3", occurredAt: START, stage: "site_visit", actorKey: "a2", channel: "email", campaignId: "cmp|pipe", spendCents: 300 }),
+      event({ eventId: "e4", occurredAt: START + 20 * MINUTE, stage: "signup_verified", actorKey: "a2", channel: "email", campaignId: "cmp|pipe", isAdultVerified: true }),
+    ]);
+
+    const rows = engine.computeAttribution({ appId: "love" }, "last_touch");
+    expect(rows).toHaveLength(2);
+    const first = rows.find(r => r.channel === "email|cmp" && r.campaignId === "pipe")!;
+    const second = rows.find(r => r.channel === "email" && r.campaignId === "cmp|pipe")!;
+    expect(first.spendCents).toBe(700);
+    expect(first.visits).toBe(1);
+    expect(first.verifiedAdultSignups).toBe(1);
+    expect(first.cacCents).toBe(700);
+    expect(second.spendCents).toBe(300);
+    expect(second.visits).toBe(1);
+    expect(second.verifiedAdultSignups).toBe(1);
+    expect(second.cacCents).toBe(300);
+  });
 });

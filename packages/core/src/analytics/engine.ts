@@ -655,7 +655,7 @@ export class AnalyticsEngine {
     const byActor = new Map<string, FunnelEvent[]>();
     const spendByKey = new Map<string, { channel: string; campaignId: string; desireLane: string; cents: number }>();
 
-    const keyOf = (channel: string, campaignId: string, desireLane: string) => `${channel}|${campaignId}|${desireLane}`;
+    const keyOf = (channel: string, campaignId: string, desireLane: string) => JSON.stringify([channel, campaignId, desireLane]);
 
     for (const e of filtered) {
       const list = byActor.get(e.actorKey) ?? [];
