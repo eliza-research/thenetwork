@@ -23,7 +23,10 @@ function subjectOf(row: EventRow): MemberId | undefined {
   return undefined;
 }
 
-export const toMs = (at: EventRow["at"]) => (typeof at === "number" ? at : new Date(at).getTime());
+export const toMs = (at: EventRow["at"]) => {
+  const t = at instanceof Date ? at.getTime() : typeof at === "number" || typeof at === "string" ? new Date(at).getTime() : NaN;
+  return Number.isFinite(t) ? t : 0;
+};
 const human = (s: unknown) => String(s ?? "").replace(/_/g, " ");
 const CITY_TIME_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
 function timeFormatterFor(city?: unknown): { fmt: Intl.DateTimeFormat; label: string; tz: string } {
