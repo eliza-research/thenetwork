@@ -661,6 +661,24 @@ describe("Pass 2 Core Meetup Hardening", () => {
       "love:free:trail running": true,
       "love:free:highway drives": true,
     });
+    // Quantity phrases and app-content nouns are not addresses or handles.
+    expect(
+      sanitizeProspectFacets({
+        interest: "5 mile trail",
+        activity: "100 best trail",
+        "love:free:2024 summer circle": true,
+        "love:goal:discord movie night": true,
+        "love:free:discord gaming": true,
+        "love:free:linkedin job search": true,
+      })
+    ).toEqual({
+      interest: "5 mile trail",
+      activity: "100 best trail",
+      "love:free:2024 summer circle": true,
+      "love:goal:discord movie night": true,
+      "love:free:discord gaming": true,
+      "love:free:linkedin job search": true,
+    });
 
     const uncontacted = {
       id: "p-ttl-1",
