@@ -1536,6 +1536,167 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Nepali counterpart feedback, read from one table: every
+// cue is rewritten to the canonical English shape the
+// readers below already read, so "धेरै राम्रो थियो",
+// "हामी राम्ररी मिल्यौं", "हामी मिलेनौं", "मलाई असहज
+// लाग्यो", "फेरि भेट्न चाहन्छु" and "फेरि भेट्न चाहन्न"
+// land in the same positive / negative / again / decline
+// states as their English forms. The text is NFC
+// normalized first and runs of whitespace collapse to one
+// space, so a double-spaced decline still declines, while
+// the space inside a two-word name is kept. A name sits
+// before "लाई" or "सँग" ("ana लाई फेरि भेट्न चाहन्न",
+// "anaसँग फेरि कुरा गर्न चाहन्न", "श्रीमती ana maria लाई
+// फेरि भेट्न चाहन्न"), so a captured name is one or two
+// full Unicode tokens there (so "ana maria लाई फेरि भेट्न
+// चाहन्न" keeps the whole name), matched literally and
+// only that name: "josé" is never read as "jos" and
+// declining "robin" never declines "rob". Guards run
+// first: gratitude ("धन्यवाद" is thanks, not a repeat), a
+// hedge ("निश्चित छैन, फेरि भेट्न चाहन्छु", "सायद फेरि
+// भेट्न चाहन्छु", "सायद ana लाई फेरि भेट्न चाहन्छु") and a
+// negated negative ("कुराकानी दिक्कलाग्दो थिएन", "मलाई
+// असहज लागेन") stay unread, matching the English readers;
+// a maybe/hedge prefix before a meet-again cue never sets
+// wouldMeetAgain, the hedge consumes its repeat cue for a
+// named counterpart exactly as for an unnamed one, covers
+// a hedged action ("निश्चित छैन, फेरि कुरा गर्न चाहन्छु
+// कि चाहन्न"), never swallows a negated decline, and
+// stops at a contrast-clause boundary, so "निश्चित छैन,
+// तर फेरि भेट्न चाहन्छु" still reads as a yes. A negated
+// meet-again, with the again-adverb in either form ("फेरि
+// भेट्न चाहन्न", "ana maria लाई फेरि पनि भेट्न चाहन्न")
+// and either refusal verb ("चाहन्न" / "मन छैन"), is a
+// decline, never an again, and is matched before the
+// generic fallback, so praise plus refusal ("उनी धेरै
+// दयालु छन्, तर फेरि भेट्न चाहन्न") still declines and
+// declining ana never declines marko. Praise and dislike
+// stay anchored to the meeting or the person, and the
+// unrelated-object guard (कफी, संगीत, फिल्म, खाना) runs
+// before any generic reading, so food, coffee, music,
+// weather, staff and film remarks never read as counterpart
+// sentiment, and a film or a sibling ("दाजुलाई फेरि भेट्न
+// चाहन्न", or the affirmative "दाजुसँग फेरि कुरा गर्न
+// चाहन्छु") never flips the counterpart on file. Chemistry
+// praise ("हामी राम्ररी मिल्यौं") rewrites to "really
+// enjoyed", never "we clicked", which the again reader
+// reads as a repeat. A body with no Nepali marker is left
+// untouched. Word boundaries are Unicode lookarounds,
+// since \b is ASCII-only and never fires around Nepali
+// letters.
+const NP_FEEDBACK_MARKER = /(?:फेरि|धन्यवाद|सायद|निश्चित|राम्रो|राम्ररी|कुराकानी|कुरा|भेट|मिल्यौं|मिले|केमिस्ट्री|दिक्क|असहज|अभद्र|मन पर|कफी|फिल्म|संगीत|कर्मचारी|रेस्टुरेन्ट|मौसम|कुर्सी|दाजु|भाइ|दिदी|बहिनी|एक पटक|सामान्य|हाँस्यौं|दयालु|रमाइलो|सहज|समानता|साझा|रुचि|टाइप|शैली|अनौठो|तनाव|अद्भुत|थाकेको|भोक|पानी|खाना|सजिलो|समय|जोडी|शिष्ट|खुसी)/u;
+const NP_WORD = String.raw`[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)?`;
+const NP_NAME_STOP = String.raw`(?:दाजुलाई|दाजुसँग|भाइलाई|भाइसँग|दिदीलाई|दिदीसँग|बहिनीलाई|बहिनीसँग|उनीसँग|उनीलाई|फिल्मलाई|फिल्मसँग|म|मलाई|तपाईंलाई|उसलाई|उहाँलाई|ऊ|उनी|हामी|दाजु|भाइ|दिदी|बहिनी|फिल्म|सायद|तर|साथै|वा|साँच्चै|खुसीसाथ|फेरि|श्री|श्रीमती|कफी|संगीत|खाना|धेरै|आज|भोलि|अहिले|मेरो|कर्मचारीहरू|रेस्टुरेन्ट|मौसम|कुर्सी|सँग|लाई|निश्चित|छैन)`;
+const NP_NAME = String.raw`(?<name>(?!${NP_NAME_STOP}(?![\p{L}\p{M}]))${NP_WORD}(?: (?!${NP_NAME_STOP}(?![\p{L}\p{M}]))${NP_WORD})?)`;
+const NP_FRAME = String.raw`(?: लाई| सँग|सँग|लाई)`;
+const NP_WANT_NEG = String.raw`(?:चाहन्न|मन छैन)`;
+const NP_NAMED_DECLINE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])(?:श्रीमती |श्री )?${NP_NAME}${NP_FRAME} (?:फेरि पनि|फेरि) (?:भेट्न|कुरा गर्न) ${NP_WANT_NEG}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const NP_NAMED_DECLINE_LATE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])(?:फेरि पनि|फेरि) (?:श्रीमती |श्री )?${NP_NAME}${NP_FRAME} (?:भेट्न|कुरा गर्न) ${NP_WANT_NEG}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const NP_OBJECT = String.raw`(?:कफी|संगीत)`;
+const NP_GUARDED_NAME = String.raw`(?:(?!${NP_NAME_STOP}(?![\p{L}\p{M}]))${NP_WORD}(?: (?!${NP_NAME_STOP}(?![\p{L}\p{M}]))${NP_WORD})?)`;
+const NP_REPEAT_CUE = String.raw`(?:(?:म )?(?:(?:श्रीमती |श्री )?${NP_GUARDED_NAME}${NP_FRAME} )?(?:खुसीसाथ )?फेरि (?:भेट्न|कुरा गर्न) (?:चाहन्छु|मन छ)|(?:उसलाई|तपाईंलाई) फेरि (?:भेट्न|कुरा गर्न) चाहन्छु|फेरि भेटौँला|अर्को पटक खुसीसाथ भेट्न चाहन्छु)`;
+const NP_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "धन्यवाद" reads as "thanks",
+  // which the again reader already strips.
+  [/(?<![\p{L}\p{M}])फेरि धन्यवाद(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:तपाईंलाई धेरै धन्यवाद|धेरै धन्यवाद|धन्यवाद)(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or unnamed:
+  // a maybe/hedge prefix before a meet-again cue consumes
+  // its repeat cue within its own clause, stopping at a
+  // contrast-clause boundary ("तर") and never swallowing a
+  // negated decline.
+  [/(?<![\p{L}\p{M}])निश्चित छैन,? फेरि कुरा गर्न चाहन्छु कि चाहन्न(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])निश्चित छैन,? ${NP_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])सायद ${NP_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${NP_REPEAT_CUE},? तर निश्चित छैन(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film, a
+  // venue or its staff with a feedback adjective is not
+  // counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:कफी धेरै राम्रो थियो|खाना धेरै राम्रो थियो|फिल्म धेरै राम्रो थियो|फिल्म दिक्कलाग्दो थियो|संगीत धेरै राम्रो थियो|रेस्टुरेन्ट धेरै राम्रो थियो|रेस्टुरेन्ट धेरै नराम्रो थियो)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])मौसम धेरै (?:राम्रो थियो|नराम्रो थियो)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])कुर्सी धेरै कडा थियो(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])कर्मचारीहरू धेरै (?:दयालु थिए|अभद्र थिए)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:दाजु|भाइ|दिदी|बहिनी)(?:लाई| ?सँग) (?:फेरि पनि|फेरि) (?:भेट्न|कुरा गर्न) ${NP_WANT_NEG}(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:दाजु|भाइ|दिदी|बहिनी)(?:लाई| ?सँग) फेरि (?:भेट्न|कुरा गर्न) चाहन्छु(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])फेरि फिल्म हेर्न चाहन्छु(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the food, coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])मलाई ${NP_OBJECT} (?:मन पर्छ|मन पर्दैन)(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:संगीत सुन्न मन पर्छ|फिल्म हेर्न मन पर्छ)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the negation
+  // reader reads.
+  [/(?<![\p{L}\p{M}])कुराकानी दिक्कलाग्दो थिएन(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])मलाई असहज लागेन(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])उनी अभद्र थिएनन्(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])अवस्था अनौठो थिएन(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])भेट धेरै नराम्रो थिएन(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false, never
+  // again=true, and a named decline declines only that name.
+  [NP_NAMED_DECLINE, "don't want to meet them again"],
+  [NP_NAMED_DECLINE_LATE, "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:उसलाई|तपाईंलाई|म)? ?(?:फेरि पनि|फेरि) (?:भेट्न|कुरा गर्न) ${NP_WANT_NEG}(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])उनीसँग (?:फेरि पनि|फेरि) कुरा गर्न ${NP_WANT_NEG}(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:फेरि भेट्ने योजना छैन|हामी फेरि भेट्छौं जस्तो लाग्दैन)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:मलाई एक पटक नै पुग्यो|एक पटक नै पुग्यो)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:दोस्रो भेट चाहिँदैन|अर्को भेट चाहिँदैन)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my type.
+  [/(?<![\p{L}\p{M}])(?:हामी मिलेनौं|हामीबीच केमिस्ट्री छैन|कुनै केमिस्ट्री छैन)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])(?:साझा केही छैन|साझा रुचिहरू छैनन्|कुरा गर्न केही थिएन)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])(?:ऊ मेरो टाइप होइन|ऊ मेरो शैली होइन|मेरो टाइप होइन|मेरो शैली होइन)(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:मलाई पटक्कै मन परेन|मलाई केही मन परेन|कुराकानी राम्रो थिएन|कुराकानी सहज थिएन|भेट राम्रो थिएन|मलाई मन परेन)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])उनीसँग कुरा गर्न गाह्रो थियो(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:उनी शिष्ट थिएनन्|उनी धेरै अभद्र थिए|उनी अभद्र थिए)(?![\p{L}\p{M}])/gu, "rude"],
+  // Negative: awkward, uncomfortable, boring, weird, meh.
+  // Bare adjectives stay anchored to the meeting or the
+  // person, so a self state ("म थाकेको छु") or a chair
+  // never reads.
+  [/(?<![\p{L}\p{M}])(?:मलाई असहज लाग्यो|मलाई तनाव लाग्यो)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])भेट धेरै नराम्रो थियो(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:कुराकानी धेरै दिक्कलाग्दो थियो|कुराकानी दिक्कलाग्दो थियो|भेट दिक्कलाग्दो थियो|दिक्कलाग्दो थियो)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:वातावरण अनौठो थियो|अवस्था अनौठो थियो)(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])सामान्य थियो(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really enjoyed",
+  // never "we clicked", which the again reader reads as a
+  // repeat.
+  [/(?<![\p{L}\p{M}])(?:हामी राम्ररी मिल्यौं|हामी राम्रो जोडी हौं|हामीसँग धेरै समानता छ|उस्तै रुचिहरू छन्)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:कुरा गर्न सजिलो थियो|कुराकानी सहज थियो|मलाई सहज लाग्यो)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:कुराकानी रमाइलो थियो|हामी धेरै हाँस्यौं|धेरै रमाइलो थियो)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:तपाईंलाई भेटेर धेरै खुसी लाग्यो|तपाईंलाई भेटेर खुसी लाग्यो|उसलाई भेटेर खुसी लाग्यो)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:समय छिटो बित्यो|राम्रो समय बितायौं|राम्ररी समय बितायौं)(?![\p{L}\p{M}])/gu, "had a good time"],
+  [/(?<![\p{L}\p{M}])(?:कुराकानी धेरै राम्रो थियो|भेट धेरै राम्रो थियो|म धेरै खुसी भएँ|अद्भुत थियो|धेरै राम्रो थियो|धेरै राम्ररी भयो)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:उनी धेरै दयालु छन्|उनी धेरै रमाइलो व्यक्ति हुन्|उनी धेरै राम्रो व्यक्ति हुन्)(?![\p{L}\p{M}])/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it
+  // again, with or without the again-adverb. Named forms
+  // first, then the generic fallback.
+  [/(?<![\p{L}\p{M}])अर्को पटक खुसीसाथ भेट्न चाहन्छु(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])खुसीसाथ फेरि भेट्न चाहन्छु(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:(?:श्रीमती |श्री )?${NP_GUARDED_NAME}${NP_FRAME} |उसलाई |तपाईंलाई |म |साँच्चै )?फेरि (?:भेट्न|कुरा गर्न) (?:चाहन्छु|मन छ)(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [/(?<![\p{L}\p{M}])फेरि भेटौँला(?![\p{L}\p{M}])/gu, "want to meet again"],
+];
+function nepaliFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!NP_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(NP_NAMED_DECLINE, keep);
+    out = out.replace(NP_NAMED_DECLINE_LATE, keep);
+  }
+  for (const [rx, repl] of NP_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1712,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = nepaliFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,9 +1765,9 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = nepaliFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
-    const key = name.trim().toLowerCase();
+    const key = name.trim().toLowerCase().normalize("NFC").replace(/[\u2018\u2019\u02bc]/g, "'");
     if (key.length < 2) continue;
     const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     t = t
