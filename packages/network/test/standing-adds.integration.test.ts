@@ -218,3 +218,33 @@ test("the close reply reads the pronoun forms the standing copy itself uses", ()
     expect(standingIntentCommand(text), text).toBeUndefined();
   }
 });
+
+test("an invalid standing-intent page keeps the previously shown list numbering (spec/standingIntentManagement.md)", async () => {
+  const x = new Mini([climber], { inlineJudge: holdEveryItem.inline, onboardingRequests: false });
+  await x.onboard("a");
+  await x.say("a", "Find me a climbing partner.");
+  expect(command(x, "list intents", "list-valid").kind).toBe("reply");
+
+  x.clock.advance(1_000);
+  await x.say("a", "Find me a running partner.");
+  const invalidPage = command(x, "list intents 2", "list-oob");
+  expect(invalidPage.kind === "reply" && invalidPage.body).toContain("1 page");
+
+  expect(command(x, "PAUSE 1", "pause-1").kind).toBe("reply");
+  const entries = x.net.standingView("a").entries;
+  expect(entries).toHaveLength(2);
+  expect(entries.find(e => e.summary.includes("climbing"))?.status).toBe("paused");
+  expect(entries.find(e => !e.summary.includes("climbing"))?.status).toBe("active");
+});
+
+test("an out-of-range page request alone does not establish list numbering", async () => {
+  const x = new Mini([climber], { inlineJudge: holdEveryItem.inline, onboardingRequests: false });
+  await x.onboard("a");
+  await x.say("a", "Find me a climbing partner.");
+  const invalidPage = command(x, "list intents 2", "list-oob-only");
+  expect(invalidPage.kind === "reply" && invalidPage.body).toContain("1 page");
+
+  const pauseRes = command(x, "PAUSE 1", "pause-unlisted");
+  expect(pauseRes.kind === "reply" && pauseRes.body).toContain("what am I looking for");
+  expect(x.net.standingView("a").entries.map(e => e.status)).toEqual(["active"]);
+});
