@@ -30,6 +30,11 @@ test("the worker requested determines the category and count", () => {
   expect(parseGigPosting("post a gig: need a stilt walkerx in Brooklyn, $50/hr").category).toBeUndefined();
   expect(parseGigPosting("post a gig: need stilt walkingx in Brooklyn, $50/hr").category).toBeUndefined();
   expect(parseGigPosting("post a gig: need a stilt in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a stilt performer in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need 2 stilt performers in Brooklyn, $50/hr")).toMatchObject({ category: "creative", slots: 2 });
+  expect(parseGigPosting("post a gig: need a stilt artist in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: no stilt performers needed").category).toBeUndefined();
+  expect(isGigCommand("need a stilt performer in Brooklyn, $50/hr")).toBe(true);
   expect(isGigCommand("need a stilt walker in Brooklyn, $50/hr")).toBe(true);
   expect(isGigCommand("need a stilt-walker in Brooklyn, $50/hr")).toBe(true);
   expect(isGigCommand("need two stilt walkers in Brooklyn, $50/hr")).toBe(true);
