@@ -1536,6 +1536,195 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Romansh counterpart feedback, read from one table:
+// every cue is rewritten to the canonical English
+// shape the readers below already read, so
+// "l'inscunter è stà excellent", "i ha dà ina buna
+// chemia tranter nus", "nus avain nagut cuminaivel",
+// "jau ma sun sentì dischagreabel", "jau vi gugent
+// inscuntrar tai puspè" and "jau na vi betg
+// inscuntrar tai puspè" land in the same positive /
+// negative / again / decline states as their English
+// forms. The text is NFC normalized first and runs
+// of whitespace collapse to one space, so a
+// double-spaced decline still declines, while the
+// space inside a two-word name is kept. A name stands
+// after "vesair" in "jau na vi betg vesair ...
+// puspè" and after "inscuntrar" in "jau na vi betg
+// inscuntrar ... puspè" / "jau n'hai nagin interess
+// d'inscuntrar ... puspè" ("jau na vi betg vesair ana
+// puspè", "jau na vi betg inscuntrar ana maria
+// puspè"), so a captured name is one or two full
+// Unicode tokens there, matched literally and only
+// that name: "josé" is never read as "jos", declining
+// "robin" never declines "rob", and an internal
+// hyphen is part of the name, so declining
+// "alpha-beta" never declines "beta" (or "alpha")
+// alone. Guards run first: gratitude ("grazia fitg"
+// is thanks, not a repeat; "grazia puspè" is thanks
+// again), a hedge ("jau na sun betg segir, jau vi
+// gugent inscuntrar tai puspè", "forsa nus ans
+// inscuntrin puspè", "jau na sun betg segir, jau vi
+// gugent vesair ana puspè") and a negated negative
+// ("l'inscunter n'è betg stà lungurus", "ti n'es betg
+// stà malpolitic") stay unread, matching the English
+// readers; a hedge prefix before a meet-again cue
+// never sets again, the hedge consumes its repeat cue
+// for a named counterpart exactly as for an unnamed
+// one, never swallows a negated decline, and stops at
+// a contrast-clause boundary, so "jau na sun betg
+// segir, ma jau vi gugent inscuntrar tai puspè" still
+// reads as a yes. A negated meet-again, with any
+// refusal frame ("jau na vi betg inscuntrar tai
+// puspè", "jau na vi betg vesair tai puspè", "jau
+// n'hai nagin interess d'inscuntrar tai puspè"), is a
+// decline, never an again, and is matched before the
+// generic fallback, so praise plus refusal still
+// declines and declining ana never declines marko.
+// Praise and dislike stay anchored to the meeting or
+// the person, and the unrelated-subject guard runs
+// before any generic reading: a film as subject with
+// a feedback adjective ("il film è stà excellent" /
+// "il film è stà lungurus", "il café è stà bun") is
+// not counterpart sentiment, and neither are food,
+// coffee, music, weather, a venue or its staff, and a
+// film or a sibling ("jau na vi betg vesair mes frar
+// puspè", or the affirmative "jau vi gugent vesair
+// mia sora puspè") never flips the counterpart on
+// file. Chemistry praise ("i ha dà ina buna chemia
+// tranter nus") rewrites to "really enjoyed", never
+// "we clicked", which the again reader reads as a
+// repeat. A body with no Romansh marker is left
+// untouched. Word boundaries are Unicode lookarounds,
+// since \b is ASCII-only and never fires around
+// accented letters.
+const RM_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:inscunter|discurs|saira|excellent|excellenta|plaschaivel|plaschaivla|plaschì|chemia|cuminaivel|lungurus|lungurusa|terribl|terribla|malpolitic|dischagreabel|dischagreabla|grazia|forsa|segir|frar|sora|film|café|musica|aura|sutga|stanchel|fom|damaun|atmosfera|divertiment|amiaivel|simpatica|curius|curiusa|mediocher|spezial|interess|basegn|puspè|gugent|inscuntrar|inscuntrin|vesair|discurrer|cun|tai|jau|nus|betg|nagin|nagina|nagut|bler|buna|bun|bain|lev|tranter|ensemen|tip|passain|sentì|auter|giada|avunda|mangiar|lieu|personal|tadlar|lavur|sper|pudain|far|quai|fitg|stà|stada|gì|dà)(?![\p{L}\p{M}])/u;
+const RM_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const RM_NAME_STOP = String.raw`(?:mes|mia|frar|sora|film|musica|café|mangiar|puspè|ma|grazia|forsa|segir|tai|jau|vi|betg|vesair|inscuntrar|gugent|interess|nagin|spert|il|la|cun|discurrer|na|hai|sun)`;
+const RM_NAME = String.raw`(?<name>(?!${RM_NAME_STOP}(?![\p{L}\p{M}]))${RM_WORD}(?: (?!${RM_NAME_STOP}(?![\p{L}\p{M}]))${RM_WORD})?)`;
+const RM_GUARDED_NAME = String.raw`(?:(?!${RM_NAME_STOP}(?![\p{L}\p{M}]))${RM_WORD}(?: (?!${RM_NAME_STOP}(?![\p{L}\p{M}]))${RM_WORD})?)`;
+const RM_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])jau na vi betg vesair ${RM_NAME} puspè(?![\p{L}\p{M}])`,
+  "gu",
+);
+const RM_NAMED_DECLINE_MEET = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])jau na vi betg inscuntrar ${RM_NAME} puspè(?![\p{L}\p{M}])`,
+  "gu",
+);
+const RM_NAMED_DECLINE_INTEREST = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])jau n'hai nagin interess d'inscuntrar ${RM_NAME} puspè(?![\p{L}\p{M}])`,
+  "gu",
+);
+const RM_REPEAT_CUE = String.raw`(?:jau vi (?:gugent )?inscuntrar tai puspè|jau vi (?:gugent )?vesair tai puspè|jau vi (?:gugent )?discurrer cun tai puspè|jau vi (?:gugent )?vesair ${RM_GUARDED_NAME} puspè|jau vi (?:gugent )?inscuntrar ${RM_GUARDED_NAME} puspè|jau sper,? che nus ans inscuntrin puspè|nus pudain ans inscuntrar puspè|nus ans inscuntrin puspè|ans inscuntrar puspè|jau vi far quai puspè)`;
+const RM_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "grazia fitg" reads as
+  // "thanks", which the again reader strips.
+  [/(?<![\p{L}\p{M}])(?:grazia puspè|puspè grazia)(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:grazia fitg|grazia)(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("ma") and
+  // never swallowing a negated decline.
+  [/(?<![\p{L}\p{M}])forsa (?:nus )?ans inscuntrin puspè(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])jau na sun betg segir,? ${RM_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${RM_REPEAT_CUE},? ma jau na sun betg segir(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A sibling never flips the counterpart on file, as
+  // object of a decline or of an affirmative repeat.
+  [/(?<![\p{L}\p{M}])jau na vi betg vesair (?:mes frar|mia sora) puspè(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])jau vi (?:gugent )?vesair (?:mes frar|mia sora) puspè(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])jau vi (?:gugent )?vesair il film puspè(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])jau na vi betg vesair il film puspè(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])jau vi (?:gugent )?tadlar la musica puspè(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as subject
+  // with a feedback adjective ("il film è stà
+  // excellent" / "il film è stà lungurus", "il café è
+  // stà bun"), food, weather, a venue or its staff is
+  // not counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:il film|la musica) è stà(?:da)? (?:excellent|excellenta|lungurus|lungurusa|terribl|terribla)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:il café|l'aura) è stà(?:da)? (?:bun|terribl|terribla|excellent)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])il mangiar è stà (?:bun|terribl)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])il lieu è stà plaschaivel(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])il personal è stà (?:amiaivel|malpolitic)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])la sutga è stada dischagreabla(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [/(?<![\p{L}\p{M}])jau hai gugent (?:il café|il film|il mangiar|la musica)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])jau n'hai betg gugent (?:il café|il film|il mangiar|la musica)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])l'inscunter n'è betg stà lungurus(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])il discurs n'è betg stà lungurus(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])ti n'es betg stà malpolitic(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])l'inscunter n'è betg stà curius(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])l'inscunter n'è betg stà terribl(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  [/(?<![\p{L}\p{M}])jau na sun betg stà dischagreabel(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false,
+  // never again=true, and a named decline declines
+  // only that name.
+  [RM_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [RM_NAMED_DECLINE_MEET, "don't want to meet them again"],
+  [RM_NAMED_DECLINE_INTEREST, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:jau na vi betg inscuntrar tai puspè|jau na vi betg vesair tai puspè|jau n'hai nagin interess d'inscuntrar tai puspè)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ina giada è avunda(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])jau n'hai nagin basegn d'in auter inscunter(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not
+  // my type. Negated positives run before the
+  // positive forms they contain.
+  [/(?<![\p{L}\p{M}])(?:i ha dà nagina chemia tranter nus|nagina chemia tranter nus)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])(?:nus avain nagut cuminaivel|nagut cuminaivel)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])nus avain betg bler cuminaivel(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])(?:ti n'es betg mes tip|nus na passain betg ensemen)(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:l'inscunter na m'ha betg plaschì|il discurs na m'ha betg plaschì|jau n'hai gì nagin divertiment)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:nus n'avain betg cliccà|il discurs n'è betg ì bain)(?![\p{L}\p{M}])/gu, "didn't click"],
+  [/(?<![\p{L}\p{M}])(?:ti es stà malpolitic|ti es malpolitic)(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])l'inscunter n'è betg stà excellent(?![\p{L}\p{M}])/gu, "it wasn't great"],
+  [/(?<![\p{L}\p{M}])(?:l'inscunter n'è betg stà bun|il discurs n'è betg stà bun)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  // Negative: awkward, uncomfortable, boring, weird,
+  // meh. Bare adjectives stay anchored to the meeting
+  // or the person, so a self state ("jau sun
+  // stanchel") or a chair never reads, and the
+  // film-subject guard above runs before the bare
+  // boring form.
+  [/(?<![\p{L}\p{M}])(?:jau ma sun sentì dischagreabel|jau ma sun sentì betg bain cun tai)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:l'inscunter è stà terribl|il discurs è stà terribl|la saira è stada terribla)(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:l'inscunter è stà lungurus|il discurs è stà lungurus|la saira è stada lungurusa)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:l'inscunter è stà dischagreabel|l'atmosfera è stada dischagreabla)(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])l'atmosfera è stada curiusa(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])l'inscunter è stà (?:mediocher|betg spezial)(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of
+  // the person. Chemistry praise rewrites to "really
+  // enjoyed", never "we clicked", which the again
+  // reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:i ha dà ina buna chemia tranter nus|nus avain gì ina buna chemia|nus avain bler cuminaivel|jau ma sun sentì bain cun tai)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])igl è lev da discurrer cun tai(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:jau hai gì divertiment|nus avain gì divertiment ensemen)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:l'inscunter è stà (?:excellent|plaschaivel|bun)|il discurs è stà (?:excellent|bun)|la saira è stada (?:excellenta|plaschaivla))(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:i è ì bain|tut è ì bain)(?![\p{L}\p{M}])/gu, "went well"],
+  [/(?<![\p{L}\p{M}])ti es (?:amiaivel|simpatica)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:l'inscunter m'ha plaschì fitg|il discurs m'ha plaschì fitg|l'inscunter m'ha plaschì)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting, or
+  // doing it again. Named forms first, then the
+  // generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${RM_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function romanshFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!RM_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(RM_NAMED_DECLINE_SEE, keep);
+    out = out.replace(RM_NAMED_DECLINE_MEET, keep);
+    out = out.replace(RM_NAMED_DECLINE_INTEREST, keep);
+  }
+  for (const [rx, repl] of RM_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1740,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = romanshFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1793,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = romanshFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
