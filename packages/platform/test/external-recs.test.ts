@@ -924,6 +924,11 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
             ["evt-shreveport", "Red River Brass Night", "Shreveport LA 71101"],
             ["evt-lafayette", "Cajun Dance Social", "Lafayette LA"],
             ["evt-shreveport-st", "Main Street Board Games", "123 Main St Shreveport LA"],
+            ["evt-bogalusa", "Bogalusa Brass Night", "Bogalusa LA"],
+            ["evt-franklinton", "Franklinton Folk Social", "Franklinton LA"],
+            ["evt-winnfield", "Winnfield Garden Social", "Winnfield LA"],
+            ["evt-downtown-la", "Downtown Chess Social", "Downtown LA"],
+            ["evt-hollywood-la", "Hollywood Film Social", "Hollywood LA"],
           ].map(([id, name, address]) => ({
             event: {
               api_id: id,
@@ -952,6 +957,20 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
             url: "https://www.eventbrite.com/e/bywater-porch-5502",
             start: { utc: "2026-11-22T17:00:00Z" },
             venue: { name: "Porch House", address: { localized_address_display: "Frenchmen St, New Orleans, LA 70116" } },
+          }, {
+            id: "eb-la-porch-nola",
+            name: { text: "Porch Concert" },
+            description: { text: "Neighborhood music" },
+            url: "https://www.eventbrite.com/e/porch-concert-5503",
+            start: { utc: "2026-11-22T17:00:00Z" },
+            venue: { name: "LA Porch House", address: { localized_address_display: "Frenchmen St, New Orleans, LA 70116" } },
+          }, {
+            id: "eb-la-name",
+            name: { text: "Porch Social" },
+            description: { text: "Neighborhood music" },
+            url: "https://www.eventbrite.com/e/porch-social-5504",
+            start: { utc: "2026-11-22T17:00:00Z" },
+            venue: { name: "LA Porch House", address: { localized_address_display: "123 Main St" } },
           }],
         });
       }
@@ -971,11 +990,13 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
     expect(lumaLa.candidates.map(c => c.url)).toEqual([
       "https://lu.ma/evt-la",
       "https://lu.ma/evt-la-main",
-      "https://lu.ma/evt-la-mesa",
-      "https://lu.ma/evt-la-jolla",
+      "https://lu.ma/evt-downtown-la",
+      "https://lu.ma/evt-hollywood-la",
     ]);
     const ebLa = await new EventbriteEventsProvider().fetchCandidates(laQuery, providerCtx);
-    expect(ebLa.candidates).toEqual([]);
+    expect(ebLa.candidates.map(c => c.url)).toEqual([
+      "https://www.eventbrite.com/e/porch-social-5504",
+    ]);
     const fallback = new ExternalFallbackOrchestrator({
       clock,
       provider: new CompositeExternalRecProvider({
@@ -999,7 +1020,12 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
       memberRequested: true,
       limit: 5,
     });
-    expect(res.recs.map(r => r.url)).toEqual(["https://lu.ma/evt-la"]);
+    expect(res.recs.map(r => r.url)).toEqual([
+      "https://lu.ma/evt-downtown-la",
+      "https://www.eventbrite.com/e/porch-social-5504",
+      "https://lu.ma/evt-hollywood-la",
+      "https://lu.ma/evt-la",
+    ]);
   });
 
   test("SimulatedExternalProvider supports all 5 launch cities cleanly with zero network", async () => {

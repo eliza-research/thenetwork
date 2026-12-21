@@ -179,19 +179,24 @@ function cityMatchesAddress(addressText: string, city: City): boolean {
     const state = trailing[3];
     const zipPrefix = trailing[4] ? Number(trailing[4].slice(0, 3)) : undefined;
     const louisianaZip = state === "la" && zipPrefix !== undefined && zipPrefix >= 700 && zipPrefix <= 714;
-    const louisianaLocality = state === "la"
-      && /(?:^|[\s,])(?:shreveport|lafayette|baton rouge|new orleans|monroe|alexandria|lake charles|kenner|metairie|bossier city|slidell|houma|natchitoches|ruston|hammond|gonzales|sulphur|mandeville|covington|zachary|denham springs|gretna|harvey|marrero|prairieville|central|baker|pineville|west monroe|thibodaux|morgan city|new iberia|opelousas|crowley|eunice|abbeville|breaux bridge|st martinville|carencro|youngsville|broussard|scott)$/.test(head);
     const segments = head.split(",").map(s => s.trim()).filter(Boolean);
     const locality = segments[segments.length - 1] ?? "";
     const streetLike = /\d/.test(locality)
       || /\b(?:st|street|ave|avenue|blvd|boulevard|rd|road|dr|drive|ln|lane|way|ct|court|pl|place|hwy|highway|pkwy|parkway|ter|terrace|cir|circle|sq|square|hall|center|centre|theater|theatre|museum|park|plaza|building|tower|hotel|cafe|restaurant|bar|club|studio|gallery|library|school|church|market|mall|arena|stadium|pavilion|house)\b/.test(locality);
-    const afterOtherLocality = louisianaZip || louisianaLocality
+    const lastWord = locality.split(/\s+/).pop() ?? "";
+    const laCityEvidence = terms.some(term => head === term || head.endsWith(` ${term}`) || head.endsWith(`, ${term}`))
+      || /^(?:downtown|central|west|east|north|south|greater|metro)$/.test(lastWord)
+      || /^(?:st|street|ave|avenue|blvd|boulevard|rd|road|dr|drive|ln|lane|way|ct|court|pl|place|hwy|highway|pkwy|parkway|ter|terrace|cir|circle|sq|square|hall|center|centre|theater|theatre|museum|park|plaza|building|tower|hotel|cafe|restaurant|bar|club|studio|gallery|library|school|church|market|mall|arena|stadium|pavilion|house)$/.test(lastWord);
+    const afterOtherLocality = louisianaZip
+      || (state === "la" && terms.includes(state) && !laCityEvidence)
       || segments.length > 1
       || (!streetLike && locality.split(/\s+/).length > 1)
       || (!streetLike && trailing[2] === ",");
     if (!terms.includes(state) || afterOtherLocality) lower = head;
   }
-  return terms.some(term => term.length >= 2 && new RegExp(`\\b${term}\\b`).test(lower));
+  const searchable = lower.replace(/\bla (?:mesa|jolla)\b/g, "san diego");
+  return terms.some(term => term.length >= 2
+    && new RegExp(`\\b${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(searchable));
 }
 
 // A structured venue city is a whole locality name, not address text: match it
@@ -771,8 +776,11 @@ export class EventbriteEventsProvider implements ExternalRecProvider {
         .filter((v): v is string => typeof v === "string")
         .join(" ");
       const venueNameText = typeof venueObj?.name === "string" ? venueObj.name : "";
+      const addressClearlyElsewhere = venueAddressText !== ""
+        && !cityMatchesAddress(venueAddressText, query.city)
+        && /(?:,|\b[a-z]{2}\s+\d{5}(?:-\d{4})?\b|\blouisiana\b)/i.test(venueAddressText);
       const venueCityMatches = (venueAddressText !== "" && cityMatchesAddress(venueAddressText, query.city))
-        || (venueNameText !== "" && cityMatchesAddress(venueNameText, query.city));
+        || (!addressClearlyElsewhere && venueNameText !== "" && cityMatchesAddress(venueNameText, query.city));
       if ((venueAddressText || venueNameText) && !venueCityMatches) continue;
       const venue = stripInlineContacts(cleanExternalSnippet(venueObj?.name, 100));
       const neighborhood = typeof venueAddr?.localized_area_display === "string" ? venueAddr.localized_area_display : undefined;
