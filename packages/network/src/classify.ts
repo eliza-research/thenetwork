@@ -1536,6 +1536,186 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Esperanto counterpart feedback, read from one
+// table: every cue is rewritten to the canonical
+// English shape the readers below already read, so
+// "la renkontiĝo estis tre agrabla", "ni kongruas
+// bone", "ni havas nenion komunan", "mi sentis min
+// malkomforta", "mi volas renkontiĝi kun vi denove"
+// and "mi ne volas renkontiĝi kun vi denove" land in
+// the same positive / negative / again / decline
+// states as their English forms. The text is NFC
+// normalized first and runs of whitespace collapse to
+// one space, so a double-spaced decline still
+// declines, while the space inside a two-word name is
+// kept. A name stands after "kun" in "mi ne volas
+// renkontiĝi kun ... denove" / "mi ne interesiĝas
+// renkontiĝi kun ... denove" ("mi ne volas
+// renkontiĝi kun ana denove", "mi ne interesiĝas
+// renkontiĝi kun ana maria denove"), so a captured
+// name is one or two full Unicode tokens there,
+// matched literally and only that name: "josé" is
+// never read as "jos", declining "robin" never
+// declines "rob", and an internal hyphen is part of
+// the name, so declining "alpha-beta" never declines
+// "beta" (or "alpha") alone. Guards run first:
+// gratitude ("dankon multe" is thanks, not a repeat;
+// "denove dankon" is thanks again), a hedge ("mi ne
+// estas certa, mi volas renkontiĝi kun vi denove",
+// "eble ni renkontiĝu denove", "mi ne estas certa, mi
+// volas renkontiĝi kun ana denove") and a negated
+// negative ("la renkontiĝo ne estis enuiga", "li ne
+// estas malĝentila") stay unread, matching the
+// English readers; a hedge prefix before a
+// meet-again cue never sets again, the hedge consumes
+// its repeat cue for a named counterpart exactly as
+// for an unnamed one, never swallows a negated
+// decline, and stops at a contrast-clause boundary,
+// so "mi ne estas certa, sed mi volas renkontiĝi kun
+// vi denove" still reads as a yes. A negated
+// meet-again, with any refusal frame ("mi ne volas
+// renkontiĝi kun ... denove", "mi ne interesiĝas
+// renkontiĝi kun ... denove", "mi ne volas renkonti
+// vin denove"), is a decline, never an again, and is
+// matched before the generic fallback, so praise plus
+// refusal still declines and declining ana never
+// declines marko. Praise and dislike stay anchored to
+// the meeting or the person, and the unrelated-subject
+// guard runs before any generic reading: a film as
+// subject with a feedback adjective ("la filmo estis
+// bonega" / "la filmo estis enuiga", "la kafo estis
+// bongusta") is not counterpart sentiment, and neither
+// are food, coffee, music, weather, a venue or its
+// staff, and a film or a sibling ("mi ne volas
+// renkontiĝi kun mia frato denove", or the affirmative
+// "mi volas renkontiĝi kun mia fratino denove") never
+// flips the counterpart on file. Chemistry praise ("ni
+// kongruas bone") rewrites to "really enjoyed", never
+// "we clicked", which the again reader reads as a
+// repeat. A body with no Esperanto marker is left
+// untouched. Word boundaries are Unicode lookarounds,
+// since \b is ASCII-only and never fires around
+// accented letters.
+const EO_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:renkontiĝo|renkontiĝi|renkontiĝu|renkontiĝos|konversacio|agrabla|bonega|bona|mirinda|ĝojiga|ĝuis|ĝojis|kongruas|kemio|komunan|multon|malmulton|nenion|komforta|malkomforta|babilis|babili|fluis|afabla|denove|dankon|certa|eble|frato|fratino|filmo|filmon|kafo|kafon|manĝaĵo|manĝaĵon|muziko|muzikon|vetero|personaro|seĝo|ŝatas|ŝatus|rigardi|aŭskulti|esperas|laca|malsata|laboras|morgaŭ|enuiga|stranga|terura|malĝentila|kruda|mezbona|ordinara|bongusta|loko|etoso|interesiĝas|bezonas|sufiĉas|necesas|volas|vespero|kune|facile|ĉio|tipo|mankas|sentis|persono|dua|fojo)(?![\p{L}\p{M}])/u;
+const EO_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const EO_NAME_STOP = String.raw`(?:vi|mia|frato|fratino|mi|ni|sed|dankon|certa|eble|denove|ne|volas|ŝatus|interesiĝas|renkontiĝi|kun|ke|filmon|muzikon|kafon|morgaŭ|esperas|kaj|la|tiun|tiu|li|ŝi)`;
+const EO_NAME = String.raw`(?<name>(?!${EO_NAME_STOP}(?![\p{L}\p{M}]))${EO_WORD}(?: (?!${EO_NAME_STOP}(?![\p{L}\p{M}]))${EO_WORD})?)`;
+const EO_GUARDED_NAME = String.raw`(?:(?!${EO_NAME_STOP}(?![\p{L}\p{M}]))${EO_WORD}(?: (?!${EO_NAME_STOP}(?![\p{L}\p{M}]))${EO_WORD})?)`;
+const EO_NAMED_DECLINE_VOLAS = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])mi ne volas renkontiĝi kun ${EO_NAME} denove(?![\p{L}\p{M}])`,
+  "gu",
+);
+const EO_NAMED_DECLINE_INTERESAS = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])mi ne interesiĝas renkontiĝi kun ${EO_NAME} denove(?![\p{L}\p{M}])`,
+  "gu",
+);
+const EO_REPEAT_CUE = String.raw`(?:mi (?:volas|ŝatus) renkontiĝi kun (?:vi|${EO_GUARDED_NAME}) denove|mi (?:volas|ŝatus) renkontiĝi denove|mi volas renkonti vin denove|mi volas babili kun vi denove|ni renkontiĝu denove|mi esperas ke ni renkontiĝos denove)`;
+const EO_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "dankon" reads as
+  // "thanks", which the again reader strips.
+  [/(?<![\p{L}\p{M}])(?:denove dankon|dankon denove)(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])dankon(?: multe)?(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("sed") and
+  // never swallowing a negated decline.
+  [/(?<![\p{L}\p{M}])eble ni renkontiĝu denove(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])mi ne estas certa,? ${EO_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])eble ${EO_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${EO_REPEAT_CUE},? sed mi ne estas certa(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A sibling never flips the counterpart on file, as
+  // object of a decline or of an affirmative repeat.
+  [/(?<![\p{L}\p{M}])mi ne volas renkontiĝi kun mia (?:frato|fratino) denove(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])mi volas renkontiĝi kun mia (?:frato|fratino) denove(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])mi volas rigardi tiun filmon denove(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])mi ne volas rigardi tiun filmon denove(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])mi volas aŭskulti tiun muzikon denove(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as subject
+  // with a feedback adjective ("la filmo estis bonega"
+  // / "la filmo estis enuiga", "la kafo estis
+  // bongusta"), food, weather, a venue or its staff is
+  // not counterpart sentiment.
+  [/(?<![\p{L}\p{M}])la (?:filmo|muziko|loko) estis (?:bonega|enuiga|agrabla|terura)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])la (?:kafo|manĝaĵo) estis (?:bongusta|terura)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])la vetero estis terura(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])la personaro estis (?:afabla|malĝentila)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])la seĝo estis malkomforta(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [/(?<![\p{L}\p{M}])mi ŝatas tiun (?:kafon|filmon|manĝaĵon|muzikon)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])mi ne ŝatas tiun (?:kafon|filmon|manĝaĵon|muzikon)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])la (?:renkontiĝo|konversacio) ne estis enuiga(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])(?:li|ŝi) ne estas (?:malĝentila|kruda)(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])la renkontiĝo ne estis stranga(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])la renkontiĝo ne estis terura(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  [/(?<![\p{L}\p{M}])la renkontiĝo ne estis ĝena(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false,
+  // never again=true, and a named decline declines
+  // only that name.
+  [EO_NAMED_DECLINE_VOLAS, "don't want to meet them again"],
+  [EO_NAMED_DECLINE_INTERESAS, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])mi ne volas renkontiĝi kun vi denove(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:mi ne volas renkonti vin denove|mi ne interesiĝas renkontiĝi kun vi denove|mi ne interesiĝas renkontiĝi denove)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ni ne bezonas renkontiĝi denove(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])unu fojo sufiĉas(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])dua renkontiĝo ne necesas(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not
+  // my type.
+  [/(?<![\p{L}\p{M}])(?:ne estas kemio inter ni|ni ne kongruas|la kemio mankas)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])(?:ni havas nenion komunan|ni ne havas ion komunan)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])(?:ni havas malmulton komunan|ni ne havas multon komunan)(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])(?:li ne estas mia tipo|ŝi ne estas mia tipo|ne mia tipo)(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:mi ne ĝuis la renkontiĝon|la renkontiĝo ne estis agrabla|mi ne ĝojis renkonti lin)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:ni ne facile babilis|la konversacio ne fluis bone)(?![\p{L}\p{M}])/gu, "didn't click"],
+  [/(?<![\p{L}\p{M}])(?:li|ŝi) estas (?:malĝentila|kruda)(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])la (?:renkontiĝo|konversacio) ne estis bonega(?![\p{L}\p{M}])/gu, "it wasn't great"],
+  [/(?<![\p{L}\p{M}])la renkontiĝo ne iris bone(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  // Negative: awkward, uncomfortable, boring, weird,
+  // meh. Bare adjectives stay anchored to the meeting
+  // or the person, so a self state ("mi estas laca")
+  // or a chair never reads, and the film-subject guard
+  // above runs before the bare boring form.
+  [/(?<![\p{L}\p{M}])(?:mi sentis min malkomforta|mi sentis min nekomforta)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:la renkontiĝo estis tre terura|la renkontiĝo estis terura|la konversacio estis terura)(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])la (?:renkontiĝo|konversacio) estis enuiga(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:la renkontiĝo estis tre ĝena|la renkontiĝo estis ĝena)(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])(?:la etoso estis stranga|la renkontiĝo estis stranga)(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])(?:la renkontiĝo estis mezbona|la renkontiĝo estis nur ordinara|la renkontiĝo estis ordinara)(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of
+  // the person. Chemistry praise rewrites to "really
+  // enjoyed", never "we clicked", which the again
+  // reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:ni kongruas bone|estas bona kemio inter ni|ni havas multon komunan|mi sentis min komforta)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:ni facile babilis|estis facile babili kun li|nia konversacio fluis bone)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:mi ĝojis renkonti lin|mi ĝojis renkonti ŝin)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:la renkontiĝo estis tre agrabla|la renkontiĝo estis agrabla|la konversacio estis agrabla|la vespero estis tre agrabla|la renkontiĝo estis bonega|la konversacio estis bonega|la renkontiĝo estis mirinda|la renkontiĝo estis ĝojiga)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:ĉio iris bone|la renkontiĝo iris bone)(?![\p{L}\p{M}])/gu, "went well"],
+  [/(?<![\p{L}\p{M}])(?:li estas tre afabla|ŝi estas bonega persono|li estas tre bona)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:mi tre ĝuis la renkontiĝon|mi tre ĝuis la konversacion|mi ĝuis nian tempon kune)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting, or
+  // doing it again. Named forms first, then the
+  // generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${EO_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function esperantoFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!EO_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(EO_NAMED_DECLINE_VOLAS, keep);
+    out = out.replace(EO_NAMED_DECLINE_INTERESAS, keep);
+  }
+  for (const [rx, repl] of EO_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1731,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = esperantoFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1784,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = esperantoFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
