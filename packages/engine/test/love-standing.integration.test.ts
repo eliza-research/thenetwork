@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import { localEmbed } from "../src/embed.ts";
 import { appearanceFacet, type AppearanceScore } from "../src/packs/love/appearance.ts";
 import { CLEF_QUESTIONS, CLEF_STATE, WorkersAIClefRater, type ClefFetch } from "../src/packs/love/clef.ts";
-import { lovePack, LOVE_ENGINE_DEFAULTS } from "../src/packs/love/index.ts";
+import { makeLovePack, LOVE_ENGINE_DEFAULTS } from "../src/packs/love/index.ts";
 import { baseMember, emptyInput, facet } from "../src/testkit.ts";
 import type { InteractionRecord } from "../src/types.ts";
 import { World } from "../src/world.ts";
@@ -37,11 +37,12 @@ function loveWorld(daters: readonly Dater[], interactions: InteractionRecord[] =
     input.members.push(baseMember(d.id, { homeCity: "nyc", prefs: { romanceOptIn: true, categoriesOptIn: ["romance"] } }));
     input.facets.push(facet(d.id, 0, "preference", "Private dating preferences", [
       `romance:is:${d.is}`, `romance:seeks:${d.is === "woman" ? "man" : "woman"}`, "romance:age:18-65", "love:zip:11222", "love:max_miles:10",
+      "love:goal:long_term", "love:politics:moderate", "verify:age:pass", "verify:liveness:pass",
     ], "agent_private"));
     if (d.rating) input.facets.push(appearanceFacet(d.id, ADULT, d.rating, input.now - DAY) satisfies Facet);
   }
   input.interactions = interactions;
-  return new World(input, LOVE_ENGINE_DEFAULTS, localEmbed, lovePack);
+  return new World(input, LOVE_ENGINE_DEFAULTS, localEmbed, makeLovePack({ trust: { enabled: false } }));
 }
 const loveProfile = (w: World, id: string) => w.match.profilesOf(id).find(p => p.lane === "Love");
 const pool = (prefix: string, is: Dater["is"], count: number): Dater[] =>

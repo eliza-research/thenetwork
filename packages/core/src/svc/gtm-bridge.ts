@@ -40,9 +40,18 @@ export function hasValidGtmSecret(secret: string | undefined): secret is string 
   return typeof secret === "string" && Buffer.byteLength(secret, "utf8") >= GTM_BRIDGE_MIN_SECRET;
 }
 
-export function activeGtmDigestScheme(hmacKey?: string): GtmDigestScheme {
+/**
+ * Resolves the active suppression digest scheme.
+ * Fails closed (`undefined`) whenever `hmacKey` is missing/short unless `allowUnsaltedSha256`
+ * is explicitly opted in for local dev AND no short/malformed key was supplied.
+ */
+export function activeGtmDigestScheme(
+  hmacKey?: string,
+  opts: { allowUnsaltedSha256?: boolean } = {},
+): GtmDigestScheme | undefined {
   const trimmed = hmacKey?.trim();
-  return hasValidGtmSecret(trimmed) ? "hmac-sha256" : "sha256";
+  if (trimmed) return hasValidGtmSecret(trimmed) ? "hmac-sha256" : undefined;
+  return opts.allowUnsaltedSha256 === true ? "sha256" : undefined;
 }
 
 /**
@@ -84,14 +93,17 @@ export function bridgeContactDigest(
   channel: GtmSuppressionChannel,
   raw: string,
   hmacKey?: string,
+  opts: { allowUnsaltedSha256?: boolean } = {},
 ): { digest: string; digestScheme: GtmDigestScheme; canonical: string } | undefined {
   const canonical = bridgeCanonicalContact(channel, raw);
   if (!canonical) return undefined;
   const trimmedKey = hmacKey?.trim();
-  if (hasValidGtmSecret(trimmedKey)) {
+  if (trimmedKey) {
+    if (!hasValidGtmSecret(trimmedKey)) return undefined;
     const digest = createHmac("sha256", trimmedKey).update(canonical, "utf8").digest("hex");
     return { digest, digestScheme: "hmac-sha256", canonical };
   }
+  if (opts.allowUnsaltedSha256 === false) return undefined;
   const digest = createHash("sha256").update(canonical, "utf8").digest("hex");
   return { digest, digestScheme: "sha256", canonical };
 }
@@ -155,8 +167,9 @@ export type GtmBridgeAuthResult =
 
 /**
  * Verifies dedicated GTM bridge authentication (separate from human staff tokens and SERVICE_TURN_SECRET).
- * - If any x-gtm-bridge-* header is present, enforces strict replay-window HMAC verification.
- * - Otherwise accepts Authorization: Bearer <GTM_BRIDGE_SECRET> via timing-safe comparison.
+ * - Requires replay-protected HMAC headers (`x-gtm-bridge-ts`, `x-gtm-bridge-id`, `x-gtm-bridge-sig`) by default.
+ * - Static `Authorization: Bearer <GTM_BRIDGE_SECRET>` fallback is disabled unless `allowStaticBearer: true`
+ *   is explicitly enabled for dev/test callers.
  */
 export function verifyGtmBridgeAuth(
   secret: string | undefined,
@@ -167,6 +180,7 @@ export function verifyGtmBridgeAuth(
     body: string;
     nowS?: number;
     clock?: Clock;
+    allowStaticBearer?: boolean;
   },
 ): GtmBridgeAuthResult {
   if (!hasValidGtmSecret(secret)) return { ok: false, reason: "no_secret" };
@@ -186,6 +200,9 @@ export function verifyGtmBridgeAuth(
     return constantTimeEqual(want, sig)
       ? { ok: true, mode: "hmac", id }
       : { ok: false, reason: "bad_signature" };
+  }
+  if (req.allowStaticBearer !== true) {
+    return { ok: false, reason: "unauthorized" };
   }
   const auth = req.headers.get("authorization") ?? "";
   const bearer = /^Bearer\s+(.+)$/i.exec(auth);

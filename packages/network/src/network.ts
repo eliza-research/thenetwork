@@ -30,7 +30,15 @@ import {
   type ScoreComponents, type StructuredTagRecord, type TagLaneContext, type TopOneSuggestionState, type VampireTelemetry, type VenueFeedbackReport, type VenueLLMRerankResult, type VenueNoiseLevel, type VenuePriceTier, type VenueRecord,
   type VenueRejectionReason, type WorkEmailIntroRequest, type WorkIntroState, type WorkVideoMeetingRequest, type WorldSnapshot,
 } from "@thenetwork/core";
-import { reliabilityEvidenceMoreRestrictive, reliabilityTierOf, type MemberReliabilityChange, type ReliabilityChangeKind } from "./member-reliability.ts";
+import {
+  reliabilityEvidenceMoreRestrictive,
+  reliabilityNoticeMessage,
+  reliabilityRecoveryInfo,
+  reliabilityTierOf,
+  type MemberReliabilityChange,
+  type ReliabilityChangeKind,
+  type ReliabilityRecoveryInfo,
+} from "./member-reliability.ts";
 import {
   attention, classifyEmptyStateRemedy, CONTRIBUTOR_ROLES, DEFAULT_ATTENTION, existingFriendPlanPairValues, friendshipKit, JudgeCache, localEmbed, networkPack, plans, resolveConfig, resolvePlans, seatFills, spendTierRank,
   type AskRecord, type EmptyStateRemedy, type EmptyStateRemedyOptions, type EngineAsk, type EngineConfigInput, type EngineDeps, type EngineInput, type EngineProposal, type FeedbackRecord, type InteractionRecord, type MatchingRunLog,
@@ -424,7 +432,7 @@ const REPORT_PHASE = { open: "ReportOpen", held: "ReportHeld", banned: "ReportBa
 
 const READ_ONLY_METHODS = new Set<string | symbol>([
   "matchingEnabled", "reviewQueue", "safetyCases", "safetyReports", "memberList", "exportState",
-  "snapshotCached", "knownProfiles", "engineInput", "packInput", "rescheduleReplyCurrent",
+  "snapshotCached", "knownProfiles", "engineInput", "packInput", "rescheduleReplyCurrent", "reliabilityStatus",
   "approvedPublicEventLink", "approvedBookingLink", "approvedBookingLinks", "approvedWorkVideoLink", "guardWorkIntroOutbound", "calendarEventFor", "probeOrderFor", "densityTierFor", "canTriggerExternalSourcingFor",
   "evaluateExternalEventPublish", "evaluateExternalEventQuorum", "reportRestrictionsForLeave",
   "stripNames", "findByName", "stats", "openOpps", "recentRequests", "standingFor", "standingEntries",
@@ -776,6 +784,9 @@ interface MemberState {
   lateCancels24h?: number;
   rescheduleChurn?: number;
   provisionalNoShow?: boolean;
+  lastStrikeAt?: number;
+  lastReliabilityNoticeTier?: string;
+  lastReliabilityNoticeStrikes?: number;
   reliabilityProjected?: boolean;
   pitchSignals?: number[];
   selfPromoReports?: { from: MemberId; at: number }[];
@@ -1615,8 +1626,10 @@ export class ConsentNetwork implements NetworkUnderTest {
           mm.provisionalNoShow = true;
           mm.strikes = (mm.strikes ?? 0) + (hadNoShow ? repeatNoShowStrikes : firstNoShowStrikes);
           mm.completedSinceNoShow = 0;
+          mm.lastStrikeAt = ev.at;
           if (booking) (booking.provisionalStrikeMembers ??= []).push(missingId);
           this.dirty = true;
+          this.notifyReliabilityChange(mm);
           this.ctx?.log("provisional_no_show", { oppId: ev.oppId, memberId: missingId, at: ev.at });
         }
       },
@@ -6980,7 +6993,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const when = whenPhrase(o.meetingAt, o.meetingTimeZone ?? this.cityTz());
     const { text: baseText, fallback: baseFallback } = this.revealCopy(o, id, others, where, when, unchangedRoster, whereBase);
     const currentReliability = this.memberReliability(m, this.ctx.snapshot().reliability?.[id]);
-    const relTier = reliabilityTierOf(currentReliability);
+    const relTier = reliabilityTierOf(currentReliability, this.now());
     const confirmSuffix = confirmBeforeCommitRequired(relTier) ? ` ${this.copy.confirmBeforeCommit(when, whereBase)}` : "";
     const text = baseText + confirmSuffix;
     const fallback = baseFallback + confirmSuffix;
@@ -7082,11 +7095,15 @@ export class ConsentNetwork implements NetworkUnderTest {
         m.lateCancels4h = (m.lateCancels4h ?? 0) + 1;
         m.strikes = (m.strikes ?? 0) + lateCancel4hStrikes;
         m.completedSinceNoShow = 0;
+        m.lastStrikeAt = now;
+        this.notifyReliabilityChange(m);
       } else if (leadMs < 24 * HOUR) {
         this.projectReliability(m, "late_cancel_24h");
         m.lateCancels24h = (m.lateCancels24h ?? 0) + 1;
         m.strikes = (m.strikes ?? 0) + lateCancel24hStrikes;
         m.completedSinceNoShow = 0;
+        m.lastStrikeAt = now;
+        this.notifyReliabilityChange(m);
       }
     }
     if (o.planRun) o.planRun = { ...o.planRun, answers: { ...o.planRun.answers, [m.id]: "no" } };
@@ -7506,6 +7523,8 @@ export class ConsentNetwork implements NetworkUnderTest {
             o.provisionalStrikeMembers = o.provisionalStrikeMembers!.filter(id => id !== m.id);
           }
           m.noShows++;
+          m.lastStrikeAt = this.now();
+          this.notifyReliabilityChange(m);
         }
         m.completedSinceNoShow = 0;
       } else {
@@ -8007,7 +8026,9 @@ export class ConsentNetwork implements NetworkUnderTest {
       }
       x.noShows++;
       x.completedSinceNoShow = 0;
+      x.lastStrikeAt = this.now();
       o.noShowCounted = [...(o.noShowCounted ?? []), p];
+      this.notifyReliabilityChange(x);
     }
     // A request is fulfilled only when the requester and someone else attended (matching-e2e-7).
     if (o.requester && requestAttendanceSatisfied(present.includes(o.requester), present.some(p => p !== o.requester))) {
@@ -10604,24 +10625,107 @@ export class ConsentNetwork implements NetworkUnderTest {
 
   /** The engine's input: the public snapshot plus everything the Network has learned and observed. */
   private localReliability(m: MemberState): ReliabilityEvidence {
-    return { noShows: m.noShows, completedSinceLastNoShow: m.completedSinceNoShow,
+    return {
+      noShows: m.noShows,
+      completedSinceLastNoShow: m.completedSinceNoShow,
       ...(m.strikes !== undefined ? { strikes: m.strikes } : {}),
       ...(m.lateCancels4h !== undefined ? { lateCancels4h: m.lateCancels4h } : {}),
       ...(m.lateCancels24h !== undefined ? { lateCancels24h: m.lateCancels24h } : {}),
       ...(m.rescheduleChurn !== undefined ? { rescheduleChurn: m.rescheduleChurn } : {}),
       ...(m.provisionalNoShow !== undefined ? { provisionalNoShow: m.provisionalNoShow } : {}),
+      ...(m.lastStrikeAt !== undefined ? { lastStrikeAt: m.lastStrikeAt, updatedAt: m.lastStrikeAt } : {}),
     };
   }
 
   private memberReliability(m: MemberState, stored?: ReliabilityEvidence): ReliabilityEvidence {
     const local = this.localReliability(m);
-    if (!stored || (!m.reliabilityProjected && reliabilityEvidenceMoreRestrictive(local, stored))) return local;
+    const now = this.now();
+    if (!stored || (!m.reliabilityProjected && reliabilityEvidenceMoreRestrictive(local, stored, now))) return local;
     return { ...stored, noShows: m.noShows };
   }
 
   private projectReliability(m: MemberState, kind: ReliabilityChangeKind): void {
     const staged = this.opts.onReliabilityChange?.({ memberId: m.id, kind, legacy: m.reliabilityProjected ? undefined : this.localReliability(m) });
     if (staged === false) m.reliabilityProjected = false;
+  }
+
+  /**
+   * Emit a clear member-facing notice whenever a strike places or keeps a member in
+   * RelCoolOff / RelSuspended (or newly enters RelConfirmRequired), explaining active strikes,
+   * automatic 30-day rolling decay, clean-attendance recovery, and how to dispute a mistaken no-show.
+   */
+  private notifyReliabilityChange(m: MemberState): void {
+    if (m.optedOut || this.isDeclined(m.id) || m.minor) return;
+    const now = this.now();
+    const evidence = this.memberReliability(m, this.ctx?.snapshot?.().reliability?.[m.id]);
+    const info = reliabilityRecoveryInfo(evidence, now);
+    if (info.tier === "RelOk") return;
+    if (m.lastReliabilityNoticeTier === info.tier && m.lastReliabilityNoticeStrikes === info.effectiveStrikes) return;
+    const notice = reliabilityNoticeMessage(info);
+    if (!notice) return;
+    m.lastReliabilityNoticeTier = info.tier;
+    m.lastReliabilityNoticeStrikes = info.effectiveStrikes;
+    this.dirty = true;
+    this.send(m, notice, { type: "info" }, "info");
+  }
+
+  /** Inspect current effective reliability status and 30-day decay schedule for a member. */
+  reliabilityStatus(memberId: MemberId, stored?: ReliabilityEvidence): ReliabilityRecoveryInfo | undefined {
+    const m = this.members.get(memberId);
+    if (!m) return undefined;
+    const snapStored = stored ?? this.ctx?.snapshot?.().reliability?.[memberId];
+    return reliabilityRecoveryInfo(this.memberReliability(m, snapStored), this.now());
+  }
+
+  /**
+   * Staff action: clear or reduce reliability strikes after reviewing a mistaken no-show dispute.
+   * Immediately updates in-memory state so cool-off lifts without waiting for a restart.
+   */
+  clearReliability(
+    memberId: MemberId,
+    opts: { mode?: "clear_all" | "reverse_no_show" | "reduce_strikes"; reduceBy?: number; actor: string; note: string; notifyMember?: boolean },
+  ): { ok: true; before: ReliabilityRecoveryInfo; after: ReliabilityRecoveryInfo } | { ok: false; reason: "unknown_member" } {
+    const m = this.members.get(memberId);
+    if (!m) return { ok: false, reason: "unknown_member" };
+    const now = this.now();
+    const before = reliabilityRecoveryInfo(this.memberReliability(m, this.ctx?.snapshot?.().reliability?.[memberId]), now);
+    const mode = opts.mode ?? "clear_all";
+    if (mode === "clear_all") {
+      m.noShows = 0;
+      m.strikes = 0;
+      m.lateCancels4h = 0;
+      m.lateCancels24h = 0;
+      m.rescheduleChurn = 0;
+      m.provisionalNoShow = false;
+      m.lastStrikeAt = undefined;
+    } else if (mode === "reverse_no_show") {
+      const charged = m.noShows > 1 ? repeatNoShowStrikes : firstNoShowStrikes;
+      m.noShows = Math.max(0, m.noShows - 1);
+      m.strikes = Math.max(0, (m.strikes ?? before.rawStrikes) - charged);
+      m.provisionalNoShow = false;
+      if (m.strikes === 0) m.lastStrikeAt = undefined;
+    } else {
+      const delta = Math.max(1, Math.floor(opts.reduceBy ?? 1));
+      m.strikes = Math.max(0, (m.strikes ?? before.rawStrikes) - delta);
+      if (m.strikes === 0) {
+        m.noShows = 0;
+        m.provisionalNoShow = false;
+        m.lastStrikeAt = undefined;
+      }
+    }
+    m.reliabilityProjected = true;
+    m.lastReliabilityNoticeTier = undefined;
+    m.lastReliabilityNoticeStrikes = undefined;
+    this.dirty = true;
+    const after = reliabilityRecoveryInfo(this.localReliability(m), now);
+    this.ctx?.log("reliability_cleared", { memberId, mode, actor: opts.actor, beforeStrikes: before.effectiveStrikes, afterStrikes: after.effectiveStrikes });
+    if (opts.notifyMember !== false && before.effectiveStrikes > after.effectiveStrikes && !m.optedOut && !this.isDeclined(m.id)) {
+      const msg = after.effectiveStrikes === 0
+        ? "Good news: support reviewed your account and cleared your reliability strikes. Your standing is back to normal."
+        : `Good news: support reviewed your account and reduced your active reliability strikes to ${after.effectiveStrikes}.`;
+      this.send(m, msg, { type: "info" }, "info");
+    }
+    return { ok: true, before, after };
   }
 
   engineInput(now: number): EngineInput {

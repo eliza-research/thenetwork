@@ -84,7 +84,7 @@
 {"kind": "lookingFor", "text": "I'm dating someone, so just friends", "reading": {"friendship": "MentionWanted", "love": "MentionAbsent", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["friendship"]}, "explicitChoice": true}
 {"kind": "lookingFor", "text": "nothing right now", "reading": {"friendship": "MentionAbsent", "love": "MentionAbsent", "work": "MentionAbsent", "everything": false}, "decision": {"apps": []}}
 {"kind": "lookingFor", "text": "no dating", "reading": {"friendship": "MentionAbsent", "love": "MentionRefused", "work": "MentionAbsent", "everything": false}, "decision": {"apps": []}}
-{"kind": "lookingFor", "text": "no work and no dating, friends", "reading": {"friendship": "MentionWanted", "love": "MentionRefused", "work": "MentionRefused", "everything": false}, "decision": {"apps": ["friendship"]}}
+{"kind": "lookingFor", "text": "no work and no dating, friends", "reading": {"friendship": "MentionRefused", "love": "MentionRefused", "work": "MentionRefused", "everything": false}, "decision": {"apps": []}}
 {"kind": "lookingFor", "text": "dating but not work", "reading": {"friendship": "MentionAbsent", "love": "MentionWanted", "work": "MentionRefused", "everything": false}, "decision": {"apps": ["love"]}, "explicitChoice": true}
 {"kind": "lookingFor", "text": "No idea. Friends I guess", "reading": {"friendship": "MentionWanted", "love": "MentionAbsent", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["friendship"]}}
 {"kind": "lookingFor", "text": "no dating or work, just friends", "reading": {"friendship": "MentionWanted", "love": "MentionRefused", "work": "MentionRefused", "everything": false}, "decision": {"apps": ["friendship"]}, "explicitChoice": true}

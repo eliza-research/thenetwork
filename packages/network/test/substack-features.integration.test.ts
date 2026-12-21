@@ -124,9 +124,33 @@ describe.skipIf(!pgAvailable)("Track 5 integration: Substack features end-to-end
       // Advance 25 hours so waiting threshold clears.
       clock.advance(25 * HOUR);
 
+      // Paused and onlyWhenAsked adult love members must NEVER receive proactive readiness coaching.
+      const pausedPhone = "+12125550604";
+      const onlyAskedPhone = "+12125550605";
+      for (const [ph, nm] of [[pausedPhone, "PausedAvery"], [onlyAskedPhone, "QuietAvery"]] as const) {
+        const j = await svc.accounts.join(APPS.love, { e164: ph, personId: null }, {
+          firstName: nm, age: 29, homeCity: "nyc", consent: { sms: true, version: APPS.love.consent.version },
+        });
+        expect(j.ok).toBe(true);
+      }
+      const pausedPerson = (await svc.accounts.personFor(pausedPhone))!.id;
+      const pausedMember = (await svc.people.getMembership(pausedPerson, "love"))!.memberId;
+      const onlyAskedPerson = (await svc.accounts.personFor(onlyAskedPhone))!.id;
+      const onlyAskedMember = (await svc.people.getMembership(onlyAskedPerson, "love"))!.memberId;
+      await sql`update network.members set participation_state = 'paused', joined_at = ${new Date(T0)} where app_id = 'love' and id = ${pausedMember}`;
+      await sql`update network.members set prefs = jsonb_set(prefs, '{onlyWhenAsked}', 'true'::jsonb), joined_at = ${new Date(T0)} where app_id = 'love' and id = ${onlyAskedMember}`;
+
       const loveRt = svc.runtimeFor("love", "nyc")!;
+      // Proactive readiness coaching is OFF by default during regular tick unless NETWORK_READINESS_COACHING=1.
+      await svc.tick();
+      const beforeOptIn = await sql`select id from network.messages where app_id = 'love' and type = 'readiness_coaching'`;
+      expect(beforeOptIn).toHaveLength(0);
+
       const deliveredLove = await svc.proactiveReadinessCoachingTick(loveRt);
       expect(deliveredLove).toBe(1);
+      // Paused & onlyWhenAsked members got 0 coaching messages.
+      const suppressedCoaching = await sql`select id from network.messages where app_id = 'love' and member_id in (${pausedMember}, ${onlyAskedMember}) and type = 'readiness_coaching'`;
+      expect(suppressedCoaching).toHaveLength(0);
       // Idempotent within the same 7-day bucket.
       expect(await svc.proactiveReadinessCoachingTick(loveRt)).toBe(0);
 
@@ -442,6 +466,16 @@ describe.skipIf(!pgAvailable)("Track 5 integration: Substack features end-to-end
       const mismatchRes = await api("/api/employer/verify/start", { company: "Acme Corp", email: "jordan@unrelated.io" }, mgr.cookie);
       expect(mismatchRes.status).toBe(400);
       expect(await mismatchRes.json()).toEqual({ ok: false, error: "company_domain_mismatch" });
+      expect(sentEmails).toHaveLength(0);
+
+      // Security regression: spoofing OpenAI with an attacker-controlled companyDomain MUST be rejected.
+      const spoofRes = await api("/api/employer/verify/start", {
+        company: "OpenAI",
+        companyDomain: "attacker-owned.xyz",
+        email: "jordan@attacker-owned.xyz",
+      }, mgr.cookie);
+      expect(spoofRes.status).toBe(400);
+      expect(await spoofRes.json()).toEqual({ ok: false, error: "company_domain_mismatch" });
       expect(sentEmails).toHaveLength(0);
 
       // Valid corporate email matching company issues time-bounded OTP via WorkEmailTransport.

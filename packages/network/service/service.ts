@@ -10,7 +10,7 @@ import { signCalendarToken, verifyCalendarToken } from "@thenetwork/core/runtime
 import { isDeepStrictEqual } from "node:util";
 import {
   APP_TO_DOMAIN, buildMeetupIcs, buildMemberExpectationScript, buildPostEventExternalInviteMessage, buildQualityGatedNetworkInviteScript, canonicalizeTagInput, checkChildcareOrRideshareBoundary, checkExternalEventT24Quorum, DAY, DEFAULT_MATCHMAKER_REGISTRY, DEFAULT_MODEL, dispatchLumaCancelEvent, dispatchLumaCreateEvent, dispatchLumaUpdateGuestStatus, dispatchMeetupCancelEvent, dispatchMeetupCreateEvent, dispatchMeetupPollRsvps, DOMAIN_LABELS, DOMAIN_TO_APP, evaluateOpportunityRoute, EXTERNAL_PROSPECT_QUALITY_FLOOR, externalDefaultMinInNetwork, formatAnchorOrQuorumCancel, frontierJudgeLLM, getCity, getCityIds, HOUR, isCareerDomain, isCity, isLoveDomain, isDevLoopbackUrl, isFriendshipDomain, isFrontierProvider, isFrontierReviewModel, isLoopbackHostname, isMinor, isTagAllowedInContext, judgeLLM, judgeModelOf, LAUNCH_CITIES, LeakGuard, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, privacyScopeForTag, providerKeyPresent, RealClock, recommenderLLM, scoreExternalProspect, TAG_BY_ID, timeZoneOf, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
-  type City, type CityId, type Clock, type DomainId, type ExchangeSubCategory, type ExternalEventDraft, type ExternalEventSource, type ExternalProspectMemberCriteria, type ExternalProspectPlatform, type ExternalProspectRecord, type ExternalRecDomain, type ExternalRecKind, type ExternalSourcingState, type Intent, type LLM, type MemberGender, type MemberId, type MemberWorkModes, type PersonaHealthStatus, type StructuredTagRecord, type TagLaneContext, type VenueCategory, type VenuePriceTier, type VenueRecord, type VenueStatus,
+  type City, type CityId, type Clock, type DomainId, type ExchangeSubCategory, type ExternalEventDraft, type ExternalEventSource, type ExternalProspectMemberCriteria, type ExternalProspectPlatform, type ExternalProspectRecord, type ExternalRecDomain, type ExternalRecKind, type ExternalSourcingState, type Intent, type LLM, type MemberGender, type MemberId, type MemberWorkModes, type ParticipationState, type PersonaHealthStatus, type Preferences, type StructuredTagRecord, type TagLaneContext, type VenueCategory, type VenuePriceTier, type VenueRecord, type VenueStatus,
 } from "@thenetwork/core";
 import type { BufferedTrajectoryWriter } from "@thenetwork/core/trajectory";
 import { isProtectedCulturalFacet, maxActiveTagsPerMember, TAG_FACET_TO_SPEC } from "../../core/src/tags/ontology.ts";
@@ -87,7 +87,18 @@ import { profileReviewFromEnv } from "./profile-review-factory.ts";
 import { profileReadRequest, savedProfileText } from "./profile-read.ts";
 import { step as stepProfileRead } from "@thenetwork/core/rules/savedProfileRead";
 import { profileFactEditMayRead, profileFactEditMayReplay } from "@thenetwork/core/rules/profileFactEdit";
-import { memberCommandOwner, memberQuestion, publicNetworkAnswer } from "./member-command.ts";
+import {
+  firstNoShowStrikes,
+  repeatNoShowStrikes,
+} from "@thenetwork/core/rules/qualityAndLeague";
+import {
+  recordReliabilityChange,
+  RELIABILITY_TIME_DECAY_DAYS,
+  reliabilityNoticeMessage,
+  reliabilityRecoveryInfo,
+  type ReliabilityRecoveryInfo,
+} from "../src/member-reliability.ts";
+import { memberCommandOwner, memberQuestion, publicNetworkAnswer, reliabilityDisputeCommand } from "./member-command.ts";
 import { participationCommand, saveParticipationControl } from "./participation-controls.ts";
 import { agentSignalsOpenCase, handleAgentSignalReview, parseAgentSignals, recordAgentSignals } from "./agent-signals.ts";
 import { turnWatchMetrics } from "./turn-watch.ts";
@@ -1397,8 +1408,7 @@ export class NetworkService implements RuntimeHost {
     }
     if (PHOTO_APPS.includes(rt.app.id)) await this.weeklyBias(rt);
     if (rt.matchingAllowed && rt.net.matchingEnabled() && this.readinessCoachingEnabled()) {
-      const photoOnly = !this.externalFallbackEnabled() && this.env.NETWORK_READINESS_COACHING !== "1";
-      await this.proactiveReadinessCoachingTick(rt, { photoOnly }).catch(e => this.log(`[readiness-coaching] pass waits (${rt.id}): ${(e as Error).message}`));
+      await this.proactiveReadinessCoachingTick(rt).catch(e => this.log(`[readiness-coaching] pass waits (${rt.id}): ${(e as Error).message}`));
     }
     if (this.externalFallbackEnabled()) {
       await this.proactiveColdStartFallbackTick(rt).catch(e => this.log(`[fallback] proactive cold-start pass waits (${rt.id}): ${(e as Error).message}`));
@@ -1426,7 +1436,7 @@ export class NetworkService implements RuntimeHost {
 
   private readinessCoachingEnabled(): boolean {
     const raw = this.env.NETWORK_READINESS_COACHING?.trim().toLowerCase();
-    return raw !== "0" && raw !== "false";
+    return raw === "1" || raw === "true";
   }
 
   /**
@@ -1556,6 +1566,9 @@ export class NetworkService implements RuntimeHost {
           joined_at: Date | null;
           age: number | null;
           unanswered_proactive: number;
+          participation_state: ParticipationState;
+          participation_window: unknown;
+          prefs: Partial<Preferences> | null;
           minor_signal_at: Date | null;
           banned: boolean | null;
           staff_held: boolean | null;
@@ -1563,7 +1576,7 @@ export class NetworkService implements RuntimeHost {
           age_conflict: boolean | null;
         })[]>`
           select m.id, m.joined_at, coalesce(a.age, m.age) as age, a.age as matching_age,
-            m.unanswered_proactive,
+            m.unanswered_proactive, m.participation_state, m.participation_window, m.prefs,
             a.minor_signal_at, a.banned, a.staff_held, a.report_held,
             (greatest(a.birth_lower, a.floor_birth_lower) is not null
               and least(a.birth_upper, a.floor_birth_upper) is not null
@@ -1575,6 +1588,8 @@ export class NetworkService implements RuntimeHost {
             and m.home_city = ${city}
             and m.account_status = 'active'
             and not m.opted_out
+            and not (m.participation_state = 'paused' and m.participation_window is null)
+            and not coalesce((m.prefs->>'onlyWhenAsked')::boolean, false)
             and a.minor_signal_at is null
             and not coalesce(a.banned, false)
             and not coalesce(a.staff_held, false)
@@ -1613,6 +1628,8 @@ export class NetworkService implements RuntimeHost {
     let delivered = 0;
     for (const member of activeMembers) {
       const memberId = member.id as MemberId;
+      if (effectiveParticipation(member, now).state === "paused") continue;
+      if (member.prefs?.onlyWhenAsked === true) continue;
       if (activeOppMembers.has(memberId) || activeGatheringMembers.has(memberId) || awaitingMembers.has(memberId)) continue;
       if ((member.unanswered_proactive ?? 0) >= 2) continue;
       if (member.age_conflict === true || birthFieldsOf(member, now).ageConflict === true) continue;
@@ -3848,7 +3865,8 @@ export class NetworkService implements RuntimeHost {
     const survey = dedicated ? undefined : interruptionFeedbackAnswer(ev.text);
     const surveyApp = survey && isAppId(survey.app) ? survey.app : undefined;
     const intent = !ev.mediaUrls?.length ? memberQuestion(ev.text) : undefined;
-    const namesNetwork = !!this.inboundTurn() && (intent?.namedNetwork || intent?.kind === "choice");
+    const bareChoice = intent?.kind === "choice" && "bare" in intent && intent.bare === true;
+    const namesNetwork = !!this.inboundTurn() && (intent?.namedNetwork || (intent?.kind === "choice" && !bareChoice));
     const keywordApp = dedicated || profileApp || surveyApp ? undefined : namesNetwork ? "ntwrk" : this.namedApp(ev.text);
     const e164 = normalizePhone(ev.from);
     const bare = lower(ev.text.trim()).replace(/[.!?]+$/, "");
@@ -4881,8 +4899,12 @@ export class NetworkService implements RuntimeHost {
       }
       const directNetwork = signedDirect && !reportReply && rt.app.id === "ntwrk" && !ev.mediaUrls?.length;
       const question = directNetwork ? memberQuestion(ev.text) : undefined;
-      const offerOnly = question?.kind === "skip" || question?.kind === "undecided";
-      if (directNetwork && (!offerOnly || signedDirect.serviceChoiceAnswered)
+      const soloQuestion = question?.kind === "solo";
+      const bareChoice = question?.kind === "choice" && "bare" in question && question.bare === true;
+      const offerOnly = question?.kind === "skip" || question?.kind === "undecided" || bareChoice;
+      const activePrompt = n.member(memberId).awaiting !== undefined;
+      const canAnswerBareChoice = !bareChoice || (!!signedDirect && !activePrompt && !!await this.pendingOf(signedDirect.from, "looking_for", "ntwrk"));
+      if (directNetwork && !soloQuestion && (!offerOnly || (bareChoice ? canAnswerBareChoice : signedDirect.serviceChoiceAnswered))
         && (question || (/^join\s/i.test(ev.text.trim()) && this.namedApp(ev.text) === "ntwrk"))
         && rt.signedMemberTurn(memberId, rowId)) {
         rt.unit.memberCommand = async tx => {
@@ -4892,6 +4914,71 @@ export class NetworkService implements RuntimeHost {
           rt.guardedSystemReply(memberId, `sys:${rowId}`, body, "membership_status");
         };
         return "membership_status" as const;
+      }
+      const relDispute = commandText && signedDirect && !ev.mediaUrls?.length ? reliabilityDisputeCommand(ev.text) : undefined;
+      if (relDispute && signedDirect && rt.signedMemberTurn(memberId, rowId)) {
+        rt.unit.memberCommand = async tx => {
+          const accounts = this.accountsFor(tx);
+          const binding = await memberCommandOwner(tx, accounts, { app: rt.app, memberId, e164: signedDirect.from });
+          if (!binding?.member) return;
+          const saved = await accounts.getMemberReliability(binding.person.id);
+          const stored = saved ? {
+            noShows: 0,
+            completedSinceLastNoShow: saved.cleanStreak,
+            strikes: saved.strikes,
+            lateCancels4h: saved.lateCancels4h,
+            lateCancels24h: saved.lateCancels24h,
+            rescheduleChurn: saved.rescheduleChurn,
+            resolved90d: saved.resolved90d,
+            completed90d: saved.completed90d,
+            provisionalNoShow: saved.provisionalNoShow,
+            updatedAt: saved.updatedAt,
+            lastStrikeAt: saved.updatedAt,
+          } : undefined;
+          const info = n.reliabilityStatus(memberId, stored) ?? reliabilityRecoveryInfo({
+            noShows: 0,
+            completedSinceLastNoShow: saved?.cleanStreak ?? 0,
+            strikes: saved?.strikes ?? 0,
+            provisionalNoShow: saved?.provisionalNoShow ?? false,
+            ...(saved?.updatedAt !== undefined ? { updatedAt: saved.updatedAt, lastStrikeAt: saved.updatedAt } : {}),
+          }, this.clock.now());
+          if (relDispute.kind === "dispute") {
+            await this.audit.write({
+              at: this.clock.now(),
+              actor: memberId,
+              roles: [],
+              action: "member_reliability_dispute",
+              targetType: "member",
+              targetId: memberId,
+              mode: "real",
+              ok: true,
+              app: rt.app.id,
+              detail: {
+                effectiveStrikes: info.effectiveStrikes,
+                rawStrikes: info.rawStrikes,
+                tier: info.tier,
+                daysUntilCoolOffLifts: info.daysUntilCoolOffLifts,
+              },
+            }).catch(() => {});
+          }
+          let body: string;
+          if (info.effectiveStrikes <= 0 && info.tier === "RelOk") {
+            body = "Your reliability standing is clear (0 active strikes). No cool-off or restrictions are active on your account.";
+          } else if (relDispute.kind === "dispute") {
+            const expiry = info.daysUntilCoolOffLifts !== null
+              ? `Your cool-off also lifts automatically in ${info.daysUntilCoolOffLifts} ${info.daysUntilCoolOffLifts === 1 ? "day" : "days"} (1 strike expires every ${RELIABILITY_TIME_DECAY_DAYS} clean days).`
+              : info.daysUntilNextDecay !== null
+                ? `Your next strike expires automatically in ${info.daysUntilNextDecay} ${info.daysUntilNextDecay === 1 ? "day" : "days"} (1 strike every ${RELIABILITY_TIME_DECAY_DAYS} clean days).`
+                : `1 strike expires automatically every ${RELIABILITY_TIME_DECAY_DAYS} clean days.`;
+            body = `I’ve logged your mistaken no-show dispute for support review (${info.effectiveStrikes} active ${info.effectiveStrikes === 1 ? "strike" : "strikes"}). ${expiry} You can also text HELP for direct support.`;
+          } else {
+            body = reliabilityNoticeMessage(info)
+              ?? `You currently have ${info.effectiveStrikes} active reliability ${info.effectiveStrikes === 1 ? "strike" : "strikes"}. 1 strike expires automatically every ${RELIABILITY_TIME_DECAY_DAYS} clean days, and every 2 clean attendances also clears a strike.`;
+          }
+          rt.unit.inbound = inbound;
+          rt.guardedSystemReply(memberId, `sys:${rowId}`, body, "reliability_dispute");
+        };
+        return "handled" as const;
       }
       const careerSearch = commandText && isCareerDomain(rt.app.id) && careerSearchCommand(ev.text);
       if (careerSearch) {
@@ -5172,7 +5259,10 @@ export class NetworkService implements RuntimeHost {
             const useFallback = this.env.NETWORK_EXTERNAL_FALLBACK === "1" || this.env.NETWORK_EXTERNAL_FALLBACK === "true"
               ? this.fallback
               : undefined;
-            const reply = await soloConciergeReply(tx, accounts, owner, soloEvents, now, ev.receivedAt, useFallback, { statedArea: n.member(memberId).learned.area });
+            const reply = await soloConciergeReply(tx, accounts, owner, soloEvents, now, ev.receivedAt, useFallback, {
+              statedArea: n.member(memberId).learned.area,
+              excludeMessageId: `sys:${rowId}`,
+            });
             if (!reply) return;
             rt.unit.inbound = inbound;
             rt.collectedMemberReply(memberId, `sys:${rowId}`, reply.body, "solo_events", reply.publicLinks);
@@ -5400,10 +5490,46 @@ export class NetworkService implements RuntimeHost {
             case "DifferentAppLine":
               body = `This line is for ${rt.app.name}. Ask for that profile here.`;
               break;
-            case "ShowOwnProfile":
+            case "ShowOwnProfile": {
               if (!e164 || !own) return "handled" as const;
-              body = savedProfileText(rt.app, own.membership, await this.accounts.lowestAge(e164, own.person));
+              const [age, domainRows, profileDetails] = await Promise.all([
+                this.accounts.lowestAge(e164, own.person),
+                this.people.listMemberDomains(own.person.id).catch(() => []),
+                rt.scoped(async tx => {
+                  const [tagRows, facetRows, intentRows] = await Promise.all([
+                    tx<{ tag_id: string }[]>`
+                      select distinct tag_id from network.entity_tags
+                      where app_id = ${rt.app.id} and member_id = ${memberId} and entity_type = 'member'
+                      order by tag_id limit 20`.catch(() => []),
+                    tx<{ kind: string; value: string }[]>`
+                      select kind, value from network.facets
+                      where app_id = ${rt.app.id} and member_id = ${memberId}
+                        and kind in ('availability_pattern', 'boundary') and status = 'confirmed'
+                      order by observed_at desc, id limit 20`.catch(() => []),
+                    tx<{ objective: string }[]>`
+                      select objective from network.intents
+                      where app_id = ${rt.app.id} and member_id = ${memberId} and status = 'active'
+                      order by created_at desc, id limit 10`.catch(() => []),
+                  ]);
+                  return { tagRows, facetRows, intentRows };
+                }).catch(() => ({ tagRows: [], facetRows: [], intentRows: [] })),
+              ]);
+              const entityTags = profileDetails.tagRows.map(r => TAG_BY_ID.get(r.tag_id)?.label ?? r.tag_id);
+              const availability = profileDetails.facetRows.filter(f => f.kind === "availability_pattern").map(f => f.value);
+              const redLines = profileDetails.facetRows.filter(f => f.kind === "boundary").map(f => f.value);
+              const activeLanes = domainRows
+                .filter(d => d.enabled)
+                .map(d => DOMAIN_LABELS[d.domain] ?? d.domain);
+              const activeIntents = profileDetails.intentRows.map(i => i.objective);
+              body = savedProfileText(rt.app, own.membership, age, {
+                entityTags,
+                redLines,
+                availability,
+                activeLanes,
+                activeIntents,
+              });
               break;
+            }
             default:
               return "handled" as const;
           }
@@ -5831,7 +5957,7 @@ export class NetworkService implements RuntimeHost {
     });
     const requestHome = async (): Promise<InboundOutcome> => {
       if (name || age !== undefined) {
-        await this.people.putPending({ phoneHash: key, kind: "join", app: app.id, name: name ?? null, age: age ?? null, birthDate: birthDate ?? null, at: t });
+        await this.people.putPending({ phoneHash: key, kind: "join", app: app.id, name: name ?? null, age: age ?? null, birthDate: birthDate ?? null, ...(hasSmsAttribution ? { attribution: mergedSmsAttribution } : {}), at: t });
       }
       const cityQuestion = name && age !== undefined ? "Which home city should I use? Reply New York, San Francisco, Los Angeles, Chicago or Miami. You can also skip signup." : ALL_LAUNCH_CITIES_HOME_ASK;
       await this.direct(rt, ev.from, cityQuestion, `sys:${rowId}`, "reply");
@@ -5932,18 +6058,15 @@ export class NetworkService implements RuntimeHost {
     if (welcomed.phase === "JoinedWithLookingFor") {
       const effectiveAge = Math.min(age, check.effective ?? age);
       const askText = lookingForAsk(effectiveAge);
-      if (isMinor(effectiveAge)) {
-        await this.memberMessage(rt, membership.memberId, ev, rowId, undefined);
-        await rt.unitOfWork(() => { rt.system(membership.memberId, `ask:${rowId}`, askText, "reply", "info"); });
-      } else {
-        const greeting = `Hi ${name}, you’re in ${app.name}. ${rt.matchingAllowed ? "" : "New introductions are paused. "}Ask “Anything fun this week?” for a solo idea.`;
-        await rt.unitOfWork(async n => {
-          n.registerJoined(membership.memberId as MemberId);
-          rt.unit.inbound = { id: rowId, member_id: membership.memberId, direction: "inbound", channel: ev.transport === "sms" ? "sms" : "imessage", body: ev.text, status: "received", type: null, opportunity_id: null, proactive: false, system: false, ts: new Date(t) };
-          rt.system(membership.memberId, `welcome:${rowId}`, greeting, "reply", "info");
-          rt.system(membership.memberId, `ask:${rowId}`, askText, "reply", "info");
-        });
-      }
+      // Emit a single combined `ask:${rowId}` reply so /internal/turn-receipt binds
+      // Blooio provider_message_ids (bindReplyParents requires replyCount === 1) and
+      // real quote-replies to the service offer resolve cleanly via resolveThreadParent.
+      const greeting = `Hi ${name}, you’re in ${app.name}. ${rt.matchingAllowed ? "" : "New introductions are paused. "}Ask “Anything fun this week?” for a solo idea.`;
+      await rt.unitOfWork(async n => {
+        n.registerJoined(membership.memberId as MemberId);
+        rt.unit.inbound = { id: rowId, member_id: membership.memberId, direction: "inbound", channel: ev.transport === "sms" ? "sms" : "imessage", body: ev.text, status: "received", type: null, opportunity_id: null, proactive: false, system: false, ts: new Date(t) };
+        rt.system(membership.memberId, `ask:${rowId}`, `${greeting}\n\n${askText}`, "reply", "info");
+      });
       await this.people.putPending({ phoneHash: key, kind: "looking_for", app: "ntwrk", name: null, age: null, at: t });
     } else {
       await this.memberMessage(rt, membership.memberId, ev, rowId, undefined);
@@ -6391,6 +6514,136 @@ export class NetworkService implements RuntimeHost {
         at: flagged.at,
       });
     }
+  }
+
+  /** Inspect a member's effective reliability status and 30-day rolling strike decay schedule. */
+  async memberReliabilityStatus(rt: NetworkRuntime, memberId: MemberId): Promise<ReliabilityRecoveryInfo | undefined> {
+    const targetRt = await this.runtimeOfMember(rt.app.id, memberId) ?? rt;
+    const personId = await this.personOfMember(targetRt, memberId);
+    const saved = personId ? await this.accounts.getMemberReliability(personId) : undefined;
+    const stored = saved ? {
+      noShows: 0,
+      completedSinceLastNoShow: saved.cleanStreak,
+      strikes: saved.strikes,
+      lateCancels4h: saved.lateCancels4h,
+      lateCancels24h: saved.lateCancels24h,
+      rescheduleChurn: saved.rescheduleChurn,
+      resolved90d: saved.resolved90d,
+      completed90d: saved.completed90d,
+      provisionalNoShow: saved.provisionalNoShow,
+      updatedAt: saved.updatedAt,
+      lastStrikeAt: saved.updatedAt,
+    } : undefined;
+    const fromNet = await targetRt.readState(n => n.reliabilityStatus(memberId, stored));
+    if (fromNet) return fromNet;
+    if (!stored) return undefined;
+    return reliabilityRecoveryInfo(stored, this.clock.now());
+  }
+
+  /**
+   * Staff action: clear or reduce a member's reliability strikes (e.g. after confirming a mistaken no-show dispute).
+   * Updates both the shared `platform.member_reliability` ledger and in-memory Network state immediately.
+   */
+  async clearMemberReliability(
+    user: StaffUser,
+    rt: NetworkRuntime,
+    memberId: MemberId,
+    opts: { note: string; mode?: "clear_all" | "reverse_no_show" | "reduce_strikes"; reduceBy?: number; notifyMember?: boolean },
+  ): Promise<{ ok: true; memberId: MemberId; before: ReliabilityRecoveryInfo; after: ReliabilityRecoveryInfo } | { ok: false; reason: string }> {
+    const targetRt = await this.runtimeOfMember(rt.app.id, memberId) ?? rt;
+    const mode = opts.mode ?? "clear_all";
+    const now = this.clock.now();
+    await this.audit.write({
+      at: now,
+      actor: user.id,
+      roles: user.roles,
+      action: "clear_reliability",
+      targetType: "member",
+      targetId: memberId,
+      mode: "real",
+      ok: true,
+      app: targetRt.app.id,
+      reason: opts.note,
+      detail: { mode, ...(opts.reduceBy !== undefined ? { reduceBy: opts.reduceBy } : {}), phase: "requested" },
+    });
+    const personId = await this.personOfMember(targetRt, memberId);
+    const saved = personId ? await this.accounts.getMemberReliability(personId) : undefined;
+    const beforeStored = saved ? {
+      noShows: 0,
+      completedSinceLastNoShow: saved.cleanStreak,
+      strikes: saved.strikes,
+      lateCancels4h: saved.lateCancels4h,
+      lateCancels24h: saved.lateCancels24h,
+      rescheduleChurn: saved.rescheduleChurn,
+      resolved90d: saved.resolved90d,
+      completed90d: saved.completed90d,
+      provisionalNoShow: saved.provisionalNoShow,
+      updatedAt: saved.updatedAt,
+      lastStrikeAt: saved.updatedAt,
+    } : undefined;
+    const netResult = await targetRt.unitOfWork(n => n.clearReliability(memberId, {
+      mode,
+      ...(opts.reduceBy !== undefined ? { reduceBy: opts.reduceBy } : {}),
+      actor: user.id,
+      note: opts.note,
+      notifyMember: opts.notifyMember,
+    }));
+    if (!netResult.ok) {
+      await this.audit.write({
+        at: now,
+        actor: user.id,
+        roles: user.roles,
+        action: "clear_reliability",
+        targetType: "member",
+        targetId: memberId,
+        mode: "real",
+        ok: false,
+        app: targetRt.app.id,
+        reason: opts.note,
+        detail: { mode, phase: "result", error: netResult.reason },
+      }).catch(() => {});
+      return netResult;
+    }
+    if (personId && saved) {
+      const next = mode === "clear_all"
+        ? recordReliabilityChange(beforeStored!, "staff_clear", now)
+        : mode === "reverse_no_show"
+          ? recordReliabilityChange(beforeStored!, "reverse_confirmed_no_show", now)
+          : {
+            ...beforeStored!,
+            strikes: Math.max(0, (beforeStored!.strikes ?? 0) - Math.max(1, Math.floor(opts.reduceBy ?? 1))),
+            provisionalNoShow: false,
+            updatedAt: now,
+          };
+      await this.accounts.upsertMemberReliability({
+        personId,
+        phoneHash: saved.phoneHash,
+        strikes: next.strikes ?? 0,
+        lateCancels4h: next.lateCancels4h ?? 0,
+        lateCancels24h: next.lateCancels24h ?? 0,
+        rescheduleChurn: next.rescheduleChurn ?? 0,
+        cleanStreak: next.completedSinceLastNoShow,
+        resolved90d: next.resolved90d ?? 0,
+        completed90d: next.completed90d ?? 0,
+        provisionalNoShow: next.provisionalNoShow === true,
+        at: next.strikes ? (saved.updatedAt ?? now) : now,
+      });
+    }
+    const afterInfo = (await this.memberReliabilityStatus(targetRt, memberId)) ?? netResult.after;
+    await this.audit.write({
+      at: now,
+      actor: user.id,
+      roles: user.roles,
+      action: "clear_reliability",
+      targetType: "member",
+      targetId: memberId,
+      mode: "real",
+      ok: true,
+      app: targetRt.app.id,
+      reason: opts.note,
+      detail: { mode, phase: "result", beforeStrikes: netResult.before.effectiveStrikes, afterStrikes: afterInfo.effectiveStrikes },
+    }).catch(() => {});
+    return { ok: true, memberId, before: netResult.before, after: afterInfo };
   }
 
   async liftHold(user: StaffUser, memberId: MemberId, note?: string, rt = this.main) {
@@ -7440,7 +7693,7 @@ export class NetworkService implements RuntimeHost {
           this.clock.now(),
           input.receivedAt,
           useFallback,
-          { replay: true, statedArea },
+          { replay: true, statedArea, excludeMessageId: `sys:in:${input.channel}:${input.messageId}` },
         ))).catch(() => null);
         if (live === null) return json({error: "concierge_unavailable", retryable: true}, 503);
         const available = typeof live === "object" && live !== null;
@@ -7676,6 +7929,15 @@ export class NetworkService implements RuntimeHost {
           withGroupingEvidence: async run => await rt.readState(net => run((ids, now) => net.gatheringGroupingEvidence(ids, now))),
         });
         if (grouping) return grouping;
+      }
+      const memberRelGet = path.match(/^\/members\/([^/]+)\/reliability$/);
+      if (req.method === "GET" && memberRelGet) {
+        const no = need(["admin", "safety", "reviewer"]); if (no) return no;
+        let memberId: string;
+        try { memberId = decodeURIComponent(memberRelGet[1]!); } catch { return json({ ok: false, error: "invalid_id" }, 400); }
+        if (!memberId || memberId.length > 200) return json({ ok: false, error: "invalid_id" }, 400);
+        const status = await this.memberReliabilityStatus(rt, memberId as MemberId);
+        return status ? json({ ok: true, memberId, reliability: status }) : json({ ok: false, error: "unknown_member" }, 404);
       }
       if (req.method === "GET" && path === "/health") {
         const no = need(["admin", "reviewer", "safety", "analyst"]); if (no) return no;
@@ -8314,6 +8576,25 @@ export class NetworkService implements RuntimeHost {
         const revision = b.revision;
         if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0 || oppId.length > 200) return json({ ok: false, error: "invalid_review" }, 400);
         return result(await this.stopReview(user, oppId, revision, rt));
+      }
+      const memberRelClear = path.match(/^\/members\/([^/]+)\/reliability\/clear$/);
+      if (path === "/reliability/clear" || memberRelClear) {
+        const no = need(["admin", "safety"]); if (no) return no;
+        const b = await body(req) as Record<string, any> | undefined;
+        if (!b) return json({ ok: false, error: "invalid_json" }, 400);
+        let memberId: string | undefined;
+        if (memberRelClear) {
+          try { memberId = decodeURIComponent(memberRelClear[1]!); } catch { return json({ ok: false, error: "invalid_id" }, 400); }
+        } else if (typeof b.memberId === "string") {
+          memberId = b.memberId;
+        }
+        if (!memberId || memberId.length > 200) return json({ ok: false, error: "memberId_required" }, 400);
+        if (typeof b.note !== "string" || b.note.trim().length < 5 || b.note.length > 2000) return json({ ok: false, error: "note_required" }, 400);
+        const mode = b.mode === "reverse_no_show" || b.mode === "reduce_strikes" || b.mode === "clear_all" ? b.mode : "clear_all";
+        const reduceBy = typeof b.reduceBy === "number" && Number.isInteger(b.reduceBy) && b.reduceBy > 0 ? b.reduceBy : undefined;
+        const notifyMember = typeof b.notifyMember === "boolean" ? b.notifyMember : true;
+        const r = await this.clearMemberReliability(user, rt, memberId as MemberId, { note: b.note.trim(), mode, reduceBy, notifyMember });
+        return json(r, r.ok ? 200 : 404);
       }
       if (path === "/safety/lift" || path === "/safety/close") {
         const b = await body(req) as Record<string, any> | undefined;

@@ -102,7 +102,7 @@ describe.skipIf(!pgAvailable)("The Network <-> AutoGTM integration bridge (isola
     };
   }
 
-  test("enforces dedicated GTM_BRIDGE_SECRET auth (HMAC + Bearer), fails closed without secret, rejects staff tokens", async () => {
+  test("enforces dedicated GTM_BRIDGE_SECRET HMAC replay-protected auth, rejects static Bearer by default, fails closed without secret, rejects staff tokens", async () => {
     const url = `http://api.example.test${GTM_BRIDGE_PATHS.supplyDeficits}`;
 
     // Missing secret -> 503 fail closed
@@ -117,13 +117,26 @@ describe.skipIf(!pgAvailable)("The Network <-> AutoGTM integration bridge (isola
     );
     expect(wrongBearer.status).toBe(401);
 
-    // Valid Bearer GTM_BRIDGE_SECRET -> 200 with no-store
-    const goodBearer = await handleGtmBridgeRequest(
+    // Static Bearer GTM_BRIDGE_SECRET is REJECTED by default (HMAC required!)
+    const staticBearerBlocked = await handleGtmBridgeRequest(
       makeDeps(),
       new Request(url, { headers: { authorization: `Bearer ${BRIDGE_SECRET}` } }),
     );
-    expect(goodBearer.status).toBe(200);
-    expect(goodBearer.headers.get("cache-control")).toBe("no-store");
+    expect(staticBearerBlocked.status).toBe(401);
+
+    // Explicit dev-only test flag allows static Bearer in dev ONLY (never in production/staging!)
+    const devBearer = await handleGtmBridgeRequest(
+      makeDeps({ GTM_BRIDGE_ALLOW_STATIC_BEARER: "1" }),
+      new Request(url, { headers: { authorization: `Bearer ${BRIDGE_SECRET}` } }),
+    );
+    expect(devBearer.status).toBe(200);
+    expect(devBearer.headers.get("cache-control")).toBe("no-store");
+
+    const prodBearerBlocked = await handleGtmBridgeRequest(
+      makeDeps({ PLATFORM_ENV: "production", GTM_BRIDGE_ALLOW_STATIC_BEARER: "1" }),
+      new Request(url, { headers: { authorization: `Bearer ${BRIDGE_SECRET}` } }),
+    );
+    expect(prodBearerBlocked.status).toBe(401);
 
     // Valid HMAC-signed headers -> 200
     const pathWithQuery = `${GTM_BRIDGE_PATHS.supplyDeficits}?city=nyc`;
@@ -139,6 +152,14 @@ describe.skipIf(!pgAvailable)("The Network <-> AutoGTM integration bridge (isola
       new Request(`http://api.example.test${pathWithQuery}`, { headers: hmacHeaders }),
     );
     expect(goodHmac.status).toBe(200);
+
+    // Replaying the exact same HMAC request ID within the skew window -> 401 replayed
+    const replayedHmac = await handleGtmBridgeRequest(
+      makeDeps(),
+      new Request(`http://api.example.test${pathWithQuery}`, { headers: hmacHeaders }),
+    );
+    expect(replayedHmac.status).toBe(401);
+    expect(await replayedHmac.json()).toMatchObject({ ok: false, error: "replayed" });
 
     // Tampered query string fails HMAC even when Bearer header is also present
     const tamperedQuery = await handleGtmBridgeRequest(
@@ -628,6 +649,103 @@ describe.skipIf(!pgAvailable)("The Network <-> AutoGTM integration bridge (isola
     expect(received.sort()).toEqual(expected.sort());
     expect(await (await get(cursor)).json()).toMatchObject({ items: [], hasMore: false });
     expect((await get(cursor + "~broken")).status).toBe(400);
+  });
+
+  test("suppressions fail closed in non-dev when GTM_SUPPRESSION_HMAC_KEY is missing or <32 bytes, RLS blocks unscoped reads, and telemetry cardinality is capped", async () => {
+    const getPath = `${GTM_BRIDGE_PATHS.suppressions}?limit=10`;
+    for (const badEnv of [
+      { PLATFORM_ENV: "production", GTM_SUPPRESSION_HMAC_KEY: undefined },
+      { PLATFORM_ENV: "staging", GTM_SUPPRESSION_HMAC_KEY: undefined },
+      { PLATFORM_ENV: "production", GTM_SUPPRESSION_HMAC_KEY: "too-short-key" },
+      { PLATFORM_ENV: "dev", GTM_SUPPRESSION_HMAC_KEY: "too-short-key" },
+    ]) {
+      const pullRes = await handleGtmBridgeRequest(
+        makeDeps(badEnv),
+        new Request(`http://api.example.test${getPath}`, {
+          headers: signGtmBridgeHeaders(BRIDGE_SECRET, { method: "GET", path: getPath, id: randomUUID(), body: "", nowS }),
+        }),
+      );
+      expect(pullRes.status).toBe(503);
+      expect(await pullRes.json()).toEqual({ ok: false, error: "gtm_suppression_key_not_configured" });
+
+      const pushBody = JSON.stringify({
+        digestScheme: "sha256",
+        items: [{ digest: "a".repeat(64), channel: "phone", reason: "stop", permanent: true }],
+      });
+      const pushRes = await handleGtmBridgeRequest(
+        makeDeps(badEnv),
+        new Request(`http://api.example.test${GTM_BRIDGE_PATHS.suppressions}`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            ...signGtmBridgeHeaders(BRIDGE_SECRET, { method: "POST", path: GTM_BRIDGE_PATHS.suppressions, id: randomUUID(), body: pushBody, nowS }),
+          },
+          body: pushBody,
+        }),
+      );
+      expect(pushRes.status).toBe(503);
+      expect(await pushRes.json()).toEqual({ ok: false, error: "gtm_suppression_key_not_configured" });
+
+      expect(await recordBridgeSuppressionDigest(sql, badEnv, {
+        channel: "phone", rawContact: "+12125550999", source: "network", reason: "stopped", atMs: nowMs,
+      })).toBeUndefined();
+    }
+
+    // 0137 RLS policies must NOT contain a bare `using (true)` bypass and must hide rows from unscoped network_service.
+    const policies = await sql<{ tablename: string; policyname: string; qual: string | null }[]>`
+      select tablename, policyname, qual
+      from pg_policies
+      where schemaname = 'platform' and tablename in ('gtm_suppression_digests', 'site_telemetry_daily')
+    `;
+    expect(policies.length).toBeGreaterThan(0);
+    for (const pol of policies) {
+      expect(pol.qual?.trim()).not.toBe("true");
+    }
+    const unscopedCount = await sql.begin(async tx => {
+      await tx`set local role network_service`;
+      const [row] = await tx<{ n: number }[]>`select count(*)::int as n from platform.gtm_suppression_digests`;
+      return Number(row?.n ?? -1);
+    });
+    expect(unscopedCount).toBe(0);
+
+    // Telemetry cardinality cap bounds distinct daily buckets per (day, app_id) into an __overflow__ bucket.
+    const telPath = GTM_BRIDGE_PATHS.telemetry;
+    const capDay = new Date(nowMs + 2 * 86_400_000).toISOString().slice(0, 10);
+    const capNowMs = nowMs + 2 * 86_400_000;
+    const capNowS = Math.floor(capNowMs / 1000);
+    for (let i = 0; i < 8; i++) {
+      const payload = JSON.stringify({
+        app: "career",
+        event: "page_view",
+        utmSource: "spam",
+        utmContent: `unique_cut_${i}`,
+        ref: `ref_${i}`,
+        ts: capNowMs,
+      });
+      const signed = await signProxyHeaders(PROXY_SECRET, {
+        method: "POST",
+        path: telPath,
+        host: "peon.biz",
+        ip: "198.51.100.30",
+        ts: capNowS,
+      });
+      const res = await handleGtmBridgeRequest(
+        { ...makeDeps(), now: () => capNowMs, maxTelemetryDailyBuckets: 3 },
+        new Request(`http://api.example.test${telPath}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", ...signed },
+          body: payload,
+        }),
+      );
+      expect(res.status).toBe(204);
+    }
+    const [capCheck] = await sql<{ buckets: number; total: number }[]>`
+      select count(*)::int as buckets, sum(event_count)::int as total
+      from platform.site_telemetry_daily
+      where app_id = 'career' and day = ${capDay}::date
+    `;
+    expect(capCheck!.buckets).toBeLessThanOrEqual(4);
+    expect(capCheck!.total).toBe(8);
   });
 
 });

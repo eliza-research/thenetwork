@@ -1903,14 +1903,23 @@ export class NetworkRuntime {
         continue;
       }
       const saved = await accounts.getMemberReliability(change.personId);
-      const current: ReliabilityEvidence = { ...saved, noShows: 0, completedSinceLastNoShow: saved?.cleanStreak ?? 0 };
+      const current: ReliabilityEvidence = {
+        ...saved,
+        noShows: 0,
+        completedSinceLastNoShow: saved?.cleanStreak ?? 0,
+        ...(saved?.updatedAt !== undefined ? { updatedAt: saved.updatedAt, lastStrikeAt: saved.updatedAt } : {}),
+      };
       const legacy = projection.has(change.memberId) ? undefined : change.legacy;
-      const before = legacy && (!saved || reliabilityEvidenceMoreRestrictive(legacy, current))
+      const now = this.clock.now();
+      const before = legacy && (!saved || reliabilityEvidenceMoreRestrictive(legacy, current, now))
         ? { ...current, ...legacy, strikes: legacy.strikes } : current;
-      const next = recordReliabilityChange(before, change.kind);
+      const next = recordReliabilityChange(before, change.kind, now);
       if (!saved && next.strikes === 0) continue;
+      const at = change.kind === "clean_attendance"
+        ? (saved?.updatedAt ?? before.lastStrikeAt ?? now)
+        : (next.lastStrikeAt ?? next.updatedAt ?? now);
       await accounts.upsertMemberReliability({ ...next, personId: change.personId, phoneHash: owner.phone_hash,
-        strikes: next.strikes ?? 0, cleanStreak: next.completedSinceLastNoShow });
+        strikes: next.strikes ?? 0, cleanStreak: next.completedSinceLastNoShow, at });
       if (legacy) projection.set(change.memberId, true);
     }
     if (projection.size) {

@@ -28,7 +28,7 @@ export function profileReadRequest(
   for (let i = 0; i < 2; i++)
     t = t.replace(/[.,;!?\s]+(?:thank you|thanks|right now|real quick|please|asap|pls|now)$/u, "").trim();
   // A verbatim-read qualifier leaves the subject and all ownership checks intact.
-  t = t.replace(/\s+exactly as (?:it is|it's) saved$/u, "");
+  t = t.replace(/\s+(?:verbatim|(?:exactly\s+)?as\s+(?:(?:it\s+is|it's)\s+)?(?:saved|stored))$/u, "");
   const read =
     /^(?:please )?(?:show|read|check|view|see)(?: me| back| me back)? (.+)$/u.exec(t) ??
     /^(?:please )?(?:let me|i want to|i'd like to|i would like to) (?:see|view|check|read) (.+)$/u.exec(t) ??
@@ -70,23 +70,68 @@ function clipText(value: string, maxLen: number): string {
   return `${value.slice(0, maxLen - 1).replace(/[\uD800-\uDBFF]$/, "").trimEnd()}…`;
 }
 
+export interface SavedProfileExtras {
+  entityTags?: readonly string[];
+  redLines?: readonly string[];
+  availability?: readonly string[];
+  activeLanes?: readonly string[];
+  activeIntents?: readonly string[];
+}
+
+const INTERNAL_TAG_PREFIX_RE = /^(?:verify|safety|appearance|photo_readiness|hv|review):/i;
+
+function dedupeClean(values: readonly string[] | undefined): string[] | undefined {
+  if (!values?.length) return undefined;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of values) {
+    const clean = raw.trim();
+    if (!clean || INTERNAL_TAG_PREFIX_RE.test(clean)) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+  }
+  return out.length ? out : undefined;
+}
+
+function compactListLine(label: string, items: readonly string[] | undefined, maxShown: number, maxChars: number): string | undefined {
+  if (!items?.length) return undefined;
+  const shown = items.slice(0, maxShown);
+  const extra = items.length - shown.length;
+  return clipText(`${label}: ${shown.join(", ")}${extra > 0 ? ` (+${extra} more)` : ""}`, maxChars);
+}
+
 function compactProfileText(
   app: AppInfo,
-  parts: { title: string; about?: string; interests?: string[]; zip?: string },
+  parts: {
+    title: string;
+    about?: string;
+    interests?: string[];
+    entityTags?: string[];
+    redLines?: string[];
+    availability?: string[];
+    activeLanes?: string[];
+    activeIntents?: string[];
+    zip?: string;
+  },
 ): string {
   const header = `Here is your saved ${app.name} profile (summary):`;
   const footer = "I left it unchanged.";
-  const fixed = [parts.title, parts.zip ? `Postal code: ${parts.zip}` : undefined].filter((v): v is string => !!v);
-  const interestItems = parts.interests ?? [];
-  let interestsLine: string | undefined;
-  if (interestItems.length) {
-    const shown = interestItems.slice(0, 6);
-    const extra = interestItems.length - shown.length;
-    interestsLine = `Interests: ${shown.join(", ")}${extra > 0 ? ` (+${extra} more)` : ""}`;
-    interestsLine = clipText(interestsLine, 240);
-  }
-  const assemble = (about?: string) => {
-    const lines = [...fixed, about, interestsLine].filter((v): v is string => !!v);
+  const fixed = [
+    parts.title,
+    compactListLine("Active lanes", parts.activeLanes, 4, 100),
+    parts.zip ? `Postal code: ${parts.zip}` : undefined,
+  ].filter((v): v is string => !!v);
+  const extraLines = [
+    compactListLine("Interests", parts.interests, 6, 200),
+    compactListLine("Tags", parts.entityTags, 6, 200),
+    compactListLine("Red lines", parts.redLines, 5, 180),
+    compactListLine("Availability", parts.availability, 4, 160),
+    compactListLine("Active intents", parts.activeIntents, 3, 200),
+  ].filter((v): v is string => !!v);
+  const assemble = (about?: string, extras: readonly string[] = extraLines) => {
+    const lines = [...fixed, about, ...extras].filter((v): v is string => !!v);
     return `${header}\n${lines.join("\n")}\n\n${footer}`;
   };
   const baseLen = assemble(undefined).length;
@@ -97,11 +142,15 @@ function compactProfileText(
   }
   const minimal = assemble(undefined);
   if (savedProfileFitsReply(minimal.length)) return minimal;
+  for (let keep = extraLines.length - 1; keep >= 0; keep--) {
+    const trimmed = assemble(undefined, extraLines.slice(0, keep));
+    if (savedProfileFitsReply(trimmed.length)) return trimmed;
+  }
   const shortest = `${header}\n${clipText(parts.title, 200)}\n\n${footer}`;
   return savedProfileFitsReply(shortest.length) ? shortest : "Your saved profile is too long for one text. I left it unchanged.";
 }
 
-export function savedProfileText(app: AppInfo, membership: Membership, age?: number): string {
+export function savedProfileText(app: AppInfo, membership: Membership, age?: number, extras?: SavedProfileExtras): string {
   const p = membership.profile;
   const neighborhood = typeof p.neighborhood === "string" ? p.neighborhood : undefined;
   const label = savedProfileLocation(!!neighborhood?.trim(), typeof p.homeCity === "string" ? p.homeCity : "");
@@ -116,13 +165,28 @@ export function savedProfileText(app: AppInfo, membership: Membership, age?: num
   const interests = Array.isArray(p.interests) && p.interests.every((v) => typeof v === "string") && p.interests.length
     ? p.interests
     : undefined;
+  const profileRedLines = Array.isArray(p.redLines)
+    ? p.redLines.filter((v): v is string => typeof v === "string")
+    : [];
+  const entityTags = dedupeClean(extras?.entityTags);
+  const redLines = dedupeClean([...profileRedLines, ...(extras?.redLines ?? [])]);
+  const availability = dedupeClean(extras?.availability);
+  const activeLanes = dedupeClean(extras?.activeLanes);
+  const activeIntents = dedupeClean(extras?.activeIntents);
   const zip = typeof p.zip === "string" && p.zip.trim() ? p.zip.trim() : undefined;
   const fields = [
     title,
     about,
+    activeLanes ? `Active lanes: ${activeLanes.join(", ")}` : undefined,
     interests ? `Interests: ${interests.join(", ")}` : undefined,
+    entityTags ? `Tags: ${entityTags.join(", ")}` : undefined,
+    redLines ? `Red lines: ${redLines.join(", ")}` : undefined,
+    availability ? `Availability: ${availability.join(", ")}` : undefined,
+    activeIntents ? `Active intents: ${activeIntents.join("; ")}` : undefined,
     zip ? `Postal code: ${zip}` : undefined,
   ].filter(Boolean);
   const text = `Here is your saved ${app.name} profile:\n${fields.join("\n")}\n\nI left it unchanged.`;
-  return savedProfileFitsReply(text.length) ? text : compactProfileText(app, { title, about, interests, zip });
+  return savedProfileFitsReply(text.length)
+    ? text
+    : compactProfileText(app, { title, about, interests, entityTags, redLines, availability, activeLanes, activeIntents, zip });
 }

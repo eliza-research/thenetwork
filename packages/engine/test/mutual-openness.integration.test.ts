@@ -20,7 +20,9 @@ import { World } from "../src/world.ts";
 
 function dater(input: EngineInput, id: string, tags: string[]): void {
   input.members.push(baseMember(id, { homeCity: "nyc", prefs: { romanceOptIn: true, categoriesOptIn: ["romance"] } }));
-  input.facets.push(facet(id, 0, "preference", "Private dating preferences", [...tags, "romance:age:18-65", "love:zip:11222", "love:max_miles:10"], "agent_private"));
+  input.facets.push(facet(id, 0, "preference", "Private dating preferences", [
+    ...tags, "romance:age:18-65", "love:zip:11222", "love:max_miles:10", "love:goal:long_term", "love:politics:moderate", "verify:age:pass", "verify:liveness:pass",
+  ], "agent_private"));
 }
 
 const DATERS: Record<string, string[]> = {

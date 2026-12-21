@@ -2,8 +2,9 @@ import { DAY, type Edge } from "@thenetwork/core";
 import { expect, test } from "vitest";
 import { localEmbed } from "../src/embed.ts";
 import { memberReason, pairReason } from "../src/filters.ts";
-import { lovePack, LOVE_ENGINE_DEFAULTS } from "../src/packs/love/index.ts";
+import { lovePack, makeLovePack, LOVE_ENGINE_DEFAULTS } from "../src/packs/love/index.ts";
 import { loveHardPairCurrent } from "../src/packs/love/rules.ts";
+import { loveOptions } from "../src/packs/love/options.ts";
 import { baseMember, emptyInput, facet } from "../src/testkit.ts";
 import type { InteractionRecord } from "../src/types.ts";
 import { World } from "../src/world.ts";
@@ -17,6 +18,7 @@ test.each(["unrelated", "later", "same_member", "prior"] as const)("Love separat
     input.members.push(baseMember(id, { homeCity: "nyc", prefs: { romanceOptIn: true, categoriesOptIn: ["romance"] } }));
     input.facets.push(facet(id, 0, "preference", "Private dating preferences", [
       `romance:is:${gender}`, `romance:seeks:${seeks}`, "romance:age:18-65", "love:zip:11222", "love:max_miles:10",
+      "love:goal:long_term", "love:politics:moderate", "verify:age:pass", "verify:liveness:pass",
     ], "agent_private"));
   }
   const first = "counterpart-one";
@@ -30,10 +32,20 @@ test.each(["unrelated", "later", "same_member", "prior"] as const)("Love separat
     at: blockedAt + (context === "later" ? DAY : -DAY),
   }));
 
-  const world = new World(input, LOVE_ENGINE_DEFAULTS, localEmbed, lovePack);
-  const member = memberReason(world, "member", { role: "peer", category: "romance", lane: "Love", format: "one_to_one", timeSensitive: false });
-  expect(member).toBe(context === "prior" ? "trust_review" : null);
-  expect(pairReason(world, "member", first, "romance", "Love")).toBe("blocked");
-  expect(pairReason(world, "member", "unrelated", "romance", "Love")).toBeNull();
-  expect(loveHardPairCurrent(input, ["member", "unrelated"], "nyc")).toBe(context !== "prior");
+  // Tightened LOVE_DEFAULT_OPTIONS (blockedBy: 1): any prior encounter-backed block triggers trust_review,
+  // while unrelated or later-encounter blocks do not.
+  const strictWorld = new World(input, LOVE_ENGINE_DEFAULTS, localEmbed, lovePack);
+  const strictMember = memberReason(strictWorld, "member", { role: "peer", category: "romance", lane: "Love", format: "one_to_one", timeSensitive: false });
+  const expectsStrictHold = context === "prior" || context === "same_member";
+  expect(strictMember).toBe(expectsStrictHold ? "trust_review" : null);
+  expect(pairReason(strictWorld, "member", first, "romance", "Love")).toBe("blocked");
+  expect(pairReason(strictWorld, "member", "unrelated", "romance", "Love")).toBeNull();
+  expect(loveHardPairCurrent(input, ["member", "unrelated"], "nyc")).toBe(!expectsStrictHold);
+
+  // Under blockedBy: 2, repeated blocks from the same counterpart still count as 1 distinct blocker.
+  const twoBlockerOpts = loveOptions({ trust: { blockedBy: 2 } });
+  const twoBlockerWorld = new World(input, LOVE_ENGINE_DEFAULTS, localEmbed, makeLovePack({ trust: { blockedBy: 2 } }));
+  const twoBlockerMember = memberReason(twoBlockerWorld, "member", { role: "peer", category: "romance", lane: "Love", format: "one_to_one", timeSensitive: false });
+  expect(twoBlockerMember).toBe(context === "prior" ? "trust_review" : null);
+  expect(loveHardPairCurrent(input, ["member", "unrelated"], "nyc", twoBlockerOpts)).toBe(context !== "prior");
 });

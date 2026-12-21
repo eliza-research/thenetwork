@@ -122,6 +122,10 @@ describe("loveAssignment rounds, inbox bounds, and backup degree gating", () => 
         "romance:age:18-65",
         "love:zip:11222",
         "love:max_miles:10",
+        "love:goal:long_term",
+        "love:politics:moderate",
+        "verify:age:pass",
+        "verify:liveness:pass",
       ], "agent_private"));
     }
     return input;
@@ -147,7 +151,8 @@ describe("loveAssignment rounds, inbox bounds, and backup degree gating", () => 
         input.members.push(baseMember(id, { homeCity: "nyc", state: "normal", prefs: { romanceOptIn: true, categoriesOptIn: ["romance"] } }));
         input.facets.push(facet(id, 0, "preference", "Dating preferences", [
           `romance:is:${id === "m1" ? "man" : "woman"}`, `romance:seeks:${id === "m1" ? "woman" : "man"}`,
-          "romance:age:18-65", "love:zip:11222", "love:max_miles:25", "love:goal:long_term", "love:activity:coffee",
+          "romance:age:18-65", "love:zip:11222", "love:max_miles:25", "love:goal:long_term", "love:politics:moderate", "love:activity:coffee",
+          "verify:age:pass", "verify:liveness:pass",
         ], "agent_private"), facet(id, 1, "interest", "Climbing", ["climbing"]), facet(id, 2, "interest", "Jazz", ["jazz"]));
         const free = id === "m1" ? weekend : times;
         if (free.length) input.facets.push(facet(id, 3, "availability_pattern", "Usual date times", free.map(s => `love:free:${s}`), "agent_private"));

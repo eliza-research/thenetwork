@@ -4,7 +4,6 @@ import {
   isAppId, publicAppId, toAppId, isCareerDomain, isLoveDomain, isDomainId, isFriendshipDomain, toDomainId,
   type AppId, type DomainId,
 } from "../../core/src/types.ts";
-import { lookingForApps, type LookingForMention, type LookingForReading } from "@thenetwork/core/rules/lineRouting";
 import {
   defaultDomainsForJoin, domainAllowedForAge, selectedDomainsForJoin,
   type Brand as MemberDomainBrand, type Domain as MemberDomain,
@@ -224,129 +223,7 @@ export function keywordApp(text: string, apps: Record<AppId, Pick<AppInfo, "id" 
   return undefined;
 }
 
-const optionNames: ReadonlyMap<string, keyof Pick<LookingForReading, "friendship" | "love" | "work">> = new Map([
-  ["friends", "friendship"], ["new friends", "friendship"], ["friendship", "friendship"], ["friendships", "friendship"],
-  ["make friends", "friendship"], ["meet friends", "friendship"], ["meet new friends", "friendship"], ["new people", "friendship"],
-  ["people to hang out with", "friendship"], ["hanging out", "friendship"], ["social life", "friendship"],
-  ["dating", "love"], ["a date", "love"], ["dates", "love"], ["romance", "love"], ["romantic", "love"],
-  ["a relationship", "love"], ["relationship", "love"], ["a boyfriend", "love"], ["a girlfriend", "love"],
-  ["love", "love"], ["work", "work"], ["business", "work"], ["a job", "work"], ["jobs", "work"],
-  ["hiring", "work"], ["hiring for my startup", "work"], ["career", "work"], ["career stuff", "work"],
-  ["gigs", "work"], ["work stuff", "work"], ["job", "work"], ["cofounders", "work"], ["co-founders", "work"],
-]);
-
-const emptyReading = (): LookingForReading => ({
-  friendship: "MentionAbsent", love: "MentionAbsent", work: "MentionAbsent", everything: false,
-});
-
-function enrollmentReading(text: string): LookingForReading {
-  if (!text || text.length > 180) return emptyReading();
-  let input = text.normalize("NFKC").toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
-  input = input.replace(/^(friends|friendship|dating|love|work|career)\?\s*no[.,]\s*(friends|friendship|dating|love|work|career) yes[.!]*$/, "no $1, just $2");
-  if (!input || /[?？"“”\x60]/u.test(input)) return emptyReading();
-  input = input.replace(/(?:,? (?:please|thanks|thank you|that's all|only))?[.!]*$/u, "")
-    .replace(/^(?:i work at [a-z]+(?: [a-z]+)?|i'm dating someone), (?:so )?(?=just |looking for )/, "")
-    .replace(/^(?:yes,? |please )?(?:i (?:want|choose|only want)|i'd (?:like|love) to|i'd like|sign me up for|give me|looking for|i'm looking for|i am looking for) /, "")
-    .replace(/^(?:yes,? |please )/, "")
-    .replace(/, (?:and|&) /g, ", ")
-    .replace(/ (?:and|&) /g, " + ")
-    .replace(/,? but (?=not |no |never |a job )/g, ", ")
-    .replace(/^(?:anything|everything|all (?:apps|three|of these|of them)) (?:except|but) /, "everything, no ")
-    .replace(/^everything, no (?:not |no )/, "everything, no ")
-    .replace(/,? (?:or|nor) /g, " or ");
-  const parts = input.split(/\s*,\s*|(?<=[.;])\s*/);
-  if (parts.length > 6 || parts.some(part => !part)) return emptyReading();
-  const result = emptyReading();
-  let previousNegative = false;
-  for (const [index, raw] of parts.entries()) {
-    const part = raw.replace(/[.;]$/, "");
-    if (index && /[.;]$/.test(parts[index-1]!) && !part.startsWith("or ")) previousNegative = false;
-    const explicitChoice = /^(?:so )?(?:only|just) (?!no |not |never )/.test(part) || / would be great$/.test(part);
-    let clause = part.replace(/^(?:so )?(?:only|just) /, "").replace(/ (?:would be great|too)$/, "");
-    if (/^(?:all three|all (?:of (?:them|these|the apps)|apps)|everything(?: else)?)$/.test(clause)) {
-      if (previousNegative && clause !== "everything else") return emptyReading();
-      result.everything = true;
-      previousNegative = false;
-      continue;
-    }
-    const refusal = /^(?:no|not|nothing|never|neither|don't want|i don't want|i do not want|i don't need|i do not need|not looking for|not really into|not into|except|excluding) /;
-    if (result.everything && explicitChoice) return emptyReading();
-    const rejected: boolean = refusal.test(clause) || (previousNegative && !explicitChoice);
-    if (rejected) clause = clause.replace(/^or /, "").replace(/^(?:not looking for|not really into|not into) /, "").replace(refusal, "")
-      .replace(/^the dating scene$/, "dating").replace(/ right now$/, "");
-    const terms = clause.split(" + ");
-    if (!rejected && terms.length > 1 && terms.some(t => refusal.test(t))) return emptyReading();
-    for (const word of terms.flatMap(t => rejected ? t.split(" or ") : [t])) {
-      const term = rejected ? word.replace(refusal, "") : word;
-      const key = optionNames.get(term);
-      if (!key || (!rejected && !/^(?:friends|new friends|make friends|friendship|love|dating|career|work|business)$/.test(term))) return emptyReading();
-      if (rejected) result[key] = "MentionRefused";
-      else if (result[key] !== "MentionRefused") result[key] = "MentionWanted";
-    }
-    previousNegative = rejected;
-  }
-  return result;
-}
-
-export function enrollmentApps(text: string): AppId[] {
-  const choice = enrollmentReading(text);
-  return lookingForApps(choice).filter(isAppId);
-}
-
-export function lookingForReading(text: string): LookingForReading {
-  // "I work at a bank" describes the person, not what they want.
-  const t = ` ${text.normalize("NFKC").toLowerCase().replace(/[‘’]/g, "'").replace(/[,;.!?]+/g, " , ").replace(/[^\p{L}', ]+/gu, " ").replace(/\s+/g, " ")} `
-    .replace(/ (i|i'm|im|i am) (work|working|worked|date|dating|dated) /g, " ")
-    .replace(/ (?:(?:at|(?<! (?:apart|aside) )from|after|before|outside(?: of)?) work|work out(?! of)) /g, " ");
-  const friendship = "friends?|friendship|friendships|new people|people to hang out with|hanging out|hang out|social life|crew";
-  const all = "all apps|all of (?:them|it|these|the apps)|everything|all three|anything (?:but|except|apart from|aside from)";
-  const namesAll = new RegExp(` (?:${all}) `).test(t);
-  const negBut = `anything but|everything but|all but${namesAll ? "|but" : ""}`;
-  // Accept a domain label on its own or in a list, without treating "I love my friends" as a request.
-  const loveLabel = `(?<=(?:^|,| and| or| nor| not| no| (?:${negBut})| except| excluding| minus| without| apart from| aside from| break from| done with| tired of| sick of| just| only| want| seeking| need) )love(?= (?:$|, |and |or |only |please |too |thanks |right now |for now ))`;
-  const love = loveLabel + "|dating|date|dates|for love|find love|in love|romance|romantic|relationship|(?<=(?:^|,| a| no| and| or| nor| not| but| except| excluding| apart from| aside from| minus| without| neither| life| long term| for| find| seeking| want| need| meet| an| committed| serious| ideal| loving| steady| romantic| real| right| good| great| loyal| caring| future| special) )partner|boyfriend|girlfriend";
-  const work = "work|business|job|jobs|hiring|hire|cofounders?|co-founders?|career|employment|recruiting|clients|gigs?";
-  const neg = "not|no|never|nothing|none|neither|nor|without|except|excluding|other than|apart from|aside from|minus|don'?t(?=(?: really)? (?:want|need|do|like|love|enjoy|care (?:for|about)|date|work|hire|recruit|hang out)\\b)";
-  const quit = "(?:done with|tired of|sick of|fed up with|burn(?:ed|t) out on|a break from)(?: the)?";
-  const stops = "but|just|only|though|however|instead|rather|yes|yeah|yep|maybe|so|also";
-  const clause = `(?: (?!(?:,|${stops}) )\\S+)*`;
-  const butClause = `(?: (?!(?:,|${stops}|mostly|mainly|especially|particularly|primarily|ideally|preferably) )\\S+)*`;
-  const list = `(?: , (?:or|nor)${clause})*`;
-  const after = "(?:is|are) (?:a )?(?:hard )?no(?: for me)?|(?:is|are) not for me|isn't for me|aren't for me|no|nope|nah|never|not really|no thanks|not for me";
-  const myThing = "(?:is|are) (?:really )?not (?:really )?my thing|(?:isn't|aren't) (?:really )?my thing|not (?:really )?my thing";
-  const lingers = "rn|right now|for now|forever|lol";
-  const contrast = "but|though";
-  const wants = "want|wanna|looking|look|need|would like|i'd like|hoping|hope|open to|into|seeking";
-  const quits = (words: string) => {
-    const others = [friendship, love, work].filter(w => w !== words).join("|");
-    const ends = `(?=(?:(?:${lingers}) )*(?:$|(?:,|and|or|${stops}|${others}) ))`;
-    const later = `(?!(?:\\S+ )*(?:,|${stops}|and (?:i |i'm |im )?(?:${wants})) (?:\\S+ )*(?:${words}) )`;
-    const reversed = `(?!(?:, )?(?:${contrast}) (?!(?:\\S+ )*(?:${others}) ))`;
-    return ` ${quit}${list}(?: (?:${others}) (?:and|or))* (?:${words}) ${ends}${later}${reversed}`;
-  };
-  const refused = (words: string) => new RegExp(` (?:(?:${neg})${clause}|(?:${negBut})${butClause})${list} (?:${words}) |${quits(words)}`).test(t);
-  const mention = (words: string): LookingForMention =>
-    refused(words) || new RegExp(` (?:${words}) (?:, )?(?:${after}) (?:,|$)`).test(t)
-      || new RegExp(`(?:^| ,| (?:${stops})) (?:${words}) (?:, )?(?:${myThing}) (?:,|$)(?!.* (?:${words}) )`).test(t)
-      ? "MentionRefused" : new RegExp(` (?:${words}) `).test(t) ? "MentionWanted" : "MentionAbsent";
-  return {
-    friendship: mention(friendship),
-    love: mention(love),
-    work: mention(work),
-    everything: namesAll && !refused(all),
-  };
-}
-
-export const lookingFor = (text: string): AppId[] => lookingForApps(lookingForReading(text)).filter(isAppId);
-
-export function lookingForDomains(text: string): DomainId[] {
-  const out: DomainId[] = [];
-  for (const app of lookingFor(text)) {
-    const domain = APP_TO_DOMAIN[app];
-    if (domain && !out.includes(domain)) out.push(domain);
-  }
-  return out;
-}
+export { enrollmentApps, enrollmentReading, lookingFor, lookingForDomains, lookingForReading } from "./looking-for.ts";
 
 /** The network id for an app and a city: network.network_state.id and platform.networks.id. */
 export const networkId = (app: AppId, city: string) => `${app}:${city}`;

@@ -1765,8 +1765,10 @@ test("a no-keyword join answers with the welcome and the looking-for question in
   expect((await post(turn("network-join-start", phone, "hey there"))).status).toBe(200);
   const joined = await (await post(turn("network-join-profile", phone, "Mo, 30"))).json() as any;
   expect(joined).toMatchObject({outcome: "handled", app: "ntwrk", reason: "joined", replyKind: "reply"});
-  expect(joined.replies.length).toBeGreaterThan(1);
-  expect(joined.replies.at(-1)).toBe(lookingForAsk(30));
+  // Welcome and looking-for prompt are combined into one ask: reply so /internal/turn-receipt binds provider_message_ids.
+  expect(joined.replies).toHaveLength(1);
+  expect(joined.replies[0]).toContain(lookingForAsk(30));
+  expect(joined.replyIds).toEqual(["ask:in:blooio:network-join-profile"]);
   expect(escaped).toBe(before);
 }, 60_000);
 

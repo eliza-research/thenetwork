@@ -171,5 +171,18 @@ describe("Track 5 unit: employer work-email domain verification rules", () => {
       ok: false,
       reason: "free_email_domain",
     });
+    // Security regression: caller-supplied companyDomain MUST match company (no arbitrary domain spoof).
+    expect(companyMatchesWorkEmailDomain("OpenAI", "spoof.attacker.xyz", "attacker.xyz")).toEqual({
+      ok: false,
+      reason: "company_domain_mismatch",
+    });
+    expect(companyMatchesWorkEmailDomain("OpenAI", "me@attacker.xyz".split("@")[1]!, "attacker.xyz")).toEqual({
+      ok: false,
+      reason: "company_domain_mismatch",
+    });
+    expect(companyMatchesWorkEmailDomain("OpenAI", "openai.attacker.com", "openai.attacker.com")).toEqual({
+      ok: false,
+      reason: "company_domain_mismatch",
+    });
   });
 });

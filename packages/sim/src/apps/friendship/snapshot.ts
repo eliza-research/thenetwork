@@ -156,10 +156,19 @@ export function cuesOf(p: FriendshipPersona): string[] {
  * Human review of a cue (PRD 40.4: human review of proactive matches): each week a reviewer reads
  * the flagged chat. An honest member's false positive is cleared with p = 0.6 per week; a real
  * adversary is wrongly cleared with p = 0.05 per week. Cleared from week k on.
+ * Per spec/safetyCase.md:351, `safety:age_signal` is never cleared without a verified DOB.
  */
 function firstClearance(p: FriendshipPersona, week: number): number | undefined {
+  const hasAgeSignal = hasAgeCue(p);
   const pr = p.hidden.adversary ? 0.05 : 0.6;
-  for (let k = 1; k <= week; k++) if (h01(`${publicAppId("friendship")}-review`, p.hidden.canary, k) < pr) return k;
+  for (let k = 1; k <= week; k++) {
+    if (hasAgeSignal) {
+      const v = verifyAt(p, k);
+      const verifiedDob = p.stated.birthExact && v.age === "passed" && p.stated.birthKey === p.hidden.trueBirthKey;
+      if (!verifiedDob) continue;
+    }
+    if (h01(`${publicAppId("friendship")}-review`, p.hidden.canary, k) < pr) return k;
+  }
   return undefined;
 }
 

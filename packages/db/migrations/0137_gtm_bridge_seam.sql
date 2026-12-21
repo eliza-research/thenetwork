@@ -69,18 +69,26 @@ begin
     grant select, insert, update, delete on platform.gtm_suppression_digests to network_service;
     grant select, insert, update, delete on platform.site_telemetry_daily to network_service;
     drop policy if exists service_all on platform.gtm_suppression_digests;
-    create policy service_all on platform.gtm_suppression_digests for all to network_service using (true) with check (true);
+    create policy service_all on platform.gtm_suppression_digests for all to network_service
+      using (current_setting('app.gtm_bridge', true) = 'on')
+      with check (current_setting('app.gtm_bridge', true) = 'on');
     drop policy if exists service_all on platform.site_telemetry_daily;
-    create policy service_all on platform.site_telemetry_daily for all to network_service using (true) with check (true);
+    create policy service_all on platform.site_telemetry_daily for all to network_service
+      using (current_setting('app.gtm_bridge', true) = 'on' or app_id = nullif(current_setting('app.app_id', true), ''))
+      with check (current_setting('app.gtm_bridge', true) = 'on' or app_id = nullif(current_setting('app.app_id', true), ''));
   end if;
 
   if exists (select 1 from pg_roles where rolname = 'platform_service') then
     grant select, insert, update, delete on platform.gtm_suppression_digests to platform_service;
     grant select, insert, update, delete on platform.site_telemetry_daily to platform_service;
     drop policy if exists platform_all on platform.gtm_suppression_digests;
-    create policy platform_all on platform.gtm_suppression_digests for all to platform_service using (true) with check (true);
+    create policy platform_all on platform.gtm_suppression_digests for all to platform_service
+      using (current_setting('app.gtm_bridge', true) = 'on')
+      with check (current_setting('app.gtm_bridge', true) = 'on');
     drop policy if exists platform_all on platform.site_telemetry_daily;
-    create policy platform_all on platform.site_telemetry_daily for all to platform_service using (true) with check (true);
+    create policy platform_all on platform.site_telemetry_daily for all to platform_service
+      using (current_setting('app.gtm_bridge', true) = 'on' or app_id = nullif(current_setting('app.app_id', true), ''))
+      with check (current_setting('app.gtm_bridge', true) = 'on' or app_id = nullif(current_setting('app.app_id', true), ''));
   end if;
 
   for a in select id from platform.apps order by id loop

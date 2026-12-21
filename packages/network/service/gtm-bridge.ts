@@ -3,6 +3,7 @@ import { readCapped } from "@thenetwork/core/body";
 import {
   activeGtmDigestScheme,
   bridgeContactDigest,
+  GTM_BRIDGE_MAX_SKEW_S,
   GTM_BRIDGE_PATHS,
   GTM_K_ANONYMITY_FLOOR,
   isValidGtmDigestHex,
@@ -24,16 +25,44 @@ import {
   type GtmSuppressionSource,
 } from "@thenetwork/core/svc/gtm-bridge";
 import type { SQL } from "@thenetwork/core/runtime/postgres";
-import { isAppId, isCity, toAppId, type AppId } from "@thenetwork/core";
-import type { Env } from "@thenetwork/platform/env";
+import { DAY, isAppId, isCity, toAppId, type AppId } from "@thenetwork/core";
+import { devShortcutsAllowed, type Env } from "@thenetwork/platform/env";
 import { verifyProxyHeaders } from "@thenetwork/platform/proxy";
 import type { SupplyGapPocketSignal } from "./fallback.ts";
 
 export const GTM_BRIDGE_SUPPRESSIONS_MAX_BODY = 512 * 1024;
 export const GTM_BRIDGE_TELEMETRY_MAX_BODY = 16 * 1024;
+export const GTM_TELEMETRY_MAX_DAILY_BUCKETS = 2_000;
 const GTM_SUPPRESSIONS_MAX_BATCH = 1000;
 const GTM_SUPPRESSIONS_DEFAULT_LIMIT = 500;
+const GTM_REPLAY_CACHE_MAX = 10_000;
 const WAITING_LOOKBACK_DAYS = 14;
+const TELEMETRY_SAFE_TOKEN_RE = /^[a-z0-9._:@/-]+$/i;
+const gtmReplayCache = new Map<string, number>();
+
+function allowUnsaltedGtmDigests(env: Env): boolean {
+  return devShortcutsAllowed(env);
+}
+
+function allowStaticGtmBearer(env: Env): boolean {
+  return devShortcutsAllowed(env) && env.GTM_BRIDGE_ALLOW_STATIC_BEARER?.trim() === "1";
+}
+
+function recordBridgeReplayId(cache: Map<string, number>, key: string, nowS: number): boolean {
+  const cutoff = nowS - GTM_BRIDGE_MAX_SKEW_S * 2;
+  for (const [seenKey, seenAt] of cache) {
+    if (seenAt < cutoff) cache.delete(seenKey);
+    else break;
+  }
+  const existing = cache.get(key);
+  if (existing !== undefined && existing >= cutoff) return false;
+  if (cache.size >= GTM_REPLAY_CACHE_MAX) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(key, nowS);
+  return true;
+}
 
 const ALLOWED_TELEMETRY_EVENTS = new Set([
   "page_view",
@@ -62,10 +91,10 @@ function piiLike(value: string): boolean {
   return EMAIL_LIKE_RE.test(value) || (value.match(DIGIT_RUN_RE) ?? []).some(run => !DATE_RUN_RE.test(run));
 }
 
-function cleanTelemetryField(value: unknown, maxLen = 128): string {
+function cleanTelemetryField(value: unknown, maxLen = 64): string {
   if (typeof value !== "string") return "";
-  const trimmed = value.trim();
-  if (!trimmed || trimmed.length > maxLen || /[\r\n\0]/.test(trimmed) || piiLike(trimmed)) return "";
+  const trimmed = value.trim().toLowerCase();
+  if (!trimmed || trimmed.length > maxLen || /[\r\n\0]/.test(trimmed) || !TELEMETRY_SAFE_TOKEN_RE.test(trimmed) || piiLike(trimmed)) return "";
   return trimmed;
 }
 
@@ -82,6 +111,13 @@ function noStoreJson(body: unknown, status = 200): Response {
 async function inTx<T>(sql: SQL, run: (tx: SQL) => Promise<T>): Promise<T> {
   if (typeof sql.begin === "function") return sql.begin(run);
   return run(sql);
+}
+
+async function withGtmBridgeScope<T>(sql: SQL, run: (tx: SQL) => Promise<T>): Promise<T> {
+  return inTx(sql, async tx => {
+    await tx`select set_config('app.gtm_bridge', 'on', true)`;
+    return run(tx);
+  });
 }
 
 async function withAppScope<T>(sql: SQL, appId: AppId, run: (tx: SQL) => Promise<T>): Promise<T> {
@@ -407,14 +443,17 @@ export async function recordBridgeSuppressionDigest(
   env: Env,
   input: RecordBridgeSuppressionInput,
 ): Promise<string | undefined> {
-  const computed = bridgeContactDigest(input.channel, input.rawContact, env.GTM_SUPPRESSION_HMAC_KEY);
+  const allowUnsalted = allowUnsaltedGtmDigests(env);
+  const scheme = activeGtmDigestScheme(env.GTM_SUPPRESSION_HMAC_KEY, { allowUnsaltedSha256: allowUnsalted });
+  if (!scheme) return undefined;
+  const computed = bridgeContactDigest(input.channel, input.rawContact, env.GTM_SUPPRESSION_HMAC_KEY, { allowUnsaltedSha256: allowUnsalted });
   if (!computed) return undefined;
   const permanent = input.permanent !== false;
   const atDate = new Date(input.atMs);
   const untilDate = !permanent && input.suppressUntilMs ? new Date(input.suppressUntilMs) : null;
   const reason = input.reason.trim().slice(0, 64) || "stopped";
   try {
-    await sql`
+    await withGtmBridgeScope(sql, tx => tx`
       insert into platform.gtm_suppression_digests (
         contact_digest, digest_scheme, channel, source, reason, permanent, suppress_until, phone_hash, created_at, updated_at
       ) values (
@@ -433,7 +472,7 @@ export async function recordBridgeSuppressionDigest(
         end,
         phone_hash = coalesce(platform.gtm_suppression_digests.phone_hash, excluded.phone_hash),
         updated_at = greatest(platform.gtm_suppression_digests.updated_at, excluded.updated_at)
-    `;
+    `);
     return computed.digest;
   } catch (err) {
     if ((err as { code?: string })?.code === "42P01") return undefined;
@@ -452,10 +491,13 @@ export async function isBridgeDigestSuppressed(
   rawContact: string,
   nowMs = Date.now(),
 ): Promise<boolean> {
-  const computed = bridgeContactDigest(channel, rawContact, env.GTM_SUPPRESSION_HMAC_KEY);
+  const allowUnsalted = allowUnsaltedGtmDigests(env);
+  const scheme = activeGtmDigestScheme(env.GTM_SUPPRESSION_HMAC_KEY, { allowUnsaltedSha256: allowUnsalted });
+  if (!scheme) return false;
+  const computed = bridgeContactDigest(channel, rawContact, env.GTM_SUPPRESSION_HMAC_KEY, { allowUnsaltedSha256: allowUnsalted });
   if (!computed) return false;
   try {
-    const [row] = await sql<{ ok: boolean }[]>`
+    const [row] = await withGtmBridgeScope(sql, tx => tx<{ ok: boolean }[]>`
       select true as ok
       from platform.gtm_suppression_digests
       where contact_digest = ${computed.digest}
@@ -463,7 +505,7 @@ export async function isBridgeDigestSuppressed(
         and channel = ${channel}
         and (permanent or suppress_until is null or suppress_until > ${new Date(nowMs)})
       limit 1
-    `;
+    `);
     return row?.ok === true;
   } catch (err) {
     if ((err as { code?: string })?.code === "42P01") return false;
@@ -490,9 +532,13 @@ export async function listGtmSuppressions(
   sql: SQL,
   env: Env,
   opts: ListSuppressionsOptions = {},
-): Promise<GtmSuppressionListResponse> {
+): Promise<GtmSuppressionListResponse | { ok: false; status: number; error: string }> {
   const hmacKey = env.GTM_SUPPRESSION_HMAC_KEY;
-  const digestScheme = activeGtmDigestScheme(hmacKey);
+  const allowUnsalted = allowUnsaltedGtmDigests(env);
+  const digestScheme = activeGtmDigestScheme(hmacKey, { allowUnsaltedSha256: allowUnsalted });
+  if (!digestScheme) {
+    return { ok: false, status: 503, error: "gtm_suppression_key_not_configured" };
+  }
   const nowMs = opts.nowMs ?? Date.now();
   const nowDate = new Date(nowMs);
   const limit = Math.max(1, Math.min(GTM_SUPPRESSIONS_MAX_BATCH, Math.floor(opts.limit ?? GTM_SUPPRESSIONS_DEFAULT_LIMIT)));
@@ -517,7 +563,7 @@ export async function listGtmSuppressions(
 
   // 1. Persisted cross-service suppression digests (both network & autogtm origins).
   try {
-    const stored = await sql<{
+    const stored = await withGtmBridgeScope(sql, tx => tx<{
       contact_digest: string;
       channel: GtmSuppressionChannel;
       reason: string;
@@ -532,7 +578,7 @@ export async function listGtmSuppressions(
         and (${opts.channel ?? null}::text is null or channel = ${opts.channel ?? null})
         and (${opts.source ?? null}::text is null or source = ${opts.source ?? null})
       order by updated_at asc, contact_digest asc
-    `;
+    `);
     for (const row of stored) {
       addRecord({
         digest: row.contact_digest,
@@ -557,7 +603,7 @@ export async function listGtmSuppressions(
     `.catch(() => [] as Array<{ e164: string; state: string; source: string; at: Date | string }>);
     for (const row of latestConsents) {
       if (row.state !== "opted_out") continue;
-      const computed = bridgeContactDigest("phone", row.e164, hmacKey);
+      const computed = bridgeContactDigest("phone", row.e164, hmacKey, { allowUnsaltedSha256: allowUnsalted });
       if (!computed) continue;
       addRecord({
         digest: computed.digest,
@@ -581,7 +627,7 @@ export async function listGtmSuppressions(
       join platform.bans b on b.phone_hash = p.phone_hash or (b.scope = 'person' and b.person_id = p.id)
     `.catch(() => [] as Array<{ e164: string; reason: string; at: Date | string }>);
     for (const row of bannedOrSuppressedPhones) {
-      const computed = bridgeContactDigest("phone", row.e164, hmacKey);
+      const computed = bridgeContactDigest("phone", row.e164, hmacKey, { allowUnsaltedSha256: allowUnsalted });
       if (!computed) continue;
       addRecord({
         digest: computed.digest,
@@ -639,7 +685,11 @@ export async function ingestGtmSuppressions(
   } = {},
 ): Promise<GtmSuppressionIngestResponse | { ok: false; status: number; error: string }> {
   const hmacKey = env.GTM_SUPPRESSION_HMAC_KEY;
-  const expectedScheme = activeGtmDigestScheme(hmacKey);
+  const allowUnsalted = allowUnsaltedGtmDigests(env);
+  const expectedScheme = activeGtmDigestScheme(hmacKey, { allowUnsaltedSha256: allowUnsalted });
+  if (!expectedScheme) {
+    return { ok: false, status: 503, error: "gtm_suppression_key_not_configured" };
+  }
   if (input.digestScheme !== expectedScheme) {
     return { ok: false, status: 409, error: "digest_scheme_mismatch" };
   }
@@ -694,7 +744,7 @@ export async function ingestGtmSuppressions(
   let retained = 0;
   let matchedPlatformPhones = 0;
 
-  await inTx(sql, async tx => {
+  await withGtmBridgeScope(sql, async tx => {
     const incomingPhoneDigests = new Set(
       [...deduped.values()].filter(i => i.channel === "phone").map(i => i.digest),
     );
@@ -704,7 +754,7 @@ export async function ingestGtmSuppressions(
         select e164 from platform.phone_identities
       `.catch(() => [] as Array<{ e164: string }>);
       for (const row of knownPhones) {
-        const computed = bridgeContactDigest("phone", row.e164, hmacKey);
+        const computed = bridgeContactDigest("phone", row.e164, hmacKey, { allowUnsaltedSha256: allowUnsalted });
         if (computed && incomingPhoneDigests.has(computed.digest)) {
           digestToPlatformPhoneHash.set(computed.digest, opts.phoneHash(row.e164));
         }
@@ -835,7 +885,7 @@ export async function queryGtmAttributionSummary(
     });
   }
 
-  const funnelRows = await sql<{
+  const funnelRows = await withGtmBridgeScope(sql, tx => tx<{
     app_id: string;
     event: string;
     utm_source: string;
@@ -870,7 +920,7 @@ export async function queryGtmAttributionSummary(
     having sum(event_count) >= ${kFloor}
     order by total_count desc, last_day desc, app_id asc
     limit 200
-  `.catch(() => []);
+  `).catch(() => []);
 
   const funnelEvents: GtmAttributionFunnelBucket[] = [];
   for (const row of funnelRows) {
@@ -908,7 +958,8 @@ export async function ingestGtmTelemetryEvent(
   sql: SQL,
   payload: unknown,
   nowMs = Date.now(),
-): Promise<{ ok: true } | { ok: false; error: string }> {
+  opts: { maxDailyBuckets?: number } = {},
+): Promise<{ ok: true; overflowed?: boolean } | { ok: false; error: string }> {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     return { ok: false, error: "invalid_telemetry" };
   }
@@ -918,29 +969,68 @@ export async function ingestGtmTelemetryEvent(
   if (!event || !ALLOWED_TELEMETRY_EVENTS.has(event) || !appId) {
     return { ok: false, error: "invalid_telemetry" };
   }
-  const tsMs = typeof input.ts === "number" && Number.isFinite(input.ts) && input.ts > 0 ? input.ts : nowMs;
+  const rawTs = typeof input.ts === "number" && Number.isFinite(input.ts) && input.ts > 0 ? input.ts : nowMs;
+  // Clamp event timestamps to a bounded window around `nowMs` so attackers cannot spray arbitrary dates to bloat rows.
+  const tsMs = Math.max(nowMs - 7 * DAY, Math.min(nowMs + DAY, rawTs));
   const day = new Date(tsMs).toISOString().slice(0, 10);
   const utmSource = cleanTelemetryField(input.utmSource);
   const utmMedium = cleanTelemetryField(input.utmMedium);
   const utmCampaign = cleanTelemetryField(input.utmCampaign);
-  const utmContent = cleanTelemetryField(input.utmContent);
-  const qrBatch = cleanTelemetryField(input.qrBatch);
-  const ref = cleanTelemetryField(input.ref);
-  const cta = cleanTelemetryField(input.cta, 64);
+  let utmContent = cleanTelemetryField(input.utmContent);
+  let qrBatch = cleanTelemetryField(input.qrBatch);
+  let ref = cleanTelemetryField(input.ref);
+  let cta = cleanTelemetryField(input.cta, 48);
+  const maxDailyBuckets = Math.max(1, Math.floor(opts.maxDailyBuckets ?? GTM_TELEMETRY_MAX_DAILY_BUCKETS));
 
-  await sql`
-    insert into platform.site_telemetry_daily (
-      day, app_id, event, utm_source, utm_medium, utm_campaign, utm_content, qr_batch, ref, cta, event_count, updated_at
-    ) values (
-      ${day}::date, ${appId}, ${event}, ${utmSource}, ${utmMedium}, ${utmCampaign}, ${utmContent},
-      ${qrBatch}, ${ref}, ${cta}, 1, ${new Date(nowMs)}
-    )
-    on conflict (day, app_id, event, utm_source, utm_medium, utm_campaign, utm_content, qr_batch, ref, cta)
-    do update set
-      event_count = platform.site_telemetry_daily.event_count + 1,
-      updated_at = greatest(platform.site_telemetry_daily.updated_at, excluded.updated_at)
-  `;
-  return { ok: true };
+  return withGtmBridgeScope(sql, async tx => {
+    // Hot path: increment an already-existing bucket without scanning/counting daily cardinality.
+    const updated = await tx<{ day: string }[]>`
+      update platform.site_telemetry_daily
+      set event_count = event_count + 1,
+          updated_at = greatest(updated_at, ${new Date(nowMs)})
+      where day = ${day}::date
+        and app_id = ${appId}
+        and event = ${event}
+        and utm_source = ${utmSource}
+        and utm_medium = ${utmMedium}
+        and utm_campaign = ${utmCampaign}
+        and utm_content = ${utmContent}
+        and qr_batch = ${qrBatch}
+        and ref = ${ref}
+        and cta = ${cta}
+      returning day::text as day
+    `;
+    if (updated.length > 0) return { ok: true };
+
+    // New bucket: enforce daily per-(day, app_id) cardinality cap to prevent PK table bloat.
+    let overflowed = false;
+    const [bucketCount] = await tx<{ n: number }[]>`
+      select count(*)::int as n
+      from platform.site_telemetry_daily
+      where day = ${day}::date and app_id = ${appId}
+    `;
+    if (Number(bucketCount?.n ?? 0) >= maxDailyBuckets) {
+      overflowed = true;
+      utmContent = "__overflow__";
+      qrBatch = "";
+      ref = "";
+      cta = "";
+    }
+
+    await tx`
+      insert into platform.site_telemetry_daily (
+        day, app_id, event, utm_source, utm_medium, utm_campaign, utm_content, qr_batch, ref, cta, event_count, updated_at
+      ) values (
+        ${day}::date, ${appId}, ${event}, ${utmSource}, ${utmMedium}, ${utmCampaign}, ${utmContent},
+        ${qrBatch}, ${ref}, ${cta}, 1, ${new Date(nowMs)}
+      )
+      on conflict (day, app_id, event, utm_source, utm_medium, utm_campaign, utm_content, qr_batch, ref, cta)
+      do update set
+        event_count = platform.site_telemetry_daily.event_count + 1,
+        updated_at = greatest(platform.site_telemetry_daily.updated_at, excluded.updated_at)
+    `;
+    return overflowed ? { ok: true, overflowed: true } : { ok: true };
+  });
 }
 
 export interface GtmBridgeDeps {
@@ -949,6 +1039,8 @@ export interface GtmBridgeDeps {
   readonly now: () => number;
   readonly phoneHash?: (e164: string) => string;
   readonly recentSupplyGapSignals?: () => readonly SupplyGapPocketSignal[];
+  readonly maxTelemetryDailyBuckets?: number;
+  readonly replayCache?: Map<string, number>;
 }
 
 export function isGtmBridgePath(pathname: string): boolean {
@@ -983,7 +1075,7 @@ export async function handleGtmBridgeRequest(deps: GtmBridgeDeps, req: Request):
   }
 
   // Telemetry sink accepts either the Pages Worker proxy signature (PLATFORM_PROXY_SECRET)
-  // or dedicated GTM_BRIDGE_SECRET auth.
+  // or dedicated GTM_BRIDGE_SECRET HMAC auth.
   if (path === GTM_BRIDGE_PATHS.telemetry) {
     if (req.method !== "POST") return noStoreJson({ ok: false, error: "method_not_allowed" }, 405);
     const proxySecret = deps.env.PLATFORM_PROXY_SECRET;
@@ -999,12 +1091,19 @@ export async function handleGtmBridgeRequest(deps: GtmBridgeDeps, req: Request):
         headers: req.headers,
         body: rawBody,
         nowS,
+        allowStaticBearer: allowStaticGtmBearer(deps.env),
       });
       if (!bridgeAuth.ok) {
         return noStoreJson(
           { ok: false, error: bridgeAuth.reason === "no_secret" && !proxySecret ? "gtm_bridge_not_configured" : bridgeAuth.reason },
           bridgeAuth.reason === "no_secret" && !proxySecret ? 503 : 401,
         );
+      }
+      if (bridgeAuth.mode === "hmac") {
+        const cache = deps.replayCache ?? gtmReplayCache;
+        if (!recordBridgeReplayId(cache, `${req.method}:${path}:${bridgeAuth.id}`, nowS)) {
+          return noStoreJson({ ok: false, error: "replayed" }, 401);
+        }
       }
     }
     let parsed: unknown;
@@ -1013,24 +1112,33 @@ export async function handleGtmBridgeRequest(deps: GtmBridgeDeps, req: Request):
     } catch {
       return noStoreJson({ ok: false, error: "invalid_json" }, 400);
     }
-    const ingested = await ingestGtmTelemetryEvent(deps.sql, parsed, nowMs);
+    const ingested = await ingestGtmTelemetryEvent(deps.sql, parsed, nowMs, {
+      ...(deps.maxTelemetryDailyBuckets !== undefined ? { maxDailyBuckets: deps.maxTelemetryDailyBuckets } : {}),
+    });
     if (!ingested.ok) return noStoreJson({ ok: false, error: ingested.error }, 400);
     return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
   }
 
-  // All other /internal/gtm/* routes strictly require GTM_BRIDGE_SECRET (never staff tokens!).
+  // All other /internal/gtm/* routes strictly require GTM_BRIDGE_SECRET HMAC auth (never staff tokens!).
   const auth = verifyGtmBridgeAuth(deps.env.GTM_BRIDGE_SECRET, {
     method: req.method,
     path: pathWithQuery,
     headers: req.headers,
     body: rawBody,
     nowS,
+    allowStaticBearer: allowStaticGtmBearer(deps.env),
   });
   if (!auth.ok) {
     return noStoreJson(
       { ok: false, error: auth.reason === "no_secret" ? "gtm_bridge_not_configured" : auth.reason },
       auth.reason === "no_secret" ? 503 : 401,
     );
+  }
+  if (auth.mode === "hmac") {
+    const cache = deps.replayCache ?? gtmReplayCache;
+    if (!recordBridgeReplayId(cache, `${req.method}:${path}:${auth.id}`, nowS)) {
+      return noStoreJson({ ok: false, error: "replayed" }, 401);
+    }
   }
 
   if (path === GTM_BRIDGE_PATHS.supplyDeficits) {
@@ -1075,6 +1183,7 @@ export async function handleGtmBridgeRequest(deps: GtmBridgeDeps, req: Request):
         source: rawSource as GtmSuppressionSource | undefined,
         nowMs,
       });
+      if (!data.ok) return noStoreJson({ ok: false, error: data.error }, data.status);
       return noStoreJson(data, 200);
     }
     if (req.method === "POST") {

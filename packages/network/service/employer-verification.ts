@@ -163,9 +163,30 @@ export type DomainMatchResult =
   | { ok: true; matchedDomain: string }
   | { ok: false; reason: "free_email_domain" | "invalid_company_domain" | "company_domain_mismatch" };
 
+function domainMatchesCompanyName(
+  company: string,
+  domain: string,
+): { ok: true; matchedDomain: string } | { ok: false; reason: "company_domain_mismatch" } {
+  const companyAsDomain = normalizeEmailDomain(company);
+  if (companyAsDomain && !isFreeConsumerEmailDomain(companyAsDomain)) {
+    if (domain === companyAsDomain || domain.endsWith(`.${companyAsDomain}`)) {
+      return { ok: true, matchedDomain: companyAsDomain };
+    }
+  }
+
+  const domainCore = registrableLabel(domain);
+  const candidates = companyDomainCandidates(company);
+  if (domainCore.length >= 2 && candidates.includes(domainCore)) {
+    return { ok: true, matchedDomain: domain };
+  }
+  return { ok: false, reason: "company_domain_mismatch" };
+}
+
 /**
- * Verify that `emailDomain` is a corporate (non-consumer) domain matching the employer's
- * explicit `companyDomain` (or company name when `companyDomain` is omitted).
+ * Verify that `emailDomain` is a corporate (non-consumer) domain matching `company`.
+ * A caller-supplied `explicitCompanyDomain` can narrow matching to a specific domain or
+ * parent domain, but it must ALSO match `company` — never allowing an arbitrary caller-supplied
+ * domain override to mint `career:verified` for an unrelated employer.
  */
 export function companyMatchesWorkEmailDomain(
   company: string,
@@ -180,25 +201,16 @@ export function companyMatchesWorkEmailDomain(
     const cleanCompanyDomain = normalizeEmailDomain(explicitCompanyDomain);
     if (!cleanCompanyDomain) return { ok: false, reason: "invalid_company_domain" };
     if (isFreeConsumerEmailDomain(cleanCompanyDomain)) return { ok: false, reason: "free_email_domain" };
+    if (!domainMatchesCompanyName(company, cleanCompanyDomain).ok) {
+      return { ok: false, reason: "company_domain_mismatch" };
+    }
     if (cleanEmailDomain === cleanCompanyDomain || cleanEmailDomain.endsWith(`.${cleanCompanyDomain}`)) {
       return { ok: true, matchedDomain: cleanCompanyDomain };
     }
     return { ok: false, reason: "company_domain_mismatch" };
   }
 
-  const companyAsDomain = normalizeEmailDomain(company);
-  if (companyAsDomain && !isFreeConsumerEmailDomain(companyAsDomain)) {
-    if (cleanEmailDomain === companyAsDomain || cleanEmailDomain.endsWith(`.${companyAsDomain}`)) {
-      return { ok: true, matchedDomain: companyAsDomain };
-    }
-  }
-
-  const domainCore = registrableLabel(cleanEmailDomain);
-  const candidates = companyDomainCandidates(company);
-  if (domainCore.length >= 2 && candidates.includes(domainCore)) {
-    return { ok: true, matchedDomain: cleanEmailDomain };
-  }
-  return { ok: false, reason: "company_domain_mismatch" };
+  return domainMatchesCompanyName(company, cleanEmailDomain);
 }
 
 export type EmployerVerifyStartError =

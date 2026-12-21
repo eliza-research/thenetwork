@@ -355,7 +355,7 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
     scope.console ? [] : optionalQuery(() => scoped
       ? sql<Record<string, any>[]>`${scopedCte()}
           select m.id as member_id, r.strikes, r.late_cancels_4h, r.late_cancels_24h,
-            r.reschedule_churn, r.clean_streak, r.resolved_90d, r.completed_90d, r.provisional_no_show
+            r.reschedule_churn, r.clean_streak, r.resolved_90d, r.completed_90d, r.provisional_no_show, r.updated_at
           from network.members m
           join scoped_members sm on sm.id = m.id
           join platform.member_reliability r on r.person_id = m.person_id::text
@@ -363,7 +363,7 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
           order by m.id`
       : sql<Record<string, any>[]>`
           select m.id as member_id, r.strikes, r.late_cancels_4h, r.late_cancels_24h,
-            r.reschedule_churn, r.clean_streak, r.resolved_90d, r.completed_90d, r.provisional_no_show
+            r.reschedule_churn, r.clean_streak, r.resolved_90d, r.completed_90d, r.provisional_no_show, r.updated_at
           from network.members m
           join platform.member_reliability r on r.person_id = m.person_id::text
           where m.app_id = ${app} and m.account_status not in ('invited', 'removed')
@@ -589,6 +589,7 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
   const reliabilityByMember: Record<MemberId, ReliabilityEvidence> = {};
   for (const rr of reliabilityRows) {
     if (!keep(rr.member_id)) continue;
+    const updatedAt = rr.updated_at != null && Number.isFinite(Number(rr.updated_at)) ? Number(rr.updated_at) : undefined;
     reliabilityByMember[rr.member_id] = {
       noShows: 0,
       completedSinceLastNoShow: Number(rr.clean_streak),
@@ -599,6 +600,7 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
       resolved90d: Number(rr.resolved_90d),
       completed90d: Number(rr.completed_90d),
       provisionalNoShow: Boolean(rr.provisional_no_show),
+      ...(updatedAt !== undefined ? { updatedAt, lastStrikeAt: updatedAt } : {}),
     };
   }
   const entityTags: Record<MemberId, StructuredTagRecord[]> = {};

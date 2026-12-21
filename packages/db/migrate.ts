@@ -148,13 +148,29 @@ export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?
           continue;
         }
         if (m.id === "0136_retire_member_rewards") {
-          const [legacy] = await tx`select to_regclass('network.capital_events') is not null as present`;
-          if (legacy.present) {
-            await tx`lock table network.capital_events in access exclusive mode`;
-            const [check] = await tx`select row_security_active('network.capital_events') as filtered,
-              exists(select 1 from network.capital_events) as populated`;
-            if (check.filtered || check.populated) {
-              throw new Error("Cannot confirm network.capital_events is empty. Review the existing reward records before retirement.");
+          const guardedTables = [
+            "network.capital_events",
+            "corp.treasury_ledger",
+            "corp.ownership_units",
+            "corp.member_assembly_votes",
+            "corp.sponsorship_deals",
+            "corp.demand_offers",
+            "corp.compute_batches",
+            "corp.missions",
+            "corp.video_sessions",
+            "corp.evolution_proposals",
+            "corp.flywheel_exports",
+            "corp.cost_per_mau_daily",
+          ] as const;
+          for (const table of guardedTables) {
+            const [legacy] = await tx`select to_regclass(${table}) is not null as present`;
+            if (!legacy?.present) continue;
+            await tx.unsafe(`lock table ${table} in access exclusive mode`);
+            const [check] = await tx.unsafe<{ filtered: boolean; populated: boolean }[]>(
+              `select row_security_active('${table}') as filtered, exists(select 1 from ${table}) as populated`,
+            );
+            if (check?.filtered || check?.populated) {
+              throw new Error(`Cannot confirm ${table} is empty. Review the existing records before retirement.`);
             }
           }
         }
