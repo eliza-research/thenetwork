@@ -39,7 +39,17 @@ function indexRepeatInterest(w: World) {
     let row = latest.get(f.from);
     if (!row) latest.set(f.from, row = new Map());
     const prev = row.get(f.about);
-    if (!prev || f.at > prev.at || (f.at === prev.at && !f.wouldMeetAgain)) row.set(f.about, f);
+    const oppBetter = (a: string | undefined, b: string | undefined) =>
+      (a !== undefined && b === undefined)
+      || ((a !== undefined) === (b !== undefined) && compareText(a ?? "", b ?? "") < 0);
+    if (
+      !prev
+      || f.at > prev.at
+      || (f.at === prev.at && (
+        (!f.wouldMeetAgain && prev.wouldMeetAgain)
+        || (f.wouldMeetAgain === prev.wouldMeetAgain && oppBetter(f.opportunityId, prev.opportunityId))
+      ))
+    ) row.set(f.about, f);
   }
   function mutualPlan(a: MemberId, b: MemberId): string | undefined {
     const x = latest.get(a)?.get(b), y = latest.get(b)?.get(a);
@@ -102,7 +112,7 @@ export function repeatTables(w: World, profileIn: (memberId: MemberId) => MatchP
 
 const distinctProfiles = (group: readonly MatchProfile[]): MatchProfile[] => {
   const seen = new Set<string>();
-  return group.filter(p => !seen.has(p.id) && seen.add(p.id));
+  return group.filter(p => !seen.has(p.memberId) && seen.add(p.memberId));
 };
 const finiteOr0 = (n: number): number => (Number.isFinite(n) ? n : 0);
 
@@ -490,15 +500,11 @@ export function buildCircles(
   for (let x = 0; x < nNodes; x++) {
     const row = adj[x]!;
     if (row.size < 2) continue;
-    let topNeighbors: [number, number][];
-    if (row.size <= K_SEED_DEGREE) {
-      topNeighbors = [];
-      for (const entry of row.entries()) if (entry[0] > x) topNeighbors.push(entry);
-    } else {
-      topNeighbors = [...row.entries()]
-        .sort((a, b) => b[1] - a[1] || a[0] - b[0])
-        .slice(0, K_SEED_DEGREE)
-        .filter(entry => entry[0] > x);
+    let topNeighbors: [number, number][] = [];
+    for (const entry of row.entries()) if (entry[0] > x) topNeighbors.push(entry);
+    if (topNeighbors.length > K_SEED_DEGREE) {
+      topNeighbors.sort((a, b) => b[1] - a[1] || a[0] - b[0]);
+      topNeighbors = topNeighbors.slice(0, K_SEED_DEGREE);
     }
     const tLen = topNeighbors.length;
     if (tLen < 2) continue;
