@@ -8,9 +8,11 @@ export interface BackendDeployEnv {
 }
 
 const DATABASES = [
+  "DATABASE_URL",
   "NETWORK_DATABASE_URL",
   "MIGRATION_DATABASE_URL",
   "NETWORK_PUBLIC_EVENTS_DATABASE_URL",
+  "NETWORK_SERVICE_AUDIT_DATABASE_URL",
 ] as const;
 
 /** Validates the runtime settings JSON and returns the container environment, or throws. */

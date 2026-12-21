@@ -39,6 +39,16 @@ describe("apps/backend/deploy/settings", () => {
         BUILD_ID: SHA,
       }),
     ).toThrow(/externally reachable PostgreSQL/);
+
+    expect(() =>
+      backendSettings({
+        BACKEND_RUNTIME_CONFIG: validRuntimeConfig({
+          NETWORK_SERVICE_AUDIT_DATABASE_URL: "postgresql://u:p@postgres.railway.internal:5432/network_staging",
+        }),
+        PLATFORM_ENV: "staging",
+        BUILD_ID: SHA,
+      }),
+    ).toThrow(/externally reachable PostgreSQL/);
   });
 
   it("rejects mismatched PLATFORM_ENV or invalid BUILD_ID", () => {
