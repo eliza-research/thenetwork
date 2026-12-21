@@ -1536,6 +1536,175 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Malayalam counterpart feedback, read from one table: every
+// cue is rewritten to the canonical English shape the
+// readers below already read, so "വളരെ നന്നായിരുന്നു",
+// "ഞങ്ങൾ നന്നായി ഒത്തുപോയി", "ഞങ്ങൾ ഒത്തുപോയില്ല",
+// "എനിക്ക് അസ്വസ്ഥത തോന്നി", "വീണ്ടും കാണാൻ
+// ആഗ്രഹിക്കുന്നു" and "വീണ്ടും കാണാൻ
+// ആഗ്രഹിക്കുന്നില്ല" land in the same positive / negative /
+// again / decline states as their English forms. The text
+// is NFC normalized first and runs of whitespace collapse
+// to one space, so a double-spaced decline still declines,
+// while the space inside a two-word name is kept. A name
+// sits before "എന്നയാളെ" or carries the possessive before
+// "കൂടെ" / "ഒപ്പം" ("ana എന്നയാളെ വീണ്ടും കാണാൻ
+// ആഗ്രഹിക്കുന്നില്ല", "anaയുടെ കൂടെ വീണ്ടും സംസാരിക്കാൻ
+// ആഗ്രഹിക്കുന്നില്ല", "ശ്രീമതി ana maria എന്നയാളെ വീണ്ടും
+// കാണാൻ ആഗ്രഹിക്കുന്നില്ല"), so a captured name is one or
+// two full Unicode tokens there (so "ana maria എന്നയാളെ
+// വീണ്ടും കാണാൻ ആഗ്രഹിക്കുന്നില്ല" keeps the whole name),
+// matched literally and only that name: "josé" is never
+// read as "jos" and declining "robin" never declines
+// "rob". Guards run first: gratitude ("നന്ദി" is thanks,
+// not a repeat), a hedge ("ഉറപ്പില്ല, വീണ്ടും കാണാൻ
+// ആഗ്രഹിക്കുന്നു", "ഒരുപക്ഷേ വീണ്ടും കാണാൻ
+// ആഗ്രഹിക്കുന്നു", "ഒരുപക്ഷേ ana എന്നയാളെ വീണ്ടും കാണാൻ
+// ആഗ്രഹിക്കുന്നു") and a negated negative ("സംഭാഷണം
+// വിരസമായിരുന്നില്ല", "എനിക്ക് അസ്വസ്ഥത തോന്നിയില്ല")
+// stay unread, matching the English readers; a maybe/hedge
+// prefix before a meet-again cue never sets
+// wouldMeetAgain, the hedge consumes its repeat cue for a
+// named counterpart exactly as for an unnamed one, covers
+// a hedged action ("ഉറപ്പില്ല, വീണ്ടും സംസാരിക്കാൻ
+// ആഗ്രഹിക്കുന്നുണ്ടോ ഇല്ലയോ"), never swallows a negated
+// decline, and stops at a contrast-clause boundary, so
+// "ഉറപ്പില്ല, പക്ഷേ വീണ്ടും കാണാൻ ആഗ്രഹിക്കുന്നു" still
+// reads as a yes. A negated meet-again, with the
+// again-adverb in either form ("വീണ്ടും കാണാൻ
+// ആഗ്രഹിക്കുന്നില്ല", "ana maria എന്നയാളെ പിന്നെയും കാണാൻ
+// ആഗ്രഹിക്കുന്നില്ല") and either refusal verb
+// ("ആഗ്രഹിക്കുന്നില്ല" / "ഇഷ്ടമല്ല"), is a decline, never
+// an again, and is matched before the generic fallback, so
+// praise plus refusal ("അവർ വളരെ ദയയുള്ളവരാണ്, പക്ഷേ
+// വീണ്ടും കാണാൻ ആഗ്രഹിക്കുന്നില്ല") still declines and
+// declining ana never declines marko. Praise and dislike
+// stay anchored to the meeting or the person, and the
+// unrelated-object guard (കാപ്പി, സംഗീതം, സിനിമ, ഭക്ഷണം)
+// runs before any generic reading, so food, coffee, music,
+// weather, staff and film remarks never read as counterpart
+// sentiment, and a film or a sibling ("സഹോദരനെ വീണ്ടും
+// കാണാൻ ആഗ്രഹിക്കുന്നില്ല", or the affirmative
+// "സഹോദരന്റെ കൂടെ വീണ്ടും സംസാരിക്കാൻ ആഗ്രഹിക്കുന്നു")
+// never flips the counterpart on file. Chemistry praise
+// ("ഞങ്ങൾ നന്നായി ഒത്തുപോയി") rewrites to "really
+// enjoyed", never "we clicked", which the again reader
+// reads as a repeat. A body with no Malayalam marker is
+// left untouched. Word boundaries are Unicode lookarounds,
+// since \b is ASCII-only and never fires around Malayalam
+// letters.
+const ML_FEEDBACK_MARKER = /(?:വീണ്ടും|പിന്നെയും|നന്ദി|ഒരുപക്ഷേ|ഉറപ്പില്ല|നന്നാ|സംഭാഷണം|സംസാരി|കൂടിക്കാഴ്ച|ഒത്തുപോയി|കെമിസ്ട്രി|വിരസ|അസ്വസ്ഥത|പരുഷ|ഇഷ്ട|കാപ്പി|സിനിമ|സംഗീതം|ജീവനക്കാർ|ജോലിക്കാർ|റെസ്റ്റോറന്റ്|കാലാവസ്ഥ|കസേര|സഹോദര|ഒരിക്കൽ|സാധാരണ|ചിരിച്ചു|ദയ|രസകര|സുഖകര|സാമ്യത|പൊതുവാ|താൽപ്പര്യ|എന്റെ ടൈപ്പ്|എന്റെ ശൈലി|വിചിത്ര|സമ്മർദ്ദം|അത്ഭുതകര|ക്ഷീണ|വിശപ്പ്|മഴ|ഭക്ഷണം|എളുപ്പ|സമയം|ജോഡി|നല്ല|മര്യാദ|സന്തോഷ)/u;
+const ML_WORD = String.raw`[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)?`;
+const ML_NAME_STOP = String.raw`(?:ഞാൻ|എനിക്ക്|നിങ്ങൾക്ക്|നിങ്ങളെ|അവനെ|അവളെ|അവൻ|അവൾ|അവർ|അവരെ|അത്|ഞങ്ങൾ|സഹോദരൻ|സഹോദരി|സിനിമ|ഒരുപക്ഷേ|പക്ഷേ|എന്നാൽ|കൂടാതെ|അല്ലെങ്കിൽ|ശരിക്കും|സന്തോഷത്തോടെ|വീണ്ടും|പിന്നെയും|ശ്രീ|ശ്രീമതി|കാപ്പി|സംഗീതം|ഭക്ഷണം|വളരെ|ഇന്ന്|നാളെ|ഇപ്പോൾ|എന്റെ|ജീവനക്കാർ|ജോലിക്കാർ|റെസ്റ്റോറന്റ്|കാലാവസ്ഥ|കസേര|കൂടെ|ഒപ്പം|എന്നയാളെ|യുടെ)`;
+const ML_NAME = String.raw`(?<name>(?!${ML_NAME_STOP}(?![\p{L}\p{M}]))${ML_WORD}(?: (?!${ML_NAME_STOP}(?![\p{L}\p{M}]))${ML_WORD})?)`;
+const ML_FRAME = String.raw`(?: എന്നയാളെ|യുടെ കൂടെ|യുടെ ഒപ്പം)`;
+const ML_WANT_NEG = String.raw`(?:ആഗ്രഹിക്കുന്നില്ല|ഇഷ്ടമല്ല)`;
+const ML_NAMED_DECLINE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])(?:ശ്രീമതി |ശ്രീ )?${ML_NAME}${ML_FRAME} (?:വീണ്ടും|പിന്നെയും) (?:കാണാൻ|സംസാരിക്കാൻ) ${ML_WANT_NEG}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const ML_NAMED_DECLINE_LATE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])(?:വീണ്ടും|പിന്നെയും) (?:ശ്രീമതി |ശ്രീ )?${ML_NAME}${ML_FRAME} (?:കാണാൻ|സംസാരിക്കാൻ) ${ML_WANT_NEG}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const ML_OBJECT = String.raw`(?:കാപ്പി|സംഗീതം)`;
+const ML_GUARDED_NAME = String.raw`(?:(?!${ML_NAME_STOP}(?![\p{L}\p{M}]))${ML_WORD}(?: (?!${ML_NAME_STOP}(?![\p{L}\p{M}]))${ML_WORD})?)`;
+const ML_REPEAT_CUE = String.raw`(?:(?:ഞാൻ )?(?:(?:ശ്രീമതി |ശ്രീ )?${ML_GUARDED_NAME}${ML_FRAME} )?(?:സന്തോഷത്തോടെ )?(?:വീണ്ടും കാണാൻ ആഗ്രഹിക്കുന്നു|വീണ്ടും സംസാരിക്കാൻ ആഗ്രഹിക്കുന്നു|വീണ്ടും കാണാൻ ഇഷ്ടമാണ്)|(?:അവനെ|അവളെ|നിങ്ങളെ) വീണ്ടും (?:കാണാൻ|സംസാരിക്കാൻ) ആഗ്രഹിക്കുന്നു|വീണ്ടും കാണാം|അടുത്ത തവണ സന്തോഷത്തോടെ കാണാൻ ആഗ്രഹിക്കുന്നു)`;
+const ML_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "നന്ദി" reads as "thanks",
+  // which the again reader already strips.
+  [/(?<![\p{L}\p{M}])വീണ്ടും നന്ദി(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:നിങ്ങൾക്ക് വളരെ നന്ദി|വളരെ നന്ദി|നന്ദി)(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or unnamed:
+  // a maybe/hedge prefix before a meet-again cue consumes
+  // its repeat cue within its own clause, stopping at a
+  // contrast-clause boundary ("പക്ഷേ") and never swallowing
+  // a negated decline.
+  [/(?<![\p{L}\p{M}])ഉറപ്പില്ല,? വീണ്ടും സംസാരിക്കാൻ ആഗ്രഹിക്കുന്നുണ്ടോ ഇല്ലയോ(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])ഉറപ്പില്ല,? ${ML_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])ഒരുപക്ഷേ ${ML_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${ML_REPEAT_CUE},? പക്ഷേ ഉറപ്പില്ല(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film, a
+  // venue or its staff with a feedback adjective is not
+  // counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:കാപ്പി വളരെ നന്നായിരുന്നു|ഭക്ഷണം വളരെ നന്നായിരുന്നു|സിനിമ വളരെ നന്നായിരുന്നു|സിനിമ വിരസമായിരുന്നു|സംഗീതം വളരെ നന്നായിരുന്നു|റെസ്റ്റോറന്റ് വളരെ നന്നായിരുന്നു|റെസ്റ്റോറന്റ് വളരെ മോശമായിരുന്നു)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])കാലാവസ്ഥ വളരെ (?:നന്നായിരുന്നു|മോശമായിരുന്നു)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])കസേര വളരെ കടുപ്പമായിരുന്നു(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:ജീവനക്കാർ|ജോലിക്കാർ) വളരെ (?:ദയയുള്ളവരായിരുന്നു|പരുഷരായിരുന്നു)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:സഹോദരനെ|സഹോദരിയെ|സഹോദരന്റെ കൂടെ|സഹോദരിയുടെ കൂടെ|സഹോദരന്റെ ഒപ്പം|സഹോദരിയുടെ ഒപ്പം) (?:വീണ്ടും|പിന്നെയും) (?:കാണാൻ|സംസാരിക്കാൻ) ${ML_WANT_NEG}(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:സഹോദരനെ|സഹോദരിയെ|സഹോദരന്റെ കൂടെ|സഹോദരിയുടെ കൂടെ|സഹോദരന്റെ ഒപ്പം|സഹോദരിയുടെ ഒപ്പം) വീണ്ടും (?:കാണാൻ|സംസാരിക്കാൻ) ആഗ്രഹിക്കുന്നു(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])വീണ്ടും സിനിമ കാണാൻ ആഗ്രഹിക്കുന്നു(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the food, coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])എനിക്ക് ${ML_OBJECT} (?:ഇഷ്ടമാണ്|ഇഷ്ടമല്ല)(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:സംഗീതം കേൾക്കാൻ ഇഷ്ടമാണ്|സിനിമ കാണാൻ ഇഷ്ടമാണ്)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the negation
+  // reader reads.
+  [/(?<![\p{L}\p{M}])സംഭാഷണം വിരസമായിരുന്നില്ല(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])എനിക്ക് അസ്വസ്ഥത തോന്നിയില്ല(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])അവർ പരുഷരായിരുന്നില്ല(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])സാഹചര്യം വിചിത്രമായിരുന്നില്ല(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])കൂടിക്കാഴ്ച വളരെ മോശമായിരുന്നില്ല(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false, never
+  // again=true, and a named decline declines only that name.
+  [ML_NAMED_DECLINE, "don't want to meet them again"],
+  [ML_NAMED_DECLINE_LATE, "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:അവനെ|അവളെ|നിങ്ങളെ|ഞാൻ)? ?(?:വീണ്ടും|പിന്നെയും) (?:കാണാൻ|സംസാരിക്കാൻ) ${ML_WANT_NEG}(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])അവരോട് (?:വീണ്ടും|പിന്നെയും) സംസാരിക്കാൻ ${ML_WANT_NEG}(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:വീണ്ടും കാണാൻ പദ്ധതിയില്ല|ഞങ്ങൾ വീണ്ടും കാണുമെന്ന് തോന്നുന്നില്ല)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:എനിക്ക് ഒരിക്കൽ മതി|ഒരിക്കൽ മതി)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:രണ്ടാമത്തെ കൂടിക്കാഴ്ച വേണ്ട|മറ്റൊരു കൂടിക്കാഴ്ച വേണ്ട)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my type.
+  [/(?<![\p{L}\p{M}])(?:ഞങ്ങൾ ഒത്തുപോയില്ല|ഞങ്ങൾക്കിടയിൽ കെമിസ്ട്രി ഇല്ല|ഒരു കെമിസ്ട്രിയും ഇല്ല)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])(?:പൊതുവായി ഒന്നുമില്ല|പൊതുവായ താൽപ്പര്യങ്ങളില്ല|സംസാരിക്കാൻ ഒന്നുമില്ലായിരുന്നു)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])(?:അവൻ എന്റെ ടൈപ്പ് അല്ല|അവൾ എന്റെ ടൈപ്പ് അല്ല|എന്റെ ടൈപ്പ് അല്ല|എന്റെ ശൈലിയല്ല)(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:എനിക്ക് ഒട്ടും ഇഷ്ടപ്പെട്ടില്ല|എനിക്ക് ഒന്നും ഇഷ്ടപ്പെട്ടില്ല|സംഭാഷണം നന്നായിരുന്നില്ല|സംഭാഷണം സുഖകരമായിരുന്നില്ല|കൂടിക്കാഴ്ച നന്നായിരുന്നില്ല|എനിക്ക് ഇഷ്ടപ്പെട്ടില്ല)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])അവരോട് സംസാരിക്കാൻ ബുദ്ധിമുട്ടായിരുന്നു(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:അവർ മര്യാദയുള്ളവരായിരുന്നില്ല|അവർ വളരെ പരുഷരായിരുന്നു|അവർ പരുഷമായിരുന്നു)(?![\p{L}\p{M}])/gu, "rude"],
+  // Negative: awkward, uncomfortable, boring, weird, meh.
+  // Bare adjectives stay anchored to the meeting or the
+  // person, so a self state ("ഞാൻ ക്ഷീണിതനാണ്") or a
+  // chair never reads.
+  [/(?<![\p{L}\p{M}])(?:എനിക്ക് അസ്വസ്ഥത തോന്നി|എനിക്ക് സമ്മർദ്ദം തോന്നി)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])കൂടിക്കാഴ്ച വളരെ മോശമായിരുന്നു(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:സംഭാഷണം വളരെ വിരസമായിരുന്നു|സംഭാഷണം വിരസമായിരുന്നു|കൂടിക്കാഴ്ച വിരസമായിരുന്നു|വിരസമായിരുന്നു)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:അന്തരീക്ഷം വിചിത്രമായിരുന്നു|സാഹചര്യം വിചിത്രമായിരുന്നു)(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])സാധാരണമായിരുന്നു(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really enjoyed",
+  // never "we clicked", which the again reader reads as a
+  // repeat.
+  [/(?<![\p{L}\p{M}])(?:ഞങ്ങൾ നന്നായി ഒത്തുപോയി|ഞങ്ങൾ നല്ല ജോഡിയാണ്|ഞങ്ങൾക്ക് ഒരുപാട് സാമ്യതയുണ്ട്|ഒരേ താൽപ്പര്യങ്ങളുണ്ട്)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:സംസാരിക്കാൻ എളുപ്പമായിരുന്നു|സംഭാഷണം സുഖകരമായിരുന്നു|എനിക്ക് സുഖകരമായി തോന്നി)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:സംഭാഷണം രസകരമായിരുന്നു|ഞങ്ങൾ ഒരുപാട് ചിരിച്ചു|വളരെ രസകരമായിരുന്നു)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:നിങ്ങളെ കണ്ടതിൽ വളരെ സന്തോഷം|നിങ്ങളെ കണ്ടതിൽ സന്തോഷം|അവളെ കണ്ടതിൽ സന്തോഷം|അവനെ കണ്ടതിൽ സന്തോഷം)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:സമയം വേഗം കഴിഞ്ഞു|നല്ല സമയം ചെലവഴിച്ചു|നന്നായി സമയം ചെലവഴിച്ചു)(?![\p{L}\p{M}])/gu, "had a good time"],
+  [/(?<![\p{L}\p{M}])(?:സംഭാഷണം വളരെ നന്നായിരുന്നു|കൂടിക്കാഴ്ച വളരെ നന്നായിരുന്നു|എനിക്ക് വളരെ സന്തോഷമായി|അത്ഭുതകരമായിരുന്നു|വളരെ നന്നായിരുന്നു|വളരെ നല്ലതായിരുന്നു)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:അവർ വളരെ ദയയുള്ളവരാണ്|അവർ വളരെ രസകരമായ വ്യക്തിയാണ്|അവർ വളരെ നല്ല വ്യക്തിയാണ്)(?![\p{L}\p{M}])/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it
+  // again, with or without the again-adverb. Named forms
+  // first, then the generic fallback.
+  [/(?<![\p{L}\p{M}])അടുത്ത തവണ സന്തോഷത്തോടെ കാണാൻ ആഗ്രഹിക്കുന്നു(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])സന്തോഷത്തോടെ വീണ്ടും കാണാൻ ആഗ്രഹിക്കുന്നു(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:(?:ശ്രീമതി |ശ്രീ )?${ML_GUARDED_NAME}${ML_FRAME} |അവനെ |അവളെ |നിങ്ങളെ |ഞാൻ |ശരിക്കും )?വീണ്ടും (?:കാണാൻ|സംസാരിക്കാൻ) (?:ആഗ്രഹിക്കുന്നു|ഇഷ്ടമാണ്)(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [/(?<![\p{L}\p{M}])വീണ്ടും കാണാം(?![\p{L}\p{M}])/gu, "want to meet again"],
+];
+function malayalamFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!ML_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(ML_NAMED_DECLINE, keep);
+    out = out.replace(ML_NAMED_DECLINE_LATE, keep);
+  }
+  for (const [rx, repl] of ML_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1720,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = malayalamFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,9 +1773,9 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = malayalamFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
-    const key = name.trim().toLowerCase();
+    const key = name.trim().toLowerCase().normalize("NFC").replace(/[\u2018\u2019\u02bc]/g, "'");
     if (key.length < 2) continue;
     const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     t = t
