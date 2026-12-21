@@ -122,7 +122,7 @@ export function foldedVariants(s: string): string[] {
   return [...new Set(textVariants(s).map(collapse))];
 }
 
-const TLDS = "com|co|io|ly|net|org|app|xyz|biz|me|link|gg|info|us|dev|ai|so|gov|edu|mil|int|page|site|online|store|shop|club|live|tv|fm|to|cc|ca|uk|de|fr|es|it|nl|eu|au|in|mx|br|tech|life|world|blog|social|chat|zone|one|fun|art|bio|lol|wtf|vip|pro|nyc|la|sf|email|mail|cash|money|pay|bz|gl|im|is|ms|ws|fyi|space|website|top|icu|vercel|netlify|substack|onion|gy|gd|jp|ru|zip|click|cn|kr|tw|hk|sg|pl|cz|ua|tr|il|ae|ch|nz|se|dk|pt|gr|ie|fi";
+const TLDS = "com|co|io|ly|net|org|app|xyz|biz|me|link|gg|info|us|dev|ai|so|gov|edu|mil|int|page|site|online|store|shop|club|live|tv|fm|to|cc|ca|uk|de|fr|es|it|nl|eu|au|in|mx|br|tech|life|world|blog|social|chat|zone|one|fun|art|bio|lol|wtf|vip|pro|nyc|la|sf|email|mail|cash|money|pay|bz|gl|im|is|ms|ws|fyi|space|website|top|icu|vercel|netlify|substack|onion|gy|gd|jp|ru|zip|click|cn|kr|tw|hk|sg|pl|cz|ua|tr|il|ae|ch|nz|se|dk|pt|gr|ie|fi|museum|travel|jobs|name|mobi|asia|tel|post|aero|coop|kids|arpa|cat|agency|cloud|digital|today|work|studio|media|group|company|network|systems|host|xn--[a-z0-9-]{1,59}";
 const FILE_EXTS = "js|ts|jsx|tsx|mjs|cjs|py|rb|rs|java|cpp|hpp|cs|php|sh|bash|zsh|css|scss|html|htm|xml|json|yaml|yml|toml|ini|cfg|conf|env|md|txt|csv|tsv|sql|svg|png|jpg|jpeg|gif|webp|pdf|docx?|xlsx?|pptx?|mp3|mp4|mov|wav|avi|mkv|tar|gz|bz2|rar|7z|dmg|exe|dll|bin|iso|apk|ipa|wasm|lock|log|bak|tmp|min|map|vue|svelte|astro";
 const PROVIDERS = "gmail|googlemail|yahoo|ymail|hotmail|outlook|icloud|protonmail|proton|aol|gmx|yandex|fastmail";
 // A dot glued to the previous word ("urbanism. Dev", "7. In", "Out. To") is sentence punctuation.
@@ -233,6 +233,8 @@ const BRACKET_AT = new RegExp(`(?<=[a-z0-9._%+-])\\s{0,3}(?:\\[\\s{0,3}@\\s{0,3}
  * dropped, spaced "@" and "." closed up, spelled "at"/"dot" as "@"/".", underscores as spaces,
  * hyphens, tildes, slashes and pluses between word characters opened to spaces
  * ("sam-at-gmail-dot-com" and "sam~at~gmail~dot~com" read as "sam at gmail dot com").
+ * A phone grouped with emoji or other non-ASCII symbols ("212💔555💔0102", "212 ★ 555 ★ 0102")
+ * is read with dashes, so it matches the same patterns as "212-555-0102".
  * Bracket-wrapped dots ("[.]", "(.)", "{.}", "<.>", including a few surrounding spaces) and
  * bracket-wrapped ats ("[@]", "(@)", "{@}", "<@>") become "." and "@". Period lookalikes that
  * NFKC does not fold become a normal "." so "example[.]com", "example (.) ai" and "212·555·0102"
@@ -241,7 +243,13 @@ const BRACKET_AT = new RegExp(`(?<=[a-z0-9._%+-])\\s{0,3}(?:\\[\\s{0,3}@\\s{0,3}
 export function contactVariants(s: string, allow: readonly string[] = []): string[] {
   const out = new Set<string>();
   const allowed = allow.map(a => plain(a)).filter(Boolean);
-  for (const rawPlain of plainVariants(s)) {
+  const raws = plainVariants(s);
+  // A flag emoji between digits ("212🇺🇸555🇺🇸0102") is folded to its letters by `plain`
+  // ("212us555us0102"), so the emoji-separator variant below never sees it. Read a flag
+  // as a dash before folding, in an added pass over the same machinery.
+  const flagDashed = s.replace(/(?:[\u{1F1E6}-\u{1F1FF}]{2})+/gu, "-");
+  if (flagDashed !== s) raws.push(...plainVariants(flagDashed));
+  for (const rawPlain of raws) {
     let p = rawPlain;
     for (const a of allowed) p = p.split(a).join(" ");
     let v = asciiDigits(p).replace(/⃣/g, "");
@@ -277,6 +285,16 @@ export function contactVariants(s: string, allow: readonly string[] = []): strin
     const desep = (t: string) => t.replace(/(?<=[a-z0-9])[-~/+](?=[a-z])/g, " ");
     out.add(desep(v));
     out.add(desep(closed));
+    // A phone grouped with emoji or other non-ASCII symbols instead of spaces, dots or
+    // dashes: "212💔555💔0102", "212 ★ 555 ★ 0102", "+44💔7911💔123456", digitwise
+    // "2💔1💔2💔5💔5💔5💔0💔1💔0💔2". The phone patterns take spaces, dots, dashes, slashes
+    // and "x" as separators, so read a separator run that holds an emoji or a non-ASCII
+    // symbol (light ASCII punctuation may ride along: "212-💔555", "(212)💔555") as a
+    // dash too; the same non-phone filters (`isPhone`: year lists, order references)
+    // then apply, so "2020💔2021💔2022💔2023" and "order #555💔0102" stay clean. Bounded
+    // quantifiers: linear time on adversarial input (core-7).
+    const emojiPhone = v.replace(/(?<=\d)(?:[\s.,;\/\-()\[\]{}*#|~:]{0,3}[^\x00-\x7F\p{L}\p{N}\s\p{M}]{1,12}){1,4}[\s.,;\/\-()\[\]{}*#|~:]{0,3}(?=\d)/gu, "-");
+    if (emojiPhone !== v) out.add(emojiPhone);
     const leetSocial = decodeLeetSocialAppLabels(v);
     if (leetSocial !== null) {
       out.add(leetSocial);
