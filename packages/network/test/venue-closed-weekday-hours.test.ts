@@ -17,6 +17,17 @@ describe("venue closed regular hours", () => {
     expect(venueFeedbackOf("the place is closed on every weekend").venueClosed).toBe(false);
   });
 
+  it("does not strip a schedule across a line break", () => {
+    expect(venueFeedbackOf("permanently closed\nEvery Monday we used to go").venueClosed).toBe(true);
+    expect(venueFeedbackOf("permanently closed\r\nEvery Monday we used to go").venueClosed).toBe(true);
+    expect(venueFeedbackOf("permanently closed\non Mondays we used to go").venueClosed).toBe(true);
+    expect(venueFeedbackOf("permanently closed on\nevery Monday we used to go").venueClosed).toBe(true);
+    expect(venueFeedbackOf("permanently closed every\nMonday we used to go").venueClosed).toBe(true);
+    expect(venueFeedbackOf("the place is closed\tevery\tMonday").venueClosed).toBe(false);
+    expect(venueFeedbackOf("the place is closed\ton\tMondays").venueClosed).toBe(false);
+    expect(venueFeedbackOf("closed every Monday.\nIt is closed today").venueClosed).toBe(true);
+  });
+
   it("still reads a specific closure as closed", () => {
     expect(venueFeedbackOf("the place is closed today").venueClosed).toBe(true);
     expect(venueFeedbackOf("closed every Monday, and today it is closed too").venueClosed).toBe(true);
