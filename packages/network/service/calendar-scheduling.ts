@@ -94,21 +94,21 @@ export interface CalendarSchedulingBridge {
 }
 
 export function calendarSchedulingBridgeFromEnv(env: Record<string, string | undefined>, now: () => number, send: typeof fetch = fetch): CalendarSchedulingBridge | undefined {
-  const key = env.NETWORK_CALENDAR_FREE_BUSY_SECRET, rawOrigin = env.NETWORK_CLOUD_DELIVERY_ORIGIN;
+  const key = env.NETWORK_CALENDAR_FREE_BUSY_SECRET, rawOrigin = env.NETWORK_CLOUD_DELIVERY_ORIGIN?.trim();
   if (!key) return;
-  const origin = rawOrigin ? new URL(rawOrigin) : undefined;
+  const origin = rawOrigin ? URL.parse(rawOrigin) ?? undefined : undefined;
   const loopback = origin ? isLoopbackHostname(origin.hostname) : false;
   const protocolOk = origin
     ? (loopback ? isDevLoopbackAllowed(env) && (origin.protocol === "http:" || origin.protocol === "https:") : origin.protocol === "https:")
     : false;
   if (!origin || !protocolOk || origin.username || origin.password || origin.search || origin.hash || origin.pathname !== "/"
-    || key.length < 32 || key === env.SERVICE_TURN_SECRET) throw new Error("Calendar scheduling needs its own service key and an exact HTTPS Cloud origin");
+    || key.trim().length < 32 || key === env.SERVICE_TURN_SECRET) throw new Error("Calendar scheduling needs its own service key and an exact HTTPS Cloud origin");
   const secret = key, cloud = origin.origin;
 
   return {
     async load(owner) {
       const started = now();
-      if (!Number.isSafeInteger(started) || started < 0) return;
+      if (!Number.isSafeInteger(started) || started < 0 || !Number.isSafeInteger(started + calendarCoverageMaxMs)) return;
       const request: CalendarPreloadRequest = { ...owner, purpose: calendarSchedulingPurpose, nonce: randomUUID(), coverage: { start: started, end: started + calendarCoverageMaxMs } };
       const id = `calendar-read:${request.nonce}`, body = cloudJson(request);
       const controller = new AbortController();
@@ -139,7 +139,8 @@ export function calendarSchedulingBridgeFromEnv(env: Record<string, string | und
 
     async ownerProof(req, resolve) {
       if (req.method !== "POST") return denied(405);
-      if (new URL(req.url).search) return denied(400);
+      const parsedUrl = URL.parse(req.url);
+      if (!parsedUrl || parsedUrl.search) return denied(400);
       try {
         const raw = await boundedBody(req);
         if (!raw) return denied(400);
@@ -171,7 +172,12 @@ export function calendarSchedulingBridgeFromEnv(env: Record<string, string | und
 
 async function boundedBody(source: Request | Response) {
   const bytes = await readCapped(source, CALENDAR_SCHEDULING_MAX_BODY);
-  return bytes === "too_large" ? undefined : new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  if (bytes === "too_large") return undefined;
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return undefined;
+  }
 }
 
 function denied(status: number) {
