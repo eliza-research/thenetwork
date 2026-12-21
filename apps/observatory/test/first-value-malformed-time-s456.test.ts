@@ -4,7 +4,7 @@ import type { ObsRequest } from "../src/types.ts";
 
 const request = (fulfilledAt: number | undefined): ObsRequest => ({
   id: "r1", memberId: "member-a" as ObsRequest["memberId"], kind: "people", category: "x",
-  label: "find a tennis partner", outcome: "fulfilled", tries: 1, openedAt: 1000,
+  label: "find a tennis partner", outcome: "fulfilled", tries: 1, openedAt: 1000, ageHours: 0,
   ...(fulfilledAt !== undefined ? { fulfilledAt } : {}),
 });
 
