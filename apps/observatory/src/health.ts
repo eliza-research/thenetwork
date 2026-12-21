@@ -223,8 +223,9 @@ export function growthStats(x: GrowthInput): GrowthStats {
   };
   const all = x.members.filter(m => !m.declined);
   const joined = all.filter(m => m.joined).length;
+  const count = (n: number) => (Number.isFinite(n) && n > 0 ? Math.floor(n) : 0);
   return {
-    invitesSent: x.invitesSent, inviteesJoined: all.filter(m => x.invitees.has(m.id) && m.joined).length, growthAsks: x.growthAsks,
+    invitesSent: count(x.invitesSent), inviteesJoined: all.filter(m => x.invitees.has(m.id) && m.joined).length, growthAsks: count(x.growthAsks),
     inviterShare: joined ? r3(x.inviters / joined) : null,
     seed: cohort(all.filter(m => !x.invitees.has(m.id))), invitees: cohort(all.filter(m => x.invitees.has(m.id))),
   };
