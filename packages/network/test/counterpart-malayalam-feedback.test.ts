@@ -40,6 +40,7 @@ describe("Malayalam counterpart feedback", () => {
       "എനിക്ക് സമ്മർദ്ദം തോന്നി", "എനിക്ക് ഇഷ്ടപ്പെട്ടില്ല",
       "കൂടിക്കാഴ്ച നന്നായിരുന്നില്ല", "അവരോട് സംസാരിക്കാൻ ബുദ്ധിമുട്ടായിരുന്നു",
       "സംഭാഷണം വളരെ വിരസമായിരുന്നു", "അവൾ എന്റെ ടൈപ്പ് അല്ല",
+      "ഞങ്ങൾ നന്നായി ഒത്തുപോയില്ല", "വളരെ നന്നായിരുന്നില്ല",
     ];
     for (const sample of negative) {
       expect(feedbackOf(sample).sentiment, sample).toBe("negative");
@@ -55,6 +56,7 @@ describe("Malayalam counterpart feedback", () => {
       "അടുത്ത തവണ സന്തോഷത്തോടെ കാണാൻ ആഗ്രഹിക്കുന്നു", "നിങ്ങളെ വീണ്ടും കാണാൻ ആഗ്രഹിക്കുന്നു",
       "anaയുടെ കൂടെ വീണ്ടും സംസാരിക്കാൻ ആഗ്രഹിക്കുന്നു", "ഞാൻ വീണ്ടും കാണാൻ ആഗ്രഹിക്കുന്നു",
       "വീണ്ടും കാണാൻ ഇഷ്ടമാണ്", "ഞാൻ ana എന്നയാളെ വീണ്ടും കാണാൻ ആഗ്രഹിക്കുന്നു",
+      "ana maria clara എന്നയാളെ വീണ്ടും കാണാൻ ആഗ്രഹിക്കുന്നു",
     ];
     for (const sample of again) {
       expect(feedbackOf(sample).again, sample).toBe(true);
@@ -103,6 +105,15 @@ describe("Malayalam counterpart feedback", () => {
     expect(againDeclineForCounterpart("ഒരുപക്ഷേ ana എന്നയാളെ വീണ്ടും കാണാൻ ആഗ്രഹിക്കുന്നു", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("സഹോദരിയെ വീണ്ടും കാണാൻ ആഗ്രഹിക്കുന്നില്ല", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("ശ്രീ ana എന്നയാളെ വീണ്ടും കാണാൻ ആഗ്രഹിക്കുന്നില്ല", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("ana maria clara എന്നയാളെ വീണ്ടും കാണാൻ ആഗ്രഹിക്കുന്നില്ല", ["Ana Maria Clara"])).toBe(true);
+    expect(againDeclineForCounterpart("ana maria clara എന്നയാളെ വീണ്ടും കാണാൻ ആഗ്രഹിക്കുന്നില്ല", ["Maria Clara"])).toBe(false);
+    expect(againDeclineForCounterpart("ana maria clara എന്നയാളെ വീണ്ടും കാണാൻ ആഗ്രഹിക്കുന്നില്ല", ["Ana Maria"])).toBe(false);
+    expect(againDeclineForCounterpart("ana maria clara എന്നയാളെ വീണ്ടും കാണാൻ ആഗ്രഹിക്കുന്നില്ല", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("വീണ്ടും ana maria clara എന്നയാളെ കാണാൻ ആഗ്രഹിക്കുന്നില്ല", ["Ana Maria Clara"])).toBe(true);
+    expect(againDeclineForCounterpart("ana maria claraയുടെ കൂടെ വീണ്ടും സംസാരിക്കാൻ ആഗ്രഹിക്കുന്നില്ല", ["Ana Maria Clara"])).toBe(true);
+    expect(againDeclineForCounterpart("ana maria clara silva എന്നയാളെ വീണ്ടും കാണാൻ ആഗ്രഹിക്കുന്നില്ല", ["Ana Maria Clara Silva"])).toBe(true);
+    expect(againDeclineForCounterpart("ana maria clara silva എന്നയാളെ വീണ്ടും കാണാൻ ആഗ്രഹിക്കുന്നില്ല", ["Maria Clara Silva"])).toBe(false);
+    expect(againDeclineForCounterpart("ഒരുപക്ഷേ ana maria clara എന്നയാളെ വീണ്ടും കാണാൻ ആഗ്രഹിക്കുന്നു", ["Ana Maria Clara"])).toBe(false);
   });
 
   test("benign controls stay unread", () => {
@@ -115,6 +126,10 @@ describe("Malayalam counterpart feedback", () => {
       ["ഒരുപക്ഷേ വീണ്ടും കാണാം", "neutral", false],
       ["ഒരുപക്ഷേ സന്തോഷത്തോടെ വീണ്ടും കാണാൻ ആഗ്രഹിക്കുന്നു", "neutral", false],
       ["ഒരുപക്ഷേ ana എന്നയാളെ വീണ്ടും കാണാൻ ആഗ്രഹിക്കുന്നു", "neutral", false],
+      ["ഒരുപക്ഷേ ana maria clara എന്നയാളെ വീണ്ടും കാണാൻ ആഗ്രഹിക്കുന്നു", "neutral", false],
+      ["കാപ്പി വളരെ നന്നായിരുന്നില്ല", "neutral", false],
+      ["സിനിമ വളരെ നന്നായിരുന്നില്ല", "neutral", false],
+      ["കാലാവസ്ഥ വളരെ നന്നായിരുന്നില്ല", "neutral", false],
       ["ഉറപ്പില്ല, വീണ്ടും കാണാൻ ആഗ്രഹിക്കുന്നു", "neutral", false],
       ["ഉറപ്പില്ല വീണ്ടും കാണാൻ ആഗ്രഹിക്കുന്നു", "neutral", false],
       ["ഉറപ്പില്ല, ana എന്നയാളെ വീണ്ടും കാണാൻ ആഗ്രഹിക്കുന്നു", "neutral", false],

@@ -1546,14 +1546,15 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 // again / decline states as their English forms. The text
 // is NFC normalized first and runs of whitespace collapse
 // to one space, so a double-spaced decline still declines,
-// while the space inside a two-word name is kept. A name
+// while the spaces inside a multi-word name are kept. A name
 // sits before "എന്നയാളെ" or carries the possessive before
 // "കൂടെ" / "ഒപ്പം" ("ana എന്നയാളെ വീണ്ടും കാണാൻ
 // ആഗ്രഹിക്കുന്നില്ല", "anaയുടെ കൂടെ വീണ്ടും സംസാരിക്കാൻ
 // ആഗ്രഹിക്കുന്നില്ല", "ശ്രീമതി ana maria എന്നയാളെ വീണ്ടും
-// കാണാൻ ആഗ്രഹിക്കുന്നില്ല"), so a captured name is one or
-// two full Unicode tokens there (so "ana maria എന്നയാളെ
-// വീണ്ടും കാണാൻ ആഗ്രഹിക്കുന്നില്ല" keeps the whole name),
+// കാണാൻ ആഗ്രഹിക്കുന്നില്ല"), so a captured name is every
+// full Unicode token there (so "ana maria clara എന്നയാളെ
+// വീണ്ടും കാണാൻ ആഗ്രഹിക്കുന്നില്ല" keeps the whole name
+// and never truncates to a suffix namesake),
 // matched literally and only that name: "josé" is never
 // read as "jos" and declining "robin" never declines
 // "rob". Guards run first: gratitude ("നന്ദി" is thanks,
@@ -1596,7 +1597,7 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
 const ML_FEEDBACK_MARKER = /(?:വീണ്ടും|പിന്നെയും|നന്ദി|ഒരുപക്ഷേ|ഉറപ്പില്ല|നന്നാ|സംഭാഷണം|സംസാരി|കൂടിക്കാഴ്ച|ഒത്തുപോയി|കെമിസ്ട്രി|വിരസ|അസ്വസ്ഥത|പരുഷ|ഇഷ്ട|കാപ്പി|സിനിമ|സംഗീതം|ജീവനക്കാർ|ജോലിക്കാർ|റെസ്റ്റോറന്റ്|കാലാവസ്ഥ|കസേര|സഹോദര|ഒരിക്കൽ|സാധാരണ|ചിരിച്ചു|ദയ|രസകര|സുഖകര|സാമ്യത|പൊതുവാ|താൽപ്പര്യ|എന്റെ ടൈപ്പ്|എന്റെ ശൈലി|വിചിത്ര|സമ്മർദ്ദം|അത്ഭുതകര|ക്ഷീണ|വിശപ്പ്|മഴ|ഭക്ഷണം|എളുപ്പ|സമയം|ജോഡി|നല്ല|മര്യാദ|സന്തോഷ)/u;
 const ML_WORD = String.raw`[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)?`;
 const ML_NAME_STOP = String.raw`(?:ഞാൻ|എനിക്ക്|നിങ്ങൾക്ക്|നിങ്ങളെ|അവനെ|അവളെ|അവൻ|അവൾ|അവർ|അവരെ|അത്|ഞങ്ങൾ|സഹോദരൻ|സഹോദരി|സിനിമ|ഒരുപക്ഷേ|പക്ഷേ|എന്നാൽ|കൂടാതെ|അല്ലെങ്കിൽ|ശരിക്കും|സന്തോഷത്തോടെ|വീണ്ടും|പിന്നെയും|ശ്രീ|ശ്രീമതി|കാപ്പി|സംഗീതം|ഭക്ഷണം|വളരെ|ഇന്ന്|നാളെ|ഇപ്പോൾ|എന്റെ|ജീവനക്കാർ|ജോലിക്കാർ|റെസ്റ്റോറന്റ്|കാലാവസ്ഥ|കസേര|കൂടെ|ഒപ്പം|എന്നയാളെ|യുടെ)`;
-const ML_NAME = String.raw`(?<name>(?!${ML_NAME_STOP}(?![\p{L}\p{M}]))${ML_WORD}(?: (?!${ML_NAME_STOP}(?![\p{L}\p{M}]))${ML_WORD})?)`;
+const ML_NAME = String.raw`(?<name>(?!${ML_NAME_STOP}(?![\p{L}\p{M}]))${ML_WORD}(?: (?!${ML_NAME_STOP}(?![\p{L}\p{M}]))${ML_WORD})*)`;
 const ML_FRAME = String.raw`(?: എന്നയാളെ|യുടെ കൂടെ|യുടെ ഒപ്പം)`;
 const ML_WANT_NEG = String.raw`(?:ആഗ്രഹിക്കുന്നില്ല|ഇഷ്ടമല്ല)`;
 const ML_NAMED_DECLINE = new RegExp(
@@ -1608,7 +1609,7 @@ const ML_NAMED_DECLINE_LATE = new RegExp(
   "gu",
 );
 const ML_OBJECT = String.raw`(?:കാപ്പി|സംഗീതം)`;
-const ML_GUARDED_NAME = String.raw`(?:(?!${ML_NAME_STOP}(?![\p{L}\p{M}]))${ML_WORD}(?: (?!${ML_NAME_STOP}(?![\p{L}\p{M}]))${ML_WORD})?)`;
+const ML_GUARDED_NAME = String.raw`(?:(?!${ML_NAME_STOP}(?![\p{L}\p{M}]))${ML_WORD}(?: (?!${ML_NAME_STOP}(?![\p{L}\p{M}]))${ML_WORD})*)`;
 const ML_REPEAT_CUE = String.raw`(?:(?:ഞാൻ )?(?:(?:ശ്രീമതി |ശ്രീ )?${ML_GUARDED_NAME}${ML_FRAME} )?(?:സന്തോഷത്തോടെ )?(?:വീണ്ടും കാണാൻ ആഗ്രഹിക്കുന്നു|വീണ്ടും സംസാരിക്കാൻ ആഗ്രഹിക്കുന്നു|വീണ്ടും കാണാൻ ഇഷ്ടമാണ്)|(?:അവനെ|അവളെ|നിങ്ങളെ) വീണ്ടും (?:കാണാൻ|സംസാരിക്കാൻ) ആഗ്രഹിക്കുന്നു|വീണ്ടും കാണാം|അടുത്ത തവണ സന്തോഷത്തോടെ കാണാൻ ആഗ്രഹിക്കുന്നു)`;
 const ML_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "നന്ദി" reads as "thanks",
@@ -1627,8 +1628,8 @@ const ML_FEEDBACK_TABLE: [RegExp, string][] = [
   // Unrelated subjects stay unread: food, weather, a film, a
   // venue or its staff with a feedback adjective is not
   // counterpart sentiment.
-  [/(?<![\p{L}\p{M}])(?:കാപ്പി വളരെ നന്നായിരുന്നു|ഭക്ഷണം വളരെ നന്നായിരുന്നു|സിനിമ വളരെ നന്നായിരുന്നു|സിനിമ വിരസമായിരുന്നു|സംഗീതം വളരെ നന്നായിരുന്നു|റെസ്റ്റോറന്റ് വളരെ നന്നായിരുന്നു|റെസ്റ്റോറന്റ് വളരെ മോശമായിരുന്നു)(?![\p{L}\p{M}])/gu, "it was noted"],
-  [/(?<![\p{L}\p{M}])കാലാവസ്ഥ വളരെ (?:നന്നായിരുന്നു|മോശമായിരുന്നു)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:കാപ്പി വളരെ നന്നായിരുന്നു|ഭക്ഷണം വളരെ നന്നായിരുന്നു|സിനിമ വളരെ നന്നായിരുന്നു|സിനിമ വിരസമായിരുന്നു|സംഗീതം വളരെ നന്നായിരുന്നു|റെസ്റ്റോറന്റ് വളരെ നന്നായിരുന്നു|റെസ്റ്റോറന്റ് വളരെ മോശമായിരുന്നു|(?:കാപ്പി|ഭക്ഷണം|സിനിമ|സംഗീതം|റെസ്റ്റോറന്റ്) വളരെ നന്നായിരുന്നില്ല)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])കാലാവസ്ഥ വളരെ (?:നന്നായിരുന്നു|മോശമായിരുന്നു|നന്നായിരുന്നില്ല)(?![\p{L}\p{M}])/gu, "it was noted"],
   [/(?<![\p{L}\p{M}])കസേര വളരെ കടുപ്പമായിരുന്നു(?![\p{L}\p{M}])/gu, "it was noted"],
   [/(?<![\p{L}\p{M}])(?:ജീവനക്കാർ|ജോലിക്കാർ) വളരെ (?:ദയയുള്ളവരായിരുന്നു|പരുഷരായിരുന്നു)(?![\p{L}\p{M}])/gu, "it was noted"],
   [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:സഹോദരനെ|സഹോദരിയെ|സഹോദരന്റെ കൂടെ|സഹോദരിയുടെ കൂടെ|സഹോദരന്റെ ഒപ്പം|സഹോദരിയുടെ ഒപ്പം) (?:വീണ്ടും|പിന്നെയും) (?:കാണാൻ|സംസാരിക്കാൻ) ${ML_WANT_NEG}(?![\p{L}\p{M}])`, "gu"), "it was noted"],
@@ -1657,10 +1658,10 @@ const ML_FEEDBACK_TABLE: [RegExp, string][] = [
   [/(?<![\p{L}\p{M}])(?:എനിക്ക് ഒരിക്കൽ മതി|ഒരിക്കൽ മതി)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
   [/(?<![\p{L}\p{M}])(?:രണ്ടാമത്തെ കൂടിക്കാഴ്ച വേണ്ട|മറ്റൊരു കൂടിക്കാഴ്ച വേണ്ട)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
   // Negative: no connection, nothing in common, not my type.
-  [/(?<![\p{L}\p{M}])(?:ഞങ്ങൾ ഒത്തുപോയില്ല|ഞങ്ങൾക്കിടയിൽ കെമിസ്ട്രി ഇല്ല|ഒരു കെമിസ്ട്രിയും ഇല്ല)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])(?:ഞങ്ങൾ (?:നന്നായി )?ഒത്തുപോയില്ല|ഞങ്ങൾക്കിടയിൽ കെമിസ്ട്രി ഇല്ല|ഒരു കെമിസ്ട്രിയും ഇല്ല)(?![\p{L}\p{M}])/gu, "no chemistry"],
   [/(?<![\p{L}\p{M}])(?:പൊതുവായി ഒന്നുമില്ല|പൊതുവായ താൽപ്പര്യങ്ങളില്ല|സംസാരിക്കാൻ ഒന്നുമില്ലായിരുന്നു)(?![\p{L}\p{M}])/gu, "nothing in common"],
   [/(?<![\p{L}\p{M}])(?:അവൻ എന്റെ ടൈപ്പ് അല്ല|അവൾ എന്റെ ടൈപ്പ് അല്ല|എന്റെ ടൈപ്പ് അല്ല|എന്റെ ശൈലിയല്ല)(?![\p{L}\p{M}])/gu, "not my type"],
-  [/(?<![\p{L}\p{M}])(?:എനിക്ക് ഒട്ടും ഇഷ്ടപ്പെട്ടില്ല|എനിക്ക് ഒന്നും ഇഷ്ടപ്പെട്ടില്ല|സംഭാഷണം നന്നായിരുന്നില്ല|സംഭാഷണം സുഖകരമായിരുന്നില്ല|കൂടിക്കാഴ്ച നന്നായിരുന്നില്ല|എനിക്ക് ഇഷ്ടപ്പെട്ടില്ല)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:എനിക്ക് ഒട്ടും ഇഷ്ടപ്പെട്ടില്ല|എനിക്ക് ഒന്നും ഇഷ്ടപ്പെട്ടില്ല|സംഭാഷണം നന്നായിരുന്നില്ല|സംഭാഷണം സുഖകരമായിരുന്നില്ല|കൂടിക്കാഴ്ച നന്നായിരുന്നില്ല|വളരെ നന്നായിരുന്നില്ല|എനിക്ക് ഇഷ്ടപ്പെട്ടില്ല)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
   [/(?<![\p{L}\p{M}])അവരോട് സംസാരിക്കാൻ ബുദ്ധിമുട്ടായിരുന്നു(?![\p{L}\p{M}])/gu, "didn't enjoy"],
   [/(?<![\p{L}\p{M}])(?:അവർ മര്യാദയുള്ളവരായിരുന്നില്ല|അവർ വളരെ പരുഷരായിരുന്നു|അവർ പരുഷമായിരുന്നു)(?![\p{L}\p{M}])/gu, "rude"],
   // Negative: awkward, uncomfortable, boring, weird, meh.
