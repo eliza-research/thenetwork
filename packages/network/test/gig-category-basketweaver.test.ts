@@ -23,3 +23,8 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a mover in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("basket weaving/basketry activity forms are creative (review)", () => {
+  expect(parseGigPosting("post a gig: need basket weaving in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need basketry in Brooklyn, $50/hr").category).toBe("creative");
+});
