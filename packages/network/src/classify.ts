@@ -1638,7 +1638,7 @@ const OR_FEEDBACK_TABLE: [RegExp, string][] = [
   [/(?<![\p{L}\p{M}])ଚେୟାରଟି ବହୁତ ଶକ୍ତ ଥିଲା(?![\p{L}\p{M}])/gu, "it was noted"],
   [/(?<![\p{L}\p{M}])କର୍ମଚାରୀ ବହୁତ (?:ଦୟାଳୁ ଥିଲେ|ଅଭଦ୍ର ଥିଲେ)(?![\p{L}\p{M}])/gu, "it was noted"],
   [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:ଭାଇ|ଭଉଣୀ)(?:କୁ| କୁ|ଙ୍କ ସହ| ଙ୍କ ସହ) ${OR_AGAIN_ADV} ${OR_ACTION} ${OR_WANT_NEG}(?![\p{L}\p{M}])`, "gu"), "it was noted"],
-  [/(?<![\p{L}\p{M}])(?:ଭାଇ|ଭଉଣୀ)(?:କୁ| କୁ|ଙ୍କ ସହ| ଙ୍କ ସହ) ପୁଣି (?:ଭେଟିବାକୁ|କଥା ହେବାକୁ) ଚାହୁଁଛି(?![\p{L}\p{M}])/gu, "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:ଭାଇ|ଭଉଣୀ)(?:କୁ| କୁ|ଙ୍କ ସହ| ଙ୍କ ସହ) ${OR_AGAIN_ADV} ${OR_ACTION} ଚାହୁଁଛି(?![\p{L}\p{M}])`, "gu"), "it was noted"],
   [/(?<![\p{L}\p{M}])ପୁଣି ଫିଲ୍ମ ଦେଖିବାକୁ ଚାହୁଁଛି(?![\p{L}\p{M}])/gu, "it was noted"],
   // Liking the coffee, music or film is not praise of the
   // counterpart: the object guard runs before any generic
