@@ -237,8 +237,11 @@ export function normalizeSliceQuery(raw: Record<string, unknown>, appId: AppId):
       : [];
   const groupBy: SliceDimension[] = [];
   for (const item of groupByRaw) {
-    if (typeof item === "string" && VALID_DIMENSIONS.has(item as SliceDimension) && !groupBy.includes(item as SliceDimension)) {
-      groupBy.push(item as SliceDimension);
+    // The string form is trimmed above, so array items are trimmed too: a padded
+    // dimension name is the same dimension, not a silently dropped one.
+    const dim = typeof item === "string" ? item.trim() : item;
+    if (typeof dim === "string" && VALID_DIMENSIONS.has(dim as SliceDimension) && !groupBy.includes(dim as SliceDimension)) {
+      groupBy.push(dim as SliceDimension);
     }
   }
   const rawFilter = raw.filter && typeof raw.filter === "object" ? (raw.filter as Record<string, unknown>) : {};
