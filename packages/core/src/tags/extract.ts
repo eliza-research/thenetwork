@@ -61,6 +61,7 @@ const NEGATION_RE = /\b(?:no|not|never|don'?t|dont|doesn'?t|cannot|can'?t|cant|w
 const SELF_AVOIDANCE_CANCEL_RE = /\b(?:not|no\s+longer|never|isn'?t|aren'?t|don'?t|do\s+not|doesn'?t)\b/i;
 const DEALBREAKER_CLAUSE_PREFIX_RE = /^\s*(?:my\s+)?(?:deal[\s-]?breakers?|hard\s+nos?|non[\s-]?starters?|turn[\s-]?offs?|what\s+i\s+(?:definitely\s+)?don'?t\s+want|things?\s+i\s+(?:definitely\s+)?don'?t\s+want)\s*[:—–-]/i;
 const POSITIVE_RESTART_RE = /\b(?:and|&)\s+(?:(?:i|we)(?:'m|'ve|'d|\s+am|\s+are)?\s+)?(?:(?:really|also|actually|super)\s+)?(?:love|loves|like|likes|enjoy|enjoys|into|want|wants|prefer|prefers|looking\s+for|seeking)\b/i;
+const NEGATED_INTEREST_RE = /\b(?:not|never)\s+(?:really\s+|at\s+all\s+|in\s+any\s+way\s+|much\s+of\s+an?\s+|exactly\s+|particularly\s+|especially\s+)?(?:a\s+|an\s+)?(?:fan\s+of|into|interested\s+in|keen\s+on|fond\s+of)$/i;
 const HARD_FILTER_RE = /\b(?:dealbreaker|deal\s+breaker|must\s+have|must\s+be|strictly|only|hard\s+no|never|cannot|can'?t\s+do|allergic|required|mandatory|non[- ]?negotiable)\b/i;
 const NEGATED_DEALBREAKER_RE = /\b(?:not|no|never|isn['’]?t|wasn['’]?t|aren['’]?t)\s+(?:really\s+)?(?:a\s+)?deal[ -]?breaker\b/gi;
 const DEALBREAKER_AFTER_TAG_RE = /^\s*,\s*(?:it|that)(?:['’]s|\s+is)\s+a\s+deal[ -]?breaker(?:\s+for\s+me)?\s*(?:,|$)/i;
@@ -204,7 +205,13 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
         continue;
       }
 
-      const negated = hasActiveNegation(commaSegmentBefore, dealbreakerClause);
+      const extendedWindow = words
+        .slice(Math.max(0, i - 7), i)
+        .filter((_, k) => (wordRawOffsets[Math.max(0, i - 7) + k] ?? 0) > prevComma)
+        .join(" ");
+      const negated =
+        hasActiveNegation(commaSegmentBefore, dealbreakerClause) ||
+        NEGATED_INTEREST_RE.test(extendedWindow);
       const polarity = defaultPolarityFor(nodeMeta.facet, best.target, beforeWindow, negated);
       const tagEnd = wordRawOffsets[best.end]! + words[best.end]!.length;
       const filterMode = defaultFilterModeFor(polarity, best.target, commaSegment, rawClause.slice(tagEnd));
