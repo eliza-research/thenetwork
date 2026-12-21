@@ -70,6 +70,54 @@ class StubHttpTransport implements OutboundTransport {
   }
 }
 
+async function optedInRouter(
+  clock: SimClock,
+  people: readonly { personId: string; phone: string }[],
+  sms: OutboundTransport,
+  costLedger?: CostLedger,
+) {
+  const consent = new MemoryTcpaConsentStore(clock);
+  for (const { personId, phone } of people) {
+    await consent.recordOptIn({
+      personId,
+      phone,
+      channelType: "twilio_sms",
+      brandFamily: "ntwrk",
+      source: "web_double_opt_in",
+      ipAddress: "203.0.113.42",
+      sessionId: `sess_${personId}`,
+      optInText: "Express written consent for twilio_sms on ntwrk.party",
+      wordingVersion: "v2026-12",
+    });
+  }
+  return new MultiChannelTransportRouter({
+    clock,
+    consentStore: consent,
+    leakGuard: new LeakGuard({ canaryShapes: true, contacts: true }),
+    adapters: [sms],
+    costLedger,
+    env: {},
+  });
+}
+
+function countingSms(onSend?: () => Promise<void>) {
+  let sends = 0;
+  const sms: OutboundTransport = {
+    channel: "twilio_sms",
+    provider: "twilio_10dlc_sms",
+    costChannelTag: "sms",
+    defaultUnitCostUsd: 0.0083,
+    isAvailable: () => true,
+    async send() {
+      sends += 1;
+      const providerMessageId = `sms_msg_${sends}`;
+      await onSend?.();
+      return { ok: true, providerMessageId, costUsd: 0.0083 };
+    },
+  };
+  return { sms, sends: () => sends };
+}
+
 describe("MultiChannelTransportRouter & Brand Sender Firewall (Issue #1682)", () => {
   test("Brand Sender Firewall enforces strict BrandLove != BrandCareer isolation at construction and send time", async () => {
     expect(() => assertBrandSenderFirewall(DEFAULT_BRAND_SENDER_POOLS)).not.toThrow();
@@ -386,6 +434,98 @@ describe("MultiChannelTransportRouter & Brand Sender Firewall (Issue #1682)", ()
     expect(sends).toBe(33);
     expect(writeCalls).toBe(33);
     expect(costSink.rows.size).toBe(33);
+  });
+
+  test("one idempotencyKey reused for a different message does not suppress it", async () => {
+    const clock = new SimClock(START_MS);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const { sms, sends } = countingSms(() => gate);
+    const router = await optedInRouter(clock, [
+      { personId: "p_key_a", phone: "+12125550196" },
+      { personId: "p_key_b", phone: "+12125550197" },
+    ], sms);
+    const base = {
+      idempotencyKey: "shared-key-001",
+      brand: "ntwrk" as const,
+      preferredChannel: "twilio_sms" as const,
+      timeZone: "America/New_York",
+    };
+    const first = router.send({ ...base, personId: "p_key_a", recipient: "+12125550196", text: "Your coffee introduction is on Thursday at 3 pm." });
+    const other = router.send({ ...base, personId: "p_key_b", recipient: "+12125550197", text: "Your coffee introduction is on Friday at 4 pm." });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    release();
+    const [a, b] = await Promise.all([first, other]);
+    expect(sends()).toBe(2);
+    expect(a.ok && b.ok).toBe(true);
+    expect(a.duplicateSuppressed).toBeUndefined();
+    expect(b.duplicateSuppressed).toBeUndefined();
+    expect(a.providerMessageId).not.toBe(b.providerMessageId);
+    const later = await router.send({ ...base, personId: "p_key_a", recipient: "+12125550196", text: "Your coffee introduction moved to Saturday at 5 pm." });
+    expect(sends()).toBe(3);
+    expect(later.ok).toBe(true);
+    expect(later.duplicateSuppressed).toBeUndefined();
+    const retry = await router.send({ ...base, personId: "p_key_a", recipient: "+12125550196", text: "Your coffee introduction is on Thursday at 3 pm." });
+    expect(sends()).toBe(3);
+    expect(retry.duplicateSuppressed).toBe(true);
+    expect(retry.providerMessageId).toBe(a.providerMessageId);
+  });
+
+  test("an empty idempotencyKey is no idempotency key at all", async () => {
+    const clock = new SimClock(START_MS);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const { sms, sends } = countingSms(() => gate);
+    const router = await optedInRouter(clock, [{ personId: "p_empty_key", phone: "+12125550198" }], sms);
+    const msg = {
+      idempotencyKey: "",
+      personId: "p_empty_key",
+      brand: "ntwrk" as const,
+      recipient: "+12125550198",
+      text: "Your coffee introduction is on Thursday at 3 pm.",
+      preferredChannel: "twilio_sms" as const,
+      timeZone: "America/New_York",
+    };
+    const both = Promise.all([router.send(msg), router.send(msg)]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    release();
+    const [a, b] = await both;
+    expect(sends()).toBe(2);
+    expect(a.duplicateSuppressed).toBeUndefined();
+    expect(b.duplicateSuppressed).toBeUndefined();
+    const later = await router.send({ ...msg, idempotencyKey: "   " });
+    expect(sends()).toBe(3);
+    expect(later.duplicateSuppressed).toBeUndefined();
+  });
+
+  test("a waiter retries when the first attempt throws instead of rejecting with it", async () => {
+    const clock = new SimClock(START_MS);
+    let attempts = 0;
+    const { sms, sends } = countingSms(async () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("adapter exploded");
+    });
+    const router = await optedInRouter(clock, [{ personId: "p_throw_path", phone: "+12125550199" }], sms);
+    const msg = {
+      idempotencyKey: "throw-path-001",
+      personId: "p_throw_path",
+      brand: "ntwrk" as const,
+      recipient: "+12125550199",
+      text: "Your coffee introduction is on Thursday at 3 pm.",
+      preferredChannel: "twilio_sms" as const,
+      timeZone: "America/New_York",
+    };
+    const first = router.send(msg);
+    const waiter = router.send(msg);
+    await expect(first).rejects.toThrow("adapter exploded");
+    const waited = await waiter;
+    expect(sends()).toBe(2);
+    expect(waited.ok).toBe(true);
+    expect(waited.duplicateSuppressed).toBeUndefined();
+    const retry = await router.send(msg);
+    expect(sends()).toBe(2);
+    expect(retry.duplicateSuppressed).toBe(true);
+    expect(retry.providerMessageId).toBe(waited.providerMessageId);
   });
 
   test("Universal STOP and non-standard FCC revocation phrases halt ALL channels within 1 tick", async () => {

@@ -154,6 +154,19 @@ export interface MultiChannelRouterOptions {
   readonly fetchImpl?: typeof fetch;
 }
 
+function idempotencyScope(msg: TransportMessage): string | null {
+  if (!msg.idempotencyKey.trim()) {
+    return null;
+  }
+  return JSON.stringify([
+    msg.idempotencyKey,
+    msg.personId,
+    msg.brand,
+    msg.recipient,
+    msg.text,
+  ]);
+}
+
 function ledgerKindForChannel(channel: TransportChannelId): CostKind {
   return channel === "twilio_sms" ? "sms_fallback" : "other";
 }
@@ -244,30 +257,39 @@ export class MultiChannelTransportRouter {
   }
 
   async send(msg: TransportMessage): Promise<TransportSendResult> {
-    const pending = this.inFlight.get(msg.idempotencyKey);
+    const scope = idempotencyScope(msg);
+    if (scope === null) {
+      return this.sendOnce(msg, null);
+    }
+    const pending = this.inFlight.get(scope);
     if (pending) {
-      const first = await pending;
+      let first: TransportSendResult;
+      try {
+        first = await pending;
+      } catch {
+        return this.send(msg);
+      }
       if (first.ok) {
         return { ...first, duplicateSuppressed: true };
       }
       return this.send(msg);
     }
-    const attempt = this.sendOnce(msg);
-    this.inFlight.set(msg.idempotencyKey, attempt);
+    const attempt = this.sendOnce(msg, scope);
+    this.inFlight.set(scope, attempt);
     try {
       return await attempt;
     } finally {
-      if (this.inFlight.get(msg.idempotencyKey) === attempt) {
-        this.inFlight.delete(msg.idempotencyKey);
+      if (this.inFlight.get(scope) === attempt) {
+        this.inFlight.delete(scope);
       }
     }
   }
 
-  private async sendOnce(msg: TransportMessage): Promise<TransportSendResult> {
+  private async sendOnce(msg: TransportMessage, scope: string | null): Promise<TransportSendResult> {
     const atMs = this.opts.clock.now();
 
     // 1. Single-delivery idempotency: never duplicate an already-delivered approved message.
-    const existing = this.deliveredReceipts.get(msg.idempotencyKey);
+    const existing = scope === null ? undefined : this.deliveredReceipts.get(scope);
     if (existing) {
       return { ...existing, duplicateSuppressed: true };
     }
@@ -440,7 +462,9 @@ export class MultiChannelTransportRouter {
           costUsd,
           atMs,
         };
-        this.deliveredReceipts.set(msg.idempotencyKey, receipt);
+        if (scope !== null) {
+          this.deliveredReceipts.set(scope, receipt);
+        }
         return receipt;
       }
 
