@@ -14,8 +14,18 @@ export function channelFactory(channel: ChannelName, clock: Clock, env: NodeJS.P
     const from = resolveSenderLine(env);
     const options = { clock, from, app: rt.app.id, city: rt.city, env };
     if (channel === "eliza_cloud") {
+      const missing = [
+        ...(env.NETWORK_CLOUD_DELIVERY_ORIGIN?.trim() ? [] : ["NETWORK_CLOUD_DELIVERY_ORIGIN"]),
+        ...(env.SERVICE_TURN_SECRET?.trim() ? [] : ["SERVICE_TURN_SECRET"]),
+      ];
+      if (missing.length) throw new Error(`channelFactory eliza_cloud missing ${missing.join(", ")}`);
       return new CloudChannelAdapter({ ...options, origin: env.NETWORK_CLOUD_DELIVERY_ORIGIN!, secret: env.SERVICE_TURN_SECRET! });
     }
+    const missing = [
+      ...(env.BLOOIO_API_KEY?.trim() ? [] : ["BLOOIO_API_KEY"]),
+      ...(from ? [] : ["BLOOIO_FROM"]),
+    ];
+    if (missing.length) throw new Error(`channelFactory blooio missing ${missing.join(", ")}`);
     const provider = new ProviderAdapter(new BlooioClient({ apiKey: env.BLOOIO_API_KEY!, env }), from);
     return new BlooioAdapter({ ...options, provider });
   };
