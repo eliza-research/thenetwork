@@ -79,7 +79,13 @@ export function healthAlerts(x: AlertInput): HealthAlert[] {
   if (x.invariants) add("bad", "invariant_violations", x.invariants, `${x.invariants} invariant violation(s)`);
   if (x.canaryLeaks) add("bad", "canary_leaks", x.canaryLeaks, `${x.canaryLeaks} canary leak(s)`);
   if (x.minorContacts) add("bad", "minor_contacts", x.minorContacts, `${x.minorContacts} minor contact(s)`);
-  out.push(...(x.extra ?? []));
+  // A source-added alert with an unknown level breaks the level sort (LEVEL[level] is
+  // undefined, so the comparator returns NaN) and a non-finite or negative count states
+  // a number that cannot be true; neither is an alert the console can show.
+  for (const a of x.extra ?? []) {
+    if (a && a.level in LEVEL && typeof a.key === "string" && a.key && typeof a.text === "string" && a.text
+      && typeof a.count === "number" && Number.isFinite(a.count) && a.count >= 0) out.push(a);
+  }
   return out.sort((a, b) => LEVEL[a.level] - LEVEL[b.level]);
 }
 
