@@ -70,8 +70,11 @@ const LEET: Record<string, string> = { "0": "o", "1": "i", "3": "e", "4": "a", "
 // English Braille (Grade 1 letters plus the common groupsigns) transliterated to Latin: braille
 // cells have no NFKC decomposition and are not letters, so "⠙⠊⠧⠕⠗⠉⠑" folded to nothing and a
 // forbidden word written in braille passed every check. The number sign (⠼) switches a–j cells
-// to digits until a space or a non-digit cell; the capital sign (⠠) is dropped (folding
-// lowercases anyway). Unmapped cells (braille art, full cells) stay literal.
+// to digits until a space or a non-digit cell. The capital sign (⠠) capitalises the next letter
+// (a doubled sign capitalises the whole word): plain() lowercases anyway, but the case-preserved
+// canary skeleton must keep the case the sign shows, or an uppercase canary shape spelled in
+// braille capitals ("⠠⠁⠠⠃-4821-⠠⠭⠠⠽⠠⠵") folded to lowercase and missed the shape pattern
+// while every other capital spelling blocked. Unmapped cells (braille art, full cells) stay literal.
 const BRAILLE: Record<string, string> = {
   "⠁": "a", "⠃": "b", "⠉": "c", "⠙": "d", "⠑": "e", "⠋": "f", "⠛": "g", "⠓": "h", "⠊": "i", "⠚": "j",
   "⠅": "k", "⠇": "l", "⠍": "m", "⠝": "n", "⠕": "o", "⠏": "p", "⠟": "q", "⠗": "r", "⠎": "s", "⠞": "t",
@@ -85,19 +88,31 @@ function brailleToLatin(s: string): string {
   if (!/[\u2800-\u28ff]/.test(s)) return s;
   let out = "";
   let numeric = false;
+  let capNext = false; // single capital sign: capitalise the next letter cell
+  let capsWord = false; // doubled capital sign: capitalise until a non-letter cell
   const chars = [...s];
   for (let i = 0; i < chars.length; i++) {
     const c = chars[i]!;
-    if (c === "\u2800") { out += " "; numeric = false; continue; }
-    if (c === "⠼") { numeric = true; continue; }
-    if (c === "⠠") continue; // capital sign: case is folded away below
-    if (c === "⠈" && chars[i + 1] === "⠁") { out += "@"; i++; numeric = false; continue; }
-    if (c === "⠸" && chars[i + 1] === "⠤") { out += "_"; i++; numeric = false; continue; }
+    if (c === "\u2800" || c === " ") { out += " "; numeric = false; capNext = false; capsWord = false; continue; }
+    if (c === "⠼") { numeric = true; capNext = false; capsWord = false; continue; }
+    if (c === "⠠") {
+      if (chars[i + 1] === "⠠") { capsWord = true; capNext = false; i++; }
+      else capNext = true;
+      continue;
+    }
+    if (c === "⠈" && chars[i + 1] === "⠁") { out += "@"; i++; numeric = false; capNext = false; capsWord = false; continue; }
+    if (c === "⠸" && chars[i + 1] === "⠤") { out += "_"; i++; numeric = false; capNext = false; capsWord = false; continue; }
     const digit = BRAILLE_DIGIT_CELLS.indexOf(c);
     if (numeric && digit >= 0) { out += "1234567890"[digit]; continue; }
     const mapped = BRAILLE[c];
-    if (mapped !== undefined) { out += mapped; if (c !== "⠲") numeric = false; }
-    else { out += c; numeric = false; }
+    if (mapped !== undefined) {
+      if (/^[a-z]+$/.test(mapped)) {
+        out += capsWord ? mapped.toUpperCase() : capNext ? mapped[0]!.toUpperCase() + mapped.slice(1) : mapped;
+      } else { out += mapped; capsWord = false; }
+      capNext = false;
+      if (c !== "⠲") numeric = false;
+    }
+    else { out += c; numeric = false; capNext = false; capsWord = false; }
   }
   return out;
 }
