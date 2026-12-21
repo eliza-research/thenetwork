@@ -103,6 +103,22 @@ describe("Tamil counterpart feedback", () => {
     expect(againDeclineForCounterpart("Ana-வை மீண்டும் சந்திக்க விரும்புகிறேனா என்று தெரியவில்லை", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("அண்ணனை மீண்டும் சந்திக்க விரும்பவில்லை", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("Ana அவர்களை மீண்டும் சந்திக்க விரும்பவில்லை", ["Ana"])).toBe(true);
+    // The two intention/desire endings keep the name too, so
+    // the fallback never declines a different counterpart.
+    expect(againDeclineForCounterpart("Ana-வை மீண்டும் சந்திக்கும் எண்ணம் இல்லை", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("Ana-வை மீண்டும் சந்திக்கும் எண்ணம் இல்லை", ["Marko"])).toBe(false);
+    expect(againDeclineForCounterpart("Ana-வை சந்திக்கும் எண்ணம் இல்லை", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("Ana-வை மீண்டும் சந்திக்க விருப்பம் இல்லை", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("Ana-வை மீண்டும் சந்திக்க விருப்பம் இல்லை", ["Marko"])).toBe(false);
+    expect(againDeclineForCounterpart("Ana-வை சந்திக்க விருப்பம் இல்லை", ["Marko"])).toBe(false);
+    // Mixed script: a romanized name with a Tamil-script cue
+    // scopes the same way, even after English text.
+    expect(againDeclineForCounterpart("Sorry, Ana-வை மீண்டும் சந்திக்கும் எண்ணம் இல்லை", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("Sorry, Ana-வை மீண்டும் சந்திக்கும் எண்ணம் இல்லை", ["Marko"])).toBe(false);
+    expect(feedbackOf("Ana-வை மீண்டும் சந்திக்கும் எண்ணம் இல்லை").again).toBe(false);
+    expect(feedbackOf("Ana-வை மீண்டும் சந்திக்க விருப்பம் இல்லை").again).toBe(false);
+    expect(againDeclineForCounterpart("தங்கையுடன் மீண்டும் பேச விரும்பவில்லை", ["Ana"])).toBe(false);
+    expect(againDeclineForCounterpart("அண்ணனை மீண்டும் சந்திக்கும் எண்ணம் இல்லை", ["Ana"])).toBe(false);
   });
 
   test("benign controls stay unread", () => {
@@ -114,6 +130,18 @@ describe("Tamil counterpart feedback", () => {
       ["Ana-வை மீண்டும் சந்திக்க விரும்புகிறேனா என்று தெரியவில்லை", "neutral", false],
       ["ஒருவேளை மீண்டும் சந்திக்க விரும்புகிறேன்", "neutral", false],
       ["ஒருவேளை Ana-வை மீண்டும் சந்திக்க விரும்புகிறேன்", "neutral", false],
+      ["ஒருவேளை மீண்டும் சந்திப்போம்", "neutral", false],
+      ["ஒருவேளை மீண்டும் சந்திக்க விருப்பம் இருக்கிறது", "neutral", false],
+      ["ஒருவேளை அடுத்த முறையும் சந்திக்க விரும்புகிறேன்", "neutral", false],
+      ["ஒருவேளை மீண்டும் சந்திப்போம். மீண்டும் சந்திக்க விரும்புகிறேன்", "neutral", true],
+      ["அண்ணனுடன் மீண்டும் பேச விரும்புகிறேன்", "neutral", false],
+      ["அக்காவுடன் மீண்டும் பேச விரும்புகிறேன்", "neutral", false],
+      ["தங்கையுடன் மீண்டும் பேச விரும்பவில்லை", "neutral", false],
+      ["அண்ணனை மீண்டும் சந்திக்கும் எண்ணம் இல்லை", "neutral", false],
+      ["meendum sandhikka virumbugiren", "neutral", false],
+      ["மகிழ்ச்சியான பாடல் கேட்டேன்", "neutral", false],
+      ["நாளை சந்திப்புகள் இருக்கின்றன", "neutral", false],
+      ["சாப்பிட விரும்புகிறேன்", "neutral", false],
       ["மீண்டும் சந்திக்க விரும்புகிறேன் ஆனால் இன்னும் தெரியவில்லை", "neutral", false],
       ["தெரியவில்லை ஆனால் மீண்டும் சந்திக்க விரும்புகிறேன்", "neutral", true],
       ["தெரியவில்லை ஆனால் Ana-வை மீண்டும் சந்திக்க விரும்புகிறேன்", "neutral", true],
