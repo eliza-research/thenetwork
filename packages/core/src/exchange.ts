@@ -151,7 +151,7 @@ export function exchangeHousingPricePlausible(item: {
   readonly priceCents: number | null;
 }): boolean {
   if (item.category !== "housing") return true;
-  if (item.mode !== "paid_in_person") return true;
+  if (item.mode !== "paid_in_person" && item.mode !== "split_cost") return true;
   if (!HOUSING_MONTHLY_SUBCATEGORIES.has(item.subCategory)) return true;
   if (item.subCategory === "housing_roommate_search" && item.side === "seeking") return true;
   if (item.priceCents === null || item.priceCents <= 0) return false;

@@ -94,6 +94,20 @@ describe("Local Exchange housing price floor", () => {
     expect(exchangeHousingPricePlausible({ ...offeringRoommate, side: "seeking", priceCents: 20_000 })).toBe(true);
     expect(exchangeHousingPricePlausible({ ...offeringRoommate, mode: "iso", side: "seeking", priceCents: 20_000 })).toBe(true);
   });
+
+  test("applies the monthly floor to split-cost offering listings", () => {
+    const splitCostSublet = {
+      category: "housing",
+      subCategory: "housing_sublet",
+      mode: "split_cost",
+      side: "offering",
+      city: "nyc",
+    } as const;
+
+    expect(exchangeHousingPricePlausible({ ...splitCostSublet, priceCents: 20_000 })).toBe(false);
+    expect(exchangeHousingPricePlausible({ ...splitCostSublet, priceCents: null })).toBe(false);
+    expect(exchangeHousingPricePlausible({ ...splitCostSublet, priceCents: 70_000 })).toBe(true);
+  });
 });
 
 describe("Local Exchange contraband, childcare & rideshare safe boundaries", () => {
