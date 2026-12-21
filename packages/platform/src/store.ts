@@ -458,6 +458,12 @@ export class MemoryPeopleStore implements PeopleStore {
 
   async setMemberDomain(input: SetMemberDomainInput): Promise<MemberDomainRecord> {
     const key = `${input.personId}:${input.domain}`;
+    if (!DOMAIN_IDS.some(domain => this.memberDomains.has(`${input.personId}:${domain}`))) {
+      for (const row of await this.listMemberDomains(input.personId)) {
+        if (row.source !== "membership_fallback") continue;
+        this.memberDomains.set(`${input.personId}:${row.domain}`, { ...row, source: "membership_backfill" });
+      }
+    }
     const existing = this.memberDomains.get(key);
     const at = input.at;
     const record: MemberDomainRecord = {

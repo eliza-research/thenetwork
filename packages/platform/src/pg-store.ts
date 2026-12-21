@@ -423,6 +423,14 @@ export class PgPeopleStore implements PeopleStore {
 
   async setMemberDomain(input: SetMemberDomainInput): Promise<MemberDomainRecord> {
     const at = input.at;
+    for (const row of await this.listMemberDomains(input.personId)) {
+      if (row.source !== "membership_fallback") continue;
+      await this.sql`insert into platform.member_domains
+          (person_id, domain, enabled, origin_brand, source, enabled_at, disabled_at, updated_at)
+        values (${input.personId}::uuid, ${row.domain}, ${row.enabled}, ${row.originBrand},
+          ${"membership_backfill"}, ${ts(row.enabledAt)}, ${ts(row.disabledAt ?? null)}, ${ts(at)})
+        on conflict (person_id, domain) do nothing`;
+    }
     const originBrand = input.originBrand ?? "ntwrk";
     const source = input.source ?? "onboarding";
     const hasOrigin = input.originBrand !== undefined;
