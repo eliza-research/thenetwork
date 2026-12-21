@@ -160,6 +160,7 @@ export class PgStaffRoles implements StaffRoleSource {
   private warned = false;
   private loadedAt = -Infinity;
   private failed = false;
+  private loadSeq = 0;
   private skipped = new Set<string>();
   private static readonly defaultClock: Clock = new RealClock();
   constructor(private sql: SQL, private everyMs = 60_000, private staleMs = 5 * 60_000, private now: () => number = () => PgStaffRoles.defaultClock.now()) {}
@@ -169,8 +170,10 @@ export class PgStaffRoles implements StaffRoleSource {
     this.timer.unref?.();
   }
   async load() {
+    const seq = ++this.loadSeq;
     try {
       const rows = await this.sql`select email, role, app_id from platform.staff_roles`;
+      if (seq !== this.loadSeq) return;
       const next = new Map<string, RoleGrant[]>();
       for (const r of rows as { email: string; role: string; app_id: string | null }[]) {
         try { addGrant(next, r.email.trim().toLowerCase(), parseGrant(`${r.role}@${r.app_id ?? "*"}`, "platform.staff_roles")); } catch (e) {
@@ -183,6 +186,7 @@ export class PgStaffRoles implements StaffRoleSource {
       this.failed = false;
       this.warned = false;
     } catch (e) {
+      if (seq !== this.loadSeq) return;
       const code = typeof e === "object" && e !== null && "code" in e ? String((e as { code?: unknown }).code) : "";
       const missingTable = code === "42P01";
       const age = this.now() - this.loadedAt;
