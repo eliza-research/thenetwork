@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { emptySearchTally } from "@thenetwork/engine";
 import { storedRunSummary, type StoredRunSummary } from "../service/run-summary.ts";
 
 const stored = (search?: StoredRunSummary["search"], searchOutcomes?: StoredRunSummary["searchOutcomes"]) =>
@@ -14,10 +15,12 @@ describe("storedRunSummary copies", () => {
 
   test("mutating the read summary does not rewrite the stored one", () => {
     const outcomes = [{ memberId: "m1" }] as unknown as StoredRunSummary["searchOutcomes"];
-    const read = storedRunSummary(stored({ refusals: { budget: 1 } } as StoredRunSummary["search"], outcomes));
+    const read = storedRunSummary(stored({ ...emptySearchTally, refusals: { budget: 1 } }, outcomes));
     read.search.refusals.budget = 9;
     read.searchOutcomes.push({} as never);
+    read.searchOutcomes[0]!.memberId = "changed";
     expect(outcomes).toHaveLength(1);
-    expect(storedRunSummary(stored({ refusals: { budget: 1 } } as StoredRunSummary["search"])).search.refusals).toEqual({ budget: 1 });
+    expect(outcomes[0]!.memberId).toBe("m1");
+    expect(storedRunSummary(stored({ ...emptySearchTally, refusals: { budget: 1 } })).search.refusals).toEqual({ budget: 1 });
   });
 });
