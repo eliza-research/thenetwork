@@ -339,7 +339,7 @@ export function parseGigPosting(body: string): GigPostingDraft {
     d.rateMinCents = rate.minCents;
     d.rateMaxCents = rate.maxCents;
   }
-  const requested = t.replace(REFUSED_GIG_ROLE, " ").replace(/\b(?:(?:no|without|not)(?:\s+need\s+for)?\s+wine[-\s]?making(?:\s+(?:required|needed))?|(?:don'?t|do not)\s+need\s+wine[-\s]?making|wine[-\s]?making\s+(?:is\s+)?(?:not|isn't|no\s+longer)\s+(?:required|needed))\b/gi, " ");
+  const requested = t.replace(REFUSED_GIG_ROLE, " ").replace(/\b(?:(?:no|without|not|never)(?:\s+need\s+for)?\s+wine[-\s]?making(?:\s+(?:required|needed))?|(?:don'?t|do not|never)\s+need\s+wine[-\s]?making|wine[-\s]?making\s+(?:is\s+)?(?:not|isn't|no\s+longer|never)\s+(?:required|needed))\b/gi, " ");
   const roles = requested === t ? t : normalizeGigSlots(requested);
   const roleText = roles.replace(GIG_SLOTS, hit => hit.replace(/men$/i, "man").replace(/sses$/i, "ss").replace(/(?<!s)s$/i, ""));
   const primary = REQUESTED_GIG_ROLE.exec(roleText);

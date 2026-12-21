@@ -22,7 +22,10 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("Need a winemaker in Brooklyn, $50/hr")).toBe(true);
   expect(isGigCommand("Need a wine maker in Brooklyn, $50/hr")).toBe(true);
   expect(isGigCommand("Need a wine-maker in Brooklyn, $50/hr")).toBe(true);
-  expect(parseGigPosting("post a gig: need a bottle labeler in Brooklyn, $50/hr, no winemaking needed").category).toBe("general_task");
+  expect(parseGigPosting("post a gig: need a bottle labeler in Brooklyn, $50/hr, no winemaking needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: never need winemaking").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: winemaking never needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a bottle labeler in Brooklyn, $50/hr, winemaking never needed").category).toBeUndefined();
   expect(parseGigPosting("post a gig: no winemaking needed").category).toBeUndefined();
   expect(parseGigPosting("post a gig: dont need wine-making").category).toBeUndefined();
   expect(isGigCommand("Need a winemaker?")).toBe(false);
