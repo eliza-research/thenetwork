@@ -587,14 +587,19 @@ function asksForDifferentGroup(s: string): boolean {
   return false;
 }
 
+export function scrubNegatedAgainst(text: string): string {
+  return text.replace(/\b(?:not|n't|never|no longer)(?:\s+(?:really|at all|exactly|particularly|especially|ever|been|being))*\s+against\b/gi, "for");
+}
+
 export function opposesRepeat(text: string): boolean {
-  if (!text.includes("against")) return false;
-  return text.split(/[.!?,;\n]+|\b(?:but|so)\b|\band\s+(?=(?:i'd|i would|would|let's)\s)/)
+  const t = scrubNegatedAgainst(text);
+  if (!t.includes("against")) return false;
+  return t.split(/[.!?,;\n]+|\b(?:but|so)\b|\band\s+(?=(?:i'd|i would|would|let's)\s)/)
     .some(clause => /\bagainst\b.*\bagain\b|\b(?:i'?m|i am|decided)\s+against\s+(?:it|another meeting)\s*$/.test(clause));
 }
 
 export function planAgainOf(body: string): "yes" | "no" | "unclear" {
-  const t = body.toLowerCase().replace(/[‘’ʼ]/g, "'");
+  const t = scrubNegatedAgainst(body.toLowerCase().replace(/[‘’ʼ]/g, "'"));
   if (/\b(couldn'?t make it|didn'?t (go|make it)|nobody else|no one else|never showed|didn'?t show)\b/.test(t)) return "unclear";
   const afterCourtesy = t.replace(PLAN_REPEAT_COURTESY, "");
   if (opposesRepeat(t)) return "no";
