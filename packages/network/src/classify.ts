@@ -1617,11 +1617,14 @@ const KY_FEEDBACK_TABLE: [RegExp, string][] = [
   [/(?<![\p{L}\p{M}])ишенимдүү эмесмин,? кайра сүйлөшкүм келеби, жокпу(?![\p{L}\p{M}])/gu, "not sure about meeting"],
   // Unrelated subjects stay unread: food, weather, a film, a
   // venue or its staff with a feedback adjective is not
-  // counterpart sentiment.
-  [/(?<![\p{L}\p{M}])(?:кофе|тамак|фильм|ресторан|музыка) (?:абдан )?(?:жакшы|кызыксыз|коркунучтуу) болду(?![\p{L}\p{M}])/gu, "it was noted"],
-  [/(?<![\p{L}\p{M}])аба ырайы (?:абдан )?(?:жакшы|коркунучтуу) болду(?![\p{L}\p{M}])/gu, "it was noted"],
-  [/(?<![\p{L}\p{M}])отургуч абдан катуу болду(?![\p{L}\p{M}])/gu, "it was noted"],
-  [/(?<![\p{L}\p{M}])(?:официант|кызматкерлер) абдан (?:мээримдүү|одоно) болду(?![\p{L}\p{M}])/gu, "it was noted"],
+  // counterpart sentiment, including with the particle "да"
+  // after the subject ("кофе да абдан жакшы болду") and the
+  // praise adjective "керемет" ("фильм керемет болду"), which
+  // otherwise reach the generic positive/negative rules below.
+  [/(?<![\p{L}\p{M}])(?:кофе|тамак|фильм|ресторан|музыка) (?:да )?(?:абдан )?(?:жакшы|керемет|кызыксыз|коркунучтуу) болду(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])аба ырайы (?:да )?(?:абдан )?(?:жакшы|керемет|коркунучтуу) болду(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])отургуч (?:да )?абдан катуу болду(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:официант|кызматкерлер) (?:да )?абдан (?:мээримдүү|одоно) болду(?![\p{L}\p{M}])/gu, "it was noted"],
   [/(?<![\p{L}\p{M}])(?:агам|эжем|иним|карындашым) менен кайра жолуккум келбейт(?![\p{L}\p{M}])/gu, "it was noted"],
   [/(?<![\p{L}\p{M}])кайра фильм көргүм келет(?![\p{L}\p{M}])/gu, "it was noted"],
   // Liking the food, coffee, music or film is not praise of
