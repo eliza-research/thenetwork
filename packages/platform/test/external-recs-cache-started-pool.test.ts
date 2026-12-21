@@ -103,3 +103,19 @@ test("a fresh cache with a still-upcoming event keeps serving from cache", async
   expect(afterStart.cacheHit).toBe(true);
   expect(afterStart.items.map((i) => i.id)).toEqual(["later-2"]);
 });
+
+
+test("an empty fetch does not poison the cache for the next query", async () => {
+  const clock = new SimClock(START_MS);
+  let candidates: ReturnType<typeof eventCandidate>[] = [];
+  const { query, fetches } = makeComposite(clock, () => candidates);
+
+  const empty = await query();
+  expect(empty.items).toEqual([]);
+  expect(fetches()).toBe(1);
+
+  candidates = [eventCandidate("later-3", "Pottery Workshop", START_MS + 30 * HOUR)];
+  const next = await query();
+  expect(fetches()).toBe(2);
+  expect(next.items.map((i) => i.id)).toEqual(["later-3"]);
+});

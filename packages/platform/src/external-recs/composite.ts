@@ -590,7 +590,7 @@ export class CompositeExternalRecProvider {
     const entry: CacheEntry = {
       items: accepted,
       fetchedAt: now,
-      expiresAt: Math.min(now + minTtlMs, poolUsableUntil),
+      expiresAt: accepted.length > 0 ? Math.min(now + minTtlMs, poolUsableUntil) : now + minTtlMs,
       staleUntil: now + minTtlMs + maxStaleMs,
       providersCalled,
     };
