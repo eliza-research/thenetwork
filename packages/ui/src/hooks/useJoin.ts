@@ -91,12 +91,18 @@ const attributionKeys: readonly (keyof JoinAttribution)[] = [
   "referrerHost",
 ];
 
-const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
 const CLOUD_RECEIPT_RE = /^[0-9a-f]{32}$/;
 
 export function isSafeCloudRedirectUrl(url: string): boolean {
   const trimmed = url.trim();
-  if (!trimmed || CONTROL_CHAR_RE.test(trimmed)) return false;
+  if (!trimmed || hasControlChar(trimmed)) return false;
   if (trimmed.startsWith("/")) return !trimmed.startsWith("//") && !trimmed.startsWith("/\\");
   try {
     const parsed = new URL(trimmed);
@@ -119,7 +125,7 @@ export function readJoinAttribution(): JoinAttribution | undefined {
       const value = record[key];
       if (typeof value !== "string") continue;
       const trimmed = value.trim();
-      if (!trimmed || trimmed.length > 128 || CONTROL_CHAR_RE.test(trimmed)) continue;
+      if (!trimmed || trimmed.length > 128 || hasControlChar(trimmed)) continue;
       out[key] = trimmed;
     }
     return Object.keys(out).length > 0 ? out : undefined;
