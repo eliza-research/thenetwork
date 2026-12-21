@@ -144,7 +144,18 @@ function grantStillMatches(saved: Grant | undefined, expected: Grant): boolean {
 }
 
 function preparedTokensLive(write: TokenPairWrite, at: number): boolean {
-  return write.tokens.every(token => token.expiresAt > at && token.expiresAt <= write.grant.expiresAt);
+  const [first, second] = write.tokens;
+  const hasPairKinds = (first.kind === "access" && second.kind === "refresh") || (first.kind === "refresh" && second.kind === "access");
+  if (!hasPairKinds) return false;
+  return write.tokens.every(token =>
+    token.grantId === write.grant.id
+    && token.clientId === write.grant.clientId
+    && token.app === write.grant.app
+    && token.resource === write.grant.resource
+    && token.revokedAt === null
+    && token.expiresAt > at
+    && token.expiresAt <= write.grant.expiresAt
+  );
 }
 
 /** Recheck the exact authorized rows under the store's write boundary. */
@@ -328,7 +339,7 @@ export class MemoryOAuthStore implements OAuthStore {
     const saved = this.requests.get(previous.id);
     if (!saved || !samePendingAuthPage(saved, previous, now())) return false;
     const { handoff: _replaced, ...kept } = saved;
-    this.requests.set(previous.id, { ...kept, e164: next.e164, personId: next.personId, step: next.step, ...(next.handoff ? { handoff: next.handoff } : {}) });
+    this.requests.set(previous.id, { ...kept, e164: next.e164, personId: next.personId, step: next.step, ...(next.handoff ? { handoff: structuredClone(next.handoff) } : {}) });
     return true;
   }
   async claimAuthRequestBrowser(id: string, browserHash: string, at: number) {
@@ -402,10 +413,14 @@ export class MemoryOAuthStore implements OAuthStore {
         && g.app === owner.app && g.phoneKey === owner.phoneKey && g.personId === owner.personId;
       if (!removalFormMayRevoke(ownedLive, true, at, owner.confirmationEndsAt)) return false;
     }
-    for (const t of this.tokens.values()) if (t.grantId === id && t.revokedAt === null) t.revokedAt = at;
     if (!g || g.revokedAt !== null) return false;
     g.revokedAt = at;
+    for (const t of this.tokens.values()) if (t.grantId === id && t.revokedAt === null) t.revokedAt = at;
+    this.signupDrafts.delete(id);
     this.profileSubmissions.delete(id);
+    for (const [reqId, r] of this.requests) {
+      if (r.redirectUri === FINISH_SIGNUP_REDIRECT_URI && r.codeChallenge === id) this.requests.delete(reqId);
+    }
     return true;
   }
 
@@ -447,9 +462,15 @@ export class MemoryOAuthStore implements OAuthStore {
   async auditRows(limit = 1000) { return this.rows.slice(-limit).map(r => ({ ...r })); }
 
   async hit(bucket: string, windowMs: number, at: number) {
-    const start = at - (at % windowMs);
+    if (!Number.isFinite(windowMs) || windowMs <= 0 || !Number.isFinite(at)) {
+      throw new RangeError("rate limit windowMs must be a positive finite number and at must be finite");
+    }
+    const start = Math.floor(at / windowMs) * windowMs;
     const cur = this.windows.get(bucket);
-    if (!cur || cur.start !== start) { this.windows.set(bucket, { start, count: 1, windowMs }); return 1; }
+    if (!cur || cur.start !== start || cur.windowMs !== windowMs) {
+      this.windows.set(bucket, { start, count: 1, windowMs });
+      return 1;
+    }
     return ++cur.count;
   }
 
@@ -488,9 +509,16 @@ export class MemoryOAuthStore implements OAuthStore {
   }
 
   async forgetPerson(personId: string, app?: McpAppId) {
-    for (const [id, request] of this.requests)
-      if (request.personId === personId && (!app || request.app === app)) this.requests.delete(id);
     const grants = [...this.grants.values()].filter(grant => grant.personId === personId && (!app || grant.app === app));
+    const removedGrantIds = new Set(grants.map(grant => grant.id));
+    for (const [id, request] of this.requests) {
+      if (
+        (!app || request.app === app)
+        && (request.personId === personId || (request.redirectUri === FINISH_SIGNUP_REDIRECT_URI && removedGrantIds.has(request.codeChallenge)))
+      ) {
+        this.requests.delete(id);
+      }
+    }
     for (const grant of grants) this.dropGrant(grant.id);
     return grants.map(grant => structuredClone(grant));
   }
