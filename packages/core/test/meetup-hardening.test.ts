@@ -606,6 +606,26 @@ describe("Pass 2 Core Meetup Hardening", () => {
       activity: "coffee",
     });
 
+    // Contact details must not persist in prospect facets, whether they arrive
+    // in a string value or in a prefixed facet key with a boolean value.
+    expect(
+      sanitizeProspectFacets({
+        interest: "coffee, call 212-555-0102",
+        activity: "meet at 123 Bedford Ave",
+        "love:free:212-555-0102": true,
+        "love:free:123 bedford ave": true,
+        religion: "jewish",
+        "love:religion:jewish": true,
+      })
+    ).toEqual({
+      religion: "jewish",
+      "love:religion:jewish": true,
+    });
+    expect(sanitizeProspectFacets({ interest: "5k run", activity: "route 66 diner" })).toEqual({
+      interest: "5k run",
+      activity: "route 66 diner",
+    });
+
     const uncontacted = {
       id: "p-ttl-1",
       city: "sf",

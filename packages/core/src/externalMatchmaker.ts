@@ -629,7 +629,7 @@ export function sanitizeProspectFacets(
   for (const [k, v] of Object.entries(raw)) {
     if (count >= 30) break;
     const key = k.trim().toLowerCase();
-    if (!key || FORBIDDEN_FACET_PATTERN.test(key)) continue;
+    if (!key || FORBIDDEN_FACET_PATTERN.test(key) || findContactKinds(key).length > 0) continue;
     const allowed =
       ALLOWED_FACET_EXACT.has(key) ||
       ALLOWED_FACET_PREFIXES.some(prefix => key.startsWith(prefix));
@@ -642,6 +642,7 @@ export function sanitizeProspectFacets(
       if (
         val &&
         !FORBIDDEN_FACET_PATTERN.test(val) &&
+        findContactKinds(val).length === 0 &&
         !containsUrlOrBrandSpam(val) &&
         detectExternalPromptInjection(val) === null
       ) {
