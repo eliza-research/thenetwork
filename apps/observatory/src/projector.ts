@@ -15,6 +15,12 @@ const TERMINAL: ReadonlySet<OppState> = new Set<OppState>([
   "COMPLETED", "FEEDBACK_COLLECTED", "DECLINED", "EXPIRED", "CANCELLED", "SKIPPED", "ABANDONED", "QUORUM_FAILED",
 ]);
 export const isTerminal = (s: OppState) => TERMINAL.has(s);
+/** A feed excerpt capped at `max` code units, never cut through a character outside the BMP. */
+export function feedExcerpt(text: string, max: number): string {
+  const cut = text.slice(0, max);
+  const last = cut.charCodeAt(cut.length - 1);
+  return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
+}
 // Acceptance credit follows saidYes in spec/models/console_views.md.
 export const ACCEPTED_PARTICIPATION_STATUSES: readonly ParticipantStatus[] = [
   "accepted", "confirmed", "attended", "no_show", "cancelled_with_notice",
@@ -262,7 +268,7 @@ export class Projector {
         (o.feedback ??= []).push({ memberId: r.memberId, text: r.text });
         if (o.state === "COMPLETED") this.setState(o, "FEEDBACK_COLLECTED");
         this.changed(o, r);
-        s.pushFeed({ t: r.t, kind: "feedback", text: `${this.name(r.memberId)}: "${r.text.slice(0, 90)}"`, members: [r.memberId], opportunityId: o.id });
+        s.pushFeed({ t: r.t, kind: "feedback", text: `${this.name(r.memberId)}: "${feedExcerpt(r.text, 90)}"`, members: [r.memberId], opportunityId: o.id });
         return;
       }
       case "block": {
@@ -297,7 +303,7 @@ export class Projector {
         return;
       case "network_error":
         c.errors++;
-        s.pushFeed({ t: r.t, kind: "error", text: r.error.split("\n")[0]!.slice(0, 200), severity: "bad" });
+        s.pushFeed({ t: r.t, kind: "error", text: feedExcerpt(r.error.split("\n")[0]!, 200), severity: "bad" });
         return;
       case "network_log": {
         if (this.consentLog(r)) return;
