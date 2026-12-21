@@ -142,6 +142,31 @@ export function percentDecode(s: string): string {
   return out;
 }
 
+// Backslash escapes are an encoding layer over the same text too ("d\u0069vorce",
+// "d\x69vorce", "sam\u0040gmail\u002ecom"): JSON and code render them as the
+// forbidden word or the contact detail, so every check reads the decoded text
+// as well. \uXXXX, \u{...} and \xXX decode (a \uXXXX surrogate pair combines,
+// as in a JS string); an escaped backslash collapses first and decoding
+// repeats (bounded), so a double-encoded "\\u0069" reads too. Anything that
+// is not a well-formed escape ("C:\Users", "\d+", "\u12") stays literal.
+function escapeDecode(s: string): string {
+  let out = s;
+  for (let i = 0; i < 3; i++) {
+    const next = out.replace(/\\(?:u\{([0-9a-f]{1,6})\}|u([0-9a-f]{4})|x([0-9a-f]{2})|\\)/gi, (m, brace: string | undefined, uni: string | undefined, hex: string | undefined) => {
+      if (brace !== undefined) {
+        const cp = parseInt(brace, 16);
+        return cp >= 1 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff) ? String.fromCodePoint(cp) : m;
+      }
+      if (uni === undefined && hex === undefined) return "\\";
+      const cp = parseInt(uni ?? hex!, 16);
+      return cp >= 1 ? String.fromCharCode(cp) : m;
+    });
+    if (next === out) break;
+    out = next;
+  }
+  return out;
+}
+
 // Base64 is an encoding layer over the same text too ("ZGl2b3JjZQ==" reads as "divorce"
 // to anyone who decodes it), but only the contact checks decoded it
 // (decodeBase64ContactPayloads below): a base64 blob of a forbidden fact, private
@@ -203,11 +228,24 @@ export function plainVariants(s: string): string[] {
   if (s.includes("&")) sources.push(decodeHtmlEntities(s));
   if (s.includes("%") && s.includes("&")) sources.push(decodeHtmlEntities(percentDecode(s)));
   else if (s.includes("%")) { const chained = decodeHtmlEntities(percentDecode(s)); if (chained !== sources[1]) sources.push(chained); }
+  // Backslash escapes decode on every source so far, so a "%5C" or "&#92;"
+  // that percent/entity decoding turned into "\" reads as the escape it
+  // spells; the decoded text gets the percent/entity readings too
+  // ("\u0025" is "%", "\u0026" is "&").
+  for (const src of [...sources]) {
+    if (!src.includes("\\")) continue;
+    const esc = escapeDecode(src);
+    if (esc === src) continue;
+    sources.push(esc);
+    if (esc.includes("%")) sources.push(percentDecode(esc));
+    if (esc.includes("&")) sources.push(decodeHtmlEntities(esc));
+  }
   for (const base of [...sources]) {
     for (const payload of decodeBase64FactPayloads(base)) {
       sources.push(payload);
       if (payload.includes("%")) sources.push(percentDecode(payload));
       if (payload.includes("&")) sources.push(decodeHtmlEntities(payload));
+      if (payload.includes("\\")) sources.push(escapeDecode(payload));
     }
   }
   for (const source of sources) {
