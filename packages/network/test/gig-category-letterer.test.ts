@@ -6,6 +6,8 @@ test("a letterer gig reads as creative like an illustrator gig", () => {
   expect(parseGigPosting("post a gig: need 2 letterers in Brooklyn, $50/hr")).toMatchObject({ category: "creative", slots: 2 });
   expect(parseGigPosting("post a gig: need two letterers in Brooklyn, $50/hr")).toMatchObject({ category: "creative", slots: 2 });
   expect(parseGigPosting("post a gig: need lettering in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need a sign lettered in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need a hand-lettered chalkboard in Brooklyn, $50/hr").category).toBe("creative");
   expect(parseGigPosting("post a gig: need an illustrator in Brooklyn, $50/hr").category).toBe("creative");
 });
 
