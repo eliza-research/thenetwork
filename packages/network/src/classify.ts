@@ -1536,6 +1536,192 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Javanese counterpart feedback, read from one table: every
+// cue is rewritten to the canonical English shape the
+// readers below already read, so "apik banget",
+// "awakdewe cocok banget", "ora ana kecocokan",
+// "aku ora kepenak", "pengin ketemu maneh" and
+// "ora pengin ketemu maneh" land in the same
+// positive / negative / again / decline states as their
+// English forms. The text is NFC normalized first and runs
+// of whitespace collapse to one space, so a double-spaced
+// decline still declines, while the space inside a
+// two-word name is kept. A name sits between the meeting
+// verb and the again-adverb ("ora pengin ketemu ana
+// maneh"), after "karo" ("ora pengin ketemu maneh karo
+// ana", "ora pengin ketemu karo ana maneh"), or after a
+// preposed title "mas" / "mbak" inside that frame
+// ("ora pengin ketemu mbak ana maneh"), so a captured name
+// is one or two full Unicode tokens there (so "ora pengin
+// ketemu ana maria maneh" keeps the whole name), matched
+// literally and only that name: "josé" is never read as
+// "jos", declining "robin" never declines "rob", and an
+// internal hyphen is part of the name, so declining
+// "alpha-beta" never declines "beta" (or "alpha") alone.
+// Guards run first: gratitude ("matur nuwun" is thanks,
+// not a repeat), a hedge ("durung mesthi, pengin ketemu
+// maneh", "mbokmenawa pengin ketemu maneh", "mbokmenawa
+// pengin ketemu ana maneh", "mbokmenawa pengin ketemu
+// maneh karo kowe") and a negated negative ("obrolane ora
+// mboseni", "rasane ora kikuk") stay unread, matching the
+// English readers; a maybe/hedge prefix before a
+// meet-again cue never sets again, the hedge consumes its
+// repeat cue for a named counterpart exactly as for an
+// unnamed one, covers a hedged action ("durung mesthi,
+// pengin ketemu maneh apa ora"), never swallows a negated
+// decline, and stops at a contrast-clause boundary, so
+// "durung mesthi, nanging pengin ketemu maneh" still reads
+// as a yes. A negated meet-again, with the again-adverb
+// in either form ("ora pengin ketemu maneh", "ora pengin
+// ketemu ana maria sepisan maneh") and either refusal verb
+// ("ora pengin" / "ora gelem"), is a decline, never an
+// again, and is matched before the generic fallback, so
+// praise plus refusal still declines and declining ana
+// never declines marko. Praise and dislike stay anchored
+// to the meeting or the person, and the unrelated-subject
+// guard runs before any generic reading: a film as subject
+// with a feedback adjective ("film e nyenengake banget" /
+// "film e mboseni", "kopine enak banget") is not
+// counterpart sentiment, and neither are food, coffee,
+// music, weather, a venue or its staff, and a film or a
+// sibling ("ora pengin ketemu adhiku maneh", or the
+// affirmative "pengin ketemu adhiku maneh" / "pengin
+// ketemu adhiku sepisan maneh") never flips the
+// counterpart on file. Chemistry praise ("awakdewe cocok
+// banget") rewrites to "really enjoyed", never "we
+// clicked", which the again reader reads as a repeat. A
+// body with no Javanese marker is left untouched. Word
+// boundaries are Unicode lookarounds, since \b is
+// ASCII-only and never fires around accented letters.
+const JAV_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:maneh|matur nuwun|suwun|mbokmenawa|nyenengake|kepenak|mboseni|grapyak|apikan|dheweke|awakdewe|obrolane|ketemune|kepengin|pengin|gayeng|nyambung|adhiku|kakangku|mbakyuku|durung mesthi|ora mesthi|isih ragu|nanging|senengane|seneng|apik|banget|cocok|karo|ora|gelem|ketemu|ngobrol|sesuk|luwe|kesel|sepisan|wae|biasa|dudu|tipeku|seleraku|rasane|kikuk|ngguyu|gampang|ngobrole|cukup)(?![\p{L}\p{M}])/u;
+const JAV_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const JAV_NAME_STOP = String.raw`(?:mas|mbak|pak|bu|adhiku|kakangku|mbakyuku|adhi|kakang|mbakyu|dheweke|kowe|aku|awakdewe|film|kopi|kopine|musik|musike|panganan|panganane|hawane|panggonane|pegawene|kursine|mbokmenawa|nanging|ning|matur|suwun|senengane|seneng|banget|maneh|sepisan|ketemu|ngobrol|karo|ora|pengin|kepengin|gelem|durung|mesthi|isih|ragu|sesuk|saiki|tenan|ya|apa)`;
+const JAV_NAME = String.raw`(?<name>(?!${JAV_NAME_STOP}(?![\p{L}\p{M}]))${JAV_WORD}(?: (?!${JAV_NAME_STOP}(?![\p{L}\p{M}]))${JAV_WORD})?)`;
+const JAV_TITLE = String.raw`(?:(?:mas|mbak) )?`;
+const JAV_WANT_NEG = String.raw`(?:ora pengin|ora kepengin|ora gelem)`;
+const JAV_WANT = String.raw`(?:pengin|kepengin|gelem)`;
+const JAV_AGAIN_ADV = String.raw`(?:sepisan maneh|maneh)`;
+const JAV_ACTION = String.raw`(?:ketemu|ngobrol)`;
+const JAV_NAMED_DECLINE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])(?:aku )?${JAV_WANT_NEG} ${JAV_ACTION} ${JAV_TITLE}${JAV_NAME} ${JAV_AGAIN_ADV}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const JAV_NAMED_DECLINE_KARO = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])(?:aku )?${JAV_WANT_NEG} ${JAV_ACTION} ${JAV_AGAIN_ADV} karo ${JAV_TITLE}${JAV_NAME}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const JAV_NAMED_DECLINE_KARO_MID = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])(?:aku )?${JAV_WANT_NEG} ${JAV_ACTION} karo ${JAV_TITLE}${JAV_NAME} ${JAV_AGAIN_ADV}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const JAV_GUARDED_NAME = String.raw`(?:(?!${JAV_NAME_STOP}(?![\p{L}\p{M}]))${JAV_WORD}(?: (?!${JAV_NAME_STOP}(?![\p{L}\p{M}]))${JAV_WORD})?)`;
+const JAV_REPEAT_CUE = String.raw`(?:(?:aku )?${JAV_WANT} ${JAV_ACTION} (?:${JAV_TITLE}${JAV_GUARDED_NAME} |karo (?:${JAV_TITLE}${JAV_GUARDED_NAME}|dheweke|kowe) |karo (?:dheweke|kowe) )?${JAV_AGAIN_ADV}|(?:aku )?${JAV_WANT} ${JAV_ACTION} ${JAV_AGAIN_ADV} karo (?:${JAV_TITLE}${JAV_GUARDED_NAME}|dheweke|kowe)|ketemu maneh ya|seneng yen (?:bisa )?ketemu maneh)`;
+const JAV_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "matur nuwun" reads as
+  // "thanks", which the again reader already strips.
+  [/(?<![\p{L}\p{M}])(?:matur nuwun|suwun) maneh(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:matur nuwun banget|matur nuwun|suwun banget|suwun)(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a maybe/hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("nanging") and
+  // never swallowing a negated decline.
+  [/(?<![\p{L}\p{M}])(?:durung mesthi|ora mesthi|isih ragu),? pengin ketemu maneh apa ora(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:durung mesthi|ora mesthi|isih ragu),? ${JAV_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])mbokmenawa ${JAV_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${JAV_REPEAT_CUE},? nanging (?:durung mesthi|ora mesthi|isih ragu)(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A sibling never flips the counterpart on file, in
+  // either again-adverb form ("maneh" / "sepisan maneh"),
+  // as object or as subject, declining or affirming.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:aku )?${JAV_WANT_NEG} ${JAV_ACTION} (?:adhiku|kakangku|mbakyuku) ${JAV_AGAIN_ADV}(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:aku )?${JAV_WANT_NEG} ${JAV_ACTION} ${JAV_AGAIN_ADV} karo (?:adhiku|kakangku|mbakyuku)(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:aku )?${JAV_WANT} ${JAV_ACTION} (?:adhiku|kakangku|mbakyuku) ${JAV_AGAIN_ADV}(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:aku )?${JAV_WANT} ${JAV_ACTION} ${JAV_AGAIN_ADV} karo (?:adhiku|kakangku|mbakyuku)(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:adhiku|kakangku|mbakyuku) ${JAV_WANT} ${JAV_ACTION} ${JAV_AGAIN_ADV}(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [/(?<![\p{L}\p{M}])pengin nonton film maneh(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as subject with
+  // a feedback adjective ("film e nyenengake banget" /
+  // "film e mboseni"), food, weather, a venue or its
+  // staff is not counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:film e|kopine|panganane|musike|hawane|panggonane) (?:apik banget|enak banget|nyenengake banget|mboseni|elek banget|apik|enak|elek)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:kopi|panganan|musik) (?:apik banget|enak banget|apik|enak)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])pegawene (?:grapyak banget|kasar banget|grapyak|kasar)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])kursine atos banget(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise of the
+  // counterpart: the object guard runs before any generic
+  // reading, for dislike as for praise.
+  [/(?<![\p{L}\p{M}])aku (?:ora )?seneng (?:kopi|musik|film)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])pengin (?:nonton film|ngrungokake musik)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])obrolane ora mboseni(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])rasane ora kikuk(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])dheweke ora kasar(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])rasane ora aneh(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])ketemune ora elek banget(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false,
+  // never again=true, and a named decline declines only
+  // that name.
+  [JAV_NAMED_DECLINE, "don't want to meet them again"],
+  [JAV_NAMED_DECLINE_KARO, "don't want to meet them again"],
+  [JAV_NAMED_DECLINE_KARO_MID, "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:aku )?${JAV_WANT_NEG} ${JAV_ACTION} (?:karo (?:dheweke|kowe) )?${JAV_AGAIN_ADV}(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:aku )?${JAV_WANT_NEG} ${JAV_ACTION} ${JAV_AGAIN_ADV} karo (?:dheweke|kowe)(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:ora ana rencana ketemu maneh|ora ana kepinginan ketemu maneh)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:sepisan wae cukup|kanggo aku sepisan wae cukup)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ora perlu ketemu (?:sepisan )?maneh(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my
+  // type.
+  [/(?<![\p{L}\p{M}])(?:awakdewe ora cocok|ora ana kecocokan|ora cocok babar blas)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])(?:ora ana sing padha|ora ana sing bisa diomongake|senengane ora ana sing padha)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])(?:dudu tipeku|dudu seleraku|ora tipeku)(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:aku ora seneng babar blas|aku ora seneng|obrolane ora nyenengake|ketemune ora nyenengake|ngobrol karo dheweke angel)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:dheweke ora sopan|dheweke kasar banget|dheweke kasar)(?![\p{L}\p{M}])/gu, "rude"],
+  // Negative: awkward, uncomfortable, boring, weird, meh.
+  // Bare adjectives stay anchored to the meeting or the
+  // person, so a self state ("aku kesel banget") or a
+  // chair never reads, and the film-subject guard above
+  // runs before the bare boring form.
+  [/(?<![\p{L}\p{M}])(?:aku ora kepenak|rasane kikuk|aku kikuk banget)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])ketemune elek banget(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:obrolane mboseni banget|obrolane mboseni|ketemune mboseni|mboseni banget)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:hawane rasane aneh|rasane aneh)(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])(?:biasa wae|ya ngono wae)(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really
+  // enjoyed", never "we clicked", which the again reader
+  // reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:awakdewe cocok banget|aku karo dheweke cocok banget|obrolane nyambung banget|nyambung banget|senengane padha)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:ngobrole gampang banget|gampang diajak omong|obrolane gampang|rasane kepenak banget|rasane kepenak)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:obrolane gayeng banget|obrolane gayeng|aku ngguyu terus|gayeng banget)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:seneng banget ketemu kowe|seneng ketemu kowe|seneng ketemu dheweke|aku bungah ketemu kowe)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])wektune nyenengake banget(?![\p{L}\p{M}])/gu, "had a good time"],
+  [/(?<![\p{L}\p{M}])(?:obrolane apik banget|ketemune apik banget|aku seneng banget|apik banget|nyenengake banget|seneng banget|tenan apik)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:dheweke apikan banget|dheweke grapyak banget|dheweke lucu banget|dheweke apikan|dheweke grapyak)(?![\p{L}\p{M}])/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it
+  // again, with or without the again-adverb. Named forms
+  // first, then the generic fallback.
+  [/(?<![\p{L}\p{M}])seneng yen (?:bisa )?ketemu maneh(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])ketemu maneh ya(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:aku )?${JAV_WANT} ${JAV_ACTION} (?:${JAV_TITLE}${JAV_GUARDED_NAME} |karo (?:${JAV_TITLE}${JAV_GUARDED_NAME}|dheweke|kowe) )?${JAV_AGAIN_ADV}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:aku )?${JAV_WANT} ${JAV_ACTION} ${JAV_AGAIN_ADV} karo (?:${JAV_TITLE}${JAV_GUARDED_NAME}|dheweke|kowe)(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function javaneseFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!JAV_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(JAV_NAMED_DECLINE, keep);
+    out = out.replace(JAV_NAMED_DECLINE_KARO, keep);
+    out = out.replace(JAV_NAMED_DECLINE_KARO_MID, keep);
+  }
+  for (const [rx, repl] of JAV_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1737,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = javaneseFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,9 +1790,9 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = javaneseFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
-    const key = name.trim().toLowerCase();
+    const key = name.trim().toLowerCase().normalize("NFC").replace(/[\u2018\u2019\u02bc]/g, "'");
     if (key.length < 2) continue;
     const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     t = t
