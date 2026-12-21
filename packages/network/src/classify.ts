@@ -1536,6 +1536,160 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Armenian counterpart feedback, read from one table: every
+// cue is rewritten to the canonical English shape the
+// readers below already read, so "շատ լավ էր",
+// "լավ հասկացանք միմյանց", "միմյանց չհասկացանք",
+// "ինձ անհարմար էի զգում", "կրկին ուզում եմ
+// հանդիպել" and "այլևս չեմ ուզում հանդիպել" land in
+// the same positive / negative / again / decline states as
+// their English forms. The text is NFC normalized first and
+// runs of whitespace collapse to one space, so a
+// double-spaced decline still declines, while the space
+// inside a two-word name is kept. A name carries the
+// genitive suffix before "հետ" ("այլևս չեմ ուզում Ana-ի
+// հետ հանդիպել", "այլևս չեմ ուզում պարոն Ana-ի հետ
+// հանդիպել"), so a captured name is one or two full
+// non-Armenian Unicode tokens before "-ի հետ" (so "այլևս
+// չեմ ուզում Ana Maria-ի հետ հանդիպել" keeps the whole
+// name), matched literally and only that name: "José" is
+// never read as "Jos" and declining "Robin" never declines
+// "Rob". Guards run first: gratitude ("շնորհակալություն"
+// is thanks, not a repeat), a hedge ("վստահ չեմ որ կրկին
+// ուզում եմ հանդիպել", "գուցե կրկին ուզում եմ
+// հանդիպել", "գուցե կրկին ուզում եմ Ana-ի հետ
+// հանդիպել") and a negated negative ("զրույցը ձանձրալի
+// չէր", "լարված չէի") stay unread, matching the English
+// readers; a maybe/hedge prefix before a meet-again cue
+// never sets wouldMeetAgain, the hedge consumes its repeat
+// cue for a named counterpart exactly as for an unnamed
+// one, covers a hedged action ("վստահ չեմ ուզում եմ թե
+// ոչ կրկին խոսել"), never swallows a negated decline, and
+// stops at a contrast-clause boundary, so "վստահ չեմ բայց
+// կրկին ուզում եմ հանդիպել" still reads as a yes. A
+// negated meet-again, with or without the again-adverb
+// ("այլևս չեմ ուզում հանդիպել", "այլևս չեմ ուզում
+// Ana-ի հետ հանդիպել"), is a decline, never an again, and
+// is matched before the generic fallback, so praise plus
+// refusal ("նա շատ բարի է բայց այլևս չեմ ուզում
+// հանդիպել") still declines and declining Ana never
+// declines Marko. Praise and dislike stay anchored to the
+// meeting or the person, and the unrelated-object guard
+// (սուրճ, երաժշտություն, ֆիլմ, ուտելիք) runs before any
+// generic reading, so food, coffee, music, weather, staff
+// and film remarks never read as counterpart sentiment, and
+// a film or a sibling ("այլևս չեմ ուզում իմ եղբոր հետ
+// հանդիպել") never declines the counterpart on file.
+// Chemistry praise ("լավ հասկացանք միմյանց") rewrites to
+// "really enjoyed", never "we clicked", which the again
+// reader reads as a repeat. A body with no Armenian marker
+// is left untouched.
+const HY_FEEDBACK_MARKER = /(?:շատ|լավ|դուր|վայելեցի|հաճելի|ծանոթանալը|խոսելը|զրույցը|հասկացանք|միմյանց|ընդհանուր|ծիծաղեցինք|բարի|զվարճալի|հարմարավետ|ժամանակը|տպավորիչ|հանդիպումը|խոսակցությունը|քիմիա|հետաքրքրություններ|ուրախ|ծանոթացանք|մարդ|հիանալի|չհասկացանք|չկա|ոչինչ|տեսակը|ոճը|չեկավ|չվայելեցի|ձանձրալի|անհարմար|տարօրինակ|մթնոլորտ|իրավիճակը|քաղաքավարի|կոպիտ|սարսափելի|այնպես|խոսելու|լարված|դժվար|կրկին|ուզում|հանդիպել|հաճույքով|կհանդիպեմ|խոսել|ցանկանում|եկեք|հանդիպենք|հաջորդ|այլևս|բավական|պլանավորում|կարծում|կհանդիպենք|շնորհակալություն|վստահ|գուցե|բայց|սուրճը|ֆիլմը|երաժշտությունը|ուտելիքը|եղանակը|մատուցողը|անձնակազմը|ռեստորանը|աթոռը|սիրում|սուրճ|ֆիլմ|եղբոր|քրոջ|հոգնած|սոված|վաղը|տուն|անձրև|մեկ|անգամը|իրոք|հեշտ|արագ|անցավ|ընթանում)/u;
+const HY_TOKEN = String.raw`(?![\u0530-\u058f])[\p{L}\p{M}](?:(?![\u0530-\u058f])[\p{L}\p{M}']|-(?=(?![\u0530-\u058f])[\p{L}\p{M}]))*`;
+const HY_NAME_STOP = String.raw`(?:film|movie|brother|sister)`;
+const HY_NAME = String.raw`(?<name>(?!${HY_NAME_STOP}(?![\p{L}\p{M}]))${HY_TOKEN}(?: (?!${HY_NAME_STOP}(?![\p{L}\p{M}]))${HY_TOKEN})?)`;
+const HY_NAMED_DECLINE = new RegExp(
+  String.raw`(?:այլևս չեմ ուզում|չեմ ուզում կրկին|կրկին չեմ ուզում) (?:պարոն |տիկին )?${HY_NAME}-ի հետ(?: (?:հանդիպել|խոսել))?`,
+  "gu",
+);
+const HY_OBJECT = String.raw`(?:սուրճ|երաժշտություն|ֆիլմ|ուտելիք)`;
+const HY_HEDGE_GAP = String.raw`(?:(?!բայց|այլևս չեմ ուզում|չեմ ուզում)[^.!?;])*?`;
+const HY_REPEAT_CUE = String.raw`(?:կրկին (?:ուզում եմ|ցանկանում եմ)|(?:ուզում եմ|ցանկանում եմ) կրկին|հաճույքով կրկին կհանդիպեմ)(?: (?:${HY_TOKEN}(?: ${HY_TOKEN})?-ի հետ|քեզ հետ|նրա հետ))?(?: (?:հանդիպել|խոսել|հանդիպեմ))?`;
+const HY_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "շնորհակալություն" reads
+  // as "thanks", which the again reader already strips.
+  [/(?:շատ շնորհակալություն քեզ|շատ շնորհակալություն|շնորհակալություն)/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or unnamed:
+  // a maybe/hedge prefix before a meet-again cue consumes
+  // its repeat cue within its own clause, stopping at a
+  // contrast-clause boundary ("բայց") and never swallowing
+  // a negated decline.
+  [new RegExp(String.raw`վստահ չեմ (?:որ )?${HY_REPEAT_CUE}`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`գուցե ${HY_REPEAT_CUE}`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`գուցե${HY_HEDGE_GAP}${HY_REPEAT_CUE}`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`${HY_REPEAT_CUE} բայց վստահ չեմ`, "gu"), "not sure about meeting"],
+  [/գուցե կրկին հանդիպենք/gu, "not sure about meeting"],
+  [/վստահ չեմ ուզում եմ թե ոչ կրկին խոսել/gu, "not sure about meeting"],
+  // Unrelated subjects stay unread: food, weather, a film, a
+  // venue or its staff with a feedback adjective is not
+  // counterpart sentiment.
+  [/(?:սուրճը|ուտելիքը|ֆիլմը|ռեստորանը|եղանակը|երաժշտությունը) (?:շատ )?(?:լավ|ձանձրալի|սարսափելի) էր/gu, "it was noted"],
+  [/աթոռը շատ կարծր էր/gu, "it was noted"],
+  [/(?:մատուցողը|անձնակազմը) (?:շատ բարի է|շատ կոպիտ է|կոպիտ է)/gu, "it was noted"],
+  [/այլևս չեմ ուզում իմ (?:եղբոր|քրոջ|ընկերոջ) հետ հանդիպել/gu, "it was noted"],
+  [/(?:կրկին ուզում եմ|այլևս չեմ ուզում) ֆիլմ դիտել/gu, "it was noted"],
+  // Liking the food, coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [new RegExp(String.raw`(?:չեմ սիրում|սիրում եմ) ${HY_OBJECT}`, "gu"), "it was noted"],
+  [/(?:սիրում եմ երաժշտություն լսել|սիրում եմ ֆիլմ դիտել)/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the negation
+  // reader reads.
+  [/զրույցը ձանձրալի չէր/gu, "it was not boring"],
+  [/լարված չէի/gu, "it was not awkward"],
+  [/նա կոպիտ չէր/gu, "they were not rude"],
+  [/իրավիճակը տարօրինակ չէր/gu, "it was not weird"],
+  [/հանդիպումը սարսափելի չէր/gu, "it was not terrible"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false, never
+  // again=true, and a named decline declines only that name.
+  [HY_NAMED_DECLINE, "don't want to meet them again"],
+  [/այլևս չեմ ուզում (?:հանդիպել|հանդիպեմ|խոսել|քեզ հետ հանդիպել|նրա հետ հանդիպել|նրա հետ խոսել|նրան հանդիպել)/gu, "don't want to meet them again"],
+  [/(?:չեմ ուզում կրկին (?:հանդիպել|հանդիպեմ|խոսել)|կրկին հանդիպել չեմ ուզում)/gu, "don't want to meet them again"],
+  [/այլևս չեմ պլանավորում հանդիպել/gu, "don't want to meet them again"],
+  [/չեմ կարծում որ կրկին կհանդիպենք/gu, "don't want to meet them again"],
+  [/մեկ անգամը բավական է(?: ինձ համար)?/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my type.
+  [/(?:բոլորովին չհասկացանք միմյանց|միմյանց չհասկացանք|քիմիա չկա|լավ քիմիա չկա)/gu, "no chemistry"],
+  [/(?:ընդհանուր ոչինչ չունենք|ընդհանուր հետաքրքրություններ չունենք|խոսելու ոչինչ չունեինք)/gu, "nothing in common"],
+  [/(?:նա իմ տեսակը չէ|իմ տեսակը չէ|իմ ոճը չէ)/gu, "not my type"],
+  [/(?:ինձ բոլորովին դուր չեկավ|բոլորովին չվայելեցի|զրույցը լավ չէր|զրույցը չէր ընթանում|հանդիպումը լավ չէր|ինձ դուր չեկավ)/gu, "didn't enjoy"],
+  [/դժվար էր նրա հետ խոսելը/gu, "didn't enjoy"],
+  [/(?:նա քաղաքավարի չէ|նա շատ կոպիտ է|նա կոպիտ է)/gu, "rude"],
+  // Negative: awkward, uncomfortable, boring, weird, meh.
+  // Bare adjectives stay anchored to the meeting or the
+  // person, so a self state ("հոգնած եմ") or a chair
+  // never reads.
+  [/(?:ինձ անհարմար էի զգում|լարված էի)/gu, "uncomfortable"],
+  [/հանդիպումը սարսափելի էր/gu, "it was terrible"],
+  [/(?:զրույցը շատ ձանձրալի էր|զրույցը ձանձրալի էր|հանդիպումը ձանձրալի էր|ձանձրալի էր)/gu, "it was boring"],
+  [/(?:տարօրինակ մթնոլորտ էր|իրավիճակը տարօրինակ էր)/gu, "weird vibes"],
+  [/այնպես ինչ/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really enjoyed",
+  // never "we clicked", which the again reader reads as a
+  // repeat.
+  [/(?:լավ հասկացանք միմյանց|լավ քիմիա ունենք|շատ ընդհանուր բաներ ունենք|ընդհանուր հետաքրքրություններ ունենք)/gu, "really enjoyed"],
+  [/(?:հեշտ էր խոսելը|խոսակցությունը լավ էր ընթանում|ինձ հարմարավետ էի զգում)/gu, "easy to talk"],
+  [/(?:շատ զվարճալի էր|շատ ծիծաղեցինք)/gu, "had fun"],
+  [/(?:հաճելի էր քեզ հետ ծանոթանալը|հաճելի էր նրա հետ ծանոթանալը|ուրախ եմ որ ծանոթացանք)/gu, "really enjoyed"],
+  [/(?:շատ հաճելի էր|ժամանակը արագ անցավ)/gu, "had a good time"],
+  [/(?:զրույցը շատ լավ էր|հանդիպումը շատ լավ էր|շատ լավ էի զգում ինձ|շատ վայելեցի|հիանալի էր|շատ լավ էր)/gu, "it was great"],
+  [/(?:շատ տպավորիչ էր|ինձ շատ դուր եկավ)/gu, "they are great"],
+  [/(?:նա շատ բարի է|նա շատ զվարճալի է|նա շատ լավ մարդ է)/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it
+  // again, with or without the again-adverb. Named forms
+  // first, then the generic fallback.
+  [new RegExp(String.raw`կրկին (?:ուզում եմ|ցանկանում եմ) (?:պարոն |տիկին )?${HY_TOKEN}(?: ${HY_TOKEN})?-ի հետ (?:հանդիպել|խոսել)`, "gu"), "want to meet again"],
+  [/կրկին (?:ուզում եմ|ցանկանում եմ) (?:հանդիպել|խոսել|քեզ հետ հանդիպել|նրա հետ հանդիպել)/gu, "want to meet again"],
+  [/(?:ուզում եմ|ցանկանում եմ) կրկին (?:հանդիպել|խոսել)/gu, "want to meet again"],
+  [/հաճույքով կրկին կհանդիպեմ/gu, "want to meet again"],
+  [/հաջորդ անգամ հաճույքով կհանդիպեմ/gu, "want to meet again"],
+  [/(?:եկեք կրկին հանդիպենք|կրկին հանդիպենք)/gu, "want to meet again"],
+];
+function armenianFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!HY_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(HY_NAMED_DECLINE, keep);
+  }
+  for (const [rx, repl] of HY_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1705,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = armenianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1758,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = armenianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
