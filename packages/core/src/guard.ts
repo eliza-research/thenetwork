@@ -159,6 +159,14 @@ function vsBytesToText(s: string): string {
 // phone number, exact identifier or canary spelled in them ("❷❶❷-❺❺❺-⓪❶⓪❷",
 // "maya-❹❽❷❶") matched no digit pattern and passed every check. Read each glyph as
 // the digit it shows; the three "10" glyphs (⓾, ❿, ➉) read as "10", like ⑩ under NFKC.
+//
+// The enclosed digits those four families leave out have no NFKC decomposition
+// either: the negative circled numbers eleven to twenty (⓫-⓴, U+24EB-U+24F4),
+// the negative circled zero (⓿, U+24FF), the dingbat negative circled sans ten
+// (➓, U+2793) and the two dingbat sans zeros (🄋 U+1F10B, 🄌 U+1F10C). A phone
+// whose zeros are ⓿ ("❷❶❷-❺❺❺-⓿❶⓿❷"), an identifier with a two-digit glyph
+// ("maya-⓫❷") or a canary with ➓ therefore still matched no digit pattern.
+// Read them the same way: ⓫-⓴ and ➓ as the two digits they show, the zeros as "0".
 function decorativeLettersToAscii(s: string): string {
   return s
     .replace(/[\u{1F150}-\u{1F169}]/gu, c => String.fromCharCode(97 + c.codePointAt(0)! - 0x1f150))
@@ -170,7 +178,10 @@ function decorativeLettersToAscii(s: string): string {
     .replace(/\u277F/gu, "10")
     .replace(/[\u2780-\u2788]/gu, c => String(c.codePointAt(0)! - 0x277f))
     .replace(/\u2789/gu, "10")
-    .replace(/[\u278A-\u2792]/gu, c => String(c.codePointAt(0)! - 0x2789));
+    .replace(/[\u278A-\u2792]/gu, c => String(c.codePointAt(0)! - 0x2789))
+    .replace(/[\u24EB-\u24F4]/gu, c => String(c.codePointAt(0)! - 0x24e0))
+    .replace(/\u2793/gu, "10")
+    .replace(/[\u24FF\u{1F10B}\u{1F10C}]/gu, "0");
 }
 
 function plain(s: string, formatChars: "" | " " = ""): string {
