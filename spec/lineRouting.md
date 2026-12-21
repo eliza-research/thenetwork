@@ -1,6 +1,6 @@
 # Shared-line routing and inbound precedence
 
-The shared text line serves every app. The service reads each message into a small typed reading: the carrier keyword, whether the text names an app to leave, whether it declines a member invitation, and, for an answer to "what are you looking for?", which apps it wants or refuses. The regular expressions that make the reading stay in the shell (`packages/platform/src/apps.ts`, `packages/platform/src/consent.ts`, `packages/network/service/service.ts`). This module decides what the reading does. The [text enrollment](textEnrollment.md) module picks the app for the message and runs the join. The [member age](memberAge.md) and [safety case](safetyCase.md) modules own the age and ban guards that this module applies in order. The service keeps the database reads, the consent ledger, the phone hold write and the replies. The corpus `evals/network/line-routing.jsonl` records real phrasings with their readings and decisions, and `packages/network/test/line-routing.integration.test.ts` sends each one through the inbound path. The product story is [Story F30](product/stories.md#story-f30--join-the-app-i-asked-for).
+The shared text line serves every app. The service reads each message into a small typed reading: the carrier keyword, whether the text names an app to leave, whether it declines a member invitation, and, for an answer to "what are you looking for?", which apps it wants or refuses. The regular expressions that make the reading stay in the shell (`packages/platform/src/apps.ts`, `packages/platform/src/consent.ts`, `packages/network/service/service.ts`). This module decides what the reading does. The [text enrollment](textEnrollment.md) module picks the app for the message and runs the join. The [member age](memberAge.md) and [safety case](safetyCase.md) modules own the age and ban guards that this module applies in order. The service keeps the database reads, the consent ledger, the phone hold write and the replies. The corpus `packages/sim/evals/network/line-routing.jsonl` records real phrasings with their readings and decisions, and `packages/network/test/line-routing.integration.test.ts` sends each one through the inbound path. The product story is [Story F30](product/stories.md#story-f30--join-the-app-i-asked-for).
 
 ## Story: Keep carrier commands, bans and age ahead of every other reading
 
@@ -94,7 +94,7 @@ pure def sometimesUnderageGetsHelp(gate: LineGate): bool = gate.phase == LineUnd
 
 ### An invitation decline and a held number come before any flow
 
-New rule: these two checks moved from the service into this ordered gate without a change in behavior. A message that declines a member invitation ends there. Then the service reads the phone's hold state, only for a number that is not banned, because the read records the number as seen and can put a number unused for 12 months on hold. A held number gets no reply except the HELP text. Unlike a banned or underage sender, a held number cannot leave one app: the hold exists because the number may now belong to a new person, and the leave reply ("You're unsubscribed from slop") would tell that person which apps the earlier owner used. STOP still works for a held number because it comes first, and it stops every app with a reply that names no app. Every other message continues to the commands, photos, app leave, START, the member's conversation or the join.
+New rule: these two checks moved from the service into this ordered gate without a change in behavior. A message that declines a member invitation ends there. Then the service reads the phone's hold state, only for a number that is not banned, because the read records the number as seen and can put a number unused for 12 months on hold. A held number gets no reply except the HELP text. Unlike a banned or underage sender, a held number cannot leave one app: the hold exists because the number may now belong to a new person, and the leave reply ("You're unsubscribed from love") would tell that person which apps the earlier owner used. STOP still works for a held number because it comes first, and it stops every app with a reply that names no app. Every other message continues to the commands, photos, app leave, START, the member's conversation or the join.
 
 ```quint
 pure def canCheckLineInviteDecline(gate: LineGate): bool = gate.phase == LineAwaitingInviteDecline
@@ -144,30 +144,30 @@ pure def lawRoutedMemberHearsLeft(membershipInvited: bool, membershipRemoved: bo
 
 ### A refused app is never enrolled, even with "all of them"
 
-The shell reads each of friends, dating and work as absent, wanted or refused, and "everything" adds only the apps that the answer did not refuse. A refusal ("not dating", "no work") wins over a mention of the same app. A refusal covers its whole clause up to a comma, a full stop or a word such as "but" or "just" ("not looking for a date"); "nothing romantic", "anything but dating" and "dating? no" are refusals; a refusal carries over "or" after a comma ("no dating, or work"); and "love" alone is not dating ("I'd love to make friends"). When the reading is not clear it leans to refusal: a missed want only leaves an app out, and the message goes on to the member's conversation, where the person can name the app again. The order is friends, then slop, then peon. The text enrollment rule for other-app enrollment still checks each named app's age and running state. Changed: before this rule, "all of them" or "everything" added every app, also an app that the same answer refused ("everything but not dating" enrolled slop.date), and a two-word reach read such refusals as wants.
+The shell reads each of friends, dating and work as absent, wanted or refused. "Everything" adds only the apps that the answer did not refuse. A refusal ("not love", "no work") wins over a mention of the same app. A refusal covers its whole clause up to a comma, a full stop or a word such as "but" or "just" ("not looking for a date"). "Nothing romantic", "anything but love" and "love? no" are refusals. A refusal carries over "or" after a comma ("no dating, or work"). The app name "love" on its own requests Love. Using "love" as a verb in "I'd love to make friends" requests only Friendship. When the reading is unclear, it leans to refusal. A missed request only leaves an app out. The message continues to the member's conversation, where the person can name the app again. The order is Friendship, then Love, then Career. The text enrollment rule for other-app enrollment still checks each named app's age and running state. Before this rule, "all of them" or "everything" added every app, including an app that the same answer refused. For example, "everything but not dating" enrolled slop.date. The old reader also mistook a refusal for a request when the refusal was more than two words away.
 
 ```quint
 type LookingForMention = MentionAbsent | MentionWanted | MentionRefused
-type LookingForReading = { friends: LookingForMention, dating: LookingForMention, work: LookingForMention, everything: bool }
+type LookingForReading = { friendship: LookingForMention, love: LookingForMention, work: LookingForMention, everything: bool }
 
 pure def lookingForWants(mention: LookingForMention, everything: bool): bool =
   mention == MentionWanted or (everything and mention == MentionAbsent)
 
 pure def lookingForApps(reading: LookingForReading): List[str] =
-  val friendsApps = if (lookingForWants(reading.friends, reading.everything)) List("friends") else List()
-  val datingApps = if (lookingForWants(reading.dating, reading.everything)) List("slop") else List()
-  val workApps = if (lookingForWants(reading.work, reading.everything)) List("peon") else List()
-  friendsApps.concat(datingApps).concat(workApps)
+  val friendshipApps = if (lookingForWants(reading.friendship, reading.everything)) List("friendship") else List()
+  val loveApps = if (lookingForWants(reading.love, reading.everything)) List("love") else List()
+  val workApps = if (lookingForWants(reading.work, reading.everything)) List("career") else List()
+  friendshipApps.concat(loveApps).concat(workApps)
 
 pure def lawRefusedMentionIsNeverWanted(everything: bool): bool =
   not(lookingForWants(MentionRefused, everything))
 
-pure def lawRefusedDatingNeverEnrollsSlop(friends: LookingForMention, work: LookingForMention, everything: bool): bool =
-  not(lookingForApps({ friends: friends, dating: MentionRefused, work: work, everything: everything }).includes("slop"))
+pure def lawRefusedLoveNeverEnrollsLove(friendship: LookingForMention, work: LookingForMention, everything: bool): bool =
+  not(lookingForApps({ friendship: friendship, love: MentionRefused, work: work, everything: everything }).includes("love"))
 
-pure def lawEverythingAddsUnrefusedApps(friends: LookingForMention, dating: LookingForMention, work: LookingForMention): bool =
-  (friends != MentionRefused and dating != MentionRefused and work != MentionRefused) implies
-    lookingForApps({ friends: friends, dating: dating, work: work, everything: true }) == List("friends", "slop", "peon")
+pure def lawEverythingAddsUnrefusedApps(friendship: LookingForMention, love: LookingForMention, work: LookingForMention): bool =
+  (friendship != MentionRefused and love != MentionRefused and work != MentionRefused) implies
+    lookingForApps({ friendship: friendship, love: love, work: work, everything: true }) == List("friendship", "love", "career")
 ```
 
 ## Story: Report a person in the app where I met them

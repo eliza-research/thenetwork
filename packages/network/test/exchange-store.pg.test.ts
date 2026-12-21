@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { DAY } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import {
   countActiveExchangeItems,
   createExchangeItem,
@@ -144,6 +144,33 @@ describe.skipIf(!pgAvailable)("exchange-store Postgres hardening", () => {
     }
   });
 
+  test("expired listings do not count against the tier cap before the expiry sweep runs", async () => {
+    const url = await migratedDb("exchange_store_expired_cap");
+    const sql = new SQL({ url, max: 4 });
+    try {
+      await sql`insert into network.members (app_id, id, name, home_city, age) values ('ntwrk', 'mem_ex_expired', 'Expired', 'nyc', 27)`;
+      const memberId = "mem_ex_expired";
+      const create = (title: string, now: number) => sql.begin(tx => createExchangeItem(tx as unknown as SQL, {
+        memberId, memberAge: 27, qualityBand: "Q1Probationary",
+        draft: { ...BASE_DRAFT, title, ttlMs: DAY }, now,
+      }));
+      const first = await create("Short-lived item", NOW);
+      if (!first.ok) throw new Error(first.reason);
+      expect((await create("Second item", NOW + 1)).ok).toBe(true);
+      expect(await countActiveExchangeItems(sql, memberId, NOW + DAY - 1)).toBe(2);
+      expect(await countActiveExchangeItems(sql, memberId, NOW + DAY)).toBe(1);
+      expect((await create("Replacement item", NOW + DAY)).ok).toBe(true);
+      const renewal = await sql.begin(tx =>
+        renewExchangeItem(tx as unknown as SQL, first.item.ref, memberId, NOW + DAY, "Q1Probationary"),
+      );
+      expect(renewal).toEqual({ ok: false, reason: "tier_limit_or_category_blocked" });
+      expect(await countActiveExchangeItems(sql, memberId, NOW + DAY + 1)).toBe(1);
+    } finally {
+      await sql.close();
+      await dropDb(url);
+    }
+  });
+
   test("concurrent createExchangeItem calls serialize via pg_advisory_xact_lock and enforce probationary cap", async () => {
     const url = await migratedDb("exchange_store_lock");
     const sql = new SQL({ url, max: 6 });
@@ -166,7 +193,7 @@ describe.skipIf(!pgAvailable)("exchange-store Postgres hardening", () => {
       const capBlocked = results.filter(r => !r.ok && r.reason === "tier_limit_or_category_blocked").length;
       expect(okCount).toBe(2);
       expect(capBlocked).toBe(4);
-      expect(await countActiveExchangeItems(sql, "mem_ex_race")).toBe(2);
+      expect(await countActiveExchangeItems(sql, "mem_ex_race", NOW)).toBe(2);
     } finally {
       await sql.close();
       await dropDb(url);

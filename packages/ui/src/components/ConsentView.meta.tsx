@@ -5,11 +5,11 @@ import type { ConsentViewProps } from "./ConsentView.tsx";
 const submits = (canvasElement: HTMLElement) => [...canvasElement.querySelectorAll<HTMLButtonElement>("button[type=submit]")];
 
 export const meta: ComponentMeta<ConsentViewProps> = {
-  args: { app: "Peon", rid: "r_0123456789abcdefghijk", clientName: "Claude", redirectHost: "claude.ai", scopes: ["apps:read", "membership:read", "profile:write"] },
+  args: { app: "Career", rid: "r_0123456789abcdefghijk", clientName: "Claude", redirectHost: "claude.ai", scopes: ["apps:read", "membership:read", "profile:write"] },
   examples: {
     Unnamed: { clientName: null },
-    NewPerson: { app: "Friends", canSignup: true },
-    SignupConfirmed: { app: "Friends", signupSaved: true, signupApproval: "example-approval" },
+    NewPerson: { app: "Friendship", canSignup: true },
+    SignupConfirmed: { app: "Friendship", signupSaved: true, signupApproval: "example-approval" },
   },
   play: {
     Default: async ({ canvasElement }: { canvasElement: HTMLElement }) => {

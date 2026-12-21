@@ -8,8 +8,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import {afterAll, beforeAll, expect, test, vi} from "vitest";
 import {createHash, randomUUID} from "node:crypto";
 import {SQL} from "../../core/src/runtime/postgres.ts";
-import type { CapitalEvent } from "../../capital/src/index.ts";
-import {ALL_SEED_VENUES, CITY_TZ, SimClock, MINUTE, DAY, computeProspectHmacHash, fromLocal} from "@thenetwork/core";
+import {publicAppId, type AppId, ALL_SEED_VENUES, CITY_TZ, SimClock, MINUTE, DAY, computeProspectHmacHash, fromLocal} from "@thenetwork/core";
 import {cloneTestDb, DEV_PG_PORT} from "../../db/dev-pg.ts";
 import {APPS, type AppInfo} from "../../platform/src/apps.ts";
 import {upsertVenue} from "../../platform/src/venue-store.ts";
@@ -20,7 +19,7 @@ import type { SendRequest } from "../../blooio/src/types.ts";
 import {CONTEXT_UNAVAILABLE_REPLY, lookingForAsk, NetworkService} from "../service/service.ts";
 import {inboxKeepMs} from "../../core/src/generated/platformRetention.ts";
 import {turnTombstoneKeepMs} from "../../core/src/generated/signedInbox.ts";
-import { slopOnboarding } from "../service/packs.ts";
+import { loveOnboarding } from "../service/packs.ts";
 import { loadSnapshot } from "../service/snapshot.ts";
 import type { NetworkState } from "../src/network.ts";
 import {networkRoutePolicy, routeEnvelopeAllowed} from "../service/route-authority.ts";
@@ -45,7 +44,7 @@ const start = async (routePolicy?: Record<string, unknown>, collectedQueue = fal
   if (realm?.database !== db || !["dev","staging"].includes(realm.value)) throw new Error("Owned test realm required");
   await sql`update platform.settings set value=${routePolicy ? "staging" : "dev"} where key='environment'`;
   service = new NetworkService({url, clock, photoStorage:null, instance:"signed-turn-integration",
-    env:{PLATFORM_ENV:routePolicy ? "staging" : "dev", PLATFORM_HASH_KEY:"synthetic-route-test-hash-key", SERVICE_TURN_SECRET:secret, ...(routePolicy ? {NETWORK_ROUTE_AUTHORITY_POLICY:JSON.stringify(routePolicy)} : {}), ...(venueProviderFetch ? { GOOGLE_PLACES_API_KEY: "fixture-places-key" } : {})}, networks:[{id:"ntwrk:nyc",matchingEnabled:false},{id:"slop:nyc",matchingEnabled:false},{id:"friends:nyc",matchingEnabled:false}],
+    env:{PLATFORM_ENV:routePolicy ? "staging" : "dev", PLATFORM_HASH_KEY:"synthetic-route-test-hash-key", SERVICE_TURN_SECRET:secret, ...(routePolicy ? {NETWORK_ROUTE_AUTHORITY_POLICY:JSON.stringify(routePolicy)} : {}), ...(venueProviderFetch ? { GOOGLE_PLACES_API_KEY: "fixture-places-key" } : {})}, networks:[{id:"ntwrk:nyc",matchingEnabled:false},{id:"love:nyc",matchingEnabled:false},{id:"friendship:nyc",matchingEnabled:false}],
     venueProviderFetch,
     network:{seed:1}, publicApi:{minStartMs:0,minVerifyMs:0,otp:{name:"fixture",send:async () => {code="314159";return {code};}}},
     adapter:(_net, rt) => {
@@ -64,7 +63,7 @@ const start = async (routePolicy?: Record<string, unknown>, collectedQueue = fal
   await service.start();
   server=await serveHttp({hostname:"127.0.0.1",port:0,fetch:req=>new URL(req.url).pathname.startsWith("/api/")?service.publicFetch(req):service.fetch(req)});
 };
-const turn = (id:string, from:string, text:string, app?:TurnRequest["app"]):TurnRequest => ({messageId:id,from,text,channel:"blooio",to:null,transport:"imessage",receivedAt:clock.now(),...(app?{app}:{})});
+const turn = (id:string, from:string, text:string, app?:AppId):TurnRequest => ({messageId:id,from,text,channel:"blooio",to:null,transport:"imessage",receivedAt:clock.now(),...(app?{app: publicAppId(app)}:{})});
 const post = async (input:TurnRequest, signedPath=TURN_PATH) => {
   const body=JSON.stringify(input);
   return fetch(new URL(TURN_PATH,server.url),{method:"POST",headers:{"content-type":"application/json",...await svcSign(secret,{method:"POST",path:signedPath,id:input.messageId,body,nowS:Math.floor(clock.now()/1000)})},body});
@@ -112,34 +111,34 @@ test("a domain command must name the domain it turns on or off", async () => {
   const domainReply = /^(?:Enabled|Disabled|Active domains)/;
   await say("domain-object-start", "hello");
   await say("domain-object-join", "Noa, 31");
-  await say("domain-object-apps", "friends");
+  await say("domain-object-apps", "friendship");
   const apps = async () => (await service.people.memberships((await service.accounts.personFor(phone))!.id)).map(m => `${m.app}:${m.state}`).sort();
-  const prose = ["Can you add a dinner date on Friday", "join a run club with friends", "leave work early, want to grab drinks", "drop the dinner date",
+  const prose = ["I love my friends", "Can you add a dinner date on Friday", "join a run club with friends", "leave work early, want to grab drinks", "drop the dinner date",
     "add the business address to the invite"];
   for (const [i, text] of prose.entries()) expect(await say(`domain-object-prose-${i}`, text), text).not.toMatch(domainReply);
-  expect(await apps()).toEqual(["friends:active", "ntwrk:active"]);
-  const commands = ["enable dating", "also match me for dating and business", "turn off my work matching",
+  expect(await apps()).toEqual(["friendship:active", "ntwrk:active"]);
+  const commands = ["enable love", "enable dating", "also match me for dating and business", "turn off my work matching",
     "start dating & friends again please", "pause dating for 2 weeks", "pause dating for a week", "pause dating until January",
     "stop dating for now", "I want to stop dating for a while", "stop dating for a bit", "stop dating, I met someone", "disable dating domain."];
   for (const [i, text] of commands.entries()) expect(await say(`domain-object-command-${i}`, text), text).toMatch(domainReply);
-  expect(await say("domain-object-all-on", "enable dating and friends and business")).toMatch(/Active domains: Dating, Friendship, Business\.$/);
-  expect(await say("domain-object-forever", "stop dating forever")).toBe("Disabled Dating. Active domains: Friendship, Business.");
-  expect(await apps()).toContain("slop:paused");
+  expect(await say("domain-object-all-on", "enable dating and friends and business")).toMatch(/Active domains: Love, Friendship, Career\.$/);
+  expect(await say("domain-object-forever", "stop dating forever")).toBe("Disabled Love. Active domains: Friendship, Career.");
+  expect(await apps()).toContain("love:paused");
   await say("domain-object-forever-on", "enable dating");
   const optOuts = ["stop dating, my job is busy", "pause dating until my friends visit", "stop dating, everything else is fine",
-    "stop dating for good", "stop dating pls", "stop dating now", "stop dating I met someone", "remove me from dating", "stop all dating",
+    "stop dating for good", "stop dating pls", "stop dating now", "stop dating I met someone", "remove me from dating", "remove me from love", "stop all dating",
     "turn off the dating domain", "pause dating till january", "stop dating for a few weeks", "stop dating thanks", "stop dating ok",
     "stop dating asap", "disable the dating", "disable dating I met someone", "pause dating for two weeks", "no more dating texts"];
   for (const [i, text] of optOuts.entries()) {
-    expect(await say(`domain-object-trailing-${i}`, text), text).toBe("Disabled Dating. Active domains: Friendship, Business.");
+    expect(await say(`domain-object-trailing-${i}`, text), text).toBe("Disabled Love. Active domains: Friendship, Career.");
     await say(`domain-object-trailing-on-${i}`, "enable dating");
   }
-  expect(await say("domain-object-list-off", "turn off dating, work")).toBe("Disabled Dating, Business. Active domains: Friendship.");
-  expect(await apps()).toEqual(expect.arrayContaining(["slop:paused", "peon:paused"]));
-  expect(await say("domain-object-oxford-on", "enable dating, friends, and business")).toMatch(/Active domains: Dating, Friendship, Business\.$/);
+  expect(await say("domain-object-list-off", "turn off dating, work")).toBe("Disabled Love, Career. Active domains: Friendship.");
+  expect(await apps()).toEqual(expect.arrayContaining(["love:paused", "career:paused"]));
+  expect(await say("domain-object-oxford-on", "enable dating, friends, and business")).toMatch(/Active domains: Love, Friendship, Career\.$/);
   expect(await say("domain-object-oxford-off", "disable dating, friends, and work")).toMatch(/^Disabled .*You have no active domains/);
-  expect(await say("domain-object-comma-on", "enable dating, friends")).toMatch(/Active domains: Dating, Friendship\.$/);
-  expect(await say("domain-object-work-too", "match me for work too")).toMatch(/^Enabled Business\./);
+  expect(await say("domain-object-comma-on", "enable dating, friends")).toMatch(/Active domains: Love, Friendship\.$/);
+  expect(await say("domain-object-work-too", "match me for work too")).toMatch(/^Enabled Career\./);
   expect(await say("domain-object-everything", "stop everything")).toMatch(/^Disabled .*You have no active domains/);
   expect(await say("domain-object-stop-texting", "stop texting me about dating")).toMatch(/^You're unsubscribed/);
   expect(await apps()).toContain("ntwrk:paused");
@@ -150,14 +149,16 @@ test("signed answers to the enrollment question require a positive app choice", 
   // spec/textEnrollment.md, "A current Network member's answer controls other-app enrollment"
   const cases = [
     { text: "I'm not interested at all", apps: [] },
-    { text: "Friends, that's all", apps: ["friends"] },
+    { text: "Friends, that's all", apps: ["friendship"] },
     { text: "Not everything", apps: [] },
-    { text: "All apps except dating", apps: ["friends"] },
-    { text: "All three, please", apps: ["friends", "slop"] }, // The fixture runs both child apps.
+    { text: "love", apps: ["love"] },
+    { text: "friendship", apps: ["friendship"] },
+    { text: "All apps except dating", apps: ["friendship"] },
+    { text: "All three, please", apps: ["friendship", "love"] }, // The fixture runs both child apps.
   ];
   const actual = [];
   for (const [i, { text, apps }] of cases.entries()) {
-    const phone = `+1212555019${i}`;
+    const phone = `+1212555076${i}`;
     const send = async (step: string, input: string) => {
       clock.advance(MINUTE);
       expect((await post(turn(`looking-for-${i}-${step}`, phone, input))).status).toBe(200);
@@ -180,7 +181,7 @@ test("signed answers to the enrollment question require a positive app choice", 
 // spec/memberAge.md, "Commit a stated age before projecting it across apps"
 test("a sports score or height leaves a verified adult's age intact across signed app turns", async () => {
   const phone = "+12125550198";
-  for (const app of [APPS.friends, APPS.slop]) {
+  for (const app of [APPS.friendship, APPS.love]) {
     await service.accounts.invite(app, phone);
     const person = (await service.accounts.personFor(phone))!;
     const joined = await service.accounts.join(app, { e164: phone, personId: person.id }, {
@@ -191,26 +192,26 @@ test("a sports score or height leaves a verified adult's age intact across signe
   const person = (await service.accounts.personFor(phone))!;
   const controls = ["I am 3 and I am undefeated.", "I am 3 and my record is 3-1.", "I'm 5 and also my team won.", "I'm 5.5"];
   for (const [i, text] of controls.entries()) {
-    expect((await post(turn(`ambiguous-number-keeps-adult-${i}`, phone, text, "friends"))).status).toBe(200);
+    expect((await post(turn(`ambiguous-number-keeps-adult-${i}`, phone, text, "friendship"))).status).toBe(200);
     expect(await service.accounts.lowestAge(phone, person)).toBe(29);
   }
-  const age = turn("sports-real-age", phone, "I am 17 years old and my team won.", "friends");
+  const age = turn("sports-real-age", phone, "I am 17 years old and my team won.", "friendship");
   expect((await post(age)).status).toBe(200);
   expect(await service.accounts.lowestAge(phone, person)).toBe(17);
 
-  const fractionalBirthday = turn("fractional-birthday-adult-hold", phone, "I just turned 7.5.", "friends");
+  const fractionalBirthday = turn("fractional-birthday-adult-hold", phone, "I just turned 7.5.", "friendship");
   expect((await post(fractionalBirthday)).status).toBe(200);
   expect(await service.accounts.lowestAge(phone, person)).toBe(13);
   expect((await service.people.memberships(person.id)).map(member => member.state)).toEqual(["active", "active"]);
 
-  const birthday = turn("sports-birthday-age", phone, "I just turned 12 and I am undefeated.", "friends");
+  const birthday = turn("sports-birthday-age", phone, "I just turned 12 and I am undefeated.", "friendship");
   expect((await post(birthday)).status).toBe(200);
   expect(await service.accounts.lowestAge(phone, person)).toBe(13);
 }, 60_000);
 
 // spec/memberAge.md, "Quoted age evidence does not change the sender"
 test("a signed quoted youth cue does not restrict the adult sender", async () => {
-  const app = APPS.friends;
+  const app = APPS.friendship;
   const phone = "+12125550179";
   await service.accounts.invite(app, phone);
   const person = (await service.accounts.personFor(phone))!;
@@ -255,7 +256,7 @@ test("a signed quoted youth cue does not restrict the adult sender", async () =>
 // spec/memberAge.md, "Quoted age evidence does not change the sender"
 test("a signed unfinished draft does not set the adult sender's exact age", async () => {
   const phone = "+12125550176";
-  const app = APPS.friends;
+  const app = APPS.friendship;
   await service.accounts.invite(app, phone);
   const person = (await service.accounts.personFor(phone))!;
   const joined = await service.accounts.join(app, { e164: phone, personId: person.id }, {
@@ -270,9 +271,9 @@ test("a signed unfinished draft does not set the adult sender's exact age", asyn
 }, 60_000);
 
 // spec/memberAge.md, "Quoted age evidence does not change the sender"
-test("fresh Slop onboarding preserves the member's age and matching tags across a quoted age", () => {
+test("fresh Love onboarding preserves the member's age and matching tags across a quoted age", () => {
   const now = clock.now();
-  const fresh = slopOnboarding.read(undefined, "I'm a woman looking for men.", [], { now, age: 29 });
+  const fresh = loveOnboarding.read(undefined, "I'm a woman looking for men.", [], { now, age: 29 });
   expect(fresh.state).toMatchObject({ age: { value: 29 }, minor: false, declined: false });
   expect(fresh.tags.some(tag => tag.tag.startsWith("romance:"))).toBe(true);
 
@@ -295,7 +296,7 @@ test("fresh Slop onboarding preserves the member's age and matching tags across 
     'He said ‘my parents’ place is too far. I’m 12 years old.’',
     "She said 'cause I'm underage'",
   ]) {
-    const quoted = slopOnboarding.read(fresh.state, text, [], { now, age: 29 });
+    const quoted = loveOnboarding.read(fresh.state, text, [], { now, age: 29 });
     expect(quoted.state, text).toMatchObject({ age: { value: 29 }, minor: false, declined: false });
     expect(quoted.tags, text).toEqual(fresh.tags);
   }
@@ -309,12 +310,12 @@ test("fresh Slop onboarding preserves the member's age and matching tags across 
     'I replied late, ’cause I’m underage.',
     "She said 'we are friends' and I'm underage.",
   ]) {
-    const restricted = slopOnboarding.read(fresh.state, text, [], { now, age: 29 });
+    const restricted = loveOnboarding.read(fresh.state, text, [], { now, age: 29 });
     expect(restricted.state, text).toMatchObject({ age: { value: 29 }, minor: true, declined: false });
     expect(restricted.tags).toEqual([]);
   }
 
-  const own = slopOnboarding.read(fresh.state, "I'm in 7th grade.", [], { now, age: 29 });
+  const own = loveOnboarding.read(fresh.state, "I'm in 7th grade.", [], { now, age: 29 });
   expect(own.state).toMatchObject({ age: { value: 12 }, minor: true, declined: false });
   expect(own.tags).toEqual([]);
 }, 60_000);
@@ -333,7 +334,7 @@ test.each([
   ["a time after an unfinished casual quote", "+17185550192", 'ugh "so tired. I\'ll be 5 in a minute', 29, false],
   ["an adult birthday after an unfinished casual quote", "+17185550193", 'I love "the office. I\'m turning 30 next month', 29, false],
 ])("a signed review attributes age evidence for %s", async (scenario, phone, text, floor, minor) => {
-  const app = APPS.friends;
+  const app = APPS.friendship;
   await service.accounts.invite(app, phone);
   const person = (await service.accounts.personFor(phone))!;
   const joined = await service.accounts.join(app, { e164: phone, personId: person.id }, {
@@ -350,7 +351,7 @@ test.each([
 // spec/travelPresence.md, "Story: Tell the Network my travel dates"
 test("signed travel stores one coarse trip in the routed app and never guesses missing dates", async () => {
   const phone = "+12125550155";
-  for (const app of [APPS.friends, APPS.slop]) {
+  for (const app of [APPS.friendship, APPS.love]) {
     await service.accounts.invite(app, phone);
     const person = (await service.accounts.personFor(phone))!;
     const joined = await service.accounts.join(app, { e164: phone, personId: person.id }, {
@@ -362,7 +363,7 @@ test("signed travel stores one coarse trip in the routed app and never guesses m
     join network.members m on m.app_id=p.app_id and m.id=p.member_id
     join platform.phone_identities ph on ph.person_id=m.person_id
     where ph.e164=${phone} and p.type='temporary'`;
-  const declare = (id: string, text: string) => post(turn(id, phone, text, "friends"));
+  const declare = (id: string, text: string) => post(turn(id, phone, text, "friendship"));
   const before = escaped;
   const unclear = await declare("travel-unclear", "I'll be in SF the 10th to the 14th.");
   expect(unclear.status).toBe(200);
@@ -374,20 +375,20 @@ test("signed travel stores one coarse trip in the routed app and never guesses m
     expect((await place.json()).reason).not.toBe("travel_presence");
   }
   const statement = "I will be in San Francisco from 2026-10-31 until 2026-11-02.";
-  const stranger = await post(turn("travel-not-member", "+12125550156", statement, "friends"));
+  const stranger = await post(turn("travel-not-member", "+12125550156", statement, "friendship"));
   expect(stranger.status).toBe(200);
   expect(await stranger.json()).toMatchObject({ memberId: null, reason: "travel_presence", replies: [] });
   expect(await service.accounts.personFor("+12125550156")).toBeUndefined();
-  const request = turn("travel-valid", phone, statement, "friends");
+  const request = turn("travel-valid", phone, statement, "friendship");
   const first = await post(request);
   expect(first.status).toBe(200);
   const accepted = await first.json();
-  expect(accepted).toMatchObject({ app: "friends", reason: "travel_presence", replyKind: "reply", replies: [expect.stringContaining("Saved in friends.help")] });
+  expect(accepted).toMatchObject({ app: publicAppId("friendship"), reason: "travel_presence", replyKind: "reply", replies: [expect.stringContaining("Saved in friends.help")] });
   expect(await (await post(request)).json()).toEqual(accepted);
   expect((await (await declare("travel-duplicate", statement)).json()).replies[0]).toContain("Already saved");
   expect((await (await declare("travel-conflict", "I will be in Los Angeles from 2026-11-01 until 2026-11-03.")).json()).replies[0]).toContain("overlap");
   expect(await trips()).toEqual([expect.objectContaining({
-    app_id: "friends", city: "sf", home_city: "nyc", areas: [],
+    app_id: "friendship", city: "sf", home_city: "nyc", areas: [],
     from_at: new Date("2026-10-31T07:00:00Z"), to_at: new Date("2026-11-02T08:00:00Z"),
   })]);
   expect(escaped).toBe(before);
@@ -399,7 +400,7 @@ test("signed travel stores one coarse trip in the routed app and never guesses m
 
 // spec/travelPresence.md, "Story: Tell the Network my travel dates"; spec/product/stories.md F26
 test("a trip cancellation text removes the saved trip", async () => {
-  const phone = "+12125550211", otherPhone = "+12125550212", strangerPhone = "+12125550213", app = APPS.friends;
+  const phone = "+12125550211", otherPhone = "+12125550212", strangerPhone = "+12125550213", app = APPS.friendship;
   const join = async (e164: string) => {
     await service.accounts.invite(app, e164);
     const person = (await service.accounts.personFor(e164))!;
@@ -414,14 +415,14 @@ test("a trip cancellation text removes the saved trip", async () => {
   const day = (offset: number) => new Date(clock.now() + offset * DAY).toISOString().slice(0, 10);
   const tripsOf = (id: string) => sql`select city from network.presence where app_id=${app.id}
     and member_id=${id} and type='temporary' order by city`;
-  const declare = (id: string, text: string) => post(turn(id, phone, text, "friends"));
+  const declare = (id: string, text: string) => post(turn(id, phone, text, "friendship"));
   const chicago = `I will be in Chicago from ${day(20)} until ${day(22)}.`;
   expect((await (await declare("travel-cancel-save", chicago)).json()).replies[0]).toContain("Saved in friends.help");
-  expect((await (await post(turn("travel-cancel-other", otherPhone, chicago, "friends"))).json()).replies[0]).toContain("Saved in friends.help");
+  expect((await (await post(turn("travel-cancel-other", otherPhone, chicago, "friendship"))).json()).replies[0]).toContain("Saved in friends.help");
   expect((await (await declare("travel-cancel-sf", `I will be in San Francisco from ${day(30)} until ${day(32)}.`)).json()).replies[0]).toContain("Saved in friends.help");
   expect((await (await declare("travel-cancel-chicago-again", `I will be in Chicago from ${day(40)} until ${day(42)}.`)).json()).replies[0]).toContain("Saved in friends.help");
   expect(await tripsOf(memberId)).toEqual([{ city: "chicago" }, { city: "chicago" }, { city: "sf" }]);
-  const strangerCancel = await post(turn("travel-cancel-stranger", strangerPhone, "my trip to Chicago is cancelled", "friends"));
+  const strangerCancel = await post(turn("travel-cancel-stranger", strangerPhone, "my trip to Chicago is cancelled", "friendship"));
   expect(strangerCancel.status).toBe(200);
   expect(await strangerCancel.json()).toMatchObject({ outcome: "handled", reason: "travel_presence", replies: [] });
   expect(await service.accounts.personFor(strangerPhone)).toBeUndefined();
@@ -439,10 +440,31 @@ test("a trip cancellation text removes the saved trip", async () => {
   expect(await tripsOf(otherId)).toEqual([{ city: "chicago" }]);
 }, 60_000);
 
+// spec/travelPresence.md, "Story: Tell the Network my travel dates": exact calendar dates written month/day
+test("a travel text with month/day dates saves the trip", async () => {
+  const phone = "+12125550214", app = APPS.friendship;
+  await service.accounts.invite(app, phone);
+  const person = (await service.accounts.personFor(phone))!;
+  const joined = await service.accounts.join(app, { e164: phone, personId: person.id }, {
+    firstName: "Ari", age: 29, homeCity: "nyc", consent: { sms: true, wording: app.consent.text },
+  });
+  if (!joined.ok) throw new Error(joined.error);
+  const day = (offset: number) => new Date(clock.now() + offset * DAY).toISOString().slice(0, 10);
+  const monthDay = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`;
+  const trips = () => sql`select city from network.presence where app_id=${app.id}
+    and member_id=${joined.membership.memberId} and type='temporary'`;
+  const saved = await post(turn("travel-month-day", phone, `I'll be in Chicago ${monthDay(day(20))}-${monthDay(day(22))}`, "friendship"));
+  expect(saved.status).toBe(200);
+  const reply = (await saved.json()).replies[0];
+  expect(reply).toContain("Saved in friends.help");
+  expect(reply).toContain(`from ${day(20)} until ${day(23)}`);
+  expect(await trips()).toEqual([{ city: "chicago" }]);
+}, 60_000);
+
 // spec/product/stories.md F20, "Text controls change permission before later sends"
 test("a quiet hours text updates the saved quiet hours", async () => {
-  const phone = "+12125550199", app = APPS.friends;
-  await joinFriendsByText(phone, "quiet-hours");
+  const phone = "+12125550199", app = APPS.friendship;
+  await joinFriendshipByText(phone, "quiet-hours");
   const quiet = async () => {
     const [row] = await sql`select m.prefs from network.members m
       join platform.phone_identities ph on ph.person_id=m.person_id
@@ -450,7 +472,7 @@ test("a quiet hours text updates the saved quiet hours", async () => {
     return row.prefs.quietHours;
   };
   expect(await quiet()).toEqual([21, 9]);
-  const say = (id: string, text: string) => { clock.advance(MINUTE); return post(turn(id, phone, text, "friends")); };
+  const say = (id: string, text: string) => { clock.advance(MINUTE); return post(turn(id, phone, text, "friendship")); };
   const emptying = await say("quiet-after-9", "Don't text me after 9am.");
   expect(((await emptying.json()).replies as string[]).join(" ")).toContain("turn quiet hours off");
   expect(await quiet()).toEqual([21, 9]);
@@ -500,15 +522,15 @@ test("a quiet hours text updates the saved quiet hours", async () => {
   expect(((await separate.json()).replies as string[]).join(" ")).toContain("unsubscribed");
   expect(await quiet()).toEqual([21, 8]);
   const refuser = "+12125550491";
-  await joinFriendsByText(refuser, "quiet-ever-again");
+  await joinFriendshipByText(refuser, "quiet-ever-again");
   clock.advance(MINUTE);
-  const everAgain = await post(turn("quiet-ever-again-stop", refuser, "dont text me after 10 p.m. ever again", "friends"));
+  const everAgain = await post(turn("quiet-ever-again-stop", refuser, "dont text me after 10 p.m. ever again", "friendship"));
   expect(await everAgain.json()).toMatchObject({ consent: { state: "opted_out", app: null, scope: "all" } });
   expect(await sql`select app_id from platform.consent_events where e164=${refuser} and state='opted_out'`).toEqual([{ app_id: null }]);
 }, 60_000);
 
 test("a saved travel window keeps its exact signed reply after the runtime stops", async () => {
-  const phone = "+12125550173", app = APPS.friends;
+  const phone = "+12125550173", app = APPS.friendship;
   const joined = await service.accounts.join(app, { e164: phone, personId: null }, {
     firstName: "Remy", age: 31, homeCity: "nyc", consent: { sms: true, wording: app.consent.text },
   });
@@ -538,7 +560,7 @@ test("a saved travel window keeps its exact signed reply after the runtime stops
   expect(saved).toEqual([{ city: "sf" }]);
   expect(response.status).toBe(200);
   const reply = await response.json();
-  expect(reply).toMatchObject({ app: "friends", reason: "travel_presence", replies: [expect.stringContaining("Saved in friends.help")] });
+  expect(reply).toMatchObject({ app: publicAppId("friendship"), reason: "travel_presence", replies: [expect.stringContaining("Saved in friends.help")] });
   const replay = await post(request);
   expect(replay.status).toBe(200);
   expect(await replay.json()).toEqual(reply);
@@ -558,28 +580,28 @@ test("reconciles legacy intent controls for the current app and owner once and p
     if (!joined.ok) throw new Error("Intent reconciliation fixture join failed");
     return joined.membership.memberId;
   }
-  const owner = await join(APPS.friends, phone);
-  const inactive = await join(APPS.friends, inactivePhone);
-  const otherApp = await join(APPS.slop, phone);
+  const owner = await join(APPS.friendship, phone);
+  const inactive = await join(APPS.friendship, inactivePhone);
+  const otherApp = await join(APPS.love, phone);
   const now = clock.now();
   const old = new Date(now - DAY), expired = new Date(now - 60 * DAY), newer = new Date(now + MINUTE);
   const raw = [
-    { id: "legacy-pause", app: "friends", member: owner, status: "active", at: old },
-    { id: "legacy-close", app: "friends", member: owner, status: "paused", at: old },
-    { id: "legacy-done", app: "friends", member: owner, status: "closed", at: old },
-    { id: "legacy-expired", app: "friends", member: owner, status: "active", at: expired },
-    { id: "legacy-newer", app: "friends", member: owner, status: "active", at: newer },
-    { id: "legacy-job", app: "friends", member: owner, status: "active", at: old, details: "peon:job legacy fixture" },
-    { id: "legacy-inactive", app: "friends", member: inactive, status: "active", at: old },
-    { id: "legacy-other-app", app: "slop", member: otherApp, status: "active", at: old },
-    { id: "legacy-unselected", app: "friends", member: owner, status: "active", at: old },
+    { id: "legacy-pause", app: "friendship", member: owner, status: "active", at: old },
+    { id: "legacy-close", app: "friendship", member: owner, status: "paused", at: old },
+    { id: "legacy-done", app: "friendship", member: owner, status: "closed", at: old },
+    { id: "legacy-expired", app: "friendship", member: owner, status: "active", at: expired },
+    { id: "legacy-newer", app: "friendship", member: owner, status: "active", at: newer },
+    { id: "legacy-job", app: "friendship", member: owner, status: "active", at: old, details: "career:job legacy fixture" },
+    { id: "legacy-inactive", app: "friendship", member: inactive, status: "active", at: old },
+    { id: "legacy-other-app", app: "love", member: otherApp, status: "active", at: old },
+    { id: "legacy-unselected", app: "friendship", member: owner, status: "active", at: old },
   ];
   await sql`insert into network.intents ${sql(raw.map(row => ({
     id: row.id, app_id: row.app, member_id: row.member, objective: "Looking for something", category: "hobby", status: row.status,
     created_at: row.at, horizon_days: 60, details: row.details ?? null,
   })))}`;
-  await sql`update platform.memberships set state = 'paused' where app_id = 'friends' and member_id = ${inactive}`;
-  const [prior] = await sql<{ state: NetworkState }[]>`select state from network.network_state where id = 'friends:nyc'`;
+  await sql`update platform.memberships set state = 'paused' where app_id = 'friendship' and member_id = ${inactive}`;
+  const [prior] = await sql<{ state: NetworkState }[]>`select state from network.network_state where id = 'friendship:nyc'`;
   const state = prior!.state;
   state.savedAt = now;
   delete state.legacyIntentRowsReconciled;
@@ -591,29 +613,29 @@ test("reconciles legacy intent controls for the current app and owner once and p
   state.members.find(m => m.id === inactive)!.intentControls = {
     "stored:legacy-inactive": "PauseControl", "stored:legacy-unselected": "CloseControl",
   };
-  await sql`update network.network_state set state = ${state}::jsonb where id = 'friends:nyc'`;
+  await sql`update network.network_state set state = ${state}::jsonb where id = 'friendship:nyc'`;
 
   const snapshot = () => sql<{ id: string; status: string; created_at: Date; horizon_days: number }[]>`select id, status, created_at, horizon_days
     from network.intents where id like 'legacy-%' order by id`;
   const before = escaped;
-  const result = await post(turn("legacy-intents-show", phone, "list my intents", "friends"));
+  const result = await post(turn("legacy-intents-show", phone, "list my intents", "friendship"));
   expect(result.status).toBe(200);
   const listed: string = (await result.json()).replies[0];
-  expect(listed.split("\n")[0]).toBe("What you're looking for in friends (1/1)");
+  expect(listed.split("\n")[0]).toBe(`What you're looking for in ${APPS.friendship.name} (1/1)`);
   expect(listed.split("\n").at(-1)).toBe("Reply PAUSE 1, RESUME 1 or CLOSE 1.");
   const rows = await snapshot();
   expect([...rows]).toEqual(raw.map(row => ({
     id: row.id, status: row.id === "legacy-pause" ? "paused" : row.id === "legacy-close" ? "closed" : row.status,
     created_at: row.at, horizon_days: 60,
   })).sort((a, b) => a.id.localeCompare(b.id)));
-  const [saved] = await sql<{ state: NetworkState }[]>`select state from network.network_state where id = 'friends:nyc'`;
+  const [saved] = await sql<{ state: NetworkState }[]>`select state from network.network_state where id = 'friendship:nyc'`;
   expect(saved?.state.legacyIntentRowsReconciled).toBe(true);
   expect(saved?.state.members.find(m => m.id === owner)?.intentControls?.["learned:climb-partner"]).toBe("PauseControl");
 
   await server.stop(true);
   await service.close();
   await start();
-  expect((await post(turn("legacy-intents-again", phone, "list my intents", "friends"))).status).toBe(200);
+  expect((await post(turn("legacy-intents-again", phone, "list my intents", "friendship"))).status).toBe(200);
   expect([...await snapshot()]).toEqual([...rows]);
   expect(escaped).toBe(before);
 }, 60_000);
@@ -711,16 +733,16 @@ test("signed solo concierge offers current public listings without recruiting an
   try {
     const adult = "+12125550157", teen = "+12125550158", senior = "+12125550159";
     for (const [phone, age] of [[adult, 20], [teen, 16], [senior, 60]] as const) {
-      await service.accounts.invite(APPS.friends, phone);
+      await service.accounts.invite(APPS.friendship, phone);
       const person = (await service.accounts.personFor(phone))!;
-      const joined = await service.accounts.join(APPS.friends, { e164: phone, personId: person.id }, {
+      const joined = await service.accounts.join(APPS.friendship, { e164: phone, personId: person.id }, {
         firstName: "Ari", age, homeCity: "nyc", neighborhood: "Greenpoint", interests: ["nature"],
-        consent: { sms: true, wording: APPS.friends.consent.text },
+        consent: { sms: true, wording: APPS.friendship.consent.text },
       });
       if (!joined.ok) throw new Error("Concierge fixture join failed");
       const member = joined.membership.memberId;
       await sql`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, status, valid_from)
-        values ('friends', ${`${member}:available`}, ${member}, 'availability_pattern', 'Saturday afternoon', '{afternoon:Sat}', 'agent_private', 'said', 'confirmed', ${new Date(clock.now())})`;
+        values ('friendship', ${`${member}:available`}, ${member}, 'availability_pattern', 'Saturday afternoon', '{afternoon:Sat}', 'agent_private', 'said', 'confirmed', ${new Date(clock.now())})`;
     }
 
     const listing = (guid: string, title: string, categories: string, from: string, to: string, location = "McCarren Park", coordinates = "40.7206,-73.9518") => ({
@@ -767,7 +789,7 @@ test("signed solo concierge offers current public listings without recruiting an
     const [matchingAgeFloor] = await readPublicEvents(sql, clock.now(), "nyc", "nyc-parks:108");
     expect(matchingAgeFloor).not.toHaveProperty("soloMinimumAge");
 
-    await service.runtimeFor("friends")!.deliver();
+    await service.runtimeFor("friendship")!.deliver();
     const welcomes = new Map(lineSends.map(sent => [sent.to, sent.text]));
     expect(lineSends).toHaveLength(3);
     const adultWelcome = "Hi Ari, I'm friends.help's planner (an AI). Now and then I'll suggest a person or plan that seems worth your time, and you can always ask me for something. Reply STOP anytime to opt out. To start: what would you like more of in your life right now?";
@@ -777,12 +799,12 @@ test("signed solo concierge offers current public listings without recruiting an
       [senior, adultWelcome],
     ]));
     const before = escaped;
-    const request = (id: string, phone: string) => turn(id, phone, "Anything fun this weekend?", "friends");
+    const request = (id: string, phone: string) => turn(id, phone, "Anything fun this weekend?", "friendship");
     const asked = request("adults-solo-events", adult);
     const response = await post(asked);
     expect(response.status).toBe(200);
     const accepted = await response.json();
-    expect(accepted).toMatchObject({ outcome: "handled", app: "friends", reason: "solo_events", replyKind: "reply" });
+    expect(accepted).toMatchObject({ outcome: "handled", app: publicAppId("friendship"), reason: "solo_events", replyKind: "reply" });
     const picks = accepted.replies[0].split("\n");
     expect(picks).toHaveLength(3);
     expect(picks[0]).toContain("Nature sketch walk");
@@ -805,27 +827,27 @@ test("signed solo concierge offers current public listings without recruiting an
     expect(teenAnswer).toContain(descriptionEvidence.link.url);
     expect(teenAnswer).not.toMatch(/Workshop age question|Restricted workshop|Supervised workshop|Restricted admission workshop|Workshop with age conflict|202-555-0199/);
     const areaRequest = "Anything fun near chelsea market this weekend?";
-    const named = turn("area-solo-events", adult, areaRequest, "friends");
+    const named = turn("area-solo-events", adult, areaRequest, "friendship");
     const namedResponse = await post(named);
     expect(namedResponse.status).toBe(200);
     const namedAnswer = await namedResponse.json();
-    expect(namedAnswer).toMatchObject({ outcome: "handled", app: "friends", reason: "solo_events" });
+    expect(namedAnswer).toMatchObject({ outcome: "handled", app: publicAppId("friendship"), reason: "solo_events" });
     expect(namedAnswer.replies[0]).toContain("Chelsea garden sketching");
     expect(namedAnswer.replies[0]).not.toContain(seniorClass.link.url);
     expect(namedAnswer.replies[0].split("\n")).toHaveLength(1);
     expect(await (await post(named)).json()).toEqual(namedAnswer);
-    const seniorResponse = await post(turn("area-solo-events-at-age-floor", senior, areaRequest, "friends"));
+    const seniorResponse = await post(turn("area-solo-events-at-age-floor", senior, areaRequest, "friendship"));
     expect(seniorResponse.status).toBe(200);
     expect((await seniorResponse.json()).replies[0]).toContain(seniorClass.link.url);
-    const clarification = turn("unknown-solo-events", adult, "Find events near Moon Harbor this weekend?", "friends");
+    const clarification = turn("unknown-solo-events", adult, "Find events near Moon Harbor this weekend?", "friendship");
     const unknownResponse = await post(clarification);
     expect(unknownResponse.status).toBe(200);
     const unknown = await unknownResponse.json();
-    expect(unknown).toMatchObject({ outcome: "handled", app: "friends", reason: "solo_events" });
+    expect(unknown).toMatchObject({ outcome: "handled", app: publicAppId("friendship"), reason: "solo_events" });
     expect(unknown.replies[0]).toContain("Which NYC neighborhood should I use?");
     expect(unknown.replies[0]).not.toContain("Moon Harbor");
-    expect(await sql`select id from network.requests where app_id='friends'`).toHaveLength(0);
-    expect(await sql`select id from network.opportunities where app_id='friends'`).toHaveLength(0);
+    expect(await sql`select id from network.requests where app_id='friendship'`).toHaveLength(0);
+    expect(await sql`select id from network.opportunities where app_id='friendship'`).toHaveLength(0);
 
     clock.advance(MINUTE);
     expect(await importPublicEvents(sql, clock, async () => Response.json([]))).toEqual({ published: true, events: 0 });
@@ -834,7 +856,7 @@ test("signed solo concierge offers current public listings without recruiting an
     expect(await previous.json()).toEqual({ error: "turn_concierge_changed", retryable: false });
     const empty = await post(request("no-current-solo-events", adult));
     expect((await empty.json()).replies[0]).toContain("couldn't find any current NYC Parks listings");
-    const compound = await post(turn("compound-solo-events", teen, "Anything fun near Chelsea Market but I'm 16.", "friends"));
+    const compound = await post(turn("compound-solo-events", teen, "Anything fun near Chelsea Market but I'm 16.", "friendship"));
     expect(compound.status).toBe(200);
     expect((await compound.json()).reason).not.toBe("solo_events");
     for (const [scenario, description, teenAllowed] of [
@@ -873,11 +895,11 @@ test("signed solo concierge uses the trip city while the member is away", async 
   try {
     const visitor = "+12125550261", away = "+12125550262";
     const join = async (phone: string, homeCity: "nyc" | "chicago") => {
-      await service.accounts.invite(APPS.friends, phone);
+      await service.accounts.invite(APPS.friendship, phone);
       const person = (await service.accounts.personFor(phone))!;
-      const joined = await service.accounts.join(APPS.friends, { e164: phone, personId: person.id }, {
+      const joined = await service.accounts.join(APPS.friendship, { e164: phone, personId: person.id }, {
         firstName: "Ari", age: 20, homeCity, interests: ["nature"],
-        consent: { sms: true, wording: APPS.friends.consent.text },
+        consent: { sms: true, wording: APPS.friendship.consent.text },
       });
       if (!joined.ok) throw new Error("Concierge trip fixture join failed");
       return joined.membership.memberId;
@@ -885,7 +907,7 @@ test("signed solo concierge uses the trip city while the member is away", async 
     const visitorId = await join(visitor, "chicago");
     const awayId = await join(away, "nyc");
     const trip = (member: string, city: string) => sql`insert into network.presence (app_id, member_id, city, type, from_at, to_at)
-      values ('friends', ${member}, ${city}, 'temporary', ${new Date("2026-10-09T04:00:00Z")}, ${new Date("2026-10-12T04:00:00Z")})`;
+      values ('friendship', ${member}, ${city}, 'temporary', ${new Date("2026-10-09T04:00:00Z")}, ${new Date("2026-10-12T04:00:00Z")})`;
     await trip(visitorId, "nyc");
     await trip(awayId, "chicago");
     clock.advance(2 * MINUTE);
@@ -894,19 +916,19 @@ test("signed solo concierge uses the trip city while the member is away", async 
       starttime: "2026-10-10T14:00:00", endtime: "2026-10-10T15:00:00",
       link: { url: "https://www.nycgovparks.org/events/2026/10/10/harbor-nature-walk-210" },
     }]))).toEqual({ published: true, events: 1 });
-    const visiting = await (await post(turn("visiting-solo-events", visitor, "Anything fun this weekend?", "friends"))).json();
-    expect(visiting).toMatchObject({ outcome: "handled", app: "friends", reason: "solo_events" });
+    const visiting = await (await post(turn("visiting-solo-events", visitor, "Anything fun this weekend?", "friendship"))).json();
+    expect(visiting).toMatchObject({ outcome: "handled", app: publicAppId("friendship"), reason: "solo_events" });
     expect(visiting.replies[0]).toContain("Harbor nature walk");
-    const awayAnswer = await (await post(turn("away-solo-events", away, "Anything fun this weekend?", "friends"))).json();
-    expect(awayAnswer).toMatchObject({ outcome: "handled", app: "friends", reason: "solo_events" });
+    const awayAnswer = await (await post(turn("away-solo-events", away, "Anything fun this weekend?", "friendship"))).json();
+    expect(awayAnswer).toMatchObject({ outcome: "handled", app: publicAppId("friendship"), reason: "solo_events" });
     expect(awayAnswer.replies[0]).not.toContain("Harbor nature walk");
     expect(awayAnswer.replies[0]).not.toContain("NYC Parks");
 
-    const named = turn("visiting-named-solo-events", visitor, "Find events near Chelsea Market this weekend", "friends");
+    const named = turn("visiting-named-solo-events", visitor, "Find events near Chelsea Market this weekend", "friendship");
     const namedResponse = await post(named);
     expect(namedResponse.status).toBe(200);
     expect((await namedResponse.json()).replies[0]).toContain("Harbor nature walk");
-    await sql`delete from network.presence where app_id='friends' and member_id=${visitorId} and type='temporary'`;
+    await sql`delete from network.presence where app_id='friendship' and member_id=${visitorId} and type='temporary'`;
     const afterTrip = await post(named);
     expect(afterTrip.status).toBe(409);
     expect(await afterTrip.json()).toEqual({ error: "turn_concierge_changed", retryable: false });
@@ -924,11 +946,11 @@ test("signed solo concierge fallback spot uses the city at the requested start",
   try {
     const later = "+12125550163", current = "+12125550164";
     const join = async (phone: string) => {
-      await service.accounts.invite(APPS.friends, phone);
+      await service.accounts.invite(APPS.friendship, phone);
       const person = (await service.accounts.personFor(phone))!;
-      const joined = await service.accounts.join(APPS.friends, { e164: phone, personId: person.id }, {
+      const joined = await service.accounts.join(APPS.friendship, { e164: phone, personId: person.id }, {
         firstName: "Ari", age: 20, homeCity: "nyc", interests: ["nature"],
-        consent: { sms: true, wording: APPS.friends.consent.text },
+        consent: { sms: true, wording: APPS.friendship.consent.text },
       });
       if (!joined.ok) throw new Error("Concierge fallback fixture join failed");
       return joined.membership.memberId;
@@ -936,17 +958,17 @@ test("signed solo concierge fallback spot uses the city at the requested start",
     const laterId = await join(later);
     const currentId = await join(current);
     const trip = (member: string, from: string, to: string) => sql`insert into network.presence (app_id, member_id, city, type, from_at, to_at)
-      values ('friends', ${member}, 'sf', 'temporary', ${new Date(from)}, ${new Date(to)})`;
+      values ('friendship', ${member}, 'sf', 'temporary', ${new Date(from)}, ${new Date(to)})`;
     await trip(laterId, "2026-10-13T04:00:00Z", "2026-10-16T04:00:00Z");
     await trip(currentId, "2026-10-09T04:00:00Z", "2026-10-12T04:00:00Z");
     await sql`delete from network.public_events`;
     clock.advance(2 * MINUTE);
-    const laterAnswer = await (await post(turn("later-solo-events", later, "Find events", "friends"))).json();
-    expect(laterAnswer).toMatchObject({ outcome: "handled", app: "friends", reason: "solo_events" });
+    const laterAnswer = await (await post(turn("later-solo-events", later, "Find events", "friendship"))).json();
+    expect(laterAnswer).toMatchObject({ outcome: "handled", app: publicAppId("friendship"), reason: "solo_events" });
     expect(laterAnswer.replies[0]).toContain("NYC Parks");
     expect(laterAnswer.replies[0]).not.toContain("Ferry Building");
-    const currentAnswer = await (await post(turn("current-solo-events", current, "Find events", "friends"))).json();
-    expect(currentAnswer).toMatchObject({ outcome: "handled", app: "friends", reason: "solo_events" });
+    const currentAnswer = await (await post(turn("current-solo-events", current, "Find events", "friendship"))).json();
+    expect(currentAnswer).toMatchObject({ outcome: "handled", app: publicAppId("friendship"), reason: "solo_events" });
     expect(currentAnswer.replies[0]).not.toContain("NYC Parks");
     expect(currentAnswer.replies[0]).toContain("public spot to drop into");
 
@@ -955,7 +977,7 @@ test("signed solo concierge fallback spot uses the city at the requested start",
     try {
       await upsertVenue(sql, { ...first, status: "suspect_closed", closureReports: 1 });
       await upsertVenue(sql, { ...first, id: "sf-no-hours", name: "Unverified Cafe", hours: [] });
-      const next = await post(turn("next-solo-events", current, "Find events", "friends"));
+      const next = await post(turn("next-solo-events", current, "Find events", "friendship"));
       expect(next.status).toBe(200);
       const reply = (await next.json()).replies[0];
       expect(reply).toContain("public spot to drop into");
@@ -965,10 +987,10 @@ test("signed solo concierge fallback spot uses the city at the requested start",
       await sql`delete from platform.venues where id in (${first.id}, 'sf-no-hours')`;
     }
 
-    const outsideTrip = await post(turn("future-trip-named-solo-events", later, "Find events near SoMa today", "friends"));
+    const outsideTrip = await post(turn("future-trip-named-solo-events", later, "Find events near SoMa today", "friendship"));
     expect(outsideTrip.status).toBe(200);
     expect((await outsideTrip.json()).replies[0]).toBe("Which NYC neighborhood should I use? Ask again with the neighborhood name.");
-    const unknownPlace = await post(turn("current-trip-unknown-solo-events", current, "Find events near Moon Harbor today", "friends"));
+    const unknownPlace = await post(turn("current-trip-unknown-solo-events", current, "Find events near Moon Harbor today", "friendship"));
     expect(unknownPlace.status).toBe(200);
     expect((await unknownPlace.json()).replies[0]).toBe("Which San Francisco neighborhood should I use? Ask again with the neighborhood name.");
   } finally {
@@ -1002,19 +1024,19 @@ test("signed solo concierge verifies linked venues across a minute boundary and 
     await upsertVenue(sql, { ...anchor, id: "fixture-local-open", name: "Fixture Local Cafe", address: "Local venue address",
       hours: [], wheelchairAccessible: false, googlePlaceId: "fixture-open", lastVerifiedAt: clock.now() - 3 * DAY });
     const phone = "+16465550166";
-    await service.accounts.invite(APPS.friends, phone);
+    await service.accounts.invite(APPS.friendship, phone);
     const person = (await service.accounts.personFor(phone))!;
-    const joined = await service.accounts.join(APPS.friends, { e164: phone, personId: person.id }, {
-      firstName: "Ari", age: 25, homeCity: "nyc", consent: { sms: true, wording: APPS.friends.consent.text },
+    const joined = await service.accounts.join(APPS.friendship, { e164: phone, personId: person.id }, {
+      firstName: "Ari", age: 25, homeCity: "nyc", consent: { sms: true, wording: APPS.friendship.consent.text },
     });
     if (!joined.ok) throw new Error("Concierge provider fixture join failed");
     await sql`insert into network.presence (app_id, member_id, city, type, from_at, to_at)
-      values ('friends', ${joined.membership.memberId}, 'sf', 'temporary', ${new Date(clock.now() - DAY)}, ${new Date(clock.now() + DAY)})`;
-    const input = turn("solo-provider-fallback", phone, "Find events near SoMa today", "friends");
+      values ('friendship', ${joined.membership.memberId}, 'sf', 'temporary', ${new Date(clock.now() - DAY)}, ${new Date(clock.now() + DAY)})`;
+    const input = turn("solo-provider-fallback", phone, "Find events near SoMa today", "friendship");
     const response = await post(input);
     expect(response.status).toBe(200);
     const reply = await response.json();
-    expect(reply).toMatchObject({ outcome: "handled", app: "friends", reason: "solo_events" });
+    expect(reply).toMatchObject({ outcome: "handled", app: publicAppId("friendship"), reason: "solo_events" });
     expect(calls).toContain("/v1/places/fixture-closed");
     expect(calls).toContain("/v1/places/fixture-open");
     expect(calls).toHaveLength(2);
@@ -1028,7 +1050,7 @@ test("signed solo concierge verifies linked venues across a minute boundary and 
     const callCount = calls.length;
     expect(await (await post(input)).json()).toEqual(reply);
     expect(calls).toHaveLength(callCount);
-    expect(await service.setMemberRedLines("friends", person.id, service.accounts.phoneHash(phone), {
+    expect(await service.setMemberRedLines("friendship", person.id, service.accounts.phoneHash(phone), {
       redLines: ["wheelchair needed"],
     })).toMatchObject({ ok: true });
     const revised = await post(input);
@@ -1043,105 +1065,6 @@ test("signed solo concierge verifies linked venues across a minute boundary and 
   }
 }, 120_000);
 
-// spec/contributionHistory.md, "Show verified acts a page at a time"
-test("signed contribution history scopes verified acts to the current adult and app", async () => {
-  await server.stop(true);
-  await service.close();
-  await start(undefined, true);
-  try {
-    const adult = "+12125550167", teen = "+12125550168", stranger = "+12125550169";
-    const join = async (app: AppInfo, phone: string, age: number) => {
-      await service.accounts.invite(app, phone);
-      const person = (await service.accounts.personFor(phone))!;
-      const joined = await service.accounts.join(app, { e164: phone, personId: person.id }, {
-        firstName: "Ari", age, homeCity: "nyc", consent: { sms: true, wording: app.consent.text },
-      });
-      if (!joined.ok) throw new Error("Contribution history fixture join failed");
-      return joined.membership.memberId;
-    };
-    const owner = await join(APPS.friends, adult, 30);
-    await join(APPS.slop, adult, 30);
-    const minor = await join(APPS.friends, teen, 17);
-    const other = "contribution-other-member", invitee = "contribution-invitee", provider = "contribution-provider";
-    const planId = "contribution-private-plan", privateLabel = "private venue call 212-555-0101";
-    const t = clock.now() - DAY;
-    const seed = async (...events: CapitalEvent[]) => {
-      const rows = events.map(event => ({
-        app_id: "friends", id: event.id, type: event.type, member_id: "member" in event ? event.member : null, t: new Date(event.t), event,
-      }));
-      await sql`insert into network.capital_events ${sql(rows)}`;
-    };
-    await seed(
-      ...[owner, minor, other, invitee, provider].map((member): CapitalEvent => ({
-        id: `contribution-joined:${member}`, type: "member_joined", member, age: 30, t,
-        ...(member === invitee ? { vouchedBy: owner } : {}),
-      })),
-      { id: "contribution-active", type: "member_activated", member: invitee, t: t + 1 },
-      { id: "contribution-value", type: "value_received", member: invitee, with: [provider], confirmedBy: [provider], t: t + 1 },
-      { id: "contribution-accepted", type: "plan_accepted", member: owner, planId, kind: "plan", startsAt: t + 4, t: t + 2 },
-      { id: "contribution-feedback", type: "feedback_given", member: owner, planId, t: t + 2 },
-      { id: "contribution-attended", type: "plan_attended", member: owner, planId, counterparts: [provider], verifiedBy: ["counterpart"], origin: "engine", publicVenue: true, t: t + 2 },
-      { id: "contribution-help", type: "help_given", helper: owner, recipient: other, helpId: "contribution-help-private", t: t + 3 },
-      { id: "contribution-useful", type: "help_confirmed", recipient: other, helpId: "contribution-help-private", useful: true, t: t + 3 },
-      { id: "contribution-organized", type: "organized", organizer: owner, planId, publicVenue: true, recurring: false, attendees: [invitee, provider], label: privateLabel, t: t + 4 },
-      { id: "contribution-need", type: "need_answered", member: owner, needId: "contribution-private-need", confirmedBy: "staff", t: t + 5 },
-      { id: "contribution-other", type: "review_completed", member: other, items: 1, t: t + 6 },
-      { id: "contribution-minor-history", type: "review_completed", member: minor, items: 1, t: t + 6 },
-    );
-
-    // Old exports can store a serialized event inside the JSONB column.
-    await sql`update network.capital_events set event = to_jsonb(event::text)
-      where app_id = 'friends' and id = 'contribution-attended'`;
-
-    const text = "Show my contribution history";
-    const before = escaped;
-    const initial = turn("history-adult", adult, text, "friends");
-    const first = await post(initial);
-    expect(first.status).toBe(200);
-    const firstPage = await first.json();
-    expect(firstPage).toMatchObject({ app: "friends", memberId: owner, reason: "contribution_history", replyKind: "reply" });
-    const body = firstPage.replies[0];
-    expect(body.split("\n").filter((line: string) => line.startsWith("•"))).toHaveLength(5);
-    expect(body).toContain("Gave feedback");
-    expect(body).toContain("Organized a public plan");
-    expect(body).toContain("Helped a member");
-    expect(body).not.toContain("Helped review");
-    for (const hidden of [privateLabel, other, planId, invitee, provider]) expect(body).not.toContain(hidden);
-    expect(await (await post(initial)).json()).toEqual(firstPage);
-    const [queued] = await sql`select status from platform.outbound where id = ${firstPage.replyIds[0]}`;
-    expect(queued?.status).toBe("collected");
-    const second = await post(turn("history-page-two", adult, `${text} page 2`, "friends"));
-    expect((await second.json()).replies[0]).toContain("Vouched for someone who became active");
-
-    const otherApp = await post(turn("history-other-app", adult, text, "slop"));
-    expect(await otherApp.json()).toMatchObject({ app: "slop", replies: [expect.stringContaining("No confirmed contributions")] });
-    for (const [id, phone] of [["history-minor", teen], ["history-nonmember", stranger]]) {
-      const denied = await post(turn(id!, phone!, text, "friends"));
-      expect(denied.status).toBe(200);
-      expect(await denied.json()).toMatchObject({ reason: "contribution_history", replies: [] });
-    }
-    expect(await service.accounts.personFor(stranger)).toBeUndefined();
-
-    await seed({ id: "contribution-correction", type: "fraud_confirmed", members: [owner, other], t: t + 7 });
-    const stale = await post(initial);
-    expect(stale.status).toBe(409);
-    expect(await stale.json()).toEqual({ error: "turn_contribution_history_changed", retryable: false });
-    const refreshed = turn("history-refreshed", adult, text, "friends");
-    const current = await post(refreshed);
-    expect(current.status).toBe(200);
-    expect((await current.json()).replies[0]).not.toContain("Helped a member");
-
-    expect((await post(turn("history-leave", adult, "leave friends", "friends"))).status).toBe(200);
-    expect((await post(refreshed)).status).toBe(409);
-    expect(await service.accounts.activeMembership(APPS.slop, { e164: adult, personId: null })).toBeDefined();
-    expect(escaped).toBe(before);
-  } finally {
-    await server.stop(true);
-    await service.close();
-    await start();
-  }
-}, 60_000);
-
 const prospectApi = (path: string, body: unknown, cookie?: string) => fetchWithHost(new URL(path, server.url), {
   method: "POST",
   headers: { host: "localhost:5104", "content-type": "application/json", ...(cookie ? { cookie } : {}) },
@@ -1153,7 +1076,7 @@ async function prospectMemberSession(phone: string): Promise<string> {
   const login = await prospectApi("/api/auth/otp/verify", { phone, code });
   expect(login.status).toBe(200);
   const cookie = login.headers.get("set-cookie")!.split(";")[0]!;
-  expect((await prospectApi("/api/join", { firstName: "Ari", age: 29, consent: { sms: true, wording: APPS.friends.consent.text } }, cookie)).status).toBe(200);
+  expect((await prospectApi("/api/join", { firstName: "Ari", age: 29, consent: { sms: true, wording: APPS.friendship.consent.text } }, cookie)).status).toBe(200);
   return cookie;
 }
 
@@ -1164,7 +1087,7 @@ async function seedPhoneProspect(phone: string, alias: string) {
     phoneHash: service.accounts.phoneHash(phone),
     firstName: "Cached contact", statedAge: 29, facets: { interest: "coffee" }, expiresAt: clock.now() + DAY,
   } as const;
-  expect(await service.meetup.upsertExternalProspect("slop", prospect)).toMatchObject({ ok: true });
+  expect(await service.meetup.upsertExternalProspect("love", prospect)).toMatchObject({ ok: true });
   return prospect;
 }
 
@@ -1178,8 +1101,8 @@ test("signed self-age correction purges linked external prospect data (spec/exte
   const before = escaped;
 
   clock.advance(MINUTE);
-  expect((await post(turn("prospect-age-quoted", otherPhone, 'She said, "I’m 17."', "friends"))).status).toBe(200);
-  expect((await post(turn("prospect-age-corrected", phone, "I’m 17 years old.", "friends"))).status).toBe(200);
+  expect((await post(turn("prospect-age-quoted", otherPhone, 'She said, "I’m 17."', "friendship"))).status).toBe(200);
+  expect((await post(turn("prospect-age-corrected", phone, "I’m 17 years old.", "friendship"))).status).toBe(200);
 
   const stored = await sql`select dedupe_hash, first_name from platform.external_prospects
     where dedupe_hash in (${prospect.dedupeHash}, ${other.dedupeHash}) order by dedupe_hash`;
@@ -1196,7 +1119,7 @@ test("signed self-age correction purges linked external prospect data (spec/exte
     tombstones: [{ dedupe_hash: prospect.dedupeHash, phone_hash: prospect.phoneHash, reason: "underage", permanent: true, suppress_until: null }],
     outbound: 0,
   });
-  expect(await service.meetup.upsertExternalProspect("slop", { ...prospect, phoneHash: null })).toEqual({ ok: false, reason: "suppressed" });
+  expect(await service.meetup.upsertExternalProspect("love", { ...prospect, phoneHash: null })).toEqual({ ok: false, reason: "suppressed" });
   expect(await service.meetup.isPhoneHashSuppressed(prospect.phoneHash)).toBe(true);
   expect(await service.meetup.isPhoneHashSuppressed(other.phoneHash)).toBe(false);
 }, 60_000);
@@ -1214,7 +1137,7 @@ test.each([
 
   if (operation !== "account erasure") {
     const id = operation === "signed STOP" ? "external-prospect-stop" : "external-prospect-stop-unbound";
-    const response = await post(turn(id, phone, "STOP", "friends"));
+    const response = await post(turn(id, phone, "STOP", "friendship"));
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ consent: { state: "opted_out", app: null, scope: "all" } });
   } else {
@@ -1226,7 +1149,7 @@ test.each([
     where dedupe_hash = ${dedupeHash}`).toEqual([
     { dedupe_hash: dedupeHash, phone_hash: phoneHash, reason, permanent: true, suppress_until: null },
   ]);
-  expect(await service.meetup.upsertExternalProspect("slop", { ...prospect, phoneHash: null })).toEqual({ ok: false, reason: "suppressed" });
+  expect(await service.meetup.upsertExternalProspect("love", { ...prospect, phoneHash: null })).toEqual({ ok: false, reason: "suppressed" });
   expect(await service.meetup.isPhoneHashSuppressed(phoneHash)).toBe(true);
 }, 60_000);
 
@@ -1248,14 +1171,14 @@ test("a delayed signed STOP purges only earlier prospects and preserves a later 
   clock.advance(MINUTE);
   const receivedAt = clock.now();
   clock.advance(MINUTE);
-  const start = await post(turn("prospect-newer-start", phone, "START", "friends"));
+  const start = await post(turn("prospect-newer-start", phone, "START", "friendship"));
   expect(start.status).toBe(200);
-  expect(await start.json()).toMatchObject({ consent: { state: "opted_in", app: "friends", scope: "app" } });
+  expect(await start.json()).toMatchObject({ consent: { state: "opted_in", app: publicAppId("friendship"), scope: "app" } });
   const later = await seedPhoneProspect(phone, "after-stop");
 
-  const stop = await post({ ...turn("prospect-delayed-stop", phone, "STOP", "friends"), receivedAt });
+  const stop = await post({ ...turn("prospect-delayed-stop", phone, "STOP", "friendship"), receivedAt });
   expect(stop.status).toBe(200);
-  expect(await service.accounts.optedIn("friends", phone)).toBe(true);
+  expect(await service.accounts.optedIn("friendship", phone)).toBe(true);
   expect(await sql`select at from platform.consent_events where e164 = ${phone} and app_id is null`).toEqual([{ at: new Date(receivedAt) }]);
   expect(await sql`select dedupe_hash from platform.external_prospects where phone_hash = ${earlier.phoneHash}`)
     .toEqual([{ dedupe_hash: later.dedupeHash }]);
@@ -1270,7 +1193,7 @@ test("a delayed signed STOP retains a prospect whose current verified binding po
   const receivedAt = clock.now();
   clock.advance(MINUTE);
   await prospectMemberSession(phone);
-  const stop = await post({ ...turn("prospect-older-than-binding", phone, "STOP", "friends"), receivedAt });
+  const stop = await post({ ...turn("prospect-older-than-binding", phone, "STOP", "friendship"), receivedAt });
   expect(stop.status).toBe(200);
   expect(await stop.json()).toMatchObject({ consent: { state: "opted_out", app: null, scope: "all" } });
   expect(await sql`select first_name from platform.external_prospects where dedupe_hash = ${dedupeHash}`)
@@ -1284,16 +1207,16 @@ test("canonical membership STOP is collected atomically and cannot drain to a pr
   expect((await call("/api/auth/otp/start",{phone})).status).toBe(200);
   const login=await call("/api/auth/otp/verify",{phone,code});expect(login.status).toBe(200);
   const cookie=login.headers.get("set-cookie")!.split(";")[0]!;
-  expect((await call("/api/join",{firstName:"Ari",age:29,consent:{sms:true,wording:APPS.slop.consent.text}},cookie)).status).toBe(200);
-  const [member]=await sql`select m.id from network.members m join platform.phone_identities ph on ph.person_id=m.person_id where m.app_id='slop' and ph.e164=${phone}`;
+  expect((await call("/api/join",{firstName:"Ari",age:29,consent:{sms:true,wording:APPS.love.consent.text}},cookie)).status).toBe(200);
+  const [member]=await sql`select m.id from network.members m join platform.phone_identities ph on ph.person_id=m.person_id where m.app_id='love' and ph.e164=${phone}`;
   expect(member?.id).toBeDefined();
-  const other=turn("other-app-help",phone,"HELP","friends");
+  const other=turn("other-app-help",phone,"HELP","friendship");
   expect((await post(other)).status).toBe(200);
   const before=escaped;
-  const input=turn("member-stop",phone,"STOP","slop"), response=await post(input);expect(response.status).toBe(200);
+  const input=turn("member-stop",phone,"STOP","love"), response=await post(input);expect(response.status).toBe(200);
   const body=await response.json() as any;expect(body.replies.length).toBe(1);expect(body.accountEligible).toBe(false);expect(body.consent.scope).toBe("all");expect(body.consent.app).toBeNull();
-  expect(await service.accounts.optedIn("slop",phone)).toBe(false);
-  const rows=await sql`select status,inbound_id from network.messages where app_id='slop' and inbound_id='msg:blooio:member-stop'`;
+  expect(await service.accounts.optedIn("love",phone)).toBe(false);
+  const rows=await sql`select status,inbound_id from network.messages where app_id='love' and inbound_id='msg:blooio:member-stop'`;
   expect(rows.length).toBe(1);expect(rows[0].status).toBe("collected");
   expect(await sql`select status,line from platform.outbound where id=${body.replyIds[0]}`).toEqual([{status:"collected",line:"dry-run"}]);
   const ack:TurnReceiptRequest={channel:input.channel,messageId:input.messageId,replyIds:body.replyIds,outcome:"unknown",providerMessageIds:[],historyRecorded:false};
@@ -1313,19 +1236,19 @@ test("canonical membership STOP is collected atomically and cannot drain to a pr
   const [erased]=await sql`select response,replies,receipt,sender_hash,member_id,app_id from platform.inbound where id='msg:blooio:member-stop'`;
   expect(erased.response).toBeNull();expect(erased.replies).toEqual([]);expect(erased.receipt).toBeNull();expect(erased.sender_hash).toBeNull();expect(erased.member_id).toBeNull();expect(erased.app_id).toBeNull();
   const [retained]=await sql`select response,replies,app_id from platform.inbound where id='msg:blooio:other-app-help'`;
-  expect(retained.app_id).toBe("friends");expect(retained.response.outcome).toBe("handled");expect(retained.replies.length).toBe(1);
-  expect(await service.accounts.optedIn("slop",phone)).toBe(false);
+  expect(retained.app_id).toBe("friendship");expect(retained.response.outcome).toBe("handled");expect(retained.replies.length).toBe(1);
+  expect(await service.accounts.optedIn("love",phone)).toBe(false);
   await server.stop(true);await service.close();await start();expect((await post(input)).status).toBe(409);expect(escaped).toBe(before);
 },60_000);
 
-const joinFriendsByText = async (phone: string, prefix: string) => {
-  expect((await post(turn(`${prefix}-start`, phone, "friends.help", "friends"))).status).toBe(200);
-  const join = turn(`${prefix}-profile`, phone, "Noa, 29", "friends");
+const joinFriendshipByText = async (phone: string, prefix: string) => {
+  expect((await post(turn(`${prefix}-start`, phone, "friends.help", "friendship"))).status).toBe(200);
+  const join = turn(`${prefix}-profile`, phone, "Noa, 29", "friendship");
   const joined = await (await post(join)).json() as any;
   expect(joined).toMatchObject({outcome: "handled", reason: "joined", replyKind: "reply"});
   let n = 0;
   for (const text of ["I enjoy hiking and cooking", "Saturday afternoons work for me", "Small groups are good"]) {
-    clock.advance(MINUTE); expect((await post(turn(`${prefix}-onboard-${++n}`, phone, text, "friends"))).status).toBe(200);
+    clock.advance(MINUTE); expect((await post(turn(`${prefix}-onboard-${++n}`, phone, text, "friendship"))).status).toBe(200);
   }
   return {join, joined};
 };
@@ -1357,30 +1280,30 @@ test("English receiving opt-out respects authored scope", async () => {
     { key: "clock-single-quoted", text: "'Please stop receiving these messages after 10 pm. STOP.'", stopped: false },
     { key: "receiving-question", text: "Please stop receiving these messages, will you?", stopped: false },
   ];
-  const readHours = async (app: "friends" | "slop", memberId: string): Promise<number[]> => {
+  const readHours = async (app: "friendship" | "love", memberId: string): Promise<number[]> => {
     const [row] = await sql<{ hours: number[] }[]>`select prefs->'quietHours' as hours from network.members where app_id=${app} and id=${memberId}`;
     return row?.hours ?? [];
   };
   const actual = [];
   for (const [index, input] of cases.entries()) {
     const phone = `+165055501${40 + index}`;
-    const enroll = async (app: "friends" | "slop") => {
+    const enroll = async (app: "friendship" | "love") => {
       const joined = await service.accounts.join(APPS[app], { e164: phone, personId: null }, {
         firstName: "Noa", age: 29, homeCity: "nyc", consent: { sms: true, wording: APPS[app].consent.text },
       });
       if (!joined.ok) throw new Error("Fixture enrollment was refused");
       return joined.membership.memberId;
     };
-    const friends = await enroll("friends");
-    const slop = await enroll("slop");
+    const friendship = await enroll("friendship");
+    const love = await enroll("love");
     clock.advance(MINUTE);
-    expect((await post(turn(`receiving-${input.key}-initial`, phone, "Quiet hours 9 pm to 8 am", "friends"))).status).toBe(200);
-    expect(await readHours("friends", friends)).toEqual([21, 8]);
-    const slopBefore = await readHours("slop", slop);
+    expect((await post(turn(`receiving-${input.key}-initial`, phone, "Quiet hours 9 pm to 8 am", "friendship"))).status).toBe(200);
+    expect(await readHours("friendship", friendship)).toEqual([21, 8]);
+    const loveBefore = await readHours("love", love);
 
     clock.advance(MINUTE);
     const before = escaped;
-    const request = turn(`receiving-${input.key}`, phone, input.text, "friends");
+    const request = turn(`receiving-${input.key}`, phone, input.text, "friendship");
     const response = await post(request);
     expect(response.status).toBe(200);
     const result: unknown = await response.json();
@@ -1390,113 +1313,107 @@ test("English receiving opt-out respects authored scope", async () => {
     }
     if (input.stopped) {
       expect.soft(result, input.key).toMatchObject({ outcome: "handled", replyKind: "compliance",
-        replies: [APPS.friends.brand.stop], consent: { state: "opted_out", scope: "all", app: null } });
+        replies: [APPS.friendship.brand.stop], consent: { state: "opted_out", scope: "all", app: null } });
       expect(await (await post(request)).json()).toEqual(result);
     }
     const consents = await sql`select app_id from platform.consent_events where e164=${phone} and state='opted_out'`;
     actual.push({ key: input.key, consents: Array.from(consents),
-      friendsOptedIn: await service.accounts.optedIn("friends", phone),
-      slopOptedIn: await service.accounts.optedIn("slop", phone), hours: await readHours("friends", friends) });
-    expect(await readHours("slop", slop)).toEqual(slopBefore);
+      friendshipOptedIn: await service.accounts.optedIn("friendship", phone),
+      loveOptedIn: await service.accounts.optedIn("love", phone), hours: await readHours("friendship", friendship) });
+    expect(await readHours("love", love)).toEqual(loveBefore);
     expect(escaped).toBe(before);
   }
   expect(actual).toEqual(cases.map(({ key, stopped, hours }) => ({
-    key, consents: stopped ? [{ app_id: null }] : [], friendsOptedIn: !stopped, slopOptedIn: !stopped, hours: hours ?? [21, 8],
+    key, consents: stopped ? [{ app_id: null }] : [], friendshipOptedIn: !stopped, loveOptedIn: !stopped, hours: hours ?? [21, 8],
   })));
 }, 60_000);
 
-test("Spanish formal signed opt-out respects authored scope", async () => {
-  const cases = [
-    { key: "formal-mande", text: "No me mande mensajes.", stopped: true },
-    { key: "formal-escriba", text: "No me escriba más.", stopped: true },
-    { key: "formal-deje", text: "Por favor, deje de enviarme mensajes.", stopped: true },
-    { key: "negated-no", text: "No deje de escribirme.", stopped: false },
-    { key: "negated-nunca", text: "Nunca deje de escribirme.", stopped: false },
-    { key: "negated-jamas", text: "Jamás deje de escribirme.", stopped: false },
-    { key: "en-clock", text: "Don't text me after 10 pm.", stopped: false, hours: [22, 8] },
-    { key: "es-clock", text: "No me mande mensajes después de las 10 pm.", stopped: false, hours: [22, 8] },
-    { key: "es-before", text: "No me escriba antes de las 07:30.", stopped: false, hours: [21, 7.5] },
-    { key: "es-before-one", text: "No me mande mensajes antes de la 1 pm.", stopped: false, hours: [21, 13] },
-    { key: "es-more-messages", text: "No me mande más mensajes después de las 10 pm.", stopped: false, hours: [22, 8] },
-    { key: "receiving-clock", text: "Quiero dejar de recibir mensajes después de las 10 pm.", stopped: false, hours: [22, 8] },
-    { key: "receiving-before-one", text: "No quiero recibir más mensajes antes de la 1 pm.", stopped: false, hours: [21, 13] },
-    { key: "receiving-temporary", text: "Quiero dejar de recibir mensajes por ahora.", stopped: false },
-    { key: "receiving-unbounded", text: "No quiero recibir más mensajes.", stopped: true },
-    { key: "receiving-negated", text: "No quiero dejar de recibir mensajes.", stopped: false },
-    { key: "es-temporary", text: "No me mande mensajes por ahora.", stopped: false },
-    { key: "es-temporary-first", text: "Por ahora, no me mande mensajes.", stopped: false },
-    { key: "es-ambiguous-clock", text: "No me mande mensajes después de las 10.", stopped: false },
-    { key: "es-clock-stop", text: "No me escriba antes de las 07:30. STOP.", stopped: true },
-    { key: "es-temporary-stop", text: "No me mande mensajes por ahora. STOP.", stopped: true },
-    { key: "es-later-baja", text: "No me escriba antes de las 07:30. BAJA.", stopped: true },
-    { key: "es-later-formal", text: "No me mande mensajes por ahora. No me escriba más.", stopped: true },
-    { key: "es-quoted", text: "«No me mande mensajes después de las 10 pm. STOP.»", stopped: false },
-    { key: "es-single-quoted", text: "‘No me escriba antes de las 07:30. STOP.’", stopped: false },
-    { key: "es-later-question", text: "No me escriba antes de las 07:30. STOP?", stopped: false, hours: [21, 7.5] },
-    { key: "es-reported-stop", text: "No me escriba antes de las 07:30. Mi amigo dijo, STOP.", stopped: false, hours: [21, 7.5] },
-    { key: "es-conditional-stop", text: "No me escriba antes de las 07:30. Si quiero cancelar, diré, STOP.", stopped: false },
-    { key: "es-only-today", text: "Solo hoy, no me escriba antes de las 07:30.", stopped: false },
-    { key: "es-only-today-later", text: "No me escriba antes de las 07:30, solo hoy.", stopped: false },
-    { key: "es-two-bounds", text: "No me escriba antes de las 07:30, y después de las 22:00.", stopped: false, hours: [22, 7.5] },
-  ];
-  const readHours = async (app: "friends" | "slop", memberId: string): Promise<number[]> => {
+test.each([
+  { key: "formal-mande", text: "No me mande mensajes.", stopped: true },
+  { key: "formal-escriba", text: "No me escriba más.", stopped: true },
+  { key: "formal-deje", text: "Por favor, deje de enviarme mensajes.", stopped: true },
+  { key: "negated-no", text: "No deje de escribirme.", stopped: false },
+  { key: "negated-nunca", text: "Nunca deje de escribirme.", stopped: false },
+  { key: "negated-jamas", text: "Jamás deje de escribirme.", stopped: false },
+  { key: "en-clock", text: "Don't text me after 10 pm.", stopped: false, hours: [22, 8] },
+  { key: "es-clock", text: "No me mande mensajes después de las 10 pm.", stopped: false, hours: [22, 8] },
+  { key: "es-before", text: "No me escriba antes de las 07:30.", stopped: false, hours: [21, 7.5] },
+  { key: "es-before-one", text: "No me mande mensajes antes de la 1 pm.", stopped: false, hours: [21, 13] },
+  { key: "es-more-messages", text: "No me mande más mensajes después de las 10 pm.", stopped: false, hours: [22, 8] },
+  { key: "receiving-clock", text: "Quiero dejar de recibir mensajes después de las 10 pm.", stopped: false, hours: [22, 8] },
+  { key: "receiving-before-one", text: "No quiero recibir más mensajes antes de la 1 pm.", stopped: false, hours: [21, 13] },
+  { key: "receiving-temporary", text: "Quiero dejar de recibir mensajes por ahora.", stopped: false },
+  { key: "receiving-unbounded", text: "No quiero recibir más mensajes.", stopped: true },
+  { key: "receiving-negated", text: "No quiero dejar de recibir mensajes.", stopped: false },
+  { key: "es-temporary", text: "No me mande mensajes por ahora.", stopped: false },
+  { key: "es-temporary-first", text: "Por ahora, no me mande mensajes.", stopped: false },
+  { key: "es-ambiguous-clock", text: "No me mande mensajes después de las 10.", stopped: false },
+  { key: "es-clock-stop", text: "No me escriba antes de las 07:30. STOP.", stopped: true },
+  { key: "es-temporary-stop", text: "No me mande mensajes por ahora. STOP.", stopped: true },
+  { key: "es-later-baja", text: "No me escriba antes de las 07:30. BAJA.", stopped: true },
+  { key: "es-later-formal", text: "No me mande mensajes por ahora. No me escriba más.", stopped: true },
+  { key: "es-quoted", text: "«No me mande mensajes después de las 10 pm. STOP.»", stopped: false },
+  { key: "es-single-quoted", text: "‘No me escriba antes de las 07:30. STOP.’", stopped: false },
+  { key: "es-later-question", text: "No me escriba antes de las 07:30. STOP?", stopped: false, hours: [21, 7.5] },
+  { key: "es-reported-stop", text: "No me escriba antes de las 07:30. Mi amigo dijo, STOP.", stopped: false, hours: [21, 7.5] },
+  { key: "es-conditional-stop", text: "No me escriba antes de las 07:30. Si quiero cancelar, diré, STOP.", stopped: false },
+  { key: "es-only-today", text: "Solo hoy, no me escriba antes de las 07:30.", stopped: false },
+  { key: "es-only-today-later", text: "No me escriba antes de las 07:30, solo hoy.", stopped: false },
+  { key: "es-two-bounds", text: "No me escriba antes de las 07:30, y después de las 22:00.", stopped: false, hours: [22, 7.5] },
+].map((input, index) => ({ ...input, phone: `+161755501${40 + index}` })))("Spanish formal signed opt-out respects authored scope ($key)", async input => {
+  const { phone, stopped } = input;
+  const readHours = async (app: "friendship" | "love", memberId: string): Promise<number[]> => {
     const [row] = await sql<{ hours: number[] }[]>`select prefs->'quietHours' as hours from network.members where app_id=${app} and id=${memberId}`;
     return row?.hours ?? [];
   };
-  const actual = [];
-  for (const [index, input] of cases.entries()) {
-    const phone = `+161755501${40 + index}`;
-    const enroll = async (app: "friends" | "slop") => {
-      const joined = await service.accounts.join(APPS[app], { e164: phone, personId: null }, {
-        firstName: "Noa", age: 29, homeCity: "nyc", consent: { sms: true, wording: APPS[app].consent.text },
-      });
-      if (!joined.ok) throw new Error("Fixture enrollment was refused");
-      return joined.membership.memberId;
-    };
-    const friends = await enroll("friends");
-    const slop = await enroll("slop");
-    clock.advance(MINUTE);
-    expect((await post(turn(`spanish-${input.key}-initial`, phone, "Quiet hours 9 pm to 8 am", "friends"))).status).toBe(200);
-    expect(await readHours("friends", friends)).toEqual([21, 8]);
-    const slopBefore = await readHours("slop", slop);
+  const enroll = async (app: "friendship" | "love") => {
+    const joined = await service.accounts.join(APPS[app], { e164: phone, personId: null }, {
+      firstName: "Noa", age: 29, homeCity: "nyc", consent: { sms: true, wording: APPS[app].consent.text },
+    });
+    if (!joined.ok) throw new Error("Fixture enrollment was refused");
+    return joined.membership.memberId;
+  };
+  const friendship = await enroll("friendship");
+  const love = await enroll("love");
+  clock.advance(MINUTE);
+  expect((await post(turn(`spanish-${input.key}-initial`, phone, "Quiet hours 9 pm to 8 am", "friendship"))).status).toBe(200);
+  expect(await readHours("friendship", friendship)).toEqual([21, 8]);
+  const loveBefore = await readHours("love", love);
 
-    clock.advance(MINUTE);
-    const before = escaped;
-    const request = turn(`spanish-${input.key}`, phone, input.text, "friends");
-    const response = await post(request);
-    expect(response.status).toBe(200);
-    const result: unknown = await response.json();
-    if (input.stopped) {
-      expect.soft(result, input.key).toMatchObject({ outcome: "handled", replyKind: "compliance",
-        replies: [APPS.friends.brand.stop], consent: { state: "opted_out", scope: "all", app: null } });
-      expect(await (await post(request)).json()).toEqual(result);
-    }
-    const consents = await sql`select app_id from platform.consent_events where e164=${phone} and state='opted_out'`;
-    actual.push({ key: input.key, consents: Array.from(consents),
-      friendsOptedIn: await service.accounts.optedIn("friends", phone),
-      slopOptedIn: await service.accounts.optedIn("slop", phone), hours: await readHours("friends", friends) });
-    expect(await readHours("slop", slop)).toEqual(slopBefore);
-    expect(escaped).toBe(before);
+  clock.advance(MINUTE);
+  const before = escaped;
+  const request = turn(`spanish-${input.key}`, phone, input.text, "friendship");
+  const response = await post(request);
+  expect(response.status).toBe(200);
+  const result: unknown = await response.json();
+  if (input.stopped) {
+    expect.soft(result, input.key).toMatchObject({ outcome: "handled", replyKind: "compliance",
+      replies: [APPS.friendship.brand.stop], consent: { state: "opted_out", scope: "all", app: null } });
+    expect(await (await post(request)).json()).toEqual(result);
   }
-  expect(actual).toEqual(cases.map(({ key, stopped, hours }) => ({
-    key, consents: stopped ? [{ app_id: null }] : [], friendsOptedIn: !stopped, slopOptedIn: !stopped, hours: hours ?? [21, 8],
-  })));
+  const consents = await sql`select app_id from platform.consent_events where e164=${phone} and state='opted_out'`;
+  expect(Array.from(consents)).toEqual(stopped ? [{ app_id: null }] : []);
+  expect(await service.accounts.optedIn("friendship", phone)).toBe(!stopped);
+  expect(await service.accounts.optedIn("love", phone)).toBe(!stopped);
+  expect(await readHours("friendship", friendship)).toEqual(input.hours ?? [21, 8]);
+  expect(await readHours("love", love)).toEqual(loveBefore);
+  expect(escaped).toBe(before);
 }, 60_000);
 
 test("a signed replay answers with current consent and context, and dry-run collected replies join the thread history", async () => {
   const phone = "+12125550174", before = escaped;
-  const {join, joined} = await joinFriendsByText(phone, "replay");
+  const {join, joined} = await joinFriendshipByText(phone, "replay");
   const history = await sql`select id,status,line from platform.outbound where id in ${sql(joined.replyIds as string[])}`;
   expect(history.length).toBeGreaterThan(0);
   expect(history.every(row => row.status === "collected" && row.line === "dry-run")).toBe(true);
-  const chat = turn("replay-open", phone, "Tell me something about the weather", "friends");
+  const chat = turn("replay-open", phone, "Tell me something about the weather", "friendship");
   const open = await (await post(chat)).json() as any;
-  expect(open).toMatchObject({outcome: "open", app: "friends", context: {state: "open"}});
-  await service.runtimes.get("friends:nyc")!.scoped(tx => tx`update network.members set participation_state='quiet' where app_id='friends' and id=${open.memberId}`);
+  expect(open).toMatchObject({outcome: "open", app: publicAppId("friendship"), context: {state: "open"}});
+  await service.runtimes.get("friendship:nyc")!.scoped(tx => tx`update network.members set participation_state='quiet' where app_id='friendship' and id=${open.memberId}`);
   const changed = await post(chat);
   expect(changed.status).toBe(200);
   expect(await changed.json()).toEqual({...open, context: {...open.context, state: "busy"}});
-  const stop = turn("replay-stop", phone, "STOP", "friends");
+  const stop = turn("replay-stop", phone, "STOP", "friendship");
   const stopped = await (await post(stop)).json() as any;
   expect(stopped).toMatchObject({outcome: "handled", replyKind: "compliance"});
   const lateJoin = await post(join);
@@ -1509,16 +1426,16 @@ test("a signed replay answers with current consent and context, and dry-run coll
 
 test("a member with more than fifty shareable facts gets the newest fifty in the open context", async () => {
   const phone = "+12125550175";
-  const {joined} = await joinFriendsByText(phone, "facets");
+  const {joined} = await joinFriendshipByText(phone, "facets");
   const member = joined.memberId as string;
   for (let i = 0; i < 55; i++) {
-    await service.runtimeFor("friends")!.scoped(tx => tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, status, valid_from)
-      values ('friends', ${`${member}:many-${i}`}, ${member}, 'interest', ${`Shared interest number ${i}`}, '{}', 'shareable', 'said', 'confirmed', ${new Date(clock.now() - (60 - i) * MINUTE)})`);
+    await service.runtimeFor("friendship")!.scoped(tx => tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, status, valid_from)
+      values ('friendship', ${`${member}:many-${i}`}, ${member}, 'interest', ${`Shared interest number ${i}`}, '{}', 'shareable', 'said', 'confirmed', ${new Date(clock.now() - (60 - i) * MINUTE)})`);
   }
-  await service.runtimeFor("friends")!.scoped(tx => tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, status, valid_from)
-    values ('friends', ${`${member}:long`}, ${member}, 'interest', ${"x".repeat(301)}, '{}', 'shareable', 'said', 'confirmed', ${new Date(clock.now() - MINUTE)})`);
-  const open = await (await post(turn("facets-open", phone, "Tell me something about the weather", "friends"))).json() as any;
-  expect(open).toMatchObject({outcome: "open", app: "friends", memberId: member});
+  await service.runtimeFor("friendship")!.scoped(tx => tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, status, valid_from)
+    values ('friendship', ${`${member}:long`}, ${member}, 'interest', ${"x".repeat(301)}, '{}', 'shareable', 'said', 'confirmed', ${new Date(clock.now() - MINUTE)})`);
+  const open = await (await post(turn("facets-open", phone, "Tell me something about the weather", "friendship"))).json() as any;
+  expect(open).toMatchObject({outcome: "open", app: publicAppId("friendship"), memberId: member});
   expect(open.context.facets).toHaveLength(50);
   expect(open.context.facets).toContain("Shared interest number 54");
   expect(open.context.facets).not.toContain("Shared interest number 0");
@@ -1527,13 +1444,13 @@ test("a member with more than fifty shareable facts gets the newest fifty in the
 
 test("a member whose context is withheld gets the fixed handled reply, never silence", async () => {
   const phone = "+12125550177", before = escaped;
-  const {joined} = await joinFriendsByText(phone, "withheld");
+  const {joined} = await joinFriendshipByText(phone, "withheld");
   const member = joined.memberId as string;
-  await service.runtimeFor("friends")!.scoped(tx => tx`update network.members set name='noa@example.com' where app_id='friends' and id=${member}`);
-  const answer = await post(turn("withheld-open", phone, "Tell me something about the weather", "friends"));
+  await service.runtimeFor("friendship")!.scoped(tx => tx`update network.members set name='noa@example.com' where app_id='friendship' and id=${member}`);
+  const answer = await post(turn("withheld-open", phone, "Tell me something about the weather", "friendship"));
   expect(answer.status).toBe(200);
   const body = await answer.json() as any;
-  expect(body).toMatchObject({outcome: "handled", app: "friends", memberId: member, reason: "context_unavailable", replyKind: "reply",
+  expect(body).toMatchObject({outcome: "handled", app: publicAppId("friendship"), memberId: member, reason: "context_unavailable", replyKind: "reply",
     replies: [CONTEXT_UNAVAILABLE_REPLY]});
   expect(await sql`select status,line from platform.outbound where id=${body.replyIds[0]}`).toEqual([{status: "collected", line: "dry-run"}]);
   expect(escaped).toBe(before);
@@ -1541,17 +1458,17 @@ test("a member whose context is withheld gets the fixed handled reply, never sil
 
 test("a replayed open turn whose context became unavailable answers the fixed reply and keeps that answer", async () => {
   const phone = "+12125550182", before = escaped;
-  const {joined} = await joinFriendsByText(phone, "replay-withheld");
+  const {joined} = await joinFriendshipByText(phone, "replay-withheld");
   const member = joined.memberId as string;
-  const chat = turn("replay-withheld-open", phone, "Tell me something about the weather", "friends");
+  const chat = turn("replay-withheld-open", phone, "Tell me something about the weather", "friendship");
   const open = await (await post(chat)).json() as any;
-  expect(open).toMatchObject({outcome: "open", app: "friends", memberId: member});
-  await service.runtimeFor("friends")!.scoped(tx => tx`update network.members set name='noa@example.com' where app_id='friends' and id=${member}`);
+  expect(open).toMatchObject({outcome: "open", app: publicAppId("friendship"), memberId: member});
+  await service.runtimeFor("friendship")!.scoped(tx => tx`update network.members set name='noa@example.com' where app_id='friendship' and id=${member}`);
   const replayed = await post(chat);
   expect(replayed.status).toBe(200);
   const body = await replayed.json() as any;
   expect(body).toEqual({outcome: "handled", replies: [CONTEXT_UNAVAILABLE_REPLY], replyIds: ["sys:msg:blooio:replay-withheld-open:context"], delivery: "collected",
-    replyKind: "reply", accountEligible: true, app: "friends", memberId: member, reason: "context_unavailable"});
+    replyKind: "reply", accountEligible: true, app: publicAppId("friendship"), memberId: member, reason: "context_unavailable"});
   expect(await sql`select status,line from platform.outbound where id=${body.replyIds[0]}`).toEqual([{status: "collected", line: "dry-run"}]);
   expect(await (await post(chat)).json()).toEqual(body);
   const accepted = await receipt({channel: "blooio", messageId: "replay-withheld-open", replyIds: body.replyIds, providerMessageIds: ["provider-replay-withheld"],
@@ -1562,86 +1479,86 @@ test("a replayed open turn whose context became unavailable answers the fixed re
 
 test("an admitted number whose membership no longer binds gets the fixed reply, not a silent handled turn", async () => {
   const phone = "+12125550178", before = escaped;
-  const {joined} = await joinFriendsByText(phone, "unbound");
+  const {joined} = await joinFriendshipByText(phone, "unbound");
   const member = joined.memberId as string;
-  await service.runtimeFor("friends")!.scoped(tx => tx`update network.members set name='noa@example.com' where app_id='friends' and id=${member}`);
+  await service.runtimeFor("friendship")!.scoped(tx => tx`update network.members set name='noa@example.com' where app_id='friendship' and id=${member}`);
   const person = (await service.accounts.personFor(phone))!;
   await sql`update platform.people set lowest_age=null, birth_date=null, birth_lower=null, birth_upper=null, birth_youngest=null, birth_first_exact=null where id=${person.id}`;
   await sql`delete from platform.age_floor where phone_hash=${service.accounts.phoneHash(phone)}`;
   expect(await service.accounts.lowestAge(phone, person)).toBeUndefined();
-  const answer = await post(turn("unbound-open", phone, "Tell me something about the weather", "friends"));
+  const answer = await post(turn("unbound-open", phone, "Tell me something about the weather", "friendship"));
   expect(answer.status).toBe(200);
   const body = await answer.json() as any;
-  expect(body).toMatchObject({outcome: "handled", app: "friends", reason: "context_unavailable", replyKind: "reply", accountEligible: false,
+  expect(body).toMatchObject({outcome: "handled", app: publicAppId("friendship"), reason: "context_unavailable", replyKind: "reply", accountEligible: false,
     replies: [CONTEXT_UNAVAILABLE_REPLY], replyIds: ["sys:msg:blooio:unbound-open:context"]});
   expect(escaped).toBe(before);
 }, 60_000);
 
 test("UNSHARE takes a SHARE back, so a later grant read copies nothing", async () => {
   const phone = "+12125550183", before = escaped;
-  const slopCopy = copyFor(brandOf(APPS.slop));
-  const {joined} = await joinFriendsByText(phone, "unshare");
-  const friendsMember = joined.memberId as string;
-  await service.runtimeFor("friends")!.scoped(tx => tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, status, valid_from)
-    values ('friends', ${`${friendsMember}:unshare-climbing`}, ${friendsMember}, 'interest', 'rock climbing', '{}', 'matchable', 'said', 'confirmed', ${new Date(clock.now() - DAY)})`);
+  const loveCopy = copyFor(brandOf(APPS.love));
+  const {joined} = await joinFriendshipByText(phone, "unshare");
+  const friendshipMember = joined.memberId as string;
+  await service.runtimeFor("friendship")!.scoped(tx => tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, status, valid_from)
+    values ('friendship', ${`${friendshipMember}:unshare-climbing`}, ${friendshipMember}, 'interest', 'rock climbing', '{}', 'matchable', 'said', 'confirmed', ${new Date(clock.now() - DAY)})`);
   clock.advance(MINUTE);
-  expect((await post(turn("unshare-slop-start", phone, "slop.date", "slop"))).status).toBe(200);
+  expect((await post(turn("unshare-love-start", phone, "slop.date", "love"))).status).toBe(200);
   clock.advance(MINUTE);
-  const slopJoin = await (await post(turn("unshare-slop-profile", phone, "Kit, 29", "slop"))).json() as any;
-  expect(slopJoin).toMatchObject({outcome: "handled", app: "slop", reason: "joined"});
-  expect(slopJoin.replies).toContain(slopCopy.linkNotice);
-  const slopMember = slopJoin.memberId as string;
+  const loveJoin = await (await post(turn("unshare-love-profile", phone, "Kit, 29", "love"))).json() as any;
+  expect(loveJoin).toMatchObject({outcome: "handled", app: publicAppId("love"), reason: "joined"});
+  expect(loveJoin.replies).toContain(loveCopy.linkNotice);
+  const loveMember = loveJoin.memberId as string;
   clock.advance(MINUTE);
-  const shared = await (await post(turn("unshare-share", phone, "SHARE", "slop"))).json() as any;
-  expect(shared).toMatchObject({outcome: "handled", app: "slop", memberId: slopMember, replies: [slopCopy.shareDone]});
+  const shared = await (await post(turn("unshare-share", phone, "SHARE", "love"))).json() as any;
+  expect(shared).toMatchObject({outcome: "handled", app: publicAppId("love"), memberId: loveMember, replies: [loveCopy.shareDone]});
   const person = (await service.accounts.personFor(phone))!;
-  const slopRuntime = service.runtimeFor("slop")!;
-  const copies = () => slopRuntime.scoped(tx => tx`select value from network.facets where app_id='slop' and member_id=${slopMember} and source='share_grant'`);
+  const loveRuntime = service.runtimeFor("love")!;
+  const copies = () => loveRuntime.scoped(tx => tx`select value from network.facets where app_id='love' and member_id=${loveMember} and source='share_grant'`);
   expect(await copies()).toEqual([{value: "rock climbing"}]);
   clock.advance(MINUTE);
-  const unshared = await (await post(turn("unshare-unshare", phone, "unshare", "slop"))).json() as any;
-  expect(unshared).toMatchObject({outcome: "handled", app: "slop", memberId: slopMember, reason: "handled", replies: [slopCopy.unshareDone]});
+  const unshared = await (await post(turn("unshare-unshare", phone, "unshare", "love"))).json() as any;
+  expect(unshared).toMatchObject({outcome: "handled", app: publicAppId("love"), memberId: loveMember, reason: "handled", replies: [loveCopy.unshareDone]});
   expect(await sql`select from_app, to_app, revoked_at is not null as revoked from platform.share_grants where person_id=${person.id}`)
-    .toEqual([{from_app: "friends", to_app: "slop", revoked: true}]);
+    .toEqual([{from_app: "friendship", to_app: "love", revoked: true}]);
   expect(await copies()).toEqual([{value: "rock climbing"}]);
-  await slopRuntime.scoped(tx => tx`delete from network.facets where app_id='slop' and member_id=${slopMember} and source='share_grant'`);
+  await loveRuntime.scoped(tx => tx`delete from network.facets where app_id='love' and member_id=${loveMember} and source='share_grant'`);
   const read = await applyBaseProfileGrants({people: service.people, banned: async () => false, runtimeFor: app => service.runtimeFor(app), now: clock.now()},
-    person.id, {app: "slop", memberId: slopMember, runtime: slopRuntime});
+    person.id, {app: "love", memberId: loveMember, runtime: loveRuntime});
   expect(read).toBe(0);
   expect(await copies()).toEqual([]);
-  expect(await (await post(turn("unshare-unshare", phone, "unshare", "slop"))).json()).toEqual(unshared);
+  expect(await (await post(turn("unshare-unshare", phone, "unshare", "love"))).json()).toEqual(unshared);
   expect(escaped).toBe(before);
 }, 60_000);
 
 test("SHARE copies twenty new interests even when earlier source interests are already held", async () => {
   const phone = "+17185550194", before = escaped;
-  const {joined} = await joinFriendsByText(phone, "sharelimit");
-  const friendsMember = joined.memberId as string;
-  const friendsRuntime = service.runtimeFor("friends")!;
+  const {joined} = await joinFriendshipByText(phone, "sharelimit");
+  const friendshipMember = joined.memberId as string;
+  const friendshipRuntime = service.runtimeFor("friendship")!;
   for (let i = 0; i < 5; i++)
-    await friendsRuntime.scoped(tx => tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, status, valid_from)
-      values ('friends', ${`${friendsMember}:held-${i}`}, ${friendsMember}, 'interest', ${`held interest ${i}`}, '{}', 'matchable', 'said', 'confirmed', ${new Date(clock.now() - (30 - i) * DAY)})`);
-  await friendsRuntime.scoped(tx => tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, status, valid_from)
-    values ('friends', ${`${friendsMember}:rejected`}, ${friendsMember}, 'interest', 'rejected interest', '{}', 'matchable', 'said', 'confirmed', ${new Date(clock.now() - 40 * DAY)})`);
+    await friendshipRuntime.scoped(tx => tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, status, valid_from)
+      values ('friendship', ${`${friendshipMember}:held-${i}`}, ${friendshipMember}, 'interest', ${`held interest ${i}`}, '{}', 'matchable', 'said', 'confirmed', ${new Date(clock.now() - (30 - i) * DAY)})`);
+  await friendshipRuntime.scoped(tx => tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, status, valid_from)
+    values ('friendship', ${`${friendshipMember}:rejected`}, ${friendshipMember}, 'interest', 'rejected interest', '{}', 'matchable', 'said', 'confirmed', ${new Date(clock.now() - 40 * DAY)})`);
   for (let i = 0; i < 20; i++)
-    await friendsRuntime.scoped(tx => tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, status, valid_from)
-      values ('friends', ${`${friendsMember}:new-${i}`}, ${friendsMember}, 'interest', ${`new interest ${i}`}, '{}', 'matchable', 'said', 'confirmed', ${new Date(clock.now() - DAY)})`);
+    await friendshipRuntime.scoped(tx => tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, status, valid_from)
+      values ('friendship', ${`${friendshipMember}:new-${i}`}, ${friendshipMember}, 'interest', ${`new interest ${i}`}, '{}', 'matchable', 'said', 'confirmed', ${new Date(clock.now() - DAY)})`);
   clock.advance(MINUTE);
-  expect((await post(turn("sharelimit-slop-start", phone, "slop.date", "slop"))).status).toBe(200);
+  expect((await post(turn("sharelimit-love-start", phone, "slop.date", "love"))).status).toBe(200);
   clock.advance(MINUTE);
-  const slopJoin = await (await post(turn("sharelimit-slop-profile", phone, "Kit, 29", "slop"))).json() as any;
-  const slopMember = slopJoin.memberId as string;
-  const slopRuntime = service.runtimeFor("slop")!;
+  const loveJoin = await (await post(turn("sharelimit-love-profile", phone, "Kit, 29", "love"))).json() as any;
+  const loveMember = loveJoin.memberId as string;
+  const loveRuntime = service.runtimeFor("love")!;
   for (let i = 0; i < 5; i++)
-    await slopRuntime.scoped(tx => tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, status, valid_from)
-      values ('slop', ${`${slopMember}:held-${i}`}, ${slopMember}, 'interest', ${`held interest ${i}`}, '{}', 'matchable', 'said', 'confirmed', ${new Date(clock.now() - DAY)})`);
-  const rejectedId = `${slopMember}:share:${createHash("sha256").update(`${slopMember}\nrejected interest`).digest("hex").slice(0, 16)}`;
-  await slopRuntime.scoped(tx => tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, status, valid_from)
-    values ('slop', ${rejectedId}, ${slopMember}, 'interest', 'rejected interest', '{}', 'matchable', 'said', 'share_grant', 'rejected', ${new Date(clock.now() - DAY)})`);
+    await loveRuntime.scoped(tx => tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, status, valid_from)
+      values ('love', ${`${loveMember}:held-${i}`}, ${loveMember}, 'interest', ${`held interest ${i}`}, '{}', 'matchable', 'said', 'confirmed', ${new Date(clock.now() - DAY)})`);
+  const rejectedId = `${loveMember}:share:${createHash("sha256").update(`${loveMember}\nrejected interest`).digest("hex").slice(0, 16)}`;
+  await loveRuntime.scoped(tx => tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, status, valid_from)
+    values ('love', ${rejectedId}, ${loveMember}, 'interest', 'rejected interest', '{}', 'matchable', 'said', 'share_grant', 'rejected', ${new Date(clock.now() - DAY)})`);
   clock.advance(MINUTE);
-  const shared = await (await post(turn("sharelimit-share", phone, "SHARE", "slop"))).json() as any;
-  expect(shared).toMatchObject({outcome: "handled", app: "slop", memberId: slopMember});
-  const copies = await slopRuntime.scoped(tx => tx<{ value: string }[]>`select value from network.facets where app_id='slop' and member_id=${slopMember} and source='share_grant' and status='confirmed' order by value`);
+  const shared = await (await post(turn("sharelimit-share", phone, "SHARE", "love"))).json() as any;
+  expect(shared).toMatchObject({outcome: "handled", app: publicAppId("love"), memberId: loveMember});
+  const copies = await loveRuntime.scoped(tx => tx<{ value: string }[]>`select value from network.facets where app_id='love' and member_id=${loveMember} and source='share_grant' and status='confirmed' order by value`);
   expect(copies).toHaveLength(20);
   expect(copies.map(c => c.value)).not.toContain("rejected interest");
   expect(escaped).toBe(before);
@@ -1668,7 +1585,7 @@ test("ordinary Network texts stay out of Local Exchange until the member turns i
   expect(await say("exchange-optin-start", "hello")).toMatchObject({ app: "ntwrk", reason: "onboarding_asked" });
   const joined = await say("exchange-optin-join", "Noa, 31");
   expect(joined).toMatchObject({ app: "ntwrk", reason: "joined" });
-  expect(await say("exchange-optin-apps", "friends")).toMatchObject({ app: "ntwrk", outcome: "handled" });
+  expect(await say("exchange-optin-apps", "friendship")).toMatchObject({ app: "ntwrk", outcome: "handled" });
   const listings = () => sql`select title, status from network.exchange_items where member_id=${joined.memberId} order by created_at`;
   const asks = [["exchange-optin-ask", "Looking for a tennis partner this weekend"], ["exchange-optin-free", "free Saturday afternoon"]];
   for (const [id, text] of asks) expect((await say(id!, text!)).reason).not.toBe("exchange");
@@ -1698,54 +1615,54 @@ test("a bare Friends answer to the pending shared-line question enrolls the curr
   expect(await pending()).toMatchObject({ app: "ntwrk" });
   expect(await sql`select status, body like 'What are you looking for:%' as disclosed
     from network.messages where id='ask:in:blooio:enrollment-route-profile'`).toEqual([{ status: "collected", disclosed: true }]);
-  expect(await say("enrollment-route-explicit", "join friends")).toMatchObject({ app: "friends", reason: "join_asked" });
+  expect(await say("enrollment-route-explicit", "join friends")).toMatchObject({ app: publicAppId("friendship"), reason: "join_asked" });
   expect(await pending()).toMatchObject({ app: "ntwrk" });
   const person = (await service.accounts.personFor(phone))!;
-  expect(await service.people.getMembership(person.id, "friends")).toBeUndefined();
-  const answer = await say("enrollment-route-friends", "friends");
-  expect(await service.people.getMembership(person.id, "friends")).toMatchObject({ state: "active", firstName: "Ari" });
+  expect(await service.people.getMembership(person.id, "friendship")).toBeUndefined();
+  const answer = await say("enrollment-route-friendship", "friends");
+  expect(await service.people.getMembership(person.id, "friendship")).toMatchObject({ state: "active", firstName: "Ari" });
   expect(answer).toMatchObject({ outcome: "handled", app: "ntwrk", replies: expect.arrayContaining([expect.stringMatching(/friends\.help/i)]) });
   expect(await pending()).toBeUndefined();
   expect(await sql`select app_id from platform.consent_events where e164=${phone} and source='looking_for'`)
-    .toEqual([{ app_id: "friends" }]);
+    .toEqual([{ app_id: "friendship" }]);
 }, 60_000);
 
 // spec/textEnrollment.md, "A pending join routes only a possible join answer"
-test("a signed shared-line reply to a live Friends probe stays in Friends when The Network wrote last", async () => {
+test("a signed shared-line reply to a live Friendship probe stays in Friendship when The Network wrote last", async () => {
   const phone = "+12125550172";
-  expect(await (await post(turn("shared-friends-priority-start", phone, "hello"))).json())
+  expect(await (await post(turn("shared-friendship-priority-start", phone, "hello"))).json())
     .toMatchObject({ app: "ntwrk", reason: "onboarding_asked" });
-  expect(await (await post(turn("shared-friends-priority-join", phone, "Mara, 30"))).json())
+  expect(await (await post(turn("shared-friendship-priority-join", phone, "Mara, 30"))).json())
     .toMatchObject({ app: "ntwrk", reason: "joined" });
   const person = await service.accounts.personFor(phone);
   if (!person) throw new Error("Could not join The Network fixture");
   const ntwrk = await service.people.getMembership(person.id, "ntwrk");
-  const friends = await service.accounts.join(APPS.friends, { e164: phone, personId: person.id }, {
-    firstName: "Mara", age: 30, homeCity: "nyc", consent: { sms: true, wording: APPS.friends.consent.text },
+  const friendship = await service.accounts.join(APPS.friendship, { e164: phone, personId: person.id }, {
+    firstName: "Mara", age: 30, homeCity: "nyc", consent: { sms: true, wording: APPS.friendship.consent.text },
   });
-  if (!ntwrk || !friends.ok) throw new Error("Could not join both shared-line fixture apps");
+  if (!ntwrk || !friendship.ok) throw new Error("Could not join both shared-line fixture apps");
 
-  const itemId = "shared-friends-priority-item";
+  const itemId = "shared-friendship-priority-item";
   const now = clock.now();
   const offered = new Date(now - 2 * MINUTE);
   const last = new Date(now - MINUTE);
   await sql`insert into network.opportunities (app_id,id,kind,state,city,objective,created_at,updated_at)
-    values ('friends',${itemId},'intro','PROPOSED','nyc','Meet for coffee',${offered},${offered})`;
+    values ('friendship',${itemId},'intro','PROPOSED','nyc','Meet for coffee',${offered},${offered})`;
   await sql`insert into network.messages (app_id,id,member_id,direction,channel,body,status,opportunity_id,type,ts)
-    values ('friends','shared-friends-priority-offer',${friends.membership.memberId},'outbound','imessage','Would you like to meet?','dry_run',${itemId},'probe',${offered}),
-      ('ntwrk','shared-friends-priority-last',${ntwrk.memberId},'outbound','imessage','How was your weekend?','dry_run',null,'info',${last})`;
+    values ('friendship','shared-friendship-priority-offer',${friendship.membership.memberId},'outbound','imessage','Would you like to meet?','dry_run',${itemId},'probe',${offered}),
+      ('ntwrk','shared-friendship-priority-last',${ntwrk.memberId},'outbound','imessage','How was your weekend?','dry_run',null,'info',${last})`;
 
   const ntwrkMessages = () => sql`
     select id, direction, status from network.messages
     where app_id = 'ntwrk' and member_id = ${ntwrk.memberId} order by id
   `;
   const before = await ntwrkMessages();
-  const id = "shared-friends-priority-reply";
+  const id = "shared-friendship-priority-reply";
   const response = await post(turn(id, phone, "Yes, please"));
   expect(response.status).toBe(200);
-  expect(await response.json()).toMatchObject({ app: "friends", memberId: friends.membership.memberId });
+  expect(await response.json()).toMatchObject({ app: publicAppId("friendship"), memberId: friendship.membership.memberId });
   expect(await sql`select app_id, member_id from network.messages where id = ${`in:blooio:${id}`}`).toEqual([
-    { app_id: "friends", member_id: friends.membership.memberId },
+    { app_id: "friendship", member_id: friendship.membership.memberId },
   ]);
   expect(await ntwrkMessages()).toEqual(before);
   expect(await service.people.getMembership(person.id, "ntwrk")).toEqual(ntwrk);
@@ -1754,69 +1671,69 @@ test("a signed shared-line reply to a live Friends probe stays in Friends when T
 // spec/textEnrollment.md, "A pending join routes only a possible join answer"
 test("an expired probe cannot route a signed shared-line reply away from the app that wrote last", async () => {
   const phone = "+12125550138";
-  const created = await Promise.all([APPS.slop, APPS.friends].map(app => service.accounts.join(
+  const created = await Promise.all([APPS.love, APPS.friendship].map(app => service.accounts.join(
     app, { e164: phone, personId: null }, {
       firstName: "Ren", age: 32, homeCity: "nyc", consent: { sms: true, wording: app.consent.text },
     },
   )));
-  const [slop, friends] = created;
-  if (!slop.ok || !friends.ok) throw new Error("Could not join both fixture apps");
+  const [love, friendship] = created;
+  if (!love.ok || !friendship.ok) throw new Error("Could not join both fixture apps");
   const expired = "shared-route-expired-probe", at = new Date(clock.now() - 3 * DAY), recent = new Date(clock.now() + MINUTE);
   await sql`insert into network.opportunities (app_id,id,kind,state,city,objective,created_at,updated_at)
-    values ('slop',${expired},'intro','SKIPPED','nyc','A meeting',${at},${at})`;
+    values ('love',${expired},'intro','SKIPPED','nyc','A meeting',${at},${at})`;
   await sql`insert into network.messages (app_id,id,member_id,direction,channel,body,status,opportunity_id,type,ts)
-    values ('slop','shared-route-expired-message',${slop.membership.memberId},'outbound','imessage','Would you like to meet?','dry_run',${expired},'probe',${at}),
-      ('friends','shared-route-recent-message',${friends.membership.memberId},'outbound','imessage','How was your weekend?','dry_run',null,'info',${recent})`;
+    values ('love','shared-route-expired-message',${love.membership.memberId},'outbound','imessage','Would you like to meet?','dry_run',${expired},'probe',${at}),
+      ('friendship','shared-route-recent-message',${friendship.membership.memberId},'outbound','imessage','How was your weekend?','dry_run',null,'info',${recent})`;
   clock.advance(2 * MINUTE);
   const response = await post(turn("enrollment-route-expired-probe", phone, "Thanks, my weekend was nice"));
   expect(response.status).toBe(200);
-  expect(await response.json()).toMatchObject({ app: "friends", memberId: friends.membership.memberId });
-  expect(await sql`select app_id from network.messages where id='in:blooio:enrollment-route-expired-probe'`).toEqual([{ app_id: "friends" }]);
+  expect(await response.json()).toMatchObject({ app: publicAppId("friendship"), memberId: friendship.membership.memberId });
+  expect(await sql`select app_id from network.messages where id='in:blooio:enrollment-route-expired-probe'`).toEqual([{ app_id: "friendship" }]);
 
   const current = "shared-route-current-probe", probeAt = new Date(clock.now() - 2 * MINUTE);
   await sql`insert into network.opportunities (app_id,id,kind,state,city,objective,created_at,updated_at)
-    values ('slop',${current},'intro','PROPOSED','nyc','A meeting',${probeAt},${probeAt})`;
+    values ('love',${current},'intro','PROPOSED','nyc','A meeting',${probeAt},${probeAt})`;
   await sql`insert into network.messages (app_id,id,member_id,direction,channel,body,status,opportunity_id,type,ts)
-    values ('slop','shared-route-current-message',${slop.membership.memberId},'outbound','imessage','Would you like to meet?','dry_run',${current},'probe',${probeAt})`;
+    values ('love','shared-route-current-message',${love.membership.memberId},'outbound','imessage','Would you like to meet?','dry_run',${current},'probe',${probeAt})`;
   clock.advance(MINUTE);
   const active = await post(turn("enrollment-route-current-probe", phone, "Yes, please"));
   expect(active.status).toBe(200);
-  expect(await active.json()).toMatchObject({ app: "slop", memberId: slop.membership.memberId });
+  expect(await active.json()).toMatchObject({ app: publicAppId("love"), memberId: love.membership.memberId });
 }, 60_000);
 
 // spec/notificationAcknowledgement.md, "Count a delivery action only when the store closes a pending delivery"
 test("a signed member open turn records activity once, and STOP revokes replay without rerunning the turn",async()=>{
   const phone="+12125550141", before=escaped;
-  const first=await post(turn("friends-join-start",phone,"friends.help","friends"));expect(first.status).toBe(200);
+  const first=await post(turn("friendship-join-start",phone,"friends.help","friendship"));expect(first.status).toBe(200);
   expect((await first.json() as any).reason).toBe("onboarding_asked");
-  const joined=await post(turn("friends-join-profile",phone,"Noa, 29","friends"));expect(joined.status).toBe(200);
+  const joined=await post(turn("friendship-join-profile",phone,"Noa, 29","friendship"));expect(joined.status).toBe(200);
   const j=await joined.json() as any;expect(j.reason).toBe("joined");expect(j.replies.length).toBeGreaterThan(0);
   let n=0;
   for (const text of ["I enjoy hiking and cooking", "Saturday afternoons work for me", "Small groups are good"]) {
-    clock.advance(MINUTE);expect((await post(turn(`friends-onboard-${++n}`,phone,text,"friends"))).status).toBe(200);
+    clock.advance(MINUTE);expect((await post(turn(`friendship-onboard-${++n}`,phone,text,"friendship"))).status).toBe(200);
   }
   const personId=(await service.accounts.personFor(phone))!.id;
   const delivery=async (id:string)=>{
     await service.notify!.recordSent(
-      {personId,app:"friends",eventType:"requested",subjectId:id,urgency:"requested",summary:"Your update is ready."},
+      {personId,app:"friendship",eventType:"requested",subjectId:id,urgency:"requested",summary:"Your update is ready."},
       {deliveryId:id,channel:"imessage",countsTowardCap:true,sentAt:clock.now()},
     );
   };
   const outcome=async (id:string)=>(await sql`select outcome from notify.deliveries where person_id=${personId} and delivery_id=${id}`)[0]?.outcome;
   const firstDelivery="net:open-turn-before", nextDelivery="net:open-turn-after", stopDelivery="net:open-turn-stop";
   await delivery(firstDelivery);
-  const wrongApp=await post(turn("friends-open-other-app",phone,"Tell me something about the weather","slop"));
+  const wrongApp=await post(turn("friendship-open-other-app",phone,"Tell me something about the weather","love"));
   expect(wrongApp.status).toBe(200);
-  expect(await wrongApp.json()).toMatchObject({outcome:"handled",app:"slop",memberId:null});
-  const readProfile=await post(turn("friends-open-profile-read",phone,"show my Friends profile","friends"));
+  expect(await wrongApp.json()).toMatchObject({outcome:"handled",app:publicAppId("love"),memberId:null});
+  const readProfile=await post(turn("friendship-open-profile-read",phone,"show my Friends profile","friendship"));
   expect(readProfile.status).toBe(200);
-  expect(await readProfile.json()).toMatchObject({outcome:"handled",app:"friends"});
-  expect(await service.submitProfile(personId,"friends",phone,"I enjoy hiking and cooking")).toBe("accepted");
+  expect(await readProfile.json()).toMatchObject({outcome:"handled",app:publicAppId("friendship")});
+  expect(await service.submitProfile(personId,"friendship",phone,"I enjoy hiking and cooking")).toBe("accepted");
   expect(await outcome(firstDelivery)).toBeNull();
 
-  const input=turn("friends-open",phone,"Tell me something about the weather","friends");
+  const input=turn("friendship-open",phone,"Tell me something about the weather","friendship");
   const r=await post(input);expect(r.status).toBe(200);const body=await r.json() as any;
-  expect(body.outcome).toBe("open");expect(body.app).toBe("friends");expect(body.context.singlePlayer).toBe(false);expect(body.context.activeItems).toBeNull();
+  expect(body.outcome).toBe("open");expect(body.app).toBe(publicAppId("friendship"));expect(body.context.singlePlayer).toBe(false);expect(body.context.activeItems).toBeNull();
   expect(await outcome(firstDelivery)).toBe("acted");
   expect((await sql`select surface,acted from notify.surface_signals where person_id=${personId} and acted>0`))
     .toEqual([{surface:"imessage",acted:1}]);
@@ -1824,13 +1741,13 @@ test("a signed member open turn records activity once, and STOP revokes replay w
   expect(await (await post(input)).json()).toEqual(body);
   expect(await outcome(nextDelivery)).toBeNull();
   // Canonical receiving is a valid recipient role; the wire's open state must not disable its chat.
-  await service.runtimes.get("friends:nyc")!.scoped(tx=>tx`update network.members set participation_state='receiving' where app_id='friends' and id=${body.memberId}`);
-  const receiving=await post(turn("friends-receiving-open",phone,"Tell me something about the weather","friends"));expect(receiving.status).toBe(200);
+  await service.runtimes.get("friendship:nyc")!.scoped(tx=>tx`update network.members set participation_state='receiving' where app_id='friendship' and id=${body.memberId}`);
+  const receiving=await post(turn("friendship-receiving-open",phone,"Tell me something about the weather","friendship"));expect(receiving.status).toBe(200);
   const receivingBody=await receiving.json() as any;expect(receivingBody.outcome).toBe("open");expect(receivingBody.context.state).toBe("open");
   expect(await outcome(nextDelivery)).toBe("acted");
   await delivery(stopDelivery);
   expect(await outcome(stopDelivery)).toBeNull();
-  expect((await post(turn("friends-stop",phone,"STOP","friends"))).status).toBe(200);
+  expect((await post(turn("friendship-stop",phone,"STOP","friendship"))).status).toBe(200);
   expect(await outcome(stopDelivery)).not.toBe("acted");
   expect((await post(input)).status).toBe(409);
   expect(escaped).toBe(before);
@@ -1840,15 +1757,15 @@ test("a signed member open turn records activity once, and STOP revokes replay w
 test("explicit polite safety requests use the signed member's current counterpart choices", async () => {
   const reporterPhone = "+12125550396";
   const join = (phone: string, firstName: string) => service.accounts.join(
-    APPS.friends, { e164: phone, personId: null }, {
-      firstName, age: 31, homeCity: "nyc", consent: { sms: true, wording: APPS.friends.consent.text },
+    APPS.friendship, { e164: phone, personId: null }, {
+      firstName, age: 31, homeCity: "nyc", consent: { sms: true, wording: APPS.friendship.consent.text },
     },
   );
   const [reporter, past, current] = await Promise.all([
     join(reporterPhone, "Mina"), join("+12125550397", "Nico"), join("+12125550398", "Zoe"),
   ]);
   if (!reporter.ok || !past.ok || !current.ok) throw new Error("Could not join the safety fixtures");
-  const rt = service.runtimeFor("friends")!, reporterId = reporter.membership.memberId;
+  const rt = service.runtimeFor("friendship")!, reporterId = reporter.membership.memberId;
   // These are already delivered bookings. The journey exercises the signed text reader and durable safety actions.
   const booked = (otherId: string, stage: "done" | "scheduled") => rt.unitOfWork(n => {
     const state = n.exportState(), ids = [reporterId, otherId], now = clock.now();
@@ -1868,12 +1785,12 @@ test("explicit polite safety requests use the signed member's current counterpar
   });
   const say = async (id: string, text: string) => {
     clock.advance(MINUTE);
-    const response = await post(turn(`polite-safety-${id}`, reporterPhone, text, "friends"));
+    const response = await post(turn(`polite-safety-${id}`, reporterPhone, text, "friendship"));
     expect(response.status).toBe(200);
     return response.json();
   };
   const reports = () => rt.readState(n => n.safetyReports().filter(r => r.reporterId === reporterId));
-  const blocks = () => sql`select to_id from network.edges where app_id='friends' and type='blocked' and from_id=${reporterId} order by to_id`;
+  const blocks = () => sql`select to_id from network.edges where app_id='friendship' and type='blocked' and from_id=${reporterId} order by to_id`;
   await booked(past.membership.memberId, "done");
   const hypothetical = await say("conditional", "Could you report Nico if I ask later?");
   expect((hypothetical.replies ?? []).join(" ")).not.toMatch(/Who do you mean/i);
@@ -1922,13 +1839,13 @@ test("a committed collection followed by a fault stays unresolved and is never a
 
 test("accepted handled replies repair the single Notify projection after faults, replay and restart, then erase on leave",async()=>{
   const phone="+12125550181",before=escaped;
-  expect((await post(turn("handled-join-start",phone,"friends.help","friends"))).status).toBe(200);
-  expect((await post(turn("handled-join-profile",phone,"Mira, 29","friends"))).status).toBe(200);
+  expect((await post(turn("handled-join-start",phone,"friends.help","friendship"))).status).toBe(200);
+  expect((await post(turn("handled-join-profile",phone,"Mira, 29","friendship"))).status).toBe(200);
   const originalInbound=service.inbound.bind(service);
   service.inbound=async(...args)=>{
     const out=await originalInbound(...args),event=args[0];
     if (event.kind==="message" && event.messageId.startsWith("handled-notify")) {
-      const current=service.inboundTurn()!,rt=service.runtimes.get("friends:nyc")!;
+      const current=service.inboundTurn()!,rt=service.runtimes.get("friendship:nyc")!;
       // Controlled deterministic producer fixture; actual signed collection and Notify owners run unchanged.
       await rt.unitOfWork(()=>{rt.system(current.memberId!,`scheduling:${event.messageId}`,"Your requested schedule is ready.","reply","scheduling");rt.unit.sends.at(-1)!.system=false;});
     }
@@ -1936,7 +1853,7 @@ test("accepted handled replies repair the single Notify projection after faults,
   };
   const actual=service.delivered.bind(service);let fail=true;
   service.delivered=async(...args)=>{await actual(...args);if(fail){fail=false;throw new Error("synthetic after handled Notify SQL commit");}};
-  const input=turn("handled-notify",phone,"HELP","friends");
+  const input=turn("handled-notify",phone,"HELP","friendship");
   const response=await post(input);expect(response.status).toBe(200);const body=await response.json() as any;
   expect(body.replies.length).toBe(2);expect(body.delivery).toBe("collected");expect(escaped).toBe(before);
   const ack:TurnReceiptRequest={channel:input.channel,messageId:input.messageId,replyIds:body.replyIds,outcome:"unknown",providerMessageIds:[],historyRecorded:false};
@@ -1967,7 +1884,7 @@ test("accepted handled replies repair the single Notify projection after faults,
   expect((await sql`select notification_recorded_at from network.messages where id='scheduling:handled-notify'`)[0].notification_recorded_at).not.toBeNull();
   expect(await (await receipt(accepted)).json()).toEqual({ok:true,replayed:true});
   fail=true;
-  const restartInput=turn("handled-notify-restart",phone,"HELP","friends"),restartResponse=await post(restartInput);
+  const restartInput=turn("handled-notify-restart",phone,"HELP","friendship"),restartResponse=await post(restartInput);
   expect(restartResponse.status).toBe(200);const restartBody=await restartResponse.json() as any;
   const restartAck:TurnReceiptRequest={channel:restartInput.channel,messageId:restartInput.messageId,replyIds:restartBody.replyIds,outcome:"accepted",providerMessageIds:["handled-restart-1","handled-restart-2"],historyRecorded:true};
   expect((await receipt(restartAck)).status).toBe(200);
@@ -1977,11 +1894,11 @@ test("accepted handled replies repair the single Notify projection after faults,
   expect((await sql`select delivery_id from notify.deliveries where delivery_id='net:scheduling:handled-notify-restart'`).length).toBe(1);
   expect((await sql`select notification_recorded_at from network.messages where id='scheduling:handled-notify-restart'`)[0].notification_recorded_at).not.toBeNull();
   const person=await service.accounts.personFor(phone);expect(person).toBeDefined();
-  await service.accounts.leave(APPS.friends,{e164:phone,personId:person!.id});
+  await service.accounts.leave(APPS.friendship,{e164:phone,personId:person!.id});
   expect((await post(input)).status).toBe(409);expect((await receipt(accepted)).status).toBe(409);
   expect((await sql`select id from network.messages where id in ('scheduling:handled-notify','scheduling:handled-notify-restart')`).length).toBe(0);
   expect((await sql`select delivery_id from notify.deliveries where delivery_id in ('net:scheduling:handled-notify','net:scheduling:handled-notify-restart')`).length).toBe(0);
-  await service.runtimes.get("friends:nyc")!.start();expect(escaped).toBe(before);
+  await service.runtimes.get("friendship:nyc")!.start();expect(escaped).toBe(before);
 },60_000);
 
 test("completed signed payload expiry retains a tombstone and leaves unresolved effects held",async()=>{
@@ -1997,23 +1914,23 @@ test("completed signed payload expiry retains a tombstone and leaves unresolved 
 test("full canonical deletion scrubs signed context, replies and receipts without crossing people",async()=>{
   const phone="+12125550161", otherPhone="+12125550162", before=escaped;
   for (const [from, name] of [[phone,"Deleteari"],[otherPhone,"Keepnoa"]]) {
-    expect((await post(turn(`delete-join-${name}`,from,"friends.help","friends"))).status).toBe(200);
-    expect((await post(turn(`delete-profile-${name}`,from,`${name}, 29`,"friends"))).status).toBe(200);
+    expect((await post(turn(`delete-join-${name}`,from,"friends.help","friendship"))).status).toBe(200);
+    expect((await post(turn(`delete-profile-${name}`,from,`${name}, 29`,"friendship"))).status).toBe(200);
     for (const [i,text] of ["I enjoy hiking and cooking","Saturday afternoons work for me","Small groups are good"].entries()) {
       clock.advance(MINUTE);
-      expect((await post(turn(`delete-onboard-${name}-${i}`,from,text,"friends"))).status).toBe(200);
+      expect((await post(turn(`delete-onboard-${name}-${i}`,from,text,"friendship"))).status).toBe(200);
     }
   }
-  const open=turn("delete-open",phone,"Tell me something about the weather","friends");
+  const open=turn("delete-open",phone,"Tell me something about the weather","friendship");
   const opened=await post(open);expect(opened.status).toBe(200);
   const openBody=await opened.json() as any;expect(openBody.outcome).toBe("open");
   expect(JSON.stringify(openBody)).toContain("Deleteari");
-  const help=turn("delete-help",phone,"HELP","friends");
+  const help=turn("delete-help",phone,"HELP","friendship");
   const handled=await post(help);expect(handled.status).toBe(200);
   const helpBody=await handled.json() as any;expect(helpBody.outcome).toBe("handled");expect(helpBody.replyIds.length).toBeGreaterThan(0);
   const ack:TurnReceiptRequest={channel:help.channel,messageId:help.messageId,replyIds:helpBody.replyIds,outcome:"accepted",providerMessageIds:["owned-delete-receipt"],historyRecorded:true};
   expect((await receipt(ack)).status).toBe(200);
-  const control=turn("delete-other-person",otherPhone,"Tell me something about the weather","friends");
+  const control=turn("delete-other-person",otherPhone,"Tell me something about the weather","friendship");
   const kept=await post(control);expect(kept.status).toBe(200);const keptBody=await kept.json();
   expect((await sql`select receipt from platform.inbound where id='msg:blooio:delete-help'`)[0].receipt).not.toBeNull();
   const call=async(path:string,body:unknown,cookie?:string)=>fetchWithHost(new URL(path,server.url),{method:"POST",headers:{host:"localhost:5104","content-type":"application/json",...(cookie?{cookie}:{})},body:JSON.stringify(body)});
@@ -2041,7 +1958,7 @@ test("the Cloud turn secret is never also a staff bearer token", () => {
   const make = (o: {tokens?: string; consoleToken?: string}) => new NetworkService({url, clock, photoStorage:null, instance:"turn-secret-separation",
     env:{PLATFORM_ENV:"dev", SERVICE_TURN_SECRET:secret}, networks:[{id:"ntwrk:nyc",matchingEnabled:false}], log:()=>{}, ...o});
   expect(() => make({tokens:`admin@*:${secret}`})).toThrow(/SERVICE_TURN_SECRET must differ/);
-  expect(() => make({tokens:`reviewer@slop:other-staff-token-0001,admin@*:console-token-00000001`, consoleToken:secret})).toThrow(/SERVICE_TURN_SECRET must differ/);
+  expect(() => make({tokens:`reviewer@love:other-staff-token-0001,admin@*:console-token-00000001`, consoleToken:secret})).toThrow(/SERVICE_TURN_SECRET must differ/);
   expect(() => make({tokens:"admin@*:console-token-00000001", consoleToken:"console-token-00000001"})).not.toThrow();
 });
 
@@ -2066,7 +1983,7 @@ test("isolated route authority fences cross-realm writes and only drains exact d
   // defect is tracked explicitly and must not obscure route-authority assertions.
   const phone = "+12125550993";
   let step = 0;
-  const qa = (text:string) => ({...turn(`isolated-open-${++step}`,phone,text,"friends"),networkAuthority:authority});
+  const qa = (text:string) => ({...turn(`isolated-open-${++step}`,phone,text,"friendship"),networkAuthority:authority});
   for (const [index,text] of ["friends.help","Inez, 29","I enjoy hiking and cooking","Saturday afternoons work for me","Small groups are good"].entries()) {
     // Match the proven normal onboarding sequence: later answers arrive after the prior ask.
     if (index >= 2) clock.advance(MINUTE);
@@ -2110,7 +2027,7 @@ test("isolated route authority fences cross-realm writes and only drains exact d
   expect((await fetch(new URL(TURN_RECEIPT_PATH,server.url),{method:"POST",headers:{"content-type":"application/json",...wrongSignature},body:reorderedBody})).status).toBe(401);
   expect(escaped).toBe(escapedBeforeReceipt);
   expect((await receipt({...ack,networkAuthority:{...authority,realmId:"wrong"}})).status).toBe(403);
-  const raw = JSON.stringify({channel:input.channel,messageId:input.messageId,app:"friends",memberId:"none",itemId:null,text:"tell them hi",networkAuthority:authority});
+  const raw = JSON.stringify({channel:input.channel,messageId:input.messageId,app:publicAppId("friendship"),memberId:"none",itemId:null,text:"tell them hi",networkAuthority:authority});
   const relay = await fetch(new URL("/internal/relay",server.url),{method:"POST",headers:{"content-type":"application/json",...await svcSign(secret,{method:"POST",path:"/internal/relay",id:`${input.messageId}:relay`,body:raw,nowS:Math.floor(clock.now()/1000)})},body:raw});
   expect(relay.status).toBe(403);
   const openRelay = async (body: Record<string, unknown>, id = open.messageId) => {
@@ -2158,7 +2075,7 @@ test("isolated actions and receipts recheck the drain window after database lock
   const help = {...turn("locked-help", "+12125550994", "HELP"),networkAuthority:authority};
   const handled = await (await post(help)).json() as any;
   let step=0;
-  const qa = (text:string) => ({...turn(`locked-open-${++step}`,"+12125550995",text,"friends"),networkAuthority:authority});
+  const qa = (text:string) => ({...turn(`locked-open-${++step}`,"+12125550995",text,"friendship"),networkAuthority:authority});
   for (const [index,text] of ["friends.help","Luca, 29","I enjoy hiking and cooking","Saturday afternoons work for me","Small groups are good"].entries()) {
     // Match the proven normal onboarding sequence: later answers arrive after the prior ask.
     if (index >= 2) clock.advance(MINUTE);
@@ -2167,7 +2084,7 @@ test("isolated actions and receipts recheck the drain window after database lock
   }
   const open=qa("Tell me about the weather"), opened=await (await post(open)).json() as any;
   expect({stage:"after timed onboarding",body:opened}).toMatchObject({body:{outcome:"open"}});
-  const[memberBefore]=await sql`select participation_state,participation_window from network.members where app_id='friends'and id=${opened.memberId}`;
+  const[memberBefore]=await sql`select participation_state,participation_window from network.members where app_id='friendship'and id=${opened.memberId}`;
   const locker=new SQL({url,max:1}); let release!:()=>void, locked!:()=>void;
   const released=new Promise<void>(resolve=>{release=resolve;}), acquired=new Promise<void>(resolve=>{locked=resolve;});
   const transaction=locker.begin(async tx=>{
@@ -2197,7 +2114,7 @@ test("isolated actions and receipts recheck the drain window after database lock
       expect(row.receipt_hash).toBeNull();
       expect(Object.keys(row.action_receipts)).toHaveLength(0);
     }
-    const[memberAfter]=await sql`select participation_state,participation_window from network.members where app_id='friends'and id=${opened.memberId}`;
+    const[memberAfter]=await sql`select participation_state,participation_window from network.members where app_id='friendship'and id=${opened.memberId}`;
     expect(memberAfter).toEqual(memberBefore);
     // Expired exact replays remain denied; an accepted receipt is not an extension of the window.
     expect((await receipt(ack)).status).toBe(403);
@@ -2212,25 +2129,25 @@ test("members sharing a first name receive their own context without another per
     for (const [step, text] of ["friends.help", `${index === 2 ? "Mira" : "Noa"}, 29`, "I enjoy hiking and cooking",
       "Saturday afternoons work for me", "Small groups are good"].entries()) {
       clock.advance(MINUTE);
-      expect((await post(turn(`same-name-${index}-${step}`, phone, text, "friends"))).status).toBe(200);
+      expect((await post(turn(`same-name-${index}-${step}`, phone, text, "friendship"))).status).toBe(200);
     }
     const person = await service.accounts.personFor(phone);
     expect(person).toBeDefined();
-    const [member] = await sql`select member_id from platform.memberships where person_id=${person!.id}::uuid and app_id='friends'`;
+    const [member] = await sql`select member_id from platform.memberships where person_id=${person!.id}::uuid and app_id='friendship'`;
     memberIds.push(member.member_id);
   }
   // Controlled stored-data fixtures challenge the actual model-visible projection, not a mock filter.
-  await sql`update network.members set name='Noa Riverstone' where app_id='friends' and id=${memberIds[2]}`;
+  await sql`update network.members set name='Noa Riverstone' where app_id='friendship' and id=${memberIds[2]}`;
   await sql`insert into network.facets(app_id,id,member_id,kind,value,privacy_scope,provenance,status)
-    values('friends','same-name-private',${memberIds[1]},'fact','PRIVATE_SAME_NAME_CANARY','agent_private','said','confirmed')`;
+    values('friendship','same-name-private',${memberIds[1]},'fact','PRIVATE_SAME_NAME_CANARY','agent_private','said','confirmed')`;
   for (const [index, memberId] of memberIds.slice(0, 2).entries()) {
     const values = ["Enjoys board games", "Noa Riverstone", memberIds[2]!, "PRIVATE_SAME_NAME_CANARY"];
     for (const [item, value] of values.entries()) await sql`insert into network.facets(app_id,id,member_id,kind,value,privacy_scope,provenance,status)
-      values('friends',${`same-name-${index}-facet-${item}`},${memberId},'fact',${value},'shareable','said','confirmed')`;
+      values('friendship',${`same-name-${index}-facet-${item}`},${memberId},'fact',${value},'shareable','said','confirmed')`;
   }
   const before = escaped;
   for (const [index, phone] of phones.slice(0, 2).entries()) {
-    const response = await post(turn(`same-name-open-${index}`, phone, "Tell me about the weather", "friends"));
+    const response = await post(turn(`same-name-open-${index}`, phone, "Tell me about the weather", "friendship"));
     expect(response.status).toBe(200);
     const body = await response.json() as any;
     expect(body.outcome).toBe("open");
@@ -2249,7 +2166,7 @@ test("expired isolated updates roll back unread and surface changes after a noti
   const authority={version:1 as const,routeId:"updates-route",generation:"g1",audience:"updates-qa",realmId:"updates-qa"};
   const policy={authority,admitUntil:clock.now()+10*MINUTE,drainUntil:clock.now()+20*MINUTE};await start(policy);
   const phone="+12125550781";let step=0;
-  const qa=(text:string)=>({...turn(`updates-drain-${++step}`,phone,text,"friends"),networkAuthority:authority});
+  const qa=(text:string)=>({...turn(`updates-drain-${++step}`,phone,text,"friendship"),networkAuthority:authority});
   for(const[index,text]of["friends.help","Talia, 29","I enjoy hiking and cooking","Saturday afternoons work for me","Small groups are good"].entries()){
     if(index>=2)clock.advance(MINUTE);
     const response=await post(qa(text));expect(response.status).toBe(200);
@@ -2258,7 +2175,7 @@ test("expired isolated updates roll back unread and surface changes after a noti
   expect({stage:"updates regression open parent",body:opened}).toMatchObject({body:{outcome:"open"}});
   const person=await service.accounts.personFor(phone);expect(person).toBeDefined();
   const[item]=await sql`insert into notify.inbox_items(dedupe_key,person_id,app_id,event_type,subject_id,urgency,summary,created_at)
-    values('updates-drain-unread',${person!.id},'friends','test','updates-drain-unread','requested','Your requested update is ready.',${new Date(clock.now())})returning id`;
+    values('updates-drain-unread',${person!.id},'friendship','test','updates-drain-unread','requested','Your requested update is ready.',${new Date(clock.now())})returning id`;
   const surfaceBefore=await sql`select surface,active,last_used_at,acted,ignored,ignored_streak from notify.surface_signals where person_id=${person!.id} order by surface`;
   const locker=new SQL({url,max:1});let release!:()=>void,locked!:()=>void;
   const gate=new Promise<void>(r=>{release=r;}),acquired=new Promise<void>(r=>{locked=r;});
@@ -2283,7 +2200,7 @@ test("explicit saved-profile reads select the app without consuming onboarding o
   await service.close();
   await start();
   const phone = "+12125550991";
-  for (const app of [APPS.friends, APPS.slop]) {
+  for (const app of [APPS.friendship, APPS.love]) {
     await service.accounts.invite(app, phone);
     const person = await service.accounts.personFor(phone);
     expect(person).toBeDefined();
@@ -2294,7 +2211,7 @@ test("explicit saved-profile reads select the app without consuming onboarding o
         firstName: "Ari",
         age: 29,
         homeCity: "nyc",
-        about: app.id === "friends" ? "FRIENDS_ONLY programming and camping." : "SLOP_ONLY private dating details.",
+        about: app.id === "friendship" ? "FRIENDSHIP_ONLY programming and camping." : "LOVE_ONLY private dating details.",
         interests: ["climbing"],
         consent: { sms: true, wording: app.consent.text },
       },
@@ -2303,13 +2220,13 @@ test("explicit saved-profile reads select the app without consuming onboarding o
   }
   const person = (await service.accounts.personFor(phone))!;
   const saved = await Promise.all(
-    ["friends", "slop"].map((app) => service.accounts.store.getMembership(person.id, app as "friends" | "slop")),
+    ["friendship", "love"].map((app) => service.accounts.store.getMembership(person.id, app as "friendship" | "love")),
   );
   clock.advance(MINUTE);
-  expect((await post(turn("profile-prime-slop", phone, "Slop"))).status).toBe(200);
+  expect((await post(turn("profile-prime-love", phone, "Love"))).status).toBe(200);
   const pending = async () => {
     const rows =
-      await sql<{ id: string; state: string | { asks: unknown; members: unknown[] } }[]>`select id,state from network.network_state where id in ('friends:nyc','slop:nyc') order by id`;
+      await sql<{ id: string; state: string | { asks: unknown; members: unknown[] } }[]>`select id,state from network.network_state where id in ('friendship:nyc','love:nyc') order by id`;
     return rows.map(row => {
       const state = typeof row.state === "string" ? JSON.parse(row.state) : row.state;
       return {
@@ -2329,7 +2246,7 @@ test("explicit saved-profile reads select the app without consuming onboarding o
     });
   };
   const texts = [
-    "Please show me the Friends profile I saved; leave it unchanged.",
+    "Please show me the Friendship profile I saved; leave it unchanged.",
     "What does my Friends profile say? Please do not change anything.",
     "Show my saved profile. Do not edit it or suggest matches.",
     "Can you show me my Friends profile?",
@@ -2346,7 +2263,7 @@ test("explicit saved-profile reads select the app without consuming onboarding o
   for (const [index, text] of texts.entries()) {
     if (index === 2) {
       clock.advance(MINUTE);
-      expect((await post(turn("profile-select-friends", phone, "Friends"))).status).toBe(200);
+      expect((await post(turn("profile-select-friendship", phone, "Friendship"))).status).toBe(200);
     }
     const before = await pending();
     const spies = [...service.runtimes.values()].map((rt) => vi.spyOn(rt.net, "onInbound"));
@@ -2356,16 +2273,16 @@ test("explicit saved-profile reads select the app without consuming onboarding o
       expect(response.status).toBe(200);
       const body = (await response.json()) as any;
       expect(body.outcome).toBe("handled");
-      expect(body.app).toBe("friends");
+      expect(body.app).toBe(publicAppId("friendship"));
       expect(body.replyKind).toBe("reply");
-      expect(body.replies.join("\n")).toContain("FRIENDS_ONLY programming and camping.");
-      expect(body.replies.join("\n")).not.toContain("SLOP_ONLY");
+      expect(body.replies.join("\n")).toContain("FRIENDSHIP_ONLY programming and camping.");
+      expect(body.replies.join("\n")).not.toContain("LOVE_ONLY");
       expect(body.replies.join("\n")).toContain("I left it unchanged.");
       expect(spies.every((spy) => spy.mock.calls.length === 0)).toBe(true);
       expect(await pending()).toEqual(before);
       expect(
         await Promise.all(
-          ["friends", "slop"].map((app) => service.accounts.store.getMembership(person.id, app as "friends" | "slop")),
+          ["friendship", "love"].map((app) => service.accounts.store.getMembership(person.id, app as "friendship" | "love")),
         ),
       ).toEqual(saved);
       expect(await (await post(input)).json()).toEqual(body);
@@ -2387,20 +2304,20 @@ test("explicit saved-profile reads select the app without consuming onboarding o
   }
   const before = await pending();
   const foreign = (await (
-    await post(turn("profile-foreign", phone, "Show Maya's Friends profile", "friends"))
+    await post(turn("profile-foreign", phone, "Show Maya's Friends profile", "friendship"))
   ).json()) as any;
   expect(foreign.replies.join("\n")).toContain("own number");
-  expect(foreign.replies.join("\n")).not.toContain("FRIENDS_ONLY");
+  expect(foreign.replies.join("\n")).not.toContain("FRIENDSHIP_ONLY");
   const ambiguous = (await (
-    await post(turn("profile-ambiguous", phone, "Show my Friends and Slop profiles", "friends"))
+    await post(turn("profile-ambiguous", phone, "Show my Friends and Love profiles", "friendship"))
   ).json()) as any;
   expect(ambiguous.replies.join("\n")).toContain("Which profile");
-  expect(ambiguous.replies.join("\n")).not.toContain("FRIENDS_ONLY");
+  expect(ambiguous.replies.join("\n")).not.toContain("FRIENDSHIP_ONLY");
   const line = (await (
-    await post(turn("profile-forced-line", phone, "Show my Friends profile", "slop"))
+    await post(turn("profile-forced-line", phone, "Show my Friends profile", "love"))
   ).json()) as any;
-  expect(line.app).toBe("slop");
-  expect(line.replies.join("\n")).not.toContain("FRIENDS_ONLY");
+  expect(line.app).toBe(publicAppId("love"));
+  expect(line.replies.join("\n")).not.toContain("FRIENDSHIP_ONLY");
   expect(await pending()).toEqual(before);
   const unsigned = turn("profile-no-auth", phone, texts[0]!);
   expect(
@@ -2423,7 +2340,7 @@ test("explicit saved-profile reads select the app without consuming onboarding o
   const editSpies = [...service.runtimes.values()].map((rt) => vi.spyOn(rt.net, "onInbound"));
   try {
     const edited = await post(
-      turn("profile-edit-intent", phone, "Change my Friends profile to say I like kayaking", "friends"),
+      turn("profile-edit-intent", phone, "Change my Friends profile to say I like kayaking", "friendship"),
     );
     expect(edited.status).toBe(200);
     expect(editSpies.some((spy) => spy.mock.calls.length > 0)).toBe(true);
@@ -2431,7 +2348,7 @@ test("explicit saved-profile reads select the app without consuming onboarding o
     for (const spy of editSpies) spy.mockRestore();
   }
   const membershipBeforeGuards = await Promise.all(
-    ["friends", "slop"].map((app) => service.accounts.store.getMembership(person.id, app as "friends" | "slop")),
+    ["friendship", "love"].map((app) => service.accounts.store.getMembership(person.id, app as "friendship" | "love")),
   );
   for (const [index, [text, floor]] of ([
     ["What's my profile? I'm 15.", 15],
@@ -2442,7 +2359,7 @@ test("explicit saved-profile reads select the app without consuming onboarding o
     const compound = (await (await post(turn(`profile-compound-age-${index}`, phone, text))).json()) as any;
     expect(compound.replies.join("\n")).not.toContain("Which profile");
     expect(compound.replies.join("\n")).not.toContain("own number");
-    expect(compound.replies.join("\n")).not.toContain("FRIENDS_ONLY");
+    expect(compound.replies.join("\n")).not.toContain("FRIENDSHIP_ONLY");
     expect(await service.accounts.lowestAge(phone, person)).toBe(floor);
   }
   await service.accounts.store.setPhoneHold(phone, "recycled_number", clock.now());
@@ -2455,7 +2372,7 @@ test("explicit saved-profile reads select the app without consuming onboarding o
   await service.accounts.store.unsuppress(service.accounts.phoneHash(phone));
   await service.accounts.recordConsent({
     e164: phone,
-    app: "friends",
+    app: "friendship",
     state: "opted_out",
     source: "keyword:stop",
     wording: "STOP",
@@ -2464,14 +2381,14 @@ test("explicit saved-profile reads select the app without consuming onboarding o
   const pendingBeforeStop = await pending();
   const stopped = (await (await post(turn("profile-opted-out", phone, texts[0]!))).json()) as any;
   // Existing stopHint may send its ordinary compliance reminder; it must never disclose saved data.
-  expect(stopped.replies.join("\n")).not.toContain("FRIENDS_ONLY");
-  expect(stopped.replies.join("\n")).not.toContain("SLOP_ONLY");
+  expect(stopped.replies.join("\n")).not.toContain("FRIENDSHIP_ONLY");
+  expect(stopped.replies.join("\n")).not.toContain("LOVE_ONLY");
   expect(stopped.replies.join("\n")).not.toContain("Here is your saved");
   expect(await pending()).toEqual(pendingBeforeStop);
-  expect(await service.accounts.optedIn("friends", phone)).toBe(false);
+  expect(await service.accounts.optedIn("friendship", phone)).toBe(false);
   expect(
     await Promise.all(
-      ["friends", "slop"].map((app) => service.accounts.store.getMembership(person.id, app as "friends" | "slop")),
+      ["friendship", "love"].map((app) => service.accounts.store.getMembership(person.id, app as "friendship" | "love")),
     ),
   ).toEqual(membershipBeforeGuards);
 }, 60_000);
@@ -2503,7 +2420,7 @@ test("retention keeps the sender key of a signed turn left processing until staf
 
 test("account erasure clears the sender key of a signed turn that staff never resolved", async () => {
   const phone = "+12125550185";
-  await joinFriendsByText(phone, "erase-stuck");
+  await joinFriendshipByText(phone, "erase-stuck");
   const person = (await service.accounts.personFor(phone))!;
   const at = new Date(clock.now() - DAY);
   const expired = new Date(clock.now() - inboxKeepMs - turnTombstoneKeepMs - DAY);
@@ -2527,7 +2444,7 @@ test("account erasure clears the sender key of a signed turn that staff never re
 // spec/memberAge.md, "Commit a stated age before projecting it across apps".
 test("a signed dotted age statement lowers the durable age across apps", async () => {
   const e164 = "+16465550194";
-  for (const app of [APPS.friends, APPS.slop]) {
+  for (const app of [APPS.friendship, APPS.love]) {
     await service.accounts.invite(app, e164);
     const person = (await service.accounts.personFor(e164))!;
     const joined = await service.accounts.join(app, { e164, personId: person.id }, {
@@ -2542,19 +2459,19 @@ test("a signed dotted age statement lowers the durable age across apps", async (
     const members = await sql`select app_id as app, age from network.members where person_id=${person.id} order by app_id`;
     return { floor, members };
   };
-  const readBack = (age: number) => ({ floor: age, members: [{ app:"friends", age }, { app:"slop", age }] });
+  const readBack = (age: number) => ({ floor: age, members: [{ app:"friendship", age }, { app:"love", age }] });
 
-  const reported = await post(turn("age-dotted-reported", e164, `She said "I'm 15 y.o."`, "friends"));
+  const reported = await post(turn("age-dotted-reported", e164, `She said "I'm 15 y.o."`, "friendship"));
   expect(reported.status).toBe(200);
   expect(await ages()).toEqual(readBack(29));
   clock.advance(MINUTE);
 
-  const future = await post(turn("age-dotted-future", e164, "I'm 12 y.o., in two years.", "friends"));
+  const future = await post(turn("age-dotted-future", e164, "I'm 12 y.o., in two years.", "friendship"));
   expect(future.status).toBe(200);
   expect(await ages()).toEqual(readBack(29));
   clock.advance(MINUTE);
 
-  const own = turn("age-dotted-current", e164, "I'm 15 y.o. I live in NYC.", "friends");
+  const own = turn("age-dotted-current", e164, "I'm 15 y.o. I live in NYC.", "friendship");
   const response = await post(own);
   expect(response.status).toBe(200);
   expect(await response.json()).toMatchObject({ outcome: "handled" });
@@ -2566,7 +2483,7 @@ test("a signed dotted age statement lowers the durable age across apps", async (
 // spec/memberAge.md, "A half age needs age wording to confirm an under-13 refusal".
 test("a signed current half-age requires explicit age wording before removing a membership", async () => {
   const phone = "+12125550196";
-  const app = APPS.friends;
+  const app = APPS.friendship;
   await service.accounts.invite(app, phone);
   const person = (await service.accounts.personFor(phone))!;
   const joined = await service.accounts.join(app, { e164: phone, personId: person.id }, {
@@ -2576,22 +2493,22 @@ test("a signed current half-age requires explicit age wording before removing a 
 
   const current = async () => {
     const floor = await service.accounts.lowestAge(phone, person);
-    const [member] = await sql`select state from platform.memberships where person_id=${person.id} and app_id='friends'`;
+    const [member] = await sql`select state from platform.memberships where person_id=${person.id} and app_id='friendship'`;
     return { floor, state: member?.state };
   };
   for (const [i, text] of ["I'm 3 and I am undefeated", "I'm 12.5 miles away", "I'm 12.5 y.o., in two years",
     "I'm 16 and a quarter years old tomorrow"].entries()) {
     clock.advance(MINUTE);
-    expect((await post(turn(`signed-half-age-negative-${i}`, phone, text, "friends"))).status).toBe(200);
+    expect((await post(turn(`signed-half-age-negative-${i}`, phone, text, "friendship"))).status).toBe(200);
     expect(await current()).toEqual({ floor: 17, state: "active" });
   }
 
   clock.advance(MINUTE);
-  expect((await post(turn("signed-loose-half-age", phone, "I'm 12.5", "friends"))).status).toBe(200);
+  expect((await post(turn("signed-loose-half-age", phone, "I'm 12.5", "friendship"))).status).toBe(200);
   expect(await current()).toEqual({ floor: 13, state: "active" });
 
   clock.advance(MINUTE);
-  expect((await post(turn("signed-explicit-half-age", phone, "I'm 12.5 years old", "friends"))).status).toBe(200);
+  expect((await post(turn("signed-explicit-half-age", phone, "I'm 12.5 years old", "friendship"))).status).toBe(200);
   expect(await current()).toEqual({ floor: 12, state: "removed" });
 }, 60_000);
 
@@ -2605,7 +2522,7 @@ test("signed fractional ages distinguish an explicit current age from a height o
     ["+16465550191", "I just turned 7 1/2", 13, "active"],
     ["+16465550192", "I just turned 7.5", 13, "active"],
   ] as const;
-  const app = APPS.friends;
+  const app = APPS.friendship;
   for (const [phone, disclosure, age, expectedState = "removed"] of cases) {
     await service.accounts.invite(app, phone);
     const person = (await service.accounts.personFor(phone))!;
@@ -2615,7 +2532,7 @@ test("signed fractional ages distinguish an explicit current age from a height o
     expect(joined.ok).toBe(true);
 
     const state = async () => {
-      const [membership] = await sql`select state from platform.memberships where person_id=${person.id} and app_id='friends'`;
+      const [membership] = await sql`select state from platform.memberships where person_id=${person.id} and app_id='friendship'`;
       return membership?.state;
     };
     const controls = ["I'm 5.5", "I'm 5 1/2, slim", "I'm 12 and 3 months sober",
@@ -2623,13 +2540,13 @@ test("signed fractional ages distinguish an explicit current age from a height o
       "When I turned 7.5, I moved", `She said "${disclosure}."`];
     for (const [i, text] of controls.entries()) {
       clock.advance(MINUTE);
-      expect((await post(turn(`fraction-age-control-${phone}-${i}`, phone, text, "friends"))).status).toBe(200);
+      expect((await post(turn(`fraction-age-control-${phone}-${i}`, phone, text, "friendship"))).status).toBe(200);
       expect(await service.accounts.lowestAge(phone, person)).toBe(17);
       expect(await state()).toBe("active");
     }
 
     clock.advance(MINUTE);
-    const message = turn(`fraction-age-disclosure-${phone}`, phone, disclosure, "friends");
+    const message = turn(`fraction-age-disclosure-${phone}`, phone, disclosure, "friendship");
     expect((await post(message)).status).toBe(200);
     expect(await service.accounts.lowestAge(phone, person)).toBe(age);
     expect(await state()).toBe(expectedState);
@@ -2641,7 +2558,7 @@ test("signed fractional ages distinguish an explicit current age from a height o
 // spec/memberAge.md, "A near birthday gives an estimate for the present age".
 test("signed birthday wording keeps a distant age separate from an upcoming weekday", async () => {
   const phone = "+16465550198";
-  const app = APPS.friends;
+  const app = APPS.friendship;
   await service.accounts.invite(app, phone);
   const person = (await service.accounts.personFor(phone))!;
   const joined = await service.accounts.join(app, { e164: phone, personId: person.id }, {
@@ -2651,19 +2568,19 @@ test("signed birthday wording keeps a distant age separate from an upcoming week
 
   for (const [i, text] of ["I'll be 18 in two years", "I'm turning 18 in two years", "I turn 18 in two years"].entries()) {
     clock.advance(MINUTE);
-    expect((await post(turn(`distance-birthday-age-${i}`, phone, text, "friends"))).status).toBe(200);
+    expect((await post(turn(`distance-birthday-age-${i}`, phone, text, "friendship"))).status).toBe(200);
     expect(await service.accounts.lowestAge(phone, person)).toBe(29);
   }
 
   clock.advance(MINUTE);
-  const age = turn("upcoming-weekday-birthday", phone, "I'm 18 y.o. this Friday", "friends");
+  const age = turn("upcoming-weekday-birthday", phone, "I'm 18 y.o. this Friday", "friendship");
   expect((await post(age)).status).toBe(200);
   expect(await service.accounts.lowestAge(phone, person)).toBe(17);
 }, 60_000);
 
 test("a signed age with months projects the minor's age to other app memberships", async () => {
   const phone = "+12125550197";
-  for (const app of [APPS.friends, APPS.slop]) {
+  for (const app of [APPS.friendship, APPS.love]) {
     await service.accounts.invite(app, phone);
     const person = (await service.accounts.personFor(phone))!;
     const joined = await service.accounts.join(app, { e164: phone, personId: person.id }, {
@@ -2672,16 +2589,16 @@ test("a signed age with months projects the minor's age to other app memberships
     expect(joined.ok).toBe(true);
   }
   const person = (await service.accounts.personFor(phone))!;
-  const age = turn("fraction-age-across-apps", phone, "I'm 17 years and 3 months old.", "friends");
+  const age = turn("fraction-age-across-apps", phone, "I'm 17 years and 3 months old.", "friendship");
   expect((await post(age)).status).toBe(200);
   expect(await service.accounts.lowestAge(phone, person)).toBe(17);
   const stored = await sql`select app_id as app, age from network.members where person_id=${person.id} order by app_id`;
-  expect(stored).toEqual([{ app: "friends", age: 17 }, { app: "slop", age: 17 }]);
+  expect(stored).toEqual([{ app: "friendship", age: 17 }, { app: "love", age: 17 }]);
 }, 60_000);
 
 // spec/travelPresence.md, "Story: Tell the Network my travel dates"; spec/product/stories.md F26
 test("a corrected return date replaces the saved trip instead of leaving the old end in matching", async () => {
-  const phone = "+12125550190", otherPhone = "+12125550189", app = APPS.friends;
+  const phone = "+12125550190", otherPhone = "+12125550189", app = APPS.friendship;
   const joined = await service.accounts.join(app, { e164: phone, personId: null }, {
     firstName: "Noor", age: 34, homeCity: "nyc", consent: { sms: true, wording: app.consent.text },
   });
@@ -2734,7 +2651,7 @@ test("a member who turns Local Exchange off on the lanes page leaves exchange ma
     expect(await say("start", "hello")).toMatchObject({ app: "ntwrk", reason: "onboarding_asked" });
     const joined = await say("join", name);
     expect(joined).toMatchObject({ app: "ntwrk", reason: "joined" });
-    expect(await say("apps", "friends")).toMatchObject({ app: "ntwrk", outcome: "handled" });
+    expect(await say("apps", "friendship")).toMatchObject({ app: "ntwrk", outcome: "handled" });
     expect((await api("/api/auth/otp/start", { phone })).status).toBe(200);
     const login = await api("/api/auth/otp/verify", { phone, code });
     expect(login.status).toBe(200);
@@ -2765,27 +2682,27 @@ test("a member who turns Local Exchange off on the lanes page leaves exchange ma
   expect(await matched()).toEqual(["a bookshelf in Astoria", "free bookshelf, pickup in Astoria"]);
   const lena = await member("+12125550283", "Lena, 29");
   const lenaPerson = (await service.accounts.personFor("+12125550283"))!;
-  const lenaRow = async (app: "friends" | "ntwrk", lanesPreferences: Record<string, unknown>) => {
+  const lenaRow = async (app: "friendship" | "ntwrk", lanesPreferences: Record<string, unknown>) => {
     const row = (await service.people.getMembership(lenaPerson.id, app))!;
     await service.people.putMembership({ ...row, profile: { ...row.profile, lanesPreferences } });
   };
   const lenaListed = async () => (await loadSnapshot(sql, clock.now(), { app: "ntwrk", city: "nyc" })).exchangeItems
     ?.filter(item => item.memberId === lena.memberId).map(item => item.title) ?? [];
-  await lenaRow("friends", { publicTags: [] });
+  await lenaRow("friendship", { publicTags: [] });
   await lena.lanes({ exchangeEnabled: true });
   expect(await lena.say("post", "free desk lamp, pickup in Astoria")).toMatchObject({ reason: "exchange" });
   expect(await lenaListed()).toEqual(["free desk lamp, pickup in Astoria"]);
   await lena.lanes({ exchangeEnabled: false });
-  expect((await service.people.getMembership(lenaPerson.id, "friends"))!.profile.lanesPreferences).toEqual({ exchangeEnabled: false, publicTags: [] });
+  expect((await service.people.getMembership(lenaPerson.id, "friendship"))!.profile.lanesPreferences).toEqual({ exchangeEnabled: false, publicTags: [] });
   expect(await lenaListed()).toEqual([]);
   await lena.lanes({ exchangeEnabled: true });
   expect(await lenaListed()).toEqual(["free desk lamp, pickup in Astoria"]);
   await lenaRow("ntwrk", { exchangeEnabled: false, publicTags: [] });
   expect(await lenaListed()).toEqual(["free desk lamp, pickup in Astoria"]);
-  const lenaFriends = (await service.people.getMembership(lenaPerson.id, "friends"))!;
-  await service.people.putMembership({ ...lenaFriends, state: "removed" });
+  const lenaFriendship = (await service.people.getMembership(lenaPerson.id, "friendship"))!;
+  await service.people.putMembership({ ...lenaFriendship, state: "removed" });
   expect(await lenaListed()).toEqual([]);
-  await service.people.putMembership({ ...lenaFriends, state: "removed", profile: { ...lenaFriends.profile, lanesPreferences: { exchangeEnabled: false, publicTags: [] } } });
+  await service.people.putMembership({ ...lenaFriendship, state: "removed", profile: { ...lenaFriendship.profile, lanesPreferences: { exchangeEnabled: false, publicTags: [] } } });
   await lenaRow("ntwrk", { exchangeEnabled: true, publicTags: [] });
   expect(await lenaListed()).toEqual(["free desk lamp, pickup in Astoria"]);
   expect(await matched()).toEqual(["a bookshelf in Astoria", "free bookshelf, pickup in Astoria"]);
@@ -2805,21 +2722,21 @@ test("a lanes page save after STOP does not opt the member back in", async () =>
   };
   await say("start", "hello");
   expect(await say("join", "Rhea, 33")).toMatchObject({ app: "ntwrk", reason: "joined" });
-  await say("apps", "friends");
+  await say("apps", "friendship");
   await say("stop", "STOP");
   const person = (await service.accounts.personFor(phone))!;
   const state = async () => ({
     memberships: (await service.people.memberships(person.id)).map(m => `${m.app}:${m.state}`).sort(),
-    consent: await Promise.all((["ntwrk", "friends", "slop", "peon"] as const).map(async app => resolveConsent(await service.people.lastConsent(phone, app)))),
+    consent: await Promise.all((["ntwrk", "friendship", "love", "career"] as const).map(async app => resolveConsent(await service.people.lastConsent(phone, app)))),
     members: (await sql`select app_id, opted_out from network.members where person_id=${person.id} order by app_id`).map(r => `${r.app_id}:${r.opted_out}`),
   });
   const stopped = await state();
-  expect(stopped).toEqual({ memberships: ["friends:paused", "ntwrk:paused"], consent: Array(4).fill("opted_out"), members: ["friends:true", "ntwrk:true"] });
+  expect(stopped).toEqual({ memberships: ["friendship:paused", "ntwrk:paused"], consent: Array(4).fill("opted_out"), members: ["friendship:true", "ntwrk:true"] });
   expect((await api("/api/auth/otp/start", { phone })).status).toBe(200);
   const login = await api("/api/auth/otp/verify", { phone, code });
   expect(login.status).toBe(200);
   const cookie = login.headers.get("set-cookie")!.split(";")[0]!;
-  for (const lanes of [{ enable: ["dating", "business"] }, { disable: ["friendship"] }]) {
+  for (const lanes of [{ enable: ["love", "career"] }, { disable: ["friendship"] }]) {
     clock.advance(MINUTE);
     const saved = await api("/api/me/domains", lanes, cookie);
     expect(saved.status).toBe(403);

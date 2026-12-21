@@ -10,27 +10,27 @@ import { solveChooSiowIPFP } from "../src/sinkhorn.ts";
 import { baseMember, emptyInput, facet } from "../src/testkit.ts";
 import type { Candidate, EngineInput } from "../src/types.ts";
 import { World } from "../src/world.ts";
-import { ianaUtcOffsetHours, timezoneOk } from "../src/packs/business/rules.ts";
-import { gigBasePackValue, gigRateOk, toHourlyEquivalentCents, type GigProfile, type GigWorkerProfile } from "../src/packs/business/gig.ts";
+import { ianaUtcOffsetHours, timezoneOk } from "../src/packs/career/rules.ts";
+import { gigBasePackValue, gigRateOk, toHourlyEquivalentCents, type GigProfile, type GigWorkerProfile } from "../src/packs/career/gig.ts";
 import { chooseTimeOptions } from "../src/attention.ts";
 import { partnerPlanFor, type Plan } from "../src/plans.ts";
 import { statusFirewalledLane } from "../src/status.ts";
 import { memberReliabilityMultiplier } from "../src/filters.ts";
 import { networkGrowth } from "../src/packs/network/generators.ts";
-import { businessVectors } from "../src/packs/business/match.ts";
-import { businessPack } from "../src/packs/business/index.ts";
-import { JOB_INTENT, SEARCH_INTENT, T, type BusinessJobType } from "../src/packs/business/schema.ts";
-import { cofounderBasePackValue } from "../src/packs/business/cofounder.ts";
+import { careerVectors } from "../src/packs/career/match.ts";
+import { careerPack } from "../src/packs/career/index.ts";
+import { JOB_INTENT, SEARCH_INTENT, T, type CareerJobType } from "../src/packs/career/schema.ts";
+import { cofounderBasePackValue } from "../src/packs/career/cofounder.ts";
 import { weeklySlotBitmask, weeklySlotJaccardPm } from "../src/packs/friendship/vectors.ts";
 import { cityNeighborhoods, hoodForCity } from "../src/packs/friendship/geo.ts";
-import { friendsZoneDensity, isSparseFriendsZone } from "../src/packs/friendship/rules.ts";
-import { friendsPack } from "../src/packs/friendship/index.ts";
-import { DEFAULT_FRIENDSHIP_POLICY, FRIENDSHIP_PLANS, friendsPartnerEligible, planFriendshipWeek } from "../src/packs/friendship/planner.ts";
+import { friendshipZoneDensity, isSparseFriendshipZone } from "../src/packs/friendship/rules.ts";
+import { friendshipPack } from "../src/packs/friendship/index.ts";
+import { DEFAULT_FRIENDSHIP_POLICY, FRIENDSHIP_PLANS, friendshipPartnerEligible, planFriendshipWeek } from "../src/packs/friendship/planner.ts";
 import { groupComposer } from "../src/packs/network/generators.ts";
-import { SLOP_DEFAULT_OPTIONS } from "../src/packs/dating/options.ts";
-import type { SlopProfile } from "../src/packs/dating/profile.ts";
-import { dateDistanceDecayPermille, datePackValue, slotGradientPermille } from "../src/packs/dating/score.ts";
-import { cellOfZip } from "../src/packs/dating/zips.ts";
+import { LOVE_DEFAULT_OPTIONS } from "../src/packs/love/options.ts";
+import type { LoveProfile } from "../src/packs/love/profile.ts";
+import { loveDistanceDecayPermille, lovePackValue, slotGradientPermille } from "../src/packs/love/score.ts";
+import { cellOfZip } from "../src/packs/love/zips.ts";
 
 const NOW = fromLocal(2026, 11, 16, 10, "America/New_York");
 
@@ -235,14 +235,14 @@ describe("core engine matchmaking criteria upgrades", () => {
   });
 });
 
-describe("business pack upgrades (peon)", () => {
+describe("business pack upgrades (career)", () => {
   test("timezoneOk tolerates <= 3h UTC offset difference and rejects wide gaps", () => {
     expect(ianaUtcOffsetHours("America/New_York")).toBe(-5);
     expect(ianaUtcOffsetHours("America/Chicago")).toBe(-6);
     expect(ianaUtcOffsetHours("America/Los_Angeles")).toBe(-8);
     const cand = (tz: string) => ({
       kind: "candidate" as const, id: "c1", families: ["eng"], skills: new Map(), modes: new Set(["remote" as const]),
-      areas: new Set<string>(), jobTypes: new Set<BusinessJobType>(), timezones: new Set([tz]), creds: new Set<string>(), excluded: new Set<string>(),
+      areas: new Set<string>(), jobTypes: new Set<CareerJobType>(), timezones: new Set([tz]), creds: new Set<string>(), excluded: new Set<string>(),
       searching: true, fakeCue: false, market: "nyc" as const,
     });
     const job = (tz: string) => ({
@@ -279,9 +279,9 @@ describe("business pack upgrades (peon)", () => {
     const buildGigWorld = (posterNoShows: number) => {
       const input = emptyInput(NOW);
       input.members.push(
-        baseMember("p1", { homeCity: "nyc", apps: ["peon"] }),
-        Object.assign(baseMember("gig:p1:1", { homeCity: "nyc", apps: ["peon"] }), { seatOwner: "p1" }),
-        baseMember("w1", { homeCity: "nyc", apps: ["peon"] }),
+        baseMember("p1", { homeCity: "nyc", apps: ["career"] }),
+        Object.assign(baseMember("gig:p1:1", { homeCity: "nyc", apps: ["career"] }), { seatOwner: "p1" }),
+        baseMember("w1", { homeCity: "nyc", apps: ["career"] }),
       );
       input.reliability = {
         p1: { noShows: posterNoShows, completedSinceLastNoShow: 0, strikes: posterNoShows > 0 ? 4 : 0 },
@@ -292,10 +292,10 @@ describe("business pack upgrades (peon)", () => {
         facet("w1", 0, "fact", "Worker", [`${T.entity}gig_worker`, `${T.gigCategory}dev_design`, `${T.skill}figma:4`, `${T.gigFloor}hourly:5000`, `${T.mode}remote`, T.gigPhoneVerified]),
       );
       input.intents.push(
-        { id: "ig1", memberId: "gig:p1:1", app: "peon", category: "professional", objective: "Gig: Design", details: "peon:gig", status: "active", createdAt: NOW - DAY, horizonDays: 14 },
-        { id: "iw1", memberId: "w1", app: "peon", category: "professional", objective: "Seek gigs", details: "peon:gig_search", status: "active", createdAt: NOW - DAY, horizonDays: 14 },
+        { id: "ig1", memberId: "gig:p1:1", app: "career", category: "professional", objective: "Gig: Design", details: "career:gig", status: "active", createdAt: NOW - DAY, horizonDays: 14 },
+        { id: "iw1", memberId: "w1", app: "career", category: "professional", objective: "Seek gigs", details: "career:gig_search", status: "active", createdAt: NOW - DAY, horizonDays: 14 },
       );
-      return new World(input, resolveConfig({ cities: ["nyc"] }), localEmbed, businessPack);
+      return new World(input, resolveConfig({ cities: ["nyc"] }), localEmbed, careerPack);
     };
 
     const wClean = buildGigWorld(0);
@@ -311,9 +311,9 @@ describe("business pack upgrades (peon)", () => {
     const buildHireWorld = (answeredCount: number) => {
       const input = emptyInput(NOW);
       input.members.push(
-        baseMember("j1", { homeCity: "nyc", apps: ["peon"] }),
-        baseMember("c1", { homeCity: "nyc", apps: ["peon"] }),
-        baseMember("c2", { homeCity: "nyc", apps: ["peon"] }),
+        baseMember("j1", { homeCity: "nyc", apps: ["career"] }),
+        baseMember("c1", { homeCity: "nyc", apps: ["career"] }),
+        baseMember("c2", { homeCity: "nyc", apps: ["career"] }),
       );
       input.facets.push(
         facet("j1", 0, "fact", "Job", [`${T.entity}job`, `${T.company}acme`, T.verified, `${T.family}eng`, `${T.seniority}3`, `${T.pay}120-160`, `${T.mode}remote`, `${T.openings}2`, `${T.must}python:3`]),
@@ -321,8 +321,8 @@ describe("business pack upgrades (peon)", () => {
         facet("c2", 0, "fact", "Cand2", [`${T.entity}candidate`, `${T.family}eng`, `${T.seniority}3`, `${T.floor}110`, `${T.mode}remote`, `${T.auth}yes`, `${T.skill}python:4`]),
       );
       input.intents.push(
-        { id: "ij1", memberId: "j1", app: "peon", category: "professional", objective: "Hire: Eng", details: JOB_INTENT, status: "active", createdAt: NOW - 10 * DAY, horizonDays: 60 },
-        { id: "ic1", memberId: "c1", app: "peon", category: "professional", objective: "Find role", details: SEARCH_INTENT, status: "active", createdAt: NOW - 10 * DAY, horizonDays: 60 },
+        { id: "ij1", memberId: "j1", app: "career", category: "professional", objective: "Hire: Eng", details: JOB_INTENT, status: "active", createdAt: NOW - 10 * DAY, horizonDays: 60 },
+        { id: "ic1", memberId: "c1", app: "career", category: "professional", objective: "Find role", details: SEARCH_INTENT, status: "active", createdAt: NOW - 10 * DAY, horizonDays: 60 },
       );
       input.interactions = Array.from({ length: 4 }, (_, idx) => ({
         id: `int_${idx}`,
@@ -333,7 +333,7 @@ describe("business pack upgrades (peon)", () => {
         outcome: idx < answeredCount ? "completed" as const : "expired" as const,
         acceptedBy: idx < answeredCount ? ["c2", "j1"] : ["c2"],
       }));
-      return new World(input, resolveConfig({ cities: ["nyc"] }), localEmbed, businessPack);
+      return new World(input, resolveConfig({ cities: ["nyc"] }), localEmbed, careerPack);
     };
 
     const wResponsive = buildHireWorld(4);
@@ -342,26 +342,26 @@ describe("business pack upgrades (peon)", () => {
     const pJ1 = wResponsive.match.profileIn("j1", "Hire")!;
     const pC1G = wGhosting.match.profileIn("c1", "Hire")!;
     const pJ1G = wGhosting.match.profileIn("j1", "Hire")!;
-    expect(businessVectors.packValue!(wResponsive, pC1, pJ1)).toBeGreaterThan(businessVectors.packValue!(wGhosting, pC1G, pJ1G));
+    expect(careerVectors.packValue!(wResponsive, pC1, pJ1)).toBeGreaterThan(careerVectors.packValue!(wGhosting, pC1G, pJ1G));
 
     const cofInput = emptyInput(NOW);
     cofInput.members.push(
-      baseMember("f_nyc", { homeCity: "nyc", apps: ["peon"] }),
-      baseMember("f_miami", { homeCity: "miami", apps: ["peon"] }),
-      baseMember("f_sf", { homeCity: "sf", apps: ["peon"] }),
+      baseMember("f_nyc", { homeCity: "nyc", apps: ["career"] }),
+      baseMember("f_miami", { homeCity: "miami", apps: ["career"] }),
+      baseMember("f_sf", { homeCity: "sf", apps: ["career"] }),
     );
     for (const id of ["f_nyc", "f_miami", "f_sf"]) {
       cofInput.intents.push({
-        id: `cof_${id}`, memberId: id, app: "peon", category: "professional",
+        id: `cof_${id}`, memberId: id, app: "career", category: "professional",
         objective: cofounderIntentObjective, details: cofounderIntentDetails, status: "active", createdAt: NOW - DAY, horizonDays: 60,
       });
     }
     cofInput.facets.push(
-      { id: "s1", memberId: "f_nyc", app: "peon", kind: "skill", value: "systems", tags: ["systems", "cofounder:remote:ok"], scope: "matchable", provenance: "said", confidence: 1, confirmedByMember: true },
-      { id: "s2", memberId: "f_miami", app: "peon", kind: "skill", value: "sales", tags: ["sales", "cofounder:remote:ok"], scope: "matchable", provenance: "said", confidence: 1, confirmedByMember: true },
-      { id: "s3", memberId: "f_sf", app: "peon", kind: "skill", value: "sales", tags: ["sales", "cofounder:remote:ok"], scope: "matchable", provenance: "said", confidence: 1, confirmedByMember: true },
+      { id: "s1", memberId: "f_nyc", app: "career", kind: "skill", value: "systems", tags: ["systems", "cofounder:remote:ok"], scope: "matchable", provenance: "said", confidence: 1, confirmedByMember: true },
+      { id: "s2", memberId: "f_miami", app: "career", kind: "skill", value: "sales", tags: ["sales", "cofounder:remote:ok"], scope: "matchable", provenance: "said", confidence: 1, confirmedByMember: true },
+      { id: "s3", memberId: "f_sf", app: "career", kind: "skill", value: "sales", tags: ["sales", "cofounder:remote:ok"], scope: "matchable", provenance: "said", confidence: 1, confirmedByMember: true },
     );
-    const wCof = new World(cofInput, resolveConfig({ cities: ["nyc", "miami", "sf"] }), localEmbed, businessPack);
+    const wCof = new World(cofInput, resolveConfig({ cities: ["nyc", "miami", "sf"] }), localEmbed, careerPack);
     const pNyc = wCof.match.profileIn("f_nyc", "Cofounder")!;
     const pMiami = wCof.match.profileIn("f_miami", "Cofounder")!;
     const pSf = wCof.match.profileIn("f_sf", "Cofounder")!;
@@ -382,11 +382,11 @@ describe("friendship, network circle, and dating pack upgrades", () => {
       baseMember("mon2", { homeCity: "nyc" }),
     );
     input.facets.push(
-      facet("mon", 0, "fact", "mon", ["friends:free:mon_eve"]),
-      facet("thu", 0, "fact", "thu", ["friends:free:thu_eve"]),
-      facet("mon2", 0, "fact", "mon2", ["friends:free:mon_eve"]),
+      facet("mon", 0, "fact", "mon", ["friendship:free:mon_eve"]),
+      facet("thu", 0, "fact", "thu", ["friendship:free:thu_eve"]),
+      facet("mon2", 0, "fact", "mon2", ["friendship:free:mon_eve"]),
     );
-    const w = new World(input, resolveConfig({ cities: ["nyc"] }), localEmbed, friendsPack);
+    const w = new World(input, resolveConfig({ cities: ["nyc"] }), localEmbed, friendshipPack);
     const mMon = weeklySlotBitmask(w, "mon");
     const mThu = weeklySlotBitmask(w, "thu");
     const mMon2 = weeklySlotBitmask(w, "mon2");
@@ -400,7 +400,7 @@ describe("friendship, network circle, and dating pack upgrades", () => {
     expect(mission?.borough).not.toBe("Manhattan");
   });
 
-  test("friends relaxes group_first in sparse zone (<6) for verified 1:1 activity partners while keeping teen invariants intact", () => {
+  test("friendship relaxes group_first in sparse zone (<6) for verified 1:1 activity partners while keeping teen invariants intact", () => {
     const input = emptyInput(NOW);
     input.teenIntros = true;
     for (const id of ["t1", "t2"]) {
@@ -414,14 +414,14 @@ describe("friendship, network circle, and dating pack upgrades", () => {
       }));
       input.presence.push({ memberId: id, city: "nyc", type: "home", areas: ["Astoria"] });
       input.facets.push(
-        facet(id, 0, "interest", "climbing", ["climbing", "friends:gender:woman", "friends:open_gender:anyone", "friends:free:sat_pm"]),
+        facet(id, 0, "interest", "climbing", ["climbing", "friendship:gender:woman", "friendship:open_gender:anyone", "friendship:free:sat_pm"]),
         facet(id, 1, "fact", "verified", ["verify:age:pass", "verify:liveness:pass"]),
       );
     }
-    const wSparse = new World(input, resolveConfig({ cities: ["nyc"] }), localEmbed, friendsPack);
-    expect(friendsZoneDensity(wSparse, "t1")).toBe(2);
-    expect(isSparseFriendsZone(wSparse, "t1")).toBe(true);
-    expect(friendsPartnerEligible(wSparse, "t1", "t2", "hobby")).toBe(true);
+    const wSparse = new World(input, resolveConfig({ cities: ["nyc"] }), localEmbed, friendshipPack);
+    expect(friendshipZoneDensity(wSparse, "t1")).toBe(2);
+    expect(isSparseFriendshipZone(wSparse, "t1")).toBe(true);
+    expect(friendshipPartnerEligible(wSparse, "t1", "t2", "hobby")).toBe(true);
 
     const adultInput = emptyInput(NOW);
     for (let i = 0; i < 6; i++) {
@@ -433,13 +433,13 @@ describe("friendship, network circle, and dating pack upgrades", () => {
       }));
       adultInput.presence.push({ memberId: id, city: "nyc", type: "home", areas: ["Astoria"] });
       adultInput.facets.push(
-        facet(id, 0, "interest", "climbing", ["climbing", "friends:gender:woman", "friends:open_gender:anyone", "friends:free:sat_pm"]),
+        facet(id, 0, "interest", "climbing", ["climbing", "friendship:gender:woman", "friendship:open_gender:anyone", "friendship:free:sat_pm"]),
         facet(id, 1, "fact", "verified", ["verify:age:pass", "verify:liveness:pass"]),
       );
     }
-    const wDense = new World(adultInput, resolveConfig({ cities: ["nyc"] }), localEmbed, friendsPack);
-    expect(isSparseFriendsZone(wDense, "a0")).toBe(false);
-    expect(friendsPartnerEligible(wDense, "a0", "a1", "hobby")).toBe(false);
+    const wDense = new World(adultInput, resolveConfig({ cities: ["nyc"] }), localEmbed, friendshipPack);
+    expect(isSparseFriendshipZone(wDense, "a0")).toBe(false);
+    expect(friendshipPartnerEligible(wDense, "a0", "a1", "hobby")).toBe(false);
 
     const badGap = emptyInput(NOW);
     badGap.members.push(
@@ -449,12 +449,12 @@ describe("friendship, network circle, and dating pack upgrades", () => {
     for (const id of ["t1", "a9"]) {
       badGap.presence.push({ memberId: id, city: "nyc", type: "home", areas: ["Astoria"] });
       badGap.facets.push(
-        facet(id, 0, "interest", "climbing", ["climbing", "friends:gender:woman", "friends:open_gender:anyone", "friends:free:sat_pm"]),
+        facet(id, 0, "interest", "climbing", ["climbing", "friendship:gender:woman", "friendship:open_gender:anyone", "friendship:free:sat_pm"]),
         facet(id, 1, "fact", "verified", ["verify:age:pass", "verify:liveness:pass"]),
       );
     }
-    const wBadGap = new World(badGap, resolveConfig({ cities: ["nyc"] }), localEmbed, friendsPack);
-    expect(friendsPartnerEligible(wBadGap, "t1", "a9", "hobby")).toBe(false);
+    const wBadGap = new World(badGap, resolveConfig({ cities: ["nyc"] }), localEmbed, friendshipPack);
+    expect(friendshipPartnerEligible(wBadGap, "t1", "a9", "hobby")).toBe(false);
   });
 
   test("network groupComposer assigns host role to adult initiator, never to minors, and requires >= ceil(size/2) theme match", () => {
@@ -489,8 +489,8 @@ describe("friendship, network circle, and dating pack upgrades", () => {
     }
   });
 
-  test("dating datePackValue applies multi-slot gradient (0 < 1 < 2+) and soft distance decay inside radius", () => {
-    const baseProf = (id: string, free: SlopProfile["free"], zip?: string): SlopProfile => ({
+  test("dating lovePackValue applies multi-slot gradient (0 < 1 < 2+) and soft distance decay inside radius", () => {
+    const baseProf = (id: string, free: LoveProfile["free"], zip?: string): LoveProfile => ({
       id,
       age: 30,
       adult: true,
@@ -527,26 +527,26 @@ describe("friendship, network circle, and dating pack upgrades", () => {
     const b2 = baseProf("b2", ["thu_eve", "fri_eve"], "10003");
     expect(slotGradientPermille(a, b1)).toBe(960);
     expect(slotGradientPermille(a, b2)).toBe(1000);
-    const v0 = datePackValue(a, b0, SLOP_DEFAULT_OPTIONS);
-    const v1 = datePackValue(a, b1, SLOP_DEFAULT_OPTIONS);
-    const v2 = datePackValue(a, b2, SLOP_DEFAULT_OPTIONS);
+    const v0 = lovePackValue(a, b0, LOVE_DEFAULT_OPTIONS);
+    const v1 = lovePackValue(a, b1, LOVE_DEFAULT_OPTIONS);
+    const v2 = lovePackValue(a, b2, LOVE_DEFAULT_OPTIONS);
     expect(v0).toBeLessThan(v1);
     expect(v1).toBeLessThan(v2);
 
     const near = baseProf("near", ["thu_eve", "fri_eve"], "10003");
     const far = baseProf("far", ["thu_eve", "fri_eve"], "11354");
-    expect(dateDistanceDecayPermille(a, near, SLOP_DEFAULT_OPTIONS)).toBe(1000);
-    expect(dateDistanceDecayPermille(a, far, SLOP_DEFAULT_OPTIONS)).toBeLessThan(1000);
-    expect(datePackValue(a, near, SLOP_DEFAULT_OPTIONS)).toBeGreaterThan(datePackValue(a, far, SLOP_DEFAULT_OPTIONS));
+    expect(loveDistanceDecayPermille(a, near, LOVE_DEFAULT_OPTIONS)).toBe(1000);
+    expect(loveDistanceDecayPermille(a, far, LOVE_DEFAULT_OPTIONS)).toBeLessThan(1000);
+    expect(lovePackValue(a, near, LOVE_DEFAULT_OPTIONS)).toBeGreaterThan(lovePackValue(a, far, LOVE_DEFAULT_OPTIONS));
   });
 
 test("completed interviews count as employer answers and candidate silence does not count as sent", () => {
   const build = (interactions: EngineInput["interactions"]) => {
     const input = emptyInput(NOW);
     input.members.push(
-      baseMember("j1", { homeCity: "nyc", apps: ["peon"] }),
-      baseMember("c1", { homeCity: "nyc", apps: ["peon"] }),
-      baseMember("c2", { homeCity: "nyc", apps: ["peon"] }),
+      baseMember("j1", { homeCity: "nyc", apps: ["career"] }),
+      baseMember("c1", { homeCity: "nyc", apps: ["career"] }),
+      baseMember("c2", { homeCity: "nyc", apps: ["career"] }),
     );
     input.facets.push(
       facet("j1", 0, "fact", "Job", [`${T.entity}job`, `${T.company}acme`, T.verified, `${T.family}eng`, `${T.seniority}3`, `${T.pay}120-160`, `${T.mode}remote`, `${T.openings}2`, `${T.must}python:3`]),
@@ -554,12 +554,12 @@ test("completed interviews count as employer answers and candidate silence does 
       facet("c2", 0, "fact", "Cand2", [`${T.entity}candidate`, `${T.family}eng`, `${T.seniority}3`, `${T.floor}110`, `${T.mode}remote`, `${T.auth}yes`, `${T.skill}python:4`]),
     );
     input.intents.push(
-      { id: "ij1", memberId: "j1", app: "peon", category: "professional", objective: "Hire: Eng", details: JOB_INTENT, status: "active", createdAt: NOW - 10 * DAY, horizonDays: 60 },
-      { id: "ic1", memberId: "c1", app: "peon", category: "professional", objective: "Find role", details: SEARCH_INTENT, status: "active", createdAt: NOW - 10 * DAY, horizonDays: 60 },
+      { id: "ij1", memberId: "j1", app: "career", category: "professional", objective: "Hire: Eng", details: JOB_INTENT, status: "active", createdAt: NOW - 10 * DAY, horizonDays: 60 },
+      { id: "ic1", memberId: "c1", app: "career", category: "professional", objective: "Find role", details: SEARCH_INTENT, status: "active", createdAt: NOW - 10 * DAY, horizonDays: 60 },
     );
     input.interactions = interactions;
-    const w = new World(input, resolveConfig({ cities: ["nyc"] }), localEmbed, businessPack);
-    return businessVectors.packValue!(w, w.match.profileIn("c1", "Hire")!, w.match.profileIn("j1", "Hire")!);
+    const w = new World(input, resolveConfig({ cities: ["nyc"] }), localEmbed, careerPack);
+    return careerVectors.packValue!(w, w.match.profileIn("c1", "Hire")!, w.match.profileIn("j1", "Hire")!);
   };
   const rec = (idx: number, outcome: "completed" | "expired", acceptedBy?: string[]) => ({
     id: `int_${idx}`, kind: "intro" as const, category: "professional" as const,

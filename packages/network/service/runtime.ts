@@ -6,7 +6,7 @@
 //  - Every query on a network table runs in a transaction with `set_config('app.app_id', <app>, true)`
 //    (scoped()), so the service works under the network_service role, whose row-level security shows
 //    one app per transaction (audit network-service-M1). Every row also names its app explicitly.
-//  - What a unit produced (messages, events, blocks, engine runs, network capital events, opt-outs, a
+//  - What a unit produced (messages, events, blocks, engine runs, opt-outs, a
 //    forget) is written in the same transaction as the Network state. With the Blooio adapter the sends
 //    go into the persisted queue (platform.outbound) in that transaction too, and the queue delivers
 //    after the commit, checking the platform consent ledger, the member's opt-out and the person cap
@@ -17,92 +17,91 @@
 //    network-service-2).
 //  - Nothing here reads another app's rows; the person cap across apps (service.ts) goes through a
 //    SECURITY DEFINER function that returns ids only.
-import { canonicalizeLegacyTag, canonicalizeTagInput, CITY_TZ, DAY, HOUR, isBusinessDomain, isCity, isDatingDomain, LeakGuard, timeZoneOf } from "@thenetwork/core";
+import { canonicalizeLegacyTag, canonicalizeTagInput, CITY_TZ, DAY, HOUR, isCareerDomain, isCity, isLoveDomain, LeakGuard, timeZoneOf } from "@thenetwork/core";
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { calendarBridgeOwnerAllowed, calendarSchedulingPurpose } from "../../core/src/generated/calendarFreeBusy.ts";
-import type { CalendarSchedulingObservation, CalendarSchedulingOwner } from "../../core/src/svc/calendar-scheduling.ts";
+import { calendarBridgeOwnerAllowed, calendarSchedulingPurpose } from "@thenetwork/core/rules/calendarFreeBusy";
+import type { CalendarSchedulingObservation, CalendarSchedulingOwner } from "@thenetwork/core/svc/calendar-scheduling";
 import { schedulingCalendarMembers, type CalendarSchedulingBridge, type CalendarSchedulingTarget } from "./calendar-scheduling.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import type { City, CityId, Clock, MemberId, ReliabilityEvidence, StructuredTagRecord, VenueFeedbackReport, VenueRecord, WorldSnapshot } from "@thenetwork/core";
 import type { RunRecord } from "@thenetwork/core";
 import type { InitialInviteReceipt, NetworkContext, SimMessage } from "@thenetwork/core";
-import { matchingDisabledByRegistry, startupPlan, tickRepairsProjection, tickRunsFollowup } from "../../core/src/generated/runtimeUnit.ts";
-import { legacyIntentReconciliationDue } from "../../core/src/generated/standingIntentManagement.ts";
-import { relayConsentStale, relayRecordMayDispatch } from "../../core/src/generated/relayDecision.ts";
-import { cofounderBoundIntentCurrent, cofounderDeliveryAllowed, cofounderDeliveryIdPrefix, cofounderIntentEligible, cofounderPairCurrent } from "../../core/src/generated/cofounderDispatch.ts";
-import { hireContactAllowed, managerQuestionDeadline, managerQuestionDeliveryCurrent } from "../../core/src/generated/peonHireDispatch.ts";
-import { probeResponseMs } from "../../core/src/generated/probeDispatch.ts";
-import { slopPairContactAllowed } from "../../core/src/generated/datingRadius.ts";
-import { cofounderIntentObjective } from "../../core/src/generated/cofounderIntent.ts";
-import { lateArrivalRosterReady, lateArrivalText, lateArrivalWindow } from "../../core/src/generated/groupLateArrival.ts";
-import { bookingNoticeReceived, canResolveAttendance, feedbackDelayMs, meetingFeedbackCandidate, restoreAttendance, settlementDelayDays, settlementDelayMs } from "../../core/src/generated/meetingSettlement.ts";
+import { matchingDisabledByRegistry, startupPlan, tickRepairsProjection, tickRunsFollowup } from "@thenetwork/core/rules/runtimeUnit";
+import { legacyIntentReconciliationDue } from "@thenetwork/core/rules/standingIntentManagement";
+import { relayConsentStale, relayRecordMayDispatch } from "@thenetwork/core/rules/relayDecision";
+import { cofounderBoundIntentCurrent, cofounderDeliveryAllowed, cofounderDeliveryIdPrefix, cofounderIntentEligible, cofounderPairCurrent } from "@thenetwork/core/rules/cofounderDispatch";
+import { hireContactAllowed, managerQuestionDeadline, managerQuestionDeliveryCurrent } from "@thenetwork/core/rules/careerHireDispatch";
+import { probeResponseMs } from "@thenetwork/core/rules/probeDispatch";
+import { lovePairContactAllowed } from "@thenetwork/core/rules/loveRadius";
+import { cofounderIntentObjective } from "@thenetwork/core/rules/cofounderIntent";
+import { lateArrivalRosterReady, lateArrivalText, lateArrivalWindow } from "@thenetwork/core/rules/groupLateArrival";
+import { bookingNoticeReceived, canResolveAttendance, feedbackDelayMs, meetingFeedbackCandidate, restoreAttendance, settlementDelayDays, settlementDelayMs } from "@thenetwork/core/rules/meetingSettlement";
 import { isLateArrivalPairBooking, parseLateArrivalDeliveryId } from "../src/group-late-arrival.ts";
 import { bookedUpdateKey, rescheduleOfferKey, RESCHEDULE_QUEUE_PREFIX } from "../src/rescheduling.ts";
 import { standingIntentLive } from "../../core/src/standing-intent.ts";
 import { standingEvidenceKey } from "@thenetwork/engine/src/match/standing.ts";
 import { buildWorld, localEmbed, resolveConfig, type EngineConfigInput } from "@thenetwork/engine";
-import type { DateStandingValidity } from "@thenetwork/engine/src/packs/slop/standing.ts";
-import { inviteJoinNoticeLifetimeMs } from "../../core/src/generated/outreachPolicy.ts";
+import type { LoveStandingValidity } from "@thenetwork/engine/src/packs/love/standing.ts";
+import { inviteJoinNoticeLifetimeMs } from "@thenetwork/core/rules/outreachPolicy";
 import {
   contextActiveItemCount, contextFacetEligible, contextFacetKept, contextFacetSizeLimit, contextItemLabel, contextMatchItemShown, contextMode, contextSinglePlayer,
   initial as initialContext, step as stepContext, type ContextMode,
-} from "../../core/src/generated/sharedContext.ts";
-import { bookedReminderKey, bookingNoticeReceiptKey, ConsentNetwork, gatheringRepeatOppPrefix, gatheringRepeatProbeKey, meetingFeedbackKey, pendingSlopIntroductions, presentInCity, presentInNyc, relayDispatchCheck, replacementProbeKey, reviewApproved, reviewStateOf, storedTeenStop, storedCalendarOwnerOptedIn, storedInviteNoticePartyCurrent, storedLateArrivalCurrent, type ActionResult, type NetworkOptions, type NetworkState, type StoredStandingIntentChange } from "../src/network.ts";
+} from "@thenetwork/core/rules/sharedContext";
+import { bookedReminderKey, bookingNoticeReceiptKey, ConsentNetwork, gatheringRepeatOppPrefix, gatheringRepeatProbeKey, meetingFeedbackKey, NETWORK_STATE_VERSION, pendingLoveIntroductions, presentInCity, presentInNyc, relayDispatchCheck, replacementProbeKey, reviewApproved, reviewStateOf, storedTeenStop, storedCalendarOwnerOptedIn, storedInviteNoticePartyCurrent, storedLateArrivalCurrent, type ActionResult, type NetworkOptions, type NetworkState, type StoredStandingIntentChange } from "../src/network.ts";
 import { interruptionFeedbackKey } from "../src/interruption-feedback.ts";
 import { recordReliabilityChange, reliabilityEvidenceMoreRestrictive, type MemberReliabilityChange } from "../src/member-reliability.ts";
 import { planProbeReceiptSlot, probeReplyReceiptKey } from "../src/network.ts";
 import { appTagFacet } from "../src/apphooks.ts";
-import { hireSeatCurrent, readHireEvidence } from "../src/peon-hire-dispatch.ts";
+import { hireSeatCurrent, readHireEvidence } from "../src/career-hire-dispatch.ts";
 import { lockPeerOpportunityContact } from "./peer-opportunity-admission.ts";
 import type { AppliedProfileFactEdit } from "./profile-fact-edits.ts";
 import { RELAY_SWAP_TTL_MS, SWAP_WITHDRAWN, type RelayCanonical } from "../src/relay.ts";
-import { loadRelayRows, PgStore, runStored, runTick, type NetworkStore } from "../src/store.ts";
-import { capitalWiring, replayCapitalEvents, type CapitalEvent } from "../src/capital.ts";
-import type { AppId, AppInfo } from "../../platform/src/apps.ts";
-import { applyVenueFeedbackPg, upsertWorkIntro } from "../../platform/src/venue-store.ts";
+import { PgStore, runStored, runTick, type NetworkStore } from "../src/store.ts";
+import type { AppId, AppInfo } from "@thenetwork/platform/apps";
+import { applyVenueFeedbackPg, upsertWorkIntro } from "@thenetwork/platform/venue-store";
 import { automatedFacetPredicate, birthColumns, effectiveAgeOf, effectiveParticipation, facetOf, intentOf, loadSnapshot, presenceOf, type AgeRow } from "./snapshot.ts";
 import { reconcileLegacyIntentRows } from "./standing-intent-reconciliation.ts";
 import { appWiring, type AppWiring } from "./packs.ts";
 import { collectedReplyGuard, currentBookingReceipt, currentBookingReceipts, DryRunAdapter, WAITING_STATUSES, type ChannelAdapter, type Delivery, type Outbound } from "./channel.ts";
-import { normalizeAddress } from "../../blooio/src/phone.ts";
+import { normalizeAddress } from "@thenetwork/blooio/phone";
 import type { InboundTurn, CollectedReply, AtomicReplyReason } from "./inbox.ts";
 import { BOUNDED_HOME_HELP_PROMPT } from "./bounded-home-help-intake.ts";
 import { homeHelpNoticeId, lockHomeHelpNoticeRoster } from "./bounded-home-help-delivery.ts";
 import { gatheringInvitationAdmission } from "./monthly-gathering-delivery.ts";
 import { gatheringNoticeAdmission } from "./monthly-gathering-notices.ts";
 import { currentGatheringRepeatSources, gatheringMatchSourceCurrent, lockGatheringMatchSource } from "./monthly-gathering-match-authority.ts";
-import { gatheringRepeatContactAllowed } from "../../core/src/generated/gatheringRepeatDelivery.ts";
-import type { TurnContext } from "../../core/src/svc/contract.ts";
+import { gatheringRepeatContactAllowed } from "@thenetwork/core/rules/gatheringRepeatDelivery";
+import type { TurnContext } from "@thenetwork/core/svc/contract";
 import { canBeMatched } from "../../core/src/policy.ts";
 import { earliestDayKeyOf, latestDayKeyOf } from "../../core/src/birth-date.ts";
-import { groupAgeAllowed, teenPartnerAge, teenReady } from "../../core/src/generated/friendIntroAge.ts";
-import { teenFriendApp, teenFriendCategory } from "../../core/src/generated/matchLane.ts";
-import { personMinorSignalOpen } from "../../core/src/generated/safetyCase.ts";
-import { recordedChatAge } from "../../core/src/generated/memberAge.ts";
-import { profileAgeCounts } from "../../core/src/generated/siteEnrollment.ts";
-import { lockPersonPhone, lockPersonPhones, PgPeopleStore } from "../../platform/src/pg-store.ts";
-import { atomicMemberReplyMatches, collectedReplyMayLeave } from "../../core/src/generated/signedInbox.ts";
-import type { RecordedMemberAge } from "../../platform/src/store.ts";
-import type { Accounts } from "../../platform/src/accounts.ts";
-import type { HeldMemberInvitation, ReferralJoin } from "../../platform/src/invite-links.ts";
+import { groupAgeAllowed, teenPartnerAge, teenReady } from "@thenetwork/core/rules/friendIntroAge";
+import { teenFriendApp, teenFriendCategory } from "@thenetwork/core/rules/matchLane";
+import { personMinorSignalOpen } from "@thenetwork/core/rules/safetyCase";
+import { recordedChatAge } from "@thenetwork/core/rules/memberAge";
+import { profileAgeCounts } from "@thenetwork/core/rules/siteEnrollment";
+import { lockPersonPhone, lockPersonPhones, PgPeopleStore } from "@thenetwork/platform/postgres";
+import { atomicMemberReplyMatches, collectedReplyMayLeave } from "@thenetwork/core/rules/signedInbox";
+import type { RecordedMemberAge } from "@thenetwork/platform/store";
+import type { Accounts } from "@thenetwork/platform/accounts";
+import type { HeldMemberInvitation, ReferralJoin } from "@thenetwork/platform/invite-links";
 import { inviteReviewContactToken, type InviteRelationship, type MemberInviteEvidence, type MemberInviteRequest } from "../src/invitation.ts";
-import { outputLeaks } from "../../mcp/src/leaks.ts";
+import { outputLeaks } from "@thenetwork/core/model-output";
 // The Observatory's event shape and run summaries, so the console reads what this writes.
-import { eventOf, membersOf, type EventRow } from "../../../apps/observatory/src/events.ts";
+import { eventOf, membersOf, type EventRow } from "./event-rows.ts";
 
-import { GATEWAY_WAITING, NOT_SENT, WAITING, type QueueRow, type RecipientCheck, type RecipientWindowKey } from "../../blooio/src/outbound-queue.ts";
+import { GATEWAY_WAITING, NOT_SENT, WAITING, type QueueRow, type RecipientCheck, type RecipientWindowKey } from "@thenetwork/blooio/queue";
 import { StateView } from "./state-view.ts";
-import { summarizeRun } from "../../../apps/observatory/src/engineCapture.ts";
+import { summarizeRun } from "./run-summary.ts";
 import type { JobPosting } from "../src/jobs.ts";
 import type { GigPosting } from "../src/gigs.ts";
-import { JOB_INTENT } from "@thenetwork/engine/src/packs/peon/schema.ts";
+import { JOB_INTENT } from "@thenetwork/engine/src/packs/career/schema.ts";
 import { saveGigPosting, savePosting } from "./postings.ts";
 import {
   PgMeetupStore, recordVenueRejection, recordVenueVisit, releaseVenueConcurrentHold, reserveVenueConcurrentHold, upsertMeetupArrival,
   type MeetupArrivalInput, type MemberVenueHistory,
 } from "./meetup-store.ts";
-import type { CompositeVenueProvider } from "../../platform/src/venue-provider.ts";
+import type { CompositeVenueProvider } from "@thenetwork/platform/venue-provider";
 import type { ExternalVenueProvider } from "../src/venue-manager.ts";
 import type {
   VideoMeetingDispatchRequest,
@@ -120,6 +119,8 @@ type PendingWorkIntroDispatch =
 type Row = Record<string, unknown>;
 type TeenPairAvoidance = Parameters<NonNullable<NetworkOptions["onTeenPairAvoid"]>>;
 type TeenPairApproval = NonNullable<TeenPairAvoidance[1]>;
+
+class MissingNetworkState extends Error {}
 
 class TeenPairApprovalConflict extends Error {
   constructor(readonly approval: TeenPairApproval) {
@@ -171,11 +172,11 @@ export type StagedMemberInvitation =
 
 const gatheringPrivateBody = { gathering_rsvp: "Private gathering RSVP", gathering_followup: "Private gathering follow-up" };
 const gatheringMessage = (type?: string): type is keyof typeof gatheringPrivateBody => !!type && Object.hasOwn(gatheringPrivateBody, type);
-const privateMemberMessage = (type?: string) => type === "bounded_home_help" || type === "profile_fact_edit" || type === "calendar_invite" || type === "inbox_updates" || type === "peon_candidate_search" || gatheringMessage(type) || type?.startsWith("member_invitation") === true;
+const privateMemberMessage = (type?: string) => type === "bounded_home_help" || type === "profile_fact_edit" || type === "calendar_invite" || type === "inbox_updates" || type === "career_candidate_search" || gatheringMessage(type) || type?.startsWith("member_invitation") === true;
 const privateAtomicRequests: Partial<Record<AtomicReplyReason, string>> = {
   profile_fact_edit: "Private profile fact request.",
   calendar_invite: "Private calendar invite request.",
-  peon_candidate_search: "Private job search request.",
+  career_candidate_search: "Private job search request.",
   gathering_rsvp: `${gatheringPrivateBody.gathering_rsvp}.`,
   gathering_followup: `${gatheringPrivateBody.gathering_followup}.`,
 };
@@ -213,7 +214,6 @@ export interface Unit {
   events: EventRow[];
   blocks: [MemberId, MemberId][];
   runs: Row[];
-  capital: CapitalEvent[];
   optOut: Map<MemberId, boolean>;
   forget: Set<MemberId>;
   collected: Set<string>;
@@ -221,9 +221,9 @@ export interface Unit {
   collectedPublicLinks?: Map<string, readonly string[]>;
   /** A signed agent action's receipt (relay-endpoint.ts), completed in this unit's save transaction with its rows. */
   completeAction?: (tx: SQL) => Promise<void>;
-  /** peon job postings saved in this unit (a manager's confirmed text, or staff): their rows go in the save transaction. */
+  /** career job postings saved in this unit (a manager's confirmed text, or staff): their rows go in the save transaction. */
   postings: JobPosting[];
-  /** peon gig postings saved in this unit: their rows go in the save transaction. */
+  /** career gig postings saved in this unit: their rows go in the save transaction. */
   gigPostings: GigPosting[];
   /** Structured Tag Graph records extracted in this unit for network.entity_tags. */
   structuredTags: { memberId: MemberId; tags: readonly StructuredTagRecord[] }[];
@@ -242,7 +242,7 @@ export interface Unit {
   pendingVenueHoldPivots: { oppId: string; failedVenueId: string; backupVenueId: string }[];
 }
 type StatedAge = { memberId: MemberId; age: number; birthDate?: number };
-const newUnit = (): Unit => ({ standingIntents: [], sends: [], events: [], blocks: [], runs: [], capital: [], optOut: new Map(), forget: new Set(), collected: new Set(), postings: [], gigPostings: [], structuredTags: [], ages: [], minorSignals: [], teenBars: [], teenPairs: [], venueVisits: [], venueRejections: [], venueHolds: [], meetupArrivals: [], reliability: [], pendingWorkIntros: [], pendingVenueHoldPivots: [] });
+const newUnit = (): Unit => ({ standingIntents: [], sends: [], events: [], blocks: [], runs: [], optOut: new Map(), forget: new Set(), collected: new Set(), postings: [], gigPostings: [], structuredTags: [], ages: [], minorSignals: [], teenBars: [], teenPairs: [], venueVisits: [], venueRejections: [], venueHolds: [], meetupArrivals: [], reliability: [], pendingWorkIntros: [], pendingVenueHoldPivots: [] });
 
 export interface RuntimeHost {
   sql: SQL;
@@ -293,7 +293,6 @@ export interface RuntimeOptions {
    */
   cities: readonly CityId[];
   matchingAllowed: boolean;
-  capitalLeversEnabled?: boolean;
   network?: Omit<NetworkOptions, "store" | "onEngineRun" | "app">;
   calendarScheduling?: CalendarSchedulingBridge;
   adapter?: ChannelAdapter | ((net: ConsentNetwork, rt: NetworkRuntime) => ChannelAdapter);
@@ -305,12 +304,12 @@ export class NetworkRuntime {
   readonly city: string;
   readonly cities: readonly CityId[];
   readonly net: ConsentNetwork;
+  private initialState?: NetworkState;
   readonly pg: PgStore;
   readonly meetup: PgMeetupStore;
   readonly store: NetworkStore;
   readonly view: StateView;
   readonly adapter: ChannelAdapter;
-  readonly capital: ReturnType<typeof capitalWiring>;
   matchingAllowed: boolean;
   /** This app's engine pack, its engine config and its hooks (packs.ts). */
   readonly wiring: AppWiring;
@@ -379,7 +378,6 @@ export class NetworkRuntime {
 
   constructor(private readonly host: RuntimeHost, o: RuntimeOptions) {
     this.id = o.id; this.app = o.app; this.city = o.city; this.cities = o.cities; this.matchingAllowed = o.matchingAllowed;
-    this.capital = capitalWiring(undefined, { reader: o.capitalLeversEnabled !== false });
     this.pg = new PgStore(host.sql, o.id);
     this.meetup = host.meetup ?? new PgMeetupStore(host.sql, host.clock);
     this.view = new StateView(o.id);
@@ -396,7 +394,7 @@ export class NetworkRuntime {
           memberAreas: area ? [area] : [],
           members: [],
           startMs: nowMs,
-          mode: "date",
+          mode: "love",
           app: this.app.id,
         }, nowMs, { allowExternalSearch: true });
         return res.candidates.map(c => c.venue);
@@ -411,7 +409,6 @@ export class NetworkRuntime {
     this.net = new ConsentNetwork({
       matchingEnabled: false,
       ...(w.pack ? { pack: w.pack } : {}), ...(w.hooks ? { hooks: w.hooks } : {}), ...(w.plansConfig ? { plansConfig: w.plansConfig } : {}), ...(w.plans !== undefined ? { plans: w.plans } : {}),
-      ...(this.capital.capital ? { capital: this.capital.capital } : {}),
       ...o.network,
       ...(venueProviderAdapter ? { venueProvider: venueProviderAdapter } : {}),
       workIntroEmailOf: o.network?.workIntroEmailOf ?? (id => this.emailOf(id)),
@@ -440,7 +437,6 @@ export class NetworkRuntime {
         const s = summarizeRun(log, proposals, { at, city: this.city as City, wallMs: Math.round(log.timingsMs.total ?? 0) });
         this.unit.runs.push({ id: this.app.id === "ntwrk" ? s.id : `${this.app.id}.${s.id}`, app_id: this.app.id, at: new Date(at), city: this.city, engine_version: s.engineVersion, proposals: s.proposals, wall_ms: s.wallMs, summary: s });
       },
-      onLedger: e => { this.unit.capital.push(e); },
       onReliabilityChange: change => {
         const personId = this.reliabilityPeople.get(change.memberId);
         if (!personId || !this.host.accountsFor) return false;
@@ -492,7 +488,7 @@ export class NetworkRuntime {
         this.unit.bookingConsent = { opportunityId, members };
         return catalogCurrent ? "current" : "catalog_unavailable";
       },
-      // peon (#9): a posting the manager confirmed (or staff saved) is written with the unit (writeUnit).
+      // career (#9): a posting the manager confirmed (or staff saved) is written with the unit (writeUnit).
       onPosting: p => { this.unit.postings.push(p); },
       onGigPosting: g => { this.unit.gigPostings.push(g); },
       onStructuredTags: (memberId, tags) => { this.unit.structuredTags.push({ memberId, tags }); },
@@ -514,6 +510,7 @@ export class NetworkRuntime {
       },
     });
     this.net.init(this.context());
+    this.initialState = this.net.exportState();
     this.adapter = typeof o.adapter === "function" ? o.adapter(this.net, this) : o.adapter ?? new DryRunAdapter(host.log);
     this.adapter.attach?.(this);
   }
@@ -683,15 +680,15 @@ export class NetworkRuntime {
     return cofounderDeliveryAllowed(active, reviewApproved(opp.review), revealing, bothAccepted) ? { ok: true } : refused;
   }
 
-  private peonHireContacts(tx: SQL, memberId: MemberId, ids: readonly string[]) {
+  private careerHireContacts(tx: SQL, memberId: MemberId, ids: readonly string[]) {
     return tx<HireContact[]>`select id,opportunity_id,type,body from network.messages
-      where app_id='peon' and member_id=${memberId} and id in ${tx([...ids])} and direction='outbound'
+      where app_id='career' and member_id=${memberId} and id in ${tx([...ids])} and direction='outbound'
         and opportunity_id is not null and type in ('probe','proposal') order by opportunity_id,id`;
   }
 
   /** The carrier's claim already locks the exact peer roster in state/person order. */
-  private async peonHireContactCurrent(tx: SQL, contact: HireContact, memberId: MemberId, body: string): Promise<boolean> {
-    const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where id=${this.pg.id} and app_id='peon' for share`;
+  private async careerHireContactCurrent(tx: SQL, contact: HireContact, memberId: MemberId, body: string): Promise<boolean> {
+    const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where id=${this.pg.id} and app_id='career' for share`;
     const opp = saved?.state.opps.find(item => item.id === contact.opportunity_id);
     if (!opp) return false;
     if (!opp.seat) return true;
@@ -722,31 +719,31 @@ export class NetworkRuntime {
       return party?.adult === true && !party.held && !party.optedOut && storedInviteNoticePartyCurrent(saved.state, id, now);
     })) return false;
     const [intents, facets] = await Promise.all([
-      tx`select * from network.intents where app_id='peon' and member_id in ${tx(participants)} order by member_id,id`,
-      tx`select * from network.facets where app_id='peon' and member_id in ${tx(participants)} and status<>'rejected'
+      tx`select * from network.intents where app_id='career' and member_id in ${tx(participants)} order by member_id,id`,
+      tx`select * from network.facets where app_id='career' and member_id in ${tx(participants)} and status<>'rejected'
         and ${automatedFacetPredicate(tx)} order by member_id,id`,
     ]);
     return hireSeatCurrent(seat, readHireEvidence({ intents: intents.map(intentOf), facets: facets.map(facetOf) }, seat, candidate, now, false));
   }
 
-  async peonHireAdmission(tx: SQL, row: Pick<QueueRow, "id" | "app" | "memberId" | "oppId" | "text">): Promise<RecipientCheck> {
-    if (!isBusinessDomain(this.app.id) || !isBusinessDomain(row.app) || !row.memberId || !row.oppId) return { ok: true };
-    const [contact] = await this.peonHireContacts(tx, row.memberId, [row.id]);
-    const current = !contact || (contact.opportunity_id === row.oppId && await this.peonHireContactCurrent(tx, contact, row.memberId, row.text));
-    return current ? { ok: true } : { ok: false, reason: "peon_search_changed" };
+  async careerHireAdmission(tx: SQL, row: Pick<QueueRow, "id" | "app" | "memberId" | "oppId" | "text">): Promise<RecipientCheck> {
+    if (!isCareerDomain(this.app.id) || !isCareerDomain(row.app) || !row.memberId || !row.oppId) return { ok: true };
+    const [contact] = await this.careerHireContacts(tx, row.memberId, [row.id]);
+    const current = !contact || (contact.opportunity_id === row.oppId && await this.careerHireContactCurrent(tx, contact, row.memberId, row.text));
+    return current ? { ok: true } : { ok: false, reason: "career_search_changed" };
   }
 
-  async peonHireRepliesCurrent(tx: SQL, memberId: MemberId, ids: readonly string[], bodies: readonly string[]): Promise<boolean> {
-    if (!isBusinessDomain(this.app.id) || !ids.length) return true;
-    for (const contact of await this.peonHireContacts(tx, memberId, ids)) {
+  async careerHireRepliesCurrent(tx: SQL, memberId: MemberId, ids: readonly string[], bodies: readonly string[]): Promise<boolean> {
+    if (!isCareerDomain(this.app.id) || !ids.length) return true;
+    for (const contact of await this.careerHireContacts(tx, memberId, ids)) {
       await lockPeerOpportunityContact(tx, this.app.id, this.pg.id, memberId, contact.id);
-      if (!await this.peonHireContactCurrent(tx, contact, memberId, bodies[ids.indexOf(contact.id)] ?? "")) return false;
+      if (!await this.careerHireContactCurrent(tx, contact, memberId, bodies[ids.indexOf(contact.id)] ?? "")) return false;
     }
     return true;
   }
 
-  private async slopContact(tx: SQL, row: QueueRow) {
-    if (!isDatingDomain(this.app.id) || row.app !== this.app.id || !row.oppId || !row.memberId) return;
+  private async loveContact(tx: SQL, row: QueueRow) {
+    if (!isLoveDomain(this.app.id) || row.app !== this.app.id || !row.oppId || !row.memberId) return;
     const [contact] = await tx<{ type: "probe" | "proposal"; body: string }[]>`select msg.type,msg.body from network.messages msg
       where msg.app_id=${row.app} and msg.id=${row.id} and msg.opportunity_id=${row.oppId}
         and msg.member_id=${row.memberId} and msg.direction='outbound' and msg.type in ('probe','proposal')`;
@@ -754,8 +751,8 @@ export class NetworkRuntime {
   }
 
   /** Lock the exact reviewed pair before the queue takes its usual one-recipient locks. */
-  async lockSlopPairAdmission(tx: SQL, row: QueueRow): Promise<void> {
-    if (!await this.slopContact(tx, row)) return;
+  async lockLovePairAdmission(tx: SQL, row: QueueRow): Promise<void> {
+    if (!await this.loveContact(tx, row)) return;
     const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state
       where id=${this.pg.id} and app_id=${row.app} for share`;
     const opp = saved?.state.opps.find(item => item.id === row.oppId);
@@ -765,12 +762,12 @@ export class NetworkRuntime {
     await tx`select id from network.members where app_id=${row.app} and id in ${tx(opp.participants)} order by id for update`;
   }
 
-  /** Recheck both live Slop profiles after the asynchronous gates, in the queue's claim transaction. */
-  async slopPairAdmission(tx: SQL, row: QueueRow): Promise<RecipientCheck> {
-    const contact = await this.slopContact(tx, row);
+  /** Recheck both live Love profiles after the asynchronous gates, in the queue's claim transaction. */
+  async lovePairAdmission(tx: SQL, row: QueueRow): Promise<RecipientCheck> {
+    const contact = await this.loveContact(tx, row);
     if (!contact) return { ok: true };
-    const refused: RecipientCheck = { ok: false, reason: "slop_pair_changed" };
-    const check = this.wiring.hooks?.hardDatingPairCurrent;
+    const refused: RecipientCheck = { ok: false, reason: "love_pair_changed" };
+    const check = this.wiring.hooks?.hardLovePairCurrent;
     if (!check || contact.body !== row.text) return refused;
     const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where id=${this.pg.id} and app_id=${row.app}`;
     const state = saved?.state;
@@ -783,7 +780,7 @@ export class NetworkRuntime {
       && opp.status.some(([memberId, status]) => memberId === row.memberId && status === "probing");
     const approved = stageCurrent && reviewApproved(opp.review);
     const accepted = opp.participants.every(id => opp.status.some(([memberId, status]) => memberId === id && status === "yes"));
-    if (!slopPairContactAllowed(approved, first !== second, reveal, accepted)) return refused;
+    if (!lovePairContactAllowed(approved, first !== second, reveal, accepted)) return refused;
     if (!opp.participants.every(id => storedInviteNoticePartyCurrent(state, id, now) && !state.trust?.some(t => t.id === id && t.level !== "ok"))) return refused;
     const pair = [first, second].sort().join("|");
     if (state.blocks.includes(pair) || state.avoid.includes(pair) || await this.canonicalPairBlocked(tx, first, second)) return refused;
@@ -1054,11 +1051,13 @@ export class NetworkRuntime {
   /** The stored state of this network (inside an app-scoped transaction). */
   private async loadState(fence = false): Promise<NetworkState | undefined> {
     return this.scoped(async tx => {
-      const [r] = await tx`select state, xmin::text as v from network.network_state where id = ${this.pg.id}`;
-      const s = r?.state;
-      if (fence) this.pg.seen = r?.v;
-      // A state without its relay log gets it back from network.relay_records (store.ts).
-      return loadRelayRows(tx, s === undefined ? undefined : ((typeof s === "string" ? JSON.parse(s) : s) as NetworkState), this.app.id, this.pg.id);
+      const { state, version } = await this.pg.readScoped(tx);
+      if (state) this.initialState = undefined;
+      if (fence) {
+        this.pg.seen = version;
+        this.view.load(version);
+      }
+      return state;
     });
   }
 
@@ -1070,8 +1069,6 @@ export class NetworkRuntime {
    * about an opportunity that closed.
    */
   async start() {
-    const stored = await this.scoped(tx => tx<{ event: CapitalEvent | string }[]>`select event from network.capital_events where app_id = ${this.app.id} order by seq`);
-    replayCapitalEvents(this.capital, stored.map(r => (typeof r.event === "string" ? JSON.parse(r.event) : r.event) as CapitalEvent));
     // spec/runtimeUnit.md, "Runtime follow-up depends on the adapter and whether the tick ran"
     if (startupPlan(!!this.adapter.enqueue) === "RepairProjection") { await this.projectNotifications(); return; }
     const recovered = (await this.adapter.recover?.()) ?? 0;
@@ -1088,6 +1085,10 @@ export class NetworkRuntime {
         this.unit = newUnit();
         await this.refresh();
         const state = await this.loadState(true);
+        if (!state) {
+          if (!this.initialState) throw new MissingNetworkState(`Stored network state disappeared (${this.id})`);
+          this.net.importState(this.initialState);
+        }
         const backupIds = [...new Set([
           ...(state?.opps ?? []).flatMap(opp => opp.stage === "scheduled" && opp.backupVenueId ? [opp.backupVenueId] : []),
           ...(state?.meetups?.meetups ?? []).flatMap(meetup => !meetup.closed && meetup.backupVenueId ? [meetup.backupVenueId] : []),
@@ -1102,7 +1103,6 @@ export class NetworkRuntime {
           this.net.setVenueRuntimeContext({ venueCatalog: null });
           this.host.log(`[meetup] venue context hydration skipped (${this.id}): ${(e as Error).message}`);
         });
-        await this.scoped(tx => this.view.load(tx));
         this.net.setGatheringRepeatSources([]);
         if (state?.matchingEnabled && this.matchingAllowed && this.id === "ntwrk:nyc" && this.host.accountsFor) {
           // A read failure must retry the unit. Only a successful scan may retire an unbooked source.
@@ -1125,6 +1125,7 @@ export class NetworkRuntime {
           await this.view.saved(tx);
           if (u.reliability.length) await this.writeReliability(tx, u.reliability);
         });
+        this.initialState = undefined;
         this.invalidateSnapshotCache();
         if (u.recordedAges) this.recordedAges.push(...u.recordedAges);
         this.committed.push(...u.sends.filter(s => !u.collected.has(s.id)));
@@ -1138,7 +1139,7 @@ export class NetworkRuntime {
   }
 
   private async checkGroupPlanVenueBookings(tx: SQL, state: NetworkState, events: readonly EventRow[]): Promise<void> {
-    if (this.app.id !== "friends") return;
+    if (this.app.id !== "friendship") return;
     const booked = new Set(events.filter(event => event.type === "meeting_scheduled" && event.payload.previousAt === undefined)
       .map(event => event.object_id));
     if (!booked.size) return;
@@ -1271,8 +1272,8 @@ export class NetworkRuntime {
     const exactReplies = new Map<string, { key: string; memberId: MemberId; oppId: string | null;
       type: "scheduling" | "reminder" | "feedback_request" | "crew_offer" }>();
     const now = this.clock.now();
-    if ((isDatingDomain(this.app.id) || isBusinessDomain(this.app.id)) && state) {
-      const introductions = isDatingDomain(this.app.id) ? pendingSlopIntroductions(state.opps, state.interactions)
+    if ((isLoveDomain(this.app.id) || isCareerDomain(this.app.id)) && state) {
+      const introductions = isLoveDomain(this.app.id) ? pendingLoveIntroductions(state.opps, state.interactions)
         : state.opps.filter(opp => opp.seat && opp.seatAcceptedAt === undefined && opp.meetingAt !== undefined
           && (opp.stage === "scheduled" || (opp.stage === "done" && !opp.finalized)));
       const originalNotices = introductions.flatMap(opp =>
@@ -1508,19 +1509,19 @@ export class NetworkRuntime {
 
   async identities() {
     this.invalidateSnapshotCache();
-    const [legacy, platform, emails] = await this.scoped(async tx => [
-      await tx`select ci.member_id, ci.address, m.home_city from network.channel_identities ci
+    const [legacy, platform, emails] = await this.scoped(tx => Promise.all([
+      tx`select ci.member_id, ci.address, m.home_city from network.channel_identities ci
         join network.members m on m.app_id = ci.app_id and m.id = ci.member_id
         where ci.app_id = ${this.app.id} and ci.channel in ('imessage', 'sms') and m.person_id is null
           and not exists (select 1 from platform.phone_identities ph where ph.e164 = ci.address)
           and m.account_status not in ('invited', 'removed') order by ci.is_primary desc, ci.member_id`,
-      await tx`select m.id as member_id, ph.e164 as address, m.home_city from network.members m join platform.phone_identities ph on ph.person_id = m.person_id
+      tx`select m.id as member_id, ph.e164 as address, m.home_city from network.members m join platform.phone_identities ph on ph.person_id = m.person_id
         where m.app_id = ${this.app.id} and m.account_status not in ('invited', 'removed') and ph.hold is null order by m.id`,
-      await tx`select ci.member_id, ci.address, m.home_city from network.channel_identities ci
+      tx`select ci.member_id, ci.address, m.home_city from network.channel_identities ci
         join network.members m on m.app_id = ci.app_id and m.id = ci.member_id
         where ci.app_id = ${this.app.id} and ci.channel = 'email'
           and m.account_status not in ('invited', 'removed') order by ci.is_primary desc, ci.member_id`,
-    ]);
+    ]));
     this.addrToMember.clear(); this.memberToAddr.clear(); this.memberToEmail.clear();
     for (const r of [...platform, ...legacy] as any[]) {
       if (!this.cities.includes(r.home_city)) continue;
@@ -1707,7 +1708,7 @@ export class NetworkRuntime {
 
   /** A directly requested result for this signed member. Source links grant only a per-reply contact exception. */
   collectedMemberReply(memberId: MemberId, id: string, body: string,
-    type: "solo_events" | "contribution_history" | "member_invitation_vouch" | "exchange" | "external_fallback" | "member_tags" | AtomicReplyReason, publicLinks: readonly string[] = []) {
+    type: "solo_events" | "member_invitation_vouch" | "exchange" | "external_fallback" | "member_tags" | AtomicReplyReason, publicLinks: readonly string[] = []) {
     const turn = this.host.inboundTurn?.();
     if (turn?.app !== this.app.id || turn.memberId !== memberId
       || normalizeAddress(this.addressOf(memberId) ?? "") !== normalizeAddress(turn.from)) return;
@@ -2032,7 +2033,7 @@ export class NetworkRuntime {
       const reasons = await queue.collectedLeaks(tx, { id: s.id, ...(u.forget.has(s.memberId) ? {} : { memberId: s.memberId }), to: s.to, kind: s.kind, text: s.body, contactAllow });
       if (!collectedReplyMayLeave(reasons.length)) {
         u.collected.delete(s.id);
-        if (s.type === "solo_events" || s.type === "contribution_history" || s.type === "participation_controls"
+        if (s.type === "solo_events" || s.type === "participation_controls"
           || privateMemberMessage(s.type) || (u.atomicReply && s.type === u.atomicReply)) {
           // This result was authorized for the signed reply only.
           u.sends = u.sends.filter(message => message.id !== s.id);
@@ -2062,7 +2063,7 @@ export class NetworkRuntime {
       body: s.type === "bounded_home_help" ? "Private home-help reply." : s.type === "profile_fact_edit" ? "Private profile fact reply."
         : s.type === "calendar_invite" ? "Private calendar invite reply."
         : s.type === "inbox_updates" ? "Private inbox updates reply."
-        : s.type === "peon_candidate_search" ? "Private job search reply."
+        : s.type === "career_candidate_search" ? "Private job search reply."
         : gatheringMessage(s.type) ? `${gatheringPrivateBody[s.type]} reply.`
         : privateMemberMessage(s.type) ? "Private invitation reply." : s.body,
       status: u.collected.has(s.id) ? "collected" : this.adapter.storedStatus,
@@ -2088,10 +2089,6 @@ export class NetworkRuntime {
     }
     const events = u.events.filter(e => !membersOf(e).some(id => u.forget.has(id))).map(e => ({ ...e, app_id: app, at: new Date(e.at) }));
     for (let i = 0; i < events.length; i += 500) await tx`insert into network.events ${tx(events.slice(i, i + 500))}`;
-    const capital = u.capital.filter(e => this.capital.onLedger(e)).filter(e => !u.forget.has((e as { member?: string }).member ?? "")).map(e => ({
-      app_id: app, id: e.id, type: e.type, member_id: (e as { member?: string }).member ?? null, t: new Date(e.t), event: e,
-    }));
-    for (let i = 0; i < capital.length; i += 500) await tx`insert into network.capital_events ${tx(capital.slice(i, i + 500))} on conflict (app_id, id) do nothing`;
     const blocks = u.blocks.filter(([from, to]) => ok(from) && ok(to));
     if (blocks.length) {
       // Queue claims lock the same canonical people before reading pair safety.
@@ -2286,8 +2283,8 @@ export class NetworkRuntime {
       for (const ev of cancelledEvents) {
         await releaseVenueConcurrentHold(tx, `ext_event:${ev.id}`);
       }
-      if (app === "slop" || app === "friends" || app === "ntwrk") {
-        await tx`select set_config('app.app_id', 'slop', true), set_config('app.current_app', 'slop', true)`;
+      if (app === "love" || app === "friendship" || app === "ntwrk") {
+        await tx`select set_config('app.app_id', 'love', true), set_config('app.current_app', 'love', true)`;
         try {
           await tx`delete from platform.external_sourcing_tickets where app_id = ${app} and member_id = ${id}`;
           await tx`update platform.external_prospects set converted_member_id = null, updated_at = ${new Date(this.clock.now())}
@@ -2316,14 +2313,13 @@ export class NetworkRuntime {
         or coalesce(payload->'participants', '[]'::jsonb) @> to_jsonb(${id}::text) or coalesce(payload->'members', '[]'::jsonb) @> to_jsonb(${id}::text)
         or jsonb_exists(coalesce(payload->'attendance', '{}'::jsonb), ${id}))`;
       await tx`delete from network.review_judgments where app_id = ${app} and ${id} = any(member_ids)`;
-      await tx`delete from network.capital_events where app_id = ${app} and (member_id = ${id} or position(${`"${id}"`} in event::text) > 0)`;
       await tx`update network.matching_runs set summary = jsonb_set(summary, '{top}', coalesce((select jsonb_agg(t order by n) from jsonb_array_elements(summary->'top') with ordinality as x(t, n)
           where not coalesce(t->'participants', '[]'::jsonb) @> to_jsonb(${id}::text)), '[]'::jsonb))
         where app_id = ${app} and jsonb_typeof(summary->'top') = 'array' and position(${`"${id}"`} in (summary->'top')::text) > 0`;
       await tx`delete from network.facets where app_id = ${app} and member_id = ${id}`;
       await tx`delete from network.entity_tags where app_id = ${app} and member_id = ${id}`;
-      await tx`delete from network.peon_gig_drafts where app_id = ${app} and member_id = ${id}`;
-      await tx`delete from network.peon_gig_outcomes where app_id = ${app} and (poster_id = ${id} or worker_id = ${id}) and scam_flagged = false`;
+      await tx`delete from network.career_gig_drafts where app_id = ${app} and member_id = ${id}`;
+      await tx`delete from network.career_gig_outcomes where app_id = ${app} and (poster_id = ${id} or worker_id = ${id}) and scam_flagged = false`;
       await tx`delete from network.exchange_items where app_id = ${app} and member_id = ${id}`;
       await tx`delete from network.external_rec_feedback where app_id = ${app} and member_id = ${id}`;
       await tx`delete from platform.profile_suggestion_batches where app_id = ${app} and member_id = ${id}`;
@@ -2464,7 +2460,7 @@ export class NetworkRuntime {
   async stateCurrent(tx?: SQL): Promise<boolean> {
     const read = (t: SQL) => tx ? t`select xmin::text as v from network.network_state where id = ${this.pg.id} for share` : t`select xmin::text as v from network.network_state where id = ${this.pg.id}`;
     const [r] = tx ? await read(tx) : await this.scoped(read);
-    return !r || r.v === this.pg.seen;
+    return r ? r.v === this.pg.seen : this.initialState !== undefined;
   }
 
   /** Repair the existing Notify projection after acceptance, including a crash after its SQL commit. */
@@ -2737,12 +2733,6 @@ export class NetworkRuntime {
     await this.flushPendingVenueHoldPivots().catch(e => this.host.log(`[meetup] backup hold pivot after tick failed (${this.id}): ${(e as Error).message}`));
     await this.storeStatuses(await this.adapter.flush());
     if (tickRepairsProjection(ran, !!this.adapter.enqueue)) await this.projectNotifications();
-    if (ran && this.capital.capital?.flags) {
-      const flags = this.capital.capital.flags(this.clock.now());
-      if (flags.length > 0) {
-        this.host.log(`[capital] gaming flags (${this.id}): ${flags.length} (${flags.slice(0, 3).map(f => f.kind).join(",")})`);
-      }
-    }
     if (tickRunsFollowup(ran, !!this.host.afterTick)) await this.host.afterTick?.(this).catch(e => this.host.log(`[tick] after-tick work failed (${this.id}): ${(e as Error).message}`));
     return ran;
   }
@@ -2780,16 +2770,36 @@ export class NetworkRuntime {
     this.unit = newUnit();
   }
 
-  /** The review queue, oldest first, from the newest stored state. Read-only: nothing is saved (audit network-service-19). */
-  reviewQueue() {
+  async readPending<T>(kind: "review" | "quarantine", read: (net: ConsentNetwork) => T | Promise<T>, emptyResult?: T): Promise<T | undefined> {
     return this.store.withLock(async () => {
-      await this.importStored();
-      return this.net.reviewQueue().map(item => ({ ...item, judged: this.net.opps.get(item.oppId)?.review?.judged }));
+      const [row] = await this.scoped(tx => {
+        const empty = kind === "review"
+          ? tx`jsonb_typeof(state->'opps') = 'array' and not (state->'opps' @> '[{"stage":"review"}]'::jsonb)`
+          : tx`jsonb_typeof(state->'trust') = 'array' and not (state->'trust' @> '[{"level":"hold"}]'::jsonb)
+               and state->'reports' = '[]'::jsonb`;
+        return tx<{ empty: boolean | null }[]>`select state->'version' = to_jsonb(${NETWORK_STATE_VERSION}::int)
+          and (${empty}) as empty from network.network_state where id = ${this.pg.id}`;
+      });
+      if (!row) return;
+      this.initialState = undefined;
+      if (row.empty === true) return emptyResult;
+      try {
+        await this.importStored();
+      } catch (error) {
+        if (error instanceof MissingNetworkState) return;
+        throw error;
+      }
+      return read(this.net);
     });
   }
 
-  dateStanding(): Promise<DateStandingValidity | undefined> {
-    const of = this.wiring.dateStanding;
+  async reviewQueue() {
+    return await this.readPending("review", net =>
+      net.reviewQueue().map(item => ({ ...item, judged: net.opps.get(item.oppId)?.review?.judged }))) ?? [];
+  }
+
+  loveStanding(): Promise<LoveStandingValidity | undefined> {
+    const of = this.wiring.loveStanding;
     if (!of) return Promise.resolve(undefined);
     return this.store.withLock(async () => {
       await this.refresh();
@@ -2878,7 +2888,7 @@ export class NetworkRuntime {
         const probeSentAt = opp.sentAt?.[memberId as MemberId];
         const probeSent = probeSentAt !== undefined || opp.probeDelivery?.[memberId as MemberId] !== undefined;
         const probeOpen = probeSentAt === undefined
-          || snapshot.now < probeSentAt + probeResponseMs(isDatingDomain(this.app.id), opp.plan === undefined && (opp.timeRetry?.includes(memberId as MemberId) ?? false));
+          || snapshot.now < probeSentAt + probeResponseMs(isLoveDomain(this.app.id), opp.plan === undefined && (opp.timeRetry?.includes(memberId as MemberId) ?? false));
         if (opp.stage === "probing" && opp.contacted.includes(memberId as MemberId) && statusEntry?.[1] === "probing" && probeSent && probeOpen) {
           const summary = "Pending introduction waiting for your reply";
           if (safe(summary)) {
@@ -3002,13 +3012,12 @@ export class NetworkRuntime {
       where l.locktype = 'advisory' and l.granted and l.objsubid = 1
         and l.database = (select oid from pg_database where datname = current_database())
         and ((l.classid::bigint << 32) | l.objid::bigint) = hashtext(${key})::bigint limit 1`;
-    const [saved, statuses, capital] = await this.scoped(async tx => [
+    const [saved, statuses] = await this.scoped(async tx => [
       (await tx`select saved_at from network.network_state where id = ${this.pg.id}`)[0],
       await tx`select msg.status, count(*)::int as n from network.messages msg
         join network.members m on m.app_id = msg.app_id and m.id = msg.member_id
         where msg.app_id = ${this.app.id} and msg.direction = 'outbound' and m.home_city = any(${tx.array([...this.cities], "TEXT")})
         group by msg.status`,
-      (await tx`select count(*)::int as n from network.capital_events where app_id = ${this.app.id}`)[0],
     ]);
     const state = await this.loadState();
     const now = this.clock.now();
@@ -3032,7 +3041,6 @@ export class NetworkRuntime {
         outboundWaiting: WAITING_STATUSES.reduce((n, st) => n + (byStatus[st] ?? 0), 0) + this.retry.length,
       },
       refusals: { sendRefused: state?.counters.sendRefused ?? 0, guardBlocked: state?.counters.guardBlocked ?? 0, channel },
-      capital: { stored: (capital as any)?.n ?? 0, rejected: this.capital.rejected() },
     };
   }
 }

@@ -63,18 +63,22 @@ const OPT_IN_ONLY_EMAIL_COUNTRIES = new Set([
   "UK", "NO", "IS", "LI", "CH", "CA",
 ]);
 
+function registeredTier(mode: ComplianceMode): ComplianceTier | undefined {
+  return typeof mode === "string" && Object.hasOwn(MODE_TIERS, mode) ? MODE_TIERS[mode] : undefined;
+}
+
 export function complianceTierOf(mode: ComplianceMode): ComplianceTier {
-  return MODE_TIERS[mode];
+  return registeredTier(mode) ?? "RED";
 }
 
 export function evaluateComplianceGate(input: ComplianceGateInput): ComplianceGateDecision {
-  const tier = MODE_TIERS[input.mode] as ComplianceTier | undefined;
+  const tier = registeredTier(input.mode);
   if (tier === undefined) {
     return {
       allowed: false,
       tier: "RED",
       code: "unknown_mode_blocked",
-      reason: `Mode '${input.mode}' is not a recognised compliance mode and is blocked by default.`,
+      reason: "Unknown compliance modes are blocked by default.",
     };
   }
   if (input.recipientIsMinor === true) {

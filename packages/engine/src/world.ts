@@ -4,7 +4,7 @@
 import { MatchRun } from "./match/run.ts";
 import type { Category, City, Edge, EdgeType, Facet, FacetKind, Intent, Member, MemberId, Presence } from "@thenetwork/core";
 import { ADULT_AGE, canBeMatched, DAY, earliestDayKeyOf, latestDayKeyOf } from "@thenetwork/core";
-import { mayFollowMemberAlias } from "../../core/src/generated/datingRadius.ts";
+import { mayFollowMemberAlias } from "../../core/src/generated/loveRadius.ts";
 import { matchingExpiryCooldown, matchingPairHistory } from "../../core/src/generated/matchingHistory.ts";
 import { standingIntentLive } from "../../core/src/standing-intent.ts";
 import type { EngineConfig } from "./config.ts";
@@ -657,8 +657,10 @@ export class World {
 export function responseHistory(interactions: InteractionRecord[], now: number): Map<MemberId, { yes: number; n: number }> {
   const out = new Map<MemberId, { yes: number; n: number }>();
   const bump = (id: MemberId, yes: boolean) => { const a = out.get(id) ?? { yes: 0, n: 0 }; a.n++; if (yes) a.yes++; out.set(id, a); };
+  const seen = new Set<string>();
   for (const r of interactions) {
-    if (r.at > now) continue;
+    if (!(r.at <= now) || seen.has(r.id)) continue;
+    seen.add(r.id);
     for (const id of r.acceptedBy ?? []) bump(id, true);
     for (const id of r.declinedBy ?? []) bump(id, false);
     for (const id of r.noResponse ?? []) bump(id, false);

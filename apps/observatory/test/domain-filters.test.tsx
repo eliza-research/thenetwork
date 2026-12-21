@@ -15,7 +15,7 @@ const makeMember = (id: string, name: string, domains: ObsMember["domains"]): Ob
 });
 
 const makeOpp = (id: string, domain: ObsOpportunity["domain"], category: ObsOpportunity["category"], participants: string[], now: number): ObsOpportunity => ({
-  id, kind: "intro", source: "engine", generator: domain === "dating" ? "slop_match" : domain === "business" ? "peon_intro" : "friend_intro",
+  id, kind: "intro", source: "engine", generator: domain === "love" ? "love_match" : domain === "career" ? "career_intro" : "friend_intro",
   category, domain, city: "nyc", objective: `${domain} intro`, score: 0.8, explanations: Object.fromEntries(participants.map(p => [p, "fit"])),
   exploration: false, participants, alternates: [], state: "IN_REVIEW", status: Object.fromEntries(participants.map(p => [p, "pending"])),
   enjoyment: {}, createdAt: now - 3_600_000, updatedAt: now - 60_000, review: { queuedAt: now - 3_600_000, deadline: now + 7_200_000, rerolls: 0, exceptionReason: "other_concern" },
@@ -24,25 +24,25 @@ const makeOpp = (id: string, domain: ObsOpportunity["domain"], category: ObsOppo
 test("unified workspace replaces AppSwitcher with Domains checkboxes, filters review/feed/members, and shows generic Member 360 sections", async () => {
   const now = Date.UTC(2026, 10, 20, 16);
   const members: ObsMember[] = [
-    makeMember("m-date", "Maya Date", ["dating"]),
+    makeMember("m-date", "Maya Date", ["love"]),
     makeMember("m-friend", "Sam Friend", ["friendship"]),
-    makeMember("m-biz", "Alex Work", ["business"]),
-    makeMember("m-both", "Jordan Both", ["dating", "business"]),
+    makeMember("m-biz", "Alex Work", ["career"]),
+    makeMember("m-both", "Jordan Both", ["love", "career"]),
   ];
   const opps: ObsOpportunity[] = [
-    makeOpp("o-date", "dating", "romance", ["m-date", "m-both"], now),
+    makeOpp("o-date", "love", "romance", ["m-date", "m-both"], now),
     makeOpp("o-friend", "friendship", "social", ["m-friend"], now),
-    makeOpp("o-biz", "business", "professional", ["m-biz", "m-both"], now),
+    makeOpp("o-biz", "career", "professional", ["m-biz", "m-both"], now),
   ];
   const feed: ObsFeedItem[] = [
-    { seq: 1, t: now - 300_000, kind: "review", text: "Dating intro queued", opportunityId: "o-date", domain: "dating", members: ["m-date"] },
+    { seq: 1, t: now - 300_000, kind: "review", text: "Dating intro queued", opportunityId: "o-date", domain: "love", members: ["m-date"] },
     { seq: 2, t: now - 200_000, kind: "review", text: "Friendship intro queued", opportunityId: "o-friend", domain: "friendship", members: ["m-friend"] },
-    { seq: 3, t: now - 100_000, kind: "review", text: "Business intro queued", opportunityId: "o-biz", domain: "business", members: ["m-biz"] },
+    { seq: 3, t: now - 100_000, kind: "review", text: "Business intro queued", opportunityId: "o-biz", domain: "career", members: ["m-biz"] },
   ];
   const unifiedProfile: UnifiedProfile360 = {
     app: "ntwrk",
-    dating: { app: "ntwrk", adult: true, ageVerified: true, prefs: { hidden: true, count: 3 }, photos: "reason_required" },
-    business: { app: "ntwrk", entity: "candidate", roles: [{ family: "engineering", mode: "hybrid" }], applications: [{ opportunityId: "o-biz", state: "IN_REVIEW", at: now }] },
+    love: { app: "ntwrk", adult: true, ageVerified: true, prefs: { hidden: true, count: 3 }, photos: "reason_required" },
+    career: { app: "ntwrk", entity: "candidate", roles: [{ family: "engineering", mode: "hybrid" }], applications: [{ opportunityId: "o-biz", state: "IN_REVIEW", at: now }] },
   };
 
   const api = await serveHttp({
@@ -52,7 +52,7 @@ test("unified workspace replaces AppSwitcher with Domains checkboxes, filters re
       if (u.pathname === "/api/mode") return Response.json({ mode: "game" });
       if (u.pathname === "/api/me") return Response.json({
         id: "admin", roles: ["admin"], grants: [{ role: "admin", app: "*" }], via: "token",
-        apps: ["ntwrk", "slop", "peon", "friends"], domains: ["dating", "friendship", "business"], crossApp: false,
+        apps: ["ntwrk", "love", "career", "friendship"], domains: ["love", "friendship", "career"], crossApp: false,
       });
       if (u.pathname === "/api/ws-ticket") return Response.json({ error: "no ws" }, { status: 403 });
       if (u.pathname === "/api/reveal") return Response.json([]);
@@ -111,37 +111,37 @@ test("unified workspace replaces AppSwitcher with Domains checkboxes, filters re
   };
 
   try {
-    store.ui = { ...store.ui, view: "graph", drawer: "feed", drawerOpen: true, focus: null, filters: { range: "7d", borough: "all", members: "all", origin: "all", stateGroup: "all", domains: { dating: true, friendship: true, business: true } } };
+    store.ui = { ...store.ui, view: "graph", drawer: "feed", drawerOpen: true, focus: null, filters: { range: "7d", borough: "all", members: "all", origin: "all", stateGroup: "all", domains: { love: true, friendship: true, career: true } } };
     await act(async () => { root.render(createElement(App)); });
     await wait(() => store.members.size === 4 && !store.loading);
     await act(async () => { await sleep(40); });
 
-    // No AppSwitcher ("ntwrk" / "all" / "slop" / "peon" / "friends" buttons) in TopBar.
+    // No AppSwitcher ("ntwrk" / "all" / "love" / "career" / "friendship" buttons) in TopBar.
     const buttonTexts = [...box.querySelectorAll("button")].map(b => b.textContent?.trim());
     expect(buttonTexts).not.toContain("ntwrk");
     expect(buttonTexts).not.toContain("all");
-    expect(buttonTexts).not.toContain("slop");
-    expect(buttonTexts).not.toContain("peon");
-    expect(buttonTexts).not.toContain("friends");
+    expect(buttonTexts).not.toContain("love");
+    expect(buttonTexts).not.toContain("career");
+    expect(buttonTexts).not.toContain("friendship");
     expect(box.textContent).not.toContain("NTWRK ·");
 
-    // Domains checkbox group has Dating, Friendship, Business all checked by default.
-    const datingBox = byRole<HTMLButtonElement>(box, "checkbox", "Dating")!;
+    // Domains checkbox group has Love, Friendship, Career all checked by default.
+    const loveBox = byRole<HTMLButtonElement>(box, "checkbox", "Love")!;
     const friendshipBox = byRole<HTMLButtonElement>(box, "checkbox", "Friendship")!;
-    const businessBox = byRole<HTMLButtonElement>(box, "checkbox", "Business")!;
-    expect(datingBox.getAttribute("aria-checked")).toBe("true");
+    const careerBox = byRole<HTMLButtonElement>(box, "checkbox", "Career")!;
+    expect(loveBox.getAttribute("aria-checked")).toBe("true");
     expect(friendshipBox.getAttribute("aria-checked")).toBe("true");
-    expect(businessBox.getAttribute("aria-checked")).toBe("true");
+    expect(careerBox.getAttribute("aria-checked")).toBe("true");
     expect(store.reviewPending().length).toBe(3);
 
-    // Uncheck Friendship and Business -> only Dating remains.
+    // Uncheck Friendship and Career -> only Love remains.
     await act(async () => { friendshipBox.click(); await sleep(40); });
-    await act(async () => { businessBox.click(); await sleep(40); });
-    expect(store.ui.filters.domains).toEqual({ dating: true, friendship: false, business: false });
+    await act(async () => { careerBox.click(); await sleep(40); });
+    expect(store.ui.filters.domains).toEqual({ love: true, friendship: false, career: false });
     expect(store.reviewPending().map(o => o.id)).toEqual(["o-date"]);
     expect([...store.members.values()].filter(m => store.matchMember(m)).map(m => m.id).sort()).toEqual(["m-both", "m-date"]);
     expect(store.feed.filter(x => store.matchFeed(x)).map(x => x.seq)).toEqual([1]);
-    expect(window.location.hash).toBe("#d=dating");
+    expect(window.location.hash).toBe("#d=love");
 
     // Review tab count badge reflects domain-filtered pending count (1, not 3).
     const reviewTab = [...box.querySelectorAll('[role="tab"]')].find(el => el.textContent?.includes("Review"));
@@ -151,17 +151,17 @@ test("unified workspace replaces AppSwitcher with Domains checkboxes, filters re
     const resetBtn = [...box.querySelectorAll("button")].find(b => b.textContent?.trim() === "Reset")!;
     expect(resetBtn).toBeTruthy();
     await act(async () => { resetBtn.click(); await sleep(40); });
-    expect(store.ui.filters.domains).toEqual({ dating: true, friendship: true, business: true });
+    expect(store.ui.filters.domains).toEqual({ love: true, friendship: true, career: true });
     expect(store.reviewPending().length).toBe(3);
     expect(window.location.hash).toBe("");
 
-    // Member 360 renders generic "Dating" and "Business" disclosures on unified ntwrk (no "slop"/"peon" labels).
-    await act(async () => { store.focus({ kind: "member", id: "m-both" }); await sleep(40); });
-    await wait(() => (box.textContent ?? "").includes("Business · 1 introductions"));
-    expect(box.textContent).toContain("Dating");
-    expect(box.textContent).toContain("Business · 1 introductions");
-    expect(box.textContent).not.toContain("Dating (slop)");
-    expect(box.textContent).not.toContain("Hiring (peon)");
+    await act(async () => { store.focus({ kind: "member", id: "m-both" }); });
+    const disclosure = (name: string) => byRole<HTMLButtonElement>(box, "button", name);
+    await wait(() => disclosure("Career · 1 introductions") !== null);
+    expect(disclosure("Love")?.getAttribute("aria-expanded")).toBe("false");
+    expect(disclosure("Career · 1 introductions")?.getAttribute("aria-expanded")).toBe("false");
+    expect(box.textContent).not.toContain("Dating (love)");
+    expect(box.textContent).not.toContain("Hiring (career)");
   } finally {
     await act(async () => { root.unmount(); });
     store.disconnect();

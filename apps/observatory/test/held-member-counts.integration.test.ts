@@ -10,7 +10,7 @@ import { createServer, type ObservatoryServer } from "../src/server.ts";
 import type { GameSource } from "../src/sources/game.ts";
 import type { ObsState } from "../src/types.ts";
 import { rowsFromGame, writeRows } from "../db/writer.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 test.runIf(pgAvailable)("member meeting counts agree with held outcomes in game and persisted API state", async () => {
   // spec/observatoryRoster.md, "Story: F35 — Inspect a member's experience as staff"

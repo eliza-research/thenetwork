@@ -15,7 +15,7 @@ import {
   type PublishExternalEventInput,
 } from "./generated/externalEventBridge.ts";
 import { asciiDigits, findLeaks, textVariants } from "./guard.ts";
-import { canBeMatched, isMinor, relayMinorAge, relayMinorEstimate } from "./policy.ts";
+import { SPANISH_AGE_END, canBeMatched, isMinor, relayMinorAge, relayMinorEstimate } from "./policy.ts";
 import { clampSms, cleanPhrase, formatCrowdExpectation, validateOutboundSms } from "./smsCopy.ts";
 import type { CityId } from "./types.ts";
 
@@ -486,7 +486,7 @@ export function parseAdult18PlusAnswer(answer: unknown, opts: ParseAdult18PlusOp
 
   if (hasValidBirthYear || hasValidTurningAdult || hasValidTurnedAdult) return true;
 
-  const spanishAge = s.match(/\btengo\s+(\d{2,3})(?:\s*anos)?(?=$|[\s,.:;!?)/-])/i);
+  const spanishAge = s.match(new RegExp(String.raw`\btengo\s+(\d{2,3})(?:\s*anos\b${SPANISH_AGE_END}|(?=\s*(?:$|[,.:;!?)])))`));
   if (spanishAge) {
     const n = Number(spanishAge[1]);
     return canBeMatched(n) && !isMinor(n);
@@ -568,7 +568,7 @@ export function buildLumaCreateEventRequest(
   const fullDescription = [
     draft.description.trim(),
     "",
-    `Hosted by ${draft.anchorFirstName} via Friends / The Network.`,
+    `Hosted by ${draft.anchorFirstName} via Friendship / The Network.`,
     "Everyone orders and pays their own tab.",
   ].join("\n");
   const publicCopy = `${draft.title}\n${fullDescription}`;
@@ -835,7 +835,7 @@ export function buildMeetupCreateEventRequest(
   const fullDescription = [
     draft.description.trim(),
     "",
-    `Hosted by ${draft.anchorFirstName} via Friends / The Network (18+ adults only).`,
+    `Hosted by ${draft.anchorFirstName} via Friendship / The Network (18+ adults only).`,
     "Everyone orders and pays their own tab.",
   ].join("\n");
   const publicCopy = `${draft.title}\n${fullDescription}`;
@@ -1070,7 +1070,7 @@ export function buildPartifulEventKit(
   const fullDescription = [
     bodyScrub.text,
     `Meet at ${draft.venueName} (${draft.venueAddress}) — ${draft.arrivalLandmark}.`,
-    `Order your own snacks/coffee at the counter. Hosted by ${draft.anchorFirstName} via Friends / The Network (18+).`,
+    `Order your own snacks/coffee at the counter. Hosted by ${draft.anchorFirstName} via Friendship / The Network (18+).`,
   ]
     .filter(Boolean)
     .join("\n\n");

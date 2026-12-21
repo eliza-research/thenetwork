@@ -1,5 +1,5 @@
 // The production service (packages/network/service) against the local dev Postgres, in a database
-// of its own per test process (the apps/observatory/test/pg.ts pattern). Nothing is sent: the
+// of its own per test process (the packages/db/test/pg.ts pattern). Nothing is sent: the
 // default adapter is dry-run, and the Blooio adapter gets a fake provider. Skipped without Postgres.
 import { setTimeout as sleep } from "node:timers/promises";
 import { findExecutable } from "../../core/src/runtime/process.ts";
@@ -19,7 +19,7 @@ import { NetworkService, WEBHOOK_PATH, type ServiceOptions } from "../service/se
 import { loadSnapshot } from "../service/snapshot.ts";
 import { START } from "./mini.ts";
 import { holdEveryItem, modelReviewJudge, simulatedReviewJudge, simulatedServiceJudge } from "../../engine/src/reviewJudge.ts";
-import { createBackend, jsonLogger, loadConfig } from "../../../deploy/backend/backend.ts";
+import { createBackend, jsonLogger, loadConfig } from "../../../apps/backend/backend.ts";
 import { dayOf } from "../service/cost.ts";
 
 const T = 300_000;

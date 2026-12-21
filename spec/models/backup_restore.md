@@ -19,8 +19,8 @@ Imported from `quint/backup_restore.qnt` at `30d950e`. See [model index](README.
 // backup_restore: the refusal rules of a restore (docs/deploy.md 8.2, runbook-real.md 8).
 //
 // WHAT THIS MODELS
-//   deploy/backup/restore.ts restore(): the checks before it creates a database and before it runs
-//   roles.sql. Each function of deploy/backup/refusal.ts (LemmaScript, proved) is a pure def here with
+//   apps/backup/restore.ts restore(): the checks before it creates a database and before it runs
+//   roles.sql. Each function of apps/backup/refusal.ts (LemmaScript, proved) is a pure def here with
 //   the same name and the same decision: targetRefused, maybeSource, restoreRefusal. The checks that
 //   restore.ts makes inline are pure defs with model names: manifestVersionKnown (manifest.version !== 1),
 //   runsRoles (o.roles && files.roles && existsSync) and privilegeFlags (keepPrivileges). The action

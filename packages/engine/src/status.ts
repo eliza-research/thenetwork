@@ -1,7 +1,8 @@
 import type { AppId, DomainId, Facet, MemberId } from "@thenetwork/core";
-import { ADULT_AGE, canBeMatched, isBusinessDomain, isDatingDomain, isFriendshipDomain } from "@thenetwork/core";
-import { businessCapitalAllowed, humanVectorOf } from "./humanVector.ts";
-import { APPEARANCE_PREFIX, canRatePhotos, parseAppearance } from "./packs/dating/appearance.ts";
+import { ADULT_AGE, canBeMatched, isCareerDomain, isLoveDomain, isFriendshipDomain } from "@thenetwork/core";
+import { careerCapitalAllowed, humanVectorOf } from "./humanVector.ts";
+import { APPEARANCE_PREFIX, canRatePhotos, parseAppearance } from "./packs/love/appearance.ts";
+import type { FeedbackRecord, InteractionRecord } from "./types.ts";
 import { provenanceWeight, type World } from "./world.ts";
 
 export type StatusTuple = readonly [number, number, number, number, number, number];
@@ -52,8 +53,8 @@ export function clampStatusSigma(s: number): number {
   return Math.max(0.15, Math.min(1.2, s));
 }
 
-export function physDimensionWeight(isDating: boolean, rawWeight: number): number {
-  if (!isDating || !Number.isFinite(rawWeight) || rawWeight <= 0) return 0;
+export function physDimensionWeight(isLove: boolean, rawWeight: number): number {
+  if (!isLove || !Number.isFinite(rawWeight) || rawWeight <= 0) return 0;
   return Math.min(1, rawWeight);
 }
 
@@ -84,8 +85,8 @@ export function explorationTargetAllowed(
   return !isUncalibratedExplorer || !targetAboveP80 || targetWelcomesNewcomers || priorClearsBand;
 }
 
-const DATING_KERNEL: VerticalStatusKernel = {
-  appId: "slop",
+const LOVE_KERNEL: VerticalStatusKernel = {
+  appId: "love",
   D: [0.18, 0.02, 0.05, 0.04, 0.08, 0],
   A: [],
   parityWeights: [0.65, 0.05, 0.10, 0.10, 0.10, 0],
@@ -95,7 +96,7 @@ const DATING_KERNEL: VerticalStatusKernel = {
 };
 
 const FRIENDSHIP_KERNEL: VerticalStatusKernel = {
-  appId: "friends",
+  appId: "friendship",
   D: [0, 0.02, 0.10, 0.08, 0.14, 0.02],
   A: [
     { iDim: 3, jDim: 4, weight: 0.08 },
@@ -107,8 +108,8 @@ const FRIENDSHIP_KERNEL: VerticalStatusKernel = {
   warmthFloor: -0.5,
 };
 
-const BUSINESS_KERNEL: VerticalStatusKernel = {
-  appId: "peon",
+const CAREER_KERNEL: VerticalStatusKernel = {
+  appId: "career",
   D: [0, 0.04, 0.16, 0.04, 0.12, 0.05],
   A: [
     { iDim: 1, jDim: 2, weight: 0.16 },
@@ -140,18 +141,15 @@ const NETWORK_KERNEL: VerticalStatusKernel = {
 };
 
 export const VERTICAL_KERNELS: Readonly<Record<AppId | DomainId, VerticalStatusKernel>> = {
-  slop: DATING_KERNEL,
-  dating: DATING_KERNEL,
-  friends: FRIENDSHIP_KERNEL,
+  love: LOVE_KERNEL,
   friendship: FRIENDSHIP_KERNEL,
-  peon: BUSINESS_KERNEL,
-  business: BUSINESS_KERNEL,
+  career: CAREER_KERNEL,
   ntwrk: NETWORK_KERNEL,
 };
 
 export function verticalKernelFor(packOrDomain: string): VerticalStatusKernel {
-  if (isDatingDomain(packOrDomain)) return DATING_KERNEL;
-  if (isBusinessDomain(packOrDomain)) return BUSINESS_KERNEL;
+  if (isLoveDomain(packOrDomain)) return LOVE_KERNEL;
+  if (isCareerDomain(packOrDomain)) return CAREER_KERNEL;
   if (isFriendshipDomain(packOrDomain)) return FRIENDSHIP_KERNEL;
   return NETWORK_KERNEL;
 }
@@ -473,10 +471,10 @@ export function worldStatusBeliefs(w: World): ReadonlyMap<MemberId, StatusBelief
   }
 
   const adultSet = new Set<MemberId>(adults);
-  const isDating = isDatingDomain(w.pack.id);
-  const isBusiness = isBusinessDomain(w.pack.id);
-  const physGate = physDimensionWeight(isDating, 1.0);
-  const brokerageMap = isBusiness || isDating ? undefined : w.brokerage;
+  const isLove = isLoveDomain(w.pack.id);
+  const isCareer = isCareerDomain(w.pack.id);
+  const physGate = physDimensionWeight(isLove, 1.0);
+  const brokerageMap = isCareer || isLove ? undefined : w.brokerage;
 
   const allFacetsBy = new Map<MemberId, Facet[]>();
   if (physGate > 0) {
@@ -491,11 +489,14 @@ export function worldStatusBeliefs(w: World): ReadonlyMap<MemberId, StatusBelief
     }
   }
 
+  const feedback = new Map<string, FeedbackRecord>();
+  for (const fb of w.feedback) {
+    if (fb.at <= w.now && fb.from !== fb.about && !feedback.has(fb.id)) feedback.set(fb.id, fb);
+  }
   const negReceived = new Set<MemberId>();
   const posFbCount = new Map<MemberId, number>();
   const negFbCount = new Map<MemberId, number>();
-  for (const fb of w.feedback) {
-    if (fb.at > w.now || fb.from === fb.about) continue;
+  for (const fb of feedback.values()) {
     if (fb.sentiment === "negative") negReceived.add(fb.about);
     if (!adultSet.has(fb.about)) continue;
     if (fb.sentiment === "positive" || fb.wouldMeetAgain === true) posFbCount.set(fb.about, (posFbCount.get(fb.about) ?? 0) + 1);
@@ -511,11 +512,16 @@ export function worldStatusBeliefs(w: World): ReadonlyMap<MemberId, StatusBelief
   }
   const cityKeys = [...adultsByCity.keys()].sort();
 
-  const interactionsByCity = new Map<string, typeof w.interactions>();
+  const interactions = new Map<string, InteractionRecord>();
   for (const r of w.interactions) {
-    if (r.at > w.now || r.participants.length !== 2) continue;
-    const [a, b] = r.participants as [MemberId, MemberId];
-    if (a === b || !adultSet.has(a) || !adultSet.has(b)) continue;
+    const [a, b] = r.participants;
+    if (r.at <= w.now && r.participants.length === 2 && a !== b && adultSet.has(a) && adultSet.has(b) && !interactions.has(r.id)) {
+      interactions.set(r.id, r);
+    }
+  }
+  const interactionsByCity = new Map<string, typeof w.interactions>();
+  for (const r of interactions.values()) {
+    const [a, b] = r.participants;
     const cA = w.get(a)!.m.homeCity;
     const cB = w.get(b)!.m.homeCity;
     if (cA !== cB) continue;
@@ -525,8 +531,8 @@ export function worldStatusBeliefs(w: World): ReadonlyMap<MemberId, StatusBelief
   }
 
   const feedbackByCity = new Map<string, typeof w.feedback>();
-  for (const fb of w.feedback) {
-    if (fb.at > w.now || fb.from === fb.about || !adultSet.has(fb.from) || !adultSet.has(fb.about)) continue;
+  for (const fb of feedback.values()) {
+    if (!adultSet.has(fb.from) || !adultSet.has(fb.about)) continue;
     const cF = w.get(fb.from)!.m.homeCity;
     const cA = w.get(fb.about)!.m.homeCity;
     if (cF !== cA) continue;
@@ -633,15 +639,15 @@ export function worldStatusBeliefs(w: World): ReadonlyMap<MemberId, StatusBelief
         physSig.set(id, 1.0);
       }
 
-      const vec = isDating ? undefined : humanVectorOf(w, id);
+      const vec = isLove ? undefined : humanVectorOf(w, id);
       let topVerifiedRung = 0;
-      if (vec && businessCapitalAllowed("domain_craft")) {
+      if (vec && careerCapitalAllowed("domain_craft")) {
         for (const coord of Object.values(vec.capital.domainRungs)) {
           const weighted = coord.value * coord.confidence;
           if (weighted > topVerifiedRung) topVerifiedRung = weighted;
         }
       }
-      const econPrior = !isBusiness && vec && vec.explicitSignals.spendTier
+      const econPrior = !isCareer && vec && vec.explicitSignals.spendTier
         ? 0.9 * (vec.capital.economic.value - 0.5) * vec.capital.economic.confidence
         : 0;
       const econScore = facetSignal(mi.caps, ECON_RE) + 0.5 * facetSignal(mi.match, ECON_RE) + 0.2 * mi.caps.length + econPrior;
@@ -654,18 +660,18 @@ export function worldStatusBeliefs(w: World): ReadonlyMap<MemberId, StatusBelief
       const extractPen = vec && vec.behavioral.extractionRiskScore > 0.25
         ? 2.4 * (vec.behavioral.extractionRiskScore - 0.25)
         : 0;
-      const discretionPen = !isBusiness && vec && vec.explicitSignals.hypeOrExtraction && vec.behavioral.discretionVouchScore < 0.45
+      const discretionPen = !isCareer && vec && vec.explicitSignals.hypeOrExtraction && vec.behavioral.discretionVouchScore < 0.45
         ? 0.8 * (0.45 - vec.behavioral.discretionVouchScore)
         : 0;
       const warmScore = 0.8 * (posFbCount.get(id) ?? 0) - 1.4 * (negFbCount.get(id) ?? 0) + 0.4 * completed - 1.5 * noShows
         + (mi.isHost ? 0.35 : 0) - (w.holds.has(id) ? 2.5 : 0) - extractPen - discretionPen;
-      const brokPrior = !isBusiness && !isDating ? 0.25 * (brokerageMap?.get(id) ?? 0) : 0;
-      const vouchPrior = !isBusiness && vec ? 0.30 * (vec.capital.social.vouchQuality.value - 0.35) : 0;
+      const brokPrior = !isCareer && !isLove ? 0.25 * (brokerageMap?.get(id) ?? 0) : 0;
+      const vouchPrior = !isCareer && vec ? 0.30 * (vec.capital.social.vouchQuality.value - 0.35) : 0;
       const socScore = 0.55 * (eigenZ.get(id) ?? 0) + 0.45 * (springZ.get(id) ?? 0) + 0.12 * Math.log1p(mi.degree) + brokPrior + vouchPrior;
       const invId = mi.m.invitedBy ? w.canonical(mi.m.invitedBy) : undefined;
       const invLift = invId && cohortSet.has(invId) ? 0.35 * Math.max(0, eigenZ.get(invId) ?? 0) : 0;
       const potScore = facetSignal(mi.match, POT_RE) + 0.45 * vouchedCount + invLift + 0.2 * Math.min(4, mi.caps.length)
-        + 0.15 * topVerifiedRung + (!isBusiness && vec ? 0.25 * (vec.capital.social.vouchQuality.value - 0.35) : 0);
+        + 0.15 * topVerifiedRung + (!isCareer && vec ? 0.25 * (vec.capital.social.vouchQuality.value - 0.35) : 0);
 
       econRaw.set(id, econScore);
       cultRaw.set(id, cultScore);
@@ -710,9 +716,8 @@ export function worldStatusBeliefs(w: World): ReadonlyMap<MemberId, StatusBelief
     }
   }
 
-  const primaryDim = physGate > 0 ? 0 : isBusiness ? 2 : 3;
-  const sortedInteractions = [...w.interactions]
-    .filter(r => r.at <= w.now && r.participants.length === 2 && r.participants[0] !== r.participants[1] && adultSet.has(r.participants[0]!) && adultSet.has(r.participants[1]!))
+  const primaryDim = physGate > 0 ? 0 : isCareer ? 2 : 3;
+  const sortedInteractions = [...interactions.values()]
     .sort((a, b) => (a.at - b.at) || (a.id < b.id ? -1 : 1));
 
   for (const r of sortedInteractions) {
@@ -743,8 +748,8 @@ export function worldStatusBeliefs(w: World): ReadonlyMap<MemberId, StatusBelief
     }
   }
 
-  const sortedFb = [...w.feedback]
-    .filter(fb => fb.at <= w.now && fb.from !== fb.about && adultSet.has(fb.from) && adultSet.has(fb.about))
+  const sortedFb = [...feedback.values()]
+    .filter(fb => adultSet.has(fb.from) && adultSet.has(fb.about))
     .sort((a, b) => (a.at - b.at) || (a.id < b.id ? -1 : 1));
   const SENT = { positive: 1, neutral: 0.5, negative: 0 } as const;
   for (const fb of sortedFb) {
@@ -799,11 +804,11 @@ export function directionalStatusMultiplier(
 ): number {
   const sA = sampleA ?? a.mu;
   const sB = sampleB ?? b.mu;
-  const isDating = isDatingDomain(K.appId);
+  const isLove = isLoveDomain(K.appId);
 
   let pamSq = 0;
   for (let d = 0; d < 6; d++) {
-    const w = d === 0 ? physDimensionWeight(isDating, K.D[0]) : Math.max(0, K.D[d]!);
+    const w = d === 0 ? physDimensionWeight(isLove, K.D[0]) : Math.max(0, K.D[d]!);
     if (w <= 0) continue;
     const effGap = effectiveAssortativeGap(sA[d] ?? 0, sB[d] ?? 0, K.gapFree);
     pamSq += w * effGap * effGap;
@@ -811,7 +816,7 @@ export function directionalStatusMultiplier(
 
   let namGain = 0;
   for (const { iDim, jDim, weight } of K.A) {
-    const effW = iDim === 0 || jDim === 0 ? physDimensionWeight(isDating, weight) : weight;
+    const effW = iDim === 0 || jDim === 0 ? physDimensionWeight(isLove, weight) : weight;
     namGain += namExchangeCredit(sA[iDim] ?? 0, sB[jDim] ?? 0, effW);
   }
   namGain = Math.min(0.30, namGain);
@@ -819,7 +824,7 @@ export function directionalStatusMultiplier(
   const capNorm = (s: readonly number[]) => {
     let acc = 0;
     for (let d = 0; d < 6; d++) {
-      const w = d === 0 ? physDimensionWeight(isDating, K.parityWeights[0]) : Math.max(0, K.parityWeights[d]!);
+      const w = d === 0 ? physDimensionWeight(isLove, K.parityWeights[0]) : Math.max(0, K.parityWeights[d]!);
       const pos = Math.max(0, s[d] ?? 0);
       acc += w * pos * pos;
     }
@@ -867,11 +872,11 @@ export function explorationPairAllowed(
   const bA = beliefs.get(a), bB = beliefs.get(b);
   if (!bA || !bB) return true;
   const K = verticalKernelFor(w.pack.id);
-  const isDating = isDatingDomain(K.appId);
+  const isLove = isLoveDomain(K.appId);
   const capOf = (s: StatusBelief) => {
     let acc = 0;
     for (let d = 0; d < 6; d++) {
-      const wt = d === 0 ? physDimensionWeight(isDating, K.parityWeights[0]) : Math.max(0, K.parityWeights[d]!);
+      const wt = d === 0 ? physDimensionWeight(isLove, K.parityWeights[0]) : Math.max(0, K.parityWeights[d]!);
       const pos = Math.max(0, s.mu[d]!);
       acc += wt * pos * pos;
     }
