@@ -215,3 +215,39 @@ describe("LeakGuard stem() -ies/-ied and -y unification", () => {
     expect(stem("play")).toBe("play");
   });
 });
+
+describe("LeakGuard comma- and semicolon-separated digitwise phones", () => {
+  test.each([
+    "call me at two, one, two, five, five, five, zero, one, zero, two anytime",
+    "call five, five, five, zero, one, zero, two please",
+    "call me at 2, 1, 2, 5, 5, 5, 0, 1, 0, 2 anytime",
+    "call 5, 5, 5, 0, 1, 0, 2 please",
+    "call 2,1,2,5,5,5,0,1,0,2 please",
+    "call me at two; one; two; five; five; five; zero; one; zero; two anytime",
+    "call 2; 1; 2; 5; 5; 5; 0; 1; 0; 2 please",
+    "call 212, five, five, five, 0102 please",
+    "call 2, one, 2, five, five, five, 0, one, 0, two please",
+    "llamame al dos, uno, dos, cinco, cinco, cinco, cero, uno, cero, dos porfa",
+    "call five, five, five, oh, one, oh, two please",
+    "call five, five, five, o, one, o, two please",
+  ])("blocks a phone dictated digit by digit with commas or semicolons: %s", text => {
+    expect(findLeaks(text)).toContain("contact:phone");
+  });
+
+  test.each([
+    "we counted one, two, three, four, five, six in class today",
+    "the recipe needs 1,000 grams of flour",
+    "we raised 1,000,000 dollars last year",
+    "rooms 101, 202 and 303 are booked",
+    "in 2020, 2021 and 2022 we grew a lot",
+    "meet at 7, bring 2 chairs and 3 cups",
+    "the score was 3, 2, 1 in the final rounds",
+    "version 2, build 5, patch 1 shipped today",
+    "on 2026-12-08, 5 people came over",
+    "bring pens; paper; and 2 notebooks please",
+    "we have 2 dogs, 3 cats and 1 bird at home",
+    "chapters 1, 2 and 3 are due friday",
+  ])("keeps ordinary comma prose clean: %s", text => {
+    expect(findLeaks(text)).toEqual([]);
+  });
+});
