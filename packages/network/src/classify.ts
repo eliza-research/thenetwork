@@ -1536,6 +1536,181 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Maltese counterpart feedback, read from one table:
+// every cue is rewritten to the canonical English shape
+// the readers below already read, so "kien mill-isbaħ",
+// "qbilna ħafna", "ma għandna xejn komuni", "ħassejtni
+// skomdu", "nixtieq niltaqa' miegħek mill-ġdid" and "ma
+// rridx niltaqgħu mill-ġdid" land in the same positive /
+// negative / again / decline states as their English
+// forms. The text is NFC normalized first and runs of
+// whitespace collapse to one space, so a double-spaced
+// decline still declines, while the space inside a
+// two-word name is kept. A name stands as the object of
+// "niltaqa' ma'" / "nara lil" ("ma rridx niltaqa' ma'
+// ana mill-ġdid", "ma nixtieqx nara lil ana maria
+// mill-ġdid"), so a captured name is one or two full
+// Unicode tokens there, matched literally and only that
+// name: "josé" is never read as "jos", declining "robin"
+// never declines "rob", and an internal hyphen is part
+// of the name, so declining "alpha-beta" never declines
+// "beta" (or "alpha") alone. Guards run first: gratitude
+// ("grazzi" is thanks, not a repeat), a hedge ("mhux
+// ċert, nixtieq niltaqa' miegħek mill-ġdid", "forsi
+// niltaqgħu mill-ġdid", "mhux ċert, nixtieq niltaqa'
+// ma' ana mill-ġdid") and a negated negative ("ma kienx
+// tedjanti", "ma kienx skomdu") stay unread, matching
+// the English readers; a hedge prefix before a
+// meet-again cue never sets again, the hedge consumes
+// its repeat cue for a named counterpart exactly as for
+// an unnamed one, never swallows a negated decline, and
+// stops at a contrast-clause boundary, so "mhux ċert,
+// imma nixtieq niltaqa' miegħek mill-ġdid" still reads
+// as a yes. A negated meet-again, with any refusal frame
+// ("ma rridx", "ma nixtieqx", "m'għandix interess",
+// "nippreferi ma"), is a decline, never an again, and is
+// matched before the generic fallback, so praise plus
+// refusal still declines and declining ana never
+// declines marko. Praise and dislike stay anchored to
+// the meeting or the person, and the unrelated-subject
+// guard runs before any generic reading: a film as
+// subject with a feedback adjective ("il-film kien
+// mill-isbaħ" / "il-film kien tedjanti", "il-kafè kien
+// tajjeb") is not counterpart sentiment, and neither are
+// food, coffee, music, weather, a venue or its staff,
+// and a film or a sibling ("ma rridx niltaqa' ma' ħija
+// mill-ġdid", or the affirmative "nixtieq niltaqa' ma'
+// oħti mill-ġdid") never flips the counterpart on file.
+// Chemistry praise ("qbilna ħafna") rewrites to "really
+// enjoyed", never "we clicked", which the again reader
+// reads as a repeat. A body with no Maltese marker is
+// left untouched. Word boundaries are Unicode
+// lookarounds, since \b is ASCII-only and never fires
+// around accented letters.
+const MLT_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:mill-isbaħ|mill-ġdid|kien|kienet|kienx|kienetx|nixtieq|nixtieqx|irrid|rridx|niltaqa|niltaqax|niltaqgħu|niltaqgħux|narak|narakx|narax|miegħek|miegħu|magħha|grazzi|ħadt|ħadtx|pjaċir|gost|kimika|komuni|tedjanti|skomdu|skomda|goff|goffa|ħija|oħti|il-film|il-kafè|il-mużika|it-temp|il-persunal|is-siġġu|l-ikel|il-post|ċert|ċerta|forsi|imma|għoġobni|għoġbitni|għoġobnix|għoġbitnix|qbilna|qbilniex|faċli|nitkellem|divertenti|medjokri|stramb|stramba|terribbli|biżżejjed|interess|nippreferi|il-laqgħa|il-konversazzjoni|il-ħarġa|l-atmosfera|għandna|tiegħi|marret|marretx|tajjeb|ħażin|gentili|ħassejtni|għajjien|għajjiena|għada|naħdem|ġuħ|fantastiku|fantastika|sabiħ|sabiħa|mhuwiex|mhijiex|mhux|m'għandix|m'hemmx|għalfejn|waħda|nittama|bniedem|bniedma|huwa|hija)(?![\p{L}\p{M}])/u;
+const MLT_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const MLT_NAME_STOP = String.raw`(?:miegħek|ħija|oħti|il-film|il-kafè|il-mużika|l-ikel|mill-ġdid|imma|grazzi|ċert|ċerta|forsi|nixtieq|irrid|rridx|niltaqa|nara|interess|nippreferi|kien|il-laqgħa|il-konversazzjoni)`;
+const MLT_NAME = String.raw`(?<name>(?!${MLT_NAME_STOP}(?![\p{L}\p{M}]))${MLT_WORD}(?: (?!${MLT_NAME_STOP}(?![\p{L}\p{M}]))${MLT_WORD})?)`;
+const MLT_GUARDED_NAME = String.raw`(?:(?!${MLT_NAME_STOP}(?![\p{L}\p{M}]))${MLT_WORD}(?: (?!${MLT_NAME_STOP}(?![\p{L}\p{M}]))${MLT_WORD})?)`;
+const MLT_NAMED_DECLINE_MEET = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])(?:ma rridx niltaqa'|ma nixtieqx niltaqa'|m'għandix interess (?:li )?niltaqa'|nippreferi ma niltaqax) ma' ${MLT_NAME} mill-ġdid(?![\p{L}\p{M}])`,
+  "gu",
+);
+const MLT_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])(?:ma rridx nara|ma nixtieqx nara|m'għandix interess (?:li )?nara|nippreferi ma narax) lil ${MLT_NAME} mill-ġdid(?![\p{L}\p{M}])`,
+  "gu",
+);
+const MLT_REPEAT_CUE = String.raw`(?:(?:nixtieq|irrid) niltaqa' (?:miegħek|ma' ${MLT_GUARDED_NAME}) mill-ġdid|(?:nixtieq|irrid) nara lil ${MLT_GUARDED_NAME} mill-ġdid|(?:nixtieq|irrid) narak mill-ġdid|(?:nixtieq|irrid) niltaqgħu mill-ġdid|nittama li niltaqgħu mill-ġdid|niltaqgħu mill-ġdid|nixtieq nitkellem miegħek mill-ġdid)`;
+const MLT_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "grazzi" reads as
+  // "thanks", which the again reader strips.
+  [/(?<![\p{L}\p{M}])grazzi(?: ħafna)? mill-ġdid(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])grazzi(?: ħafna)?(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("imma") and
+  // never swallowing a negated decline.
+  [/(?<![\p{L}\p{M}])forsi niltaqgħu mill-ġdid(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:mhux ċert(?:a)?|m'inix ċert(?:a)?),? ${MLT_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])forsi ${MLT_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${MLT_REPEAT_CUE},? imma (?:mhux ċert(?:a)?|m'inix ċert(?:a)?)(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A sibling never flips the counterpart on file, as
+  // object of a decline or of an affirmative repeat.
+  [/(?<![\p{L}\p{M}])(?:ma rridx niltaqa'|ma nixtieqx niltaqa'|nippreferi ma niltaqax) ma' (?:ħija|oħti) mill-ġdid(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:ma rridx nara|ma nixtieqx nara|nippreferi ma narax) lil (?:ħija|oħti) mill-ġdid(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:nixtieq|irrid) niltaqa' ma' (?:ħija|oħti) mill-ġdid(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:nixtieq|irrid) nara lil (?:ħija|oħti) mill-ġdid(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])nixtieq nara l-film mill-ġdid(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])nixtieq nisma' l-mużika mill-ġdid(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as subject
+  // with a feedback adjective ("il-film kien mill-isbaħ"
+  // / "il-film kien tedjanti", "il-kafè kien tajjeb"),
+  // food, weather, a venue or its staff is not
+  // counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:il-film|il-mużika|il-post) (?:kien|kienet) (?:mill-isbaħ|tedjanti)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])il-kafè kien (?:tajjeb|ħażin)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])l-ikel kien (?:tajjeb|ħażin)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])it-temp kien terribbli(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])il-persunal kien (?:gentili|goff)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])is-siġġu kien skomdu(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [/(?<![\p{L}\p{M}])għoġobni (?:il-kafè|il-film|l-ikel)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])għoġbitni (?:il-mużika|il-kafè)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ma għoġobnix (?:il-kafè|il-film|l-ikel)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ma għoġbitnix (?:il-mużika|il-kafè)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])(?:ma kienx tedjanti|il-konversazzjoni ma kienetx tedjanti)(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])ma kienx skomdu(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])ma kienx goff(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])ma kienx stramb(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])ma kienx terribbli(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false,
+  // never again=true, and a named decline declines
+  // only that name.
+  [MLT_NAMED_DECLINE_MEET, "don't want to meet them again"],
+  [MLT_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:ma rridx|ma nixtieqx) (?:niltaqa' miegħek|narak|niltaqgħu) mill-ġdid(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])m'għandix interess (?:li )?(?:niltaqa' miegħek|narak|niltaqgħu) mill-ġdid(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])nippreferi ma (?:niltaqax miegħek|narakx|niltaqgħux) mill-ġdid(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])darba waħda biżżejjed(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])m'hemmx għalfejn niltaqgħu mill-ġdid(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my
+  // type.
+  [/(?<![\p{L}\p{M}])(?:ma kien hemm ebda kimika(?: bejnietna)?|ma kienx hemm kimika)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])ma għandna xejn komuni(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])(?:għandna ftit komuni|mhux ħafna komuni)(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])(?:mhuwiex|mhijiex|mhux) it-tip tiegħi(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:ma ħadtx pjaċir|ma ħadtx gost|ma għoġobnix|ma għoġbitnix)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])ma qbilniex(?: sew)?(?![\p{L}\p{M}])/gu, "didn't click"],
+  [/(?<![\p{L}\p{M}])(?:kien goff|kienet goffa)(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:ma kienx mill-isbaħ|il-laqgħa ma kienetx mill-isbaħ)(?![\p{L}\p{M}])/gu, "it wasn't great"],
+  [/(?<![\p{L}\p{M}])ma marretx tajjeb(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  // Negative: awkward, uncomfortable, boring, weird,
+  // meh. Bare adjectives stay anchored to the meeting
+  // or the person, so a self state ("jien għajjien") or
+  // a chair never reads, and the film-subject guard
+  // above runs before the bare boring form.
+  [/(?<![\p{L}\p{M}])ħassejtni (?:skomdu|skomda)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:kien terribbli|il-laqgħa kienet terribbli)(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:kien tedjanti|il-konversazzjoni kienet tedjanti)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:kien skomdu(?: ħafna)?|kienet skomda)(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])(?:l-atmosfera kienet stramba|kien stramb)(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])(?:kien medjokri|kienet medjokri)(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really
+  // enjoyed", never "we clicked", which the again
+  // reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:ħadt pjaċir ħafna|qbilna ħafna|kien hemm kimika tajba bejnietna)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:faċli nitkellem (?:miegħu|magħha)|il-konversazzjoni kienet faċli)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:ħadt gost ħafna|kien divertenti ħafna)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:kien mill-isbaħ|kien fantastiku|kien sabiħ ħafna|il-laqgħa kienet mill-isbaħ|il-laqgħa kienet fantastika|il-konversazzjoni kienet mill-isbaħ|il-ħarġa kienet sabiħa ħafna)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])marret tajjeb(?: ħafna)?(?![\p{L}\p{M}])/gu, "went well"],
+  [/(?<![\p{L}\p{M}])(?:huwa divertenti ħafna|hija divertenti ħafna|huwa bniedem mill-isbaħ|hija bniedma mill-isbaħ)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:għoġbitni l-konversazzjoni|għoġbitni l-laqgħa)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting, or doing
+  // it again. Named forms first, then the generic
+  // fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${MLT_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function malteseFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!MLT_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(MLT_NAMED_DECLINE_MEET, keep);
+    out = out.replace(MLT_NAMED_DECLINE_SEE, keep);
+  }
+  for (const [rx, repl] of MLT_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1726,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = malteseFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1779,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = malteseFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
