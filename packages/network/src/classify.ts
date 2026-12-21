@@ -1536,6 +1536,177 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Sinhala counterpart feedback, read from one table: every
+// cue is rewritten to the canonical English shape the
+// readers below already read, so "ගොඩක් හොඳ වුණා",
+// "අපි හොඳින් ගැලපුණා", "අපි ගැලපුණේ නැහැ", "මට අපහසු
+// දැනුණා", "නැවත හමුවෙන්න කැමතියි" and "නැවත හමුවෙන්න
+// කැමති නැහැ" land in the same positive / negative /
+// again / decline states as their English forms. The text
+// is NFC normalized first and runs of whitespace collapse
+// to one space, so a double-spaced decline still declines,
+// while the space inside a two-word name is kept. A name
+// sits before "ව" or "එක්ක" ("ana ව නැවත හමුවෙන්න කැමති
+// නැහැ", "anaව නැවත හමුවෙන්න කැමති නැහැ", "ana එක්ක නැවත
+// කතා කරන්න කැමති නැහැ"), or before a postposed title
+// "මහත්මයා" / "මහත්මිය" inside that frame ("ana maria
+// මහත්මිය ව නැවත හමුවෙන්න කැමති නැහැ"), so a captured
+// name is one or two full Unicode tokens there (so "ana
+// maria ව නැවත හමුවෙන්න කැමති නැහැ" keeps the whole
+// name), matched literally and only that name: "josé" is
+// never read as "jos" and declining "robin" never declines
+// "rob". Guards run first: gratitude ("ස්තුතියි" is
+// thanks, not a repeat), a hedge ("විශ්වාස නැහැ, නැවත
+// හමුවෙන්න කැමතියි", "සමහරවිට නැවත හමුවෙන්න කැමතියි",
+// "සමහරවිට ana ව නැවත හමුවෙන්න කැමතියි") and a negated
+// negative ("කතාබහ කම්මැලි වුණේ නැහැ", "මට අපහසු දැනුණේ
+// නැහැ") stay unread, matching the English readers; a
+// maybe/hedge prefix before a meet-again cue never sets
+// wouldMeetAgain, the hedge consumes its repeat cue for a
+// named counterpart exactly as for an unnamed one, covers
+// a hedged action ("විශ්වාස නැහැ, නැවත කතා කරන්න
+// කැමතිද නැද්ද"), never swallows a negated decline, and
+// stops at a contrast-clause boundary, so "විශ්වාස නැහැ,
+// එහෙත් නැවත හමුවෙන්න කැමතියි" still reads as a yes. A
+// negated meet-again, with the again-adverb in either form
+// ("නැවත හමුවෙන්න කැමති නැහැ", "ana maria ව නැවතත්
+// හමුවෙන්න කැමති නැහැ") and either refusal verb ("කැමති
+// නැහැ" / "ඕනේ නැහැ"), is a decline, never an again, and
+// is matched before the generic fallback, so praise plus
+// refusal ("එයා ගොඩක් කරුණාවන්තයි, එහෙත් නැවත හමුවෙන්න
+// කැමති නැහැ") still declines and declining ana never
+// declines marko. Praise and dislike stay anchored to the
+// meeting or the person, and the unrelated-subject guard
+// runs before any generic reading: a film as subject with
+// a feedback adjective ("චිත්‍රපටය ගොඩක් විනෝදජනක වුණා",
+// "චිත්‍රපටය හරිම කම්මැලි වුණා", "චිත්‍රපටය ගොඩක් හොඳ
+// වුණා") is not counterpart sentiment, and neither are
+// food, coffee, music, weather, a venue or its staff, and
+// a film or a sibling ("අයියා ව නැවත හමුවෙන්න කැමති
+// නැහැ", or the affirmative "අයියා එක්ක නැවත කතා කරන්න
+// කැමතියි") never flips the counterpart on file. Chemistry
+// praise ("අපි හොඳින් ගැලපුණා") rewrites to "really
+// enjoyed", never "we clicked", which the again reader
+// reads as a repeat. A body with no Sinhala marker is left
+// untouched. Word boundaries are Unicode lookarounds,
+// since \b is ASCII-only and never fires around Sinhala
+// letters.
+const SI_FEEDBACK_MARKER = /(?:නැවත|ස්තුති|සමහරවිට|විශ්වාස|හොඳ|කතා|හමුව|ගැලප|කම්මැලි|අපහසු|අශිෂ්ට|කැමති|කෝපි|චිත්‍රපට|සංගීත|සේවක|අවන්හල|කාලගුණ|පුටුව|අයියා|මල්ලි|අක්කා|නංගි|එක වතාවක්|සාමාන්‍ය|හිනා|කරුණාවන්ත|විනෝද|පහසු|සමාන|පොදු|රුචි|වර්ගය|ශෛලිය|අමුතු|ආතති|විශිෂ්ට|මහන්සි|බඩගිනි|කෑම|ලේසි|කාලය|ජෝඩුව|ශිෂ්ට|සතුට)/u;
+const SI_WORD = String.raw`[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)?`;
+const SI_NAME_STOP = String.raw`(?:අයියාව|මල්ලිව|අක්කාව|නංගිව|එයාව|ඔබව|ඔයාව|නැවතත්|මම|මට|ඔබ|ඔයා|එයා|ඔහු|ඇය|අපි|අයියා|මල්ලි|අක්කා|නංගි|චිත්‍රපටය|සමහරවිට|එහෙත්|නමුත්|සතුටින්|නැවත|මහත්මයා|මහත්මිය|කෝපි|සංගීතය|කෑම|ගොඩක්|අද|හෙට|දැන්|මගේ|සේවකයෝ|අවන්හල|කාලගුණය|පුටුව|එක්ක|ව|විශ්වාස|නැහැ|ඇත්තටම)`;
+const SI_NAME = String.raw`(?<name>(?!${SI_NAME_STOP}(?![\p{L}\p{M}]))${SI_WORD}(?: (?!${SI_NAME_STOP}(?![\p{L}\p{M}]))${SI_WORD})?)`;
+const SI_FRAME = String.raw`(?: (?:මහත්මයා|මහත්මිය))?(?:ව| ව| එක්ක)`;
+const SI_WANT_NEG = String.raw`(?:කැමති නැහැ|ඕනේ නැහැ)`;
+const SI_NAMED_DECLINE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${SI_NAME}${SI_FRAME} (?:නැවතත්|නැවත) (?:හමුවෙන්න|කතා කරන්න) ${SI_WANT_NEG}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const SI_NAMED_DECLINE_LATE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])(?:නැවතත්|නැවත) ${SI_NAME}${SI_FRAME} (?:හමුවෙන්න|කතා කරන්න) ${SI_WANT_NEG}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const SI_OBJECT = String.raw`(?:කෝපි වලට|සංගීතයට)`;
+const SI_GUARDED_NAME = String.raw`(?:(?!${SI_NAME_STOP}(?![\p{L}\p{M}]))${SI_WORD}(?: (?!${SI_NAME_STOP}(?![\p{L}\p{M}]))${SI_WORD})?)`;
+const SI_REPEAT_CUE = String.raw`(?:(?:මම )?(?:${SI_GUARDED_NAME}${SI_FRAME} )?(?:සතුටින් )?නැවත (?:හමුවෙන්න|කතා කරන්න) (?:කැමතියි|ඕනේ)|(?:එයාව|ඔබව|ඔයාව) නැවත (?:හමුවෙන්න|කතා කරන්න) කැමතියි|නැවත හමුවෙමු|ඊළඟ වතාවේ සතුටින් හමුවෙන්න කැමතියි)`;
+const SI_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "ස්තුතියි" reads as
+  // "thanks", which the again reader already strips.
+  [/(?<![\p{L}\p{M}])නැවත ස්තුතියි(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:ඔබට ගොඩක් ස්තුතියි|ගොඩක් ස්තුතියි|ස්තුතියි)(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a maybe/hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("එහෙත්") and
+  // never swallowing a negated decline.
+  [/(?<![\p{L}\p{M}])විශ්වාස නැහැ,? නැවත කතා කරන්න කැමතිද නැද්ද(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])විශ්වාස නැහැ,? ${SI_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])සමහරවිට ${SI_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${SI_REPEAT_CUE},? එහෙත් විශ්වාස නැහැ(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // Unrelated subjects stay unread: a film as subject with
+  // a feedback adjective ("චිත්‍රපටය ගොඩක් විනෝදජනක
+  // වුණා" / "චිත්‍රපටය හරිම කම්මැලි වුණා"), food, weather,
+  // a venue or its staff is not counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:චිත්‍රපටය ගොඩක් විනෝදජනක වුණා|චිත්‍රපටය හරිම කම්මැලි වුණා|චිත්‍රපටය ගොඩක් හොඳ වුණා|චිත්‍රපටය කම්මැලි වුණා|කෝපි ගොඩක් හොඳ වුණා|කෑම ගොඩක් හොඳ වුණා|සංගීතය ගොඩක් හොඳ වුණා|අවන්හල ගොඩක් හොඳ වුණා|අවන්හල ගොඩක් නරක වුණා)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])කාලගුණය ගොඩක් (?:හොඳ වුණා|නරක වුණා)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])පුටුව ගොඩක් තද වුණා(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])සේවකයෝ ගොඩක් (?:කරුණාවන්ත වුණා|අශිෂ්ට වුණා)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:අයියා|මල්ලි|අක්කා|නංගි)(?:ව| ව| එක්ක) (?:නැවතත්|නැවත) (?:හමුවෙන්න|කතා කරන්න) ${SI_WANT_NEG}(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:අයියා|මල්ලි|අක්කා|නංගි)(?:ව| ව| එක්ක) නැවත (?:හමුවෙන්න|කතා කරන්න) කැමතියි(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])නැවත චිත්‍රපටය බලන්න කැමතියි(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise of the
+  // counterpart: the object guard runs before any generic
+  // reading, for dislike as for praise.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])මම ${SI_OBJECT} (?:කැමතියි|කැමති නැහැ)(?![\p{L}\p{M}])`, "gu"), "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:සංගීතය අහන්න කැමතියි|චිත්‍රපටය බලන්න කැමතියි)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])කතාබහ කම්මැලි වුණේ නැහැ(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])මට අපහසු දැනුණේ නැහැ(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])එයා අශිෂ්ට වුණේ නැහැ(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])තත්ත්වය අමුතු වුණේ නැහැ(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])හමුවීම ගොඩක් නරක වුණේ නැහැ(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false,
+  // never again=true, and a named decline declines only
+  // that name.
+  [SI_NAMED_DECLINE, "don't want to meet them again"],
+  [SI_NAMED_DECLINE_LATE, "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:එයාව|ඔබව|ඔයාව|මම)? ?(?:නැවතත්|නැවත) (?:හමුවෙන්න|කතා කරන්න) ${SI_WANT_NEG}(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])එයා එක්ක (?:නැවතත්|නැවත) කතා කරන්න ${SI_WANT_NEG}(?![\p{L}\p{M}])`, "gu"), "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:නැවත හමුවීමේ සැලසුමක් නැහැ|අපි නැවත හමුවෙයි කියලා හිතන්නේ නැහැ)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:මට එක වතාවක් ඇති|එක වතාවක් ඇති)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:දෙවැනි හමුවීමක් ඕනේ නැහැ|තවත් හමුවීමක් ඕනේ නැහැ)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not my
+  // type.
+  [/(?<![\p{L}\p{M}])(?:අපි ගැලපුණේ නැහැ|අපි අතර ගැලපීමක් නැහැ|ගැලපීමක් නැහැ)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])(?:පොදු කිසිවක් නැහැ|පොදු රුචිකත්වයන් නැහැ|කතා කරන්න කිසිවක් තිබුණේ නැහැ)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])(?:එයා මගේ වර්ගයේ කෙනෙක් නෙවෙයි|එයා මගේ ශෛලියේ කෙනෙක් නෙවෙයි|මගේ වර්ගය නෙවෙයි|මගේ ශෛලිය නෙවෙයි)(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:මට කොහෙත්ම කැමති වුණේ නැහැ|මට කිසිසේත්ම කැමති නැහැ|කතාබහ හොඳ වුණේ නැහැ|කතාබහ පහසු වුණේ නැහැ|හමුවීම හොඳ වුණේ නැහැ|මට කැමති වුණේ නැහැ)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])එයා එක්ක කතා කරන්න අමාරු වුණා(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:එයා ශිෂ්ට වුණේ නැහැ|එයා ගොඩක් අශිෂ්ටයි|එයා අශිෂ්ටයි)(?![\p{L}\p{M}])/gu, "rude"],
+  // Negative: awkward, uncomfortable, boring, weird, meh.
+  // Bare adjectives stay anchored to the meeting or the
+  // person, so a self state ("මට මහන්සියි") or a chair
+  // never reads, and the film-subject guard above runs
+  // before the bare boring form.
+  [/(?<![\p{L}\p{M}])(?:මට අපහසු දැනුණා|මට ආතතියක් දැනුණා)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])හමුවීම ගොඩක් නරක වුණා(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:කතාබහ ගොඩක් කම්මැලි වුණා|කතාබහ කම්මැලි වුණා|හමුවීම කම්මැලි වුණා|කම්මැලි වුණා)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:වාතාවරණය අමුතු වුණා|තත්ත්වය අමුතු වුණා)(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])සාමාන්‍ය වුණා(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of the
+  // person. Chemistry praise rewrites to "really
+  // enjoyed", never "we clicked", which the again reader
+  // reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:අපි හොඳින් ගැලපුණා|අපි හොඳ ජෝඩුවක්|අපට පොදු දේවල් ගොඩක් තියෙනවා|සමාන රුචිකත්වයන් තියෙනවා)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:කතා කරන්න ලේසි වුණා|කතාබහ පහසු වුණා|මට පහසු දැනුණා)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:කතාබහ විනෝදජනක වුණා|අපි ගොඩක් හිනා වුණා|ගොඩක් විනෝදජනක වුණා)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:ඔබව හමුවීම ගොඩක් සතුටක්|ඔබව හමුවීම සතුටක්|එයාව හමුවීම සතුටක්)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:කාලය ඉක්මනට ගියා|හොඳ කාලයක් ගත කළා|හොඳින් කාලය ගත කළා)(?![\p{L}\p{M}])/gu, "had a good time"],
+  [/(?<![\p{L}\p{M}])(?:කතාබහ ගොඩක් හොඳ වුණා|හමුවීම ගොඩක් හොඳ වුණා|මම ගොඩක් සතුටු වුණා|ඒක විශිෂ්ට වුණා|ගොඩක් හොඳ වුණා|ගොඩක් හොඳට ගියා)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:එයා ගොඩක් කරුණාවන්තයි|එයා විනෝදජනක කෙනෙක්|එයා ගොඩක් හොඳ කෙනෙක්)(?![\p{L}\p{M}])/gu, "they are great"],
+  // Meeting again: a repeat, another meeting, or doing it
+  // again, with or without the again-adverb. Named forms
+  // first, then the generic fallback.
+  [/(?<![\p{L}\p{M}])ඊළඟ වතාවේ සතුටින් හමුවෙන්න කැමතියි(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [/(?<![\p{L}\p{M}])සතුටින් නැවත හමුවෙන්න කැමතියි(?![\p{L}\p{M}])/gu, "want to meet again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])(?:${SI_GUARDED_NAME}${SI_FRAME} |එයාව |ඔබව |ඔයාව |මම |මට |ඇත්තටම )?නැවත (?:හමුවෙන්න|කතා කරන්න) (?:කැමතියි|ඕනේ)(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  [/(?<![\p{L}\p{M}])නැවත හමුවෙමු(?![\p{L}\p{M}])/gu, "want to meet again"],
+];
+function sinhalaFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!SI_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(SI_NAMED_DECLINE, keep);
+    out = out.replace(SI_NAMED_DECLINE_LATE, keep);
+  }
+  for (const [rx, repl] of SI_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1722,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = sinhalaFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,9 +1775,9 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = sinhalaFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
-    const key = name.trim().toLowerCase();
+    const key = name.trim().toLowerCase().normalize("NFC").replace(/[\u2018\u2019\u02bc]/g, "'");
     if (key.length < 2) continue;
     const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     t = t
