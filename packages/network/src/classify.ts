@@ -1536,6 +1536,192 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Faroese counterpart feedback, read from one table:
+// every cue is rewritten to the canonical English
+// shape the readers below already read, so
+// "fundurin var frálíkur", "tað var góð kemi millum
+// okkum", "vit hava einki í felag", "eg var
+// ótilpassaður", "eg vil fegin møta tær aftur" and
+// "eg vil ikki møta tær aftur" land in the same
+// positive / negative / again / decline states as
+// their English forms. The text is NFC normalized
+// first and runs of whitespace collapse to one
+// space, so a double-spaced decline still declines,
+// while the space inside a two-word name is kept. A
+// name stands after "síggja" in "eg vil ikki síggja
+// ... aftur" and after "møta" in "eg vil ikki møta
+// ... aftur" / "eg havi ikki áhuga í at møta ...
+// aftur" ("eg vil ikki síggja ana aftur", "eg vil
+// ikki møta ana maria aftur"), so a captured name is
+// one or two full Unicode tokens there, matched
+// literally and only that name: "josé" is never read
+// as "jos", declining "robin" never declines "rob",
+// and an internal hyphen is part of the name, so
+// declining "alpha-beta" never declines "beta" (or
+// "alpha") alone. Guards run first: gratitude
+// ("takk fyri" is thanks, not a repeat; "takk aftur"
+// is thanks again), a hedge ("eg eri ikki vissur, eg
+// vil fegin møta tær aftur", "kanska vit møtast
+// aftur", "eg eri ikki vissur, eg vil fegin síggja
+// ana aftur") and a negated negative ("fundurin var
+// ikki keðiligur", "tú vart ikki ófólkaligur") stay
+// unread, matching the English readers; a hedge
+// prefix before a meet-again cue never sets again,
+// the hedge consumes its repeat cue for a named
+// counterpart exactly as for an unnamed one, never
+// swallows a negated decline, and stops at a
+// contrast-clause boundary, so "eg eri ikki vissur,
+// men eg vil fegin møta tær aftur" still reads as a
+// yes. A negated meet-again, with any refusal frame
+// ("eg vil ikki møta tær aftur", "eg vil ikki síggja
+// teg aftur", "eg havi ikki áhuga í at møta tær
+// aftur"), is a decline, never an again, and is
+// matched before the generic fallback, so praise
+// plus refusal still declines and declining ana
+// never declines marko. Praise and dislike stay
+// anchored to the meeting or the person, and the
+// unrelated-subject guard runs before any generic
+// reading: a film as subject with a feedback
+// adjective ("filmurin var frálíkur" / "filmurin var
+// keðiligur", "kaffið var gott") is not counterpart
+// sentiment, and neither are food, coffee, music,
+// weather, a venue or its staff, and a film or a
+// sibling ("eg vil ikki síggja bróður mín aftur", or
+// the affirmative "eg vil fegin síggja systur mína
+// aftur") never flips the counterpart on file.
+// Chemistry praise ("tað var góð kemi millum okkum")
+// rewrites to "really enjoyed", never "we clicked",
+// which the again reader reads as a repeat. A body
+// with no Faroese marker is left untouched. Word
+// boundaries are Unicode lookarounds, since \b is
+// ASCII-only and never fires around accented letters.
+const FO_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:fundurin|samrøðan|kvøldið|frálíkur|frálík|frálíkt|deiligur|deiligt|dámdi|dámar|møta|møtast|síggja|felag|kemi|keðiligur|keðilig|ræðuligur|ræðulig|ræðuligt|ófólkaligur|ófólkalig|takk|kanska|vissur|bróður|systur|filmurin|filmin|kaffið|tónleikurin|tónleikin|veðrið|stólurin|troyttur|svangur|morgin|stemningurin|stuttligt|tosa|vinarligur|vinarlig|løgin|ótilpassaður|áhuga|tørv|aftur|gekk|væl|passa|saman|klikkaðu|ferð|mikið|maturin|matin|staðið|starvsfólkini|hoyra|arbeiði|síggji|fegin|vóni|kunnu|gera|hetta|typa|serligur|miðal|óhentur|keðiligt|góða|góð|góður|lætt|fittur|eingin|einki|nógv|høvdu|hevði|føldi|samrøðuna|fundin|afturat|fundi|nóg|eina)(?![\p{L}\p{M}])/u;
+const FO_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const FO_NAME_STOP = String.raw`(?:mín|mína|bróður|systur|filmin|tónleikin|kaffið|matin|aftur|men|takk|kanska|vissur|teg|tær|eg|vil|ikki|síggja|møta|fegin|áhuga|snart|í|at|havi|tosa|við)`;
+const FO_NAME = String.raw`(?<name>(?!${FO_NAME_STOP}(?![\p{L}\p{M}]))${FO_WORD}(?: (?!${FO_NAME_STOP}(?![\p{L}\p{M}]))${FO_WORD})?)`;
+const FO_GUARDED_NAME = String.raw`(?:(?!${FO_NAME_STOP}(?![\p{L}\p{M}]))${FO_WORD}(?: (?!${FO_NAME_STOP}(?![\p{L}\p{M}]))${FO_WORD})?)`;
+const FO_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])eg vil ikki síggja ${FO_NAME} aftur(?![\p{L}\p{M}])`,
+  "gu",
+);
+const FO_NAMED_DECLINE_MEET = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])eg vil ikki møta ${FO_NAME} aftur(?![\p{L}\p{M}])`,
+  "gu",
+);
+const FO_NAMED_DECLINE_INTEREST = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])eg havi ikki áhuga í at møta ${FO_NAME} aftur(?![\p{L}\p{M}])`,
+  "gu",
+);
+const FO_REPEAT_CUE = String.raw`(?:eg vil (?:fegin )?møta tær aftur|eg vil (?:fegin )?síggja teg aftur|eg vil (?:fegin )?tosa við teg aftur|eg vil (?:fegin )?síggja ${FO_GUARDED_NAME} aftur|eg vil (?:fegin )?møta ${FO_GUARDED_NAME} aftur|eg vóni,? at vit møtast aftur|vit kunnu møtast aftur|vit møtast aftur|møtast aftur|eg vil gera hetta aftur)`;
+const FO_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "takk fyri" reads as
+  // "thanks", which the again reader strips.
+  [/(?<![\p{L}\p{M}])(?:takk aftur|aftur takk)(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:takk fyri|takk)(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("men")
+  // and never swallowing a negated decline.
+  [/(?<![\p{L}\p{M}])kanska (?:vit )?møtast aftur(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])eg eri ikki vissur,? ${FO_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${FO_REPEAT_CUE},? men eg eri ikki vissur(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A sibling never flips the counterpart on file, as
+  // object of a decline or of an affirmative repeat.
+  [/(?<![\p{L}\p{M}])eg vil ikki síggja (?:bróður mín|systur mína) aftur(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])eg vil (?:fegin )?síggja (?:bróður mín|systur mína) aftur(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])eg vil (?:fegin )?síggja filmin aftur(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])eg vil ikki síggja filmin aftur(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])eg vil (?:fegin )?hoyra tónleikin aftur(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as subject
+  // with a feedback adjective ("filmurin var
+  // frálíkur" / "filmurin var keðiligur", "kaffið var
+  // gott"), food, weather, a venue or its staff is
+  // not counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:filmurin|tónleikurin) var (?:frálíkur|keðiligur|ræðuligur)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:kaffið|veðrið) var (?:gott|ræðuligt|frálíkt)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])maturin var (?:góður|ræðuligur)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])staðið var deiligt(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])starvsfólkini vóru (?:vinarlig|ófólkalig)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])stólurin var óhentur(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [/(?<![\p{L}\p{M}])mær dámar (?:kaffið|filmin|matin|tónleikin)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])mær dámar ikki (?:kaffið|filmin|matin|tónleikin)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])fundurin var ikki keðiligur(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])samrøðan var ikki keðilig(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])tú vart ikki ófólkaligur(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])fundurin var ikki løgin(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])fundurin var ikki ræðuligur(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  [/(?<![\p{L}\p{M}])eg var ikki ótilpassaður(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false,
+  // never again=true, and a named decline declines
+  // only that name.
+  [FO_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [FO_NAMED_DECLINE_MEET, "don't want to meet them again"],
+  [FO_NAMED_DECLINE_INTEREST, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:eg vil ikki møta tær aftur|eg vil ikki síggja teg aftur|eg havi ikki áhuga í at møta tær aftur)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])eina ferð er nóg mikið(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])eg havi ikki tørv á einum fundi afturat(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not
+  // my type. Negated positives run before the
+  // positive forms they contain.
+  [/(?<![\p{L}\p{M}])(?:tað var eingin kemi millum okkum|eingin kemi millum okkum)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])(?:vit hava einki í felag|einki í felag)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])vit hava ikki nógv í felag(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])(?:tú ert ikki mín typa|vit passa ikki saman)(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:mær dámdi ikki fundin|mær dámdi ikki samrøðuna|eg hevði ikki stuttligt)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:vit klikkaðu ikki|samrøðan gekk ikki væl)(?![\p{L}\p{M}])/gu, "didn't click"],
+  [/(?<![\p{L}\p{M}])(?:tú vart ófólkaligur|tú ert ófólkaligur)(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])fundurin var ikki frálíkur(?![\p{L}\p{M}])/gu, "it wasn't great"],
+  [/(?<![\p{L}\p{M}])(?:fundurin var ikki góður|samrøðan var ikki góð)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  // Negative: awkward, uncomfortable, boring, weird,
+  // meh. Bare adjectives stay anchored to the meeting
+  // or the person, so a self state ("eg eri
+  // troyttur") or a chair never reads, and the
+  // film-subject guard above runs before the bare
+  // boring form.
+  [/(?<![\p{L}\p{M}])(?:eg var ótilpassaður|eg føldi meg ikki væl við tær)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:fundurin var ræðuligur|samrøðan var ræðulig|kvøldið var ræðuligt)(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:fundurin var keðiligur|samrøðan var keðilig|kvøldið var keðiligt)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:fundurin var ótilpassaður|stemningurin var ótilpassaður)(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])stemningurin var løgin(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])fundurin var (?:miðal|ikki serligur)(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of
+  // the person. Chemistry praise rewrites to "really
+  // enjoyed", never "we clicked", which the again
+  // reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:tað var góð kemi millum okkum|vit høvdu góða kemi|vit hava nógv í felag|eg føldi meg væl við tær)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])tað er lætt at tosa við teg(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:eg hevði tað stuttligt|vit høvdu tað stuttligt saman)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:fundurin var (?:frálíkur|deiligur|góður)|samrøðan var (?:frálík|góð)|kvøldið var (?:frálíkt|deiligt))(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:tað gekk væl|alt gekk væl)(?![\p{L}\p{M}])/gu, "went well"],
+  [/(?<![\p{L}\p{M}])tú ert (?:vinarligur|fittur)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:mær dámdi fundin væl|mær dámdi samrøðuna væl|mær dámdi fundin)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting, or
+  // doing it again. Named forms first, then the
+  // generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${FO_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function faroeseFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!FO_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(FO_NAMED_DECLINE_SEE, keep);
+    out = out.replace(FO_NAMED_DECLINE_MEET, keep);
+    out = out.replace(FO_NAMED_DECLINE_INTEREST, keep);
+  }
+  for (const [rx, repl] of FO_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1737,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = faroeseFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1790,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = faroeseFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
