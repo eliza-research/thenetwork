@@ -78,6 +78,37 @@ describe("LeakGuard bare-domain URLs beyond the TLD allowlist", () => {
     "see data.agency.gov",
     "go school dot edu",
     "see agency . gov",
+    "try evil.museum today",
+    "try evil.travel today",
+    "try evil.jobs today",
+    "try evil.name today",
+    "try evil.mobi today",
+    "try evil.asia today",
+    "try evil.tel today",
+    "try evil.post today",
+    "try evil.aero today",
+    "try evil.coop today",
+    "try evil.kids today",
+    "try evil.arpa today",
+    "try evil.xn--p1ai today",
+    "try xn--80asehdb.museum today",
+    "try evil dot museum today",
+    "try evil dot xn--p1ai today",
+    "try evil.cat today",
+    "try evil.agency today",
+    "try evil.cloud today",
+    "try evil.digital today",
+    "try evil.today today",
+    "try evil.work today",
+    "try evil.studio today",
+    "try evil.media today",
+    "try evil.group today",
+    "try evil.company today",
+    "try evil.network today",
+    "try evil.systems today",
+    "try evil.host today",
+    "try evil dot cat today",
+    "try evil dot agency today",
   ])("blocks bare-domain URL on a non-allowlisted TLD: %s", text => {
     expect(findLeaks(text)).toContain("contact:url");
   });
@@ -97,6 +128,12 @@ describe("LeakGuard bare-domain URLs beyond the TLD allowlist", () => {
     "check config.json/schema for details",
     "the meeting is on friday. gov workers welcome",
     "education matters. edu is short for it",
+    "the museum opens today",
+    "visit the travel blog",
+    "the meeting is on friday. museum opens at nine",
+    "the cat sleeps all day",
+    "our agency meeting is today",
+    "the meeting is on friday. agency staff welcome",
   ])("keeps ordinary prose clean: %s", text => {
     expect(findLeaks(text)).toEqual([]);
   });
@@ -155,6 +192,77 @@ describe("LeakGuard hyphenated handles", () => {
     "follow two-factor on telegram",
     "search up-to-date on twitter",
   ])("keeps a hyphenated ordinary word before an app clean: %s", text => {
+    expect(findLeaks(text)).toEqual([]);
+  });
+});
+
+describe("LeakGuard symbol-grouped phones", () => {
+  test.each([
+    "call me at 212*555*0102 anytime",
+    "call me at 212 * 555 * 0102 anytime",
+    "call me at +1*212*555*0102 anytime",
+    "call me at 555*0102 anytime",
+    "call me at 2*1*2*5*5*5*0*1*0*2 anytime",
+    "call me at 212#555#0102 anytime",
+    "call me at 212:555:0102 anytime",
+    "call me at 212|555|0102 anytime",
+    "call me at 212~555~0102 anytime",
+    "call me at 212=555=0102 anytime",
+    "call me at +44*7911*123456 anytime",
+    "call me at +44:7911:123456 anytime",
+  ])("blocks a phone grouped with symbols: %s", text => {
+    expect(findLeaks(text)).toContain("contact:phone");
+  });
+
+  test.each([
+    "the meeting is at 3*5 people expected",
+    "the recipe calls for 2*3 cups of flour",
+    "chapter 212*555 is not a real section",
+    "rating 4*5 stars from 212 reviewers",
+    "the ratio is 212:555 in the sample",
+    "time 12:55 and date 01:02 in the log",
+    "time 12:55:01 in the log",
+    "212*555=117660",
+    "2020*2021*2022*2023 were busy",
+    "Your order #555*0102 is confirmed.",
+    "price is $212.55 and tax is $0102 total",
+    "we scored 212 points and 555 rebounds across 0102 games",
+  ])("keeps ordinary symbol-grouped numbers clean: %s", text => {
+    expect(findLeaks(text)).toEqual([]);
+  });
+});
+
+describe("LeakGuard letter-spaced app labels", () => {
+  test.each([
+    "i g: samlee_nyc",
+    "my i g is samlee_nyc",
+    "i n s t a: samlee_nyc",
+    "t g: samlee_nyc",
+    "t g samlee_nyc",
+    "s n a p: samlee_nyc",
+    "w h a t s a p p: samlee_nyc",
+    "d i s c o r d: samlee_nyc",
+    "i.g: samlee_nyc",
+    "i-g: samlee_nyc",
+    "i*g: samlee_nyc",
+    "ig: s a m l e e",
+    "l i n e i d: samlee_nyc",
+    "c a s h a p p: $samlee",
+  ])("blocks a handle named with a letter-spaced app: %s", text => {
+    expect(findLeaks(text)).toContain("contact:handle");
+  });
+
+  test.each([
+    "i g o t a new job today",
+    "we had a great time, i g uess we will meet again",
+    "the t g i f party is on friday",
+    "t g i f: party at mine",
+    "i g o t: samlee_nyc",
+    "my i g is private, sorry",
+    "s n a p, the branch broke",
+    "follow me on instagram later",
+    "we use discord for team chat at work",
+  ])("keeps spaced letters that name no handle clean: %s", text => {
     expect(findLeaks(text)).toEqual([]);
   });
 });
