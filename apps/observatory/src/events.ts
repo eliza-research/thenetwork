@@ -68,7 +68,7 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
   switch (row.type) {
     case "member_joined": text = "Joined the Network"; break;
     case "opportunity_proposed": text = `${human(p.source ?? "engine")} proposed a ${human(p.kind ?? "opportunity")}`; keep("source", "kind"); break;
-    case "member_accepted": text = `${name(row.actor_id ?? "")} said yes`; severity = "good"; break;
+    case "member_accepted": text = `${typeof row.actor_id === "string" && row.actor_id.trim() ? name(row.actor_id) : "A member"} said yes`; severity = "good"; break;
     case "member_declined": text = `${name(row.actor_id ?? "")} passed`; break;
     case "meeting_scheduled":
       if (typeof p.previousAt === "number" && Number.isFinite(p.previousAt) && Number.isFinite(p.at)) {
