@@ -22,6 +22,7 @@ export interface PageInput extends Omit<SiteData, "links"> {
   faviconDark?: string;
   /** The number of the shared text line. */
   textLine: string;
+  messagesReady?: boolean;
   /** The host of a staging build; "" on a production build. */
   siteHost: string;
   turnstileScriptUrl?: string;
@@ -119,7 +120,7 @@ export const render: RenderPage = (app, page, input) => {
     ...(isOneStepPage(page) ? ['<meta name="robots" content="noindex">'] : []),
   ].join("\n    ");
   const site: SiteData = {
-    links: landingLinks(app, { textLine: input.textLine, siteHost: input.siteHost }),
+    links: landingLinks(app, { textLine: input.textLine, siteHost: input.siteHost, messagesReady: input.messagesReady }),
     minJoinAge: input.minJoinAge,
     consentText: input.consentText,
     turnstileSiteKey: input.turnstileSiteKey,

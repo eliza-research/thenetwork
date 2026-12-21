@@ -328,7 +328,14 @@ async function sitesGates(b: Block) {
         if (["friendship", "love", "ntwrk"].includes(s.app)) {
           expect(skill).toContain(`https://${s.domain}/api/app`);
           expect(skill).toMatch(/native (?:connector )?OAuth (?:flow|handoff)/);
-          expect(skill).toContain("<!-- agentSignup: offerHandoff -->");
+          if (s.app === "ntwrk") {
+            expect(skill).toContain("<!-- agentSignup NativeConnectorHandoff: offerHandoff -->");
+            expect(skill).toContain("<!-- agentSignup ConversationDraft: decideApproval -->");
+            expect(skill).toContain("The draft stays in this chat.");
+            expect(skill).not.toMatch(/checkConnectorSetup|resumeAfterConnector|connector settings|integration settings/);
+          } else {
+            expect(skill).toContain("<!-- agentSignup: offerHandoff -->");
+          }
           expect(skill).not.toMatch(/\/api\/(?:auth\/otp\/verify|me\/export)/);
         }
         expect(skill).toContain("help@ntwrk.party");

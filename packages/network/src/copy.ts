@@ -34,7 +34,8 @@ export const NTWRK_BRAND: CopyBrand = { agent: "the Network's agent", name: "the
 /** The copy brand of an app in the registry: "The Network" reads "the Network" inside a sentence. */
 export const brandOf = (app: { name: string; brand: { agentName: string } }): CopyBrand => ({ agent: app.brand.agentName, name: app.name.replace(/^The /, "the ") });
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const MINOR_BIRTHDAY_ASK = "If you tell me your birthday (month, day and year), I can look for friends close to your age.";
+const MINOR_WAITING = "I can suggest public places and events now.";
+const MINOR_BIRTHDAY_ASK = "For friendship introductions, we need your birthday (month, day and year) and must verify everyone's age.";
 const MINOR_TEEN_FRIENDSHIP = "Since you're under 18, I only introduce you for friendship, to people aged 13 to 18 born within 2 years of you, and every introduction is checked before anyone hears about it.";
 const MINOR_LOVE = "slop.date doesn't match anyone under 18 for dates. Friendship introductions for people under 18 happen on friends.help and ntwrk.party.";
 const MINOR_CAREER = "peon.biz doesn't match anyone under 18 for work. I can still help you myself. Friendship introductions for people under 18 happen on friends.help and ntwrk.party.";
@@ -42,7 +43,8 @@ const MINOR_SINGLE_PLAYER_WELCOME = "Since you're under 18, I won't introduce yo
 const MINOR_NOTICE = "Thanks for telling me. Since you're under 18, I won't introduce you to other members, but I'm happy to suggest public places and events.";
 const minorScope = (notice: MinorNotice, singlePlayer: string): string => ({
   MinorSinglePlayerNotice: singlePlayer,
-  MinorBirthdayNotice: `${singlePlayer} ${MINOR_BIRTHDAY_ASK}`,
+  MinorAgeCheckNotice: `${MINOR_WAITING} Before a friendship introduction, we need to verify everyone's age.`,
+  MinorBirthdayNotice: `${MINOR_WAITING} ${MINOR_BIRTHDAY_ASK}`,
   MinorTeenFriendNotice: MINOR_TEEN_FRIENDSHIP,
   MinorLoveNotice: MINOR_LOVE,
   MinorCareerNotice: MINOR_CAREER,
@@ -277,7 +279,7 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   crewNotFormed: "Not enough people for a weekly crew this time. I'll keep you in mind for the next plan.",
   // Joining by text (the platform service, before a member record exists). Nothing is stored until the age check passes.
   /** First message from someone who is not a member of an open app. */
-  joinAsk: (minAge: number) => `Hi, I'm ${b.agent} (an AI). To join ${b.name}, reply with your first name and your birthday (month, day and year). You need to be ${minAge} or older. Reply STOP anytime to opt out.`,
+  joinAsk: (minAge: number) => b.name === "the Network" ? `To join (${minAge}+), reply with your first name, birthday (month, day and year) and home city. You’ll get recurring texts. Message frequency varies. Message and data rates may apply. STOP to stop, HELP for help. For a solo idea without joining, text PLAN FOR ME.` : `Hi, I'm ${b.agent} (an AI). To join ${b.name}, reply with your first name and your birthday (month, day and year). You need to be ${minAge} or older. Reply STOP anytime to opt out.`,
   invited: (minAge: number) => `Hi, I'm ${b.agent} (an AI). You're invited to join ${b.name}. To accept, reply with your first name and your birthday (month, day and year). You need to be ${minAge} or older. Reply STOP anytime to opt out.`,
   /** An age came, but no first name. */
   joinNeedName: "Thanks. And your first name?",

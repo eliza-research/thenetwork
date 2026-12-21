@@ -1381,14 +1381,21 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     { name: "age check failed", age: "fail", liveness: "pass", teen: false, delivered: false },
     { name: "liveness check failed", age: "pass", liveness: "fail", teen: false, delivered: false },
     { name: "both staff checks passed", age: "pass", liveness: "pass", teen: false, delivered: true },
-    { name: "eligible teen and 18-year-old", age: undefined, liveness: undefined, teen: true, delivered: true },
+    { name: "eligible teen and 18-year-old", age: "pass", liveness: undefined, teen: true, delivered: true },
+    { name: "teen has no age pass", age: undefined, liveness: undefined, teen: true, delivered: false },
+    { name: "teen age pass expired in queue", age: "pass", liveness: undefined, teen: true, delivered: false, expires: "queue" },
+    { name: "teen age pass expires during the delivery lock wait", age: "pass", liveness: undefined, teen: true, delivered: false, expires: "claim" },
+    { name: "failed age check on teen", age: "fail", liveness: undefined, teen: true, delivered: false },
+    { name: "failed age check on 18-year-old", age: "fail", liveness: undefined, teen: true, delivered: false, checkRecipient: true },
+    { name: "ntwrk booking after Friendship age failure", age: "fail", liveness: undefined, teen: true, delivered: false, crossApp: true },
   ] as const)("Friendship booking delivery checks the current roster: $name", async fixture => {
+    const app = "crossApp" in fixture ? "ntwrk" : "friendship";
     await fresh();
     const clock = new SimClock(START);
     const delivered: SendRequest[] = [];
     const { s, otp } = service(clock, {
-      adapter: (_net, runtime) => runtime.app.id !== "friendship" ? new DryRunAdapter(() => {}) : new BlooioAdapter({
-        app: "friendship", city: "nyc", from: "+12125550199", clock, log: () => {},
+      adapter: (_net, runtime) => runtime.app.id !== app ? new DryRunAdapter(() => {}) : new BlooioAdapter({
+        app, city: "nyc", from: "+12125550199", clock, log: () => {},
         provider: { kind: "sim", send: async request => {
           delivered.push(request);
           return { providerMessageId: `friendship-fixture:${request.idempotencyKey}`, status: "sent" };
@@ -1402,43 +1409,50 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     for (const [phone, firstName, ageFields] of [
       [recipientPhone, "Ari", recipientAge], [peerPhone, "Blair", { birthdate: peerBirthdate }],
     ] as const) {
-      await web.login("friendship", phone);
-      expect((await web.json("friendship", "POST", "/api/join", {
-        firstName, ...ageFields, consent: { sms: true, wording: APPS.friendship.consent.text },
+      if (app === "ntwrk") expect(await s.accounts.invite(APPS.ntwrk, phone)).toBeDefined();
+      await web.login(app, phone);
+      expect((await web.json(app, "POST", "/api/join", {
+        firstName, ...ageFields, consent: { sms: true, wording: APPS[app].consent.text },
       })).status).toBe(200);
     }
-    const recipient = (await memberOf("friendship", recipientPhone))!.id;
-    const peer = (await memberOf("friendship", peerPhone))!.id;
+    const recipient = (await memberOf(app, recipientPhone))!.id;
+    const peer = (await memberOf(app, peerPhone))!.id;
     const roster = [recipient, peer];
-    const snapshot = await loadSnapshot(sql, clock.now(), { app: "friendship", city: "nyc" });
+    const snapshot = await loadSnapshot(sql, clock.now(), { app, city: "nyc" });
     expect(snapshot.members.find(member => member.id === peer)).toMatchObject({
       age: fixture.teen ? 17 : 18, birthExact: true, ageConflict: false,
     });
     if (fixture.teen) {
       expect(snapshot.members.find(member => member.id === recipient)).toMatchObject({ age: 18, birthExact: true, ageConflict: false });
     }
-    const verify = async (memberId: string, check: "age" | "liveness", result: "pass" | "fail") => {
-      expect(await (await staff(s, "saf-tok", "POST", `/apps/friendship/members/${memberId}/verify`, {
+    const verify = async (memberId: string, check: "age" | "liveness", result: "pass" | "fail", scope: AppId = app) => {
+      expect(await (await staff(s, "saf-tok", "POST", `/apps/${scope}/members/${memberId}/verify`, {
         check, result, note: "staff verification fixture",
       })).json()).toEqual({ ok: true });
     };
+    await verify(recipient, "age", "pass");
+    if (fixture.age) await verify(peer, "age", "pass");
     if (!fixture.teen) {
-      await verify(recipient, "age", "pass");
       await verify(recipient, "liveness", "pass");
-      if (fixture.age) await verify(peer, "age", "pass");
       if (fixture.liveness) await verify(peer, "liveness", "pass");
     }
+    const interests = app === "ntwrk"
+      ? { interests: ["hiking", "board_games"], wants: [{ objective: "make a few new friends in the city", category: "social" as const }] }
+      : { interests: ["climbing"] };
     const world = new Mini([
-      { id: recipient, name: "Ari", age: fixture.teen ? 18 : 30, area: "Greenpoint", interests: ["climbing"] },
-      { id: peer, name: "Blair", age: fixture.teen ? 17 : 18, area: "Greenpoint", interests: ["climbing"] },
-    ], { app: "friendship", inlineJudge: simulatedReviewJudge({ exceptions: false }), plans: false, growth: false });
+      { id: recipient, name: "Ari", age: fixture.teen ? 18 : 30, area: "Greenpoint", ...interests },
+      { id: peer, name: "Blair", age: fixture.teen ? 17 : 18, area: "Greenpoint", ...interests },
+    ], { app, inlineJudge: simulatedReviewJudge({ exceptions: false }), plans: false, growth: false });
     world.clock.set(clock.now());
-    Object.assign(world.members[1]!, { birthKey: Number(peerBirthdate.replaceAll("-", "")), birthExact: true });
-    if (fixture.teen) Object.assign(world.members[0]!, { birthKey: 20080601, birthExact: true });
+    Object.assign(world.members[1]!, { birthKey: Number(peerBirthdate.replaceAll("-", "")), birthExact: true, ageCheckPassed: true });
+    if (fixture.teen) Object.assign(world.members[0]!, { birthKey: 20080601, birthExact: true, ageCheckPassed: true });
     else for (const memberId of roster) world.facets.push({ id: `${memberId}:verified-before-booking`, memberId, kind: "fact", value: "Staff verified",
       tags: ["verify:age:pass", "verify:liveness:pass"], scope: "agent_private", provenance: "vouched", confidence: 1 });
     await world.onboard(...roster);
-    if (fixture.teen) await world.say(peer, "Can you find me a regular climbing partner?");
+    if (app === "ntwrk") {
+      await world.say(peer, "Can you help me make a few new friends in the city?");
+      await world.net.tick(world.clock.now());
+    } else if (fixture.teen) await world.say(peer, "Can you find me a regular climbing partner?");
     else world.propose(roster);
     await world.answerProbes(roster);
     const ready = world.net.exportState();
@@ -1446,9 +1460,9 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     expect(booked?.participants.toSorted()).toEqual(roster.toSorted());
     expect(booked?.teenRuleAt !== undefined).toBe(fixture.teen);
     clock.set(booked!.meetingAt! - 2 * HOUR);
-    const rt = s.runtimeFor("friendship")!;
+    const rt = s.runtimeFor(app)!;
     const adapter = rt.adapter as BlooioAdapter;
-    await sql`update network.members set prefs=prefs || ${{ quietHours: [0, 0] }}::jsonb where app_id='friendship'`;
+    await sql`update network.members set prefs=prefs || ${{ quietHours: [0, 0] }}::jsonb where app_id=${app}`;
     await adapter.engaged(recipientPhone);
     await adapter.lineSafety("review");
     const id = "friendship-staff-verification-booking-fixture";
@@ -1457,19 +1471,144 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
       rt.unit.sends.push({ id, memberId: recipient, to: recipientPhone, kind: "transactional", type: "proposal",
         oppId: booked!.id, bookingRoster: roster, body: "Your meeting at the park is booked.", proactive: false, system: false, ts: clock.now() });
     });
-    expect(await adapter.queue.statusOf(id)).toBe("retry_scheduled");
+    expect(await adapter.queue.statusOf(id)).toBe(fixture.teen && !fixture.age ? "suppressed_ineligible" : "retry_scheduled");
 
-    if (fixture.age === "fail") await verify(peer, "age", "fail");
+    const personId = (await s.accounts.personFor(recipientPhone))!.id;
+    const addUpdate = async (eventType: string) => {
+      const summary = `Booking update ${eventType}.`;
+      await s.notify!.add({ personId, app, eventType, subjectId: booked!.id, urgency: "normal", summary }, clock.now());
+      return summary;
+    };
+    const readUpdates = async () => (await s.updatesFor(personId, app, "web", undefined, () => true)).map(item => item.summary);
+    const readUpdate = async (eventType: string) => {
+      const summary = await addUpdate(eventType);
+      return (await readUpdates()).includes(summary);
+    };
+    if (fixture.teen && fixture.delivered) {
+      const unread = await addUpdate("before-failure");
+      await verify(peer, "age", "fail");
+      await verify(peer, "age", "pass");
+      expect(await readUpdates()).toContain(unread);
+      const retired = await addUpdate("during-failure");
+      await verify(peer, "age", "fail");
+      expect(await readUpdates()).not.toContain(retired);
+      await verify(peer, "age", "pass");
+      expect(await readUpdates()).not.toContain(retired);
+    }
+    if ("expires" in fixture) {
+      const validTo = clock.now() + (fixture.expires === "claim" ? HOUR : MINUTE);
+      await sql`update network.facets set valid_to=${new Date(validTo)} where app_id=${app} and id=${peer + ":verify:age"}`;
+      expect(await readUpdate("proposal")).toBe(true);
+    }
+    const peerReady = async () => (await rt.relayParties([peer])).get(peer)?.teenReady;
+    if (app === "ntwrk") {
+      await web.login("friendship", peerPhone);
+      expect((await web.json("friendship", "POST", "/api/join", {
+        firstName: "Blair", birthdate: peerBirthdate, consent: { sms: true, wording: APPS.friendship.consent.text },
+      })).status).toBe(200);
+      const linked = (await memberOf("friendship", peerPhone))!.id;
+      expect(await peerReady()).toBe(true);
+      const other = s.runtimeFor("friendship")!;
+      expect((await other.relayParties([linked])).get(linked)?.teenReady).toBe(false);
+      await verify(linked, "age", "fail", "friendship");
+      await verify(linked, "liveness", "pass", "friendship");
+      await verify(peer, "age", "pass");
+      await sql`insert into network.facets(app_id,id,member_id,kind,value,tags,privacy_scope,provenance,source,status,valid_from)
+        values ('friendship','pending-retry',${linked},'fact','pending',array['verify:age:pending'],'agent_private','vouched','staff','confirmed',${new Date(clock.now())})`;
+      const current = await rt.scoped(tx => loadSnapshot(tx, clock.now(), { app }));
+      expect(current.members.find(member => member.id === peer)?.ageCheckFailed).toBe(true);
+      expect(current.facets.some(facet => facet.tags.includes("verify:age:fail"))).toBe(false);
+      expect(await peerReady()).toBe(false);
+    } else if (fixture.age === "fail") await verify("checkRecipient" in fixture ? recipient : peer, "age", "fail");
     if (fixture.liveness === "fail") await verify(peer, "liveness", "fail");
     await adapter.lineSafety(undefined);
     clock.advance(HOUR);
+    if ("expires" in fixture) expect(await readUpdate("reminder")).toBe(fixture.expires === "claim");
     await adapter.engaged(recipientPhone);
-    await rt.deliver();
+    if ("expires" in fixture && fixture.expires === "claim") {
+      let delivery: Promise<void> | undefined;
+      try {
+        await sql.begin(async tx => {
+          const [lock] = await tx<{ pid: number }[]>`select pg_backend_pid() as pid from platform.people
+            where id=(select person_id from network.members where app_id=${app} and id=${peer}) for update`;
+          if (!lock) throw new Error("Missing booking peer");
+          delivery = rt.deliver();
+          await expect.poll(async () => (await sql<{ waiting: boolean }[]>`select exists (select 1 from pg_stat_activity
+            where datname=current_database() and ${lock.pid}::int=any(pg_blocking_pids(pid))) as waiting`)[0]?.waiting,
+          { timeout: 5_000 }).toBe(true);
+          clock.advance(1);
+        });
+      } finally { await delivery; }
+    } else await rt.deliver();
     const [row] = await sql`select status, attempts, note from platform.outbound where id=${id}`;
     expect({ status: row?.status, attempts: Number(row?.attempts), providerCalled: delivered.some(request => request.idempotencyKey === `tn:${id}`) }, row?.note)
       .toEqual(fixture.delivered
         ? { status: "sent", attempts: 1, providerCalled: true }
         : { status: "suppressed_ineligible", attempts: 0, providerCalled: false });
+    if (app === "ntwrk") {
+      const linked = (await memberOf("friendship", peerPhone))!.id;
+      await verify(linked, "age", "pass", "friendship");
+      expect(await peerReady()).toBe(true);
+      expect(await adapter.queue.statusOf(id)).toBe("suppressed_ineligible");
+    }
+  }, T);
+
+  test("an unresolved age failure follows its person through app leave and a number change until the same app resolves it or the account is erased", async () => {
+    await fresh();
+    const clock = new SimClock(START);
+    const { s, otp } = service(clock);
+    const web = site(s, clock, otp);
+    const first = newPhone(), next = newPhone();
+    const join = async (app: "ntwrk" | "friendship", phone: string) => {
+      web.forget(app);
+      await web.login(app, phone);
+      expect((await web.json(app, "POST", "/api/join", {
+        firstName: "Blair", birthdate: "2008-06-01", consent: { sms: true, wording: APPS[app].consent.text },
+      })).status).toBe(200);
+      return (await memberOf(app, phone))!.id;
+    };
+    const verify = async (app: "ntwrk" | "friendship", id: string, result: "pass" | "fail") => {
+      const response = await staff(s, "saf-tok", "POST", `/apps/${app}/members/${id}/verify`, { check: "age", result, note: "current age review" });
+      expect(await response.json()).toEqual({ ok: true });
+    };
+    expect(await s.accounts.invite(APPS.ntwrk, first)).toBeDefined();
+    const peer = await join("ntwrk", first);
+    const former = await join("friendship", first);
+    const personId = (await s.accounts.personFor(first))!.id;
+    const owner = { e164: first, personId };
+    const ready = async (app: "ntwrk" | "friendship", id: string) => (await s.runtimeFor(app)!.relayParties([id])).get(id)?.teenReady;
+    await verify("ntwrk", peer, "pass");
+    await verify("friendship", former, "fail");
+    expect(await ready("ntwrk", peer)).toBe(false);
+    expect(await s.accounts.leave(APPS.friendship, owner)).toBe(true);
+    expect(await sql`select id from network.facets where member_id=${former}`).toEqual([]);
+    expect(await ready("ntwrk", peer)).toBe(false);
+    expect(await s.accounts.startNumberChange(APPS.ntwrk, owner, next, true, async () => true)).toEqual({ ok: true });
+    expect(await s.accounts.confirmNumberChange(owner, async () => true)).toMatchObject({ ok: true, personId });
+    const moved = { e164: next, personId };
+    await verify("ntwrk", peer, "pass");
+    const replacement = await join("friendship", next);
+    expect(replacement).not.toBe(former);
+    expect(await ready("ntwrk", peer)).toBe(false);
+    await verify("friendship", replacement, "pass");
+    expect(await ready("ntwrk", peer)).toBe(true);
+    expect(await s.accounts.leave(APPS.friendship, moved)).toBe(true);
+    const current = await join("friendship", next);
+    expect(await ready("friendship", current)).toBe(false);
+    expect(await ready("ntwrk", peer)).toBe(true);
+    await verify("friendship", current, "fail");
+    let interrupted = false;
+    s.onForget(ctx => {
+      if (!interrupted && ctx.memberId === current) {
+        interrupted = true;
+        throw new Error("interrupted after first app cleanup");
+      }
+    });
+    await expect(s.accounts.deleteAll(moved)).rejects.toThrow("interrupted after first app cleanup");
+    expect((await memberOf("ntwrk", next))!.id).toBe(peer);
+    expect(await ready("ntwrk", peer)).toBe(false);
+    expect(await s.accounts.deleteAll(moved)).toBe(true);
+    expect(await sql`select person_id from platform.age_check_carryovers where person_id=${personId}`).toEqual([]);
   }, T);
 
   // spec/travelPresence.md, "Story: Use my travel dates for matching"

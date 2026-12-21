@@ -36,6 +36,14 @@ describe("each served skill replays every path of the agentSignup model", () => 
         ]);
         expect(new Set(paths.filter(p => p.transport === "ConnectorHandoff").map(p => p.report))).toEqual(new Set(CAREER_CONNECTOR_STOPS));
         expect(new Set(paths.filter(p => p.transport === "MessagesHandoff").map(p => p.report))).toEqual(new Set(CAREER_MESSAGES_STOPS));
+      } else if (s.app === "ntwrk") {
+        expect(setups).toEqual([
+          "ToolsPresent NativeConnectorHandoff ReportSaved",
+          "ConversationOnly ConversationDraft ReportDraftOnly",
+        ]);
+        expect(new Set(paths.filter(p => p.transport === "NativeConnectorHandoff").map(p => p.report))).toEqual(new Set(NATIVE_STOPS));
+        expect(new Set(paths.filter(p => p.transport === "ConversationDraft").map(p => p.report)))
+          .toEqual(new Set(["ReportDraftOnly", "ReportUnderAge", "ReportDeclined"]));
       } else {
         expect(setups).toEqual([
           "ToolsPresent NativeConnectorHandoff ReportSaved",
@@ -57,7 +65,7 @@ test("a path below the join age stops, and a teen path ends at the end of its tr
     for (const p of under13) expect(p.report, `${s.domain} ${p.setup}`).toBe("ReportUnderAge");
     const teen = paths.filter(p => p.branch?.startsWith("draftProfile(Teen)"));
     expect(teen.length, s.domain).toBeGreaterThan(0);
-    for (const p of teen) expect(p.report, `${s.domain} ${p.setup}`).toBe(p.transport === "MessagesHandoff" ? "ReportSendTheText" : "ReportSaved");
+    for (const p of teen) expect(p.report, `${s.domain} ${p.setup}`).toBe(p.transport === "ConversationDraft" ? "ReportDraftOnly" : p.transport === "MessagesHandoff" ? "ReportSendTheText" : "ReportSaved");
   }
 });
 
@@ -65,7 +73,7 @@ test("a person who asks for changes drafts again, and a person who has not finis
   for (const s of SITES) {
     const { paths } = replaySignupPaths(s, skillText(s.skill));
     for (const p of paths.filter(x => x.branch?.startsWith("decideApproval(AskChanges)"))) {
-      expect(p.report, `${s.domain} ${p.setup}`).toBe(p.transport === "MessagesHandoff" ? "ReportSendTheText" : "ReportSaved");
+      expect(p.report, `${s.domain} ${p.setup}`).toBe(p.transport === "ConversationDraft" ? "ReportDraftOnly" : p.transport === "MessagesHandoff" ? "ReportSendTheText" : "ReportSaved");
     }
     expect(paths.some(p => p.branch?.startsWith("observeBrowser(BrowserWaiting, true)") && p.report === "ReportSaved"), s.domain).toBe(true);
   }

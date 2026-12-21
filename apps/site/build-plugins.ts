@@ -13,7 +13,7 @@ import { isUtf8 } from "node:buffer";
 import { dirname, join, relative } from "node:path";
 import { type Plugin, appOpenAiEndpointPath, endpointHost, endpointPath, openAiManifestApp, pluginEndpoint, pluginListsSkill, skillFor } from "../../packages/core/src/generated/agentEntry.ts";
 import { type AppKey, appKeys, brandFor, connectorEndpoint, openaiConnectorEndpoint } from "../../packages/core/src/generated/brandIdentity.ts";
-import { DEFAULT_BACKEND_ORIGIN, DEFAULT_TEXT_LINE } from "./skills.config.ts";
+import { DEFAULT_BACKEND_ORIGIN, DEFAULT_TEXT_LINE, networkTextEntry } from "./skills.config.ts";
 
 const ROOT = join(import.meta.dirname, "../../packages");
 const SOURCE = join(import.meta.dirname, "..");
@@ -58,7 +58,8 @@ function pluginSkills(plugin: Plugin): { skills: string[]; app: (skill: string) 
 export const PLUGINS = { openai: pluginSkills("OpenAiPlugin"), claude: pluginSkills("ClaudePlugin") };
 
 const fill = (text: string, mcpUrl: string) =>
-  text.replaceAll("{{BACKEND_ORIGIN}}", DEFAULT_BACKEND_ORIGIN).replaceAll("{{MCP_URL}}", mcpUrl).replaceAll("{{TEXT_LINE}}", DEFAULT_TEXT_LINE);
+  text.replaceAll("{{BACKEND_ORIGIN}}", DEFAULT_BACKEND_ORIGIN).replaceAll("{{MCP_URL}}", mcpUrl).replaceAll("{{TEXT_LINE}}", DEFAULT_TEXT_LINE)
+    .replaceAll("{{NETWORK_TEXT_ENTRY}}", networkTextEntry(false, DEFAULT_TEXT_LINE));
 
 export const OPENAI_EXCLUDED = /slop|\blove\b|dating|\bdates?\b|romantic|romance|orientation/i;
 

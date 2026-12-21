@@ -29,6 +29,29 @@ async function installEarlierSchema(sql: SQL, earlier: readonly Migration[], old
 }
 
 describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
+  test("an upgrade leaves the old reward ledger intact if it still holds records", async () => {
+    const url = await emptyDb("retained_rewards");
+    urls.push(url);
+    const sql = new SQL({ url, max: 1 });
+    const steps = migrations();
+    const retirement = "0136_retire_member_rewards";
+    const next = steps.findIndex(m => m.id === retirement);
+    expect(next).toBeGreaterThan(0);
+    try {
+      await withDevMigrationLock(url, () => sql.begin(async tx => {
+        await installEarlierSchema(tx, steps.slice(0, next));
+        await tx`create table network.capital_events (app_id text, id text, event jsonb)`;
+        await tx`insert into network.capital_events values ('friendship', 'test-entry', '{"fixture":true}')`;
+      }));
+      await expect(migrate(url, { lockTimeout: "5s" })).rejects.toThrow("network.capital_events");
+      expect(await sql`select id from network.capital_events`).toEqual([{ id: "test-entry" }]);
+      expect(await sql`select id from public.__migrations where id=${retirement}`).toEqual([]);
+      await sql`delete from network.capital_events where id='test-entry' and app_id='friendship'`;
+      expect((await migrate(url)).applied).toContain(retirement);
+      expect((await migrate(url)).applied).toEqual([]);
+    } finally { await sql.close(); }
+  }, T);
+
   test("retiring the legacy service preserves outstanding opt-outs and existing suppressions", async () => {
     const url = await migratedDb("retire_queue");
     urls.push(url);
@@ -447,11 +470,13 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       expect((await sql`select to_regclass('platform.teen_age_confirmations') as t`)[0].t).toBeNull();
       expect(await columns("teen_pool_bars")).toEqual(["phone_hash", "reason", "at"]);
       expect(await columns("teen_pool_holds")).toEqual(["phone_hash", "app_id", "at"]);
+      expect(await columns("age_check_carryovers")).toEqual(["person_id", "app_id"]);
       expect(await columns("teen_pair_avoid")).toEqual(["phone_hash_a", "phone_hash_b", "at", "origin_opportunity_id"]);
       const pairViewColumns = ["app_id", "from_id", "to_id", "at"];
       expect(await columns("teen_pair_avoid_members")).toEqual([...pairViewColumns, "origin_opportunity_id"]);
+      const checks = ["age_check_failed", "age_check_passed"];
       const internalAgeFacts = ["birth_date", "birth_lower", "birth_upper", "birth_youngest", "floor_birth_lower", "floor_birth_upper",
-        "floor_birth_youngest", "teen_pool_barred", "teen_pool_held", "signup_minor_cap", "signup_age_observed"];
+        "floor_birth_youngest", "teen_pool_barred", "teen_pool_held", "signup_minor_cap", "signup_age_observed", ...checks];
       const consoleAgeFacts = ["teen_pool_barred", "teen_pool_held", "signup_minor_cap", "signup_age_observed", "birth_exact", "age_conflict"];
       const privateBirthCols = ["birth_date", "birth_lower", "birth_upper", "birth_youngest", "floor_birth_lower", "floor_birth_upper", "floor_birth_youngest"];
       const apps = (await sql`select id from platform.apps order by id`).map((r: any) => r.id as string);
@@ -462,7 +487,8 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       for (const view of apps.map(app => `matching_ages_${app}`)) {
         const cols = await columns(view);
         expect([view, cols.slice(0, 7)]).toEqual([view, ["app_id", "member_id", "age", "banned", "staff_held", "report_held", "minor_signal_at"]]);
-        expect([view, cols.slice(-consoleAgeFacts.length)]).toEqual([view, consoleAgeFacts]);
+        const facts = view === "matching_ages_friendship" || view === "matching_ages_ntwrk" ? [...consoleAgeFacts, ...checks] : consoleAgeFacts;
+        expect([view, cols.slice(-facts.length)]).toEqual([view, facts]);
         for (const col of [...privateBirthCols, "teen_confirmed_birth"]) expect([view, col, cols.includes(col)]).toEqual([view, col, false]);
       }
       for (const app of apps) expect(await columns(`teen_pair_avoid_members_${app}`)).toEqual(pairViewColumns);
@@ -479,7 +505,7 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
         const [row] = await sql`select has_column_privilege('platform_service', 'platform.teen_pair_avoid', ${column}, 'update') as ok`;
         expect([column, row.ok]).toEqual([column, column === "origin_opportunity_id"]);
       }
-      for (const table of ["teen_pool_bars", "teen_pool_holds", "teen_pair_avoid"]) {
+      for (const table of ["teen_pool_bars", "teen_pool_holds", "teen_pair_avoid", "age_check_carryovers"]) {
         expect([table, await can("public", table, "select")]).toEqual([table, false]);
         for (const app of apps) expect([table, app, await can(`network_observatory_${app}`, table, "select")]).toEqual([table, app, false]);
       }

@@ -59,11 +59,12 @@ export function LandingView({ brand, links, state, promptRef, onCopy, onChooseAg
           />
         )}
         {landingShows("AgentRowItem") && <AgentRow className="mt-3.5" app={brand.app} links={links} mounted={state.mounted} device={state.device} onChoose={onChooseAgent} />}
-        {landingShows("MessagesItem") && (
+        {landingShows("MessagesItem") && links.messagesHref && (
           <div className="mt-7">
             <MessagesButton href={links.messagesHref} onClick={onChooseMessages} />
           </div>
         )}
+        {brand.app === "Ntwrk" && <p className="mt-5 text-sm text-muted-foreground">Web signup is by invitation. Introductions are paused.</p>}
         {landingShows("StatusItem") && <StatusLine className="mt-5" status={state.status} agent={state.statusAgent} links={links} />}
       </main>
       <SiteFooter className={wrap} pages={footerOf("LandingPage")} />

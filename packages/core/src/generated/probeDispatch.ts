@@ -316,6 +316,26 @@ export function sometimesSettledNo(participant: ParticipantProbe): boolean {
   return participant.phase === "Unavailable";
 }
 
+/** Story: Hear about one reviewed opportunity at a time / A threaded reply stays with the invitation it answers (spec/probeDispatch.md) @throws {never} */
+//@ pure
+export function probeThreadCurrent(hasReference: boolean, matchesProbe: boolean, matchesClarification: boolean): boolean {
+  return !hasReference || matchesProbe || matchesClarification;
+}
+
+/** Story: Hear about one reviewed opportunity at a time / A threaded reply stays with the invitation it answers (spec/probeDispatch.md) @throws {never} */
+//@ pure
+export function lawThreadedReplyNeedsCurrentQuestion(matchesProbe: boolean, matchesClarification: boolean): boolean {
+  //@ ensures \result === true
+  return probeThreadCurrent(true, matchesProbe, matchesClarification) === (matchesProbe || matchesClarification);
+}
+
+/** Story: Hear about one reviewed opportunity at a time / A threaded reply stays with the invitation it answers (spec/probeDispatch.md) @throws {never} */
+//@ pure
+export function lawPlainReplyKeepsExistingChecks(matchesProbe: boolean, matchesClarification: boolean): boolean {
+  //@ ensures \result === true
+  return probeThreadCurrent(false, matchesProbe, matchesClarification);
+}
+
 /** Story: Hear about one reviewed opportunity at a time / A Love answer follows acceptance of the exact question (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function loveProbeReplyCurrent(direct: boolean, transportAccepted: boolean, receivedAt: number, acceptedAt: number): boolean {

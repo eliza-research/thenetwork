@@ -1,5 +1,5 @@
 // Photo screening and rating API used by the platform.
-export type { AppearanceRater, AppearanceScore, RatingSubject } from "./packs/love/appearance.ts";
+export { photoReadinessDiagnostic, type AppearanceRater, type AppearanceScore, type ClefAuxFeatureRow, type PhotoReadinessCode, type PhotoReadinessDiagnostic, type RatingSubject } from "./packs/love/appearance.ts";
 export {
   ClefError, clefRun, makeClefRaterFromEnv, type ClefFetch, type ClefQuestion, type ClefRaterOptions,
 } from "./packs/love/clef.ts";

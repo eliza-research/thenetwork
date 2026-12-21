@@ -42,6 +42,11 @@ async function checkProductionPages(backend: string) {
     type: Schema.Literal("plain_text"),
     value: Schema.Literal(value),
   }));
+  const anyPlainText = Schema.optionalKey(Schema.Struct({
+    type: Schema.Literal("plain_text"),
+    value: Schema.String,
+  }));
+  const expectedTelemetrySink = process.env.TELEMETRY_SINK_URL?.trim() || new URL("/internal/gtm/telemetry", backend).toString();
   for (const { app, domain, project } of PAGES_SITES) {
     const response = await get(`pages/projects/${project}`);
     const env_vars = Schema.Struct({
@@ -49,6 +54,12 @@ async function checkProductionPages(backend: string) {
       SITE_HOST: binding(domain),
       BACKEND_ORIGIN: binding(backend),
       PLATFORM_PROXY_SECRET: Schema.Struct({ type: Schema.Literal("secret_text") }),
+      TELEMETRY_SINK_URL: anyPlainText,
+      TELEMETRY_SALT: Schema.optionalKey(Schema.Union([
+        Schema.Struct({ type: Schema.Literal("plain_text"), value: Schema.String }),
+        Schema.Struct({ type: Schema.Literal("secret_text") }),
+      ])),
+      SHORTLINK_TARGETS: anyPlainText,
     });
     const matches = Schema.is(Schema.Struct({
       success: Schema.Literal(true),
@@ -61,6 +72,12 @@ async function checkProductionPages(backend: string) {
     const body: unknown = await response.json();
     if (!response.ok || !matches(body) || !body.result.domains.includes(domain)) {
       throw new Error(`${project}: check production branch, hostname and bindings (${response.status})`);
+    }
+    const configuredSink = body.result.deployment_configs.production.env_vars.TELEMETRY_SINK_URL?.value?.trim();
+    if (!configuredSink) {
+      console.warn(
+        `${project}: TELEMETRY_SINK_URL is not explicitly bound; router will fall back to ${expectedTelemetrySink} using PLATFORM_PROXY_SECRET`,
+      );
     }
   }
 }

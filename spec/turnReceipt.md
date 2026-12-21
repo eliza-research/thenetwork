@@ -62,6 +62,8 @@ pure def lawAccountBoundReceiptNeedsHistory(replyKind: str, reason: str, memberA
 
 ### Update the turn and the reply history together
 
+When the gateway accepts exactly one collected reply, associate its provider message IDs with that reply in the same write. This lets a person answer the original question or its clarification in a thread. A receipt covering multiple replies cannot identify which provider message carried which reply. Leave that association absent. Failed and uncertain deliveries never supply authority for a reply.
+
 Store the validated receipt. For a turn with replies also update each collected or unknown reply in the same transaction. Accepted results record the send, unknown results leave it pending, and rejected results end it. A receipt replay skips receipt and reply writes. An accepted result can retry the notification projection after the transaction.
 
 ```quint
@@ -69,6 +71,16 @@ pure def canRecordReceipt(receipt: TurnReceipt): bool = receipt.phase == Awaitin
 pure def recordReceipt(receipt: TurnReceipt): TurnReceipt = { phase: Stored }
 
 pure def receiptAccepted(delivery: str): bool = delivery == "accepted"
+pure def bindReplyParents(delivery: str, replyCount: int, providerCount: int): bool =
+  receiptAccepted(delivery) and replyCount == 1 and providerCount > 0
+
+pure def lawAmbiguousReceiptHasNoParent(delivery: str, replyCount: int, providerCount: int): bool =
+  (not(receiptAccepted(delivery)) or replyCount != 1 or providerCount <= 0) implies
+    not(bindReplyParents(delivery, replyCount, providerCount))
+
+pure def lawAcceptedSingleReplyKeepsParent(providerCount: int): bool =
+  providerCount > 0 implies bindReplyParents("accepted", 1, providerCount)
+
 pure def receiptFinal(delivery: str): bool = receiptAccepted(delivery) or delivery == "rejected"
 pure def receiptMessageStatus(delivery: str): str =
   if (receiptAccepted(delivery)) "sent" else if (delivery == "unknown") "send_unknown" else "refused_gateway"

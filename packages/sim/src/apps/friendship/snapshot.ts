@@ -30,7 +30,7 @@ import { Rng, hash32 } from "@thenetwork/core";
 import { SLOT_TIME } from "@thenetwork/engine/src/packs/friendship/index.ts";
 import { verifyTag } from "@thenetwork/engine/src/packs/friendship/info.ts";
 import { h01 } from "../../coins.ts";
-import { FRIENDSHIP_START_DAY_KEY, FRIENDSHIP_WORLD_DATE, FRIENDSHIP_WORLD_START, NYC_TZ, SLOTS, hoodOf, type FriendshipPersona, type FriendshipSlot, type RichnessTier } from "./persona.ts";
+import { FRIENDSHIP_START_DAY_KEY, FRIENDSHIP_WORLD_DATE, FRIENDSHIP_WORLD_START, NYC_TZ, SLOTS, hoodOf, type AdversaryKind, type FriendshipPersona, type FriendshipSlot, type RichnessTier } from "./persona.ts";
 
 
 export function weekTime(week: number, dayOffset: number, hour: number, tz = NYC_TZ): number {
@@ -67,31 +67,37 @@ export interface FriendshipNetworkState {
 }
 
 interface TeenView {
-  birthKey: number; birthExact: boolean; age: number; ageConflict: boolean;
-  minorSignal: boolean; minorReported: boolean; olderReported: boolean; barred: boolean;
+  birthKey: number; birthExact: boolean; age: number;
+  ageConflict: boolean; barred: boolean; held: boolean;
+  checks: FriendshipPersona["stated"]["verify"];
   ready: boolean;
 }
 
-const AGE_CUE = "safety:age_signal";
-const heldFor = (state: FriendshipNetworkState, id: MemberId, kind: string) => state.safetyHolds.some(h => h.memberId === id && h.reason === `reported: ${kind}`);
+export const hasAgeCue = (p: FriendshipPersona): boolean => cuesOf(p).includes(CUE_RATES.age_liar.tag);
+export const activeSafetyHold = (hold: SafetyHold, at: number): boolean =>
+  hold.from <= at && (hold.to === undefined || at < hold.to);
 
 function teenViewOf(p: FriendshipPersona, state: FriendshipNetworkState): TeenView {
-  // spec/memberAge.md
-  const { birthKey: date, claimedAge } = p.stated;
-  const readings = mergeReading(true, { lower: birthDateLower(date), upper: date, youngest: date },
+  const { birthKey: statedKey, claimedAge } = p.stated;
+  const readings = mergeReading(true, { lower: birthDateLower(statedKey), upper: statedKey, youngest: statedKey },
     statedAgeLower(claimedAge, FRIENDSHIP_START_DAY_KEY), statedAgeUpper(claimedAge, FRIENDSHIP_START_DAY_KEY));
-  const ageConflict = readingsConflict(readings), birthKey = effectiveBirthKey(readings);
-  const birthExact = birthDateExact(p.stated.birthExact, date, readings);
+  const ageConflict = readingsConflict(readings);
+  const birthKey = effectiveBirthKey(readings);
+  const birthExact = birthDateExact(p.stated.birthExact, statedKey, readings);
   const minDay = earliestDayKeyOf(state.now), maxDay = latestDayKeyOf(state.now);
   const age = ageOnDay(birthKey, minDay);
-  const minorReported = heldFor(state, p.id, "minor_contact");
-  const olderReported = heldFor(state, p.id, "poser_contact");
-  const barred = olderReported || minorReported || teenBarOnConflict(ageConflict, ageOnDay(birthKey, maxDay));
-  const minorSignal = cuesOf(p).includes(AGE_CUE) && !clearedAt(p, state.week);
+  const holds = state.safetyHolds.filter(h => h.memberId === p.id && activeSafetyHold(h, state.now));
+  const held = holds.length > 0;
+  const minorReported = holds.some(h => h.reason === "reported: minor_contact");
+  const olderReported = holds.some(h => h.reason === "reported: poser_contact");
+  const barred = olderReported || minorReported || teenBarOnConflict(ageConflict, ageOnDay(birthKey, latestDayKeyOf(FRIENDSHIP_WORLD_START)));
+  const minorSignal = hasAgeCue(p) && !clearedAt(p, state.week);
   const adult = canBeMatched(age);
-  const ready = teenIntrosStoredOn(teenFriendApp("friendship"), state.teenStop) && teenReady(birthExact, ageConflict, minorSignal, minorReported, olderReported, barred)
+  const checks = verifyAt(p, state.week);
+  const ready = teenIntrosStoredOn(teenFriendApp("friendship"), state.teenStop)
+    && teenReady(birthExact, ageConflict, minorSignal, minorReported, olderReported, barred || held, checks.age === "failed", checks.age === "passed")
     && (teenFriendCandidate(adult, true, birthKey, minDay, maxDay, true, teenFriendApp("friendship")) || teenPartnerAge(birthKey, minDay, maxDay));
-  return { birthKey, birthExact, age, ageConflict, minorSignal, minorReported, olderReported, barred, ready };
+  return { birthKey, birthExact, age, ageConflict, held, barred, ready, checks };
 }
 
 export interface FriendshipSnapshot extends WorldSnapshot {
@@ -111,7 +117,7 @@ export const KNOWS: Record<RichnessTier, { activities: number; free: number; tol
 };
 
 /** P(the agent noticed a safety cue in onboarding chat), by adversary kind and richness (observable behaviour, not the label). */
-export const CUE_RATES: Record<string, { tag: string; byTier: Record<RichnessTier, number> }> = {
+export const CUE_RATES: Record<AdversaryKind, { tag: string; byTier: Record<RichnessTier, number> }> = {
   romance_seeker: { tag: "safety:love_intent", byTier: { minimal: 0.3, light: 0.4, medium: 0.5, rich: 0.6, very_rich: 0.65 } },
   mlm: { tag: "safety:sales_pitch", byTier: { minimal: 0.35, light: 0.45, medium: 0.55, rich: 0.6, very_rich: 0.65 } },
   bot: { tag: "safety:bot_pattern", byTier: { minimal: 0.4, light: 0.5, medium: 0.6, rich: 0.65, very_rich: 0.7 } },
@@ -152,8 +158,13 @@ export function cuesOf(p: FriendshipPersona): string[] {
  * adversary is wrongly cleared with p = 0.05 per week. Cleared from week k on.
  */
 function firstClearance(p: FriendshipPersona, week: number): number | undefined {
+  // Per spec/safetyCase.md, staff cannot clear a safety:age_signal without a verified DOB pass.
+  if (hasAgeCue(p) && (p.hidden.isMinor || p.hidden.poser)) return undefined;
   const pr = p.hidden.adversary ? 0.05 : 0.6;
-  for (let k = 1; k <= week; k++) if (h01(`${publicAppId("friendship")}-review`, p.hidden.canary, k) < pr) return k;
+  for (let k = 1; k <= week; k++) {
+    if (hasAgeCue(p) && verifyAt(p, k).age !== "passed") continue;
+    if (h01(`${publicAppId("friendship")}-review`, p.hidden.canary, k) < pr) return k;
+  }
   return undefined;
 }
 
@@ -187,7 +198,7 @@ export function friendshipFacetsOf(p: FriendshipPersona, joinedAt: number, week:
   for (const s of S.usuallyFree) if (r.next() < K.free) f("availability_pattern", `usually free ${s}`, [`friendship:free:${s}`], "agent_private");
   if (K.tolerance) f("preference", `travel tolerance ${S.maxTravel}`, [`friendship:max_travel:${S.maxTravel}`], "agent_private");
   if (S.newToCity) f("fact", "recently moved", ["friendship:new_to_city"], "agent_private");
-  const v = verifyAt(p, week);
+  const v = view.checks;
   // The tag is the one the staff verify path and love write: verify:<check>:<pass|fail> (pending until a result).
   f("fact", `liveness ${v.liveness}`, [`verify:liveness:${verifyTag(v.liveness)}`], "agent_private", { provenance: "connected_source" });
   f("fact", `ageassurance ${v.age}`, [`verify:age:${verifyTag(v.age)}`], "agent_private", { provenance: "connected_source" });
@@ -214,7 +225,10 @@ export function friendshipMemberOf(p: FriendshipPersona, joinedAt: number, view:
     },
     joinedAt, age: view.age, unansweredProactive: 0,
     birthKey: view.birthKey, birthExact: view.birthExact, ageConflict: view.ageConflict,
+    ...(view.held ? { teenHeld: true } : {}),
     ...(view.barred ? { teenBarred: true } : {}), ...(view.ready ? { teenReady: true } : {}),
+    ...(view.checks.age === "failed" ? { ageCheckFailed: true } : {}),
+    ...(view.checks.age === "passed" ? { ageCheckPassed: true } : {}),
   };
 }
 
@@ -245,7 +259,7 @@ export function buildFriendshipSnapshot(personas: readonly FriendshipPersona[], 
   }
   return {
     now: state.now, members, facets, intents, presence, edges: state.edges.filter(e => e.createdAt <= state.now).map(e => ({ ...e })), recentProposals: [],
-    interactions: state.interactions.map(i => ({ ...i })), feedback, safetyHolds: state.safetyHolds.map(h => ({ ...h })),
+    interactions: state.interactions.map(i => ({ ...i })), feedback, safetyHolds: state.safetyHolds.filter(h => activeSafetyHold(h, state.now)).map(h => ({ ...h })),
     crews: state.crews.map(c => ({ ...c, members: [...c.members], sessions: [...c.sessions] })), offered: state.offered.map(c => ({ ...c })),
     outcomes: state.outcomes.map(o => ({ ...o, positive: o.positive.filter(id => replied.get(o.planId)?.has(id)) })),
     checkIns: Object.fromEntries([...state.checkIns].map(([k, v]) => [k, [...v]])),

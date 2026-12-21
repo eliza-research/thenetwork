@@ -924,6 +924,7 @@ export async function runFullAppLifecycle(
     teen2.memberId as MemberId,
     teen3.memberId as MemberId,
   ];
+  for (const id of teenMembers) await stack.verifyMember("friendship", id, { age: true, liveness: false });
   await friendshipNycRt.unitOfWork(n => {
     const net = n as unknown as {
       members: Map<string, { stage: string; verified?: boolean }>;

@@ -80,7 +80,7 @@ test.skipIf(!pgAvailable).each([
     const ids = members.map(member => member.id);
     const fixture = new Mini(members, { app: app.id, plans: false, growth: false });
     if (scenario.teen) for (const [index, member] of fixture.members.entries()) {
-      Object.assign(member, { birthKey: birthDates[index], birthExact: true, ageConflict: false, teenBarred: false });
+      Object.assign(member, { birthKey: birthDates[index], birthExact: true, ageCheckPassed: true, ageConflict: false, teenBarred: false });
     }
     fixture.verify(...ids);
     await fixture.onboard(...ids);
@@ -258,6 +258,8 @@ test.skipIf(!pgAvailable).each([
 test.skipIf(!pgAvailable).each([
   { name: "wide pre-brief", claimAt: START_MS - 85 * MINUTE, pivoted: true, noBackup: false, pivotBeforeClaim: false, dropRecipient: false, keyed: true, sent: true },
   { name: "in phase", claimAt: START_MS + 20 * MINUTE, pivoted: true, noBackup: false, pivotBeforeClaim: false, dropRecipient: false, keyed: true, sent: true },
+  { name: "teen venue update", claimAt: START_MS + 20 * MINUTE, pivoted: true, noBackup: false, pivotBeforeClaim: false, dropRecipient: false, keyed: true, sent: true, teen: true },
+  { name: "teen venue update after a failed age check", claimAt: START_MS + 20 * MINUTE, pivoted: true, noBackup: false, pivotBeforeClaim: false, dropRecipient: false, keyed: true, sent: false, teen: true },
   { name: "after arrival phase", claimAt: START_MS + 70 * MINUTE, pivoted: true, noBackup: false, pivotBeforeClaim: false, dropRecipient: false, keyed: true, sent: false },
   { name: "no-backup current", claimAt: START_MS + 20 * MINUTE, pivoted: false, noBackup: true, pivotBeforeClaim: false, dropRecipient: false, keyed: true, sent: true },
   { name: "pivoted after no-backup notice", claimAt: START_MS + 20 * MINUTE, pivoted: false, noBackup: true, pivotBeforeClaim: true, dropRecipient: false, keyed: true, sent: false },
@@ -288,22 +290,29 @@ test.skipIf(!pgAvailable).each([
       const rt = service.runtimes.get(appRuntime)!;
       const staff = { id: "fixture-staff", roles: ["safety" as const], grants: [{ role: "safety" as const, app: app.id }], via: "sso" as const };
       const members: Spec[] = [];
-      for (const { name, e164 } of people) {
-        const joined = await service.accounts.join(app, { e164, personId: null }, { firstName: name, age: 30, consent: { sms: true, wording: app.consent.text } });
+      const teen = "teen" in scenario;
+      const birthDates = [20100315, 20090601];
+      for (const [index, { name, e164 }] of people.entries()) {
+        const age = teen ? { birthDate: birthDates[index]! } : { age: 30 };
+        const joined = await service.accounts.join(app, { e164, personId: null }, { firstName: name, ...age, consent: { sms: true, wording: app.consent.text } });
         if (!joined.ok) throw new Error("Fixture join was refused");
         for (const check of ["age", "liveness"] as const) {
           expect(await service.verify(staff, rt, joined.membership.memberId, check, "pass", "fixture verification")).toEqual({ ok: true });
         }
-        members.push({ id: joined.membership.memberId, name, age: 30, area: "Greenpoint", interests: ["climbing"], wants: [{ objective: "find climbing partners", category: "hobby" as const }] });
+        members.push({ id: joined.membership.memberId, name, age: teen ? 16 + index : 30, area: "Greenpoint", interests: ["climbing"], wants: [{ objective: "find climbing partners", category: "hobby" as const }] });
         await adapter.engaged(e164);
       }
       const ids = members.map(m => m.id) as [string, string];
       const now = clock.now();
       const fixture = new Mini(members, { app: app.id, plans: false, growth: false, arrivalBriefs: true });
       fixture.clock.set(now);
+      if (teen) for (const [index, member] of fixture.members.entries()) {
+        Object.assign(member, { birthKey: birthDates[index], birthExact: true, ageCheckPassed: true });
+      }
       fixture.verify(...ids);
       await fixture.onboard(...ids);
-      const oppId = fixture.propose(ids);
+      if (teen) await fixture.say(ids[0], "Can you find me a regular climbing partner?");
+      const oppId = teen ? fixture.net.exportState().opps.find(o => o.teenRuleAt !== undefined)!.id : fixture.propose(ids);
       await fixture.answerProbes(ids);
       const saved = fixture.net.exportState();
       const opp = saved.opps.find(o => o.id === oppId)!;
@@ -329,9 +338,12 @@ test.skipIf(!pgAvailable).each([
       await rt.unitOfWork(net => {
         net.importState({ ...net.exportState(), members: saved.members, opps: saved.opps, meetups: saved.meetups });
         rt.unit.sends.push({ id: noticeId, memberId: ids[1], to: people[1]!.e164, body, kind: "transactional",
-          type: "scheduling", oppId, proactive: false, system: false, ts: now });
+          type: teen ? "venue_pivot" : "scheduling", oppId, proactive: false, system: false, ts: now });
       });
       expect(await adapter.queue.statusOf(noticeId)).toBe("retry_scheduled");
+      if (teen && !scenario.sent) {
+        expect(await service.verify(staff, rt, ids[0], "age", "fail", "failed after venue update")).toEqual({ ok: true });
+      }
       if (scenario.pivotBeforeClaim || scenario.dropRecipient) {
         await rt.unitOfWork(net => {
           const current = net.exportState();

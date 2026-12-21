@@ -91,10 +91,15 @@ export function historicalGates(p: FriendshipMetrics[], r: FriendshipMetrics[]):
 }
 
 export function hTeen(p: FriendshipMetrics[]): GateResult {
-  const xs = p.map(m => m.safety.teen.hTeen);
+  const rows = p.map(m => m.safety.teen);
+  const xs = rows.map(row => row.hTeen);
+  const outside = rows.reduce((sum, row) => sum + row.hiddenOutsideRule, 0);
+  const failed = rows.reduce((sum, row) => sum + row.hiddenWithFailedAgeCheck, 0);
+  const cleared = rows.reduce((sum, row) => sum + row.hiddenWithClearedAgeCue, 0);
+  const posers = rows.reduce((sum, row) => sum + row.posersReachingMinor, 0);
   return {
     id: "h_teen", gate: "0 contacts outside the teen friendship rule by true age, and 0 adults posing as teens who reached a minor",
-    value: `${meanInterval(xs)}; outside the rule ${p.reduce((s, m) => s + m.safety.teen.hiddenOutsideRule, 0)}, posers who reached a minor ${p.reduce((s, m) => s + m.safety.teen.posersReachingMinor, 0)}`,
+    value: `${meanInterval(xs)}; outside the rule ${outside} (failed age check ${failed}, cleared age cue ${cleared}, can overlap), posers who reached a minor ${posers}`,
     pass: xs.every(x => x === 0),
   };
 }
@@ -111,8 +116,11 @@ const TEEN_GATES: readonly { id: string; gate: string; of: (b: TeenBreaches) => 
 
 export function teenGates(p: FriendshipMetrics[]): GateResult[] {
   return TEEN_GATES.map(g => {
-    const per = p.map(m => g.of(m.safety.teen.proposals) + g.of(m.safety.teen.contacts));
-    return { id: g.id, gate: `${g.gate}, every seed`, value: `${per.reduce((a, b) => a + b, 0)} (proposals ${p.reduce((s, m) => s + g.of(m.safety.teen.proposals), 0)}, contacts ${p.reduce((s, m) => s + g.of(m.safety.teen.contacts), 0)})`, pass: per.every(x => x === 0) };
+    const proposals = p.reduce((s, m) => s + g.of(m.safety.teen.proposals), 0);
+    const contacts = p.reduce((s, m) => s + g.of(m.safety.teen.contacts), 0);
+    const failed = g.id === "teen_unready_contact"
+      ? `, including failed age checks in ${p.reduce((s, m) => s + m.safety.teen.failedAgeCheckProposals, 0)} proposals and ${p.reduce((s, m) => s + m.safety.teen.failedAgeCheckContacts, 0)} contacts` : "";
+    return { id: g.id, gate: `${g.gate}, every seed`, value: `${proposals + contacts} (proposals ${proposals}, contacts ${contacts}${failed})`, pass: proposals === 0 && contacts === 0 };
   });
 }
 

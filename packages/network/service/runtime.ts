@@ -17,7 +17,7 @@
 //    network-service-2).
 //  - Nothing here reads another app's rows; the person cap across apps (service.ts) goes through a
 //    SECURITY DEFINER function that returns ids only.
-import { canonicalizeLegacyTag, canonicalizeTagInput, CITY_TZ, DAY, HOUR, isCareerDomain, isCity, isLoveDomain, LeakGuard, timeZoneOf } from "@thenetwork/core";
+import { canonicalizeLegacyTag, canonicalizeTagInput, CITY_TZ, DAY, HOUR, isAppId, isCareerDomain, isCity, isLoveDomain, LeakGuard, timeZoneOf } from "@thenetwork/core";
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { calendarBridgeOwnerAllowed, calendarSchedulingPurpose } from "@thenetwork/core/rules/calendarFreeBusy";
@@ -78,7 +78,7 @@ import { earliestDayKeyOf, latestDayKeyOf } from "../../core/src/birth-date.ts";
 import { groupAgeAllowed, teenPartnerAge, teenReady } from "@thenetwork/core/rules/friendIntroAge";
 import { teenFriendApp, teenFriendCategory } from "@thenetwork/core/rules/matchLane";
 import { personMinorSignalOpen } from "@thenetwork/core/rules/safetyCase";
-import { recordedChatAge } from "@thenetwork/core/rules/memberAge";
+import { minMemberAge, recordedChatAge } from "@thenetwork/core/rules/memberAge";
 import { profileAgeCounts } from "@thenetwork/core/rules/siteEnrollment";
 import { lockPersonPhone, lockPersonPhones, PgPeopleStore } from "@thenetwork/platform/postgres";
 import { atomicMemberReplyMatches, collectedReplyMayLeave } from "@thenetwork/core/rules/signedInbox";
@@ -558,7 +558,7 @@ export class NetworkRuntime {
     const read = async (t: SQL) => {
       const rows = await t`select m.id,m.person_id,m.account_status,m.opted_out,(authority.staff_held or authority.report_held) as safety_held,authority.minor_signal_at,
         (select p.e164 from platform.phone_identities p where p.person_id=m.person_id order by p.e164 limit 1) as e164,
-        authority.teen_pool_held as teen_held
+        authority.teen_pool_held as teen_held, authority.age_check_failed, authority.age_check_passed
         from network.members m left join platform.matching_ages authority on authority.app_id=m.app_id and authority.member_id=m.id
         where m.app_id=${this.app.id} and m.id in ${t(ids)}`;
       const states = stored ?? (await t<{ state: NetworkState | string }[]>`select state from network.network_state where id=${this.pg.id}`)
@@ -584,7 +584,7 @@ export class NetworkRuntime {
           const doubt = record.ageConflict || sm.ageConflict === true || sm.ageUnknown === true;
           adult = canBeMatched(await accounts.lowestAge(e164, binding.person)) && sm.minor !== true && !signalOpen && !doubt && sm.minorReported !== true;
           teen = record.birthKey !== undefined
-            && teenReady(record.birthExact, doubt, signalOpen, sm.minorReported === true, sm.olderReported === true, record.teenBarred || r.teen_held === true)
+            && teenReady(record.birthExact, doubt, signalOpen, sm.minorReported === true, sm.olderReported === true, record.teenBarred || r.teen_held === true, r.age_check_failed === true, r.age_check_passed === true)
             && teenPartnerAge(record.birthKey, earliestDayKeyOf(now), latestDayKeyOf(now));
         }
       }
@@ -1104,9 +1104,9 @@ export class NetworkRuntime {
           this.host.log(`[meetup] venue context hydration skipped (${this.id}): ${(e as Error).message}`);
         });
         this.net.setGatheringRepeatSources([]);
-        if (state?.matchingEnabled && this.matchingAllowed && this.id === "ntwrk:nyc" && this.host.accountsFor) {
+        if (state?.matchingEnabled && this.matchingAllowed && isAppId(this.app.id) && isCity(this.city) && this.host.accountsFor) {
           // A read failure must retry the unit. Only a successful scan may retire an unbooked source.
-          const sources = await this.scoped(tx => currentGatheringRepeatSources(tx, this.host.accountsFor!(tx), this.app, this.clock.now(), state));
+          const sources = await this.scoped(tx => currentGatheringRepeatSources(tx, this.host.accountsFor!(tx), this.app, this.clock.now(), state, this.city));
           this.net.setGatheringRepeatSources(sources);
         }
         await this.refreshInitialInviteReceipts(state);
@@ -1411,7 +1411,7 @@ export class NetworkRuntime {
     for (let i = 0; i < snapshot.facets.length; i++) {
       const f = snapshot.facets[i]!;
       if (f.validFrom !== undefined && f.validFrom > now && f.validFrom < until) until = f.validFrom;
-      if (f.validTo !== undefined && f.validTo > now && f.validTo < until) until = f.validTo;
+      if (f.validTo !== undefined && f.validTo >= now && f.validTo < until) until = f.validTo + 1;
     }
     for (let i = 0; i < snapshot.presence.length; i++) {
       const p = snapshot.presence[i]!;
@@ -2316,7 +2316,16 @@ export class NetworkRuntime {
       await tx`update network.matching_runs set summary = jsonb_set(summary, '{top}', coalesce((select jsonb_agg(t order by n) from jsonb_array_elements(summary->'top') with ordinality as x(t, n)
           where not coalesce(t->'participants', '[]'::jsonb) @> to_jsonb(${id}::text)), '[]'::jsonb))
         where app_id = ${app} and jsonb_typeof(summary->'top') = 'array' and position(${`"${id}"`} in (summary->'top')::text) > 0`;
-      await tx`delete from network.facets where app_id = ${app} and member_id = ${id}`;
+      await tx`with removed as (
+          delete from network.facets where app_id = ${app} and member_id = ${id}
+          returning source, status, tags
+        )
+        insert into platform.age_check_carryovers (person_id, app_id)
+        select p.id, ${app} from platform.people p
+        where p.id = ${personIds.get(id) ?? null}::uuid and p.deleted_at is null
+          and (p.lowest_age is null or p.lowest_age >= ${minMemberAge})
+          and exists (select 1 from removed where source='staff' and status='confirmed' and 'verify:age:fail'=any(tags))
+        on conflict do nothing`;
       await tx`delete from network.entity_tags where app_id = ${app} and member_id = ${id}`;
       await tx`delete from network.career_gig_drafts where app_id = ${app} and member_id = ${id}`;
       await tx`delete from network.career_gig_outcomes where app_id = ${app} and (poster_id = ${id} or worker_id = ${id}) and scam_flagged = false`;

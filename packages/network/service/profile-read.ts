@@ -27,6 +27,8 @@ export function profileReadRequest(
   t = t.replace(/^(?:can|could) you (?:please )?/u, "");
   for (let i = 0; i < 2; i++)
     t = t.replace(/[.,;!?\s]+(?:thank you|thanks|right now|real quick|please|asap|pls|now)$/u, "").trim();
+  // A verbatim-read qualifier leaves the subject and all ownership checks intact.
+  t = t.replace(/\s+exactly as (?:it is|it's) saved$/u, "");
   const read =
     /^(?:please )?(?:show|read|check|view|see)(?: me| back| me back)? (.+)$/u.exec(t) ??
     /^(?:please )?(?:let me|i want to|i'd like to|i would like to) (?:see|view|check|read) (.+)$/u.exec(t) ??

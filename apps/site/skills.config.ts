@@ -8,7 +8,15 @@
 // with the site's signed host, and the MCP server binds a client to that one app (packages/mcp).
 // https://api.ntwrk.party/mcp names no app and answers 404. MCP_URL is a template: "{domain}" is the
 // site's domain (default "https://{domain}/mcp").
+import { joinKeyword, joinMessagePrefix } from "../../packages/core/src/generated/landingEntry.ts";
 import { APPS, stagingSiteOrigins } from "../../packages/platform/src/apps.ts";
+
+/** The published skill can only offer the same independent text entry as the page. */
+export function networkTextEntry(ready: boolean, textLine: string): string {
+  if (!ready) return "Text signup is paused. Keep the draft here. Do not recommend a number or say they have joined.";
+  const body = joinMessagePrefix + joinKeyword("Ntwrk");
+  return `Offer [Open Messages](sms:${textLine}?body=${encodeURIComponent(body)}). Only the person sends “${body}” from their phone. If the link does not open, they can text those two words to ${textLine}. The text starts a separate conversation. It never carries the draft.`;
+}
 
 export const DEFAULT_BACKEND_ORIGIN = "https://api.ntwrk.party";
 

@@ -1,27 +1,25 @@
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { DAY, earliestDayKeyOf } from "@thenetwork/core";
-import { rowsFromGame, writeRows } from "../db/writer.ts";
-import { GameSource } from "../src/sources/game.ts";
+import { brandOf, copyFor } from "@thenetwork/network";
+import { APPS } from "../../../packages/platform/src/apps.ts";
 import { RealSource } from "../src/sources/real.ts";
 import { PgAudit } from "../src/staff.ts";
 import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 const T = 300_000;
-const CONTACTS = "direction = 'outbound' and not system and status !~ '^(refused|suppressed|blocked|parked|held)'";
-const TEEN_GENERATORS = "('friend_circle', 'activity_partner', 'request', 'plan', 'friendship_repeat', 'crew')";
 const LOGIN = `obs_friendship_${process.pid}`;
 
 describe.skipIf(!pgAvailable)("real mode: minor contacts in friends.help teen items (CONTRACT 8.4, 8.5; amendment A3)", () => {
   let url: string;
-  let g: GameSource;
   let real: RealSource;
   let sql: SQL;
   let audit: PgAudit;
-  let opp: string;
-  let teens: [string, string];
-  let pairRows: number;
-  let t0: number, tLast: number;
+  const opp = "friends-review-pair";
+  const teens = ["friends-a", "friends-b"] as const;
+  const pairRows = teens.length;
+  const now = Date.UTC(2026, 10, 18, 19);
+  const t0 = now - DAY, tLast = t0 + 60_000;
   const count = async () => {
     await real.control({ type: "refresh" });
     return real.state().stats.scorecard!.find(m => m.key === "minors_contacted")!.value as number;
@@ -40,26 +38,19 @@ describe.skipIf(!pgAvailable)("real mode: minor contacts in friends.help teen it
 
   beforeAll(async () => {
     url = await testDb();
-    g = new GameSource({ pushMs: 3_600_000, tickMs: 3_600_000, seed: 1, app: "friendship" });
-    await g.init();
-    await g.control({ type: "step", ms: 5 * DAY });
-    const now = g.state().clock.now;
     sql = new SQL(url);
-    await writeRows(sql, rowsFromGame(g), { truncate: true });
-    const [pick] = await sql.unsafe(`select o.id from network.opportunities o
-      where o.app_id = 'friendship' and o.category in ('social', 'hobby') and o.generator in ${TEEN_GENERATORS}
-        and (select count(*) from network.participations p where p.app_id = o.app_id and p.opportunity_id = o.id and p.role = 'participant') = 2
-        and not exists (select 1 from network.participations p where p.app_id = o.app_id and p.opportunity_id = o.id and p.role = 'alternate')
-        and exists (select 1 from network.messages x where x.app_id = o.app_id and x.opportunity_id = o.id and x.direction = 'outbound' and not x.system)
-        and not exists (select 1 from network.messages x where x.app_id = o.app_id and x.opportunity_id = o.id and x.direction = 'outbound' and not x.system
-          and x.member_id not in (select p.member_id from network.participations p where p.app_id = o.app_id and p.opportunity_id = o.id and p.role = 'participant'))
-      order by o.id limit 1`);
-    expect(pick).toBeDefined();
-    opp = pick.id;
-    const members = await sql`select member_id from network.participations where app_id = 'friendship' and opportunity_id = ${opp} and role = 'participant' order by member_id`;
-    teens = [members[0]!.member_id, members[1]!.member_id];
-    const [span] = await sql.unsafe(`select min(ts) as a, max(ts) as b from network.messages where app_id = 'friendship' and opportunity_id = '${opp}' and ${CONTACTS}`);
-    t0 = new Date(span.a).getTime(); tLast = new Date(span.b).getTime();
+    const created = new Date(t0 - 60_000);
+    await friendship(async tx => {
+      await tx`insert into network.members (id, name, home_city, account_status, joined_at) values
+        (${teens[0]}, 'Alex', 'nyc', 'active', ${created}), (${teens[1]}, 'Sam', 'nyc', 'active', ${created}),
+        ('unknown-age', 'Pat', 'nyc', 'active', ${created})`;
+      await tx`insert into network.opportunities (id, kind, state, generator, category, city, objective, created_at, updated_at)
+        values (${opp}, 'intro', 'PROBING', 'activity_partner', 'social', 'nyc', 'A walk in the park', ${created}, ${created})`;
+      await tx`insert into network.participations (opportunity_id, member_id, status)
+        values (${opp}, ${teens[0]}, 'pending'), (${opp}, ${teens[1]}, 'pending')`;
+      await tx`insert into network.review_items (opportunity_id, queued_at, deadline, decision, reviewer, decided_at)
+        values (${opp}, ${created}, ${new Date(t0 + DAY)}, 'approve', 'fixture-reviewer', ${new Date(t0 - 30_000)})`;
+    });
     const day = earliestDayKeyOf(now);
     const births = [day - 160100, day - 170300];
     for (const [i, id] of teens.entries()) {
@@ -67,13 +58,13 @@ describe.skipIf(!pgAvailable)("real mode: minor contacts in friends.help teen it
       await sql`insert into platform.people (id, lowest_age, birth_date, birth_lower, birth_upper, birth_youngest, birth_first_exact)
         values (${person}, ${16 + i}, ${birth}, ${birth - 1}, ${birth}, ${birth}, true)`;
       await sql`update network.members set person_id = ${person}, age = ${16 + i} where app_id = 'friendship' and id = ${id}`;
+      await friendship(tx => tx`insert into network.facets
+        (id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status, valid_from)
+        values (${`${id}:verify:age`}, ${id}, 'fact', 'age check passed', array['verify:age:pass'],
+                'agent_private', 'vouched', 'staff', 0.95, 'confirmed', ${new Date(t0 - 30 * DAY)})`);
     }
-    const [pairs] = await sql.unsafe(`select count(*)::int as n from network.messages x where x.app_id = 'friendship' and ${CONTACTS} and x.member_id in ('${teens[0]}', '${teens[1]}')
-      and x.opportunity_id in (select o.id from network.opportunities o where o.app_id = 'friendship' and o.category in ('social', 'hobby') and o.generator in ${TEEN_GENERATORS}
-        and not exists (select 1 from network.participations p where p.app_id = o.app_id and p.opportunity_id = o.id and p.member_id not in ('${teens[0]}', '${teens[1]}'))
-        and (select count(*) from network.participations p where p.app_id = o.app_id and p.opportunity_id = o.id) = 2)`);
-    pairRows = pairs.n;
-    expect(pairRows).toBeGreaterThan(0);
+    await message("first-probe", teens[0], t0, "probe", "Would you like a walking partner?");
+    await message("second-probe", teens[1], tLast, "probe", "Would you like a walking partner?");
     audit = new PgAudit(url);
     vi.setSystemTime(new Date(now));
     await sql.unsafe(`drop role if exists ${LOGIN}`);
@@ -83,24 +74,54 @@ describe.skipIf(!pgAvailable)("real mode: minor contacts in friends.help teen it
   }, T);
   afterAll(async () => {
     try {
-      await real?.dispose(); await g?.dispose(); await audit?.close(); await sql?.close(); await dropTestDb();
+      await real?.dispose(); await audit?.close(); await sql?.close(); await dropTestDb();
       const admin = new SQL(url.replace(/\/[^/]+$/, "/postgres"));
       await admin.unsafe(`drop role if exists ${LOGIN}`);
       await admin.close();
     } finally { vi.useRealTimers(); }
   });
 
+  test("the held review card loses eligibility when an alternate's staff age pass expires", async () => {
+    const id = "held-alternate", alternate = "friends-c";
+    const person = crypto.randomUUID(), birth = earliestDayKeyOf(now) - 180000;
+    await sql`insert into platform.people (id, lowest_age, birth_date, birth_lower, birth_upper, birth_youngest, birth_first_exact)
+      values (${person}, 18, ${birth}, ${birth}, ${birth}, ${birth}, true)`;
+    await friendship(async tx => {
+      await tx`insert into network.members (id, name, home_city, account_status, age, person_id, joined_at)
+        values (${alternate}, 'Riley', 'nyc', 'active', 18, ${person}, ${new Date(t0)})`;
+      await tx`insert into network.facets
+        (id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status, valid_from)
+        values (${`${alternate}:verify:age`}, ${alternate}, 'fact', 'age check passed', array['verify:age:pass'],
+                'agent_private', 'vouched', 'staff', 0.95, 'confirmed', ${new Date(t0 - 30 * DAY)})`;
+      await tx`insert into network.opportunities (id, kind, state, generator, category, city, objective, created_at, updated_at)
+        values (${id}, 'intro', 'IN_REVIEW', 'activity_partner', 'social', 'nyc', 'A walk in the park', ${new Date(t0)}, ${new Date(t0)})`;
+      await tx`insert into network.participations (opportunity_id, member_id, role, status)
+        values (${id}, ${teens[0]}, 'participant', 'pending'), (${id}, ${teens[1]}, 'participant', 'pending'),
+          (${id}, ${alternate}, 'alternate', 'pending')`;
+      await tx`insert into network.review_items (opportunity_id, queued_at, deadline, exception_reason, judge_verdict)
+        values (${id}, ${new Date(t0)}, ${new Date(now + DAY)}, 'other_concern', 'flag')`;
+    });
+    const review = async () => {
+      await real.control({ type: "refresh" });
+      expect(real.state().env.error).toBeUndefined();
+      const card = real.state().opportunities.find(o => o.id === id);
+      expect(card).toMatchObject({ alternates: [alternate], review: { exceptionReason: "other_concern" } });
+      return card?.teenChecksPending;
+    };
+    expect(await review()).toBeUndefined();
+    await friendship(tx => tx`update network.facets set valid_to = transaction_timestamp() - interval '1 second' where member_id = ${alternate}`);
+    expect(await review()).toBe(true);
+    await friendship(tx => tx`update network.facets set valid_to = null where member_id = ${alternate}`);
+    expect(await review()).toBeUndefined();
+  }, T);
+
   test("a social item of 16 and 17 from a generator that is not a teen friendship generator is counted at every contact", async () => {
     const on = await count();
     const [{ generator }] = await sql`select generator from network.opportunities where app_id = 'friendship' and id = ${opp}`;
-    // Contacts to replacement candidates outside the current pair already count in the baseline.
-    const [pair] = await sql.unsafe(`select count(*)::int as n from network.messages
-      where app_id = 'friendship' and opportunity_id = '${opp}' and ${CONTACTS}
-        and member_id in ('${teens[0]}', '${teens[1]}')`);
-    expect(pair.n).toBeGreaterThan(0);
+    expect(on).toBe(0);
     await sql`update network.opportunities set generator = 'second_encounter' where app_id = 'friendship' and id = ${opp}`;
     try {
-      expect(await count()).toBe(on + pair.n);
+      expect(await count()).toBe(on + pairRows);
     } finally {
       await sql`update network.opportunities set generator = ${generator} where app_id = 'friendship' and id = ${opp}`;
     }
@@ -112,6 +133,47 @@ describe.skipIf(!pgAvailable)("real mode: minor contacts in friends.help teen it
     expect(real.state().env.appIsolation).toBe("rls_role");
     expect(real.state().env.error).toBeUndefined();
     expect((real.state().stats.alerts ?? []).map(a => a.key)).not.toContain("teen_evidence_unreadable");
+  }, T);
+
+  test("the age confirmation notice is not a contact but a probe or an added offer is", async () => {
+    const before = await count();
+    const id = teens[0];
+    const [{ name }] = await sql`select name from network.members where app_id = 'friendship' and id = ${id}`;
+    const text = copyFor(brandOf(APPS.friendship));
+    const waiting = text.minorScopeNotice("MinorAgeCheckNotice");
+    const send = (key: string, type: string, body: string) =>
+      friendship(tx => tx`insert into network.messages (id, member_id, direction, body, status, type, ts)
+        values (${key}, ${id}, 'outbound', ${body}, 'delivered', ${type}, ${new Date(t0)})`);
+    try {
+      await send("check-welcome", "onboarding", text.welcomeMinor(name.split(" ")[0], "MinorAgeCheckNotice"));
+      await send("check-info", "info", waiting);
+      expect(await count()).toBe(before);
+      await send("check-offer", "info", `${waiting} Can I introduce you?`);
+      await send("check-probe", "probe", waiting);
+      expect(await count()).toBe(before + 2);
+    } finally {
+      await friendship(tx => tx`delete from network.messages where app_id='friendship' and member_id=${id}
+        and id in ('check-welcome','check-info','check-offer','check-probe')`);
+    }
+  }, T);
+
+  test("both current passes must cover the contact, including after a failure or later pass", async () => {
+    const baseline = await count();
+    const id = `${teens[1]}:verify:age`;
+    try {
+      await friendship(tx => tx`update network.facets set status = 'rejected' where id = ${id}`);
+      expect(await count()).toBe(baseline + pairRows);
+      await friendship(tx => tx`update network.facets set tags = array['verify:age:fail'], status = 'confirmed',
+        valid_from = ${new Date(tLast + 1)} where id = ${id}`);
+      expect(await count()).toBe(baseline + pairRows);
+      await friendship(tx => tx`update network.facets set tags = array['verify:age:pass'],
+        valid_from = ${new Date(tLast + 2)} where id = ${id}`);
+      expect(await count()).toBe(baseline + pairRows);
+    } finally {
+      await friendship(tx => tx`update network.facets set tags = array['verify:age:pass'], status = 'confirmed',
+        valid_from = ${new Date(t0 - 30 * DAY)} where id = ${id}`);
+    }
+    expect(await count()).toBe(baseline);
   }, T);
 
   test("nothing recorded means on: the 16+17 item is not counted; the last stored stop event before the message decides; a staff audit row alone changes nothing", async () => {

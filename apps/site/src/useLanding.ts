@@ -16,6 +16,12 @@ import {
   step,
 } from "@thenetwork/core/rules/landingEntry";
 import type { LandingLinks } from "@thenetwork/ui/site";
+import { sendSiteEvent, type SiteTelemetryEvent } from "./telemetry.ts";
+
+export interface UseLandingOptions {
+  readonly app?: string;
+  readonly onTelemetry?: (event: SiteTelemetryEvent, opts: { readonly cta?: string; readonly app?: string }) => void;
+}
 
 /** What a landing view needs: the state, the links, and one handler for each control. */
 export interface LandingController {
@@ -50,11 +56,16 @@ function selectText(node: HTMLElement | null) {
  * The landing page state over the generated landingEntry machine, for the links that the prerender wrote into the page. Each handler checks the generated guard, does the outside effect (clipboard, device read, Messages wait), then applies the generated transition.
  * @model spec/landingEntry.md
  */
-export function useLanding(links: LandingLinks): LandingController {
+export function useLanding(links: LandingLinks, options: UseLandingOptions = {}): LandingController {
   const [state, setState] = useState<Landing>(initial);
   const promptRef = useRef<HTMLElement | null>(null);
   const apply = (event: Event) => setState((current) => step(current, event));
   const waiting = canSettleMessages(state);
+  const emit = (event: SiteTelemetryEvent, cta: string) => {
+    const meta = { cta, ...(options.app ? { app: options.app } : {}) };
+    if (options.onTelemetry) options.onTelemetry(event, meta);
+    else sendSiteEvent(event, meta);
+  };
 
   useEffect(() => {
     const userAgent = navigator.userAgent;
@@ -83,6 +94,7 @@ export function useLanding(links: LandingLinks): LandingController {
 
   const onCopy = async () => {
     if (!canPressCopy(state)) return;
+    emit("cta_copy_prompt", "copy_prompt");
     const copied = await writeClipboard(links.prompt);
     if (!copied) selectText(promptRef.current);
     apply({ type: "pressCopy", copied });
@@ -90,6 +102,7 @@ export function useLanding(links: LandingLinks): LandingController {
 
   const onChooseAgent = async (agent: AgentId) => {
     if (!canChooseAgent(state, agent)) return;
+    emit("agent_handoff", agent.toLowerCase());
     if (!state.mounted) return apply({ type: "chooseAgent", agent, copied: false });
     const copied = await writeClipboard(links.prompt);
     if (!copied) selectText(promptRef.current);
@@ -98,6 +111,7 @@ export function useLanding(links: LandingLinks): LandingController {
 
   const onChooseMessages = (event: MouseEvent<HTMLAnchorElement>) => {
     if (!canChooseMessages(state)) return event.preventDefault();
+    emit("cta_open_sms", "messages");
     if (!state.mounted) return apply({ type: "chooseMessages", copied: false });
     if (!messagesOpensHere(state.device)) event.preventDefault();
     void writeClipboard(links.joinMessage).then((copied) => apply({ type: "chooseMessages", copied }));

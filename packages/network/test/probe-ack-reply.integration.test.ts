@@ -28,6 +28,46 @@ test("a thanks for another message is not a yes to the waiting probe", async () 
   expect(w.log("probe_answer").filter(l => l.detail.memberId === "b").map(l => l.detail.yes)).toEqual([true]);
 });
 
+// spec/probeDispatch.md, "A threaded reply stays with the invitation it answers"
+test("an earlier thread cannot answer or clarify a newer invitation", async () => {
+  const w = new Mini([climber("a", "Ana Diaz"), climber("b", "Ben Ito")], { inlineJudge: simulatedReviewJudge({ exceptions: false }) });
+  await w.onboard("a", "b");
+  const old = w.to("a").at(-1)!.deliveryId;
+  const id = w.propose(["a", "b"]);
+  expect(await w.runUntil(() => w.probed("a"))).toBe(true);
+  const original = w.net.member("a").awaiting?.probeReceiptId;
+  expect(original).toBeTruthy();
+  expect(old).toBeTruthy();
+  expect(old).not.toBe(original);
+  const answers = () => w.log("probe_answer").filter(row => row.detail.memberId === "a" && row.detail.oppId === id);
+  const replies = w.mark();
+  await w.say("a", "See you there.", old);
+  await w.say("a", "yes", null);
+  await w.say("a", "yes", old);
+  expect(answers()).toEqual([]);
+  expect(w.to("a", replies).filter(item => item.meta.proposalId === id)).toEqual([]);
+  expect(w.net.member("a").awaiting?.probeReceiptId).toBe(original);
+  w.restart();
+  await w.say("a", "no", original);
+  expect(answers().map(row => row.detail.yes)).toEqual([false]);
+  expect(w.meetings).toEqual([]);
+});
+
+test("a direct answer to the current clarification survives a restart", async () => {
+  const w = new Mini([climber("a", "Ana Diaz"), climber("b", "Ben Ito")], { inlineJudge: simulatedReviewJudge({ exceptions: false }) });
+  await w.onboard("a", "b");
+  const id = w.propose(["a", "b"]);
+  expect(await w.runUntil(() => w.probed("a"))).toBe(true);
+  const original = w.net.member("a").awaiting?.probeReceiptId;
+  await w.say("a", "See you there.", original);
+  const clarification = w.to("a").at(-1)!.deliveryId;
+  expect(clarification).toBeTruthy();
+  expect(clarification).not.toBe(original);
+  w.restart();
+  await w.say("a", "yes", clarification);
+  expect(w.log("probe_answer").filter(row => row.detail.memberId === "a" && row.detail.oppId === id).map(row => row.detail.yes)).toEqual([true]);
+});
+
 test("a bare thanks right after the probe still answers it", async () => {
   const w = new Mini([climber("a", "Ana Diaz"), climber("b", "Ben Ito")], { inlineJudge: simulatedReviewJudge({ exceptions: false }) });
   await w.onboard("a", "b");

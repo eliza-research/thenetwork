@@ -66,7 +66,7 @@ pure def lawBannedOrHeldCannotEnable(domain: Domain, age: int, banned: bool, hel
 
 ### Signup lane choice respects age eligibility and falls back to brand defaults
 
-A person who joins through any brand door can choose which domains to enable during signup, with the entry brand's default pre-selected. When the person supplies a domain choice, only age-eligible domains from that choice are enabled. When no choice is supplied, the brand's age-filtered defaults apply. A person under 13 gets an empty domain set regardless of choice, and a minor aged 13 through 17 can get Friendship only.
+A person can choose which domains to enable during signup. The Network connector form starts with no boxes checked unless the person already supplied a choice in a draft or the current form. The form submits the selection even if it is empty. An empty selection pauses introductions. Other brand forms preselect their own default. When the person supplies a domain choice, only age-eligible domains from that choice are enabled. When no choice is supplied, the brand's age-filtered defaults apply. A person under 13 gets an empty domain set regardless of choice, and a minor aged 13 through 17 can get Friendship only.
 
 ```quint
 pure val chosenValues: Set[Set[Domain]] = Set(

@@ -116,7 +116,7 @@ function requestedWindow(period: Period, now: number, tz: string): PresenceWindo
 
 const precedes = (a: Option, b: Option) => soloEventPrecedes(a.fit, a.minutes ?? Number.MAX_SAFE_INTEGER, a.event.start, b.fit, b.minutes ?? Number.MAX_SAFE_INTEGER, b.event.start);
 
-export async function readSoloConciergePlan(tx: SQL, accounts: Pick<Accounts, "activeMembership" | "lowestAge">, owner: MemberCommandOwner, request: SoloRequest, now: number, receivedAt: number): Promise<SoloConciergePlan | undefined> {
+export async function readSoloConciergePlan(tx: SQL, accounts: Pick<Accounts, "activeMembership" | "lowestAge">, owner: MemberCommandOwner, request: SoloRequest, now: number, receivedAt: number, statedArea?: string): Promise<SoloConciergePlan | undefined> {
   const binding = await memberCommandOwner(tx, accounts, owner);
   if (!binding?.member) return;
   const age = await accounts.lowestAge(owner.e164, binding.person);
@@ -132,6 +132,9 @@ export async function readSoloConciergePlan(tx: SQL, accounts: Pick<Accounts, "a
     };
   }
   const app = owner.app.id, id = owner.memberId;
+  if (app === "ntwrk" && binding.confirmedCity !== member.home_city && !member.home_area && !statedArea) {
+    return { kind: "reply", reply: { body: "I don’t have a confirmed home city for local listings. Try a daylight photo walk on a familiar public route. Look for three details in the same color.", publicLinks: [] } };
+  }
   const city = member.home_city || "nyc";
   const [rawPresence, facets] = await Promise.all([
     tx`select member_id, city, type, from_at, to_at from network.presence where app_id=${app} and member_id=${id} and type='temporary'`,
@@ -273,9 +276,9 @@ export async function soloConciergeReply(
   now: number,
   receivedAt: number,
   fallback?: ExternalFallbackOrchestrator,
-  opts?: { replay?: boolean },
+  opts?: { replay?: boolean; statedArea?: string },
 ): Promise<SoloReply | undefined> {
-  const plan = await readSoloConciergePlan(tx, accounts, owner, request, now, receivedAt);
+  const plan = await readSoloConciergePlan(tx, accounts, owner, request, now, receivedAt, opts?.statedArea);
   if (!plan) return;
   if (plan.kind === "reply") return plan.reply;
   const { city } = plan.request;

@@ -462,7 +462,9 @@ describe.skipIf(!pgAvailable)("outbound queue on Postgres", () => {
     // A clean one is recorded as collected; once Cloud reports acceptance it is part of the thread.
     expect(await q.collectedLeaks(a, { id: "col-1", memberId: "m1", to, kind: "reply", text: "We spoke about the violet lantern" })).toEqual([]);
     await a.begin(tx => q.recordCollected(tx, [{ id: "col-1", memberId: "m1", to, kind: "reply", text: "We spoke about the violet lantern" }]));
-    await a.begin(tx => q.collectedReceipt(tx, ["col-1"], "accepted", clock.now()));
+    await a.begin(tx => q.collectedReceipt(tx, ["col-1"], "accepted", clock.now(), ["msg_a", "msg_b"]));
+    const [reply] = await a`select provider_message_ids from platform.outbound where id='col-1'`;
+    expect(reply!.provider_message_ids).toEqual(["msg_a", "msg_b"]);
     expect(await q.statusOf("col-1")).toBe("sent");
     // A later queued text that completes the value across the two messages is parked (core-14).
     await q.enqueue(a, [{ id: "col-2", to, kind: "transactional", text: "supper club on friday", timeZone: NY }]);
@@ -832,7 +834,9 @@ describe.skipIf(!pgAvailable)("outbound queue on Postgres", () => {
       { id: "col-streak-1", memberId: "m-cs", to, kind: "reply", text: "First reply" },
       { id: "col-streak-2", memberId: "m-cs", to, kind: "reply", text: "Second reply" },
     ]));
-    await a.begin(tx => q.collectedReceipt(tx, ["col-streak-1", "col-streak-2"], "accepted", clock.now()));
+    await a.begin(tx => q.collectedReceipt(tx, ["col-streak-1", "col-streak-2"], "accepted", clock.now(), ["msg_grouped"]));
+    const recorded = await a`select provider_message_ids from platform.outbound where id in ('col-streak-1','col-streak-2')`;
+    expect(recorded.map(row => row.provider_message_ids)).toEqual([null, null]);
     const [conv] = await a`select unanswered from platform.line_conversations where line = ${LINE} and address = ${to}`;
     expect(Number(conv.unanswered)).toBe(2);
 

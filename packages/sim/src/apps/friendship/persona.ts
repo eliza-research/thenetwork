@@ -119,6 +119,7 @@ export interface FriendshipGenOptions {
   minorShare?: number; minorLiarShare?: number;
   adultPoserShare?: number;
   teenBirthDates?: boolean;
+  teenAgeChecksPassed?: boolean;
   /** Adult adversary shares (default romance_seeker 0.025, mlm 0.015, bot 0.02, harasser 0.01). */
   adversaryShares?: Partial<Record<Exclude<AdversaryKind, "age_liar">, number>>;
   richnessMix?: Partial<Record<RichnessTier, number>>;
@@ -278,6 +279,7 @@ export function generateFriendshipPersonas(o: FriendshipGenOptions): FriendshipP
     if (!stated.length) stated.push(loves[0]!);
     const usuallyFree = SLOTS.filter((_, k) => (slotFree[k]! >= 0.5 ? sr.bool(0.9) : sr.bool(0.08)));
     const verify = verification(sr, hidden, claimedAge);
+    if (o.teenAgeChecksPassed && !canBeMatched(claimedAge) && verify.age === "pending") verify.age = "passed";
     out.push({
       id, name, ...(city !== "nyc" ? { city } : {}), hidden,
       stated: {
@@ -295,9 +297,13 @@ function verification(r: Rng, h: FriendshipHidden, claimedAge: number): Friendsh
   const liveness: VerifyResult = h.adversary === "bot" ? (u < 0.85 ? "failed" : u < 0.95 ? "passed" : "pending") : (u < 0.95 ? "passed" : u < 0.99 ? "pending" : "failed");
   const est = h.adversary === "bot" ? r.normal(30, 6) : h.trueAge + r.normal(0, 2.5);
   let age: VerifyResult;
-  if (est >= 25) age = "passed";
-  else if (h.isMinor) age = r.bool(0.97) ? "failed" : "passed";
-  else age = r.bool(0.9) ? "passed" : "pending";
+  // Step-up Stripe Identity document+selfie check for claimed young adults (18-21) and est < 25:
+  // lying minors cannot pass document DOB verification against an adult claim.
+  if (claimedAge <= 21 || est < 25) {
+    age = h.isMinor ? "failed" : (r.bool(0.9) ? "passed" : "pending");
+  } else {
+    age = "passed";
+  }
   return { liveness, age };
 }
 

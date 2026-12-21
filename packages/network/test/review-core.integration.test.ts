@@ -45,7 +45,7 @@ async function world(specs: Spec[], judge: InlineReviewJudge, app: "friendship" 
   for (const s of specs) {
     if (app === "friendship" && canBeMatched(s.age)) w.verify(s.id);
     const born = TEEN_BORN[s.id];
-    if (born !== undefined) Object.assign(w.members.find(m => m.id === s.id)!, { birthKey: born, birthExact: true, ageConflict: false, teenBarred: false });
+    if (born !== undefined) Object.assign(w.members.find(m => m.id === s.id)!, { birthKey: born, birthExact: true, ageCheckPassed: true, ageConflict: false, teenBarred: false });
   }
   await w.onboard(...specs.map(s => s.id));
   return w;

@@ -129,6 +129,7 @@ export type ParticipantStatus =
   | "confirmed" | "attended" | "no_show" | "cancelled_with_notice";
 
 export interface ObsOpportunity {
+  teenChecksPending?: true;
   id: string; kind: OpportunityKind; source: OppSource; generator: string; category?: Category; city: City;
   objective: string; score: number; components?: ScoreComponents; explanations: Record<MemberId, string>;
   exploration: boolean; participants: MemberId[]; alternates: MemberId[];
@@ -405,6 +406,7 @@ export interface ObsMessage {
 }
 
 export interface MemberDetail {
+  ageCheck?: { result: "pending" | "pass" | "fail"; version: string };
   member: ObsMember;
   profile?: { bio?: string; occupation?: string; neighborhood?: string; pronouns?: string; availability?: string };
   facets: Facet[]; intents: Intent[]; presence: Presence[];
