@@ -167,6 +167,34 @@ function escapeDecode(s: string): string {
   return out;
 }
 
+// Quoted-printable is an encoding layer over the same text too ("d=69vorce",
+// "sam=40gmail=2Ecom"): mail clients render it as the forbidden word or the
+// contact detail, so every check reads the decoded text as well. Runs of
+// =XX bytes decode as UTF-8 and a soft line break ("=" at end of line) joins
+// the lines it splits ("div=\norce" is one word), up to three passes so a
+// double-encoded "=3D69" reads too. A bare "=" in prose ("a = b", "x=1",
+// "e=mc2") stays, and bytes that are not valid UTF-8 text stay literal.
+function quotedPrintableDecode(s: string): string {
+  let out = s;
+  for (let i = 0; i < 3; i++) {
+    const next = out
+      .replace(/=\r?\n/g, "")
+      .replace(/(?:=[0-9a-fA-F]{2})+/g, run => {
+        const bytes = new Uint8Array(run.length / 3);
+        for (let j = 0; j < bytes.length; j++) bytes[j] = Number.parseInt(run.slice(j * 3 + 1, j * 3 + 3), 16);
+        try {
+          const decoded = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+          return /[\u0000-\u001f\u007f]/.test(decoded) ? run : decoded;
+        } catch {
+          return run;
+        }
+      });
+    if (next === out) break;
+    out = next;
+  }
+  return out;
+}
+
 // Base64 is an encoding layer over the same text too ("ZGl2b3JjZQ==" reads as "divorce"
 // to anyone who decodes it), but only the contact checks decoded it
 // (decodeBase64ContactPayloads below): a base64 blob of a forbidden fact, private
@@ -240,12 +268,26 @@ export function plainVariants(s: string): string[] {
     if (esc.includes("%")) sources.push(percentDecode(esc));
     if (esc.includes("&")) sources.push(decodeHtmlEntities(esc));
   }
+  // Quoted-printable decodes on every source so far, so a "%3D" or "&#61;"
+  // or "\u003d" that an earlier decoding turned into "=" reads as the
+  // quoted-printable it spells; the decoded text gets the percent, entity
+  // and escape readings too ("=25" is "%", "=26" is "&", "=5C" is "\").
+  for (const src of [...sources]) {
+    if (!src.includes("=")) continue;
+    const qp = quotedPrintableDecode(src);
+    if (qp === src) continue;
+    sources.push(qp);
+    if (qp.includes("%")) sources.push(percentDecode(qp));
+    if (qp.includes("&")) sources.push(decodeHtmlEntities(qp));
+    if (qp.includes("\\")) sources.push(escapeDecode(qp));
+  }
   for (const base of [...sources]) {
     for (const payload of decodeBase64FactPayloads(base)) {
       sources.push(payload);
       if (payload.includes("%")) sources.push(percentDecode(payload));
       if (payload.includes("&")) sources.push(decodeHtmlEntities(payload));
       if (payload.includes("\\")) sources.push(escapeDecode(payload));
+      if (payload.includes("=")) sources.push(quotedPrintableDecode(payload));
     }
   }
   for (const source of sources) {
