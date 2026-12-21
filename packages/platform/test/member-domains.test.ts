@@ -507,6 +507,23 @@ for (const s of stores) {
       expect((await c.api.accounts.memberDomains(legacy.id, legacyPhone)).enabledDomains).toEqual(["love", "friendship"]);
     });
 
+    test("concurrent first writes both preserve their explicit opt-ins", async () => {
+      const c = makeCtx(store);
+      const phone = newPhone();
+      const person = await c.api.accounts.createPerson(phone, "otp_sms", 26);
+      const at = c.clock.t;
+      await store.putMembership({
+        app: "love", personId: person.id, memberId: `legacy-love-${person.id}`, state: "paused",
+        review: null, firstName: null, profile: {}, joinedAt: at, leftAt: null,
+      });
+      const [love, friendship] = await Promise.all([
+        c.api.accounts.updateDomains({ personId: person.id, e164: phone, enable: ["love"] }),
+        c.api.accounts.updateDomains({ personId: person.id, e164: phone, enable: ["friendship"] }),
+      ]);
+      expect([love.applied.enabled, friendship.applied.enabled]).toEqual([["love"], ["friendship"]]);
+      expect((await c.api.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["love", "friendship"]);
+    });
+
     test("cross-brand GET and POST /api/me/domains enable lanes without re-joining while /api/me stays app-scoped", async () => {
       const c = makeCtx(store);
       const phone = newPhone();

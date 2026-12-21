@@ -461,7 +461,10 @@ export class MemoryPeopleStore implements PeopleStore {
     if (!DOMAIN_IDS.some(domain => this.memberDomains.has(`${input.personId}:${domain}`))) {
       for (const row of await this.listMemberDomains(input.personId)) {
         if (row.source !== "membership_fallback") continue;
-        this.memberDomains.set(`${input.personId}:${row.domain}`, { ...row, source: "membership_backfill" });
+        const rowKey = `${input.personId}:${row.domain}`;
+        if (!this.memberDomains.has(rowKey)) {
+          this.memberDomains.set(rowKey, { ...row, source: "membership_backfill" });
+        }
       }
     }
     const existing = this.memberDomains.get(key);
