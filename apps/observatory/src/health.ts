@@ -83,7 +83,7 @@ export function healthAlerts(x: AlertInput): HealthAlert[] {
   // undefined, so the comparator returns NaN) and a non-finite or negative count states
   // a number that cannot be true; neither is an alert the console can show.
   for (const a of x.extra ?? []) {
-    if (a && a.level in LEVEL && typeof a.key === "string" && a.key && typeof a.text === "string" && a.text
+    if (a && Object.hasOwn(LEVEL, a.level) && typeof a.key === "string" && a.key && typeof a.text === "string" && a.text
       && typeof a.count === "number" && Number.isFinite(a.count) && a.count >= 0) out.push(a);
   }
   return out.sort((a, b) => LEVEL[a.level] - LEVEL[b.level]);

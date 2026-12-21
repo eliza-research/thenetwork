@@ -9,6 +9,8 @@ describe("healthAlerts source-added alerts", () => {
       { level: "urgent", key: "x", count: 1, text: "bad level" },
       { level: "bad", key: "y", count: Number.NaN, text: "nan count" },
       { level: "warn", key: "z", count: -2, text: "negative count" },
+      { level: "toString", key: "proto", count: 1, text: "inherited level" },
+      { level: "constructor", key: "ctor", count: 1, text: "inherited level" },
       { level: "info", key: "ok", count: 3, text: "fine" },
     ] } as never);
     expect(out.map(a => a.key)).toEqual(["ok"]);
