@@ -52,7 +52,7 @@ export function otherAgeStated(body: string): number | undefined {
     let birthdayTail: string | undefined;
     if (!youth && age) {
       if (/\bturned\b/i.test(match[0]) && /^\s*last year\b/i.test(after)) {
-        value += 1;
+        if (value + 1 < ADULT_AGE) value += 1;
       } else if (/(?:\bturns\b(?!\s+out\b)|\bwill turn\b|(?:'s| is) turning\b)/i.test(match[0])) {
         const when = /^\s*(?:tomorrow\b|next (?:week|month|year)\b|in (?:january|february|march|april|may|june|july|august|september|october|november|december)\b)/i.exec(after);
         if (when) {
