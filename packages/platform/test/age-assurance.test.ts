@@ -243,7 +243,7 @@ describe("Privacy-Preserving Age-Assurance Adapter & Loopback Twin (Issue #1684)
     expect(pivot.ageConflict).toBe(true);
     expect(pivot.teenReady).toBe(false);
     expect(pivot.escalateToHeldForStaff).toBe(true);
-    expect(pivot.reasons).toContain("cross_app_love_date_minor_conflict");
+    expect(pivot.reasons).toContain("cross_app_love_minor_conflict");
     expect(pivot.reasons).toContain("multi_account_dob_probing_velocity");
   });
 
@@ -263,5 +263,61 @@ describe("Privacy-Preserving Age-Assurance Adapter & Loopback Twin (Issue #1684)
     const cyclic: Record<string, unknown> = { note: "ok" };
     cyclic.self = cyclic;
     expect(() => assertZeroBiometricRetention(cyclic)).not.toThrow();
+  });
+
+  test("zero-retention guard rejects float-view embeddings and their JSON float-map form", () => {
+    // Deterministic L2-normalized embeddings, the canonical face-template
+    // form (ArcFace 512-dim, dlib/FaceNet 128-dim).
+    const embedding = (dim: number, seed: number) => {
+      let s = seed;
+      const rnd = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648;
+      const v = Array.from({ length: dim }, () => rnd() * 2 - 1);
+      const n = Math.sqrt(v.reduce((acc, x) => acc + x * x, 0));
+      return v.map((x) => x / n);
+    };
+    const e512 = embedding(512, 42);
+    const e128 = embedding(128, 7);
+    const offsetBuffer = new ArrayBuffer(16 + 128 * 4);
+    new Float32Array(offsetBuffer, 16, 128).set(e128);
+
+    // Float views under stem-free keys, nested, in arrays, and as subarrays.
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { features: new Float32Array(e512) } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { vector: new Float64Array(e128) } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { payload: [new Float32Array(e512)] } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    expect(() =>
+      assertZeroBiometricRetention({ metadata: { data: new Float32Array(offsetBuffer, 16, 128) } }),
+    ).toThrow(BiometricRetentionProhibitedError);
+    // The JSON transport form of a float view: a numeric-keyed float map.
+    expect(() =>
+      assertZeroBiometricRetention(
+        JSON.parse(JSON.stringify({ metadata: { features: new Float32Array(e512) } })),
+      ),
+    ).toThrow(BiometricRetentionProhibitedError);
+
+    // Legitimate float metadata stays allowed: short score lists,
+    // probability distributions, unnormalized and all-positive vectors,
+    // integer-valued views, and below-floor sequences.
+    const distribution = Array.from({ length: 128 }, (_, i) => Math.exp(-i / 20));
+    const distSum = distribution.reduce((acc, x) => acc + x, 0);
+    expect(() =>
+      assertZeroBiometricRetention({
+        metadata: {
+          confidence: 0.98,
+          scores: new Float32Array([0.91, 0.87, 0.77]),
+          distribution: new Float64Array(distribution.map((x) => x / distSum)),
+          unnormalized: new Float32Array(e512.map((x) => x * 13.7)),
+          weights: new Float32Array(e128.map(Math.abs)),
+          histogram: new Float32Array(Array.from({ length: 128 }, (_, i) => (i * 37) % 50)),
+          short: new Float32Array(embedding(63, 5)),
+          selfieVerified: true,
+        },
+      }),
+    ).not.toThrow();
   });
 });
