@@ -8018,7 +8018,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     for (const { p, finding } of findings) {
       const x = this.members.get(p);
       if (!x) continue;
-      if (finding.mark === "Attended" && o.provisionalStrikeMembers?.includes(p)) {
+      if (!finding.reliabilityNoShow && o.provisionalStrikeMembers?.includes(p)) {
         const currentStrikes = x.strikes ?? 0;
         const charged = (x.noShows ?? 0) > 0 ? repeatNoShowStrikes : firstNoShowStrikes;
         x.strikes = Math.max(0, currentStrikes - charged);
