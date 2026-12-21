@@ -16,6 +16,10 @@ test("the worker requested determines the category and count", () => {
   expect(parseGigPosting("post a gig: need 2 tutors, not a piledriver")).toMatchObject({ category: "tutoring", slots: 2 });
   expect(parseGigPosting("post a gig: need a tutor for three piledrivers").slots).toBeUndefined();
   expect(parseGigPosting("post a gig: no piledrivers needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no pile driving needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no pile-driving needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no piledriving needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need 2 tutors, no pile driving needed")).toMatchObject({ category: "tutoring", slots: 2 });
   expect(parseGigPosting("post a gig: need a piledriverx in Brooklyn, $50/hr").category).toBeUndefined();
   expect(parseGigPosting("post a gig: need piledrivingx in Brooklyn, $50/hr").category).toBeUndefined();
   expect(isGigCommand("need two piledrivers in Brooklyn, $50/hr")).toBe(true);
