@@ -950,7 +950,9 @@ export function redactTraceDetailForRole(
     const meta = { ...rest } as DecryptedTrajectorySpan & { personId?: unknown; isMinor?: unknown };
     delete meta.personId;
     delete meta.isMinor;
-    if (!allowPayload || span.dekRef === "redacted" || span.payloadState === "redacted") {
+    // A minor's payload stays redacted even for a payload-allowed role, as in
+    // redactHotTailForRole above: the detail view must not be the way around it.
+    if (!allowPayload || (span as { isMinor?: unknown }).isMinor || span.dekRef === "redacted" || span.payloadState === "redacted") {
       return { ...meta, payloadState: "redacted" };
     }
     if (span.payloadState === "shredded") {
