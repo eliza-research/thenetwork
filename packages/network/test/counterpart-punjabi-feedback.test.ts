@@ -55,6 +55,8 @@ describe("Punjabi counterpart feedback", () => {
       "ਅਗਲੀ ਵਾਰ ਖੁਸ਼ੀ ਨਾਲ ਮਿਲਣਾ ਚਾਹੁੰਦਾ ਹਾਂ", "ਤੁਹਾਨੂੰ ਫਿਰ ਮਿਲਣਾ ਚਾਹੁੰਦਾ ਹਾਂ",
       "ana ਨਾਲ ਫਿਰ ਗੱਲ ਕਰਨਾ ਚਾਹੁੰਦਾ ਹਾਂ", "ਮੈਂ ਫਿਰ ਮਿਲਣਾ ਚਾਹੁੰਦਾ ਹਾਂ",
       "ਫਿਰ ਮਿਲਣਾ ਪਸੰਦ ਕਰਾਂਗਾ", "ਮੈਂ ana ਨੂੰ ਫਿਰ ਮਿਲਣਾ ਚਾਹੁੰਦਾ ਹਾਂ",
+      "ਸ਼ਾਇਦ, ਪਰ ਫਿਰ ਮਿਲਣਾ ਚਾਹੁੰਦਾ ਹਾਂ",
+      "ਭਰਾ ਨੂੰ ਫਿਰ ਮਿਲਣਾ ਚਾਹੁੰਦਾ ਹਾਂ, ਪਰ ana ਨੂੰ ਫਿਰ ਮਿਲਣਾ ਚਾਹੁੰਦਾ ਹਾਂ",
     ];
     for (const sample of again) {
       expect(feedbackOf(sample).again, sample).toBe(true);
@@ -103,6 +105,15 @@ describe("Punjabi counterpart feedback", () => {
     expect(againDeclineForCounterpart("ਸ਼ਾਇਦ ana ਨੂੰ ਫਿਰ ਮਿਲਣਾ ਚਾਹੁੰਦਾ ਹਾਂ", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("ਭੈਣ ਨੂੰ ਫਿਰ ਮਿਲਣਾ ਨਹੀਂ ਚਾਹੁੰਦਾ", ["Ana"])).toBe(false);
     expect(againDeclineForCounterpart("ਸ੍ਰੀ ana ਨੂੰ ਫਿਰ ਮਿਲਣਾ ਨਹੀਂ ਚਾਹੁੰਦਾ", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("O’Neil ਨੂੰ ਫਿਰ ਮਿਲਣਾ ਨਹੀਂ ਚਾਹੁੰਦਾ", ["O’Neil"])).toBe(true);
+    expect(againDeclineForCounterpart("O’Neil ਨੂੰ ਫਿਰ ਮਿਲਣਾ ਨਹੀਂ ਚਾਹੁੰਦਾ", ["O'Neil"])).toBe(true);
+    expect(againDeclineForCounterpart("O'Neil ਨੂੰ ਫਿਰ ਮਿਲਣਾ ਨਹੀਂ ਚਾਹੁੰਦਾ", ["O’Neil"])).toBe(true);
+    expect(againDeclineForCounterpart("don't want to meet O’Neil again", ["O’Neil"])).toBe(true);
+    expect(againDeclineForCounterpart("O’Neil ਨੂੰ ਫਿਰ ਮਿਲਣਾ ਨਹੀਂ ਚਾਹੁੰਦਾ", ["Neil"])).toBe(false);
+    expect(againDeclineForCounterpart("O’Neil ਨੂੰ ਫਿਰ ਮਿਲਣਾ ਨਹੀਂ ਚਾਹੁੰਦਾ", ["O’Nei"])).toBe(false);
+    expect(againDeclineForCounterpart("josé ਨੂੰ ਫਿਰ ਮਿਲਣਾ ਨਹੀਂ ਚਾਹੁੰਦਾ", ["Jose\u0301"])).toBe(true);
+    expect(againDeclineForCounterpart("ana maria ਨੂੰ ਫਿਰ ਮਿਲਣਾ ਨਹੀਂ ਚਾਹੁੰਦਾ", ["Ana  Maria"])).toBe(true);
+    expect(againDeclineForCounterpart("ਭਰਾ ਨੂੰ ਫਿਰ ਮਿਲਣਾ ਚਾਹੁੰਦਾ ਹਾਂ", ["Ana"])).toBe(false);
   });
 
   test("benign controls stay unread", () => {
@@ -112,6 +123,11 @@ describe("Punjabi counterpart feedback", () => {
       ["ਤੁਹਾਡਾ ਬਹੁਤ ਧੰਨਵਾਦ", "neutral", false],
       ["ਫਿਰ ਧੰਨਵਾਦ", "neutral", false],
       ["ਸ਼ਾਇਦ ਫਿਰ ਮਿਲਣਾ ਚਾਹੁੰਦਾ ਹਾਂ", "neutral", false],
+      ["ਸ਼ਾਇਦ, ਫਿਰ ਮਿਲਣਾ ਚਾਹੁੰਦਾ ਹਾਂ", "neutral", false],
+      ["ਸ਼ਾਇਦ, ਫਿਰ ਮਿਲੀਏ", "neutral", false],
+      ["ਸ਼ਾਇਦ, ana ਨੂੰ ਫਿਰ ਮਿਲਣਾ ਚਾਹੁੰਦਾ ਹਾਂ", "neutral", false],
+      ["ਸ਼ਾਇਦ, ਫਿਰ ਗੱਲ ਕਰਨਾ ਚਾਹੁੰਦਾ ਹਾਂ", "neutral", false],
+      ["ਸ਼ਾਇਦ, ਖੁਸ਼ੀ ਨਾਲ ਫਿਰ ਮਿਲਣਾ ਚਾਹੁੰਦਾ ਹਾਂ", "neutral", false],
       ["ਸ਼ਾਇਦ ਫਿਰ ਮਿਲੀਏ", "neutral", false],
       ["ਸ਼ਾਇਦ ਖੁਸ਼ੀ ਨਾਲ ਫਿਰ ਮਿਲਣਾ ਚਾਹੁੰਦਾ ਹਾਂ", "neutral", false],
       ["ਸ਼ਾਇਦ ana ਨੂੰ ਫਿਰ ਮਿਲਣਾ ਚਾਹੁੰਦਾ ਹਾਂ", "neutral", false],
@@ -145,6 +161,12 @@ describe("Punjabi counterpart feedback", () => {
       ["ਫਿਰ ਫ਼ਿਲਮ ਦੇਖਣਾ ਚਾਹੁੰਦਾ ਹਾਂ", "neutral", false],
       ["ਭਰਾ ਨੂੰ ਫਿਰ ਮਿਲਣਾ ਨਹੀਂ ਚਾਹੁੰਦਾ", "neutral", false],
       ["ਭੈਣ ਨੂੰ ਫਿਰ ਮਿਲਣਾ ਨਹੀਂ ਚਾਹੁੰਦਾ", "neutral", false],
+      ["ਭਰਾ ਨੂੰ ਫਿਰ ਮਿਲਣਾ ਚਾਹੁੰਦਾ ਹਾਂ", "neutral", false],
+      ["ਭੈਣ ਨੂੰ ਫਿਰ ਮਿਲਣਾ ਚਾਹੁੰਦੀ ਹਾਂ", "neutral", false],
+      ["ਭਰਾ ਨਾਲ ਫਿਰ ਗੱਲ ਕਰਨਾ ਚਾਹੁੰਦਾ ਹਾਂ", "neutral", false],
+      ["ਭੈਣ ਨਾਲ ਫਿਰ ਗੱਲ ਕਰਨਾ ਚਾਹੁੰਦੀ ਹਾਂ", "neutral", false],
+      ["ਭਰਾ ਨੂੰ ਖੁਸ਼ੀ ਨਾਲ ਫਿਰ ਮਿਲਣਾ ਚਾਹੁੰਦਾ ਹਾਂ", "neutral", false],
+      ["ਭਰਾ ਨੂੰ ਫਿਰ ਮਿਲਣਾ ਪਸੰਦ ਕਰਾਂਗਾ", "neutral", false],
       ["ਗੱਲਾਂ ਉਕਾਊ ਨਹੀਂ ਸਨ", "neutral", false],
       ["ਮੈਨੂੰ ਅਸਹਿਜ ਨਹੀਂ ਲੱਗਾ", "neutral", false],
       ["ਉਹ ਬਦਤਮੀਜ਼ ਨਹੀਂ ਸੀ", "neutral", false],
