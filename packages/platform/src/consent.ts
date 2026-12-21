@@ -54,13 +54,13 @@ const START_WORDS = new Set<string>(KEYWORDS.start);
 const HELP_WORDS = new Set<string>(KEYWORDS.help);
 const SPANISH_STOP_WORDS = new Set<string>(KEYWORDS.stopEs);
 const STOP_TAIL = `(?:${KEYWORDS.stopTail.join("|")})`;
-const STOP_ALL_TAIL_RX = new RegExp(`^(?:${STOP_TAIL} )*STOP ?ALL(?:(?: ${STOP_TAIL})* STOP ?ALL)*(?: ${STOP_TAIL})*$`);
+const STOP_ALL_TAIL_RX = new RegExp(`^(?:${STOP_TAIL} )*(?:STOP ?ALL|STOP)(?:(?: ${STOP_TAIL})* (?:STOP ?ALL|STOP))*(?: ${STOP_TAIL})*$`);
 const REPEATED_SPANISH_STOP = new RegExp(`^(${KEYWORDS.stopEs.join("|")})(?: \\1)+$`);
 
 function repeatedOrInsistedStop(key: string, text: string): "stop" | "stop_all" | undefined {
   const stop = key.replace(/^I (?:(?:ALREADY|JUST) )?SAID | I SAID$/g, "");
   if (stop !== key && !stopStatementIsDirect(text)) return undefined;
-  if (STOP_ALL_TAIL_RX.test(stop)) return "stop_all";
+  if (STOP_ALL_TAIL_RX.test(stop) && /STOP ?ALL/.test(stop)) return "stop_all";
   if (stopCourtesyLanguage(stop) || REPEATED_SPANISH_STOP.test(stop)) return "stop";
   return undefined;
 }
