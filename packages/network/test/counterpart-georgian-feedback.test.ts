@@ -173,4 +173,42 @@ describe("Georgian counterpart feedback", () => {
   test("Georgian dislike of coffee leaves counterpart sentiment neutral", () => {
     expect(feedbackOf("ყავა საერთოდ არ მომეწონა").sentiment).toBe("neutral");
   });
+
+  test("a მსურს refusal and a refusal governing კიდევ შევხვდეთ decline", () => {
+    const decline = [
+      "არ მსურს კიდევ შეხვედრა",
+      "აღარ მსურს შეხვედრა",
+      "არ მინდა, რომ კიდევ შევხვდეთ",
+      "არ მინდა რომ კიდევ შევხვდეთ",
+      "არ მსურს, რომ კიდევ შევხვდეთ",
+    ];
+    for (const sample of decline) {
+      expect(feedbackOf(sample).again, sample).toBe(false);
+      expect(againDeclineForCounterpart(sample, []), sample).toBe(true);
+    }
+    expect(feedbackOf("მოდი კიდევ შევხვდეთ").again).toBe(true);
+  });
+
+  test("a named მსურს decline declines only that counterpart", () => {
+    expect(againDeclineForCounterpart("აღარ მსურს Ana-სთან შეხვედრა", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("აღარ მსურს Ana-სთან შეხვედრა", ["Marko"])).toBe(false);
+    expect(againDeclineForCounterpart("არ მსურს კიდევ Ana-სთან შეხვედრა", ["Ana"])).toBe(true);
+    expect(againDeclineForCounterpart("არ მსურს კიდევ Ana-სთან შეხვედრა", ["Marko"])).toBe(false);
+    expect(feedbackOf("აღარ მსურს Ana-სთან შეხვედრა").again).toBe(false);
+  });
+
+  test("object-first praise leaves counterpart sentiment neutral", () => {
+    expect(feedbackOf("ყავა ძალიან მომეწონა").sentiment).toBe("neutral");
+    expect(feedbackOf("ფილმი ძალიან მომეწონა").sentiment).toBe("neutral");
+    expect(feedbackOf("ძალიან მომეწონა").sentiment).toBe("positive");
+  });
+
+  test("an object remark leaves a following meet-again clause intact", () => {
+    const film = feedbackOf("ფილმი არ მომეწონა, მაგრამ კიდევ მინდა შეხვედრა");
+    expect(film.sentiment).toBe("neutral");
+    expect(film.again).toBe(true);
+    const coffee = feedbackOf("ყავა ძალიან მომეწონა, მაგრამ კიდევ მინდა შეხვედრა");
+    expect(coffee.sentiment).toBe("neutral");
+    expect(coffee.again).toBe(true);
+  });
 });

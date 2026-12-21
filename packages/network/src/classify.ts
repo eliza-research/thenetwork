@@ -1587,11 +1587,11 @@ const KA_TOKEN = String.raw`(?![\u10a0-\u10ff])[\p{L}\p{M}](?:(?![\u10a0-\u10ff]
 const KA_NAME_STOP = String.raw`(?:film|movie|brother|sister)`;
 const KA_NAME = String.raw`(?<name>(?!${KA_NAME_STOP}(?![\p{L}\p{M}]))${KA_TOKEN}(?: (?!${KA_NAME_STOP}(?![\p{L}\p{M}]))${KA_TOKEN})?)`;
 const KA_NAMED_DECLINE = new RegExp(
-  String.raw`(?:აღარ მინდა|არ მინდა კიდევ|კიდევ არ მინდა) (?:ბატონ |ქალბატონ )?${KA_NAME}-სთან(?: (?:შეხვედრა|საუბარი))?`,
+  String.raw`(?:აღარ (?:მინდა|მსურს)|არ (?:მინდა|მსურს) კიდევ|კიდევ არ (?:მინდა|მსურს)) (?:ბატონ |ქალბატონ )?${KA_NAME}-სთან(?: (?:შეხვედრა|საუბარი))?`,
   "gu",
 );
 const KA_OBJECT = String.raw`(?:ყავა|მუსიკა|ფილმი|საჭმელი)`;
-const KA_HEDGE_GAP = String.raw`(?:(?!მაგრამ|აღარ მინდა|არ მინდა)[^.!?;])*?`;
+const KA_HEDGE_GAP = String.raw`(?:(?!მაგრამ|აღარ (?:მინდა|მსურს)|არ (?:მინდა|მსურს))[^.!?;])*?`;
 const KA_REPEAT_CUE = String.raw`(?:კიდევ (?:მინდა|მსურს)|(?:მინდა|მსურს) კიდევ|სიამოვნებით კიდევ შეგხვდები)(?: (?:${KA_TOKEN}(?: ${KA_TOKEN})?-სთან|შენთან|მასთან))?(?: (?:შეხვედრა|საუბარი|შეგხვდე))?`;
 const KA_FEEDBACK_TABLE: [RegExp, string][] = [
   // Gratitude is not a repeat: "მადლობა" reads as
@@ -1620,8 +1620,10 @@ const KA_FEEDBACK_TABLE: [RegExp, string][] = [
   // Liking the food, coffee, music or film is not praise of
   // the counterpart: the object guard runs before any
   // generic reading, for dislike as for praise, including
-  // the object-first dislike ("ყავა საერთოდ არ მომეწონა").
-  [new RegExp(String.raw`${KA_OBJECT} (?:საერთოდ )?არ მომეწონა`, "gu"), "it was noted"],
+  // the object-first forms ("ყავა საერთოდ არ მომეწონა",
+  // "ყავა ძალიან მომეწონა"), and leaves a following clause
+  // ("..., მაგრამ კიდევ მინდა შეხვედრა") intact.
+  [new RegExp(String.raw`${KA_OBJECT} (?:(?:საერთოდ )?არ მომეწონა|ძალიან მომეწონა)`, "gu"), "it was noted"],
   [new RegExp(String.raw`(?:არ )?მიყვარს ${KA_OBJECT}`, "gu"), "it was noted"],
   [/(?:მიყვარს მუსიკის მოსმენა|მიყვარს ფილმის ყურება)/gu, "it was noted"],
   // Negated negatives stay negated in the shape the negation
@@ -1634,9 +1636,13 @@ const KA_FEEDBACK_TABLE: [RegExp, string][] = [
   // Declining to meet again, named before the generic
   // fallback: a negated meet-again reads again=false, never
   // again=true, and a named decline declines only that name.
+  // "მსურს" declines exactly as "მინდა" does, and a refusal
+  // governing "კიდევ შევხვდეთ" (with or without a comma and
+  // "რომ") is consumed here, before the meet-again reading.
   [KA_NAMED_DECLINE, "don't want to meet them again"],
-  [/აღარ მინდა (?:შეხვედრა|შეგხვდე|საუბარი|შენთან შეხვედრა|მასთან შეხვედრა|მასთან საუბარი|მას შევხვდე)/gu, "don't want to meet them again"],
-  [/(?:არ მინდა კიდევ (?:შეხვედრა|შეგხვდე|საუბარი)|კიდევ შეხვედრა არ მინდა)/gu, "don't want to meet them again"],
+  [/აღარ (?:მინდა|მსურს) (?:შეხვედრა|შეგხვდე|საუბარი|შენთან შეხვედრა|მასთან შეხვედრა|მასთან საუბარი|მას შევხვდე)/gu, "don't want to meet them again"],
+  [/(?:არ (?:მინდა|მსურს) კიდევ (?:შეხვედრა|შეგხვდე|საუბარი)|კიდევ შეხვედრა არ (?:მინდა|მსურს))/gu, "don't want to meet them again"],
+  [/(?:არ|აღარ) (?:მინდა|მსურს),? (?:რომ )?კიდევ შევხვდეთ/gu, "don't want to meet them again"],
   [/აღარ ვაპირებ შეხვედრას/gu, "don't want to meet them again"],
   [/არ ვფიქრობ რომ კიდევ შევხვდებით/gu, "don't want to meet them again"],
   [/ერთხელ საკმარისია(?: ჩემთვის)?/gu, "don't want to meet them again"],
