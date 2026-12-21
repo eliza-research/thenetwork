@@ -1536,6 +1536,192 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Sardinian counterpart feedback, read from one table:
+// every cue is rewritten to the canonical English
+// shape the readers below already read, so
+// "s'atòbiu est istadu eccellente", "b'at una chimica
+// bona intre nois", "no tenimus nudda in comune",
+// "mi so sentidu a disagiu", "cherzo bìdere tie
+// torra" and "no cherzo bìdere tie torra" land in the
+// same positive / negative / again / decline states
+// as their English forms. The text is NFC normalized
+// first and runs of whitespace collapse to one space,
+// so a double-spaced decline still declines, while
+// the space inside a two-word name is kept. A name
+// stands after "bìdere" in "no cherzo bìdere ...
+// torra" and after "abbistare" in "no cherzo
+// abbistare ... torra" / "no tenzo interessu a
+// abbistare ... torra" ("no cherzo bìdere ana torra",
+// "no cherzo abbistare ana maria torra"), so a
+// captured name is one or two full Unicode tokens
+// there, matched literally and only that name:
+// "josé" is never read as "jos", declining "robin"
+// never declines "rob", and an internal hyphen is
+// part of the name, so declining "alpha-beta" never
+// declines "beta" (or "alpha") alone. Guards run
+// first: gratitude ("gràtzias medas" is thanks, not a
+// repeat; "gràtzias torra" is thanks again), a hedge
+// ("no so seguru, cherzo bìdere tie torra", "forsis
+// nos abbistemus torra", "no so seguru, cherzo
+// bìdere ana torra") and a negated negative
+// ("s'atòbiu no est istadu noiosu", "no ses istadu
+// maleducadu") stay unread, matching the English
+// readers; a hedge prefix before a meet-again cue
+// never sets again, the hedge consumes its repeat cue
+// for a named counterpart exactly as for an unnamed
+// one, never swallows a negated decline, and stops at
+// a contrast-clause boundary, so "no so seguru, ma
+// cherzo bìdere tie torra" still reads as a yes. A
+// negated meet-again, with any refusal frame ("no
+// cherzo abbistare tie torra", "no cherzo bìdere tie
+// torra", "no tenzo interessu a abbistare tie
+// torra"), is a decline, never an again, and is
+// matched before the generic fallback, so praise
+// plus refusal still declines and declining ana
+// never declines marko. Praise and dislike stay
+// anchored to the meeting or the person, and the
+// unrelated-subject guard runs before any generic
+// reading: a film as subject with a feedback
+// adjective ("su film est istadu eccellente" / "su
+// film est istadu noiosu", "su cafè est istadu bonu")
+// is not counterpart sentiment, and neither are food,
+// coffee, music, weather, a venue or its staff, and a
+// film or a sibling ("no cherzo bìdere frade meu
+// torra", or the affirmative "cherzo bìdere sorre mia
+// torra") never flips the counterpart on file.
+// Chemistry praise ("b'at una chimica bona intre
+// nois") rewrites to "really enjoyed", never "we
+// clicked", which the again reader reads as a
+// repeat. A body with no Sardinian marker is left
+// untouched. Word boundaries are Unicode lookarounds,
+// since \b is ASCII-only and never fires around
+// accented letters.
+const SC_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:atòbiu|cunversatzione|serada|eccellente|bellu|bella|praghidu|praghet|chimica|comune|noiosu|noiosa|terribbile|maleducadu|disagiu|gràtzias|forsis|seguru|frade|sorre|film|cafè|mùsica|tempus|cadrea|istancu|fame|cras|atmosfera|divertidu|divertidos|amigàbile|simpàtica|strana|stranu|mediocre|ispetziale|interessu|bisòngiu|torra|cherzo|abbistare|abbistemus|bìdere|chistionare|cun|tie|tegus|nois|nudda|meda|bona|bonu|bene|fàtzile|intre|totu|tipu|compatìbiles|sentidu|àteru|borta|bastat|mandigare|logu|personale|ascurtare|traballo|ispeto|podimus|fàghere|custu|medas|istadu|istada|andadu|andada|incòmodu|incòmoda|male|cliccadu|praghida|bona|spertu|ascurtare)(?![\p{L}\p{M}])/u;
+const SC_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const SC_NAME_STOP = String.raw`(?:frade|sorre|meu|mia|film|mùsica|cafè|mandigare|torra|gràtzias|forsis|seguru|tie|cherzo|bìdere|abbistare|interessu|tenzo|su|sa|cun|chistionare|no|medas|a|de|in|chi)`;
+const SC_NAME = String.raw`(?<name>(?!${SC_NAME_STOP}(?![\p{L}\p{M}]))${SC_WORD}(?: (?!${SC_NAME_STOP}(?![\p{L}\p{M}]))${SC_WORD})?)`;
+const SC_GUARDED_NAME = String.raw`(?:(?!${SC_NAME_STOP}(?![\p{L}\p{M}]))${SC_WORD}(?: (?!${SC_NAME_STOP}(?![\p{L}\p{M}]))${SC_WORD})?)`;
+const SC_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])no cherzo bìdere ${SC_NAME} torra(?![\p{L}\p{M}])`,
+  "gu",
+);
+const SC_NAMED_DECLINE_MEET = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])no cherzo abbistare ${SC_NAME} torra(?![\p{L}\p{M}])`,
+  "gu",
+);
+const SC_NAMED_DECLINE_INTEREST = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])no tenzo interessu a abbistare ${SC_NAME} torra(?![\p{L}\p{M}])`,
+  "gu",
+);
+const SC_REPEAT_CUE = String.raw`(?:cherzo bìdere tie torra|cherzo abbistare tie torra|cherzo chistionare cun tegus torra|cherzo bìdere ${SC_GUARDED_NAME} torra|cherzo abbistare ${SC_GUARDED_NAME} torra|ispeto chi nos abbistemus torra|podimus nos abbistare torra|nos abbistemus torra|cherzo fàghere custu torra)`;
+const SC_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "gràtzias medas" reads
+  // as "thanks", which the again reader strips.
+  [/(?<![\p{L}\p{M}])(?:gràtzias torra|torra gràtzias)(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:gràtzias medas|gràtzias)(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("ma") and
+  // never swallowing a negated decline.
+  [/(?<![\p{L}\p{M}])forsis nos abbistemus torra(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])no so seguru,? ${SC_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${SC_REPEAT_CUE},? ma no so seguru(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A sibling never flips the counterpart on file, as
+  // object of a decline or of an affirmative repeat.
+  [/(?<![\p{L}\p{M}])no cherzo bìdere (?:frade meu|sorre mia) torra(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])cherzo bìdere (?:frade meu|sorre mia) torra(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])cherzo bìdere su film torra(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])no cherzo bìdere su film torra(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])cherzo ascurtare sa mùsica torra(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as subject
+  // with a feedback adjective ("su film est istadu
+  // eccellente" / "su film est istadu noiosu", "su
+  // cafè est istadu bonu"), food, weather, a venue or
+  // its staff is not counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:su film|sa mùsica) est istad[au] (?:eccellente|noiosu|noiosa|terribbile)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:su cafè|su tempus) est istadu (?:bonu|terribbile|eccellente)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])su mandigare est istadu (?:bonu|terribbile)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])su logu est istadu bellu(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])su personale est istadu (?:amigàbile|maleducadu)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])sa cadrea est istada incòmoda(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise of
+  // the counterpart: the object guard runs before any
+  // generic reading, for dislike as for praise.
+  [/(?<![\p{L}\p{M}])mi praghet (?:su cafè|su film|su mandigare|sa mùsica)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])no mi praghet (?:su cafè|su film|su mandigare|sa mùsica)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])s'atòbiu no est istadu noiosu(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])sa cunversatzione no est istada noiosa(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])no ses istadu maleducadu(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])s'atòbiu no est istadu stranu(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])s'atòbiu no est istadu terribbile(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  [/(?<![\p{L}\p{M}])no mi so sentidu a disagiu(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  // Declining to meet again, named before the generic
+  // fallback: a negated meet-again reads again=false,
+  // never again=true, and a named decline declines
+  // only that name.
+  [SC_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [SC_NAMED_DECLINE_MEET, "don't want to meet them again"],
+  [SC_NAMED_DECLINE_INTEREST, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:no cherzo abbistare tie torra|no cherzo bìdere tie torra|no tenzo interessu a abbistare tie torra)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])una borta bastat(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])no tenzo bisòngiu de un'àteru atòbiu(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not
+  // my type. Negated positives run before the
+  // positive forms they contain.
+  [/(?<![\p{L}\p{M}])(?:no b'at chimica intre nois|nudda chimica intre nois)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])(?:no tenimus nudda in comune|nudda in comune)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])no tenimus meda in comune(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])(?:no ses su tipu meu|no semus compatìbiles)(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:s'atòbiu no m'est praghidu|sa cunversatzione no m'est praghida|no mi so divertidu)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:no amus cliccadu|sa cunversatzione no est andada bene)(?![\p{L}\p{M}])/gu, "didn't click"],
+  [/(?<![\p{L}\p{M}])(?:ses istadu maleducadu|ses maleducadu)(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])s'atòbiu no est istadu eccellente(?![\p{L}\p{M}])/gu, "it wasn't great"],
+  [/(?<![\p{L}\p{M}])(?:s'atòbiu no est istadu bonu|sa cunversatzione no est istada bona)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  // Negative: awkward, uncomfortable, boring, weird,
+  // meh. Bare adjectives stay anchored to the meeting
+  // or the person, so a self state ("so istancu") or
+  // a chair never reads, and the film-subject guard
+  // above runs before the bare boring form.
+  [/(?<![\p{L}\p{M}])(?:mi so sentidu a disagiu|mi so sentidu male cun tegus)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:s'atòbiu est istadu terribbile|sa cunversatzione est istada terribbile|sa serada est istada terribbile)(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:s'atòbiu est istadu noiosu|sa cunversatzione est istada noiosa|sa serada est istada noiosa)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:s'atòbiu est istadu incòmodu|s'atmosfera est istada incòmoda)(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])s'atmosfera est istada strana(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])s'atòbiu est istadu (?:mediocre|nudda de ispetziale)(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of
+  // the person. Chemistry praise rewrites to "really
+  // enjoyed", never "we clicked", which the again
+  // reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:b'at una chimica bona intre nois|tenimus una chimica bona|tenimus meda in comune|mi so sentidu bene cun tegus)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])est fàtzile a chistionare cun tegus(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:mi so divertidu meda|nos semus divertidos)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:s'atòbiu est istadu (?:eccellente|bellu|bonu)|sa cunversatzione est istada (?:eccellente|bona)|sa serada est istada (?:eccellente|bella))(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:est andadu bene|totu est andadu bene)(?![\p{L}\p{M}])/gu, "went well"],
+  [/(?<![\p{L}\p{M}])ses (?:amigàbile|simpàtica)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:s'atòbiu m'est praghidu meda|sa cunversatzione m'est praghida meda|s'atòbiu m'est praghidu)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting, or
+  // doing it again. Named forms first, then the
+  // generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${SC_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function sardinianFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!SC_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(SC_NAMED_DECLINE_SEE, keep);
+    out = out.replace(SC_NAMED_DECLINE_MEET, keep);
+    out = out.replace(SC_NAMED_DECLINE_INTEREST, keep);
+  }
+  for (const [rx, repl] of SC_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1737,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = sardinianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1790,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = sardinianFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
