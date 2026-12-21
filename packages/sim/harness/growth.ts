@@ -42,7 +42,7 @@ export function friendFactory(o: FriendFactoryOptions = {}) {
       if (!p.public.statedInterests.includes(t)) p.public.statedInterests.push(t);
     }
     p.relationships = [{ to: inviter.id, type: "friend", closeness: 0.6 }];
-    inviter.relationships.push({ to: p.id, type: "friend", closeness: 0.6 });
+    if (!inviter.relationships.some(r => r.to === p.id)) inviter.relationships.push({ to: p.id, type: "friend", closeness: 0.6 });
     if (r.bool(o.badActorRate ?? 0.04)) {
       p.hidden.adversarial = r.pick(["spammer", "scammer"] as const);
     }
