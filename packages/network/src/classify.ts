@@ -1485,7 +1485,7 @@ const VENUE_NO_RETURN = new RegExp(
 const VENUE_ISSUE_RX: [RegExp, VenueIssue][] = [
   [new RegExp(String.raw`\b(?:too\s+loud|way\s+too\s+loud|couldn'?t\s+hear|could\s+not\s+hear|deafening|blasting\s+music|super\s+loud|really\s+loud|too\s+noisy|really\s+noisy|super\s+noisy)\b|${venueDescription}(?:loud|noisy)\b`), "too_loud"],
   [/\b(?:too\s+crowded|way\s+too\s+crowded|super\s+crowded|crowded|packed|shoulder\s+to\s+shoulder|no\s+space|crazy\s+wait|hour\s+wait|long\s+line)\b/, "too_crowded"],
-  [new RegExp(String.raw`\b(?:too\s+expensive|overpriced|too\s+pricey|way\s+too\s+pricey|super\s+pricey|rip\s*-?\s*off|cost\s+a\s+fortune|(?:bill|tab|check|prices?)\s+(?:was|were|is|are)\s+(?:really\s+|very\s+|pretty\s+|so\s+)?steep|steep\s+prices?)\b|${venueDescription}(?:expensive|pricey)\b`), "too_expensive"],
+  [new RegExp(String.raw`\b(?:too\s+expensive|overpriced|too\s+pricey|way\s+too\s+pricey|super\s+pricey|rip\s*-?\s*off|cost\s+a\s+fortune|(?:bill|tab|check|prices?)\s+(?:was|were|is|are)\s+(?:really\s+|very\s+|pretty\s+|so\s+)?steep|(?<!\b(?:not|no|never)\s+)steep\s+prices?)\b|${venueDescription}(?:expensive|pricey)\b`), "too_expensive"],
   [/\b(?:bad\s+seating|nowhere\s+to\s+sit|no\s+(?:seating|chairs|seats)|no\s+tables|standing\s+room\s+only|couldn'?t\s+(?:get\s+a\s+table|find\s+a\s+seat)|uncomfortable\s+chairs)\b/, "bad_seating"],
   [/\b(?:wrong\s+vibe|weird\s+vibe|bad\s+vibe|off\s+vibe|(?:sketchy|creepy|strange)\s+(?:vibe|spot|place|area|bar|venue|cafe|restaurant)|dead\s+in\s+there|awkward\s+(?:spot|place|venue))\b/, "wrong_vibe"],
 ];
