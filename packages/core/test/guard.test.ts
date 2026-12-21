@@ -78,6 +78,37 @@ describe("LeakGuard bare-domain URLs beyond the TLD allowlist", () => {
     "see data.agency.gov",
     "go school dot edu",
     "see agency . gov",
+    "try evil.museum today",
+    "try evil.travel today",
+    "try evil.jobs today",
+    "try evil.name today",
+    "try evil.mobi today",
+    "try evil.asia today",
+    "try evil.tel today",
+    "try evil.post today",
+    "try evil.aero today",
+    "try evil.coop today",
+    "try evil.kids today",
+    "try evil.arpa today",
+    "try evil.xn--p1ai today",
+    "try xn--80asehdb.museum today",
+    "try evil dot museum today",
+    "try evil dot xn--p1ai today",
+    "try evil.cat today",
+    "try evil.agency today",
+    "try evil.cloud today",
+    "try evil.digital today",
+    "try evil.today today",
+    "try evil.work today",
+    "try evil.studio today",
+    "try evil.media today",
+    "try evil.group today",
+    "try evil.company today",
+    "try evil.network today",
+    "try evil.systems today",
+    "try evil.host today",
+    "try evil dot cat today",
+    "try evil dot agency today",
   ])("blocks bare-domain URL on a non-allowlisted TLD: %s", text => {
     expect(findLeaks(text)).toContain("contact:url");
   });
@@ -97,6 +128,12 @@ describe("LeakGuard bare-domain URLs beyond the TLD allowlist", () => {
     "check config.json/schema for details",
     "the meeting is on friday. gov workers welcome",
     "education matters. edu is short for it",
+    "the museum opens today",
+    "visit the travel blog",
+    "the meeting is on friday. museum opens at nine",
+    "the cat sleeps all day",
+    "our agency meeting is today",
+    "the meeting is on friday. agency staff welcome",
   ])("keeps ordinary prose clean: %s", text => {
     expect(findLeaks(text)).toEqual([]);
   });
@@ -176,5 +213,52 @@ describe("LeakGuard stem() -ies/-ied and -y unification", () => {
   test("keeps trailing y after a vowel unchanged", () => {
     expect(stem("day")).toBe("day");
     expect(stem("play")).toBe("play");
+  });
+});
+
+describe("LeakGuard digit/letter spellings in contact details", () => {
+  test.each([
+    "call 212-555-Oll2",
+    "call 212-555-01OO",
+    "call 212-555-OlO2",
+    "call 212-555-ll02",
+    "call 212-555-lOOO",
+    "call 212-55S-0102",
+    "call 212-555-01B2",
+    "call 212-S55-0102",
+  ])("blocks a phone with letter digits: %s", text => {
+    expect(findLeaks(text)).toContain("contact:phone");
+  });
+
+  test.each([
+    "mail sam@example.c0",
+    "mail sam@example.n3t",
+    "mail sam@example.1y",
+    "mail sam at example dot c0m",
+  ])("blocks an email with a leet TLD: %s", text => {
+    expect(findLeaks(text)).toContain("contact:email");
+  });
+
+  test.each([
+    "see example.c0m",
+    "see example.n3t",
+    "see example.c0",
+  ])("blocks a bare domain with a leet TLD: %s", text => {
+    expect(findLeaks(text)).toContain("contact:url");
+  });
+
+  test.each([
+    "5 olives on the table",
+    "vitamin B12 and B6 daily",
+    "room 5S is on floor 3B near gate 7",
+    "version 2.10 released today",
+    "a 2020 2021 2022 retrospective",
+    "the best 5 sellers this week",
+    "test 123 in the lab",
+    "open file.txt and notes.md today",
+    "call lol2 now",
+    "the code c0m appears in c0de samples",
+  ])("keeps ordinary digit/letter prose clean: %s", text => {
+    expect(findLeaks(text)).toEqual([]);
   });
 });

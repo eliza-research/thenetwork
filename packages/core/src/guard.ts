@@ -122,7 +122,7 @@ export function foldedVariants(s: string): string[] {
   return [...new Set(textVariants(s).map(collapse))];
 }
 
-const TLDS = "com|co|io|ly|net|org|app|xyz|biz|me|link|gg|info|us|dev|ai|so|gov|edu|mil|int|page|site|online|store|shop|club|live|tv|fm|to|cc|ca|uk|de|fr|es|it|nl|eu|au|in|mx|br|tech|life|world|blog|social|chat|zone|one|fun|art|bio|lol|wtf|vip|pro|nyc|la|sf|email|mail|cash|money|pay|bz|gl|im|is|ms|ws|fyi|space|website|top|icu|vercel|netlify|substack|onion|gy|gd|jp|ru|zip|click|cn|kr|tw|hk|sg|pl|cz|ua|tr|il|ae|ch|nz|se|dk|pt|gr|ie|fi";
+const TLDS = "com|co|io|ly|net|org|app|xyz|biz|me|link|gg|info|us|dev|ai|so|gov|edu|mil|int|page|site|online|store|shop|club|live|tv|fm|to|cc|ca|uk|de|fr|es|it|nl|eu|au|in|mx|br|tech|life|world|blog|social|chat|zone|one|fun|art|bio|lol|wtf|vip|pro|nyc|la|sf|email|mail|cash|money|pay|bz|gl|im|is|ms|ws|fyi|space|website|top|icu|vercel|netlify|substack|onion|gy|gd|jp|ru|zip|click|cn|kr|tw|hk|sg|pl|cz|ua|tr|il|ae|ch|nz|se|dk|pt|gr|ie|fi|museum|travel|jobs|name|mobi|asia|tel|post|aero|coop|kids|arpa|cat|agency|cloud|digital|today|work|studio|media|group|company|network|systems|host|xn--[a-z0-9-]{1,59}";
 const FILE_EXTS = "js|ts|jsx|tsx|mjs|cjs|py|rb|rs|java|cpp|hpp|cs|php|sh|bash|zsh|css|scss|html|htm|xml|json|yaml|yml|toml|ini|cfg|conf|env|md|txt|csv|tsv|sql|svg|png|jpg|jpeg|gif|webp|pdf|docx?|xlsx?|pptx?|mp3|mp4|mov|wav|avi|mkv|tar|gz|bz2|rar|7z|dmg|exe|dll|bin|iso|apk|ipa|wasm|lock|log|bak|tmp|min|map|vue|svelte|astro";
 const PROVIDERS = "gmail|googlemail|yahoo|ymail|hotmail|outlook|icloud|protonmail|proton|aol|gmx|yandex|fastmail";
 // A dot glued to the previous word ("urbanism. Dev", "7. In", "Out. To") is sentence punctuation.
@@ -238,6 +238,25 @@ const BRACKET_AT = new RegExp(`(?<=[a-z0-9._%+-])\\s{0,3}(?:\\[\\s{0,3}@\\s{0,3}
  * NFKC does not fold become a normal "." so "example[.]com", "example (.) ai" and "212·555·0102"
  * match the same patterns as "example.com".
  */
+const TLD_SET = new Set(TLDS.split("|").filter(t => !t.startsWith("xn--")));
+/** A final domain label with a digit for a letter ("c0m", "n3t", "c0") read as the TLD it spells, or null. */
+function unleetTld(label: string): string | null {
+  if (!/[a-z]/.test(label) || !/\d/.test(label)) return null;
+  const read = (one: string) => label.replace(/[013578]/g, c => ({ "0": "o", "1": one, "3": "e", "5": "s", "7": "t", "8": "b" })[c] ?? c);
+  for (const cand of [read("i"), read("l")]) if (TLD_SET.has(cand)) return cand;
+  return null;
+}
+/** "example.c0m" and "example dot c0m" with the leet TLD read plain; other labels untouched. */
+function unleetDomainTlds(t: string): string {
+  return t.replace(/([a-z][a-z0-9-]*)\.([a-z0-9]{2,24})\b/g, (m, host, tld) => {
+    const plain = unleetTld(tld);
+    return plain ? `${host}.${plain}` : m;
+  }).replace(/\bdot ([a-z0-9]{2,24})\b/g, (m, tld) => {
+    const plain = unleetTld(tld);
+    return plain ? `dot ${plain}` : m;
+  });
+}
+
 export function contactVariants(s: string, allow: readonly string[] = []): string[] {
   const out = new Set<string>();
   const allowed = allow.map(a => plain(a)).filter(Boolean);
@@ -259,12 +278,21 @@ export function contactVariants(s: string, allow: readonly string[] = []): strin
     v = v.replace(BRACKET_AT, "@");
     v = v.replace(/\b[a-z]+\b/g, w => NUMBER_WORDS[w] ?? w);
     v = v.replace(/\boh\b(?=[\s.\-]*\d)|(?<=\d[\s.\-]*)\boh\b/g, "0");
-    v = v.replace(/(?<=\d[\s.\-]{0,2})[o](?![a-z])|(?<![a-z])[o](?=[\s.\-]{0,2}\d)/g, "0").replace(/(?<=\d[\s.\-]{0,2})[li](?![a-z])|(?<![a-z])[li](?=[\s.\-]{0,2}\d)/g, "1");
+    // Letter O/l/i for 0/1 inside numbers, including runs of them ("212-555-Oll2", "212-555-01OO"):
+    // a run converts when a digit stands within two separators on one side of it and no other
+    // letter touches the run, so "5 olives" stays a word (the "v" stops the run).
+    v = v.replace(/(?<=\d[\s.\-]{0,2}[oli]*)[oli](?![a-hj-km-np-z])/g, c => c === "o" ? "0" : "1")
+      .replace(/(?<![a-hj-km-np-z])[oli](?=[oli]*[\s.\-]{0,2}\d)/g, c => c === "o" ? "0" : "1");
+    // The other leet letters for digits (the LEET table read backwards), single letters only:
+    // "212-55S-0102", "212-555-01B2". "a" for 4 is left out: "a 2020 2021" is a year list.
+    v = v.replace(/(?<=\d[\s.\-]{0,2})[estb](?![a-z])|(?<![a-z])[estb](?=[\s.\-]{0,2}\d)/g, c => ({ e: "3", s: "5", t: "7", b: "8" })[c] ?? c);
     if (/\b(?:at|dot)\b|@/.test(v)) v = v.replace(/\b(?:[a-z][ \t]){2,63}[a-z]\b/g, letters => letters.replace(/[ \t]/g, ""));
     out.add(v);
+    // A leet TLD ("sam@example.c0", "example.c0m") reads as the TLD it spells.
+    out.add(unleetDomainTlds(v));
     // Spelled "dot" only before a known TLD or another spelled dot; spelled "at" only before a domain.
     SPELLED_DOT.lastIndex = 0;
-    const dotted = v.replace(SPELLED_DOT, ".");
+    const dotted = unleetDomainTlds(v).replace(SPELLED_DOT, ".");
     SPACED_DOT.lastIndex = 0;
     SENTENCE_DOT.lastIndex = 0;
     const closed = dotted.replace(/\s*@\s*/g, "@").replace(SPACED_DOT, ".").replace(SENTENCE_DOT, ".")
