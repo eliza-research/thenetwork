@@ -157,7 +157,7 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
       } else if (view === "RequestProbing") {
         text = `Request: checking ${p.candidates ?? ""} candidates`.replace("  ", " ");
       } else {
-        text = `Request waiting (${human(p.reason)})`;
+        text = `Request waiting (${typeof p.reason === "string" && p.reason.trim() ? human(p.reason.trim()) : "unspecified"})`;
         if (view === "RequestWaiting") severity = "warn";
       }
       keep("outcome", "reason", "hours", "candidates");
