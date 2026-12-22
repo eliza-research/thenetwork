@@ -1103,7 +1103,7 @@ export async function purgeExpiredExternalRecCache(tx: SQL, now: number): Promis
     // expires_at would delete that fallback before a restart can use it.
     const rows = await tx<{ cache_key: string }[]>`
       delete from platform.external_rec_cache
-      where expires_at <= ${new Date(now - 12 * HOUR)}
+      where expires_at < ${new Date(now - 12 * HOUR)}
       returning cache_key`;
     purged += rows.length;
   } catch (err) {
