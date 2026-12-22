@@ -288,7 +288,10 @@ export function detectAnomalies(
       const variance = windowSlice.reduce((sum, v) => sum + (v - mean) ** 2, 0) / windowSlice.length;
       const stdDev = Math.sqrt(variance);
       const expected = 0.5 * ewma + 0.5 * mean;
-      const denominator = stdDev > 1e-9 ? stdDev : Math.max(1e-6, Math.abs(expected) * 0.05);
+      // These series are counts: a flat zero baseline has no spread, but one
+      // count is the smallest possible step, so the fallback spread floors
+      // at one count instead of scoring a single event as a million sigma.
+      const denominator = stdDev > 1e-9 ? stdDev : Math.max(1, Math.abs(expected) * 0.05);
       const zScore = (point.value - expected) / denominator;
 
       if (Math.abs(zScore) >= zThreshold) {
