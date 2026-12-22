@@ -1,0 +1,79 @@
+import { describe, expect, test } from "vitest";
+import { parseExchangeCommand } from "../src/exchange.ts";
+
+const ctx = { age: 29, source: "thread", defaultCity: "nyc" } as const;
+
+describe("parseExchangeCommand housing FHA, anti-scam floor, and priced free-perk guards", () => {
+  test("classifies housing listings as housing even when a ticket or spare seat is mentioned, enforcing FHA and anti-scam floor", () => {
+    const fhaBypass = parseExchangeCommand(
+      "Offering 2br apartment for rent $2200/mo in Brooklyn, Christians only, no kids, includes spare concert ticket",
+      ctx,
+    );
+    expect(fhaBypass).toMatchObject({ kind: "refused", reason: "fha_violation" });
+
+    const bareAptFha = parseExchangeCommand(
+      "Offering apartment in Brooklyn $2200/mo, no Section 8, bonus concert ticket",
+      ctx,
+    );
+    expect(bareAptFha).toMatchObject({ kind: "refused", reason: "fha_violation" });
+
+    const scamBypass = parseExchangeCommand(
+      "Sublet 1br apartment $100/mo in Manhattan, free concert tickets included",
+      ctx,
+    );
+    expect(scamBypass).toMatchObject({ kind: "refused", reason: "price_outlier_scam" });
+
+    // Legitimate ticket listing mentioning pickup near an apartment still classifies as items_tickets.
+    const legTicket = parseExchangeCommand(
+      "Selling a spare concert ticket $45, pickup near my apartment in Brooklyn",
+      ctx,
+    );
+    expect(legTicket).toMatchObject({
+      kind: "command",
+      command: { kind: "create", draft: { category: "items", subCategory: "items_tickets", priceCents: 4500 } },
+    });
+  });
+
+  test("preserves paid mode and anti-scam floor on priced listings mentioning unenumerated free perks", () => {
+    const paidApt = parseExchangeCommand(
+      "List 1br apartment $2400/mo in Brooklyn, free utilities and laundry",
+      ctx,
+    );
+    expect(paidApt).toMatchObject({
+      kind: "command",
+      command: {
+        kind: "create",
+        draft: { category: "housing", mode: "paid_in_person", priceCents: 240_000 },
+      },
+    });
+
+    const scamApt = parseExchangeCommand(
+      "Sublet 1br apartment $100/mo in Manhattan, free laundry",
+      ctx,
+    );
+    expect(scamApt).toMatchObject({ kind: "refused", reason: "price_outlier_scam" });
+  });
+
+  test("refuses explicit free or swap listings that also carry a positive price instead of zeroing the price", () => {
+    expect(parseExchangeCommand("Free couch $200 in Brooklyn", ctx)).toMatchObject({
+      kind: "refused",
+      reason: "price_invalid",
+    });
+    expect(parseExchangeCommand("Giving away sofa $150 in Brooklyn", ctx)).toMatchObject({
+      kind: "refused",
+      reason: "price_invalid",
+    });
+    expect(parseExchangeCommand("Free 2br apartment in Manhattan $100", ctx)).toMatchObject({
+      kind: "refused",
+      reason: "price_invalid",
+    });
+    expect(parseExchangeCommand("Swap my 1br apartment in Brooklyn $500", ctx)).toMatchObject({
+      kind: "refused",
+      reason: "price_invalid",
+    });
+    expect(parseExchangeCommand("Swap my studio apartment in Brooklyn", ctx)).toMatchObject({
+      kind: "command",
+      command: { kind: "create", draft: { category: "housing", mode: "swap", priceCents: 0 } },
+    });
+  });
+});
