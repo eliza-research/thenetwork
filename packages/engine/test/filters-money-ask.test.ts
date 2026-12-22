@@ -19,6 +19,14 @@ describe("money ask with a bare or spelled-out amount", () => {
     "send me hundred bucks",
     "lend me a hundred and fifty dollars",
     "give me five hundred thousand dollars",
+    "give me five million dollars",
+    "lend me two billion dollars",
+    "send me a million bucks",
+    "give me five million two hundred thousand dollars",
+    "send me fifty cents",
+    "lend me seventy-five cents",
+    "give me fifty dollars and change",
+    "send me fifty and change",
   ])("riskTerms flags %s", (text) => {
     expect(riskTerms(DEFAULT_CONFIG, text).length).toBeGreaterThan(0);
   });
@@ -41,6 +49,10 @@ describe("money ask with a bare or spelled-out amount", () => {
     "send me two thousand five hundred photos",
     "give me one hundred and fifty minutes",
     "send me hundred photos",
+    "send me five million photos",
+    "give me a million thanks",
+    "give me five minutes and change",
+    "send me two billion stars",
   ])("benign text passes: %s", (text) => {
     expect(riskTerms(DEFAULT_CONFIG, text)).toEqual([]);
   });
