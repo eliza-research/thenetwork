@@ -311,6 +311,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
       onStop: o.onStop, onForget: o.onForget, onEraseAccount: o.onEraseAccount,
       onExport: o.onExport, onAgeLowered: o.onAgeLowered, profileAges: o.profileAges,
       hasActiveSafetyHold: o.hasActiveSafetyHold,
+      hasFailedAgeCheck: o.hasFailedAgeCheck,
     },
   });
   const otp = new OtpService(o.store, o.otp, { hashKey, now, limits: o.otpLimits, log });

@@ -3692,6 +3692,7 @@ export class NetworkService implements RuntimeHost {
       onPausePrimaryMembership: ctx => this.pauseBackingMembership(ctx.membership, ctx.at),
       onJoinAttribution: (ctx: JoinAttributionContext) => this.recordJoinAttribution(ctx),
       hasActiveSafetyHold: personId => this.personHasRuntimeHold(personId),
+      hasFailedAgeCheck: personId => this.personHasFailedAgeCheck(personId),
       memberExists: async ctx => (await this.runtimeFor(ctx.app.id)?.scoped(tx => tx`select 1 from network.members where app_id=${ctx.app.id} and id=${ctx.memberId} and account_status not in ('invited','removed')`) ?? []).length > 0,
       commitReferredJoin: ctx => this.commitReferredJoin(ctx),
       commitBrowserSignup: (ctx, consent) => this.commitBrowserSignup(ctx, consent),
@@ -7183,6 +7184,7 @@ export class NetworkService implements RuntimeHost {
   }
 
   private async personHasFailedAgeCheck(personId: string): Promise<boolean> {
+    const asOf = new Date(this.clock.now()).toISOString();
     for (const appId of APP_IDS) {
       const hit = await this.sql.begin(async tx => {
         await tx`select set_config('app.app_id', ${appId}, true)`;
@@ -7196,6 +7198,8 @@ export class NetworkService implements RuntimeHost {
                 and m.person_id = ${personId}::uuid
                 and f.status = 'confirmed'
                 and 'verify:age:fail' = any(f.tags)
+                and (f.valid_from is null or f.valid_from <= ${asOf}::timestamptz)
+                and (f.valid_to is null or f.valid_to >= ${asOf}::timestamptz)
             )
             or exists (
               select 1 from platform.age_check_carryovers c

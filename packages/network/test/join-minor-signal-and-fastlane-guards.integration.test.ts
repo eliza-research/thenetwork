@@ -463,4 +463,115 @@ describe.skipIf(!pgAvailable)("join minor-signal, safety-hold, and fast-lane YES
     })).map(r => r.body);
     expect(outboundBodies.some(b => b.includes(LOOKING_FOR_ASK_MINOR))).toBe(true);
   }, T);
+
+  test("5. Web Accounts.join refuses love/career and caps ntwrk domains on confirmed verify:age:fail or age_check_carryovers without minor signal or age conflict", async () => {
+    const clock = new SimClock(START);
+    const { s } = createService(clock);
+    await s.start();
+
+    // (a) Person with consistent adult age 27, no minor signal, no age conflict, but confirmed verify:age:fail facet
+    const failFacetPhone = newPhone();
+    expect((await s.accounts.join(s.apps.friendship, { e164: failFacetPhone, personId: null }, {
+      firstName: "Morgan",
+      age: 27,
+      homeCity: "nyc",
+      consent: { sms: true, wording: s.apps.friendship.consent.text },
+    })).ok).toBe(true);
+    const failFacetPerson = (await s.accounts.personFor(failFacetPhone))!;
+    const failFacetMembership = (await s.people.getMembership(failFacetPerson.id, "friendship"))!;
+    expect(await s.people.minorSignalOpen(failFacetPerson.id)).toBe(false);
+    expect((await s.accounts.knownAges(failFacetPhone, failFacetPerson)).conflict).toBe(false);
+    expect(await s.accounts.hasFailedAgeCheck(failFacetPerson.id)).toBe(false);
+
+    // A confirmed verify:age:fail facet refuses love/career and caps ntwrk domains.
+    await sql.begin(async tx => {
+      await tx`select set_config('app.app_id', 'friendship', true)`;
+      await tx`
+        insert into network.facets
+          (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status, valid_from, revision)
+        values
+          ('friendship', ${`${failFacetMembership.memberId}:verify:age:active`}, ${failFacetMembership.memberId}, 'fact',
+           'Age check failed', ${tx.array(["verify:age:fail"], "TEXT")}, 'agent_private', 'vouched', 'staff',
+           1.0, 'confirmed', ${new Date(clock.now())}, 1)`;
+    });
+    expect(await s.accounts.hasFailedAgeCheck(failFacetPerson.id)).toBe(true);
+
+    expect(await s.accounts.join(s.apps.love, { e164: failFacetPhone, personId: failFacetPerson.id }, {
+      firstName: "Morgan",
+      age: 27,
+      homeCity: "nyc",
+      consent: { sms: true, wording: s.apps.love.consent.text },
+    })).toEqual({ ok: false, error: "under_age" });
+    expect(await s.people.getMembership(failFacetPerson.id, "love")).toBeUndefined();
+    expect(await memberRowCount("love", failFacetPerson.id)).toBe(0);
+
+    expect(await s.accounts.join(s.apps.career, { e164: failFacetPhone, personId: failFacetPerson.id }, {
+      firstName: "Morgan",
+      age: 27,
+      homeCity: "nyc",
+      consent: { sms: true, wording: s.apps.career.consent.text },
+    })).toEqual({ ok: false, error: "under_age" });
+    expect(await s.people.getMembership(failFacetPerson.id, "career")).toBeUndefined();
+    expect(await memberRowCount("career", failFacetPerson.id)).toBe(0);
+
+    const ntwrkJoin = await s.accounts.join(s.apps.ntwrk, { e164: failFacetPhone, personId: failFacetPerson.id }, {
+      firstName: "Morgan",
+      age: 27,
+      homeCity: "nyc",
+      domains: ["love", "career", "friendship"],
+      consent: { sms: true, wording: s.apps.ntwrk.consent.text },
+    });
+    expect(ntwrkJoin.ok).toBe(true);
+    expect(await enabledDomainsInDb(failFacetPerson.id)).toEqual(["friendship"]);
+    expect(await s.people.getMembership(failFacetPerson.id, "love")).toBeUndefined();
+    expect(await s.people.getMembership(failFacetPerson.id, "career")).toBeUndefined();
+    expect(await memberRowCount("love", failFacetPerson.id)).toBe(0);
+    expect(await memberRowCount("career", failFacetPerson.id)).toBe(0);
+
+    // (b) Person with consistent adult age 27, no minor signal, no age conflict, and an age_check_carryovers record
+    const carryoverPhone = newPhone();
+    expect((await s.accounts.join(s.apps.friendship, { e164: carryoverPhone, personId: null }, {
+      firstName: "Avery",
+      age: 27,
+      homeCity: "nyc",
+      consent: { sms: true, wording: s.apps.friendship.consent.text },
+    })).ok).toBe(true);
+    const carryoverPerson = (await s.accounts.personFor(carryoverPhone))!;
+    await sql.begin(async tx => {
+      await tx`select set_config('app.app_id', 'friendship', true)`;
+      await tx`
+        insert into platform.age_check_carryovers (person_id, app_id)
+        values (${carryoverPerson.id}::uuid, 'friendship')`;
+    });
+
+    expect(await s.accounts.join(s.apps.love, { e164: carryoverPhone, personId: carryoverPerson.id }, {
+      firstName: "Avery",
+      age: 27,
+      homeCity: "nyc",
+      consent: { sms: true, wording: s.apps.love.consent.text },
+    })).toEqual({ ok: false, error: "under_age" });
+    expect(await s.people.getMembership(carryoverPerson.id, "love")).toBeUndefined();
+    expect(await memberRowCount("love", carryoverPerson.id)).toBe(0);
+
+    expect(await s.accounts.join(s.apps.career, { e164: carryoverPhone, personId: carryoverPerson.id }, {
+      firstName: "Avery",
+      age: 27,
+      homeCity: "nyc",
+      consent: { sms: true, wording: s.apps.career.consent.text },
+    })).toEqual({ ok: false, error: "under_age" });
+    expect(await s.people.getMembership(carryoverPerson.id, "career")).toBeUndefined();
+    expect(await memberRowCount("career", carryoverPerson.id)).toBe(0);
+
+    const carryoverNtwrk = await s.accounts.join(s.apps.ntwrk, { e164: carryoverPhone, personId: carryoverPerson.id }, {
+      firstName: "Avery",
+      age: 27,
+      homeCity: "nyc",
+      domains: ["love", "career", "friendship"],
+      consent: { sms: true, wording: s.apps.ntwrk.consent.text },
+    });
+    expect(carryoverNtwrk.ok).toBe(true);
+    expect(await enabledDomainsInDb(carryoverPerson.id)).toEqual(["friendship"]);
+    expect(await s.people.getMembership(carryoverPerson.id, "love")).toBeUndefined();
+    expect(await s.people.getMembership(carryoverPerson.id, "career")).toBeUndefined();
+  }, T);
 });

@@ -386,6 +386,8 @@ export interface AccountHooks {
   profileAges?(text: string): number[];
   /** True when the person currently has an active safety hold or quarantine in any app. */
   hasActiveSafetyHold?(personId: string): Promise<boolean> | boolean;
+  /** True when the person currently has a failed age check (confirmed verify:age:fail facet, age-check carryover, or teen age failure) in any app. */
+  hasFailedAgeCheck?(personId: string): Promise<boolean> | boolean;
 }
 
 /** `session`: the token hash of the web session that acts (a web join binds only that session to the person). */
@@ -771,6 +773,10 @@ export class Accounts {
     }
     const mem = this.memQuarantines.get(personId);
     return mem?.active ? mem : undefined;
+  }
+
+  async hasFailedAgeCheck(personId: string): Promise<boolean> {
+    return Boolean(await this.hooks.hasFailedAgeCheck?.(personId));
   }
 
   async hasActiveSafetyHoldOrQuarantine(personId: string): Promise<boolean> {
@@ -1353,10 +1359,11 @@ export class Accounts {
       return { ok: false, error };
     }
     const age = joinAgeCheck(statedAge, known.effective, app);
-    const minorSignal = person ? await this.store.minorSignalOpen(person.id) : false;
+    let minorSignal = person ? await this.store.minorSignalOpen(person.id) : false;
+    let ageCheckFailed = person ? await this.hasFailedAgeCheck(person.id) : false;
     const ageConflict = Boolean(known.conflict);
     const adultOnlyApp = isLoveDomain(app.id) || isCareerDomain(app.id);
-    const adultAppBlocked = adultOnlyApp && (minorSignal || (ageConflict && app.minJoinAge >= adultAge));
+    const adultAppBlocked = adultOnlyApp && (minorSignal || ageCheckFailed || (ageConflict && app.minJoinAge >= adultAge));
     const ageEligible = age.ok && !adultAppBlocked;
     const memberMissing = membershipCheck.rejoin && ageEligible && !!person && existing?.state === "active" && !!this.hooks.memberExists
       && !await this.hooks.memberExists({ app, personId: person.id, memberId: existing.memberId, e164: who.e164 });
@@ -1394,7 +1401,9 @@ export class Accounts {
     if (!person) {
       person = await this.createPerson(who.e164, "otp_sms", signupBirth ? recordedAge ?? null : lowestAge(recordedAge, known.independent) ?? null, who.session ?? null);
       if (recordedAge !== undefined) await this.recordAge(who.e164, person, recordedAge);
-      if (adultOnlyApp && await this.store.minorSignalOpen(person.id)) return { ok: false, error: "under_age" };
+      minorSignal = await this.store.minorSignalOpen(person.id);
+      ageCheckFailed = await this.hasFailedAgeCheck(person.id);
+      if (adultOnlyApp && (minorSignal || ageCheckFailed)) return { ok: false, error: "under_age" };
     }
     const membership: Membership = {
       // An invited membership keeps its member id (the invite may already name it).
@@ -1414,7 +1423,7 @@ export class Accounts {
       if (!await this.store.admitMembership(membership, optIn, phoneHash, who.session ?? null)) return { ok: false, error: "review" };
     }
     const effectiveAge = age.effective ?? statedAge;
-    const isAdultVerified = effectiveAge >= adultAge && !minorSignal && !ageConflict;
+    const isAdultVerified = effectiveAge >= adultAge && !minorSignal && !ageCheckFailed && !ageConflict;
     const ctx = { app, person, membership, e164: who.e164, age: effectiveAge,
       recordedAge: lowestAge(recordedAge, known.independent) ?? null, input, signupBirth, isAdultVerified, ...(who.session ? { session: who.session } : {}) };
     const hook = await this.runJoinHook(async () => {
@@ -1436,8 +1445,9 @@ export class Accounts {
     if (result.phase !== "Created") return { ok: false, error: "invalid" };
     const joinAge = age.effective ?? statedAge;
     const effectiveMinorSignal = minorSignal || await this.store.minorSignalOpen(person.id);
+    const effectiveAgeCheckFailed = ageCheckFailed || await this.hasFailedAgeCheck(person.id);
     const effectiveAgeConflict = ageConflict || (await this.knownAges(who.e164, person)).conflict;
-    const effectiveDomainAge = (effectiveMinorSignal || effectiveAgeConflict) ? Math.min(joinAge, adultAge - 1) : joinAge;
+    const effectiveDomainAge = (effectiveMinorSignal || effectiveAgeCheckFailed || effectiveAgeConflict) ? Math.min(joinAge, adultAge - 1) : joinAge;
     if (effectiveDomainAge < adultAge) await this.revokeRestrictedDomainsForAge(person.id, effectiveDomainAge, at);
     const hasChoice = input.domains !== undefined;
     const selected = resolveJoinDomains(app.id, input.domains, effectiveDomainAge);
