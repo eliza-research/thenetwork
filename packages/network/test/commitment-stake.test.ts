@@ -265,6 +265,20 @@ describe("Pluggable CommitmentStake rail seam (OFF by default: reputation_only)"
     expect(conf.ok).toBe(true);
     if (!conf.ok) return;
 
+    // Exact half-open boundary: at now === disputeWindowEndsAt dispute is closed and settlement is allowed; 1ms earlier dispute is open and settlement is blocked.
+    expect(openStakeDispute(conf.record, conf.record.disputeWindowEndsAt!, "Exactly at deadline")).toMatchObject({
+      ok: false,
+      error: "dispute_window_closed",
+    });
+    expect(settleNoShowStake(conf.record, conf.record.disputeWindowEndsAt! - 1, ["alice", "bob"])).toMatchObject({
+      ok: false,
+      error: "dispute_window_open",
+    });
+    expect(openStakeDispute(conf.record, conf.record.disputeWindowEndsAt! - 1, "1ms before deadline")).toMatchObject({
+      ok: true,
+      changed: true,
+    });
+
     // Late dispute after dispute window closes is rejected
     expect(openStakeDispute(conf.record, conf.record.disputeWindowEndsAt! + MINUTE, "I was stuck on the subway")).toMatchObject({
       ok: false,

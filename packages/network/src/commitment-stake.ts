@@ -511,7 +511,7 @@ export function openStakeDispute(record: CommitmentStakeRecord, now: number, rea
   if (record.status !== "no_show_confirmed") {
     return { ok: false, record, error: "invalid_state" };
   }
-  if (record.disputeWindowEndsAt !== undefined && now > record.disputeWindowEndsAt) {
+  if (record.disputeWindowEndsAt !== undefined && now >= record.disputeWindowEndsAt) {
     return { ok: false, record, error: "dispute_window_closed" };
   }
   const next: CommitmentStakeRecord = {

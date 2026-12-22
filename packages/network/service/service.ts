@@ -6543,6 +6543,7 @@ export class NetworkService implements RuntimeHost {
                           or (kind = 'preference' and 'nuance:v1' = any(tags))
                         )
                         and status = 'confirmed'
+                        and (valid_to is null or valid_to > ${new Date(this.clock.now())})
                       order by observed_at desc, id limit 32`.catch(() => []),
                     tx<{ objective: string }[]>`
                       select objective from network.intents

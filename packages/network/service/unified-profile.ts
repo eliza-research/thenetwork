@@ -28,7 +28,7 @@ export interface SharedNuanceFacet {
   topicKey: string;
   value: string;
   tags: string[];
-  privacyScope: "matchable" | "agent_private";
+  privacyScope: "matchable" | "shareable";
 }
 
 export interface SharedBaseProfile {
@@ -201,7 +201,7 @@ export async function collectSharedBaseProfile(
             and (valid_to is null or valid_to > ${new Date(now)})
           order by observed_at desc nulls last, id limit 24`;
         for (const r of nuanceRows) {
-          if (r.privacy_scope !== "matchable" && r.privacy_scope !== "agent_private") continue;
+          if (!SHAREABLE_SCOPES.has(r.privacy_scope)) continue;
           const tags = (r.tags ?? []).filter(Boolean);
           if (!isGeneralInterestValue(r.value, tags)) continue;
           const keyTag = tags.find(t => t.startsWith("nuance:key:"));
@@ -212,7 +212,7 @@ export async function collectSharedBaseProfile(
             topicKey,
             value: r.value.trim(),
             tags,
-            privacyScope: r.privacy_scope === "agent_private" ? "agent_private" : "matchable",
+            privacyScope: r.privacy_scope === "shareable" ? "shareable" : "matchable",
           });
         }
       });
@@ -334,6 +334,7 @@ export async function syncSharedProfileToTarget(
 
     if (!minor && shared.nuanceNotes?.length) {
       for (const note of shared.nuanceNotes) {
+        if (!SHAREABLE_SCOPES.has(note.privacyScope)) continue;
         const facetId = `${target.memberId}:nuance:${note.topicKey}`;
         await tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, status, confidence, valid_from, observed_at)
           values (${target.app}, ${facetId}, ${target.memberId}, 'preference', ${note.value}, ${tx.array(note.tags, "TEXT")}, ${note.privacyScope}, 'said', 'chat', 'confirmed', 0.9, ${nowDate}, ${nowDate})
@@ -469,6 +470,7 @@ export async function propagateSharedUpdateToEnabledLanes(
         }
         if (!minor && update.nuanceNotes?.length) {
           for (const note of update.nuanceNotes) {
+            if (!SHAREABLE_SCOPES.has(note.privacyScope)) continue;
             const facetId = `${m.memberId}:nuance:${note.topicKey}`;
             await tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, status, confidence, valid_from, observed_at)
               values (${m.app}, ${facetId}, ${m.memberId}, 'preference', ${note.value}, ${tx.array(note.tags, "TEXT")}, ${note.privacyScope}, 'said', 'chat', 'confirmed', 0.9, ${nowDate}, ${nowDate})

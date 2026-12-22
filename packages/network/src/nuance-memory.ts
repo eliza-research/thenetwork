@@ -307,14 +307,18 @@ function parseRetractionClause(clause: string): NuanceRetractionRequest | undefi
 
 function parseGroupSizeFrame(clause: string, now: number, source: NuanceSource): NuanceNote | undefined {
   const low = clause.toLowerCase();
-  // Match explicit numeric group sizes: "4-person movie groups", "groups of 3-4", "max 4 people", "under 5 people", "up to 4"
+  // Match explicit numeric group sizes: "4-person movie groups", "groups of 3-4", "3-5 people", "max 4 people", "under 5 people", "up to 4".
+  // Require explicit group lead-in or person-unit suffix on numeric ranges so clock times ("around 6-7", "from 3 to 5", "10-12 on weekdays") never falsely match.
   let minSize: number | undefined;
   let maxSize: number | undefined;
-  const rangeMatch = /\b(?:groups?\s+of\s+|around\s+|about\s+)?(\d{1,2})\s*(?:-|to)\s*(\d{1,2})\s*(?:[- ]?(?:person|people|folks|friends))?\b/.exec(low);
+  const rangeGroupLeadMatch = /\b(?:groups?|hangouts?|meetups?|dinners?|crews?|tables?|parties)\s+of\s+(?:around\s+|about\s+)?(\d{1,2})\s*(?:-|to)\s*(\d{1,2})(?!\s*(?:am|pm|o'?clock|min(?:ute)?s?|hrs?|hours?|days?|weeks?|months?|years?|miles?|km|blocks?|dollars?|bucks?|%)\b)(?:\s*[- ]?(?:person|people|folks|friends))?\b/.exec(low);
+  const rangePersonUnitMatch = /\b(?:around\s+|about\s+)?(\d{1,2})\s*(?:-|to)\s*(\d{1,2})\s*[- ]?(?:person|people|folks|friends)\b/.exec(low);
   const personGroupMatch = /\b(\d{1,2})\s*[- ]?(?:person|people|folks)\s+(?:[a-z]+\s+){0,2}(?:group|groups|hangout|hangouts|meetup|meetups|night|nights|dinner|dinners|crew)\b/.exec(low);
-  const boundMatch = /\b(?:max(?:imum)?|at\s+most|up\s+to|no\s+more\s+than|under|smaller\s+than|cap(?:ped)?\s+at|keep\s+(?:it|groups?)\s+(?:to|under))\s+(?:of\s+)?(\d{1,2})(?:\s*(?:person|people|folks))?\b/.exec(low);
-  const groupsOfMatch = /\b(?:groups?|hangouts?|meetups?)\s+of\s+(\d{1,2})\b/.exec(low);
+  const boundMatch = /\b(?:max(?:imum)?|at\s+most|up\s+to|no\s+more\s+than|under|smaller\s+than|cap(?:ped)?\s+at|keep\s+(?:it|groups?)\s+(?:to|under))\s+(?:of\s+)?(\d{1,2})(?!\s*(?:am|pm|o'?clock|min(?:ute)?s?|hrs?|hours?|days?|weeks?|months?|years?|miles?|km|blocks?|dollars?|bucks?|%|deg(?:ree)?s?)\b)(?:\s*(person|people|folks|friends))?\b/.exec(low);
+  const groupsOfMatch = /\b(?:groups?|hangouts?|meetups?)\s+of\s+(\d{1,2})(?!\s*(?:am|pm|o'?clock|min(?:ute)?s?|hrs?|hours?|days?|weeks?|months?|years?|miles?|km|blocks?|dollars?|bucks?|%)\b)\b/.exec(low);
+  const hasGroupContext = /\b(?:groups?|hangouts?|meetups?|crews?|tables?|people|person|folks|friends|guests?|attendees?|size|party|parties)\b/.test(low);
 
+  const rangeMatch = rangeGroupLeadMatch ?? rangePersonUnitMatch;
   if (rangeMatch) {
     const a = Number(rangeMatch[1]);
     const b = Number(rangeMatch[2]);
@@ -322,7 +326,7 @@ function parseGroupSizeFrame(clause: string, now: number, source: NuanceSource):
   } else if (personGroupMatch) {
     const n = Number(personGroupMatch[1]);
     if (n >= 2 && n <= 20) maxSize = n;
-  } else if (boundMatch) {
+  } else if (boundMatch && (boundMatch[2] || hasGroupContext)) {
     const n = Number(boundMatch[1]);
     const isStrictUnder = /\b(?:under|smaller\s+than)\b/.test(boundMatch[0]);
     const adj = isStrictUnder ? n - 1 : n;
@@ -487,7 +491,7 @@ export function extractNuanceOffline(
   body: string,
   ctx: NuanceExtractionContext = {},
 ): NuanceExtractionResult {
-  const now = ctx.now ?? Date.now();
+  const now = ctx.now ?? 0;
   const source: NuanceSource = ctx.source ?? "chat";
   const masked = maskPii(cleanText(body).slice(0, MAX_EXTRACT_CHARS));
   if (!masked || PROMPT_INJECTION_RE.test(masked)) {
@@ -606,7 +610,7 @@ export function validateNuanceExtraction(
 ): NuanceExtractionResult {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("nuance_not_object");
   const r = raw as Record<string, unknown>;
-  const now = ctx.now ?? Date.now();
+  const now = ctx.now ?? 0;
   const source: NuanceSource = ctx.source ?? "chat";
 
   const rawNotes = r.notes ?? [];
