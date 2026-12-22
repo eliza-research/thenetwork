@@ -5,6 +5,7 @@ import { reliabilityDownrankPermille } from "../../core/src/generated/qualityAnd
 import { isMinor, memberReliabilityMultiplier, memberReliabilityTier, memberVampireTierOf, requiredPairValues } from "./filters.ts";
 import { mfhgGeometricNsw } from "./group.ts";
 import { loveHorizontalCompatibility } from "./packs/love/score.ts";
+import { evaluateCandidateNuance } from "./nuance.ts";
 import { statusFirewalledLane, worldStatusPairMultipliers } from "./status.ts";
 import type { Candidate, JudgeVerdict } from "./types.ts";
 import { pairKey, provenanceWeight, type World } from "./world.ts";
@@ -368,6 +369,13 @@ export function computeComponents(w: World, c: Candidate, verdict?: JudgeVerdict
   if (ids.length > 2 && !pairs.some(([a, b]) => w.isWarm(a, b))) socialRisk += 0.1;
   if (c.safetyClass === "medium") socialRisk += 0.2;
   if (S.socialRisk) socialRisk = S.socialRisk(c, socialRisk);
+
+  const nuance = evaluateCandidateNuance(w, c, { includePrivate: true });
+  if (nuance.activeNoteCount > 0) {
+    fit = clamp(fit + nuance.fitDelta);
+    mb = clamp(mb + nuance.mutualBenefitDelta);
+    socialRisk = clamp(socialRisk + nuance.socialRiskDelta);
+  }
 
   const evFacets: Facet[] = ids.flatMap(id => (c.evidence[id] ?? []).map(fid => w.get(id)!.match.find(f => f.id === fid)).filter((f): f is Facet => !!f));
   const evidence = c.confidenceHint ?? (evFacets.length ? evFacets.reduce((s, f) => s + provenanceWeight(f), 0) / evFacets.length : 0.55);

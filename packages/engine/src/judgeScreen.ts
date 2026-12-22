@@ -11,6 +11,7 @@ import type { ChatMessage, LLM, MemberId } from "@thenetwork/core";
 import { standingIntentLive } from "../../core/src/standing-intent.ts";
 import { attendingRefs, passMessages, ReplyFields, runPass, str, type CitedFact, type JudgeRequest, type PassVerdict } from "./judgeCommon.ts";
 import { buildPublicView, screenConfigOf, type PublicView } from "./packs/network/judgeContext.ts";
+import { buildNuanceJudgeAdvisory, evaluateCandidateNuance, type CandidateNuanceEvaluation, type NuanceJudgeAdvisory } from "./nuance.ts";
 import type { Candidate } from "./types.ts";
 import { judgePackOf } from "./pack.ts";
 import { SCREEN_SYSTEM } from "./packs/network/prompts.ts";
@@ -19,10 +20,17 @@ import type { World } from "./world.ts";
 // The Network's pass-1 prompt moved verbatim to packs/network/prompts.ts (networkPack.judge.screen).
 export { SCREEN_PROMPT_VERSION, SCREEN_SYSTEM } from "./packs/network/prompts.ts";
 
+export type ScreenPublicView = PublicView & { nuance_compatibility?: NuanceJudgeAdvisory };
+
 /** Messages for pass 1. Takes ONLY the public view (the refs map is dropped). */
-export function screenMessages(view: PublicView, system: string = SCREEN_SYSTEM): ChatMessage[] {
+export function screenMessages(view: ScreenPublicView, system: string = SCREEN_SYSTEM): ChatMessage[] {
   const { refs: _refs, ...visible } = view;
   return passMessages(system, visible);
+}
+
+/** Public-scope nuance compatibility summary for pass-1 screening (never reads agent_private). */
+export function evaluateScreenNuance(w: World, c: Candidate): CandidateNuanceEvaluation {
+  return evaluateCandidateNuance(w, c, { includePrivate: false });
 }
 
 export interface ScreenVerdict {
@@ -89,7 +97,9 @@ export function screenSnapshot(w: World): World["input"] {
 }
 
 export function prepareScreen(w: World, c: Candidate, maxTokens: number, snapshot = screenSnapshot(w)): JudgeRequest<ScreenVerdict> {
-  const view = buildPublicView(snapshot, screenConfigOf(w, c));
+  const baseView = buildPublicView(snapshot, screenConfigOf(w, c));
+  const nuanceAdvisory = buildNuanceJudgeAdvisory(w, c, baseView.refs, { includePrivate: false });
+  const view: ScreenPublicView = nuanceAdvisory ? { ...baseView, nuance_compatibility: nuanceAdvisory } : baseView;
   const attending = attendingRefs(view.refs, c);
   const screen = judgePackOf(w).screen!;
   return { pass: "screen", version: screen.version, messages: screenMessages(view, screen.system), refs: view.refs,

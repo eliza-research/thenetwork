@@ -7,6 +7,18 @@ export { candidateAgeReason, candidateReason, memberReason, pairReason, teenCand
 export { composeGroup } from "./group.ts";
 export { gini, lorenz, dhIntProbeOrder, selectionDiagnostics } from "./policy.ts";
 export { netValue } from "./scoring.ts";
+export {
+  NUANCE_FACET_TAG, NUANCE_TAG_PREFIX, NUANCE_CATEGORIES,
+  normalizeNuanceTokens, nuancePhraseOverlap, textExpressesAvoidance,
+  isNuanceFacet, parseNuanceFacet, memberNuanceFacets,
+  evaluateNuancePair, evaluateCandidateNuance, evaluatePlanVenueNuance,
+  memberMaxGroupSizeNuance, buildNuanceJudgeAdvisory,
+  type NuanceCategory, type NuancePolarity, type NuanceSeverity, type NuanceConstraints,
+  type ParsedNuanceFacet, type NuanceClash, type NuanceAlignment, type NuancePairEvaluation,
+  type CandidateNuanceEvaluation, type NuanceJudgeAdvisory,
+} from "./nuance.ts";
+export { evaluateScreenNuance, type ScreenPublicView } from "./judgeScreen.ts";
+export { evaluateDeepNuance, type DeepContextWithNuance } from "./judgeDeep.ts";
 export { VERTICAL_KERNELS, verticalKernelFor, canComputeStatus, clampStatusZ, clampStatusSigma, physDimensionWeight, effectiveAssortativeGap, namExchangeCredit, warmthFloorPenalty, explorationTargetAllowed, solveSpringRank, solveEigenTrust, glicko2SingleUpdate, memberWelcomesNewcomers, worldStatusBeliefs, directionalStatusMultiplier, worldStatusPairMultipliers, explorationPairAllowed, type StatusTuple, type StatusBelief, type VerticalStatusKernel, type SpringRankEdge, type SpringRankResult } from "./status.ts";
 export { solveChooSiowIPFP, type SparsePairEdge, type MarketEquilibrium } from "./sinkhorn.ts";
 export { vectorEligible, aestheticReadAllowed, careerCapitalAllowed, discretionGateOk, stepAheadDeltaOk, spendTierRank, spendTierCompatible, venueCostFitsTier, parentSupportSafe, humanVectorOf, classifyEmptyStateRemedy, type CrossCapitalOpenness, type ScoredCoordinate, type CapitalProfile, type HorizontalProfile, type ExchangeSlot, type ExchangeProfile, type BehavioralProfile, type ExplicitSignalFlags, type HumanVector, type EmptyStateStage, type EmptyStateRemedyKind, type EmptyStateRemedy, type EmptyStateRemedyOptions, type ConnectionOntologyType, type HumorRegister, type LifeStage, type SpendComfortTier } from "./humanVector.ts";

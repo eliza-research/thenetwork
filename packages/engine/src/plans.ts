@@ -36,6 +36,7 @@ import { chooseCircle, circleKey, formsGroups, groupLane, leastMiseryUtility, pa
 import { compareText, type MatchProfile } from "./match/profile.ts";
 import { eligiblePair } from "./match/pair.ts";
 import { checkMemberFacing } from "./judgeCommon.ts";
+import { evaluateNuancePair, evaluatePlanVenueNuance, memberMaxGroupSizeNuance } from "./nuance.ts";
 import { fromLocal, localParts } from "@thenetwork/core";
 import { sha256 } from "./hash.ts";
 import type { AttentionItem, EngineProposal, NetworkEvent, Role } from "./types.ts";
@@ -409,31 +410,53 @@ export function planProposals(w: World, inp: PlannerInput, pcfg: PlansConfig = D
         const venue = "activities" in destination ? destination : undefined;
         const area = destination.area?.toLowerCase();
         const reachable: MemberId[] = [];
-        let cover = 0, longest = 0;
+        let cover = 0, longest = 0, nuanceVenueScore = 0;
         for (const id of pool) {
           if (venue && !ageOk(id, venue.ageMin)) continue;
           const estimate = inp.travelMinutes?.(id, destination);
           const maximum = w.get(id)!.m.prefs.maxTravelMinutes;
           if (!planTravelFits(estimate !== undefined && Number.isFinite(maximum) && maximum >= 0, estimate ?? 0, maximum ?? 0)) continue;
+          if (venue) {
+            const vn = evaluatePlanVenueNuance(w, id, venue, a.id);
+            if (!vn.allowed) continue;
+            nuanceVenueScore += vn.venueFitMultiplier;
+          } else {
+            nuanceVenueScore += 1;
+          }
           reachable.push(id);
           if (area && areas.get(id)!.has(area)) cover++;
           if (estimate !== undefined) longest = Math.max(longest, estimate);
         }
         const capacity = destination.capacity ?? Infinity;
-        return { destination, capacity, reachable, cover, longest, group: venueCanHoldGroup(capacity, reachable.length, minG) };
+        const meanNuanceFit = reachable.length > 0 ? nuanceVenueScore / reachable.length : 0;
+        return { destination, capacity, reachable, cover, longest, meanNuanceFit, group: venueCanHoldGroup(capacity, reachable.length, minG) };
       }).sort((x, y) => Number(y.group) - Number(x.group) || y.reachable.length - x.reachable.length
+        || (Math.abs(y.meanNuanceFit - x.meanNuanceFit) > 1e-6 ? y.meanNuanceFit - x.meanNuanceFit : 0)
         || x.longest - y.longest || y.cover - x.cover || compareText(x.destination.id, y.destination.id))[0];
       if (!place || place.reachable.length < 2) continue;
       const pool2 = place.reachable;
       const { destination } = place;
-      const venueId = "activities" in destination ? destination.id : undefined;
+      const destVenue = "activities" in destination ? destination : undefined;
+      const venueId = destVenue ? destVenue.id : undefined;
       const name = "activities" in destination ? destination.name : destination.listing?.venue ?? destination.title;
       const graph = poolGraph(w, lane, pool2, scoreSlotPair);
-      const compat = (x: MemberId, y: MemberId) => { const v = graph.value(x, y); return v === undefined ? -Infinity : v / pairValueScale; };
-      const input = (id: MemberId): PlanMemberInput => ({
-        id, fit: fits.get(id)!.get(a.id)!, timeFit: avail.get(id)!,
-        venueFit: !destination.area || areas.get(id)!.has(destination.area.toLowerCase()) ? 1 : pcfg.otherAreaFit,
-      });
+      const compat = (x: MemberId, y: MemberId) => {
+        const v = graph.value(x, y);
+        if (v === undefined) return -Infinity;
+        const nu = evaluateNuancePair(w, x, y, { activityId: a.id, objective: a.label, includePrivate: true });
+        if (nu.hasHardClash) return -Infinity;
+        const base = v / pairValueScale;
+        if (nu.scorePenalty > 0) return Math.max(0.02, base * Math.max(0.1, 1 - nu.scorePenalty));
+        return Math.min(1, base + nu.alignmentBonus);
+      };
+      const input = (id: MemberId): PlanMemberInput => {
+        const baseVenueFit = !destination.area || areas.get(id)!.has(destination.area.toLowerCase()) ? 1 : pcfg.otherAreaFit;
+        const vn = destVenue ? evaluatePlanVenueNuance(w, id, destVenue, a.id) : undefined;
+        const venueFit = vn ? Math.max(0.1, Math.min(1, baseVenueFit * vn.venueFitMultiplier)) : baseVenueFit;
+        return {
+          id, fit: fits.get(id)!.get(a.id)!, timeFit: avail.get(id)!, venueFit,
+        };
+      };
       const score = (ids: readonly MemberId[]) => scorePlanGroup(ids.map(input), compat, familiar, pcfg);
       const passes = (s: PlanScore | null | undefined): s is PlanScore => !!s && planScoreQualifies(s.min, s.score, pcfg.minMemberU, pcfg.threshold);
       // The chosen public place's capacity bounds both groups and partner fallbacks.
@@ -457,7 +480,11 @@ export function planProposals(w: World, inp: PlannerInput, pcfg: PlansConfig = D
       const rankGroup = (circle: GroupCircle) => {
         const key = JSON.stringify(circle.members);
         if (!groupByRoster.has(key)) {
-          const s = score(circle.members);
+          const exceedsNuanceMax = circle.members.some(id => {
+            const maxAllowed = memberMaxGroupSizeNuance(w, id, a.id, a.label);
+            return maxAllowed !== undefined && circle.members.length > maxAllowed;
+          });
+          const s = exceedsNuanceMax ? null : score(circle.members);
           const group = s && planGroupCanReserve(!!admit(circle, hostOf(circle)), s.min, s.score, pcfg.minMemberU, pcfg.threshold)
             ? { circle, s, partner: false } : undefined;
           groupByRoster.set(key, group);
@@ -498,8 +525,9 @@ export function planProposals(w: World, inp: PlannerInput, pcfg: PlansConfig = D
           if (planAlternateLimitReached(alternates.length, partner, pcfg.alternates)) break;
           const ageAllowed = teenGroupReason(w, [...primary, ...alternates, id], PP.lane, slot.end) === null;
           const profile = graph.profiles.get(id);
-          const compatible = profile !== undefined && primary.every(p => graph.value(p, id) !== undefined)
-            && alternates.every(x => { const other = graph.profiles.get(x); return other !== undefined && eligiblePair(w, other, profile) === null; });
+          const compatible = profile !== undefined
+            && primary.every(p => graph.value(p, id) !== undefined && compat(p, id) !== -Infinity)
+            && alternates.every(x => { const other = graph.profiles.get(x); return other !== undefined && eligiblePair(w, other, profile) === null && compat(x, id) !== -Infinity; });
           if (isPlanAlternate(ageAllowed, compatible)) alternates.push(id);
         }
         const id = `plan_${sha256(`${city}|${a.id}|${destination.id}|${start}|${circleKey(primary)}|${now}`).slice(0, 16)}`;

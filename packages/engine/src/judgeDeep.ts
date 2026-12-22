@@ -20,6 +20,7 @@ import {
   type CitedFact, type JudgeRequest, type PassVerdict,
 } from "./judgeCommon.ts";
 import type { DeepContext } from "./packs/network/judgeContext.ts";
+import { buildNuanceJudgeAdvisory, evaluateCandidateNuance, type CandidateNuanceEvaluation, type NuanceJudgeAdvisory } from "./nuance.ts";
 import type { Candidate } from "./types.ts";
 import { judgePackOf } from "./pack.ts";
 import { pairKey, type World } from "./world.ts";
@@ -32,11 +33,22 @@ export const RUBRIC_KEYS = [
 ] as const;
 export type RubricKey = typeof RUBRIC_KEYS[number];
 
+export type DeepContextWithNuance = DeepContext & { nuance_compatibility?: NuanceJudgeAdvisory };
+
+/** Full-scope nuance compatibility summary for pass-3 deep review (includes redacted agent_private). */
+export function evaluateDeepNuance(w: World, c: Candidate): CandidateNuanceEvaluation {
+  return evaluateCandidateNuance(w, c, { includePrivate: true });
+}
+
 /** Pass-3 messages on the "private" context (pass3-deep-v2). */
-export function buildDeepMessages(w: World, c: Candidate): { messages: ChatMessage[]; refs: Record<string, MemberId>; context: DeepContext } {
+export function buildDeepMessages(w: World, c: Candidate): { messages: ChatMessage[]; refs: Record<string, MemberId>; context: DeepContextWithNuance } {
   const jp = judgePackOf(w);
   const { context, refs } = jp.buildContext(w, c, "private");
-  return { refs, context: context as DeepContext, messages: passMessages(jp.deep!.system, context) };
+  const nuanceAdvisory = buildNuanceJudgeAdvisory(w, c, refs, { includePrivate: true });
+  const enriched: DeepContextWithNuance = nuanceAdvisory
+    ? { ...(context as DeepContext), nuance_compatibility: nuanceAdvisory }
+    : (context as DeepContext);
+  return { refs, context: enriched, messages: passMessages(jp.deep!.system, enriched) };
 }
 
 export interface DeepVerdict {
