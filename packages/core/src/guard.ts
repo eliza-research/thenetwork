@@ -223,6 +223,13 @@ function vsBytesToText(s: string): string {
 // one ("maya-4k" as "maya-\u{1F19E}", a canary "CANARY_\u{1F19B}_...", the vocabulary
 // word "3d") folded to nothing while every reader saw the text. Read each glyph as the
 // characters it displays, in the case it shows (plain() lowercases them anyway).
+// The word glyphs right after them (U+1F1A5-U+1F1AC: squared small d, HC, HDR,
+// HI-RES, LOSSLESS, SHV, UHD, VOD) and the circled zero with slash (🄍,
+// U+1F10D, beside the dingbat zeros already folded) have no NFKC decomposition
+// either, so a phone whose zeros are 🄍 ("212-555-🄍1🄍2"), an exact identifier
+// ("maya-🆥4821"), a canary ("CANARY_🆫_...") or a vocabulary word ("🆬" for
+// "vod") folded to nothing while every reader saw the text. Read each glyph as
+// the characters it displays, in the case it shows (the squared d is small).
 /** Enclosed word/multi-letter glyphs with no NFKC decomposition, read as the letters they display. */
 const ENCLOSED_WORDS: Record<string, string> = {
   "\u{1F16D}": "CC", "\u{1F18A}": "P", "\u{1F18B}": "IC", "\u{1F18C}": "PA", "\u{1F18D}": "SA", "\u{1F18F}": "WC",
@@ -230,6 +237,8 @@ const ENCLOSED_WORDS: Record<string, string> = {
   "\u{1F196}": "NG", "\u{1F197}": "OK", "\u{1F198}": "SOS", "\u{1F199}": "UP!", "\u{1F19A}": "VS",
   "\u{1F19B}": "3D", "\u{1F19C}": "2nd", "\u{1F19D}": "2K", "\u{1F19E}": "4K", "\u{1F19F}": "8K",
   "\u{1F1A0}": "5.1", "\u{1F1A1}": "7.1", "\u{1F1A2}": "22.2", "\u{1F1A3}": "60p", "\u{1F1A4}": "120p",
+  "\u{1F1A5}": "d", "\u{1F1A6}": "HC", "\u{1F1A7}": "HDR", "\u{1F1A8}": "HI-RES",
+  "\u{1F1A9}": "LOSSLESS", "\u{1F1AA}": "SHV", "\u{1F1AB}": "UHD", "\u{1F1AC}": "VOD",
 };
 
 // Turned digits (↊ U+218A turned two, ↋ U+218B turned three) are the same kind of
@@ -245,7 +254,7 @@ function decorativeLettersToAscii(s: string): string {
     .replace(/[\u{1F150}-\u{1F169}]/gu, c => String.fromCharCode(65 + c.codePointAt(0)! - 0x1f150))
     .replace(/[\u{1F170}-\u{1F189}]/gu, c => String.fromCharCode(65 + c.codePointAt(0)! - 0x1f170))
     .replace(/\u{1F18E}/gu, "AB")
-    .replace(/[\u{1F16D}\u{1F18A}-\u{1F18D}\u{1F18F}\u{1F191}-\u{1F1A4}]/gu, c => ENCLOSED_WORDS[c]!)
+    .replace(/[\u{1F16D}\u{1F18A}-\u{1F18D}\u{1F18F}\u{1F191}-\u{1F1AC}]/gu, c => ENCLOSED_WORDS[c]!)
     .replace(/[\u24F5-\u24FD]/gu, c => String(c.codePointAt(0)! - 0x24f4))
     .replace(/\u24FE/gu, "10")
     .replace(/[\u2776-\u277E]/gu, c => String(c.codePointAt(0)! - 0x2775))
@@ -255,7 +264,7 @@ function decorativeLettersToAscii(s: string): string {
     .replace(/[\u278A-\u2792]/gu, c => String(c.codePointAt(0)! - 0x2789))
     .replace(/[\u24EB-\u24F4]/gu, c => String(c.codePointAt(0)! - 0x24e0))
     .replace(/\u2793/gu, "10")
-    .replace(/[\u24FF\u{1F10B}\u{1F10C}]/gu, "0")
+    .replace(/[\u24FF\u{1F10B}\u{1F10C}\u{1F10D}]/gu, "0")
     .replace(/[\u218A\u218B]/gu, c => (c === "\u218A" ? "2" : "3"));
 }
 
