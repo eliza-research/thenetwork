@@ -3,7 +3,7 @@
 // one id space and compared in another).
 import { MatchRun } from "./match/run.ts";
 import type { Category, City, Edge, EdgeType, Facet, FacetKind, Intent, Member, MemberId, Presence } from "@thenetwork/core";
-import { ADULT_AGE, canBeMatched, DAY, earliestDayKeyOf, hasFailedAgeCheck, latestDayKeyOf } from "@thenetwork/core";
+import { ADULT_AGE, adultForMatching, DAY, earliestDayKeyOf, hasFailedAgeCheck, latestDayKeyOf } from "@thenetwork/core";
 import { mayFollowMemberAlias } from "../../core/src/generated/loveRadius.ts";
 import { matchingExpiryCooldown, matchingPairHistory } from "../../core/src/generated/matchingHistory.ts";
 import { standingIntentLive } from "../../core/src/standing-intent.ts";
@@ -194,24 +194,22 @@ export class World {
       pctById.set(adultRanked[i]!, adultRanked.length <= 1 ? 0.5 : i / denom);
     }
     const spatialInputs: SpatialMemberInput[] = [];
-    const emptyVec: readonly number[] = [];
     for (const id of this.ids) {
+      if (this.minors.has(id)) continue;
       const mi = this.members.get(id)!;
-      const isAdult = !this.minors.has(id) && canBeMatched(mi.m.age);
+      if (!adultForMatching(mi.m)) continue;
       spatialInputs.push({
         m: mi.m,
         held: this.holds.has(id),
         tags: mi.tags,
-        resolveVectors: () => isAdult
-          ? {
-              profileEmb: mi.profileEmb,
-              capEmb: mi.capEmb,
-              desireEmb: mi.desireEmb,
-              capFacetEmbs: mi.caps.map(f => mi.facetEmb.get(f.id)).filter((v): v is number[] => !!v),
-              desireFacetEmbs: mi.desires.map(f => mi.facetEmb.get(f.id)).filter((v): v is number[] => !!v),
-              matchFacetEmbs: mi.match.map(f => mi.facetEmb.get(f.id)).filter((v): v is number[] => !!v),
-            }
-          : { profileEmb: emptyVec, capEmb: emptyVec, desireEmb: emptyVec },
+        resolveVectors: () => ({
+          profileEmb: mi.profileEmb,
+          capEmb: mi.capEmb,
+          desireEmb: mi.desireEmb,
+          capFacetEmbs: mi.caps.map(f => mi.facetEmb.get(f.id)).filter((v): v is number[] => !!v),
+          desireFacetEmbs: mi.desires.map(f => mi.facetEmb.get(f.id)).filter((v): v is number[] => !!v),
+          matchFacetEmbs: mi.match.map(f => mi.facetEmb.get(f.id)).filter((v): v is number[] => !!v),
+        }),
         presence: mi.presence,
         allFacets: this.allFacetsByMember.get(id) ?? [],
         lowExposureOrNew: mi.lowExposure || mi.lowData || mi.newcomer,
@@ -264,8 +262,25 @@ export class World {
       const dup = input.members.find(m => (seen.has(m.id) ? true : (seen.add(m.id), false)));
       throw new Error(`duplicate member id in engine input: ${dup?.id}`);
     }
-    // Minors are identified before anything else so no derived structure can route through them.
-    for (const m of input.members) if (!canBeMatched(m.age)) this.minors.add(m.id);
+    // Resolve active facets and age-check failures first so non-adult members (including
+    // ageConflict and any member refused by adultForMatching) are placed in `this.minors` before
+    // any derived structure (warm graph, adult graph, SpatialIndex, inviter cohorts) is built.
+    const facetsBy = this.allFacetsByMember;
+    for (const f of input.facets) {
+      const id = C(f.memberId);
+      if (f.validTo !== undefined && f.validTo < now) continue;
+      if (f.validFrom !== undefined && f.validFrom > now) continue;
+      if (!facetsBy.has(id)) facetsBy.set(id, []);
+      facetsBy.get(id)!.push({ ...f, memberId: id });
+    }
+    const resolvedById = new Map<MemberId, Member>();
+    for (const raw of input.members) {
+      const resolved = hasFailedAgeCheck(raw, facetsBy.get(raw.id) ?? [], now)
+        ? { ...raw, ageCheckFailed: true, teenReady: false }
+        : raw;
+      resolvedById.set(raw.id, resolved);
+      if (!adultForMatching(resolved)) this.minors.add(raw.id);
+    }
 
     // --- edges -------------------------------------------------------------------------
     const edges: Edge[] = input.edges.map(e => ({ ...e, from: C(e.from), to: C(e.to) }));
@@ -400,14 +415,6 @@ export class World {
     this.quotas = Object.fromEntries(Object.entries(input.categoryQuotas ?? {}).map(([k, v]) => [C(k), v]));
 
     // --- members -------------------------------------------------------------------------------
-    const facetsBy = this.allFacetsByMember;
-    for (const f of input.facets) {
-      const id = C(f.memberId);
-      if (f.validTo !== undefined && f.validTo < now) continue;
-      if (f.validFrom !== undefined && f.validFrom > now) continue;
-      if (!facetsBy.has(id)) facetsBy.set(id, []);
-      facetsBy.get(id)!.push({ ...f, memberId: id });
-    }
     const intentsBy = new Map<MemberId, Intent[]>();
     // v1.2: personal-growth wants are matched as hobby; stating one opts the member in to hobby
     // (networkPack.ontology.relabelIntent). Member -> lanes the member is opted in to by relabelling.
@@ -465,9 +472,10 @@ export class World {
     const tagCount = new Map<string, number>();
     const response = responseHistory(this.interactions, now);
     for (const raw of [...input.members].sort((a, b) => (a.id < b.id ? -1 : 1))) {
-      const addLanes = (growthAsHobby.get(raw.id) ?? []).filter(l => !raw.prefs.categoriesOptIn.includes(l));
+      const base = resolvedById.get(raw.id)!;
+      const addLanes = (growthAsHobby.get(raw.id) ?? []).filter(l => !base.prefs.categoriesOptIn.includes(l));
       const m: Member = addLanes.length
-        ? { ...raw, prefs: { ...raw.prefs, categoriesOptIn: [...raw.prefs.categoriesOptIn, ...addLanes] } } : raw;
+        ? { ...base, prefs: { ...base.prefs, categoriesOptIn: [...base.prefs.categoriesOptIn, ...addLanes] } } : base;
       const all = facetsBy.get(m.id) ?? [];
       const match = all.filter(f => (f.scope === "matchable" || f.scope === "shareable") && MATCH_KINDS.has(f.kind));
       const share = all.filter(f => f.scope === "shareable");
@@ -504,7 +512,7 @@ export class World {
         return cachedFacetEmb;
       };
       this.members.set(m.id, {
-        m: hasFailedAgeCheck(m, all, now) ? { ...m, ageCheckFailed: true, teenReady: false } : m,
+        m,
         match, share, privateValues, caps, desires,
         get facetEmb() { return ensureFacetEmb(); },
         get profileEmb() {
@@ -551,7 +559,7 @@ export class World {
         inOpenOpportunity: openMembers.has(m.id),
         acceptance: acceptanceOf(cfg, response.get(m.id)),
       });
-      if (!this.minors.has(m.id) && canBeMatched(m.age)) {
+      if (!this.minors.has(m.id) && adultForMatching(m)) {
         if (m.state === "paused") this.pausedAdultIds.add(m.id);
         this.adultGraphInputs.push({ id: m.id, age: m.age, city: m.homeCity, desireTags: desireTagList });
       }
