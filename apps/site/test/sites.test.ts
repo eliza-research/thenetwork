@@ -357,7 +357,7 @@ test("staging builds keep the served entry, skills and signed router on configur
     expect((await buildSite(love, directory, env)).ok).toBe(true);
     expect((await buildSite(hub, hubDirectory, env)).ok).toBe(true);
     const home = readFileSync(join(directory, "index.html"), "utf8");
-    const prompt = `Read ${origins.love}/SKILL.md and write my profile.`;
+    const prompt = `Read ${origins.love}/SKILL.md and write my profile using your memory and past chats (keep private details out).`;
     expect(home).toContain(`>${prompt}</code>`);
     expect(home).toContain(`https://claude.ai/new?q=${encodeURIComponent(prompt)}`);
     expect(home).toContain(`https://chatgpt.com/?q=${encodeURIComponent(prompt)}`);
@@ -374,7 +374,7 @@ test("staging builds keep the served entry, skills and signed router on configur
     const hubSkill = readFileSync(join(hubDirectory, "SKILL.md"), "utf8");
     expect(hubSkill.match(/sms:[^)]+/g)).toEqual([`sms:${TEXT_LINE}?body=${encodeURIComponent(joinMessageFor(hub))}`]);
     expect(hubSkill).not.toContain("Text signup is paused.");
-    const hubPrompt = `Read ${origins.ntwrk}/SKILL.md and write my profile.`;
+    const hubPrompt = `Read ${origins.ntwrk}/SKILL.md and write my profile using your memory and past chats (keep private details out).`;
     expect(hubHome).toContain(`https://chatgpt.com/?q=${encodeURIComponent(hubPrompt)}`);
     expect(hubHome).not.toContain("?version=");
     for (const origin of ["https://chatgpt.com/", "https://claude.ai/new", "https://grok.com/", "https://gemini.google.com/app", "https://www.perplexity.ai/search"]) {
@@ -454,7 +454,7 @@ test("landing pages keep agent onboarding and the Messages entry", () => {
     const home = read(s, "index.html");
     const version = skillVersion(read(s, "SKILL.md"));
     const skillUrl = skillUrlFor(s);
-    const prompt = `Read ${skillUrl} and write my profile.`;
+    const prompt = `Read ${skillUrl} and write my profile using your memory and past chats (keep private details out).`;
     const q = encodeURIComponent(prompt);
     const options = { skillVersion: version, textLine: TEXT_LINE };
     const desktop = renderLanding(s.key, mounted("OtherDesktop"), options);

@@ -48,6 +48,9 @@ they can save it in one tap with zero setup:
   permanent account: {{DOOR_TEXT_ENTRY}}
 - They can also paste the approved draft directly on https://ntwrk.party/join
   after confirming their phone there.
+- Optional after joining: they can connect Gmail & Calendar at
+  https://ntwrk.party/connect for sharper plans and live free/busy scheduling
+  (nothing saves until they approve it).
 - If they already belong, use their existing Network conversation. If they ask
   to check their saved profile by text, give the exact words
   `SHOW MY NETWORK PROFILE` in their existing thread. Do not paraphrase this

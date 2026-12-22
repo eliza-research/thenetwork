@@ -6,7 +6,10 @@ import { createPublicApi } from "../../../packages/platform/src/api.ts";
 import type { OtpProvider } from "../../../packages/platform/src/otp.ts";
 import { MemoryPeopleStore } from "../../../packages/platform/src/store.ts";
 import { landingLinks } from "../../../packages/ui/src/brand/landing.ts";
+import { skillsConfig, DEFAULT_TEXT_LINE } from "../skills.config.ts";
 import { enrichLandingLinks } from "../src/telemetry.ts";
+import { renderJoin } from "./render.tsx";
+import { initial as joinStart, step as joinStep } from "../../../packages/core/src/generated/browserJoin.ts";
 
 const REPO = join(import.meta.dirname, "../../..");
 
@@ -115,5 +118,28 @@ describe("unified UX regression tests", () => {
     expect(authPhone).not.toContain("on the homepage");
     expect(protoAuth).not.toContain("on the homepage");
     expect(existsSync(join(REPO, "tools/owner-import"))).toBe(false);
+  });
+
+  test("skillsConfig honors optional NETWORK_TEXT_LINE env override and defaults to prod line", () => {
+    expect(skillsConfig({}).TEXT_LINE).toBe(DEFAULT_TEXT_LINE);
+    expect(skillsConfig({ NETWORK_TEXT_LINE: "+14155550199" }).TEXT_LINE).toBe("+14155550199");
+    expect(skillsConfig({ TEXT_LINE: "+12125550101", NETWORK_TEXT_LINE: "+14155550199" }).TEXT_LINE).toBe("+12125550101");
+  });
+
+  test("DoneStep surfaces the optional 1-tap /connect CTA and landing prompt draws on memory & past chats", () => {
+    const opened = joinStep(joinStart, { type: "openPage", viaAgent: false, fragmentName: false });
+    const loaded = joinStep(opened, { type: "loaded", view: { result: "MayJoin", account: 1, reason: "NoBlock" }, appUnreachable: false, inviteOnly: false });
+    const edited = joinStep(loaded, { type: "editProfile", birthdayGiven: true });
+    const saving = joinStep(edited, { type: "submitProfile", form: { nameGiven: true, birthday: { year: 1995, month: 6, day: 15 }, today: { year: 2026, month: 12, day: 21 }, consentTicked: true } });
+    const done = joinStep(saving, { type: "answerJoin", joinAnswer: "JoinedOk" });
+    expect(done.screen).toBe("Done");
+    const html = renderJoin(done, { consentText: APPS.ntwrk.consent.text, minJoinAge: 18, siteKey: "", homeLabel: "Back to ntwrk.party" });
+    expect(html).toContain('href="/connect"');
+    expect(html).toContain("Connect Gmail &amp; Calendar (optional)");
+    expect(html).toContain("nothing saves until you approve it");
+
+    const links = landingLinks("Ntwrk", { textLine: DEFAULT_TEXT_LINE });
+    expect(links.prompt).toContain("memory and past chats");
+    expect(links.prompt).toContain("keep private details out");
   });
 });

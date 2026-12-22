@@ -48,6 +48,9 @@ they can save it in one tap with zero setup:
   permanent account: Offer [Open Messages](sms:+18087881821?body=join%20peon) alongside their approved draft ready to paste right after “join peon” (for example, “join peon\n<approved draft>”). Only the person sends the text from their own phone to +18087881821 — never put a birthday or age in the link or draft. Once sent, their phone thread is their permanent account on peon.biz.
 - They can also paste the approved draft directly on https://peon.biz/join?via=agent
   after confirming their phone there.
+- Optional after joining: they can connect Gmail & Calendar at
+  https://peon.biz/connect for sharper plans and live free/busy scheduling
+  (nothing saves until they approve it).
 - If they already belong, use their existing conversation on +18087881821.
 Never send a text for them. Give no signup instructions for anyone under 13.
 If signup is unavailable, the draft still works here.

@@ -3140,14 +3140,14 @@
         "c7d19ca84f38"
       ],
       "Story: Take the signup prompt to my agent / The prompt tells the agent to read the site's skill and write the person's profile": [
-        "1bd5ced3efdf",
-        "454888191e05",
+        "812f6e9d3acd",
+        "00429fcd7b2b",
         "4d33de4a94a2"
       ],
       "Story: Take the signup prompt to my agent / The prompt names the host of the site that serves it": [
         "6dc57294db5f",
         "c0053b0b8ca6",
-        "b7c44e2661ec"
+        "e35febe074a7"
       ],
       "Story: Take the signup prompt to my agent / The Copy button shows only when the page script runs": [
         "bfd72183d551",

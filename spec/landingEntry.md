@@ -8,7 +8,7 @@ The landing page of each public site sends the person to their own agent with on
 
 ### The prompt tells the agent to read the site's skill and write the person's profile
 
-Every site uses the unified prompt `Read https://<domain>/SKILL.md and write my profile.` It gives any ordinary chat a clear, setup-free task. No prompt includes a version query. The page shows the prompt as text a person can select without the page script.
+Every site uses the unified prompt `Read https://<domain>/SKILL.md and write my profile using your memory and past chats (keep private details out).` It gives any ordinary chat a clear, setup-free task that draws on the person's existing context while keeping private details out. No prompt includes a version query. The page shows the prompt as text a person can select without the page script.
 
 ```quint
 import brandIdentity.* from "./brandIdentity"
@@ -16,7 +16,7 @@ import brandIdentity.* from "./brandIdentity"
 pure val promptLead = "Read https://"
 pure val promptSkillPath = "/SKILL.md"
 pure val promptVersionQuery = "?version="
-pure def promptTail(app: AppKey): str = " and write my profile."
+pure def promptTail(app: AppKey): str = " and write my profile using your memory and past chats (keep private details out)."
 
 pure def promptCarriesVersion(app: AppKey): bool = false
 

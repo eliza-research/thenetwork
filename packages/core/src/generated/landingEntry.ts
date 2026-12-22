@@ -77,7 +77,7 @@ export function inv(current: Landing): boolean {
 /** Story: Take the signup prompt to my agent / The prompt tells the agent to read the site's skill and write the person's profile (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function promptTail(app: brandIdentity_AppKey): string {
-  return " and write my profile.";
+  return " and write my profile using your memory and past chats (keep private details out).";
 }
 
 /** Story: Take the signup prompt to my agent / The prompt tells the agent to read the site's skill and write the person's profile (spec/landingEntry.md) @throws {never} */

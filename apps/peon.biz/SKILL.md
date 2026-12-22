@@ -48,6 +48,9 @@ they can save it in one tap with zero setup:
   permanent account: {{DOOR_TEXT_ENTRY}}
 - They can also paste the approved draft directly on https://peon.biz/join?via=agent
   after confirming their phone there.
+- Optional after joining: they can connect Gmail & Calendar at
+  https://peon.biz/connect for sharper plans and live free/busy scheduling
+  (nothing saves until they approve it).
 - If they already belong, use their existing conversation on {{TEXT_LINE}}.
 Never send a text for them. Give no signup instructions for anyone under 13.
 If signup is unavailable, the draft still works here.

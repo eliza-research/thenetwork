@@ -60,7 +60,7 @@ export function skillsConfig(env: Record<string, string | undefined> = process.e
   const MCP_URL = env.MCP_URL || DEFAULT_MCP_URL;
   if (!MCP_URL.includes("{domain}")) throw new Error(`MCP_URL must contain {domain}: each site is its own MCP server (got ${MCP_URL})`);
   origin(MCP_URL.replaceAll("{domain}", "example.com"), "MCP_URL");
-  const TEXT_LINE = env.TEXT_LINE || DEFAULT_TEXT_LINE;
+  const TEXT_LINE = env.TEXT_LINE || env.NETWORK_TEXT_LINE || DEFAULT_TEXT_LINE;
   if (!/^\+[1-9]\d{7,14}$/.test(TEXT_LINE)) throw new Error(`TEXT_LINE must be an E.164 number (got ${TEXT_LINE})`);
   return { BACKEND_ORIGIN, MCP_URL, TEXT_LINE };
 }

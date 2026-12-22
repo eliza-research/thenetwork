@@ -28,11 +28,15 @@ const ACTIVITY: Record<Category, string> = {
  * Network's agent"); `name` is the app's name inside a sentence ("the Network"). They come from the
  * platform app registry (packages/platform/src/apps.ts, brandOf below).
  */
-export interface CopyBrand { agent: string; name: string }
+export interface CopyBrand { agent: string; name: string; domain?: string }
 /** The Network (ntwrk): the copy every earlier run used, word for word. */
-export const NTWRK_BRAND: CopyBrand = { agent: "the Network's agent", name: "the Network" };
+export const NTWRK_BRAND: CopyBrand = { agent: "the Network's agent", name: "the Network", domain: "ntwrk.party" };
 /** The copy brand of an app in the registry: "The Network" reads "the Network" inside a sentence. */
-export const brandOf = (app: { name: string; brand: { agentName: string } }): CopyBrand => ({ agent: app.brand.agentName, name: app.name.replace(/^The /, "the ") });
+export const brandOf = (app: { name: string; domain?: string; brand: { agentName: string } }): CopyBrand => ({
+  agent: app.brand.agentName,
+  name: app.name.replace(/^The /, "the "),
+  ...(app.domain ? { domain: app.domain } : {}),
+});
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const MINOR_WAITING = "I can suggest public places and events now.";
 const MINOR_BIRTHDAY_ASK = "For friendship introductions, we need your birthday (month, day and year) and must verify everyone's age.";
@@ -65,13 +69,15 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   welcome: (first: string, inviter?: string) => {
     const name = first.trim() || "there";
     const by = inviter?.trim();
-    return `Hi ${name}, I'm ${b.agent} (an AI)${by ? `; ${by} invited you` : ""}. Now and then I'll suggest a person or plan that seems worth your time, and you can always ask me for something. Reply STOP anytime to opt out. To start: what would you like more of in your life right now?`;
+    const connect = b.domain ? ` Optional: connect Gmail & Calendar at https://${b.domain}/connect.` : "";
+    return `Hi ${name}, I'm ${b.agent} (an AI)${by ? `; ${by} invited you` : ""}. Now and then I'll suggest a person or plan that seems worth your time, and you can always ask me for something.${connect} Reply STOP anytime to opt out. To start: what would you like more of in your life right now?`;
   },
   welcomeWithLearned: (first: string, inviter?: string, hasArea = false, learnedHint?: string) => {
     const name = first.trim() || "there";
     const by = inviter?.trim();
     const hint = learnedHint?.trim();
-    return `Hi ${name}, I'm ${b.agent} (an AI)${by ? `; ${by} invited you` : ""}. Now and then I'll suggest a person or plan that seems worth your time, and you can always ask me for something. Reply STOP anytime to opt out. Noted${hint ? ` (${hint})` : " what you're looking for"} — ${hasArea ? "when are you usually free?" : "when are you usually free, and which neighborhood are you around most?"}`;
+    const connect = b.domain ? ` Optional: connect Gmail & Calendar at https://${b.domain}/connect.` : "";
+    return `Hi ${name}, I'm ${b.agent} (an AI)${by ? `; ${by} invited you` : ""}. Noted${hint ? ` (${hint})` : " what you're looking for"} — ${hasArea ? "when are you usually free?" : "when are you usually free, and which neighborhood are you around most?"} Reply STOP anytime to opt out.${connect}`;
   },
   welcomeMinor: (first: string, notice: MinorNotice) => {
     const name = first.trim() || "there";

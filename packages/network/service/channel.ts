@@ -41,8 +41,8 @@ import { friendshipPlanOfferedWindows, friendshipPlanProbeDeliveryKey, friendshi
 import { BOOKING_GAP } from "../src/plans.ts";
 import { localDateParts, tzForCity } from "../src/outreach.ts";
 
-/** The apps' own domains: the Network's fixed copy names them ("you're in friends.help and peon.biz"), so the contact check allows them. */
-const OWN_DOMAINS = Object.values(APPS).flatMap(a => [`https://${a.domain}`, `www.${a.domain}`, a.domain]);
+/** The apps' own domains: the Network's fixed copy names them ("you're in friends.help and peon.biz" / https://<domain>/connect), so the contact check allows them. */
+const OWN_DOMAINS = Object.values(APPS).flatMap(a => [`https://${a.domain}/connect`, `https://${a.domain}`, `www.${a.domain}`, a.domain]);
 
 type TerminalNotice = "acceptance" | "booking";
 
