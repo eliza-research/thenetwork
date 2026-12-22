@@ -25,6 +25,9 @@ describe("feedbackOf never-negated positive cues", () => {
       "we never really loved it more",
       "I never really enjoyed a date more",
       "never really clicked with someone so fast",
+      "I've never had a better time",
+      "we never had more fun",
+      "never had a better date",
     ]) {
       expect(feedbackOf(text).sentiment, text).toBe("positive");
       expect(feedbackOf(text).again, text).toBe(true);
@@ -36,6 +39,8 @@ describe("feedbackOf never-negated positive cues", () => {
       "I never enjoyed it more. No chemistry though.",
       "I never really enjoyed a date more, but no chemistry",
       "never really clicked with someone so fast. No chemistry though.",
+      "I've never had a better time, but no chemistry",
+      "we never had a good time",
     ]) {
       expect(feedbackOf(text).sentiment, text).toBe("negative");
       expect(feedbackOf(text).again, text).toBe(false);
