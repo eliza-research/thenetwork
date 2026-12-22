@@ -158,7 +158,24 @@ export async function createServiceMcp(svc: NetworkService, o: ServiceMcpOptions
         : Promise.resolve({ status: "unavailable" as const, text: PHOTO_RELAY_TEXT.unavailable })),
       memberHeld: async (app, memberId) => {
         const rt = await svc.runtimeOfMember(app, memberId);
-        return rt ? rt.readState(n => n.trust.level(memberId as MemberId) === "hold") : false;
+        if (rt && await rt.readState(n => n.trust.level(memberId as MemberId) === "hold")) return true;
+        const scope = rt ?? svc.runtimeFor(app);
+        if (!scope) return false;
+        return scope.scoped(async tx => {
+          const [row] = await tx<{ held: boolean }[]>`select (
+            exists (
+              select 1 from platform.matching_ages a
+              where a.app_id = ${app} and a.member_id = ${memberId}
+                and (a.banned or a.staff_held or a.report_held)
+            )
+            or exists (
+              select 1 from network.members m
+              join platform.person_safety_quarantine q on q.person_id = m.person_id::text
+              where m.app_id = ${app} and m.id = ${memberId} and q.active = true and q.cleared_at is null
+            )
+          ) as held`;
+          return row?.held === true;
+        });
       },
       // get_updates and the inbox's surface signals (packages/notify; entry-flows doc 5).
       ...(svc.notify ? {
