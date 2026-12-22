@@ -1571,6 +1571,183 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Mixtec (Tu'un Savi) counterpart feedback, read
+// from one table: every cue is rewritten to the
+// canonical English shape the readers below
+// already read, so "va'a xaan", "va'a ka'an ji'in
+// ñayivi", "ña iyo nduu ini", "ndo'o ini", "kuuni
+// kuni inka ichi" and "ña kuuni kuni ana inka
+// ichi" land in the same positive / negative /
+// again / decline states as their English forms.
+// The text is NFC normalized first and runs of
+// whitespace collapse to one space, so a
+// double-spaced decline still declines, while the
+// space inside a two-word name is kept. Mixtec
+// negation is the pre-verbal particle "ña" (no
+// wrapping second particle), the intensifier
+// "xaan" follows what it intensifies ("va'a xaan",
+// "kusii ini xaan"), feelings are "ini" (heart)
+// compounds ("kusii ini" happy, "ndo'o ini"
+// uncomfortable, "kusu ini" bored), the name is
+// the bare object after "kuni" (see) or after
+// "ji'in" (with) in "ña kuuni ka'an ji'in ana
+// inka ichi", and "inka ichi" (another time)
+// closes the frame, so a captured name is one or
+// two full Unicode tokens, matched literally and
+// only that name: "josé" is never read as "jos",
+// declining "robin" never declines "rob", and an
+// internal hyphen is part of the name, so
+// declining "alpha-beta" never declines "beta"
+// (or "alpha") alone. Guards run first: gratitude
+// ("tiavintío" is thanks, not a repeat;
+// "tiavintío inka ichi" is thanks again), a hedge
+// ("ña jini, kuuni kuni inka ichi", "sava kuuni
+// kuni ana inka ichi") and a negated negative
+// ("ña kuu ndo'o ini", "ñayivi ña ndeva'a") stay
+// unread, matching the English readers; a hedge
+// prefix before a meet-again cue never sets
+// again, the hedge consumes its repeat cue for a
+// named counterpart exactly as for an unnamed
+// one, never swallows a negated decline, and
+// stops at a contrast-clause boundary, so "ña
+// jini, peru kuuni kuni inka ichi" still reads as
+// a yes. A negated meet-again, with any refusal
+// frame ("ña kuuni kuni inka ichi", "ña kuuni
+// ka'an ji'in ñayivi inka ichi", "ña iyo inka
+// ichi"), is a decline, never an again, and is
+// matched before the generic fallback, so praise
+// plus refusal still declines and declining ana
+// never declines marko. Praise and dislike stay
+// anchored to the meeting or the person, and the
+// unrelated-subject guard runs before any generic
+// reading: a film as subject with a feedback
+// adjective ("cine va'a" / "cine ndo'o ini",
+// "café va'a") is not counterpart sentiment, and
+// neither are food, coffee, music, rain, a house
+// or its people, and a film or a sibling ("ña
+// kuuni kuni ku'u inka ichi", or the affirmative
+// "kuuni kuni ku'u inka ichi") never flips the
+// counterpart on file. Chemistry praise ("ini
+// nduu va'a", hearts both good) rewrites to
+// "really enjoyed", never "we clicked", which
+// the again reader reads as a repeat. A body with
+// no Mixtec marker is left untouched. Word
+// boundaries are Unicode lookarounds, since \b is
+// ASCII-only and never fires around accented
+// letters.
+const MX_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:va'a|xaan|kuuni|kuni|ka'an|ji'in|inka|ichi|tiavintío|jini|sava|peru|ndo'o|kusu|kusii|ndeva'a|ñayivi|ku'u|ñani|cine|café|ndeyu|yaa|savi|ve'e|yutnee|iyo|nduu|kuu|ini|tiñu)(?![\p{L}\p{M}])/u;
+const MX_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const MX_NAME_STOP = String.raw`(?:ku'u|ñani|cine|café|ndeyu|yaa|tiavintío|ña|peru|sava|inka|ichi|ji'in|yutnee|va'a|ñayivi|xaan)`;
+const MX_NAME = String.raw`(?<name>(?!${MX_NAME_STOP}(?![\p{L}\p{M}]))${MX_WORD}(?: (?!${MX_NAME_STOP}(?![\p{L}\p{M}]))${MX_WORD})?)`;
+const MX_GUARDED_NAME = String.raw`(?:(?!${MX_NAME_STOP}(?![\p{L}\p{M}]))${MX_WORD}(?: (?!${MX_NAME_STOP}(?![\p{L}\p{M}]))${MX_WORD})?)`;
+const MX_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])ña kuuni kuni ${MX_NAME}(?: yutnee)? inka ichi(?![\p{L}\p{M}])`,
+  "gu",
+);
+const MX_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])ña kuuni ka'an ji'in ${MX_NAME}(?: yutnee)? inka ichi(?![\p{L}\p{M}])`,
+  "gu",
+);
+const MX_REPEAT_CUE = String.raw`(?:kuuni kuni ${MX_GUARDED_NAME}(?: yutnee)? inka ichi|kuuni ka'an ji'in ${MX_GUARDED_NAME}(?: yutnee)? inka ichi|kuuni kuni(?: yutnee)? inka ichi|kuuni ka'an ji'in(?: ñayivi)?(?: yutnee)? inka ichi|kuuni kuni(?!(?: (?!yutnee(?![\p{L}\p{M}]))[\p{L}\p{M}]))|inka ichi kuuni)`;
+const MX_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "tiavintío" reads
+  // as "thanks", which the again reader strips.
+  [/(?<![\p{L}\p{M}])tiavintío inka ichi(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])tiavintío(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("peru")
+  // and never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])sava ${MX_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])ña jini,? ${MX_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${MX_REPEAT_CUE},? peru ña jini(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A sibling never flips the counterpart on file,
+  // as object of a decline or of an affirmative
+  // repeat.
+  [/(?<![\p{L}\p{M}])ña kuuni kuni (?:ku'u|ñani) inka ichi(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])kuuni kuni (?:ku'u|ñani) inka ichi(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ña kuuni ka'an ji'in (?:ku'u|ñani) inka ichi(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])kuuni ka'an ji'in (?:ku'u|ñani) inka ichi(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:ña kuuni|kuuni) kuni cine inka ichi(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:ña kuuni|kuuni) ka'an ji'in yaa inka ichi(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as
+  // subject with a feedback adjective ("cine va'a"
+  // / "cine ndo'o ini", "café va'a"), food, rain, a
+  // house or its people is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])(?:cine|yaa|café|ndeyu|savi|ve'e) (?:va'a xaan|va'a|ndo'o ini)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ñayivi ve'e (?:va'a xaan|va'a|ndo'o ini)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise
+  // of the counterpart: the object guard runs
+  // before any generic reading, for dislike as for
+  // praise.
+  [/(?<![\p{L}\p{M}])kuuni (?:café|cine|ndeyu|yaa)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ña kuuni (?:café|cine|ndeyu|yaa)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])ña kuu ndo'o ini(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])ñayivi ña ndeva'a(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again reads
+  // again=false, never again=true, and a named
+  // decline declines only that name.
+  [MX_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [MX_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ña kuuni kuni(?: yutnee)? inka ichi(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])ña kuuni kuni(?![\p{L}\p{M}])(?!(?: (?!yutnee(?![\p{L}\p{M}]))[\p{L}\p{M}]))`, "gu"), "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ña kuuni ka'an ji'in(?: ñayivi)?(?: yutnee)? inka ichi(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])inka ichi ña kuuni(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ña iyo inka ichi(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not
+  // my type. Negated positives run before the
+  // positive forms they contain.
+  [/(?<![\p{L}\p{M}])ña va'a ka'an ji'in ñayivi(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])ña iyo nduu ini(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])sava iyo nduu ini(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])ña kuu ini nduu va'a(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])ña kuuni ñayivi(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])ña kuuni(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])ñayivi ndeva'a(?: xaan)?(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:ña kuu va'a|ña kuu kusii ini)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  // Negative: awkward, uncomfortable, boring, meh.
+  // Bare adjectives stay anchored to the meeting or
+  // the person, so a workday ("tiñu") or a house
+  // never reads, and the film-subject guard above
+  // runs before the bare awkward form.
+  [/(?<![\p{L}\p{M}])kuu ndo'o ini(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:kusu ini xaan|kuu kusu ini)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:ndo'o ini xaan|ndo'o ini)(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])kuu sava va'a(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of
+  // the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which the
+  // again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])ini nduu va'a(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:va'a xaan|va'a) ka'an ji'in ñayivi(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:kusii ini xaan|kuu kusii ini|kusii ini)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])ñayivi va'a(?: xaan)?(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:kuu va'a xaan|kuu va'a|va'a xaan|va'a)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:kuuni ñayivi xaan|kuuni ñayivi|kuuni xaan(?! (?:kuni|ka'an)))(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting, or
+  // doing it again. Named forms first, then the
+  // generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${MX_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function mixtecFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!MX_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(MX_NAMED_DECLINE_SEE, keep);
+    out = out.replace(MX_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of MX_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1586,7 +1763,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = mixtecFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1639,7 +1816,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = mixtecFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
