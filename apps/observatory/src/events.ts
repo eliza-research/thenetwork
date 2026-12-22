@@ -155,7 +155,7 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
         text = `Request ${action} in ${p.hours}h`;
         severity = "good";
       } else if (view === "RequestProbing") {
-        text = `Request: checking ${p.candidates ?? ""} candidates`.replace("  ", " ");
+        text = typeof p.candidates === "number" && Number.isInteger(p.candidates) && p.candidates >= 0 ? `Request: checking ${p.candidates} candidates` : "Request: checking candidates";
       } else {
         text = `Request waiting (${human(p.reason)})`;
         if (view === "RequestWaiting") severity = "warn";
