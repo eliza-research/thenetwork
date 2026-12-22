@@ -1571,6 +1571,207 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Popti' (Jakaltek) counterpart feedback,
+// read from one table: every cue is rewritten
+// to the canonical English shape the readers
+// below already read, so "kaw watx'", "watx'
+// tzoti' yetoj winaj", "mach lajan", "ya'
+// ink'ul", "chi woche wil hunelxa" and "mach
+// chi woche wil ana hunelxa" land in the same
+// positive / negative / again / decline
+// states as their English forms. The text is
+// NFC normalized first and runs of whitespace
+// collapse to one space, so a double-spaced
+// decline still declines, while the space
+// inside a two-word name is kept. Popti'
+// negation is the preposed particle "mach"
+// alone, with no closing particle wrapping
+// the frame ("mach chi woche wil ana
+// hunelxa", I do not want to see Ana again;
+// "mach chi woche tzoti' yetoj ana hunelxa";
+// "mach wotaj", I do not know, from "wotaj"
+// know; "mach watx'", it was not good; "mach
+// watx' ink'ul", my heart was not glad;
+// "mach lajan", not the same). The
+// intensifier "kaw" precedes what it
+// intensifies ("kaw watx'", "kaw watx'
+// ink'ul"), feelings pair a glad heart
+// ("watx' ink'ul" I am happy, "watx' kok'ul"
+// we are happy) with "ya' ink'ul" (sick at
+// heart), the person noun is "winaj" (man),
+// the talk frame carries the speech noun
+// "tzoti'" and the comitative "yetoj", the
+// name is the bare object after "wil" (I see)
+// or after "yetoj" (with) in "mach chi woche
+// tzoti' yetoj ana hunelxa", the optional
+// particle "pax" may sit before the repeat
+// cue, and "hunelxa" (again) closes the
+// frame, so a captured name is one or two
+// full Unicode tokens, matched literally and
+// only that name: "josé" is never read as
+// "jos", declining "robin" never declines
+// "rob", and an internal hyphen is part of
+// the name, so declining "alpha-beta" never
+// declines "beta" (or "alpha") alone. Guards
+// run first: gratitude ("yujwal tyoxh" is
+// thanks, not a repeat; "yujwal tyoxh
+// hunelxa" is thanks again), a hedge ("mach
+// wotaj, chi woche wil hunelxa", I do not
+// know) and a negated negative ("mach ya'
+// ink'ul", "mach yob' winaj") stay unread,
+// matching the English readers; a hedge
+// prefix before a meet-again cue never sets
+// again, the hedge consumes its repeat cue
+// for a named counterpart exactly as for an
+// unnamed one, never swallows a negated
+// decline, and stops at a contrast-clause
+// boundary, so "mach wotaj, pero chi woche
+// wil hunelxa" still reads as a yes. A
+// negated meet-again, with any refusal frame
+// ("mach chi woche wil hunelxa", "mach chi
+// woche tzoti' yetoj winaj hunelxa", "mach
+// hunelxa"), is a decline, never an again,
+// and is matched before the generic fallback,
+// so praise plus refusal still declines and
+// declining ana never declines marko. Praise
+// and dislike stay anchored to the meeting or
+// the person, and the unrelated-subject guard
+// runs before any generic reading: a film as
+// subject with a feedback adjective
+// ("pelikula watx'" / "pelikula mach watx'",
+// "kape watx'") is not counterpart
+// sentiment, and neither are food ("lohb'e"),
+// coffee, music, water ("ha'"), a house
+// ("na") or its people, work ("mulnajel"),
+// and a film or a parent ("mach chi woche
+// wil intxutx hunelxa", kin terms
+// "txutx"/"mam" with the first-person
+// possessive, or the affirmative "chi woche
+// wil intxutx hunelxa") never flips the
+// counterpart on file. Chemistry praise
+// ("watx' kok'ul", our hearts are glad)
+// rewrites to "really enjoyed", never "we
+// clicked", which the again reader reads as a
+// repeat. A body with no Popti' marker is
+// left untouched. Word boundaries are Unicode
+// lookarounds, since \b is ASCII-only and
+// never fires around accented letters.
+const PT_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:watx'|winaj|ink'ul|kok'ul|yetoj|chi woche|yujwal tyoxh|tzoti'|lajan|intxutx|inmam|pelikula|lohb'e|ha'|mulnajel|pero|yob'|k'umb'al|tx'ixaw|wotaj|hunelxa|son|kape|ya'|yekal)(?![\p{L}\p{M}])/u;
+const PT_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const PT_NAME_STOP = String.raw`(?:intxutx|inmam|pelikula|kape|lohb'e|son|yujwal|tyoxh|pero|pax|hunelxa|yetoj|watx'|winaj|kaw|mach|chi|woche|wil|tzoti')`;
+const PT_NAME = String.raw`(?<name>(?!${PT_NAME_STOP}(?![\p{L}\p{M}]))${PT_WORD}(?: (?!${PT_NAME_STOP}(?![\p{L}\p{M}]))${PT_WORD})?)`;
+const PT_GUARDED_NAME = String.raw`(?:(?!${PT_NAME_STOP}(?![\p{L}\p{M}]))${PT_WORD}(?: (?!${PT_NAME_STOP}(?![\p{L}\p{M}]))${PT_WORD})?)`;
+const PT_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])mach chi woche wil ${PT_NAME}(?: pax)? hunelxa(?![\p{L}\p{M}])`,
+  "gu",
+);
+const PT_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])mach chi woche tzoti' yetoj ${PT_NAME}(?: pax)? hunelxa(?![\p{L}\p{M}])`,
+  "gu",
+);
+const PT_REPEAT_CUE = String.raw`(?:chi woche wil ${PT_GUARDED_NAME}(?: pax)? hunelxa|chi woche tzoti' yetoj ${PT_GUARDED_NAME}(?: pax)? hunelxa|chi woche wil(?: pax)? hunelxa|chi woche tzoti' yetoj(?: winaj)?(?: pax)? hunelxa|chi woche wil(?!(?: (?!pax(?![\p{L}\p{M}]))[\p{L}\p{M}]))|hunelxa chi woche)`;
+const PT_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "yujwal tyoxh"
+  // reads as "thanks", which the again reader
+  // strips.
+  [/(?<![\p{L}\p{M}])yujwal tyoxh hunelxa(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])yujwal tyoxh(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named
+  // or unnamed: a hedge prefix before a
+  // meet-again cue consumes its repeat cue
+  // within its own clause, stopping at a
+  // contrast-clause boundary ("pero") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])mach wotaj,? ${PT_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${PT_REPEAT_CUE},? pero mach wotaj(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A parent never flips the counterpart on
+  // file, as object of a decline or of an
+  // affirmative repeat.
+  [/(?<![\p{L}\p{M}])mach chi woche wil (?:intxutx|inmam) hunelxa(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])chi woche wil (?:intxutx|inmam) hunelxa(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])mach chi woche tzoti' yetoj (?:intxutx|inmam) hunelxa(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])chi woche tzoti' yetoj (?:intxutx|inmam) hunelxa(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:mach chi woche wil|chi woche wil) pelikula hunelxa(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:mach chi woche tzoti' yetoj|chi woche tzoti' yetoj) son hunelxa(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as
+  // subject with a feedback adjective
+  // ("pelikula watx'" / "pelikula mach
+  // watx'", "kape watx'"), food, water,
+  // a house or its people is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])(?:pelikula|son|kape|lohb'e|ha'|na) (?:kaw watx'|watx'|mach watx'|k'umb'al)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])winaj yin na (?:kaw watx'|watx'|mach watx')(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not
+  // praise of the counterpart: the object guard
+  // runs before any generic reading, for
+  // dislike as for praise.
+  [/(?<![\p{L}\p{M}])chi woche (?:kape|pelikula|lohb'e|son)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])mach chi woche (?:kape|pelikula|lohb'e|son)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape
+  // the negation reader reads.
+  [/(?<![\p{L}\p{M}])mach ya' ink'ul(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])mach yob' winaj(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again
+  // reads again=false, never again=true, and a
+  // named decline declines only that name.
+  [PT_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [PT_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])mach chi woche wil(?: winaj)?(?: pax)? hunelxa(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])mach chi woche tzoti' yetoj(?: winaj)?(?: pax)? hunelxa(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])mach chi woche wil(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])hunelxa mach chi woche(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])mach hunelxa(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common,
+  // not my type. Negated positives run before
+  // the positive forms they contain.
+  [/(?<![\p{L}\p{M}])mach watx' tzoti' yetoj winaj(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])mach lajan(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])jab' lajan(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])mach watx' kok'ul(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])mach chi woche winaj(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:kaw )?yob' winaj(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:mach watx'|mach watx' ink'ul)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  [/(?<![\p{L}\p{M}])mach chi woche(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  // Negative: awkward, uncomfortable, boring,
+  // meh. Bare adjectives stay anchored to the
+  // meeting or the person, so a workday
+  // ("mulnajel") or a house never reads, and
+  // the film-subject guard above runs before
+  // the bare awkward form.
+  [/(?<![\p{L}\p{M}])(?:kaw )?ya' ink'ul(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:kaw k'umb'al|k'umb'al)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:kaw )?tx'ixaw(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])jab' watx'(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise
+  // of the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which
+  // the again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])watx' kok'ul(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:kaw watx'|watx') tzoti' yetoj winaj(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:kaw watx' ink'ul|watx' ink'ul)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:kaw watx' winaj|watx' winaj)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:kaw watx'|watx')(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:kaw chi woche winaj|chi woche winaj)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting,
+  // or doing it again. Named forms first, then
+  // the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${PT_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function poptiFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!PT_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(PT_NAMED_DECLINE_SEE, keep);
+    out = out.replace(PT_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of PT_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1586,7 +1787,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = poptiFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1639,7 +1840,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = poptiFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
