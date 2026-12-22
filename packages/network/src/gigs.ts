@@ -155,17 +155,16 @@ const NATURAL_GIG_OFFERER_RE = /\b(?:(?:i'?m|i\s+am|im)\s+an?\s+(?:photographer|
 export function parseNaturalGigIntent(body: string): NaturalGigIntent | undefined {
   const t = body.replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
   if (!t || detectGigScam(t)) return undefined;
-  const negated = (match: RegExpExecArray | null): boolean => {
-    if (!match) return false;
+  const negated = (match: RegExpExecArray): boolean => {
     const clause = t.slice(0, match.index).split(/[,.;!?]/).pop() ?? "";
     const words = clause.trim().toLowerCase().split(/\s+/).filter(Boolean).slice(-4);
     return words.some(word => /^(?:not|never|no|don't|do\s+not|doesn't|didn't|isn't|aren't|won't|can't|cannot)$/.test(word))
       || /\bdo not$/.test(words.join(" "));
   };
-  const seekingMatch = NATURAL_GIG_SEEKER_RE.exec(t);
-  const offeringMatch = NATURAL_GIG_OFFERER_RE.exec(t);
-  const seeking = seekingMatch !== null && !negated(seekingMatch);
-  const offering = offeringMatch !== null && !negated(offeringMatch);
+  const anyUnnegated = (re: RegExp): boolean =>
+    [...t.matchAll(new RegExp(re.source, "gi"))].some(match => !negated(match));
+  const seeking = anyUnnegated(NATURAL_GIG_SEEKER_RE);
+  const offering = anyUnnegated(NATURAL_GIG_OFFERER_RE);
   if (!seeking && !offering) return undefined;
   const draft = parseGigPosting(t);
   return {

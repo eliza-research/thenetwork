@@ -24,4 +24,16 @@ describe("natural gig intent negation", () => {
     expect(parseNaturalGigIntent("looking for a freelance gig")).toMatchObject({ side: "seeking" });
     expect(parseNaturalGigIntent("I'm a photographer selling portraits")).toMatchObject({ side: "offering" });
   });
+
+  test("a later unrefused mention wins over an earlier refused one", () => {
+    expect(
+      parseNaturalGigIntent("I don't need a gig this week. Actually I am looking for a paid gig next weekend"),
+    ).toMatchObject({ side: "seeking" });
+    expect(
+      parseNaturalGigIntent("I am not only looking for gigs, I need gig work too"),
+    ).toMatchObject({ side: "seeking" });
+    expect(
+      parseNaturalGigIntent("I don't need a gig today, but I need a gig tomorrow"),
+    ).toMatchObject({ side: "seeking" });
+  });
 });
