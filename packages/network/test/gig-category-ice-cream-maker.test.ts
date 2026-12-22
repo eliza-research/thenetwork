@@ -55,6 +55,10 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("Need an ice cream maker?")).toBe(false);
 });
 
+test("audience-only ice cream makers do not set the category", () => {
+  expect(parseGigPosting("post a gig: need a helper for two ice cream makers").category).toBeUndefined();
+});
+
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a welder in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
