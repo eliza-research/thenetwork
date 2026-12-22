@@ -461,6 +461,23 @@ describe.skipIf(!pgAvailable)("unified 1-account UX, shared profile sync, hub po
     const dedupSync = await dedupSyncRes.json() as { ok: boolean; status: string; suggestionCount: number; batchId: string | null };
     expect(dedupSync).toMatchObject({ ok: true, status: "connected", suggestionCount: 0, batchId: null });
 
+    // A decided suggestion stays decided after its batch expires: deleting the
+    // auto-saved ceramics fact and expiring the batch must not let the next
+    // sync resurrect it as a fresh confirmed fact.
+    await sql.begin(async tx => {
+      await tx`select set_config('app.app_id', 'ntwrk', true)`;
+      await tx`delete from network.facets
+        where app_id = 'ntwrk' and id like 'source-suggestion:%'
+          and value = 'Weekly Wednesday evening ceramics class'`;
+      await tx`update platform.profile_suggestion_batches
+        set expires_at = ${new Date(clock.now() - HOUR)}
+        where app_id = 'ntwrk'`;
+    });
+    const afterExpirySyncRes = (await apiReq("POST", "/api/sources/google/sync", { timezone: "America/New_York" }, sid))!;
+    expect(afterExpirySyncRes.status).toBe(200);
+    const afterExpirySync = await afterExpirySyncRes.json() as { ok: boolean; status: string; suggestionCount: number; batchId: string | null };
+    expect(afterExpirySync).toMatchObject({ ok: true, status: "connected", suggestionCount: 0, batchId: null });
+
     // Transient upstream 503 during sync MUST NOT revert status = 'connected'
     googleScanBehavior = "error_503";
     const errSyncRes = (await apiReq("POST", "/api/sources/google/sync", {}, sid))!;
