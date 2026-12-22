@@ -594,6 +594,72 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
     }
   }, T);
 
+  test("soft_priority_vouch direct solo request is answered and replays without external fallback quota", async () => {
+    const clock = new SimClock(WED_14_NYC);
+    const svc = new NetworkService({
+      url: dbUrl,
+      clock,
+      vouchingMode: "soft_priority_vouch",
+      env: {
+        PLATFORM_ENV: "dev",
+        SERVICE_TURN_SECRET: TURN_SECRET,
+        NETWORK_EXTERNAL_FALLBACK: "1",
+      },
+      networks: [{ id: "friendship:nyc" }],
+      reviewJudge: simulatedServiceJudge({ exceptions: true }),
+      notify: false,
+      log: () => {},
+    });
+    await svc.start();
+    try {
+      expect(svc.runtimeFor("friendship")!.net.quietProactiveEnabled()).toBe(true);
+      const phone = "+12125550241";
+      const joined = await svc.accounts.join(APPS.friendship, { e164: phone, personId: null }, {
+        firstName: "Nora", age: 29, homeCity: "nyc", consent: { sms: true, wording: APPS.friendship.consent.text },
+      });
+      expect(joined.ok).toBe(true);
+      if (!joined.ok) return;
+      const reqPayload: TurnRequest = {
+        messageId: "turn-quiet-fallback-replay-1",
+        app: publicAppId("friendship"),
+        from: phone,
+        to: null,
+        channel: "blooio",
+        transport: "imessage",
+        text: "anything fun tonight",
+        receivedAt: clock.now(),
+      };
+      const signed = await signTurn(reqPayload);
+      const first = await svc.fetch(new Request(`http://localhost${TURN_PATH}`, {
+        method: "POST",
+        headers: signed.headers,
+        body: signed.body,
+      }));
+      expect(first.status).toBe(200);
+      const firstJson = (await first.json()) as { replies: string[] };
+      expect(firstJson.replies).toHaveLength(1);
+      expect(firstJson.replies[0]).not.toContain("Found outside The Network");
+
+      clock.advance(5_000);
+      const replay = await svc.fetch(new Request(`http://localhost${TURN_PATH}`, {
+        method: "POST",
+        headers: signed.headers,
+        body: signed.body,
+      }));
+      expect(replay.status).toBe(200);
+      const replayJson = (await replay.json()) as { replies: string[] };
+      expect(replayJson.replies).toEqual(firstJson.replies);
+
+      const shown = await sql<{ n: number }[]>`
+        select count(*)::int as n from network.external_rec_feedback
+        where app_id = 'friendship' and member_id = ${joined.membership.memberId} and action = 'shown'
+      `;
+      expect(shown[0]!.n).toBe(0);
+    } finally {
+      await svc.close();
+    }
+  }, T);
+
   test("join converts matching external prospect, closes sourcing ticket, enforces ALLOWED_SOURCING_TRANSITIONS, and tracks recontact_count", async () => {
     const clock = new SimClock(WED_14_NYC);
     const svc = new NetworkService({

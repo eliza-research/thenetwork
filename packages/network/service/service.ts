@@ -6085,9 +6085,7 @@ export class NetworkService implements RuntimeHost {
             rt.unit.atomicReply = "travel_presence";
             rt.collectedMemberReply(memberId, `sys:${rowId}`, body, "travel_presence");
           } else if (soloEvents) {
-            const useFallback = this.env.NETWORK_EXTERNAL_FALLBACK === "1" || this.env.NETWORK_EXTERNAL_FALLBACK === "true"
-              ? this.fallback
-              : undefined;
+            const useFallback = this.externalFallbackEnabled(rt) ? this.fallback : undefined;
             const reply = await soloConciergeReply(tx, accounts, owner, soloEvents, now, ev.receivedAt, useFallback, {
               statedArea: n.member(memberId).learned.area,
               excludeMessageId: `sys:${rowId}`,
@@ -9003,7 +9001,7 @@ export class NetworkService implements RuntimeHost {
         const rt = handled.app && handled.memberId ? await this.runtimeOfMember(handled.app, handled.memberId) : undefined;
         const memberId = handled.memberId;
         const period = soloConciergeRequest(input.text);
-        const useFallback = this.externalFallbackEnabled() ? this.fallback : undefined;
+        const useFallback = this.externalFallbackEnabled(rt) ? this.fallback : undefined;
         const live = rt && memberId && period && await rt.readState(n => n.exportState().members.find(m => m.id === memberId)?.learned.area)
           .then(statedArea => rt.scoped(tx => soloConciergeReply(
           tx,
