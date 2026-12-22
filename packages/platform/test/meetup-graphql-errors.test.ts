@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { SimClock } from "@thenetwork/core";
-import { MeetupEventsProvider } from "../src/external-recs/index.ts";
+import { CompositeExternalRecProvider, MeetupEventsProvider } from "../src/external-recs/index.ts";
 
 const START_MS = Date.UTC(2026, 10, 15, 14, 0, 0);
 
@@ -82,5 +82,37 @@ describe("Meetup GraphQL errors in a 200 response", () => {
     );
     expect(res.ok).toBe(true);
     expect(res.candidates).toEqual([]);
+  });
+});
+
+describe("Meetup GraphQL errors-only 200 pacing in the composite", () => {
+  test("without Retry-After, a second query at the same instant is paced instead of refetching", async () => {
+    let fetches = 0;
+    const composite = new CompositeExternalRecProvider({
+      clock: new SimClock(START_MS),
+      providers: [new MeetupEventsProvider()],
+      allowLiveNetwork: true,
+      env: { MEETUP_OAUTH_ACCESS_TOKEN: "test-token" },
+      fetchImpl: async () => {
+        fetches += 1;
+        return new Response(JSON.stringify({ errors: [{ message: "OAuth token expired" }], data: null }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+    const opts = {
+      appId: "friendship",
+      city: "nyc",
+      domain: "friendship",
+      kind: "ExtPublicEvent",
+      memberAge: 28,
+      candidateTags: [],
+    } as const;
+    const first = await composite.query(opts);
+    expect(first.blockedReason).toBe("meetup_graphql_error");
+    const second = await composite.query(opts);
+    expect(second.blockedReason).toBe("aimd_backoff");
+    expect(fetches).toBe(1);
   });
 });
