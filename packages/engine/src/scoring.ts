@@ -145,7 +145,7 @@ function parseAvailabilityValueMask(raw: string): { stated: number; refused: num
     const after = clause.slice(cue.index + cue[0].length);
     const beforeHas = parseSlotTokenMask(before) !== 0;
     const afterHas = parseSlotTokenMask(after) !== 0
-      || after.toLowerCase().split(/[^a-z]+/).some(w => SLOT_PARTS[w]);
+      || after.toLowerCase().split(/[^a-z]+/).some(w => SLOT_PARTS[w] !== undefined);
     if (beforeHas && afterHas) {
       addClause(before, false);
       addClause(after, true);

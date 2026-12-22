@@ -60,6 +60,11 @@ describe("availability slot mask", () => {
     expect(overlap([], "busy Monday, free Thursday evening", [], "mon morning")).toBe(0);
     expect(overlap([], "busy Monday, free Thursday evening", [], "thu evening")).toBeGreaterThan(0);
     expect(overlap([], "free weekends, not evenings", [], "sat evening")).toBe(0);
+    expect(overlap([], "free weekends, not mornings", [], "sat morning")).toBe(0);
+    expect(overlap([], "free weekends, not mornings", [], "sun morning")).toBe(0);
+    expect(overlap([], "free weekends, not mornings", [], "sat evening")).toBeGreaterThan(0);
+    expect(overlap([], "free weekends not mornings", [], "sat morning")).toBe(0);
+    expect(overlap([], "free weekends not mornings", [], "sat evening")).toBeGreaterThan(0);
     expect(overlap([], "free weekends except sun morning", [], "sun morning")).toBe(0);
     expect(overlap([], "free weekends except sun morning", [], "sat morning")).toBeGreaterThan(0);
     expect(overlap([], "not weekends", [], "sat morning")).toBeUndefined();
