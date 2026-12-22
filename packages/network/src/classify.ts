@@ -1571,6 +1571,186 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Guarani counterpart feedback, read from one
+// table: every cue is rewritten to the canonical
+// English shape the readers below already read, so
+// "oiko porãite", "rojoaju porã",
+// "ndaipóri mba'e ojoajúva", "añeñandu vai",
+// "aipota ñañombyaty jey" and
+// "ana pe ahecha jey ndaipotái" land
+// in the same positive / negative / again /
+// decline states as their English forms. The text
+// is NFC normalized first and runs of whitespace
+// collapse to one space, so a double-spaced
+// decline still declines, while the space inside a
+// two-word name is kept. A name stands before its
+// postposition in "ana pe ahecha jey ndaipotái" /
+// "ana ndive ñañombyaty jey ndaipotái" /
+// "ana ndive añe'ẽ jey ndaipotái" ("ana marie pe"
+// keeps the whole name), so a captured name is one
+// or two full Unicode tokens there, matched
+// literally and only that name: "josé" is never
+// read as "jos", declining "robin" never declines
+// "rob", and an internal hyphen is part of the
+// name, so declining "alpha-beta" never declines
+// "beta" (or "alpha") alone. Guards run first:
+// gratitude ("aguyje" is thanks, not a repeat;
+// "aguyje jey" is thanks again), a hedge
+// ("ndaikuaái, aipota ñañombyaty jey", "ikatúne
+// aipota ahecha jey", "ndaikuaái, ana pe aipota
+// ahecha jey") and a negated negative
+// ("ndaivaíri va'ekue", "ndaha'éi nde reko vai")
+// stay unread, matching the English readers; a
+// hedge prefix before a meet-again cue never sets
+// again, the hedge consumes its repeat cue for a
+// named counterpart exactly as for an unnamed
+// one, never swallows a negated decline, and stops
+// at a contrast-clause boundary, so "ndaikuaái,
+// hákatu aipota ñañombyaty jey" still reads as a
+// yes. A negated meet-again, with any refusal
+// frame ("ahecha jey ndaipotái", "ñañombyaty jey
+// ndaipotái", "añe'ẽ jey ndaipotái"), is a
+// decline, never an again, and is matched before
+// the generic fallback, so praise plus refusal
+// still declines and declining ana never declines
+// marko. Praise and dislike stay anchored to the
+// meeting or the person, and the unrelated-subject
+// guard runs before any generic reading: a film as
+// subject with a feedback adjective ("ta'anga mýi
+// iporãite va'ekue" / "ta'anga mýi ivaí va'ekue",
+// "kafe iporãite") is not counterpart sentiment,
+// and neither are food, coffee, music, weather, a
+// venue or its staff, and a film or a sibling
+// ("che ryvy pe ahecha jey ndaipotái", or the
+// affirmative "che ryvy pe aipota ahecha jey")
+// never flips the counterpart on file. Chemistry
+// praise ("rojoaju porã") rewrites to "really
+// enjoyed", never "we clicked", which the again
+// reader reads as a repeat. A body with no Guarani
+// marker is left untouched. Word boundaries are
+// Unicode lookarounds, since \b is ASCII-only and
+// never fires around accented letters.
+const GN_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:ñañombyaty|añe'ẽ|ahecha|aipota|ndaipotái|jey|aguyje|aguyjeite|ndaikuaái|ikatúne|hákatu|oiko|iporãite|iporã|ivaí|ndaiporãi|avy'a|avy'aiterei|rojoaju|joaju|ojoajúva|ndaipóri|ndachevy'ái|nachembovy'ái|añeñandu|chemotĩ|chembokane'õ|ryvy|reindy|ta'anga|purahéi|kafe|tembi'u|mba'apohára|apyka|tenda|ko'ẽrõ|akane'õ|añembyahýi|peteĩnte|ambue|va'ekue|porãite|ñañe'ẽ|ropuka|ñapuka|reko|ndaha'éi|ndaivaíri|nachemotĩri|sa'i|nde|porã|vai|ñe'ẽ)(?![\p{L}\p{M}])/u;
+const GN_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const GN_NAME_STOP = String.raw`(?:che|ryvy|reindy|ryke'y|kypy'y|ta'anga|mýi|purahéi|kafe|tembi'u|aguyje|aguyjeite|ndaikuaái|ikatúne|hákatu|aipota|ndaipotái|ahecha|ñañombyaty|añe'ẽ|jey|pe|ndive|ko'ẽrõ|ambue)`;
+const GN_NAME = String.raw`(?<name>(?!${GN_NAME_STOP}(?![\p{L}\p{M}]))${GN_WORD}(?: (?!${GN_NAME_STOP}(?![\p{L}\p{M}]))${GN_WORD})?)`;
+const GN_GUARDED_NAME = String.raw`(?:(?!${GN_NAME_STOP}(?![\p{L}\p{M}]))${GN_WORD}(?: (?!${GN_NAME_STOP}(?![\p{L}\p{M}]))${GN_WORD})?)`;
+const GN_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${GN_NAME} pe ahecha jey ndaipotái(?![\p{L}\p{M}])`,
+  "gu",
+);
+const GN_NAMED_DECLINE_MEET = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${GN_NAME} ndive ñañombyaty jey ndaipotái(?![\p{L}\p{M}])`,
+  "gu",
+);
+const GN_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${GN_NAME} ndive añe'ẽ jey ndaipotái(?![\p{L}\p{M}])`,
+  "gu",
+);
+const GN_REPEAT_CUE = String.raw`(?:aipota (?:ñañombyaty|ahecha|añe'ẽ) jey|${GN_GUARDED_NAME} pe aipota ahecha jey|${GN_GUARDED_NAME} ndive aipota (?:ñañombyaty|añe'ẽ) jey|aipota ambue ñañombyaty)`;
+const GN_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "aguyje" reads as
+  // "thanks", which the again reader strips.
+  [/(?<![\p{L}\p{M}])(?:aguyje jey|jey aguyje|aguyjeite jey)(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:aguyjeite|aguyje)(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary
+  // ("hákatu") and never swallowing a negated
+  // decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])ikatúne ${GN_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])ndaikuaái,? ${GN_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${GN_REPEAT_CUE},? hákatu ndaikuaái(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A sibling never flips the counterpart on file,
+  // as object of a decline or of an affirmative
+  // repeat.
+  [/(?<![\p{L}\p{M}])che (?:ryvy|reindy|ryke'y|kypy'y) pe ahecha jey ndaipotái(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])che (?:ryvy|reindy|ryke'y|kypy'y) pe aipota ahecha jey(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])che (?:ryvy|reindy|ryke'y|kypy'y) ndive ñañombyaty jey ndaipotái(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])che (?:ryvy|reindy|ryke'y|kypy'y) ndive aipota ñañombyaty jey(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ta'anga mýi pe aipota ahecha jey(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ta'anga mýi pe ahecha jey ndaipotái(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])purahéi pe aipota añe'ẽ jey(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as
+  // subject with a feedback adjective ("ta'anga
+  // mýi iporãite va'ekue" / "ta'anga mýi ivaí
+  // va'ekue", "kafe iporãite"), food, weather, a
+  // venue or its staff is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])(?:ta'anga mýi|purahéi|kafe|tembi'u|ára|tenda|apyka) (?:iporãite va'ekue|iporãite|iporã|ivaí va'ekue|ivaí|ndaiporãi va'ekue|ndaiporãi)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])mba'apohára (?:porãite|porã|reko vai)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise
+  // of the counterpart: the object guard runs
+  // before any generic reading, for dislike as for
+  // praise.
+  [/(?<![\p{L}\p{M}])aipota (?:kafe|ta'anga mýi|tembi'u|purahéi)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ndaipotái (?:kafe|ta'anga mýi|tembi'u|purahéi)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])ndaivaíri va'ekue(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  [/(?<![\p{L}\p{M}])ndaha'éi nde reko vai(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])nachemotĩri(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])ndaipóri chemotĩ(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again reads
+  // again=false, never again=true, and a named
+  // decline declines only that name.
+  [GN_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [GN_NAMED_DECLINE_MEET, "don't want to meet them again"],
+  [GN_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:ahecha|ñañombyaty|añe'ẽ) jey ndaipotái(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])peteĩnte(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ndaipotái ambue ñañombyaty(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not
+  // my type. Negated positives run before the
+  // positive forms they contain.
+  [/(?<![\p{L}\p{M}])ndaipóri joaju(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])ndaipóri mba'e ojoajúva(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])sa'i ojoajúva(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])ndaha'éi che tipo(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:ndachevy'ái|nachembovy'ái)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:nde reko vai|nde ñe'ẽ vai)(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:ndaiporãi va'ekue|oiko vai|ivaí va'ekue)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  // Negative: awkward, uncomfortable, boring, meh.
+  // Bare adjectives stay anchored to the meeting or
+  // the person, so a self state ("akane'õ") or a
+  // chair never reads, and the film-subject guard
+  // above runs before the bare boring form.
+  [/(?<![\p{L}\p{M}])(?:añeñandu vai|chemotĩ)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])chembokane'õ(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])oiko sa'i porã(?![\p{L}\p{M}])/gu, "was mid"],
+  [/(?<![\p{L}\p{M}])ndaiporãi va'ekue,? chemotĩ(?![\p{L}\p{M}])/gu, "awkward"],
+  // Positive: chemistry, easy talk, fun, praise of
+  // the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which the
+  // again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:rojoaju porã|rojoaju porãite)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:ñañe'ẽ hasy'ỹre|ñañe'ẽ porã)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:ñapuka heta|ropuka heta)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:oiko porãite|oiko porã|iporãite va'ekue|ñañombyaty iporãite va'ekue)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])nde (?:porãite|porã|vy'a)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:avy'aiterei|avy'a|añeñandu porã)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting, or
+  // doing it again. Named forms first, then the
+  // generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${GN_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function guaraniFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!GN_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(GN_NAMED_DECLINE_SEE, keep);
+    out = out.replace(GN_NAMED_DECLINE_MEET, keep);
+    out = out.replace(GN_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of GN_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1586,7 +1766,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = guaraniFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1639,7 +1819,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = guaraniFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
