@@ -24,7 +24,7 @@ test.each(["vegetarian", "smoke_free"])(
       servesVegan: false,
       isSmokeFree: false,
     };
-    const hooks = loveHooks(undefined, "nyc", () => [venue]);
+    const hooks = loveHooks(undefined, "nyc", () => [venue] as never);
     const facet = (memberId: string, tags: string[]) => ({
       id: `${memberId}:${tags.join(":")}`, memberId, kind: "fact", value: tags[0], tags,
       scope: "agent_private", provenance: "said", confidence: 1, validFrom: 0,
