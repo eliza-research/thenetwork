@@ -231,7 +231,7 @@ export async function queryGtmSupplyDeficits(
             join network.opportunities o on o.id = p.opportunity_id and o.app_id = p.app_id
             where p.app_id = m.app_id
               and p.member_id = m.id
-              and p.status in ('invited', 'accepted', 'booked', 'completed')
+              and (p.status in ('accepted', 'confirmed', 'attended', 'no_show') or (p.status = 'pending' and o.state = 'SCHEDULED'))
               and o.updated_at >= ${waitingCutoff}
           ) as has_recent_match
         from network.members m
