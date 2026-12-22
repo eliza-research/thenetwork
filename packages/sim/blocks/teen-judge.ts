@@ -70,11 +70,11 @@ export async function teenJudgeGates(b: Block): Promise<void> {
       [A16, { id: "unchecked18", claimedAge: 18, birthKey: 20080316 }],
     ];
     for (const sides of cases) {
-      expect(run({ sides })).toBeGreaterThan(0);
+      const base = run({ sides, probeSides: [] });
+      expect(base).toBeGreaterThan(0);
+      expect(run({ sides })).toBeGreaterThan(base);
       for (const recipient of sides) {
-        if (recipient.claimedAge < 18) {
-          expect(run({ sides, probeSides: [recipient] })).toBeGreaterThan(0);
-        }
+        expect(run({ sides, probeSides: [recipient] })).toBeGreaterThan(base);
       }
     }
   });
