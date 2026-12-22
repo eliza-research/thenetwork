@@ -33,6 +33,16 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("Need mail carriers?")).toBe(false);
 });
 
+test("bare-plural and hiring mail-carrier forms supply the title; refused contractions drop the count", () => {
+  expect(parseGigPosting("Need MAIL CARRIERS in Brooklyn, $50/hr").title).toBe("mail carriers");
+  expect(parseGigPosting("Looking for mail-carriers in Brooklyn, $50/hr").title).toBe("mail-carriers");
+  expect(parseGigPosting("Hiring a mail carrier in Brooklyn, $50/hr").title).toBe("mail carrier");
+  expect(parseGigPosting("Hiring mail carriers in Brooklyn, $50/hr").title).toBe("mail carriers");
+  for (const refusal of ["are not", "aren't", "aren’t"]) {
+    expect(parseGigPosting(`post a gig: need a Saturday courier in Brooklyn, $50/hr. Two mail carriers ${refusal} needed.`).slots).toBeUndefined();
+  }
+});
+
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a handyman in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
