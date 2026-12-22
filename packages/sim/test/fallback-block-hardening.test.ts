@@ -10,6 +10,9 @@ describe("fallback block hardening", () => {
     expect(isScamExternalText("Saturday morning park run and coffee")).toBe(false);
 
     expect(isAdultOnlyExternalText("21+ rooftop cocktail tasting mixer")).toBe(true);
+    expect(isAdultOnlyExternalText("21+ rooftop")).toBe(true);
+    expect(isAdultOnlyExternalText("18+ event")).toBe(true);
+    expect(isAdultOnlyExternalText("18+ social")).toBe(true);
     expect(isAdultOnlyExternalText("All-ages community library book swap")).toBe(false);
   });
 
