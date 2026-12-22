@@ -116,10 +116,13 @@ export function loadConfig(e: Env = process.env, argv: string[] = []): BackendCo
     environment: declaredEnvironment(e.PLATFORM_ENV ?? "", e.NODE_ENV ?? ""), production, database: Boolean(databaseUrl),
     migrate: migrateOnBoot, migrationUrl: Boolean(e.MIGRATION_DATABASE_URL),
     sameLoginUrl: Boolean(e.MIGRATION_DATABASE_URL && databaseUrl && e.MIGRATION_DATABASE_URL === databaseUrl),
-    turnstile: Boolean(e.TURNSTILE_SECRET_KEY), turnstileSite: Boolean(e.TURNSTILE_SITE_KEY?.trim()), proxyLength: proxySecret?.length ?? 0,
-    hashLength: e.PLATFORM_HASH_KEY?.length ?? 0, sessionLength: sessionSecret.length,
-    sessionIsHashKey: sessionSecret !== "" && sessionSecret === e.PLATFORM_HASH_KEY,
-    leakKeyBytes: new TextEncoder().encode(e.LEAK_LABEL_KEY ?? "").length,
+    // Whitespace padding is not secret length: a blank-but-long value must refuse like a
+    // missing one (the site key above already trims).
+    turnstile: Boolean(e.TURNSTILE_SECRET_KEY?.trim()), turnstileSite: Boolean(e.TURNSTILE_SITE_KEY?.trim()),
+    proxyLength: proxySecret?.trim().length ?? 0,
+    hashLength: e.PLATFORM_HASH_KEY?.trim().length ?? 0, sessionLength: sessionSecret.trim().length,
+    sessionIsHashKey: sessionSecret.trim() !== "" && sessionSecret.trim() === e.PLATFORM_HASH_KEY?.trim(),
+    leakKeyBytes: new TextEncoder().encode((e.LEAK_LABEL_KEY ?? "").trim()).length,
     ...lineStaff, publicEventsLogin: Boolean(e.NETWORK_PUBLIC_EVENTS_DATABASE_URL),
     modelProvider: models.modelProvider, devSwitch: devSwitches.length > 0,
   });
@@ -132,7 +135,7 @@ export function loadConfig(e: Env = process.env, argv: string[] = []): BackendCo
     throw new Error(`PLATFORM_ENV=${env} needs ${[...backendBootMessages(policy, otpProblems, devSwitches, models.unknown), ...(workersAi ? [workersAi] : []), ...(photoStorageProblem ? [photoStorageProblem] : [])].join("; ")}`);
   }
   const migrationUrl = e.MIGRATION_DATABASE_URL || (deployed ? undefined : databaseUrl);
-  if (proxySecretPrevious && proxySecretPrevious.length < SECRET_MIN) throw new Error(`PLATFORM_PROXY_SECRET_PREVIOUS must be at least ${SECRET_MIN} characters`);
+  if (proxySecretPrevious && proxySecretPrevious.trim().length < SECRET_MIN) throw new Error(`PLATFORM_PROXY_SECRET_PREVIOUS must be at least ${SECRET_MIN} characters`);
   const leakLabelKey = deployed ? e.LEAK_LABEL_KEY : undefined;
   const blooioWebhook = backendWebhookServed(e.NETWORK_CHANNEL ?? "");
 

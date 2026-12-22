@@ -71,6 +71,16 @@ describe("config", () => {
     expect(() => loadConfig({ PLATFORM_ENV: "prod", DATABASE_URL: "postgres://x@localhost/x" })).toThrow(/PLATFORM_ENV/);
   });
 
+  test("deployed: whitespace-only or whitespace-padded secrets refuse like missing ones", () => {
+    const blank = " ".repeat(40);
+    expect(() => loadConfig({ ...DEPLOYED, PLATFORM_SESSION_SECRET: blank })).toThrow(/PLATFORM_SESSION_SECRET/);
+    expect(() => loadConfig({ ...DEPLOYED, PLATFORM_HASH_KEY: blank })).toThrow(/PLATFORM_HASH_KEY/);
+    expect(() => loadConfig({ ...DEPLOYED, PLATFORM_PROXY_SECRET: blank })).toThrow(/PLATFORM_PROXY_SECRET/);
+    expect(() => loadConfig({ ...DEPLOYED, PLATFORM_SESSION_SECRET: `short${" ".repeat(40)}` })).toThrow(/PLATFORM_SESSION_SECRET/);
+    expect(() => loadConfig({ ...DEPLOYED, TURNSTILE_SECRET_KEY: blank })).toThrow(/TURNSTILE_SECRET_KEY/);
+    expect(() => loadConfig({ ...DEPLOYED, LEAK_LABEL_KEY: blank })).toThrow(/LEAK_LABEL_KEY/);
+  });
+
   test("deployed: migrations and the service use two logins (audit: the superuser URL made RLS moot)", async () => {
     expect(() => loadConfig({ ...DEPLOYED, MIGRATION_DATABASE_URL: undefined })).toThrow(/MIGRATION_DATABASE_URL/);
     expect(loadConfig({ ...DEPLOYED, MIGRATION_DATABASE_URL: undefined, MIGRATE_ON_BOOT: "0" }).migrateOnBoot).toBe(false);
