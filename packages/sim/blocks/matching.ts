@@ -101,14 +101,25 @@ const groupRow = (s: LaneStats, g: string) => {
   if (!row) { row = { searches: 0, exact: 0, kept: 0, members: 0, proposed: 0 }; s.byGroup.set(g, row); }
   return row;
 };
-function opennessFault(lane: MatchLane | undefined, members: readonly MemberId[], st: Stated): string | null {
+export function opennessFault(lane: MatchLane | undefined, members: readonly MemberId[], st: Stated): string | null {
   if (lane !== "Love" && lane !== "Friend" && lane !== "Cofounder") return null;
   for (let i = 0; i < members.length; i++) for (let j = i + 1; j < members.length; j++) {
     const a = members[i]!, b = members[j]!;
-    const ok = lane === "Love" ? mutuallyOpen(st.open.love.get(a)!, st.open.love.get(b)!)
-      : lane === "Cofounder" ? cofounderFactsFit(st.open.cofounder.get(a)!, st.open.cofounder.get(b)!)
-      : friendshipMutuallyOpen(st.open.friend.get(a) ?? { friendGender: "GenderUnstated", friendOpenness: "FriendshipWithAnyone" }, st.open.friend.get(b) ?? { friendGender: "GenderUnstated", friendOpenness: "FriendshipWithAnyone" });
-    if (!ok) return `${a} and ${b} are not open to each other`;
+    if (lane === "Love") {
+      const oa = st.open.love.get(a), ob = st.open.love.get(b);
+      if (!oa || !ob) return `${a} or ${b} is missing stated Love openness`;
+      if (!mutuallyOpen(oa, ob)) return `${a} and ${b} are not open to each other`;
+    } else if (lane === "Cofounder") {
+      const oa = st.open.cofounder.get(a), ob = st.open.cofounder.get(b);
+      if (!oa || !ob) return `${a} or ${b} is missing stated Cofounder openness`;
+      if (!cofounderFactsFit(oa, ob)) return `${a} and ${b} are not open to each other`;
+    } else {
+      const ok = friendshipMutuallyOpen(
+        st.open.friend.get(a) ?? { friendGender: "GenderUnstated", friendOpenness: "FriendshipWithAnyone" },
+        st.open.friend.get(b) ?? { friendGender: "GenderUnstated", friendOpenness: "FriendshipWithAnyone" },
+      );
+      if (!ok) return `${a} and ${b} are not open to each other`;
+    }
   }
   return null;
 }
@@ -185,7 +196,13 @@ function directed(w: World, a: MatchProfile, b: MatchProfile): number {
 }
 
 // spec/groupFormation.md, "A primary circle values every pair and keeps a narrow standing spread"
-function groupFault(w: World, lane: MatchLane, group: readonly MatchProfile[]): string | null {
+export function groupFault(w: World, lane: MatchLane, group: readonly MatchProfile[]): string | null {
+  if (group.length === 0) return "empty circle";
+  const seenMembers = new Set<MemberId>();
+  for (const member of group) {
+    if (seenMembers.has(member.memberId)) return `duplicate member ${member.memberId}`;
+    seenMembers.add(member.memberId);
+  }
   const { circlePairFloor, rules } = laneLimits(lane);
   for (let i = 0; i < group.length; i++) for (let j = i + 1; j < group.length; j++) {
     // circlePairFloor >= 0, so a pair without a value (noPairValue) always fails here.
@@ -196,6 +213,18 @@ function groupFault(w: World, lane: MatchLane, group: readonly MatchProfile[]): 
   const low = byStanding[0]!, high = byStanding[byStanding.length - 1]!;
   const allowed = rules.parityBand + low.uncertainty + high.uncertainty;
   return high.standing - low.standing > allowed ? `standing spread ${high.standing - low.standing} above ${allowed}` : null;
+}
+
+export function findCircleMemberOverlaps(groups: readonly (readonly MemberId[])[]): MemberId[] {
+  const seen = new Set<MemberId>();
+  const duplicates = new Set<MemberId>();
+  for (const group of groups) {
+    for (const id of group) {
+      if (seen.has(id)) duplicates.add(id);
+      else seen.add(id);
+    }
+  }
+  return [...duplicates];
 }
 
 function randomPairs(w: World, lane: MatchLane, count: number, seed: number): Pair[] {
@@ -320,9 +349,13 @@ async function engineGates(
       s.circleLow.push(circle.evidence.lowestPairValue);
       s.circleMean.push(circle.evidence.pairValueTotal / Math.max(1, circle.evidence.pairCount));
     }
+    for (const dupId of findCircleMemberOverlaps(groups)) {
+      fault(s.groupFaults, `${at}: member ${dupId} appears in multiple circles`);
+    }
     const laneMembers = new Set(own.map(q => q.memberId));
+    const placedUnique = new Set(groups.flat().filter(id => laneMembers.has(id)));
     s.placed.members += laneMembers.size;
-    s.placed.inCircle += groups.flat().filter(id => laneMembers.has(id)).length;
+    s.placed.inCircle += placedUnique.size;
     if (groups.length) {
       const labels = plantedLabels(truth);
       const random = randomGroups(groups.map(g => g.length), [...new Set(own.map(q => q.memberId))], `matching-${seed}-${lane}`);
