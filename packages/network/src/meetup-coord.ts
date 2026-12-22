@@ -679,6 +679,10 @@ export class MeetupCoordinator {
       || this.host.panicTriggered?.(meetupId, b, a) === true;
   }
 
+  private isBlockedPair(a: MemberId, b: MemberId): boolean {
+    return a !== b && (this.host.blocked(a, b) || this.host.blocked(b, a));
+  }
+
   private meetupHasPanicFor(meetup: MeetupCoordRecord, memberId: MemberId): boolean {
     return meetup.confirmed.some(other => other !== memberId && this.hasPanicWith(meetup.meetupId, memberId, other));
   }
@@ -766,7 +770,7 @@ export class MeetupCoordinator {
   }
 
   private validBackupForMeetup(meetup: MeetupCoordRecord, candidate: VenueRecord | undefined, nowMs: number, requireAllAges: boolean): candidate is VenueRecord {
-    if (!candidate || candidate.status !== "active" || isNameOnlyVenueListing(candidate)) return false;
+    if (!candidate || candidate.id === meetup.activeVenueId || candidate.status !== "active" || isNameOnlyVenueListing(candidate)) return false;
     if (requireAllAges && !isVenueAllAges(candidate)) return false;
     const meetAt = Math.max(nowMs, meetup.startMs);
     if (candidate.hours.length > 0 && !isVenueOpenAt(candidate, tzForCity(meetup.city), meetAt, 60).open) return false;
@@ -797,7 +801,7 @@ export class MeetupCoordinator {
     if (!arrival) return { handled: false, meetupId: meetup.meetupId, phase, relayedTo: [] };
 
     const sender = this.host.party(meetup.meetupId, senderId);
-    if (!sender || !sender.confirmed) return { handled: false, meetupId: meetup.meetupId, phase, relayedTo: [] };
+    if (!sender || !sender.confirmed || sender.optedOut) return { handled: false, meetupId: meetup.meetupId, phase, relayedTo: [] };
 
     const locatingAfterPartialMet = phase === "active_arrival" && meetup.mode === "group"
       && arrival.state === "met" && !arrival.wholeRosterMet && this.locatesGroupAfterPartialMet(meetup, senderId, body);
@@ -835,7 +839,7 @@ export class MeetupCoordinator {
             if (!rec || rec.optedOut || !canJoin(rec.age) || (!isMinor(rec.age) && rec.age !== ADULT_AGE)) continue;
             if (
               recipientId !== senderId &&
-              (this.host.blocked(senderId, recipientId) ||
+              (this.isBlockedPair(senderId, recipientId) ||
                 this.hasPanicWith(meetup.meetupId, senderId, recipientId))
             ) {
               continue;
@@ -927,7 +931,7 @@ export class MeetupCoordinator {
           if (!rec || rec.optedOut || !canBeMatched(rec.age)) continue;
           if (
             recipientId !== senderId &&
-            (this.host.blocked(senderId, recipientId) ||
+            (this.isBlockedPair(senderId, recipientId) ||
               this.hasPanicWith(meetup.meetupId, senderId, recipientId))
           ) {
             continue;
@@ -956,7 +960,7 @@ export class MeetupCoordinator {
         if (!rec || rec.optedOut || !canBeMatched(rec.age)) continue;
         if (
           recipientId !== senderId &&
-          (this.host.blocked(senderId, recipientId) ||
+          (this.isBlockedPair(senderId, recipientId) ||
             this.hasPanicWith(meetup.meetupId, senderId, recipientId))
         ) {
           continue;
@@ -1005,7 +1009,7 @@ export class MeetupCoordinator {
     for (const recipientId of recipients) {
       const rec = this.host.party(meetup.meetupId, recipientId);
       if (!rec) continue;
-      const panicTriggered = Boolean(this.host.panicTriggered?.(meetup.meetupId, senderId, recipientId));
+      const panicTriggered = this.hasPanicWith(meetup.meetupId, senderId, recipientId);
       if (panicTriggered) {
         blockedReason = "panic_triggered";
       }
@@ -1019,7 +1023,7 @@ export class MeetupCoordinator {
         anyMinorInEvent,
         senderConfirmed: sender.confirmed,
         recipientConfirmed: rec.confirmed,
-        blocked: this.host.blocked(senderId, recipientId),
+        blocked: this.isBlockedPair(senderId, recipientId),
         panicTriggered,
         senderOptedOut: sender.optedOut,
         recipientOptedOut: rec.optedOut,
@@ -1094,7 +1098,7 @@ export class MeetupCoordinator {
         const sender = this.host.party(meetup.meetupId, u.memberId);
         if (!sender) continue;
         const line = formatSingleUpdate(sender.firstName, u);
-        const panicTriggered = Boolean(this.host.panicTriggered?.(meetup.meetupId, u.memberId, recipientId));
+        const panicTriggered = this.hasPanicWith(meetup.meetupId, u.memberId, recipientId);
         const safety = this.passesSafety(line, line, u.memberId, recipientId, guards);
         const ok = evaluateArrivalRelaySafe({
           senderAge: sender.age ?? 0,
@@ -1102,7 +1106,7 @@ export class MeetupCoordinator {
           anyMinorInEvent,
           senderConfirmed: sender.confirmed,
           recipientConfirmed: rec.confirmed,
-          blocked: this.host.blocked(u.memberId, recipientId),
+          blocked: this.isBlockedPair(u.memberId, recipientId),
           panicTriggered,
           senderOptedOut: sender.optedOut,
           recipientOptedOut: rec.optedOut,
@@ -1171,6 +1175,7 @@ export class MeetupCoordinator {
           for (const id of this.preBriefRecipients(meetup)) {
             const rec = this.host.party(meetup.meetupId, id);
             if (!rec || rec.optedOut || !canJoin(rec.age) || (!isMinor(rec.age) && rec.age !== ADULT_AGE)) continue;
+            if (this.meetupHasPanicFor(meetup, id) || (meetup.confirmed.some(x => x !== id) && !meetup.confirmed.some(x => x !== id && !this.isBlockedPair(id, x)))) continue;
             const brief = `Heads up for ${when}: ${v.name}${addr}. Meet ${v.landmark}.`;
             if (this.host.send(id, brief, { meetupId: meetup.meetupId, kind: "pre_brief" }) === "deferred") held.push(id);
           }
@@ -1188,9 +1193,10 @@ export class MeetupCoordinator {
         const held: MemberId[] = [];
         for (const id of this.preBriefRecipients(meetup)) {
           const rec = this.host.party(meetup.meetupId, id);
-          if (!rec || rec.optedOut || !canBeMatched(rec.age)) continue;
-          const others = meetup.confirmed
-            .filter(x => x !== id && !this.host.blocked(id, x))
+          if (!rec || rec.optedOut || !canBeMatched(rec.age) || this.meetupHasPanicFor(meetup, id)) continue;
+          const peers = meetup.confirmed.filter(x => x !== id && !this.isBlockedPair(id, x) && !this.hasPanicWith(meetup.meetupId, id, x));
+          if (meetup.confirmed.some(x => x !== id) && peers.length === 0) continue;
+          const others = peers
             .map(x => this.host.party(meetup.meetupId, x)?.firstName)
             .filter((n): n is string => !!n);
           const withWho = others.length ? ` with ${others.join(", ")}` : "";
