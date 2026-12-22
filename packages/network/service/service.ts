@@ -9277,22 +9277,39 @@ export class NetworkService implements RuntimeHost {
       if (req.method === "POST" && path === "/vouching/seed") {
         const no = need(["admin"]); if (no) return no;
         const b = (await body(req) ?? {}) as Record<string, unknown>;
+        const trimmedMemberId = typeof b.memberId === "string" ? b.memberId.trim() : "";
         let personId: string | undefined;
-        if (typeof b.memberId === "string" && b.memberId.trim()) {
-          personId = await this.personOfMember(rt, b.memberId.trim() as MemberId);
+        if (trimmedMemberId) {
+          personId = await this.personOfMember(rt, trimmedMemberId as MemberId);
         } else if (typeof b.phone === "string") {
           const e164 = normalizePhone(b.phone);
           if (e164) personId = (await this.accounts.personFor(e164))?.id;
         }
         if (!personId) return json({ ok: false, error: "member_not_found" }, 404);
-        const allowance = typeof b.allowance === "number" && Number.isInteger(b.allowance) && b.allowance >= 0 && b.allowance <= 1000
-          ? b.allowance
-          : undefined;
+        if (b.allowance !== undefined && (typeof b.allowance !== "number" || !Number.isInteger(b.allowance) || b.allowance < 0 || b.allowance > 1000)) {
+          return json({ ok: false, error: "invalid_allowance" }, 400);
+        }
+        const allowance: number | undefined = b.allowance;
+        const [personRow] = await this.sql<{ id: string; lowest_age: number | null }[]>`
+          select id::text as id, lowest_age from platform.people
+          where id = ${personId}::uuid and deleted_at is null`;
+        if (!personRow) return json({ ok: false, error: "member_not_found" }, 404);
+        const phoneHashes = await this.people.phoneHashesOf(personId).catch(() => []);
+        let isBanned = await this.people.isBanned(phoneHashes[0] ?? "", personId);
+        for (let i = 1; !isBanned && i < phoneHashes.length; i++) {
+          if (await this.people.isBanned(phoneHashes[i]!, personId)) isBanned = true;
+        }
+        const safetyHeld = await this.accounts.hasActiveSafetyHoldOrQuarantine(personId);
+        if (isBanned || safetyHeld) return json({ ok: false, error: "member_blocked" }, 409);
+        const minorSignal = await this.people.minorSignalOpen(personId);
+        if (minorSignal || (personRow.lowest_age !== null && !canBeMatched(personRow.lowest_age))) {
+          return json({ ok: false, error: "under_age" }, 409);
+        }
         const granted = await this.vouching.grantSeedVoucher({ personId, allowance, reason: `staff:${user.id}` });
         for (const runtime of this.runtimes.values()) runtime.invalidateSnapshotCache();
         await this.audit.write({
           at: this.clock.now(), actor: user.id, roles: user.roles, action: "grant_seed_voucher",
-          targetType: "member", targetId: typeof b.memberId === "string" ? b.memberId.trim() : personId,
+          targetType: "member", targetId: trimmedMemberId || personId,
           mode: "real", ok: true, app: rt.app.id, detail: { allowance: granted.seedAllowance },
         });
         return json({ ok: true, ...granted });
@@ -9483,18 +9500,23 @@ export class NetworkService implements RuntimeHost {
       if (path === "/ops/unmet-asks") {
         if (req.method !== "GET") return json({ ok: false, error: "method_not_allowed" }, 405);
         const no = need(["admin", "analyst", "reviewer"]); if (no) return no;
-        const rawDays = Number(url.searchParams.get("days") ?? 14);
+        const rawDaysParam = url.searchParams.get("days")?.trim();
+        const rawDays = rawDaysParam ? Number(rawDaysParam) : 14;
         const days = Number.isFinite(rawDays) ? Math.max(1, Math.min(90, Math.round(rawDays))) : 14;
         const cityFilter = url.searchParams.get("city")?.trim().toLowerCase() || undefined;
         const since = new Date(this.clock.now() - days * DAY);
         type UnmetAskRow = { app_id: string; city: string; category: string; topic: string; reason: string; asks: number; unique_members: number; last_seen: Date };
-        const seenApps = new Set<AppId>();
         const appRuntimes: NetworkRuntime[] = [];
-        for (const runtime of this.runtimes.values()) {
-          if (seenApps.has(runtime.app.id)) continue;
-          if (!allowed(user, ["admin", "analyst", "reviewer"], runtime.app.id, "real")) continue;
-          seenApps.add(runtime.app.id);
-          appRuntimes.push(runtime);
+        if (scoped || named !== null) {
+          appRuntimes.push(rt);
+        } else {
+          const seenApps = new Set<AppId>();
+          for (const runtime of this.runtimes.values()) {
+            if (seenApps.has(runtime.app.id)) continue;
+            if (!allowed(user, ["admin", "analyst", "reviewer"], runtime.app.id, "real")) continue;
+            seenApps.add(runtime.app.id);
+            appRuntimes.push(runtime);
+          }
         }
         const perAppRows = await Promise.all(appRuntimes.map(runtime => runtime.scoped(tx => tx<UnmetAskRow[]>`
           select app_id,
@@ -9510,7 +9532,11 @@ export class NetworkService implements RuntimeHost {
             and type = 'unmet_ask'
             and at >= ${since}
             and (${cityFilter ?? null}::text is null or lower(coalesce(payload->>'city', '')) = ${cityFilter ?? ""})
-          group by app_id, payload->>'city', payload->>'category', payload->>'topic', payload->>'reason'
+          group by app_id,
+                   coalesce(payload->>'city', 'unknown'),
+                   coalesce(payload->>'category', 'unknown'),
+                   coalesce(payload->>'topic', 'unspecified'),
+                   coalesce(payload->>'reason', 'unmet')
           order by asks desc, last_seen desc
           limit 50`)));
         const rows = perAppRows.flat()
