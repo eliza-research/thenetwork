@@ -96,7 +96,7 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
     case "review_queued": text = `${p.rerolled ? "Re-rolled and queued" : "Queued"} for review (${human(p.origin)}); nobody contacted`; keep("origin", "deadline", "rerolled"); break;
     case "review_decision": {
       const by = p.reviewer ? ` by ${p.reviewer}` : "";
-      if (p.decision === "reroll") { text = `Re-rolled${by}: ${p.out ? name(p.out) : "nobody"} out, ${p.in ? name(p.in) : "no alternate (back to the engine)"}`; keep("out", "in", "next"); }
+      if (p.decision === "reroll") { text = `Re-rolled${by}: ${p.out ? name(p.out) : "nobody"} out, ${p.in && p.in !== p.out ? name(p.in) : "no alternate (back to the engine)"}`; keep("out", "in", "next"); }
       else if (p.decision === "reject") { text = `Rejected in review${by}${p.reason ? ` (${human(p.reason)})` : ""}`; severity = "warn"; }
       else { text = `Approved${Array.isArray(p.edited) && p.edited.length ? " with edits" : ""}${by}`; severity = "good"; }
       keep("decision", "reason", "reviewer", "secondsSpent");
