@@ -4,7 +4,7 @@ import { resolveConfig } from "../../engine/src/config.ts";
 import { localEmbed } from "../../engine/src/embed.ts";
 import { runEngine } from "../../engine/src/engine.ts";
 import { friendshipPack } from "../../engine/src/packs/friendship/index.ts";
-import { activityPartner, sameTableAgain } from "../../engine/src/packs/friendship/generators.ts";
+import { activityPartner, friendCircle, sameTableAgain } from "../../engine/src/packs/friendship/generators.ts";
 import type { EngineInput } from "../../engine/src/types.ts";
 import { World } from "../../engine/src/world.ts";
 import { DEFAULT_FRIENDSHIP_POLICY, planFriendshipWeek } from "../../engine/src/packs/friendship/planner.ts";
@@ -310,5 +310,37 @@ describe("Friendship weekly planner repeat format", () => {
     expect(repeats(["one_to_one"], ["a", "b"])).toMatchObject([{ invited: ["a", "b"], partner: true }]);
     expect(repeats(["small_group"], ["a", "b", "c"])).toMatchObject([{ invited: ["a", "b", "c"], partner: false }]);
     expect(repeats(["one_to_one"], ["a", "b", "c"])).toEqual([]);
+  });
+
+  test("friendCircle requires the small-group format and shared presence", () => {
+    const now = 100_000_000;
+    const ids = ["a", "b", "c"];
+    const input = (cFormats: Preferences["formats"], cAway = false): EngineInput => ({
+      now,
+      members: ids.map((id, i) => ({
+        id, name: id, homeCity: "nyc", state: "normal",
+        prefs: { ...defaultPrefs, formats: id === "c" ? cFormats : defaultPrefs.formats },
+        joinedAt: 0, age: 25 + i, unansweredProactive: 0,
+      })),
+      facets: ids.flatMap(id => [
+        { id: `v_${id}`, memberId: id, kind: "trait" as const, value: "verified", tags: ["verify:liveness:pass", "verify:age:pass"], scope: "agent_private" as const, provenance: "said" as const, confidence: 1 },
+        { id: `i_${id}`, memberId: id, kind: "interest" as const, value: "running", tags: ["running"], scope: "shareable" as const, provenance: "said" as const, confidence: 1 },
+      ]),
+      intents: [],
+      presence: [
+        ...ids.map(id => ({ memberId: id, city: "nyc" as const, type: "home" as const, areas: ["Greenpoint"] })),
+        ...(cAway ? [{ memberId: "c", city: "sf" as const, type: "temporary" as const, from: now - DAY, to: now + 14 * DAY, areas: ["Mission"] }] : []),
+      ],
+      edges: [], recentProposals: [], interactions: [],
+    });
+    const world = (cFormats: Preferences["formats"], cAway = false) =>
+      new World(input(cFormats, cAway), resolveConfig({ seed: 1 }), localEmbed, friendshipPack);
+    expect(friendCircle(makeCtx(world(["one_to_one", "small_group"])))
+      .map(c => [...c.participants].sort())).toEqual([["a", "b", "c"]]);
+    // A member who only allows one-to-one meetings is not proposed a small group.
+    expect(friendCircle(makeCtx(world(["one_to_one"])))).toEqual([]);
+    const away = world(["one_to_one", "small_group"], true);
+    expect(away.canMeet(["a", "b", "c"])).toBe(false);
+    expect(friendCircle(makeCtx(away))).toEqual([]);
   });
 });

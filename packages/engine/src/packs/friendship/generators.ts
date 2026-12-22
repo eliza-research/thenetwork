@@ -109,17 +109,21 @@ export function sameTableAgain(ctx: GenCtx): Candidate[] {
 
 export function friendCircle(ctx: GenCtx): Candidate[] {
   const { w } = ctx;
-  return w.match.circles("Friend").map(circle => {
+  return w.match.circles("Friend").flatMap(circle => {
     const ids = circle.members.flatMap(id => { const p = w.match.profile(id); return p ? [p.memberId] : []; });
+    // The final roster must allow the small-group format and share a meeting window,
+    // as in sameTableAgain and activityPartner (spec/friendshipPlanningSeats.md).
+    if (!friendshipCandidateCanMeet(
+      ids.every(id => w.get(id)?.m.prefs.formats.includes("small_group") === true), w.canMeet(ids))) return [];
     const tag = sharedActivityTags(ctx, ids)[0];
-    return circleCandidate(w, circle, "Friend", {
+    return [circleCandidate(w, circle, "Friend", {
       kind: "group", generator: "friend_circle", category: "social", roles: Object.fromEntries(ids.map(id => [id, "guest" as Role])), format: "small_group",
       objective: tag ? `A small group for ${tag.replace(/_/g, " ")}` : "A small group nearby",
       ...(tag ? { anchor: { type: "interest" as const, id: tag, label: tag } } : {}),
       preferredCity: cityOfRoster(w, ids), channels: new Set(["match", "group"]),
       evidence: Object.fromEntries(ids.map(id => [id, tag ? w.get(id)!.share.filter(f => f.tags.includes(tag)).map(f => f.id) : []])),
       riskText: tag ?? "small group",
-    });
+    })];
   });
 }
 
