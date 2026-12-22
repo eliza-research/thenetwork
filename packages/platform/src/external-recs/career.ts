@@ -181,7 +181,7 @@ export function filterExcludedEmployers(
 
 function buildKeywords(query: SanitizedExternalQuery): string {
   return query.publicTags
-    .map((t) => t.split(":").pop()!.replace(/[_-]+/g, " ").trim())
+    .map((t) => t.replace(/^(?:career|skill|industry|work)[._:/-]/i, "").split(":").pop()!.replace(/[_-]+/g, " ").trim())
     .filter(Boolean)
     .slice(0, 4)
     .join(" ");
