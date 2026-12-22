@@ -524,6 +524,32 @@ for (const s of stores) {
       expect((await c.api.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["love", "friendship"]);
     });
 
+    test("concurrent first enable and sibling disable do not overwrite each other", async () => {
+      const c = makeCtx(store);
+      const phone = newPhone();
+      const person = await c.api.accounts.createPerson(phone, "otp_sms", 26);
+      const at = c.clock.t;
+      await store.putMembership({
+        app: "love", personId: person.id, memberId: `legacy-love-${person.id}`, state: "paused",
+        review: null, firstName: null, profile: {}, joinedAt: at, leftAt: null,
+      });
+      await store.putMembership({
+        app: "career", personId: person.id, memberId: `legacy-career-${person.id}`, state: "active",
+        review: null, firstName: null, profile: {}, joinedAt: at, leftAt: null,
+      });
+      await Promise.all([
+        store.setMemberDomain({
+          personId: person.id, domain: "love", enabled: true,
+          originBrand: "love", source: "onboarding", at: at + 1000,
+        }),
+        store.disableMemberDomains(person.id, ["career"], "domain_command", at + 1000),
+      ]);
+      const rows = await store.listMemberDomains(person.id);
+      expect(rows.find(r => r.domain === "love")).toMatchObject({ enabled: true, source: "onboarding" });
+      expect(rows.find(r => r.domain === "career")).toMatchObject({ enabled: false, source: "domain_command" });
+      expect((await c.api.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["love"]);
+    });
+
     test("cross-brand GET and POST /api/me/domains enable lanes without re-joining while /api/me stays app-scoped", async () => {
       const c = makeCtx(store);
       const phone = newPhone();
