@@ -60,3 +60,9 @@ test("postposed refusal without copula does not supply category", () => {
   expect(parseGigPosting("post a gig: need 2 tutors, town criers not needed").category).toBe("tutoring");
   expect(parseGigPosting("post a gig: town criers no longer required").category).toBeUndefined();
 });
+
+test("future-auxiliary refusal does not supply category", () => {
+  expect(parseGigPosting("post a gig: town criers will not be needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: town criers won't be required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need 2 tutors, town criers will not be needed").category).toBe("tutoring");
+});
