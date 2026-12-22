@@ -6270,12 +6270,26 @@ export class NetworkService implements RuntimeHost {
             const age = await this.accounts.lowestAge(e164, own.person);
             const minorSignal = await this.people.minorSignalOpen(own.person.id);
             const ageInDoubt = n.ageInDoubt(memberId);
+            const ageFailed = await rt.scoped(async tx => {
+              const [row] = await tx<{ hit: number }[]>`
+                select 1 as hit from network.facets
+                where app_id = ${rt.app.id} and member_id = ${memberId}
+                  and status = 'confirmed' and 'verify:age:fail' = any(tags)
+                union all
+                select 1 as hit from platform.teen_age_failures_for_app
+                where app_id = ${rt.app.id} and member_id = ${memberId}
+                union all
+                select 1 as hit from platform.age_check_carryovers
+                where person_id = ${own.person.id}::uuid
+                limit 1`;
+              return !!row;
+            }).catch(() => true);
             const safetyHeld = await this.hasSafetyHoldInTurn(own.person.id, rt, n.trust.level(memberId) === "hold");
             const restricted = !!member.account || own.membership.review !== null;
             const connectUrl = `${this.siteOrigin(rt.app)}/connect`;
             let body: string;
             let includeLink = false;
-            if (member.minor || member.minorSignal || minorSignal || ageInDoubt || age === undefined || !canBeMatched(age)) {
+            if (member.minor || member.minorSignal || minorSignal || ageInDoubt || ageFailed || age === undefined || !canBeMatched(age)) {
               body = "Connected Google sources are only available for eligible 18+ members.";
             } else if (safetyHeld || restricted) {
               body = "Connected Google sources aren't available on your account right now.";

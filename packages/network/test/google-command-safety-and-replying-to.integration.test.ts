@@ -83,7 +83,18 @@ describe.skipIf(!pgAvailable)("googleConnectionCommand 18+ minor/safety gates an
       expect(minorReply).not.toContain("/connect");
       expect(minorReply).toContain("18+");
 
-      // 2. Safety-quarantined adult must NOT get /connect link
+      // 2. Adult-stated member with confirmed verify:age:fail facet must NOT get /connect link
+      const ageFailPhone = "+12125550734";
+      const { mem: ageFailMem } = await onboardMember(ageFailPhone, "AgeFail", 25);
+      await sql`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, status, valid_from)
+        values ('friendship', ${ageFailMem.memberId + ":verify:age"}, ${ageFailMem.memberId}, 'fact', 'failed', array['verify:age:fail'], 'agent_private', 'vouched', 'staff', 'confirmed', ${new Date(clock.now())})`;
+      const ageFailRes = await sendTurn(ageFailPhone, "connect google");
+      expect(ageFailRes.outcome).toBe("handled");
+      const ageFailReply = (await outboundBodies(ageFailMem.memberId)).at(-1) ?? "";
+      expect(ageFailReply).not.toContain("/connect");
+      expect(ageFailReply).toContain("18+");
+
+      // 3. Safety-quarantined adult must NOT get /connect link
       const heldPhone = "+12125550732";
       const { person: heldPerson, mem: heldMem } = await onboardMember(heldPhone, "Held", 28);
       await service.accounts.recordSafetyQuarantine(heldPerson.id, "test_hold", "friendship", "rep-g1", clock.now());
