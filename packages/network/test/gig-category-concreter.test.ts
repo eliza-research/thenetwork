@@ -10,6 +10,10 @@ test("a concreter gig reads as labor_moving like a bricklayer gig", () => {
   expect(parseGigPosting("post a gig: need concreting-work in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need concreting_working in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need concreter work in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need concrete work in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need concrete-working in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need a concrete worker in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need concrete workers in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need a bricklayer in Brooklyn, $50/hr").category).toBe("labor_moving");
 });
 
@@ -19,6 +23,8 @@ test("the worker requested determines the category and count", () => {
   expect(parseGigPosting("post a gig: no concreters needed").category).toBeUndefined();
   expect(parseGigPosting("post a gig: no concreting work needed").category).toBeUndefined();
   expect(parseGigPosting("post a gig: no concreter work needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no concrete work needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no concrete workers needed").category).toBeUndefined();
   expect(parseGigPosting("post a gig: need 2 tutors, not concreting work")).toMatchObject({ category: "tutoring", slots: 2 });
   expect(parseGigPosting("post a gig: need 2 tutors, not concreting-work").category).toBe("tutoring");
   expect(parseGigPosting("post a gig: need a concreterx in Brooklyn, $50/hr").category).toBeUndefined();
