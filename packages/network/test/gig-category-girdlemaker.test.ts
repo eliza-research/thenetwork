@@ -36,6 +36,13 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("Need a girdle maker?")).toBe(false);
 });
 
+test("girdlemakers named as the audience do not set the category", () => {
+  expect(parseGigPosting("post a gig: need someone to carry cases for two girdlemakers in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need someone to carry cases for girdlemakers in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: looking for girdlemakers in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need a girdlemaker for a party in Brooklyn, $50/hr").category).toBe("creative");
+});
+
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
