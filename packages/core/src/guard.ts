@@ -140,9 +140,23 @@ const LEET: Record<string, string> = { "0": "o", "1": "i", "3": "e", "4": "a", "
 // sign breaks the letter run, a doubled or tripled sign marks an
 // initialism or capital passage ("⠠⠠⠁⠃-4821" is AB-4821, not ABOUT)
 // and stays literal, and longer words keep their letters
-// ("⠁⠇⠎", "⠎⠁⠇⠑" sale). Shortforms built from a groupsign or an
-// apostrophe cell (conceive, herself, itself, such, o'clock) are left
-// literal. Longest match wins ("⠁⠇⠞⠓" although, not altogether + h).
+// ("⠁⠇⠎", "⠎⠁⠇⠑" sale). Longest match wins ("⠁⠇⠞⠓" although,
+// not altogether + h). The shortforms built from a groupsign cell are
+// the same shape: ⠒⠉⠧ "conceive" (⠒⠉⠧⠛ "conceiving"), ⠓⠻⠋
+// "herself", ⠭⠋ "itself", ⠎⠡ "such" and ⠡⠝ "children" folded as
+// "concv"/"herf"/"xf"/"sch"/"chn", so a vocabulary word, exact
+// identifier ("⠎⠡-42" such-42, "⠡⠝_7" children_7) or possessive
+// ("⠡⠝⠄⠎" children's) spelled with one passed every check. Expand
+// them only standalone under the same boundary proof: no letter cell
+// or ASCII letter/digit on either side (longer words keep their
+// groupsign reading, "⠎⠡⠇⠊⠅⠑" suchlike folds "schlike" and
+// "⠡⠝⠎" stays "chns"), never in numeric mode, and a doubled or
+// tripled capital sign stays an initialism ("⠠⠠⠎⠡-4821" is
+// SCH-4821, not SUCH) while a single sign capitalises ("⠠⠎⠡" Such).
+// A following lower-groupsign cell only continues the word when a
+// letter cell follows it; before a space or the end it is the
+// punctuation it shows ("⠎⠡⠆" is "such;"). The apostrophe shortform
+// o'clock stays literal.
 // In numeric mode the decimal point is ⠨ and a thousands comma (⠂) does not end the
 // number; both broke numeric mode, so "1,042.5" (⠼⠁⠂⠚⠙⠃⠨⠑) folded to "1 jdb e".
 const BRAILLE: Record<string, string> = {
@@ -200,6 +214,11 @@ const BRAILLE_SHORTFORM: Record<string, string> = {
   "shd": "should", "td": "today", "tgr": "together", "tm": "tomorrow", "tn": "tonight",
   "wd": "would", "yr": "your", "yrf": "yourself",
 };
+/** Grade-2 shortforms built from a groupsign cell: standalone cells -> word. */
+const BRAILLE_GROUPSIGN_SHORTFORM: Record<string, string> = {
+  "⠒⠉⠧⠛": "conceiving", "⠒⠉⠧": "conceive", "⠓⠻⠋": "herself",
+  "⠭⠋": "itself", "⠎⠡": "such", "⠡⠝": "children",
+};
 function brailleToLatin(s: string): string {
   if (!/[\u2800-\u28ff]/.test(s)) return s;
   let out = "";
@@ -223,6 +242,25 @@ function brailleToLatin(s: string): string {
     if (c === "⠈" && chars[i + 1] === "⠁") { out += "@"; i++; numeric = false; capNext = false; capsWord = false; prevLetter = false; continue; }
     if (c === "⠸" && chars[i + 1] === "⠤") { out += "_"; i++; numeric = false; capNext = false; capsWord = false; prevLetter = false; continue; }
     const nextCell = chars[i + 1] ?? "";
+    if (!prevLetter && !numeric && !capsWord && !capsPassage && !/[A-Za-z0-9]$/.test(out)) {
+      for (const len of [4, 3, 2]) {
+        const cells = chars.slice(i, i + len).join("");
+        const word = BRAILLE_GROUPSIGN_SHORTFORM[cells];
+        if (word === undefined) continue;
+        const after = chars[i + len] ?? "";
+        const afterNext = chars[i + len + 1] ?? "";
+        const continues = /[A-Za-z0-9]/.test(after)
+          || /^[a-z]+$/.test(BRAILLE[after] ?? "")
+          || "⠐⠘⠠⠼".includes(after)
+          || (after === "⠸" && afterNext !== "⠤")
+          || ("⠂⠆⠒⠲⠖⠶".includes(after) && /^[a-z]+$/.test(BRAILLE[afterNext] ?? ""));
+        if (continues) break;
+        out += capNext ? word[0]!.toUpperCase() + word.slice(1) : word;
+        i += len - 1; capNext = false; prevLetter = true;
+        break;
+      }
+      if (prevLetter) continue;
+    }
     const nextIsLetterCell = /^[a-z]+$/.test(BRAILLE[nextCell] ?? "") || "⠐⠘⠸⠠⠼".includes(nextCell) || /[A-Za-z0-9]/.test(nextCell);
     const wordsign = BRAILLE_STRONG_WORDSIGN[c] ?? BRAILLE_LOWER_WORDSIGN[c];
     if (!prevLetter && !numeric && wordsign !== undefined && !nextIsLetterCell && !/[A-Za-z0-9]$/.test(out)) {
