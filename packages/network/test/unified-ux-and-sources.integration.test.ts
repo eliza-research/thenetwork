@@ -574,4 +574,55 @@ describe.skipIf(!pgAvailable)("unified 1-account UX, shared profile sync, hub po
       expect(pending).toHaveLength(1);
     });
   });
+
+  const boundaryIds = async (app: AppId, personId: string) => {
+    const m = (await service.people.getMembership(personId, app))!;
+    const rows = await service.runtimeFor(app)!.scoped(tx => tx<{ id: string }[]>`select id from network.facets
+      where app_id=${app} and member_id=${m.memberId} and kind='boundary' and status='confirmed' and valid_to is null order by id`);
+    return rows.map(r => r.id.slice(m.memberId.length + 1));
+  };
+  const enforcedRedLines = async (app: AppId, personId: string) => {
+    const m = (await service.people.getMembership(personId, app))!;
+    return service.runtimeFor(app)!.readState(n => n.memberRedLines(m.memberId));
+  };
+  const joinFriendsThenCareer = async (phone: string, redLines: string[]) => {
+    await sendTurn(phone, "join friends Weekend climber who likes long walks and board games.");
+    await sendTurn(phone, "Sam, 29, New York");
+    const person = (await service.accounts.personFor(phone))!;
+    const saved = await service.setMemberRedLines("friendship", person.id, service.accounts.phoneHash(phone), { redLines, mode: "merge" });
+    expect(saved.ok).toBe(true);
+    await sendTurn(phone, "join peon");
+    await sendTurn(phone, "YES");
+    return person.id;
+  };
+
+  test("red-line replace on the lane that received a shared line clears it on both lanes", async () => {
+    const phone = "+12125550181";
+    const personId = await joinFriendsThenCareer(phone, ["kosher", "halal"]);
+    expect(await boundaryIds("career", personId)).toContain("shared:redline:kosher");
+
+    const replaced = await service.setMemberRedLines("career", personId, service.accounts.phoneHash(phone), {
+      redLines: ["vegan", "halal"],
+      mode: "replace",
+    });
+    expect(replaced).toMatchObject({ ok: true, redLines: ["halal", "vegan"] });
+    expect(await boundaryIds("career", personId)).not.toContain("shared:redline:kosher");
+    expect(await enforcedRedLines("career", personId)).toEqual(["halal", "vegan"]);
+    expect(await enforcedRedLines("friendship", personId)).toEqual(["halal", "vegan"]);
+    const friendship = await service.people.getMembership(personId, "friendship");
+    expect(friendship!.profile.redLines).toEqual(["halal", "vegan"]);
+  });
+
+  test("a texted allergy retraction clears a shared allergy line on that lane and keeps other lines", async () => {
+    const phone = "+12125550182";
+    const personId = await joinFriendsThenCareer(phone, ["severe_allergen", "kosher"]);
+    expect(await boundaryIds("career", personId)).toContain("shared:redline:severe_allergen");
+
+    const reply = await sendTurn(phone, "Actually I have no allergies.", "career");
+    expect(reply.outcome).toBe("handled");
+    expect(await boundaryIds("career", personId)).not.toContain("shared:redline:severe_allergen");
+    expect(await boundaryIds("career", personId)).toContain("shared:redline:kosher");
+    expect(await enforcedRedLines("career", personId)).not.toContain("severe_allergen");
+    expect(await enforcedRedLines("career", personId)).toContain("kosher");
+  });
 });

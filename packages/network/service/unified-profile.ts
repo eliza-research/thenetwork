@@ -412,5 +412,10 @@ export async function propagateSharedUpdateToEnabledLanes(
         }
       }
     }).catch(e => deps.log?.(`[unified-profile] propagate to ${m.app} skipped: ${(e as Error).message}`));
+
+    if (update.redLines?.mode === "replace") {
+      await rt.unitOfWork(net => net.setMemberRedLines(m.memberId, update.redLines!.values, "replace"))
+        .catch(e => deps.log?.(`[unified-profile] red-line replace on ${m.app} skipped: ${(e as Error).message}`));
+    }
   }
 }
