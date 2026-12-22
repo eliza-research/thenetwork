@@ -184,7 +184,7 @@ describe("Site edge telemetry fallback, landing enrichment, SMS & MCP attributio
     });
 
     // Sentence punctuation typed after the tag still extracts and routes
-    for (const punct of [".", "!", ","]) {
+    for (const punct of [".", "!", ",", ":", ";", "…", ")", '."' , ".:"]) {
       const punctuated = extractSmsAttribution(`join slop [ref:${siteTag}]${punct}`);
       expect(punctuated.cleanedText).toBe("join slop");
       expect(punctuated.attribution).toMatchObject({ entrySurface: "sms", qrCode: "nyc-vid-a" });

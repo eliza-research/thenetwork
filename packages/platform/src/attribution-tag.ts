@@ -91,7 +91,7 @@ export function decodeCompactRefTag(raw: string): SignupAttribution | undefined 
   return parsed === "invalid" ? undefined : parsed;
 }
 
-const SMS_REF_TAG_RE = /(?:\s|^)(?:\[ref:([^\]]{1,120})\]|\(ref:\s*([^)]{1,120})\))(?:[.!?,;]+(?=\s|$))?(?=\s|$)/gi;
+const SMS_REF_TAG_RE = /(?:\s|^)(?:\[ref:([^\]]{1,120})\]|\(ref:\s*([^)]{1,120})\))(?:[.!?,;:…]+[\"'”’)\]]*(?=\s|$)|[\"'”’)\]]+(?=\s|$))?(?=\s|$)/gi;
 
 /**
  * Extracts and strips optional `[ref:...]` or `(ref: ...)` tags from SMS join messages
