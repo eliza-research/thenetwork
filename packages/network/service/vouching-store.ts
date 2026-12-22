@@ -979,7 +979,12 @@ export class VouchingStore {
       }
 
       if (input.cascadeOutgoing ?? true) {
-        const cascadeReason = `voucher_abuse:${safeReason}`;
+        // Strip any colon qualifier before prefixing: the stored code shape
+        // (migration 0145) allows one colon, so `voucher_abuse:a:b` would fail.
+        const cascadeReason = reasonCode(
+          `voucher_abuse:${safeReason.split(":")[0]}`,
+          "voucher_abuse:confirmed_abuse",
+        );
         const outgoing = await t<{ id: string }[]>`
           update platform.member_vouches
           set status = 'revoked_abuse',
