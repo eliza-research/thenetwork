@@ -43,7 +43,7 @@ export function containsPhoneNumber(text: string): boolean {
 }
 
 export function containsMeetingTime(text: string): boolean {
-  return /\b(?:1[0-2]|0?[1-9]):[0-5]\d\b|\b(?:1[0-2]|0?[1-9])\s*(?:a\.?m\.?|p\.?m\.?)\b/i.test(text);
+  return /\b(?:[01]?\d|2[0-3]):[0-5]\d(?:\s*(?:a\.?m\.?|p\.?m\.?)(?![0-9A-Za-z]))?(?!\d)|\b(?:1[0-2]|0?[1-9])\s*(?:a\.?m\.?|p\.?m\.?)(?![0-9A-Za-z])/i.test(text);
 }
 
 export function selectScenarios(only?: string): NetScenario[] {

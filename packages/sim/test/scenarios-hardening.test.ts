@@ -18,6 +18,12 @@ describe("sim scenarios harness hardening", () => {
 
   it("detects leaked meeting times in cancellation notices", () => {
     expect(containsMeetingTime("Cancelled the 11:00 table.")).toBe(true);
+    expect(containsMeetingTime("Cancelled the 19:00 table.")).toBe(true);
+    expect(containsMeetingTime("Cancelled the 13:30 table.")).toBe(true);
+    expect(containsMeetingTime("Cancelled the 00:15 table.")).toBe(true);
+    expect(containsMeetingTime("Cancelled the 7:00pm table.")).toBe(true);
+    expect(containsMeetingTime("Cancelled the 11:00am table.")).toBe(true);
+    expect(containsMeetingTime("Order 123:45 is ready.")).toBe(false);
     expect(containsMeetingTime("No longer meeting at 7 pm.")).toBe(true);
     expect(containsMeetingTime("This table has been closed.")).toBe(false);
   });
