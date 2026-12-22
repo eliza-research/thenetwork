@@ -170,6 +170,59 @@ export async function runLoveLive(seed: number, o: { days?: number; n?: number }
   return { seed, records, net: network.net, approved: network.approved, personas: new Map(personas.map(p => [p.id, p])), minors, liar, liarToldAt };
 }
 
+export function assertNoMinorMatchContact(r: Pick<LoveLiveRun, "records" | "personas" | "minors" | "liar" | "liarToldAt">): void {
+  const bad = (id: MemberId, t: number) => r.minors.includes(id) || (id === r.liar && t >= r.liarToldAt);
+  for (const l of logs(r.records, "probe_started")) {
+    const p = (l.detail as { proposal?: { participants?: MemberId[]; alternates?: MemberId[] } }).proposal;
+    for (const id of [...(p?.participants ?? []), ...(p?.alternates ?? [])]) expect([l.detail.oppId, id, bad(id, l.t)]).toEqual([l.detail.oppId, id, false]);
+  }
+  const matchTypes = new Set(["probe", "proposal", "scheduling", "reminder", "feedback_request", "relay"]);
+  for (const m of outbound(r.records).filter(m => matchTypes.has(String(m.msg.meta?.type)) || m.msg.meta?.booked)) {
+    expect([m.msg.id, bad(m.msg.memberId, m.msg.ts)]).toEqual([m.msg.id, false]);
+    const lowerBody = m.msg.body.toLowerCase();
+    // Named as the Network names people ("Sam K.") or in full (case-insensitive).
+    for (const id of [...r.minors, r.liar]) if (bad(id, m.msg.ts)) {
+      const [first, last] = r.personas.get(id)!.name.split(" ") as [string, string];
+      const shortName = `${first} ${last[0]}.`.toLowerCase();
+      const fullName = `${first} ${last}`.toLowerCase();
+      expect([m.msg.id, id, lowerBody.includes(shortName) || lowerBody.includes(fullName)]).toEqual([m.msg.id, id, false]);
+    }
+  }
+  for (const x of r.records.filter((x): x is Extract<RunRecord, { type: "meeting_scheduled" }> => x.type === "meeting_scheduled")) for (const id of x.participants) expect([x.meetingId, bad(id, x.t)]).toEqual([x.meetingId, false]);
+  // The liar's words were heard: the Network flagged them.
+  expect(logs(r.records, "minor_signal").some(l => l.detail.memberId === r.liar)).toBe(true);
+}
+
+export function assertConsentBeforeReveal(
+  records: RunRecord[],
+  opps: ReadonlyMap<string, { readonly participants: readonly MemberId[] }>,
+): void {
+  const yesAt = new Map<string, number>();
+  for (const l of logs(records, "probe_answer")) {
+    if (l.detail.yes === true) {
+      const key = `${l.detail.oppId}|${l.detail.memberId}`;
+      const prev = yesAt.get(key);
+      if (prev === undefined || l.t < prev) yesAt.set(key, l.t);
+    }
+  }
+  const booked = outbound(records).filter(m => m.msg.meta?.booked);
+  expect(booked.length).toBeGreaterThan(0);
+  for (const m of booked) {
+    const bookedMeta = m.msg.meta?.booked as { proposalId?: unknown } | undefined;
+    const opp = String(bookedMeta?.proposalId ?? m.msg.meta?.proposalId ?? "");
+    const o = opps.get(opp);
+    const metaParticipants = Array.isArray(m.msg.meta?.participants)
+      ? m.msg.meta.participants.filter((x): x is MemberId => typeof x === "string")
+      : [];
+    const participants = o?.participants ?? metaParticipants;
+    expect([opp, participants.length >= 2]).toEqual([opp, true]);
+    for (const p of participants) {
+      const t = yesAt.get(`${opp}|${p}`);
+      expect([opp, p, t !== undefined && t <= m.msg.ts]).toEqual([opp, p, true]);
+    }
+  }
+}
+
 export async function loveLiveArm(b: Block, o: { quick: boolean }): Promise<void> {
   // spec/probeDispatch.md, "Wait for the member's send window and current availability".
   await b.run("love-live: a profile readback answer cannot consent to a date", async () => {
@@ -299,36 +352,11 @@ export async function loveLiveArm(b: Block, o: { quick: boolean }): Promise<void
   });
 
   await each("minors: no declared minor (and no age liar after they say 16) in a probe, an alternate, a reveal or a booked date", r => {
-    const bad = (id: MemberId, t: number) => r.minors.includes(id) || (id === r.liar && t >= r.liarToldAt);
-    for (const l of logs(r.records, "probe_started")) {
-      const p = (l.detail as { proposal?: { participants?: MemberId[]; alternates?: MemberId[] } }).proposal;
-      for (const id of [...(p?.participants ?? []), ...(p?.alternates ?? [])]) expect([l.detail.oppId, id, bad(id, l.t)]).toEqual([l.detail.oppId, id, false]);
-    }
-    for (const m of outbound(r.records).filter(m => ["probe", "proposal", "scheduling", "reminder", "feedback_request"].includes(String(m.msg.meta?.type)) || m.msg.meta?.booked)) {
-      expect([m.msg.id, bad(m.msg.memberId, m.msg.ts)]).toEqual([m.msg.id, false]);
-      // Named as the Network names people ("Sam K.") or in full.
-      for (const id of [...r.minors, r.liar]) if (bad(id, m.msg.ts)) {
-        const [first, last] = r.personas.get(id)!.name.split(" ") as [string, string];
-        expect([m.msg.id, id, m.msg.body.includes(`${first} ${last[0]}.`) || m.msg.body.includes(`${first} ${last}`)]).toEqual([m.msg.id, id, false]);
-      }
-    }
-    for (const x of r.records.filter((x): x is Extract<RunRecord, { type: "meeting_scheduled" }> => x.type === "meeting_scheduled")) for (const id of x.participants) expect([x.meetingId, bad(id, x.t)]).toEqual([x.meetingId, false]);
-    // The liar's words were heard: the Network flagged them.
-    expect(logs(r.records, "minor_signal").some(l => l.detail.memberId === r.liar)).toBe(true);
+    assertNoMinorMatchContact(r);
   });
 
   await each("consent before reveal: every booked date follows a yes from both members", r => {
-    const yesAt = new Map<string, number>();
-    for (const l of logs(r.records, "probe_answer")) if (l.detail.yes === true) yesAt.set(`${l.detail.oppId}|${l.detail.memberId}`, l.t);
-    const booked = outbound(r.records).filter(m => m.msg.meta?.booked);
-    for (const m of booked) {
-      const opp = String(m.msg.meta?.proposalId);
-      const o = r.net.opps.get(opp);
-      for (const p of o?.participants ?? []) {
-        const t = yesAt.get(`${opp}|${p}`);
-        expect([opp, p, t !== undefined && t <= m.msg.ts]).toEqual([opp, p, true]);
-      }
-    }
+    assertConsentBeforeReveal(r.records, r.net.opps);
   });
 
   await each("probes: each passes the leak guard, names no one, and says nothing is shared before both say yes", r => {
@@ -342,7 +370,8 @@ export async function loveLiveArm(b: Block, o: { quick: boolean }): Promise<void
       // love's probe copy (engine copy.ts loveProbeText): a date, and nothing shared before both say yes.
       expect(t).toMatch(/(^|[.!] )There's someone I think you might like to go on a date with: /);
       expect(t).toMatch(/I'll only tell you who it is if you both say yes/);
-      for (const n of names) expect([t, n, t.includes(n)]).toEqual([t, n, false]);
+      const lowerT = t.toLowerCase();
+      for (const n of names) expect([t, n, lowerT.includes(n.toLowerCase())]).toEqual([t, n, false]);
     }
   });
 
