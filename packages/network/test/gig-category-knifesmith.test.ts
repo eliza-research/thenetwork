@@ -38,5 +38,8 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a knifesmithing tutor").category).toBe("tutoring");
   expect(parseGigPosting("post a gig: need a knife smithing tutor").category).toBe("tutoring");
   expect(parseGigPosting("post a gig: need a knife-smithing tutor").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need a knifesmith tutor").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need a knife smith instructor").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need a knife-smith trainer").category).toBe("tutoring");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
