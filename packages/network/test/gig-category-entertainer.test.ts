@@ -23,6 +23,12 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("Need an entertainer?")).toBe(false);
 });
 
+test("bare-plural entertainer requests start a gig", () => {
+  expect(isGigCommand("need entertainers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("looking for entertainers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring entertainers in Brooklyn, $50/hr")).toBe(true);
+});
+
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
