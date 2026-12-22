@@ -58,6 +58,8 @@ const ALIAS_TRIE = buildAliasTrie();
 
 const CLAUSE_SPLIT_RE = /\b(?:but|however|though|although|yet|except|whereas)\b|[.;!?\n]+/i;
 const NEGATION_RE = /\b(?:no|not|never|don'?t|dont|doesn'?t|cannot|can'?t|cant|won'?t|hate|hates|avoid|avoids|allergic\s+to|without|mustn'?t|hard\s+no|dealbreaker)\b/i;
+const PREDICATE_RESTART_RE = /\b(?:love|loves|like|likes|enjoy|enjoys|prefer|prefers|want|wants|need|needs|allergic|into|seeking|looking|offering|offer|speak|speaks|speaking|teach|teaches|play|plays|go|goes|going|am|is|are|was|were|be|been|have|has|had|do|does|did|non)\b/i;
+const LIST_NEGATION_RE = /\b(?:not|never|don'?t|dont|doesn'?t|cannot|can'?t|cant|won'?t|hate|hates|avoid|avoids|mustn'?t)\b/i;
 const HARD_FILTER_RE = /\b(?:dealbreaker|deal\s+breaker|must\s+have|must\s+be|strictly|only|hard\s+no|never|cannot|can'?t\s+do|allergic|required|mandatory|non[- ]?negotiable)\b/i;
 const NEGATED_DEALBREAKER_RE = /\b(?:not|no|never|isn['’]?t|wasn['’]?t|aren['’]?t)\s+(?:really\s+)?(?:a\s+)?deal[ -]?breaker\b/gi;
 const DEALBREAKER_AFTER_TAG_RE = /^\s*,\s*(?:it|that)(?:['’]s|\s+is)\s+a\s+deal[ -]?breaker(?:\s+for\s+me)?\s*(?:,|$)/i;
@@ -97,6 +99,31 @@ function defaultFilterModeFor(polarity: TagPolarity, target: AliasTarget, clause
   if (HARD_FILTER_RE.test(clauseText.replace(NEGATED_DEALBREAKER_RE, "")) || DEALBREAKER_AFTER_TAG_RE.test(afterTag)) return "hard";
   if (polarity === "avoids") return "hard";
   return "soft";
+}
+
+function negationWindowFor(words: readonly string[], wordRawOffsets: readonly number[], rawClause: string, i: number, hopCommas: boolean): string {
+  let start = i;
+  let wordsBack = 0;
+  let hopped = false;
+  for (let k = i - 1; k >= 0; k--) {
+    const between = rawClause.slice(
+      (wordRawOffsets[k] ?? 0) + words[k]!.length,
+      wordRawOffsets[k + 1] ?? rawClause.length,
+    );
+    if (between.includes(",")) {
+      const segment = words.slice(k + 1, i + 1).join(" ");
+      if (!hopCommas || NEGATION_RE.test(segment) || PREDICATE_RESTART_RE.test(segment)) break;
+      wordsBack = 0;
+      hopped = true;
+    } else {
+      wordsBack++;
+      if (wordsBack > 4) break;
+    }
+    start = k;
+  }
+  const window = words.slice(start, i).join(" ");
+  if (hopped && !LIST_NEGATION_RE.test(window)) return negationWindowFor(words, wordRawOffsets, rawClause, i, false);
+  return window;
 }
 
 export function extractTagsDeterministic(text: string, ctx: TagExtractContext): TagExtractResult {
@@ -167,14 +194,12 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
       const beforeWindow = words.slice(Math.max(0, i - 4), i).join(" ");
       const tagRawOffset = wordRawOffsets[i] ?? 0;
       const prevComma = rawClause.lastIndexOf(",", tagRawOffset - 1);
-      const negationWindow = words
-        .slice(Math.max(0, i - 4), i)
-        .filter((_, k) => (wordRawOffsets[Math.max(0, i - 4) + k] ?? 0) > prevComma)
-        .join(" ");
       const nextComma = rawClause.indexOf(",", tagRawOffset);
       const commaSegment = rawClause.slice(prevComma + 1, nextComma === -1 ? undefined : nextComma);
       const nodeMeta = TAG_BY_ID.get(best.target.tagId);
       if (!nodeMeta) continue;
+      const hopCommas = !best.target.defaultPolarity && !SELF_AVOIDANCE_TAGS.has(nodeMeta.id);
+      const negationWindow = negationWindowFor(words, wordRawOffsets, rawClause, i, hopCommas);
 
       if (NEGATION_RE.test(negationWindow) && SELF_AVOIDANCE_TAGS.has(nodeMeta.id)) {
         i = best.end;

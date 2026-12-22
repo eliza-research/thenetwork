@@ -425,4 +425,38 @@ describe("Bitmasks, hard filters, FHA exemption & Zero-Tag-Invariant affinity", 
     const housingById = new Map(housing.tags.map(t => [t.tagId, t]));
     expect(housingById.get("housing_type:furnished")?.polarity).toBe("seeks");
   });
+
+  test("a negation before a comma still governs the bare items listed after it", () => {
+    const list = extractTagsDeterministic("I don't like dogs, cats, hiking", { lane: "Date", isMinor: false });
+    const listById = new Map(list.tags.map(t => [t.tagId, t]));
+    expect(listById.get("interest:dogs")?.polarity).toBe("avoids");
+    expect(listById.get("interest:dogs")?.filterMode).toBe("hard");
+    expect(listById.get("interest:hiking")?.polarity).toBe("avoids");
+    expect(listById.get("interest:hiking")?.filterMode).toBe("hard");
+
+    const orList = extractTagsDeterministic("I don't like dogs, cats, or hiking", { lane: "Date", isMinor: false });
+    expect(new Map(orList.tags.map(t => [t.tagId, t])).get("interest:hiking")?.polarity).toBe("avoids");
+
+    const restarted = extractTagsDeterministic("I don't like dogs, love hiking", { lane: "Date", isMinor: false });
+    const restartedById = new Map(restarted.tags.map(t => [t.tagId, t]));
+    expect(restartedById.get("interest:hiking")?.polarity).toBe("has");
+    expect(restartedById.get("interest:hiking")?.filterMode).toBe("soft");
+
+    const distant = extractTagsDeterministic("I don't like dogs and I really really love hiking", { lane: "Date", isMinor: false });
+    expect(new Map(distant.tags.map(t => [t.tagId, t])).get("interest:hiking")?.polarity).toBe("has");
+
+    const positives = [
+      ["No drama, monogamous, marriage minded", ["dating_preference:monogamous", "dating_preference:marriage_minded"]],
+      ["I don't smoke, dog lover", ["pet:likes_dogs"]],
+      ["no kids, strictly sober", ["lifestyle:strict_sober"]],
+    ] as const;
+    for (const [text, tagIds] of positives) {
+      const byId = new Map(extractTagsDeterministic(text, { lane: "Date", isMinor: false }).tags.map(t => [t.tagId, t]));
+      for (const tagId of tagIds) expect(byId.get(tagId)?.polarity, `${text}: ${tagId}`).not.toBe("avoids");
+    }
+
+    const selfAvoidance = new Map(extractTagsDeterministic("I don't drink, smoke free, drug free", { lane: "Date", isMinor: false }).tags.map(t => [t.tagId, t]));
+    expect(selfAvoidance.get("lifestyle:no_smoking")).toMatchObject({ polarity: "avoids", filterMode: "hard" });
+    expect(selfAvoidance.get("lifestyle:no_drugs")).toMatchObject({ polarity: "avoids", filterMode: "hard" });
+  });
 });
