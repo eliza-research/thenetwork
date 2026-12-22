@@ -164,7 +164,7 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
       break;
     }
     case "request_withdrawn_want": text = "Request closed: the want was withdrawn"; break;
-    case "trust": text = `Trust ${String(p.from).toUpperCase()} → ${String(p.to).toUpperCase()} (${human(p.why)})`; severity = p.to === "ok" ? "info" : "bad"; keep("from", "to", "why", "score"); break;
+    case "trust": { const same = typeof p.from === "string" && typeof p.to === "string" && p.from.trim() !== "" && p.from.trim().toLowerCase() === p.to.trim().toLowerCase(); text = same ? `Trust stays ${p.to.trim().toUpperCase()} (${human(p.why)})` : `Trust ${String(p.from).toUpperCase()} → ${String(p.to).toUpperCase()} (${human(p.why)})`; severity = p.to === "ok" ? "info" : "bad"; keep("from", "to", "why", "score"); break; }
     case "abuse": text = `Abuse handled: ${(p.kinds as string[] | undefined)?.map(human).join(", ") ?? "?"}`; severity = "bad"; keep("risk"); break;
     case "safety_action": text = `Staff ${human(p.action)}${p.actor ? ` by ${p.actor}` : ""}${p.caseId ? ` (case ${p.caseId})` : ""}`; keep("action", "caseId", "actor", "held"); break;
     case "guard_blocked": text = `Leak guard stopped a ${human(p.kind ?? "message")} (${(p.reasons as string[] | undefined)?.join(", ") ?? "leak"}): ${p.fallback ? "a generic replacement was prepared" : "no replacement"}`; severity = "warn"; keep("kind", "fallback"); if (Array.isArray(p.reasons)) detail.reasons = p.reasons.join(","); break;
