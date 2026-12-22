@@ -129,7 +129,7 @@ export function businessProfile(d: MemberDetail, app: "career" | "ntwrk" = "care
       ...(one("career:mode:") ? { mode: one("career:mode:") } : {}), ...(one("career:market:") ? { market: one("career:market:") } : {}),
       ...(num("career:openings:") !== undefined ? { openings: num("career:openings:") } : {}), verified: t.includes("career:verified"),
     }]
-    : after(t, "career:family:").map(family => ({ family, ...(num("career:seniority:") !== undefined ? { seniority: num("career:seniority:") } : {}), ...(after(t, "career:mode:").length ? { mode: after(t, "career:mode:").join("/") } : {}) }));
+    : [...new Set(after(t, "career:family:"))].map(family => ({ family, ...(num("career:seniority:") !== undefined ? { seniority: num("career:seniority:") } : {}), ...(after(t, "career:mode:").length ? { mode: after(t, "career:mode:").join("/") } : {}) }));
   const appsOpps = d.opportunities.filter(o =>
     o.source !== "shadow" && (app === "career" || o.domain === "career" || o.category === "professional" || o.workIntroChannel !== undefined),
   );
