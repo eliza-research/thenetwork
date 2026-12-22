@@ -36,7 +36,12 @@ export function profileReadRequest(
     /^what(?: is|'s|s) (?:on|in) (.+)$/u.exec(t) ??
     /^what(?: is|'s|s) (.+)$/u.exec(t);
   const raw = read?.[1] ?? "";
-  const subjectPhrase = raw.replace(/^(?:saved\s+)?(?:on|in)\s+/u, "");
+  const located = /^(.+? profiles?(?:\s+(?:i saved|you saved|you have saved))?)\s+(?:on|in)\s+(.+)$/u.exec(
+    raw.replace(/^(?:saved\s+)?(?:on|in)\s+/u, ""),
+  );
+  const trailingApp = located ? keywordApp(located[2]!.trim(), apps) : undefined;
+  const subjectPhrase = trailingApp ? located![1]! : raw.replace(/^(?:saved\s+)?(?:on|in)\s+/u, "");
+  const trailingAppText = trailingApp ? located![2]!.trim() : undefined;
   const otherPossessive = /^my (?:[\p{L}][\p{L}'-]*\s+)*[\p{L}][\p{L}-]*(?:'s|s')\s+(?:(?:saved|stored|current)\s+)*(?:[\p{L}\p{N}.'-]+(?:\s+(?:and|or)\s+[\p{L}\p{N}.'-]+)*\s+)?(?:(?:saved|stored|current)\s+)*profiles?(?:\s+(?:i saved|you saved|you have saved))?$/u.test(subjectPhrase);
   const wholeRead = !!read && (otherPossessive || /^(?:my|the|his|her|their|your|ur|[\p{L}][\p{L}'-]*'s)\s+(?:(?:saved|stored|current)\s+)*(?:[\p{L}\p{N}.'-]+(?:\s+(?:and|or)\s+[\p{L}\p{N}.'-]+)*\s+)?(?:(?:saved|stored|current)\s+)*profiles?(?:\s+(?:i saved|you saved|you have saved))?$/u.test(subjectPhrase));
   const ownSubject =
@@ -48,15 +53,20 @@ export function profileReadRequest(
     .replace(/\bprofiles?$/u, "")
     .replace(/\b(?:saved|stored|current)\b/gu, "")
     .trim();
-  const app = appText ? keywordApp(appText, apps) : undefined;
+  const slotApp = appText ? keywordApp(appText, apps) : undefined;
+  const app = trailingApp ?? slotApp;
+  const appKnown =
+    app !== undefined &&
+    (!appText || slotApp !== undefined) &&
+    !(slotApp && trailingApp && slotApp !== trailingApp);
   const facts = {
     readForm: wholeRead,
     namesProfile: /\bprofiles?\b/u.test(raw),
     asksChange: /\b(?:edit|change|update|delete|remove|replace|set|save|join|leave|stop|start|add|enroll|suggest|introduce)\b/u.test(t),
     ownSubject,
     endsWithProfile: /\bprofiles?$/u.test(subject),
-    hasAppName: !!appText,
-    appKnown: app !== undefined,
+    hasAppName: !!appText || !!trailingAppText,
+    appKnown,
   };
   const decision = stepProfileRead(initial, { type: "classifyRead", facts });
   if (decision.phase !== "AwaitingAuthority") return;
