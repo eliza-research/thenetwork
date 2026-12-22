@@ -177,11 +177,21 @@ export function filterExcludedEmployers(
     .map((e) => new RegExp(`(?<![\\p{L}\\p{N}])${e.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "u"));
   if (needles.length === 0) return [...items];
   return items.filter((item) => {
-    // Match the URL path (the employer slug on an ATS board), not the host:
-    // excluding "Lever"/"Ashby" must not drop every job those boards host.
-    let urlPath = item.url;
-    try { urlPath = new URL(item.url).pathname; } catch { /* keep the raw url */ }
-    const haystack = `${item.title} ${item.summary} ${item.venue ?? ""} ${urlPath}`.toLowerCase();
+    // Keep the hostname so an employer identified only by its domain or
+    // tenant subdomain (careers.meta.com, meta.wd5.myworkdayjobs.com) still
+    // matches; omit it only for shared multi-tenant ATS hosts, where the
+    // host names the platform and the employer is the path slug.
+    const SHARED_ATS_HOSTS = new Set([
+      "boards.greenhouse.io", "job-boards.greenhouse.io", "boards.eu.greenhouse.io",
+      "jobs.lever.co", "jobs.eu.lever.co", "jobs.ashbyhq.com",
+    ]);
+    let urlText = item.url;
+    try {
+      const parsed = new URL(item.url);
+      const host = SHARED_ATS_HOSTS.has(parsed.hostname.toLowerCase()) ? "" : parsed.hostname;
+      urlText = `${host}${parsed.pathname}`;
+    } catch { /* keep the raw url */ }
+    const haystack = `${item.title} ${item.summary} ${item.venue ?? ""} ${urlText}`.toLowerCase();
     return !needles.some((needle) => needle.test(haystack));
   });
 }
