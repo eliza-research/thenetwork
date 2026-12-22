@@ -175,7 +175,7 @@ export function parseNaturalGigIntent(body: string): NaturalGigIntent | undefine
 }
 
 const GIG_SLOT_NOUN = `(?:spots?|slots?|people|helpers?|staff|${COUNTED_GIG_ROLE})`;
-const REFUSED_GIG_ROLE = new RegExp(String.raw`\b(?:not(?: (?:looking for|seeking))?|no(?: need for)?|without|(?:don'?t|do not) (?:need|want)|instead of|rather than) (?:(?:an?|any|\d+|${SPELLED_COUNT}) )?(?:hay(?:[-_\s]+)?mak(?:ing|ers?(?:(?:[-_\s]+)?work(?:ing)?)?)(?:(?:[-_\s]+)?work(?:ing)?)?|${GIG_SLOT_NOUN})\b`, "gi");
+const REFUSED_GIG_ROLE = new RegExp(String.raw`\b(?:not(?: (?:looking for|seeking))?|no(?: need for)?|without|(?:don'?t|do not) (?:need|want)|instead of|rather than) (?:(?:an?|any|\d+|${SPELLED_COUNT}) )?(?:hay(?:[-_\s]+)?mak(?:ing|ers?(?:(?:[-_\s]+)?work(?:ing)?)?)(?:(?:[-_\s]+)?work(?:ing)?)?|${GIG_SLOT_NOUN})\b|\bhay(?:[-_\s]+)?mak(?:ing|ers?(?:(?:[-_\s]+)?work(?:ing)?)?)(?:(?:[-_\s]+)?work(?:ing)?)?\s+(?:is\s+)?not\s+(?:required|needed|wanted|necessary)\b`, "gi");
 const REQUESTED_GIG_ROLE = new RegExp(String.raw`\b(?:need|looking for|seeking|hiring) (?:(?:an?|\d+) )?(${COUNTED_GIG_ROLE})\b`, "i");
 const WRITTEN_GIG_SLOTS = new RegExp(String.raw`(?<![\w.$+/–—-]|\d,|\$\s*)(?<!\b(?:several|few|many|some|multiple)\s+)(?:zero|${SPELLED_COUNT}|${MULTIPLIER_COUNT})(?=\s+${GIG_SLOT_NOUN}\b)`, "gi");
 const GIG_SLOTS = new RegExp(String.raw`\b(?<!\.|\d,|\$\s*)(\d+)\s+(${GIG_SLOT_NOUN})\b`, "i");
