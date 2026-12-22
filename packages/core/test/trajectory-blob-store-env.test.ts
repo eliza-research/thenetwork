@@ -19,14 +19,14 @@ describe("trajectoryBlobStoreFromEnv production declaration", () => {
         TRAJECTORY_STORAGE: "local",
         NODE_ENV: "production",
       }),
-    ).toThrow(/TRAJECTORY_STORAGE=local is allowed only/);
+    ).toThrow(/TRAJECTORY_STORAGE=local is refused when PLATFORM_ENV is set and not dev, or when NODE_ENV=production/);
     expect(() =>
       trajectoryBlobStoreFromEnv({
         TRAJECTORY_STORAGE: "local",
         PLATFORM_ENV: "dev",
         NODE_ENV: "production",
       }),
-    ).toThrow(/TRAJECTORY_STORAGE=local is allowed only/);
+    ).toThrow(/TRAJECTORY_STORAGE=local is refused when PLATFORM_ENV is set and not dev, or when NODE_ENV=production/);
   });
 
   it("keeps the declared-dev local default", () => {

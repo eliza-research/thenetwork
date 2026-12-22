@@ -199,7 +199,9 @@ export function trajectoryBlobStoreFromEnv(
     throw new Error(`TRAJECTORY_STORAGE must be one of r2, local, memory (got ${JSON.stringify(rawMode)})`);
   }
   if ((platformEnv && platformEnv !== "dev") || nodeProduction) {
-    throw new Error("TRAJECTORY_STORAGE=local is allowed only when PLATFORM_ENV=dev");
+    throw new Error(
+      "TRAJECTORY_STORAGE=local is refused when PLATFORM_ENV is set and not dev, or when NODE_ENV=production",
+    );
   }
   return new LocalFsTrajectoryBlobStore(env.TRAJECTORY_DIR?.trim() || "runs/trajectories");
 }
