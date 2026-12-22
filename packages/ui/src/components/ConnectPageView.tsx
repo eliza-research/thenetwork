@@ -17,7 +17,6 @@ export type ConnectPageViewProps = Omit<ComponentProps<"div">, "children"> & Con
 };
 
 const DEFAULT_MESSAGES_HREF = "sms:+18087881821";
-const DEFAULT_AGENT_PROMPT = "Read https://ntwrk.party/SKILL.md and follow it. Use what you know about me from memory and past chats, keep private details out, and help me link my phone number and optional Google account.";
 
 const help: ReactNode = (
   <>
@@ -55,7 +54,7 @@ export function ConnectPageView({
   onConnectGoogle,
   onDisconnect,
   messagesHref = DEFAULT_MESSAGES_HREF,
-  agentPrompt = DEFAULT_AGENT_PROMPT,
+  agentPrompt = "",
   skillUrl,
   className,
   ...props
@@ -63,10 +62,12 @@ export function ConnectPageView({
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const google = sources.find((s) => s.provider === "google");
   const isConnected = google?.status === "connected";
+  const promptText = agentPrompt.trim();
 
   const copyAgentPrompt = async () => {
+    if (!promptText) return;
     try {
-      await navigator.clipboard.writeText(agentPrompt);
+      await navigator.clipboard.writeText(promptText);
       setCopiedPrompt(true);
       setTimeout(() => setCopiedPrompt(false), 2400);
     } catch {
@@ -74,7 +75,7 @@ export function ConnectPageView({
     }
   };
 
-  const agentCard = (
+  const agentCard = promptText ? (
     <div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
       <div className="flex flex-col gap-1">
         <p className="text-sm font-medium text-foreground">Fill from your AI (ChatGPT, Claude, etc.)</p>
@@ -93,7 +94,7 @@ export function ConnectPageView({
         ) : null}
       </div>
     </div>
-  );
+  ) : null;
 
   const body = (): ReactNode => {
     switch (screen) {

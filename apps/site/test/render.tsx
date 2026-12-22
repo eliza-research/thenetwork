@@ -56,6 +56,7 @@ export function renderJoin(page: JoinPage, options: { consentText: string; minJo
 
 /** The `/connect` profile-building hub view in a given screen state. */
 export function renderConnect(overrides: Partial<ConnectPageViewProps> = {}): string {
+  const defaultLinks = landingLinks("Ntwrk", { textLine: "+18087881821" });
   return renderToString(
     <ConnectPageView
       screen="Ready"
@@ -82,6 +83,8 @@ export function renderConnect(overrides: Partial<ConnectPageViewProps> = {}): st
       onCheckExpired={ignore}
       onConnectGoogle={ignore}
       onDisconnect={ignore}
+      agentPrompt={defaultLinks.prompt}
+      skillUrl={defaultLinks.skillUrl}
       {...overrides}
     />,
   );

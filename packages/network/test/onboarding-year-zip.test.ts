@@ -320,12 +320,12 @@ describe.skipIf(!pgAvailable)("simplified onboarding + unified flow + Google sta
     const unauth = await s.fetch(new Request("http://127.0.0.1/ops/unmet-asks"));
     expect(unauth.status).toBe(401);
 
-    // Seed unmet_ask events across two cities & topics
+    // Seed unmet_ask events across two cities & topics (matching eventOf runtime row shape)
     const at = new Date(clock.now());
-    await sql`insert into network.events (app_id, at, type, actor_id, payload) values
-      ('friendship', ${at}, 'unmet_ask', 'm1', '{"city":"nyc","category":"activity","topic":"35mm indie movie night","reason":"request_none_yet"}'::jsonb),
-      ('friendship', ${at}, 'unmet_ask', 'm2', '{"city":"nyc","category":"activity","topic":"35mm indie movie night","reason":"request_none_yet"}'::jsonb),
-      ('career', ${at}, 'unmet_ask', 'm3', '{"city":"sf","category":"cofounder","topic":"rust hardware cofounder","reason":"empty_pool"}'::jsonb)`;
+    await sql`insert into network.events (app_id, at, actor_type, actor_id, type, object_type, object_id, payload) values
+      ('friendship', ${at}, 'agent', null, 'unmet_ask', 'member', 'm1', '{"memberId":"m1","city":"nyc","category":"activity","topic":"35mm indie movie night","reason":"request_none_yet"}'::jsonb),
+      ('friendship', ${at}, 'agent', null, 'unmet_ask', 'member', 'm2', '{"memberId":"m2","city":"nyc","category":"activity","topic":"35mm indie movie night","reason":"request_none_yet"}'::jsonb),
+      ('career', ${at}, 'agent', null, 'unmet_ask', 'member', 'm3', '{"memberId":"m3","city":"sf","category":"cofounder","topic":"rust hardware cofounder","reason":"empty_pool"}'::jsonb)`;
 
     const resAll = await s.fetch(new Request("http://127.0.0.1/ops/unmet-asks?days=14", {
       headers: { authorization: "Bearer adm-tok" },

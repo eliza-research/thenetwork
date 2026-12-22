@@ -9037,7 +9037,7 @@ export class NetworkService implements RuntimeHost {
                  coalesce(payload->>'topic', 'unspecified') as topic,
                  coalesce(payload->>'reason', 'unmet') as reason,
                  count(*)::int as asks,
-                 count(distinct actor_id)::int as unique_members,
+                 count(distinct coalesce(nullif(actor_id, ''), nullif(object_id, ''), nullif(payload->>'memberId', '')))::int as unique_members,
                  max(at) as last_seen
           from network.events
           where type = 'unmet_ask'

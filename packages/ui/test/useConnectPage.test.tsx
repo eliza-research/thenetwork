@@ -149,7 +149,7 @@ describe("useConnectPage & ConnectPageView simplified Google OAuth completion UX
     expect(container.textContent).not.toContain("One-time review");
     expect(container.textContent).not.toContain("Review before saving");
     expect(container.textContent).not.toContain("Sync now");
-    expect(container.textContent).toContain("Connect Gmail & Calendar so The Network knows what you're into and handles scheduling automatically.");
+    expect(container.textContent).toContain("One tap so The Network learns what you're into and handles scheduling automatically.");
     expect(Array.from(container.querySelectorAll("button")).map((b) => b.textContent?.trim())).toEqual(["Connect Google"]);
 
     act(() => {
