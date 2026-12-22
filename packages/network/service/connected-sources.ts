@@ -138,6 +138,16 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const UUID_CLOUD_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const E164_RE = /^\+[1-9]\d{6,14}$/u;
 const TAG_RE = /^[a-z][a-z0-9_:-]{0,79}$/u;
+const RESERVED_SYSTEM_TAG_RE = /^(?:(?:verify|safety|review|signal|appearance|photo|photo_readiness|hv|love|romance|dating|career|friendship|cofounder|lane|side|work_mode|vouch|staff|system|trust|moderation|exchange):|moving_help$|official_network_task$)/iu;
+export const isReservedSystemFacetTag = (tag: string): boolean => RESERVED_SYSTEM_TAG_RE.test(tag.trim());
+const sanitizeSuggestionTags = (tags: unknown): string[] =>
+  (Array.isArray(tags) ? tags : [])
+    .filter((t): t is string =>
+      typeof t === "string"
+      && TAG_RE.test(t)
+      && !sensitive(t.replace(/[_:]/gu, " "))
+      && !isReservedSystemFacetTag(t))
+    .slice(0, 12);
 
 const isMissingTable = (err: unknown): boolean => {
   const code = (err as { code?: unknown } | null)?.code;
@@ -694,10 +704,7 @@ export class ConnectedSourcesService {
       ) {
         continue;
       }
-      const rawTags = Array.isArray(item.tags) ? item.tags : [];
-      const cleanTags = rawTags
-        .filter((t): t is string => typeof t === "string" && TAG_RE.test(t) && !sensitive(t.replace(/[_:]/gu, " ")))
-        .slice(0, 12);
+      const cleanTags = sanitizeSuggestionTags(item.tags);
       const trimmedValue = item.value.trim();
       const dedupeKey = `${itemKind}\u0000${fold(trimmedValue)}`;
       if (seenKeys.has(dedupeKey)) continue;
@@ -1094,7 +1101,7 @@ export class ConnectedSourcesService {
           const finalScope = d.scope ?? (s.privacy_scope as "agent_private" | "matchable");
           const finalTags = d.editedValue !== undefined
             ? []
-            : (Array.isArray(s.tags) ? s.tags.filter((x): x is string => typeof x === "string") : []);
+            : sanitizeSuggestionTags(s.tags);
           const factId = `source-suggestion:${String(s.id)}`;
           const observedAt = new Date(s.observed_at as string | Date);
           const validFrom = new Date(Math.min(observedAt.getTime(), now));

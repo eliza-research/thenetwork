@@ -24,6 +24,7 @@ import { postingFacts, postingFromFacts, postingProblem, type JobPosting } from 
 import type { AuditEntry, StaffRole, StaffUser } from "@thenetwork/platform/staff-types";
 import { readCappedText } from "@thenetwork/core/body";
 import type { NetworkRuntime } from "./runtime.ts";
+import { automatedFacetPredicate } from "./snapshot.ts";
 
 const ID = /^[A-Za-z0-9_.:-]{1,200}$/;
 
@@ -47,7 +48,7 @@ export async function loadPostings(tx: SQL, app: string, managerId?: MemberId): 
     ? await tx`select * from network.intents where app_id = ${app} and member_id = ${managerId} and details like 'career:job%' order by created_at desc, id`
     : await tx`select * from network.intents where app_id = ${app} and details like 'career:job%' order by created_at desc, id`;
   if (!intents.length) return [];
-  const facets = await tx`select * from network.facets where app_id = ${app} and exists (select 1 from unnest(tags) t where t like 'career:posting:%') order by id`;
+  const facets = await tx`select * from network.facets where app_id = ${app} and exists (select 1 from unnest(tags) t where t like 'career:posting:%') and ${automatedFacetPredicate(tx)} order by id`;
   return (intents as any[]).map(r => {
     const intent: Intent = { id: r.id, memberId: r.member_id, objective: r.objective, category: r.category, details: r.details ?? undefined, horizonDays: r.horizon_days, status: r.status, createdAt: new Date(r.created_at).getTime() };
     const fs = (facets as any[]).filter(f => f.member_id === r.member_id).map((f): Facet => ({ id: f.id, memberId: f.member_id, kind: f.kind, value: f.value, tags: f.tags, scope: f.privacy_scope, provenance: f.provenance, confidence: f.confidence }));
@@ -73,7 +74,7 @@ export async function loadGigPostings(tx: SQL, app: string, ownerId?: MemberId):
     ? await tx`select * from network.intents where app_id = ${app} and member_id = ${ownerId} and details = ${GIG_INTENT} order by created_at desc, id`
     : await tx`select * from network.intents where app_id = ${app} and details = ${GIG_INTENT} order by created_at desc, id`;
   if (!intents.length) return [];
-  const facets = await tx`select * from network.facets where app_id = ${app} and exists (select 1 from unnest(tags) t where t like 'career:posting:%') order by id`;
+  const facets = await tx`select * from network.facets where app_id = ${app} and exists (select 1 from unnest(tags) t where t like 'career:posting:%') and ${automatedFacetPredicate(tx)} order by id`;
   return (intents as any[]).map(r => {
     const intent: Intent = { id: r.id, memberId: r.member_id, objective: r.objective, category: r.category, details: r.details ?? undefined, horizonDays: r.horizon_days, status: r.status, createdAt: new Date(r.created_at).getTime() };
     const fs = (facets as any[]).filter(f => f.member_id === r.member_id).map((f): Facet => ({ id: f.id, memberId: f.member_id, kind: f.kind, value: f.value, tags: f.tags, scope: f.privacy_scope, provenance: f.provenance, confidence: f.confidence }));
