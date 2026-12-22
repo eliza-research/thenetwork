@@ -17,13 +17,41 @@ const DATABASES = [
 
 const DISALLOWED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
+function isLoopbackOrUnspecifiedIpv4(ip: string): boolean {
+  return ip === "0.0.0.0" || /^127\.(?:\d{1,3}\.){2}\d{1,3}$/.test(ip);
+}
+
 function isUnreachableDatabaseHost(rawHostname: string): boolean {
   const host = rawHostname.trim().toLowerCase().replace(/^\[/, "").replace(/\]$/, "").replace(/\.+$/, "");
   if (!host) return true;
   if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return true;
   if (host === "railway.internal" || host.endsWith(".railway.internal")) return true;
-  if (host === "0.0.0.0" || host === "::" || host === "::1" || host === "0:0:0:0:0:0:0:1") return true;
-  if (/^127\.(?:\d{1,3}\.){2}\d{1,3}$/.test(host)) return true;
+  if (host.includes(":")) {
+    let normV6: string;
+    try {
+      normV6 = new URL(`http://[${host}]`).hostname.replace(/^\[/, "").replace(/\]$/, "").toLowerCase();
+    } catch {
+      return true;
+    }
+    if (normV6 === "::" || normV6 === "::1") return true;
+    const mapped = normV6.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+    if (mapped) {
+      const hi = Number.parseInt(mapped[1]!, 16);
+      const lo = Number.parseInt(mapped[2]!, 16);
+      const ipv4 = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+      if (isLoopbackOrUnspecifiedIpv4(ipv4)) return true;
+    }
+    return false;
+  }
+  let normalized: string;
+  try {
+    normalized = new URL(`http://${host}`).hostname.toLowerCase();
+  } catch {
+    return true;
+  }
+  if (normalized === "localhost" || normalized.endsWith(".localhost") || normalized.endsWith(".local")) return true;
+  if (normalized === "railway.internal" || normalized.endsWith(".railway.internal")) return true;
+  if (isLoopbackOrUnspecifiedIpv4(normalized)) return true;
   return false;
 }
 
