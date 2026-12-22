@@ -50,14 +50,14 @@ export interface JourneyLLMCacheOptions {
 }
 
 function canonicalJson(v: unknown, seen = new WeakSet<object>()): string {
-  if (typeof v === "bigint") return JSON.stringify(v.toString());
+  if (typeof v === "bigint") return `bigint:${v.toString()}`;
   if (v === null || typeof v !== "object") return JSON.stringify(v) ?? "null";
   if (seen.has(v)) throw new TypeError("Cannot hash cyclic request body");
-  if (typeof (v as { toJSON?: unknown }).toJSON === "function") {
-    return canonicalJson((v as { toJSON: () => unknown }).toJSON(), seen);
-  }
   seen.add(v);
   try {
+    if (typeof (v as { toJSON?: unknown }).toJSON === "function") {
+      return canonicalJson((v as { toJSON: () => unknown }).toJSON(), seen);
+    }
     if (Array.isArray(v)) {
       const items: string[] = [];
       for (let i = 0; i < v.length; i++) {

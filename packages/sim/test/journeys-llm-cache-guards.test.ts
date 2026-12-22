@@ -76,6 +76,15 @@ describe("JourneyLLMCache hardening", () => {
     const cyclic: Record<string, unknown> = {};
     cyclic.self = cyclic;
     expect(() => hashRequestKey(url, cyclic)).toThrow(TypeError);
+
+    // Bigint values must not collide with strings or raw tagged strings
+    expect(hashRequestKey(url, { n: 123n })).not.toBe(hashRequestKey(url, { n: "123" }));
+    expect(hashRequestKey(url, { n: 123n })).not.toBe(hashRequestKey(url, { n: "bigint:123" }));
+    expect(hashRequestKey(url, { n: 123n })).toBe(hashRequestKey(url, { n: 123n }));
+
+    // A self-referential toJSON() must raise cyclic TypeError instead of overflowing the stack
+    const cyclicToJson = { toJSON() { return this; } };
+    expect(() => hashRequestKey(url, cyclicToJson)).toThrow(TypeError);
   });
 
   it("preserves verifyReplayCacheHitRate invariants", async () => {
