@@ -1571,6 +1571,272 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Rama (Chibchan language of Rama
+// Cay and the Caribbean coast of
+// Nicaragua) counterpart feedback,
+// read from one table: every cue is
+// rewritten to the canonical English
+// shape the readers below already
+// read, so "malima baing", "kumaa u
+// alkwis malima", "kauling taama",
+// "astaik aakar", "sungatkar" and
+// "ana sungatkar taama" land in the
+// same positive / negative / again
+// / decline states as their English
+// forms. The text is NFC normalized
+// first and runs of whitespace
+// collapse to one space, so a
+// double-spaced decline still
+// declines, while the space inside
+// a two-word name is kept. Rama
+// forms checked against Craig /
+// Grinevald's Rama grammar and
+// dictionary work and the Rama
+// Language Project's annotated
+// Lehmann vocabulary (CG forms):
+// malima good (malima baing, very
+// good), baing very/much (postposed),
+// aakwaala pretty (naing nguu
+// aakwaala, my house is pretty),
+// mliika happy/well (nah mliika
+// aakar, I am fine; mliika anaakar,
+// they are happy), kuaala bad,
+// astaik hurt/pain, apsing sickness,
+// taama negation (postposed: naing
+// nguu taara taama, my house is not
+// big), angka cannot (nah angka
+// aakar, I cannot stay), kingkingma
+// calm, kumaa woman, kiikna man,
+// kauling person/people, airung
+// mother, taata father, sung see,
+// alkwis speak (rama kuup alkwsi,
+// speaks Rama), -atkar repetition
+// aspect suffix, u with
+// (postposition: nah u, with me), an
+// and, taisung maybe (taisung tamaik,
+// maybe tomorrow), suulikaas meat,
+// tauli sea/salt, katuruk flower,
+// nguu house, kuup language,
+// tamaaski morning, ninik sun,
+// tiiskama small/a little and aakar
+// be/stay, and its forms differ from
+// Ulwa yamka / sa / bûna and Miskito
+// yamni / apia / kli: good is
+// "malima" with postposed "baing"
+// (very), so "malima baing" and
+// "malima aakar baing" (feeling
+// well, from "aakar" be/stay),
+// shared gladness is "malima
+// aakwaala" (from "aakwaala",
+// pretty), praise of the person puts
+// the adjective after the noun
+// ("kumaa malima", "kumaa mliika" a
+// happy woman, distinct from "kumaa
+// aakwaala"), a hurt feeling is
+// "astaik aakar" (from "astaik",
+// hurt), negation is postposed
+// "taama" with no prefix ("malima
+// taama" not good; "kauling taama"
+// no person/companion, from
+// "kauling" person), impossibility
+// is preverbal "angka" ("angka
+// sungatkar", cannot see again), the
+// hedge is "taisung" (maybe), and
+// repetition is the aspect suffix
+// "-atkar" on the verb while the
+// name and the postposition "u"
+// (with) come first, so a repeat is
+// "ana sungatkar" (see Ana again,
+// from "sung" see) or "ana u
+// alkwisatkar" (speak again with
+// Ana, from "alkwis" speak) and a
+// decline closes with "taama": "ana
+// sungatkar taama" / "ana u
+// alkwisatkar taama", the name is
+// the bare object before the verb or
+// before "u", calm is "kingkingma",
+// "mliika kingkingma" happy and
+// calm, and the clause linker is
+// "an" (and), so a captured name is
+// one or two full Unicode tokens,
+// matched literally and only that
+// name: "jose" is never read as
+// "kuaala" (bad), declining "robin"
+// never declines "rob", and an
+// internal hyphen is part of the
+// name, so declining "alpha-beta"
+// never declines "beta" (or "alpha")
+// alone. Guards run first: calm
+// ("kingkingma" is calm, not a
+// repeat; "mliika kingkingma" is
+// happy calm), a hedge ("taisung,
+// sungatkar", perhaps) and a negated
+// negative ("astaik aakar taama",
+// "kumaa kuaala taama", from
+// "kuaala" bad) stay unread, matching
+// the English readers; a hedge
+// prefix before a meet-again cue
+// never sets again, the hedge
+// consumes its repeat cue for a
+// named counterpart exactly as for
+// an unnamed one, never swallows a
+// negated decline, and stops at a
+// clause boundary, so "taisung, an
+// sungatkar" still reads as a yes. A
+// negated meet-again, with any
+// refusal frame ("sungatkar taama",
+// "kumaa u alkwisatkar taama",
+// "angka sungatkar"), is a decline,
+// never an again, and is matched
+// before the generic fallback, so
+// praise plus refusal still declines
+// and declining ana never declines
+// marko. Praise and dislike stay
+// anchored to the meeting or the
+// person, and the unrelated-subject
+// guard runs before any generic
+// reading: the language as subject
+// with a feedback adjective ("kuup
+// malima" / "kuup malima taama",
+// "suulikaas malima") is not
+// counterpart sentiment, and neither
+// are meat ("suulikaas"), the sea
+// ("tauli"), a flower ("katuruk"), a
+// house ("nguu", "kumaa suulikaas
+// nguu") or its people, the morning
+// sun ("tamaaski ninik"), and the
+// language or a parent ("airung
+// sungatkar taama", kin "airung"
+// mother and "taata" father, or the
+// affirmative "airung sungatkar")
+// never flips the counterpart on
+// file. Chemistry praise ("malima
+// aakwaala", glad together) rewrites
+// to "really enjoyed", never "we
+// clicked", which the again reader
+// reads as a repeat. A body with no
+// Rama marker is left untouched.
+// Word boundaries are Unicode
+// lookarounds, since the ASCII
+// boundary never fires around
+// accented letters.
+const RAM_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:rama|kingkingma|malima aakwaala|malima aakar|alkwis|sung|mliika|tamaaski|ninik|katuruk|baing|malima|kuup|suulikaas|tauli|astaik|kauling|taisung|sungatkar|alkwisatkar|kumaa|nguu|apsing|kuaala|tiiskama)(?![\p{L}\p{M}])/u;
+const RAM_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const RAM_NAME_STOP = String.raw`(?:airung|taata|kuup|suulikaas|tauli|katuruk|kingkingma|an|sungatkar|alkwisatkar|u|malima|kumaa|baing|taama|sung|alkwis|kuaala|mliika|aakwaala|taisung|aakar|angka)`;
+const RAM_NAME = String.raw`(?<name>(?!${RAM_NAME_STOP}(?![\p{L}\p{M}]))${RAM_WORD}(?: (?!${RAM_NAME_STOP}(?![\p{L}\p{M}]))${RAM_WORD})?)`;
+const RAM_GUARDED_NAME = String.raw`(?:(?!${RAM_NAME_STOP}(?![\p{L}\p{M}]))${RAM_WORD}(?: (?!${RAM_NAME_STOP}(?![\p{L}\p{M}]))${RAM_WORD})?)`;
+const RAM_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${RAM_NAME} sungatkar taama(?![\p{L}\p{M}])`,
+  "gu",
+);
+const RAM_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${RAM_NAME} u alkwisatkar taama(?![\p{L}\p{M}])`,
+  "gu",
+);
+const RAM_REPEAT_CUE = String.raw`(?:${RAM_GUARDED_NAME} u alkwisatkar|${RAM_GUARDED_NAME} sungatkar|kumaa u alkwisatkar|sungatkar|alkwisatkar)`;
+const RAM_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Calm is not a repeat: "kingkingma"
+  // reads as "thanks", which the again reader
+  // strips.
+  [/(?<![\p{L}\p{M}])mliika kingkingma(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])kingkingma(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named
+  // or unnamed: a hedge prefix before a
+  // meet-again cue consumes its repeat cue
+  // within its own clause, stopping at a
+  // contrast-clause boundary ("an") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])taisung,? ${RAM_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${RAM_REPEAT_CUE},? an taisung(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A parent never flips the counterpart on
+  // file, as object of a decline or of an
+  // affirmative repeat.
+  [/(?<![\p{L}\p{M}])(?:airung|taata) sungatkar taama(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:airung|taata) sungatkar(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:airung|taata) u alkwisatkar taama(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:airung|taata) u alkwisatkar(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:kuup sungatkar taama|kuup sungatkar)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:katuruk u alkwisatkar taama|katuruk u alkwisatkar)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: the language as
+  // subject with a feedback adjective
+  // ("kuup malima" / "kuup malima taama
+  //", "suulikaas malima"), food, the sea,
+  // a house or its people is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])(?:kuup|katuruk|suulikaas|tauli|nguu) (?:malima baing|malima taama|malima|mliika|astaik)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])kumaa suulikaas nguu (?:malima baing|malima taama|malima)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the food, writing or flower is not
+  // praise of the counterpart: the object guard
+  // runs before any generic reading, for
+  // dislike as for praise.
+  [/(?<![\p{L}\p{M}])malima (?:suulikaas|kuup|tauli|katuruk)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])malima taama (?:suulikaas|kuup|tauli|katuruk)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape
+  // the negation reader reads.
+  [/(?<![\p{L}\p{M}])astaik aakar taama(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])kumaa kuaala taama(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again
+  // reads again=false, never again=true, and a
+  // named decline declines only that name.
+  [RAM_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [RAM_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:kumaa sungatkar taama|sungatkar taama)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:kumaa u alkwisatkar taama|alkwisatkar taama)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])sung taama(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])alkwis taama(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])angka sungatkar(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common,
+  // not my type. Negated positives run before
+  // the positive forms they contain.
+  [/(?<![\p{L}\p{M}])kumaa u alkwis malima taama(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])kauling taama(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])kauling tiiskama(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])malima aakwaala taama(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])kumaa malima taama(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])kumaa kuaala(?: baing)?(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:malima aakar taama|malima taama)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  [/(?<![\p{L}\p{M}])mliika taama(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  // Negative: awkward, uncomfortable, painful,
+  // meh. Bare adjectives stay anchored to the
+  // meeting or the person, so a morning sun
+  // ("ninik") or a house never reads, and
+  // the writing-subject guard above runs before
+  // the bare awkward form.
+  [/(?<![\p{L}\p{M}])(?:astaik aakar baing|astaik aakar)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:astaik baing|astaik)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:apsing baing|apsing)(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])malima tiiskama(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise
+  // of the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which
+  // the again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])malima aakwaala(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])kumaa u alkwis malima(?: baing)?(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:malima aakar baing|malima aakar)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:kumaa malima baing|kumaa malima)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:kumaa mliika baing|kumaa mliika)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:malima baing|malima)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:kumaa aakwaala baing|kumaa aakwaala)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting,
+  // or doing it again. Named forms first, then
+  // the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${RAM_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function ramaFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!RAM_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(RAM_NAMED_DECLINE_SEE, keep);
+    out = out.replace(RAM_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of RAM_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1586,7 +1852,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = ramaFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1639,7 +1905,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = ramaFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
