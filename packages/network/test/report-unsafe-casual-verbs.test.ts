@@ -5,6 +5,10 @@ describe("unsafe report casual verbs", () => {
   it("does not read praise with grabbed/forced/violent objects as unsafe", () => {
     expect(reportKindOf("he grabbed us a table and it was great")).toBe("other");
     expect(checkInReport("he grabbed us a table and it was great")).toBeUndefined();
+    expect(reportKindOf("he grabbed us seats and it was great")).toBe("other");
+    expect(checkInReport("he grabbed us seats and it was great")).toBeUndefined();
+    expect(reportKindOf("she grabbed us tickets and it was great")).toBe("other");
+    expect(reportKindOf("he grabbed us drinks before we sat down")).toBe("other");
     expect(reportKindOf("she grabbed coffee for us, lovely date")).toBe("other");
     expect(reportKindOf("he grabbed her coffee for her, sweet of him")).toBe("other");
     expect(checkInReport("he grabbed her coffee for her, sweet of him")).toBeUndefined();
@@ -18,6 +22,8 @@ describe("unsafe report casual verbs", () => {
   it("still reads person-directed grabbed/forced/violent as unsafe", () => {
     expect(reportKindOf("he grabbed my arm and would not let go")).toBe("unsafe");
     expect(reportKindOf("he grabbed me")).toBe("unsafe");
+    expect(reportKindOf("he grabbed us")).toBe("unsafe");
+    expect(reportKindOf("he grabbed us both")).toBe("unsafe");
     expect(reportKindOf("he grabbed him")).toBe("unsafe");
     expect(reportKindOf("she grabbed them")).toBe("unsafe");
     expect(reportKindOf("he grabbed her")).toBe("unsafe");
