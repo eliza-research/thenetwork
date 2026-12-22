@@ -152,7 +152,7 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
       const view = requestEventView(typeof p.outcome === "string" ? p.outcome : "");
       if (view === "RequestBooked" || view === "RequestFulfilled") {
         const action = view === "RequestBooked" ? "booked" : "fulfilled";
-        text = `Request ${action} in ${p.hours}h`;
+        text = typeof p.hours === "number" && Number.isFinite(p.hours) && p.hours >= 0 ? `Request ${action} in ${p.hours}h` : `Request ${action}`;
         severity = "good";
       } else if (view === "RequestProbing") {
         text = `Request: checking ${p.candidates ?? ""} candidates`.replace("  ", " ");
