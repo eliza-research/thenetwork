@@ -5,7 +5,8 @@ import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { DryRunAdapter } from "../service/channel.ts";
-import { isBridgeDigestSuppressed } from "../service/gtm-bridge.ts";
+import { bridgeContactDigest } from "@thenetwork/core/svc/gtm-bridge";
+import { ingestGtmSuppressions, isBridgeDigestSuppressed } from "../service/gtm-bridge.ts";
 import { NetworkService, WEBHOOK_PATH } from "../service/service.ts";
 
 const SECRET = "whsec_shared";
@@ -26,6 +27,7 @@ describe.skipIf(!pgAvailable)("STOP, later START, then a seed invitation", () =>
     ["STOP then START, bridge digest inactive", ["STOP", "START"], false, 200],
     ["STOP then START, bridge digest active", ["STOP", "START"], true, 200],
     ["STOP, START, then STOP again", ["STOP", "START", "STOP"], true, 400],
+    ["STOP, AutoGTM suppression of the same digest, then START", ["STOP", "START"], true, 400],
   ] as const;
 
   cases.forEach(([label, words, digestActive, status], index) => {
@@ -87,6 +89,19 @@ describe.skipIf(!pgAvailable)("STOP, later START, then a seed invitation", () =>
             body: raw,
           }));
           expect(response.status).toBe(200);
+          if (label === "STOP, AutoGTM suppression of the same digest, then START" && body === "STOP") {
+            // AutoGTM records the same digest after the network STOP row exists;
+            // the later START must not resume past the AutoGTM suppression.
+            const ingested = await ingestGtmSuppressions(sql, env, {
+              digestScheme: "hmac-sha256",
+              items: [{
+                digest: bridgeContactDigest("phone", PHONE, KEY)!.digest,
+                channel: "phone", reason: "stop", permanent: true,
+                at: new Date(clock.now()).toISOString(),
+              }],
+            }, { nowMs: clock.now() });
+            expect(ingested).toMatchObject({ ok: true, retained: 1 });
+          }
           clock.advance(DAY);
         }
 
@@ -127,6 +142,11 @@ describe.skipIf(!pgAvailable)("STOP, later START, then a seed invitation", () =>
             select source, reason, permanent from platform.gtm_suppression_digests`;
           expect(digests).toEqual([{ source: "network", reason: "stopped", permanent: true }]);
           expect(await isBridgeDigestSuppressed(sql, env, "phone", PHONE, clock.now())).toBe(true);
+        }
+        if (label === "STOP, AutoGTM suppression of the same digest, then START") {
+          const digests = await sql<{ source: string; reason: string; permanent: boolean }[]>`
+            select source, reason, permanent from platform.gtm_suppression_digests`;
+          expect(digests).toEqual([{ source: "autogtm", reason: "stop", permanent: true }]);
         }
       } finally {
         await service.close();

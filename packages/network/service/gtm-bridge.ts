@@ -437,6 +437,8 @@ export interface RecordBridgeSuppressionInput {
  * Records a zero-PII cross-service suppression digest in `platform.gtm_suppression_digests`
  * using the configured shared scheme (`GTM_SUPPRESSION_HMAC_KEY` or canonical SHA-256).
  * Preserves `permanent = true` monotonically so a permanent opt-out can never be downgraded.
+ * Merges are monotonic in strength too: an AutoGTM source and a `deleted` reason win over
+ * this service's own resumable network STOP row in either write order, in both upserts.
  */
 export async function recordBridgeSuppressionDigest(
   sql: SQL,
@@ -466,8 +468,12 @@ export async function recordBridgeSuppressionDigest(
           when platform.gtm_suppression_digests.permanent or excluded.permanent then null
           else greatest(coalesce(platform.gtm_suppression_digests.suppress_until, excluded.suppress_until), excluded.suppress_until)
         end,
+        source = case
+          when platform.gtm_suppression_digests.source = 'autogtm' or excluded.source = 'autogtm' then 'autogtm'
+          else excluded.source
+        end,
         reason = case
-          when platform.gtm_suppression_digests.reason = 'deleted' then platform.gtm_suppression_digests.reason
+          when platform.gtm_suppression_digests.reason = 'deleted' or excluded.reason = 'deleted' then 'deleted'
           when platform.gtm_suppression_digests.permanent and not excluded.permanent then platform.gtm_suppression_digests.reason
           else excluded.reason
         end,
@@ -567,7 +573,10 @@ export async function listGtmSuppressions(
     byDigest.set(rec.digest, {
       ...prev,
       permanent: prev.permanent || rec.permanent,
-      reason: prev.permanent && !rec.permanent ? prev.reason : rec.reason,
+      source: prev.source === "autogtm" || rec.source === "autogtm" ? "autogtm" : rec.source,
+      reason: prev.reason === "deleted" || rec.reason === "deleted"
+        ? "deleted"
+        : prev.permanent && !rec.permanent ? prev.reason : rec.reason,
       at: nextMs >= prevMs ? rec.at : prev.at,
     });
   };
@@ -745,7 +754,9 @@ export async function ingestGtmSuppressions(
       deduped.set(item.digest, {
         ...prev,
         permanent: prev.permanent || item.permanent,
-        reason: prev.permanent && !item.permanent ? prev.reason : item.reason,
+        reason: prev.reason === "deleted" || item.reason === "deleted"
+          ? "deleted"
+          : prev.permanent && !item.permanent ? prev.reason : item.reason,
         atDate: item.atDate.getTime() >= prev.atDate.getTime() ? item.atDate : prev.atDate,
       });
     }
@@ -789,6 +800,12 @@ export async function ingestGtmSuppressions(
           suppress_until = case
             when platform.gtm_suppression_digests.permanent or excluded.permanent then null
             else platform.gtm_suppression_digests.suppress_until
+          end,
+          source = 'autogtm',
+          reason = case
+            when platform.gtm_suppression_digests.reason = 'deleted' or excluded.reason = 'deleted' then 'deleted'
+            when platform.gtm_suppression_digests.permanent and not excluded.permanent then platform.gtm_suppression_digests.reason
+            else excluded.reason
           end,
           phone_hash = coalesce(platform.gtm_suppression_digests.phone_hash, excluded.phone_hash),
           updated_at = greatest(platform.gtm_suppression_digests.updated_at, excluded.updated_at)

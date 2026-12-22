@@ -12,6 +12,7 @@ import { keyedHash } from "@thenetwork/platform/phone";
 import { signProxyHeaders } from "@thenetwork/platform/proxy";
 import {
   handleGtmBridgeRequest,
+  ingestGtmSuppressions,
   isBridgeDigestSuppressed,
   recordBridgeSuppressionDigest,
 } from "../service/gtm-bridge.ts";
@@ -538,6 +539,51 @@ describe.skipIf(!pgAvailable)("The Network <-> AutoGTM integration bridge (isola
       channel: "phone", rawContact: erasedPhone, source: "network", reason: "stopped", permanent: true, atMs: nowMs - 1_000,
     });
     expect(await isBridgeDigestSuppressed(sql, netEnv, "phone", erasedPhone, nowMs, nowMs)).toBe(true);
+  });
+
+  test("merge order never downgrades an AutoGTM or deleted digest to a resumable STOP", async () => {
+    const netEnv = { GTM_SUPPRESSION_HMAC_KEY: HMAC_KEY };
+    const firstAt = nowMs - 10_000;
+    const secondAt = nowMs - 5_000;
+    const record = (phone: string, source: "network" | "autogtm", reason: string, atMs: number, permanent = true) =>
+      recordBridgeSuppressionDigest(sql, netEnv, {
+        channel: "phone", rawContact: phone, source, reason, permanent, atMs,
+        ...(permanent ? {} : { suppressUntilMs: nowMs + 60_000 }),
+      });
+    const ingest = (phone: string, reason: string, atMs: number, permanent = true) =>
+      ingestGtmSuppressions(sql, netEnv, {
+        digestScheme: "hmac-sha256",
+        items: [{
+          digest: bridgeContactDigest("phone", phone, HMAC_KEY)!.digest,
+          channel: "phone", reason, permanent, at: new Date(atMs).toISOString(),
+        }],
+      }, { nowMs });
+    const rowFor = async (phone: string) => {
+      const [row] = await sql<{ source: string; reason: string }[]>`
+        select source, reason from platform.gtm_suppression_digests
+        where contact_digest = ${bridgeContactDigest("phone", phone, HMAC_KEY)!.digest}`;
+      return row;
+    };
+    // Each pair merges onto one digest; a strictly later opt-in must stay suppressed.
+    const cases: Array<[string, () => Promise<unknown>, { source: string; reason: string }]> = [
+      // Network STOP first, then AutoGTM ingest of the same digest.
+      ["+12125550154", async () => { await record("+12125550154", "network", "stopped", firstAt); await ingest("+12125550154", "stop", secondAt); }, { source: "autogtm", reason: "stop" }],
+      // AutoGTM first, then a network STOP must not relabel it resumable.
+      ["+12125550155", async () => { await ingest("+12125550155", "stop", firstAt); await record("+12125550155", "network", "stopped", secondAt); }, { source: "autogtm", reason: "stopped" }],
+      // Erasure after a STOP, and a STOP after an erasure, both keep deleted.
+      ["+12125550156", async () => { await record("+12125550156", "network", "stopped", firstAt); await record("+12125550156", "network", "deleted", secondAt); }, { source: "network", reason: "deleted" }],
+      ["+12125550157", async () => { await record("+12125550157", "network", "deleted", firstAt); await ingest("+12125550157", "stop", secondAt); }, { source: "autogtm", reason: "deleted" }],
+      ["+12125550158", async () => { await ingest("+12125550158", "stop", firstAt); await record("+12125550158", "network", "deleted", secondAt); }, { source: "autogtm", reason: "deleted" }],
+      ["+12125550159", async () => { await record("+12125550159", "network", "stopped", firstAt); await ingest("+12125550159", "deleted", secondAt); }, { source: "autogtm", reason: "deleted" }],
+      ["+12125550160", async () => { await ingest("+12125550160", "deleted", firstAt); await record("+12125550160", "network", "stopped", secondAt); }, { source: "autogtm", reason: "deleted" }],
+      // A non-permanent deleted record still promotes over a permanent STOP.
+      ["+12125550161", async () => { await record("+12125550161", "network", "stopped", firstAt); await record("+12125550161", "network", "deleted", secondAt, false); }, { source: "network", reason: "deleted" }],
+    ];
+    for (const [phone, merge, expected] of cases) {
+      await merge();
+      expect(await rowFor(phone)).toEqual(expected);
+      expect(await isBridgeDigestSuppressed(sql, netEnv, "phone", phone, nowMs, nowMs)).toBe(true);
+    }
   });
 
   test("POST /internal/gtm/telemetry + GET /internal/gtm/attribution-summary enforce k>=5 rollups across SMS, MCP & Web", async () => {
