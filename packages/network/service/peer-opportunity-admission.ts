@@ -64,8 +64,10 @@ export async function peerOpportunityContactRestricted(tx: SQL, app: string, rec
         and ((edge.from_id=a.member_id and edge.to_id=b.member_id) or (edge.from_id=b.member_id and edge.to_id=a.member_id)))
       or exists (select 1 from platform.person_blocks block
         where (block.from_person=a.person_id and block.to_person=b.person_id) or (block.from_person=b.person_id and block.to_person=a.person_id))
-    ) as blocked, exists (select 1 from roster join platform.matching_ages authority
+    ) as blocked, (exists (select 1 from roster join platform.matching_ages authority
       on authority.app_id=${app} and authority.member_id=roster.member_id
-      where authority.banned or authority.staff_held or authority.report_held) as restricted`;
+      where authority.banned or authority.staff_held or authority.report_held)
+      or exists (select 1 from roster join platform.person_safety_quarantine q
+        on q.person_id=roster.person_id::text and q.active=true and q.cleared_at is null)) as restricted`;
   return queuedPeerContactPolicy(row?.blocked === true, row?.restricted === true) !== "Proceed";
 }
