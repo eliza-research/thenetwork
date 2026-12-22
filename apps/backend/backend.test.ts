@@ -681,6 +681,15 @@ describe("routing", () => {
     expect((await b.publicFetch(new Request("http://x/ops/metrics", { headers: { authorization: `Bearer ${token}` } }))).status).toBe(200);
   });
 
+  test("/ops/unmet-asks forwards GET to staff service and rejects non-GET with 405", async () => {
+    const { svc, calls } = fakeService();
+    const b = createBackend({ svc, config: cfg(), log: silent, ping: async () => true });
+    expect((await b.publicFetch(new Request("http://x/ops/unmet-asks?days=14", { method: "POST" }))).status).toBe(405);
+    const r = await b.publicFetch(new Request("http://x/ops/unmet-asks?days=14", { headers: { authorization: "Bearer adm" } }));
+    expect(r.status).toBe(200);
+    expect(calls.at(-1)).toMatchObject({ kind: "staff", path: "/ops/unmet-asks" });
+  });
+
   test("serveHttp does not kill an active in-flight async handler past idleTimeout", async () => {
     const listener = await serveHttp({
       hostname: "127.0.0.1",

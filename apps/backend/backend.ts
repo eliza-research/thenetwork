@@ -408,6 +408,8 @@ export function createBackend(d: BackendDeps) {
         else res = json(200, await track(d.ops.metrics()));
       } else if (!backendAcceptsWork(lifecycle)) {
         res = json(503, { ok: false, error: "shutting_down" });
+      } else if (path === "/ops/unmet-asks") {
+        res = req.method !== "GET" ? json(405, { ok: false, error: "method_not_allowed" }) : await track(svc.fetch(req));
       } else if (path === "/api" || path.startsWith("/api/")) {
         const n = await normalizeEdge(req, c.proxySecret, c.hostMap, (d.now ?? Date.now)(), c.proxySecretPrevious);
         app = n.app;
