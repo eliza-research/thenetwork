@@ -114,8 +114,10 @@ describe("lovePackValue stated answers, hidden dealbreakers, ceilings, and produ
     const social = makeProfile("social", { values: { drinking: "social", smoking: "none" } });
     expect(lovePackAnswersOf(social).drinking).toBe("LoveHabitOccasional");
     expect(lovePackAnswersOf(social).smoking).toBe("LoveHabitNever");
-    const regular = makeProfile("regular", { values: { drinking: "regular" } });
-    expect(lovePackAnswersOf(regular).drinking).toBe("LoveHabitRegular");
+    for (const drinking of ["regular", " regular ", "REGULAR"]) {
+      const regular = makeProfile(drinking, { values: { drinking } });
+      expect(lovePackAnswersOf(regular).drinking).toBe("LoveHabitRegular");
+    }
     expect(lovePackAnswersOf(makeProfile("unstated")).drinking).toBe("LoveHabitUnstated");
   });
 

@@ -248,8 +248,10 @@ const habitOf = (h: string | undefined): LoveHabit =>
   h === undefined ? "LoveHabitUnstated" : h === "never" || h === "none" ? "LoveHabitNever" : h === "regular" ? "LoveHabitRegular" : "LoveHabitOccasional";
 // The drinking answer reads through the same non-drinker vocabulary the red-line
 // check uses, so "nondrinker"/"NONE"/" none " score as never, not occasional.
-const drinkingOf = (h: string | undefined): LoveHabit =>
-  h !== undefined && DRINKING_VALUE_NON_DRINKER_TOKENS.has(h.trim().toLowerCase()) ? "LoveHabitNever" : habitOf(h);
+const drinkingOf = (h: string | undefined): LoveHabit => {
+  const normalized = h?.trim().toLowerCase();
+  return normalized !== undefined && DRINKING_VALUE_NON_DRINKER_TOKENS.has(normalized) ? "LoveHabitNever" : habitOf(normalized);
+};
 const kidsOf = (k: string | undefined): LoveKids =>
   k === undefined ? "LoveKidsUnstated" : k === "yes" ? "LoveKidsYes" : k === "no" ? "LoveKidsNo" : "LoveKidsOpen";
 const politicsOf = (x: string | undefined): LovePolitics =>
