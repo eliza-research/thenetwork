@@ -24,4 +24,9 @@ describe("love partner-clause attribution", () => {
     expect(p.activities.map(a => a.value)).toEqual(["dinner"]);
     expect(p.interests.map(i => i.value)).toEqual([]);
   });
+
+  it("does not treat a first-person aside inside the partner clause as a self-reset", () => {
+    expect(extractLoveProfile(["Looking for someone who, I hope, likes jazz"]).interests.map(i => i.value)).toEqual([]);
+    expect(extractLoveProfile(["Looking for someone who, I'm told, loves jazz"]).interests.map(i => i.value)).toEqual([]);
+  });
 });

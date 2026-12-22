@@ -872,7 +872,10 @@ const LIKE_CTX = /\b(?:into|love|loves|like|likes|enjoy|enjoys|big on|fan of|obs
 
 // A partner clause ends where the member starts speaking for themselves again
 // after a clause separator: "someone who likes jazz, I'm into climbing".
-const SELF_RESET = /(?:,|;|\bbut\b|\band\b)\s+(?:i'?m|i am|i)\b/;
+// A bare first-person aside inside the partner clause (", I hope, likes jazz")
+// is not a reset: the reset clause must carry its own self-describing
+// predicate before attribution resumes.
+const SELF_RESET = /(?:,|;|\bbut\b|\band\b)\s+(?:i'?m\s+(?:into|a\b|big on|obsessed|passionate)|i am\s+(?:into|a\b)|i\s+(?:love|like|enjoy|do|play|spend)|i'?d\s+love)\b/;
 
 function readInterests(t: string, asked: OnboardField | undefined): { interests: Cand<string>[]; activities: Cand<LoveActivity>[] } {
   const interests: Cand<string>[] = [], activities: Cand<LoveActivity>[] = [];
