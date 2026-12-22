@@ -194,22 +194,25 @@ export class World {
       pctById.set(adultRanked[i]!, adultRanked.length <= 1 ? 0.5 : i / denom);
     }
     const spatialInputs: SpatialMemberInput[] = [];
+    const emptyVec: readonly number[] = [];
     for (const id of this.ids) {
-      if (this.minors.has(id)) continue;
       const mi = this.members.get(id)!;
-      if (!adultForMatching(mi.m)) continue;
+      if (mi.m.ageConflict === true || mi.m.ageCheckFailed === true) continue;
+      const isAdult = !this.minors.has(id) && adultForMatching(mi.m);
       spatialInputs.push({
         m: mi.m,
         held: this.holds.has(id),
         tags: mi.tags,
-        resolveVectors: () => ({
-          profileEmb: mi.profileEmb,
-          capEmb: mi.capEmb,
-          desireEmb: mi.desireEmb,
-          capFacetEmbs: mi.caps.map(f => mi.facetEmb.get(f.id)).filter((v): v is number[] => !!v),
-          desireFacetEmbs: mi.desires.map(f => mi.facetEmb.get(f.id)).filter((v): v is number[] => !!v),
-          matchFacetEmbs: mi.match.map(f => mi.facetEmb.get(f.id)).filter((v): v is number[] => !!v),
-        }),
+        resolveVectors: () => isAdult
+          ? {
+              profileEmb: mi.profileEmb,
+              capEmb: mi.capEmb,
+              desireEmb: mi.desireEmb,
+              capFacetEmbs: mi.caps.map(f => mi.facetEmb.get(f.id)).filter((v): v is number[] => !!v),
+              desireFacetEmbs: mi.desires.map(f => mi.facetEmb.get(f.id)).filter((v): v is number[] => !!v),
+              matchFacetEmbs: mi.match.map(f => mi.facetEmb.get(f.id)).filter((v): v is number[] => !!v),
+            }
+          : { profileEmb: emptyVec, capEmb: emptyVec, desireEmb: emptyVec, capFacetEmbs: [], desireFacetEmbs: [], matchFacetEmbs: [] },
         presence: mi.presence,
         allFacets: this.allFacetsByMember.get(id) ?? [],
         lowExposureOrNew: mi.lowExposure || mi.lowData || mi.newcomer,

@@ -116,5 +116,19 @@ describe("World minors isolation for age-conflicted members", () => {
     const w = makeWorld([adult], [], [failedFacet]);
     expect(w.get("adult")!.m.ageCheckFailed).toBe(true);
     expect(w.get("adult")!.m.teenReady).toBe(false);
+    expect(w.spatialIndex.hasMember("adult")).toBe(false);
+  });
+
+  test("excludes genuine minors from SpatialIndex via SpatialIndex adult invariant while keeping adult members indexed", () => {
+    const adult = makeMember("adult", { age: 25 });
+    const teen = makeMember("teen", { age: 16 });
+    const facets: Facet[] = [
+      { id: "f_adult", memberId: "adult", kind: "interest", value: "climbing", tags: ["climbing"], scope: "shareable", provenance: "said", confidence: 1 },
+      { id: "f_teen", memberId: "teen", kind: "interest", value: "climbing", tags: ["climbing"], scope: "shareable", provenance: "said", confidence: 1 },
+    ];
+    const w = makeWorld([adult, teen], [], facets);
+    expect(w.minors.has("teen")).toBe(true);
+    expect(w.spatialIndex.hasMember("teen")).toBe(false);
+    expect(w.spatialIndex.hasMember("adult")).toBe(true);
   });
 });
