@@ -1624,7 +1624,7 @@ export function resolveCity(text: string): CityId | undefined {
     const pattern = new RegExp(`\\b${alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "g");
     for (const match of q.matchAll(pattern)) {
       const before = q.slice(0, match.index);
-      if (/\b(?:not|never|no longer)(?:\s+(?:really|actually|currently|living|based))?(?:\s+(?:in|near|at|from))?\s*$/.test(before)) continue;
+      if (/\b(?:not|never|no longer)(?:\s+(?:really|actually|currently|even|remotely))*(?:\s+(?:living|live|lived|based|staying|located|residing|moving|going|headed|traveling|travelling|visiting|working))?(?:\s+(?:anywhere|even|remotely|right))*(?:\s+(?:in|near|at|from|to|around|close to))?\s*$/.test(before)) continue;
       mentions.push({ owner, start: match.index, end: match.index + match[0].length });
       break;
     }

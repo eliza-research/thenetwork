@@ -36,4 +36,13 @@ describe("resolveCity embedded unambiguous neighborhood", () => {
     expect(resolveCity("not in Williamsburg, pickup in Wynwood")).toBe("miami");
     expect(resolveCity("not in Wynwood, pickup in Williamsburg")).toBe("nyc");
   });
+
+  test("does not resolve a neighborhood negated across a longer clause", () => {
+    expect(resolveCity("not living anywhere near Williamsburg")).toBeUndefined();
+    expect(resolveCity("never lived anywhere near Williamsburg")).toBeUndefined();
+    expect(resolveCity("no longer based anywhere near Williamsburg")).toBeUndefined();
+    expect(resolveCity("not living anywhere near Williamsburg, pickup in Wynwood")).toBe("miami");
+    expect(resolveCity("not sure, pickup in Williamsburg")).toBe("nyc");
+    expect(resolveCity("not living in Chicago, pickup in Williamsburg")).toBe("nyc");
+  });
 });
