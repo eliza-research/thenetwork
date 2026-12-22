@@ -49,6 +49,10 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("hiring 2 food tasters in Brooklyn, $50/hr")).toBe(true);
   expect(isGigCommand("hiring two food tasters in Brooklyn, $50/hr")).toBe(true);
   expect(isGigCommand("need two food tasters in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("need food tasting in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("looking for food tasting in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("seeking food-tasting in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring food tasting in Brooklyn, $50/hr")).toBe(true);
   expect(isGigCommand("Need a food taster?")).toBe(false);
 });
 
