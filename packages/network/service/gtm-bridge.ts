@@ -163,12 +163,17 @@ function computeDeficitScore(input: {
   return { deficitScore, priority };
 }
 
-function parseIsoOrNull(raw: string | null | undefined): Date | null {
-  if (!raw) return null;
+function parseIsoOrNull(raw: unknown): Date | null {
+  if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
   const ms = Date.parse(trimmed);
   return Number.isFinite(ms) ? new Date(ms) : null;
+}
+
+function normalizeKFloor(minK: number | undefined): number {
+  if (typeof minK !== "number" || !Number.isFinite(minK)) return GTM_K_ANONYMITY_FLOOR;
+  return Math.max(GTM_K_ANONYMITY_FLOOR, Math.floor(minK));
 }
 
 export interface QuerySupplyDeficitsOptions {
@@ -183,7 +188,7 @@ export async function queryGtmSupplyDeficits(
   sql: SQL,
   opts: QuerySupplyDeficitsOptions = {},
 ): Promise<GtmSupplyDeficitsResponse> {
-  const kFloor = Math.max(GTM_K_ANONYMITY_FLOOR, Math.floor(opts.minK ?? GTM_K_ANONYMITY_FLOOR));
+  const kFloor = normalizeKFloor(opts.minK);
   const nowMs = opts.nowMs ?? Date.now();
   const normalizedCity = opts.city?.trim().toLowerCase() || null;
   const targetApps: readonly AppId[] = opts.app ? [opts.app] : ["love", "friendship", "career", "ntwrk"];
@@ -707,14 +712,24 @@ export async function ingestGtmSuppressions(
   }> = [];
 
   for (const raw of input.items) {
-    if (!raw || typeof raw !== "object") return { ok: false, status: 400, error: "invalid_suppression_item" };
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return { ok: false, status: 400, error: "invalid_suppression_item" };
+    }
     if (!isValidGtmDigestHex(raw.digest)) return { ok: false, status: 400, error: "invalid_digest" };
     if (raw.channel !== "phone" && raw.channel !== "email") return { ok: false, status: 400, error: "invalid_channel" };
     const reason = typeof raw.reason === "string" ? raw.reason.trim() : "";
     if (!reason || reason.length > 64 || /[\r\n\0]/.test(reason) || piiLike(reason)) {
       return { ok: false, status: 400, error: "invalid_reason" };
     }
-    const atDate = parseIsoOrNull(raw.at) ?? new Date(nowMs);
+    const rawAt = (raw as { at?: unknown }).at;
+    let atDate: Date;
+    if (rawAt === undefined || rawAt === null || rawAt === "") {
+      atDate = new Date(nowMs);
+    } else {
+      const parsedAt = parseIsoOrNull(rawAt);
+      if (!parsedAt) return { ok: false, status: 400, error: "invalid_at" };
+      atDate = parsedAt;
+    }
     normalized.push({
       digest: raw.digest,
       channel: raw.channel,
@@ -818,10 +833,20 @@ export async function queryGtmAttributionSummary(
   sql: SQL,
   opts: QueryAttributionSummaryOptions = {},
 ): Promise<GtmAttributionSummaryResponse> {
-  const kFloor = Math.max(GTM_K_ANONYMITY_FLOOR, Math.floor(opts.minK ?? GTM_K_ANONYMITY_FLOOR));
+  const kFloor = normalizeKFloor(opts.minK);
   const nowMs = opts.nowMs ?? Date.now();
   const sinceDate = parseIsoOrNull(opts.since);
   const untilDate = parseIsoOrNull(opts.until) ?? new Date(nowMs);
+  if (sinceDate && sinceDate.getTime() > untilDate.getTime()) {
+    return {
+      ok: true,
+      kFloor,
+      since: sinceDate.toISOString(),
+      until: untilDate.toISOString(),
+      signups: [],
+      funnelEvents: [],
+    };
+  }
   const sinceDay = sinceDate ? sinceDate.toISOString().slice(0, 10) : null;
   const untilDay = untilDate.toISOString().slice(0, 10);
 
@@ -1217,8 +1242,13 @@ export async function handleGtmBridgeRequest(deps: GtmBridgeDeps, req: Request):
     if (req.method !== "GET") return noStoreJson({ ok: false, error: "method_not_allowed" }, 405);
     const since = url.searchParams.get("since");
     const until = url.searchParams.get("until");
-    if (since && !parseIsoOrNull(since)) return noStoreJson({ ok: false, error: "invalid_since" }, 400);
-    if (until && !parseIsoOrNull(until)) return noStoreJson({ ok: false, error: "invalid_until" }, 400);
+    const parsedSince = since ? parseIsoOrNull(since) : null;
+    const parsedUntil = until ? parseIsoOrNull(until) : null;
+    if (since && !parsedSince) return noStoreJson({ ok: false, error: "invalid_since" }, 400);
+    if (until && !parsedUntil) return noStoreJson({ ok: false, error: "invalid_until" }, 400);
+    if (parsedSince && parsedSince.getTime() > (parsedUntil ? parsedUntil.getTime() : nowMs)) {
+      return noStoreJson({ ok: false, error: "invalid_range" }, 400);
+    }
     const rawApp = url.searchParams.get("app")?.trim().toLowerCase() || undefined;
     const app = rawApp ? toAppId(rawApp) : undefined;
     if (rawApp && (!app || !isAppId(app))) return noStoreJson({ ok: false, error: "invalid_app" }, 400);
