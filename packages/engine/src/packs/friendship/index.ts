@@ -19,6 +19,7 @@ export const FRIENDSHIP_PACK_VERSION = "friendship-pack-0.1.0";
 
 function deepFreezeClone<T>(value: T): T {
   if (value === null || typeof value !== "object") return value;
+  if (value instanceof RegExp) return new RegExp(value.source, value.flags) as unknown as T;
   if (Array.isArray(value)) return Object.freeze(value.map(v => deepFreezeClone(v))) as unknown as T;
   const copy: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value as Record<string, unknown>)) {

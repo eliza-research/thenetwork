@@ -57,6 +57,10 @@ describe("friendshipPack and friendshipGeo hardening", () => {
     expect(Object.isFrozen(friendshipPack.ontology.objectives)).toBe(true);
     expect(friendshipPack.ontology.objectives.length).toBeGreaterThan(0);
     expect(Object.isFrozen(friendshipPack.ontology.objectives[0])).toBe(true);
+    const firstObjective = friendshipPack.ontology.objectives[0]!;
+    expect(firstObjective.pattern).toBeInstanceOf(RegExp);
+    expect(firstObjective.pattern.source.length).toBeGreaterThan(0);
+    expect(friendshipPack.ontology.objectives.some(o => o.pattern instanceof RegExp && o.pattern.test("looking for friends to hang out"))).toBe(true);
     expect(Object.isFrozen(friendshipPack.plans?.activities)).toBe(true);
     expect((friendshipPack.plans?.activities?.length ?? 0)).toBeGreaterThan(0);
     expect(Object.isFrozen(friendshipPack.plans?.activities?.[0])).toBe(true);
