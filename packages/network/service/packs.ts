@@ -288,6 +288,8 @@ function hasAnyRedLine(prefs: Partial<MemberVenuePrefs>): boolean {
   return Boolean(
     prefs.strictSober ||
     prefs.drinksAlcohol === false ||
+    prefs.vegetarian ||
+    prefs.smokeFree ||
     prefs.halal ||
     prefs.kosher ||
     prefs.vegan ||
