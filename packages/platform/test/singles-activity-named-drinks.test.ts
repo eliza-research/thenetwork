@@ -16,6 +16,10 @@ describe("named brunch drinks and sober red lines", () => {
     "Margarita Singles Mixer",
     "Prosecco Singles Social",
     "Aperol Spritz Singles Social",
+    "Champagnes Singles Social",
+    "Proseccos Singles Social",
+    "Beers Singles Social",
+    "Wines Singles Social",
   ])("%s is a drinks event refused for strict sober and non-drinker members", (title) => {
     expect(inferSinglesActivityKind(title)).toBe("drinks");
     expect(eventPassesRedLines(candidate(title), { strictSober: true }, "nyc")).toBe(false);
@@ -32,6 +36,8 @@ describe("named brunch drinks and sober red lines", () => {
     "ALCOHOL-FREE CHAMPAGNE Singles Social",
     "Alcohol-Free Aperol Spritz Singles Social",
     "Virgin Citrus Margarita Singles Social",
+    "Non-Alcoholic Citrus Spritz Singles Social",
+    "Alcohol-Free Champagnes Singles Social",
     "Mocktail Singles Social",
     "Coffee Singles Social",
   ])("%s stays allowed for strict sober members", (title) => {
@@ -44,6 +50,7 @@ describe("named brunch drinks and sober red lines", () => {
     "Singles Social: Alcohol-Free Citrus Spritz and Aperol Spritz",
     "Alcohol-Free Citrus Spritz, Champagne Toast Singles Social",
     "Alcohol-Free Options and Beer Singles Social",
+    "Virgin Singles Hike and Beer Social",
   ])("%s still refuses a separate alcoholic drink", (title) => {
     expect(inferSinglesActivityKind(title)).toBe("drinks");
     expect(eventPassesRedLines(candidate(title), { strictSober: true }, "nyc")).toBe(false);

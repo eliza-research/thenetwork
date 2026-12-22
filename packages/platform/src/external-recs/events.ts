@@ -1011,7 +1011,7 @@ export function inferSinglesActivityKind(text: string): string {
   if (/\b(?:brewery|craft\s+beer|taproom|beer\s+garden)\b/.test(lower)) return "brewery";
   if (/\b(?:bar\s+crawl|pub\s+crawl|happy\s+hour|drinks\s+mixer|open\s+bar|dive\s+bar)\b/.test(lower)) return "drinks";
   if (/\b(?:(?<!(?:juice|coffee|espresso|mocktail|sober)[\s-]+)bars?|pub|tavern)\b/.test(lower)) return "bar";
-  const drinkTerms = "drinks|beer|wine|mimosas?|champagne|margaritas?|prosecco|aperol(?:[\\s-]+spritz(?:es)?)?|spritz(?:es)?";
+  const drinkTerms = "drinks|beers?|wines?|mimosas?|champagnes?|margaritas?|proseccos?|aperol(?:[\\s-]+spritz(?:es)?)?|spritz(?:es)?";
   const withoutAlcoholFreeDrinks = lower.replace(
     new RegExp(
       `\\b(?:soft|non[\\s-]?alcoholic|virgin|alcohol[\\s-]?free)(?:[\\s-]+(?!and\\b|or\\b|with\\b|but\\b)[a-z]+){0,3}?[\\s-]+(?:${drinkTerms})\\b`,
