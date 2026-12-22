@@ -115,6 +115,7 @@ const YELP_ALCOHOL_BAR_ALIASES = new Set([
   "sportsbars",
   "whiskeybars",
   "hookahbars",
+  "hookah_bars",
   "tikibars",
   "tiki_bars",
   "speakeasies",

@@ -7,6 +7,7 @@ const BAR_ALIASES = [
   "beerbar",
   "gaybars",
   "hookahbars",
+  "hookah_bars",
   "lounges",
   "tiki_bars",
   "whiskeybars",
