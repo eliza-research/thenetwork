@@ -3774,6 +3774,12 @@ export class NetworkService implements RuntimeHost {
 
   private async convertExternalOnJoin(rt: NetworkRuntime, e164: string, memberId: MemberId, age: number): Promise<void> {
     if (!canBeMatched(age) || isMinor(age)) return;
+    const joinerPerson = await this.accounts.personFor(e164);
+    if (!joinerPerson) return;
+    if (await this.accounts.held(e164) || await this.accounts.banned(e164, joinerPerson)) return;
+    if (await this.accounts.hasActiveSafetyHoldOrQuarantine(joinerPerson.id) || await this.people.minorSignalOpen(joinerPerson.id)) return;
+    const joinerLowestAge = await this.accounts.lowestAge(e164, joinerPerson);
+    if (joinerLowestAge !== undefined && (!canBeMatched(joinerLowestAge) || isMinor(joinerLowestAge))) return;
     const phoneHash = this.accounts.phoneHash(e164);
     const now = this.clock.now();
     const email = rt.emailOf(memberId);
@@ -3803,6 +3809,42 @@ export class NetworkService implements RuntimeHost {
     for (const waiting of conv.waitingMembers) {
       const targetRt = this.runtimeFor(waiting.appId);
       if (!targetRt || waiting.memberId === memberId) continue;
+      const [waitingRow] = await targetRt.scoped(tx => tx<{
+        person_id: string;
+        e164: string | null;
+        opted_out: boolean;
+        account_status: string;
+        enrollment_state: string;
+        review: string | null;
+      }[]>`
+        select
+          enrollment.person_id::text as person_id,
+          (select p.e164 from platform.phone_identities p
+            where p.person_id = enrollment.person_id and p.hold is null
+            order by p.verified_at desc, p.e164 limit 1) as e164,
+          member.opted_out,
+          member.account_status,
+          enrollment.state as enrollment_state,
+          enrollment.review
+        from network.members member
+        join platform.memberships enrollment
+          on enrollment.app_id = member.app_id and enrollment.member_id = member.id and enrollment.person_id = member.person_id
+        where member.app_id = ${waiting.appId} and member.id = ${waiting.memberId}
+      `).catch(() => []);
+      if (!waitingRow || !waitingRow.e164) continue;
+      if (waitingRow.opted_out || waitingRow.account_status === "removed" || waitingRow.enrollment_state !== "active" || waitingRow.review !== null) continue;
+      const waitingPerson = await this.accounts.personFor(waitingRow.e164);
+      if (!waitingPerson || waitingPerson.id !== waitingRow.person_id) continue;
+      if (await this.accounts.held(waitingRow.e164) || await this.accounts.banned(waitingRow.e164, waitingPerson)) continue;
+      if (await this.people.isSuppressed(this.accounts.phoneHash(waitingRow.e164))) continue;
+      if (resolveConsent(await this.people.lastConsent(waitingRow.e164, waiting.appId)) === "opted_out") continue;
+      if (await this.accounts.hasActiveSafetyHoldOrQuarantine(waitingPerson.id) || await this.people.minorSignalOpen(waitingPerson.id)) continue;
+      const waitingAge = await this.accounts.lowestAge(waitingRow.e164, waitingPerson);
+      if (waitingAge !== undefined && (!canBeMatched(waitingAge) || isMinor(waitingAge))) continue;
+      const heldInEngine = await targetRt.readState(n =>
+        n.trust.level(waiting.memberId as MemberId) === "hold" || (waiting.appId === rt.app.id && n.trust.level(memberId) === "hold"),
+      );
+      if (heldInEngine) continue;
       const proposalId = `ext_conv:${waiting.ticketId}`;
       const category = waiting.appId === "love" ? "romance" : "social";
       if (waiting.appId === rt.app.id && isCity(targetRt.city)) {
@@ -3870,14 +3912,15 @@ export class NetworkService implements RuntimeHost {
           )
           on conflict (id) do nothing
         `.catch(() => {});
-        if (!notify) return;
+        if (!notify || targetRt.net.quietProactiveEnabled()) return;
         const [row] = await tx<{ person_id: string }[]>`
           select enrollment.person_id::text as person_id
           from network.members member
           join platform.memberships enrollment
             on enrollment.app_id = member.app_id and enrollment.member_id = member.id and enrollment.person_id = member.person_id
           where member.app_id = ${waiting.appId} and member.id = ${waiting.memberId}
-            and member.account_status <> 'removed' and enrollment.state <> 'removed'
+            and not member.opted_out and member.account_status <> 'removed'
+            and enrollment.state = 'active' and enrollment.review is null
         `;
         if (!row) return;
         const notice = {
