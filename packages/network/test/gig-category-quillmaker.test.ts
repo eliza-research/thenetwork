@@ -30,6 +30,12 @@ test("the worker requested determines the category and count", () => {
   expect(parseGigPosting("post a gig: quillmakers are not needed").category).toBeUndefined();
   expect(parseGigPosting("post a gig: quillmakers aren't required").category).toBeUndefined();
   expect(parseGigPosting("post a gig: quillmakers are no longer needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: quillmakers not needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: quillmakers not required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: quillmakers no longer needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: quillmakers no longer required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need 2 tutors, quillmakers not needed")).toMatchObject({ category: "tutoring", slots: 2 });
+  expect(parseGigPosting("post a gig: need 2 tutors, quillmakers no longer required")).toMatchObject({ category: "tutoring", slots: 2 });
   expect(parseGigPosting("post a gig: a quillmaker is not required").category).toBeUndefined();
   expect(parseGigPosting("post a gig: a quill-maker isn't needed").category).toBeUndefined();
   expect(parseGigPosting("post a gig: quillmaking is not required").category).toBeUndefined();
