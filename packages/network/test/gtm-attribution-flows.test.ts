@@ -206,6 +206,15 @@ describe("Site edge telemetry fallback, landing enrichment, SMS & MCP attributio
       expect(parseJoinWithDraft(msg)).toBeUndefined();
     }
 
+    // Tag prefix case does not matter; payload case is preserved
+    for (const cased of [`[REF:${siteTag}]`, `(Ref: ${siteTag})`]) {
+      const msg = `join slop ${cased}`;
+      const c = extractSmsAttribution(msg);
+      expect(c.cleanedText).toBe("join slop");
+      expect(c.attribution).toMatchObject({ entrySurface: "sms", qrCode: "nyc-vid-a" });
+      expect(keywordApp(msg)).toBe("love");
+    }
+
     // Rejects PII inside compact ref tags
     expect(decodeCompactRefTag("user@example.com")).toBeUndefined();
     expect(decodeCompactRefTag("2125550199")).toBeUndefined();

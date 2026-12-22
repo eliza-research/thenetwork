@@ -100,7 +100,7 @@ const SMS_REF_TAG_RE = /(?:\s|^)(?:"(?:\[ref:[^\]]{1,120}\]|\(ref:\s*[^)]{1,120}
 export function extractSmsAttribution(text: string): { cleanedText: string; attribution?: SignupAttribution } {
   let attribution: SignupAttribution | undefined;
   const cleanedText = text.replace(SMS_REF_TAG_RE, full => {
-    const inner = /\[ref:([^\]]{1,120})\]|\(ref:\s*([^)]{1,120})\)/.exec(full);
+    const inner = /\[ref:([^\]]{1,120})\]|\(ref:\s*([^)]{1,120})\)/i.exec(full);
     const decoded = decodeCompactRefTag((inner?.[1] ?? inner?.[2] ?? "").trim());
     if (!decoded) return full;
     attribution = { ...attribution, ...decoded, entrySurface: "sms" };
