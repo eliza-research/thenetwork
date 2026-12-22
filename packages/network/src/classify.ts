@@ -1571,6 +1571,251 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Xinca (Xinka, southeastern Guatemala)
+// counterpart feedback, read from one
+// table: every cue is rewritten to the
+// canonical English shape the readers
+// below already read, so "kepule
+// tz'ama", "tz'ama ixmi hina ayalha",
+// "hin hurak", "nama imaka", "alope
+// piri" and "hin alope piri ana" land
+// in the same positive / negative /
+// again / decline states as their
+// English forms. The text is NFC
+// normalized first and runs of
+// whitespace collapse to one space, so
+// a double-spaced decline still
+// declines, while the space inside a
+// two-word name is kept. Xinca is the
+// Xincan language family of Santa Rosa
+// and Jutiapa, checked against the
+// community Xinka vocabulary and
+// structure materials (the diccionario
+// xinca wordlists: hin no, hina' with,
+// piri see, ixmi say, tz'ama good,
+// ralh good in "ralh na pari", kepule
+// many, wirik joy, nama' pain, wereke
+// get angry, hurak man, ayalha woman,
+// tuyu small, haa if, alope goodbye /
+// until soon, naka panata thanks, xiki
+// and/also, narilahi school, xuka'
+// food, xancaru sea, tuhlu flower,
+// maku house, nana mother, tata
+// father, müra bitter, pari day/sun,
+// amuka' work, imaka be/estar), with
+// Campbell's Xinca ʔama (good) and
+// Brinton's 1885 vocabularies (aya
+// woman, macu house, tataj father)
+// behind the same forms, and its forms
+// differ from Lenca shê / tê / purik
+// and Pipil yek / tesu / senpa: good
+// is "tz'ama" ("ralh", good/lovely, in
+// "ralh ayalha"), with preposed
+// "kepule" (many/much) as intensifier
+// ("kepule tz'ama", very good),
+// feeling well is "tz'ama imaka" (from
+// "imaka", be) and shared gladness
+// "tz'ama wirik" (from "wirik", joy),
+// so a hurt feeling is "nama imaka"
+// (from "nama", pain), negation is
+// preposed "hin" (no, not) with no
+// suffix ("hin tz'ama" not good; "hin
+// hurak" no man/companion, from
+// "hurak" man; bare "hin alope" no
+// return), the hedge is conditional
+// "haa" (if), and the return word
+// "alope" (until soon) is preposed
+// before the verb ("alope piri ana",
+// see Ana again, from "piri" see;
+// "alope ixmi hina ana"), so a decline
+// is "hin alope piri ana" / "hin alope
+// ixmi hina ana" (from "ixmi", say,
+// and comitative "hina", with, as in
+// "lawru hina' nah", I dance with
+// her), the name is the bare object
+// after "piri" or after "hina", praise
+// of the person can also be "tz'ama
+// ayalha" (a good woman/person, from
+// "ayalha" woman), distinct from
+// "wirik ayalha" (a joyful person),
+// thanks is "naka panata" (thank
+// you), and the clause linker is
+// "xiki" (and/also), so a captured
+// name is one or two full Unicode
+// tokens, matched literally and only
+// that name: "jose" is never read as
+// "wereke" (angry), declining "robin"
+// never declines "rob", and an
+// internal hyphen is part of the name,
+// so declining "alpha-beta" never
+// declines "beta" (or "alpha") alone.
+// Guards run first: gratitude ("naka
+// panata" is thanks, not a repeat;
+// "alope naka panata" is thanks
+// again), a hedge ("haa, alope piri",
+// if/maybe) and a negated negative
+// ("hin nama imaka", "hin wereke
+// ayalha", from "wereke" get angry)
+// stay unread, matching the English
+// readers; a hedge prefix before a
+// meet-again cue never sets again, the
+// hedge consumes its repeat cue for a
+// named counterpart exactly as for an
+// unnamed one, never swallows a
+// negated decline, and stops at a
+// clause boundary, so "haa, xiki alope
+// piri" still reads as a yes. A
+// negated meet-again, with any refusal
+// frame ("hin alope piri", "hin alope
+// ixmi hina ayalha", "hin alope"), is
+// a decline, never an again, and is
+// matched before the generic fallback,
+// so praise plus refusal still
+// declines and declining ana never
+// declines marko. Praise and dislike
+// stay anchored to the meeting or the
+// person, and the unrelated-subject
+// guard runs before any generic
+// reading: writing/school as subject
+// with a feedback adjective
+// ("narilahi tz'ama" / "narilahi hin
+// tz'ama", "xuka tz'ama") is not
+// counterpart sentiment, and neither
+// are food ("xuka", food), the sea
+// ("xancaru"), a flower ("tuhlu"), a
+// house ("maku", "ayalha xuka maku")
+// or its people, work ("amuka"), and
+// writing or a parent ("hin alope piri
+// nana", kin "nana" mother and "tata"
+// father, or the affirmative "alope
+// piri nana") never flips the
+// counterpart on file. Chemistry
+// praise ("tz'ama wirik", glad
+// together) rewrites to "really
+// enjoyed", never "we clicked", which
+// the again reader reads as a repeat.
+// A body with no Xinca marker is left
+// untouched. Word boundaries are
+// Unicode lookarounds, since the ASCII
+// boundary never fires around
+// accented letters.
+const XIN_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:xinca|xinka|naka panata|tz'ama wirik|tz'ama imaka|imaka|ixmi|wirik|pari|amuka|tuhlu|kepule|ralh|tuyu|tz'ama|narilahi|xuka|xancaru|nama|hurak|haa|alope|piri|maku|müra|wereke|hin)(?![\p{L}\p{M}])/u;
+const XIN_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const XIN_NAME_STOP = String.raw`(?:nana|tata|narilahi|xuka|xancaru|tuhlu|naka|xiki|alope|hina|tz'ama|ayalha|kepule|hin|piri|ixmi|wereke|ralh|wirik)`;
+const XIN_NAME = String.raw`(?<name>(?!${XIN_NAME_STOP}(?![\p{L}\p{M}]))${XIN_WORD}(?: (?!${XIN_NAME_STOP}(?![\p{L}\p{M}]))${XIN_WORD})?)`;
+const XIN_GUARDED_NAME = String.raw`(?:(?!${XIN_NAME_STOP}(?![\p{L}\p{M}]))${XIN_WORD}(?: (?!${XIN_NAME_STOP}(?![\p{L}\p{M}]))${XIN_WORD})?)`;
+const XIN_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])hin alope piri ${XIN_NAME}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const XIN_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])hin alope ixmi hina ${XIN_NAME}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const XIN_REPEAT_CUE = String.raw`(?:alope piri ${XIN_GUARDED_NAME}|alope ixmi hina ${XIN_GUARDED_NAME}|alope piri|alope ixmi hina(?: ayalha)?)`;
+const XIN_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "naka panata"
+  // reads as "thanks", which the again reader
+  // strips.
+  [/(?<![\p{L}\p{M}])alope naka panata(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])naka panata(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named
+  // or unnamed: a hedge prefix before a
+  // meet-again cue consumes its repeat cue
+  // within its own clause, stopping at a
+  // contrast-clause boundary ("xiki") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])haa,? ${XIN_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${XIN_REPEAT_CUE},? xiki haa(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A parent never flips the counterpart on
+  // file, as object of a decline or of an
+  // affirmative repeat.
+  [/(?<![\p{L}\p{M}])hin alope piri (?:nana|tata)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])alope piri (?:nana|tata)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])hin alope ixmi hina (?:nana|tata)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])alope ixmi hina (?:nana|tata)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:hin alope piri narilahi|alope piri narilahi)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:hin alope ixmi hina tuhlu|alope ixmi hina tuhlu)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: writing as
+  // subject with a feedback adjective
+  // ("narilahi tz'ama" / "narilahi hin tz'ama
+  //", "xuka tz'ama"), food, water,
+  // a house or its people is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])(?:narilahi|tuhlu|xuka|xancaru|maku) (?:kepule tz'ama|tz'ama|hin tz'ama|ralh|nama)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ayalha xuka maku (?:kepule tz'ama|tz'ama|hin tz'ama)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the food, writing or flower is not
+  // praise of the counterpart: the object guard
+  // runs before any generic reading, for
+  // dislike as for praise.
+  [/(?<![\p{L}\p{M}])tz'ama (?:xuka|narilahi|xancaru|tuhlu)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])hin tz'ama (?:xuka|narilahi|xancaru|tuhlu)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape
+  // the negation reader reads.
+  [/(?<![\p{L}\p{M}])hin nama imaka(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])hin wereke ayalha(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again
+  // reads again=false, never again=true, and a
+  // named decline declines only that name.
+  [XIN_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [XIN_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])hin alope piri(?: ayalha)?(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])hin alope ixmi hina(?: ayalha)?(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])hin piri(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])alope hin piri(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])hin alope(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common,
+  // not my type. Negated positives run before
+  // the positive forms they contain.
+  [/(?<![\p{L}\p{M}])hin tz'ama ixmi hina ayalha(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])hin hurak(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])tuyu hurak(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])hin tz'ama wirik(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])hin tz'ama ayalha(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:kepule )?wereke ayalha(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:hin tz'ama imaka|hin tz'ama)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  [/(?<![\p{L}\p{M}])hin ralh(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  // Negative: awkward, uncomfortable, painful,
+  // meh. Bare adjectives stay anchored to the
+  // meeting or the person, so a workday
+  // ("amuka") or a house never reads, and
+  // the writing-subject guard above runs before
+  // the bare awkward form.
+  [/(?<![\p{L}\p{M}])(?:kepule )?nama imaka(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:kepule nama|nama)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:kepule )?müra(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])tuyu tz'ama(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise
+  // of the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which
+  // the again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])tz'ama wirik(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:kepule tz'ama|tz'ama) ixmi hina ayalha(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:kepule tz'ama imaka|tz'ama imaka)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:kepule tz'ama ayalha|tz'ama ayalha)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:kepule ralh ayalha|ralh ayalha)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:kepule tz'ama|tz'ama)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:kepule wirik ayalha|wirik ayalha)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting,
+  // or doing it again. Named forms first, then
+  // the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${XIN_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function xincaFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!XIN_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(XIN_NAMED_DECLINE_SEE, keep);
+    out = out.replace(XIN_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of XIN_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1586,7 +1831,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = xincaFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1639,7 +1884,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = xincaFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
