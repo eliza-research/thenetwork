@@ -7182,6 +7182,40 @@ export class NetworkService implements RuntimeHost {
     });
   }
 
+  private async personHasFailedAgeCheck(personId: string): Promise<boolean> {
+    for (const appId of APP_IDS) {
+      const hit = await this.sql.begin(async tx => {
+        await tx`select set_config('app.app_id', ${appId}, true)`;
+        const [row] = await tx<{ failed: boolean }[]>`
+          select (
+            exists (
+              select 1 from network.facets f
+              join network.members m on m.app_id = f.app_id and m.id = f.member_id
+              where f.app_id = ${appId}
+                and m.app_id = ${appId}
+                and m.person_id = ${personId}::uuid
+                and f.status = 'confirmed'
+                and 'verify:age:fail' = any(f.tags)
+            )
+            or exists (
+              select 1 from platform.age_check_carryovers c
+              where c.person_id = ${personId}::uuid and c.app_id = ${appId}
+            )
+            or exists (
+              select 1 from platform.teen_age_failures_for_app t
+              join network.members m on m.app_id = t.app_id and m.id = t.member_id
+              where t.app_id = ${appId}
+                and m.app_id = ${appId}
+                and m.person_id = ${personId}::uuid
+            )
+          ) as failed`;
+        return row?.failed === true;
+      });
+      if (hit) return true;
+    }
+    return false;
+  }
+
   /**
    * Someone who is not a member of this app wrote to it. An invite-only app on its own site or line:
    * one short reply a day, nothing stored. Otherwise (every app on the shared line, The Network
@@ -7217,11 +7251,18 @@ export class NetworkService implements RuntimeHost {
     const lastConsent = await this.people.lastConsent(e164, app.id);
     const optedOutConsent = resolveConsent(lastConsent) === "opted_out";
     const appLeaveOptOut = isAppScopedLeaveOptOut(lastConsent);
+    const adultOnlyApp = isLoveDomain(app.id) || isCareerDomain(app.id);
+    const minorSignal = person ? await this.people.minorSignalOpen(person.id) : false;
+    const ageCheckFailed = person ? await this.personHasFailedAgeCheck(person.id) : false;
+    const adultRefusedFor = (conflict: boolean): boolean =>
+      adultOnlyApp && (minorSignal || ageCheckFailed || conflict);
 
     // Founder Decision #2: an existing verified account adding a new door/lane NEVER re-asks name/DOB
     // from scratch, while ALWAYS requiring explicit consent + recording that lane's own consent wording.
     if (person && (!existing || existing.state === "removed" || existing.state === "invited")) {
-      const otherActive = (await this.people.memberships(person.id)).filter(m => m.app !== app.id && m.state !== "removed" && m.state !== "invited");
+      const otherActive = (await this.people.memberships(person.id)).filter(
+        m => m.app !== app.id && m.state === "active" && m.review === null,
+      );
       if (otherActive.length > 0 && app.joinMode !== "invite") {
         // If this app has an older global STOP, check whether the member ALREADY resumed another
         // active app on the shared line strictly after the global STOP (e.g. STOP -> start -> join friends).
@@ -7238,18 +7279,22 @@ export class NetworkService implements RuntimeHost {
           : rt;
         const knownExisting = await this.accounts.knownAges(e164, person);
         const existingAge = knownExisting.effective;
-        const sharedBase = await collectSharedBaseProfile(this.unifiedProfileDeps(), person.id, app.id);
-        const knownName = sharedBase.firstName;
         const suppressed = await this.people.isSuppressed(key);
         const phoneHeld = await this.accounts.held(e164);
         const safetyHeld = await this.accounts.hasActiveSafetyHoldOrQuarantine(person.id);
-        const minorSignal = await this.people.minorSignalOpen(person.id);
-        const effectiveForApp = existingAge !== undefined && minorSignal && existingAge >= ADULT_AGE ? ADULT_AGE - 1 : existingAge;
-        const waitlistOnly = !sharedBase.homeCity
+        const effectiveForApp = existingAge !== undefined && (minorSignal || knownExisting.conflict || ageCheckFailed) && existingAge >= ADULT_AGE
+          ? ADULT_AGE - 1
+          : existingAge;
+        const fastLaneBlocked = minorSignal || safetyHeld || knownExisting.conflict || ageCheckFailed;
+        const sharedBase = (appLeaveOptOut || !fastLaneBlocked)
+          ? await collectSharedBaseProfile(this.unifiedProfileDeps(), person.id, app.id)
+          : undefined;
+        const knownName = sharedBase?.firstName;
+        const waitlistOnly = !sharedBase?.homeCity
           && otherActive.some(m => typeof m.profile.waitlistCity === "string" && m.profile.waitlistCity.trim().length > 0);
         if (appLeaveOptOut) {
           if (suppressed || phoneHeld || safetyHeld) return "held";
-          if (effectiveForApp !== undefined && !joinAgeCheck(effectiveForApp, effectiveForApp, app).ok) {
+          if ((effectiveForApp !== undefined && !joinAgeCheck(effectiveForApp, effectiveForApp, app).ok) || adultRefusedFor(knownExisting.conflict)) {
             await this.people.deletePending(key, "join");
             this.clearPendingPhoneMaps(key);
             const { ok } = await this.people.hit(`under_age:${app.id}:${key}`, DAY, t, { minGapMs: DAY });
@@ -7261,7 +7306,7 @@ export class NetworkService implements RuntimeHost {
             // Non-rejoin text (e.g. unrelated "yes"/"hi") never reactivates a left app; stopHint sends leftHint.
             return "join_asked";
           }
-          if (effectiveForApp !== undefined && knownName) {
+          if (sharedBase && effectiveForApp !== undefined && knownName) {
             this.pendingLaneConsents.delete(draftKey);
             this.pendingJoinDrafts.delete(draftKey);
             await this.people.deletePending(key, "join", app.id);
@@ -7331,8 +7376,21 @@ export class NetworkService implements RuntimeHost {
             return "joined";
           }
         }
-        if (effectiveForApp !== undefined && knownName && joinAgeCheck(effectiveForApp, effectiveForApp, app).ok) {
-          if (suppressed || phoneHeld || safetyHeld) return "held";
+        if (suppressed || phoneHeld || safetyHeld) {
+          if (this.pendingLaneConsents.has(draftKey)) {
+            this.pendingLaneConsents.delete(draftKey);
+            await this.people.deletePending(key, "join", app.id);
+          }
+          return "held";
+        }
+        if (
+          !fastLaneBlocked
+          && sharedBase
+          && effectiveForApp !== undefined
+          && knownName
+          && joinAgeCheck(effectiveForApp, effectiveForApp, app).ok
+          && (!adultOnlyApp || effectiveForApp >= ADULT_AGE)
+        ) {
           const pendingLane = this.pendingLaneConsents.get(draftKey);
           const freshPending = pendingLane && t - pendingLane.at < PENDING_MS ? pendingLane : undefined;
           if (!freshPending) {
@@ -7383,7 +7441,7 @@ export class NetworkService implements RuntimeHost {
               app: app.id,
               personId: person.id,
               memberId: existing?.state === "invited" ? existing.memberId : `${app.id}_${randomUUID()}`,
-              state: "active",
+              state: app.joinMode === "waitlist" ? "onboarding" : "active",
               review: null,
               firstName: knownName,
               profile: laneProfile,
@@ -7406,6 +7464,10 @@ export class NetworkService implements RuntimeHost {
             const turn = this.inboundTurn();
             const optedIn = await this.accounts.optedIn(app.id, e164);
             if (turn && optedIn) turn.consent = { state: "opted_in", scope: "app", app: app.id, at: joinAt };
+            if (membership.state !== "active") {
+              await this.direct(rt, ev.from, `You’re on the waitlist for ${app.name}, ${knownName}.`, `sys:${rowId}`, "reply");
+              return "joined";
+            }
             rt = this.runtimeForHome(app.id, laneHome ?? rt.city) ?? rt;
             if (!await this.createMember(rt, membership, {
               age: effectiveForApp,
@@ -7420,7 +7482,10 @@ export class NetworkService implements RuntimeHost {
               runtime: rt,
               age: effectiveForApp,
             }, sharedBase);
-            for (const domain of defaultDomainsForBrand(app.id, effectiveForApp)) {
+            const effectiveDomainAge = (minorSignal || knownExisting.conflict || ageCheckFailed || safetyHeld)
+              ? Math.min(effectiveForApp, ADULT_AGE - 1)
+              : effectiveForApp;
+            for (const domain of defaultDomainsForBrand(app.id, effectiveDomainAge)) {
               await this.people.setMemberDomain({ personId: person.id, domain, enabled: true, originBrand: app.id, source: "inbound_lane_consent", at: t });
             }
             if (laneDraft) {
@@ -7436,7 +7501,13 @@ export class NetworkService implements RuntimeHost {
           }
           await this.direct(askRt, ev.from, `Reply yes to turn on ${app.name}, or no to cancel.`, `sys:${rowId}`, "reply");
           return "join_asked";
+        } else if (this.pendingLaneConsents.has(draftKey)) {
+          this.pendingLaneConsents.delete(draftKey);
+          await this.people.deletePending(key, "join", app.id);
         }
+      } else if (this.pendingLaneConsents.has(draftKey)) {
+        this.pendingLaneConsents.delete(draftKey);
+        await this.people.deletePending(key, "join", app.id);
       }
     }
     let soloRejoinAfterLeave = false;
@@ -7509,8 +7580,9 @@ export class NetworkService implements RuntimeHost {
       ? `Welcome back! Since I deleted your ${app.name} info when you left, reply with your first name, year born, and zip code (or city) to set it back up. Reply STOP anytime to opt out.`
       : invited ? c.invited(app.minJoinAge) : c.joinAsk(app.minJoinAge);
     if (joinDraftMatch && joinDraftMatch.app === app.id) {
-      const floorForDraft = await this.accounts.lowestAge(e164, person);
-      if (floorForDraft !== undefined && !canJoinApp(floorForDraft, app)) {
+      const knownForDraft = await this.accounts.knownAges(e164, person);
+      const floorForDraft = knownForDraft.effective;
+      if ((floorForDraft !== undefined && !canJoinApp(floorForDraft, app)) || adultRefusedFor(knownForDraft.conflict)) {
         await this.people.deletePending(key, "join");
         this.clearPendingPhoneMaps(key);
         const { ok } = await this.people.hit(`under_age:${app.id}:${key}`, DAY, t, { minGapMs: DAY });
@@ -7550,16 +7622,18 @@ export class NetworkService implements RuntimeHost {
     const age = said.unclearDate || said.ageConflict ? undefined : lowestAge(said.age, p?.age);
     const name = said.name ?? p?.name ?? undefined;
     const birthDate = said.birthDate ?? (p?.age !== null ? p?.birthDate ?? undefined : undefined);
-    const waitlistCity = app.id === "ntwrk" && said.invalidHome && said.requestedLocation && age !== undefined && canBeMatched(age) && !said.ageConflict
+    const knownBefore = await this.accounts.knownAges(e164, person);
+    const floor = knownBefore.effective;
+    const adultRefusedBefore = adultRefusedFor(knownBefore.conflict);
+    const waitlistCity = app.id === "ntwrk" && said.invalidHome && said.requestedLocation && age !== undefined && canBeMatched(age) && !said.ageConflict && !adultRefusedBefore && !minorSignal && !ageCheckFailed && (floor === undefined || canBeMatched(floor))
       ? said.requestedLocation
       : undefined;
     const homeCity = waitlistCity ? undefined : (said.homeCity ?? p?.homeCity);
     const effectiveJoinZip = waitlistCity ? undefined : joinZip;
     const effectiveJoinNeighborhood = waitlistCity ? undefined : joinNeighborhood;
-    const floor = await this.accounts.lowestAge(e164, person);
     const answer = stepTextJoin(invitation, {
       type: "readJoinAnswer", answerFacts: { hasAge: age !== undefined, hasName: !!name, invalidHome: !!said.invalidHome && !waitlistCity,
-        floorRefused: floor !== undefined && !canJoinApp(floor, app) },
+        floorRefused: (floor !== undefined && !canJoinApp(floor, app)) || adultRefusedBefore },
     });
     const requestHome = async (): Promise<InboundOutcome> => {
       if (name || age !== undefined) {
@@ -7583,7 +7657,7 @@ export class NetworkService implements RuntimeHost {
     // pending answer and apply the same recorded age floor and reply limits.
     const question = memberQuestion(ev.text);
     if (question || (p?.age != null && !p.name && /[?？]/u.test(ev.text) && statedAge === undefined) || (sharedNetwork && /[?？]/u.test(ev.text) && statedAge === undefined)) {
-      if (floor !== undefined && !canJoinApp(floor, app)) return declineAge(false);
+      if ((floor !== undefined && !canJoinApp(floor, app)) || adultRefusedBefore) return declineAge(false);
       const info = sharedNetwork && this.inboundTurn() && question && !ev.mediaUrls?.length
         ? publicNetworkAnswer(question.kind) ?? (question.kind === "choice" ? "Friends, dating, and work all happen right here in this thread — nothing is added without your say-so." : "I need an active Network membership to check introductions.")
         : undefined;
@@ -7616,7 +7690,7 @@ export class NetworkService implements RuntimeHost {
     const recorded = stepTextJoin(answer, { type: "recordStatedAge" });
     const known = await this.accounts.knownAges(e164, person);
     const check = joinAgeCheck(age, known.effective, app);
-    const ageCheck = stepTextJoin(recorded, { type: "checkTextJoinAge", ageAllowed: check.ok });
+    const ageCheck = stepTextJoin(recorded, { type: "checkTextJoinAge", ageAllowed: check.ok && !adultRefusedFor(known.conflict) });
     if (ageCheck.phase === "RefuseAge") return declineAge(true);
     if (ageCheck.phase === "AskForHome") return requestHome();
     if (ageCheck.phase === "AskForName") {
@@ -7630,6 +7704,9 @@ export class NetworkService implements RuntimeHost {
     // Join: the person (new or known), the membership, the opt-in (with the words they answered), then the member and the welcome.
     const who: Person = person ?? (await this.accounts.createPerson(e164, "inbound_message", check.effective ?? age));
     await recordJoinAge(who, age, birthDate);
+    if (!person && adultOnlyApp && (await this.people.minorSignalOpen(who.id) || await this.personHasFailedAgeCheck(who.id))) {
+      return declineAge(true);
+    }
     const others = (await this.people.memberships(who.id)).filter(m => m.app !== app.id && m.state !== "removed" && m.state !== "invited");
     const kept = existing && existing.state !== "removed" ? existing : undefined;
     this.pendingJoinDrafts.delete(draftKey);
@@ -7654,6 +7731,13 @@ export class NetworkService implements RuntimeHost {
     if (stored.phase !== "AwaitingWelcome") return "joined";
     rt = this.runtimeForHome(app.id, homeCity ?? rt.city) ?? rt;
     const effectiveJoinAge = Math.min(age, check.effective ?? age);
+    const postJoinMinorSignal = minorSignal || await this.people.minorSignalOpen(who.id);
+    const postJoinAgeCheckFailed = ageCheckFailed || await this.personHasFailedAgeCheck(who.id);
+    const postJoinAgeConflict = known.conflict || (await this.accounts.knownAges(e164, who)).conflict;
+    const postJoinSafetyHeld = await this.accounts.hasActiveSafetyHoldOrQuarantine(who.id);
+    const effectiveDomainAge = (postJoinMinorSignal || postJoinAgeConflict || postJoinAgeCheckFailed)
+      ? Math.min(effectiveJoinAge, ADULT_AGE - 1)
+      : effectiveJoinAge;
     if (!await this.createMember(rt, membership, { age: effectiveJoinAge,
       recordedAge: Math.min(age, known.independent ?? age), firstName: name, homeCity,
       ...(effectiveJoinNeighborhood ? { neighborhood: effectiveJoinNeighborhood } : {}),
@@ -7663,7 +7747,7 @@ export class NetworkService implements RuntimeHost {
         app,
         personId: who.id,
         memberId: membership.memberId,
-        isAdultVerified: effectiveJoinAge >= ADULT_AGE,
+        isAdultVerified: effectiveDomainAge >= ADULT_AGE,
         attribution: { ...mergedSmsAttribution, entrySurface: "sms" },
         at: t,
       });
@@ -7680,18 +7764,21 @@ export class NetworkService implements RuntimeHost {
           .filter(d => d.source !== "membership_fallback")
           .map(d => d.domain),
       );
-      const seedDomains = defaultDomainsForBrand(app.id, effectiveJoinAge);
+      const seedDomains = defaultDomainsForBrand(app.id, effectiveDomainAge);
       const seedSource = waitlistCity ? "waitlist_city" : "looking_for_pending";
       for (const domain of seedDomains.length ? seedDomains : DOMAIN_IDS) {
         if (existingExplicit.has(domain)) continue;
         await this.people.setMemberDomain({ personId: who.id, domain, enabled: false, originBrand: app.id, source: seedSource, at: t });
       }
     }
-    if (effectiveJoinAge < ADULT_AGE) {
+    if (effectiveDomainAge < ADULT_AGE) {
       await this.people.disableMemberDomains(who.id, ["love", "career"], "age_lowered", t);
     }
     if (welcomed.phase !== "JoinedWithLookingFor") {
-      for (const domain of defaultDomainsForBrand(app.id, effectiveJoinAge)) {
+      const domainsToEnable = postJoinSafetyHeld
+        ? defaultDomainsForBrand(app.id, effectiveDomainAge).filter(domain => DOMAIN_TO_APP[domain] === app.id)
+        : defaultDomainsForBrand(app.id, effectiveDomainAge);
+      for (const domain of domainsToEnable) {
         await this.people.setMemberDomain({ personId: who.id, domain, enabled: true, originBrand: app.id, source: "onboarding", at: t });
       }
     }
@@ -7728,8 +7815,7 @@ export class NetworkService implements RuntimeHost {
           rt.system(membership.memberId, `ask:${rowId}`, safeWaitlistMsg, "reply", "info");
         });
       } else {
-        const effectiveAge = Math.min(age, check.effective ?? age);
-        const askText = lookingForAsk(effectiveAge);
+        const askText = lookingForAsk(effectiveDomainAge);
         // Emit a single combined `ask:${rowId}` reply so /internal/turn-receipt binds
         // Blooio provider_message_ids (bindReplyParents requires replyCount === 1) and
         // real quote-replies to the service offer resolve cleanly via resolveThreadParent.
