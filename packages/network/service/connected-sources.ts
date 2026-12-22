@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { SQL } from "@thenetwork/core/runtime/postgres";
 import { fold, isDevLoopbackAllowed, isLoopbackHostname, isSensitiveTerm, publicAppId, type AppId } from "@thenetwork/core";
+import { suggestionCleanupAction } from "@thenetwork/core/rules/profileSuggestionSource";
 import { observedTimeAllowed } from "@thenetwork/core/rules/profileSuggestionReview";
 import { svcSign, svcVerify } from "@thenetwork/core/svc/svc-auth";
 
@@ -924,12 +925,36 @@ export class ConnectedSourcesService {
           returning id, person_id, provider, cloud_connection_id, scopes, sync_mode, status,
                     created_at, updated_at, last_synced_at, revoked_at`;
         if (row) target = this.mapRow(row);
-        if (target && purgeDerived) {
-          // Deleting batches per app under FORCE RLS invokes platform.remove_suggestion_facts to purge derived facets.
+        if (target && purgeDerived && target.cloudConnectionId) {
+          const connectionId = target.cloudConnectionId;
           await this.sql.begin(async tx => {
             for (const a of ["ntwrk", "friendship", "love", "career"] as const) {
               await tx`select set_config('app.app_id', ${a}, true)`;
-              await tx`delete from platform.profile_suggestion_batches where person_id = ${personId}::uuid and app_id = ${a}`;
+              const batches = await tx<{ id: string; member_id: string; retain_on_disconnect: boolean }[]>`
+                select id, member_id, retain_on_disconnect from platform.profile_suggestion_batches
+                where person_id = ${personId}::uuid and app_id = ${a}
+                order by id for update`;
+              for (const b of batches) {
+                const rows = await tx<{ id: string; status: string; fact_id: string | null }[]>`
+                  select id, status, fact_id from platform.profile_suggestions
+                  where batch_id = ${b.id}::uuid and app_id = ${a} and connection_id = ${connectionId}
+                  order by id for update`;
+                let changed = false;
+                for (const s of rows) {
+                  if (suggestionCleanupAction("disconnect", s.status, b.retain_on_disconnect) === "KeepSuggestion") continue;
+                  if (s.fact_id) {
+                    await tx`delete from network.facets where id = ${s.fact_id} and app_id = ${a} and member_id = ${b.member_id}`;
+                  }
+                  await tx`update platform.profile_suggestions
+                    set status = 'withdrawn', value = null, tags = '{}', fact_id = null
+                    where id = ${s.id}::uuid and app_id = ${a}`;
+                  changed = true;
+                }
+                if (changed) {
+                  await tx`update platform.profile_suggestion_batches set revision = revision + 1
+                    where id = ${b.id}::uuid and app_id = ${a}`;
+                }
+              }
             }
           });
         }
