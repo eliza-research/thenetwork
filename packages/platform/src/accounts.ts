@@ -24,7 +24,7 @@ import {
   hasScopedMembership, initial as accountPrivacyInitial, step as stepPrivacy, verifiedPrivacyOwnerMatches,
 } from "@thenetwork/core/rules/accountPrivacy";
 import {
-  initial as phoneChangeInitial, phoneChangesPerDay, phoneChangeLifetimeMs, phoneChangeWindowMs, step as stepPhoneChange, type PhoneChangeFailure,
+  initial as phoneChangeInitial, phoneChangesPerDay, phoneChangeLifetimeMs, phoneChangeRetryAfterSeconds, phoneChangeWindowMs, step as stepPhoneChange, type PhoneChangeFailure,
 } from "@thenetwork/core/rules/phoneChange";
 import { declineEndsUnboundAccess, joinAgeFieldsValid, joinConsentEvidenceAllowed, joinFailureForgetsMembership, profileJoinAge, signupAccountViewMatches, step as stepEnrollment, typedJoinEntry, type Enrollment } from "@thenetwork/core/rules/siteEnrollment";
 import { browserSignupMemberAllowed } from "@thenetwork/core/rules/oauthBrowserAuthorization";
@@ -927,7 +927,7 @@ export class Accounts {
     }
   }
 
-  async startNumberChange(app: AppInfo, who: Who, newE164: string, freshSignIn: boolean, sendCode: () => Promise<boolean>): Promise<{ ok: true } | { ok: false; error: NumberChangeError }> {
+  async startNumberChange(app: AppInfo, who: Who, newE164: string, freshSignIn: boolean, sendCode: () => Promise<boolean>): Promise<{ ok: true } | { ok: false; error: NumberChangeError; retryAfterSeconds?: number }> {
     const at = this.now();
     const request = stepPhoneChange(phoneChangeInitial, { type: "requestChallenge", freshSignIn, sameNumber: newE164 === who.e164 });
     if (request.phase !== "CheckingStartOwner") return numberChangeRefused(request.failure);
@@ -939,7 +939,8 @@ export class Accounts {
     if (policy.phase !== "AwaitingRateLimit") return numberChangeRefused(policy.failure);
     const slot = await this.store.hit(`phone-change:${this.phoneHash(`person:${person.id}`)}`, phoneChangeWindowMs, at, { limit: NUMBER_CHANGES_PER_DAY });
     const rated = stepPhoneChange(policy, { type: "checkStartRate", slotGranted: slot.ok, startsBefore: slot.count - 1 });
-    if (rated.phase !== "AwaitingCodeSend") return numberChangeRefused(rated.failure);
+    if (rated.phase !== "AwaitingCodeSend")
+      return { ...numberChangeRefused(rated.failure), retryAfterSeconds: phoneChangeRetryAfterSeconds(true, at, 0) };
     const sent = stepPhoneChange(rated, { type: "recordCodeSend", sendAccepted: await sendCode() });
     if (sent.phase !== "AwaitingPendingWrite") return numberChangeRefused(sent.failure);
     await this.store.putPhoneChange({ id: randomUUID(), personId: person.id, app: app.id, newE164, requestedBy: "member", requestedAt: at, confirmedAt: null });

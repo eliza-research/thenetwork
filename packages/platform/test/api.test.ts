@@ -598,6 +598,30 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
     expect((await call(c, "love", "GET", "/api/me", undefined, a.setCookie.split(";")[0])).status).toBe(200);
   });
 
+  test("a phone-change slot refusal across midnight reports the slot window's remaining second", async () => {
+    const c = make(store), phone = newPhone();
+    c.clock.t = Date.UTC(2026, 9, 8, 23, 50);
+    const cookie = await login(c, "love", phone);
+    await join(c, "love", cookie, 33);
+    for (let i = 0; i < 3; i++)
+      expect((await call(c, "love", "POST", "/api/me/phone/start", { phone: newPhone() }, cookie)).status).toBe(200);
+    c.clock.t = Date.UTC(2026, 9, 8, 23, 59, 59);
+    const hit = store.hit.bind(store);
+    store.hit = async (...args: Parameters<PeopleStore["hit"]>) => {
+      const r = await hit(...args);
+      if (args[0].startsWith("phone-change:")) c.clock.t += 2_000;
+      return r;
+    };
+    try {
+      const res = (await c.api.fetch(new Request(`http://${HOSTS.love}/api/me/phone/start`, {
+        method: "POST", headers: { host: HOSTS.love, "x-real-ip": c.ip, "content-type": "application/json", cookie },
+        body: JSON.stringify({ phone: newPhone() }),
+      })))!;
+      expect(res.status).toBe(429);
+      expect(res.headers.get("retry-after")).toBe("1");
+    } finally { store.hit = hit; }
+  });
+
   test("PLAT-12 STOP on the web stops every app (PRD 40.3); leave is one app", async () => {
     const stopper = make(store, { env: { PLATFORM_ENV: "dev" } }), stopped = newPhone();
     const b = await login(stopper, "friendship", stopped);
