@@ -24,6 +24,13 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("Need a bleacher?")).toBe(false);
 });
 
+test("review regression cases", () => {
+  expect(parseGigPosting("post a gig: need 2 bleachers delivered to the field for Saturday's game, $50/hr in Brooklyn").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need 2 bleachers delivered to the field for Saturday's game, $50/hr in Brooklyn").slots).toBeUndefined();
+  expect(parseGigPosting("post a gig: need bleachers installed at the stadium, $50/hr in Brooklyn").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need 2 bleachers in Brooklyn, $50/hr")).toMatchObject({ category: "creative", slots: 2 });
+});
+
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need a carpenter in Brooklyn, $50/hr").category).toBe("labor_moving");
