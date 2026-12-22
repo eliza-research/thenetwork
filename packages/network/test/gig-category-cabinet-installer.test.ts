@@ -1,0 +1,70 @@
+import { expect, test } from "vitest";
+import { isGigCommand, parseGigPosting } from "../src/gigs.ts";
+
+test("a cabinet installer gig reads as labor_moving like a welder gig", () => {
+  expect(parseGigPosting("post a gig: need a cabinet installer in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need cabinet installers in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need a cabinet-installer in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need cabinet-installers in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need 2 cabinet installers in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+  expect(parseGigPosting("post a gig: need two cabinet-installers in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+  expect(parseGigPosting("post a gig: hiring a cabinet installer in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: hiring cabinet installers in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: hiring 2 cabinet installers in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+  expect(parseGigPosting("post a gig: hiring two cabinet installers in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+  expect(parseGigPosting("post a gig: looking for cabinet installers in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need cabinet installation in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need cabinet-installation in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need cabinet installing in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need cabinet-installing in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need a welder in Brooklyn, $50/hr").category).toBe("labor_moving");
+});
+
+test("the worker requested determines the category and count", () => {
+  expect(parseGigPosting("post a gig: need 2 tutors, not a cabinet installer")).toMatchObject({ category: "tutoring", slots: 2 });
+  expect(parseGigPosting("post a gig: need a tutor for three cabinet installers").slots).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for two cabinet installers").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for the cabinet installers").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for my cabinet installers").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for cabinet installation").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no cabinet installers needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no cabinet installation needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no cabinet-installing needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need 2 tutors, not cabinet installation")).toMatchObject({ category: "tutoring", slots: 2 });
+  expect(parseGigPosting("post a gig: cabinet installers are not needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: cabinet installers aren't required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: cabinet installers are no longer needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: a cabinet installer is not required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: a cabinet-installer isn't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: cabinet installers not needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: cabinet installers no longer required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: cabinet installers will not be needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: cabinet installers won't be required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: cabinet installers are never needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: cabinet installation is not required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: cabinet-installing isn't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: cabinet installing is no longer required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: three cabinet installers in Brooklyn aren't needed")).toMatchObject({ category: undefined, slots: undefined });
+  expect(parseGigPosting("post a gig: cabinet installers in New York City are not required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: cabinet installers in Brooklyn, NY aren't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need cabinet installers in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need a cabinet installerx in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need cabinet installationx in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a cabinet in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need an installer in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(isGigCommand("need a cabinet installer in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("need cabinet installers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("looking for cabinet-installers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring a cabinet installer in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring cabinet installers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring 2 cabinet installers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring two cabinet installers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("need two cabinet installers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("Need a cabinet installer?")).toBe(false);
+});
+
+test("other gig categories are unchanged", () => {
+  expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
+  expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
+});
