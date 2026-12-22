@@ -201,8 +201,11 @@ export function parseMunicipalOpenDataRows(
     const rawCategories = typeof row.categories === "string"
       ? row.categories.split(/[|,]/).map(s => s.trim().toLowerCase()).filter(Boolean)
       : [];
-    const minAge = listedEventMinimumAge({ title, description: summary, venue, tags: rawCategories });
-    const isAllAgesSafe = minAge === 0 && !ALCOHOL_OR_NIGHTLIFE_RE.test(combined) && venue.length > 0;
+    // Safety checks read the same full text used for tagging, so an age/alcohol
+    // cue past the 220-char summary cut cannot slip through as all-ages.
+    const safetyText = `${title} ${fullDesc} ${summaryText} ${venue}`;
+    const minAge = listedEventMinimumAge({ title, description: `${fullDesc} ${summaryText}`, venue, tags: rawCategories });
+    const isAllAgesSafe = minAge === 0 && !ALCOHOL_OR_NIGHTLIFE_RE.test(safetyText) && venue.length > 0;
     const url = resolveMunicipalLink(row.link ?? row.url ?? row.event_url, city);
 
     const stableId = idPart || title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 48);

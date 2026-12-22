@@ -56,3 +56,16 @@ describe("municipal tags from the full description", () => {
     expect(parsed[1]!.tags).toContain("interest:chess");
   });
 });
+
+describe("municipal safety checks read the full description", () => {
+  test("an age/alcohol cue past char 220 is not vetted all-ages", () => {
+    const parsed = parseMunicipalOpenDataRows(
+      [{ event_id: "nyc-wine-chess", event_name: "Weekend Gathering",
+         description: `${pitch}21+ wine tasting and chess for neighbors.`,
+         location: "Riverside Park", start_time: "2026-12-18T15:00:00Z" }],
+      "nyc", START_MS, 10);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]!.tags).toContain("interest:chess");
+    expect(parsed[0]!.vettedAllAges).toBe(false);
+  });
+});
