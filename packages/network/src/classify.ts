@@ -1571,6 +1571,192 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Mam counterpart feedback, read from one
+// table: every cue is rewritten to the
+// canonical English shape the readers below
+// already read, so "nim b'a'n", "b'a'n yolin
+// tuk' xjaal", "mya junx", "b'is nk'u'j",
+// "nwaj ka'yin juntl maj" and "mya nwaj
+// ka'yin ana juntl maj" land in the same
+// positive / negative / again / decline
+// states as their English forms. The text is
+// NFC normalized first and runs of whitespace
+// collapse to one space, so a double-spaced
+// decline still declines, while the space
+// inside a two-word name is kept. Mam
+// negation "mya" precedes the negated
+// predicate ("mya nwaj ka'yin ana juntl maj",
+// I do not want to see Ana again; "mya nchin
+// tzalaj", I was not happy), the intensifier
+// "nim" precedes what it intensifies ("nim
+// b'a'n", "nim nchin tzalaj"), feelings pair
+// "tzalaj" (rejoice: "nchin tzalaj" I am
+// happy, "qo tzalaj" we are happy) with "b'is
+// nk'u'j" (sad in my heart), the name is the
+// bare object after "ka'yin" (see) or after
+// "tuk'" (with) in "mya nwaj yolin tuk' ana
+// juntl maj", and "juntl maj" (again) closes
+// the frame, so a captured name is one or two
+// full Unicode tokens, matched literally and
+// only that name: "josé" is never read as
+// "jos", declining "robin" never declines
+// "rob", and an internal hyphen is part of
+// the name, so declining "alpha-beta" never
+// declines "beta" (or "alpha") alone. Guards
+// run first: gratitude ("chjonte" is thanks,
+// not a repeat; "chjonte juntl maj" is thanks
+// again), a hedge ("mya b'i'n wu'n, nwaj
+// ka'yin juntl maj", not known by me) and a
+// negated negative ("mya b'is nk'u'j", "mya
+// tx'u'j xjaal") stay unread, matching the
+// English readers; a hedge prefix before a
+// meet-again cue never sets again, the hedge
+// consumes its repeat cue for a named
+// counterpart exactly as for an unnamed one,
+// never swallows a negated decline, and stops
+// at a contrast-clause boundary, so "mya b'i'n
+// wu'n, pero nwaj ka'yin juntl maj" still
+// reads as a yes. A negated meet-again, with
+// any refusal frame ("mya nwaj ka'yin juntl
+// maj", "mya nwaj yolin tuk' xjaal juntl maj",
+// "mya juntl maj"), is a decline, never an
+// again, and is matched before the generic
+// fallback, so praise plus refusal still
+// declines and declining ana never declines
+// marko. Praise and dislike stay anchored to
+// the meeting or the person, and the
+// unrelated-subject guard runs before any
+// generic reading: a film as subject with a
+// feedback adjective ("pelikula b'a'n" /
+// "pelikula mya b'a'n", "kape b'a'n") is not
+// counterpart sentiment, and neither are
+// food, coffee, music, rain, a house or its
+// people, and a film or a sibling ("mya nwaj
+// ka'yin witz'in juntl maj", or the
+// affirmative "nwaj ka'yin witz'in juntl
+// maj") never flips the counterpart on file.
+// Chemistry praise ("qo tzalaj", we rejoice)
+// rewrites to "really enjoyed", never "we
+// clicked", which the again reader reads as a
+// repeat. A body with no Mam marker is left
+// untouched. Word boundaries are Unicode
+// lookarounds, since \b is ASCII-only and
+// never fires around accented letters.
+const MM_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:juntl maj|chjonte|b'a'n|xjaal|tzalaj|b'is|yolin|tuk'|nwaj|ka'yin|junx|ch'i'n|witz'in|ntzik|pelikula|wab'j|b'itz|jab'|aq'untl|nchi'j|tx'u'j|nk'u'j|kosb'il|b'i'n)(?![\p{L}\p{M}])/u;
+const MM_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const MM_NAME_STOP = String.raw`(?:witz'in|ntzik|pelikula|kape|wab'j|b'itz|chjonte|pero|nchi'j|juntl|maj|tuk'|b'a'n|xjaal|nim|mya)`;
+const MM_NAME = String.raw`(?<name>(?!${MM_NAME_STOP}(?![\p{L}\p{M}]))${MM_WORD}(?: (?!${MM_NAME_STOP}(?![\p{L}\p{M}]))${MM_WORD})?)`;
+const MM_GUARDED_NAME = String.raw`(?:(?!${MM_NAME_STOP}(?![\p{L}\p{M}]))${MM_WORD}(?: (?!${MM_NAME_STOP}(?![\p{L}\p{M}]))${MM_WORD})?)`;
+const MM_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])mya nwaj ka'yin ${MM_NAME}(?: nchi'j)? juntl maj(?![\p{L}\p{M}])`,
+  "gu",
+);
+const MM_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])mya nwaj yolin tuk' ${MM_NAME}(?: nchi'j)? juntl maj(?![\p{L}\p{M}])`,
+  "gu",
+);
+const MM_REPEAT_CUE = String.raw`(?:nwaj ka'yin ${MM_GUARDED_NAME}(?: nchi'j)? juntl maj|nwaj yolin tuk' ${MM_GUARDED_NAME}(?: nchi'j)? juntl maj|nwaj ka'yin(?: nchi'j)? juntl maj|nwaj yolin tuk'(?: xjaal)?(?: nchi'j)? juntl maj|nwaj ka'yin(?!(?: (?!nchi'j(?![\p{L}\p{M}]))[\p{L}\p{M}]))|juntl maj nwaj)`;
+const MM_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "chjonte"
+  // reads as "thanks", which the again reader
+  // strips.
+  [/(?<![\p{L}\p{M}])chjonte juntl maj(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])chjonte(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named
+  // or unnamed: a hedge prefix before a
+  // meet-again cue consumes its repeat cue
+  // within its own clause, stopping at a
+  // contrast-clause boundary ("pero") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])mya b'i'n wu'n,? ${MM_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${MM_REPEAT_CUE},? pero mya b'i'n wu'n(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A sibling never flips the counterpart on
+  // file, as object of a decline or of an
+  // affirmative repeat.
+  [/(?<![\p{L}\p{M}])mya nwaj ka'yin (?:witz'in|ntzik) juntl maj(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])nwaj ka'yin (?:witz'in|ntzik) juntl maj(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])mya nwaj yolin tuk' (?:witz'in|ntzik) juntl maj(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])nwaj yolin tuk' (?:witz'in|ntzik) juntl maj(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:mya nwaj ka'yin|nwaj ka'yin) pelikula juntl maj(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:mya nwaj yolin tuk'|nwaj yolin tuk') b'itz juntl maj(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as
+  // subject with a feedback adjective
+  // ("pelikula b'a'n" / "pelikula mya b'a'n",
+  // "kape b'a'n"), food, rain, a house or its
+  // people is not counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:pelikula|b'itz|kape|wab'j|jab'|jaa) (?:nim b'a'n|b'a'n|mya b'a'n|kosb'il)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])xjaal tuj jaa (?:nim b'a'n|b'a'n|mya b'a'n)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not
+  // praise of the counterpart: the object guard
+  // runs before any generic reading, for
+  // dislike as for praise.
+  [/(?<![\p{L}\p{M}])nwaj (?:kape|pelikula|wab'j|b'itz)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])mya nwaj (?:kape|pelikula|wab'j|b'itz)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape
+  // the negation reader reads.
+  [/(?<![\p{L}\p{M}])mya b'is nk'u'j(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])mya tx'u'j xjaal(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again
+  // reads again=false, never again=true, and a
+  // named decline declines only that name.
+  [MM_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [MM_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])mya nwaj ka'yin(?: xjaal)?(?: nchi'j)? juntl maj(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])mya nwaj yolin tuk'(?: xjaal)?(?: nchi'j)? juntl maj(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])mya nwaj ka'yin(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])juntl maj mya nwaj(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])mya juntl maj(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common,
+  // not my type. Negated positives run before
+  // the positive forms they contain.
+  [/(?<![\p{L}\p{M}])mya b'a'n yolin tuk' xjaal(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])mya junx(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])ch'i'n junx(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])mya qo tzalaj(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])mya nwaj xjaal(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:nim )?tx'u'j xjaal(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:mya b'a'n|mya nchin tzalaj)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  [/(?<![\p{L}\p{M}])mya nwaj(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  // Negative: awkward, uncomfortable, boring,
+  // meh. Bare adjectives stay anchored to the
+  // meeting or the person, so a workday
+  // ("aq'untl") or a house never reads, and
+  // the film-subject guard above runs before
+  // the bare awkward form.
+  [/(?<![\p{L}\p{M}])(?:nim )?b'is nk'u'j(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:nim kosb'il|kosb'il)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:nim )?b'is(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])ch'i'n b'a'n(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise
+  // of the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which
+  // the again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])qo tzalaj(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:nim b'a'n|b'a'n) yolin tuk' xjaal(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:nim nchin tzalaj|nchin tzalaj)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:nim b'a'n xjaal|b'a'n xjaal)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:nim b'a'n|b'a'n)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:nim nwaj xjaal|nwaj xjaal)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting,
+  // or doing it again. Named forms first, then
+  // the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${MM_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function mamFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!MM_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(MM_NAMED_DECLINE_SEE, keep);
+    out = out.replace(MM_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of MM_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1586,7 +1772,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = mamFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1639,7 +1825,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = mamFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
