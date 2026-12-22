@@ -2701,7 +2701,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
         city: "nyc",
         domain: "business",
         kind: "ExtJobOrGig",
-        publicTags: ["work_mode:remote", "job_type:engineering", "interest:tech", "skill:backend_postgres"],
+        publicTags: ["skill.backend", "work-remote", "career/engineering", "interest:tech"],
         audienceCeiling: "AudienceAdult18",
         limit: 5,
       },
