@@ -404,6 +404,7 @@ export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptio
       && parseNaturalRescheduleRequest(text, { now: opts.nowMs, tz, bookings: [{ meetingAt: opts.originalAt }] }) !== undefined);
   if (!hasCue) return undefined;
   if (opts.originalAt === undefined) return strict ? { kind: "format" } : undefined;
+  if (/\b(?:if|unless)\b/i.test(text) || /\bin case\b/i.test(text)) return { kind: "format" };
 
   const toTarget = TARGET_AFTER_TO_RX.exec(text);
   const targetText = toTarget && targetFollowsTo(text.slice(0, toTarget.index), opts.originalAt, opts.nowMs, tz) ? toTarget[0] : text;
