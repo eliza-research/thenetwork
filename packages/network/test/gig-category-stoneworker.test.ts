@@ -35,5 +35,8 @@ test("the worker requested determines the category and count", () => {
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need a carpenter in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need a stoneworking tutor").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need a stoneworker instructor").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need a stone-worker trainer").category).toBe("tutoring");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
