@@ -312,6 +312,7 @@ const DAY_REF_RX = /\b(today|tonight|tomorrow|tmrw|tmr|(?:(?:this|next)\s+)?(?:s
 const REFUSED_DAY_BEFORE_RX = /(?:(?<!\bwhy\s+)\bnot|\binstead\s+of|\b(?:can['’]?t|cannot|can\s+not|won['’]?t)\s+(?:do|make)(?:\s+it)?)\s*$/i;
 const REFUSED_DAY_AFTER_RX = /^(?:\s+(?:morning|afternoon|evening|night))?(?:\s+(?:at\s+)?\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.)?)?(?:\s+(?:doesn['’]?t|does\s+not|won['’]?t|isn['’]?t|is\s+not|no\s+longer)\s+(?:works?|good)\b|(?:\s+is|['’]s)\s+(?:bad|out|booked|full|(?:no|not)\s+good)\b)/i;
 const REFUSED_CLAUSE_END_RX = /[,.;!?]|\b(?:but|how about|what about|can we|could we)\b/i;
+const CONFIRMATION_TAIL_RX = /[,.]?\s*(?:(?:please\s+)?(?:let me know|lmk|tell me|confirm)\s+)?if\s+(?:(?:that|this|it)(?:['’]s| is)?\s+(?:works?|ok(?:ay)?|fine|good|alright)(?:\s+(?:for|with)\s+(?:you|everyone|everybody|them|us))?|you(?:['’]re| are)\s+(?:ok(?:ay)?|fine|good|alright)(?:\s+with\s+(?:that|this|it))?)\s*[.!?]*$/i;
 const ISO_PROPOSED_RX = /\b(\d{4}-\d{2}-\d{2})(?:\s+(?:at\s+)?|\s+)([01]?\d|2[0-3]):([0-5]\d)\b/i;
 const TARGET_AFTER_TO_RX = /\bto\s+(?:at\s+)?(?:\d{4}-\d{2}-\d{2}|(?:(?:this|next)\s+)?(?:today|tonight|tomorrow|tmrw|tmr|sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat)|\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.)|[01]?\d:[0-5]\d|2[0-3]:[0-5]\d|morning|breakfast|noon|lunch|midday|afternoon|evening|dinner|night)\b[\s\S]*$/i;
 
@@ -404,7 +405,8 @@ export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptio
       && parseNaturalRescheduleRequest(text, { now: opts.nowMs, tz, bookings: [{ meetingAt: opts.originalAt }] }) !== undefined);
   if (!hasCue) return undefined;
   if (opts.originalAt === undefined) return strict ? { kind: "format" } : undefined;
-  if (/\b(?:if|unless)\b/i.test(text) || /\bin case\b/i.test(text)) return { kind: "format" };
+  const conditionalText = text.replace(CONFIRMATION_TAIL_RX, "");
+  if (/\b(?:if|unless)\b/i.test(conditionalText) || /\bin case\b/i.test(conditionalText)) return { kind: "format" };
 
   const toTarget = TARGET_AFTER_TO_RX.exec(text);
   const targetText = toTarget && targetFollowsTo(text.slice(0, toTarget.index), opts.originalAt, opts.nowMs, tz) ? toTarget[0] : text;

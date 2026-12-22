@@ -78,3 +78,28 @@ test("conditional natural reschedule texts ask for a direct time instead of star
   }
   expect(parseNaturalReschedule("move it to Sunday at 2pm", opts)).toEqual({ kind: "request", originalAt, proposedAt });
 });
+
+test("a trailing confirmation ask does not block an unconditional reschedule request", () => {
+  const nowMs = Date.UTC(2026, 9, 5, 17);
+  const opts = { nowMs, tz: "America/New_York", originalAt };
+  const expected = { kind: "request", originalAt, proposedAt };
+  for (const text of [
+    "move it to Sunday at 2pm, let me know if that works",
+    "move it to Sunday at 2pm, tell me if that works for you",
+    "move it to Sunday at 2pm if that works",
+    "move it to Sunday at 2pm if you're ok with that",
+    "move it to Sunday at 2pm, lmk if that's ok",
+    "push it back an hour, let me know if that works",
+  ]) {
+    expect(parseNaturalReschedule(text, opts), text).toEqual(
+      text.startsWith("push") ? { kind: "request", originalAt, proposedAt: originalAt + HOUR } : expected,
+    );
+  }
+  for (const text of [
+    "move it to Sunday at 2pm if it rains, let me know if that works",
+    "move it to Sunday at 2pm, let me know if it rains",
+    "move it to Sunday at 2pm unless it is sunny, tell me if that works",
+  ]) {
+    expect(parseNaturalReschedule(text, opts), text).toEqual({ kind: "format" });
+  }
+});
