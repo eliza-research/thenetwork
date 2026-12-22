@@ -33,6 +33,12 @@ export type Event = {
 } | {
     type: "recordReceipt";
 };
+export declare const adapter_rules: {
+    readonly source: string;
+    readonly transitions: Readonly<Record<string, string>>;
+    readonly guards: Readonly<Record<string, string>>;
+    readonly schemas: Readonly<Record<string, string>>;
+};
 /** Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority (spec/turnReceipt.md) */
 export declare const initial: TurnReceipt;
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} */

@@ -1,6 +1,7 @@
 // Generated from spec/webhookInbox.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 // GENERATED from spec/webhookInbox.md by vibestack/spec.ts. Do not edit: change the spec and run `pnpm gen`.
 //@ backend dafny
+export const adapter_rules = { "source": "spec/webhookInbox.md", "transitions": { "startWebhook": "Story: Handle my pending messages in order while prioritizing consent / Completing a STOP clears earlier ordinary rows in the same write", "recordHandled": "Story: Handle my pending messages in order while prioritizing consent / Completing a STOP clears earlier ordinary rows in the same write", "recordCompletion": "Story: Handle my pending messages in order while prioritizing consent / Completing a STOP clears earlier ordinary rows in the same write", "recordFailure": "Story: Handle my pending messages in order while prioritizing consent / A failed STOP stays pending and other rows can exhaust their attempts" }, "guards": { "startWebhook": "Story: Handle my pending messages in order while prioritizing consent / Completing a STOP clears earlier ordinary rows in the same write", "recordHandled": "Story: Handle my pending messages in order while prioritizing consent / Completing a STOP clears earlier ordinary rows in the same write", "recordCompletion": "Story: Handle my pending messages in order while prioritizing consent / Completing a STOP clears earlier ordinary rows in the same write", "recordFailure": "Story: Handle my pending messages in order while prioritizing consent / A failed STOP stays pending and other rows can exhaust their attempts" }, "schemas": { "ArrivalResult": "Story: Handle my pending messages in order while prioritizing consent / Dedupe a received message and choose the next pending turn", "QueueChoice": "Story: Handle my pending messages in order while prioritizing consent / Dedupe a received message and choose the next pending turn", "WebhookPhase": "Story: Handle my pending messages in order while prioritizing consent / Completing a STOP clears earlier ordinary rows in the same write", "WebhookTurn": "Story: Handle my pending messages in order while prioritizing consent / Completing a STOP clears earlier ordinary rows in the same write", "WebhookAnswer": "Story: Handle my pending messages in order while prioritizing consent / Report the received row's stored result after draining" } };
 /** Story: Handle my pending messages in order while prioritizing consent / Dedupe a received message and choose the next pending turn (spec/webhookInbox.md) */
 export const webhookScanLimit = 50;
 /** Story: Handle my pending messages in order while prioritizing consent / Completing a STOP clears earlier ordinary rows in the same write (spec/webhookInbox.md) */
@@ -118,6 +119,10 @@ export function sometimesCanRetryWebhook(turn) {
 export function webhookAnswer(done, failed) {
     return done ? "StoredWebhookAnswer" : (failed ? "StoredWebhookFailure" : "WaitForRetry");
 }
+function adapter_field_webhookInbox(record, key) {
+    const property = Object.getOwnPropertyDescriptor(record, key);
+    return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current, event) {
@@ -191,10 +196,10 @@ export function parseEvent(x) {
 export function parseState(x) {
     try {
         const parse_WebhookTurn = (v) => { if (typeof v !== "object" || v === null || Array.isArray(v))
-            return undefined; const o0 = v; if (Object.keys(o0).length !== 3)
-            return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "WebhookQueued" || f0_r0 === "RunningWebhook" || f0_r0 === "CompleteWebhook" || f0_r0 === "CancelEarlier" || f0_r0 === "WebhookDone" || f0_r0 === "RetryWebhook" || f0_r0 === "DropWebhook") ? f0_r0 : undefined; if (f0_v0 === undefined)
-            return undefined; const f0_r1 = Object.hasOwn(o0, "attempts") ? o0["attempts"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined)
-            return undefined; const f0_r2 = Object.hasOwn(o0, "stopCommand") ? o0["stopCommand"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined)
+            return undefined; const o0 = v; if (Reflect.ownKeys(o0).length !== 3)
+            return undefined; const f0_r0 = adapter_field_webhookInbox(o0, "phase"); const f0_v0 = (f0_r0 === "WebhookQueued" || f0_r0 === "RunningWebhook" || f0_r0 === "CompleteWebhook" || f0_r0 === "CancelEarlier" || f0_r0 === "WebhookDone" || f0_r0 === "RetryWebhook" || f0_r0 === "DropWebhook") ? f0_r0 : undefined; if (f0_v0 === undefined)
+            return undefined; const f0_r1 = adapter_field_webhookInbox(o0, "attempts"); const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined)
+            return undefined; const f0_r2 = adapter_field_webhookInbox(o0, "stopCommand"); const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined)
             return undefined; return { phase: f0_v0, attempts: f0_v1, stopCommand: f0_v2 }; };
         const parsed = parse_WebhookTurn(x);
         return parsed !== undefined && inv(parsed) ? parsed : undefined;
@@ -211,6 +216,6 @@ export function initialHolds() {
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_webhookInbox(n) {
     if (!Number.isSafeInteger(n))
-        throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+        throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
     return n === 0 ? 0 : n;
 }

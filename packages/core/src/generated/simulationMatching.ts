@@ -4,6 +4,8 @@
 /** Story: Run the staff simulation with the current app lock / Keep invitations off when the app is locked or the experiment explicitly disables matching (spec/simulationMatching.md) */
 export type SimulationMatching = "SimulationMatchingOpen" | "SimulationMatchingLocked";
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/simulationMatching.md","transitions":{},"guards":{},"schemas":{"SimulationMatching":"Story: Run the staff simulation with the current app lock / Keep invitations off when the app is locked or the experiment explicitly disables matching"}};
+
 
 /** Story: Run the staff simulation with the current app lock / Keep invitations off when the app is locked or the experiment explicitly disables matching (spec/simulationMatching.md) @throws {never} */
 //@ pure

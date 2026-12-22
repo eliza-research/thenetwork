@@ -1,6 +1,13 @@
 // Generated from spec/opsAlertDispatch.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import * as adapter_runtime from "./_machine.ts";
 import type { FiringPlan, FiringEvidence, MissingPlan, AlertDispatch, RoundReport, TurnWatchCondition, TurnWatchReceipt, Event } from "./opsAlertDispatch.ts";
+/** @throws {never} */
+export declare const adapter_rules: {
+    readonly source: string;
+    readonly transitions: Readonly<Record<string, string>>;
+    readonly guards: Readonly<Record<string, string>>;
+    readonly schemas: Readonly<Record<string, string>>;
+};
 /** Story: Receive useful operations alerts without duplicate notices / One batch consumes one attempt in the rolling hour (spec/opsAlertDispatch.md) @throws {never} */
 export declare const alertPostWindowMs: number;
 /** Story: Receive useful operations alerts without duplicate notices / One batch consumes one attempt in the rolling hour (spec/opsAlertDispatch.md) @throws {never} */
@@ -134,3 +141,5 @@ export declare function snapshot_cache_set_opsAlertDispatch<S>(cache: Map<string
 export declare function adapter_prove_opsAlertDispatch<A, B extends {
     readonly type: string;
 }>(state: A, event: B): adapter_runtime.Proven<A, "opsAlertDispatch", B>;
+/** @throws {never} */
+export declare function adapter_stringify_opsAlertDispatch(value: unknown): string;

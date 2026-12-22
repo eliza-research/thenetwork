@@ -1,6 +1,13 @@
 // Generated from spec/backendLifecycle.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import * as adapter_runtime from "./_machine.ts";
 import type { BackendLifecycle, Event } from "./backendLifecycle.ts";
+/** @throws {never} */
+export declare const adapter_rules: {
+    readonly source: string;
+    readonly transitions: Readonly<Record<string, string>>;
+    readonly guards: Readonly<Record<string, string>>;
+    readonly schemas: Readonly<Record<string, string>>;
+};
 /** Story: Run one tick per worker at a time / Reserve each tick worker before starting its work (spec/backendLifecycle.md) @throws {never} */
 export declare const initial: BackendLifecycle;
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} @throws {never} */
@@ -74,3 +81,5 @@ export declare function snapshot_cache_set_backendLifecycle<S>(cache: Map<string
 export declare function adapter_prove_backendLifecycle<A, B extends {
     readonly type: string;
 }>(state: A, event: B): adapter_runtime.Proven<A, "backendLifecycle", B>;
+/** @throws {never} */
+export declare function adapter_stringify_backendLifecycle(value: unknown): string;

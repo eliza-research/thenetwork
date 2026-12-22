@@ -8,6 +8,8 @@ export interface ApproveExternalEventRsvpInput { attendeeAge: number; banned: bo
 /** Story: Protect anchors from empty events, screen adult RSVPs, and quality-gate invites / Invite an external attendee to the Network only after a positive, safe completed event (spec/externalEventBridge.md) */
 export interface InviteExternalEventAttendeeInput { eventCompleted: boolean; networkFeedbackPositive: boolean; safetyFlag: boolean; attendeeAge: number; optedOut: boolean; banned: boolean; alreadyMember: boolean; invitesSent: number; safeFollowupWindow: boolean }
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/externalEventBridge.md","transitions":{},"guards":{},"schemas":{"PublishExternalEventInput":"Story: Ingest and publish only sanctioned, anchored, capacity-safe external events / Publish an external event only with a confirmed anchor, recorded review approval, hidden gated RSVPs, and safe capacity","ApproveExternalEventRsvpInput":"Story: Protect anchors from empty events, screen adult RSVPs, and quality-gate invites / Approve an external RSVP only for an eligible screened adult within the cap","InviteExternalEventAttendeeInput":"Story: Protect anchors from empty events, screen adult RSVPs, and quality-gate invites / Invite an external attendee to the Network only after a positive, safe completed event"}};
+
 /** Story: Ingest and publish only sanctioned, anchored, capacity-safe external events / Accept only sanctioned external event sources (spec/externalEventBridge.md) */
 export const externalEventSourceHostNative: number = 0;
 /** Story: Ingest and publish only sanctioned, anchored, capacity-safe external events / Accept only sanctioned external event sources (spec/externalEventBridge.md) */
@@ -155,7 +157,7 @@ export function lawExternalEventInviteBlocksMinorsAndOptedOut(attendeeAge: numbe
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_externalEventBridge(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }
 
@@ -163,6 +165,6 @@ export function exact_externalEventBridge(n: number): number {
 //@ pure
 export function quotient_externalEventBridge(a: number, b: number): number {
   //@ requires b !== 0
-  if (b === 0) throw new RangeError(`${a} cannot be divided by zero`);
+  if (b === 0) throw new RangeError("an integer cannot be divided by zero");
   return (a < 0 === b < 0 ? 1 : -1) * Math.floor(Math.abs(a) / Math.abs(b)) + 0;
 }

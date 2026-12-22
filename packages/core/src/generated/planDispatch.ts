@@ -18,6 +18,8 @@ export type Event =
   | { type: "renderInvite"; usable: boolean }
   | { type: "recordSend"; sent: boolean };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/planDispatch.md","transitions":{"checkSeat":"Story: Ask me about one group plan during my send window / A missing seat or an absence rules out the invitation","checkPresence":"Story: Ask me about one group plan during my send window / A missing seat or an absence rules out the invitation","checkAvailability":"Story: Ask me about one group plan during my send window / Recheck the member's current availability before contacting them","checkWindow":"Story: Ask me about one group plan during my send window / Wait for the send window, earlier questions, and the right allowance","checkAllowance":"Story: Ask me about one group plan during my send window / Wait for the send window, earlier questions, and the right allowance","renderInvite":"Story: Ask me about one group plan during my send window / A usable message must be sent before the daily record changes","recordSend":"Story: Ask me about one group plan during my send window / A usable message must be sent before the daily record changes"},"guards":{"checkSeat":"Story: Ask me about one group plan during my send window / A missing seat or an absence rules out the invitation","checkPresence":"Story: Ask me about one group plan during my send window / A missing seat or an absence rules out the invitation","checkAvailability":"Story: Ask me about one group plan during my send window / Recheck the member's current availability before contacting them","checkWindow":"Story: Ask me about one group plan during my send window / Wait for the send window, earlier questions, and the right allowance","checkAllowance":"Story: Ask me about one group plan during my send window / Wait for the send window, earlier questions, and the right allowance","renderInvite":"Story: Ask me about one group plan during my send window / A usable message must be sent before the daily record changes","recordSend":"Story: Ask me about one group plan during my send window / A usable message must be sent before the daily record changes"},"schemas":{"InvitePhase":"Story: Ask me about one group plan during my send window / A missing seat or an absence rules out the invitation","PlanDispatch":"Story: Ask me about one group plan during my send window / A missing seat or an absence rules out the invitation","PendingPlanInviteDecision":"Story: Ask me about one group plan during my send window / A terminal unsent invitation releases the exact pending seat"}};
+
 /** Story: Ask me about one group plan during my send window / A missing seat or an absence rules out the invitation (spec/planDispatch.md) */
 export const initial: PlanDispatch = { phase: "CheckingSeat", reason: "" };
 
@@ -207,6 +209,11 @@ export function lawUnsentIsDifferentFromAnExpiredReply(responseExpired: boolean)
   return pendingPlanInviteDecision(true, true, responseExpired) === "PlanInviteUnsent";
 }
 
+function adapter_field_planDispatch(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: PlanDispatch, event: Event): boolean {
@@ -268,7 +275,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): PlanDispatch | undefined {
   try {
-    const parse_PlanDispatch = (v: unknown): PlanDispatch | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "CheckingSeat" || f0_r0 === "CheckingPresence" || f0_r0 === "CheckingAvailability" || f0_r0 === "CheckingWindow" || f0_r0 === "CheckingAllowance" || f0_r0 === "RenderingInvite" || f0_r0 === "SendingInvite" || f0_r0 === "InviteSent" || f0_r0 === "DeliveryNotConfirmed" || f0_r0 === "Deferred" || f0_r0 === "Unavailable") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "reason") ? o0["reason"] : undefined; const f0_v1 = typeof f0_r1 === "string" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, reason: f0_v1 }; };
+    const parse_PlanDispatch = (v: unknown): PlanDispatch | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 2) return undefined; const f0_r0 = adapter_field_planDispatch(o0, "phase"); const f0_v0 = (f0_r0 === "CheckingSeat" || f0_r0 === "CheckingPresence" || f0_r0 === "CheckingAvailability" || f0_r0 === "CheckingWindow" || f0_r0 === "CheckingAllowance" || f0_r0 === "RenderingInvite" || f0_r0 === "SendingInvite" || f0_r0 === "InviteSent" || f0_r0 === "DeliveryNotConfirmed" || f0_r0 === "Deferred" || f0_r0 === "Unavailable") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = adapter_field_planDispatch(o0, "reason"); const f0_v1 = typeof f0_r1 === "string" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, reason: f0_v1 }; };
     const parsed: PlanDispatch | undefined = parse_PlanDispatch(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {

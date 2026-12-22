@@ -30,6 +30,8 @@ export type Event =
   | { type: "changeRoster"; requester: boolean }
   | { type: "joinRoster"; roster: number };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/probeDispatch.md","transitions":{"usePriorIntent":"Story: Hear about one reviewed opportunity at a time / The first participant opens the later turns","openTurn":"Story: Hear about one reviewed opportunity at a time / The first participant opens the later turns","recordProbeSent":"Story: Hear about one reviewed opportunity at a time / Wait for the member's send window and current availability","markUnavailable":"Story: Hear about one reviewed opportunity at a time / Wait for the member's send window and current availability","recordReply":"Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe","offerOtherTimes":"Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe","expireProbe":"Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe","changeRoster":"Story: Hear about one reviewed opportunity at a time / A replacement keeps a requester's yes and asks again every other member who heard about the earlier roster","joinRoster":"Story: Hear about one reviewed opportunity at a time / A replacement keeps a requester's yes and asks again every other member who heard about the earlier roster"},"guards":{"usePriorIntent":"Story: Hear about one reviewed opportunity at a time / The first participant opens the later turns","openTurn":"Story: Hear about one reviewed opportunity at a time / The first participant opens the later turns","recordProbeSent":"Story: Hear about one reviewed opportunity at a time / Wait for the member's send window and current availability","markUnavailable":"Story: Hear about one reviewed opportunity at a time / Wait for the member's send window and current availability","recordReply":"Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe","offerOtherTimes":"Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe","expireProbe":"Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe","changeRoster":"Story: Hear about one reviewed opportunity at a time / A replacement keeps a requester's yes and asks again every other member who heard about the earlier roster","joinRoster":"Story: Hear about one reviewed opportunity at a time / A replacement keeps a requester's yes and asks again every other member who heard about the earlier roster"},"schemas":{"ProbePhase":"Story: Hear about one reviewed opportunity at a time / The first participant opens the later turns","ParticipantProbe":"Story: Hear about one reviewed opportunity at a time / The first participant opens the later turns","ProbeTiming":"Story: Hear about one reviewed opportunity at a time / Wait for the member's send window and current availability","ProbeAvailability":"Story: Hear about one reviewed opportunity at a time / Wait for the member's send window and current availability","ReplacementRoute":"Story: Hear about one reviewed opportunity at a time / A replacement keeps the requester or hiring manager and all eligible group members","NoAlternateRoute":"Story: Hear about one reviewed opportunity at a time / A replacement keeps the requester or hiring manager and all eligible group members","PartnerBackfill":"Story: Hear about one reviewed opportunity at a time / An activity-partner plan asks the member who agreed again before its alternate"}};
+
 /** Story: Hear about one reviewed opportunity at a time / The first participant opens the later turns (spec/probeDispatch.md) */
 export const initial: ParticipantProbe = { phase: "Queued", roster: 0, about: 0, told: false };
 /** Story: Hear about one reviewed opportunity at a time / Wait for the member's send window and current availability (spec/probeDispatch.md) */
@@ -602,6 +604,11 @@ export function lawProbePreviewClosesAtTheDeadline(revision: number, deadline: n
   return !reviewProbePreviewCurrent(true, revision, revision, deadline, deadline);
 }
 
+function adapter_field_probeDispatch(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: ParticipantProbe, event: Event): boolean {
@@ -669,7 +676,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): ParticipantProbe | undefined {
   try {
-    const parse_ParticipantProbe = (v: unknown): ParticipantProbe | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 4) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Queued" || f0_r0 === "AwaitingReply" || f0_r0 === "Available" || f0_r0 === "Unavailable" || f0_r0 === "OutsideProbe") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "roster") ? o0["roster"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "about") ? o0["about"] : undefined; const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "told") ? o0["told"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; return { phase: f0_v0, roster: f0_v1, about: f0_v2, told: f0_v3 }; };
+    const parse_ParticipantProbe = (v: unknown): ParticipantProbe | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 4) return undefined; const f0_r0 = adapter_field_probeDispatch(o0, "phase"); const f0_v0 = (f0_r0 === "Queued" || f0_r0 === "AwaitingReply" || f0_r0 === "Available" || f0_r0 === "Unavailable" || f0_r0 === "OutsideProbe") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = adapter_field_probeDispatch(o0, "roster"); const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = adapter_field_probeDispatch(o0, "about"); const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = adapter_field_probeDispatch(o0, "told"); const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; return { phase: f0_v0, roster: f0_v1, about: f0_v2, told: f0_v3 }; };
     const parsed: ParticipantProbe | undefined = parse_ParticipantProbe(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
@@ -685,12 +692,12 @@ export function initialHolds(): ParticipantProbe {
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_probeDispatch(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }
 
 /** An element of a list, which must hold it. */
 export function nth_probeDispatch<T>(xs: T[], i: number): T {
-  if (!(0 <= i && i < xs.length)) throw new RangeError(`a list of ${xs.length} has no element ${i}`);
-  return xs[i];
+  if (!(0 <= i && i < xs.length)) throw new RangeError("the list index is outside the bounds of the list");
+  return xs[i] as T;
 }

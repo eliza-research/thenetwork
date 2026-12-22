@@ -7,8 +7,9 @@ import { orDie } from "effect/Effect";
 import { $schemaErrorMatcher, TaggedError } from "vibelang-runtime/internal";
 import * as Effect_1 from "effect/Effect";
 import * as runtime from "vibelang-runtime/internal";
-import { initial, inv, backendAcceptsWork, canReserveTick, reserveTick, canReleaseTick, releaseTick, stepNewTicksRequireServing, canStartTimer, startTimer, sometimesTimerStarts, canBeginShutdown, beginShutdown, canRecordListenerDrain, recordListenerDrain, ticksReleased, canSettleWorkDrain, settleWorkDrain, canRecordBackendClose, recordBackendClose, shutdownWasClean, stepDrainNeverReopens, stepCleanDrainWaitsForListeners, stepCleanDrainHasNoTicks, sometimesClosesCleanly, sometimesClosesAfterGrace, enabled, step, parseEvent, parseState, snapshot_backendLifecycle, snapshot_in_backendLifecycle, snapshot_cache_set_backendLifecycle, adapter_prove_backendLifecycle } from "./backendLifecycle.effect.vibe.pure.js";
-export { initial, inv, backendAcceptsWork, canReserveTick, reserveTick, canReleaseTick, releaseTick, stepNewTicksRequireServing, canStartTimer, startTimer, sometimesTimerStarts, canBeginShutdown, beginShutdown, canRecordListenerDrain, recordListenerDrain, ticksReleased, canSettleWorkDrain, settleWorkDrain, canRecordBackendClose, recordBackendClose, shutdownWasClean, stepDrainNeverReopens, stepCleanDrainWaitsForListeners, stepCleanDrainHasNoTicks, sometimesClosesCleanly, sometimesClosesAfterGrace, enabled, step, parseEvent, parseState };
+import * as adapter_runtime from "./_machine.js";
+import { adapter_rules, initial, inv, backendAcceptsWork, canReserveTick, reserveTick, canReleaseTick, releaseTick, stepNewTicksRequireServing, canStartTimer, startTimer, sometimesTimerStarts, canBeginShutdown, beginShutdown, canRecordListenerDrain, recordListenerDrain, ticksReleased, canSettleWorkDrain, settleWorkDrain, canRecordBackendClose, recordBackendClose, shutdownWasClean, stepDrainNeverReopens, stepCleanDrainWaitsForListeners, stepCleanDrainHasNoTicks, sometimesClosesCleanly, sometimesClosesAfterGrace, enabled, step, parseEvent, parseState, snapshot_backendLifecycle, snapshot_in_backendLifecycle, snapshot_cache_set_backendLifecycle, adapter_prove_backendLifecycle, adapter_stringify_backendLifecycle } from "./backendLifecycle.effect.vibe.pure.js";
+export { adapter_rules, initial, inv, backendAcceptsWork, canReserveTick, reserveTick, canReleaseTick, releaseTick, stepNewTicksRequireServing, canStartTimer, startTimer, sometimesTimerStarts, canBeginShutdown, beginShutdown, canRecordListenerDrain, recordListenerDrain, ticksReleased, canSettleWorkDrain, settleWorkDrain, canRecordBackendClose, recordBackendClose, shutdownWasClean, stepDrainNeverReopens, stepCleanDrainWaitsForListeners, stepCleanDrainHasNoTicks, sometimesClosesCleanly, sometimesClosesAfterGrace, enabled, step, parseEvent, parseState };
 import * as adapter_codec from "effect/Schema";
 const adapter_int = adapter_codec.Int.check(adapter_codec.isBetween({ minimum: Number.MIN_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER }));
 const adapter_schema_BackendPhase = adapter_codec.Literals(["Serving", "StoppingListeners", "WaitingForWork", "ClosingClean", "ClosingTimedOut", "ClosedClean", "ClosedTimedOut"]);
@@ -165,7 +166,10 @@ export function stored(key, start = initial) {
                     return { raw: found, state: cached.state };
                 }
                 cache.delete(key);
-                const decoded = yield* decodeState(yield* Effect.try({ try: () => JSON.parse(found), catch: () => new NotAState({ input: found }) }));
+                const parsed = adapter_runtime.readWireJson(found);
+                if (parsed === undefined)
+                    return yield* Effect_1.fail(new NotAState({ input: found }));
+                const decoded = yield* decodeState(parsed);
                 snapshot_cache_set_backendLifecycle(cache, key, found, decoded);
                 return { raw: found, state: decoded };
             });
@@ -187,7 +191,7 @@ export function stored(key, start = initial) {
                 const cached = cache.get(key);
                 if (loadedRaw !== undefined && cached !== undefined && cached.raw === loadedRaw && Object.is(cached.state, next))
                     return;
-                const raw = JSON.stringify(next);
+                const raw = adapter_stringify_backendLifecycle(next);
                 if (loadedRaw !== undefined && loadedRaw === raw) {
                     snapshot_cache_set_backendLifecycle(cache, key, raw, next);
                     return;

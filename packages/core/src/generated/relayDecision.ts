@@ -12,6 +12,8 @@ export type RelayTargetChoice = "RelayToNoMatch" | "RelayAskWhichMatch" | "Relay
 /** Story: Relay only to the match I named / A number ask with several live matches is never scored as abuse (spec/relayDecision.md) */
 export type NumberAskChoice = "NumberAskOpens" | "NumberAskScored";
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/relayDecision.md","transitions":{},"guards":{},"schemas":{"RelayVerdict":"Story: Keep unsafe items from reaching a match / Any reason from the relay checks blocks the item","ClassifierReading":"Story: Keep unsafe items from reaching a match / A classifier that cannot run blocks the text","RelayBlockNotice":"Story: Keep unsafe items from reaching a match / A blocked sender learns only what is safe to say","RelayTargetChoice":"Story: Relay only to the match I named / A relay names its match when the member has more than one live match","NumberAskChoice":"Story: Relay only to the match I named / A number ask with several live matches is never scored as abuse"}};
+
 
 /** Story: Share only the item I approved / Consent cannot come from the future or outlive the item window (spec/relayDecision.md) @throws {never} */
 //@ pure
@@ -330,11 +332,11 @@ export function lawNoThreadWithoutMutualYes(bothSaidYes: boolean, negativeFeedba
 //@ pure
 export function lawEndedOnlyThreadHasNoRelayTarget(mutual: boolean, bothSaidYes: boolean, named: boolean): boolean {
   //@ ensures \result === true
-  return relayTarget(relayThreadOpen(mutual, bothSaidYes, true) ? 1 : 0, named, relayThreadOpen(mutual, bothSaidYes, true)) === (named ? "RelayNamedNotLive" : "RelayToNoMatch");
+  return (relayTarget(relayThreadOpen(mutual, bothSaidYes, true) ? 1 : 0, named, relayThreadOpen(mutual, bothSaidYes, true)) as RelayTargetChoice) === (named ? "RelayNamedNotLive" : "RelayToNoMatch");
 }
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_relayDecision(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }

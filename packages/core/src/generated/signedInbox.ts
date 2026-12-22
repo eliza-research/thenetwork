@@ -17,6 +17,8 @@ export type Event =
   | { type: "checkRescue"; processing: boolean; effectCommitted: boolean }
   | { type: "recordRescue"; changed: boolean };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/signedInbox.md","transitions":{"recordClaim":"Story: Handle each signed message once without delaying consent / A worker runs only a committed claim","readPrior":"Story: Handle each signed message once without delaying consent / A replay must match a stored request","recordCompletion":"Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row","handleFailure":"Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row","checkRescue":"Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row","recordRescue":"Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row"},"guards":{"recordClaim":"Story: Handle each signed message once without delaying consent / A worker runs only a committed claim","readPrior":"Story: Handle each signed message once without delaying consent / A replay must match a stored request","recordCompletion":"Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row","handleFailure":"Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row","checkRescue":"Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row","recordRescue":"Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row"},"schemas":{"ClaimPhase":"Story: Handle each signed message once without delaying consent / A worker runs only a committed claim","SignedInbox":"Story: Handle each signed message once without delaying consent / A worker runs only a committed claim","OpenReplayAnswer":"Story: Handle each signed message once without delaying consent / A replayed open turn answers with the current context"}};
+
 /** Story: Handle each signed message once without delaying consent / A worker runs only a committed claim (spec/signedInbox.md) */
 export const processingLeaseMs: number = 120000;
 /** Story: Handle each signed message once without delaying consent / A worker runs only a committed claim (spec/signedInbox.md) */
@@ -261,6 +263,11 @@ export function lawLeakingReplyIsNotCollected(leakReasons: number): boolean {
   return !(leakReasons > 0) || !collectedReplyMayLeave(leakReasons);
 }
 
+function adapter_field_signedInbox(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: SignedInbox, event: Event): boolean {
@@ -319,7 +326,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): SignedInbox | undefined {
   try {
-    const parse_SignedInbox = (v: unknown): SignedInbox | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Claiming" || f0_r0 === "CheckingPrior" || f0_r0 === "RunningTurn" || f0_r0 === "CheckingRescue" || f0_r0 === "PreservingCompliance" || f0_r0 === "ReleasingClaim" || f0_r0 === "Finished" || f0_r0 === "Replayed" || f0_r0 === "Busy" || f0_r0 === "Conflict" || f0_r0 === "Unresolved" || f0_r0 === "RetryCompliance") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
+    const parse_SignedInbox = (v: unknown): SignedInbox | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 1) return undefined; const f0_r0 = adapter_field_signedInbox(o0, "phase"); const f0_v0 = (f0_r0 === "Claiming" || f0_r0 === "CheckingPrior" || f0_r0 === "RunningTurn" || f0_r0 === "CheckingRescue" || f0_r0 === "PreservingCompliance" || f0_r0 === "ReleasingClaim" || f0_r0 === "Finished" || f0_r0 === "Replayed" || f0_r0 === "Busy" || f0_r0 === "Conflict" || f0_r0 === "Unresolved" || f0_r0 === "RetryCompliance") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
     const parsed: SignedInbox | undefined = parse_SignedInbox(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
@@ -335,6 +342,6 @@ export function initialHolds(): SignedInbox {
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_signedInbox(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }

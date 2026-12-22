@@ -2,9 +2,9 @@
 import { Context, Effect, Layer, Stream } from "effect";
 export type * from "./backendHealth.ts";
 import type * as T from "./backendHealth.ts";
-import type * as adapter_runtime from "./_machine.ts";
-import { initial, inv, reportsStatus, canCheckAdmission, checkAdmission, canCheckDatabase, checkDatabase, canCheckTicks, checkTicks, stepReportIsFinal, sometimesReportsReady, sometimesReportsDraining, sometimesReportsDatabaseDown, sometimesReportsLateTick, enabled, step, parseEvent, parseState } from "./backendHealth.effect.vibe.pure.js";
-export { initial, inv, reportsStatus, canCheckAdmission, checkAdmission, canCheckDatabase, checkDatabase, canCheckTicks, checkTicks, stepReportIsFinal, sometimesReportsReady, sometimesReportsDraining, sometimesReportsDatabaseDown, sometimesReportsLateTick, enabled, step, parseEvent, parseState };
+import * as adapter_runtime from "./_machine.ts";
+import { adapter_rules, initial, inv, reportsStatus, canCheckAdmission, checkAdmission, canCheckDatabase, checkDatabase, canCheckTicks, checkTicks, stepReportIsFinal, sometimesReportsReady, sometimesReportsDraining, sometimesReportsDatabaseDown, sometimesReportsLateTick, enabled, step, parseEvent, parseState } from "./backendHealth.effect.vibe.pure.js";
+export { adapter_rules, initial, inv, reportsStatus, canCheckAdmission, checkAdmission, canCheckDatabase, checkDatabase, canCheckTicks, checkTicks, stepReportIsFinal, sometimesReportsReady, sometimesReportsDraining, sometimesReportsDatabaseDown, sometimesReportsLateTick, enabled, step, parseEvent, parseState };
 import * as adapter_codec from "effect/Schema";
 /**
  * A Schema for each type of gen/backendHealth.ts, by the type's name: a value of that type as `parseEvent` and `parseState`

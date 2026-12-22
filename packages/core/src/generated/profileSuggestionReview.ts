@@ -16,6 +16,8 @@ export type Event =
   | { type: "checkItems"; itemCount: number; distinctIds: boolean; allItemsValid: boolean }
   | { type: "readCommand"; verb: ReviewVerb; tokenMatches: boolean; itemExists: boolean; scopeGiven: boolean; wordingGiven: boolean; wordingValid: boolean };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/profileSuggestionReview.md","transitions":{"checkBatch":"Story: Review suggestions before they change my profile / Only a current batch for the same person, app and chat enters review","checkItems":"Story: Review suggestions before they change my profile / Only a bounded batch of distinct, valid suggestions can be shown","readCommand":"Story: Review suggestions before they change my profile / A command targets this batch revision and one existing item"},"guards":{"checkBatch":"Story: Review suggestions before they change my profile / Only a current batch for the same person, app and chat enters review","checkItems":"Story: Review suggestions before they change my profile / Only a bounded batch of distinct, valid suggestions can be shown","readCommand":"Story: Review suggestions before they change my profile / A command targets this batch revision and one existing item"},"schemas":{"ReviewPhase":"Story: Review suggestions before they change my profile / A review starts with no authorized batch","ReviewVerb":"Story: Review suggestions before they change my profile / A review starts with no authorized batch","ReviewRequest":"Story: Review suggestions before they change my profile / A review starts with no authorized batch","StoredReview":"Story: Review suggestions before they change my profile / A retried review command returns its stored result"}};
+
 /** Story: Review suggestions before they change my profile / A review starts with no authorized batch (spec/profileSuggestionReview.md) */
 export const initial: ReviewRequest = { phase: "Unchecked", metadataApproved: false, itemsApproved: false, commandBound: false };
 /** Story: Review suggestions before they change my profile / Only a bounded batch of distinct, valid suggestions can be shown (spec/profileSuggestionReview.md) */
@@ -161,6 +163,11 @@ export function sometimesBatchUnavailable(review: ReviewRequest): boolean {
   return review.phase === "BatchUnavailable";
 }
 
+function adapter_field_profileSuggestionReview(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: ReviewRequest, event: Event): boolean {
@@ -210,7 +217,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): ReviewRequest | undefined {
   try {
-    const parse_ReviewRequest = (v: unknown): ReviewRequest | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 4) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Unchecked" || f0_r0 === "NeedsItems" || f0_r0 === "BatchUnavailable" || f0_r0 === "ReadyToReview" || f0_r0 === "CommandRefused" || f0_r0 === "AcceptItem" || f0_r0 === "RejectItem" || f0_r0 === "PreviewEdit") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "metadataApproved") ? o0["metadataApproved"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "itemsApproved") ? o0["itemsApproved"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "commandBound") ? o0["commandBound"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; return { phase: f0_v0, metadataApproved: f0_v1, itemsApproved: f0_v2, commandBound: f0_v3 }; };
+    const parse_ReviewRequest = (v: unknown): ReviewRequest | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 4) return undefined; const f0_r0 = adapter_field_profileSuggestionReview(o0, "phase"); const f0_v0 = (f0_r0 === "Unchecked" || f0_r0 === "NeedsItems" || f0_r0 === "BatchUnavailable" || f0_r0 === "ReadyToReview" || f0_r0 === "CommandRefused" || f0_r0 === "AcceptItem" || f0_r0 === "RejectItem" || f0_r0 === "PreviewEdit") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = adapter_field_profileSuggestionReview(o0, "metadataApproved"); const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = adapter_field_profileSuggestionReview(o0, "itemsApproved"); const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = adapter_field_profileSuggestionReview(o0, "commandBound"); const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; return { phase: f0_v0, metadataApproved: f0_v1, itemsApproved: f0_v2, commandBound: f0_v3 }; };
     const parsed: ReviewRequest | undefined = parse_ReviewRequest(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
@@ -226,6 +233,6 @@ export function initialHolds(): ReviewRequest {
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_profileSuggestionReview(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }

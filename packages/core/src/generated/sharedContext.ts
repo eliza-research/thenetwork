@@ -20,6 +20,8 @@ export type Event =
   | { type: "checkLabels"; labelsSafe: boolean }
   | { type: "checkFacets"; facetCount: number; oversized: boolean };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/sharedContext.md","transitions":{"checkAccount":"Story: Let my agent read the safe context for my current account / Only the canonical member of the requested app can receive context","checkMembership":"Story: Let my agent read the safe context for my current account / Only the canonical member of the requested app can receive context","checkMember":"Story: Let my agent read the safe context for my current account / Only the canonical member of the requested app can receive context","checkLabels":"Story: Let my agent read the safe context for my current account / Check the public labels and each confirmed shareable fact","checkFacets":"Story: Let my agent read the safe context for my current account / Check the public labels and each confirmed shareable fact"},"guards":{"checkAccount":"Story: Let my agent read the safe context for my current account / Only the canonical member of the requested app can receive context","checkMembership":"Story: Let my agent read the safe context for my current account / Only the canonical member of the requested app can receive context","checkMember":"Story: Let my agent read the safe context for my current account / Only the canonical member of the requested app can receive context","checkLabels":"Story: Let my agent read the safe context for my current account / Check the public labels and each confirmed shareable fact","checkFacets":"Story: Let my agent read the safe context for my current account / Check the public labels and each confirmed shareable fact"},"schemas":{"ContextPhase":"Story: Let my agent read the safe context for my current account / Only the canonical member of the requested app can receive context","SharedContext":"Story: Let my agent read the safe context for my current account / Only the canonical member of the requested app can receive context","ContextMode":"Story: Let my agent read the safe context for my current account / Only the canonical member of the requested app can receive context","ContextItemLabel":"Story: Let my agent read the safe context for my current account / Active item summaries are distinct","OpenTurnAnswer":"Story: Let my agent read the safe context for my current account / A member whose context is unavailable still gets an answer"}};
+
 /** Story: Let my agent read the safe context for my current account / Only the canonical member of the requested app can receive context (spec/sharedContext.md) */
 export const initial: SharedContext = { phase: "CheckingAccount" };
 /** Story: Let my agent read the safe context for my current account / Check the public labels and each confirmed shareable fact (spec/sharedContext.md) */
@@ -236,6 +238,11 @@ export function lawAdmittedNumberGetsTheFixedReply(numberAdmitted: boolean): boo
   return !numberAdmitted || unavailableReplySent(numberAdmitted, false);
 }
 
+function adapter_field_sharedContext(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: SharedContext, event: Event): boolean {
@@ -291,7 +298,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): SharedContext | undefined {
   try {
-    const parse_SharedContext = (v: unknown): SharedContext | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "CheckingAccount" || f0_r0 === "CheckingMembership" || f0_r0 === "CheckingMember" || f0_r0 === "CheckingLabels" || f0_r0 === "CheckingFacets" || f0_r0 === "ContextReady" || f0_r0 === "Withheld") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
+    const parse_SharedContext = (v: unknown): SharedContext | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 1) return undefined; const f0_r0 = adapter_field_sharedContext(o0, "phase"); const f0_v0 = (f0_r0 === "CheckingAccount" || f0_r0 === "CheckingMembership" || f0_r0 === "CheckingMember" || f0_r0 === "CheckingLabels" || f0_r0 === "CheckingFacets" || f0_r0 === "ContextReady" || f0_r0 === "Withheld") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
     const parsed: SharedContext | undefined = parse_SharedContext(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
@@ -307,6 +314,6 @@ export function initialHolds(): SharedContext {
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_sharedContext(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }

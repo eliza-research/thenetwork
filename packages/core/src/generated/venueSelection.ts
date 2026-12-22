@@ -10,6 +10,8 @@ export interface VenueCalendarDay { year: number; month: number; day: number; we
 /** Story: Maintain catalog freshness, closure quarantine, and deterministic venue scores / Clamp integers and compute bounded group rubric and budget scores (spec/venueSelection.md) */
 export interface GroupVenueRubricInput { separateChecks: boolean; walkInCapacity: number; noiseLevel: string; liveMusicAtNight: boolean; alcoholOptional: boolean; servesVegetarian: boolean; servesVegan: boolean; safetyScore: number; indoor: boolean; weatherSensitive: boolean; hasArrivalLandmark: boolean; transitScore: number }
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/venueSelection.md","transitions":{},"guards":{},"schemas":{"VenueHardEligibilityInput":"Story: Enforce hard venue eligibility and attendee red lines / Require public active open venues that honor age, all-ages teen rules, diet, mobility, budget, and group walk-in rules","VenueRedLinesInput":"Story: Enforce hard venue eligibility and attendee red lines / Enforce strict sobriety, allergens, religious diets, sensory limits, after-dark floors, and concurrent capacity","VenueCalendarDay":"Story: Maintain catalog freshness, closure quarantine, and deterministic venue scores / Verify live opening status after 24 hours on weekdays or 6 hours on weekends and holidays","GroupVenueRubricInput":"Story: Maintain catalog freshness, closure quarantine, and deterministic venue scores / Clamp integers and compute bounded group rubric and budget scores"}};
+
 
 /** Story: Bound travel time and score fair midpoints / Keep every participant travel time non-negative and within the travel limit (spec/venueSelection.md) @throws {never} */
 //@ pure
@@ -307,6 +309,6 @@ export function lawBudgetFitScoreBoundedAndZeroOverBudget(priceTier: number, max
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_venueSelection(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }

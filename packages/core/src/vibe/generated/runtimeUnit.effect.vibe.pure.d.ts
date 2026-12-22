@@ -1,6 +1,13 @@
 // Generated from spec/runtimeUnit.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import * as adapter_runtime from "./_machine.ts";
 import type { RuntimeUnit, EvidenceOwner, StartupPlan, Event } from "./runtimeUnit.ts";
+/** @throws {never} */
+export declare const adapter_rules: {
+    readonly source: string;
+    readonly transitions: Readonly<Record<string, string>>;
+    readonly guards: Readonly<Record<string, string>>;
+    readonly schemas: Readonly<Record<string, string>>;
+};
 /** Story: Work from the latest saved network state / Restore a saved snapshot before running and make one save after success (spec/runtimeUnit.md) @throws {never} */
 export declare const initial: RuntimeUnit;
 /** Story: Work from the latest saved network state / The engine runs on a snapshot outside the store lock (spec/runtimeUnit.md) @throws {never} */
@@ -84,3 +91,5 @@ export declare function snapshot_cache_set_runtimeUnit<S>(cache: Map<string, {
 export declare function adapter_prove_runtimeUnit<A, B extends {
     readonly type: string;
 }>(state: A, event: B): adapter_runtime.Proven<A, "runtimeUnit", B>;
+/** @throws {never} */
+export declare function adapter_stringify_runtimeUnit(value: unknown): string;

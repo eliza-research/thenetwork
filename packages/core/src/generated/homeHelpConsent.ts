@@ -16,6 +16,8 @@ export type Event =
   | { type: "withdrawHomeHelp"; exactActor: boolean }
   | { type: "invalidateHomeHelp"; planInvalidated: boolean };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/homeHelpConsent.md","transitions":{"stageNotice":"Story: Decide privately about the exact reviewed plan / Only the current approved roster can receive a notice","recordNoticeSent":"Story: Decide privately about the exact reviewed plan / A response belongs to the recipient of a delivered notice","chooseHomeHelp":"Story: Decide privately about the exact reviewed plan / A response belongs to the recipient of a delivered notice","withdrawHomeHelp":"Story: Decide privately about the exact reviewed plan / Any withdrawal or invalidation stops the reviewed consent","invalidateHomeHelp":"Story: Decide privately about the exact reviewed plan / Any withdrawal or invalidation stops the reviewed consent"},"guards":{"stageNotice":"Story: Decide privately about the exact reviewed plan / Only the current approved roster can receive a notice","recordNoticeSent":"Story: Decide privately about the exact reviewed plan / A response belongs to the recipient of a delivered notice","chooseHomeHelp":"Story: Decide privately about the exact reviewed plan / A response belongs to the recipient of a delivered notice","withdrawHomeHelp":"Story: Decide privately about the exact reviewed plan / Any withdrawal or invalidation stops the reviewed consent","invalidateHomeHelp":"Story: Decide privately about the exact reviewed plan / Any withdrawal or invalidation stops the reviewed consent"},"schemas":{"HomeHelpConsentPhase":"Story: Decide privately about the exact reviewed plan / Only the current approved roster can receive a notice","HomeHelpRecipientConsent":"Story: Decide privately about the exact reviewed plan / Only the current approved roster can receive a notice","HomeHelpConsentStoppedHomeHelpConsentPhase":"Story: Decide privately about the exact reviewed plan / Only the current approved roster can receive a notice"}};
+
 /** Story: Decide privately about the exact reviewed plan / Only the current approved roster can receive a notice (spec/homeHelpConsent.md) */
 export const initial: HomeHelpRecipientConsent = { phase: "Unstaged" };
 
@@ -189,6 +191,11 @@ export function lawStaleRevisionWithholdsConsent(exactRoster: boolean, expected:
   return !homeHelpConsentComplete(false, exactRoster, expected, accepted);
 }
 
+function adapter_field_homeHelpConsent(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: HomeHelpRecipientConsent, event: Event): boolean {
@@ -244,7 +251,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): HomeHelpRecipientConsent | undefined {
   try {
-    const parse_HomeHelpRecipientConsent = (v: unknown): HomeHelpRecipientConsent | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Unstaged" || f0_r0 === "Pending" || f0_r0 === "Sent" || f0_r0 === "Accepted" || f0_r0 === "Declined" || f0_r0 === "Withdrawn" || f0_r0 === "Cancelled") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
+    const parse_HomeHelpRecipientConsent = (v: unknown): HomeHelpRecipientConsent | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 1) return undefined; const f0_r0 = adapter_field_homeHelpConsent(o0, "phase"); const f0_v0 = (f0_r0 === "Unstaged" || f0_r0 === "Pending" || f0_r0 === "Sent" || f0_r0 === "Accepted" || f0_r0 === "Declined" || f0_r0 === "Withdrawn" || f0_r0 === "Cancelled") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; };
     const parsed: HomeHelpRecipientConsent | undefined = parse_HomeHelpRecipientConsent(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {

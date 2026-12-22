@@ -10,6 +10,8 @@ export interface Screening { phase: CheckPhase; refusal: string }
 export type Event =
   | { type: "recordCheck"; checked: CheckPhase; reason: string };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/candidateScreening.md","transitions":{"recordCheck":"Story: Refuse an ineligible match before scoring it / Hard checks run in a fixed order"},"guards":{"recordCheck":"Story: Refuse an ineligible match before scoring it / Hard checks run in a fixed order"},"schemas":{"CheckPhase":"Story: Refuse an ineligible match before scoring it / Hard checks run in a fixed order","Screening":"Story: Refuse an ineligible match before scoring it / Hard checks run in a fixed order"}};
+
 /** Story: Refuse an ineligible match before scoring it / Hard checks run in a fixed order (spec/candidateScreening.md) */
 export const initial: Screening = { phase: "Duplicates", refusal: "" };
 
@@ -83,6 +85,11 @@ export function lawCandidateBackfillNeedsAvailableMember(known: boolean, held: b
   return !candidateBackfillAllowed(known, held) || (known && !held);
 }
 
+function adapter_field_candidateScreening(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: Screening, event: Event): boolean {
@@ -126,7 +133,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): Screening | undefined {
   try {
-    const parse_Screening = (v: unknown): Screening | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Duplicates" || f0_r0 === "PackPre" || f0_r0 === "Age" || f0_r0 === "Intermediary" || f0_r0 === "Members" || f0_r0 === "Pairs" || f0_r0 === "PackPost" || f0_r0 === "Presence" || f0_r0 === "Passed" || f0_r0 === "Refused") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "refusal") ? o0["refusal"] : undefined; const f0_v1 = typeof f0_r1 === "string" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, refusal: f0_v1 }; };
+    const parse_Screening = (v: unknown): Screening | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 2) return undefined; const f0_r0 = adapter_field_candidateScreening(o0, "phase"); const f0_v0 = (f0_r0 === "Duplicates" || f0_r0 === "PackPre" || f0_r0 === "Age" || f0_r0 === "Intermediary" || f0_r0 === "Members" || f0_r0 === "Pairs" || f0_r0 === "PackPost" || f0_r0 === "Presence" || f0_r0 === "Passed" || f0_r0 === "Refused") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = adapter_field_candidateScreening(o0, "refusal"); const f0_v1 = typeof f0_r1 === "string" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, refusal: f0_v1 }; };
     const parsed: Screening | undefined = parse_Screening(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {

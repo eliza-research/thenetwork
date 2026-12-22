@@ -7,8 +7,9 @@ import { orDie } from "effect/Effect";
 import { $schemaErrorMatcher, TaggedError } from "vibelang-runtime/internal";
 import * as Effect_1 from "effect/Effect";
 import * as runtime from "vibelang-runtime/internal";
-import { initial, eligibleApproval, inv, requestIsLive, canBeginApproval, beginApproval, lawDeadlineExcludesExpiry, canCheckGrantAuthority, checkGrantAuthority, canCheckLockedApproval, checkLockedApproval, canRecordCommit, recordCommit, canRecordStorageFailure, recordStorageFailure, stepIssuanceFollowsCommit, sometimesRetriesIssuance, alwaysIssuanceRequiresCurrentApproval, sometimesIssuesGrant, sometimesRetriesAuthority, sometimesDeniesAuthority, sometimesExpiresApproval, enabled, step, parseEvent, parseState, snapshot_oauthGrantIssuance, snapshot_in_oauthGrantIssuance, snapshot_cache_set_oauthGrantIssuance, adapter_prove_oauthGrantIssuance } from "./oauthGrantIssuance.effect.vibe.pure.js";
-export { initial, eligibleApproval, inv, requestIsLive, canBeginApproval, beginApproval, lawDeadlineExcludesExpiry, canCheckGrantAuthority, checkGrantAuthority, canCheckLockedApproval, checkLockedApproval, canRecordCommit, recordCommit, canRecordStorageFailure, recordStorageFailure, stepIssuanceFollowsCommit, sometimesRetriesIssuance, alwaysIssuanceRequiresCurrentApproval, sometimesIssuesGrant, sometimesRetriesAuthority, sometimesDeniesAuthority, sometimesExpiresApproval, enabled, step, parseEvent, parseState };
+import * as adapter_runtime from "./_machine.js";
+import { adapter_rules, initial, eligibleApproval, inv, requestIsLive, canBeginApproval, beginApproval, lawDeadlineExcludesExpiry, canCheckGrantAuthority, checkGrantAuthority, canCheckLockedApproval, checkLockedApproval, canRecordCommit, recordCommit, canRecordStorageFailure, recordStorageFailure, stepIssuanceFollowsCommit, sometimesRetriesIssuance, alwaysIssuanceRequiresCurrentApproval, sometimesIssuesGrant, sometimesRetriesAuthority, sometimesDeniesAuthority, sometimesExpiresApproval, enabled, step, parseEvent, parseState, snapshot_oauthGrantIssuance, snapshot_in_oauthGrantIssuance, snapshot_cache_set_oauthGrantIssuance, adapter_prove_oauthGrantIssuance, adapter_stringify_oauthGrantIssuance } from "./oauthGrantIssuance.effect.vibe.pure.js";
+export { adapter_rules, initial, eligibleApproval, inv, requestIsLive, canBeginApproval, beginApproval, lawDeadlineExcludesExpiry, canCheckGrantAuthority, checkGrantAuthority, canCheckLockedApproval, checkLockedApproval, canRecordCommit, recordCommit, canRecordStorageFailure, recordStorageFailure, stepIssuanceFollowsCommit, sometimesRetriesIssuance, alwaysIssuanceRequiresCurrentApproval, sometimesIssuesGrant, sometimesRetriesAuthority, sometimesDeniesAuthority, sometimesExpiresApproval, enabled, step, parseEvent, parseState };
 import * as adapter_codec from "effect/Schema";
 const adapter_schema_IssuancePhase = adapter_codec.Literals(["StartApproval", "AwaitingAuthority", "RetryAuthority", "DeniedAuthority", "ExpiredApproval", "AwaitingApproval", "AwaitingCommit", "RetryIssuance", "GrantIssued"]);
 const adapter_schema_AuthorityResult = adapter_codec.Literals(["AuthorityValid", "AuthorityInvalid", "AuthorityUnavailable"]);
@@ -166,7 +167,10 @@ export function stored(key, start = initial) {
                     return { raw: found, state: cached.state };
                 }
                 cache.delete(key);
-                const decoded = yield* decodeState(yield* Effect.try({ try: () => JSON.parse(found), catch: () => new NotAState({ input: found }) }));
+                const parsed = adapter_runtime.readWireJson(found);
+                if (parsed === undefined)
+                    return yield* Effect_1.fail(new NotAState({ input: found }));
+                const decoded = yield* decodeState(parsed);
                 snapshot_cache_set_oauthGrantIssuance(cache, key, found, decoded);
                 return { raw: found, state: decoded };
             });
@@ -188,7 +192,7 @@ export function stored(key, start = initial) {
                 const cached = cache.get(key);
                 if (loadedRaw !== undefined && cached !== undefined && cached.raw === loadedRaw && Object.is(cached.state, next))
                     return;
-                const raw = JSON.stringify(next);
+                const raw = adapter_stringify_oauthGrantIssuance(next);
                 if (loadedRaw !== undefined && loadedRaw === raw) {
                     snapshot_cache_set_oauthGrantIssuance(cache, key, raw, next);
                     return;

@@ -41,6 +41,8 @@ export type OneStepLinkMayBeKeptOneStepKind = Extract<OneStepKind, "StepHomeHelp
 /** Story: Do one step from a link / A step page shows one shared notice above the step (spec/oneStepPage.md) */
 export type OneStepNoticeShownStepNotice = Extract<StepNotice, "StepUnreachable" | "StepSessionEnded" | "StepSignInAgain" | "StepSignInExpired" | "StepSignInRefused" | "StepSignInUnavailable">;
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/oneStepPage.md","transitions":{},"guards":{},"schemas":{"OneStepKind":"Story: Do one step from a link / Each step page is on the sites that can do the step","StepNotice":"Story: Do one step from a link / A step page shows one shared notice above the step","StepSession":"Story: Do one step from a link / A step page shows one shared notice above the step","CloudReturn":"Story: Do one step from a link / A Cloud sign-in that fails comes back to the page with one error","SignInAuth":"Story: Sign in on the step page / The page asks the server which sign-in to use and uses text codes when it cannot tell","SignInStage":"Story: Sign in on the step page / The page asks the server which sign-in to use and uses text codes when it cannot tell","SignInPending":"Story: Sign in on the step page / The page asks the server which sign-in to use and uses text codes when it cannot tell","SignInCheck":"Story: Sign in on the step page / The page asks the server which sign-in to use and uses text codes when it cannot tell","SignInError":"Story: Sign in on the step page / The page asks the server which sign-in to use and uses text codes when it cannot tell","StepSignIn":"Story: Sign in on the step page / The page asks the server which sign-in to use and uses text codes when it cannot tell","SignInLookup":"Story: Sign in on the step page / The page asks the server which sign-in to use and uses text codes when it cannot tell","SignInAnswer":"Story: Sign in on the step page / The page asks the server which sign-in to use and uses text codes when it cannot tell","SignInAttemptKind":"Story: Sign in on the step page / The page asks the server which sign-in to use and uses text codes when it cannot tell","SignInAttempt":"Story: Sign in on the step page / The page asks the server which sign-in to use and uses text codes when it cannot tell","OneStepIsPhotoOneStepKind":"Story: Do one step from a link / Each step page is on the sites that can do the step","OneStepNeedsSignInOneStepKind":"Story: Do one step from a link / The link stays in the fragment, and only the home-help link is kept across Cloud sign-in","OneStepLinkInFragmentOneStepKind":"Story: Do one step from a link / The link stays in the fragment, and only the home-help link is kept across Cloud sign-in","OneStepLinkMayBeKeptOneStepKind":"Story: Do one step from a link / The link stays in the fragment, and only the home-help link is kept across Cloud sign-in","OneStepNoticeShownStepNotice":"Story: Do one step from a link / A step page shows one shared notice above the step"}};
+
 /** Story: Do one step from a link / A photo link page names its own purpose in each call (spec/oneStepPage.md) */
 export const photoPagePurposeHeader: string = "x-photo-page-purpose";
 /** Story: Sign in on the step page / The page asks the server which sign-in to use and uses text codes when it cannot tell (spec/oneStepPage.md) */
@@ -368,7 +370,7 @@ export function lawSignInAgainIsConsistent(s: StepSignIn): boolean {
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_oneStepPage(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }
 
@@ -376,6 +378,6 @@ export function exact_oneStepPage(n: number): number {
 //@ pure
 export function quotient_oneStepPage(a: number, b: number): number {
   //@ requires b !== 0
-  if (b === 0) throw new RangeError(`${a} cannot be divided by zero`);
+  if (b === 0) throw new RangeError("an integer cannot be divided by zero");
   return (a < 0 === b < 0 ? 1 : -1) * Math.floor(Math.abs(a) / Math.abs(b)) + 0;
 }

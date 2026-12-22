@@ -8,6 +8,8 @@ export interface PairSide { utility: number; standing: number; uncertainty: numb
 /** Story: Value both members get from a match / A pair has a value only when both utilities reach the lane floor (spec/pairValue.md) */
 export interface PairRules { utilityFloor: number; parityBand: number; parityFreeGap: number; parityPenaltyPerPoint: number; balanceRequired: boolean; exchangeFloor: number; balanceTolerancePercent: number }
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/pairValue.md","transitions":{},"guards":{},"schemas":{"UtilityTerm":"Story: Value both members get from a match / Each member's utility is a weighted mean of bounded terms","PairSide":"Story: Value both members get from a match / A pair has a value only when both utilities reach the lane floor","PairRules":"Story: Value both members get from a match / A pair has a value only when both utilities reach the lane floor"}};
+
 /** Story: Value both members get from a match / Each member's utility is a weighted mean of bounded terms (spec/pairValue.md) */
 export const pairValueScale: number = 1000;
 /** Story: Value both members get from a match / A pair has a value only when both utilities reach the lane floor (spec/pairValue.md) */
@@ -178,7 +180,7 @@ export function lawBalancedExchange(side: PairSide, other: PairSide, offset: num
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_pairValue(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }
 
@@ -186,6 +188,6 @@ export function exact_pairValue(n: number): number {
 //@ pure
 export function quotient_pairValue(a: number, b: number): number {
   //@ requires b !== 0
-  if (b === 0) throw new RangeError(`${a} cannot be divided by zero`);
+  if (b === 0) throw new RangeError("an integer cannot be divided by zero");
   return (a < 0 === b < 0 ? 1 : -1) * Math.floor(Math.abs(a) / Math.abs(b)) + 0;
 }

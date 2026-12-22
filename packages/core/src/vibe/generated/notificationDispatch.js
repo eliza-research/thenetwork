@@ -1,6 +1,7 @@
 // Generated from spec/notificationDispatch.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 // GENERATED from spec/notificationDispatch.md by vibestack/spec.ts. Do not edit: change the spec and run `pnpm gen`.
 //@ backend dafny
+export const adapter_rules = { "source": "spec/notificationDispatch.md", "transitions": { "rereadItems": "Story: Get a pending inbox update only while it is relevant / Re-read the planned items before recording a digest", "recordDigest": "Story: Get a pending inbox update only while it is relevant / The sink receives only a recorded digest", "enqueueDigest": "Story: Get a pending inbox update only while it is relevant / The sink receives only a recorded digest", "readQueuedDigest": "Story: Get a pending inbox update only while it is relevant / A queued digest is relevant only while its original content remains live and unseen in part", "revalidateQueuedItems": "Story: Get a pending inbox update only while it is relevant / A queued digest is relevant only while its original content remains live and unseen in part" }, "guards": { "rereadItems": "Story: Get a pending inbox update only while it is relevant / Re-read the planned items before recording a digest", "recordDigest": "Story: Get a pending inbox update only while it is relevant / The sink receives only a recorded digest", "enqueueDigest": "Story: Get a pending inbox update only while it is relevant / The sink receives only a recorded digest", "readQueuedDigest": "Story: Get a pending inbox update only while it is relevant / A queued digest is relevant only while its original content remains live and unseen in part", "revalidateQueuedItems": "Story: Get a pending inbox update only while it is relevant / A queued digest is relevant only while its original content remains live and unseen in part" }, "schemas": { "DigestPhase": "Story: Get a pending inbox update only while it is relevant / Re-read the planned items before recording a digest", "DigestFlow": "Story: Get a pending inbox update only while it is relevant / Re-read the planned items before recording a digest" } };
 /** Story: Get a pending inbox update only while it is relevant / Re-read the planned items before recording a digest (spec/notificationDispatch.md) */
 export const initial = { phase: "DigestStarting" };
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
@@ -158,6 +159,10 @@ export function lawForeignQueuedDigestCannotSend(threadCopy, boundLink, appScope
     //@ ensures \result === true
     return !queuedDigestClaimAllowed(false, threadCopy, boundLink, appScoped, referenceLive, allAssistantsReadable);
 }
+function adapter_field_notificationDispatch(record, key) {
+    const property = Object.getOwnPropertyDescriptor(record, key);
+    return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current, event) {
@@ -268,8 +273,8 @@ export function parseEvent(x) {
 export function parseState(x) {
     try {
         const parse_DigestFlow = (v) => { if (typeof v !== "object" || v === null || Array.isArray(v))
-            return undefined; const o0 = v; if (Object.keys(o0).length !== 1)
-            return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "DigestStarting" || f0_r0 === "ReusingDigest" || f0_r0 === "RebuildingDigest" || f0_r0 === "EnqueueingDigest" || f0_r0 === "DigestQueued" || f0_r0 === "DigestCancelled" || f0_r0 === "ReadingQueuedItems" || f0_r0 === "QueuedDigestNeeded" || f0_r0 === "QueuedDigestObsolete") ? f0_r0 : undefined; if (f0_v0 === undefined)
+            return undefined; const o0 = v; if (Reflect.ownKeys(o0).length !== 1)
+            return undefined; const f0_r0 = adapter_field_notificationDispatch(o0, "phase"); const f0_v0 = (f0_r0 === "DigestStarting" || f0_r0 === "ReusingDigest" || f0_r0 === "RebuildingDigest" || f0_r0 === "EnqueueingDigest" || f0_r0 === "DigestQueued" || f0_r0 === "DigestCancelled" || f0_r0 === "ReadingQueuedItems" || f0_r0 === "QueuedDigestNeeded" || f0_r0 === "QueuedDigestObsolete") ? f0_r0 : undefined; if (f0_v0 === undefined)
             return undefined; return { phase: f0_v0 }; };
         const parsed = parse_DigestFlow(x);
         return parsed !== undefined && inv(parsed) ? parsed : undefined;
@@ -286,6 +291,6 @@ export function initialHolds() {
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_notificationDispatch(n) {
     if (!Number.isSafeInteger(n))
-        throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+        throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
     return n === 0 ? 0 : n;
 }

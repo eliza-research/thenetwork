@@ -30,6 +30,8 @@ export type Event =
   | { type: "checkMovePolicy"; policy: MovePolicy }
   | { type: "recordMove"; moveResult: MoveOutcome };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/phoneChange.md","transitions":{"requestChallenge":"Story: Keep my account when my phone changes / The request uses the existing account","beginConfirmation":"Story: Keep my account when my phone changes / The request uses the existing account","checkCurrentPhone":"Story: Keep my account when my phone changes / The request uses the existing account","checkStartPolicy":"Story: Keep my account when my phone changes / The request uses the existing account","checkStartRate":"Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request","recordCodeSend":"Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request","recordPendingWrite":"Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request","readPending":"Story: Keep my account when my phone changes / A live pending request needs a valid code","recordVerification":"Story: Keep my account when my phone changes / A live pending request needs a valid code","checkMovePolicy":"Story: Keep my account when my phone changes / The verified request can move only when both numbers allow it","recordMove":"Story: Keep my account when my phone changes / The verified request can move only when both numbers allow it"},"guards":{"requestChallenge":"Story: Keep my account when my phone changes / The request uses the existing account","beginConfirmation":"Story: Keep my account when my phone changes / The request uses the existing account","checkCurrentPhone":"Story: Keep my account when my phone changes / The request uses the existing account","checkStartPolicy":"Story: Keep my account when my phone changes / The request uses the existing account","checkStartRate":"Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request","recordCodeSend":"Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request","recordPendingWrite":"Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request","readPending":"Story: Keep my account when my phone changes / A live pending request needs a valid code","recordVerification":"Story: Keep my account when my phone changes / A live pending request needs a valid code","checkMovePolicy":"Story: Keep my account when my phone changes / The verified request can move only when both numbers allow it","recordMove":"Story: Keep my account when my phone changes / The verified request can move only when both numbers allow it"},"schemas":{"PhoneChangePhase":"Story: Keep my account when my phone changes / The request uses the existing account","PhoneChangeFailure":"Story: Keep my account when my phone changes / The request uses the existing account","CurrentPhone":"Story: Keep my account when my phone changes / The request uses the existing account","MovePolicy":"Story: Keep my account when my phone changes / The request uses the existing account","MoveOutcome":"Story: Keep my account when my phone changes / The request uses the existing account","PhoneChange":"Story: Keep my account when my phone changes / The request uses the existing account","PhoneChangeSignIn":"Story: Keep my account when my phone changes / After a move the browser signs in on the new number in its own sign-in mode"}};
+
 /** Story: Keep my account when my phone changes / The request uses the existing account (spec/phoneChange.md) */
 export const initial: PhoneChange = { phase: "Beginning", failure: "NoFailure", codeVerified: false, moveAllowed: false };
 /** Story: Keep my account when my phone changes / A challenge needs a send slot and a persisted request (spec/phoneChange.md) */
@@ -332,6 +334,11 @@ export function lawCloudMoveNeedsCloudProof(cloudSignIn: boolean): boolean {
   return cloudSignIn === (signInAfterMove(cloudSignIn) === "CloudSignInAgain");
 }
 
+function adapter_field_phoneChange(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: PhoneChange, event: Event): boolean {
@@ -405,7 +412,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): PhoneChange | undefined {
   try {
-    const parse_PhoneChange = (v: unknown): PhoneChange | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 4) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Beginning" || f0_r0 === "CheckingStartOwner" || f0_r0 === "CheckingConfirmOwner" || f0_r0 === "CheckingStartPolicy" || f0_r0 === "AwaitingRateLimit" || f0_r0 === "AwaitingCodeSend" || f0_r0 === "AwaitingPendingWrite" || f0_r0 === "PendingRecorded" || f0_r0 === "AwaitingPendingRead" || f0_r0 === "AwaitingVerification" || f0_r0 === "AwaitingMovePolicy" || f0_r0 === "AwaitingMove" || f0_r0 === "Moved" || f0_r0 === "Refused") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "failure") ? o0["failure"] : undefined; const f0_v1 = (f0_r1 === "NoFailure" || f0_r1 === "StaleSignIn" || f0_r1 === "SameNumber" || f0_r1 === "ReviewNeeded" || f0_r1 === "NoPerson" || f0_r1 === "RateLimited" || f0_r1 === "NoPendingChange" || f0_r1 === "InvalidCode" || f0_r1 === "NumberInUse") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "codeVerified") ? o0["codeVerified"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "moveAllowed") ? o0["moveAllowed"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; return { phase: f0_v0, failure: f0_v1, codeVerified: f0_v2, moveAllowed: f0_v3 }; };
+    const parse_PhoneChange = (v: unknown): PhoneChange | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 4) return undefined; const f0_r0 = adapter_field_phoneChange(o0, "phase"); const f0_v0 = (f0_r0 === "Beginning" || f0_r0 === "CheckingStartOwner" || f0_r0 === "CheckingConfirmOwner" || f0_r0 === "CheckingStartPolicy" || f0_r0 === "AwaitingRateLimit" || f0_r0 === "AwaitingCodeSend" || f0_r0 === "AwaitingPendingWrite" || f0_r0 === "PendingRecorded" || f0_r0 === "AwaitingPendingRead" || f0_r0 === "AwaitingVerification" || f0_r0 === "AwaitingMovePolicy" || f0_r0 === "AwaitingMove" || f0_r0 === "Moved" || f0_r0 === "Refused") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = adapter_field_phoneChange(o0, "failure"); const f0_v1 = (f0_r1 === "NoFailure" || f0_r1 === "StaleSignIn" || f0_r1 === "SameNumber" || f0_r1 === "ReviewNeeded" || f0_r1 === "NoPerson" || f0_r1 === "RateLimited" || f0_r1 === "NoPendingChange" || f0_r1 === "InvalidCode" || f0_r1 === "NumberInUse") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = adapter_field_phoneChange(o0, "codeVerified"); const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = adapter_field_phoneChange(o0, "moveAllowed"); const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; return { phase: f0_v0, failure: f0_v1, codeVerified: f0_v2, moveAllowed: f0_v3 }; };
     const parsed: PhoneChange | undefined = parse_PhoneChange(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
@@ -421,7 +428,7 @@ export function initialHolds(): PhoneChange {
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_phoneChange(n: number): number {
-  if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+  if (!Number.isSafeInteger(n)) throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
   return n === 0 ? 0 : n;
 }
 
@@ -429,7 +436,7 @@ export function exact_phoneChange(n: number): number {
 //@ pure
 export function quotient_phoneChange(a: number, b: number): number {
   //@ requires b !== 0
-  if (b === 0) throw new RangeError(`${a} cannot be divided by zero`);
+  if (b === 0) throw new RangeError("an integer cannot be divided by zero");
   return (a < 0 === b < 0 ? 1 : -1) * Math.floor(Math.abs(a) / Math.abs(b)) + 0;
 }
 
@@ -437,5 +444,5 @@ export function quotient_phoneChange(a: number, b: number): number {
 //@ pure
 export function remainder_phoneChange(a: number, b: number): number {
   //@ requires b !== 0
-  return a - b * quotient_phoneChange(a, b);
+  return a - b * quotient_phoneChange(a, b) + 0;
 }

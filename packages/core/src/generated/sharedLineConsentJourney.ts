@@ -21,6 +21,8 @@ export type Event =
   | { type: "textOther"; other: OtherWording }
   | { type: "textStart"; app: AppUnderObservation; sentWithLastStop: boolean };
 
+export const adapter_rules: { readonly source: string; readonly transitions: Readonly<Record<string, string>>; readonly guards: Readonly<Record<string, string>>; readonly schemas: Readonly<Record<string, string>> } = {"source":"spec/sharedLineConsentJourney.md","transitions":{"textStop":"Story: Stop the shared line and resume one app / STOP on the shared line withdraws every app's permission","textOther":"Story: Stop the shared line and resume one app / An ambiguous message leaves shared-line consent unchanged","textStart":"Story: Stop the shared line and resume one app / A new START permits texts in the chosen app only"},"guards":{"textStop":"Story: Stop the shared line and resume one app / STOP on the shared line withdraws every app's permission","textStart":"Story: Stop the shared line and resume one app / A new START permits texts in the chosen app only"},"schemas":{"AppUnderObservation":"Story: Stop the shared line and resume one app / STOP on the shared line withdraws every app's permission","StopWording":"Story: Stop the shared line and resume one app / STOP on the shared line withdraws every app's permission","ConsentUpdate":"Story: Stop the shared line and resume one app / STOP on the shared line withdraws every app's permission","LineConsent":"Story: Stop the shared line and resume one app / STOP on the shared line withdraws every app's permission","Turn":"Story: Stop the shared line and resume one app / STOP on the shared line withdraws every app's permission","OtherWording":"Story: Stop the shared line and resume one app / An ambiguous message leaves shared-line consent unchanged"}};
+
 /** Story: Stop the shared line and resume one app / STOP on the shared line withdraws every app's permission (spec/sharedLineConsentJourney.md) */
 export const initial: LineConsent = { loveMayText: true, friendshipMayText: true };
 
@@ -94,6 +96,11 @@ export function stepOneTextCannotRestoreBoth(before: LineConsent, after: LineCon
   return !(!before.loveMayText && !before.friendshipMayText) || !(after.loveMayText && after.friendshipMayText);
 }
 
+function adapter_field_sharedLineConsentJourney(record: object, key: string | number): unknown {
+  const property = Object.getOwnPropertyDescriptor(record, key);
+  return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: LineConsent, event: Event): boolean {
@@ -143,7 +150,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): LineConsent | undefined {
   try {
-    const parse_LineConsent = (v: unknown): LineConsent | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "loveMayText") ? o0["loveMayText"] : undefined; const f0_v0 = typeof f0_r0 === "boolean" ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "friendshipMayText") ? o0["friendshipMayText"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { loveMayText: f0_v0, friendshipMayText: f0_v1 }; };
+    const parse_LineConsent = (v: unknown): LineConsent | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Reflect.ownKeys(o0).length !== 2) return undefined; const f0_r0 = adapter_field_sharedLineConsentJourney(o0, "loveMayText"); const f0_v0 = typeof f0_r0 === "boolean" ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = adapter_field_sharedLineConsentJourney(o0, "friendshipMayText"); const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { loveMayText: f0_v0, friendshipMayText: f0_v1 }; };
     const parsed: LineConsent | undefined = parse_LineConsent(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {

@@ -1,6 +1,7 @@
 // Generated from spec/webSession.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 // GENERATED from spec/webSession.md by vibestack/spec.ts. Do not edit: change the spec and run `pnpm gen`.
 //@ backend dafny
+export const adapter_rules = { "source": "spec/webSession.md", "transitions": { "readToken": "Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate", "readRow": "Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate", "recordRevocation": "Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate", "recordReplacement": "Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate" }, "guards": { "readToken": "Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate", "readRow": "Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate", "recordRevocation": "Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate", "recordReplacement": "Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate" }, "schemas": { "SessionPhase": "Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate", "SessionFlow": "Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate" } };
 /** Story: Stay signed in to the app where I proved my phone / A session has an absolute limit from sign-in (spec/webSession.md) */
 export const sessionTtlMs = exact_webSession(exact_webSession(30 * 24) * 3600000);
 /** Story: Stay signed in to the app where I proved my phone / A session has an absolute limit from sign-in (spec/webSession.md) */
@@ -124,6 +125,10 @@ export function lawNoUnboundSessionBesideAPerson(numberHasPerson, provedSinceArr
     //@ ensures \result === true
     return (!numberHasPerson || unboundSessionTakesNewPerson(numberHasPerson, provedSinceArrival) !== unboundSessionEnds(numberHasPerson, provedSinceArrival)) && (!(!numberHasPerson) || !(unboundSessionTakesNewPerson(numberHasPerson, provedSinceArrival) || unboundSessionEnds(numberHasPerson, provedSinceArrival)));
 }
+function adapter_field_webSession(record, key) {
+    const property = Object.getOwnPropertyDescriptor(record, key);
+    return property?.enumerable && Object.hasOwn(property, "value") ? property.value : undefined;
+}
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current, event) {
@@ -239,9 +244,9 @@ export function parseEvent(x) {
 export function parseState(x) {
     try {
         const parse_SessionFlow = (v) => { if (typeof v !== "object" || v === null || Array.isArray(v))
-            return undefined; const o0 = v; if (Object.keys(o0).length !== 2)
-            return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Beginning" || f0_r0 === "LookingUp" || f0_r0 === "Refused" || f0_r0 === "Usable" || f0_r0 === "RevokingOld" || f0_r0 === "IssuingReplacement" || f0_r0 === "Rotated") ? f0_r0 : undefined; if (f0_v0 === undefined)
-            return undefined; const f0_r1 = Object.hasOwn(o0, "revokeAt") ? o0["revokeAt"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined)
+            return undefined; const o0 = v; if (Reflect.ownKeys(o0).length !== 2)
+            return undefined; const f0_r0 = adapter_field_webSession(o0, "phase"); const f0_v0 = (f0_r0 === "Beginning" || f0_r0 === "LookingUp" || f0_r0 === "Refused" || f0_r0 === "Usable" || f0_r0 === "RevokingOld" || f0_r0 === "IssuingReplacement" || f0_r0 === "Rotated") ? f0_r0 : undefined; if (f0_v0 === undefined)
+            return undefined; const f0_r1 = adapter_field_webSession(o0, "revokeAt"); const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined)
             return undefined; return { phase: f0_v0, revokeAt: f0_v1 }; };
         const parsed = parse_SessionFlow(x);
         return parsed !== undefined && inv(parsed) ? parsed : undefined;
@@ -258,6 +263,6 @@ export function initialHolds() {
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_webSession(n) {
     if (!Number.isSafeInteger(n))
-        throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
+        throw new RangeError("an integer result is beyond the safe range from -(2^53 - 1) to 2^53 - 1");
     return n === 0 ? 0 : n;
 }
