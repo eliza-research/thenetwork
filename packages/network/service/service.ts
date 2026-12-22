@@ -396,7 +396,7 @@ const SKEPTICAL_JOIN_PRIVACY_REPLY = "I'm Eliza, an AI matchmaker for real-world
 
 const ALL_LAUNCH_CITIES_HOME_ASK = "Tell me your zip code or city (New York, San Francisco / Bay Area, Los Angeles, Chicago, or Miami), along with your first name and year born.";
 export const enrolledText = (apps: AppInfo[], allowConnect = true) =>
-  `Done: you're in ${listApps(apps)} — just text me here like normal, no need to type app names. What are you hoping to find right now (who you'd like to meet, or what you're into)?${allowConnect ? " Optional: connect Gmail & Calendar at https://ntwrk.party/connect." : ""} ${POWERED_BY}`;
+  `Done: you're in ${listApps(apps)} — just text me here like normal, no need to type app names. What are you hoping to find right now (who you'd like to meet, or what you're into)?${allowConnect ? " Optional: build your profile faster at https://ntwrk.party/connect." : ""} ${POWERED_BY}`;
 /** Safety on every app (safety@* or admin@*): what a hold on other apps and a ban need. */
 const crossAppSafety = (u: StaffUser) => hasEverywhere(u, "safety") || hasEverywhere(u, "admin");
 /** Staff review actions the API takes, and the reason codes (PRD 32.8 and the per-app lists). */
@@ -9022,6 +9022,45 @@ export class NetworkService implements RuntimeHost {
         const city = url.searchParams.get("city")?.trim() || undefined;
         await this.audit.write({ at: this.clock.now(), actor: user.id, roles: user.roles, action: "read_city_ops", mode: "real", ok: true, app: rt.app.id, ...(city ? { detail: { city } } : {}) });
         return json({ ok: true, cities: await this.meetup.cityReadinessSnapshot(city) });
+      }
+      if (path === "/ops/unmet-asks") {
+        if (req.method !== "GET") return json({ ok: false, error: "method_not_allowed" }, 405);
+        const no = need(["admin", "analyst", "reviewer"]); if (no) return no;
+        const rawDays = Number(url.searchParams.get("days") ?? 14);
+        const days = Number.isFinite(rawDays) ? Math.max(1, Math.min(90, Math.round(rawDays))) : 14;
+        const cityFilter = url.searchParams.get("city")?.trim().toLowerCase() || undefined;
+        const since = new Date(this.clock.now() - days * DAY);
+        const rows = await this.sql<{ app_id: string; city: string; category: string; topic: string; reason: string; asks: number; unique_members: number; last_seen: Date }[]>`
+          select app_id,
+                 coalesce(payload->>'city', 'unknown') as city,
+                 coalesce(payload->>'category', 'unknown') as category,
+                 coalesce(payload->>'topic', 'unspecified') as topic,
+                 coalesce(payload->>'reason', 'unmet') as reason,
+                 count(*)::int as asks,
+                 count(distinct actor_id)::int as unique_members,
+                 max(at) as last_seen
+          from network.events
+          where type = 'unmet_ask'
+            and at >= ${since}
+            and (${cityFilter ?? null}::text is null or lower(coalesce(payload->>'city', '')) = ${cityFilter ?? ""})
+          group by app_id, payload->>'city', payload->>'category', payload->>'topic', payload->>'reason'
+          order by asks desc, last_seen desc
+          limit 50`;
+        await this.audit.write({ at: this.clock.now(), actor: user.id, roles: user.roles, action: "read_unmet_asks", mode: "real", ok: true, app: rt.app.id, detail: { days, ...(cityFilter ? { city: cityFilter } : {}) } });
+        return json({
+          ok: true,
+          days,
+          items: rows.map(r => ({
+            app: r.app_id,
+            city: r.city,
+            category: r.category,
+            topic: r.topic,
+            reason: r.reason,
+            asks: r.asks,
+            uniqueMembers: r.unique_members,
+            lastSeenAt: new Date(r.last_seen).toISOString(),
+          })),
+        });
       }
       if (path === "/internal/sourcing-demand" || path === "/ops/sourcing-demand") {
         if (req.method !== "GET") return json({ ok: false, error: "method_not_allowed" }, 405);

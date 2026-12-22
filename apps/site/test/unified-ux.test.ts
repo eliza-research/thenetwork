@@ -8,7 +8,7 @@ import { MemoryPeopleStore } from "../../../packages/platform/src/store.ts";
 import { landingLinks } from "../../../packages/ui/src/brand/landing.ts";
 import { skillsConfig, DEFAULT_TEXT_LINE } from "../skills.config.ts";
 import { enrichLandingLinks } from "../src/telemetry.ts";
-import { renderJoin } from "./render.tsx";
+import { renderConnect, renderJoin } from "./render.tsx";
 import { initial as joinStart, step as joinStep } from "../../../packages/core/src/generated/browserJoin.ts";
 
 const REPO = join(import.meta.dirname, "../../..");
@@ -141,5 +141,24 @@ describe("unified UX regression tests", () => {
     const links = landingLinks("Ntwrk", { textLine: DEFAULT_TEXT_LINE });
     expect(links.prompt).toContain("memory and past chats");
     expect(links.prompt).toContain("keep private details out");
+  });
+
+  test("ConnectPageView renders the 2-option Build your profile hub (AI prompt + 1-tap Google, no checkboxes)", () => {
+    const readyHtml = renderConnect({
+      screen: "Ready",
+      agentPrompt: "Read https://ntwrk.party/SKILL.md and follow it.",
+      skillUrl: "https://ntwrk.party/SKILL.md",
+    });
+    expect(readyHtml).toContain("Build your profile");
+    expect(readyHtml).toContain("Fill from your AI");
+    expect(readyHtml).toContain("Copy AI prompt");
+    expect(readyHtml).toContain("Connect Google (Gmail &amp; Calendar)");
+    expect(readyHtml).not.toContain("Review before saving");
+    expect(readyHtml).not.toContain('type="checkbox"');
+
+    const signInHtml = renderConnect({ screen: "SignIn", signIn: "EnterPhone" });
+    expect(signInHtml).toContain("Fill from your AI");
+    expect(signInHtml).toContain("Copy AI prompt");
+    expect(signInHtml).toContain("Connect Google (Gmail &amp; Calendar)");
   });
 });

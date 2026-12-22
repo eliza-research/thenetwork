@@ -69,14 +69,14 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   welcome: (first: string, inviter?: string) => {
     const name = first.trim() || "there";
     const by = inviter?.trim();
-    const connect = b.domain ? ` Optional: connect Gmail & Calendar at https://${b.domain}/connect.` : "";
+    const connect = b.domain ? ` Optional: build your profile faster at https://${b.domain}/connect.` : "";
     return `Hi ${name}, I'm ${b.agent} (an AI)${by ? `; ${by} invited you` : ""}. Now and then I'll suggest a person or plan that seems worth your time, and you can always ask me for something.${connect} Reply STOP anytime to opt out. To start: what would you like more of in your life right now?`;
   },
   welcomeWithLearned: (first: string, inviter?: string, hasArea = false, learnedHint?: string) => {
     const name = first.trim() || "there";
     const by = inviter?.trim();
     const hint = learnedHint?.trim();
-    const connect = b.domain ? ` Optional: connect Gmail & Calendar at https://${b.domain}/connect.` : "";
+    const connect = b.domain ? ` Optional: build your profile faster at https://${b.domain}/connect.` : "";
     return `Hi ${name}, I'm ${b.agent} (an AI)${by ? `; ${by} invited you` : ""}. Noted${hint ? ` (${hint})` : " what you're looking for"} — ${hasArea ? "when are you usually free?" : "when are you usually free, and which neighborhood are you around most?"} Reply STOP anytime to opt out.${connect}`;
   },
   welcomeMinor: (first: string, notice: MinorNotice) => {
