@@ -145,7 +145,7 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
     case "probe_replaced": text = typeof p.in === "string" ? `Swapped ${name(p.out)} for ${name(p.in)}` : `${name(p.out)} left; the group goes on with no substitute`; keep("out", "in"); break;
     case "probe_closed": text = `Check closed: ${human(p.reason ?? "not sent")}`; keep("reason"); break;
     case "proposal_skipped": text = `Not sent: ${human(p.reason)}`; severity = "warn"; keep("reason"); break;
-    case "opportunity_closed": text = `Closed: ${human(p.reason)}`; keep("reason"); break;
+    case "opportunity_closed": { const reason = human(p.reason).trim(); text = `Closed: ${reason || "unspecified reason"}`; keep("reason"); break; }
     case "venue": text = `Venue: ${p.venue}`; keep("venue", "venueId", "backupVenueId", "neighborhood", "meetingAt"); break;
     case "request": text = `Asked for ${requestLabel(p)}`; keep("kind", "category", "desireId"); break;
     case "request_result": {
