@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { LoveBehavior } from "../src/apps/love/behavior.ts";
 import { LoveOracle, type DateOutcome } from "../src/apps/love/oracle.ts";
-import { generateLovePersonas } from "../src/apps/love/persona.ts";
+import { generateLovePersonas, SLOTS } from "../src/apps/love/persona.ts";
+import { createLoveWorld } from "../src/apps/love/world.ts";
 
 describe("LoveBehavior hardening", () => {
   const personas = generateLovePersonas({ seed: 7, perCity: 10 });
@@ -10,10 +11,45 @@ describe("LoveBehavior hardening", () => {
   const a = personas[0]!.id;
   const b = personas[1]!.id;
 
-  it("rejects negative or non-finite photoNoiseSd in backsOut", () => {
+  it("rejects negative, non-numeric, or non-finite photoNoiseSd at world setup, probe, and reveal while allowing 0", () => {
+    expect(() =>
+      createLoveWorld({
+        seed: 13,
+        weeks: 1,
+        perCity: 6,
+        platform: { photos: { noiseSd: -0.5, consent: 1 } },
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      createLoveWorld({
+        seed: 13,
+        weeks: 1,
+        perCity: 6,
+        platform: { photos: { noiseSd: "bad" as unknown as number, consent: 1 } },
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      createLoveWorld({
+        seed: 13,
+        weeks: 1,
+        perCity: 6,
+        platform: { photos: { noiseSd: 0, consent: 1 } },
+      }),
+    ).not.toThrow();
+
+    expect(() =>
+      behavior.answerProbe(
+        a,
+        "f-bad-photo",
+        { week: 0, city: oracle.p(a).hidden.homeCity, activity: "coffee", asked: true, photo: { of: b, noiseSd: -0.5 } },
+        [0],
+      ),
+    ).toThrow(RangeError);
+
     expect(() => behavior.backsOut(a, b, "c1", true, Number.NaN)).toThrow(RangeError);
     expect(() => behavior.backsOut(a, b, "c1", true, -0.5)).toThrow(RangeError);
     expect(() => behavior.backsOut(a, b, "c1", true, Number.POSITIVE_INFINITY)).toThrow(RangeError);
+    expect(typeof behavior.backsOut(a, b, "c1", true, 0)).toBe("boolean");
     expect(typeof behavior.backsOut(a, b, "c1", true, 0.5)).toBe("boolean");
   });
 
@@ -32,20 +68,30 @@ describe("LoveBehavior hardening", () => {
   });
 
   it("deduplicates and bounds-checks counter-offer alternatives in answerProbe", () => {
-    const p = oracle.p(a);
-    const freeSlots = oracle.freeSlots(a, 0, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-    if (!freeSlots.length) return;
-    const target = freeSlots[0]!;
-    const ans = behavior.answerProbe(
-      a,
-      "f-alt",
-      { week: 0, city: p.hidden.homeCity, activity: "coffee", asked: true },
-      [],
-      [target, target, target, -1, 999, Number.NaN],
-    );
-    if (ans.counter) {
-      expect(ans.counter.every(s => Number.isInteger(s) && s >= 0 && s < 11)).toBe(true);
-      expect(new Set(ans.counter).size).toBe(ans.counter.length);
+    const base = structuredClone(personas[0]!);
+    const target = 3;
+    base.hidden.adversary = undefined;
+    base.hidden.replyProb = 1;
+    base.hidden.appetite = 1;
+    base.hidden.availability = { slotFree: Array(SLOTS.length).fill(1), shock: 0 };
+    base.stated.usuallyFree = [SLOTS[target]!];
+    const customOracle = new LoveOracle([base], 7);
+    const customBehavior = new LoveBehavior(customOracle, 7);
+
+    let counter: number[] | undefined;
+    for (let i = 0; i < 30; i += 1) {
+      const ans = customBehavior.answerProbe(
+        base.id,
+        `f-alt-${i}`,
+        { week: 0, city: base.hidden.homeCity, activity: "coffee", asked: true },
+        [],
+        [target, target, target, -1, 999, Number.NaN],
+      );
+      if (ans.counter) {
+        counter = ans.counter;
+        break;
+      }
     }
+    expect(counter).toEqual([target]);
   });
 });

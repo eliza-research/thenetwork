@@ -42,6 +42,12 @@ export class LoveBehavior {
 
   /** Answer an anonymous probe with 2-3 time options. */
   answerProbe(id: MemberId, flowKey: string, c: ProbeContext, options: readonly number[], alternatives?: readonly number[]): ProbeAnswer {
+    if (c.photo !== undefined) {
+      const noiseSd = c.photo.noiseSd;
+      if (typeof noiseSd !== "number" || !Number.isFinite(noiseSd) || noiseSd < 0) {
+        throw new RangeError(`answerProbe: photo.noiseSd must be a finite non-negative number, got ${String(noiseSd)}`);
+      }
+    }
     const coin = this.coins.key(`probe:w${c.week}:${id}`, `${flowKey}|${id}`);
     const p = this.oracle.p(id), r = this.r("probe", coin, id);
     const yesProb = this.oracle.probeYesProb(id, c);
