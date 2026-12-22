@@ -537,6 +537,7 @@ export function computeTimeSeries(
   const meetingsMap = toPoints("irl_meetings");
   const messagesMap = toPoints("outreach_sent");
   const stopsMap = new Map<string, number>();
+  const seenStopSeq = new Set<number>();
   const memberById = new Map(state.members.map(m => [m.id, m]));
 
   for (const item of state.feed) {
@@ -556,6 +557,11 @@ export function computeTimeSeries(
     }
     if (filter.desireLane && resolveDesireLane({ appId: filter.appId && filter.appId !== "all" ? filter.appId : undefined }) !== filter.desireLane) continue;
     if (filter.campaignId || filter.entrySurface) continue;
+    // The same feed item listed twice (a re-read page, a merged source) is one stop, by its seq.
+    if (typeof item.seq === "number" && Number.isFinite(item.seq)) {
+      if (seenStopSeq.has(item.seq)) continue;
+      seenStopSeq.add(item.seq);
+    }
     const iso = new Date(item.t).toISOString();
     const bucket = granularity === "hour"
       ? `${iso.slice(0, 13)}:00Z`
