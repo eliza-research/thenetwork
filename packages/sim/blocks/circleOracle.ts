@@ -20,6 +20,9 @@ export function bestPacking(
   const n = profiles.length;
   const minSize = limits.circleMinimum;
   const maxSize = limits.circleMaximum;
+  if (minSize < 2 || maxSize < minSize || n < minSize) {
+    return { value: Math.max(0, start), exact: true, nodes: 0 };
+  }
   const floor = limits.circlePairFloor;
   const band = limits.rules.parityBand;
   const rawVal = new Int32Array(n * n);
@@ -62,10 +65,12 @@ export function bestPacking(
   const ordinal = new Int32Array(n);
   const uncertainty = new Int32Array(n);
   const most = new Int32Array(n);
+  const memberIds: string[] = new Array<string>(n);
   let remaining = 0;
   for (let i = 0; i < n; i++) {
     const oi = order[i]!;
     const p = profiles[oi]!;
+    memberIds[i] = p.memberId;
     standing[i] = p.standing;
     ordinal[i] = p.ordinal;
     uncertainty[i] = p.uncertainty;
@@ -75,6 +80,14 @@ export function bestPacking(
     const oRow = oi * n;
     for (let j = 0; j < n; j++) value[rowOff + j] = rawVal[oRow + order[j]!]!;
   }
+  const memberGroups = new Map<string, number[]>();
+  for (let i = 0; i < n; i++) {
+    const id = memberIds[i]!;
+    const grp = memberGroups.get(id);
+    if (grp) grp.push(i);
+    else memberGroups.set(id, [i]);
+  }
+  const sameMember: number[][] = memberIds.map(id => memberGroups.get(id)!);
 
   const adjStart = new Int32Array(n + 1);
   const adjList: number[] = [];
@@ -98,7 +111,11 @@ export function bestPacking(
   if (n <= 31) {
     const adjMask = new Int32Array(n);
     const higherMask = new Int32Array(n);
+    const sameMemberMask = new Int32Array(n);
     for (let i = 0; i < n; i++) {
+      let sm = 0;
+      for (const u of sameMember[i]!) sm |= 1 << u;
+      sameMemberMask[i] = sm;
       const rowOff = i * n;
       let am = 0;
       let hm = 0;
@@ -132,12 +149,19 @@ export function bestPacking(
 
       const extendMask = (
         depth: number, candMask: number, lowVal: number, minIdx: number, maxIdx: number,
-        usedMask: number, usedRem: number,
+        usedRem: number,
       ): void => {
         if (stopped || ++nodes > nodeLimit) { stopped = true; return; }
         if (depth >= minSize) {
           if (lowVal >= floor && standing[maxIdx]! - standing[minIdx]! <= band + uncertainty[minIdx]! + uncertainty[maxIdx]!) {
-            searchMask(i + 1, nextFree & ~usedMask, total + depth * lowVal, nextRem - usedRem, frame + 1);
+            let conflictMask = sameMemberMask[i]!;
+            for (let c = 1; c < depth; c++) conflictMask |= sameMemberMask[cliqueBuf[cBase + c]!]!;
+            const blocked = conflictMask & nextFree;
+            let blockedRem = 0;
+            for (let m = blocked; m !== 0; m &= m - 1) {
+              blockedRem += most[31 - Math.clz32(m & -m)]!;
+            }
+            searchMask(i + 1, nextFree & ~blocked, total + depth * lowVal, nextRem - blockedRem, frame + 1);
             if (stopped) return;
           }
         }
@@ -172,14 +196,14 @@ export function bestPacking(
           const nextMin = (sk < standing[minIdx]! || (sk === standing[minIdx]! && ok < ordinal[minIdx]!)) ? k : minIdx;
           const nextMax = (sk > standing[maxIdx]! || (sk === standing[maxIdx]! && ok > ordinal[maxIdx]!)) ? k : maxIdx;
           cliqueBuf[cBase + depth] = k;
-          extendMask(nextDepth, nextCand, nextLow, nextMin, nextMax, usedMask | bit, nextUsedRem);
+          extendMask(nextDepth, nextCand, nextLow, nextMin, nextMax, nextUsedRem);
           if (stopped) return;
         }
       };
 
       const initCand = higherMask[i]! & nextFree;
       if (popcount32(initCand) + 1 >= minSize) {
-        extendMask(1, initCand, 0x7fffffff, i, i, 0, 0);
+        extendMask(1, initCand, 0x7fffffff, i, i, 0);
       }
       searchMask(i + 1, nextFree, total, nextRem, frame + 1);
     };
@@ -224,13 +248,18 @@ export function bestPacking(
       if (depth >= minSize) {
         if (lowVal >= floor && standing[maxIdx]! - standing[minIdx]! <= band + uncertainty[minIdx]! + uncertainty[maxIdx]!) {
           const saved = remaining;
-          for (let c = 1; c < depth; c++) {
-            const k = cliqueBuf[cBase + c]!;
-            free[k] = 0;
-            remaining -= most[k]!;
+          const newlyBlocked: number[] = [];
+          for (let c = 0; c < depth; c++) {
+            for (const u of sameMember[cliqueBuf[cBase + c]!]!) {
+              if (free[u]) {
+                free[u] = 0;
+                remaining -= most[u]!;
+                newlyBlocked.push(u);
+              }
+            }
           }
           search(i + 1, total + depth * lowVal, frame + 1);
-          for (let c = 1; c < depth; c++) free[cliqueBuf[cBase + c]!] = 1;
+          for (let c = 0; c < newlyBlocked.length; c++) free[newlyBlocked[c]!] = 1;
           remaining = saved;
         }
       }
