@@ -40,6 +40,11 @@ test("hiring, bare-plural and postposed-refusal violin maker forms", () => {
   expect(parseGigPosting("post a gig: violin making is not needed").category).toBeUndefined();
 });
 
+test("we-need bare-plural and counted hiring violin maker forms", () => {
+  expect(isGigCommand("we need violin makers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring 2 violin makers in Brooklyn, $50/hr")).toBe(true);
+});
+
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
