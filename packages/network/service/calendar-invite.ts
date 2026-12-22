@@ -136,10 +136,21 @@ function eligible(row: Booking, now: number): boolean {
   return calendarMeetingEligible(true, true, true, told, hasPlace, bookingStartMs(row) - now);
 }
 
+async function calendarOwnerRestricted(tx: SQL, app: AppInfo, memberId: string, personId: string): Promise<boolean> {
+  const [row] = await tx<{ restricted: boolean }[]>`select (
+    exists (select 1 from platform.matching_ages a where a.app_id=${app.id} and a.member_id=${memberId}
+      and (a.banned or a.staff_held or a.report_held or a.age_check_failed))
+    or exists (select 1 from platform.person_safety_quarantine q where q.person_id=${personId} and q.active=true and q.cleared_at is null)
+    or exists (select 1 from platform.age_check_carryovers c where c.person_id=${personId}::uuid and c.app_id=${app.id})
+    or exists (select 1 from network.facets f where f.app_id=${app.id} and f.member_id=${memberId} and f.source='staff' and f.status='confirmed' and 'verify:age:fail'=any(f.tags))
+  ) as restricted`;
+  return row?.restricted === true;
+}
+
 export async function issueCalendarInvite(tx: SQL, accounts: Accounts, owner: MemberCommandOwner, networkId: string,
   request: CalendarRequest, origin: string, now: number): Promise<{ body: string; link?: string } | undefined> {
   const binding = await memberCommandOwner(tx, accounts, owner);
-  if (!binding?.member) return;
+  if (!binding?.member || await calendarOwnerRestricted(tx, owner.app, owner.memberId, binding.person.id)) return;
   const access = calendarOwnerAccess(await accounts.lowestAge(owner.e164, binding.person), owner.app);
   if (access === "none") return;
   const memberCity = binding.member.home_city || networkCityOf(networkId);
@@ -174,7 +185,8 @@ async function currentCalendarInvite(tx: SQL, accounts: Accounts, app: AppInfo, 
   if (!locked.length) return;
   const phone = owner ? { e164: owner.e164 } : await accounts.byPhoneHash(grant.phone_hash);
   const binding = phone ? await memberCommandOwner(tx, accounts, { app, memberId: grant.member_id, e164: phone.e164 }) : undefined;
-  const access = phone && binding?.member ? calendarOwnerAccess(await accounts.lowestAge(phone.e164, binding.person), app) : "none";
+  const restricted = binding?.member ? await calendarOwnerRestricted(tx, app, grant.member_id, binding.person.id) : true;
+  const access = phone && binding?.member && !restricted ? calendarOwnerAccess(await accounts.lowestAge(phone.e164, binding.person), app) : "none";
   const [rawCurrent] = access !== "none" ? await bookings(tx, app, grant.network_id, grant.member_id, clock(), grant.opportunity_id) : [];
   const current = rawCurrent && bookingAllowedForAccess(rawCurrent, app, access) ? rawCurrent : undefined;
   const currentOwner = access !== "none" && !!current;
@@ -187,7 +199,8 @@ async function currentCalendarInvite(tx: SQL, accounts: Accounts, app: AppInfo, 
 export async function calendarReplyCurrent(tx: SQL, accounts: Accounts, owner: MemberCommandOwner, reply: string, clock: () => number): Promise<boolean> {
   if (reply === NO_BOOKING || isWhichBookingReply(reply)) {
     const binding = await memberCommandOwner(tx, accounts, owner);
-    return !!binding?.member && calendarOwnerAccess(await accounts.lowestAge(owner.e164, binding.person), owner.app) !== "none";
+    return !!binding?.member && !await calendarOwnerRestricted(tx, owner.app, owner.memberId, binding.person.id)
+      && calendarOwnerAccess(await accounts.lowestAge(owner.e164, binding.person), owner.app) !== "none";
   }
   const pattern = isDevLoopbackAllowed()
     ? /\n(?:https:\/\/[^/\s]+|http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?)\/api\/calendar\/invite\?code=([A-Za-z0-9_-]{43})$/
