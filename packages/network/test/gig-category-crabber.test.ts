@@ -54,3 +54,8 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("bare singular crabber is a gig command", () => {
+  expect(isGigCommand("need crabber in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("seeking crabber in Brooklyn")).toBe(true);
+});
