@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
-import { LeakGuard, type WorldSnapshot } from "@thenetwork/core";
-import { World, careerPack, friendshipPack, localEmbed, makeLovePack, memberReason, networkPack, resolveConfig } from "@thenetwork/engine";
+import { EngineRng, LeakGuard, type WorldSnapshot } from "@thenetwork/core";
+import { LOVE_ENGINE_DEFAULTS, World, careerPack, friendshipPack, localEmbed, makeLovePack, memberReason, networkPack, resolveConfig } from "@thenetwork/engine";
+import { LOVE_GENERATOR } from "@thenetwork/engine/src/packs/love/index.ts";
 import { selectProposals } from "@thenetwork/engine/src/policy.ts";
 import type { Scored } from "@thenetwork/engine/src/scoring.ts";
 import { loadConfig } from "../../../apps/backend/backend.ts";
@@ -324,17 +325,132 @@ describe("withVouchingPack engine admission gating & priority boosts", () => {
     expect(result.selected[0]!.s.score).toBe(0.70);
   });
 
-  test("withVouchingPack wraps lovePack custom selection.assign cleanly without inflating returned score", () => {
+  test("withVouchingPack on Love never boosts sub-floor candidates above minValue, while prioritizing above-floor vouched matches", () => {
     const access = new Map<string, MemberVouchAccess>([
-      ["m_host", { mode: "soft_priority_vouch", memberId: "m_host", canEnterMatching: true, tier: "seed", priorityBoost: 35, requiresVouch: false, requiresVerification: false, activeVoucherIds: [], reason: "seed" }],
-      ["m_vouched", { mode: "soft_priority_vouch", memberId: "m_vouched", canEnterMatching: true, tier: "vouched", priorityBoost: 25, requiresVouch: false, requiresVerification: false, activeVoucherIds: ["m_host"], reason: "vouched" }],
+      ["w1", { mode: "soft_priority_vouch", memberId: "w1", canEnterMatching: true, tier: "seed", priorityBoost: 35, requiresVouch: false, requiresVerification: false, activeVoucherIds: [], reason: "seed" }],
+      ["m_vouched", { mode: "soft_priority_vouch", memberId: "m_vouched", canEnterMatching: true, tier: "vouched", priorityBoost: 25, requiresVouch: false, requiresVerification: false, activeVoucherIds: ["w1"], reason: "vouched" }],
       ["m_open", { mode: "soft_priority_vouch", memberId: "m_open", canEnterMatching: true, tier: "open_unvouched", priorityBoost: 0, requiresVouch: false, requiresVerification: false, activeVoucherIds: [], reason: "open" }],
     ]);
-    const wrappedLove = withVouchingPack(makeLovePack({ verification: { required: false } }), {
-      mode: "soft_priority_vouch",
-      accessOf: id => access.get(id),
+    const loveSnap: WorldSnapshot = {
+      now,
+      members: [
+        { id: "w1", name: "Woman", age: 29, homeCity: "nyc", state: "normal", prefs: { categoriesOptIn: ["romance"], romanceOptIn: true, quietHours: [21, 9], formats: ["one_to_one"], maxTravelMinutes: 45, onlyWhenAsked: false }, joinedAt: now - 10_000, unansweredProactive: 0 },
+        { id: "m_open", name: "OpenMan", age: 30, homeCity: "nyc", state: "normal", prefs: { categoriesOptIn: ["romance"], romanceOptIn: true, quietHours: [21, 9], formats: ["one_to_one"], maxTravelMinutes: 45, onlyWhenAsked: false }, joinedAt: now - 10_000, unansweredProactive: 0 },
+        { id: "m_vouched", name: "VouchedMan", age: 30, homeCity: "nyc", state: "normal", prefs: { categoriesOptIn: ["romance"], romanceOptIn: true, quietHours: [21, 9], formats: ["one_to_one"], maxTravelMinutes: 45, onlyWhenAsked: false }, joinedAt: now - 10_000, unansweredProactive: 0 },
+      ],
+      facets: (["w1", "m_open", "m_vouched"] as const).map(id => ({
+        id: `${id}:love:prefs`,
+        memberId: id,
+        kind: "preference" as const,
+        value: "Dating prefs",
+        tags: [
+          `romance:is:${id === "w1" ? "woman" : "man"}`,
+          `romance:seeks:${id === "w1" ? "man" : "woman"}`,
+          "romance:age:18-65",
+          "love:zip:11222",
+          "love:max_miles:10",
+          "love:goal:long_term",
+          "love:politics:moderate",
+          "verify:age:pass",
+          "verify:liveness:pass",
+        ],
+        scope: "agent_private" as const,
+        provenance: "vouched" as const,
+        confidence: 1,
+        confirmedByMember: true,
+      })),
+      intents: [],
+      presence: [
+        { memberId: "w1", city: "nyc", type: "home", areas: ["chelsea"] },
+        { memberId: "m_open", city: "nyc", type: "home", areas: ["chelsea"] },
+        { memberId: "m_vouched", city: "nyc", type: "home", areas: ["chelsea"] },
+      ],
+      edges: [],
+      recentProposals: [],
+    };
+    const mkLoveScored = (manId: string, score: number): Scored => ({
+      c: {
+        key: `love:w1:${manId}`,
+        kind: "intro",
+        category: "romance",
+        lane: "Love",
+        format: "one_to_one",
+        generator: LOVE_GENERATOR,
+        participants: ["w1", manId],
+        alternates: [],
+        roles: { w1: "peer", [manId]: "peer" },
+        objective: "First date",
+        channels: new Set(["date"]),
+        evidence: { w1: [], [manId]: [] },
+        benefit: { w1: score, [manId]: score },
+        fit: score,
+        warm: 0,
+        exploration: false,
+        timeSensitive: false,
+        safetyClass: "low",
+        riskText: "",
+        city: "nyc",
+      },
+      score,
+      threshold: 0,
+      eligible: true,
+      components: {
+        fit: score, mutualBenefit: score, warmPath: 0, novelty: 1, timingFit: 1,
+        activationCost: 0, interruptionCost: 0, load: 0, repetition: 0, socialRisk: 0, confidence: 1,
+      },
     });
+
+    const wrappedLove = withVouchingPack(
+      makeLovePack({
+        verification: { required: false },
+        minValue: 0.5,
+        congestion: { perMemberPerTick: 1, backupMaxDegree: 0, scarceDegree: 0 },
+      }),
+      { mode: "soft_priority_vouch", accessOf: id => access.get(id) },
+    );
     expect(typeof wrappedLove.selection.assign).toBe("function");
     expect(wrappedLove.eligibility.memberRules[0]!.id).toBe("vouching:soft_priority_vouch");
+
+    const wLove = new World(loveSnap, LOVE_ENGINE_DEFAULTS, localEmbed, wrappedLove);
+
+    // 1. Sub-floor candidate (0.48 < minValue 0.50) MUST NOT be lifted above minValue even with +30pm (+0.030) boost
+    const subFloorRes = selectProposals(wLove, [mkLoveScored("m_vouched", 0.48)], new EngineRng(1), {});
+    expect(subFloorRes.selected).toEqual([]);
+
+    // 2. Also guard default minValue = 0 against negative-score candidates (-0.01 + 0.030 must NOT clear 0)
+    const defaultFloorLove = withVouchingPack(
+      makeLovePack({
+        verification: { required: false },
+        congestion: { perMemberPerTick: 1, backupMaxDegree: 0, scarceDegree: 0 },
+      }),
+      { mode: "soft_priority_vouch", accessOf: id => access.get(id) },
+    );
+    const wDefaultLove = new World(loveSnap, LOVE_ENGINE_DEFAULTS, localEmbed, defaultFloorLove);
+    expect(selectProposals(wDefaultLove, [mkLoveScored("m_vouched", -0.01)], new EngineRng(1), {}).selected).toEqual([]);
+
+    // 3. Above-floor vouched Love candidate (0.60 >= 0.50) IS prioritized ahead of equal-score unvouched
+    //    candidate (0.60, lexicographically earlier key) while returning its honest uninflated 0.60 score
+    const noFloorCfg = resolveConfig({ ...LOVE_ENGINE_DEFAULTS, selection: { ...LOVE_ENGINE_DEFAULTS.selection, exposureFloorShare: 0 } });
+    const wLoveRank = new World(loveSnap, noFloorCfg, localEmbed, wrappedLove);
+    const equalFloorRes = selectProposals(
+      wLoveRank,
+      [mkLoveScored("m_open", 0.60), mkLoveScored("m_vouched", 0.60)],
+      new EngineRng(1),
+      {},
+    );
+    expect(equalFloorRes.selected).toHaveLength(1);
+    expect(equalFloorRes.selected[0]!.s.c.participants).toEqual(["w1", "m_vouched"]);
+    expect(equalFloorRes.selected[0]!.s.score).toBe(0.60);
+
+    // Also verify with default exposureFloor enabled when w1 is prioritized by debt: w1's boosted edge wins
+    const withDebtRes = selectProposals(
+      wLove,
+      [mkLoveScored("m_open", 0.60), mkLoveScored("m_vouched", 0.60)],
+      new EngineRng(1),
+      { w1: 1 },
+    );
+    expect(withDebtRes.selected).toHaveLength(1);
+    expect(withDebtRes.selected[0]!.s.c.participants).toEqual(["w1", "m_vouched"]);
+    expect(withDebtRes.selected[0]!.s.score).toBe(0.60);
   });
 });

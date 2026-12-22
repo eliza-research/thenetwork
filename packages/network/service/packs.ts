@@ -125,9 +125,11 @@ export function withVouchingPack(base: AppPack, vouching: VouchingPackPolicy): A
       },
       ...(baseSel.assign ? {
         assign: (w, scored, ctx) => {
+          const minFloor = (base as { options?: { minValue?: number } }).options?.minValue;
           const origByBoosted = new Map<Scored, Scored>();
           const adjusted = scored.map(s => {
             if (!s.eligible || s.c.exploration) return s;
+            if (typeof minFloor === "number" && s.score < minFloor) return s;
             const boostPm = candidateBoostPm(w, s.c.participants);
             if (boostPm === 0) return s;
             const copy: Scored = { ...s, score: s.score + boostPm / 1000 };

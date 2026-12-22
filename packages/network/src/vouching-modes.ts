@@ -275,7 +275,7 @@ export function resolveVouchingConfig(
 
 /**
  * Resolves the active incoming vouches that currently count for a member.
- * A vouch only counts while its status is "active" and its voucher is not banned.
+ * A vouch only counts while its status is "active" and its voucher is an active adult not banned or safety-held.
  */
 export function activeValidIncomingVouches(
   memberId: string,
@@ -285,7 +285,7 @@ export function activeValidIncomingVouches(
   return allVouches.filter(v => {
     if (v.voucheeId !== memberId || v.status !== "active") return false;
     const voucher = membersById.get(v.voucherId);
-    return !!voucher && !voucher.banned && !voucher.safetyHold;
+    return !!voucher && voucher.isAdult && !voucher.banned && !voucher.safetyHold;
   });
 }
 

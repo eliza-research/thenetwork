@@ -76,18 +76,21 @@ describe.skipIf(!pgAvailable)("live vouching modes: 0144 FORCE RLS, all 4 modes,
       return res.json() as Promise<{ outcome: string; reason?: string; app?: string; memberId?: string; replies?: string[] }>;
     };
 
-    const joinFriend = async (phone: string, firstName: string, age = 29) => {
-      const joined = await service.accounts.join(APPS.friendship, { e164: phone, personId: null }, {
+    const joinApp = async (app: AppId, phone: string, firstName: string, age = 29) => {
+      const appDef = APPS[app];
+      const joined = await service.accounts.join(appDef, { e164: phone, personId: null }, {
         firstName,
         age,
         homeCity: "nyc",
-        consent: { sms: true, wording: APPS.friendship.consent.text },
+        consent: { sms: true, wording: appDef.consent.text },
       });
       expect(joined.ok).toBe(true);
       const person = (await service.accounts.personFor(phone))!;
-      const membership = (await service.people.getMembership(person.id, "friendship"))!;
+      const membership = (await service.people.getMembership(person.id, app))!;
       return { person, membership };
     };
+
+    const joinFriend = (phone: string, firstName: string, age = 29) => joinApp("friendship", phone, firstName, age);
 
     const markIdentityVerified = async (memberId: MemberId) => {
       const at = new Date(clock.now());
@@ -110,7 +113,7 @@ describe.skipIf(!pgAvailable)("live vouching modes: 0144 FORCE RLS, all 4 modes,
       await sql.close();
     };
 
-    return { url, sql, clock, service, sendTurn, joinFriend, markIdentityVerified, close };
+    return { url, sql, clock, service, sendTurn, joinApp, joinFriend, markIdentityVerified, close };
   }
 
   test("0144_member_vouches enforces FORCE RLS, CHECK constraints, zero PII, and strict role grants", async () => {
@@ -466,6 +469,124 @@ describe.skipIf(!pgAvailable)("live vouching modes: 0144 FORCE RLS, all 4 modes,
       const [erasedStanding] = await h.sql<{ vouch_code: string | null }[]>`
         select vouch_code from platform.member_vouch_standing where person_id = ${good.person.id}::uuid`;
       expect(erasedStanding?.vouch_code).toBeNull();
+    } finally {
+      await h.close();
+    }
+  });
+
+  test("cross-door voucher standing, open minor-signal gating, and pre-lookup voucher checks (zero code-probing oracle)", async () => {
+    const h = await createHarness("vouch_cross_door", "strict_vouch_only");
+    try {
+      const friendRt = h.service.runtimeFor("friendship")!;
+      const ntwrkSeedPhone = "+12125550171";
+      const friendOnlyPhone = "+12125550172";
+      const targetPhone = "+12125550173";
+      const revokedPhone = "+12125550174";
+      const bannedPhone = "+12125550175";
+
+      // ntwrkSeed belongs ONLY to `ntwrk` (NOT `friendship`); friendOnly belongs ONLY to `friendship` (NOT `ntwrk`)
+      const ntwrkSeed = await h.joinApp("ntwrk", ntwrkSeedPhone, "NtwrkSeed");
+      const friendOnly = await h.joinFriend(friendOnlyPhone, "FriendOnly");
+      const target = await h.joinFriend(targetPhone, "Target");
+      const revoked = await h.joinFriend(revokedPhone, "Revoked");
+      const banned = await h.joinFriend(bannedPhone, "Banned");
+
+      expect(await h.service.people.getMembership(ntwrkSeed.person.id, "friendship")).toBeUndefined();
+      expect(await h.service.people.getMembership(friendOnly.person.id, "ntwrk")).toBeUndefined();
+
+      // Grant seed voucher standing + clean meetup to cross-door voucher on `ntwrk`
+      await h.service.vouching.grantSeedVoucher({ personId: ntwrkSeed.person.id, allowance: 4 });
+      await h.service.vouching.recordCleanMeetup({ personId: ntwrkSeed.person.id, refId: "ntwrk:meetup-1" });
+
+      // Cross-door vouch issued on `ntwrk` admits `friendOnly` in `friendship` under strict_vouch_only
+      const crossVouch = await h.sendTurn(ntwrkSeedPhone, `VOUCH ${friendOnlyPhone}`, "ntwrk");
+      expect(crossVouch.outcome).toBe("handled");
+      expect((crossVouch.replies ?? []).join(" ")).toMatch(/Vouch recorded!/i);
+
+      const admittedAccess = await friendRt.evaluateVouchAccess(friendOnly.membership.memberId);
+      expect(admittedAccess).toMatchObject({
+        canEnterMatching: true,
+        tier: "vouched",
+        activeVoucherIds: [ntwrkSeed.person.id],
+      });
+
+      // Open minor signal on the cross-door voucher invalidates both their own vouching standing (buildPersonEvalContext)
+      // AND their cross-door vouch in `friendship`'s evaluateSnapshotAccess!
+      await h.sql`
+        insert into platform.person_minor_signals (person_id, at)
+        values (${ntwrkSeed.person.id}::uuid, ${new Date(h.clock.now())})`;
+
+      const seedMinorStatus = await h.service.vouching.getStatusForPerson({ personId: ntwrkSeed.person.id });
+      expect(seedMinorStatus?.allowance).toMatchObject({
+        eligibleToVouch: false,
+        ineligibleReason: "under_age",
+        remaining: 0,
+      });
+
+      const revokedByMinorAccess = await friendRt.evaluateVouchAccess(friendOnly.membership.memberId);
+      expect(revokedByMinorAccess).toMatchObject({
+        canEnterMatching: false,
+        tier: "waitlisted",
+        requiresVouch: true,
+        activeVoucherIds: [],
+      });
+
+      // Pre-lookup security ordering: underage (open minor signal), revoked, and banned accounts
+      // get identical voucher-standing errors for BOTH nonexistent and existing vouch codes (zero probing oracle)
+      const realCode = await h.service.vouching.ensureVouchCode(target.person.id);
+      const fakeCode = "VCH-ZZZZ9999";
+
+      const minorProbeFake = await h.service.vouching.issueVouch({
+        voucherPersonId: ntwrkSeed.person.id,
+        target: { kind: "code", code: fakeCode },
+      });
+      const minorProbeReal = await h.service.vouching.issueVouch({
+        voucherPersonId: ntwrkSeed.person.id,
+        target: { kind: "code", code: realCode },
+      });
+      expect(minorProbeFake).toMatchObject({ ok: false, error: "under_age" });
+      expect(minorProbeReal).toMatchObject({ ok: false, error: "under_age" });
+
+      // Clear minor signal -> cross-door seed voucher and vouchee recover immediately
+      await h.sql`delete from platform.person_minor_signals where person_id = ${ntwrkSeed.person.id}::uuid`;
+      const restoredAccess = await friendRt.evaluateVouchAccess(friendOnly.membership.memberId);
+      expect(restoredAccess).toMatchObject({
+        canEnterMatching: true,
+        tier: "vouched",
+        activeVoucherIds: [ntwrkSeed.person.id],
+      });
+
+      // Revoked voucher probing fake vs real code -> vouching_revoked for both
+      await h.service.vouching.revokeForAbuse({ voucheePersonId: revoked.person.id, reason: "confirmed_abuse" });
+      const revProbeFake = await h.service.vouching.issueVouch({
+        voucherPersonId: revoked.person.id,
+        target: { kind: "code", code: fakeCode },
+      });
+      const revProbeReal = await h.service.vouching.issueVouch({
+        voucherPersonId: revoked.person.id,
+        target: { kind: "code", code: realCode },
+      });
+      expect(revProbeFake).toMatchObject({ ok: false, error: "vouching_revoked" });
+      expect(revProbeReal).toMatchObject({ ok: false, error: "vouching_revoked" });
+
+      // Banned voucher probing fake vs real code -> voucher_blocked for both
+      await h.service.ban(
+        staffUser("staff-admin", [{ role: "admin", app: "*" }, { role: "safety", app: "*" }], "token"),
+        friendRt,
+        banned.membership.memberId,
+        "person",
+        "confirmed spam",
+      );
+      const banProbeFake = await h.service.vouching.issueVouch({
+        voucherPersonId: banned.person.id,
+        target: { kind: "code", code: fakeCode },
+      });
+      const banProbeReal = await h.service.vouching.issueVouch({
+        voucherPersonId: banned.person.id,
+        target: { kind: "code", code: realCode },
+      });
+      expect(banProbeFake).toMatchObject({ ok: false, error: "voucher_blocked" });
+      expect(banProbeReal).toMatchObject({ ok: false, error: "voucher_blocked" });
     } finally {
       await h.close();
     }
