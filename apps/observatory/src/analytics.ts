@@ -280,8 +280,15 @@ export function buildAnalyticsEngineFromState(
   const outreach: OutreachTelemetryRecord[] = [];
   let seq = 0;
 
+  const seenOpportunityIds = new Set<string>();
   for (const o of state.opportunities) {
     if (o.source === "shadow") continue;
+    // The same opportunity listed twice (a re-read page, a merged source) is
+    // one proposal/meeting in the funnel, by its id; distinct ids still count.
+    if (typeof o.id === "string" && o.id) {
+      if (seenOpportunityIds.has(o.id)) continue;
+      seenOpportunityIds.add(o.id);
+    }
     const lane = resolveDesireLane({ appId, category: o.category, objective: o.objective });
     for (const memberId of o.participants) {
       const prevOpp = firstOppByMember.get(memberId);
