@@ -37,3 +37,10 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a carpenter in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("hiring/postposed refusal regression", () => {
+  expect(isGigCommand("hiring a garmentmaker in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring garmentmakers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("need garmentmakers in Brooklyn, $50/hr")).toBe(true);
+  expect(parseGigPosting("post a gig: garmentmakers are not needed").category).toBeUndefined();
+});
