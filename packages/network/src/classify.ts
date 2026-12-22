@@ -1571,6 +1571,258 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Garifuna (Garínagu, Caribbean coast
+// of Honduras, Belize, Guatemala and
+// Nicaragua) counterpart feedback,
+// read from one table: every cue is
+// rewritten to the canonical English
+// shape the readers below already
+// read, so "binu buiti", "buiti arienga
+// uma hiñaru", "ino wügüri", "gariti
+// bian", "aban ariha" and "ino aban
+// ariha ana" land in the same
+// positive / negative / again /
+// decline states as their English
+// forms. The text is NFC normalized
+// first and runs of whitespace
+// collapse to one space, so a
+// double-spaced decline still
+// declines, while the space inside a
+// two-word name is kept. Garifuna is
+// the Arawakan language of the
+// Garínagu, with Cariban and European
+// borrowings and the sixth vowel ü,
+// checked against Garifuna Institute
+// and community wordlists and the
+// Taylor / Stochl dictionary
+// tradition: buiti good (buiti binafi
+// good morning), gunda happy,
+// ubebeneti happy, iyedemei upset,
+// bucharuati tired, gariti it hurts,
+// ino no, seremein thank you
+// (seremein binu, thank you very
+// much, so binu is the intensifier),
+// hiñaru woman, wügüri man, irahü
+// child, nuguchu my mother, nuguchi
+// my father, ariha see, arienga say
+// (ariengayabei, say it again), aban
+// one/another, uma with, giñe
+// and/also, hamuga if/maybe, bian in
+// ida bian (how are you), ereba
+// cassava bread, barana sea, fuluri
+// flower, muna house, aliha reading/
+// writing, weyu day/sun and aduga
+// do/work, and its forms differ from
+// Xinca tz'ama / hin / alope and
+// Lenca shê / tê / purik: good is
+// "buiti" ("gunda", happy, in "gunda
+// hiñaru"), with preposed "binu"
+// (very/much) as intensifier ("binu
+// buiti", very good), feeling well is
+// "buiti bian" and shared gladness
+// "buiti ubebeneti" (from
+// "ubebeneti", happy), so a hurt
+// feeling is "gariti bian" (from
+// "gariti", it hurts), negation is
+// preposed "ino" (no) with no suffix
+// ("ino buiti" not good; "ino wügüri"
+// no man/companion, from "wügüri"
+// man; bare "ino aban" no return),
+// the hedge is "hamuga" (if/maybe),
+// and the return word "aban"
+// (one/another) is preposed before
+// the verb ("aban ariha ana", see Ana
+// again, from "ariha" see; "aban
+// arienga uma ana"), so a decline is
+// "ino aban ariha ana" / "ino aban
+// arienga uma ana" (from "arienga",
+// say, and comitative "uma", with),
+// the name is the bare object after
+// "ariha" or after "uma", praise of
+// the person can also be "buiti
+// hiñaru" (a good woman/person, from
+// "hiñaru" woman), distinct from
+// "ubebeneti hiñaru" (a happy
+// person), thanks is "seremein"
+// (thank you), and the clause linker
+// is "giñe" (and/also), so a captured
+// name is one or two full Unicode
+// tokens, matched literally and only
+// that name: "jose" is never read as
+// "iyedemei" (upset), declining
+// "robin" never declines "rob", and
+// an internal hyphen is part of the
+// name, so declining "alpha-beta"
+// never declines "beta" (or "alpha")
+// alone. Guards run first: gratitude
+// ("seremein" is thanks, not a
+// repeat; "aban seremein" is thanks
+// again), a hedge ("hamuga, aban
+// ariha", if/maybe) and a negated
+// negative ("ino gariti bian", "ino
+// iyedemei hiñaru", from "iyedemei"
+// upset) stay unread, matching the
+// English readers; a hedge prefix
+// before a meet-again cue never sets
+// again, the hedge consumes its
+// repeat cue for a named counterpart
+// exactly as for an unnamed one,
+// never swallows a negated decline,
+// and stops at a clause boundary, so
+// "hamuga, giñe aban ariha" still
+// reads as a yes. A negated
+// meet-again, with any refusal frame
+// ("ino aban ariha", "ino aban
+// arienga uma hiñaru", "ino aban"),
+// is a decline, never an again, and
+// is matched before the generic
+// fallback, so praise plus refusal
+// still declines and declining ana
+// never declines marko. Praise and
+// dislike stay anchored to the
+// meeting or the person, and the
+// unrelated-subject guard runs before
+// any generic reading: writing as
+// subject with a feedback adjective
+// ("aliha buiti" / "aliha ino buiti",
+// "ereba buiti") is not counterpart
+// sentiment, and neither are food
+// ("ereba", cassava bread), the sea
+// ("barana"), a flower ("fuluri"), a
+// house ("muna", "hiñaru ereba
+// muna") or its people, work
+// ("aduga"), and writing or a parent
+// ("ino aban ariha nuguchu", kin
+// "nuguchu" my mother and "nuguchi"
+// my father, or the affirmative
+// "aban ariha nuguchu") never flips
+// the counterpart on file. Chemistry
+// praise ("buiti ubebeneti", glad
+// together) rewrites to "really
+// enjoyed", never "we clicked", which
+// the again reader reads as a repeat.
+// A body with no Garifuna marker is
+// left untouched. Word boundaries are
+// Unicode lookarounds, since the
+// ASCII boundary never fires around
+// accented letters.
+const GAR_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:garifuna|garinagu|seremein|buiti ubebeneti|buiti bian|bian|arienga|ubebeneti|weyu|aduga|fuluri|binu|gunda|irahü|buiti|aliha|ereba|barana|gariti|wügüri|hamuga|aban|ariha|muna|bucharuati|iyedemei|ino)(?![\p{L}\p{M}])/u;
+const GAR_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const GAR_NAME_STOP = String.raw`(?:nuguchu|nuguchi|aliha|ereba|barana|fuluri|seremein|giñe|aban|uma|buiti|hiñaru|binu|ino|ariha|arienga|iyedemei|gunda|ubebeneti)`;
+const GAR_NAME = String.raw`(?<name>(?!${GAR_NAME_STOP}(?![\p{L}\p{M}]))${GAR_WORD}(?: (?!${GAR_NAME_STOP}(?![\p{L}\p{M}]))${GAR_WORD})?)`;
+const GAR_GUARDED_NAME = String.raw`(?:(?!${GAR_NAME_STOP}(?![\p{L}\p{M}]))${GAR_WORD}(?: (?!${GAR_NAME_STOP}(?![\p{L}\p{M}]))${GAR_WORD})?)`;
+const GAR_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])ino aban ariha ${GAR_NAME}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const GAR_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])ino aban arienga uma ${GAR_NAME}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const GAR_REPEAT_CUE = String.raw`(?:aban ariha ${GAR_GUARDED_NAME}|aban arienga uma ${GAR_GUARDED_NAME}|aban ariha|aban arienga uma(?: hiñaru)?)`;
+const GAR_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "seremein"
+  // reads as "thanks", which the again reader
+  // strips.
+  [/(?<![\p{L}\p{M}])aban seremein(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])seremein(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named
+  // or unnamed: a hedge prefix before a
+  // meet-again cue consumes its repeat cue
+  // within its own clause, stopping at a
+  // contrast-clause boundary ("giñe") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])hamuga,? ${GAR_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${GAR_REPEAT_CUE},? giñe hamuga(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A parent never flips the counterpart on
+  // file, as object of a decline or of an
+  // affirmative repeat.
+  [/(?<![\p{L}\p{M}])ino aban ariha (?:nuguchu|nuguchi)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])aban ariha (?:nuguchu|nuguchi)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ino aban arienga uma (?:nuguchu|nuguchi)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])aban arienga uma (?:nuguchu|nuguchi)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:ino aban ariha aliha|aban ariha aliha)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:ino aban arienga uma fuluri|aban arienga uma fuluri)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: writing as
+  // subject with a feedback adjective
+  // ("aliha buiti" / "aliha ino buiti
+  //", "ereba buiti"), food, water,
+  // a house or its people is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])(?:aliha|fuluri|ereba|barana|muna) (?:binu buiti|buiti|ino buiti|gunda|gariti)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])hiñaru ereba muna (?:binu buiti|buiti|ino buiti)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the food, writing or flower is not
+  // praise of the counterpart: the object guard
+  // runs before any generic reading, for
+  // dislike as for praise.
+  [/(?<![\p{L}\p{M}])buiti (?:ereba|aliha|barana|fuluri)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ino buiti (?:ereba|aliha|barana|fuluri)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape
+  // the negation reader reads.
+  [/(?<![\p{L}\p{M}])ino gariti bian(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])ino iyedemei hiñaru(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again
+  // reads again=false, never again=true, and a
+  // named decline declines only that name.
+  [GAR_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [GAR_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ino aban ariha(?: hiñaru)?(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ino aban arienga uma(?: hiñaru)?(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ino ariha(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])aban ino ariha(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ino aban(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common,
+  // not my type. Negated positives run before
+  // the positive forms they contain.
+  [/(?<![\p{L}\p{M}])ino buiti arienga uma hiñaru(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])ino wügüri(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])irahü wügüri(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])ino buiti ubebeneti(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])ino buiti hiñaru(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:binu )?iyedemei hiñaru(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:ino buiti bian|ino buiti)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  [/(?<![\p{L}\p{M}])ino gunda(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  // Negative: awkward, uncomfortable, painful,
+  // meh. Bare adjectives stay anchored to the
+  // meeting or the person, so a workday
+  // ("aduga") or a house never reads, and
+  // the writing-subject guard above runs before
+  // the bare awkward form.
+  [/(?<![\p{L}\p{M}])(?:binu )?gariti bian(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:binu gariti|gariti)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:binu )?bucharuati(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])irahü buiti(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise
+  // of the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which
+  // the again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])buiti ubebeneti(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:binu buiti|buiti) arienga uma hiñaru(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:binu buiti bian|buiti bian)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:binu buiti hiñaru|buiti hiñaru)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:binu gunda hiñaru|gunda hiñaru)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:binu buiti|buiti)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:binu ubebeneti hiñaru|ubebeneti hiñaru)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting,
+  // or doing it again. Named forms first, then
+  // the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${GAR_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function garifunaFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!GAR_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(GAR_NAMED_DECLINE_SEE, keep);
+    out = out.replace(GAR_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of GAR_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1586,7 +1838,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = garifunaFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1639,7 +1891,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = garifunaFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
