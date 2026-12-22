@@ -1571,6 +1571,226 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Tektitek (Tektiteko, B'a'aj) counterpart
+// feedback, read from one table: every cue
+// is rewritten to the canonical English
+// shape the readers below already read, so
+// "b'an galan", "galan yol tuky'i ichan",
+// "k'onti'l junan", "b'is nk'u'j", "wen
+// junky" and "k'onti'l wen ana junky" land
+// in the same positive / negative / again /
+// decline states as their English forms.
+// The text is NFC normalized first and runs
+// of whitespace collapse to one space, so a
+// double-spaced decline still declines,
+// while the space inside a two-word name is
+// kept. Tektitek is Mamean, closest to Mam,
+// with its own forms: negation is preposed
+// "k'onti'l" (not / there is not, as in the
+// talking dictionary's "kye tx'ya'n
+// k'onti'l nkye oqelan", the dogs are not
+// running) beside "nya'tx" (not, as in
+// "nya'tx galan", not good), so a negated
+// cue opens with one of them and nothing
+// closes it ("k'onti'l wen ana junky", not
+// see Ana again; "k'onti'l yol tuky'i ana
+// junky"; "k'onti'l web'en", I do not know,
+// from "eb'en" know, "eteb'en" you know,
+// "qeb'en" we know, with first-person "w-";
+// "nya'tx galan", it was not good;
+// "k'onti'l galan nk'u'j", my heart was not
+// glad; "k'onti'l junan", not together;
+// bare "k'onti'l junky", no another). The
+// intensifier "b'an" is preposed (very, as
+// in "b'an galan" very good, "b'an
+// ky'ila'j" very many, so "b'an galan",
+// "b'an galan nk'u'j"), distinct from
+// "b'a'n" (good, in "b'a'n ichan" a good
+// man), feelings pair a glad heart ("galan
+// nk'u'j" I am happy, "galan qk'u'j" we are
+// happy, from "k'u'j" heart with "n-"/"q-")
+// with "b'is nk'u'j" (sad at heart, from
+// "b'is" sorrow), praise of the person can
+// also be "galan xjal" (a good person, from
+// "xjal" person), the person noun is
+// "ichan" (man), the talk frame carries
+// "yol" (word/language) and the comitative
+// "tuky'i" (with, as in "tuky'i'l" with
+// him), the see frame is bare "wen" (see,
+// as in "nxik wen" I see), the name is the
+// bare object after "wen" or after "tuky'i"
+// in "k'onti'l yol tuky'i ana junky",
+// "junky" (another) closes the repeat cue,
+// and the contrast conjunction is the loan
+// "per" (but), so a captured name is one or
+// two full Unicode tokens, matched
+// literally and only that name: "josé" is
+// never read as "jos", declining "robin"
+// never declines "rob", and an internal
+// hyphen is part of the name, so declining
+// "alpha-beta" never declines "beta" (or
+// "alpha") alone. Guards run first:
+// gratitude (the loan "gracias" is thanks,
+// not a repeat; "gracias junky" is thanks
+// again), a hedge ("k'onti'l web'en, wen
+// junky", I do not know) and a negated
+// negative ("k'onti'l b'is nk'u'j",
+// "k'onti'l nya'tx galan ichan") stay
+// unread, matching the English readers; a
+// hedge prefix before a meet-again cue
+// never sets again, the hedge consumes its
+// repeat cue for a named counterpart
+// exactly as for an unnamed one, never
+// swallows a negated decline, and stops at
+// a contrast-clause boundary, so "k'onti'l
+// web'en, per wen junky" still reads as a
+// yes. A negated meet-again, with any
+// refusal frame ("k'onti'l wen junky",
+// "k'onti'l yol tuky'i ichan junky",
+// "k'onti'l junky"), is a decline, never an
+// again, and is matched before the generic
+// fallback, so praise plus refusal still
+// declines and declining ana never declines
+// marko. Praise and dislike stay anchored
+// to the meeting or the person, and the
+// unrelated-subject guard runs before any
+// generic reading: a film as subject with a
+// feedback adjective ("pelikula galan" /
+// "pelikula nya'tx galan", "kape galan")
+// is not counterpart sentiment, and neither
+// are avocados ("oj"), coffee, marimba
+// ("chinab'"), water ("a'"), a house
+// ("jay", "ichan tuj jay") or its people,
+// work ("aq'un"), and a film or a parent
+// ("k'onti'l wen nan junky", kin "nan"
+// mother and "b'ixhon" grandmother, or the
+// affirmative "wen nan junky") never flips
+// the counterpart on file. Chemistry praise
+// ("galan qk'u'j", our hearts are glad)
+// rewrites to "really enjoyed", never "we
+// clicked", which the again reader reads as
+// a repeat. A body with no Tektitek marker
+// is left untouched. Word boundaries are
+// Unicode lookarounds, since \b is
+// ASCII-only and never fires around
+// accented letters.
+const TT_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:galan|ichan|nk'u'j|qk'u'j|tuky'i|wen|gracias|yol|junan|b'ixhon|pelikula|oj|chinab'|k'onti'l|nya'tx|b'is|web'en|junky|nchi'j|b'a'n|jay|aq'un|ch'in|xjal|xhcho'nal)(?![\p{L}\p{M}])/u;
+const TT_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const TT_NAME_STOP = String.raw`(?:nan|b'ixhon|pelikula|kape|oj|chinab'|gracias|per|junky|tuky'i|galan|ichan|b'an|k'onti'l|wen|yol|b'a'n|nya'tx)`;
+const TT_NAME = String.raw`(?<name>(?!${TT_NAME_STOP}(?![\p{L}\p{M}]))${TT_WORD}(?: (?!${TT_NAME_STOP}(?![\p{L}\p{M}]))${TT_WORD})?)`;
+const TT_GUARDED_NAME = String.raw`(?:(?!${TT_NAME_STOP}(?![\p{L}\p{M}]))${TT_WORD}(?: (?!${TT_NAME_STOP}(?![\p{L}\p{M}]))${TT_WORD})?)`;
+const TT_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])k'onti'l wen ${TT_NAME} junky(?![\p{L}\p{M}])`,
+  "gu",
+);
+const TT_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])k'onti'l yol tuky'i ${TT_NAME} junky(?![\p{L}\p{M}])`,
+  "gu",
+);
+const TT_REPEAT_CUE = String.raw`(?:wen ${TT_GUARDED_NAME} junky|yol tuky'i ${TT_GUARDED_NAME} junky|wen junky|yol tuky'i(?: ichan)? junky|wen(?!(?: [\p{L}\p{M}]))|junky wen)`;
+const TT_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "gracias"
+  // reads as "thanks", which the again reader
+  // strips.
+  [/(?<![\p{L}\p{M}])gracias junky(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])gracias(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named
+  // or unnamed: a hedge prefix before a
+  // meet-again cue consumes its repeat cue
+  // within its own clause, stopping at a
+  // contrast-clause boundary ("per") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])k'onti'l web'en,? ${TT_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${TT_REPEAT_CUE},? per k'onti'l web'en(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A parent never flips the counterpart on
+  // file, as object of a decline or of an
+  // affirmative repeat.
+  [/(?<![\p{L}\p{M}])k'onti'l wen (?:nan|b'ixhon) junky(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])wen (?:nan|b'ixhon) junky(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])k'onti'l yol tuky'i (?:nan|b'ixhon) junky(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])yol tuky'i (?:nan|b'ixhon) junky(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:k'onti'l wen pelikula junky|wen pelikula junky)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:k'onti'l yol tuky'i chinab' junky|yol tuky'i chinab' junky)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as
+  // subject with a feedback adjective
+  // ("pelikula galan" / "pelikula nya'tx galan
+  //", "kape galan"), food, water,
+  // a house or its people is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])(?:pelikula|chinab'|kape|oj|a'|jay) (?:b'an galan|galan|nya'tx galan|b'a'n|b'is)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ichan tuj jay (?:b'an galan|galan|nya'tx galan)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not
+  // praise of the counterpart: the object guard
+  // runs before any generic reading, for
+  // dislike as for praise.
+  [/(?<![\p{L}\p{M}])galan (?:kape|pelikula|oj|chinab')(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])nya'tx galan (?:kape|pelikula|oj|chinab')(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape
+  // the negation reader reads.
+  [/(?<![\p{L}\p{M}])k'onti'l b'is nk'u'j(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])k'onti'l nya'tx galan ichan(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again
+  // reads again=false, never again=true, and a
+  // named decline declines only that name.
+  [TT_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [TT_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])k'onti'l wen(?: ichan)? junky(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])k'onti'l yol tuky'i(?: ichan)? junky(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])k'onti'l wen(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])junky k'onti'l wen(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])k'onti'l junky(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common,
+  // not my type. Negated positives run before
+  // the positive forms they contain.
+  [/(?<![\p{L}\p{M}])nya'tx galan yol tuky'i ichan(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])k'onti'l junan(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])ch'in junan(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])nya'tx galan qk'u'j(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])k'onti'l galan ichan(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:b'an )?nya'tx galan ichan(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:nya'tx galan nk'u'j|nya'tx galan)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  [/(?<![\p{L}\p{M}])k'onti'l galan(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  // Negative: awkward, uncomfortable, painful,
+  // meh. Bare adjectives stay anchored to the
+  // meeting or the person, so a workday
+  // ("aq'un") or a house never reads, and
+  // the film-subject guard above runs before
+  // the bare awkward form.
+  [/(?<![\p{L}\p{M}])(?:b'an )?b'is nk'u'j(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:b'an b'is|b'is)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:b'an )?xhcho'nal(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])ch'in galan(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise
+  // of the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which
+  // the again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])galan qk'u'j(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:b'an galan|galan) yol tuky'i ichan(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:b'an galan nk'u'j|galan nk'u'j)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:b'an galan ichan|galan ichan)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:b'an galan xjal|galan xjal)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:b'an galan|galan)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:b'an b'a'n ichan|b'a'n ichan)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting,
+  // or doing it again. Named forms first, then
+  // the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${TT_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function tektitekFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!TT_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(TT_NAMED_DECLINE_SEE, keep);
+    out = out.replace(TT_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of TT_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1586,7 +1806,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = tektitekFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1639,7 +1859,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = tektitekFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
