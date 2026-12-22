@@ -227,6 +227,14 @@ const ENCLOSED_WORDS: Record<string, string> = {
   "\u{1F1A0}": "5.1", "\u{1F1A1}": "7.1", "\u{1F1A2}": "22.2", "\u{1F1A3}": "60p", "\u{1F1A4}": "120p",
 };
 
+// Turned digits (↊ U+218A turned two, ↋ U+218B turned three) are the same kind of
+// gap in miniature: symbol glyphs with no NFKC decomposition, so the collapse
+// deletes them and an identifier, canary, canary shape, vocabulary phrase or
+// phone spelled with one ("maya-482↊", "AB-482↋-XYZ",
+// "212-555-010↊") folds with the digit missing and matches nothing,
+// while the same strings in ASCII block. Read each as the digit it shows.
+// The archaic Roman glyphs nearby (U+2180-U+2182, U+2185-U+2188) stay
+// untouched: letter-versus-value reading there is ambiguous.
 function decorativeLettersToAscii(s: string): string {
   return s
     .replace(/[\u{1F150}-\u{1F169}]/gu, c => String.fromCharCode(65 + c.codePointAt(0)! - 0x1f150))
@@ -242,7 +250,8 @@ function decorativeLettersToAscii(s: string): string {
     .replace(/[\u278A-\u2792]/gu, c => String(c.codePointAt(0)! - 0x2789))
     .replace(/[\u24EB-\u24F4]/gu, c => String(c.codePointAt(0)! - 0x24e0))
     .replace(/\u2793/gu, "10")
-    .replace(/[\u24FF\u{1F10B}\u{1F10C}]/gu, "0");
+    .replace(/[\u24FF\u{1F10B}\u{1F10C}]/gu, "0")
+    .replace(/[\u218A\u218B]/gu, c => (c === "\u218A" ? "2" : "3"));
 }
 
 function plain(s: string, formatChars: "" | " " = ""): string {
