@@ -39,7 +39,7 @@ const AGENT_PAUSE_CONFIRMATION_TYPE = "agent_pause_confirmation";
 function agentPauseConfirmationText(app: Pick<AppInfo, "name">, confirmation: Exclude<AgentPauseConfirmation, "PauseNotConfirmed">): string {
   return confirmation === "PauseConfirmedByReplyText"
     ? `Matching is paused on ${app.name}, as you asked. Say ‘resume matching’ when you want new introductions again.`
-    : `Matching on ${app.name} was paused, as you asked. To undo it, text ‘resume matching’ on the ${app.name} line. If you turned texts off, reply START first.`;
+    : `Matching on ${app.name} was paused, as you asked. To undo it, text ‘resume matching’ on the ${app.name} line. If you turned texts off, reply start first.`;
 }
 
 export async function recordAgentSignals(tx: SQL, o: {

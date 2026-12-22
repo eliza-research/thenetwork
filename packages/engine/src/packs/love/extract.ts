@@ -743,12 +743,12 @@ function readGoal(t: string, asked: OnboardField | undefined): Cand<Goal> | unde
       best = cand<Goal>("casual", s, m, /relationship/.test(m[0]) ? 0.8 : 0.95);
       x = x.slice(0, m.index) + " ".repeat(m[0].length) + x.slice(m.index + m[0].length);
     }
-    for (const m of all(/\b(?:long[- ]?term|ltr|something serious|someone serious|serious relationship|a relationship|relationship|real relationship|a partner|life partner|my person|future spouse|spouse|soulmate|love of my life|the one|marriage|to get married|to marry|marry|wife|husband|settle down|settling down|something real|something lasting|commitment|committed|monogam(?:y|ous)|forever person)\b/, x)) {
+    for (const m of all(/\b(?:long(?:er)?[- ]?term|ltr|something serious|someone serious|serious relationship|a relationship|relationship|real relationship|a partner|life partner|my person|future spouse|spouse|soulmate|love of my life|the one|marriage|to get married|to marry|marry|wife|husband|settle down|settling down|something real|something lasting|commitment|committed|monogam(?:y|ous)|forever person)\b/, x)) {
       if (negated(x, m.index, 4)) continue;
       if (/\b(?:out of|ended|ending|left|leaving|after|my last|ex)\b/.test(x.slice(Math.max(0, m.index - 20), m.index))) continue;
       const prefix = x.slice(0, m.index);
       const tail = x.slice(m.index + m[0].length);
-      const startsGoal = /^(?:something\s+|a\s+|an?\s+)?(?:long[- ]?term|ltr|serious|relationship|marriage)/.test(m[0]);
+      const startsGoal = /^(?:something\s+|a\s+|an?\s+)?(?:long(?:er)?[- ]?term|ltr|serious|relationship|marriage)/.test(m[0]);
       const bareStart = startsGoal && /^\s*(?:something\s+|a\s+|an?\s+)?$/.test(prefix);
       const affirmedStart = startsGoal
         && /^\s*(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)[,!\s]+(?:something\s+|a\s+|an?\s+)?$/.test(prefix)
@@ -763,7 +763,7 @@ function readGoal(t: string, asked: OnboardField | undefined): Cand<Goal> | unde
         && /^\s*(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)[,!\s]+$/.test(prefix)
         && /^(?:see(?:ing)? where (?:it|things) go(?:es)?|go with the flow)$/.test(m[0])
         && !/\b(?:distance|miles?|far|near|city|location|zip|neighborhood|area|men|women|man|woman|gender|age|older|younger|activities?|coffee|drinks|dinner|walk|smoking|smokers?|kids?|dealbreakers?|time|evenings?|weekends?|trans)\b/.test(tail);
-      if (!(bare || affirmedUnsure || /\b(?:casual|serious|relationship|long term|looking for|lookin for)\b/.test(s.text))) continue;
+      if (!(bare || affirmedUnsure || /\b(?:casual|serious|relationship|long(?:er)?[- ]?term|looking for|lookin for)\b/.test(s.text))) continue;
       if (best && best.start >= s.start) continue;
       best = cand<Goal>("unsure", s, m, 0.85);
     }

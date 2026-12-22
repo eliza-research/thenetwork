@@ -1924,7 +1924,12 @@ export class ConsentNetwork implements NetworkUnderTest {
     priorInboundAt: number, queueCofounderIntent?: (intent: Intent) => void, reportChoice?: PendingReportChoice) {
     const now = this.now();
     if (msg.keyword === "STOP") { m.optedOut = true; m.pendingInviteDraft = undefined; m.interruptionSurvey = undefined; this.dropMember(m.id, "opted out"); return; }
-    if (msg.keyword === "START") { m.optedOut = false; this.send(m, copy.stopWelcomeBack, { type: "info" }, "reply"); return; }
+    if (msg.keyword === "START") {
+      m.optedOut = false;
+      const matchingLive = this.matchingEnabled() || Boolean(this.opts.hubMatchingLive?.());
+      this.send(m, matchingLive ? this.copy.stopWelcomeBack : this.copy.stopWelcomeBackPaused, { type: "info" }, "reply", { immutableBody: true });
+      return;
+    }
     if (msg.keyword === "HELP") return;
     let body = msg.body.trim();
     // Classify first, the first message included (audit P1-4): the age policy runs before the
@@ -11511,7 +11516,11 @@ export class ConsentNetwork implements NetworkUnderTest {
       }
       return out;
     };
-    const leaks = this.guardCheck(o.relayContact ? text.split(o.relayContact).join(" ") : text, m.id, o.relayFrom, approvedContacts(text), o.publicVenueAddress);
+    const isExactStartCompliance = o.immutableBody === true
+      && (text === this.copy.stopWelcomeBack || text === this.copy.stopWelcomeBackPaused);
+    const leaks = isExactStartCompliance
+      ? []
+      : this.guardCheck(o.relayContact ? text.split(o.relayContact).join(" ") : text, m.id, o.relayFrom, approvedContacts(text), o.publicVenueAddress);
     if (leaks.length) {
       const fallback = [deliveredInviteJoins.length ? baseBody : undefined, o.fallback].find(value =>
         value !== undefined && !this.guardCheck(value, m.id, o.relayFrom, approvedContacts(value), o.publicVenueAddress).length);
@@ -11523,8 +11532,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       deliveredInviteJoins.length = 0;
     }
     // Never the same text to one member twice within 10 minutes (the judge's duplicate_send rule).
-    // Only plain texts are skipped; a send that changes state (onSent) is never silently dropped.
-    if (!fns.onSent && m.lastSent?.body === text && now - m.lastSent.at < DUPLICATE_WINDOW) {
+    // Only plain texts are skipped; a send that changes state (onSent) or an explicit carrier START reply is never silently dropped.
+    if (!isExactStartCompliance && !fns.onSent && m.lastSent?.body === text && now - m.lastSent.at < DUPLICATE_WINDOW) {
       this.ctx.log("send_skipped", { memberId: m.id, kind, reason: "duplicate" });
       return "refused";
     }

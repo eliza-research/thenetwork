@@ -86,7 +86,7 @@ export const apiMessages: Readonly<Record<ApiError, string>> = {
   conflict: "Those suggestions changed before your choices were saved. Reload and review them again.",
   invite_only: "You can join only with an invitation.",
   unauthorized: "Your session ended. Please log in again.",
-  stopped: "You texted STOP, so we did not change your lanes. Reply START to our text to resume, then try again.",
+  stopped: "You texted STOP, so we did not change your lanes. Reply start to our text to resume, then try again.",
   unknown: "Something went wrong. Nothing was changed. Please try again.",
 };
 

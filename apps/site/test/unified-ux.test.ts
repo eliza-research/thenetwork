@@ -14,7 +14,7 @@ import { initial as joinStart, step as joinStep } from "../../../packages/core/s
 const REPO = join(import.meta.dirname, "../../..");
 
 describe("unified UX regression tests", () => {
-  test("enrichLandingLinks never resurrects a hidden Use in iMessage button when messagesHref is empty", () => {
+  test("enrichLandingLinks never resurrects a hidden or try in SMS button when messagesHref is empty", () => {
     const hidden = landingLinks("Ntwrk", { messagesReady: false, textLine: "+18087881821" });
     expect(hidden.messagesHref).toBe("");
     const enrichedHidden = enrichLandingLinks(hidden, { utmSource: "ig", qrBatch: "SOHO-01" });

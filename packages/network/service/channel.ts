@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { SQL } from "@thenetwork/core/runtime/postgres";
-import { DAY, MINUTE, isCareerDomain, isCity, isLoveDomain, isFriendshipDomain, type Category, type City, type MemberId, type Presence, type TimeOption, type WorkIntroState } from "@thenetwork/core";
+import { DAY, MINUTE, UNDER_18_AGE_DECLINE, UNDER_MIN_AGE_DECLINE, isCareerDomain, isCity, isLoveDomain, isFriendshipDomain, type Category, type City, type MemberId, type Presence, type TimeOption, type WorkIntroState } from "@thenetwork/core";
+import { brandOf, copy as ntwrkCopy, copyFor, ELIZA_NOTICE } from "../src/copy.ts";
 import { plans } from "@thenetwork/engine";
 import { arrivalRelayDeliveryPrefix, blooioRecipientPolicy, nonVideoWorkIntro, bookedReminderKey, bookedReminderKind, bookedReminderWindow, crewFormedPrefix, crewOfferDeliveryPrefix, emptyIntentPrefix, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, meetupPivotDeliveryPrefix, noneYetPrefix, presentFor, replacementProbeKey, replacementProbePrefix, retryFoundPrefix, reviewApproved, standingRenewalPrefix, storedCrewFormedCurrent, storedCrewOfferCurrent, storedEmptyIntentCurrent, storedInterruptionSurveyCurrent, storedNoneYetCurrent, storedRetryFoundCurrent, storedStandingRenewalCurrent, storedWorkBounceCurrent, waitingNoticeDeliveryPrefix, weeklyCheckinDeliveryPrefix, workBouncePrefix, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
 import { noShowPingLateMin } from "@thenetwork/core/rules/meetupArrival";
@@ -11,7 +12,7 @@ import { RESCHEDULE_QUEUE_PREFIX, rescheduleNoticeCurrent, rescheduleOfferKey, r
 import { OutboundQueue, WAITING, type AppChecks, type ClaimCheck, type MessageKind, type QueueRow, type RecipientCheck } from "@thenetwork/blooio/queue";
 import { ChannelSendError, type Clock, type ChannelAdapter as ProviderAdapter, type StatusUpdate } from "@thenetwork/blooio/types";
 import type { NetworkRuntime } from "./runtime.ts";
-import { APPS } from "@thenetwork/platform/apps";
+import { APPS, type AppInfo } from "@thenetwork/platform/apps";
 import { isMemberInvitationLink } from "../src/invitation.ts";
 import { EXPECTED_INVITATION_PREFIX } from "./expected-invitation-store.ts";
 import { cofounderDeliveryIdPrefix } from "@thenetwork/core/rules/cofounderDispatch";
@@ -40,6 +41,32 @@ import { approvedVenueBookingLink, bookingNoticeRevision, venueBookingNoticeBase
 import { friendshipPlanOfferedWindows, friendshipPlanProbeDeliveryKey, friendshipPlanTimeOptions } from "../src/friendship-plan-time-choice.ts";
 import { BOOKING_GAP } from "../src/plans.ts";
 import { localDateParts, tzForCity } from "../src/outreach.ts";
+
+/**
+ * Fixed carrier/brand compliance replies contain zero member data. Exempting exact static
+ * templates prevents another member's private facet (e.g. "no networking-heavy events")
+ * from falsely parking mandatory HELP/STOP/START/leave/under-age compliance replies.
+ */
+function isStaticComplianceCopy(app: AppInfo, text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  if (trimmed === ELIZA_NOTICE || trimmed === UNDER_18_AGE_DECLINE || trimmed === UNDER_MIN_AGE_DECLINE) return true;
+  const checkApp = (candidate: AppInfo) => {
+    const c = candidate.id === "ntwrk" ? ntwrkCopy : copyFor(brandOf(candidate));
+    return trimmed === candidate.brand.help
+      || trimmed === candidate.brand.stop
+      || trimmed === candidate.brand.start
+      || trimmed === candidate.brand.stoppedHint
+      || trimmed === candidate.brand.leftHint
+      || trimmed === candidate.brand.underAge
+      || (candidate.brand.underAgeEs !== undefined && trimmed === candidate.brand.underAgeEs)
+      || trimmed === c.leftApp
+      || trimmed === c.notInApp
+      || trimmed === c.stopWelcomeBack
+      || trimmed === c.stopWelcomeBackPaused;
+  };
+  return checkApp(app) || Object.values(APPS).some(checkApp);
+}
 
 /** The apps' own domains: the Network's fixed copy names them ("you're in friends.help and peon.biz" / https://<domain>/connect), so the contact check allows them. */
 const OWN_DOMAINS = Object.values(APPS).flatMap(a => [`https://${a.domain}/connect`, `https://${a.domain}`, `www.${a.domain}`, a.domain]);
@@ -994,7 +1021,9 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       return !row.memberId && !rt.memberOf(row.to) ? { ok: true }
         : policy(row.to, { kind: row.kind, ...(row.oppId && !terminalNotice(row) ? { briefId: row.oppId } : {}), agentInitiated });
     },
+    trustedStaticCompliance: row => row.kind === "compliance" && isStaticComplianceCopy(rt.app, row.text),
     leaks: async row => {
+      if (row.kind === "compliance" && isStaticComplianceCopy(rt.app, row.text)) return {};
       const sender = rt.net.relaySenderOf(row.id), recipient = (row.memberId as MemberId | undefined) ?? rt.memberOf(row.to);
       const base = sender && recipient ? rt.net.leakSources([recipient], [sender]) : leaks(row.to);
       const digestLink = row.id.startsWith("ntf_") ? await rt.notificationHandoffUrl(row.id, row.text) : undefined;

@@ -486,7 +486,7 @@ describe("check_status isolation across apps", () => {
     const status = {
       app: "career",
       status: "stopped",
-      next_step: "Messages are stopped. To start again, text START to the line.",
+      next_step: "Messages are stopped. To start again, text start to the line.",
       manage_url: "mailto:help@ntwrk.party",
       enabled_domains: ["love"],
       available_domains: ["love", "friendship", "career"],

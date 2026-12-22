@@ -827,7 +827,7 @@ test("a repeat join checks this membership and offers a real solo next step whil
   const info = await ask("before-enrollment", "What is The Network?");
   expect(info).toMatchObject({ reason: "onboarding_asked", memberId: null, accountEligible: false, replyKind: "reply" });
   expect(info.replies.join(" ")).toMatch(/things to do.*people to meet/i);
-  expect(info.replies.at(-1)).toMatch(/JOIN NETWORK/);
+  expect(info.replies.at(-1)).toMatch(/join network/i);
   expect(info.replies.at(-1)).not.toMatch(/birthday|first name/i);
   expect(await service.accounts.personFor(phone)).toBeFalsy();
   expect(await ask("new", "join network")).toMatchObject({ outcome: "handled", reason: "onboarding_asked" });
@@ -905,7 +905,7 @@ test("a repeat join checks this membership and offers a real solo next step whil
     if (target === "friends") {
       const lookup = await send("about", "What is The Network?");
       expect(lookup.app).toBe("ntwrk");
-      expect(lookup.replies.at(-1)).toMatch(/JOIN NETWORK/);
+      expect(lookup.replies.at(-1)).toMatch(/join network/i);
       expect(lookup.replies.at(-1)).not.toMatch(/birthday|first name/i);
     }
     const reply = await send("status", "Any matches?");
@@ -1884,8 +1884,8 @@ test("a visitor can ask for a plan after signup prompts and a member can get hel
   expect(await say("PLAN FOR ME")).toMatch(/local public events|solo hour/i);
   expect(await service.accounts.personFor(phone)).toBeFalsy();
   expect(await say("Ari, 30")).toMatch(/friends, dating, work/i);
-  expect(await say("How can I contact support?")).toContain("HELP");
-  expect(await say("Can I get a copy of my data?")).toContain("HELP");
+  expect(await say("How can I contact support?")).toContain("text help");
+  expect(await say("Can I get a copy of my data?")).toContain("text help");
   expect(await say("Anything fun this week?")).toMatch(/home city/i);
   expect(await say("I want a quiet walk by myself. Please don’t introduce me to anyone.")).toMatch(/paused.+walk/i);
   expect(await say("Is matching on?")).toMatch(/you paused/i);

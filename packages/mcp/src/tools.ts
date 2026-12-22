@@ -871,7 +871,7 @@ const NEXT_TEXT: Record<NextStep, (a: McpApp, minor: MinorNotice | undefined) =>
   AcceptInvitation: a => `Invited. Reply to the invitation text or ${publicSignupUsesBrowser(a.id) ? `open ${publicSignupUrl(a)}.` : connectAgain(a)}`,
   ReplyToLastText: () => "Joining is not finished. Reply to the last text from the agent to finish.",
   AlreadySignedUp: (_a, minor) => (minor ? MINOR_SIGNED_UP[minor] : "You are signed up."),
-  TextStart: () => `Messages are stopped. To start again, text START to the line.`,
+  TextStart: () => `Messages are stopped. To start again, text start to the line.`,
   EmailSupport: a => `On hold. The person should email ${a.links.support.replace("mailto:", "")}.`,
 };
 

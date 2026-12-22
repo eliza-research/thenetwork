@@ -535,7 +535,7 @@ describe.skipIf(!pgAvailable)("simplified onboarding + unified flow + Google sta
     expect(t4.replies).toHaveLength(1);
     expect(t4.replies[0]).toMatch(/\d+ active members overall/);
     expect(t4.replies[0]).toContain("the Bay Area");
-    expect(t4.replies[0]).toContain("VOUCH");
+    expect(t4.replies[0]).toMatch(/\bvouch\b/i);
     expect(t4.replies[0]).toContain("https://ntwrk.party");
     expect(t4.replies[0]).not.toMatch(/Ryan|Daniel/i);
     expect(styleViolations(t4.replies[0]!, { contactAllow: ["https://ntwrk.party"] })).toEqual([]);
@@ -544,14 +544,14 @@ describe.skipIf(!pgAvailable)("simplified onboarding + unified flow + Google sta
     const t5 = expectHandled(await postSigned(daniel, "how does this work?"));
     expect(t5.replies).toHaveLength(1);
     expect(t5.replies[0]).toContain("https://ntwrk.party/connect");
-    expect(t5.replies[0]).toContain("SHOW MY NETWORK PROFILE");
+    expect(t5.replies[0]).toContain("see your profile");
     expect(t5.replies[0]).not.toMatch(/solo idea|PLAN FOR ME/i);
     expect(styleViolations(t5.replies[0]!, { contactAllow: ["https://ntwrk.party/connect"] })).toEqual([]);
 
     // 6. Daniel Turn 6: "how do I invite a friend?" -> plain-English vouch + share instructions
     const t6 = expectHandled(await postSigned(daniel, "how do I invite a friend?"));
     expect(t6.replies).toHaveLength(1);
-    expect(t6.replies[0]).toContain("VOUCH +1...");
+    expect(t6.replies[0]).toContain("vouch +1...");
     expect(t6.replies[0]).toContain("https://ntwrk.party");
     expect(styleViolations(t6.replies[0]!, { contactAllow: ["https://ntwrk.party"] })).toEqual([]);
 
@@ -788,7 +788,8 @@ describe.skipIf(!pgAvailable)("simplified onboarding + unified flow + Google sta
     const invReply = (await outboundBodies(member.id)).at(-1)!;
     expect(invReply).toContain("Shaw");
     expect(invReply).toContain("https://ntwrk.party");
-    expect(invReply).toContain("VOUCH");
+    expect(invReply).toContain('"vouch"');
+    expect(invReply).not.toContain("VOUCH");
     expect(invReply).not.toContain("How long and how well");
     expect(invReply).not.toContain("CONFIRM INVITE");
     expect(invReply).not.toContain("SKILL.md#invite=");

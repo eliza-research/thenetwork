@@ -267,6 +267,7 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   minorConcierge: (topic: string, ideas: string) => `For ${topic}, ${ideas}. Happy to suggest more anytime.`,
   emptyIntentFollowup: "I haven't found a match I can offer yet. Text “Show me public events” for ideas you can try on your own.",
   stopWelcomeBack: "Welcome back. I'll only reach out when something looks worth it.",
+  stopWelcomeBackPaused: "Welcome back — messages are back on. New introductions are paused here right now, so I'll stay quiet until they open and you can chat anytime.",
   // Plans (plans v1.1). The probe itself is the engine's buildPlanProbe (no names, leak-checked).
   /** The booked plan, sent only once enough people said yes: names, time, public place, own way. Silence for 48 hours = in. */
   planBooked: (activity: string, others: string[], venue: string, when: string, offer = false) =>
@@ -287,8 +288,8 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   /** First message from someone who is not a member of an open app. */
   joinAsk: (minAge: number) => b.name === "the Network"
     ? (minAge >= 18
-      ? `Hey, I'm Eliza — your AI agent for The Network. I help you meet people worth your time for friends, dating, or work, right here in this thread. To join (${minAge}+), reply with your first name, year born, and zip code or city. (Msg & data rates may apply; STOP to opt out, HELP for help.)`
-      : `Hey, I'm Eliza — your AI agent for The Network. To join (${minAge}+), reply with your first name, birthday (month, day and year), and home city. Message frequency varies; msg & data rates may apply. STOP to opt out, HELP for help.`)
+      ? `Hey, I'm Eliza — your AI agent for The Network. I help you meet people worth your time for friends, dating, or work, right here in this thread. To join (${minAge}+), reply with your first name, year born, and zip code or city. (Msg & data rates may apply; STOP to opt out, or help for info.)`
+      : `Hey, I'm Eliza — your AI agent for The Network. To join (${minAge}+), reply with your first name, birthday (month, day and year), and home city. Message frequency varies; msg & data rates may apply. STOP to opt out, or help for info.`)
     : (minAge >= 18
       ? `Hi, I'm ${b.agent} (an AI). To join ${b.name} (${minAge}+), reply with your first name, year born, and zip code (or city). Reply STOP anytime to opt out.`
       : `Hi, I'm ${b.agent} (an AI). To join ${b.name}, reply with your first name and your birthday (month, day and year). You need to be ${minAge} or older. Reply STOP anytime to opt out.`),
