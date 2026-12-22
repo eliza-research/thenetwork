@@ -15,7 +15,7 @@ describe("friendship plan time options", () => {
       { id:`ver-${i}`, memberId:id, kind:"fact" as const, value:"verified", tags:["verify:age:pass","verify:liveness:pass"], scope:"agent_private" as const, provenance:"inferred" as const, confidence:1 },
     ]);
     const presence: Presence[] = ids.map(id=>({memberId:id,city:"nyc",type:"home",areas:["SoHo"]}));
-    const inp: EngineInput = { now:NOW, members, facets, intents:[], presence, edges:[["m1","m2"],["m1","m3"],["m2","m3"]].map(([a,b])=>({from:a,to:b,kind:"would_interact_again",at:NOW-2*DAY})), recentProposals:[] };
+    const inp: EngineInput = { now:NOW, members, facets, intents:[], presence, edges:[["m1","m2"],["m1","m3"],["m2","m3"]].map(([a,b])=>({from:a,to:b,kind:"would_interact_again" as const,at:NOW-2*DAY})), recentProposals:[] };
     const w = new World(inp, resolveConfig({seed:1}), localEmbed, friendshipPack);
     const evidence = new Map<string,PlanEvidence>(ids.map(id=>[id,{memberId:id,standing:[{byDay:[2,6],startHour:8,endHour:22,source:"onboarding",statedAt:NOW-DAY}],history:[],quietHours:[22,8],tz:"America/New_York"}]));
     const venue: Venue = { id:"cafe", city:"nyc", area:"SoHo", name:"Cafe", activities:["coffee_crawl","board_game_cafe","restaurant_dinner"], priceTier:1, ageMin:0, hours:{weekday:[8,22],weekend:[8,22]}, public:true, source:"curated", allAges:true, adultPlans:true, alcoholOptional:true, isBarOnly:false, isAlcoholCentric:false, noiseLevel:"conversational", safetyScore:9, transitScore:4, walkInGroupCapacity:12 };
