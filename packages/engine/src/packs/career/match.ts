@@ -208,7 +208,7 @@ function employerResponsivenessDelta(w: World, jobId: MemberId): number {
       const countsAsSent = candAccepted || empAnswered;
       if (!countsAsSent) continue;
       const marker = r.id.indexOf(":fb:");
-      const key = `${seat}\0${r.opportunityId ?? (marker < 0 ? r.id : r.id.slice(0, marker))}`;
+      const key = `${seat}\0${cand}\0${r.opportunityId ?? (marker < 0 ? r.id : r.id.slice(0, marker))}`;
       const seen = applications.get(key);
       if (seen) seen.answered ||= empAnswered;
       else applications.set(key, { seat, answered: empAnswered });
