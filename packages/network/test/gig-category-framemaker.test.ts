@@ -27,6 +27,9 @@ test("the worker requested determines the category and count", () => {
   expect(parseGigPosting("post a gig: need a helper for two framemakers").category).toBeUndefined();
   expect(parseGigPosting("post a gig: need a helper for two framemakers").slots).toBeUndefined();
   expect(parseGigPosting("post a gig: need a helper for framemakers").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for a framemaker").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for the framemakers").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for my framemakers").category).toBeUndefined();
   expect(parseGigPosting("post a gig: no framemakers needed").category).toBeUndefined();
   expect(parseGigPosting("post a gig: no framemaking needed").category).toBeUndefined();
   expect(parseGigPosting("post a gig: no frame-making needed").category).toBeUndefined();
