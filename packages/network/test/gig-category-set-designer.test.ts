@@ -56,6 +56,10 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("Need a set designer?")).toBe(false);
 });
 
+test("audience-only set designers do not set the category", () => {
+  expect(parseGigPosting("post a gig: need a helper for two set designers").category).toBeUndefined();
+});
+
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
