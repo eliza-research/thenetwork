@@ -62,14 +62,7 @@ export async function createTrajectorySystem(options: TrajectorySystemOptions): 
   let blobStore = options.blobStore;
   if (!blobStore) {
     try {
-      const fromEnv = trajectoryBlobStoreFromEnv(env);
-      if (fromEnv.kind !== "memory") {
-        blobStore = fromEnv;
-      } else if (devShortcutsAllowed(env)) {
-        blobStore = new LocalFsTrajectoryBlobStore(resolve(options.defaultLocalDir ?? "runs/trajectories"));
-      } else {
-        blobStore = new MemoryTrajectoryBlobStore();
-      }
+      blobStore = trajectoryBlobStoreFromEnv(env);
     } catch (err) {
       log(`[trajectory] blob store env config invalid, using fallback: ${(err as Error).message}`);
       blobStore = devShortcutsAllowed(env)
