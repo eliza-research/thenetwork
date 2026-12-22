@@ -54,6 +54,11 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("Need a fortune teller?")).toBe(false);
 });
 
+test("bare no-longer refusal for fortune tellers", () => {
+  expect(parseGigPosting("post a gig: fortune tellers no longer needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: fortune telling no longer required").category).toBeUndefined();
+});
+
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
