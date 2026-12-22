@@ -98,7 +98,7 @@ import {
   reliabilityRecoveryInfo,
   type ReliabilityRecoveryInfo,
 } from "../src/member-reliability.ts";
-import { memberCommandOwner, memberQuestion, publicNetworkAnswer, reliabilityDisputeCommand, vouchMemberCommand } from "./member-command.ts";
+import { memberCommandOwner, memberQuestion, networkQaCommand, publicNetworkAnswer, reliabilityDisputeCommand, vouchMemberCommand } from "./member-command.ts";
 import { formatIssueVouchReply, formatMyVouchesReply, VouchingStore } from "./vouching-store.ts";
 import type { NetworkVouchingModeSetting } from "../src/vouching-modes.ts";
 import { participationCommand, saveParticipationControl } from "./participation-controls.ts";
@@ -159,7 +159,7 @@ import { peerOpportunityContactRestricted } from "./peer-opportunity-admission.t
 import { parseRescheduleCommand, RESCHEDULE_QUEUE_PREFIX } from "../src/rescheduling.ts";
 import { tzForCity } from "../src/outreach.ts";
 import { interruptionFeedbackAnswer } from "../src/interruption-feedback.ts";
-import { APP_IDS, APPS, DEFAULT_SLA_HOURS, defaultDomainsForBrand, DOMAIN_ALIAS_PATTERNS, isAppId, keywordApp, enrollmentApps, parseDomainCommand, parseJoinWithDraft, POWERED_BY, prefixedAppDomain, splitNetworkId, stagingSiteOrigins, type AppId, type AppInfo, type DomainCommand } from "@thenetwork/platform/apps";
+import { APP_IDS, APPS, DEFAULT_SLA_HOURS, defaultDomainsForBrand, DOMAIN_ALIAS_PATTERNS, isAppId, keywordApp, enrollmentApps, parseDomainCommand, parseJoinWithDraft, prefixedAppDomain, splitNetworkId, stagingSiteOrigins, type AppId, type AppInfo, type DomainCommand } from "@thenetwork/platform/apps";
 import { ZIPS } from "../../engine/src/packs/love/zips.ts";
 import { extractSmsAttribution } from "@thenetwork/platform/attribution-tag";
 import { handleGtmBridgeRequest, isBridgeDigestSuppressed, isGtmBridgePath, recordBridgeSuppressionDigest } from "./gtm-bridge.ts";
@@ -380,23 +380,43 @@ const DEV_HASH_KEY = "dev-only-platform-hash-key";
 export const PERSON_DAILY_CAP = personDailyCap;
 /** A pending text flow (a join, "what are you looking for?", a SHARE offer) is forgotten after a day. */
 const PENDING_MS = DAY;
-/**
- * The SMS disclosure in the question whose answer opts the person in to more apps (audit: the
- * looking-for consent stored a question with no frequency, rates or STOP; the web join needs them).
- */
-const LOOKING_FOR_DISCLOSURE = "Each app you pick will text you about it. Message frequency varies. Message and data rates may apply. Reply STOP to stop, HELP for help.";
-/** The Network's question after a join with no keyword (founder decision 2). */
-export const LOOKING_FOR_ASK = `What are you looking for? Reply FRIENDSHIP to join friends.help, LOVE to join slop.date or CAREER to join peon.biz. ALL THREE joins each service. SKIP keeps just The Network. ${LOOKING_FOR_DISCLOSURE} ${POWERED_BY}`;
-export const LOOKING_FOR_ASK_MINOR = `What are you looking for? Since you're under 18, I can help you find friends. Friends.help can suggest activities. Reply FRIENDSHIP to start. SKIP keeps just The Network. ${LOOKING_FOR_DISCLOSURE} ${POWERED_BY}`;
+/** The Network's question after a join with no keyword (single-thread conversational opt-in). */
+export const LOOKING_FOR_ASK =
+  "What are you open to — friends, dating, work, or a mix? Everything happens right here in this thread. Reply with what you'd like to opt into (or say skip to keep it open and chat).";
+export const LOOKING_FOR_ASK_MINOR =
+  "Since you're under 18, I can help you find friends and local activities right here in this thread. Reply FRIENDSHIP to start. Or say skip to keep it open and chat.";
 export const lookingForAsk = (age: number | undefined) => (canBeMatched(age) ? LOOKING_FOR_ASK : LOOKING_FOR_ASK_MINOR);
-const listApps = (apps: AppInfo[]) => apps.map(a => a.domain).join(apps.length === 2 ? " and " : ", ");
+const LANE_LABEL: Record<AppId, string> = {
+  ntwrk: "The Network",
+  friendship: "friends",
+  love: "dating",
+  career: "work",
+};
+const listLanes = (apps: AppInfo[]) => {
+  const names = apps.map(a => LANE_LABEL[a.id] ?? a.name);
+  if (names.length <= 1) return names[0] ?? "The Network";
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  return `${names.slice(0, -1).join(", ")}, and ${names.at(-1)}`;
+};
+const QA_CITY_LABEL: Readonly<Record<string, string>> = {
+  nyc: "New York",
+  sf: "the Bay Area",
+  la: "Los Angeles",
+  chicago: "Chicago",
+  miami: "Miami",
+};
 const SKEPTICAL_JOIN_RE = /\b(?:who is this|who are you|what is this|is this (?:a )?(?:scam|spam|bot|legit|real)|why do you need (?:my )?(?:age|birthday|dob|name)|what do you do with my (?:data|info|number)|how did you get my number|are you (?:a )?(?:bot|ai|real))\b/i;
 
 const SKEPTICAL_JOIN_PRIVACY_REPLY = "I'm Eliza, an AI matchmaker for real-world introductions—your details stay private, nothing is posted publicly, and you can text STOP anytime. If you'd like to join, reply with your first name, year born, and zip code (or city).";
 
 const ALL_LAUNCH_CITIES_HOME_ASK = "Tell me your zip code or city (New York, San Francisco / Bay Area, Los Angeles, Chicago, or Miami), along with your first name and year born.";
-export const enrolledText = (apps: AppInfo[], allowConnect = true) =>
-  `Done: you're in ${listApps(apps)} — just text me here like normal, no need to type app names. What are you hoping to find right now (who you'd like to meet, or what you're into)?${allowConnect ? " Optional: build your profile faster at https://ntwrk.party/connect." : ""} ${POWERED_BY}`;
+export const enrolledText = (apps: AppInfo[], allowConnect = true) => {
+  const lanes = listLanes(apps);
+  if (!allowConnect) {
+    return `You're set for ${lanes} right here. Everything stays private, and you can text me anytime about what you're into or local ideas.`;
+  }
+  return `You're set for ${lanes} right here. I'll ping you when I spot someone worth your time (double opt-in — nobody sees your info unless you both say yes). Stay with chat here or add context at https://ntwrk.party/connect for sharper, more unique matches. Text me anytime — what you're into, who you want to meet, or ask anything.`;
+};
 /** Safety on every app (safety@* or admin@*): what a hold on other apps and a ban need. */
 const crossAppSafety = (u: StaffUser) => hasEverywhere(u, "safety") || hasEverywhere(u, "admin");
 /** Staff review actions the API takes, and the reason codes (PRD 32.8 and the per-app lists). */
@@ -4735,9 +4755,22 @@ export class NetworkService implements RuntimeHost {
             });
             if (!answersServiceOffer(parent !== undefined, matchesOffer, otherQuestion)) return;
             if (!wants.length) {
-              if (answer === "skip") await this.people.deletePending(this.phoneKey(e164), "looking_for", "ntwrk");
-              if (turn) turn.serviceChoiceAnswered = true;
-              return;
+              if (answer === "skip") {
+                await this.people.deletePending(this.phoneKey(e164), "looking_for", "ntwrk");
+                await rt.unitOfWork(n => { n.markOnboarded(memberId); });
+              }
+              if (turn) {
+                turn.serviceChoiceAnswered = true;
+                return;
+              }
+              return rt.unitOfWork(async n => {
+                const body = await rt.scoped(tx => this.membershipReply(tx, rt, memberId, e164, ev.text, n.matchingEnabled()));
+                if (!body) return "handled" as const;
+                rt.unit.inbound = { id: rowId, member_id: memberId, direction: "inbound", channel: ev.transport === "sms" ? "sms" : "imessage", body: ev.text, status: "received", type: null, opportunity_id: null, proactive: false, system: false, ts: new Date(this.clock.now()) };
+                const links = body.includes("https://ntwrk.party/connect") ? ["https://ntwrk.party/connect"] : [];
+                rt.guardedSystemReply(memberId, `sys:${rowId}`, body, "membership_status", links);
+                return "handled" as const;
+              });
             }
             return this.enroll(rt, memberId, e164, wants, ev, rowId);
           });
@@ -4806,6 +4839,7 @@ export class NetworkService implements RuntimeHost {
    * first contact gets it. It enrolls nobody: joining still needs the age check and the opt-in.
    */
   private async elizaNotice(app: AppInfo, e164: string, ev: Extract<ChannelEvent, { kind: "message" }>, rowId: string): Promise<void> {
+    if (this.env.NETWORK_ELIZA_TAKEOVER_NOTICE !== "1") return;
     const turn = this.inboundTurn();
     let nonMember = !!turn && (await this.memberApps(e164)).length === 0;
     for (const other of this.runtimes.values()) {
@@ -5341,17 +5375,31 @@ export class NetworkService implements RuntimeHost {
     const binding = await memberCommandOwner(tx, this.accountsFor(tx), { app: rt.app, memberId, e164 });
     if (!binding?.member || this.runtimeForHome(rt.app.id, binding.member.home_city) !== rt) return;
     const question = memberQuestion(text);
+    const paused = effectiveParticipation(binding.member, this.clock.now()).state === "paused";
+    const regionOn = (rt.matchingAllowed && matching && binding.member.home_city === rt.city)
+      || (rt.app.id === "ntwrk" && this.anyLaneMatchingLive(binding.member.home_city ?? rt.city));
+    if (question?.kind === "skip" || question?.kind === "undecided") {
+      const age = await this.accountsFor(tx).lowestAge(e164, binding.person);
+      if (!canBeMatched(age)) {
+        return question.kind === "skip"
+          ? "All good — you're in The Network without joining a lane yet. Everything stays private, and you can chat with me here anytime or say friends later."
+          : "No rush — I didn't add a lane yet. Everything stays private, and you can chat with me here anytime or say friends later.";
+      }
+      if (question.kind === "skip") {
+        return regionOn && !paused
+          ? "All good — you're in The Network with no specific lane yet. I'll ping you here when someone is worth your time (double opt-in, nothing shared unless you both say yes). Stick with chat here or add context at https://ntwrk.party/connect for sharper, more unique matches — and jump into friends, dating, or work whenever you're ready."
+          : "All good — you're in The Network with no specific lane yet (double opt-in once introductions open here, nothing shared unless you both say yes). Stick with chat here or add context anytime at https://ntwrk.party/connect, and jump into friends, dating, or work whenever you're ready.";
+      }
+      return "No rush — I didn't add a lane yet. Stick with chat here or add context anytime at https://ntwrk.party/connect, and jump into friends, dating, or work whenever you're ready.";
+    }
     const info = question && publicNetworkAnswer(question.kind);
     if (info) return info;
     if (question?.kind === "membership") return "You’re a member of The Network. To check your saved details, text SHOW MY NETWORK PROFILE. Ask MY DOMAINS for your active categories.";
     if (question?.kind === "choice") {
       const age = await this.accountsFor(tx).lowestAge(e164, binding.person);
-      const next = canBeMatched(age) ? "Friendship is for activities, Love is for dating, and Career is for work." : "Friends helps with shared activities.";
-      return `${next} I didn’t enroll you. You can skip these extras and ask for a solo idea.`;
+      const next = canBeMatched(age) ? "Friends is for hangouts and activities, Dating is for romance, and Work is for career and projects." : "Friends is for shared activities.";
+      return `${next} Everything happens right here in this thread, and I didn't add any lane — reply with what you want or say skip anytime.`;
     }
-    const paused = effectiveParticipation(binding.member, this.clock.now()).state === "paused";
-    const regionOn = (rt.matchingAllowed && matching && binding.member.home_city === rt.city)
-      || (rt.app.id === "ntwrk" && this.anyLaneMatchingLive(binding.member.home_city ?? rt.city));
     const status = !regionOn
       ? paused ? "You paused introductions. New introductions are also paused here." : "New introductions are paused here."
       : paused ? "You paused introductions. Say “resume matching” to turn them back on."
@@ -5407,7 +5455,8 @@ export class NetworkService implements RuntimeHost {
         if (membership?.memberId !== memberId || membership.state !== "active" || membership.review !== null) return "ignored";
       }
       const directNetwork = signedDirect && !reportReply && rt.app.id === "ntwrk" && !ev.mediaUrls?.length;
-      const question = directNetwork ? memberQuestion(ev.text) : undefined;
+      const qaCmd = commandText && !ev.mediaUrls?.length ? networkQaCommand(ev.text) : undefined;
+      const question = directNetwork && !qaCmd ? memberQuestion(ev.text) : undefined;
       const soloQuestion = question?.kind === "solo";
       const bareChoice = question?.kind === "choice" && "bare" in question && question.bare === true;
       const offerOnly = question?.kind === "skip" || question?.kind === "undecided" || bareChoice;
@@ -5420,7 +5469,8 @@ export class NetworkService implements RuntimeHost {
           const body = await this.membershipReply(tx, rt, memberId, signedDirect.from, ev.text, n.matchingEnabled());
           if (!body) return;
           rt.unit.inbound = inbound;
-          rt.guardedSystemReply(memberId, `sys:${rowId}`, body, "membership_status");
+          const links = body.includes("https://ntwrk.party/connect") ? ["https://ntwrk.party/connect"] : [];
+          rt.guardedSystemReply(memberId, `sys:${rowId}`, body, "membership_status", links);
         };
         return "membership_status" as const;
       }
@@ -6083,7 +6133,80 @@ export class NetworkService implements RuntimeHost {
           rt.unit.inbound = inbound;
           (rt.unit.collectedPublicLinks ??= new Map()).set(`sys:${rowId}`, [connectUrl]);
           rt.system(memberId, `sys:${rowId}`, body, "reply", "info");
+          rt.replyingTo = undefined;
           return "handled" as const;
+        }
+      }
+      if (qaCmd) {
+        const e164 = normalizePhone(ev.from);
+        const person = e164 && (await this.accounts.personFor(e164));
+        const own = person && (await this.accounts.activeMembership(rt.app, { e164: e164!, personId: person.id }));
+        const currentMember = n.memberList().find(m => m.id === memberId);
+        if (e164 && own && own.membership.memberId === memberId && !currentMember?.optedOut) {
+          const age = await this.accounts.lowestAge(e164, own.person);
+          const adult = canBeMatched(age);
+          const minorNeedsNotice = !adult && currentMember?.minorScopeToldAt === undefined;
+          if (!minorNeedsNotice) {
+            const connectUrl = "https://ntwrk.party/connect";
+            const shareUrl = "https://ntwrk.party";
+            const homeCity = homeCityOf(own.membership.profile.homeCity) ?? rt.city;
+            const regionOn = (rt.matchingAllowed && n.matchingEnabled())
+              || (rt.app.id === "ntwrk" && this.anyLaneMatchingLive(homeCity));
+            let body: string;
+            const publicLinks: string[] = [];
+            if (qaCmd.kind === "stats") {
+              const targetCity = qaCmd.city ?? homeCity;
+              const cityLabel = QA_CITY_LABEL[targetCity] ?? targetCity;
+              const [counts] = await this.sql<{ total_members: number; city_members: number }[]>`
+                select
+                  count(distinct m.person_id)::int as total_members,
+                  count(distinct m.person_id) filter (where coalesce(m.profile->>'homeCity', '') = ${targetCity})::int as city_members
+                from platform.memberships m
+                join platform.people p on p.id = m.person_id
+                where m.state = 'active' and p.deleted_at is null
+              `;
+              const total = counts?.total_members ?? 0;
+              const inCity = counts?.city_members ?? 0;
+              const totalText = total <= 1
+                ? "you're one of the first active members here"
+                : `${total} active members overall`;
+              const cityBit = inCity >= 2
+                ? `, including ${inCity} in ${cityLabel}`
+                : total > 1
+                  ? `, and we're still building density in ${cityLabel}`
+                  : "";
+              if (adult) {
+                body = `The Network is live and growing — ${totalText}${cityBit}. Profiles stay private and every intro is double opt-in. Bring trusted friends in with VOUCH or by sharing ${shareUrl}.`;
+                publicLinks.push(shareUrl);
+              } else {
+                body = `The Network is live and growing — ${totalText}. Profiles stay private.`;
+              }
+            } else if (qaCmd.kind === "how_it_works") {
+              if (!adult) {
+                body = "You can chat with me naturally about what you're into or local all-ages ideas. Everything stays private, and you can text SHOW MY NETWORK PROFILE or PAUSE anytime.";
+              } else if (regionOn) {
+                body = `Just text me naturally about who you want to meet or what you're into — I look in the background and only intro when both people say yes. Optional: connect an AI prompt or Google at ${connectUrl} for sharper matches. Commands anytime: VOUCH, SHOW MY NETWORK PROFILE, or PAUSE.`;
+                publicLinks.push(connectUrl);
+              } else {
+                body = `Text me naturally about what you're into — intros are paused in your area right now, and once live every intro is double opt-in. Optional: add context via an AI prompt or Google at ${connectUrl}. Commands anytime: VOUCH, SHOW MY NETWORK PROFILE, or PAUSE.`;
+                publicLinks.push(connectUrl);
+              }
+            } else {
+              if (!adult) {
+                body = "Personal invite links and vouching are for adults 18+. Friends can still check out The Network on their own.";
+              } else if (this.vouching.activeMode()) {
+                body = `Easy — text VOUCH +1... with their number (or MY VOUCHES to check your balance), share ${shareUrl}, or say "Invite my friend <Name>" for a personal invite link.`;
+                publicLinks.push(shareUrl);
+              } else {
+                body = `Easy — share ${shareUrl} so they can join directly, or say "Invite my friend <Name>" for a personal invite link. When vouching is on, you can also text VOUCH +1...`;
+                publicLinks.push(shareUrl);
+              }
+            }
+            rt.unit.inbound = inbound;
+            rt.guardedSystemReply(memberId, `sys:${rowId}`, body, "info", publicLinks);
+            rt.replyingTo = undefined;
+            return "handled" as const;
+          }
         }
       }
       const read = commandText ? profileReadRequest(ev.text, this.apps) : undefined;
@@ -6781,7 +6904,7 @@ export class NetworkService implements RuntimeHost {
     if (question || (p?.age != null && !p.name && /[?？]/u.test(ev.text) && statedAge === undefined) || (sharedNetwork && /[?？]/u.test(ev.text) && statedAge === undefined)) {
       if (floor !== undefined && !canJoinApp(floor, app)) return declineAge(false);
       const info = sharedNetwork && this.inboundTurn() && question && !ev.mediaUrls?.length
-        ? publicNetworkAnswer(question.kind) ?? (question.kind === "choice" ? "Each optional service has separate texts. I haven’t signed you up." : "I need an active Network membership to check introductions.")
+        ? publicNetworkAnswer(question.kind) ?? (question.kind === "choice" ? "Friends, dating, and work all happen right here in this thread — nothing is added without your say-so." : "I need an active Network membership to check introductions.")
         : undefined;
       const prompt = info ? "To start signup, text JOIN NETWORK." : p?.age != null && !p.name ? c.joinNeedName : ask;
       const { count } = await this.people.hit(`join_ask:${app.id}:${key}`, DAY, t);
@@ -6880,7 +7003,7 @@ export class NetworkService implements RuntimeHost {
       const matchingLive = rt.matchingAllowed || (app.id === "ntwrk" && this.anyLaneMatchingLive(homeCity ?? rt.city));
       const greeting = matchingLive
         ? `Hi ${name}, you’re in ${app.name}.`
-        : `Hi ${name}, you’re in ${app.name}. New introductions are paused. Ask “Anything fun this week?” for a solo idea.`;
+        : `Hi ${name}, you’re in ${app.name}. New introductions are paused here right now, though you can still chat anytime.`;
       await rt.unitOfWork(async n => {
         n.registerJoined(membership.memberId as MemberId);
         rt.unit.inbound = { id: rowId, member_id: membership.memberId, direction: "inbound", channel: ev.transport === "sms" ? "sms" : "imessage", body: ev.text, status: "received", type: null, opportunity_id: null, proactive: false, system: false, ts: new Date(t) };
@@ -6975,7 +7098,7 @@ export class NetworkService implements RuntimeHost {
         n.markInterviewAsked(memberId);
         (rt.unit.collectedPublicLinks ??= new Map()).set(`sys:${rowId}`, ["https://ntwrk.party/connect"]);
       }
-      rt.system(memberId, `sys:${rowId}`, joined.length ? enrolledText(joined, allowConnect) : "I didn’t add another service. You can stay here and tell me who you'd like to meet or ask for a plan.", "reply", "info");
+      rt.system(memberId, `sys:${rowId}`, joined.length ? enrolledText(joined, allowConnect) : "I didn't add a new lane. Everything stays private here — text me anytime about what you're into or local ideas.", "reply", "info");
       return "handled" as const;
     });
   }

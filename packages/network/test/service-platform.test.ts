@@ -54,7 +54,7 @@ function service(clock: SimClock, more: Partial<ServiceOptions> = {}) {
   const directs: Direct[] = [];
   const otp = new FakeOtp();
   const s = new NetworkService({
-    url: URL_, clock, instance: "platform", log: () => {}, env: { PLATFORM_ENV: "dev" }, networks: NETS,
+    url: URL_, clock, instance: "platform", log: () => {}, env: { PLATFORM_ENV: "dev", NETWORK_ALLOW_MINORS: "1" }, networks: NETS,
     tokens: "admin:adm-tok,reviewer:rev-tok", webhookSecret: SECRET, webhookSecrets: { friendship: APP_SECRET, love: APP_SECRET },
     network: { seed: 1 }, publicApi: { otp, minStartMs: 0, minVerifyMs: 0 },
     adapter: (_net, rt) => {
@@ -183,8 +183,9 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     expect(a.directs.at(-1)).toEqual({ app: "ntwrk", to: mo, body: copyFor(brandOf(APPS.ntwrk)).joinAsk(13) });
     expect(await text(a.s, clock, mo, "Mo, 30")).toBe("joined");
     const nm = (await memberOf("ntwrk", mo))!;
-    expect((await outbound(nm.id)).map(m => m.body)).toContain(LOOKING_FOR_ASK);
-    expect(LOOKING_FOR_ASK).toContain(POWERED_BY);
+    expect((await outbound(nm.id)).some(m => m.body.includes(LOOKING_FOR_ASK))).toBe(true);
+    expect(LOOKING_FOR_ASK).not.toMatch(/friends\.help|slop\.date|peon\.biz|Each app you pick|Message frequency varies/i);
+    expect(LOOKING_FOR_ASK).not.toContain(POWERED_BY);
     expect(await count(sql`select count(*)::int as n from platform.pending_texts where kind = 'looking_for'`)).toBe(1);
     await a.s.close();
 
@@ -195,7 +196,8 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
       .toEqual(["friendship:active", "love:active", "ntwrk:active"]);
     for (const app of ["friendship", "love"] as AppId[]) expect((await memberOf(app, mo))!).toMatchObject({ account_status: "active", age: 30 });
     expect((await outbound(nm.id)).at(-1).body).toBe(enrolledText([APPS.love, APPS.friendship].sort((x, y) => ["friendship", "love"].indexOf(x.id) - ["friendship", "love"].indexOf(y.id))));
-    expect((await outbound(nm.id)).at(-1).body).toContain(POWERED_BY);
+    expect((await outbound(nm.id)).at(-1).body).not.toContain(POWERED_BY);
+    expect((await outbound(nm.id)).at(-1).body).not.toMatch(/friends\.help|slop\.date|peon\.biz/i);
     expect(await count(sql`select count(*)::int as n from platform.pending_texts`)).toBe(0);
     // The consent per app names the question the person answered.
     expect((await sql`select app_id, source, wording from platform.consent_events where e164 = ${mo} and source = 'looking_for' order by app_id`).map((r: any) => [r.app_id, r.wording]))
@@ -205,11 +207,11 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     const kai = newPhone();
     await text(b.s, clock, kai, "hi");
     expect(await text(b.s, clock, kai, "Kai 15")).toBe("joined");
-    // The question a minor gets never mentions love, and its consent wording carries the SMS disclosure.
+    // The question a minor gets never mentions love or sister domains.
     const kn = (await memberOf("ntwrk", kai))!;
-    expect((await outbound(kn.id)).map(m => m.body)).toContain(LOOKING_FOR_ASK_MINOR);
-    expect(LOOKING_FOR_ASK_MINOR).not.toMatch(/love/i);
-    for (const t of [LOOKING_FOR_ASK, LOOKING_FOR_ASK_MINOR]) expect(t).toMatch(/Message frequency varies\. Message and data rates may apply\. Reply STOP to stop, HELP for help\./);
+    expect((await outbound(kn.id)).some(m => m.body.includes(LOOKING_FOR_ASK_MINOR))).toBe(true);
+    expect(LOOKING_FOR_ASK_MINOR).not.toMatch(/\b(love|work|dating|both)\b|friends\.help|slop\.date|peon\.biz/i);
+    for (const t of [LOOKING_FOR_ASK, LOOKING_FOR_ASK_MINOR]) expect(t).toMatch(/right here in this thread/i);
     expect(await text(b.s, clock, kai, "all of these, dating too")).toBe("handled");
     expect((await memberOf("friendship", kai))!).toMatchObject({ account_status: "active", age: 15 });
     expect(await memberOf("career", kai)).toBeUndefined();

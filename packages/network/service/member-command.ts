@@ -9,7 +9,7 @@ interface MemberRow { home_city: City; home_area: string | null; prefs: Partial<
 
 function skipServiceChoice(text: string) {
   const words = text.normalize("NFKC").toLowerCase().replace(/’/g, "'").replace(/[,.!]+/g, " ").trim().replace(/\s+/g, " ");
-  return /^(?:skip|none|none of (?:those|these|them)|(?:just|only) (?:the )?network|maybe later|not (?:right )?now|not interested|i(?:'m| am) not interested in any of (?:that|those|these)|i only want to use (?:the )?network)$/.test(words)
+  return /^(?:skip(?: it| for now)?|pass(?: for now)?|none|none of (?:those|these|them)|(?:just|only) (?:the )?network|keep it open|maybe later|not (?:right )?now|(?:i(?:'m| am) )?not sure yet|not interested|i(?:'m| am) not interested in any of (?:that|those|these)|i only want to use (?:the )?network|(?:i(?:'m| am) )?just (?:checking it out|looking(?: around)?|browsing|chatting|want to chat))$/.test(words)
     || /^no thank(?:s| you)(?: not (?:right )?now| maybe later)?$/.test(words);
 }
 
@@ -62,13 +62,80 @@ export function memberQuestion(text: string) {
 export function publicNetworkAnswer(kind: NonNullable<ReturnType<typeof memberQuestion>>["kind"]) {
   if (kind === "phone") return "Text CHANGE NUMBER here. The browser will ask you to verify both numbers before it moves your account.";
   if (kind === "solo") return "Tell me your city for local public events and neighborhood spots, or try a relaxed solo hour at a nearby park, cafe, or museum. No one else needs to join.";
-  if (kind === "age") return "I use your birthday to check age eligibility and protect younger people. You can skip signup and ask for a solo plan.";
+  if (kind === "age") return "I use your birth year or birthday to verify 18+ eligibility and keep the network safe. Nothing is shared publicly.";
   if (kind === "privacy") return "Your profile isn’t public. I use your choices to suggest plans and ask before an introduction. I won’t give out your number just because you joined.";
   if (kind === "support") return "For account help, a data export or deletion, text HELP to get our support address. Keep codes and passwords out of this thread.";
-  if (kind === "undecided") return "No rush. I haven’t added another service. You can decide later or ask for a solo idea.";
-  if (kind === "skip") return "I didn’t sign you up for another service. You can ask for a solo idea anytime.";
-  if (kind === "about") return "The Network helps you find things to do and people to meet. Each person decides whether to meet. For a solo idea, ask PLAN FOR ME.";
+  if (kind === "undecided") return "No rush — you haven't been added to any lane yet. Chat with me anytime or jump in whenever you're ready.";
+  if (kind === "skip") return "All good — you haven't been added to any lane. Everything stays private, and you can jump in whenever you're ready.";
+  if (kind === "about") return "The Network helps you find things to do and people to meet for friends, dating, or work — all in this thread. Profiles stay private and every intro is double opt-in.";
   if (kind === "roster") return "I keep the member list private. I only introduce people after everyone agrees.";
+  return undefined;
+}
+
+export type NetworkQaCommand =
+  | { kind: "stats"; city?: City }
+  | { kind: "how_it_works" }
+  | { kind: "invite_vouch" };
+
+const QA_CITY_MAP: Readonly<Record<string, City>> = {
+  nyc: "nyc",
+  "new york": "nyc",
+  "new york city": "nyc",
+  manhattan: "nyc",
+  brooklyn: "nyc",
+  sf: "sf",
+  "san francisco": "sf",
+  "bay area": "sf",
+  "the bay area": "sf",
+  "the bay": "sf",
+  la: "la",
+  "los angeles": "la",
+  chicago: "chicago",
+  chi: "chicago",
+  miami: "miami",
+  "south florida": "miami",
+};
+
+const QA_CITY_RE = "(?:nyc|new york(?: city)?|manhattan|brooklyn|sf|san francisco|(?:the )?bay(?: area)?|la|los angeles|chicago|chi|miami|south florida)";
+const QA_STATS_COUNT_RE = new RegExp(
+  `^(?:about )?how (?:many (?:people|users|members|folks|humans)(?: (?:(?:are )?(?:(?:in|on|using|use|have joined|joined) )?(?:the network|ntwrk(?:\\.party)?|this|here|the app|near me|in my (?:area|city)|around (?:here|me)|in (${QA_CITY_RE}))|(?:are there|do you have)(?: (?:in|on) (?:the network|ntwrk(?:\\.party)?|this|here|my (?:area|city)|(${QA_CITY_RE}))| near me| around (?:here|me))?))?|big is (?:the network|this|it|ntwrk(?:\\.party)?)|active is (?:the network|this|it|ntwrk(?:\\.party)?))$`,
+);
+const QA_STATS_PRESENCE_RE = new RegExp(
+  `^(?:is (?:the network|this|ntwrk(?:\\.party)?) (?:live|active)|(?:is there |are there )?(?:anyone|anybody|any people|any members|any users|people|members) (?:else )?(?:near me|around (?:here|me)|in my (?:area|city)|in (${QA_CITY_RE}))|who(?:'s| is) (?:in|on|around) (${QA_CITY_RE}))$`,
+);
+const QA_HOW_IT_WORKS_RE = /^(?:how (?:does|would) (?:this|that|it|the network|ntwrk(?:\.party)?|matching|this whole thing) work|how do (?:matches|intros|introductions) work|how do i (?:use (?:this|it|the network)|get started)|what can (?:you do|i do(?: here)?)|what do you do|what do i do(?: next| now)?|what happens next|what now)$/;
+const QA_INVITE_VOUCH_RE = /^(?:how (?:do|can) i (?:invite|add|refer|bring(?: in)?|vouch(?: for)?) (?:a friend|my friend|friends|someone|people)|can i (?:invite|add|refer|bring(?: in)?|vouch(?: for)?) (?:a friend|my friend|friends|someone)|how (?:does vouching|do vouches|do invites|do invitations) work)$/;
+
+/**
+ * Deterministic, privacy-safe Q&A parser for active members asking about live network size,
+ * how The Network works, or how to invite/vouch a friend. Never intercepts matching requests
+ * ("find me a climbing buddy", "anyone up for coffee?") or roster privacy probes.
+ */
+export function networkQaCommand(text: string): NetworkQaCommand | undefined {
+  if (!text || /[\r\n]/.test(text)) return undefined;
+  const words = text
+    .normalize("NFKC")
+    .trim()
+    .toLowerCase()
+    .replace(/’/g, "'")
+    .replace(/[?!.]+$/, "")
+    .trim()
+    .replace(/\s+/g, " ");
+  if (!words || words.length > 140) return undefined;
+  const countMatch = QA_STATS_COUNT_RE.exec(words);
+  if (countMatch) {
+    const cityToken = countMatch[1] ?? countMatch[2];
+    const city = cityToken ? QA_CITY_MAP[cityToken] : undefined;
+    return city ? { kind: "stats", city } : { kind: "stats" };
+  }
+  const presenceMatch = QA_STATS_PRESENCE_RE.exec(words);
+  if (presenceMatch) {
+    const cityToken = presenceMatch[1] ?? presenceMatch[2];
+    const city = cityToken ? QA_CITY_MAP[cityToken] : undefined;
+    return city ? { kind: "stats", city } : { kind: "stats" };
+  }
+  if (QA_HOW_IT_WORKS_RE.test(words)) return { kind: "how_it_works" };
+  if (QA_INVITE_VOUCH_RE.test(words)) return { kind: "invite_vouch" };
   return undefined;
 }
 

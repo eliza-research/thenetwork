@@ -287,8 +287,8 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   /** First message from someone who is not a member of an open app. */
   joinAsk: (minAge: number) => b.name === "the Network"
     ? (minAge >= 18
-      ? `To join (${minAge}+), reply with your first name, year born, and zip code (or city). You'll get occasional texts (msg & data rates may apply; STOP to stop, HELP for help).`
-      : `To join (${minAge}+), reply with your first name, birthday (month, day and year) and home city. You’ll get recurring texts. Message frequency varies. Message and data rates may apply. STOP to stop, HELP for help. For a solo idea without joining, text PLAN FOR ME.`)
+      ? `Hey, I'm Eliza — your AI agent for The Network. I help you meet people worth your time for friends, dating, or work, right here in this thread. To join (${minAge}+), reply with your first name, year born, and zip code or city. (Msg & data rates may apply; STOP to opt out, HELP for help.)`
+      : `Hey, I'm Eliza — your AI agent for The Network. To join (${minAge}+), reply with your first name, birthday (month, day and year), and home city. Message frequency varies; msg & data rates may apply. STOP to opt out, HELP for help.`)
     : (minAge >= 18
       ? `Hi, I'm ${b.agent} (an AI). To join ${b.name} (${minAge}+), reply with your first name, year born, and zip code (or city). Reply STOP anytime to opt out.`
       : `Hi, I'm ${b.agent} (an AI). To join ${b.name}, reply with your first name and your birthday (month, day and year). You need to be ${minAge} or older. Reply STOP anytime to opt out.`),
