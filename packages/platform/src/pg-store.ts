@@ -812,9 +812,13 @@ export class PgPeopleStore implements PeopleStore {
     await this.sql.begin(tx => clearPhoneSuppression(tx, phoneHash));
   }
 
-  async putChallenge(c: Omit<OtpChallenge, "id">) {
+  async putChallenge(c: Omit<OtpChallenge, "id">, stamp?: () => { createdAt: number; expiresAt: number }) {
     const [r] = await this.sql`insert into platform.otp_challenges (app_id, e164, provider, provider_ref, provider_chat_id, code_hash, attempts, created_at, expires_at, consumed_at)
       values (${c.app}, ${c.e164}, ${c.provider}, ${c.providerRef}, ${c.providerChatId ?? null}, ${c.codeHash}, ${c.attempts}, ${ts(c.createdAt)}, ${ts(c.expiresAt)}, ${ts(c.consumedAt)}) returning id`;
+    if (stamp) {
+      const recorded = stamp();
+      await this.sql`update platform.otp_challenges set created_at = ${ts(recorded.createdAt)}, expires_at = ${ts(recorded.expiresAt)} where id = ${r!.id}`;
+    }
     return String(r!.id);
   }
   async latestChallenge(app: AppId, e164: string) {
