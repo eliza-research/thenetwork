@@ -104,4 +104,33 @@ describe("prospect tombstone downgrade", () => {
     expect(cache.isSuppressed("hash-other", "phone-g", afterExpiry)).toBe(true);
     expect(cache.isSuppressed("hash-g", undefined, afterExpiry)).toBe(true);
   });
+
+  it("an expired temporary dedupe tombstone does not answer false when a permanent phone tombstone survives", () => {
+    const cache = new ExternalProspectCache(secret);
+    cache.purgeWithSuppression("hash-d2", "stopped", now, true, { phoneHash: "phone-p", city: "nyc" });
+    cache.purgeWithSuppression("hash-d1", "declined", now + 1000, false, { phoneHash: "phone-p", city: "nyc" });
+    // Combined-identifier query: the expired hash-d1 entry must not mask the
+    // permanent phone tombstone for the same person.
+    expect(cache.isSuppressed("hash-d1", "phone-p", afterExpiry)).toBe(true);
+
+    // Same state restored from a snapshot whose temporary entry comes first,
+    // so hash-d1 itself stays temporary in the dedupe index.
+    const restored = ExternalProspectCache.fromSnapshot({
+      prospects: [],
+      personaLocks: {},
+      tombstones: [
+        {
+          dedupeHash: "hash-d1",
+          phoneHash: "phone-p",
+          city: "nyc",
+          reason: "declined",
+          suppressedAtMs: now,
+          suppressUntilMs: now + 86_400_000,
+          permanent: false,
+        },
+        { dedupeHash: "hash-d2", phoneHash: "phone-p", city: "nyc", reason: "stopped", suppressedAtMs: now + 1000, permanent: true },
+      ],
+    }, secret, { nowMs: now + 2000 });
+    expect(restored.isSuppressed("hash-d1", "phone-p", afterExpiry)).toBe(true);
+  });
 });
