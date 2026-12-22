@@ -2,6 +2,9 @@ import { expect, test } from "vitest";
 import { isGigCommand, parseGigPosting } from "../src/gigs.ts";
 
 test("a bleacher gig reads as creative like a tailor gig", () => {
+  expect(parseGigPosting("post a gig: need bleachers for the field").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: rent bleachers for the event").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a bleacher rental in Brooklyn").category).toBeUndefined();
   expect(parseGigPosting("post a gig: need a bleacher in Brooklyn, $50/hr").category).toBe("creative");
   expect(parseGigPosting("post a gig: need bleachers in Brooklyn, $50/hr").category).toBe("creative");
   expect(parseGigPosting("post a gig: need 2 bleachers in Brooklyn, $50/hr")).toMatchObject({ category: "creative", slots: 2 });
