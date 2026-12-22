@@ -407,6 +407,10 @@ describe("Wave 1-B supporting core extensions", () => {
     expect(validateExternalUrl("https://www.meetup.com/find?p=212/555/0199")).toBeNull();
     expect(validateExternalUrl("https://www.meetup.com/find?p=(212)555-0199")).toBeNull();
     expect(validateExternalUrl("https://lu.ma/212_555_0199")).toBeNull();
+    expect(validateExternalUrl("https://www.meetup.com/find?p=(212)5550199")).toBeNull();
+    expect(validateExternalUrl("https://lu.ma/event/(212)5550199")).toBeNull();
+    expect(validateExternalUrl("https://lu.ma/event/212/555/0199")).toBeNull();
+    expect(validateExternalUrl("https://lu.ma/event/2026/12/23")).toBe("https://lu.ma/event/2026/12/23");
     expect(validateExternalUrl("https://www.facebook.com/marketplace/%2e%2e/alice.smith")).toBeNull();
     expect(validateExternalUrl("https://www.facebook.com/marketplace/%2Fadmin")).toBeNull();
     expect(validateExternalUrl("https://www.meetup.com/find?q=%E0%A4%A")).toBeNull();
