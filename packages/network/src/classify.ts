@@ -1571,6 +1571,189 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Nahuatl counterpart feedback, read from one
+// table: every cue is rewritten to the canonical
+// English shape the readers below already read, so
+// "cenca cualli", "titopactiah",
+// "ahtle ticpiah in tlein titonenehuiah",
+// "onipinahuac", "nicnequi occepa
+// ticnamiquizque" and "amo nicnequi occepa
+// nicnamiquiz ana" land in the same positive /
+// negative / again / decline states as their
+// English forms. The text is NFC normalized first
+// and runs of whitespace collapse to one space, so
+// a double-spaced decline still declines, while
+// the space inside a two-word name is kept. The
+// name is the bare object after the verb in "amo
+// nicnequi occepa nicnamiquiz ana" / "amo nicnequi
+// occepa niquittaz ana", and stands before the
+// postposition in "amo nicnequi occepa ana ihuan
+// nitlahtoz" ("ana marie ihuan" keeps the whole
+// name), so a captured name is one or two full
+// Unicode tokens, matched literally and only that
+// name: "josé" is never read as "jos", declining
+// "robin" never declines "rob", and an internal
+// hyphen is part of the name, so declining
+// "alpha-beta" never declines "beta" (or "alpha")
+// alone. Guards run first: gratitude
+// ("tlazohcamati" is thanks, not a repeat;
+// "tlazohcamati occepa" is thanks again), a hedge
+// ("amo nicmati, nicnequi occepa ticnamiquizque",
+// "ahzo nicnequi occepa niquittaz", "amo nicmati,
+// nicnequi occepa nicnamiquiz ana") and a negated
+// negative ("amo onipinahuac", "yehuatl amo
+// tlahueliloc") stay unread, matching the English
+// readers; a hedge prefix before a meet-again cue
+// never sets again, the hedge consumes its repeat
+// cue for a named counterpart exactly as for an
+// unnamed one, never swallows a negated decline,
+// and stops at a contrast-clause boundary, so "amo
+// nicmati, yece nicnequi occepa ticnamiquizque"
+// still reads as a yes. A negated meet-again, with
+// any refusal frame ("amo nicnequi occepa
+// ticnamiquizque", "amo nicnequi occepa
+// niquittaz", "amo nicnequi occepa ihuan
+// nitlahtoz"), is a decline, never an again, and
+// is matched before the generic fallback, so
+// praise plus refusal still declines and declining
+// ana never declines marko. Praise and dislike
+// stay anchored to the meeting or the person, and
+// the unrelated-subject guard runs before any
+// generic reading: a film as subject with a
+// feedback adjective ("cine cualli" / "cine amo
+// cualli", "cafe cualli") is not counterpart
+// sentiment, and neither are food, coffee, music,
+// weather, a venue or its staff, and a film or a
+// sibling ("amo nicnequi occepa nicnamiquiz
+// nocniuh", or the affirmative "nicnequi occepa
+// nicnamiquiz nocniuh") never flips the
+// counterpart on file. Chemistry praise
+// ("titopactiah") rewrites to "really enjoyed",
+// never "we clicked", which the again reader reads
+// as a repeat. A body with no Nahuatl marker is
+// left untouched. Word boundaries are Unicode
+// lookarounds, since \b is ASCII-only and never
+// fires around accented letters.
+const NA_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:occepa|nicnequi|tlazohcamati|nicmati|ahzo|yece|cualli|nicpactia|onipaqui|titopactiah|otihuetzcaque|otitotlapohuique|onihuelittac|yehuatl|tlahueliloc|onipinahuac|titonenehuiah|nechpactia|tlapactia|nocniuh|noicniuh|cine|cuicatl|cafe|tlacualli|quiahuitl|tequitqui|moztla|aic|tlanamiquiliztli|onimomachili|tepiton|ahtle|zan|ihqui|nicnamiquiz|niquittaz|nitlahtoz|ticnamiquizque)(?![\p{L}\p{M}])/u;
+const NA_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const NA_NAME_STOP = String.raw`(?:nocniuh|noicniuh|cine|cuicatl|cafe|tlacualli|tlazohcamati|amo|nicmati|ahzo|yece|nicnequi|occepa|moztla|occe|ihuan|cualli)`;
+const NA_NAME = String.raw`(?<name>(?!${NA_NAME_STOP}(?![\p{L}\p{M}]))${NA_WORD}(?: (?!${NA_NAME_STOP}(?![\p{L}\p{M}]))${NA_WORD})?)`;
+const NA_GUARDED_NAME = String.raw`(?:(?!${NA_NAME_STOP}(?![\p{L}\p{M}]))${NA_WORD}(?: (?!${NA_NAME_STOP}(?![\p{L}\p{M}]))${NA_WORD})?)`;
+const NA_NAMED_DECLINE_MEET = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])amo nicnequi occepa nicnamiquiz ${NA_NAME}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const NA_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])amo nicnequi occepa niquittaz ${NA_NAME}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const NA_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])amo nicnequi occepa ${NA_NAME} ihuan nitlahtoz(?![\p{L}\p{M}])`,
+  "gu",
+);
+const NA_REPEAT_CUE = String.raw`(?:nicnequi occepa nicnamiquiz ${NA_GUARDED_NAME}|nicnequi occepa niquittaz ${NA_GUARDED_NAME}|nicnequi occepa ${NA_GUARDED_NAME} ihuan nitlahtoz|nicnequi occepa ticnamiquizque|nicnequi occepa niquittaz(?!(?: (?!moztla(?![\p{L}\p{M}]))[\p{L}\p{M}]))|nicnequi occepa ihuan nitlahtoz|occe tlanamiquiliztli nicnequi)`;
+const NA_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "tlazohcamati"
+  // reads as "thanks", which the again reader
+  // strips.
+  [/(?<![\p{L}\p{M}])(?:tlazohcamati occepa|occepa tlazohcamati)(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])tlazohcamati(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary
+  // ("yece") and never swallowing a negated
+  // decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])ahzo ${NA_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])amo nicmati,? ${NA_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${NA_REPEAT_CUE},? yece amo nicmati(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A sibling never flips the counterpart on file,
+  // as object of a decline or of an affirmative
+  // repeat.
+  [/(?<![\p{L}\p{M}])amo nicnequi occepa (?:nicnamiquiz|niquittaz) (?:nocniuh|noicniuh)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])nicnequi occepa (?:nicnamiquiz|niquittaz) (?:nocniuh|noicniuh)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])amo nicnequi occepa (?:nocniuh|noicniuh) ihuan nitlahtoz(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])nicnequi occepa (?:nocniuh|noicniuh) ihuan nitlahtoz(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:amo )?nicnequi occepa niquittaz cine(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:amo )?nicnequi occepa cuicatl ihuan nitlahtoz(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as
+  // subject with a feedback adjective ("cine
+  // cualli" / "cine amo cualli", "cafe cualli"),
+  // food, weather, a venue or its staff is not
+  // counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:cine|cuicatl|cafe|tlacualli|quiahuitl|calli) (?:cenca cualli|cualli|amo cualli)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])tequitqui (?:cenca cualli|cualli|tlahueliloc)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise
+  // of the counterpart: the object guard runs
+  // before any generic reading, for dislike as for
+  // praise.
+  [/(?<![\p{L}\p{M}])nicpactia (?:in )?(?:cafe|cine|tlacualli|cuicatl)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])amo nicpactia (?:in )?(?:cafe|cine|tlacualli|cuicatl)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])amo onipinahuac(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])yehuatl amo tlahueliloc(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again reads
+  // again=false, never again=true, and a named
+  // decline declines only that name.
+  [NA_NAMED_DECLINE_MEET, "don't want to meet them again"],
+  [NA_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [NA_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])amo nicnequi occepa ticnamiquizque(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])amo nicnequi occepa niquittaz(?![\p{L}\p{M}])(?!(?: (?!moztla(?![\p{L}\p{M}]))[\p{L}\p{M}]))`, "gu"), "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])amo nicnequi occepa ihuan nitlahtoz(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])occe tlanamiquiliztli amo nicnequi(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])aic occepa(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not
+  // my type. Negated positives run before the
+  // positive forms they contain.
+  [/(?<![\p{L}\p{M}])amo titonenehuiah(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])ahtle ticpiah in tlein titonenehuiah(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])zan tepiton in tlein titonenehuiah(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])amo nechpactia(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:amo nicpactia|amo onipaqui)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])yehuatl (?:cenca )?tlahueliloc(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:tlanamiquiliztli amo cualli|amo cualli)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  // Negative: awkward, uncomfortable, boring, meh.
+  // Bare adjectives stay anchored to the meeting or
+  // the person, so a self state ("nisiauhqui") or a
+  // house never reads, and the film-subject guard
+  // above runs before the bare boring form.
+  [/(?<![\p{L}\p{M}])onipinahuac(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])amo tlapactia(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])amo cualli onimomachili(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])zan ihqui(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of
+  // the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which the
+  // again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])titopactiah(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:cualli otitotlapohuique|ahtle ohui otitotlapohuique)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:cenca otihuetzcaque|otihuetzcaque)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])yehuatl (?:cenca )?cualli(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:tlanamiquiliztli cenca cualli|tlanamiquiliztli cualli|cenca cualli|cualli)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:cenca onipaqui|onipaqui|nicpactia|onihuelittac)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting, or
+  // doing it again. Named forms first, then the
+  // generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${NA_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function nahuatlFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!NA_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(NA_NAMED_DECLINE_MEET, keep);
+    out = out.replace(NA_NAMED_DECLINE_SEE, keep);
+    out = out.replace(NA_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of NA_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1586,7 +1769,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = nahuatlFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1639,7 +1822,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = nahuatlFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
