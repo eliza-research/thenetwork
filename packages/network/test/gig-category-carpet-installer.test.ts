@@ -59,6 +59,11 @@ test("never refusal frames for carpet installers", () => {
   expect(parseGigPosting("post a gig: carpet installation will never be required").category).toBeUndefined();
 });
 
+test("won't-ever refusal frame for carpet installers", () => {
+  expect(parseGigPosting("post a gig: carpet installers won't ever be needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: carpet installation won't ever be required").category).toBeUndefined();
+});
+
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
