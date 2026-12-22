@@ -17,8 +17,8 @@ export const isMinor = (age: unknown): boolean => !canBeMatched(age);
 
 export const canBeMatched = (age: unknown): boolean => typeof age === "number" && matchableAge(age);
 
-export const adultForMatching = (m: Pick<Member, "age" | "ageConflict">): boolean =>
-  m.ageConflict !== true && canBeMatched(m.age);
+export const adultForMatching = (m: Pick<Member, "age" | "ageConflict" | "ageCheckFailed">): boolean =>
+  m.ageConflict !== true && m.ageCheckFailed !== true && canBeMatched(m.age);
 
 export function hasFailedAgeCheck(member: Pick<Member, "ageCheckFailed">, facets: readonly Facet[], now: number): boolean {
   return member.ageCheckFailed === true || facets.some(f => (f.validFrom ?? -Infinity) <= now

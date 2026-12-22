@@ -202,8 +202,14 @@ function buildProfiles(input: EngineInput, C: (id: MemberId) => MemberId): Map<M
       if (hasApp) appearanceFacets.push(f);
     }
     const has = indexTagsByPrefix(cleanTags);
-    const verification = [...new Set(has("verify:"))].sort();
-    const ageVerified = has("verify:age:").length ? verificationPassed(verification, "age") : undefined;
+    const verification = [...new Set([
+      ...has("verify:"),
+      ...(m.ageCheckFailed === true ? ["verify:age:fail"] : []),
+      ...(m.ageCheckPassed === true && m.ageCheckFailed !== true ? ["verify:age:pass"] : []),
+    ])].sort();
+    const ageVerified = m.ageCheckFailed === true
+      ? false
+      : (has("verify:age:").length || m.ageCheckPassed === true ? verificationPassed(verification, "age") : undefined);
     const adult = adultForMatching(m);
     const appearance = adult && canRatePhotos({ age: m.age, ageVerified })
       ? parseAppearance(appearanceFacets.flatMap(f => f.tags)) : undefined;
