@@ -40,6 +40,12 @@ export type CareerSnapshot = EngineInput & { interactions: InteractionRecord[]; 
 const PREFS = { categoriesOptIn: ["professional" as const], quietHours: [21, 8] as [number, number], romanceOptIn: false, formats: ["one_to_one" as const], maxTravelMinutes: 60, onlyWhenAsked: false };
 const human = (s: string) => s.replace(/_/g, " ");
 
+export function resolveCareerDeadlineWeeks(urgency: number, deadlineWeeks: readonly [number, number, number]): number | undefined {
+  const idx = Number.isFinite(urgency) ? Math.min(2, Math.max(0, Math.round(urgency) - 1)) : 1;
+  const weeksUntil = deadlineWeeks[idx];
+  return typeof weeksUntil === "number" && Number.isFinite(weeksUntil) ? weeksUntil : undefined;
+}
+
 export function buildCareerSnapshot(pop: CareerPopulation, state: CareerNetworkState): CareerSnapshot {
   const members: Member[] = [], facets: Facet[] = [], intents: Intent[] = [], presence: Presence[] = [];
   const week = state.week;
@@ -75,9 +81,8 @@ export function buildCareerSnapshot(pop: CareerPopulation, state: CareerNetworkS
     for (const s of j.nice) add("skill", `Nice to have: ${human(s)}`, [`${T.nice}${s}`, s], "shareable");
     add("fact", "Headcount", [`${T.openings}${left}`, `${T.urgency}${j.urgency}`, `${T.sponsors}${j.sponsors ? "yes" : "no"}`], "matchable");
     if (state.deadlineWeeks) {
-      const idx = Number.isFinite(j.urgency) ? Math.min(2, Math.max(0, Math.round(j.urgency) - 1)) : 1;
-      const weeksUntil = state.deadlineWeeks[idx];
-      if (typeof weeksUntil === "number" && Number.isFinite(weeksUntil)) {
+      const weeksUntil = resolveCareerDeadlineWeeks(j.urgency, state.deadlineWeeks);
+      if (weeksUntil !== undefined) {
         const by = Math.round((posted + weeksUntil * 7 * DAY) / DAY);
         add("fact", "Fill-by date", [`${T.fillBy}${by}`], "matchable");
       }

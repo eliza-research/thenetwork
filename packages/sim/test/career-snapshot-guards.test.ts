@@ -1,3 +1,4 @@
+import { REALISM_V2, runCareerWorld } from "../src/apps/career/world.ts";
 import { describe, expect, it } from "vitest";
 import { buildCareerSnapshot, CAREER_WORLD_START, type CareerNetworkState } from "../src/apps/career/snapshot.ts";
 import { generateCareerPopulation } from "../src/apps/career/persona.ts";
@@ -67,4 +68,36 @@ describe("buildCareerSnapshot resilience and isolation guards", () => {
     expect(state.feedbackFacets[0]!.tags).toEqual(["ts"]);
     expect(snap.recentProposals).not.toBe(state.recentProposals);
   });
+});
+
+it("runCareerWorld closes a non-finite urgency role at the same fill-by deadline advertised in snapshot", async () => {
+  const pop = generateCareerPopulation({ seed: 21, perCity: 3, jobsPerCity: 3 });
+  const job = { ...pop.jobs[0]!, postedWeek: 0, openings: 2, urgency: Number.NaN };
+  const fillByDay = CAREER_WORLD_START / 86_400_000 + 4 * 7;
+  const weeks: Array<{ fillBy: string | undefined; status: string | undefined }> = [];
+  const run = await runCareerWorld({
+    seed: 21,
+    weeks: 5,
+    pop: { ...pop, jobs: [job] },
+    realism: {
+      ...REALISM_V2,
+      timing: { ...REALISM_V2.timing!, deadlineWeeks: [6, 4, 2], externalFill: 0 },
+    },
+    matcher: {
+      name: "observe",
+      blindReview: true,
+      propose({ snapshot }) {
+        weeks.push({
+          fillBy: snapshot.facets.find((facet) => facet.memberId === job.id && facet.value === "Fill-by date")?.tags[0],
+          status: snapshot.intents.find((intent) => intent.memberId === job.id)?.status,
+        });
+        return [];
+      },
+    },
+  });
+
+  expect(weeks[0]?.fillBy).toBe(`career:fill_by:${fillByDay}`);
+  expect(weeks[3]?.status).toBe("active");
+  expect(weeks[4]?.status).toBe("closed");
+  expect(run.closed.deadline).toBe(1);
 });

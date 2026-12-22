@@ -32,7 +32,7 @@ import { Rng, hash32 } from "@thenetwork/core";
 import { auditCompanies, type AuditFlag } from "./audit.ts";
 import { CareerOracle, n01, u01 } from "./oracle.ts";
 import { generateCareerPopulation, type Candidate, type Job, type CareerGenOptions, type CareerPopulation } from "./persona.ts";
-import { CAREER_WORLD_START, buildCareerSnapshot, proposalShell, type CareerNetworkState, type CareerSnapshot } from "./snapshot.ts";
+import { CAREER_WORLD_START, buildCareerSnapshot, resolveCareerDeadlineWeeks, proposalShell, type CareerNetworkState, type CareerSnapshot } from "./snapshot.ts";
 import type { CareerMarket } from "./yardstick.ts";
 
 /** Roles a candidate is shown per week: career's attention budget (domain research B4: about 3). */
@@ -209,7 +209,8 @@ export async function runCareerWorld(o: CareerRunOptions): Promise<CareerRunResu
     // ---- 0. roles close at their deadline or are filled through another channel ----------------
     if (TM) for (const j of world.pop.jobs) {
       if (j.postedWeek > week || (state.openings.get(j.id) ?? 0) <= 0) continue;
-      if (week >= j.postedWeek + TM.deadlineWeeks[Math.min(2, Math.max(0, j.urgency - 1))]!) { state.openings.set(j.id, 0); closed.deadline++; }
+      const deadline = resolveCareerDeadlineWeeks(j.urgency, TM.deadlineWeeks);
+      if (deadline !== undefined && week >= j.postedWeek + deadline) { state.openings.set(j.id, 0); closed.deadline++; }
       else if (week > j.postedWeek && u01(seed, "extfill", j.id, week) < TM.externalFill) { state.openings.set(j.id, 0); closed.external++; }
     }
     const snapshot = buildCareerSnapshot(world.pop, state);
