@@ -18,7 +18,7 @@ import {
   WEBHOOK_PATH,
   zipHomeOf,
 } from "../service/service.ts";
-import { networkQaCommand } from "../service/member-command.ts";
+import { extractMemberDealbreakers, networkQaCommand } from "../service/member-command.ts";
 import { participationCommand } from "../service/participation-controls.ts";
 import { brandOf, copyFor, ELIZA_NOTICE } from "../src/copy.ts";
 
@@ -200,6 +200,11 @@ describe("simplified adult onboarding: birth year, zip code, domain prefix, and 
     expect(networkQaCommand("what can you do for me?")).toBeUndefined();
     expect(networkQaCommand("Invite my friend Maya")).toBeUndefined();
     expect(networkQaCommand("VOUCH +12125550199")).toBeUndefined();
+
+    // A colon typed without a following space still introduces the dealbreaker list
+    expect(extractMemberDealbreakers("Dealbreakers:smokers, loud clubs")).toEqual(["smokers", "loud clubs"]);
+    expect(extractMemberDealbreakers("hard no:smokers")).toEqual(["smokers"]);
+    expect(extractMemberDealbreakers("dealbreakerssmokers")).toEqual([]);
   });
 });
 
