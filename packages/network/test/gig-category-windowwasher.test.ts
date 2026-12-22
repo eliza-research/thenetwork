@@ -32,6 +32,14 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("Need a window washer?")).toBe(false);
 });
 
+test("review regression cases", () => {
+  expect(parseGigPosting("post a gig: need a window washing instructor in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need a window washing tutor for my crew, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need a window-washing trainer in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need a window washer instructor in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need window washing in Brooklyn, $50/hr").category).toBe("labor_moving");
+});
+
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need a carpenter in Brooklyn, $50/hr").category).toBe("labor_moving");
