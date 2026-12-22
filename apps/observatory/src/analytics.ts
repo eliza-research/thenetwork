@@ -489,8 +489,13 @@ export function buildAnalyticsEngineFromState(
   engine.ingestOutreach(extras.outreach?.length ? [...extras.outreach, ...outreach] : outreach);
 
   const memberCity = new Map(state.members.map(m => [m.id, m.city]));
+  const seenRequestIds = new Set<string>();
   const intentDemand = summarizeIntentDemand(
-    (state.requests ?? []).map(r => ({
+    (state.requests ?? []).filter(r => {
+      if (seenRequestIds.has(r.id)) return false;
+      seenRequestIds.add(r.id);
+      return true;
+    }).map(r => ({
       appId,
       city: memberCity.get(r.memberId) ?? "nyc",
       category: r.category,
