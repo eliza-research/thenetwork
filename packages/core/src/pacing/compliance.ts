@@ -421,7 +421,7 @@ export function normalizeContactValue(
   return normalizeHandleValue(trimmed, platform?.trim().toLowerCase() || undefined);
 }
 
-const HANDLE_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+const HANDLE_RE = /^[a-z0-9_][a-z0-9._-]{0,63}$/;
 /** Platform spellings that name the same handle namespace. */
 const HANDLE_PLATFORM_ALIASES: Record<string, string> = {
   ig: "instagram",
@@ -442,22 +442,23 @@ const HANDLE_PLATFORM_ALIASES: Record<string, string> = {
   linkedin: "linkedin",
 };
 /** Profile-URL hosts, the namespace they belong to, and any fixed path prefix before the handle. */
-const HANDLE_HOSTS: Record<string, { platform: string; prefix?: string }> = {
+const HANDLE_HOSTS: Record<string, { platform: string; prefixes?: string[]; requirePrefix?: boolean }> = {
   "instagram.com": { platform: "instagram" },
   "tiktok.com": { platform: "tiktok" },
   "twitter.com": { platform: "twitter" },
   "x.com": { platform: "twitter" },
   "threads.net": { platform: "threads" },
-  "snapchat.com": { platform: "snapchat" },
+  "snapchat.com": { platform: "snapchat", prefixes: ["add"], requirePrefix: true },
   "facebook.com": { platform: "facebook" },
-  "youtube.com": { platform: "youtube" },
-  "reddit.com": { platform: "reddit", prefix: "user" },
-  "linkedin.com": { platform: "linkedin", prefix: "in" },
+  "youtube.com": { platform: "youtube", prefixes: ["c", "user"] },
+  "reddit.com": { platform: "reddit", prefixes: ["user", "u"], requirePrefix: true },
+  "linkedin.com": { platform: "linkedin", prefixes: ["in"], requirePrefix: true },
 };
 /** First path segments that are site pages, never a member handle. */
 const HANDLE_RESERVED = new Set([
   "explore", "reels", "reel", "p", "accounts", "direct", "stories", "search",
   "home", "login", "signup", "settings", "watch", "shorts", "channel", "user", "u", "in",
+  "people", "profile.php", "pages", "groups",
 ]);
 
 /**
@@ -471,16 +472,17 @@ function normalizeHandleValue(trimmed: string, platform: string | undefined): st
   const wanted = platform ? (HANDLE_PLATFORM_ALIASES[platform] ?? platform) : undefined;
   let value = trimmed;
   let derived: string | undefined;
+  let fromUrl = false;
 
   const prefixed = /^([a-z][a-z0-9_-]{0,31})\s*:\s*(.+)$/i.exec(value);
   const urlLike = /^(?:https?:\/\/)?(?:www\.|m\.)?([a-z0-9-]+\.[a-z]{2,})(\/[^\s?#]*)?(?:[?#]\S*)?$/i.exec(value);
   if (urlLike && HANDLE_HOSTS[urlLike[1]!.toLowerCase()]) {
     const host = HANDLE_HOSTS[urlLike[1]!.toLowerCase()]!;
     derived = host.platform;
+    fromUrl = true;
     const segments = (urlLike[2] ?? "").split("/").filter(Boolean);
-    if (host.prefix && segments[0]?.toLowerCase() === host.prefix) segments.shift();
-    else if (host.platform === "reddit" && segments[0]?.toLowerCase() === "u") segments.shift();
-    else if (host.prefix) return null;
+    if (host.prefixes?.includes(segments[0]?.toLowerCase() ?? "")) segments.shift();
+    else if (host.requirePrefix) return null;
     value = segments[0] ?? "";
   } else if (prefixed && HANDLE_PLATFORM_ALIASES[prefixed[1]!.toLowerCase()]) {
     derived = HANDLE_PLATFORM_ALIASES[prefixed[1]!.toLowerCase()];
@@ -489,7 +491,7 @@ function normalizeHandleValue(trimmed: string, platform: string | undefined): st
   if (derived && wanted && derived !== wanted) return null;
 
   const cleanHandle = value.replace(/^@+/, "").replace(/\/+$/, "").toLowerCase();
-  if (!HANDLE_RE.test(cleanHandle) || HANDLE_RESERVED.has(cleanHandle)) return null;
+  if (!HANDLE_RE.test(cleanHandle) || (fromUrl && HANDLE_RESERVED.has(cleanHandle))) return null;
   const cleanPlatform = wanted ?? derived;
   return cleanPlatform ? `${cleanPlatform}:${cleanHandle}` : cleanHandle;
 }
