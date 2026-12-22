@@ -90,6 +90,13 @@ const LEET: Record<string, string> = { "0": "o", "1": "i", "3": "e", "4": "a", "
 // "engaget" — every vocabulary, exact, and canary check missed while the ASCII spelling
 // blocked. The same dot-5 sequences at a word start are different contractions (⠐⠑ alone
 // is "ever", ⠐⠝ is "name"), so expand them only after a letter cell in the same word.
+// Those word-initial forms are the grade-2 initial-letter contractions (dot 5, dots 45,
+// dots 456 plus the word's first letter/groupsign): ⠐⠍ "mother", ⠘⠺ "word", ⠸⠉ "cannot".
+// ⠐ folded to nothing and ⠘/⠸ stayed literal, so "mother" (⠐⠍), "word" (⠘⠺) and
+// "cannot" (⠸⠉) folded to "m", "⠘w" and "⠸c" and passed every check. Expand them only
+// at a word start (no letter cell before them in the same word), which keeps them disjoint
+// from the final-letter groupsigns above; the contraction may also open a longer word
+// ("motherland" is ⠐⠍⠇⠁⠝⠙), so following letter cells keep appending.
 // In numeric mode the decimal point is ⠨ and a thousands comma (⠂) does not end the
 // number; both broke numeric mode, so "1,042.5" (⠼⠁⠂⠚⠙⠃⠨⠑) folded to "1 jdb e".
 const BRAILLE: Record<string, string> = {
@@ -105,6 +112,17 @@ const BRAILLE_DIGIT_CELLS = "⠁⠃⠉⠙⠑⠋⠛⠓⠊⠚";
 const BRAILLE_FINAL: Record<string, string> = {
   "⠑": "ence", "⠛": "ong", "⠇": "ful", "⠎": "ess",
   "⠞": "ment", "⠝": "tion", "⠻": "ness", "⠽": "ity",
+};
+/** Grade-2 initial-letter contractions, word-initial only: prefix cell -> second cell -> word. */
+const BRAILLE_INITIAL: Record<string, Record<string, string>> = {
+  "⠐": { // dot 5
+    "⠙": "day", "⠑": "ever", "⠋": "father", "⠓": "here", "⠅": "know", "⠇": "lord",
+    "⠍": "mother", "⠝": "name", "⠕": "one", "⠏": "part", "⠟": "question", "⠗": "right",
+    "⠎": "some", "⠞": "time", "⠥": "under", "⠺": "work", "⠽": "young",
+    "⠮": "there", "⠡": "character", "⠹": "through", "⠱": "where", "⠳": "ought",
+  },
+  "⠘": { "⠥": "upon", "⠺": "word", "⠮": "these", "⠹": "those", "⠱": "whose" }, // dots 45
+  "⠸": { "⠉": "cannot", "⠓": "had", "⠍": "many", "⠎": "spirit", "⠺": "world", "⠮": "their" }, // dots 456
 };
 function brailleToLatin(s: string): string {
   if (!/[\u2800-\u28ff]/.test(s)) return s;
@@ -128,6 +146,11 @@ function brailleToLatin(s: string): string {
     }
     if (c === "⠈" && chars[i + 1] === "⠁") { out += "@"; i++; numeric = false; capNext = false; capsWord = false; prevLetter = false; continue; }
     if (c === "⠸" && chars[i + 1] === "⠤") { out += "_"; i++; numeric = false; capNext = false; capsWord = false; prevLetter = false; continue; }
+    if (!prevLetter && !numeric && BRAILLE_INITIAL[c]?.[chars[i + 1] ?? ""] !== undefined) {
+      const mapped = BRAILLE_INITIAL[c]![chars[i + 1]!]!;
+      out += capsPassage || capsWord ? mapped.toUpperCase() : capNext ? mapped[0]!.toUpperCase() + mapped.slice(1) : mapped;
+      i++; capNext = false; prevLetter = true; continue;
+    }
     if (c === "⠐" && prevLetter && BRAILLE_FINAL[chars[i + 1] ?? ""] !== undefined) {
       const mapped = BRAILLE_FINAL[chars[i + 1]!]!;
       out += capsPassage || capsWord ? mapped.toUpperCase() : capNext ? mapped[0]!.toUpperCase() + mapped.slice(1) : mapped;
