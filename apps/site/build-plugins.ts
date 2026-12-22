@@ -80,22 +80,22 @@ export function openAiExcludedFiles(root = join(ROOT, "openai-plugin")): string[
 /** Remove slop.date from a skill for the OpenAI plugin: inline mentions, then whole table rows and list items. */
 export function withoutLove(md: string): string {
   const inline = md
-    .replace(/slop\.date \(dating\), /g, "")
-    .replace(/ntwrk\.party, slop\.date, /g, "ntwrk.party, ")
-    .replace(/"leave slop\.date"/g, '"leave peon.biz"')
-    .replace(/ Dating details never move\./g, "")
-    .replace(/friends,\s+dating\s+or\s+work/g, "friends or work")
-    .replace(/on(\s+)dates\s+or\s+for\s+work/g, "for$1work")
-    .replace(/dates(\s+)or\s+work/g, "work");
+    .replace(/slop\.date \(dating\), /gi, "")
+    .replace(/ntwrk\.party, slop\.date, /gi, "ntwrk.party, ")
+    .replace(/"leave slop\.date"/gi, '"leave peon.biz"')
+    .replace(/ Dating details never move\./gi, "")
+    .replace(/friends,\s+dating\s+or\s+work/gi, "friends or work")
+    .replace(/on(\s+)dates\s+or\s+for\s+work/gi, "for$1work")
+    .replace(/dates(\s+)or\s+work/gi, "work");
   const out: string[] = [];
-  const lines = inline.split("\n");
+  const lines = inline.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
-    if (line.startsWith("|") && /slop|\blove\b/i.test(line)) continue;
-    if (/^- /.test(line)) {
-      // A list item and its indented continuation lines.
+    if (/^\s*\|/.test(line) && /slop|\blove\b/i.test(line)) continue;
+    const marker = /^(\s*)(?:[-*+]|\d+[.)])\s+/.exec(line);
+    if (marker) {
       let j = i + 1;
-      while (j < lines.length && /^ {2}\S/.test(lines[j]!)) j++;
+      while (j < lines.length && lines[j]!.trim() && (lines[j]!.match(/^\s*/)?.[0].length ?? 0) > marker[1]!.length && !/^\s*(?:[-*+]|\d+[.)])\s+/.test(lines[j]!) && !/^\s*\|/.test(lines[j]!)) j++;
       const item = lines.slice(i, j);
       if (item.some(l => OPENAI_EXCLUDED.test(l))) { i = j - 1; continue; }
     }
