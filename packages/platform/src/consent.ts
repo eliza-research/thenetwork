@@ -1,5 +1,5 @@
 import { appMayText } from "@thenetwork/core/rules/carrierConsent";
-import { appLeaveNamesDomain, KEYWORDS, keywordKey, optOutPhrase as coreOptOutPhrase, readAppLeaveName, stopCourtesyLanguage, stopStatementIsDirect } from "../../core/src/replies.ts";
+import { appLeaveNamesDomain, isNotStopRequestStatement, KEYWORDS, keywordKey, optOutPhrase as coreOptOutPhrase, readAppLeaveName, stopCourtesyLanguage, stopStatementIsDirect } from "../../core/src/replies.ts";
 import { type AppId, type AppInfo, APPS } from "./apps.ts";
 
 export type ConsentState = "opted_in" | "opted_out";
@@ -83,6 +83,8 @@ export function detectKeyword(text: string): Keyword | undefined {
 export function optOutPhrase(text: string): boolean {
   return coreOptOutPhrase(text, t => leaveTarget(t) !== undefined);
 }
+
+export { isNotStopRequestStatement };
 
 /** "leave love", "leave slop.date", "stop love", "quit career", "leave the network": the app to leave (that app only), or undefined. */
 export function leaveTarget(text: string, apps: Record<AppId, Pick<AppInfo, "id" | "domain" | "name">> = APPS): AppId | undefined {

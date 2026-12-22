@@ -4,7 +4,7 @@ import { toAppId } from "../../../core/src/types.ts";
 import { channelExpressConsentAllows } from "@thenetwork/core/rules/channelTransport";
 import { refusalStopsLine } from "@thenetwork/core/rules/carrierConsent";
 import type { SQL } from "@thenetwork/core/runtime/postgres";
-import { detectKeyword, optOutPhrase } from "@thenetwork/platform/consent";
+import { detectKeyword, isNotStopRequestStatement, optOutPhrase } from "@thenetwork/platform/consent";
 import { normalizeAddress } from "@thenetwork/blooio/phone";
 import {
   TRANSPORT_CHANNELS,
@@ -119,6 +119,9 @@ export function detectFccRevocation(text: string): FccRevocationMatch {
   }
   if (optOutPhrase(trimmed)) {
     return { revoked: true, kind: "fcc_natural_phrase", reason: "core_opt_out_phrase" };
+  }
+  if (isNotStopRequestStatement(trimmed)) {
+    return { revoked: false, kind: "none", reason: "not_a_stop_request" };
   }
   const timeBounded = TIME_BOUND_RE.test(trimmed);
   for (const { label, re } of FCC_REASONABLE_MEANS_PHRASES) {
