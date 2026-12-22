@@ -1,3 +1,4 @@
+import { plainVariants, textVariants } from "../guard.ts";
 import { quoteOpenByLength } from "../policy.ts";
 import { normalizeTagPhrase, TAG_ALIASES, type AliasTarget } from "./canonicalize.ts";
 import {
@@ -76,15 +77,40 @@ const SELF_AVOIDANCE_TAGS = new Set([
   "lifestyle:no_drugs",
 ]);
 
+// Cue words (negation, hard filter, seek/offer, language removal) are matched on the guard's
+// folded variants, the same folding the leak guard uses: homoglyphs, fullwidth, zero-width,
+// leetspeak ("n0t"), and spaced letters ("n o t", also two-letter "n o") must not let a cue
+// slip past while the plain tag next to it is still extracted.
+function cueVariants(text: string): string[] {
+  const out = new Set<string>();
+  for (const v of textVariants(text)) {
+    out.add(v);
+    // Only runs of standalone single-letter tokens: "n o" collapses, "isn't a" does not.
+    // A trailing standalone "a"/"i" is a whole word, not part of the spaced cue:
+    // "n o t a dealbreaker" collapses to "not a dealbreaker", never "nota dealbreaker".
+    out.add(v.replace(/(^|\s)((?:[a-z] ){1,}[a-z])(?=\s|$|[,.:;!?])/g, (_m, pre: string, run: string) => {
+      const letters = run.split(" ");
+      const last = letters[letters.length - 1]!;
+      if (letters.length >= 3 && (last === "a" || last === "i")) return pre + letters.slice(0, -1).join("") + " " + last;
+      return pre + letters.join("");
+    }));
+  }
+  return [...out];
+}
+
+function matchesCue(re: RegExp, text: string): boolean {
+  return cueVariants(text).some(v => re.test(v));
+}
+
 function defaultPolarityFor(facet: TagFacetSlug, target: AliasTarget, beforeText: string, negationText: string = beforeText): TagPolarity {
-  if (NEGATION_RE.test(negationText)) return "avoids";
+  if (matchesCue(NEGATION_RE, negationText)) return "avoids";
   if (target.defaultPolarity) return target.defaultPolarity;
-  if (OFFER_RE.test(beforeText)) {
+  if (matchesCue(OFFER_RE, beforeText)) {
     return facet === "skill" || facet === "service_type" || facet === "job_type" || facet === "gig_type" || facet === "housing_type" || facet === "rental_category"
       ? "offers"
       : "has";
   }
-  if (SEEK_RE.test(beforeText)) {
+  if (matchesCue(SEEK_RE, beforeText)) {
     return facet === "skill" || facet === "service_type" || facet === "job_type" || facet === "gig_type" || facet === "housing_type" || facet === "rental_category"
       ? "seeks"
       : "wants";
@@ -94,7 +120,16 @@ function defaultPolarityFor(facet: TagFacetSlug, target: AliasTarget, beforeText
 
 function defaultFilterModeFor(polarity: TagPolarity, target: AliasTarget, clauseText: string, afterTag: string): TagFilterMode {
   if (target.defaultFilter) return target.defaultFilter;
-  if (HARD_FILTER_RE.test(clauseText.replace(NEGATED_DEALBREAKER_RE, "")) || DEALBREAKER_AFTER_TAG_RE.test(afterTag)) return "hard";
+  const variants = cueVariants(clauseText);
+  // A negated dealbreaker seen in one folded variant ("not a dealbreaker" from
+  // "n o t a dealbreaker") is the same mention the unfolded variants still show
+  // bare, so it must not re-trigger hard there. Only when every dealbreaker
+  // mention is negated: a genuine mention beside a negated one stays hard.
+  const countIn = (re: RegExp, v: string) => v.match(new RegExp(re.source, "gi"))?.length ?? 0;
+  const negatedDealbreakers = Math.max(0, ...variants.map(v => countIn(NEGATED_DEALBREAKER_RE, v)));
+  const dealbreakers = Math.max(0, ...variants.map(v => countIn(/deal[ -]?breaker/, v)));
+  const stripDealbreakers = negatedDealbreakers > 0 && negatedDealbreakers >= dealbreakers;
+  if (variants.some(v => HARD_FILTER_RE.test(v.replace(NEGATED_DEALBREAKER_RE, "").replace(stripDealbreakers ? /deal[ -]?breaker/gi : /$^/, ""))) || matchesCue(DEALBREAKER_AFTER_TAG_RE, afterTag)) return "hard";
   if (polarity === "avoids") return "hard";
   return "soft";
 }
@@ -124,14 +159,16 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
       const companion = rawClause.slice(thirdParty.index).trimEnd();
       if (!separator || /\b(?:said|says|told|wrote|asked|texted)\b/i.test(companion)) continue;
       rawClause = beforeThirdParty.slice(0, separator.index);
-      const claim = normalizeTagPhrase(rawClause);
+      const claim = normalizeTagPhrase(plainVariants(rawClause)[0]!);
       const self = SELF_TAG_RE.exec(claim);
       if (!self && (separator[0].trim().toLowerCase() !== "with" || companion !== thirdParty[0])) continue;
       const aliases = claim.slice(self?.[0].length ?? 0);
       if (!aliases.split(" and ").every(phrase => TAG_ALIASES.has(phrase))) continue;
     }
 
-    const norm = normalizeTagPhrase(rawClause);
+    // Fold homoglyphs/fullwidth/zero-width before word splitting, so a cue spelled "n\u0435ver"
+    // stays one word instead of splitting into "n ver" and losing the negation.
+    const norm = normalizeTagPhrase(plainVariants(rawClause)[0]!);
     if (!norm) continue;
     const words = norm.split(" ").filter(Boolean);
     const wordRawOffsets: number[] = [];
@@ -144,7 +181,10 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
           wordRawOffsets.push(at);
           scan = at + word.length;
         } else {
-          wordRawOffsets.push(scan);
+          // Folded word (e.g. a homoglyph cue) has no literal raw match: point at the
+          // next raw token so comma/quote position checks still see where it sits.
+          const nextToken = rawClause.slice(scan).search(/\S/);
+          wordRawOffsets.push(nextToken >= 0 ? scan + nextToken : scan);
         }
       }
     }
@@ -164,26 +204,30 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
         continue;
       }
 
-      const beforeWindow = words.slice(Math.max(0, i - 4), i).join(" ");
+      // The 4-word cue window extends over a spaced-letter run ("n e v e r wine"),
+      // which is one cue word spelled as five tokens.
+      let windowStart = Math.max(0, i - 4);
+      while (windowStart > 0 && words[windowStart]!.length === 1 && words[windowStart - 1]!.length === 1) windowStart--;
+      const beforeWindow = words.slice(windowStart, i).join(" ");
       const tagRawOffset = wordRawOffsets[i] ?? 0;
       const prevComma = rawClause.lastIndexOf(",", tagRawOffset - 1);
       const negationWindow = words
-        .slice(Math.max(0, i - 4), i)
-        .filter((_, k) => (wordRawOffsets[Math.max(0, i - 4) + k] ?? 0) > prevComma)
+        .slice(windowStart, i)
+        .filter((_, k) => (wordRawOffsets[windowStart + k] ?? 0) > prevComma)
         .join(" ");
       const nextComma = rawClause.indexOf(",", tagRawOffset);
       const commaSegment = rawClause.slice(prevComma + 1, nextComma === -1 ? undefined : nextComma);
       const nodeMeta = TAG_BY_ID.get(best.target.tagId);
       if (!nodeMeta) continue;
 
-      if (NEGATION_RE.test(negationWindow) && SELF_AVOIDANCE_TAGS.has(nodeMeta.id)) {
+      if (matchesCue(NEGATION_RE, negationWindow) && SELF_AVOIDANCE_TAGS.has(nodeMeta.id)) {
         i = best.end;
         continue;
       }
 
       // "stopped speaking Spanish" / "don't speak Spanish" corrects the member's
       // own language; it neither re-adds the language nor blocks its speakers.
-      if (nodeMeta.facet === "language" && LANGUAGE_REMOVAL_RE.test(negationWindow)) {
+      if (nodeMeta.facet === "language" && matchesCue(LANGUAGE_REMOVAL_RE, negationWindow)) {
         i = best.end;
         continue;
       }
