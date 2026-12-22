@@ -557,3 +557,21 @@
 {"text": "claro, por qué no", "answer": "yes", "keys": ["a", "b", "c"]}
 {"text": "no voy por que no puedo", "answer": "no", "keys": []}
 {"text": "dime por qué no", "answer": "no", "keys": []}
+{"text":"I doubt I can make it","answer":"unclear","keys":[]}
+{"text":"I doubt that works for me","answer":"unclear","keys":[]}
+{"text":"I doubt I can make Saturday","answer":"unclear","keys":[]}
+{"text":"I'm doubtful that works","answer":"unclear","keys":[]}
+{"text":"No doubt Thursday works","answer":"yes","keys":["a"]}
+{"text":"without a doubt Thursday works","answer":"yes","keys":["a"]}
+{"text":"that no longer works","answer":"no","keys":[]}
+{"text":"Thursday no longer works, Saturday does","answer":"yes","keys":["b"]}
+{"text":"Thursday is a bad day for me","answer":"unclear","keys":[]}
+{"text":"Thursday is too late for me","answer":"unclear","keys":[]}
+{"text":"Saturday is hard for me","answer":"unclear","keys":[]}
+{"text":"Saturday is hard for me, Sunday works","answer":"yes","keys":["c"]}
+{"text":"Thursday is terrible for me","answer":"unclear","keys":[]}
+{"text":"Thursday is a nightmare for me","answer":"unclear","keys":[]}
+{"text":"Thursday is the worst for me","answer":"unclear","keys":[]}
+{"text":"Thursday sucks for me","answer":"unclear","keys":[]}
+{"text":"Thursday for me","answer":"yes","keys":["a"]}
+{"text":"Thursday for me please","answer":"yes","keys":["a"]}

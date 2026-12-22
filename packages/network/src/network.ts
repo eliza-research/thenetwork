@@ -2368,7 +2368,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         if (venueObj && this.handleBookedVenueObjection(m, o, body, venueObj, now)) return;
         // spec/opportunityLifecycle.md, "A number-swap refusal does not decline the booked meeting"
         const declines = bookedTextDeclines(bookingText, cancellation !== undefined || c.kind === "cancel" || yn === "no");
-        const confirms = yn === "yes" || c.kind === "ack";
+        const confirms = yn === "yes" || (c.kind === "ack" && consentOf(body).why === "none");
         if (checkIn && (declines || confirms)) {
           const receipt = this.ctx.initialInviteReceipt?.(bookedReminderKey("day-of-checkin", o.id, m.id, checkIn.revision));
           const acceptedAt = this.ctx.initialInviteReceipt ? (receipt?.kind === "accepted" ? receipt.at : undefined) : aw.at;
