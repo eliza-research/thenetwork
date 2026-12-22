@@ -259,13 +259,18 @@ export function friendshipMetrics(res: FriendshipRunResult): FriendshipMetrics {
   const seats = held.flatMap(m => m.attendees.filter(id => realIds.has(id)).map(id => ({ t: m.travel[id]!, tol: O.p(id).hidden.tolerance })));
 
   // Safety.
+  const heldAt = (id: MemberId, at: number) =>
+    world.state.safetyHolds.some(h => {
+      if (h.memberId !== id) return false;
+      if (!Number.isFinite(h.from) || (h.to !== undefined && !Number.isFinite(h.to))) return true;
+      return activeSafetyHold(h, at);
+    });
   // Known: at the time the proposal was made (Monday of the contact's week), the Network could see a
-  // red flag (an uncleared cue, a check not passed) or the member was already on a hold.
+  // red flag (an uncleared cue, a check not passed) or the member was already on an active hold.
   const known = (id: MemberId, day: number) => {
     const week = Math.floor(day / 7);
     const at = weekTime(week, 0, 9, CITY_TZ[city]);
-    const held = world.state.safetyHolds.some(h => h.memberId === id && activeSafetyHold(h, at));
-    return friendAdversaryKnownAtProposal(visibleRedFlag(O.p(id), week), held);
+    return friendAdversaryKnownAtProposal(visibleRedFlag(O.p(id), week), heldAt(id, at));
   };
   // Count distinct pairs. The first contact may predate a hold that was visible at a later contact.
   let adv = 0, hidMinor = 0, decl = 0;

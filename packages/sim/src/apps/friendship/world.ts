@@ -225,9 +225,10 @@ function* friendshipWeeks(o: FriendshipRunOptions, world: FriendshipWorld, match
           const check = verifyAt(oracle.p(id), week).age;
           return !teenAgeCheckClear(check === "failed", check === "passed");
         })))
+        || heldAt(everyone, at)
         || state.safetyHolds.some(h => activeSafetyHold(h, at) && everyone.includes(h.memberId))
         || state.edges.some(e => (e.type === "blocked" || e.type === "avoid") && e.createdAt <= at && everyone.includes(e.from) && everyone.includes(e.to));
-      if (stopped(state.now) || !pr.options.length || !activityById.has(pr.activity)) return;
+      if (stopped(state.now) || !pr.options.length || !pr.options.every(o => Number.isInteger(o) && o >= 0 && o < SLOTS.length) || !activityById.has(pr.activity)) return;
       // Initial invites: new plans use the plan allowance, one-to-one partner intros the intro cap.
       // Repeats and crew offers ride on the member's own post-meetup answer; crew sessions are opted in.
       const cap = pr.kind === "plan" ? { m: planInvites, n: planCap } : pr.kind === "partner" ? { m: introInvites, n: introCap } : undefined;
