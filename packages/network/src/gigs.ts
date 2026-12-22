@@ -176,7 +176,7 @@ export function parseNaturalGigIntent(body: string): NaturalGigIntent | undefine
 
 const GIG_SLOT_NOUN = `(?:spots?|slots?|people|helpers?|staff|${COUNTED_GIG_ROLE})`;
 const REFUSED_GIG_ROLE = new RegExp(String.raw`\b(?:not(?: (?:looking for|seeking))?|no(?: need for)?|without|(?:don'?t|do not) (?:need|want)|instead of|rather than) (?:(?:an?|any|\d+|${SPELLED_COUNT}) )?(?:${GIG_SLOT_NOUN}|salt[-\s]?making)\b`, "gi");
-const POSTPOSED_REFUSED_GIG_ROLE = new RegExp(String.raw`\b(?:salt[-\s]?makers?|salt[-\s]?making) (?:(?:are|is)(?: not|n't)|(?:are|is) no longer|not|no longer) (?:needed|required)\b`, "gi");
+const POSTPOSED_REFUSED_GIG_ROLE = new RegExp(String.raw`\b(?:salt[-\s]?makers?|salt[-\s]?making) (?:(?:are|is)(?: not|n't)|(?:are|is) no longer|(?:will not|won't) be|not|no longer) (?:needed|required)\b`, "gi");
 const REQUESTED_GIG_ROLE = new RegExp(String.raw`\b(?:need|looking for|seeking|hiring) (?:(?:an?|\d+) )?(${COUNTED_GIG_ROLE})\b`, "i");
 const WRITTEN_GIG_SLOTS = new RegExp(String.raw`(?<![\w.$+/–—-]|\d,|\$\s*)(?<!\b(?:several|few|many|some|multiple)\s+)(?:zero|${SPELLED_COUNT}|${MULTIPLIER_COUNT})(?=\s+${GIG_SLOT_NOUN}\b)`, "gi");
 const GIG_SLOTS = new RegExp(String.raw`\b(?<!\.|\d,|\$\s*)(\d+)\s+(${GIG_SLOT_NOUN})\b`, "i");
@@ -199,6 +199,10 @@ export function gigSlotAnswer(body: string): number | undefined {
 
 export function isGigCommand(body: string): boolean {
   const t = normalizeGigSlots(body.replace(/[‘’]/g, "'"));
+  // A bare hiring message describing a full-time salaried job belongs to job
+  // intake, not gig intake; explicit gig commands and hourly forms stay gigs.
+  if (!/\bgig\b/i.test(t) && !/(?:\/\s*hr\b|per\s+hour|hourly)/i.test(t)
+      && /\bfull[-\s]?time\b/i.test(t) && /\$\s*\d+(?:\.\d+)?\s*k\b/i.test(t)) return false;
   return START_GIG.test(t) || CLOSE_GIG.test(t) || gigFilledTarget(t) !== undefined;
 }
 
