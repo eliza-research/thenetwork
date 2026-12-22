@@ -812,7 +812,7 @@ export function parseJoinText(text: string, appWords: readonly string[], nameOk:
         // A following clause ("Austin and love hiking", "Berlin thanks") is not part
         // of the city; cutting only before a pronoun/verb keeps "Trinidad and Tobago"/"St. Louis".
         .replace(/\s+and\s+(?=(?:i\b|i'm\b|love\b|like\b|enjoy\b|hate\b|thanks\b|thank\b)).*$/i, "")
-        .replace(/\s+(?:thanks|thank you|please)$/i, "")
+        .replace(/[\s,]+(?:thanks|thank you|please)[.!?]*$/i, "")
         .replace(/\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/gi, "")
         .replace(/\+?\d[\d\s().-]{7,}\d/g, "")
         .replace(/[.!?]+$/g, "")

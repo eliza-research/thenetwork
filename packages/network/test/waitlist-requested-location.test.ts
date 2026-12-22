@@ -13,6 +13,14 @@ describe("waitlist requestedLocation", () => {
       invalidHome: true,
       requestedLocation: "Berlin",
     });
+    expect(parseJoinText("Sam, 1995, Berlin thank you!", [], true, DAY_KEY)).toMatchObject({
+      invalidHome: true,
+      requestedLocation: "Berlin",
+    });
+    expect(parseJoinText("Sam, 1995, Berlin, thanks", [], true, DAY_KEY)).toMatchObject({
+      invalidHome: true,
+      requestedLocation: "Berlin",
+    });
   });
 
   test("plain waitlist cities still parse whole", () => {
