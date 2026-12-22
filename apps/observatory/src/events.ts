@@ -25,6 +25,7 @@ function subjectOf(row: EventRow): MemberId | undefined {
 
 export const toMs = (at: EventRow["at"]) => (typeof at === "number" ? at : new Date(at).getTime());
 const human = (s: unknown) => String(s ?? "").replace(/_/g, " ");
+const humanOr = (s: unknown, fallback: string) => human(s).trim() || fallback;
 const CITY_TIME_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
 function timeFormatterFor(city?: unknown): { fmt: Intl.DateTimeFormat; label: string; tz: string } {
   const c: City = isCity(city) ? city : "nyc";
@@ -143,7 +144,7 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
     case "checkin_sent": text = "Weekly check-in sent (\"What's your week like?\")"; break;
     case "availability_stated": text = `Stated availability for 7 days: ${availability(p.tags) || "none read"}`; if (Array.isArray(p.tags)) detail.tags = (p.tags as string[]).join(","); break;
     case "probe_replaced": text = typeof p.in === "string" ? `Swapped ${name(p.out)} for ${name(p.in)}` : `${name(p.out)} left; the group goes on with no substitute`; keep("out", "in"); break;
-    case "probe_closed": text = `Check closed: ${human(p.reason ?? "not sent")}`; keep("reason"); break;
+    case "probe_closed": text = `Check closed: ${humanOr(p.reason, "not sent")}`; keep("reason"); break;
     case "proposal_skipped": text = `Not sent: ${human(p.reason)}`; severity = "warn"; keep("reason"); break;
     case "opportunity_closed": text = `Closed: ${human(p.reason)}`; keep("reason"); break;
     case "venue": text = `Venue: ${p.venue}`; keep("venue", "venueId", "backupVenueId", "neighborhood", "meetingAt"); break;
