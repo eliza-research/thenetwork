@@ -162,4 +162,106 @@ describe.skipIf(!pgAvailable)("unknown age fails closed during cross-app profile
       select id, age from network.members where app_id = 'career' and person_id = ${person.id}::uuid`;
     expect(fabricated).toHaveLength(0);
   });
+
+  test("submitProfile and onFactsAccepted clamp to minor when an open minor signal exists despite recorded adult age", async () => {
+    const phone = "+12125550197";
+    await sendTurn(phone, "join friends");
+    await sendTurn(phone, "Taylor, 28, New York");
+    await sendTurn(phone, "join slop.date");
+    await sendTurn(phone, "YES");
+
+    const person = (await service.accounts.personFor(phone))!;
+    const friendM = (await service.people.getMembership(person.id, "friendship"))!;
+    const loveM = (await service.people.getMembership(person.id, "love"))!;
+    expect(friendM.state).toBe("active");
+    expect(loveM.state).toBe("active");
+
+    await sql`
+      insert into platform.person_minor_signals (person_id, at)
+      values (${person.id}::uuid, ${new Date(clock.now())}::timestamptz)
+      on conflict do nothing`;
+
+    const res = await service.submitProfile(person.id, "love", phone, "Interested in crypto protocols", {
+      extras: { tags: ["crypto"] },
+    });
+    expect(res).toBe("accepted");
+
+    const friendTagsAfterSubmit = await sql<{ tag_id: string }[]>`
+      select tag_id from network.entity_tags
+      where app_id = 'friendship' and member_id = ${friendM.memberId} and tag_id = 'interest:crypto'`;
+    expect(friendTagsAfterSubmit).toHaveLength(0);
+
+    await sql`
+      insert into network.entity_tags (app_id, member_id, entity_type, entity_id, tag_id, facet, polarity, filter_mode, privacy_scope, provenance, confidence_pm, confirmed_by_member, created_at, updated_at)
+      values ('love', ${loveM.memberId}, 'member', ${loveM.memberId}, 'interest:crypto', 'interest', 'has', 'soft', 'shareable', 'explicit_user', 1000, true, now(), now())
+      on conflict do nothing`;
+
+    const onFactsAccepted = (service as unknown as {
+      connectedSources: { onFactsAccepted?: (personId: string, sourceApp: AppId) => Promise<void> };
+    }).connectedSources.onFactsAccepted;
+    await onFactsAccepted!(person.id, "love");
+
+    const friendTagsAfterFacts = await sql<{ tag_id: string }[]>`
+      select tag_id from network.entity_tags
+      where app_id = 'friendship' and member_id = ${friendM.memberId} and tag_id = 'interest:crypto'`;
+    expect(friendTagsAfterFacts).toHaveLength(0);
+
+    // Clear the minor signal and lower only the phone age floor below 18 while keeping person.lowest_age = 28:
+    // onFactsAccepted must use effective age (including phone age floor), not raw person.lowestAge.
+    await sql`delete from platform.person_minor_signals where person_id = ${person.id}::uuid`;
+    await sql`
+      update platform.people
+      set lowest_age = 28, birth_date = null, birth_lower = null, birth_upper = null, birth_youngest = null, birth_first_exact = null
+      where id = ${person.id}::uuid`;
+    await sql`
+      update platform.age_floor
+      set lowest_age = 16, birth_lower = null, birth_upper = null, birth_youngest = null, birth_first_exact = null
+      where phone_hash = (select phone_hash from platform.people where id = ${person.id}::uuid)`;
+    await onFactsAccepted!(person.id, "love");
+
+    const friendTagsAfterFloor = await sql<{ tag_id: string }[]>`
+      select tag_id from network.entity_tags
+      where app_id = 'friendship' and member_id = ${friendM.memberId} and tag_id = 'interest:crypto'`;
+    expect(friendTagsAfterFloor).toHaveLength(0);
+  });
+
+  test("manageMemberDomains friendship provisioning clamps to minor under an open minor signal", async () => {
+    const phone = "+12125550198";
+    await sendTurn(phone, "join slop.date");
+    await sendTurn(phone, "Casey, 28, New York");
+
+    const person = (await service.accounts.personFor(phone))!;
+    const loveM = (await service.people.getMembership(person.id, "love"))!;
+    expect(loveM.state).toBe("active");
+
+    await sql`
+      insert into network.entity_tags (app_id, member_id, entity_type, entity_id, tag_id, facet, polarity, filter_mode, privacy_scope, provenance, confidence_pm, confirmed_by_member, created_at, updated_at)
+      values ('love', ${loveM.memberId}, 'member', ${loveM.memberId}, 'interest:crypto', 'interest', 'has', 'soft', 'shareable', 'explicit_user', 1000, true, now(), now())
+      on conflict do nothing`;
+    await sql`
+      insert into platform.person_minor_signals (person_id, at)
+      values (${person.id}::uuid, ${new Date(clock.now())}::timestamptz)
+      on conflict do nothing`;
+
+    await service.manageMemberDomains({
+      personId: person.id,
+      e164: phone,
+      originBrand: "love",
+      source: "api",
+      enable: ["friendship"],
+    });
+
+    const friendM = await service.people.getMembership(person.id, "friendship");
+    expect(friendM?.state).toBe("active");
+
+    const friendRow = await sql<{ id: string; prefs: { romanceOptIn?: boolean } }[]>`
+      select id, prefs from network.members where app_id = 'friendship' and person_id = ${person.id}::uuid`;
+    expect(friendRow).toHaveLength(1);
+    expect(friendRow[0]!.prefs?.romanceOptIn).toBe(false);
+
+    const leakedTags = await sql<{ tag_id: string }[]>`
+      select tag_id from network.entity_tags
+      where app_id = 'friendship' and member_id = ${friendM!.memberId} and tag_id = 'interest:crypto'`;
+    expect(leakedTags).toHaveLength(0);
+  });
 });
