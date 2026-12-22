@@ -101,7 +101,7 @@ const FCC_REASONABLE_MEANS_PHRASES: readonly { label: string; re: RegExp }[] = [
   { label: "fcc_do_not_contact", re: /\b(?:please\s+)?(?:do\s+not|don't|dont|never)\s+(?:contact|text|message|reach\s+out\s+to)\s+me(?:\s+(?:again|anymore|ever))?\b/i },
   { label: "fcc_opt_me_out", re: /\b(?:please\s+)?opt\s+me\s+out(?:\s+of\s+(?:everything|all|texts?|messages?))?\b/i },
   { label: "fcc_stop_contacting", re: /\b(?:please\s+)?stop\s+(?:contacting|messaging|texting|reaching\s+out\s+to)\s+me\b/i },
-  { label: "fcc_wrong_number_stop", re: /\bwrong\s+number\b.*\b(?:stop|do\s+not|don't|dont|remove)\b/i },
+  { label: "fcc_wrong_number_stop", re: /\bwrong\s+number\b[^.!?]*\b(?:stop(?:\s+(?:texting|messaging|contacting))?(?:\s+me)?|do\s+not\s+(?:text|message|contact)(?:\s+me)?|don't\s+(?:text|message|contact)(?:\s+me)?|dont\s+(?:text|message|contact)(?:\s+me)?|remove\s+(?:me|my\s+number))\b/i },
 ];
 
 /**

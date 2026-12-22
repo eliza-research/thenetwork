@@ -641,7 +641,9 @@ const UNSUBSCRIBE_ES = "(?:darme|dame|dar|denme|deme|de|que me den) de baja";
 const REMOVE_NUMBER_ES = "(?:elimina|borra|saca|quita|elimine|borre|saque|quite|eliminen|borren|saquen|quiten) (?:mi|este) (?:numero|telefono)(?! (?:de|en|del)\\b)";
 const REMOVE_ACCOUNT_ES = "(?:(?:borra|elimina|cierra|borre|elimine|cierre|borren|eliminen|cierren) (?:mi|mis|esta|este|estos|estas) (?:cuenta|datos|perfil|informacion)|quiero (?:borrar|eliminar|cerrar) (?:mi|mis|esta|este|estos|estas) (?:cuenta|datos|perfil|informacion))";
 const ES_NEGATION_BEFORE_UNSUBSCRIBE = new RegExp(`\\b(?:${ES_NEGATION})\\b.*\\b(?:${UNSUBSCRIBE_ES}|${REMOVE_NUMBER_ES}|${REMOVE_ACCOUNT_ES})\\b`);
-const LIKELY_ES = new RegExp(`^(?:no\\.? )?${FAVOR_DE_NO_ES}$|\\b(?:no me (?:escribas|escriba|escriban|mandes|mande|manden|envies|envie|envien|contactes|contacte|contacten|textees|textee|texteen|mensajees|llames|llame|llamen)|(?<!\\b(?:no|nunca|jamas) )de(?:ja|jen) de (?:escribirme|mandarme|enviarme|mensajearme|textearme|contactarme|llamarme)|(?<!\\b(?:no|nunca|jamas) )deje de (?:escribirme|mandarme|enviarme|textearme|contactarme|llamarme)|no (?:mas|quiero) mensajes|ya no (?:quiero|me) (?:mensajes|escriban|escriba|manden|mande|envien|envie)|${NOT_ES_NEGATED}\\b(?:${UNSUBSCRIBE_ES}|${REMOVE_NUMBER_ES})|${REMOVE_ME_ES}|numero equivocado|${STOP_RECEIVING_ES})\\b`);
+const WRONG_NUMBER = "^(?:(?:please|pls|plz|sorry|i'm sorry|i am sorry|hey|hi|hello|ok|okay|stop|unsubscribe) )*(?:(?:i think )?(?:you have|you've got|you got|you texted|you messaged|you called|you dialed|this is|that's|that is) )?(?:the )?wrong number(?: (?:please|pls|plz|sorry|thanks|thank you|ok|okay|lol|haha|stop|unsubscribe|leave me alone|remove me|don't (?:ever )?(?:text|message|contact)(?: me| us)?(?: again| anymore)?|never (?:ever )?(?:text|message|contact)(?: me| us)?(?: again| anymore)?))*$";
+const WRONG_NUMBER_ES = "^(?:(?:por favor|perdon|disculpa|hola|ok|para|basta) )*(?:(?:tienes|tiene|tienen|marcaste|marco|escribiste|escribio) )?(?:este es |ese es )?(?:el )?numero equivocado(?: (?:por favor|gracias|perdon|para|basta|no me (?:escribas|escriba|mandes|mande|envies|envie|contactes|contacte)(?: mas| nunca)?))*$";
+const LIKELY_ES = new RegExp(`^(?:no\\.? )?${FAVOR_DE_NO_ES}$|\\b(?:no me (?:escribas|escriba|escriban|mandes|mande|manden|envies|envie|envien|contactes|contacte|contacten|textees|textee|texteen|mensajees|llames|llame|llamen)|(?<!\\b(?:no|nunca|jamas) )de(?:ja|jen) de (?:escribirme|mandarme|enviarme|mensajearme|textearme|contactarme|llamarme)|(?<!\\b(?:no|nunca|jamas) )deje de (?:escribirme|mandarme|enviarme|textearme|contactarme|llamarme)|no (?:mas|quiero) mensajes|ya no (?:quiero|me) (?:mensajes|escriban|escriba|manden|mande|envien|envie)|${NOT_ES_NEGATED}\\b(?:${UNSUBSCRIBE_ES}|${REMOVE_NUMBER_ES})|${REMOVE_ME_ES}|${WRONG_NUMBER_ES}|${STOP_RECEIVING_ES})\\b`);
 const MSGS = "(?:texts?|texting|messages?|messaging|msgs?|sms|notifications?|spam)";
 const DONT_SEND_ME = "(?:don't|do not|dont|pls don't|please don't) (?:ever )?send (?:me|us)\\b";
 const SEND_QUANTITY = "(?:any(?: more| further)?|anymore|another|further)";
@@ -649,7 +651,6 @@ const SENT_SET = "(?:these|those|them|this|that)";
 const SENT_MESSAGE = ` (?:(?:${SEND_QUANTITY} (?:of ${SENT_SET}|${MSGS})|${MSGS})\\b|anything\\b(?!(?: (?!else\\b|further\\b|anymore\\b|again\\b|ever\\b))\\w))`;
 const STOP_RECEIVING = `(?:stop|quit|cease) (?:receiving|getting) (?:(?:these|the|your|any|any more|all) )?${MSGS}`;
 const RECEIVING_REQUEST = `(?:(?:(?:i|we) (?:want|need) to|(?:i|we)(?:'d| would) like to) )?${STOP_RECEIVING}`;
-const WRONG_NUMBER = "^(?:(?:please|pls|plz|sorry|i'm sorry|i am sorry|hey|hi|hello|ok|okay|stop|unsubscribe) )*(?:(?:i think )?(?:you have|you've got|you got|you texted|you messaged|you called|you dialed|this is|that's|that is) )?(?:the )?wrong number\\b";
 const LIKELY_EN = new RegExp(`\\b(?:(?:stop|quit|cease) (?:texting|messaging|sending|contacting|writing|bothering)|${STOP_RECEIVING}|don't (?:ever )?(?:text|message|contact)|${DONT_SEND_ME}|do not (?:ever )?(?:text|message|contact|send)|never (?:ever )?(?:text|message|contact|send) (?:me|us)|no more (?:texts|messages|msgs)|take me off|remove me|unsubscribe me|leave me alone|opt (?:me )?out|i want out|(?:delete|remove|erase) (?:my|this) (?:number|account)|lose (?:my|this) number|${WRONG_NUMBER}|stop (?:it|this|pls|please)|please stop|pls stop|stop already)\\b`);
 const TEXT_REFUSAL = new RegExp(`^(?:please |pls )?i (?:don't|do not|dont|no longer) want (?:to (?:get|receive) )?(?:(these|your|any more|anymore|any|more|the|those) )?${MSGS}(?: (anymore|any more))?(?: (?:please|pls|thanks|thank you))?$`);
 
@@ -847,7 +848,8 @@ function isContactStatement(clause: string): boolean {
   const match = CONTACT_STATEMENT.exec(clause);
   if (!match) return false;
   const before = clause.slice(0, match.index);
-  if (/\b(?:please|pls|plz|sorry|thanks|thank|hey|hi|hello)\b/.test(before)) return false;
+  const beforeCore = before.replace(/\b(?:hi|hello|hey|ok|okay)\b/g, " ");
+  if (/\b(?:please|pls|plz|sorry|thanks|thank)\b/.test(beforeCore)) return false;
   if (/\bi (?:already |just )?(?:said|told|asked)(?: you)? $/.test(before)) return false;
   if (/\b(?:can|could|will|would) $/.test(before)) return false;
   const rest = `${before} ${clause.slice(match.index + match[0].length)}`;
@@ -1191,7 +1193,7 @@ const OPT_OUT_ES: RegExp[] = [
   new RegExp(`^(?:por favor |porfavor )?${REMOVE_ACCOUNT_ES}(?: (?:por favor|porfavor|gracias|ahora|ya))*$`),
   /\bya no me (?:escribas|escriba|escriban|envies|envie|mandes|mande)\b/,
   /\bno mas mensajes\b/,
-  /\bnumero equivocado\b/,
+  new RegExp(WRONG_NUMBER_ES),
 ];
 
 /**

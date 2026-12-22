@@ -252,8 +252,14 @@ describe("MultiChannelTransportRouter & Brand Sender Firewall (Issue #1682)", ()
     expect(detectFccRevocation("Guys never text me back").revoked).toBe(false);
     expect(detectFccRevocation("matches don't message me first").revoked).toBe(false);
     expect(detectFccRevocation("he gave me the wrong number").revoked).toBe(false);
+    expect(detectFccRevocation("Wrong number of seats, we need two more").revoked).toBe(false);
+    expect(detectFccRevocation("Me dio el número equivocado").revoked).toBe(false);
+    expect(detectFccRevocation("He gave me the wrong number, don't blame him").revoked).toBe(false);
+    expect(detectFccRevocation("Hi, guys never text me back").revoked).toBe(false);
     expect(detectFccRevocation("please never text me again").revoked).toBe(true);
     expect(detectFccRevocation("this is the wrong number").revoked).toBe(true);
+    expect(detectFccRevocation("número equivocado").revoked).toBe(true);
+    expect(detectFccRevocation("wrong number, stop").revoked).toBe(true);
 
     const clock = new SimClock(START_MS);
     const consent = new MemoryTcpaConsentStore(clock);
