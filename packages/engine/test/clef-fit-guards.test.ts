@@ -19,7 +19,14 @@ describe("clef-fit hardening", () => {
     expect(parseLabel({ a: "  ", b: "p2", winner: "a" })).toBeNull();
     const inherited = Object.create({ a: "p1", b: "p2", winner: "a" });
     expect(parseLabel(inherited)).toBeNull();
-    expect(parseLabel({ flag: " p1 ", reason: "minor" })).toEqual({ flag: "p1", reason: "minor" });
+    expect(parseLabel({ flag: " p1 ", reason: " minor ", rater: " r1 " })).toEqual({ flag: "p1", reason: "minor", rater: "r1" });
+    expect(parseLabel({ a: "p1", b: " p1 ", winner: "a" })).toBeNull();
+    expect(parseLabel({ a: " p1 ", b: " p2 ", winner: " p1 ", rater: " r1 " })).toEqual({
+      a: "p1",
+      b: "p2",
+      winner: "a",
+      rater: "r1",
+    });
   });
 
   it("handles non-finite features/weights without crashing evalHead or poisoning Newton fit", () => {

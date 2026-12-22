@@ -58,24 +58,30 @@ export function parseLabel(o: unknown): LabelledPair | PhotoFlag | null {
   if (typeof flag === "string") {
     const trimmed = flag.trim();
     if (!trimmed) return null;
-    const reason = ownProp(r, "reason");
-    const rater = ownProp(r, "rater");
+    const rawReason = ownProp(r, "reason");
+    const reason = typeof rawReason === "string" ? rawReason.trim() : "";
+    const rawRater = ownProp(r, "rater");
+    const rater = typeof rawRater === "string" ? rawRater.trim() : "";
     return {
       flag: trimmed,
-      ...(typeof reason === "string" && reason.trim() ? { reason } : {}),
-      ...(typeof rater === "string" && rater.trim() ? { rater } : {}),
+      ...(reason ? { reason } : {}),
+      ...(rater ? { rater } : {}),
     };
   }
-  const a = ownProp(r, "a"), b = ownProp(r, "b");
-  if (typeof a !== "string" || typeof b !== "string" || !a.trim() || !b.trim() || a === b || ownProp(r, "skip")) return null;
-  const w = ownProp(r, "winner") ?? ownProp(r, "choice");
+  const rawA = ownProp(r, "a"), rawB = ownProp(r, "b");
+  if (typeof rawA !== "string" || typeof rawB !== "string") return null;
+  const a = rawA.trim(), b = rawB.trim();
+  if (!a || !b || a === b || ownProp(r, "skip")) return null;
+  const rawW = ownProp(r, "winner") ?? ownProp(r, "choice");
+  const w = typeof rawW === "string" ? rawW.trim() : rawW;
   const winner = w === "a" || w === a ? "a" : w === "b" || w === b ? "b" : null;
   if (!winner) return null;
   const rawDim = ownProp(r, "dim");
   const dim = rawDim === undefined || rawDim === null || rawDim === "" ? undefined : rawDim;
   if (dim !== undefined && !isDim(dim)) return null;
-  const rater = ownProp(r, "rater");
-  return { a, b, winner, ...(dim ? { dim } : {}), ...(typeof rater === "string" && rater.trim() ? { rater } : {}), ...(ownProp(r, "repeat") ? { repeat: true } : {}) };
+  const rawRater = ownProp(r, "rater");
+  const rater = typeof rawRater === "string" ? rawRater.trim() : "";
+  return { a, b, winner, ...(dim ? { dim } : {}), ...(rater ? { rater } : {}), ...(ownProp(r, "repeat") ? { repeat: true } : {}) };
 }
 
 /** The features a head uses: every non-gate feature, minus body-type one-hots unless asked. */
