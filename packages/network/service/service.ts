@@ -2726,9 +2726,7 @@ export class NetworkService implements RuntimeHost {
       if (!canBeMatched(age) || isMinor(age)) continue;
 
       const memberId = row.id as MemberId;
-      const live = rt.net.members.get(memberId);
-      if (live && (live.account || live.optedOut)) continue;
-      if (!rt.net.trust.ok(memberId) || rt.net.reportHeld(memberId)) continue;
+      if (rt.net.externalMatchmakerBlocked(memberId)) continue;
 
       if (row.person_id) {
         try {
