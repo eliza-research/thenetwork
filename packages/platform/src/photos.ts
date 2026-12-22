@@ -536,7 +536,12 @@ export class PgPhotoStore implements PhotoStore {
     let after = { personId: "", app: "" };
     for (;;) {
       const rows = await this.sql<Record<string, any>[]>`select distinct on (ph.person_id::text, ph.app_id) ph.person_id::text as holder_id, ph.app_id as holder_app,
-          m.state as membership_state, p.*, ${ageFloorColumns(this.sql)}
+          m.state as membership_state,
+          (ph.app_id <> 'ntwrk' or exists (
+            select 1 from platform.member_domains md
+            where md.person_id = ph.person_id and md.domain = 'love' and md.enabled
+          )) as photo_app_allowed,
+          p.*, ${ageFloorColumns(this.sql)}
         from platform.photos ph
         left join platform.people p on p.id = ph.person_id
         left join platform.age_floor f on f.phone_hash = p.phone_hash
@@ -546,6 +551,7 @@ export class PgPhotoStore implements PhotoStore {
       for (const r of rows) {
         const standing = ageStandingOf(r);
         const live = !!standing.person && standing.person.deletedAt === null && canBeMatched(effectiveAgeAt(standing, at))
+          && Boolean(r.photo_app_allowed)
           && LIVE_MEMBERSHIP.includes(r.membership_state);
         if (!live) out.push({ personId: r.holder_id, app: r.holder_app });
         if (out.length >= limit) return out;
@@ -610,7 +616,7 @@ export interface PhotoServiceOptions {
   eligible?: (personId: string, app: AppId, tx?: SQL) => Promise<boolean>;
   banned?: (personId: string, tx?: SQL) => Promise<boolean>;
   onRating?: (personId: string, app: AppId, score: AppearanceScore, subject: RatingSubject, selected: string[]) => Promise<RatingWriteResult>;
-  onReadiness?: (personId: string, app: AppId, diagnostic: PhotoReadinessDiagnostic, subject: RatingSubject, selected: string[]) => Promise<void>;
+  onReadiness?: (personId: string, app: AppId, diagnostic: PhotoReadinessDiagnostic, subject: RatingSubject, selected: string[]) => Promise<void | { refused: PhotoRefusal } | { discard: () => Promise<void> }>;
   onRemoved?: (personId: string, app: AppId, photoId: string) => Promise<void>;
   log?: (s: string) => void;
 }
@@ -747,9 +753,19 @@ export class PhotoService {
     if (readiness && this.o.onReadiness) {
       const readinessChanged = await this.ratingSelectionRefusal(personId, app, selected);
       if (readinessChanged === undefined) {
-        await this.o.onReadiness(personId, app, readiness, subject, selected).catch(e => {
+        try {
+          const readinessWrite = await this.o.onReadiness(personId, app, readiness, subject, selected);
+          if (readinessWrite && "discard" in readinessWrite) {
+            const afterReadiness = await this.ratingSelectionRefusal(personId, app, selected);
+            if (afterReadiness !== undefined) {
+              await readinessWrite.discard().catch(e => {
+                this.o.log?.(`[photos] readiness discard failed: ${(e as Error).message}`);
+              });
+            }
+          }
+        } catch (e) {
           this.o.log?.(`[photos] readiness write skipped: ${(e as Error).message}`);
-        });
+        }
       }
     }
     attempt = stepRating(attempt, { type: "receiveScore", hasScore: !!s });
@@ -842,9 +858,15 @@ export class PhotoService {
 
   async holdAllowed(personId: string, app: AppId): Promise<boolean> {
     const { live, adult } = await this.adultNow(this.o.people, personId);
+    const appAllowed = await this.photoAppAllowed(personId, app);
     const m = await this.o.people.getMembership(personId, app);
     const appAdultCheckPassed = await (this.o.eligible?.(personId, app) ?? Promise.resolve(false));
-    return photoHoldAllowed(live, adult, appAdultCheckPassed, !!m && LIVE_MEMBERSHIP.includes(m.state));
+    return photoHoldAllowed(
+      live && appAllowed,
+      adult,
+      appAdultCheckPassed,
+      !!m && LIVE_MEMBERSHIP.includes(m.state),
+    );
   }
 
   async ratingAllowed(personId: string, app: AppId): Promise<boolean> {
@@ -903,12 +925,12 @@ export class PhotoService {
 
   private sign(id: string, exp: number) { return createHmac("sha256", `photo-view:${this.o.signingKey}`).update(`${id}.${exp}`).digest("base64url"); }
 
-  async view(id: string, exp: number, sig: string): Promise<{ bytes: Uint8Array; contentType: PhotoType } | undefined> {
+  async view(id: string, exp: number, sig: string, expectedApp?: AppId): Promise<{ bytes: Uint8Array; contentType: PhotoType } | undefined> {
     if (!this.o.storage || !Number.isFinite(exp) || exp < this.now() || exp > this.now() + PHOTO_VIEW_TTL_MS) return undefined;
     const want = Buffer.from(this.sign(id, exp)), got = Buffer.from(sig);
     if (want.length !== got.length || !timingSafeEqual(want, got)) return undefined;
     const r = await this.o.meta.get(id);
-    if (!r || (await this.adult(r.personId, r.app))) return undefined;
+    if (!r || (expectedApp !== undefined && r.app !== expectedApp) || (await this.adult(r.personId, r.app))) return undefined;
     const bytes = await this.o.storage.get(r.storageKey);
     return bytes && { bytes, contentType: r.contentType };
   }
@@ -921,7 +943,7 @@ export class PhotoService {
     const view = /^\/api\/photos\/view\/(ph_[a-f0-9]{24})$/.exec(path);
     if (view && req.method === "GET") {
       const u = new URL(req.url);
-      const v = await this.view(view[1]!, Number(u.searchParams.get("exp")), u.searchParams.get("sig") ?? "");
+      const v = await this.view(view[1]!, Number(u.searchParams.get("exp")), u.searchParams.get("sig") ?? "", app);
       if (!v) return json(404, { ok: false, error: "not_found" });
       return new Response(v.bytes as unknown as BodyInit, { status: 200, headers: { "content-type": v.contentType, "cache-control": "no-store, private", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'", "referrer-policy": "no-referrer", "content-disposition": "inline" } });
     }
