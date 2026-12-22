@@ -1,0 +1,76 @@
+import { expect, test } from "vitest";
+import { isGigCommand, parseGigPosting } from "../src/gigs.ts";
+
+test("a kite maker gig reads as creative like a florist gig", () => {
+  expect(parseGigPosting("post a gig: need a kite maker in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need kite makers in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need a kite-maker in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need kite-makers in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need a kitemaker in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need kitemakers in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need 2 kite makers in Brooklyn, $50/hr")).toMatchObject({ category: "creative", slots: 2 });
+  expect(parseGigPosting("post a gig: need two kite-makers in Brooklyn, $50/hr")).toMatchObject({ category: "creative", slots: 2 });
+  expect(parseGigPosting("post a gig: hiring a kite maker in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: hiring kite makers in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: hiring 2 kite makers in Brooklyn, $50/hr")).toMatchObject({ category: "creative", slots: 2 });
+  expect(parseGigPosting("post a gig: hiring two kite makers in Brooklyn, $50/hr")).toMatchObject({ category: "creative", slots: 2 });
+  expect(parseGigPosting("post a gig: looking for kite makers in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: looking for a kite maker in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need kite making in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need kite-making in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need kitemaking in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
+});
+
+test("the worker requested determines the category and count", () => {
+  expect(parseGigPosting("post a gig: need 2 tutors, not a kite maker")).toMatchObject({ category: "tutoring", slots: 2 });
+  expect(parseGigPosting("post a gig: need a tutor for three kite makers")).toMatchObject({ category: "tutoring", slots: undefined });
+  expect(parseGigPosting("post a gig: need a helper for two kite makers").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for the kite makers").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for my kite makers").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for my two kite makers").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for kite making").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for the kite making").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no kite makers needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no kite making needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no kite-making needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need 2 tutors, not kite making")).toMatchObject({ category: "tutoring", slots: 2 });
+  expect(parseGigPosting("post a gig: kite makers are not needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: kite makers aren't required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: kite makers are no longer needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: a kite maker is not required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: a kite-maker isn't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: kite makers not needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: kite makers no longer required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: kite makers will not be needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: kite makers won't be required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: kite makers are never needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: kite making is not required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: kite-making isn't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: kitemaking is no longer required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: three kite makers in Brooklyn aren't needed")).toMatchObject({ category: undefined, slots: undefined });
+  expect(parseGigPosting("post a gig: kite makers in New York City are not required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: kite makers in Brooklyn, NY aren't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need kite makers in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need a kite maker instructor in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need a kite making instructor in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need a kite makerx in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need kite makingx in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a kite in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a maker in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(isGigCommand("need a kite maker in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("need kite makers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("looking for kite-makers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring a kite maker in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring kite makers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring 2 kite makers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring two kite makers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("need two kite makers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("Need a kite maker?")).toBe(false);
+});
+
+test("other gig categories are unchanged", () => {
+  expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
+  expect(parseGigPosting("post a gig: need a welder in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
+});
