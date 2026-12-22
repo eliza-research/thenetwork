@@ -1,5 +1,5 @@
 import { publicAppId } from "../../core/src/types.ts";
-import { styleViolations } from "../../core/src/smsCopy.ts";
+import { styleViolations, validateOutboundSms } from "../../core/src/smsCopy.ts";
 import { PROFILE_REVIEW_WITHDRAWAL_PATH, parseProfileReviewWithdrawalProof } from "@thenetwork/core/svc/profile-review-withdrawal";
 import { profileSuggestionWithdrawalEndpoint } from "./profile-suggestion-withdrawal-endpoint.ts";
 import type { SuggestionWithdrawalOwnerResolver } from "./profile-review-factory.ts";
@@ -454,7 +454,18 @@ const NON_PRICE_FREE_PHRASE_RE = /\b(?:feel\s+free|free\s+(?:time|on|this|next|m
 const PRE_JOIN_PRICE_RE = /(?:^\s*free\s*\??\s*$|\b(?:is\s+(?:it|this|joining|the\s+network)\s+free|(?:actually|totally|really|completely|for)\s+free|how\s+much(?:\s+does\s+(?:it|this)\s+cost|\s+is\s+(?:it|this))?|cost|costs|pricing|price|prices|pay(?:ing)?(?:\s+for|\s+to)?|charge|charges|paid|subscription|subscribe|membership\s+fee|fees?|money)\b|\$)/i;
 const PRE_JOIN_CITIES_RE = /\b(?:which cities|what cities|what city|cities|where (?:are you|is this|do you|is it)|locations?|available in)\b/i;
 const PROFILE_DRAFT_BIO_HINT_RE = /\b(?:i'?m\s+[a-z]+,\s+|based\s+in\b|living\s+in\b|looking\s+for\s+(?:friends?|dating|work|connections?|people)\b|i'?m\s+into\b|i\s+(?:love|enjoy|appreciate|prefer)\b|deal[\s-]?breakers?\b|not\s+interested\s+in\b|rather\s+avoid\b|allergic\s+to\b)/i;
-const PRE_JOIN_FORBIDDEN_DOMAINS_RE = /\b(?:slop\.date|peon\.biz|friends\.help)\b/i;
+const PRE_JOIN_FORBIDDEN_DOMAINS_RE = /\b(?:slop\s*\.?\s*date|peon\s*\.?\s*biz|friends\s*\.?\s*help)\b/i;
+const PRE_JOIN_UNAPPROVED_URL_RE = /https?:\/\/(?!ntwrk\.party(?:\/?(?:[\s.,!?)]|$)))/i;
+const PRE_JOIN_TURN1_DISCLOSURE = "Msg & data rates may apply; STOP to opt out, HELP for help.";
+
+function ensureTurn1Disclosure(reply: string, count: number): string {
+  if (count > 1) return reply;
+  if (/\bSTOP\b/.test(reply) && /\bHELP\b/.test(reply) && /rates/i.test(reply)) return reply;
+  const suffix = /\bSTOP\b/.test(reply)
+    ? "Msg & data rates may apply; HELP for help."
+    : PRE_JOIN_TURN1_DISCLOSURE;
+  return `${reply} ${suffix}`;
+}
 
 export function isPreJoinPriceQuestion(text: string): boolean {
   const trimmed = text.trim();
@@ -1130,8 +1141,9 @@ export class NetworkService implements RuntimeHost {
    * with hard safety/style guardrails when available, and never copy-pastes Turn 1 verbatim on repeat turns.
    */
   private async preJoinReply(app: AppInfo, rawText: string, count: number, ask: string): Promise<string> {
+    if (app.id !== "ntwrk" || app.minJoinAge < 18) return ask;
     const trimmed = rawText.trim();
-    if (SKEPTICAL_JOIN_RE.test(trimmed)) return SKEPTICAL_JOIN_PRIVACY_REPLY;
+    if (SKEPTICAL_JOIN_RE.test(trimmed)) return ensureTurn1Disclosure(SKEPTICAL_JOIN_PRIVACY_REPLY, count);
 
     const isPrice = isPreJoinPriceQuestion(trimmed);
     const isCities = isPreJoinCitiesQuestion(trimmed);
@@ -1140,7 +1152,7 @@ export class NetworkService implements RuntimeHost {
 
     if (count <= 1 && !isDirectPreQuestion) return ask;
 
-    if (app.id === "ntwrk" && this.preJoinLlm) {
+    if (count > 1 && this.preJoinLlm) {
       try {
         const raw = await this.preJoinLlm.chat(
           [
@@ -1161,7 +1173,8 @@ export class NetworkService implements RuntimeHost {
           && cleaned.length <= 320
           && !/^[\[{]/.test(cleaned)
           && !PRE_JOIN_FORBIDDEN_DOMAINS_RE.test(cleaned)
-          && styleViolations(cleaned, { contactAllow: ["https://ntwrk.party"] }).length === 0;
+          && !PRE_JOIN_UNAPPROVED_URL_RE.test(cleaned)
+          && validateOutboundSms(cleaned, { contactAllow: ["https://ntwrk.party"] }).length === 0;
         if (valid) return cleaned;
       } catch {
         // Fall through cleanly to deterministic human replies when offline / timed out.
@@ -1169,10 +1182,16 @@ export class NetworkService implements RuntimeHost {
     }
 
     if (isPrice) {
-      return "Totally free to join — no subscription, no app to download. If you want in (18+), just reply with your first name, birth year, and zip code or city.";
+      return ensureTurn1Disclosure(
+        "Totally free to join — no subscription, no app to download. If you want in (18+), just reply with your first name, birth year, and zip code or city.",
+        count,
+      );
     }
     if (isCities) {
-      return "We're live in New York, SF / Bay Area, LA, Chicago, and Miami right now. Want in (18+)? Just reply with your first name, birth year, and zip code or city.";
+      return ensureTurn1Disclosure(
+        "We're live in New York, SF / Bay Area, LA, Chicago, and Miami right now. Want in (18+)? Just reply with your first name, birth year, and zip code or city.",
+        count,
+      );
     }
     if (qa?.kind === "stats") {
       try {
@@ -1180,17 +1199,21 @@ export class NetworkService implements RuntimeHost {
         const sizeBit = total <= 1
           ? "We're live and just getting started"
           : `We're live and growing with ${total} active members across NYC, SF, LA, Chicago, and Miami`;
-        return `${sizeBit} — profiles stay private and both sides say yes first. Want in (18+)? Reply with your first name, birth year, and zip.`;
+        return ensureTurn1Disclosure(
+          `${sizeBit} — profiles stay private and both sides say yes first. Want in (18+)? Reply with your first name, birth year, and zip.`,
+          count,
+        );
       } catch {
         // Fall through cleanly
       }
     }
     if (qa?.kind === "how_it_works") {
-      return "Super simple: text me who you want to meet (friends, dating, or work), I look in the background, and I only intro people when both sides say yes. Want in (18+)? Reply with your first name, birth year, and zip.";
+      return ensureTurn1Disclosure(
+        "Super simple: text me who you want to meet (friends, dating, or work), I look in the background, and I only intro people when both sides say yes. Want in (18+)? Reply with your first name, birth year, and zip.",
+        count,
+      );
     }
-    if (app.id !== "ntwrk") {
-      return ask;
-    }
+    if (count <= 1) return ask;
     if (count === 2) {
       return "Haha fair — quick version: you text me who you want to meet (friends, dating, or work), and I only intro people when both sides say yes. Nothing public, no app. Want in? Reply with your first name, birth year, and zip (like Alex, 1995, 10012).";
     }
