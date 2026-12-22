@@ -86,6 +86,7 @@ export function validateClefWeights(w: ClefWeights): ClefWeights {
     if (
       !isRecord(h)
       || typeof h.b !== "number"
+      || !Number.isFinite(h.b)
       || !isRecord(h.w)
       || Object.keys(h.w).length === 0
       || Object.values(h.w).some(x => typeof x !== "number" || !Number.isFinite(x))

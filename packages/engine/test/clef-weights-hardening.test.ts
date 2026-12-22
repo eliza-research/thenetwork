@@ -68,6 +68,16 @@ describe("clefWeights safety gate and schema hardening", () => {
     expect(() => validateClefWeights(badProv)).toThrow(/provenance/i);
   });
 
+  it("rejects non-finite head bias (NaN / Infinity)", () => {
+    const nanBias = cloneWeights();
+    nanBias.heads.face.b = Number.NaN;
+    expect(() => validateClefWeights(nanBias)).toThrow(/head/i);
+
+    const infBias = cloneWeights();
+    infBias.heads.overall.b = Number.POSITIVE_INFINITY;
+    expect(() => validateClefWeights(infBias)).toThrow(/head/i);
+  });
+
   it("accepts valid weights", () => {
     const w = cloneWeights();
     expect(validateClefWeights(w)).toBe(w);
