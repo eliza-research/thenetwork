@@ -1,0 +1,19 @@
+import { describe, expect, it } from "vitest";
+import { extractLoveProfile, loveOnboardTags } from "../src/packs/love/extract.ts";
+
+describe("love values stated twice in one sentence", () => {
+  it("reads the later statement as the correction", () => {
+    expect(extractLoveProfile(["I smoke, actually I don't smoke"]).values.smoking?.value).toBe("never");
+    expect(extractLoveProfile(["I don't smoke, actually I smoke"]).values.smoking?.value).toBe("regular");
+    expect(extractLoveProfile(["I want kids, actually I don't want kids"]).values.wantsKids?.value).toBe("no");
+    expect(extractLoveProfile(["I drink a lot, actually I don't drink"]).values.drinking?.value).toBe("never");
+  });
+
+  it("keeps single statements and cross-sentence corrections as they were", () => {
+    expect(extractLoveProfile(["I smoke socially"]).values.smoking?.value).toBe("sometimes");
+    expect(extractLoveProfile(["I smoke. Actually I don't smoke."]).values.smoking?.value).toBe("never");
+    const tags = loveOnboardTags(extractLoveProfile(["I smoke, actually I don't smoke"])).tags.map(t => t.tag);
+    expect(tags).toContain("love:smoking:never");
+    expect(tags).not.toContain("love:smoking:regular");
+  });
+});

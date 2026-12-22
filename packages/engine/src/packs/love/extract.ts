@@ -821,25 +821,31 @@ function readDealbreakers(t: string, asked: OnboardField | undefined): DbReading
 
 function readValues(t: string): ValueCands {
   const v: ValueCands = {};
+  // A value stated twice in one sentence is a correction ("I smoke, actually I don't
+  // smoke"): the later statement wins, as it already does across sentences. Rule order
+  // only breaks ties at the same position.
+  const set = <K extends keyof Values>(k: K, c: Cand<NonNullable<Values[K]>["value"]>) => {
+    if (!v[k] || c.start >= v[k]!.start) v[k] = c as ValueCands[K];
+  };
   for (const s of sentences(t)) {
     const x = s.text;
     {
-      for (const m of all(/\b(?:i\s+)?(?:don'?t|do not|never|dont)\s+smoke\b|\bnon[- ]?smoker\b(?!s?\s+only)|\bi'?m not a smoker\b|\bnever smoked\b/, x)) v.smoking = cand("never" as const, s, m, 0.95);
-      for (const m of all(/\bi smoke\s+(?:socially|sometimes|occasionally|on occasion|a little|when i drink|at parties)\b|\bsocial smoker\b|\boccasional smoker\b/, x)) v.smoking = cand("sometimes" as const, s, m, 0.95);
-      for (const m of all(/\bi smoke\b(?!\s+(?:socially|sometimes|occasionally|on occasion|a little|when|at|weed|pot|cigars?|out))|\bi'?m a smoker\b|\bsmoker here\b/, x)) if (!negated(x, m.index, 2)) v.smoking = cand("regular" as const, s, m, 0.9);
+      for (const m of all(/\b(?:i\s+)?(?:don'?t|do not|never|dont)\s+smoke\b|\bnon[- ]?smoker\b(?!s?\s+only)|\bi'?m not a smoker\b|\bnever smoked\b/, x)) set("smoking", cand("never" as const, s, m, 0.95));
+      for (const m of all(/\bi smoke\s+(?:socially|sometimes|occasionally|on occasion|a little|when i drink|at parties)\b|\bsocial smoker\b|\boccasional smoker\b/, x)) set("smoking", cand("sometimes" as const, s, m, 0.95));
+      for (const m of all(/\bi smoke\b(?!\s+(?:socially|sometimes|occasionally|on occasion|a little|when|at|weed|pot|cigars?|out))|\bi'?m a smoker\b|\bsmoker here\b/, x)) if (!negated(x, m.index, 2)) set("smoking", cand("regular" as const, s, m, 0.9));
     }
-    for (const m of all(/\bi (?:don'?t|do not|never|dont) drink\b|\bi'?m sober\b|\bsober (?:af|life|for \d+)|\bteetotal(?:er|ler)?\b|\bi don'?t drink alcohol\b/, x)) v.drinking = cand("never" as const, s, m, 0.95);
-    for (const m of all(/\bi drink socially\b|\bsocial drinker\b|\bi drink (?:sometimes|occasionally|a little|on weekends|now and then)\b|\bi'?ll have a drink or two\b/, x)) v.drinking = cand("social" as const, s, m, 0.95);
-    for (const m of all(/\bi (?:drink|like to drink) (?:a lot|often|regularly|every (?:night|day))\b|\bi'?m a (?:big|heavy) drinker\b/, x)) v.drinking = cand("regular" as const, s, m, 0.9);
-    for (const m of all(/\bi have (?:a |\d |one |two |three |an? )?(?:\d{1,2}[- ]y(?:ea)?r[- ]old |little |young |grown )?(?:kid|kids|son|sons|daughter|daughters|child|children|little one|toddler)\b|\bsingle (?:mom|dad|mum|parent|mother|father)\b|\b(?:mom|dad|mother|father) of (?:a|one|two|three|\d)\b|\bmy (?:son|daughter|kids)\b(?!\s+(?:sister|brother))/, x)) if (!negated(x, m.index, 2)) v.hasKids = cand("yes" as const, s, m, 0.95);
-    for (const m of all(/\bi (?:don'?t|do not|dont) have (?:any )?(?:kids|children)\b|\bno kids of my own\b|\bi have no kids\b|\bi'?m childless\b|\bno kids yet\b/, x)) v.hasKids = cand("no" as const, s, m, 0.95);
-    for (const m of all(/\b(?:i )?(?:don'?t|do not|never|dont) want (?:any )?(?:kids|children)\b|\bchild ?-?free\b|\bno kids for me\b|\bnot having kids\b|\bnot planning on kids\b/, x)) v.wantsKids = cand("no" as const, s, m, 0.95);
-    for (const m of all(/\bi (?:want|wanna|would like|hope to have|definitely want|do want)(?: to have)? (?:kids|children|a family)\b|\bwant kids (?:someday|eventually|one day)\b|\bi'?m wanting kids\b|\bfuture kids\b/, x)) if (!negated(x, m.index, 2)) v.wantsKids = cand("yes" as const, s, m, 0.95);
-    for (const m of all(/\bopen to (?:having )?kids\b|\bmaybe (?:want )?kids\b|\bunsure about kids\b|\bkids maybe\b|\bopen on kids\b|\bnot sure about kids\b/, x)) v.wantsKids = cand("open" as const, s, m, 0.9);
-    for (const m of all(/\b(?:my )?(?:faith|religion) is (?:very |super |really |so )?(?:important|central|everything|a big deal|huge|big for me)\b|\bdevout\b|\bvery religious\b(?!\s+(?:people|types|folks))|\bmy faith (?:comes )?first\b/, x)) if (!/\b(?:no|not into|can'?t date|won'?t date)\b/.test(x.slice(0, m.index))) v.religionImportance = cand(3, s, m, 0.9);
-    for (const m of all(/\b(?:somewhat|pretty|kinda|kind of|fairly) religious\b|\breligion matters (?:to me )?(?:somewhat|some)\b/, x)) v.religionImportance = cand(2, s, m, 0.85);
-    for (const m of all(/\bspiritual but not religious\b|\bnot (?:very|super|that|too|really) religious\b|\breligion (?:isn'?t|is not) (?:a big deal|that important|huge)\b/, x)) v.religionImportance = cand(1, s, m, 0.85);
-    for (const m of all(/\b(?:i'?m|im|i am) not religious\b|\batheist\b|\bagnostic\b|\bnon[- ]?religious\b(?!\s+(?:people|only))|\breligion (?:isn'?t|is not|doesn'?t|does not) (?:important|matter)\b|\bnot religious at all\b/, x)) if (!/\b(?:no|not into|need|must|can'?t date)\b/.test(x.slice(0, m.index))) v.religionImportance = cand(0, s, m, 0.9);
+    for (const m of all(/\bi (?:don'?t|do not|never|dont) drink\b|\bi'?m sober\b|\bsober (?:af|life|for \d+)|\bteetotal(?:er|ler)?\b|\bi don'?t drink alcohol\b/, x)) set("drinking", cand("never" as const, s, m, 0.95));
+    for (const m of all(/\bi drink socially\b|\bsocial drinker\b|\bi drink (?:sometimes|occasionally|a little|on weekends|now and then)\b|\bi'?ll have a drink or two\b/, x)) set("drinking", cand("social" as const, s, m, 0.95));
+    for (const m of all(/\bi (?:drink|like to drink) (?:a lot|often|regularly|every (?:night|day))\b|\bi'?m a (?:big|heavy) drinker\b/, x)) set("drinking", cand("regular" as const, s, m, 0.9));
+    for (const m of all(/\bi have (?:a |\d |one |two |three |an? )?(?:\d{1,2}[- ]y(?:ea)?r[- ]old |little |young |grown )?(?:kid|kids|son|sons|daughter|daughters|child|children|little one|toddler)\b|\bsingle (?:mom|dad|mum|parent|mother|father)\b|\b(?:mom|dad|mother|father) of (?:a|one|two|three|\d)\b|\bmy (?:son|daughter|kids)\b(?!\s+(?:sister|brother))/, x)) if (!negated(x, m.index, 2)) set("hasKids", cand("yes" as const, s, m, 0.95));
+    for (const m of all(/\bi (?:don'?t|do not|dont) have (?:any )?(?:kids|children)\b|\bno kids of my own\b|\bi have no kids\b|\bi'?m childless\b|\bno kids yet\b/, x)) set("hasKids", cand("no" as const, s, m, 0.95));
+    for (const m of all(/\b(?:i )?(?:don'?t|do not|never|dont) want (?:any )?(?:kids|children)\b|\bchild ?-?free\b|\bno kids for me\b|\bnot having kids\b|\bnot planning on kids\b/, x)) set("wantsKids", cand("no" as const, s, m, 0.95));
+    for (const m of all(/\bi (?:want|wanna|would like|hope to have|definitely want|do want)(?: to have)? (?:kids|children|a family)\b|\bwant kids (?:someday|eventually|one day)\b|\bi'?m wanting kids\b|\bfuture kids\b/, x)) if (!negated(x, m.index, 2)) set("wantsKids", cand("yes" as const, s, m, 0.95));
+    for (const m of all(/\bopen to (?:having )?kids\b|\bmaybe (?:want )?kids\b|\bunsure about kids\b|\bkids maybe\b|\bopen on kids\b|\bnot sure about kids\b/, x)) set("wantsKids", cand("open" as const, s, m, 0.9));
+    for (const m of all(/\b(?:my )?(?:faith|religion) is (?:very |super |really |so )?(?:important|central|everything|a big deal|huge|big for me)\b|\bdevout\b|\bvery religious\b(?!\s+(?:people|types|folks))|\bmy faith (?:comes )?first\b/, x)) if (!/\b(?:no|not into|can'?t date|won'?t date)\b/.test(x.slice(0, m.index))) set("religionImportance", cand(3, s, m, 0.9));
+    for (const m of all(/\b(?:somewhat|pretty|kinda|kind of|fairly) religious\b|\breligion matters (?:to me )?(?:somewhat|some)\b/, x)) set("religionImportance", cand(2, s, m, 0.85));
+    for (const m of all(/\bspiritual but not religious\b|\bnot (?:very|super|that|too|really) religious\b|\breligion (?:isn'?t|is not) (?:a big deal|that important|huge)\b/, x)) set("religionImportance", cand(1, s, m, 0.85));
+    for (const m of all(/\b(?:i'?m|im|i am) not religious\b|\batheist\b|\bagnostic\b|\bnon[- ]?religious\b(?!\s+(?:people|only))|\breligion (?:isn'?t|is not|doesn'?t|does not) (?:important|matter)\b|\bnot religious at all\b/, x)) if (!/\b(?:no|not into|need|must|can'?t date)\b/.test(x.slice(0, m.index))) set("religionImportance", cand(0, s, m, 0.9));
   }
   return v;
 }
