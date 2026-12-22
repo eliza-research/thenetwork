@@ -537,10 +537,30 @@ export class PgPhotoStore implements PhotoStore {
     for (;;) {
       const rows = await this.sql<Record<string, any>[]>`select distinct on (ph.person_id::text, ph.app_id) ph.person_id::text as holder_id, ph.app_id as holder_app,
           m.state as membership_state,
-          (ph.app_id <> 'ntwrk' or exists (
-            select 1 from platform.member_domains md
-            where md.person_id = ph.person_id and md.domain = 'love' and md.enabled
-          )) as photo_app_allowed,
+          (
+            ph.app_id in ('love', 'dating')
+            or (
+              ph.app_id = 'ntwrk'
+              and (
+                exists (
+                  select 1 from platform.member_domains md
+                  where md.person_id = ph.person_id and md.domain = 'love' and md.enabled
+                )
+                or (
+                  not exists (
+                    select 1 from platform.member_domains md_any
+                    where md_any.person_id = ph.person_id
+                  )
+                  and exists (
+                    select 1 from platform.memberships lm
+                    where lm.person_id = ph.person_id
+                      and lm.app_id = 'love'
+                      and lm.state in ('active', 'onboarding')
+                  )
+                )
+              )
+            )
+          ) as photo_app_allowed,
           p.*, ${ageFloorColumns(this.sql)}
         from platform.photos ph
         left join platform.people p on p.id = ph.person_id

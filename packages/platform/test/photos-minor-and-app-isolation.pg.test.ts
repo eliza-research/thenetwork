@@ -238,4 +238,85 @@ describe.skipIf(!pgAvailable)("PgPhotoStore.holders and sweep enforce ntwrk love
       await sql.close();
     }
   }, 60_000);
+
+  test("preserves legacy ntwrk photos when love domain is enabled via membership_fallback and sweeps once love membership pauses", async () => {
+    const dbUrl = await migratedDb("photofallback");
+    urls.push(dbUrl);
+    const sql = new SQL(dbUrl);
+    try {
+      const now = Date.UTC(2026, 11, 22, 12, 30, 0);
+      const people = new PgPeopleStore(sql);
+      const meta = new PgPhotoStore(sql);
+      const storage = makeMemoryStorage();
+      const svc = new PhotoService({
+        people,
+        meta,
+        storage,
+        signingKey: "pg-signing-key",
+        now: () => now,
+        eligible: async () => true,
+      });
+
+      const p = await people.createPerson({
+        id: randomUUID(),
+        e164: "+12125550114",
+        method: "otp_sms",
+        at: now,
+        lowestAge: 31,
+        phoneHash: "hash-photo-iso-4",
+      });
+      await people.putMembership({
+        personId: p.id,
+        app: "ntwrk",
+        memberId: "m_pg_ntwrk_legacy",
+        state: "active",
+        firstName: "Taylor",
+        profile: {},
+        review: null,
+        joinedAt: now,
+        leftAt: null,
+      });
+      await people.putMembership({
+        personId: p.id,
+        app: "love",
+        memberId: "m_pg_love_legacy",
+        state: "active",
+        firstName: "Taylor",
+        profile: {},
+        review: null,
+        joinedAt: now,
+        leftAt: null,
+      });
+
+      // No platform.member_domains rows exist: love domain is derived via membership_fallback.
+      const up = await svc.upload(p.id, "ntwrk", minimalJpeg(), PHOTO_CONSENT.version);
+      expect(up.ok).toBe(true);
+      expect(await svc.holdAllowed(p.id, "ntwrk")).toBe(true);
+      expect(await meta.holders(50, now)).toEqual([]);
+      const kept = await svc.sweep();
+      expect(kept.erased).toBe(0);
+      expect(await meta.list(p.id, "ntwrk")).toHaveLength(1);
+
+      // Once the legacy love membership pauses, membership_fallback disables love and sweep removes ntwrk photos.
+      await people.putMembership({
+        personId: p.id,
+        app: "love",
+        memberId: "m_pg_love_legacy",
+        state: "paused",
+        firstName: "Taylor",
+        profile: {},
+        review: null,
+        joinedAt: now,
+        leftAt: null,
+      });
+      expect(await svc.holdAllowed(p.id, "ntwrk")).toBe(false);
+      expect(await meta.holders(50, now + 1000)).toEqual([{ personId: p.id, app: "ntwrk" }]);
+      const swept = await svc.sweep();
+      expect(swept.erased).toBe(1);
+      expect(await meta.list(p.id, "ntwrk")).toHaveLength(0);
+      expect(storage.map.size).toBe(0);
+    } finally {
+      await sql.close();
+    }
+  }, 60_000);
 });
