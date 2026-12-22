@@ -91,7 +91,7 @@ describe("judgeScreen hardening", () => {
   });
 
   test("screenSnapshot makes nested Set, Map, and Date clones genuinely immutable against direct and prototype mutation", () => {
-    const input = randomWorld({ seed: 13, members: 6, minors: false }) as Record<string, unknown>;
+    const input = randomWorld({ seed: 13, members: 6, minors: false }) as unknown as Record<string, unknown>;
     const origSet = new Set(["alpha"]);
     const origMap = new Map<string, { score: number }>([["k", { score: 1 }]]);
     const origDate = new Date("2026-12-22T00:00:00.000Z");
