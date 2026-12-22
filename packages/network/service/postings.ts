@@ -330,7 +330,7 @@ export function jobPostingRoutes(deps: PostingRouteDeps): (req: Request, path: s
       const jobType = str(b.jobType, 32) ?? prev?.jobType;
       const timezone = str(b.timezone, 40) ?? prev?.timezone;
       posting = {
-        id, managerId, title: str(b.title, 80) ?? prev?.title ?? "", family: (str(b.family, 48) ? familyId(str(b.family, 48)!) : "") || prev?.family || familyId(str(b.title, 80) ?? ""),
+        id, managerId, title: str(b.title, 80) ?? prev?.title ?? "", family: (str(b.family, 48) ? familyId(str(b.family, 48)!) : "") || (prev?.family ? familyId(prev.family) : "") || familyId(str(b.title, 80) ?? ""),
         ...(Number.isInteger(b.seniority) ? { seniority: b.seniority } : prev?.seniority ? { seniority: prev.seniority } : {}),
         ...(jobType ? { jobType: jobType as CareerJobType } : {}),
         ...(timezone ? { timezone } : {}),
