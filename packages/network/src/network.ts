@@ -7862,14 +7862,26 @@ export class ConsentNetwork implements NetworkUnderTest {
     return [...this.opps.values()].filter(o => eligible(o) && (effectiveObj !== undefined || !o.plan)).length === 1;
   }
 
+  /** True when the member is currently held by trust score or an open report hold. */
+  memberHeld(memberId: MemberId): boolean {
+    return !this.trust.ok(memberId) || this.reportHeld(memberId);
+  }
+
   /**
-   * For open / soft-priority-vouch launch mode: recognizes direct friend invites,
-   * bring-a-friend mentions, replies to legacy growth pings, or stale CONFIRM/CANCEL INVITE
-   * turns, clears any legacy pending invite state, and lets the service answer in one clean turn.
+   * Read-only match for open / soft-priority-vouch launch mode.
+   * Never intercepts messages carrying abuse, safety disclosures, underage disclosures,
+   * or trust/report holds, and never mutates pending invite state until authority checks pass.
    */
-  consumeSimpleInviteTurn(memberId: MemberId, body: string): { matched: boolean; friendName?: string } {
+  matchSimpleInviteTurn(memberId: MemberId, body: string): { matched: boolean; friendName?: string } {
     const trimmed = body.trim();
     if (!trimmed) return { matched: false };
+    if (this.memberHeld(memberId)) return { matched: false };
+    const classified = classify(trimmed);
+    if (classified.abuse.length > 0 || (classified.disclosure?.length ?? 0) > 0) return { matched: false };
+    const stated = agesStated(trimmed);
+    if ((stated.age !== undefined && !canBeMatched(stated.age)) || (stated.explicit !== undefined && !canBeMatched(stated.explicit))) {
+      return { matched: false };
+    }
     const m = this.members.get(memberId);
     const bring = parseBringAFriendCommand(trimmed);
     const direct = directInviteVouch(trimmed);
@@ -7877,11 +7889,26 @@ export class ConsentNetwork implements NetworkUnderTest {
     const friendName = direct?.firstName ?? bring?.friendName ?? growthReply?.firstName;
     const staleConfirmOrCancel = /^(?:confirm|cancel)\s+invite\s*[.!]?$/i.test(trimmed);
     if (!friendName && !staleConfirmOrCancel) return { matched: false };
-    if (m) {
-      if (m.awaiting?.kind === "growth") m.awaiting = undefined;
-      if (m.pendingInviteDraft) m.pendingInviteDraft = undefined;
-    }
     return { matched: true, ...(friendName ? { friendName } : {}) };
+  }
+
+  /** Clears legacy growth/draft invite state only after soft-vouch invite authorization succeeds. */
+  clearSimpleInviteState(memberId: MemberId): void {
+    const m = this.members.get(memberId);
+    if (!m) return;
+    if (m.awaiting?.kind === "growth") m.awaiting = undefined;
+    if (m.pendingInviteDraft) m.pendingInviteDraft = undefined;
+  }
+
+  /**
+   * For open / soft-priority-vouch launch mode: recognizes direct friend invites,
+   * bring-a-friend mentions, replies to legacy growth pings, or stale CONFIRM/CANCEL INVITE
+   * turns, clears any legacy pending invite state, and lets the service answer in one clean turn.
+   */
+  consumeSimpleInviteTurn(memberId: MemberId, body: string): { matched: boolean; friendName?: string } {
+    const matched = this.matchSimpleInviteTurn(memberId, body);
+    if (matched.matched) this.clearSimpleInviteState(memberId);
+    return matched;
   }
 
   private inviteVouchReply(m: MemberState, body: string, memberInviteReviewReference?: string): SendResult {
