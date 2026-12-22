@@ -586,4 +586,81 @@ describe.skipIf(!pgAvailable)("simplified onboarding + unified flow + Google sta
     `;
     expect(taylorMembership?.about).toContain("climbing buddies");
   }, T);
+
+  test("pre-signup Turn 2+ replies ('huh?', 'is it free?', 'what cities?', live LLM) never repeat Turn 1 verbatim", async () => {
+    const clock = new SimClock(START);
+    const { s, directs } = createService(clock);
+    await s.start();
+
+    const curious = newPhone();
+    expect(await sendText(s, clock, curious, "hey")).toBe("join_asked");
+    const turn1 = directs.at(-1)!.body;
+    expect(turn1).toContain("Hey, I'm Eliza");
+
+    // Turn 2 "huh?" must NOT copy-paste Turn 1 verbatim!
+    expect(await sendText(s, clock, curious, "huh?")).toBe("join_asked");
+    const turn2 = directs.at(-1)!.body;
+    expect(turn2).not.toBe(turn1);
+    expect(turn2).toContain("quick version");
+    expect(turn2).not.toContain("Msg & data rates");
+    expect(styleViolations(turn2)).toEqual([]);
+
+    // Turn 3 "is it free?" answers price naturally
+    expect(await sendText(s, clock, curious, "is it free?")).toBe("join_asked");
+    const turn3 = directs.at(-1)!.body;
+    expect(turn3).toContain("Totally free to join");
+    expect(styleViolations(turn3)).toEqual([]);
+
+    // Turn 4 "what cities?" answers cities naturally
+    expect(await sendText(s, clock, curious, "what cities are you in?")).toBe("join_asked");
+    const turn4 = directs.at(-1)!.body;
+    expect(turn4).toContain("New York");
+    expect(turn4).toContain("SF / Bay Area");
+    expect(styleViolations(turn4)).toEqual([]);
+
+    // Turn 5 "how many people?" gives live privacy-safe stats
+    expect(await sendText(s, clock, curious, "how many people are in the network?")).toBe("join_asked");
+    const turn5 = directs.at(-1)!.body;
+    expect(turn5).toMatch(/live and (?:just getting started|growing)/i);
+    expect(turn5).toContain("double opt-in");
+    expect(styleViolations(turn5)).toEqual([]);
+
+    // Zero DB rows persisted before age check
+    expect(await memberRow("ntwrk", curious)).toBeUndefined();
+
+    // Live preJoinLlm integration + safety guardrail fallback (rejects sister domains & JSON)
+    let llmOut = "Totally fair! Think of me as your text-only intro friend — double opt-in only, nothing public. Drop your first name, birth year, and zip if you want to try it.";
+    const llmDirects: string[] = [];
+    const sLlm = new NetworkService({
+      url,
+      clock,
+      instance: "prejoin-llm",
+      log: () => {},
+      env: { PLATFORM_ENV: "dev", NETWORK_ALLOW_MINORS: "0" },
+      networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "friendship:nyc", matchingEnabled: true }],
+      devMatching: ["friendship:nyc"],
+      webhookSecret: SECRET,
+      preJoinLlm: { chat: async () => llmOut },
+      adapter: () => {
+        const a = new DryRunAdapter(() => {});
+        a.direct = async (_to, body) => { llmDirects.push(body); return "dry_run"; };
+        return a;
+      },
+    });
+    open.push(sLlm);
+    await sLlm.start();
+
+    const llmPhone = newPhone();
+    expect(await sendText(sLlm, clock, llmPhone, "hey")).toBe("join_asked");
+    expect(llmDirects.at(-1)!).toContain("Hey, I'm Eliza"); // Turn 1 always keeps 10DLC disclosure!
+
+    expect(await sendText(sLlm, clock, llmPhone, "huh?")).toBe("join_asked");
+    expect(llmDirects.at(-1)!).toContain("Think of me as your text-only intro friend");
+
+    // Unsafe LLM reply naming slop.date gets rejected & falls back cleanly
+    llmOut = "Check out slop.date for dating!";
+    expect(await sendText(sLlm, clock, llmPhone, "wait really?")).toBe("join_asked");
+    expect(llmDirects.at(-1)!).not.toContain("slop.date");
+    expect(llmDirects.at(-1)!).toContain("No pressure at all");
+  }, T);
 });

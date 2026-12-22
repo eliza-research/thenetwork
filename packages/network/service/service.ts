@@ -1,4 +1,5 @@
 import { publicAppId } from "../../core/src/types.ts";
+import { styleViolations } from "../../core/src/smsCopy.ts";
 import { PROFILE_REVIEW_WITHDRAWAL_PATH, parseProfileReviewWithdrawalProof } from "@thenetwork/core/svc/profile-review-withdrawal";
 import { profileSuggestionWithdrawalEndpoint } from "./profile-suggestion-withdrawal-endpoint.ts";
 import type { SuggestionWithdrawalOwnerResolver } from "./profile-review-factory.ts";
@@ -409,6 +410,10 @@ const SKEPTICAL_JOIN_RE = /\b(?:who is this|who are you|what is this|is this (?:
 
 const SKEPTICAL_JOIN_PRIVACY_REPLY = "I'm Eliza, an AI matchmaker for real-world introductions—your details stay private, nothing is posted publicly, and you can text STOP anytime. If you'd like to join, reply with your first name, year born, and zip code (or city).";
 
+const PRE_JOIN_PRICE_RE = /\b(?:free|cost|costs|price|pay|paying|charge|paid|subscription|money)\b|\$/i;
+const PRE_JOIN_CITIES_RE = /\b(?:which cities|what cities|what city|cities|where (?:are you|is this|do you|is it)|locations?|available in)\b/i;
+const PRE_JOIN_FORBIDDEN_DOMAINS_RE = /\b(?:slop\.date|peon\.biz|friends\.help)\b/i;
+
 const ALL_LAUNCH_CITIES_HOME_ASK = "Tell me your zip code or city (New York, San Francisco / Bay Area, Los Angeles, Chicago, or Miami), along with your first name and year born.";
 export const enrolledText = (apps: AppInfo[], allowConnect = true) => {
   const lanes = listLanes(apps);
@@ -455,6 +460,8 @@ export interface ServiceOptions {
   network?: Omit<NetworkOptions, "store" | "onEngineRun" | "app" | "engineLLM">;
   reviewJudge?: ReviewJudge | null;
   engineJudge?: LLM | null;
+  /** Optional conversational LLM used for pre-signup Turn 2+ follow-ups ("huh?", "is it free?", etc.). Defaults to recommenderLLM in staging/prod. */
+  preJoinLlm?: LLM | null;
   trajectoryWriter?: BufferedTrajectoryWriter | null;
   /** Staff tokens: "admin:<t>,reviewer@love:<t>,..." (NETWORK_SERVICE_TOKENS). A role with no app is for every app. Without them every staff route answers 401. */
   tokens?: string;
@@ -975,6 +982,7 @@ export class NetworkService implements RuntimeHost {
   readonly cost: CostLedger;
 
   private readonly relayClassifier?: RelayClassifierHook;
+  private readonly preJoinLlm?: LLM;
   private readonly judgeAbort = new AbortController();
   private readonly reviewJudgeWorker: ReviewJudgeWorker;
   private readonly engineBudgets = new Map<AppId, { budget: LLMBudget; day: string | null }>();
@@ -1004,6 +1012,85 @@ export class NetworkService implements RuntimeHost {
       anyCityLive = true;
     }
     return !city && anyCityLive;
+  }
+
+  /**
+   * Smart, human pre-signup responder for Turn 2+ or direct pre-join questions ("huh?", "is it free?",
+   * "what cities?", "how many people?"). Keeps Turn 1's 10DLC disclosure verbatim, uses the live LLM
+   * with hard safety/style guardrails when available, and never copy-pastes Turn 1 verbatim on repeat turns.
+   */
+  private async preJoinReply(app: AppInfo, rawText: string, count: number, ask: string): Promise<string> {
+    const trimmed = rawText.trim();
+    if (SKEPTICAL_JOIN_RE.test(trimmed)) return SKEPTICAL_JOIN_PRIVACY_REPLY;
+
+    const isPrice = PRE_JOIN_PRICE_RE.test(trimmed);
+    const isCities = PRE_JOIN_CITIES_RE.test(trimmed);
+    const qa = networkQaCommand(trimmed);
+    const isDirectPreQuestion = isPrice || isCities || qa?.kind === "stats" || qa?.kind === "how_it_works";
+
+    if (count <= 1 && !isDirectPreQuestion) return ask;
+
+    if (app.id === "ntwrk" && this.preJoinLlm) {
+      try {
+        const raw = await this.preJoinLlm.chat(
+          [
+            {
+              role: "system",
+              content:
+                "You are Eliza, a chill, friendly AI matchmaker for The Network (18+ real-world intros for friends, dating, and work via text — free to join, no app, nothing public, double opt-in only, live in NYC, SF/Bay Area, LA, Chicago, and Miami). "
+                + "The person texting has NOT joined yet. Reply naturally to what they just said in 1-2 short casual sentences (under 290 chars, at most one question mark). "
+                + "Rules: zero corporate/ad speak, never name slop.date/peon.biz/friends.help, never invent member names or guarantee matches, never ask for sensitive data, and gently invite them to reply with their first name, birth year, and zip code or city if they want in.",
+            },
+            { role: "user", content: trimmed.slice(0, 300) },
+          ],
+          { singleRequest: true, maxTokens: 120, temperature: 0.5, deadlineMs: 2500 },
+        );
+        const cleaned = raw.replace(/\s+/g, " ").replace(/^["'“”]+|["'“”]+$/g, "").trim();
+        const valid =
+          cleaned.length >= 16
+          && cleaned.length <= 320
+          && !/^[\[{]/.test(cleaned)
+          && !PRE_JOIN_FORBIDDEN_DOMAINS_RE.test(cleaned)
+          && styleViolations(cleaned, { contactAllow: ["https://ntwrk.party"] }).length === 0;
+        if (valid) return cleaned;
+      } catch {
+        // Fall through cleanly to deterministic human replies when offline / timed out.
+      }
+    }
+
+    if (isPrice) {
+      return "Totally free to join — no subscription, no app to download. If you want in (18+), just reply with your first name, birth year, and zip code or city.";
+    }
+    if (isCities) {
+      return "We're live in New York, SF / Bay Area, LA, Chicago, and Miami right now. Want in (18+)? Just reply with your first name, birth year, and zip code or city.";
+    }
+    if (qa?.kind === "stats") {
+      try {
+        const [counts] = await this.sql<{ total_members: number }[]>`
+          select count(distinct m.person_id)::int as total_members
+          from platform.memberships m
+          join platform.people p on p.id = m.person_id
+          where m.state = 'active' and p.deleted_at is null
+        `;
+        const total = counts?.total_members ?? 0;
+        const sizeBit = total <= 1
+          ? "We're live and just getting started"
+          : `We're live and growing with ${total} active members across NYC, SF, LA, Chicago, and Miami`;
+        return `${sizeBit} — profiles stay private and intros are double opt-in. Want in (18+)? Reply with your first name, birth year, and zip.`;
+      } catch {
+        // Fall through cleanly
+      }
+    }
+    if (qa?.kind === "how_it_works") {
+      return "Super simple: text me who you want to meet (friends, dating, or work), I look in the background, and I only intro people when both sides say yes. Want in (18+)? Reply with your first name, birth year, and zip.";
+    }
+    if (app.id !== "ntwrk") {
+      return ask;
+    }
+    if (count === 2) {
+      return "Haha fair — quick version: you text me who you want to meet (friends, dating, or work), and I only intro people when both sides say yes. Nothing public, no app. Want in? Reply with your first name, birth year, and zip (like Alex, 1995, 10012).";
+    }
+    return "No pressure at all — whenever you want to try it (18+), just send your first name, birth year, and zip code or city. Text STOP anytime if you'd rather not hear from me.";
   }
 
   private unifiedProfileDeps(): UnifiedProfileDeps {
@@ -1213,6 +1300,7 @@ export class NetworkService implements RuntimeHost {
       return llm;
     };
     if (dev && !o.engineJudge) this.log("[engine-judge] no engine judge injected: heuristic matching only (dev)");
+    this.preJoinLlm = o.preJoinLlm !== undefined ? (o.preJoinLlm ?? undefined) : (!dev ? engineJudgeFor("ntwrk") : undefined);
     this.reviewJudgeWorker = new ReviewJudgeWorker({
       clock: this.clock, cost: this.cost, judgeFor, minorJudgeFor, limits: reviewLimits, log: this.log,
       teenFacts: (rt, memberId) => this.teenAccountFacts(rt, memberId),
@@ -6914,9 +7002,13 @@ export class NetworkService implements RuntimeHost {
       const info = sharedNetwork && this.inboundTurn() && question && !ev.mediaUrls?.length
         ? publicNetworkAnswer(question.kind) ?? (question.kind === "choice" ? "Friends, dating, and work all happen right here in this thread — nothing is added without your say-so." : "I need an active Network membership to check introductions.")
         : undefined;
-      const prompt = info ? "To start signup, text JOIN NETWORK." : p?.age != null && !p.name ? c.joinNeedName : ask;
       const { count } = await this.people.hit(`join_ask:${app.id}:${key}`, DAY, t);
-      if (count <= 3) await this.direct(rt, ev.from, info ? `${info} ${prompt}` : prompt, `sys:${rowId}`, "reply");
+      const body = info
+        ? `${info} To start signup, text JOIN NETWORK.`
+        : p?.age != null && !p.name
+          ? c.joinNeedName
+          : await this.preJoinReply(app, ev.text, count, ask);
+      if (count <= 5) await this.direct(rt, ev.from, body, `sys:${rowId}`, "reply");
       return "join_asked";
     }
     if (answer.phase === "AskForHome") return requestHome();
@@ -6928,10 +7020,8 @@ export class NetworkService implements RuntimeHost {
         ? c.birthdayWhich(said.unclearDate.monthFirst, said.unclearDate.dayFirst)
         : said.needsExactBirthday
           ? "Just to confirm you're 18+, reply with your exact birthday (month, day and year)."
-          : SKEPTICAL_JOIN_RE.test(ev.text)
-            ? SKEPTICAL_JOIN_PRIVACY_REPLY
-            : ask;
-      if (count <= 3) await this.direct(rt, ev.from, again, `sys:${rowId}`, "reply");
+          : await this.preJoinReply(app, ev.text, count, ask);
+      if (count <= 5) await this.direct(rt, ev.from, again, `sys:${rowId}`, "reply");
       return "join_asked";
     }
     if (answer.phase !== "AwaitingAgeRecord" || age === undefined) return "join_asked";
