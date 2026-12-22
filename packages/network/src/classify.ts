@@ -1571,6 +1571,228 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Achi (Rabinal/Cubulco, Baja Verapaz)
+// counterpart feedback, read from one
+// table: every cue is rewritten to the
+// canonical English shape the readers
+// below already read, so "lik utz", "utz
+// ch'a'teem ruuk' achi", "na junam taj",
+// "b'iis wanima", "wil chik" and "na wil
+// ana chik taj" land in the same positive
+// / negative / again / decline states as
+// their English forms. The text is NFC
+// normalized first and runs of whitespace
+// collapse to one space, so a
+// double-spaced decline still declines,
+// while the space inside a two-word name
+// is kept. Achi is K'ichean, close to
+// K'iche' but with its own forms: negation
+// is the circumfix "na ... taj" wrapping
+// the negated cue (as in the ALMG
+// vocabulary's "na utz taj", it is not
+// good, and "ri animajeem na utz taj"), so
+// a negated cue opens with "na" and closes
+// with "taj" ("na wil ana chik taj", not
+// see Ana again; "na ch'a'teem ruuk' ana
+// chik taj"; "na weta'm taj", I do not
+// know, from "eta'm" know; "na utz taj",
+// it was not good; "na ki'kot wanima
+// taj", my heart was not glad; "na junam
+// taj", not together; bare "na chik taj",
+// no another). The intensifier "lik" is
+// preposed (very, as in "lik utz" very
+// good, "lik nim" very big, "lik ch'utin"
+// very small, so "lik utz", "lik ki'kot
+// wanima"), distinct from "utzilaj" (good,
+// as in "utzilaj aniim" good morning, in
+// "utzilaj achi" a good man), feelings
+// pair a glad heart ("ki'kot wanima" I am
+// happy, "ki'kot qanima" we are happy,
+// from "anima" heart with "w-"/"q-", and
+// "kikoten" joy) with "b'iis wanima" (sad
+// at heart, as in "kab'ison ri wanima" my
+// heart is sad, from "b'iis" sorrow),
+// praise of the person can also be "utz
+// winaq" (a good person, from "winaq"
+// person), the person noun is "achi"
+// (man), the talk frame carries "ch'a'teem"
+// (speech/language) and the comitative
+// "ruuk'" (with), the see frame is bare
+// "wil" (see, as in "wila' awiib' chik"
+// see you again), the name is the bare
+// object after "wil" or after "ruuk'" in
+// "na ch'a'teem ruuk' ana chik taj", "chik"
+// (again/another) closes the repeat cue,
+// and the contrast conjunction is the loan
+// "pero" (but), so a captured name is one
+// or two full Unicode tokens, matched
+// literally and only that name: "josé" is
+// never read as "jos", declining "robin"
+// never declines "rob", and an internal
+// hyphen is part of the name, so declining
+// "alpha-beta" never declines "beta" (or
+// "alpha") alone. Guards run first:
+// gratitude ("maltyox" is thanks, as in
+// "maltyox chawe" thanks to you, not a
+// repeat; "maltyox chik" is thanks again),
+// a hedge ("na weta'm taj, wil chik", I do
+// not know) and a negated negative ("na
+// b'iis wanima taj", "na itzel achi taj",
+// from "itzel" bad) stay unread, matching
+// the English readers; a hedge prefix
+// before a meet-again cue never sets
+// again, the hedge consumes its repeat cue
+// for a named counterpart exactly as for
+// an unnamed one, never swallows a negated
+// decline, and stops at a contrast-clause
+// boundary, so "na weta'm taj, pero wil
+// chik" still reads as a yes. A negated
+// meet-again, with any refusal frame ("na
+// wil chik taj", "na ch'a'teem ruuk' achi
+// chik taj", "na chik taj"), is a decline,
+// never an again, and is matched before
+// the generic fallback, so praise plus
+// refusal still declines and declining ana
+// never declines marko. Praise and dislike
+// stay anchored to the meeting or the
+// person, and the unrelated-subject guard
+// runs before any generic reading: a film
+// as subject with a feedback adjective
+// ("pelikula utz" / "pelikula na utz taj",
+// "kape utz") is not counterpart
+// sentiment, and neither are avocados
+// ("oj"), coffee, marimba ("ojoom"), water
+// ("ya'"), a house ("ja", "achi pa ja") or
+// its people, work ("chaak"), and a film
+// or a parent ("na wil naan chik taj", kin
+// "naan" mother and "maam" grandfather, or
+// the affirmative "wil naan chik") never
+// flips the counterpart on file. Chemistry
+// praise ("ki'kot qanima", our hearts are
+// glad) rewrites to "really enjoyed",
+// never "we clicked", which the again
+// reader reads as a repeat. A body with no
+// Achi marker is left untouched. Word
+// boundaries are Unicode lookarounds,
+// since \b is ASCII-only and never fires
+// around accented letters.
+const AC_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:utz|achi|wanima|qanima|ruuk'|wil|maltyox|ch'a'teem|junam|maam|pelikula|oj|ojoom|taj|itzel|b'iis|weta'm|chik|chwa'q|utzilaj|chaak|ch'uti'n|winaq|k'ax|ki'kot|naan)(?![\p{L}\p{M}])/u;
+const AC_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const AC_NAME_STOP = String.raw`(?:naan|maam|pelikula|kape|oj|ojoom|maltyox|pero|chik|ruuk'|utz|achi|lik|na|wil|ch'a'teem|utzilaj|taj|itzel)`;
+const AC_NAME = String.raw`(?<name>(?!${AC_NAME_STOP}(?![\p{L}\p{M}]))${AC_WORD}(?: (?!${AC_NAME_STOP}(?![\p{L}\p{M}]))${AC_WORD})?)`;
+const AC_GUARDED_NAME = String.raw`(?:(?!${AC_NAME_STOP}(?![\p{L}\p{M}]))${AC_WORD}(?: (?!${AC_NAME_STOP}(?![\p{L}\p{M}]))${AC_WORD})?)`;
+const AC_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])na wil ${AC_NAME} chik taj(?![\p{L}\p{M}])`,
+  "gu",
+);
+const AC_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])na ch'a'teem ruuk' ${AC_NAME} chik taj(?![\p{L}\p{M}])`,
+  "gu",
+);
+const AC_REPEAT_CUE = String.raw`(?:wil ${AC_GUARDED_NAME} chik|ch'a'teem ruuk' ${AC_GUARDED_NAME} chik|wil chik|ch'a'teem ruuk'(?: achi)? chik|wil(?!(?: [\p{L}\p{M}]))|chik wil)`;
+const AC_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "maltyox"
+  // reads as "thanks", which the again reader
+  // strips.
+  [/(?<![\p{L}\p{M}])maltyox chik(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])maltyox(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named
+  // or unnamed: a hedge prefix before a
+  // meet-again cue consumes its repeat cue
+  // within its own clause, stopping at a
+  // contrast-clause boundary ("per") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])na weta'm taj,? ${AC_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${AC_REPEAT_CUE},? pero na weta'm taj(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A parent never flips the counterpart on
+  // file, as object of a decline or of an
+  // affirmative repeat.
+  [/(?<![\p{L}\p{M}])na wil (?:naan|maam) chik taj(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])wil (?:naan|maam) chik(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])na ch'a'teem ruuk' (?:naan|maam) chik taj(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ch'a'teem ruuk' (?:naan|maam) chik(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:na wil pelikula chik taj|wil pelikula chik)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:na ch'a'teem ruuk' ojoom chik taj|ch'a'teem ruuk' ojoom chik)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as
+  // subject with a feedback adjective
+  // ("pelikula utz" / "pelikula na utz taj
+  //", "kape utz"), food, water,
+  // a house or its people is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])(?:pelikula|ojoom|kape|oj|ya'|ja) (?:lik utz|utz|na utz taj|utzilaj|b'iis)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])achi pa ja (?:lik utz|utz|na utz taj)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not
+  // praise of the counterpart: the object guard
+  // runs before any generic reading, for
+  // dislike as for praise.
+  [/(?<![\p{L}\p{M}])utz (?:kape|pelikula|oj|ojoom)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])na utz (?:kape|pelikula|oj|ojoom) taj(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape
+  // the negation reader reads.
+  [/(?<![\p{L}\p{M}])na b'iis wanima taj(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])na itzel achi taj(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again
+  // reads again=false, never again=true, and a
+  // named decline declines only that name.
+  [AC_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [AC_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])na wil(?: achi)? chik taj(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])na ch'a'teem ruuk'(?: achi)? chik taj(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])na wil taj(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])chik na wil taj(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])na chik taj(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common,
+  // not my type. Negated positives run before
+  // the positive forms they contain.
+  [/(?<![\p{L}\p{M}])na utz ch'a'teem ruuk' achi taj(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])na junam taj(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])ch'uti'n junam(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])na ki'kot qanima taj(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])na utz achi taj(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:lik )?itzel achi(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:na ki'kot wanima taj|na utz taj)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  [/(?<![\p{L}\p{M}])na utzilaj taj(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  // Negative: awkward, uncomfortable, painful,
+  // meh. Bare adjectives stay anchored to the
+  // meeting or the person, so a workday
+  // ("chaak") or a house never reads, and
+  // the film-subject guard above runs before
+  // the bare awkward form.
+  [/(?<![\p{L}\p{M}])(?:lik )?b'iis wanima(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:lik b'iis|b'iis)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:lik )?k'ax(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])ch'uti'n utz(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise
+  // of the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which
+  // the again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])ki'kot qanima(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:lik utz|utz) ch'a'teem ruuk' achi(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:lik ki'kot wanima|ki'kot wanima)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:lik utz achi|utz achi)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:lik utz winaq|utz winaq)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:lik utz|utz)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:lik utzilaj achi|utzilaj achi)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting,
+  // or doing it again. Named forms first, then
+  // the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${AC_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function achiFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!AC_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(AC_NAMED_DECLINE_SEE, keep);
+    out = out.replace(AC_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of AC_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1586,7 +1808,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = achiFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1639,7 +1861,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = achiFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
