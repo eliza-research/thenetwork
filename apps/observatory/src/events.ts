@@ -40,7 +40,7 @@ function timeFormatterFor(city?: unknown): { fmt: Intl.DateTimeFormat; label: st
 }
 const cityTime = (t: unknown, city?: unknown) => (typeof t === "number" && Number.isFinite(t) ? timeFormatterFor(city).fmt.format(t) : "later");
 /** Picked time keys ("a", "c"), or "none". */
-const picks = (p: unknown) => (Array.isArray(p) ? (p.length ? p.join(", ") : "none") : undefined);
+const picks = (p: unknown) => (Array.isArray(p) ? (p.length ? [...new Set(p)].join(", ") : "none") : undefined);
 /** Availability tags ("evening:Tue") as words ("Tue evening"). */
 const availability = (tags: unknown) => (Array.isArray(tags) ? tags.map(t => { const [part, day] = String(t).split(":"); return day ? `${day} ${part}` : human(part); }).join(", ") : "");
 
