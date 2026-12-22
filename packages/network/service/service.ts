@@ -1384,9 +1384,14 @@ export class NetworkService implements RuntimeHost {
         : this.vouching.activeMode() === "soft_priority_vouch"
           ? false
           : undefined;
+      const rawQuiet = this.env.NETWORK_QUIET_PROACTIVE?.trim().toLowerCase();
+      const defaultQuietProactive = rawQuiet === "0" || rawQuiet === "false" || rawQuiet === "off"
+        ? false
+        : (rawQuiet === "1" || rawQuiet === "true" || rawQuiet === "on" || this.vouching.activeMode() === "soft_priority_vouch");
       const network = {
         arrivalBriefs: city !== "nyc",
         ...(defaultGrowth !== undefined ? { growth: defaultGrowth } : {}),
+        ...(defaultQuietProactive ? { quietProactive: true } : {}),
         ...o.network,
         ...(engineLLM ? { engineLLM } : {}),
         ...(calendarLinksEnabled && !o.network?.calendarLinkFor
@@ -1862,7 +1867,7 @@ export class NetworkService implements RuntimeHost {
       await this.homeHelpVenue().purgeExpired(tx, app);
     }).catch(() => this.log(`[purge] home-help plans failed (${rt.id})`));
     if (rt.net.allowedCategories.has("help")) await this.projectHomeHelpConsent(rt).catch(() => this.log(`[home-help] consent projection waits (${rt.id})`));
-    if (isAppId(rt.app.id) && isCity(rt.city)) {
+    if (isAppId(rt.app.id) && isCity(rt.city) && !rt.net.quietProactiveEnabled()) {
       await queueReviewedGatheringInvitations(rt, tx => this.accountsFor(tx), () => this.clock.now())
         .catch(() => this.log(`[gathering] invitation projection waits (${rt.id})`));
       await queueGatheringNotices(rt, tx => this.accountsFor(tx), () => this.clock.now())
@@ -1875,14 +1880,14 @@ export class NetworkService implements RuntimeHost {
       if (expired) this.log(`[alert] review SLA ${rt.id}: ${expired} selected photo(s) expired unsent before a review`);
     }
     if (PHOTO_APPS.includes(rt.app.id)) await this.weeklyBias(rt);
-    if (rt.matchingAllowed && rt.net.matchingEnabled() && this.readinessCoachingEnabled()) {
+    if (rt.matchingAllowed && rt.net.matchingEnabled() && !rt.net.quietProactiveEnabled() && this.readinessCoachingEnabled(rt)) {
       await this.proactiveReadinessCoachingTick(rt).catch(e => this.log(`[readiness-coaching] pass waits (${rt.id}): ${(e as Error).message}`));
     }
-    if (this.externalFallbackEnabled()) {
+    if (!rt.net.quietProactiveEnabled() && this.externalFallbackEnabled(rt)) {
       await this.proactiveColdStartFallbackTick(rt).catch(e => this.log(`[fallback] proactive cold-start pass waits (${rt.id}): ${(e as Error).message}`));
       await this.proposeWarmSharedExternalEventPeers(rt).catch(e => this.log(`[fallback] warm shared event peers pass waits (${rt.id}): ${(e as Error).message}`));
     }
-    if (this.externalMatchmakerAutonomousEnabled() && this.runtimeFor(rt.app.id) === rt) {
+    if (!rt.net.quietProactiveEnabled() && this.externalMatchmakerAutonomousEnabled(rt) && this.runtimeFor(rt.app.id) === rt) {
       await this.runExternalMatchmakerTick({
         appIds: [rt.app.id],
         ...(isCity(rt.city) ? { cities: [rt.city as City] } : {}),
@@ -1891,18 +1896,26 @@ export class NetworkService implements RuntimeHost {
     if (this.env.MEETUP_OAUTH_ACCESS_TOKEN?.trim() && this.runtimeFor(rt.app.id) === rt) {
       await this.pollMeetupExternalEvents(rt.app.id).catch(e => this.log(`[external-events] meetup poll waits (${rt.id}): ${(e as Error).message}`));
     }
-    if (this.runtimeFor(rt.app.id) === rt) {
+    if (!rt.net.quietProactiveEnabled() && this.runtimeFor(rt.app.id) === rt) {
       await this.sweepCompletedExternalEventInvites(rt).catch(e => this.log(`[external-events] post-event invite sweep waits (${rt.id}): ${(e as Error).message}`));
     }
     for (const f of this.tickListeners) await f().catch(e => this.log(`[tick] after-tick listener failed: ${(e as Error).message}`));
   }
 
-  private externalFallbackEnabled(): boolean {
+  private isQuietProactive(rt?: NetworkRuntime): boolean {
+    if (rt) return rt.net.quietProactiveEnabled();
+    for (const r of this.runtimes.values()) if (r.net.quietProactiveEnabled()) return true;
+    return false;
+  }
+
+  private externalFallbackEnabled(rt?: NetworkRuntime): boolean {
+    if (this.isQuietProactive(rt)) return false;
     const raw = this.env.NETWORK_EXTERNAL_FALLBACK?.trim().toLowerCase();
     return raw === "1" || raw === "true";
   }
 
-  private readinessCoachingEnabled(): boolean {
+  private readinessCoachingEnabled(rt?: NetworkRuntime): boolean {
+    if (this.isQuietProactive(rt)) return false;
     const raw = this.env.NETWORK_READINESS_COACHING?.trim().toLowerCase();
     return raw === "1" || raw === "true";
   }
@@ -2020,7 +2033,7 @@ export class NetworkService implements RuntimeHost {
     rt: NetworkRuntime,
     opts: { minWaitHours?: number; photoOnly?: boolean } = {},
   ): Promise<number> {
-    if (!isCity(rt.city)) return 0;
+    if (rt.net.quietProactiveEnabled() || !isCity(rt.city)) return 0;
     const appId = rt.app.id;
     if (opts.photoOnly && appId !== "love") return 0;
     const now = this.clock.now();
@@ -2123,7 +2136,8 @@ export class NetworkService implements RuntimeHost {
     return delivered;
   }
 
-  private externalMatchmakerAutonomousEnabled(): boolean {
+  private externalMatchmakerAutonomousEnabled(rt?: NetworkRuntime): boolean {
+    if (this.isQuietProactive(rt)) return false;
     return isAutonomousExternalMatchmakerEnabled(this.env);
   }
 
@@ -2144,7 +2158,7 @@ export class NetworkService implements RuntimeHost {
   }
 
   async proactiveColdStartFallbackTick(rt: NetworkRuntime): Promise<number> {
-    if (!this.externalFallbackEnabled() || !isCity(rt.city)) return 0;
+    if (rt.net.quietProactiveEnabled() || !this.externalFallbackEnabled(rt) || !isCity(rt.city)) return 0;
     const now = this.clock.now();
     const city = rt.city as City;
     const appId = rt.app.id;
@@ -2658,6 +2672,23 @@ export class NetworkService implements RuntimeHost {
         `Refusing allowSyntheticProspectSimulation outside SIMULATION_MODE="1" (SIMULATION_MODE=${this.env.SIMULATION_MODE ?? "unset"}, PLATFORM_ENV=${this.env.PLATFORM_ENV ?? "undeclared"}, NODE_ENV=${this.env.NODE_ENV ?? "undeclared"}).`,
       );
     }
+    if (this.isQuietProactive() && opts.force !== true) {
+      return {
+        enabled: false,
+        ticketsProcessed: 0,
+        channelsScouted: [],
+        prospectsScouted: 0,
+        outreachSent: 0,
+        qualifiedCount: 0,
+        memberProbedCount: 0,
+        warmInvitesSent: 0,
+        conversionsRecorded: 0,
+        tombstonesCreated: 0,
+        blocked: [{ reason: "runner_disabled", timestampMs: this.clock.now() }],
+        tickets: [],
+        attributions: [],
+      };
+    }
     if (!this.externalMatchmaker.isEnabled() && opts.force !== true) {
       return this.externalMatchmaker.runTick({ ...opts, requests: opts.requests ?? [] });
     }
@@ -2750,7 +2781,7 @@ export class NetworkService implements RuntimeHost {
   }
 
   private async proposeWarmSharedExternalEventPeers(rt: NetworkRuntime): Promise<number> {
-    if (!isCity(rt.city)) return 0;
+    if (rt.net.quietProactiveEnabled() || !isCity(rt.city)) return 0;
     const now = this.clock.now();
     const groups = await rt.scoped(tx => this.fallback.findWarmSharedExternalEventPeers(tx, {
       appId: rt.app.id,
@@ -2790,6 +2821,7 @@ export class NetworkService implements RuntimeHost {
   }
 
   async sweepCompletedExternalEventInvites(rt: NetworkRuntime): Promise<number> {
+    if (rt.net.quietProactiveEnabled()) return 0;
     const now = this.clock.now();
     const candidates = await this.meetup.listCompletedExternalEventPostInviteCandidates(rt.app.id, now, 25).catch(() => []);
     if (candidates.length === 0) return 0;
@@ -3368,7 +3400,7 @@ export class NetworkService implements RuntimeHost {
           timeZone: resolveTimeZone(r.time_zone ?? undefined, rt.city) ?? "America/New_York",
           quietHours: parseSavedQuietHours(rawPrefs.quietHours),
           prefs,
-          proactiveAllowed: !paused && !suppressProactiveForLocalAgent,
+          proactiveAllowed: !paused && !suppressProactiveForLocalAgent && !rt.net.quietProactiveEnabled(),
         };
       }
     }
@@ -3810,9 +3842,11 @@ export class NetworkService implements RuntimeHost {
         }).catch(() => {});
       }
       if (!notify) {
-        await targetRt.unitOfWork(() => {
-          targetRt.system(waiting.memberId as MemberId, proposalId, summary, "proactive", "external_prospect_converted");
-        }).catch(() => {});
+        if (!targetRt.net.quietProactiveEnabled()) {
+          await targetRt.unitOfWork(() => {
+            targetRt.system(waiting.memberId as MemberId, proposalId, summary, "proactive", "external_prospect_converted");
+          }).catch(() => {});
+        }
         continue;
       }
       await targetRt.scoped(async tx => {
@@ -6341,7 +6375,7 @@ export class NetworkService implements RuntimeHost {
                 body = `Just text me naturally about who you want to meet or what you're into — I look in the background and only intro when both people say yes. Optional: connect an AI prompt or Google at ${connectUrl} for sharper matches. Commands anytime: VOUCH, SHOW MY NETWORK PROFILE, or PAUSE.`;
                 publicLinks.push(connectUrl);
               } else {
-                body = `Text me naturally about what you're into — intros are paused in your area right now, and once live every intro is double opt-in. Optional: add context via an AI prompt or Google at ${connectUrl}. Commands anytime: VOUCH, SHOW MY NETWORK PROFILE, or PAUSE.`;
+                body = `Text me naturally about what you're into or your dealbreakers — I'm building the pool in your area right now and will ping you as soon as I spot someone worth meeting (double opt-in). Optional: add context at ${connectUrl}.`;
                 publicLinks.push(connectUrl);
               }
             } else {

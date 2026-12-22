@@ -1121,7 +1121,7 @@ export class NetworkRuntime {
           this.host.log(`[meetup] venue context hydration skipped (${this.id}): ${(e as Error).message}`);
         });
         this.net.setGatheringRepeatSources([]);
-        if (state?.matchingEnabled && this.matchingAllowed && isAppId(this.app.id) && isCity(this.city) && this.host.accountsFor) {
+        if (state?.matchingEnabled && this.matchingAllowed && !this.net.quietProactiveEnabled() && isAppId(this.app.id) && isCity(this.city) && this.host.accountsFor) {
           // A read failure must retry the unit. Only a successful scan may retire an unbooked source.
           const sources = await this.scoped(tx => currentGatheringRepeatSources(tx, this.host.accountsFor!(tx), this.app, this.clock.now(), state, this.city));
           this.net.setGatheringRepeatSources(sources);
