@@ -29,6 +29,8 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("need a ring master in Brooklyn, $50/hr")).toBe(true);
   expect(isGigCommand("need a ringmaster in Brooklyn, $50/hr")).toBe(true);
   expect(isGigCommand("need two ringmasters in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("We need a RING  MASTER in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("need a ringsmaster in Brooklyn, $50/hr")).toBe(false);
   expect(isGigCommand("Need a ringmaster?")).toBe(false);
 });
 
