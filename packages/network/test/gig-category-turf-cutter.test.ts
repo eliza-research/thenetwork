@@ -62,6 +62,10 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("Need a turf cutter?")).toBe(false);
 });
 
+test("audience-only turf cutters do not set the category", () => {
+  expect(parseGigPosting("post a gig: need a helper for two turf cutters").category).toBeUndefined();
+});
+
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
