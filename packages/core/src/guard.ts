@@ -156,7 +156,21 @@ const LEET: Record<string, string> = { "0": "o", "1": "i", "3": "e", "4": "a", "
 // A following lower-groupsign cell only continues the word when a
 // letter cell follows it; before a space or the end it is the
 // punctuation it shows ("⠎⠡⠆" is "such;"). The apostrophe shortform
-// o'clock stays literal.
+// o'clock stays literal (it is spelled letter by letter and already
+// folds to "o'clock").
+// The UEB final-letter groupsigns proper are two-cell signs beginning
+// with dots 56 (⠰ ence/ong/ful/ment/tion/ness/ity) or dots 46
+// (⠨ ance/less/ound/ount/sion), used as parts of words and never at a
+// word start. Only the dot-5 spelling above folded, so the real signs
+// leaked: "absence" (⠁⠃⠎⠰⠑) folded "abs e", "nation" (⠝⠁⠰⠝)
+// "na n", "dance" (⠙⠨⠑) "d e", "around" (⠜⠨⠙) "ar d", and a
+// vocabulary word, exact identifier ("⠝⠁⠰⠝-42" nation-42) or
+// possessive spelled with one passed every check. Expand them only
+// after a letter cell in the same word, which keeps the grade-1
+// passage indicator (⠰⠇) and italic passage indicator (⠨⠇) before a
+// word, and the numeric decimal point (⠨ after digits), literal. A
+// strong groupsign before one keeps its groupsign reading
+// ("⠡⠨⠑" chance, not "child"+"ance"; "⠹⠰⠑" thence).
 // In numeric mode the decimal point is ⠨ and a thousands comma (⠂) does not end the
 // number; both broke numeric mode, so "1,042.5" (⠼⠁⠂⠚⠙⠃⠨⠑) folded to "1 jdb e".
 const BRAILLE: Record<string, string> = {
@@ -172,6 +186,15 @@ const BRAILLE_DIGIT_CELLS = "⠁⠃⠉⠙⠑⠋⠛⠓⠊⠚";
 const BRAILLE_FINAL: Record<string, string> = {
   "⠑": "ence", "⠛": "ong", "⠇": "ful", "⠎": "ess",
   "⠞": "ment", "⠝": "tion", "⠻": "ness", "⠽": "ity",
+};
+/** UEB final-letter groupsigns: dots 56 (⠰) plus the final letter. */
+const BRAILLE_FINAL56: Record<string, string> = {
+  "⠑": "ence", "⠛": "ong", "⠇": "ful", "⠞": "ment",
+  "⠝": "tion", "⠎": "ness", "⠽": "ity",
+};
+/** UEB final-letter groupsigns: dots 46 (⠨) plus the final letter. */
+const BRAILLE_FINAL46: Record<string, string> = {
+  "⠑": "ance", "⠎": "less", "⠙": "ound", "⠞": "ount", "⠝": "sion",
 };
 /** Grade-2 initial-letter contractions, word-initial only: prefix cell -> second cell -> word. */
 const BRAILLE_INITIAL: Record<string, Record<string, string>> = {
@@ -219,6 +242,10 @@ const BRAILLE_GROUPSIGN_SHORTFORM: Record<string, string> = {
   "⠒⠉⠧⠛": "conceiving", "⠒⠉⠧": "conceive", "⠓⠻⠋": "herself",
   "⠭⠋": "itself", "⠎⠡": "such", "⠡⠝": "children",
 };
+/** A dots-46/56 cell opening a final-letter groupsign with the next cell. */
+function brailleFinalPrefix(c: string, next: string): string | undefined {
+  return c === "⠰" ? BRAILLE_FINAL56[next] : c === "⠨" ? BRAILLE_FINAL46[next] : undefined;
+}
 function brailleToLatin(s: string): string {
   if (!/[\u2800-\u28ff]/.test(s)) return s;
   let out = "";
@@ -252,6 +279,7 @@ function brailleToLatin(s: string): string {
         const continues = /[A-Za-z0-9]/.test(after)
           || /^[a-z]+$/.test(BRAILLE[after] ?? "")
           || "⠐⠘⠠⠼".includes(after)
+          || brailleFinalPrefix(after, afterNext) !== undefined
           || (after === "⠸" && afterNext !== "⠤")
           || ("⠂⠆⠒⠲⠖⠶".includes(after) && /^[a-z]+$/.test(BRAILLE[afterNext] ?? ""));
         if (continues) break;
@@ -261,7 +289,8 @@ function brailleToLatin(s: string): string {
       }
       if (prevLetter) continue;
     }
-    const nextIsLetterCell = /^[a-z]+$/.test(BRAILLE[nextCell] ?? "") || "⠐⠘⠸⠠⠼".includes(nextCell) || /[A-Za-z0-9]/.test(nextCell);
+    const nextIsLetterCell = /^[a-z]+$/.test(BRAILLE[nextCell] ?? "") || "⠐⠘⠸⠠⠼".includes(nextCell) || /[A-Za-z0-9]/.test(nextCell)
+      || brailleFinalPrefix(nextCell, chars[i + 2] ?? "") !== undefined;
     const wordsign = BRAILLE_STRONG_WORDSIGN[c] ?? BRAILLE_LOWER_WORDSIGN[c];
     if (!prevLetter && !numeric && wordsign !== undefined && !nextIsLetterCell && !/[A-Za-z0-9]$/.test(out)) {
       const mapped = wordsign;
@@ -273,14 +302,16 @@ function brailleToLatin(s: string): string {
       let j = i;
       while (j < chars.length && /^[a-z]$/.test(BRAILLE[chars[j]!] ?? "")) { run += BRAILLE[chars[j]!]!; j++; }
       const after = chars[j] ?? "";
-      const boundary = !/[A-Za-z0-9]/.test(after) && !"⠐⠘⠠⠼".includes(after) && !(after === "⠸" && chars[j + 1] !== "⠤");
+      const boundary = !/[A-Za-z0-9]/.test(after) && !"⠐⠘⠠⠼".includes(after) && !(after === "⠸" && chars[j + 1] !== "⠤")
+        && brailleFinalPrefix(after, chars[j + 1] ?? "") === undefined;
       const shortform = boundary ? BRAILLE_SHORTFORM[run] : undefined;
       if (shortform !== undefined) {
         out += capNext ? shortform[0]!.toUpperCase() + shortform.slice(1) : shortform;
         i = j - 1; capNext = false; prevLetter = true; continue;
       }
     }
-    const nextIsBrailleLetter = /^[a-z]+$/.test(BRAILLE[nextCell] ?? "") || "⠐⠘⠸".includes(nextCell);
+    const nextIsBrailleLetter = /^[a-z]+$/.test(BRAILLE[nextCell] ?? "") || "⠐⠘⠸".includes(nextCell)
+      || brailleFinalPrefix(nextCell, chars[i + 2] ?? "") !== undefined;
     const lowerGroupsign = !numeric && nextIsBrailleLetter
       ? prevLetter ? BRAILLE_LOWER_MEDIAL[c] : /[A-Za-z0-9]$/.test(out) ? undefined : BRAILLE_LOWER_INITIAL[c]
       : undefined;
@@ -292,6 +323,11 @@ function brailleToLatin(s: string): string {
       const mapped = BRAILLE_INITIAL[c]![chars[i + 1]!]!;
       out += capsPassage || capsWord ? mapped.toUpperCase() : capNext ? mapped[0]!.toUpperCase() + mapped.slice(1) : mapped;
       i++; capNext = false; prevLetter = true; continue;
+    }
+    const finalGroupsign = prevLetter && !numeric ? brailleFinalPrefix(c, nextCell) : undefined;
+    if (finalGroupsign !== undefined) {
+      out += capsPassage || capsWord ? finalGroupsign.toUpperCase() : capNext ? finalGroupsign[0]!.toUpperCase() + finalGroupsign.slice(1) : finalGroupsign;
+      i++; numeric = false; capNext = false; continue;
     }
     if (c === "⠐" && prevLetter && BRAILLE_FINAL[chars[i + 1] ?? ""] !== undefined) {
       const mapped = BRAILLE_FINAL[chars[i + 1]!]!;
