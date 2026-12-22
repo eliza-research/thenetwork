@@ -111,7 +111,7 @@ export type GoogleConnectSyncResult =
       suggestionCount: number;
       scanError?: string;
     }
-  | { ok: false; error: "invalid" | "not_connected" };
+  | { ok: false; error: string };
 
 export interface ConnectedSourcesServiceOptions {
   sql?: SQL;
@@ -739,7 +739,7 @@ export class ConnectedSourcesService {
         const seenHashes = new Set(existingHashes.map(r => r.original_value_hash));
 
         const fresh = sanitized.filter(s => !existingFacetKeys.has(s.dedupeKey) && !seenHashes.has(s.valueHash));
-        if (!fresh.length) return { batchId: null, count: 0 };
+        if (!fresh.length) return { batchId: null, count: 0, acceptedIds: [] as string[] };
 
         const batchId = randomUUID();
         const createdAtDate = new Date(syncedAt);
@@ -753,6 +753,7 @@ export class ConnectedSourcesService {
              ${data.userId as string}, ${data.organizationId as string}, ${data.chatId as string}, 1,
              ${createdAtDate}, ${expiresAtDate}, ${new Date(proposalWindowStart)}, ${new Date(proposalWindowEnd)},
              ${proposalTimezone}, ${tx.array(allowedKinds, "TEXT")}, ${retainOnDisconnect})`;
+        const acceptedIds: string[] = [];
         for (const item of fresh) {
           const suggestionId = randomUUID();
           const factId = `source-suggestion:${suggestionId}`;
@@ -772,9 +773,13 @@ export class ConnectedSourcesService {
               (${suggestionId}::uuid, ${batchId}::uuid, ${targetApp}, ${item.connectionId}, ${item.source},
                ${observedAtDate}, ${new Date(sourceAuthorizedAt)}, ${item.kind}, ${item.confidence},
                null, '{}'::text[], ${item.valueHash}, ${item.scope}, 'accepted', ${factId})`;
+          acceptedIds.push(factId);
         }
-        return { batchId, count: fresh.length };
+        return { batchId, count: fresh.length, acceptedIds };
       });
+      if (staged.acceptedIds.length && this.onFactsAccepted) {
+        await Promise.resolve(this.onFactsAccepted(source.personId, targetApp, staged.acceptedIds)).catch(() => {});
+      }
       return {
         source: updatedSource,
         batchId: staged.batchId,
@@ -804,19 +809,45 @@ export class ConnectedSourcesService {
       validatedConnId = trimmed;
     }
     const existing = await this.getActiveSource(input.personId, "google");
-    const connectedSource = await this.upsertSource({
-      personId: input.personId,
-      provider: "google",
-      cloudConnectionId: validatedConnId ?? existing?.cloudConnectionId ?? null,
-      scopes: [...GOOGLE_CONNECT_CAPABILITIES],
-      syncMode: DEFAULT_SYNC_MODE,
-      status: "connected",
-    });
-    const scan = await this.scanAndStageGoogleSuggestions(connectedSource, {
+    const candidate: ConnectedSourceRecord = existing
+      ? {
+          ...existing,
+          cloudConnectionId: validatedConnId ?? existing.cloudConnectionId,
+          scopes: [...GOOGLE_CONNECT_CAPABILITIES],
+          syncMode: DEFAULT_SYNC_MODE,
+        }
+      : {
+          id: `pending:${input.personId}:google`,
+          personId: input.personId,
+          provider: "google",
+          cloudConnectionId: validatedConnId ?? null,
+          scopes: [...GOOGLE_CONNECT_CAPABILITIES],
+          syncMode: DEFAULT_SYNC_MODE,
+          status: "pending",
+          createdAt: this.now(),
+          updatedAt: this.now(),
+          lastSyncedAt: null,
+          revokedAt: null,
+        };
+    const scan = await this.scanAndStageGoogleSuggestions(candidate, {
       app: input.app,
       e164: input.e164,
       timezone: input.timezone,
     });
+    if (!scan.scannedConnectionId) {
+      const changingConnId = Boolean(validatedConnId && validatedConnId !== existing?.cloudConnectionId);
+      if (existing?.status === "connected" && !changingConnId && scan.scanError !== "source_authorization_denied") {
+        return {
+          ok: true,
+          status: "connected",
+          source: existing,
+          batchId: null,
+          suggestionCount: 0,
+          ...(scan.scanError ? { scanError: scan.scanError } : {}),
+        };
+      }
+      return { ok: false, error: scan.scanError ?? "scan_unavailable" };
+    }
     return {
       ok: true,
       status: "connected",
@@ -829,18 +860,23 @@ export class ConnectedSourcesService {
 
   async syncGoogleConnect(input: GoogleConnectSyncInput): Promise<GoogleConnectSyncResult> {
     if (!UUID_RE.test(input.personId)) return { ok: false, error: "invalid" };
+    const existing = await this.getActiveSource(input.personId, "google");
+    if (!existing) return { ok: false, error: "not_connected" };
     if (input.connectionId !== undefined) {
       return this.completeGoogleConnect(input);
     }
-    const existing = await this.getActiveSource(input.personId, "google");
-    if (!existing) return { ok: false, error: "not_connected" };
     const scan = await this.scanAndStageGoogleSuggestions(existing, {
       app: input.app,
       e164: input.e164,
       timezone: input.timezone,
     });
-    if (existing.status !== "connected" && scan.scanError) {
-      return { ok: false, error: "not_connected" };
+    if (!scan.scannedConnectionId) {
+      if (existing.status !== "connected") {
+        return { ok: false, error: scan.scanError === "source_authorization_denied" ? "source_authorization_denied" : "not_connected" };
+      }
+      if (scan.scanError === "source_authorization_denied") {
+        return { ok: false, error: "source_authorization_denied" };
+      }
     }
     return {
       ok: true,
