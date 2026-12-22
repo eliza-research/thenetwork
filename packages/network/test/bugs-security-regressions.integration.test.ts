@@ -38,11 +38,18 @@ describe.skipIf(!pgAvailable)("Bugs & security regressions (isolated Postgres)",
         STRIPE_SECRET_KEY: STRIPE_SECRET,
         STRIPE_IDENTITY_WEBHOOK_SECRET: STRIPE_WEBHOOK_SECRET,
       },
-      stripeIdentityFetch: (async () => Response.json({
-        id: "vs_test_staging_launch_01",
-        status: "requires_input",
-        url: "https://verify.stripe.com/start/test_staging_launch_01",
-      })) as typeof fetch,
+      stripeIdentityFetch: (async (_input: string | URL | Request, init?: RequestInit) =>
+        (init?.method ?? "GET") === "GET"
+          ? Response.json({
+            id: "vs_test_staging_launch_01",
+            status: "verified",
+            verified_outputs: { dob: { year: 1994, month: 6, day: 15 } },
+          })
+          : Response.json({
+            id: "vs_test_staging_launch_01",
+            status: "requires_input",
+            url: "https://verify.stripe.com/start/test_staging_launch_01",
+          })) as typeof fetch,
       networks: [
         { id: "ntwrk:nyc", matchingEnabled: false },
         { id: "ntwrk:sf", matchingEnabled: false },
@@ -529,7 +536,6 @@ describe.skipIf(!pgAvailable)("Bugs & security regressions (isolated Postgres)",
           id: "vs_test_staging_launch_01",
           status: "verified",
           metadata: { person_id: person.id, app_id: "ntwrk", member_id: membership.memberId },
-          verified_outputs: { dob: { year: 1994, month: 6, day: 15 } },
         },
       },
     });
