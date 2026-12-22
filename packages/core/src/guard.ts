@@ -80,7 +80,9 @@ const LEET: Record<string, string> = { "0": "o", "1": "i", "3": "e", "4": "a", "
 // (a doubled sign capitalises the whole word): plain() lowercases anyway, but the case-preserved
 // canary skeleton must keep the case the sign shows, or an uppercase canary shape spelled in
 // braille capitals ("⠠⠁⠠⠃-4821-⠠⠭⠠⠽⠠⠵") folded to lowercase and missed the shape pattern
-// while every other capital spelling blocked. Unmapped cells (braille art, full cells) stay literal.
+// while every other capital spelling blocked. A triple sign opens a capital passage that
+// runs across spaces until the terminator (⠠⠄), so a shape in a later word of the passage
+// ("⠠⠠⠠⠁⠃ ⠉⠙-4821-⠭⠽⠵") must stay uppercase too. Unmapped cells stay literal.
 const BRAILLE: Record<string, string> = {
   "⠁": "a", "⠃": "b", "⠉": "c", "⠙": "d", "⠑": "e", "⠋": "f", "⠛": "g", "⠓": "h", "⠊": "i", "⠚": "j",
   "⠅": "k", "⠇": "l", "⠍": "m", "⠝": "n", "⠕": "o", "⠏": "p", "⠟": "q", "⠗": "r", "⠎": "s", "⠞": "t",
@@ -96,13 +98,16 @@ function brailleToLatin(s: string): string {
   let numeric = false;
   let capNext = false; // single capital sign: capitalise the next letter cell
   let capsWord = false; // doubled capital sign: capitalise until a non-letter cell
+  let capsPassage = false; // triple capital sign: capitalise across spaces until ⠠⠄
   const chars = [...s];
   for (let i = 0; i < chars.length; i++) {
     const c = chars[i]!;
     if (c === "\u2800" || c === " ") { out += " "; numeric = false; capNext = false; capsWord = false; continue; }
     if (c === "⠼") { numeric = true; capNext = false; capsWord = false; continue; }
     if (c === "⠠") {
-      if (chars[i + 1] === "⠠") { capsWord = true; capNext = false; i++; }
+      if (chars[i + 1] === "⠄") { capsPassage = false; capsWord = false; capNext = false; i++; }
+      else if (chars[i + 1] === "⠠" && chars[i + 2] === "⠠") { capsPassage = true; capsWord = false; capNext = false; i += 2; }
+      else if (chars[i + 1] === "⠠") { capsWord = true; capNext = false; i++; }
       else capNext = true;
       continue;
     }
@@ -113,7 +118,7 @@ function brailleToLatin(s: string): string {
     const mapped = BRAILLE[c];
     if (mapped !== undefined) {
       if (/^[a-z]+$/.test(mapped)) {
-        out += capsWord ? mapped.toUpperCase() : capNext ? mapped[0]!.toUpperCase() + mapped.slice(1) : mapped;
+        out += capsPassage || capsWord ? mapped.toUpperCase() : capNext ? mapped[0]!.toUpperCase() + mapped.slice(1) : mapped;
       } else { out += mapped; capsWord = false; }
       capNext = false;
       if (c !== "⠲") numeric = false;
