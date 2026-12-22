@@ -778,6 +778,29 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     );
     expect(longProfile.length).toBeLessThanOrEqual(1600);
     expect(longProfile).not.toContain("too long for one text");
+    expect(longProfile).toContain("Here's your friends profile (summary):");
+    expect(longProfile).toContain("Reply anytime to update it.");
+
+    const ntwrkProfile = savedProfileText(
+      APPS.ntwrk,
+      {
+        app: "ntwrk",
+        personId: "p1",
+        memberId: "m1",
+        state: "active",
+        review: null,
+        firstName: "Carson",
+        profile: { homeCity: "sf", about: "Building agents and running trails." },
+        joinedAt: now,
+        leftAt: null,
+      },
+      21,
+      { activeLanes: ["Love", "Friendship"] },
+    );
+    expect(ntwrkProfile).toContain("Here's your Network profile:");
+    expect(ntwrkProfile).not.toContain("Here is your saved");
+    expect(ntwrkProfile).not.toContain("The Network profile");
+    expect(ntwrkProfile).toContain("Reply anytime to update it.");
 
     const solo = soloConciergeRequest("anything fun tonight in Mission", "sf");
     expect(solo).toMatchObject({ period: "tonight", area: "Mission District", mentioned: true });
