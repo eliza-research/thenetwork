@@ -29,6 +29,15 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("Need a deli clerk?")).toBe(false);
 });
 
+test("bare-plural deli clerk requests start a gig", () => {
+  expect(isGigCommand("need deli clerks in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("looking for deli clerks in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring deli clerks in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("need deli-clerks in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("looking for deli-clerks in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring deli-clerks in Brooklyn, $50/hr")).toBe(true);
+});
+
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a waiter in Brooklyn, $50/hr").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
