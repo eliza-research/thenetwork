@@ -86,7 +86,7 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
     case "feedback_given": text = `${name(row.actor_id ?? "")} gave feedback`; break;
     case "member_blocked": text = `${name(row.actor_id ?? "")} blocked ${name(row.object_id ?? "")}`; severity = "warn"; break;
     case "member_opted_out": text = "Texted STOP (opted out)"; severity = "warn"; break;
-    case "safety_flag": text = `Safety flag: ${human(p.kind)}`; severity = "bad"; keep("kind"); break;
+    case "safety_flag": { const kind = human(p.kind).trim(); text = `Safety flag: ${kind || "unspecified"}`; severity = "bad"; keep("kind"); break; }
     case "report_received":
       text = `${name(p.memberId)} reported ${name(p.target)}: ${human(p.kind)} (${p.source === "check_in" ? "at the check-in after a date" : "by text"}${p.met ? ", they met" : ", never met through us"})`;
       severity = URGENT_REPORTS.has(p.kind) ? "bad" : "warn"; keep("kind", "source", "met", "reportId"); break;
