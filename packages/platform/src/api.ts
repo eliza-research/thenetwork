@@ -1235,7 +1235,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
       const minorSignal = await o.store.minorSignalOpen(person.id);
       const isAdult = !minorSignal && availableDomains.includes("career") && availableDomains.includes("love");
       if (!isAdult) {
-        return { kind: "under_age" as const };
+        return { kind: "under_age" as const, personId: person.id };
       }
       const stopped = resolveConsent(await o.store.lastConsent(who.e164, appId)) === "opted_out";
       return { kind: "ok" as const, personId: person.id, stopped };
@@ -1352,7 +1352,8 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
         if (actor.kind === "unauthorized") return json(401, { ok: false, error: "unauthorized" });
         if (actor.kind === "held") return json(403, { ok: false, error: "review", message: REVIEW_MESSAGE });
         if (actor.kind === "not_member") return json(403, { ok: false, error: "not_member" });
-        if (actor.kind === "under_age") return json(403, { ok: false, error: "adults_only" });
+        // Disconnect stays available under age: the adults-only gate must not trap a
+        // source connected before a downgrade with no way to remove it.
         const disconnected = await o.onDisconnectSource!({ personId: actor.personId, e164: who.e164, sourceId });
         if (!disconnected) return json(404, { ok: false, error: "not_found" });
         return json(200, { ok: true });
