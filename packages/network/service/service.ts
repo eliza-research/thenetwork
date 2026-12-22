@@ -2160,10 +2160,11 @@ export class NetworkService implements RuntimeHost {
   async proactiveColdStartFallbackTick(rt: NetworkRuntime): Promise<number> {
     if (rt.net.quietProactiveEnabled() || !this.externalFallbackEnabled(rt) || !isCity(rt.city)) return 0;
     const now = this.clock.now();
+    const asOf = new Date(now).toISOString();
     const city = rt.city as City;
     const appId = rt.app.id;
     const activeMembers = await rt.scoped(async tx => {
-      await tx`select set_config('app.age_as_of', ${new Date(now).toISOString()}, true)`;
+      await tx`select set_config('app.age_as_of', ${asOf}, true)`;
       return tx<(AgeRow & {
         id: string;
         person_id: string | null;
@@ -2176,10 +2177,18 @@ export class NetworkService implements RuntimeHost {
         banned: boolean | null;
         staff_held: boolean | null;
         report_held: boolean | null;
+        age_check_failed?: boolean | null;
+        quarantined?: boolean | null;
       })[]>`
         select m.id, m.person_id::text as person_id, coalesce(a.age, m.age) as age, a.age as matching_age,
           m.home_area, m.joined_at, m.prefs,
-          a.minor_signal_at, a.banned, a.staff_held, a.report_held,
+          a.minor_signal_at, a.banned, a.staff_held, a.report_held, a.age_check_failed,
+          exists (
+            select 1 from platform.person_safety_quarantine q
+            where q.person_id = m.person_id::text
+              and q.active = true
+              and q.cleared_at is null
+          ) as quarantined,
           (greatest(a.birth_lower, a.floor_birth_lower) is not null
             and least(a.birth_upper, a.floor_birth_upper) is not null
             and greatest(a.birth_lower, a.floor_birth_lower) >= least(a.birth_upper, a.floor_birth_upper)) as age_conflict,
@@ -2194,6 +2203,28 @@ export class NetworkService implements RuntimeHost {
           and not coalesce(a.banned, false)
           and not coalesce(a.staff_held, false)
           and not coalesce(a.report_held, false)
+          and not coalesce(a.age_check_failed, false)
+          and not exists (
+            select 1 from platform.person_safety_quarantine q
+            where q.person_id = m.person_id::text
+              and q.active = true
+              and q.cleared_at is null
+          )
+          and not exists (
+            select 1 from network.facets f
+            where f.app_id = m.app_id
+              and f.member_id = m.id
+              and f.source = 'staff'
+              and f.status = 'confirmed'
+              and 'verify:age:fail' = any(f.tags)
+              and (f.valid_from is null or f.valid_from <= ${asOf}::timestamptz)
+              and (f.valid_to is null or f.valid_to >= ${asOf}::timestamptz)
+          )
+          and not exists (
+            select 1 from platform.age_check_carryovers c
+            where c.person_id = m.person_id
+              and c.app_id = m.app_id
+          )
           and not (
             greatest(a.birth_lower, a.floor_birth_lower) is not null
             and least(a.birth_upper, a.floor_birth_upper) is not null
@@ -2255,6 +2286,7 @@ export class NetworkService implements RuntimeHost {
     const isAgeSafeForFallback = (m: (typeof activeMembers)[number]): boolean => {
       if (m.minor_signal_at != null) return false;
       if (m.banned === true || m.staff_held === true || m.report_held === true) return false;
+      if (m.quarantined === true || m.age_check_failed === true) return false;
       if (m.age_conflict === true || birthFieldsOf(m, now).ageConflict === true) return false;
       return true;
     };
