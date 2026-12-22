@@ -1571,6 +1571,175 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Mapudungun counterpart feedback, read from one
+// table: every cue is rewritten to the canonical
+// English shape the readers below already read, so
+// "rume küme", "küme nütramkawiyu",
+// "chem kimuwlayiyu", "yewenün", "ayüwün wüño
+// pewayu" and "ayülan wüño pean ana" land in the
+// same positive / negative / again / decline
+// states as their English forms. The text is NFC
+// normalized first and runs of whitespace collapse
+// to one space, so a double-spaced decline still
+// declines, while the space inside a two-word name
+// is kept. The name is the bare object after the
+// verb in "ayülan wüño pean ana", and stands
+// before the postposition in "ayülan wüño ana engu
+// nütramkayan" ("ana marie engu" keeps the whole
+// name), so a captured name is one or two full
+// Unicode tokens, matched literally and only that
+// name: "josé" is never read as "jos", declining
+// "robin" never declines "rob", and an internal
+// hyphen is part of the name, so declining
+// "alpha-beta" never declines "beta" (or "alpha")
+// alone. Guards run first: gratitude ("chaltu
+// may" is thanks, not a repeat; "chaltu may ka"
+// is thanks again), a hedge ("kimlan, ayüwün wüño
+// pewayu", "feychi ayüwün wüño pean", "kimlan,
+// ayüwün wüño pean ana") and a negated negative
+// ("yewenlan", "fey wedalay") stay unread,
+// matching the English readers; a hedge prefix
+// before a meet-again cue never sets again, the
+// hedge consumes its repeat cue for a named
+// counterpart exactly as for an unnamed one, never
+// swallows a negated decline, and stops at a
+// contrast-clause boundary, so "kimlan, welu
+// ayüwün wüño pewayu" still reads as a yes. A
+// negated meet-again, with any refusal frame
+// ("ayülan wüño pewayu", "ayülan wüño pean",
+// "ayülan wüño nütramkayan"), is a decline, never
+// an again, and is matched before the generic
+// fallback, so praise plus refusal still declines
+// and declining ana never declines marko. Praise
+// and dislike stay anchored to the meeting or the
+// person, and the unrelated-subject guard runs
+// before any generic reading: a film as subject
+// with a feedback adjective ("cine küme" / "cine
+// weda", "kafe küme") is not counterpart
+// sentiment, and neither are food, coffee, music,
+// weather, a venue or its staff, and a film or a
+// sibling ("ayülan wüño pean peñi", or the
+// affirmative "ayüwün wüño pean peñi") never flips
+// the counterpart on file. Chemistry praise
+// ("küme pewiyu") rewrites to "really enjoyed",
+// never "we clicked", which the again reader reads
+// as a repeat. A body with no Mapudungun marker is
+// left untouched. Word boundaries are Unicode
+// lookarounds, since \b is ASCII-only and never
+// fires around accented letters.
+const MD_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:wüño|ayüwün|ayülan|chaltu|kimlan|feychi|welu|küme|nütramkawiyu|ayekaiyu|pewiyu|kimuwlayiyu|ayüwlay|yewenün|yewenlan|weda|wedalay|üngkü|femngechi|peñi|lamngen|cine|ülkatun|kafe|iyael|mawün|kellufe|wüle|turpu|trawün|tripay|tripalay|duamlan|nütramkalayiyu|pewayu|pean|nütramkayan)(?![\p{L}\p{M}])/u;
+const MD_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const MD_NAME_STOP = String.raw`(?:peñi|lamngen|cine|ülkatun|kafe|iyael|chaltu|kimlan|feychi|welu|ayüwün|ayülan|wüño|wüle|ka|engu|küme)`;
+const MD_NAME = String.raw`(?<name>(?!${MD_NAME_STOP}(?![\p{L}\p{M}]))${MD_WORD}(?: (?!${MD_NAME_STOP}(?![\p{L}\p{M}]))${MD_WORD})?)`;
+const MD_GUARDED_NAME = String.raw`(?:(?!${MD_NAME_STOP}(?![\p{L}\p{M}]))${MD_WORD}(?: (?!${MD_NAME_STOP}(?![\p{L}\p{M}]))${MD_WORD})?)`;
+const MD_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])ayülan wüño pean ${MD_NAME}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const MD_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])ayülan wüño ${MD_NAME} engu nütramkayan(?![\p{L}\p{M}])`,
+  "gu",
+);
+const MD_REPEAT_CUE = String.raw`(?:ayüwün wüño pean ${MD_GUARDED_NAME}|ayüwün wüño ${MD_GUARDED_NAME} engu nütramkayan|ayüwün wüño pewayu|ayüwün wüño pean(?!(?: (?!wüle(?![\p{L}\p{M}]))[\p{L}\p{M}]))|ayüwün wüño nütramkayan|ka trawün ayüwün)`;
+const MD_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "chaltu may" reads
+  // as "thanks", which the again reader strips.
+  [/(?<![\p{L}\p{M}])(?:chaltu may ka|ka chaltu may)(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])chaltu may(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("welu")
+  // and never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])feychi ${MD_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])kimlan,? ${MD_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${MD_REPEAT_CUE},? welu kimlan(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A sibling never flips the counterpart on file,
+  // as object of a decline or of an affirmative
+  // repeat.
+  [/(?<![\p{L}\p{M}])ayülan wüño pean (?:peñi|lamngen)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ayüwün wüño pean (?:peñi|lamngen)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ayülan wüño (?:peñi|lamngen) engu nütramkayan(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ayüwün wüño (?:peñi|lamngen) engu nütramkayan(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:ayülan|ayüwün) wüño pean cine(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:ayülan|ayüwün) wüño ülkatun engu nütramkayan(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as
+  // subject with a feedback adjective ("cine küme"
+  // / "cine weda", "kafe küme"), food, weather, a
+  // venue or its staff is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])(?:cine|ülkatun|kafe|iyael|mawün|ruka) (?:rume küme|küme|weda)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])kellufe (?:rume küme|küme|weda)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise
+  // of the counterpart: the object guard runs
+  // before any generic reading, for dislike as for
+  // praise.
+  [/(?<![\p{L}\p{M}])ayüwün (?:kafe|cine|iyael|ülkatun)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ayüwlay (?:kafe|cine|iyael|ülkatun)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])yewenlan(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])fey wedalay(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again reads
+  // again=false, never again=true, and a named
+  // decline declines only that name.
+  [MD_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [MD_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ayülan wüño pewayu(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])ayülan wüño pean(?![\p{L}\p{M}])(?!(?: (?!wüle(?![\p{L}\p{M}]))[\p{L}\p{M}]))`, "gu"), "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ayülan wüño nütramkayan(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ka trawün ayülan(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])turpu ka(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not
+  // my type. Negated positives run before the
+  // positive forms they contain.
+  [/(?<![\p{L}\p{M}])küme nütramkalayiyu(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])chem kimuwlayiyu(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])pichi kimuwlayiyu(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])kimuwlayiyu(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])fey ayüwlay(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:rume ayüwlay|ayüwlay)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])fey (?:rume )?weda(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:weda trawün|küme tripalay)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  // Negative: awkward, uncomfortable, boring, meh.
+  // Bare adjectives stay anchored to the meeting or
+  // the person, so a self state ("kansan") or a
+  // house never reads, and the film-subject guard
+  // above runs before the bare boring form.
+  [/(?<![\p{L}\p{M}])yewenün(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])rume üngkü(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])küme duamlan(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])re femngechi(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of
+  // the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which the
+  // again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])küme pewiyu(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:rume küme nütramkawiyu|küme nütramkawiyu)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:rume ayekaiyu|ayekaiyu)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])fey (?:rume )?küme(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:rume küme trawün|küme trawün|küme tripay|rume küme|küme)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])rume ayüwün(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting, or
+  // doing it again. Named forms first, then the
+  // generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${MD_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function mapudungunFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!MD_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(MD_NAMED_DECLINE_SEE, keep);
+    out = out.replace(MD_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of MD_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1586,7 +1755,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = mapudungunFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1639,7 +1808,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = mapudungunFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
