@@ -352,8 +352,9 @@ export function parseGigPosting(body: string): GigPostingDraft {
     : undefined;
   if (titled) d.category = titled.cat;
   else {
+    const fallbackText = roleText.replace(/\b(?:to\s+help|help|for)\s+(?:(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+)?sand[-\\s]?hogs?\b/gi, (hit: string, offset: number) => /\blooking\s+$/i.test(roleText.slice(0, offset)) ? hit : " ");
     const category = (named && CATEGORY_HINTS.find(([rx]) => rx.test(named)))
-      || CATEGORY_HINTS.find(([rx]) => rx.test(roleText));
+      || CATEGORY_HINTS.find(([rx]) => rx.test(fallbackText));
     if (category) d.category = category[1];
   }
   let refusedRemote = false;
