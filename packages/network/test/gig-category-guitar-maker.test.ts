@@ -47,6 +47,11 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("Need a guitar maker?")).toBe(false);
 });
 
+test("guitar makers named as the audience do not set the category", () => {
+  expect(parseGigPosting("post a gig: need a helper to help three guitar makers in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: looking for three guitar makers in Brooklyn, $50/hr").category).toBe("creative");
+});
+
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
