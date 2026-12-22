@@ -178,6 +178,7 @@ const GIG_SLOT_NOUN = `(?:spots?|slots?|people|helpers?|staff|${COUNTED_GIG_ROLE
 const REFUSED_GIG_ROLE = new RegExp(String.raw`\b(?:not(?: (?:looking for|seeking))?|no(?: need for)?|without|(?:don'?t|do not) (?:need|want)|instead of|rather than) (?:(?:an?|any|\d+|${SPELLED_COUNT}) )?(?:${GIG_SLOT_NOUN}|dog[-\s]handling)\b`, "gi");
 const POSTPOSED_REFUSED_GIG_ROLE = new RegExp(String.raw`\b(?:dog[-\s]handlers?|dog[-\s]handling)(?: in [A-Za-z]+(?: [A-Za-z]+)?)? (?:(?:is|are)(?: not|n't| no longer| never)|not|no longer|never|(?:will not|won't|will no longer|will never|won't ever|will not ever) be) (?:needed|required)\b`, "gi");
 const AUDIENCE_GIG_ROLE = new RegExp(String.raw`\b(helpers?|help) for (?:(?:an?|\d+|${SPELLED_COUNT}) )?dog[-\s]handlers?\b`, "gi");
+const AUDIENCE_DOG_HANDLERS = new RegExp(String.raw`(?<!\b(?:looking|seeking) )\bfor (?:(?:an?|\d+|${SPELLED_COUNT}) )?dog[-\s]handlers?\b`, "gi");
 const REQUESTED_GIG_ROLE = new RegExp(String.raw`\b(?:need|looking for|seeking|hiring) (?:(?:an?|\d+) )?(${COUNTED_GIG_ROLE})\b`, "i");
 const WRITTEN_GIG_SLOTS = new RegExp(String.raw`(?<![\w.$+/–—-]|\d,|\$\s*)(?<!\b(?:several|few|many|some|multiple)\s+)(?:zero|${SPELLED_COUNT}|${MULTIPLIER_COUNT})(?=\s+${GIG_SLOT_NOUN}\b)`, "gi");
 const GIG_SLOTS = new RegExp(String.raw`\b(?<!\.|\d,|\$\s*)(\d+)\s+(${GIG_SLOT_NOUN})\b`, "i");
@@ -354,7 +355,7 @@ export function parseGigPosting(body: string): GigPostingDraft {
   if (titled) d.category = titled.cat;
   else {
     const category = (named && CATEGORY_HINTS.find(([rx]) => rx.test(named)))
-      || CATEGORY_HINTS.find(([rx]) => rx.test(roleText));
+      || CATEGORY_HINTS.find(([rx]) => rx.test(roleText.replace(AUDIENCE_DOG_HANDLERS, "for an audience")));
     if (category) d.category = category[1];
   }
   let refusedRemote = false;
