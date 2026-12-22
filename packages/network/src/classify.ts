@@ -1571,6 +1571,225 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Tojolabal (Chiapas, Mexico; tojol ab'al,
+// the true word, as in Las Margaritas and
+// Comitán) counterpart feedback, read from
+// one table: every cue is rewritten to the
+// canonical English shape the readers below
+// already read, so "jel lek", "lek k'uman
+// sok winik", "mi jmojuk", "yaj jk'ujol",
+// "xa il" and "mi xa iluk ana" land in the
+// same positive / negative / again /
+// decline states as their English forms. The
+// text is NFC normalized first and runs of
+// whitespace collapse to one space, so a
+// double-spaced decline still declines, while
+// the space inside a two-word name is kept.
+// Tojolabal is Chuj-Tojolabal, checked
+// against Lenkersdorf's B'omak'umal
+// Tojol Ab'al-Kastiya dictionary (1979,
+// 3rd ed. 2010), Furbee's Tojolabal
+// Dictionary (1981) and the INALI /
+// Universidad Intercultural de Chiapas
+// tojol-ab'al manuals (2013), and its forms
+// differ from Tzotzil mu ... -uk / toj /
+// kolaval / vinik / xchi'uk / ko'nton and
+// from Tzeltal ma' ... -uk / bayel /
+// wokolawal / ko'ntantik: good/well is
+// "lek", with preposed "jel" (very) as
+// intensifier ("jel lek", very good), the
+// heart is "k'ujol" with the possessed
+// "jk'ujol" (my heart) and "jk'ujoltik"
+// (our hearts, with the -tik plural), so a
+// glad heart is "lek jk'ujol" / "lek
+// jk'ujoltik" and a pained one "yaj
+// jk'ujol" (from "yaj", pain), negation is
+// "mi ... -uk" wrapped around the predicate
+// ("mi lekuk", not good; "mi nab'en", I do
+// not know, from "nab'en" know; "mi
+// jmojuk", not together, from "jmoj"
+// companion/together; bare "mi xauk", no
+// return), the return word "xa" (again) is
+// preposed before the verb ("xa il ana", see
+// Ana again, from "il" see; "xa k'uman sok
+// ana"), so a decline carries the -uk on the
+// verb: "mi xa iluk ana" / "mi xa k'umanuk
+// sok ana" (from "k'uman", speak), the talk
+// frame carries "k'uman" and the comitative
+// "sok" (with) in "k'uman sok", the name is
+// the bare object after "iluk" or after
+// "sok", "lekil" is the attributive good (a
+// good person, "lekil winik"), distinct from
+// "tsamal" (fine/nice; "tsamal winik"),
+// praise of the person can also be "lek
+// winik" (a good person, from "winik"
+// man/person, spelled with w as Tojolabal
+// writes it), thanks is "ts'akatal", and the
+// contrast conjunction is the borrowed "pero"
+// (but), so a captured name is one or two
+// full Unicode tokens, matched literally and
+// only that name: "josé" is never read as
+// "jos", declining "robin" never declines
+// "rob", and an internal hyphen is part of
+// the name, so declining "alpha-beta" never
+// declines "beta" (or "alpha") alone. Guards
+// run first: gratitude ("ts'akatal" is
+// thanks, not a repeat; "xa ts'akatal" is
+// thanks again), a hedge ("mi nab'en, xa
+// il", I do not know) and a negated negative
+// ("mi yajuk jk'ujol", "mi malouk winik",
+// from "malo" bad) stay unread, matching the
+// English readers; a hedge prefix before a
+// meet-again cue never sets again, the hedge
+// consumes its repeat cue for a named
+// counterpart exactly as for an unnamed one,
+// never swallows a negated decline, and stops
+// at a contrast-clause boundary, so "mi
+// nab'en, pero xa il" still reads as a yes.
+// A negated meet-again, with any refusal
+// frame ("mi xa iluk", "mi xa k'umanuk sok
+// winik", "mi xauk"), is a decline, never an
+// again, and is matched before the generic
+// fallback, so praise plus refusal still
+// declines and declining ana never declines
+// marko. Praise and dislike stay anchored to
+// the meeting or the person, and the
+// unrelated-subject guard runs before any
+// generic reading: a book as subject with a
+// feedback adjective ("ju'un lek" / "ju'un
+// mi lekuk", "waj lek") is not counterpart
+// sentiment, and neither are food ("waj",
+// tortilla), water ("ja'"), a flower
+// ("nichim"), a house ("na'itz", "winik waj
+// na'itz") or its people, work ("a'tel"),
+// and a book or a parent ("mi xa iluk nan",
+// kin "nan" mother and "tat" father, or the
+// affirmative "xa il nan") never flips the
+// counterpart on file. Chemistry praise
+// ("lek jk'ujoltik", our hearts are glad)
+// rewrites to "really enjoyed", never "we
+// clicked", which the again reader reads as a
+// repeat. A body with no Tojolabal marker is
+// left untouched. Word boundaries are Unicode
+// lookarounds, since \b is ASCII-only and
+// never fires around accented letters.
+const TOJ_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:tojolabal|tojol|ts'akatal|jk'ujoltik|jk'ujol|k'ujol|k'umanuk|k'uman|winik|tsamal|malo|ak'ub'al|ejkel|a'tel|nichim|jel|lekil|lek|k'umal|waj|ja'|ju'un|yaj|jmojuk|jmoj|nab'en|lekuk|lekiluk|yajuk|malouk|xauk|iluk|sok|t'un|xa)(?![\p{L}\p{M}])/u;
+const TOJ_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const TOJ_NAME_STOP = String.raw`(?:nan|tat|ju'un|waj|ja'|nichim|ts'akatal|pero|xa|sok|lek|winik|jel|mi|iluk|il|k'uman|malo|lekil|tsamal)`;
+const TOJ_NAME = String.raw`(?<name>(?!${TOJ_NAME_STOP}(?![\p{L}\p{M}]))${TOJ_WORD}(?: (?!${TOJ_NAME_STOP}(?![\p{L}\p{M}]))${TOJ_WORD})?)`;
+const TOJ_GUARDED_NAME = String.raw`(?:(?!${TOJ_NAME_STOP}(?![\p{L}\p{M}]))${TOJ_WORD}(?: (?!${TOJ_NAME_STOP}(?![\p{L}\p{M}]))${TOJ_WORD})?)`;
+const TOJ_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])mi xa iluk ${TOJ_NAME}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const TOJ_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])mi xa k'umanuk sok ${TOJ_NAME}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const TOJ_REPEAT_CUE = String.raw`(?:xa il ${TOJ_GUARDED_NAME}|xa k'uman sok ${TOJ_GUARDED_NAME}|xa il|xa k'uman sok(?: winik)?)`;
+const TOJ_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "ts'akatal"
+  // reads as "thanks", which the again reader
+  // strips.
+  [/(?<![\p{L}\p{M}])xa ts'akatal(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])ts'akatal(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named
+  // or unnamed: a hedge prefix before a
+  // meet-again cue consumes its repeat cue
+  // within its own clause, stopping at a
+  // contrast-clause boundary ("pero") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])mi nab'en,? ${TOJ_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${TOJ_REPEAT_CUE},? pero mi nab'en(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A parent never flips the counterpart on
+  // file, as object of a decline or of an
+  // affirmative repeat.
+  [/(?<![\p{L}\p{M}])mi xa iluk (?:nan|tat)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])xa il (?:nan|tat)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])mi xa k'umanuk sok (?:nan|tat)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])xa k'uman sok (?:nan|tat)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:mi xa iluk ju'un|xa il ju'un)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:mi xa k'umanuk sok nichim|xa k'uman sok nichim)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as
+  // subject with a feedback adjective
+  // ("ju'un lek" / "ju'un mi lekuk
+  //", "waj lek"), food, water,
+  // a house or its people is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])(?:ju'un|nichim|waj|ja'|na'itz) (?:jel lek|lek|mi lekuk|lekil|yaj)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])winik waj na'itz (?:jel lek|lek|mi lekuk)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not
+  // praise of the counterpart: the object guard
+  // runs before any generic reading, for
+  // dislike as for praise.
+  [/(?<![\p{L}\p{M}])lek (?:waj|ju'un|ja'|nichim)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])mi lekuk (?:waj|ju'un|ja'|nichim)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape
+  // the negation reader reads.
+  [/(?<![\p{L}\p{M}])mi yajuk jk'ujol(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])mi malouk winik(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again
+  // reads again=false, never again=true, and a
+  // named decline declines only that name.
+  [TOJ_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [TOJ_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])mi xa iluk(?: winik)?(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])mi xa k'umanuk sok(?: winik)?(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])mi iluk(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])xa mi iluk(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])mi xauk(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common,
+  // not my type. Negated positives run before
+  // the positive forms they contain.
+  [/(?<![\p{L}\p{M}])mi lekuk k'uman sok winik(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])mi jmojuk(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])t'un jmoj(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])mi lekuk jk'ujoltik(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])mi lekuk winik(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:jel )?malo winik(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:mi lekuk jk'ujol|mi lekuk)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  [/(?<![\p{L}\p{M}])mi lekiluk(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  // Negative: awkward, uncomfortable, painful,
+  // meh. Bare adjectives stay anchored to the
+  // meeting or the person, so a workday
+  // ("a'tel") or a house never reads, and
+  // the film-subject guard above runs before
+  // the bare awkward form.
+  [/(?<![\p{L}\p{M}])(?:jel )?yaj jk'ujol(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:jel yaj|yaj)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:jel )?ak'ub'al(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])t'un lek(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise
+  // of the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which
+  // the again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])lek jk'ujoltik(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:jel lek|lek) k'uman sok winik(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:jel lek jk'ujol|lek jk'ujol)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:jel lek winik|lek winik)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:jel lekil winik|lekil winik)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:jel lek|lek)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:jel tsamal winik|tsamal winik)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting,
+  // or doing it again. Named forms first, then
+  // the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${TOJ_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function tojolabalFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!TOJ_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(TOJ_NAMED_DECLINE_SEE, keep);
+    out = out.replace(TOJ_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of TOJ_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1586,7 +1805,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = tojolabalFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1639,7 +1858,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = tojolabalFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
