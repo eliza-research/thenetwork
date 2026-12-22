@@ -7031,10 +7031,12 @@ export class NetworkService implements RuntimeHost {
     const age = said.unclearDate || said.ageConflict ? undefined : lowestAge(said.age, p?.age);
     const name = said.name ?? p?.name ?? undefined;
     const birthDate = said.birthDate ?? (p?.age !== null ? p?.birthDate ?? undefined : undefined);
-    const homeCity = said.homeCity ?? p?.homeCity;
     const waitlistCity = app.id === "ntwrk" && said.invalidHome && said.requestedLocation && age !== undefined && canBeMatched(age) && !said.ageConflict
       ? said.requestedLocation
       : undefined;
+    const homeCity = waitlistCity ? undefined : (said.homeCity ?? p?.homeCity);
+    const effectiveJoinZip = waitlistCity ? undefined : joinZip;
+    const effectiveJoinNeighborhood = waitlistCity ? undefined : joinNeighborhood;
     const floor = await this.accounts.lowestAge(e164, person);
     const answer = stepTextJoin(invitation, {
       type: "readJoinAnswer", answerFacts: { hasAge: age !== undefined, hasName: !!name, invalidHome: !!said.invalidHome && !waitlistCity,
@@ -7115,8 +7117,8 @@ export class NetworkService implements RuntimeHost {
       state: app.joinMode === "waitlist" ? "onboarding" : "active", review: kept?.review ?? null, firstName: name,
       profile: {
         ...(waitlistCity ? { waitlistCity } : homeCity ? { homeCity } : {}),
-        ...(joinNeighborhood ? { neighborhood: joinNeighborhood } : {}),
-        ...(joinZip ? { zip: joinZip } : {}),
+        ...(effectiveJoinNeighborhood ? { neighborhood: effectiveJoinNeighborhood } : {}),
+        ...(effectiveJoinZip ? { zip: effectiveJoinZip } : {}),
         ...(activeJoinDraft ? { about: activeJoinDraft } : {}),
       },
       joinedAt: t, leftAt: null,
@@ -7133,8 +7135,8 @@ export class NetworkService implements RuntimeHost {
     const effectiveJoinAge = Math.min(age, check.effective ?? age);
     if (!await this.createMember(rt, membership, { age: effectiveJoinAge,
       recordedAge: Math.min(age, known.independent ?? age), firstName: name, homeCity,
-      ...(joinNeighborhood ? { neighborhood: joinNeighborhood } : {}),
-      ...(joinZip ? { zip: joinZip } : {}) })) return "held";
+      ...(effectiveJoinNeighborhood ? { neighborhood: effectiveJoinNeighborhood } : {}),
+      ...(effectiveJoinZip ? { zip: effectiveJoinZip } : {}) })) return "held";
     if (hasSmsAttribution) {
       await this.recordJoinAttribution({
         app,
@@ -7157,7 +7159,10 @@ export class NetworkService implements RuntimeHost {
       }
     }
     if (welcomed.phase === "JoinedWithLookingFor") {
-      if (waitlistCity) {
+      const waitlistBlocked = waitlistCity
+        ? (effectiveJoinAge < ADULT_AGE || await this.people.minorSignalOpen(who.id) || await this.accounts.hasActiveSafetyHoldOrQuarantine(who.id))
+        : false;
+      if (waitlistCity && !waitlistBlocked) {
         const connectUrl = "https://ntwrk.party/connect";
         const draftAck = activeJoinDraft ? " — got your note." : "";
         const waitlistMsg = `Hi ${name}, you’re in The Network${draftAck} — I've added ${waitlistCity} to our expansion waitlist (live matching is currently in NYC, SF/Bay Area, LA, Chicago, and Miami). Chat anytime about what you're into or your dealbreakers, or add context at ${connectUrl} — I'll ping you when ${waitlistCity} opens.`;
@@ -7175,6 +7180,14 @@ export class NetworkService implements RuntimeHost {
             topic: `City expansion: ${waitlistCity}`,
             reason: "non_launch_city",
           }}::jsonb)`).catch(() => {});
+      } else if (waitlistCity) {
+        const draftAck = activeJoinDraft ? " — got your note." : ".";
+        const safeWaitlistMsg = `Hi ${name}, you’re in ${app.name}${draftAck} New introductions are paused here right now, though you can still chat anytime.`;
+        await rt.unitOfWork(async n => {
+          n.registerJoined(membership.memberId as MemberId);
+          rt.unit.inbound = { id: rowId, member_id: membership.memberId, direction: "inbound", channel: ev.transport === "sms" ? "sms" : "imessage", body: ev.text, status: "received", type: null, opportunity_id: null, proactive: false, system: false, ts: new Date(t) };
+          rt.system(membership.memberId, `ask:${rowId}`, safeWaitlistMsg, "reply", "info");
+        });
       } else {
         const effectiveAge = Math.min(age, check.effective ?? age);
         const askText = lookingForAsk(effectiveAge);
@@ -7222,12 +7235,16 @@ export class NetworkService implements RuntimeHost {
     const banned = !!person && !!ntwrk && await this.accounts.banned(e164, person);
     let allowConnect = false;
     if (networkEnrollmentAllowed(!!person, !!ntwrk, banned) && person && ntwrk) {
+      const ntwrkHomeCity = homeCityOf(ntwrk.profile.homeCity);
+      const ntwrkWaitlistCity = !ntwrkHomeCity && typeof ntwrk.profile.waitlistCity === "string" && ntwrk.profile.waitlistCity.trim()
+        ? ntwrk.profile.waitlistCity.trim()
+        : undefined;
       const { effective: lowest, independent } = await this.accounts.knownAges(e164, person);
       allowConnect = canBeMatched(lowest);
       const asked = lookingForAsk(lowest);
       const ntwrkNeighborhood = typeof ntwrk.profile.neighborhood === "string" && ntwrk.profile.neighborhood.trim() ? ntwrk.profile.neighborhood.trim() : undefined;
       const ntwrkZip = typeof ntwrk.profile.zip === "string" && ntwrk.profile.zip.trim() ? ntwrk.profile.zip.trim() : undefined;
-      for (const id of wants.filter(a => otherAppAllowed(a, canBeMatched(lowest)))) {
+      for (const id of ntwrkWaitlistCity ? [] : wants.filter(a => otherAppAllowed(a, canBeMatched(lowest)))) {
         const app = this.apps[id], homeCity = homeCityOf(ntwrk.profile.homeCity), art = this.runtimeForHome(id, homeCity ?? this.runtimeFor(id)!.city)!;
         const existing = await this.people.getMembership(person.id, id);
         const existingMember = !!existing && existing.state !== "removed" && existing.state !== "invited";
