@@ -59,6 +59,9 @@ test("the worker requested determines the category and count", () => {
   expect(parseGigPosting("post a gig: no longer want two gutter-installers")).toMatchObject({ category: undefined, slots: undefined });
   expect(parseGigPosting("post a gig: no longer need gutter installation").category).toBeUndefined();
   expect(parseGigPosting("post a gig: no longer want gutter-repair").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: never need two gutter installers")).toMatchObject({ category: undefined, slots: undefined });
+  expect(parseGigPosting("post a gig: never want a gutter installer").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: never need gutter cleaning").category).toBeUndefined();
   expect(parseGigPosting("post a gig: need gutter installers in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need a gutter installerx in Brooklyn, $50/hr").category).toBeUndefined();
   expect(parseGigPosting("post a gig: need gutter installationx in Brooklyn, $50/hr").category).toBeUndefined();
