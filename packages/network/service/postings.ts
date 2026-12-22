@@ -165,6 +165,8 @@ const skills = (v: unknown): { skill: string; level: number }[] | undefined => {
  * app's runtime). Undefined: not a postings path (the router goes on). Only the career network has postings.
  */
 const areaId = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "_");
+/** The family id candidates carry (the same slug jobs.ts derives from a title): ascii, no edge underscores. */
+const familyId = (text: string) => text.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 48);
 
 function cityOfArea(site: string) {
   const id = areaId(site);
@@ -328,7 +330,7 @@ export function jobPostingRoutes(deps: PostingRouteDeps): (req: Request, path: s
       const jobType = str(b.jobType, 32) ?? prev?.jobType;
       const timezone = str(b.timezone, 40) ?? prev?.timezone;
       posting = {
-        id, managerId, title: str(b.title, 80) ?? prev?.title ?? "", family: str(b.family, 48)?.toLowerCase().replace(/[^a-z0-9]+/g, "_") ?? prev?.family ?? (str(b.title, 80) ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "_"),
+        id, managerId, title: str(b.title, 80) ?? prev?.title ?? "", family: (str(b.family, 48) ? familyId(str(b.family, 48)!) : "") || prev?.family || familyId(str(b.title, 80) ?? ""),
         ...(Number.isInteger(b.seniority) ? { seniority: b.seniority } : prev?.seniority ? { seniority: prev.seniority } : {}),
         ...(jobType ? { jobType: jobType as CareerJobType } : {}),
         ...(timezone ? { timezone } : {}),
