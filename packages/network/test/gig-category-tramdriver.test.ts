@@ -32,6 +32,11 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("Need a tram driver?")).toBe(false);
 });
 
+test("audience-only tram drivers do not set the category", () => {
+  expect(parseGigPosting("post a gig: need a helper for two tram drivers in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for 2 tramdrivers in Brooklyn, $50/hr").category).toBeUndefined();
+});
+
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need a carpenter in Brooklyn, $50/hr").category).toBe("labor_moving");
