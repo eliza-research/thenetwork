@@ -10,6 +10,16 @@ describe("extractMemberRedLines bare dealbreaker smoke tokens", () => {
     }
   });
 
+  it("reads the sibling dealbreaker smoke spelling and normalized variants", () => {
+    for (const tag of ["dealbreaker:smoke", "love:dealbreaker:smoke", "dealbreaker:smoke_free", " DEALBREAKER:SMOKER ", "Dealbreaker:Smoking", "lifestyle:no_smoking", "smoke-free", "smoke free"]) {
+      expect(extractMemberRedLines([{ tags: [tag], value: "" }]).smokeFree).toBe(true);
+      expect(extractMemberRedLines([], [tag]).smokeFree).toBe(true);
+    }
+    for (const tag of ["dealbreaker:smokers", "not:dealbreaker:smoking", "no:smoke_free", "smoking"]) {
+      expect(extractMemberRedLines([{ tags: [tag], value: "" }]).smokeFree).toBe(false);
+    }
+  });
+
   it("keeps the love-prefixed form and clean tags unchanged", () => {
     expect(extractMemberRedLines([{ tags: ["love:dealbreaker:smoker"], value: "" }]).smokeFree).toBe(true);
     expect(extractMemberRedLines([{ tags: ["book_club"], value: "" }]).smokeFree).toBe(false);
