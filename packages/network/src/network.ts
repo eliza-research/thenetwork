@@ -1777,7 +1777,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     const member = this.members.get(id);
     if (!member || this.declinedIds.has(id)) return false;
     this.syncRecord(member);
-    const view = relayMemberOf(member, !this.trust.ok(id) || this.reportHeld(id), earliestDayKeyOf(this.now()));
+    const view = relayMemberOf(member, !this.trust.ok(id) || this.reportHeld(id), earliestDayKeyOf(this.now()),
+      this.hasFailedAgeCheckFor(id) || this.record(id)?.ageConflict === true);
     return canBeMatched(view.age) && !view.optedOut && !view.held && member.state !== "paused";
   }
 
@@ -1980,7 +1981,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     } else {
       // A stated age resolves a missing record age: 13-17 stays a minor, 18 or more is an adult
       // (unless something else they said reads like a minor).
-      if (attested === undefined && m.minor && !isMinor(known) && !m.minorSignal && !m.ageConflict && !m.minorReported) m.minor = false;
+      if (attested === undefined && m.minor && !isMinor(known) && !m.minorSignal && !m.ageConflict && record?.ageConflict !== true && !m.minorReported && !this.hasFailedAgeCheckFor(m.id)) m.minor = false;
       if (m.ageUnknown) { m.ageUnknown = false; this.ctx.log("age_resolved", { memberId: m.id, minor: m.minor }); }
     }
     const age = lowestAge(attested, statedNow);
@@ -3229,7 +3230,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     const member = this.members.get(id);
     const record = this.record(id);
     if (member && record?.homeCity === this.networkCity() && canBeMatched(record.age) && gatheringEventPreference(record.prefs)
-      && gatheringMemberStateCurrent(member, !this.trust.ok(id) || this.reportHeld(id), earliestDayKeyOf(this.now()))) return member;
+      && gatheringMemberStateCurrent(member, !this.trust.ok(id) || this.reportHeld(id), earliestDayKeyOf(this.now()),
+        this.hasFailedAgeCheckFor(id) || record.ageConflict === true)) return member;
   }
 
   private queueInviteJoin(inv: MemberState, notice: InviteJoinNotice) {
@@ -3276,7 +3278,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   private minorNoticeKind(m: MemberState): MinorNotice {
     const r = this.record(m.id);
     const doubtStored = (r !== undefined && recordMinorSignalOpen(r, m)) || m.minorSignal || m.minorReported === true || m.olderReported === true
-      || m.ageConflict === true || r?.ageConflict === true || r?.teenBarred === true || r?.teenHeld === true || this.teenHeldHere(m.id) || r?.ageCheckFailed === true;
+      || m.ageConflict === true || r?.ageConflict === true || r?.teenBarred === true || r?.teenHeld === true || this.teenHeldHere(m.id) || this.hasFailedAgeCheckFor(m.id);
     return minorNoticeFor(this.app.id, this.teenIntrosEnabled(), this.rosterSideOf(m.id).ready, r?.birthExact === true, doubtStored);
   }
 
@@ -6072,7 +6074,8 @@ export class ConsentNetwork implements NetworkUnderTest {
   }
 
   private calendarOwnerEligible(m: MemberState): boolean {
-    const view = relayMemberOf(m, !this.trust.ok(m.id) || this.reportHeld(m.id), earliestDayKeyOf(this.now()));
+    const view = relayMemberOf(m, !this.trust.ok(m.id) || this.reportHeld(m.id), earliestDayKeyOf(this.now()),
+      this.hasFailedAgeCheckFor(m.id) || this.record(m.id)?.ageConflict === true);
     return canBeMatched(view.age) && !view.optedOut && !view.held && m.state !== "paused";
   }
 
@@ -8220,15 +8223,21 @@ export class ConsentNetwork implements NetworkUnderTest {
     this.dirty = true;
   }
 
+  private hasFailedAgeCheckFor(id: MemberId): boolean {
+    const rows = this.snapshotRows();
+    return hasFailedAgeCheck(rows.byId.get(id) ?? {}, rows.facets.get(id) ?? [], this.now());
+  }
+
   private rosterSideOf(id: MemberId): AgeSide {
     const m = this.members.get(id);
     if (!m || this.declinedIds.has(id)) return { adult: false, ready: false, birthKey: 0 };
     this.syncRecord(m);
     const r = this.record(id);
-    const adult = canBeMatched(this.youngestAgeOnRecord(m)) && !m.minor && !m.minorSignal && !m.ageConflict && !m.ageUnknown && !m.minorReported;
+    const failed = this.hasFailedAgeCheckFor(id);
+    const adult = canBeMatched(this.youngestAgeOnRecord(m)) && !m.minor && !m.minorSignal && !m.ageConflict && r?.ageConflict !== true && !m.ageUnknown && !m.minorReported && !failed;
     const ready = !!r && teenReady(r.birthExact === true, r.ageConflict === true || m.ageConflict === true || m.ageUnknown === true,
       recordMinorSignalOpen(r, m) || m.minorSignal, m.minorReported === true, m.olderReported === true, r.teenBarred === true || r.teenHeld === true || this.teenHeldHere(id),
-      hasFailedAgeCheck(r, this.snapshotRows().facets.get(id) ?? [], this.now()), r.ageCheckPassed === true);
+      failed, r.ageCheckPassed === true);
     return { adult, ready, birthKey: r?.birthKey ?? 0 };
   }
 
@@ -11151,7 +11160,8 @@ export class ConsentNetwork implements NetworkUnderTest {
         const member = this.members.get(id), record = this.record(id);
         return !!member && !!record && record.homeCity === this.networkCity() && canBeMatched(record.age) && record.state !== "paused" &&
           !record.prefs?.onlyWhenAsked && (record.accountStatus === undefined || record.accountStatus === "active") &&
-          gatheringMemberStateCurrent(member, !this.trust.ok(id) || this.reportHeld(id), earliestDayKeyOf(this.now()));
+          gatheringMemberStateCurrent(member, !this.trust.ok(id) || this.reportHeld(id), earliestDayKeyOf(this.now()),
+            this.hasFailedAgeCheckFor(id) || record.ageConflict === true);
       });
   }
 
@@ -11240,7 +11250,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       const record = records.get(id);
       if (!member || member.stage !== "active" || record?.homeCity !== this.networkCity() || record.state === "paused"
         || (record.accountStatus !== undefined && record.accountStatus !== "active") || !canBeMatched(record.age)) return false;
-      const current = relayMemberOf(member, !this.trust.ok(id) || this.reportHeld(id), earliestDayKeyOf(this.now()));
+      const current = relayMemberOf(member, !this.trust.ok(id) || this.reportHeld(id), earliestDayKeyOf(this.now()),
+        record.ageCheckFailed === true || this.hasFailedAgeCheckFor(id) || record.ageConflict === true);
       return !current.optedOut && !current.held && canBeMatched(current.age);
     });
     const profiles = this.knownProfiles();
@@ -12364,7 +12375,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   eligible(id: MemberId, exceptOpp?: string, asked = false, opps?: Iterable<Opp>): boolean {
     const m = this.members.get(id);
     if (m) this.syncRecord(m);
-    if (!m || (m.minor && !this.teenAdmitted(id)) || m.account || m.optedOut || m.stage === "new" || !this.trust.ok(id) || m.onlyWhenAsked || this.reportHeld(id)) return false;
+    if (!m || (m.minor && !this.teenAdmitted(id)) || this.hasFailedAgeCheckFor(id) || m.account || m.optedOut || m.stage === "new" || !this.trust.ok(id) || m.onlyWhenAsked || this.reportHeld(id)) return false;
     if (!this.canStartMatching(m)) return false;
     // Room on the Blooio streak for an interruption (at most 1 message unanswered), or logistics for a requester.
     const c = { outboundSinceInbound: m.outbound ?? 0 };
@@ -12482,7 +12493,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       const acct = r.accountStatus === "paused" || r.accountStatus === "restricted" ? r.accountStatus : undefined;
       if (acct !== m.account) { if (acct) m.account = acct; else delete m.account; }
       if (validAge(r.age) && r.age !== m.age) m.age = r.age;
-      const youthEvidence = !!(m.minorSignal || m.minorReported || m.ageConflict || m.ageUnknown)
+      const failedAgeCheck = this.hasFailedAgeCheckFor(m.id);
+      const youthEvidence = !!(m.minorSignal || m.minorReported || m.ageConflict || m.ageUnknown || r.ageConflict === true || failedAgeCheck)
         || (validAge(m.statedAge) && isMinor(m.statedAge));
       if (m.minor && mayClearMaturedSignupMinor(r.maturedSignup === true, canBeMatched(r.age), youthEvidence)) m.minor = false;
       if (validAge(r.age) && isMinor(r.age) && !m.minor) { m.minor = true; this.ctx.log("minor_record", { memberId: m.id }); this.minorAfterContact(m.id); }
@@ -12493,7 +12505,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         if (!wasMinor) this.minorAfterContact(m.id);
       }
       if (m.minor && !m.minorSignal && !m.minorReported && !m.olderReported && !m.ageConflict && !m.ageUnknown && r.ageConflict !== true
-        && canBeMatched(r.age) && !recordMinorSignalOpen(r, m) && canBeMatched(this.ageOf(m))) {
+        && !failedAgeCheck && canBeMatched(r.age) && !recordMinorSignalOpen(r, m) && canBeMatched(this.ageOf(m))) {
         m.minor = false;
         this.ctx.log("minor_aged_up", { memberId: m.id });
       }
@@ -13312,7 +13324,8 @@ export class ConsentNetwork implements NetworkUnderTest {
         if (!m || this.declinedIds.has(id)) return undefined;
         this.syncRecord(m);
         const opp = this.opps.get(meetupId);
-        const view = relayMemberOf(m, this.trust.level(id) === "hold" || this.reportHeld(id), earliestDayKeyOf(this.now()));
+        const view = relayMemberOf(m, this.trust.level(id) === "hold" || this.reportHeld(id), earliestDayKeyOf(this.now()),
+          this.hasFailedAgeCheckFor(id) || this.record(id)?.ageConflict === true);
         const full = this.fullNames.get(id) ?? m.display;
         const parts = full.trim().split(/\s+/);
         const lastName = parts.length > 1 ? parts[parts.length - 1] : undefined;
@@ -13390,7 +13403,8 @@ export class ConsentNetwork implements NetworkUnderTest {
         const m = this.members.get(id);
         if (!m || this.declinedIds.has(id)) return undefined;
         this.syncRecord(m);
-        return relayMemberOf(m, this.trust.level(id) === "hold" || this.reportHeld(id), earliestDayKeyOf(this.now()));
+        return relayMemberOf(m, this.trust.level(id) === "hold" || this.reportHeld(id), earliestDayKeyOf(this.now()),
+          this.hasFailedAgeCheckFor(id) || this.record(id)?.ageConflict === true);
       },
       observeSenderAge: (id, text) => {
         const m = this.members.get(id);
@@ -14461,9 +14475,26 @@ export class ConsentNetwork implements NetworkUnderTest {
    */
   markInterviewAsked(id: MemberId): void {
     if (this.declinedIds.has(id)) return;
+    this.dirty = true;
+    const r = this.record(id);
+    if (!r || r.accountStatus === "removed" || r.accountStatus === "invited") return;
     const m = this.member(id);
     this.syncMember(m);
-    if (m.stage !== "new" || m.minor || m.ageUnknown) return;
+    if (
+      m.stage !== "new"
+      || m.minor
+      || m.minorSignal
+      || m.minorReported
+      || m.ageUnknown
+      || m.ageConflict
+      || r.ageConflict === true
+      || this.hasFailedAgeCheckFor(id)
+      || m.optedOut
+      || !!m.account
+      || (r.accountStatus !== undefined && r.accountStatus !== "active")
+      || !this.trust.ok(id)
+      || this.reportHeld(id)
+    ) return;
     m.stage = "q1";
     m.awaiting = { kind: "interview", at: this.now() };
     this.dirty = true;
@@ -14565,9 +14596,14 @@ function learnedStandingIntent(memberId: MemberId, desire: DesireDef, statedAt: 
 
 // ------------------------------------------------------------------ relay views (relay.ts)
 /** A member as the relay sees them: the lowest known age (undefined when unsure: fails closed), opt-out and holds. */
-function relayMemberOf(m: Pick<MemberState, "id" | "first" | "age" | "statedAge" | "statedAgeDay" | "minor" | "minorSignal" | "minorReported" | "ageUnknown" | "ageConflict" | "optedOut" | "account">, trustHold: boolean, day: number): RelayMember {
+function relayMemberOf(
+  m: Pick<MemberState, "id" | "first" | "age" | "statedAge" | "statedAgeDay" | "minor" | "minorSignal" | "minorReported" | "ageUnknown" | "ageConflict" | "optedOut" | "account">,
+  trustHold: boolean,
+  day: number,
+  ageCheckFailed = false,
+): RelayMember {
   const ages = [m.age, statedAgeOn(m, day)].filter((a): a is number => validAge(a));
-  const unsure = m.minor || m.minorSignal || m.minorReported || m.ageUnknown || m.ageConflict || !ages.length;
+  const unsure = m.minor || m.minorSignal || m.minorReported || m.ageUnknown || m.ageConflict || ageCheckFailed || !ages.length;
   return { id: m.id, firstName: m.first, age: unsure ? undefined : Math.min(...ages), optedOut: m.optedOut, held: !!m.account || trustHold, markedMinor: m.minorSignal };
 }
 
@@ -14641,8 +14677,8 @@ export function gatheringEventPreference(prefs: Partial<Preferences> | null | un
     Array.isArray(prefs.formats) && prefs.formats.includes("event");
 }
 
-function gatheringMemberStateCurrent(member: MemberState | MemberJSON, trustHold: boolean, day: number): boolean {
-  const view = relayMemberOf(member, trustHold, day);
+function gatheringMemberStateCurrent(member: MemberState | MemberJSON, trustHold: boolean, day: number, ageCheckFailed = false): boolean {
+  const view = relayMemberOf(member, trustHold, day, ageCheckFailed);
   return member.stage === "active" && !member.onlyWhenAsked && member.state !== "paused" && !view.optedOut && !view.held && canBeMatched(view.age);
 }
 
