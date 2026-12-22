@@ -294,8 +294,8 @@ function classifyCategoryAndSub(text: string, isSpareSeat: boolean, isSwap: bool
   if (/\b(?:parking\s+spot|garage\s+spot|storage\s+(?:unit|space))\b/.test(lower)) {
     return { category: "housing", subCategory: "housing_parking" };
   }
-  if (/\b(?:1br|2br|studio\s+apt|lease\s+takeover|(?:apartment|flat|condo)\s+for\s+rent)\b/.test(lower)
-    || (!TICKET_LEAD_RE.test(lower) && /\bapartment\b/.test(lower))) {
+  if (/\b(?:lease\s+takeover|(?:apartment|flat|condo)\s+for\s+rent)\b/.test(lower)
+    || (!TICKET_LEAD_RE.test(lower) && /\b(?:apartment|1br|2br|studio\s+apt)\b/.test(lower))) {
     return { category: "housing", subCategory: "housing_apt" };
   }
   if (isSpareSeat || /\b(?:tickets?|concert\s+pass|festival\s+pass|spare\s+seat)\b/.test(lower)) {

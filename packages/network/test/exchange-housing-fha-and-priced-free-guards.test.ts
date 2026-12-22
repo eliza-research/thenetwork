@@ -23,7 +23,7 @@ describe("parseExchangeCommand housing FHA, anti-scam floor, and priced free-per
     );
     expect(scamBypass).toMatchObject({ kind: "refused", reason: "price_outlier_scam" });
 
-    // Legitimate ticket listing mentioning pickup near an apartment still classifies as items_tickets.
+    // Legitimate ticket listing mentioning pickup near an apartment / 1br / studio apt still classifies as items_tickets.
     const legTicket = parseExchangeCommand(
       "Selling a spare concert ticket $45, pickup near my apartment in Brooklyn",
       ctx,
@@ -32,6 +32,31 @@ describe("parseExchangeCommand housing FHA, anti-scam floor, and priced free-per
       kind: "command",
       command: { kind: "create", draft: { category: "items", subCategory: "items_tickets", priceCents: 4500 } },
     });
+
+    const legTicket1br = parseExchangeCommand(
+      "Selling a spare concert ticket $45, pickup at my 1br apartment in Brooklyn",
+      ctx,
+    );
+    expect(legTicket1br).toMatchObject({
+      kind: "command",
+      command: { kind: "create", draft: { category: "items", subCategory: "items_tickets", priceCents: 4500 } },
+    });
+
+    const legTicketStudio = parseExchangeCommand(
+      "Selling 2 concert tickets $90, pickup near my studio apt in Brooklyn",
+      ctx,
+    );
+    expect(legTicketStudio).toMatchObject({
+      kind: "command",
+      command: { kind: "create", draft: { category: "items", subCategory: "items_tickets", priceCents: 9000 } },
+    });
+
+    // Explicit rental / lease-takeover language still enforces housing FHA even after a ticket lead.
+    const disguisedRental = parseExchangeCommand(
+      "Selling a spare concert ticket, apartment for rent $2200/mo in Brooklyn, no kids",
+      ctx,
+    );
+    expect(disguisedRental).toMatchObject({ kind: "refused", reason: "fha_violation" });
   });
 
   test("preserves paid mode and anti-scam floor on priced listings mentioning unenumerated free perks", () => {
