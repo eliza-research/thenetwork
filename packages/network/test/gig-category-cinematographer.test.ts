@@ -24,6 +24,14 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("Need a cinematographer?")).toBe(false);
 });
 
+test("hiring, bare-plural and postposed-refusal cinematographer forms", () => {
+  expect(isGigCommand("hiring a cinematographer in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring cinematographers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("need cinematographers in Brooklyn, $50/hr")).toBe(true);
+  expect(parseGigPosting("post a gig: cinematographers are not needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: cinematography is not needed").category).toBeUndefined();
+});
+
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
