@@ -93,6 +93,10 @@ Slop.cash deducts Points.
 - Placeholder code, TODOs, stubs and dead controls.
 - Claims with no evidence. Vague issues ("improve matching").
 - Duplicates of an open issue or PR. Search first.
+- Single-entry wordlist or dictionary PRs: adding one obscure occupation, instrument, language table, or idiom per PR.
+- Serialized micro-formatting PRs: repeated nitpicks on internal debug or observatory log lines.
+- More than 10 concurrent open non-draft PRs from one contributor. Wait for review or close superseded PRs first.
+- PRs targeting `main` instead of `develop`. Automated hygiene checks close these PRs.
 - Secrets, `.env` files, `runs/` output or real member data in a commit.
 
 ## 4. Setup

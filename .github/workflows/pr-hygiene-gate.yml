@@ -1,0 +1,172 @@
+name: pr-hygiene-gate
+
+# Automated PR hygiene gate to stem dictionary-farming and policy-violating PR floods.
+# Security: uses pull_request_target WITHOUT checking out untrusted PR code, and reads
+# event metadata directly from GITHUB_EVENT_PATH inside Node (zero shell interpolation).
+
+on:
+  pull_request_target:
+    branches: [develop, main]
+    types: [opened, reopened, edited, ready_for_review]
+
+permissions:
+  pull-requests: write
+
+concurrency:
+  group: pr-hygiene-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  hygiene-gate:
+    if: github.repository == 'eliza-research/thenetwork'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      MAX_OPEN_PRS_PER_AUTHOR: "10"
+    steps:
+      - name: Evaluate PR hygiene rules
+        run: |
+          node <<'EOF'
+          const fs = require("node:fs");
+
+          const PROTECTED_AUTHORS = new Set([
+            "lalalune",
+            "nubscarson",
+            "dependabot[bot]",
+            "renovate[bot]",
+            "github-actions[bot]",
+          ]);
+          const PROTECTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+
+          const GIG_CATS =
+            "(?:creative|labor_moving|event_staff|tech_setup|errands_delivery|admin_support|writing_ops|audio_video|photography|tutoring|dev_design|food_beverage|delivery|cleaning|moving)";
+
+          const R1_COUNTED = /^fix\(network\): counted .+ read as .+ with their headcount$/i;
+          const R2_GIG_DICT = new RegExp(
+            `(?:^fix\\(gigs\\):|^gig(?: category| parser)?:|^categori[sz]e .+ gigs? (?:as|under) |^classify .+ (?:gigs?|roles?) (?:as|under) |^recogni[sz]e .+ as (?:a )?${GIG_CATS}\\b|\\bgigs? (?:do not )?read as (?:a )?${GIG_CATS}\\b|^fix\\(network\\): (?:classify|categori[sz]e|recogni[sz]e) .+ gigs? (?:as|under) (?:a )?${GIG_CATS}\\b|^fix\\(network\\): read (?:a|an) .+ gig (?:like|as) |^fix\\(network\\): read .+ gigs? as (?:a )?${GIG_CATS}\\b)`,
+            "i"
+          );
+          const R3_ONE_TABLE =
+            /^fix\(network\): read .+ (?:from|in) one table$|counterpart-feedback cue/i;
+
+          async function ghApi(method, path, body) {
+            const url = `https://api.github.com${path}`;
+            const res = await fetch(url, {
+              method,
+              headers: {
+                Authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
+                Accept: "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+                "User-Agent": "thenetwork-pr-hygiene-gate",
+                ...(body ? { "Content-Type": "application/json" } : {}),
+              },
+              body: body ? JSON.stringify(body) : undefined,
+            });
+            const text = await res.text();
+            if (!res.ok) {
+              throw new Error(`GitHub API ${method} ${path} failed (${res.status}): ${text.slice(0, 300)}`);
+            }
+            return text ? JSON.parse(text) : {};
+          }
+
+          async function main() {
+            const eventPath = process.env.GITHUB_EVENT_PATH;
+            if (!eventPath || !fs.existsSync(eventPath)) {
+              throw new Error("GITHUB_EVENT_PATH is missing");
+            }
+            const event = JSON.parse(fs.readFileSync(eventPath, "utf8"));
+            const pr = event.pull_request;
+            const repo = event.repository?.full_name || process.env.GITHUB_REPOSITORY;
+
+            if (!pr || !repo) {
+              console.log("No pull_request payload found; skipping.");
+              return;
+            }
+            if (pr.state !== "open") {
+              console.log(`PR #${pr.number} is not open (${pr.state}); skipping.`);
+              return;
+            }
+
+            const author = String(pr.user?.login || "");
+            const authorLower = author.toLowerCase();
+            const assoc = String(pr.author_association || "").toUpperCase();
+            const isDraft = Boolean(pr.draft);
+
+            // Hard allowlist: never touch Draft PRs or core team / collaborator PRs.
+            if (isDraft) {
+              console.log(`PR #${pr.number} is a Draft; skipping hygiene auto-close.`);
+              return;
+            }
+            if (PROTECTED_ASSOCIATIONS.has(assoc) || PROTECTED_AUTHORS.has(authorLower)) {
+              console.log(`PR #${pr.number} by protected author @${author} (${assoc}); skipping.`);
+              return;
+            }
+
+            const title = String(pr.title || "").trim();
+            const baseRef = String(pr.base?.ref || "");
+            const maxOpen = Number.parseInt(process.env.MAX_OPEN_PRS_PER_AUTHOR || "10", 10);
+            const reasons = [];
+
+            // Rule 1: Must target develop, not main (CONTRIBUTING.md Section 1).
+            if (baseRef === "main") {
+              reasons.push(
+                "**Wrong base branch (`main`)**: Per `CONTRIBUTING.md` Section 1, every external pull request must target `develop`, not `main`. Please open a new PR from your fork targeting `develop`."
+              );
+            }
+
+            // Rule 2: Deterministic single-entry dictionary / wordlist spam (R1 / R2 / R3).
+            if (R1_COUNTED.test(title)) {
+              reasons.push(
+                "**Single-entry headcount/instrument wordlist PR (`R1`)**: Adding individual obscure instruments or roles to lookup tables one PR at a time is not accepted (see `CONTRIBUTING.md` Section 3.2)."
+              );
+            } else if (R2_GIG_DICT.test(title)) {
+              reasons.push(
+                "**Single-entry gig-category occupation dictionary PR (`R2`)**: Adding individual obscure occupations to gig-category lookup tables one PR at a time is not accepted (see `CONTRIBUTING.md` Section 3.2)."
+              );
+            } else if (R3_ONE_TABLE.test(title)) {
+              reasons.push(
+                "**Single-language / one-table cue wordlist PR (`R3`)**: Adding individual language cue tables or single-phrase lookup entries one PR at a time is not accepted (see `CONTRIBUTING.md` Section 3.2)."
+              );
+            }
+
+            // Rule 3: Per-author concurrent open PR cap (checked on opened / reopened / ready_for_review).
+            if (reasons.length === 0 && event.action !== "edited" && Number.isFinite(maxOpen) && maxOpen > 0) {
+              try {
+                const q = encodeURIComponent(`repo:${repo} is:pr is:open draft:false author:${author}`);
+                const search = await ghApi("GET", `/search/issues?q=${q}&per_page=1`);
+                const openCount = Number(search.total_count || 0);
+                if (openCount > maxOpen) {
+                  reasons.push(
+                    `**Open PR cap exceeded (${openCount} open ready PRs; limit is ${maxOpen})**: Contributors may keep at most ${maxOpen} open non-draft PRs simultaneously so maintainers can review work thoroughly. Please wait for existing PRs to be reviewed or close superseded PRs before opening more.`
+                  );
+                }
+              } catch (err) {
+                console.warn(`Open-PR cap search check skipped due to API error: ${err.message}`);
+              }
+            }
+
+            if (reasons.length === 0) {
+              console.log(`PR #${pr.number} by @${author} passed hygiene gate.`);
+              return;
+            }
+
+            const commentBody = [
+              `Hi @${author} — this pull request was automatically closed by the repository PR hygiene gate:`,
+              "",
+              ...reasons.map((r) => `- ${r}`),
+              "",
+              "Please review [CONTRIBUTING.md](https://github.com/eliza-research/thenetwork/blob/develop/CONTRIBUTING.md) before submitting. If you believe this was closed in error, please consolidate substantive fixes with real reproduction evidence or ask a maintainer to reopen it.",
+            ].join("\n");
+
+            console.log(`Closing PR #${pr.number} by @${author}: ${reasons.length} reason(s).`);
+            await ghApi("POST", `/repos/${repo}/issues/${pr.number}/comments`, { body: commentBody });
+            await ghApi("PATCH", `/repos/${repo}/pulls/${pr.number}`, { state: "closed" });
+            console.log(`Closed PR #${pr.number}.`);
+          }
+
+          main().catch((err) => {
+            console.error(err);
+            process.exit(1);
+          });
+          EOF
