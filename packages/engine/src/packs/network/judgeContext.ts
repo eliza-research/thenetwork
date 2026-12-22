@@ -308,7 +308,7 @@ const MAX_FACTS = 24;
 export function summarizeConnectedSources(x: unknown, now: number): unknown {
   if (x == null) return undefined;
   const SAFE = new Set(["source", "kind", "type", "platform", "provider", "status", "connected", "confirmed", "confirmedByMember",
-    "facets", "facetCount", "facet_count", "observations", "observationCount", "lastSyncedAt", "observedAt", "connectedAt", "since", "scopes", "richness"]);
+    "facets", "facetCount", "facet_count", "observations", "observationCount", "lastSyncAt", "lastSyncedAt", "observedAt", "connectedAt", "since", "scopes", "richness"]);
   const clean = (v: unknown, k: string): unknown => {
     if (typeof v === "boolean") return v;
     if (typeof v === "number") return /At$|^since$/.test(k) && v > 1e11 ? `${dayAge((now - v) / DAY)} days ago` : v;
