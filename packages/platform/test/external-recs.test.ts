@@ -88,6 +88,8 @@ describe("external-recs: inline contact stripping", () => {
     expect(stripInlineContacts("Hosted by @john.doe at the park")).toBe("Hosted by at the park");
     expect(stripInlineContacts("Meet @ noon at the park")).toBe("Meet @ noon at the park");
     expect(stripInlineContacts("Book club (bring a friend)")).toBe("Book club (bring a friend)");
+    expect(stripInlineContacts("Singles mixer @12:30pm in Brooklyn")).toBe("Singles mixer @12:30pm in Brooklyn");
+    expect(stripInlineContacts("Doors @7pm, hosted by @john.doe")).toBe("Doors @7pm, hosted by");
   });
 });
 
