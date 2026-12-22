@@ -41,6 +41,8 @@ test("the worker requested determines the category and count", () => {
   expect(parseGigPosting("post a gig: nurserymen no longer required").category).toBeUndefined();
   expect(parseGigPosting("post a gig: nurserymen will not be needed").category).toBeUndefined();
   expect(parseGigPosting("post a gig: nurserymen won't be required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: nurserymen are never needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: nurserymen will never be needed").category).toBeUndefined();
   expect(parseGigPosting("post a gig: three nurserymen in Brooklyn aren't needed").category).toBeUndefined();
   expect(parseGigPosting("post a gig: a nursery-man in Brooklyn isn't needed").category).toBeUndefined();
   expect(parseGigPosting("post a gig: nursery work is not required").category).toBeUndefined();
