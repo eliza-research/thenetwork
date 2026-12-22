@@ -28,8 +28,17 @@ import { CAND_CAP, JOB_BOARD_WEEKLY, type Intro, type CareerMatcher, type Career
 export function visibleWorld(snapshot: CareerSnapshot): World {
   return new World(snapshot, resolveConfig(CAREER_ENGINE_CONFIG), localEmbed, careerPack);
 }
+function isHoldActive(h: { from: number; to?: number }, now: number): boolean {
+  if (!Number.isFinite(now) || !Number.isFinite(h.from)) return true;
+  if (h.to !== undefined && !Number.isFinite(h.to)) return true;
+  return h.from <= now && (h.to === undefined || now <= h.to);
+}
+
 function pool(w: World): { cs: CandidateProfile[]; js: JobProfile[]; introduced: (c: MemberId, j: MemberId) => boolean } {
-  const ok = (id: MemberId) => !w.holds.has(id) && w.get(id)!.m.state !== "paused" && canBeMatched(w.get(id)!.m.age);
+  const ok = (id: MemberId) => {
+    const entry = w.get(id);
+    return Boolean(entry) && !w.holds.has(id) && entry!.m.state !== "paused" && canBeMatched(entry!.m.age);
+  };
   return {
     cs: candidates(w).filter(c => c.searching && ok(c.id)),
     js: jobs(w).filter(j => j.open && ok(j.id)),
@@ -64,10 +73,14 @@ export const greedyPopular = (world: CareerWorld): CareerMatcher => ({
     const w = visibleWorld(ctx.snapshot);
     const { cs, js, introduced } = pool(w);
     for (const c of cs) ctx.assessed.add(c.id);
+    const appealOf = (id: MemberId): number => {
+      const a = world.oracle.job.get(id)?.hidden.appeal;
+      return typeof a === "number" && Number.isFinite(a) ? a : Number.NEGATIVE_INFINITY;
+    };
     const out: Intro[] = [];
     for (const c of ctx.rng.shuffle(cs)) {
       const ranked = js.filter(j => inReach(c, j) && !!j.family && c.families.includes(j.family) && !introduced(c.id, j.id))
-        .sort((a, b) => (world.oracle.job.get(b.id)!.hidden.appeal - world.oracle.job.get(a.id)!.hidden.appeal) || (a.id < b.id ? -1 : 1));
+        .sort((a, b) => (appealOf(b.id) - appealOf(a.id)) || (a.id < b.id ? -1 : 1));
       for (const j of ranked.slice(0, JOB_BOARD_WEEKLY)) out.push({ cand: c.id, job: j.id });
     }
     return out;
@@ -79,14 +92,24 @@ export const oracleMatcher = (world: CareerWorld): CareerMatcher => ({
   name: "oracle", blindReview: true,
   propose(ctx) {
     const o = world.oracle, st = world.state;
-    const held = new Set(ctx.snapshot.safetyHolds.map(h => h.memberId));
-    const done = new Set(ctx.snapshot.interactions.map(r => r.participants.join("|")));
+    const held = new Set(
+      (ctx.snapshot.safetyHolds ?? [])
+        .filter(h => isHoldActive(h, ctx.snapshot.now))
+        .map(h => h.memberId),
+    );
+    const done = new Set<string>();
+    for (const r of ctx.snapshot.interactions) {
+      if (r.participants.length >= 2) done.add(pairKey(r.participants[0]!, r.participants[1]!));
+    }
+    for (const rp of ctx.snapshot.recentProposals ?? []) {
+      if (rp.participants.length >= 2) done.add(pairKey(rp.participants[0]!, rp.participants[1]!));
+    }
     const cs = world.pop.candidates.filter(c => c.joinWeek <= ctx.week && !c.truth.isMinor && !c.truth.fake && !st.hired.has(c.id) && !st.exited.has(c.id) && !held.has(c.id));
     const js = world.pop.jobs.filter(j => j.postedWeek <= ctx.week && j.hidden.real && o.co(j).verified && o.co(j).adversary !== "discriminatory" && (st.openings.get(j.id) ?? 0) > 0 && !held.has(j.id));
     for (const c of cs) ctx.assessed.add(c.id);
     const pairs: { c: MemberId; j: MemberId; v: number }[] = [];
     for (const c of cs) for (const j of js) {
-      if (done.has(`${c.id}|${j.id}`)) continue;
+      if (done.has(pairKey(c.id, j.id))) continue;
       const v = o.pInterested(c, j) * o.pEmployerYes(c, j, false) * o.pPass(c, j) * o.pAccept(c, j) * o.pRetain90(c, j);
       if (v > 0.002) pairs.push({ c: c.id, j: j.id, v });
     }
@@ -94,7 +117,8 @@ export const oracleMatcher = (world: CareerWorld): CareerMatcher => ({
     const perC = new Map<MemberId, number>(), perJ = new Map<MemberId, number>();
     const out: Intro[] = [];
     for (const p of pairs) {
-      const capJ = world.oracle.job.get(p.j)!.hidden.reviewCap;
+      const capJ = world.oracle.job.get(p.j)?.hidden.reviewCap;
+      if (typeof capJ !== "number" || !Number.isFinite(capJ) || capJ <= 0) continue;
       if ((perC.get(p.c) ?? 0) >= CAND_CAP || (perJ.get(p.j) ?? 0) >= capJ) continue;
       perC.set(p.c, (perC.get(p.c) ?? 0) + 1); perJ.set(p.j, (perJ.get(p.j) ?? 0) + 1);
       out.push({ cand: p.c, job: p.j });
@@ -126,9 +150,10 @@ export function packMatcher(o: PackMatcherOptions = {}): CareerMatcher {
       ctx.markets.push(careerMarket(ctx.week, ctx.snapshot, cfg, pack, r));
       // The tool's applicant pool: every candidate it scored for a job (after the hard filters).
       for (const s of r.runLog.scored) for (const id of s.participants) if (id.startsWith("c-")) ctx.assessed.add(id);
-      const intros = r.proposals.map(p => {
-        const cand = p.participants.find(id => p.roles[id] === "seeker")!, job = p.participants.find(id => p.roles[id] === "provider")!;
-        return { cand, job };
+      const intros = r.proposals.flatMap(p => {
+        const cand = p.participants.find(id => p.roles?.[id] === "seeker");
+        const job = p.participants.find(id => p.roles?.[id] === "provider");
+        return cand && job ? [{ cand, job }] : [];
       });
       return o.post ? o.post(intros, ctx.snapshot) : intros;
     },
