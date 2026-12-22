@@ -207,6 +207,24 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
     expect(confirmed.body).toMatchObject({ ok: true, outcome: winner.outcome });
   }, T);
 
+  test("a newer support request in a different app does not block confirming this app latest request", async () => {
+    await fresh();
+    const clock = new SimClock(START);
+    const { s, otp } = service(clock);
+    const phone = newPhone();
+    await joinByText(s, clock, phone, "slop", "Ari");
+    const person = (await s.accounts.personFor(phone))!;
+    const exportStart = await staff(s, "adm-tok", "/privacy/requests", { phone, operation: "export", app: "slop", scope: "app", reason: REASON });
+    expect(exportStart.body).toMatchObject({ ok: true, personId: person.id });
+    const code = otp.codes.get(phone)!;
+    // A newer request for the same number under a different app must not supersede this one:
+    // the OTP challenge is per app+number.
+    await sql`insert into platform.privacy_requests (id, operation, app_id, scope, phone_hash, person_id, requested_by, created_at)
+      values (gen_random_uuid(), 'erase', 'friends', 'app', ${s.accounts.phoneHash(phone)}, ${person.id}::uuid, 'staff:adm', ${new Date(clock.now() + MINUTE)})`;
+    expect(await staff(s, "adm-tok", `/privacy/requests/${exportStart.body.requestId}/confirm`, { phone, personId: person.id, code, reason: REASON }))
+      .toMatchObject({ status: 200, body: { ok: true, outcome: "exported" } });
+  }, T);
+
   test("encrypted backup and restore CLIs keep post-backup erasure, STOP, leave and ban at backend start", async () => {
     await fresh();
     const clock = new SimClock(START);
