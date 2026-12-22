@@ -20,3 +20,15 @@ test("past, third-person, and questioned traffic stays out", () => {
   expect(parseLateArrivalReport("stuck in traffic yesterday was awful")).toEqual({ isLate: false });
   expect(parseLateArrivalReport("are you stuck in traffic, running late?")).toEqual({ isLate: false });
 });
+
+test("compound amounts after the traffic lead keep the full ETA", () => {
+  expect(parseLateArrivalReport("stuck in traffic, running one hour and ten minutes late")).toEqual({ isLate: true, etaMinutes: 70 });
+  expect(parseLateArrivalReport("I'm stuck in traffic, running 1 hour and 10 minutes late")).toEqual({ isLate: true, etaMinutes: 70 });
+  expect(parseLateArrivalReport("sorry, stuck in traffic and running an hour and a half late")).toEqual({ isLate: true, etaMinutes: 90 });
+});
+
+test("an apology plus stuck traffic alone still reads late", () => {
+  expect(parseLateArrivalReport("sorry, stuck in traffic")).toEqual({ isLate: true });
+  expect(parseLateArrivalReport("sorry! stuck in traffic")).toEqual({ isLate: true });
+  expect(parseLateArrivalReport("sorry, I'm stuck in traffic")).toEqual({ isLate: true });
+});
