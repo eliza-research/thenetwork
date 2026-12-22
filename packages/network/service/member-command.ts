@@ -72,10 +72,13 @@ export function publicNetworkAnswer(kind: NonNullable<ReturnType<typeof memberQu
   return undefined;
 }
 
+/** What a dispute names: "no-show", "strike", or both words together ("reliability strike", "no-show strikes"). */
+const NO_SHOW_RECORD = "(?:no[- ]?shows?|(?:(?:no[- ]?show|reliability) )?strikes?)";
+
 /** The reliability notice asks for DISPUTE NO-SHOW. These are the same request, or the notice's own "recorded by mistake". */
 const NO_SHOW_DISPUTE = new RegExp(
-  "^(?:(?:please |(?:i want|i need|i would like|i'd like) to )?dispute (?:(?:my|the|this|that) )?(?:no[- ]?show|strikes?|reliability)"
-  + "|(?:my|the|this|that) (?:no[- ]?show|strike) (?:is|was) (?:a mistake|wrong|(?:recorded )?by mistake))(?:,? (?:please|thanks|thank you))?$",
+  `^(?:(?:please |(?:i want|i need|i would like|i'd like) to )?dispute (?:(?:my|the|this|that|these|those) )?(?:${NO_SHOW_RECORD}|reliability)`
+  + `|(?:my|the|this|that|these|those) ${NO_SHOW_RECORD} (?:is|was|are|were) (?:a mistake|wrong|incorrect|(?:recorded )?by mistake|recorded (?:incorrectly|wrongly)))(?:,? (?:please|thanks|thank you))?$`,
 );
 
 export function reliabilityDisputeCommand(text: string): { kind: "dispute" | "status" } | undefined {

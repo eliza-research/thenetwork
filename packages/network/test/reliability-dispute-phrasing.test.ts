@@ -31,7 +31,22 @@ describe("reliabilityDisputeCommand no-show disputes", () => {
   });
 
   test.each([
+    "dispute my reliability strike",
+    "I want to dispute my no-show strike",
+    "Dispute those no show strikes please",
+    "my no-show was recorded incorrectly",
+    "that strike is incorrect",
+    "My reliability strikes were recorded by mistake",
+  ])("reads both words together and the incorrect forms: %s", text => {
+    expect(reliabilityDisputeCommand(text)).toEqual({ kind: "dispute" });
+  });
+
+  test.each([
     "I don't want to dispute my no-show",
+    "that strike isn't incorrect",
+    "my reliability strike was fair",
+    "my address was recorded incorrectly",
+    "I told Sam how to dispute a no-show strike",
     "I want to dispute my bill",
     "How do I dispute a no-show?",
     "the no-show was my fault",
