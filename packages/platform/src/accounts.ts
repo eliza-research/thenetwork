@@ -1056,7 +1056,7 @@ export class Accounts {
     await this.recordReading(e164, person, { kind: "birthDate", birthDate: birthKey });
   }
 
-  private async revokeRestrictedDomainsForAge(personId: string, age: number, at = this.now()): Promise<void> {
+  async revokeRestrictedDomainsForAge(personId: string, age: number, at = this.now()): Promise<void> {
     if (age < MIN_MEMBER_AGE) {
       await this.store.disableMemberDomains(personId, DOMAIN_IDS, "age_lowered", at);
     } else if (age < adultAge) {
@@ -1362,12 +1362,17 @@ export class Accounts {
     if (ageCheck.phase === "ReturnExisting" && existing) {
       if (who.session && who.personId === null && person) await this.store.attachPerson(who.e164, person.id, who.session, at);
       if (signupBirth && person && existing.review === null && browserSignupMemberAllowed(existing.state)) {
-        const ctx = { app, person, membership: existing, e164: who.e164, age: age.effective ?? statedAge,
+        const joinAge = age.effective ?? statedAge;
+        const ctx = { app, person, membership: existing, e164: who.e164, age: joinAge,
           recordedAge: lowestAge(recordedAge, known.independent) ?? null, input, signupBirth };
         const saved = this.hooks.commitExistingBrowserBirth
           ? await this.hooks.commitExistingBrowserBirth(ctx, at)
           : await this.store.saveSignupBirth(existing, who.e164, this.phoneHash(who.e164), signupBirth, at);
         if (!saved) return { ok: false, error: "review" };
+        if (joinAge < adultAge) {
+          await this.revokeRestrictedDomainsForAge(person.id, joinAge, at);
+          await this.hooks.onAgeLowered?.({ personId: person.id, age: joinAge });
+        }
       }
       return { ok: true, membership: existing, created: false };
     }
@@ -1425,7 +1430,10 @@ export class Accounts {
     }
     if (result.phase !== "Created") return { ok: false, error: "invalid" };
     const joinAge = age.effective ?? statedAge;
-    if (joinAge < adultAge) await this.revokeRestrictedDomainsForAge(person.id, joinAge, at);
+    if (joinAge < adultAge) {
+      await this.revokeRestrictedDomainsForAge(person.id, joinAge, at);
+      await this.hooks.onAgeLowered?.({ personId: person.id, age: joinAge });
+    }
     const hasChoice = input.domains !== undefined;
     const selected = resolveJoinDomains(app.id, input.domains, joinAge);
     // Materialize fallback-derived enabled domains before writing join rows, as

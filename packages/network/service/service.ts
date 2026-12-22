@@ -3095,19 +3095,44 @@ export class NetworkService implements RuntimeHost {
   }
 
   private async reconcileAges() {
-    const due = new Map<string, { lowest: number; phoneHash: string | null }>();
-    for (const r of await this.sql`select distinct p.id, p.lowest_age, p.phone_hash from platform.photos ph join platform.people p on p.id = ph.person_id
-      where ph.deleted_at is null and p.lowest_age < 18` as any[]) due.set(r.id, { lowest: r.lowest_age, phoneHash: r.phone_hash });
-    for (const app of new Set([...this.runtimes.values()].map(rt => rt.app.id))) {
-      const rows = await this.runtimeFor(app)!.scoped(tx => tx`select distinct p.id, p.lowest_age, p.phone_hash from network.members m join platform.people p on p.id = m.person_id
-        where m.app_id = ${app} and m.account_status <> 'removed' and p.lowest_age < 18 and (m.age is null or m.age > p.lowest_age)`) as any[];
-      for (const r of rows) due.set(r.id, { lowest: r.lowest_age, phoneHash: r.phone_hash });
-    }
     const now = this.clock.now();
+    const nowTs = new Date(now);
+    const due = new Map<string, { lowest: number | null; phoneHash: string | null }>();
+    for (const r of await this.sql`select distinct p.id, p.lowest_age, p.phone_hash
+      from platform.photos ph
+      join platform.people p on p.id = ph.person_id
+      left join platform.signup_eligibility se on se.person_id = p.id
+      where ph.deleted_at is null
+        and (p.lowest_age < 18 or p.birth_date is not null or p.birth_youngest is not null or se.eligible_at > ${nowTs})` as any[]) {
+      due.set(r.id, { lowest: r.lowest_age ?? null, phoneHash: r.phone_hash });
+    }
+    for (const r of await this.sql`select distinct p.id, p.lowest_age, p.phone_hash
+      from platform.member_domains d
+      join platform.people p on p.id = d.person_id
+      left join platform.signup_eligibility se on se.person_id = p.id
+      where d.domain in ('love', 'career') and d.enabled = true
+        and (p.lowest_age < 18 or p.birth_date is not null or p.birth_youngest is not null or se.eligible_at > ${nowTs})` as any[]) {
+      due.set(r.id, { lowest: r.lowest_age ?? null, phoneHash: r.phone_hash });
+    }
+    for (const app of new Set([...this.runtimes.values()].map(rt => rt.app.id))) {
+      const rows = await this.runtimeFor(app)!.scoped(tx => tx`select distinct p.id, p.lowest_age, p.phone_hash
+        from network.members m
+        join platform.people p on p.id = m.person_id
+        left join platform.signup_eligibility se on se.person_id = p.id
+        where m.app_id = ${app} and m.account_status <> 'removed'
+          and (
+            (p.lowest_age < 18 and (m.age is null or m.age > p.lowest_age))
+            or ((p.birth_date is not null or p.birth_youngest is not null or se.eligible_at > ${nowTs})
+              and (m.age is null or m.age >= 18))
+          )`) as any[];
+      for (const r of rows) due.set(r.id, { lowest: r.lowest_age ?? null, phoneHash: r.phone_hash });
+    }
     for (const [personId, { lowest, phoneHash }] of due) {
       const current = effectiveAgeAt(await this.people.ageStanding(personId, phoneHash), now);
-      if (current != null && canBeMatched(current)) continue;
-      await this.ageLowered(personId, current ?? lowest);
+      const effective = current ?? lowest;
+      if (effective == null || canBeMatched(effective)) continue;
+      await this.accounts.revokeRestrictedDomainsForAge(personId, effective, now);
+      await this.ageLowered(personId, effective);
     }
   }
 
@@ -3698,12 +3723,14 @@ export class NetworkService implements RuntimeHost {
       }
     }
     if (confirmedUnderage(age)) return this.finishUnderageCleanup(personId);
-    const recordedAge = (await this.people.getPerson(personId))?.lowestAge;
-    if (recordedAge == null) return;
+    const person = await this.people.getPerson(personId);
+    const standingAge = effectiveAgeAt(await this.people.ageStanding(personId, null), this.clock.now());
+    const targetAge = lowestAge(person?.lowestAge ?? undefined, standingAge, Number.isInteger(age) && age > 0 ? age : undefined);
+    if (targetAge == null) return;
     for (const m of await this.people.memberships(personId)) {
       const rt = this.runtimeFor(m.app);
       if (!rt || m.state === "removed") continue;
-      await rt.scoped(tx => tx`update network.members set age = least(coalesce(age, ${recordedAge}), ${recordedAge}) where app_id = ${m.app} and id = ${m.memberId}`);
+      await rt.scoped(tx => tx`update network.members set age = least(coalesce(age, ${targetAge}), ${targetAge}) where app_id = ${m.app} and id = ${m.memberId}`);
     }
   }
 
