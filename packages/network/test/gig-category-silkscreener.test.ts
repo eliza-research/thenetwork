@@ -30,6 +30,14 @@ test("the worker requested determines the category and count", () => {
   expect(parseGigPosting("post a gig: need a screener in Brooklyn, $50/hr").category).toBeUndefined();
   expect(isGigCommand("need a silkscreener in Brooklyn, $50/hr")).toBe(true);
   expect(isGigCommand("need a silk-screener in Brooklyn, $50/hr")).toBe(true);
+  expect(parseGigPosting("post a gig: need a silkscreen printer in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need 2 silkscreen printers in Brooklyn, $50/hr")).toMatchObject({ category: "creative", slots: 2 });
+  expect(parseGigPosting("post a gig: need a silk-screen printer in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need a silk screen print in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need silk screen prints in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need 2 tutors, not a silkscreen printer")).toMatchObject({ category: "tutoring", slots: 2 });
+  expect(parseGigPosting("post a gig: need 2 tutors, not silk screen prints").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need a printer in Brooklyn, $50/hr").category).toBeUndefined();
   expect(isGigCommand("need two silkscreeners in Brooklyn, $50/hr")).toBe(true);
   expect(isGigCommand("Need a silkscreener?")).toBe(false);
 });
