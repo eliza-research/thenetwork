@@ -69,16 +69,66 @@ function parseArm(r: Record<string, any>, seed: number): LabArmResult {
   };
 }
 
-/** The child's results: its whole stdout as JSON (experiment.ts prints it indented), else the last line that is a JSON object. */
+const isResultPayload = (v: unknown): v is { results: Record<string, any>[] } =>
+  !!v && typeof v === "object" && !Array.isArray(v) && Array.isArray((v as { results?: unknown }).results);
+
+/** The child's results: its whole stdout as JSON (experiment.ts prints it indented), else the last line or trailing block that is a JSON results object. */
 export function resultsOf(out: string): { results?: Record<string, any>[] } | undefined {
   const text = out.trim();
-  try { return JSON.parse(text); } catch { /* not one JSON document: a log line came first */ }
+  try {
+    const whole = JSON.parse(text);
+    if (isResultPayload(whole)) return whole;
+  } catch { /* not one JSON document: a log line came first */ }
   for (const line of text.split("\n").reverse()) {
     if (!line.trim().startsWith("{")) continue;
-    try { return JSON.parse(line); } catch { /* keep looking */ }
+    try {
+      const parsed = JSON.parse(line);
+      if (isResultPayload(parsed)) return parsed;
+    } catch { /* keep looking */ }
   }
-  const start = text.indexOf("\n{");
-  if (start >= 0) { try { return JSON.parse(text.slice(start + 1)); } catch { /* none */ } }
+  const findJsonObjectEnd = (src: string, start: number): number => {
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let i = start; i < src.length; i += 1) {
+      const ch = src[i];
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === "\\") {
+          escaped = true;
+        } else if (ch === "\"") {
+          inString = false;
+        }
+        continue;
+      }
+      if (ch === "\"") {
+        inString = true;
+      } else if (ch === "{") {
+        depth += 1;
+      } else if (ch === "}") {
+        depth -= 1;
+        if (depth === 0) return i;
+      }
+    }
+    return -1;
+  };
+  const starts: number[] = [];
+  if (text.startsWith("{")) starts.push(0);
+  let pos = text.indexOf("\n{");
+  while (pos >= 0) {
+    starts.push(pos + 1);
+    pos = text.indexOf("\n{", pos + 1);
+  }
+  for (let i = starts.length - 1; i >= 0; i -= 1) {
+    const start = starts[i]!;
+    const end = findJsonObjectEnd(text, start);
+    if (end < 0) continue;
+    try {
+      const parsed = JSON.parse(text.slice(start, end + 1));
+      if (isResultPayload(parsed)) return parsed;
+    } catch { /* try an earlier block */ }
+  }
   return undefined;
 }
 
@@ -103,7 +153,9 @@ export class Lab {
   constructor(o: LabOptions = {}) {
     this.dir = o.dir ?? join(REPO, "runs", "lab");
     this.script = o.script ?? join(REPO, "packages", "sim", "harness", "experiment.ts");
-    this.concurrency = o.concurrency ?? LAB_LIMITS.concurrency;
+    this.concurrency = typeof o.concurrency === "number" && Number.isInteger(o.concurrency) && o.concurrency >= 1
+      ? o.concurrency
+      : LAB_LIMITS.concurrency;
     this.clock = o.clock ?? new RealClock();
     this.loaded = o.disabled ? Promise.resolve() : this.load();
   }
@@ -114,9 +166,15 @@ export class Lab {
     for (const f of (await readdir(this.dir)).filter(x => x.endsWith(".json"))) {
       try {
         const r = JSON.parse(await readFile(join(this.dir, f), "utf8")) as LabRun;
+        if (!r || typeof r !== "object" || typeof r.id !== "string" || !r.id || !r.request || typeof r.request !== "object" || !Array.isArray(r.results) || typeof r.createdAt !== "number" || !Number.isFinite(r.createdAt)) {
+          continue;
+        }
         if (labRunInterrupted(r.status)) Object.assign(r, { status: "failed", error: "the server stopped before the run finished" });
         const app = r.request.app ?? DEFAULT_APP;
-        if (r.status === "done" && app !== DEFAULT_APP && (!r.results.length || r.results.some(result => result.app !== app || result.pack !== app))) {
+        const mismatch = app !== DEFAULT_APP
+          ? (!r.results.length || r.results.some(result => result.app !== app || result.pack !== app))
+          : r.results.some(result => (result.app !== undefined && result.app !== app) || (result.pack !== undefined && result.pack !== app));
+        if (r.status === "done" && mismatch) {
           Object.assign(r, { status: "failed", results: [], error: "the saved run's app and pack could not be verified" });
         }
         this.runs.set(r.id, r);
@@ -229,7 +287,11 @@ export class Lab {
    */
   private save(run: LabRun): Promise<void> {
     const text = JSON.stringify(run, null, 2);
-    const next = (this.saving.get(run.id) ?? Promise.resolve()).then(async () => { await writeFile(`${run.file}.tmp`, text); await rename(`${run.file}.tmp`, run.file); });
+    const next = (this.saving.get(run.id) ?? Promise.resolve()).then(async () => {
+      await mkdir(this.dir, { recursive: true });
+      await writeFile(`${run.file}.tmp`, text);
+      await rename(`${run.file}.tmp`, run.file);
+    });
     this.saving.set(run.id, next.catch(() => {}));
     return next;
   }
