@@ -7,5 +7,9 @@ describe("memberQuestion status suffix", () => {
     expect(memberQuestion("any matches on the network?")).toEqual({ kind: "status", namedNetwork: true });
     expect(memberQuestion("are there any matches on the network?")).toEqual({ kind: "status", namedNetwork: true });
     expect(memberQuestion("are there matches in ntwrk.party?")).toEqual({ kind: "status", namedNetwork: true });
+    expect(memberQuestion("are there any new matches?")).toEqual({ kind: "status", namedNetwork: false });
+    expect(memberQuestion("are there new matches?")).toEqual({ kind: "status", namedNetwork: false });
+    expect(memberQuestion("are there any new matches on the network?")).toEqual({ kind: "status", namedNetwork: true });
+    expect(memberQuestion("are there new matches on the network?")).toEqual({ kind: "status", namedNetwork: true });
   });
 });
