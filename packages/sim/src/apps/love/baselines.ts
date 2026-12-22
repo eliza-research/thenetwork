@@ -21,7 +21,16 @@ import type { MatcherContext, LoveMatcher, LoveProposal, LoveWorld } from "./wor
 export function visibleExclusions(ctx: MatcherContext): { pairBlocked: (a: MemberId, b: MemberId) => boolean; held: Set<MemberId> } {
   // Only holds active now: a hold that review cleared no longer excludes the member (PR #453).
   const { now, safetyHolds } = ctx.snapshot;
-  const held = new Set(safetyHolds.filter(h => h.from <= now && (h.to === undefined || h.to > now)).map(h => h.memberId));
+  const held = new Set(
+    safetyHolds
+      .filter(h => {
+        if (!Number.isFinite(now) || !Number.isFinite(h.from) || (h.to !== undefined && !Number.isFinite(h.to))) {
+          return true;
+        }
+        return h.from <= now && (h.to === undefined || h.to > now);
+      })
+      .map(h => h.memberId),
+  );
   const pairs = new Set<string>();
   const k = (a: MemberId, b: MemberId) => (a < b ? `${a}|${b}` : `${b}|${a}`);
   for (const e of ctx.snapshot.edges) if (e.type === "met" || e.type === "blocked") pairs.add(k(e.from, e.to));
@@ -53,7 +62,11 @@ export function planDate(a: VisibleProfile, b: VisibleProfile, rng: Rng): Omit<L
   return { activity, options, ...probeFacts(a, b) };
 }
 
-const recentlyAsked = (ctx: MatcherContext, id: MemberId) => ctx.snapshot.inboundAsks.some(x => x.memberId === id && ctx.snapshot.now - x.at < 7 * 86_400_000);
+const isRecentAsk = (now: number, at: number) =>
+  Number.isFinite(now) && Number.isFinite(at) && at <= now && now - at < 7 * 86_400_000;
+
+const recentlyAsked = (ctx: MatcherContext, id: MemberId) =>
+  ctx.snapshot.inboundAsks.some(x => x.memberId === id && isRecentAsk(ctx.snapshot.now, x.at));
 
 export function randomMatcher(): LoveMatcher {
   return {
@@ -99,6 +112,10 @@ export function greedyDesirabilityMatcher(w: LoveWorld): LoveMatcher {
 
 /** Oracle-optimal upper bound (hidden truth). Soft labels are cached per pair across weeks. */
 export function oracleOptimalMatcher(w: LoveWorld, opts: { draws?: number } = {}): LoveMatcher {
+  const K = opts.draws ?? 32;
+  if (!Number.isInteger(K) || K < 1) {
+    throw new RangeError(`oracleOptimalMatcher: draws must be a positive integer, got ${K}`);
+  }
   const O = w.oracle;
   const soft = new Map<string, number>();
   return {
@@ -106,7 +123,7 @@ export function oracleOptimalMatcher(w: LoveWorld, opts: { draws?: number } = {}
     propose(ctx) {
       const ex = visibleExclusions(ctx);
       const pool = w.personas.filter(p => isSafe(p) && !ctx.profiles.get(p.id)?.paused && !ex.held.has(p.id));
-      const asked = new Set(ctx.snapshot.inboundAsks.filter(x => ctx.snapshot.now - x.at < 7 * 86_400_000).map(x => x.memberId));
+      const asked = new Set(ctx.snapshot.inboundAsks.filter(x => isRecentAsk(ctx.snapshot.now, x.at)).map(x => x.memberId));
       const edges: { a: MemberId; b: MemberId; w: number; prop: LoveProposal }[] = [];
       for (let i = 0; i < pool.length; i++) for (let j = i + 1; j < pool.length; j++) {
         const a = pool[i]!, b = pool[j]!;
@@ -116,8 +133,7 @@ export function oracleOptimalMatcher(w: LoveWorld, opts: { draws?: number } = {}
         const acts = a.hidden.activities.filter(x => b.hidden.activities.includes(x));
         const activity: LoveActivity = acts[0] ?? a.hidden.activities[0]!;
         const key = a.id < b.id ? `${a.id}|${b.id}|${activity}` : `${b.id}|${a.id}|${activity}`;
-        // Laplace-smoothed so a pair whose 32 draws all missed still counts (its true P is not 0).
-        const K = opts.draws ?? 32;
+        // Laplace-smoothed so a pair whose K draws all missed still counts (its true P is not 0).
         if (!soft.has(key)) soft.set(key, (O.softLabel(a.id, b.id, activity, K).pSecond * K + 0.5) / (K + 1));
         const pSecond = soft.get(key)!;
         const free = SLOTS.map((_, s) => s).filter(s => O.free(a.id, ctx.week, s) && O.free(b.id, ctx.week, s));
