@@ -82,8 +82,11 @@ export interface AppWiringOptions {
 export function withVouchingPack(base: AppPack, vouching: VouchingPackPolicy): AppPack {
   const resolveAccess = (w: World, id: MemberId): MemberVouchAccess | undefined => {
     const member = w.get(id)?.m;
-    const lookupId = (member && isAnyCareerSeatId(id) ? seatOwnerOf(member) : undefined) ?? id;
-    return vouching.accessOf(lookupId);
+    if (isAnyCareerSeatId(id)) {
+      const owner = member ? seatOwnerOf(member) : undefined;
+      return owner ? vouching.accessOf(owner) : undefined;
+    }
+    return vouching.accessOf(id);
   };
   const candidateBoostPm = (w: World, participants: readonly MemberId[]): number => {
     let sum = 0;
@@ -99,8 +102,17 @@ export function withVouchingPack(base: AppPack, vouching: VouchingPackPolicy): A
   const vouchingMemberRule = {
     id: `vouching:${vouching.mode}`,
     check(w: World, id: MemberId) {
+      if (isAnyCareerSeatId(id)) {
+        const member = w.get(id)?.m;
+        if (!member || !seatOwnerOf(member)) return "safety_hold";
+      }
       const access = resolveAccess(w, id);
-      if (!access || access.canEnterMatching) return null;
+      if (!access) {
+        if (vouching.mode === "strict_vouch_only") return "vouch_required";
+        if (vouching.mode === "two_tier_vouch_or_verify") return "vouch_or_verify_required";
+        return null;
+      }
+      if (access.canEnterMatching) return null;
       if (access.tier === "blocked") return "safety_hold";
       return access.requiresVerification ? "vouch_or_verify_required" : "vouch_required";
     },
