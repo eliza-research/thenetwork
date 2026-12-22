@@ -1,0 +1,74 @@
+import { expect, test } from "vitest";
+import { isGigCommand, parseGigPosting } from "../src/gigs.ts";
+
+test("a ranch hand gig reads as labor_moving like a welder gig", () => {
+  expect(parseGigPosting("post a gig: need a ranch hand in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need ranch hands in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need a ranch-hand in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need ranch-hands in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need a ranchhand in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need 2 ranch hands in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+  expect(parseGigPosting("post a gig: need two ranch-hands in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+  expect(parseGigPosting("post a gig: hiring a ranch hand in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: hiring ranch hands in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: hiring 2 ranch hands in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+  expect(parseGigPosting("post a gig: hiring two ranch hands in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+  expect(parseGigPosting("post a gig: looking for ranch hands in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: looking for two ranch hands in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+  expect(parseGigPosting("post a gig: need ranch work in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need ranch-work in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need ranch working in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need ranch-working in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need ranching in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need a welder in Brooklyn, $50/hr").category).toBe("labor_moving");
+});
+
+test("the worker requested determines the category and count", () => {
+  expect(parseGigPosting("post a gig: need 2 tutors, not a ranch hand")).toMatchObject({ category: "tutoring", slots: 2 });
+  expect(parseGigPosting("post a gig: need a tutor for three ranch hands").slots).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for two ranch hands").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for two ranch hands").slots).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for ranch hands").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for ranch work").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for ranching").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no ranch hands needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no ranch work needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no ranch-working needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no ranching needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need 2 tutors, not ranch work")).toMatchObject({ category: "tutoring", slots: 2 });
+  expect(parseGigPosting("post a gig: ranch hands are not needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: ranch hands aren't required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: ranch hands are no longer needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: a ranch hand is not required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: a ranch-hand isn't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: ranch hands not needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: ranch hands no longer required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: ranch hands will not be needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: ranch hands won't be required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: ranch work is not required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: ranch-working isn't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: ranching is no longer required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: three ranch hands in Brooklyn aren't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: three ranch hands in Brooklyn aren't needed").slots).toBeUndefined();
+  expect(parseGigPosting("post a gig: ranch hands in New York are not required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: a ranch hand in Brooklyn isn't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a ranch handx in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need ranchingx in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a ranch in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a hand in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(isGigCommand("need a ranch hand in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("need ranch hands in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("looking for ranch-hands in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring a ranch hand in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring ranch hands in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring 2 ranch hands in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring two ranch hands in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("need two ranch hands in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("Need a ranch hand?")).toBe(false);
+});
+
+test("other gig categories are unchanged", () => {
+  expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
+  expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
+});
