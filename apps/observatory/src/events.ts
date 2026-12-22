@@ -146,7 +146,7 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
     case "probe_closed": text = `Check closed: ${human(p.reason ?? "not sent")}`; keep("reason"); break;
     case "proposal_skipped": text = `Not sent: ${human(p.reason)}`; severity = "warn"; keep("reason"); break;
     case "opportunity_closed": text = `Closed: ${human(p.reason)}`; keep("reason"); break;
-    case "venue": text = `Venue: ${p.venue}`; keep("venue", "venueId", "backupVenueId", "neighborhood", "meetingAt"); break;
+    case "venue": text = `Venue: ${typeof p.venue === "string" && p.venue.trim() ? p.venue.trim() : "unspecified"}`; keep("venue", "venueId", "backupVenueId", "neighborhood", "meetingAt"); break;
     case "request": text = `Asked for ${requestLabel(p)}`; keep("kind", "category", "desireId"); break;
     case "request_result": {
       const view = requestEventView(typeof p.outcome === "string" ? p.outcome : "");
