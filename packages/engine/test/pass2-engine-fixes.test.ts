@@ -441,6 +441,27 @@ describe("Pass 2 engine fixes", () => {
     expect(passCtx).toEqual(deep);
   });
 
+  test("matchable judge context omits pair history like it omits person history", () => {
+    const input = emptyInput(NOW);
+    input.members.push(baseMember("ada", { homeCity: "sf" }), baseMember("grace", { homeCity: "sf" }));
+    input.feedback = [{ id: "fb-1", from: "ada", about: "grace", sentiment: "positive", wouldMeetAgain: true, at: NOW - DAY }];
+    const w = new World(input, resolveConfig({}), localEmbed);
+    const cand: Candidate = {
+      key: "k", kind: "intro", generator: "intent_to_capability", category: "hobby",
+      participants: ["ada", "grace"], roles: { ada: "peer", grace: "peer" },
+      format: "one_to_one", objective: "Go climbing", city: "sf",
+      channels: new Set(), evidence: {}, fit: 1, benefit: {}, warm: 0, alternates: [],
+      exploration: false, safetyClass: "low", timeSensitive: false, riskText: "climbing", lane: "Friend",
+    } as Candidate;
+    type Ctx = { pairs: { feedback: unknown[]; past_interactions: unknown[]; proposed_together_days_ago?: number }[] };
+    const deep = buildPassContext(w, cand, "private").context as Ctx;
+    expect(deep.pairs[0]!.feedback).toHaveLength(1);
+    const matchable = buildPassContext(w, cand, "matchable").context as Ctx;
+    expect(matchable.pairs[0]!.feedback).toEqual([]);
+    expect(matchable.pairs[0]!.past_interactions).toEqual([]);
+    expect(matchable.pairs[0]!.proposed_together_days_ago).toBeUndefined();
+  });
+
   test("clefRun sets redirect error on outbound Workers AI requests", async () => {
     let capturedRedirect: RequestRedirect | undefined;
     const mockFetch: ClefFetch = async (_url, init) => {
