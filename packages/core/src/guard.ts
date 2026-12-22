@@ -182,6 +182,14 @@ const LEET: Record<string, string> = { "0": "o", "1": "i", "3": "e", "4": "a", "
 // word, and the numeric decimal point (⠨ after digits), literal. A
 // strong groupsign before one keeps its groupsign reading
 // ("⠡⠨⠑" chance, not "child"+"ance"; "⠹⠰⠑" thence).
+// The alphabetic wordsigns are the same shape again: a lone letter cell
+// standing alone reads a whole word (⠃ but, ⠏ people, ⠅ knowledge).
+// Folded as its letter, "people" (⠏) folded to "p" and a vocabulary
+// word, exact identifier ("⠏-42") or possessive ("⠏⠄⠎" people's)
+// passed every check. Expand only standalone, like the strong/lower
+// wordsigns; a grade-1 indicator (⠰⠏ is the letter p) or a typeform
+// symbol indicator (⠨⠆⠏ italic p) before it keeps the letter reading,
+// while a typeform word indicator (⠨⠂⠏) still marks the word.
 // UEB typeform indicators are two cells: a prefix for italic (⠨),
 // bold (⠘), underline (⠸) or script (⠈), then a root for symbol
 // (⠆), word (⠂), passage (⠶) or terminator (⠄), written directly
@@ -238,6 +246,13 @@ const BRAILLE_INITIAL: Record<string, Record<string, string>> = {
 /** Grade-2 strong wordsigns: the standalone-cell reading of a strong groupsign. */
 const BRAILLE_STRONG_WORDSIGN: Record<string, string> = {
   "⠡": "child", "⠩": "shall", "⠹": "this", "⠱": "which", "⠳": "out", "⠌": "still",
+};
+/** Alphabetic wordsigns: a lone letter cell standing alone reads the whole word. */
+const BRAILLE_ALPHA_WORDSIGN: Record<string, string> = {
+  "⠃": "but", "⠉": "can", "⠙": "do", "⠑": "every", "⠋": "from", "⠛": "go",
+  "⠓": "have", "⠚": "just", "⠅": "knowledge", "⠇": "like", "⠍": "more",
+  "⠝": "not", "⠏": "people", "⠟": "quite", "⠗": "rather", "⠎": "so",
+  "⠞": "that", "⠥": "us", "⠧": "very", "⠺": "will", "⠭": "it", "⠽": "you", "⠵": "as",
 };
 /** Grade-2 lower wordsigns: the standalone-cell reading (⠔ "in" already expands). */
 const BRAILLE_LOWER_WORDSIGN: Record<string, string> = {
@@ -325,8 +340,14 @@ function brailleToLatin(s: string): string {
       if (prevLetter) continue;
     }
     const nextIsLetterCell = /^[a-z]+$/.test(BRAILLE[nextCell] ?? "") || "⠐⠘⠸⠠⠼".includes(nextCell) || /[A-Za-z0-9]/.test(nextCell)
-      || brailleFinalPrefix(nextCell, chars[i + 2] ?? "") !== undefined;
-    const wordsign = BRAILLE_STRONG_WORDSIGN[c] ?? BRAILLE_LOWER_WORDSIGN[c];
+      || brailleFinalPrefix(nextCell, chars[i + 2] ?? "") !== undefined
+      || ("⠂⠆⠒⠲⠖⠶".includes(nextCell) && /^[a-z]+$/.test(BRAILLE[chars[i + 2] ?? ""] ?? ""))
+      || ("⠨⠘⠸⠈".includes(nextCell) && "⠆⠂⠶".includes(chars[i + 2] ?? ""));
+    const alphaSuppressed = chars[i - 1] === "⠰" || (chars[i - 1] === "⠠" && chars[i - 2] === "⠰")
+      || (chars[i - 1] === "⠆" && "⠨⠘⠸⠈".includes(chars[i - 2] ?? ""))
+      || (chars[i - 1] === "⠠" && chars[i - 2] === "⠆" && "⠨⠘⠸⠈".includes(chars[i - 3] ?? ""));
+    const wordsign = BRAILLE_STRONG_WORDSIGN[c] ?? BRAILLE_LOWER_WORDSIGN[c]
+      ?? (alphaSuppressed ? undefined : BRAILLE_ALPHA_WORDSIGN[c]);
     if (!prevLetter && !numeric && wordsign !== undefined && !nextIsLetterCell && !/[A-Za-z0-9]$/.test(out)) {
       const mapped = wordsign;
       out += capsPassage || capsWord ? mapped.toUpperCase() : capNext ? mapped[0]!.toUpperCase() + mapped.slice(1) : mapped;
