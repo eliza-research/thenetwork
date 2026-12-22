@@ -1599,5 +1599,13 @@ export async function dispatchMeetupCancelEvent(
   if (Array.isArray(cancelEvent.errors) && cancelEvent.errors.length > 0) {
     return { ok: false, status: executed.status, error: "meetup_cancel_event_error" };
   }
+  const cancelledEvent =
+    cancelEvent.event && typeof cancelEvent.event === "object"
+      ? (cancelEvent.event as Record<string, unknown>)
+      : {};
+  const cancelledStatus = String(cancelledEvent.status ?? "").toUpperCase();
+  if (!["CANCELLED", "AUTOSCHED_CANCELLED", "CANCELLED_PERM"].includes(cancelledStatus)) {
+    return { ok: false, status: executed.status, error: "meetup_cancel_event_not_confirmed" };
+  }
   return { ok: true, status: executed.status };
 }
