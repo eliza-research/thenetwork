@@ -60,3 +60,11 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a welder in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("never-refusals and bare singular metalsmith", () => {
+  expect(parseGigPosting("post a gig: metalsmiths are never required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: a metalsmith never needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: metalsmiths will never be needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: metalsmiths won't ever be required").category).toBeUndefined();
+  expect(isGigCommand("need metal smith in Brooklyn")).toBe(true);
+});
