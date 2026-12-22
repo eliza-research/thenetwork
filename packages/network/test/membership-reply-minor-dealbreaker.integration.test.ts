@@ -248,18 +248,49 @@ describe.skipIf(!pgAvailable)("membershipReply minor/safety/waitlist guards and 
     expect((await profileOf(person.id, "ntwrk")).dealbreakers).toEqual(["no smokers", "loud clubs"]);
     expect(await dealbreakerFacets("ntwrk", member.id)).toEqual(["loud clubs", "no smokers"]);
 
-    // Attach a connected Google source so we can verify SHOW MY NETWORK PROFILE redacts it under minor_signal / minor age
+    // Attach a connected Google source and a duplicate redLine / untagged boundary facet carrying the same text
     await sql`
       insert into platform.connected_sources (id, person_id, provider, scopes, sync_mode, status, created_at, updated_at)
       values (${randomUUID()}::uuid, ${person.id}::uuid, 'google', array['gmail.readonly'], 'manual_once', 'connected', ${new Date(clock.now())}, ${new Date(clock.now())})
     `;
+    const curMembership = (await s.people.getMembership(person.id, "ntwrk"))!;
+    await s.people.putMembership({
+      ...curMembership,
+      profile: { ...curMembership.profile, redLines: ["no smokers", "late night bars"] },
+    });
+    await sql.begin(async tx => {
+      await tx`select set_config('app.app_id', 'ntwrk', true)`;
+      await tx`
+        insert into network.facets (id, app_id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status, valid_from, observed_at)
+        values (${`f_untagged_${randomUUID()}`}, 'ntwrk', ${member.id}, 'boundary', 'no smokers', array[]::text[], 'agent_private', 'said', 'shared_profile', 1.0, 'confirmed', ${new Date(clock.now())}, ${new Date(clock.now())})
+      `;
+    });
 
-    // 1. With open minor signal, SHOW MY NETWORK PROFILE must hide Dealbreakers and Google: connected
+    // 0. If minorSignalOpen lookup fails, ShowOwnProfile must fail closed and hide adult fields
+    const origMinorSignalOpen = s.people.minorSignalOpen.bind(s.people);
+    (s.people as { minorSignalOpen: typeof s.people.minorSignalOpen }).minorSignalOpen = async () => {
+      throw new Error("minor_signal_lookup_failed");
+    };
+    try {
+      expect(await sendText(s, clock, phone, "SHOW MY NETWORK PROFILE")).toBe("handled");
+    } finally {
+      (s.people as { minorSignalOpen: typeof s.people.minorSignalOpen }).minorSignalOpen = origMinorSignalOpen;
+    }
+    const failClosedProf = (await outboundBodies(member.id)).at(-1)!;
+    expect(failClosedProf).not.toContain("Dealbreakers");
+    expect(failClosedProf).not.toContain("Red lines");
+    expect(failClosedProf).not.toContain("no smokers");
+    expect(failClosedProf).not.toContain("late night bars");
+    expect(failClosedProf).not.toContain("Google: connected");
+
+    // 1. With open minor signal, SHOW MY NETWORK PROFILE must hide Dealbreakers, Red lines, and Google: connected
     await sql`insert into platform.person_minor_signals (person_id, at) values (${person.id}::uuid, ${new Date(clock.now())}) on conflict (person_id) do nothing`;
     expect(await sendText(s, clock, phone, "SHOW MY NETWORK PROFILE")).toBe("handled");
     const minorSigProf = (await outboundBodies(member.id)).at(-1)!;
     expect(minorSigProf).not.toContain("Dealbreakers");
+    expect(minorSigProf).not.toContain("Red lines");
     expect(minorSigProf).not.toContain("no smokers");
+    expect(minorSigProf).not.toContain("late night bars");
     expect(minorSigProf).not.toContain("Google: connected");
 
     // 2. Lower age to 16 via recordAge -> triggers onAgeLowered -> must purge dealbreakers from profile AND network.facets
@@ -272,7 +303,9 @@ describe.skipIf(!pgAvailable)("membershipReply minor/safety/waitlist guards and 
     expect(await sendText(s, clock, phone, "SHOW MY NETWORK PROFILE")).toBe("handled");
     const minorProf = (await outboundBodies(member.id)).at(-1)!;
     expect(minorProf).not.toContain("Dealbreakers");
+    expect(minorProf).not.toContain("Red lines");
     expect(minorProf).not.toContain("no smokers");
+    expect(minorProf).not.toContain("late night bars");
     expect(minorProf).not.toContain("Google: connected");
   }, T);
 });

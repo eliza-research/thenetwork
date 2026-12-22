@@ -254,23 +254,24 @@ export function savedProfileText(app: AppInfo, membership: Membership, age?: num
     ? p.interests
     : undefined;
   const hideAdult = extras?.hideAdultFields === true || (age !== undefined && !canBeMatched(age));
-  const dealbreakers = hideAdult
-    ? undefined
-    : dedupeClean(
-        Array.isArray(p.dealbreakers)
-          ? p.dealbreakers.filter((v): v is string => typeof v === "string")
-          : undefined,
-      );
-  const dealbreakerSet = new Set((dealbreakers ?? []).map((v) => v.toLowerCase()));
+  const rawDealbreakers = dedupeClean(
+    Array.isArray(p.dealbreakers)
+      ? p.dealbreakers.filter((v): v is string => typeof v === "string")
+      : undefined,
+  );
+  const dealbreakers = hideAdult ? undefined : rawDealbreakers;
+  const dealbreakerSet = new Set((rawDealbreakers ?? []).map((v) => v.toLowerCase()));
   const profileRedLines = Array.isArray(p.redLines)
     ? p.redLines.filter((v): v is string => typeof v === "string")
     : [];
   const rawRedLines = [...profileRedLines, ...(extras?.redLines ?? [])];
-  const redLines = dedupeClean(
-    rawRedLines
-      .map(formatRedLineLabel)
-      .filter((v) => v && !dealbreakerSet.has(v.trim().toLowerCase())),
-  );
+  const redLines = hideAdult
+    ? undefined
+    : dedupeClean(
+        rawRedLines
+          .map(formatRedLineLabel)
+          .filter((v) => v && !dealbreakerSet.has(v.trim().toLowerCase())),
+      );
   const coveredTagLabels = redLineCoveredTagLabels(rawRedLines, redLines);
   const entityTags = dedupeClean(
     extras?.entityTags?.filter((tag) => !coveredTagLabels.has(tag.trim().toLowerCase())),

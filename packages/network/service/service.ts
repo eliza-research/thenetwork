@@ -6770,7 +6770,7 @@ export class NetworkService implements RuntimeHost {
               if (!e164 || !own) return "handled" as const;
               const [age, minorSignal, domainRows, connectedSourceRows] = await Promise.all([
                 this.accounts.lowestAge(e164, own.person),
-                this.people.minorSignalOpen(own.person.id).catch(() => false),
+                this.people.minorSignalOpen(own.person.id).catch(() => true),
                 this.people.listMemberDomains(own.person.id).catch(() => []),
                 this.connectedSources.listSources(own.person.id).catch(() => []),
               ]);
@@ -6785,7 +6785,7 @@ export class NetworkService implements RuntimeHost {
                     select kind, value from network.facets
                     where app_id = ${rt.app.id} and member_id = ${memberId}
                       and kind in ('availability_pattern', 'boundary') and status = 'confirmed'
-                      and (${isAdult}::boolean or not ('dealbreaker' = any(tags)))
+                      and (${isAdult}::boolean or kind <> 'boundary')
                     order by observed_at desc, id limit 20`.catch(() => []),
                   tx<{ objective: string }[]>`
                     select objective from network.intents
