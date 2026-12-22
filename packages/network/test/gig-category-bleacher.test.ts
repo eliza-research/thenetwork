@@ -36,3 +36,11 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a carpenter in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("singular bleacher seating is not a creative gig", () => {
+  expect(parseGigPosting("post a gig: need 1 bleacher installed at the stadium, $50/hr in Brooklyn").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need 1 bleacher installed at the stadium, $50/hr in Brooklyn").slots).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a bleacher seat delivered, $50/hr in Brooklyn").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a bleacher for Saturday's game, $50/hr in Brooklyn").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a bleacher in Brooklyn, $50/hr").category).toBe("creative");
+});
