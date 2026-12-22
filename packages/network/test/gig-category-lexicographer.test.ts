@@ -35,6 +35,9 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("need a lexicographer in Brooklyn, $50/hr")).toBe(true);
   expect(isGigCommand("need two lexicographers in Brooklyn, $50/hr")).toBe(true);
   expect(isGigCommand("Need a lexicographer?")).toBe(false);
+  expect(parseGigPosting("post a gig: need lexicographic sorting for our SKU list, $50/hr").category).not.toBe("writing_ops");
+  expect(parseGigPosting("post a gig: need lexicographical ordering of product codes, $50/hr").category).not.toBe("writing_ops");
+  expect(parseGigPosting("post a gig: need 2 tutors, not lexicographic sorting")).toMatchObject({ category: "tutoring", slots: 2 });
 });
 
 test("other gig categories are unchanged", () => {
