@@ -25,6 +25,7 @@ function subjectOf(row: EventRow): MemberId | undefined {
 
 export const toMs = (at: EventRow["at"]) => (typeof at === "number" ? at : new Date(at).getTime());
 const human = (s: unknown) => String(s ?? "").replace(/_/g, " ");
+const humanOr = (s: unknown, fallback: string) => human(s).trim() || fallback;
 const CITY_TIME_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
 function timeFormatterFor(city?: unknown): { fmt: Intl.DateTimeFormat; label: string; tz: string } {
   const c: City = isCity(city) ? city : "nyc";
@@ -67,7 +68,7 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
   const keep = (...keys: string[]) => { for (const k of keys) if (isEventScalar(p[k]) && p[k] !== undefined) detail[k] = p[k]; };
   switch (row.type) {
     case "member_joined": text = "Joined the Network"; break;
-    case "opportunity_proposed": text = `${human(p.source ?? "engine")} proposed a ${human(p.kind ?? "opportunity")}`; keep("source", "kind"); break;
+    case "opportunity_proposed": text = `${humanOr(p.source, "engine")} proposed a ${humanOr(p.kind, "opportunity")}`; keep("source", "kind"); break;
     case "member_accepted": text = `${name(row.actor_id ?? "")} said yes`; severity = "good"; break;
     case "member_declined": text = `${name(row.actor_id ?? "")} passed`; break;
     case "meeting_scheduled":
