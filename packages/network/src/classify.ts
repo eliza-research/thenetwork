@@ -1571,6 +1571,185 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Aymara counterpart feedback, read from one
+// table: every cue is rewritten to the canonical
+// English shape the readers below already read, so
+// "wali sumawa", "suma jikisipxta",
+// "janiw kunsa mayakiti", "p'inqasitha",
+// "wasitata jikisiñ muntha" and
+// "anampi wasitata jikisiñ janiw munkti" land
+// in the same positive / negative / again /
+// decline states as their English forms. The text
+// is NFC normalized first and runs of whitespace
+// collapse to one space, so a double-spaced
+// decline still declines, while the space inside a
+// two-word name is kept. A name carries its case
+// suffix in "anampi wasitata jikisiñ janiw munkti"
+// / "anaru wasitata uñjañ janiw munkti" /
+// "anampi wasitata parlañ janiw munkti" ("ana
+// mariempi" keeps the whole name), so a captured
+// name is one or two full Unicode tokens before
+// the -mpi / -ru suffix, matched literally and
+// only that name: "josé" is never read as "jos",
+// declining "robin" never declines "rob", and an
+// internal hyphen is part of the name, so declining
+// "alpha-beta" never declines "beta" (or "alpha")
+// alone. Guards run first: gratitude ("yuspagara"
+// is thanks, not a repeat; "yuspagara wasitata" is
+// thanks again), a hedge ("janiw yatikti, wasitata
+// jikisiñ muntha", "inasa wasitata uñjañ muntha",
+// "janiw yatikti, anampi wasitata jikisiñ muntha")
+// and a negated negative ("janiw llakisikti",
+// "jupa janiw qhurukiti") stay unread, matching
+// the English readers; a hedge prefix before a
+// meet-again cue never sets again, the hedge
+// consumes its repeat cue for a named counterpart
+// exactly as for an unnamed one, never swallows a
+// negated decline, and stops at a contrast-clause
+// boundary, so "janiw yatikti, piru wasitata
+// jikisiñ muntha" still reads as a yes. A negated
+// meet-again, with any refusal frame ("wasitata
+// jikisiñ janiw munkti", "wasitata uñjañ janiw
+// munkti", "wasitata parlañ janiw munkti"), is a
+// decline, never an again, and is matched before
+// the generic fallback, so praise plus refusal
+// still declines and declining ana never declines
+// marko. Praise and dislike stay anchored to the
+// meeting or the person, and the unrelated-subject
+// guard runs before any generic reading: a film as
+// subject with a feedback adjective ("cine wali
+// sumawa" / "cine janiw walikiti", "kafe sumawa")
+// is not counterpart sentiment, and neither are
+// food, coffee, music, weather, a venue or its
+// staff, and a film or a sibling ("jilajampi
+// wasitata jikisiñ janiw munkti", or the
+// affirmative "jilajampi wasitata jikisiñ muntha")
+// never flips the counterpart on file. Chemistry
+// praise ("suma jikisipxta") rewrites to "really
+// enjoyed", never "we clicked", which the again
+// reader reads as a repeat. A body with no Aymara
+// marker is left untouched. Word boundaries are
+// Unicode lookarounds, since \b is ASCII-only and
+// never fires around accented letters.
+const AY_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:wasitata|jikisiñ|uñjañ|parlañ|muntha|munkti|yuspagara|yatikti|inasa|piru|sumawa|kusisitha|kusisita|larusipxta|jikisipxta|jasakiwa|walikiti|sumakiti|kusisikti|llakisitha|p'inqasitha|ch'amawa|qhuruwa|mayakiti|nayatakikiti|ukhamakiwa|utjkiti|jilaja|kullakaja|cine|kafe|manq'a|q'uchu|jallu|thaya|irnaqiri|qharuru|karisitha|awtitha|kutiki|yaqha|janiw|wali|suma|pisi|jasaki|arsuwa)(?![\p{L}\p{M}])/u;
+const AY_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const AY_NAME_STOP = String.raw`(?:jilaja|kullakaja|jilata|kullaka|cine|q'uchu|kafe|manq'a|yuspagara|janiw|yatikti|inasa|piru|muntha|munkti|wasitata|jikisiñ|uñjañ|parlañ|qharuru|yaqha)`;
+const AY_NAME = String.raw`(?<name>(?!${AY_NAME_STOP}(?:mpi|ru)?(?![\p{L}\p{M}]))${AY_WORD}(?: (?!${AY_NAME_STOP}(?:mpi|ru)?(?![\p{L}\p{M}]))${AY_WORD})?)`;
+const AY_GUARDED_NAME = String.raw`(?:(?!${AY_NAME_STOP}(?:mpi|ru)?(?![\p{L}\p{M}]))${AY_WORD}(?: (?!${AY_NAME_STOP}(?:mpi|ru)?(?![\p{L}\p{M}]))${AY_WORD})?)`;
+const AY_NAMED_DECLINE_MEET = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${AY_NAME}mpi wasitata jikisiñ janiw munkti(?![\p{L}\p{M}])`,
+  "gu",
+);
+const AY_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${AY_NAME}ru wasitata uñjañ janiw munkti(?![\p{L}\p{M}])`,
+  "gu",
+);
+const AY_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${AY_NAME}mpi wasitata parlañ janiw munkti(?![\p{L}\p{M}])`,
+  "gu",
+);
+const AY_REPEAT_CUE = String.raw`(?:wasitata (?:jikisiñ|uñjañ|parlañ) muntha|yaqha jikisiñ muntha|${AY_GUARDED_NAME}mpi wasitata (?:jikisiñ|parlañ) muntha|${AY_GUARDED_NAME}ru wasitata uñjañ muntha)`;
+const AY_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "yuspagara" reads
+  // as "thanks", which the again reader strips.
+  [/(?<![\p{L}\p{M}])(?:yuspagara wasitata|wasitata yuspagara)(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])yuspagara(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("piru")
+  // and never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])inasa ${AY_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])janiw yatikti,? ${AY_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${AY_REPEAT_CUE},? piru janiw yatikti(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A sibling never flips the counterpart on file,
+  // as object of a decline or of an affirmative
+  // repeat.
+  [/(?<![\p{L}\p{M}])(?:jilaja|kullakaja)mpi wasitata (?:jikisiñ|parlañ) janiw munkti(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:jilaja|kullakaja)mpi wasitata (?:jikisiñ|parlañ) muntha(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:jilaja|kullakaja)ru wasitata uñjañ janiw munkti(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:jilaja|kullakaja)ru wasitata uñjañ muntha(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])cineru wasitata uñjañ muntha(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])cineru wasitata uñjañ janiw munkti(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])q'uchumpi wasitata parlañ muntha(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as
+  // subject with a feedback adjective ("cine wali
+  // sumawa" / "cine janiw walikiti", "kafe
+  // sumawa"), food, weather, a venue or its staff
+  // is not counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:cine|q'uchu|kafe|manq'a|jallu|thaya|uta) (?:wali sumawa|sumawa|janiw walikiti|janiw sumakiti)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])irnaqiri (?:wali sumawa|sumawa|qhuruwa)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise
+  // of the counterpart: the object guard runs
+  // before any generic reading, for dislike as for
+  // praise.
+  [/(?<![\p{L}\p{M}])(?:kafe|cine|manq'a|q'uchu) muntha(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:kafe|cine|manq'a|q'uchu) janiw munkti(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])janiw llakisikti(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  [/(?<![\p{L}\p{M}])jupa janiw qhurukiti(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])janiw p'inqasikti(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])janiw ch'amakiti(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again reads
+  // again=false, never again=true, and a named
+  // decline declines only that name.
+  [AY_NAMED_DECLINE_MEET, "don't want to meet them again"],
+  [AY_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [AY_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])wasitata (?:jikisiñ|uñjañ|parlañ) janiw munkti(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])yaqha jikisiñ janiw munkti(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])maya kutiki(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not
+  // my type. Negated positives run before the
+  // positive forms they contain.
+  [/(?<![\p{L}\p{M}])janiw chuyma mayakiti(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])janiw kunsa mayakiti(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])pisi maya(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])janiw nayatakikiti(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:janiw kusisikti|llakisitha)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:jupa qhuru arsuwa|jupa qhuruwa)(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:janiw walikiti|janiw sumakiti)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  // Negative: awkward, uncomfortable, boring, meh.
+  // Bare adjectives stay anchored to the meeting or
+  // the person, so a self state ("karisitha") or a
+  // house never reads, and the film-subject guard
+  // above runs before the bare boring form.
+  [/(?<![\p{L}\p{M}])p'inqasitha(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])kusisiñ janiw utjkiti(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])parlañ ch'amawa(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])ukhamakiwa(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of
+  // the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which the
+  // again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:suma jikisipxta|wali jikisipxta)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:parlañ jasakiwa|jasaki parlaña)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:wali larusipxta|larusipxta)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])jupa (?:wali sumawa|sumawa|kusisita)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:jikisiña wali sumawa|wali sumawa|sumawa)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:wali kusisitha|kusisitha)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting, or
+  // doing it again. Named forms first, then the
+  // generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${AY_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function aymaraFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!AY_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(AY_NAMED_DECLINE_MEET, keep);
+    out = out.replace(AY_NAMED_DECLINE_SEE, keep);
+    out = out.replace(AY_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of AY_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1586,7 +1765,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = aymaraFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1639,7 +1818,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = aymaraFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
