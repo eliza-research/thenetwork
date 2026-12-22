@@ -61,9 +61,12 @@ const NEGATION_RE = /\b(?:no|not|never|don'?t|dont|doesn'?t|cannot|can'?t|cant|w
 const HARD_FILTER_RE = /\b(?:dealbreaker|deal\s+breaker|must\s+have|must\s+be|strictly|only|hard\s+no|never|cannot|can'?t\s+do|allergic|required|mandatory|non[- ]?negotiable)\b/i;
 const NEGATED_DEALBREAKER_RE = /\b(?:not|no|never|isn['’]?t|wasn['’]?t|aren['’]?t)\s+(?:really\s+)?(?:a\s+)?deal[ -]?breaker\b/gi;
 const DEALBREAKER_AFTER_TAG_RE = /^\s*,\s*(?:it|that)(?:['’]s|\s+is)\s+a\s+deal[ -]?breaker(?:\s+for\s+me)?\s*(?:,|$)/i;
+const DEALBREAKER_PREDICATE_RE = /^\s*(?:(?:is|are)\s+(?:a\s+)?|[-—:]\s*(?:a\s+)?)deal[ -]?breaker\b/i;
+const POSITIVE_INTENT_RE = /\b(?:love|loves|like|likes|enjoy|enjoys|adore|into)\b/i;
 const SEEK_RE = /\b(?:looking\s+for|seeking|iso|in\s+search\s+of|want|wants|wanting|need|needs|needing|hoping\s+to\s+find|learning|practicing|prefer|ideally)\b/i;
 const OFFER_RE = /\b(?:offering|offer|subletting|renting\s+out|hiring|selling|giving\s+away|i\s+teach|i\s+play|i\s+build|i\s+fix|available\s+for)\b/i;
 const THIRD_PARTY_RE = /\b(?:my\s+(?:friend|sister|brother|mom|dad|coworker|ex)|(?:she|he|they)\s+(?:said|says|told|loves?|likes?|wants?))\b/i;
+const SELF_ATTRIBUTION_RE = /\bi(?:'m| am| have| own)\b/;
 const SELF_TAG_RE = /^(?:i(?:'m| am) (?:into|learning|practicing)|i (?:(?:really|often|usually|never|don't|do not) )?(?:go|play|speak|love|enjoy|like|prefer|want|need|hate|avoid)) /;
 const LANGUAGE_REMOVAL_RE = /\b(?:(?:stopped|quit|no longer|don'?t|do not|doesn'?t|never)\s+(?:speak|speaks|speaking)|used\s+to\s+(?:speak|speaking)|formerly\s+(?:spoke|speaking))\b/i;
 const SELF_AVOIDANCE_TAGS = new Set([
@@ -188,9 +191,18 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
         continue;
       }
 
-      const polarity = defaultPolarityFor(nodeMeta.facet, best.target, beforeWindow, negationWindow);
+      const statedPolarity = defaultPolarityFor(nodeMeta.facet, best.target, beforeWindow, negationWindow);
       const tagEnd = wordRawOffsets[best.end]! + words[best.end]!.length;
-      const filterMode = defaultFilterModeFor(polarity, best.target, commaSegment, rawClause.slice(tagEnd));
+      const afterTag = rawClause.slice(tagEnd);
+      const dealbreakerAfter = DEALBREAKER_AFTER_TAG_RE.test(afterTag) || DEALBREAKER_PREDICATE_RE.test(afterTag);
+      const polarity: TagPolarity = dealbreakerAfter
+        && best.target.defaultPolarity === undefined
+        && (statedPolarity === "has" || statedPolarity === "offers")
+        && !SELF_ATTRIBUTION_RE.test(beforeWindow)
+        && !SEEK_RE.test(beforeWindow) && !OFFER_RE.test(beforeWindow) && !POSITIVE_INTENT_RE.test(beforeWindow)
+        ? "avoids"
+        : statedPolarity;
+      const filterMode = defaultFilterModeFor(polarity, best.target, commaSegment, afterTag);
 
       const allowed = isTagAllowedInContext(
         nodeMeta.id,

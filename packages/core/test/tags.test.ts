@@ -218,6 +218,30 @@ describe("deterministic extraction dealbreaker dedupe", () => {
     }
   });
 
+  test("a bare tag named as a dealbreaker is avoided, not owned", () => {
+    const cases: [string, string][] = [
+      ["wine is a dealbreaker", "interest:wine"],
+      ["a partner who smokes is a dealbreaker", "lifestyle:smokes"],
+      ["dogs are a dealbreaker for me", "interest:dogs"],
+      ["wine, it's a dealbreaker", "interest:wine"],
+      ["wine - dealbreaker", "interest:wine"],
+    ];
+    for (const [text, tagId] of cases) {
+      const { tags } = extractTagsDeterministic(text, { lane: "Love", isMinor: false });
+      expect(tags.find((tag) => tag.tagId === tagId)).toMatchObject({ polarity: "avoids", filterMode: "hard" });
+    }
+    const want = extractTagsDeterministic("I want wine, it's a dealbreaker", { lane: "Love", isMinor: false }).tags;
+    expect(want).toMatchObject([{ tagId: "interest:wine", polarity: "wants", filterMode: "hard" }]);
+    const love = extractTagsDeterministic("I love wine, it's a dealbreaker", { lane: "Love", isMinor: false }).tags;
+    expect(love).toMatchObject([{ tagId: "interest:wine", polarity: "has", filterMode: "hard" }]);
+    const negated = extractTagsDeterministic("wine is not a dealbreaker", { lane: "Love", isMinor: false }).tags;
+    expect(negated).toMatchObject([{ tagId: "interest:wine", polarity: "has", filterMode: "soft" }]);
+    const vegan = extractTagsDeterministic("I'm vegan, it's a dealbreaker", { lane: "Love", isMinor: false }).tags;
+    expect(vegan).toMatchObject([{ tagId: "lifestyle:vegan", polarity: "has", filterMode: "hard" }]);
+    const dog = extractTagsDeterministic("I have a dog, it's a dealbreaker", { lane: "Love", isMinor: false }).tags;
+    expect(dog).toMatchObject([{ tagId: "pet:has_dogs", polarity: "has", filterMode: "hard" }]);
+  });
+
   test("a direct confirmation applies only to the immediately preceding preference", () => {
     const { tags } = extractTagsDeterministic("I want monogamy, I want wine, it’s a dealbreaker, love ceramics", {
       lane: "Love",
