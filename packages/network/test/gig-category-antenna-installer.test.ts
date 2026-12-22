@@ -29,6 +29,12 @@ test("the worker requested determines the category and count", () => {
   expect(parseGigPosting("post a gig: antenna installers are not needed").category).toBeUndefined();
   expect(parseGigPosting("post a gig: antenna installers aren't required").category).toBeUndefined();
   expect(parseGigPosting("post a gig: antenna installers are no longer needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: antenna installers not needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: antenna installers not required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: antenna installers no longer needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: antenna installers no longer required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need 2 tutors, antenna installers not needed")).toMatchObject({ category: "tutoring", slots: 2 });
+  expect(parseGigPosting("post a gig: need 2 tutors, antenna installers no longer required")).toMatchObject({ category: "tutoring", slots: 2 });
   expect(parseGigPosting("post a gig: an antenna installer is not required").category).toBeUndefined();
   expect(parseGigPosting("post a gig: an antenna-installer isn't needed").category).toBeUndefined();
   expect(parseGigPosting("post a gig: antenna installation is not required").category).toBeUndefined();
