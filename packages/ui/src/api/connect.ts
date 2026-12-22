@@ -4,6 +4,12 @@ import { call } from "./client.ts";
 export type ConnectSyncMode = "manual_once" | "continuous_proposals" | "scheduling_freebusy";
 export type GoogleCapability = "google.calendar.read" | "google.gmail.triage";
 
+export const GOOGLE_DEFAULT_CAPABILITIES: readonly GoogleCapability[] = [
+  "google.calendar.read",
+  "google.gmail.triage",
+];
+export const GOOGLE_DEFAULT_SYNC_MODE: ConnectSyncMode = "continuous_proposals";
+
 export interface ConnectedSourceSummary {
   id: string;
   provider: string;
@@ -63,24 +69,68 @@ export async function readConnectedSources(): Promise<SourcesLoadAnswer> {
   return { kind: "ok", sources, pendingBatches };
 }
 
-export async function startGoogleSourceConnect(input: {
-  capabilities: GoogleCapability[];
-  syncMode: ConnectSyncMode;
+export type GoogleSyncAnswer =
+  | {
+      ok: true;
+      status: "connected";
+      source: ConnectedSourceSummary | null;
+      batchId: string | null;
+      suggestionCount: number;
+      scanError?: string;
+    }
+  | { ok: false; error: string };
+
+export async function startGoogleSourceConnect(input?: {
+  capabilities?: readonly GoogleCapability[];
+  syncMode?: ConnectSyncMode;
 }): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
-  const answer = await call("POST", "/api/sources/google/start", input);
+  const answer = await call("POST", "/api/sources/google/start", {
+    capabilities: input?.capabilities ?? [...GOOGLE_DEFAULT_CAPABILITIES],
+    syncMode: input?.syncMode ?? GOOGLE_DEFAULT_SYNC_MODE,
+  });
   if (!answer.ok) return { ok: false, error: answer.error };
   const url = answer.data.url;
   if (typeof url !== "string" || !URL.canParse(url, window.location.href)) return { ok: false, error: "unknown" };
   return { ok: true, url };
 }
 
-export async function disconnectConnectedSource(sourceId: string): Promise<boolean> {
-  const answer = await call("DELETE", `/api/sources/${encodeURIComponent(sourceId)}`);
-  return answer.ok;
+function parseGoogleSyncResponse(data: Record<string, unknown>): Extract<GoogleSyncAnswer, { ok: true }> {
+  return {
+    ok: true,
+    status: "connected",
+    source: data.source && typeof data.source === "object" ? (data.source as ConnectedSourceSummary) : null,
+    batchId: typeof data.batchId === "string" ? data.batchId : null,
+    suggestionCount: typeof data.suggestionCount === "number" && Number.isFinite(data.suggestionCount)
+      ? data.suggestionCount
+      : 0,
+    ...(typeof data.scanError === "string" && data.scanError ? { scanError: data.scanError } : {}),
+  };
 }
 
-export async function updateConnectedSourceSyncMode(sourceId: string, syncMode: ConnectSyncMode): Promise<boolean> {
-  const answer = await call("POST", `/api/sources/${encodeURIComponent(sourceId)}/sync-mode`, { syncMode });
+export async function completeGoogleSourceConnect(input: {
+  connectionId?: string;
+  timezone?: string;
+}): Promise<GoogleSyncAnswer> {
+  const answer = await call("POST", "/api/sources/google/complete", {
+    ...(input.connectionId ? { connectionId: input.connectionId } : {}),
+    ...(input.timezone ? { timezone: input.timezone } : {}),
+  });
+  if (!answer.ok) return { ok: false, error: answer.error };
+  return parseGoogleSyncResponse(answer.data);
+}
+
+export async function syncGoogleSource(input?: {
+  timezone?: string;
+}): Promise<GoogleSyncAnswer> {
+  const answer = await call("POST", "/api/sources/google/sync", {
+    ...(input?.timezone ? { timezone: input.timezone } : {}),
+  });
+  if (!answer.ok) return { ok: false, error: answer.error };
+  return parseGoogleSyncResponse(answer.data);
+}
+
+export async function disconnectConnectedSource(sourceId: string): Promise<boolean> {
+  const answer = await call("DELETE", `/api/sources/${encodeURIComponent(sourceId)}`);
   return answer.ok;
 }
 

@@ -1402,6 +1402,8 @@ export class NetworkService implements RuntimeHost {
     const ran: NetworkRuntime[] = [];
     for (const rt of this.runtimes.values()) if (await rt.tick()) ran.push(rt);
     if (ran.length) await this.reviewJudgeTick(ran);
+    await this.connectedSources.refreshDueContinuousGoogleSources()
+      .catch(e => this.log(`[connected-sources] continuous refresh waits: ${(e as Error).message}`));
     await this.purge();
     return ran.length > 0;
   }
@@ -3913,10 +3915,10 @@ export class NetworkService implements RuntimeHost {
         if (!rt) return { ok: false, error: "not_ready" };
         return this.confirmEmployerEmailVerification(rt, ctx.memberId as MemberId, input, ctx.personId);
       },
-      onListSources: async ({ personId, app }) => {
+      onListSources: async ({ personId }) => {
         const [sources, pendingBatches] = await Promise.all([
           this.connectedSources.listSources(personId),
-          this.connectedSources.listPendingBatches(personId, app),
+          this.connectedSources.listPendingBatches(personId),
         ]);
         return {
           sources: sources.map(s => ({
@@ -3963,6 +3965,56 @@ export class NetworkService implements RuntimeHost {
             syncMode: started.source.syncMode,
             status: started.source.status,
             lastSyncedAt: started.source.lastSyncedAt !== null ? new Date(started.source.lastSyncedAt).toISOString() : null,
+          },
+        };
+      },
+      onCompleteGoogleSource: async ({ personId, e164, app }, input) => {
+        const completed = await this.connectedSources.completeGoogleConnect({
+          personId,
+          e164,
+          app,
+          connectionId: input.connectionId,
+          timezone: input.timezone,
+        });
+        if (!completed.ok) return completed;
+        return {
+          ok: true,
+          status: completed.status,
+          batchId: completed.batchId,
+          suggestionCount: completed.suggestionCount,
+          ...(completed.scanError ? { scanError: completed.scanError } : {}),
+          source: {
+            id: completed.source.id,
+            provider: completed.source.provider,
+            scopes: completed.source.scopes,
+            syncMode: completed.source.syncMode,
+            status: completed.source.status,
+            lastSyncedAt: completed.source.lastSyncedAt !== null ? new Date(completed.source.lastSyncedAt).toISOString() : null,
+          },
+        };
+      },
+      onSyncGoogleSource: async ({ personId, e164, app }, input) => {
+        const synced = await this.connectedSources.syncGoogleConnect({
+          personId,
+          e164,
+          app,
+          connectionId: input.connectionId,
+          timezone: input.timezone,
+        });
+        if (!synced.ok) return synced;
+        return {
+          ok: true,
+          status: synced.status,
+          batchId: synced.batchId,
+          suggestionCount: synced.suggestionCount,
+          ...(synced.scanError ? { scanError: synced.scanError } : {}),
+          source: {
+            id: synced.source.id,
+            provider: synced.source.provider,
+            scopes: synced.source.scopes,
+            syncMode: synced.source.syncMode,
+            status: synced.source.status,
+            lastSyncedAt: synced.source.lastSyncedAt !== null ? new Date(synced.source.lastSyncedAt).toISOString() : null,
           },
         };
       },

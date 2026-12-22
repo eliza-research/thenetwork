@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { signInMove, signInStart, type StepSignIn } from "@thenetwork/core/rules/oneStepPage";
 import {
+  completeGoogleSourceConnect,
   type ConnectedSourceSummary,
-  type ConnectSyncMode,
   decideSuggestionBatch,
   disconnectConnectedSource,
-  type GoogleCapability,
+  GOOGLE_DEFAULT_CAPABILITIES,
+  GOOGLE_DEFAULT_SYNC_MODE,
   type PendingBatchSummary,
   readConnectedSources,
   readSuggestionBatch,
   startGoogleSourceConnect,
   type SuggestionBatchView,
-  updateConnectedSourceSyncMode,
+  syncGoogleSource,
 } from "../api/connect.ts";
 import { createSignIn, emptySignInFields, type SignInFields, type SignInHandlers } from "./stepSignIn.ts";
 
@@ -31,10 +32,9 @@ export interface ConnectController extends SignInFields, Omit<SignInHandlers, "r
   sources: ConnectedSourceSummary[];
   pendingBatches: PendingBatchSummary[];
   activeBatch: SuggestionBatchView | null;
-  syncMode: ConnectSyncMode;
   selectedSuggestions: Record<string, { checked: boolean; scope: "matchable" | "agent_private"; value: string }>;
-  onSyncModeChange: (mode: ConnectSyncMode) => void;
   onConnectGoogle: () => void;
+  onSyncNow: () => void;
   onDisconnect: (sourceId: string) => void;
   onToggleSuggestion: (id: string, checked: boolean) => void;
   onScopeChange: (id: string, scope: "matchable" | "agent_private") => void;
@@ -51,9 +51,29 @@ type ConnectData = SignInFields & {
   sources: ConnectedSourceSummary[];
   pendingBatches: PendingBatchSummary[];
   activeBatch: SuggestionBatchView | null;
-  syncMode: ConnectSyncMode;
   selectedSuggestions: Record<string, { checked: boolean; scope: "matchable" | "agent_private"; value: string }>;
 };
+
+interface PendingGoogleCallback {
+  connectionId?: string;
+}
+
+function readGoogleCallbackFromUrl(): PendingGoogleCallback | null {
+  if (typeof window === "undefined") return null;
+  const params = new URLSearchParams(window.location.search);
+  const connected = params.get("connected") === "google" || params.get("google_connected") === "true";
+  if (!connected) return null;
+  const rawConnId = (params.get("connection_id") ?? params.get("connectionId") ?? "").trim();
+  return rawConnId ? { connectionId: rawConnId } : {};
+}
+
+function browserTimeZone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export function useConnectPage({ siteKey }: ConnectOptions): ConnectController {
   const start: ConnectData = {
@@ -64,11 +84,11 @@ export function useConnectPage({ siteKey }: ConnectOptions): ConnectController {
     sources: [],
     pendingBatches: [],
     activeBatch: null,
-    syncMode: "manual_once",
     selectedSuggestions: {},
   };
   const [data, setData] = useState(start);
   const current = useRef(start);
+  const pendingCallback = useRef<PendingGoogleCallback | null>(readGoogleCallbackFromUrl());
 
   const [actions] = useState(() => {
     const commit = (next: ConnectData) => {
@@ -78,6 +98,35 @@ export function useConnectPage({ siteKey }: ConnectOptions): ConnectController {
     const patch = (fields: Partial<ConnectData>) => commit({ ...current.current, ...fields });
 
     const loadState = async () => {
+      let callbackNotice: string | undefined;
+      let callbackError: string | undefined;
+      const cb = pendingCallback.current;
+      if (cb) {
+        const completed = await completeGoogleSourceConnect({
+          ...(cb.connectionId ? { connectionId: cb.connectionId } : {}),
+          timezone: browserTimeZone(),
+        });
+        if (!completed.ok && completed.error === "unauthorized") {
+          // Keep callback params until member completes phone sign-in.
+        } else {
+          pendingCallback.current = null;
+          if (typeof window !== "undefined") {
+            window.history.replaceState(window.history.state, "", window.location.pathname);
+          }
+          if (completed.ok) {
+            if (completed.suggestionCount > 0) {
+              callbackNotice = `Google connected. Review ${completed.suggestionCount} new suggestion${completed.suggestionCount === 1 ? "" : "s"} below.`;
+            } else if (completed.scanError) {
+              callbackNotice = "Google connected. Tap Sync now anytime to pull Gmail & Calendar suggestions.";
+            } else {
+              callbackNotice = "Google connected. We'll keep syncing Gmail & Calendar updates automatically.";
+            }
+          } else {
+            callbackError = "Google returned, but we couldn't finish connecting. Tap Connect Google to try again.";
+          }
+        }
+      }
+
       const loaded = await readConnectedSources();
       if (loaded.kind === "signed_out") {
         patch({ screen: "SignIn", busy: false, error: undefined });
@@ -89,7 +138,6 @@ export function useConnectPage({ siteKey }: ConnectOptions): ConnectController {
       if (loaded.kind === "under_age") return patch({ screen: "UnderAge", busy: false });
       if (loaded.kind === "unreachable") return patch({ screen: "Unreachable", busy: false });
 
-      const google = loaded.sources.find((s) => s.provider === "google");
       let activeBatch: SuggestionBatchView | null = null;
       const selectedSuggestions: ConnectData["selectedSuggestions"] = {};
       const firstBatch = loaded.pendingBatches[0];
@@ -100,21 +148,14 @@ export function useConnectPage({ siteKey }: ConnectOptions): ConnectController {
           selectedSuggestions[item.id] = { checked: false, scope: item.scope, value: item.value };
         }
       }
-      const connectedNotice = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("connected") === "google"
-        ? "Google connected. Review any suggestions below before saving them."
-        : undefined;
-      if (connectedNotice && typeof window !== "undefined") {
-        window.history.replaceState(window.history.state, "", window.location.pathname);
-      }
       patch({
         screen: "Ready",
         busy: false,
-        error: undefined,
-        ...(connectedNotice ? { notice: connectedNotice } : {}),
+        error: callbackError,
+        ...(callbackNotice ? { notice: callbackNotice } : {}),
         sources: loaded.sources,
         pendingBatches: loaded.pendingBatches,
         activeBatch,
-        syncMode: google?.syncMode ?? current.current.syncMode,
         selectedSuggestions,
       });
     };
@@ -135,22 +176,12 @@ export function useConnectPage({ siteKey }: ConnectOptions): ConnectController {
     return {
       open: loadState,
       signIn,
-      onSyncModeChange: (syncMode: ConnectSyncMode) => {
-        patch({ syncMode, error: undefined });
-        const google = current.current.sources.find((s) => s.provider === "google" && s.status === "connected");
-        if (google) {
-          void updateConnectedSourceSyncMode(google.id, syncMode).then((ok) => {
-            if (ok) patch({ notice: "Sync preference saved." });
-          });
-        }
-      },
       onConnectGoogle: async () => {
         patch({ busy: true, error: undefined, notice: undefined });
-        const syncMode = current.current.syncMode;
-        const capabilities: GoogleCapability[] = syncMode === "scheduling_freebusy"
-          ? ["google.calendar.read"]
-          : ["google.calendar.read", "google.gmail.triage"];
-        const res = await startGoogleSourceConnect({ capabilities, syncMode });
+        const res = await startGoogleSourceConnect({
+          capabilities: [...GOOGLE_DEFAULT_CAPABILITIES],
+          syncMode: GOOGLE_DEFAULT_SYNC_MODE,
+        });
         if (!res.ok) {
           patch({
             busy: false,
@@ -161,6 +192,27 @@ export function useConnectPage({ siteKey }: ConnectOptions): ConnectController {
           return;
         }
         window.location.assign(res.url);
+      },
+      onSyncNow: async () => {
+        patch({ busy: true, error: undefined, notice: undefined });
+        const res = await syncGoogleSource({ timezone: browserTimeZone() });
+        if (!res.ok) {
+          patch({
+            busy: false,
+            error: res.error === "not_connected"
+              ? "Google isn't connected yet. Tap Connect Google to link your account."
+              : "Could not sync Google right now. Please try again.",
+          });
+          return;
+        }
+        patch({
+          notice: res.suggestionCount > 0
+            ? `Found ${res.suggestionCount} new suggestion${res.suggestionCount === 1 ? "" : "s"} from Gmail & Calendar to review below.`
+            : res.scanError
+              ? "Google is connected, but we couldn't refresh suggestions just now. Please try again shortly."
+              : "Synced with Google. No new suggestions right now.",
+        });
+        await loadState();
       },
       onDisconnect: async (sourceId: string) => {
         patch({ busy: true, error: undefined, notice: undefined });
@@ -242,7 +294,6 @@ export function useConnectPage({ siteKey }: ConnectOptions): ConnectController {
     sources: data.sources,
     pendingBatches: data.pendingBatches,
     activeBatch: data.activeBatch,
-    syncMode: data.syncMode,
     selectedSuggestions: data.selectedSuggestions,
     phone: data.phone,
     code: data.code,
@@ -250,8 +301,8 @@ export function useConnectPage({ siteKey }: ConnectOptions): ConnectController {
     retryMinutes: data.retryMinutes,
     checkRound: data.checkRound,
     ...actions.signIn,
-    onSyncModeChange: actions.onSyncModeChange,
     onConnectGoogle: () => void actions.onConnectGoogle(),
+    onSyncNow: () => void actions.onSyncNow(),
     onDisconnect: (id: string) => void actions.onDisconnect(id),
     onToggleSuggestion: actions.onToggleSuggestion,
     onScopeChange: actions.onScopeChange,

@@ -1,8 +1,8 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { SQL } from "@thenetwork/core/runtime/postgres";
-import { isDevLoopbackAllowed, isLoopbackHostname, type AppId } from "@thenetwork/core";
-import { svcSign } from "@thenetwork/core/svc/svc-auth";
-import { fold, isSensitiveTerm } from "@thenetwork/core";
+import { fold, isDevLoopbackAllowed, isLoopbackHostname, isSensitiveTerm, publicAppId, type AppId } from "@thenetwork/core";
+import { observedTimeAllowed } from "@thenetwork/core/rules/profileSuggestionReview";
+import { svcSign, svcVerify } from "@thenetwork/core/svc/svc-auth";
 
 export type ConnectedSourceProvider = "google" | "github" | "spotify" | "strava" | "discord" | "linkedin";
 export type ConnectedSourceSyncMode = "manual_once" | "continuous_proposals" | "scheduling_freebusy";
@@ -86,6 +86,33 @@ export type GoogleConnectStartResult =
   | { ok: true; source: ConnectedSourceRecord; url: string }
   | { ok: false; error: "google_connect_unavailable" | "invalid" };
 
+export interface GoogleConnectCompleteInput {
+  personId: string;
+  e164?: string;
+  app: AppId;
+  connectionId?: string;
+  timezone?: string;
+}
+
+export interface GoogleConnectSyncInput {
+  personId: string;
+  e164?: string;
+  app: AppId;
+  connectionId?: string;
+  timezone?: string;
+}
+
+export type GoogleConnectSyncResult =
+  | {
+      ok: true;
+      status: "connected";
+      source: ConnectedSourceRecord;
+      batchId: string | null;
+      suggestionCount: number;
+      scanError?: string;
+    }
+  | { ok: false; error: "invalid" | "not_connected" };
+
 export interface ConnectedSourcesServiceOptions {
   sql?: SQL;
   env?: Record<string, string | undefined>;
@@ -96,13 +123,28 @@ export interface ConnectedSourcesServiceOptions {
 
 const GOOGLE_INITIATE_PATH = "/api/internal/network/google/connect/initiate";
 const GOOGLE_DISCONNECT_PATH = "/api/internal/network/google/connect/disconnect";
+const PROFILE_REVIEW_SOURCE_PATH = "/api/internal/network/profile-review-source";
+const DEFAULT_SYNC_MODE: ConnectedSourceSyncMode = "continuous_proposals";
+const APP_PRIORITY: readonly AppId[] = ["ntwrk", "friendship", "love", "career"];
+const ALLOWED_SCAN_KINDS = ["interest", "goal", "availability_pattern"] as const;
+const DEFAULT_SCAN_SOURCES = ["gmail", "google_calendar"] as const;
+const SCAN_LOOKBACK_MS = 21 * 86_400_000;
+const SCAN_LOOKAHEAD_MS = 7 * 86_400_000;
+const DEFAULT_BATCH_RETENTION_MS = 86_400_000;
+const CONTINUOUS_REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const SCAN_RETRY_BACKOFF_MS = 15 * 60 * 1000;
+const MAX_STAGED_SUGGESTIONS = 10;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID_CLOUD_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const E164_RE = /^\+[1-9]\d{6,14}$/u;
+const TAG_RE = /^[a-z][a-z0-9_:-]{0,79}$/u;
 
 const isMissingTable = (err: unknown): boolean => {
   const code = (err as { code?: unknown } | null)?.code;
   return code === "42P01" || code === "42703";
 };
 
+const sha256Hex = (value: string): string => createHash("sha256").update(value).digest("hex");
 const sensitive = (s: string) => (fold(s).match(/\p{L}+/gu) ?? []).some(isSensitiveTerm);
 const valueClean = (s: unknown): s is string =>
   typeof s === "string"
@@ -111,6 +153,36 @@ const valueClean = (s: unknown): s is string =>
   && !/[\u0000-\u001f\u007f]/u.test(s)
   && !/(?:https?:\/\/|\b[^\s@]+@[^\s@]+\.[^\s@]+|\+?\d[\d ().-]{7,}\d)/u.test(s)
   && !sensitive(s);
+
+const isAllowedScanKind = (value: unknown): value is WebSuggestionItem["kind"] =>
+  value === "interest" || value === "goal" || value === "availability_pattern";
+
+function validTimeZone(candidate: unknown): string | undefined {
+  if (typeof candidate !== "string") return undefined;
+  const trimmed = candidate.trim();
+  if (!trimmed || trimmed.length > 80) return undefined;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: trimmed });
+    return trimmed;
+  } catch {
+    return undefined;
+  }
+}
+
+function resolveTimeZone(requested?: string, homeCity?: string | null): string {
+  const explicit = validTimeZone(requested);
+  if (explicit) return explicit;
+  const city = (homeCity ?? "").trim().toLowerCase();
+  if (city === "sf" || city === "la" || city === "seattle" || city === "portland" || city === "san_diego") {
+    return "America/Los_Angeles";
+  }
+  if (city === "chicago" || city === "austin" || city === "dallas" || city === "houston") {
+    return "America/Chicago";
+  }
+  if (city === "denver") return "America/Denver";
+  if (city === "london") return "Europe/London";
+  return "America/New_York";
+}
 
 export function isValidSyncMode(value: unknown): value is ConnectedSourceSyncMode {
   return typeof value === "string" && (CONNECTED_SOURCE_SYNC_MODES as readonly string[]).includes(value);
@@ -143,6 +215,7 @@ export class ConnectedSourcesService {
   private readonly fetchImpl: typeof fetch;
   private readonly onFactsAccepted?: ConnectedSourcesServiceOptions["onFactsAccepted"];
   private readonly memSources = new Map<string, ConnectedSourceRecord>();
+  private readonly lastBackgroundAttemptAt = new Map<string, number>();
 
   constructor(opts: ConnectedSourcesServiceOptions = {}) {
     this.sql = opts.sql;
@@ -179,7 +252,7 @@ export class ConnectedSourcesService {
       provider: r.provider as ConnectedSourceProvider,
       cloudConnectionId: typeof r.cloud_connection_id === "string" ? r.cloud_connection_id : null,
       scopes: Array.isArray(r.scopes) ? r.scopes.filter((x): x is string => typeof x === "string") : [],
-      syncMode: isValidSyncMode(r.sync_mode) ? r.sync_mode : "manual_once",
+      syncMode: isValidSyncMode(r.sync_mode) ? r.sync_mode : DEFAULT_SYNC_MODE,
       status: (r.status as ConnectedSourceStatus) ?? "pending",
       createdAt: new Date(r.created_at as string | Date).getTime(),
       updatedAt: new Date(r.updated_at as string | Date).getTime(),
@@ -265,12 +338,18 @@ export class ConnectedSourcesService {
              ${this.sql.array(scopes, "TEXT")}, ${input.syncMode}, ${input.status}, ${nowDate}, ${nowDate},
              ${input.lastSyncedAt ? new Date(input.lastSyncedAt) : null}, null)
           on conflict (person_id, provider) do update set
-            cloud_connection_id = coalesce(excluded.cloud_connection_id, platform.connected_sources.cloud_connection_id),
+            cloud_connection_id = case
+              when platform.connected_sources.revoked_at is not null then excluded.cloud_connection_id
+              else coalesce(excluded.cloud_connection_id, platform.connected_sources.cloud_connection_id)
+            end,
             scopes = excluded.scopes,
             sync_mode = excluded.sync_mode,
             status = excluded.status,
             updated_at = excluded.updated_at,
-            last_synced_at = coalesce(excluded.last_synced_at, platform.connected_sources.last_synced_at),
+            last_synced_at = case
+              when platform.connected_sources.revoked_at is not null then excluded.last_synced_at
+              else coalesce(excluded.last_synced_at, platform.connected_sources.last_synced_at)
+            end,
             revoked_at = null
           returning id, person_id, provider, cloud_connection_id, scopes, sync_mode, status,
                     created_at, updated_at, last_synced_at, revoked_at`;
@@ -302,7 +381,7 @@ export class ConnectedSourcesService {
     const capabilities: GoogleConnectCapability[] = input.capabilities?.length
       ? [...new Set(input.capabilities)]
       : [...GOOGLE_CONNECT_CAPABILITIES];
-    const syncMode: ConnectedSourceSyncMode = input.syncMode ?? "manual_once";
+    const syncMode: ConnectedSourceSyncMode = input.syncMode ?? DEFAULT_SYNC_MODE;
     if (!capabilities.every(isValidGoogleCapability) || !isValidSyncMode(syncMode)) {
       return { ok: false, error: "invalid" };
     }
@@ -378,6 +457,431 @@ export class ConnectedSourcesService {
       status: "pending",
     });
     return { ok: true, source, url: authUrl };
+  }
+
+  private async getActiveSource(personId: string, provider: ConnectedSourceProvider): Promise<ConnectedSourceRecord | null> {
+    const sources = await this.listSources(personId);
+    return sources.find(s => s.provider === provider) ?? null;
+  }
+
+  private async resolveMemberForStaging(
+    personId: string,
+    preferredApp: AppId,
+  ): Promise<{ app: AppId; memberId: string; homeCity: string | null } | null> {
+    if (!this.sql || !UUID_RE.test(personId)) return null;
+    const apps = [preferredApp, ...APP_PRIORITY.filter(a => a !== preferredApp)];
+    try {
+      return await this.sql.begin(async tx => {
+        for (const candidateApp of apps) {
+          await tx`select set_config('app.app_id', ${candidateApp}, true)`;
+          const [row] = await tx<{ id: string; home_city: string | null }[]>`
+            select n.id, n.home_city
+            from network.members n
+            join platform.memberships m on m.person_id = n.person_id and m.app_id = n.app_id
+            where n.app_id = ${candidateApp}
+              and n.person_id = ${personId}::uuid
+              and n.account_status not in ('invited', 'removed')
+              and not n.opted_out
+              and m.state in ('active', 'onboarding')
+              and m.review is null
+            limit 1`;
+          if (row) return { app: candidateApp, memberId: row.id, homeCity: row.home_city };
+        }
+        return null;
+      });
+    } catch (e) {
+      if (isMissingTable(e)) return null;
+      throw e;
+    }
+  }
+
+  private async scanAndStageGoogleSuggestions(
+    source: ConnectedSourceRecord,
+    opts: { app: AppId; e164?: string; timezone?: string },
+  ): Promise<{
+    source: ConnectedSourceRecord;
+    batchId: string | null;
+    suggestionCount: number;
+    scanError?: string;
+    scannedConnectionId?: string;
+  }> {
+    const fail = (scanError: string) => ({ source, batchId: null, suggestionCount: 0, scanError });
+    const cloudOrigin = resolveCloudOrigin(this.env);
+    if (!cloudOrigin) return fail("google_connect_unavailable");
+    const phoneNumber = await this.resolvePhoneNumber(source.personId, opts.e164);
+    if (!phoneNumber || !E164_RE.test(phoneNumber)) return fail("missing_phone");
+
+    const member = this.sql ? await this.resolveMemberForStaging(source.personId, opts.app) : null;
+    if (this.sql && !member) return fail("member_not_found");
+    const targetApp: AppId = member?.app ?? opts.app;
+    const wireApp = publicAppId(targetApp);
+    const timezone = resolveTimeZone(opts.timezone, member?.homeCity);
+
+    const at = this.now();
+    const requestNonce = randomUUID();
+    const windowStart = at - SCAN_LOOKBACK_MS;
+    const windowEnd = at + SCAN_LOOKAHEAD_MS;
+    const validCloudConnId = source.cloudConnectionId && UUID_CLOUD_RE.test(source.cloudConnectionId)
+      ? source.cloudConnectionId
+      : undefined;
+
+    const scanPayload = {
+      version: 1 as const,
+      action: "scan" as const,
+      personId: source.personId,
+      app: wireApp,
+      phoneNumber,
+      ...(validCloudConnId ? { connectionId: validCloudConnId } : {}),
+      sources: [...DEFAULT_SCAN_SOURCES],
+      windowStart,
+      windowEnd,
+      timezone,
+      allowedKinds: [...ALLOWED_SCAN_KINDS],
+      retainOnDisconnect: false,
+      requestNonce,
+    };
+    const body = JSON.stringify(scanPayload);
+    const requestSha256 = sha256Hex(body);
+    const secret = this.env.SERVICE_TURN_SECRET?.trim();
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (secret) {
+      const sig = await svcSign(secret, {
+        method: "POST",
+        path: PROFILE_REVIEW_SOURCE_PATH,
+        id: `profile-scan:${requestNonce}`,
+        body,
+        nowS: Math.floor(at / 1000),
+      });
+      Object.assign(headers, sig);
+    }
+
+    let rawResBody: string;
+    let res: Response;
+    try {
+      res = await this.fetchImpl(`${cloudOrigin}${PROFILE_REVIEW_SOURCE_PATH}`, {
+        method: "POST",
+        headers,
+        body,
+        cache: "no-store",
+        redirect: "error",
+      });
+      if (!res.ok) {
+        if (res.status === 403) return fail("source_authorization_denied");
+        if (res.status === 400) return fail("scan_invalid_request");
+        return fail("scan_unavailable");
+      }
+      rawResBody = await res.text();
+    } catch {
+      return fail("scan_unavailable");
+    }
+
+    const receivedAt = this.now();
+    if (secret) {
+      const verified = await svcVerify(secret, {
+        method: "POST",
+        path: PROFILE_REVIEW_SOURCE_PATH,
+        headers: res.headers,
+        body: rawResBody,
+        nowS: Math.floor(receivedAt / 1000),
+      });
+      if (!verified.ok || verified.id !== `profile-scan:${requestNonce}:proof`) {
+        return fail("scan_unverified");
+      }
+    }
+
+    let data: Record<string, unknown>;
+    try {
+      const parsed = JSON.parse(rawResBody) as unknown;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return fail("scan_invalid_response");
+      data = parsed as Record<string, unknown>;
+    } catch {
+      return fail("scan_invalid_response");
+    }
+
+    const proposal = data.proposal && typeof data.proposal === "object" && !Array.isArray(data.proposal)
+      ? (data.proposal as Record<string, unknown>)
+      : null;
+    if (
+      data.version !== 1
+      || data.purpose !== "network-profile-learning-scan-v1"
+      || data.requestNonce !== requestNonce
+      || data.requestSha256 !== requestSha256
+      || data.personId !== source.personId
+      || data.app !== wireApp
+      || typeof data.userId !== "string" || !data.userId.trim()
+      || typeof data.organizationId !== "string" || !data.organizationId.trim()
+      || typeof data.chatId !== "string" || !data.chatId.trim()
+      || typeof data.connectionId !== "string" || !data.connectionId.trim()
+      || !proposal
+      || !Array.isArray(proposal.suggestions)
+    ) {
+      return fail("scan_invalid_response");
+    }
+
+    const scannedConnectionId = data.connectionId.trim();
+    const syncedAt = this.now();
+    const updatedSource = await this.upsertSource({
+      personId: source.personId,
+      provider: "google",
+      cloudConnectionId: scannedConnectionId,
+      scopes: [...GOOGLE_CONNECT_CAPABILITIES],
+      syncMode: DEFAULT_SYNC_MODE,
+      status: "connected",
+      lastSyncedAt: syncedAt,
+    });
+
+    const proposalWindowStart = typeof proposal.windowStart === "number" && Number.isSafeInteger(proposal.windowStart)
+      ? proposal.windowStart
+      : windowStart;
+    const proposalWindowEnd = typeof proposal.windowEnd === "number" && Number.isSafeInteger(proposal.windowEnd)
+      && proposal.windowEnd > proposalWindowStart
+      ? proposal.windowEnd
+      : Math.max(windowEnd, proposalWindowStart + 60_000);
+    const proposalExpiresAt = typeof proposal.expiresAt === "number" && Number.isSafeInteger(proposal.expiresAt)
+      && proposal.expiresAt > syncedAt
+      ? proposal.expiresAt
+      : syncedAt + DEFAULT_BATCH_RETENTION_MS;
+    const proposalTimezone = validTimeZone(proposal.timezone) ?? timezone;
+    const proposalAllowedKinds = Array.isArray(proposal.allowedKinds)
+      ? proposal.allowedKinds.filter(isAllowedScanKind)
+      : [];
+    const allowedKinds = proposalAllowedKinds.length ? [...new Set(proposalAllowedKinds)] : [...ALLOWED_SCAN_KINDS];
+    const retainOnDisconnect = typeof proposal.retainOnDisconnect === "boolean" ? proposal.retainOnDisconnect : false;
+    const sourceAuthorizedAt = typeof data.issuedAt === "number" && Number.isSafeInteger(data.issuedAt)
+      ? data.issuedAt
+      : syncedAt;
+
+    const sanitized: Array<{
+      connectionId: string;
+      source: "gmail" | "google_calendar";
+      observedAt: number;
+      kind: WebSuggestionItem["kind"];
+      value: string;
+      valueHash: string;
+      dedupeKey: string;
+      tags: string[];
+      confidence: number;
+      scope: "agent_private" | "matchable";
+    }> = [];
+    const seenKeys = new Set<string>();
+    for (const raw of proposal.suggestions) {
+      if (sanitized.length >= MAX_STAGED_SUGGESTIONS) break;
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+      const item = raw as Record<string, unknown>;
+      const itemSource = item.source;
+      const itemKind = item.kind;
+      const itemScope = item.scope;
+      const itemObservedAt = item.observedAt;
+      const itemConfidence = item.confidence;
+      const itemConnId = typeof item.connectionId === "string" && item.connectionId.trim() && item.connectionId.trim().length <= 200
+        ? item.connectionId.trim()
+        : scannedConnectionId;
+      if (
+        (itemSource !== "gmail" && itemSource !== "google_calendar")
+        || !isAllowedScanKind(itemKind)
+        || !allowedKinds.includes(itemKind)
+        || (itemScope !== "agent_private" && itemScope !== "matchable")
+        || !valueClean(item.value)
+        || typeof itemObservedAt !== "number"
+        || !Number.isSafeInteger(itemObservedAt)
+        || itemObservedAt < proposalWindowStart
+        || itemObservedAt >= proposalWindowEnd
+        || !observedTimeAllowed(itemSource === "google_calendar", itemObservedAt, syncedAt)
+        || typeof itemConfidence !== "number"
+        || !Number.isFinite(itemConfidence)
+        || itemConfidence < 0
+        || itemConfidence > 1
+      ) {
+        continue;
+      }
+      const rawTags = Array.isArray(item.tags) ? item.tags : [];
+      const cleanTags = rawTags
+        .filter((t): t is string => typeof t === "string" && TAG_RE.test(t) && !sensitive(t.replace(/[_:]/gu, " ")))
+        .slice(0, 12);
+      const trimmedValue = item.value.trim();
+      const dedupeKey = `${itemKind}\u0000${fold(trimmedValue)}`;
+      if (seenKeys.has(dedupeKey)) continue;
+      seenKeys.add(dedupeKey);
+      sanitized.push({
+        connectionId: itemConnId,
+        source: itemSource,
+        observedAt: itemObservedAt,
+        kind: itemKind,
+        value: trimmedValue,
+        valueHash: sha256Hex(trimmedValue),
+        dedupeKey,
+        tags: cleanTags,
+        confidence: itemConfidence,
+        scope: itemScope,
+      });
+    }
+
+    if (!sanitized.length || !this.sql || !member) {
+      return { source: updatedSource, batchId: null, suggestionCount: 0, scannedConnectionId };
+    }
+
+    try {
+      const staged = await this.sql.begin(async tx => {
+        await tx`select set_config('app.app_id', ${targetApp}, true)`;
+        const existingFacets = await tx<{ kind: string; value: string }[]>`
+          select kind, value from network.facets
+          where app_id = ${targetApp} and member_id = ${member.memberId} and status = 'confirmed' and valid_to is null`;
+        const existingFacetKeys = new Set(existingFacets.map(f => `${f.kind}\u0000${fold(f.value.trim())}`));
+
+        const existingHashes = await tx<{ original_value_hash: string }[]>`
+          select s.original_value_hash
+          from platform.profile_suggestions s
+          join platform.profile_suggestion_batches b on b.id = s.batch_id and b.app_id = s.app_id
+          where b.app_id = ${targetApp}
+            and b.person_id = ${source.personId}::uuid
+            and b.expires_at > ${new Date(syncedAt)}
+            and s.status in ('proposed', 'accepted', 'rejected')`;
+        const seenHashes = new Set(existingHashes.map(r => r.original_value_hash));
+
+        const fresh = sanitized.filter(s => !existingFacetKeys.has(s.dedupeKey) && !seenHashes.has(s.valueHash));
+        if (!fresh.length) return { batchId: null, count: 0 };
+
+        const batchId = randomUUID();
+        const createdAtDate = new Date(syncedAt);
+        const expiresAtDate = new Date(Math.max(proposalExpiresAt, syncedAt + 60_000));
+        await tx`
+          insert into platform.profile_suggestion_batches
+            (id, app_id, person_id, member_id, user_id, organization_id, chat_id, revision,
+             created_at, expires_at, window_start, window_end, timezone, allowed_kinds, retain_on_disconnect)
+          values
+            (${batchId}::uuid, ${targetApp}, ${source.personId}::uuid, ${member.memberId},
+             ${data.userId as string}, ${data.organizationId as string}, ${data.chatId as string}, 1,
+             ${createdAtDate}, ${expiresAtDate}, ${new Date(proposalWindowStart)}, ${new Date(proposalWindowEnd)},
+             ${proposalTimezone}, ${tx.array(allowedKinds, "TEXT")}, ${retainOnDisconnect})`;
+        for (const item of fresh) {
+          await tx`
+            insert into platform.profile_suggestions
+              (id, batch_id, app_id, connection_id, source, observed_at, source_authorized_at,
+               kind, confidence, value, tags, original_value_hash, privacy_scope, status)
+            values
+              (${randomUUID()}::uuid, ${batchId}::uuid, ${targetApp}, ${item.connectionId}, ${item.source},
+               ${new Date(item.observedAt)}, ${new Date(sourceAuthorizedAt)}, ${item.kind}, ${item.confidence},
+               ${item.value}, ${tx.array(item.tags, "TEXT")}, ${item.valueHash}, ${item.scope}, 'proposed')`;
+        }
+        return { batchId, count: fresh.length };
+      });
+      return {
+        source: updatedSource,
+        batchId: staged.batchId,
+        suggestionCount: staged.count,
+        scannedConnectionId,
+      };
+    } catch (e) {
+      if (isMissingTable(e)) {
+        return { source: updatedSource, batchId: null, suggestionCount: 0, scannedConnectionId };
+      }
+      return {
+        source: updatedSource,
+        batchId: null,
+        suggestionCount: 0,
+        scanError: "stage_failed",
+        scannedConnectionId,
+      };
+    }
+  }
+
+  async completeGoogleConnect(input: GoogleConnectCompleteInput): Promise<GoogleConnectSyncResult> {
+    if (!UUID_RE.test(input.personId)) return { ok: false, error: "invalid" };
+    let validatedConnId: string | undefined;
+    if (input.connectionId !== undefined) {
+      const trimmed = input.connectionId.trim();
+      if (!UUID_RE.test(trimmed)) return { ok: false, error: "invalid" };
+      validatedConnId = trimmed;
+    }
+    const existing = await this.getActiveSource(input.personId, "google");
+    const connectedSource = await this.upsertSource({
+      personId: input.personId,
+      provider: "google",
+      cloudConnectionId: validatedConnId ?? existing?.cloudConnectionId ?? null,
+      scopes: [...GOOGLE_CONNECT_CAPABILITIES],
+      syncMode: DEFAULT_SYNC_MODE,
+      status: "connected",
+    });
+    const scan = await this.scanAndStageGoogleSuggestions(connectedSource, {
+      app: input.app,
+      e164: input.e164,
+      timezone: input.timezone,
+    });
+    return {
+      ok: true,
+      status: "connected",
+      source: scan.source,
+      batchId: scan.batchId,
+      suggestionCount: scan.suggestionCount,
+      ...(scan.scanError ? { scanError: scan.scanError } : {}),
+    };
+  }
+
+  async syncGoogleConnect(input: GoogleConnectSyncInput): Promise<GoogleConnectSyncResult> {
+    if (!UUID_RE.test(input.personId)) return { ok: false, error: "invalid" };
+    if (input.connectionId !== undefined) {
+      return this.completeGoogleConnect(input);
+    }
+    const existing = await this.getActiveSource(input.personId, "google");
+    if (!existing) return { ok: false, error: "not_connected" };
+    const scan = await this.scanAndStageGoogleSuggestions(existing, {
+      app: input.app,
+      e164: input.e164,
+      timezone: input.timezone,
+    });
+    if (existing.status !== "connected" && scan.scanError) {
+      return { ok: false, error: "not_connected" };
+    }
+    return {
+      ok: true,
+      status: "connected",
+      source: scan.source,
+      batchId: scan.batchId,
+      suggestionCount: scan.suggestionCount,
+      ...(scan.scanError ? { scanError: scan.scanError } : {}),
+    };
+  }
+
+  async refreshDueContinuousGoogleSources(opts?: {
+    limit?: number;
+    minIntervalMs?: number;
+  }): Promise<{ scanned: number; staged: number }> {
+    if (!this.sql || !resolveCloudOrigin(this.env) || !this.env.SERVICE_TURN_SECRET?.trim()) {
+      return { scanned: 0, staged: 0 };
+    }
+    const at = this.now();
+    const limit = Math.max(1, Math.min(opts?.limit ?? 5, 25));
+    const minIntervalMs = opts?.minIntervalMs ?? CONTINUOUS_REFRESH_INTERVAL_MS;
+    const cutoff = new Date(at - minIntervalMs);
+    let rows: Record<string, unknown>[];
+    try {
+      rows = await this.sql<Record<string, unknown>[]>`
+        select id, person_id, provider, cloud_connection_id, scopes, sync_mode, status,
+               created_at, updated_at, last_synced_at, revoked_at
+        from platform.connected_sources
+        where provider = 'google'
+          and status = 'connected'
+          and revoked_at is null
+          and sync_mode = 'continuous_proposals'
+          and (last_synced_at is null or last_synced_at <= ${cutoff})
+        order by last_synced_at asc nulls first
+        limit ${limit}`;
+    } catch (e) {
+      if (isMissingTable(e)) return { scanned: 0, staged: 0 };
+      throw e;
+    }
+    let scanned = 0;
+    let staged = 0;
+    for (const row of rows) {
+      const source = this.mapRow(row);
+      const lastAttempt = this.lastBackgroundAttemptAt.get(source.personId);
+      if (lastAttempt !== undefined && at - lastAttempt < SCAN_RETRY_BACKOFF_MS) continue;
+      this.lastBackgroundAttemptAt.set(source.personId, at);
+      const res = await this.scanAndStageGoogleSuggestions(source, { app: "ntwrk" });
+      scanned += 1;
+      staged += res.suggestionCount;
+    }
+    return { scanned, staged };
   }
 
   async updateSyncMode(personId: string, sourceId: string, syncMode: ConnectedSourceSyncMode): Promise<ConnectedSourceRecord | null> {
@@ -477,42 +981,46 @@ export class ConnectedSourcesService {
   async getSuggestionBatch(personId: string, app: AppId, batchId: string): Promise<WebSuggestionBatch | null> {
     if (!this.sql || !UUID_RE.test(batchId)) return null;
     const now = this.now();
+    const apps = [app, ...APP_PRIORITY.filter(a => a !== app)];
     try {
       return await this.sql.begin(async tx => {
-        await tx`select set_config('app.app_id', ${app}, true)`;
-        const [b] = await tx<Record<string, unknown>[]>`
-          select * from platform.profile_suggestion_batches
-          where id = ${batchId}::uuid and person_id = ${personId}::uuid and app_id = ${app}`;
-        if (!b) return null;
-        if (new Date(b.expires_at as string | Date).getTime() <= now) {
-          await tx`update platform.profile_suggestions set status = 'expired', value = null, tags = '{}' where batch_id = ${batchId}::uuid and status = 'proposed'`;
-          return null;
+        for (const candidateApp of apps) {
+          await tx`select set_config('app.app_id', ${candidateApp}, true)`;
+          const [b] = await tx<Record<string, unknown>[]>`
+            select * from platform.profile_suggestion_batches
+            where id = ${batchId}::uuid and person_id = ${personId}::uuid and app_id = ${candidateApp}`;
+          if (!b) continue;
+          if (new Date(b.expires_at as string | Date).getTime() <= now) {
+            await tx`update platform.profile_suggestions set status = 'expired', value = null, tags = '{}' where batch_id = ${batchId}::uuid and status = 'proposed'`;
+            return null;
+          }
+          const rows = await tx<Record<string, unknown>[]>`
+            select id, source, observed_at, kind, value, tags, confidence, privacy_scope
+            from platform.profile_suggestions
+            where batch_id = ${batchId}::uuid and app_id = ${candidateApp} and status = 'proposed'
+            order by id`;
+          return {
+            id: String(b.id),
+            app: b.app_id as AppId,
+            revision: Number(b.revision),
+            expiresAt: new Date(b.expires_at as string | Date).getTime(),
+            windowStart: new Date(b.window_start as string | Date).getTime(),
+            windowEnd: new Date(b.window_end as string | Date).getTime(),
+            timezone: String(b.timezone),
+            retainOnDisconnect: Boolean(b.retain_on_disconnect),
+            suggestions: rows.map(r => ({
+              id: String(r.id),
+              source: r.source as "gmail" | "google_calendar",
+              observedAt: new Date(r.observed_at as string | Date).getTime(),
+              kind: r.kind as "interest" | "goal" | "availability_pattern",
+              value: String(r.value),
+              tags: Array.isArray(r.tags) ? r.tags.filter((x): x is string => typeof x === "string") : [],
+              confidence: Number(r.confidence),
+              scope: r.privacy_scope as "agent_private" | "matchable",
+            })),
+          };
         }
-        const rows = await tx<Record<string, unknown>[]>`
-          select id, source, observed_at, kind, value, tags, confidence, privacy_scope
-          from platform.profile_suggestions
-          where batch_id = ${batchId}::uuid and app_id = ${app} and status = 'proposed'
-          order by id`;
-        return {
-          id: String(b.id),
-          app: b.app_id as AppId,
-          revision: Number(b.revision),
-          expiresAt: new Date(b.expires_at as string | Date).getTime(),
-          windowStart: new Date(b.window_start as string | Date).getTime(),
-          windowEnd: new Date(b.window_end as string | Date).getTime(),
-          timezone: String(b.timezone),
-          retainOnDisconnect: Boolean(b.retain_on_disconnect),
-          suggestions: rows.map(r => ({
-            id: String(r.id),
-            source: r.source as "gmail" | "google_calendar",
-            observedAt: new Date(r.observed_at as string | Date).getTime(),
-            kind: r.kind as "interest" | "goal" | "availability_pattern",
-            value: String(r.value),
-            tags: Array.isArray(r.tags) ? r.tags.filter((x): x is string => typeof x === "string") : [],
-            confidence: Number(r.confidence),
-            scope: r.privacy_scope as "agent_private" | "matchable",
-          })),
-        };
+        return null;
       });
     } catch (e) {
       if (isMissingTable(e)) return null;
@@ -537,13 +1045,23 @@ export class ConnectedSourcesService {
       if (d.scope !== undefined && d.scope !== "agent_private" && d.scope !== "matchable") return { ok: false, error: "invalid" };
     }
     const now = this.now();
+    const apps = [app, ...APP_PRIORITY.filter(a => a !== app)];
     const result = await this.sql.begin(async tx => {
-      await tx`select set_config('app.app_id', ${app}, true)`;
-      const [b] = await tx<Record<string, unknown>[]>`
-        select * from platform.profile_suggestion_batches
-        where id = ${input.batchId}::uuid and person_id = ${personId}::uuid and app_id = ${app}
-        for update`;
-      if (!b) return { ok: false as const, error: "not_found" as const };
+      let targetApp: AppId | null = null;
+      let b: Record<string, unknown> | undefined;
+      for (const candidateApp of apps) {
+        await tx`select set_config('app.app_id', ${candidateApp}, true)`;
+        const [found] = await tx<Record<string, unknown>[]>`
+          select * from platform.profile_suggestion_batches
+          where id = ${input.batchId}::uuid and person_id = ${personId}::uuid and app_id = ${candidateApp}
+          for update`;
+        if (found) {
+          targetApp = candidateApp;
+          b = found;
+          break;
+        }
+      }
+      if (!b || !targetApp) return { ok: false as const, error: "not_found" as const };
       if (new Date(b.expires_at as string | Date).getTime() <= now) {
         await tx`update platform.profile_suggestions set status = 'expired', value = null, tags = '{}' where batch_id = ${input.batchId}::uuid and status = 'proposed'`;
         return { ok: false as const, error: "not_found" as const };
@@ -553,7 +1071,7 @@ export class ConnectedSourcesService {
       }
       const rows = await tx<Record<string, unknown>[]>`
         select * from platform.profile_suggestions
-        where batch_id = ${input.batchId}::uuid and app_id = ${app}
+        where batch_id = ${input.batchId}::uuid and app_id = ${targetApp}
         order by id for update`;
       const byId = new Map(rows.map(r => [String(r.id), r]));
       const accepted: string[] = [];
@@ -573,12 +1091,12 @@ export class ConnectedSourcesService {
           await tx`insert into network.facets
               (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status, valid_from, observed_at)
             values
-              (${app}, ${factId}, ${String(b.member_id)}, ${String(s.kind)}, ${finalValue}, ${tx.array(finalTags, "TEXT")},
+              (${targetApp}, ${factId}, ${String(b.member_id)}, ${String(s.kind)}, ${finalValue}, ${tx.array(finalTags, "TEXT")},
                ${finalScope}, 'inferred', ${String(s.source)}, ${Number(s.confidence)}, 'confirmed', ${validFrom}, ${observedAt})
             on conflict (id) do update set
               value = excluded.value, tags = excluded.tags, privacy_scope = excluded.privacy_scope,
               status = 'confirmed', valid_to = null, observed_at = excluded.observed_at
-            where network.facets.app_id = ${app}`;
+            where network.facets.app_id = ${targetApp}`;
           await tx`update platform.profile_suggestions set status = 'accepted', fact_id = ${factId}, value = null, tags = '{}' where id = ${String(s.id)}::uuid`;
           accepted.push(String(s.id));
         } else {
@@ -587,12 +1105,12 @@ export class ConnectedSourcesService {
         }
       }
       await tx`update platform.profile_suggestion_batches set revision = revision + 1 where id = ${input.batchId}::uuid`;
-      return { ok: true as const, accepted, rejected };
+      return { ok: true as const, app: targetApp, accepted, rejected };
     });
     if (result.ok && result.accepted.length) {
-      await Promise.resolve(this.onFactsAccepted?.(personId, app, result.accepted)).catch(() => {});
+      await Promise.resolve(this.onFactsAccepted?.(personId, result.app, result.accepted)).catch(() => {});
     }
-    return result;
+    return result.ok ? { ok: true, accepted: result.accepted, rejected: result.rejected } : result;
   }
 
   async erasePerson(personId: string): Promise<void> {

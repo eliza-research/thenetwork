@@ -140,6 +140,20 @@ export interface PublicApiOptions extends AccountHooks {
     ctx: { personId: string; e164: string; app: AppId; siteOrigin: string },
     input: { capabilities?: string[]; syncMode?: string; returnPath?: string },
   ) => Promise<{ ok: true; source: unknown; url: string } | { ok: false; error: "google_connect_unavailable" | "invalid" }>;
+  onCompleteGoogleSource?: (
+    ctx: { personId: string; e164: string; app: AppId },
+    input: { connectionId?: string; timezone?: string },
+  ) => Promise<
+    | { ok: true; status: "connected"; source: unknown; batchId: string | null; suggestionCount: number; scanError?: string }
+    | { ok: false; error: "invalid" | "not_connected" }
+  >;
+  onSyncGoogleSource?: (
+    ctx: { personId: string; e164: string; app: AppId },
+    input: { connectionId?: string; timezone?: string },
+  ) => Promise<
+    | { ok: true; status: "connected"; source: unknown; batchId: string | null; suggestionCount: number; scanError?: string }
+    | { ok: false; error: "invalid" | "not_connected" }
+  >;
   onUpdateSourceSyncMode?: (ctx: { personId: string; sourceId: string }, syncMode: string) => Promise<unknown | null>;
   onDisconnectSource?: (ctx: { personId: string; e164: string; sourceId: string }) => Promise<boolean>;
   /** Stripe Identity verification start (POST /api/verify/identity/start, authenticated via web_sessions). */
@@ -1258,8 +1272,8 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
         if (actor.stopped) return json(403, { ok: false, error: "stopped" });
         const capabilities = Array.isArray(b.capabilities) && b.capabilities.every(c => typeof c === "string")
           ? (b.capabilities as string[])
-          : undefined;
-        const syncMode = typeof b.syncMode === "string" ? b.syncMode : undefined;
+          : ["google.calendar.read", "google.gmail.triage"];
+        const syncMode = typeof b.syncMode === "string" ? b.syncMode : "continuous_proposals";
         const returnPath = typeof b.returnPath === "string" ? b.returnPath : "/connect";
         const started = await o.onStartGoogleSource!(
           { personId: actor.personId, e164: who.e164, app: appId, siteOrigin: siteOriginOf() },
@@ -1269,6 +1283,43 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
           return json(started.error === "google_connect_unavailable" ? 503 : 400, { ok: false, error: started.error });
         }
         return json(200, { ok: true, source: started.source, url: started.url });
+      });
+    }
+
+    if (req.method === "POST" && (path === "/api/sources/google/complete" || path === "/api/sources/google/sync")) {
+      const isComplete = path === "/api/sources/google/complete";
+      const handler = isComplete ? o.onCompleteGoogleSource : o.onSyncGoogleSource;
+      if (!handler) return json(404, { ok: false, error: "not_found" });
+      return withSession(async who => {
+        const actor = await resolveConnectedSourcesActor(who);
+        if (actor.kind === "unauthorized") return json(401, { ok: false, error: "unauthorized" });
+        if (actor.kind === "held") return json(403, { ok: false, error: "review", message: REVIEW_MESSAGE });
+        if (actor.kind === "not_member") return json(403, { ok: false, error: "not_member" });
+        if (actor.kind === "under_age") return json(403, { ok: false, error: "adults_only" });
+        if (actor.stopped) return json(403, { ok: false, error: "stopped" });
+        if (b.connectionId !== undefined && typeof b.connectionId !== "string") {
+          return json(400, { ok: false, error: "invalid" });
+        }
+        if (b.timezone !== undefined && typeof b.timezone !== "string") {
+          return json(400, { ok: false, error: "invalid" });
+        }
+        const connectionId = typeof b.connectionId === "string" && b.connectionId.trim() ? b.connectionId.trim() : undefined;
+        const timezone = typeof b.timezone === "string" && b.timezone.trim() ? b.timezone.trim() : undefined;
+        const res = await handler(
+          { personId: actor.personId, e164: who.e164, app: appId },
+          { ...(connectionId !== undefined ? { connectionId } : {}), ...(timezone !== undefined ? { timezone } : {}) },
+        );
+        if (!res.ok) {
+          return json(res.error === "not_connected" ? 404 : 400, { ok: false, error: res.error });
+        }
+        return json(200, {
+          ok: true,
+          status: res.status,
+          source: res.source,
+          batchId: res.batchId,
+          suggestionCount: res.suggestionCount,
+          ...(res.scanError ? { scanError: res.scanError } : {}),
+        });
       });
     }
 

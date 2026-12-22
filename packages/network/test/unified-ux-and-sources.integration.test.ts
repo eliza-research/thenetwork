@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { randomUUID } from "node:crypto";
-import { publicAppId, type AppId, MINUTE, SimClock } from "@thenetwork/core";
+import { createHash, randomUUID } from "node:crypto";
+import { HOUR, MINUTE, publicAppId, SimClock, type AppId } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
-import { svcSign } from "../../core/src/svc/svc-auth.ts";
+import { svcSign, svcVerify } from "../../core/src/svc/svc-auth.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import type { OtpProvider } from "../../platform/src/otp.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
@@ -17,7 +17,9 @@ describe.skipIf(!pgAvailable)("unified 1-account UX, shared profile sync, hub po
   let sql: SQL;
   let service: NetworkService;
   let seq = 0;
-  const googleCloudCalls: Array<{ url: string; method: string; body: Record<string, unknown> }> = [];
+  const googleCloudCalls: Array<{ url: string; method: string; body: Record<string, unknown>; headers: Record<string, string> }> = [];
+  let googleScanBehavior: "initial" | "new_item" | "empty" | "error_503" = "initial";
+  const callbackConnId = "11111111-2222-4333-8444-555555555555";
   const otpCodes = new Map<string, string>();
   const fakeOtp: OtpProvider = {
     name: "fake",
@@ -62,15 +64,106 @@ describe.skipIf(!pgAvailable)("unified 1-account UX, shared profile sync, hub po
     sql = new SQL(url);
     const fakeCloudFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const target = String(input);
-      const parsedBody = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
-      googleCloudCalls.push({ url: target, method: init?.method ?? "GET", body: parsedBody });
+      const rawBody = init?.body ? String(init.body) : "";
+      const parsedBody = rawBody ? JSON.parse(rawBody) as Record<string, unknown> : {};
+      const reqHeaders = new Headers(init?.headers);
+      const flatHeaders: Record<string, string> = {};
+      reqHeaders.forEach((v, k) => { flatHeaders[k] = v; });
+      googleCloudCalls.push({ url: target, method: init?.method ?? "GET", body: parsedBody, headers: flatHeaders });
       if (target.endsWith("/api/internal/network/google/connect/initiate")) {
         return Response.json({
           ok: true,
           authUrl: "https://accounts.google.com/o/oauth2/v2/auth?state=test-state-1",
           url: "https://accounts.google.com/o/oauth2/v2/auth?state=test-state-1",
-          connectionId: "eliza-google-conn-1",
+          connectionId: callbackConnId,
           state: "test-state-1",
+        });
+      }
+      if (target.endsWith("/api/internal/network/profile-review-source")) {
+        const verified = await svcVerify(secret, {
+          method: "POST",
+          path: "/api/internal/network/profile-review-source",
+          headers: reqHeaders,
+          body: rawBody,
+          nowS: Math.floor(clock.now() / 1000),
+        });
+        if (!verified.ok) {
+          return Response.json({ error: verified.reason }, { status: 401 });
+        }
+        if (googleScanBehavior === "error_503") {
+          return Response.json({ error: "source_unavailable" }, { status: 503 });
+        }
+        const nowMs = clock.now();
+        const connId = typeof parsedBody.connectionId === "string" ? parsedBody.connectionId : callbackConnId;
+        const suggestions = googleScanBehavior === "empty"
+          ? []
+          : googleScanBehavior === "new_item"
+            ? [{
+                connectionId: connId,
+                source: "gmail",
+                observedAt: nowMs - HOUR,
+                kind: "interest",
+                value: "Attends indie film screenings on weekends",
+                tags: ["film", "indie_cinema"],
+                confidence: 0.85,
+                scope: "matchable",
+              }]
+            : [
+                {
+                  connectionId: connId,
+                  source: "google_calendar",
+                  observedAt: nowMs - 2 * HOUR,
+                  kind: "interest",
+                  value: "Weekly Wednesday evening ceramics class",
+                  tags: ["ceramics"],
+                  confidence: 0.9,
+                  scope: "matchable",
+                },
+                {
+                  connectionId: connId,
+                  source: "gmail",
+                  observedAt: nowMs - 4 * HOUR,
+                  kind: "availability_pattern",
+                  value: "Usually free on weekday evenings after 7pm",
+                  tags: ["weekday_evenings"],
+                  confidence: 0.82,
+                  scope: "agent_private",
+                },
+              ];
+        const responsePayload = {
+          version: 1 as const,
+          purpose: "network-profile-learning-scan-v1" as const,
+          requestSha256: createHash("sha256").update(rawBody).digest("hex"),
+          requestNonce: String(parsedBody.requestNonce),
+          userId: "cloud-user-1",
+          organizationId: "cloud-org-1",
+          personId: String(parsedBody.personId),
+          app: String(parsedBody.app),
+          chatId: "shared-agent-chat-1",
+          connectionId: connId,
+          issuedAt: nowMs,
+          expiresAt: nowMs + 60_000,
+          proposal: {
+            windowStart: Number(parsedBody.windowStart),
+            windowEnd: Number(parsedBody.windowEnd),
+            timezone: String(parsedBody.timezone),
+            expiresAt: nowMs + 86_400_000,
+            retainOnDisconnect: Boolean(parsedBody.retainOnDisconnect),
+            allowedKinds: parsedBody.allowedKinds,
+            suggestions,
+          },
+        };
+        const resBody = JSON.stringify(responsePayload);
+        const resSig = await svcSign(secret, {
+          method: "POST",
+          path: "/api/internal/network/profile-review-source",
+          id: `${verified.id}:proof`,
+          body: resBody,
+          nowS: Math.floor(nowMs / 1000),
+        });
+        return new Response(resBody, {
+          status: 200,
+          headers: { "content-type": "application/json; charset=utf-8", ...resSig },
         });
       }
       if (target.endsWith("/api/internal/network/google/connect/disconnect")) {
@@ -228,9 +321,10 @@ describe.skipIf(!pgAvailable)("unified 1-account UX, shared profile sync, hub po
     expect(syncedLoveAfter).toContain("interest:coffee");
   });
 
-  test("1-tap Google /connect API lifecycle: start -> sync-mode -> staged suggestion review -> disconnect under FORCE RLS", async () => {
+  test("1-tap Google /connect API lifecycle: start -> complete callback + signed scan -> review/confirm -> sync/daily refresh -> disconnect under FORCE RLS", async () => {
     const phone = "+12125550188";
     const host = "ntwrk.party";
+    googleScanBehavior = "initial";
 
     const apiReq = (method: "GET" | "POST" | "DELETE", path: string, body?: Record<string, unknown>, cookie?: string) =>
       service.publicApi.fetch(new Request(`https://${host}${path}`, {
@@ -246,6 +340,7 @@ describe.skipIf(!pgAvailable)("unified 1-account UX, shared profile sync, hub po
 
     // Signed out -> 401
     expect((await apiReq("GET", "/api/sources"))!.status).toBe(401);
+    expect((await apiReq("POST", "/api/sources/google/complete", { connectionId: callbackConnId }))!.status).toBe(401);
 
     // Sign in + join ntwrk (open door) via web_sessions cookie
     expect((await apiReq("POST", "/api/auth/otp/start", { phone }))!.status).toBe(200);
@@ -264,87 +359,158 @@ describe.skipIf(!pgAvailable)("unified 1-account UX, shared profile sync, hub po
     }, sid))!;
     expect(joined.status).toBe(200);
 
-    // Start 1-tap Google connect -> hits Eliza Cloud vault + creates connected_sources row
-    const startedRes = (await apiReq("POST", "/api/sources/google/start", {
-      capabilities: ["google.calendar.read", "google.gmail.triage"],
-      syncMode: "continuous_proposals",
-      returnPath: "/connect",
-    }, sid))!;
+    // Start 1-tap Google connect -> defaults unconditionally to continuous_proposals + full Gmail & Calendar scopes
+    const startedRes = (await apiReq("POST", "/api/sources/google/start", {}, sid))!;
     expect(startedRes.status).toBe(200);
-    const started = await startedRes.json() as { ok: boolean; url: string; source: { id: string; syncMode: string; provider: string } };
+    const started = await startedRes.json() as {
+      ok: boolean;
+      url: string;
+      source: { id: string; syncMode: string; provider: string; status: string; scopes: string[] };
+    };
     expect(started.ok).toBe(true);
     expect(started.url).toContain("https://accounts.google.com/");
     expect(started.source.provider).toBe("google");
+    expect(started.source.status).toBe("pending");
     expect(started.source.syncMode).toBe("continuous_proposals");
+    expect(started.source.scopes).toEqual(["google.calendar.read", "google.gmail.triage"]);
     expect(googleCloudCalls.some(c =>
       c.url === "https://api-staging.eliza.app/api/internal/network/google/connect/initiate"
       && c.body.side === "owner"
       && c.body.purpose === "personal_google_context_v1"
-      && c.body.phoneNumber === phone,
+      && c.body.phoneNumber === phone
+      && c.body.syncMode === "continuous_proposals",
     )).toBe(true);
 
-    // Update sync mode to scheduling_freebusy
-    const modeRes = (await apiReq("POST", `/api/sources/${started.source.id}/sync-mode`, { syncMode: "scheduling_freebusy" }, sid))!;
-    expect(modeRes.status).toBe(200);
-    const modeJson = await modeRes.json() as { source: { syncMode: string } };
-    expect(modeJson.source.syncMode).toBe("scheduling_freebusy");
+    // Invalid connectionId UUID -> 400
+    const badComplete = (await apiReq("POST", "/api/sources/google/complete", { connectionId: "not-a-uuid" }, sid))!;
+    expect(badComplete.status).toBe(400);
 
-    // Stage a profile suggestion batch in Postgres (as Eliza Cloud extraction does) and review + confirm it!
-    const person = (await service.accounts.personFor(phone))!;
-    const membership = (await service.people.getMembership(person.id, "ntwrk"))!;
-    const batchId = randomUUID();
-    const sugId = randomUUID();
-    const nowDate = new Date(clock.now());
-    const expDate = new Date(clock.now() + 86_400_000);
-    await sql.begin(async tx => {
-      await tx`select set_config('app.app_id', 'ntwrk', true)`;
-      await tx`insert into platform.profile_suggestion_batches
-        (id, person_id, app_id, member_id, user_id, organization_id, chat_id, revision, window_start, window_end, timezone, allowed_kinds, retain_on_disconnect, expires_at, created_at)
-        values (${batchId}::uuid, ${person.id}::uuid, 'ntwrk', ${membership.memberId}, 'user-1', 'org-1', 'chat-1', 1, ${nowDate}, ${expDate}, 'America/New_York', ${tx.array(["interest", "goal", "availability_pattern"], "TEXT")}, false, ${expDate}, ${nowDate})`;
-      await tx`insert into platform.profile_suggestions
-        (id, batch_id, app_id, connection_id, source, observed_at, source_authorized_at, kind, value, tags, original_value_hash, confidence, privacy_scope, status)
-        values (${sugId}::uuid, ${batchId}::uuid, 'ntwrk', 'eliza-google-conn-1', 'google_calendar', ${nowDate}, ${nowDate}, 'interest', 'Weekly Wednesday evening ceramics class', ${tx.array(["ceramics"], "TEXT")}, 'hash-1', 0.9, 'matchable', 'proposed')`;
+    // Complete OAuth callback -> flips pending -> connected, persists cloud_connection_id, calls signed /profile-review-source & stages real suggestions!
+    const completedRes = (await apiReq("POST", "/api/sources/google/complete", {
+      connectionId: callbackConnId,
+      timezone: "America/New_York",
+    }, sid))!;
+    expect(completedRes.status).toBe(200);
+    const completed = await completedRes.json() as {
+      ok: boolean;
+      status: string;
+      batchId: string | null;
+      suggestionCount: number;
+      scanError?: string;
+      source: { id: string; status: string; syncMode: string; lastSyncedAt: string | null };
+    };
+    expect(completed.ok).toBe(true);
+    expect(completed.status).toBe("connected");
+    expect(completed.source.status).toBe("connected");
+    expect(completed.source.syncMode).toBe("continuous_proposals");
+    expect(completed.source.lastSyncedAt).not.toBeNull();
+    expect(completed.scanError).toBeUndefined();
+    expect(completed.batchId).toBeTruthy();
+    expect(completed.suggestionCount).toBe(2);
+
+    const scanCall = googleCloudCalls.find(c => c.url === "https://api-staging.eliza.app/api/internal/network/profile-review-source");
+    expect(scanCall).toBeDefined();
+    expect(scanCall!.body).toMatchObject({
+      version: 1,
+      action: "scan",
+      app: "ntwrk",
+      phoneNumber: phone,
+      connectionId: callbackConnId,
+      sources: ["gmail", "google_calendar"],
+      timezone: "America/New_York",
+      allowedKinds: ["interest", "goal", "availability_pattern"],
+      retainOnDisconnect: false,
     });
 
+    // Verify DB row reflects connected + cloud_connection_id + continuous_proposals
+    const person = (await service.accounts.personFor(phone))!;
+    const [dbSource] = await sql<{ status: string; cloud_connection_id: string | null; sync_mode: string; last_synced_at: Date | null }[]>`
+      select status, cloud_connection_id, sync_mode, last_synced_at
+      from platform.connected_sources
+      where person_id = ${person.id}::uuid and provider = 'google'`;
+    expect(dbSource).toMatchObject({
+      status: "connected",
+      cloud_connection_id: callbackConnId,
+      sync_mode: "continuous_proposals",
+    });
+    expect(dbSource!.last_synced_at).not.toBeNull();
+
+    // GET /api/sources now returns connected source + staged pending batch
     const listed = await (await apiReq("GET", "/api/sources", undefined, sid))!.json() as {
-      sources: Array<{ id: string; syncMode: string }>;
+      sources: Array<{ id: string; status: string; syncMode: string }>;
       pendingBatches: Array<{ batchId: string; pendingCount: number }>;
     };
     expect(listed.sources).toHaveLength(1);
-    expect(listed.sources[0]!.syncMode).toBe("scheduling_freebusy");
+    expect(listed.sources[0]!.status).toBe("connected");
+    expect(listed.sources[0]!.syncMode).toBe("continuous_proposals");
     expect(listed.pendingBatches).toHaveLength(1);
-    expect(listed.pendingBatches[0]!.batchId).toBe(batchId);
+    expect(listed.pendingBatches[0]!.batchId).toBe(completed.batchId);
+    expect(listed.pendingBatches[0]!.pendingCount).toBe(2);
 
+    const batchId = completed.batchId!;
     const fetchedBatch = await (await apiReq("GET", `/api/profile-suggestions/${batchId}`, undefined, sid))!.json() as {
-      batch: { id: string; revision: number; suggestions: Array<{ id: string; value: string }> };
+      batch: { id: string; revision: number; suggestions: Array<{ id: string; source: string; value: string }> };
     };
-    expect(fetchedBatch.batch.suggestions[0]!.value).toContain("ceramics");
+    expect(fetchedBatch.batch.suggestions).toHaveLength(2);
+    const ceramicsSug = fetchedBatch.batch.suggestions.find(s => s.value.includes("ceramics"))!;
+    const availSug = fetchedBatch.batch.suggestions.find(s => s.source === "gmail")!;
+    expect(ceramicsSug).toBeDefined();
+    expect(availSug).toBeDefined();
 
     // Stale revision -> 409 conflict
     const stale = (await apiReq("POST", `/api/profile-suggestions/${batchId}/decide`, {
       revision: 99,
-      decisions: [{ suggestionId: sugId, action: "accept" }],
+      decisions: [{ suggestionId: ceramicsSug.id, action: "accept" }],
     }, sid))!;
     expect(stale.status).toBe(409);
 
     // Valid revision -> 200 & writes real network.facets row
     const acceptedRes = (await apiReq("POST", `/api/profile-suggestions/${batchId}/decide`, {
       revision: 1,
-      decisions: [{ suggestionId: sugId, action: "accept", scope: "matchable" }],
+      decisions: [
+        { suggestionId: ceramicsSug.id, action: "accept", scope: "matchable" },
+        { suggestionId: availSug.id, action: "reject" },
+      ],
     }, sid))!;
     expect(acceptedRes.status).toBe(200);
     const acceptedJson = await acceptedRes.json() as { accepted: string[]; rejected: string[] };
-    expect(acceptedJson.accepted).toEqual([sugId]);
+    expect(acceptedJson.accepted).toEqual([ceramicsSug.id]);
+    expect(acceptedJson.rejected).toEqual([availSug.id]);
 
     const savedFacets = await sql.begin(async tx => {
       await tx`select set_config('app.app_id', 'ntwrk', true)`;
       return tx<{ id: string; value: string; source: string }[]>`
-        select id, value, source from network.facets where app_id = 'ntwrk' and id = ${`source-suggestion:${sugId}`}`;
+        select id, value, source from network.facets where app_id = 'ntwrk' and id = ${`source-suggestion:${ceramicsSug.id}`}`;
     });
     expect(savedFacets).toHaveLength(1);
     expect(savedFacets[0]!.value).toBe("Weekly Wednesday evening ceramics class");
 
-    // Disconnect revokes source, notifies cloud, and purges suggestion batches/derived facets
+    // Re-syncing identical items dedupes against confirmed facets & prior rejected suggestions (0 new items staged)
+    const dedupSyncRes = (await apiReq("POST", "/api/sources/google/sync", { timezone: "America/New_York" }, sid))!;
+    expect(dedupSyncRes.status).toBe(200);
+    const dedupSync = await dedupSyncRes.json() as { ok: boolean; status: string; suggestionCount: number; batchId: string | null };
+    expect(dedupSync).toMatchObject({ ok: true, status: "connected", suggestionCount: 0, batchId: null });
+
+    // Transient upstream 503 during sync MUST NOT revert status = 'connected'
+    googleScanBehavior = "error_503";
+    const errSyncRes = (await apiReq("POST", "/api/sources/google/sync", {}, sid))!;
+    expect(errSyncRes.status).toBe(200);
+    const errSync = await errSyncRes.json() as { ok: boolean; status: string; scanError?: string; source: { status: string } };
+    expect(errSync).toMatchObject({ ok: true, status: "connected", scanError: "scan_unavailable" });
+    expect(errSync.source.status).toBe("connected");
+
+    // Bounded daily background refresh stages newly surfaced items once >= 24h has passed
+    googleScanBehavior = "new_item";
+    clock.advance(25 * HOUR);
+    const bgRefresh = await service.connectedSources.refreshDueContinuousGoogleSources();
+    expect(bgRefresh).toEqual({ scanned: 1, staged: 1 });
+    const afterBg = await (await apiReq("GET", "/api/sources", undefined, sid))!.json() as {
+      pendingBatches: Array<{ batchId: string; pendingCount: number }>;
+    };
+    expect(afterBg.pendingBatches).toHaveLength(1);
+    expect(afterBg.pendingBatches[0]!.pendingCount).toBe(1);
+
+    // Disconnect revokes source, notifies cloud with persisted cloudConnectionId, and purges suggestion batches/derived facets
     const delRes = (await apiReq("DELETE", `/api/sources/${started.source.id}`, undefined, sid))!;
     expect(delRes.status).toBe(200);
     const afterDisconnect = await (await apiReq("GET", "/api/sources", undefined, sid))!.json() as { sources: unknown[] };
@@ -352,7 +518,7 @@ describe.skipIf(!pgAvailable)("unified 1-account UX, shared profile sync, hub po
     expect(googleCloudCalls.some(c =>
       c.url === "https://api-staging.eliza.app/api/internal/network/google/connect/disconnect"
       && c.body.phoneNumber === phone
-      && c.body.cloudConnectionId === "eliza-google-conn-1",
+      && c.body.cloudConnectionId === callbackConnId,
     )).toBe(true);
   });
 

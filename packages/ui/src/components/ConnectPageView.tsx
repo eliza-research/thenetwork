@@ -1,6 +1,5 @@
 import { type ComponentProps, type ReactNode } from "react";
 import { supportEmail } from "@thenetwork/core/rules/brandIdentity";
-import type { ConnectSyncMode } from "../api/connect.ts";
 import type { ConnectController } from "../hooks/useConnectPage.ts";
 import { cn, focusRing } from "../lib/cn.ts";
 import { Alert } from "./Alert.tsx";
@@ -12,12 +11,6 @@ import { StepFrame } from "./StepFrame.tsx";
 import { StepSignInView } from "./StepSignInView.tsx";
 
 export type ConnectPageViewProps = Omit<ComponentProps<"div">, "children"> & ConnectController;
-
-const SYNC_MODE_OPTIONS: ReadonlyArray<{ value: ConnectSyncMode; label: string; hint: string }> = [
-  { value: "manual_once", label: "One-time review", hint: "Pull a one-time batch of suggestions to approve." },
-  { value: "continuous_proposals", label: "Ongoing proposals", hint: "Propose updates as plans or routines change (always asks before saving)." },
-  { value: "scheduling_freebusy", label: "Scheduling free/busy only", hint: "Check anonymous busy times when booking meetups; never read Gmail." },
-];
 
 const help: ReactNode = (
   <>
@@ -37,8 +30,8 @@ export function ConnectPageView({
   error,
   notice,
   sources,
+  pendingBatches: _pendingBatches,
   activeBatch,
-  syncMode,
   selectedSuggestions,
   phone,
   code,
@@ -55,8 +48,8 @@ export function ConnectPageView({
   onCheckPassed,
   onCheckFailed,
   onCheckExpired,
-  onSyncModeChange,
   onConnectGoogle,
+  onSyncNow,
   onDisconnect,
   onToggleSuggestion,
   onScopeChange,
@@ -66,6 +59,7 @@ export function ConnectPageView({
   ...props
 }: ConnectPageViewProps) {
   const google = sources.find((s) => s.provider === "google");
+  const isConnected = google?.status === "connected";
 
   const body = (): ReactNode => {
     switch (screen) {
@@ -126,7 +120,7 @@ export function ConnectPageView({
         return (
           <StepFrame title="Connect Google" loading={busy}>
             <p className="text-sm text-muted-foreground">
-              Optionally connect Gmail and Google Calendar for sharper matches and live free/busy scheduling. Raw emails and event titles are never saved — only items you review and confirm go into your profile.
+              Connect Google (Gmail &amp; Calendar) so The Network learns what you&apos;re into and handles scheduling automatically. Disconnect anytime.
             </p>
             {notice ? <Alert variant="ok">{notice}</Alert> : null}
             <div className="flex flex-col gap-4 rounded-md border border-border p-4">
@@ -134,42 +128,26 @@ export function ConnectPageView({
                 <div>
                   <p className="font-medium text-foreground">Google (Gmail &amp; Calendar)</p>
                   <p className="text-sm text-muted-foreground">
-                    {google?.status === "connected"
-                      ? "Connected"
-                      : google?.status === "pending"
-                        ? "Authorization started"
-                        : "Not connected"}
+                    {isConnected ? "Connected" : "Not connected"}
                   </p>
                 </div>
-                {google ? (
+                {isConnected && google ? (
                   <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => onDisconnect(google.id)}>
                     Disconnect
                   </Button>
                 ) : null}
               </div>
-              <fieldset className="flex flex-col gap-2">
-                <legend className="text-sm font-medium text-foreground">Sync mode</legend>
-                {SYNC_MODE_OPTIONS.map((opt) => (
-                  <label key={opt.value} className="flex items-start gap-2.5 text-sm">
-                    <input
-                      type="radio"
-                      name="syncMode"
-                      value={opt.value}
-                      checked={syncMode === opt.value}
-                      disabled={busy}
-                      onChange={() => onSyncModeChange(opt.value)}
-                      className={`${focusRing} mt-0.5 size-4 accent-primary`}
-                    />
-                    <span>
-                      <span className="font-medium text-foreground">{opt.label}</span>
-                      <span className="block text-muted-foreground">{opt.hint}</span>
-                    </span>
-                  </label>
-                ))}
-              </fieldset>
-              <Button type="button" loading={busy} onClick={onConnectGoogle} className="self-start">
-                {google?.status === "connected" ? "Reconnect Google" : "Connect Google"}
-              </Button>
+              {isConnected ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button type="button" loading={busy} onClick={onSyncNow}>
+                    Sync now
+                  </Button>
+                </div>
+              ) : (
+                <Button type="button" loading={busy} onClick={onConnectGoogle} className="self-start">
+                  Connect Google
+                </Button>
+              )}
             </div>
 
             {activeBatch && activeBatch.suggestions.length > 0 ? (
