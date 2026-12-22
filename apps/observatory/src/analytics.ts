@@ -283,7 +283,9 @@ export function buildAnalyticsEngineFromState(
   for (const o of state.opportunities) {
     if (o.source === "shadow") continue;
     const lane = resolveDesireLane({ appId, category: o.category, objective: o.objective });
-    for (const memberId of o.participants) {
+    // The same participant listed twice on one opportunity is one proposal/
+    // meeting (and one expired/cancelled tally), not two.
+    for (const memberId of new Set(o.participants)) {
       const prevOpp = firstOppByMember.get(memberId);
       if (prevOpp === undefined || o.createdAt < prevOpp) firstOppByMember.set(memberId, o.createdAt);
       if (o.review?.decision === "expired") {
