@@ -23,6 +23,10 @@ test("a wreath maker gig reads as creative like a florist gig", () => {
 });
 
 test("the worker requested determines the category and count", () => {
+  expect(parseGigPosting("post a gig: no longer hiring two wreath makers")).toMatchObject({ category: undefined, slots: undefined });
+  expect(parseGigPosting("post a gig: never need a wreath maker").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: never hiring two wreath makers")).toMatchObject({ category: undefined, slots: undefined });
+  expect(parseGigPosting("post a gig: never want wreath making").category).toBeUndefined();
   expect(parseGigPosting("post a gig: need 2 tutors, not a wreath maker")).toMatchObject({ category: "tutoring", slots: 2 });
   expect(parseGigPosting("post a gig: need a tutor for three wreath makers")).toMatchObject({ category: "tutoring", slots: undefined });
   expect(parseGigPosting("post a gig: need a helper for two wreath makers").category).toBeUndefined();
@@ -34,6 +38,10 @@ test("the worker requested determines the category and count", () => {
   expect(parseGigPosting("post a gig: no wreath makers needed").category).toBeUndefined();
   expect(parseGigPosting("post a gig: no wreath making needed").category).toBeUndefined();
   expect(parseGigPosting("post a gig: no wreath-making needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no longer hiring two wreath makers")).toMatchObject({ category: undefined, slots: undefined });
+  expect(parseGigPosting("post a gig: never need a wreath maker").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: never hiring two wreath makers")).toMatchObject({ category: undefined, slots: undefined });
+  expect(parseGigPosting("post a gig: never want wreath making").category).toBeUndefined();
   expect(parseGigPosting("post a gig: need 2 tutors, not wreath making")).toMatchObject({ category: "tutoring", slots: 2 });
   expect(parseGigPosting("post a gig: wreath makers are not needed").category).toBeUndefined();
   expect(parseGigPosting("post a gig: wreath makers aren't required").category).toBeUndefined();
@@ -57,6 +65,10 @@ test("the worker requested determines the category and count", () => {
   expect(parseGigPosting("post a gig: no longer need two wreath makers").category).toBeUndefined();
   expect(parseGigPosting("post a gig: no longer want wreath making").category).toBeUndefined();
   expect(parseGigPosting("post a gig: no longer need wreath-making").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no longer hiring two wreath makers")).toMatchObject({ category: undefined, slots: undefined });
+  expect(parseGigPosting("post a gig: never need a wreath maker").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: never hiring two wreath makers")).toMatchObject({ category: undefined, slots: undefined });
+  expect(parseGigPosting("post a gig: never want wreath making").category).toBeUndefined();
   expect(parseGigPosting("post a gig: need 2 tutors, no longer need a wreath maker")).toMatchObject({ category: "tutoring", slots: 2 });
   expect(parseGigPosting("post a gig: need a wreath maker instructor in Brooklyn, $50/hr").category).toBe("tutoring");
   expect(parseGigPosting("post a gig: need a wreath making instructor in Brooklyn, $50/hr").category).toBe("tutoring");
