@@ -269,6 +269,9 @@ export function extractMemberDealbreakers(text: string): string[] {
     ?? /(?:^|[.;!\n]\s*)(?:please\s+)?(?:don'?t|do\s+not|never)\s+match\s+me\s+with\s+(.+)/i.exec(normalized)
     ?? /(?:^|[.;!\n]\s*)(?:hard\s+no(?:\s+on)?|what\s+i\s+(?:definitely\s+)?don'?t\s+want(?:\s+is|\s+are)?|things?\s+i\s+(?:definitely\s+)?don'?t\s+want(?:\s+are)?)\s*[:—–-]?\s+(.+)/i.exec(normalized);
   if (!match?.[1]) return [];
+  // "Dealbreakers: none, smokers are fine" states there are none; the rest is
+  // explanation, not a list to save as boundaries.
+  if (/^\s*(?:none(?:\s+(?:at all|really))?|nothing|no|nah|nope|not really)\s*(?:[,;.!\u2014\u2013-]|$)/i.test(match[1])) return [];
   const rawList = match[1]
     .replace(/\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/gi, "")
     .replace(/\+?\d[\d\s().-]{7,}\d/g, "")

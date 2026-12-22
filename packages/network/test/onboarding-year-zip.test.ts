@@ -18,7 +18,7 @@ import {
   WEBHOOK_PATH,
   zipHomeOf,
 } from "../service/service.ts";
-import { networkQaCommand } from "../service/member-command.ts";
+import { extractMemberDealbreakers, networkQaCommand } from "../service/member-command.ts";
 import { participationCommand } from "../service/participation-controls.ts";
 import { brandOf, copyFor, ELIZA_NOTICE } from "../src/copy.ts";
 
@@ -200,6 +200,11 @@ describe("simplified adult onboarding: birth year, zip code, domain prefix, and 
     expect(networkQaCommand("what can you do for me?")).toBeUndefined();
     expect(networkQaCommand("Invite my friend Maya")).toBeUndefined();
     expect(networkQaCommand("VOUCH +12125550199")).toBeUndefined();
+
+    // Saying there are no dealbreakers saves nothing, however it is explained.
+    expect(extractMemberDealbreakers("Dealbreakers: none, smokers are fine")).toEqual([]);
+    expect(extractMemberDealbreakers("Dealbreakers: nothing \u2014 drinkers welcome")).toEqual([]);
+    expect(extractMemberDealbreakers("Dealbreakers: no smokers, loud clubs")).toEqual(["no smokers", "loud clubs"]);
   });
 });
 
