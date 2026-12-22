@@ -1571,6 +1571,271 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Ulwa (Southern Sumu, Misumalpan
+// language of Karawala on the
+// Caribbean coast of Nicaragua)
+// counterpart feedback, read from
+// one table: every cue is rewritten
+// to the canonical English shape
+// the readers below already read,
+// so "yamka palka", "yal karak
+// yulnaka yamka", "muih sa",
+// "dalaka ka", "bûna talnaka" and
+// "ana bûna talnaka sa" land in the
+// same positive / negative / again
+// / decline states as their English
+// forms. The text is NFC normalized
+// first and runs of whitespace
+// collapse to one space, so a
+// double-spaced decline still
+// declines, while the space inside
+// a two-word name is kept. Ulwa
+// forms checked against Green's
+// MIT lexicographic study of Ulwa
+// (1999), the reference grammar and
+// dictionary built with the Ulwa
+// Language Committee of Karawala:
+// yamka good (a laih yamka, this is
+// good), palka very (yamka palka
+// ka, very good), diyamka
+// nice/pretty, audanaka rejoice/be
+// happy, dutka bad, dalaka pain,
+// suhpida tired (got tired), sa
+// negation (yamka sa, not good),
+// asing aslah content/satisfied/
+// happy, yal woman, al man, muih
+// person, baka child, mâmahki my
+// mother, pâpanghki my father,
+// talnaka see/look, yulnaka
+// speak/say (yul, word/language),
+// bûna again (bûna kal pakwarang,
+// we will meet again), karak with
+// (postposition), dapak and/then,
+// dau pâlah maybe/perhaps, kasna
+// food, kuma sea/ocean, pulu
+// flower, ûka house, ulnaka write,
+// mâka day, tukwanaka work,
+// bisika small/little and ka, the
+// clause-final copula-like particle
+// (yamka ka, it is good), and its
+// forms differ from Miskito yamni /
+// apia / kli and Garifuna buiti /
+// ino / aban: good is "yamka" with
+// postposed "palka" (very), so
+// "yamka palka" and "yamka ka
+// palka" (feeling well), shared
+// gladness is "yamka diyamka" (from
+// "diyamka", nice/pretty), praise
+// of the person puts the adjective
+// after the noun ("yal yamka", "yal
+// audanaka" a happy woman, distinct
+// from "yal diyamka"), a hurt
+// feeling is "dalaka ka" (from
+// "dalaka", pain), negation is
+// postposed "sa" with no prefix
+// ("yamka sa" not good; "muih sa"
+// no person/companion, from "muih"
+// person; bare "bûna sa" no
+// return), the hedge is "dau pâlah"
+// (maybe/perhaps), and the return
+// word "bûna" (again) stands before
+// the verb while the name and the
+// postposition "karak" (with) come
+// first, so a repeat is "ana bûna
+// talnaka" (see Ana again, from
+// "talnaka" see) or "ana karak bûna
+// yulnaka" (speak again with Ana,
+// from "yulnaka" speak) and a
+// decline closes with "sa": "ana
+// bûna talnaka sa" / "ana karak
+// bûna yulnaka sa", the name is the
+// bare object before "bûna" or
+// before "karak", contentment is
+// "asing aslah" (content/
+// satisfied), "bûna asing aslah"
+// content again, and the clause
+// linker is "dapak" (and/then), so
+// a captured name is one or two
+// full Unicode tokens, matched
+// literally and only that name:
+// "jose" is never read as "dutka"
+// (bad), declining "robin" never
+// declines "rob", and an internal
+// hyphen is part of the name, so
+// declining "alpha-beta" never
+// declines "beta" (or "alpha")
+// alone. Guards run first:
+// contentment ("asing aslah" is
+// satisfied, not a repeat; "bûna
+// asing aslah" is content again), a
+// hedge ("dau pâlah, bûna talnaka",
+// perhaps) and a negated negative
+// ("dalaka ka sa", "yal dutka sa",
+// from "dutka" bad) stay unread,
+// matching the English readers; a
+// hedge prefix before a meet-again
+// cue never sets again, the hedge
+// consumes its repeat cue for a
+// named counterpart exactly as for
+// an unnamed one, never swallows a
+// negated decline, and stops at a
+// clause boundary, so "dau pâlah,
+// dapak bûna talnaka" still reads
+// as a yes. A negated meet-again,
+// with any refusal frame ("bûna
+// talnaka sa", "yal karak bûna
+// yulnaka sa", "bûna sa"), is a
+// decline, never an again, and is
+// matched before the generic
+// fallback, so praise plus refusal
+// still declines and declining ana
+// never declines marko. Praise and
+// dislike stay anchored to the
+// meeting or the person, and the
+// unrelated-subject guard runs
+// before any generic reading:
+// writing as subject with a
+// feedback adjective ("ulnaka
+// yamka" / "ulnaka yamka sa",
+// "kasna yamka") is not counterpart
+// sentiment, and neither are food
+// ("kasna"), the sea ("kuma"), a
+// flower ("pulu"), a house ("ûka",
+// "yal kasna ûka") or its people,
+// work ("tukwanaka"), and writing
+// or a parent ("mâmahki bûna
+// talnaka sa", kin "mâmahki" my
+// mother and "pâpanghki" my father,
+// or the affirmative "mâmahki bûna
+// talnaka") never flips the
+// counterpart on file. Chemistry
+// praise ("yamka diyamka", glad
+// together) rewrites to "really
+// enjoyed", never "we clicked",
+// which the again reader reads as a
+// repeat. A body with no Ulwa
+// marker is left untouched. Word
+// boundaries are Unicode
+// lookarounds, since the ASCII
+// boundary never fires around
+// accented letters.
+const ULW_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:ulwa|asing aslah|yamka diyamka|yamka ka|yulnaka|talnaka|audanaka|mâka|tukwanaka|pulu|palka|yamka|ulnaka|kasna|kuma|dalaka|muih|dau pâlah|bûna|yal|ûka|suhpida|dutka|bisika)(?![\p{L}\p{M}])/u;
+const ULW_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const ULW_NAME_STOP = String.raw`(?:mâmahki|pâpanghki|ulnaka|kasna|kuma|pulu|asing|aslah|dapak|bûna|karak|yamka|yal|palka|sa|talnaka|yulnaka|dutka|audanaka|diyamka|dau|pâlah|ka)`;
+const ULW_NAME = String.raw`(?<name>(?!${ULW_NAME_STOP}(?![\p{L}\p{M}]))${ULW_WORD}(?: (?!${ULW_NAME_STOP}(?![\p{L}\p{M}]))${ULW_WORD})?)`;
+const ULW_GUARDED_NAME = String.raw`(?:(?!${ULW_NAME_STOP}(?![\p{L}\p{M}]))${ULW_WORD}(?: (?!${ULW_NAME_STOP}(?![\p{L}\p{M}]))${ULW_WORD})?)`;
+const ULW_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${ULW_NAME} bûna talnaka sa(?![\p{L}\p{M}])`,
+  "gu",
+);
+const ULW_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${ULW_NAME} karak bûna yulnaka sa(?![\p{L}\p{M}])`,
+  "gu",
+);
+const ULW_REPEAT_CUE = String.raw`(?:${ULW_GUARDED_NAME} karak bûna yulnaka|${ULW_GUARDED_NAME} bûna talnaka|yal karak bûna yulnaka|bûna talnaka|bûna yulnaka)`;
+const ULW_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Contentment is not a repeat: "asing aslah"
+  // reads as "thanks", which the again reader
+  // strips.
+  [/(?<![\p{L}\p{M}])bûna asing aslah(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])asing aslah(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named
+  // or unnamed: a hedge prefix before a
+  // meet-again cue consumes its repeat cue
+  // within its own clause, stopping at a
+  // contrast-clause boundary ("dapak") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])dau pâlah,? ${ULW_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${ULW_REPEAT_CUE},? dapak dau pâlah(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A parent never flips the counterpart on
+  // file, as object of a decline or of an
+  // affirmative repeat.
+  [/(?<![\p{L}\p{M}])(?:mâmahki|pâpanghki) bûna talnaka sa(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:mâmahki|pâpanghki) bûna talnaka(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:mâmahki|pâpanghki) karak bûna yulnaka sa(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:mâmahki|pâpanghki) karak bûna yulnaka(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:ulnaka bûna talnaka sa|ulnaka bûna talnaka)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:pulu karak bûna yulnaka sa|pulu karak bûna yulnaka)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: writing as
+  // subject with a feedback adjective
+  // ("ulnaka yamka" / "ulnaka yamka sa
+  //", "kasna yamka"), food, the sea,
+  // a house or its people is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])(?:ulnaka|pulu|kasna|kuma|ûka) (?:yamka palka|yamka sa|yamka|audanaka|dalaka)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])yal kasna ûka (?:yamka palka|yamka sa|yamka)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the food, writing or flower is not
+  // praise of the counterpart: the object guard
+  // runs before any generic reading, for
+  // dislike as for praise.
+  [/(?<![\p{L}\p{M}])yamka (?:kasna|ulnaka|kuma|pulu)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])yamka sa (?:kasna|ulnaka|kuma|pulu)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape
+  // the negation reader reads.
+  [/(?<![\p{L}\p{M}])dalaka ka sa(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])yal dutka sa(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again
+  // reads again=false, never again=true, and a
+  // named decline declines only that name.
+  [ULW_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [ULW_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:yal bûna talnaka sa|bûna talnaka sa)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:yal karak bûna yulnaka sa|bûna yulnaka sa)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])talnaka sa(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])talnaka bûna sa(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])bûna sa(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common,
+  // not my type. Negated positives run before
+  // the positive forms they contain.
+  [/(?<![\p{L}\p{M}])yal karak yulnaka yamka sa(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])muih sa(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])muih bisika(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])yamka diyamka sa(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])yal yamka sa(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])yal dutka(?: palka)?(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:yamka ka sa|yamka sa)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  [/(?<![\p{L}\p{M}])audanaka sa(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  // Negative: awkward, uncomfortable, painful,
+  // meh. Bare adjectives stay anchored to the
+  // meeting or the person, so a workday
+  // ("tukwanaka") or a house never reads, and
+  // the writing-subject guard above runs before
+  // the bare awkward form.
+  [/(?<![\p{L}\p{M}])(?:dalaka ka palka|dalaka ka)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:dalaka palka|dalaka)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:suhpida palka|suhpida)(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])yamka bisika(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise
+  // of the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which
+  // the again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])yamka diyamka(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])yal karak yulnaka yamka(?: palka)?(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:yamka ka palka|yamka ka)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:yal yamka palka|yal yamka)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:yal audanaka palka|yal audanaka)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:yamka palka|yamka)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:yal diyamka palka|yal diyamka)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting,
+  // or doing it again. Named forms first, then
+  // the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${ULW_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function ulwaFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!ULW_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(ULW_NAMED_DECLINE_SEE, keep);
+    out = out.replace(ULW_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of ULW_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1586,7 +1851,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = ulwaFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1639,7 +1904,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = ulwaFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
