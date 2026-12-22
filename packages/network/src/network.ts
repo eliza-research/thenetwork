@@ -176,7 +176,7 @@ import {
   directInviteVouch, inviteReviewContactToken, inviteReviewReference, inviteVouchEvidence, inviteVouchRisk, isMemberInvitationLink,
   type InviteReviewReason, type MemberInviteEvidence, type MemberInviteRequest, type MemberInviteResult,
 } from "./invitation.ts";
-import { brandOf, buildBringAFriendInviteCopy, copy, copyFor, isSpanishText, timezoneLabel, type Copy, underMinAgeDeclineEs, whenPhrase } from "./copy.ts";
+import { brandOf, buildBringAFriendInviteCopy, copy, copyFor, isSpanishText, noneYetInviteOffer, timezoneLabel, type Copy, underMinAgeDeclineEs, whenPhrase } from "./copy.ts";
 import {
   confirmBeforeCommitRequired, firstNoShowStrikes, lateCancel24hStrikes, lateCancel4hStrikes,
   repeatNoShowStrikes, reportRestrictsMatchingV2,
@@ -11395,6 +11395,14 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (m.pendingAck?.oppId) {
       const booked = this.opps.get(m.pendingAck.oppId);
       if (!booked || !bookedReplyCurrent(opportunityLifecycle(booked), booked.status.get(m.id) === "yes")) m.pendingAck = undefined;
+    }
+    // spec/product/policies.md, "Check ... state ... at the relevant send boundary": a no-match
+    // update composed while growth invites worked (then deferred past a mode change) must not
+    // deliver its invite offer once quiet mode, disabled growth, or the member's invite state
+    // means no growth-reply state will be set. Keep the update, drop the offer.
+    if (o.hook?.t === "none_yet" && o.hook.growth && (this.opts.quietProactive || !this.invitesWork || !this.canInvite(m))) {
+      body = body.replace(noneYetInviteOffer, "");
+      o = { ...o, hook: { t: "none_yet", requestId: o.hook.requestId } };
     }
     const fns = this.hookFns(m, o.hook);
     if (!reply && this.isSilencedByQuietProactive(kind, meta, o.hook)) return this.refuse(m.id, kind, "quiet_proactive", fns);

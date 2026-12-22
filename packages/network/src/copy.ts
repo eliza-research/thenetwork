@@ -54,6 +54,8 @@ const minorScope = (notice: MinorNotice, singlePlayer: string): string => ({
   MinorCareerNotice: MINOR_CAREER,
 } satisfies Record<MinorNotice, string>)[notice];
 const REPORT_SAFETY_HINT = " If you're ever in danger, call 911 first.";
+/** The growth invite offer inside `requestNoneYet`; stripped at the send boundary when it cannot be fulfilled. */
+export const noneYetInviteOffer = " If you know someone who'd be great for it, reply with their first name and I'll send you an invite to pass on.";
 
 /** Every member-facing text for one app. No text asks a member to reply "cancel" (a bare CANCEL is STOP). */
 export function copyFor(b: CopyBrand, defaultCity?: CityId) {
@@ -201,7 +203,7 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   requestRetryFound: "Good news: I may have found someone for what you asked about. Checking with them now.",
   /** `invites`: invite links work here (NetworkContext.invite); without them the text offers none. */
   requestNoneYet: (what: string, invites = true) =>
-    `I couldn't find someone for ${what} this time. I'll keep an eye out.${invites ? " If you know someone who'd be great for it, reply with their first name and I'll send you an invite to pass on." : ""}`,
+    `I couldn't find someone for ${what} this time. I'll keep an eye out.${invites ? noneYetInviteOffer : ""}`,
   plans: (lines: string[]) => `A few ideas nearby: ${lines.join("; ")}. Want me to see if anyone else is up for one of them?`,
   /** The same ideas with no offer to find company: for minors, members who cannot be matched, and while matching is off. */
   plansNoOffer: (lines: string[]) => `A few ideas nearby: ${lines.join("; ")}. Happy to suggest more anytime.`,

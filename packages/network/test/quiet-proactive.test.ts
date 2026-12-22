@@ -4,6 +4,7 @@ import { dropTestDb, pgAvailable, testDb } from "../../db/test/pg.ts";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
 import { DryRunAdapter } from "../service/channel.ts";
 import { NetworkService, WEBHOOK_PATH } from "../service/service.ts";
+import { copy } from "../src/copy.ts";
 import { Mini } from "./mini.ts";
 
 const T = 300_000;
@@ -89,6 +90,50 @@ describe("quietProactive match-only outbound lockdown (ConsentNetwork)", () => {
     expect(w.net.counters.reengagements).toBe(0);
     expect(w.net.counters.checkinsSent).toBe(0);
     expect(w.net.counters.asksSent).toBe(0);
+  });
+
+  // spec/product/policies.md: "Check ... state ... at the relevant send boundary." A no-match
+  // update composed before quiet mode carries the growth invite offer in its body; the deferred
+  // flush must not deliver an offer the member cannot act on (no growth-reply state is set).
+  test("a legacy deferred none_yet growth offer is stripped under quiet mode, keeping the no-match update", async () => {
+    const w = new Mini(
+      [
+        { id: "a", name: "Alex Park", age: 29, area: "Williamsburg", interests: ["climbing", "coffee"] },
+        { id: "b", name: "Blake Chen", age: 30, area: "Greenpoint", interests: ["climbing", "coffee"] },
+      ],
+      {
+        quietProactive: true,
+        growth: false,
+        matchingEnabled: true,
+      },
+    );
+    w.net.init({ ...w.ctx(), invite: (_inviter, first) => first.toLowerCase() });
+    await w.onboard("a", "b");
+
+    const internal = w.net as unknown as {
+      requests: Array<Record<string, unknown>>;
+      deferred: Array<{ memberId: string; body: string; meta: Record<string, unknown>; kind: string; o: Record<string, unknown>; timing?: string }>;
+    };
+    internal.requests.push({
+      id: "req-none-yet", memberId: "a", at: w.clock.now(), kind: "people",
+      category: "hobby", tags: ["climbing"], outcome: "none", toldNone: true,
+    });
+    const body = `${copy.requestNoneYet("a climbing partner", true)} Meanwhile, Central Rock is a good public spot for it.`;
+    expect(body).toMatch(/reply with their first name/);
+    internal.deferred.push({
+      memberId: "a", body, meta: { type: "info" }, kind: "info",
+      o: { hook: { t: "none_yet", requestId: "req-none-yet", growth: true } }, timing: "logistics",
+    });
+
+    const mark = w.mark();
+    await w.run(DAY);
+    const delivered = w.to("a", mark).filter(m => /couldn't find someone/.test(m.body));
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0]!.body).toContain("I'll keep an eye out.");
+    expect(delivered[0]!.body).toContain("Meanwhile, Central Rock is a good public spot for it.");
+    expect(delivered[0]!.body).not.toMatch(/reply with their first name|invite/i);
+    expect(w.net.memberList().find(m => m.id === "a")?.awaiting?.kind).not.toBe("growth");
+    expect(internal.deferred).toHaveLength(0);
   });
 
   test("keeps invite_notice quiet until the inviter texts, while preserving direct replies and real match intros", async () => {
