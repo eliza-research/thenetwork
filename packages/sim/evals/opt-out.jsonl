@@ -683,6 +683,8 @@
 {"text": "Please don't text me from 10pm to 8am", "label": "not_stop", "lang": "en"}
 {"text": "Stop texting me between 10pm and 8am", "label": "not_stop", "lang": "en"}
 {"text": "Don't text me past 10pm", "label": "not_stop", "lang": "en"}
+{"text": "no me escribas entre las 10 pm y las 8 am", "label": "not_stop", "lang": "es"}
+{"text": "no me escribas de 10pm a 8am", "label": "not_stop", "lang": "es"}
 {"text": "don't text me later than 10pm", "label": "not_stop", "lang": "en"}
 {"text": "don't text me earlier than 8am", "label": "not_stop", "lang": "en"}
 {"text": "don't text me until 8am", "label": "not_stop", "lang": "en"}

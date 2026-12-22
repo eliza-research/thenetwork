@@ -252,6 +252,8 @@ describe("MultiChannelTransportRouter & Brand Sender Firewall (Issue #1682)", ()
     expect(detectFccRevocation("don't text me between 10 pm and 8 am").revoked).toBe(false);
     expect(detectFccRevocation("don't text me from 10pm to 8am").revoked).toBe(false);
     expect(detectFccRevocation("don't text me past 10pm").revoked).toBe(false);
+    expect(detectFccRevocation("no me escribas entre las 10 pm y las 8 am").revoked).toBe(false);
+    expect(detectFccRevocation("no me escribas de 10pm a 8am").revoked).toBe(false);
     expect(detectFccRevocation("don't text me later than 10pm").revoked).toBe(false);
     expect(detectFccRevocation("don't text me earlier than 8am").revoked).toBe(false);
     expect(detectFccRevocation("don't text me at work").revoked).toBe(true);

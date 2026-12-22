@@ -30,6 +30,21 @@ describe("readClockBoundedRefusal clock ranges", () => {
     }
   });
 
+  test("a Spanish stated range sets both endpoints and does not stop the line", () => {
+    for (const text of [
+      "no me escribas entre las 10 pm y las 8 am",
+      "no me escribas de 10pm a 8am",
+      "no me escribas de las 10 pm a las 8 am",
+      "por favor no me mandes mensajes entre las 10 pm y las 8 am",
+    ]) {
+      expect(readClockBoundedRefusal(text)).toEqual({ kind: "save", start: 22, end: 8 });
+      expect(optOutPhrase(text)).toBe(false);
+      expect(parseOptOut(text).match).toBe("none");
+    }
+    expect(readClockBoundedRefusal("no me escribas entre las 10 y las 8")).toEqual({ kind: "ask", scoped: false });
+    expect(optOutPhrase("no me escribas entre las 10 y las 8")).toBe(false);
+  });
+
   test("past and later than set the start; earlier than and until set the end", () => {
     expect(readClockBoundedRefusal("Don't text me past 10pm")).toEqual({ kind: "save", start: 22 });
     expect(readClockBoundedRefusal("don't text me later than 10pm")).toEqual({ kind: "save", start: 22 });
@@ -48,7 +63,7 @@ describe("readClockBoundedRefusal clock ranges", () => {
   });
 
   test("a refusal with no clock bound still stops the line", () => {
-    for (const text of ["stop texting me at 2 a.m.", "don't text me at work", "don't text me on Saturdays", "don't text me between 10pm and 8am or at all"]) {
+    for (const text of ["stop texting me at 2 a.m.", "don't text me at work", "don't text me on Saturdays", "don't text me between 10pm and 8am or at all", "no me escribas entre las 10 pm y las 8 am o nunca"]) {
       expect(optOutPhrase(text)).toBe(true);
       expect(parseOptOut(text).match).toBe("likely");
     }
