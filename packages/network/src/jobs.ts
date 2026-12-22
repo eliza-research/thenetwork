@@ -364,7 +364,7 @@ export function parsePosting(body: string): PostingDraft {
   roleText = roleText.replace(REFUSED_INTERN, " ").replace(REFUSED_CONTRACT, " ")
     .replace(REFUSED_NEW_GRAD, " ").replace(OTHER_ROLES, " ");
   const levelText = roleText.replace(AREA_TEXT, " ")
-    .replace(/\b(?:not|no|never|non)[- ]+(?:interns?|entry[- ]level|junior|jr|mid[- ]level|mid|senior|sr|staff|lead|principal|distinguished|level\s*:?\s*[-+]?\d+(?:\.\d+)?)\b/gi, " ")
+    .replace(/\b(?:(?:not|no|never)(?:\s+longer)?|non)[- ]+(?:an?\s+)?(?:interns?|entry[- ]level|junior|jr|mid[- ]level|mid|senior|sr|staff|lead|principal|distinguished|level\s*:?\s*[-+]?\d+(?:\.\d+)?)\b/gi, " ")
     .replace(/\b(?:senior|junior|staff|principal) (?:leadership|management|executives?)\b/gi, " ")
     .replace(/\b(?:reports? to|reporting to|mentor(?:s|ing)?|train(?:s|ing)?|manag(?:es?|ing)|supervis(?:es?|ing)|coach(?:es|ing)?|work(?:s|ing)? (?:with|alongside)) (?:an? |the )?(?:(?:senior|junior|staff|principal|lead|mid[- ]level|entry[- ]level|sr|jr)\b *){1,2}/gi, " ");
   let levelAt = Infinity;
