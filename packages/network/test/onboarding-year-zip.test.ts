@@ -211,6 +211,9 @@ describe("simplified adult onboarding: birth year, zip code, domain prefix, and 
     expect(extractMemberDealbreakers("Dealbreakers: none, smokers are fine")).toEqual([]);
     expect(extractMemberDealbreakers("Dealbreakers: nothing \u2014 drinkers welcome")).toEqual([]);
     expect(extractMemberDealbreakers("Dealbreakers: no smokers, loud clubs")).toEqual(["no smokers", "loud clubs"]);
+    expect(extractMemberDealbreakers("Dealbreakers: no dealbreakers")).toEqual([]);
+    expect(extractMemberDealbreakers("Dealbreakers: nothing really")).toEqual([]);
+    expect(extractMemberDealbreakers("Dealbreakers: none whatsoever, smokers are fine")).toEqual([]);
   });
 });
 
