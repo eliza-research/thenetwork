@@ -265,9 +265,9 @@ export function extractMemberDealbreakers(text: string): string[] {
   const normalized = text.normalize("NFKC").replace(/[‘’]/g, "'").trim();
   if (!normalized || normalized.length > 420 || /[?？]\s*$/.test(normalized)) return [];
   const match =
-    /(?:^|[.;!\n]\s*)(?:my\s+)?deal[\s-]?breakers?(?:\s+(?:are|is))?\s*[:—–-]?\s+(.+)/i.exec(normalized)
+    /(?:^|[.;!\n]\s*)(?:my\s+)?deal[\s-]?breakers?(?:\s+(?:are|is))?(?:\s*[:—–]\s*|\s*-\s+|\s+)(.+)/i.exec(normalized)
     ?? /(?:^|[.;!\n]\s*)(?:please\s+)?(?:don'?t|do\s+not|never)\s+match\s+me\s+with\s+(.+)/i.exec(normalized)
-    ?? /(?:^|[.;!\n]\s*)(?:hard\s+no(?:\s+on)?|what\s+i\s+(?:definitely\s+)?don'?t\s+want(?:\s+is|\s+are)?|things?\s+i\s+(?:definitely\s+)?don'?t\s+want(?:\s+are)?)\s*[:—–-]?\s+(.+)/i.exec(normalized);
+    ?? /(?:^|[.;!\n]\s*)(?:hard\s+no(?:\s+on)?|what\s+i\s+(?:definitely\s+)?don'?t\s+want(?:\s+is|\s+are)?|things?\s+i\s+(?:definitely\s+)?don'?t\s+want(?:\s+are)?)(?:\s*[:—–]\s*|\s*-\s+|\s+)(.+)/i.exec(normalized);
   if (!match?.[1]) return [];
   const rawList = match[1]
     .replace(/\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/gi, "")
