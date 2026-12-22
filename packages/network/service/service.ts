@@ -8412,6 +8412,9 @@ export class NetworkService implements RuntimeHost {
       const bannedHashes = [...new Set([...hashes, ...pending.flatMap(ban => ban.phoneHash ? [ban.phoneHash] : [])])];
       for (const h of bannedHashes) await this.people.suppress(h, "banned", at);
       await this.photos.banMediaForPerson(personId);
+      await this.connectedSources.revokeAllForPerson(personId).catch(err => {
+        this.log(`[connected-sources] revoke skipped on ban (${rt.id}): ${err instanceof Error ? err.message : String(err)}`);
+      });
       await this.accounts.recordSafetyQuarantine(personId, `ban:${saved.reason}`, rt.app.id, saved.id, at);
       await this.dropRatings(personId);
       await this.people.restrictBannedMemberships(personId);
