@@ -41,6 +41,9 @@ describe("Daily.co private meeting token fail-closed handling", () => {
       const transport = videoMeetingTransportFromEnv(DAILY_ENV, CLOCK, fetchMock)!;
       const res = await transport.create({
         oppId: "opp1",
+        app: "career",
+        candidateId: "cand_1",
+        managerId: "mgr_1",
         title: "Intro call",
         startAt: CLOCK.now() + 3_600_000,
         durationMinutes: 30,
@@ -75,12 +78,16 @@ describe("Daily.co private meeting token fail-closed handling", () => {
     const transport = videoMeetingTransportFromEnv(DAILY_ENV, CLOCK, fetchMock)!;
     const alreadyExistsFailed = await transport.create({
       oppId: "opp2",
+      app: "career",
+      candidateId: "cand_1",
+      managerId: "mgr_1",
       title: "Follow-up",
       startAt: CLOCK.now() + 3_600_000,
+      durationMinutes: 30,
     });
     expect(alreadyExistsFailed).toEqual({ ok: false, error: "meeting_token_failed" });
 
-    const updateFailed = await transport.update({
+    const updateFailed = await transport.update!({
       oppId: "opp2",
       meetingId: "ntwrk-opp2",
       title: "Follow-up rescheduled",
@@ -89,7 +96,7 @@ describe("Daily.co private meeting token fail-closed handling", () => {
     expect(updateFailed).toEqual({ ok: false, error: "meeting_token_failed" });
 
     failToken = false;
-    const okUpdate = await transport.update({
+    const okUpdate = await transport.update!({
       oppId: "opp2",
       meetingId: "ntwrk-opp2",
       title: "Follow-up rescheduled",
