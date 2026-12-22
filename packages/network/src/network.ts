@@ -169,6 +169,7 @@ import { recommendationLocation } from "@thenetwork/core/rules/plansLocation";
 import { currentPairAllowed } from "@thenetwork/core/rules/currentPairRestrictions";
 import { draftUsesMatchingSlot, newMatchCategoryAllowed, newMatchParticipationAllowed, replacementCanTakeRole, reviewDraftWasUnsent } from "@thenetwork/core/rules/newMatchParticipation";
 import { allDesireById, DESIRES, INTERESTS, skillDefByTag, skillFirstPerson, SKILLS, type DesireDef } from "@thenetwork/engine/src/packs/network/vocabulary.ts";
+const canonicalDesireTexts = new Set([...allDesireById.values()].map(d => d.text));
 import { birthdayRecorded, minorNoticeFor, minorScopeNoticeDue, scopeNoticeTurnOpens, soloTeenApp, statedAgeNow, teenBirthDateContradicted, type MinorNotice } from "@thenetwork/core/rules/textEnrollment";
 import { againDeclineForCounterpart, ageAnswer, agesStated, asksForPhotoCompany, allergyRetracted, attendanceRefusal, availabilityTags, bareYesNoAnswer, birthChoiceAnswer, birthDateAnswer, birthDateStated, classify, classifyStructuredTags, counterTimeChoices, explicitlyBusyThisWeek, explicitRepeatRequest, EXACT_COUNTER_DAY, extractCofounderDetails, extractProfile, extractRedLineTags, feedbackOf, redLineAdditionStated, isCompleteParticipationRefusal, isNamedProbeTime, isProbeCounterTime, NOBODY_CAME, consentOf, normText, parseProbeReply, planAgainOf, plansPlaceQuestionFor, plansPlaceQuestionForCity, probeCounterTimeDecision, publicPlanLocation, sentencesOf, statedAge, unclearBirthDateAnswer, type BirthChoice, type Classified, type CofounderDetails, type Profile, type TimeOption } from "./classify.ts";
 import { mergeConsent, type Understand, type Understood } from "./extract.ts";
@@ -10198,11 +10199,16 @@ export class ConsentNetwork implements NetworkUnderTest {
       const hook: EmptyIntentNotice = { t: "empty_intent", intentId: intent.id, statedAt: intent.createdAt, searchDay, reason: result.reason };
       if (!this.emptyIntentNoticeReady(member, hook, now)) continue;
       handled.add(member.id);
+      const topic = (
+        !member.minor && typeof intent.objective === "string" && canonicalDesireTexts.has(intent.objective)
+          ? intent.objective
+          : (intent.category ?? "unspecified")
+      ).slice(0, 120);
       this.ctx.log("unmet_ask", {
         memberId: member.id,
         city: this.networkCity(),
-        category: intent.category,
-        topic: intent.objective.replace(/\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/gi, "[redacted]").replace(/\+?\d[\d\s().-]{7,}\d/g, "[redacted]").slice(0, 120),
+        category: intent.category ?? "unspecified",
+        topic,
         reason: result.reason,
       });
       this.send(member, this.copy.emptyIntentFollowup, { type: "info", proactive: false }, "info",
