@@ -486,7 +486,17 @@ export function buildAnalyticsEngineFromState(
 
   engine.ingestEvents(extras.funnelEvents?.length ? [...extras.funnelEvents, ...events] : events);
   engine.ingestMembers(members);
-  engine.ingestOutreach(extras.outreach?.length ? [...extras.outreach, ...outreach] : outreach);
+  const seenOutreach = new Set<string>();
+  const extraOutreach = (extras.outreach ?? []).filter(r => {
+    // The same extra outreach record listed twice (a merged source, a
+    // re-read page) is one record; distinct records still count, and
+    // state-derived outreach below is untouched.
+    const key = JSON.stringify(r);
+    if (seenOutreach.has(key)) return false;
+    seenOutreach.add(key);
+    return true;
+  });
+  engine.ingestOutreach(extraOutreach.length ? [...extraOutreach, ...outreach] : outreach);
 
   const memberCity = new Map(state.members.map(m => [m.id, m.city]));
   const intentDemand = summarizeIntentDemand(
