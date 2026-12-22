@@ -358,11 +358,11 @@ describe.skipIf(!pgAvailable)("canonical Notify erasure (PostgreSQL)", () => {
         expect(await tx`select 1 from network.career_gig_outcomes where app_id='career' and (poster_id=${loweredCareer.memberId} or worker_id=${loweredCareer.memberId})`).toHaveLength(0);
       });
 
-      // 3. purgeExpiredExternalRecCache deletes expired rows using expires_at (Finding #4)
+      // 3. purgeExpiredExternalRecCache deletes rows past the 12h L2 stale window
       await service.sql`insert into platform.external_rec_cache
           (cache_key, provider, city, domain, audience_ceiling, items, fetched_at, expires_at)
         values
-          ('expired-key', 'simulated', 'nyc', 'friendship', 'all_ages', '[]'::jsonb, ${new Date(now - 2 * DAY)}, ${new Date(now - 1000)}),
+          ('expired-key', 'simulated', 'nyc', 'friendship', 'all_ages', '[]'::jsonb, ${new Date(now - 2 * DAY)}, ${new Date(now - 13 * 3_600_000)}),
           ('live-key', 'simulated', 'nyc', 'friendship', 'all_ages', '[]'::jsonb, ${nowDate}, ${new Date(now + DAY)})`;
       expect(await purgeExpiredExternalRecCache(service.sql, now)).toBe(1);
       expect(await service.sql`select cache_key from platform.external_rec_cache`).toEqual([{ cache_key: "live-key" }]);
