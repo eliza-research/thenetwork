@@ -1,0 +1,73 @@
+import { expect, test } from "vitest";
+import { isGigCommand, parseGigPosting } from "../src/gigs.ts";
+
+test("an ice sculptor gig reads as creative like a florist gig", () => {
+  expect(parseGigPosting("post a gig: need an ice sculptor in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need ice sculptors in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need an ice-sculptor in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need ice-sculptors in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need 2 ice sculptors in Brooklyn, $50/hr")).toMatchObject({ category: "creative", slots: 2 });
+  expect(parseGigPosting("post a gig: need two ice-sculptors in Brooklyn, $50/hr")).toMatchObject({ category: "creative", slots: 2 });
+  expect(parseGigPosting("post a gig: hiring an ice sculptor in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: hiring ice sculptors in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: hiring 2 ice sculptors in Brooklyn, $50/hr")).toMatchObject({ category: "creative", slots: 2 });
+  expect(parseGigPosting("post a gig: hiring two ice sculptors in Brooklyn, $50/hr")).toMatchObject({ category: "creative", slots: 2 });
+  expect(parseGigPosting("post a gig: looking for ice sculptors in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: looking for two ice sculptors in Brooklyn, $50/hr")).toMatchObject({ category: "creative", slots: 2 });
+  expect(parseGigPosting("post a gig: need ice sculpting in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need ice-sculpting in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need ice sculpture in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need ice-sculpture in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
+});
+
+test("the worker requested determines the category and count", () => {
+  expect(parseGigPosting("post a gig: need 2 tutors, not an ice sculptor")).toMatchObject({ category: "tutoring", slots: 2 });
+  expect(parseGigPosting("post a gig: need a tutor for three ice sculptors").slots).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for two ice sculptors").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for two ice sculptors").slots).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for ice sculptors").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for two ice-sculptors").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for an ice sculptor").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for ice sculpting").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for ice sculpture").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no ice sculptors needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no ice sculpting needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no ice-sculpture needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need 2 tutors, not ice sculpture")).toMatchObject({ category: "tutoring", slots: 2 });
+  expect(parseGigPosting("post a gig: ice sculptors are not needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: ice sculptors aren't required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: ice sculptors are no longer needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: an ice sculptor is not required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: an ice-sculptor isn't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: ice sculptors not needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: ice sculptors no longer required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: ice sculptors will not be needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: ice sculptors won't be required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: ice sculpture is not required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: ice-sculpting isn't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: ice sculpting is no longer required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: three ice sculptors in Brooklyn aren't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: three ice sculptors in Brooklyn aren't needed").slots).toBeUndefined();
+  expect(parseGigPosting("post a gig: ice sculptors in New York are not required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: an ice sculptor in Brooklyn isn't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need an ice sculptorx in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need ice sculptingx in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need ice in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a sculptor in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(isGigCommand("need an ice sculptor in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("need ice sculptors in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("looking for ice-sculptors in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring an ice sculptor in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring ice sculptors in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring 2 ice sculptors in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring two ice sculptors in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("need two ice sculptors in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("Need an ice sculptor?")).toBe(false);
+});
+
+test("other gig categories are unchanged", () => {
+  expect(parseGigPosting("post a gig: need a welder in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
+  expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
+});
