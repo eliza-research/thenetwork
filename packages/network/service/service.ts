@@ -3698,6 +3698,12 @@ export class NetworkService implements RuntimeHost {
       commitExistingBrowserBirth: (ctx, at) => this.commitExistingBrowserBirth(ctx, at),
       onStop: ctx => this.stopped(ctx.app, ctx.personId, "global"),
       onForget: async (ctx, reason) => {
+        if (ctx.e164) {
+          this.clearPendingPhoneMaps(
+            this.phoneKey(ctx.e164),
+            reason === "account_erasure" ? undefined : ctx.app.id,
+          );
+        }
         if (reason === "account_erasure" && ctx.e164) {
           await recordBridgeSuppressionDigest(this.sql, this.env, {
             channel: "phone",
@@ -7334,7 +7340,9 @@ export class NetworkService implements RuntimeHost {
         if (effectiveForApp !== undefined && knownName && joinAgeCheck(effectiveForApp, effectiveForApp, app).ok) {
           if (suppressed || phoneHeld || safetyHeld) return "held";
           const pendingLane = this.pendingLaneConsents.get(draftKey);
-          const freshPending = pendingLane && t - pendingLane.at < PENDING_MS ? pendingLane : undefined;
+          const dbPending = pendingLane ? await this.people.getPending(key, "join", app.id) : undefined;
+          const freshPending = pendingLane && dbPending && t - pendingLane.at < PENDING_MS ? pendingLane : undefined;
+          if (pendingLane && !freshPending) this.pendingLaneConsents.delete(draftKey);
           if (!freshPending) {
             if (resumedSharedOther && !this.isExplicitAppRejoin(ev.text, app.id)) {
               return "join_asked";
