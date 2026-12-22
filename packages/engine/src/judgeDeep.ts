@@ -129,7 +129,7 @@ export function hardGate(w: World, c: Omit<AgeCheckedCandidate, "alternates"> & 
  * details). Rejected text is dropped (callers fall back to template explanations).
  */
 export function gateMemberFacing(w: World, c: Candidate, v: DeepVerdict, refs: Record<string, MemberId>): { why: Record<MemberId, string>; rejected: { ref: string; reasons: string[] }[] } {
-  const vocab = privateVocabulary(w, [...c.participants, ...(c.alternates ?? []), ...(c.via ? [c.via] : [])]);
+  const vocab = privateVocabulary(w, [...c.participants, ...(c.alternates ?? []), ...(c.via ? [c.via] : [])].map(w.canonical));
   const why: Record<MemberId, string> = {};
   const rejected: { ref: string; reasons: string[] }[] = [];
   if (v.verdict !== "yes") return { why, rejected };

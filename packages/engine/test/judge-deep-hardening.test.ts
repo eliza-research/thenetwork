@@ -15,7 +15,7 @@ function makeWorldWithAliasAndAltPrivate(): { w: World; mA: string; mB: string; 
   const input: EngineInput = {
     ...base,
     members: [mA, mB, mAlt, ...base.members.slice(3)],
-    idAliases: { alias_a: mA.id, alias_b: mB.id },
+    idAliases: { alias_a: mA.id, alias_b: mB.id, alias_alt: mAlt.id },
     facets: [
       ...base.facets,
       {
@@ -92,7 +92,7 @@ describe("judgeDeep hardening", () => {
     const cand = {
       id: "cand_1",
       participants: [mA, mB],
-      alternates: [mAlt],
+      alternates: ["alias_alt"],
       category: "social",
       lane: "social",
     } as unknown as Candidate;
