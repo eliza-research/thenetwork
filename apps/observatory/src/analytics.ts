@@ -334,7 +334,14 @@ export function buildAnalyticsEngineFromState(
     }
   }
 
+  const seenFeedSeq = new Set<number>();
   for (const item of state.feed) {
+    // The same feed item listed twice (a re-read page, a merged source) is one
+    // outreach record, by its seq; distinct seqs still count separately.
+    if (typeof item.seq === "number" && Number.isFinite(item.seq)) {
+      if (seenFeedSeq.has(item.seq)) continue;
+      seenFeedSeq.add(item.seq);
+    }
     const firstMember = item.members?.[0] ? memberById.get(item.members[0]) : undefined;
     const city = firstMember?.city ?? "nyc";
     const local = localParts(item.t, timeZoneOf(city));
