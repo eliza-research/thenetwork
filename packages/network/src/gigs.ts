@@ -175,7 +175,7 @@ export function parseNaturalGigIntent(body: string): NaturalGigIntent | undefine
 }
 
 const GIG_SLOT_NOUN = `(?:spots?|slots?|people|helpers?|staff|${COUNTED_GIG_ROLE})`;
-const REFUSED_GIG_ROLE = new RegExp(String.raw`\b(?:not(?: (?:looking for|seeking))?|no(?: need for)?|without|(?:don'?t|do not) (?:need|want)|instead of|rather than) (?:(?:an?|any|\d+|${SPELLED_COUNT}) )?(?:${GIG_SLOT_NOUN}|garage[-\s]door[-\s](?:installation|installing|repair|repairing))\b`, "gi");
+const REFUSED_GIG_ROLE = new RegExp(String.raw`\b(?:(?:not(?: (?:looking for|seeking))?|no(?: need for)?|without|(?:don'?t|do not) (?:need|want)|instead of|rather than) (?:(?:an?|any|\d+|${SPELLED_COUNT}) )?(?:${GIG_SLOT_NOUN}|garage[-\s]door[-\s](?:installation|installing|repair|repairing))|no longer (?:need|want) (?:(?:an?|any|\d+|${SPELLED_COUNT}) )?(?:garage[-\s]door[-\s]installers?|garage[-\s]door[-\s](?:installation|installing|repair|repairing)))\b`, "gi");
 const POSTPOSED_REFUSED_GIG_ROLE = new RegExp(String.raw`\b(?:garage[-\s]door[-\s]installers?|garage[-\s]door[-\s](?:installation|installing|repair|repairing))(?:\s+(?:in|at|near)\s+[A-Za-z]+(?:[-\s][A-Za-z]+){0,2}(?:,\s*[A-Z]{2})?)?\s+(?:(?:is|are)(?: not|n't| no longer| never)|not|no longer|never|(?:will not|won't|will no longer|will never) be)\s+(?:needed|required)\b`, "gi");
 const AUDIENCE_GIG_ROLE = /(?<!looking )\bfor\s+(?:(?:a|an|the|my|our|your|their|his|her)\s+)?(?:\d+\s+)?(?:garage[-\s]door[-\s]installers?|garage[-\s]door[-\s](?:installation|installing|repair|repairing))\b/gi;
 const REQUESTED_GIG_ROLE = new RegExp(String.raw`\b(?:need|looking for|seeking|hiring) (?:(?:an?|\d+) )?(${COUNTED_GIG_ROLE})\b`, "i");
