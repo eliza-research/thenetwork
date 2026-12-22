@@ -156,7 +156,7 @@ describe("unified UX regression tests", () => {
     expect(readyHtml).not.toContain("Review before saving");
     expect(readyHtml).not.toContain('type="checkbox"');
 
-    const signInHtml = renderConnect({ screen: "SignIn", signIn: "EnterPhone" });
+    const signInHtml = renderConnect({ screen: "SignIn" });
     expect(signInHtml).toContain("Fill from your AI");
     expect(signInHtml).toContain("Copy AI prompt");
     expect(signInHtml).toContain("Connect Google (Gmail &amp; Calendar)");

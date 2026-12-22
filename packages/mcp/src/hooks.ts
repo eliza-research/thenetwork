@@ -53,10 +53,18 @@ export interface SavedProfileFields {
   interests: unknown;
   neighborhood: unknown;
   homeCity: unknown;
+  waitlistCity?: unknown;
+  dealbreakers?: unknown;
   redLines?: unknown;
   tags?: readonly StructuredTagRecord[] | unknown;
   workModes?: MemberWorkModes;
   exchangeEnabled?: boolean;
+}
+
+export interface ConnectedGoogleView {
+  connected: boolean;
+  lastSyncedAt?: string;
+  connectUrl: string;
 }
 
 export interface ListingDraftInput {
@@ -183,6 +191,7 @@ export interface PlatformHooks {
   setAvailability?(personId: string, app: McpAppId, phoneKey: string, input: SetAvailabilityInput): Promise<{ ok: boolean; summary?: string; error?: string }>;
   setRedLines?(personId: string, app: McpAppId, phoneKey: string, input: SetRedLinesInput): Promise<{ ok: boolean; redLines?: string[]; error?: string }>;
   memberDomains?(personId: string, app: McpAppId, phoneKey: string): Promise<MemberDomainsView | undefined>;
+  googleConnection?(personId: string, app: McpAppId, phoneKey: string): Promise<ConnectedGoogleView | undefined>;
   manageDomains?(personId: string, app: McpAppId, phoneKey: string, input: ManageDomainsInput): Promise<ManageDomainsResult>;
   lookingFor?(personId: string, app: McpAppId, phoneKey: string): Promise<LookingForView | undefined>;
   changeLookingFor?(personId: string, app: McpAppId, phoneKey: string, grantId: string, ref: string, change: LookingForChange): Promise<LookingForResult>;
@@ -223,6 +232,7 @@ export interface PlatformParts {
   setAvailability?: (personId: string, app: McpAppId, phoneKey: string, input: SetAvailabilityInput) => Promise<{ ok: boolean; summary?: string; error?: string }>;
   setRedLines?: (personId: string, app: McpAppId, phoneKey: string, input: SetRedLinesInput) => Promise<{ ok: boolean; redLines?: string[]; error?: string }>;
   memberDomains?: (personId: string, app: McpAppId, e164: string) => Promise<MemberDomainsView | undefined>;
+  googleConnection?: (personId: string, app: McpAppId, e164: string) => Promise<ConnectedGoogleView | undefined>;
   manageDomains?: (personId: string, app: McpAppId, e164: string, input: ManageDomainsInput) => Promise<ManageDomainsResult>;
   leakContext?: (personId: string, app: McpAppId, e164: string) => Promise<LeakContext | undefined>;
   lookingFor?: (personId: string, app: McpAppId, e164: string) => Promise<LookingForView | undefined>;
@@ -396,6 +406,20 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
     } : {}),
     ...(p.updates ? { updates: p.updates } : {}),
     ...(p.assistantLinked ? { assistantLinked: p.assistantLinked } : {}),
+    ...(p.googleConnection ? {
+      googleConnection: async (personId: string, id: McpAppId, key: string) => {
+        const app = p.app(id);
+        const e164 = await ownerE164(personId, key);
+        if (!app || !e164) return undefined;
+        const own = await p.accounts.activeMembership(app, { e164, personId });
+        if (!own || await p.memberHeld?.(app.id, own.membership.memberId)) return undefined;
+        if (await p.accounts.banned(e164, own.person) || await p.accounts.held(e164)) return undefined;
+        if (await p.accounts.hasActiveSafetyHoldOrQuarantine(personId) || await p.store.minorSignalOpen(personId)) return undefined;
+        const known = await p.accounts.knownAges(e164, own.person);
+        if (!canBeMatched(known.effective)) return undefined;
+        return p.googleConnection!(personId, id, e164);
+      },
+    } : {}),
     async status(personId, id, key) {
       const app = p.app(id);
       if (!app) return "not_joined";
@@ -468,6 +492,8 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
       const exchangeEnabled = isAdult && id === "ntwrk" ? rawExchange : undefined;
       return {
         firstName, about: profile.about, interests: profile.interests, neighborhood: profile.neighborhood, homeCity: profile.homeCity,
+        ...(profile.waitlistCity !== undefined ? { waitlistCity: profile.waitlistCity } : {}),
+        ...(profile.dealbreakers !== undefined ? { dealbreakers: profile.dealbreakers } : {}),
         ...(profile.redLines !== undefined ? { redLines: profile.redLines } : {}),
         ...(filteredTags.length ? { tags: filteredTags } : {}),
         ...(workModes !== undefined ? { workModes } : {}),

@@ -3,19 +3,24 @@ import { MINUTE, SimClock } from "@thenetwork/core";
 import { styleViolations } from "../../core/src/smsCopy.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
+import { svcSign } from "../../core/src/svc/svc-auth.ts";
+import { TURN_PATH, type TurnRequest, type TurnResponse } from "../../core/src/svc/contract.ts";
 import { dropTestDb, pgAvailable, testDb } from "../../db/test/pg.ts";
-import { APPS, prefixedAppDomain } from "../../platform/src/apps.ts";
+import { APPS, enrollmentApps, prefixedAppDomain } from "../../platform/src/apps.ts";
 import { DryRunAdapter } from "../service/channel.ts";
 import {
   enrolledText,
   googleConnectionCommand,
+  LOOKING_FOR_ASK,
+  LOOKING_FOR_ASK_MINOR,
   NetworkService,
   parseJoinText,
   WEBHOOK_PATH,
   zipHomeOf,
 } from "../service/service.ts";
+import { extractMemberDealbreakers, networkQaCommand } from "../service/member-command.ts";
 import { participationCommand } from "../service/participation-controls.ts";
-import { brandOf, copyFor } from "../src/copy.ts";
+import { brandOf, copyFor, ELIZA_NOTICE } from "../src/copy.ts";
 
 const T = 300_000;
 const START = Date.UTC(2026, 11, 22, 5, 0, 0); // 2026-12-22
@@ -90,11 +95,18 @@ describe("simplified adult onboarding: birth year, zip code, domain prefix, and 
       name: "Sam",
     });
 
-    // Non-launch US ZIP -> invalidHome
+    // Non-launch US ZIP -> invalidHome + requestedLocation for friendly city-waitlist capture
     expect(parseJoinText("Sam, 1995, 98101", [], true, DAY_KEY)).toEqual({
       age: 30,
       name: "Sam",
       invalidHome: true,
+      requestedLocation: "98101",
+    });
+    expect(parseJoinText("Konstantin, 1990, Berlin", [], true, DAY_KEY)).toEqual({
+      age: 35,
+      name: "Konstantin",
+      invalidHome: true,
+      requestedLocation: "Berlin",
     });
   });
 
@@ -118,7 +130,7 @@ describe("simplified adult onboarding: birth year, zip code, domain prefix, and 
     expect(participationCommand("unpause my matches")).toEqual({ kind: "mode", pause: false });
   });
 
-  test("adult 18+ joinAsk and enrolledText pass SMS style rules cleanly", () => {
+  test("adult 18+ joinAsk, LOOKING_FOR_ASK, and enrolledText pass SMS style rules with zero sister-app URLs or dead ends", () => {
     for (const app of Object.values(APPS)) {
       const c = copyFor(brandOf(app));
       expect(c.joinAsk(18)).toContain("year born");
@@ -126,12 +138,79 @@ describe("simplified adult onboarding: birth year, zip code, domain prefix, and 
       expect(styleViolations(c.joinAsk(18), { firstContact: true })).toEqual([]);
       expect(styleViolations(c.invited(18), { firstContact: true })).toEqual([]);
     }
-    const enrolled = enrolledText([APPS.career], true);
-    expect(enrolled).toContain("no need to type app names");
-    expect(enrolled).toContain("What are you hoping to find right now");
-    expect(enrolled).toContain("build your profile faster at https://ntwrk.party/connect");
-    expect(enrolled).not.toContain("Gmail");
-    expect(styleViolations(enrolled, { contactAllow: ["https://ntwrk.party/connect"] })).toEqual([]);
+    expect(LOOKING_FOR_ASK).not.toMatch(/friends\.help|slop\.date|peon\.biz|Each app you pick|Message frequency varies/i);
+    expect(LOOKING_FOR_ASK_MINOR).not.toMatch(/\b(love|work|dating|both)\b|friends\.help|slop\.date|peon\.biz|Each app you pick|Message frequency varies/i);
+    expect(styleViolations(LOOKING_FOR_ASK)).toEqual([]);
+    expect(styleViolations(LOOKING_FOR_ASK_MINOR)).toEqual([]);
+
+    for (const subset of [[APPS.career], [APPS.friendship, APPS.career], [APPS.friendship, APPS.love, APPS.career]]) {
+      const enrolled = enrolledText(subset, true);
+      expect(enrolled).toContain("double opt-in");
+      expect(enrolled).toContain("https://ntwrk.party/connect");
+      expect(enrolled).not.toMatch(/friends\.help|slop\.date|peon\.biz|Gmail|solo idea|another service/i);
+      expect(styleViolations(enrolled, { contactAllow: ["https://ntwrk.party/connect"] })).toEqual([]);
+    }
+  });
+
+  test("natural-language lane selection and live Network Q&A parsers handle casual phrasing safely without false positives", () => {
+    // Casual positive lane selections
+    expect(enrollmentApps("friends and work")).toEqual(["friendship", "career"]);
+    expect(enrollmentApps("just friends")).toEqual(["friendship"]);
+    expect(enrollmentApps("mostly friends")).toEqual(["friendship"]);
+    expect(enrollmentApps("looking for dates")).toEqual(["love"]);
+    expect(enrollmentApps("open to friends and career")).toEqual(["friendship", "career"]);
+    expect(enrollmentApps("both friends and work")).toEqual(["friendship", "career"]);
+    expect(enrollmentApps("all of it")).toEqual(["friendship", "love", "career"]);
+    expect(enrollmentApps("mix")).toEqual(["friendship", "love", "career"]);
+    expect(enrollmentApps("a mix")).toEqual(["friendship", "love", "career"]);
+    expect(enrollmentApps("everything")).toEqual(["friendship", "love", "career"]);
+    expect(enrollmentApps("FRIENDSHIP")).toEqual(["friendship"]);
+    expect(enrollmentApps("LOVE")).toEqual(["love"]);
+    expect(enrollmentApps("CAREER")).toEqual(["career"]);
+    expect(enrollmentApps("ALL THREE")).toEqual(["friendship", "love", "career"]);
+    // Strict consent safety preserved on questions, hedges, negations, and prose
+    expect(enrollmentApps("I'm not interested at all")).toEqual([]);
+    expect(enrollmentApps("Friends?")).toEqual([]);
+    expect(enrollmentApps("A job")).toEqual([]);
+    expect(enrollmentApps("Maybe dating later.")).toEqual([]);
+    expect(enrollmentApps("No work, friends, dating")).toEqual([]);
+    expect(enrollmentApps("My friend asked me to type dating")).toEqual([]);
+    expect(enrollmentApps("both")).toEqual([]);
+
+    // Live Network Q&A positive matches
+    expect(networkQaCommand("how many people are in the network?")).toEqual({ kind: "stats" });
+    expect(networkQaCommand("how many users?")).toEqual({ kind: "stats" });
+    expect(networkQaCommand("anyone near me?")).toEqual({ kind: "stats" });
+    expect(networkQaCommand("who's in SF?")).toEqual({ kind: "stats", city: "sf" });
+    expect(networkQaCommand("how many people are in NYC?")).toEqual({ kind: "stats", city: "nyc" });
+    expect(networkQaCommand("how does this work?")).toEqual({ kind: "how_it_works" });
+    expect(networkQaCommand("what can you do?")).toEqual({ kind: "how_it_works" });
+    expect(networkQaCommand("what do I do next?")).toEqual({ kind: "how_it_works" });
+    expect(networkQaCommand("how do I invite a friend?")).toEqual({ kind: "invite_vouch" });
+    expect(networkQaCommand("can I add my friend?")).toEqual({ kind: "invite_vouch" });
+    expect(networkQaCommand("how do I vouch a friend?")).toEqual({ kind: "invite_vouch" });
+
+    // Never intercept normal matching requests, roster privacy questions, or named invites
+    expect(networkQaCommand("find me a climbing buddy")).toBeUndefined();
+    expect(networkQaCommand("set up a dinner")).toBeUndefined();
+    expect(networkQaCommand("anyone up for coffee?")).toBeUndefined();
+    expect(networkQaCommand("actually I'm down to meet some local friends for coffee or golf")).toBeUndefined();
+    expect(networkQaCommand("Who else has joined the network?")).toBeUndefined();
+    expect(networkQaCommand("What is the network?")).toBeUndefined();
+    expect(networkQaCommand("what can you do for me?")).toBeUndefined();
+    expect(networkQaCommand("Invite my friend Maya")).toBeUndefined();
+    expect(networkQaCommand("VOUCH +12125550199")).toBeUndefined();
+
+    // A contrast clause about the member is not a dealbreaker item.
+    expect(extractMemberDealbreakers("Dealbreakers: smokers, but I love dogs")).toEqual(["smokers"]);
+    expect(extractMemberDealbreakers("don't match me with smokers but I do love coffee")).toEqual(["smokers"]);
+    expect(extractMemberDealbreakers("what I don't want is smokers, however I love dogs")).toEqual(["smokers"]);
+    expect(extractMemberDealbreakers("Dealbreakers: no smokers, loud clubs, small talk"))
+      .toEqual(["no smokers", "loud clubs", "small talk"]);
+    // Saying there are no dealbreakers saves nothing, however it is explained.
+    expect(extractMemberDealbreakers("Dealbreakers: none, smokers are fine")).toEqual([]);
+    expect(extractMemberDealbreakers("Dealbreakers: nothing \u2014 drinkers welcome")).toEqual([]);
+    expect(extractMemberDealbreakers("Dealbreakers: no smokers, loud clubs")).toEqual(["no smokers", "loud clubs"]);
   });
 });
 
@@ -248,8 +327,10 @@ describe.skipIf(!pgAvailable)("simplified onboarding + unified flow + Google sta
     expect(careerMember.home_area).toBe("SoHo / NoHo");
 
     const afterEnroll = (await outboundBodies(ntwrkMember.id)).at(-1)!;
-    expect(afterEnroll).toContain("no need to type app names");
-    expect(afterEnroll).toContain("What are you hoping to find right now");
+    expect(afterEnroll).toContain("You're set for work right here.");
+    expect(afterEnroll).toContain("double opt-in");
+    expect(afterEnroll).toContain("https://ntwrk.party/connect");
+    expect(afterEnroll).not.toMatch(/friends\.help|slop\.date|peon\.biz|solo idea|another service/i);
 
     // Next message enters q1 directly (no second "Hi Odi, I'm the Network's agent (an AI)" wall)
     // and skips the neighborhood question because 10012 already supplied SoHo / NoHo!
@@ -293,6 +374,8 @@ describe.skipIf(!pgAvailable)("simplified onboarding + unified flow + Google sta
     const kid = newPhone();
     expect(await sendText(s, clock, kid, "hi")).toBe("join_asked");
     expect(await sendText(s, clock, kid, "Sam, 2011, 10012")).toBe("under_age");
+    expect(directs.at(-1)!.body).toContain("at least 18");
+    expect(directs.at(-1)!.body).not.toContain("at least 13");
     expect(await memberRow("ntwrk", kid)).toBeUndefined();
   }, T);
 
@@ -348,5 +431,353 @@ describe.skipIf(!pgAvailable)("simplified onboarding + unified flow + Google sta
     const sfBody = await resSf.json() as { ok: boolean; items: Array<{ city: string; topic: string; asks: number }> };
     expect(sfBody.items).toHaveLength(1);
     expect(sfBody.items[0]).toMatchObject({ city: "sf", topic: "rust hardware cofounder", asks: 1 });
+  }, T);
+
+  test("Daniel's exact signed-turn journey (hi -> Daniel, 1968, 94505 -> Skip -> live Q&A -> casual chat) + casual friends-and-work lane pick", async () => {
+    const clock = new SimClock(START);
+    const turnSecret = "synthetic-daniel-onboarding-turn-secret-20261222";
+    const s = new NetworkService({
+      url,
+      clock,
+      instance: "daniel-journey",
+      log: () => {},
+      env: { PLATFORM_ENV: "dev", NETWORK_ALLOW_MINORS: "0", SERVICE_TURN_SECRET: turnSecret, NETWORK_VOUCHING_MODE: "soft_priority_vouch" },
+      networks: [
+        { id: "ntwrk:nyc", matchingEnabled: false },
+        { id: "ntwrk:sf", matchingEnabled: false },
+        { id: "friendship:nyc", matchingEnabled: true },
+        { id: "friendship:sf", matchingEnabled: true },
+        { id: "love:nyc", matchingEnabled: true },
+        { id: "love:sf", matchingEnabled: true },
+        { id: "career:nyc", matchingEnabled: true },
+        { id: "career:sf", matchingEnabled: true },
+      ],
+      devMatching: ["friendship:nyc", "friendship:sf", "love:nyc", "love:sf", "career:nyc", "career:sf"],
+      tokens: "admin:adm-tok",
+      webhookSecret: SECRET,
+      network: { seed: 1 },
+      adapter: () => new DryRunAdapter(() => {}),
+    });
+    open.push(s);
+    await s.start();
+
+    let seq = 0;
+    const postSigned = async (from: string, text: string): Promise<TurnResponse> => {
+      const id = `dan_${++seq}`;
+      const payload: TurnRequest = {
+        messageId: id,
+        channel: "blooio",
+        from,
+        to: null,
+        text,
+        transport: "imessage",
+        receivedAt: clock.now(),
+      };
+      const raw = JSON.stringify(payload);
+      const headers = await svcSign(turnSecret, { method: "POST", path: TURN_PATH, id, body: raw, nowS: Math.floor(clock.now() / 1000) });
+      const res = await s.fetch(new Request(`http://127.0.0.1${TURN_PATH}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body: raw,
+      }));
+      expect(res.status).toBe(200);
+      clock.advance(MINUTE);
+      return res.json() as Promise<TurnResponse>;
+    };
+
+    const expectHandled = (res: TurnResponse) => {
+      expect(res.outcome).toBe("handled");
+      if (res.outcome !== "handled") throw new Error(`Expected handled turn, got ${res.outcome}`);
+      return res;
+    };
+
+    // Seed a second Bay Area member first so Daniel's live stats reflect multiple real SF members (without leaking their name!).
+    const ryan = newPhone();
+    await postSigned(ryan, "hi");
+    await postSigned(ryan, "Ryan, 1980, 94558");
+    await postSigned(ryan, "friends and work");
+
+    // 1. Daniel Turn 1: single warm bubble (NO ELIZA_NOTICE double legal wall!)
+    const daniel = newPhone();
+    const t1 = expectHandled(await postSigned(daniel, "hi"));
+    expect(t1.replies).toHaveLength(1);
+    expect(t1.replies[0]).not.toBe(ELIZA_NOTICE);
+    expect(t1.replies[0]).toContain("Eliza");
+    expect(t1.replies[0]).toContain("year born, and zip code");
+    expect(t1.replies[0]).toContain("STOP");
+    expect(t1.replies[0]).not.toMatch(/friends\.help|slop\.date|peon\.biz|Nothing changes for you/i);
+    expect(styleViolations(t1.replies[0]!, { firstContact: true })).toEqual([]);
+
+    // 2. Daniel Turn 2: clean conversational lane ask (ZERO sister-app URLs, ZERO duplicate carrier wall!)
+    const t2 = expectHandled(await postSigned(daniel, "Daniel, 1968, 94505"));
+    expect(t2.replies).toHaveLength(1);
+    expect(t2.replies[0]).toContain("Hi Daniel, you’re in The Network.");
+    expect(t2.replies[0]).toContain("friends, dating, work, or a mix");
+    expect(t2.replies[0]).not.toMatch(/friends\.help|slop\.date|peon\.biz|Each app you pick|Message frequency varies|solo idea/i);
+    expect(styleViolations(t2.replies[0]!)).toEqual([]);
+
+    const danielRow = (await memberRow("ntwrk", daniel))!;
+    expect(danielRow.home_city).toBe("sf");
+    expect(danielRow.age).toBe(57);
+
+    // 3. Daniel Turn 3: Skip -> warm honest Index-style welcome (ZERO "solo idea" dead end & no overpromise while 0 lanes on!)
+    const t3 = expectHandled(await postSigned(daniel, "Skip"));
+    expect(t3.replies).toHaveLength(1);
+    expect(t3.replies[0]).toContain("no lane turned on yet");
+    expect(t3.replies[0]).toContain("turn on friends, dating, or work");
+    expect(t3.replies[0]).toContain("double opt-in");
+    expect(t3.replies[0]).toContain("https://ntwrk.party/connect");
+    expect(t3.replies[0]).not.toMatch(/solo idea|another service|friends\.help|slop\.date|peon\.biz/i);
+    expect(styleViolations(t3.replies[0]!, { contactAllow: ["https://ntwrk.party/connect"] })).toEqual([]);
+
+    // 4. Daniel Turn 4: Live Network Q&A ("how many people are in the network?") -> real counts, ZERO PII/names!
+    const t4 = expectHandled(await postSigned(daniel, "how many people are in the network?"));
+    expect(t4.replies).toHaveLength(1);
+    expect(t4.replies[0]).toMatch(/\d+ active members overall/);
+    expect(t4.replies[0]).toContain("the Bay Area");
+    expect(t4.replies[0]).toContain("VOUCH");
+    expect(t4.replies[0]).toContain("https://ntwrk.party");
+    expect(t4.replies[0]).not.toMatch(/Ryan|Daniel/i);
+    expect(styleViolations(t4.replies[0]!, { contactAllow: ["https://ntwrk.party"] })).toEqual([]);
+
+    // 5. Daniel Turn 5: "how does this work?" -> clear human explanation
+    const t5 = expectHandled(await postSigned(daniel, "how does this work?"));
+    expect(t5.replies).toHaveLength(1);
+    expect(t5.replies[0]).toContain("https://ntwrk.party/connect");
+    expect(t5.replies[0]).toContain("SHOW MY NETWORK PROFILE");
+    expect(t5.replies[0]).not.toMatch(/solo idea|PLAN FOR ME/i);
+    expect(styleViolations(t5.replies[0]!, { contactAllow: ["https://ntwrk.party/connect"] })).toEqual([]);
+
+    // 6. Daniel Turn 6: "how do I invite a friend?" -> plain-English vouch + share instructions
+    const t6 = expectHandled(await postSigned(daniel, "how do I invite a friend?"));
+    expect(t6.replies).toHaveLength(1);
+    expect(t6.replies[0]).toContain("VOUCH +1...");
+    expect(t6.replies[0]).toContain("https://ntwrk.party");
+    expect(styleViolations(t6.replies[0]!, { contactAllow: ["https://ntwrk.party"] })).toEqual([]);
+
+    // 7. Daniel Turn 7: Casual freeform chat after Skip -> goes straight to open chat, NO duplicate welcome wall!
+    const t7 = await postSigned(daniel, "actually I'm down to meet some local friends for coffee or golf");
+    expect(t7.outcome).toBe("open");
+    if (t7.outcome !== "open") throw new Error("Expected open turn");
+    expect(t7.context.singlePlayer).toBe(false);
+
+    // 8. Casual natural-language lane pick ("friends and work") enrolls both friendship + career cleanly
+    const odi = newPhone();
+    await postSigned(odi, "hey");
+    await postSigned(odi, "Odi, 1996, 10012");
+    const lanePick = expectHandled(await postSigned(odi, "friends and work"));
+    expect(lanePick.replies).toHaveLength(1);
+    expect(lanePick.replies[0]).toContain("You're set for friends and work right here.");
+    expect(lanePick.replies[0]).toContain("https://ntwrk.party/connect");
+    expect(lanePick.replies[0]).not.toMatch(/friends\.help|slop\.date|peon\.biz|solo idea/i);
+    expect(await memberRow("friendship", odi)).toBeDefined();
+    expect(await memberRow("career", odi)).toBeDefined();
+    expect(await memberRow("love", odi)).toBeUndefined();
+
+    // 9. Signed 18+ age-refusal copy says "at least 18" (never "at least 13") under NETWORK_ALLOW_MINORS=0
+    const minorSigned = newPhone();
+    await postSigned(minorSigned, "hi");
+    const minorRefusal = expectHandled(await postSigned(minorSigned, "Sam, 2011, 10012"));
+    expect(minorRefusal.replies).toHaveLength(1);
+    expect(minorRefusal.replies[0]).toContain("at least 18");
+    expect(minorRefusal.replies[0]).not.toContain("at least 13");
+    expect(await memberRow("ntwrk", minorSigned)).toBeUndefined();
+
+    // 10. SKILL.md `join network <draft>` emits ONE single bubble on Turn 2 (no competing welcome/question wall, replyIds.length === 1)
+    //     while still saving and learning the member's draft!
+    const taylor = newPhone();
+    const draftT1 = expectHandled(await postSigned(taylor, "join network Looking for coffee chats, climbing buddies, and product builders in SoHo."));
+    expect(draftT1.replies).toHaveLength(1);
+    expect(draftT1.replies[0]).toContain("Got your draft.");
+    const draftT2 = expectHandled(await postSigned(taylor, "Taylor, 1994, 10012"));
+    expect(draftT2.replies).toHaveLength(1);
+    expect(draftT2.replyIds).toHaveLength(1);
+    expect(draftT2.replies[0]).toContain("Hi Taylor, you’re in The Network — got your note.");
+    expect(draftT2.replies[0]).toContain("friends, dating, work, or a mix");
+    expect(draftT2.replies[0]).not.toContain("I'm the Network's agent");
+    expect(draftT2.replies[0]).not.toContain("STOP");
+    expect(styleViolations(draftT2.replies[0]!)).toEqual([]);
+    const [taylorMembership] = await sql<{ about: string | null }[]>`
+      select m.profile->>'about' as about from platform.memberships m
+      join platform.phone_identities ph on ph.person_id = m.person_id
+      where m.app_id = 'ntwrk' and ph.e164 = ${taylor}
+    `;
+    expect(taylorMembership?.about).toContain("climbing buddies");
+  }, T);
+
+  test("pre-signup Turn 2+ replies ('huh?', 'is it free?', 'what cities?', live LLM) never repeat Turn 1 verbatim", async () => {
+    const clock = new SimClock(START);
+    const { s, directs } = createService(clock);
+    await s.start();
+
+    const curious = newPhone();
+    expect(await sendText(s, clock, curious, "hey")).toBe("join_asked");
+    const turn1 = directs.at(-1)!.body;
+    expect(turn1).toContain("Hey, I'm Eliza");
+
+    // Turn 2 "huh?" must NOT copy-paste Turn 1 verbatim!
+    expect(await sendText(s, clock, curious, "huh?")).toBe("join_asked");
+    const turn2 = directs.at(-1)!.body;
+    expect(turn2).not.toBe(turn1);
+    expect(turn2).toContain("quick version");
+    expect(turn2).not.toContain("Msg & data rates");
+    expect(styleViolations(turn2)).toEqual([]);
+
+    // Turn 3 "is it free?" answers price naturally
+    expect(await sendText(s, clock, curious, "is it free?")).toBe("join_asked");
+    const turn3 = directs.at(-1)!.body;
+    expect(turn3).toContain("Totally free to join");
+    expect(styleViolations(turn3)).toEqual([]);
+
+    // Turn 4 "what cities?" answers cities naturally
+    expect(await sendText(s, clock, curious, "what cities are you in?")).toBe("join_asked");
+    const turn4 = directs.at(-1)!.body;
+    expect(turn4).toContain("New York");
+    expect(turn4).toContain("SF / Bay Area");
+    expect(styleViolations(turn4)).toEqual([]);
+
+    // Turn 5 "how many people?" gives live privacy-safe stats
+    expect(await sendText(s, clock, curious, "how many people are in the network?")).toBe("join_asked");
+    const turn5 = directs.at(-1)!.body;
+    expect(turn5).toMatch(/live and (?:just getting started|growing)/i);
+    expect(turn5).toContain("double opt-in");
+    expect(styleViolations(turn5)).toEqual([]);
+
+    // Zero DB rows persisted before age check
+    expect(await memberRow("ntwrk", curious)).toBeUndefined();
+
+    // Live preJoinLlm integration + safety guardrail fallback (rejects sister domains & JSON)
+    let llmOut = "Totally fair! Think of me as your text-only intro friend — double opt-in only, nothing public. Drop your first name, birth year, and zip if you want to try it.";
+    const llmDirects: string[] = [];
+    const sLlm = new NetworkService({
+      url,
+      clock,
+      instance: "prejoin-llm",
+      log: () => {},
+      env: { PLATFORM_ENV: "dev", NETWORK_ALLOW_MINORS: "0" },
+      networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "friendship:nyc", matchingEnabled: true }],
+      devMatching: ["friendship:nyc"],
+      webhookSecret: SECRET,
+      preJoinLlm: { chat: async () => llmOut },
+      adapter: () => {
+        const a = new DryRunAdapter(() => {});
+        a.direct = async (_to, body) => { llmDirects.push(body); return "dry_run"; };
+        return a;
+      },
+    });
+    open.push(sLlm);
+    await sLlm.start();
+
+    const llmPhone = newPhone();
+    expect(await sendText(sLlm, clock, llmPhone, "hey")).toBe("join_asked");
+    expect(llmDirects.at(-1)!).toContain("Hey, I'm Eliza"); // Turn 1 always keeps 10DLC disclosure!
+
+    expect(await sendText(sLlm, clock, llmPhone, "huh?")).toBe("join_asked");
+    expect(llmDirects.at(-1)!).toContain("Think of me as your text-only intro friend");
+
+    // Unsafe LLM reply naming slop.date gets rejected & falls back cleanly
+    llmOut = "Check out slop.date for dating!";
+    expect(await sendText(sLlm, clock, llmPhone, "wait really?")).toBe("join_asked");
+    expect(llmDirects.at(-1)!).not.toContain("slop.date");
+    expect(llmDirects.at(-1)!).toContain("No pressure at all");
+  }, T);
+
+  test("international/non-launch city joins cleanly in waitlist mode (logs /ops/unmet-asks) and dealbreakers save to profile + facets", async () => {
+    const clock = new SimClock(START);
+    const { s } = createService(clock);
+    await s.start();
+
+    // 1. Konstantin in Berlin joins cleanly in city-waitlist mode (not bounced at the door!)
+    const konstantin = newPhone();
+    expect(await sendText(s, clock, konstantin, "hi")).toBe("join_asked");
+    expect(await sendText(s, clock, konstantin, "Konstantin, 1990, Berlin")).toBe("joined");
+    const kMember = (await memberRow("ntwrk", konstantin))!;
+    expect(kMember).toBeDefined();
+    const kWelcome = (await outboundBodies(kMember.id)).at(-1)!;
+    expect(kWelcome).toContain("Hi Konstantin, you’re in The Network");
+    expect(kWelcome).toContain("Berlin");
+    expect(kWelcome).toContain("expansion waitlist");
+    expect(kWelcome).toContain("dealbreakers");
+    expect(kWelcome).toContain("https://ntwrk.party/connect");
+    expect(styleViolations(kWelcome, { contactAllow: ["https://ntwrk.party/connect"] })).toEqual([]);
+
+    // 2. Berlin shows up automatically in GET /ops/unmet-asks!
+    const unmetRes = await s.fetch(new Request("http://127.0.0.1/ops/unmet-asks?days=14&city=berlin", {
+      headers: { authorization: "Bearer adm-tok" },
+    }));
+    expect(unmetRes.status).toBe(200);
+    const unmetBody = await unmetRes.json() as { ok: boolean; items: Array<{ city: string; category: string; topic: string; asks: number }> };
+    expect(unmetBody.items).toEqual([
+      expect.objectContaining({
+        city: "berlin",
+        category: "city_waitlist",
+        topic: "City expansion: Berlin",
+        asks: 1,
+      }),
+    ]);
+
+    // 3. Kelly's dealbreakers save cleanly into profile + network.facets and appear in SHOW MY NETWORK PROFILE
+    expect(await sendText(s, clock, konstantin, "Dealbreakers: no smokers, loud clubs, small talk")).toBe("handled");
+    const dbReply = (await outboundBodies(kMember.id)).at(-1)!;
+    expect(dbReply).toContain("saved your dealbreakers");
+    expect(dbReply).toContain("no smokers");
+    expect(styleViolations(dbReply)).toEqual([]);
+
+    expect(await sendText(s, clock, konstantin, "SHOW MY NETWORK PROFILE")).toBe("handled");
+    const prof = (await outboundBodies(kMember.id)).at(-1)!;
+    expect(prof).toContain("Konstantin · 35 · Berlin (waitlist)");
+    expect(prof).toContain("Dealbreakers: no smokers, loud clubs, small talk");
+
+    // Verify boundary facets were written under FORCE RLS for the match judge
+    const facetRows = await s.runtimeFor("ntwrk")!.scoped(tx => tx<{ kind: string; value: string }[]>`
+      select kind, value from network.facets where app_id = 'ntwrk' and member_id = ${kMember.id} and kind = 'boundary' order by value asc
+    `);
+    expect(facetRows.map(r => r.value)).toEqual(["loud clubs", "no smokers", "small talk"]);
+  }, T);
+
+  test("soft_priority_vouch turns off cold growth pings and handles friend invites in one clean step without SKILL.md#invite or CONFIRM INVITE", async () => {
+    const clock = new SimClock(Date.UTC(2026, 3, 18, 16, 0));
+    const s = new NetworkService({
+      url,
+      clock,
+      vouchingMode: "soft_priority_vouch",
+      adapter: () => new DryRunAdapter(() => {}),
+      networks: [
+        { id: "ntwrk:nyc", matchingEnabled: false },
+        { id: "friendship:nyc", matchingEnabled: true },
+      ],
+      network: { seed: 11 },
+      tokens: "admin:adm-tok",
+      webhookSecret: SECRET,
+      env: { PLATFORM_ENV: "dev" },
+      log: () => {},
+    });
+    open.push(s);
+    await s.start();
+
+    // Cold growth pings are off by default in soft_priority_vouch launch mode.
+    expect((s.runtimeFor("ntwrk")!.net as unknown as { opts: { growth: boolean } }).opts.growth).toBe(false);
+
+    const phone = newPhone();
+    expect(await sendText(s, clock, phone, "hi")).toBe("join_asked");
+    expect(await sendText(s, clock, phone, "Nubs, 1995, 10001")).toBe("joined");
+    expect(await sendText(s, clock, phone, "friends")).toBe("handled");
+    const member = (await memberRow("ntwrk", phone))!;
+
+    // Asking to invite Shaw answers immediately in 1 step with a clean human link (never interrogation / CONFIRM INVITE / SKILL.md#invite)
+    expect(await sendText(s, clock, phone, "Invite my friend Shaw")).toBe("handled");
+    const invReply = (await outboundBodies(member.id)).at(-1)!;
+    expect(invReply).toContain("Shaw");
+    expect(invReply).toContain("https://ntwrk.party");
+    expect(invReply).toContain("VOUCH");
+    expect(invReply).not.toContain("How long and how well");
+    expect(invReply).not.toContain("CONFIRM INVITE");
+    expect(invReply).not.toContain("SKILL.md#invite=");
+
+    // Stale CONFIRM INVITE from an older session also resolves cleanly without SKILL.md#invite=
+    expect(await sendText(s, clock, phone, "CONFIRM INVITE")).toBe("handled");
+    const confirmReply = (await outboundBodies(member.id)).at(-1)!;
+    expect(confirmReply).toContain("https://ntwrk.party");
+    expect(confirmReply).not.toContain("SKILL.md#invite=");
   }, T);
 });

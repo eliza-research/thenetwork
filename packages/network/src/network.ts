@@ -23,7 +23,7 @@ import {
   CITY_TZ, cityTimezone, computeFollowupTimestamp, DAY, directAgreementIdiom, evaluateArrivalRelaySafe, evaluateBackupPivotV2, evaluateContactExternalProspect, evaluateDensityTier,
   evaluateExternalSourcingTrigger, evaluateFollowupSend, evaluateVenueQuarantine, evaluateVenueRedLines, extractMemberRedLines, fromLocal, HOUR, isAppId, isCareerDomain, isCity, isLoveDomain, isDevLoopbackUrl, isFriendshipDomain, isLaunchCity, isLoopbackHostname, isMinor,
   isNameOnlyVenueListing, isOwnCalendarIcsUrl, isVenueAlcoholCentric, isVenueAllAges, isVenueOpenAt, localParts, LeakGuard, MINUTE, pickPrimaryAndBackupVenue, proposeTopOne, quoteStillOpen, rejectAndPivot, rerankTopVenuesWithLLM,
-  seedVenuesForCity, selectWorkIntroChannel, TAG_BY_ID, timeZoneOf, UNDER_MIN_AGE_DECLINE, validAge, venueHardEligible,
+  seedVenuesForCity, selectWorkIntroChannel, TAG_BY_ID, timeZoneOf, UNDER_18_AGE_DECLINE, UNDER_MIN_AGE_DECLINE, validAge, venueHardEligible,
   type ArrivalState, type Category, type City, type CityId, type ContactExternalProspectInput, type DensityTier, type ExternalEventDraft, type ExternalQuorumDecision, type Facet, type Intent,
   type LaunchCity, type LeakOptions, type LLM, type MemberId, type MemberVenuePrefs, type NetworkEvent,
   type ParticipationState, type PivotFilterOptions, type Preferences, type Presence, type PrimaryBackupVenuePick, type Proposal, type ReliabilityEvidence,
@@ -2001,6 +2001,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     if (m.stage === "new") {
       if (body.trim() && !msg.keyword) this.learnFrom(m, body);
+      if (this.turnSilentMcp) return;
       return this.welcome(m);
     }
     if (m.stage === "age" && this.afterAgeQuestion(m, known !== undefined)) return;
@@ -3018,7 +3019,9 @@ export class ConsentNetwork implements NetworkUnderTest {
     const isSpanish = Boolean(inboundBody && isSpanishText(inboundBody));
     const decline = isSpanish
       ? (this.app.brand.underAgeEs ?? underMinAgeDeclineEs(this.app.id === "ntwrk" ? "the Network" : this.app.name, Math.max(13, this.app.minJoinAge)))
-      : (this.app.id === "ntwrk" ? UNDER_MIN_AGE_DECLINE : this.app.brand.underAge);
+      : (this.app.id === "ntwrk"
+        ? (this.app.minJoinAge >= ADULT_AGE ? UNDER_18_AGE_DECLINE : UNDER_MIN_AGE_DECLINE)
+        : this.app.brand.underAge);
     if (currentDanger) this.safetyReply(m, decline, true);
     else this.send(m, decline, { type: "info" }, "safety");
     this.counters.joinDeclined++;
@@ -3475,8 +3478,11 @@ export class ConsentNetwork implements NetworkUnderTest {
       m.stage = "active";
       if (silentMcp) return;
       if (textSignup && this.app.id === "ntwrk" && this.memberReply && this.replyTo === m.id) {
-        const status = (this.matchingEnabled() || this.opts.hubMatchingLive?.()) ? "I’ll ask before an introduction." : "New introductions are paused.";
-        this.ack(m, `That’s enough to get started. ${status} Text PLAN FOR ME for a solo idea.`, { direct: true });
+        const live = this.matchingEnabled() || this.opts.hubMatchingLive?.();
+        const body = live
+          ? "Got it — that's plenty to go on. I'll ping you here when I spot someone worth your time (double opt-in, nothing shared unless you both say yes). Text me anytime."
+          : "Got it — that's plenty to go on. New introductions are paused here right now, though you can chat with me anytime or update what you're looking for.";
+        this.ack(m, body, { direct: true });
       } else this.ack(m, copy.ackLearned);
     };
     const hasArea = Boolean(m.area);
@@ -7854,6 +7860,28 @@ export class ConsentNetwork implements NetworkUnderTest {
     const effectiveObj = explicitSwap || placeRef ? venueObj : undefined;
     if (!effectiveObj && !explicitSwap) return false;
     return [...this.opps.values()].filter(o => eligible(o) && (effectiveObj !== undefined || !o.plan)).length === 1;
+  }
+
+  /**
+   * For open / soft-priority-vouch launch mode: recognizes direct friend invites,
+   * bring-a-friend mentions, replies to legacy growth pings, or stale CONFIRM/CANCEL INVITE
+   * turns, clears any legacy pending invite state, and lets the service answer in one clean turn.
+   */
+  consumeSimpleInviteTurn(memberId: MemberId, body: string): { matched: boolean; friendName?: string } {
+    const trimmed = body.trim();
+    if (!trimmed) return { matched: false };
+    const m = this.members.get(memberId);
+    const bring = parseBringAFriendCommand(trimmed);
+    const direct = directInviteVouch(trimmed);
+    const growthReply = m?.awaiting?.kind === "growth" ? growthFriendFromReply(trimmed) : undefined;
+    const friendName = direct?.firstName ?? bring?.friendName ?? growthReply?.firstName;
+    const staleConfirmOrCancel = /^(?:confirm|cancel)\s+invite\s*[.!]?$/i.test(trimmed);
+    if (!friendName && !staleConfirmOrCancel) return { matched: false };
+    if (m) {
+      if (m.awaiting?.kind === "growth") m.awaiting = undefined;
+      if (m.pendingInviteDraft) m.pendingInviteDraft = undefined;
+    }
+    return { matched: true, ...(friendName ? { friendName } : {}) };
   }
 
   private inviteVouchReply(m: MemberState, body: string, memberInviteReviewReference?: string): SendResult {
@@ -14383,6 +14411,21 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (m.stage !== "new" || m.minor || m.ageUnknown) return;
     m.stage = "q1";
     m.awaiting = { kind: "interview", at: this.now() };
+    this.dirty = true;
+  }
+
+  /**
+   * Mark an adult newcomer as already onboarded (e.g. after skipping lane selection),
+   * so their next casual message goes straight into open conversation instead of firing
+   * a second duplicate welcome wall.
+   */
+  markOnboarded(id: MemberId): void {
+    if (this.declinedIds.has(id)) return;
+    const m = this.member(id);
+    this.syncMember(m);
+    if (m.stage !== "new" || m.minor || m.ageUnknown) return;
+    m.stage = "active";
+    m.awaiting = undefined;
     this.dirty = true;
   }
 
