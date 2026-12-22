@@ -353,7 +353,7 @@ export function parseGigPosting(body: string): GigPostingDraft {
   if (titled) d.category = titled.cat;
   else {
     const category = (named && CATEGORY_HINTS.find(([rx]) => rx.test(named)))
-      || CATEGORY_HINTS.find(([rx]) => rx.test(roleText.replace(/\bfor (?:\d+ )?ice[-\s]cream[-\s]makers?\b/gi, " ")));
+      || CATEGORY_HINTS.find(([rx]) => rx.test(roleText.replace(/\bfor (?:(?:the|a|an|my|our|your|his|her|their) )?(?:\d+ )?ice[-\s]cream[-\s]makers?\b/gi, " ")));
     if (category) d.category = category[1];
   }
   let refusedRemote = false;
