@@ -158,6 +158,17 @@ const LEET: Record<string, string> = { "0": "o", "1": "i", "3": "e", "4": "a", "
 // punctuation it shows ("⠎⠡⠆" is "such;"). The apostrophe shortform
 // o'clock stays literal (it is spelled letter by letter and already
 // folds to "o'clock").
+// The rest of the UEB shortform list is the same shape and leaked the
+// same way: the be- words (⠆⠉ because, ⠆⠋ before, ... ⠆⠽ beyond)
+// folded "bec"/"bef"/"bey", ⠁⠇⠹ although "alth", ⠋⠌ first "fst",
+// ⠍⠡ much "mch", ⠍⠌ must "mst", ⠩⠙ should "shd", ⠏⠻⠓ perhaps
+// "perh", ⠏⠻⠉⠧ perceive "percv" (the plain-letter entries for
+// these never match their real cells), and ⠐⠕⠋ oneself ("onef"),
+// ⠳⠗⠧⠎ ourselves, ⠮⠍⠧⠎ themselves, ⠹⠽⠋ thyself, plus plain
+// ⠭⠎ its and ⠽⠗⠧⠎ yourselves, were missing outright. They expand
+// only standalone under the same boundary proof, so longer words
+// (⠍⠌⠽ musty, ⠆⠋⠗⠑), initialisms and numbers stay clean, and
+// ⠐⠕ "one", ⠳ "out" and ⠮ "the" keep their readings standing alone.
 // The UEB final-letter groupsigns proper are two-cell signs beginning
 // with dots 56 (⠰ ence/ong/ful/ment/tion/ness/ity) or dots 46
 // (⠨ ance/less/ound/ount/sion), used as parts of words and never at a
@@ -235,12 +246,18 @@ const BRAILLE_SHORTFORM: Record<string, string> = {
   "percv": "perceive", "percvg": "perceiving", "qk": "quick", "rcv": "receive",
   "rcvg": "receiving", "rjc": "rejoice", "rjcg": "rejoicing", "sd": "said",
   "shd": "should", "td": "today", "tgr": "together", "tm": "tomorrow", "tn": "tonight",
-  "wd": "would", "yr": "your", "yrf": "yourself",
+  "wd": "would", "xs": "its", "yr": "your", "yrf": "yourself", "yrvs": "yourselves",
 };
 /** Grade-2 shortforms built from a groupsign cell: standalone cells -> word. */
 const BRAILLE_GROUPSIGN_SHORTFORM: Record<string, string> = {
   "⠒⠉⠧⠛": "conceiving", "⠒⠉⠧": "conceive", "⠓⠻⠋": "herself",
   "⠭⠋": "itself", "⠎⠡": "such", "⠡⠝": "children",
+  "⠁⠇⠹": "although", "⠆⠉": "because", "⠆⠋": "before", "⠆⠓": "behind",
+  "⠆⠇": "below", "⠆⠝": "beneath", "⠆⠎": "beside", "⠆⠞": "between",
+  "⠆⠽": "beyond", "⠋⠌": "first", "⠍⠡": "much", "⠍⠌": "must",
+  "⠐⠕⠋": "oneself", "⠳⠗⠧⠎": "ourselves", "⠏⠻⠉⠧⠛": "perceiving",
+  "⠏⠻⠉⠧": "perceive", "⠏⠻⠓": "perhaps", "⠩⠙": "should",
+  "⠮⠍⠧⠎": "themselves", "⠹⠽⠋": "thyself",
 };
 /** A dots-46/56 cell opening a final-letter groupsign with the next cell. */
 function brailleFinalPrefix(c: string, next: string): string | undefined {
@@ -270,7 +287,7 @@ function brailleToLatin(s: string): string {
     if (c === "⠸" && chars[i + 1] === "⠤") { out += "_"; i++; numeric = false; capNext = false; capsWord = false; prevLetter = false; continue; }
     const nextCell = chars[i + 1] ?? "";
     if (!prevLetter && !numeric && !capsWord && !capsPassage && !/[A-Za-z0-9]$/.test(out)) {
-      for (const len of [4, 3, 2]) {
+      for (const len of [5, 4, 3, 2]) {
         const cells = chars.slice(i, i + len).join("");
         const word = BRAILLE_GROUPSIGN_SHORTFORM[cells];
         if (word === undefined) continue;
