@@ -1,0 +1,72 @@
+import { expect, test } from "vitest";
+import { isGigCommand, parseGigPosting } from "../src/gigs.ts";
+
+test("a lighting designer gig reads as creative like a florist gig", () => {
+  expect(parseGigPosting("post a gig: need a lighting designer in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need lighting designers in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need a lighting-designer in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need lighting-designers in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need 2 lighting designers in Brooklyn, $50/hr")).toMatchObject({ category: "creative", slots: 2 });
+  expect(parseGigPosting("post a gig: need two lighting-designers in Brooklyn, $50/hr")).toMatchObject({ category: "creative", slots: 2 });
+  expect(parseGigPosting("post a gig: hiring a lighting designer in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: hiring lighting designers in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: hiring 2 lighting designers in Brooklyn, $50/hr")).toMatchObject({ category: "creative", slots: 2 });
+  expect(parseGigPosting("post a gig: hiring two lighting designers in Brooklyn, $50/hr")).toMatchObject({ category: "creative", slots: 2 });
+  expect(parseGigPosting("post a gig: looking for lighting designers in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need lighting design in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need lighting-design in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need lighting designing in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need lighting-designing in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need a designer in Brooklyn, $50/hr").category).toBe("dev_design");
+});
+
+test("the worker requested determines the category and count", () => {
+  expect(parseGigPosting("post a gig: need 2 tutors, not a lighting designer")).toMatchObject({ category: "tutoring", slots: 2 });
+  expect(parseGigPosting("post a gig: need a tutor for three lighting designers").slots).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for two lighting designers").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for two lighting designers").slots).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for lighting designers").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no lighting designers needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no lighting design needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no lighting-designing needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need 2 tutors, not lighting design")).toMatchObject({ category: "tutoring", slots: 2 });
+  expect(parseGigPosting("post a gig: lighting designers are not needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: lighting designers aren't required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: lighting designers are no longer needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: lighting designers are never needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: a lighting designer is not required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: a lighting-designer isn't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: lighting designers not needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: lighting designers no longer required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: lighting designers never needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: lighting designers will not be needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: lighting designers won't be required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: lighting designers will no longer be needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: lighting designers will never be required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: lighting designers won't ever be needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: three lighting designers in Brooklyn aren't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: a lighting-designer in Brooklyn isn't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: lighting design is not required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: lighting design in Brooklyn is not required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: lighting-designing isn't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: lighting designing is no longer required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a lighting designerx in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need lighting designx in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need lighting in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(isGigCommand("need a lighting designer in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("need lighting designers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("looking for lighting-designers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring a lighting designer in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring lighting designers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring 2 lighting designers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring two lighting designers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("need two lighting designers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("Need a lighting designer?")).toBe(false);
+});
+
+test("other gig categories are unchanged", () => {
+  expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
+  expect(parseGigPosting("post a gig: need a tailor in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
+});
