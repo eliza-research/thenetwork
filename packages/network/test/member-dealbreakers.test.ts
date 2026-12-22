@@ -13,6 +13,8 @@ test("a following sentence is not glued onto the last dealbreaker", () => {
     .toEqual(["late"]);
   expect(extractMemberDealbreakers("hard no on smokers. Also, I love coffee"))
     .toEqual(["smokers"]);
+  expect(extractMemberDealbreakers("My dealbreakers are smokers. i also love hiking"))
+    .toEqual(["smokers"]);
 });
 
 test("a courtesy tail is not saved as a dealbreaker", () => {

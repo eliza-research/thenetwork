@@ -271,7 +271,7 @@ export function extractMemberDealbreakers(text: string): string[] {
   if (!match?.[1]) return [];
   // The list ends at the first sentence boundary: a following sentence ("...smokers.
   // I also love hiking") is ordinary chat, not part of the last dealbreaker.
-  const listText = match[1].split(/[.!?]+\s+(?=[A-Z])/)[0] ?? "";
+  const listText = match[1].split(/[.!?]+\s+(?=[A-Za-z])/)[0] ?? "";
   const rawList = listText
     .replace(/\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/gi, "")
     .replace(/\+?\d[\d\s().-]{7,}\d/g, "")
