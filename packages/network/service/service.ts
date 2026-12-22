@@ -1227,18 +1227,22 @@ export class NetworkService implements RuntimeHost {
 
   private async invitationRecipientMayRedeem(tx: SQL, app: AppId, to: string): Promise<boolean> {
     const accounts = this.accountsFor(tx);
+    const last = await accounts.store.lastConsent(to, app);
+    const consent = resolveConsent(last);
     return !await accounts.held(to) && !await accounts.banned(to) && !await accounts.store.isSuppressed(accounts.phoneHash(to))
-      && !await isBridgeDigestSuppressed(tx, this.env, "phone", to, this.clock.now())
-      && resolveConsent(await accounts.store.lastConsent(to, app)) !== "opted_out";
+      && !await isBridgeDigestSuppressed(tx, this.env, "phone", to, this.clock.now(), consent === "opted_in" ? last.app?.at : undefined)
+      && consent !== "opted_out";
   }
 
   private async eligibleExpectedInviteRecipient(tx: SQL, app: AppId, to: string): Promise<boolean> {
     const accounts = this.accountsFor(tx);
     const phone = await accounts.store.findPhone(to);
+    const last = await accounts.store.lastConsent(to, app);
+    const consent = resolveConsent(last);
     if (normalizePhone(to) !== to || phone?.personId || phone?.hold || await accounts.banned(to)
       || await accounts.store.isSuppressed(accounts.phoneHash(to))
-      || await isBridgeDigestSuppressed(tx, this.env, "phone", to, this.clock.now())
-      || resolveConsent(await accounts.store.lastConsent(to, app)) === "opted_out") return false;
+      || await isBridgeDigestSuppressed(tx, this.env, "phone", to, this.clock.now(), consent === "opted_in" ? last.app?.at : undefined)
+      || consent === "opted_out") return false;
     const age = await accounts.lowestAge(to, undefined);
     return age === undefined || canJoin(age);
   }

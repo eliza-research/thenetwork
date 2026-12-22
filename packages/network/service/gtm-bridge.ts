@@ -467,6 +467,7 @@ export async function recordBridgeSuppressionDigest(
           else greatest(coalesce(platform.gtm_suppression_digests.suppress_until, excluded.suppress_until), excluded.suppress_until)
         end,
         reason = case
+          when platform.gtm_suppression_digests.reason = 'deleted' then platform.gtm_suppression_digests.reason
           when platform.gtm_suppression_digests.permanent and not excluded.permanent then platform.gtm_suppression_digests.reason
           else excluded.reason
         end,
@@ -483,6 +484,12 @@ export async function recordBridgeSuppressionDigest(
 /**
  * Checks whether a phone or email is suppressed in `platform.gtm_suppression_digests`
  * (including inbound AutoGTM STOP digests for contacts not yet seen in The Network).
+ * The row is never cleared by a later opt-in, so cold outreach stays suppressed.
+ * A caller that holds a current opt-in for one app may pass its time as `resumedAtMs`:
+ * the digest this service wrote for that person's own STOP (`source = 'network'`,
+ * `reason = 'stopped'`) does not override an opt-in strictly later than the STOP
+ * (spec/carrierConsent.md, "A global STOP beats an older or simultaneous app opt-in").
+ * AutoGTM rows and erased accounts (`reason = 'deleted'`) suppress regardless.
  */
 export async function isBridgeDigestSuppressed(
   sql: SQL,
@@ -490,6 +497,7 @@ export async function isBridgeDigestSuppressed(
   channel: GtmSuppressionChannel,
   rawContact: string,
   nowMs = Date.now(),
+  resumedAtMs?: number,
 ): Promise<boolean> {
   const allowUnsalted = allowUnsaltedGtmDigests(env);
   const scheme = activeGtmDigestScheme(env.GTM_SUPPRESSION_HMAC_KEY, { allowUnsaltedSha256: allowUnsalted });
@@ -497,8 +505,8 @@ export async function isBridgeDigestSuppressed(
   const computed = bridgeContactDigest(channel, rawContact, env.GTM_SUPPRESSION_HMAC_KEY, { allowUnsaltedSha256: allowUnsalted });
   if (!computed) return false;
   try {
-    const [row] = await withGtmBridgeScope(sql, tx => tx<{ ok: boolean }[]>`
-      select true as ok
+    const [row] = await withGtmBridgeScope(sql, tx => tx<{ source: string; reason: string; updated_at: Date | string }[]>`
+      select source, reason, updated_at
       from platform.gtm_suppression_digests
       where contact_digest = ${computed.digest}
         and digest_scheme = ${computed.digestScheme}
@@ -506,7 +514,10 @@ export async function isBridgeDigestSuppressed(
         and (permanent or suppress_until is null or suppress_until > ${new Date(nowMs)})
       limit 1
     `);
-    return row?.ok === true;
+    if (!row) return false;
+    const resumed = resumedAtMs !== undefined && row.source === "network" && row.reason === "stopped"
+      && resumedAtMs > new Date(row.updated_at).getTime();
+    return !resumed;
   } catch (err) {
     if ((err as { code?: string })?.code === "42P01") return false;
     throw err;

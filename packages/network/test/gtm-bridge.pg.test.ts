@@ -508,6 +508,38 @@ describe.skipIf(!pgAvailable)("The Network <-> AutoGTM integration bridge (isola
     expect(permCheck).toEqual({ permanent: true, reason: "stop" });
   });
 
+  test("a later app opt-in resumes past this service's own STOP digest only", async () => {
+    const netEnv = { GTM_SUPPRESSION_HMAC_KEY: HMAC_KEY };
+    const stoppedPhone = "+12125550151";
+    const autogtmPhone = "+12125550152";
+    const erasedPhone = "+12125550153";
+    const stopAt = nowMs - 10_000;
+    const resumedAt = nowMs - 5_000;
+    for (const [rawContact, source, reason] of [
+      [stoppedPhone, "network", "stopped"],
+      [autogtmPhone, "autogtm", "stopped"],
+      [erasedPhone, "network", "deleted"],
+    ] as const) {
+      await recordBridgeSuppressionDigest(sql, netEnv, {
+        channel: "phone", rawContact, source, reason, permanent: true, atMs: stopAt,
+      });
+    }
+    // No opt-in, and an opt-in at the STOP instant, stay suppressed (cold outreach included).
+    expect(await isBridgeDigestSuppressed(sql, netEnv, "phone", stoppedPhone, nowMs)).toBe(true);
+    expect(await isBridgeDigestSuppressed(sql, netEnv, "phone", stoppedPhone, nowMs, stopAt)).toBe(true);
+    // A strictly later opt-in resumes past the network STOP digest; the row stays.
+    expect(await isBridgeDigestSuppressed(sql, netEnv, "phone", stoppedPhone, nowMs, resumedAt)).toBe(false);
+    expect(await isBridgeDigestSuppressed(sql, netEnv, "phone", stoppedPhone, nowMs)).toBe(true);
+    // AutoGTM rows and erased accounts suppress even after a later opt-in.
+    expect(await isBridgeDigestSuppressed(sql, netEnv, "phone", autogtmPhone, nowMs, resumedAt)).toBe(true);
+    expect(await isBridgeDigestSuppressed(sql, netEnv, "phone", erasedPhone, nowMs, resumedAt)).toBe(true);
+    // A STOP after an erasure does not relabel the erased row as a resumable STOP.
+    await recordBridgeSuppressionDigest(sql, netEnv, {
+      channel: "phone", rawContact: erasedPhone, source: "network", reason: "stopped", permanent: true, atMs: nowMs - 1_000,
+    });
+    expect(await isBridgeDigestSuppressed(sql, netEnv, "phone", erasedPhone, nowMs, nowMs)).toBe(true);
+  });
+
   test("POST /internal/gtm/telemetry + GET /internal/gtm/attribution-summary enforce k>=5 rollups across SMS, MCP & Web", async () => {
     // 1. Simulate 6 forwarded edge telemetry events signed by Cloudflare Pages Worker (PLATFORM_PROXY_SECRET)
     const telPath = GTM_BRIDGE_PATHS.telemetry;
