@@ -1,0 +1,74 @@
+import { expect, test } from "vitest";
+import { isGigCommand, parseGigPosting } from "../src/gigs.ts";
+
+test("a parkkeeper gig reads as labor_moving like a welder gig", () => {
+  expect(parseGigPosting("post a gig: need a parkkeeper in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need parkkeepers in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need a park-keeper in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need park-keepers in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need a park keeper in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need 2 parkkeepers in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+  expect(parseGigPosting("post a gig: need two park-keepers in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+  expect(parseGigPosting("post a gig: hiring a parkkeeper in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: hiring parkkeepers in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: hiring 2 parkkeepers in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+  expect(parseGigPosting("post a gig: hiring two parkkeepers in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+  expect(parseGigPosting("post a gig: looking for parkkeepers in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: looking for two parkkeepers in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+  expect(parseGigPosting("post a gig: need parkkeeping in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need park-keeping in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need park keeping in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: looking for park-keeping in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need parkkeeping in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need a welder in Brooklyn, $50/hr").category).toBe("labor_moving");
+});
+
+test("the worker requested determines the category and count", () => {
+  expect(parseGigPosting("post a gig: need 2 tutors, not a parkkeeper")).toMatchObject({ category: "tutoring", slots: 2 });
+  expect(parseGigPosting("post a gig: need a tutor for three parkkeepers").slots).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for two parkkeepers").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for two parkkeepers").slots).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for parkkeepers").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for parkkeeping").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for parkkeeping").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no parkkeepers needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no parkkeeping needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no park-keeping needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no parkkeeping needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need 2 tutors, not parkkeeping")).toMatchObject({ category: "tutoring", slots: 2 });
+  expect(parseGigPosting("post a gig: parkkeepers are not needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: parkkeepers aren't required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: parkkeepers are no longer needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: a parkkeeper is not required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: a park-keeper isn't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: parkkeepers not needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: parkkeepers no longer required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: parkkeepers will not be needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: parkkeepers won't be required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: parkkeeping is not required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: park-keeping isn't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: parkkeeping is no longer required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: three parkkeepers in Brooklyn aren't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: three parkkeepers in Brooklyn aren't needed").slots).toBeUndefined();
+  expect(parseGigPosting("post a gig: parkkeepers in New York are not required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: a parkkeeper in Brooklyn isn't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a parkkeeperx in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need parkkeepingx in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a park in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a keeper in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(isGigCommand("need a parkkeeper in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("need parkkeepers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("looking for park-keepers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring a parkkeeper in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring parkkeepers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring 2 parkkeepers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring two parkkeepers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("need two parkkeepers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("Need a parkkeeper?")).toBe(false);
+});
+
+test("other gig categories are unchanged", () => {
+  expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
+  expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
+});
