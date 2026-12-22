@@ -34,6 +34,11 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("Need a form worker?")).toBe(false);
 });
 
+test("bare-plural formworker requests supply a title", () => {
+  expect(parseGigPosting("post a gig: need formworkers in Brooklyn, $50/hr").title).toBe("formworkers");
+  expect(parseGigPosting("post a gig: need form workers in Brooklyn, $50/hr").title).toBe("form workers");
+});
+
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
