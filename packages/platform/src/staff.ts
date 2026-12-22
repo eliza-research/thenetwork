@@ -161,13 +161,22 @@ export class PgStaffRoles implements StaffRoleSource {
   private loadedAt = -Infinity;
   private failed = false;
   private loadSeq = 0;
+  private starting?: Promise<void>;
+  private startSeq = 0;
   private skipped = new Set<string>();
   private static readonly defaultClock: Clock = new RealClock();
   constructor(private sql: SQL, private everyMs = 60_000, private staleMs = 5 * 60_000, private now: () => number = () => PgStaffRoles.defaultClock.now()) {}
-  async start() {
-    await this.load();
-    this.timer = setInterval(() => { void this.load(); }, this.everyMs);
-    this.timer.unref?.();
+  start() {
+    if (!this.starting) {
+      const seq = ++this.startSeq;
+      this.starting = (async () => {
+        await this.load();
+        if (seq !== this.startSeq) return;
+        this.timer = setInterval(() => { void this.load(); }, this.everyMs);
+        this.timer.unref?.();
+      })();
+    }
+    return this.starting;
   }
   async load() {
     const seq = ++this.loadSeq;
@@ -181,8 +190,10 @@ export class PgStaffRoles implements StaffRoleSource {
           if (!this.skipped.has(key)) { this.skipped.add(key); console.warn(`Observatory: platform.staff_roles row skipped (email ${r.email}, role ${r.role}, app ${r.app_id ?? "*"}): ${(e as Error).message}`); }
         }
       }
+      const loadedAt = this.now();
+      if (seq !== this.loadSeq) return;
       this.byEmail = next;
-      this.loadedAt = this.now();
+      this.loadedAt = loadedAt;
       this.failed = false;
       this.warned = false;
     } catch (e) {
@@ -191,6 +202,7 @@ export class PgStaffRoles implements StaffRoleSource {
       const missingTable = code === "42P01";
       const age = this.now() - this.loadedAt;
       const stale = missingTable || this.loadedAt === -Infinity || age > this.staleMs;
+      if (seq !== this.loadSeq) return;
       this.failed = true;
       if (stale) this.byEmail.clear();
       if (!this.warned) {
@@ -204,7 +216,7 @@ export class PgStaffRoles implements StaffRoleSource {
     if (this.failed && this.now() - this.loadedAt > this.staleMs) this.byEmail.clear();
     return this.byEmail.get(email) ?? [];
   }
-  stop() { if (this.timer) clearInterval(this.timer); }
+  stop() { this.startSeq++; this.starting = undefined; if (this.timer) clearInterval(this.timer); this.timer = undefined; }
 }
 
 export interface AccessConfig {
