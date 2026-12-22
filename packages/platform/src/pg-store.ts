@@ -1307,9 +1307,11 @@ export class PgPeopleStore implements PeopleStore {
           and kept.origin_opportunity_id is distinct from excluded.origin_opportunity_id`;
       await tx`delete from platform.teen_pair_avoid where phone_hash_a = ${m.oldHash} or phone_hash_b = ${m.oldHash}`;
       if (m.oldHash !== m.newHash) {
-        const [hasSafety] = await tx<{ has_boundary: boolean; has_reliability: boolean }[]>`
+        const [hasSafety] = await tx<{ has_boundary: boolean; has_reliability: boolean; has_vouches: boolean }[]>`
           select to_regclass('platform.person_boundary_signals') is not null as has_boundary,
-                 to_regclass('platform.member_reliability') is not null as has_reliability`;
+                 to_regclass('platform.member_reliability') is not null as has_reliability,
+                 case when to_regclass('platform.member_vouches') is null then false
+                   else has_table_privilege(to_regclass('platform.member_vouches'), 'UPDATE') end as has_vouches`;
         if (hasSafety?.has_boundary) {
           await tx`insert into platform.person_boundary_signals (subject_person_id, subject_phone_hash, reporter_hash, app_id, kind, created_at)
             select coalesce(subject_person_id, ${m.personId}), ${m.newHash}, reporter_hash, app_id, kind, created_at
@@ -1323,6 +1325,35 @@ export class PgPeopleStore implements PeopleStore {
         if (hasSafety?.has_reliability) {
           await tx`update platform.member_reliability set phone_hash = ${m.newHash}
             where person_id = ${m.personId} or phone_hash = ${m.oldHash}`;
+        }
+        if (hasSafety?.has_vouches) {
+          await tx`select pg_advisory_xact_lock(hashtextextended(${`member-vouch-bind:${m.personId}`}, 0))`;
+          await tx`update platform.member_vouches
+            set status = 'expired', revoked_at = ${ts(at)}, revoked_reason = 'self_vouch_on_phone_change', updated_at = ${ts(at)}
+            where voucher_person_id = ${m.personId}::uuid
+              and vouchee_person_id is null
+              and vouchee_phone_hash = ${m.newHash}
+              and status = 'active'`;
+          await tx`update platform.member_vouches pending
+            set status = 'expired', revoked_at = ${ts(at)}, revoked_reason = 'duplicate_on_phone_change', updated_at = ${ts(at)}
+            where pending.vouchee_person_id is null
+              and pending.vouchee_phone_hash = ${m.newHash}
+              and pending.status = 'active'
+              and exists (
+                select 1 from platform.member_vouches existing
+                where existing.voucher_person_id = pending.voucher_person_id
+                  and existing.vouchee_person_id = ${m.personId}::uuid
+                  and existing.status = 'active'
+              )`;
+          await tx`update platform.member_vouches
+            set vouchee_person_id = ${m.personId}::uuid, updated_at = ${ts(at)}
+            where vouchee_person_id is null
+              and vouchee_phone_hash = ${m.newHash}
+              and status = 'active'`;
+          await tx`update platform.member_vouches
+            set vouchee_phone_hash = null, updated_at = ${ts(at)}
+            where vouchee_person_id = ${m.personId}::uuid
+              and vouchee_phone_hash = ${m.oldHash}`;
         }
       }
       const moved = movedPersonAge(await readAgeStanding(tx, m.personId, m.newHash, false), at);
