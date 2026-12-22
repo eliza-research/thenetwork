@@ -145,11 +145,11 @@ describe("useConnectPage & ConnectPageView simplified Google OAuth completion UX
     expect(latest?.screen).toBe("Ready");
     expect(container.querySelectorAll('input[name="syncMode"]')).toHaveLength(0);
     expect(container.querySelectorAll('input[type="radio"]')).toHaveLength(0);
+    expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
     expect(container.textContent).not.toContain("One-time review");
-    expect(container.textContent).not.toContain("Ongoing proposals");
-    expect(container.textContent).not.toContain("Scheduling free/busy only");
-    expect(container.textContent).toContain("Connect Google (Gmail & Calendar) so The Network learns what you're into and handles scheduling automatically. Disconnect anytime.");
-    expect(container.textContent).toContain("Not connected");
+    expect(container.textContent).not.toContain("Review before saving");
+    expect(container.textContent).not.toContain("Sync now");
+    expect(container.textContent).toContain("Connect Gmail & Calendar so The Network knows what you're into and handles scheduling automatically.");
     expect(Array.from(container.querySelectorAll("button")).map((b) => b.textContent?.trim())).toEqual(["Connect Google"]);
 
     act(() => {
@@ -166,13 +166,11 @@ describe("useConnectPage & ConnectPageView simplified Google OAuth completion UX
     expect(assignSpy).toHaveBeenCalledWith("https://accounts.google.com/o/oauth2/v2/auth?state=abc");
   });
 
-  it("calls POST /api/sources/google/complete with connection_id on OAuth return, clears URL params, and renders Connected + Sync now + staged suggestions", async () => {
+  it("calls POST /api/sources/google/complete with connection_id on OAuth return, clears URL params, and renders clean Connected state with NO checkboxes or Sync now", async () => {
     const connId = "11111111-2222-4333-8444-555555555555";
-    const batchId = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
     mountWithUrl(`https://ntwrk.party/connect?connected=google&google_connected=true&platform=google&connection_id=${connId}`);
     const order: string[] = [];
     const completeBodies: Array<Record<string, unknown>> = [];
-    let syncCalled = false;
 
     vi.stubGlobal(
       "fetch",
@@ -186,8 +184,8 @@ describe("useConnectPage & ConnectPageView simplified Google OAuth completion UX
           return Promise.resolve(Response.json({
             ok: true,
             status: "connected",
-            batchId,
-            suggestionCount: 1,
+            batchId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+            suggestionCount: 3,
             source: {
               id: "src-1",
               provider: "google",
@@ -195,23 +193,6 @@ describe("useConnectPage & ConnectPageView simplified Google OAuth completion UX
               syncMode: "continuous_proposals",
               status: "connected",
               lastSyncedAt: "2026-12-21T20:00:00.000Z",
-            },
-          }));
-        }
-        if (url === "/api/sources/google/sync" && method === "POST") {
-          syncCalled = true;
-          return Promise.resolve(Response.json({
-            ok: true,
-            status: "connected",
-            batchId: null,
-            suggestionCount: 0,
-            source: {
-              id: "src-1",
-              provider: "google",
-              scopes: ["google.calendar.read", "google.gmail.triage"],
-              syncMode: "continuous_proposals",
-              status: "connected",
-              lastSyncedAt: "2026-12-21T20:05:00.000Z",
             },
           }));
         }
@@ -229,33 +210,7 @@ describe("useConnectPage & ConnectPageView simplified Google OAuth completion UX
               status: "connected",
               lastSyncedAt: "2026-12-21T20:00:00.000Z",
             }],
-            pendingBatches: [{
-              batchId,
-              app: "ntwrk",
-              revision: 1,
-              expiresAt: "2026-12-22T20:00:00.000Z",
-              pendingCount: 1,
-            }],
-          }));
-        }
-        if (url === `/api/profile-suggestions/${batchId}` && method === "GET") {
-          return Promise.resolve(Response.json({
-            ok: true,
-            batch: {
-              id: batchId,
-              revision: 1,
-              expiresAt: "2026-12-22T20:00:00.000Z",
-              suggestions: [{
-                id: "sug-1",
-                source: "google_calendar",
-                observedAt: "2026-12-21T18:00:00.000Z",
-                kind: "interest",
-                value: "Weekly Wednesday evening ceramics class",
-                tags: ["ceramics"],
-                confidence: 0.9,
-                scope: "matchable",
-              }],
-            },
+            pendingBatches: [],
           }));
         }
         return Promise.resolve(Response.json({}, { status: 404 }));
@@ -281,20 +236,12 @@ describe("useConnectPage & ConnectPageView simplified Google OAuth completion UX
     expect(window.location.search).toBe("");
 
     expect(latest?.screen).toBe("Ready");
-    expect(container.textContent).toContain("Connected");
-    expect(container.textContent).toContain("Sync now");
+    expect(container.textContent).toContain("Google connected");
+    expect(container.textContent).toContain("Open Messages");
     expect(container.textContent).toContain("Disconnect");
-    expect(container.textContent).toContain("Review before saving");
-    expect(container.querySelectorAll('input[name="syncMode"]')).toHaveLength(0);
-    const input = container.querySelector<HTMLInputElement>('input[type="text"]');
-    expect(input?.value).toBe("Weekly Wednesday evening ceramics class");
-
-    act(() => {
-      latest?.onSyncNow();
-    });
-    await flushMicrotasks();
-
-    expect(syncCalled).toBe(true);
-    expect(latest?.notice).toContain("Synced with Google");
+    expect(container.textContent).not.toContain("Sync now");
+    expect(container.textContent).not.toContain("Review before saving");
+    expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
+    expect(container.querySelectorAll('input[type="radio"]')).toHaveLength(0);
   });
 });

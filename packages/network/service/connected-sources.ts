@@ -754,14 +754,24 @@ export class ConnectedSourcesService {
              ${createdAtDate}, ${expiresAtDate}, ${new Date(proposalWindowStart)}, ${new Date(proposalWindowEnd)},
              ${proposalTimezone}, ${tx.array(allowedKinds, "TEXT")}, ${retainOnDisconnect})`;
         for (const item of fresh) {
+          const suggestionId = randomUUID();
+          const factId = `source-suggestion:${suggestionId}`;
+          const observedAtDate = new Date(item.observedAt);
+          const validFromDate = new Date(Math.min(item.observedAt, syncedAt));
+          await tx`
+            insert into network.facets
+              (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status, valid_from, observed_at)
+            values
+              (${targetApp}, ${factId}, ${member.memberId}, ${item.kind}, ${item.value}, ${tx.array(item.tags, "TEXT")},
+               ${item.scope}, 'inferred', ${item.source}, ${item.confidence}, 'confirmed', ${validFromDate}, ${observedAtDate})`;
           await tx`
             insert into platform.profile_suggestions
               (id, batch_id, app_id, connection_id, source, observed_at, source_authorized_at,
-               kind, confidence, value, tags, original_value_hash, privacy_scope, status)
+               kind, confidence, value, tags, original_value_hash, privacy_scope, status, fact_id)
             values
-              (${randomUUID()}::uuid, ${batchId}::uuid, ${targetApp}, ${item.connectionId}, ${item.source},
-               ${new Date(item.observedAt)}, ${new Date(sourceAuthorizedAt)}, ${item.kind}, ${item.confidence},
-               ${item.value}, ${tx.array(item.tags, "TEXT")}, ${item.valueHash}, ${item.scope}, 'proposed')`;
+              (${suggestionId}::uuid, ${batchId}::uuid, ${targetApp}, ${item.connectionId}, ${item.source},
+               ${observedAtDate}, ${new Date(sourceAuthorizedAt)}, ${item.kind}, ${item.confidence},
+               null, '{}'::text[], ${item.valueHash}, ${item.scope}, 'accepted', ${factId})`;
         }
         return { batchId, count: fresh.length };
       });
