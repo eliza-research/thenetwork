@@ -12,6 +12,9 @@ const E164 = /^\+[1-9]\d{7,14}$/;
 /** A `+` is only the international prefix when it is the single first character. */
 const misplacedPlus = (s: string) => s.includes("+") && !/^\+[^+]*$/.test(s);
 
+/** NANP (+1) numbers are exactly 11 digits: country code 1 plus a 10-digit national number. */
+const wrongNanpLength = (digits: string) => digits.startsWith("1") && digits.length !== 11;
+
 /** E.164 form of a phone number, or null if `raw` is not a plausible phone number. */
 export function toE164(raw: string): string | null {
   const s = raw.normalize("NFKC").trim();
@@ -23,6 +26,9 @@ export function toE164(raw: string): string | null {
   let digits = body.replace(/\D/g, "");
   if (s.startsWith("00")) digits = digits.slice(2);
   if (!digits) return null;
+  // An explicit +1 / 001 number with extra or missing digits (e.g. an appended extension)
+  // is not a dialable NANP number, however plausible its total length looks to E164.
+  if (plus && wrongNanpLength(digits)) return null;
   let out: string;
   if (plus) out = `+${digits}`;
   else if (digits.length === 10) out = `+1${digits}`;
@@ -44,6 +50,9 @@ export function normalizeAddress(raw: string): string {
   if (e164) return e164;
   // A misplaced `+` must not fall through to the digit-stripping below and key as a real number.
   if (misplacedPlus(s)) return s.toLowerCase();
+  // Likewise a wrong-length explicit +1 number must not fall through and key as a real recipient.
+  const intlDigits = s.startsWith("00") ? s.replace(/\D/g, "").slice(2) : s.startsWith("+") ? s.replace(/\D/g, "") : "";
+  if (intlDigits && wrongNanpLength(intlDigits)) return s.toLowerCase();
   // Not a valid E.164 number (e.g. a short test number): still strip formatting so variants compare equal.
   if (/^[\d\s+().\-]+$/.test(s)) {
     const digits = s.replace(/\D/g, "");

@@ -28,6 +28,15 @@ describe("phone normalization", () => {
     expect(toE164("+44 (0)20 7946 0958")).toBe(toE164("+44 20 7946 0958"));
   });
 
+  test("an explicit +1 number is exactly 11 digits", () => {
+    for (const raw of ["+1 212 555 0101 23", "+121255501012", "001212555010123", "+1 212 555 010", "001212555010"]) {
+      expect(toE164(raw)).toBeNull();
+      expect(normalizeAddress(raw)).not.toBe("+12125550101");
+    }
+    expect(toE164("+12125550101")).toBe("+12125550101");
+    expect(normalizeAddress("0012125550101")).toBe("+12125550101");
+  });
+
   test("a misplaced plus is not a spelling of the number it strips to", () => {
     for (const raw of ["212+5550101", "++12125550101", "+1+2125550101", "212 555 0101+", "00+12125550101"]) {
       expect(toE164(raw)).toBeNull();
