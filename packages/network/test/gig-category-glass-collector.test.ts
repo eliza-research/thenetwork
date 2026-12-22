@@ -58,6 +58,13 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("Need a glass collector?")).toBe(false);
 });
 
+test("never and will-no-longer refusal frames for glass collectors", () => {
+  expect(parseGigPosting("post a gig: glass collectors will no longer be needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: glass collectors are never needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: glass collecting is never required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: glass collectors won't ever be needed").category).toBeUndefined();
+});
+
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a barback in Brooklyn, $50/hr").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
