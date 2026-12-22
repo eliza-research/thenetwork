@@ -388,13 +388,20 @@ async function deployGuard(b: Block) {
   });
 }
 
+const PG_STARTUP_CONTEXT_RE = /(?:^|[/\\\s'"])(?:pg_ctl|initdb|pg_isready|postgres)(?:\b|$)|\.s\.PGSQL\.|PG_BIN/i;
+const PG_UNAVAILABLE_MSG_RE = /(?:ECONNREFUSED|connection refused|did not start|no postgres|could not connect to server|not found:\s*install Postgres|(?:pg_ctl|initdb|pg_isready)\s+(?:failed|not found|exited)|Start the local test Postgres)/i;
+
 export function isPostgresUnavailableError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
-  const code = (err as { code?: unknown } | null)?.code;
-  if (code === "ECONNREFUSED" || code === "ENOENT" || code === "EPERM" || code === "EACCES") {
-    return true;
+  const rec = err as { code?: unknown; path?: unknown; syscall?: unknown } | null;
+  const code = rec?.code;
+  const errPath = typeof rec?.path === "string" ? rec.path : "";
+  if (code === "ECONNREFUSED") return true;
+  if (code === "ENOENT" || code === "EPERM" || code === "EACCES") {
+    if (/\.sql\b/i.test(errPath) || /migrations?[/\\]/i.test(errPath)) return false;
+    return PG_STARTUP_CONTEXT_RE.test(errPath) || PG_STARTUP_CONTEXT_RE.test(msg);
   }
-  return /ECONNREFUSED|connection refused|did not start|initdb|pg_ctl|no postgres|could not connect to server/i.test(msg);
+  return PG_UNAVAILABLE_MSG_RE.test(msg);
 }
 
 export function awaitFirstSocketMessage(
