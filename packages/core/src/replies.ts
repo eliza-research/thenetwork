@@ -643,13 +643,14 @@ const REMOVE_ACCOUNT_ES = "(?:(?:borra|elimina|cierra|borre|elimine|cierre|borre
 const ES_NEGATION_BEFORE_UNSUBSCRIBE = new RegExp(`\\b(?:${ES_NEGATION})\\b.*\\b(?:${UNSUBSCRIBE_ES}|${REMOVE_NUMBER_ES}|${REMOVE_ACCOUNT_ES})\\b`);
 const LIKELY_ES = new RegExp(`^(?:no\\.? )?${FAVOR_DE_NO_ES}$|\\b(?:no me (?:escribas|escriba|escriban|mandes|mande|manden|envies|envie|envien|contactes|contacte|contacten|textees|textee|texteen|mensajees|llames|llame|llamen)|(?<!\\b(?:no|nunca|jamas) )de(?:ja|jen) de (?:escribirme|mandarme|enviarme|mensajearme|textearme|contactarme|llamarme)|(?<!\\b(?:no|nunca|jamas) )deje de (?:escribirme|mandarme|enviarme|textearme|contactarme|llamarme)|no (?:mas|quiero) mensajes|ya no (?:quiero|me) (?:mensajes|escriban|escriba|manden|mande|envien|envie)|${NOT_ES_NEGATED}\\b(?:${UNSUBSCRIBE_ES}|${REMOVE_NUMBER_ES})|${REMOVE_ME_ES}|numero equivocado|${STOP_RECEIVING_ES})\\b`);
 const MSGS = "(?:texts?|texting|messages?|messaging|msgs?|sms|notifications?|spam)";
-const DONT_SEND_ME = "(?:don't|do not|dont|pls don't|please don't) (?:ever )?send (?:me|us)\\b";
+const INTENSIFIERS = "(?:(?:ever|really) )*";
+const DONT_SEND_ME = `(?:don't|do not|dont|pls don't|please don't) ${INTENSIFIERS}send (?:me|us)\\b`;
 const SEND_QUANTITY = "(?:any(?: more| further)?|anymore|another|further)";
 const SENT_SET = "(?:these|those|them|this|that)";
 const SENT_MESSAGE = ` (?:(?:${SEND_QUANTITY} (?:of ${SENT_SET}|${MSGS})|${MSGS})\\b|anything\\b(?!(?: (?!else\\b|further\\b|anymore\\b|again\\b|ever\\b))\\w))`;
 const STOP_RECEIVING = `(?:stop|quit|cease) (?:receiving|getting) (?:(?:these|the|your|any|any more|all) )?${MSGS}`;
 const RECEIVING_REQUEST = `(?:(?:(?:i|we) (?:want|need) to|(?:i|we)(?:'d| would) like to) )?${STOP_RECEIVING}`;
-const LIKELY_EN = new RegExp(`\\b(?:(?:stop|quit|cease) (?:texting|messaging|sending|contacting|writing|bothering)|${STOP_RECEIVING}|don't (?:ever )?(?:text|message|contact)|${DONT_SEND_ME}|do not (?:ever )?(?:text|message|contact|send)|never (?:ever )?(?:text|message|contact|send) (?:me|us)|no more (?:texts|messages|msgs)|take me off|remove me|unsubscribe me|leave me alone|opt (?:me )?out|i want out|(?:delete|remove|erase) (?:my|this) (?:number|account)|lose (?:my|this) number|wrong number|stop (?:it|this|pls|please)|please stop|pls stop|stop already)\\b`);
+const LIKELY_EN = new RegExp(`\\b(?:(?:stop|quit|cease) (?:texting|messaging|sending|contacting|writing|bothering)|${STOP_RECEIVING}|don't ${INTENSIFIERS}(?:text|message|contact)|${DONT_SEND_ME}|do not ${INTENSIFIERS}(?:text|message|contact|send)|never ${INTENSIFIERS}(?:text|message|contact|send) (?:me|us)|no more (?:texts|messages|msgs)|take me off|remove me|unsubscribe me|leave me alone|opt (?:me )?out|i want out|(?:delete|remove|erase) (?:my|this) (?:number|account)|lose (?:my|this) number|wrong number|stop (?:it|this|pls|please)|please stop|pls stop|stop already)\\b`);
 const TEXT_REFUSAL = new RegExp(`^(?:please |pls )?i (?:don't|do not|dont|no longer) want (?:to (?:get|receive) )?(?:(these|your|any more|anymore|any|more|the|those) )?${MSGS}(?: (anymore|any more))?(?: (?:please|pls|thanks|thank you))?$`);
 
 function readsTextRefusal(clause: string): boolean {
@@ -657,7 +658,7 @@ function readsTextRefusal(clause: string): boolean {
   return match !== null && textRefusalStops(match[1] !== undefined, match[2] !== undefined);
 }
 
-const BOUNDED_HEAD = `(?:${RECEIVING_REQUEST}|(?:don't|do not|dont|never|stop|quit|cease|no more|no)\\s+(?:ever\\s+)?(?:text|message|contact|msg|sms|send|texting|messaging|contacting|sending|getting|receiving|write to|email|texts|messages|msgs)(?:\\s+(?:me|us))?(?:\\s+(?:${SEND_QUANTITY}(?: of ${SENT_SET})?(?: ${MSGS})?|(?:${MSGS}|anything)))?)`;
+const BOUNDED_HEAD = `(?:${RECEIVING_REQUEST}|(?:don't|do not|dont|never|stop|quit|cease|no more|no)\\s+(?:(?:ever|really)\\s+)*(?:text|message|contact|msg|sms|send|texting|messaging|contacting|sending|getting|receiving|write to|email|texts|messages|msgs)(?:\\s+(?:me|us))?(?:\\s+(?:${SEND_QUANTITY}(?: of ${SENT_SET})?(?: ${MSGS})?|(?:${MSGS}|anything)))?)`;
 const BOUNDED_TIME = "(?:(?:1[0-2]|[1-9])(?:\\s*[0-5]\\d)?\\s*(?:[ap] ?m)|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?:\\s+thirty)?\\s*(?:[ap] ?m)|(?:[01]?\\d|2[0-3])\\s+[0-5]\\d|(?:12\\s+)?(?:midnight|noon))";
 const BARE_STOP_REMAINDER = /\b(?:stop|unsubscribe)\b(?!\s+(?:by|at|in|over|for)\b)/;
 
@@ -837,9 +838,9 @@ export function readClockBoundedRefusal(text: string): ClockBoundedRefusal | und
 }
 
 // A negated STOP applies to its own clause. It must not suppress another explicit STOP.
-const NEGATED_OPT_OUT = /\b(?:(?:(?:don't|dont|do not)(?:\s+you)?|never|won't|wont|can't|cant|cannot|not)\s+(?:ever\s+)?(?:want (?:you )?to\s+(?:ever\s+)?)?)\b(?:stop|quit|cease|unsubscribe|remove|delete|lose|erase|opt)\b|\bstop (?:by|at|in|over|for|on by)\b/;
+const NEGATED_OPT_OUT = /\b(?:(?:(?:don't|dont|do not)(?:\s+you)?|never|won't|wont|can't|cant|cannot|not)\s+(?:(?:ever|really)\s+)*(?:want (?:you )?to\s+(?:(?:ever|really)\s+)*)?)\b(?:stop|quit|cease|unsubscribe|remove|delete|lose|erase|opt)\b|\bstop (?:by|at|in|over|for|on by)\b/;
 const REPORTED_OR_INSTRUCTIONAL_STOP = new RegExp(`\\b(?:said|says|told|asked) (?:me )?(?:to )?["']?(?:stop|quit|cease|unsubscribe|remove|delete|lose|erase|opt out|${DONT_SEND_ME})\\b|\\bhow (?:do|can) i (?:stop|quit|cease|unsubscribe|remove|delete|lose|erase|opt out)\\b|\\b(?:dijo|dice|pidio|pregunto)(?: que)? ["']?(?:para|basta|alto|borra|elimina|cierra|saca|quita|borre|elimine|cierre|saque|quite|borren|eliminen|cierren)\\b`);
-const SEND_STATEMENT = new RegExp(`\\b(?:you|u|y'all|yall|they|she|he|it) (?:${DONT_SEND_ME}|never (?:ever )?send (?:me|us)\\b)`);
+const SEND_STATEMENT = new RegExp(`\\b(?:you|u|y'all|yall|they|she|he|it) (?:${DONT_SEND_ME}|never ${INTENSIFIERS}send (?:me|us)\\b)`);
 const STOP_REQUEST_SUBJECT = /\b([\w']+ )?([\w']+ )?([\w']+) (?:want(?:s|ed)?|need(?:s|ed)?|ask(?:s|ed)?|tells?|told) (?:\w+ )?to (?:stop|quit|cease)\b/;
 const SPEAKER_OR_ADDRESSEE = new Set(["i", "we", "you", "u", "it", "yall", "y'all"]);
 const SERVICE_SUBJECT = new Set(["app", "agent", "assistant", "bot", "network", "service", "site", "system", "platform"]);
@@ -1110,7 +1111,7 @@ export const keywordKey = (text: string) => foldKeywordText(text).replace(/[^\p{
 // reading the consent ledger acts on; `parseOptOut` above is the conversational reading (it also
 // reports "likely" for looser phrasings the agent should confirm).
 const REPEATED_STOP_STATEMENT = /^(?:stop[!.,;]+\s*)?i (?:(?:already|just) )?(?:said|told you to) (?:stop|["']stop["'])(?:[, ]+(?:please|pls|thanks|thank you))?$/;
-const PERMANENT_STOP_STATEMENT = /^(?:(?:please|pls)[, ]+)?(?:i (?:(?:already|just) )?said )?i (?:never(?: ever)? want to hear (?:anything )?from you(?: again)?|(?:don't|do not|dont) want to hear (?:anything )?from you (?:again|anymore|any more|ever))(?:[, ]+(?:please|pls|thanks|thank you))?$/;
+const PERMANENT_STOP_STATEMENT = new RegExp(`^(?:(?:please|pls)[, ]+)?(?:i (?:(?:already|just) )?said )?i (?:never ${INTENSIFIERS}want to hear (?:anything )?from you(?: again)?|(?:don't|do not|dont) ${INTENSIFIERS}want to hear (?:anything )?from you (?:again|anymore|any more|ever))(?:[, ]+(?:please|pls|thanks|thank you))?$`);
 
 export function stopStatementIsDirect(text: string): boolean {
   return !/^\s*["'“”«»]|\?/.test(foldKeywordText(text));
@@ -1139,7 +1140,7 @@ const OPT_OUT_EN: RegExp[] = [
   new RegExp(`\\b${STOP_RECEIVING}\\b`),
   new RegExp(`\\b(?:stop|quit|cease|no more|enough) ${MSGS}\\b`),
   /^(?:please |pls )?(?:stop|no more|enough) (?:calls|phone calls|robocalls)(?: (?:please|pls|thanks|thank you))*$/,
-  /^(?:please |pls )?(?:don't|do not|dont|never) (?:ever )?call (?:me|us)(?: (?:again|anymore|any more|ever again))?(?: (?:please|pls|thanks|thank you))*$/,
+  new RegExp(`^(?:please |pls )?(?:don't|do not|dont|never) ${INTENSIFIERS}call (?:me|us)(?: (?:again|anymore|any more|ever again))?(?: (?:please|pls|thanks|thank you))*$`),
   /\bunsubscribe\b/,
   /\bopt (?:me )?out\b/,
   new RegExp(`\\b(?:remove|take) ${ME} (?:off|from) (?:your|this|these|those|that|the|all of these|all of those|all|every|ur) (?:list|lists|texts?|messages|contacts)\\b`),
@@ -1149,7 +1150,7 @@ const OPT_OUT_EN: RegExp[] = [
   new RegExp(`^${ACCOUNT_REMOVAL_LEAD}(?:delete|erase|remove|wipe) everything (?:about me|you have on me)${ACCOUNT_REMOVAL_TAIL}`),
   new RegExp(`^${ACCOUNT_REMOVAL_LEAD}(?:(?:forget|wipe) (?:my|this) (?:number|phone number|info|contact|details)|(?:delete|remove) my details)${ACCOUNT_REMOVAL_TAIL}`),
   new RegExp(`\\b(?:don't|do not|dont|pls don't|please don't|never) (?:text|message|contact|msg|sms|write to|email) ${ME}\\b`),
-  /^(?:please |pls )?(?:don't|do not|dont|never) (?:ever )?(?:text|message|contact|msg|sms|write to|email) (?:me|us)(?: (?:again|anymore|any more|ever again))?(?: (?:please|pls|thanks|thank you))*$/,
+  new RegExp(`^(?:please |pls )?(?:don't|do not|dont|never) ${INTENSIFIERS}(?:text|message|contact|msg|sms|write to|email) (?:me|us)(?: (?:again|anymore|any more|ever again))?(?: (?:please|pls|thanks|thank you))*$`),
   new RegExp(`\\b${DONT_SEND_ME}${SENT_MESSAGE}`),
   /\bleave me alone\b/,
   /\bwrong number\b/,
