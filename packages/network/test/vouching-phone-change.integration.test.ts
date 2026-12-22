@@ -84,7 +84,7 @@ describe.skipIf(!pgAvailable)("PgPeopleStore.movePhone reconciles platform.membe
     const preVouch = await service.vouching.issueVouch({
       voucherPersonId: bob.person.id,
       target: { kind: "phone", e164: newPhone },
-      originApp: "friendship",
+      originAppId: "friendship",
     });
     expect(preVouch.ok).toBe(true);
 
@@ -102,7 +102,7 @@ describe.skipIf(!pgAvailable)("PgPeopleStore.movePhone reconciles platform.membe
     });
 
     const status = await service.vouching.getStatusForPerson({ personId: bob.person.id });
-    expect(status.access.activeVoucherIds).toEqual([]);
+    expect(status!.access.activeVoucherIds).toEqual([]);
   });
 
   test("clears stale vouchee_phone_hash on phone change so voucher can vouch a future owner of the recycled number", async () => {
@@ -117,7 +117,7 @@ describe.skipIf(!pgAvailable)("PgPeopleStore.movePhone reconciles platform.membe
     const vouchBob = await service.vouching.issueVouch({
       voucherPersonId: alice.person.id,
       target: { kind: "phone", e164: bobOldPhone },
-      originApp: "friendship",
+      originAppId: "friendship",
     });
     expect(vouchBob.ok).toBe(true);
 
@@ -130,7 +130,7 @@ describe.skipIf(!pgAvailable)("PgPeopleStore.movePhone reconciles platform.membe
     const vouchCharlie = await service.vouching.issueVouch({
       voucherPersonId: alice.person.id,
       target: { kind: "phone", e164: bobOldPhone },
-      originApp: "friendship",
+      originAppId: "friendship",
     });
     expect(vouchCharlie).toMatchObject({ ok: true, voucheePersonId: charlie.person.id });
 
@@ -138,14 +138,14 @@ describe.skipIf(!pgAvailable)("PgPeopleStore.movePhone reconciles platform.membe
     const dupBob = await service.vouching.issueVouch({
       voucherPersonId: alice.person.id,
       target: { kind: "phone", e164: bobNewPhone },
-      originApp: "friendship",
+      originAppId: "friendship",
     });
     expect(dupBob).toMatchObject({ ok: false, error: "duplicate_vouch" });
 
     const bobStatus = await service.vouching.getStatusForPerson({ personId: bob.person.id });
-    expect(bobStatus.access.activeVoucherIds).toContain(alice.person.id);
+    expect(bobStatus!.access.activeVoucherIds).toContain(alice.person.id);
     const charlieStatus = await service.vouching.getStatusForPerson({ personId: charlie.person.id });
-    expect(charlieStatus.access.activeVoucherIds).toContain(alice.person.id);
+    expect(charlieStatus!.access.activeVoucherIds).toContain(alice.person.id);
   });
 
   test("binds pending pre-signup vouches on the new number and expires duplicates from vouchers who already vouched the mover", async () => {
@@ -164,17 +164,17 @@ describe.skipIf(!pgAvailable)("PgPeopleStore.movePhone reconciles platform.membe
     expect((await service.vouching.issueVouch({
       voucherPersonId: alice.person.id,
       target: { kind: "phone", e164: daveOldPhone },
-      originApp: "friendship",
+      originAppId: "friendship",
     })).ok).toBe(true);
     expect((await service.vouching.issueVouch({
       voucherPersonId: alice.person.id,
       target: { kind: "phone", e164: daveNewPhone },
-      originApp: "friendship",
+      originAppId: "friendship",
     })).ok).toBe(true);
     expect((await service.vouching.issueVouch({
       voucherPersonId: carol.person.id,
       target: { kind: "phone", e164: daveNewPhone },
-      originApp: "friendship",
+      originAppId: "friendship",
     })).ok).toBe(true);
 
     await changePhone(dave.person.id, daveOldPhone, daveNewPhone);
