@@ -988,6 +988,21 @@ function slotsIn(text: string): Slot[] {
 }
 function readFree(t: string, asked: OnboardField | undefined): { add: Cand<Slot>[]; remove: Slot[] } {
   const add: Cand<Slot>[] = [], remove: Slot[] = [];
+  // Halves apply in order: a later free half re-adds a subset an earlier
+  // busy/refused half removed ("busy weekends but free Saturday"), and a
+  // later busy half still retracts an earlier free half.
+  const applyRemove = (slots: Slot[]) => {
+    for (const slot of slots) {
+      for (let i = add.length - 1; i >= 0; i--) if (add[i]!.value === slot) add.splice(i, 1);
+      if (!remove.includes(slot)) remove.push(slot);
+    }
+  };
+  const applyAdd = (slots: Slot[], at: number, clause: string) => {
+    for (const slot of slots) {
+      const i = remove.indexOf(slot); if (i >= 0) remove.splice(i, 1);
+      add.push({ value: slot, start: at, end: at + clause.trimEnd().length, conf: 0.85 });
+    }
+  };
   for (const s of sentences(t)) {
     let off = 0;
     for (const clause of s.text.split(/\b(?:so|while|whereas)\b/)) {
@@ -1001,19 +1016,19 @@ function readFree(t: string, asked: OnboardField | undefined): { add: Cand<Slot>
         const ex = /\b(?:except|but not|other than|besides|not|but(?=\s+(?:mon|tue|wed|thu|fri|sat|sun)))\b([^,]*)/.exec(part);
         if (ex) { head = part.slice(0, ex.index) + " " + part.slice(ex.index + ex[0].length); rest = ex[1]!; }
         const busy = /\b(?:i work|working|busy|booked|slammed)\b/.test(head);
-        if (busy) { remove.push(...slotsIn(head)); continue; }
+        if (busy) { applyRemove(slotsIn(head)); continue; }
         if (!(asked === "free" || FREE_CTX.test(head))) {
           // A bare first-person refusal half ("not free Sunday but free
           // Saturday") still retracts its slots.
-          if (rest && /^\s*(?:i am|i'm|im|i|just|only)?\s*$/.test(head)) remove.push(...slotsIn(rest));
+          if (rest && /^\s*(?:i am|i'm|im|i|just|only)?\s*$/.test(head)) applyRemove(slotsIn(rest));
           continue;
         }
-        for (const slot of slotsIn(head)) add.push({ value: slot, start: at, end: at + clause.trimEnd().length, conf: 0.85 });
-        if (rest) remove.push(...slotsIn(rest));
+        applyAdd(slotsIn(head), at, clause);
+        if (rest) applyRemove(slotsIn(rest));
       }
     }
   }
-  return { add: add.filter(c => !remove.includes(c.value)), remove };
+  return { add, remove };
 }
 
 export const TASTE_DIMS = ["adventurous", "intellectual", "artsy", "ambitious", "homebody"] as const;

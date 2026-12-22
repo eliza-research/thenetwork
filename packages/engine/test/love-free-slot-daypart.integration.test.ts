@@ -40,3 +40,10 @@ test("a busy day named with a free day keeps the free day", () => {
   expect(freeSlots(["I am not free Sunday but free Saturday"])).toEqual(["sat_day", "sat_eve"]);
   expect(freeSlots(["I am free weekends, mornings and evenings"])).toEqual(weekend);
 });
+
+test("a free subset named after a busy superset keeps the subset", () => {
+  expect(freeSlots(["I am busy weekends but free Saturday"])).toEqual(["sat_day", "sat_eve"]);
+  expect(freeSlots(["I am busy weekends but free Saturday evening"])).toEqual(["sat_eve"]);
+  expect(freeSlots(["I am not free Sunday but free Sunday evening"])).toEqual(["sun_eve"]);
+  expect(freeSlots(["I am free weekends, busy Sunday"])).toEqual(["sat_day", "sat_eve"]);
+});
