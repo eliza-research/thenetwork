@@ -41,6 +41,7 @@ test("loadClefCache counts an empty or partial answer set as missing, not as neu
       .map(([id, q]) => [id, q.type === "score" ? { score: 1 } : { noul: 0.1 }]));
     const partial = { ...complete };
     delete partial[Object.keys(complete)[0]!];
+    const scoreId = Object.entries(RELAY_CLEF_QUESTIONS).find(([, q]) => q.type === "score")![0];
     const row = (key: string, answers: unknown) => JSON.stringify({ key, model: "clef-flash", bank: RELAY_CLEF_BANK_VERSION, answers });
     const path = join(dir, "cache.jsonl");
     writeFileSync(path, [
@@ -48,10 +49,14 @@ test("loadClefCache counts an empty or partial answer set as missing, not as neu
       row("empty", {}),
       row("partial", partial),
       row("wrong-shape", { ...complete, money: { noul: "high" } }),
+      row("empty-probabilities", { ...complete, [scoreId]: { probabilities: [] } }),
+      row("null-probabilities", { ...complete, [scoreId]: { probabilities: [null] } }),
+      row("valid-probabilities", { ...complete, [scoreId]: { probabilities: [0.25, 0.75] } }),
+
       row("not-an-object", "answers"),
     ].join("\n") + "\n");
     const cache = await loadClefCache(path);
-    expect([...cache!.keys()]).toEqual(["complete"]);
+    expect([...cache!.keys()]).toEqual(["complete", "valid-probabilities"]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
