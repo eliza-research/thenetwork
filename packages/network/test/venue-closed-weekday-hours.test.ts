@@ -17,6 +17,14 @@ describe("venue closed regular hours", () => {
     expect(venueFeedbackOf("the place is closed on every weekend").venueClosed).toBe(false);
   });
 
+  it("does not read every-other weekday hours as closed", () => {
+    const monday = venueFeedbackOf("Great spot, though it's closed every other Monday.");
+    expect(monday.venueClosed).toBe(false);
+    expect(monday.venueSentiment).toBe("liked");
+    expect(venueFeedbackOf("the place is closed on every other weekend").venueClosed).toBe(false);
+    expect(venueFeedbackOf("closed every other Monday, and today it is closed too").venueClosed).toBe(true);
+  });
+
   it("does not strip a schedule across a line break", () => {
     expect(venueFeedbackOf("permanently closed\nEvery Monday we used to go").venueClosed).toBe(true);
     expect(venueFeedbackOf("permanently closed\r\nEvery Monday we used to go").venueClosed).toBe(true);
