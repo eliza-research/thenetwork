@@ -1,4 +1,5 @@
 import { getCity } from "@thenetwork/core";
+import { canBeMatched } from "../../core/src/policy.ts";
 import { initial, step as stepProfileRead, type ProfileRead } from "@thenetwork/core/rules/savedProfileRead";
 import { savedProfileFitsReply, savedProfileLocation } from "@thenetwork/core/rules/savedProfileJourney";
 import { APPS, keywordApp, type AppId, type AppInfo } from "@thenetwork/platform/apps";
@@ -77,6 +78,7 @@ export interface SavedProfileExtras {
   activeLanes?: readonly string[];
   activeIntents?: readonly string[];
   googleConnected?: boolean;
+  hideAdultFields?: boolean;
 }
 
 const INTERNAL_TAG_PREFIX_RE = /^(?:verify|safety|appearance|photo_readiness|hv|review):/i;
@@ -251,11 +253,14 @@ export function savedProfileText(app: AppInfo, membership: Membership, age?: num
   const interests = Array.isArray(p.interests) && p.interests.every((v) => typeof v === "string") && p.interests.length
     ? p.interests
     : undefined;
-  const dealbreakers = dedupeClean(
-    Array.isArray(p.dealbreakers)
-      ? p.dealbreakers.filter((v): v is string => typeof v === "string")
-      : undefined,
-  );
+  const hideAdult = extras?.hideAdultFields === true || (age !== undefined && !canBeMatched(age));
+  const dealbreakers = hideAdult
+    ? undefined
+    : dedupeClean(
+        Array.isArray(p.dealbreakers)
+          ? p.dealbreakers.filter((v): v is string => typeof v === "string")
+          : undefined,
+      );
   const dealbreakerSet = new Set((dealbreakers ?? []).map((v) => v.toLowerCase()));
   const profileRedLines = Array.isArray(p.redLines)
     ? p.redLines.filter((v): v is string => typeof v === "string")
@@ -274,7 +279,7 @@ export function savedProfileText(app: AppInfo, membership: Membership, age?: num
   const activeLanes = dedupeClean(extras?.activeLanes);
   const activeIntents = dedupeClean(extras?.activeIntents);
   const zip = typeof p.zip === "string" && p.zip.trim() ? p.zip.trim() : undefined;
-  const googleConnected = extras?.googleConnected === true;
+  const googleConnected = !hideAdult && extras?.googleConnected === true;
   const fields = [
     title,
     about,

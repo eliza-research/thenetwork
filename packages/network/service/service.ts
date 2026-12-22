@@ -3746,21 +3746,26 @@ export class NetworkService implements RuntimeHost {
         .catch(e => this.log(`[age-lowered] member_work_modes cleanup failed: ${(e as Error).message}`));
       for (const m of await this.people.memberships(personId)) {
         const lanesPrefs = m.profile?.lanesPreferences;
-        if (lanesPrefs && typeof lanesPrefs === "object" && !Array.isArray(lanesPrefs)) {
-          const lp = lanesPrefs as Record<string, unknown>;
-          const safePublicTags = Array.isArray(lp.publicTags)
-            ? lp.publicTags.filter((tagId): tagId is string => {
-                if (typeof tagId !== "string") return false;
-                const node = TAG_BY_ID.get(tagId);
-                return !!node && node.teenAllowed && node.allAgesSafe && !node.adultSubstance && !node.sensitive && !isProtectedCulturalFacet(TAG_FACET_TO_SPEC[node.facet]);
-              })
-            : undefined;
+        const hasLanesPrefs = Boolean(lanesPrefs && typeof lanesPrefs === "object" && !Array.isArray(lanesPrefs));
+        const hasDealbreakers = m.profile !== undefined && "dealbreakers" in m.profile;
+        if (hasLanesPrefs || hasDealbreakers) {
           const nextProfile = { ...m.profile };
-          if (safePublicTags && safePublicTags.length > 0 && m.app !== "love" && m.app !== "career") {
-            nextProfile.lanesPreferences = { publicTags: safePublicTags };
-          } else {
-            delete nextProfile.lanesPreferences;
+          if (hasLanesPrefs) {
+            const lp = lanesPrefs as Record<string, unknown>;
+            const safePublicTags = Array.isArray(lp.publicTags)
+              ? lp.publicTags.filter((tagId): tagId is string => {
+                  if (typeof tagId !== "string") return false;
+                  const node = TAG_BY_ID.get(tagId);
+                  return !!node && node.teenAllowed && node.allAgesSafe && !node.adultSubstance && !node.sensitive && !isProtectedCulturalFacet(TAG_FACET_TO_SPEC[node.facet]);
+                })
+              : undefined;
+            if (safePublicTags && safePublicTags.length > 0 && m.app !== "love" && m.app !== "career") {
+              nextProfile.lanesPreferences = { publicTags: safePublicTags };
+            } else {
+              delete nextProfile.lanesPreferences;
+            }
           }
+          delete nextProfile.dealbreakers;
           await this.people.putMembership({ ...m, profile: nextProfile })
             .catch(e => this.log(`[age-lowered] membership profile cleanup failed (${m.app}): ${(e as Error).message}`));
         }
@@ -3779,6 +3784,7 @@ export class NetworkService implements RuntimeHost {
               }
             }
           }
+          await tx`delete from network.facets where app_id = ${m.app} and member_id = ${m.memberId} and kind = 'boundary' and 'dealbreaker' = any(tags)`;
           await tx`delete from network.career_gig_drafts where app_id = ${m.app} and member_id = ${m.memberId}`;
           await tx`delete from network.career_gig_outcomes where app_id = ${m.app} and (poster_id = ${m.memberId} or worker_id = ${m.memberId}) and scam_flagged = false`;
           await tx`delete from network.exchange_items where app_id = ${m.app} and member_id = ${m.memberId}`;
@@ -5738,15 +5744,25 @@ export class NetworkService implements RuntimeHost {
 
   /** Reused on delivery replay so an earlier read cannot speak for a changed account or switch. */
   private async membershipReply(tx: SQL, rt: NetworkRuntime, memberId: MemberId, e164: string, text: string, matching: boolean) {
-    const binding = await memberCommandOwner(tx, this.accountsFor(tx), { app: rt.app, memberId, e164 });
+    const accounts = this.accountsFor(tx);
+    const binding = await memberCommandOwner(tx, accounts, { app: rt.app, memberId, e164 });
     if (!binding?.member || this.runtimeForHome(rt.app.id, binding.member.home_city) !== rt) return;
+    const safetyProblem = await exchangeMemberSafetyProblem(tx, binding.person.id);
+    if (safetyProblem === "safety_held" || safetyProblem === "quarantined") return;
+    const waitlistOnly = !homeCityOf(binding.membership.profile.homeCity)
+      && typeof binding.membership.profile.waitlistCity === "string"
+      && binding.membership.profile.waitlistCity.trim().length > 0;
     const question = memberQuestion(text);
     const paused = effectiveParticipation(binding.member, this.clock.now()).state === "paused";
-    const regionOn = (rt.matchingAllowed && matching && binding.member.home_city === rt.city)
-      || (rt.app.id === "ntwrk" && this.anyLaneMatchingLive(binding.member.home_city ?? rt.city));
+    const regionOn = !waitlistOnly && (
+      (rt.matchingAllowed && matching && binding.member.home_city === rt.city)
+      || (rt.app.id === "ntwrk" && this.anyLaneMatchingLive(binding.member.home_city ?? rt.city))
+    );
     if (question?.kind === "skip" || question?.kind === "undecided") {
-      const age = await this.accountsFor(tx).lowestAge(e164, binding.person);
-      if (!canBeMatched(age)) {
+      const age = await accounts.lowestAge(e164, binding.person);
+      const minorSignal = safetyProblem === "minor_signal" || await accounts.store.minorSignalOpen(binding.person.id);
+      const adult = !minorSignal && canBeMatched(age);
+      if (!adult) {
         return question.kind === "skip"
           ? "All good — you're in The Network without joining a lane yet. Everything stays private, and you can chat with me here anytime or say friends later."
           : "No rush — I didn't add a lane yet. Everything stays private, and you can chat with me here anytime or say friends later.";
@@ -5756,14 +5772,18 @@ export class NetworkService implements RuntimeHost {
           ? "All good — you're in The Network with no lane turned on yet. Say anytime to turn on friends, dating, or work (both sides say yes first). Until then, chat here (even just your dealbreakers or what you don't want), or add context at https://ntwrk.party/connect."
           : "All good — you're in The Network with no lane turned on yet. Say anytime to turn on friends, dating, or work once intros open here (both sides say yes first). Until then, chat here (even just your dealbreakers or what you don't want), or add context at https://ntwrk.party/connect.";
       }
-      return "No rush — I didn't add a lane yet. Stick with chat here or add context anytime at https://ntwrk.party/connect, and jump into friends, dating, or work whenever you're ready.";
+      return waitlistOnly
+        ? "No rush — I didn't add a lane yet. Intros are paused in your area right now, so stick with chat here or add context anytime at https://ntwrk.party/connect."
+        : "No rush — I didn't add a lane yet. Stick with chat here or add context anytime at https://ntwrk.party/connect, and jump into friends, dating, or work whenever you're ready.";
     }
     const info = question && publicNetworkAnswer(question.kind);
     if (info) return info;
     if (question?.kind === "membership") return 'You’re a member of The Network. To check your saved details, text "show my profile", or ask "my domains" for your active categories.';
     if (question?.kind === "choice") {
-      const age = await this.accountsFor(tx).lowestAge(e164, binding.person);
-      const next = canBeMatched(age) ? "Friends is for hangouts and activities, Dating is for romance, and Work is for career and projects." : "Friends is for shared activities.";
+      const age = await accounts.lowestAge(e164, binding.person);
+      const minorSignal = safetyProblem === "minor_signal" || await accounts.store.minorSignalOpen(binding.person.id);
+      const adult = !minorSignal && canBeMatched(age);
+      const next = adult ? "Friends is for hangouts and activities, Dating is for romance, and Work is for career and projects." : "Friends is for shared activities.";
       return `${next} Everything happens right here in this thread, and I didn't add any lane — reply with what you want or say skip anytime.`;
     }
     const status = !regionOn
@@ -6748,29 +6768,32 @@ export class NetworkService implements RuntimeHost {
               break;
             case "ShowOwnProfile": {
               if (!e164 || !own) return "handled" as const;
-              const [age, domainRows, connectedSourceRows, profileDetails] = await Promise.all([
+              const [age, minorSignal, domainRows, connectedSourceRows] = await Promise.all([
                 this.accounts.lowestAge(e164, own.person),
+                this.people.minorSignalOpen(own.person.id).catch(() => false),
                 this.people.listMemberDomains(own.person.id).catch(() => []),
                 this.connectedSources.listSources(own.person.id).catch(() => []),
-                rt.scoped(async tx => {
-                  const [tagRows, facetRows, intentRows] = await Promise.all([
-                    tx<{ tag_id: string; polarity: string }[]>`
-                      select distinct tag_id, polarity from network.entity_tags
-                      where app_id = ${rt.app.id} and member_id = ${memberId} and entity_type = 'member'
-                      order by tag_id limit 30`.catch(() => []),
-                    tx<{ kind: string; value: string }[]>`
-                      select kind, value from network.facets
-                      where app_id = ${rt.app.id} and member_id = ${memberId}
-                        and kind in ('availability_pattern', 'boundary') and status = 'confirmed'
-                      order by observed_at desc, id limit 20`.catch(() => []),
-                    tx<{ objective: string }[]>`
-                      select objective from network.intents
-                      where app_id = ${rt.app.id} and member_id = ${memberId} and status = 'active'
-                      order by created_at desc, id limit 10`.catch(() => []),
-                  ]);
-                  return { tagRows, facetRows, intentRows };
-                }).catch(() => ({ tagRows: [], facetRows: [], intentRows: [] })),
               ]);
+              const isAdult = !minorSignal && canBeMatched(age);
+              const profileDetails = await rt.scoped(async tx => {
+                const [tagRows, facetRows, intentRows] = await Promise.all([
+                  tx<{ tag_id: string; polarity: string }[]>`
+                    select distinct tag_id, polarity from network.entity_tags
+                    where app_id = ${rt.app.id} and member_id = ${memberId} and entity_type = 'member'
+                    order by tag_id limit 30`.catch(() => []),
+                  tx<{ kind: string; value: string }[]>`
+                    select kind, value from network.facets
+                    where app_id = ${rt.app.id} and member_id = ${memberId}
+                      and kind in ('availability_pattern', 'boundary') and status = 'confirmed'
+                      and (${isAdult}::boolean or not ('dealbreaker' = any(tags)))
+                    order by observed_at desc, id limit 20`.catch(() => []),
+                  tx<{ objective: string }[]>`
+                    select objective from network.intents
+                    where app_id = ${rt.app.id} and member_id = ${memberId} and status = 'active'
+                    order by created_at desc, id limit 10`.catch(() => []),
+                ]);
+                return { tagRows, facetRows, intentRows };
+              }).catch(() => ({ tagRows: [], facetRows: [], intentRows: [] }));
               const entityTags = profileDetails.tagRows
                 .filter(r => r.polarity !== "avoids" || SELF_AVOIDANCE_DISPLAY_TAGS.has(r.tag_id))
                 .map(r => TAG_BY_ID.get(r.tag_id)?.label ?? r.tag_id);
@@ -6780,7 +6803,7 @@ export class NetworkService implements RuntimeHost {
                 .filter(d => d.enabled)
                 .map(d => DOMAIN_LABELS[d.domain] ?? d.domain);
               const activeIntents = profileDetails.intentRows.map(i => i.objective);
-              const googleConnected = connectedSourceRows.some(s => s.provider === "google" && s.status === "connected");
+              const googleConnected = isAdult && connectedSourceRows.some(s => s.provider === "google" && s.status === "connected");
               body = savedProfileText(rt.app, own.membership, age, {
                 entityTags,
                 redLines,
@@ -6788,6 +6811,7 @@ export class NetworkService implements RuntimeHost {
                 activeLanes,
                 activeIntents,
                 ...(googleConnected ? { googleConnected: true } : {}),
+                ...(!isAdult ? { hideAdultFields: true } : {}),
               });
               break;
             }
