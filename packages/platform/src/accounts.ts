@@ -457,6 +457,7 @@ export async function updateMemberDomains(input: UpdateMemberDomainsInput): Prom
   const liveExisting = existingMemberships.filter(m => m.state !== "removed" && m.state !== "invited");
   const existingFirstName = liveExisting.find(m => m.firstName)?.firstName ?? null;
   const sharedHomeCity = liveExisting.map(m => homeCityOf(m.profile.homeCity)).find(Boolean);
+  const waitlistOnly = !sharedHomeCity && liveExisting.some(m => typeof m.profile.waitlistCity === "string" && m.profile.waitlistCity.trim().length > 0);
   const sharedNeighborhood = liveExisting.map(m => typeof m.profile.neighborhood === "string" && m.profile.neighborhood.trim() ? m.profile.neighborhood.trim() : undefined).find(Boolean);
   const sharedAbout = liveExisting.filter(m => m.app !== "love").map(m => typeof m.profile.about === "string" && m.profile.about.trim() ? m.profile.about.trim() : undefined).find(Boolean);
   const sharedRedLines = [...new Set(liveExisting.flatMap(m => Array.isArray(m.profile.redLines) ? m.profile.redLines.filter((x): x is string => typeof x === "string" && x.trim().length > 0) : []))].sort();
@@ -485,11 +486,11 @@ export async function updateMemberDomains(input: UpdateMemberDomainsInput): Prom
   }
 
   for (const domain of enableList) {
-    const allowed = canEnableDomain(toMemberDomain(domain), age ?? 0, banned, held);
+    const allowed = canEnableDomain(toMemberDomain(domain), age ?? 0, banned, held || waitlistOnly);
     if (!allowed) {
       const reason: DomainBlockReason = banned
         ? "banned"
-        : held
+        : (held || waitlistOnly)
           ? "held"
           : (age === undefined || age < MIN_MEMBER_AGE ? "under_13" : "minor_restricted");
       blocked.push({ domain, reason });

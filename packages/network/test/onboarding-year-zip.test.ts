@@ -18,7 +18,7 @@ import {
   WEBHOOK_PATH,
   zipHomeOf,
 } from "../service/service.ts";
-import { networkQaCommand } from "../service/member-command.ts";
+import { extractMemberDealbreakers, networkQaCommand } from "../service/member-command.ts";
 import { participationCommand } from "../service/participation-controls.ts";
 import { brandOf, copyFor, ELIZA_NOTICE } from "../src/copy.ts";
 
@@ -200,6 +200,17 @@ describe("simplified adult onboarding: birth year, zip code, domain prefix, and 
     expect(networkQaCommand("what can you do for me?")).toBeUndefined();
     expect(networkQaCommand("Invite my friend Maya")).toBeUndefined();
     expect(networkQaCommand("VOUCH +12125550199")).toBeUndefined();
+
+    // A contrast clause about the member is not a dealbreaker item.
+    expect(extractMemberDealbreakers("Dealbreakers: smokers, but I love dogs")).toEqual(["smokers"]);
+    expect(extractMemberDealbreakers("don't match me with smokers but I do love coffee")).toEqual(["smokers"]);
+    expect(extractMemberDealbreakers("what I don't want is smokers, however I love dogs")).toEqual(["smokers"]);
+    expect(extractMemberDealbreakers("Dealbreakers: no smokers, loud clubs, small talk"))
+      .toEqual(["no smokers", "loud clubs", "small talk"]);
+    // Saying there are no dealbreakers saves nothing, however it is explained.
+    expect(extractMemberDealbreakers("Dealbreakers: none, smokers are fine")).toEqual([]);
+    expect(extractMemberDealbreakers("Dealbreakers: nothing \u2014 drinkers welcome")).toEqual([]);
+    expect(extractMemberDealbreakers("Dealbreakers: no smokers, loud clubs")).toEqual(["no smokers", "loud clubs"]);
   });
 });
 
@@ -722,5 +733,51 @@ describe.skipIf(!pgAvailable)("simplified onboarding + unified flow + Google sta
       select kind, value from network.facets where app_id = 'ntwrk' and member_id = ${kMember.id} and kind = 'boundary' order by value asc
     `);
     expect(facetRows.map(r => r.value)).toEqual(["loud clubs", "no smokers", "small talk"]);
+  }, T);
+
+  test("soft_priority_vouch turns off cold growth pings and handles friend invites in one clean step without SKILL.md#invite or CONFIRM INVITE", async () => {
+    const clock = new SimClock(Date.UTC(2026, 3, 18, 16, 0));
+    const s = new NetworkService({
+      url,
+      clock,
+      vouchingMode: "soft_priority_vouch",
+      adapter: () => new DryRunAdapter(() => {}),
+      networks: [
+        { id: "ntwrk:nyc", matchingEnabled: false },
+        { id: "friendship:nyc", matchingEnabled: true },
+      ],
+      network: { seed: 11 },
+      tokens: "admin:adm-tok",
+      webhookSecret: SECRET,
+      env: { PLATFORM_ENV: "dev" },
+      log: () => {},
+    });
+    open.push(s);
+    await s.start();
+
+    // Cold growth pings are off by default in soft_priority_vouch launch mode.
+    expect((s.runtimeFor("ntwrk")!.net as unknown as { opts: { growth: boolean } }).opts.growth).toBe(false);
+
+    const phone = newPhone();
+    expect(await sendText(s, clock, phone, "hi")).toBe("join_asked");
+    expect(await sendText(s, clock, phone, "Nubs, 1995, 10001")).toBe("joined");
+    expect(await sendText(s, clock, phone, "friends")).toBe("handled");
+    const member = (await memberRow("ntwrk", phone))!;
+
+    // Asking to invite Shaw answers immediately in 1 step with a clean human link (never interrogation / CONFIRM INVITE / SKILL.md#invite)
+    expect(await sendText(s, clock, phone, "Invite my friend Shaw")).toBe("handled");
+    const invReply = (await outboundBodies(member.id)).at(-1)!;
+    expect(invReply).toContain("Shaw");
+    expect(invReply).toContain("https://ntwrk.party");
+    expect(invReply).toContain("VOUCH");
+    expect(invReply).not.toContain("How long and how well");
+    expect(invReply).not.toContain("CONFIRM INVITE");
+    expect(invReply).not.toContain("SKILL.md#invite=");
+
+    // Stale CONFIRM INVITE from an older session also resolves cleanly without SKILL.md#invite=
+    expect(await sendText(s, clock, phone, "CONFIRM INVITE")).toBe("handled");
+    const confirmReply = (await outboundBodies(member.id)).at(-1)!;
+    expect(confirmReply).toContain("https://ntwrk.party");
+    expect(confirmReply).not.toContain("SKILL.md#invite=");
   }, T);
 });

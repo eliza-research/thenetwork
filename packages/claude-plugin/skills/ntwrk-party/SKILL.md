@@ -197,8 +197,8 @@ shared profile work across lanes; adding a lane always requires their explicit y
 If the person wants to connect another source, direct them to https://ntwrk.party/connect
 (or check status first on an existing connection). Phone verification, permission for
 recurring texts, assistant access and connected-source learning are separate choices.
-Gmail and Google Calendar are optional; nothing from Google is saved to matching facts
-until the person reviews and confirms it. Never upload conversations, raw email,
+Gmail and Google Calendar are optional; connecting Google syncs Calendar availability
+and Gmail interests automatically, and the person can disconnect anytime. Never upload conversations, raw email,
 attachments, event details, attendees or another person's information.
 
 ## Safety, privacy and account controls

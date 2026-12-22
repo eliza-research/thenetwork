@@ -116,6 +116,27 @@ describe("vouchMemberCommand parser (zero conversation hijacking)", () => {
       targetKind: "code",
       code: "BADCODE",
     });
+    // A sentence-final mark is not part of the phone/code.
+    expect(vouchMemberCommand("VOUCH K7M4P9Q2.")).toEqual({
+      kind: "issue",
+      targetKind: "code",
+      code: "K7M4P9Q2",
+    });
+    expect(vouchMemberCommand("VOUCH VCH-K7M4P9Q2!")).toEqual({
+      kind: "issue",
+      targetKind: "code",
+      code: "K7M4P9Q2",
+    });
+    expect(vouchMemberCommand("VOUCH +12125550199!")).toEqual({
+      kind: "issue",
+      targetKind: "phone",
+      e164: "+12125550199",
+    });
+    expect(vouchMemberCommand("VOUCH (212) 555-0199!")).toEqual({
+      kind: "issue",
+      targetKind: "phone",
+      e164: "+12125550199",
+    });
   });
 
   test("returns invalid for malformed explicit VOUCH targets", () => {
@@ -131,6 +152,7 @@ describe("vouchMemberCommand parser (zero conversation hijacking)", () => {
       "vouch for my close friend Alex",
       "Can I vouch for my friend?",
       "vouch Maya",
+      "vouch Maya.",
       "vouch him",
       "How do vouches work?",
       "Tell me about my vouches and how matching works here",
