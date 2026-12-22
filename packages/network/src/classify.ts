@@ -1571,6 +1571,179 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Zapotec (Isthmus) counterpart feedback, read
+// from one table: every cue is rewritten to the
+// canonical English shape the readers below
+// already read, so "nabé sicarú", "nagueenda guini'
+// ne laa", "qué ridxaaga' di' laa", "nagana",
+// "racaladxe' guidxaaga' sti biaje" and "qué
+// racaladxe' di' guidxaaga' ana sti biaje" land in
+// the same positive / negative / again / decline
+// states as their English forms. The text is NFC
+// normalized first and runs of whitespace collapse
+// to one space, so a double-spaced decline still
+// declines, while the space inside a two-word name
+// is kept. Isthmus negation wraps the verb ("qué
+// racaladxe' di' ..."), the name is the bare object
+// after "guidxaaga'" or after "ne" in "qué
+// racaladxe' di' guini' ne ana sti biaje", and
+// "sti biaje" (another time) closes the frame, so
+// a captured name is one or two full Unicode
+// tokens, matched literally and only that name:
+// "josé" is never read as "jos", declining "robin"
+// never declines "rob", and an internal hyphen is
+// part of the name, so declining "alpha-beta"
+// never declines "beta" (or "alpha") alone. Guards
+// run first: gratitude ("diuxquixepe'" is thanks,
+// not a repeat; "diuxquixepe' sti biaje" is thanks
+// again), a hedge ("qué nanna di', racaladxe'
+// guidxaaga' sti biaje", "zandaca racaladxe'
+// guidxaaga' ana sti biaje") and a negated negative
+// ("qué guca di' nagana", "laa qué ridxa di'") stay
+// unread, matching the English readers; a hedge
+// prefix before a meet-again cue never sets again,
+// the hedge consumes its repeat cue for a named
+// counterpart exactly as for an unnamed one, never
+// swallows a negated decline, and stops at a
+// contrast-clause boundary, so "qué nanna di', peru
+// racaladxe' guidxaaga' sti biaje" still reads as a
+// yes. A negated meet-again, with any refusal frame
+// ("qué racaladxe' di' guidxaaga' sti biaje", "qué
+// racaladxe' di' guini' ne laa sti biaje", "gasti'
+// sti biaje"), is a decline, never an again, and is
+// matched before the generic fallback, so praise
+// plus refusal still declines and declining ana
+// never declines marko. Praise and dislike stay
+// anchored to the meeting or the person, and the
+// unrelated-subject guard runs before any generic
+// reading: a film as subject with a feedback
+// adjective ("cine sicarú" / "cine nagana", "café
+// sicarú") is not counterpart sentiment, and
+// neither are food, coffee, music, rain, a house or
+// its people, and a film or a sibling ("qué
+// racaladxe' di' guidxaaga' bizana sti biaje", or
+// the affirmative "racaladxe' guidxaaga' bizana sti
+// biaje") never flips the counterpart on file.
+// Chemistry praise ("sicarú bidxaaga' laa") rewrites
+// to "really enjoyed", never "we clicked", which
+// the again reader reads as a repeat. A body with
+// no Zapotec marker is left untouched. Word
+// boundaries are Unicode lookarounds, since \b is
+// ASCII-only and never fires around accented
+// letters.
+const ZP_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:sicarú|nabé|racaladxe'|guidxaaga'|bidxaaga'|ridxaaga'|diuxquixepe'|nanna|zandaca|peru|nagana|ridxa|nayeche'|nagueenda|guini'|bizana|bicu'|cine|café|guendaró|guendaruunda|nisaguie|yoo|guixhe'|gasti'|guca|laa|sti|biaje|dxiiña')(?![\p{L}\p{M}])/u;
+const ZP_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const ZP_NAME_STOP = String.raw`(?:bizana|bicu'|cine|café|guendaró|guendaruunda|diuxquixepe'|qué|peru|zandaca|sti|ne|guixhe'|sicarú|laa|nabé)`;
+const ZP_NAME = String.raw`(?<name>(?!${ZP_NAME_STOP}(?![\p{L}\p{M}]))${ZP_WORD}(?: (?!${ZP_NAME_STOP}(?![\p{L}\p{M}]))${ZP_WORD})?)`;
+const ZP_GUARDED_NAME = String.raw`(?:(?!${ZP_NAME_STOP}(?![\p{L}\p{M}]))${ZP_WORD}(?: (?!${ZP_NAME_STOP}(?![\p{L}\p{M}]))${ZP_WORD})?)`;
+const ZP_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])qué racaladxe' di' guidxaaga' ${ZP_NAME}(?: guixhe')? sti biaje(?![\p{L}\p{M}])`,
+  "gu",
+);
+const ZP_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])qué racaladxe' di' guini' ne ${ZP_NAME}(?: guixhe')? sti biaje(?![\p{L}\p{M}])`,
+  "gu",
+);
+const ZP_REPEAT_CUE = String.raw`(?:racaladxe' guidxaaga' ${ZP_GUARDED_NAME}(?: guixhe')? sti biaje|racaladxe' guini' ne ${ZP_GUARDED_NAME}(?: guixhe')? sti biaje|racaladxe' guidxaaga'(?: guixhe')? sti biaje|racaladxe' guini'(?: ne laa)?(?: guixhe')? sti biaje|racaladxe' guidxaaga'(?!(?: (?!guixhe'(?![\p{L}\p{M}]))[\p{L}\p{M}]))|sti biaje racaladxe')`;
+const ZP_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "diuxquixepe'" reads
+  // as "thanks", which the again reader strips.
+  [/(?<![\p{L}\p{M}])diuxquixepe' sti biaje(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])diuxquixepe'(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("peru")
+  // and never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])zandaca ${ZP_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])qué nanna di',? ${ZP_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${ZP_REPEAT_CUE},? peru qué nanna di'(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A sibling never flips the counterpart on file,
+  // as object of a decline or of an affirmative
+  // repeat.
+  [/(?<![\p{L}\p{M}])qué racaladxe' di' guidxaaga' (?:bizana|bicu') sti biaje(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])racaladxe' guidxaaga' (?:bizana|bicu') sti biaje(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])qué racaladxe' di' guini' ne (?:bizana|bicu') sti biaje(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])racaladxe' guini' ne (?:bizana|bicu') sti biaje(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:qué racaladxe' di'|racaladxe') guidxaaga' cine sti biaje(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:qué racaladxe' di'|racaladxe') guini' ne guendaruunda sti biaje(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as
+  // subject with a feedback adjective ("cine
+  // sicarú" / "cine nagana", "café sicarú"), food,
+  // rain, a house or its people is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])(?:cine|guendaruunda|café|guendaró|nisaguie|yoo) (?:nabé sicarú|sicarú|nagana)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])binni yoo (?:nabé sicarú|sicarú|nagana)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise
+  // of the counterpart: the object guard runs
+  // before any generic reading, for dislike as for
+  // praise.
+  [/(?<![\p{L}\p{M}])racaladxe' (?:café|cine|guendaró|guendaruunda)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])qué racaladxe' di' (?:café|cine|guendaró|guendaruunda)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])qué guca di' nagana(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])laa qué ridxa di'(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again reads
+  // again=false, never again=true, and a named
+  // decline declines only that name.
+  [ZP_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [ZP_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])qué racaladxe' di' guidxaaga'(?: guixhe')? sti biaje(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])qué racaladxe' di' guidxaaga'(?![\p{L}\p{M}])(?!(?: (?!guixhe'(?![\p{L}\p{M}]))[\p{L}\p{M}]))`, "gu"), "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])qué racaladxe' di' guini'(?: ne laa)?(?: guixhe')? sti biaje(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])sti biaje qué racaladxe' di'(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])gasti' sti biaje(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not
+  // my type. Negated positives run before the
+  // positive forms they contain.
+  [/(?<![\p{L}\p{M}])qué nagueenda di' guini' ne laa(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])qué ridxaaga' di' laa(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])gasti' guendaracala'dxi(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])qué guca di' nagueenda(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])qué racaladxe' di' laa(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])qué racaladxe' di'(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])laa (?:nabé )?ridxa(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:qué guca di' sicarú|qué guca di' nayeche')(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  // Negative: awkward, uncomfortable, boring, meh.
+  // Bare adjectives stay anchored to the meeting or
+  // the person, so a workday ("dxiiña'") or a house
+  // never reads, and the film-subject guard above
+  // runs before the bare awkward form.
+  [/(?<![\p{L}\p{M}])guca nagana(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:nabé guendaruunda|guca guendaruunda)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:nabé nagana|nagana)(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])guca xcuenda(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of
+  // the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which the
+  // again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])sicarú bidxaaga' laa(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:nabé nagueenda|nagueenda) guini' ne laa(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:nabé nayeche'|guca nayeche'|nayeche')(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])laa (?:nabé )?sicarú(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:guca nabé sicarú|guca sicarú|nabé sicarú|sicarú)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:nabé racaladxe' laa|racaladxe' laa|nabé racaladxe'(?! (?:guidxaaga'|guini')))(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting, or
+  // doing it again. Named forms first, then the
+  // generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${ZP_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function zapotecFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!ZP_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(ZP_NAMED_DECLINE_SEE, keep);
+    out = out.replace(ZP_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of ZP_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1586,7 +1759,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = zapotecFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1639,7 +1812,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = zapotecFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
