@@ -55,6 +55,7 @@ export function migrations(): Migration[] {
     // The single inbox (packages/notify/db/schema.sql): repeatable and idempotent, grants to network_service.
     { id: "9002_notify_schema", file: join(REPO, "packages", "notify", "db", "schema.sql"), repeatable: true },
     { id: "9003_notify_retention", file: join(REPO, "packages", "notify", "db", "retention.sql"), repeatable: false },
+    { id: "9004_notify_cap_ledger", file: join(REPO, "packages", "notify", "db", "cap-ledger.sql"), repeatable: false },
   ];
 }
 
