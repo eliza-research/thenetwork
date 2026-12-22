@@ -186,7 +186,11 @@ export function vouchMemberCommand(text: string): MemberVouchCommand | undefined
   const issueMatch = /^vouch\s+(.+)$/i.exec(rawTrimmed);
   if (!issueMatch) return undefined;
 
-  const target = issueMatch[1]!.trim();
+  // A sentence-final mark is punctuation, not part of the phone/code:
+  // "VOUCH K7M4P9Q2." parses like the bare command (the status commands
+  // above already strip trailing [?!.] the same way).
+  const target = issueMatch[1]!.trim().replace(/[.!?,;]+$/, "");
+  if (!target) return { kind: "invalid", rawTarget: issueMatch[1]!.trim() };
   // Never hijack conversational phrases like "vouch for Maya" or multi-word prose sentences.
   if (/^for\b/i.test(target)) return undefined;
 
@@ -269,7 +273,15 @@ export function extractMemberDealbreakers(text: string): string[] {
     ?? /(?:^|[.;!\n]\s*)(?:please\s+)?(?:don'?t|do\s+not|never)\s+match\s+me\s+with\s+(.+)/i.exec(normalized)
     ?? /(?:^|[.;!\n]\s*)(?:hard\s+no(?:\s+on)?|what\s+i\s+(?:definitely\s+)?don'?t\s+want(?:\s+is|\s+are)?|things?\s+i\s+(?:definitely\s+)?don'?t\s+want(?:\s+are)?)(?:\s*[:—–]\s*|\s*-\s+|\s+)(.+)/i.exec(normalized);
   if (!match?.[1]) return [];
-  const rawList = match[1]
+  // "Dealbreakers: none, smokers are fine" states there are none; the rest is
+  // explanation, not a list to save as boundaries.
+  if (/^\s*(?:none(?:\s+(?:at all|really))?|nothing|no|nah|nope|not really)\s*(?:[,;.!\u2014\u2013-]|$)/i.test(match[1])) return [];
+  // The list ends where a contrast clause about the member begins:
+  // "dealbreakers: smokers, but I love dogs" must not save "but I love dogs"
+  // as a dealbreaker. A bare "anything but smokers" has no pronoun clause
+  // after "but", so it is left untouched.
+  const listText = match[1].split(/,?\s+(?:but|however)\s+(?:i|we)\b/i)[0] ?? "";
+  const rawList = listText
     .replace(/\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/gi, "")
     .replace(/\+?\d[\d\s().-]{7,}\d/g, "")
     .split(/(?:[,;\n/]+|\s+\band\b\s+|\s+\bor\b\s+)/i);
