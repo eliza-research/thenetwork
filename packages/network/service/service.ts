@@ -5422,7 +5422,7 @@ export class NetworkService implements RuntimeHost {
   }
 
   private isMemberHeld(rt: NetworkRuntime, memberId: MemberId): Promise<boolean> {
-    return rt.readState(n => n.trust.level(memberId) === "hold" || n.reportHeld(memberId));
+    return rt.readState(n => n.isMemberHeld(memberId));
   }
 
   async photoHoldings(personId: string, appId: AppId, e164: string): Promise<PhotoHoldingsView | undefined> {

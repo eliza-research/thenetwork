@@ -35,7 +35,7 @@ describe("platformHooks mutation and photo safety guards", () => {
       setAvailability: async () => { calls.push("setAvailability"); return { ok: true, summary: "weekends" }; },
       setRedLines: async () => { calls.push("setRedLines"); return { ok: true, redLines: ["vegan"] }; },
       photoHoldings: async () => { calls.push("photoHoldings"); return { text: "1 photo", photos: [] }; },
-      photoRequest: async () => { calls.push("photoRequest"); return { status: "ready", text: "ok" }; },
+      photoRequest: async () => { calls.push("photoRequest"); return { status: "done", text: "ok" }; },
     });
 
     const personId = "person-safety-hook-1";
@@ -46,7 +46,7 @@ describe("platformHooks mutation and photo safety guards", () => {
       personId,
       memberId: "love_m1",
       state: "active" as const,
-      review: null as string | null,
+      review: null as "recycled_number" | null,
       firstName: "Rae",
       profile: {},
       joinedAt: clock.t,
@@ -119,7 +119,7 @@ describe("platformHooks mutation and photo safety guards", () => {
       ref: "start-1",
       at: clock.t + 2,
     });
-    await store.ban({ id: "ban-hook-1", scope: "person", personId, reason: "test", bannedBy: "staff", at: clock.t + 2 });
+    await store.ban({ id: "ban-hook-1", scope: "person", personId, phoneHash: null, reportId: null, reason: "test", bannedBy: "staff", at: clock.t + 2 });
     await expectAllBlocked();
   });
 });

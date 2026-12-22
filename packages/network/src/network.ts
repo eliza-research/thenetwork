@@ -3730,6 +3730,10 @@ export class ConsentNetwork implements NetworkUnderTest {
     return pendingReportHold(this.reports, id, reporterId => this.trust.level(reporterId) === "hold");
   }
 
+  isMemberHeld(id: MemberId): boolean {
+    return this.trust.level(id) === "hold" || this.reportHeld(id);
+  }
+
   reportRestrictionsForLeave(id: MemberId, ordinaryLeave: boolean): string[] {
     const member = this.members.get(id);
     const reportedMinor = member?.minorSignal === true && member.minorReported === true;
