@@ -870,26 +870,36 @@ const DATE_CTX = /\b(?:first dates?|date ideas?|ideal date|good date|fun date|pe
 const AFFIRMED_COFFEE_WALK = /^\s*(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)[,!\s]+(?:a\s+|an\s+)?(?:coffee|cafe|walks?|stroll)(?:\s+(?:please|thanks|thank you|instead))?\s*$/;
 const LIKE_CTX = /\b(?:into|love|loves|like|likes|enjoy|enjoys|big on|fan of|obsessed with|addicted to|passionate about|hobbies|hobby|i do|i play|i'?m a|my thing|spend (?:my )?(?:time|weekends)|always)\b/;
 
-function readInterests(t: string, asked: OnboardField | undefined): { interests: Cand<string>[]; activities: Cand<LoveActivity>[] } {
+function readInterests(t: string, asked: OnboardField | undefined): { interests: Cand<string>[]; activities: Cand<LoveActivity>[]; removeInterests: Cand<string>[]; removeActivities: Cand<LoveActivity>[] } {
   const interests: Cand<string>[] = [], activities: Cand<LoveActivity>[] = [];
+  const removeInterests: Cand<string>[] = [], removeActivities: Cand<LoveActivity>[] = [];
+  // Keep the last mention of each tag: a negated mention ("not into climbing
+  // anymore") retracts an earlier statement, and a later positive mention
+  // restores it. The merge compares positions, so order inside one message
+  // decides, as it does across messages.
+  const last = <T>(list: Cand<T>[], c: Cand<T>) => {
+    const i = list.findIndex(x => x.value === c.value);
+    if (i >= 0) list[i] = c; else list.push(c);
+  };
   for (const s of sentences(t)) {
     if (PARTNER_CTX.test(s.text) || /\bdeal ?breakers?\b/.test(s.text)) continue;
     const date = asked === "activities" || DATE_CTX.test(s.text) || (asked === undefined && AFFIRMED_COFFEE_WALK.test(s.text));
     const like = asked === "interests" || LIKE_CTX.test(s.text) || /^\s*[a-z ,&+\/']+$/.test(s.text) && s.text.split(/\s+/).length <= 8;
     for (const [tag, rx] of INTEREST_LEX) for (const m of all(rx, s.text)) {
-      if (!INTEREST_TAGS.has(tag) || negated(s.text, m.index, 4)) continue;
+      if (!INTEREST_TAGS.has(tag)) continue;
+      if (negated(s.text, m.index, 4)) { if (like || date) last(removeInterests, cand(tag, s, m, 0.85)); continue; }
       if (date && ACT_LEX.some(([, arx]) => new RegExp(arx.source).test(m[0])) && !like) continue;
       if (!like && !date) continue;
       if (/\b(?:tv )?shows?\b/.test(m[0]) && /\btv\b/.test(s.text)) continue;
-      if (!interests.some(c => c.value === tag)) interests.push(cand(tag, s, m, 0.85));
+      last(interests, cand(tag, s, m, 0.85));
     }
     for (const [act, rx, outside] of ACT_LEX) for (const m of all(rx, s.text)) {
-      if (negated(s.text, m.index, 4)) continue;
+      if (negated(s.text, m.index, 4)) { if (date || like || /\binstead\b/.test(s.text)) last(removeActivities, cand(act, s, m, 0.85)); continue; }
       if (!(date || (outside && like))) continue;
-      if (!activities.some(c => c.value === act)) activities.push(cand(act, s, m, date ? 0.9 : 0.8));
+      last(activities, cand(act, s, m, date ? 0.9 : 0.8));
     }
   }
-  return { interests, activities };
+  return { interests, activities, removeInterests, removeActivities };
 }
 
 const DAY_SLOTS: [RegExp, Slot[]][] = [
@@ -1089,7 +1099,7 @@ export interface Reading {
   ageRange?: Cand<[number, number]>; ageRel?: Cand<number>;
   distance?: Cand<Distance>; location?: Cand<Location>;
   goal?: Cand<Goal>; values: ValueCands; dealbreakers: DbReading;
-  interests: Cand<string>[]; activities: Cand<LoveActivity>[]; free: { add: Cand<Slot>[]; remove: Slot[] };
+  interests: Cand<string>[]; activities: Cand<LoveActivity>[]; removeInterests: Cand<string>[]; removeActivities: Cand<LoveActivity>[]; free: { add: Cand<Slot>[]; remove: Slot[] };
   typeWants?: Cand<number[]>; typeSelf?: Cand<number[]>;
 }
 
@@ -1145,8 +1155,12 @@ function mergeReading(p0: LoveOnboarding, r: Reading, text: string): LoveOnboard
   for (const c of r.dealbreakers.add) if (!p.dealbreakers.some(d => d.value === c.value)) p.dealbreakers.push(field(c, turn, text));
   if (r.dealbreakers.none && !r.dealbreakers.add.length) { p.noDealbreakers = field(r.dealbreakers.none, turn, text); p.dealbreakers = []; }
   else if (r.dealbreakers.add.length) delete p.noDealbreakers;
-  for (const c of r.interests) if (!p.interests.some(x => x.value === c.value)) p.interests.push(field(c, turn, text));
-  for (const c of r.activities) if (!p.activities.some(x => x.value === c.value)) p.activities.push(field(c, turn, text));
+  const retracted = <T>(add: Cand<T>[], remove: Cand<T>[]) => new Set(remove.filter(c => !add.some(a => a.value === c.value && a.start > c.start)).map(c => c.value));
+  const dropInterests = retracted(r.interests, r.removeInterests), dropActivities = retracted(r.activities, r.removeActivities);
+  p.interests = p.interests.filter(x => !dropInterests.has(x.value));
+  p.activities = p.activities.filter(x => !dropActivities.has(x.value));
+  for (const c of r.interests) if (!dropInterests.has(c.value) && !p.interests.some(x => x.value === c.value)) p.interests.push(field(c, turn, text));
+  for (const c of r.activities) if (!dropActivities.has(c.value) && !p.activities.some(x => x.value === c.value)) p.activities.push(field(c, turn, text));
   p.free = p.free.filter(f => !r.free.remove.includes(f.value));
   for (const c of r.free.add) if (!p.free.some(x => x.value === c.value)) p.free.push(field(c, turn, text));
   if (r.typeWants) p.typeWants = field(r.typeWants, turn, text);
@@ -1277,6 +1291,8 @@ export function loveOnboardTags(p: LoveOnboarding): { tags: LoveTag[]; replaces:
   replaces.push("love:dealbreaker:");
   for (const d of p.dealbreakers) add(`love:dealbreaker:${d.value}`, "boundary", "agent_private", d.confidence);
   for (const i of p.interests) add(i.value, "interest", "matchable", i.confidence);
+  // Whole-truth list like dealbreakers/free: a refused activity ("no dinner") drops its tag too.
+  replaces.push("love:activity:");
   for (const a of p.activities) add(`love:activity:${a.value}`, "preference", "matchable", a.confidence);
   // Same whole-truth list: cancelling every free slot drops its tags too.
   replaces.push("love:free:");
