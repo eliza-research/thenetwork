@@ -1571,6 +1571,230 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Itza' (Itzaj, San José, Petén) counterpart
+// feedback, read from one table: every cue
+// is rewritten to the canonical English
+// shape the readers below already read, so
+// "jach ma'lo'", "ma'lo' tzikb'al etel
+// winik", "ma' ket", "'o'tzil inpusik'al",
+// "wil tukaye'" and "ma' wil ana tukaye'"
+// land in the same positive / negative /
+// again / decline states as their English
+// forms. The text is NFC normalized first
+// and runs of whitespace collapse to one
+// space, so a double-spaced decline still
+// declines, while the space inside a
+// two-word name is kept. Itza' is Yucatecan
+// (with Mopan, Lakantun and Yucatec), with
+// its own forms in the ALMG Jiilt'an Maya
+// Itza' vocabulary: negation is preposed
+// "ma'" alone, with no closing particle
+// (Hofling's general negative "ma'"; ALMG
+// "ma' ma'lo' chuya'an", not well sewn,
+// "ma' inwojel", I do not know, "ma' a'
+// saakech", do not fear), so a negated cue
+// opens with "ma'" ("ma' wil ana tukaye'",
+// not see Ana again; "ma' tzikb'al etel ana
+// tukaye'"; "ma' inwojel", hedge, from
+// "ojel" know; "ma' ma'lo'", it was not
+// good, doubling the "ma'" of "ma'lo'"
+// good; "ma' ma'lo' inpusik'al", my heart
+// was not glad; "ma' ket", not together,
+// from "ket" together; bare "ma' tukaye'",
+// no another). The intensifier "jach" is
+// preposed (very, so "jach ma'lo'", "jach
+// ma'lo' inpusik'al", as in "jach ma'lo'"
+// excellent), distinct from "yutzil"
+// (pretty, in "yutzil winik") and from
+// "b'axäl" (play, in "b'axäl winik"),
+// feelings pair a glad heart ("ma'lo'
+// inpusik'al" I am happy, "ma'lo'
+// kipusik'al" we are happy, from "pusik'al"
+// heart with "in-"/"ki-" possessives, as in
+// "k'uxuk inpusik'al" my heart hurts) with
+// "'o'tzil inpusik'al" (sad at heart, from
+// "'o'tzil" sad), praise of the person can
+// also be "ma'lo' winik" (a good person,
+// from "winik" man/person), the talk frame
+// carries "tzikb'al" (chat, as in "ko'ox ti
+// tzikb'al etel kit'an" let us chat) and
+// the comitative "etel" (with), the see
+// frame is the stem "wil" (as in "tinwilaj"
+// I saw, "tawilaj" you saw, "awilen" see
+// me), the name is the bare object after
+// "wil" or after "etel" in "ma' tzikb'al
+// etel ana tukaye'", "tukaye'" (again, as
+// in "kib'el tukaye'" we go again) closes
+// the repeat cue, and the contrast
+// conjunction is the loan "pero" (but), so
+// a captured name is one or two full
+// Unicode tokens, matched literally and
+// only that name: "josé" is never read as
+// "jos", declining "robin" never declines
+// "rob", and an internal hyphen is part of
+// the name, so declining "alpha-beta" never
+// declines "beta" (or "alpha") alone.
+// Guards run first: gratitude ("yoos
+// b'o'tik" is thanks, not a repeat; "yoos
+// b'o'tik tukaye'" is thanks again), a
+// hedge ("ma' inwojel, wil tukaye'", I do
+// not know) and a negated negative ("ma'
+// 'o'tzil inpusik'al", "ma' k'ak'as winik",
+// from "k'ak'as" very bad) stay unread,
+// matching the English readers; a hedge
+// prefix before a meet-again cue never
+// sets again, the hedge consumes its repeat
+// cue for a named counterpart exactly as
+// for an unnamed one, never swallows a
+// negated decline, and stops at a
+// contrast-clause boundary, so "ma'
+// inwojel, pero wil tukaye'" still reads
+// as a yes. A negated meet-again, with any
+// refusal frame ("ma' wil tukaye'", "ma'
+// tzikb'al etel winik tukaye'", "ma'
+// tukaye'"), is a decline, never an again,
+// and is matched before the generic
+// fallback, so praise plus refusal still
+// declines and declining ana never declines
+// marko. Praise and dislike stay anchored
+// to the meeting or the person, and the
+// unrelated-subject guard runs before any
+// generic reading: an image as subject with
+// a feedback adjective ("b'o'oy ma'lo'" /
+// "b'o'oy ma' ma'lo'", "ich ma'lo'") is not
+// counterpart sentiment, and neither are
+// fruit ("ich"), water ("ja'"), marimba
+// ("pax"), a house ("naj", "winik ti naj")
+// or its people, work ("meyaj"), and an
+// image or a parent ("ma' wil na' tukaye'",
+// kin "na'" mother and "nool" grandfather,
+// or the affirmative "wil na' tukaye'")
+// never flips the counterpart on file.
+// Chemistry praise ("ma'lo' kipusik'al",
+// our hearts are glad) rewrites to "really
+// enjoyed", never "we clicked", which the
+// again reader reads as a repeat. A body
+// with no Itza' marker is left untouched.
+// Word boundaries are Unicode lookarounds,
+// since \b is ASCII-only and never fires
+// around accented letters.
+const IT_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:ma'lo'|winik|inpusik'al|kipusik'al|etel|wil|b'o'tik|tzikb'al|ket|nool|b'o'oy|ich|pax|ma'|k'ak'as|'o'tzil|inwojel|tukaye'|samal|yutzil|meyaj|junpiit'|eek'joch'e'en|b'axäl|na')(?![\p{L}\p{M}])/u;
+const IT_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const IT_NAME_STOP = String.raw`(?:na'|nool|b'o'oy|ich|ja'|pax|yoos|b'o'tik|pero|tukaye'|etel|ma'lo'|winik|jach|ma'|wil|tzikb'al|yutzil|k'ak'as|b'axäl)`;
+const IT_NAME = String.raw`(?<name>(?!${IT_NAME_STOP}(?![\p{L}\p{M}]))${IT_WORD}(?: (?!${IT_NAME_STOP}(?![\p{L}\p{M}]))${IT_WORD})?)`;
+const IT_GUARDED_NAME = String.raw`(?:(?!${IT_NAME_STOP}(?![\p{L}\p{M}]))${IT_WORD}(?: (?!${IT_NAME_STOP}(?![\p{L}\p{M}]))${IT_WORD})?)`;
+const IT_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])ma' wil ${IT_NAME} tukaye'(?![\p{L}\p{M}])`,
+  "gu",
+);
+const IT_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])ma' tzikb'al etel ${IT_NAME} tukaye'(?![\p{L}\p{M}])`,
+  "gu",
+);
+const IT_REPEAT_CUE = String.raw`(?:wil ${IT_GUARDED_NAME} tukaye'|tzikb'al etel ${IT_GUARDED_NAME} tukaye'|wil tukaye'|tzikb'al etel(?: winik)? tukaye'|wil(?!(?: [\p{L}\p{M}]))|tukaye' wil)`;
+const IT_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "yoos b'o'tik"
+  // reads as "thanks", which the again reader
+  // strips.
+  [/(?<![\p{L}\p{M}])yoos b'o'tik tukaye'(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])yoos b'o'tik(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named
+  // or unnamed: a hedge prefix before a
+  // meet-again cue consumes its repeat cue
+  // within its own clause, stopping at a
+  // contrast-clause boundary ("per") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])ma' inwojel,? ${IT_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${IT_REPEAT_CUE},? pero ma' inwojel(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A parent never flips the counterpart on
+  // file, as object of a decline or of an
+  // affirmative repeat.
+  [/(?<![\p{L}\p{M}])ma' wil (?:na'|nool) tukaye'(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])wil (?:na'|nool) tukaye'(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ma' tzikb'al etel (?:na'|nool) tukaye'(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])tzikb'al etel (?:na'|nool) tukaye'(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:ma' wil b'o'oy tukaye'|wil b'o'oy tukaye')(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:ma' tzikb'al etel pax tukaye'|tzikb'al etel pax tukaye')(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as
+  // subject with a feedback adjective
+  // ("b'o'oy ma'lo'" / "b'o'oy ma' ma'lo'
+  //", "ich ma'lo'"), food, water,
+  // a house or its people is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])(?:b'o'oy|pax|ich|ja'|naj) (?:jach ma'lo'|ma'lo'|ma' ma'lo'|yutzil|'o'tzil)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])winik ti naj (?:jach ma'lo'|ma'lo'|ma' ma'lo')(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not
+  // praise of the counterpart: the object guard
+  // runs before any generic reading, for
+  // dislike as for praise.
+  [/(?<![\p{L}\p{M}])ma'lo' (?:ich|b'o'oy|ja'|pax)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ma' ma'lo' (?:ich|b'o'oy|ja'|pax)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape
+  // the negation reader reads.
+  [/(?<![\p{L}\p{M}])ma' 'o'tzil inpusik'al(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])ma' k'ak'as winik(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again
+  // reads again=false, never again=true, and a
+  // named decline declines only that name.
+  [IT_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [IT_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ma' wil(?: winik)? tukaye'(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ma' tzikb'al etel(?: winik)? tukaye'(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ma' wil(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])tukaye' ma' wil(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ma' tukaye'(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common,
+  // not my type. Negated positives run before
+  // the positive forms they contain.
+  [/(?<![\p{L}\p{M}])ma' ma'lo' tzikb'al etel winik(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])ma' ket(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])junpiit' ket(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])ma' ma'lo' kipusik'al(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])ma' ma'lo' winik(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:jach )?k'ak'as winik(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:ma' ma'lo' inpusik'al|ma' ma'lo')(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  [/(?<![\p{L}\p{M}])ma' yutzil(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  // Negative: awkward, uncomfortable, painful,
+  // meh. Bare adjectives stay anchored to the
+  // meeting or the person, so a workday
+  // ("meyaj") or a house never reads, and
+  // the film-subject guard above runs before
+  // the bare awkward form.
+  [/(?<![\p{L}\p{M}])(?:jach )?'o'tzil inpusik'al(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:jach 'o'tzil|'o'tzil)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:jach )?eek'joch'e'en(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])junpiit' ma'lo'(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise
+  // of the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which
+  // the again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])ma'lo' kipusik'al(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:jach ma'lo'|ma'lo') tzikb'al etel winik(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:jach ma'lo' inpusik'al|ma'lo' inpusik'al)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:jach ma'lo' winik|ma'lo' winik)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:jach ma'lo' winik|ma'lo' winik)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:jach ma'lo'|ma'lo')(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:jach b'axäl winik|b'axäl winik)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting,
+  // or doing it again. Named forms first, then
+  // the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${IT_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function itzaFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!IT_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(IT_NAMED_DECLINE_SEE, keep);
+    out = out.replace(IT_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of IT_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1586,7 +1810,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = itzaFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1639,7 +1863,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = itzaFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
