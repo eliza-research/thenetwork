@@ -7862,6 +7862,28 @@ export class ConsentNetwork implements NetworkUnderTest {
     return [...this.opps.values()].filter(o => eligible(o) && (effectiveObj !== undefined || !o.plan)).length === 1;
   }
 
+  /**
+   * For open / soft-priority-vouch launch mode: recognizes direct friend invites,
+   * bring-a-friend mentions, replies to legacy growth pings, or stale CONFIRM/CANCEL INVITE
+   * turns, clears any legacy pending invite state, and lets the service answer in one clean turn.
+   */
+  consumeSimpleInviteTurn(memberId: MemberId, body: string): { matched: boolean; friendName?: string } {
+    const trimmed = body.trim();
+    if (!trimmed) return { matched: false };
+    const m = this.members.get(memberId);
+    const bring = parseBringAFriendCommand(trimmed);
+    const direct = directInviteVouch(trimmed);
+    const growthReply = m?.awaiting?.kind === "growth" ? growthFriendFromReply(trimmed) : undefined;
+    const friendName = direct?.firstName ?? bring?.friendName ?? growthReply?.firstName;
+    const staleConfirmOrCancel = /^(?:confirm|cancel)\s+invite\s*[.!]?$/i.test(trimmed);
+    if (!friendName && !staleConfirmOrCancel) return { matched: false };
+    if (m) {
+      if (m.awaiting?.kind === "growth") m.awaiting = undefined;
+      if (m.pendingInviteDraft) m.pendingInviteDraft = undefined;
+    }
+    return { matched: true, ...(friendName ? { friendName } : {}) };
+  }
+
   private inviteVouchReply(m: MemberState, body: string, memberInviteReviewReference?: string): SendResult {
     return this.send(m, body, { type: "info", privateInviteVouch: true }, "reply", { memberInviteReviewReference });
   }

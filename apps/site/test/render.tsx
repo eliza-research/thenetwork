@@ -4,6 +4,7 @@ import { ConnectPageView, JoinView, LandingView, landingLinks, type ConnectPageV
 import { type AppKey, brandFor } from "../../../packages/core/src/generated/brandIdentity.ts";
 import type { JoinPage } from "../../../packages/core/src/generated/browserJoin.ts";
 import type { Landing } from "../../../packages/core/src/generated/landingEntry.ts";
+import { signInStart } from "../../../packages/core/src/generated/oneStepPage.ts";
 
 const ignore = () => {};
 
@@ -60,7 +61,7 @@ export function renderConnect(overrides: Partial<ConnectPageViewProps> = {}): st
   return renderToString(
     <ConnectPageView
       screen="Ready"
-      signIn="EnterPhone"
+      signIn={{ ...signInStart, auth: "SignInOtp" }}
       siteKey=""
       busy={false}
       error={undefined}

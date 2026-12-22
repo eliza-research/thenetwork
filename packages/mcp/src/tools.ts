@@ -186,7 +186,7 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
       name: "check_status",
       description: `Status; allows access on ${signIn.domain}.`,
       inputSchema: { type: "object", properties: { app: ownAppInput }, additionalProperties: false },
-      outputSchema: object({ app: ownApp, status, next_step: text, manage_url: text, finish_signup_url: text, enabled_domains: arr, available_domains: arr }, ["app", "status", "next_step", "manage_url"]),
+      outputSchema: object({ app: ownApp, status, next_step: text, manage_url: text, finish_signup_url: text, enabled_domains: arr, available_domains: arr, google_connected: bool, google_last_synced_at: text, connect_url: text }, ["app", "status", "next_step", "manage_url"]),
       annotations: annotations("Status"),
       ...schemes("check_status"),
     },
@@ -211,6 +211,9 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
         available_domains: arr,
         ...(supportsWorkModes ? { work_modes: obj } : {}),
         ...(host.id === "ntwrk" ? { exchange_enabled: bool } : {}),
+        google_connected: bool,
+        google_last_synced_at: text,
+        connect_url: text,
       }, ["app", "status", "next_step", "profile_read_granted", "profile", "looking_for", "updates"]),
       annotations: { title: "Context", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       ...schemes("get_context"),
@@ -1145,7 +1148,8 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
       const status: PublicStatus = g.personId === null ? "not_joined" : await c.hooks.status(g.personId, g.app, g.phoneKey);
       const a = c.apps[g.app];
       const personId = g.personId;
-      const notice = personId !== null && await c.hooks.minorMember(personId, g.phoneKey)
+      const isMinor = personId !== null ? await c.hooks.minorMember(personId, g.phoneKey) : false;
+      const notice = personId !== null && isMinor
         ? (await c.hooks.minorNotice?.(personId, g.app, g.phoneKey)) ?? minorNoticeFor(a.id, false, false, false, true)
         : undefined;
       const finishSignupUrl = status === "not_joined" || status === "invited" ? await c.mintFinishSignupUrl?.() : undefined;
@@ -1155,7 +1159,7 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
         : undefined;
       const enabled_domains = domains?.enabledDomains.filter(d => surfaceDomains.includes(d));
       const available_domains = domains?.availableDomains.filter(d => surfaceDomains.includes(d));
-      const google = personId !== null && status !== "not_joined" && status !== "on_hold" && c.hooks.googleConnection
+      const google = personId !== null && !isMinor && status === "active" && c.hooks.googleConnection
         ? await c.hooks.googleConnection(personId, g.app, g.phoneKey).catch(() => undefined)
         : undefined;
       return {
@@ -1236,7 +1240,7 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
       const available_domains = domains?.availableDomains.filter(d => surfaceDomains.includes(d));
       const showWorkModes = !isMinor && (g.app === "career" || g.app === "ntwrk") && domains?.workModes !== undefined;
       const showExchangeEnabled = !isMinor && g.app === "ntwrk" && typeof domains?.exchangeEnabled === "boolean";
-      const google = personId !== null && !isMinor && status !== "not_joined" && status !== "on_hold" && c.hooks.googleConnection
+      const google = personId !== null && !isMinor && status === "active" && c.hooks.googleConnection
         ? await c.hooks.googleConnection(personId, g.app, g.phoneKey).catch(() => undefined)
         : undefined;
       return {

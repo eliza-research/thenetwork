@@ -408,8 +408,16 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
     ...(p.assistantLinked ? { assistantLinked: p.assistantLinked } : {}),
     ...(p.googleConnection ? {
       googleConnection: async (personId: string, id: McpAppId, key: string) => {
+        const app = p.app(id);
         const e164 = await ownerE164(personId, key);
-        return e164 ? p.googleConnection!(personId, id, e164) : undefined;
+        if (!app || !e164) return undefined;
+        const own = await p.accounts.activeMembership(app, { e164, personId });
+        if (!own || await p.memberHeld?.(app.id, own.membership.memberId)) return undefined;
+        if (await p.accounts.banned(e164, own.person) || await p.accounts.held(e164)) return undefined;
+        if (await p.accounts.hasActiveSafetyHoldOrQuarantine(personId) || await p.store.minorSignalOpen(personId)) return undefined;
+        const known = await p.accounts.knownAges(e164, own.person);
+        if (!canBeMatched(known.effective)) return undefined;
+        return p.googleConnection!(personId, id, e164);
       },
     } : {}),
     async status(personId, id, key) {
