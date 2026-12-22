@@ -229,11 +229,29 @@ export function groupWarmSharedExternalEventPeers(
     members: Set<MemberId>;
     latestAt: number;
   }>();
+  // A later dismissal retracts that member, and a later scam report blocks
+  // the whole rec: "save 1" then "skip"/"report 1" must not queue an intro.
+  const latestByMemberRec = new Map<string, ExternalFeedbackPeerRow>();
+  for (const r of rows) {
+    if (r.appId !== opts.appId || r.city !== opts.city) continue;
+    if (!canBeMatched(r.memberAge)) continue;
+    if (!WARM_POSITIVE_ACTIONS.has(r.action) && r.action !== "dismissed" && r.action !== "reported_scam") continue;
+    if (r.createdAt < cutoff || r.createdAt > opts.now) continue;
+    const key = `${r.recId}\0${r.memberId}`;
+    const prev = latestByMemberRec.get(key);
+    if (!prev || r.createdAt >= prev.createdAt) latestByMemberRec.set(key, r);
+  }
+  const reportedRecs = new Set(
+    [...latestByMemberRec.values()].filter(r => r.action === "reported_scam").map(r => r.recId),
+  );
   for (const r of rows) {
     if (r.appId !== opts.appId || r.city !== opts.city) continue;
     if (!canBeMatched(r.memberAge)) continue;
     if (!WARM_POSITIVE_ACTIONS.has(r.action)) continue;
     if (r.createdAt < cutoff || r.createdAt > opts.now) continue;
+    if (reportedRecs.has(r.recId)) continue;
+    const latest = latestByMemberRec.get(`${r.recId}\0${r.memberId}`);
+    if (!latest || !WARM_POSITIVE_ACTIONS.has(latest.action)) continue;
     let bucket = byRec.get(r.recId);
     if (!bucket) {
       bucket = {
@@ -305,9 +323,10 @@ export async function findWarmSharedExternalEventPeers(
       join network.members m on m.app_id = f.app_id and m.id = f.member_id
       where f.app_id = ${opts.appId}
         and f.city = ${opts.city}
-        and f.action in ('saved', 'liked', 'went')
+        and f.action in ('saved', 'liked', 'went', 'dismissed', 'reported_scam')
         and f.created_at >= ${cutoff}
-        and m.age >= 18`;
+        and m.age >= 18
+      order by f.created_at asc`;
     const rows: ExternalFeedbackPeerRow[] = dbRows
       .filter(r => typeof r.age === "number" && canBeMatched(r.age))
       .map(r => ({
