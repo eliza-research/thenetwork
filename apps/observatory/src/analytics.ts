@@ -392,7 +392,10 @@ export function buildAnalyticsEngineFromState(
   }
 
   const members: MemberLifecycleRecord[] = [];
+  const seenMemberIds = new Set<string>();
   for (const m of state.members) {
+    if (seenMemberIds.has(m.id)) continue;
+    seenMemberIds.add(m.id);
     if (m.declined) continue;
     const joinedAt = m.joinedAt ?? state.clock.start;
     const ageBand = m.ageUnknown ? "unknown" : m.minor ? "13-17" : "18+";
