@@ -1,12 +1,12 @@
 import { expect, test } from "vitest";
-import { DAY, HOUR, SimClock } from "@thenetwork/core";
+import { publicAppId, DAY, HOUR, SimClock } from "@thenetwork/core";
 import { TURN_PATH, type TurnRequest, type TurnResponse } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { brandOf, copyFor } from "../src/copy.ts";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import { Mini, type Spec } from "./mini.ts";
@@ -19,8 +19,8 @@ test.skipIf(!pgAvailable).each([
     const url = await migratedDb("probe_roster_queue");
     const sql = new SQL(url);
     const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
-    const app = APPS.friends;
-    const appRuntime = "friends:nyc";
+    const app = APPS.friendship;
+    const appRuntime = "friendship:nyc";
     const secret = "synthetic-probe-roster-queue-turn-fixture";
     const people = [{ name: "Ari", e164: "+12125550781" }, { name: "Bren", e164: "+12125550782" }, { name: "Cato", e164: "+12125550783" }];
     const calls: SendRequest[] = [];
@@ -33,7 +33,7 @@ test.skipIf(!pgAvailable).each([
     const service = new NetworkService({ url, clock, log: () => {}, photoStorage: null, adapter, networks: [{ id: appRuntime }],
       env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret }, network: { plans: false, growth: false } });
     const turn = async (messageId: string, text: string) => {
-      const input: TurnRequest = { app: app.id, channel: "blooio", from: people[0]!.e164, messageId, text, transport: "imessage", receivedAt: clock.now(), to: null };
+      const input: TurnRequest = { app: publicAppId(app.id), channel: "blooio", from: people[0]!.e164, messageId, text, transport: "imessage", receivedAt: clock.now(), to: null };
       const body = JSON.stringify(input);
       const signed = await svcSign(secret, { id: messageId, path: TURN_PATH, method: "POST", body, nowS: Math.floor(clock.now() / 1000) });
       const res = await service.fetch(new Request(`http://localhost${TURN_PATH}`, { method: "POST", headers: { "content-type": "application/json", ...signed }, body }));

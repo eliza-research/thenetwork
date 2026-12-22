@@ -5,12 +5,8 @@ const DEPLOYED_ENV_VALUES = new Set(["production", "prod", "staging", "stage"]);
 export function isDevLoopbackAllowed(env: DevLoopbackEnv = process.env): boolean {
   const nodeEnv = env.NODE_ENV?.trim().toLowerCase();
   if (env.PLATFORM_ENV !== "dev" || (nodeEnv && DEPLOYED_ENV_VALUES.has(nodeEnv))) return false;
-  const marketingEnv = env.MARKETING_ENV?.trim().toLowerCase();
   const networkEnv = env.NETWORK_ENV?.trim().toLowerCase();
-  if ((marketingEnv && DEPLOYED_ENV_VALUES.has(marketingEnv)) || (networkEnv && DEPLOYED_ENV_VALUES.has(networkEnv))) {
-    return false;
-  }
-  return true;
+  return !networkEnv || !DEPLOYED_ENV_VALUES.has(networkEnv);
 }
 
 /**
@@ -20,7 +16,7 @@ export function isDevLoopbackAllowed(env: DevLoopbackEnv = process.env): boolean
  * or `SIMULATION_MODE=1`) is set.
  */
 export function isSimulationLoopbackAllowed(env: DevLoopbackEnv = process.env): boolean {
-  const candidates = [env.PLATFORM_ENV, env.MARKETING_ENV, env.NETWORK_ENV, env.NODE_ENV]
+  const candidates = [env.PLATFORM_ENV, env.NETWORK_ENV, env.NODE_ENV]
     .map((v) => v?.trim().toLowerCase() ?? "")
     .filter(Boolean);
   if (candidates.some((v) => DEPLOYED_ENV_VALUES.has(v))) return false;
@@ -36,8 +32,10 @@ function loopbackOverrideAllowed(env: DevLoopbackEnv): boolean {
 }
 
 export function isLoopbackHostname(hostname: string): boolean {
-  const normalized = hostname.trim().toLowerCase();
-  return normalized === "127.0.0.1" || normalized === "localhost" || normalized === "[::1]" || normalized === "::1";
+  const normalized = hostname.trim().toLowerCase().replace(/\.$/, "");
+  if (normalized === "localhost" || normalized.endsWith(".localhost") || normalized === "[::1]" || normalized === "::1") return true;
+  const v4 = parseIpv4Octets(normalized);
+  return v4 !== null && v4[0] === 127;
 }
 
 function parseIpv4Octets(host: string): [number, number, number, number] | null {
@@ -207,7 +205,7 @@ export function devLoopbackUrl(override: string | undefined, env: DevLoopbackEnv
 }
 
 export function devMockServicesBaseUrl(env: DevLoopbackEnv = process.env): string | undefined {
-  return devLoopbackUrl(env.MOCK_SERVICES_URL, env) ?? devLoopbackUrl(env.MARKETING_MOCK_BASE_URL, env);
+  return devLoopbackUrl(env.MOCK_SERVICES_URL, env);
 }
 
 export function resolveDevLoopbackUrl(

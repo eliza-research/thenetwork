@@ -10,27 +10,28 @@ A one-step page does one step from a link that the conversation sent. It has no 
 
 ### Each step page is on the sites that can do the step
 
-The phone change step and the lanes management step are on every site, because each app has its own session. The home-help step is on ntwrk.party only, because only The Network has home help. The four photo steps are on slop.date only, because only slop.date keeps photos: the photo upload step, the photo check step (the sender sees the photos of one proposal and sends them), the my photos step (the sender sees each photo and who has it) and the photo view step (the receiver sees the photos that a match sent). No landing page, footer, or navigation links to a step page: a member opens `/lanes` directly or from a conversation link, and the other step links come only from the conversation.
+The phone change step, the lanes management step and the connected sources step (`/connect`) are on every site, because each app has its own session. The home-help step is on ntwrk.party only, because only The Network has home help. The four photo steps are on slop.date only, because only slop.date keeps photos: the photo upload step, the photo check step (the sender sees the photos of one proposal and sends them), the my photos step (the sender sees each photo and who has it) and the photo view step (the receiver sees the photos that a match sent). No landing page, footer, or navigation links to a step page: a member opens `/lanes` or `/connect` directly or from a conversation link, and the other step links come only from the conversation.
 
 ```quint
 import brandIdentity.* from "./brandIdentity"
 
-type OneStepKind = StepPhone | StepLanes | StepHomeHelp | StepPhotoUpload | StepPhotoCheck | StepPhotoMine | StepPhotoView
+type OneStepKind = StepPhone | StepLanes | StepConnect | StepHomeHelp | StepPhotoUpload | StepPhotoCheck | StepPhotoMine | StepPhotoView
 
 pure def oneStepIsPhoto(kind: OneStepKind): bool =
   kind == StepPhotoUpload or kind == StepPhotoCheck or kind == StepPhotoMine or kind == StepPhotoView
 
 pure def oneStepOnSite(kind: OneStepKind, app: AppKey): bool =
   if (kind == StepHomeHelp) app == Ntwrk
-  else if (oneStepIsPhoto(kind)) app == Slop
+  else if (oneStepIsPhoto(kind)) app == Love
   else true
 
-pure def lawPhotoUploadOnlyOnSlop(app: AppKey): bool = oneStepOnSite(StepPhotoUpload, app) iff app == Slop
-pure def lawPhotoStepsOnlyOnSlop(kind: OneStepKind, app: AppKey): bool =
-  oneStepIsPhoto(kind) implies (oneStepOnSite(kind, app) iff app == Slop)
+pure def lawPhotoUploadOnlyOnLove(app: AppKey): bool = oneStepOnSite(StepPhotoUpload, app) iff app == Love
+pure def lawPhotoStepsOnlyOnLove(kind: OneStepKind, app: AppKey): bool =
+  oneStepIsPhoto(kind) implies (oneStepOnSite(kind, app) iff app == Love)
 pure def lawHomeHelpOnlyOnHub(app: AppKey): bool = oneStepOnSite(StepHomeHelp, app) iff app == Ntwrk
 pure def lawPhoneChangeOnEverySite(app: AppKey): bool = oneStepOnSite(StepPhone, app)
 pure def lawLanesOnEverySite(app: AppKey): bool = oneStepOnSite(StepLanes, app)
+pure def lawConnectOnEverySite(app: AppKey): bool = oneStepOnSite(StepConnect, app)
 ```
 
 ### A photo link page names its own purpose in each call
@@ -56,7 +57,7 @@ A link that names a plan or holds a token puts it after `#`, so that no server l
 
 ```quint
 pure def oneStepNeedsSignIn(kind: OneStepKind): bool = not(oneStepIsPhoto(kind))
-pure def oneStepLinkInFragment(kind: OneStepKind): bool = kind != StepPhone and kind != StepLanes
+pure def oneStepLinkInFragment(kind: OneStepKind): bool = kind != StepPhone and kind != StepLanes and kind != StepConnect
 pure def oneStepLinkMayBeKept(kind: OneStepKind): bool = kind == StepHomeHelp
 
 pure def lawPhotoTokenIsNeverKept(kind: OneStepKind): bool = oneStepLinkMayBeKept(kind) implies oneStepNeedsSignIn(kind)

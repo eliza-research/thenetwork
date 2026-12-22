@@ -1,7 +1,7 @@
-import type { AgeSide } from "./generated/friendIntroAge.ts";
+import { teenAgeCheckClear, teenReady, type AgeSide } from "./generated/friendIntroAge.ts";
 import { adultAge, ageConjunctionAllowed, ageInRange, ageQualifierFollows, fractionalAgeEvidence, joinableAge, matchableAge, maxAge, minMemberAge, ownAgeEvidenceAllowed, ownYouthCueAllowed, precedingBirthdayAge } from "./generated/memberAge.ts";
 import { asciiDigits, textVariants } from "./guard.ts";
-import type { Member } from "./types.ts";
+import type { Member, Facet } from "./types.ts";
 
 export type { AgeSide } from "./generated/friendIntroAge.ts";
 
@@ -17,9 +17,20 @@ export const isMinor = (age: unknown): boolean => !canBeMatched(age);
 
 export const canBeMatched = (age: unknown): boolean => typeof age === "number" && matchableAge(age);
 
-export const ageSideOf = (m: Pick<Member, "age" | "teenReady" | "birthKey">): AgeSide => ({
-  adult: canBeMatched(m.age),
-  ready: m.teenReady === true,
+export const adultForMatching = (m: Pick<Member, "age" | "ageConflict">): boolean =>
+  m.ageConflict !== true && canBeMatched(m.age);
+
+export function hasFailedAgeCheck(member: Pick<Member, "ageCheckFailed">, facets: readonly Facet[], now: number): boolean {
+  return member.ageCheckFailed === true || facets.some(f => (f.validFrom ?? -Infinity) <= now
+    && now <= (f.validTo ?? Infinity) && f.tags.includes("verify:age:fail"));
+}
+
+export const ageSideOf = (m: Pick<Member, "age" | "teenReady" | "birthKey" | "birthExact" | "ageConflict" | "teenHeld" | "teenBarred" | "ageCheckFailed" | "ageCheckPassed">): AgeSide => ({
+  adult: adultForMatching(m),
+  ready: m.teenReady === true
+    && teenReady(m.birthExact !== false, m.ageConflict === true, false, false, false,
+      m.teenHeld === true || m.teenBarred === true, m.ageCheckFailed === true, m.ageCheckPassed === true)
+    && teenAgeCheckClear(m.ageCheckFailed === true, m.ageCheckPassed === true),
   birthKey: m.birthKey ?? 0,
 });
 
@@ -27,6 +38,7 @@ export const UNDER_MIN_AGE_DECLINE =
   "Thanks for your interest in The Network. You need to be at least 13 to join, so we can't sign you up right now. We'd love to hear from you when you're older.";
 
 const ageAndSpeaker = "\\s+and(?:\\s+also)?\\s+(?:i(?:'m|\\s+am)?|im|we|my)\\b";
+export const SPANISH_AGE_END = String.raw`(?!\s+(?:de\s+(?:experiencia|antig[uü]edad|servicio|trabajo|pr[aá]ctica|estudios?|carrera|residencia|relaci[oó]n|matrimonio|trayectoria|uso)|trabajando|estudiando|viviendo|programando|practicando|casad[oa]s?)\b)`;
 export const AGE_AND_CLAUSE = `(?=${ageAndSpeaker})`;
 export const AGE_STATED_BIRTHDAY = "\\bi (?:just )?turned\\s+";
 const AGE_HALF = "(?:\\s+and\\s+(?:a|one)\\s+half\\b|\\.5(?!\\d)|\\s+1/2\\b)";
@@ -258,9 +270,16 @@ function ownsRelayEstimate(text: string, start: number, end: number): boolean {
   return !!closed && closed.mark === text[last] && quoteDelimiter(text, last, true);
 }
 
+// Keep birthday qualifiers attached before textVariants can turn “y.o.” into “yo.”.
+export function relayAgeVariants(normalized: string, variants?: string[]): string[] {
+  const lower = normalized.toLowerCase();
+  const ageText = normalizeAgeInitialism(lower);
+  return variants && ageText === lower ? variants : textVariants(ageText);
+}
+
 function relayAgeReadings(text: string): string[] {
   const readings = new Set<string>();
-  for (const variant of textVariants(text)) {
+  for (const variant of relayAgeVariants(text)) {
     const folded = asciiDigits(variant);
     readings.add(folded);
     readings.add(folded.replace(/\b\d(?:[ \t]\d)+\b/g, spaced => spaced.replace(/[ \t]/g, "")));

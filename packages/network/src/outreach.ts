@@ -8,7 +8,10 @@ import {
   withinQuietHours, type OutreachBudget, type ParticipationState,
 } from "@thenetwork/core";
 import { DEFAULT_ATTENTION } from "@thenetwork/engine";
-import { reengagementSilenceMs, unansweredInviteLimit, unansweredInviteWaitMs } from "../../core/src/generated/outreachPolicy.ts";
+import { teenFriendApp } from "@thenetwork/core/rules/matchLane";
+import { APPS, type AppId } from "@thenetwork/platform/apps";
+import { brandOf, copy, copyFor } from "./copy.ts";
+import { reengagementSilenceMs, unansweredInviteLimit, unansweredInviteWaitMs } from "@thenetwork/core/rules/outreachPolicy";
 
 export const NY = "America/New_York";
 
@@ -154,6 +157,14 @@ export const LANE_BUDGETS: Record<"plan" | "check_in", { n: number; days: number
   plan: toSendBudget(planInviteBudget),
   check_in: toSendBudget(availabilityCheckInBudget),
 };
+
+export function pendingAgeNotice(app: AppId, first: string | undefined, type: string | null | undefined, body: string): boolean {
+  if (!teenFriendApp(app)) return false;
+  if (type === "info") return body === copy.minorScopeNotice("MinorAgeCheckNotice");
+  if (type !== "onboarding" || !first) return false;
+  const text = app === "ntwrk" ? copy : copyFor(brandOf(APPS[app]));
+  return body === text.welcomeMinor(first, "MinorAgeCheckNotice");
+}
 
 /** Text that connects the recipient to other people (an intro, a meetup, a group): the observatory's real source and the simulator's judge read it. */
 export const CONNECTION = /\b(intro(duce|duction|s)?|connect (you|him|her|them)|set (you |it )?up|set up (a|an|the)\b|meet (up )?with|meet (him|her|them)|match(ed)? (you )?with|put you in (touch|a group|the group)|group chat|join (him|her|them)|grab (coffee|a coffee|lunch|dinner) with|with (him|her|them) this|mentor|pair you|(see|check|ask) if (anyone|someone|others?|other members?|a few people)( else)? (is |are |would be |wants? to )?(up for|interested|in|free|around|join))\b/i;

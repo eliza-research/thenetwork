@@ -262,11 +262,11 @@ lemma recordedAge_ensures(age: int, declined: bool, minJoinAge: int)
 
 function mayEnroll(app: string, adult: bool): bool
 {
-  ((app != "slop") || adult)
+  ((app != "love") || adult)
 }
 
 lemma mayEnroll_ensures(app: string, adult: bool)
-  ensures (mayEnroll(app, adult) ==> (app == "slop") ==> adult)
+  ensures (mayEnroll(app, adult) ==> (app == "love") ==> adult)
   ensures (adult ==> mayEnroll(app, adult))
 {
 }

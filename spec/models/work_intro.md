@@ -489,7 +489,7 @@ module work_intro {
   }
 
   // ------------------------------------------------------------------------------------------ invariants
-  // peon work intros NEVER book or assign an in-person venue.
+  // career work intros NEVER book or assign an in-person venue.
   val workIntroNeverInPersonVenue = not(physicalVenueAssigned)
 
   // Never drop strangers into unsolicited group SMS or cold 3-way calls.

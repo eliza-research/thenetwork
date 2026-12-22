@@ -2,10 +2,10 @@ import type { Accounts, AppInfo, BlockedDomain, DomainId, JoinError, JoinInput, 
 import { canJoinApp, effectiveAgeAt, normalizePhone, resolveConsent, signupAccountView } from "@thenetwork/platform";
 import type { PhotoAccessState } from "@thenetwork/platform/src/photo-relay.ts";
 import type { McpAppId } from "./apps.ts";
-import { connectorMembershipStatus, type MemberStatus } from "../../core/src/generated/connectorTools.ts";
-import type { MinorNotice } from "../../core/src/generated/textEnrollment.ts";
+import { connectorMembershipStatus, type MemberStatus } from "@thenetwork/core/rules/connectorTools";
+import type { MinorNotice } from "@thenetwork/core/rules/textEnrollment";
 import { canBeMatched } from "../../core/src/policy.ts";
-import type { CloudGrantAuthority } from "../../core/src/svc/network-delegation.ts";
+import type { CloudGrantAuthority } from "@thenetwork/core/svc/network-delegation";
 import type { ExchangeCategory, ExchangeMode, ExchangeSide } from "../../core/src/exchange.ts";
 import type { ExternalRecFeedbackAction } from "../../core/src/externalRecs.ts";
 import { getTagNode, isProtectedCulturalFacet, TAG_FACET_TO_SPEC, type StructuredTagRecord } from "../../core/src/tags/ontology.ts";
@@ -323,7 +323,7 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
         ? await p.memberDomains(personId, id, e164)
         : await p.accounts.memberDomains(personId, e164);
       if (!base) return undefined;
-      const isAdult = base.availableDomains.includes("business") && base.availableDomains.includes("dating");
+      const isAdult = base.availableDomains.includes("career") && base.availableDomains.includes("love");
       const workModes = isAdult ? (base.workModes ?? await p.accounts.getWorkModes(personId)) : undefined;
       let exchangeEnabled = isAdult ? base.exchangeEnabled : undefined;
       if (isAdult && exchangeEnabled === undefined) {
@@ -457,7 +457,7 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
           if (tagId && tagVisibleForAge(tagId) && !seenTagIds.has(tagId)) { seenTagIds.add(tagId); filteredTags.push(item); }
         }
       }
-      const workModes = isAdult && (id === "peon" || id === "ntwrk")
+      const workModes = isAdult && (id === "career" || id === "ntwrk")
         ? ((profile.workModes && typeof profile.workModes === "object" && !Array.isArray(profile.workModes)
           ? profile.workModes as MemberWorkModes
           : undefined) ?? await p.accounts.getWorkModes(personId))

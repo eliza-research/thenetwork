@@ -41,15 +41,15 @@ import {
 } from "./tags/ontology.ts";
 import { localParts, timeZoneOf } from "./time.ts";
 import {
-  isBusinessDomain,
-  isDatingDomain,
+  isCareerDomain,
+  isLoveDomain,
   isFriendshipDomain,
   type AppId,
   type City,
   type DomainId,
   type MemberId,
 } from "./types.ts";
-import { evaluateDateActivityAllowed } from "./venues.ts";
+import { evaluateLoveActivityAllowed } from "./venues.ts";
 
 export {
   detectExternalPromptInjection,
@@ -70,7 +70,7 @@ export {
 };
 export type { AudienceCeiling, ExternalRecKind };
 
-export type ExternalRecDomain = "dating" | "friendship" | "business" | "exchange";
+export type ExternalRecDomain = "love" | "friendship" | "career" | "exchange";
 
 export type ExternalRecProviderId =
   | "municipal_opendata"
@@ -511,8 +511,9 @@ export function screenExternalRecommendation(
   opts: ExternalScreenOptions = {},
 ): ExternalScreenResult {
   const now = clock.now();
-  const title = raw.title.trim();
-  const summary = raw.summary.trim();
+  const title = raw.title.replace(/\s+/g, " ").trim();
+  const summary = raw.summary.replace(/\s+/g, " ").trim();
+  const venue = raw.venue?.replace(/\s+/g, " ").trim();
   if (!raw.id.trim() || !title) {
     return { ok: false, stage: 1, reason: "empty_candidate" };
   }
@@ -526,13 +527,13 @@ export function screenExternalRecommendation(
     return { ok: false, stage: 1, reason: urlCheck.reason };
   }
   const contactGuard = new LeakGuard({ contacts: true });
-  if (contactGuard.check(`${title} ${summary} ${raw.venue ?? ""}`).length > 0) {
+  if (contactGuard.check(`${title} ${summary} ${venue ?? ""}`).length > 0) {
     return { ok: false, stage: 1, reason: "raw_contact_in_external_copy" };
   }
 
   // Stage 2: Prompt injection defense (reuses externalEvents.ts)
-  const combined = `${title}\n${summary}\n${raw.venue ?? ""}`;
-  if (detectExternalPromptInjection(title) || detectExternalPromptInjection(summary) || (raw.venue && detectExternalPromptInjection(raw.venue))) {
+  const combined = `${title}\n${summary}\n${venue ?? ""}`;
+  if (detectExternalPromptInjection(title) || detectExternalPromptInjection(summary) || (venue && detectExternalPromptInjection(venue))) {
     return { ok: false, stage: 2, reason: "prompt_injection" };
   }
 
@@ -577,7 +578,7 @@ export function screenExternalRecommendation(
 
   // Stage 5: Age/audience ceiling & SimHash64 near-duplicate filter
   const tags = [...new Set((raw.tags ?? []).map(t => t.trim().toLowerCase()).filter(t => t.length > 0))].sort();
-  const minAge = listedEventMinimumAge({ title, description: summary, venue: raw.venue, tags });
+  const minAge = listedEventMinimumAge({ title: raw.title, description: raw.summary, venue: raw.venue, tags });
   const vettedAllAges = raw.kind === "ExtPublicMunicipalEvent" && raw.vettedAllAges === true && minAge === 0;
   const audienceCeiling: AudienceCeiling =
     minAge >= 21 ? "AudienceAdult21"
@@ -605,7 +606,7 @@ export function screenExternalRecommendation(
       title,
       summary,
       url: urlCheck.url,
-      ...(raw.venue?.trim() ? { venue: raw.venue.trim() } : {}),
+      ...(venue ? { venue } : {}),
       ...(raw.startsAt !== undefined ? { startsAt: raw.startsAt } : {}),
       ...(raw.startsBefore !== undefined ? { startsBefore: raw.startsBefore } : {}),
       ...(raw.endsAt !== undefined ? { endsAt: raw.endsAt } : {}),
@@ -699,7 +700,7 @@ function parseRecSlotMask(slots: readonly string[]): number {
   let mask = 0;
   for (const raw of slots) {
     let token = raw.trim().toLowerCase();
-    for (const prefix of ["friends:free:", "friendship:free:", "slop:free:", "free:", "slot:"]) {
+    for (const prefix of ["friendship:free:", "love:free:", "free:", "slot:"]) {
       if (token.startsWith(prefix)) {
         token = token.slice(prefix.length);
         break;
@@ -727,8 +728,8 @@ function inferRecActivityKind(rec: ExternalRecommendation): string {
 }
 
 function recTagLane(domain: ExternalRecDomain): TagLaneContext {
-  if (domain === "dating") return "Date";
-  if (domain === "business") return "Hire";
+  if (domain === "love") return "Love";
+  if (domain === "career") return "Hire";
   if (domain === "exchange") return "Exchange";
   return "Friend";
 }
@@ -763,7 +764,7 @@ function resolveRecNeighborhood(city: City, rec: ExternalRecommendation): string
 }
 
 function isEventRecKind(kind: ExternalRecKind): boolean {
-  return kind === "ExtPublicEvent" || kind === "ExtPublicMunicipalEvent" || kind === "ExtDatingSingles";
+  return kind === "ExtPublicEvent" || kind === "ExtPublicMunicipalEvent" || kind === "ExtLoveSingles";
 }
 
 export function rankExternalRecs(
@@ -827,7 +828,7 @@ export function rankExternalRecs(
       const localHour = rec.startsAt !== undefined ? localParts(rec.startsAt, tz).hour : 14;
       const isAfterDark = rec.startsAt !== undefined ? (localHour >= 19 || localHour < 6) : false;
       const actKind = inferRecActivityKind(rec);
-      const allowed = evaluateDateActivityAllowed(
+      const allowed = evaluateLoveActivityAllowed(
         actKind,
         Boolean(rl?.strictSober),
         Boolean(rl?.nonDrinker),
@@ -1053,7 +1054,7 @@ export interface OpportunityRouteDecision {
 function defaultStrongThresholdFor(app: AppId | DomainId, lane?: string): number {
   const normLane = lane?.trim().toLowerCase() ?? "";
   if (normLane === "friend" || normLane === "gig" || normLane === "exchange") return 450;
-  if (normLane === "date" || normLane === "hire" || normLane === "cofounder" || normLane === "intro" || normLane === "mentor" || normLane === "invest") return 550;
+  if (normLane === "love" || normLane === "hire" || normLane === "cofounder" || normLane === "intro" || normLane === "mentor" || normLane === "invest") return 550;
   if (isFriendshipDomain(app)) return 450;
   return 550;
 }
@@ -1061,12 +1062,12 @@ function defaultStrongThresholdFor(app: AppId | DomainId, lane?: string): number
 function defaultUtilityFloorFor(app: AppId | DomainId, lane?: string): number {
   const normLane = lane?.trim().toLowerCase() ?? "";
   if (normLane === "friend") return 150;
-  if (normLane === "date" || normLane === "intro" || normLane === "mentor") return 350;
+  if (normLane === "love" || normLane === "intro" || normLane === "mentor") return 350;
   if (normLane === "hire" || normLane === "cofounder" || normLane === "invest") return 400;
   if (normLane === "gig") return 300;
   if (normLane === "exchange") return 250;
   if (isFriendshipDomain(app)) return 150;
-  if (isBusinessDomain(app)) return 400;
+  if (isCareerDomain(app)) return 400;
   return 350;
 }
 
@@ -1074,11 +1075,11 @@ export function evaluateOpportunityRoute(input: OpportunityRouteInput): Opportun
   const clamp1000 = (n: number) => Math.max(0, Math.min(1000, Math.round(Number.isFinite(n) ? n : 0)));
   const minor = input.isMinor === true || isMinor(input.age);
   const adult = !minor && canBeMatched(input.age);
-  const isDating = isDatingDomain(input.app) || input.lane?.toLowerCase() === "date";
-  const isFriends = isFriendshipDomain(input.app) || input.lane?.toLowerCase() === "friend";
+  const isLove = isLoveDomain(input.app) || input.lane?.toLowerCase() === "love";
+  const isFriendship = isFriendshipDomain(input.app) || input.lane?.toLowerCase() === "friend";
   const isNtwrk = input.app === "ntwrk";
-  const isBusiness = isBusinessDomain(input.app);
-  const appKind = isDating ? "slop" : isFriends ? "friends" : isBusiness ? "peon" : "ntwrk";
+  const isCareer = isCareerDomain(input.app);
+  const appKind = isLove ? "love" : isFriendship ? "friendship" : isCareer ? "career" : "ntwrk";
 
   const nQ = Math.max(0, Math.floor(input.qualifiedLocalCount));
   const densityTier = computeDensityTier(appKind, nQ) as "sparse" | "medium" | "dense";
@@ -1117,7 +1118,7 @@ export function evaluateOpportunityRoute(input: OpportunityRouteInput): Opportun
     return decide("clarifying_ask", Math.max(uIn, utilityFloor), "clarify_before_external");
   }
 
-  const hybridAllowedApp = isFriends || isNtwrk;
+  const hybridAllowedApp = isFriendship || isNtwrk;
   const hybridPocketTrigger = (nQ >= 1 && nQ < 6) || (input.supplyGapPocketCount ?? 0) >= 5;
   if (
     adult
@@ -1130,8 +1131,8 @@ export function evaluateOpportunityRoute(input: OpportunityRouteInput): Opportun
     return decide("hybrid_external_event", Math.max(uIn, 500), "sparse_medium_hybrid_event");
   }
 
-  const prospectAllowedApp = (isDating || isFriends) && !isBusiness;
-  const prospectDenseSunset = (isDating ? nQ >= 3 : nQ >= 6) && uIn >= strongThreshold;
+  const prospectAllowedApp = (isLove || isFriendship) && !isCareer;
+  const prospectDenseSunset = (isLove ? nQ >= 3 : nQ >= 6) && uIn >= strongThreshold;
   const prospectWaitThreshold = nQ === 0 ? 24 : 72;
   if (
     adult

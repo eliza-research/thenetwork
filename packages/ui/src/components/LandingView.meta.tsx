@@ -1,5 +1,5 @@
 import { clearAllMocks, expect, fn, userEvent, within } from "storybook/test";
-import { friendsBrand, ntwrkBrand, peonBrand, slopBrand } from "../../../core/src/generated/brandIdentity.ts";
+import { friendshipBrand, ntwrkBrand, careerBrand, loveBrand } from "@thenetwork/core/rules/brandIdentity";
 import {
   agentToastText,
   chooseAgent,
@@ -10,7 +10,7 @@ import {
   messagesEntryLabel,
   mount,
   pressCopy,
-} from "../../../core/src/generated/landingEntry.ts";
+} from "@thenetwork/core/rules/landingEntry";
 import { landingLinks } from "../brand/landing.ts";
 import type { ComponentMeta } from "../lib/meta.ts";
 import type { LandingViewProps } from "./LandingView.tsx";
@@ -18,7 +18,7 @@ import type { LandingViewProps } from "./LandingView.tsx";
 type Context = { args: LandingViewProps; canvasElement: HTMLElement };
 
 const input = { textLine: "+15555550100" };
-const links = landingLinks(slopBrand.app, input);
+const links = landingLinks(loveBrand.app, input);
 const onMac = mount(initial, "MacDesktop");
 const onPc = mount(initial, "OtherDesktop");
 
@@ -31,12 +31,16 @@ const showsBrand = async ({ args, canvasElement }: Context) => {
   await expect(view.getAllByRole("heading")).toHaveLength(1);
   await expect(view.getByRole("heading").textContent).toContain(args.brand.headlineMark);
   await expect(view.getByText(args.links.prompt)).toBeTruthy();
-  await expect(view.getByRole("link", { name: messagesEntryLabel }).getAttribute("href")).toBe(args.links.messagesHref);
+  if (args.links.messagesHref) {
+    await expect(view.getByRole("link", { name: messagesEntryLabel }).getAttribute("href")).toBe(args.links.messagesHref);
+  } else {
+    await expect(view.queryByRole("link", { name: messagesEntryLabel })).toBeNull();
+  }
 };
 
 export const meta: ComponentMeta<LandingViewProps> = {
   args: {
-    brand: slopBrand,
+    brand: loveBrand,
     links,
     state: initial,
     onCopy: fn(),
@@ -52,8 +56,9 @@ export const meta: ComponentMeta<LandingViewProps> = {
     "Message copied": { state: chooseMessages(onPc, true) },
     "Text the number": { state: chooseMessages(onPc, false) },
     Network: { brand: ntwrkBrand, links: landingLinks(ntwrkBrand.app, input), state: onMac },
-    Peon: { brand: peonBrand, links: landingLinks(peonBrand.app, input), state: onMac },
-    Friends: { brand: friendsBrand, links: landingLinks(friendsBrand.app, input), state: onMac },
+    "Network text available": { brand: ntwrkBrand, links: landingLinks(ntwrkBrand.app, { ...input, messagesReady: true }), state: onMac },
+    Career: { brand: careerBrand, links: landingLinks(careerBrand.app, input), state: onMac },
+    Friendship: { brand: friendshipBrand, links: landingLinks(friendshipBrand.app, input), state: onMac },
   },
   play: {
     Default: async (context: Context) => {
@@ -101,7 +106,7 @@ export const meta: ComponentMeta<LandingViewProps> = {
       await expect(text).not.toMatch(/[{}]/);
     },
     Network: showsBrand,
-    Peon: showsBrand,
-    Friends: showsBrand,
+    Career: showsBrand,
+    Friendship: showsBrand,
   },
 };

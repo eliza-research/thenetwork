@@ -1,12 +1,12 @@
 import { expect, test } from "vitest";
-import { HOUR, MINUTE, SimClock } from "@thenetwork/core";
+import { publicAppId, HOUR, MINUTE, SimClock } from "@thenetwork/core";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest, type TurnResponse } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import { meetingFeedbackKey } from "../src/network.ts";
@@ -20,7 +20,7 @@ const vouchQuestion = /How long and how well have you known Sam/;
 async function bookedPair(name: string) {
   const url = await migratedDb(name);
   const sql = new SQL(url);
-  const app = APPS.friends;
+  const app = APPS.friendship;
   const key = `synthetic-${name}-signing-key`;
   const staffToken = `synthetic-${name}-staff-token`;
   const clock = new SimClock(START);
@@ -33,8 +33,8 @@ async function bookedPair(name: string) {
     },
   } });
   const service = new NetworkService({ url, clock, log: () => {}, adapter: () => adapter, photoStorage: null,
-    env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: key }, networks: [{ id: "friends:nyc", matchingEnabled: false }],
-    tokens: `safety@friends:${staffToken}` });
+    env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: key }, networks: [{ id: "friendship:nyc", matchingEnabled: false }],
+    tokens: `safety@friendship:${staffToken}` });
   await service.start();
   const server = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: request => service.fetch(request) });
   const phones = ["+12125550391", "+12125550392"];
@@ -45,7 +45,7 @@ async function bookedPair(name: string) {
     if (!joined.ok) throw new Error(`Fixture join refused for ${firstName}`);
     members.push(climber(joined.membership.memberId, firstName));
     for (const check of ["age", "liveness"]) {
-      const response = await service.fetch(new Request(`http://127.0.0.1/apps/friends/members/${encodeURIComponent(joined.membership.memberId)}/verify`, {
+      const response = await service.fetch(new Request(`http://127.0.0.1/apps/friendship/members/${encodeURIComponent(joined.membership.memberId)}/verify`, {
         method: "POST", headers: { authorization: `Bearer ${staffToken}`, "content-type": "application/json" },
         body: JSON.stringify({ check, result: "pass", note: "Invite draft pending matter fixture" }),
       }));
@@ -60,7 +60,7 @@ async function bookedPair(name: string) {
   await world.answerProbes(ids);
   const state = world.net.exportState();
   const meetingAt = state.opps.find(p => p.id === oppId)!.meetingAt!;
-  const rt = service.runtimes.get("friends:nyc")!;
+  const rt = service.runtimes.get("friendship:nyc")!;
   clock.set(meetingAt - 3 * HOUR);
   for (const phone of phones) await adapter.engaged(phone);
   await sql`update network.members set prefs=prefs || ${{ quietHours: [0, 0] }}::jsonb where app_id=${app.id}`;
@@ -76,7 +76,7 @@ async function bookedPair(name: string) {
   for (const id of bookings) expect(await adapter.queue.statusOf(id)).toBe("sent");
   const turn = async (messageId: string, text: string) => {
     const body = JSON.stringify({ messageId, channel: "blooio", from: phones[0]!, to: null, text,
-      transport: "imessage", receivedAt: clock.now(), app: app.id } satisfies TurnRequest);
+      transport: "imessage", receivedAt: clock.now(), app: publicAppId(app.id) } satisfies TurnRequest);
     const headers = await svcSign(key, { method: "POST", path: TURN_PATH, body, id: messageId, nowS: Math.floor(clock.now() / 1000) });
     const response = await fetch(new URL(TURN_PATH, server.url), { method: "POST", headers, body });
     expect(response.status).toBe(200);

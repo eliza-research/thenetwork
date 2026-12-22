@@ -7,7 +7,7 @@ import {
   type Category, type City, type VenuePriceTier, type VenueRecord,
 } from "@thenetwork/core";
 import { km, type Borough, type LatLng } from "@thenetwork/core/src/geo.ts";
-import { teenActivityOffered, teenFriendMinAge } from "../../core/src/generated/friendIntroAge.ts";
+import { teenActivityOffered, teenFriendMinAge } from "@thenetwork/core/rules/friendIntroAge";
 export { km, type Borough, type LatLng };
 
 export interface Neighborhood extends LatLng { name: string; borough: Borough }
@@ -241,7 +241,7 @@ export function meetingSpot(
     const known = areasIn.filter((a): a is string => !!a && !!findNeighborhood(city, a));
     const fallbackArea = getCity(city)?.neighborhoods[0]?.name ?? "Central";
     const areas = known.length ? known : [fallbackArea];
-    const midpoint = chooseFairMidpoint(city, areas, "date");
+    const midpoint = chooseFairMidpoint(city, areas, "love");
     let best: { venue: Venue; minutes: Record<string, number>; worst: number; cost: number } | undefined;
     for (const v of pool) {
       const mins = areas.map(a => estimateTravelMinutes(city, a, v.neighborhood));
@@ -282,19 +282,20 @@ export function nearbyVenues(
   rosterHasMinor = false,
 ): Venue[] {
   const want = new Set(tags.flatMap(t => TAG_HINTS[t] ?? [t]));
+  const limit = Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 3;
   if (city !== "nyc") {
     const pool = venuesForCity(city).filter(v => !exclude.has(v.id) && (!rosterHasMinor || v.allAges));
     const resolved = (area && findNeighborhood(city, area)?.name) || getCity(city)?.neighborhoods[0]?.name || "";
     return pool
       .map(v => ({ v, s: estimateTravelMinutes(city, resolved, v.neighborhood) - 5 * Math.min(2, v.tags.filter(t => want.has(t)).length) }))
       .sort((a, b) => a.s - b.s || a.v.id.localeCompare(b.v.id))
-      .slice(0, n)
+      .slice(0, limit)
       .map(x => x.v);
   }
   const home = neighborhood(area);
   return VENUES.filter(v => (rosterHasMinor ? v.allAges : v.adultPlans) && !exclude.has(v.id))
     .map(v => ({ v, s: travelMinutes(home, v) - 5 * Math.min(2, v.tags.filter(t => want.has(t)).length) }))
-    .sort((a, b) => a.s - b.s).slice(0, n).map(x => x.v);
+    .sort((a, b) => a.s - b.s).slice(0, limit).map(x => x.v);
 }
 
 function sfNeighborhood(area: string): CityNeighborhood | undefined {

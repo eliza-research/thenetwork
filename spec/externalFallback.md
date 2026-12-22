@@ -1,6 +1,6 @@
 # External single-player fallback recommendations
 
-This library holds pure rules for serving clearly attributed out-of-network recommendations when local in-network supply is sparse. Recommendations prioritize in-network matches first, block all classifieds, jobs, and dating items from minors, enforce the Peon business firewall, forbid member PII in external queries, and bound proactive delivery volume.
+This library holds pure rules for serving clearly attributed out-of-network recommendations when local in-network supply is sparse. Recommendations prioritize in-network matches first, block all classifieds, jobs, and dating items from minors, enforce the Career business firewall, forbid member PII in external queries, and bound proactive delivery volume.
 
 ## Story: Keep cold-start members engaged without leaking privacy or exposing minors
 
@@ -18,7 +18,7 @@ type ExternalRecKind =
   | ExtPublicEvent
   | ExtClassifiedExchange
   | ExtJobOrGig
-  | ExtDatingSingles
+  | ExtLoveSingles
 
 type AudienceCeiling = AudienceAllAges | AudienceAdult18 | AudienceAdult21
 
@@ -49,9 +49,9 @@ pure def lawFallbackRespectsBudget(sentToday: int, sentThisWeek: int, optedOut: 
     implies (not(optedOut) and sentToday < externalDailyMemberCap and sentThisWeek < externalWeeklyMemberCap)
 ```
 
-### Minors receive only vetted all-ages public municipal recommendations, and Peon never reads dating items
+### Minors receive only vetted all-ages public municipal recommendations, and Career never reads dating items
 
-A person under 13 receives no external recommendations. A minor aged 13 through 17 receives only `ExtPublicMunicipalEvent` items whose audience is `AudienceAllAges` and whose `vettedAllAges` check passed. An adult aged 18 through 20 never receives `AudienceAdult21` items. On `peon`, only `ExtJobOrGig` recommendations are allowed. On `slop`, only `ExtDatingSingles` recommendations are allowed. On `friends`, only public events are allowed. On `ntwrk`, every non-dating kind is allowed.
+A person under 13 receives no external recommendations. A minor aged 13 through 17 receives only `ExtPublicMunicipalEvent` items whose audience is `AudienceAllAges` and whose `vettedAllAges` check passed. An adult aged 18 through 20 never receives `AudienceAdult21` items. On `career`, only `ExtJobOrGig` recommendations are allowed. On `love`, only `ExtLoveSingles` recommendations are allowed. On `friendship`, only public events are allowed. On `ntwrk`, every non-love kind is allowed.
 
 ```quint
 pure def externalRecAllowedForAge(kind: ExternalRecKind, audience: AudienceCeiling, vettedAllAges: bool, age: int): bool =
@@ -64,10 +64,10 @@ pure def externalRecAllowedForAge(kind: ExternalRecKind, audience: AudienceCeili
     true
 
 pure def externalRecAllowedInApp(app: str, kind: ExternalRecKind): bool =
-  if (app == "peon") kind == ExtJobOrGig
-  else if (app == "slop") kind == ExtDatingSingles
-  else if (app == "friends") kind == ExtPublicMunicipalEvent or kind == ExtPublicEvent
-  else if (app == "ntwrk") kind != ExtDatingSingles
+  if (app == "career") kind == ExtJobOrGig
+  else if (app == "love") kind == ExtLoveSingles
+  else if (app == "friendship") kind == ExtPublicMunicipalEvent or kind == ExtPublicEvent
+  else if (app == "ntwrk") kind != ExtLoveSingles
   else false
 
 pure def externalQuerySafe(
@@ -86,13 +86,13 @@ pure def externalQuerySafe(
     and not(hasEmployerExclusion)
 
 pure val ageValues = Set(12, 13, 17, 18, 20, 21, 35, 121)
-pure val appValues = Set("ntwrk", "slop", "peon", "friends", "other")
+pure val appValues = Set("ntwrk", "love", "career", "friendship", "other")
 
-pure def lawMinorNeverReceivesClassifiedsJobsOrDating(audience: AudienceCeiling, vettedAllAges: bool, age: int): bool =
+pure def lawMinorNeverReceivesClassifiedsJobsOrLove(audience: AudienceCeiling, vettedAllAges: bool, age: int): bool =
   (age < Age::adultAge) implies (
     not(externalRecAllowedForAge(ExtClassifiedExchange, audience, vettedAllAges, age))
       and not(externalRecAllowedForAge(ExtJobOrGig, audience, vettedAllAges, age))
-      and not(externalRecAllowedForAge(ExtDatingSingles, audience, vettedAllAges, age))
+      and not(externalRecAllowedForAge(ExtLoveSingles, audience, vettedAllAges, age))
   )
 
 pure def lawMinorOnlyReceivesVettedAllAgesPublicRecs(kind: ExternalRecKind, audience: AudienceCeiling, vettedAllAges: bool, age: int): bool =
@@ -110,6 +110,6 @@ pure def lawExternalQueryHasZeroPii(
   (hasMemberName or hasPhone or hasEmail or hasNeighborhood or hasPrivateFacet or hasEmployerExclusion)
     implies not(externalQuerySafe(hasMemberName, hasPhone, hasEmail, hasNeighborhood, hasPrivateFacet, hasEmployerExclusion))
 
-pure def lawPeonNeverReadsDatingExternalRec(kind: ExternalRecKind): bool =
-  kind == ExtDatingSingles implies not(externalRecAllowedInApp("peon", kind))
+pure def lawCareerNeverReadsLoveExternalRec(kind: ExternalRecKind): bool =
+  kind == ExtLoveSingles implies not(externalRecAllowedInApp("career", kind))
 ```

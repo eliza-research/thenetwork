@@ -3,26 +3,26 @@ import { DAY, localParts } from "@thenetwork/core";
 import { candidateSlots, chooseTimeOptions } from "../../engine/src/attention.ts";
 import { resolveAttention, resolveConfig } from "../../engine/src/config.ts";
 import { localEmbed } from "../../engine/src/embed.ts";
-import { DEFAULT_FRIENDS_POLICY, FRIENDS_PLANS, friendsPack, planFriendsWeek } from "../../engine/src/packs/friends/index.ts";
+import { DEFAULT_FRIENDSHIP_POLICY, FRIENDSHIP_PLANS, friendshipPack, planFriendshipWeek } from "../../engine/src/packs/friendship/index.ts";
 import { World } from "../../engine/src/world.ts";
-import { engineInputOf, evidenceOf, friendsPackMatcher } from "../src/apps/friends/packMatcher.ts";
-import { NYC_TZ } from "../src/apps/friends/persona.ts";
-import { buildFriendsSnapshot } from "../src/apps/friends/snapshot.ts";
-import { runFriendsWorld, VENUES } from "../src/apps/friends/world.ts";
+import { engineInputOf, evidenceOf, friendshipPackMatcher } from "../src/apps/friendship/packMatcher.ts";
+import { NYC_TZ } from "../src/apps/friendship/persona.ts";
+import { buildFriendshipSnapshot } from "../src/apps/friendship/snapshot.ts";
+import { runFriendshipWorld, VENUES } from "../src/apps/friendship/world.ts";
 
 test("Friends keeps the configured local minutes on proposed and offered windows", () => {
   // spec/planFormation.md, "A template supplies the start and the activity supplies the end"
   const seed = 1;
-  const { world } = runFriendsWorld({ seed, n: 160, weeks: 3, matcher: friendsPackMatcher() });
+  const { world } = runFriendshipWorld({ seed, n: 160, weeks: 3, matcher: friendshipPackMatcher() });
   world.state.week = 3;
   world.state.now += 7 * DAY;
-  const snapshot = buildFriendsSnapshot(world.personas, world.state);
-  const planner = new World(engineInputOf(snapshot), resolveConfig({ seed }), localEmbed, friendsPack);
+  const snapshot = buildFriendshipSnapshot(world.personas, world.state);
+  const planner = new World(engineInputOf(snapshot), resolveConfig({ seed }), localEmbed, friendshipPack);
   const input = { now: snapshot.now, tz: NYC_TZ, evidence: evidenceOf(planner, snapshot), venues: VENUES, crews: [], outcomes: [], offered: [] };
   const observed = [0, 15, 30, 45].map(minute => {
     const fraction = minute / 60;
     const cfg = resolveAttention({ availability: { templates: { weekday: [19 + fraction], weekend: [10 + fraction, 14 + fraction, 19 + fraction] } } });
-    const week = planFriendsWeek(planner, input, DEFAULT_FRIENDS_POLICY, FRIENDS_PLANS, cfg);
+    const week = planFriendshipWeek(planner, input, DEFAULT_FRIENDSHIP_POLICY, FRIENDSHIP_PLANS, cfg);
     return [...new Set([...week.plans, ...week.partners].flatMap(plan =>
       [plan.window.start, ...plan.options.map(option => option.start)].map(at => localParts(at, NYC_TZ).minute)))];
   });

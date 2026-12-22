@@ -1,6 +1,6 @@
 // GENERATED from spec/agentEntry.md by vibestack/spec.ts. Do not edit: change the spec and run `pnpm gen`.
 //@ backend dafny
-import { type AppKey as brandIdentity_AppKey, type JoinMode as brandIdentity_JoinMode, type Accent as brandIdentity_Accent, type LogoMark as brandIdentity_LogoMark, type Brand as brandIdentity_Brand, type AccentTokens as brandIdentity_AccentTokens, type Surface as brandIdentity_Surface, type SharedPart as brandIdentity_SharedPart, type StateColor as brandIdentity_StateColor, type MarkFill as brandIdentity_MarkFill, type ColorScheme as brandIdentity_ColorScheme, appKeys as brandIdentity_appKeys, joinModes as brandIdentity_joinModes, accents as brandIdentity_accents, logoMarks as brandIdentity_logoMarks, ntwrkBrand as brandIdentity_ntwrkBrand, slopBrand as brandIdentity_slopBrand, peonBrand as brandIdentity_peonBrand, friendsBrand as brandIdentity_friendsBrand, brandFor as brandIdentity_brandFor, lawBrandNamesItsApp as brandIdentity_lawBrandNamesItsApp, lawBrandsAreDistinct as brandIdentity_lawBrandsAreDistinct, designBrandId as brandIdentity_designBrandId, lawDesignBrandIdsAreDistinct as brandIdentity_lawDesignBrandIdsAreDistinct, lawOnlyTheNetworkIsInviteOnly as brandIdentity_lawOnlyTheNetworkIsInviteOnly, accentTokens as brandIdentity_accentTokens, lawAccentInkDiffersFromAccent as brandIdentity_lawAccentInkDiffersFromAccent, supportEmail as brandIdentity_supportEmail, agentAccessPage as brandIdentity_agentAccessPage, connectorEndpoint as brandIdentity_connectorEndpoint, openaiConnectorEndpoint as brandIdentity_openaiConnectorEndpoint, hubTextsOnAppSurface as brandIdentity_hubTextsOnAppSurface, isUnifiedAccountSurface as brandIdentity_isUnifiedAccountSurface, lawAppEndpointsAreDistinct as brandIdentity_lawAppEndpointsAreDistinct, lawOnlyTheSkillNamesTheEndpoint as brandIdentity_lawOnlyTheSkillNamesTheEndpoint, mayName as brandIdentity_mayName, lawAppSiteNeverNamesTheNetworkOnBrandSurfaces as brandIdentity_lawAppSiteNeverNamesTheNetworkOnBrandSurfaces, lawUnifiedAccountSurfaceMayNameTheNetwork as brandIdentity_lawUnifiedAccountSurfaceMayNameTheNetwork, lawAppSiteNamesNoOtherApp as brandIdentity_lawAppSiteNamesNoOtherApp, lawHubLandingNamesNoApp as brandIdentity_lawHubLandingNamesNoApp, siteUsesPart as brandIdentity_siteUsesPart, lawSitesShareParts as brandIdentity_lawSitesShareParts, partTokens as brandIdentity_partTokens, lawPartsTakeTheBrandTokens as brandIdentity_lawPartsTakeTheBrandTokens, stateColors as brandIdentity_stateColors, stateToken as brandIdentity_stateToken, nearColorFloorPermille as brandIdentity_nearColorFloorPermille, inverseTextContrastFloorTenths as brandIdentity_inverseTextContrastFloorTenths, inverseEdgeContrastFloorTenths as brandIdentity_inverseEdgeContrastFloorTenths, ringIsTheAccent as brandIdentity_ringIsTheAccent, colorIsClearOfAccent as brandIdentity_colorIsClearOfAccent, hoverFillIsClear as brandIdentity_hoverFillIsClear, inverseIsReadable as brandIdentity_inverseIsReadable, lawRingEqualsTheAccent as brandIdentity_lawRingEqualsTheAccent, lawTheAccentIsNeverClearOfItself as brandIdentity_lawTheAccentIsNeverClearOfItself, lawStateTokensAreDistinct as brandIdentity_lawStateTokensAreDistinct, lawInverseNeedsBothContrasts as brandIdentity_lawInverseNeedsBothContrasts, colorSchemes as brandIdentity_colorSchemes, markTileFill as brandIdentity_markTileFill, faviconMedia as brandIdentity_faviconMedia, lawOnlyTheTwoCirclesTileTakesThePageColor as brandIdentity_lawOnlyTheTwoCirclesTileTakesThePageColor, lawLightFaviconHasNoCondition as brandIdentity_lawLightFaviconHasNoCondition } from "./brandIdentity.ts";
+import { type AppKey as brandIdentity_AppKey, type JoinMode as brandIdentity_JoinMode, type Accent as brandIdentity_Accent, type LogoMark as brandIdentity_LogoMark, type Brand as brandIdentity_Brand, type AccentTokens as brandIdentity_AccentTokens, type Surface as brandIdentity_Surface, type SharedPart as brandIdentity_SharedPart, type StateColor as brandIdentity_StateColor, type MarkFill as brandIdentity_MarkFill, type ColorScheme as brandIdentity_ColorScheme, appKeys as brandIdentity_appKeys, joinModes as brandIdentity_joinModes, accents as brandIdentity_accents, logoMarks as brandIdentity_logoMarks, ntwrkBrand as brandIdentity_ntwrkBrand, loveBrand as brandIdentity_loveBrand, careerBrand as brandIdentity_careerBrand, friendshipBrand as brandIdentity_friendshipBrand, brandFor as brandIdentity_brandFor, lawBrandNamesItsApp as brandIdentity_lawBrandNamesItsApp, lawBrandsAreDistinct as brandIdentity_lawBrandsAreDistinct, designBrandId as brandIdentity_designBrandId, lawDesignBrandIdsAreDistinct as brandIdentity_lawDesignBrandIdsAreDistinct, lawEverySiteIsOpen as brandIdentity_lawEverySiteIsOpen, accentTokens as brandIdentity_accentTokens, lawAccentInkDiffersFromAccent as brandIdentity_lawAccentInkDiffersFromAccent, supportEmail as brandIdentity_supportEmail, agentAccessPage as brandIdentity_agentAccessPage, connectorEndpoint as brandIdentity_connectorEndpoint, openaiConnectorEndpoint as brandIdentity_openaiConnectorEndpoint, hubTextsOnAppSurface as brandIdentity_hubTextsOnAppSurface, isUnifiedAccountSurface as brandIdentity_isUnifiedAccountSurface, lawAppEndpointsAreDistinct as brandIdentity_lawAppEndpointsAreDistinct, lawOnlyTheSkillNamesTheEndpoint as brandIdentity_lawOnlyTheSkillNamesTheEndpoint, mayName as brandIdentity_mayName, lawAppSiteNeverNamesTheNetworkOnBrandSurfaces as brandIdentity_lawAppSiteNeverNamesTheNetworkOnBrandSurfaces, lawUnifiedAccountSurfaceMayNameTheNetwork as brandIdentity_lawUnifiedAccountSurfaceMayNameTheNetwork, lawAppSiteNamesNoOtherApp as brandIdentity_lawAppSiteNamesNoOtherApp, lawHubLandingNamesNoApp as brandIdentity_lawHubLandingNamesNoApp, siteUsesPart as brandIdentity_siteUsesPart, lawSitesShareParts as brandIdentity_lawSitesShareParts, partTokens as brandIdentity_partTokens, lawPartsTakeTheBrandTokens as brandIdentity_lawPartsTakeTheBrandTokens, stateColors as brandIdentity_stateColors, stateToken as brandIdentity_stateToken, nearColorFloorPermille as brandIdentity_nearColorFloorPermille, inverseTextContrastFloorTenths as brandIdentity_inverseTextContrastFloorTenths, inverseEdgeContrastFloorTenths as brandIdentity_inverseEdgeContrastFloorTenths, ringIsTheAccent as brandIdentity_ringIsTheAccent, colorIsClearOfAccent as brandIdentity_colorIsClearOfAccent, hoverFillIsClear as brandIdentity_hoverFillIsClear, inverseIsReadable as brandIdentity_inverseIsReadable, lawRingEqualsTheAccent as brandIdentity_lawRingEqualsTheAccent, lawTheAccentIsNeverClearOfItself as brandIdentity_lawTheAccentIsNeverClearOfItself, lawStateTokensAreDistinct as brandIdentity_lawStateTokensAreDistinct, lawInverseNeedsBothContrasts as brandIdentity_lawInverseNeedsBothContrasts, colorSchemes as brandIdentity_colorSchemes, markTileFill as brandIdentity_markTileFill, faviconMedia as brandIdentity_faviconMedia, lawOnlyTheTwoCirclesTileTakesThePageColor as brandIdentity_lawOnlyTheTwoCirclesTileTakesThePageColor, lawLightFaviconHasNoCondition as brandIdentity_lawLightFaviconHasNoCondition } from "./brandIdentity.ts";
 
 /** Story: Get from an app site or a text into my own agent / The Claude plugin lists four skills and the OpenAI plugin lists three, and every skill uses the ntwrk.party endpoint of its app (spec/agentEntry.md) */
 export type Plugin = "ClaudePlugin" | "OpenAiPlugin";
@@ -45,31 +45,31 @@ export const linkedAssistants: LinkedAssistant[] = ["ChatGptAssistant", "ClaudeA
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: Entry): boolean {
-  return alwaysStartHasNoEntry(current) && alwaysSkillOnlyAfterResolution(current) && alwaysSkillMatchesApp(current) && alwaysOpenAiPluginNeverReachesSlop(current) && alwaysSitePromptStartsSignup(current) && alwaysUpdatesOnlyFromReference(current);
+  return alwaysStartHasNoEntry(current) && alwaysSkillOnlyAfterResolution(current) && alwaysSkillMatchesApp(current) && alwaysOpenAiPluginNeverReachesLove(current) && alwaysSitePromptStartsSignup(current) && alwaysUpdatesOnlyFromReference(current);
 }
 
 /** Story: Get from an app site or a text into my own agent / The Claude plugin lists four skills and the OpenAI plugin lists three, and every skill uses the ntwrk.party endpoint of its app (spec/agentEntry.md) @throws {never} */
 //@ pure
 export function pluginListsSkill(plugin: Plugin, app: brandIdentity_AppKey): boolean {
-  return plugin === "ClaudePlugin" || app !== "Slop";
+  return plugin === "ClaudePlugin" || app !== "Love";
 }
 
 /** Story: Get from an app site or a text into my own agent / The Claude plugin lists four skills and the OpenAI plugin lists three, and every skill uses the ntwrk.party endpoint of its app (spec/agentEntry.md) @throws {never} */
 //@ pure
 export function pluginEndpoint(plugin: Plugin, app: brandIdentity_AppKey): McpEndpoint {
-  return plugin === "ClaudePlugin" ? "SiteEndpoint" : (app === "Slop" ? "NoEndpoint" : "OpenAiEndpoint");
+  return plugin === "ClaudePlugin" ? "SiteEndpoint" : (app === "Love" ? "NoEndpoint" : "OpenAiEndpoint");
 }
 
 /** Story: Get from an app site or a text into my own agent / The Claude plugin lists four skills and the OpenAI plugin lists three, and every skill uses the ntwrk.party endpoint of its app (spec/agentEntry.md) @throws {never} */
 //@ pure
 export function appEndpointPath(app: brandIdentity_AppKey): string {
-  return app === "Ntwrk" ? "/mcp" : (app === "Slop" ? "/mcp/slop" : (app === "Peon" ? "/mcp/peon" : "/mcp/friends"));
+  return app === "Ntwrk" ? "/mcp" : (app === "Love" ? "/mcp/slop" : (app === "Career" ? "/mcp/peon" : "/mcp/friends"));
 }
 
 /** Story: Get from an app site or a text into my own agent / The Claude plugin lists four skills and the OpenAI plugin lists three, and every skill uses the ntwrk.party endpoint of its app (spec/agentEntry.md) @throws {never} */
 //@ pure
 export function appOpenAiEndpointPath(app: brandIdentity_AppKey): string {
-  return app === "Ntwrk" ? "/mcp/openai" : (app === "Slop" ? "/mcp/slop/openai" : (app === "Peon" ? "/mcp/peon/openai" : "/mcp/friends/openai"));
+  return app === "Ntwrk" ? "/mcp/openai" : (app === "Love" ? "/mcp/slop/openai" : (app === "Career" ? "/mcp/peon/openai" : "/mcp/friends/openai"));
 }
 
 /** Story: Get from an app site or a text into my own agent / The Claude plugin lists four skills and the OpenAI plugin lists three, and every skill uses the ntwrk.party endpoint of its app (spec/agentEntry.md) @throws {never} */
@@ -108,16 +108,16 @@ export function lawClaudePluginListsEverySkill(app: brandIdentity_AppKey): boole
 
 /** Story: Get from an app site or a text into my own agent / The Claude plugin lists four skills and the OpenAI plugin lists three, and every skill uses the ntwrk.party endpoint of its app (spec/agentEntry.md) @throws {never} */
 //@ pure
-export function lawOpenAiPluginNeverUsesTheSlopEndpoint(app: brandIdentity_AppKey): boolean {
+export function lawOpenAiPluginNeverUsesTheLoveEndpoint(app: brandIdentity_AppKey): boolean {
   //@ ensures \result === true
-  return endpointPath(pluginEndpoint("OpenAiPlugin", app), app) !== appOpenAiEndpointPath("Slop");
+  return endpointPath(pluginEndpoint("OpenAiPlugin", app), app) !== appOpenAiEndpointPath("Love");
 }
 
 /** Story: Get from an app site or a text into my own agent / The Claude plugin lists four skills and the OpenAI plugin lists three, and every skill uses the ntwrk.party endpoint of its app (spec/agentEntry.md) @throws {never} */
 //@ pure
-export function lawOpenAiPluginOmitsSlop(app: brandIdentity_AppKey): boolean {
+export function lawOpenAiPluginOmitsLove(app: brandIdentity_AppKey): boolean {
   //@ ensures \result === true
-  return pluginListsSkill("OpenAiPlugin", app) === (app !== "Slop") && (pluginEndpoint("OpenAiPlugin", app) === "NoEndpoint") === (app === "Slop");
+  return pluginListsSkill("OpenAiPlugin", app) === (app !== "Love") && (pluginEndpoint("OpenAiPlugin", app) === "NoEndpoint") === (app === "Love");
 }
 
 /** Story: Get from an app site or a text into my own agent / The entry decides the route, and the agent loads only the app's own skill (spec/agentEntry.md) @throws {never} */
@@ -129,7 +129,7 @@ export function skillFor(app: brandIdentity_AppKey): string {
 /** Story: Get from an app site or a text into my own agent / The entry decides the route, and the agent loads only the app's own skill (spec/agentEntry.md) @throws {never} */
 //@ pure
 export function routeFor(entryKind: EntryKind, app: brandIdentity_AppKey): Route {
-  return entryKind === "NoEntry" ? "NoRoute" : (entryKind === "FromUpdateLink" ? "UpdatesRoute" : (entryKind === "FromOpenAiPlugin" && app === "Slop" ? "NoRoute" : "SkillRoute"));
+  return entryKind === "NoEntry" ? "NoRoute" : (entryKind === "FromUpdateLink" ? "UpdatesRoute" : (entryKind === "FromOpenAiPlugin" && app === "Love" ? "NoRoute" : "SkillRoute"));
 }
 
 /** Story: Get from an app site or a text into my own agent / The entry decides the route, and the agent loads only the app's own skill (spec/agentEntry.md) @throws {never} */
@@ -144,7 +144,7 @@ export function arrive(s: Entry, entryKind: EntryKind, app: brandIdentity_AppKey
   //@ ensures (inv(s) && canArrive(s, entryKind)) ==> alwaysStartHasNoEntry(\result)
   //@ ensures (inv(s) && canArrive(s, entryKind)) ==> alwaysSkillOnlyAfterResolution(\result)
   //@ ensures (inv(s) && canArrive(s, entryKind)) ==> alwaysSkillMatchesApp(\result)
-  //@ ensures (inv(s) && canArrive(s, entryKind)) ==> alwaysOpenAiPluginNeverReachesSlop(\result)
+  //@ ensures (inv(s) && canArrive(s, entryKind)) ==> alwaysOpenAiPluginNeverReachesLove(\result)
   //@ ensures (inv(s) && canArrive(s, entryKind)) ==> alwaysSitePromptStartsSignup(\result)
   //@ ensures (inv(s) && canArrive(s, entryKind)) ==> alwaysUpdatesOnlyFromReference(\result)
   //@ ensures (inv(s) && canArrive(s, entryKind)) ==> stepUpdateShownOnlyByTheUpdatesTool(s, "arrive", \result)
@@ -163,7 +163,7 @@ export function resolveSkill(s: Entry, wantsSignup: boolean): Entry {
   //@ ensures (inv(s) && canResolveSkill(s)) ==> alwaysStartHasNoEntry(\result)
   //@ ensures (inv(s) && canResolveSkill(s)) ==> alwaysSkillOnlyAfterResolution(\result)
   //@ ensures (inv(s) && canResolveSkill(s)) ==> alwaysSkillMatchesApp(\result)
-  //@ ensures (inv(s) && canResolveSkill(s)) ==> alwaysOpenAiPluginNeverReachesSlop(\result)
+  //@ ensures (inv(s) && canResolveSkill(s)) ==> alwaysOpenAiPluginNeverReachesLove(\result)
   //@ ensures (inv(s) && canResolveSkill(s)) ==> alwaysSitePromptStartsSignup(\result)
   //@ ensures (inv(s) && canResolveSkill(s)) ==> alwaysUpdatesOnlyFromReference(\result)
   //@ ensures (inv(s) && canResolveSkill(s)) ==> stepUpdateShownOnlyByTheUpdatesTool(s, "resolveSkill", \result)
@@ -172,9 +172,9 @@ export function resolveSkill(s: Entry, wantsSignup: boolean): Entry {
 
 /** Story: Get from an app site or a text into my own agent / The entry decides the route, and the agent loads only the app's own skill (spec/agentEntry.md) @throws {never} */
 //@ pure
-export function lawOpenAiPluginHasNoSlopRoute(entryKind: EntryKind): boolean {
+export function lawOpenAiPluginHasNoLoveRoute(entryKind: EntryKind): boolean {
   //@ ensures \result === true
-  return !(entryKind === "FromOpenAiPlugin") || routeFor(entryKind, "Slop") === "NoRoute";
+  return !(entryKind === "FromOpenAiPlugin") || routeFor(entryKind, "Love") === "NoRoute";
 }
 
 /** Story: Get from an app site or a text into my own agent / The entry decides the route, and the agent loads only the app's own skill (spec/agentEntry.md) @throws {never} */
@@ -204,8 +204,8 @@ export function alwaysSkillMatchesApp(s: Entry): boolean {
 
 /** Story: Get from an app site or a text into my own agent / The entry decides the route, and the agent loads only the app's own skill (spec/agentEntry.md) @throws {never} */
 //@ pure
-export function alwaysOpenAiPluginNeverReachesSlop(s: Entry): boolean {
-  return !(s.entry === "FromOpenAiPlugin") || s.skill !== skillFor("Slop");
+export function alwaysOpenAiPluginNeverReachesLove(s: Entry): boolean {
+  return !(s.entry === "FromOpenAiPlugin") || s.skill !== skillFor("Love");
 }
 
 /** Story: Get from an app site or a text into my own agent / The entry decides the route, and the agent loads only the app's own skill (spec/agentEntry.md) @throws {never} */
@@ -226,7 +226,7 @@ export function resolveUpdate(s: Entry, connected: boolean, referenceOwn: boolea
   //@ ensures (inv(s) && canResolveUpdate(s)) ==> alwaysStartHasNoEntry(\result)
   //@ ensures (inv(s) && canResolveUpdate(s)) ==> alwaysSkillOnlyAfterResolution(\result)
   //@ ensures (inv(s) && canResolveUpdate(s)) ==> alwaysSkillMatchesApp(\result)
-  //@ ensures (inv(s) && canResolveUpdate(s)) ==> alwaysOpenAiPluginNeverReachesSlop(\result)
+  //@ ensures (inv(s) && canResolveUpdate(s)) ==> alwaysOpenAiPluginNeverReachesLove(\result)
   //@ ensures (inv(s) && canResolveUpdate(s)) ==> alwaysSitePromptStartsSignup(\result)
   //@ ensures (inv(s) && canResolveUpdate(s)) ==> alwaysUpdatesOnlyFromReference(\result)
   //@ ensures (inv(s) && canResolveUpdate(s)) ==> stepUpdateShownOnlyByTheUpdatesTool(s, "resolveUpdate", \result)
@@ -369,7 +369,7 @@ export function parseEvent(x: unknown): Event | undefined {
     if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
     const raw = x as Record<string, unknown>;
     const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
-    if (type === "arrive") { const r0 = Object.hasOwn(raw, "entryKind") ? raw["entryKind"] : undefined; const p0 = (r0 === "NoEntry" || r0 === "FromSite" || r0 === "FromClaudePlugin" || r0 === "FromOpenAiPlugin" || r0 === "FromSkillCatalog" || r0 === "FromUpdateLink") ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "app") ? raw["app"] : undefined; const p1 = (r1 === "Ntwrk" || r1 === "Slop" || r1 === "Peon" || r1 === "Friends") ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "arrive", entryKind: p0, app: p1 }; }
+    if (type === "arrive") { const r0 = Object.hasOwn(raw, "entryKind") ? raw["entryKind"] : undefined; const p0 = (r0 === "NoEntry" || r0 === "FromSite" || r0 === "FromClaudePlugin" || r0 === "FromOpenAiPlugin" || r0 === "FromSkillCatalog" || r0 === "FromUpdateLink") ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "app") ? raw["app"] : undefined; const p1 = (r1 === "Ntwrk" || r1 === "Love" || r1 === "Career" || r1 === "Friendship") ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "arrive", entryKind: p0, app: p1 }; }
     if (type === "resolveSkill") { const r0 = Object.hasOwn(raw, "wantsSignup") ? raw["wantsSignup"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "resolveSkill", wantsSignup: p0 }; }
     if (type === "resolveUpdate") { const r0 = Object.hasOwn(raw, "connected") ? raw["connected"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "referenceOwn") ? raw["referenceOwn"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "resolveUpdate", connected: p0, referenceOwn: p1 }; }
     return undefined;
@@ -387,7 +387,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): Entry | undefined {
   try {
-    const parse_Entry = (v: unknown): Entry | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 4) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "NotArrived" || f0_r0 === "InAgent" || f0_r0 === "FollowingSkill" || f0_r0 === "Explaining" || f0_r0 === "UpdateShown" || f0_r0 === "NothingNewShown" || f0_r0 === "NeedsConnection" || f0_r0 === "EntryRefused") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "entry") ? o0["entry"] : undefined; const f0_v1 = (f0_r1 === "NoEntry" || f0_r1 === "FromSite" || f0_r1 === "FromClaudePlugin" || f0_r1 === "FromOpenAiPlugin" || f0_r1 === "FromSkillCatalog" || f0_r1 === "FromUpdateLink") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "app") ? o0["app"] : undefined; const f0_v2 = (f0_r2 === "Ntwrk" || f0_r2 === "Slop" || f0_r2 === "Peon" || f0_r2 === "Friends") ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "skill") ? o0["skill"] : undefined; const f0_v3 = typeof f0_r3 === "string" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; return { phase: f0_v0, entry: f0_v1, app: f0_v2, skill: f0_v3 }; };
+    const parse_Entry = (v: unknown): Entry | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 4) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "NotArrived" || f0_r0 === "InAgent" || f0_r0 === "FollowingSkill" || f0_r0 === "Explaining" || f0_r0 === "UpdateShown" || f0_r0 === "NothingNewShown" || f0_r0 === "NeedsConnection" || f0_r0 === "EntryRefused") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "entry") ? o0["entry"] : undefined; const f0_v1 = (f0_r1 === "NoEntry" || f0_r1 === "FromSite" || f0_r1 === "FromClaudePlugin" || f0_r1 === "FromOpenAiPlugin" || f0_r1 === "FromSkillCatalog" || f0_r1 === "FromUpdateLink") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "app") ? o0["app"] : undefined; const f0_v2 = (f0_r2 === "Ntwrk" || f0_r2 === "Love" || f0_r2 === "Career" || f0_r2 === "Friendship") ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "skill") ? o0["skill"] : undefined; const f0_v3 = typeof f0_r3 === "string" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; return { phase: f0_v0, entry: f0_v1, app: f0_v2, skill: f0_v3 }; };
     const parsed: Entry | undefined = parse_Entry(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
