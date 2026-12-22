@@ -214,10 +214,15 @@ export interface RankedVouchCandidate {
   tier: MemberVouchTier;
 }
 
+function nonNegInt(value: number | undefined, fallback = 0): number {
+  return typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : fallback;
+}
+
 export function resolveVouchingConfig(
   mode: VouchingMode,
   overrides?: Partial<VouchingModeConfig>,
 ): VouchingModeConfig {
+  if (!isVouchingMode(mode)) throw new RangeError(`Invalid vouching mode: ${String(mode)}`);
   return { ...DEFAULT_VOUCHING_CONFIGS[mode], ...(overrides ?? {}) };
 }
 
@@ -231,9 +236,9 @@ export function activeValidIncomingVouches(
   membersById: ReadonlyMap<string, VouchMemberRecord>,
 ): VouchRecord[] {
   return allVouches.filter(v => {
-    if (v.voucheeId !== memberId || v.status !== "active") return false;
+    if (v.voucheeId !== memberId || v.voucherId === memberId || v.status !== "active") return false;
     const voucher = membersById.get(v.voucherId);
-    return !!voucher && !voucher.banned && !voucher.safetyHold;
+    return !!voucher && voucher.isAdult && !voucher.banned && !voucher.safetyHold;
   });
 }
 
@@ -247,7 +252,7 @@ export function evaluateMemberAccess(
   const cfg = resolveVouchingConfig(mode, overrides);
   const activeVoucherIds = validIncomingVouches.map(v => v.voucherId);
 
-  if (member.banned || member.safetyHold) {
+  if (member.banned || member.safetyHold || !member.isAdult) {
     return {
       mode,
       memberId: member.memberId,
@@ -257,7 +262,11 @@ export function evaluateMemberAccess(
       requiresVouch: false,
       requiresVerification: false,
       activeVoucherIds,
-      reason: member.banned ? "Member is banned." : "Member is on safety hold.",
+      reason: member.banned
+        ? "Member is banned."
+        : member.safetyHold
+          ? "Member is on safety hold."
+          : "Member must be an adult (18+) to enter matching.",
     };
   }
 
@@ -361,13 +370,14 @@ export function computeVouchAllowance(
     v => v.voucherId === member.memberId && (v.status === "active" || v.status === "revoked_abuse"),
   ).length;
 
+  const cleanMeetups = nonNegInt(member.cleanMeetups);
   const baseAllowance = member.isSeedVoucher
-    ? Math.max(0, member.seedAllowance ?? cfg.seedVoucherAllowance)
-    : cfg.initialMemberAllowance;
-  const earnedFromMeetups = Math.max(0, Math.floor(member.cleanMeetups)) * Math.max(0, cfg.earnedPerCleanMeetup);
-  const cap = member.isSeedVoucher ? cfg.maxSeedAllowance : cfg.maxMemberAllowance;
+    ? nonNegInt(member.seedAllowance, cfg.seedVoucherAllowance)
+    : nonNegInt(cfg.initialMemberAllowance);
+  const earnedFromMeetups = cleanMeetups * nonNegInt(cfg.earnedPerCleanMeetup);
+  const cap = member.isSeedVoucher ? nonNegInt(cfg.maxSeedAllowance) : nonNegInt(cfg.maxMemberAllowance);
   const rawGranted = Math.min(cap, baseAllowance + earnedFromMeetups);
-  const slashed = Math.max(0, Math.floor(member.slashedVouches));
+  const slashed = nonNegInt(member.slashedVouches);
   const totalGranted = Math.max(0, rawGranted - slashed);
 
   let ineligibleReason: VouchAllowanceBreakdown["ineligibleReason"];
@@ -378,7 +388,7 @@ export function computeVouchAllowance(
   else if (!access.canEnterMatching) ineligibleReason = "not_admitted";
   else if (!member.isSeedVoucher) {
     const minNeeded = incoming.length > 0 ? cfg.vouchedMinCleanMeetupsToVouch : cfg.unvouchedMinCleanMeetupsToVouch;
-    if (member.cleanMeetups < minNeeded) ineligibleReason = "needs_clean_meetup";
+    if (cleanMeetups < minNeeded) ineligibleReason = "needs_clean_meetup";
   }
 
   const eligibleToVouch = ineligibleReason === undefined;
@@ -425,6 +435,7 @@ export class VouchingPrototypeStore {
   }
 
   setMode(mode: VouchingMode): void {
+    if (!isVouchingMode(mode)) throw new RangeError(`Invalid vouching mode: ${String(mode)}`);
     this.mode = mode;
   }
 
@@ -448,8 +459,10 @@ export class VouchingPrototypeStore {
       isAdult: input.isAdult ?? true,
       verifiedIdentity: input.verifiedIdentity ?? false,
       isSeedVoucher: input.isSeedVoucher ?? false,
-      ...(input.seedAllowance !== undefined ? { seedAllowance: input.seedAllowance } : {}),
-      cleanMeetups: Math.max(0, Math.floor(input.cleanMeetups ?? 0)),
+      ...(input.seedAllowance !== undefined && Number.isFinite(input.seedAllowance)
+        ? { seedAllowance: Math.max(0, Math.floor(input.seedAllowance)) }
+        : {}),
+      cleanMeetups: nonNegInt(input.cleanMeetups),
       banned: input.banned ?? false,
       safetyHold: input.safetyHold ?? false,
       vouchingRevoked: false,
@@ -480,8 +493,10 @@ export class VouchingPrototypeStore {
   /** Grants +1 vouch allowance per clean completed meetup (capped by mode config). */
   recordCleanMeetup(memberId: string, count = 1): VouchAllowanceBreakdown | null {
     const m = this.members.get(memberId);
-    if (!m || count <= 0) return null;
-    m.cleanMeetups += Math.floor(count);
+    if (!m || !Number.isFinite(count)) return null;
+    const delta = Math.floor(count);
+    if (delta <= 0) return null;
+    m.cleanMeetups += delta;
     return this.allowanceOf(memberId);
   }
 
@@ -686,11 +701,15 @@ export class VouchingPrototypeStore {
     baseScores: Readonly<Record<string, number>> = {},
     mode: VouchingMode = this.mode,
   ): RankedVouchCandidate[] {
+    const seen = new Set<string>();
     const ranked: RankedVouchCandidate[] = [];
     for (const memberId of candidateIds) {
+      if (seen.has(memberId)) continue;
+      seen.add(memberId);
       const access = this.evaluateAccess(memberId, mode);
       if (!access || !access.canEnterMatching) continue;
-      const baseScore = baseScores[memberId] ?? 50;
+      const rawScore = Object.hasOwn(baseScores, memberId) ? baseScores[memberId] : undefined;
+      const baseScore = typeof rawScore === "number" && Number.isFinite(rawScore) ? rawScore : 50;
       ranked.push({
         memberId,
         baseScore,
