@@ -175,10 +175,11 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
         .filter((_, k) => (wordRawOffsets[Math.max(0, i - 4) + k] ?? 0) > prevComma)
         .join(" ")
         .replace(WAIVED_REQUIREMENT_RE, " ");
-      // "No tennis experience needed": the waived requirement follows the tag,
+      // "No tennis experience needed": the waived requirement follows the tag (a noun must
+      // intervene, so "No tennis needed" still refuses tennis itself),
       // so the leading "no" refuses the requirement, not the activity.
       const afterTag = rawClause.slice((wordRawOffsets[best.end] ?? 0) + words[best.end]!.length);
-      const waivedAfterTag = /^\s+(?:\w+\s+){0,1}?(?:needed|required|necessary)\b/i.test(afterTag);
+      const waivedAfterTag = /^\s+(?:\w+\s+){1}(?:needed|required|necessary)\b/i.test(afterTag);
       const effectiveNegation = waivedAfterTag && /^no(?:\s+\w+)?$/i.test(negationWindow.trim()) ? "" : negationWindow;
       const nextComma = rawClause.indexOf(",", tagRawOffset);
       const commaSegment = rawClause

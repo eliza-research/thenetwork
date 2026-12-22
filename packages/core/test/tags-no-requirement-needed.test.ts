@@ -37,7 +37,9 @@ describe("extractTagsDeterministic waived requirement", () => {
   });
 
   it("still negates a directly refused activity", () => {
-    const { tags } = extractTagsDeterministic("No tennis for me", { lane: "Friend", isMinor: false });
-    expect(tags.find(t => t.tagId === "interest:tennis")?.polarity).toBe("avoids");
+    for (const text of ["No tennis for me", "No tennis needed, just hiking", "No tennis required"]) {
+      const { tags } = extractTagsDeterministic(text, { lane: "Friend", isMinor: false });
+      expect(tags.find(t => t.tagId === "interest:tennis")?.polarity).toBe("avoids");
+    }
   });
 });
