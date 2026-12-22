@@ -32,6 +32,13 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("Need a harbor pilot?")).toBe(false);
 });
 
+test("hiring and postposed-refusal harbor pilot forms", () => {
+  expect(isGigCommand("hiring a harbor pilot in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring harbor pilots in Brooklyn, $50/hr")).toBe(true);
+  expect(parseGigPosting("post a gig: harbor pilots are not needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: harbor piloting is not needed").category).toBeUndefined();
+});
+
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
