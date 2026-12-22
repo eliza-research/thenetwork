@@ -27,6 +27,9 @@ test("the worker requested determines the category and count", () => {
   expect(parseGigPosting("post a gig: need a helper for two lighting designers").category).toBeUndefined();
   expect(parseGigPosting("post a gig: need a helper for two lighting designers").slots).toBeUndefined();
   expect(parseGigPosting("post a gig: need a helper for lighting designers").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for a lighting designer").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for the lighting designers").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for my lighting designers").category).toBeUndefined();
   expect(parseGigPosting("post a gig: no lighting designers needed").category).toBeUndefined();
   expect(parseGigPosting("post a gig: no lighting design needed").category).toBeUndefined();
   expect(parseGigPosting("post a gig: no lighting-designing needed").category).toBeUndefined();

@@ -177,7 +177,7 @@ export function parseNaturalGigIntent(body: string): NaturalGigIntent | undefine
 const GIG_SLOT_NOUN = `(?:spots?|slots?|people|helpers?|staff|${COUNTED_GIG_ROLE})`;
 const REFUSED_GIG_ROLE = new RegExp(String.raw`\b(?:not(?: (?:looking for|seeking))?|no(?: need for)?|without|(?:don'?t|do not) (?:need|want)|instead of|rather than) (?:(?:an?|any|\d+|${SPELLED_COUNT}) )?(?:${GIG_SLOT_NOUN}|lighting[-\s]design(?:ing)?)\b`, "gi");
 const POSTPOSED_REFUSED_GIG_ROLE = new RegExp(String.raw`\b(?:lighting[-\s]designers?|lighting[-\s]design(?:ing)?)(?: in [a-z]+(?: [a-z]+)?)? (?:(?:is|are)(?: not|n't| no longer| never)|not|no longer|never|(?:will not|won't|will no longer|will never|won't ever) be) (?:needed|required)\b`, "gi");
-const AUDIENCE_GIG_ROLE = /\bfor (?:\d+ )?lighting[-\s]design(?:ers?|ing)?\b/gi;
+const AUDIENCE_GIG_ROLE = new RegExp(String.raw`(?<!\b(?:looking|seeking|hiring|need|want)\s)\bfor (?:(?:an?|the|my|our|your|their|his|her|\d+|${SPELLED_COUNT}) )?lighting[-\s]design(?:ers?|ing)?\b`, "gi");
 const REQUESTED_GIG_ROLE = new RegExp(String.raw`\b(?:need|looking for|seeking|hiring) (?:(?:an?|\d+) )?(${COUNTED_GIG_ROLE})\b`, "i");
 const WRITTEN_GIG_SLOTS = new RegExp(String.raw`(?<![\w.$+/–—-]|\d,|\$\s*)(?<!\b(?:several|few|many|some|multiple)\s+)(?:zero|${SPELLED_COUNT}|${MULTIPLIER_COUNT})(?=\s+${GIG_SLOT_NOUN}\b)`, "gi");
 const GIG_SLOTS = new RegExp(String.raw`\b(?<!\.|\d,|\$\s*)(\d+)\s+(${GIG_SLOT_NOUN})\b`, "i");
