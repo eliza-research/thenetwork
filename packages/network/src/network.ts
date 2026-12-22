@@ -7871,8 +7871,9 @@ export class ConsentNetwork implements NetworkUnderTest {
 
   /**
    * For open / soft-priority-vouch launch mode: recognizes direct friend invites,
-   * bring-a-friend mentions, replies to legacy growth pings, or stale CONFIRM/CANCEL INVITE
-   * turns, clears any legacy pending invite state, and lets the service answer in one clean turn.
+   * bring-a-friend mentions, replies to legacy growth pings, stale CONFIRM/CANCEL INVITE
+   * turns, or an answer to a legacy invite draft left over from off mode, clears any
+   * legacy pending invite state, and lets the service answer in one clean turn.
    */
   consumeSimpleInviteTurn(memberId: MemberId, body: string): { matched: boolean; friendName?: string } {
     const trimmed = body.trim();
@@ -7881,8 +7882,13 @@ export class ConsentNetwork implements NetworkUnderTest {
     const bring = parseBringAFriendCommand(trimmed);
     const direct = directInviteVouch(trimmed);
     const growthReply = m?.awaiting?.kind === "growth" ? growthFriendFromReply(trimmed) : undefined;
-    const friendName = direct?.firstName ?? bring?.friendName ?? growthReply?.firstName;
     const staleConfirmOrCancel = /^(?:confirm|cancel)\s+invite\s*[.!]?$/i.test(trimmed);
+    const draft = m?.pendingInviteDraft;
+    const legacyDraftAnswer = draft && !staleConfirmOrCancel && memberInviteDraftCurrent(this.now() - draft.at)
+      && !statesImmediateDanger(trimmed) && !classify(trimmed).abuse.length
+      && this.isPrivateInviteTurn({ id: "", memberId, body: trimmed, ts: this.now(), channel: "sms" })
+      ? draft.firstName : undefined;
+    const friendName = direct?.firstName ?? bring?.friendName ?? growthReply?.firstName ?? legacyDraftAnswer;
     if (!friendName && !staleConfirmOrCancel) return { matched: false };
     if (m) {
       if (m.awaiting?.kind === "growth") m.awaiting = undefined;
