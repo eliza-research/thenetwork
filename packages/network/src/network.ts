@@ -525,6 +525,8 @@ export interface NetworkOptions {
   calendarFreeBusy?: CalendarFreeBusyAuthority;
   /** Whether 13-17 teen friendship introductions are permitted by the launch age policy (default true for direct engine tests; NetworkService gates via allowMinorsFromEnv). */
   allowMinors?: boolean;
+  /** For the ntwrk hub shell: reports whether any mounted lane runtime (friendship/love/career) has matching live. */
+  hubMatchingLive?: () => boolean;
   /** Mark the input for private invitation retention in the current service transaction. */
   onPrivateInviteTurn?: (memberId: MemberId, messageId: string) => void;
   /** Private intake instructions for a current signed home-entry request. */
@@ -1575,8 +1577,8 @@ export class ConsentNetwork implements NetworkUnderTest {
   readonly judgeReviewer: string;
   private flagged = new Map<string, { reason: JudgeReasonCode; at: number }>();
   private snapAvoid?: { snap: WorldSnapshot; set: Set<string> };
-  private opts: Required<Omit<NetworkOptions, "inlineJudge" | "judgeReviewer" | "app" | "engine" | "onEngineRun" | "store" | "onReliabilityChange" | "plansConfig" | "understand" | "workIntroEmailOf" | "stageWorkEmail" | "stageVideoMeeting" | "stageVideoMeetingUpdate" | "venueProvider" | "onVenueClosureReport" | "onVenueVisit" | "onVenueRejection" | "onMeetupArrival" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "refreshBookingVenueContext" | "pack" | "allowedCategories" | "hooks" | "onPosting" | "onGigPosting" | "onStructuredTags" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "venues" | "memberVenueHistory" | "concurrentHeadcountByVenue" | "calendarLinkFor" | "probeOrder">>
-    & Pick<NetworkOptions, "engine" | "onEngineRun" | "store" | "onReliabilityChange" | "understand" | "workIntroEmailOf" | "stageWorkEmail" | "stageVideoMeeting" | "stageVideoMeetingUpdate" | "venueProvider" | "onVenueVisit" | "onVenueRejection" | "onMeetupArrival" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "refreshBookingVenueContext" | "pack" | "hooks" | "onPosting" | "onGigPosting" | "onStructuredTags" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "calendarLinkFor" | "probeOrder">;
+  private opts: Required<Omit<NetworkOptions, "inlineJudge" | "judgeReviewer" | "app" | "engine" | "onEngineRun" | "store" | "onReliabilityChange" | "plansConfig" | "understand" | "workIntroEmailOf" | "stageWorkEmail" | "stageVideoMeeting" | "stageVideoMeetingUpdate" | "venueProvider" | "onVenueClosureReport" | "onVenueVisit" | "onVenueRejection" | "onMeetupArrival" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "refreshBookingVenueContext" | "pack" | "allowedCategories" | "hooks" | "onPosting" | "onGigPosting" | "onStructuredTags" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "venues" | "memberVenueHistory" | "concurrentHeadcountByVenue" | "calendarLinkFor" | "probeOrder" | "hubMatchingLive">>
+    & Pick<NetworkOptions, "engine" | "onEngineRun" | "store" | "onReliabilityChange" | "understand" | "workIntroEmailOf" | "stageWorkEmail" | "stageVideoMeeting" | "stageVideoMeetingUpdate" | "venueProvider" | "onVenueVisit" | "onVenueRejection" | "onMeetupArrival" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "refreshBookingVenueContext" | "pack" | "hooks" | "onPosting" | "onGigPosting" | "onStructuredTags" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "calendarLinkFor" | "probeOrder" | "hubMatchingLive">;
   private venueRuntimeCtx: VenueRuntimeContext = {};
   /** The categories this app may start opportunities in (ALLOWED_CATEGORIES). */
   readonly allowedCategories: ReadonlySet<Category>;
@@ -1595,7 +1597,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       city: resolvedCity, seed: opts.seed ?? 1, probes: opts.probes ?? true, selective: opts.selective ?? true, maxNewPerDay: opts.maxNewPerDay ?? 20,
       minScore: opts.minScore ?? 0, minKnowledge: opts.minKnowledge ?? 2, minWantMet: opts.minWantMet ?? 0.8, minResponsiveness: opts.minResponsiveness ?? 0.6, runHour: opts.runHour ?? 9, growth: opts.growth ?? true,
       invitesPerMonth: opts.invitesPerMonth ?? defaultMemberInviteCapacity, maxGrowthAsksPerDay: opts.maxGrowthAsksPerDay ?? 8, onboardingRequests: opts.onboardingRequests ?? false,
-      reviewSlaHours: opts.reviewSlaHours ?? 12, matchingEnabled: opts.matchingEnabled ?? true,
+      reviewSlaHours: opts.reviewSlaHours ?? 12, matchingEnabled: opts.matchingEnabled ?? true, hubMatchingLive: opts.hubMatchingLive,
       engine: opts.engine, onEngineRun: opts.onEngineRun, store: opts.store, onReliabilityChange: opts.onReliabilityChange, plans: opts.plans ?? true,
       understand: opts.understand, workIntroEmailOf: opts.workIntroEmailOf,
       stageWorkEmail: opts.stageWorkEmail, stageVideoMeeting: opts.stageVideoMeeting, stageVideoMeetingUpdate: opts.stageVideoMeetingUpdate,
@@ -3473,7 +3475,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       m.stage = "active";
       if (silentMcp) return;
       if (textSignup && this.app.id === "ntwrk" && this.memberReply && this.replyTo === m.id) {
-        const status = this.matchingEnabled() ? "I’ll ask before an introduction." : "New introductions are paused.";
+        const status = (this.matchingEnabled() || this.opts.hubMatchingLive?.()) ? "I’ll ask before an introduction." : "New introductions are paused.";
         this.ack(m, `That’s enough to get started. ${status} Text PLAN FOR ME for a solo idea.`, { direct: true });
       } else this.ack(m, copy.ackLearned);
     };
@@ -14351,6 +14353,21 @@ export class ConsentNetwork implements NetworkUnderTest {
     this.syncMember(m);
     if (validAge(m.age) && !this.canJoinApp(m.age)) { this.declineUnderMinAge(m); return false; }
     return true;
+  }
+
+  /**
+   * Mark an adult newcomer as already greeted and asked what they want (e.g. right after
+   * looking-for lane enrollment), so their next reply enters the interview instead of re-sending
+   * a second duplicate welcome wall.
+   */
+  markInterviewAsked(id: MemberId): void {
+    if (this.declinedIds.has(id)) return;
+    const m = this.member(id);
+    this.syncMember(m);
+    if (m.stage !== "new" || m.minor || m.ageUnknown) return;
+    m.stage = "q1";
+    m.awaiting = { kind: "interview", at: this.now() };
+    this.dirty = true;
   }
 
   /**

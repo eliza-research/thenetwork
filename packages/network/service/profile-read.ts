@@ -76,6 +76,7 @@ export interface SavedProfileExtras {
   availability?: readonly string[];
   activeLanes?: readonly string[];
   activeIntents?: readonly string[];
+  googleConnected?: boolean;
 }
 
 const INTERNAL_TAG_PREFIX_RE = /^(?:verify|safety|appearance|photo_readiness|hv|review):/i;
@@ -116,6 +117,7 @@ function compactProfileText(
     activeLanes?: string[];
     activeIntents?: string[];
     zip?: string;
+    googleConnected?: boolean;
   },
 ): string {
   const header = `Here's your ${profileLabel(app)} profile (summary):`;
@@ -123,6 +125,7 @@ function compactProfileText(
   const fixed = [
     parts.title,
     compactListLine("Active lanes", parts.activeLanes, 4, 100),
+    parts.googleConnected ? "Google: connected (Gmail & Calendar)" : undefined,
     parts.zip ? `Postal code: ${parts.zip}` : undefined,
   ].filter((v): v is string => !!v);
   const extraLines = [
@@ -176,10 +179,12 @@ export function savedProfileText(app: AppInfo, membership: Membership, age?: num
   const activeLanes = dedupeClean(extras?.activeLanes);
   const activeIntents = dedupeClean(extras?.activeIntents);
   const zip = typeof p.zip === "string" && p.zip.trim() ? p.zip.trim() : undefined;
+  const googleConnected = extras?.googleConnected === true;
   const fields = [
     title,
     about,
     activeLanes ? `Active lanes: ${activeLanes.join(", ")}` : undefined,
+    googleConnected ? "Google: connected (Gmail & Calendar)" : undefined,
     interests ? `Interests: ${interests.join(", ")}` : undefined,
     entityTags ? `Tags: ${entityTags.join(", ")}` : undefined,
     redLines ? `Red lines: ${redLines.join(", ")}` : undefined,
@@ -190,5 +195,5 @@ export function savedProfileText(app: AppInfo, membership: Membership, age?: num
   const text = `Here's your ${profileLabel(app)} profile:\n${fields.join("\n")}\n\nReply anytime to update it.`;
   return savedProfileFitsReply(text.length)
     ? text
-    : compactProfileText(app, { title, about, interests, entityTags, redLines, availability, activeLanes, activeIntents, zip });
+    : compactProfileText(app, { title, about, interests, entityTags, redLines, availability, activeLanes, activeIntents, zip, googleConnected });
 }

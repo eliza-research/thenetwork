@@ -157,7 +157,8 @@ import { peerOpportunityContactRestricted } from "./peer-opportunity-admission.t
 import { parseRescheduleCommand, RESCHEDULE_QUEUE_PREFIX } from "../src/rescheduling.ts";
 import { tzForCity } from "../src/outreach.ts";
 import { interruptionFeedbackAnswer } from "../src/interruption-feedback.ts";
-import { APP_IDS, APPS, DEFAULT_SLA_HOURS, defaultDomainsForBrand, DOMAIN_ALIAS_PATTERNS, isAppId, keywordApp, enrollmentApps, parseDomainCommand, parseJoinWithDraft, POWERED_BY, splitNetworkId, stagingSiteOrigins, type AppId, type AppInfo, type DomainCommand } from "@thenetwork/platform/apps";
+import { APP_IDS, APPS, DEFAULT_SLA_HOURS, defaultDomainsForBrand, DOMAIN_ALIAS_PATTERNS, isAppId, keywordApp, enrollmentApps, parseDomainCommand, parseJoinWithDraft, POWERED_BY, prefixedAppDomain, splitNetworkId, stagingSiteOrigins, type AppId, type AppInfo, type DomainCommand } from "@thenetwork/platform/apps";
+import { ZIPS } from "../../engine/src/packs/love/zips.ts";
 import { extractSmsAttribution } from "@thenetwork/platform/attribution-tag";
 import { handleGtmBridgeRequest, isBridgeDigestSuppressed, isGtmBridgePath, recordBridgeSuppressionDigest } from "./gtm-bridge.ts";
 import { agePolicySummary, allowMinorsFromEnv, minJoinAgeForPolicy } from "../src/age-launch-policy.ts";
@@ -389,11 +390,11 @@ export const lookingForAsk = (age: number | undefined) => (canBeMatched(age) ? L
 const listApps = (apps: AppInfo[]) => apps.map(a => a.domain).join(apps.length === 2 ? " and " : ", ");
 const SKEPTICAL_JOIN_RE = /\b(?:who is this|who are you|what is this|is this (?:a )?(?:scam|spam|bot|legit|real)|why do you need (?:my )?(?:age|birthday|dob|name)|what do you do with my (?:data|info|number)|how did you get my number|are you (?:a )?(?:bot|ai|real))\b/i;
 
-const SKEPTICAL_JOIN_PRIVACY_REPLY = "I'm Eliza, an AI matchmaker for real-world introductions—your details stay private, nothing is posted publicly, and you can text STOP anytime. If you'd like to join, reply with your first name and birthday.";
+const SKEPTICAL_JOIN_PRIVACY_REPLY = "I'm Eliza, an AI matchmaker for real-world introductions—your details stay private, nothing is posted publicly, and you can text STOP anytime. If you'd like to join, reply with your first name, year born, and zip code (or city).";
 
-const ALL_LAUNCH_CITIES_HOME_ASK = "Tell me your home city: New York, San Francisco / Bay Area, Los Angeles, Chicago, or Miami. Include your first name and birthday (month, day and year).";
-export const enrolledText = (apps: AppInfo[]) =>
-  `Done: you're in ${listApps(apps)}. Text an app's name (like ${apps[0]!.domain}) to talk to it, or "leave ${apps[0]!.domain}" to leave one. ${POWERED_BY}`;
+const ALL_LAUNCH_CITIES_HOME_ASK = "Tell me your zip code or city (New York, San Francisco / Bay Area, Los Angeles, Chicago, or Miami), along with your first name and year born.";
+export const enrolledText = (apps: AppInfo[], allowConnect = true) =>
+  `Done: you're in ${listApps(apps)} — just text me here like normal, no need to type app names. What are you hoping to find right now (who you'd like to meet, or what you're into)?${allowConnect ? " Optional: connect Gmail & Calendar at https://ntwrk.party/connect." : ""} ${POWERED_BY}`;
 /** Safety on every app (safety@* or admin@*): what a hold on other apps and a ban need. */
 const crossAppSafety = (u: StaffUser) => hasEverywhere(u, "safety") || hasEverywhere(u, "admin");
 /** Staff review actions the API takes, and the reason codes (PRD 32.8 and the per-app lists). */
@@ -523,13 +524,127 @@ const LINE_COMMAND: Record<Keyword | "none", LineCommand> = { none: "LineNoComma
 /** Words that are never a first name in a join answer. */
 const NOT_NAMES = new Set(["hi", "hey", "hello", "yo", "sup", "im", "i'm", "i", "am", "my", "name", "names", "name's", "is", "and", "age", "aged", "years", "year", "old", "yrs", "y", "o",
   "join", "start", "please", "pls", "the", "a", "in", "at", "from", "near", "live", "here", "there", "yes", "yeah", "no", "ok", "okay", "sure", "thanks", "thank", "you", "it's", "its",
-  "this", "that", "what", "who", "so", "me", "call", "it", "network", "turning", "just", "turned",
+  "this", "that", "what", "who", "so", "me", "call", "it", "network", "turning", "just", "turned", "born", "zip", "zipcode", "code", "postal",
   "um", "uh", "hmm", "go", "by", "hola", "llamo", "soy", "buenas", "buenos", "dias", "días", "mi", "nombre", "es", "well", "actually", "basically", "oh", "ah", "ya", "yep", "yup", "nope", "nah"]);
 
 /** Words that may stand next to a bare number in a join answer ("Hi, I'm Sam, 29"). Any other word makes the number not an age. */
 const JOIN_FILLER = new Set(["hi", "hey", "hello", "yo", "im", "i'm", "i", "am", "my", "name", "names", "name's", "is", "and", "age", "aged", "years", "year", "old", "yrs", "y", "o",
-  "it's", "its", "call", "me", "just", "turned", "turning", "join", "please", "pls",
+  "it's", "its", "call", "me", "just", "turned", "turning", "born", "zip", "zipcode", "code", "postal", "join", "please", "pls",
   "um", "uh", "yeah", "go", "by", "hola", "llamo", "soy", "mi", "nombre", "es"]);
+
+const ZIP_CENTROID_BY_CODE = new Map(ZIPS.map(z => [z.zip, z]));
+
+const METRO_SUBURBS: Record<string, { city: City; neighborhood: string }> = {
+  napa: { city: "sf", neighborhood: "Napa" },
+  "napa valley": { city: "sf", neighborhood: "Napa" },
+  sonoma: { city: "sf", neighborhood: "Sonoma" },
+  marin: { city: "sf", neighborhood: "Marin" },
+  oakland: { city: "sf", neighborhood: "Oakland" },
+  berkeley: { city: "sf", neighborhood: "Berkeley" },
+  "palo alto": { city: "sf", neighborhood: "Palo Alto" },
+  "mountain view": { city: "sf", neighborhood: "Mountain View" },
+  "san jose": { city: "sf", neighborhood: "San Jose" },
+  "san mateo": { city: "sf", neighborhood: "San Mateo" },
+  "redwood city": { city: "sf", neighborhood: "Redwood City" },
+  "santa monica": { city: "la", neighborhood: "Santa Monica" },
+  pasadena: { city: "la", neighborhood: "Pasadena" },
+  burbank: { city: "la", neighborhood: "Burbank" },
+  "beverly hills": { city: "la", neighborhood: "Beverly Hills" },
+  "culver city": { city: "la", neighborhood: "Culver City" },
+  venice: { city: "la", neighborhood: "Venice" },
+  "west hollywood": { city: "la", neighborhood: "West Hollywood" },
+  hoboken: { city: "nyc", neighborhood: "Hoboken" },
+  "jersey city": { city: "nyc", neighborhood: "Jersey City" },
+  brooklyn: { city: "nyc", neighborhood: "Brooklyn" },
+  manhattan: { city: "nyc", neighborhood: "Manhattan" },
+  queens: { city: "nyc", neighborhood: "Queens" },
+  bronx: { city: "nyc", neighborhood: "Bronx" },
+  "miami beach": { city: "miami", neighborhood: "Miami Beach" },
+  "coral gables": { city: "miami", neighborhood: "Coral Gables" },
+  "fort lauderdale": { city: "miami", neighborhood: "Fort Lauderdale" },
+  evanston: { city: "chicago", neighborhood: "Evanston" },
+};
+
+export function zipHomeOf(raw: string): { city: City; neighborhood?: string; zip: string } | undefined {
+  const m = /^\s*(?:zip(?:\s*code)?\s*[:#-]?\s*)?(\d{5})(?:-\d{4})?\s*$/i.exec(raw.normalize("NFKC"));
+  if (!m) return undefined;
+  const zip = m[1]!;
+  const exact = ZIP_CENTROID_BY_CODE.get(zip);
+  if (exact && LAUNCH_CITIES.includes(exact.market)) {
+    return { city: exact.market, ...(exact.area && exact.area !== zip ? { neighborhood: exact.area } : {}), zip };
+  }
+  const p3 = Number(zip.slice(0, 3));
+  if ((p3 >= 100 && p3 <= 104) || (p3 >= 110 && p3 <= 114) || p3 === 116 || (p3 >= 70 && p3 <= 73)) return { city: "nyc", zip };
+  if (p3 >= 940 && p3 <= 949) return { city: "sf", zip };
+  if ((p3 >= 900 && p3 <= 918) || (p3 >= 926 && p3 <= 928)) return { city: "la", zip };
+  if (p3 >= 600 && p3 <= 608) return { city: "chicago", zip };
+  if (p3 >= 330 && p3 <= 334) return { city: "miami", zip };
+  return undefined;
+}
+
+function metroHomeOf(raw: string): { city: City; neighborhood?: string } | undefined {
+  const norm = raw.normalize("NFKC").trim().replace(/[.!?]+$/, "").trim();
+  if (!norm) return undefined;
+  const direct = homeCityOf(norm);
+  if (direct) return { city: direct };
+  const strippedState = norm.replace(/,\s*(?:ny|new york|ca|california|il|illinois|fl|florida|nj|new jersey)$/i, "").trim();
+  const strippedCity = homeCityOf(strippedState);
+  if (strippedCity) return { city: strippedCity };
+  const key = strippedState.toLowerCase().replace(/\s+/g, " ");
+  const suburb = Object.hasOwn(METRO_SUBURBS, key) ? METRO_SUBURBS[key] : undefined;
+  return suburb ? { ...suburb } : undefined;
+}
+
+const JOIN_ZIP_TOKEN_RX = /(?:^|[\s,.;:(])(?:zip(?:\s*code)?\s*[:#-]?\s*)?(\d{5})(?:-\d{4})?(?=$|[\s,.;:!)])/gi;
+const JOIN_BIRTH_YEAR_RX = /(?<![\w/.-])(?:(born(?:\s+in)?)\s+)?((?:19[2-9]\d|20[0-2]\d))(?![\w/-]|\.\d)/gi;
+const NON_BIRTH_YEAR_CONTEXT_RX = /\b(?:moved(?:\s+here)?(?:\s+in)?|since|graduated(?:\s+in)?|class\s+of|started(?:\s+in)?|living\s+here\s+since)\s*$/i;
+const TRAILING_KNOWN_CITY_RX = /\s+(new york city|new york|san francisco|los angeles|bay area|south florida|chicago|miami|brooklyn|manhattan|queens|oakland|berkeley|napa|nyc|sf|la|chi)[.!?]?\s*$/i;
+
+function birthYearIn(text: string, dayKey: number): { year?: number; worstAge?: number; bestAge?: number; rest: string } {
+  const currentYear = Math.floor(dayKey / 10000);
+  const hits: { year: number; raw: string; index: number }[] = [];
+  for (const m of text.matchAll(JOIN_BIRTH_YEAR_RX)) {
+    const year = Number(m[2]);
+    if (year < 1920 || year > currentYear) continue;
+    const before = text.slice(Math.max(0, (m.index ?? 0) - 32), m.index ?? 0);
+    if (!m[1] && NON_BIRTH_YEAR_CONTEXT_RX.test(before)) continue;
+    hits.push({ year, raw: m[0], index: m.index ?? 0 });
+  }
+  const uniqueYears = new Set(hits.map(h => h.year));
+  if (uniqueYears.size !== 1) return { rest: text };
+  const hit = hits[0]!;
+  const worstAge = ageOnDay(hit.year * 10000 + 1231, dayKey);
+  const bestAge = ageOnDay(hit.year * 10000 + 101, dayKey);
+  if (bestAge <= 0 || worstAge >= 120) return { rest: text };
+  const rest = `${text.slice(0, hit.index)} ${text.slice(hit.index + hit.raw.length)}`.replace(/\s+/g, " ").trim();
+  return { year: hit.year, worstAge, bestAge, rest };
+}
+
+export function googleConnectionCommand(text: string): "status" | "connect" | "disconnect" | undefined {
+  const t = text
+    .normalize("NFKC")
+    .replace(/[‘’]/g, "'")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[.!?]+$/u, "");
+  if (!t || t.length > 140) return undefined;
+  if (/^(?:please\s+)?(?:disconnect|unlink|remove|revoke)\s+(?:my\s+)?(?:google|gmail|google\s+calendar|calendar)(?:\s+(?:account|connection|sync))?$/u.test(t)) {
+    return "disconnect";
+  }
+  if (/^(?:(?:please\s+|can\s+you\s+|could\s+you\s+|how\s+(?:do\s+i|to)\s+|i\s+want\s+to\s+|let\s+me\s+)?(?:connect|re-?connect|link|sync)\s+(?:my\s+)?(?:google|gmail|google\s+calendar|calendar)(?:\s+(?:account|and\s+calendar|&\s+calendar))?|connect)$/u.test(t)) {
+    return "connect";
+  }
+  if (
+    /^(?:is|are)\s+(?:my\s+)?(?:google|gmail|google\s+calendar|calendar)(?:\s+(?:account|and\s+calendar|&\s+calendar))?\s+(?:connected|linked|synced|working|on|active|set\s+up)$/u.test(t)
+    || /^(?:did|have)\s+(?:my\s+)?(?:google|gmail|calendar)\s+(?:connect|link|sync)(?:ed)?$/u.test(t)
+    || /^(?:check|show|what'?s|whats)\s+(?:my\s+)?(?:google|gmail|calendar)\s*(?:connection|status|sync)?$/u.test(t)
+    || /^(?:google|gmail|calendar)\s+(?:connection|status)$/u.test(t)
+  ) {
+    return "status";
+  }
+  return undefined;
+}
 
 const TWO_DIGIT_DATE_RX = /(?<![\w/.-])(\d{1,2})[/-](\d{1,2})[/-](\d{2})(?![\w/-]|\.\d)/g;
 
@@ -594,24 +709,70 @@ const joinSuffixKind = (segment: string, head: string, appWords: readonly string
  * only in a short answer: one name at most, and filler words ("Sam, 29", "Kim 16"). In a sentence
  * ("Sounds good, 7 works for me") it is not an age.
  */
-export function parseJoinText(text: string, appWords: readonly string[], nameOk: boolean, dayKey: number): { age?: number; birthDate?: number; unclearDate?: UnclearBirthDate; ageConflict?: boolean; name?: string; homeCity?: CityId; invalidHome?: boolean } {
+export function parseJoinText(text: string, appWords: readonly string[], nameOk: boolean, dayKey: number): { age?: number; birthDate?: number; unclearDate?: UnclearBirthDate; ageConflict?: boolean; needsExactBirthday?: boolean; name?: string; homeCity?: CityId; zip?: string; neighborhood?: string; invalidHome?: boolean } {
   const normalized = extractSmsAttribution(text).cleanedText.normalize("NFKC").trim();
   const baseFound = birthDateIn(normalized, dayKey);
   const twoDigit = baseFound.birthDate === undefined && !baseFound.unclear ? twoDigitBirthDateIn(baseFound.rest, dayKey) : undefined;
   const found = twoDigit && (twoDigit.birthDate !== undefined || twoDigit.unclear !== undefined) ? twoDigit : baseFound;
-  const t = found.rest;
+  let t = found.rest;
+  // Extract 5-digit US ZIP codes first so ZIPs never collide with ages or birth years.
+  const zipMatches = [...t.matchAll(JOIN_ZIP_TOKEN_RX)];
+  const zipCities: (City | undefined)[] = [];
+  let matchedZip: string | undefined;
+  let matchedNeighborhood: string | undefined;
+  if (zipMatches.length > 0) {
+    for (const zm of zipMatches) {
+      const resolved = zipHomeOf(zm[1]!);
+      if (resolved) {
+        zipCities.push(resolved.city);
+        matchedZip ??= resolved.zip;
+        matchedNeighborhood ??= resolved.neighborhood;
+      } else {
+        zipCities.push(undefined);
+      }
+    }
+    t = t.replace(JOIN_ZIP_TOKEN_RX, " ").replace(/\s+/g, " ").trim();
+  }
   const homes = [...t.matchAll(/(?:\b(?:my home(?: city)?(?: is| in|:)?|i live in|i am based in|i'm based in)|(?:^|[.!?;,]\s*)(?:home(?: city)?(?: is| in|:)?|based in))\s+([^.!?;,\n]+)/gi)];
   let nameText = homes.reduce((text, m) => text.replace(m[0], " "), t);
-  // A reply such as "Ari, 29, San Francisco" explicitly names a home too.
-  // Remove only a known, delimited city before the conservative bare-age check.
-  const suffix = /[,;]\s*([^,;.!?\n]+)[.!?]?\s*$/.exec(nameText);
-  const suffixCity = suffix ? homeCityOf(suffix[1]) : undefined;
-  const head = suffix ? nameText.slice(0, suffix.index) : nameText;
+  // A reply such as "Ari, 29, San Francisco" or "Ryan, 1980, Napa, CA" explicitly names a home too.
+  // Remove only a known, delimited city before the conservative bare-age/year checks.
+  const cityStateSuffix = /[,;]\s*([^,;.!?\n]+,\s*[a-z]{2})[.!?]?\s*$/i.exec(nameText);
+  const cityStateHome = cityStateSuffix ? metroHomeOf(cityStateSuffix[1]!) : undefined;
+  const suffix = cityStateHome ? undefined : /[,;]\s*([^,;.!?\n]+)[.!?]?\s*$/.exec(nameText);
+  const suffixHome = cityStateHome ?? (suffix ? metroHomeOf(suffix[1]!) : undefined);
+  const suffixCity = suffixHome?.city;
+  if (suffixHome?.neighborhood && !matchedNeighborhood) matchedNeighborhood = suffixHome.neighborhood;
+  const head = cityStateHome ? nameText.slice(0, cityStateSuffix!.index) : suffix ? nameText.slice(0, suffix.index) : nameText;
   const suffixKind = suffix && !suffixCity ? joinSuffixKind(suffix[1]!, head, appWords) : undefined;
-  const unknownSuffixHome = suffixKind === "home";
-  if (suffixCity || suffixKind) nameText = head;
-  const cities = [...homes.map(m => homeCityOf(m[1])), ...(suffixCity ? [suffixCity] : []), ...(unknownSuffixHome ? [undefined] : [])];
+  const unknownSuffixHome = suffixKind === "home" || (!!cityStateSuffix && !cityStateHome && !/\d/.test(cityStateSuffix[1]!));
+  if (suffixCity || suffixKind || (cityStateSuffix && unknownSuffixHome)) nameText = head;
+  // Also accept a trailing space-separated known city alias ("Maya 1998 NYC", "Odi 1996 SF").
+  let trailingCity: City | undefined;
+  if (!suffixCity && !homes.length && !zipCities.length) {
+    const trailing = TRAILING_KNOWN_CITY_RX.exec(nameText);
+    if (trailing && nameText.slice(0, trailing.index).trim()) {
+      const th = metroHomeOf(trailing[1]!);
+      if (th) {
+        trailingCity = th.city;
+        if (th.neighborhood && !matchedNeighborhood) matchedNeighborhood = th.neighborhood;
+        nameText = nameText.slice(0, trailing.index).trim();
+      }
+    }
+  }
+  const homeResolved = homes.map(m => metroHomeOf(m[1]!));
+  for (const hr of homeResolved) if (hr?.neighborhood && !matchedNeighborhood) matchedNeighborhood = hr.neighborhood;
+  const cities = [
+    ...homeResolved.map(h => h?.city),
+    ...zipCities,
+    ...(suffixCity ? [suffixCity] : []),
+    ...(trailingCity ? [trailingCity] : []),
+    ...(unknownSuffixHome ? [undefined] : []),
+  ];
   const invalidHome = cities.some(c => !c) || new Set(cities).size > 1;
+  // Birth year parsing (e.g. "Odi, 1996, 10012" or "Sam born 1998") when no full date was supplied.
+  const yearFound = found.birthDate === undefined && !found.unclear ? birthYearIn(nameText, dayKey) : { rest: nameText };
+  if (yearFound.year !== undefined) nameText = yearFound.rest;
   const stated = agesStated(nameText);
   const ageOnly = ageAnswer(nameText);
   let age = stated.age ?? ageOnly;
@@ -619,20 +780,46 @@ export function parseJoinText(text: string, appWords: readonly string[], nameOk:
   if (age !== undefined && !(age > 0 && age < 120)) age = undefined;
   const otherNumber = /\d/.test(t);
   const typedAge = age;
+  let yearAge: number | undefined;
+  let yearConflict = false;
+  let needsExactBirthday = false;
+  if (yearFound.year !== undefined && yearFound.worstAge !== undefined && yearFound.bestAge !== undefined) {
+    if (typedAge !== undefined) {
+      if (typedAge >= yearFound.worstAge && typedAge <= yearFound.bestAge) {
+        yearAge = yearFound.worstAge;
+      } else {
+        yearConflict = true;
+      }
+    } else if (yearFound.worstAge >= ADULT_AGE) {
+      yearAge = yearFound.worstAge;
+    } else if (yearFound.bestAge < ADULT_AGE) {
+      yearAge = yearFound.worstAge;
+    } else {
+      // Exact 18th-birthday boundary year: fail closed and require month/day confirmation.
+      needsExactBirthday = true;
+    }
+  }
   const dateFits = (years: number) => joinBirthDateKept(typedAge !== undefined, typedAge ?? 0, years, otherNumber);
   const birthKept = found.birthAge !== undefined && dateFits(found.birthAge);
   const choice = found.unclear;
   const askChoice = choice && [choice.monthFirstKey, choice.dayFirstKey].every(key => dateFits(ageOnDay(key, dayKey)));
-  const typedKept = age !== undefined && (found.unclear ? !canJoin(age) : joinTypedAgeKept(found.birthAge !== undefined, age, found.birthAge ?? 0));
+  const typedKept = age !== undefined && !yearConflict && (found.unclear ? !canJoin(age) : joinTypedAgeKept(found.birthAge !== undefined, age, found.birthAge ?? 0));
   const birthDate = birthKept ? found.birthDate : undefined;
-  age = lowestAge(typedKept ? age : undefined, birthKept ? found.birthAge : undefined);
+  age = yearConflict ? undefined : lowestAge(typedKept ? age : undefined, birthKept ? found.birthAge : yearAge);
   const clarification = age !== undefined ? {}
     : askChoice ? { unclearDate: choice }
-    : typedAge !== undefined ? { ageConflict: true } : {};
-  if (!nameOk && age === undefined) return { ...clarification, ...(cities[0] ? { homeCity: cities[0] } : {}), ...(invalidHome ? { invalidHome: true } : {}) };
+    : needsExactBirthday ? { needsExactBirthday: true as const }
+    : (typedAge !== undefined || yearConflict) ? { ageConflict: true as const } : {};
+  const geo = {
+    ...(cities[0] ? { homeCity: cities[0] } : {}),
+    ...(matchedZip && !invalidHome ? { zip: matchedZip } : {}),
+    ...(matchedNeighborhood && !invalidHome ? { neighborhood: matchedNeighborhood } : {}),
+    ...(invalidHome ? { invalidHome: true } : {}),
+  };
+  if (!nameOk && age === undefined) return { ...clarification, ...geo };
   const words = nameText.replace(/[^\p{L}' -]+/gu, " ").split(/\s+/).map(w => w.replace(/^-+|-+$/g, "")).filter(Boolean);
   const name = ageOnly === undefined ? words.find(w => isJoinNameToken(w, appWords)) : undefined;
-  return { ...(age !== undefined ? { age } : {}), ...(birthDate !== undefined ? { birthDate } : {}), ...clarification, ...(name ? { name: formatJoinName(name) } : {}), ...(cities[0] ? { homeCity: cities[0] } : {}), ...(invalidHome ? { invalidHome: true } : {}) };
+  return { ...(age !== undefined ? { age } : {}), ...(birthDate !== undefined ? { birthDate } : {}), ...clarification, ...(name ? { name: formatJoinName(name) } : {}), ...geo };
 }
 
 function pendingJoinAnswer(text: string, appWords: readonly string[], dayKey: number, pending: PendingText | undefined): ReturnType<typeof parseJoinText> {
@@ -779,7 +966,20 @@ export class NetworkService implements RuntimeHost {
   private readonly recentSupplyGapSignals: SupplyGapPocketSignal[] = [];
   private signupAttributionTableExists?: boolean;
   private readonly pendingJoinDrafts = new Map<string, { app: AppId; draft: string; at: number }>();
+  private readonly pendingJoinGeo = new Map<string, { zip?: string; neighborhood?: string; at: number }>();
   private readonly pendingLaneConsents = new Map<string, { app: AppId; firstName: string; age: number; homeCity?: City; draft?: string; at: number }>();
+
+  /** True when any mounted lane runtime (friendship/love/career) has matching live in `city` (or any city). */
+  private anyLaneMatchingLive(city?: string): boolean {
+    let anyCityLive = false;
+    for (const lane of this.runtimes.values()) {
+      if (lane.app.id === "ntwrk") continue;
+      if (!lane.matchingAllowed || !lane.net.matchingEnabled()) continue;
+      if (!city || lane.city === city) return true;
+      anyCityLive = true;
+    }
+    return !city && anyCityLive;
+  }
 
   private unifiedProfileDeps(): UnifiedProfileDeps {
     return {
@@ -1009,6 +1209,7 @@ export class NetworkService implements RuntimeHost {
           : {}),
         judgeReviewer: judgeFor(app)?.reviewer ?? REVIEW_JUDGE_REVIEWER,
         allowMinors: allowMinorsFromEnv(this.env),
+        ...(hubPoolDisabled ? { hubMatchingLive: () => this.anyLaneMatchingLive(city) } : {}),
         ...(devOn && !hubPoolDisabled ? { matchingEnabled: true } : {}),
       };
       // The homes this network owns (runtimeForHome): its own city, and for the app's first network
@@ -4231,7 +4432,7 @@ export class NetworkService implements RuntimeHost {
       const normalized = header === `join ${publicAppId("career")}` ? "join career" : header;
       if (preparedCareerTextNamesApp(normalized, !!text.slice(lineBreak + 1).trim())) return "career";
     }
-    return keywordApp(text, this.apps) ?? parseJoinWithDraft(text, this.apps)?.app;
+    return keywordApp(text, this.apps) ?? parseJoinWithDraft(text, this.apps)?.app ?? prefixedAppDomain(text, this.apps)?.app;
   }
 
   /** A pending text flow of this phone that is not older than a day. */
@@ -5122,7 +5323,8 @@ export class NetworkService implements RuntimeHost {
       return `${next} I didn’t enroll you. You can skip these extras and ask for a solo idea.`;
     }
     const paused = effectiveParticipation(binding.member, this.clock.now()).state === "paused";
-    const regionOn = rt.matchingAllowed && matching && binding.member.home_city === rt.city;
+    const regionOn = (rt.matchingAllowed && matching && binding.member.home_city === rt.city)
+      || (rt.app.id === "ntwrk" && this.anyLaneMatchingLive(binding.member.home_city ?? rt.city));
     const status = !regionOn
       ? paused ? "You paused introductions. New introductions are also paused here." : "New introductions are paused here."
       : paused ? "You paused introductions. Say “resume matching” to turn them back on."
@@ -5755,6 +5957,41 @@ export class NetworkService implements RuntimeHost {
         }
         if (standing.kind !== "pass") return "standing_intents" as const;
       }
+      const googleCmd = commandText && !ev.mediaUrls?.length ? googleConnectionCommand(ev.text) : undefined;
+      if (googleCmd) {
+        const e164 = normalizePhone(ev.from);
+        const person = e164 && (await this.accounts.personFor(e164));
+        const own = person && (await this.accounts.activeMembership(rt.app, { e164: e164!, personId: person.id }));
+        if (e164 && own && own.membership.memberId === memberId && !n.memberList().find(m => m.id === memberId)?.optedOut) {
+          const sources = await this.connectedSources.listSources(own.person.id).catch(() => []);
+          const google = sources.find(s => s.provider === "google");
+          const connected = google?.status === "connected";
+          const connectUrl = `${this.siteOrigin(rt.app)}/connect`;
+          let syncedBit = "";
+          if (connected && google?.lastSyncedAt) {
+            const mins = Math.max(0, Math.round((t - google.lastSyncedAt) / 60_000));
+            syncedBit = mins < 2 ? " (synced just now)"
+              : mins < 60 ? ` (last synced ${mins}m ago)`
+                : mins < 24 * 60 ? ` (last synced ${Math.round(mins / 60)}h ago)`
+                  : ` (last synced ${new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: tzForCity(rt.city) }).format(new Date(google.lastSyncedAt))})`;
+          }
+          const body = googleCmd === "disconnect"
+            ? connected
+              ? `You can disconnect Google in one tap here: ${connectUrl}`
+              : `Your Google account isn't connected right now. If you ever want to link it later: ${connectUrl}`
+            : googleCmd === "connect"
+              ? connected
+                ? `Your Google account (Gmail & Calendar) is already connected${syncedBit}. Manage or re-sync it anytime: ${connectUrl}`
+                : `Connect Gmail & Calendar in one tap here so I learn what you're into automatically: ${connectUrl}`
+              : connected
+                ? `Yes — your Google account (Gmail & Calendar) is connected to The Network${syncedBit}. Manage or disconnect anytime: ${connectUrl}`
+                : `Your Google account isn't connected yet. Connect Gmail & Calendar in one tap here: ${connectUrl}`;
+          rt.unit.inbound = inbound;
+          (rt.unit.collectedPublicLinks ??= new Map()).set(`sys:${rowId}`, [connectUrl]);
+          rt.system(memberId, `sys:${rowId}`, body, "reply", "info");
+          return "handled" as const;
+        }
+      }
       const read = commandText ? profileReadRequest(ev.text, this.apps) : undefined;
       if (read) {
         try {
@@ -5784,9 +6021,10 @@ export class NetworkService implements RuntimeHost {
               break;
             case "ShowOwnProfile": {
               if (!e164 || !own) return "handled" as const;
-              const [age, domainRows, profileDetails] = await Promise.all([
+              const [age, domainRows, connectedSourceRows, profileDetails] = await Promise.all([
                 this.accounts.lowestAge(e164, own.person),
                 this.people.listMemberDomains(own.person.id).catch(() => []),
+                this.connectedSources.listSources(own.person.id).catch(() => []),
                 rt.scoped(async tx => {
                   const [tagRows, facetRows, intentRows] = await Promise.all([
                     tx<{ tag_id: string }[]>`
@@ -5813,12 +6051,14 @@ export class NetworkService implements RuntimeHost {
                 .filter(d => d.enabled)
                 .map(d => DOMAIN_LABELS[d.domain] ?? d.domain);
               const activeIntents = profileDetails.intentRows.map(i => i.objective);
+              const googleConnected = connectedSourceRows.some(s => s.provider === "google" && s.status === "connected");
               body = savedProfileText(rt.app, own.membership, age, {
                 entityTags,
                 redLines,
                 availability,
                 activeLanes,
                 activeIntents,
+                ...(googleConnected ? { googleConnected: true } : {}),
               });
               break;
             }
@@ -6122,6 +6362,7 @@ export class NetworkService implements RuntimeHost {
       const pKey = this.phoneKey(e164);
       await this.people.deletePending(pKey);
       this.pendingJoinDrafts.delete(pKey);
+      this.pendingJoinGeo.delete(pKey);
       this.pendingLaneConsents.delete(pKey);
     }
     const resumed = !!(e164 && event) && (await this.accounts.optedIn(app.id, e164));
@@ -6398,8 +6639,21 @@ export class NetworkService implements RuntimeHost {
       if (count <= 3) await this.direct(rt, ev.from, `Got your draft. ${ask}`, `sys:${rowId}`, "reply");
       return "join_asked";
     }
-    const correctedCity = p?.name && p.age != null ? homeCityOf(ev.text) : undefined;
-    const said: ReturnType<typeof parseJoinText> = correctedCity ? { homeCity: correctedCity } : pendingJoinAnswer(ev.text, this.appWords(), dayKey, p);
+    const correctedZip = p?.name && p.age != null ? zipHomeOf(ev.text) : undefined;
+    const correctedMetro = !correctedZip && p?.name && p.age != null ? metroHomeOf(ev.text) : undefined;
+    const said: ReturnType<typeof parseJoinText> = correctedZip
+      ? { homeCity: correctedZip.city, zip: correctedZip.zip, ...(correctedZip.neighborhood ? { neighborhood: correctedZip.neighborhood } : {}) }
+      : correctedMetro
+        ? { homeCity: correctedMetro.city, ...(correctedMetro.neighborhood ? { neighborhood: correctedMetro.neighborhood } : {}) }
+        : pendingJoinAnswer(ev.text, this.appWords(), dayKey, p);
+    const prevGeoRaw = this.pendingJoinGeo.get(key);
+    const prevGeo = prevGeoRaw && t - prevGeoRaw.at < PENDING_MS ? prevGeoRaw : undefined;
+    if (prevGeoRaw && !prevGeo) this.pendingJoinGeo.delete(key);
+    const joinZip = said.zip ?? prevGeo?.zip;
+    const joinNeighborhood = said.neighborhood ?? prevGeo?.neighborhood;
+    if (joinZip || joinNeighborhood) {
+      this.pendingJoinGeo.set(key, { ...(joinZip ? { zip: joinZip } : {}), ...(joinNeighborhood ? { neighborhood: joinNeighborhood } : {}), at: t });
+    }
     const age = said.unclearDate || said.ageConflict ? undefined : lowestAge(said.age, p?.age);
     const name = said.name ?? p?.name ?? undefined;
     const birthDate = said.birthDate ?? (p?.age !== null ? p?.birthDate ?? undefined : undefined);
@@ -6413,12 +6667,13 @@ export class NetworkService implements RuntimeHost {
       if (name || age !== undefined) {
         await this.people.putPending({ phoneHash: key, kind: "join", app: app.id, name: name ?? null, age: age ?? null, birthDate: birthDate ?? null, ...(hasSmsAttribution ? { attribution: mergedSmsAttribution } : {}), at: t });
       }
-      const cityQuestion = name && age !== undefined ? "Which home city should I use? Reply New York, San Francisco, Los Angeles, Chicago or Miami. You can also skip signup." : ALL_LAUNCH_CITIES_HOME_ASK;
+      const cityQuestion = name && age !== undefined ? "Which zip code or city should I use? Launch areas are New York, San Francisco / Bay Area, Los Angeles, Chicago, or Miami." : ALL_LAUNCH_CITIES_HOME_ASK;
       await this.direct(rt, ev.from, cityQuestion, `sys:${rowId}`, "reply");
       return "join_asked";
     };
     const declineAge = async (stated: boolean): Promise<InboundOutcome> => {
       await this.people.deletePending(key, "join");
+      this.pendingJoinGeo.delete(key);
       const { ok } = await this.people.hit(`under_age:${app.id}:${key}`, DAY, t, { minGapMs: DAY });
       const send = sendAgeDecline(stated, !ok);
       if (send) await this.sendAgeRefusal(rt, ev.from, rowId);
@@ -6446,9 +6701,11 @@ export class NetworkService implements RuntimeHost {
       const { count } = await this.people.hit(`join_ask:${app.id}:${key}`, DAY, t);
       const again = said.unclearDate
         ? c.birthdayWhich(said.unclearDate.monthFirst, said.unclearDate.dayFirst)
-        : SKEPTICAL_JOIN_RE.test(ev.text)
-          ? SKEPTICAL_JOIN_PRIVACY_REPLY
-          : ask;
+        : said.needsExactBirthday
+          ? "Just to confirm you're 18+, reply with your exact birthday (month, day and year)."
+          : SKEPTICAL_JOIN_RE.test(ev.text)
+            ? SKEPTICAL_JOIN_PRIVACY_REPLY
+            : ask;
       if (count <= 3) await this.direct(rt, ev.from, again, `sys:${rowId}`, "reply");
       return "join_asked";
     }
@@ -6467,6 +6724,7 @@ export class NetworkService implements RuntimeHost {
     }
     if (ageCheck.phase !== "AwaitingMember" || !name) return "join_asked";
     await this.people.deletePending(key, "join");
+    this.pendingJoinGeo.delete(key);
     // Join: the person (new or known), the membership, the opt-in (with the words they answered), then the member and the welcome.
     const who: Person = person ?? (await this.accounts.createPerson(e164, "inbound_message", check.effective ?? age));
     await recordJoinAge(who, age, birthDate);
@@ -6476,7 +6734,12 @@ export class NetworkService implements RuntimeHost {
     const membership: Membership = {
       app: app.id, personId: who.id, memberId: textJoinKeepsMemberId(joinMembershipOf(existing?.state)) && existing ? existing.memberId : `${app.id}_${randomUUID()}`,
       state: app.joinMode === "waitlist" ? "onboarding" : "active", review: kept?.review ?? null, firstName: name,
-      profile: { ...(homeCity ? { homeCity } : {}), ...(activeJoinDraft ? { about: activeJoinDraft } : {}) },
+      profile: {
+        ...(homeCity ? { homeCity } : {}),
+        ...(joinNeighborhood ? { neighborhood: joinNeighborhood } : {}),
+        ...(joinZip ? { zip: joinZip } : {}),
+        ...(activeJoinDraft ? { about: activeJoinDraft } : {}),
+      },
       joinedAt: t, leftAt: null,
     };
     const joinAt = this.consentAt(ev);
@@ -6490,7 +6753,9 @@ export class NetworkService implements RuntimeHost {
     rt = this.runtimeForHome(app.id, homeCity ?? rt.city) ?? rt;
     const effectiveJoinAge = Math.min(age, check.effective ?? age);
     if (!await this.createMember(rt, membership, { age: effectiveJoinAge,
-      recordedAge: Math.min(age, known.independent ?? age), firstName: name, homeCity })) return "held";
+      recordedAge: Math.min(age, known.independent ?? age), firstName: name, homeCity,
+      ...(joinNeighborhood ? { neighborhood: joinNeighborhood } : {}),
+      ...(joinZip ? { zip: joinZip } : {}) })) return "held";
     if (hasSmsAttribution) {
       await this.recordJoinAttribution({
         app,
@@ -6518,7 +6783,10 @@ export class NetworkService implements RuntimeHost {
       // Emit a single combined `ask:${rowId}` reply so /internal/turn-receipt binds
       // Blooio provider_message_ids (bindReplyParents requires replyCount === 1) and
       // real quote-replies to the service offer resolve cleanly via resolveThreadParent.
-      const greeting = `Hi ${name}, you’re in ${app.name}. ${rt.matchingAllowed ? "" : "New introductions are paused. "}Ask “Anything fun this week?” for a solo idea.`;
+      const matchingLive = rt.matchingAllowed || (app.id === "ntwrk" && this.anyLaneMatchingLive(homeCity ?? rt.city));
+      const greeting = matchingLive
+        ? `Hi ${name}, you’re in ${app.name}.`
+        : `Hi ${name}, you’re in ${app.name}. New introductions are paused. Ask “Anything fun this week?” for a solo idea.`;
       await rt.unitOfWork(async n => {
         n.registerJoined(membership.memberId as MemberId);
         rt.unit.inbound = { id: rowId, member_id: membership.memberId, direction: "inbound", channel: ev.transport === "sms" ? "sms" : "imessage", body: ev.text, status: "received", type: null, opportunity_id: null, proactive: false, system: false, ts: new Date(t) };
@@ -6550,9 +6818,13 @@ export class NetworkService implements RuntimeHost {
     const joined: AppInfo[] = [];
     const turn = this.inboundTurn(), own = turn && { app: turn.app, memberId: turn.memberId };
     const banned = !!person && !!ntwrk && await this.accounts.banned(e164, person);
+    let allowConnect = false;
     if (networkEnrollmentAllowed(!!person, !!ntwrk, banned) && person && ntwrk) {
       const { effective: lowest, independent } = await this.accounts.knownAges(e164, person);
+      allowConnect = canBeMatched(lowest);
       const asked = lookingForAsk(lowest);
+      const ntwrkNeighborhood = typeof ntwrk.profile.neighborhood === "string" && ntwrk.profile.neighborhood.trim() ? ntwrk.profile.neighborhood.trim() : undefined;
+      const ntwrkZip = typeof ntwrk.profile.zip === "string" && ntwrk.profile.zip.trim() ? ntwrk.profile.zip.trim() : undefined;
       for (const id of wants.filter(a => otherAppAllowed(a, canBeMatched(lowest)))) {
         const app = this.apps[id], homeCity = homeCityOf(ntwrk.profile.homeCity), art = this.runtimeForHome(id, homeCity ?? this.runtimeFor(id)!.city)!;
         const existing = await this.people.getMembership(person.id, id);
@@ -6562,11 +6834,17 @@ export class NetworkService implements RuntimeHost {
         if (enrollment !== "CreateOtherApp" || lowest === undefined) continue;
         const m: Membership = {
           app: id, personId: person.id, memberId: existing?.state === "invited" ? existing.memberId : `${id}_${randomUUID()}`,
-          state: app.joinMode === "waitlist" ? "onboarding" : "active", review: null, firstName: ntwrk.firstName, profile: homeCity ? { homeCity } : {}, joinedAt: t, leftAt: null,
+          state: app.joinMode === "waitlist" ? "onboarding" : "active", review: null, firstName: ntwrk.firstName,
+          profile: {
+            ...(homeCity ? { homeCity } : {}),
+            ...(ntwrkNeighborhood ? { neighborhood: ntwrkNeighborhood } : {}),
+            ...(ntwrkZip ? { zip: ntwrkZip } : {}),
+          },
+          joinedAt: t, leftAt: null,
         };
         const admitted = await this.people.admitMembership(m, { e164, app: id, state: "opted_in", source: "looking_for",
           wording: asked, ref: `${rowId}:${id}`, at: this.consentAt(ev) }, key, null);
-        if (!admitted || (m.state === "active" && !await this.createMember(art, m, { age: lowest, recordedAge: independent ?? null, firstName: ntwrk.firstName ?? "there", homeCity }))) continue;
+        if (!admitted || (m.state === "active" && !await this.createMember(art, m, { age: lowest, recordedAge: independent ?? null, firstName: ntwrk.firstName ?? "there", homeCity, ...(ntwrkNeighborhood ? { neighborhood: ntwrkNeighborhood } : {}), ...(ntwrkZip ? { zip: ntwrkZip } : {}) }))) continue;
         if (m.state === "active") {
           await syncSharedProfileToTarget(this.unifiedProfileDeps(), person.id, {
             app: id,
@@ -6597,9 +6875,13 @@ export class NetworkService implements RuntimeHost {
     }
     if (turn && own) { turn.app = own.app; turn.memberId = own.memberId; }
     await this.people.deletePending(key, "looking_for");
-    return rt.unitOfWork(async () => {
+    return rt.unitOfWork(async n => {
       rt.unit.inbound = { id: rowId, member_id: memberId, direction: "inbound", channel: ev.transport === "sms" ? "sms" : "imessage", body: ev.text, status: "received", type: null, opportunity_id: null, proactive: false, system: false, ts: new Date(t) };
-      rt.system(memberId, `sys:${rowId}`, joined.length ? enrolledText(joined) : "I didn’t add another service. You can stay here and ask me for a plan.", "reply", "info");
+      if (joined.length && allowConnect) {
+        n.markInterviewAsked(memberId);
+        (rt.unit.collectedPublicLinks ??= new Map()).set(`sys:${rowId}`, ["https://ntwrk.party/connect"]);
+      }
+      rt.system(memberId, `sys:${rowId}`, joined.length ? enrolledText(joined, allowConnect) : "I didn’t add another service. You can stay here and tell me who you'd like to meet or ask for a plan.", "reply", "info");
       return "handled" as const;
     });
   }

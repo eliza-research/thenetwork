@@ -223,6 +223,26 @@ export function keywordApp(text: string, apps: Record<AppId, Pick<AppInfo, "id" 
   return undefined;
 }
 
+/**
+ * Matches a message explicitly prefixed with an app's full domain (e.g. "peon.biz hello" or
+ * "slop.date: hi"). Never matches ordinary words like "love" or "friends" inside a sentence.
+ */
+export function prefixedAppDomain(
+  text: string,
+  apps: Record<AppId, Pick<AppInfo, "id" | "domain">> = APPS,
+): { app: AppId; rest: string } | undefined {
+  const withoutRef = text.replace(JOIN_REF_TAG_RE, " ").normalize("NFKC").trim();
+  const match = /^(?:www\.)?([a-z0-9-]+\.[a-z]{2,})(?:\s*[:,\-—–]\s*|\s+)(.+)$/is.exec(withoutRef);
+  if (!match) return undefined;
+  const domain = match[1]!.toLowerCase();
+  const rest = match[2]!.trim();
+  if (!rest) return undefined;
+  for (const a of Object.values(apps)) {
+    if (a.domain.toLowerCase() === domain) return { app: a.id, rest };
+  }
+  return undefined;
+}
+
 const JOIN_DRAFT_PREFIX_RE = /^\s*join\s+(the\s+network|network|ntwrk\.party|www\.ntwrk\.party|ntwrk|friends\.help|www\.friends\.help|friends|friendship|slop\.date|www\.slop\.date|slop|love|peon\.biz|www\.peon\.biz|peon|career)(?:\s*(?:\r?\n|:|—|–|-)\s*|\s+)(.+)$/is;
 
 /**
