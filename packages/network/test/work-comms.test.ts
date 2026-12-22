@@ -506,6 +506,9 @@ describe("work-comms transports", () => {
       "My daughter is 17 years old and I need a tutor for her.",
       "The 17 year old I mentor needs a math tutor.",
       "Note: no one under 18 may operate the forklift.",
+      "I'm 17 minutes away and can start Monday.",
+      "I am 5 minutes away from the office.",
+      "I'm a 10 minute walk away.",
     ]) {
       expect(reply(text), text).toBe("reply");
     }
@@ -518,6 +521,11 @@ describe("work-comms transports", () => {
       "I'm a 16-year-old looking for work.",
       "I am a 17-year-old senior looking for work.",
       "I'm 16-year-old and looking for work.",
+      "I’m 16 years old and want this job.",
+      "Im 16 years old and want this job.",
+      "I'm a senior in high school looking for work.",
+      "I'm still in high school and looking for work.",
+      "I'm a student in high school looking for work.",
     ]) {
       expect(reply(text), text).toBe("underage");
     }
