@@ -69,6 +69,13 @@ describe("contactOrCode 5-digit verification code guard", () => {
       "about 12;34;56.",
       "about 12|34|56.",
       "about 12*34*56.",
+      "12'34'56",
+      "12~34~56",
+      "12+34+56",
+      "12#34#56",
+      "12–34–56",
+      "otp 12'34",
+      "about 12'34'56.",
     ];
     for (const sample of blocked) {
       expect(contactOrCode(sample), sample).toBe(true);
@@ -85,6 +92,8 @@ describe("contactOrCode 5-digit verification code guard", () => {
       "I ran 12,34 km",
       "meet at 12:34:56.",
       "1,234,567 steps.",
+      "1'234'567 steps this year",
+      "score 12~34 in the game",
     ];
     for (const sample of allowed) {
       expect(contactOrCode(sample), sample).toBe(false);
