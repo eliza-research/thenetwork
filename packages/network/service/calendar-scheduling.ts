@@ -1,6 +1,8 @@
 import { cloudJson, parseCloudJson } from "@thenetwork/core/svc/cloud";
 import { createHash, randomUUID } from "node:crypto";
-import { isDevLoopbackAllowed, isLoopbackHostname, type MemberId } from "@thenetwork/core";
+import { DAY, isDevLoopbackAllowed, isLoopbackHostname, isLoveDomain, type MemberId } from "@thenetwork/core";
+import { DEFAULT_ATTENTION } from "@thenetwork/engine";
+import { probeExpired, probeExpiryDeadline, probeResponseMs } from "@thenetwork/core/rules/probeDispatch";
 import { readCapped } from "@thenetwork/core/body";
 import { svcSign, svcVerify } from "@thenetwork/core/svc/svc-auth";
 import {
@@ -50,8 +52,24 @@ function rescheduleCalendarMembers(state: NetworkState, memberId: MemberId, comm
   return roster.filter(id => storedCalendarOwnerOptedIn(state, id, now));
 }
 
+const PROBE_WAIT = DEFAULT_ATTENTION.expiry.partnerProbeDays * DAY;
+
+/** A sent probe stays open for its whole response window, which can end after the opportunity deadline. */
+function probeWindowOpen(opp: NetworkState["opps"][number], app: string, now: number): boolean {
+  const statuses = new Map(opp.status);
+  return opp.participants.some(id => {
+    const status = statuses.get(id) ?? "";
+    if (status === "unavailable" || status === "no" || status === "dropped") return false;
+    const sent = opp.sentAt?.[id];
+    const deadline = probeExpiryDeadline(sent !== undefined,
+      (sent ?? 0) + probeResponseMs(isLoveDomain(app), !!opp.timeRetry?.includes(id)),
+      (opp.turnAt?.[id] ?? opp.createdAt) + PROBE_WAIT);
+    return !probeExpired(now, deadline);
+  });
+}
+
 /** Limit reads to seats whose reviewed scheduling can advance in this unit. */
-export function schedulingCalendarMembers(state: NetworkState, target: CalendarSchedulingTarget, now: number): MemberId[] {
+export function schedulingCalendarMembers(state: NetworkState, target: CalendarSchedulingTarget, now: number, app: string): MemberId[] {
   if (target.kind === "member") {
     const { memberId, reschedule, namedReschedule } = target;
     if (reschedule) return rescheduleCalendarMembers(state, memberId, reschedule, now);
@@ -72,7 +90,7 @@ export function schedulingCalendarMembers(state: NetworkState, target: CalendarS
       : target.kind === "review" ? opp.id === target.opportunityId : true;
     if (!related || opp.seat) continue;
     const reviewing = opp.stage === "review" && target.kind === "review" && (opp.review?.deadline ?? 0) > now;
-    const probing = opp.stage === "probing" && opp.deadline > now;
+    const probing = opp.stage === "probing" && (opp.deadline > now || probeWindowOpen(opp, app, now));
     const statuses = new Map(opp.status);
     const pendingSeat = (id: MemberId) => calendarDirectTurnReadsBooked(statuses.get(id) ?? "", opp.planRun?.answers[id] === "pending", false);
     const lateJoin = target.kind === "tick" ? opp.participants.some(pendingSeat) : target.kind === "member" && pendingSeat(target.memberId);

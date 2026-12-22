@@ -2604,7 +2604,7 @@ export class NetworkRuntime {
     const view = new Map<MemberId, CalendarSchedulingObservation>();
     try {
       const state = await this.pg.load();
-      const ids = state ? schedulingCalendarMembers(state, target, this.clock.now()).slice(0, 12) : [];
+      const ids = state ? schedulingCalendarMembers(state, target, this.clock.now(), this.app.id).slice(0, 12) : [];
       const owners = ids.length ? await this.scoped(async tx => {
         const rows = await tx<{ member_id: string; e164: string }[]>`select m.id as member_id, ph.e164 from network.members m
           join platform.phone_identities ph on ph.person_id=m.person_id and ph.hold is null
