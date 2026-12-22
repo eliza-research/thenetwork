@@ -36,9 +36,10 @@ export async function learningConsentContextEndpoint(d: { sql: SQL; now: () => n
     && routeEnvelopeAllowed(policy, review.networkAuthority, at);
   if (!current(now)) return json({ error: "turn_scope_invalid" }, 403);
   try {
+    const asOf = new Date(now).toISOString();
     return await d.sql.begin(async tx => {
       await tx`select set_config('app.app_id',${review.app},true),
-        set_config('app.age_as_of',${new Date(now).toISOString()},true)`;
+        set_config('app.age_as_of',${asOf},true)`;
       // Resolve the canonical person first, then use the normal person/member/turn lock order.
       const [candidate] = await tx`select p.id from platform.inbound i join platform.people p on p.phone_hash=i.sender_hash
         join network.members n on n.person_id=p.id and n.app_id=${review.app} and n.id=${review.memberId}
@@ -63,7 +64,9 @@ export async function learningConsentContextEndpoint(d: { sql: SQL; now: () => n
         and not exists(select 1 from platform.suppression s where s.phone_hash=p.phone_hash)
         and not exists(select 1 from platform.phone_identities ph where ph.person_id=p.id and ph.hold is not null)
         and not exists(select 1 from network.facets f where f.app_id=n.app_id and f.member_id=n.id
-          and f.source='staff' and f.status='confirmed' and 'verify:age:fail'=any(f.tags))
+          and f.source='staff' and f.status='confirmed' and 'verify:age:fail'=any(f.tags)
+          and (f.valid_from is null or f.valid_from<=${asOf}::timestamptz)
+          and (f.valid_to is null or f.valid_to>=${asOf}::timestamptz))
         and not exists(select 1 from platform.age_check_carryovers c where c.person_id=p.id and c.app_id=n.app_id)
         and not exists(select 1 from platform.person_safety_quarantine q where q.person_id=p.id::text and q.active=true and q.cleared_at is null)
         for share of n,m`;

@@ -220,9 +220,17 @@ describe.skipIf(!pgAvailable)("learningConsentContextEndpoint safety and age-aut
     expect(neg.body).toEqual({ error: "unavailable" });
   });
 
-  test("refuses confirmed verify:age:fail facet and age_check_carryovers on adult-only apps (love) where teen_age_failures does not project", async () => {
+  test("refuses currently valid confirmed verify:age:fail facet and age_check_carryovers on adult-only apps (love) while ignoring expired or future facets", async () => {
     const f = await seedMember("love", "0102");
     expect((await f.call()).status).toBe(200);
+
+    // Expired and not-yet-valid staff verify:age:fail facets must not block proof issuance.
+    await sql`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status, valid_from, valid_to)
+      values
+        ('love', ${`${f.memberId}:verify:age:expired`}, ${f.memberId}, 'fact', 'expired age fail', array['verify:age:fail']::text[], 'agent_private', 'vouched', 'staff', 1.0, 'confirmed', ${new Date(NOW - 7_200_000)}, ${new Date(NOW - 3_600_000)}),
+        ('love', ${`${f.memberId}:verify:age:future`}, ${f.memberId}, 'fact', 'future age fail', array['verify:age:fail']::text[], 'agent_private', 'vouched', 'staff', 1.0, 'confirmed', ${new Date(NOW + 3_600_000)}, null)`;
+    expect((await f.call()).status).toBe(200);
+    await sql`delete from network.facets where app_id = 'love' and member_id = ${f.memberId}`;
 
     await sql`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status, valid_from)
       values ('love', ${`${f.memberId}:verify:age`}, ${f.memberId}, 'fact', 'Stripe Identity age check failed', array['verify:age:fail']::text[], 'agent_private', 'vouched', 'staff', 1.0, 'confirmed', ${new Date(NOW)})`;
