@@ -49,24 +49,49 @@ export interface JourneyLLMCacheOptions {
   readonly seed?: number;
 }
 
-function canonicalJson(v: unknown): string {
+function canonicalJson(v: unknown, seen = new WeakSet<object>()): string {
+  if (typeof v === "bigint") return JSON.stringify(v.toString());
   if (v === null || typeof v !== "object") return JSON.stringify(v) ?? "null";
-  if (Array.isArray(v)) return `[${v.map(canonicalJson).join(",")}]`;
-  const o = v as Record<string, unknown>;
-  return `{${Object.keys(o)
-    .sort()
-    .filter(k => o[k] !== undefined)
-    .map(k => `${JSON.stringify(k)}:${canonicalJson(o[k])}`)
-    .join(",")}}`;
+  if (seen.has(v)) throw new TypeError("Cannot hash cyclic request body");
+  if (typeof (v as { toJSON?: unknown }).toJSON === "function") {
+    return canonicalJson((v as { toJSON: () => unknown }).toJSON(), seen);
+  }
+  seen.add(v);
+  try {
+    if (Array.isArray(v)) {
+      const items: string[] = [];
+      for (let i = 0; i < v.length; i++) {
+        items.push(Object.hasOwn(v, i) ? canonicalJson(v[i], seen) : "null");
+      }
+      return `[${items.join(",")}]`;
+    }
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o)
+      .sort()
+      .filter(k => o[k] !== undefined)
+      .map(k => `${JSON.stringify(k)}:${canonicalJson(o[k], seen)}`)
+      .join(",")}}`;
+  } finally {
+    seen.delete(v);
+  }
+}
+
+function decodeBodyForHash(rawBody: unknown): unknown {
+  if (typeof rawBody === "string") return rawBody;
+  if (rawBody instanceof Uint8Array) return new TextDecoder().decode(rawBody);
+  if (rawBody instanceof ArrayBuffer) return new TextDecoder().decode(new Uint8Array(rawBody));
+  if (rawBody instanceof URLSearchParams) return rawBody.toString();
+  return rawBody;
 }
 
 export function hashRequestKey(url: string, rawBody: unknown): string {
-  let parsed: unknown = rawBody;
-  if (typeof rawBody === "string") {
+  const decoded = decodeBodyForHash(rawBody);
+  let parsed: unknown = decoded;
+  if (typeof decoded === "string") {
     try {
-      parsed = JSON.parse(rawBody);
+      parsed = JSON.parse(decoded);
     } catch {
-      parsed = rawBody;
+      parsed = decoded;
     }
   }
   return createHash("sha256")
@@ -102,14 +127,28 @@ export class JourneyLLMCache {
   constructor(opts: JourneyLLMCacheOptions = {}) {
     const maxBudgetUsd = opts.maxBudgetUsd ?? 1.0;
     const maxRequests = opts.maxRequests ?? 80;
+    const timeoutMs = opts.timeoutMs ?? 45_000;
+    const deadlineMs = opts.deadlineMs ?? 90_000;
+    if (!Number.isFinite(maxBudgetUsd) || maxBudgetUsd < 0) {
+      throw new RangeError(`Invalid maxBudgetUsd: ${maxBudgetUsd}`);
+    }
+    if (!Number.isInteger(maxRequests) || maxRequests < 0) {
+      throw new RangeError(`Invalid maxRequests: ${maxRequests}`);
+    }
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+      throw new RangeError(`Invalid timeoutMs: ${timeoutMs}`);
+    }
+    if (!Number.isFinite(deadlineMs) || deadlineMs <= 0) {
+      throw new RangeError(`Invalid deadlineMs: ${deadlineMs}`);
+    }
     this.budget = new LLMBudget({
       maxCostMicro: Math.round(maxBudgetUsd * 1e6),
       maxRequests,
     });
     this.cachePath = opts.cachePath === undefined ? DEFAULT_JOURNEYS_CACHE_PATH : opts.cachePath;
     this.upstreamFetch = opts.upstreamFetch ?? ((url, init) => fetch(url, init));
-    this.timeoutMs = opts.timeoutMs ?? 45_000;
-    this.deadlineMs = opts.deadlineMs ?? 90_000;
+    this.timeoutMs = timeoutMs;
+    this.deadlineMs = deadlineMs;
     this.seed = opts.seed;
     this.loadFromDisk();
   }
@@ -122,7 +161,15 @@ export class JourneyLLMCache {
       if (!trimmed) continue;
       try {
         const parsed = JSON.parse(trimmed) as JourneyLLMCacheEntry;
-        if (parsed && typeof parsed.key === "string" && typeof parsed.status === "number") {
+        if (
+          parsed &&
+          typeof parsed.key === "string" &&
+          parsed.key.length > 0 &&
+          Number.isInteger(parsed.status) &&
+          parsed.status >= 200 &&
+          parsed.status < 300 &&
+          parsed.body !== undefined
+        ) {
           this.entries.set(parsed.key, parsed);
         }
       } catch {
@@ -181,8 +228,10 @@ export class JourneyLLMCache {
     }
 
     if (
-      (this.budget.limits.maxCostMicro !== undefined && this.budget.spentMicro > this.budget.limits.maxCostMicro) ||
-      (this.budget.limits.maxRequests !== undefined && this.budget.requests > this.budget.limits.maxRequests)
+      (this.budget.limits.maxCostMicro !== undefined &&
+        (this.budget.spentMicro >= this.budget.limits.maxCostMicro || this.costMicro >= this.budget.limits.maxCostMicro)) ||
+      (this.budget.limits.maxRequests !== undefined &&
+        (this.budget.requests >= this.budget.limits.maxRequests || this.liveNetworkRequests >= this.budget.limits.maxRequests))
     ) {
       this.budgetBreaches++;
       throw new LLMError("budget", "journeys LLM budget already exceeded before network fetch");
