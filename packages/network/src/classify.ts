@@ -1571,6 +1571,233 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Mocho' (Motozintla, Chiapas, Mexico;
+// qato'k, our word) counterpart feedback,
+// read from one table: every cue is
+// rewritten to the canonical English shape
+// the readers below already read, so
+// "jwis b'ahin", "b'ahin took' toj winaq",
+// "mocho' kpalej", "bitan iq'ujul",
+// "poxo' ila" and "mocho' poxo' ila ana"
+// land in the same positive / negative /
+// again / decline states as their English
+// forms. The text is NFC normalized first
+// and runs of whitespace collapse to one
+// space, so a double-spaced decline still
+// declines, while the space inside a
+// two-word name is kept. Mocho' is
+// Q'anjob'alan (with Q'anjob'al and
+// Jakalteko), checked against Palosaari's
+// Topics in Mocho' Phonology and
+// Morphology (Univ. of Utah, 2011, on
+// Kaufman 1967 and Martin 1994) and the
+// MayaLex Mocho' / Tuzanteco entries, and
+// its forms differ from Tojolabal mi ...
+// -uk / ts'akatal / k'ujol / xa and from
+// Tzotzil mu ... -uk / kolaval / vinik:
+// good is "b'ahin" (Tuzanteco b'ahini,
+// attributive "b'ahini"), with preposed
+// "jwis" (very) as intensifier ("jwis
+// b'ahin", very good), the heart is
+// "q'ujul" with possessed "iq'ujul" (my
+// heart) and "qaq'ujul" (our heart), so a
+// glad heart is "b'ahin iq'ujul" /
+// "b'ahin qaq'ujul" and a sick one
+// "bitan iq'ujul" (from "bitan", sick),
+// negation is preposed "mocho'" (no, not;
+// the language's own name is that word)
+// with no -uk suffix ("mocho' b'ahin" not
+// good; "mocho' kpalej" no companion,
+// from "kpalej" companion; bare "mocho'
+// poxo'" no return), the hedge is
+// "ma'an" (perhaps, who knows), and the
+// return word "poxo'" (again) is preposed
+// before the verb ("poxo' ila ana", see
+// Ana again, from "ila" see; "poxo'
+// took' toj ana"), so a decline is
+// "mocho' poxo' ila ana" / "mocho' poxo'
+// took' toj ana" (from "took'", talk /
+// word, and comitative "toj", with), the
+// name is the bare object after "ila" or
+// after "toj", praise of the person can
+// also be "b'ahin winaq" (a good person,
+// from "winaq" man/person), distinct from
+// "alegre winaq" (a happy person, the
+// Spanish loan Mocho' uses for happy),
+// thanks is the lexicalized "awa'q'ani"
+// (thank you), and the contrast
+// conjunction is the borrowed "pero"
+// (but), so a captured name is one or two
+// full Unicode tokens, matched literally
+// and only that name: "josé" is never read as "jos"
+// (mangy),
+// declining "robin" never declines "rob",
+// and an internal hyphen is part of the
+// name, so declining "alpha-beta" never
+// declines "beta" (or "alpha") alone.
+// Guards run first: gratitude ("awa'q'ani"
+// is thanks, not a repeat; "poxo'
+// awa'q'ani" is thanks again), a hedge
+// ("ma'an, poxo' ila", perhaps) and a
+// negated negative ("mocho' bitan
+// iq'ujul", "mocho' jos winaq", from
+// "jos" mangy) stay unread, matching the
+// English readers; a hedge prefix before
+// a meet-again cue never sets again, the
+// hedge consumes its repeat cue for a
+// named counterpart exactly as for an
+// unnamed one, never swallows a negated
+// decline, and stops at a contrast-clause
+// boundary, so "ma'an, pero poxo' ila"
+// still reads as a yes. A negated
+// meet-again, with any refusal frame
+// ("mocho' poxo' ila", "mocho' poxo'
+// took' toj winaq", "mocho' poxo'"), is a
+// decline, never an again, and is matched
+// before the generic fallback, so praise
+// plus refusal still declines and
+// declining ana never declines marko.
+// Praise and dislike stay anchored to the
+// meeting or the person, and the
+// unrelated-subject guard runs before any
+// generic reading: writing as subject
+// with a feedback adjective ("tz'ib
+// b'ahin" / "tz'ib mocho' b'ahin", "box
+// b'ahin") is not counterpart sentiment,
+// and neither are food ("box", tortilla),
+// water ("ja'"), a flower ("jubej"), a
+// house ("nhaj", "winaq box nhaj") or its
+// people, work ("ajal"), and writing or
+// a parent ("mocho' poxo' ila mim", kin
+// "mim" mother and "waj" father, or the
+// affirmative "poxo' ila mim") never
+// flips the counterpart on file.
+// Chemistry praise ("b'ahin qaq'ujul",
+// our hearts are glad) rewrites to
+// "really enjoyed", never "we clicked",
+// which the again reader reads as a
+// repeat. A body with no Mocho' marker is
+// left untouched. Word boundaries are
+// Unicode lookarounds, since the ASCII
+// boundary never fires around accented
+// letters.
+const MOC_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:mocho'|mocho|qato'k|awa'q'ani|qaq'ujul|iq'ujul|q'ujul|took'|winaq|alegre|aqbal|eqan|ajal|jubej|jwis|b'ahini|b'ahin|tz'ib|box|ja'|bitan|kpalej|ma'an|poxo'|ila|toj|wich|nhaj)(?![\p{L}\p{M}])/u;
+const MOC_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const MOC_NAME_STOP = String.raw`(?:mim|waj|tz'ib|box|ja'|jubej|awa'q'ani|pero|poxo'|toj|b'ahin|winaq|jwis|mocho'|ila|took'|jos|b'ahini|alegre)`;
+const MOC_NAME = String.raw`(?<name>(?!${MOC_NAME_STOP}(?![\p{L}\p{M}]))${MOC_WORD}(?: (?!${MOC_NAME_STOP}(?![\p{L}\p{M}]))${MOC_WORD})?)`;
+const MOC_GUARDED_NAME = String.raw`(?:(?!${MOC_NAME_STOP}(?![\p{L}\p{M}]))${MOC_WORD}(?: (?!${MOC_NAME_STOP}(?![\p{L}\p{M}]))${MOC_WORD})?)`;
+const MOC_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])mocho' poxo' ila ${MOC_NAME}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const MOC_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])mocho' poxo' took' toj ${MOC_NAME}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const MOC_REPEAT_CUE = String.raw`(?:poxo' ila ${MOC_GUARDED_NAME}|poxo' took' toj ${MOC_GUARDED_NAME}|poxo' ila|poxo' took' toj(?: winaq)?)`;
+const MOC_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "awa'q'ani"
+  // reads as "thanks", which the again reader
+  // strips.
+  [/(?<![\p{L}\p{M}])poxo' awa'q'ani(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])awa'q'ani(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named
+  // or unnamed: a hedge prefix before a
+  // meet-again cue consumes its repeat cue
+  // within its own clause, stopping at a
+  // contrast-clause boundary ("pero") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])ma'an,? ${MOC_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${MOC_REPEAT_CUE},? pero ma'an(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A parent never flips the counterpart on
+  // file, as object of a decline or of an
+  // affirmative repeat.
+  [/(?<![\p{L}\p{M}])mocho' poxo' ila (?:mim|waj)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])poxo' ila (?:mim|waj)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])mocho' poxo' took' toj (?:mim|waj)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])poxo' took' toj (?:mim|waj)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:mocho' poxo' ila tz'ib|poxo' ila tz'ib)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:mocho' poxo' took' toj jubej|poxo' took' toj jubej)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: writing as
+  // subject with a feedback adjective
+  // ("tz'ib b'ahin" / "tz'ib mocho' b'ahin
+  //", "box b'ahin"), food, water,
+  // a house or its people is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])(?:tz'ib|jubej|box|ja'|nhaj) (?:jwis b'ahin|b'ahin|mocho' b'ahin|b'ahini|bitan)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])winaq box nhaj (?:jwis b'ahin|b'ahin|mocho' b'ahin)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the food, writing or flower is not
+  // praise of the counterpart: the object guard
+  // runs before any generic reading, for
+  // dislike as for praise.
+  [/(?<![\p{L}\p{M}])b'ahin (?:box|tz'ib|ja'|jubej)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])mocho' b'ahin (?:box|tz'ib|ja'|jubej)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape
+  // the negation reader reads.
+  [/(?<![\p{L}\p{M}])mocho' bitan iq'ujul(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])mocho' jos winaq(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again
+  // reads again=false, never again=true, and a
+  // named decline declines only that name.
+  [MOC_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [MOC_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])mocho' poxo' ila(?: winaq)?(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])mocho' poxo' took' toj(?: winaq)?(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])mocho' ila(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])poxo' mocho' ila(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])mocho' poxo'(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common,
+  // not my type. Negated positives run before
+  // the positive forms they contain.
+  [/(?<![\p{L}\p{M}])mocho' b'ahin took' toj winaq(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])mocho' kpalej(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])wich kpalej(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])mocho' b'ahin qaq'ujul(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])mocho' b'ahin winaq(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:jwis )?jos winaq(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:mocho' b'ahin iq'ujul|mocho' b'ahin)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  [/(?<![\p{L}\p{M}])mocho' b'ahini(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  // Negative: awkward, uncomfortable, painful,
+  // meh. Bare adjectives stay anchored to the
+  // meeting or the person, so a workday
+  // ("ajal") or a house never reads, and
+  // the writing-subject guard above runs before
+  // the bare awkward form.
+  [/(?<![\p{L}\p{M}])(?:jwis )?bitan iq'ujul(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:jwis bitan|bitan)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:jwis )?aqbal(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])wich b'ahin(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise
+  // of the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which
+  // the again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])b'ahin qaq'ujul(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:jwis b'ahin|b'ahin) took' toj winaq(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:jwis b'ahin iq'ujul|b'ahin iq'ujul)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:jwis b'ahin winaq|b'ahin winaq)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:jwis b'ahini winaq|b'ahini winaq)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:jwis b'ahin|b'ahin)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:jwis alegre winaq|alegre winaq)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting,
+  // or doing it again. Named forms first, then
+  // the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${MOC_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function mochoFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!MOC_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(MOC_NAMED_DECLINE_SEE, keep);
+    out = out.replace(MOC_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of MOC_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1586,7 +1813,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = mochoFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1639,7 +1866,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = mochoFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
