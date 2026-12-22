@@ -1562,15 +1562,30 @@ export class NetworkService implements RuntimeHost {
   }
 
   private async invitationOwner(tx: SQL, app: AppInfo, memberId: string, sender?: string): Promise<boolean> {
-    const [row] = await tx`select m.person_id, m.home_city, ph.e164 from network.members m join platform.phone_identities ph on ph.person_id=m.person_id
+    const asOf = new Date(this.clock.now()).toISOString();
+    const [row] = await tx`select m.person_id, m.home_city, ph.e164 from network.members m
+      join platform.phone_identities ph on ph.person_id=m.person_id
+      left join platform.matching_ages a on a.app_id=m.app_id and a.member_id=m.id
       where m.app_id=${app.id} and m.id=${memberId} and m.account_status='active' and not m.opted_out and ph.hold is null
-      and (${sender ?? null}::text is null or ph.e164=${sender ?? null})
+        and not coalesce(a.banned, false) and not coalesce(a.staff_held, false) and not coalesce(a.report_held, false)
+        and not coalesce(a.age_check_failed, false)
+        and not exists (select 1 from platform.age_check_carryovers c where c.person_id=m.person_id and c.app_id=m.app_id)
+        and not exists (select 1 from platform.person_safety_quarantine q where q.person_id=m.person_id::text and q.active=true and q.cleared_at is null)
+        and not exists (select 1 from network.facets f where f.app_id=m.app_id and f.member_id=m.id
+          and f.source='staff' and f.status='confirmed' and 'verify:age:fail'=any(f.tags)
+          and (f.valid_from is null or f.valid_from<=${asOf}::timestamptz)
+          and (f.valid_to is null or f.valid_to>=${asOf}::timestamptz))
+        and (${sender ?? null}::text is null or ph.e164=${sender ?? null})
       order by ph.last_seen_at desc nulls last, ph.e164 limit 1`;
     if (!row) return false;
     const accounts = this.accountsFor(tx);
     const e164 = row.e164 as string;
     const binding = await accounts.activeMembership(app, { e164, personId: row.person_id as string });
-    if (binding?.membership.memberId !== memberId || !canBeMatched(await accounts.lowestAge(e164, binding.person))) return false;
+    if (binding?.membership.memberId !== memberId
+      || !canBeMatched(await accounts.lowestAge(e164, binding.person))
+      || await accounts.hasActiveSafetyHoldOrQuarantine(binding.person.id)
+      || await accounts.store.minorSignalOpen(binding.person.id)
+      || (await accounts.ageRecord(e164, binding.person)).ageConflict) return false;
     const owner = this.runtimeForHome(app.id, row.home_city as string);
     if (!owner) return false;
     const [stored] = await tx`select state from network.network_state where id=${owner.id}`;
