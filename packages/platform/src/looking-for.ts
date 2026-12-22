@@ -113,16 +113,19 @@ export function lookingForReading(text: string): LookingForReading {
   // "I work at a bank" describes the person, not what they want.
   const t = ` ${normalizeLookingForBase(text).replace(/[,;.!?]+/g, " , ").replace(/[^\p{L}', ]+/gu, " ").replace(/\s+/g, " ")} `
     .replace(/ (i|i'm|im|i am) (work|working|worked|date|dating|dated) /g, " ")
-    .replace(/ (?:(?:at|(?<! (?:apart|aside) )from|after|before|outside(?: of)?) work|work out(?! of)) /g, " ");
+    .replace(/ (?:(?:at|(?<! (?:apart|aside) )from|after|before|outside(?: of)?) work|work out(?! of)) /g, " ")
+    .replace(/ skip to /g, " ")
+    .replace(/ skip \S+ (?:today|tonight|tomorrow) /g, " ")
+    .replace(/ (?:pass on|pass|skip) \S+ (?:tips|advice) /g, " ");
   const friendship = "friends?|friendship|friendships|new people|people to hang out with|hanging out|hang out|social life|crew";
-  const all = "all apps|all of (?:them|it|these|the apps)|everything|all three|anything (?:but|except|apart from|aside from)";
+  const all = "all but|all apps|all of (?:them|it|these|the apps)|everything|all three|anything (?:but|except|apart from|aside from)";
   const namesAll = new RegExp(` (?:${all}) `).test(t);
   const negBut = `anything but|everything but|all but${namesAll ? "|but" : ""}`;
   // Accept a domain label on its own or in a list, without treating "I love my friends" as a request.
-  const loveLabel = `(?<=(?:^|,| and| or| nor| not| no| (?:${negBut})| except| excluding| minus| without| apart from| aside from| break from| done with| tired of| sick of| just| only| want| seeking| need) )love(?= (?:$|, |and |or |only |please |too |thanks |right now |for now ))`;
+  const loveLabel = `(?<=(?:^|,| and| or| nor| not| no| (?:${negBut})| except| excluding| minus| without| apart from| aside from| break from| done with| tired of| sick of| just| only| want| seeking| need| pass on| nope to| pass| skip| nope) )love(?= (?:$|, |and |or |only |please |too |thanks |right now |for now ))`;
   const love = loveLabel + "|dating|date|dates|for love|find love|in love|romance|romantic|relationship|(?<=(?:^|,| a| no| and| or| nor| not| but| except| excluding| apart from| aside from| minus| without| neither| life| long term| for| find| seeking| want| need| meet| an| committed| serious| ideal| loving| steady| romantic| real| right| good| great| loyal| caring| future| special) )partner|boyfriend|girlfriend";
   const work = "work|business|job|jobs|hiring|hire|cofounders?|co-founders?|career|employment|recruiting|clients|gigs?";
-  const neg = "not|no|never|nothing|none|neither|nor|without|except|excluding|other than|apart from|aside from|minus|don'?t(?=(?: really)? (?:want|need|do|like|love|enjoy|care (?:for|about)|date|work|hire|recruit|hang out)\\b)";
+  const neg = "pass on|nope to|not|no|never|nothing|none|neither|nor|without|except|excluding|other than|apart from|aside from|minus|don'?t(?=(?: really)? (?:want|need|do|like|love|enjoy|care (?:for|about)|date|work|hire|recruit|hang out)\\b)";
   const quit = "(?:done with|tired of|sick of|fed up with|burn(?:ed|t) out on|a break from)(?: the)?";
   const stops = "but|just|only|though|however|instead|rather|yes|yeah|yep|maybe|so|also";
   const clause = `(?: (?!(?:,|${stops}) )\\S+)*`;
@@ -140,7 +143,10 @@ export function lookingForReading(text: string): LookingForReading {
     const reversed = `(?!(?:, )?(?:${contrast}) (?!(?:\\S+ )*(?:${others}) ))`;
     return ` ${quit}${list}(?: (?:${others}) (?:and|or))* (?:${words}) ${ends}${later}${reversed}`;
   };
-  const refused = (words: string) => new RegExp(` (?:(?:${neg})${clause}|(?:${negBut})${butClause})${list} (?:${words}) |${quits(words)}`).test(t);
+  const refused = (words: string) => {
+    const others = [friendship, love, work].filter(w => w !== words).join("|");
+    return new RegExp(` (?:(?:${neg})${clause}|(?:${negBut})${butClause})${list} (?:${words}) | (?:skip|pass|nope) (?:(?:${others}) (?:and|or) )*(?:${words}) |${quits(words)}`).test(t);
+  };
   const mention = (words: string): LookingForMention =>
     refused(words)
       || new RegExp(` (?:${words}) (?:, )?(?:${after}) (?:,|$)`).test(t)
