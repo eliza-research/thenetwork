@@ -31,6 +31,12 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("Need a meat cutter?")).toBe(false);
 });
 
+test("hiring and bare-plural meat cutter forms", () => {
+  expect(isGigCommand("need meat cutters in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring a meat cutter in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring meat cutters in Brooklyn, $50/hr")).toBe(true);
+});
+
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a carpenter in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
