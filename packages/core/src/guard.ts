@@ -127,6 +127,22 @@ const LEET: Record<string, string> = { "0": "o", "1": "i", "3": "e", "4": "a", "
 // the end, never by a letter cell with no space, so position decides:
 // expand initial cells only before a letter cell with no letter before
 // them, and medial cells only between letter cells.
+// The grade-2 shortforms are whole words spelled with a few letter cells
+// standing alone: ⠁⠃ "about", ⠁⠇ "also", ⠃⠇ "blind", ⠃⠑⠉ "because".
+// Folded letter by letter they read "ab"/"al"/"bl"/"bec", so a vocabulary
+// word, exact identifier ("⠃⠇-42") or canary spelled with one passed
+// every check. A standalone letter sequence in grade-2 Braille is read as
+// the shortform, so expand only standalone: no letter cell or ASCII
+// letter/digit before them, no letter cell or ASCII letter/digit after
+// them (a following apostrophe cell keeps the possessive, "⠋⠗⠄⠎" is
+// "friend's"), and never in numeric mode ("⠼⠁⠃" is 12). Initials keep
+// their capital signs ("⠠⠁⠠⠇" is A.L., not "also") because the inner
+// sign breaks the letter run, a doubled or tripled sign marks an
+// initialism or capital passage ("⠠⠠⠁⠃-4821" is AB-4821, not ABOUT)
+// and stays literal, and longer words keep their letters
+// ("⠁⠇⠎", "⠎⠁⠇⠑" sale). Shortforms built from a groupsign or an
+// apostrophe cell (conceive, herself, itself, such, o'clock) are left
+// literal. Longest match wins ("⠁⠇⠞⠓" although, not altogether + h).
 // In numeric mode the decimal point is ⠨ and a thousands comma (⠂) does not end the
 // number; both broke numeric mode, so "1,042.5" (⠼⠁⠂⠚⠙⠃⠨⠑) folded to "1 jdb e".
 const BRAILLE: Record<string, string> = {
@@ -168,6 +184,22 @@ const BRAILLE_LOWER_INITIAL: Record<string, string> = { "⠆": "be", "⠒": "con
 const BRAILLE_LOWER_MEDIAL: Record<string, string> = {
   "⠂": "ea", "⠆": "bb", "⠒": "cc", "⠲": "dd", "⠖": "ff", "⠶": "gg",
 };
+/** Grade-2 shortforms (plain letter cells only): standalone spelling -> word. */
+const BRAILLE_SHORTFORM: Record<string, string> = {
+  "ab": "about", "abv": "above", "ac": "according", "acr": "across", "af": "after",
+  "afn": "afternoon", "afw": "afterward", "ag": "again", "agst": "against", "al": "also",
+  "alm": "almost", "alr": "already", "alt": "altogether", "alth": "although", "alw": "always",
+  "bec": "because", "bef": "before", "beh": "behind", "bel": "below", "ben": "beneath",
+  "bes": "beside", "bet": "between", "bey": "beyond", "bl": "blind", "brl": "braille",
+  "cd": "could", "dcl": "declare", "dclg": "declaring", "dcv": "deceive", "dcvg": "deceiving",
+  "ei": "either", "fst": "first", "fr": "friend", "gd": "good", "grt": "great",
+  "hm": "him", "hmf": "himself", "imm": "immediate", "ll": "little", "lr": "letter",
+  "mch": "much", "myf": "myself", "nec": "necessary", "nei": "neither", "pd": "paid",
+  "percv": "perceive", "percvg": "perceiving", "qk": "quick", "rcv": "receive",
+  "rcvg": "receiving", "rjc": "rejoice", "rjcg": "rejoicing", "sd": "said",
+  "shd": "should", "td": "today", "tgr": "together", "tm": "tomorrow", "tn": "tonight",
+  "wd": "would", "yr": "your", "yrf": "yourself",
+};
 function brailleToLatin(s: string): string {
   if (!/[\u2800-\u28ff]/.test(s)) return s;
   let out = "";
@@ -197,6 +229,18 @@ function brailleToLatin(s: string): string {
       const mapped = wordsign;
       out += capsPassage || capsWord ? mapped.toUpperCase() : capNext ? mapped[0]!.toUpperCase() + mapped.slice(1) : mapped;
       capNext = false; prevLetter = true; continue;
+    }
+    if (!prevLetter && !numeric && !capsWord && !capsPassage && /^[a-z]$/.test(BRAILLE[c] ?? "") && !/[A-Za-z0-9]$/.test(out)) {
+      let run = "";
+      let j = i;
+      while (j < chars.length && /^[a-z]$/.test(BRAILLE[chars[j]!] ?? "")) { run += BRAILLE[chars[j]!]!; j++; }
+      const after = chars[j] ?? "";
+      const boundary = !/[A-Za-z0-9]/.test(after) && !"⠐⠘⠠⠼".includes(after) && !(after === "⠸" && chars[j + 1] !== "⠤");
+      const shortform = boundary ? BRAILLE_SHORTFORM[run] : undefined;
+      if (shortform !== undefined) {
+        out += capNext ? shortform[0]!.toUpperCase() + shortform.slice(1) : shortform;
+        i = j - 1; capNext = false; prevLetter = true; continue;
+      }
     }
     const nextIsBrailleLetter = /^[a-z]+$/.test(BRAILLE[nextCell] ?? "") || "⠐⠘⠸".includes(nextCell);
     const lowerGroupsign = !numeric && nextIsBrailleLetter
