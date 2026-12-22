@@ -1,4 +1,4 @@
-import { runEngine, type EngineConfigInput, type EngineDeps, type EngineResult } from "@thenetwork/engine";
+import { runEngine, seatOwnerOf, type EngineConfigInput, type EngineDeps, type EngineResult } from "@thenetwork/engine";
 import type { EngineInput } from "@thenetwork/engine/src/types.ts";
 import { sha256, stableStringify } from "@thenetwork/engine/src/hash.ts";
 import type { NetworkEvent } from "@thenetwork/core";
@@ -56,17 +56,39 @@ export function preparedEngine(prepared: { request: EngineRequest; result: Engin
     const changed = [...new Set([...before.owners.keys(), ...now.owners.keys()])].filter(key => before.owners.get(key) !== now.owners.get(key));
     const commits = (named: string[]) => preparedItemCommits(usable, named, changed);
     const { result } = prepared;
-    const changedMembers = new Set(changed);
+    const seatOwners = new Map<string, string>();
+    for (const member of [...prepared.request.input.members, ...current.input.members]) {
+      const owner = seatOwnerOf(member);
+      if (owner) seatOwners.set(member.id, owner);
+    }
+    const proposals: EngineResult["proposals"] = [];
+    const committedMembers = new Set<string>();
+    const droppedMembers = new Set<string>();
+    for (const p of result.proposals) {
+      const namedSeats = [...p.participants, ...p.alternates].flatMap(id => {
+        const owner = seatOwners.get(id);
+        return owner ? [owner] : [];
+      });
+      const anchor = p.anchor?.type === "event" ? [eventOwner(p.anchor.id)]
+        : p.anchor?.type === "member" ? [p.anchor.id] : [];
+      if (commits([...p.participants, ...p.alternates, ...namedSeats, ...(p.via ? [p.via] : []), ...anchor])) {
+        proposals.push(p);
+        for (const id of p.participants) { committedMembers.add(id); const owner = seatOwners.get(id); if (owner) committedMembers.add(owner); }
+      } else {
+        for (const id of p.participants) { droppedMembers.add(id); const owner = seatOwners.get(id); if (owner) droppedMembers.add(owner); }
+      }
+    }
+    const revertDebt = new Set(changed);
+    for (const id of droppedMembers) if (!committedMembers.has(id)) revertDebt.add(id);
     const exposureDebt = { ...result.runLog.exposureDebt };
-    for (const id of changedMembers) {
+    for (const id of revertDebt) {
       const currentDebt = current.input.exposureDebt?.[id as keyof typeof current.input.exposureDebt];
       if (currentDebt === undefined) delete exposureDebt[id as keyof typeof exposureDebt];
       else exposureDebt[id as keyof typeof exposureDebt] = currentDebt;
     }
     return {
       ...result,
-      proposals: result.proposals.filter(p => commits([...p.participants, ...p.alternates, ...(p.via ? [p.via] : []),
-        ...(p.anchor?.type === "event" ? [eventOwner(p.anchor.id)] : [])])),
+      proposals,
       asks: result.asks.filter(a => commits([a.memberId])),
       ...(result.memberStanding ? { memberStanding: result.memberStanding.filter(row => commits([row.memberId])) } : {}),
       runLog: {
