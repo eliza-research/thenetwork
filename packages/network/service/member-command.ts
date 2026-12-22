@@ -85,6 +85,7 @@ const QA_CITY_MAP: Readonly<Record<string, City>> = {
   brooklyn: "nyc",
   sf: "sf",
   "san francisco": "sf",
+  bay: "sf",
   "bay area": "sf",
   "the bay area": "sf",
   "the bay": "sf",
