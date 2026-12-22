@@ -249,6 +249,12 @@ describe("MultiChannelTransportRouter & Brand Sender Firewall (Issue #1682)", ()
     expect(detectFccRevocation("take me off this list").revoked).toBe(true);
     expect(detectFccRevocation("I revoke my messaging consent").revoked).toBe(true);
     expect(detectFccRevocation("don't text me after 10 pm").revoked).toBe(false);
+    expect(detectFccRevocation("don't text me between 10 pm and 8 am").revoked).toBe(false);
+    expect(detectFccRevocation("don't text me from 10pm to 8am").revoked).toBe(false);
+    expect(detectFccRevocation("don't text me past 10pm").revoked).toBe(false);
+    expect(detectFccRevocation("don't text me later than 10pm").revoked).toBe(false);
+    expect(detectFccRevocation("don't text me earlier than 8am").revoked).toBe(false);
+    expect(detectFccRevocation("don't text me at work").revoked).toBe(true);
 
     const clock = new SimClock(START_MS);
     const consent = new MemoryTcpaConsentStore(clock);

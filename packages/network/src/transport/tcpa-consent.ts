@@ -90,7 +90,7 @@ export interface FccRevocationMatch {
   readonly reason: string;
 }
 
-const TIME_BOUND_RE = /\b(?:after|before|between|until|past|during)\s+(?:\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)?|midnight|noon|work|business\s+hours)\b/i;
+const TIME_BOUND_RE = /\b(?:after|before|between|until|till|past|during|later\s+than|earlier\s+than|from)\s+(?:\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)?|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?:\s+thirty)?\s*(?:am|pm|a\.m\.|p\.m\.)|midnight|noon|work|business\s+hours)\b/i;
 
 const FCC_REASONABLE_MEANS_PHRASES: readonly { label: string; re: RegExp }[] = [
   { label: "fcc_leave_me_alone", re: /\b(?:please\s+)?leave\s+me\s+alone\b/i },
