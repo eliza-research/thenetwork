@@ -4898,9 +4898,7 @@ export class NetworkService implements RuntimeHost {
         if (wants.length || answer === "skip" || answer === "undecided") {
           const settled = await this.people.withLock(`join:${e164}`, async () => {
             const offer = await this.pendingOf(e164, "looking_for", "ntwrk");
-            const binding = await this.accounts.activeMembership(this.apps.ntwrk, { e164, personId: null });
-            if (!binding || binding.membership.memberId !== memberId || !offer || offer.at > this.consentAt(ev)) return;
-            if (await this.accounts.hasActiveSafetyHoldOrQuarantine(binding.person.id)) return;
+            if (!offer || offer.at > this.consentAt(ev)) return;
             // spec/textEnrollment.md, "A current Network member's answer controls other-app enrollment"
             const parent = await this.resolveThreadParent(rt, memberId, ev);
             const matchesOffer = !!parent && parent.startsWith("ask:") && await rt.scoped(async tx => !!(await tx`
@@ -4911,7 +4909,10 @@ export class NetworkService implements RuntimeHost {
               return !!current && current.kind !== "interview";
             });
             if (!answersServiceOffer(parent !== undefined, matchesOffer, otherQuestion)) return;
+            const binding = await this.accounts.activeMembership(this.apps.ntwrk, { e164, personId: null });
+            if (!binding || binding.membership.memberId !== memberId) return "held" as const;
             if (!wants.length) {
+              if (await this.accounts.hasActiveSafetyHoldOrQuarantine(binding.person.id)) return "held" as const;
               if (answer === "skip") {
                 await this.people.deletePending(this.phoneKey(e164), "looking_for", "ntwrk");
                 await rt.unitOfWork(n => { n.markOnboarded(memberId); });
@@ -7327,7 +7328,8 @@ export class NetworkService implements RuntimeHost {
   private async enroll(rt: NetworkRuntime, memberId: MemberId, e164: string, wants: AppId[], ev: Extract<ChannelEvent, { kind: "message" }>, rowId: string): Promise<InboundOutcome> {
     const key = this.phoneKey(e164), t = this.clock.now();
     const person = await this.accounts.personFor(e164);
-    const ntwrk = person && (await this.people.getMembership(person.id, "ntwrk"));
+    const memberships = person ? await this.people.memberships(person.id) : [];
+    const ntwrk = memberships.find(m => m.app === "ntwrk");
     const joined: AppInfo[] = [];
     const turn = this.inboundTurn(), own = turn && { app: turn.app, memberId: turn.memberId };
     const banned = !!person && !!ntwrk && await this.accounts.banned(e164, person);
@@ -7337,14 +7339,29 @@ export class NetworkService implements RuntimeHost {
       const ntwrkWaitlistCity = !ntwrkHomeCity && typeof ntwrk.profile.waitlistCity === "string" && ntwrk.profile.waitlistCity.trim()
         ? ntwrk.profile.waitlistCity.trim()
         : undefined;
+      if (person.deletedAt !== null || ntwrk.memberId !== memberId || ntwrk.state !== "active"
+        || memberships.some(m => m.state !== "removed" && m.review !== null)
+        || await this.accounts.held(e164) || await this.accounts.hasActiveSafetyHoldOrQuarantine(person.id)) return "held";
+      const { trustHeld, ageDoubt } = await rt.readState(n => ({
+        trustHeld: n.trust.level(memberId) === "hold", ageDoubt: n.ageInDoubt(memberId),
+      }));
+      if (trustHeld) return "held";
+      const minorSignal = await this.people.minorSignalOpen(person.id);
+      const [ageCheckFailed] = await rt.scoped(tx => tx`
+        select 1 from network.facets where app_id = ${rt.app.id} and member_id = ${memberId}
+          and status = 'confirmed' and 'verify:age:fail' = any(tags)
+        union all
+        select 1 from platform.teen_age_failures_for_app where app_id = ${rt.app.id} and member_id = ${memberId}
+        limit 1`);
       const { effective: lowest, independent } = await this.accounts.knownAges(e164, person);
-      allowConnect = canBeMatched(lowest);
+      const adultAllowed = !minorSignal && !ageDoubt && !ageCheckFailed && canBeMatched(lowest);
+      allowConnect = adultAllowed;
       const asked = lookingForAsk(lowest);
       const ntwrkNeighborhood = typeof ntwrk.profile.neighborhood === "string" && ntwrk.profile.neighborhood.trim() ? ntwrk.profile.neighborhood.trim() : undefined;
       const ntwrkZip = typeof ntwrk.profile.zip === "string" && ntwrk.profile.zip.trim() ? ntwrk.profile.zip.trim() : undefined;
-      for (const id of ntwrkWaitlistCity ? [] : wants.filter(a => otherAppAllowed(a, canBeMatched(lowest)))) {
+      for (const id of ntwrkWaitlistCity ? [] : wants.filter(a => otherAppAllowed(a, adultAllowed))) {
         const app = this.apps[id], homeCity = homeCityOf(ntwrk.profile.homeCity), art = this.runtimeForHome(id, homeCity ?? this.runtimeFor(id)!.city)!;
-        const existing = await this.people.getMembership(person.id, id);
+        const existing = memberships.find(m => m.app === id);
         const existingMember = !!existing && existing.state !== "removed" && existing.state !== "invited";
         const enrollment = otherAppEnrollment(existingMember, !existingMember && lowest !== undefined && joinAgeCheck(lowest, lowest, app).ok);
         if (enrollment === "KeepOtherApp") { joined.push(app); continue; }
@@ -7378,7 +7395,6 @@ export class NetworkService implements RuntimeHost {
       }
       const joinedDomains = joined.map(a => APP_TO_DOMAIN[a.id]).filter((d): d is DomainId => d !== null);
       if (joinedDomains.length) {
-        const held = (await this.accounts.held(e164)) || person.deletedAt !== null || (await this.accounts.hasActiveSafetyHoldOrQuarantine(person.id));
         await this.accounts.updateDomains({
           personId: person.id,
           e164,
@@ -7386,10 +7402,9 @@ export class NetworkService implements RuntimeHost {
           originBrand: "ntwrk",
           source: "looking_for",
           banned,
-          held,
         });
       }
-    }
+    } else return "held";
     if (turn && own) { turn.app = own.app; turn.memberId = own.memberId; }
     await this.people.deletePending(key, "looking_for");
     return rt.unitOfWork(async n => {
