@@ -1571,6 +1571,206 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Q'eqchi' counterpart feedback, read from
+// one table: every cue is rewritten to the
+// canonical English shape the readers below
+// already read, so "jwal chaab'il",
+// "chaab'il aatinak rik'in poyanam",
+// "moko juntaq'eet ta", "ra inch'ool",
+// "nawaj rilb'al wi' chik" and "ink'a'
+// nawaj rilb'al ana wi' chik" land in the
+// same positive / negative / again /
+// decline states as their English forms.
+// The text is NFC normalized first and runs
+// of whitespace collapse to one space, so a
+// double-spaced decline still declines,
+// while the space inside a two-word name is
+// kept. Q'eqchi' negation splits by
+// predicate type: verbal predicates take
+// preposed "ink'a'" ("ink'a' nawaj rilb'al
+// ana wi' chik", I do not want to see Ana
+// again; "ink'a' ninnaw", I do not know),
+// while stative predicates take the
+// discontinuous "moko ... ta" ("moko
+// chaab'il ta", it was not good; "moko sa
+// ta inch'ool", my heart was not glad;
+// "moko juntaq'eet ta", not the same). The
+// intensifier "jwal" precedes what it
+// intensifies ("jwal chaab'il", "jwal sa
+// inch'ool"), feelings pair "sa ... ch'ool"
+// (a glad heart: "sa inch'ool" I am happy,
+// "sa qach'ool" we are happy) with "ra
+// inch'ool" (sad in my heart), the name is
+// the bare object after "rilb'al" (seeing)
+// or after "rik'in" (with) in "ink'a' nawaj
+// aatinak rik'in ana wi' chik", and "wi'
+// chik" (again) closes the frame, so a
+// captured name is one or two full Unicode
+// tokens, matched literally and only that
+// name: "josé" is never read as "jos",
+// declining "robin" never declines "rob",
+// and an internal hyphen is part of the
+// name, so declining "alpha-beta" never
+// declines "beta" (or "alpha") alone.
+// Guards run first: gratitude ("b'antiox"
+// is thanks, not a repeat; "b'antiox wi'
+// chik" is thanks again), a hedge ("ink'a'
+// ninnaw, nawaj rilb'al wi' chik", I do not
+// know) and a negated negative ("moko ra
+// ta inch'ool", "moko josq' ta poyanam")
+// stay unread, matching the English
+// readers; a hedge prefix before a
+// meet-again cue never sets again, the
+// hedge consumes its repeat cue for a named
+// counterpart exactly as for an unnamed
+// one, never swallows a negated decline,
+// and stops at a contrast-clause boundary,
+// so "ink'a' ninnaw, ab'anan nawaj rilb'al
+// wi' chik" still reads as a yes. A negated
+// meet-again, with any refusal frame
+// ("ink'a' nawaj rilb'al wi' chik", "ink'a'
+// nawaj aatinak rik'in poyanam wi' chik",
+// "ink'a' wi' chik"), is a decline, never
+// an again, and is matched before the
+// generic fallback, so praise plus refusal
+// still declines and declining ana never
+// declines marko. Praise and dislike stay
+// anchored to the meeting or the person,
+// and the unrelated-subject guard runs
+// before any generic reading: a film as
+// subject with a feedback adjective
+// ("pelikula chaab'il" / "pelikula moko
+// chaab'il ta", "kape chaab'il") is not
+// counterpart sentiment, and neither are
+// food, coffee, music, rain, a house or
+// its people, and a film or a parent
+// ("ink'a' nawaj rilb'al inna' wi' chik",
+// or the affirmative "nawaj rilb'al inna'
+// wi' chik") never flips the counterpart
+// on file. Chemistry praise ("sa
+// qach'ool", our hearts are glad) rewrites
+// to "really enjoyed", never "we clicked",
+// which the again reader reads as a repeat.
+// A body with no Q'eqchi' marker is left
+// untouched. Word boundaries are Unicode
+// lookarounds, since \b is ASCII-only and
+// never fires around accented letters.
+const QE_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:chaab'il|poyanam|inch'ool|qach'ool|aatinak|rik'in|nawaj|rilb'al|b'antiox|juntaq'eet|inna'|inyuwa'|pelikula|tzekem|hab'|kab'l|k'anjel|ab'anan|josq'|titz'|ch'a'aj|ninnaw|ink'a'|moko|jwal|b'ab'ay)(?![\p{L}\p{M}])/u;
+const QE_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const QE_NAME_STOP = String.raw`(?:inna'|inyuwa'|pelikula|kape|tzekem|son|b'antiox|ab'anan|junpaat|wi'|chik|rik'in|chaab'il|poyanam|jwal|ink'a'|moko|ta|nawaj|rilb'al|aatinak)`;
+const QE_NAME = String.raw`(?<name>(?!${QE_NAME_STOP}(?![\p{L}\p{M}]))${QE_WORD}(?: (?!${QE_NAME_STOP}(?![\p{L}\p{M}]))${QE_WORD})?)`;
+const QE_GUARDED_NAME = String.raw`(?:(?!${QE_NAME_STOP}(?![\p{L}\p{M}]))${QE_WORD}(?: (?!${QE_NAME_STOP}(?![\p{L}\p{M}]))${QE_WORD})?)`;
+const QE_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])ink'a' nawaj rilb'al ${QE_NAME}(?: junpaat)? wi' chik(?![\p{L}\p{M}])`,
+  "gu",
+);
+const QE_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])ink'a' nawaj aatinak rik'in ${QE_NAME}(?: junpaat)? wi' chik(?![\p{L}\p{M}])`,
+  "gu",
+);
+const QE_REPEAT_CUE = String.raw`(?:nawaj rilb'al ${QE_GUARDED_NAME}(?: junpaat)? wi' chik|nawaj aatinak rik'in ${QE_GUARDED_NAME}(?: junpaat)? wi' chik|nawaj rilb'al(?: junpaat)? wi' chik|nawaj aatinak rik'in(?: poyanam)?(?: junpaat)? wi' chik|nawaj rilb'al(?!(?: (?!junpaat(?![\p{L}\p{M}]))[\p{L}\p{M}]))|wi' chik nawaj)`;
+const QE_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "b'antiox"
+  // reads as "thanks", which the again reader
+  // strips.
+  [/(?<![\p{L}\p{M}])b'antiox wi' chik(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])b'antiox(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named
+  // or unnamed: a hedge prefix before a
+  // meet-again cue consumes its repeat cue
+  // within its own clause, stopping at a
+  // contrast-clause boundary ("ab'anan") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])ink'a' ninnaw,? ${QE_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${QE_REPEAT_CUE},? ab'anan ink'a' ninnaw(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A parent never flips the counterpart on
+  // file, as object of a decline or of an
+  // affirmative repeat.
+  [/(?<![\p{L}\p{M}])ink'a' nawaj rilb'al (?:inna'|inyuwa') wi' chik(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])nawaj rilb'al (?:inna'|inyuwa') wi' chik(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ink'a' nawaj aatinak rik'in (?:inna'|inyuwa') wi' chik(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])nawaj aatinak rik'in (?:inna'|inyuwa') wi' chik(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:ink'a' nawaj rilb'al|nawaj rilb'al) pelikula wi' chik(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:ink'a' nawaj aatinak rik'in|nawaj aatinak rik'in) son wi' chik(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as
+  // subject with a feedback adjective
+  // ("pelikula chaab'il" / "pelikula ink'a'
+  // chaab'il ta", "kape chaab'il"), food, rain,
+  // a house or its people is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])(?:pelikula|son|kape|tzekem|hab'|kab'l) (?:jwal chaab'il|chaab'il|moko chaab'il ta|titz')(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])poyanam sa' kab'l (?:jwal chaab'il|chaab'il|moko chaab'il ta)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not
+  // praise of the counterpart: the object guard
+  // runs before any generic reading, for
+  // dislike as for praise.
+  [/(?<![\p{L}\p{M}])nawaj (?:kape|pelikula|tzekem|son)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ink'a' nawaj (?:kape|pelikula|tzekem|son)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape
+  // the negation reader reads.
+  [/(?<![\p{L}\p{M}])moko ra ta inch'ool(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])moko josq' ta poyanam(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again
+  // reads again=false, never again=true, and a
+  // named decline declines only that name.
+  [QE_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [QE_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ink'a' nawaj rilb'al(?: poyanam)?(?: junpaat)? wi' chik(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ink'a' nawaj aatinak rik'in(?: poyanam)?(?: junpaat)? wi' chik(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ink'a' nawaj rilb'al(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])wi' chik ink'a' nawaj(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ink'a' wi' chik(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common,
+  // not my type. Negated positives run before
+  // the positive forms they contain.
+  [/(?<![\p{L}\p{M}])moko chaab'il ta aatinak rik'in poyanam(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])moko juntaq'eet ta(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])b'ab'ay juntaq'eet(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])moko sa ta qach'ool(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])ink'a' nawaj poyanam(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:jwal )?josq' poyanam(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:moko chaab'il ta|moko sa ta inch'ool)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  [/(?<![\p{L}\p{M}])ink'a' nawaj(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  // Negative: awkward, uncomfortable, boring,
+  // meh. Bare adjectives stay anchored to the
+  // meeting or the person, so a workday
+  // ("k'anjel") or a house never reads, and
+  // the film-subject guard above runs before
+  // the bare awkward form.
+  [/(?<![\p{L}\p{M}])(?:jwal )?ra inch'ool(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:jwal titz'|titz')(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:jwal )?ch'a'aj(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])b'ab'ay chaab'il(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise
+  // of the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which
+  // the again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])sa qach'ool(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:jwal chaab'il|chaab'il) aatinak rik'in poyanam(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:jwal sa inch'ool|sa inch'ool)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:jwal chaab'il poyanam|chaab'il poyanam)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:jwal chaab'il|chaab'il)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:jwal nawaj poyanam|nawaj poyanam)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting,
+  // or doing it again. Named forms first, then
+  // the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${QE_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function qeqchiFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!QE_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(QE_NAMED_DECLINE_SEE, keep);
+    out = out.replace(QE_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of QE_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1586,7 +1786,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = qeqchiFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1639,7 +1839,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = qeqchiFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
