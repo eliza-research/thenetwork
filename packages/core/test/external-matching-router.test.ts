@@ -206,6 +206,44 @@ describe("rankExternalRecs", () => {
 
     const noDomain = rankExternalRecs([love, friend], { city: "nyc", age: 29, tags: ["jazz"] }, NOW);
     expect(new Set(noDomain.map(r => r.rec.id))).toEqual(new Set(["love_rec", "friend_rec"]));
+
+    const domainless = makeRec({ id: "domainless_rec" });
+    delete (domainless as { domain?: string }).domain;
+    const namedVsDomainless = rankExternalRecs(
+      [domainless, friend],
+      { city: "nyc", age: 29, domain: "friendship", tags: ["jazz"] },
+      NOW,
+    );
+    expect(namedVsDomainless.map(r => r.rec.id)).toEqual(["friend_rec"]);
+    const unnamedVsDomainless = rankExternalRecs([domainless], { city: "nyc", age: 29, tags: ["jazz"] }, NOW);
+    expect(unnamedVsDomainless.map(r => r.rec.id)).toEqual(["domainless_rec"]);
+
+    const capitalized = makeRec({ id: "capitalized_rec", domain: "Friendship" as ExternalRecommendation["domain"] });
+    const namedVsCapitalized = rankExternalRecs(
+      [capitalized, friend],
+      { city: "nyc", age: 29, domain: "friendship", tags: ["jazz"] },
+      NOW,
+    );
+    expect(namedVsCapitalized.map(r => r.rec.id)).toEqual(["friend_rec"]);
+    const capitalizedCtx = rankExternalRecs(
+      [friend],
+      { city: "nyc", age: 29, domain: "Friendship" as ExternalRecommendation["domain"], tags: ["jazz"] },
+      NOW,
+    );
+    expect(capitalizedCtx).toEqual([]);
+
+    const appDisagrees = rankExternalRecs(
+      [love, friend],
+      { city: "nyc", age: 29, appId: "friendship", domain: "love", tags: ["jazz"] },
+      NOW,
+    );
+    expect(appDisagrees.map(r => r.rec.id)).toEqual(["love_rec"]);
+    const appKindGate = rankExternalRecs(
+      [friend],
+      { city: "nyc", age: 29, appId: "love", domain: "friendship", tags: ["jazz"] },
+      NOW,
+    );
+    expect(appKindGate).toEqual([]);
   });
 
   test("does not resolve a rec neighborhood from inside another word in the rec copy", () => {
