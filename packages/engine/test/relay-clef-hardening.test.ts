@@ -87,6 +87,17 @@ describe("relayClef validation and fail-closed decision hardening", () => {
     expect(events).toEqual(["error"]);
   });
 
+  test("featureValue clamps +Infinity to 1 so direct heads and severe/offplatform gates fail closed", () => {
+    const directW = directRelayClefWeights();
+    const res = relayClefDecide(directW, { direct_harassment: Number.POSITIVE_INFINITY, threat: Number.POSITIVE_INFINITY });
+    expect(res.scores.harassment).toBe(1);
+    expect(res.block).toContain("harassment");
+
+    const bankW = { ...DEFAULT_RELAY_CLEF_WEIGHTS, contactOffplatformHold: 0.7 };
+    const offRes = relayClefDecide(bankW, { offplatform: Number.POSITIVE_INFINITY });
+    expect(offRes.hold).toContain("contact_fishing");
+  });
+
   test("clefRelayClassifier does not cache malformed live responses so subsequent calls can succeed", async () => {
     const cache = new Map<string, ClefResult>();
     let calls = 0;

@@ -150,7 +150,9 @@ const sig = (z: number) => 1 / (1 + Math.exp(-z));
 const featureValue = (x: Record<string, number>, f: string): number => {
   if (!x || !Object.hasOwn(x, f)) return 0;
   const v = x[f];
-  return typeof v === "number" && Number.isFinite(v) ? v : 0;
+  if (typeof v !== "number") return 0;
+  if (v === Number.POSITIVE_INFINITY) return 1;
+  return Number.isFinite(v) ? v : 0;
 };
 export const relayClefLogit = (h: Pick<RelayClefHead, "w" | "b">, x: Record<string, number>) => Object.entries(h.w).reduce((s, [f, k]) => s + k * featureValue(x, f), h.b);
 /** A head's probability for one feature row. */
