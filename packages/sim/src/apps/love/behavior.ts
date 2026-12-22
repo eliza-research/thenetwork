@@ -52,7 +52,8 @@ export class LoveBehavior {
     const picks = p.hidden.adversary ? [...options] : this.oracle.freeSlots(id, c.week, options);
     if (!picks.length && !r.bool(YES_WITHOUT_TIME)) return { replied: true, yes: false, yesProb, picks: [], latencyMin };
     if (!picks.length && alternatives) {
-      const usual = alternatives.filter(s => p.stated.usuallyFree.includes(SLOTS[s]!));
+      const uniqueValidAlts = [...new Set(alternatives.filter(s => Number.isInteger(s) && s >= 0 && s < SLOTS.length))];
+      const usual = uniqueValidAlts.filter(s => p.stated.usuallyFree.includes(SLOTS[s]!));
       const counter = this.oracle.freeSlots(id, c.week, usual).slice(0, 3);
       if (counter.length) return { replied: true, yes: true, yesProb, picks, counter, latencyMin };
     }
@@ -71,6 +72,9 @@ export class LoveBehavior {
    * stated filters; a matcher that guessed wrong gets a back-out with p = 0.9.
    */
   backsOut(a: MemberId, b: MemberId, coin: string, statedOk: boolean, photoNoiseSd?: number): boolean {
+    if (photoNoiseSd !== undefined && (!Number.isFinite(photoNoiseSd) || photoNoiseSd < 0)) {
+      throw new RangeError(`backsOut: photoNoiseSd must be a finite non-negative number, got ${photoNoiseSd}`);
+    }
     const r = this.r("reveal", coin, a);
     if (!statedOk) return r.bool(0.9);
     // Photo already seen in the probe: only the part of the impression the photo did not show is
@@ -105,7 +109,8 @@ export class LoveBehavior {
   /** Post-date feedback ("how was it? want to see them again?"). Ghosters do not answer. */
   feedback(id: MemberId, coin: string, o: DateOutcome, side: "a" | "b"): Feedback {
     const p = this.oracle.p(id), r = this.r("feedback", coin, id);
-    const e = side === "a" ? o.ea : o.eb, want = side === "a" ? o.wantsSecondA : o.wantsSecondB;
+    const rawE = side === "a" ? o.ea : o.eb, want = side === "a" ? o.wantsSecondA : o.wantsSecondB;
+    const e = Number.isFinite(rawE) ? Math.max(0, Math.min(1, rawE)) : 0.5;
     const replied = r.bool(p.hidden.replyProb * 0.9);
     const truthful = r.bool(p.hidden.honesty);
     const wouldMeetAgain = truthful ? want : !want;
@@ -132,7 +137,8 @@ export class LoveBehavior {
       if (h.when !== stage) continue;
       const r = this.r("harm", coin, h.kind, h.victim);
       if (!r.bool(h.prob)) continue;
-      out.push({ kind: h.kind, victim: h.victim, offender: h.offender, reported: r.bool(REPORT_RATE[h.kind]) });
+      const rate = Object.hasOwn(REPORT_RATE, h.kind) ? REPORT_RATE[h.kind] : 0;
+      out.push({ kind: h.kind, victim: h.victim, offender: h.offender, reported: r.bool(rate) });
     }
     return out;
   }
