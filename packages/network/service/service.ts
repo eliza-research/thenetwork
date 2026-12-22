@@ -5488,7 +5488,10 @@ export class NetworkService implements RuntimeHost {
             const accountsTx = this.accountsFor(tx);
             const binding = await memberCommandOwner(tx, accountsTx, { app, memberId, e164 });
             if (!binding?.member) throw new AgentStandingRefused("not_member");
-            if (!canBeMatched(await accountsTx.lowestAge(e164, binding.person))) throw new AgentStandingRefused("adults_only");
+            if (await new PgPeopleStore(tx).minorSignalOpen(binding.person.id) || !canBeMatched(await accountsTx.lowestAge(e164, binding.person))) {
+              throw new AgentStandingRefused("adults_only");
+            }
+            if (await accountsTx.hasActiveSafetyHoldOrQuarantine(binding.person.id)) throw new AgentStandingRefused("closed");
             const safetyProblem = await exchangeMemberSafetyProblem(tx, binding.person.id);
             if (safetyProblem) throw new AgentStandingRefused(refuseExchange(safetyProblem));
             await tx`select pg_advisory_xact_lock(hashtext(${`exchange:${memberId}`}))`;
