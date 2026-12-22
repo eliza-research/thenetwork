@@ -102,6 +102,8 @@ function compactListLine(label: string, items: readonly string[] | undefined, ma
   return clipText(`${label}: ${shown.join(", ")}${extra > 0 ? ` (+${extra} more)` : ""}`, maxChars);
 }
 
+const profileLabel = (app: AppInfo): string => (app.id === "ntwrk" ? "Network" : app.name);
+
 function compactProfileText(
   app: AppInfo,
   parts: {
@@ -116,8 +118,8 @@ function compactProfileText(
     zip?: string;
   },
 ): string {
-  const header = `Here is your saved ${app.name} profile (summary):`;
-  const footer = "I left it unchanged.";
+  const header = `Here's your ${profileLabel(app)} profile (summary):`;
+  const footer = "Reply anytime to update it.";
   const fixed = [
     parts.title,
     compactListLine("Active lanes", parts.activeLanes, 4, 100),
@@ -147,7 +149,7 @@ function compactProfileText(
     if (savedProfileFitsReply(trimmed.length)) return trimmed;
   }
   const shortest = `${header}\n${clipText(parts.title, 200)}\n\n${footer}`;
-  return savedProfileFitsReply(shortest.length) ? shortest : "Your saved profile is too long for one text. I left it unchanged.";
+  return savedProfileFitsReply(shortest.length) ? shortest : "Your profile is too long for one text. Reply anytime to update it.";
 }
 
 export function savedProfileText(app: AppInfo, membership: Membership, age?: number, extras?: SavedProfileExtras): string {
@@ -185,7 +187,7 @@ export function savedProfileText(app: AppInfo, membership: Membership, age?: num
     activeIntents ? `Active intents: ${activeIntents.join("; ")}` : undefined,
     zip ? `Postal code: ${zip}` : undefined,
   ].filter(Boolean);
-  const text = `Here is your saved ${app.name} profile:\n${fields.join("\n")}\n\nI left it unchanged.`;
+  const text = `Here's your ${profileLabel(app)} profile:\n${fields.join("\n")}\n\nReply anytime to update it.`;
   return savedProfileFitsReply(text.length)
     ? text
     : compactProfileText(app, { title, about, interests, entityTags, redLines, availability, activeLanes, activeIntents, zip });

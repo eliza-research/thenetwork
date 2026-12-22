@@ -66,7 +66,7 @@ await withSignedTurnFixture(async ({ service, createMember, sendTurn }) => {
         if (entry.personId !== member.personId) throw new Error("Read revealed a different person's saved fields");
         member.output.push(entry.app === "love" ? "LoveProfile" : "FriendshipProfile");
       }
-      if (text.includes("Here is your saved") && !member.output.length)
+      if (/^Here's your .+ profile(?:\s+\(summary\))?:/m.test(text) && !member.output.length)
         throw new Error("A profile reply did not contain the person's saved fixture fields");
       return "accepted";
     },

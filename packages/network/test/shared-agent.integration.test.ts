@@ -2514,7 +2514,8 @@ test("explicit saved-profile reads select the app without consuming onboarding o
       expect(body.replyKind).toBe("reply");
       expect(body.replies.join("\n")).toContain("FRIENDSHIP_ONLY programming and camping.");
       expect(body.replies.join("\n")).not.toContain("LOVE_ONLY");
-      expect(body.replies.join("\n")).toContain("I left it unchanged.");
+      expect(body.replies.join("\n")).toContain("Here's your friends profile:");
+      expect(body.replies.join("\n")).toContain("Reply anytime to update it.");
       expect(spies.every((spy) => spy.mock.calls.length === 0)).toBe(true);
       expect(await pending()).toEqual(before);
       expect(
@@ -2620,7 +2621,7 @@ test("explicit saved-profile reads select the app without consuming onboarding o
   // Existing stopHint may send its ordinary compliance reminder; it must never disclose saved data.
   expect(stopped.replies.join("\n")).not.toContain("FRIENDSHIP_ONLY");
   expect(stopped.replies.join("\n")).not.toContain("LOVE_ONLY");
-  expect(stopped.replies.join("\n")).not.toContain("Here is your saved");
+  expect(stopped.replies.join("\n")).not.toContain("Here's your ");
   expect(await pending()).toEqual(pendingBeforeStop);
   expect(await service.accounts.optedIn("friendship", phone)).toBe(false);
   expect(
