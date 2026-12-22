@@ -59,4 +59,10 @@ test("other gig categories are unchanged", () => {
 test("postposed refusal without copula does not supply category", () => {
   expect(parseGigPosting("post a gig: need 2 tutors, hop pickers not needed").category).toBe("tutoring");
   expect(parseGigPosting("post a gig: hop pickers no longer required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: hop pickers will not be needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: hop pickers won't be required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: hop pickers will not be required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: hop pickers won't be needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need 2 tutors, hop pickers will not be needed")).toMatchObject({ category: "tutoring", slots: 2 });
+  expect(parseGigPosting("post a gig: need 2 tutors, hop pickers won't be required")).toMatchObject({ category: "tutoring", slots: 2 });
 });
