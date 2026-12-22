@@ -15,7 +15,7 @@ export interface Brand { app: AppKey; name: string; domain: string; keyword: str
 export interface AccentTokens { light: string; lightInk: string; dark: string; darkInk: string }
 /** Story: Each site keeps its own brand / An app site keeps its own brand and names The Network only on unified signup and lanes surfaces (spec/brandIdentity.md) */
 export type Surface = "LandingSurface" | "LegalSurface" | "NotFoundSurface" | "JoinSurface" | "LanesSurface" | "SkillSurface" | "CatalogSurface";
-/** Story: One component set for every brand / Every site uses the same parts, and only peon.biz adds the browser join flow (spec/brandIdentity.md) */
+/** Story: One component set for every brand / Every site uses the same parts, including the browser join flow (spec/brandIdentity.md) */
 export type SharedPart = "PartMark" | "PartHeadline" | "PartPrompt" | "PartAgentRow" | "PartMessages" | "PartStatus" | "PartFooter" | "PartLegalText" | "PartNotFound" | "PartJoinFlow";
 /** Story: One component set for every brand / The focus ring, the hover fill, the state colors and the inverse surface obey fixed color rules (spec/brandIdentity.md) */
 export type StateColor = "OkColor" | "WarnColor" | "InfoColor" | "DestructiveColor";
@@ -35,7 +35,7 @@ export const accents: Accent[] = ["Black", "Chartreuse", "Orange", "Green"];
 /** Story: Know which app I am joining / Each site has one brand record with its name, domain, app, keyword, join mode, accent, logo and headline (spec/brandIdentity.md) */
 export const logoMarks: LogoMark[] = ["GraphMark", "HeartMark", "NecktieMark", "TwoCirclesMark"];
 /** Story: Know which app I am joining / Each site has one brand record with its name, domain, app, keyword, join mode, accent, logo and headline (spec/brandIdentity.md) */
-export const ntwrkBrand: Brand = { app: "Ntwrk", name: "The Network", domain: "ntwrk.party", keyword: "network", joinMode: "InviteOnly", accent: "Black", logo: "GraphMark", headlineLead: "Build your ", headlineMark: "network", headlineTail: ".", skillName: "ntwrk-party" };
+export const ntwrkBrand: Brand = { app: "Ntwrk", name: "The Network", domain: "ntwrk.party", keyword: "network", joinMode: "OpenJoin", accent: "Black", logo: "GraphMark", headlineLead: "Build your ", headlineMark: "network", headlineTail: ".", skillName: "ntwrk-party" };
 /** Story: Know which app I am joining / Each site has one brand record with its name, domain, app, keyword, join mode, accent, logo and headline (spec/brandIdentity.md) */
 export const loveBrand: Brand = { app: "Love", name: "slop.date", domain: "slop.date", keyword: "slop", joinMode: "OpenJoin", accent: "Chartreuse", logo: "HeartMark", headlineLead: "Let your agent find you the perfect ", headlineMark: "date", headlineTail: ".", skillName: "slop-date" };
 /** Story: Know which app I am joining / Each site has one brand record with its name, domain, app, keyword, join mode, accent, logo and headline (spec/brandIdentity.md) */
@@ -92,11 +92,11 @@ export function lawDesignBrandIdsAreDistinct(a: AppKey, b: AppKey): boolean {
   return !(a !== b) || designBrandId(a) !== designBrandId(b);
 }
 
-/** Story: Know which app I am joining / Only The Network asks for an invitation (spec/brandIdentity.md) @throws {never} */
+/** Story: Know which app I am joining / Every site is open to join (spec/brandIdentity.md) @throws {never} */
 //@ pure
-export function lawOnlyTheNetworkIsInviteOnly(app: AppKey): boolean {
+export function lawEverySiteIsOpen(app: AppKey): boolean {
   //@ ensures \result === true
-  return (brandFor(app).joinMode === "InviteOnly") === (app === "Ntwrk");
+  return brandFor(app).joinMode === "OpenJoin";
 }
 
 /** Story: Know which app I am joining / Each accent has one color for light mode and one for dark mode (spec/brandIdentity.md) @throws {never} */
@@ -185,26 +185,26 @@ export function lawHubLandingNamesNoApp(named: AppKey, surface: Surface): boolea
   return !(named !== "Ntwrk" && surface !== "LegalSurface" && surface !== "CatalogSurface") || !mayName("Ntwrk", named, surface);
 }
 
-/** Story: One component set for every brand / Every site uses the same parts, and only peon.biz adds the browser join flow (spec/brandIdentity.md) @throws {never} */
+/** Story: One component set for every brand / Every site uses the same parts, including the browser join flow (spec/brandIdentity.md) @throws {never} */
 //@ pure
 export function siteUsesPart(app: AppKey, part: SharedPart): boolean {
-  return part !== "PartJoinFlow" || app === "Career";
+  return true;
 }
 
-/** Story: One component set for every brand / Every site uses the same parts, and only peon.biz adds the browser join flow (spec/brandIdentity.md) @throws {never} */
+/** Story: One component set for every brand / Every site uses the same parts, including the browser join flow (spec/brandIdentity.md) @throws {never} */
 //@ pure
 export function lawSitesShareParts(a: AppKey, b: AppKey, part: SharedPart): boolean {
   //@ ensures \result === true
-  return !(siteUsesPart(a, part) !== siteUsesPart(b, part)) || (part === "PartJoinFlow" && (a === "Career" || b === "Career"));
+  return siteUsesPart(a, part) === siteUsesPart(b, part);
 }
 
-/** Story: One component set for every brand / Every site uses the same parts, and only peon.biz adds the browser join flow (spec/brandIdentity.md) @throws {never} */
+/** Story: One component set for every brand / Every site uses the same parts, including the browser join flow (spec/brandIdentity.md) @throws {never} */
 //@ pure
 export function partTokens(app: AppKey, part: SharedPart): AccentTokens {
   return accentTokens(brandFor(app).accent);
 }
 
-/** Story: One component set for every brand / Every site uses the same parts, and only peon.biz adds the browser join flow (spec/brandIdentity.md) @throws {never} */
+/** Story: One component set for every brand / Every site uses the same parts, including the browser join flow (spec/brandIdentity.md) @throws {never} */
 //@ pure
 export function lawPartsTakeTheBrandTokens(app: AppKey, part: SharedPart, other: SharedPart): boolean {
   //@ ensures \result === true

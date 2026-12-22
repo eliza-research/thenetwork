@@ -76,6 +76,7 @@ export * from "./pacing/index.ts";
 export * from "./tags/index.ts";
 export * from "./exchange.ts";
 export * from "./externalRecs.ts";
+export * from "./reliability-decay.ts";
 export {
   gigDailyMaxCents, gigDailyMinCents, gigDraftTtlMs, gigFixedMaxCents, gigFixedMinCents, gigHourlyMaxCents,
   gigHourlyMinCents, gigMaxWindowMs, gigMinLeadMs, gigPosterEligible, gigProbeTtlMs, gigRateAllowed,

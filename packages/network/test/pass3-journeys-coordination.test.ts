@@ -724,6 +724,9 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     expect(memberFactCommand("show my facts, please")).toEqual({ kind: "invalid" });
 
     expect(profileReadRequest("check my profile")).toBeDefined();
+    expect(profileReadRequest("Show me my current profile exactly as it is saved. Do not change anything.")?.decision.intent).toBe("OwnRead");
+    expect(profileReadRequest("Show me his profile exactly as it's saved.")?.decision.intent).toBe("OtherProfile");
+    expect(profileReadRequest("Show my Network profile exactly as it is saved, and change my name.")).toBeUndefined();
     expect(profileReadRequest("what's on my profile")).toBeDefined();
     expect(profileReadRequest("show my Friends profile, do not change anything")?.decision.intent).toBe("NamedRead");
     expect(profileReadRequest("show my Friends profile and do not change anything")?.decision.intent).toBe("NamedRead");
@@ -798,7 +801,7 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
         state: "normal",
         joinedAt: startMs,
         age,
-        birthExact: true,
+        birthExact: true, ageCheckPassed: true,
         birthKey,
         ageConflict: false,
         teenBarred: false,

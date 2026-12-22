@@ -1149,9 +1149,12 @@ describe("LT-CORE-17 signed Friendship qualification", () => {
 
   it("reports the bound qualification in service health only for the captured prompt set", () => {
     const qualifications = readJudgeQualifications(line => { throw new Error(line); });
-    const bound = qualifications.at(-1);
-    const legacy = qualifications.at(-2);
-    if (!bound || !legacy) throw new Error("Missing qualification records");
+    const candidates = qualifications.filter(row => row.model === "gpt-6-luna" && row.promptVersion === reviewJudge.REVIEW_JUDGE_PROMPT_VERSION).reverse();
+    const bound = candidates.find(row => row.reviewPromptSetSha256 === FRIENDSHIP_SIGNED_PLAN_PROMPT_SET_SHA256);
+    const legacy = candidates.find(row => row.reviewPromptSetSha256 === undefined);
+    const current = candidates.find(row => row.reviewPromptSetSha256 === reviewJudge.reviewJudgePromptSetSha256());
+    if (!bound || !legacy || !current) throw new Error("Missing qualification records");
+    expect(qualifiedJudge(qualifications, "gpt-6-luna")).toEqual(current);
     expect(bound.reviewPromptSetSha256).toBe(FRIENDSHIP_SIGNED_PLAN_PROMPT_SET_SHA256);
     const prompts = vi.spyOn(reviewJudge, "reviewJudgePromptSetSha256").mockReturnValue(FRIENDSHIP_SIGNED_PLAN_PROMPT_SET_SHA256);
     try {

@@ -3,7 +3,7 @@
 // one id space and compared in another).
 import { MatchRun } from "./match/run.ts";
 import type { Category, City, Edge, EdgeType, Facet, FacetKind, Intent, Member, MemberId, Presence } from "@thenetwork/core";
-import { ADULT_AGE, canBeMatched, DAY, earliestDayKeyOf, latestDayKeyOf } from "@thenetwork/core";
+import { ADULT_AGE, canBeMatched, DAY, earliestDayKeyOf, hasFailedAgeCheck, latestDayKeyOf } from "@thenetwork/core";
 import { mayFollowMemberAlias } from "../../core/src/generated/loveRadius.ts";
 import { matchingExpiryCooldown, matchingPairHistory } from "../../core/src/generated/matchingHistory.ts";
 import { standingIntentLive } from "../../core/src/standing-intent.ts";
@@ -504,7 +504,8 @@ export class World {
         return cachedFacetEmb;
       };
       this.members.set(m.id, {
-        m, match, share, privateValues, caps, desires,
+        m: hasFailedAgeCheck(m, all, now) ? { ...m, ageCheckFailed: true, teenReady: false } : m,
+        match, share, privateValues, caps, desires,
         get facetEmb() { return ensureFacetEmb(); },
         get profileEmb() {
           if (!cachedProfileEmb) {

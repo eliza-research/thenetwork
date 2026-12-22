@@ -143,7 +143,7 @@ test("teen table venue swap stays in the all-ages plan catalog, notifies peers, 
     { app: "friendship", city: "nyc", inlineJudge: holdEveryItem.inline, plans: false, pack: friendshipPack },
   );
   for (const c of cast) {
-    Object.assign(w.members.find(m => m.id === c.id)!, { birthKey: c.born, birthExact: true, ageConflict: false, teenBarred: false });
+    Object.assign(w.members.find(m => m.id === c.id)!, { birthKey: c.born, birthExact: true, ageCheckPassed: true, ageConflict: false, teenBarred: false });
   }
   await w.onboard(...ids);
 
@@ -223,7 +223,7 @@ test("teen table venue swap does not pass a wheelchair red line on catalog place
     { app: "friendship", city: "nyc", inlineJudge: holdEveryItem.inline, plans: false, pack: friendshipPack },
   );
   for (const c of cast) {
-    Object.assign(w.members.find(m => m.id === c.id)!, { birthKey: c.born, birthExact: true, ageConflict: false, teenBarred: false });
+    Object.assign(w.members.find(m => m.id === c.id)!, { birthKey: c.born, birthExact: true, ageCheckPassed: true, ageConflict: false, teenBarred: false });
   }
   await w.onboard(...ids);
 

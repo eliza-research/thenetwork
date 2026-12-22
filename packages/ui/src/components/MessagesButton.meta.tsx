@@ -5,7 +5,7 @@ import { landingLinks } from "../brand/landing.ts";
 import type { ComponentMeta } from "../lib/meta.ts";
 import type { MessagesButtonProps } from "./MessagesButton.tsx";
 
-const input = { textLine: "+15555550100" };
+const input = { textLine: "+15555550100", messagesReady: true };
 
 const inverseEntry = async (canvasElement: HTMLElement, href: string) => {
   const link = within(canvasElement).getByRole("link", { name: messagesEntryLabel });

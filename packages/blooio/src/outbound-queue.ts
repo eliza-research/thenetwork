@@ -42,7 +42,7 @@ import { controlQuietHoursValid } from "../../core/src/generated/participationCo
 import {
   acceptanceEndsRow, acceptanceRecordsSend, gatewayReceiptApplies, gatewayReplyPhase, gatewayReplySendTime, keepAcceptedRecipientCount, returnsPersonSlot, step as stepReceipt, type FailureKind, type ReceiptPhase,
 } from "../../core/src/generated/outboundReceipt.ts";
-import { receiptAccepted, receiptFinal, receiptMessageStatus } from "../../core/src/generated/turnReceipt.ts";
+import { bindReplyParents, receiptAccepted, receiptFinal, receiptMessageStatus } from "../../core/src/generated/turnReceipt.ts";
 import { settleClaimedSend, type SendDisposition } from "../../core/src/vibe/outboundReceiptShell.js";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { DAY, HOUR, MINUTE } from "../../core/src/clock.ts";
@@ -703,8 +703,7 @@ export class OutboundQueue {
     // Admit only the current canonical member and immutable payload, after the async gates.
     // Erasure and admission share the person/member row fences. No remote I/O holds these locks.
     const admission = await this.sql.begin(async tx => {
-      await tx`select set_config('app.app_id',${this.app},true),
-        set_config('app.age_as_of',${new Date(this.now).toISOString()},true)`;
+      await tx`select set_config('app.app_id',${this.app},true)`;
       if (await this.o.checks.lockAdmission?.(row, tx) === false) return "stale_view";
       let member: MemberDeliverySettings | undefined;
       if (row.memberId) {
@@ -728,6 +727,7 @@ export class OutboundQueue {
       // The consent ledger again, for every row (a direct text to a non-member too): a STOP that came during the gates wins.
       if (consentPolicy(row.kind==="compliance", await this.guarded(()=>this.o.checks.optedOut?.(row)??false,true))==="OptedOut") return "refused_opted_out";
       // Recheck eligibility after person/member fences; app state fences were acquired first, as in canonical erasure.
+      if (this.o.checks.admit) await tx`select set_config('app.age_as_of',${new Date(this.now).toISOString()},true)`;
       const decision = await this.o.checks.admit?.(row, tx);
       const start = this.now;
       const pending = tx`id=${row.id} and app_id=${row.app} and line=${this.line} and status=${row.status} and lease_until is null
@@ -1074,8 +1074,10 @@ export class OutboundQueue {
    * conversation's streak, as a send this queue made; the others end. A receipt after the collected deadline
    * finds the row failed_unknown (reconcileUnknown); a late final receipt still records or ends it.
    */
-  async collectedReceipt(tx: SQL, ids: string[], outcome: TurnReceiptOutcome, at: number): Promise<void> {
+  async collectedReceipt(tx: SQL, ids: string[], outcome: TurnReceiptOutcome, at: number, providerIds?: readonly string[]): Promise<void> {
     if (!ids.length) return;
+    // spec/turnReceipt.md, "Update the turn and the reply history together"
+    const parents = providerIds && bindReplyParents(outcome, ids.length, providerIds.length) ? [...providerIds] : null;
     const status = receiptMessageStatus(outcome);
     const rows = await tx<{ id: string; status: string; line: string; to_address: string; kind: MessageKind; created_at: Date; sent_at: Date | null }[]>`select
       id, status, line, to_address, kind, created_at, sent_at from platform.outbound
@@ -1084,6 +1086,7 @@ export class OutboundQueue {
       if (!gatewayReceiptApplies(r.status, outcome)) continue;
       const sentAt = receiptAccepted(outcome) ? r.sent_at ?? new Date(gatewayReplySendTime(r.status, r.created_at.getTime(), at)) : r.sent_at;
       const moved = await tx`update platform.outbound set status = ${status}, updated_at = ${new Date(this.now)}, sent_at = ${sentAt},
+        provider_message_ids = coalesce(${parents ? {ids: parents} : null}::jsonb->'ids', provider_message_ids),
         ended_at = case when ${receiptFinal(outcome)} then coalesce(ended_at, ${new Date(this.now)}) else null end
         where app_id = ${this.app} and id = ${r.id} and status = ${r.status} returning id`;
       if (moved.length && sentAt && r.to_address && receiptAccepted(outcome)) await this.countSend(tx, r.line, r.to_address, r.kind, false, sentAt);

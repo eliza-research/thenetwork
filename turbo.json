@@ -98,6 +98,16 @@
         ".cache/typecheck/observatory-deploy.tsbuildinfo"
       ]
     },
+    "//#typecheck:backend-deploy": {
+      "inputs": [
+        "apps/backend/deploy/worker.ts",
+        "apps/backend/deploy/settings.ts",
+        "apps/backend/deploy/tsconfig.json"
+      ],
+      "outputs": [
+        ".cache/typecheck/backend-deploy.tsbuildinfo"
+      ]
+    },
     "//#typecheck:alchemy": {
       "inputs": [
         "packages/deploy/**",

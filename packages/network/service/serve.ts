@@ -174,6 +174,7 @@ const MAX_PUBLIC_BODY_BYTES = 9 * 1024 * 1024;
 export const isBlooioWebhookPath = (path: string) => path === "/webhooks/blooio" || path.startsWith("/webhooks/blooio/");
 export const isLumaWebhookPath = (path: string) => path === "/webhooks/luma";
 export const isWorkEmailWebhookPath = (path: string) => path === "/webhooks/work-email";
+export const isStripeIdentityWebhookPath = (path: string) => path === "/webhooks/stripe-identity";
 
 function calendarIcsTokenFromPath(pathname: string): string | undefined {
   const match = /^\/cal\/([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\.ics$/.exec(pathname);

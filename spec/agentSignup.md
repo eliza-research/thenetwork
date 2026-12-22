@@ -1,6 +1,6 @@
 # Sign up through the person's own agent
 
-A person asks their own agent to help join an app. The agent drafts the profile in conversation. For ntwrk.party, slop.date and friends.help, the app's native connector brings the person to their own browser for phone confirmation, enrollment and authorization. The browser owns credentials and signup consent. A narrowly authorized connector records the approved profile through MCP afterward. [Connector browser authorization](oauthBrowserAuthorization.md) and [connector tools](connectorTools.md) define the serving rules. The agent never uses a website account portal, a direct phone API or a private cookie jar.
+The Network starts in the person's current conversation. A person can get a plan or review a draft without installing anything or giving an agent access. An existing connection can carry out a separately approved signup. This story also covers the signup steps for the other apps.
 
 The site build checks the step markers of each served skill and of each plugin snapshot against this model. It replays every path of the model through the marked steps: with the connector tools, after the connector setup step, without them, and each stop at each marked step. This checks documented step order. The app and connector independently enforce membership and OAuth authority on each request. The model keeps no phone numbers, codes, invitation secrets or profile values.
 
@@ -10,14 +10,16 @@ The site build checks the step markers of each served skill and of each plugin s
 
 ### The selected app determines the available transport
 
-The three native connector skills require that exact app's supported connector. Reading a skill gives no tools or grants. When the agent does not have the app's connector tools, it first checks whether the client can add a supported connector for the selected app. If the client can add one, the agent tells the person to add this app's own endpoint in the client's connector settings, and then to continue in the same conversation. This endpoint is on ntwrk.party for every app ([connector tools](connectorTools.md)): `https://ntwrk.party/mcp` for The Network and `https://ntwrk.party/mcp/<app>` for each other app, with `/openai` added in ChatGPT. The skill names the endpoint and the app. The agent gives this setup step one time only. Only after this check can the agent choose a path without connector tools. A native skill without connector tools then stops before it asks for a profile, with "Signup isn't supported in this agent yet." The OpenAI surface serves every app from ntwrk.party, so a ChatGPT client gets the setup step for slop.date too, with `https://ntwrk.party/mcp/slop/openai`. Career retains its existing connector and Messages paths, pending separate production qualification. On the Career connector path, the person confirms their own phone and chooses access in their own browser before the agent checks the status.
+Every front door (`ntwrk.party`, `friends.help`, `slop.date`, `peon.biz`) starts in the person's current conversation and checks only for tools already available for this app. It never asks the person to add a connector, visit settings or switch agents. With no tools, the person edits a draft in the conversation. An approved draft alone cannot save a profile, grant text consent or sign anyone up. Once approved, the agent gives the 1-tap iMessage handoff (`join <door>` plus their approved draft ready to paste/send to the shared line) or the optional web `/join` page. The person sends the text or completes the browser form themselves. Never ask the person to paste a birthday, phone number, code or credential in chat.
+
+All existing connections remain scoped to the selected app ([connector tools](connectorTools.md)).
 
 ```quint
 import brandIdentity.* from "./brandIdentity"
 import agentPhoneHandoff as H from "./agentPhoneHandoff"
 
-type Transport = TransportUndecided | NativeConnectorHandoff | ConnectorHandoff | MessagesHandoff | NoTransport
-type SkillKind = NativeConnectorSkill | CareerSkill
+type Transport = TransportUndecided | NativeConnectorHandoff | ConnectorHandoff | MessagesHandoff | ConversationDraft | NoTransport
+type SkillKind = NativeConnectorSkill | CareerSkill | NetworkSkill
 type ConnectorSetup = SetupNotChecked | SetupOffered | SetupImpossible
 type AgeBand = AgeNotStated | Under13 | Teen | Adult
 type SignupPhase =
@@ -26,7 +28,7 @@ type SignupPhase =
   ReadyForHandoff | HandedOff | CheckingStatus | ExistingMember |
   NeedsInvite | InvitationUnavailable | OnReview | MessagesStopped |
   SaveUnconfirmed | ReadyToSubmit | ConfirmingProfile | ProfileNotSent |
-  Saved | HandedToMessages
+  Saved | HandedToMessages | DraftReady
 type AgentSignup = {
   phase: SignupPhase,
   transport: Transport,
@@ -45,12 +47,20 @@ pure val initial: AgentSignup = {
   approved: false, minorNotified: false, handoffs: 0, browserEnrolled: false, inviteAccepted: false, submits: 0
 }
 
-pure def skillKindFor(app: AppKey): SkillKind =
-  if (app == Career) CareerSkill else NativeConnectorSkill
+pure def skillKindFor(app: AppKey): SkillKind = NetworkSkill
 
 pure def transportFor(skillKind: SkillKind, connectorTools: bool): Transport =
   if (skillKind == CareerSkill) (if (connectorTools) ConnectorHandoff else MessagesHandoff)
-  else if (connectorTools) NativeConnectorHandoff else NoTransport
+  else if (connectorTools) NativeConnectorHandoff
+  else if (skillKind == NetworkSkill) ConversationDraft else NoTransport
+
+pure def lawNetworkNeedsNoSetup(connectorTools: bool): bool =
+  transportFor(skillKindFor(Ntwrk), connectorTools) ==
+    (if (connectorTools) NativeConnectorHandoff else ConversationDraft)
+
+pure def lawEverySiteNeedsNoSetup(app: AppKey, connectorTools: bool): bool =
+  transportFor(skillKindFor(app), connectorTools) ==
+    (if (connectorTools) NativeConnectorHandoff else ConversationDraft)
 
 pure def lawNativeSkillRequiresItsConnector(connectorTools: bool): bool =
   (transportFor(NativeConnectorSkill, connectorTools) == NativeConnectorHandoff) iff connectorTools
@@ -66,8 +76,10 @@ pure def canResumeAfterConnector(s: AgentSignup): bool = s.phase == AwaitingConn
 
 pure def resumeAfterConnector(s: AgentSignup): AgentSignup = { ...s, phase: CheckingCapability }
 
-pure def canChooseTransport(s: AgentSignup, connectorTools: bool): bool =
-  s.phase == CheckingCapability and (connectorTools or s.connectorSetup != SetupNotChecked)
+pure def canChooseTransport(s: AgentSignup, skillKind: SkillKind, connectorTools: bool): bool =
+  s.phase == CheckingCapability and
+  (if (skillKind == NetworkSkill) s.connectorSetup == SetupNotChecked
+   else connectorTools or s.connectorSetup != SetupNotChecked)
 
 pure def chooseTransport(s: AgentSignup, skillKind: SkillKind, connectorTools: bool): AgentSignup =
   val chosen = transportFor(skillKind, connectorTools)
@@ -82,6 +94,10 @@ pure def alwaysAwaitingConnectorWasOffered(s: AgentSignup): bool =
 
 pure def alwaysNoConnectorPathFollowsSetupCheck(s: AgentSignup): bool =
   (s.transport == NoTransport or s.transport == MessagesHandoff) implies s.connectorSetup != SetupNotChecked
+
+pure def alwaysDraftStaysInChat(s: AgentSignup): bool =
+  s.transport == ConversationDraft implies
+    (s.connectorSetup == SetupNotChecked and s.submits == 0 and s.handoffs == 0 and not(s.browserEnrolled))
 
 pure def canReadAppFacts(s: AgentSignup): bool = s.phase == ReadingApp and s.transport == NativeConnectorHandoff
 
@@ -100,7 +116,7 @@ pure def alwaysNoTransportStops(s: AgentSignup): bool =
 
 ### The person approves the exact draft and current text consent
 
-For the native connector path, read the selected app's public policy and exact text consent before drafting. Ask for the person's birthday, and use it in the conversation only to explain what the person gets. No tool receives a birthday or an age; the person types the birth date on the signup page. Use the lowest stated age. Below 13 stops the flow. Anyone 13 through 17 receives the notice for people under 18: they get their own help (answers, public events and plans for themselves), they are never matched on dates or for work, and friendship is the only kind of introduction for people under 18: on friends.help and ntwrk.party, only with people aged 13 to 18 born at most 2 years apart, after an automatic check approves each one. The notice promises no introduction. On slop.date it also says that slop.date does not match anyone under 18 for dates, on peon.biz that peon.biz does not match anyone under 18 for work, and on both that friendship introductions for people under 18 happen on friends.help and ntwrk.party. The agent offers a person aged 13 through 17 neither dating nor work matching, and collects no dating preferences or photos from them. Draft the person's first name, confirmed supported city/region and neighborhood, and the app-specific profile. The draft holds no age and no birth date. Obtain explicit approval for the exact draft and the current app consent. Changes return to drafting. Refusal ends the attempt. In Career's Messages path, the person's own Messages app opens the text `join peon`, which is the whole first message and selects Career by its [public keyword](brandIdentity.md#each-site-has-one-brand-record-with-its-name-domain-app-keyword-join-mode-accent-logo-and-headline). The text has no profile, no birthday and no age. The person sends it, then answers the questions of the Career agent on the line with the approved draft. Changed (owner decisions D1 and D15 to D17 of 2026-11-22): the person types the birth date on the signup page, so the draft holds no age, and the notice no longer says that staff review each teen introduction, because the review judge approves them now. Changed (merge with develop, 2026-11-24): develop described friendship introductions for people under 18 as a future option; owner decision 2026-11-22 opened them on friends.help and ntwrk.party.
+For the native connector path, read the selected app's public policy and exact text consent before drafting. Explain The Network’s invitation requirement before collecting signup details. For this app, ask for the age band only if needed. Other apps may ask for a birthday to explain eligibility. No tool receives a birthday or an age; the person types the birth date on the signup page. Use the lowest stated age. Below 13 stops the flow. Anyone 13 through 17 receives the notice for people under 18: they get their own help (answers, public events and plans for themselves), they are never matched on dates or for work, and friendship is the only kind of introduction for people under 18: on friends.help and ntwrk.party, only with people aged 13 to 18 born at most 2 years apart, after an automatic check approves each one. The notice promises no introduction. On slop.date it also says that slop.date does not match anyone under 18 for dates, on peon.biz that peon.biz does not match anyone under 18 for work, and on both that friendship introductions for people under 18 happen on friends.help and ntwrk.party. The agent offers a person aged 13 through 17 neither dating nor work matching, and collects no dating preferences or photos from them. Draft the person's first name, confirmed supported city/region and neighborhood, and the app-specific profile. The draft holds no age and no birth date. Obtain explicit approval for the exact draft and the current app consent. Changes return to drafting. Refusal ends the attempt. In Career's Messages path, the person's own Messages app opens the text `join peon`, which is the whole first message and selects Career by its [public keyword](brandIdentity.md#each-site-has-one-brand-record-with-its-name-domain-app-keyword-join-mode-accent-logo-and-headline). The text has no profile, no birthday and no age. The person sends it, then answers the questions of the Career agent on the line with the approved draft. Changed (owner decisions D1 and D15 to D17 of 2026-11-22): the person types the birth date on the signup page, so the draft holds no age, and the notice no longer says that staff review each teen introduction, because the review judge approves them now. Changed (merge with develop, 2026-11-24): develop described friendship introductions for people under 18 as a future option; owner decision 2026-11-22 opened them on friends.help and ntwrk.party.
 
 ```quint
 pure def lowerBand(a: AgeBand, b: AgeBand): AgeBand =
@@ -127,7 +143,7 @@ pure def decideApproval(s: AgentSignup, decision: H::Approval): AgentSignup =
     { ...s, approved: true, phase:
       if (s.transport == NativeConnectorHandoff) ReadyForHandoff
       else if (s.transport == ConnectorHandoff) HandedOff
-      else HandedToMessages }
+      else if (s.transport == ConversationDraft) DraftReady else HandedToMessages }
   else if (decision == H::AskChanges) { ...s, phase: Drafting }
   else { ...s, phase: Declined }
 
@@ -311,11 +327,12 @@ pure def refinesH(s: AgentSignup): H::PhoneHandoff =
 type SignupReport =
   ReportWorking | ReportSaved | ReportSaveUnconfirmed | ReportAlreadyMember | ReportUnderAge |
   ReportInviteNeeded | ReportInviteUnavailable | ReportOnHold | ReportStopped | ReportUnsupported |
-  ReportNotSaved | ReportDeclined | ReportOtherApp | ReportSendTheText
+  ReportNotSaved | ReportDeclined | ReportOtherApp | ReportSendTheText | ReportDraftOnly
 
 pure def reportFor(phase: SignupPhase): SignupReport =
   if (phase == Saved) ReportSaved
   else if (phase == SaveUnconfirmed) ReportSaveUnconfirmed
+  else if (phase == DraftReady) ReportDraftOnly
   else if (phase == HandedToMessages) ReportSendTheText
   else if (phase == ExistingMember) ReportAlreadyMember
   else if (phase == BelowJoinAge) ReportUnderAge
@@ -331,6 +348,7 @@ pure def reportFor(phase: SignupPhase): SignupReport =
 
 pure def endReportFor(transport: Transport): SignupReport =
   if (transport == NativeConnectorHandoff or transport == ConnectorHandoff) ReportSaved
+  else if (transport == ConversationDraft) ReportDraftOnly
   else if (transport == MessagesHandoff) ReportSendTheText
   else ReportUnsupported
 
@@ -346,6 +364,8 @@ pure def sometimesSavedWithBrowserInvitation(s: AgentSignup): bool =
   s.phase == Saved and s.transport == NativeConnectorHandoff and s.inviteOnly and s.inviteAccepted
 pure def sometimesSavedThroughCareerConnector(s: AgentSignup): bool =
   s.phase == Saved and s.transport == ConnectorHandoff
+pure def sometimesDraftedInChat(s: AgentSignup): bool =
+  s.phase == DraftReady and s.transport == ConversationDraft and s.approved
 pure def sometimesHandedToMessages(s: AgentSignup): bool = s.phase == HandedToMessages
 pure def sometimesExistingMember(s: AgentSignup): bool = s.phase == ExistingMember
 pure def sometimesUnconfirmed(s: AgentSignup): bool = s.phase == SaveUnconfirmed
@@ -364,6 +384,12 @@ pure def sometimesDeclined(s: AgentSignup): bool = s.phase == Declined
 pure def sometimesWrongApp(s: AgentSignup): bool = s.phase == WrongApp
 pure def sometimesProfileNotSent(s: AgentSignup): bool = s.phase == ProfileNotSent
 pure def sometimesMessagesStopped(s: AgentSignup): bool = s.phase == MessagesStopped
+
+pure val eval_witness_sometimesDraftedInChat = (
+  ("chooseTransport", NetworkSkill, false),
+  ("draftProfile", Adult),
+  ("decideApproval", H::ApproveExact)
+)
 
 pure val eval_witness_sometimesSavedThroughCareerConnector = (
   ("chooseTransport", CareerSkill, true),

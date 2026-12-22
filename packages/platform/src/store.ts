@@ -24,7 +24,17 @@ export interface AgeFloorRecord { age: number; at: number; readings: BirthReadin
 export interface TeenAgeFactsRow { firstExact: boolean | null; lineType: string | null; createdAt: number; apps: AppId[] }
 /** A text flow waiting for the person's next message (platform.pending_texts): a join that has asked for name and age, The Network's "what are you looking for?", a SHARE offer, or the photo consent asked after a photo by text. */
 export type PendingKind = "join" | "looking_for" | "share" | "photo_consent";
-export interface PendingText { phoneHash: string; kind: PendingKind; app: AppId; name: string | null; age: number | null; birthDate?: number | null; homeCity?: City; at: number }
+export interface PendingText {
+  phoneHash: string;
+  kind: PendingKind;
+  app: AppId;
+  name: string | null;
+  age: number | null;
+  birthDate?: number | null;
+  homeCity?: City;
+  attribution?: Record<string, string | undefined>;
+  at: number;
+}
 export type PhoneHold = "recycled_number";
 export interface PhoneIdentity {
   e164: string; personId: string; verifiedAt: number; method: PhoneMethod; lastSeenAt: number | null;

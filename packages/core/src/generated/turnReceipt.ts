@@ -136,6 +136,26 @@ export function receiptAccepted(delivery: string): boolean {
 
 /** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) @throws {never} */
 //@ pure
+export function bindReplyParents(delivery: string, replyCount: number, providerCount: number): boolean {
+  return receiptAccepted(delivery) && replyCount === 1 && providerCount > 0;
+}
+
+/** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) @throws {never} */
+//@ pure
+export function lawAmbiguousReceiptHasNoParent(delivery: string, replyCount: number, providerCount: number): boolean {
+  //@ ensures \result === true
+  return !(!receiptAccepted(delivery) || replyCount !== 1 || providerCount <= 0) || !bindReplyParents(delivery, replyCount, providerCount);
+}
+
+/** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) @throws {never} */
+//@ pure
+export function lawAcceptedSingleReplyKeepsParent(providerCount: number): boolean {
+  //@ ensures \result === true
+  return !(providerCount > 0) || bindReplyParents("accepted", 1, providerCount);
+}
+
+/** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) @throws {never} */
+//@ pure
 export function receiptFinal(delivery: string): boolean {
   return receiptAccepted(delivery) || delivery === "rejected";
 }

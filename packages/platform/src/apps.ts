@@ -4,7 +4,6 @@ import {
   isAppId, publicAppId, toAppId, isCareerDomain, isLoveDomain, isDomainId, isFriendshipDomain, toDomainId,
   type AppId, type DomainId,
 } from "../../core/src/types.ts";
-import { lookingForApps, type LookingForMention, type LookingForReading } from "@thenetwork/core/rules/lineRouting";
 import {
   defaultDomainsForJoin, domainAllowedForAge, selectedDomainsForJoin,
   type Brand as MemberDomainBrand, type Domain as MemberDomain,
@@ -183,7 +182,7 @@ function brand(name: string, domain: string, agentName: string, what: string, mi
 
 export const APPS: Record<AppId, AppInfo> = {
   ntwrk: {
-    id: "ntwrk", name: "The Network", domain: "ntwrk.party", joinMode: "invite", minJoinAge: MIN_MEMBER_AGE, minMatchAge: ADULT_AGE,
+    id: "ntwrk", name: "The Network", domain: "ntwrk.party", joinMode: "open", minJoinAge: MIN_MEMBER_AGE, minMatchAge: ADULT_AGE,
     brand: brand("The Network", "ntwrk.party", "the Network's agent", "messages about people, plans, and events you asked for.", MIN_MEMBER_AGE),
     consent: { version: CONSENT_VERSION, text: consentText("The Network", "replies, introductions and plans I ask for, reminders, and occasional suggestions") },
   },
@@ -211,9 +210,12 @@ export const APP_KEYWORDS: Record<AppId, readonly string[]> = Object.fromEntries
   APP_IDS.map(a => [a, [...new Set([publicAppId(a), a, APPS[a].domain, `www.${APPS[a].domain}`])]]),
 ) as unknown as Record<AppId, readonly string[]>;
 
+const JOIN_REF_TAG_RE = /(?:\s|^)(?:\[ref:[A-Za-z0-9._:/=;&,-]{1,120}\]|\(ref:\s*[A-Za-z0-9._:/=;&,-]{1,120}\))(?=\s|$)/gi;
+
 /** The app a whole message names (keyword routing on the shared line), or undefined. A word inside a sentence never counts. */
 export function keywordApp(text: string, apps: Record<AppId, Pick<AppInfo, "id" | "domain">> = APPS): AppId | undefined {
-  const t = text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}. ]+/gu, " ").replace(/\s+/g, " ").trim().replace(/\.$/, "");
+  const withoutRef = text.replace(JOIN_REF_TAG_RE, " ");
+  const t = withoutRef.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}. ]+/gu, " ").replace(/\s+/g, " ").trim().replace(/\.$/, "");
   const bare = t.replace(/^join /, "");
   for (const a of Object.values(apps)) if (toAppId(bare) === a.id || bare === a.domain || bare === `www.${a.domain}`) return a.id;
   // The Network by name ("the network", "network") joins ntwrk like its keyword.
@@ -221,60 +223,28 @@ export function keywordApp(text: string, apps: Record<AppId, Pick<AppInfo, "id" 
   return undefined;
 }
 
-export function lookingForReading(text: string): LookingForReading {
-  // "I work at a bank" describes the person, not what they want.
-  const t = ` ${text.normalize("NFKC").toLowerCase().replace(/[‘’]/g, "'").replace(/[,;.!?]+/g, " , ").replace(/[^\p{L}', ]+/gu, " ").replace(/\s+/g, " ")} `
-    .replace(/ (i|i'm|im|i am) (work|working|worked|date|dating|dated) /g, " ")
-    .replace(/ (?:(?:at|(?<! (?:apart|aside) )from|after|before|outside(?: of)?) work|work out(?! of)) /g, " ");
-  const friendship = "friends?|friendship|friendships|new people|people to hang out with|hanging out|hang out|social life|crew";
-  const all = "all apps|all of (?:them|it|these|the apps)|everything|all three|anything (?:but|except|apart from|aside from)";
-  const namesAll = new RegExp(` (?:${all}) `).test(t);
-  const negBut = `anything but|everything but|all but${namesAll ? "|but" : ""}`;
-  // Accept a domain label on its own or in a list, without treating "I love my friends" as a request.
-  const loveLabel = `(?<=(?:^|,| and| or| nor| not| no| (?:${negBut})| except| excluding| minus| without| apart from| aside from| break from| done with| tired of| sick of| just| only| want| seeking| need) )love(?= (?:$|, |and |or |only |please |too |thanks |right now |for now ))`;
-  const love = loveLabel + "|dating|date|dates|for love|find love|in love|romance|romantic|relationship|(?<=(?:^|,| a| no| and| or| nor| not| but| except| excluding| apart from| aside from| minus| without| neither| life| long term| for| find| seeking| want| need| meet| an| committed| serious| ideal| loving| steady| romantic| real| right| good| great| loyal| caring| future| special) )partner|boyfriend|girlfriend";
-  const work = "work|business|job|jobs|hiring|hire|cofounders?|co-founders?|career|employment|recruiting|clients|gigs?";
-  const neg = "not|no|never|nothing|none|neither|nor|without|except|excluding|other than|apart from|aside from|minus|don'?t(?=(?: really)? (?:want|need|do|like|love|enjoy|care (?:for|about)|date|work|hire|recruit|hang out)\\b)";
-  const quit = "(?:done with|tired of|sick of|fed up with|burn(?:ed|t) out on|a break from)(?: the)?";
-  const stops = "but|just|only|though|however|instead|rather|yes|yeah|yep|maybe|so|also";
-  const clause = `(?: (?!(?:,|${stops}) )\\S+)*`;
-  const butClause = `(?: (?!(?:,|${stops}|mostly|mainly|especially|particularly|primarily|ideally|preferably) )\\S+)*`;
-  const list = `(?: , (?:or|nor)${clause})*`;
-  const after = "(?:is|are) (?:a )?(?:hard )?no(?: for me)?|(?:is|are) not for me|isn't for me|aren't for me|no|nope|nah|never|not really|no thanks|not for me";
-  const myThing = "(?:is|are) (?:really )?not (?:really )?my thing|(?:isn't|aren't) (?:really )?my thing|not (?:really )?my thing";
-  const lingers = "rn|right now|for now|forever|lol";
-  const contrast = "but|though";
-  const wants = "want|wanna|looking|look|need|would like|i'd like|hoping|hope|open to|into|seeking";
-  const quits = (words: string) => {
-    const others = [friendship, love, work].filter(w => w !== words).join("|");
-    const ends = `(?=(?:(?:${lingers}) )*(?:$|(?:,|and|or|${stops}|${others}) ))`;
-    const later = `(?!(?:\\S+ )*(?:,|${stops}|and (?:i |i'm |im )?(?:${wants})) (?:\\S+ )*(?:${words}) )`;
-    const reversed = `(?!(?:, )?(?:${contrast}) (?!(?:\\S+ )*(?:${others}) ))`;
-    return ` ${quit}${list}(?: (?:${others}) (?:and|or))* (?:${words}) ${ends}${later}${reversed}`;
-  };
-  const refused = (words: string) => new RegExp(` (?:(?:${neg})${clause}|(?:${negBut})${butClause})${list} (?:${words}) |${quits(words)}`).test(t);
-  const mention = (words: string): LookingForMention =>
-    refused(words) || new RegExp(` (?:${words}) (?:, )?(?:${after}) (?:,|$)`).test(t)
-      || new RegExp(`(?:^| ,| (?:${stops})) (?:${words}) (?:, )?(?:${myThing}) (?:,|$)(?!.* (?:${words}) )`).test(t)
-      ? "MentionRefused" : new RegExp(` (?:${words}) `).test(t) ? "MentionWanted" : "MentionAbsent";
-  return {
-    friendship: mention(friendship),
-    love: mention(love),
-    work: mention(work),
-    everything: namesAll && !refused(all),
-  };
+const JOIN_DRAFT_PREFIX_RE = /^\s*join\s+(the\s+network|network|ntwrk\.party|www\.ntwrk\.party|ntwrk|friends\.help|www\.friends\.help|friends|friendship|slop\.date|www\.slop\.date|slop|love|peon\.biz|www\.peon\.biz|peon|career)(?:\s*(?:\r?\n|:|—|–|-)\s*|\s+)(.+)$/is;
+
+/**
+ * Matches a 1-tap iMessage handoff starting with `join <door>` followed by a pasted profile draft
+ * (e.g. `join friends\nAlex in NYC, into bouldering...` or `join slop: ...`).
+ * Returns undefined for bare keywords (handled by `keywordApp`) or short non-draft sentences.
+ */
+export function parseJoinWithDraft(
+  text: string,
+  apps: Record<AppId, Pick<AppInfo, "id" | "domain">> = APPS,
+): { app: AppId; draft: string } | undefined {
+  const withoutRef = text.replace(JOIN_REF_TAG_RE, " ").trim();
+  const match = JOIN_DRAFT_PREFIX_RE.exec(withoutRef);
+  if (!match) return undefined;
+  const app = keywordApp(`join ${match[1]!}`, apps);
+  if (!app) return undefined;
+  const draft = match[2]!.trim();
+  if (draft.length < 10) return undefined;
+  return { app, draft: draft.slice(0, 1200) };
 }
 
-export const lookingFor = (text: string): AppId[] => lookingForApps(lookingForReading(text)).filter(isAppId);
-
-export function lookingForDomains(text: string): DomainId[] {
-  const out: DomainId[] = [];
-  for (const app of lookingFor(text)) {
-    const domain = APP_TO_DOMAIN[app];
-    if (domain && !out.includes(domain)) out.push(domain);
-  }
-  return out;
-}
+export { enrollmentApps, enrollmentReading, lookingFor, lookingForDomains, lookingForReading } from "./looking-for.ts";
 
 /** The network id for an app and a city: network.network_state.id and platform.networks.id. */
 export const networkId = (app: AppId, city: string) => `${app}:${city}`;

@@ -299,8 +299,12 @@ async function dispatchTelemetry(
   env: Env,
   record: Record<string, unknown>,
   fetchFn: typeof fetch,
+  nowMs: number,
+  ip: string,
 ): Promise<void> {
+  let deliveredToEdgeSink = false;
   if (env.ANALYTICS_ENGINE) {
+    deliveredToEdgeSink = true;
     env.ANALYTICS_ENGINE.writeDataPoint({
       blobs: [
         String(record.app ?? ""),
@@ -316,16 +320,95 @@ async function dispatchTelemetry(
     });
   }
   if (env.TELEMETRY_PIPELINE) {
+    deliveredToEdgeSink = true;
     await env.TELEMETRY_PIPELINE.send([record]);
   }
-  if (env.TELEMETRY_SINK_URL) {
-    await fetchFn(env.TELEMETRY_SINK_URL, {
+  const explicitSink = env.TELEMETRY_SINK_URL?.trim();
+  const fallbackBackendSink = !deliveredToEdgeSink && !explicitSink && env.BACKEND_ORIGIN && env.PLATFORM_PROXY_SECRET
+    ? new URL("/internal/gtm/telemetry", env.BACKEND_ORIGIN).toString()
+    : undefined;
+  const sinkUrl = explicitSink || fallbackBackendSink;
+  if (sinkUrl) {
+    const headers: Record<string, string> = { "content-type": "application/json; charset=utf-8" };
+    if (env.PLATFORM_PROXY_SECRET && env.BACKEND_ORIGIN && env.SITE_HOST) {
+      try {
+        const parsedSink = new URL(sinkUrl);
+        const parsedBackend = new URL(env.BACKEND_ORIGIN);
+        if (parsedSink.origin === parsedBackend.origin) {
+          const signed = await proxyHeaders({
+            secret: env.PLATFORM_PROXY_SECRET,
+            method: "POST",
+            url: parsedSink,
+            host: env.SITE_HOST,
+            ip,
+            now: nowMs,
+          });
+          Object.assign(headers, signed);
+        }
+      } catch {
+        // Ignore malformed sink origin and still post without proxy headers.
+      }
+    }
+    await fetchFn(sinkUrl, {
       method: "POST",
-      headers: { "content-type": "application/json; charset=utf-8" },
+      headers,
       body: JSON.stringify(record),
       redirect: "error",
     }).catch(() => {});
   }
+}
+
+function cleanShortlinkParam(raw: string | null): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 128 || /[\r\n\0]/.test(trimmed) || piiLike(trimmed)) return undefined;
+  return trimmed;
+}
+
+function appendSafeAttributionParams(location: string, sourceUrl: URL): string {
+  const keys = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "ref"] as const;
+  const extras: [string, string][] = [];
+  for (const key of keys) {
+    const val = cleanShortlinkParam(sourceUrl.searchParams.get(key));
+    if (val) extras.push([key, val]);
+  }
+  if (extras.length === 0) return location;
+  const isRelative = location.startsWith("/");
+  const base = isRelative ? "https://placeholder.invalid" : undefined;
+  let parsed: URL;
+  try {
+    parsed = new URL(location, base);
+  } catch {
+    return location;
+  }
+  for (const [k, v] of extras) {
+    if (!parsed.searchParams.has(k)) parsed.searchParams.set(k, v);
+  }
+  return isRelative ? `${parsed.pathname}${parsed.search}${parsed.hash}` : parsed.toString();
+}
+
+function buildShortlinkAttrCookie(
+  slug: string,
+  isQr: boolean,
+  sourceUrl: URL,
+): string | undefined {
+  const attr: Record<string, string> = isQr ? { qrBatch: slug, qrCode: slug } : { ref: slug, qrCode: slug };
+  const map: readonly [string, string][] = [
+    ["utm_source", "utmSource"],
+    ["utm_medium", "utmMedium"],
+    ["utm_campaign", "utmCampaign"],
+    ["utm_content", "utmContent"],
+    ["utm_term", "utmTerm"],
+    ["ref", "ref"],
+  ];
+  for (const [param, field] of map) {
+    const v = cleanShortlinkParam(sourceUrl.searchParams.get(param));
+    if (v) attr[field] = v;
+  }
+  const encoded = encodeURIComponent(JSON.stringify(attr));
+  if (encoded.length > 1024) return undefined;
+  const secure = sourceUrl.protocol === "https:" ? "; Secure" : "";
+  return `tn_attr=${encoded}; Path=/; SameSite=Lax; Max-Age=86400${secure}`;
 }
 
 function resolveSafeRedirectTarget(slug: string, url: URL, env: Env): string | null {
@@ -392,7 +475,7 @@ async function handleTelemetryEndpoint(
       visitHash,
       ts: nowMs,
     };
-    const task = dispatchTelemetry(env, record, fetchFn).catch(() => {});
+    const task = dispatchTelemetry(env, record, fetchFn, nowMs, ip).catch(() => {});
     if (ctx) ctx.waitUntil(task);
     else void task;
     return new Response(null, { status: 204, headers: strictNoStoreHeaders() });
@@ -410,10 +493,11 @@ async function handleTelemetryEndpoint(
         headers: strictNoStoreHeaders({ "content-type": "text/plain; charset=utf-8" }),
       });
     }
-    const location = resolveSafeRedirectTarget(slug, url, env);
-    if (!location) {
+    const baseLocation = resolveSafeRedirectTarget(slug, url, env);
+    if (!baseLocation) {
       return jsonError(400, "invalid_redirect");
     }
+    const location = appendSafeAttributionParams(baseLocation, url);
     const nowMs = now();
     const ip = req.headers.get("cf-connecting-ip") || UNKNOWN_IP;
     const visitHash = await rotatingVisitHash(
@@ -424,19 +508,38 @@ async function handleTelemetryEndpoint(
       nowMs,
     );
     const isQr = /^(?:qr_|COAST-|EVT-|FLIER-|SLEEVE-)/i.test(slug) || url.searchParams.get("src") === "qr";
+    const utmSource = cleanShortlinkParam(url.searchParams.get("utm_source"));
+    const utmMedium = cleanShortlinkParam(url.searchParams.get("utm_medium"));
+    const utmCampaign = cleanShortlinkParam(url.searchParams.get("utm_campaign"));
+    const utmContent = cleanShortlinkParam(url.searchParams.get("utm_content"));
+    const utmTerm = cleanShortlinkParam(url.searchParams.get("utm_term"));
+    const refParam = cleanShortlinkParam(url.searchParams.get("ref"));
     const record: Record<string, unknown> = {
       event: isQr ? "qr_scan" : "link_click",
       path: url.pathname,
       qrBatch: slug,
+      ...(refParam ? { ref: refParam } : !isQr ? { ref: slug } : {}),
+      ...(utmSource ? { utmSource } : {}),
+      ...(utmMedium ? { utmMedium } : {}),
+      ...(utmCampaign ? { utmCampaign } : {}),
+      ...(utmContent ? { utmContent } : {}),
+      ...(utmTerm ? { utmTerm } : {}),
       app: env.APP_ID,
       siteHost: env.SITE_HOST,
       visitHash,
       ts: nowMs,
     };
-    const task = dispatchTelemetry(env, record, fetchFn).catch(() => {});
+    const task = dispatchTelemetry(env, record, fetchFn, nowMs, ip).catch(() => {});
     if (ctx) ctx.waitUntil(task);
     else void task;
-    return new Response(null, { status: 302, headers: strictNoStoreHeaders({ location }) });
+    const attrCookie = buildShortlinkAttrCookie(slug, isQr, url);
+    return new Response(null, {
+      status: 302,
+      headers: strictNoStoreHeaders({
+        location,
+        ...(attrCookie ? { "set-cookie": attrCookie } : {}),
+      }),
+    });
   }
 
   return null;

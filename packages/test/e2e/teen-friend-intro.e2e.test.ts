@@ -60,6 +60,15 @@ async function birthdateJoin(app: AppId, phone: string, firstName: string, birth
   return { status: res.status, body: (await res.json()) as Record<string, any> };
 }
 
+async function confirmAges(app: "ntwrk" | "friendship", ...members: string[]) {
+  for (const memberId of members) {
+    const result = await staffAs(SAFETY, "POST", `/apps/${app}/members/${encodeURIComponent(memberId)}/verify`, {
+      check: "age", result: "pass", note: "Synthetic age check completed",
+    });
+    expect(result).toMatchObject({ status: 200, body: { ok: true } });
+  }
+}
+
 async function memberOf(phone: string, app: AppId = "friendship"): Promise<string> {
   const [row] = await sql<{ id: string }[]>`select m.id from network.members m join platform.phone_identities ph on ph.person_id = m.person_id
     where m.app_id = ${app} and ph.e164 = ${phone}`;
@@ -88,6 +97,14 @@ async function signedRelay(request: RelaySendRequest): Promise<RelaySendResponse
 }
 
 const runtimeOf = (app: AppId) => [...st.svc.runtimes.values()].find(r => r.app.id === app)!;
+async function probeStatus(app: AppId, opp: string) {
+  const queue = await sql`select m.type, o.status, o.attempts, o.note, o.next_attempt_at, o.last_error
+    from network.messages m left join platform.outbound o on o.app_id=m.app_id and o.id=m.id
+    where m.app_id=${app} and m.opportunity_id=${opp} and m.direction='outbound'`;
+  const refusals = await sql`select type, payload->>'reason' as reason from network.events
+    where app_id=${app} and at >= ${new Date(st.clock.now() - MINUTE)} and payload ? 'reason'`;
+  return JSON.stringify({queue, refusals});
+}
 const teenItemsOf = async (memberId: string) =>
   ((await staffAs(REVIEWER, "GET", "/apps/friendship/review")).body.items as { oppId: string; revision: number; proposal: { participants: string[]; alternates: string[] }; teen?: { members: Record<string, unknown>[] } }[])
     .filter(i => i.proposal.participants.includes(memberId));
@@ -138,12 +155,19 @@ describe.skipIf(!pgAvailable)("spec/friendIntroAge.md and spec/teenIntroSwitch.m
     expect((await st.staff("/apps/ntwrk/matching", { on: false })).status).toBe(200);
     for (const [phone, name, birthday] of [[firstPhone, "Lena", "2010-03-15"], [secondPhone, "Rhea", "2009-06-01"]] as const) {
       expect((await st.staff("/apps/ntwrk/invite", { phone })).status).toBe(200);
-      expect((await birthdateJoin("ntwrk", phone, name, birthday, { homeCity: "nyc" })).status).toBe(200);
+      const joined = await birthdateJoin("ntwrk", phone, name, birthday, { homeCity: "nyc" });
+      expect(joined.status, JSON.stringify({ error: joined.body.error, code: joined.body.code })).toBe(200);
       await signedTurn("ntwrk", phone, `signed-ntwrk-teen-area-${name}`, "Weekends mostly, I'm around Greenpoint. I like climbing and board games.");
       await signedTurn("ntwrk", phone, `signed-ntwrk-teen-size-${name}`, "One-on-one is good.");
     }
     const firstId = await memberOf(firstPhone, "ntwrk"), secondId = await memberOf(secondPhone, "ntwrk");
     const pair = [firstId, secondId].toSorted();
+    const ready = () => rt.readState(net => net.packInput(st.clock.now()).members
+      .filter(member => member.teenReady && pair.includes(member.id)).map(member => member.id));
+    expect(await ready()).toEqual([]);
+    await confirmAges("ntwrk", firstId);
+    expect(await ready()).toEqual([firstId]);
+    await confirmAges("ntwrk", secondId);
     const request = "Can you help me make a few new friends in the city?";
     expect(await signedTurn("ntwrk", secondPhone, "signed-ntwrk-teen-peer-request", request)).toMatchObject({ app: "ntwrk", memberId: secondId });
     expect((await rt.pg.load())?.requests).toContainEqual(expect.objectContaining({ memberId: secondId, kind: "people", desireId: "new_friendship" }));
@@ -178,7 +202,7 @@ describe.skipIf(!pgAvailable)("spec/friendIntroAge.md and spec/teenIntroSwitch.m
     await rt.tick();
     expect((await stored())?.stage).toBe("probing");
     const firstMessages = await messages();
-    expect(firstMessages.map(message => message.member_id)).toEqual([firstId]);
+    expect(firstMessages.map(message => message.member_id), await probeStatus("ntwrk", opp.id)).toEqual([firstId]);
     expect(firstMessages[0]?.body).not.toMatch(/\b(?:Lena|Rhea)\b/);
 
     st.clock.advance(MINUTE);
@@ -246,6 +270,7 @@ describe.skipIf(!pgAvailable)("spec/teenIntroSwitch.md and spec/friendIntroAge.m
     expect((await birthdateJoin("friendship", p17, peerName, "2009-06-01")).status).toBe(200);
     expect((await webJoin(st, "friendship", pAdult, { age: 30, firstName: "Vic", interests: ["climbing", "board games"] })).res.status).toBe(200);
     const t16 = await memberOf(p16), t17 = await memberOf(p17), adult = await memberOf(pAdult);
+    await confirmAges("friendship", t16, t17);
     expect((await sql`select birth_date from platform.people p join platform.phone_identities ph on ph.person_id = p.id where ph.e164 = ${p16}`)[0]).toEqual({ birth_date: 20100315 });
 
     for (const p of [p16, p17, pAdult]) {
@@ -299,7 +324,7 @@ describe.skipIf(!pgAvailable)("spec/teenIntroSwitch.md and spec/friendIntroAge.m
     st.clock.advance(HOUR);
     await rt.tick();
     expect((await stored())?.stage).toBe("probing");
-    expect(await deliveredProbes()).toEqual([t16]);
+    expect(await deliveredProbes(), await probeStatus("friendship", oppId)).toEqual([t16]);
     expect(await reveals()).toEqual([]);
 
     if (blockPeer) {
@@ -310,6 +335,9 @@ describe.skipIf(!pgAvailable)("spec/teenIntroSwitch.md and spec/friendIntroAge.m
       const ntwrk = runtimeOf("ntwrk");
       const otherRequester = await memberOf(p16, "ntwrk"), otherPeer = await memberOf(p17, "ntwrk");
       const otherAppPair = [otherRequester, otherPeer].toSorted();
+      const unconfirmed = await ntwrk.readState(net => net.packInput(st.clock.now()));
+      expect(unconfirmed.members.some(m => otherAppPair.includes(m.id) && m.teenReady)).toBe(false);
+      await confirmAges("ntwrk", ...otherAppPair);
       const input = await ntwrk.readState(net => net.packInput(st.clock.now()));
       expect(input.members.filter(member => member.teenReady && otherAppPair.includes(member.id)).map(member => member.id).toSorted()).toEqual(otherAppPair);
       expect(input.edges.some(edge => edge.type === "avoid" && edge.from !== edge.to && otherAppPair.includes(edge.from) && otherAppPair.includes(edge.to))).toBe(true);
@@ -461,6 +489,7 @@ describe.skipIf(!pgAvailable)("spec/teenIntroSwitch.md and spec/friendIntroAge.m
       expect((await birthdateJoin("ntwrk", p, firstName, born, { homeCity: "nyc" })).status).toBe(200);
     }
     const idaN = await memberOf(pIda, "ntwrk"), joyN = await memberOf(pJoy, "ntwrk"), joyF = await memberOf(pJoy);
+    await confirmAges("ntwrk", idaN, joyN);
     const ntwrkTeenReady = () => runtimeOf("ntwrk").unitOfWork(n => n.packInput(st.clock.now()).members
       .filter(m => m.teenReady === true && (m.id === idaN || m.id === joyN)).map(m => m.id).sort());
     const holds = () => sql<{ app_id: string }[]>`select h.app_id from platform.teen_pool_holds h join platform.people p on p.phone_hash = h.phone_hash
@@ -484,6 +513,7 @@ describe.skipIf(!pgAvailable)("spec/teenIntroSwitch.md and spec/friendIntroAge.m
       expect((await birthdateJoin("ntwrk", p, firstName, born, { homeCity: "nyc" })).status).toBe(200);
     }
     const kai = await memberOf(pKai, "ntwrk"), lea = await memberOf(pLea, "ntwrk");
+    await confirmAges("ntwrk", kai, lea);
     const pair = [kai, lea].sort().join("|");
     const ntwrkInput = () => runtimeOf("ntwrk").unitOfWork(n => {
       const input = n.packInput(st.clock.now());
@@ -508,6 +538,7 @@ describe.skipIf(!pgAvailable)("spec/teenIntroSwitch.md and spec/friendIntroAge.m
       expect((await birthdateJoin("friendship", p, firstName, born)).status).toBe(200);
     }
     const mia = await memberOf(pMia), noa = await memberOf(pNoa);
+    await confirmAges("friendship", mia, noa);
     const ready = () => runtimeOf("friendship").unitOfWork(n => n.packInput(st.clock.now()).members
       .filter(m => m.teenReady === true && (m.id === mia || m.id === noa)).map(m => m.id).sort());
     const bars = () => sql<{ reason: string }[]>`select b.reason from platform.teen_pool_bars b join platform.people p on p.phone_hash = b.phone_hash

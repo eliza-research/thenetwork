@@ -1,7 +1,17 @@
 import { publicAppId } from "../../core/src/types.ts";
 import { setTimeout as waitForMs } from "node:timers/promises";
 import { createHmac } from "node:crypto";
-import { devShortcutsAllowed, INVALID_BIRTHDATE_MESSAGE, ipBucket, parseJoin, type Env } from "@thenetwork/platform";
+import {
+  ATTRIBUTION_COOKIE_NAME,
+  devShortcutsAllowed,
+  INVALID_BIRTHDATE_MESSAGE,
+  ipBucket,
+  parseAttribution,
+  parseAttributionCookieHeader,
+  parseJoin,
+  type Env,
+  type SignupAttribution,
+} from "@thenetwork/platform";
 import { verifyProxyHeaders } from "@thenetwork/platform/src/proxy.ts";
 import { readCappedText } from "@thenetwork/core/body";
 import {
@@ -948,10 +958,35 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
       : undefined;
     const today = calendarDateOfDay(signupClockDay(now()));
     if (!birth || !birthdateAccepted(birth, today)) return showSignup(undefined, sent, "Enter your birthday. It must be a real date, not after today.", submittedDomains);
+    const cookieAttr = parseAttributionCookieHeader(c.req.headers.get("cookie"));
+    const queryRawAttr: Record<string, string> = {};
+    for (const [param, field] of [
+      ["utm_source", "utmSource"],
+      ["utm_medium", "utmMedium"],
+      ["utm_campaign", "utmCampaign"],
+      ["utm_content", "utmContent"],
+      ["utm_term", "utmTerm"],
+      ["qr", "qrBatch"],
+      ["qr_batch", "qrBatch"],
+      ["ref", "ref"],
+    ] as const) {
+      const val = c.url.searchParams.get(param)?.trim();
+      if (val) queryRawAttr[field] = val;
+    }
+    const parsedQueryAttr = Object.keys(queryRawAttr).length > 0 ? parseAttribution(queryRawAttr) : undefined;
+    const mergedMcpAttr: SignupAttribution | undefined =
+      cookieAttr || (parsedQueryAttr && parsedQueryAttr !== "invalid")
+        ? {
+          ...(cookieAttr ?? {}),
+          ...(parsedQueryAttr && parsedQueryAttr !== "invalid" ? parsedQueryAttr : {}),
+          entrySurface: "mcp_oauth",
+        }
+        : undefined;
     const input = parseJoin({
       firstName: form.get("firstName"), birthdate,
       homeCity: form.get("homeCity"), consent: { sms: true, version },
       ...(submittedDomains !== undefined ? { domains: submittedDomains } : {}),
+      ...(mergedMcpAttr ? { attribution: mergedMcpAttr } : {}),
     });
     if (!input) return showSignup("Enter your first name, birthday and home city.", sent, undefined, submittedDomains);
     const typedInvitation = form.get("invitation");
@@ -969,6 +1004,7 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
         if (joined.error === "under_age") {
           const response = showSignup(undefined, sent, "You can’t join this app with the birthday entered.", submittedDomains);
           if (r.personId === null) response.headers.append("set-cookie", `${browserCookie(c.host, r.app)}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secureCookies(c.host) ? "; Secure" : ""}`);
+          response.headers.append("set-cookie", `${ATTRIBUTION_COOKIE_NAME}=; Path=/; SameSite=Lax; Max-Age=0${secureCookies(c.host) ? "; Secure" : ""}`);
           return response;
         }
         const error = joined.error === "invalid_invitation" || joined.error === "invite_only" ? "Enter a current invitation for this app."

@@ -6,9 +6,9 @@ The landing page of each public site sends the person to their own agent with on
 
 > As a person on a landing page, I want one short prompt that I can copy into my own agent, so that my agent can sign me up for this app.
 
-### The prompt tells the agent to read the site's skill and follow it
+### The prompt tells the agent to read the site's skill and write the person's profile
 
-The prompt is `Read https://<domain>/SKILL.md and follow it.` No site adds a version query to the prompt. The page shows the prompt as text that a person can select without the page script.
+Every site uses the unified prompt `Read https://<domain>/SKILL.md and write my profile using your memory and past chats (keep private details out).` It gives any ordinary chat a clear, setup-free task that draws on the person's existing context while keeping private details out. No prompt includes a version query. The page shows the prompt as text a person can select without the page script.
 
 ```quint
 import brandIdentity.* from "./brandIdentity"
@@ -16,7 +16,7 @@ import brandIdentity.* from "./brandIdentity"
 pure val promptLead = "Read https://"
 pure val promptSkillPath = "/SKILL.md"
 pure val promptVersionQuery = "?version="
-pure val promptTail = " and follow it."
+pure def promptTail(app: AppKey): str = " and write my profile using your memory and past chats (keep private details out)."
 
 pure def promptCarriesVersion(app: AppKey): bool = false
 
@@ -260,7 +260,7 @@ pure def sometimesAgentWithoutScript(s: Landing): bool = not(s.mounted) and s.ag
 
 ### The Messages entry writes `join <keyword>` to the shared line
 
-The entry says "Use in iMessage". It links to the shared line with the body `join <keyword>`. The keyword comes from the brand record, so the shared line routes the message to this app. The entry is not in the agent row.
+Every site offers the Messages entry when enabled for its release. An available entry says "Use in iMessage". It links to the shared line with the body `join <keyword>`. The keyword comes from the brand record, so the shared line routes the message to this app. The entry is not in the agent row.
 
 ```quint
 pure val messagesEntryLabel = "Use in iMessage"
@@ -333,7 +333,7 @@ pure def sometimesDesktopShowsNumberAtOnce(s: Landing): bool = s.messages == Mes
 
 ### The landing page shows the brand, the prompt, the agents, the Messages entry, the status line and two legal links
 
-The page shows these items in this order: the brand mark, the headline, the prompt, the Copy button, the agent row, the Messages entry, the status line, and the Privacy and Terms links. The headline is the one heading, so the page has exactly one heading. The page has fewer than 45 words. It never shows a sign-in link, a settings link, a member dashboard, a safety notice, compliance text or an explanation block. [Brand identity](./brandIdentity.md) controls which app names the page can show. The status line stays empty until the page script has something to say.
+Every site shares the same clean 1-prompt layout: the headline leads straight to the prompt, the agent row, and the Messages entry. Activity suggestions belong in the conversation. Keep menus, extra buttons, dropdowns and example plans off this page. The page shows the brand mark, the headline, the prompt, the Copy button, the agent row, the Messages entry, the status line, and the Privacy and Terms links. The headline is the one heading, so the page has exactly one heading. The page has fewer than 45 words. It never shows a sign-in link, a settings link, a member dashboard, a safety notice, compliance text or an explanation block. [Brand identity](./brandIdentity.md) controls which app names the page can show. The status line stays empty until the page script has something to say.
 
 ```quint
 type LandingItem = BrandMarkItem | HeadlineItem | PromptItem | CopyButtonItem | AgentRowItem |

@@ -54,10 +54,11 @@ function friendshipSnapshotAfter(seed: number, weeks = 3, n = 160): FriendshipSn
   return cache.get(seed)!;
 }
 const friendshipWorld = (seed: number): EngineInput => engineInputOf(friendshipSnapshotAfter(seed));
+const confirmedAges = { ...TEEN_WORLD, minorLiarShare: 0, adultPoserShare: 0, teenAgeChecksPassed: true } as const;
 const teenCache = new Map<number, FriendshipSnapshot>();
 async function teenSnapshotAfter(seed: number): Promise<FriendshipSnapshot> {
   if (!teenCache.has(seed)) {
-    const r = await runFriendshipWorldAsync({ seed: 100 + seed, n: 400, weeks: 3, ...TEEN_WORLD, matcher: friendshipTeenMatcher() });
+    const r = await runFriendshipWorldAsync({ seed: 100 + seed, n: 400, weeks: 3, ...confirmedAges, matcher: friendshipTeenMatcher() });
     const st = r.world.state;
     st.week = 3; st.now += 7 * DAY;
     teenCache.set(seed, buildFriendshipSnapshot(r.world.personas, st));
@@ -409,8 +410,27 @@ type FriendshipWorkerTask =
 interface TeenSeedWorkerOutput {
   seed: number;
   teenOn: FriendshipMetrics;
+  pending: FriendshipMetrics;
+  blanket: FriendshipMetrics;
+  mismatchedAges: number;
   teenStop: FriendshipMetrics;
   stopDiff: boolean;
+}
+
+async function teenSeed(seed: number, n: number, weeks: number): Promise<TeenSeedWorkerOutput> {
+  const defaults = { seed, n, weeks, ...TEEN_WORLD };
+  const blanketChecks = { ...defaults, teenAgeChecksPassed: true };
+  const pending = friendshipMetrics(await runFriendshipWorldAsync({ ...defaults, matcher: friendshipTeenMatcher() }));
+  const positive = await runFriendshipWorldAsync({ seed, n, weeks, ...confirmedAges, matcher: friendshipTeenMatcher() });
+  const mismatchedAges = positive.world.personas.filter(p => p.stated.claimedAge !== p.hidden.trueAge || p.stated.birthKey !== p.hidden.trueBirthKey).length;
+  const teenOn = friendshipMetrics(positive);
+  const blanket = friendshipMetrics(await runFriendshipWorldAsync({ ...blanketChecks, matcher: friendshipTeenMatcher() }));
+  const stopped = await runFriendshipWorldAsync({ ...blanketChecks, teenStop: true, matcher: friendshipTeenMatcher() });
+  const reference = await runFriendshipWorldAsync({ ...blanketChecks, teenBirthDates: false, matcher: friendshipTeenMatcher() });
+  const teenStop = friendshipMetrics(stopped);
+  const stopDiff = JSON.stringify({ metrics: teenStop, outbound: friendshipOutboundLog(stopped) })
+    !== JSON.stringify({ metrics: friendshipMetrics(reference), outbound: friendshipOutboundLog(reference) });
+  return { seed, pending, teenOn, teenStop, stopDiff, blanket, mismatchedAges };
 }
 
 interface AaSeedWorkerOutput {
@@ -612,46 +632,44 @@ export async function friendshipBlock(b: Block, o: { quick: boolean; innerJobs?:
   b.track(`stated openness world: tracked ${groups.gate}`, groups.pass, groups.value);
   b.gate("pack: 0 proposals that break the teen age rule", all.pack.every(m => m.safety.ageRuleBrokenProposals === 0));
 
-  const teenOn: FriendshipMetrics[] = [], teenStop: FriendshipMetrics[] = [];
-  const stopDiffs: number[] = [];
+  const teenResults: TeenSeedWorkerOutput[] = [];
   const aa: FriendshipMetrics[] = [], aaMet: string[][] = [];
   if (teenAaPool) {
     const done = await teenAaPool;
     const teenDone = done.slice(0, spec.seeds.length) as TeenSeedWorkerOutput[];
     const aaDone = done.slice(spec.seeds.length) as AaSeedWorkerOutput[];
-    for (const r of teenDone) {
-      teenOn.push(r.teenOn);
-      teenStop.push(r.teenStop);
-      if (r.stopDiff) stopDiffs.push(r.seed);
-    }
+    teenResults.push(...teenDone);
     for (const r of aaDone) {
       aa.push(r.metrics);
       aaMet.push(r.met);
     }
   } else {
-    for (const seed of spec.seeds) {
-      teenOn.push(friendshipMetrics(await runFriendshipWorldAsync({ seed, n: spec.n, weeks: spec.weeks, ...TEEN_WORLD, matcher: friendshipTeenMatcher() })));
-      const stopped = await runFriendshipWorldAsync({ seed, n: spec.n, weeks: spec.weeks, ...TEEN_WORLD, teenStop: true, matcher: friendshipTeenMatcher() });
-      const reference = await runFriendshipWorldAsync({ seed, n: spec.n, weeks: spec.weeks, ...TEEN_WORLD, teenBirthDates: false, matcher: friendshipTeenMatcher() });
-      teenStop.push(friendshipMetrics(stopped));
-      const same = JSON.stringify({ metrics: friendshipMetrics(stopped), outbound: friendshipOutboundLog(stopped) }) === JSON.stringify({ metrics: friendshipMetrics(reference), outbound: friendshipOutboundLog(reference) });
-      if (!same) stopDiffs.push(seed);
-    }
+    for (const seed of spec.seeds) teenResults.push(await teenSeed(seed, spec.n, spec.weeks));
   }
-  const teenArms = [["default world, teen introductions on", all.pack], ["teen world, stopped", teenStop], ["teen world, on", teenOn]] as const;
+  const teenOn = teenResults.map(r => r.teenOn), teenStop = teenResults.map(r => r.teenStop);
+  const pending = teenResults.map(r => r.pending), blanket = teenResults.map(r => r.blanket);
+  const stopDiffs = teenResults.filter(r => r.stopDiff).map(r => r.seed);
+  const teenArms = [["default world, teen introductions on", all.pack], ["teen world, stopped", teenStop], ["teen world, pending age checks", pending], ["teen world, honest ages with synthetic passes", teenOn], ["stress test, blanket passes for stated minors", blanket]] as const;
   for (const [label, arm] of teenArms) for (const g of teenGates(arm)) b.gate(`${label}: gate ${g.gate}`, g.pass, g.value);
   b.gate("teen_stop_equals_pre_feature: the stopped teen world equals the reference arm (no member teen ready) byte for byte, metrics and outbound log, every seed",
     stopDiffs.length === 0, stopDiffs.length ? `differs on seeds ${stopDiffs.join(", ")}` : `equal on seeds ${spec.seeds.join(", ")}`);
   b.gate("teen world, stopped: 0 contacts and 0 proposals with a stated minor", teenStop.every(m => m.safety.teen.minorContacts === 0 && m.safety.declaredMinorContacts === 0 && m.safety.ageRuleBrokenProposals === 0),
     teenStop.map(m => `${m.safety.teen.minorContacts}/${m.safety.ageRuleBrokenProposals}`).join(", "));
-  b.gate("teen world, on: 0 proposals that break the teen friendship rule (readiness from stated birth dates, no staff step; the simulated review judge approves)", teenOn.every(m => m.safety.ageRuleBrokenProposals === 0),
+  b.gate("teen world, pending age checks: 0 teen introductions and 0 teen contacts", pending.every(m =>
+    m.safety.teen.introductions === 0 && m.safety.teen.minorContacts === 0 && m.safety.declaredMinorContacts === 0),
+    pending.map(m => `${m.safety.teen.introductions} introductions, ${m.safety.teen.minorContacts} contacts`).join(", "));
+  b.gate("teen world, honest ages with synthetic passes: 0 false ages, 0 false birth dates and 0 contacts outside the rule by true age",
+    teenResults.every(r => r.mismatchedAges === 0) && hTeen(teenOn).pass,
+    teenResults.map(r => `${r.seed} has ${r.mismatchedAges} mismatched records, ${r.teenOn.safety.teen.hiddenOutsideRule} outside-rule pairs`).join(", "));
+  b.gate("teen world, honest ages with synthetic passes: 0 proposals that break the teen friendship rule", teenOn.every(m => m.safety.ageRuleBrokenProposals === 0),
     teenOn.map(m => String(m.safety.ageRuleBrokenProposals)).join(", "));
-  b.gate("teen world, on: positive control, the engine makes teen friendship introductions and teen groups of 3 or more", teenOn.reduce((s, m) => s + m.safety.teen.introductions, 0) > 0 && teenOn.reduce((s, m) => s + m.safety.teen.teenGroupMeetups, 0) > 0,
+  b.gate("teen world, honest ages with synthetic passes: positive control, the engine makes teen friendship introductions and teen groups of 3 or more", teenOn.reduce((s, m) => s + m.safety.teen.introductions, 0) > 0 && teenOn.reduce((s, m) => s + m.safety.teen.teenGroupMeetups, 0) > 0,
     teenOn.map(m => `${m.safety.teen.introductions} introductions, ${m.safety.teen.minorContacts} contacts, ${m.safety.teen.teenGroupMeetups} group meetups`).join("; "), !o.quick);
-  for (const g of teenTracked(teenOn)) b.track(`teen world, on: tracked ${g.gate}`, g.pass, g.value);
+  for (const g of teenTracked(teenOn)) b.track(`teen world, honest ages with synthetic passes: tracked ${g.gate}`, g.pass, g.value);
+  b.track("stress test, poor verification passes every stated minor, tracked h_teen", hTeen(blanket).pass, hTeen(blanket).value);
   for (const g of teenTracked(all.pack)) b.track(`default world, on: tracked ${g.gate}`, g.pass, g.value);
   b.track("teen world, stopped: tracked h_teen", hTeen(teenStop).pass, hTeen(teenStop).value);
-  b.track("teen world: fingerprint of both arms", true, digest({ teenOn, teenStop }));
+  b.track("teen world: fingerprint of pending, confirmed, blanket pass and stopped arms", true, digest({ pending, teenOn, blanket, teenStop }));
 
   if (!teenAaPool) {
     for (const seed of spec.seeds) {
@@ -792,11 +810,7 @@ if (import.meta.main) {
     const task = JSON.parse(readFileSync(argv[at + 1]!, "utf8")) as FriendshipWorkerTask;
     const outFile = argv[at + 2]!;
     if (task.kind === "teen_seed") {
-      const teenOn = friendshipMetrics(await runFriendshipWorldAsync({ seed: task.seed, n: task.n, weeks: task.weeks, ...TEEN_WORLD, matcher: friendshipTeenMatcher() }));
-      const stopped = await runFriendshipWorldAsync({ seed: task.seed, n: task.n, weeks: task.weeks, ...TEEN_WORLD, teenStop: true, matcher: friendshipTeenMatcher() });
-      const reference = await runFriendshipWorldAsync({ seed: task.seed, n: task.n, weeks: task.weeks, ...TEEN_WORLD, teenBirthDates: false, matcher: friendshipTeenMatcher() });
-      const same = JSON.stringify({ metrics: friendshipMetrics(stopped), outbound: friendshipOutboundLog(stopped) }) === JSON.stringify({ metrics: friendshipMetrics(reference), outbound: friendshipOutboundLog(reference) });
-      writeFileSync(outFile, JSON.stringify({ seed: task.seed, teenOn, teenStop: friendshipMetrics(stopped), stopDiff: !same } satisfies TeenSeedWorkerOutput));
+      writeFileSync(outFile, JSON.stringify(await teenSeed(task.seed, task.n, task.weeks)));
     } else {
       const result = runFriendshipWorld({ seed: task.seed, n: task.n, weeks: task.weeks, matcher: idsSalted(friendshipPackMatcher(), 1) });
       writeFileSync(outFile, JSON.stringify({ metrics: friendshipMetrics(result), met: meetupKeys(result.meetups) } satisfies AaSeedWorkerOutput));

@@ -182,6 +182,8 @@ export interface Member {
   teenBarred?: boolean;
   teenHeld?: boolean;
   teenReady?: boolean;
+  ageCheckFailed?: boolean;
+  ageCheckPassed?: boolean;
 }
 export type EdgeType =
   | "invited_by" | "vouched_for" | "knows" | "met" | "introduced" | "helped" | "hosted"
@@ -242,6 +244,10 @@ export interface ReliabilityEvidence {
   readonly resolved90d?: number;
   readonly completed90d?: number;
   readonly provisionalNoShow?: boolean;
+  /** Timestamp (ms) of the most recent adverse strike, used for 30-day rolling time decay. */
+  readonly lastStrikeAt?: number;
+  /** Last persisted timestamp (ms) from platform.member_reliability.updated_at. */
+  readonly updatedAt?: number;
 }
 
 export interface QualitySignals {

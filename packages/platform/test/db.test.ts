@@ -29,6 +29,29 @@ async function installEarlierSchema(sql: SQL, earlier: readonly Migration[], old
 }
 
 describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
+  test("an upgrade leaves the old reward ledger intact if it still holds records", async () => {
+    const url = await emptyDb("retained_rewards");
+    urls.push(url);
+    const sql = new SQL({ url, max: 1 });
+    const steps = migrations();
+    const retirement = "0136_retire_member_rewards";
+    const next = steps.findIndex(m => m.id === retirement);
+    expect(next).toBeGreaterThan(0);
+    try {
+      await withDevMigrationLock(url, () => sql.begin(async tx => {
+        await installEarlierSchema(tx, steps.slice(0, next));
+        await tx`create table network.capital_events (app_id text, id text, event jsonb)`;
+        await tx`insert into network.capital_events values ('friendship', 'test-entry', '{"fixture":true}')`;
+      }));
+      await expect(migrate(url, { lockTimeout: "5s" })).rejects.toThrow("network.capital_events");
+      expect(await sql`select id from network.capital_events`).toEqual([{ id: "test-entry" }]);
+      expect(await sql`select id from public.__migrations where id=${retirement}`).toEqual([]);
+      await sql`delete from network.capital_events where id='test-entry' and app_id='friendship'`;
+      expect((await migrate(url)).applied).toContain(retirement);
+      expect((await migrate(url)).applied).toEqual([]);
+    } finally { await sql.close(); }
+  }, T);
+
   test("retiring the legacy service preserves outstanding opt-outs and existing suppressions", async () => {
     const url = await migratedDb("retire_queue");
     urls.push(url);
@@ -59,12 +82,45 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
     expect(first.applied).toEqual(migrations().map(m => m.id));
     expect(first.applied).toContain("0134_concept_ids");
     expect(first.applied).toContain("0135_retire_marketing");
+    expect(first.applied).toContain("0142_ntwrk_open_join");
+    expect(first.applied).toContain("0143_neon_safe_app_scope_functions");
     const second = await migrate(url);
     expect(second.applied).toEqual([]);
     const sql = new SQL({ url, max: 1 });
     try {
       const apps = await sql`select id, join_mode, min_join_age, min_match_age from platform.apps order by id`;
-      expect(apps.map((a: any) => `${a.id}:${a.join_mode}:${a.min_join_age}:${a.min_match_age}`)).toEqual(["career:open:13:18", "friendship:open:13:18", "love:open:13:18", "ntwrk:invite:13:18"]);
+      expect(apps.map((a: any) => `${a.id}:${a.join_mode}:${a.min_join_age}:${a.min_match_age}`)).toEqual(["career:open:13:18", "friendship:open:13:18", "love:open:13:18", "ntwrk:open:13:18"]);
+      // Migration 0143: neither app-scoped helper keeps custom-GUC SET headers (blocked on Neon non-superuser owners),
+      // and both restore the caller's app.current_app / app.app_id even when raising an exception.
+      const configs = await sql<{ proname: string; proconfig: string[] | null }[]>`
+        select proname, proconfig from pg_proc
+        where oid in (
+          'platform.is_suppressed_phone_hash(text)'::regprocedure,
+          'platform.purge_bound_external_prospects(text,text,timestamptz)'::regprocedure
+        ) order by proname`;
+      expect(configs.map(c => c.proname)).toEqual(["is_suppressed_phone_hash", "purge_bound_external_prospects"]);
+      for (const c of configs) {
+        expect((c.proconfig ?? []).some(entry => /^app\./i.test(entry))).toBe(false);
+      }
+      await sql.begin(async tx => {
+        await tx`select set_config('app.current_app', 'friendship', true), set_config('app.app_id', 'friendship', true)`;
+        await tx`select platform.is_suppressed_phone_hash('not_suppressed')`;
+        expect(await tx`select current_setting('app.current_app') as current_app, current_setting('app.app_id') as app_id`)
+          .toEqual([{ current_app: "friendship", app_id: "friendship" }]);
+        await tx.unsafe(`
+          do $$
+          begin
+            perform platform.purge_bound_external_prospects(repeat('a', 64), 'invalid_reason', null);
+            raise exception 'expected purge validation failure';
+          exception when invalid_parameter_value then
+            if current_setting('app.current_app') <> 'friendship' or current_setting('app.app_id') <> 'friendship' then
+              raise exception 'caller app scope was not restored after error';
+            end if;
+          end $$;
+        `);
+        expect(await tx`select current_setting('app.current_app') as current_app, current_setting('app.app_id') as app_id`)
+          .toEqual([{ current_app: "friendship", app_id: "friendship" }]);
+      });
       // Migration 0011 + 0098: 4 apps x 5 launch cities; NYC rows keep matching_enabled = true, new city rows start false.
       const nets = await sql`select id, matching_enabled from platform.networks order by id`;
       expect(nets.map((n: any) => `${n.id}:${n.matching_enabled}`)).toEqual([
@@ -447,11 +503,13 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       expect((await sql`select to_regclass('platform.teen_age_confirmations') as t`)[0].t).toBeNull();
       expect(await columns("teen_pool_bars")).toEqual(["phone_hash", "reason", "at"]);
       expect(await columns("teen_pool_holds")).toEqual(["phone_hash", "app_id", "at"]);
+      expect(await columns("age_check_carryovers")).toEqual(["person_id", "app_id"]);
       expect(await columns("teen_pair_avoid")).toEqual(["phone_hash_a", "phone_hash_b", "at", "origin_opportunity_id"]);
       const pairViewColumns = ["app_id", "from_id", "to_id", "at"];
       expect(await columns("teen_pair_avoid_members")).toEqual([...pairViewColumns, "origin_opportunity_id"]);
+      const checks = ["age_check_failed", "age_check_passed"];
       const internalAgeFacts = ["birth_date", "birth_lower", "birth_upper", "birth_youngest", "floor_birth_lower", "floor_birth_upper",
-        "floor_birth_youngest", "teen_pool_barred", "teen_pool_held", "signup_minor_cap", "signup_age_observed"];
+        "floor_birth_youngest", "teen_pool_barred", "teen_pool_held", "signup_minor_cap", "signup_age_observed", ...checks];
       const consoleAgeFacts = ["teen_pool_barred", "teen_pool_held", "signup_minor_cap", "signup_age_observed", "birth_exact", "age_conflict"];
       const privateBirthCols = ["birth_date", "birth_lower", "birth_upper", "birth_youngest", "floor_birth_lower", "floor_birth_upper", "floor_birth_youngest"];
       const apps = (await sql`select id from platform.apps order by id`).map((r: any) => r.id as string);
@@ -462,7 +520,8 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       for (const view of apps.map(app => `matching_ages_${app}`)) {
         const cols = await columns(view);
         expect([view, cols.slice(0, 7)]).toEqual([view, ["app_id", "member_id", "age", "banned", "staff_held", "report_held", "minor_signal_at"]]);
-        expect([view, cols.slice(-consoleAgeFacts.length)]).toEqual([view, consoleAgeFacts]);
+        const facts = view === "matching_ages_friendship" || view === "matching_ages_ntwrk" ? [...consoleAgeFacts, ...checks] : consoleAgeFacts;
+        expect([view, cols.slice(-facts.length)]).toEqual([view, facts]);
         for (const col of [...privateBirthCols, "teen_confirmed_birth"]) expect([view, col, cols.includes(col)]).toEqual([view, col, false]);
       }
       for (const app of apps) expect(await columns(`teen_pair_avoid_members_${app}`)).toEqual(pairViewColumns);
@@ -479,7 +538,7 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
         const [row] = await sql`select has_column_privilege('platform_service', 'platform.teen_pair_avoid', ${column}, 'update') as ok`;
         expect([column, row.ok]).toEqual([column, column === "origin_opportunity_id"]);
       }
-      for (const table of ["teen_pool_bars", "teen_pool_holds", "teen_pair_avoid"]) {
+      for (const table of ["teen_pool_bars", "teen_pool_holds", "teen_pair_avoid", "age_check_carryovers"]) {
         expect([table, await can("public", table, "select")]).toEqual([table, false]);
         for (const app of apps) expect([table, app, await can(`network_observatory_${app}`, table, "select")]).toEqual([table, app, false]);
       }

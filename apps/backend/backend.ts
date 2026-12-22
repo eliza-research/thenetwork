@@ -1,6 +1,6 @@
 import { backendBoot, backendBootRefused, backendWebhookServed, declaredEnvironment, minimumSecretLength, photoStorageSetup, type BackendBoot } from "../../packages/core/src/generated/bootPolicy.ts";
 import { configuredChannel, lineAndStaffFacts, lineAndStaffMessages, workersAiProblem, type ChannelName } from "../../packages/network/service/line-staff-boot.ts";
-import { isBlooioWebhookPath, isLumaWebhookPath, isWorkEmailWebhookPath } from "../../packages/network/service/serve.ts";
+import { isBlooioWebhookPath, isLumaWebhookPath, isStripeIdentityWebhookPath, isWorkEmailWebhookPath } from "../../packages/network/service/serve.ts";
 import {
   backendAcceptsWork, canStartTimer, initial as lifecycleInitial, step as stepBackendLifecycle,
 } from "../../packages/core/src/generated/backendLifecycle.ts";
@@ -19,6 +19,8 @@ import { PROFILE_REVIEW_DISCONNECT_PATH } from "../../packages/core/src/svc/prof
 import { PROFILE_REVIEW_WITHDRAWAL_PATH } from "../../packages/core/src/svc/profile-review-withdrawal.ts";
 import { calendarOwnerPath } from "../../packages/core/src/generated/calendarFreeBusy.ts";
 import { CALENDAR_SCHEDULING_MAX_BODY } from "../../packages/core/src/svc/calendar-scheduling.ts";
+import { GTM_BRIDGE_PATH_LIST, GTM_BRIDGE_PATHS } from "../../packages/core/src/svc/gtm-bridge.ts";
+import { GTM_BRIDGE_SUPPRESSIONS_MAX_BODY, GTM_BRIDGE_TELEMETRY_MAX_BODY } from "../../packages/network/service/gtm-bridge.ts";
 import type { NetworkRuntime } from "../../packages/network/service/runtime.ts";
 
 export { PROXY_HEADERS };
@@ -32,12 +34,14 @@ const HEALTH_FAILURE = {
 } as const satisfies Record<Exclude<HealthStatus, "Ready">, string>;
 const STRIP = ["x-forwarded-host", "x-forwarded-for", "x-forwarded-proto", "x-real-ip", "forwarded", "true-client-ip"];
 const INTERNAL_PATHS = new Set(["/internal/turn", "/internal/turn-receipt", "/internal/set-state", "/internal/signals", "/internal/updates", "/internal/relay",
-  PROFILE_REVIEW_DISCONNECT_PATH, PROFILE_REVIEW_WITHDRAWAL_PATH, calendarOwnerPath,
+  PROFILE_REVIEW_DISCONNECT_PATH, PROFILE_REVIEW_WITHDRAWAL_PATH, calendarOwnerPath, ...GTM_BRIDGE_PATH_LIST,
   ...["preview", "decide", "delete", "collect", "consent-context"].map(action => SUGGESTION_PATH + action)]);
 const MAX_INTERNAL_BODY = 256 * 1024;
 const internalCap = (path: string) => {
   if (path === PROFILE_REVIEW_DISCONNECT_PATH || path === PROFILE_REVIEW_WITHDRAWAL_PATH) return 4096;
   if (path === calendarOwnerPath) return CALENDAR_SCHEDULING_MAX_BODY;
+  if (path === GTM_BRIDGE_PATHS.suppressions) return GTM_BRIDGE_SUPPRESSIONS_MAX_BODY;
+  if (path === GTM_BRIDGE_PATHS.telemetry) return GTM_BRIDGE_TELEMETRY_MAX_BODY;
   return path === RELAY_PATH || path.startsWith(SUGGESTION_PATH) ? RELAY_MAX_BODY_BYTES : MAX_INTERNAL_BODY;
 };
 
@@ -412,8 +416,8 @@ export function createBackend(d: BackendDeps) {
         else res = await track(svc.publicFetch(n.req, server));
       } else if (isBlooioWebhookPath(path) && !c.blooioWebhook) {
         res = json(404, { ok: false, error: "webhook_not_served" });
-      } else if (isBlooioWebhookPath(path) || isLumaWebhookPath(path) || isWorkEmailWebhookPath(path) || INTERNAL_PATHS.has(path)) {
-        const cap = INTERNAL_PATHS.has(path) ? internalCap(path) : isWorkEmailWebhookPath(path) || isLumaWebhookPath(path) ? MAX_INTERNAL_BODY : undefined;
+      } else if (isBlooioWebhookPath(path) || isLumaWebhookPath(path) || isWorkEmailWebhookPath(path) || isStripeIdentityWebhookPath(path) || INTERNAL_PATHS.has(path)) {
+        const cap = INTERNAL_PATHS.has(path) ? internalCap(path) : isWorkEmailWebhookPath(path) || isLumaWebhookPath(path) || isStripeIdentityWebhookPath(path) ? MAX_INTERNAL_BODY : undefined;
         res = cap !== undefined && Number(req.headers.get("content-length") ?? "0") > cap ? json(413, { ok: false, error: "payload_too_large" }) : await track(svc.fetch(req));
       } else if (MCP_PATH.test(path)) {
         const n = await normalizeEdge(req, c.proxySecret, c.hostMap, (d.now ?? Date.now)(), c.proxySecretPrevious);

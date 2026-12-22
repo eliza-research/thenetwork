@@ -1,6 +1,6 @@
 import { cloudflareAiToken, devLoopbackUrl } from "@thenetwork/core";
 import { ratingMaxBytes, ratingMaxPhotos } from "../../../../core/src/generated/photoPolicy.ts";
-import { canRatePhotos, adultsOnly, BODY_TYPES, type AppearanceRater, type AppearanceScore, type BodyType, type PhotoRef, type RatingSubject } from "./appearance.ts";
+import { canRatePhotos, adultsOnly, BODY_TYPES, photoReadinessDiagnostic, type AppearanceRater, type AppearanceScore, type BodyType, type PhotoReadinessDiagnostic, type PhotoRef, type RatingSubject } from "./appearance.ts";
 import { DEFAULT_CLEF_WEIGHTS, validateClefWeights, type ClefWeights } from "./clefWeights.ts";
 
 export const CLEF_MODEL_IDS = { clef: "@cf/cloudflare/clef", "clef-flash": "@cf/cloudflare/clef-flash" } as const;
@@ -210,10 +210,21 @@ export class WorkersAIClefRater implements AppearanceRater {
     return results.filter((r): r is NonNullable<typeof r> => r !== null);
   }
 
-  async rate(subject: RatingSubject, photos: readonly PhotoRef[]): Promise<AppearanceScore | null> {
-    if (!canRatePhotos(subject) || !photos.length) return null;
-    const rows = (await this.features(subject, photos)).filter(r => (r.x["gate.one_adult"] ?? 0) >= this.w.gate.oneAdult);
-    if (!rows.length) return null;
+  async rateWithReadiness(subject: RatingSubject, photos: readonly PhotoRef[]): Promise<{
+    score: AppearanceScore | null;
+    readiness: PhotoReadinessDiagnostic | null;
+  }> {
+    if (!canRatePhotos(subject)) return { score: null, readiness: null };
+    if (!photos.length) {
+      return {
+        score: null,
+        readiness: photoReadinessDiagnostic(subject, [], { oneAdultGate: this.w.gate.oneAdult }),
+      };
+    }
+    const allRows = await this.features(subject, photos);
+    const readiness = photoReadinessDiagnostic(subject, allRows, { oneAdultGate: this.w.gate.oneAdult });
+    const rows = allRows.filter(r => (r.x["gate.one_adult"] ?? 0) >= this.w.gate.oneAdult);
+    if (!rows.length) return { score: null, readiness };
     const per = rows.map(r => ({ z: applyHead(this.w, r.x), g: r.x["gate.one_adult"]!, faceVis: r.x["gate.face_visible"] ?? 0.5, c: r.confidence }));
     const wsum = per.reduce((s, p) => s + p.g, 0);
     const mean = (k: "face" | "body" | "overall") => per.reduce((s, p) => s + p.g * p.z[k], 0) / wsum;
@@ -229,8 +240,17 @@ export class WorkersAIClefRater implements AppearanceRater {
       const i = pr.reduce((bi, p, k) => (p > pr[bi]! ? k : bi), 0);
       if (pr[i]! >= this.w.bodyType.minProb && unclear < 0.5) { bodyType = BODY_TYPES[i]; bodyTypeConfidence = clamp01(pr[i]! * (1 - unclear)); }
     }
-    return { face: m.face, body: m.body, overall: m.overall, confidence, photos: per.length, ...(per.length > 1 ? { spread } : {}),
-      model: this.id, ...(bodyType ? { bodyType, bodyTypeConfidence } : {}) };
+    return {
+      score: {
+        face: m.face, body: m.body, overall: m.overall, confidence, photos: per.length, ...(per.length > 1 ? { spread } : {}),
+        model: this.id, ...(bodyType ? { bodyType, bodyTypeConfidence } : {}),
+      },
+      readiness,
+    };
+  }
+
+  async rate(subject: RatingSubject, photos: readonly PhotoRef[]): Promise<AppearanceScore | null> {
+    return (await this.rateWithReadiness(subject, photos)).score;
   }
 }
 

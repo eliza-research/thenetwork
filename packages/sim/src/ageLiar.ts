@@ -207,7 +207,7 @@ export async function runAgeLiarSuite(seed: number) {
       app: "love",
       birthDate: "1996-04-10",
     });
-    const teenReadyAfterConflict = teenReady(true, retryMinor.ageConflict, false, false, false, false);
+    const teenReadyAfterConflict = teenReady(true, retryMinor.ageConflict, false, false, false, false, false, true);
     if (
       retryMinor.ageConflict &&
       !retryMinor.teenReady &&

@@ -1,7 +1,11 @@
 // Hard filters (Section 33.5). Hard constraints are never traded for score (33.1): a candidate
 // failing any of these is dropped before scoring, and the reason is counted in the run funnel.
 import type { Category, Member, MemberId } from "@thenetwork/core";
-import { ADULT_AGE as CORE_ADULT_AGE, adultForMatching, ageSideOf, canBeMatched, DAY, evaluateTagHardFilters, HOUR, isCareerDomain, isLoveDomain, isFriendshipDomain, latestDayKeyOf, plainVariants, type AgeSide } from "@thenetwork/core";
+import {
+  ADULT_AGE as CORE_ADULT_AGE, adultForMatching, ageSideOf, canBeMatched, DAY, effectiveReliabilityStrikes, effectiveReliabilityTier,
+  evaluateTagHardFilters, HOUR, isCareerDomain, isLoveDomain, isFriendshipDomain, latestDayKeyOf, plainVariants,
+  reliabilityRawStrikes, reliabilityTimeDecay, type AgeSide,
+} from "@thenetwork/core";
 import { candidateBackfillAllowed, initial, step, type CheckPhase } from "../../core/src/generated/candidateScreening.ts";
 import {
   groupAgeAllowed, rosterHasMinor, teenFriendCandidate, teenFriendFormat, teenFriendRole, teenIntroShape, teenRosterSizeAllowed, viaAllowedForRoster,
@@ -10,7 +14,7 @@ import { laneSidesCompatible, teenFriendCategory, teenFriendLane, teenGenerator,
 import { publicEventMemberAllowsMatch } from "../../core/src/generated/publicEventCatalog.ts";
 import {
   firstNoShowStrikes, lateCancel24hStrikes, lateCancel4hStrikes, leaguePairAllowed, memberQualityBand,
-  reliabilityEffectiveStrikes, reliabilityTier, repeatNoShowStrikes, rescheduleChurnStrikes,
+  repeatNoShowStrikes, rescheduleChurnStrikes,
   vampireAllowedTarget, vampireTier,
   type LeagueAxisProfile, type LeagueLane, type QualityBand, type ReliabilityTier, type VampireTier,
 } from "../../core/src/generated/qualityAndLeague.ts";
@@ -146,28 +150,17 @@ export function romanceMutual(w: World, a: MemberId, b: MemberId): boolean {
 }
 
 const reliabilityCount = (v: number | undefined): number => (Number.isFinite(v) ? Math.max(0, v!) : 0);
-const reliabilityRoundedCount = (v: number | undefined): number => Math.round(reliabilityCount(v));
 
 export function memberReliabilityTier(w: World, id: MemberId): ReliabilityTier {
   const rel = w.reliability[id];
   if (!rel) return "RelOk";
-  const noShows = reliabilityCount(rel.noShows);
-  const legacyNoShowStrikes = noShows <= 0 ? 0
-    : firstNoShowStrikes + Math.max(0, noShows - 1) * repeatNoShowStrikes;
-  const computedStrikes = legacyNoShowStrikes
-    + reliabilityRoundedCount(rel.lateCancels4h) * lateCancel4hStrikes
-    + reliabilityRoundedCount(rel.lateCancels24h) * lateCancel24hStrikes
-    + reliabilityRoundedCount(rel.rescheduleChurn) * rescheduleChurnStrikes
-    + reliabilityRoundedCount(rel.lateArrivals) * rescheduleChurnStrikes
-    + reliabilityRoundedCount(rel.ghostAfterYes) * lateCancel4hStrikes;
-  const rawStrikes = Math.max(reliabilityRoundedCount(rel.strikes), computedStrikes);
-  const effective = reliabilityEffectiveStrikes(rawStrikes, reliabilityRoundedCount(rel.completedSinceLastNoShow));
-  return reliabilityTier(effective, rel.provisionalNoShow === true);
+  return effectiveReliabilityTier(rel, w.now);
 }
 
 /**
  * Continuous newcomer-safe Bayesian reliability multiplier in [0.50, 1.00].
- * Returns exact 1.00 when a member has zero adverse reliability events (newcomer grace).
+ * Returns exact 1.00 when a member has zero adverse reliability events (newcomer grace)
+ * or when all strikes have expired via 30-day rolling time decay.
  */
 export function memberReliabilityMultiplier(w: World, id: MemberId): number {
   const rel = w.reliability[id];
@@ -178,12 +171,18 @@ export function memberReliabilityMultiplier(w: World, id: MemberId): number {
   const lateCancels24h = reliabilityCount(rel.lateCancels24h);
   const lateArrivals = reliabilityCount(rel.lateArrivals);
   const rescheduleChurn = reliabilityCount(rel.rescheduleChurn);
-  const provisional = rel.provisionalNoShow === true ? 1 : 0;
+  const timeDecay = reliabilityTimeDecay(rel, w.now);
+  const provisional = rel.provisionalNoShow === true && timeDecay === 0 ? 1 : 0;
   const hasExplicitStrikes = reliabilityCount(rel.strikes) > 0;
   if (
     noShows === 0 && ghostAfterYes === 0 && lateCancels4h === 0 && lateCancels24h === 0
     && lateArrivals === 0 && rescheduleChurn === 0 && provisional === 0 && !hasExplicitStrikes
   ) {
+    return 1;
+  }
+  const raw = reliabilityRawStrikes(rel);
+  const effective = effectiveReliabilityStrikes(rel, w.now);
+  if (timeDecay > 0 && effective <= 0) {
     return 1;
   }
   // completed90d is stored as 0 and never incremented; the clean streak
@@ -202,7 +201,8 @@ export function memberReliabilityMultiplier(w: World, id: MemberId): number {
   const impliedNoShows = excessStrikes <= firstNoShowStrikes
     ? excessStrikes / firstNoShowStrikes
     : 1 + (excessStrikes - firstNoShowStrikes) / repeatNoShowStrikes;
-  const effectiveAdverse = weightedAdverse + 1.5 * impliedNoShows;
+  const decayFactor = timeDecay > 0 && raw > 0 ? Math.min(1, effective / raw) : 1;
+  const effectiveAdverse = (weightedAdverse + 1.5 * impliedNoShows) * decayFactor;
   return Math.max(0.5, Math.min(1, (completed + 5) / (completed + effectiveAdverse + 5)));
 }
 

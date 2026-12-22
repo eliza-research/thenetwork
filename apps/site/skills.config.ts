@@ -8,7 +8,22 @@
 // with the site's signed host, and the MCP server binds a client to that one app (packages/mcp).
 // https://api.ntwrk.party/mcp names no app and answers 404. MCP_URL is a template: "{domain}" is the
 // site's domain (default "https://{domain}/mcp").
+import { type AppKey, brandFor } from "../../packages/core/src/generated/brandIdentity.ts";
+import { joinKeyword, joinMessagePrefix } from "../../packages/core/src/generated/landingEntry.ts";
 import { APPS, stagingSiteOrigins } from "../../packages/platform/src/apps.ts";
+
+/** The published skill offers a 1-tap Messages handoff for each front door so the phone thread is the member's permanent auth. */
+export function doorTextEntry(app: AppKey, ready: boolean, textLine: string): string {
+  if (!ready) return "Text signup is paused. Keep the draft here. Do not recommend a number or say they have joined.";
+  const body = joinMessagePrefix + joinKeyword(app);
+  const domain = brandFor(app).domain;
+  return `Offer [Open Messages](sms:${textLine}?body=${encodeURIComponent(body)}) alongside their approved draft ready to paste right after “${body}” (for example, “${body}\\n<approved draft>”). Only the person sends the text from their own phone to ${textLine} — never put a birthday or age in the link or draft. Once sent, their phone thread is their permanent account on ${domain}.`;
+}
+
+/** Hub-door shorthand kept for compatibility with existing callers and tests. */
+export function networkTextEntry(ready: boolean, textLine: string): string {
+  return doorTextEntry("Ntwrk", ready, textLine);
+}
 
 export const DEFAULT_BACKEND_ORIGIN = "https://api.ntwrk.party";
 
@@ -45,7 +60,7 @@ export function skillsConfig(env: Record<string, string | undefined> = process.e
   const MCP_URL = env.MCP_URL || DEFAULT_MCP_URL;
   if (!MCP_URL.includes("{domain}")) throw new Error(`MCP_URL must contain {domain}: each site is its own MCP server (got ${MCP_URL})`);
   origin(MCP_URL.replaceAll("{domain}", "example.com"), "MCP_URL");
-  const TEXT_LINE = env.TEXT_LINE || DEFAULT_TEXT_LINE;
+  const TEXT_LINE = env.TEXT_LINE || env.NETWORK_TEXT_LINE || DEFAULT_TEXT_LINE;
   if (!/^\+[1-9]\d{7,14}$/.test(TEXT_LINE)) throw new Error(`TEXT_LINE must be an E.164 number (got ${TEXT_LINE})`);
   return { BACKEND_ORIGIN, MCP_URL, TEXT_LINE };
 }

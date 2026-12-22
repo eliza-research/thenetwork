@@ -13,7 +13,7 @@ import { isUtf8 } from "node:buffer";
 import { dirname, join, relative } from "node:path";
 import { type Plugin, appOpenAiEndpointPath, endpointHost, endpointPath, openAiManifestApp, pluginEndpoint, pluginListsSkill, skillFor } from "../../packages/core/src/generated/agentEntry.ts";
 import { type AppKey, appKeys, brandFor, connectorEndpoint, openaiConnectorEndpoint } from "../../packages/core/src/generated/brandIdentity.ts";
-import { DEFAULT_BACKEND_ORIGIN, DEFAULT_TEXT_LINE } from "./skills.config.ts";
+import { DEFAULT_BACKEND_ORIGIN, DEFAULT_TEXT_LINE, doorTextEntry } from "./skills.config.ts";
 
 const ROOT = join(import.meta.dirname, "../../packages");
 const SOURCE = join(import.meta.dirname, "..");
@@ -57,8 +57,12 @@ function pluginSkills(plugin: Plugin): { skills: string[]; app: (skill: string) 
 
 export const PLUGINS = { openai: pluginSkills("OpenAiPlugin"), claude: pluginSkills("ClaudePlugin") };
 
-const fill = (text: string, mcpUrl: string) =>
-  text.replaceAll("{{BACKEND_ORIGIN}}", DEFAULT_BACKEND_ORIGIN).replaceAll("{{MCP_URL}}", mcpUrl).replaceAll("{{TEXT_LINE}}", DEFAULT_TEXT_LINE);
+const fill = (text: string, mcpUrl: string, app: AppKey) => {
+  const entry = doorTextEntry(app, true, DEFAULT_TEXT_LINE);
+  return text.replaceAll("{{BACKEND_ORIGIN}}", DEFAULT_BACKEND_ORIGIN).replaceAll("{{MCP_URL}}", mcpUrl).replaceAll("{{TEXT_LINE}}", DEFAULT_TEXT_LINE)
+    .replaceAll("{{DOOR_TEXT_ENTRY}}", entry)
+    .replaceAll("{{NETWORK_TEXT_ENTRY}}", entry);
+};
 
 export const OPENAI_EXCLUDED = /slop|\blove\b|dating|\bdates?\b|romantic|romance|orientation/i;
 
@@ -127,12 +131,12 @@ export function build(): Map<string, string> {
   const files = new Map<string, string>();
   for (const [plugin, p] of Object.entries(PLUGINS)) {
     for (const skill of p.skills) {
+      const app = p.app(skill);
       const src = readFileSync(join(SOURCE, SITE[skill], "SKILL.md"), "utf8");
-      let text = fill(src, p.mcpUrl(skill));
+      let text = fill(src, p.mcpUrl(skill), app);
       if (plugin === "openai") text = withoutLove(text);
       if (text.includes("{{")) throw new Error(`${plugin}/${skill}: an unfilled {{placeholder}} is left`);
       if (plugin === "openai" && OPENAI_EXCLUDED.test(text)) throw new Error(`openai/${skill}: slop.date or a dating word ("${text.match(OPENAI_EXCLUDED)![0]}") is still in the copy; extend withoutLove()`);
-      const app = p.app(skill);
       for (const url of plugin === "claude" ? [p.mcpUrl(skill), openAiEndpointUrl(app)] : [p.mcpUrl(skill)]) {
         if (!new RegExp(`${url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w/])`).test(text)) throw new Error(`${plugin}/${skill}: the skill does not name its connector endpoint ${url} (spec/agentEntry.md)`);
       }

@@ -174,8 +174,12 @@ test(
     expect(yield* index.text).toContain("ntwrk-party");
 
     const joinRes = yield* Effect.promise(() => fetch(`${base}/join`, { redirect: "manual" }));
-    expect(joinRes.status).toBe(302);
-    expect(joinRes.headers.get("location")).toBe("/");
+    expect(joinRes.status).toBe(200);
+    expect(joinRes.headers.get("content-type")).toContain("text/html");
+
+    const connectRes = yield* Effect.promise(() => fetch(`${base}/connect`, { redirect: "manual" }));
+    expect(connectRes.status).toBe(200);
+    expect(connectRes.headers.get("content-type")).toContain("text/html");
 
     const retiredSettings = yield* HttpClient.get(`${base}/settings`);
     expect(retiredSettings.status).toBe(404);

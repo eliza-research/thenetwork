@@ -335,7 +335,7 @@ function makePersona(
     hubs: [...hubs],
     verticals: ["love", "friendship"],
     humanOperated: true,
-    bioDisclosure: `Local matchmaker & small-group host in ${cityLabel} (not love here myself — setting up real offline intros).`,
+    bioDisclosure: `Local matchmaker & small-group host in ${cityLabel} (not dating here myself — setting up real offline intros).`,
     status: "active",
     dailyOutboundCap: 10,
     dailyOutboundCount: 0,
@@ -745,8 +745,7 @@ export class ExternalProspectCache {
       if (!t.permanent && opts.nowMs !== undefined && t.suppressUntilMs !== undefined && opts.nowMs >= t.suppressUntilMs) {
         continue;
       }
-      cache.tombstones.set(t.dedupeHash, { ...t });
-      if (t.phoneHash) cache.phoneTombstones.set(t.phoneHash, { ...t });
+      cache.storeStrongestTombstone({ ...t });
     }
     for (const [k, v] of Object.entries(snapshot.personaLocks)) {
       cache.personaLocks.set(k, { ...v });
@@ -826,10 +825,16 @@ export class ExternalProspectCache {
         }
       }
     }
-    while (this.phoneTombstones.size > this.maxEntries) {
-      const oldest = this.phoneTombstones.keys().next().value;
-      if (oldest === undefined) break;
-      this.phoneTombstones.delete(oldest);
+    if (this.phoneTombstones.size > this.maxEntries) {
+      for (const [k, t] of this.phoneTombstones) {
+        if (this.phoneTombstones.size <= this.maxEntries) break;
+        if (!t.permanent) this.phoneTombstones.delete(k);
+      }
+      while (this.phoneTombstones.size > this.maxEntries) {
+        const oldest = this.phoneTombstones.keys().next().value;
+        if (oldest === undefined) break;
+        this.phoneTombstones.delete(oldest);
+      }
     }
   }
 
@@ -1005,6 +1010,90 @@ export class ExternalProspectCache {
     return purged;
   }
 
+  private mergeTombstones(
+    existing: ExternalProspectSuppressionTombstone | undefined,
+    incoming: ExternalProspectSuppressionTombstone
+  ): ExternalProspectSuppressionTombstone {
+    if (!existing) {
+      return incoming.permanent
+        ? {
+            dedupeHash: incoming.dedupeHash,
+            ...(incoming.phoneHash ? { phoneHash: incoming.phoneHash } : {}),
+            city: incoming.city,
+            reason: incoming.reason,
+            suppressedAtMs: incoming.suppressedAtMs,
+            permanent: true,
+          }
+        : { ...incoming };
+    }
+    const phoneHash = incoming.phoneHash ?? existing.phoneHash;
+    const city = existing.city && existing.city !== "unknown" ? existing.city : incoming.city;
+    if (existing.permanent && !incoming.permanent) {
+      return {
+        dedupeHash: existing.dedupeHash,
+        ...(phoneHash ? { phoneHash } : {}),
+        city,
+        reason: existing.reason,
+        suppressedAtMs: existing.suppressedAtMs,
+        permanent: true,
+      };
+    }
+    if (!existing.permanent && incoming.permanent) {
+      return {
+        dedupeHash: incoming.dedupeHash,
+        ...(phoneHash ? { phoneHash } : {}),
+        city: incoming.city && incoming.city !== "unknown" ? incoming.city : existing.city,
+        reason: incoming.reason,
+        suppressedAtMs: incoming.suppressedAtMs,
+        permanent: true,
+      };
+    }
+    if (existing.permanent && incoming.permanent) {
+      return {
+        dedupeHash: existing.dedupeHash,
+        ...(phoneHash ? { phoneHash } : {}),
+        city,
+        reason: existing.reason,
+        suppressedAtMs: Math.min(existing.suppressedAtMs, incoming.suppressedAtMs),
+        permanent: true,
+      };
+    }
+    const suppressUntilMs = Math.max(existing.suppressUntilMs ?? 0, incoming.suppressUntilMs ?? 0);
+    return {
+      dedupeHash: incoming.dedupeHash,
+      ...(phoneHash ? { phoneHash } : {}),
+      city: incoming.city && incoming.city !== "unknown" ? incoming.city : existing.city,
+      reason: incoming.reason,
+      suppressedAtMs: Math.max(existing.suppressedAtMs, incoming.suppressedAtMs),
+      ...(suppressUntilMs > 0 ? { suppressUntilMs } : {}),
+      permanent: false,
+    };
+  }
+
+  private storeStrongestTombstone(incoming: ExternalProspectSuppressionTombstone): ExternalProspectSuppressionTombstone {
+    const existingByDedupe = this.tombstones.get(incoming.dedupeHash);
+    const mergedByDedupe = this.mergeTombstones(existingByDedupe, incoming);
+    this.tombstones.set(mergedByDedupe.dedupeHash, mergedByDedupe);
+    if (mergedByDedupe.phoneHash) {
+      const existingByPhone = this.phoneTombstones.get(mergedByDedupe.phoneHash);
+      const mergedByPhone = this.mergeTombstones(existingByPhone, mergedByDedupe);
+      this.phoneTombstones.set(mergedByDedupe.phoneHash, mergedByPhone);
+      if (mergedByPhone.permanent && !mergedByDedupe.permanent) {
+        const promoted: ExternalProspectSuppressionTombstone = {
+          dedupeHash: mergedByDedupe.dedupeHash,
+          phoneHash: mergedByDedupe.phoneHash,
+          city: mergedByDedupe.city && mergedByDedupe.city !== "unknown" ? mergedByDedupe.city : mergedByPhone.city,
+          reason: mergedByPhone.reason,
+          suppressedAtMs: mergedByPhone.suppressedAtMs,
+          permanent: true,
+        };
+        this.tombstones.set(promoted.dedupeHash, promoted);
+        return promoted;
+      }
+    }
+    return mergedByDedupe;
+  }
+
   private writeTombstone(
     dedupeHash: string,
     phoneHash: string | undefined,
@@ -1013,7 +1102,7 @@ export class ExternalProspectCache {
     nowMs: number,
     permanent: boolean
   ): ExternalProspectSuppressionTombstone {
-    const tombstone: ExternalProspectSuppressionTombstone = {
+    const incoming: ExternalProspectSuppressionTombstone = {
       dedupeHash,
       phoneHash,
       city,
@@ -1022,10 +1111,9 @@ export class ExternalProspectCache {
       ...(permanent ? {} : { suppressUntilMs: nowMs + TTL_SUPPRESSION_COOLDOWN_MS }),
       permanent,
     };
-    this.tombstones.set(dedupeHash, tombstone);
-    if (phoneHash) this.phoneTombstones.set(phoneHash, tombstone);
+    const stored = this.storeStrongestTombstone(incoming);
     this.enforceBounds();
-    return tombstone;
+    return stored;
   }
 }
 
@@ -1431,20 +1519,20 @@ export function buildLoveOpenerScript(params: {
     }
     return clampSms(
       hasExplicitDetail
-        ? `Fair enough${nameClause} — full disclosure, I'm working as a local matchmaker in ${city}, not love here myself. Your note about ${detail} fits someone great I'd love to introduce you to — open to me setting it up?`
-        : `Fair enough${nameClause} — full disclosure, I'm working as a local matchmaker in ${city}, not love here myself. I have someone great I'd love to introduce you to — would you be open to me setting it up?`,
-      `Fair enough${nameClause} — full disclosure, I'm a local matchmaker in ${city} (not love here myself) and have someone great to introduce you to — open to me setting it up?`
+        ? `Fair enough${nameClause} — full disclosure, I'm working as a local matchmaker in ${city}, not dating here myself. Your note about ${detail} fits someone great I'd love to introduce you to — open to me setting it up?`
+        : `Fair enough${nameClause} — full disclosure, I'm working as a local matchmaker in ${city}, not dating here myself. I have someone great I'd love to introduce you to — would you be open to me setting it up?`,
+      `Fair enough${nameClause} — full disclosure, I'm a local matchmaker in ${city} (not dating here myself) and have someone great to introduce you to — open to me setting it up?`
     );
   }
   if (tone === "casual") {
     return clampSms(
-      `hey ${name} — quick heads up so i'm not wasting your time: i'm actually a local matchmaker here in ${city} (not love on here myself). saw your prompt about ${detail} and i've got someone great i'd love to connect you with — mind if i set it up?`,
-      `hey ${name} — full disclosure i'm a local matchmaker in ${city} (not love on here myself) and i've got someone great to connect you with — mind if i set it up?`
+      `hey ${name} — quick heads up so i'm not wasting your time: i'm actually a local matchmaker here in ${city} (not dating on here myself). saw your prompt about ${detail} and i've got someone great i'd love to connect you with — mind if i set it up?`,
+      `hey ${name} — full disclosure i'm a local matchmaker in ${city} (not dating on here myself) and i've got someone great to connect you with — mind if i set it up?`
     );
   }
   return clampSms(
-    `Hi ${name} — quick heads up so I'm transparent: I'm a local matchmaker in ${city} (not love here myself). I noticed your note about ${detail} and have someone great I'd love to introduce you to. Would you be open to me setting it up?`,
-    `Hi ${name} — full disclosure, I'm a local matchmaker in ${city} (not love here myself) and have someone great to introduce you to. Would you be open to me setting it up?`
+    `Hi ${name} — quick heads up so I'm transparent: I'm a local matchmaker in ${city} (not dating here myself). I noticed your note about ${detail} and have someone great I'd love to introduce you to. Would you be open to me setting it up?`,
+    `Hi ${name} — full disclosure, I'm a local matchmaker in ${city} (not dating here myself) and have someone great to introduce you to. Would you be open to me setting it up?`
   );
 }
 
@@ -1466,12 +1554,12 @@ export function buildFriendshipMeetupOpenerScript(params: {
   const time = cleanPhrase(params.timeLabel);
   if (tone === "casual") {
     return clampSms(
-      `hey ${name} — saw you're into ${hobby}. i organize small 4-5 person ${activity} hangs in ${hood} for people new in town or looking to make new friendship (platonic group). doing one ${day} around ${time} — want me to save you a spot?`,
+      `hey ${name} — saw you're into ${hobby}. i organize small 4-5 person ${activity} hangs in ${hood} for people new in town or looking to make new friends (platonic group). doing one ${day} around ${time} — want me to save you a spot?`,
       `hey ${name} — i organize small 4-5 person ${activity} hangs in ${hood} (platonic group). doing one ${day} around ${time} — want me to save you a spot?`
     );
   }
   return clampSms(
-    `Hi ${name} — I noticed you enjoy ${hobby}. I host small 4-5 person ${activity} meetups in ${hood} for people new in town or looking to make new friendship (platonic group). We're meeting ${day} around ${time} — would you like me to save you a spot?`,
+    `Hi ${name} — I noticed you enjoy ${hobby}. I host small 4-5 person ${activity} meetups in ${hood} for people new in town or looking to make new friends (platonic group). We're meeting ${day} around ${time} — would you like me to save you a spot?`,
     `Hi ${name} — I host small 4-5 person ${activity} meetups in ${hood} (platonic group). We're meeting ${day} around ${time} — would you like me to save you a spot?`
   );
 }

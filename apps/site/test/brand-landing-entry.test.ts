@@ -43,7 +43,7 @@ import { renderLanding } from "./render.tsx";
 import { TEXT_LINE } from "../skills.config.ts";
 
 describe("brand identity: shared component set, color rules, and favicon media", () => {
-  test("every site uses the same parts with brand accent tokens, and only career adds the browser join flow", () => {
+  test("every site uses the same parts with brand accent tokens, including the browser join flow on all four open doors", () => {
     const sharedParts: SharedPart[] = [
       "PartMark", "PartHeadline", "PartPrompt", "PartAgentRow", "PartMessages",
       "PartStatus", "PartFooter", "PartLegalText", "PartNotFound",
@@ -53,7 +53,7 @@ describe("brand identity: shared component set, color rules, and favicon media",
         expect(siteUsesPart(app, part), `${app} ${part}`).toBe(true);
         expect(partTokens(app, part)).toEqual(accentTokens(brandFor(app).accent));
       }
-      expect(siteUsesPart(app, "PartJoinFlow"), app).toBe(app === "Career");
+      expect(siteUsesPart(app, "PartJoinFlow"), app).toBe(true);
     }
     expect(markTileFill("GraphMark")).toBe("PrimaryFill");
     expect(markTileFill("HeartMark")).toBe("PrimaryFill");

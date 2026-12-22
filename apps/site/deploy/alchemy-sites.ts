@@ -432,6 +432,8 @@ export function provisionPagesSites(options: {
               APP_ID: site.app,
               SITE_HOST: site.domain,
               BACKEND_ORIGIN: backendOrigin,
+              TELEMETRY_SINK_URL: trimmedEnv(process.env, "TELEMETRY_SINK_URL") ?? new URL("/internal/gtm/telemetry", backendOrigin).toString(),
+              ...(trimmedEnv(process.env, "TELEMETRY_SALT") ? { TELEMETRY_SALT: trimmedEnv(process.env, "TELEMETRY_SALT")! } : {}),
               ...(proxySecret ? { PLATFORM_PROXY_SECRET: proxySecret } : {}),
             },
           });

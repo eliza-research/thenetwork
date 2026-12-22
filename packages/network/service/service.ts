@@ -10,7 +10,7 @@ import { signCalendarToken, verifyCalendarToken } from "@thenetwork/core/runtime
 import { isDeepStrictEqual } from "node:util";
 import {
   APP_TO_DOMAIN, buildMeetupIcs, buildMemberExpectationScript, buildPostEventExternalInviteMessage, buildQualityGatedNetworkInviteScript, canonicalizeTagInput, checkChildcareOrRideshareBoundary, checkExternalEventT24Quorum, DAY, DEFAULT_MATCHMAKER_REGISTRY, DEFAULT_MODEL, dispatchLumaCancelEvent, dispatchLumaCreateEvent, dispatchLumaUpdateGuestStatus, dispatchMeetupCancelEvent, dispatchMeetupCreateEvent, dispatchMeetupPollRsvps, DOMAIN_LABELS, DOMAIN_TO_APP, evaluateOpportunityRoute, EXTERNAL_PROSPECT_QUALITY_FLOOR, externalDefaultMinInNetwork, formatAnchorOrQuorumCancel, frontierJudgeLLM, getCity, getCityIds, HOUR, isCareerDomain, isCity, isLoveDomain, isDevLoopbackUrl, isFriendshipDomain, isFrontierProvider, isFrontierReviewModel, isLoopbackHostname, isMinor, isTagAllowedInContext, judgeLLM, judgeModelOf, LAUNCH_CITIES, LeakGuard, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, privacyScopeForTag, providerKeyPresent, RealClock, recommenderLLM, scoreExternalProspect, TAG_BY_ID, timeZoneOf, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
-  type City, type CityId, type Clock, type DomainId, type ExchangeSubCategory, type ExternalEventDraft, type ExternalEventSource, type ExternalProspectMemberCriteria, type ExternalProspectPlatform, type ExternalProspectRecord, type ExternalRecDomain, type ExternalRecKind, type ExternalSourcingState, type Intent, type LLM, type MemberGender, type MemberId, type MemberWorkModes, type PersonaHealthStatus, type StructuredTagRecord, type TagLaneContext, type VenueCategory, type VenuePriceTier, type VenueRecord, type VenueStatus,
+  type City, type CityId, type Clock, type DomainId, type ExchangeSubCategory, type ExternalEventDraft, type ExternalEventSource, type ExternalProspectMemberCriteria, type ExternalProspectPlatform, type ExternalProspectRecord, type ExternalRecDomain, type ExternalRecKind, type ExternalSourcingState, type Intent, type LLM, type MemberGender, type MemberId, type MemberWorkModes, type ParticipationState, type PersonaHealthStatus, type Preferences, type StructuredTagRecord, type TagLaneContext, type VenueCategory, type VenuePriceTier, type VenueRecord, type VenueStatus,
 } from "@thenetwork/core";
 import type { BufferedTrajectoryWriter } from "@thenetwork/core/trajectory";
 import { isProtectedCulturalFacet, maxActiveTagsPerMember, TAG_FACET_TO_SPEC } from "../../core/src/tags/ontology.ts";
@@ -87,7 +87,18 @@ import { profileReviewFromEnv } from "./profile-review-factory.ts";
 import { profileReadRequest, savedProfileText } from "./profile-read.ts";
 import { step as stepProfileRead } from "@thenetwork/core/rules/savedProfileRead";
 import { profileFactEditMayRead, profileFactEditMayReplay } from "@thenetwork/core/rules/profileFactEdit";
-import { memberCommandOwner } from "./member-command.ts";
+import {
+  firstNoShowStrikes,
+  repeatNoShowStrikes,
+} from "@thenetwork/core/rules/qualityAndLeague";
+import {
+  recordReliabilityChange,
+  RELIABILITY_TIME_DECAY_DAYS,
+  reliabilityNoticeMessage,
+  reliabilityRecoveryInfo,
+  type ReliabilityRecoveryInfo,
+} from "../src/member-reliability.ts";
+import { memberCommandOwner, memberQuestion, publicNetworkAnswer, reliabilityDisputeCommand } from "./member-command.ts";
 import { participationCommand, saveParticipationControl } from "./participation-controls.ts";
 import { agentSignalsOpenCase, handleAgentSignalReview, parseAgentSignals, recordAgentSignals } from "./agent-signals.ts";
 import { turnWatchMetrics } from "./turn-watch.ts";
@@ -99,7 +110,7 @@ import { openTurnAnswer, unavailableReplySent } from "@thenetwork/core/rules/sha
 import { recordSignedTurnReceipt } from "../../core/src/vibe/turnReceiptShell.js";
 import {
   bindTextJoinMember, checkExplicitRoute, checkFallbackRoute, firstContactMayCheckAge, firstContactNoticeAllowed, initial as textJoinInitial, initialRoute,
-  namedOtherApp, networkEnrollmentAllowed, openRouteOpportunityStates, otherAppAllowed, otherAppEnrollment, pendingMatchesApp, preparedCareerTextNamesApp, shouldReadLookingFor,
+  answersServiceOffer, namedOtherApp, networkEnrollmentAllowed, openRouteOpportunityStates, otherAppAllowed, otherAppEnrollment, pendingMatchesApp, preparedCareerTextNamesApp, shouldReadLookingFor,
   sendAgeDecline, shouldReadPendingAnswer, step as stepTextJoin, textJoinKeepsMemberId, birthdayRecorded, joinBirthDateKept, joinTypedAgeKept, type JoinMembership, type MinorNotice,
 } from "@thenetwork/core/rules/textEnrollment";
 import { checkLineAge, checkLineBan, checkLineInviteDecline, checkLineNumberHold, initial as lineGateStart, leaveReply, lineHeldNumberGetsHelp, lineNumberHoldReadNeeded, readLineCommand, safetyAnswerClaims, safetyAppReadNeeded, safetyClaimLeads, safetyCommandClaims, safetyRouteReadNeeded, type LineCommand } from "@thenetwork/core/rules/lineRouting";
@@ -146,7 +157,16 @@ import { peerOpportunityContactRestricted } from "./peer-opportunity-admission.t
 import { parseRescheduleCommand, RESCHEDULE_QUEUE_PREFIX } from "../src/rescheduling.ts";
 import { tzForCity } from "../src/outreach.ts";
 import { interruptionFeedbackAnswer } from "../src/interruption-feedback.ts";
-import { APP_IDS, APPS, DEFAULT_SLA_HOURS, defaultDomainsForBrand, DOMAIN_ALIAS_PATTERNS, isAppId, keywordApp, lookingFor, parseDomainCommand, POWERED_BY, splitNetworkId, stagingSiteOrigins, type AppId, type AppInfo, type DomainCommand } from "@thenetwork/platform/apps";
+import { APP_IDS, APPS, DEFAULT_SLA_HOURS, defaultDomainsForBrand, DOMAIN_ALIAS_PATTERNS, isAppId, keywordApp, enrollmentApps, parseDomainCommand, parseJoinWithDraft, POWERED_BY, splitNetworkId, stagingSiteOrigins, type AppId, type AppInfo, type DomainCommand } from "@thenetwork/platform/apps";
+import { extractSmsAttribution } from "@thenetwork/platform/attribution-tag";
+import { handleGtmBridgeRequest, isBridgeDigestSuppressed, isGtmBridgePath, recordBridgeSuppressionDigest } from "./gtm-bridge.ts";
+import { agePolicySummary, allowMinorsFromEnv, minJoinAgeForPolicy } from "../src/age-launch-policy.ts";
+import {
+  createPgStripeIdentityStore,
+  handleStripeIdentityHttpRequest,
+  STRIPE_IDENTITY_WEBHOOK_PATH,
+  type StripeIdentityStore,
+} from "./stripe-identity.ts";
 import { isPostingCommand } from "../src/jobs.ts";
 import { Accounts, homeCityOf, joinProfileText, JoinReviewRequired, type AccountHooks, type EnrollmentReferral, type ExtraDomainProvisionContext, type HomeInput, type JoinAttributionContext, type JoinHookContext, type MemberHookContext, type TeenAgeFacts, type UpdateMemberDomainsResult, type Who } from "@thenetwork/platform/accounts";
 import {
@@ -160,6 +180,7 @@ import { detectKeyword as platformKeyword, keywordEvent, leaveTarget, type Keywo
 import { devShortcutsAllowed, isProduction, MIN_SECRET_LENGTH, platformEnv, type Env } from "@thenetwork/platform/env";
 import { keyedHash, maskPhone, normalizePhone, safeEqual } from "@thenetwork/platform/phone";
 import { ledgerOptedOut, PgPeopleStore } from "@thenetwork/platform/postgres";
+import { staffAgeCheckCurrent } from "@thenetwork/core/rules/consoleMemberView";
 import { ageOnDay, confirmedUnderage, textUseAllowedAtAge } from "@thenetwork/core/rules/memberAge";
 import type { Membership, PeopleStore, PendingText, Person, SignupBirth } from "@thenetwork/platform/store";
 import { createPublicApi, type HomeHelpVenueAnswer, type HomeHelpVenueRequest, type MemberParticipation, type PublicApi, type PublicApiOptions } from "@thenetwork/platform/api";
@@ -171,7 +192,8 @@ import { PhotoRelayService, PgPhotoRelayStore, type PhotoRelayItem } from "@then
 import { PhotoPages } from "@thenetwork/platform/photo-pages";
 import { photoScreenFromEnv, type PhotoScreen } from "@thenetwork/platform/photo-screen";
 import { PhotoUploadLinks } from "@thenetwork/platform/photo-upload-link";
-import { APPEARANCE_PREFIX, appearanceFacet, type AppearanceScore, type RatingSubject } from "../../engine/src/packs/love/appearance.ts";
+import { APPEARANCE_PREFIX, appearanceFacet, appearanceLeak, type AppearanceScore, type PhotoReadinessDiagnostic, type RatingSubject } from "../../engine/src/packs/love/appearance.ts";
+import { emptyStateCoachingText, parsePhotoReadiness, photoReadinessFacet, photoReadinessFacetId, resolveLovePhotoReadiness } from "./readiness-coaching.ts";
 import { memberExportFacetAllowed, memberExportGatheringsAllowed } from "@thenetwork/core/rules/accountPrivacy";
 import { fetchMediaCapped, PHOTO_APP, PhotoIntake, type PhotoIntakeDeps } from "./photoIntake.ts";
 import { phoneChangeLinkReply, phoneChangeLinkRequest } from "./phone-change-link.ts";
@@ -183,6 +205,8 @@ import { biasAlerts, biasReport, type BiasMember, type StoredBiasReport } from "
 import { weeklyBiasDue } from "@thenetwork/core/rules/weeklyBias";
 import { waitExceedsSla } from "@thenetwork/core/rules/operationsTiming";
 import { applyBaseProfileGrants } from "./base-profile-share.ts";
+import { collectSharedBaseProfile, propagateSharedUpdateToEnabledLanes, syncSharedProfileToTarget, type UnifiedProfileDeps } from "./unified-profile.ts";
+import { ConnectedSourcesService, isValidGoogleCapability, isValidSyncMode, type GoogleConnectCapability } from "./connected-sources.ts";
 import { unshareRevokesGrant } from "@thenetwork/core/rules/baseProfileShare";
 import type { Ban } from "@thenetwork/platform/store";
 import { parseBlooioWebhook, SIGNATURE_HEADER, verifyBlooioSignature } from "@thenetwork/blooio/webhook";
@@ -204,6 +228,7 @@ import { learningConsentContextEndpoint } from "./learning-consent-context-endpo
 import { SUGGESTION_PATH, profileSuggestionEndpoint, type SuggestionIdentityResolver } from "./profile-suggestion-endpoint.ts";
 import { RELAY_PATH, relayClassifierFromEnv, relayEndpoint } from "./relay-endpoint.ts";
 import { jobPostingRoutes } from "./postings.ts";
+import { EmployerEmailVerifier, type EmployerVerifyConfirmResult, type EmployerVerifyStartResult } from "./employer-verification.ts";
 import { applyCareerSearchCommand, namesCareerSearch, careerSearchCommand, careerSearchReplyCurrent, purgeCareerSearchDrafts } from "./career-candidate-search.ts";
 import type { RelayClassifierHook } from "../../engine/src/relay.ts";
 import { qualifiedJudge, readJudgeQualifications, type JudgeQualification } from "./review-qualified.ts";
@@ -293,6 +318,29 @@ export const WEBHOOK_PATH = "/webhooks/blooio";
 export const LUMA_WEBHOOK_PATH = "/webhooks/luma";
 export const WORK_EMAIL_WEBHOOK_PATH = "/webhooks/work-email";
 
+function applyLaunchAgePolicy(apps: Record<AppId, AppInfo>, env: Env): Record<AppId, AppInfo> {
+  const minJoin = minJoinAgeForPolicy(allowMinorsFromEnv(env));
+  const out = {} as Record<AppId, AppInfo>;
+  for (const id of APP_IDS) {
+    const app = apps[id];
+    if (app.minJoinAge >= minJoin) {
+      out[id] = app;
+      continue;
+    }
+    const displayName = app.name === "The Network" ? app.name : app.domain;
+    out[id] = {
+      ...app,
+      minJoinAge: minJoin,
+      brand: {
+        ...app.brand,
+        underAge: `Thanks for your interest in ${displayName}. You need to be at least ${minJoin} to join, so we can't sign you up.`,
+        underAgeEs: `Gracias por tu interés en ${displayName}. Necesitas tener al menos ${minJoin} años para unirte, así que no podemos registrarte. (You need to be at least ${minJoin} to join ${displayName}.)`,
+      },
+    };
+  }
+  return out;
+}
+
 /**
  * STOP, START, HELP and "leave <app>" have one owner: this service, inside the signed turn
  * (POST /internal/turn) or the legacy webhook. The handled turn reports the change as `consent`, and the
@@ -319,8 +367,8 @@ export function turnSecretProblem(env: Record<string, string | undefined> = proc
 }
 /** The tables the service needs (pnpm run db:migrate). */
 const REQUIRED_TABLES = [
-  ...["members", "channel_identities", "facets", "intents", "presence", "edges", "messages", "events", "matching_runs", "staff_audit", "network_state", "opportunities", "review_items", "requests", "bounded_home_help", "bounded_home_help_consent", "bounded_home_help_venue", "monthly_gatherings", "monthly_gathering_rsvps", "monthly_gathering_invitation_reviews", "monthly_gathering_invitees", "monthly_gathering_grouping_reviews", "monthly_gathering_group_members", "monthly_gathering_attendance", "monthly_gathering_followup_choices", "review_judgments", "review_judge_requests", "review_judge_reservations", "venue_visits", "venue_rejections", "meetup_arrivals"].map(t => `network.${t}`),
-  ...["apps", "cities", "networks", "people", "phone_identities", "memberships", "consent_events", "person_blocks", "staff_safety_holds", "report_safety_carryovers", "app_lines", "share_grants", "eliza_notices", "member_invitations", "member_invitation_reviews", "expected_member_invitations", "expected_invitation_contacts", "outbound_recipient_window", "seed_invitation_batches", "seed_invitations", "seed_invitation_attributions", "profile_fact_edit_drafts", "calendar_invites", "venues", "venue_api_cache", "venue_concurrent_holds", "matchmaker_personas", "external_events", "external_event_rsvps", "external_prospects", "external_prospect_suppressions", "external_sourcing_tickets"].map(t => `platform.${t}`),
+  ...["members", "channel_identities", "facets", "intents", "presence", "edges", "messages", "events", "matching_runs", "staff_audit", "network_state", "opportunities", "review_items", "requests", "bounded_home_help", "bounded_home_help_consent", "bounded_home_help_venue", "monthly_gatherings", "monthly_gathering_rsvps", "monthly_gathering_invitation_reviews", "monthly_gathering_invitees", "monthly_gathering_grouping_reviews", "monthly_gathering_group_members", "monthly_gathering_attendance", "monthly_gathering_followup_choices", "employer_email_verifications", "review_judgments", "review_judge_requests", "review_judge_reservations", "venue_visits", "venue_rejections", "meetup_arrivals"].map(t => `network.${t}`),
+  ...["apps", "cities", "networks", "people", "phone_identities", "memberships", "consent_events", "person_blocks", "staff_safety_holds", "report_safety_carryovers", "age_check_carryovers", "app_lines", "share_grants", "eliza_notices", "member_invitations", "member_invitation_reviews", "expected_member_invitations", "expected_invitation_contacts", "outbound_recipient_window", "seed_invitation_batches", "seed_invitations", "seed_invitation_attributions", "profile_fact_edit_drafts", "calendar_invites", "venues", "venue_api_cache", "venue_concurrent_holds", "matchmaker_personas", "external_events", "external_event_rsvps", "external_prospects", "external_prospect_suppressions", "external_sourcing_tickets"].map(t => `platform.${t}`),
 ];
 /** The dev-only key for keyed phone hashes (the platform's own default). Production needs PLATFORM_HASH_KEY. */
 const DEV_HASH_KEY = "dev-only-platform-hash-key";
@@ -335,8 +383,8 @@ const PENDING_MS = DAY;
  */
 const LOOKING_FOR_DISCLOSURE = "Each app you pick will text you about it. Message frequency varies. Message and data rates may apply. Reply STOP to stop, HELP for help.";
 /** The Network's question after a join with no keyword (founder decision 2). */
-export const LOOKING_FOR_ASK = `What are you looking for: friendship, love, work, or all of these? You can pick more than one. ${LOOKING_FOR_DISCLOSURE} ${POWERED_BY}`;
-export const LOOKING_FOR_ASK_MINOR = `What are you looking for? Since you're under 18, I can help you find friendship. Reply FRIENDSHIP to start. ${LOOKING_FOR_DISCLOSURE} ${POWERED_BY}`;
+export const LOOKING_FOR_ASK = `What are you looking for? Reply FRIENDSHIP to join friends.help, LOVE to join slop.date or CAREER to join peon.biz. ALL THREE joins each service. SKIP keeps just The Network. ${LOOKING_FOR_DISCLOSURE} ${POWERED_BY}`;
+export const LOOKING_FOR_ASK_MINOR = `What are you looking for? Since you're under 18, I can help you find friends. Friends.help can suggest activities. Reply FRIENDSHIP to start. SKIP keeps just The Network. ${LOOKING_FOR_DISCLOSURE} ${POWERED_BY}`;
 export const lookingForAsk = (age: number | undefined) => (canBeMatched(age) ? LOOKING_FOR_ASK : LOOKING_FOR_ASK_MINOR);
 const listApps = (apps: AppInfo[]) => apps.map(a => a.domain).join(apps.length === 2 ? " and " : ", ");
 const SKEPTICAL_JOIN_RE = /\b(?:who is this|who are you|what is this|is this (?:a )?(?:scam|spam|bot|legit|real)|why do you need (?:my )?(?:age|birthday|dob|name)|what do you do with my (?:data|info|number)|how did you get my number|are you (?:a )?(?:bot|ai|real))\b/i;
@@ -361,6 +409,10 @@ export interface ServiceOptions {
   profileSuggestionIdentity?: SuggestionIdentityResolver;
   /** Test or host transport for the separately configured calendar authority. */
   calendarFreeBusyFetch?: typeof fetch;
+  /** Test or host transport for connected-source OAuth calls (Eliza Cloud Google vault). */
+  connectedSourcesFetch?: typeof fetch;
+  /** Optional fetch override for Stripe Identity API session creation (tests). */
+  stripeIdentityFetch?: typeof fetch;
   profileSuggestionAuthorization?: SuggestionAuthorization;
   profileSuggestionRevokedOwner?: SuggestionRevokedOwnerResolver;
   profileSuggestionWithdrawalOwner?: SuggestionWithdrawalOwnerResolver;
@@ -456,7 +508,7 @@ export interface RunNetworkExternalMatchmakerTickOptions
 
 export type InboundOutcome =
   | "open" | "handled" | "duplicate" | "unknown_sender" | "ignored" | "ignored_group" | "status" | "reaction" | "safety"
-  | "invite_only" | "join_asked" | "joined" | "under_age" | "stopped" | "left" | "no_network" | "held" | "standing_intents" | "travel_presence" | "solo_events" | "exchange" | "external_fallback" | "member_tags" | "phone_change_link" | "photo_delete" | "photo_add" | AtomicReplyReason;
+  | "membership_status" | "invite_only" | "join_asked" | "joined" | "under_age" | "stopped" | "left" | "no_network" | "held" | "standing_intents" | "travel_presence" | "solo_events" | "exchange" | "external_fallback" | "member_tags" | "phone_change_link" | "photo_delete" | "photo_add" | AtomicReplyReason;
 
 const SIGNED_COMMAND_REPLIES: ReadonlySet<InboundOutcome> = new Set<InboundOutcome>([
   "participation_controls", "travel_presence", "solo_events", "profile_fact_edit", "calendar_invite", "standing_intents", "member_tags", "exchange", "gathering_rsvp", "inbox_updates", "career_candidate_search", "bounded_home_help", "member_invitation_delivery", "phone_change_link", "photo_delete", "photo_add",
@@ -543,7 +595,7 @@ const joinSuffixKind = (segment: string, head: string, appWords: readonly string
  * ("Sounds good, 7 works for me") it is not an age.
  */
 export function parseJoinText(text: string, appWords: readonly string[], nameOk: boolean, dayKey: number): { age?: number; birthDate?: number; unclearDate?: UnclearBirthDate; ageConflict?: boolean; name?: string; homeCity?: CityId; invalidHome?: boolean } {
-  const normalized = text.normalize("NFKC").trim();
+  const normalized = extractSmsAttribution(text).cleanedText.normalize("NFKC").trim();
   const baseFound = birthDateIn(normalized, dayKey);
   const twoDigit = baseFound.birthDate === undefined && !baseFound.unclear ? twoDigitBirthDateIn(baseFound.rest, dayKey) : undefined;
   const found = twoDigit && (twoDigit.birthDate !== undefined || twoDigit.unclear !== undefined) ? twoDigit : baseFound;
@@ -718,11 +770,26 @@ export class NetworkService implements RuntimeHost {
 
   private readonly routePolicy: NetworkRoutePolicy | undefined;
   private readonly calendarScheduling?: CalendarSchedulingBridge;
+  readonly connectedSources: ConnectedSourcesService;
+  private readonly stripeIdentityFetch?: typeof fetch;
+  private readonly stripeIdentityStore: StripeIdentityStore;
   readonly trajectoryWriter?: BufferedTrajectoryWriter;
   readonly fallback: ExternalFallbackOrchestrator;
   readonly externalMatchmaker: ExternalMatchmakerRunner;
   private readonly recentSupplyGapSignals: SupplyGapPocketSignal[] = [];
   private signupAttributionTableExists?: boolean;
+  private readonly pendingJoinDrafts = new Map<string, { app: AppId; draft: string; at: number }>();
+  private readonly pendingLaneConsents = new Map<string, { app: AppId; firstName: string; age: number; homeCity?: City; draft?: string; at: number }>();
+
+  private unifiedProfileDeps(): UnifiedProfileDeps {
+    return {
+      people: this.people,
+      runtimeOfMember: (app, memberId) => this.runtimeOfMember(app, memberId),
+      runtimeFor: app => this.runtimeFor(app),
+      now: () => this.clock.now(),
+      log: this.log,
+    };
+  }
 
   constructor(o: ServiceOptions) {
     this.relayClassifier = o.relayClassifier;
@@ -733,7 +800,7 @@ export class NetworkService implements RuntimeHost {
     this.env = o.env ?? process.env;
     this.judgeModel = judgeModelOf(this.env);
     this.routePolicy = networkRoutePolicy(this.env);
-    this.calendarScheduling = this.routePolicy ? undefined : calendarSchedulingBridgeFromEnv(this.env, () => this.clock.now(), o.calendarFreeBusyFetch);
+    this.calendarScheduling = calendarSchedulingBridgeFromEnv(this.env, () => this.clock.now(), o.calendarFreeBusyFetch);
     this.secret = o.webhookSecret;
     this.consoleToken = o.consoleToken || undefined;
     this.secrets = o.webhookSecrets ?? {};
@@ -744,7 +811,8 @@ export class NetworkService implements RuntimeHost {
     if (turnProblem) throw new Error(turnProblem);
     for (const v of RETIRED_ENV) if (this.env[v]) this.log(`${v} is retired and ignored: STOP, START and HELP are answered inside the signed turn (README "The Eliza seam")`);
     this.apiOptions = o.publicApi;
-    this.apps = o.apps ?? APPS;
+    this.apps = applyLaunchAgePolicy(o.apps ?? APPS, this.env);
+    this.stripeIdentityFetch = o.stripeIdentityFetch;
     const key = this.env.PLATFORM_HASH_KEY ?? (devShortcutsAllowed(this.env) ? DEV_HASH_KEY : undefined);
     if (!key) throw new Error("PLATFORM_HASH_KEY is required in production and outside PLATFORM_ENV=dev");
     this.hashKey = key;
@@ -773,6 +841,29 @@ export class NetworkService implements RuntimeHost {
     });
     // Each parallel network tick holds one advisory-lock connection plus a worker connection, so keep at least 2 * specs.length + 4 to prevent pool self-deadlock.
     this.sql = new SQL({ url: o.url, max: Math.max(8, 2 * specs.length + 4), connection: { application_name: `network-service:${this.instance}` } });
+    this.stripeIdentityStore = createPgStripeIdentityStore({ networkSql: this.sql, platformSql: this.sql });
+    this.connectedSources = new ConnectedSourcesService({
+      sql: this.sql,
+      env: this.env,
+      now: () => this.clock.now(),
+      fetchImpl: o.connectedSourcesFetch,
+      onFactsAccepted: async (personId, sourceApp) => {
+        const memberships = await this.people.memberships(personId);
+        const person = await this.people.getPerson(personId);
+        const age = person?.lowestAge ?? ADULT_AGE;
+        for (const m of memberships) {
+          if (m.app === sourceApp || m.state !== "active") continue;
+          const rt = (await this.runtimeOfMember(m.app, m.memberId)) ?? this.runtimeFor(m.app);
+          if (!rt) continue;
+          await syncSharedProfileToTarget(this.unifiedProfileDeps(), personId, {
+            app: m.app,
+            memberId: m.memberId,
+            runtime: rt,
+            age,
+          }).catch(() => {});
+        }
+      },
+    });
     this.meetup = new PgMeetupStore(this.sql, this.clock);
     this.venueProvider = o.venueProvider !== undefined
       ? (o.venueProvider ?? undefined)
@@ -899,10 +990,14 @@ export class NetworkService implements RuntimeHost {
     });
     this.accounts = new Accounts(this.people, { hashKey: this.hashKey, now: () => this.clock.now(), apps: id => this.apps[id], hooks: this.hooks(), sql: this.sql });
     if (o.notify !== false) this.notify = new Notifier(o.notify ?? new PgNotifyStore(this.sql), { get: personId => this.notifyRecipient(personId) });
+    const hasDedicatedLaneRuntimes = specs.some(s => s.app !== "ntwrk");
     for (const { id, app, city, matchingEnabled } of specs) {
       // Dev only: the stored switch of these networks starts on (a new state); production always starts off.
       const devOn = (o.devMatching ?? []).includes(id);
       if (devOn && !devShortcutsAllowed(this.env)) throw new Error("devMatching is for PLATFORM_ENV=dev only: production matching is turned on by an admin in the console");
+      // Founder Decision #2: ntwrk.party is the hub/account shell, never a separate 4th duplicate matching pool
+      // when dedicated lane runtimes (friendship/love/career) are mounted.
+      const hubPoolDisabled = app === "ntwrk" && hasDedicatedLaneRuntimes;
       const engineLLM = engineJudgeFor(app);
       const calendarLinksEnabled = o.calendarLinks === true || this.env.NETWORK_CALENDAR_REVEAL_LINKS === "1";
       const network = {
@@ -913,13 +1008,14 @@ export class NetworkService implements RuntimeHost {
           ? { calendarLinkFor: (opp: Parameters<NonNullable<NetworkOptions["calendarLinkFor"]>>[0], recipient: MemberId) => this.calendarLinkFor(app, opp, recipient) }
           : {}),
         judgeReviewer: judgeFor(app)?.reviewer ?? REVIEW_JUDGE_REVIEWER,
-        ...(devOn ? { matchingEnabled: true } : {}),
+        allowMinors: allowMinorsFromEnv(this.env),
+        ...(devOn && !hubPoolDisabled ? { matchingEnabled: true } : {}),
       };
       // The homes this network owns (runtimeForHome): its own city, and for the app's first network
       // every home that no network of the app serves.
       const mine = specs.filter(x => x.app === app);
       const cities = conversationCities().filter(c => (mine.find(x => x.city === c) ?? mine[0])?.id === id);
-      this.runtimes.set(id, new NetworkRuntime(this, { id, app: this.apps[app], city, cities, matchingAllowed: matchingEnabled ?? true, network, calendarScheduling: this.calendarScheduling, adapter: o.adapter }));
+      this.runtimes.set(id, new NetworkRuntime(this, { id, app: this.apps[app], city, cities, matchingAllowed: hubPoolDisabled ? false : (matchingEnabled ?? true), network, calendarScheduling: this.calendarScheduling, adapter: o.adapter }));
     }
     this.photoBaseUrl = o.photoBaseUrl ?? this.env.PHOTO_VIEW_BASE_URL ?? undefined;
     this.photos = new PhotoService({
@@ -928,6 +1024,7 @@ export class NetworkService implements RuntimeHost {
       eligible: (personId, app, tx) => this.verifiedAdult(personId, app, tx),
       banned: (personId, tx) => this.personBanned(personId, tx),
       onRating: (personId, app, score, subject, selected) => this.writeRating(personId, app, score, subject, selected),
+      onReadiness: (personId, app, diagnostic, subject, selected) => this.writePhotoReadiness(personId, app, diagnostic, subject, selected),
       onRemoved: (personId, app) => this.dropRatings(personId, app),
     });
     this.photoRelay = new PhotoRelayService({
@@ -1131,6 +1228,7 @@ export class NetworkService implements RuntimeHost {
   private async invitationRecipientMayRedeem(tx: SQL, app: AppId, to: string): Promise<boolean> {
     const accounts = this.accountsFor(tx);
     return !await accounts.held(to) && !await accounts.banned(to) && !await accounts.store.isSuppressed(accounts.phoneHash(to))
+      && !await isBridgeDigestSuppressed(tx, this.env, "phone", to, this.clock.now())
       && resolveConsent(await accounts.store.lastConsent(to, app)) !== "opted_out";
   }
 
@@ -1138,7 +1236,9 @@ export class NetworkService implements RuntimeHost {
     const accounts = this.accountsFor(tx);
     const phone = await accounts.store.findPhone(to);
     if (normalizePhone(to) !== to || phone?.personId || phone?.hold || await accounts.banned(to)
-      || await accounts.store.isSuppressed(accounts.phoneHash(to)) || resolveConsent(await accounts.store.lastConsent(to, app)) === "opted_out") return false;
+      || await accounts.store.isSuppressed(accounts.phoneHash(to))
+      || await isBridgeDigestSuppressed(tx, this.env, "phone", to, this.clock.now())
+      || resolveConsent(await accounts.store.lastConsent(to, app)) === "opted_out") return false;
     const age = await accounts.lowestAge(to, undefined);
     return age === undefined || canJoin(age);
   }
@@ -1302,6 +1402,8 @@ export class NetworkService implements RuntimeHost {
     const ran: NetworkRuntime[] = [];
     for (const rt of this.runtimes.values()) if (await rt.tick()) ran.push(rt);
     if (ran.length) await this.reviewJudgeTick(ran);
+    await this.connectedSources.refreshDueContinuousGoogleSources()
+      .catch(e => this.log(`[connected-sources] continuous refresh waits: ${(e as Error).message}`));
     await this.purge();
     return ran.length > 0;
   }
@@ -1374,7 +1476,7 @@ export class NetworkService implements RuntimeHost {
       await this.homeHelpVenue().purgeExpired(tx, app);
     }).catch(() => this.log(`[purge] home-help plans failed (${rt.id})`));
     if (rt.net.allowedCategories.has("help")) await this.projectHomeHelpConsent(rt).catch(() => this.log(`[home-help] consent projection waits (${rt.id})`));
-    if (rt.app.id === "ntwrk" && rt.city === "nyc") {
+    if (isAppId(rt.app.id) && isCity(rt.city)) {
       await queueReviewedGatheringInvitations(rt, tx => this.accountsFor(tx), () => this.clock.now())
         .catch(() => this.log(`[gathering] invitation projection waits (${rt.id})`));
       await queueGatheringNotices(rt, tx => this.accountsFor(tx), () => this.clock.now())
@@ -1387,6 +1489,9 @@ export class NetworkService implements RuntimeHost {
       if (expired) this.log(`[alert] review SLA ${rt.id}: ${expired} selected photo(s) expired unsent before a review`);
     }
     if (PHOTO_APPS.includes(rt.app.id)) await this.weeklyBias(rt);
+    if (rt.matchingAllowed && rt.net.matchingEnabled() && this.readinessCoachingEnabled()) {
+      await this.proactiveReadinessCoachingTick(rt).catch(e => this.log(`[readiness-coaching] pass waits (${rt.id}): ${(e as Error).message}`));
+    }
     if (this.externalFallbackEnabled()) {
       await this.proactiveColdStartFallbackTick(rt).catch(e => this.log(`[fallback] proactive cold-start pass waits (${rt.id}): ${(e as Error).message}`));
       await this.proposeWarmSharedExternalEventPeers(rt).catch(e => this.log(`[fallback] warm shared event peers pass waits (${rt.id}): ${(e as Error).message}`));
@@ -1409,6 +1514,227 @@ export class NetworkService implements RuntimeHost {
   private externalFallbackEnabled(): boolean {
     const raw = this.env.NETWORK_EXTERNAL_FALLBACK?.trim().toLowerCase();
     return raw === "1" || raw === "true";
+  }
+
+  private readinessCoachingEnabled(): boolean {
+    const raw = this.env.NETWORK_READINESS_COACHING?.trim().toLowerCase();
+    return raw === "1" || raw === "true";
+  }
+
+  /**
+   * Evaluate empty-state and photo-readiness coaching for one verified adult member using
+   * `photoReadinessDiagnostic` and `classifyEmptyStateRemedy` (`ConsentNetwork.coldStartRemedyFor`).
+   * Never runs for minors or held/inactive members, and never exposes aesthetic scores.
+   */
+  async evaluateMemberReadinessCoaching(
+    rt: NetworkRuntime,
+    memberId: MemberId,
+    opts: { densityTier?: "sparse" | "medium" | "dense"; reason?: string } = {},
+  ): Promise<{
+    remedy: ReturnType<NetworkRuntime["net"]["coldStartRemedyFor"]>;
+    photoDiagnostic: PhotoReadinessDiagnostic | null;
+    text: string | null;
+  }> {
+    const now = this.clock.now();
+    const appId = rt.app.id;
+    const loaded = await rt.scoped(async tx => {
+      await tx`select set_config('app.age_as_of', ${new Date(now).toISOString()}, true)`;
+      const [member] = await tx<(AgeRow & {
+        id: string;
+        person_id: string | null;
+        age: number | null;
+        account_status: string;
+        opted_out: boolean;
+        minor_signal_at: Date | null;
+        banned: boolean | null;
+        staff_held: boolean | null;
+        report_held: boolean | null;
+        age_conflict: boolean | null;
+      })[]>`
+        select m.id, m.person_id::text as person_id, coalesce(a.age, m.age) as age, a.age as matching_age,
+          m.account_status, m.opted_out, a.minor_signal_at, a.banned, a.staff_held, a.report_held,
+          (greatest(a.birth_lower, a.floor_birth_lower) is not null
+            and least(a.birth_upper, a.floor_birth_upper) is not null
+            and greatest(a.birth_lower, a.floor_birth_lower) >= least(a.birth_upper, a.floor_birth_upper)) as age_conflict,
+          ${birthColumns(tx)}
+        from network.members m
+        left join platform.matching_ages a on a.app_id = m.app_id and a.member_id = m.id
+        where m.app_id = ${appId} and m.id = ${memberId}
+        limit 1`;
+      if (!member) return undefined;
+      const [facets, intents, photoCountRows] = await Promise.all([
+        tx<{ id: string; tags: string[]; value: string; privacy_scope: string }[]>`
+          select id, tags, value, privacy_scope from network.facets
+          where app_id = ${appId} and member_id = ${memberId} and status = 'confirmed'`,
+        tx<{ id: string }[]>`
+          select id from network.intents
+          where app_id = ${appId} and member_id = ${memberId} and status = 'active'
+          order by created_at desc, id limit 1`,
+        appId === "love" && member.person_id
+          ? tx<{ n: number }[]>`
+              select count(*)::int as n from platform.photos
+              where person_id = ${member.person_id}::uuid and app_id = ${appId}
+                and stored_at is not null and deleted_at is null`.catch(() => [{ n: 0 }])
+          : Promise.resolve([{ n: 0 }]),
+      ]);
+      return { member, facets, intentId: intents[0]?.id ?? `${memberId}:active`, storedPhotoCount: Number(photoCountRows[0]?.n ?? 0) };
+    });
+    if (!loaded) return { remedy: null, photoDiagnostic: null, text: null };
+    const { member, facets, intentId, storedPhotoCount } = loaded;
+    if (
+      member.account_status !== "active"
+      || member.opted_out
+      || member.minor_signal_at != null
+      || member.banned === true
+      || member.staff_held === true
+      || member.report_held === true
+      || member.age_conflict === true
+      || birthFieldsOf(member, now).ageConflict === true
+    ) {
+      return { remedy: null, photoDiagnostic: null, text: null };
+    }
+    const age = effectiveAgeOf(member, now) ?? member.age ?? undefined;
+    if (!canBeMatched(age) || isMinor(age ?? 0)) {
+      return { remedy: null, photoDiagnostic: null, text: null };
+    }
+    const readinessFacet = facets.find(f => f.id === photoReadinessFacetId(memberId));
+    const storedDiagnostic = readinessFacet ? parsePhotoReadiness(readinessFacet.tags ?? []) : undefined;
+    const ageVerified = !!member.person_id && await this.verifiedAdult(member.person_id, appId).catch(() => false);
+    const photoDiagnostic = appId === "love"
+      ? resolveLovePhotoReadiness({ age, ageVerified, storedPhotoCount, storedDiagnostic })
+      : null;
+    const photoReadinessIssues = Boolean(photoDiagnostic && !photoDiagnostic.ready);
+    const reason = opts.reason ?? "no_candidates";
+    const remedy = await rt.readState(net => net.coldStartRemedyFor(intentId, memberId, reason, {
+      appId,
+      ...(isCity(rt.city) ? { city: rt.city } : {}),
+      ...(opts.densityTier ? { densityTier: opts.densityTier } : {}),
+      ...(photoReadinessIssues ? { photoReadinessIssues: true } : {}),
+    }));
+    const rawText = emptyStateCoachingText(remedy, photoDiagnostic);
+    if (!rawText || appearanceLeak(rawText) !== null) {
+      return { remedy, photoDiagnostic, text: null };
+    }
+    const privateFactValues = facets
+      .filter(f => f.privacy_scope === "agent_private" && f.id !== photoReadinessFacetId(memberId) && f.id !== `${memberId}:appearance` && typeof f.value === "string" && f.value.trim().length >= 4)
+      .map(f => f.value.trim());
+    const memberGuard = new LeakGuard({ forbidden: privateFactValues, facts: privateFactValues, canaries: [], contacts: true });
+    if (memberGuard.check(rawText, { exceptOwner: memberId }).length > 0) {
+      return { remedy, photoDiagnostic, text: null };
+    }
+    return { remedy, photoDiagnostic, text: rawText };
+  }
+
+  /**
+   * Proactive readiness coaching tick: delivers helpful, non-judgmental coaching (photo readiness,
+   * intent clarity, facet enrichment, or step-ahead recalibration) to verified adult members facing
+   * empty-state blockers, throttled to at most one nudge per remedy kind per 7 days.
+   */
+  async proactiveReadinessCoachingTick(
+    rt: NetworkRuntime,
+    opts: { minWaitHours?: number; photoOnly?: boolean } = {},
+  ): Promise<number> {
+    if (!isCity(rt.city)) return 0;
+    const appId = rt.app.id;
+    if (opts.photoOnly && appId !== "love") return 0;
+    const now = this.clock.now();
+    const minWaitHours = opts.minWaitHours ?? 24;
+    const city = rt.city as City;
+    const { activeMembers, activeGatheringMembers } = await rt.scoped(async tx => {
+      await tx`select set_config('app.age_as_of', ${new Date(now).toISOString()}, true)`;
+      const [rows, gatheringRows] = await Promise.all([
+        tx<(AgeRow & {
+          id: string;
+          joined_at: Date | null;
+          age: number | null;
+          unanswered_proactive: number;
+          participation_state: ParticipationState;
+          participation_window: unknown;
+          prefs: Partial<Preferences> | null;
+          minor_signal_at: Date | null;
+          banned: boolean | null;
+          staff_held: boolean | null;
+          report_held: boolean | null;
+          age_conflict: boolean | null;
+        })[]>`
+          select m.id, m.joined_at, coalesce(a.age, m.age) as age, a.age as matching_age,
+            m.unanswered_proactive, m.participation_state, m.participation_window, m.prefs,
+            a.minor_signal_at, a.banned, a.staff_held, a.report_held,
+            (greatest(a.birth_lower, a.floor_birth_lower) is not null
+              and least(a.birth_upper, a.floor_birth_upper) is not null
+              and greatest(a.birth_lower, a.floor_birth_lower) >= least(a.birth_upper, a.floor_birth_upper)) as age_conflict,
+            ${birthColumns(tx)}
+          from network.members m
+          left join platform.matching_ages a on a.app_id = m.app_id and a.member_id = m.id
+          where m.app_id = ${appId}
+            and m.home_city = ${city}
+            and m.account_status = 'active'
+            and not m.opted_out
+            and not (m.participation_state = 'paused' and m.participation_window is null)
+            and not coalesce((m.prefs->>'onlyWhenAsked')::boolean, false)
+            and a.minor_signal_at is null
+            and not coalesce(a.banned, false)
+            and not coalesce(a.staff_held, false)
+            and not coalesce(a.report_held, false)
+          order by m.joined_at asc nulls last, m.id asc`,
+        tx<{ member_id: string }[]>`
+          select distinct r.member_id
+          from network.monthly_gathering_rsvps r
+          join network.monthly_gatherings g
+            on g.app_id = r.app_id and g.id = r.gathering_id and g.revision = r.revision
+          where r.app_id = ${appId} and r.choice <> 'withdrawn' and g.ends_at > ${new Date(now)}
+        `.catch(() => []),
+      ]);
+      return {
+        activeMembers: rows,
+        activeGatheringMembers: new Set(gatheringRows.map(r => r.member_id)),
+      };
+    });
+    if (activeMembers.length === 0) return 0;
+    const activeOppMembers = new Set<string>();
+    for (const opp of rt.net.opps.values()) {
+      if (opp.stage === "probing" || opp.stage === "scheduled" || opp.stage === "review") {
+        for (const p of opp.participants) activeOppMembers.add(p);
+      }
+    }
+    const busyAwaitingKinds = new Set(["probe", "booked", "confirmation", "checkin", "gathering", "feedback"]);
+    const awaitingMembers = new Set<string>(
+      rt.net.memberList().filter(m => m.awaiting !== undefined && busyAwaitingKinds.has(m.awaiting.kind)).map(m => m.id),
+    );
+    const adultCount = activeMembers.filter(m => {
+      const a = effectiveAgeOf(m, now) ?? m.age ?? 0;
+      return canBeMatched(a) && !isMinor(a) && m.age_conflict !== true && birthFieldsOf(m, now).ageConflict !== true;
+    }).length;
+    const densityTier: "sparse" | "medium" | "dense" = adultCount < 10 ? "sparse" : adultCount < 40 ? "medium" : "dense";
+    const weekBucket = Math.floor(now / (7 * DAY));
+    let delivered = 0;
+    for (const member of activeMembers) {
+      const memberId = member.id as MemberId;
+      if (effectiveParticipation(member, now).state === "paused") continue;
+      if (member.prefs?.onlyWhenAsked === true) continue;
+      if (activeOppMembers.has(memberId) || activeGatheringMembers.has(memberId) || awaitingMembers.has(memberId)) continue;
+      if ((member.unanswered_proactive ?? 0) >= 2) continue;
+      if (member.age_conflict === true || birthFieldsOf(member, now).ageConflict === true) continue;
+      const age = effectiveAgeOf(member, now) ?? member.age ?? 0;
+      if (!canBeMatched(age) || isMinor(age)) continue;
+      const joinedAtMs = member.joined_at instanceof Date ? member.joined_at.getTime() : member.joined_at ? Date.parse(String(member.joined_at)) : NaN;
+      if (!Number.isFinite(joinedAtMs)) continue;
+      if (Math.floor((now - joinedAtMs) / HOUR) < minWaitHours) continue;
+      const evaluation = await this.evaluateMemberReadinessCoaching(rt, memberId, { densityTier });
+      if (!evaluation.remedy || !evaluation.text) continue;
+      if (evaluation.remedy.stage !== "readiness_coaching") continue;
+      if (opts.photoOnly && evaluation.remedy.remedyKind !== "photo_readiness_coaching") continue;
+      const sendId = `readiness_coach:${appId}:${memberId}:${evaluation.remedy.remedyKind}:${weekBucket}`;
+      const alreadySent = await rt.scoped(tx => tx<{ id: string }[]>`
+        select id from network.messages where app_id = ${appId} and id = ${sendId} limit 1
+      `).then(rows => rows.length > 0).catch(() => false);
+      if (alreadySent) continue;
+      await rt.unitOfWork(() => {
+        rt.system(memberId, sendId, evaluation.text!, "proactive", "readiness_coaching");
+      }).catch(() => {});
+      delivered++;
+    }
+    return delivered;
   }
 
   private externalMatchmakerAutonomousEnabled(): boolean {
@@ -2488,6 +2814,8 @@ export class NetworkService implements RuntimeHost {
 
   private async inboxUpdateOutcomes(tx: SQL, personId: string, app: AppId, items: InboxItem[], passesLeakGate: (summary: string) => boolean): Promise<Map<string, ConnectorUpdateOutcome>> {
     if (!items.length) return new Map();
+    const now = this.clock.now();
+    await tx`select set_config('app.age_as_of', ${new Date(now).toISOString()}, true)`;
     const subjects = items.map(item => {
       const messageId = item.deliveryId?.startsWith("net:") ? item.deliveryId.slice(4) : undefined;
       const suffix = messageId ? `#${messageId}` : undefined;
@@ -2510,7 +2838,6 @@ export class NetworkService implements RuntimeHost {
       join platform.matching_ages a on a.app_id=m.app_id and a.member_id=m.id
       left join platform.people p on p.id=m.person_id
       where m.app_id=${app} and m.person_id=${personId}::uuid`;
-    const now = this.clock.now();
     const readerMatchable = !!reader && canBeMatched(effectiveAgeOf(reader, now));
     const teen = new Map<string, { status: StoredTeenStatus; minor: boolean }>();
     for (const id of new Set(rows.map(row => row.opportunity_id).filter((x): x is string => !!x))) {
@@ -2855,12 +3182,24 @@ export class NetworkService implements RuntimeHost {
       commitExistingBrowserBirth: (ctx, at) => this.commitExistingBrowserBirth(ctx, at),
       onStop: ctx => this.stopped(ctx.app, ctx.personId, "global"),
       onForget: async (ctx, reason) => {
+        if (reason === "account_erasure" && ctx.e164) {
+          await recordBridgeSuppressionDigest(this.sql, this.env, {
+            channel: "phone",
+            rawContact: ctx.e164,
+            source: "network",
+            reason: "deleted",
+            permanent: true,
+            phoneHash: this.phoneKey(ctx.e164),
+            atMs: this.clock.now(),
+          }).catch(() => {});
+        }
         const endsAccess = forgetEndsAppAccess(reason === "join_failed");
         if (endsAccess && !(await this.personBanned(ctx.personId))) await this.photos.deleteFor(ctx.personId, ctx.app.id);
         await this.forget(ctx.app, ctx.memberId, reason === "leave" ? ctx.personId : undefined);
         if (endsAccess) for (const f of this.forgetListeners) await f(ctx);
       },
       onEraseAccount: async personId => {
+        await this.connectedSources.erasePerson(personId).catch(e => this.log(`[connected-sources] erase failed: ${(e as Error).message}`));
         if (this.trajectoryWriter) {
           await this.trajectoryWriter.shredPerson(personId).catch(e => this.log(`[trajectory] shred failed: ${(e as Error).message}`));
         }
@@ -3566,6 +3905,166 @@ export class NetworkService implements RuntimeHost {
       onManageDomains: ctx => this.manageMemberDomains(ctx),
       home: ctx => this.memberHome(ctx),
       onHome: (ctx, input) => this.correctHome(ctx, input),
+      onEmployerVerifyStart: async (ctx, input) => {
+        const rt = await this.runtimeOfMember(ctx.app.id, ctx.memberId) ?? this.runtimeFor(ctx.app.id);
+        if (!rt) return { ok: false, error: "not_ready" };
+        return this.startEmployerEmailVerification(rt, ctx.memberId as MemberId, input);
+      },
+      onEmployerVerifyConfirm: async (ctx, input) => {
+        const rt = await this.runtimeOfMember(ctx.app.id, ctx.memberId) ?? this.runtimeFor(ctx.app.id);
+        if (!rt) return { ok: false, error: "not_ready" };
+        return this.confirmEmployerEmailVerification(rt, ctx.memberId as MemberId, input, ctx.personId);
+      },
+      onListSources: async ({ personId }) => {
+        const [sources, pendingBatches] = await Promise.all([
+          this.connectedSources.listSources(personId),
+          this.connectedSources.listPendingBatches(personId),
+        ]);
+        return {
+          sources: sources.map(s => ({
+            id: s.id,
+            provider: s.provider,
+            scopes: s.scopes,
+            syncMode: s.syncMode,
+            status: s.status,
+            lastSyncedAt: s.lastSyncedAt !== null ? new Date(s.lastSyncedAt).toISOString() : null,
+          })),
+          pendingBatches: pendingBatches.map(b => ({
+            batchId: b.batchId,
+            app: b.app,
+            revision: b.revision,
+            expiresAt: new Date(b.expiresAt).toISOString(),
+            pendingCount: b.pendingCount,
+          })),
+        };
+      },
+      onStartGoogleSource: async ({ personId, e164, app, siteOrigin }, input) => {
+        if (input.capabilities && !input.capabilities.every(isValidGoogleCapability)) {
+          return { ok: false, error: "invalid" };
+        }
+        if (input.syncMode !== undefined && !isValidSyncMode(input.syncMode)) {
+          return { ok: false, error: "invalid" };
+        }
+        const started = await this.connectedSources.startGoogleConnect({
+          personId,
+          e164,
+          app,
+          siteOrigin,
+          capabilities: input.capabilities as GoogleConnectCapability[] | undefined,
+          syncMode: input.syncMode,
+          returnPath: input.returnPath,
+        });
+        if (!started.ok) return started;
+        return {
+          ok: true,
+          url: started.url,
+          source: {
+            id: started.source.id,
+            provider: started.source.provider,
+            scopes: started.source.scopes,
+            syncMode: started.source.syncMode,
+            status: started.source.status,
+            lastSyncedAt: started.source.lastSyncedAt !== null ? new Date(started.source.lastSyncedAt).toISOString() : null,
+          },
+        };
+      },
+      onCompleteGoogleSource: async ({ personId, e164, app }, input) => {
+        const completed = await this.connectedSources.completeGoogleConnect({
+          personId,
+          e164,
+          app,
+          connectionId: input.connectionId,
+          timezone: input.timezone,
+        });
+        if (!completed.ok) return completed;
+        return {
+          ok: true,
+          status: completed.status,
+          batchId: completed.batchId,
+          suggestionCount: completed.suggestionCount,
+          ...(completed.scanError ? { scanError: completed.scanError } : {}),
+          source: {
+            id: completed.source.id,
+            provider: completed.source.provider,
+            scopes: completed.source.scopes,
+            syncMode: completed.source.syncMode,
+            status: completed.source.status,
+            lastSyncedAt: completed.source.lastSyncedAt !== null ? new Date(completed.source.lastSyncedAt).toISOString() : null,
+          },
+        };
+      },
+      onSyncGoogleSource: async ({ personId, e164, app }, input) => {
+        const synced = await this.connectedSources.syncGoogleConnect({
+          personId,
+          e164,
+          app,
+          connectionId: input.connectionId,
+          timezone: input.timezone,
+        });
+        if (!synced.ok) return synced;
+        return {
+          ok: true,
+          status: synced.status,
+          batchId: synced.batchId,
+          suggestionCount: synced.suggestionCount,
+          ...(synced.scanError ? { scanError: synced.scanError } : {}),
+          source: {
+            id: synced.source.id,
+            provider: synced.source.provider,
+            scopes: synced.source.scopes,
+            syncMode: synced.source.syncMode,
+            status: synced.source.status,
+            lastSyncedAt: synced.source.lastSyncedAt !== null ? new Date(synced.source.lastSyncedAt).toISOString() : null,
+          },
+        };
+      },
+      onUpdateSourceSyncMode: async ({ personId, sourceId }, syncMode) => {
+        if (!isValidSyncMode(syncMode)) return null;
+        const updated = await this.connectedSources.updateSyncMode(personId, sourceId, syncMode);
+        if (!updated) return null;
+        return {
+          id: updated.id,
+          provider: updated.provider,
+          scopes: updated.scopes,
+          syncMode: updated.syncMode,
+          status: updated.status,
+          lastSyncedAt: updated.lastSyncedAt !== null ? new Date(updated.lastSyncedAt).toISOString() : null,
+        };
+      },
+      onDisconnectSource: async ({ personId, e164, sourceId }) => this.connectedSources.disconnectSource(personId, sourceId, true, e164),
+      onStartIdentityVerification: async (req, ctx) =>
+        (await handleStripeIdentityHttpRequest(req, {
+          store: this.stripeIdentityStore,
+          authenticateSession: async () => ({
+            personId: ctx.personId,
+            appId: ctx.appId,
+            ...(ctx.memberId ? { memberId: ctx.memberId as MemberId } : {}),
+          }),
+          env: this.env,
+          now: () => this.clock.now(),
+          fetchFn: this.stripeIdentityFetch,
+        })) ?? Response.json({ ok: false, error: "not_found" }, { status: 404 }),
+      onGetSuggestionBatch: async ({ personId, app, batchId }) => {
+        const batch = await this.connectedSources.getSuggestionBatch(personId, app, batchId);
+        if (!batch) return null;
+        return {
+          id: batch.id,
+          revision: batch.revision,
+          expiresAt: new Date(batch.expiresAt).toISOString(),
+          suggestions: batch.suggestions.map(s => ({
+            id: s.id,
+            source: s.source,
+            observedAt: new Date(s.observedAt).toISOString(),
+            kind: s.kind,
+            value: s.value,
+            tags: s.tags,
+            confidence: s.confidence,
+            scope: s.scope,
+          })),
+        };
+      },
+      onDecideSuggestionBatch: async ({ personId, app, batchId }, input) =>
+        this.connectedSources.decideSuggestionBatch(personId, app, { batchId, revision: input.revision, decisions: input.decisions }),
       homeHelpVenue: (app, who, input) => this.privateHomeHelpVenue(app, who, input),
       calendarInvite: async (app, code) => (await this.runtimeFor(app.id)?.scoped(tx => requestedCalendarFile(tx, this.accountsFor(tx), app, code, () => this.clock.now())))
         ?? Response.json({ ok: false, error: "not_found" }, { status: 404, headers: { "cache-control": "no-store" } }),
@@ -3598,11 +4097,14 @@ export class NetworkService implements RuntimeHost {
     const profileApp = dedicated ? undefined : profileReadRequest(ev.text, this.apps)?.app;
     const survey = dedicated ? undefined : interruptionFeedbackAnswer(ev.text);
     const surveyApp = survey && isAppId(survey.app) ? survey.app : undefined;
-    const keywordApp = dedicated || profileApp || surveyApp ? undefined : this.namedApp(ev.text);
+    const intent = !ev.mediaUrls?.length ? memberQuestion(ev.text) : undefined;
+    const bareChoice = intent?.kind === "choice" && "bare" in intent && intent.bare === true;
+    const namesNetwork = !!this.inboundTurn() && (intent?.namedNetwork || (intent?.kind === "choice" && !bareChoice));
+    const keywordApp = dedicated || profileApp || surveyApp ? undefined : namesNetwork ? "ntwrk" : this.namedApp(ev.text);
     const e164 = normalizePhone(ev.from);
     const bare = lower(ev.text.trim()).replace(/[.!?]+$/, "");
     const pendingEnrollmentAnswer = !!keywordApp && (bare === keywordApp || bare === publicAppId(keywordApp)) && !!this.runtimeFor(keywordApp)
-      && lookingFor(ev.text).includes(keywordApp) && !!e164 && !!await this.pendingOf(e164, "looking_for", "ntwrk")
+      && enrollmentApps(ev.text).includes(keywordApp) && !!e164 && !!await this.pendingOf(e164, "looking_for", "ntwrk")
       && !!await this.accounts.activeMembership(this.apps.ntwrk, { e164, personId: null });
     const explicitFacts = { dedicated: !!dedicated, profileApp: !!profileApp, surveyApp: !!surveyApp, pendingEnrollmentAnswer, appKeyword: !!keywordApp };
     const explicit = checkExplicitRoute(initialRoute, explicitFacts);
@@ -3635,6 +4137,17 @@ export class NetworkService implements RuntimeHost {
       && pending !== undefined && pending.age !== null && !pending.name
       && joinNameAnswer(ev.text, this.appWords(), pendingDayKey);
     const safetyApp = await this.safetyRoute(mine, ev.text, answerHasAge);
+    if (!safetyApp && e164 && pending && !alreadyInPendingApp) {
+      const pendingLane = this.pendingLaneConsents.get(`${this.phoneKey(e164)}:${pending.app}`);
+      if (
+        pendingLane
+        && this.clock.now() - pendingLane.at < PENDING_MS
+        && /^(?:yes|yeah|yep|yup|sure|ok|okay|confirm|turn it on|enable it|go ahead|no|nope|nah|cancel|skip|never ?mind)\b/i.test(ev.text.trim())
+        && !mine.some(x => x.lastItem !== null && x.lastItem > pendingLane.at)
+      ) {
+        return shared(pending.app);
+      }
+    }
     const fallback = checkFallbackRoute(explicit, {
       safetyClaim: !!safetyApp, hasPendingJoin: !!pending, alreadyInPendingApp, hasMembership, answerHasAge,
       answerCompletesPendingJoin, hasOpenItem: mine.some(x => x.lastItem !== null),
@@ -3709,7 +4222,7 @@ export class NetworkService implements RuntimeHost {
 
   private appWords() { return Object.values(this.apps).flatMap(a => [a.id, ...a.domain.split(".")]); }
 
-  /** A standalone app keyword, a prepared Career signup, or an explicitly app-named Career command. */
+  /** A standalone app keyword, a 1-tap `join <door> <draft>` handoff, a prepared Career signup, or an explicitly app-named Career command. */
   namedApp(text: string): AppId | undefined {
     if (namesCareerSearch(text) || namesCareerGigSearch(text)) return "career";
     const lineBreak = text.indexOf("\n");
@@ -3718,7 +4231,7 @@ export class NetworkService implements RuntimeHost {
       const normalized = header === `join ${publicAppId("career")}` ? "join career" : header;
       if (preparedCareerTextNamesApp(normalized, !!text.slice(lineBreak + 1).trim())) return "career";
     }
-    return keywordApp(text, this.apps);
+    return keywordApp(text, this.apps) ?? parseJoinWithDraft(text, this.apps)?.app;
   }
 
   /** A pending text flow of this phone that is not older than a day. */
@@ -3916,6 +4429,15 @@ export class NetworkService implements RuntimeHost {
     if (!memberId && surveyAnswer) return "handled";
     const accountIntent = !!intentCommand
       && !refusedCommandPasses(intentCommand.kind, "target" in intentCommand && intentCommand.target.kind === "pending");
+    const visitorPlan = !memberId && !kw && memberQuestion(ev.text)?.kind === "solo";
+    if (!memberId && app.id === "ntwrk" && turn && e164 && !ev.mediaUrls?.length && (soloEvents || visitorPlan || profileRead)) {
+      const floor = await this.accounts.lowestAge(e164, await this.accounts.personFor(e164));
+      if (floor !== undefined && !canJoinApp(floor, app)) return declineAtAge();
+      if (await this.people.isSuppressed(this.phoneKey(e164)) || await this.accounts.held(e164)) return "held";
+      const answer = soloEvents || visitorPlan ? publicNetworkAnswer("solo") : "I can only show a profile to a verified member in this app.";
+      if (answer) await this.direct(rt, ev.from, answer, `sys:${rowId}`, "reply");
+      return "join_asked";
+    }
     if (!memberId && (profileRead || accountIntent || controls || calendar || travel || travelCancel || soloEvents)) {
       return controls ? "participation_controls" : calendar ? "calendar_invite" : travel || travelCancel ? "travel_presence" : soloEvents ? "solo_events" : "handled";
     }
@@ -3938,6 +4460,18 @@ export class NetworkService implements RuntimeHost {
     if (route.reportReply === "ambiguous") return "handled";
     if (memberId) {
       const reply = kw === "help" ? app.brand.help : undefined;
+      const memberJoinDraft = !kw && e164 && !ev.mediaUrls?.length ? parseJoinWithDraft(ev.text, this.apps) : undefined;
+      if (memberJoinDraft && memberJoinDraft.app === app.id && e164) {
+        const person = await this.accounts.personFor(e164);
+        if (person && await this.accounts.optedIn(app.id, e164)) {
+          const m = await this.people.getMembership(person.id, app.id);
+          if (m && ["active", "onboarding"].includes(m.state)) {
+            await this.people.putMembership({ ...m, profile: { ...m.profile, about: memberJoinDraft.draft } });
+            await this.submitProfile(person.id, app.id, e164, memberJoinDraft.draft, { allowOnboardingReply: true });
+            return "handled";
+          }
+        }
+      }
       if (!kw && e164 && /^\s*share\W*$/i.test(ev.text)) {
         if (await this.pendingOf(e164, "share", app.id)) return this.share(rt, app, memberId, e164, ev, rowId);
         if (route.shared) {
@@ -3957,8 +4491,33 @@ export class NetworkService implements RuntimeHost {
       if (!kw && e164 && /^\s*unshare\W*$/i.test(ev.text)) return this.unshare(rt, app, memberId, e164, ev, rowId);
       // The answer to The Network's "what are you looking for?": enroll in the apps they named.
       if (!intentCommand && !controls && !calendar && !travel && !soloEvents && shouldReadLookingFor(!!kw, !!profileRead, app.id === "ntwrk") && e164 && (await this.pendingOf(e164, "looking_for"))) {
-        const wants = lookingFor(ev.text).filter(a => namedOtherApp(a, a !== "ntwrk" && !!this.runtimeFor(a)));
-        if (wants.length) return this.enroll(rt, memberId, e164, wants, ev, rowId);
+        const wants = ev.mediaUrls?.length ? [] : enrollmentApps(ev.text).filter(a => namedOtherApp(a, a !== "ntwrk" && !!this.runtimeFor(a)));
+        const answer = !ev.mediaUrls?.length && memberQuestion(ev.text)?.kind;
+        if (wants.length || answer === "skip" || answer === "undecided") {
+          const settled = await this.people.withLock(`join:${e164}`, async () => {
+            const offer = await this.pendingOf(e164, "looking_for", "ntwrk");
+            const binding = await this.accounts.activeMembership(this.apps.ntwrk, { e164, personId: null });
+            if (!binding || binding.membership.memberId !== memberId || !offer || offer.at > this.consentAt(ev)) return;
+            if (await this.accounts.hasActiveSafetyHoldOrQuarantine(binding.person.id)) return;
+            // spec/textEnrollment.md, "A current Network member's answer controls other-app enrollment"
+            const parent = await this.resolveThreadParent(rt, memberId, ev);
+            const matchesOffer = !!parent && parent.startsWith("ask:") && await rt.scoped(async tx => !!(await tx`
+              select 1 from network.messages where app_id='ntwrk' and member_id=${memberId} and id=${parent}
+                and direction='outbound' and ts >= ${new Date(offer.at)}`).length);
+            const otherQuestion = parent === undefined && await rt.readState(n => {
+              const current = n.memberList().find(m => m.id === memberId)?.awaiting;
+              return !!current && current.kind !== "interview";
+            });
+            if (!answersServiceOffer(parent !== undefined, matchesOffer, otherQuestion)) return;
+            if (!wants.length) {
+              if (answer === "skip") await this.people.deletePending(this.phoneKey(e164), "looking_for", "ntwrk");
+              if (turn) turn.serviceChoiceAnswered = true;
+              return;
+            }
+            return this.enroll(rt, memberId, e164, wants, ev, rowId);
+          });
+          if (settled) return settled;
+        }
       }
       const domainCmd = !kw && !leavingId && !profileRead && !intentCommand && !calendar && !travel && !soloEvents
         && !factCommand && !gatheringRsvp && !gatheringFollowup && !surveyAnswer
@@ -4148,8 +4707,22 @@ export class NetworkService implements RuntimeHost {
     const ev: Extract<ChannelEvent, { kind: "message" }> = {
       kind: "message", channel: "imessage" as never, messageId: rowId, from: e164, to: null, chatId: e164, isGroup: false, text, mediaUrls: [], transport: "imessage" as never, receivedAt: t,
     };
+    const trimmedAbout = text.trim().slice(0, 1200);
+    if (trimmedAbout && trimmedAbout !== m.profile.about) {
+      await this.people.putMembership({ ...m, profile: { ...m.profile, about: trimmedAbout } }).catch(() => {});
+    }
     await this.memberMessage(rt, m.memberId as MemberId, ev, rowId, undefined, undefined, false, undefined, options?.allowOnboardingReply);
     await rt.projectRecordedAges(m.memberId as MemberId);
+    const personForSync = await this.people.getPerson(personId);
+    const syncAge = (await this.accounts.lowestAge(e164, personForSync)) ?? ADULT_AGE;
+    const addedTagIds = (extras?.tags ?? []).map(raw => canonicalizeTagInput(raw)?.tagId).filter((x): x is string => Boolean(x));
+    const removedTagIds = (extras?.removeTags ?? []).map(raw => canonicalizeTagInput(raw)?.tagId ?? raw.trim().toLowerCase()).filter(Boolean);
+    await propagateSharedUpdateToEnabledLanes(this.unifiedProfileDeps(), personId, appId, syncAge, {
+      ...(trimmedAbout ? { about: trimmedAbout } : {}),
+      ...(redLines.length ? { redLines: { values: redLines, mode: "merge" } } : {}),
+      ...(addedTagIds.length ? { addTags: addedTagIds } : {}),
+      ...(removedTagIds.length ? { removeTags: removedTagIds } : {}),
+    });
     return "accepted";
   }
 
@@ -4230,6 +4803,11 @@ export class NetworkService implements RuntimeHost {
           on conflict (id) do update set value=excluded.value, tags=excluded.tags, privacy_scope='agent_private', provenance='said', source='ai_memory', status='confirmed', valid_to=null, observed_at=${new Date(now)}`;
       }
     });
+    const availAge = (await this.accounts.lowestAge(who.e164, who.person)) ?? ADULT_AGE;
+    await propagateSharedUpdateToEnabledLanes(this.unifiedProfileDeps(), personId, appId, availAge, {
+      ...(res.quietHours ? { quietHours: res.quietHours } : {}),
+      ...(res.tags?.length ? { availability: { value: res.summary ?? res.tags.join(", "), tags: res.tags } } : {}),
+    });
     return { ok: true, ...(res.summary ? { summary: res.summary } : {}) };
   }
 
@@ -4267,6 +4845,10 @@ export class NetworkService implements RuntimeHost {
       ? [...finalRedLines]
       : [...new Set([...prior, ...finalRedLines])].sort();
     await this.people.putMembership({ ...m, profile: { ...m.profile, redLines: nextProfileRedLines } });
+    const redLineAge = (await this.accounts.lowestAge(who.e164, who.person)) ?? ADULT_AGE;
+    await propagateSharedUpdateToEnabledLanes(this.unifiedProfileDeps(), personId, appId, redLineAge, {
+      redLines: { values: finalRedLines, mode },
+    });
     return { ok: true, redLines: nextProfileRedLines };
   }
 
@@ -4526,9 +5108,56 @@ export class NetworkService implements RuntimeHost {
     return out;
   }
 
-  private memberUnit(rt: NetworkRuntime, memberId: MemberId, ev: Extract<ChannelEvent, { kind: "message" }>, rowId: string, kw: ReturnType<typeof platformKeyword>, systemReply?: string, fromAssistant = false, reportReply?: SharedReportChoiceOwner, allowOnboardingReply = false): Promise<InboundOutcome> {
+  /** Reused on delivery replay so an earlier read cannot speak for a changed account or switch. */
+  private async membershipReply(tx: SQL, rt: NetworkRuntime, memberId: MemberId, e164: string, text: string, matching: boolean) {
+    const binding = await memberCommandOwner(tx, this.accountsFor(tx), { app: rt.app, memberId, e164 });
+    if (!binding?.member || this.runtimeForHome(rt.app.id, binding.member.home_city) !== rt) return;
+    const question = memberQuestion(text);
+    const info = question && publicNetworkAnswer(question.kind);
+    if (info) return info;
+    if (question?.kind === "membership") return "You’re a member of The Network. To check your saved details, text SHOW MY NETWORK PROFILE. Ask MY DOMAINS for your active categories.";
+    if (question?.kind === "choice") {
+      const age = await this.accountsFor(tx).lowestAge(e164, binding.person);
+      const next = canBeMatched(age) ? "Friendship is for activities, Love is for dating, and Career is for work." : "Friends helps with shared activities.";
+      return `${next} I didn’t enroll you. You can skip these extras and ask for a solo idea.`;
+    }
+    const paused = effectiveParticipation(binding.member, this.clock.now()).state === "paused";
+    const regionOn = rt.matchingAllowed && matching && binding.member.home_city === rt.city;
+    const status = !regionOn
+      ? paused ? "You paused introductions. New introductions are also paused here." : "New introductions are paused here."
+      : paused ? "You paused introductions. Say “resume matching” to turn them back on."
+      : question ? "Introductions are open in your area. That alone doesn’t confirm your eligibility or a match."
+      : "This message didn’t start a new search. Tell me who you’d like to meet.";
+    if (!question) {
+      const optionalSources = rt.app.id === "ntwrk" && this.env.PLATFORM_ENV === "staging"
+        && this.env.NETWORK_PROFILE_CONNECTIONS === "private-pilot" && stagingSiteOrigins(this.env).ntwrk;
+      const next = optionalSources
+        ? "Want help adding interests or free time? Text CONNECT for your assistant, Gmail or Calendar."
+        : "Ask “Anything fun?” for public events.";
+      return `You’ve already joined The Network. ${status} ${next}`;
+    }
+    const alert = question.kind === "notification" ? " I can’t promise a match alert." : "";
+    return `${status}${alert}${this.notify ? " Text UPDATES to check your inbox." : ""}`;
+  }
+
+  // spec/probeDispatch.md, "A threaded reply stays with the invitation it answers"
+  private async resolveThreadParent(rt: NetworkRuntime, memberId: MemberId, ev: Extract<ChannelEvent, { kind: "message" }>) {
+    const parent = ev.replyToMessageId;
+    if (parent === undefined) return undefined;
+    if (!parent || !ev.to || ev.isGroup || ev.channel !== "blooio") return null;
+    const rows = await rt.scoped(tx => tx<{id: string}[]>`select o.id from platform.outbound o
+      where o.app_id=${rt.app.id} and o.member_id=${memberId} and o.line=${normalizeAddress(ev.to!)}
+        and o.to_address=${normalizeAddress(ev.from)} and o.status in ('accepted','sent','delivered','read')
+        and o.sent_at <= ${new Date(ev.receivedAt)}
+        and (o.provider_message_id=${parent} or o.provider_message_ids ? ${parent})
+      limit 2`);
+    return rows.length === 1 ? rows[0]!.id : null;
+  }
+
+  private async memberUnit(rt: NetworkRuntime, memberId: MemberId, ev: Extract<ChannelEvent, { kind: "message" }>, rowId: string, kw: ReturnType<typeof platformKeyword>, systemReply?: string, fromAssistant = false, reportReply?: SharedReportChoiceOwner, allowOnboardingReply = false): Promise<InboundOutcome> {
     const keyword = kw === "stop" || kw === "stop_all" ? "STOP" : kw === "start" ? "START" : kw === "help" ? "HELP" : undefined;
-    return rt.unitOfWork(async n => {
+    let tagSyncJob: { personId: string; addedTagIds: string[]; removedTagIds: string[]; age?: number } | undefined;
+    const outcome = await rt.unitOfWork(async n => {
       if ((await rt.scoped(tx => tx`select 1 from network.messages where app_id = ${rt.app.id} and id = ${rowId}`)).length) return "duplicate" as const;
       if (n.isDeclined(memberId)) return "handled" as const;
       const t = this.clock.now();
@@ -4547,6 +5176,89 @@ export class NetworkService implements RuntimeHost {
         if (person?.id !== reportReply.personId || await this.accounts.banned(signedDirect.from, person)) return "ignored";
         const membership = await this.people.getMembership(person.id, rt.app.id);
         if (membership?.memberId !== memberId || membership.state !== "active" || membership.review !== null) return "ignored";
+      }
+      const directNetwork = signedDirect && !reportReply && rt.app.id === "ntwrk" && !ev.mediaUrls?.length;
+      const question = directNetwork ? memberQuestion(ev.text) : undefined;
+      const soloQuestion = question?.kind === "solo";
+      const bareChoice = question?.kind === "choice" && "bare" in question && question.bare === true;
+      const offerOnly = question?.kind === "skip" || question?.kind === "undecided" || bareChoice;
+      const activePrompt = n.member(memberId).awaiting !== undefined;
+      const canAnswerBareChoice = !bareChoice || (!!signedDirect && !activePrompt && !!await this.pendingOf(signedDirect.from, "looking_for", "ntwrk"));
+      if (directNetwork && !soloQuestion && (!offerOnly || (bareChoice ? canAnswerBareChoice : signedDirect.serviceChoiceAnswered))
+        && (question || (/^join\s/i.test(ev.text.trim()) && this.namedApp(ev.text) === "ntwrk"))
+        && rt.signedMemberTurn(memberId, rowId)) {
+        rt.unit.memberCommand = async tx => {
+          const body = await this.membershipReply(tx, rt, memberId, signedDirect.from, ev.text, n.matchingEnabled());
+          if (!body) return;
+          rt.unit.inbound = inbound;
+          rt.guardedSystemReply(memberId, `sys:${rowId}`, body, "membership_status");
+        };
+        return "membership_status" as const;
+      }
+      const relDispute = commandText && signedDirect && !ev.mediaUrls?.length ? reliabilityDisputeCommand(ev.text) : undefined;
+      if (relDispute && signedDirect && rt.signedMemberTurn(memberId, rowId)) {
+        rt.unit.memberCommand = async tx => {
+          const accounts = this.accountsFor(tx);
+          const binding = await memberCommandOwner(tx, accounts, { app: rt.app, memberId, e164: signedDirect.from });
+          if (!binding?.member) return;
+          const saved = await accounts.getMemberReliability(binding.person.id);
+          const stored = saved ? {
+            noShows: 0,
+            completedSinceLastNoShow: saved.cleanStreak,
+            strikes: saved.strikes,
+            lateCancels4h: saved.lateCancels4h,
+            lateCancels24h: saved.lateCancels24h,
+            rescheduleChurn: saved.rescheduleChurn,
+            resolved90d: saved.resolved90d,
+            completed90d: saved.completed90d,
+            provisionalNoShow: saved.provisionalNoShow,
+            updatedAt: saved.updatedAt,
+            lastStrikeAt: saved.updatedAt,
+          } : undefined;
+          const info = n.reliabilityStatus(memberId, stored) ?? reliabilityRecoveryInfo({
+            noShows: 0,
+            completedSinceLastNoShow: saved?.cleanStreak ?? 0,
+            strikes: saved?.strikes ?? 0,
+            provisionalNoShow: saved?.provisionalNoShow ?? false,
+            ...(saved?.updatedAt !== undefined ? { updatedAt: saved.updatedAt, lastStrikeAt: saved.updatedAt } : {}),
+          }, this.clock.now());
+          if (relDispute.kind === "dispute") {
+            await this.audit.write({
+              at: this.clock.now(),
+              actor: memberId,
+              roles: [],
+              action: "member_reliability_dispute",
+              targetType: "member",
+              targetId: memberId,
+              mode: "real",
+              ok: true,
+              app: rt.app.id,
+              detail: {
+                effectiveStrikes: info.effectiveStrikes,
+                rawStrikes: info.rawStrikes,
+                tier: info.tier,
+                daysUntilCoolOffLifts: info.daysUntilCoolOffLifts,
+              },
+            }).catch(() => {});
+          }
+          let body: string;
+          if (info.effectiveStrikes <= 0 && info.tier === "RelOk") {
+            body = "Your reliability standing is clear (0 active strikes). No cool-off or restrictions are active on your account.";
+          } else if (relDispute.kind === "dispute") {
+            const expiry = info.daysUntilCoolOffLifts !== null
+              ? `Your cool-off also lifts automatically in ${info.daysUntilCoolOffLifts} ${info.daysUntilCoolOffLifts === 1 ? "day" : "days"} (1 strike expires every ${RELIABILITY_TIME_DECAY_DAYS} clean days).`
+              : info.daysUntilNextDecay !== null
+                ? `Your next strike expires automatically in ${info.daysUntilNextDecay} ${info.daysUntilNextDecay === 1 ? "day" : "days"} (1 strike every ${RELIABILITY_TIME_DECAY_DAYS} clean days).`
+                : `1 strike expires automatically every ${RELIABILITY_TIME_DECAY_DAYS} clean days.`;
+            body = `I’ve logged your mistaken no-show dispute for support review (${info.effectiveStrikes} active ${info.effectiveStrikes === 1 ? "strike" : "strikes"}). ${expiry} You can also text HELP for direct support.`;
+          } else {
+            body = reliabilityNoticeMessage(info)
+              ?? `You currently have ${info.effectiveStrikes} active reliability ${info.effectiveStrikes === 1 ? "strike" : "strikes"}. 1 strike expires automatically every ${RELIABILITY_TIME_DECAY_DAYS} clean days, and every 2 clean attendances also clears a strike.`;
+          }
+          rt.unit.inbound = inbound;
+          rt.guardedSystemReply(memberId, `sys:${rowId}`, body, "reliability_dispute");
+        };
+        return "handled" as const;
       }
       const careerSearch = commandText && isCareerDomain(rt.app.id) && careerSearchCommand(ev.text);
       if (careerSearch) {
@@ -4654,17 +5366,22 @@ export class NetworkService implements RuntimeHost {
               await tx`delete from network.entity_tags
                 where app_id = ${rt.app.id} and member_id = ${memberId} and entity_type = 'member' and tag_id = ${node.id}`;
               await rt.clearMemberTagProjections(tx, memberId, node.id);
+              tagSyncJob = { personId: binding.person.id, addedTagIds: [], removedTagIds: [node.id], age };
               body = `Removed tag: ${node.label}.`;
             } else if (!isTagAllowedInContext(node.id, lane, "soft", "explicit_user", minor, false)) {
               body = minor
                 ? "That tag isn't available for teen accounts."
                 : "That tag isn't available in this lane.";
             } else {
-              body = await saveChatTag(node) ? `Added tag: ${node.label}.` : capReply;
+              const saved = await saveChatTag(node);
+              if (saved) tagSyncJob = { personId: binding.person.id, addedTagIds: [node.id], removedTagIds: [], age };
+              body = saved ? `Added tag: ${node.label}.` : capReply;
             }
           } else {
             const removedLabels: string[] = [];
             const addedLabels: string[] = [];
+            const removedIds: string[] = [];
+            const addedIds: string[] = [];
             let blockedMsg: string | undefined;
             for (const phrase of tagCmd.remove) {
               const resolved = canonicalizeTagInput(phrase);
@@ -4674,6 +5391,7 @@ export class NetworkService implements RuntimeHost {
                 where app_id = ${rt.app.id} and member_id = ${memberId} and entity_type = 'member' and tag_id = ${node.id}`;
               await rt.clearMemberTagProjections(tx, memberId, node.id);
               removedLabels.push(node.label);
+              removedIds.push(node.id);
             }
             for (const phrase of tagCmd.add) {
               const resolved = canonicalizeTagInput(phrase);
@@ -4685,8 +5403,14 @@ export class NetworkService implements RuntimeHost {
                   : "That tag isn't available in this lane.";
                 continue;
               }
-              if (await saveChatTag(node)) addedLabels.push(node.label);
+              if (await saveChatTag(node)) {
+                addedLabels.push(node.label);
+                addedIds.push(node.id);
+              }
               else blockedMsg = capReply;
+            }
+            if (addedIds.length || removedIds.length) {
+              tagSyncJob = { personId: binding.person.id, addedTagIds: addedIds, removedTagIds: removedIds, age };
             }
             const parts: string[] = [];
             if (removedLabels.length) parts.push(`removed ${removedLabels.join(", ")}`);
@@ -4827,7 +5551,10 @@ export class NetworkService implements RuntimeHost {
             const useFallback = this.env.NETWORK_EXTERNAL_FALLBACK === "1" || this.env.NETWORK_EXTERNAL_FALLBACK === "true"
               ? this.fallback
               : undefined;
-            const reply = await soloConciergeReply(tx, accounts, owner, soloEvents, now, ev.receivedAt, useFallback);
+            const reply = await soloConciergeReply(tx, accounts, owner, soloEvents, now, ev.receivedAt, useFallback, {
+              statedArea: n.member(memberId).learned.area,
+              excludeMessageId: `sys:${rowId}`,
+            });
             if (!reply) return;
             rt.unit.inbound = inbound;
             rt.collectedMemberReply(memberId, `sys:${rowId}`, reply.body, "solo_events", reply.publicLinks);
@@ -5055,10 +5782,46 @@ export class NetworkService implements RuntimeHost {
             case "DifferentAppLine":
               body = `This line is for ${rt.app.name}. Ask for that profile here.`;
               break;
-            case "ShowOwnProfile":
+            case "ShowOwnProfile": {
               if (!e164 || !own) return "handled" as const;
-              body = savedProfileText(rt.app, own.membership, await this.accounts.lowestAge(e164, own.person));
+              const [age, domainRows, profileDetails] = await Promise.all([
+                this.accounts.lowestAge(e164, own.person),
+                this.people.listMemberDomains(own.person.id).catch(() => []),
+                rt.scoped(async tx => {
+                  const [tagRows, facetRows, intentRows] = await Promise.all([
+                    tx<{ tag_id: string }[]>`
+                      select distinct tag_id from network.entity_tags
+                      where app_id = ${rt.app.id} and member_id = ${memberId} and entity_type = 'member'
+                      order by tag_id limit 20`.catch(() => []),
+                    tx<{ kind: string; value: string }[]>`
+                      select kind, value from network.facets
+                      where app_id = ${rt.app.id} and member_id = ${memberId}
+                        and kind in ('availability_pattern', 'boundary') and status = 'confirmed'
+                      order by observed_at desc, id limit 20`.catch(() => []),
+                    tx<{ objective: string }[]>`
+                      select objective from network.intents
+                      where app_id = ${rt.app.id} and member_id = ${memberId} and status = 'active'
+                      order by created_at desc, id limit 10`.catch(() => []),
+                  ]);
+                  return { tagRows, facetRows, intentRows };
+                }).catch(() => ({ tagRows: [], facetRows: [], intentRows: [] })),
+              ]);
+              const entityTags = profileDetails.tagRows.map(r => TAG_BY_ID.get(r.tag_id)?.label ?? r.tag_id);
+              const availability = profileDetails.facetRows.filter(f => f.kind === "availability_pattern").map(f => f.value);
+              const redLines = profileDetails.facetRows.filter(f => f.kind === "boundary").map(f => f.value);
+              const activeLanes = domainRows
+                .filter(d => d.enabled)
+                .map(d => DOMAIN_LABELS[d.domain] ?? d.domain);
+              const activeIntents = profileDetails.intentRows.map(i => i.objective);
+              body = savedProfileText(rt.app, own.membership, age, {
+                entityTags,
+                redLines,
+                availability,
+                activeLanes,
+                activeIntents,
+              });
               break;
+            }
             default:
               return "handled" as const;
           }
@@ -5072,8 +5835,13 @@ export class NetworkService implements RuntimeHost {
         rt.unit.memberCommand = tx => this.saveCofounderIntent(tx, rt, rowId, signedDirect.from, intent);
       } : undefined;
       try {
+        const replyToDeliveryId = !keyword && !fromAssistant && ev.replyToMessageId !== undefined
+          && n.member(memberId).awaiting?.kind === "probe" ? await this.resolveThreadParent(rt, memberId, ev) : undefined;
+        const textSignup = !!signedDirect && !!stageIntent && !keyword && rt.app.id === "ntwrk" && n.member(memberId).awaiting?.kind === "interview"
+          && (await this.people.lastConsent(signedDirect.from, rt.app.id)).app?.source === "inbound_message";
         disposition = await n.onInbound({ id: rowId, memberId, body: ev.text, ts: signedDirect ? Math.min(t, ev.receivedAt) : t, channel,
-          ...(signedDirect ? { signedReceivedAt: ev.receivedAt } : {}),
+          ...(signedDirect ? { signedReceivedAt: ev.receivedAt, textSignup } : {}),
+          ...(replyToDeliveryId === undefined ? {} : { replyToDeliveryId }),
           ...(keyword ? { keyword } : {}), ...(fromAssistant ? { source: "mcp" as const, ...(allowOnboardingReply ? { allowOnboardingReply: true } : {}) } : {}) }, stageIntent, reportReply?.choice);
       } finally { rt.replyingTo = undefined; }
       if (rt.unit.memberCommand) return "cofounder_intent" as const;
@@ -5094,6 +5862,16 @@ export class NetworkService implements RuntimeHost {
     }, !fromAssistant && !kw && !calendarPreferenceCommand(ev.text) && this.inboundTurn()?.memberId === memberId
       ? { kind: "member", memberId, reschedule: parseRescheduleCommand(ev.text, tzForCity(rt.city)),
         namedReschedule: { text: ev.text, timeZone: tzForCity(rt.city), receivedAt: ev.receivedAt } } : undefined);
+    if (tagSyncJob && (tagSyncJob.addedTagIds.length || tagSyncJob.removedTagIds.length)) {
+      await propagateSharedUpdateToEnabledLanes(
+        this.unifiedProfileDeps(),
+        tagSyncJob.personId,
+        rt.app.id,
+        tagSyncJob.age ?? ADULT_AGE,
+        { addTags: tagSyncJob.addedTagIds, removeTags: tagSyncJob.removedTagIds },
+      ).catch(() => {});
+    }
+    return outcome;
   }
 
   private async cofounderIntentOwner(tx: SQL, rt: NetworkRuntime, memberId: MemberId, e164: string): Promise<boolean> {
@@ -5323,13 +6101,29 @@ export class NetworkService implements RuntimeHost {
     const receivedAt = this.consentAt(ev);
     const { event, reply } = keywordEvent(kw, e164 ?? from, app, await this.stopAt(e164, app, "global", receivedAt), { line, ref });
     const turn = this.inboundTurn();
-    if (e164 && event) await this.accounts.recordCarrierStop(event, {
-      receivedAt, signedSender: !!turn && normalizeAddress(from) === normalizeAddress(turn.from),
-    });
+    if (e164 && event) {
+      await this.accounts.recordCarrierStop(event, {
+        receivedAt, signedSender: !!turn && normalizeAddress(from) === normalizeAddress(turn.from),
+      });
+      await recordBridgeSuppressionDigest(this.sql, this.env, {
+        channel: "phone",
+        rawContact: e164,
+        source: "network",
+        reason: "stopped",
+        permanent: true,
+        phoneHash: this.phoneKey(e164),
+        atMs: event.at,
+      }).catch(() => {});
+    }
     if (turn && event) turn.consent = {state: "opted_out", scope: "all", app: null, at: event.at};
     // The STOP is recorded: its confirmation goes out even if a later step of this turn fails (Inbox.rescueCompliance).
     if (turn && event && reply && normalizeAddress(from) === normalizeAddress(turn.from)) turn.confirmation = {id: `sys:${ref}`, body: reply};
-    if (e164) await this.people.deletePending(this.phoneKey(e164));
+    if (e164) {
+      const pKey = this.phoneKey(e164);
+      await this.people.deletePending(pKey);
+      this.pendingJoinDrafts.delete(pKey);
+      this.pendingLaneConsents.delete(pKey);
+    }
     const resumed = !!(e164 && event) && (await this.accounts.optedIn(app.id, e164));
     if (memberId && resumed) { if (reply) await this.direct(rt, from, reply, `sys:${ref}`, "compliance"); }
     else if (memberId && ev) await this.memberMessage(rt, memberId, ev, ref, kw, reply);
@@ -5430,11 +6224,135 @@ export class NetworkService implements RuntimeHost {
     const invited = existing?.state === "invited";
     const sharedNetwork = route.shared && app.id === "ntwrk";
     const dayKey = BirthDay.earliestDayKeyOf(t);
+    const joinDraftMatch = parseJoinWithDraft(ev.text, this.apps);
+    const draftKey = `${key}:${app.id}`;
+    if (joinDraftMatch && joinDraftMatch.app === app.id) {
+      this.pendingJoinDrafts.set(draftKey, { app: app.id, draft: joinDraftMatch.draft, at: t });
+    }
+    const storedJoinDraft = this.pendingJoinDrafts.get(draftKey);
+    const activeJoinDraft = storedJoinDraft && t - storedJoinDraft.at < PENDING_MS ? storedJoinDraft.draft : undefined;
+    if (storedJoinDraft && !activeJoinDraft) this.pendingJoinDrafts.delete(draftKey);
+
+    // Founder Decision #2: an existing verified account adding a new door/lane NEVER re-asks name/DOB
+    // from scratch, while ALWAYS requiring explicit YES + recording that lane's own consent wording.
+    if (person && (!existing || existing.state === "removed" || existing.state === "invited")) {
+      const otherActive = (await this.people.memberships(person.id)).filter(m => m.app !== app.id && m.state !== "removed" && m.state !== "invited");
+      if (otherActive.length > 0 && app.joinMode !== "invite") {
+        const knownExisting = await this.accounts.knownAges(e164, person);
+        const existingAge = knownExisting.effective;
+        const sharedBase = await collectSharedBaseProfile(this.unifiedProfileDeps(), person.id, app.id);
+        const knownName = sharedBase.firstName;
+        if (existingAge !== undefined && knownName && joinAgeCheck(existingAge, existingAge, app).ok) {
+          const pendingLane = this.pendingLaneConsents.get(draftKey);
+          const freshPending = pendingLane && t - pendingLane.at < PENDING_MS ? pendingLane : undefined;
+          if (!freshPending) {
+            this.pendingLaneConsents.set(draftKey, {
+              app: app.id,
+              firstName: knownName,
+              age: existingAge,
+              homeCity: sharedBase.homeCity,
+              ...(activeJoinDraft ? { draft: activeJoinDraft } : {}),
+              at: t,
+            });
+            await this.people.putPending({
+              phoneHash: key,
+              kind: "join",
+              app: app.id,
+              name: knownName,
+              age: existingAge,
+              ...(sharedBase.homeCity ? { homeCity: sharedBase.homeCity } : {}),
+              at: t,
+            });
+            await this.direct(rt, ev.from, `You already have a Network account as ${knownName}. Reply YES to turn on ${app.name}: ${app.consent.text}`, `sys:${rowId}`, "reply");
+            return "join_asked";
+          }
+          const trimmedReply = ev.text.trim();
+          if (/^(?:no|nope|nah|cancel|skip|never ?mind)\b/i.test(trimmedReply)) {
+            this.pendingLaneConsents.delete(draftKey);
+            this.pendingJoinDrafts.delete(draftKey);
+            await this.people.deletePending(key, "join", app.id);
+            await this.direct(rt, ev.from, `Okay, I left ${app.name} off.`, `sys:${rowId}`, "reply");
+            return "handled";
+          }
+          if (/^(?:yes|yeah|yep|yup|sure|ok|okay|confirm|turn it on|enable it|go ahead)\b/i.test(trimmedReply)) {
+            this.pendingLaneConsents.delete(draftKey);
+            this.pendingJoinDrafts.delete(draftKey);
+            await this.people.deletePending(key, "join", app.id);
+            const laneHome = freshPending.homeCity ?? sharedBase.homeCity;
+            const laneDraft = freshPending.draft ?? activeJoinDraft;
+            const laneProfile: Record<string, unknown> = {
+              ...(laneHome ? { homeCity: laneHome } : {}),
+              ...(sharedBase.neighborhood ? { neighborhood: sharedBase.neighborhood } : {}),
+              ...(laneDraft ? { about: laneDraft } : sharedBase.about ? { about: sharedBase.about } : {}),
+              ...(sharedBase.redLines.length ? { redLines: sharedBase.redLines } : {}),
+            };
+            const membership: Membership = {
+              app: app.id,
+              personId: person.id,
+              memberId: existing?.state === "invited" ? existing.memberId : `${app.id}_${randomUUID()}`,
+              state: "active",
+              review: null,
+              firstName: knownName,
+              profile: laneProfile,
+              joinedAt: t,
+              leftAt: null,
+            };
+            const joinAt = this.consentAt(ev);
+            const admitted = await this.people.admitMembership(membership, {
+              e164,
+              app: app.id,
+              line: ev.to ? normalizeAddress(ev.to) : null,
+              state: "opted_in",
+              source: "inbound_lane_consent",
+              wording: app.consent.text,
+              wordingVersion: app.consent.version,
+              ref: rowId,
+              at: joinAt,
+            }, key, null);
+            if (!admitted) return "held";
+            const turn = this.inboundTurn();
+            const optedIn = await this.accounts.optedIn(app.id, e164);
+            if (turn && optedIn) turn.consent = { state: "opted_in", scope: "app", app: app.id, at: joinAt };
+            rt = this.runtimeForHome(app.id, laneHome ?? rt.city) ?? rt;
+            if (!await this.createMember(rt, membership, {
+              age: existingAge,
+              recordedAge: knownExisting.independent ?? existingAge,
+              firstName: knownName,
+              homeCity: laneHome,
+              neighborhood: sharedBase.neighborhood,
+            })) return "held";
+            await syncSharedProfileToTarget(this.unifiedProfileDeps(), person.id, {
+              app: app.id,
+              memberId: membership.memberId,
+              runtime: rt,
+              age: existingAge,
+            }, sharedBase);
+            for (const domain of defaultDomainsForBrand(app.id, existingAge)) {
+              await this.people.setMemberDomain({ personId: person.id, domain, enabled: true, originBrand: app.id, source: "inbound_lane_consent", at: t });
+            }
+            if (laneDraft) {
+              await this.learnJoinProfile(rt, person.id, e164, membership);
+            }
+            await rt.unitOfWork(async n => {
+              n.registerJoined(membership.memberId as MemberId);
+              rt.unit.inbound = { id: rowId, member_id: membership.memberId, direction: "inbound", channel: ev.transport === "sms" ? "sms" : "imessage", body: ev.text, status: "received", type: null, opportunity_id: null, proactive: false, system: false, ts: new Date(t) };
+              rt.system(membership.memberId, `welcome:${rowId}`, `You’re now on ${app.name}, ${knownName}. Your shared profile is ready — tell me anything specific you want for ${app.name}.`, "reply", "info");
+            });
+            await this.people.putPending({ phoneHash: key, kind: "share", app: app.id, name: null, age: null, at: t });
+            return "joined";
+          }
+          await this.direct(rt, ev.from, `Reply YES to turn on ${app.name}, or NO to cancel.`, `sys:${rowId}`, "reply");
+          return "join_asked";
+        }
+      }
+    }
     const recordJoinAge = async (who: Person | undefined, stated: number, birthKey: number | null | undefined) => {
       if (typeof birthKey === "number" && birthdayRecorded(birthKey, dayKey)) await this.accounts.recordBirthDate(e164, who, birthKey);
       await this.accounts.recordAge(e164, who, stated);
     };
-    const first = parseJoinText(ev.text, this.appWords(), false, dayKey);
+    const first = joinDraftMatch && joinDraftMatch.app === app.id
+      ? {}
+      : parseJoinText(ev.text, this.appWords(), false, dayKey);
     const statedAge = first.age;
     let invitation = stepTextJoin(ban, { type: "checkInvitation", inviteOnly: app.joinMode === "invite", invited, sharedNetwork, hasAge: statedAge !== undefined });
     if (invitation.phase === "AwaitingInviteAgeRecord" && statedAge !== undefined) {
@@ -5450,19 +6368,53 @@ export class NetworkService implements RuntimeHost {
     }
     let p = await this.pendingOf(e164, "join");
     if (p && !pendingMatchesApp(p.app, app.id)) p = undefined;
-    const said = pendingJoinAnswer(ev.text, this.appWords(), dayKey, p);
+    const smsExtracted = extractSmsAttribution(ev.text);
+    const mergedSmsAttribution = {
+      ...(p?.attribution ?? {}),
+      ...(smsExtracted.attribution ?? {}),
+    };
+    const hasSmsAttribution = Object.keys(mergedSmsAttribution).length > 0;
+    const ask = invited ? c.invited(app.minJoinAge) : c.joinAsk(app.minJoinAge);
+    if (joinDraftMatch && joinDraftMatch.app === app.id) {
+      const floorForDraft = await this.accounts.lowestAge(e164, person);
+      if (floorForDraft !== undefined && !canJoinApp(floorForDraft, app)) {
+        await this.people.deletePending(key, "join");
+        const { ok } = await this.people.hit(`under_age:${app.id}:${key}`, DAY, t, { minGapMs: DAY });
+        if (sendAgeDecline(false, !ok)) await this.sendAgeRefusal(rt, ev.from, rowId);
+        return "under_age";
+      }
+      await this.people.putPending({
+        phoneHash: key,
+        kind: "join",
+        app: app.id,
+        name: p?.name ?? null,
+        age: p?.age ?? null,
+        birthDate: p?.birthDate ?? null,
+        ...(p?.homeCity ? { homeCity: p.homeCity } : {}),
+        ...(hasSmsAttribution ? { attribution: mergedSmsAttribution } : {}),
+        at: t,
+      });
+      const { count } = await this.people.hit(`join_ask:${app.id}:${key}`, DAY, t);
+      if (count <= 3) await this.direct(rt, ev.from, `Got your draft. ${ask}`, `sys:${rowId}`, "reply");
+      return "join_asked";
+    }
+    const correctedCity = p?.name && p.age != null ? homeCityOf(ev.text) : undefined;
+    const said: ReturnType<typeof parseJoinText> = correctedCity ? { homeCity: correctedCity } : pendingJoinAnswer(ev.text, this.appWords(), dayKey, p);
     const age = said.unclearDate || said.ageConflict ? undefined : lowestAge(said.age, p?.age);
     const name = said.name ?? p?.name ?? undefined;
     const birthDate = said.birthDate ?? (p?.age !== null ? p?.birthDate ?? undefined : undefined);
     const homeCity = said.homeCity ?? p?.homeCity;
-    const ask = invited ? c.invited(app.minJoinAge) : c.joinAsk(app.minJoinAge);
     const floor = await this.accounts.lowestAge(e164, person);
     const answer = stepTextJoin(invitation, {
       type: "readJoinAnswer", answerFacts: { hasAge: age !== undefined, hasName: !!name, invalidHome: !!said.invalidHome,
         floorRefused: floor !== undefined && !canJoinApp(floor, app) },
     });
     const requestHome = async (): Promise<InboundOutcome> => {
-      await this.direct(rt, ev.from, ALL_LAUNCH_CITIES_HOME_ASK, `sys:${rowId}`, "reply");
+      if (name || age !== undefined) {
+        await this.people.putPending({ phoneHash: key, kind: "join", app: app.id, name: name ?? null, age: age ?? null, birthDate: birthDate ?? null, ...(hasSmsAttribution ? { attribution: mergedSmsAttribution } : {}), at: t });
+      }
+      const cityQuestion = name && age !== undefined ? "Which home city should I use? Reply New York, San Francisco, Los Angeles, Chicago or Miami. You can also skip signup." : ALL_LAUNCH_CITIES_HOME_ASK;
+      await this.direct(rt, ev.from, cityQuestion, `sys:${rowId}`, "reply");
       return "join_asked";
     };
     const declineAge = async (stated: boolean): Promise<InboundOutcome> => {
@@ -5474,10 +6426,23 @@ export class NetworkService implements RuntimeHost {
       return "under_age";
     };
     if (answer.phase === "RefuseAge") return declineAge(false);
+    // A question during signup must never supply a name or consent. Preserve the
+    // pending answer and apply the same recorded age floor and reply limits.
+    const question = memberQuestion(ev.text);
+    if (question || (p?.age != null && !p.name && /[?？]/u.test(ev.text) && statedAge === undefined) || (sharedNetwork && /[?？]/u.test(ev.text) && statedAge === undefined)) {
+      if (floor !== undefined && !canJoinApp(floor, app)) return declineAge(false);
+      const info = sharedNetwork && this.inboundTurn() && question && !ev.mediaUrls?.length
+        ? publicNetworkAnswer(question.kind) ?? (question.kind === "choice" ? "Each optional service has separate texts. I haven’t signed you up." : "I need an active Network membership to check introductions.")
+        : undefined;
+      const prompt = info ? "To start signup, text JOIN NETWORK." : p?.age != null && !p.name ? c.joinNeedName : ask;
+      const { count } = await this.people.hit(`join_ask:${app.id}:${key}`, DAY, t);
+      if (count <= 3) await this.direct(rt, ev.from, info ? `${info} ${prompt}` : prompt, `sys:${rowId}`, "reply");
+      return "join_asked";
+    }
     if (answer.phase === "AskForHome") return requestHome();
     if (answer.phase === "AskForAge") {
       const nextBirthChoice = said.unclearDate ? said.unclearDate.monthFirstKey : null;
-      await this.people.putPending({ phoneHash: key, kind: "join", app: app.id, name: name ?? null, age: null, birthDate: nextBirthChoice, ...(homeCity ? { homeCity: homeCity as City } : {}), at: t });
+      await this.people.putPending({ phoneHash: key, kind: "join", app: app.id, name: name ?? null, age: null, birthDate: nextBirthChoice, ...(homeCity ? { homeCity: homeCity as City } : {}), ...(hasSmsAttribution ? { attribution: mergedSmsAttribution } : {}), at: t });
       const { count } = await this.people.hit(`join_ask:${app.id}:${key}`, DAY, t);
       const again = said.unclearDate
         ? c.birthdayWhich(said.unclearDate.monthFirst, said.unclearDate.dayFirst)
@@ -5496,7 +6461,7 @@ export class NetworkService implements RuntimeHost {
     if (ageCheck.phase === "RefuseAge") return declineAge(true);
     if (ageCheck.phase === "AskForHome") return requestHome();
     if (ageCheck.phase === "AskForName") {
-      await this.people.putPending({ phoneHash: key, kind: "join", app: app.id, name: null, age, birthDate: birthDate ?? null, ...(homeCity ? { homeCity: homeCity as City } : {}), at: t });
+      await this.people.putPending({ phoneHash: key, kind: "join", app: app.id, name: null, age, birthDate: birthDate ?? null, ...(homeCity ? { homeCity: homeCity as City } : {}), ...(hasSmsAttribution ? { attribution: mergedSmsAttribution } : {}), at: t });
       await this.direct(rt, ev.from, c.joinNeedName, `sys:${rowId}`, "reply");
       return "join_asked";
     }
@@ -5507,9 +6472,12 @@ export class NetworkService implements RuntimeHost {
     await recordJoinAge(who, age, birthDate);
     const others = (await this.people.memberships(who.id)).filter(m => m.app !== app.id && m.state !== "removed" && m.state !== "invited");
     const kept = existing && existing.state !== "removed" ? existing : undefined;
+    this.pendingJoinDrafts.delete(draftKey);
     const membership: Membership = {
       app: app.id, personId: who.id, memberId: textJoinKeepsMemberId(joinMembershipOf(existing?.state)) && existing ? existing.memberId : `${app.id}_${randomUUID()}`,
-      state: app.joinMode === "waitlist" ? "onboarding" : "active", review: kept?.review ?? null, firstName: name, profile: homeCity ? { homeCity } : {}, joinedAt: t, leftAt: null,
+      state: app.joinMode === "waitlist" ? "onboarding" : "active", review: kept?.review ?? null, firstName: name,
+      profile: { ...(homeCity ? { homeCity } : {}), ...(activeJoinDraft ? { about: activeJoinDraft } : {}) },
+      joinedAt: t, leftAt: null,
     };
     const joinAt = this.consentAt(ev);
     const admitted = await this.people.admitMembership(membership, { e164, app: app.id, line: ev.to ? normalizeAddress(ev.to) : null,
@@ -5523,6 +6491,16 @@ export class NetworkService implements RuntimeHost {
     const effectiveJoinAge = Math.min(age, check.effective ?? age);
     if (!await this.createMember(rt, membership, { age: effectiveJoinAge,
       recordedAge: Math.min(age, known.independent ?? age), firstName: name, homeCity })) return "held";
+    if (hasSmsAttribution) {
+      await this.recordJoinAttribution({
+        app,
+        personId: who.id,
+        memberId: membership.memberId,
+        isAdultVerified: effectiveJoinAge >= ADULT_AGE,
+        attribution: { ...mergedSmsAttribution, entrySurface: "sms" },
+        at: t,
+      });
+    }
     await this.convertExternalOnJoin(rt, e164, membership.memberId as MemberId, effectiveJoinAge);
     if (!optedIn) { await this.stopped(app, who.id, "app", undefined, e164); return "joined"; }
     if (effectiveJoinAge < ADULT_AGE) {
@@ -5537,18 +6515,15 @@ export class NetworkService implements RuntimeHost {
     if (welcomed.phase === "JoinedWithLookingFor") {
       const effectiveAge = Math.min(age, check.effective ?? age);
       const askText = lookingForAsk(effectiveAge);
-      if (isMinor(effectiveAge)) {
-        await this.memberMessage(rt, membership.memberId, ev, rowId, undefined);
-        await rt.unitOfWork(() => { rt.system(membership.memberId, `ask:${rowId}`, askText, "reply", "info"); });
-      } else {
-        const greeting = `Hi ${name}, welcome to ${app.name}.`;
-        await rt.unitOfWork(async n => {
-          n.registerJoined(membership.memberId as MemberId);
-          rt.unit.inbound = { id: rowId, member_id: membership.memberId, direction: "inbound", channel: ev.transport === "sms" ? "sms" : "imessage", body: ev.text, status: "received", type: null, opportunity_id: null, proactive: false, system: false, ts: new Date(t) };
-          rt.system(membership.memberId, `welcome:${rowId}`, greeting, "reply", "info");
-          rt.system(membership.memberId, `ask:${rowId}`, askText, "reply", "info");
-        });
-      }
+      // Emit a single combined `ask:${rowId}` reply so /internal/turn-receipt binds
+      // Blooio provider_message_ids (bindReplyParents requires replyCount === 1) and
+      // real quote-replies to the service offer resolve cleanly via resolveThreadParent.
+      const greeting = `Hi ${name}, you’re in ${app.name}. ${rt.matchingAllowed ? "" : "New introductions are paused. "}Ask “Anything fun this week?” for a solo idea.`;
+      await rt.unitOfWork(async n => {
+        n.registerJoined(membership.memberId as MemberId);
+        rt.unit.inbound = { id: rowId, member_id: membership.memberId, direction: "inbound", channel: ev.transport === "sms" ? "sms" : "imessage", body: ev.text, status: "received", type: null, opportunity_id: null, proactive: false, system: false, ts: new Date(t) };
+        rt.system(membership.memberId, `ask:${rowId}`, `${greeting}\n\n${askText}`, "reply", "info");
+      });
       await this.people.putPending({ phoneHash: key, kind: "looking_for", app: "ntwrk", name: null, age: null, at: t });
     } else {
       await this.memberMessage(rt, membership.memberId, ev, rowId, undefined);
@@ -5556,6 +6531,9 @@ export class NetworkService implements RuntimeHost {
         await rt.unitOfWork(() => { rt.system(membership.memberId, `link:${rowId}`, c.linkNotice, "reply", "info"); });
         await this.people.putPending({ phoneHash: key, kind: "share", app: app.id, name: null, age: null, at: t });
       }
+    }
+    if (activeJoinDraft) {
+      await this.learnJoinProfile(rt, who.id, e164, membership);
     }
     return "joined";
   }
@@ -5590,6 +6568,12 @@ export class NetworkService implements RuntimeHost {
           wording: asked, ref: `${rowId}:${id}`, at: this.consentAt(ev) }, key, null);
         if (!admitted || (m.state === "active" && !await this.createMember(art, m, { age: lowest, recordedAge: independent ?? null, firstName: ntwrk.firstName ?? "there", homeCity }))) continue;
         if (m.state === "active") {
+          await syncSharedProfileToTarget(this.unifiedProfileDeps(), person.id, {
+            app: id,
+            memberId: m.memberId,
+            runtime: art,
+            age: lowest,
+          }).catch(() => {});
           await this.convertExternalOnJoin(art, e164, m.memberId as MemberId, lowest);
         }
         if (m.state === "active" && !turn) {
@@ -5615,7 +6599,7 @@ export class NetworkService implements RuntimeHost {
     await this.people.deletePending(key, "looking_for");
     return rt.unitOfWork(async () => {
       rt.unit.inbound = { id: rowId, member_id: memberId, direction: "inbound", channel: ev.transport === "sms" ? "sms" : "imessage", body: ev.text, status: "received", type: null, opportunity_id: null, proactive: false, system: false, ts: new Date(t) };
-      if (joined.length) rt.system(memberId, `sys:${rowId}`, enrolledText(joined), "reply", "info");
+      rt.system(memberId, `sys:${rowId}`, joined.length ? enrolledText(joined) : "I didn’t add another service. You can stay here and ask me for a plan.", "reply", "info");
       return "handled" as const;
     });
   }
@@ -5673,6 +6657,12 @@ export class NetworkService implements RuntimeHost {
           where app_id = ${membership.app} and id = ${membership.memberId}`;
       });
     }
+    await syncSharedProfileToTarget(this.unifiedProfileDeps(), personId, {
+      app: membership.app,
+      memberId: membership.memberId,
+      runtime: targetRt,
+      age,
+    });
     await targetRt.unitOfWork(n => { n.registerJoined(membership.memberId as MemberId); });
   }
 
@@ -5998,6 +6988,136 @@ export class NetworkService implements RuntimeHost {
     }
   }
 
+  /** Inspect a member's effective reliability status and 30-day rolling strike decay schedule. */
+  async memberReliabilityStatus(rt: NetworkRuntime, memberId: MemberId): Promise<ReliabilityRecoveryInfo | undefined> {
+    const targetRt = await this.runtimeOfMember(rt.app.id, memberId) ?? rt;
+    const personId = await this.personOfMember(targetRt, memberId);
+    const saved = personId ? await this.accounts.getMemberReliability(personId) : undefined;
+    const stored = saved ? {
+      noShows: 0,
+      completedSinceLastNoShow: saved.cleanStreak,
+      strikes: saved.strikes,
+      lateCancels4h: saved.lateCancels4h,
+      lateCancels24h: saved.lateCancels24h,
+      rescheduleChurn: saved.rescheduleChurn,
+      resolved90d: saved.resolved90d,
+      completed90d: saved.completed90d,
+      provisionalNoShow: saved.provisionalNoShow,
+      updatedAt: saved.updatedAt,
+      lastStrikeAt: saved.updatedAt,
+    } : undefined;
+    const fromNet = await targetRt.readState(n => n.reliabilityStatus(memberId, stored));
+    if (fromNet) return fromNet;
+    if (!stored) return undefined;
+    return reliabilityRecoveryInfo(stored, this.clock.now());
+  }
+
+  /**
+   * Staff action: clear or reduce a member's reliability strikes (e.g. after confirming a mistaken no-show dispute).
+   * Updates both the shared `platform.member_reliability` ledger and in-memory Network state immediately.
+   */
+  async clearMemberReliability(
+    user: StaffUser,
+    rt: NetworkRuntime,
+    memberId: MemberId,
+    opts: { note: string; mode?: "clear_all" | "reverse_no_show" | "reduce_strikes"; reduceBy?: number; notifyMember?: boolean },
+  ): Promise<{ ok: true; memberId: MemberId; before: ReliabilityRecoveryInfo; after: ReliabilityRecoveryInfo } | { ok: false; reason: string }> {
+    const targetRt = await this.runtimeOfMember(rt.app.id, memberId) ?? rt;
+    const mode = opts.mode ?? "clear_all";
+    const now = this.clock.now();
+    await this.audit.write({
+      at: now,
+      actor: user.id,
+      roles: user.roles,
+      action: "clear_reliability",
+      targetType: "member",
+      targetId: memberId,
+      mode: "real",
+      ok: true,
+      app: targetRt.app.id,
+      reason: opts.note,
+      detail: { mode, ...(opts.reduceBy !== undefined ? { reduceBy: opts.reduceBy } : {}), phase: "requested" },
+    });
+    const personId = await this.personOfMember(targetRt, memberId);
+    const saved = personId ? await this.accounts.getMemberReliability(personId) : undefined;
+    const beforeStored = saved ? {
+      noShows: 0,
+      completedSinceLastNoShow: saved.cleanStreak,
+      strikes: saved.strikes,
+      lateCancels4h: saved.lateCancels4h,
+      lateCancels24h: saved.lateCancels24h,
+      rescheduleChurn: saved.rescheduleChurn,
+      resolved90d: saved.resolved90d,
+      completed90d: saved.completed90d,
+      provisionalNoShow: saved.provisionalNoShow,
+      updatedAt: saved.updatedAt,
+      lastStrikeAt: saved.updatedAt,
+    } : undefined;
+    const netResult = await targetRt.unitOfWork(n => n.clearReliability(memberId, {
+      mode,
+      ...(opts.reduceBy !== undefined ? { reduceBy: opts.reduceBy } : {}),
+      actor: user.id,
+      note: opts.note,
+      notifyMember: opts.notifyMember,
+    }));
+    if (!netResult.ok) {
+      await this.audit.write({
+        at: now,
+        actor: user.id,
+        roles: user.roles,
+        action: "clear_reliability",
+        targetType: "member",
+        targetId: memberId,
+        mode: "real",
+        ok: false,
+        app: targetRt.app.id,
+        reason: opts.note,
+        detail: { mode, phase: "result", error: netResult.reason },
+      }).catch(() => {});
+      return netResult;
+    }
+    if (personId && saved) {
+      const next = mode === "clear_all"
+        ? recordReliabilityChange(beforeStored!, "staff_clear", now)
+        : mode === "reverse_no_show"
+          ? recordReliabilityChange(beforeStored!, "reverse_confirmed_no_show", now)
+          : {
+            ...beforeStored!,
+            strikes: Math.max(0, (beforeStored!.strikes ?? 0) - Math.max(1, Math.floor(opts.reduceBy ?? 1))),
+            provisionalNoShow: false,
+            updatedAt: now,
+          };
+      await this.accounts.upsertMemberReliability({
+        personId,
+        phoneHash: saved.phoneHash,
+        strikes: next.strikes ?? 0,
+        lateCancels4h: next.lateCancels4h ?? 0,
+        lateCancels24h: next.lateCancels24h ?? 0,
+        rescheduleChurn: next.rescheduleChurn ?? 0,
+        cleanStreak: next.completedSinceLastNoShow,
+        resolved90d: next.resolved90d ?? 0,
+        completed90d: next.completed90d ?? 0,
+        provisionalNoShow: next.provisionalNoShow === true,
+        at: next.strikes ? (saved.updatedAt ?? now) : now,
+      });
+    }
+    const afterInfo = (await this.memberReliabilityStatus(targetRt, memberId)) ?? netResult.after;
+    await this.audit.write({
+      at: now,
+      actor: user.id,
+      roles: user.roles,
+      action: "clear_reliability",
+      targetType: "member",
+      targetId: memberId,
+      mode: "real",
+      ok: true,
+      app: targetRt.app.id,
+      reason: opts.note,
+      detail: { mode, phase: "result", beforeStrikes: netResult.before.effectiveStrikes, afterStrikes: afterInfo.effectiveStrikes },
+    }).catch(() => {});
+    return { ok: true, memberId, before: netResult.before, after: afterInfo };
+  }
+
   async liftHold(user: StaffUser, memberId: MemberId, note?: string, rt = this.main) {
     rt = await this.runtimeOfMember(rt.app.id, memberId) ?? rt;
     const everywhere = crossAppSafety(user);
@@ -6100,8 +7220,82 @@ export class NetworkService implements RuntimeHost {
       const rt = this.runtimeFor(m.app);
       if (!rt) continue;
       await rt.scoped(tx => tx`delete from network.facets where app_id = ${m.app} and member_id = ${m.memberId}
-        and (id = ${`${m.memberId}:appearance`} or (source = 'photo_rater' and privacy_scope = 'agent_private'))`);
+        and (id = ${`${m.memberId}:appearance`} or id = ${photoReadinessFacetId(m.memberId as MemberId)} or (source = 'photo_rater' and privacy_scope = 'agent_private'))`);
     }
+  }
+
+  /** Self-serve employer work-email domain verification: issue time-bounded 6-digit OTP via WorkEmailTransport. */
+  async startEmployerEmailVerification(
+    rt: NetworkRuntime,
+    memberId: MemberId,
+    input: { company: string; email: string; companyDomain?: string },
+  ): Promise<EmployerVerifyStartResult | { ok: false; error: "adults_only" | "opt_in" | "not_ready" }> {
+    if (!isCareerDomain(rt.app.id)) return { ok: false, error: "not_ready" };
+    const why = await rt.readState(n => n.managerProblem(memberId));
+    if (why) return { ok: false, error: why };
+    const verifier = new EmployerEmailVerifier({
+      hashKey: this.hashKey,
+      now: () => this.clock.now(),
+      transport: this.workEmailTransport,
+    });
+    return rt.scoped(tx => verifier.start(tx, {
+      app: rt.app.id,
+      memberId,
+      company: input.company,
+      email: input.email,
+      ...(input.companyDomain ? { companyDomain: input.companyDomain } : {}),
+    }));
+  }
+
+  /** Self-serve employer work-email domain verification: verify OTP and grant `career:verified`. */
+  async confirmEmployerEmailVerification(
+    rt: NetworkRuntime,
+    memberId: MemberId,
+    input: { email: string; code: string },
+    personId?: string,
+  ): Promise<EmployerVerifyConfirmResult | { ok: false; error: "adults_only" | "opt_in" | "not_ready" }> {
+    if (!isCareerDomain(rt.app.id)) return { ok: false, error: "not_ready" };
+    const why = await rt.readState(n => n.managerProblem(memberId));
+    if (why) return { ok: false, error: why };
+    const verifier = new EmployerEmailVerifier({
+      hashKey: this.hashKey,
+      now: () => this.clock.now(),
+      transport: this.workEmailTransport,
+    });
+    const res = await rt.scoped(tx => verifier.confirm(tx, {
+      app: rt.app.id,
+      memberId,
+      email: input.email,
+      code: input.code,
+    }));
+    if (res.ok) {
+      const now = this.clock.now();
+      await this.audit.write({
+        at: now,
+        actor: memberId,
+        roles: [],
+        action: "self_verify_employer_email",
+        targetType: "member",
+        targetId: memberId,
+        mode: "real",
+        ok: true,
+        app: rt.app.id,
+        detail: { company: res.company, domain: res.domain, method: "work_email_otp" },
+      }).catch(e => this.log(`[audit] employer self-verify audit failed: ${(e as Error).message}`));
+      const targetPersonId = personId ?? await this.personOfMember(rt, memberId).catch(() => undefined);
+      if (this.notify && targetPersonId) {
+        await this.notify.add({
+          personId: targetPersonId,
+          app: rt.app.id,
+          eventType: "employer_verified",
+          subjectId: `employer_verified:${memberId}:${res.domain}`,
+          urgency: "normal",
+          summary: `Your hiring manager account for ${res.company} is verified. Active job postings can now be matched with candidates.`,
+          expiresAt: now + 7 * DAY,
+        }, now).catch(() => {});
+      }
+    }
+    return res;
   }
 
   /**
@@ -6137,6 +7331,36 @@ export class NetworkService implements RuntimeHost {
     });
   }
 
+  /**
+   * Persist the private photo-readiness diagnostic (only `gate.*`/`aux.*` codes, zero aesthetic scores)
+   * so readiness coaching can guide verified adults who uploaded blurry, dim, or group-only photos.
+   */
+  private async writePhotoReadiness(
+    personId: string,
+    app: AppId,
+    diagnostic: PhotoReadinessDiagnostic,
+    subject: RatingSubject,
+    selected: string[],
+  ): Promise<void> {
+    const rt = this.runtimeFor(app);
+    if (!rt) return;
+    await rt.scoped(async tx => {
+      const [person] = await tx`select id from platform.people where id=${personId}::uuid and deleted_at is null for update`;
+      if (!person) return;
+      const refused = await this.photos.ratingSelectionRefusal(personId, app, selected, tx);
+      if (refused) return;
+      const membership = await new PgPeopleStore(tx).getMembership(personId, app);
+      if (!membership) return;
+      const at = this.clock.now();
+      const f = photoReadinessFacet(membership.memberId as MemberId, subject, diagnostic, at);
+      await tx`insert into network.facets (app_id, id, member_id, kind, value, tags,
+          privacy_scope, provenance, source, confidence, status, valid_from)
+        values (${app}, ${f.id}, ${membership.memberId}, ${f.kind}, ${f.value}, ${tx.array([...f.tags], "TEXT")},
+          'agent_private', 'inferred', 'photo_rater', ${f.confidence}, 'confirmed', ${new Date(at)})
+        on conflict (id) do update set tags=excluded.tags, confidence=excluded.confidence, valid_from=excluded.valid_from`;
+    });
+  }
+
   /** A ban on the person, or on any phone they have (platform.bans). */
   async personBanned(personId: string, transaction?: SQL): Promise<boolean> {
     const people = transaction ? new PgPeopleStore(transaction) : this.people;
@@ -6150,21 +7374,39 @@ export class NetworkService implements RuntimeHost {
    * Staff record a verification result (PRD 40.5: liveness and age, until a vendor writes them):
    * verify:<check>:<pass|fail> on the member, agent_private, provenance "vouched". Audited before and after.
    */
-  async verify(user: StaffUser, rt: NetworkRuntime, memberId: MemberId, check: "age" | "liveness", result: "pass" | "fail", note: string): Promise<ActionResult> {
+  async verify(user: StaffUser, rt: NetworkRuntime, memberId: MemberId, check: "age" | "liveness", result: "pass" | "fail", note: string, expectedAgeVersion?: string): Promise<ActionResult> {
     const base = { actor: user.id, roles: user.roles, action: "safety", targetType: "member" as const, targetId: memberId, mode: "real" as const, app: rt.app.id };
     await this.audit.write({ ...base, at: this.clock.now(), ok: true, detail: { safety: "verify", check, result, note, phase: "requested" } });
     const now = new Date(this.clock.now());
     const n = await rt.scoped(async tx => {
-      const [m] = await tx`select age from network.members where app_id = ${rt.app.id} and id = ${memberId} and account_status not in ('invited', 'removed')`;
+      const [m] = await tx`select person_id from network.members where app_id = ${rt.app.id} and id = ${memberId} and account_status not in ('invited', 'removed')`;
       if (!m) return 0;
+      if (check === "age" && m.person_id) {
+        const [owner] = await tx`select id from platform.people where id=${m.person_id} and deleted_at is null for update`;
+        if (!owner) return 0;
+      }
+      if (check === "age") {
+        const [member] = await tx`select id from network.members where app_id = ${rt.app.id} and id = ${memberId}
+          and person_id is not distinct from ${m.person_id} and account_status not in ('invited', 'removed') for update`;
+        if (!member) return 0;
+        if (expectedAgeVersion !== undefined) {
+          const [stored] = await tx<{ revision: string }[]>`select md5(app_id || ':' || id || ':' || xmin::text) as revision
+            from network.facets where app_id = ${rt.app.id} and member_id = ${memberId} and id = ${`${memberId}:verify:age`} for update`;
+          if (!staffAgeCheckCurrent(expectedAgeVersion, stored?.revision ?? "pending")) return -1;
+        }
+      }
       await tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status, valid_from)
         values (${rt.app.id}, ${`${memberId}:verify:${check}`}, ${memberId}, 'fact', ${`${check} check ${result === "pass" ? "passed" : "failed"}`}, ${tx.array([`verify:${check}:${result}`], "TEXT")},
           'agent_private', 'vouched', 'staff', 0.95, 'confirmed', ${now})
-        on conflict (id) do update set tags = excluded.tags, value = excluded.value, valid_from = excluded.valid_from`;
+        on conflict (id) do update set tags = excluded.tags, value = excluded.value, valid_from = excluded.valid_from,
+          valid_to = null, source = excluded.source, status = excluded.status, provenance = excluded.provenance, privacy_scope = excluded.privacy_scope`;
+      if (check === "age" && result === "pass" && m.person_id) {
+        await tx`delete from platform.age_check_carryovers where person_id = ${m.person_id} and app_id = ${rt.app.id}`;
+      }
       return 1;
     });
-    const r: ActionResult = n ? { ok: true } : { ok: false, reason: "unknown_member" };
-    if (n && check === "age" && result === "fail") { const pid = await this.personOfMember(rt, memberId); if (pid) { await this.photos.deleteFor(pid, rt.app.id); await this.dropRatings(pid, rt.app.id); } }
+    const r: ActionResult = n === 1 ? { ok: true } : { ok: false, reason: n === -1 ? "age_check_stale" : "unknown_member" };
+    if (r.ok && check === "age" && result === "fail") { const pid = await this.personOfMember(rt, memberId); if (pid) { await this.photos.deleteFor(pid, rt.app.id); await this.dropRatings(pid, rt.app.id); } }
     await this.audit.write({ ...base, at: this.clock.now(), ok: r.ok, detail: { safety: "verify", check, result, phase: "result", ...(r.ok ? {} : { reason: r.reason }) } }).catch(e => this.log(`[audit] result row failed: ${(e as Error).message}`));
     return r;
   }
@@ -6431,6 +7673,7 @@ export class NetworkService implements RuntimeHost {
     const roles: StaffRole[] = on ? ["admin"] : ["admin", "safety"];
     const targets = [...this.runtimes.values()].filter(r => teenFriendApp(r.app.id)).sort((a, b) => a.id.localeCompare(b.id));
     if (!targets.length) return refuse([rt], "teen_intros_not_offered");
+    if (on && !allowMinorsFromEnv(this.env)) return refuse(targets, "minors_disabled_by_launch_policy");
     const missing = targets.filter(r => !allowed(user, roles, r.app.id, "real"));
     if (missing.length) return refuse(missing, "forbidden");
     const changed: string[] = [], failed: string[] = [];
@@ -6454,7 +7697,7 @@ export class NetworkService implements RuntimeHost {
     const base = await rt.health();
     this.judgeQualifications ??= readJudgeQualifications(line => this.log(line));
     const qualified = qualifiedJudge(this.judgeQualifications, this.judgeModel);
-    const h = { ...base, reviewJudge: { ...base.reviewJudge, qualified } };
+    const h = { ...base, reviewJudge: { ...base.reviewJudge, qualified }, agePolicy: agePolicySummary(this.env) };
     if (this.runtimes.size < 2) return h;
     const networks = [];
     for (const r of this.runtimes.values()) {
@@ -6686,7 +7929,8 @@ export class NetworkService implements RuntimeHost {
           await tx`update network.messages set status=${status} where app_id=${response.app} and inbound_id=${id}
             and id in ${tx(replyIds)} and status = any(${tx.array(gatewayReceiptMoves(delivery), "TEXT")})`;
           const runtime = response.memberId ? await this.runtimeOfMember(response.app, response.memberId) : this.runtimeFor(response.app);
-          if (runtime) await collectedReplyGuard(runtime.adapter).collectedReceipt(tx, replyIds, delivery, this.clock.now());
+          if (runtime) await collectedReplyGuard(runtime.adapter).collectedReceipt(tx, replyIds, delivery, this.clock.now(),
+            b.channel === "blooio" ? b.providerMessageIds as string[] : undefined);
         },
         writeReceipt: async () => {
           await tx`update platform.inbound set receipt_hash=${digest},receipt=${b}::jsonb where id=${id}`;
@@ -6705,7 +7949,9 @@ export class NetworkService implements RuntimeHost {
       }
       return json({ok: true, replayed: phase === "Replayed"});
     }
-    if (auth.id !== b.messageId || Object.keys(b).some(k => !["messageId","channel","from","to","text","transport","receivedAt","app","networkAuthority"].includes(k))
+    if (auth.id !== b.messageId || Object.keys(b).some(k => !["messageId","replyToMessageId","channel","from","to","text","transport","receivedAt","app","networkAuthority"].includes(k))
+      || (b.replyToMessageId !== undefined && (b.channel !== "blooio" || typeof b.replyToMessageId !== "string" ||
+        !b.replyToMessageId.trim() || b.replyToMessageId.length > 512 || /[\r\n\u0000]/.test(b.replyToMessageId)))
       || typeof b.from !== "string" || normalizePhone(b.from) !== b.from
       || (b.to !== null && (typeof b.to !== "string" || normalizePhone(b.to) !== b.to))
       || typeof b.text !== "string" || !b.text.trim() || !["imessage","sms","rcs","unknown"].includes(b.transport as string)
@@ -6721,6 +7967,7 @@ export class NetworkService implements RuntimeHost {
     };
     const result = await this.inbox.signed(input, digest, async turn => {
       const outcome = await this.inbound({kind: "message", channel: input.channel, messageId: input.messageId, from: input.from, to: input.to,
+        ...(input.replyToMessageId !== undefined ? { replyToMessageId: input.replyToMessageId } : {}),
         chatId: input.from, isGroup: false, text: input.text, mediaUrls: [], transport: input.transport, receivedAt: input.receivedAt}, {app: input.app});
       if (outcome === "duplicate") throw new Error("Unresolved turn effects");
       const [row] = await this.sql`select replies from platform.inbound where id=${turn.id}`;
@@ -6753,7 +8000,7 @@ export class NetworkService implements RuntimeHost {
       // DELETE PHOTOS works on every line, even when no Love runtime can answer.
       // The inbound still resets the line once, without recording a collected reply.
       const silentPhotoDelete = outcome === "photo_delete" && collected.length === 0;
-      if ((!SIGNED_COMMAND_REPLIES.has(outcome) || silentPhotoDelete) && outcome !== "gathering_followup" && accountEligible && binding && binding.membership.memberId === turn.memberId) {
+      if (outcome !== "membership_status" && (!SIGNED_COMMAND_REPLIES.has(outcome) || silentPhotoDelete) && outcome !== "gathering_followup" && accountEligible && binding && binding.membership.memberId === turn.memberId) {
         await this.lineAdapter()?.engaged?.(input.from);
       }
       if (outcome === "open" && !collected.length && turn.app && turn.memberId) {
@@ -6891,12 +8138,27 @@ export class NetworkService implements RuntimeHost {
         const binding = rt && memberId && await rt.scoped(tx => memberCommandOwner(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: input.from }));
         if (!binding || !binding.member) return json({error: "turn_participation_account_changed", retryable: false}, 409);
       }
+      if (handled.reason === "membership_status" && handled.replyKind === "reply" && handled.replies.length) {
+        const memberId = handled.memberId;
+        const rt = handled.app === "ntwrk" && memberId ? await this.runtimeOfMember("ntwrk", memberId) : undefined;
+        const current = rt && memberId ? await rt.readState(net => rt.scoped(tx =>
+          this.membershipReply(tx, rt, memberId, input.from, input.text, net.matchingEnabled()))) : undefined;
+        if (!current || handled.replies.length !== 1 || handled.replies[0] !== current)
+          return json({ error: "turn_membership_changed", retryable: false }, 409);
+      }
+      if (handled.reason === "join_asked" && handled.replyKind === "reply" && handled.app && handled.replies.length && memberQuestion(input.text)) {
+        const current = await admission(handled.app);
+        const joined = current.person && await this.people.getMembership(current.person.id, handled.app);
+        if (!current.allowed || (current.age !== undefined && !canJoinApp(current.age, this.apps[handled.app])) || joined?.state === "active")
+          return json({ error: "turn_onboarding_changed", retryable: false }, 409);
+      }
       if (handled.reason === "solo_events" && handled.replies.length) {
         const rt = handled.app && handled.memberId ? await this.runtimeOfMember(handled.app, handled.memberId) : undefined;
         const memberId = handled.memberId;
         const period = soloConciergeRequest(input.text);
         const useFallback = this.externalFallbackEnabled() ? this.fallback : undefined;
-        const live = rt && memberId && period && await rt.scoped(tx => soloConciergeReply(
+        const live = rt && memberId && period && await rt.readState(n => n.exportState().members.find(m => m.id === memberId)?.learned.area)
+          .then(statedArea => rt.scoped(tx => soloConciergeReply(
           tx,
           this.accountsFor(tx),
           { app: rt.app, memberId, e164: input.from },
@@ -6904,8 +8166,8 @@ export class NetworkService implements RuntimeHost {
           this.clock.now(),
           input.receivedAt,
           useFallback,
-          { replay: true },
-        )).catch(() => null);
+          { replay: true, statedArea, excludeMessageId: `sys:in:${input.channel}:${input.messageId}` },
+        ))).catch(() => null);
         if (live === null) return json({error: "concierge_unavailable", retryable: true}, 503);
         const available = typeof live === "object" && live !== null;
         if (!soloReplyReplayAllowed(available, available && handled.replies.length === 1 && handled.replies[0] === live.body)) {
@@ -7055,6 +8317,15 @@ export class NetworkService implements RuntimeHost {
     }
     if (url.pathname.startsWith(SUGGESTION_PATH)) return profileSuggestionEndpoint({ sql: this.sql, now: () => this.clock.now(), secret: this.env.SERVICE_TURN_SECRET, routePolicy: this.routePolicy, resolveIdentity: this.suggestionIdentity, authorizeSource: this.suggestionAuthorization }, req);
     if ([TURN_PATH, TURN_RECEIPT_PATH, SET_STATE_PATH, SIGNALS_PATH, UPDATES_PATH].includes(url.pathname)) return this.sharedTurn(req);
+    if (isGtmBridgePath(url.pathname)) {
+      return handleGtmBridgeRequest({
+        sql: this.sql,
+        env: this.env,
+        now: () => this.clock.now(),
+        phoneHash: e164 => this.phoneKey(e164),
+        recentSupplyGapSignals: () => this.getRecentSupplyGapSignals(),
+      }, req);
+    }
     if (url.pathname === RELAY_PATH) return relayEndpoint({ sql: this.sql, clock: this.clock, secret: this.env.SERVICE_TURN_SECRET, routePolicy: this.routePolicy, accounts: this.accounts, photoRequest: input => this.photoRelayFlow.relay(input), runtimeFor: app => this.runtimeFor(app), runtimeOfMember: (app, memberId) => this.runtimeOfMember(app, memberId), hookFor: this.relayHookFor }, req);
     let path = url.pathname.replace(/\/+$/, "") || "/";
     try {
@@ -7065,6 +8336,16 @@ export class NetworkService implements RuntimeHost {
       if (path === WORK_EMAIL_WEBHOOK_PATH) {
         if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
         return await this.workEmailWebhook(req);
+      }
+      if (path === STRIPE_IDENTITY_WEBHOOK_PATH) {
+        const res = await handleStripeIdentityHttpRequest(req, {
+          store: this.stripeIdentityStore,
+          authenticateSession: async () => undefined,
+          env: this.env,
+          now: () => this.clock.now(),
+          fetchFn: this.stripeIdentityFetch,
+        });
+        if (res) return res;
       }
       if (path === WEBHOOK_PATH || path.startsWith(`${WEBHOOK_PATH}/`)) {
         if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
@@ -7097,7 +8378,7 @@ export class NetworkService implements RuntimeHost {
       const need = (roles: StaffRole[]) => (allowed(user, roles, rt.app.id, "real") ? undefined : json({ ok: false, code: "forbidden", error: `needs role ${roles.map(r => `${r}@${rt.app.id}`).join(" or ")}` }, 403));
       const gatheringRead = path.match(/^\/gatherings\/([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\/(roster|priority)$/);
       if (scoped && gatheringRead) {
-        if (rt.app.id !== "ntwrk" || rt.city !== "nyc") return json({ ok: false, error: "not_found" }, 404);
+        if (!isAppId(rt.app.id) || !isCity(rt.city)) return json({ ok: false, error: "not_found" }, 404);
         const no = need(["admin"]); if (no) return no;
         if (req.method !== "GET") return json({ ok: false, error: "method_not_allowed" }, 405);
         const rev = url.searchParams.get("revision") ?? "";
@@ -7121,7 +8402,7 @@ export class NetworkService implements RuntimeHost {
           withRecommendation: async run => await rt.readState(net => run((tx, key, capacity) => {
             const now = this.clock.now();
             const ranked = rankGatheringInvitees(net.gatheringPriorityEvidence(now));
-            return eligibleGatheringInvitees(tx, this.accountsFor(tx), rt.app, key, ranked, capacity, now);
+            return eligibleGatheringInvitees(tx, this.accountsFor(tx), rt.app, key, ranked, capacity, now, rt.city);
           })),
         });
         if (invitationReview) return invitationReview;
@@ -7131,6 +8412,15 @@ export class NetworkService implements RuntimeHost {
           withGroupingEvidence: async run => await rt.readState(net => run((ids, now) => net.gatheringGroupingEvidence(ids, now))),
         });
         if (grouping) return grouping;
+      }
+      const memberRelGet = path.match(/^\/members\/([^/]+)\/reliability$/);
+      if (req.method === "GET" && memberRelGet) {
+        const no = need(["admin", "safety", "reviewer"]); if (no) return no;
+        let memberId: string;
+        try { memberId = decodeURIComponent(memberRelGet[1]!); } catch { return json({ ok: false, error: "invalid_id" }, 400); }
+        if (!memberId || memberId.length > 200) return json({ ok: false, error: "invalid_id" }, 400);
+        const status = await this.memberReliabilityStatus(rt, memberId as MemberId);
+        return status ? json({ ok: true, memberId, reliability: status }) : json({ ok: false, error: "unknown_member" }, 404);
       }
       if (req.method === "GET" && path === "/health") {
         const no = need(["admin", "reviewer", "safety", "analyst"]); if (no) return no;
@@ -7726,7 +9016,11 @@ export class NetworkService implements RuntimeHost {
         return r.ok ? json(r) : json({ ok: false, reason: r.reason }, r.reason === "photos_off" ? 503 : 403);
       }
       // Career job and gig postings include read routes. The handler enforces the app, method and staff role.
-      const postingResponse = await jobPostingRoutes({ rt, user, need, audit: e => this.audit.write(e), now: () => this.clock.now(), log: m => this.log(m) })(req, path);
+      const postingResponse = await jobPostingRoutes({
+        rt, user, need, audit: e => this.audit.write(e), now: () => this.clock.now(), log: m => this.log(m),
+        startEmployerEmailVerify: (memberId, input) => this.startEmployerEmailVerification(rt, memberId, input),
+        confirmEmployerEmailVerify: (memberId, input) => this.confirmEmployerEmailVerification(rt, memberId, input),
+      })(req, path);
       if (postingResponse) return postingResponse;
       const exchangeResponse = await handleExchangeStaff(
         {
@@ -7765,6 +9059,25 @@ export class NetworkService implements RuntimeHost {
         const revision = b.revision;
         if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0 || oppId.length > 200) return json({ ok: false, error: "invalid_review" }, 400);
         return result(await this.stopReview(user, oppId, revision, rt));
+      }
+      const memberRelClear = path.match(/^\/members\/([^/]+)\/reliability\/clear$/);
+      if (path === "/reliability/clear" || memberRelClear) {
+        const no = need(["admin", "safety"]); if (no) return no;
+        const b = await body(req) as Record<string, any> | undefined;
+        if (!b) return json({ ok: false, error: "invalid_json" }, 400);
+        let memberId: string | undefined;
+        if (memberRelClear) {
+          try { memberId = decodeURIComponent(memberRelClear[1]!); } catch { return json({ ok: false, error: "invalid_id" }, 400); }
+        } else if (typeof b.memberId === "string") {
+          memberId = b.memberId;
+        }
+        if (!memberId || memberId.length > 200) return json({ ok: false, error: "memberId_required" }, 400);
+        if (typeof b.note !== "string" || b.note.trim().length < 5 || b.note.length > 2000) return json({ ok: false, error: "note_required" }, 400);
+        const mode = b.mode === "reverse_no_show" || b.mode === "reduce_strikes" || b.mode === "clear_all" ? b.mode : "clear_all";
+        const reduceBy = typeof b.reduceBy === "number" && Number.isInteger(b.reduceBy) && b.reduceBy > 0 ? b.reduceBy : undefined;
+        const notifyMember = typeof b.notifyMember === "boolean" ? b.notifyMember : true;
+        const r = await this.clearMemberReliability(user, rt, memberId as MemberId, { note: b.note.trim(), mode, reduceBy, notifyMember });
+        return json(r, r.ok ? 200 : 404);
       }
       if (path === "/safety/lift" || path === "/safety/close") {
         const b = await body(req) as Record<string, any> | undefined;
@@ -7837,7 +9150,9 @@ export class NetworkService implements RuntimeHost {
         if (!b || (b.check !== "age" && b.check !== "liveness") || (b.result !== "pass" && b.result !== "fail") || typeof b.note !== "string" || b.note.trim().length < 5 || b.note.length > 2000 || id.length > 200) {
           return json({ ok: false, error: "invalid_verify" }, 400);
         }
-        return result(await this.verify(user, rt, id, b.check, b.result, b.note));
+        if (b.expectedAgeVersion !== undefined && (b.check !== "age" || typeof b.expectedAgeVersion !== "string" ||
+            !/^(?:pending|[a-f0-9]{32})$/.test(b.expectedAgeVersion))) return json({ ok: false, error: "invalid_verify" }, 400);
+        return result(await this.verify(user, rt, id, b.check, b.result, b.note, b.expectedAgeVersion));
       }
       if (path === "/invite/seed" && scoped) {
         return await this.issueSeedInvitationBatch(req, rt, user);
