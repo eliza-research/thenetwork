@@ -23,6 +23,10 @@ describe("classifyYesNo sure not refusal", () => {
     expect(SHARED_NEGATIVE_RE.test("sure\tnot")).toBe(true);
     expect(SHARED_NEGATIVE_RE.test("sure\nnot")).toBe(true);
     expect(SHARED_NEGATIVE_RE.test("sure-not")).toBe(true);
+    expect(classifyYesNo("sure no")).toBe("no");
+    expect(classifyYesNo("sure-no")).toBe("no");
+    expect(SHARED_NEGATIVE_RE.test("sure no")).toBe(true);
+    expect(SHARED_NEGATIVE_RE.test("sure-no")).toBe(true);
   });
 
   test("sure controls still read as before", () => {
