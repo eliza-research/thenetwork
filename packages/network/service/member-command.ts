@@ -254,3 +254,41 @@ export async function memberCommandOwner(tx: SQL, accounts: Pick<Accounts, "acti
     and person_id=${binding.person.id} and account_status='active' and not opted_out for update`;
   return { person: binding.person, membership: binding.membership, member, confirmedCity: homeCityOf(binding.membership.profile.homeCity) };
 }
+
+const DEALBREAKER_STOPWORDS_RE = /^(?:stop|unsubscribe|cancel|leave|pause|skip|no|nope|nah|nothing|none|texts?|messages?|joining|join)$/i;
+
+/**
+ * Extracts explicit member-stated dealbreakers / "what I don't want" phrases without ever firing on
+ * ordinary opt-out, probe-decline, or consent-refusal messages ("no", "STOP", "I don't want to join").
+ */
+export function extractMemberDealbreakers(text: string): string[] {
+  const normalized = text.normalize("NFKC").replace(/[‘’]/g, "'").trim();
+  if (!normalized || normalized.length > 420 || /[?？]\s*$/.test(normalized)) return [];
+  const match =
+    /(?:^|[.;!\n]\s*)(?:my\s+)?deal[\s-]?breakers?(?:\s+(?:are|is))?\s*[:—–-]?\s+(.+)/i.exec(normalized)
+    ?? /(?:^|[.;!\n]\s*)(?:please\s+)?(?:don'?t|do\s+not|never)\s+match\s+me\s+with\s+(.+)/i.exec(normalized)
+    ?? /(?:^|[.;!\n]\s*)(?:hard\s+no(?:\s+on)?|what\s+i\s+(?:definitely\s+)?don'?t\s+want(?:\s+is|\s+are)?|things?\s+i\s+(?:definitely\s+)?don'?t\s+want(?:\s+are)?)\s*[:—–-]?\s+(.+)/i.exec(normalized);
+  if (!match?.[1]) return [];
+  const rawList = match[1]
+    .replace(/\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/gi, "")
+    .replace(/\+?\d[\d\s().-]{7,}\d/g, "")
+    .split(/(?:[,;\n/]+|\s+\band\b\s+|\s+\bor\b\s+)/i);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of rawList) {
+    const clean = part
+      .replace(/^(?:any|anyone\s+who\s+is|people\s+who\s+are)\s+/i, "")
+      .replace(/[.!?]+$/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (clean.length < 2 || clean.length > 80) continue;
+    if (DEALBREAKER_STOPWORDS_RE.test(clean)) continue;
+    if (/\b(?:to\s+join|texts?\s+from|messages?\s+from|sign\s+up|opt\s+out)\b/i.test(clean)) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+    if (out.length >= 8) break;
+  }
+  return out;
+}

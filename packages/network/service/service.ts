@@ -99,7 +99,7 @@ import {
   reliabilityRecoveryInfo,
   type ReliabilityRecoveryInfo,
 } from "../src/member-reliability.ts";
-import { memberCommandOwner, memberQuestion, networkQaCommand, publicNetworkAnswer, reliabilityDisputeCommand, vouchMemberCommand } from "./member-command.ts";
+import { extractMemberDealbreakers, memberCommandOwner, memberQuestion, networkQaCommand, publicNetworkAnswer, reliabilityDisputeCommand, vouchMemberCommand } from "./member-command.ts";
 import { formatIssueVouchReply, formatMyVouchesReply, VouchingStore } from "./vouching-store.ts";
 import type { NetworkVouchingModeSetting } from "../src/vouching-modes.ts";
 import { participationCommand, saveParticipationControl } from "./participation-controls.ts";
@@ -420,7 +420,7 @@ export const enrolledText = (apps: AppInfo[], allowConnect = true) => {
   if (!allowConnect) {
     return `You're set for ${lanes} right here. Everything stays private, and you can text me anytime about what you're into or local ideas.`;
   }
-  return `You're set for ${lanes} right here. I'll ping you when I spot someone worth your time (double opt-in — nobody sees your info unless you both say yes). Stay with chat here or add context at https://ntwrk.party/connect for sharper, more unique matches. Text me anytime — what you're into, who you want to meet, or ask anything.`;
+  return `You're set for ${lanes} right here. I'll ping you when I spot someone worth your time (double opt-in — nobody sees your info unless you both say yes). Add context at https://ntwrk.party/connect, or text me anytime — what you're into, or even easier, your dealbreakers / what you don't want.`;
 };
 /** Safety on every app (safety@* or admin@*): what a hold on other apps and a ban need. */
 const crossAppSafety = (u: StaffUser) => hasEverywhere(u, "safety") || hasEverywhere(u, "admin");
@@ -726,9 +726,9 @@ const bareJoinAge = (text: string, appWords: readonly string[]): number | undefi
   return nums.length === 1 && others.length <= 1 && !/\d[^\d\s,.;:!)]|[^\d\s,.;:(]\d/.test(text) ? Number(nums[0]![1]) : undefined;
 };
 
-const joinSuffixKind = (segment: string, head: string, appWords: readonly string[]): "home" | "filler" | undefined => {
+const joinSuffixKind = (segment: string, head: string, appWords: readonly string[], dayKey: number): "home" | "filler" | undefined => {
   const words = segment.split(/\s+/).filter(Boolean).map(lower);
-  const headAge = agesStated(head).age ?? ageAnswer(head) ?? bareJoinAge(head, appWords);
+  const headAge = agesStated(head).age ?? ageAnswer(head) ?? bareJoinAge(head, appWords) ?? birthYearIn(head, dayKey).worstAge;
   if (/\d/.test(segment) || words.length === 0 || !words.every(w => /^\p{L}[\p{L}'.-]*$/u.test(w)) || headAge === undefined) return undefined;
   if (words.every(w => NOT_NAMES.has(w) || JOIN_FILLER.has(w) || appWords.includes(w))) return "filler";
   return ageAnswer(head) === undefined ? "home" : undefined;
@@ -740,7 +740,7 @@ const joinSuffixKind = (segment: string, head: string, appWords: readonly string
  * only in a short answer: one name at most, and filler words ("Sam, 29", "Kim 16"). In a sentence
  * ("Sounds good, 7 works for me") it is not an age.
  */
-export function parseJoinText(text: string, appWords: readonly string[], nameOk: boolean, dayKey: number): { age?: number; birthDate?: number; unclearDate?: UnclearBirthDate; ageConflict?: boolean; needsExactBirthday?: boolean; name?: string; homeCity?: CityId; zip?: string; neighborhood?: string; invalidHome?: boolean } {
+export function parseJoinText(text: string, appWords: readonly string[], nameOk: boolean, dayKey: number): { age?: number; birthDate?: number; unclearDate?: UnclearBirthDate; ageConflict?: boolean; needsExactBirthday?: boolean; name?: string; homeCity?: CityId; zip?: string; neighborhood?: string; invalidHome?: boolean; requestedLocation?: string } {
   const normalized = extractSmsAttribution(text).cleanedText.normalize("NFKC").trim();
   const baseFound = birthDateIn(normalized, dayKey);
   const twoDigit = baseFound.birthDate === undefined && !baseFound.unclear ? twoDigitBirthDateIn(baseFound.rest, dayKey) : undefined;
@@ -751,6 +751,7 @@ export function parseJoinText(text: string, appWords: readonly string[], nameOk:
   const zipCities: (City | undefined)[] = [];
   let matchedZip: string | undefined;
   let matchedNeighborhood: string | undefined;
+  let unknownZip: string | undefined;
   if (zipMatches.length > 0) {
     for (const zm of zipMatches) {
       const resolved = zipHomeOf(zm[1]!);
@@ -760,6 +761,7 @@ export function parseJoinText(text: string, appWords: readonly string[], nameOk:
         matchedNeighborhood ??= resolved.neighborhood;
       } else {
         zipCities.push(undefined);
+        unknownZip ??= zm[1]!;
       }
     }
     t = t.replace(JOIN_ZIP_TOKEN_RX, " ").replace(/\s+/g, " ").trim();
@@ -775,7 +777,7 @@ export function parseJoinText(text: string, appWords: readonly string[], nameOk:
   const suffixCity = suffixHome?.city;
   if (suffixHome?.neighborhood && !matchedNeighborhood) matchedNeighborhood = suffixHome.neighborhood;
   const head = cityStateHome ? nameText.slice(0, cityStateSuffix!.index) : suffix ? nameText.slice(0, suffix.index) : nameText;
-  const suffixKind = suffix && !suffixCity ? joinSuffixKind(suffix[1]!, head, appWords) : undefined;
+  const suffixKind = suffix && !suffixCity ? joinSuffixKind(suffix[1]!, head, appWords, dayKey) : undefined;
   const unknownSuffixHome = suffixKind === "home" || (!!cityStateSuffix && !cityStateHome && !/\d/.test(cityStateSuffix[1]!));
   if (suffixCity || suffixKind || (cityStateSuffix && unknownSuffixHome)) nameText = head;
   // Also accept a trailing space-separated known city alias ("Maya 1998 NYC", "Odi 1996 SF").
@@ -801,6 +803,19 @@ export function parseJoinText(text: string, appWords: readonly string[], nameOk:
     ...(unknownSuffixHome ? [undefined] : []),
   ];
   const invalidHome = cities.some(c => !c) || new Set(cities).size > 1;
+  const knownCitiesCount = new Set(cities.filter((c): c is City => !!c)).size;
+  const rawRequested = knownCitiesCount === 0 && invalidHome
+    ? (cityStateSuffix?.[1] ?? (suffixKind === "home" ? suffix?.[1] : undefined) ?? homes.find((_, i) => !homeResolved[i])?.[1] ?? unknownZip)
+    : undefined;
+  const requestedLocation = rawRequested
+    ? rawRequested
+        .replace(/\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/gi, "")
+        .replace(/\+?\d[\d\s().-]{7,}\d/g, "")
+        .replace(/[.!?]+$/g, "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 60) || undefined
+    : undefined;
   // Birth year parsing (e.g. "Odi, 1996, 10012" or "Sam born 1998") when no full date was supplied.
   const yearFound = found.birthDate === undefined && !found.unclear ? birthYearIn(nameText, dayKey) : { rest: nameText };
   if (yearFound.year !== undefined) nameText = yearFound.rest;
@@ -846,6 +861,7 @@ export function parseJoinText(text: string, appWords: readonly string[], nameOk:
     ...(matchedZip && !invalidHome ? { zip: matchedZip } : {}),
     ...(matchedNeighborhood && !invalidHome ? { neighborhood: matchedNeighborhood } : {}),
     ...(invalidHome ? { invalidHome: true } : {}),
+    ...(requestedLocation ? { requestedLocation } : {}),
   };
   if (!nameOk && age === undefined) return { ...clarification, ...geo };
   const words = nameText.replace(/[^\p{L}' -]+/gu, " ").split(/\s+/).map(w => w.replace(/^-+|-+$/g, "")).filter(Boolean);
@@ -5481,8 +5497,8 @@ export class NetworkService implements RuntimeHost {
       }
       if (question.kind === "skip") {
         return regionOn && !paused
-          ? "All good — you're in The Network with no lane turned on yet. Say anytime to turn on friends, dating, or work and I'll ping you here with double opt-in intros. Until then, chat about anything here, or add context at https://ntwrk.party/connect for sharper, more unique matches when you're ready."
-          : "All good — you're in The Network with no lane turned on yet. Say anytime to turn on friends, dating, or work once introductions open here (everything is double opt-in). Until then, chat about anything here, or add context at https://ntwrk.party/connect when you're ready.";
+          ? "All good — you're in The Network with no lane turned on yet. Say anytime to turn on friends, dating, or work for double opt-in intros. Until then, chat here (even just your dealbreakers or what you don't want), or add context at https://ntwrk.party/connect."
+          : "All good — you're in The Network with no lane turned on yet. Say anytime to turn on friends, dating, or work once intros open here (double opt-in). Until then, chat here (even just your dealbreakers or what you don't want), or add context at https://ntwrk.party/connect.";
       }
       return "No rush — I didn't add a lane yet. Stick with chat here or add context anytime at https://ntwrk.party/connect, and jump into friends, dating, or work whenever you're ready.";
     }
@@ -6303,6 +6319,51 @@ export class NetworkService implements RuntimeHost {
           }
         }
       }
+      const dealbreakers = commandText && !ev.mediaUrls?.length ? extractMemberDealbreakers(ev.text) : [];
+      if (dealbreakers.length > 0) {
+        const e164 = normalizePhone(ev.from);
+        const person = e164 && (await this.accounts.personFor(e164));
+        const own = person && (await this.accounts.activeMembership(rt.app, { e164: e164!, personId: person.id }));
+        const currentMember = n.memberList().find(m => m.id === memberId);
+        if (e164 && own && own.membership.memberId === memberId && !currentMember?.optedOut) {
+          const age = await this.accounts.lowestAge(e164, own.person);
+          if (canBeMatched(age)) {
+            const memberships = (await this.people.memberships(own.person.id)).filter(m => m.state === "active");
+            const existingRaw = Array.isArray(own.membership.profile.dealbreakers)
+              ? own.membership.profile.dealbreakers.filter((v): v is string => typeof v === "string")
+              : [];
+            const seen = new Set(existingRaw.map(v => v.toLowerCase()));
+            const merged = [...existingRaw];
+            const newlyAdded: string[] = [];
+            for (const item of dealbreakers) {
+              const key = item.toLowerCase();
+              if (seen.has(key)) continue;
+              seen.add(key);
+              merged.push(item);
+              newlyAdded.push(item);
+            }
+            const finalList = merged.slice(-12);
+            for (const m of memberships) {
+              const nextProfile = { ...m.profile, dealbreakers: finalList };
+              await this.sql`update platform.memberships set profile = ${nextProfile}::jsonb where app_id = ${m.app} and person_id = ${own.person.id}::uuid`;
+            }
+            if (newlyAdded.length > 0) {
+              await rt.scoped(async tx => {
+                for (const item of newlyAdded) {
+                  await tx`insert into network.facets (app_id, id, member_id, kind, value, privacy_scope, provenance, source, tags)
+                    values (${rt.app.id}, ${`db_${randomUUID()}`}, ${memberId}, 'boundary', ${item}, 'matchable', 'said', 'chat', array['dealbreaker'])`;
+                }
+              }).catch(() => {});
+            }
+            const shown = dealbreakers.slice(0, 4).join(", ") + (dealbreakers.length > 4 ? ` (+${dealbreakers.length - 4} more)` : "");
+            const body = `Noted — saved your dealbreakers (${shown}). I'll filter those out before suggesting anyone. Anything else you want or definitely don't want?`;
+            rt.unit.inbound = inbound;
+            rt.guardedSystemReply(memberId, `sys:${rowId}`, body, "info");
+            rt.replyingTo = undefined;
+            return "handled" as const;
+          }
+        }
+      }
       const read = commandText ? profileReadRequest(ev.text, this.apps) : undefined;
       if (read) {
         try {
@@ -6971,9 +7032,12 @@ export class NetworkService implements RuntimeHost {
     const name = said.name ?? p?.name ?? undefined;
     const birthDate = said.birthDate ?? (p?.age !== null ? p?.birthDate ?? undefined : undefined);
     const homeCity = said.homeCity ?? p?.homeCity;
+    const waitlistCity = app.id === "ntwrk" && said.invalidHome && said.requestedLocation && age !== undefined && canBeMatched(age) && !said.ageConflict
+      ? said.requestedLocation
+      : undefined;
     const floor = await this.accounts.lowestAge(e164, person);
     const answer = stepTextJoin(invitation, {
-      type: "readJoinAnswer", answerFacts: { hasAge: age !== undefined, hasName: !!name, invalidHome: !!said.invalidHome,
+      type: "readJoinAnswer", answerFacts: { hasAge: age !== undefined, hasName: !!name, invalidHome: !!said.invalidHome && !waitlistCity,
         floorRefused: floor !== undefined && !canJoinApp(floor, app) },
     });
     const requestHome = async (): Promise<InboundOutcome> => {
@@ -7050,7 +7114,7 @@ export class NetworkService implements RuntimeHost {
       app: app.id, personId: who.id, memberId: textJoinKeepsMemberId(joinMembershipOf(existing?.state)) && existing ? existing.memberId : `${app.id}_${randomUUID()}`,
       state: app.joinMode === "waitlist" ? "onboarding" : "active", review: kept?.review ?? null, firstName: name,
       profile: {
-        ...(homeCity ? { homeCity } : {}),
+        ...(waitlistCity ? { waitlistCity } : homeCity ? { homeCity } : {}),
         ...(joinNeighborhood ? { neighborhood: joinNeighborhood } : {}),
         ...(joinZip ? { zip: joinZip } : {}),
         ...(activeJoinDraft ? { about: activeJoinDraft } : {}),
@@ -7093,22 +7157,42 @@ export class NetworkService implements RuntimeHost {
       }
     }
     if (welcomed.phase === "JoinedWithLookingFor") {
-      const effectiveAge = Math.min(age, check.effective ?? age);
-      const askText = lookingForAsk(effectiveAge);
-      // Emit a single combined `ask:${rowId}` reply so /internal/turn-receipt binds
-      // Blooio provider_message_ids (bindReplyParents requires replyCount === 1) and
-      // real quote-replies to the service offer resolve cleanly via resolveThreadParent.
-      const matchingLive = rt.matchingAllowed || (app.id === "ntwrk" && this.anyLaneMatchingLive(homeCity ?? rt.city));
-      const draftAck = activeJoinDraft ? " — got your note." : ".";
-      const greeting = matchingLive
-        ? `Hi ${name}, you’re in ${app.name}${draftAck}`
-        : `Hi ${name}, you’re in ${app.name}${draftAck} New introductions are paused here right now, though you can still chat anytime.`;
-      await rt.unitOfWork(async n => {
-        n.registerJoined(membership.memberId as MemberId);
-        rt.unit.inbound = { id: rowId, member_id: membership.memberId, direction: "inbound", channel: ev.transport === "sms" ? "sms" : "imessage", body: ev.text, status: "received", type: null, opportunity_id: null, proactive: false, system: false, ts: new Date(t) };
-        rt.system(membership.memberId, `ask:${rowId}`, `${greeting}\n\n${askText}`, "reply", "info");
-      });
-      await this.people.putPending({ phoneHash: key, kind: "looking_for", app: "ntwrk", name: null, age: null, at: t });
+      if (waitlistCity) {
+        const connectUrl = "https://ntwrk.party/connect";
+        const draftAck = activeJoinDraft ? " — got your note." : "";
+        const waitlistMsg = `Hi ${name}, you’re in The Network${draftAck} — I've added ${waitlistCity} to our expansion waitlist (live matching is currently in NYC, SF/Bay Area, LA, Chicago, and Miami). Chat anytime about what you're into or your dealbreakers, or add context at ${connectUrl} — I'll ping you when ${waitlistCity} opens.`;
+        await rt.unitOfWork(async n => {
+          n.registerJoined(membership.memberId as MemberId);
+          n.markOnboarded(membership.memberId as MemberId);
+          rt.unit.inbound = { id: rowId, member_id: membership.memberId, direction: "inbound", channel: ev.transport === "sms" ? "sms" : "imessage", body: ev.text, status: "received", type: null, opportunity_id: null, proactive: false, system: false, ts: new Date(t) };
+          (rt.unit.collectedPublicLinks ??= new Map()).set(`ask:${rowId}`, [connectUrl]);
+          rt.system(membership.memberId, `ask:${rowId}`, waitlistMsg, "reply", "info");
+        });
+        await rt.scoped(tx => tx`insert into network.events (app_id, at, actor_type, actor_id, type, object_type, object_id, payload)
+          values (${rt.app.id}, ${new Date(t)}, 'member', ${membership.memberId}, 'unmet_ask', 'member', ${membership.memberId}, ${{
+            city: waitlistCity.toLowerCase(),
+            category: "city_waitlist",
+            topic: `City expansion: ${waitlistCity}`,
+            reason: "non_launch_city",
+          }}::jsonb)`).catch(() => {});
+      } else {
+        const effectiveAge = Math.min(age, check.effective ?? age);
+        const askText = lookingForAsk(effectiveAge);
+        // Emit a single combined `ask:${rowId}` reply so /internal/turn-receipt binds
+        // Blooio provider_message_ids (bindReplyParents requires replyCount === 1) and
+        // real quote-replies to the service offer resolve cleanly via resolveThreadParent.
+        const matchingLive = rt.matchingAllowed || (app.id === "ntwrk" && this.anyLaneMatchingLive(homeCity ?? rt.city));
+        const draftAck = activeJoinDraft ? " — got your note." : ".";
+        const greeting = matchingLive
+          ? `Hi ${name}, you’re in ${app.name}${draftAck}`
+          : `Hi ${name}, you’re in ${app.name}${draftAck} New introductions are paused here right now, though you can still chat anytime.`;
+        await rt.unitOfWork(async n => {
+          n.registerJoined(membership.memberId as MemberId);
+          rt.unit.inbound = { id: rowId, member_id: membership.memberId, direction: "inbound", channel: ev.transport === "sms" ? "sms" : "imessage", body: ev.text, status: "received", type: null, opportunity_id: null, proactive: false, system: false, ts: new Date(t) };
+          rt.system(membership.memberId, `ask:${rowId}`, `${greeting}\n\n${askText}`, "reply", "info");
+        });
+        await this.people.putPending({ phoneHash: key, kind: "looking_for", app: "ntwrk", name: null, age: null, at: t });
+      }
     } else {
       await this.memberMessage(rt, membership.memberId, ev, rowId, undefined);
       if (welcomed.phase === "JoinedWithShare") {

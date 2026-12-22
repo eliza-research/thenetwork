@@ -95,11 +95,18 @@ describe("simplified adult onboarding: birth year, zip code, domain prefix, and 
       name: "Sam",
     });
 
-    // Non-launch US ZIP -> invalidHome
+    // Non-launch US ZIP -> invalidHome + requestedLocation for friendly city-waitlist capture
     expect(parseJoinText("Sam, 1995, 98101", [], true, DAY_KEY)).toEqual({
       age: 30,
       name: "Sam",
       invalidHome: true,
+      requestedLocation: "98101",
+    });
+    expect(parseJoinText("Konstantin, 1990, Berlin", [], true, DAY_KEY)).toEqual({
+      age: 35,
+      name: "Konstantin",
+      invalidHome: true,
+      requestedLocation: "Berlin",
     });
   });
 
@@ -662,5 +669,58 @@ describe.skipIf(!pgAvailable)("simplified onboarding + unified flow + Google sta
     expect(await sendText(sLlm, clock, llmPhone, "wait really?")).toBe("join_asked");
     expect(llmDirects.at(-1)!).not.toContain("slop.date");
     expect(llmDirects.at(-1)!).toContain("No pressure at all");
+  }, T);
+
+  test("international/non-launch city joins cleanly in waitlist mode (logs /ops/unmet-asks) and dealbreakers save to profile + facets", async () => {
+    const clock = new SimClock(START);
+    const { s } = createService(clock);
+    await s.start();
+
+    // 1. Konstantin in Berlin joins cleanly in city-waitlist mode (not bounced at the door!)
+    const konstantin = newPhone();
+    expect(await sendText(s, clock, konstantin, "hi")).toBe("join_asked");
+    expect(await sendText(s, clock, konstantin, "Konstantin, 1990, Berlin")).toBe("joined");
+    const kMember = (await memberRow("ntwrk", konstantin))!;
+    expect(kMember).toBeDefined();
+    const kWelcome = (await outboundBodies(kMember.id)).at(-1)!;
+    expect(kWelcome).toContain("Hi Konstantin, you’re in The Network");
+    expect(kWelcome).toContain("Berlin");
+    expect(kWelcome).toContain("expansion waitlist");
+    expect(kWelcome).toContain("dealbreakers");
+    expect(kWelcome).toContain("https://ntwrk.party/connect");
+    expect(styleViolations(kWelcome, { contactAllow: ["https://ntwrk.party/connect"] })).toEqual([]);
+
+    // 2. Berlin shows up automatically in GET /ops/unmet-asks!
+    const unmetRes = await s.fetch(new Request("http://127.0.0.1/ops/unmet-asks?days=14&city=berlin", {
+      headers: { authorization: "Bearer adm-tok" },
+    }));
+    expect(unmetRes.status).toBe(200);
+    const unmetBody = await unmetRes.json() as { ok: boolean; items: Array<{ city: string; category: string; topic: string; asks: number }> };
+    expect(unmetBody.items).toEqual([
+      expect.objectContaining({
+        city: "berlin",
+        category: "city_waitlist",
+        topic: "City expansion: Berlin",
+        asks: 1,
+      }),
+    ]);
+
+    // 3. Kelly's dealbreakers save cleanly into profile + network.facets and appear in SHOW MY NETWORK PROFILE
+    expect(await sendText(s, clock, konstantin, "Dealbreakers: no smokers, loud clubs, small talk")).toBe("handled");
+    const dbReply = (await outboundBodies(kMember.id)).at(-1)!;
+    expect(dbReply).toContain("saved your dealbreakers");
+    expect(dbReply).toContain("no smokers");
+    expect(styleViolations(dbReply)).toEqual([]);
+
+    expect(await sendText(s, clock, konstantin, "SHOW MY NETWORK PROFILE")).toBe("handled");
+    const prof = (await outboundBodies(kMember.id)).at(-1)!;
+    expect(prof).toContain("Konstantin · 35 · Berlin (waitlist)");
+    expect(prof).toContain("Dealbreakers: no smokers, loud clubs, small talk");
+
+    // Verify boundary facets were written under FORCE RLS for the match judge
+    const facetRows = await s.runtimeFor("ntwrk")!.scoped(tx => tx<{ kind: string; value: string }[]>`
+      select kind, value from network.facets where app_id = 'ntwrk' and member_id = ${kMember.id} and kind = 'boundary' order by value asc
+    `);
+    expect(facetRows.map(r => r.value)).toEqual(["loud clubs", "no smokers", "small talk"]);
   }, T);
 });

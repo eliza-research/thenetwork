@@ -112,6 +112,7 @@ function compactProfileText(
     about?: string;
     interests?: string[];
     entityTags?: string[];
+    dealbreakers?: string[];
     redLines?: string[];
     availability?: string[];
     activeLanes?: string[];
@@ -131,6 +132,7 @@ function compactProfileText(
   const extraLines = [
     compactListLine("Interests", parts.interests, 6, 200),
     compactListLine("Tags", parts.entityTags, 6, 200),
+    compactListLine("Dealbreakers", parts.dealbreakers, 6, 200),
     compactListLine("Red lines", parts.redLines, 5, 180),
     compactListLine("Availability", parts.availability, 4, 160),
     compactListLine("Active intents", parts.activeIntents, 3, 200),
@@ -157,12 +159,14 @@ function compactProfileText(
 
 export function savedProfileText(app: AppInfo, membership: Membership, age?: number, extras?: SavedProfileExtras): string {
   const p = membership.profile;
+  const waitlistCity = typeof p.waitlistCity === "string" && p.waitlistCity.trim() ? p.waitlistCity.trim() : undefined;
   const neighborhood = typeof p.neighborhood === "string" ? p.neighborhood : undefined;
   const label = savedProfileLocation(!!neighborhood?.trim(), typeof p.homeCity === "string" ? p.homeCity : "");
-  const location = label === "NeighborhoodLabel" ? neighborhood
-    : label === "BayAreaLabel" ? "San Francisco / Bay Area"
-      : label === "NewYorkLabel" ? "New York City"
-        : typeof p.homeCity === "string" ? getCity(p.homeCity)?.name : undefined;
+  const location = waitlistCity ? `${waitlistCity} (waitlist)`
+    : label === "NeighborhoodLabel" ? neighborhood
+      : label === "BayAreaLabel" ? "San Francisco / Bay Area"
+        : label === "NewYorkLabel" ? "New York City"
+          : typeof p.homeCity === "string" ? getCity(p.homeCity)?.name : undefined;
   const title = [membership.firstName, age === undefined ? undefined : String(age), location]
     .filter(Boolean)
     .join(" · ");
@@ -170,11 +174,17 @@ export function savedProfileText(app: AppInfo, membership: Membership, age?: num
   const interests = Array.isArray(p.interests) && p.interests.every((v) => typeof v === "string") && p.interests.length
     ? p.interests
     : undefined;
+  const dealbreakers = dedupeClean(
+    Array.isArray(p.dealbreakers)
+      ? p.dealbreakers.filter((v): v is string => typeof v === "string")
+      : undefined,
+  );
+  const dealbreakerSet = new Set((dealbreakers ?? []).map((v) => v.toLowerCase()));
   const profileRedLines = Array.isArray(p.redLines)
     ? p.redLines.filter((v): v is string => typeof v === "string")
     : [];
   const entityTags = dedupeClean(extras?.entityTags);
-  const redLines = dedupeClean([...profileRedLines, ...(extras?.redLines ?? [])]);
+  const redLines = dedupeClean([...profileRedLines, ...(extras?.redLines ?? [])]?.filter((v) => !dealbreakerSet.has(v.trim().toLowerCase())));
   const availability = dedupeClean(extras?.availability);
   const activeLanes = dedupeClean(extras?.activeLanes);
   const activeIntents = dedupeClean(extras?.activeIntents);
@@ -187,6 +197,7 @@ export function savedProfileText(app: AppInfo, membership: Membership, age?: num
     googleConnected ? "Google: connected (Gmail & Calendar)" : undefined,
     interests ? `Interests: ${interests.join(", ")}` : undefined,
     entityTags ? `Tags: ${entityTags.join(", ")}` : undefined,
+    dealbreakers ? `Dealbreakers: ${dealbreakers.join(", ")}` : undefined,
     redLines ? `Red lines: ${redLines.join(", ")}` : undefined,
     availability ? `Availability: ${availability.join(", ")}` : undefined,
     activeIntents ? `Active intents: ${activeIntents.join("; ")}` : undefined,
@@ -195,5 +206,5 @@ export function savedProfileText(app: AppInfo, membership: Membership, age?: num
   const text = `Here's your ${profileLabel(app)} profile:\n${fields.join("\n")}\n\nReply anytime to update it.`;
   return savedProfileFitsReply(text.length)
     ? text
-    : compactProfileText(app, { title, about, interests, entityTags, redLines, availability, activeLanes, activeIntents, zip, googleConnected });
+    : compactProfileText(app, { title, about, interests, entityTags, dealbreakers, redLines, availability, activeLanes, activeIntents, zip, googleConnected });
 }

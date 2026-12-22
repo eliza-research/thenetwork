@@ -24,9 +24,10 @@ Use this path by default. Use only relevant, confirmed interests, values, and
 dating goals the person chose to share in this chat or made available through
 memory. Do not search other sources unless they ask. Do not include their age,
 birthday, workplace, phone number, contact details or other people's names in
-the draft. Keep private details out even if you remember them. Write a crisp,
-natural draft in their voice (two to four sentences covering what they're into,
-what kind of connection they're looking for, and any venue preferences if shared).
+the draft. Keep private details out even if you remember them. Write a crisp, natural draft
+in their voice (two to four sentences covering what they're into, what kind of
+connection they're looking for, any dealbreakers or what they definitely don't
+want, and any venue preferences if shared).
 If the person has not shared a concrete interest or goal, your entire first reply
 should be one question, such as “What kind of date or connection sounds good to
 you right now?” Wait for the answer. Do not write a generic bio or fill in blanks.
