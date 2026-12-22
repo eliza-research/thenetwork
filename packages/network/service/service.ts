@@ -2783,6 +2783,7 @@ export class NetworkService implements RuntimeHost {
   private async proposeWarmSharedExternalEventPeers(rt: NetworkRuntime): Promise<number> {
     if (rt.net.quietProactiveEnabled() || !isCity(rt.city)) return 0;
     const now = this.clock.now();
+    const asOf = new Date(now).toISOString();
     const groups = await rt.scoped(tx => this.fallback.findWarmSharedExternalEventPeers(tx, {
       appId: rt.app.id,
       city: rt.city as City,
@@ -2791,20 +2792,103 @@ export class NetworkService implements RuntimeHost {
     if (groups.length === 0 || !this.notify) return 0;
     let notified = 0;
     for (const group of groups) {
-      const adultMembers = await rt.scoped(tx => tx<{ id: string; person_id: string; age: number | null }[]>`
-        select m.id, m.person_id::text as person_id, coalesce(a.age, m.age) as age
-        from network.members m
-        left join platform.matching_ages a on a.app_id = m.app_id and a.member_id = m.id
-        where m.app_id = ${rt.app.id}
-          and m.id = any(${tx.array([...group.memberIds], "TEXT")})
-          and m.account_status = 'active'
-          and not m.opted_out
-          and coalesce(a.age, m.age, 0) >= 18
-          and (a.minor_signal_at is null)
-      `).catch(() => []);
+      const candidates = await rt.scoped(async tx => {
+        await tx`select set_config('app.age_as_of', ${asOf}, true)`;
+        return tx<(AgeRow & {
+          id: string;
+          person_id: string;
+          participation_state: string | null;
+          participation_window: unknown;
+          prefs: Record<string, unknown> | null;
+        })[]>`
+          select m.id, m.person_id::text as person_id, a.age as matching_age,
+            ((m.age is null or p.lowest_age is null) and a.birth_date is null and not a.signup_age_observed) as age_missing,
+            ${birthColumns(tx)},
+            m.participation_state, m.participation_window, m.prefs
+          from network.members m
+          join platform.people p on p.id = m.person_id and p.deleted_at is null
+          join platform.memberships e on e.app_id = m.app_id and e.member_id = m.id and e.person_id = m.person_id
+            and e.state = 'active' and e.review is null and e.left_at is null
+          left join platform.matching_ages a on a.app_id = m.app_id and a.member_id = m.id
+          where m.app_id = ${rt.app.id}
+            and m.id = any(${tx.array([...group.memberIds], "TEXT")})
+            and m.account_status = 'active'
+            and not m.opted_out
+            and a.minor_signal_at is null
+            and not coalesce(a.banned, false)
+            and not coalesce(a.staff_held, false)
+            and not coalesce(a.report_held, false)
+            and not coalesce(a.age_check_failed, false)
+            and not (
+              greatest(a.birth_lower, a.floor_birth_lower) is not null
+              and least(a.birth_upper, a.floor_birth_upper) is not null
+              and greatest(a.birth_lower, a.floor_birth_lower) >= least(a.birth_upper, a.floor_birth_upper)
+            )
+            and not exists (
+              select 1 from platform.person_safety_quarantine q
+              where q.person_id = m.person_id::text and q.active = true and q.cleared_at is null
+            )
+            and not exists (
+              select 1 from network.facets f
+              where f.app_id = m.app_id and f.member_id = m.id
+                and f.source = 'staff' and f.status = 'confirmed'
+                and 'verify:age:fail' = any(f.tags)
+                and (f.valid_from is null or f.valid_from <= ${asOf}::timestamptz)
+                and (f.valid_to is null or f.valid_to >= ${asOf}::timestamptz)
+            )
+            and not exists (
+              select 1 from platform.age_check_carryovers c
+              where c.person_id = m.person_id and c.app_id = m.app_id
+            )
+        `;
+      }).catch(() => []);
+      const eligible = candidates.filter(m => {
+        if (!m.person_id) return false;
+        if (birthFieldsOf(m, now).ageConflict) return false;
+        const age = effectiveAgeOf(m, now);
+        if (!canBeMatched(age) || isMinor(age)) return false;
+        const participation = effectiveParticipation({
+          participation_state: (m.participation_state ?? "normal") as "normal" | "paused" | "quiet" | "receiving",
+          participation_window: m.participation_window,
+        }, now);
+        if (participation.state === "paused") return false;
+        const rawPrefs = m.prefs && typeof m.prefs === "object" ? m.prefs : {};
+        if (rawPrefs.onlyWhenAsked === true) return false;
+        return true;
+      });
+      if (eligible.length < 2) continue;
+      const eligibleIds = eligible.map(m => m.id);
+      const eligiblePersonIds = [...new Set(eligible.map(m => m.person_id))];
+      const blockRows = await rt.scoped(tx => tx<{ a: string; b: string; kind: "member" | "person" }[]>`
+        select from_id as a, to_id as b, 'member'::text as kind
+        from network.edges
+        where app_id = ${rt.app.id} and type = 'blocked'
+          and from_id = any(${tx.array(eligibleIds, "TEXT")})
+          and to_id = any(${tx.array(eligibleIds, "TEXT")})
+        union all
+        select from_person::text as a, to_person::text as b, 'person'::text as kind
+        from platform.person_blocks
+        where from_person = any(${tx.array(eligiblePersonIds, "TEXT")}::uuid[])
+          and to_person = any(${tx.array(eligiblePersonIds, "TEXT")}::uuid[])
+      `).catch(() => null);
+      if (!blockRows) continue;
+      const blockedMembers = new Set<string>();
+      const blockedPersons = new Set<string>();
+      for (const b of blockRows) {
+        const key = b.a < b.b ? `${b.a}\0${b.b}` : `${b.b}\0${b.a}`;
+        if (b.kind === "member") blockedMembers.add(key);
+        else blockedPersons.add(key);
+      }
+      const isPairBlocked = (x: (typeof eligible)[number], y: (typeof eligible)[number]): boolean => {
+        const mk = x.id < y.id ? `${x.id}\0${y.id}` : `${y.id}\0${x.id}`;
+        const pk = x.person_id < y.person_id ? `${x.person_id}\0${y.person_id}` : `${y.person_id}\0${x.person_id}`;
+        return blockedMembers.has(mk) || blockedPersons.has(pk);
+      };
+      const adultMembers = eligible.filter(m =>
+        eligible.some(other => other.id !== m.id && other.person_id !== m.person_id && !isPairBlocked(m, other)),
+      );
       if (adultMembers.length < 2) continue;
       for (const m of adultMembers) {
-        if (!canBeMatched(m.age ?? 0) || isMinor(m.age ?? 0) || !m.person_id) continue;
         const added = await this.notify.add({
           personId: m.person_id,
           app: rt.app.id,
