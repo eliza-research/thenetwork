@@ -199,6 +199,10 @@ export function gigSlotAnswer(body: string): number | undefined {
 
 export function isGigCommand(body: string): boolean {
   const t = normalizeGigSlots(body.replace(/[‘’]/g, "'"));
+  // A bare hiring message describing a full-time salaried job belongs to job
+  // intake, not gig intake; explicit gig commands and hourly forms stay gigs.
+  if (/^\s*hiring\b/i.test(t) && !/\bgig\b/i.test(t) && !/(?:\/\s*hr\b|per\s+hour|hourly)/i.test(t)
+      && /\bfull[-\s]?time\b/i.test(t) && /\$\s*\d+(?:\.\d+)?\s*k\b/i.test(t)) return false;
   return START_GIG.test(t) || CLOSE_GIG.test(t) || gigFilledTarget(t) !== undefined;
 }
 
