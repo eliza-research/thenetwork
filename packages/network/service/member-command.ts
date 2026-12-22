@@ -51,7 +51,7 @@ export function memberQuestion(text: string) {
   if (/^is matching on (?:the network|ntwrk\.party)$/.test(words))
     return { kind: "status", namedNetwork: true } as const;
   const question = words.replace(suffix, "");
-  if (/^(?:any (?:new )?matches(?: for me)?|do i have (?:any )?(?:new )?matches|is matching (?:on|off|live|active|paused)|are (?:new )?introductions (?:on|off|paused))$/.test(question))
+  if (/^(?:any (?:new )?matches(?: for me)?|do i have (?:any )?(?:new )?matches|are there (?:any )?matches|is matching (?:on|off|live|active|paused)|are (?:new )?introductions (?:on|off|paused))$/.test(question))
     return { kind: "status", namedNetwork: question !== words } as const;
   if (/^will you (?:let me know|notify me|text me) (?:when|if) i (?:have|get) a match$/.test(question))
     return { kind: "notification", namedNetwork: question !== words } as const;
