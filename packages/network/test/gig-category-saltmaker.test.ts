@@ -72,3 +72,9 @@ test("a saltmaker refusal with a future auxiliary does not select labor_moving",
   expect(parseGigPosting("post a gig: need a tutor, two salt makers are not required")).toMatchObject({ category: "tutoring" });
   expect(parseGigPosting("post a gig: need a tutor, two salt makers are not required").slots).toBeUndefined();
 });
+
+test("counted gigs with a full-time project budget stay gig commands", () => {
+  expect(isGigCommand("need 2 movers for a full-time warehouse project, $80k budget")).toBe(true);
+  expect(isGigCommand("need two tutors full-time this summer, $10k budget")).toBe(true);
+  expect(isGigCommand("Hiring a saltmaker, full-time, $80k-$95k, onsite in Brooklyn")).toBe(false);
+});
