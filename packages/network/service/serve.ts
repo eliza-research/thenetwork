@@ -1,4 +1,5 @@
 import type { MemberId } from "@thenetwork/core";
+import { canBeMatched } from "../../core/src/policy.ts";
 import { serveHttp } from "@thenetwork/core/runtime/http";
 // The service's two HTTP servers, its tick loop, and the MCP server mounted on it. Shared by main.ts,
 // the shared backend (apps/backend/server.ts) and apps/backend/dev.ts (local dev).
@@ -106,15 +107,23 @@ export async function createServiceMcp(svc: NetworkService, o: ServiceMcpOptions
         ? svc.setMemberRedLines(app, personId, phoneKey, input)
         : Promise.resolve({ ok: false, error: "not_member" })),
       memberDomains: (personId, _app, e164) => svc.memberDomains(personId, e164),
-      googleConnection: async (personId, app) => {
+      googleConnection: async (personId, app, e164) => {
+        if (!isAppId(app)) return undefined;
+        const appInfo = svc.apps[app];
+        if (!appInfo) return undefined;
+        const own = await svc.accounts.activeMembership(appInfo, { e164, personId });
+        if (!own || await svc.accounts.banned(e164, own.person) || await svc.accounts.held(e164)) return undefined;
+        if (await svc.accounts.hasActiveSafetyHoldOrQuarantine(personId) || await svc.people.minorSignalOpen(personId)) return undefined;
+        const known = await svc.accounts.knownAges(e164, own.person);
+        if (!canBeMatched(known.effective)) return undefined;
         const sources = await svc.connectedSources.listSources(personId).catch(() => []);
-        const google = sources.find(s => s.provider === "google");
-        const connected = google?.status === "connected";
-        const domain = (isAppId(app) ? svc.apps[app]?.domain : undefined) || "ntwrk.party";
+        const google = sources.find(s => s.provider === "google" && s.status === "connected");
+        const connected = Boolean(google);
+        const origin = stageOrigins[app] ?? `https://${appInfo.domain || "ntwrk.party"}`;
         return {
           connected,
           ...(connected && google?.lastSyncedAt ? { lastSyncedAt: new Date(google.lastSyncedAt).toISOString() } : {}),
-          connectUrl: `https://${domain}/connect`,
+          connectUrl: `${origin}/connect`,
         };
       },
       manageDomains: async (personId, app, e164, input) => {
