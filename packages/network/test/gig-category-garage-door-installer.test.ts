@@ -40,6 +40,11 @@ test("the worker requested determines the category and count", () => {
   expect(parseGigPosting("post a gig: garage door installers are not needed").category).toBeUndefined();
   expect(parseGigPosting("post a gig: garage door installers aren't required").category).toBeUndefined();
   expect(parseGigPosting("post a gig: garage door installers are no longer needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper, no longer need a garage door installer").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper, no longer need garage door repair").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper, no longer want a garage-door installer").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper, no longer want garage door installation").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a tutor, no longer need a garage door installer").category).toBe("tutoring");
   expect(parseGigPosting("post a gig: a garage door installer is not required").category).toBeUndefined();
   expect(parseGigPosting("post a gig: a garage-door installer isn't needed").category).toBeUndefined();
   expect(parseGigPosting("post a gig: garage door installers not needed").category).toBeUndefined();
