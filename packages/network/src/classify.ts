@@ -1571,6 +1571,202 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Kaqchikel counterpart feedback, read from
+// one table: every cue is rewritten to the
+// canonical English shape the readers below
+// already read, so "janila utz", "utz
+// yitzijon rik'in ri winaq", "man k'o ta
+// junam", "b'is nuk'u'x", "ninwajo' nintz'et
+// jun b'ey chik" and "man ninwajo' ta
+// nintz'et ana jun b'ey chik" land in the
+// same positive / negative / again / decline
+// states as their English forms. The text is
+// NFC normalized first and runs of whitespace
+// collapse to one space, so a double-spaced
+// decline still declines, while the space
+// inside a two-word name is kept. Kaqchikel
+// negation wraps the clause: "man" opens it
+// and "ta" closes the verb complex ("man
+// ninwajo' ta nintz'et ana jun b'ey chik", I
+// do not want to see Ana again; "man kikot
+// ta nuk'u'x", my heart was not happy), the
+// intensifier "janila" precedes what it
+// intensifies ("janila utz", "janila kikot
+// nuk'u'x"), feelings are "k'u'x" (heart)
+// compounds ("kikot nuk'u'x" happy, "b'is
+// nuk'u'x" sad/awkward, "kikot qak'u'x" our
+// hearts happy), the name is the bare object
+// after "nintz'et" (I see) or after "rik'in"
+// (with) in "man ninwajo' ta yitzijon rik'in
+// ana jun b'ey chik", and "jun b'ey chik"
+// (again) closes the frame, so a captured
+// name is one or two full Unicode tokens,
+// matched literally and only that name:
+// "josé" is never read as "jos", declining
+// "robin" never declines "rob", and an
+// internal hyphen is part of the name, so
+// declining "alpha-beta" never declines
+// "beta" (or "alpha") alone. Guards run
+// first: gratitude ("matyox" is thanks, not
+// a repeat; "matyox jun b'ey chik" is thanks
+// again), a hedge ("man wetaman ta, ninwajo'
+// nintz'et jun b'ey chik", "man janila
+// wetaman ta ninwajo' nintz'et ana jun b'ey
+// chik") and a negated negative ("man b'is
+// ta nuk'u'x", "ri winaq man itzel ta") stay
+// unread, matching the English readers; a
+// hedge prefix before a meet-again cue never
+// sets again, the hedge consumes its repeat
+// cue for a named counterpart exactly as for
+// an unnamed one, never swallows a negated
+// decline, and stops at a contrast-clause
+// boundary, so "man wetaman ta, pir ninwajo'
+// nintz'et jun b'ey chik" still reads as a
+// yes. A negated meet-again, with any
+// refusal frame ("man ninwajo' ta nintz'et
+// jun b'ey chik", "man ninwajo' ta yitzijon
+// rik'in ri winaq jun b'ey chik", "man k'o
+// ta jun b'ey chik"), is a decline, never an
+// again, and is matched before the generic
+// fallback, so praise plus refusal still
+// declines and declining ana never declines
+// marko. Praise and dislike stay anchored to
+// the meeting or the person, and the
+// unrelated-subject guard runs before any
+// generic reading: a film as subject with a
+// feedback adjective ("wachib'al utz" /
+// "wachib'al itzel", "kape utz") is not
+// counterpart sentiment, and neither are
+// food, coffee, music, rain, a house or its
+// people, and a film or a sibling ("man
+// ninwajo' ta nintz'et ach'alal jun b'ey
+// chik", or the affirmative "ninwajo'
+// nintz'et ach'alal jun b'ey chik") never
+// flips the counterpart on file. Chemistry
+// praise ("kikot qak'u'x", our hearts happy)
+// rewrites to "really enjoyed", never "we
+// clicked", which the again reader reads as
+// a repeat. A body with no Kaqchikel marker
+// is left untouched. Word boundaries are
+// Unicode lookarounds, since \b is
+// ASCII-only and never fires around accented
+// letters.
+const KA_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:jun b'ey chik|k'o|ninwajo'|matyox|janila|nintz'et|yitzijon|rik'in|winaq|kikot|yikikot|nuk'u'x|qak'u'x|itzel|junam|jub'a'|wetaman|pir|chwa'q|ach'alal|chaq'|wachib'al|kape|way|q'ojom|jab'|samaj|kosib'al|b'is|utz)(?![\p{L}\p{M}])/u;
+const KA_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const KA_NAME_STOP = String.raw`(?:ach'alal|chaq'|wachib'al|kape|way|q'ojom|matyox|pir|chwa'q|jun|b'ey|chik|rik'in|utz|winaq|janila|ri|man|ta)`;
+const KA_NAME = String.raw`(?<name>(?!${KA_NAME_STOP}(?![\p{L}\p{M}]))${KA_WORD}(?: (?!${KA_NAME_STOP}(?![\p{L}\p{M}]))${KA_WORD})?)`;
+const KA_GUARDED_NAME = String.raw`(?:(?!${KA_NAME_STOP}(?![\p{L}\p{M}]))${KA_WORD}(?: (?!${KA_NAME_STOP}(?![\p{L}\p{M}]))${KA_WORD})?)`;
+const KA_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])man ninwajo' ta nintz'et ${KA_NAME}(?: chwa'q)? jun b'ey chik(?![\p{L}\p{M}])`,
+  "gu",
+);
+const KA_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])man ninwajo' ta yitzijon rik'in ${KA_NAME}(?: chwa'q)? jun b'ey chik(?![\p{L}\p{M}])`,
+  "gu",
+);
+const KA_REPEAT_CUE = String.raw`(?:ninwajo' nintz'et ${KA_GUARDED_NAME}(?: chwa'q)? jun b'ey chik|ninwajo' yitzijon rik'in ${KA_GUARDED_NAME}(?: chwa'q)? jun b'ey chik|ninwajo' nintz'et(?: chwa'q)? jun b'ey chik|ninwajo' yitzijon rik'in(?: ri winaq)?(?: chwa'q)? jun b'ey chik|ninwajo' nintz'et(?!(?: (?!chwa'q(?![\p{L}\p{M}]))[\p{L}\p{M}]))|jun b'ey chik ninwajo')`;
+const KA_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "matyox"
+  // reads as "thanks", which the again reader
+  // strips.
+  [/(?<![\p{L}\p{M}])matyox jun b'ey chik(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])matyox(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named
+  // or unnamed: a hedge prefix before a
+  // meet-again cue consumes its repeat cue
+  // within its own clause, stopping at a
+  // contrast-clause boundary ("pir") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])man janila wetaman ta ${KA_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])man wetaman ta,? ${KA_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${KA_REPEAT_CUE},? pir man wetaman ta(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A sibling never flips the counterpart on
+  // file, as object of a decline or of an
+  // affirmative repeat.
+  [/(?<![\p{L}\p{M}])man ninwajo' ta nintz'et (?:ach'alal|chaq') jun b'ey chik(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ninwajo' nintz'et (?:ach'alal|chaq') jun b'ey chik(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])man ninwajo' ta yitzijon rik'in (?:ach'alal|chaq') jun b'ey chik(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ninwajo' yitzijon rik'in (?:ach'alal|chaq') jun b'ey chik(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:man ninwajo' ta nintz'et|ninwajo' nintz'et) wachib'al jun b'ey chik(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:man ninwajo' ta yitzijon rik'in|ninwajo' yitzijon rik'in) q'ojom jun b'ey chik(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as
+  // subject with a feedback adjective
+  // ("wachib'al utz" / "wachib'al itzel",
+  // "kape utz"), food, rain, a house or its
+  // people is not counterpart sentiment.
+  [/(?<![\p{L}\p{M}])(?:wachib'al|q'ojom|kape|way|jab'|jay) (?:janila utz|utz|itzel|kosib'al)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])winaq pa jay (?:janila utz|utz|itzel)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not
+  // praise of the counterpart: the object guard
+  // runs before any generic reading, for
+  // dislike as for praise.
+  [/(?<![\p{L}\p{M}])ninwajo' (?:kape|wachib'al|way|q'ojom)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])man ninwajo' ta (?:kape|wachib'al|way|q'ojom)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape
+  // the negation reader reads.
+  [/(?<![\p{L}\p{M}])man b'is ta nuk'u'x(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])ri winaq man itzel ta(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again
+  // reads again=false, never again=true, and a
+  // named decline declines only that name.
+  [KA_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [KA_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])man ninwajo' ta nintz'et(?: ri winaq)?(?: chwa'q)? jun b'ey chik(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])man ninwajo' ta yitzijon rik'in(?: ri winaq)?(?: chwa'q)? jun b'ey chik(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])man ninwajo' ta nintz'et(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])jun b'ey chik man ninwajo' ta(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])man k'o ta jun b'ey chik(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common,
+  // not my type. Negated positives run before
+  // the positive forms they contain.
+  [/(?<![\p{L}\p{M}])man utz ta yitzijon rik'in ri winaq(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])man k'o ta junam(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])xa jub'a' junam(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])man kikot ta qak'u'x(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])man ninwajo' ta ri winaq(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])man ninwajo' ta(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])ri winaq (?:janila )?itzel(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:man utz ta|man kikot ta nuk'u'x)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  // Negative: awkward, uncomfortable, boring,
+  // meh. Bare adjectives stay anchored to the
+  // meeting or the person, so a workday
+  // ("samaj") or a house never reads, and the
+  // film-subject guard above runs before the
+  // bare awkward form.
+  [/(?<![\p{L}\p{M}])(?:janila )?b'is nuk'u'x(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:janila kosib'al|kosib'al)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:janila )?b'is(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])xa jub'a' utz(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise
+  // of the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which
+  // the again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])kikot qak'u'x(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:janila utz|utz) yitzijon rik'in ri winaq(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:janila kikot nuk'u'x|kikot nuk'u'x|janila yikikot|yikikot)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:janila utz ri winaq|utz winaq|janila utz winaq)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:janila utz|utz)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:janila ninwajo' ri winaq|ninwajo' ri winaq)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting,
+  // or doing it again. Named forms first, then
+  // the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${KA_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function kaqchikelFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!KA_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(KA_NAMED_DECLINE_SEE, keep);
+    out = out.replace(KA_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of KA_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1586,7 +1782,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = kaqchikelFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1639,7 +1835,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = kaqchikelFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
