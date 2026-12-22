@@ -99,8 +99,10 @@ describe("probe selection errors", () => {
     expect(read("7 sounds good")).toEqual(["yes", ["a"]]);
     expect(read("11 works")).toEqual(["yes", ["b"]]);
     expect(read("2:00 works")).toEqual(["yes", ["c"]]);
-    for (const sample of ["5 works", "10:30 works", "8 works for me", "7:30 works", "12 works"])
+    for (const sample of ["5 works", "10:30 works", "8 works for me", "7:30 works", "12 works",
+      "31 works", "24:00 works", "25 works", "99:30 works", "31pm works", "19pm works"])
       expect(read(sample), sample).toEqual(["unclear", []]);
+    expect(read("19 works")).toEqual(["yes", ["a"]]);
     expect(read("2 works")).toEqual(["yes", ["b"]]);
     expect(read("7pm works")).toEqual(["yes", ["a"]]);
     expect(read("at 2 works")).toEqual(["unclear", []]);

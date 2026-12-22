@@ -569,6 +569,9 @@
 {"text":"10:30 works","answer":"unclear","keys":[]}
 {"text":"8 works for me","answer":"unclear","keys":[]}
 {"text":"7:30 works","answer":"unclear","keys":[]}
+{"text":"31 works","answer":"unclear","keys":[]}
+{"text":"24:00 works","answer":"unclear","keys":[]}
+{"text":"19 works","answer":"yes","keys":["a"]}
 {"text":"All of them except the last","answer":"yes","keys":["a","b"]}
 {"text":"All three but Thursday","answer":"yes","keys":["b","c"]}
 {"text":"any of them except the last","answer":"yes","keys":["a","b"]}

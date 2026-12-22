@@ -2129,6 +2129,7 @@ function directProbeDayLists(text: string): ProbeSpan[] {
 
 function clockMinute(m: RegExpMatchArray): number {
   if (m[4]) return m[4] === "noon" ? 12 * 60 : 0;
+  if (Number(m[1]) < 1 || Number(m[1]) > 12) return -1;
   return ((Number(m[1]) % 12) + (m[3] === "pm" ? 12 : 0)) * 60 + Number(m[2] ?? 0);
 }
 
@@ -3175,7 +3176,7 @@ export function parseProbeReply(
   if (!picked.length && c.answer === "yes") {
     const clocks = [...t.matchAll(/(?<!\b(?:at|around|after|before|until|till|by|past|from|option|that|the)\s+)\b(\d{1,2})(?::([0-5]\d))?\s+(?:works?|sounds (?:good|great|perfect|ok(?:ay)?)|is (?:fine|good|perfect)|for me)\b/g)]
       .filter(m => m[2] !== undefined || Number(m[1]) > options.length)
-      .map(m => (Number(m[1]) % 12) * 60 + Number(m[2] ?? 0));
+      .map(m => Number(m[1]) <= 23 ? (Number(m[1]) % 12) * 60 + Number(m[2] ?? 0) : -1);
     if (clocks.length) {
       const matching = offered.filter(o => o.minute !== undefined && clocks.includes(o.minute % 720) && !neg.has(o.key));
       if (!explicitTimesOnly && matching.length === 1) return explicitYes([matching[0]!.key]);
