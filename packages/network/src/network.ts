@@ -4243,6 +4243,11 @@ export class ConsentNetwork implements NetworkUnderTest {
     return { entries, closedRecently, checkWithPerson };
   }
 
+  standingHeld(memberId: MemberId): boolean {
+    const m = this.members.get(memberId);
+    return !m || !!m.account || this.trust.level(memberId) === "hold" || this.reportHeld(memberId);
+  }
+
   agentStandingChange(memberId: MemberId, supplied: string, change: "pause" | "resume", adult: boolean, causeId: string): AgentStandingResult {
     const ref = canonicalStandingReference(supplied);
     const m = this.members.get(memberId);
@@ -4252,6 +4257,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       this.logStanding(m, key || { ref }, change, "MemberAgent", "refused", causeId, { reason });
       return { kind: "refused", reason };
     };
+    if (this.standingHeld(memberId)) return refuse("closed");
     m.agentStandingChanges = (m.agentStandingChanges ?? []).filter(at => at <= now && now - at < DAY);
     const entries = this.standingEntries(m, now);
     const matches = entries.filter(e => e.ref === ref);
@@ -4262,7 +4268,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     const e = matches[0]!;
     if (e.kind === "posting") return refuse("posting", e.key);
-    if (change === "resume" && !adult) return refuse("adults_only", e.key);
+    if (change === "resume" && (!adult || m.minor || m.minorSignal || m.minorReported || m.ageConflict || m.ageUnknown || this.ageInDoubt(m.id))) return refuse("adults_only", e.key);
     const index = entries.indexOf(e);
     if ((change === "pause" && e.phase === "IntentPaused") || (change === "resume" && e.phase === "IntentLive")) {
       this.logStanding(m, e.key, change, "MemberAgent", "unchanged", causeId);
@@ -4285,7 +4291,7 @@ export class ConsentNetwork implements NetworkUnderTest {
 
   claimAgentChange(memberId: MemberId, change: "pause" | "resume"): boolean {
     const m = this.members.get(memberId);
-    if (!m || !this.record(memberId) || m.optedOut) return false;
+    if (!m || !this.record(memberId) || m.optedOut || this.standingHeld(memberId)) return false;
     const now = this.now();
     m.agentStandingChanges = (m.agentStandingChanges ?? []).filter(at => at <= now && now - at < DAY);
     if (standingChangeOutcome("MemberAgent", change === "pause" ? "PauseStanding" : "ResumeStanding", false, false, m.agentStandingChanges.length, -1) !== "ApplyNow") return false;

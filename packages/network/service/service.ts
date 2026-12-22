@@ -5420,8 +5420,10 @@ export class NetworkService implements RuntimeHost {
   }
 
   async lookingFor(personId: string, appId: AppId, e164: string): Promise<StandingView | undefined> {
+    if (await this.accounts.hasActiveSafetyHoldOrQuarantine(personId)) return undefined;
     const member = await this.ownMember(personId, appId, e164);
-    return member?.rt.readState(n => n.standingView(member.memberId));
+    if (!member) return undefined;
+    return member.rt.readState(n => n.standingHeld(member.memberId) ? undefined : n.standingView(member.memberId));
   }
 
   async minorNotice(personId: string, appId: AppId, e164: string): Promise<MinorNotice | undefined> {
@@ -5436,12 +5438,12 @@ export class NetworkService implements RuntimeHost {
     const member = await this.ownMember(personId, appId, e164);
     if (!member) return { kind: "refused", reason: "not_member" };
     const { app, own, rt, memberId } = member;
+    if (await this.accounts.hasActiveSafetyHoldOrQuarantine(personId)) return { kind: "refused", reason: "closed" };
     const minorSignal = await this.people.minorSignalOpen(personId);
     const adult = canBeMatched(await this.accounts.lowestAge(e164, own.person)) && !minorSignal;
     const exRef = canonicalExchangeRef(ref);
     if (exRef && appId === "ntwrk") {
       if (!adult) return { kind: "refused", reason: "adults_only" };
-      if (await this.accounts.hasActiveSafetyHoldOrQuarantine(personId)) return { kind: "refused", reason: "closed" };
       const refuseExchange = (reason: string): AgentStandingRefused["reason"] => reason === "minor_signal"
         ? "adults_only"
         : reason === "not_found"
@@ -5477,13 +5479,17 @@ export class NetworkService implements RuntimeHost {
       try {
         return await rt.unitOfWork(n => {
           if (n.memberList().find(m => m.id === memberId)?.optedOut) return { kind: "refused", reason: "texts_off" } as const;
+          if (n.standingHeld(memberId)) return { kind: "refused", reason: "closed" } as const;
           if (!n.claimAgentChange(memberId, change)) return { kind: "refused", reason: "daily_limit" } as const;
           if (!rt.guardedSystemReply(memberId, rt.uniqueId(`agent-standing:${grantId}:${ref}:${change}:${this.clock.now()}`), body, "agent_standing_confirmation", [exRef]))
             throw new AgentStandingRefused("texts_off");
           rt.unit.memberCommand = async tx => {
             if (await ledgerOptedOut(tx, e164, appId)) throw new AgentStandingRefused("texts_off");
-            if (!(await memberCommandOwner(tx, this.accountsFor(tx), { app, memberId, e164 }))?.member) throw new AgentStandingRefused("not_member");
-            const safetyProblem = await exchangeMemberSafetyProblem(tx, own.person.id);
+            const accountsTx = this.accountsFor(tx);
+            const binding = await memberCommandOwner(tx, accountsTx, { app, memberId, e164 });
+            if (!binding?.member) throw new AgentStandingRefused("not_member");
+            if (!canBeMatched(await accountsTx.lowestAge(e164, binding.person))) throw new AgentStandingRefused("adults_only");
+            const safetyProblem = await exchangeMemberSafetyProblem(tx, binding.person.id);
             if (safetyProblem) throw new AgentStandingRefused(refuseExchange(safetyProblem));
             await tx`select pg_advisory_xact_lock(hashtext(${`exchange:${memberId}`}))`;
             if ((await getExchangeItemByRef(tx, exRef, memberId))?.status === target) throw new AgentStandingUnchanged();
@@ -5505,10 +5511,19 @@ export class NetworkService implements RuntimeHost {
         const result = n.agentStandingChange(memberId, ref, change, adult, `grant:${grantId}`);
         if (result.kind !== "applied") return result;
         if (!rt.guardedSystemReply(memberId, rt.uniqueId(`agent-standing:${grantId}:${ref}:${change}:${this.clock.now()}`), result.notice, "agent_standing_confirmation"))
-          throw new Error("agent_standing_notice_refused");
+          throw new AgentStandingRefused("texts_off");
         rt.unit.memberCommand = async tx => {
           if (await ledgerOptedOut(tx, e164, appId)) throw new AgentStandingRefused("texts_off");
-          if (!(await memberCommandOwner(tx, this.accountsFor(tx), { app, memberId, e164 }))?.member) throw new AgentStandingRefused("not_member");
+          const accountsTx = this.accountsFor(tx);
+          const binding = await memberCommandOwner(tx, accountsTx, { app, memberId, e164 });
+          if (!binding?.member) throw new AgentStandingRefused("not_member");
+          if (await accountsTx.hasActiveSafetyHoldOrQuarantine(binding.person.id)) throw new AgentStandingRefused("closed");
+          if (change === "resume") {
+            const txPeople = new PgPeopleStore(tx);
+            if (await txPeople.minorSignalOpen(binding.person.id) || !canBeMatched(await accountsTx.lowestAge(e164, binding.person))) {
+              throw new AgentStandingRefused("adults_only");
+            }
+          }
         };
         return result;
       });
