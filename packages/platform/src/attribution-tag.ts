@@ -91,7 +91,7 @@ export function decodeCompactRefTag(raw: string): SignupAttribution | undefined 
   return parsed === "invalid" ? undefined : parsed;
 }
 
-const SMS_REF_TAG_RE = /(?:\s|^)(?:\[ref:([^\]]{1,120})\]|\(ref:\s*([^)]{1,120})\))(?:[.!?,;:…]+[\"'”’)\]]*(?=\s|$)|[\"'”’)\]]+(?=\s|$))?(?=\s|$)/gi;
+const SMS_REF_TAG_RE = /(?:\s|^)(?:"(?:\[ref:[^\]]{1,120}\]|\(ref:\s*[^)]{1,120}\))[.!?,;:…]*"|\'(?:\[ref:[^\]]{1,120}\]|\(ref:\s*[^)]{1,120}\))[.!?,;:…]*\'|“(?:\[ref:[^\]]{1,120}\]|\(ref:\s*[^)]{1,120}\))[.!?,;:…]*”|‘(?:\[ref:[^\]]{1,120}\]|\(ref:\s*[^)]{1,120}\))[.!?,;:…]*’|(?:\[ref:[^\]]{1,120}\]|\(ref:\s*[^)]{1,120}\)))(?:[.!?,;:…]+["\'”’)\]]*(?=\s|$)|["\'”’)\]]+(?=\s|$))?(?=\s|$)/gi;
 
 /**
  * Extracts and strips optional `[ref:...]` or `(ref: ...)` tags from SMS join messages
@@ -99,8 +99,9 @@ const SMS_REF_TAG_RE = /(?:\s|^)(?:\[ref:([^\]]{1,120})\]|\(ref:\s*([^)]{1,120})
  */
 export function extractSmsAttribution(text: string): { cleanedText: string; attribution?: SignupAttribution } {
   let attribution: SignupAttribution | undefined;
-  const cleanedText = text.replace(SMS_REF_TAG_RE, (full, bracketed?: string, paren?: string) => {
-    const decoded = decodeCompactRefTag((bracketed ?? paren ?? "").trim());
+  const cleanedText = text.replace(SMS_REF_TAG_RE, full => {
+    const inner = /\[ref:([^\]]{1,120})\]|\(ref:\s*([^)]{1,120})\)/.exec(full);
+    const decoded = decodeCompactRefTag((inner?.[1] ?? inner?.[2] ?? "").trim());
     if (!decoded) return full;
     attribution = { ...attribution, ...decoded, entrySurface: "sms" };
     return " ";

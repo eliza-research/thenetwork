@@ -210,7 +210,7 @@ export const APP_KEYWORDS: Record<AppId, readonly string[]> = Object.fromEntries
   APP_IDS.map(a => [a, [...new Set([publicAppId(a), a, APPS[a].domain, `www.${APPS[a].domain}`])]]),
 ) as unknown as Record<AppId, readonly string[]>;
 
-const JOIN_REF_TAG_RE = /(?:\s|^)(?:\[ref:[A-Za-z0-9._:/=;&,-]{1,120}\]|\(ref:\s*[A-Za-z0-9._:/=;&,-]{1,120}\))(?:[.!?,;:…]+[\"'”’)\]]*(?=\s|$)|[\"'”’)\]]+(?=\s|$))?(?=\s|$)/gi;
+const JOIN_REF_TAG_RE = /(?:\s|^)(?:"(?:\[ref:[A-Za-z0-9._:/=;&,-]{1,120}\]|\(ref:\s*[A-Za-z0-9._:/=;&,-]{1,120}\))[.!?,;:…]*"|\'(?:\[ref:[A-Za-z0-9._:/=;&,-]{1,120}\]|\(ref:\s*[A-Za-z0-9._:/=;&,-]{1,120}\))[.!?,;:…]*\'|“(?:\[ref:[A-Za-z0-9._:/=;&,-]{1,120}\]|\(ref:\s*[A-Za-z0-9._:/=;&,-]{1,120}\))[.!?,;:…]*”|‘(?:\[ref:[A-Za-z0-9._:/=;&,-]{1,120}\]|\(ref:\s*[A-Za-z0-9._:/=;&,-]{1,120}\))[.!?,;:…]*’|(?:\[ref:[A-Za-z0-9._:/=;&,-]{1,120}\]|\(ref:\s*[A-Za-z0-9._:/=;&,-]{1,120}\)))(?:[.!?,;:…]+["\'”’)\]]*(?=\s|$)|["\'”’)\]]+(?=\s|$))?(?=\s|$)/gi;
 
 /** The app a whole message names (keyword routing on the shared line), or undefined. A word inside a sentence never counts. */
 export function keywordApp(text: string, apps: Record<AppId, Pick<AppInfo, "id" | "domain">> = APPS): AppId | undefined {

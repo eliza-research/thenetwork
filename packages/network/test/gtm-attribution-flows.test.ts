@@ -17,7 +17,7 @@ import {
   OtpService,
   SessionService,
 } from "@thenetwork/platform";
-import { keywordApp } from "@thenetwork/platform/apps";
+import { keywordApp, parseJoinWithDraft } from "@thenetwork/platform/apps";
 import {
   ATTRIBUTION_COOKIE_NAME,
   decodeCompactRefTag,
@@ -189,6 +189,21 @@ describe("Site edge telemetry fallback, landing enrichment, SMS & MCP attributio
       expect(punctuated.cleanedText).toBe("join slop");
       expect(punctuated.attribution).toMatchObject({ entrySurface: "sms", qrCode: "nyc-vid-a" });
       expect(keywordApp(`join slop [ref:${siteTag}]${punct}`)).toBe("love");
+    }
+
+    // A standalone tag wrapped in a matched quote pair still extracts/routes,
+    // and never becomes a pending profile draft
+    for (const quoted of [
+      `"[ref:${siteTag}]."`, `"[ref:${siteTag}]".`, `'[ref:${siteTag}].'`,
+      `\u201c[ref:${siteTag}].\u201d`, `\u2018[ref:${siteTag}].\u2019`,
+      `"(ref: ${siteTag})."`,
+    ]) {
+      const msg = `join slop ${quoted}`;
+      const q = extractSmsAttribution(msg);
+      expect(q.cleanedText).toBe("join slop");
+      expect(q.attribution).toMatchObject({ entrySurface: "sms", qrCode: "nyc-vid-a" });
+      expect(keywordApp(msg)).toBe("love");
+      expect(parseJoinWithDraft(msg)).toBeUndefined();
     }
 
     // Rejects PII inside compact ref tags
