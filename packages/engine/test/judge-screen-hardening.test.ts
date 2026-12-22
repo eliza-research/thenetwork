@@ -89,4 +89,54 @@ describe("judgeScreen hardening", () => {
     input.members.pop();
     expect(snap1.members.length).toBe(origMemberCount);
   });
+
+  test("screenSnapshot makes nested Set, Map, and Date clones genuinely immutable against direct and prototype mutation", () => {
+    const input = randomWorld({ seed: 13, members: 6, minors: false }) as Record<string, unknown>;
+    const origSet = new Set(["alpha"]);
+    const origMap = new Map<string, { score: number }>([["k", { score: 1 }]]);
+    const origDate = new Date("2026-12-22T00:00:00.000Z");
+    input.extraMeta = { tags: origSet, scores: origMap, createdAt: origDate };
+
+    const w = new World(input as never, resolveConfig({ seed: 13 }), localEmbed);
+    const snap = screenSnapshot(w) as unknown as {
+      extraMeta: { tags: Set<string>; scores: Map<string, { score: number }>; createdAt: Date };
+    };
+
+    expect(snap.extraMeta.tags instanceof Set).toBe(true);
+    expect(snap.extraMeta.scores instanceof Map).toBe(true);
+    expect(snap.extraMeta.createdAt instanceof Date).toBe(true);
+    expect(Object.isFrozen(snap.extraMeta.tags)).toBe(true);
+    expect(Object.isFrozen(snap.extraMeta.scores)).toBe(true);
+    expect(Object.isFrozen(snap.extraMeta.createdAt)).toBe(true);
+
+    // Reads continue to work
+    expect(snap.extraMeta.tags.has("alpha")).toBe(true);
+    expect([...snap.extraMeta.tags]).toEqual(["alpha"]);
+    expect(snap.extraMeta.scores.get("k")).toEqual({ score: 1 });
+    expect(snap.extraMeta.createdAt.toISOString()).toBe("2026-12-22T00:00:00.000Z");
+
+    // Direct mutations throw TypeError
+    expect(() => snap.extraMeta.tags.add("poison")).toThrow(TypeError);
+    expect(() => snap.extraMeta.tags.delete("alpha")).toThrow(TypeError);
+    expect(() => snap.extraMeta.tags.clear()).toThrow(TypeError);
+    expect(() => snap.extraMeta.scores.set("bad", { score: 9 })).toThrow(TypeError);
+    expect(() => snap.extraMeta.scores.delete("k")).toThrow(TypeError);
+    expect(() => snap.extraMeta.scores.clear()).toThrow(TypeError);
+    expect(() => { snap.extraMeta.scores.get("k")!.score = 99; }).toThrow(TypeError);
+    expect(() => snap.extraMeta.createdAt.setTime(0)).toThrow(TypeError);
+    expect(() => snap.extraMeta.createdAt.setUTCFullYear(1999)).toThrow(TypeError);
+
+    // Prototype call bypasses also throw TypeError
+    expect(() => Set.prototype.add.call(snap.extraMeta.tags, "bypass")).toThrow(TypeError);
+    expect(() => Map.prototype.set.call(snap.extraMeta.scores, "bypass", { score: 0 })).toThrow(TypeError);
+    expect(() => Date.prototype.setTime.call(snap.extraMeta.createdAt, 0)).toThrow(TypeError);
+
+    // Original input mutations do not leak into the cached snapshot
+    origSet.add("later");
+    origMap.set("later", { score: 2 });
+    origDate.setTime(0);
+    expect(snap.extraMeta.tags.size).toBe(1);
+    expect(snap.extraMeta.scores.size).toBe(1);
+    expect(snap.extraMeta.createdAt.toISOString()).toBe("2026-12-22T00:00:00.000Z");
+  });
 });

@@ -88,14 +88,54 @@ export const screenDecision = (v: ScreenVerdict) => v.verdict === "yes" && !v.de
  */
 const screenSnapshotCache = new WeakMap<World, World["input"]>();
 
+const SET_MUTATORS = new Set<PropertyKey>(["add", "delete", "clear"]);
+const MAP_MUTATORS = new Set<PropertyKey>(["set", "delete", "clear"]);
+const DATE_MUTATORS = new Set<PropertyKey>([
+  "setTime", "setMilliseconds", "setUTCMilliseconds", "setSeconds", "setUTCSeconds",
+  "setMinutes", "setUTCMinutes", "setHours", "setUTCHours", "setDate", "setUTCDate",
+  "setMonth", "setUTCMonth", "setFullYear", "setUTCFullYear", "setYear",
+]);
+
+function makeImmutableBuiltInProxy<T extends object>(
+  copy: T,
+  mutators: ReadonlySet<PropertyKey>,
+  label: string,
+): T {
+  return new Proxy(copy, {
+    get(target, prop) {
+      if (mutators.has(prop)) {
+        return () => {
+          throw new TypeError(`Cannot mutate frozen ${label}`);
+        };
+      }
+      const val = Reflect.get(target, prop, target);
+      return typeof val === "function" ? val.bind(target) : val;
+    },
+    set() {
+      throw new TypeError(`Cannot mutate frozen ${label}`);
+    },
+    defineProperty() {
+      throw new TypeError(`Cannot mutate frozen ${label}`);
+    },
+    deleteProperty() {
+      throw new TypeError(`Cannot mutate frozen ${label}`);
+    },
+    setPrototypeOf() {
+      throw new TypeError(`Cannot mutate frozen ${label}`);
+    },
+  });
+}
+
 function deepFreezeClone<T>(value: T, seen = new WeakMap<object, unknown>()): T {
   if (value === null || typeof value !== "object") return value;
   const obj = value as unknown as object;
   if (seen.has(obj)) return seen.get(obj) as T;
   if (value instanceof Date) {
     const copy = new Date(value.getTime());
-    seen.set(obj, copy);
-    return Object.freeze(copy) as unknown as T;
+    const frozen = makeImmutableBuiltInProxy(copy, DATE_MUTATORS, "Date");
+    seen.set(obj, frozen);
+    Object.freeze(copy);
+    return frozen as unknown as T;
   }
   if (value instanceof RegExp) {
     const copy = new RegExp(value.source, value.flags);
@@ -112,15 +152,19 @@ function deepFreezeClone<T>(value: T, seen = new WeakMap<object, unknown>()): T 
   }
   if (value instanceof Set) {
     const copy = new Set<unknown>();
-    seen.set(obj, copy);
+    const frozen = makeImmutableBuiltInProxy(copy, SET_MUTATORS, "Set");
+    seen.set(obj, frozen);
     for (const item of value) copy.add(deepFreezeClone(item, seen));
-    return Object.freeze(copy) as unknown as T;
+    Object.freeze(copy);
+    return frozen as unknown as T;
   }
   if (value instanceof Map) {
     const copy = new Map<unknown, unknown>();
-    seen.set(obj, copy);
+    const frozen = makeImmutableBuiltInProxy(copy, MAP_MUTATORS, "Map");
+    seen.set(obj, frozen);
     for (const [k, v] of value) copy.set(deepFreezeClone(k, seen), deepFreezeClone(v, seen));
-    return Object.freeze(copy) as unknown as T;
+    Object.freeze(copy);
+    return frozen as unknown as T;
   }
   const proto = Object.getPrototypeOf(obj);
   const copy = (proto === Object.prototype || proto === null
