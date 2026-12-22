@@ -755,14 +755,33 @@ describe.skipIf(!pgAvailable)("simplified onboarding + unified flow + Google sta
     open.push(s);
     await s.start();
 
-    // Cold growth pings are off by default in soft_priority_vouch launch mode.
-    expect((s.runtimeFor("ntwrk")!.net as unknown as { opts: { growth: boolean } }).opts.growth).toBe(false);
+    // Cold growth pings and all unsolicited non-match proactive nags are off by default in soft_priority_vouch launch mode.
+    const ntwrkOpts = (s.runtimeFor("ntwrk")!.net as unknown as { opts: { growth: boolean; quietProactive: boolean } }).opts;
+    expect(ntwrkOpts.growth).toBe(false);
+    expect(ntwrkOpts.quietProactive).toBe(true);
 
+    // Even if legacy deferred interview/growth/reengage/checkin/worthwhile items existed in stored state, tick drops them silently.
+    const ntwrkNet = s.runtimeFor("ntwrk")!.net as unknown as {
+      deferred: Array<{ memberId: string; body: string; meta: { type: string; proactive?: boolean }; kind: string; o: Record<string, unknown> }>;
+      tick: (now: number) => Promise<void>;
+    };
     const phone = newPhone();
     expect(await sendText(s, clock, phone, "hi")).toBe("join_asked");
     expect(await sendText(s, clock, phone, "Nubs, 1995, 10001")).toBe("joined");
     expect(await sendText(s, clock, phone, "friends")).toBe("handled");
     const member = (await memberRow("ntwrk", phone))!;
+    const beforeCount = (await outboundBodies(member.id)).length;
+    ntwrkNet.deferred.push(
+      { memberId: member.id, body: "What's your zip code or neighborhood?", meta: { type: "question" }, kind: "interview", o: {} },
+      { memberId: member.id, body: "Who else should be here?", meta: { type: "growth_ask" }, kind: "growth", o: {} },
+      { memberId: member.id, body: "Still around?", meta: { type: "question" }, kind: "reengage", o: {} },
+      { memberId: member.id, body: "Still want me looking?", meta: { type: "question", proactive: true }, kind: "info", o: { hook: { t: "standing_renewal", key: "learned:d1", deadline: clock.now() + 86_400_000 } } },
+      { memberId: member.id, body: "No match yet", meta: { type: "info" }, kind: "info", o: { hook: { t: "empty_intent", intentId: "i1", statedAt: clock.now(), searchDay: "2026-04-19", reason: "no_candidates" } } },
+      { memberId: member.id, body: "Make this a regular crew?", meta: { type: "crew_offer" }, kind: "info", o: { hook: { t: "crew_offer", crewId: "c1" } } },
+    );
+    await ntwrkNet.tick(clock.now() + 24 * 60 * 60 * 1000);
+    expect(ntwrkNet.deferred.length).toBe(0);
+    expect((await outboundBodies(member.id)).length).toBe(beforeCount);
 
     // Asking to invite Shaw answers immediately in 1 step with a clean human link (never interrogation / CONFIRM INVITE / SKILL.md#invite)
     expect(await sendText(s, clock, phone, "Invite my friend Shaw")).toBe("handled");
