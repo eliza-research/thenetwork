@@ -3780,6 +3780,7 @@ export class NetworkService implements RuntimeHost {
     if (await this.accounts.hasActiveSafetyHoldOrQuarantine(joinerPerson.id) || await this.people.minorSignalOpen(joinerPerson.id)) return;
     const joinerLowestAge = await this.accounts.lowestAge(e164, joinerPerson);
     if (joinerLowestAge !== undefined && (!canBeMatched(joinerLowestAge) || isMinor(joinerLowestAge))) return;
+    if (await rt.readState(n => n.trust.level(memberId) === "hold")) return;
     const phoneHash = this.accounts.phoneHash(e164);
     const now = this.clock.now();
     const email = rt.emailOf(memberId);
@@ -3841,9 +3842,7 @@ export class NetworkService implements RuntimeHost {
       if (await this.accounts.hasActiveSafetyHoldOrQuarantine(waitingPerson.id) || await this.people.minorSignalOpen(waitingPerson.id)) continue;
       const waitingAge = await this.accounts.lowestAge(waitingRow.e164, waitingPerson);
       if (waitingAge !== undefined && (!canBeMatched(waitingAge) || isMinor(waitingAge))) continue;
-      const heldInEngine = await targetRt.readState(n =>
-        n.trust.level(waiting.memberId as MemberId) === "hold" || (waiting.appId === rt.app.id && n.trust.level(memberId) === "hold"),
-      );
+      const heldInEngine = await targetRt.readState(n => n.trust.level(waiting.memberId as MemberId) === "hold");
       if (heldInEngine) continue;
       const proposalId = `ext_conv:${waiting.ticketId}`;
       const category = waiting.appId === "love" ? "romance" : "social";
