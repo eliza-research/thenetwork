@@ -55,6 +55,14 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("Need an inker?")).toBe(false);
 });
 
+test("never refusal frames for inkers", () => {
+  expect(parseGigPosting("post a gig: inkers are never required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: inkers never needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: inking is never required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: inkers will never be needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: inkers won't ever be required").category).toBeUndefined();
+});
+
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
