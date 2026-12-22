@@ -104,7 +104,7 @@ const GIG_ROLE_HINTS: readonly [GigCategory, RegExp, RegExp?][] = [
   ["event_staff", /bartenders?|event\s+staff|servers?|waitstaff|waiters?|waitress(?:es)?|hostess(?:es)?|sommeliers?|valets?|barbacks?|bouncers?|door(?:man|men|woman|women)|security\s+guards?|chauffeurs?|ushers?/, /bartend(?:ing)?|cater(?:er|ing)?|coat\s+check|brand\s+ambassador|check[- ]in\s+staff/],
   ["tutoring", /tutors?|instructors?|trainers?/, /tutoring|math\s+tutor|sat\s+prep|guitar\s+lesson|piano\s+lesson|spanish\s+tutor|coach(?:ing)?/],
   ["writing_ops", /writers?|copywriters?|editors?|proofreaders?|bookkeepers?|assistants?|translators?|interpreters?|transcribers?/, /(?<!\bin )writing|copywriting|editing|proofread(?:ing)?|bookkeep(?:ing)?|data\s+entry|research\s+assistant|translat(?:ion|ing)|interpret(?:ing|ation)|transcri(?:ption|bing)/],
-  ["creative", /florists?|magicians?|barbers?|hairdressers?|tailors?|seamstress(?:es)?|bleacher(?:s(?![-\s]+(?:delivered|installed|seating|seats?)\b)(?!\s+for\s+(?:the\s+|a\s+)?(?:\w+['’]?s?\s+)?game\b))?/, /illustrat(?:or|ion)|graphic\s+design|mural|music(?:ian)?|band|creative|stylist|floral|bleaching/],
+  ["creative", /florists?|magicians?|barbers?|hairdressers?|tailors?|seamstress(?:es)?|bleachers?(?![-\s]+(?:delivered|installed|seating|seats?)\b)(?!\s+for\s+(?:the\s+|a\s+)?(?:\w+['’]?s?\s+)?game\b)/, /illustrat(?:or|ion)|graphic\s+design|mural|music(?:ian)?|band|creative|stylist|floral|bleaching/],
   ["labor_moving", /painters?/],
 ];
 const CATEGORY_HINTS: readonly [RegExp, GigCategory][] = GIG_ROLE_HINTS.map(([category, roles, terms]) => [
