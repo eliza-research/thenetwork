@@ -97,6 +97,17 @@ const LEET: Record<string, string> = { "0": "o", "1": "i", "3": "e", "4": "a", "
 // at a word start (no letter cell before them in the same word), which keeps them disjoint
 // from the final-letter groupsigns above; the contraction may also open a longer word
 // ("motherland" is ⠐⠍⠇⠁⠝⠙), so following letter cells keep appending.
+// The strong groupsigns above (⠡ ch, ⠩ sh, ⠹ th, ⠱ wh, ⠳ ou, ⠌ st) are
+// also strong wordsigns: standing alone as a whole word they read "child",
+// "shall", "this", "which", "out" and "still" (the other strong wordsigns,
+// and/for/the/with, already expand everywhere). Folded only as their groupsign
+// letters, "child" (⠡) folded to "ch" and "still" (⠌) to "st", so a
+// vocabulary word, exact identifier ("⠡-42") or canary spelled with one
+// passed every check. Expand them only standalone: no letter cell before them
+// in the same word, no letter cell or ASCII letter/digit after them (a
+// following apostrophe cell keeps the possessive, "⠡⠄⠎" is "child's"), so
+// medial/initial groupsigns in longer words ("⠡⠑⠑⠎⠑" cheese,
+// "⠹⠊⠝" thin, "⠌⠁⠝⠙" stand) keep their groupsign reading.
 // In numeric mode the decimal point is ⠨ and a thousands comma (⠂) does not end the
 // number; both broke numeric mode, so "1,042.5" (⠼⠁⠂⠚⠙⠃⠨⠑) folded to "1 jdb e".
 const BRAILLE: Record<string, string> = {
@@ -124,6 +135,10 @@ const BRAILLE_INITIAL: Record<string, Record<string, string>> = {
   "⠘": { "⠥": "upon", "⠺": "word", "⠮": "these", "⠹": "those", "⠱": "whose" }, // dots 45
   "⠸": { "⠉": "cannot", "⠓": "had", "⠍": "many", "⠎": "spirit", "⠺": "world", "⠮": "their" }, // dots 456
 };
+/** Grade-2 strong wordsigns: the standalone-cell reading of a strong groupsign. */
+const BRAILLE_STRONG_WORDSIGN: Record<string, string> = {
+  "⠡": "child", "⠩": "shall", "⠹": "this", "⠱": "which", "⠳": "out", "⠌": "still",
+};
 function brailleToLatin(s: string): string {
   if (!/[\u2800-\u28ff]/.test(s)) return s;
   let out = "";
@@ -146,6 +161,13 @@ function brailleToLatin(s: string): string {
     }
     if (c === "⠈" && chars[i + 1] === "⠁") { out += "@"; i++; numeric = false; capNext = false; capsWord = false; prevLetter = false; continue; }
     if (c === "⠸" && chars[i + 1] === "⠤") { out += "_"; i++; numeric = false; capNext = false; capsWord = false; prevLetter = false; continue; }
+    const nextCell = chars[i + 1] ?? "";
+    const nextIsLetterCell = /^[a-z]+$/.test(BRAILLE[nextCell] ?? "") || "⠐⠘⠸⠠⠼".includes(nextCell) || /[A-Za-z0-9]/.test(nextCell);
+    if (!prevLetter && !numeric && BRAILLE_STRONG_WORDSIGN[c] !== undefined && !nextIsLetterCell && !/[A-Za-z0-9]$/.test(out)) {
+      const mapped = BRAILLE_STRONG_WORDSIGN[c]!;
+      out += capsPassage || capsWord ? mapped.toUpperCase() : capNext ? mapped[0]!.toUpperCase() + mapped.slice(1) : mapped;
+      capNext = false; prevLetter = true; continue;
+    }
     if (!prevLetter && !numeric && BRAILLE_INITIAL[c]?.[chars[i + 1] ?? ""] !== undefined) {
       const mapped = BRAILLE_INITIAL[c]![chars[i + 1]!]!;
       out += capsPassage || capsWord ? mapped.toUpperCase() : capNext ? mapped[0]!.toUpperCase() + mapped.slice(1) : mapped;
