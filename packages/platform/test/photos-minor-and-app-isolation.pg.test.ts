@@ -42,6 +42,7 @@ const minimalJpeg = () =>
 function makeMemoryStorage(): PhotoStorage & { map: Map<string, Uint8Array> } {
   const map = new Map<string, Uint8Array>();
   return {
+    kind: "local" as const,
     map,
     async put(key, bytes) { map.set(key, new Uint8Array(bytes)); },
     async get(key) { return map.get(key); },
@@ -146,15 +147,16 @@ describe("PhotoService cross-app view isolation and readiness discard", () => {
       now: () => now,
       eligible: async () => true,
       rater: {
+        id: "test-rater",
         async rate() { return null; },
         async rateWithReadiness() {
           return {
             score: null,
             readiness: {
-              tier: "improve",
-              reasonCodes: ["aux.low_light"],
-              photoCount: 1,
-              usableCount: 0,
+              ready: false,
+              usablePhotoCount: 0,
+              codes: ["improve_lighting"] as const,
+              scope: "agent_private" as const,
             },
           };
         },
