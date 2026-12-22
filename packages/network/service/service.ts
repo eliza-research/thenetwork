@@ -614,7 +614,8 @@ export function zipHomeOf(raw: string): { city: City; neighborhood?: string; zip
 }
 
 function metroHomeOf(raw: string): { city: City; neighborhood?: string } | undefined {
-  const norm = raw.normalize("NFKC").trim().replace(/[.!?]+$/, "").trim();
+  // A trailing courtesy ("NYC thanks") is not part of the city name.
+  const norm = raw.normalize("NFKC").trim().replace(/[.!?]+$/, "").replace(/[\s,;]+(?:thanks|thank you|please)$/i, "").trim();
   if (!norm) return undefined;
   const direct = homeCityOf(norm);
   if (direct) return { city: direct };
