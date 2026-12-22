@@ -176,6 +176,10 @@ function looksEncodedDigest(value: string): boolean {
   return false;
 }
 
+function isMemberId(value: unknown): value is string {
+  return typeof value === "string" && /^p\d{2,8}$/.test(value);
+}
+
 function assertNoForbiddenTerms(value: unknown, path: string): void {
   if (typeof value === "string") {
     if (hasForbiddenText(value) || looksEncodedDigest(value)) throw new ReceiptPrivacyError(path);
@@ -214,6 +218,8 @@ function assertNoForbiddenTerms(value: unknown, path: string): void {
         throw new ReceiptPrivacyError(`${path}.${key}`);
       }
       if (desc.value === undefined) throw new ReceiptPrivacyError(`${path}.${key}`);
+      // Long pseudonyms resemble encoded tokens. Only the two member fields allow them.
+      if ((key === "member_a" || key === "member_b") && isMemberId(desc.value)) continue;
       assertNoForbiddenTerms(desc.value, `${path}.${key}`);
     }
   }
@@ -243,13 +249,7 @@ function validateAndNormalizeMatch(raw: unknown, index: number): PublicMatch {
     throw new ReceiptPrivacyError(`matches[${index}].match_id`);
   }
   if (typeof m.lane !== "string" || !LANES.has(m.lane)) throw new ReceiptPrivacyError(`matches[${index}].lane`);
-  if (
-    typeof m.member_a !== "string" ||
-    typeof m.member_b !== "string" ||
-    !/^p\d{2,8}$/.test(m.member_a) ||
-    !/^p\d{2,8}$/.test(m.member_b) ||
-    m.member_a === m.member_b
-  ) {
+  if (!isMemberId(m.member_a) || !isMemberId(m.member_b) || m.member_a === m.member_b) {
     throw new ReceiptPrivacyError(`matches[${index}].members`);
   }
   if (typeof m.outcome !== "string" || !OUTCOMES.has(m.outcome)) {

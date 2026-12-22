@@ -440,6 +440,7 @@ const BENIGN_IDENTIFIERS: [string, Partial<NonPrivateRunInput>][] = [
   ["match_date_suffix", { matches: [{ ...SAMPLE.matches[0]!, match_id: "match_20260115" }] }],
   ["match_summer_year", { matches: [{ ...SAMPLE.matches[0]!, match_id: "summer_garden_run_2026" }] }],
   ["match_community_number", { matches: [{ ...SAMPLE.matches[0]!, match_id: "community_garden_run_2" }] }],
+  ["seven- and eight-digit member IDs", { matches: [{ ...SAMPLE.matches[0]!, member_a: "p1234567", member_b: "p12345678" }] }],
 ];
 
 function rejectsBuild(input: unknown): boolean {
@@ -477,6 +478,10 @@ function buildRejections(): [string, unknown][] {
     ["match hex match_id", { ...base, matches: [{ ...match, match_id: "c".repeat(64) }] }],
     ["match unknown key", { ...base, matches: [{ ...match, extra: 1 }] }],
     ["match non-pseudonymous member", { ...base, matches: [{ ...match, member_a: "Alice" }] }],
+    ["match member ID too long", { ...base, matches: [{ ...match, member_b: "p123456789" }] }],
+    ["member ID as match_id", { ...base, matches: [{ ...match, match_id: "p12345678" }] }],
+    ["member ID as run_id", { ...base, run_id: "p1234567" }],
+    ["member ID as app", { ...base, app: "p12345678" }],
     ["match self match", { ...base, matches: [{ ...match, member_b: match.member_a }] }],
     ["match bad lane", { ...base, matches: [{ ...match, lane: "romance" }] }],
     ["match bad outcome", { ...base, matches: [{ ...match, outcome: "matched" }] }],
