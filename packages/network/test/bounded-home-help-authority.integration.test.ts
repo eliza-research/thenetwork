@@ -9,7 +9,7 @@ import { cloneTestDb, DEV_PG_PORT } from "../../db/dev-pg.ts";
 import { Accounts } from "../../platform/src/accounts.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { PgPeopleStore } from "../../platform/src/pg-store.ts";
-import { createBoundedHomeHelpAuthority } from "../service/bounded-home-help-authority.ts";
+import { boundedHomeHelpSenderCurrent, createBoundedHomeHelpAuthority } from "../service/bounded-home-help-authority.ts";
 import { BoundedHomeHelp, type HomeHelpDraft } from "../src/bounded-help.ts";
 import type { TrustState } from "../src/trust.ts";
 import { Mini, START } from "./mini.ts";
@@ -147,6 +147,48 @@ describe.skipIf(!pgAvailable)("canonical home-help roster authority (Postgres)",
     await setTrust(watched);
     expect(await current()).toBeUndefined();
     await setTrust([]);
+    expect(await current()).toMatchObject({ helperIds });
+
+    // Active person_safety_quarantine withdraws approval and denies direct sender commands.
+    const accountsWithSql = new Accounts(new PgPeopleStore(sql), { hashKey: "home-help-authority-fixture", now: () => START, apps: id => APPS[id], sql });
+    expect(await boundedHomeHelpSenderCurrent(accountsWithSql, APPS[app], { memberId: helperB, e164: phone })).toBe(true);
+    await sql`insert into platform.person_safety_quarantine (person_id, reason, origin_app, active, created_at, cleared_at)
+      values (${people.get(helperB)}, 'safety_review', 'ntwrk', true, ${START}, null)`;
+    expect(await current()).toBeUndefined();
+    expect(await boundedHomeHelpSenderCurrent(accountsWithSql, APPS[app], { memberId: helperB, e164: phone })).toBe(false);
+    await sql`update platform.person_safety_quarantine set active = false, cleared_at = ${START} where person_id = ${people.get(helperB)}`;
+    expect(await current()).toMatchObject({ helperIds });
+    expect(await boundedHomeHelpSenderCurrent(accountsWithSql, APPS[app], { memberId: helperB, e164: phone })).toBe(true);
+
+    // Active staff_safety_holds withdraws approval.
+    await sql`insert into platform.staff_safety_holds (person_id, app_id, decision_id, held_at)
+      values (${people.get(helperB)}, ${app}, ${randomUUID()}, ${new Date(START)})`;
+    expect(await current()).toBeUndefined();
+    await sql`delete from platform.staff_safety_holds where person_id = ${people.get(helperB)}`;
+    expect(await current()).toMatchObject({ helperIds });
+
+    // Confirmed staff verify:age:fail facet and age_check_carryovers withdraw approval (unconfirmed/non-staff facets do not).
+    await sql`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, status, valid_from, valid_to)
+      values (${app}, ${`${helperB}:verify:age:unconfirmed`}, ${helperB}, 'fact', 'unconfirmed fail', ${sql.array(["verify:age:fail"], "TEXT")},
+        'agent_private', 'said', 'chat', 'confirmed', ${new Date(START - HOUR)}, null)`;
+    expect(await current()).toMatchObject({ helperIds });
+    await sql`delete from network.facets where app_id = ${app} and id = ${`${helperB}:verify:age:unconfirmed`}`;
+    await sql`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, status, valid_from, valid_to)
+      values (${app}, ${`${helperB}:verify:age:active`}, ${helperB}, 'fact', 'active fail', ${sql.array(["verify:age:fail"], "TEXT")},
+        'agent_private', 'vouched', 'staff', 'confirmed', ${new Date(START - HOUR)}, null)`;
+    expect(await current()).toBeUndefined();
+    await sql`delete from network.facets where app_id = ${app} and id = ${`${helperB}:verify:age:active`}`;
+    expect(await current()).toMatchObject({ helperIds });
+    await sql`insert into platform.age_check_carryovers (person_id, app_id) values (${people.get(helperB)}, ${app})`;
+    expect(await current()).toBeUndefined();
+    await sql`delete from platform.age_check_carryovers where person_id = ${people.get(helperB)}`;
+    expect(await current()).toMatchObject({ helperIds });
+
+    // Conflicting birth bounds (ageConflict) withdraw approval and deny direct sender commands.
+    await sql`update platform.people set birth_lower = ${ageOfB!.birth_upper + 1}, birth_upper = ${ageOfB!.birth_lower} where id = ${people.get(helperB)}`;
+    expect(await current()).toBeUndefined();
+    expect(await boundedHomeHelpSenderCurrent(accountsWithSql, APPS[app], { memberId: helperB, e164: phone })).toBe(false);
+    await sql`update platform.people set birth_lower = ${ageOfB!.birth_lower}, birth_upper = ${ageOfB!.birth_upper} where id = ${people.get(helperB)}`;
     expect(await current()).toMatchObject({ helperIds });
 
     await sql`delete from network.facets where app_id=${app} and member_id=${helperB} and kind='offer'`;
