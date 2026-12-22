@@ -25,6 +25,17 @@ describe("extractTagsDeterministic waived requirement", () => {
     });
   });
 
+  it("does not negate the activity when the waived requirement follows it", () => {
+    for (const [text, tagId] of [
+      ["No tennis experience needed", "interest:tennis"],
+      ["No bouldering experience required", "interest:bouldering"],
+      ["No prior tennis experience needed", "interest:tennis"],
+    ] as const) {
+      const { tags } = extractTagsDeterministic(text, { lane: "Friend", isMinor: false });
+      expect(tags.find(t => t.tagId === tagId)).toMatchObject({ polarity: "has", filterMode: "soft" });
+    }
+  });
+
   it("still negates a directly refused activity", () => {
     const { tags } = extractTagsDeterministic("No tennis for me", { lane: "Friend", isMinor: false });
     expect(tags.find(t => t.tagId === "interest:tennis")?.polarity).toBe("avoids");

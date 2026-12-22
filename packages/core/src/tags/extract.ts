@@ -175,6 +175,11 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
         .filter((_, k) => (wordRawOffsets[Math.max(0, i - 4) + k] ?? 0) > prevComma)
         .join(" ")
         .replace(WAIVED_REQUIREMENT_RE, " ");
+      // "No tennis experience needed": the waived requirement follows the tag,
+      // so the leading "no" refuses the requirement, not the activity.
+      const afterTag = rawClause.slice((wordRawOffsets[best.end] ?? 0) + words[best.end]!.length);
+      const waivedAfterTag = /^\s+(?:\w+\s+){0,1}?(?:needed|required|necessary)\b/i.test(afterTag);
+      const effectiveNegation = waivedAfterTag && /^no(?:\s+\w+)?$/i.test(negationWindow.trim()) ? "" : negationWindow;
       const nextComma = rawClause.indexOf(",", tagRawOffset);
       const commaSegment = rawClause
         .slice(prevComma + 1, nextComma === -1 ? undefined : nextComma)
@@ -182,19 +187,19 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
       const nodeMeta = TAG_BY_ID.get(best.target.tagId);
       if (!nodeMeta) continue;
 
-      if (NEGATION_RE.test(negationWindow) && SELF_AVOIDANCE_TAGS.has(nodeMeta.id)) {
+      if (NEGATION_RE.test(effectiveNegation) && SELF_AVOIDANCE_TAGS.has(nodeMeta.id)) {
         i = best.end;
         continue;
       }
 
       // "stopped speaking Spanish" / "don't speak Spanish" corrects the member's
       // own language; it neither re-adds the language nor blocks its speakers.
-      if (nodeMeta.facet === "language" && LANGUAGE_REMOVAL_RE.test(negationWindow)) {
+      if (nodeMeta.facet === "language" && LANGUAGE_REMOVAL_RE.test(effectiveNegation)) {
         i = best.end;
         continue;
       }
 
-      const polarity = defaultPolarityFor(nodeMeta.facet, best.target, beforeWindow, negationWindow);
+      const polarity = defaultPolarityFor(nodeMeta.facet, best.target, beforeWindow, effectiveNegation);
       const tagEnd = wordRawOffsets[best.end]! + words[best.end]!.length;
       const filterMode = defaultFilterModeFor(polarity, best.target, commaSegment, rawClause.slice(tagEnd));
 
