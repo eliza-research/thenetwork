@@ -15,5 +15,8 @@ describe("relay minor fractional age", () => {
     expect(relayMinorAge('she said "i\'m 17.5"', true)).toBeUndefined();
     expect(relayMinorAge("i'm 12.5", true)).toBeUndefined();
     expect(relayMinorAge("i'm 17.5 years old", true)).toBe(17);
+    expect(relayMinorAge("i'm 12 and 11 months", true)).toBeUndefined();
+    expect(relayMinorAge("i'm 12 and 11 months old", true)).toBe(12);
+    expect(relayMinorAge("i'm 17.5 feet", true)).toBeUndefined();
   });
 });
