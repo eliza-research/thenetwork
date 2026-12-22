@@ -830,7 +830,7 @@ function readValues(t: string): ValueCands {
   for (const s of sentences(t)) {
     const x = s.text;
     {
-      for (const m of all(/\b(?:i\s+)?(?:don'?t|do not|never|dont)\s+smoke\b|\bnon[- ]?smoker\b(?!s?\s+only)|\bi'?m not a smoker\b|\bnever smoked\b/, x)) set("smoking", cand("never" as const, s, m, 0.95));
+      for (const m of all(/\b(?:i\s+)?(?:don'?t|do not|never|dont)\s+smoke\b(?!\s+(?:weed|pot|cigars?)\b)|\bnon[- ]?smoker\b(?!s?\s+only)|\bi'?m not a smoker\b|\bnever smoked\b/, x)) set("smoking", cand("never" as const, s, m, 0.95));
       for (const m of all(/\bi smoke\s+(?:socially|sometimes|occasionally|on occasion|a little|when i drink|at parties)\b|\bsocial smoker\b|\boccasional smoker\b/, x)) set("smoking", cand("sometimes" as const, s, m, 0.95));
       for (const m of all(/\bi smoke\b(?!\s+(?:socially|sometimes|occasionally|on occasion|a little|when|at|weed|pot|cigars?|out))|\bi'?m a smoker\b|\bsmoker here\b/, x)) if (!negated(x, m.index, 2)) set("smoking", cand("regular" as const, s, m, 0.9));
     }

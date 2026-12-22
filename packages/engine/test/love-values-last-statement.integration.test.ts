@@ -17,3 +17,10 @@ describe("love values stated twice in one sentence", () => {
     expect(tags).not.toContain("love:smoking:regular");
   });
 });
+
+describe("don't smoke with a non-cigarette object", () => {
+  it("does not read as never smoking", () => {
+    expect(extractLoveProfile(["I smoke, actually I don't smoke weed"]).values.smoking?.value).toBe("regular");
+    expect(extractLoveProfile(["I smoke, actually I don't smoke"]).values.smoking?.value).toBe("never");
+  });
+});
