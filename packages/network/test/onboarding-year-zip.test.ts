@@ -1,0 +1,352 @@
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
+import { MINUTE, SimClock } from "@thenetwork/core";
+import { styleViolations } from "../../core/src/smsCopy.ts";
+import { SQL } from "../../core/src/runtime/postgres.ts";
+import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../db/test/pg.ts";
+import { APPS, prefixedAppDomain } from "../../platform/src/apps.ts";
+import { DryRunAdapter } from "../service/channel.ts";
+import {
+  enrolledText,
+  googleConnectionCommand,
+  NetworkService,
+  parseJoinText,
+  WEBHOOK_PATH,
+  zipHomeOf,
+} from "../service/service.ts";
+import { participationCommand } from "../service/participation-controls.ts";
+import { brandOf, copyFor } from "../src/copy.ts";
+
+const T = 300_000;
+const START = Date.UTC(2026, 11, 22, 5, 0, 0); // 2026-12-22
+const DAY_KEY = 20261222;
+const SECRET = "whsec_year_zip_test";
+
+describe("simplified adult onboarding: birth year, zip code, domain prefix, and Google status", () => {
+  test("zipHomeOf resolves launch ZIP centroids and metro prefixes, and rejects non-launch US ZIPs", () => {
+    expect(zipHomeOf("10012")).toEqual({ city: "nyc", neighborhood: "SoHo / NoHo", zip: "10012" });
+    expect(zipHomeOf("zip 94107")).toEqual({ city: "sf", neighborhood: "Potrero Hill / Dogpatch", zip: "94107" });
+    expect(zipHomeOf("94558")).toEqual({ city: "sf", zip: "94558" }); // Napa / North Bay
+    expect(zipHomeOf("90210")).toMatchObject({ city: "la", zip: "90210" });
+    expect(zipHomeOf("60614")).toMatchObject({ city: "chicago", zip: "60614" });
+    expect(zipHomeOf("33131")).toMatchObject({ city: "miami", zip: "33131" });
+    expect(zipHomeOf("98101")).toBeUndefined(); // Seattle
+    expect(zipHomeOf("78701")).toBeUndefined(); // Austin
+  });
+
+  test("parseJoinText parses name + birth year + zip/city while failing closed on boundary/minor/conflict cases", () => {
+    expect(parseJoinText("Odi, 1996, 10012", [], true, DAY_KEY)).toEqual({
+      age: 29,
+      name: "Odi",
+      homeCity: "nyc",
+      zip: "10012",
+      neighborhood: "SoHo / NoHo",
+    });
+
+    expect(parseJoinText("Sam born 1994 94107", [], true, DAY_KEY)).toEqual({
+      age: 31,
+      name: "Sam",
+      homeCity: "sf",
+      zip: "94107",
+      neighborhood: "Potrero Hill / Dogpatch",
+    });
+
+    expect(parseJoinText("Maya 1998 NYC", [], true, DAY_KEY)).toEqual({
+      age: 27,
+      name: "Maya",
+      homeCity: "nyc",
+    });
+
+    // Real-world regression from prod: "Ryan, 2/15/1980, napa, ca"
+    expect(parseJoinText("Ryan, 2/15/1980, napa, ca", [], true, DAY_KEY)).toEqual({
+      age: 46,
+      birthDate: 19800215,
+      name: "Ryan",
+      homeCity: "sf",
+      neighborhood: "Napa",
+    });
+
+    // Exact 18th-birthday boundary year (2008 in 2026): fail closed and require full birthday
+    expect(parseJoinText("Alex, 2008, 10012", [], true, DAY_KEY)).toEqual({
+      needsExactBirthday: true,
+      name: "Alex",
+      homeCity: "nyc",
+      zip: "10012",
+      neighborhood: "SoHo / NoHo",
+    });
+
+    // Unambiguously under 18 (2011 in 2026) -> worstAge = 14 so minor gate triggers
+    expect(parseJoinText("Kid, 2011, 10012", [], true, DAY_KEY)).toEqual({
+      age: 14,
+      name: "Kid",
+      homeCity: "nyc",
+      zip: "10012",
+      neighborhood: "SoHo / NoHo",
+    });
+
+    // Contradicting typed age + birth year -> ageConflict
+    expect(parseJoinText("Sam, 35, 2005", [], true, DAY_KEY)).toEqual({
+      ageConflict: true,
+      name: "Sam",
+    });
+
+    // Non-launch US ZIP -> invalidHome
+    expect(parseJoinText("Sam, 1995, 98101", [], true, DAY_KEY)).toEqual({
+      age: 30,
+      name: "Sam",
+      invalidHome: true,
+    });
+  });
+
+  test("prefixedAppDomain routes explicit domain prefixes without false positives on ordinary sentences", () => {
+    expect(prefixedAppDomain("peon.biz hello")).toEqual({ app: "career", rest: "hello" });
+    expect(prefixedAppDomain("slop.date: hey there")).toEqual({ app: "love", rest: "hey there" });
+    expect(prefixedAppDomain("www.friends.help - what's up")).toEqual({ app: "friendship", rest: "what's up" });
+    expect(prefixedAppDomain("I love pizza")).toBeUndefined();
+    expect(prefixedAppDomain("peon.biz")).toBeUndefined();
+  });
+
+  test("googleConnectionCommand matches status/connect/disconnect queries without false positives", () => {
+    expect(googleConnectionCommand("Is my google connected?")).toBe("status");
+    expect(googleConnectionCommand("check my gmail status")).toBe("status");
+    expect(googleConnectionCommand("connect google")).toBe("connect");
+    expect(googleConnectionCommand("CONNECT")).toBe("connect");
+    expect(googleConnectionCommand("disconnect my google")).toBe("disconnect");
+    expect(googleConnectionCommand("I met someone who works at Google")).toBeUndefined();
+    expect(googleConnectionCommand("Can you google coffee shops near me?")).toBeUndefined();
+    expect(participationCommand("Unpause introductions")).toEqual({ kind: "mode", pause: false });
+    expect(participationCommand("unpause my matches")).toEqual({ kind: "mode", pause: false });
+  });
+
+  test("adult 18+ joinAsk and enrolledText pass SMS style rules cleanly", () => {
+    for (const app of Object.values(APPS)) {
+      const c = copyFor(brandOf(app));
+      expect(c.joinAsk(18)).toContain("year born");
+      expect(c.joinAsk(18)).toContain("zip code");
+      expect(styleViolations(c.joinAsk(18), { firstContact: true })).toEqual([]);
+      expect(styleViolations(c.invited(18), { firstContact: true })).toEqual([]);
+    }
+    const enrolled = enrolledText([APPS.career], true);
+    expect(enrolled).toContain("no need to type app names");
+    expect(enrolled).toContain("What are you hoping to find right now");
+    expect(enrolled).toContain("build your profile faster at https://ntwrk.party/connect");
+    expect(enrolled).not.toContain("Gmail");
+    expect(styleViolations(enrolled, { contactAllow: ["https://ntwrk.party/connect"] })).toEqual([]);
+  });
+});
+
+let url: string;
+let sql: SQL;
+let phoneSeq = 0;
+const newPhone = () => `+1917555${String(7100 + ++phoneSeq).padStart(4, "0")}`;
+let evt = 0;
+const open: NetworkService[] = [];
+
+function createService(clock: SimClock, devMatching: string[] = []) {
+  const directs: { app: string; to: string; body: string }[] = [];
+  const s = new NetworkService({
+    url,
+    clock,
+    instance: "year-zip",
+    log: () => {},
+    env: { PLATFORM_ENV: "dev", NETWORK_ALLOW_MINORS: "0" },
+    networks: [
+      { id: "ntwrk:nyc", matchingEnabled: false },
+      { id: "ntwrk:sf", matchingEnabled: false },
+      { id: "friendship:nyc", matchingEnabled: true },
+      { id: "love:nyc", matchingEnabled: true },
+      { id: "career:nyc", matchingEnabled: true },
+      { id: "career:sf", matchingEnabled: true },
+    ],
+    devMatching,
+    tokens: "admin:adm-tok",
+    webhookSecret: SECRET,
+    network: { seed: 1 },
+    adapter: (_net, rt) => {
+      const a = new DryRunAdapter(() => {});
+      a.direct = async (to, body) => {
+        directs.push({ app: rt.app.id, to, body });
+        return "dry_run";
+      };
+      return a;
+    },
+  });
+  open.push(s);
+  return { s, directs };
+}
+
+async function sendText(s: NetworkService, clock: SimClock, from: string, body: string): Promise<string> {
+  const n = ++evt;
+  const raw = JSON.stringify({
+    id: `evt_${n}`,
+    type: "message.received",
+    api_version: "2026-10-01",
+    created_at: clock.now(),
+    organization_id: "org_test",
+    data: { message_id: `msg_${n}`, sender: from, chat_id: from, text: body, protocol: "imessage" },
+  });
+  const res = await s.fetch(new Request(`http://127.0.0.1${WEBHOOK_PATH}`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-blooio-signature": signBlooioPayload(SECRET, raw, Math.floor(clock.now() / 1000)),
+    },
+    body: raw,
+  }));
+  expect(res.status).toBe(200);
+  clock.advance(MINUTE);
+  return (await res.json()).result as string;
+}
+
+const memberRow = async (app: string, e164: string) =>
+  (await sql`select m.id, m.home_city, m.home_area, m.age from network.members m
+    join platform.phone_identities ph on ph.person_id = m.person_id
+    where m.app_id = ${app} and ph.e164 = ${e164}`)[0] as { id: string; home_city: string; home_area: string | null; age: number | null } | undefined;
+
+const outboundBodies = async (memberId: string) =>
+  (await sql`select body from network.messages where member_id = ${memberId} and direction = 'outbound' order by ts, id`).map(r => (r as { body: string }).body);
+
+describe.skipIf(!pgAvailable)("simplified onboarding + unified flow + Google status (Postgres)", () => {
+  beforeAll(async () => {
+    url = await testDb();
+    sql = new SQL({ url, max: 2 });
+  }, T);
+
+  afterEach(async () => {
+    for (const s of open.splice(0)) await s.close().catch(() => {});
+  });
+
+  afterAll(async () => {
+    for (const s of open) await s.close().catch(() => {});
+    await sql?.close();
+    await dropTestDb();
+  });
+
+  test("year+zip signup saves zip/neighborhood, skips paused copy when lanes are live, asks what they want right after lane pick without duplicate welcome, and answers Google status live", async () => {
+    const clock = new SimClock(START);
+    const { s, directs } = createService(clock, ["career:nyc", "friendship:nyc", "love:nyc"]);
+    await s.start();
+
+    const odi = newPhone();
+    expect(await sendText(s, clock, odi, "hey")).toBe("join_asked");
+    expect(directs.at(-1)!.body).toContain("year born, and zip code");
+
+    expect(await sendText(s, clock, odi, "Odi, 1996, 10012")).toBe("joined");
+    const ntwrkMember = (await memberRow("ntwrk", odi))!;
+    expect(ntwrkMember.home_city).toBe("nyc");
+    expect(ntwrkMember.home_area).toBe("SoHo / NoHo");
+    expect(ntwrkMember.age).toBe(29);
+
+    const joinReplies = await outboundBodies(ntwrkMember.id);
+    expect(joinReplies.at(-1)).toContain("Hi Odi, you’re in The Network.");
+    expect(joinReplies.at(-1)).not.toContain("New introductions are paused");
+
+    // Pick CAREER -> immediately asks what they want, no duplicate welcome wall on next message!
+    expect(await sendText(s, clock, odi, "CAREER")).toBe("handled");
+    const careerMember = (await memberRow("career", odi))!;
+    expect(careerMember.home_city).toBe("nyc");
+    expect(careerMember.home_area).toBe("SoHo / NoHo");
+
+    const afterEnroll = (await outboundBodies(ntwrkMember.id)).at(-1)!;
+    expect(afterEnroll).toContain("no need to type app names");
+    expect(afterEnroll).toContain("What are you hoping to find right now");
+
+    // Next message enters q1 directly (no second "Hi Odi, I'm the Network's agent (an AI)" wall)
+    // and skips the neighborhood question because 10012 already supplied SoHo / NoHo!
+    expect(await sendText(s, clock, odi, "Looking to meet AI founders and engineers")).toBe("handled");
+    const afterWant = (await outboundBodies(ntwrkMember.id)).at(-1)!;
+    expect(afterWant).not.toContain("I'm the Network's agent");
+    expect(afterWant).toBe("Thanks, that helps. When are you usually free?");
+
+    // Live Google connection status check (not connected -> connected)
+    expect(await sendText(s, clock, odi, "Is my google connected?")).toBe("handled");
+    expect((await outboundBodies(ntwrkMember.id)).at(-1)!).toContain("isn't connected yet");
+    expect((await outboundBodies(ntwrkMember.id)).at(-1)!).toContain("/connect");
+
+    // Mark Google connected directly in platform.connected_sources and re-ask
+    const personId = (await sql`select person_id::text as id from platform.phone_identities where e164 = ${odi}`)[0]!.id as string;
+    await sql`insert into platform.connected_sources (id, person_id, provider, scopes, sync_mode, status, created_at, updated_at, last_synced_at)
+      values (gen_random_uuid(), ${personId}::uuid, 'google', ARRAY['google.calendar.read','google.gmail.triage'], 'continuous_proposals', 'connected', now(), now(), ${new Date(clock.now())})`;
+
+    expect(await sendText(s, clock, odi, "Is my google connected?")).toBe("handled");
+    const connectedReply = (await outboundBodies(ntwrkMember.id)).at(-1)!;
+    expect(connectedReply).toContain("Yes — your Google account (Gmail & Calendar) is connected");
+    expect(connectedReply).toContain("/connect");
+  }, T);
+
+  test("exact 18-year boundary birth year fails closed and requires exact birthday; minor year is declined", async () => {
+    const clock = new SimClock(START);
+    const { s, directs } = createService(clock);
+    await s.start();
+
+    const boundary = newPhone();
+    expect(await sendText(s, clock, boundary, "hi")).toBe("join_asked");
+    expect(await sendText(s, clock, boundary, "Alex, 2008, 10012")).toBe("join_asked");
+    expect(directs.at(-1)!.body).toContain("exact birthday");
+    expect(await memberRow("ntwrk", boundary)).toBeUndefined();
+
+    // Confirmed already turned 18 (Jan 15 2008 on Dec 22 2026) -> admitted cleanly!
+    expect(await sendText(s, clock, boundary, "01/15/2008")).toBe("joined");
+    expect((await memberRow("ntwrk", boundary))?.home_area).toBe("SoHo / NoHo");
+
+    // Clearly minor birth year (2011) -> declined under 18+ launch policy, nothing stored
+    const kid = newPhone();
+    expect(await sendText(s, clock, kid, "hi")).toBe("join_asked");
+    expect(await sendText(s, clock, kid, "Sam, 2011, 10012")).toBe("under_age");
+    expect(await memberRow("ntwrk", kid)).toBeUndefined();
+  }, T);
+
+  test("ntwrk:sf sharedContext reports singlePlayer=false when SF lane matching is live", async () => {
+    const clock = new SimClock(START);
+    const { s } = createService(clock, ["career:sf"]);
+    await s.start();
+    const ryan = newPhone();
+    expect(await sendText(s, clock, ryan, "hi")).toBe("join_asked");
+    expect(await sendText(s, clock, ryan, "Ryan, 1980, Napa, CA")).toBe("joined");
+    const ntwrkSf = (await memberRow("ntwrk", ryan))!;
+    expect(ntwrkSf.home_city).toBe("sf");
+    expect(ntwrkSf.home_area).toBe("Napa");
+    const rtSf = s.runtimeFor("ntwrk", "sf")!;
+    const ctx = await rtSf.sharedContext(ntwrkSf.id);
+    expect(ctx?.singlePlayer).toBe(false);
+  }, T);
+
+  test("GET /ops/unmet-asks enforces staff auth and aggregates top unmet_ask events by city", async () => {
+    const clock = new SimClock(START);
+    const { s } = createService(clock);
+    await s.start();
+
+    // Unauthenticated request rejected
+    const unauth = await s.fetch(new Request("http://127.0.0.1/ops/unmet-asks"));
+    expect(unauth.status).toBe(401);
+
+    // Seed unmet_ask events across two cities & topics (matching eventOf runtime row shape)
+    const at = new Date(clock.now());
+    await sql`insert into network.events (app_id, at, actor_type, actor_id, type, object_type, object_id, payload) values
+      ('friendship', ${at}, 'agent', null, 'unmet_ask', 'member', 'm1', '{"memberId":"m1","city":"nyc","category":"activity","topic":"35mm indie movie night","reason":"request_none_yet"}'::jsonb),
+      ('friendship', ${at}, 'agent', null, 'unmet_ask', 'member', 'm2', '{"memberId":"m2","city":"nyc","category":"activity","topic":"35mm indie movie night","reason":"request_none_yet"}'::jsonb),
+      ('career', ${at}, 'agent', null, 'unmet_ask', 'member', 'm3', '{"memberId":"m3","city":"sf","category":"cofounder","topic":"rust hardware cofounder","reason":"empty_pool"}'::jsonb)`;
+
+    const resAll = await s.fetch(new Request("http://127.0.0.1/ops/unmet-asks?days=14", {
+      headers: { authorization: "Bearer adm-tok" },
+    }));
+    expect(resAll.status).toBe(200);
+    const allBody = await resAll.json() as { ok: boolean; days: number; items: Array<{ app: string; city: string; topic: string; asks: number; uniqueMembers: number }> };
+    expect(allBody.ok).toBe(true);
+    expect(allBody.items[0]).toMatchObject({
+      app: "friendship",
+      city: "nyc",
+      topic: "35mm indie movie night",
+      asks: 2,
+      uniqueMembers: 2,
+    });
+
+    const resSf = await s.fetch(new Request("http://127.0.0.1/ops/unmet-asks?days=14&city=sf", {
+      headers: { authorization: "Bearer adm-tok" },
+    }));
+    expect(resSf.status).toBe(200);
+    const sfBody = await resSf.json() as { ok: boolean; items: Array<{ city: string; topic: string; asks: number }> };
+    expect(sfBody.items).toHaveLength(1);
+    expect(sfBody.items[0]).toMatchObject({ city: "sf", topic: "rust hardware cofounder", asks: 1 });
+  }, T);
+});

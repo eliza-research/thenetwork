@@ -32,7 +32,7 @@ function toDbWorkChannel(ch: WorkIntroChannel): "warm_email" | "scheduled_video"
   }
 }
 
-function computeScores(v: VenueRecord): { groupScore: number; dateScore: number } {
+function computeScores(v: VenueRecord): { groupScore: number; loveScore: number } {
   const groupScore = groupVenueRubricScore({
     separateChecks: v.separateChecks,
     walkInCapacity: v.walkInGroupCapacity,
@@ -49,8 +49,8 @@ function computeScores(v: VenueRecord): { groupScore: number; dateScore: number 
   });
   const romanticBoost = v.personaPriors.romantic ? 8 : 0;
   const noiseBoost = v.noiseLevel === "conversational" ? 10 : v.noiseLevel === "quiet" ? 8 : 3;
-  const dateScore = Math.min(100, Math.max(45, Math.round((v.yelpRating ?? 4.3) * 17 + noiseBoost + romanticBoost)));
-  return { groupScore, dateScore };
+  const loveScore = Math.min(100, Math.max(45, Math.round((v.yelpRating ?? 4.3) * 17 + noiseBoost + romanticBoost)));
+  return { groupScore, loveScore };
 }
 
 export async function upsertSeedVenues(sql: SQL, venues: readonly VenueRecord[] = ALL_SEED_VENUES): Promise<number> {
@@ -63,7 +63,7 @@ export async function upsertSeedVenues(sql: SQL, venues: readonly VenueRecord[] 
     const chunkSize = 50;
     for (let i = 0; i < eligible.length; i += chunkSize) {
       const rows = eligible.slice(i, i + chunkSize).map(v => {
-        const { groupScore, dateScore } = computeScores(v);
+        const { groupScore, loveScore } = computeScores(v);
         const isAlcoholCentric = v.isAlcoholCentric ?? v.isBarOnly;
         const ageMin = v.ageMin ?? (v.isBarOnly || isAlcoholCentric ? 21 : 0);
         const allAges = v.allAges ?? (!v.isBarOnly && !isAlcoholCentric && ageMin <= 13);
@@ -108,7 +108,7 @@ export async function upsertSeedVenues(sql: SQL, venues: readonly VenueRecord[] 
           hobbies: tx.json((v.hobbies ?? []) as any),
           cuisine_tags: tx.json((v.cuisineTags ?? []) as any),
           group_score: groupScore,
-          date_score: dateScore,
+          love_score: loveScore,
           source: v.source,
           yelp_rating: v.yelpRating ?? null,
           status: toDbVenueStatus(v.status),
@@ -158,7 +158,7 @@ export async function upsertSeedVenues(sql: SQL, venues: readonly VenueRecord[] 
           hobbies = excluded.hobbies,
           cuisine_tags = excluded.cuisine_tags,
           group_score = excluded.group_score,
-          date_score = excluded.date_score,
+          love_score = excluded.love_score,
           source = excluded.source,
           yelp_rating = excluded.yelp_rating,
           verified_open_at = excluded.verified_open_at,
@@ -198,8 +198,8 @@ const FIRST_NAMES = [
 ];
 const LAST_NAMES = ["Chen", "Patel", "Rivera", "Brooks", "Kim", "Okafor", "Alvarez", "Mercer", "Nguyen", "Sato", "Reyes", "Lin", "Foster", "Cruz", "Shah", "Vargas", "Park", "Cole", "Diaz", "Keller"];
 const OCCUPATIONS_SOCIAL = ["Product Designer", "Climate Researcher", "Architect", "Staff Engineer", "Documentary Editor", "Ceramicist", "Data Journalist", "Biotech PM", "Music Producer", "Urban Planner"];
-const OCCUPATIONS_PEON_CANDIDATE = ["Senior ML Engineer", "Founding Product Designer", "Staff Backend Engineer", "Growth Lead", "Distributed Systems Engineer"];
-const OCCUPATIONS_PEON_HIRING = ["VP Engineering", "CTO & Co-founder", "Head of Design", "Engineering Manager"];
+const OCCUPATIONS_CAREER_CANDIDATE = ["Senior ML Engineer", "Founding Product Designer", "Staff Backend Engineer", "Growth Lead", "Distributed Systems Engineer"];
+const OCCUPATIONS_CAREER_HIRING = ["VP Engineering", "CTO & Co-founder", "Head of Design", "Engineering Manager"];
 const INTEREST_POOLS = [
   ["coffee", "architecture", "books"],
   ["running", "hiking", "food"],
@@ -212,7 +212,7 @@ const INTEREST_POOLS = [
 ];
 
 const GROUP_CATEGORIES = new Set(["food_hall", "brewery", "brewery_garden", "park", "waterfront_park", "bookstore_cafe", "wine_beer_patio", "board_game_cafe", "community_space"]);
-const DATE_CATEGORIES = new Set(["coffee_shop", "wine_bar", "bakery_cafe", "cocktail_lounge", "cafe_tea_bar", "diner", "coffee_casual", "tea_house", "casual_bistro", "dessert_cafe"]);
+const LOVE_VENUE_CATEGORIES = new Set(["coffee_shop", "wine_bar", "bakery_cafe", "cocktail_lounge", "cafe_tea_bar", "diner", "coffee_casual", "tea_house", "casual_bistro", "dessert_cafe"]);
 
 function emptyRows(app: AppId): NetworkRows {
   return {
@@ -282,12 +282,12 @@ export async function seedFiveCities(url: string, opts: { seed?: number; truncat
   };
 
   const phoneSeq: Record<City, number> = { sf: 0, nyc: 0, la: 0, chicago: 0, miami: 0 };
-  const appList: AppId[] = ["ntwrk", "friends", "slop", "peon"];
+  const appList: AppId[] = ["ntwrk", "friendship", "love", "career"];
   const allRows: Record<AppId, NetworkRows> = {
     ntwrk: emptyRows("ntwrk"),
-    friends: emptyRows("friends"),
-    slop: emptyRows("slop"),
-    peon: emptyRows("peon"),
+    friendship: emptyRows("friendship"),
+    love: emptyRows("love"),
+    career: emptyRows("career"),
   };
 
   let nameCursor = (opts.seed ?? 1) * 7;
@@ -304,20 +304,20 @@ export async function seedFiveCities(url: string, opts: { seed?: number; truncat
     const hoods = spec.neighborhoods;
     const cityVenues = seedVenuesForCity(city);
     const groupVenues = cityVenues.filter(v => GROUP_CATEGORIES.has(v.category) && v.walkInGroupCapacity >= 6);
-    const dateVenues = cityVenues.filter(v => DATE_CATEGORIES.has(v.category));
+    const loveVenues = cityVenues.filter(v => LOVE_VENUE_CATEGORIES.has(v.category));
     const pickGroup = (i: number) => groupVenues[i % groupVenues.length] ?? cityVenues[i % cityVenues.length]!;
-    const pickDate = (i: number) => dateVenues[i % dateVenues.length] ?? cityVenues[i % cityVenues.length]!;
+    const pickLoveVenue = (i: number) => loveVenues[i % loveVenues.length] ?? cityVenues[i % cityVenues.length]!;
     const pickBackup = (primary: VenueRecord) =>
       cityVenues.find(v => v.id !== primary.id && v.neighborhood === primary.neighborhood && !v.isBarOnly)
       ?? cityVenues.find(v => v.id !== primary.id && !v.isBarOnly)
       ?? cityVenues[0]!;
 
-    // 1. friends: impromptu 4-person group meetups across neighborhoods
+    // 1. friendship: impromptu 4-person group meetups across neighborhoods
     {
-      const r = allRows.friends;
+      const r = allRows.friendship;
       const memberIds: string[] = [];
       for (let i = 0; i < 10; i++) {
-        const id = `friends-${city}-${String(i + 1).padStart(2, "0")}`;
+        const id = `friendship-${city}-${String(i + 1).padStart(2, "0")}`;
         const name = nextName();
         const area = hoods[i % hoods.length]!.name;
         const age = 23 + ((cIdx * 3 + i * 2) % 14);
@@ -348,14 +348,14 @@ export async function seedFiveCities(url: string, opts: { seed?: number; truncat
         { idx: 2, state: "IN_REVIEW", members: memberIds.slice(6, 10), offsetMs: 3 * DAY, primary: pickGroup(2), objective: `Weekend neighborhood park & brewery group in ${spec.shortName}` },
       ];
       for (const g of groupDefs) {
-        const oppId = `opp-friends-${city}-${g.idx + 1}`;
+        const oppId = `opp-friendship-${city}-${g.idx + 1}`;
         const backup = pickBackup(g.primary);
         const meetingAt = new Date(now + g.offsetMs);
         const createdAt = new Date(now + g.offsetMs - 2 * DAY);
         const updatedAt = new Date(g.state === "FEEDBACK_COLLECTED" ? now - DAY : now - 2 * HOUR);
         const explanations = Object.fromEntries(g.members.map(mid => [mid, `Small ${spec.shortName} group gathering at ${g.primary.name} (${g.primary.neighborhood})`]));
         r.opportunities.push({
-          id: oppId, kind: "group", state: g.state, source: "engine", generator: "friends_group_v1", category: "social", city,
+          id: oppId, kind: "group", state: g.state, source: "engine", generator: "friendship_group_v1", category: "social", city,
           objective: g.objective, score: +(0.79 + g.idx * 0.04).toFixed(2), components: scoreComponents(0.84), explanations, exploration: g.idx === 2,
           window_start: new Date(now + g.offsetMs - 2 * HOUR), window_end: new Date(now + g.offsetMs + 2 * HOUR),
           meeting_at: g.state === "IN_REVIEW" ? null : meetingAt, reason: g.state === "IN_REVIEW" ? "waiting for review (nobody contacted)" : null,
@@ -424,7 +424,7 @@ export async function seedFiveCities(url: string, opts: { seed?: number; truncat
         }
       }
       r.network_state.push({
-        id: networkId("friends", city), version: 1, saved_at: new Date(now),
+        id: networkId("friendship", city), version: 1, saved_at: new Date(now),
         state: {
           matchingEnabled: true, deferred: [], trust: [], cases: [],
           counters: { reviewApproved: 2, reviewRejected: 0, reviewExpired: 0 },
@@ -434,12 +434,12 @@ export async function seedFiveCities(url: string, opts: { seed?: number; truncat
       });
     }
 
-    // 2. slop: 1-on-1 adult dating encounters across neighborhoods
+    // 2. love: one-to-one introductions for adults across neighborhoods
     {
-      const r = allRows.slop;
+      const r = allRows.love;
       const memberIds: string[] = [];
       for (let i = 0; i < 8; i++) {
-        const id = `slop-${city}-${String(i + 1).padStart(2, "0")}`;
+        const id = `love-${city}-${String(i + 1).padStart(2, "0")}`;
         const name = nextName();
         const area = hoods[(i + 1) % hoods.length]!.name;
         const age = 24 + ((cIdx * 2 + i * 2) % 12);
@@ -448,8 +448,8 @@ export async function seedFiveCities(url: string, opts: { seed?: number; truncat
         r.members.push({
           id, name, home_city: city, home_area: area, account_status: "active", participation_state: "normal",
           opted_out: false, age, invited_by: null, community: `${city}:${area}`,
-          occupation: OCCUPATIONS_SOCIAL[(cIdx * 2 + i) % OCCUPATIONS_SOCIAL.length], bio: `${spec.shortName} dating profile in ${area}.`,
-          prefs: { categoriesOptIn: ["romance"], quietHours: [21, 9], romanceOptIn: true, formats: ["one_to_one"], maxTravelMinutes: spec.dateMaxMinutes, onlyWhenAsked: false },
+          occupation: OCCUPATIONS_SOCIAL[(cIdx * 2 + i) % OCCUPATIONS_SOCIAL.length], bio: `${spec.shortName} profile for a romantic introduction in ${area}.`,
+          prefs: { categoriesOptIn: ["romance"], quietHours: [21, 9], romanceOptIn: true, formats: ["one_to_one"], maxTravelMinutes: spec.loveMaxMinutes, onlyWhenAsked: false },
           unanswered_proactive: 0, joined_at: joinedAt,
         });
         r.channel_identities.push({ member_id: id, channel: "sms", address: makePhone(city, phoneSeq[city]++), verified_at: joinedAt, is_primary: true });
@@ -463,19 +463,19 @@ export async function seedFiveCities(url: string, opts: { seed?: number; truncat
           privacy_scope: "matchable", provenance: "said", source: "chat", confidence: 0.9, status: "confirmed", sensitive: null, valid_from: joinedAt, valid_to: null,
         });
       }
-      const dateDefs = [
-        { idx: 0, state: "FEEDBACK_COLLECTED", pair: [memberIds[0]!, memberIds[1]!], offsetMs: -2 * DAY, primary: pickDate(0) },
-        { idx: 1, state: "SCHEDULED", pair: [memberIds[2]!, memberIds[3]!], offsetMs: 12 * HOUR, primary: pickDate(1) },
-        { idx: 2, state: "IN_REVIEW", pair: [memberIds[4]!, memberIds[5]!], offsetMs: 2 * DAY, primary: pickDate(2) },
+      const loveIntroductions = [
+        { idx: 0, state: "FEEDBACK_COLLECTED", pair: [memberIds[0]!, memberIds[1]!], offsetMs: -2 * DAY, primary: pickLoveVenue(0) },
+        { idx: 1, state: "SCHEDULED", pair: [memberIds[2]!, memberIds[3]!], offsetMs: 12 * HOUR, primary: pickLoveVenue(1) },
+        { idx: 2, state: "IN_REVIEW", pair: [memberIds[4]!, memberIds[5]!], offsetMs: 2 * DAY, primary: pickLoveVenue(2) },
       ];
-      for (const d of dateDefs) {
-        const oppId = `opp-slop-${city}-${d.idx + 1}`;
+      for (const d of loveIntroductions) {
+        const oppId = `opp-love-${city}-${d.idx + 1}`;
         const backup = pickBackup(d.primary);
         const meetingAt = new Date(now + d.offsetMs);
         const createdAt = new Date(now + d.offsetMs - 2 * DAY);
         const updatedAt = new Date(d.state === "FEEDBACK_COLLECTED" ? now - 16 * HOUR : now - HOUR);
         r.opportunities.push({
-          id: oppId, kind: "intro", state: d.state, source: "engine", generator: "slop_date_v1", category: "romance", city,
+          id: oppId, kind: "intro", state: d.state, source: "engine", generator: "love_intro_v1", category: "romance", city,
           objective: `First date in ${spec.shortName} (${d.primary.neighborhood})`, score: +(0.82 + d.idx * 0.03).toFixed(2),
           components: scoreComponents(0.86),
           explanations: Object.fromEntries(d.pair.map(mid => [mid, `Conversational spot at ${d.primary.name} (${d.primary.neighborhood})`])),
@@ -539,7 +539,7 @@ export async function seedFiveCities(url: string, opts: { seed?: number; truncat
         member_id: memberIds[6]!, venue_id: rejectedVenue.id, reason: "too_expensive", rejected_at: new Date(now - 5 * DAY),
       });
       r.network_state.push({
-        id: networkId("slop", city), version: 1, saved_at: new Date(now),
+        id: networkId("love", city), version: 1, saved_at: new Date(now),
         state: {
           matchingEnabled: true, deferred: [], trust: [], cases: [],
           counters: { reviewApproved: 2, reviewRejected: 0, reviewExpired: 0 },
@@ -549,19 +549,19 @@ export async function seedFiveCities(url: string, opts: { seed?: number; truncat
       });
     }
 
-    // 3. peon: work intros with ZERO physical venues (warm_email, scheduled_video, relay_share)
+    // 3. career: work intros with ZERO physical venues (warm_email, scheduled_video, relay_share)
     {
-      const r = allRows.peon;
+      const r = allRows.career;
       const candidates: string[] = [];
       const managers: string[] = [];
       for (let i = 0; i < 8; i++) {
         const isMgr = i >= 5;
-        const id = `peon-${city}-${isMgr ? "mgr" : "cand"}-${String(i + 1).padStart(2, "0")}`;
+        const id = `career-${city}-${isMgr ? "mgr" : "cand"}-${String(i + 1).padStart(2, "0")}`;
         const name = nextName();
         const area = hoods[(i + 2) % hoods.length]!.name;
         const age = 26 + ((cIdx * 3 + i * 2) % 16);
         const joinedAt = new Date(now - (20 - i) * DAY);
-        const role = isMgr ? OCCUPATIONS_PEON_HIRING[i % OCCUPATIONS_PEON_HIRING.length]! : OCCUPATIONS_PEON_CANDIDATE[i % OCCUPATIONS_PEON_CANDIDATE.length]!;
+        const role = isMgr ? OCCUPATIONS_CAREER_HIRING[i % OCCUPATIONS_CAREER_HIRING.length]! : OCCUPATIONS_CAREER_CANDIDATE[i % OCCUPATIONS_CAREER_CANDIDATE.length]!;
         if (isMgr) managers.push(id); else candidates.push(id);
         r.members.push({
           id, name, home_city: city, home_area: area, account_status: "active", participation_state: "normal",
@@ -575,7 +575,7 @@ export async function seedFiveCities(url: string, opts: { seed?: number; truncat
         r.presence.push({ member_id: id, city, type: "home", areas: pgArray([area]), from_at: joinedAt, to_at: null });
         r.facets.push({
           id: `f-${id}-role`, member_id: id, kind: isMgr ? "offer" : "skill", value: `${role} (${spec.shortName} / hybrid)`,
-          tags: pgArray([isMgr ? "peon:entity:job" : "peon:entity:candidate", `market:${city}`, "mode:hybrid"]),
+          tags: pgArray([isMgr ? "career:entity:job" : "career:entity:candidate", `market:${city}`, "mode:hybrid"]),
           privacy_scope: "matchable", provenance: "said", source: "chat", confidence: 0.95, status: "confirmed", sensitive: null, valid_from: joinedAt, valid_to: null,
         });
       }
@@ -592,14 +592,14 @@ export async function seedFiveCities(url: string, opts: { seed?: number; truncat
         });
         const channel = toDbWorkChannel(chosen);
         if (!channel) continue;
-        const oppId = `opp-peon-${city}-${w.idx + 1}`;
+        const oppId = `opp-career-${city}-${w.idx + 1}`;
         const createdAt = new Date(now + w.offsetMs - 3 * DAY);
         const introAt = new Date(now + w.offsetMs - 2 * DAY);
         const slotAt = channel === "scheduled_video" ? new Date(now + w.offsetMs) : null;
         const followupDue = new Date(introAt.getTime() + 72 * HOUR);
         const followupSent = w.stage === "followed_up" ? new Date(introAt.getTime() + 73 * HOUR) : null;
         r.opportunities.push({
-          id: oppId, kind: "intro", state: w.state, source: "engine", generator: "peon_work_intro_v1", category: "professional", city,
+          id: oppId, kind: "intro", state: w.state, source: "engine", generator: "career_work_intro_v1", category: "professional", city,
           objective: `Work intro (${channel.replace(/_/g, " ")}) — ${spec.shortName} engineering role`, score: +(0.85 + w.idx * 0.03).toFixed(2),
           components: scoreComponents(0.89),
           explanations: {
@@ -625,13 +625,13 @@ export async function seedFiveCities(url: string, opts: { seed?: number; truncat
         r.work_intros!.push({
           opportunity_id: oppId, channel, intro_sent_at: introAt,
           slot_confirmed_at: slotAt ? new Date(introAt.getTime() + 4 * HOUR) : null,
-          meet_url: channel === "scheduled_video" ? `https://meet.ntwrk.party/peon/${oppId}` : null,
+          meet_url: channel === "scheduled_video" ? `https://meet.ntwrk.party/career/${oppId}` : null,
           followup_due_at: followupDue, followup_sent_at: followupSent, stage: w.stage, updated_at: new Date(now - HOUR),
         });
         r.edges.push({ from_id: w.cand, to_id: w.mgr, type: "introduced", strength: 0.75, explicit: false, created_at: introAt });
       }
       r.network_state.push({
-        id: networkId("peon", city), version: 1, saved_at: new Date(now),
+        id: networkId("career", city), version: 1, saved_at: new Date(now),
         state: {
           matchingEnabled: true, deferred: [], trust: [], cases: [],
           counters: { reviewApproved: 3, reviewRejected: 0, reviewExpired: 0 },
@@ -658,7 +658,7 @@ export async function seedFiveCities(url: string, opts: { seed?: number; truncat
           opted_out: false, age, invited_by: i > 0 && !isMinorMember ? memberIds[i - 1] : null, community: `${city}:${area}`,
           occupation: isMinorMember ? "Student" : OCCUPATIONS_SOCIAL[(cIdx + i + 2) % OCCUPATIONS_SOCIAL.length],
           bio: isMinorMember ? `High school student in ${spec.name}.` : `Lives in ${area}, ${spec.name}.`,
-          prefs: { categoriesOptIn: ["social", "hobby", "growth"], quietHours: [22, 9], romanceOptIn: false, formats: ["one_to_one", "small_group"], maxTravelMinutes: spec.dateMaxMinutes, onlyWhenAsked: false },
+          prefs: { categoriesOptIn: ["social", "hobby", "growth"], quietHours: [22, 9], romanceOptIn: false, formats: ["one_to_one", "small_group"], maxTravelMinutes: spec.loveMaxMinutes, onlyWhenAsked: false },
           unanswered_proactive: 0, joined_at: joinedAt,
         });
         r.channel_identities.push({ member_id: id, channel: "sms", address: makePhone(city, phoneSeq[city]++), verified_at: joinedAt, is_primary: true });
@@ -670,7 +670,7 @@ export async function seedFiveCities(url: string, opts: { seed?: number; truncat
         });
       }
       const ntwrkDefs = [
-        { idx: 0, kind: "intro", state: "FEEDBACK_COLLECTED", members: [memberIds[0]!, memberIds[1]!], offsetMs: -5 * DAY, primary: pickDate(0) },
+        { idx: 0, kind: "intro", state: "FEEDBACK_COLLECTED", members: [memberIds[0]!, memberIds[1]!], offsetMs: -5 * DAY, primary: pickLoveVenue(0) },
         { idx: 1, kind: "group", state: "SCHEDULED", members: [memberIds[2]!, memberIds[3]!, memberIds[4]!], offsetMs: 2 * DAY, primary: pickGroup(0) },
       ];
       for (const nd of ntwrkDefs) {

@@ -5,7 +5,7 @@ import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { rowsFromGame, writeRows } from "../db/writer.ts";
 import { GameSource } from "../src/sources/game.ts";
 import { RealSource } from "../src/sources/real.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 test.skipIf(!pgAvailable)("persisted proposal activity follows the seeded game review lifecycle", async () => {
   // spec/observatoryRoster.md, "Reviewed offers contribute to a member's proposal activity after approval"
@@ -111,7 +111,7 @@ test.skipIf(!pgAvailable)("an archived invalidated review keeps proposal credit 
   const real = new RealSource({ url, service: false, pollMs: HOUR, pushMs: HOUR });
   const at = Date.UTC(2026, 9, 9, 16), booking = "legacy-reviewed-offer", different = "other-ntwrk-offer";
   const text = "Would you like to join a public walk?";
-  const queue = (app: "ntwrk" | "friends") => new OutboundQueue({
+  const queue = (app: "ntwrk" | "friendship") => new OutboundQueue({
     sql, app, clock: new SimClock(at), line: "fixture-line", checks: { live: () => false },
     recipientWindowKey: recipientWindowHasher("fixture-recipient-window"),
     provider: { kind: "sim", async send() { throw Error("Use collected receipts"); } },
@@ -143,7 +143,7 @@ test.skipIf(!pgAvailable)("an archived invalidated review keeps proposal credit 
     await offer(booking, "queued", "queued-notice", "pending");
     await offer(booking, "dry", "dry-notice", "dry_run");
     await offer(booking, "different-app", "same-contact-key", "pending");
-    const otherApp = queue("friends");
+    const otherApp = queue("friendship");
     await otherApp.recordCollected(sql, [{ id: "same-contact-key", memberId: "different-app", to: "+12125550140", kind: "transactional", text }]);
     await otherApp.collectedReceipt(sql, ["same-contact-key"], "accepted", at + HOUR);
     await offer(different, "different-opportunity", "different-plan", "sent");

@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { RealSource } from "../src/sources/real.ts";
 import type { ObsDelta } from "../src/types.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 describe.skipIf(!pgAvailable)("real mode after the forget path (Postgres)", () => {
   let url: string;
@@ -17,14 +17,14 @@ describe.skipIf(!pgAvailable)("real mode after the forget path (Postgres)", () =
     url = await testDb();
     sql = new SQL(url);
     await sql.begin(async tx => {
-      await tx`set local app.app_id = 'slop'`;
+      await tx`set local app.app_id = 'love'`;
       await tx`insert into network.members (app_id, id, name, home_city, account_status, age, joined_at) values
-        ('slop', 'sf1', 'Ada Stay', 'nyc', 'active', 30, now()), ('slop', 'sf2', 'Zed Leave', 'nyc', 'active', 31, now())`;
-      await tx`insert into network.edges (app_id, from_id, to_id, type, strength, explicit) values ('slop', 'sf1', 'sf2', 'met', 0.9, false)`;
-      await tx`insert into network.opportunities (app_id, id, kind, state, source, city, objective) values ('slop', 'sf-o1', 'intro', 'SCHEDULED', 'engine', 'nyc', 'coffee')`;
-      await tx`insert into network.participations (app_id, opportunity_id, member_id, role, status) values ('slop', 'sf-o1', 'sf1', 'participant', 'confirmed'), ('slop', 'sf-o1', 'sf2', 'participant', 'confirmed')`;
+        ('love', 'sf1', 'Ada Stay', 'nyc', 'active', 30, now()), ('love', 'sf2', 'Zed Leave', 'nyc', 'active', 31, now())`;
+      await tx`insert into network.edges (app_id, from_id, to_id, type, strength, explicit) values ('love', 'sf1', 'sf2', 'met', 0.9, false)`;
+      await tx`insert into network.opportunities (app_id, id, kind, state, source, city, objective) values ('love', 'sf-o1', 'intro', 'SCHEDULED', 'engine', 'nyc', 'coffee')`;
+      await tx`insert into network.participations (app_id, opportunity_id, member_id, role, status) values ('love', 'sf-o1', 'sf1', 'participant', 'confirmed'), ('love', 'sf-o1', 'sf2', 'participant', 'confirmed')`;
     });
-    real = new RealSource({ url, app: "slop", pollMs: 3_600_000, pushMs: 3_600_000, service: false });
+    real = new RealSource({ url, app: "love", pollMs: 3_600_000, pushMs: 3_600_000, service: false });
     await real.init();
   }, 120_000);
 
@@ -42,11 +42,11 @@ describe.skipIf(!pgAvailable)("real mode after the forget path (Postgres)", () =
     const off = real.subscribe(d => deltas.push(d));
     // The forget path for sf2 (runtime.ts): edges and opportunities that name them go; the member row keeps the id.
     await sql.begin(async tx => {
-      await tx`set local app.app_id = 'slop'`;
-      await tx`delete from network.participations where app_id = 'slop' and opportunity_id = 'sf-o1'`;
-      await tx`delete from network.opportunities where app_id = 'slop' and id = 'sf-o1'`;
-      await tx`delete from network.edges where app_id = 'slop' and (from_id = 'sf2' or to_id = 'sf2')`;
-      await tx`update network.members set name = null, home_city = null, account_status = 'removed', age = null, joined_at = null where app_id = 'slop' and id = 'sf2'`;
+      await tx`set local app.app_id = 'love'`;
+      await tx`delete from network.participations where app_id = 'love' and opportunity_id = 'sf-o1'`;
+      await tx`delete from network.opportunities where app_id = 'love' and id = 'sf-o1'`;
+      await tx`delete from network.edges where app_id = 'love' and (from_id = 'sf2' or to_id = 'sf2')`;
+      await tx`update network.members set name = null, home_city = null, account_status = 'removed', age = null, joined_at = null where app_id = 'love' and id = 'sf2'`;
     });
     expect((await real.control({ type: "refresh" })).ok).toBe(true);
     off();

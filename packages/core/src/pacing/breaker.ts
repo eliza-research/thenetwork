@@ -235,6 +235,13 @@ export class MultiSignalCircuitBreaker {
     return { allowed: true, state: "half_open", throttled: true, waitMs: 0, probeGrant: this.halfOpenProbeGrant };
   }
 
+  releaseProbe(grant: number): void {
+    if (this.state !== "half_open" || this.halfOpenProbeGrant !== grant) return;
+    this.halfOpenProbeInFlight = false;
+    this.halfOpenProbeGrantedAtMs = null;
+    this.halfOpenProbeGrant = null;
+  }
+
   recordDelivery(outcome: BreakerDeliveryOutcome): BreakerSnapshot {
     if (
       this.state === "half_open" &&
@@ -312,9 +319,8 @@ export class MultiSignalCircuitBreaker {
     }
 
     if (this.state === "half_open") {
-      this.halfOpenProbeInFlight = false;
-      this.halfOpenProbeGrantedAtMs = null;
-      this.halfOpenProbeGrant = null;
+      if (outcome.probeGrant === undefined) return this.snapshot();
+      this.releaseProbe(outcome.probeGrant);
       if (isHttpFailure || outcome.hardBounce || outcome.spamComplaint) {
         this.trip("http_error", "half_open_probe_failed", false);
         return this.snapshot();
@@ -355,11 +361,12 @@ export class MultiSignalCircuitBreaker {
   }): BreakerSnapshot {
     const tag = `${signal.kind}:${signal.reason}`;
     if (signal.active) {
+      const alreadyActive = this.activeSafetySignals.has(tag);
       this.activeSafetySignals.add(tag);
       const keepActiveNonQueueTrip =
         signal.kind === "queue_pressure" &&
         (this.state === "half_open" || (this.state === "open" && this.tripSignal !== "queue_pressure"));
-      if (!keepActiveNonQueueTrip) {
+      if (!alreadyActive && !keepActiveNonQueueTrip) {
         this.trip(signal.kind, signal.reason, signal.kind !== "queue_pressure");
       }
     } else {
@@ -380,6 +387,7 @@ export class MultiSignalCircuitBreaker {
         this.state = "closed";
         this.openedAtMs = null;
         this.cooldownUntilMs = null;
+        this.tripCount = 0;
         this.tripReason = null;
         this.tripSignal = null;
         this.throttled = false;

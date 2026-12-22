@@ -195,7 +195,7 @@ components before writing one, and follow the
 The page is served by the package's `start` script, or `dev` when that is
 not the studio, which prints the `http://localhost` address it serves at:
 `check`'s `explore` stage runs it and lets Bombadil drive the page. What
-must hold in every state the page reaches goes in `test/bombadil.ts`
+must hold in every state the page reaches goes in `packages/test/bombadil.ts`
 ([SPEC.md, "Exploring the page"](../../../SPEC.md#exploring-the-page)).
 
 `pnpm dev` serves on `localhost` only. Apps include `...vibestackVite()` from
@@ -295,7 +295,7 @@ project's `pnpm cli device`:
 | build | `pnpm build` (`vibelang`) | checks, and writes JavaScript to `dist/`, as `dist/src/…` and `dist/gen/…` |
 | develop | `node --watch --import vibelang/register src/main.vibe` | runs `src/main.vibe` from source, no build, and restarts it when a module it imports changes; a path it resolves against its own file then starts from `src/`, not `dist/src/` |
 | run | `pnpm build && node dist/src/main.js` | runs the built `src/main.vibe` |
-| explore | `pnpm check` | the `explore` stage serves the page and checks `test/bombadil.ts` with Bombadil in Chromium |
+| explore | `pnpm check` | the `explore` stage serves the page and checks `packages/test/bombadil.ts` with Bombadil in Chromium |
 | test | `pnpm test` (`vitest run`) | `test/**/*.test.vibe`, written with `@effect/vitest`, and the property tests of `src/**/*.schema.*` and `*.contract.*`; compiled as they load, no build first ([AGENTS.md, "Tests"](../../../AGENTS.md#tests)) |
 
 | Needs | |

@@ -267,7 +267,7 @@ pure def sometimesCanCloseBeforeContact(proposal: OpportunityLifecycle): bool = 
 
 ### Closing an underfilled proposal releases the members who accepted
 
-If a system proposal expires or cannot book enough members at a common time, send one neutral closing notice to each member who received its invitation and still accepts it. Use the ordinary safety and timing checks for cancellation messages. Do not disclose the other members or anyone's response. Member requests and group plans keep their own closing paths.
+If a system proposal expires, loses its current public listing or cannot book enough members at a common time, send one neutral closing notice to each member who received its invitation and still accepts it. Use the ordinary safety and timing checks for cancellation messages. Do not disclose the other members or anyone's response. A suggested activity partner after two requests for local ideas is a system proposal. Member requests and group plans keep their own closing paths.
 
 ```quint
 pure def releasesPartialAcceptance(before: OpportunityLifecycle, unresolved: bool, systemProposal: bool,

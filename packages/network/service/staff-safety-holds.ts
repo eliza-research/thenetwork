@@ -1,6 +1,6 @@
-import type { AppId } from "../../platform/src/apps.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { carriedTrustHoldRecordAllowed, durableStaffHoldCoversApp, durableStaffHoldLiftAllowed } from "../../core/src/generated/staffSafetyService.ts";
+import type { AppId } from "@thenetwork/platform/apps";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { carriedTrustHoldRecordAllowed, durableStaffHoldCoversApp, durableStaffHoldLiftAllowed } from "@thenetwork/core/rules/staffSafetyService";
 
 export class StaffHoldStateChanged extends Error {}
 
@@ -62,7 +62,7 @@ export async function checkStaffHoldProjection(tx: SQL, app: AppId, memberId: st
 }
 
 export async function liftStaffHold(tx: SQL, app: AppId, memberId: string, personId: string,
-  expected: StaffHoldDecision, allAppsAuthority: boolean): Promise<void> {
+  expected: StaffHoldDecision, allAppsAuthority: boolean, at: number): Promise<void> {
   if (!await lockStaffHoldOwner(tx, app, memberId, personId)) throw new StaffHoldStateChanged();
   const current = await currentStaffHold(tx, app, personId);
   if (current.local !== expected.local || current.global !== expected.global
@@ -76,4 +76,6 @@ export async function liftStaffHold(tx: SQL, app: AppId, memberId: string, perso
       where h.person_id=${personId}::uuid and h.app_id is null
         and not exists (select 1 from platform.apps a where not (a.id = any(h.released_apps)))`;
   }
+  await tx`update platform.person_safety_quarantine set active=false, cleared_at=${at}
+    where person_id=${personId} and active and (${allAppsAuthority} or origin_app=${app})`;
 }

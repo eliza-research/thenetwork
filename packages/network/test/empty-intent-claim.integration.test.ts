@@ -3,7 +3,7 @@ import { DAY, HOUR, SimClock } from "@thenetwork/core";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import { Mini, type Spec } from "./mini.ts";
@@ -13,8 +13,8 @@ test.skipIf(!pgAvailable).each(["current", "want closed", "want paused", "statem
     const url = await migratedDb("empty_intent_claim");
     const sql = new SQL(url);
     const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
-    const app = APPS.friends;
-    const appRuntime = "friends:nyc";
+    const app = APPS.friendship;
+    const appRuntime = "friendship:nyc";
     const person = { name: "Ari", e164: "+12125550971" };
     const calls: SendRequest[] = [];
     const adapter = new BlooioAdapter({ app: app.id, from: "+12125550970", clock, log: () => {}, provider: {

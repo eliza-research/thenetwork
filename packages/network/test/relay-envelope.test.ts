@@ -1,6 +1,6 @@
 import {expect,test} from "vitest";
 import {randomUUID} from "node:crypto";
-import {MINUTE,DAY} from "@thenetwork/core";
+import { publicAppId, MINUTE, DAY } from "@thenetwork/core";
 import {TURN_PATH,type RelaySendRequest} from "../../core/src/svc/contract.ts";
 import {withdrawsRelaySwap} from "../../engine/src/relay.ts";
 import {sql,service,ari,clock,phones,signed,turn,open,ask,post,sharesQueued,pendingNumberSwaps,startNumberSwap,swapMatchTemplate,useRelayFixture} from "./relay-fixture.ts";
@@ -125,7 +125,7 @@ test.each([
   const response = await post(await ask("bo", id + "-envelope", text));
   expect(response.status).toBe(200);
   const messages = await sql<{ body: string }[]>`select body from network.messages
-    where app_id='friends' and direction='outbound' and member_id=${ari} and ts>${after} and body like 'Bo says:%'`;
+    where app_id='friendship' and direction='outbound' and member_id=${ari} and ts>${after} and body like 'Bo says:%'`;
   expect({ response: await response.json(), bodies: messages.map(row => row.body), shares: await sharesQueued() - before,
     pending: (await pendingNumberSwaps()).find(swap => swap.matchId === id) }).toMatchObject({
     response: { decision, delivered: false }, bodies: body === null ? [] : [`Bo says: "${body}"`],
@@ -165,7 +165,7 @@ test.each([
   }
   const sender = await enroll(senderPhone, "Bo");
   const recipient = await enroll(recipientPhone, "Ari");
-  await service.runtimeFor("friends")!.unitOfWork(net => {
+  await service.runtimeFor("friendship")!.unitOfWork(net => {
     const state = net.exportState();
     const now = clock.now();
     state.opps.push({ ...swapMatchTemplate, id, createdAt: now, meetingAt: now + DAY, deadline: now + DAY,
@@ -175,7 +175,7 @@ test.each([
 
   async function action(messageId: string, ownText: string): Promise<RelaySendRequest> {
     expect(await open(senderPhone, messageId, ownText)).toBe(sender);
-    return { channel: "blooio", messageId, app: "friends", memberId: sender, itemId: null, text: ownText };
+    return { channel: "blooio", messageId, app: publicAppId("friendship"), memberId: sender, itemId: null, text: ownText };
   }
   const before = await sharesQueued();
   expect(await (await post(await action(id + "-pending", "Please send Ari my number."))).json()).toMatchObject({ decision: "hold" });
@@ -193,7 +193,7 @@ test.each([
   expect((await pendingNumberSwaps()).find(swap => swap.matchId === id)).toEqual(expectedSwap);
   expect(await sharesQueued()).toBe(before);
   const messages = await sql<{ body: string }[]>`select body from network.messages
-    where app_id='friends' and direction='outbound' and member_id=${recipient} and opportunity_id=${id}
+    where app_id='friendship' and direction='outbound' and member_id=${recipient} and opportunity_id=${id}
       and body like 'Bo says:%'`;
   expect(messages.map(row => row.body)).toEqual(body === null ? [] : [`Bo says: "${body}"`]);
 }, 60_000);

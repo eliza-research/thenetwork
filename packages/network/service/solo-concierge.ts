@@ -4,13 +4,13 @@ import {
 } from "@thenetwork/core";
 import {
   soloReplyHasRoom, soloEventAgeAllowed, soloEventCityAllowed, soloEventEligible, soloEventPrecedes,
-} from "../../core/src/generated/soloConcierge.ts";
-import { requestedAreaAllowsEvent, recommendationLocation } from "../../core/src/generated/plansLocation.ts";
-import { presenceWindowContains, presenceWindowCovers, presenceWindowsOverlap, type PresenceWindow } from "../../core/src/generated/travelPresence.ts";
+} from "@thenetwork/core/rules/soloConcierge";
+import { requestedAreaAllowsEvent, recommendationLocation } from "@thenetwork/core/rules/plansLocation";
+import { presenceWindowContains, presenceWindowCovers, presenceWindowsOverlap, type PresenceWindow } from "@thenetwork/core/rules/travelPresence";
 import { listedEventMinimumAge } from "../../core/src/public-event-age.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import type { Accounts } from "../../platform/src/accounts.ts";
-import { currentVenueCatalog, hasFirstPartyVenueMetadata, readVenueOpenChecks, remainingVenueSeeds, venueProviderIds } from "../../platform/src/venue-store.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import type { Accounts } from "@thenetwork/platform/accounts";
+import { currentVenueCatalog, hasFirstPartyVenueMetadata, readVenueOpenChecks, remainingVenueSeeds, venueProviderIds } from "@thenetwork/platform/venue-store";
 import { extractTargetCity, plansPlaceQuestionForCity, publicPlanLocation } from "../src/classify.ts";
 import { NEIGHBORHOOD, travelMinutes } from "../src/geo.ts";
 import { statedWindows } from "../src/plans.ts";
@@ -21,12 +21,12 @@ import { automatedFacetPredicate, presenceOf } from "./snapshot.ts";
 import type { ExternalFallbackOrchestrator } from "./fallback.ts";
 
 type Period = "today" | "tonight" | "tomorrow" | "this weekend" | "this week" | "next seven days";
-interface SoloRequest { period: Period; area?: string; mentioned?: boolean; placeText?: string; targetCity?: string }
+interface SoloRequest { period: Period; area?: string; mentioned?: boolean; placeText?: string; targetCity?: string; another?: boolean }
 type Option = { event: NetworkEvent & { listing: NonNullable<NetworkEvent["listing"]> }; fit: number; minutes?: number; scheduled: boolean };
 interface SoloReply { body: string; publicLinks: string[] }
 type SoloConciergePlan =
   | { kind: "reply"; reply: SoloReply }
-  | { kind: "venue"; request: VenueRankRequest; emptyPrefix: string; requestedWindow: PresenceWindow; inNetworkCount: number };
+  | { kind: "venue"; request: VenueRankRequest; emptyPrefix: string; requestedWindow: PresenceWindow; inNetworkCount: number; recentBodies?: readonly string[]; another?: boolean };
 
 const EXCHANGE_TAG_RE = /\b(?:exchange|swap|barter|borrow|lend|classified|housing|sublet|furniture|gear)\b/i;
 
@@ -36,9 +36,9 @@ function resolveSoloFallbackDomainAndKind(
   hobbies: readonly string[],
 ): { domain: ExternalRecDomain; kind: ExternalRecKind } {
   if (minor) return { domain: "friendship", kind: "ExtPublicMunicipalEvent" };
-  if (appId === "slop") return { domain: "dating", kind: "ExtDatingSingles" };
-  if (appId === "peon") return { domain: "business", kind: "ExtJobOrGig" };
-  if (appId === "friends") return { domain: "friendship", kind: "ExtPublicEvent" };
+  if (appId === "love") return { domain: "love", kind: "ExtLoveSingles" };
+  if (appId === "career") return { domain: "career", kind: "ExtJobOrGig" };
+  if (appId === "friendship") return { domain: "friendship", kind: "ExtPublicEvent" };
   if (hobbies.some(tag => EXCHANGE_TAG_RE.test(tag))) {
     return { domain: "exchange", kind: "ExtClassifiedExchange" };
   }
@@ -63,11 +63,20 @@ function formatWhen(ts: number, tz: string): string {
 }
 const like = (text: string) => text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
-const SOLO_COMPOUND_BLOCK_RE = /\b(?:but|though|however|i'?m\s+\d+|i\s+am\s+\d+|years?\s+old|stop|block|report)\b/i;
+const SOLO_COMPOUND_BLOCK_RE = /\b(?:but|though|however|i'?m\s+\d+|i\s+am\s+\d+|years?\s+old|stop|block|report|introduce|introductions?|pause|quiet\s+hours)\b/i;
 
 export function soloConciergeRequest(text: string, city?: CityId): SoloRequest | undefined {
   const trimmed = text.trim();
   if (!trimmed || SOLO_COMPOUND_BLOCK_RE.test(trimmed)) return;
+  const anotherMatch = /^(?:(?:give me |show me |suggest |make me )?(?:another|a different|different|next) (?:solo )?(?:plan|idea)(?: for (?:me|myself))?(?: (today|tonight|tomorrow|this weekend|this week))?|another one|something else)[.!?]?$/i.exec(trimmed);
+  if (anotherMatch) {
+    return { period: (anotherMatch[1] ?? "next seven days").toLowerCase() as Period, another: true };
+  }
+  const planForMe = /^(?:(?:i (?:want|only want) |give me |suggest |make me |can you (?:make|suggest|give me) )?(?:a )?(?:safe |solo |private )?(?:plan|idea) for (?:me|myself)(?: (today|tonight|tomorrow|this weekend|this week))?|do you have a plan for me(?: (today|tonight|tomorrow|this weekend|this week))?|what (?:can|should) i do (?:on my own|alone|solo)(?: (today|tonight|tomorrow|this weekend|this week))?|what (?:can|should) i do (today|tonight|tomorrow|this weekend|this week)|what is a safe plan i can do alone|i want to do something solo|i just want to look for public events|solo (?:plan|idea))[.!?]?$/i.exec(trimmed);
+  if (planForMe) {
+    const rawPeriod = planForMe[1] ?? planForMe[2] ?? planForMe[3] ?? planForMe[4];
+    return { period: (rawPeriod ?? "next seven days").toLowerCase() as Period };
+  }
   const request = /^(?:(?:anything fun|anything going on|what(?:['’]s| is) (?:happening|going on))(?: (today|tonight|tomorrow|this weekend|this week))?|(?:find|show me|suggest|recommend) (?:some )?(?:public |cool |fun |local )?(?:events|things to do)(?: (today|tonight|tomorrow|this weekend|this week))?)[.!?]?$/i.exec(trimmed);
   if (request) return { period: (request[1] ?? request[2] ?? "next seven days").toLowerCase() as Period };
   const natural = /^(?:(?:i\s+)?(?:just\s+)?(?:moved|relocated)\s+to\s+[^!?.]{2,48}?\s+and\s+)?(?:i\s+)?(?:want|need|looking for|would love|find me|show me)\s+(?:some\s+)?(?:cool|fun|good|great|local)\s+(?:events|things to do)(?:\s+(today|tonight|tomorrow|this weekend|this week))?[.!?]?$/i.exec(trimmed);
@@ -78,7 +87,7 @@ export function soloConciergeRequest(text: string, city?: CityId): SoloRequest |
       ...(targetCity ? { targetCity } : {}),
     };
   }
-  const localized = /^(?:any plans|anything fun|anything going on|what(?:['’]s| is) (?:happening|going on)|(?:find|show me|suggest|recommend|want|looking for) (?:some )?(?:public |cool |fun |local )?(?:events|things to do))(?: (today|tonight|tomorrow|this weekend|this week))? ((?:in|near|around|at|by) [^!?\r\n]+?)(?: (today|tonight|tomorrow|this weekend|this week))?[!?]?$/i.exec(trimmed);
+  const localized = /^(?:any plans|anything fun|anything going on|what(?:['’]s| is) (?:happening|going on)|(?:plan for me|another plan)|(?:find|show me|suggest|recommend|want|looking for) (?:some )?(?:public |cool |fun |local )?(?:events|things to do))(?: (today|tonight|tomorrow|this weekend|this week))? ((?:in|near|around|at|by) [^!?\r\n]+?)(?: (today|tonight|tomorrow|this weekend|this week))?[!?]?$/i.exec(trimmed);
   if (!localized) return;
   const placeText = localized[2]!;
   let place = city ? publicPlanLocation(placeText, true, city) : publicPlanLocation(placeText, true);
@@ -92,7 +101,14 @@ export function soloConciergeRequest(text: string, city?: CityId): SoloRequest |
       }
     }
   }
-  if (place.mentioned) return { period: (localized[1] ?? localized[3] ?? "next seven days").toLowerCase() as Period, ...place, placeText };
+  if (place.mentioned) {
+    return {
+      period: (localized[1] ?? localized[3] ?? "next seven days").toLowerCase() as Period,
+      ...place,
+      placeText,
+      ...(/^another plan\b/i.test(trimmed) ? { another: true } : {}),
+    };
+  }
 }
 
 function requestedWindow(period: Period, now: number, tz: string): PresenceWindow {
@@ -116,7 +132,49 @@ function requestedWindow(period: Period, now: number, tz: string): PresenceWindo
 
 const precedes = (a: Option, b: Option) => soloEventPrecedes(a.fit, a.minutes ?? Number.MAX_SAFE_INTEGER, a.event.start, b.fit, b.minutes ?? Number.MAX_SAFE_INTEGER, b.event.start);
 
-export async function readSoloConciergePlan(tx: SQL, accounts: Pick<Accounts, "activeMembership" | "lowestAge">, owner: MemberCommandOwner, request: SoloRequest, now: number, receivedAt: number): Promise<SoloConciergePlan | undefined> {
+async function recentSoloBodies(
+  tx: SQL,
+  app: AppId,
+  memberId: string,
+  now: number,
+  excludeMessageId?: string,
+): Promise<string[]> {
+  try {
+    const rows = await tx<{ body: string }[]>`
+      select body from network.messages
+      where app_id = ${app} and member_id = ${memberId} and direction = 'outbound' and type = 'solo_events'
+        and (${excludeMessageId ?? null}::text is null or id <> ${excludeMessageId ?? null})
+        and ts >= ${new Date(now - 7 * DAY)}
+      order by ts desc, id desc
+      limit 5
+    `;
+    return rows.map(r => r.body).filter((b): b is string => typeof b === "string" && b.length > 0);
+  } catch {
+    return [];
+  }
+}
+
+function eventMentionedIn(event: Option["event"], bodies: readonly string[]): boolean {
+  const url = event.listing.url;
+  const title = event.title.toLowerCase();
+  return bodies.some(b => (url && b.includes(url)) || (title.length >= 4 && b.toLowerCase().includes(title)));
+}
+
+function venueMentionedIn(venue: VenueRecord, bodies: readonly string[]): boolean {
+  const name = venue.name.toLowerCase();
+  return name.length >= 3 && bodies.some(b => b.toLowerCase().includes(name));
+}
+
+export async function readSoloConciergePlan(
+  tx: SQL,
+  accounts: Pick<Accounts, "activeMembership" | "lowestAge">,
+  owner: MemberCommandOwner,
+  request: SoloRequest,
+  now: number,
+  receivedAt: number,
+  statedArea?: string,
+  excludeMessageId?: string,
+): Promise<SoloConciergePlan | undefined> {
   const binding = await memberCommandOwner(tx, accounts, owner);
   if (!binding?.member) return;
   const age = await accounts.lowestAge(owner.e164, binding.person);
@@ -132,6 +190,15 @@ export async function readSoloConciergePlan(tx: SQL, accounts: Pick<Accounts, "a
     };
   }
   const app = owner.app.id, id = owner.memberId;
+  const recentBodies = request.another ? await recentSoloBodies(tx, app, id, now, excludeMessageId) : [];
+  if (app === "ntwrk" && binding.confirmedCity !== member.home_city && !member.home_area && !statedArea) {
+    const noCityIdeas = [
+      "I don’t have a confirmed home city for local listings. Tell me your city for live local events, or try a relaxed solo hour at a nearby neighborhood cafe, park, or museum.",
+      "I don’t have a confirmed home city for local listings. Try a quiet solo hour at a nearby public library or neighborhood park with a notebook or book.",
+    ];
+    const body = request.another && recentBodies[0] === noCityIdeas[0] ? noCityIdeas[1]! : noCityIdeas[0]!;
+    return { kind: "reply", reply: { body, publicLinks: [] } };
+  }
   const city = member.home_city || "nyc";
   const [rawPresence, facets] = await Promise.all([
     tx`select member_id, city, type, from_at, to_at from network.presence where app_id=${app} and member_id=${id} and type='temporary'`,
@@ -196,9 +263,21 @@ export async function readSoloConciergePlan(tx: SQL, accounts: Pick<Accounts, "a
     options.push({ event: { ...event, listing: event.listing }, fit, minutes, scheduled });
   }
 
+  const sortedOptions = options.sort((a, b) => (precedes(a, b) ? -1 : precedes(b, a) ? 1 : a.event.id.localeCompare(b.event.id)));
+  let candidateOptions = sortedOptions;
+  if (request.another && recentBodies.length > 0 && sortedOptions.length > 0) {
+    const unseen = sortedOptions.filter(o => !eventMentionedIn(o.event, recentBodies));
+    if (unseen.length > 0) {
+      candidateOptions = unseen;
+    } else {
+      const notLast = sortedOptions.filter(o => !eventMentionedIn(o.event, [recentBodies[0]!]));
+      candidateOptions = notLast;
+    }
+  }
+
   const picks: string[] = [];
   const publicLinks: string[] = [];
-  for (const { event, fit, minutes, scheduled } of options.sort((a, b) => precedes(a, b) ? -1 : precedes(b, a) ? 1 : a.event.id.localeCompare(b.event.id))) {
+  for (const { event, fit, minutes, scheduled } of candidateOptions) {
     if (!soloReplyHasRoom(picks.length)) break;
     const why = fit > 0 ? "Fits one of your interests." : scheduled ? "Fits your saved availability." : minutes !== undefined && limit !== undefined ? "Within your travel range." : "Within the time you asked about.";
     const line = `${event.title} — ${formatWhen(event.start, timeZoneOf(event.city))} at ${event.listing.venue}. ${why} ${event.listing.url}`;
@@ -249,16 +328,24 @@ export async function readSoloConciergePlan(tx: SQL, accounts: Pick<Accounts, "a
     rejectedVenueIds: history?.rejectedVenueIds ?? [],
     hobbies: [...interest],
   };
-  return { kind: "venue", emptyPrefix, requestedWindow: requested, inNetworkCount, request: {
-    city: fallbackCity,
-    memberAreas: namedPlace?.area ? [namedPlace.area] : fallbackCity === city && member.home_area ? [member.home_area] : [],
-    members: [soloPrefs],
-    startMs: requestedStart,
-    mode: "solo",
-    app,
-    isFirstMeet: false,
-    ...(interest.size ? { targetHobbies: [...interest] } : {}),
-  } };
+  return {
+    kind: "venue",
+    emptyPrefix,
+    requestedWindow: requested,
+    inNetworkCount,
+    ...(recentBodies.length ? { recentBodies } : {}),
+    ...(request.another ? { another: true } : {}),
+    request: {
+      city: fallbackCity,
+      memberAreas: namedPlace?.area ? [namedPlace.area] : fallbackCity === city && member.home_area ? [member.home_area] : [],
+      members: [soloPrefs],
+      startMs: requestedStart,
+      mode: "solo",
+      app,
+      isFirstMeet: false,
+      ...(interest.size ? { targetHobbies: [...interest] } : {}),
+    },
+  };
 }
 
 export function soloVenueFallbacks(city: CityId) {
@@ -273,9 +360,9 @@ export async function soloConciergeReply(
   now: number,
   receivedAt: number,
   fallback?: ExternalFallbackOrchestrator,
-  opts?: { replay?: boolean },
+  opts?: { replay?: boolean; statedArea?: string; excludeMessageId?: string },
 ): Promise<SoloReply | undefined> {
-  const plan = await readSoloConciergePlan(tx, accounts, owner, request, now, receivedAt);
+  const plan = await readSoloConciergePlan(tx, accounts, owner, request, now, receivedAt, opts?.statedArea, opts?.excludeMessageId);
   if (!plan) return;
   if (plan.kind === "reply") return plan.reply;
   const { city } = plan.request;
@@ -309,10 +396,13 @@ export async function soloConciergeReply(
       limit: 3,
     }).catch(() => undefined);
     if (ext && ext.recs.length > 0 && ext.body) {
-      return {
-        body: city === "nyc" ? `${plan.emptyPrefix}\n${ext.body}` : ext.body,
-        publicLinks: [...ext.publicLinks],
-      };
+      const candidateBody = city === "nyc" ? `${plan.emptyPrefix}\n${ext.body}` : ext.body;
+      if (!plan.another || !plan.recentBodies?.length || candidateBody !== plan.recentBodies[0]) {
+        return {
+          body: candidateBody,
+          publicLinks: [...ext.publicLinks],
+        };
+      }
     }
   }
   const dbVenues = await listVenues(tx, city);
@@ -322,13 +412,27 @@ export async function soloConciergeReply(
     return !!(ids.googlePlaceId || ids.yelpId);
   };
   const openChecks = await readVenueOpenChecks(tx, stored.filter(linked), plan.request, now);
-  const pick = (venues: readonly VenueRecord[]) => rankVenuesForMatch(venues, plan.request, now, openChecks).find(({ venue }) => {
-    if (minor && (!isVenueAllAges(venue) || venue.source === "google_places" || venue.source === "listing")) return false;
-    return !linked(venue) || openChecks.has(venue.id);
-  })?.venue;
-  const spot = pick(stored) ?? pick(remainingVenueSeeds(dbVenues, soloVenueFallbacks(city)));
+  const recentBodies = plan.recentBodies ?? [];
+  const pickFrom = (venues: readonly VenueRecord[], excludeBodies: readonly string[]) =>
+    rankVenuesForMatch(venues, plan.request, now, openChecks).find(({ venue }) => {
+      if (minor && (!isVenueAllAges(venue) || venue.source === "google_places" || venue.source === "listing")) return false;
+      if (linked(venue) && !openChecks.has(venue.id)) return false;
+      if (excludeBodies.length > 0 && venueMentionedIn(venue, excludeBodies)) return false;
+      return true;
+    })?.venue;
+  const seeds = remainingVenueSeeds(dbVenues, soloVenueFallbacks(city));
+  const spot = plan.another && recentBodies.length > 0
+    ? (pickFrom(stored, recentBodies)
+      ?? pickFrom(seeds, recentBodies)
+      ?? pickFrom(stored, [recentBodies[0]!])
+      ?? pickFrom(seeds, [recentBodies[0]!]))
+    : (pickFrom(stored, []) ?? pickFrom(seeds, []));
   return {
-    body: spot ? `${plan.emptyPrefix} If you want a public spot to drop into on your own, try ${spot.name} in ${spot.neighborhood}.` : plan.emptyPrefix,
+    body: spot
+      ? `${plan.emptyPrefix} If you want a public spot to drop into on your own, try ${spot.name} in ${spot.neighborhood}.`
+      : plan.another
+        ? "I couldn't find another current public listing or venue that fits your request right now."
+        : plan.emptyPrefix,
     publicLinks: [],
   };
 }

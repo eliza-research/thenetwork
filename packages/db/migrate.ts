@@ -5,14 +5,8 @@
 //   pnpm run db:migrate                  # the local dev database (starts the dev cluster)
 //   pnpm run db:migrate -- --url <url>   # another database (local hosts only, as seed.ts)
 //
-// Order:
-//   0001 packages/db/schema.sql       (baseline, repeatable)
-//   0002 packages/network/db/network-state.sql    (baseline, repeatable; PgStore.migrate() also runs it)
-//   0003+ packages/db/migrations/NNNN_name.sql (each runs once)
-//   9001 packages/mcp/db/oauth.sql                 (the MCP OAuth schema; repeatable, last)
-// A repeatable baseline runs again when its text changes: both files only create what is missing,
-// so they keep working for the code and tests that apply them directly. New changes go in a new
-// numbered file in migrations/, never in a baseline.
+// migrations() lists all baselines and service schemas in execution order.
+// Add each schema change in a new numbered migration. Applied migrations keep their original IDs.
 import { fileAt } from "../core/src/runtime/files.ts";
 import { createHash } from "node:crypto";
 import { readdirSync } from "node:fs";
@@ -61,8 +55,6 @@ export function migrations(): Migration[] {
     // The single inbox (packages/notify/db/schema.sql): repeatable and idempotent, grants to network_service.
     { id: "9002_notify_schema", file: join(REPO, "packages", "notify", "db", "schema.sql"), repeatable: true },
     { id: "9003_notify_retention", file: join(REPO, "packages", "notify", "db", "retention.sql"), repeatable: false },
-    { id: "9004_marketing_schema", file: join(REPO, "apps", "marketing", "db", "schema.sql"), repeatable: true },
-    { id: "9005_platform_stop_queue", file: join(REPO, "packages", "core", "src", "runtime", "platform-stop-queue.sql"), repeatable: true },
   ];
 }
 
@@ -95,12 +87,11 @@ export function checkNumbers(ids: string[]): void {
 }
 
 /**
- * Ledger ids of migrations that moved to the next free number when 0073_qsm_state_machine_fixes took 0073.
+ * Ledger ids of migrations that moved to a free number when two branches used the same number.
  * A database that applied a file under its old id keeps that row under the new id, so the file does not run twice.
  */
 export const RENUMBERED: ReadonlyArray<readonly [string, string]> = [
   ["0073_erasure_ledger", "0074_erasure_ledger"],
-  ["0074_capital_event_seq", "0075_capital_event_seq"],
   ["0075_photo_reservation", "0076_photo_reservation"],
   ["0076_profile_suggestion_source_time", "0077_profile_suggestion_source_time"],
   ["0077_photo_upload_links", "0078_photo_upload_links"],
@@ -121,6 +112,7 @@ export const RENUMBERED: ReadonlyArray<readonly [string, string]> = [
   ["0092_privacy_support_requests", "0093_privacy_support_requests"],
   ["0093_privacy_replay_stop_and_claim", "0094_privacy_replay_stop_and_claim"],
   ["0094_matching_signup_eligibility", "0095_matching_signup_eligibility"],
+  ["0137_monthly_gatherings_multi_city_app", "0139_monthly_gatherings_multi_city_app"],
 ];
 
 const checksum = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -154,6 +146,33 @@ export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?
           if (prev !== sum) opts.log?.(`warning: ${m.id} changed after it ran; add a new migration instead`);
           out.skipped.push(m.id);
           continue;
+        }
+        if (m.id === "0136_retire_member_rewards") {
+          const guardedTables = [
+            "network.capital_events",
+            "corp.treasury_ledger",
+            "corp.ownership_units",
+            "corp.member_assembly_votes",
+            "corp.sponsorship_deals",
+            "corp.demand_offers",
+            "corp.compute_batches",
+            "corp.missions",
+            "corp.video_sessions",
+            "corp.evolution_proposals",
+            "corp.flywheel_exports",
+            "corp.cost_per_mau_daily",
+          ] as const;
+          for (const table of guardedTables) {
+            const [legacy] = await tx`select to_regclass(${table}) is not null as present`;
+            if (!legacy?.present) continue;
+            await tx.unsafe(`lock table ${table} in access exclusive mode`);
+            const [check] = await tx.unsafe<{ filtered: boolean; populated: boolean }[]>(
+              `select row_security_active('${table}') as filtered, exists(select 1 from ${table}) as populated`,
+            );
+            if (check?.filtered || check?.populated) {
+              throw new Error(`Cannot confirm ${table} is empty. Review the existing records before retirement.`);
+            }
+          }
         }
         await tx.unsafe(texts[i]);
         await tx`insert into public.__migrations (id, checksum, repeatable) values (${m.id}, ${sum}, ${m.repeatable})

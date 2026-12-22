@@ -1,5 +1,5 @@
 import { test } from "vitest";
-import { pgAvailable } from "../../platform/test/pg.ts";
+import { pgAvailable } from "../../db/test/pg.ts";
 import { laterScenarios, verifySignedProbe } from "./probe-offered-slots-fixture.ts";
 
 // spec/probeReply.md, "A model reading cannot replace a definite or qualified answer"

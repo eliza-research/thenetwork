@@ -1,3 +1,4 @@
+import { cloudJson } from "../../../core/src/svc/cloud.ts";
 import { NETWORK_LOGIN_PATH, parseNetworkDelegation, parseNetworkTarget, networkTarget, type NetworkDelegation, type NetworkLoginTarget } from "../../../core/src/svc/network-delegation.ts";
 import { svcSign, svcVerify } from "../../../core/src/svc/svc-auth.ts";
 
@@ -65,7 +66,7 @@ export function networkDelegationService(d: NetworkBridgeDependencies) {
         || await hash(verifier)!==row.code_challenge || row.expires_at.getTime()<=d.now()) return;
       const identity=parseNetworkDelegation(row.claims.identity,target,d.now());
       if(!identity || row.steward_user_id!==identity.stewardUserId || !await current(identity)) return;
-      const body=JSON.stringify(identity);
+      const body=cloudJson(identity);
       const headers=await svcSign(d.secret,{method:"POST",path:`${NETWORK_LOGIN_PATH}/delegation`,id:await hash(body),body,nowS:Math.floor(d.now()/1000)});
       if(!await current(identity)) return;
       return {identity,proof:`ensd_${btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify({body,headers}))))}`};

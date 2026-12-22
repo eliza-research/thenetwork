@@ -20,8 +20,8 @@ import {
   type ExternalRecommendation,
   type MemberId,
 } from "@thenetwork/core";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { devShortcutsAllowed, isProduction, platformEnv } from "../../platform/src/env.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { devShortcutsAllowed, isProduction, platformEnv } from "@thenetwork/platform/env";
 import {
   CompositeExternalRecProvider,
   createCareerExternalProviders,
@@ -34,7 +34,7 @@ import {
   SimulatedExternalProvider,
   SinglesCuratedEventsProvider,
   type ExternalRecProvider,
-} from "../../platform/src/external-recs/index.ts";
+} from "@thenetwork/platform/external-recs";
 
 export class SimulatedExternalProviderForbiddenError extends Error {
   constructor(message: string) {
@@ -179,57 +179,6 @@ export interface SupplyGapPocketSignal {
   readonly engagementCount: number;
   readonly explicitColdStart?: boolean;
   readonly observedAt: number;
-}
-
-function desireLaneForSupplyGap(appId: AppId | undefined, domain: ExternalRecDomain): string {
-  if (domain === "dating" || appId === "slop") return "soulmate_dating";
-  if (domain === "business" || appId === "peon") return "money_work";
-  if (domain === "exchange") return "local_services";
-  if (appId === "ntwrk") return "elite_serendipity";
-  return "ideal_friends";
-}
-
-/**
- * Persists an anonymized adult-only k>=5 (or explicit cold-start) supply-gap pocket into
- * marketing.supply_gap_signals when the marketing schema is installed. Never stores member IDs or PII.
- */
-export async function recordSupplyGapSignalToMarketing(
-  tx: SQL | null,
-  signal: SupplyGapPocketSignal,
-): Promise<boolean> {
-  if (!tx) return false;
-  const distinctAdults = Math.max(0, Math.floor(signal.distinctAdults));
-  const explicitColdStart = signal.explicitColdStart === true;
-  if (distinctAdults < 5 && !explicitColdStart) return false;
-  try {
-    const [reg] = await tx<{ rel: string | null }[]>`
-      select to_regclass('marketing.supply_gap_signals') as rel`;
-    if (!reg?.rel) return false;
-    const appId: AppId = signal.appId ?? (signal.domain === "dating" ? "slop" : signal.domain === "business" ? "peon" : "friends");
-    const city = signal.city.trim().toLowerCase();
-    const desireLane = desireLaneForSupplyGap(appId, signal.domain);
-    const cleanTags = [...new Set(signal.tags.map(t => t.trim().toLowerCase()).filter(t => t.length > 0 && t.length <= 40))].slice(0, 8);
-    const observedAt = new Date(signal.observedAt);
-    await tx`
-      insert into marketing.supply_gap_signals (
-        city, app_id, domain, desire_lane, distinct_adults, engagement_count, top_tags, explicit_cold_start, observed_at, updated_at
-      ) values (
-        ${city}, ${appId}, ${signal.domain}, ${desireLane}, ${distinctAdults}, ${Math.max(1, Math.floor(signal.engagementCount))},
-        ${tx.array(cleanTags, "TEXT")}, ${explicitColdStart}, ${observedAt}, ${observedAt}
-      )
-      on conflict (city, app_id, domain, desire_lane) do update set
-        distinct_adults = greatest(marketing.supply_gap_signals.distinct_adults, excluded.distinct_adults),
-        engagement_count = greatest(marketing.supply_gap_signals.engagement_count, excluded.engagement_count),
-        top_tags = case when coalesce(array_length(excluded.top_tags, 1), 0) > 0 then excluded.top_tags else marketing.supply_gap_signals.top_tags end,
-        explicit_cold_start = marketing.supply_gap_signals.explicit_cold_start or excluded.explicit_cold_start,
-        observed_at = greatest(marketing.supply_gap_signals.observed_at, excluded.observed_at),
-        updated_at = excluded.updated_at`;
-    return true;
-  } catch (err) {
-    const code = (err as { code?: string })?.code;
-    if (code === "42P01" || code === "42501" || code === "3F000") return false;
-    throw err;
-  }
 }
 
 export const FALLBACK_SMS_SESSION_TTL_MS = 2 * HOUR;
@@ -428,9 +377,9 @@ export function parseFallbackSmsCommand(text: string): FallbackSmsCommand | unde
 function defaultKindForDomain(domain: ExternalRecDomain, isMinor: boolean): ExternalRecKind {
   if (isMinor) return "ExtPublicMunicipalEvent";
   switch (domain) {
-    case "dating":
-      return "ExtDatingSingles";
-    case "business":
+    case "love":
+      return "ExtLoveSingles";
+    case "career":
       return "ExtJobOrGig";
     case "exchange":
       return "ExtClassifiedExchange";
@@ -744,6 +693,12 @@ export class ExternalFallbackOrchestrator {
     const limit = Math.max(1, Math.min(5, input.limit ?? 3, remaining));
     const offset = Math.max(0, input.offset ?? 0);
 
+    const session = await this.loadSession(tx, input.appId, input.memberId);
+    const excludeShownBeforeMs = input.replay
+      ? Math.min(now, (input.replayReceivedAt ?? now)) - 1
+      : undefined;
+    const hidden = await this.memberHiddenRecIds(tx, input.appId, input.memberId, now, excludeShownBeforeMs);
+
     const res = await this.provider.query({
       appId: input.appId,
       city: input.city,
@@ -752,7 +707,7 @@ export class ExternalFallbackOrchestrator {
       memberAge: input.memberAge,
       candidateTags: input.candidateTags,
       ...(input.category ? { category: input.category } : {}),
-      limit: Math.min(12, limit + offset + 3),
+      limit: Math.min(20, limit + offset + 3 + hidden.size),
       ...(input.memberName ? { memberName: input.memberName } : {}),
       ...(input.memberPhone ? { memberPhone: input.memberPhone } : {}),
       ...(input.memberEmail ? { memberEmail: input.memberEmail } : {}),
@@ -768,11 +723,6 @@ export class ExternalFallbackOrchestrator {
       return { triggered: false, blockedReason: res.blockedReason ?? "provider_unavailable", recs: [], publicLinks: [] };
     }
 
-    const session = await this.loadSession(tx, input.appId, input.memberId);
-    const excludeShownBeforeMs = input.replay
-      ? Math.min(now, (input.replayReceivedAt ?? now)) - 1
-      : undefined;
-    const hidden = await this.memberHiddenRecIds(tx, input.appId, input.memberId, now, excludeShownBeforeMs);
     const baseFiltered = res.items.filter(item => {
       if (hidden.has(item.id)) return false;
       if (!input.replay && session && offset > 0 && session.shownIds.has(item.id)) return false;

@@ -27,10 +27,10 @@ function makeProspect(overrides: Partial<ExternalProspectRecord> = {}): External
     seeks: ["man"],
     neighborhood: "East Village",
     facets: {
-      "slop:goal:long_term": true,
+      "love:goal:long_term": true,
       "interest": "jazz, coffee",
-      "slop:smoking:never": true,
-      "slop:drinking:social": true,
+      "love:smoking:never": true,
+      "love:drinking:social": true,
     },
     consentState: "intro_single_only",
     createdAtMs: NOW - DAY,
@@ -71,7 +71,7 @@ function makeRec(overrides: Partial<ExternalRecommendation> = {}): ExternalRecom
 describe("scoreExternalProspect", () => {
   test("admits strong aligned local adult prospect and applies freshness decay and recontact penalty", () => {
     const member = {
-      app: "slop" as const,
+      app: "love" as const,
       city: "nyc",
       age: 30,
       gender: "man" as const,
@@ -100,9 +100,9 @@ describe("scoreExternalProspect", () => {
     expect(capped.reasons).toContain("recontact_cap_exceeded");
   });
 
-  test("enforces adult age bounds, peon firewall, maxMiles, and hard dealbreakers", () => {
+  test("enforces adult age bounds, career firewall, maxMiles, and hard dealbreakers", () => {
     const member = {
-      app: "slop" as const,
+      app: "love" as const,
       city: "nyc",
       age: 30,
       gender: "man" as const,
@@ -113,7 +113,7 @@ describe("scoreExternalProspect", () => {
       tags: ["jazz"],
       dealbreakers: ["smoker"],
     };
-    expect(scoreExternalProspect({ ...member, app: "peon" }, makeProspect(), NOW).admissible).toBe(false);
+    expect(scoreExternalProspect({ ...member, app: "career" }, makeProspect(), NOW).admissible).toBe(false);
     expect(scoreExternalProspect(member, makeProspect({ statedAge: 17 }), NOW).admissible).toBe(false);
     expect(scoreExternalProspect(member, makeProspect({ statedAge: 121 }), NOW).admissible).toBe(false);
     expect(scoreExternalProspect({ ...member, age: 17 }, makeProspect(), NOW).admissible).toBe(false);
@@ -122,7 +122,7 @@ describe("scoreExternalProspect", () => {
     expect(far.admissible).toBe(false);
     expect(far.reasons).toContain("exceeds_max_miles");
 
-    const smoker = scoreExternalProspect(member, makeProspect({ facets: { "slop:smoking:regular": true, "slop:goal:long_term": true } }), NOW);
+    const smoker = scoreExternalProspect(member, makeProspect({ facets: { "love:smoking:regular": true, "love:goal:long_term": true } }), NOW);
     expect(smoker.admissible).toBe(false);
     expect(smoker.reasons.some(r => r.startsWith("dealbreaker_clash"))).toBe(true);
   });
@@ -148,7 +148,7 @@ describe("rankExternalRecs", () => {
       {
         city: "nyc",
         age: 29,
-        appId: "friends",
+        appId: "friendship",
         tags: ["jazz", "coffee"],
         neighborhood: "East Village",
         maxBudgetCents: 3000,
@@ -173,7 +173,7 @@ describe("rankExternalRecs", () => {
       vettedAllAges: true,
     });
     const adultLuma = makeRec({ id: "adult_luma", kind: "ExtPublicEvent", audienceCeiling: "AudienceAdult18", vettedAllAges: false });
-    const minorRanked = rankExternalRecs([municipalAllAges, adultLuma], { city: "nyc", age: 16, appId: "friends", tags: ["jazz"] }, NOW);
+    const minorRanked = rankExternalRecs([municipalAllAges, adultLuma], { city: "nyc", age: 16, appId: "friendship", tags: ["jazz"] }, NOW);
     expect(minorRanked.map(r => r.rec.id)).toEqual(["muni_ok"]);
   });
 
@@ -189,12 +189,37 @@ describe("rankExternalRecs", () => {
     expect(ranked).toHaveLength(3);
     expect(new Set(ranked.slice(0, 2).map(r => r.rec.provider)).size).toBe(2);
   });
+
+  test("does not resolve a rec neighborhood from inside another word in the rec copy", () => {
+    const admission = makeRec({
+      id: "admission_open_house",
+      city: "sf",
+      title: "Admission open house",
+      summary: "Free admission to the museum, all welcome.",
+      venue: undefined,
+    });
+    const mission = makeRec({
+      id: "mission_open_house",
+      city: "sf",
+      title: "Open house in the Mission",
+      summary: "Come by the Mission District studio.",
+      venue: undefined,
+    });
+    const ranked = rankExternalRecs(
+      [admission, mission],
+      { city: "sf", age: 30, neighborhood: "Richmond District", maxTravelMinutes: 45 },
+      NOW,
+    );
+    expect(ranked.map(r => r.rec.id)).toEqual(["mission_open_house", "admission_open_house"]);
+    expect(ranked[0]!.components.proximity).toBeGreaterThan(500);
+    expect(ranked[1]!.components.proximity).toBe(500);
+  });
 });
 
 describe("evaluateOpportunityRoute across N=1, 5, 15, 50", () => {
   test("N=1 cold start delivers day-1 external recs at 24h (0h on demand) instead of 240h silence", () => {
     const onDemand = evaluateOpportunityRoute({
-      app: "friends",
+      app: "friendship",
       lane: "Friend",
       age: 28,
       qualifiedLocalCount: 0,
@@ -207,7 +232,7 @@ describe("evaluateOpportunityRoute across N=1, 5, 15, 50", () => {
     expect(onDemand.densityTier).toBe("sparse");
 
     const day1 = evaluateOpportunityRoute({
-      app: "friends",
+      app: "friendship",
       lane: "Friend",
       age: 28,
       qualifiedLocalCount: 0,
@@ -219,7 +244,7 @@ describe("evaluateOpportunityRoute across N=1, 5, 15, 50", () => {
     expect(day1.reason).toBe("day1_cold_start_external_recs");
 
     const emptyWait = evaluateOpportunityRoute({
-      app: "friends",
+      app: "friendship",
       lane: "Friend",
       age: 28,
       qualifiedLocalCount: 0,
@@ -232,7 +257,7 @@ describe("evaluateOpportunityRoute across N=1, 5, 15, 50", () => {
 
   test("N=5 sparse/medium triggers clarifying ask before external, hybrid event, or prospect warm invite", () => {
     const clarify = evaluateOpportunityRoute({
-      app: "friends",
+      app: "friendship",
       lane: "Friend",
       age: 28,
       qualifiedLocalCount: 4,
@@ -247,7 +272,7 @@ describe("evaluateOpportunityRoute across N=1, 5, 15, 50", () => {
     expect(clarify.route).toBe("clarifying_ask");
 
     const hybrid = evaluateOpportunityRoute({
-      app: "friends",
+      app: "friendship",
       lane: "Friend",
       age: 28,
       qualifiedLocalCount: 4,
@@ -261,8 +286,8 @@ describe("evaluateOpportunityRoute across N=1, 5, 15, 50", () => {
     expect(hybrid.densityTier).toBe("medium");
 
     const prospect = evaluateOpportunityRoute({
-      app: "slop",
-      lane: "Date",
+      app: "love",
+      lane: "Love",
       age: 28,
       qualifiedLocalCount: 2,
       bestInNetworkScore: 400,
@@ -275,8 +300,8 @@ describe("evaluateOpportunityRoute across N=1, 5, 15, 50", () => {
   });
 
   test("N=15 and N=50 dense markets prioritize in_network and sunset proactive external recs; minors never get adult routes", () => {
-    const denseFriends = evaluateOpportunityRoute({
-      app: "friends",
+    const denseFriendship = evaluateOpportunityRoute({
+      app: "friendship",
       lane: "Friend",
       age: 28,
       qualifiedLocalCount: 15,
@@ -286,13 +311,13 @@ describe("evaluateOpportunityRoute across N=1, 5, 15, 50", () => {
       anchorOptIn: true,
       bestExternalRecScore: 950,
     });
-    expect(denseFriends.route).toBe("in_network");
-    expect(denseFriends.densityTier).toBe("dense");
-    expect(denseFriends.proactiveExternalSunset).toBe(true);
+    expect(denseFriendship.route).toBe("in_network");
+    expect(denseFriendship.densityTier).toBe("dense");
+    expect(denseFriendship.proactiveExternalSunset).toBe(true);
 
-    const denseSlop = evaluateOpportunityRoute({
-      app: "slop",
-      lane: "Date",
+    const denseLove = evaluateOpportunityRoute({
+      app: "love",
+      lane: "Love",
       age: 28,
       qualifiedLocalCount: 50,
       bestInNetworkScore: 610,
@@ -301,11 +326,11 @@ describe("evaluateOpportunityRoute across N=1, 5, 15, 50", () => {
       bestExternalProspectScore: 900,
       bestExternalRecScore: 950,
     });
-    expect(denseSlop.route).toBe("in_network");
-    expect(denseSlop.proactiveExternalSunset).toBe(true);
+    expect(denseLove.route).toBe("in_network");
+    expect(denseLove.proactiveExternalSunset).toBe(true);
 
     const minorSparse = evaluateOpportunityRoute({
-      app: "friends",
+      app: "friendship",
       lane: "Friend",
       age: 16,
       qualifiedLocalCount: 0,
@@ -324,7 +349,7 @@ describe("evaluateOpportunityRoute across N=1, 5, 15, 50", () => {
 
   test("scoreExternalProspect enforces unprefixed prospect dealbreaker, age_min, and age_max facets", () => {
     const baseMember = {
-      app: "slop" as const,
+      app: "love" as const,
       city: "nyc" as const,
       age: 38,
       gender: "man" as const,
