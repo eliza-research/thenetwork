@@ -200,9 +200,19 @@ function judgeApprovals(records: RunRecord[]): { decision: Log; judgment: Log | 
   return out;
 }
 
+export function firstReviewExceptionTimes(records: readonly RunRecord[]): Map<string, number> {
+  const firstHeldAt = new Map<string, number>();
+  for (const l of logs(records as RunRecord[], "review_exception")) {
+    const id = String(l.detail.oppId);
+    const prev = firstHeldAt.get(id);
+    if (prev === undefined || l.t < prev) firstHeldAt.set(id, l.t);
+  }
+  return firstHeldAt;
+}
+
 function reviewerFaults(net: ConsentNetwork, records: RunRecord[], personas: ReadonlyMap<string, StatedPersona>): string[] {
   const faults: string[] = [];
-  const held = new Set(logs(records, "review_exception").map(l => String(l.detail.oppId)));
+  const firstHeldAt = firstReviewExceptionTimes(records);
   const check = (id: unknown, t: number, approval: boolean, approver: unknown, reviewer: unknown, logged: readonly string[]) => {
     const opp = typeof id === "string" ? net.opps.get(id) : undefined;
     const statedMinor = (opp ? teenRosterOf(opp) : logged).some(x => statedMinorAt(personas.get(x), t));
@@ -212,7 +222,8 @@ function reviewerFaults(net: ConsentNetwork, records: RunRecord[], personas: Rea
       return;
     }
     if (!recordedApprover(approver, reviewer)) faults.push(`${String(id)}: approver ${String(approver)}, reviewer ${String(reviewer)}`);
-    if (approver === "staff" && !held.has(String(id))) faults.push(`${String(id)}: staff approved an item the judge did not hold`);
+    const heldAt = firstHeldAt.get(String(id));
+    if (approver === "staff" && (heldAt === undefined || t < heldAt)) faults.push(`${String(id)}: staff approved an item the judge had not held yet`);
   };
   for (const l of logs(records, "review_decision")) check(l.detail.oppId, l.t, l.detail.decision === "approve", l.detail.approver, l.detail.reviewer, []);
   for (const l of logs(records, "probe_started")) check((l.detail.proposal as { id?: unknown } | undefined)?.id ?? l.detail.oppId, l.t, true, l.detail.approver, l.detail.reviewer, loggedRoster(l));
@@ -906,8 +917,11 @@ export async function networkBlock(b: Block, o: { quick: boolean; innerJobs?: nu
     for (const m of outbound(R).filter(m => m.msg.meta?.type === "probe")) for (const n of names) expect(m.msg.body.includes(n)).toBe(false);
     for (const op of run.net.opps.values()) {
       if (!op.recorded) continue;
+      const revealAt = outbound(R)
+        .filter(m => m.msg.meta?.proposalId === op.id && m.msg.meta?.type === "reveal")
+        .reduce((min, m) => Math.min(min, m.t), Infinity);
       for (const p of op.plan ? op.participants.filter(x => op.status.get(x) === "yes") : op.participants) {
-        const said = logs(R, "probe_answer").some(r => r.detail.oppId === op.id && r.detail.memberId === p && r.detail.yes === true);
+        const said = logs(R, "probe_answer").some(r => r.detail.oppId === op.id && r.detail.memberId === p && r.detail.yes === true && r.t <= revealAt);
         expect([op.id, p, said || op.primed.has(p)]).toEqual([op.id, p, true]);
       }
     }
@@ -1537,43 +1551,56 @@ function summarizeTeenStopArm(seed: number, arm: Awaited<ReturnType<typeof ntwrk
   return { seed, m, before: teenStarted(false).length, after };
 }
 
+export const NETWORK_WORKER_STDIO = ["ignore", "ignore", "pipe"] as const;
+
 async function runNetworkWorkers<T>(tasks: readonly NetworkWorkerTask[], concurrency: number): Promise<T[]> {
   const scriptPath = fileURLToPath(import.meta.url);
   const tmpDir = mkdtempSync(join(tmpdir(), "thenetwork-net-"));
   const results = new Array<T>(tasks.length);
   let cursor = 0;
+  let firstError: unknown;
+  let hasError = false;
   try {
-    const workers = Math.min(concurrency, tasks.length);
-    await Promise.all(Array.from({ length: workers }, async () => {
-      while (cursor < tasks.length) {
+    const workers = Math.min(Math.max(1, Math.floor(concurrency)), tasks.length);
+    await Promise.allSettled(Array.from({ length: workers }, async () => {
+      while (!hasError && cursor < tasks.length) {
         const idx = cursor++;
         const task = tasks[idx]!;
         const inFile = join(tmpDir, `task-${idx}.in.json`);
         const outFile = join(tmpDir, `task-${idx}.out.json`);
         writeFileSync(inFile, JSON.stringify(task));
-        results[idx] = await new Promise<T>((resolve, reject) => {
-          const child = spawn(process.execPath, [...process.execArgv, scriptPath, "--network-worker", inFile, outFile], {
-            env: process.env,
-            stdio: ["ignore", "pipe", "pipe"],
+        try {
+          results[idx] = await new Promise<T>((resolve, reject) => {
+            const child = spawn(process.execPath, [...process.execArgv, scriptPath, "--network-worker", inFile, outFile], {
+              env: process.env,
+              stdio: [...NETWORK_WORKER_STDIO],
+            });
+            const errChunks: Buffer[] = [];
+            child.stderr.on("data", (chunk: Buffer) => errChunks.push(chunk));
+            child.on("error", reject);
+            child.on("close", (code, signal) => {
+              if (code !== 0 || !existsSync(outFile)) {
+                const stderr = Buffer.concat(errChunks).toString("utf8").trim();
+                reject(new Error(`network worker failed (${task.kind} seed=${task.seed}, exit=${code}, signal=${signal}): ${stderr}`));
+                return;
+              }
+              try {
+                resolve(JSON.parse(readFileSync(outFile, "utf8")) as T);
+              } catch (error) {
+                reject(error);
+              }
+            });
           });
-          const errChunks: Buffer[] = [];
-          child.stderr.on("data", (chunk: Buffer) => errChunks.push(chunk));
-          child.on("error", reject);
-          child.on("close", (code, signal) => {
-            if (code !== 0 || !existsSync(outFile)) {
-              const stderr = Buffer.concat(errChunks).toString("utf8").trim();
-              reject(new Error(`network worker failed (${task.kind} seed=${task.seed}, exit=${code}, signal=${signal}): ${stderr}`));
-              return;
-            }
-            try {
-              resolve(JSON.parse(readFileSync(outFile, "utf8")) as T);
-            } catch (error) {
-              reject(error);
-            }
-          });
-        });
+        } catch (err) {
+          if (!hasError) {
+            hasError = true;
+            firstError = err;
+          }
+          return;
+        }
       }
     }));
+    if (hasError) throw firstError;
     return results;
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
