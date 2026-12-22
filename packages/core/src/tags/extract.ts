@@ -65,6 +65,9 @@ const SEEK_RE = /\b(?:looking\s+for|seeking|iso|in\s+search\s+of|want|wants|want
 const OFFER_RE = /\b(?:offering|offer|subletting|renting\s+out|hiring|selling|giving\s+away|i\s+teach|i\s+play|i\s+build|i\s+fix|available\s+for)\b/i;
 const THIRD_PARTY_RE = /\b(?:my\s+(?:friend|sister|brother|mom|dad|coworker|ex)|(?:she|he|they)\s+(?:said|says|told|loves?|likes?|wants?))\b/i;
 const SELF_TAG_RE = /^(?:i(?:'m| am) (?:into|learning|practicing)|i (?:(?:really|often|usually|never|don't|do not) )?(?:go|play|speak|love|enjoy|like|prefer|want|need|hate|avoid)) /;
+// "No partner needed for tennis" waives a requirement; it does not refuse tennis,
+// and "required" there is not a hard filter on the activity that follows.
+const WAIVED_REQUIREMENT_RE = /\b(?:no\s+(?:\w+\s+){0,2}?(?:needed|required|necessary)|\w+\s+not\s+(?:needed|required|necessary)|not\s+(?:needed|required|necessary))\b/gi;
 const LANGUAGE_REMOVAL_RE = /\b(?:(?:stopped|quit|no longer|don'?t|do not|doesn'?t|never)\s+(?:speak|speaks|speaking)|used\s+to\s+(?:speak|speaking)|formerly\s+(?:spoke|speaking))\b/i;
 const SELF_AVOIDANCE_TAGS = new Set([
   "pet:cat_allergy",
@@ -170,9 +173,12 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
       const negationWindow = words
         .slice(Math.max(0, i - 4), i)
         .filter((_, k) => (wordRawOffsets[Math.max(0, i - 4) + k] ?? 0) > prevComma)
-        .join(" ");
+        .join(" ")
+        .replace(WAIVED_REQUIREMENT_RE, " ");
       const nextComma = rawClause.indexOf(",", tagRawOffset);
-      const commaSegment = rawClause.slice(prevComma + 1, nextComma === -1 ? undefined : nextComma);
+      const commaSegment = rawClause
+        .slice(prevComma + 1, nextComma === -1 ? undefined : nextComma)
+        .replace(WAIVED_REQUIREMENT_RE, " ");
       const nodeMeta = TAG_BY_ID.get(best.target.tagId);
       if (!nodeMeta) continue;
 
