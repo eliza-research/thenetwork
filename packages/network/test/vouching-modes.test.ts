@@ -219,4 +219,22 @@ describe("parallel vouching prototypes (all 3 modes side-by-side)", () => {
     const strictRanked = store.rankCandidates(["open-1", "verified-1", "vouched-1", "seed-1"]);
     expect(strictRanked.map(r => r.memberId)).toEqual(["seed-1", "vouched-1"]);
   });
+
+  test("blocks underage members in evaluateMemberAccess across all 3 modes regardless of seed, verified, or open status", () => {
+    const store = new VouchingPrototypeStore({ mode: "soft_priority_vouch" });
+    store.registerMember({ memberId: "minor-open", isAdult: false });
+    store.registerMember({ memberId: "minor-verified", isAdult: false, verifiedIdentity: true });
+    store.registerMember({ memberId: "minor-seed", isAdult: false, isSeedVoucher: true, seedAllowance: 5 });
+
+    for (const id of ["minor-open", "minor-verified", "minor-seed"]) {
+      const cmp = store.compareMemberAcrossModes(id)!;
+      for (const mode of ALL_VOUCHING_MODES) {
+        expect(cmp[mode].access, `${id} in ${mode}`).toMatchObject({
+          canEnterMatching: false,
+          tier: "blocked",
+          priorityBoost: 0,
+        });
+      }
+    }
+  });
 });
