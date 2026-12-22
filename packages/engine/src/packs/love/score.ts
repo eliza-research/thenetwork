@@ -246,6 +246,10 @@ const goalOf = (g: LoveProfile["goal"]): LoveGoal =>
   g === "casual" ? "LoveGoalCasual" : g === "long_term" ? "LoveGoalLongTerm" : g === "unsure" ? "LoveGoalUnsure" : "LoveGoalUnstated";
 const habitOf = (h: string | undefined): LoveHabit =>
   h === undefined ? "LoveHabitUnstated" : h === "never" || h === "none" ? "LoveHabitNever" : h === "regular" ? "LoveHabitRegular" : "LoveHabitOccasional";
+// The drinking answer reads through the same non-drinker vocabulary the red-line
+// check uses, so "nondrinker"/"NONE"/" none " score as never, not occasional.
+const drinkingOf = (h: string | undefined): LoveHabit =>
+  h !== undefined && DRINKING_VALUE_NON_DRINKER_TOKENS.has(h.trim().toLowerCase()) ? "LoveHabitNever" : habitOf(h);
 const kidsOf = (k: string | undefined): LoveKids =>
   k === undefined ? "LoveKidsUnstated" : k === "yes" ? "LoveKidsYes" : k === "no" ? "LoveKidsNo" : "LoveKidsOpen";
 const politicsOf = (x: string | undefined): LovePolitics =>
@@ -257,7 +261,7 @@ export function lovePackAnswersOf(p: LoveProfile): LovePackAnswers {
   if (!answers) {
     const v = p.values;
     answers = {
-      goal: goalOf(p.goal), smoking: habitOf(v.smoking), drinking: habitOf(v.drinking), religionImportance: v.religionImportance ?? -1,
+      goal: goalOf(p.goal), smoking: habitOf(v.smoking), drinking: drinkingOf(v.drinking), religionImportance: v.religionImportance ?? -1,
       politics: politicsOf(v.politics), hasKids: kidsOf(v.hasKids), wantsKids: kidsOf(v.wantsKids),
     };
     answersMemo.set(p, answers);

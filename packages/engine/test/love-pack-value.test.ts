@@ -106,11 +106,17 @@ function makeProfile(id: string, overrides: Partial<LoveProfile> = {}): LoveProf
 }
 
 describe("lovePackValue stated answers, hidden dealbreakers, ceilings, and product", () => {
-  test("the drinking:none answer reads as never, matching the non-drinker tag vocabulary", () => {
-    const none = makeProfile("none", { values: { drinking: "none" } });
-    const social = makeProfile("social", { values: { drinking: "social" } });
-    expect(lovePackAnswersOf(none).drinking).toBe("LoveHabitNever");
+  test("every non-drinker drinking answer reads as never, matching the tag vocabulary", () => {
+    for (const drinking of ["none", "never", "nondrinker", "non_drinker", "NONE", " none ", "sober"]) {
+      const p = makeProfile(drinking, { values: { drinking } });
+      expect(lovePackAnswersOf(p).drinking).toBe("LoveHabitNever");
+    }
+    const social = makeProfile("social", { values: { drinking: "social", smoking: "none" } });
     expect(lovePackAnswersOf(social).drinking).toBe("LoveHabitOccasional");
+    expect(lovePackAnswersOf(social).smoking).toBe("LoveHabitNever");
+    const regular = makeProfile("regular", { values: { drinking: "regular" } });
+    expect(lovePackAnswersOf(regular).drinking).toBe("LoveHabitRegular");
+    expect(lovePackAnswersOf(makeProfile("unstated")).drinking).toBe("LoveHabitUnstated");
   });
 
   test("stated answer tables match exact permille factors and unstated answers apply small doubt", () => {
