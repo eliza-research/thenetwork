@@ -92,7 +92,7 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
       severity = URGENT_REPORTS.has(p.kind) ? "bad" : "warn"; keep("kind", "source", "met", "reportId"); break;
     case "minor_reported": text = `${name(p.memberId)} reported as under 18 by ${name(p.by)}: out of matching until staff review`; severity = "bad"; break;
     case "abuse_disclosed": text = `${name(p.memberId)} told us about harm by someone else (${Array.isArray(p.kinds) ? p.kinds.map(human).join(", ") : "unspecified"})`; severity = "warn"; break;
-    case "invariant_violation": text = `Invariant violation: ${human(p.rule)}`; severity = "bad"; keep("rule"); break;
+    case "invariant_violation": { const rule = human(p.rule).trim(); text = `Invariant violation: ${rule || "unspecified"}`; severity = "bad"; keep("rule"); break; }
     case "review_queued": text = `${p.rerolled ? "Re-rolled and queued" : "Queued"} for review (${human(p.origin)}); nobody contacted`; keep("origin", "deadline", "rerolled"); break;
     case "review_decision": {
       const by = p.reviewer ? ` by ${p.reviewer}` : "";
