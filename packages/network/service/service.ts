@@ -9030,7 +9030,16 @@ export class NetworkService implements RuntimeHost {
         const days = Number.isFinite(rawDays) ? Math.max(1, Math.min(90, Math.round(rawDays))) : 14;
         const cityFilter = url.searchParams.get("city")?.trim().toLowerCase() || undefined;
         const since = new Date(this.clock.now() - days * DAY);
-        const rows = await this.sql<{ app_id: string; city: string; category: string; topic: string; reason: string; asks: number; unique_members: number; last_seen: Date }[]>`
+        type UnmetAskRow = { app_id: string; city: string; category: string; topic: string; reason: string; asks: number; unique_members: number; last_seen: Date };
+        const seenApps = new Set<AppId>();
+        const appRuntimes: NetworkRuntime[] = [];
+        for (const runtime of this.runtimes.values()) {
+          if (seenApps.has(runtime.app.id)) continue;
+          if (!allowed(user, ["admin", "analyst", "reviewer"], runtime.app.id, "real")) continue;
+          seenApps.add(runtime.app.id);
+          appRuntimes.push(runtime);
+        }
+        const perAppRows = await Promise.all(appRuntimes.map(runtime => runtime.scoped(tx => tx<UnmetAskRow[]>`
           select app_id,
                  coalesce(payload->>'city', 'unknown') as city,
                  coalesce(payload->>'category', 'unknown') as category,
@@ -9040,12 +9049,16 @@ export class NetworkService implements RuntimeHost {
                  count(distinct coalesce(nullif(actor_id, ''), nullif(object_id, ''), nullif(payload->>'memberId', '')))::int as unique_members,
                  max(at) as last_seen
           from network.events
-          where type = 'unmet_ask'
+          where app_id = ${runtime.app.id}
+            and type = 'unmet_ask'
             and at >= ${since}
             and (${cityFilter ?? null}::text is null or lower(coalesce(payload->>'city', '')) = ${cityFilter ?? ""})
           group by app_id, payload->>'city', payload->>'category', payload->>'topic', payload->>'reason'
           order by asks desc, last_seen desc
-          limit 50`;
+          limit 50`)));
+        const rows = perAppRows.flat()
+          .sort((a, b) => (b.asks - a.asks) || (new Date(b.last_seen).getTime() - new Date(a.last_seen).getTime()))
+          .slice(0, 50);
         await this.audit.write({ at: this.clock.now(), actor: user.id, roles: user.roles, action: "read_unmet_asks", mode: "real", ok: true, app: rt.app.id, detail: { days, ...(cityFilter ? { city: cityFilter } : {}) } });
         return json({
           ok: true,
