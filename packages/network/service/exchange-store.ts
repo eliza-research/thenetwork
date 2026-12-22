@@ -722,6 +722,10 @@ export async function findIsoWakeupCandidates(
           and not coalesce(a.staff_held, false) and not coalesce(a.report_held, false)
           and not (m.person_id is not null and exists(select 1 from platform.person_safety_quarantine q
             where q.person_id = m.person_id::text and q.active = true and q.cleared_at is null))
+          and not (m.person_id is not null and exists(select 1 from platform.report_safety_carryovers r
+            where r.app_id = 'ntwrk' and r.person_id = m.person_id))
+          and not (m.person_id is not null and exists(select 1 from platform.age_check_carryovers c
+            where c.app_id = 'ntwrk' and c.person_id = m.person_id))
           and not (m.person_id is not null and om.person_id is not null and exists(select 1 from platform.person_blocks b
             where (b.from_person = m.person_id and b.to_person = om.person_id) or (b.from_person = om.person_id and b.to_person = m.person_id))))
       and not exists(select 1 from network.edges e where e.app_id = 'ntwrk' and e.type = 'blocked'

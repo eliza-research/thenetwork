@@ -206,6 +206,7 @@ describe.skipIf(!pgAvailable)("exchange-store safety authority, age-check fail, 
       edgeBlocked: randomUUID(),
       personBlocked: randomUUID(),
       reportHeld: randomUUID(),
+      ageCarryover: randomUUID(),
     };
 
     try {
@@ -249,6 +250,10 @@ describe.skipIf(!pgAvailable)("exchange-store safety authority, age-check fail, 
       await sql`
         insert into platform.report_safety_carryovers (app_id, origin_runtime_id, report_id, person_id)
         values ('ntwrk', 'ntwrk:nyc', 'rep-iso-1', ${people.reportHeld}::uuid)
+      `;
+      await sql`
+        insert into platform.age_check_carryovers (person_id, app_id)
+        values (${people.ageCarryover}::uuid, 'ntwrk')
       `;
 
       const wakeups = await scopedNtwrk(sql, tx => findIsoWakeupCandidates(tx, offer.item, NOW));
