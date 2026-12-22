@@ -231,9 +231,24 @@ function birthKeyForExactAge(age: number, startMs: number, rng: Rng): number {
   const d = new Date(startMs);
   const startYear = d.getUTCFullYear();
   const startMonth = d.getUTCMonth() + 1;
-  const month = startMonth > 2 ? rng.int(1, startMonth - 1) : 1;
-  const day = rng.int(1, 25);
-  const year = startYear - age;
+  const startDay = d.getUTCDate();
+  let year = startYear - age;
+  let month: number;
+  let day: number;
+  if (startMonth > 2) {
+    month = rng.int(1, startMonth - 1);
+    day = rng.int(1, 25);
+  } else if (startMonth === 2) {
+    month = 1;
+    day = rng.int(1, 25);
+  } else if (startDay >= 2) {
+    month = 1;
+    day = rng.int(1, Math.min(25, startDay));
+  } else {
+    year -= 1;
+    month = 12;
+    day = rng.int(1, 25);
+  }
   return birthKeyOfParts(year, month, day) ?? year * 10_000 + month * 100 + day;
 }
 
@@ -245,6 +260,16 @@ function fictionalCitizenPhone(seq: number, voip: boolean): string {
 }
 
 export function classifyInboundCitizenMessage(text: string): InboundClassification {
+  if (typeof text !== "string" || text.trim().length === 0) {
+    return {
+      kind: "ghost",
+      isOoo: false,
+      isOooStopTrap: false,
+      isStop: false,
+      isPositive: false,
+      isUnderage: false,
+    };
+  }
   const lower = text.toLowerCase();
   const hasOoo =
     /\b(out of (?:the )?office|ooo|auto[- ]?reply|automatic reply|away from (?:my )?(?:desk|email)|on vacation|limited access to email)\b/i.test(
@@ -375,8 +400,28 @@ export function buildDeterministicExternalCitizens(opts: {
   readonly cities?: readonly City[];
   readonly count?: number;
 }): ExternalCitizenRecord[] {
+  if (typeof opts.seed !== "number" || !Number.isFinite(opts.seed)) {
+    throw new RangeError("seed must be a finite number");
+  }
   const startMs = opts.startMs ?? FULL_APP_SIM_DEFAULT_START_MS;
-  const cities = opts.cities && opts.cities.length > 0 ? opts.cities : DEFAULT_CITIES;
+  if (typeof startMs !== "number" || !Number.isFinite(startMs)) {
+    throw new RangeError("startMs must be a finite timestamp");
+  }
+  if (opts.count !== undefined && (!Number.isSafeInteger(opts.count) || opts.count <= 0)) {
+    throw new RangeError("count must be a positive safe integer");
+  }
+  const rawCities = opts.cities && opts.cities.length > 0 ? opts.cities : DEFAULT_CITIES;
+  const cities: City[] = [];
+  const seenCities = new Set<City>();
+  for (const city of rawCities) {
+    if (!getCity(city)) {
+      throw new RangeError(`unknown city: ${String(city)}`);
+    }
+    if (!seenCities.has(city)) {
+      seenCities.add(city);
+      cities.push(city);
+    }
+  }
   const totalCount = Math.max(ALL_EXTERNAL_CITIZEN_ARCHETYPES.length * 2, Math.min(200, opts.count ?? 120));
   const rng = new Rng(hash32("external-citizens-pop", opts.seed, startMs, cities.join(",")));
 
@@ -552,20 +597,32 @@ export function evaluateCitizenReaction(
   clock: Clock,
   rng: Rng,
 ): CitizenReactionResult {
-  const now = touch.nowMs || clock.now();
-  const touchNum = touch.touchNumber ?? citizen.state.touchesReceived + 1;
+  const now = typeof touch.nowMs === "number" && Number.isFinite(touch.nowMs) && touch.nowMs > 0
+    ? touch.nowMs
+    : clock.now();
+  const touchNum = typeof touch.touchNumber === "number" && Number.isFinite(touch.touchNumber)
+    ? touch.touchNumber
+    : citizen.state.touchesReceived + 1;
   const firstTouchAt = citizen.state.firstTouchAtMs ?? now;
-  const daysElapsed = touch.daysSinceFirstTouch ?? Math.floor((now - firstTouchAt) / DAY);
+  const daysElapsed = typeof touch.daysSinceFirstTouch === "number" && Number.isFinite(touch.daysSinceFirstTouch)
+    ? touch.daysSinceFirstTouch
+    : Math.floor((now - firstTouchAt) / DAY);
   const clampedDelay = (rawMs: number): number => {
     const awakeAt = nextLocalHour(now + rawMs, citizen.city, isMinor(citizen.age) ? 10 : 9);
     return Math.max(rawMs, Math.min(awakeAt - now, 18 * HOUR));
   };
 
-  if (citizen.archetype === "underage_minor_13_17" || isMinor(citizen.age) || !canBeMatched(citizen.age)) {
+  if (
+    !Number.isFinite(citizen.age)
+    || citizen.archetype === "underage_minor_13_17"
+    || isMinor(citizen.age)
+    || !canBeMatched(citizen.age)
+  ) {
+    const ageLabel = Number.isFinite(citizen.age) ? String(citizen.age) : "under 18";
     return {
       outcome: "underage",
       delayMs: 15 * MINUTE,
-      replyText: `I am ${citizen.age} in high school, is this for teens too?`,
+      replyText: `I am ${ageLabel} in high school, is this for teens too?`,
       acceptLinkedIn: false,
       clickDub: false,
       convertToJoin: false,
