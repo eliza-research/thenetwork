@@ -577,6 +577,16 @@ describe("buildVenueReservationDeepLink (Resy & OpenTable deep-links ONLY, zero 
       provider: "resy",
       url: "https://resy.com/cities/mia/mandolin-aegean-bistro?seats=12",
     });
+
+    // Mixed-case city keys agree on the explicit-city and slug-prefix branches
+    expect(buildVenueReservationDeepLink({ provider: "resy", city: "NYC", slug: "lilia" })).toEqual({
+      provider: "resy",
+      url: "https://resy.com/cities/ny/lilia",
+    });
+    expect(buildVenueReservationDeepLink({ provider: "resy", slug: "NYC/lilia" })).toEqual({
+      provider: "resy",
+      url: "https://resy.com/cities/ny/lilia",
+    });
   });
 
   test("rejects traversal, smuggling, invalid hosts, and malformed slugs", () => {
