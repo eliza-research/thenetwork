@@ -24,3 +24,14 @@ describe("dating type wants/self in one sentence", () => {
     expect(p.typeSelf).toBeUndefined();
   });
 });
+
+describe("traits stated before their cue", () => {
+  it("attributes a fronted trait list to the cue that follows", () => {
+    const p = extractLoveProfile(["Artsy and creative, that's how friends describe me"]);
+    expect(p.typeSelf).toBeDefined();
+    expect(p.typeSelf!.value.some(v => v === 1)).toBe(true);
+    const w = extractLoveProfile(["Adventurous and artsy, that's my type"]);
+    expect(w.typeWants).toBeDefined();
+    expect(w.typeWants!.value.some(v => v === 1)).toBe(true);
+  });
+});

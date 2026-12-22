@@ -1026,18 +1026,24 @@ function readTypeTraits(t: string): { typeWants?: Cand<number[]>; typeSelf?: Can
     const text = s.text.replace(QUOTED_SPAN, " ");
     if (/\bwhat if\b/.test(text)) continue;
     let kind: "self" | "wants" | undefined;
+    // Traits can precede their cue ("Artsy and creative, that's how friends
+    // describe me"): buffer cue-less leading clauses and attribute them to
+    // the first cue in the sentence.
+    const pending: string[] = [];
     for (const clause of text.split(/,|\bbut\b|\band\b/)) {
       if (TYPE_SELF_CUE.test(clause) && !REPORTED_SPEECH.test(text)) kind = "self";
       else if (TYPE_WANTS_CUE.test(clause) && !THIRD_PARTY.test(text)) kind = "wants";
-      if (!kind) continue;
+      if (!kind) { pending.push(clause); continue; }
       const dims = kind === "self" ? selfDims : wantsDims;
       const before = dims.size;
-      TASTE_LEX.forEach((rx, i) => {
-        for (const m of all(rx, clause)) {
-          if (negated(clause, m.index, 4)) continue;
-          dims.add(i);
-        }
-      });
+      for (const part of [...pending.splice(0), clause]) {
+        TASTE_LEX.forEach((rx, i) => {
+          for (const m of all(rx, part)) {
+            if (negated(part, m.index, 4)) continue;
+            dims.add(i);
+          }
+        });
+      }
       if (dims.size > before) {
         if (kind === "self" && !selfAt) selfAt = s;
         if (kind === "wants" && !wantsAt) wantsAt = s;
