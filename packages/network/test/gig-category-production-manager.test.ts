@@ -1,0 +1,73 @@
+import { expect, test } from "vitest";
+import { isGigCommand, parseGigPosting } from "../src/gigs.ts";
+
+test("a production manager gig reads as event_staff like a bartender gig", () => {
+  expect(parseGigPosting("post a gig: need a production manager in Brooklyn, $50/hr").category).toBe("event_staff");
+  expect(parseGigPosting("post a gig: need production managers in Brooklyn, $50/hr").category).toBe("event_staff");
+  expect(parseGigPosting("post a gig: need a production-manager in Brooklyn, $50/hr").category).toBe("event_staff");
+  expect(parseGigPosting("post a gig: need production-managers in Brooklyn, $50/hr").category).toBe("event_staff");
+  expect(parseGigPosting("post a gig: need 2 production managers in Brooklyn, $50/hr")).toMatchObject({ category: "event_staff", slots: 2 });
+  expect(parseGigPosting("post a gig: need two production-managers in Brooklyn, $50/hr")).toMatchObject({ category: "event_staff", slots: 2 });
+  expect(parseGigPosting("post a gig: hiring a production manager in Brooklyn, $50/hr").category).toBe("event_staff");
+  expect(parseGigPosting("post a gig: hiring production managers in Brooklyn, $50/hr").category).toBe("event_staff");
+  expect(parseGigPosting("post a gig: hiring 2 production managers in Brooklyn, $50/hr")).toMatchObject({ category: "event_staff", slots: 2 });
+  expect(parseGigPosting("post a gig: hiring two production managers in Brooklyn, $50/hr")).toMatchObject({ category: "event_staff", slots: 2 });
+  expect(parseGigPosting("post a gig: looking for production managers in Brooklyn, $50/hr").category).toBe("event_staff");
+  expect(parseGigPosting("post a gig: looking for two production managers in Brooklyn, $50/hr")).toMatchObject({ category: "event_staff", slots: 2 });
+  expect(parseGigPosting("post a gig: need production managing in Brooklyn, $50/hr").category).toBe("event_staff");
+  expect(parseGigPosting("post a gig: need production-managing in Brooklyn, $50/hr").category).toBe("event_staff");
+  expect(parseGigPosting("post a gig: need production management in Brooklyn, $50/hr").category).toBe("event_staff");
+  expect(parseGigPosting("post a gig: need production-management in Brooklyn, $50/hr").category).toBe("event_staff");
+  expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
+});
+
+test("the worker requested determines the category and count", () => {
+  expect(parseGigPosting("post a gig: need 2 tutors, not a production manager")).toMatchObject({ category: "tutoring", slots: 2 });
+  expect(parseGigPosting("post a gig: need a tutor for three production managers").slots).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for two production managers").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for two production managers").slots).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for production managers").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for two production-managers").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for a production manager").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for production managing").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for production management").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no production managers needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no production managing needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no production-management needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need 2 tutors, not production management")).toMatchObject({ category: "tutoring", slots: 2 });
+  expect(parseGigPosting("post a gig: production managers are not needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: production managers aren't required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: production managers are no longer needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: a production manager is not required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: a production-manager isn't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: production managers not needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: production managers no longer required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: production managers will not be needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: production managers won't be required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: production management is not required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: production-managing isn't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: production managing is no longer required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: three production managers in Brooklyn aren't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: three production managers in Brooklyn aren't needed").slots).toBeUndefined();
+  expect(parseGigPosting("post a gig: production managers in New York are not required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: a production manager in Brooklyn isn't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a production managerx in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need production managingx in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need production in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a manager in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(isGigCommand("need a production manager in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("need production managers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("looking for production-managers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring a production manager in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring production managers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring 2 production managers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring two production managers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("need two production managers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("Need a production manager?")).toBe(false);
+});
+
+test("other gig categories are unchanged", () => {
+  expect(parseGigPosting("post a gig: need a welder in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
+});
