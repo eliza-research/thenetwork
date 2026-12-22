@@ -14,11 +14,26 @@ describe("planAgainOf no-noun positive idioms", () => {
     expect(planAgainOf("count me in, no changes")).toBe("yes");
     expect(planAgainOf("i'd do it again, no changes")).toBe("yes");
     expect(planAgainOf("yes, no complaints")).toBe("yes");
+    expect(planAgainOf("yes, no change needed")).toBe("yes");
+    expect(planAgainOf("yes, no rush")).toBe("yes");
   });
 
   test("the idiom alone is not a yes, and real refusals stay no", () => {
     expect(planAgainOf("no changes")).toBe("unclear");
+    expect(planAgainOf("no change needed")).toBe("unclear");
+    expect(planAgainOf("no objections")).toBe("unclear");
+    expect(planAgainOf("no issues")).toBe("unclear");
+    expect(planAgainOf("no problems")).toBe("unclear");
+    expect(planAgainOf("no worries")).toBe("unclear");
+    expect(planAgainOf("no rush")).toBe("unclear");
     expect(planAgainOf("no, no changes")).toBe("no");
     expect(planAgainOf("yes, no changes but not again")).toBe("no");
+    expect(planAgainOf("yes, no issues, but not again")).toBe("no");
+  });
+
+  test("a no-rush deferral does not affirm the repeat", () => {
+    expect(planAgainOf("yes, no rush to decide")).toBe("unclear");
+    expect(planAgainOf("yes, no rush to decide yet")).toBe("unclear");
+    expect(planAgainOf("no rush to decide")).toBe("unclear");
   });
 });
