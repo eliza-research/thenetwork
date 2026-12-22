@@ -35,6 +35,11 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("Need a mast maker?")).toBe(false);
 });
 
+test("hiring singular mastmaker form", () => {
+  expect(isGigCommand("hiring a mastmaker in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring a mast maker in Brooklyn, $50/hr")).toBe(true);
+});
+
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
