@@ -1536,6 +1536,201 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Yiddish counterpart feedback, read from one
+// table: every cue is rewritten to the canonical
+// English shape the readers below already read, so
+// "די באַגעגעניש איז געווען ווונדערבאַר",
+// "מיר האָבן זיך גלייך פֿאַרשטאַנען",
+// "מיר האָבן גאָרנישט געמיינזאַם",
+// "איך האָב זיך נישט באַקוועם געפֿילט",
+// "איך וויל דיך ווידער טרעפֿן" and
+// "איך וויל ana נישט ווידער טרעפֿן" land in the
+// same positive / negative / again / decline states
+// as their English forms. The text is NFC normalized
+// first and runs of whitespace collapse to one
+// space, so a double-spaced decline still declines,
+// while the space inside a two-word name is kept. A
+// name stands after "איך וויל" before "נישט" in
+// "איך וויל ana נישט ווידער טרעפֿן" / "איך וויל ana
+// נישט נאָך אַ מאָל זען", or after "מיט" in "איך
+// וויל זיך נישט ווידער טרעפֿן מיט ana" ("ana marie"
+// keeps the whole name), so a captured name is one
+// or two full Unicode tokens there, matched
+// literally and only that name: "josé" is never read
+// as "jos", declining "robin" never declines "rob",
+// and an internal hyphen is part of the name, so
+// declining "alpha-beta" never declines "beta" (or
+// "alpha") alone. Guards run first: gratitude
+// ("אַ דאַנק נאָך אַ מאָל" is thanks again, not a
+// repeat), a hedge ("איך בין נישט זיכער, איך וויל
+// דיך ווידער טרעפֿן", "אפֿשר וועלן מיר זיך ווידער
+// טרעפֿן", "איך בין נישט זיכער, איך וויל ana
+// ווידער טרעפֿן") and a negated negative ("די
+// באַגעגעניש איז נישט געווען לאַנגווייליק", "דו
+// ביסט נישט געווען גראָב") stay unread, matching
+// the English readers; a hedge prefix before a
+// meet-again cue never sets again, the hedge
+// consumes its repeat cue for a named counterpart
+// exactly as for an unnamed one, never swallows a
+// negated decline, and stops at a contrast-clause
+// boundary, so "איך בין נישט זיכער, אָבער איך וויל
+// דיך ווידער טרעפֿן" still reads as a yes. A
+// negated meet-again, with any refusal frame ("איך
+// וויל דיך נישט ווידער טרעפֿן", "איך האָב קיין
+// אינטערעס נישט זיך ווידער צו טרעפֿן"), is a
+// decline, never an again, and is matched before
+// the generic fallback, so praise plus refusal
+// still declines and declining ana never declines
+// marko. Praise and dislike stay anchored to the
+// meeting or the person, and the unrelated-subject
+// guard runs before any generic reading: a film as
+// subject with a feedback adjective ("דער פֿילם איז
+// געווען ווונדערבאַר" / "דער פֿילם איז געווען
+// שרעקלעך", "די קאַווע איז געווען גוט") is not
+// counterpart sentiment, and neither are food,
+// coffee, music, weather, a venue or its staff, and
+// a film or a sibling ("איך וויל מײַן ברודער נישט
+// ווידער טרעפֿן", or the affirmative "איך וויל מײַן
+// ברודער ווידער טרעפֿן") never flips the counterpart
+// on file. Chemistry praise ("מיר האָבן זיך גלייך
+// פֿאַרשטאַנען") rewrites to "really enjoyed", never
+// "we clicked", which the again reader reads as a
+// repeat. A body with no Yiddish marker is left
+// untouched. Word boundaries are Unicode
+// lookarounds, since \b is ASCII-only and never
+// fires around Hebrew-script letters.
+const YI_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:באַגעגעניש|שמועס|אָוונט|ווונדערבאַר|פֿאַנטאַסטיש|הנאה|געפֿאַלן|פֿאַרשטאַנען|געמיינזאַם|געמיינזאַמס|שמועסן|אונטערגעהאַלטן|פֿריילעך|באַקוועם|אומבאַקוועם|געגאַנגען|פֿריינטלעך|אומפֿריינטלעך|כעמיע|טיפּ|גראָב|שרעקלעך|לאַנגווייליק|אַטמאָספֿער|שטימונג|מאָדנע|מיטלמעסיק|טרעפֿן|געטראָפֿן|ווידער|דאַנק|זיכער|אפֿשר|אָבער|מאָרגן|ברודער|שוועסטער|פֿילם|קאַווע|עסן|מוזיק|וועטער|אָרט|פּערסאָנאַל|שטול|אינטערעס|גענוג|צווייטע|מיד|הונגעריק|אַרבעט|ליב|איך|דיך|מיר|דאָס|גרינג|רעדן|הערן|שיין|שלעכט)(?![\p{L}\p{M}])/u;
+const YI_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const YI_NAME_STOP = String.raw`(?:דיר|דו|עס|דער|די|דאָס|דעם|מײַן|ברודער|שוועסטער|פֿילם|מוזיק|קאַווע|עסן|דיך|זיך|מיט|נישט|ווידער|נאָך|מאָל|זען|טרעפֿן|איך|וויל|דאַנק|אפֿשר|אָבער|מאָרגן|באַגעגעניש|שמועס|אָוונט)`;
+const YI_NAME = String.raw`(?<name>(?!${YI_NAME_STOP}(?![\p{L}\p{M}]))${YI_WORD}(?: (?!${YI_NAME_STOP}(?![\p{L}\p{M}]))${YI_WORD})?)`;
+const YI_GUARDED_NAME = String.raw`(?:(?!${YI_NAME_STOP}(?![\p{L}\p{M}]))${YI_WORD}(?: (?!${YI_NAME_STOP}(?![\p{L}\p{M}]))${YI_WORD})?)`;
+const YI_NAMED_DECLINE_MEET = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])איך וויל ${YI_NAME} נישט ווידער טרעפֿן(?![\p{L}\p{M}])`,
+  "gu",
+);
+const YI_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])איך וויל ${YI_NAME} נישט נאָך אַ מאָל זען(?![\p{L}\p{M}])`,
+  "gu",
+);
+const YI_NAMED_DECLINE_WITH = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])איך וויל זיך נישט ווידער טרעפֿן מיט ${YI_NAME}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const YI_REPEAT_CUE = String.raw`(?:איך וויל דיך ווידער טרעפֿן|איך וויל דיך נאָך אַ מאָל זען|איך וואָלט דיך גערן ווידער געטראָפֿן|לאָמיר זיך ווידער טרעפֿן|איך האָף מיר וועלן זיך ווידער טרעפֿן|איך וויל ווידער שמועסן מיט דיר|לאָמיר דאָס נאָך אַ מאָל טאָן|איך וויל ${YI_GUARDED_NAME} ווידער טרעפֿן|איך וויל ${YI_GUARDED_NAME} נאָך אַ מאָל זען|איך וויל זיך ווידער טרעפֿן מיט ${YI_GUARDED_NAME})`;
+const YI_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "אַ דאַנק" reads as
+  // "thanks", which the again reader strips.
+  [/(?<![\p{L}\p{M}])(?:אַ דאַנק נאָך אַ מאָל|אַ גרויסן דאַנק נאָך אַ מאָל)(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:אַ גרויסן דאַנק|אַ דאַנק)(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary ("אָבער")
+  // and never swallowing a negated decline.
+  [/(?<![\p{L}\p{M}])אפֿשר וועלן מיר זיך ווידער טרעפֿן(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])איך בין נישט זיכער,? ${YI_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${YI_REPEAT_CUE},? אָבער איך בין נישט זיכער(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A sibling never flips the counterpart on file,
+  // as object of a decline or of an affirmative
+  // repeat.
+  [/(?<![\p{L}\p{M}])איך וויל מײַן (?:ברודער|שוועסטער) נישט ווידער טרעפֿן(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])איך וויל מײַן (?:ברודער|שוועסטער) ווידער טרעפֿן(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])איך וויל מײַן (?:ברודער|שוועסטער) נישט נאָך אַ מאָל זען(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])איך וויל מײַן (?:ברודער|שוועסטער) נאָך אַ מאָל זען(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])איך וויל דעם פֿילם נאָך אַ מאָל זען(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])איך וויל נישט הערן די מוזיק נאָך אַ מאָל(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as
+  // subject with a feedback adjective ("דער פֿילם
+  // איז געווען ווונדערבאַר" / "דער פֿילם איז געווען
+  // שרעקלעך", "די קאַווע איז געווען גוט"), food,
+  // weather, a venue or its staff is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])דער פֿילם איז געווען (?:ווונדערבאַר|שרעקלעך|לאַנגווייליק)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])די מוזיק איז געווען (?:ווונדערבאַר|שרעקלעך|לאַנגווייליק)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:די קאַווע|דאָס וועטער) איז געווען (?:גוט|שלעכט|ווונדערבאַר)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])דאָס עסן איז געווען (?:גוט|שלעכט)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])דער אָרט איז שיין(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])דאָס פּערסאָנאַל איז (?:פֿריינטלעך|גראָב|אומפֿריינטלעך)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])דער שטול איז אומבאַקוועם(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise
+  // of the counterpart: the object guard runs
+  // before any generic reading, for dislike as for
+  // praise.
+  [/(?<![\p{L}\p{M}])איך האָב ליב (?:די קאַווע|דעם פֿילם|די מוזיק|דאָס עסן)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])איך האָב נישט ליב (?:די קאַווע|דעם פֿילם|די מוזיק|דאָס עסן)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])(?:די באַגעגעניש|דער שמועס) איז נישט געווען לאַנגווייליק(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])דו ביסט נישט געווען גראָב(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])די שטימונג איז נישט געווען מאָדנע(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])(?:די באַגעגעניש|דער אָוונט) איז נישט געווען שרעקלעך(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  [/(?<![\p{L}\p{M}])איך האָב זיך נישט אומבאַקוועם געפֿילט(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again reads
+  // again=false, never again=true, and a named
+  // decline declines only that name.
+  [YI_NAMED_DECLINE_MEET, "don't want to meet them again"],
+  [YI_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [YI_NAMED_DECLINE_WITH, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:איך וויל דיך נישט ווידער טרעפֿן|איך וויל דיך נישט נאָך אַ מאָל זען|איך וויל זיך נישט ווידער טרעפֿן מיט דיר|איך האָב קיין אינטערעס נישט זיך ווידער צו טרעפֿן)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])איין מאָל איז גענוג(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])איך דאַרף נישט קיין צווייטע באַגעגעניש(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not
+  // my type. Negated positives run before the
+  // positive forms they contain.
+  [/(?<![\p{L}\p{M}])(?:עס איז נישט געווען קיין כעמיע|קיין כעמיע נישט|איך האָב קיין כעמיע נישט געפֿילט)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])(?:מיר האָבן גאָרנישט געמיינזאַם|מיר האָבן קיין געמיינזאַמס נישט)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])(?:מיר האָבן ווייניק געמיינזאַמס|מיר האָבן נישט קיין סך געמיינזאַמס)(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])דו ביסט נישט מײַן טיפּ(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:איך האָב קיין הנאה נישט געהאַט|עס האָט מיר נישט געפֿאַלן)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:דער שמועס איז נישט געגאַנגען|מיר האָבן זיך נישט פֿאַרשטאַנען)(?![\p{L}\p{M}])/gu, "didn't click"],
+  [/(?<![\p{L}\p{M}])דו ביסט געווען (?:גראָב|אומפֿריינטלעך)(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:די באַגעגעניש|דער שמועס) איז נישט געווען ווונדערבאַר(?![\p{L}\p{M}])/gu, "it wasn't great"],
+  [/(?<![\p{L}\p{M}])(?:די באַגעגעניש|דער שמועס|דער אָוונט) איז נישט געווען גוט(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  [/(?<![\p{L}\p{M}])(?:עס איז נישט גוט געגאַנגען|ס'איז נישט גוט געגאַנגען)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  // Negative: awkward, uncomfortable, boring,
+  // weird, meh. Bare adjectives stay anchored to
+  // the meeting or the person, so a self state
+  // ("איך בין מיד") or a chair never reads, and the
+  // film-subject guard above runs before the bare
+  // boring form.
+  [/(?<![\p{L}\p{M}])(?:איך האָב זיך נישט באַקוועם געפֿילט|איך האָב זיך אומבאַקוועם געפֿילט|איך האָב זיך נישט גוט געפֿילט מיט דיר)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:די באַגעגעניש|דער שמועס|דער אָוונט) איז געווען שרעקלעך(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:די באַגעגעניש|דער שמועס|דער אָוונט) איז געווען לאַנגווייליק(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])די אַטמאָספֿער איז געווען אומבאַקוועם(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])די שטימונג איז געווען מאָדנע(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])(?:די באַגעגעניש|דער שמועס) איז געווען מיטלמעסיק(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of
+  // the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which the
+  // again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:מיר האָבן זיך גלייך פֿאַרשטאַנען|מיר האָבן אַ סך געמיינזאַמס|איך האָב זיך באַקוועם געפֿילט מיט דיר)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:עס איז גרינג געווען צו שמועסן מיט דיר|גרינג צו רעדן מיט דיר)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:מיר האָבן זיך זייער גוט אונטערגעהאַלטן|ס'איז געווען זייער פֿריילעך)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:די באַגעגעניש|דער שמועס|דער אָוונט) איז געווען (?:ווונדערבאַר|פֿאַנטאַסטיש|זייער גוט)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:עס איז גוט געגאַנגען|ס'איז גוט געגאַנגען)(?![\p{L}\p{M}])/gu, "went well"],
+  [/(?<![\p{L}\p{M}])דו ביסט זייער (?:ליב|פֿריינטלעך|אינטערעסאַנט)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:איך האָב הנאה געהאַט|איך האָב אַ סך הנאה געהאַט|עס האָט מיר זייער געפֿאַלן|איך האָב זיך זייער גוט געפֿילט)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting, or
+  // doing it again. Named forms first, then the
+  // generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${YI_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function yiddishFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!YI_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(YI_NAMED_DECLINE_MEET, keep);
+    out = out.replace(YI_NAMED_DECLINE_SEE, keep);
+    out = out.replace(YI_NAMED_DECLINE_WITH, keep);
+  }
+  for (const [rx, repl] of YI_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1746,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = yiddishFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1799,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = yiddishFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
