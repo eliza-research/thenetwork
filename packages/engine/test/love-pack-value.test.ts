@@ -118,7 +118,7 @@ describe("lovePackValue stated answers, hidden dealbreakers, ceilings, and produ
       const regular = makeProfile(drinking, { values: { drinking } });
       expect(lovePackAnswersOf(regular).drinking).toBe("LoveHabitRegular");
     }
-    expect(lovePackAnswersOf(makeProfile("unstated")).drinking).toBe("LoveHabitUnstated");
+    expect(lovePackAnswersOf(makeProfile("unstated", { values: {} })).drinking).toBe("LoveHabitUnstated");
   });
 
   test("stated answer tables match exact permille factors and unstated answers apply small doubt", () => {
