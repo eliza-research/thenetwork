@@ -1026,20 +1026,28 @@ function readTypeTraits(t: string): { typeWants?: Cand<number[]>; typeSelf?: Can
     const text = s.text.replace(QUOTED_SPAN, " ");
     if (/\bwhat if\b/.test(text)) continue;
     let kind: "self" | "wants" | undefined;
+    // A negation in the cue clause carries into trait clauses that inherit
+    // the cue ("I don't click with adventurous, artsy people"): the second
+    // clause has no negation of its own but is still under the first.
+    let negatedCarry = false;
     // Traits can precede their cue ("Artsy and creative, that's how friends
     // describe me"): buffer cue-less leading clauses and attribute them to
     // the first cue in the sentence.
     const pending: string[] = [];
     for (const clause of text.split(/,|\bbut\b|\band\b/)) {
+      const cueHere =
+        (TYPE_SELF_CUE.test(clause) && !REPORTED_SPEECH.test(text)) ||
+        (TYPE_WANTS_CUE.test(clause) && !THIRD_PARTY.test(text));
       if (TYPE_SELF_CUE.test(clause) && !REPORTED_SPEECH.test(text)) kind = "self";
       else if (TYPE_WANTS_CUE.test(clause) && !THIRD_PARTY.test(text)) kind = "wants";
+      if (cueHere) negatedCarry = NEG.test(clause);
       if (!kind) { pending.push(clause); continue; }
       const dims = kind === "self" ? selfDims : wantsDims;
       const before = dims.size;
       for (const part of [...pending.splice(0), clause]) {
         TASTE_LEX.forEach((rx, i) => {
           for (const m of all(rx, part)) {
-            if (negated(part, m.index, 4)) continue;
+            if (negatedCarry || negated(part, m.index, 4)) continue;
             dims.add(i);
           }
         });

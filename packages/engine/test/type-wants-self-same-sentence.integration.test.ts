@@ -35,3 +35,15 @@ describe("traits stated before their cue", () => {
     expect(w.typeWants!.value.some(v => v === 1)).toBe(true);
   });
 });
+
+describe("negation carries into inherited trait clauses", () => {
+  it("does not count traits listed under a negated wants cue", () => {
+    const p = extractLoveProfile(["I don't click with adventurous, artsy people."]);
+    expect(p.typeWants).toBeUndefined();
+  });
+
+  it("does not count traits listed under a negated self cue", () => {
+    const p = extractLoveProfile(["Friends would not describe me as artsy, creative."]);
+    expect(p.typeSelf).toBeUndefined();
+  });
+});
