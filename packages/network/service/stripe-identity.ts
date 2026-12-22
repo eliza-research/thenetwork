@@ -345,7 +345,13 @@ export function verifyStripeIdentityWebhookSignature(
     return { ok: false, reason: "malformed_header" };
   }
   const timestampSec = Number(timestampStr);
-  if (!Number.isFinite(timestampSec) || Math.abs(nowMs - timestampSec * 1000) > toleranceMs) {
+  if (
+    !Number.isFinite(timestampSec)
+    || !Number.isFinite(nowMs)
+    || !Number.isFinite(toleranceMs)
+    || toleranceMs < 0
+    || Math.abs(nowMs - timestampSec * 1000) > toleranceMs
+  ) {
     return { ok: false, reason: "stale_timestamp" };
   }
 
@@ -434,7 +440,16 @@ export async function handleStripeIdentityWebhookEvent(opts: {
   }
 
   const existing = await store.getSession(sessionId);
-  const personId = session.metadata?.person_id?.trim() || existing?.personId || null;
+  const rawMetaPersonId = session.metadata && typeof session.metadata === "object"
+    ? (session.metadata as Record<string, unknown>).person_id
+    : undefined;
+  const metaPersonId = typeof rawMetaPersonId === "string" && rawMetaPersonId.trim()
+    ? rawMetaPersonId.trim()
+    : null;
+  if (existing?.personId && metaPersonId && existing.personId !== metaPersonId) {
+    throw new Error(`Stripe Identity session ${sessionId} metadata.person_id mismatch`);
+  }
+  const personId = existing?.personId || metaPersonId;
 
   const supported = event.type === "identity.verification_session.verified"
     || event.type === "identity.verification_session.requires_input"
@@ -457,9 +472,11 @@ export async function handleStripeIdentityWebhookEvent(opts: {
 
   // Idempotency: if this session already reached a terminal verified/failed_policy state
   // or we already processed this exact (eventId or eventType) transition, return without rewriting.
-  const alreadyTerminal = existing?.status === "verified" || existing?.status === "failed_policy";
+  const alreadyTerminal = existing?.status === "verified"
+    || existing?.status === "failed_policy"
+    || existing?.status === "canceled";
   const sameDelivery = (existing?.lastEventId !== undefined && existing.lastEventId === event.id)
-    || (existing?.lastEventType === event.type && (alreadyTerminal || existing.status === "canceled"));
+    || (existing?.lastEventType === event.type && alreadyTerminal);
 
   if (alreadyTerminal || sameDelivery) {
     const prevOutcome = existing?.outcome ?? "ignored_event";
@@ -473,7 +490,7 @@ export async function handleStripeIdentityWebhookEvent(opts: {
       verifiedAge: null,
       ageTag: prevOutcome === "verified_adult" || prevOutcome === "verified_minor"
         ? "verify:age:pass"
-        : alreadyTerminal ? "verify:age:fail" : null,
+        : existing?.status === "failed_policy" ? "verify:age:fail" : null,
       livenessTag: prevOutcome === "verified_adult" || prevOutcome === "verified_minor"
         ? "verify:liveness:pass"
         : prevOutcome === "under_13" ? "verify:liveness:fail" : null,
@@ -909,7 +926,11 @@ export async function handleStripeIdentityHttpRequest(
     if (raw === null) return jsonResponse({ error: "payload_too_large" }, 413);
     let body: Record<string, unknown>;
     try {
-      body = raw.trim() ? (JSON.parse(raw) as Record<string, unknown>) : {};
+      const parsed: unknown = raw.trim() ? JSON.parse(raw) : {};
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return jsonResponse({ error: "invalid_json" }, 400);
+      }
+      body = parsed as Record<string, unknown>;
     } catch {
       return jsonResponse({ error: "invalid_json" }, 400);
     }
@@ -1015,12 +1036,8 @@ export function createPgStripeIdentityStore(
 ): StripeIdentityStore {
   const networkSql = typeof sqlOrOpts === "function" ? sqlOrOpts : sqlOrOpts.networkSql;
   const platformSql = typeof sqlOrOpts === "function" ? sqlOrOpts : (sqlOrOpts.platformSql ?? sqlOrOpts.networkSql);
-  const sessions = new Map<string, VerificationSessionRecord>();
-
   return {
     async getSession(sessionId: string): Promise<VerificationSessionRecord | undefined> {
-      const cached = sessions.get(sessionId);
-      if (cached) return cached;
       const rows = await networkSql.begin(async tx => {
         await tx`select set_config('app.app_id', ${STRIPE_SESSION_EVENT_APP}, true)`;
         return tx<{ payload: VerificationSessionRecord | string }[]>`
@@ -1035,7 +1052,6 @@ export function createPgStripeIdentityStore(
       const parsed = typeof row.payload === "string"
         ? (JSON.parse(row.payload) as VerificationSessionRecord)
         : row.payload;
-      sessions.set(sessionId, parsed);
       return parsed;
     },
 
@@ -1050,7 +1066,6 @@ export function createPgStripeIdentityStore(
             (${STRIPE_SESSION_EVENT_APP}, ${new Date(record.updatedAtMs)}, 'engine', ${record.personId},
              ${STRIPE_SESSION_EVENT_TYPE}, ${STRIPE_SESSION_EVENT_TYPE}, ${record.sessionId}, ${payloadJson}::jsonb)`;
       });
-      sessions.set(record.sessionId, record);
     },
 
     async listMembersForPerson(personId: string): Promise<readonly MemberVerificationTarget[]> {
