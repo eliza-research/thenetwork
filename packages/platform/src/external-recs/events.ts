@@ -1059,7 +1059,7 @@ export function singlesEventPassesRedLines(
   return eventPassesRedLines(candidate, redLines, city);
 }
 
-const SINGLES_EVENT_RE = /\b(?:singles|speed[- ]?dat(?:ing|e)|dating\s+(?:mixer|event|night|party|social|walk|run)|matchmaking|pitch[- ]?a[- ]?friend|lock\s+and\s+key|looking\s+for\s+love|single\s+(?:professionals|mixer|night|social|walk|run|dinner|happy\s+hour|ladies|men|women|(?:and|&)\s+mingle))\b/i;
+const SINGLES_EVENT_RE = /\b(?:singles|speed[- ]?dat(?:ing|e)|dating\s+(?:mixer|event|night|party|social|walk|run)|matchmaking|pitch[- ]?a[- ]?friend|lock\s+and\s+key|looking\s+for\s+love|single(?:['’]s)?[\s-]+(?:professionals|mixer|night|social|walk|run|dinner|happy\s+hour|ladies|men|women|(?:and|&)\s+mingle))\b/i;
 
 export function isSinglesEventCandidate(
   candidate: Pick<RawExternalCandidate, "title" | "summary" | "tags">,

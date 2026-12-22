@@ -84,6 +84,23 @@ describe("strict singles filter: bare single is not a singles event", () => {
       }),
     ).toBe(true);
     expect(
+      isSinglesEventCandidate({ title: "Single Night", summary: "", tags: [] }),
+    ).toBe(true);
+    expect(
+      isSinglesEventCandidate({
+        title: "Single-Night Social",
+        summary: "",
+        tags: [],
+      }),
+    ).toBe(true);
+    expect(
+      isSinglesEventCandidate({
+        title: "Single's Night Out",
+        summary: "",
+        tags: [],
+      }),
+    ).toBe(true);
+    expect(
       isSinglesEventCandidate({
         title: "NYC React Builders Meetup",
         summary: "Lightning talks",
