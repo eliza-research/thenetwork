@@ -58,6 +58,14 @@ describe("love plan hardening", () => {
     expect(plan!.activity).toBe("coffee");
     // Profile lowNoise red-line must propagate even without memberPrefs override
     expect(plan!.venueRecord?.id).toBe("v-quiet-cafe");
+
+    // With only a loud venue available, lowNoise red-line must exclude it (fails on base where lowNoise is dropped)
+    const loudOnlyPlan = planFirstDate(a, b, ["nyc"], undefined, {
+      city: "nyc",
+      venues: [loudCafe],
+    });
+    expect(loudOnlyPlan).not.toBeNull();
+    expect(loudOnlyPlan!.venueRecord).toBeUndefined();
   });
 
   it("fails closed in planFromInput on non-finite now or malformed safetyHolds bounds", () => {
@@ -77,6 +85,8 @@ describe("love plan hardening", () => {
     } as unknown as EngineInput;
     expect(planFromInput(baseInput, "m-1" as MemberId, "m-2" as MemberId, ["nyc"])).toBeNull();
     expect(planFromInput({ ...baseInput, now: Number.NaN, safetyHolds: [] }, "m-1" as MemberId, "m-2" as MemberId, ["nyc"])).toBeNull();
+    expect(planFromInput({ ...baseInput, safetyHolds: [null] as unknown as EngineInput["safetyHolds"] }, "m-1" as MemberId, "m-2" as MemberId, ["nyc"])).toBeNull();
+    expect(planFromInput({ ...baseInput, safetyHolds: "bad" as unknown as EngineInput["safetyHolds"] }, "m-1" as MemberId, "m-2" as MemberId, ["nyc"])).toBeNull();
   });
 
   it("requires strict boolean photoConsent in probePhotoRefs and handles malformed photoIds", () => {

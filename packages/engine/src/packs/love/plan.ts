@@ -203,7 +203,9 @@ export function planFromInput(
     return (from === aId && to === bId) || (from === bId && to === aId);
   });
   if (!Number.isFinite(input.now)) return null;
+  if (input.safetyHolds !== undefined && !Array.isArray(input.safetyHolds)) return null;
   const held = input.safetyHolds?.some(hold => {
+    if (!hold || typeof hold !== "object" || typeof hold.memberId !== "string") return true;
     const id = canonical(hold.memberId);
     if (id !== aId && id !== bId) return false;
     if (!Number.isFinite(hold.from)) return true;
