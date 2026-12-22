@@ -76,4 +76,17 @@ describe("staff gig city follows its area", () => {
     expect(r.status).toBe(200);
     expect(saved()).toMatchObject({ area: "chinatown", city: "la" });
   });
+
+  test("a Chinatown edit keeps the stored LA market", async () => {
+    const previous: GigPosting = {
+      ...base, rateUnit: "fixed", mode: "onsite", category: "dev_design", id: "gig-1",
+      area: "echo_park", city: "la", skills: [], slots: 1, status: "active",
+      createdAt: NOW - 1000, updatedAt: NOW - 1000,
+    };
+    const { post, saved } = routes(previous);
+    const response = await post({ id: previous.id, ownerId: previous.ownerId, area: "  CHINATOWN  " });
+    expect(response.status).toBe(200);
+    const tags = gigFacts(saved()!).facets.flatMap(facet => facet.tags);
+    expect(tags.filter(tag => tag.startsWith("career:market:"))).toEqual(["career:market:la"]);
+  });
 });
