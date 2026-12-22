@@ -278,6 +278,8 @@ export interface RuntimeHost {
   notificationCurrent?(id: string): Promise<boolean>;
   notificationHandoffUrl?(id: string, body: string): Promise<string | undefined>;
   notificationClaimCurrent?(tx: SQL, row: QueueRow): Promise<boolean>;
+  /** True when any mounted lane runtime (friendship/love/career) has matching live in `city` (or any city). */
+  anyLaneMatchingLive?(city?: string): boolean;
   /** After a tick that ran on this instance (the review SLA alerts, the weekly bias monitor). Errors are logged; the tick still counts. */
   afterTick?(rt: NetworkRuntime): Promise<void>;
 }
@@ -2880,7 +2882,7 @@ export class NetworkRuntime {
       });
       if (ready.phase !== "ContextReady") return null;
       const present = presentInCity(snapshot, member.id, isCity(this.city) ? this.city : "nyc", snapshot.now, snapshot.now + 6 * DAY);
-      const matchingOpen = present && (this.matchingAllowed || this.city === "nyc");
+      const matchingOpen = present && (this.matchingAllowed || this.city === "nyc" || (this.app.id === "ntwrk" && !!this.host.anyLaneMatchingLive?.(this.city)));
       const ageEligible = canBeMatched(await accounts.lowestAge(e164, binding.person));
       await this.importStored();
       const storedState = this.net.exportState();
