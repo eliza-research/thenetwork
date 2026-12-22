@@ -191,16 +191,12 @@ function edgeActiveInLane(lanes: readonly TagLaneContext[] | undefined, lane: Ta
 function partnerSatisfiesTag(
   requiredTagId: string,
   partnerOwn: readonly StructuredTagRecord[],
-  lane: TagLaneContext,
 ): boolean {
+  // A complementary tag pairs well with the required tag; it does not
+  // substitute for it. Seeking a technical cofounder is not satisfied by a
+  // GTM cofounder, and seeking a drummer is not satisfied by a guitarist.
   for (const p of partnerOwn) {
     if (tagSubsumes(requiredTagId, p.tagId)) return true;
-  }
-  for (const edge of complementsOf(requiredTagId)) {
-    if (!edgeActiveInLane(edge.lanes, lane)) continue;
-    for (const p of partnerOwn) {
-      if (tagSubsumes(edge.dst, p.tagId)) return true;
-    }
   }
   return false;
 }
@@ -248,7 +244,7 @@ function checkDirectionalHardFilters(
 
     // 2. Hard must-have (wants / seeks)
     if (SEEK_POLARITIES.has(s.polarity) && s.filterMode === "hard") {
-      const satisfied = partnerSatisfiesTag(s.tagId, partnerOwn, lane);
+      const satisfied = partnerSatisfiesTag(s.tagId, partnerOwn);
       if (!satisfied) {
         if (strictLane || s.facet === "language") return "tag_must_have_missing";
         const partnerSameFacet = partnerOwn.some(p => p.facet === s.facet);
