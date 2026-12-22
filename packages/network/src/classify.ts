@@ -1571,6 +1571,235 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Pipil (Nawat, western El Salvador)
+// counterpart feedback, read from one
+// table: every cue is rewritten to the
+// canonical English shape the readers
+// below already read, so "suhsul yek",
+// "yek taketza iwan takat", "tesu ikniw",
+// "kukuya nemi", "senpa itta" and
+// "tesu senpa itta ana" land in the same
+// positive / negative / again / decline
+// states as their English forms. The
+// text is NFC normalized first and runs
+// of whitespace collapse to one space,
+// so a double-spaced decline still
+// declines, while the space inside a
+// two-word name is kept. Pipil is the
+// Nahuan (Uto-Aztecan) language of
+// western El Salvador, checked against
+// Campbell's Pipil grammar/dictionary
+// and King's Nawat materials in the
+// IRIN orthography (k, w, sh, tz), and
+// its forms differ from Huastec alwa' /
+// yab / tayej and from Classical Nahuatl
+// tl- forms (takat, not tlacatl; apan
+// river beside at water, not atl): good
+// is "yek" (kalansin, beautiful/lovely,
+// in "kalansin takat"), with preposed
+// "suhsul" (very) as intensifier
+// ("suhsul yek", very good), feeling
+// well is "yek nemi" (from "nemi", be /
+// live, as in "ninemi yek", I am well)
+// and shared gladness "yek pajpaki"
+// (from "pajpaki", happy, the
+// reduplicated form of "paki", laugh /
+// be happy), so a sick feeling is
+// "kukuya nemi" (from "kukuya", pain /
+// hurt), negation is preposed "tesu"
+// (no, not; also "te") with no suffix
+// ("tesu yek" not good; "tesu ikniw" no
+// friend/companion, from "ikniw"
+// brother/friend; bare "tesu senpa" no
+// again), the hedge is "weli" (can /
+// maybe), and the return word "senpa"
+// (once, again) is preposed before the
+// verb ("senpa itta ana", see Ana again,
+// from "itta" see; "senpa taketza iwan
+// ana"), so a decline is "tesu senpa
+// itta ana" / "tesu senpa taketza iwan
+// ana" (from "taketza", he talks, and
+// comitative "iwan", with), the name is
+// the bare object after "itta" or after
+// "iwan", praise of the person can also
+// be "yek takat" (a good man/person,
+// from "takat" man), distinct from
+// "pajpaki takat" (a happy person),
+// thanks is "tasujkamati" (thank you),
+// and the contrast conjunction is the
+// borrowed "pero" (but), so a captured
+// name is one or two full Unicode
+// tokens, matched literally and only
+// that name: "jose" is never read as
+// "kwalani" (angry), declining "robin"
+// never declines "rob", and an internal
+// hyphen is part of the name, so
+// declining "alpha-beta" never declines
+// "beta" (or "alpha") alone. Guards run
+// first: gratitude ("tasujkamati" is
+// thanks, not a repeat; "senpa
+// tasujkamati" is thanks again), a
+// hedge ("weli, senpa itta", maybe) and
+// a negated negative ("tesu kukuya
+// nemi", "tesu kwalani takat", from
+// "kwalani" angry) stay unread, matching
+// the English readers; a hedge prefix
+// before a meet-again cue never sets
+// again, the hedge consumes its repeat
+// cue for a named counterpart exactly as
+// for an unnamed one, never swallows a
+// negated decline, and stops at a
+// contrast-clause boundary, so "weli,
+// pero senpa itta" still reads as a
+// yes. A negated meet-again, with any
+// refusal frame ("tesu senpa itta",
+// "tesu senpa taketza iwan takat",
+// "tesu senpa"), is a decline, never an
+// again, and is matched before the
+// generic fallback, so praise plus
+// refusal still declines and declining
+// ana never declines marko. Praise and
+// dislike stay anchored to the meeting
+// or the person, and the unrelated-
+// subject guard runs before any generic
+// reading: writing as subject with a
+// feedback adjective ("amat yek" /
+// "amat tesu yek", "tamal yek") is not
+// counterpart sentiment, and neither are
+// food ("tamal", tortilla), a river
+// ("apan"), a flower ("shuchit"), a
+// house ("kal", "takat tamal kal") or
+// its people, work ("tekiti"), and
+// writing or a parent ("tesu senpa itta
+// nunan", kin "nunan" my mother and
+// "nuteku" my father, or the affirmative
+// "senpa itta nunan") never flips the
+// counterpart on file. Chemistry praise
+// ("yek pajpaki", glad together)
+// rewrites to "really enjoyed", never
+// "we clicked", which the again reader
+// reads as a repeat. A body with no
+// Pipil marker is left untouched. Word
+// boundaries are Unicode lookarounds,
+// since the ASCII boundary never fires
+// around accented letters.
+const PIP_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:pipil|nawat|tasujkamati|yek pajpaki|yek nemi|nemi|taketza|takat|pajpaki|tayuwa|musta|tekiti|shuchit|suhsul|kalansin|yek|amat|tamal|apan|kukuya|ikniw|weli|senpa|itta|iwan|achi|kal|tesu)(?![\p{L}\p{M}])/u;
+const PIP_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const PIP_NAME_STOP = String.raw`(?:nunan|nuteku|amat|tamal|apan|shuchit|tasujkamati|pero|senpa|iwan|yek|takat|suhsul|tesu|itta|taketza|kwalani|kalansin|pajpaki)`;
+const PIP_NAME = String.raw`(?<name>(?!${PIP_NAME_STOP}(?![\p{L}\p{M}]))${PIP_WORD}(?: (?!${PIP_NAME_STOP}(?![\p{L}\p{M}]))${PIP_WORD})?)`;
+const PIP_GUARDED_NAME = String.raw`(?:(?!${PIP_NAME_STOP}(?![\p{L}\p{M}]))${PIP_WORD}(?: (?!${PIP_NAME_STOP}(?![\p{L}\p{M}]))${PIP_WORD})?)`;
+const PIP_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])tesu senpa itta ${PIP_NAME}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const PIP_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])tesu senpa taketza iwan ${PIP_NAME}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const PIP_REPEAT_CUE = String.raw`(?:senpa itta ${PIP_GUARDED_NAME}|senpa taketza iwan ${PIP_GUARDED_NAME}|senpa itta|senpa taketza iwan(?: takat)?)`;
+const PIP_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "tasujkamati"
+  // reads as "thanks", which the again reader
+  // strips.
+  [/(?<![\p{L}\p{M}])senpa tasujkamati(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])tasujkamati(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named
+  // or unnamed: a hedge prefix before a
+  // meet-again cue consumes its repeat cue
+  // within its own clause, stopping at a
+  // contrast-clause boundary ("pero") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])weli,? ${PIP_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${PIP_REPEAT_CUE},? pero weli(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A parent never flips the counterpart on
+  // file, as object of a decline or of an
+  // affirmative repeat.
+  [/(?<![\p{L}\p{M}])tesu senpa itta (?:nunan|nuteku)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])senpa itta (?:nunan|nuteku)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])tesu senpa taketza iwan (?:nunan|nuteku)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])senpa taketza iwan (?:nunan|nuteku)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:tesu senpa itta amat|senpa itta amat)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:tesu senpa taketza iwan shuchit|senpa taketza iwan shuchit)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: writing as
+  // subject with a feedback adjective
+  // ("amat yek" / "amat tesu yek
+  //", "tamal yek"), food, water,
+  // a house or its people is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])(?:amat|shuchit|tamal|apan|kal) (?:suhsul yek|yek|tesu yek|kalansin|kukuya)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])takat tamal kal (?:suhsul yek|yek|tesu yek)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the food, writing or flower is not
+  // praise of the counterpart: the object guard
+  // runs before any generic reading, for
+  // dislike as for praise.
+  [/(?<![\p{L}\p{M}])yek (?:tamal|amat|apan|shuchit)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])tesu yek (?:tamal|amat|apan|shuchit)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape
+  // the negation reader reads.
+  [/(?<![\p{L}\p{M}])tesu kukuya nemi(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])tesu kwalani takat(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again
+  // reads again=false, never again=true, and a
+  // named decline declines only that name.
+  [PIP_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [PIP_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])tesu senpa itta(?: takat)?(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])tesu senpa taketza iwan(?: takat)?(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])tesu itta(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])senpa tesu itta(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])tesu senpa(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common,
+  // not my type. Negated positives run before
+  // the positive forms they contain.
+  [/(?<![\p{L}\p{M}])tesu yek taketza iwan takat(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])tesu ikniw(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])achi ikniw(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])tesu yek pajpaki(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])tesu yek takat(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:suhsul )?kwalani takat(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:tesu yek nemi|tesu yek)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  [/(?<![\p{L}\p{M}])tesu kalansin(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  // Negative: awkward, uncomfortable, painful,
+  // meh. Bare adjectives stay anchored to the
+  // meeting or the person, so a workday
+  // ("tekiti") or a house never reads, and
+  // the writing-subject guard above runs before
+  // the bare awkward form.
+  [/(?<![\p{L}\p{M}])(?:suhsul )?kukuya nemi(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:suhsul kukuya|kukuya)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:suhsul )?tayuwa(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])achi yek(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise
+  // of the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which
+  // the again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])yek pajpaki(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:suhsul yek|yek) taketza iwan takat(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:suhsul yek nemi|yek nemi)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:suhsul yek takat|yek takat)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:suhsul kalansin takat|kalansin takat)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:suhsul yek|yek)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:suhsul pajpaki takat|pajpaki takat)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting,
+  // or doing it again. Named forms first, then
+  // the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${PIP_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function pipilFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!PIP_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(PIP_NAMED_DECLINE_SEE, keep);
+    out = out.replace(PIP_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of PIP_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1586,7 +1815,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = pipilFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1639,7 +1868,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = pipilFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
