@@ -111,6 +111,22 @@ describe("Luma owned-calendar venue label", () => {
     expect(candidate.venue).toBe("Bedford Clay Studio");
   });
 
+  test("a venue name starting with a number keeps its label", async () => {
+    for (const venue of ["5 Points Gallery", "3 Legged Dog Theater", "2 Beans Cafe"]) {
+      const { candidate, clock } = await fetchOne({
+        city: "New York",
+        full_address: `${venue}, Brooklyn, NY 11211`,
+      });
+      expect(candidate.venue).toBe(venue);
+      expect(screenExternalRecommendation(candidate, "nyc", clock).ok).toBe(true);
+    }
+    const { candidate } = await fetchOne({
+      city: "New York",
+      full_address: "5 Points Ave, Brooklyn, NY 11211",
+    });
+    expect(candidate.venue).toBe("Brooklyn");
+  });
+
   test("an empty full_address falls through to city_state", async () => {
     const { candidate } = await fetchOne({
       city: "New York",

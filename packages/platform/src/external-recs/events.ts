@@ -399,7 +399,13 @@ function lumaVenueLabel(
       .find(
         segment =>
           segment.length > 0 &&
-          !/^\d+(?:[-/]\d+)?[A-Za-z]?\s+\S/.test(segment) &&
+          !(
+            /^\d+(?:[-/]\d+)?[A-Za-z]?\s+\S/.test(segment) &&
+            !(
+              /\b(?:gallery|theater|theatre|cafe|café|studio|museum|hall|club|bar|center|centre|space|house|garden|market|bookstore|bakery|restaurant|brewery|winery|hotel|loft|warehouse|church|library|school|gym)$/i.test(segment) &&
+              !/\b(?:ave|avenue|st|street|blvd|boulevard|rd|road|dr|drive|ln|lane|pl|place|ct|court|hwy|highway|pkwy|parkway|sq|square|ter|terrace|trl|trail|way|broadway)\b/i.test(segment)
+            )
+          ) &&
           !/\b(?:ave|avenue|st|street|blvd|boulevard|rd|road|dr|drive|ln|lane|pl|place|ct|court|hwy|highway|pkwy|parkway|sq|square|ter|terrace|trl|trail|way)\.?\s+\d+(?:[-/]\d+)?[A-Za-z]?$/i.test(segment) &&
           !/^p\.?\s*o\.?\s+box\b/i.test(segment) &&
           !/^(?:suite|ste\.?|unit|apt\.?|apartment|rm\.?|room|fl\.?|floor|level|dept\.?|bldg\.?)\s*#?\s*[A-Za-z0-9][A-Za-z0-9-]*$/i.test(segment) &&
