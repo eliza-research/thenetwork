@@ -24,3 +24,12 @@ describe("don't smoke with a non-cigarette object", () => {
     expect(extractLoveProfile(["I smoke, actually I don't smoke"]).values.smoking?.value).toBe("never");
   });
 });
+
+describe("nested negated statements are not corrections", () => {
+  it("not very religious stays 1, and don't drink coffee keeps social drinking", () => {
+    expect(extractLoveProfile(["I'm not very religious"]).values.religionImportance?.value).toBe(1);
+    expect(extractLoveProfile(["I drink socially, but I don't drink coffee"]).values.drinking?.value).toBe("social");
+    expect(extractLoveProfile(["I drink socially, actually I don't drink"]).values.drinking?.value).toBe("never");
+    expect(extractLoveProfile(["I drink socially, actually I don't drink alcohol"]).values.drinking?.value).toBe("never");
+  });
+});
