@@ -35,7 +35,7 @@ import {
 } from "../../core/src/generated/lovePackValue.ts";
 import { LOVE_DEFAULT_OPTIONS } from "../src/packs/love/options.ts";
 import type { LoveProfile } from "../src/packs/love/profile.ts";
-import { lovePackValue } from "../src/packs/love/score.ts";
+import { lovePackAnswersOf, lovePackValue } from "../src/packs/love/score.ts";
 
 const alignedAnswers: LovePackAnswers = {
   goal: "LoveGoalLongTerm",
@@ -106,6 +106,13 @@ function makeProfile(id: string, overrides: Partial<LoveProfile> = {}): LoveProf
 }
 
 describe("lovePackValue stated answers, hidden dealbreakers, ceilings, and product", () => {
+  test("the drinking:none answer reads as never, matching the non-drinker tag vocabulary", () => {
+    const none = makeProfile("none", { values: { drinking: "none" } });
+    const social = makeProfile("social", { values: { drinking: "social" } });
+    expect(lovePackAnswersOf(none).drinking).toBe("LoveHabitNever");
+    expect(lovePackAnswersOf(social).drinking).toBe("LoveHabitOccasional");
+  });
+
   test("stated answer tables match exact permille factors and unstated answers apply small doubt", () => {
     expect(loveGoalFactor("LoveGoalLongTerm", "LoveGoalLongTerm")).toBe(1000);
     expect(loveGoalFactor("LoveGoalCasual", "LoveGoalLongTerm")).toBe(600);
