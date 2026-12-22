@@ -52,3 +52,7 @@ test("postposed refusal without copula does not supply category", () => {
   expect(parseGigPosting("post a gig: need 2 tutors, fire breathers not needed").category).toBe("tutoring");
   expect(parseGigPosting("post a gig: fire breathers not required").category).toBeUndefined();
 });
+
+test("bare no-longer refusal does not supply category", () => {
+  expect(parseGigPosting("post a gig: need 2 tutors, fire breathers no longer required").category).toBe("tutoring");
+});
