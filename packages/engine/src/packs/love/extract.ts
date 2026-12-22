@@ -993,14 +993,24 @@ function readFree(t: string, asked: OnboardField | undefined): { add: Cand<Slot>
     for (const clause of s.text.split(/\b(?:so|while|whereas)\b/)) {
       const at = s.start + s.text.indexOf(clause, off);
       off = s.text.indexOf(clause, off) + clause.length;
-      let head = clause, rest = "";
-      const ex = /\b(?:except|but not|other than|besides|not|but(?=\s+(?:mon|tue|wed|thu|fri|sat|sun)))\b([^,]*)/.exec(clause);
-      if (ex) { head = clause.slice(0, ex.index) + " " + clause.slice(ex.index + ex[0].length); rest = ex[1]!; }
-      const busy = /\b(?:i work|working|busy|booked|slammed)\b/.test(head);
-      if (busy) { remove.push(...slotsIn(head)); continue; }
-      if (!(asked === "free" || FREE_CTX.test(head))) continue;
-      for (const slot of slotsIn(head)) add.push({ value: slot, start: at, end: at + clause.trimEnd().length, conf: 0.85 });
-      if (rest) remove.push(...slotsIn(rest));
+      // A contrast can name a busy day and a free day in one clause
+      // ("busy weekdays but free weekends"); judge each half on its own
+      // so the busy half cannot swallow the free half.
+      for (const part of clause.split(/\s*,?\s*\bbut\b\s*|[,;]\s*(?=(?:i am |i'm |im |i )?(?:busy|free|available|working|booked|slammed)\b)/)) {
+        let head = part, rest = "";
+        const ex = /\b(?:except|but not|other than|besides|not|but(?=\s+(?:mon|tue|wed|thu|fri|sat|sun)))\b([^,]*)/.exec(part);
+        if (ex) { head = part.slice(0, ex.index) + " " + part.slice(ex.index + ex[0].length); rest = ex[1]!; }
+        const busy = /\b(?:i work|working|busy|booked|slammed)\b/.test(head);
+        if (busy) { remove.push(...slotsIn(head)); continue; }
+        if (!(asked === "free" || FREE_CTX.test(head))) {
+          // A bare first-person refusal half ("not free Sunday but free
+          // Saturday") still retracts its slots.
+          if (rest && /^\s*(?:i am|i'm|im|i|just|only)?\s*$/.test(head)) remove.push(...slotsIn(rest));
+          continue;
+        }
+        for (const slot of slotsIn(head)) add.push({ value: slot, start: at, end: at + clause.trimEnd().length, conf: 0.85 });
+        if (rest) remove.push(...slotsIn(rest));
+      }
     }
   }
   return { add: add.filter(c => !remove.includes(c.value)), remove };

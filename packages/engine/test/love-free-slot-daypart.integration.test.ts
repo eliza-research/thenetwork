@@ -29,3 +29,14 @@ test("a stated day part stays with its day group in free slots", () => {
   expect(freeSlots(["I am free weekday mornings, and evenings"])).toEqual(weeknights);
   expect(freeSlots(["I am free weekend mornings, and evenings"])).toEqual(["sat_day", "sat_eve", "sun_day", "sun_eve"]);
 });
+
+test("a busy day named with a free day keeps the free day", () => {
+  const weekend = ["sat_day", "sat_eve", "sun_day", "sun_eve"];
+  expect(freeSlots(["I am busy weekdays but free weekends"])).toEqual(weekend);
+  expect(freeSlots(["I am free weekends but busy weekdays"])).toEqual(weekend);
+  expect(freeSlots(["I work weekdays, free weekends"])).toEqual(weekend);
+  expect(freeSlots(["free weekends, busy weekdays"])).toEqual(weekend);
+  expect(freeSlots(["I am busy Monday but free Tuesday evening"])).toEqual(["tue_eve"]);
+  expect(freeSlots(["I am not free Sunday but free Saturday"])).toEqual(["sat_day", "sat_eve"]);
+  expect(freeSlots(["I am free weekends, mornings and evenings"])).toEqual(weekend);
+});
