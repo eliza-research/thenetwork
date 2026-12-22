@@ -490,7 +490,7 @@ function normalizeHandleValue(trimmed: string, platform: string | undefined): st
 
   const cleanHandle = value.replace(/^@+/, "").replace(/\/+$/, "").toLowerCase();
   if (!HANDLE_RE.test(cleanHandle) || HANDLE_RESERVED.has(cleanHandle)) return null;
-  const cleanPlatform = platform ?? derived;
+  const cleanPlatform = wanted ?? derived;
   return cleanPlatform ? `${cleanPlatform}:${cleanHandle}` : cleanHandle;
 }
 
