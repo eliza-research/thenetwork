@@ -188,24 +188,35 @@ export async function queryGtmSupplyDeficits(
   const normalizedCity = opts.city?.trim().toLowerCase() || null;
   const targetApps: readonly AppId[] = opts.app ? [opts.app] : ["love", "friendship", "career", "ntwrk"];
   const waitingCutoff = new Date(nowMs - WAITING_LOOKBACK_DAYS * 86_400_000);
+  const ageAsOf = new Date(Number.isFinite(nowMs) ? nowMs : Date.now()).toISOString();
 
   // Best-effort read of open external sourcing tickets (works even when runner is off / table empty).
-  const openTicketsByKey = new Map<string, number>();
+  // Filter ticket owners inside each app's RLS scope against the same adult/safety predicates below.
+  const openTicketMembersByApp = new Map<AppId, Map<string, Set<string>>>();
   try {
     const ticketRows = await withAppScope(sql, "love", async tx =>
-      tx<{ city: string; app_id: string; cnt: number }[]>`
-        select city, app_id, count(distinct member_id)::int as cnt
+      tx<{ city: string; app_id: string; member_id: string }[]>`
+        select distinct lower(trim(city)) as city, app_id, member_id
         from platform.external_sourcing_tickets
         where state <> 'closed'
-          and (${normalizedCity}::text is null or city = ${normalizedCity})
-        group by city, app_id
+          and (${normalizedCity}::text is null or lower(trim(city)) = ${normalizedCity})
       `,
     );
     for (const row of ticketRows) {
       const appId = toAppId(row.app_id);
-      if (appId && Number(row.cnt) >= kFloor) {
-        openTicketsByKey.set(`${row.city}:${appId}`, Number(row.cnt));
+      const city = row.city?.trim().toLowerCase();
+      if (!appId || !city || !row.member_id) continue;
+      let byCityMap = openTicketMembersByApp.get(appId);
+      if (!byCityMap) {
+        byCityMap = new Map();
+        openTicketMembersByApp.set(appId, byCityMap);
       }
+      let members = byCityMap.get(city);
+      if (!members) {
+        members = new Set();
+        byCityMap.set(city, members);
+      }
+      members.add(row.member_id);
     }
   } catch {
     // External sourcing tickets table is optional; deficits never depend on ExternalMatchmakerRunner.
@@ -215,6 +226,7 @@ export async function queryGtmSupplyDeficits(
 
   for (const appId of targetApps) {
     await withAppScope(sql, appId, async tx => {
+      await tx`select set_config('app.age_as_of', ${ageAsOf}, true)`;
       const memberRows = await tx<{
         member_id: string;
         person_id: string | null;
@@ -246,12 +258,94 @@ export async function queryGtmSupplyDeficits(
           and not coalesce(a.banned, false)
           and not coalesce(a.staff_held, false)
           and not coalesce(a.report_held, false)
+          and not coalesce(a.age_check_failed, false)
+          and not exists (
+            select 1 from platform.person_safety_quarantine q
+            where q.person_id = m.person_id::text
+              and q.active = true
+              and q.cleared_at is null
+          )
+          and not exists (
+            select 1 from network.facets f
+            where f.app_id = m.app_id
+              and f.member_id = m.id
+              and f.source = 'staff'
+              and f.status = 'confirmed'
+              and 'verify:age:fail' = any(f.tags)
+              and (f.valid_from is null or f.valid_from <= ${ageAsOf}::timestamptz)
+              and (f.valid_to is null or f.valid_to >= ${ageAsOf}::timestamptz)
+          )
+          and not exists (
+            select 1 from platform.age_check_carryovers c
+            where c.person_id = m.person_id
+              and c.app_id = m.app_id
+          )
           and not (
             greatest(a.birth_lower, a.floor_birth_lower) is not null
             and least(a.birth_upper, a.floor_birth_upper) is not null
             and greatest(a.birth_lower, a.floor_birth_lower) >= least(a.birth_upper, a.floor_birth_upper)
           )
       `;
+
+      const openTicketsByCity = new Map<string, number>();
+      const ticketCities = openTicketMembersByApp.get(appId);
+      if (ticketCities && ticketCities.size > 0) {
+        const eligibleIds = new Set(memberRows.map(r => r.member_id));
+        const extraIds = [...new Set(
+          [...ticketCities.values()].flatMap(ids => [...ids]).filter(id => !eligibleIds.has(id)),
+        )];
+        if (extraIds.length > 0) {
+          const extraEligible = await tx<{ member_id: string }[]>`
+            select m.id as member_id
+            from network.members m
+            left join platform.matching_ages a on a.app_id = m.app_id and a.member_id = m.id
+            where m.app_id = ${appId}
+              and m.id = any(${tx.array(extraIds, "TEXT")})
+              and m.account_status = 'active'
+              and not m.opted_out
+              and coalesce(a.age, m.age, 0) >= 18
+              and a.minor_signal_at is null
+              and not coalesce(a.banned, false)
+              and not coalesce(a.staff_held, false)
+              and not coalesce(a.report_held, false)
+              and not coalesce(a.age_check_failed, false)
+              and not exists (
+                select 1 from platform.person_safety_quarantine q
+                where q.person_id = m.person_id::text
+                  and q.active = true
+                  and q.cleared_at is null
+              )
+              and not exists (
+                select 1 from network.facets f
+                where f.app_id = m.app_id
+                  and f.member_id = m.id
+                  and f.source = 'staff'
+                  and f.status = 'confirmed'
+                  and 'verify:age:fail' = any(f.tags)
+                  and (f.valid_from is null or f.valid_from <= ${ageAsOf}::timestamptz)
+                  and (f.valid_to is null or f.valid_to >= ${ageAsOf}::timestamptz)
+              )
+              and not exists (
+                select 1 from platform.age_check_carryovers c
+                where c.person_id = m.person_id
+                  and c.app_id = m.app_id
+              )
+              and not (
+                greatest(a.birth_lower, a.floor_birth_lower) is not null
+                and least(a.birth_upper, a.floor_birth_upper) is not null
+                and greatest(a.birth_lower, a.floor_birth_lower) >= least(a.birth_upper, a.floor_birth_upper)
+              )
+          `;
+          for (const row of extraEligible) eligibleIds.add(row.member_id);
+        }
+        for (const [ticketCity, members] of ticketCities) {
+          let eligibleCount = 0;
+          for (const id of members) {
+            if (eligibleIds.has(id)) eligibleCount++;
+          }
+          if (eligibleCount >= kFloor) openTicketsByCity.set(ticketCity, eligibleCount);
+        }
+      }
 
       const byCity = new Map<string, { memberIds: string[]; personIds: string[]; waitingCount: number }>();
       for (const row of memberRows) {
@@ -269,7 +363,7 @@ export async function queryGtmSupplyDeficits(
 
       for (const [city, bucket] of byCity) {
         const activeAdults = bucket.memberIds.length;
-        const openTicketCount = openTicketsByKey.get(`${city}:${appId}`) ?? 0;
+        const openTicketCount = openTicketsByCity.get(city) ?? 0;
         if (activeAdults < kFloor && openTicketCount < kFloor) continue;
         if (activeAdults < kFloor) continue;
 
