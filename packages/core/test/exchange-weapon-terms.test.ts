@@ -23,6 +23,8 @@ describe("exchange weapon contraband terms", () => {
       "Nerf AK-47 blaster for sale $25",
       "Revolver vinyl record for sale $25",
       "Bullet journal and pens for sale $15",
+      "Bullet train tickets for sale $80",
+      "Revolver door repair service $120",
       "Chocolate bullets for sale $5",
       "Chocolate bullet for sale $1",
       "Candy bullet for sale $1",
