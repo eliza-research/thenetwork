@@ -186,7 +186,11 @@ export function vouchMemberCommand(text: string): MemberVouchCommand | undefined
   const issueMatch = /^vouch\s+(.+)$/i.exec(rawTrimmed);
   if (!issueMatch) return undefined;
 
-  const target = issueMatch[1]!.trim();
+  // A sentence-final mark is punctuation, not part of the phone/code:
+  // "VOUCH K7M4P9Q2." parses like the bare command (the status commands
+  // above already strip trailing [?!.] the same way).
+  const target = issueMatch[1]!.trim().replace(/[.!?,;]+$/, "");
+  if (!target) return { kind: "invalid", rawTarget: issueMatch[1]!.trim() };
   // Never hijack conversational phrases like "vouch for Maya" or multi-word prose sentences.
   if (/^for\b/i.test(target)) return undefined;
 
