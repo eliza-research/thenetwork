@@ -960,4 +960,30 @@ describe("Pass 2 Core Meetup Hardening", () => {
     expect(ok.ok).toBe(true);
     expect(redirects).toEqual(["error"]);
   });
+  test("member external probe falls back when candidate neighborhood or interest is contact-like", () => {
+    const probe = buildMemberExternalProbeScript({
+      activity: "coffee",
+      neighborhood: "evil.com",
+      timeOptions: "this Saturday afternoon",
+      ageBand: "25-29",
+      distancePhrase: "nearby",
+      shareableInterest: "@scamhandle",
+    });
+    expect(probe).not.toContain("evil.com");
+    expect(probe).not.toContain("@scamhandle");
+    expect(probe).toContain("coffee in your area");
+    expect(probe).toContain("into local meetups");
+    expect(validateOutboundSms(probe)).toEqual([]);
+    const normal = buildMemberExternalProbeScript({
+      activity: "coffee",
+      neighborhood: "west_village",
+      timeOptions: "this Saturday afternoon",
+      ageBand: "25-29",
+      distancePhrase: "nearby",
+      shareableInterest: "bouldering",
+    });
+    expect(normal).toContain("coffee in west village");
+    expect(normal).toContain("into bouldering");
+  });
+
 });
