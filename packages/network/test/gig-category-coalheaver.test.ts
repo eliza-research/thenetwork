@@ -66,3 +66,10 @@ test("postposed refusal without copula does not supply category", () => {
   expect(parseGigPosting("post a gig: need 2 tutors, coal heavers will not be needed")).toMatchObject({ category: "tutoring", slots: 2 });
   expect(parseGigPosting("post a gig: need 2 tutors, coal heavers won't be required")).toMatchObject({ category: "tutoring", slots: 2 });
 });
+
+test("a full-time salaried coalheaver opening is not a gig command", () => {
+  expect(isGigCommand("Hiring a coalheaver, full-time, $80k-$95k, onsite in Brooklyn")).toBe(false);
+  expect(isGigCommand("post a gig: hiring a coalheaver, full-time, $80k-$95k, onsite in Brooklyn")).toBe(true);
+  expect(isGigCommand("hiring a coalheaver in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("need 2 movers for a full-time warehouse project, $80k budget")).toBe(true);
+});
