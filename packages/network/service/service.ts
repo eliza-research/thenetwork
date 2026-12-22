@@ -3645,57 +3645,61 @@ export class NetworkService implements RuntimeHost {
     };
   }
 
-  private async ageLowered(personId: string, age: number) {
-    if (!canBeMatched(age)) {
-      await this.photoRelay.endFor(personId);
-      await this.photos.deleteFor(personId);
-      await this.dropRatings(personId);
-      if (this.trajectoryWriter) {
-        await this.trajectoryWriter.shredPerson(personId).catch(e => this.log(`[trajectory] shred failed: ${(e as Error).message}`));
-      }
-      await this.sql`delete from platform.member_work_modes where person_id = ${personId}::uuid`
-        .catch(e => this.log(`[age-lowered] member_work_modes cleanup failed: ${(e as Error).message}`));
-      for (const m of await this.people.memberships(personId)) {
-        const lanesPrefs = m.profile?.lanesPreferences;
-        if (lanesPrefs && typeof lanesPrefs === "object" && !Array.isArray(lanesPrefs)) {
-          const lp = lanesPrefs as Record<string, unknown>;
-          const safePublicTags = Array.isArray(lp.publicTags)
-            ? lp.publicTags.filter((tagId): tagId is string => {
-                if (typeof tagId !== "string") return false;
-                const node = TAG_BY_ID.get(tagId);
-                return !!node && node.teenAllowed && node.allAgesSafe && !node.adultSubstance && !node.sensitive && !isProtectedCulturalFacet(TAG_FACET_TO_SPEC[node.facet]);
-              })
-            : undefined;
-          const nextProfile = { ...m.profile };
-          if (safePublicTags && safePublicTags.length > 0 && m.app !== "love" && m.app !== "career") {
-            nextProfile.lanesPreferences = { publicTags: safePublicTags };
-          } else {
-            delete nextProfile.lanesPreferences;
-          }
-          await this.people.putMembership({ ...m, profile: nextProfile })
-            .catch(e => this.log(`[age-lowered] membership profile cleanup failed (${m.app}): ${(e as Error).message}`));
+  private async cleanupMinorAdultData(personId: string, logPrefix: string): Promise<void> {
+    await this.photoRelay.endFor(personId);
+    await this.photos.deleteFor(personId);
+    await this.dropRatings(personId);
+    if (this.trajectoryWriter) {
+      await this.trajectoryWriter.shredPerson(personId).catch(e => this.log(`[trajectory] shred failed: ${(e as Error).message}`));
+    }
+    await this.sql`delete from platform.member_work_modes where person_id = ${personId}::uuid`
+      .catch(e => this.log(`[${logPrefix}] member_work_modes cleanup failed: ${(e as Error).message}`));
+    for (const m of await this.people.memberships(personId)) {
+      const lanesPrefs = m.profile?.lanesPreferences;
+      if (lanesPrefs && typeof lanesPrefs === "object" && !Array.isArray(lanesPrefs)) {
+        const lp = lanesPrefs as Record<string, unknown>;
+        const safePublicTags = Array.isArray(lp.publicTags)
+          ? lp.publicTags.filter((tagId): tagId is string => {
+              if (typeof tagId !== "string") return false;
+              const node = TAG_BY_ID.get(tagId);
+              return !!node && node.teenAllowed && node.allAgesSafe && !node.adultSubstance && !node.sensitive && !isProtectedCulturalFacet(TAG_FACET_TO_SPEC[node.facet]);
+            })
+          : undefined;
+        const nextProfile = { ...m.profile };
+        if (safePublicTags && safePublicTags.length > 0 && m.app !== "love" && m.app !== "career") {
+          nextProfile.lanesPreferences = { publicTags: safePublicTags };
+        } else {
+          delete nextProfile.lanesPreferences;
         }
-        const rt = this.runtimeFor(m.app);
-        if (!rt) continue;
-        this.fallback.clearMemberSession(m.app, m.memberId as MemberId);
-        await rt.scoped(async tx => {
-          if (m.app === "love" || m.app === "career") {
-            await tx`delete from network.entity_tags where app_id = ${m.app} and member_id = ${m.memberId}`;
-          } else {
-            const rows = await tx<{ tag_id: string; polarity: string }[]>`select tag_id, polarity from network.entity_tags where app_id = ${m.app} and member_id = ${m.memberId}`;
-            for (const row of rows) {
-              const node = TAG_BY_ID.get(row.tag_id);
-              if (!node || !node.teenAllowed || !node.allAgesSafe || node.adultSubstance || node.sensitive || isProtectedCulturalFacet(TAG_FACET_TO_SPEC[node.facet])) {
-                await tx`delete from network.entity_tags where app_id = ${m.app} and member_id = ${m.memberId} and tag_id = ${row.tag_id} and polarity = ${row.polarity}`;
-              }
+        await this.people.putMembership({ ...m, profile: nextProfile })
+          .catch(e => this.log(`[${logPrefix}] membership profile cleanup failed (${m.app}): ${(e as Error).message}`));
+      }
+      const rt = await this.runtimeOfMember(m.app, m.memberId) ?? this.runtimeFor(m.app);
+      if (!rt) continue;
+      this.fallback.clearMemberSession(m.app, m.memberId as MemberId);
+      await rt.scoped(async tx => {
+        if (m.app === "love" || m.app === "career") {
+          await tx`delete from network.entity_tags where app_id = ${m.app} and member_id = ${m.memberId}`;
+        } else {
+          const rows = await tx<{ tag_id: string; polarity: string }[]>`select tag_id, polarity from network.entity_tags where app_id = ${m.app} and member_id = ${m.memberId}`;
+          for (const row of rows) {
+            const node = TAG_BY_ID.get(row.tag_id);
+            if (!node || !node.teenAllowed || !node.allAgesSafe || node.adultSubstance || node.sensitive || isProtectedCulturalFacet(TAG_FACET_TO_SPEC[node.facet])) {
+              await tx`delete from network.entity_tags where app_id = ${m.app} and member_id = ${m.memberId} and tag_id = ${row.tag_id} and polarity = ${row.polarity}`;
             }
           }
-          await tx`delete from network.career_gig_drafts where app_id = ${m.app} and member_id = ${m.memberId}`;
-          await tx`delete from network.career_gig_outcomes where app_id = ${m.app} and (poster_id = ${m.memberId} or worker_id = ${m.memberId}) and scam_flagged = false`;
-          await tx`delete from network.exchange_items where app_id = ${m.app} and member_id = ${m.memberId}`;
-          await tx`delete from network.external_rec_feedback where app_id = ${m.app} and member_id = ${m.memberId} and (domain <> 'friendship' or provider <> 'municipal_opendata')`;
-        }).catch(e => this.log(`[age-lowered] member data cleanup failed (${m.app}): ${(e as Error).message}`));
-      }
+        }
+        await tx`delete from network.career_gig_drafts where app_id = ${m.app} and member_id = ${m.memberId}`;
+        await tx`delete from network.career_gig_outcomes where app_id = ${m.app} and (poster_id = ${m.memberId} or worker_id = ${m.memberId}) and scam_flagged = false`;
+        await tx`delete from network.exchange_items where app_id = ${m.app} and member_id = ${m.memberId}`;
+        await tx`delete from network.external_rec_feedback where app_id = ${m.app} and member_id = ${m.memberId} and (domain <> 'friendship' or provider <> 'municipal_opendata')`;
+      }).catch(e => this.log(`[${logPrefix}] member data cleanup failed (${m.app}): ${(e as Error).message}`));
+    }
+  }
+
+  private async ageLowered(personId: string, age: number) {
+    if (!canBeMatched(age)) {
+      await this.cleanupMinorAdultData(personId, "age-lowered");
     }
     if (confirmedUnderage(age)) return this.finishUnderageCleanup(personId);
     const recordedAge = (await this.people.getPerson(personId))?.lowestAge;
@@ -10357,6 +10361,15 @@ export class NetworkService implements RuntimeHost {
         `).catch(() => []);
         const personId = memberRow?.person_id ?? null;
 
+        const personPhones = personId
+          ? await this.sql<{ e164: string }[]>`
+              select e164
+              from platform.phone_identities
+              where person_id = ${personId}::uuid
+              order by last_seen_at desc nulls last, e164
+            `.catch(() => [])
+          : [];
+
         if (isUnderage && personId) {
           await this.sql`
             insert into platform.person_minor_signals (person_id, at)
@@ -10364,9 +10377,27 @@ export class NetworkService implements RuntimeHost {
             on conflict (person_id) do update set at = greatest(platform.person_minor_signals.at, excluded.at)
           `;
           minorSignalPersisted = true;
+          await this.people.disableMemberDomains(personId, ["love", "career"], "work_email_underage", now)
+            .catch(e => this.log(`[work-email-underage] disableMemberDomains failed: ${(e as Error).message}`));
+          await this.cleanupMinorAdultData(personId, "work-email-underage");
+          const sources = await this.connectedSources.listSources(personId).catch(() => []);
+          for (const source of sources) {
+            await this.connectedSources.disconnectSource(personId, source.id, true, personPhones[0]?.e164)
+              .catch(e => this.log(`[work-email-underage] connected source disconnect failed: ${(e as Error).message}`));
+          }
         }
 
         if (personId) {
+          for (const phone of personPhones) {
+            await this.accounts.recordConsent({
+              e164: phone.e164,
+              app: isUnderage ? null : "career",
+              state: "opted_out",
+              source: isUnderage ? "work_email_underage" : "work_email_stop",
+              ref: `work-email-${event.kind}:${memberId}:${now}`,
+              at: now,
+            }, personId).catch(e => this.log(`[work-email-webhook] consent opt-out failed: ${(e as Error).message}`));
+          }
           await this.stopped(this.apps.career, personId, isUnderage ? "global" : "app");
         }
 
@@ -10410,8 +10441,13 @@ export class NetworkService implements RuntimeHost {
       }
     }
 
+    const ok = suppressedMemberKeys.size > 0 || cancelledOppKeys.size > 0 || minorSignalPersisted;
+    if (ok) {
+      for (const runtime of this.runtimes.values()) runtime.invalidateSnapshotCache();
+    }
+
     return {
-      ok: suppressedMemberKeys.size > 0 || cancelledOppKeys.size > 0 || minorSignalPersisted,
+      ok,
       ...(resolvedOppId ? { oppId: resolvedOppId } : {}),
       suppressedMembers: suppressedMemberKeys.size,
       cancelledOpps: cancelledOppKeys.size,
