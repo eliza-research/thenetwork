@@ -178,7 +178,7 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
     case "invite": text = `Invited a friend${p.newMemberId ? ` (${name(p.newMemberId)} joined)` : " (they did not join)"}`; severity = "good"; break;
     case "growth_ask": text = `Growth ask (${human(p.kind)})`; keep("kind"); break;
     case "reengagement": text = "Re-engagement message (the one allowed after silence)"; break;
-    case "only_when_asked": text = `Moved to "only when I ask" after ${p.unanswered} unanswered`; severity = "warn"; keep("unanswered"); break;
+    case "only_when_asked": text = typeof p.unanswered === "number" && Number.isInteger(p.unanswered) && p.unanswered >= 0 ? `Moved to "only when I ask" after ${p.unanswered} unanswered` : `Moved to "only when I ask"`; severity = "warn"; keep("unanswered"); break;
     case "outreach_resumed": text = "Outreach resumed (they wrote again)"; break;
     case "ask_sent": text = `Profile question sent (${human(p.reason)})`; keep("reason"); break;
     case "ask_answered": text = `Profile question answered (${human(p.reason)})`; keep("reason"); break;
