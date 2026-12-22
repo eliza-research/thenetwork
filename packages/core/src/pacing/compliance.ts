@@ -482,9 +482,15 @@ export class SuppressionSync {
     readonly source: string;
     readonly isMinor?: boolean;
   }): SuppressionRecord | null {
-    const primary = this.keys[0];
-    if (!primary) return null;
-    const hash = versionedContactHmac(input.kind, input.value, primary, input.platform);
+    // Record under the first usable key, matching check()/allVersionedContactHmacs,
+    // which skip blank version/secret keys. Using only keys[0] here would drop the
+    // suppression entirely when the primary key is a blank rotation placeholder,
+    // and a later check under the valid secondary key would fail open.
+    let hash: string | null = null;
+    for (const key of this.keys) {
+      hash = versionedContactHmac(input.kind, input.value, key, input.platform);
+      if (hash) break;
+    }
     if (!hash) return null;
     const record: SuppressionRecord = {
       hash,
