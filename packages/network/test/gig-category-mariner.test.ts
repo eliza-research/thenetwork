@@ -32,6 +32,15 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("Need a mariner?")).toBe(false);
 });
 
+test("hiring, bare-plural and postposed-refusal mariner forms", () => {
+  expect(isGigCommand("hiring a mariner in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring a merchant mariner in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring mariners in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("need mariners in Brooklyn, $50/hr")).toBe(true);
+  expect(parseGigPosting("post a gig: mariners are not needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: seafaring is not needed").category).toBeUndefined();
+});
+
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
