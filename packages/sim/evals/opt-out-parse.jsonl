@@ -241,3 +241,15 @@
 {"text": "I no longer want to receive these messages", "match": "likely"}
 {"text": "I no longer want these texts at night", "match": "none"}
 {"text": "I no longer want these shoes", "match": "none"}
+{"text":"Guys never text me back","match":"none"}
+{"text":"they never message me","match":"none"}
+{"text":"matches don't message me first","match":"none"}
+{"text":"I hate it when people don't text me back","match":"none"}
+{"text":"he gave me the wrong number","match":"none"}
+{"text":"Wrong number of seats, we need two more","match":"none"}
+{"text":"Me dio el número equivocado","match":"none"}
+{"text":"número equivocado","match":"likely"}
+{"text":"people don't ever text me back","match":"none"}
+{"text":"I love dogs, please never text me again","match":"likely"}
+{"text":"this is the wrong number","match":"likely"}
+{"text":"you have the wrong number","match":"likely"}

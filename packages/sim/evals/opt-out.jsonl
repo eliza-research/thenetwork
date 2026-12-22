@@ -679,3 +679,15 @@
 {"text": "I no longer want these texts after 10pm", "label": "not_stop", "lang": "en"}
 {"text": "my friend said I no longer want these texts", "label": "not_stop", "lang": "en"}
 {"text": "I no longer want these shoes", "label": "not_stop", "lang": "en"}
+{"text": "Guys never text me back", "label": "not_stop", "lang": "en"}
+{"text": "they never message me", "label": "not_stop", "lang": "en"}
+{"text": "matches don't message me first", "label": "not_stop", "lang": "en"}
+{"text": "I hate it when people don't text me back", "label": "not_stop", "lang": "en"}
+{"text": "he gave me the wrong number", "label": "not_stop", "lang": "en"}
+{"text": "Wrong number of seats, we need two more", "label": "not_stop", "lang": "en"}
+{"text": "Me dio el número equivocado", "label": "not_stop", "lang": "es"}
+{"text": "número equivocado", "label": "stop", "lang": "es"}
+{"text": "people don't ever text me back", "label": "not_stop", "lang": "en"}
+{"text": "I love dogs, please never text me again", "label": "stop", "lang": "en"}
+{"text": "this is the wrong number", "label": "stop", "lang": "en"}
+{"text": "you have the wrong number", "label": "stop", "lang": "en"}

@@ -4,7 +4,7 @@ import { toAppId } from "../../../core/src/types.ts";
 import { channelExpressConsentAllows } from "@thenetwork/core/rules/channelTransport";
 import { refusalStopsLine } from "@thenetwork/core/rules/carrierConsent";
 import type { SQL } from "@thenetwork/core/runtime/postgres";
-import { detectKeyword, optOutPhrase } from "@thenetwork/platform/consent";
+import { detectKeyword, isNotStopRequestStatement, optOutPhrase } from "@thenetwork/platform/consent";
 import { normalizeAddress } from "@thenetwork/blooio/phone";
 import {
   TRANSPORT_CHANNELS,
@@ -101,7 +101,7 @@ const FCC_REASONABLE_MEANS_PHRASES: readonly { label: string; re: RegExp }[] = [
   { label: "fcc_do_not_contact", re: /\b(?:please\s+)?(?:do\s+not|don't|dont|never)\s+(?:contact|text|message|reach\s+out\s+to)\s+me(?:\s+(?:again|anymore|ever))?\b/i },
   { label: "fcc_opt_me_out", re: /\b(?:please\s+)?opt\s+me\s+out(?:\s+of\s+(?:everything|all|texts?|messages?))?\b/i },
   { label: "fcc_stop_contacting", re: /\b(?:please\s+)?stop\s+(?:contacting|messaging|texting|reaching\s+out\s+to)\s+me\b/i },
-  { label: "fcc_wrong_number_stop", re: /\bwrong\s+number\b.*\b(?:stop|do\s+not|don't|dont|remove)\b/i },
+  { label: "fcc_wrong_number_stop", re: /\bwrong\s+number\b[^.!?]*\b(?:stop(?:\s+(?:texting|messaging|contacting))?(?:\s+me)?|do\s+not\s+(?:text|message|contact)(?:\s+me)?|don't\s+(?:text|message|contact)(?:\s+me)?|dont\s+(?:text|message|contact)(?:\s+me)?|remove\s+(?:me|my\s+number))\b/i },
 ];
 
 /**
@@ -119,6 +119,9 @@ export function detectFccRevocation(text: string): FccRevocationMatch {
   }
   if (optOutPhrase(trimmed)) {
     return { revoked: true, kind: "fcc_natural_phrase", reason: "core_opt_out_phrase" };
+  }
+  if (isNotStopRequestStatement(trimmed)) {
+    return { revoked: false, kind: "none", reason: "not_a_stop_request" };
   }
   const timeBounded = TIME_BOUND_RE.test(trimmed);
   for (const { label, re } of FCC_REASONABLE_MEANS_PHRASES) {
