@@ -232,7 +232,7 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
   const [
     members, facets, intents, presence, edges, recent, parts, personBlocks, events, accepted, teenAvoid,
     quarantinedRows, boundaryRows, reliabilityRows, lineTypeRows, entityTagRows, workModeRows, exchangeRows,
-    feedback90dRows, intros90dRows, bannedMediaRows, invitationRows,
+    feedback90dRows, intros90dRows, bannedMediaRows, invitationRows, invitedByPeerRows,
   ] = await Promise.all([
     scoped
       ? sql<SnapshotMemberRow[]>`${scopedCte()}
@@ -527,6 +527,19 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
           from platform.member_invitations i
           where i.app_id = ${app} and i.redeemed_member_id is not null
           order by i.inviter_member_id, i.redeemed_member_id`),
+    scope.console ? [] : optionalQuery(() => scoped
+      ? sql<{ inviter_member_id: string; redeemed_member_id: string }[]>`${scopedCte()}
+          select m.invited_by as inviter_member_id, m.id as redeemed_member_id
+          from network.members m
+          where m.app_id = ${app} and m.invited_by is not null
+            and (exists (select 1 from scoped_members sm where sm.id = m.invited_by)
+              or exists (select 1 from scoped_members sm where sm.id = m.id))
+          order by m.invited_by, m.id`
+      : sql<{ inviter_member_id: string; redeemed_member_id: string }[]>`
+          select m.invited_by as inviter_member_id, m.id as redeemed_member_id
+          from network.members m
+          where m.app_id = ${app} and m.invited_by is not null
+          order by m.invited_by, m.id`),
   ]);
   // Runtime conversation ownership takes precedence; it never creates or changes physical presence.
   const joined = new Set(members.map(r => r.id as string));
@@ -666,6 +679,9 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
     if (!keep(f.member_id)) continue;
     const tags: string[] = Array.isArray(f.tags) ? f.tags : [];
     const lowerTags = tags.map(t => String(t).toLowerCase());
+    const validFromMs = ms(f.valid_from);
+    const validToMs = ms(f.valid_to);
+    const facetCurrent = (validFromMs === undefined || validFromMs <= now) && (validToMs === undefined || validToMs > now);
     if (f.status === "confirmed") {
       confirmedFacetsByMember.set(f.member_id, (confirmedFacetsByMember.get(f.member_id) ?? 0) + 1);
       if (f.provenance === "vouched" || f.provenance === "connected_source") {
@@ -675,10 +691,9 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
     if (lowerTags.some(t => SYBIL_FACET_TAGS.has(t))) {
       sybilFacetMembers.add(f.member_id);
     }
-    if (lowerTags.includes("career:verified")) {
+    if (f.status === "confirmed" && facetCurrent && lowerTags.includes("career:verified")) {
       verifiedStandingMembers.add(f.member_id);
     }
-    const validFromMs = ms(f.valid_from);
     if (lowerTags.some(t => HYPE_PITCH_FACET_TAGS.has(t)) && (validFromMs === undefined || validFromMs >= signalCutoff)) {
       pitchFacetCountByMember.set(f.member_id, (pitchFacetCountByMember.get(f.member_id) ?? 0) + 1);
     }
@@ -706,7 +721,7 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
       s.add(r.id);
     }
   }
-  for (const inv of invitationRows) {
+  for (const inv of [...invitationRows, ...invitedByPeerRows]) {
     if (!inviterByMember.has(inv.redeemed_member_id)) {
       inviterByMember.set(inv.redeemed_member_id, inv.inviter_member_id);
     }
@@ -714,14 +729,91 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
     if (!s) { s = new Set(); inviteesByInviter.set(inv.inviter_member_id, s); }
     s.add(inv.redeemed_member_id);
   }
+  const externalPeerIdSet = new Set<string>();
+  for (const inviterId of inviterByMember.values()) {
+    if (!memberById.has(inviterId)) externalPeerIdSet.add(inviterId);
+  }
+  for (const invitees of inviteesByInviter.values()) {
+    for (const inviteeId of invitees) {
+      if (!memberById.has(inviteeId)) externalPeerIdSet.add(inviteeId);
+    }
+  }
+  const externalPeerIds = [...externalPeerIdSet].sort();
+  const externalPeerById = new Map<string, { account_status: string; canonical_banned: boolean | null }>();
+  const externalQuarantined = new Set<string>();
+  const externalBannedMedia = new Set<string>();
+  const externalVoip = new Set<string>();
+  const externalSybilFacet = new Set<string>();
+  if (!scope.console && externalPeerIds.length > 0) {
+    const [extMembers, extQuarantinedRows, extBannedMediaRows, extLineRows, extSybilFacetRows] = await Promise.all([
+      optionalQuery(() => sql<{ id: string; account_status: string; canonical_banned: boolean | null }[]>`
+        select m.id, m.account_status, a.banned as canonical_banned
+        from network.members m
+        left join platform.matching_ages a on a.app_id = m.app_id and a.member_id = m.id
+        where m.app_id = ${app} and m.id = any(${sql.array(externalPeerIds, "TEXT")})
+        order by m.id`),
+      optionalQuery(() => sql<{ member_id: string }[]>`
+        select distinct m.id as member_id
+        from network.members m
+        join platform.person_safety_quarantine q on q.person_id = m.person_id::text and q.active = true
+        where m.app_id = ${app} and m.id = any(${sql.array(externalPeerIds, "TEXT")})
+        order by m.id`),
+      optionalQuery(() => sql<{ member_id: string }[]>`
+        select distinct m.id as member_id
+        from network.members m
+        join platform.banned_media_hashes b on b.person_id = m.person_id::text
+        where m.app_id = ${app} and m.id = any(${sql.array(externalPeerIds, "TEXT")})
+        order by m.id`),
+      optionalQuery(() => sql<{ member_id: string; line_type: string | null }[]>`
+        select m.id as member_id,
+          coalesce(
+            ms.profile->>'phoneLineType',
+            (select ph.line_type from platform.phone_identities ph
+             where ph.person_id = m.person_id and ph.hold is null and ph.line_type is not null
+             order by ph.verified_at desc, ph.e164 limit 1)
+          ) as line_type
+        from network.members m
+        left join platform.memberships ms on ms.person_id = m.person_id and ms.app_id = m.app_id and ms.member_id = m.id
+        where m.app_id = ${app} and m.id = any(${sql.array(externalPeerIds, "TEXT")})
+        order by m.id`),
+      optionalQuery(() => sql<{ member_id: string }[]>`
+        select distinct f.member_id
+        from network.facets f
+        where f.app_id = ${app} and f.member_id = any(${sql.array(externalPeerIds, "TEXT")})
+          and f.status <> 'rejected'
+          and exists (
+            select 1 from unnest(f.tags) as tag
+            where lower(tag) = any(${sql.array([...SYBIL_FACET_TAGS], "TEXT")})
+          )
+        order by f.member_id`),
+    ]);
+    for (const r of extMembers) externalPeerById.set(r.id, { account_status: r.account_status, canonical_banned: r.canonical_banned });
+    for (const r of extQuarantinedRows) externalQuarantined.add(r.member_id);
+    for (const r of extBannedMediaRows) externalBannedMedia.add(r.member_id);
+    for (const r of extLineRows) if (isVoipLineType(r.line_type)) externalVoip.add(r.member_id);
+    for (const r of extSybilFacetRows) externalSybilFacet.add(r.member_id);
+  }
   const isBadActor = (mid: string): boolean => {
     const row = memberById.get(mid);
+    if (row) {
+      return Boolean(
+        row.canonical_banned === true
+        || row.account_status === "banned"
+        || quarantinedMembers.has(mid)
+        || bannedMediaMembers.has(mid)
+        || sybilFacetMembers.has(mid)
+        || lineInfoByMember.get(mid)?.voip,
+      );
+    }
+    const ext = externalPeerById.get(mid);
+    if (!ext) return false;
     return Boolean(
-      row?.canonical_banned === true
-      || quarantinedMembers.has(mid)
-      || bannedMediaMembers.has(mid)
-      || sybilFacetMembers.has(mid)
-      || lineInfoByMember.get(mid)?.voip,
+      ext.canonical_banned === true
+      || ext.account_status === "banned"
+      || externalQuarantined.has(mid)
+      || externalBannedMedia.has(mid)
+      || externalSybilFacet.has(mid)
+      || externalVoip.has(mid),
     );
   };
   const vampireByMember: Record<MemberId, VampireTelemetry> = {};
@@ -768,9 +860,10 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
     const asymNegVotes = asymNegVotesByMember.get(mid) ?? 0;
     const inviterId = inviterByMember.get(mid);
     const inviterRow = inviterId ? memberById.get(inviterId) : undefined;
-    const inviterFlagged = Boolean(
-      inviterId && (inviterRow?.canonical_banned === true || quarantinedMembers.has(inviterId) || bannedMediaMembers.has(inviterId)),
-    );
+    const inviterExt = inviterId ? externalPeerById.get(inviterId) : undefined;
+    const inviterStatus = inviterRow?.account_status ?? inviterExt?.account_status;
+    const inviterActive = Boolean(inviterStatus && inviterStatus !== "removed" && inviterStatus !== "banned" && inviterStatus !== "invited");
+    const inviterFlagged = Boolean(inviterId && isBadActor(inviterId));
     const badInvitees = [...(inviteesByInviter.get(mid) ?? [])].filter(isBadActor).length;
     const sybilFlagged = Boolean(
       sybilQuarantineMembers.has(mid)
@@ -795,7 +888,7 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
       || (asymNegVotes >= 2 && posVotes === 0)
       || (newcomerDays >= 14 && (r.unanswered_proactive ?? 0) >= 3 && confirmedFacets <= 1 && attended90d === 0),
     );
-    const hasCleanInviter = Boolean(inviterId && !inviterFlagged);
+    const hasCleanInviter = Boolean(inviterId && inviterActive && !inviterFlagged);
     const hasPositiveStanding = hasCleanInviter && vouchedFacets > 0 && (attended90d > 0 || posVotes > 0);
     const hasSignal = voipOrPumping
       || sybilFlagged
