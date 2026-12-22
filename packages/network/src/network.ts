@@ -31,8 +31,11 @@ import {
   type VenueRejectionReason, type WorkEmailIntroRequest, type WorkIntroState, type WorkVideoMeetingRequest, type WorldSnapshot,
 } from "@thenetwork/core";
 import {
+  recordReliabilityChange,
+  reduceReliabilityStrikes,
   reliabilityEvidenceMoreRestrictive,
   reliabilityNoticeMessage,
+  reliabilityRawStrikes,
   reliabilityRecoveryInfo,
   reliabilityTierOf,
   type MemberReliabilityChange,
@@ -178,7 +181,7 @@ import {
 } from "./invitation.ts";
 import { brandOf, buildBringAFriendInviteCopy, copy, copyFor, isSpanishText, timezoneLabel, type Copy, underMinAgeDeclineEs, whenPhrase } from "./copy.ts";
 import {
-  confirmBeforeCommitRequired, firstNoShowStrikes, lateCancel24hStrikes, lateCancel4hStrikes,
+  confirmBeforeCommitRequired, firstNoShowStrikes,
   repeatNoShowStrikes, reportRestrictsMatchingV2,
 } from "@thenetwork/core/rules/qualityAndLeague";
 import { APPS, type AppId, type AppInfo } from "@thenetwork/platform/apps";
@@ -1625,11 +1628,7 @@ export class ConsentNetwork implements NetworkUnderTest {
           const mm = this.members.get(missingId);
           if (!mm) continue;
           this.projectReliability(mm, "provisional_no_show");
-          const hadNoShow = mm.noShows > 0;
-          mm.provisionalNoShow = true;
-          mm.strikes = (mm.strikes ?? 0) + (hadNoShow ? repeatNoShowStrikes : firstNoShowStrikes);
-          mm.completedSinceNoShow = 0;
-          mm.lastStrikeAt = ev.at;
+          this.applyReliability(mm, "provisional_no_show", ev.at);
           if (booking) (booking.provisionalStrikeMembers ??= []).push(missingId);
           this.dirty = true;
           this.notifyReliabilityChange(mm);
@@ -7095,17 +7094,11 @@ export class ConsentNetwork implements NetworkUnderTest {
       const leadMs = o.meetingAt - now;
       if (leadMs < 4 * HOUR) {
         this.projectReliability(m, "late_cancel_4h");
-        m.lateCancels4h = (m.lateCancels4h ?? 0) + 1;
-        m.strikes = (m.strikes ?? 0) + lateCancel4hStrikes;
-        m.completedSinceNoShow = 0;
-        m.lastStrikeAt = now;
+        this.applyReliability(m, "late_cancel_4h", now);
         this.notifyReliabilityChange(m);
       } else if (leadMs < 24 * HOUR) {
         this.projectReliability(m, "late_cancel_24h");
-        m.lateCancels24h = (m.lateCancels24h ?? 0) + 1;
-        m.strikes = (m.strikes ?? 0) + lateCancel24hStrikes;
-        m.completedSinceNoShow = 0;
-        m.lastStrikeAt = now;
+        this.applyReliability(m, "late_cancel_24h", now);
         this.notifyReliabilityChange(m);
       }
     }
@@ -7516,17 +7509,15 @@ export class ConsentNetwork implements NetworkUnderTest {
       }
       if (f.selfNoShow) {
         if (!o.noShowCounted?.includes(m.id)) {
-          const hadNoShow = m.noShows > 0;
           const hadProvisional = !!o.provisionalStrikeMembers?.includes(m.id);
+          const wasProvisional = m.provisionalNoShow === true;
           this.projectReliability(m, "confirmed_no_show");
-          if (!hadProvisional) {
-            m.strikes = (m.strikes ?? 0) + (hadNoShow ? repeatNoShowStrikes : firstNoShowStrikes);
-          } else {
-            m.provisionalNoShow = false;
+          this.applyReliability(m, "confirmed_no_show", this.now(), hadProvisional);
+          if (hadProvisional) {
             o.provisionalStrikeMembers = o.provisionalStrikeMembers!.filter(id => id !== m.id);
+          } else if (wasProvisional) {
+            m.provisionalNoShow = true;
           }
-          m.noShows++;
-          m.lastStrikeAt = this.now();
           this.notifyReliabilityChange(m);
         }
         m.completedSinceNoShow = 0;
@@ -8008,10 +7999,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       const x = this.members.get(p);
       if (!x) continue;
       if (finding.mark === "Attended" && o.provisionalStrikeMembers?.includes(p)) {
-        const currentStrikes = x.strikes ?? 0;
-        const charged = (x.noShows ?? 0) > 0 ? repeatNoShowStrikes : firstNoShowStrikes;
-        x.strikes = Math.max(0, currentStrikes - charged);
-        x.provisionalNoShow = false;
+        this.applyReliability(x, "reverse_provisional_no_show", this.now(), true);
         o.provisionalStrikeMembers = o.provisionalStrikeMembers.filter(id => id !== p);
         this.projectReliability(x, "reverse_provisional_no_show");
         this.ctx.log("provisional_no_show_reversed", { oppId: o.id, memberId: p });
@@ -8019,17 +8007,14 @@ export class ConsentNetwork implements NetworkUnderTest {
       }
       if (!finding.reliabilityNoShow) continue;
       const hadProvisional = !!o.provisionalStrikeMembers?.includes(p);
+      const wasProvisional = x.provisionalNoShow === true;
       this.projectReliability(x, "confirmed_no_show");
-      if (!hadProvisional) {
-        const hadNoShow = x.noShows > 0;
-        x.strikes = (x.strikes ?? 0) + (hadNoShow ? repeatNoShowStrikes : firstNoShowStrikes);
-      } else {
-        x.provisionalNoShow = false;
+      this.applyReliability(x, "confirmed_no_show", this.now(), hadProvisional);
+      if (hadProvisional) {
         o.provisionalStrikeMembers = o.provisionalStrikeMembers!.filter(id => id !== p);
+      } else if (wasProvisional) {
+        x.provisionalNoShow = true;
       }
-      x.noShows++;
-      x.completedSinceNoShow = 0;
-      x.lastStrikeAt = this.now();
       o.noShowCounted = [...(o.noShowCounted ?? []), p];
       this.notifyReliabilityChange(x);
     }
@@ -10641,11 +10626,29 @@ export class ConsentNetwork implements NetworkUnderTest {
     };
   }
 
+  private applyReliabilityEvidence(m: MemberState, next: ReliabilityEvidence): void {
+    m.noShows = next.noShows;
+    m.completedSinceNoShow = next.completedSinceLastNoShow;
+    if (next.strikes !== undefined) m.strikes = next.strikes;
+    if (next.lateCancels4h !== undefined) m.lateCancels4h = next.lateCancels4h;
+    if (next.lateCancels24h !== undefined) m.lateCancels24h = next.lateCancels24h;
+    if (next.rescheduleChurn !== undefined) m.rescheduleChurn = next.rescheduleChurn;
+    if (next.provisionalNoShow !== undefined) m.provisionalNoShow = next.provisionalNoShow;
+    if (next.lastStrikeAt !== undefined) m.lastStrikeAt = next.lastStrikeAt;
+  }
+
+  private applyReliability(m: MemberState, kind: ReliabilityChangeKind, at: number, provisionalNoShow?: boolean): void {
+    const local = this.localReliability(m);
+    const before = provisionalNoShow === undefined ? local : { ...local, provisionalNoShow };
+    this.applyReliabilityEvidence(m, recordReliabilityChange(before, kind, at));
+  }
+
   private memberReliability(m: MemberState, stored?: ReliabilityEvidence): ReliabilityEvidence {
     const local = this.localReliability(m);
     const now = this.now();
     if (!stored || (!m.reliabilityProjected && reliabilityEvidenceMoreRestrictive(local, stored, now))) return local;
-    return { ...stored, noShows: m.noShows };
+    const withLocalNoShows = { ...stored, noShows: m.noShows };
+    return reliabilityRawStrikes(withLocalNoShows) > reliabilityRawStrikes(stored) ? stored : withLocalNoShows;
   }
 
   private projectReliability(m: MemberState, kind: ReliabilityChangeKind): void {
@@ -10692,7 +10695,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     const m = this.members.get(memberId);
     if (!m) return { ok: false, reason: "unknown_member" };
     const now = this.now();
-    const before = reliabilityRecoveryInfo(this.memberReliability(m, this.ctx?.snapshot?.().reliability?.[memberId]), now);
+    const beforeEvidence = this.memberReliability(m, this.ctx?.snapshot?.().reliability?.[memberId]);
+    const before = reliabilityRecoveryInfo(beforeEvidence, now);
     const mode = opts.mode ?? "clear_all";
     if (mode === "clear_all") {
       m.noShows = 0;
@@ -10709,8 +10713,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       m.provisionalNoShow = false;
       if (m.strikes === 0) m.lastStrikeAt = undefined;
     } else {
-      const delta = Math.max(1, Math.floor(opts.reduceBy ?? 1));
-      m.strikes = Math.max(0, (m.strikes ?? before.rawStrikes) - delta);
+      this.applyReliabilityEvidence(m, reduceReliabilityStrikes(beforeEvidence, opts.reduceBy ?? 1));
       if (m.strikes === 0) {
         m.noShows = 0;
         m.provisionalNoShow = false;

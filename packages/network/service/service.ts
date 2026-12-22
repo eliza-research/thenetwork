@@ -93,6 +93,7 @@ import {
 } from "@thenetwork/core/rules/qualityAndLeague";
 import {
   recordReliabilityChange,
+  reduceReliabilityStrikes,
   RELIABILITY_TIME_DECAY_DAYS,
   reliabilityNoticeMessage,
   reliabilityRecoveryInfo,
@@ -7082,8 +7083,7 @@ export class NetworkService implements RuntimeHost {
         : mode === "reverse_no_show"
           ? recordReliabilityChange(beforeStored!, "reverse_confirmed_no_show", now)
           : {
-            ...beforeStored!,
-            strikes: Math.max(0, (beforeStored!.strikes ?? 0) - Math.max(1, Math.floor(opts.reduceBy ?? 1))),
+            ...reduceReliabilityStrikes(beforeStored!, opts.reduceBy ?? 1),
             provisionalNoShow: false,
             updatedAt: now,
           };
