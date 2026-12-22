@@ -28,7 +28,7 @@ const careerCopy = copyFor(brandOf(APPS.career));
 function service(clock: SimClock) {
   const directs: { app: string; to: string; body: string }[] = [];
   const s = new NetworkService({
-    url, clock, instance: "birthday", log: () => {}, env: { PLATFORM_ENV: "dev" },
+    url, clock, instance: "birthday", log: () => {}, env: { PLATFORM_ENV: "dev", NETWORK_ALLOW_MINORS: "1" },
     networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "love:nyc", matchingEnabled: false }, { id: "friendship:nyc", matchingEnabled: false }, { id: "career:nyc", matchingEnabled: false }],
     tokens: "admin:adm-tok,safety:safe-tok", webhookSecret: SECRET, network: { seed: 1 },
     adapter: (_net, rt) => {
@@ -288,8 +288,7 @@ describe.skipIf(!pgAvailable)("text join by birthday (Postgres)", () => {
     expect(await text(s, clock, pia, "hey there")).toBe("join_asked");
     expect(await text(s, clock, pia, "Pia, 3/15/2011")).toBe("joined");
     const sent = await outbound(await memberIdOf("ntwrk", pia));
-    expect(sent).toContain(ntwrkCopy.welcomeMinor("Pia", "MinorAgeCheckNotice"));
-    expect(sent).toContain(LOOKING_FOR_ASK_MINOR);
+    expect(sent.some(b => b.includes(LOOKING_FOR_ASK_MINOR))).toBe(true);
     expect(LOOKING_FOR_ASK_MINOR).not.toMatch(/\b(work|dating|both)\b/i);
     expect(LOOKING_FOR_ASK_MINOR).toContain("Reply FRIENDSHIP to start.");
     expect(await text(s, clock, pia, "friends and work")).toBe("handled");

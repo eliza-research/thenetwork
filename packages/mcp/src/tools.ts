@@ -928,8 +928,12 @@ function savedProfileResult(fields: SavedProfileFields | undefined, forbidden: s
   const about = safeText(fields.about, PROFILE_MAX_CHARS);
   const neighborhood = safeText(fields.neighborhood, 100);
   const home_region = isCity(fields.homeCity) ? fields.homeCity : null;
+  const waitlist_city = safeText(fields.waitlistCity, 80);
   const interests = Array.isArray(fields.interests)
     ? fields.interests.slice(0, 20).flatMap(value => { const text = safeText(value, 100); return text ? [text] : []; })
+    : [];
+  const dealbreakers = Array.isArray(fields.dealbreakers)
+    ? fields.dealbreakers.slice(0, 12).flatMap(value => { const text = safeText(value, 80); return text ? [text] : []; })
     : [];
   const red_lines = Array.isArray(fields.redLines)
     ? fields.redLines.slice(0, 20).flatMap(value => { const text = safeText(value, 60); return text ? [text] : []; })
@@ -952,9 +956,11 @@ function savedProfileResult(fields: SavedProfileFields | undefined, forbidden: s
   const work_modes = fields.workModes && typeof fields.workModes === "object" && !Array.isArray(fields.workModes)
     ? fields.workModes : undefined;
   const exchange_enabled = typeof fields.exchangeEnabled === "boolean" ? fields.exchangeEnabled : undefined;
-  if (!first_name && !about && !neighborhood && !home_region && !interests.length && !red_lines.length && !tags.length && !work_modes && exchange_enabled === undefined) return null;
+  if (!first_name && !about && !neighborhood && !home_region && !waitlist_city && !interests.length && !dealbreakers.length && !red_lines.length && !tags.length && !work_modes && exchange_enabled === undefined) return null;
   return {
     first_name, about, interests, neighborhood, home_region,
+    ...(waitlist_city ? { waitlist_city } : {}),
+    ...(dealbreakers.length ? { dealbreakers } : {}),
     ...(red_lines.length ? { red_lines } : {}),
     ...(tags.length ? { tags } : {}),
     ...(work_modes ? { work_modes } : {}),
@@ -1149,6 +1155,9 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
         : undefined;
       const enabled_domains = domains?.enabledDomains.filter(d => surfaceDomains.includes(d));
       const available_domains = domains?.availableDomains.filter(d => surfaceDomains.includes(d));
+      const google = personId !== null && status !== "not_joined" && status !== "on_hold" && c.hooks.googleConnection
+        ? await c.hooks.googleConnection(personId, g.app, g.phoneKey).catch(() => undefined)
+        : undefined;
       return {
         kind: "ok",
         data: {
@@ -1157,6 +1166,11 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
           manage_url: a.links.support,
           ...(finishSignupUrl ? { finish_signup_url: finishSignupUrl } : {}),
           ...(domains ? { enabled_domains, available_domains } : {}),
+          ...(google ? {
+            google_connected: google.connected,
+            ...(google.lastSyncedAt ? { google_last_synced_at: google.lastSyncedAt } : {}),
+            connect_url: google.connectUrl,
+          } : {}),
         },
       };
     }
@@ -1222,6 +1236,9 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
       const available_domains = domains?.availableDomains.filter(d => surfaceDomains.includes(d));
       const showWorkModes = !isMinor && (g.app === "career" || g.app === "ntwrk") && domains?.workModes !== undefined;
       const showExchangeEnabled = !isMinor && g.app === "ntwrk" && typeof domains?.exchangeEnabled === "boolean";
+      const google = personId !== null && !isMinor && status !== "not_joined" && status !== "on_hold" && c.hooks.googleConnection
+        ? await c.hooks.googleConnection(personId, g.app, g.phoneKey).catch(() => undefined)
+        : undefined;
       return {
         kind: "ok",
         data: {
@@ -1236,6 +1253,11 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
           ...(domains ? { enabled_domains, available_domains } : {}),
           ...(showWorkModes ? { work_modes: domains!.workModes } : {}),
           ...(showExchangeEnabled ? { exchange_enabled: domains!.exchangeEnabled } : {}),
+          ...(google ? {
+            google_connected: google.connected,
+            ...(google.lastSyncedAt ? { google_last_synced_at: google.lastSyncedAt } : {}),
+            connect_url: google.connectUrl,
+          } : {}),
         },
       };
     }

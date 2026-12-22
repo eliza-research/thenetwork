@@ -106,6 +106,17 @@ export async function createServiceMcp(svc: NetworkService, o: ServiceMcpOptions
         ? svc.setMemberRedLines(app, personId, phoneKey, input)
         : Promise.resolve({ ok: false, error: "not_member" })),
       memberDomains: (personId, _app, e164) => svc.memberDomains(personId, e164),
+      googleConnection: async (personId, app) => {
+        const sources = await svc.connectedSources.listSources(personId).catch(() => []);
+        const google = sources.find(s => s.provider === "google");
+        const connected = google?.status === "connected";
+        const domain = (isAppId(app) ? svc.apps[app]?.domain : undefined) || "ntwrk.party";
+        return {
+          connected,
+          ...(connected && google?.lastSyncedAt ? { lastSyncedAt: new Date(google.lastSyncedAt).toISOString() } : {}),
+          connectUrl: `https://${domain}/connect`,
+        };
+      },
       manageDomains: async (personId, app, e164, input) => {
         if (!isAppId(app)) return { ok: false, enabledDomains: [], availableDomains: [], blocked: [], error: "not_member" };
         const res = await svc.manageMemberDomains({

@@ -25,7 +25,7 @@ let escaped = 0;
 const cloudCalls: string[] = [];
 let seq = 0;
 
-const env = (extra: Record<string, string> = {}) => ({PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret, NETWORK_CLOUD_DELIVERY_ORIGIN: cloud.url.origin, ...extra});
+const env = (extra: Record<string, string> = {}) => ({PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret, NETWORK_CLOUD_DELIVERY_ORIGIN: cloud.url.origin, NETWORK_ELIZA_TAKEOVER_NOTICE: "1", NETWORK_ALLOW_MINORS: "1", ...extra});
 beforeAll(async () => {
   await cloneTestDb(db, {skipUp: true});
   console.info(`[owned-db] ${db}`);

@@ -216,6 +216,10 @@ describe("vouch code format & leak-free reply formatting", () => {
       expect(body.length).toBeGreaterThan(10);
       expect(guard.check(body, { contacts: true }), body).toEqual([]);
     }
+    // Single-level punctuation on needs_clean_meetup (no nested parens or repeated "Complete")
+    const needsMeetupReply = replies[2]!;
+    expect(needsMeetupReply).toContain("Complete 1 clean meetup to unlock vouching — earn +1 more per meetup, up to 10.");
+    expect(needsMeetupReply).not.toMatch(/\([^)]*\(/);
   });
 });
 
