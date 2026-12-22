@@ -1571,6 +1571,253 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Miskito (Miskitu, Misumalpan
+// language of the Caribbean coast of
+// Nicaragua and Honduras) counterpart
+// feedback, read from one table: every
+// cue is rewritten to the canonical
+// English shape the readers below
+// already read, so "yamni pali",
+// "mairin wal aisaia yamni", "waitna
+// apia", "latwan sa", "kli kaikaia"
+// and "ana kli kaikaia apia" land in
+// the same positive / negative / again
+// / decline states as their English
+// forms. The text is NFC normalized
+// first and runs of whitespace
+// collapse to one space, so a double-
+// spaced decline still declines, while
+// the space inside a two-word name is
+// kept. Miskito forms checked against
+// the Miskito-Spanish dictionary
+// tradition behind the Wikibooks
+// Miskitu Aisas lexicon, Herlihy's
+// Yamni Balram grammar workbook and
+// BerckenHagen's pocket dictionary:
+// yamni good (titan yamni, good
+// morning), lilia happy (yawan lilia
+// sa, we are happy), pain
+// fine/good/pretty, saura bad, latwan
+// pain, swapan tired, apia no, tingki
+// thank you (tingki pali, thank you
+// very much, so pali very/much is the
+// intensifier), mairin woman, waitna
+// man, tuktan child, yaptiki my
+// mother, aisiki my father, kaikaia
+// see, aisaia speak/say, kli again,
+// wal with, bara and, ban kra
+// perhaps/maybe, plun food, kabu sea,
+// tangni flower, utla house, ulbaia
+// write (aisi kaikaia, read), kakna
+// day, wark work, sirpi small and sa
+// is, and its forms differ from
+// Garifuna buiti / ino / aban and
+// Xinca tz'ama / hin / alope: good is
+// "yamni" with postposed "pali"
+// (very), so "yamni pali" and "yamni
+// sa pali" (feeling well, from "sa",
+// is), shared gladness is "yamni pain"
+// (from "pain", fine), praise of the
+// person puts the adjective after the
+// noun ("mairin yamni", "mairin lilia"
+// a happy woman, distinct from "mairin
+// pain"), a hurt feeling is "latwan
+// sa" (from "latwan", pain), negation
+// is postposed "apia" (no) with no
+// prefix ("yamni apia" not good;
+// "waitna apia" no man/companion, from
+// "waitna" man; bare "kli apia" no
+// return), the hedge is "ban kra"
+// (perhaps/maybe), and the return word
+// "kli" (again) stands before the verb
+// while the name and the postposition
+// "wal" (with) come first, so a repeat
+// is "ana kli kaikaia" (see Ana again,
+// from "kaikaia" see) or "ana wal kli
+// aisaia" (speak again with Ana, from
+// "aisaia" speak) and a decline closes
+// with "apia": "ana kli kaikaia apia"
+// / "ana wal kli aisaia apia", the
+// name is the bare object before "kli"
+// or before "wal", thanks is "tingki"
+// (thank you), "kli tingki" thanks
+// again, and the clause linker is
+// "bara" (and), so a captured name is
+// one or two full Unicode tokens,
+// matched literally and only that
+// name: "jose" is never read as
+// "saura" (bad), declining "robin"
+// never declines "rob", and an
+// internal hyphen is part of the name,
+// so declining "alpha-beta" never
+// declines "beta" (or "alpha") alone.
+// Guards run first: gratitude
+// ("tingki" is thanks, not a repeat;
+// "kli tingki" is thanks again), a
+// hedge ("ban kra, kli kaikaia",
+// perhaps) and a negated negative
+// ("latwan sa apia", "mairin saura
+// apia", from "saura" bad) stay
+// unread, matching the English
+// readers; a hedge prefix before a
+// meet-again cue never sets again, the
+// hedge consumes its repeat cue for a
+// named counterpart exactly as for an
+// unnamed one, never swallows a
+// negated decline, and stops at a
+// clause boundary, so "ban kra, bara
+// kli kaikaia" still reads as a yes. A
+// negated meet-again, with any refusal
+// frame ("kli kaikaia apia", "mairin
+// wal kli aisaia apia", "kli apia"),
+// is a decline, never an again, and is
+// matched before the generic fallback,
+// so praise plus refusal still
+// declines and declining ana never
+// declines marko. Praise and dislike
+// stay anchored to the meeting or the
+// person, and the unrelated-subject
+// guard runs before any generic
+// reading: writing as subject with a
+// feedback adjective ("ulbaia yamni" /
+// "ulbaia yamni apia", "plun yamni")
+// is not counterpart sentiment, and
+// neither are food ("plun"), the sea
+// ("kabu"), a flower ("tangni"), a
+// house ("utla", "mairin plun utla")
+// or its people, work ("wark"), and
+// writing or a parent ("yaptiki kli
+// kaikaia apia", kin "yaptiki" my
+// mother and "aisiki" my father, or
+// the affirmative "yaptiki kli
+// kaikaia") never flips the
+// counterpart on file. Chemistry
+// praise ("yamni pain", glad together)
+// rewrites to "really enjoyed", never
+// "we clicked", which the again reader
+// reads as a repeat. A body with no
+// Miskito marker is left untouched.
+// Word boundaries are Unicode
+// lookarounds, since the ASCII
+// boundary never fires around accented
+// letters.
+const MIS_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:miskito|miskitu|tingki|yamni pain|yamni sa|aisaia|kaikaia|lilia|kakna|wark|tangni|pali|yamni|ulbaia|plun|kabu|latwan|waitna|ban kra|kli|mairin|utla|swapan|saura|apia|sirpi)(?![\p{L}\p{M}])/u;
+const MIS_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const MIS_NAME_STOP = String.raw`(?:yaptiki|aisiki|ulbaia|plun|kabu|tangni|tingki|bara|kli|wal|yamni|mairin|pali|apia|kaikaia|aisaia|saura|lilia|pain|ban|kra|sa)`;
+const MIS_NAME = String.raw`(?<name>(?!${MIS_NAME_STOP}(?![\p{L}\p{M}]))${MIS_WORD}(?: (?!${MIS_NAME_STOP}(?![\p{L}\p{M}]))${MIS_WORD})?)`;
+const MIS_GUARDED_NAME = String.raw`(?:(?!${MIS_NAME_STOP}(?![\p{L}\p{M}]))${MIS_WORD}(?: (?!${MIS_NAME_STOP}(?![\p{L}\p{M}]))${MIS_WORD})?)`;
+const MIS_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${MIS_NAME} kli kaikaia apia(?![\p{L}\p{M}])`,
+  "gu",
+);
+const MIS_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${MIS_NAME} wal kli aisaia apia(?![\p{L}\p{M}])`,
+  "gu",
+);
+const MIS_REPEAT_CUE = String.raw`(?:${MIS_GUARDED_NAME} wal kli aisaia|${MIS_GUARDED_NAME} kli kaikaia|mairin wal kli aisaia|kli kaikaia|kli aisaia)`;
+const MIS_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "tingki"
+  // reads as "thanks", which the again reader
+  // strips.
+  [/(?<![\p{L}\p{M}])kli tingki(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])tingki(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named
+  // or unnamed: a hedge prefix before a
+  // meet-again cue consumes its repeat cue
+  // within its own clause, stopping at a
+  // contrast-clause boundary ("bara") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])ban kra,? ${MIS_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${MIS_REPEAT_CUE},? bara ban kra(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A parent never flips the counterpart on
+  // file, as object of a decline or of an
+  // affirmative repeat.
+  [/(?<![\p{L}\p{M}])(?:yaptiki|aisiki) kli kaikaia apia(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:yaptiki|aisiki) kli kaikaia(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:yaptiki|aisiki) wal kli aisaia apia(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:yaptiki|aisiki) wal kli aisaia(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:ulbaia kli kaikaia apia|ulbaia kli kaikaia)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:tangni wal kli aisaia apia|tangni wal kli aisaia)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: writing as
+  // subject with a feedback adjective
+  // ("ulbaia yamni" / "ulbaia yamni apia
+  //", "plun yamni"), food, water,
+  // a house or its people is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])(?:ulbaia|tangni|plun|kabu|utla) (?:yamni pali|yamni apia|yamni|lilia|latwan)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])mairin plun utla (?:yamni pali|yamni apia|yamni)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the food, writing or flower is not
+  // praise of the counterpart: the object guard
+  // runs before any generic reading, for
+  // dislike as for praise.
+  [/(?<![\p{L}\p{M}])yamni (?:plun|ulbaia|kabu|tangni)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])yamni apia (?:plun|ulbaia|kabu|tangni)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape
+  // the negation reader reads.
+  [/(?<![\p{L}\p{M}])latwan sa apia(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])mairin saura apia(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again
+  // reads again=false, never again=true, and a
+  // named decline declines only that name.
+  [MIS_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [MIS_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:mairin kli kaikaia apia|kli kaikaia apia)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:mairin wal kli aisaia apia|kli aisaia apia)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])kaikaia apia(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])kaikaia kli apia(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])kli apia(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common,
+  // not my type. Negated positives run before
+  // the positive forms they contain.
+  [/(?<![\p{L}\p{M}])mairin wal aisaia yamni apia(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])waitna apia(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])waitna sirpi(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])yamni pain apia(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])mairin yamni apia(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])mairin saura(?: pali)?(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:yamni sa apia|yamni apia)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  [/(?<![\p{L}\p{M}])lilia apia(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  // Negative: awkward, uncomfortable, painful,
+  // meh. Bare adjectives stay anchored to the
+  // meeting or the person, so a workday
+  // ("wark") or a house never reads, and
+  // the writing-subject guard above runs before
+  // the bare awkward form.
+  [/(?<![\p{L}\p{M}])(?:pali )?latwan sa(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:latwan pali|latwan)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:pali )?swapan(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])yamni sirpi(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise
+  // of the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which
+  // the again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])yamni pain(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])mairin wal aisaia yamni(?: pali)?(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:yamni sa pali|yamni sa)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:mairin yamni pali|mairin yamni)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:mairin lilia pali|mairin lilia)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:yamni pali|yamni)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:mairin pain pali|mairin pain)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting,
+  // or doing it again. Named forms first, then
+  // the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${MIS_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function miskitoFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!MIS_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(MIS_NAMED_DECLINE_SEE, keep);
+    out = out.replace(MIS_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of MIS_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1586,7 +1833,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = miskitoFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1639,7 +1886,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = miskitoFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
