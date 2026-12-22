@@ -46,8 +46,7 @@ function readState(input: unknown): NetworkState | undefined {
 
 /** Resolve the exact signed sender before any direct owner command or response replay. */
 export async function boundedHomeHelpSenderCurrent(
-  accounts: Pick<Accounts, "activeMembership" | "lowestAge" | "store">
-    & Partial<Pick<Accounts, "hasActiveSafetyHoldOrQuarantine" | "ageRecord">>,
+  accounts: Pick<Accounts, "activeMembership" | "lowestAge" | "store" | "hasActiveSafetyHoldOrQuarantine" | "ageRecord">,
   app: AppInfo,
   sender: { memberId: string; e164: string },
 ): Promise<boolean> {
@@ -56,8 +55,8 @@ export async function boundedHomeHelpSenderCurrent(
   return bound?.membership.memberId === sender.memberId
     && canBeMatched(await accounts.lowestAge(sender.e164, bound.person))
     && !(await accounts.store.minorSignalOpen(bound.person.id))
-    && !(await accounts.hasActiveSafetyHoldOrQuarantine?.(bound.person.id))
-    && !(await accounts.ageRecord?.(sender.e164, bound.person))?.ageConflict;
+    && !(await accounts.hasActiveSafetyHoldOrQuarantine(bound.person.id))
+    && !(await accounts.ageRecord(sender.e164, bound.person)).ageConflict;
 }
 
 function permitsHelp(prefs: unknown): prefs is { categoriesOptIn: unknown[]; formats?: unknown; onlyWhenAsked?: unknown } {
