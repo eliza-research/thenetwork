@@ -392,7 +392,11 @@ export class StubNetwork implements NetworkUnderTest {
   }
 
   private handleBlock(m: MemberState, verb: "block" | "report", name: string) {
-    const target = [...this.members.values()].find(x => x.id !== m.id && (name.toLowerCase().includes(x.first.toLowerCase())));
+    // Whole first name only, longest first: "block Annabelle" must not block Anna.
+    const target = [...this.members.values()]
+      .filter(x => x.id !== m.id)
+      .sort((a, b) => b.first.length - a.first.length)
+      .find(x => new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_])${x.first.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{M}\\p{N}_])`, "iu").test(name));
     if (!target) { this.send(m, "I couldn't find who you mean. Can you give me their full name?", { type: "question", proactive: false }); return; }
     this.blocks.add(key(m.id, target.id));
     this.ctx.recordBlock(m.id, target.id);
