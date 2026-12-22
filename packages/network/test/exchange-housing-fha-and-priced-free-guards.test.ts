@@ -52,10 +52,34 @@ describe("parseExchangeCommand housing FHA, anti-scam floor, and priced free-per
       ctx,
     );
     expect(scamApt).toMatchObject({ kind: "refused", reason: "price_outlier_scam" });
+
+    const paidArticlePerk = parseExchangeCommand(
+      "Offering a 1br apartment $2400/mo in Brooklyn, free laundry",
+      ctx,
+    );
+    expect(paidArticlePerk).toMatchObject({
+      kind: "command",
+      command: {
+        kind: "create",
+        draft: { category: "housing", mode: "paid_in_person", priceCents: 240_000 },
+      },
+    });
   });
 
   test("refuses explicit free or swap listings that also carry a positive price instead of zeroing the price", () => {
     expect(parseExchangeCommand("Free couch $200 in Brooklyn", ctx)).toMatchObject({
+      kind: "refused",
+      reason: "price_invalid",
+    });
+    expect(parseExchangeCommand("Post a free couch $200 in Brooklyn", ctx)).toMatchObject({
+      kind: "refused",
+      reason: "price_invalid",
+    });
+    expect(parseExchangeCommand("Offering a free couch $200 in Brooklyn", ctx)).toMatchObject({
+      kind: "refused",
+      reason: "price_invalid",
+    });
+    expect(parseExchangeCommand("List a free bike $50 in Brooklyn", ctx)).toMatchObject({
       kind: "refused",
       reason: "price_invalid",
     });

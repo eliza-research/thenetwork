@@ -245,7 +245,7 @@ function hasHousingOfferingCue(raw: string): boolean {
 }
 
 const FREE_RE = /(?:\b(?:(?<!-)free\b(?!\s+(?:delivery|parking|wi-?fi|breakfast|shipping|weights?)\b)|giving\s+away|curb\s+alert|no\s+charge)|^[^$]*\$\s*0(?:\.0{1,2})?(?![.,]\d)\b)/i;
-const EXPLICIT_FREE_RE = /^(?:(?:list|post|offer(?:ing)?)\s+)?(?:free\b(?!\s+weights?\b)|giving\s+away\b|curb\s+alert\b|no\s+charge\b)|\b(?:giving\s+away|curb\s+alert|no\s+charge)\b/i;
+const EXPLICIT_FREE_RE = /^(?:(?:list(?:ing)?|post(?:ing)?|offer(?:ing)?)\s+(?:(?:a|an|my|our|this|that)\s+)?)?(?:free\b(?!\s+weights?\b)|giving\s+away\b|curb\s+alert\b|no\s+charge\b)|\b(?:giving\s+away|curb\s+alert|no\s+charge)\b/i;
 const FREE_PERK_RE = /\b(?<!-)free\s+(?:delivery|parking|wi-?fi|breakfast|shipping)\b/i;
 const TICKET_LEAD_RE = /^(?:(?:list|post|offer(?:ing)?|sell(?:ing)?|giving\s+away|free|iso|in\s+search\s+of|wanted|looking\s+for)\s+)?(?:(?:my|our|a|an|one|two|\d+)\s+)?(?:(?:spare|extra|face\s+value)\s+)?(?:(?:concert|show|movie|festival|event)\s+)?(?:tickets?|concert\s+pass|festival\s+pass|spare\s+seat|plus[\s-]?one)\b/i;
 const SPLIT_COST_RE = /\b(?:split(?:ting)?\s+(?:the\s+)?(?:cost|court|studio|space|block|tab|rental)|group\s+buy)\b/i;
