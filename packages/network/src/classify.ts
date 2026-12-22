@@ -1571,6 +1571,251 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Ch'orti' (Chiquimula and Zacapa,
+// Guatemala, and Copán, Honduras)
+// counterpart feedback, read from one
+// table: every cue is rewritten to the
+// canonical English shape the readers
+// below already read, so "me'yra
+// imb'uts'", "imb'uts' ojron taka
+// winik", "ma'chi ketpa", "k'ux
+// niyalma", "sutpa irb'ir" and "ma'chi
+// sutpa irb'ir ana" land in the same
+// positive / negative / again / decline
+// states as their English forms. The
+// text is NFC normalized first and runs
+// of whitespace collapse to one space,
+// so a double-spaced decline still
+// declines, while the space inside a
+// two-word name is kept. Ch'orti' is
+// Ch'olan, not Yucatecan, and its forms
+// are its own, checked against Pérez
+// Martínez's Gramática del idioma
+// ch'orti' (1994, Jocotán variety, via
+// Boot's Vocabulario breve de maya
+// ch'orti'), Hull's Dictionary of
+// Ch'orti' Mayan (2016), the ALMG
+// vocabulary update and Fought's Chorti
+// Maya Texts, and they differ from
+// Lakandon tsoy / in wor / ka' wirik,
+// Mopan ki' / päsäk'al / b'otik and
+// Itza' ma'lo' / pusik'al / tukaye':
+// good is "imb'uts'" (Pérez Martínez
+// imb'uts', it is good; Hull inb'utz,
+// pronounced imb'utz), with preposed
+// "me'yra" (much) as intensifier
+// ("me'yra imb'uts'", very good), the
+// soul is "alma" with the possessed
+// forms "niyalma" (my soul) and
+// "kayalma" (our soul), so a glad soul
+// is "imb'uts' niyalma" / "imb'uts'
+// kayalma" and a pained one "k'ux
+// niyalma" (from "k'ux", to hurt),
+// negation is preposed "ma'chi" alone
+// (Pérez Martínez ma'chi, no; "ma'chi
+// inna'ta", I do not know, from
+// "inna'ta" I know; "ma'chi imb'uts'",
+// not good; "ma'chi ketpa", not
+// remaining/together, from "ketpa"
+// remain; bare "ma'chi sutpa", no
+// return), the return particle "sutpa"
+// is preposed before the verb (ALMG
+// sutpa, he returned / again, "sutpa
+// ukajyes", he began again; "sutpa
+// irb'ir ana", see Ana again, from
+// "irb'ir" see; "sutpa ojron taka
+// ana"), so a decline is "ma'chi sutpa
+// irb'ir ana" / "ma'chi sutpa ojron
+// taka ana", the talk frame carries
+// "ojron" (speak, Pérez Martínez
+// ts'ustaka ojron, he spoke quietly)
+// and the comitative "taka" (with) in
+// "ojron taka", the name is the bare
+// object after "irb'ir" or after
+// "taka", "b'anb'an" is good (a good
+// person, "b'anb'an winik"), distinct
+// from "ats'a'y" (happily; "ats'a'y
+// winik"), praise of the person can
+// also be "imb'uts' winik" (a good
+// person, from "winik" man/person),
+// thanks is "b'at'ar", and the contrast
+// conjunction is the borrowed "pero"
+// (but, as in Fought's texts), so a
+// captured name is one or two full
+// Unicode tokens, matched literally
+// and only that name: "josé" is never
+// read as "jos", declining "robin"
+// never declines "rob", and an internal
+// hyphen is part of the name, so
+// declining "alpha-beta" never declines
+// "beta" (or "alpha") alone. Guards run
+// first: gratitude ("b'at'ar" is
+// thanks, not a repeat; "sutpa b'at'ar"
+// is thanks again), a hedge ("ma'chi
+// inna'ta, sutpa irb'ir", I do not
+// know) and a negated negative ("ma'chi
+// k'ux niyalma", "ma'chi mab'amb'an
+// winik", from "mab'amb'an" not good /
+// useless) stay unread, matching the
+// English readers; a hedge prefix
+// before a meet-again cue never sets
+// again, the hedge consumes its repeat
+// cue for a named counterpart exactly
+// as for an unnamed one, never swallows
+// a negated decline, and stops at a
+// contrast-clause boundary, so "ma'chi
+// inna'ta, pero sutpa irb'ir" still
+// reads as a yes. A negated meet-again,
+// with any refusal frame ("ma'chi sutpa
+// irb'ir", "ma'chi sutpa ojron taka
+// winik", "ma'chi sutpa"), is a
+// decline, never an again, and is
+// matched before the generic fallback,
+// so praise plus refusal still declines
+// and declining ana never declines
+// marko. Praise and dislike stay
+// anchored to the meeting or the
+// person, and the unrelated-subject
+// guard runs before any generic
+// reading: a book as subject with a
+// feedback adjective ("jun imb'uts'" /
+// "jun ma'chi imb'uts'", "pa'
+// imb'uts'") is not counterpart
+// sentiment, and neither are food
+// ("pa'", tortilla), water ("ja'"), a
+// flower ("nichir"), a house ("otot",
+// "winik pa' otot") or its people, work
+// ("patnar"), and a book or a parent
+// ("ma'chi sutpa irb'ir tu'", kin "tu'"
+// mother and "tatanoy" grandfather, or
+// the affirmative "sutpa irb'ir tu'")
+// never flips the counterpart on file.
+// Chemistry praise ("imb'uts' kayalma",
+// our souls are glad) rewrites to
+// "really enjoyed", never "we clicked",
+// which the again reader reads as a
+// repeat. A body with no Ch'orti'
+// marker is left untouched. Word
+// boundaries are Unicode lookarounds,
+// since \b is ASCII-only and never
+// fires around accented letters.
+const CT_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:imb'uts'|mab'amb'an|b'anb'an|winik|niyalma|kayalma|taka|irb'ir|b'at'ar|ojron|ketpa|tatanoy|pa'|nichir|ma'chi|ats'a'y|inna'ta|sutpa|ejk'ar|otot|ja'|akb'ar|patnar|chuchu'|k'ux|tu'|me'yra|tsajtaka)(?![\p{L}\p{M}])/u;
+const CT_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const CT_NAME_STOP = String.raw`(?:tu'|tatanoy|jun|pa'|ja'|nichir|b'at'ar|pero|sutpa|taka|imb'uts'|winik|me'yra|ma'chi|irb'ir|ojron|mab'amb'an|b'anb'an|ats'a'y)`;
+const CT_NAME = String.raw`(?<name>(?!${CT_NAME_STOP}(?![\p{L}\p{M}]))${CT_WORD}(?: (?!${CT_NAME_STOP}(?![\p{L}\p{M}]))${CT_WORD})?)`;
+const CT_GUARDED_NAME = String.raw`(?:(?!${CT_NAME_STOP}(?![\p{L}\p{M}]))${CT_WORD}(?: (?!${CT_NAME_STOP}(?![\p{L}\p{M}]))${CT_WORD})?)`;
+const CT_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])ma'chi sutpa irb'ir ${CT_NAME}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const CT_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])ma'chi sutpa ojron taka ${CT_NAME}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const CT_REPEAT_CUE = String.raw`(?:sutpa irb'ir ${CT_GUARDED_NAME}|sutpa ojron taka ${CT_GUARDED_NAME}|sutpa irb'ir|sutpa ojron taka(?: winik)?|irb'ir(?!(?: [\p{L}\p{M}])))`;
+const CT_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "b'at'ar"
+  // reads as "thanks", which the again reader
+  // strips.
+  [/(?<![\p{L}\p{M}])sutpa b'at'ar(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])b'at'ar(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named
+  // or unnamed: a hedge prefix before a
+  // meet-again cue consumes its repeat cue
+  // within its own clause, stopping at a
+  // contrast-clause boundary ("pero") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])ma'chi inna'ta,? ${CT_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${CT_REPEAT_CUE},? pero ma'chi inna'ta(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A parent never flips the counterpart on
+  // file, as object of a decline or of an
+  // affirmative repeat.
+  [/(?<![\p{L}\p{M}])ma'chi sutpa irb'ir (?:tu'|tatanoy)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])sutpa irb'ir (?:tu'|tatanoy)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ma'chi sutpa ojron taka (?:tu'|tatanoy)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])sutpa ojron taka (?:tu'|tatanoy)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:ma'chi sutpa irb'ir jun|sutpa irb'ir jun)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:ma'chi sutpa ojron taka nichir|sutpa ojron taka nichir)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as
+  // subject with a feedback adjective
+  // ("jun imb'uts'" / "jun ma'chi imb'uts'
+  //", "pa' imb'uts'"), food, water,
+  // a house or its people is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])(?:jun|nichir|pa'|ja'|otot) (?:me'yra imb'uts'|imb'uts'|ma'chi imb'uts'|b'anb'an|k'ux)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])winik pa' otot (?:me'yra imb'uts'|imb'uts'|ma'chi imb'uts')(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not
+  // praise of the counterpart: the object guard
+  // runs before any generic reading, for
+  // dislike as for praise.
+  [/(?<![\p{L}\p{M}])imb'uts' (?:pa'|jun|ja'|nichir)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ma'chi imb'uts' (?:pa'|jun|ja'|nichir)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape
+  // the negation reader reads.
+  [/(?<![\p{L}\p{M}])ma'chi k'ux niyalma(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])ma'chi mab'amb'an winik(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again
+  // reads again=false, never again=true, and a
+  // named decline declines only that name.
+  [CT_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [CT_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ma'chi sutpa irb'ir(?: winik)?(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ma'chi sutpa ojron taka(?: winik)?(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ma'chi irb'ir(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])sutpa ma'chi irb'ir(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ma'chi sutpa(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common,
+  // not my type. Negated positives run before
+  // the positive forms they contain.
+  [/(?<![\p{L}\p{M}])ma'chi imb'uts' ojron taka winik(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])ma'chi ketpa(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])chuchu' ketpa(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])ma'chi imb'uts' kayalma(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])ma'chi imb'uts' winik(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:me'yra )?mab'amb'an winik(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:ma'chi imb'uts' niyalma|ma'chi imb'uts')(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  [/(?<![\p{L}\p{M}])ma'chi b'anb'an(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  // Negative: awkward, uncomfortable, painful,
+  // meh. Bare adjectives stay anchored to the
+  // meeting or the person, so a workday
+  // ("patnar") or a house never reads, and
+  // the film-subject guard above runs before
+  // the bare awkward form.
+  [/(?<![\p{L}\p{M}])(?:me'yra )?k'ux niyalma(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:me'yra k'ux|k'ux)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:me'yra )?akb'ar(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])chuchu' imb'uts'(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise
+  // of the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which
+  // the again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])imb'uts' kayalma(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:me'yra imb'uts'|imb'uts') ojron taka winik(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:me'yra imb'uts' niyalma|imb'uts' niyalma)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:me'yra imb'uts' winik|imb'uts' winik)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:me'yra imb'uts' winik|imb'uts' winik)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:me'yra imb'uts'|imb'uts')(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:me'yra ats'a'y winik|ats'a'y winik)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting,
+  // or doing it again. Named forms first, then
+  // the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${CT_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function chortiFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!CT_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(CT_NAMED_DECLINE_SEE, keep);
+    out = out.replace(CT_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of CT_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1586,7 +1831,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = chortiFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1639,7 +1884,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = chortiFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
