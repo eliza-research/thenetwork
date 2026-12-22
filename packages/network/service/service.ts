@@ -9328,12 +9328,20 @@ export class NetworkService implements RuntimeHost {
     return false;
   }
 
+  private workEmailAuditTarget(oppId: string | undefined, email: string | undefined): string {
+    if (oppId) return oppId;
+    const normalized = email?.trim().toLowerCase();
+    if (!normalized) return "unknown";
+    return `email:${keyedHash(this.hashKey, `email:${normalized}`).slice(0, 16)}`;
+  }
+
   async recordWorkEmailSafetySignal(event: WorkEmailWebhookEvent): Promise<{
     ok: boolean;
     oppId?: string;
     suppressedMembers: number;
     cancelledOpps: number;
     minorSignalPersisted: boolean;
+    bridgeSuppressionPersisted: boolean;
   }> {
     const now = this.clock.now();
     const targetEmail = event.email?.trim().toLowerCase();
@@ -9342,6 +9350,18 @@ export class NetworkService implements RuntimeHost {
     const suppressedMemberKeys = new Set<string>();
     const cancelledOppKeys = new Set<string>();
     let minorSignalPersisted = false;
+    let bridgeSuppressionPersisted = false;
+    if (targetEmail) {
+      const digest = await recordBridgeSuppressionDigest(this.sql, this.env, {
+        channel: "email",
+        rawContact: targetEmail,
+        source: "network",
+        reason: isUnderage ? "underage" : "stopped",
+        permanent: true,
+        atMs: now,
+      }).catch(() => null);
+      bridgeSuppressionPersisted = Boolean(digest);
+    }
 
     for (const rt of this.runtimes.values()) {
       if (rt.app.id !== "career") continue;
@@ -9460,11 +9480,12 @@ export class NetworkService implements RuntimeHost {
     }
 
     return {
-      ok: suppressedMemberKeys.size > 0 || cancelledOppKeys.size > 0 || minorSignalPersisted,
+      ok: suppressedMemberKeys.size > 0 || cancelledOppKeys.size > 0 || minorSignalPersisted || bridgeSuppressionPersisted,
       ...(resolvedOppId ? { oppId: resolvedOppId } : {}),
       suppressedMembers: suppressedMemberKeys.size,
       cancelledOpps: cancelledOppKeys.size,
       minorSignalPersisted,
+      bridgeSuppressionPersisted,
     };
   }
 
@@ -9535,7 +9556,7 @@ export class NetworkService implements RuntimeHost {
         roles: [],
         action: evt.kind === "underage" ? "work_email_minor_signal" : "work_email_stop_signal",
         targetType: "opportunity",
-        targetId: enforcement.oppId ?? evt.oppId ?? evt.email ?? "unknown",
+        targetId: this.workEmailAuditTarget(enforcement.oppId ?? evt.oppId, evt.email),
         mode: "real",
         ok: enforcement.ok,
         app: "career",
@@ -9544,6 +9565,7 @@ export class NetworkService implements RuntimeHost {
           suppressedMembers: enforcement.suppressedMembers,
           cancelledOpps: enforcement.cancelledOpps,
           minorSignalPersisted: enforcement.minorSignalPersisted,
+          bridgeSuppressionPersisted: enforcement.bridgeSuppressionPersisted,
           ...(evt.reason ? { reason: evt.reason } : {}),
         },
       });
@@ -9566,7 +9588,7 @@ export class NetworkService implements RuntimeHost {
       roles: [],
       action: "work_email_reply_received",
       targetType: "opportunity",
-      targetId: evt.oppId ?? evt.email ?? "unknown",
+      targetId: this.workEmailAuditTarget(evt.oppId, evt.email),
       mode: "real",
       ok: true,
       app: "career",
