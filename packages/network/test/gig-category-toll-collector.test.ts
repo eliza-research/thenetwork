@@ -47,3 +47,8 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("postposed refusal without copula does not supply category", () => {
+  expect(parseGigPosting("post a gig: need 2 tutors, toll collectors not needed").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: toll collectors not required").category).toBeUndefined();
+});
