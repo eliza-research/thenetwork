@@ -108,3 +108,14 @@ test("an alarm installer gig reads as labor_moving like an electrician gig", () 
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("alarm installer teaching gigs do not read as labor_moving", () => {
+  expect(parseGigPosting("post a gig: need an alarm installer instructor in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need an alarm installer tutor in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need alarm installers instructors in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need an alarm installer trainer in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need alarm installation lessons in Brooklyn, $50/hr").category).not.toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need alarm installation classes in Brooklyn, $50/hr").category).not.toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need an alarm installer in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need 2 alarm installers in Brooklyn, $50/hr")).toMatchObject({"category": "labor_moving", "slots": 2});
+});
