@@ -112,7 +112,10 @@ export async function createServiceMcp(svc: NetworkService, o: ServiceMcpOptions
         const appInfo = svc.apps[app];
         if (!appInfo) return undefined;
         const own = await svc.accounts.activeMembership(appInfo, { e164, personId });
-        if (!own || await svc.accounts.banned(e164, own.person) || await svc.accounts.held(e164)) return undefined;
+        if (!own) return undefined;
+        const rt = await svc.runtimeOfMember(app, own.membership.memberId);
+        if (rt && await rt.readState(n => n.trust.level(own.membership.memberId as MemberId) === "hold")) return undefined;
+        if (await svc.accounts.banned(e164, own.person) || await svc.accounts.held(e164)) return undefined;
         if (await svc.accounts.hasActiveSafetyHoldOrQuarantine(personId) || await svc.people.minorSignalOpen(personId)) return undefined;
         const known = await svc.accounts.knownAges(e164, own.person);
         if (!canBeMatched(known.effective)) return undefined;
