@@ -58,6 +58,12 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("Need a treeworker?")).toBe(false);
 });
 
+test("a location does not turn a refused treeworker role into openings", () => {
+  const { category, slots } = parseGigPosting("Post a gig: three treeworkers in Brooklyn aren't needed");
+  expect({ category, slots }).toEqual({ category: undefined, slots: undefined });
+  expect(parseGigPosting("Post a gig: need THREE TREE-WORKERS in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 3 });
+});
+
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
