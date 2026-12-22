@@ -20,9 +20,10 @@ Nobody is introduced until both people say yes.
   both say yes, and a "no" stays private.
 - **Reviewed before contact.** A review judge approves or holds every
   introduction. Staff decide the held items, and a held item expires unsent.
-- **Strict teen rules.** Members aged 13 to 17 get friendship introductions
-  only, on friends.help and ntwrk.party. The other person is aged 13 to 18
-  and born at most 2 years apart.
+- **18+ launch default & strict teen rules.** v1 launches 18+ adults-only
+  (`NETWORK_ALLOW_MINORS=0`). When enabled, members aged 13 to 17 get verified
+  friendship introductions only, on friends.help and ntwrk.party, with peers
+  aged 13 to 18 born at most 2 years apart.
 - **Real plans.** The Network offers times and a public place, sends a
   reminder and a check-in, and asks how it went.
 - **Member control.** Pause matching, set quiet hours, or text STOP to stop
@@ -41,7 +42,7 @@ The launch city is New York City.
   <tr>
     <td width="50%" valign="top">
       <b>ntwrk.party</b><br>
-      The invite-only home of The Network. Build your network through your agent.
+      The open home of The Network. Build your network through your agent across friends, dating, and work.
     </td>
     <td width="50%" valign="top">
       <b>slop.date</b><br>

@@ -129,7 +129,8 @@ describe("simplified adult onboarding: birth year, zip code, domain prefix, and 
     const enrolled = enrolledText([APPS.career], true);
     expect(enrolled).toContain("no need to type app names");
     expect(enrolled).toContain("What are you hoping to find right now");
-    expect(enrolled).toContain("https://ntwrk.party/connect");
+    expect(enrolled).toContain("build your profile faster at https://ntwrk.party/connect");
+    expect(enrolled).not.toContain("Gmail");
     expect(styleViolations(enrolled, { contactAllow: ["https://ntwrk.party/connect"] })).toEqual([]);
   });
 });
@@ -308,5 +309,44 @@ describe.skipIf(!pgAvailable)("simplified onboarding + unified flow + Google sta
     const rtSf = s.runtimeFor("ntwrk", "sf")!;
     const ctx = await rtSf.sharedContext(ntwrkSf.id);
     expect(ctx?.singlePlayer).toBe(false);
+  }, T);
+
+  test("GET /ops/unmet-asks enforces staff auth and aggregates top unmet_ask events by city", async () => {
+    const clock = new SimClock(START);
+    const { s } = createService(clock);
+    await s.start();
+
+    // Unauthenticated request rejected
+    const unauth = await s.fetch(new Request("http://127.0.0.1/ops/unmet-asks"));
+    expect(unauth.status).toBe(401);
+
+    // Seed unmet_ask events across two cities & topics (matching eventOf runtime row shape)
+    const at = new Date(clock.now());
+    await sql`insert into network.events (app_id, at, actor_type, actor_id, type, object_type, object_id, payload) values
+      ('friendship', ${at}, 'agent', null, 'unmet_ask', 'member', 'm1', '{"memberId":"m1","city":"nyc","category":"activity","topic":"35mm indie movie night","reason":"request_none_yet"}'::jsonb),
+      ('friendship', ${at}, 'agent', null, 'unmet_ask', 'member', 'm2', '{"memberId":"m2","city":"nyc","category":"activity","topic":"35mm indie movie night","reason":"request_none_yet"}'::jsonb),
+      ('career', ${at}, 'agent', null, 'unmet_ask', 'member', 'm3', '{"memberId":"m3","city":"sf","category":"cofounder","topic":"rust hardware cofounder","reason":"empty_pool"}'::jsonb)`;
+
+    const resAll = await s.fetch(new Request("http://127.0.0.1/ops/unmet-asks?days=14", {
+      headers: { authorization: "Bearer adm-tok" },
+    }));
+    expect(resAll.status).toBe(200);
+    const allBody = await resAll.json() as { ok: boolean; days: number; items: Array<{ app: string; city: string; topic: string; asks: number; uniqueMembers: number }> };
+    expect(allBody.ok).toBe(true);
+    expect(allBody.items[0]).toMatchObject({
+      app: "friendship",
+      city: "nyc",
+      topic: "35mm indie movie night",
+      asks: 2,
+      uniqueMembers: 2,
+    });
+
+    const resSf = await s.fetch(new Request("http://127.0.0.1/ops/unmet-asks?days=14&city=sf", {
+      headers: { authorization: "Bearer adm-tok" },
+    }));
+    expect(resSf.status).toBe(200);
+    const sfBody = await resSf.json() as { ok: boolean; items: Array<{ city: string; topic: string; asks: number }> };
+    expect(sfBody.items).toHaveLength(1);
+    expect(sfBody.items[0]).toMatchObject({ city: "sf", topic: "rust hardware cofounder", asks: 1 });
   }, T);
 });

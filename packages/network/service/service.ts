@@ -98,7 +98,9 @@ import {
   reliabilityRecoveryInfo,
   type ReliabilityRecoveryInfo,
 } from "../src/member-reliability.ts";
-import { memberCommandOwner, memberQuestion, publicNetworkAnswer, reliabilityDisputeCommand } from "./member-command.ts";
+import { memberCommandOwner, memberQuestion, publicNetworkAnswer, reliabilityDisputeCommand, vouchMemberCommand } from "./member-command.ts";
+import { formatIssueVouchReply, formatMyVouchesReply, VouchingStore } from "./vouching-store.ts";
+import type { NetworkVouchingModeSetting } from "../src/vouching-modes.ts";
 import { participationCommand, saveParticipationControl } from "./participation-controls.ts";
 import { agentSignalsOpenCase, handleAgentSignalReview, parseAgentSignals, recordAgentSignals } from "./agent-signals.ts";
 import { turnWatchMetrics } from "./turn-watch.ts";
@@ -394,7 +396,7 @@ const SKEPTICAL_JOIN_PRIVACY_REPLY = "I'm Eliza, an AI matchmaker for real-world
 
 const ALL_LAUNCH_CITIES_HOME_ASK = "Tell me your zip code or city (New York, San Francisco / Bay Area, Los Angeles, Chicago, or Miami), along with your first name and year born.";
 export const enrolledText = (apps: AppInfo[], allowConnect = true) =>
-  `Done: you're in ${listApps(apps)} — just text me here like normal, no need to type app names. What are you hoping to find right now (who you'd like to meet, or what you're into)?${allowConnect ? " Optional: connect Gmail & Calendar at https://ntwrk.party/connect." : ""} ${POWERED_BY}`;
+  `Done: you're in ${listApps(apps)} — just text me here like normal, no need to type app names. What are you hoping to find right now (who you'd like to meet, or what you're into)?${allowConnect ? " Optional: build your profile faster at https://ntwrk.party/connect." : ""} ${POWERED_BY}`;
 /** Safety on every app (safety@* or admin@*): what a hold on other apps and a ban need. */
 const crossAppSafety = (u: StaffUser) => hasEverywhere(u, "safety") || hasEverywhere(u, "admin");
 /** Staff review actions the API takes, and the reason codes (PRD 32.8 and the per-app lists). */
@@ -492,6 +494,8 @@ export interface ServiceOptions {
   fallback?: ExternalFallbackOrchestrator;
   externalMatchmakerRunner?: ExternalMatchmakerRunner;
   externalMatchmakerFetch?: typeof fetch;
+  /** Optional explicit vouching mode override (`off | soft_priority_vouch | two_tier_vouch_or_verify | strict_vouch_only`). Defaults to `NETWORK_VOUCHING_MODE` env (`off` when unset). */
+  vouchingMode?: NetworkVouchingModeSetting;
   log?: (line: string) => void;
 }
 
@@ -512,7 +516,7 @@ export type InboundOutcome =
   | "membership_status" | "invite_only" | "join_asked" | "joined" | "under_age" | "stopped" | "left" | "no_network" | "held" | "standing_intents" | "travel_presence" | "solo_events" | "exchange" | "external_fallback" | "member_tags" | "phone_change_link" | "photo_delete" | "photo_add" | AtomicReplyReason;
 
 const SIGNED_COMMAND_REPLIES: ReadonlySet<InboundOutcome> = new Set<InboundOutcome>([
-  "participation_controls", "travel_presence", "solo_events", "profile_fact_edit", "calendar_invite", "standing_intents", "member_tags", "exchange", "gathering_rsvp", "inbox_updates", "career_candidate_search", "bounded_home_help", "member_invitation_delivery", "phone_change_link", "photo_delete", "photo_add",
+  "participation_controls", "travel_presence", "solo_events", "profile_fact_edit", "calendar_invite", "standing_intents", "member_tags", "exchange", "gathering_rsvp", "inbox_updates", "career_candidate_search", "bounded_home_help", "member_invitation_delivery", "phone_change_link", "photo_delete", "photo_add", "member_vouch",
 ]);
 
 interface SharedReportChoiceOwner { app: AppId; personId: string; memberId: MemberId; choice: PendingReportChoice }
@@ -958,6 +962,7 @@ export class NetworkService implements RuntimeHost {
   private readonly routePolicy: NetworkRoutePolicy | undefined;
   private readonly calendarScheduling?: CalendarSchedulingBridge;
   readonly connectedSources: ConnectedSourcesService;
+  readonly vouching: VouchingStore;
   private readonly stripeIdentityFetch?: typeof fetch;
   private readonly stripeIdentityStore: StripeIdentityStore;
   readonly trajectoryWriter?: BufferedTrajectoryWriter;
@@ -1065,6 +1070,15 @@ export class NetworkService implements RuntimeHost {
       },
     });
     this.meetup = new PgMeetupStore(this.sql, this.clock);
+    this.vouching = new VouchingStore({
+      sql: this.sql,
+      hashKey: this.hashKey,
+      env: this.env,
+      ...(o.vouchingMode !== undefined ? { mode: o.vouchingMode } : {}),
+      now: () => this.clock.now(),
+      log: this.log,
+    });
+    this.onEraseAccount(personId => this.vouching.erasePerson(personId));
     this.venueProvider = o.venueProvider !== undefined
       ? (o.venueProvider ?? undefined)
       : venueProviderFromEnv(this.sql, this.clock, this.env, o.venueProviderFetch);
@@ -3345,6 +3359,15 @@ export class NetworkService implements RuntimeHost {
           values (${rt.app.id}, ${`${m.memberId}:join:${tag}`}, ${m.memberId}, 'interest', ${tag}, ${tx.array([tag], "TEXT")}, 'matchable', 'said', 'web_join', 0.8, 'confirmed', ${now})
           on conflict (id) do nothing`;
       }
+      if (this.vouching.isEnabled()) {
+        const [personRow] = await tx<{ phone_hash: string | null }[]>`
+          select phone_hash from platform.people where id = ${m.personId}::uuid and deleted_at is null`;
+        if (personRow?.phone_hash) {
+          await this.vouching.bindPendingVouchesForPerson(m.personId, personRow.phone_hash, at, tx).catch(err => {
+            this.log(`[vouching] bindPendingVouches skipped (${rt.id}): ${err instanceof Error ? err.message : String(err)}`);
+          });
+        }
+      }
       return true;
     };
     if (!(invitation ? await write(invitation.tx) : await rt.scoped(write))) return false;
@@ -4472,6 +4495,7 @@ export class NetworkService implements RuntimeHost {
     const factCommand = !kw && memberFactCommand(ev.text);
     const intentCommand = !kw ? standingIntentCommand(ev.text) : undefined;
     const controls = !kw && participationCommand(ev.text);
+    const vouchCmd = !kw && !ev.mediaUrls?.length ? vouchMemberCommand(ev.text) : undefined;
     const calendar = !kw && calendarInviteRequest(ev.text);
     const gatheringRsvp = !kw && gatheringRsvpCommand(ev.text);
     const gatheringFollowup = !kw && gatheringFollowupRequested(ev.text);
@@ -4484,10 +4508,10 @@ export class NetworkService implements RuntimeHost {
     const banned = !!e164 && await this.accounts.banned(e164);
     const leavingId = leaveTarget(ev.text, this.apps);
     const stopRequested = kw === "stop" || kw === "stop_all";
-    const legacyEngagement = !banned && !this.inboundTurn() && !intentCommand && !factCommand && !controls && !calendar
+    const legacyEngagement = !banned && !this.inboundTurn() && !intentCommand && !factCommand && !controls && !vouchCmd && !calendar
       && !gatheringRsvp && !gatheringFollowup && inboundReleasesHeldTexts(stopRequested, leavingId !== undefined);
     const signed = !!this.inboundTurn() && !banned;
-    const reportReply = signed && !kw && !factCommand && !intentCommand && !controls && !calendar
+    const reportReply = signed && !kw && !factCommand && !intentCommand && !controls && !vouchCmd && !calendar
       && !gatheringRsvp && !gatheringFollowup && !surveyAnswer && !travel && !travelCancel && !soloEvents;
     const route = await this.route(ev, o.app, threadRead && signed, reportReply);
     const app = this.apps[route.app];
@@ -4639,8 +4663,8 @@ export class NetworkService implements RuntimeHost {
       if (answer) await this.direct(rt, ev.from, answer, `sys:${rowId}`, "reply");
       return "join_asked";
     }
-    if (!memberId && (profileRead || accountIntent || controls || calendar || travel || travelCancel || soloEvents)) {
-      return controls ? "participation_controls" : calendar ? "calendar_invite" : travel || travelCancel ? "travel_presence" : soloEvents ? "solo_events" : "handled";
+    if (!memberId && (profileRead || accountIntent || controls || vouchCmd || calendar || travel || travelCancel || soloEvents)) {
+      return controls ? "participation_controls" : vouchCmd ? "member_vouch" : calendar ? "calendar_invite" : travel || travelCancel ? "travel_presence" : soloEvents ? "solo_events" : "handled";
     }
 
     if (kw === "start" && e164) {
@@ -5297,6 +5321,9 @@ export class NetworkService implements RuntimeHost {
         await this.clearMcpAllergyRedLine(rt, membership);
       }
     }
+    if (out === "member_vouch") {
+      for (const runtime of this.runtimes.values()) runtime.invalidateSnapshotCache();
+    }
     if (out === "handled") {
       await this.syncAutoSafetyQuarantine(rt, memberId).catch(e => this.log(`[safety] quarantine sync failed (${rt.id}): ${(e as Error).message}`));
     }
@@ -5396,6 +5423,73 @@ export class NetworkService implements RuntimeHost {
           rt.guardedSystemReply(memberId, `sys:${rowId}`, body, "membership_status");
         };
         return "membership_status" as const;
+      }
+      const vouchCmd = commandText && signedDirect && !ev.mediaUrls?.length ? vouchMemberCommand(ev.text) : undefined;
+      if (vouchCmd && signedDirect && rt.signedMemberTurn(memberId, rowId)) {
+        rt.unit.memberCommand = async tx => {
+          const accounts = this.accountsFor(tx);
+          const binding = await memberCommandOwner(tx, accounts, { app: rt.app, memberId, e164: signedDirect.from });
+          if (!binding?.member) return;
+          const now = this.clock.now();
+          const activeMode = this.vouching.activeMode();
+          let body: string;
+          if (!activeMode) {
+            body = vouchCmd.kind === "status"
+              ? "Vouching is currently turned off (open matching mode). No vouch is needed to be matched right now."
+              : "Vouching is currently turned off, so vouches aren’t needed right now.";
+          } else if (vouchCmd.kind === "invalid") {
+            body = "To vouch for someone, text VOUCH +1... with their phone number or VOUCH VCH-... with their vouch code. Text MY VOUCHES to check your balance.";
+          } else {
+            const age = await accounts.lowestAge(signedDirect.from, binding.person);
+            const minorSignal = await accounts.store.minorSignalOpen(binding.person.id);
+            const safetyHeld = await accounts.hasActiveSafetyHoldOrQuarantine(binding.person.id);
+            const isAdult = !minorSignal && age !== undefined && canBeMatched(age);
+            const [verifyRow] = await tx<{ ok: boolean }[]>`
+              select (
+                exists (
+                  select 1 from network.facets
+                  where app_id = ${rt.app.id} and member_id = ${memberId}
+                    and status = 'confirmed' and 'verify:age:pass' = any(tags)
+                ) and not exists (
+                  select 1 from network.facets
+                  where app_id = ${rt.app.id} and member_id = ${memberId}
+                    and status = 'confirmed' and 'verify:age:fail' = any(tags)
+                )
+              ) as ok`;
+            const verifiedIdentity = verifyRow?.ok === true;
+            if (vouchCmd.kind === "status") {
+              const status = await this.vouching.getStatusForPerson({
+                personId: binding.person.id,
+                isAdult,
+                verifiedIdentity,
+                safetyHold: safetyHeld,
+                mode: activeMode,
+                at: now,
+              }, tx);
+              if (!status) return;
+              body = formatMyVouchesReply(status, this.vouching.config(activeMode));
+            } else {
+              const issued = await this.vouching.issueVouch({
+                voucherPersonId: binding.person.id,
+                voucherE164: signedDirect.from,
+                target: vouchCmd.targetKind === "phone"
+                  ? { kind: "phone", e164: vouchCmd.e164 }
+                  : { kind: "code", code: vouchCmd.code },
+                originAppId: rt.app.id,
+                voucherIsAdult: isAdult,
+                voucherVerifiedIdentity: verifiedIdentity,
+                voucherSafetyHold: safetyHeld,
+                mode: activeMode,
+                at: now,
+              }, tx);
+              body = formatIssueVouchReply(issued, this.vouching.config(activeMode).earnedPerCleanMeetup);
+            }
+          }
+          rt.unit.inbound = inbound;
+          rt.unit.atomicReply = "member_vouch";
+          rt.collectedMemberReply(memberId, `sys:${rowId}`, body, "member_vouch");
+        };
+        return "member_vouch" as const;
       }
       const relDispute = commandText && signedDirect && !ev.mediaUrls?.length ? reliabilityDisputeCommand(ev.text) : undefined;
       if (relDispute && signedDirect && rt.signedMemberTurn(memberId, rowId)) {
@@ -7864,6 +7958,14 @@ export class NetworkService implements RuntimeHost {
       await this.accounts.recordSafetyQuarantine(personId, `ban:${saved.reason}`, rt.app.id, saved.id, at);
       await this.dropRatings(personId);
       await this.people.restrictBannedMemberships(personId);
+      await this.vouching.revokeForAbuse({
+        voucheePersonId: personId,
+        reason: saved.reason,
+        at,
+      }).catch(err => {
+        this.log(`[vouching] abuse revocation skipped on ban (${rt.id}): ${err instanceof Error ? err.message : String(err)}`);
+      });
+      for (const runtime of this.runtimes.values()) runtime.invalidateSnapshotCache();
       const { members } = await this.membersOfPerson(rt, memberId, personId);
       for (const x of members) {
         const r = await x.rt.unitOfWork(n => {
@@ -7979,7 +8081,7 @@ export class NetworkService implements RuntimeHost {
     const base = await rt.health();
     this.judgeQualifications ??= readJudgeQualifications(line => this.log(line));
     const qualified = qualifiedJudge(this.judgeQualifications, this.judgeModel);
-    const h = { ...base, reviewJudge: { ...base.reviewJudge, qualified }, agePolicy: agePolicySummary(this.env) };
+    const h = { ...base, reviewJudge: { ...base.reviewJudge, qualified }, agePolicy: agePolicySummary(this.env), vouchingPolicy: this.vouching.policySummary() };
     if (this.runtimes.size < 2) return h;
     const networks = [];
     for (const r of this.runtimes.values()) {
@@ -8420,6 +8522,12 @@ export class NetworkService implements RuntimeHost {
         const binding = rt && memberId && await rt.scoped(tx => memberCommandOwner(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: input.from }));
         if (!binding || !binding.member) return json({error: "turn_participation_account_changed", retryable: false}, 409);
       }
+      if (handled.reason === "member_vouch" && handled.replies.length) {
+        const memberId = handled.memberId;
+        const rt = handled.app && memberId ? await this.runtimeOfMember(handled.app, memberId) : undefined;
+        const binding = rt && memberId && await rt.scoped(tx => memberCommandOwner(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: input.from }));
+        if (!binding || !binding.member) return json({ error: "turn_vouch_account_changed", retryable: false }, 409);
+      }
       if (handled.reason === "membership_status" && handled.replyKind === "reply" && handled.replies.length) {
         const memberId = handled.memberId;
         const rt = handled.app === "ntwrk" && memberId ? await this.runtimeOfMember("ntwrk", memberId) : undefined;
@@ -8704,6 +8812,58 @@ export class NetworkService implements RuntimeHost {
         const status = await this.memberReliabilityStatus(rt, memberId as MemberId);
         return status ? json({ ok: true, memberId, reliability: status }) : json({ ok: false, error: "unknown_member" }, 404);
       }
+      if (req.method === "GET" && path === "/vouching/status") {
+        const no = need(["admin", "safety", "reviewer", "analyst"]); if (no) return no;
+        await this.audit.write({ at: this.clock.now(), actor: user.id, roles: user.roles, action: "read_vouching_status", mode: "real", ok: true, app: rt.app.id });
+        return json({ ok: true, policy: this.vouching.policySummary(), stats: await this.vouching.cohortStats() });
+      }
+      if (req.method === "POST" && path === "/vouching/seed") {
+        const no = need(["admin"]); if (no) return no;
+        const b = (await body(req) ?? {}) as Record<string, unknown>;
+        let personId: string | undefined;
+        if (typeof b.memberId === "string" && b.memberId.trim()) {
+          personId = await this.personOfMember(rt, b.memberId.trim() as MemberId);
+        } else if (typeof b.phone === "string") {
+          const e164 = normalizePhone(b.phone);
+          if (e164) personId = (await this.accounts.personFor(e164))?.id;
+        }
+        if (!personId) return json({ ok: false, error: "member_not_found" }, 404);
+        const allowance = typeof b.allowance === "number" && Number.isInteger(b.allowance) && b.allowance >= 0 && b.allowance <= 1000
+          ? b.allowance
+          : undefined;
+        const granted = await this.vouching.grantSeedVoucher({ personId, allowance, reason: `staff:${user.id}` });
+        for (const runtime of this.runtimes.values()) runtime.invalidateSnapshotCache();
+        await this.audit.write({
+          at: this.clock.now(), actor: user.id, roles: user.roles, action: "grant_seed_voucher",
+          targetType: "member", targetId: typeof b.memberId === "string" ? b.memberId.trim() : personId,
+          mode: "real", ok: true, app: rt.app.id, detail: { allowance: granted.seedAllowance },
+        });
+        return json({ ok: true, ...granted });
+      }
+      if (req.method === "POST" && path === "/vouching/revoke-abuse") {
+        const no = need(["admin", "safety"]); if (no) return no;
+        const b = (await body(req) ?? {}) as Record<string, unknown>;
+        const targetMemberId = typeof b.memberId === "string" ? b.memberId.trim() : "";
+        const reason = typeof b.reason === "string" ? b.reason.trim() : "";
+        if (!targetMemberId || reason.length < 3 || reason.length > 200) {
+          return json({ ok: false, error: "member_and_reason_required" }, 400);
+        }
+        const personId = await this.personOfMember(rt, targetMemberId as MemberId);
+        if (!personId) return json({ ok: false, error: "member_not_found" }, 404);
+        const report = await this.vouching.revokeForAbuse({ voucheePersonId: personId, reason });
+        for (const runtime of this.runtimes.values()) runtime.invalidateSnapshotCache();
+        await this.audit.write({
+          at: this.clock.now(), actor: user.id, roles: user.roles, action: "revoke_vouch_abuse",
+          targetType: "member", targetId: targetMemberId, mode: "real", ok: true, app: rt.app.id,
+          detail: {
+            revokedIncoming: report.revokedIncomingVouchIds.length,
+            revokedOutgoing: report.revokedOutgoingVouchIds.length,
+            penalizedVouchers: report.penalizedVoucherIds.length,
+            suspendedVouchers: report.suspendedVoucherIds.length,
+          },
+        });
+        return json({ ok: true, report });
+      }
       if (req.method === "GET" && path === "/health") {
         const no = need(["admin", "reviewer", "safety", "analyst"]); if (no) return no;
         return json(await this.health(rt, user));
@@ -8862,6 +9022,45 @@ export class NetworkService implements RuntimeHost {
         const city = url.searchParams.get("city")?.trim() || undefined;
         await this.audit.write({ at: this.clock.now(), actor: user.id, roles: user.roles, action: "read_city_ops", mode: "real", ok: true, app: rt.app.id, ...(city ? { detail: { city } } : {}) });
         return json({ ok: true, cities: await this.meetup.cityReadinessSnapshot(city) });
+      }
+      if (path === "/ops/unmet-asks") {
+        if (req.method !== "GET") return json({ ok: false, error: "method_not_allowed" }, 405);
+        const no = need(["admin", "analyst", "reviewer"]); if (no) return no;
+        const rawDays = Number(url.searchParams.get("days") ?? 14);
+        const days = Number.isFinite(rawDays) ? Math.max(1, Math.min(90, Math.round(rawDays))) : 14;
+        const cityFilter = url.searchParams.get("city")?.trim().toLowerCase() || undefined;
+        const since = new Date(this.clock.now() - days * DAY);
+        const rows = await this.sql<{ app_id: string; city: string; category: string; topic: string; reason: string; asks: number; unique_members: number; last_seen: Date }[]>`
+          select app_id,
+                 coalesce(payload->>'city', 'unknown') as city,
+                 coalesce(payload->>'category', 'unknown') as category,
+                 coalesce(payload->>'topic', 'unspecified') as topic,
+                 coalesce(payload->>'reason', 'unmet') as reason,
+                 count(*)::int as asks,
+                 count(distinct coalesce(nullif(actor_id, ''), nullif(object_id, ''), nullif(payload->>'memberId', '')))::int as unique_members,
+                 max(at) as last_seen
+          from network.events
+          where type = 'unmet_ask'
+            and at >= ${since}
+            and (${cityFilter ?? null}::text is null or lower(coalesce(payload->>'city', '')) = ${cityFilter ?? ""})
+          group by app_id, payload->>'city', payload->>'category', payload->>'topic', payload->>'reason'
+          order by asks desc, last_seen desc
+          limit 50`;
+        await this.audit.write({ at: this.clock.now(), actor: user.id, roles: user.roles, action: "read_unmet_asks", mode: "real", ok: true, app: rt.app.id, detail: { days, ...(cityFilter ? { city: cityFilter } : {}) } });
+        return json({
+          ok: true,
+          days,
+          items: rows.map(r => ({
+            app: r.app_id,
+            city: r.city,
+            category: r.category,
+            topic: r.topic,
+            reason: r.reason,
+            asks: r.asks,
+            uniqueMembers: r.unique_members,
+            lastSeenAt: new Date(r.last_seen).toISOString(),
+          })),
+        });
       }
       if (path === "/internal/sourcing-demand" || path === "/ops/sourcing-demand") {
         if (req.method !== "GET") return json({ ok: false, error: "method_not_allowed" }, 405);

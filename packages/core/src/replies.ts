@@ -1095,7 +1095,7 @@ export function stopCourtesyLanguage(key: string): OptOutReading["lang"] | undef
 
 /** The carrier compliance copy for STOP and HELP on the Network's line. */
 export const STOP_CONFIRMATION = "You're unsubscribed from The Network and won't get more messages here. Reply START to resume.";
-export const HELP_TEXT = "The Network: an invite-only AI that connects you with people. Reply STOP to opt out. Msg&data rates may apply.";
+export const HELP_TEXT = "The Network: an AI that connects you with people for friends, dates, and work. Reply STOP to opt out. Msg&data rates may apply.";
 
 /** NFKC, no zero-width characters, no accents, straight apostrophes. */
 export const foldKeywordText = (text: string) =>

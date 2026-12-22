@@ -4851,6 +4851,15 @@ export class ConsentNetwork implements NetworkUnderTest {
     const what = def ? def.text.replace(/^(find|meet|get|be part of|try|start|make|play|join|go on) /, "").replace(/^learn to /, "learning to ") : "that";
     const now = this.now();
     const city = this.networkCity();
+    const topic = (def?.text ?? (req.tags.length ? req.tags.slice(0, 4).join(", ") : "unspecified")).slice(0, 120);
+    this.ctx.log("unmet_ask", {
+      memberId: m.id,
+      city,
+      category: req.category,
+      topic,
+      tags: req.tags.slice(0, 8),
+      reason: "request_none_yet",
+    });
     const exclude = new Set([...this.recentVenues(m), ...this.venues.excludedIdsFor([m.id])]);
     const v = this.inNyc(m.id, now, now + 1) ? nearbyVenues(m.area, def ? def.needsInterests : req.tags, 1, exclude, city, m.minor)[0] : undefined;
     this.send(m, `${copy.requestNoneYet(what, this.invitesWork)}${v ? ` Meanwhile, ${v.name} is a good public spot for it.` : ""}`, { type: "info" }, "info",
@@ -10142,6 +10151,13 @@ export class ConsentNetwork implements NetworkUnderTest {
       const hook: EmptyIntentNotice = { t: "empty_intent", intentId: intent.id, statedAt: intent.createdAt, searchDay, reason: result.reason };
       if (!this.emptyIntentNoticeReady(member, hook, now)) continue;
       handled.add(member.id);
+      this.ctx.log("unmet_ask", {
+        memberId: member.id,
+        city: this.networkCity(),
+        category: intent.category,
+        topic: intent.objective.replace(/\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/gi, "[redacted]").replace(/\+?\d[\d\s().-]{7,}\d/g, "[redacted]").slice(0, 120),
+        reason: result.reason,
+      });
       this.send(member, this.copy.emptyIntentFollowup, { type: "info", proactive: false }, "info",
         { hook, key: emptyIntentDeliveryKey(member.id, hook.intentId, hook.statedAt, hook.searchDay) });
     }

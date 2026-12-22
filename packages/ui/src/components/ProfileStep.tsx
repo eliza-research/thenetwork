@@ -90,7 +90,13 @@ export function ProfileStep({
         <Field label="First name">
           <Input name="firstName" type="text" autoComplete="given-name" required data-focus readOnly={loading} value={values.firstName} onChange={(event) => onValuesChange({ firstName: event.target.value })} />
         </Field>
-        <Field label="Birthday" description={`Join at ${minJoinAge}+. Matching is 18+ only, except friendship for ages 13–17.`} error={birthdateError}>
+        <Field
+          label="Birthday"
+          description={minJoinAge >= 18
+            ? `Join at ${minJoinAge}+. Matching is for adults 18 and older.`
+            : `Join at ${minJoinAge}+. Matching is 18+ only, except friendship for ages 13–17.`}
+          error={birthdateError}
+        >
           <Input name="birthdate" type="date" autoComplete="off" required readOnly={loading} value={values.birthdate} onChange={(event) => onValuesChange({ birthdate: event.target.value })} />
         </Field>
         <LanePicker

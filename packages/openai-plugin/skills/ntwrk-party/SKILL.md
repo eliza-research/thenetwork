@@ -48,9 +48,9 @@ they can save it in one tap with zero setup:
   permanent account: Offer [Open Messages](sms:+18087881821?body=join%20network) alongside their approved draft ready to paste right after “join network” (for example, “join network\n<approved draft>”). Only the person sends the text from their own phone to +18087881821 — never put a birthday or age in the link or draft. Once sent, their phone thread is their permanent account on ntwrk.party.
 - They can also paste the approved draft directly on https://ntwrk.party/join
   after confirming their phone there.
-- Optional after joining: they can connect Gmail & Calendar at
-  https://ntwrk.party/connect for sharper plans and live free/busy scheduling
-  (nothing saves until they approve it).
+- Optional after joining: they can open https://ntwrk.party/connect to link
+  Gmail & Calendar in one tap for sharper plans and live free/busy scheduling
+  (disconnect anytime).
 - If they already belong, use their existing Network conversation. If they ask
   to check their saved profile by text, give the exact words
   `SHOW MY NETWORK PROFILE` in their existing thread. Do not paraphrase this

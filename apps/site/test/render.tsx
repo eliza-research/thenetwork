@@ -1,6 +1,6 @@
 // spec/landingEntry.md, "The landing page shows the brand, the prompt, the agents, the Messages entry, the status line and two legal links"
 import { renderToString } from "react-dom/server";
-import { JoinView, LandingView, landingLinks } from "@thenetwork/ui/site";
+import { ConnectPageView, JoinView, LandingView, landingLinks, type ConnectPageViewProps } from "@thenetwork/ui/site";
 import { type AppKey, brandFor } from "../../../packages/core/src/generated/brandIdentity.ts";
 import type { JoinPage } from "../../../packages/core/src/generated/browserJoin.ts";
 import type { Landing } from "../../../packages/core/src/generated/landingEntry.ts";
@@ -50,6 +50,42 @@ export function renderJoin(page: JoinPage, options: { consentText: string; minJo
       onCheckExpired={ignore}
       consentText={options.consentText}
       homeLabel={options.homeLabel}
+    />,
+  );
+}
+
+/** The `/connect` profile-building hub view in a given screen state. */
+export function renderConnect(overrides: Partial<ConnectPageViewProps> = {}): string {
+  const defaultLinks = landingLinks("Ntwrk", { textLine: "+18087881821" });
+  return renderToString(
+    <ConnectPageView
+      screen="Ready"
+      signIn="EnterPhone"
+      siteKey=""
+      busy={false}
+      error={undefined}
+      notice={undefined}
+      sources={[]}
+      phone=""
+      code=""
+      phoneShown=""
+      retryMinutes={0}
+      checkRound={0}
+      onPhoneChange={ignore}
+      onSubmitPhone={ignore}
+      onCodeChange={ignore}
+      onSubmitCode={ignore}
+      onResend={ignore}
+      onChangeNumber={ignore}
+      onContinueWithPhone={ignore}
+      onCheckPassed={ignore}
+      onCheckFailed={ignore}
+      onCheckExpired={ignore}
+      onConnectGoogle={ignore}
+      onDisconnect={ignore}
+      agentPrompt={defaultLinks.prompt}
+      skillUrl={defaultLinks.skillUrl}
+      {...overrides}
     />,
   );
 }

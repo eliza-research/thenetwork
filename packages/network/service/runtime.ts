@@ -103,6 +103,8 @@ import {
 } from "./meetup-store.ts";
 import type { CompositeVenueProvider } from "@thenetwork/platform/venue-provider";
 import type { ExternalVenueProvider } from "../src/venue-manager.ts";
+import type { MemberVouchAccess } from "../src/vouching-modes.ts";
+import type { VouchingStore } from "./vouching-store.ts";
 import type {
   VideoMeetingDispatchRequest,
   VideoMeetingTransport,
@@ -172,13 +174,14 @@ export type StagedMemberInvitation =
 
 const gatheringPrivateBody = { gathering_rsvp: "Private gathering RSVP", gathering_followup: "Private gathering follow-up" };
 const gatheringMessage = (type?: string): type is keyof typeof gatheringPrivateBody => !!type && Object.hasOwn(gatheringPrivateBody, type);
-const privateMemberMessage = (type?: string) => type === "bounded_home_help" || type === "profile_fact_edit" || type === "calendar_invite" || type === "inbox_updates" || type === "career_candidate_search" || gatheringMessage(type) || type?.startsWith("member_invitation") === true;
+const privateMemberMessage = (type?: string) => type === "bounded_home_help" || type === "profile_fact_edit" || type === "calendar_invite" || type === "inbox_updates" || type === "career_candidate_search" || type === "member_vouch" || gatheringMessage(type) || type?.startsWith("member_invitation") === true;
 const privateAtomicRequests: Partial<Record<AtomicReplyReason, string>> = {
   profile_fact_edit: "Private profile fact request.",
   calendar_invite: "Private calendar invite request.",
   career_candidate_search: "Private job search request.",
   gathering_rsvp: `${gatheringPrivateBody.gathering_rsvp}.`,
   gathering_followup: `${gatheringPrivateBody.gathering_followup}.`,
+  member_vouch: "Private vouch request.",
 };
 
 interface BookingMember {
@@ -247,6 +250,7 @@ const newUnit = (): Unit => ({ standingIntents: [], sends: [], events: [], block
 export interface RuntimeHost {
   sql: SQL;
   meetup?: PgMeetupStore;
+  vouching?: VouchingStore;
   venueProvider?: CompositeVenueProvider;
   workEmailTransport?: WorkEmailTransport;
   videoMeetingTransport?: VideoMeetingTransport;
@@ -319,11 +323,13 @@ export class NetworkRuntime {
   private readonly calendarScheduling?: CalendarSchedulingBridge;
   private readonly calendarViews = new AsyncLocalStorage<ReadonlyMap<MemberId, CalendarSchedulingObservation>>();
   private snap?: WorldSnapshot;
+  private vouchAccess = new Map<MemberId, MemberVouchAccess>();
   private activeVenues: VenueRecord[] = [];
   private memberVenueHistory = new Map<MemberId, MemberVenueHistory>();
   private concurrentHeadcounts: Record<string, number> = {};
   private snapCache?: {
     snap: WorldSnapshot;
+    vouchAccess: Map<MemberId, MemberVouchAccess>;
     joinedInviteeNames: Map<string, string>;
     addrToMember: Map<string, MemberId>;
     memberToAddr: Map<MemberId, string>;
@@ -384,7 +390,16 @@ export class NetworkRuntime {
     this.meetup = host.meetup ?? new PgMeetupStore(host.sql, host.clock);
     this.view = new StateView(o.id);
     this.store = this.serviceStore();
-    this.wiring = appWiring(o.app.id, isCity(o.city) ? o.city : "nyc", { venues: () => this.activeVenues });
+    const activeVouchingMode = host.vouching?.activeMode();
+    this.wiring = appWiring(o.app.id, isCity(o.city) ? o.city : "nyc", {
+      venues: () => this.activeVenues,
+      ...(activeVouchingMode ? {
+        vouching: {
+          mode: activeVouchingMode,
+          accessOf: id => this.vouchAccess.get(id),
+        },
+      } : {}),
+    });
     this.calendarScheduling = o.network?.calendarFreeBusy ? undefined : o.calendarScheduling;
     const w = this.wiring;
     const engineCities = o.cities.filter((c): c is City => c === o.city && isCity(c));
@@ -1437,6 +1452,7 @@ export class NetworkRuntime {
       const cached = this.snapCache;
       if (!this.snapDirty && cached && probe && probe.xid === null && probe.snap === cached.pgSnapshot && now >= cached.clockNow && now < cached.validUntil) {
         this.snap = cached.snap.now === now ? cached.snap : { ...cached.snap, now };
+        this.vouchAccess = cached.vouchAccess;
         this.joinedInviteeNames = cached.joinedInviteeNames;
         this.addrToMember = cached.addrToMember;
         this.memberToAddr = cached.memberToAddr;
@@ -1484,7 +1500,27 @@ export class NetworkRuntime {
         const email = String(r.address ?? "").trim().toLowerCase();
         if (email && !memberToEmail.has(r.member_id)) memberToEmail.set(r.member_id, email);
       }
+      let vouchAccess = new Map<MemberId, MemberVouchAccess>();
+      if (this.host.vouching?.isEnabled()) {
+        const evaluated = await this.host.vouching.evaluateSnapshotAccess(tx, app, snapshot);
+        if (evaluated) {
+          vouchAccess = evaluated.accessByMember;
+          if (evaluated.vouchedForEdges.length) {
+            const existingKeys = new Set(
+              snapshot.edges.filter(e => e.type === "vouched_for").map(e => `${e.from}|${e.to}`),
+            );
+            for (const edge of evaluated.vouchedForEdges) {
+              const key = `${edge.from}|${edge.to}`;
+              if (!existingKeys.has(key)) {
+                existingKeys.add(key);
+                snapshot.edges.push(edge);
+              }
+            }
+          }
+        }
+      }
       this.snap = snapshot;
+      this.vouchAccess = vouchAccess;
       this.joinedInviteeNames = joinedInviteeNames;
       this.addrToMember = addrToMember;
       this.memberToAddr = memberToAddr;
@@ -1493,6 +1529,7 @@ export class NetworkRuntime {
       if (probe && probe.xid === null) {
         this.snapCache = {
           snap: snapshot,
+          vouchAccess,
           joinedInviteeNames,
           addrToMember,
           memberToAddr,
@@ -1542,6 +1579,17 @@ export class NetworkRuntime {
   memberOf = (address: string): MemberId | undefined => this.addrToMember.get(normalizeAddress(address));
   addressOf = (id: MemberId): string | undefined => this.memberToAddr.get(id);
   emailOf = (id: MemberId): string | undefined => this.memberToEmail.get(id);
+  /** Cached live vouching access decision for a member from the last snapshot refresh (undefined when vouching is off). */
+  vouchAccessOf = (id: MemberId): MemberVouchAccess | undefined => this.vouchAccess.get(id);
+  /** Refresh snapshot under lock and return this member's live vouching access decision. */
+  async evaluateVouchAccess(id: MemberId): Promise<MemberVouchAccess | undefined> {
+    if (!this.host.vouching?.isEnabled()) return undefined;
+    return this.store.withLock(async () => {
+      this.invalidateSnapshotCache();
+      await this.refresh();
+      return this.vouchAccess.get(id);
+    });
+  }
 
   signedMemberTurn(memberId: MemberId, messageId?: string): boolean {
     const turn = this.host.inboundTurn?.();
@@ -1916,6 +1964,16 @@ export class NetworkRuntime {
       const before = legacy && (!saved || reliabilityEvidenceMoreRestrictive(legacy, current, now))
         ? { ...current, ...legacy, strikes: legacy.strikes } : current;
       const next = recordReliabilityChange(before, change.kind, now);
+      if (change.kind === "clean_attendance" && this.host.vouching) {
+        await this.host.vouching.recordCleanMeetup({
+          personId: change.personId,
+          count: 1,
+          reason: `clean_attendance:${this.app.id}`,
+          at: now,
+        }, tx).catch(err => {
+          this.host.log(`[vouching] clean meetup credit skipped (${this.id}): ${err instanceof Error ? err.message : String(err)}`);
+        });
+      }
       if (!saved && next.strikes === 0) continue;
       const at = change.kind === "clean_attendance"
         ? (saved?.updatedAt ?? before.lastStrikeAt ?? now)

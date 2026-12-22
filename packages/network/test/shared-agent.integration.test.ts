@@ -988,7 +988,7 @@ test("signed solo concierge offers current public listings without recruiting an
     await service.runtimeFor("friendship")!.deliver();
     const welcomes = new Map(lineSends.map(sent => [sent.to, sent.text]));
     expect(lineSends).toHaveLength(3);
-    const adultWelcome = "Hi Ari, I'm friends.help's planner (an AI). Now and then I'll suggest a person or plan that seems worth your time, and you can always ask me for something. Optional: connect Gmail & Calendar at https://friends.help/connect. Reply STOP anytime to opt out. To start: what would you like more of in your life right now?";
+    const adultWelcome = "Hi Ari, I'm friends.help's planner (an AI). Now and then I'll suggest a person or plan that seems worth your time, and you can always ask me for something. Optional: build your profile faster at https://friends.help/connect. Reply STOP anytime to opt out. To start: what would you like more of in your life right now?";
     expect(welcomes).toEqual(new Map([
       [adult, adultWelcome],
       [teen, "Hi Ari, I'm friends.help's planner (an AI). I can suggest public places and events now. For friendship introductions, we need your birthday (month, day and year) and must verify everyone's age. Reply STOP anytime to opt out. What are you into?"],
@@ -1879,7 +1879,7 @@ test("a visitor can ask for a plan after signup prompts and a member can get hel
     return (await response.json() as { replies: string[] }).replies.join(" ");
   };
   for (const text of ["JOIN NETWORK", "hello", "hi"]) await say(text);
-  expect(await say("PLAN FOR ME")).toMatch(/photo walk/i);
+  expect(await say("PLAN FOR ME")).toMatch(/local public events|solo hour/i);
   expect(await service.accounts.personFor(phone)).toBeFalsy();
   expect(await say("Ari, 30")).toContain("FRIENDSHIP");
   expect(await say("How can I contact support?")).toContain("HELP");

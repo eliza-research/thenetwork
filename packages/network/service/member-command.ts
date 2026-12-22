@@ -2,6 +2,7 @@ import type { City, ParticipationState, Preferences } from "@thenetwork/core";
 import type { SQL } from "@thenetwork/core/runtime/postgres";
 import type { AppInfo } from "@thenetwork/platform/apps";
 import { homeCityOf, type Accounts } from "@thenetwork/platform/accounts";
+import { normalizePhone } from "@thenetwork/platform/phone";
 
 export interface MemberCommandOwner { app: AppInfo; memberId: string; e164: string }
 interface MemberRow { home_city: City; home_area: string | null; prefs: Partial<Preferences>; participation_state: ParticipationState; participation_window: unknown }
@@ -60,7 +61,7 @@ export function memberQuestion(text: string) {
 /** These answers contain no membership facts. Never list signups, even for another member. */
 export function publicNetworkAnswer(kind: NonNullable<ReturnType<typeof memberQuestion>>["kind"]) {
   if (kind === "phone") return "Text CHANGE NUMBER here. The browser will ask you to verify both numbers before it moves your account.";
-  if (kind === "solo") return "Try a short photo walk in daylight. Pick a familiar public route, find three details in the same color and make a small photo story. No one else needs to join.";
+  if (kind === "solo") return "Tell me your city for local public events and neighborhood spots, or try a relaxed solo hour at a nearby park, cafe, or museum. No one else needs to join.";
   if (kind === "age") return "I use your birthday to check age eligibility and protect younger people. You can skip signup and ask for a solo plan.";
   if (kind === "privacy") return "Your profile isn’t public. I use your choices to suggest plans and ask before an introduction. I won’t give out your number just because you joined.";
   if (kind === "support") return "For account help, a data export or deletion, text HELP to get our support address. Keep codes and passwords out of this thread.";
@@ -79,6 +80,102 @@ export function reliabilityDisputeCommand(text: string): { kind: "dispute" | "st
   if (/^(?:(?:my )?reliability(?: status)?|how many strikes do i have|when do my strikes expire|why am i in cool[- ]?off)$/.test(words)) {
     return { kind: "status" };
   }
+  return undefined;
+}
+
+export type MemberVouchCommand =
+  | { kind: "status" }
+  | { kind: "issue"; targetKind: "phone"; e164: string }
+  | { kind: "issue"; targetKind: "code"; code: string }
+  | { kind: "invalid"; rawTarget: string };
+
+/**
+ * Parses explicit live vouch commands without hijacking normal conversation or the
+ * natural-language invite-vouch flow ("I'll vouch for Maya, known her 3 years").
+ *
+ * Accepted commands:
+ *   - `MY VOUCHES` / `VOUCHES` / `MY VOUCH STATUS` / `VOUCH STATUS`
+ *   - `VOUCH <E.164 phone>` (e.g. `VOUCH +12125550199`)
+ *   - `VOUCH <short code>` (e.g. `VOUCH VCH-K7M4P9Q2` or `VOUCH K7M4P9Q2`)
+ */
+export function vouchMemberCommand(text: string): MemberVouchCommand | undefined {
+  const rawTrimmed = text.normalize("NFKC").trim();
+  if (!rawTrimmed || /[\r\n]/.test(rawTrimmed)) return undefined;
+
+  const lowerWords = rawTrimmed
+    .toLowerCase()
+    .replace(/’/g, "'")
+    .replace(/[?!.]+$/, "")
+    .trim()
+    .replace(/\s+/g, " ");
+  if (/^(?:my\s+vouches|vouches|my\s+vouch(?:\s+(?:status|balance|allowance|code))?|vouch\s+status)$/.test(lowerWords)) {
+    return { kind: "status" };
+  }
+
+  if (/^vouch$/i.test(rawTrimmed)) {
+    return { kind: "invalid", rawTarget: "" };
+  }
+
+  const issueMatch = /^vouch\s+(.+)$/i.exec(rawTrimmed);
+  if (!issueMatch) return undefined;
+
+  const target = issueMatch[1]!.trim();
+  // Never hijack conversational phrases like "vouch for Maya" or multi-word prose sentences.
+  if (/^for\b/i.test(target)) return undefined;
+
+  // 1. E.164 phone (starts with `+`, allowing standard spaces/dashes/parens in the phone number)
+  if (target.startsWith("+")) {
+    const e164 = normalizePhone(target);
+    if (e164) return { kind: "issue", targetKind: "phone", e164 };
+    return { kind: "invalid", rawTarget: target };
+  }
+
+  // Only single-token targets beyond `+1 ...` phones can be short codes or invalid phone/code attempts.
+  if (/\s/.test(target)) {
+    // Allow formatted numeric-only phone attempts like `VOUCH (212) 555-0199` or `VOUCH 212 555 0199`
+    if (/^[0-9().\-\s]+$/.test(target)) {
+      const e164 = normalizePhone(target);
+      if (e164) return { kind: "issue", targetKind: "phone", e164 };
+      return { kind: "invalid", rawTarget: target };
+    }
+    return undefined;
+  }
+
+  // 2. Numeric-only single token (e.g. `12125550199` or invalid `12345`)
+  if (/^[0-9().-]+$/.test(target)) {
+    const e164 = normalizePhone(target);
+    if (e164) return { kind: "issue", targetKind: "phone", e164 };
+    return { kind: "invalid", rawTarget: target };
+  }
+
+  // 3. Explicit `VCH-` / `VCH_` prefixed short code
+  if (/^vch[-_]/i.test(target)) {
+    const stripped = target.replace(/^vch[-_]/i, "").toUpperCase();
+    if (/^[A-Z2-9]{6,12}$/.test(stripped)) {
+      return { kind: "issue", targetKind: "code", code: stripped };
+    }
+    return { kind: "invalid", rawTarget: target };
+  }
+
+  // 4. Bare short code containing at least one digit (e.g. `K7M4P9Q2`), or explicit all-caps 6-12 char code
+  //    when command verb was also uppercase (`VOUCH BADCODE`), while leaving `vouch Maya` / `vouch him` untouched.
+  const hasDigit = /\d/.test(target);
+  if (hasDigit) {
+    const upper = target.toUpperCase();
+    if (/^[A-Z2-9]{6,12}$/.test(upper)) {
+      return { kind: "issue", targetKind: "code", code: upper };
+    }
+    return { kind: "invalid", rawTarget: target };
+  }
+
+  const verbWasUppercase = rawTrimmed.startsWith("VOUCH ");
+  if (verbWasUppercase && /^[A-Z]{6,12}$/.test(target)) {
+    return { kind: "issue", targetKind: "code", code: target };
+  }
+  if (/[^a-zA-Z]/.test(target) && verbWasUppercase) {
+    return { kind: "invalid", rawTarget: target };
+  }
+
   return undefined;
 }
 
