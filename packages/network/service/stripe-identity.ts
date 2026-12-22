@@ -21,7 +21,7 @@ import {
   type AppId,
   type MemberId,
 } from "@thenetwork/core";
-import { ageOnDay } from "@thenetwork/core/rules/memberAge";
+import { ageOnDay, lowerAge } from "@thenetwork/core/rules/memberAge";
 import type { SQL } from "@thenetwork/core/runtime/postgres";
 import {
   allowMinorsFromEnv,
@@ -104,6 +104,7 @@ export interface MemberVerificationTarget {
   readonly memberId: MemberId;
   readonly claimedAge?: number | null;
   readonly claimedBirthKey?: number | null;
+  readonly ageCheckBlocked?: boolean;
 }
 
 export interface VerificationFacetWrite {
@@ -131,6 +132,7 @@ export type StripeIdentityOutcome =
   | "minor_disallowed_at_launch"
   | "age_spoof_minor"
   | "age_spoof_poser"
+  | "age_check_blocked"
   | "under_13"
   | "missing_verified_dob"
   | "requires_input"
@@ -374,6 +376,11 @@ export function signStripeIdentityWebhookPayload(
     .update(`${timestampSec}.${rawBody}`, "utf8")
     .digest("hex");
   return `t=${timestampSec},v1=${sig}`;
+}
+
+function lowestClaimedAge(...readings: (number | null | undefined)[]): number | null {
+  const ages = readings.filter((age): age is number => Number.isInteger(age));
+  return ages.length ? ages.reduce(lowerAge) : null;
 }
 
 function memberClaimedAdult(target: MemberVerificationTarget, todayKey: number): boolean {
@@ -662,6 +669,30 @@ export async function handleStripeIdentityWebhookEvent(opts: {
       ageTag: "verify:age:fail",
       livenessTag: null,
       updatedMembers: memberIds,
+    });
+  }
+
+  if (!members.length || members.some(m => m.ageCheckBlocked)) {
+    await store.putSession({
+      sessionId,
+      personId,
+      status: "failed_policy",
+      lastEventId: event.id,
+      lastEventType: event.type,
+      outcome: "age_check_blocked",
+      updatedAtMs: nowMs,
+    });
+    return buildResult({
+      handled: true,
+      duplicate: false,
+      sessionId,
+      personId,
+      eventType: event.type,
+      outcome: "age_check_blocked",
+      verifiedAge,
+      ageTag: "verify:age:fail",
+      livenessTag: null,
+      updatedMembers: [],
     });
   }
 
@@ -1054,10 +1085,20 @@ export function createPgStripeIdentityStore(
     },
 
     async listMembersForPerson(personId: string): Promise<readonly MemberVerificationTarget[]> {
-      const [person] = await platformSql<{ lowest_age: number | null }[]>`
-        select lowest_age from platform.people
-        where id = ${personId}::uuid and deleted_at is null`;
-      const personLowestAge = person?.lowest_age ?? null;
+      const [person] = await platformSql<{
+        lowest_age: number | null;
+        floor_age: number | null;
+        has_signal_table: boolean;
+      }[]>`
+        select p.lowest_age, f.lowest_age as floor_age,
+          to_regclass('platform.person_minor_signals') is not null as has_signal_table
+        from platform.people p
+        left join platform.age_floor f on f.phone_hash = p.phone_hash
+        where p.id = ${personId}::uuid and p.deleted_at is null`;
+      if (!person) return [];
+      const [minorSignal] = person.has_signal_table
+        ? await platformSql`select 1 from platform.person_minor_signals where person_id = ${personId}::uuid`
+        : [];
 
       const out: MemberVerificationTarget[] = [];
       for (const app of ALL_IDENTITY_APPS) {
@@ -1067,18 +1108,24 @@ export function createPgStripeIdentityStore(
             app_id: AppId;
             member_id: MemberId;
             age: number | null;
+            age_failed: boolean;
           }[]>`
-            select app_id, id as member_id, age
-            from network.members
-            where app_id = ${app} and person_id = ${personId}::uuid
-            order by id`;
+            select m.app_id, m.id as member_id, m.age, exists (
+              select 1 from network.facets f
+              where f.app_id = m.app_id and f.member_id = m.id
+                and f.status = 'confirmed' and 'verify:age:fail' = any(f.tags)
+            ) as age_failed
+            from network.members m
+            where m.app_id = ${app} and m.person_id = ${personId}::uuid
+            order by m.id`;
         });
         for (const r of rows) {
           out.push({
             appId: r.app_id,
             memberId: r.member_id,
-            claimedAge: r.age ?? personLowestAge,
+            claimedAge: lowestClaimedAge(r.age, person.lowest_age, person.floor_age),
             claimedBirthKey: null,
+            ageCheckBlocked: !!minorSignal || r.age_failed,
           });
         }
       }
@@ -1116,7 +1163,9 @@ export function createPgStripeIdentityStore(
                 valid_from = excluded.valid_from,
                 valid_to = null,
                 revision = network.facets.revision + 1
-              where network.facets.app_id = ${appId}`;
+              where network.facets.app_id = ${appId}
+                and not ('verify:age:fail' = any(network.facets.tags) and 'verify:age:pass' = any(excluded.tags))
+                and not ('verify:liveness:fail' = any(network.facets.tags) and 'verify:liveness:pass' = any(excluded.tags))`;
           }
         });
       }
@@ -1160,11 +1209,18 @@ export function createMemoryStripeIdentityStore(seed?: {
       sessions.set(record.sessionId, record);
     },
     async listMembersForPerson(personId: string) {
-      return membersByPerson.get(personId) ?? [];
+      const lowestAge = lowestAgeByPerson.get(personId);
+      return (membersByPerson.get(personId) ?? []).map(m => ({
+        ...m,
+        claimedAge: lowestClaimedAge(m.claimedAge, lowestAge),
+        ageCheckBlocked: m.ageCheckBlocked || facets.get(`${m.appId}:${m.memberId}:verify:age`)?.result === "fail",
+      }));
     },
     async writeVerificationFacets(writes: readonly VerificationFacetWrite[]) {
       for (const w of writes) {
-        facets.set(`${w.appId}:${w.memberId}:verify:${w.check}`, w);
+        const key = `${w.appId}:${w.memberId}:verify:${w.check}`;
+        if (w.result === "pass" && facets.get(key)?.result === "fail") continue;
+        facets.set(key, w);
       }
     },
     async recordVerifiedLowestAge(personId: string, verifiedAge: number) {

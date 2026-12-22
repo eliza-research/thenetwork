@@ -9192,6 +9192,9 @@ export class NetworkService implements RuntimeHost {
           now: () => this.clock.now(),
           fetchFn: this.stripeIdentityFetch,
         });
+        if (res?.ok) {
+          for (const runtime of this.runtimes.values()) runtime.invalidateSnapshotCache();
+        }
         if (res) return res;
       }
       if (path === WEBHOOK_PATH || path.startsWith(`${WEBHOOK_PATH}/`)) {
