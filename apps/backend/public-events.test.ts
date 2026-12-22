@@ -31,8 +31,19 @@ function makeStubSql(opts: {
       },
     },
   );
+  const tx = Object.assign(
+    async (strings: TemplateStringsArray) => {
+      const q = strings.join(" ");
+      if (q.includes("from network.public_event_imports")) return [];
+      return [];
+    },
+    {
+      json: (v: unknown) => v,
+    },
+  );
   const sql = {
     reserve: async () => lease,
+    begin: async <T>(fn: (t: typeof tx) => Promise<T>) => fn(tx),
   } as unknown as SQL;
   return { sql, stats: () => ({ unlocked, released }) };
 }
@@ -85,6 +96,33 @@ describe("createPublicEventRefresh hardening", () => {
       request: async () => new Response(null, { status: 503 }),
     });
     await expect(refresh()).rejects.toThrow(/HTTP 503/);
+    expect(stats()).toEqual({ unlocked: 1, released: 1 });
+  });
+
+  test("passes truncated integer clock into importPublicEvents when a fractional-clock refresh is due", async () => {
+    const baseMs = Date.parse("2026-10-08T12:00:00.000Z");
+    const { sql, stats } = makeStubSql({ checkedAt: null });
+    const listing = [{
+      guid: "123456",
+      link: { url: "https://www.nycgovparks.org/events/2026/10/09/morning-walk" },
+      title: "Morning Walk in Central Park",
+      location: "Central Park",
+      parknames: "Central Park",
+      starttime: "2026-10-09T14:00:00.000",
+      endtime: "2026-10-09T15:30:00.000",
+      categories: "Walks|Nature",
+      coordinates: "40.7812,-73.9665",
+      description: "Open to all ages.",
+    }];
+    const refresh = createPublicEventRefresh({
+      sql,
+      clock: { now: () => baseMs + 0.75 },
+      request: async () => new Response(JSON.stringify(listing), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    });
+    expect(await refresh()).toEqual({ kind: "scanned", published: true, events: 1 });
     expect(stats()).toEqual({ unlocked: 1, released: 1 });
   });
 });

@@ -56,7 +56,7 @@ export function createPublicEventRefresh(o: { sql: SQL; clock: Clock; request?: 
         }
         if (!publicEventRefreshDue(checkedAt !== undefined, checkedAt ?? 0, attemptedAt !== undefined, attemptedAt ?? 0, asOf)) return { kind: "not_due" };
         attemptedAt = asOf;
-        const scan = await importPublicEvents(o.sql, o.clock, o.request, o.env);
+        const scan = await importPublicEvents(o.sql, { now: () => asOf }, o.request, o.env);
         return { kind: "scanned", ...scan };
       } catch (err) {
         primaryFailed = true;
