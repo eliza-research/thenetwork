@@ -60,6 +60,12 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("Need a hedgelayer?")).toBe(false);
 });
 
+test("bare-singular hedgelayer requests are gig commands", () => {
+  expect(isGigCommand("need hedgelayer in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("seeking hedgelayer in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("looking for hedgelayer in Brooklyn, $50/hr")).toBe(true);
+});
+
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
