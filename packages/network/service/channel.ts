@@ -5,7 +5,6 @@ import { plans } from "@thenetwork/engine";
 import { arrivalRelayDeliveryPrefix, blooioRecipientPolicy, nonVideoWorkIntro, bookedReminderKey, bookedReminderKind, bookedReminderWindow, crewFormedPrefix, crewOfferDeliveryPrefix, emptyIntentPrefix, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, meetupPivotDeliveryPrefix, noneYetPrefix, presentFor, replacementProbeKey, replacementProbePrefix, retryFoundPrefix, reviewApproved, standingRenewalPrefix, storedCrewFormedCurrent, storedCrewOfferCurrent, storedEmptyIntentCurrent, storedInterruptionSurveyCurrent, storedNoneYetCurrent, storedRetryFoundCurrent, storedStandingRenewalCurrent, storedWorkBounceCurrent, waitingNoticeDeliveryPrefix, weeklyCheckinDeliveryPrefix, workBouncePrefix, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
 import { noShowPingLateMin } from "@thenetwork/core/rules/meetupArrival";
 import { interruptionFeedbackPrefix } from "../src/interruption-feedback.ts";
-import { canBeMatched } from "../../core/src/policy.ts";
 import { cleanPhrase } from "../../core/src/smsCopy.ts";
 import { RESCHEDULE_QUEUE_PREFIX, rescheduleNoticeCurrent, rescheduleOfferKey, rescheduleUpdateKey, rescheduleUpdatePrefix, VENUE_SWAP_PREFIX, venueSwapUpdateKey } from "../src/rescheduling.ts";
 import { OutboundQueue, WAITING, type AppChecks, type ClaimCheck, type MessageKind, type QueueRow, type RecipientCheck } from "@thenetwork/blooio/queue";
@@ -31,7 +30,7 @@ import { probeAvailability } from "@thenetwork/core/rules/probeDispatch";
 import { reengagementDeliveryPrefix, reengagementMayDispatch } from "@thenetwork/core/rules/outreachPolicy";
 import { recoveryPlanCanProceed } from "@thenetwork/core/rules/bookedGroupReplacement";
 import { birthColumns, birthFieldsOf, effectiveAgeOf, effectiveParticipation, presenceOf, type AgeRow } from "./snapshot.ts";
-import { storedAgeReading } from "./teen-roster.ts";
+import { storedAgeReading, type StoredAgeFlags } from "./teen-roster.ts";
 import { lockGatheringAdmission, monthlyGatheringInvitePrefix } from "./monthly-gathering-delivery.ts";
 import { lockGatheringNoticeAdmission, monthlyGatheringNoticePrefix } from "./monthly-gathering-notices.ts";
 import { lockPublicEventContact, publicEventContactAdmission } from "./public-event-admission.ts";
@@ -111,6 +110,64 @@ function noneYetAdmission(tx: SQL, row: QueueRow, runtimeId: string): Promise<Re
     { kinds: infoNoticeKinds }, (state, memberId) => storedNoneYetCurrent(state, memberId, row.id));
 }
 
+type StoredAgeFlagColumns = {
+  minor?: boolean | null;
+  minorSignal?: boolean | null;
+  minorReported?: boolean | null;
+  ageConflict?: boolean | null;
+  ageUnknown?: boolean | null;
+  minorClearedAt?: number | null;
+};
+
+const storedAgeFlagsOf = (row?: StoredAgeFlagColumns): StoredAgeFlags => ({
+  minor: row?.minor === true,
+  minorSignal: row?.minorSignal === true,
+  minorReported: row?.minorReported === true,
+  ageConflict: row?.ageConflict === true,
+  ageUnknown: row?.ageUnknown === true,
+  ...(typeof row?.minorClearedAt === "number" && Number.isFinite(row.minorClearedAt) ? { minorClearedAt: row.minorClearedAt } : {}),
+});
+
+/** Canonical adult, age-reading, safety-hold, ban, and quarantine gate for queued proactive/question sends. */
+async function adultOutreachAuthorityEligible(
+  tx: SQL,
+  app: string,
+  memberId: MemberId,
+  stored: StoredAgeFlagColumns | undefined,
+  now: number,
+): Promise<boolean> {
+  await tx`select set_config('app.age_as_of', ${new Date(now).toISOString()}, true)`;
+  const [authority] = await tx<(AgeRow & Parameters<typeof effectiveParticipation>[0] & {
+    minor_signal_at: Date | null;
+    banned: boolean;
+    staff_held: boolean;
+    report_held: boolean;
+    age_check_failed: boolean;
+    quarantined: boolean;
+  })[]>`select a.age as matching_age,
+      ((m.age is null or p.id is null or p.lowest_age is null) and a.birth_date is null and not coalesce(a.signup_age_observed, false)) as age_missing,
+      ${birthColumns(tx)}, a.minor_signal_at, a.banned, a.staff_held, a.report_held, a.age_check_failed,
+      coalesce(m.person_id is not null and exists (
+        select 1 from platform.person_safety_quarantine q
+        where q.person_id = m.person_id::text and q.active = true and q.cleared_at is null
+      ), false) as quarantined,
+      m.participation_state, m.participation_window, m.opted_out
+    from network.members m
+    left join platform.people p on p.id=m.person_id
+    join platform.matching_ages a on a.app_id=m.app_id and a.member_id=m.id
+    where m.app_id=${app} and m.id=${memberId} and m.account_status='active' and not m.opted_out`;
+  if (!authority || authority.banned || authority.staff_held || authority.report_held || authority.age_check_failed || authority.quarantined) return false;
+  if (effectiveParticipation(authority, now).state === "paused") return false;
+  const fields = birthFieldsOf(authority, now);
+  const reading = storedAgeReading(
+    effectiveAgeOf(authority, now),
+    storedAgeFlagsOf(stored),
+    fields.ageConflict === true,
+    authority.minor_signal_at ? new Date(authority.minor_signal_at).getTime() : undefined,
+  );
+  return reading.adult && !reading.signal;
+}
+
 async function standingRenewalAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
   const refused: RecipientCheck = { ok: false, reason: "standing_renewal_changed" };
   if (row.kind !== "proactive" || !row.memberId) return refused;
@@ -121,7 +178,9 @@ async function standingRenewalAdmission(tx: SQL, row: QueueRow, runtimeId: strin
     where app_id=${row.app} and member_id=${row.memberId}`;
   const storedIntents = rows.map(r => ({ id: r.id, objective: r.objective, details: r.details ?? undefined,
     status: r.status, createdAt: new Date(r.created_at).getTime(), horizonDays: r.horizon_days }));
-  return storedStandingRenewalCurrent(saved.state, row.memberId, row.id, now, storedIntents) ? { ok: true } : refused;
+  const member = saved.state.members.find(x => x.id === row.memberId);
+  return storedStandingRenewalCurrent(saved.state, row.memberId, row.id, now, storedIntents)
+    && await adultOutreachAuthorityEligible(tx, row.app, row.memberId, member, now) ? { ok: true } : refused;
 }
 
 async function emptyIntentAdmission(tx: SQL, row: QueueRow, rt: NetworkRuntime, now: number): Promise<RecipientCheck> {
@@ -146,7 +205,8 @@ async function emptyIntentAdmission(tx: SQL, row: QueueRow, rt: NetworkRuntime, 
     onlyWhenAsked: member.prefs?.onlyWhenAsked === true };
   const today = localDateParts(now, tzForCity(rt.city)).day;
   return effectiveParticipation(member, now).state !== "paused"
-    && storedEmptyIntentCurrent(saved.state, row.memberId, row.id, now, today, storedIntents, prefs) ? { ok: true } : refused;
+    && storedEmptyIntentCurrent(saved.state, row.memberId, row.id, now, today, storedIntents, prefs)
+    && await adultOutreachAuthorityEligible(tx, row.app, row.memberId, saved.state.members.find(x => x.id === row.memberId), now) ? { ok: true } : refused;
 }
 
 async function venueSwapNoticeAdmission(tx: SQL, row: QueueRow, runtimeId: string): Promise<RecipientCheck> {
@@ -293,56 +353,49 @@ async function interruptionSurveyAdmission(tx: SQL, row: QueueRow, runtimeId: st
   if (row.kind !== "proactive" || !row.memberId) return refused;
   const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where app_id=${row.app} and id=${runtimeId}`;
   if (!saved || !storedInterruptionSurveyCurrent(saved.state, row.app, row.memberId, row.id, now)) return refused;
-  const [member] = await tx<(Parameters<typeof effectiveParticipation>[0] & { age: number | null })[]>`select ages.age,m.participation_state,m.participation_window,m.opted_out
-    from network.members m join platform.matching_ages ages on ages.app_id=m.app_id and ages.member_id=m.id
-    where m.app_id=${row.app} and m.id=${row.memberId} and m.account_status='active' and not m.opted_out`;
-  return member && canBeMatched(member.age ?? undefined) && effectiveParticipation(member, now).state !== "paused" ? { ok: true } : refused;
+  return await adultOutreachAuthorityEligible(tx, row.app, row.memberId, saved.state.members.find(x => x.id === row.memberId), now) ? { ok: true } : refused;
 }
 
 /** spec/outreachPolicy.md, "Re-engagement requires current evidence of silence" */
 async function reengagementAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
   const refused: RecipientCheck = { ok: false, reason: "reengagement_changed" };
   if (row.kind !== "proactive" || !row.memberId) return refused;
-  const [entry] = await tx<(Parameters<typeof effectiveParticipation>[0] & {
-    ts: Date; age: number | null; onlyWhenAsked: boolean | null; reengaged: boolean | null;
+  const [entry] = await tx<(StoredAgeFlagColumns & {
+    ts: Date; onlyWhenAsked: boolean | null; reengaged: boolean | null;
     lastInbound: number | null; lastAskAt: number | null; heldHighAt: number | null;
-  })[]>`select msg.ts, ages.age, current.participation_state, current.participation_window, current.opted_out,
-      member."onlyWhenAsked", member.reengaged, member."lastInbound", member."lastAskAt", member."heldHighAt"
+  })[]>`select msg.ts, member."onlyWhenAsked", member.reengaged, member."lastInbound", member."lastAskAt", member."heldHighAt",
+      member.minor, member."minorSignal", member."minorReported", member."ageConflict", member."ageUnknown", member."minorClearedAt"
     from network.messages msg
     join network.network_state saved on saved.app_id=msg.app_id and saved.id=${runtimeId}
     join lateral jsonb_to_recordset(saved.state->'members') as member(
-      id text, "onlyWhenAsked" boolean, reengaged boolean, "lastInbound" float8, "lastAskAt" float8, "heldHighAt" float8
+      id text, "onlyWhenAsked" boolean, reengaged boolean, "lastInbound" float8, "lastAskAt" float8, "heldHighAt" float8,
+      minor boolean, "minorSignal" boolean, "minorReported" boolean, "ageConflict" boolean, "ageUnknown" boolean, "minorClearedAt" float8
     ) on member.id=msg.member_id
-    join network.members current on current.app_id=msg.app_id and current.id=msg.member_id
-    join platform.matching_ages ages on ages.app_id=msg.app_id and ages.member_id=msg.member_id
     where msg.app_id=${row.app} and msg.id=${row.id} and msg.member_id=${row.memberId}
-      and current.account_status='active' and not current.opted_out
       and msg.direction='outbound' and msg.type='question' and msg.body=${row.text}`;
-  return entry && canBeMatched(entry.age ?? undefined) && effectiveParticipation(entry, now).state !== "paused"
-    && entry.lastInbound !== null && entry.lastAskAt !== null
+  return entry && entry.lastInbound !== null && entry.lastAskAt !== null
     && reengagementMayDispatch(entry.onlyWhenAsked === true, entry.reengaged === true, entry.lastInbound, entry.lastAskAt,
-      entry.heldHighAt ?? 0, entry.ts.getTime(), now) ? { ok: true } : refused;
+      entry.heldHighAt ?? 0, entry.ts.getTime(), now)
+    && await adultOutreachAuthorityEligible(tx, row.app, row.memberId, entry, now) ? { ok: true } : refused;
 }
 
 async function weeklyCheckinAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
   const refused: RecipientCheck = { ok: false, reason: "weekly_checkin_changed" };
   if (!row.memberId) return refused;
-  const [entry] = await tx<(Parameters<typeof effectiveParticipation>[0] & {
-    age: number | null; weekly: boolean | null; minor: boolean | null; onlyWhenAsked: boolean | null;
-  })[]>`select ages.age, current.participation_state, current.participation_window, current.opted_out,
-      member.weekly, member.minor, member."onlyWhenAsked"
+  const [entry] = await tx<(StoredAgeFlagColumns & {
+    weekly: boolean | null; onlyWhenAsked: boolean | null;
+  })[]>`select member.weekly, member."onlyWhenAsked",
+      member.minor, member."minorSignal", member."minorReported", member."ageConflict", member."ageUnknown", member."minorClearedAt"
     from network.messages msg
     join network.network_state saved on saved.app_id=msg.app_id and saved.id=${runtimeId}
     join lateral jsonb_to_recordset(saved.state->'members') as member(
-      id text, weekly boolean, minor boolean, "onlyWhenAsked" boolean
+      id text, weekly boolean, "onlyWhenAsked" boolean,
+      minor boolean, "minorSignal" boolean, "minorReported" boolean, "ageConflict" boolean, "ageUnknown" boolean, "minorClearedAt" float8
     ) on member.id=msg.member_id
-    join network.members current on current.app_id=msg.app_id and current.id=msg.member_id
-    join platform.matching_ages ages on ages.app_id=msg.app_id and ages.member_id=msg.member_id
     where msg.app_id=${row.app} and msg.id=${row.id} and msg.member_id=${row.memberId}
-      and current.account_status='active' and not current.opted_out
       and msg.direction='outbound' and msg.type in ('question', 'checkin') and msg.body=${row.text}`;
-  return entry && entry.weekly === true && entry.minor !== true && entry.onlyWhenAsked !== true
-    && canBeMatched(entry.age ?? undefined) && effectiveParticipation(entry, now).state !== "paused" ? { ok: true } : refused;
+  return entry && entry.weekly === true && entry.onlyWhenAsked !== true
+    && await adultOutreachAuthorityEligible(tx, row.app, row.memberId, entry, now) ? { ok: true } : refused;
 }
 
 /** spec/crewOffer.md, "An offer resolves after every reply or once more than three days pass" */
@@ -382,16 +435,22 @@ async function crewOfferAdmission(tx: SQL, row: QueueRow, runtimeId: string, now
     banned: boolean;
     staff_held: boolean;
     report_held: boolean;
+    age_check_failed: boolean;
+    quarantined: boolean;
   })[]>`select m.id, a.age as matching_age,
       ((m.age is null or p.id is null or p.lowest_age is null) and a.birth_date is null and not coalesce(a.signup_age_observed, false)) as age_missing,
-      ${birthColumns(tx)}, a.minor_signal_at, a.banned, a.staff_held, a.report_held
+      ${birthColumns(tx)}, a.minor_signal_at, a.banned, a.staff_held, a.report_held, a.age_check_failed,
+      coalesce(m.person_id is not null and exists (
+        select 1 from platform.person_safety_quarantine q
+        where q.person_id = m.person_id::text and q.active = true and q.cleared_at is null
+      ), false) as quarantined
     from network.members m
     left join platform.people p on p.id=m.person_id
     left join platform.matching_ages a on a.app_id=m.app_id and a.member_id=m.id
     where m.app_id=${row.app} and m.id in ${tx(roster)}`;
   for (const id of roster) {
     const authority = authorityRows.find(r => r.id === id);
-    if (!authority || authority.banned || authority.staff_held || authority.report_held) return refused;
+    if (!authority || authority.banned || authority.staff_held || authority.report_held || authority.age_check_failed || authority.quarantined) return refused;
     const member = entry.state.members.find(x => x.id === id);
     const fields = birthFieldsOf(authority, now);
     const reading = storedAgeReading(
@@ -714,26 +773,20 @@ function reviewedFriendPlanProbe(current: StoredPlanProbe, row: QueueRow, exactM
 async function engineQuestionAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
   const refused = { ok: false, reason: "engine_question_changed" } as const;
   if (!row.memberId || (row.kind !== "proactive" && row.kind !== "transactional")) return refused;
-  const [question] = await tx<(Parameters<typeof effectiveParticipation>[0] & {
-    awaited_id: string | null; asked_at: number | null; only_when_asked: boolean | null; age: number | null;
-    restricted_age: boolean; held: boolean;
+  const [question] = await tx<(StoredAgeFlagColumns & {
+    awaited_id: string | null; asked_at: number | null; only_when_asked: boolean | null;
   })[]>`select current.awaiting->>'engineQuestionDeliveryId' as awaited_id, current."openAskAt" as asked_at,
-      current."onlyWhenAsked" as only_when_asked, ages.age,
-      coalesce(current.minor or current."ageConflict",false) as restricted_age,
-      (ages.banned or ages.staff_held or ages.report_held) as held,
-      member.participation_state,member.participation_window,member.opted_out
+      current."onlyWhenAsked" as only_when_asked, current.minor, current."minorSignal", current."minorReported",
+      current."ageConflict", current."ageUnknown", current."minorClearedAt"
     from network.messages msg
-    join network.members member on member.app_id=msg.app_id and member.id=msg.member_id
-    join platform.matching_ages ages on ages.app_id=member.app_id and ages.member_id=member.id
     join network.network_state saved on saved.app_id=msg.app_id and saved.id=${runtimeId}
-    join lateral jsonb_to_recordset(saved.state->'members') as current(id text,stage text,minor boolean,"ageConflict" boolean,awaiting jsonb,
-      "openAskAt" double precision,"onlyWhenAsked" boolean) on current.id=member.id
+    join lateral jsonb_to_recordset(saved.state->'members') as current(id text,stage text,minor boolean,"minorSignal" boolean,
+      "minorReported" boolean,"ageConflict" boolean,"ageUnknown" boolean,"minorClearedAt" float8,awaiting jsonb,
+      "openAskAt" double precision,"onlyWhenAsked" boolean) on current.id=msg.member_id
     where msg.app_id=${row.app} and msg.id=${row.id} and msg.member_id=${row.memberId} and msg.direction='outbound'
-      and msg.type='question' and msg.body=${row.text} and current.stage='active' and current.awaiting->>'kind'='interview'
-      and member.account_status='active' and not member.opted_out`;
+      and msg.type='question' and msg.body=${row.text} and current.stage='active' and current.awaiting->>'kind'='interview'`;
   if (!question) return refused;
-  const eligible = canBeMatched(question.age ?? undefined) && !question.restricted_age && !question.held && !question.only_when_asked
-    && effectiveParticipation(question, now).state !== "paused";
+  const eligible = !question.only_when_asked && await adultOutreachAuthorityEligible(tx, row.app, row.memberId, question, now);
   return queuedEngineQuestionAllowed(question.awaited_id === row.id, eligible, question.asked_at ?? -1, now) ? { ok: true } : refused;
 }
 
