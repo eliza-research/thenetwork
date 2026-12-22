@@ -352,7 +352,7 @@ export function parseGigPosting(body: string): GigPostingDraft {
   if (titled) d.category = titled.cat;
   else {
     const category = (named && CATEGORY_HINTS.find(([rx]) => rx.test(named)))
-      || CATEGORY_HINTS.find(([rx]) => rx.test(roleText));
+      || CATEGORY_HINTS.find(([rx]) => rx.test(roleText.replace(/\bfor (?:(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) )?(?:tramdrivers?|tram[-\s]+drivers?)\b/gi, " ")));
     if (category) d.category = category[1];
   }
   let refusedRemote = false;
