@@ -18,8 +18,7 @@
 // usage/cost and supply their own transport (e.g. a response cache) without patching global fetch.
 import { RealClock, type Clock } from "./clock.ts";
 import { isDevLoopbackAllowed, isLoopbackHostname, type DevLoopbackEnv } from "./dev-loopback.ts";
-import { findLeaks } from "./guard.ts";
-import { maskPii } from "./pii.ts";
+import { scrubTrajectoryValue } from "./pii.ts";
 import type { TrajectoryApp, TrajectoryEntityType, TrajectorySpan } from "./trajectory/types.ts";
 
 export type ReasoningEffort = "minimal" | "low" | "medium" | "high";
@@ -53,15 +52,19 @@ export const LLM_TRANSPORT_ERRORS = ["network", "timeout", "aborted"] as const s
  */
 export class LLMError extends Error {
   override name = "LLMError";
+  readonly code: LLMErrorCode;
+  readonly detail: { host?: string; status?: number; length?: number; retries?: number };
   /** First 300 chars of the provider's error body, for an HTTP failure. It may echo request text, so it is never in `message`; do not log it by default. */
   declare readonly body?: string;
   constructor(
-    readonly code: LLMErrorCode,
+    code: LLMErrorCode,
     message: string,
-    readonly detail: { host?: string; status?: number; length?: number; retries?: number } = {},
+    detail: { host?: string; status?: number; length?: number; retries?: number } = {},
     body?: string,
   ) {
     super(message);
+    this.code = code;
+    this.detail = detail;
     if (body !== undefined) Object.defineProperty(this, "body", { value: body, enumerable: false });
   }
 }
@@ -118,7 +121,10 @@ export class LLMBudget {
   requests = 0;
   /** Responses that used tokens but had no known price (charged as 0). */
   unpricedResponses = 0;
-  constructor(readonly limits: { maxCostMicro?: number; maxRequests?: number } = {}) {}
+  readonly limits: { maxCostMicro?: number; maxRequests?: number };
+  constructor(limits: { maxCostMicro?: number; maxRequests?: number } = {}) {
+    this.limits = limits;
+  }
   get exhausted(): boolean {
     const { maxCostMicro, maxRequests } = this.limits;
     return (maxCostMicro !== undefined && this.spentMicro >= maxCostMicro) || (maxRequests !== undefined && this.requests >= maxRequests);
@@ -202,7 +208,9 @@ export interface ClientOptions {
 export const OPENAI_PRICES: Record<string, { input: number; cachedInput: number; cacheWrite: number; output: number }> = {
   "gpt-6-luna": { input: 0.10, cachedInput: 0.01, cacheWrite: 0.125, output: 0.50 },
   "gpt-6.1-sol": { input: 2.00, cachedInput: 0.10, cacheWrite: 2.50, output: 10.00 },
-  // Amortized self-hosted open-weight inference estimates (USD per 1M tokens).
+  // Amortized self-hosted / Cerebras open-weight inference estimates (USD per 1M tokens).
+  "qwen-3.8-27b": { input: 0.10, cachedInput: 0.02, cacheWrite: 0.10, output: 0.30 },
+  "qwen3.8-27b": { input: 0.10, cachedInput: 0.02, cacheWrite: 0.10, output: 0.30 },
   "qwen3-32b-open": { input: 0.04, cachedInput: 0.01, cacheWrite: 0.05, output: 0.12 },
   "qwen3-32b": { input: 0.04, cachedInput: 0.01, cacheWrite: 0.05, output: 0.12 },
   "llama-3.3-70b-instruct": { input: 0.06, cachedInput: 0.015, cacheWrite: 0.075, output: 0.18 },
@@ -322,50 +330,12 @@ const realClock = new RealClock();
 const RETRYABLE_STATUS = (s: number) => s === 408 || s === 429 || s >= 500;
 const NON_TRANSIENT_QUOTA_ERROR = /insufficient_quota|credit_balance_exhausted/i;
 
-const LLM_SENSITIVE_KEYS = new Set([
-  "authorization", "cookie", "password", "secret", "token", "apikey", "api_key",
-  "access_token", "refresh_token", "phone", "e164", "email", "birth_date", "birthdate", "ssn",
-]);
-
 function randomHex(bytes: number): string {
   const buf = new Uint8Array(bytes);
   globalThis.crypto.getRandomValues(buf);
   let out = "";
   for (const b of buf) out += b.toString(16).padStart(2, "0");
   return out;
-}
-
-function scrubLlmPayload(value: unknown, depth = 0): { value: unknown; leakDetected: boolean } {
-  if (depth > 8) return { value: "[truncated]", leakDetected: false };
-  if (typeof value === "string") {
-    const leaks = findLeaks(value);
-    return { value: maskPii(value), leakDetected: leaks.length > 0 };
-  }
-  if (Array.isArray(value)) {
-    let leakDetected = false;
-    const out = value.map(item => {
-      const cleaned = scrubLlmPayload(item, depth + 1);
-      if (cleaned.leakDetected) leakDetected = true;
-      return cleaned.value;
-    });
-    return { value: out, leakDetected };
-  }
-  if (value !== null && typeof value === "object") {
-    let leakDetected = false;
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (LLM_SENSITIVE_KEYS.has(k.toLowerCase())) {
-        out[k] = "[redacted]";
-        leakDetected = true;
-        continue;
-      }
-      const cleaned = scrubLlmPayload(v, depth + 1);
-      if (cleaned.leakDetected) leakDetected = true;
-      out[k] = cleaned.value;
-    }
-    return { value: out, leakDetected };
-  }
-  return { value, leakDetected: false };
 }
 
 async function chatCompletions(
@@ -397,7 +367,7 @@ async function chatCompletions(
       const durationMs = Math.max(0, Math.round(info.latencyMs));
       const startedAt = Math.max(0, Math.round(clock.now() - durationMs));
       const rawChoice = info.data?.choices?.[0]?.message?.content;
-      const scrubbed = scrubLlmPayload({
+      const scrubbed = scrubTrajectoryValue({
         request: info.request,
         ...(rawChoice !== undefined ? { response: rawChoice } : {}),
         ...(info.error ? { error: info.error } : {}),
@@ -846,7 +816,7 @@ function isSelfHostedAllowed(parsed: URL, env: LlmBaseUrlEnv): boolean {
 
 function llmLoopbackAllowed(env: DevLoopbackEnv): boolean {
   if (isDevLoopbackAllowed(env)) return true;
-  const deployedValues = [env.PLATFORM_ENV, env.MARKETING_ENV, env.NETWORK_ENV, env.NODE_ENV]
+  const deployedValues = [env.PLATFORM_ENV, env.NETWORK_ENV, env.NODE_ENV]
     .map(v => v?.trim().toLowerCase())
     .filter((v): v is string => Boolean(v));
   if (deployedValues.some(v => v === "production" || v === "prod" || v === "staging" || v === "stage")) {
@@ -920,13 +890,15 @@ export class OpenAILLM implements LLM {
   private model: string;
   private baseUrl: string;
   private fallbacks: Endpoint[];
+  private hooks: ClientOptions;
   constructor(
     apiKey?: string,
     model?: string,
     baseUrl?: string,
-    private hooks: ClientOptions = {},
+    hooks: ClientOptions = {},
     fallbacks: Endpoint[] = [],
   ) {
+    this.hooks = hooks;
     const env = hooks.env ?? process.env;
     const resolvedApiKey = apiKey ?? env.OPENAI_API_KEY ?? "";
     const resolvedModel = model ?? nonEmpty(env.JUDGE_MODEL, DEFAULT_MODEL);
@@ -957,9 +929,11 @@ export class OpenAILLM implements LLM {
   }
 }
 
-export type Provider = "openai" | "surplus" | "self_hosted";
-export const PROVIDERS: readonly Provider[] = ["surplus", "openai", "self_hosted"];
+export type Provider = "openai" | "surplus" | "cerebras" | "self_hosted";
+export const PROVIDERS: readonly Provider[] = ["surplus", "openai", "cerebras", "self_hosted"];
 export const FRONTIER_PROVIDERS: readonly Provider[] = ["surplus", "openai"];
+export const DEFAULT_CEREBRAS_BASE_URL = "https://api.cerebras.ai/v1";
+export const DEFAULT_CEREBRAS_MODEL = "qwen-3.8-27b";
 
 export function isFrontierProvider(name: Provider | string | undefined | null): boolean {
   const p = providerOf(name);
@@ -973,9 +947,9 @@ export function parseProvider(name: string | undefined | null): Provider {
   throw new Error(`Unknown LLM provider ${JSON.stringify(name)} (expected one of: ${PROVIDERS.join(", ")})`);
 }
 
-// Startup check: every default LLM use needs SURPLUS_API_KEY or OPENAI_API_KEY.
-if (typeof process !== "undefined" && process.env && !process.env.SURPLUS_API_KEY?.trim() && !process.env.OPENAI_API_KEY?.trim())
-  console.warn("[llm] Neither SURPLUS_API_KEY nor OPENAI_API_KEY is set: LLM calls will fail (see .env.example).");
+// Startup check: every default LLM use needs SURPLUS_API_KEY, OPENAI_API_KEY, or CEREBRAS_API_KEY.
+if (typeof process !== "undefined" && process.env && !process.env.SURPLUS_API_KEY?.trim() && !process.env.OPENAI_API_KEY?.trim() && !process.env.CEREBRAS_API_KEY?.trim())
+  console.warn("[llm] Neither SURPLUS_API_KEY, OPENAI_API_KEY, nor CEREBRAS_API_KEY is set: LLM calls will fail (see .env.example).");
 
 /** The project-wide default model (founder decision 2026-10-05: Surplus gpt-6-luna for everything). */
 export const DEFAULT_PROVIDER: Provider = "surplus";
@@ -1000,6 +974,11 @@ export function endpointsFor(providerName: Provider | string, env: Record<string
     const baseUrl = resolveLlmBaseUrl(rawBaseUrl, "", env);
     const apiKey = (env.SELF_HOSTED_LLM_API_KEY ?? env.LLM_SELF_HOSTED_API_KEY)?.trim() ?? "";
     return baseUrl && apiKey ? [{ baseUrl, apiKey }] : [];
+  }
+  if (provider === "cerebras") {
+    const baseUrl = resolveLlmBaseUrl(env.CEREBRAS_BASE_URL, DEFAULT_CEREBRAS_BASE_URL, env);
+    const apiKey = env.CEREBRAS_API_KEY?.trim() ?? "";
+    return apiKey ? [{ baseUrl, apiKey }] : [];
   }
   const surplus = { baseUrl: resolveLlmBaseUrl(env.SURPLUS_BASE_URL, DEFAULT_SURPLUS_BASE_URL, env), apiKey: env.SURPLUS_API_KEY?.trim() ?? "" };
   const openai = { baseUrl: resolveLlmBaseUrl(env.OPENAI_BASE_URL, DEFAULT_OPENAI_BASE_URL, env), apiKey: env.OPENAI_API_KEY?.trim() ?? "" };
@@ -1033,15 +1012,23 @@ export function llmFor(providerName: Provider | string, model: string, hooks: Cl
   return new OpenAILLM(first.apiKey, model, first.baseUrl, hooks, fallbacks);
 }
 
-/** Default LLM for any use per .env (DEFAULT_LLM_PROVIDER / DEFAULT_LLM_MODEL), default Surplus gpt-6-luna. */
-export function defaultLLM(hooks: ClientOptions = {}): LLM {
-  const env = hooks.env ?? process.env;
-  return llmFor(parseProvider(env.DEFAULT_LLM_PROVIDER || DEFAULT_PROVIDER), nonEmpty(env.DEFAULT_LLM_MODEL, DEFAULT_MODEL), hooks);
+function defaultModelForProvider(provider: Provider): string {
+  return provider === "cerebras" ? DEFAULT_CEREBRAS_MODEL : DEFAULT_MODEL;
 }
 
-export const judgeModelOf = (env: Record<string, string | undefined>): string => nonEmpty(env.JUDGE_MODEL, DEFAULT_MODEL);
+/** Default LLM for any use per .env (DEFAULT_LLM_PROVIDER / DEFAULT_LLM_MODEL), default Surplus gpt-6-luna (or qwen-3.8-27b on Cerebras). */
+export function defaultLLM(hooks: ClientOptions = {}): LLM {
+  const env = hooks.env ?? process.env;
+  const provider = parseProvider(env.DEFAULT_LLM_PROVIDER || DEFAULT_PROVIDER);
+  return llmFor(provider, nonEmpty(env.DEFAULT_LLM_MODEL, defaultModelForProvider(provider)), hooks);
+}
 
-/** Judge LLM per .env (JUDGE_PROVIDER / JUDGE_MODEL), default Surplus gpt-6-luna. */
+export const judgeModelOf = (env: Record<string, string | undefined>): string => {
+  const provider = providerOf(env.JUDGE_PROVIDER || DEFAULT_PROVIDER);
+  return nonEmpty(env.JUDGE_MODEL, provider === "cerebras" ? DEFAULT_CEREBRAS_MODEL : DEFAULT_MODEL);
+};
+
+/** Judge LLM per .env (JUDGE_PROVIDER / JUDGE_MODEL), default Surplus gpt-6-luna (or qwen-3.8-27b on Cerebras). */
 export function judgeLLM(hooks: ClientOptions = {}): LLM {
   const env = hooks.env ?? process.env;
   return llmFor(parseProvider(env.JUDGE_PROVIDER || DEFAULT_PROVIDER), judgeModelOf(env), hooks);
@@ -1049,7 +1036,7 @@ export function judgeLLM(hooks: ClientOptions = {}): LLM {
 
 /**
  * Frontier-locked Judge LLM for minor-safety rubric judgments.
- * Never uses `self_hosted` or a non-frontier model even if `JUDGE_PROVIDER` / `JUDGE_MODEL` is overridden.
+ * Never uses `self_hosted`, `cerebras`, or a non-frontier model even if `JUDGE_PROVIDER` / `JUDGE_MODEL` is overridden.
  */
 export function frontierJudgeLLM(hooks: ClientOptions = {}, env: Record<string, string | undefined> = process.env): LLM {
   const configuredProvider = parseProvider(env.JUDGE_PROVIDER || DEFAULT_PROVIDER);
@@ -1063,10 +1050,11 @@ export function frontierJudgeLLM(hooks: ClientOptions = {}, env: Record<string, 
   return new OpenAILLM(first.apiKey, model, first.baseUrl, hooks, fallbacks);
 }
 
-/** Recommender LLM (engine judge for top-K configurations) per .env (RECOMMENDER_PROVIDER / RECOMMENDER_MODEL), default Surplus gpt-6-luna. */
+/** Recommender LLM (engine judge for top-K configurations) per .env (RECOMMENDER_PROVIDER / RECOMMENDER_MODEL), default Surplus gpt-6-luna (or qwen-3.8-27b on Cerebras). */
 export function recommenderLLM(hooks: ClientOptions = {}): LLM {
   const env = hooks.env ?? process.env;
-  return llmFor(parseProvider(env.RECOMMENDER_PROVIDER || DEFAULT_PROVIDER), nonEmpty(env.RECOMMENDER_MODEL, DEFAULT_MODEL), hooks);
+  const provider = parseProvider(env.RECOMMENDER_PROVIDER || DEFAULT_PROVIDER);
+  return llmFor(provider, nonEmpty(env.RECOMMENDER_MODEL, defaultModelForProvider(provider)), hooks);
 }
 
 export {

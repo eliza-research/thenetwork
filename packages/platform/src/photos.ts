@@ -1,32 +1,32 @@
 import { setTimeout as waitForMs } from "node:timers/promises";
-import { fileAt } from "../../core/src/runtime/files.ts";
+import { fileAt } from "@thenetwork/core/runtime/files";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { ObjectStore } from "../../core/src/runtime/object-store.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { ratingMaxBytes, ratingMaxPhotos, uploadMaxBytes, uploadMaxPerPerson, photoSlotsFull, photoSubjectAllowed } from "../../core/src/generated/photoPolicy.ts";
+import { ObjectStore } from "@thenetwork/core/runtime/object-store";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { ratingMaxBytes, ratingMaxPhotos, uploadMaxBytes, uploadMaxPerPerson, photoSlotsFull, photoSubjectAllowed } from "@thenetwork/core/rules/photoPolicy";
 import {
   canCheckReturnedScore, canCheckWrittenScore, canRecordScoreRemoval, canRecordScoreWrite, canReceiveScore, canSupplyPhotos,
   initial as ratingInitial, ratingPhotoSelectionCurrent, step as stepRating,
-} from "../../core/src/generated/photoRating.ts";
+} from "@thenetwork/core/rules/photoRating";
 import {
   canCheckSlots, canCleanImage, canFinishRerate, canRecordRatingClear, canRecordRemovedBytes, canRecordRemovedRow,
   canRecordUploadBytes, canRecordUploadDiscard, canRecordUploadRow, canReserveRow, canScreenFile,
   initial as photoChangeInitial, photoChangeStaleMs, photoHoldAllowed, ratingHoldAllowed, type PhotoChange, step as stepPhotoChange, unfinishedPhotoDue,
-} from "../../core/src/generated/photoRetention.ts";
-import { domainAllowsPhotos } from "../../core/src/generated/memberDomains.ts";
+} from "@thenetwork/core/rules/photoRetention";
+import { domainAllowsPhotos } from "@thenetwork/core/rules/memberDomains";
 import { cloudflareAiToken } from "../../core/src/llm.ts";
 import { canBeMatched } from "../../core/src/policy.ts";
 import { effectiveAgeAt } from "./age.ts";
 import { ageFloorColumns, ageStandingOf, PgPeopleStore } from "./pg-store.ts";
-import { isDatingDomain, type AppId } from "./apps.ts";
-import { readCapped, readCappedText } from "./body.ts";
+import { isLoveDomain, type AppId } from "./apps.ts";
+import { readCapped, readCappedText } from "@thenetwork/core/body";
 import type { MembershipState, PeopleStore } from "./store.ts";
-import type { AppearanceRater, AppearanceScore, RatingSubject } from "../../engine/src/packs/slop/appearance.ts";
-import { makeClefRaterFromEnv, type ClefRaterOptions } from "../../engine/src/packs/slop/clef.ts";
-import { DEFAULT_CLEF_WEIGHTS, validateClefWeights, type ClefWeights } from "../../engine/src/packs/slop/clefWeights.ts";
-import { isOpaquePhotoId } from "../../engine/src/relay.ts";
+import {
+  DEFAULT_CLEF_WEIGHTS, isOpaquePhotoId, makeClefRaterFromEnv, validateClefWeights,
+  type AppearanceRater, type AppearanceScore, type ClefRaterOptions, type ClefWeights, type PhotoReadinessDiagnostic, type RatingSubject,
+} from "@thenetwork/engine/photos";
 
 type RaterStatus = "on" | "on_placeholder" | "off_env" | "refused_weights";
 
@@ -54,7 +54,7 @@ export async function photoRaterFromEnv(
 
 export type PhotoType = "image/jpeg" | "image/png" | "image/webp";
 export const PHOTO_TYPES: readonly PhotoType[] = ["image/jpeg", "image/png", "image/webp"];
-export const PHOTO_APPS: readonly AppId[] = ["slop"];
+export const PHOTO_APPS: readonly AppId[] = ["love"];
 export const PHOTO_MAX_BYTES = uploadMaxBytes;
 export const PHOTO_MAX_PER_PERSON = uploadMaxPerPerson;
 export const PHOTO_VIEW_TTL_MS = 5 * 60_000;
@@ -96,7 +96,8 @@ const retried = new WeakMap<AppearanceRater, { inner: AppearanceRater; options: 
 export const retryParts = (r: AppearanceRater) => retried.get(r);
 
 export function withRetry(r: AppearanceRater, o: RetryOptions = {}): AppearanceRater {
-  const attempts = Math.max(1, o.attempts ?? 3), base = o.baseMs ?? 500, sleep = o.sleep ?? (ms => waitForMs(ms));
+  const attempts = o.attempts === undefined ? 3 : Number.isFinite(o.attempts) ? Math.max(1, Math.floor(o.attempts)) : 1;
+  const base = o.baseMs !== undefined && Number.isFinite(o.baseMs) ? Math.max(0, o.baseMs) : 500, sleep = o.sleep ?? (ms => waitForMs(ms));
   const wrapped: AppearanceRater = {
     id: r.id,
     async rate(subject, photos) {
@@ -108,6 +109,19 @@ export function withRetry(r: AppearanceRater, o: RetryOptions = {}): AppearanceR
         }
       }
     },
+    ...(r.rateWithReadiness
+      ? {
+          async rateWithReadiness(subject, photos) {
+            for (let i = 1; ; i++) {
+              try { return await r.rateWithReadiness!(subject, photos); } catch (e) {
+                if (i >= attempts || !retryable(e)) throw e;
+                o.log?.(`[photos] rater error (try ${i} of ${attempts}): ${(e as Error).message}`);
+                await sleep(base * 2 ** (i - 1));
+              }
+            }
+          },
+        }
+      : {}),
   };
   retried.set(wrapped, { inner: r, options: o });
   return wrapped;
@@ -229,7 +243,7 @@ function riffChunks(b: Uint8Array, at: number, end: number, keep: Set<string>, s
     const type = ascii(b, i, 4);
     const len = (b[i + 4]! | (b[i + 5]! << 8) | (b[i + 6]! << 16) | (b[i + 7]! << 24)) >>> 0;
     const padded = len + (len & 1);
-    if (i + 8 + len > end) throw new BadImage("webp: bad chunk");
+    if (i + 8 + padded > end) throw new BadImage("webp: bad chunk");
     if ((type === "VP8 " || type === "VP8L") && len > 0) seen.image = true;
     if (keep.has(type)) {
       if (type === "ANMF") {
@@ -365,6 +379,7 @@ export class MemoryPhotoStore implements PhotoStore {
     return this.locked(r.personId, async () => {
       const refused = await admit();
       if (refused) return refused;
+      if (this.rows.has(r.id)) throw new Error(`duplicate photo id ${r.id}`);
       const held = [...this.rows.values()].filter(x => x.personId === r.personId && x.hiddenAt === null).length;
       if (photoSlotsFull(held)) return "too_many";
       const last = Math.max(-Infinity, ...[...this.rows.values()].filter(x => x.personId === r.personId).map(x => x.createdAt));
@@ -375,7 +390,7 @@ export class MemoryPhotoStore implements PhotoStore {
   async confirm(row: PhotoRow, at: number, admit: PhotoAdmission) {
     return this.locked(row.personId, async () => {
       const r = this.rows.get(row.id);
-      if (!r || r.storedAt !== null || r.hiddenAt !== null || await admit()) return false;
+      if (!r || r.personId !== row.personId || r.app !== row.app || r.storedAt !== null || r.hiddenAt !== null || await admit()) return false;
       r.storedAt = at;
       return true;
     });
@@ -425,7 +440,7 @@ export class MemoryPhotoStore implements PhotoStore {
     });
   }
   async isBannedMediaHash(sha256Hex: string): Promise<boolean> {
-    return this.bannedMediaHashes.has(sha256Hex.toLowerCase());
+    return this.bannedMediaHashes.has(sha256Hex.trim().toLowerCase());
   }
   async banMediaHashes(hashes: readonly string[], personId: string | null, at: number): Promise<number> {
     let added = 0;
@@ -595,6 +610,7 @@ export interface PhotoServiceOptions {
   eligible?: (personId: string, app: AppId, tx?: SQL) => Promise<boolean>;
   banned?: (personId: string, tx?: SQL) => Promise<boolean>;
   onRating?: (personId: string, app: AppId, score: AppearanceScore, subject: RatingSubject, selected: string[]) => Promise<RatingWriteResult>;
+  onReadiness?: (personId: string, app: AppId, diagnostic: PhotoReadinessDiagnostic, subject: RatingSubject, selected: string[]) => Promise<void>;
   onRemoved?: (personId: string, app: AppId, photoId: string) => Promise<void>;
   log?: (s: string) => void;
 }
@@ -609,15 +625,15 @@ export class PhotoService {
     const standing = await people.ageStanding(personId, null);
     const live = !!standing.person && standing.person.deletedAt === null;
     const age = effectiveAgeAt(standing, this.now());
-    return { live, adult: live && age !== undefined && canBeMatched(age) && domainAllowsPhotos("Dating", age) };
+    return { live, adult: live && age !== undefined && canBeMatched(age) && domainAllowsPhotos("Love", age) };
   }
 
   private async photoAppAllowed(personId: string, app: AppId, tx?: SQL): Promise<boolean> {
-    if (isDatingDomain(app)) return true;
+    if (isLoveDomain(app)) return true;
     if (app !== "ntwrk") return false;
     const people = tx ? new PgPeopleStore(tx) : this.o.people;
     const domains = await people.listMemberDomains(personId);
-    return domains.some(d => d.domain === "dating" && d.enabled);
+    return domains.some(d => d.domain === "love" && d.enabled);
   }
 
   async adult(personId: string, app: AppId, tx?: SQL): Promise<PhotoRefusal | undefined> {
@@ -723,7 +739,19 @@ export class PhotoService {
     const ready = photos.length && photos.length === rows.length ? await this.ratingSelectionRefusal(personId, app, selected) : "not_found";
     attempt = stepRating(attempt, { type: "supplyPhotos", hasPhotos: ready === undefined });
     if (!canReceiveScore(attempt)) return { rated: false, refused: ready };
-    const s = await rater.rate(subject, photos);
+    const outcome = rater.rateWithReadiness
+      ? await rater.rateWithReadiness(subject, photos)
+      : { score: await rater.rate(subject, photos), readiness: null };
+    const s = outcome.score;
+    const readiness = outcome.readiness;
+    if (readiness && this.o.onReadiness) {
+      const readinessChanged = await this.ratingSelectionRefusal(personId, app, selected);
+      if (readinessChanged === undefined) {
+        await this.o.onReadiness(personId, app, readiness, subject, selected).catch(e => {
+          this.o.log?.(`[photos] readiness write skipped: ${(e as Error).message}`);
+        });
+      }
+    }
     attempt = stepRating(attempt, { type: "receiveScore", hasScore: !!s });
     if (!s || !canCheckReturnedScore(attempt)) return { rated: false };
     const changed = await this.ratingSelectionRefusal(personId, app, selected);

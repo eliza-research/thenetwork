@@ -1,4 +1,4 @@
-// Plans in the ConsentNetwork (docs/results/2026-10-08-plans.md, iteration 2 and 1 integration
+// Plans in the ConsentNetwork (archived 2026-10-08 plans report, iteration 2 and 1 integration
 // asks). The planner itself is the engine's (packages/engine/src/plans.ts); this file holds the
 // Network-side parts it needs: the curated public venue table for New York, the weekly check-in
 // answer as stated windows, and the plan-only ledger for the plan allowance.
@@ -8,7 +8,7 @@
 // own way). Volunteer shifts are activities at public parks.
 import { fromLocal, HOUR, localParts, seedVenuesForCity, type City, type MemberId } from "@thenetwork/core";
 import { plans, type AttentionLedgerEntry } from "@thenetwork/engine";
-import { weeklyCheckinEvidenceMs, weeklyWindowCandidate } from "../../core/src/generated/planFormation.ts";
+import { weeklyCheckinEvidenceMs, weeklyWindowCandidate } from "@thenetwork/core/rules/planFormation";
 import { seedVenueToGeoVenue, VENUES, venueAgeMin, type Venue as GeoVenue } from "./geo.ts";
 import { NY } from "./outreach.ts";
 
@@ -127,7 +127,7 @@ export function activityHints(interests: readonly string[]): string[] {
  */
 export function planLedger(memberId: MemberId, sentAt: readonly number[], replies: readonly number[] = []): AttentionLedgerEntry[] {
   return sentAt.map((at, i) => {
-    const repliedAt = replies.find(t => t > at);
+    const repliedAt = replies.reduce<number | undefined>((first, t) => t > at && (first === undefined || t < first) ? t : first, undefined);
     return { messageId: `plan:${memberId}:${i}`, memberId, at, kind: "digest", itemIds: [], countsAgainstCap: true, ...(repliedAt !== undefined ? { repliedAt } : {}) };
   });
 }

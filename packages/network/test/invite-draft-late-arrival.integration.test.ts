@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { MINUTE, SimClock } from "@thenetwork/core";
+import { publicAppId, MINUTE, SimClock } from "@thenetwork/core";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest, type TurnResponse } from "../../core/src/svc/contract.ts";
@@ -7,7 +7,7 @@ import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { lateArrivalNotice } from "../../core/src/generated/groupLateArrival.ts";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import { Mini, START } from "./mini.ts";
@@ -24,7 +24,7 @@ const asks = [undefined, "My friend Sam would love this, can you invite them?", 
 test.skipIf(!pgAvailable).each([late, move].flatMap(report => asks.map(ask => ({ ask, report }))))("a signed $report.name reaches the booked group after the invite request $ask", async ({ ask, report }) => {
   const url = await migratedDb("invite_draft_late");
   const sql = new SQL(url);
-  const app = APPS.friends;
+  const app = APPS.friendship;
   const key = "synthetic-invite-draft-late-signing-key";
   const staffToken = "synthetic-invite-draft-late-staff-token";
   const clock = new SimClock(START);
@@ -37,8 +37,8 @@ test.skipIf(!pgAvailable).each([late, move].flatMap(report => asks.map(ask => ({
     },
   } });
   const service = new NetworkService({ url, clock, log: () => {}, adapter: () => adapter, photoStorage: null,
-    env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: key }, networks: [{ id: "friends:nyc", matchingEnabled: false }],
-    tokens: `safety@friends:${staffToken}` });
+    env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: key }, networks: [{ id: "friendship:nyc", matchingEnabled: false }],
+    tokens: `safety@friendship:${staffToken}` });
   let signedServer: HttpServer | undefined;
   try {
     await service.start();
@@ -52,7 +52,7 @@ test.skipIf(!pgAvailable).each([late, move].flatMap(report => asks.map(ask => ({
       if (!joined.ok) throw new Error(`Fixture join refused for ${name}`);
       members.push(climber(joined.membership.memberId, name));
       for (const check of ["age", "liveness"]) {
-        const response = await service.fetch(new Request(`http://127.0.0.1/apps/friends/members/${encodeURIComponent(joined.membership.memberId)}/verify`, {
+        const response = await service.fetch(new Request(`http://127.0.0.1/apps/friendship/members/${encodeURIComponent(joined.membership.memberId)}/verify`, {
           method: "POST", headers: { authorization: `Bearer ${staffToken}`, "content-type": "application/json" },
           body: JSON.stringify({ check, result: "pass", note: "Invite draft late arrival fixture" }),
         }));
@@ -69,7 +69,7 @@ test.skipIf(!pgAvailable).each([late, move].flatMap(report => asks.map(ask => ({
     const opp = state.opps.find(p => p.id === oppId)!;
     const meetingAt = opp.meetingAt!;
     expect(opp).toMatchObject({ stage: "scheduled", bookedTold: expect.arrayContaining(ids) });
-    const rt = service.runtimes.get("friends:nyc")!;
+    const rt = service.runtimes.get("friendship:nyc")!;
     clock.set(meetingAt - 20 * MINUTE);
     for (const phone of phones) await adapter.engaged(phone);
     await sql`update network.members set prefs=prefs || ${{ quietHours: [0, 0] }}::jsonb where app_id=${app.id}`;
@@ -85,7 +85,7 @@ test.skipIf(!pgAvailable).each([late, move].flatMap(report => asks.map(ask => ({
     for (const id of bookings) expect(await adapter.queue.statusOf(id)).toBe("sent");
     const turn = async (messageId: string, text: string) => {
       const body = JSON.stringify({ messageId, channel: "blooio", from: phones[0]!, to: null, text,
-        transport: "imessage", receivedAt: clock.now(), app: app.id } satisfies TurnRequest);
+        transport: "imessage", receivedAt: clock.now(), app: publicAppId(app.id) } satisfies TurnRequest);
       const headers = await svcSign(key, { method: "POST", path: TURN_PATH, body, id: messageId, nowS: Math.floor(clock.now() / 1000) });
       const response = await fetch(new URL(TURN_PATH, signedServer!.url), { method: "POST", headers, body });
       expect(response.status).toBe(200);

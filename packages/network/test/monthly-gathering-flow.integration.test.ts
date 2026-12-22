@@ -1,10 +1,10 @@
 import { expect, test } from "vitest";
-import { HOUR, MINUTE, SimClock } from "@thenetwork/core";
+import { publicAppId, HOUR, MINUTE, SimClock } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { APPS, type AppId } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { DryRunAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 
@@ -17,8 +17,8 @@ test.skipIf(!pgAvailable)("monthly gathering approval enables private signed RSV
   const service = new NetworkService({
     url, clock, log: () => {}, photoStorage: null, adapter: () => new DryRunAdapter(() => {}),
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret },
-    tokens: "admin@ntwrk:ntwrk-admin,reviewer@ntwrk:ntwrk-reviewer,admin@friends:friends-admin",
-    networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "friends:nyc", matchingEnabled: false }],
+    tokens: "admin@ntwrk:ntwrk-admin,reviewer@ntwrk:ntwrk-reviewer,admin@friendship:friendship-admin",
+    networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "friendship:nyc", matchingEnabled: false }],
   });
   const base = "/apps/ntwrk/gatherings";
   const staffRequest = (path: string, token = "ntwrk-admin", body?: object) => new Request(`http://localhost${path}`, {
@@ -26,7 +26,7 @@ test.skipIf(!pgAvailable)("monthly gathering approval enables private signed RSV
     ...(body && { body: JSON.stringify(body) }),
   });
   const staff = (path: string, token?: string, body?: object) => service.fetch(staffRequest(path, token, body));
-  const turn = (id: string, text: string, app: AppId = "ntwrk"): TurnRequest => ({ app, from: phone, messageId: id,
+  const turn = (id: string, text: string, app: AppId = "ntwrk"): TurnRequest => ({ app: publicAppId(app), from: phone, messageId: id,
     text, channel: "blooio", transport: "imessage", receivedAt: clock.now(), to: null });
   const send = async (input: TurnRequest) => {
     const body = JSON.stringify(input);
@@ -69,7 +69,7 @@ test.skipIf(!pgAvailable)("monthly gathering approval enables private signed RSV
     expect(await (await staff(priority)).json()).toEqual({ ok: true, items: [memberId] });
     expect(await sql`select id from network.messages where direction='outbound' order by id`).toEqual(outboundBeforeReview);
 
-    const wrongApp = await send(turn("gathering-friends", yes, "friends"));
+    const wrongApp = await send(turn("gathering-friendship", yes, "friendship"));
     expect(await wrongApp.json()).toMatchObject({ reason: "gathering_rsvp", replies: [] });
     clock.advance(MINUTE);
     const request = turn("gathering-join", yes);
@@ -79,7 +79,7 @@ test.skipIf(!pgAvailable)("monthly gathering approval enables private signed RSV
     expect(receipt).toMatchObject({ reason: "gathering_rsvp", outcome: "handled", replies: [expect.any(String)] });
     expect(await (await send(request)).json()).toEqual(receipt);
     const roster = `${base}/${draft.id}/roster?revision=1`;
-    expect((await staff(roster, "friends-admin")).status).toBe(403);
+    expect((await staff(roster, "friendship-admin")).status).toBe(403);
     expect(await (await staff(roster)).json()).toEqual({ ok: true, items: [{ memberId, grouping: true }] });
     expect((await (await staff(priority)).json()).items).not.toContain(memberId);
     expect(await sql`select direction, body from network.messages where type='gathering_rsvp' order by direction`).toEqual([

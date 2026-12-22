@@ -39,19 +39,19 @@ pure def lawPendingEnrollmentAnswerTakesPrecedence(appKeyword: bool): bool =
   checkExplicitRoute(initialRoute, { dedicated: false, profileApp: false, surveyApp: false, pendingEnrollmentAnswer: true, appKeyword: appKeyword }).phase == LookingForRoute
 ```
 
-### A prepared Peon signup names its app on a separate first line
+### A prepared Career signup names its app on a separate first line
 
-The Peon skill's one prepared text starts with exactly `join peon` on its own line, followed by the approved profile. The shared line takes this as an explicit Peon choice when the text has a profile after the first line. The message still goes through normal text enrollment and consent checks. A Peon mention elsewhere in a message does not select the app. Existing standalone keywords and dedicated lines keep their routing rules.
+The Career skill opens Messages with `join peon` as the whole first message. The person sends the approved profile in reply to the agent. The shared line also accepts a prepared text with a nonempty profile after the first line. For this format, the shell maps an exact `join peon` header to `join career` before it checks the header. The message still goes through normal text enrollment and consent checks. A Career mention elsewhere in a message does not select the app. Existing standalone keywords and dedicated lines keep their routing rules.
 
 ```quint
-pure val preparedPeonTextHeader = "join peon"
-pure val headerValues = Set(preparedPeonTextHeader, "peon", "I plan to join peon", "")
+pure val preparedCareerTextHeader = "join career"
+pure val headerValues = Set(preparedCareerTextHeader, "career", "I plan to join career", "")
 
-pure def preparedPeonTextNamesApp(header: str, profilePresent: bool): bool =
-  header == preparedPeonTextHeader and profilePresent
+pure def preparedCareerTextNamesApp(header: str, profilePresent: bool): bool =
+  header == preparedCareerTextHeader and profilePresent
 
-pure def lawPreparedPeonTextRequiresExplicitHeader(header: str, profilePresent: bool): bool =
-  preparedPeonTextNamesApp(header, profilePresent) iff (header == preparedPeonTextHeader and profilePresent)
+pure def lawPreparedCareerTextRequiresExplicitHeader(header: str, profilePresent: bool): bool =
+  preparedCareerTextNamesApp(header, profilePresent) iff (header == preparedCareerTextHeader and profilePresent)
 ```
 
 ### A pending join routes only a possible join answer
@@ -256,26 +256,36 @@ pure val eval_witness_sometimesAsksWhatTheyWant = (
 
 ### A current Network member's answer controls other-app enrollment
 
-Handle an eligible answer to the pending question only if it names a running app other than The Network. Recheck the person, Network membership and ban before acting. Process each named app separately. Slop and peon require adult eligibility in this path even if an underage member could join them directly, so a member under 18 is enrolled only in friends.help. An existing membership can be acknowledged. Otherwise enforce that app's join age before writing the app membership and its own consent. A created member binds the signed turn only for the routed app and verified sender. Creating a member of another app leaves the original reply bound to The Network. Changed (owner decision 2026-11-22, answers A2 to A5): before, a member under 18 could enroll in peon.biz from this answer; the owner chose "Friends only" for a minor, so the question offers a minor friends only and the answer enrolls a minor in no work or dating app.
+A reply in a thread can answer the service offer only if the accepted parent identifies the current offer for that person on that line. An unthreaded reply to a more recent invitation or other open question belongs to that conversation. A polite refusal to the current service offer clears the offer and ends the question. A refusal to an invitation is never consumed as a refusal of optional services.
+
+Handle an eligible answer to the pending question only if it names a running app other than The Network. Recheck the person, Network membership and ban before acting. Process each named app separately. Love and career require adult eligibility in this path even if an underage member could join them directly, so a member under 18 is enrolled only in friends.help. An existing membership can be acknowledged. Otherwise enforce that app's join age before writing the app membership and its own consent. A created member binds the signed turn only for the routed app and verified sender. Creating a member of another app leaves the original reply bound to The Network. Changed (owner decision 2026-11-22, answers A2 to A5): before, a member under 18 could enroll in peon.biz from this answer; the owner chose "Friendship only" for a minor, so the question offers a minor friends only and the answer enrolls a minor in no work or dating app.
 
 ```quint
 type OtherAppOutcome = SkipOtherApp | KeepOtherApp | CreateOtherApp
 pure def shouldReadLookingFor(hasKeyword: bool, profileRead: bool, isNetwork: bool): bool =
   not(hasKeyword or profileRead) and isNetwork
+pure def answersServiceOffer(threaded: bool, currentOffer: bool, otherQuestion: bool): bool =
+  if (threaded) currentOffer else not(otherQuestion)
+pure def lawOldThreadCannotSelectAService(otherQuestion: bool): bool =
+  not(answersServiceOffer(true, false, otherQuestion))
+pure def lawUnthreadedAnswerStaysWithOpenQuestion(currentOffer: bool): bool =
+  not(answersServiceOffer(false, currentOffer, true))
+pure def lawAnAnswerToThisOfferIsScoped(otherQuestion: bool): bool =
+  answersServiceOffer(true, true, otherQuestion)
 pure def namedOtherApp(appName: str, running: bool): bool = appName != "ntwrk" and running
 pure def networkEnrollmentAllowed(hasPerson: bool, hasNetworkMembership: bool, banned: bool): bool =
   hasPerson and hasNetworkMembership and not(banned)
-pure def otherAppAllowed(appName: str, adult: bool): bool = adult or (appName != "slop" and appName != "peon")
+pure def otherAppAllowed(appName: str, adult: bool): bool = adult or (appName != "love" and appName != "career")
 pure def otherAppEnrollment(existingMember: bool, ageEligible: bool): OtherAppOutcome =
   if (existingMember) KeepOtherApp else if (ageEligible) CreateOtherApp else SkipOtherApp
 pure def bindTextJoinMember(sameRoutedApp: bool, samePerson: bool): bool = sameRoutedApp and samePerson
 pure def lawAnotherAppCannotRebindTextJoin(samePerson: bool): bool =
   not(bindTextJoinMember(false, samePerson))
-pure def lawSlopEnrollmentRequiresAdult(adult: bool): bool =
-  otherAppAllowed("slop", adult) implies adult
-pure val appNameValues = Set("ntwrk", "slop", "friends", "peon")
+pure def lawLoveEnrollmentRequiresAdult(adult: bool): bool =
+  otherAppAllowed("love", adult) implies adult
+pure val appNameValues = Set("ntwrk", "love", "friendship", "career")
 pure def lawMinorEnrollsOnlyInFriendApps(appName: str): bool =
-  otherAppAllowed(appName, false) implies (appName != "slop" and appName != "peon")
+  otherAppAllowed(appName, false) implies (appName != "love" and appName != "career")
 ```
 
 ### A first-contact notice cannot substitute for enrollment
@@ -439,31 +449,32 @@ pure def lawTypedAgeIsNoContradiction(birthKey: int, minDay: int, maxDay: int, s
 
 ### A minor hears which introductions the app makes
 
-A member under 18 hears one notice when the line learns that they are under 18, and the welcome of a member who joins under 18 says the same thing. On slop.date the notice says that slop.date matches nobody under 18 for dates; on peon.biz it says that peon.biz matches nobody under 18 for work and that the agent still helps them itself; both say that friendship introductions under 18 happen on friends.help and ntwrk.party. slop.date and peon.biz always give their own notice, also to a member with a stored doubt about their age. On friends.help and ntwrk.party, a member with a stored doubt about their age (an open minor signal, a minor report, an age conflict or a bar) hears the single-player notice, which promises no friendship introductions. On friends.help and ntwrk.party, while staff have not stopped teen introductions, a teen-ready member hears that they are introduced only for friendship, to people aged 13 to 18 born within 2 years of them, and that every introduction is checked before anyone hears about it; a member with no exact birth date also hears that a birthday lets the line look for friends close to their age. In every other case the member hears the single-player notice. Changed (owner decision 2026-11-22, D1 and D2): a teen heard only the single-player notice -> the slop.date and peon.biz notices say what the app does for a minor, friends.help and ntwrk.party promise friendship introductions only to a teen-ready member, and the notice says that each introduction is checked before contact with no claim that a person checks it, because the owner allowed teen friendship introductions on those two apps and the review judge approves every introduction.
+A member under 18 hears one notice when the line learns that they are under 18, and the welcome of a member who joins under 18 says the same thing. On slop.date the notice says that slop.date matches nobody under 18 for dates; on peon.biz it says that peon.biz matches nobody under 18 for work and that the agent still helps them itself; both say that friendship introductions under 18 happen on friends.help and ntwrk.party. slop.date and peon.biz always give their own notice, also to a member with a stored doubt about their age. On friends.help and ntwrk.party, a member with a stored doubt about their age (an open minor signal, a minor report, an age conflict or a bar) hears the single-player notice, which promises no friendship introductions. On friends.help and ntwrk.party, while staff have not stopped teen introductions, a teen-ready member hears that they are introduced only for friendship, to people aged 13 to 18 born within 2 years of them, and that every introduction is checked before anyone hears about it; a member without an exact birth date hears that introductions need both a birthday and a confirmed age check for everyone. A member with a birthday who is still waiting for age confirmation hears the age requirement and can use solo help. The notice gives no check result or information about another member. In every other case the member hears the single-player notice. Changed (owner decision 2026-11-22, D1 and D2): a teen heard only the single-player notice -> the slop.date and peon.biz notices say what the app does for a minor, friends.help and ntwrk.party promise friendship introductions only to a teen-ready member, and the notice says that each introduction is checked before contact with no claim that a person checks it, because the owner allowed teen friendship introductions on those two apps. The review judge approves or holds each introduction. Staff can approve a held item before it expires.
 
 ```quint
 import matchLane as Lane from "./matchLane"
 
-type MinorNotice = MinorSinglePlayerNotice | MinorBirthdayNotice | MinorTeenFriendNotice | MinorSlopNotice | MinorPeonNotice
+type MinorNotice = MinorSinglePlayerNotice | MinorBirthdayNotice | MinorAgeCheckNotice | MinorTeenFriendNotice | MinorLoveNotice | MinorCareerNotice
 
-pure val appValues = Set("ntwrk", "slop", "friends", "peon")
+pure val appValues = Set("ntwrk", "love", "friendship", "career")
 
 pure def minorNoticeFor(app: str, teenIntros: bool, teenReady: bool, birthExact: bool, doubtStored: bool): MinorNotice =
-  if (app == "slop") MinorSlopNotice
-  else if (app == "peon") MinorPeonNotice
+  if (app == "love") MinorLoveNotice
+  else if (app == "career") MinorCareerNotice
   else if (doubtStored) MinorSinglePlayerNotice
-  else if (Lane::teenFriendApp(app) and teenIntros and teenReady) MinorTeenFriendNotice
+  else if (Lane::teenFriendApp(app) and teenIntros and teenReady and birthExact) MinorTeenFriendNotice
   else if (Lane::teenFriendApp(app) and teenIntros and not(birthExact)) MinorBirthdayNotice
+  else if (Lane::teenFriendApp(app) and teenIntros) MinorAgeCheckNotice
   else MinorSinglePlayerNotice
 
-pure def lawSlopMinorHearsNoDates(teenIntros: bool, teenReady: bool, birthExact: bool, doubtStored: bool): bool =
-  minorNoticeFor("slop", teenIntros, teenReady, birthExact, doubtStored) == MinorSlopNotice
+pure def lawLoveMinorHearsNoDates(teenIntros: bool, teenReady: bool, birthExact: bool, doubtStored: bool): bool =
+  minorNoticeFor("love", teenIntros, teenReady, birthExact, doubtStored) == MinorLoveNotice
 
-pure def lawPeonMinorHearsNoWork(teenIntros: bool, teenReady: bool, birthExact: bool, doubtStored: bool): bool =
-  minorNoticeFor("peon", teenIntros, teenReady, birthExact, doubtStored) == MinorPeonNotice
+pure def lawCareerMinorHearsNoWork(teenIntros: bool, teenReady: bool, birthExact: bool, doubtStored: bool): bool =
+  minorNoticeFor("career", teenIntros, teenReady, birthExact, doubtStored) == MinorCareerNotice
 
 pure def lawSwitchOffKeepsTheMinorNotice(app: str, teenReady: bool, birthExact: bool, doubtStored: bool): bool =
-  (app != "slop" and app != "peon") implies minorNoticeFor(app, false, teenReady, birthExact, doubtStored) == MinorSinglePlayerNotice
+  (app != "love" and app != "career") implies minorNoticeFor(app, false, teenReady, birthExact, doubtStored) == MinorSinglePlayerNotice
 
 pure def lawNoFriendPromiseWithDoubt(app: str, teenIntros: bool, teenReady: bool, birthExact: bool): bool =
   minorNoticeFor(app, teenIntros, teenReady, birthExact, true) != MinorBirthdayNotice
@@ -471,15 +482,18 @@ pure def lawNoFriendPromiseWithDoubt(app: str, teenIntros: bool, teenReady: bool
 
 pure def lawTeenFriendNoticeNeedsAReadyTeen(app: str, teenIntros: bool, teenReady: bool, birthExact: bool, doubtStored: bool): bool =
   (minorNoticeFor(app, teenIntros, teenReady, birthExact, doubtStored) == MinorTeenFriendNotice) implies
-    (Lane::teenFriendApp(app) and teenIntros and teenReady and not(doubtStored))
+    (Lane::teenFriendApp(app) and teenIntros and teenReady and birthExact and not(doubtStored))
+
+pure def lawExactDateAloneNeedsAgeCheck(app: str): bool =
+  Lane::teenFriendApp(app) implies minorNoticeFor(app, true, false, true, false) == MinorAgeCheckNotice
 ```
 
 ### A minor on slop.date or peon.biz hears once what they get
 
-A member who is under 18 on slop.date or peon.biz stays a member and gets help from the agent alone. The line tells such a member once what they get: the welcome of a new minor member says it, and a member who is already in hears it with their next message after the line knows they are under 18. The line keeps the time it told them and never tells them again. An adult hears no such notice, and a member of friends.help or ntwrk.party hears the notice of the rule above instead. When the line tells them with a message that it would otherwise leave to the shared agent, the notice is the answer to that message and the turn is handled, because a turn that goes to the shared agent cannot carry a reply from the line. Changed (owner decision 2026-11-22, A2 to A5): a minor on slop.date or peon.biz heard nothing, and the turn that carried the notice gave a wrong reason -> the member stays with solo help and is told once in a handled turn, because the owner chose "Friends only" for a minor.
+A member who is under 18 on slop.date or peon.biz stays a member and gets help from the agent alone. The line tells such a member once what they get: the welcome of a new minor member says it, and a member who is already in hears it with their next message after the line knows they are under 18. The line keeps the time it told them and never tells them again. An adult hears no such notice, and a member of friends.help or ntwrk.party hears the notice of the rule above instead. When the line tells them with a message that it would otherwise leave to the shared agent, the notice is the answer to that message and the turn is handled, because a turn that goes to the shared agent cannot carry a reply from the line. Changed (owner decision 2026-11-22, A2 to A5): a minor on slop.date or peon.biz heard nothing, and the turn that carried the notice gave a wrong reason -> the member stays with solo help and is told once in a handled turn, because the owner chose "Friendship only" for a minor.
 
 ```quint
-pure def soloTeenApp(app: str): bool = app == "slop" or app == "peon"
+pure def soloTeenApp(app: str): bool = app == "love" or app == "career"
 
 pure def minorScopeNoticeDue(minorNow: bool, soloApp: bool, alreadyTold: bool): bool =
   minorNow and soloApp and not(alreadyTold)

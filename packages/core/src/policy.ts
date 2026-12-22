@@ -1,6 +1,7 @@
-import type { AgeSide } from "./generated/friendIntroAge.ts";
+import { teenAgeCheckClear, teenReady, type AgeSide } from "./generated/friendIntroAge.ts";
 import { adultAge, ageConjunctionAllowed, ageInRange, ageQualifierFollows, fractionalAgeEvidence, joinableAge, matchableAge, maxAge, minMemberAge, ownAgeEvidenceAllowed, ownYouthCueAllowed, precedingBirthdayAge } from "./generated/memberAge.ts";
-import type { Member } from "./types.ts";
+import { asciiDigits, textVariants } from "./guard.ts";
+import type { Member, Facet } from "./types.ts";
 
 export type { AgeSide } from "./generated/friendIntroAge.ts";
 
@@ -16,16 +17,31 @@ export const isMinor = (age: unknown): boolean => !canBeMatched(age);
 
 export const canBeMatched = (age: unknown): boolean => typeof age === "number" && matchableAge(age);
 
-export const ageSideOf = (m: Pick<Member, "age" | "teenReady" | "birthKey">): AgeSide => ({
-  adult: canBeMatched(m.age),
-  ready: m.teenReady === true,
+export const adultForMatching = (m: Pick<Member, "age" | "ageConflict">): boolean =>
+  m.ageConflict !== true && canBeMatched(m.age);
+
+export function hasFailedAgeCheck(member: Pick<Member, "ageCheckFailed">, facets: readonly Facet[], now: number): boolean {
+  return member.ageCheckFailed === true || facets.some(f => (f.validFrom ?? -Infinity) <= now
+    && now <= (f.validTo ?? Infinity) && f.tags.includes("verify:age:fail"));
+}
+
+export const ageSideOf = (m: Pick<Member, "age" | "teenReady" | "birthKey" | "birthExact" | "ageConflict" | "teenHeld" | "teenBarred" | "ageCheckFailed" | "ageCheckPassed">): AgeSide => ({
+  adult: adultForMatching(m),
+  ready: m.teenReady === true
+    && teenReady(m.birthExact !== false, m.ageConflict === true, false, false, false,
+      m.teenHeld === true || m.teenBarred === true, m.ageCheckFailed === true, m.ageCheckPassed === true)
+    && teenAgeCheckClear(m.ageCheckFailed === true, m.ageCheckPassed === true),
   birthKey: m.birthKey ?? 0,
 });
 
 export const UNDER_MIN_AGE_DECLINE =
   "Thanks for your interest in The Network. You need to be at least 13 to join, so we can't sign you up right now. We'd love to hear from you when you're older.";
 
+export const UNDER_18_AGE_DECLINE =
+  "Thanks for your interest in The Network. You need to be at least 18 to join, so we can't sign you up right now. We'd love to hear from you when you're older.";
+
 const ageAndSpeaker = "\\s+and(?:\\s+also)?\\s+(?:i(?:'m|\\s+am)?|im|we|my)\\b";
+export const SPANISH_AGE_END = String.raw`(?!\s+(?:de\s+(?:experiencia|antig[uü]edad|servicio|trabajo|pr[aá]ctica|estudios?|carrera|residencia|relaci[oó]n|matrimonio|trayectoria|uso)|trabajando|estudiando|viviendo|programando|practicando|casad[oa]s?)\b)`;
 export const AGE_AND_CLAUSE = `(?=${ageAndSpeaker})`;
 export const AGE_STATED_BIRTHDAY = "\\bi (?:just )?turned\\s+";
 const AGE_HALF = "(?:\\s+and\\s+(?:a|one)\\s+half\\b|\\.5(?!\\d)|\\s+1/2\\b)";
@@ -257,9 +273,31 @@ function ownsRelayEstimate(text: string, start: number, end: number): boolean {
   return !!closed && closed.mark === text[last] && quoteDelimiter(text, last, true);
 }
 
+// Keep birthday qualifiers attached before textVariants can turn “y.o.” into “yo.”.
+export function relayAgeVariants(normalized: string, variants?: string[]): string[] {
+  const lower = normalized.toLowerCase();
+  const ageText = normalizeAgeInitialism(lower);
+  return variants && ageText === lower ? variants : textVariants(ageText);
+}
+
+function relayAgeReadings(text: string): string[] {
+  const readings = new Set<string>();
+  for (const variant of relayAgeVariants(text)) {
+    const folded = asciiDigits(variant);
+    readings.add(folded);
+    readings.add(folded.replace(/\b\d(?:[ \t]\d)+\b/g, spaced => spaced.replace(/[ \t]/g, "")));
+    readings.add(folded.replace(/(?<![a-z0-9'])(?:[a-z][ \t]){2,}[a-z](?![a-z0-9])/g, spaced => spaced.replace(/[ \t]/g, "")));
+  }
+  return [...readings].map(variant =>
+    normalizeAgeInitialism(variant.trim().replace(/[‘’ʼ`´]/g, "'").replace(/[“”]/g, '"')));
+}
+
 /** Read an age or school estimate for relay moderation without projecting a member age. */
 export function relayMinorEstimate(text: string): boolean {
-  const normalized = normalizeAgeInitialism(text.normalize("NFKC").trim().toLowerCase().replace(/[‘’ʼ`´]/g, "'").replace(/[“”]/g, '"'));
+  return relayAgeReadings(text).some(normalized => relayMinorEstimateReading(normalized));
+}
+
+function relayMinorEstimateReading(normalized: string): boolean {
   for (const rule of RELAY_BIRTHDAY_ESTIMATES) {
     for (const reading of normalized.matchAll(rule)) {
       const value = reading[1]!;
@@ -285,7 +323,15 @@ export function relayMinorEstimate(text: string): boolean {
 
 /** Read a direct age disclosure in the limited relay forms. A birthday estimate can only flag the item. */
 export function relayMinorAge(text: string, includeUpcoming = false): number | undefined {
-  const normalized = normalizeAgeInitialism(text.trim().toLowerCase().replace(/[‘’ʼ`´]/g, "'").replace(/[“”]/g, '"'));
+  let youngest: number | undefined;
+  for (const normalized of relayAgeReadings(text)) {
+    const reading = relayMinorAgeReading(normalized, includeUpcoming);
+    if (reading !== undefined && (youngest === undefined || reading < youngest)) youngest = reading;
+  }
+  return youngest;
+}
+
+function relayMinorAgeReading(normalized: string, includeUpcoming: boolean): number | undefined {
   let youngest: number | undefined;
   for (const rule of [AGE_FORM_SELF_NUMBER, AGE_FORM_SHORTHAND, AGE_FORM_EXPLICIT_PART, ...(includeUpcoming ? [AGE_FORM_NEAR_BIRTHDAY] : [])]) {
     for (const reading of normalized.matchAll(rule)) {

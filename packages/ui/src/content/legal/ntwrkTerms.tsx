@@ -1,16 +1,17 @@
 // spec/sitePages.md, "The terms name the join page as a way to opt in only where the site serves it"
 import type { LegalText } from "./types.ts";
+import { Link } from "../../components/Link.tsx";
 import { PrivacyLink, SupportEmail } from "./parts.tsx";
 
-/** The terms of The Network. ntwrk.party has no join page, so a person opts in through the agent, by text or by an invitation. */
+/** The terms of The Network. */
 export const ntwrkTerms: LegalText = {
   title: "Terms of service",
   effective: "Effective November 22, 2026.",
-  intro: 'These terms govern your use of The Network, an invite-only service operated by Eliza Research Corporation ("we"). By accepting an invitation, you agree to them.',
+  intro: 'These terms govern your use of The Network, operated by Eliza Research Corporation ("we"). When you join, you agree to them.',
   sections: [
     {
       heading: "Membership",
-      body: <p>Membership is by invitation. You must be at least 13. Members under 18 receive personal help and recommendations and are never matched on dates or for work. On The Network, members under 18 receive friendship introductions only, to people aged 13 to 18 born at most 2 years apart, after an automatic check approves each one. You agree to give accurate information about yourself, including your birth date or age, and to keep your phone number current.</p>,
+      body: <p>You must be at least 13 to join. Members under 18 receive personal help and recommendations and are never matched on dates or for work. On The Network, members under 18 receive friendship introductions only, to people aged 13 to 18 born at most 2 years apart, after an automatic check approves each one. You agree to give accurate information about yourself, including your birth date or age, and to keep your phone number current.</p>,
     },
     {
       sms: {
@@ -18,10 +19,11 @@ export const ntwrkTerms: LegalText = {
         optIn: {
           label: <><strong>Consent:</strong> you opt in in one of these ways.</>,
           ways: {
+            OptInOnJoinPage: <>On the <Link href="/join">join page</Link>, you enter your number, confirm it with a code, and tick a box that says: "I agree to receive recurring text messages from The Network at this number: replies, introductions and plans I ask for, reminders, and occasional suggestions. Message frequency varies. Message and data rates may apply. Reply STOP to stop and HELP for help. Consent is not a condition of any purchase." We record that wording with the date and time.</>,
             OptInInAgent: <>You ask your AI agent to sign you up, confirm your number with a code, and approve the consent wording.</>,
-            OptInByText: <>You text our number first, with an app keyword such as "slop", "friends" or "peon", or with no keyword to join The Network itself.</>,
+            OptInByText: <>You text our number first, with an app keyword such as "slop", "friends" or "peon", or "join network" to join The Network itself.</>,
           },
-          close: <>Or you accept an invitation and agree to receive texts at the number you provide. We record how and when you opted in. Consent is not a condition of any purchase.</>,
+          close: <>We record how and when you opted in. Consent is not a condition of any purchase.</>,
         },
         items: {
           SmsProgram: <><strong>Program:</strong> The Network sends conversational text messages: replies to you, introductions and plans you asked for, scheduling, reminders and check-ins, and occasional suggestions within the limits you set.</>,

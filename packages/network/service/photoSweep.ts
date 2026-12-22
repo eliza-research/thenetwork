@@ -1,8 +1,8 @@
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import { canBeMatched } from "../../core/src/policy.ts";
 import { effectiveAgesOf } from "./snapshot.ts";
-import type { AppId } from "../../platform/src/apps.ts";
-import { PHOTO_APPS, type PhotoHolder, type PhotoService } from "../../platform/src/photos.ts";
+import type { AppId } from "@thenetwork/platform/apps";
+import { PHOTO_APPS, type PhotoHolder, type PhotoService } from "@thenetwork/platform/photos";
 import { LIVE_MEMBERSHIP_STATES } from "./photoIntake.ts";
 
 interface PhotoSweepRuntime { app: { id: AppId }; scoped<T>(fn: (tx: SQL) => Promise<T>): Promise<T> }
@@ -49,7 +49,7 @@ export async function sweepPhotos(d: PhotoSweepDeps): Promise<void> {
           left join platform.people p on p.id = m.person_id
           left join platform.memberships ms on ms.person_id = m.person_id and ms.app_id = f.app_id
           where f.app_id = ${app} and m.person_id is not null
-            and (f.id = m.id || ':appearance' or (f.source = 'photo_rater' and f.privacy_scope = 'agent_private'))
+            and (f.id = m.id || ':appearance' or f.id = m.id || ':photo_readiness' or (f.source = 'photo_rater' and f.privacy_scope = 'agent_private'))
             and (m.person_id::text, m.id) > (${after.person}, ${after.member})
           order by 1, 2 limit ${RATED_PAGE}`;
         const ages = await effectiveAgesOf(tx, app, rows.filter(r => !r.other_reason).map(r => r.member_id), d.now());

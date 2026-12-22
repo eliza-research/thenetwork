@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { HOUR, SimClock } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { NetworkService } from "../service/service.ts";
 import { PLAN_VENUES } from "../src/plans.ts";
 import { START } from "./mini.ts";
@@ -13,8 +13,8 @@ test.skipIf(!pgAvailable)("authorized staff approve an exact public gathering dr
   const clock = new SimClock(START);
   const service = new NetworkService({ url, clock, photoStorage: null, notify: false, log: () => {},
     env: { PLATFORM_ENV: "dev" },
-    networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "friends:nyc", matchingEnabled: false }],
-    tokens: "admin@ntwrk:ntwrk-admin,admin@friends:friends-admin,reviewer@ntwrk:ntwrk-reviewer", consoleToken: "ntwrk-admin",
+    networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "friendship:nyc", matchingEnabled: false }],
+    tokens: "admin@ntwrk:ntwrk-admin,admin@friendship:friendship-admin,reviewer@ntwrk:ntwrk-reviewer", consoleToken: "ntwrk-admin",
   });
   const path = "/apps/ntwrk/gatherings";
   const call = (route: string, data?: object, token: string | null = "ntwrk-admin", staff = "operator@example.test") => service.fetch(new Request(`http://localhost${route}`, {
@@ -29,8 +29,8 @@ test.skipIf(!pgAvailable)("authorized staff approve an exact public gathering dr
     await service.start();
     expect((await call(path, valid, null)).status).toBe(401);
     expect((await call(path, valid, "ntwrk-reviewer")).status).toBe(403);
-    expect((await call(path, valid, "friends-admin")).status).toBe(403);
-    expect((await call("/apps/friends/gatherings", valid, "friends-admin")).status).toBe(403);
+    expect((await call(path, valid, "friendship-admin")).status).toBe(403);
+    expect((await call("/apps/friendship/gatherings", valid, "ntwrk-admin")).status).toBe(403);
     expect((await call(path, { ...valid, capacity: 151 })).status).toBe(400);
     expect((await call(path, { ...valid, month: "2026-11" })).status).toBe(400);
     expect((await call(path, { ...valid, venue: { kind: "curated", id: "unknown" } })).status).toBe(400);
@@ -76,7 +76,7 @@ test.skipIf(!pgAvailable)("authorized staff approve an exact public gathering dr
 
     await sql.begin(async tx => {
       await tx`set local role network_service`;
-      await tx`select set_config('app.app_id', 'friends', true)`;
+      await tx`select set_config('app.app_id', 'friendship', true)`;
       expect(await tx`select id from network.monthly_gatherings`).toEqual([]);
     });
     expect(await sql`select actor, action, ok from network.staff_audit where target_id in (${draft.id}, ${published.id}) and app_id = 'ntwrk'`)

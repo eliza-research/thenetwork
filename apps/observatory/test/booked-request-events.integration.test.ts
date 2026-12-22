@@ -8,7 +8,7 @@ import { Mini } from "../../../packages/network/test/mini.ts";
 import { eventOf } from "../src/events.ts";
 import { createServer, type ObservatoryServer } from "../src/server.ts";
 import type { MemberTimeline, SearchHit } from "../src/types.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 test.skipIf(!pgAvailable)("booked request_result events format with hours and good severity in timeline and search", async () => {
   const url = await testDb(), sql = new SQL(url);

@@ -1,13 +1,14 @@
+import { isAppId, isCity, publicAppId } from "../../core/src/types.ts";
 import { createHash, randomUUID } from "node:crypto";
-import { monthlyGatheringStaffAllowed } from "../../core/src/generated/monthlyGathering.ts";
-import { gatheringGroupingApprovalCurrent, gatheringGroupingCanSeat, gatheringGroupingReviewAllowed, gatheringGroupingSizeAllowed } from "../../core/src/generated/monthlyGatheringGrouping.ts";
-import { gatheringRsvpRosterAllowed } from "../../core/src/generated/monthlyGatheringRsvp.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { allowed, rolesFor } from "../../../apps/observatory/src/staff.ts";
-import type { StaffUser } from "../../../apps/observatory/src/types.ts";
-import type { Accounts } from "../../platform/src/accounts.ts";
-import type { AppInfo } from "../../platform/src/apps.ts";
-import { readCappedText } from "../../platform/src/body.ts";
+import { monthlyGatheringStaffAllowed } from "@thenetwork/core/rules/monthlyGathering";
+import { gatheringGroupingApprovalCurrent, gatheringGroupingCanSeat, gatheringGroupingReviewAllowed, gatheringGroupingSizeAllowed } from "@thenetwork/core/rules/monthlyGatheringGrouping";
+import { gatheringRsvpRosterAllowed } from "@thenetwork/core/rules/monthlyGatheringRsvp";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { allowed, rolesFor } from "@thenetwork/platform/staff";
+import type { StaffUser } from "@thenetwork/platform/staff-types";
+import type { Accounts } from "@thenetwork/platform/accounts";
+import type { AppInfo } from "@thenetwork/platform/apps";
+import { readCappedText } from "@thenetwork/core/body";
 import { gatheringRsvpRoster, type GatheringRsvpKey } from "./monthly-gathering-rsvp.ts";
 
 export interface GatheringGroupingEvidence {
@@ -129,7 +130,7 @@ async function reviewGrouping(tx: SQL, ctx: GroupingContext, key: GatheringRsvpK
   const willing = roster.filter(member => member.grouping).map(member => member.memberId);
   const groups = suggestGroups(willing, readEvidence(willing, ctx.now()));
   const memberCount = groups.reduce((sum, group) => sum + group.length, 0);
-  const fingerprint = createHash("sha256").update(JSON.stringify(["monthly-gathering-grouping", app, ctx.city, key.id, key.revision, groups])).digest("hex");
+  const fingerprint = createHash("sha256").update(JSON.stringify(["monthly-gathering-grouping", publicAppId(app), ctx.city, key.id, key.revision, groups])).digest("hex");
   const [approved] = await tx<(GroupingReview & { stored_count: number })[]>`select review.*,
     (select count(*)::int from network.monthly_gathering_group_members member
       where member.app_id=review.app_id and member.gathering_id=review.gathering_id and member.revision=review.revision and member.review_id=review.review_id) as stored_count
@@ -165,7 +166,8 @@ async function reviewGrouping(tx: SQL, ctx: GroupingContext, key: GatheringRsvpK
 export async function handleMonthlyGatheringGrouping(req: Request, path: string, ctx: GroupingContext): Promise<Response | undefined> {
   const match = PATH.exec(path);
   if (!match) return;
-  if (!monthlyGatheringStaffAllowed(ctx.app.id === "ntwrk", ctx.city === "nyc", allowed(ctx.staff, ["admin"], ctx.app.id, "real"))) return failure("forbidden", 403);
+  const city = ctx.city || "nyc";
+  if (!monthlyGatheringStaffAllowed(isAppId(ctx.app.id), isCity(city), allowed(ctx.staff, ["admin"], ctx.app.id, "real"))) return failure("forbidden", 403);
   const id = match[1]!;
   if (!match[2]) {
     if (req.method !== "GET") return failure("method_not_allowed", 405);

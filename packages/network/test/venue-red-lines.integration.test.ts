@@ -64,7 +64,7 @@ describe("Track B safety, red lines, multi-city extraction, and external bridge"
       priceTier: 2,
     };
     expect(mini.net.venuePassesRedLines(barVenue, ["m-unk", "m-adult"], nycStart)).toBe(false);
-    const pick = mini.net.pickVenueWithRedLines(["m-unk", "m-adult"], nycStart, { city: "nyc", mode: "date" });
+    const pick = mini.net.pickVenueWithRedLines(["m-unk", "m-adult"], nycStart, { city: "nyc", mode: "love" });
     expect(pick.primary).toBeUndefined();
 
     expect(mini.net.venuePassesRedLines(barVenue, ["m-teen-1", "m-teen-2"], nycDay)).toBe(false);
@@ -97,7 +97,7 @@ describe("Track B safety, red lines, multi-city extraction, and external bridge"
     );
     await mini.onboard("m-chi-1", "m-chi-2");
     const chiStart = fromLocal(2026, 11, 18, 14, timeZoneOf("chicago"));
-    const pick1 = mini.net.pickVenueWithRedLines(["m-chi-1", "m-chi-2"], chiStart, { city: "chicago", mode: "date" });
+    const pick1 = mini.net.pickVenueWithRedLines(["m-chi-1", "m-chi-2"], chiStart, { city: "chicago", mode: "love" });
     expect(pick1.primary).toBeDefined();
     expect(pick1.primary!.venue.city).toBe("chicago");
     expect(pick1.primary!.venue.priceTier).toBeLessThanOrEqual(1);
@@ -114,7 +114,7 @@ describe("Track B safety, red lines, multi-city extraction, and external bridge"
       outcome: "too_loud",
       reportedClosed: false,
     });
-    const pick2 = mini.net.pickVenueWithRedLines(["m-chi-1", "m-chi-2"], chiStart, { city: "chicago", mode: "date" });
+    const pick2 = mini.net.pickVenueWithRedLines(["m-chi-1", "m-chi-2"], chiStart, { city: "chicago", mode: "love" });
     if (pick2.primary) {
       expect(pick2.primary.venue.id).not.toBe(pick1.primary!.venue.id);
     }
@@ -130,7 +130,7 @@ describe("Track B safety, red lines, multi-city extraction, and external bridge"
       confidence: 1,
     });
     const chiLate = fromLocal(2026, 11, 18, 22, timeZoneOf("chicago"));
-    const latePick = mini.net.pickVenueWithRedLines(["m-chi-1", "m-chi-2"], chiLate, { city: "chicago", mode: "date" });
+    const latePick = mini.net.pickVenueWithRedLines(["m-chi-1", "m-chi-2"], chiLate, { city: "chicago", mode: "love" });
     expect(latePick.primary).toBeUndefined();
   });
 
@@ -152,7 +152,7 @@ describe("Track B safety, red lines, multi-city extraction, and external bridge"
     });
     await mini.onboard("m-base-1", "m-base-2");
     const start = fromLocal(2026, 11, 18, 14, timeZoneOf("chicago"));
-    const pick = mini.net.pickVenueWithRedLines(["m-base-1", "m-base-2"], start, { city: "chicago", mode: "date" });
+    const pick = mini.net.pickVenueWithRedLines(["m-base-1", "m-base-2"], start, { city: "chicago", mode: "love" });
     expect(pick.primary).toBeDefined();
     expect(pick.primary!.venue.priceTier).toBeLessThanOrEqual(1);
     const expensiveVenue: VenueRecord = { ...pick.primary!.venue, id: "chi-expensive-baseline-3", priceTier: 3 };
@@ -171,7 +171,7 @@ describe("Track B safety, red lines, multi-city extraction, and external bridge"
     await mini.say("m-budget-1", "One-on-one is good.");
     await mini.onboard("m-budget-2");
     const start = fromLocal(2026, 11, 18, 14, timeZoneOf("nyc"));
-    const pick = mini.net.pickVenueWithRedLines(["m-budget-1", "m-budget-2"], start, { city: "nyc", mode: "date" });
+    const pick = mini.net.pickVenueWithRedLines(["m-budget-1", "m-budget-2"], start, { city: "nyc", mode: "love" });
     expect(pick.primary).toBeDefined();
     expect(pick.primary!.venue.priceTier).toBeLessThanOrEqual(1);
     const expensiveVenue: VenueRecord = { ...pick.primary!.venue, id: "nyc-expensive-budget-3", priceTier: 3 };
@@ -221,7 +221,7 @@ describe("Track B safety, red lines, multi-city extraction, and external bridge"
     expect(objectivesFor("go on photo walks").map(o => o.id)).toContain("photo_walks");
 
     const nonDrink = parseOntologyTags([{
-      id: "f1", memberId: "m1", kind: "preference", value: "", tags: ["slop:drinking:never"],
+      id: "f1", memberId: "m1", kind: "preference", value: "", tags: ["love:drinking:never"],
       scope: "matchable", provenance: "said", confidence: 1,
     }]);
     expect(nonDrink.strictSober).toBe(false);
@@ -242,8 +242,8 @@ describe("Track B safety, red lines, multi-city extraction, and external bridge"
       politics: "moderate",
       drinking: "sometimes",
       smoking: "never",
-      "slop:wants_kids:yes": true,
-      "slop:religion:jewish": true,
+      "love:wants_kids:yes": true,
+      "love:religion:jewish": true,
       income: "250k",
       appearance_score: "9.5",
       raw_html: "<html>secret</html>",
@@ -253,7 +253,7 @@ describe("Track B safety, red lines, multi-city extraction, and external bridge"
     expect(clean.politics).toBe("moderate");
     expect(clean.drinking).toBe("sometimes");
     expect(clean.smoking).toBe("never");
-    expect(clean["slop:wants_kids:yes"]).toBe(true);
+    expect(clean["love:wants_kids:yes"]).toBe(true);
     expect(clean.income).toBeUndefined();
     expect(clean.appearance_score).toBeUndefined();
     expect(clean.raw_html).toBeUndefined();
@@ -349,7 +349,7 @@ describe("Track B safety, red lines, multi-city extraction, and external bridge"
       description: "Bring CANARY-EXT-BRIDGE-991 private note",
     }).allowed).toBe(false);
 
-    const minorRemedy = mini.net.coldStartRemedyFor("i-minor", "m-minor", "density_gap", { densityTier: "sparse", appId: "friends" });
+    const minorRemedy = mini.net.coldStartRemedyFor("i-minor", "m-minor", "density_gap", { densityTier: "sparse", appId: "friendship" });
     expect(minorRemedy?.stage).toBe("single_player_concierge");
     expect(minorRemedy?.remedyKind).toBe("local_public_events");
     expect(minorRemedy?.involvesOtherMembers).toBe(false);
@@ -568,4 +568,20 @@ describe("Track B safety, red lines, multi-city extraction, and external bridge"
       expect(mini.net.memberRedLines("m1"), statement).not.toContain("severe_allergen");
     }
   });
+});
+
+test("a member's own access request excludes a venue with steps", async () => {
+  const w = new Mini([{ id: "a", name: "Ana", age: 30, area: "Greenpoint", interests: ["coffee"] }]);
+  await w.say("a", "hi!");
+  const request = async (id: string, body: string) => {
+    await w.net.onInbound({ id, memberId: "a", body, ts: w.clock.now(), channel: "sms", source: "mcp" });
+  };
+  await request("context", "My sister needs elevator access. I have taken no steps toward a new job.");
+  expect(w.net.memberRedLines("a")).not.toContain("wheelchair");
+  await request("mine", "I need a venue with ramp access.");
+  expect(w.net.memberRedLines("a")).toContain("wheelchair");
+  const start = fromLocal(2026, 11, 18, 14, timeZoneOf("nyc"));
+  const venue = seedVenuesForCity("nyc")[0]!;
+  expect(w.net.venuePassesRedLines({ ...venue, wheelchairAccessible: true }, ["a"], start)).toBe(true);
+  expect(w.net.venuePassesRedLines({ ...venue, wheelchairAccessible: false }, ["a"], start)).toBe(false);
 });

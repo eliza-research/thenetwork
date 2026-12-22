@@ -47,7 +47,7 @@ describe("outreachPolicy proactive limits and adult-only recruiting", () => {
     const w = new Mini([
       { id: "teen", name: "Tess", age: 16, area: "Williamsburg", interests: ["hiking"] },
       { id: "adult", name: "Alex", age: 29, area: "Williamsburg", interests: ["hiking"] },
-    ], { app: "friends", growth: true, plans: false, matchingEnabled: true });
+    ], { app: "friendship", growth: true, plans: false, matchingEnabled: true });
     await w.onboard("teen", "adult");
     await w.say("teen", "Looking forward to local events.");
     await w.say("adult", "Looking forward to meeting people.");

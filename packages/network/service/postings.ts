@@ -1,28 +1,28 @@
-// peon job postings on Postgres (#9): the rows a posting leaves, and the staff API.
+// career job postings on Postgres (#9): the rows a posting leaves, and the staff API.
 //
 //   savePosting      a posting's intent and its tagged facets on the hiring manager (src/jobs.ts
 //                    postingFacts), written in the unit's save transaction (runtime.ts writeUnit). The
-//                    snapshot (snapshot.ts, engine peonSeats) makes each active posting a job seat. No new
+//                    snapshot (snapshot.ts, engine careerSeats) makes each active posting a job seat. No new
 //                    table: postings persist with the member's other rows (network.intents, network.facets),
 //                    under the same row-level security, and go with the member on the forget path.
-//   verifyEmployer   staff mark a manager as a verified employer (company id and `peon:verified`): peonPack
+//   verifyEmployer   staff mark a manager as a verified employer (company id and `career:verified`): careerPack
 //                    proposes no job of an unverified employer.
 //   jobPostingRoutes the staff API (one handler, mounted by service.ts after staff authentication, under
-//                    /apps/peon/...):
+//                    /apps/career/...):
 //                      GET  /postings?managerId=<id>           the postings (one manager, or all)
 //                      POST /postings                          create or update one ({managerId, title, payMin, payMax, ...})
 //                      POST /postings/:id/close                close ({reason: "closed" | "filled"})
 //                      POST /employers/:memberId/verify        {company, note}
 //                    Every write goes through the Network (ConsentNetwork.applyPosting) in a unit of work, so
-//                    the same checks run as for a text (an adult, active, opted-in peon member) and a closed
+//                    the same checks run as for a text (an adult, active, opted-in career member) and a closed
 //                    posting ends its open seat items at once. Each call writes network.staff_audit.
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { isBusinessDomain, isCity, listCities, resolveCity, type Facet, type Intent, type MemberId } from "@thenetwork/core";
-import { GIG_INTENT, peonCompanyKey, type BusinessJobType, type GigCategory, type GigRateUnitSlug, type GigTurnaround } from "../../engine/src/packs/business/schema.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { isCareerDomain, isCity, listCities, resolveCity, type Facet, type Intent, type MemberId } from "@thenetwork/core";
+import { GIG_INTENT, careerCompanyKey, type CareerJobType, type GigCategory, type GigRateUnitSlug, type GigTurnaround } from "../../engine/src/packs/career/schema.ts";
 import { gigFacts, gigFromFacts, gigProblem, type GigPosting } from "../src/gigs.ts";
 import { postingFacts, postingFromFacts, postingProblem, type JobPosting } from "../src/jobs.ts";
-import type { AuditEntry, StaffRole, StaffUser } from "../../../apps/observatory/src/types.ts";
-import { readCappedText } from "../../platform/src/body.ts";
+import type { AuditEntry, StaffRole, StaffUser } from "@thenetwork/platform/staff-types";
+import { readCappedText } from "@thenetwork/core/body";
 import type { NetworkRuntime } from "./runtime.ts";
 
 const ID = /^[A-Za-z0-9_.:-]{1,200}$/;
@@ -34,7 +34,7 @@ export async function savePosting(tx: SQL, app: string, p: JobPosting): Promise<
     values (${app}, ${intent.id}, ${intent.memberId}, ${intent.objective}, ${intent.category}, ${intent.details ?? null}, ${intent.horizonDays}, ${intent.status}, ${new Date(intent.createdAt)})
     on conflict (id) do update set objective = excluded.objective, details = excluded.details, status = excluded.status
     where network.intents.app_id = excluded.app_id and network.intents.member_id = excluded.member_id`;
-  await tx`delete from network.facets where app_id = ${app} and member_id = ${p.managerId} and ${`peon:posting:${p.id}`} = any(tags)`;
+  await tx`delete from network.facets where app_id = ${app} and member_id = ${p.managerId} and ${`career:posting:${p.id}`} = any(tags)`;
   for (const f of facets) {
     await tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status, valid_from)
       values (${app}, ${f.id}, ${f.memberId}, ${f.kind}, ${f.value}, ${tx.array(f.tags, "TEXT")}, ${f.scope}, ${f.provenance}, ${f.source ?? "chat"}, ${f.confidence}, 'confirmed', ${new Date(f.validFrom ?? p.updatedAt)})`;
@@ -44,10 +44,10 @@ export async function savePosting(tx: SQL, app: string, p: JobPosting): Promise<
 /** The postings stored for this app (one manager, or all), newest first. */
 export async function loadPostings(tx: SQL, app: string, managerId?: MemberId): Promise<JobPosting[]> {
   const intents = managerId
-    ? await tx`select * from network.intents where app_id = ${app} and member_id = ${managerId} and details like 'peon:job%' order by created_at desc, id`
-    : await tx`select * from network.intents where app_id = ${app} and details like 'peon:job%' order by created_at desc, id`;
+    ? await tx`select * from network.intents where app_id = ${app} and member_id = ${managerId} and details like 'career:job%' order by created_at desc, id`
+    : await tx`select * from network.intents where app_id = ${app} and details like 'career:job%' order by created_at desc, id`;
   if (!intents.length) return [];
-  const facets = await tx`select * from network.facets where app_id = ${app} and exists (select 1 from unnest(tags) t where t like 'peon:posting:%') order by id`;
+  const facets = await tx`select * from network.facets where app_id = ${app} and exists (select 1 from unnest(tags) t where t like 'career:posting:%') order by id`;
   return (intents as any[]).map(r => {
     const intent: Intent = { id: r.id, memberId: r.member_id, objective: r.objective, category: r.category, details: r.details ?? undefined, horizonDays: r.horizon_days, status: r.status, createdAt: new Date(r.created_at).getTime() };
     const fs = (facets as any[]).filter(f => f.member_id === r.member_id).map((f): Facet => ({ id: f.id, memberId: f.member_id, kind: f.kind, value: f.value, tags: f.tags, scope: f.privacy_scope, provenance: f.provenance, confidence: f.confidence }));
@@ -61,7 +61,7 @@ export async function saveGigPosting(tx: SQL, app: string, g: GigPosting): Promi
     values (${app}, ${intent.id}, ${intent.memberId}, ${intent.objective}, ${intent.category}, ${intent.details ?? null}, ${intent.horizonDays}, ${intent.status}, ${new Date(intent.createdAt)})
     on conflict (id) do update set objective = excluded.objective, details = excluded.details, status = excluded.status
     where network.intents.app_id = excluded.app_id and network.intents.member_id = excluded.member_id`;
-  await tx`delete from network.facets where app_id = ${app} and member_id = ${g.ownerId} and ${`peon:posting:${g.id}`} = any(tags)`;
+  await tx`delete from network.facets where app_id = ${app} and member_id = ${g.ownerId} and ${`career:posting:${g.id}`} = any(tags)`;
   for (const f of facets) {
     await tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status, valid_from)
       values (${app}, ${f.id}, ${f.memberId}, ${f.kind}, ${f.value}, ${tx.array(f.tags, "TEXT")}, ${f.scope}, ${f.provenance}, ${f.source ?? "chat"}, ${f.confidence}, 'confirmed', ${new Date(f.validFrom ?? g.updatedAt)})`;
@@ -73,7 +73,7 @@ export async function loadGigPostings(tx: SQL, app: string, ownerId?: MemberId):
     ? await tx`select * from network.intents where app_id = ${app} and member_id = ${ownerId} and details = ${GIG_INTENT} order by created_at desc, id`
     : await tx`select * from network.intents where app_id = ${app} and details = ${GIG_INTENT} order by created_at desc, id`;
   if (!intents.length) return [];
-  const facets = await tx`select * from network.facets where app_id = ${app} and exists (select 1 from unnest(tags) t where t like 'peon:posting:%') order by id`;
+  const facets = await tx`select * from network.facets where app_id = ${app} and exists (select 1 from unnest(tags) t where t like 'career:posting:%') order by id`;
   return (intents as any[]).map(r => {
     const intent: Intent = { id: r.id, memberId: r.member_id, objective: r.objective, category: r.category, details: r.details ?? undefined, horizonDays: r.horizon_days, status: r.status, createdAt: new Date(r.created_at).getTime() };
     const fs = (facets as any[]).filter(f => f.member_id === r.member_id).map((f): Facet => ({ id: f.id, memberId: f.member_id, kind: f.kind, value: f.value, tags: f.tags, scope: f.privacy_scope, provenance: f.provenance, confidence: f.confidence }));
@@ -81,13 +81,39 @@ export async function loadGigPostings(tx: SQL, app: string, ownerId?: MemberId):
   });
 }
 
-/** Staff verified this hiring manager's company (an id like "acme"): the company facts every seat of theirs carries. */
-export async function verifyEmployer(tx: SQL, app: string, memberId: MemberId, company: string, at: number): Promise<void> {
-  const co = peonCompanyKey(company);
-  await tx`delete from network.facets where app_id = ${app} and member_id = ${memberId} and id in (${`${memberId}-peon-company`}, ${`${memberId}-peon-verified`})`;
+/**
+ * Mark a hiring manager's company (an id like "acme") as verified: writes the company and `career:verified`
+ * facts every job seat of theirs carries. Supports both manual staff verification and self-serve work-email OTP.
+ */
+export async function verifyEmployer(
+  tx: SQL,
+  app: string,
+  memberId: MemberId,
+  company: string,
+  at: number,
+  opts: { source?: "staff" | "work_email_otp"; domain?: string } = {},
+): Promise<void> {
+  const co = careerCompanyKey(company);
+  const source = opts.source ?? "staff";
+  const verifiedTags = opts.domain ? ["career:verified", `career:domain:${opts.domain}`] : ["career:verified"];
+  await tx`delete from network.facets where app_id = ${app} and member_id = ${memberId} and id in (${`${memberId}-career-company`}, ${`${memberId}-career-verified`})`;
   await tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status, valid_from) values
-    (${app}, ${`${memberId}-peon-company`}, ${memberId}, 'fact', ${`Company: ${company.slice(0, 80)}`}, ${tx.array([`peon:company:${co}`], "TEXT")}, 'shareable', 'vouched', 'staff', 1, 'confirmed', ${new Date(at)}),
-    (${app}, ${`${memberId}-peon-verified`}, ${memberId}, 'fact', 'Employer verified', ${tx.array(["peon:verified"], "TEXT")}, 'matchable', 'vouched', 'staff', 1, 'confirmed', ${new Date(at)})`;
+    (${app}, ${`${memberId}-career-company`}, ${memberId}, 'fact', ${`Company: ${company.slice(0, 80)}`}, ${tx.array([`career:company:${co}`], "TEXT")}, 'shareable', 'vouched', ${source}, 1, 'confirmed', ${new Date(at)}),
+    (${app}, ${`${memberId}-career-verified`}, ${memberId}, 'fact', 'Employer verified', ${tx.array(verifiedTags, "TEXT")}, 'matchable', 'vouched', ${source}, 1, 'confirmed', ${new Date(at)})`;
+}
+
+export interface EmployerEmailVerifyStartAnswer {
+  ok: true;
+  challengeId: string;
+  company: string;
+  domain: string;
+  expiresAt: number;
+}
+export interface EmployerEmailVerifyConfirmAnswer {
+  ok: true;
+  company: string;
+  domain: string;
+  verifiedAt: number;
 }
 
 export interface PostingRouteDeps {
@@ -101,6 +127,14 @@ export interface PostingRouteDeps {
   now(): number;
   /** The service log (a failed "result" audit row is logged, as in service.ts staffAction). */
   log(message: string): void;
+  startEmployerEmailVerify?: (
+    memberId: MemberId,
+    input: { company: string; email: string; companyDomain?: string },
+  ) => Promise<EmployerEmailVerifyStartAnswer | { ok: false; error: string }>;
+  confirmEmployerEmailVerify?: (
+    memberId: MemberId,
+    input: { email: string; code: string },
+  ) => Promise<EmployerEmailVerifyConfirmAnswer | { ok: false; error: string }>;
 }
 
 const MAX_POSTING_BODY_BYTES = 256 * 1024;
@@ -127,8 +161,8 @@ const skills = (v: unknown): { skill: string; level: number }[] | undefined => {
 };
 
 /**
- * The staff API for peon postings: a handler for the service's staff router (after its auth, with the
- * app's runtime). Undefined: not a postings path (the router goes on). Only the peon network has postings.
+ * The staff API for career postings: a handler for the service's staff router (after its auth, with the
+ * app's runtime). Undefined: not a postings path (the router goes on). Only the career network has postings.
  */
 const areaId = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "_");
 
@@ -154,9 +188,11 @@ export function jobPostingRoutes(deps: PostingRouteDeps): (req: Request, path: s
   return async (req, path) => {
     const close = path.match(/^\/postings\/([^/]+)\/close$/);
     const verify = path.match(/^\/employers\/([^/]+)\/verify$/);
+    const verifyEmailStart = path.match(/^\/employers\/([^/]+)\/verify-email\/start$/);
+    const verifyEmailConfirm = path.match(/^\/employers\/([^/]+)\/verify-email\/confirm$/);
     const closeGig = path.match(/^\/gigs\/([^/]+)\/close$/);
-    if (path !== "/postings" && !close && !verify && path !== "/gigs" && !closeGig) return undefined;
-    if (!isBusinessDomain(rt.app.id)) return json({ ok: false, error: "not_found" }, 404);
+    if (path !== "/postings" && !close && !verify && !verifyEmailStart && !verifyEmailConfirm && path !== "/gigs" && !closeGig) return undefined;
+    if (!isCareerDomain(rt.app.id)) return json({ ok: false, error: "not_found" }, 404);
     if (req.method === "GET" && path === "/postings") {
       const no = deps.need(["admin", "reviewer"]); if (no) return no;
       const managerId = new URL(req.url).searchParams.get("managerId") ?? undefined;
@@ -237,6 +273,39 @@ export function jobPostingRoutes(deps: PostingRouteDeps): (req: Request, path: s
       });
       return json({ ok: true });
     }
+    if (verifyEmailStart) {
+      if (!deps.startEmployerEmailVerify) return json({ ok: false, error: "not_found" }, 404);
+      let memberId: string;
+      try { memberId = decodeURIComponent(verifyEmailStart[1]!); } catch { return json({ ok: false, error: "invalid_id" }, 400); }
+      const company = str(b.company, 80), email = str(b.email, 254), companyDomain = str(b.companyDomain, 253);
+      if (!ID.test(memberId) || !company || !email) return json({ ok: false, error: "company_and_email_required" }, 400);
+      const r = await deps.startEmployerEmailVerify(memberId, { company, email, ...(companyDomain ? { companyDomain } : {}) });
+      await audit("start_employer_email_verification", r.ok, memberId, { company, ...(r.ok ? { domain: r.domain } : { error: r.error }) });
+      if (!r.ok) {
+        const status = r.error === "rate_limited" ? 429
+          : r.error === "email_transport_unavailable" || r.error === "email_send_failed" ? 503
+          : r.error === "adults_only" || r.error === "opt_in" || r.error === "not_ready" ? 409
+          : 400;
+        return json({ ok: false, error: r.error }, status);
+      }
+      return json(r);
+    }
+    if (verifyEmailConfirm) {
+      if (!deps.confirmEmployerEmailVerify) return json({ ok: false, error: "not_found" }, 404);
+      let memberId: string;
+      try { memberId = decodeURIComponent(verifyEmailConfirm[1]!); } catch { return json({ ok: false, error: "invalid_id" }, 400); }
+      const email = str(b.email, 254), code = str(b.code, 16);
+      if (!ID.test(memberId) || !email || !code) return json({ ok: false, error: "email_and_code_required" }, 400);
+      const r = await deps.confirmEmployerEmailVerify(memberId, { email, code });
+      await audit("confirm_employer_email_verification", r.ok, memberId, r.ok ? { company: r.company, domain: r.domain } : { error: r.error });
+      if (!r.ok) {
+        const status = r.error === "too_many_attempts" ? 429
+          : r.error === "adults_only" || r.error === "opt_in" || r.error === "not_ready" ? 409
+          : 400;
+        return json({ ok: false, error: r.error }, status);
+      }
+      return json(r);
+    }
     let posting: JobPosting;
     const now = deps.now();
     const stored = async (id: string) => (await rt.scoped(tx => loadPostings(tx, rt.app.id))).find(p => p.id === id);
@@ -261,7 +330,7 @@ export function jobPostingRoutes(deps: PostingRouteDeps): (req: Request, path: s
       posting = {
         id, managerId, title: str(b.title, 80) ?? prev?.title ?? "", family: str(b.family, 48)?.toLowerCase().replace(/[^a-z0-9]+/g, "_") ?? prev?.family ?? (str(b.title, 80) ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "_"),
         ...(Number.isInteger(b.seniority) ? { seniority: b.seniority } : prev?.seniority ? { seniority: prev.seniority } : {}),
-        ...(jobType ? { jobType: jobType as BusinessJobType } : {}),
+        ...(jobType ? { jobType: jobType as CareerJobType } : {}),
         ...(timezone ? { timezone } : {}),
         openings: b.openings ?? prev?.openings ?? 1, payMin: b.payMin ?? prev?.payMin, payMax: b.payMax ?? prev?.payMax,
         mode: b.mode ?? prev?.mode ?? "onsite", ...(str(b.area, 40) ?? prev?.area ? { area: (str(b.area, 40) ?? prev!.area)!.toLowerCase().replace(/[^a-z0-9]+/g, "_") } : {}),

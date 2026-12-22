@@ -4,9 +4,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
-import { HOUR, MINUTE, SimClock } from "@thenetwork/core";
+import { publicAppId, HOUR, MINUTE, SimClock } from "@thenetwork/core";
 import { MIGRATIONS_DIR } from "../../db/migrate.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { SIGNALS_PATH, TURN_PATH, type TurnRequest, type TurnResponse } from "../../core/src/svc/contract.ts";
 import { DryRunAdapter } from "../service/channel.ts";
@@ -36,7 +36,7 @@ const signed = async (path: string, body: object, id: string) => {
 };
 
 const turn = (messageId: string, text: string, from: string): TurnRequest =>
-  ({ messageId, channel: "blooio", from, to: null, text, transport: "imessage", receivedAt: clock.now(), app: "friends" });
+  ({ messageId, channel: "blooio", from, to: null, text, transport: "imessage", receivedAt: clock.now(), app: publicAppId("friendship") });
 
 async function sendTurn(messageId: string, text: string, from: string): Promise<TurnResponse> {
   clock.advance(MINUTE);
@@ -52,7 +52,7 @@ async function openTurn(from: string, label: string, text = OPEN_TEXT): Promise<
   return { messageId, memberId: opened.memberId };
 }
 
-async function joinFriends(name: string, age: number, openText = OPEN_TEXT): Promise<{ phone: string; memberId: string; opened: string }> {
+async function joinFriendship(name: string, age: number, openText = OPEN_TEXT): Promise<{ phone: string; memberId: string; opened: string }> {
   const phone = `+1212555${String(1870 + ++phoneSeq).padStart(4, "0")}`;
   const lines = ["friends.help", `${name}, ${age}`, "I enjoy hiking and cooking", "Saturday afternoons work for me", "Small groups are good"];
   for (const [index, text] of lines.entries()) await sendTurn(`${phone}-setup-${index}`, text, phone);
@@ -61,19 +61,19 @@ async function joinFriends(name: string, age: number, openText = OPEN_TEXT): Pro
 }
 
 const signal = (messageId: string, kind: string, memberId: string) =>
-  signed(SIGNALS_PATH, { channel: "blooio", messageId, app: "friends", memberId, signals: [{ kind, evidence: CANARY }] }, `${messageId}:signals`);
+  signed(SIGNALS_PATH, { channel: "blooio", messageId, app: publicAppId("friendship"), memberId, signals: [{ kind, evidence: CANARY }] }, `${messageId}:signals`);
 
 const recorded = async (messageId: string, kind: string, memberId: string) => await (await signal(messageId, kind, memberId)).json() as unknown;
 
 const pauseTexts = (memberId: string) => sql<PauseText[]>`select body, proactive, system, status from network.messages
-  where app_id = 'friends' and member_id = ${memberId} and type = 'agent_pause_confirmation' order by ts, id`;
+  where app_id = 'friendship' and member_id = ${memberId} and type = 'agent_pause_confirmation' order by ts, id`;
 
 const pauseSends = () => logs.filter(line => line.startsWith("[dry-run] reply agent_pause_confirmation to ")).length;
 
 const participation = async (memberId: string) => (await sql<{ participation_state: string; participation_window: unknown; opted_out: boolean }[]>`
-  select participation_state, participation_window, opted_out from network.members where app_id = 'friends' and id = ${memberId}`)[0]!;
+  select participation_state, participation_window, opted_out from network.members where app_id = 'friendship' and id = ${memberId}`)[0]!;
 
-const staff = (token: string, method: string, path: string, body?: unknown) => service.fetch(new Request(`http://127.0.0.1/apps/friends${path}`,
+const staff = (token: string, method: string, path: string, body?: unknown) => service.fetch(new Request(`http://127.0.0.1/apps/friendship${path}`,
   { method, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }));
 
 const listedSignals = async (token: string) => (await (await staff(token, "GET", "/signals")).json() as { ok: boolean; signals: ListedSignal[] });
@@ -84,8 +84,8 @@ describe.skipIf(!pgAvailable)("agent signals through the signed service path (Po
     sql = new SQL({ url, max: 4 });
     service = new NetworkService({
       url, clock, photoStorage: null, instance: "agent-signals-integration", env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret },
-      networks: [{ id: "friends:nyc", matchingEnabled: false }], network: { seed: 1 }, log: line => { logs.push(line); },
-      tokens: "safety@friends:saf-tok,reviewer@friends:rev-tok", adapter: () => new DryRunAdapter(line => { logs.push(line); }),
+      networks: [{ id: "friendship:nyc", matchingEnabled: false }], network: { seed: 1 }, log: line => { logs.push(line); },
+      tokens: "safety@friendship:saf-tok,reviewer@friendship:rev-tok", adapter: () => new DryRunAdapter(line => { logs.push(line); }),
     });
     await service.start();
     server = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: req => service.fetch(req) });
@@ -99,13 +99,13 @@ describe.skipIf(!pgAvailable)("agent signals through the signed service path (Po
   });
 
   test("a safety concern opens the member's case and waits until safety staff decide it once, with audits and no evidence outside the signal", async () => {
-    const { memberId, opened } = await joinFriends("Ari", 29);
+    const { memberId, opened } = await joinFriendship("Ari", 29);
     expect(await listedSignals("rev-tok")).toEqual({ ok: true, signals: [] });
     const first = await signal(opened, "safety_concern", memberId);
     expect(first.status).toBe(200);
     expect(await first.json()).toEqual({ recorded: 1 });
     expect(await recorded(opened, "safety_concern", memberId)).toEqual({ recorded: 1 });
-    const cases = await service.runtimeFor("friends")!.readState(n => n.safetyCases().filter(c => c.memberId === memberId));
+    const cases = await service.runtimeFor("friendship")!.readState(n => n.safetyCases().filter(c => c.memberId === memberId));
     expect(cases).toHaveLength(1);
     expect(cases[0]).toMatchObject({ status: "open" });
     expect(cases[0]!.events.filter(e => e.kind === "agent_safety_concern")).toHaveLength(1);
@@ -121,20 +121,20 @@ describe.skipIf(!pgAvailable)("agent signals through the signed service path (Po
     expect(await decided.json()).toEqual({ ok: true });
     expect((await staff("saf-tok", "POST", `/signals/${id}`, { decision: "dismissed", reason: "A second decision" })).status).toBe(409);
     expect(await listedSignals("rev-tok")).toEqual({ ok: true, signals: [] });
-    expect((await sql<{ status: string }[]>`select status from network.facets where app_id = 'friends' and member_id = ${memberId} and value = ${CANARY}`)
+    expect((await sql<{ status: string }[]>`select status from network.facets where app_id = 'friendship' and member_id = ${memberId} and value = ${CANARY}`)
       .map(r => r.status)).toEqual(["confirmed"]);
     const audits = await sql<{ ok: boolean; target_id: string | null; detail: { phase: string; refused?: string } }[]>`
-      select ok, target_id, detail from network.staff_audit where app_id = 'friends' and action = 'decide_agent_signal' order by id`;
+      select ok, target_id, detail from network.staff_audit where app_id = 'friendship' and action = 'decide_agent_signal' order by id`;
     expect(audits.map(a => [a.ok, a.detail.phase, a.detail.refused ?? null])).toEqual([
       [true, "requested", null], [false, "refused", "unknown_signal"], [true, "requested", null], [true, "requested", null], [false, "refused", "already_decided"]]);
     expect(audits[2]!.target_id).toBe(memberId);
     expect(JSON.stringify(await sql`select detail, reason from network.staff_audit`)).not.toContain(CANARY);
-    expect(JSON.stringify(await sql`select payload from network.events where app_id = 'friends'`)).not.toContain(CANARY);
-    expect((await service.runtimeFor("friends")!.readState(n => n.safetyCases().filter(c => c.memberId === memberId)))[0]).toMatchObject({ status: "open" });
+    expect(JSON.stringify(await sql`select payload from network.events where app_id = 'friendship'`)).not.toContain(CANARY);
+    expect((await service.runtimeFor("friendship")!.readState(n => n.safetyCases().filter(c => c.memberId === memberId)))[0]).toMatchObject({ status: "open" });
   }, 120_000);
 
   test("an opt-out pauses matching in that app only, once, confirms it once by a reply text, and leaves carrier consent to STOP", async () => {
-    const { phone, memberId, opened } = await joinFriends("Bo", 31);
+    const { phone, memberId, opened } = await joinFriendship("Bo", 31);
     expect((await participation(memberId)).participation_state).not.toBe("paused");
     expect(await pauseTexts(memberId)).toEqual([]);
     const sends = pauseSends();
@@ -144,7 +144,7 @@ describe.skipIf(!pgAvailable)("agent signals through the signed service path (Po
     expect(await recorded(opened, "opt_out", memberId)).toEqual({ recorded: 1 });
     expect(await participation(memberId)).toMatchObject({ participation_state: "paused", participation_window: null });
     const events = await sql<{ actor_type: string; payload: { state: string; source: string } }[]>`select actor_type, payload from network.events
-      where app_id = 'friends' and type = 'member_state_requested' and object_id = ${memberId}`;
+      where app_id = 'friendship' and type = 'member_state_requested' and object_id = ${memberId}`;
     expect(events.map(e => [e.actor_type, e.payload.state, e.payload.source])).toEqual([["agent", "paused", "agent_signal"]]);
     expect(await pauseTexts(memberId)).toEqual([{ body: PAUSE_TEXT, proactive: false, system: true, status: "dry_run" }]);
     expect(pauseSends()).toBe(sends + 1);
@@ -155,41 +155,41 @@ describe.skipIf(!pgAvailable)("agent signals through the signed service path (Po
     expect(await recorded(after.messageId, "opt_out", memberId)).toEqual({ recorded: 1 });
     expect(await pauseTexts(memberId)).toHaveLength(1);
     expect(pauseSends()).toBe(sends + 1);
-    expect(await sql`select id from network.events where app_id = 'friends' and type = 'member_state_requested' and object_id = ${memberId}`).toHaveLength(1);
+    expect(await sql`select id from network.events where app_id = 'friendship' and type = 'member_state_requested' and object_id = ${memberId}`).toHaveLength(1);
   }, 120_000);
 
   test("an opt-out that an older version stored as waiting is applied once by the 0081 migration and is never listed as waiting", async () => {
-    const { memberId } = await joinFriends("Cy", 33);
+    const { memberId } = await joinFriendship("Cy", 33);
     const signalled = new Date(clock.now() + HOUR);
     const storedWaitingOptOutId = `service-signal:stored-waiting-opt-out-${memberId}:0`;
     await sql`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, status, valid_from)
-      values ('friends', ${storedWaitingOptOutId}, ${memberId}, 'fact', ${CANARY}, ${sql.array(["signal:opt_out"], "TEXT")}, 'agent_private', 'inferred', 'chat', 'proposed', ${signalled})`;
+      values ('friendship', ${storedWaitingOptOutId}, ${memberId}, 'fact', ${CANARY}, ${sql.array(["signal:opt_out"], "TEXT")}, 'agent_private', 'inferred', 'chat', 'proposed', ${signalled})`;
     expect(await listedSignals("rev-tok")).toEqual({ ok: true, signals: [] });
     expect((await staff("saf-tok", "POST", `/signals/${encodeURIComponent(storedWaitingOptOutId)}`, { decision: "reviewed", reason: "Checked the old opt-out" })).status).toBe(404);
     const migration = readFileSync(join(MIGRATIONS_DIR, "0081_agent_opt_out_signals_applied.sql"), "utf8");
     const agentPauses = async () => (await sql<{ actor_type: string; payload: { state: string; source: string } }[]>`select actor_type, payload from network.events
-      where app_id = 'friends' and type = 'member_state_requested' and object_id = ${memberId} order by id`).map(e => [e.actor_type, e.payload.state, e.payload.source]);
-    const status = async () => (await sql<{ status: string }[]>`select status from network.facets where app_id = 'friends' and id = ${storedWaitingOptOutId}`).map(r => r.status);
+      where app_id = 'friendship' and type = 'member_state_requested' and object_id = ${memberId} order by id`).map(e => [e.actor_type, e.payload.state, e.payload.source]);
+    const status = async () => (await sql<{ status: string }[]>`select status from network.facets where app_id = 'friendship' and id = ${storedWaitingOptOutId}`).map(r => r.status);
     await sql.unsafe(migration);
     expect(await participation(memberId)).toMatchObject({ participation_state: "paused", participation_window: null });
     expect(await status()).toEqual(["confirmed"]);
     expect(await agentPauses()).toEqual([["agent", "paused", "agent_signal"]]);
     await sql.unsafe(migration);
     expect(await agentPauses()).toEqual([["agent", "paused", "agent_signal"]]);
-    await sql`update network.members set participation_state = 'normal' where app_id = 'friends' and id = ${memberId}`;
-    await sql`delete from network.events where app_id = 'friends' and type = 'member_state_requested' and object_type = 'member' and object_id = ${memberId} and at >= ${signalled}`;
+    await sql`update network.members set participation_state = 'normal' where app_id = 'friendship' and id = ${memberId}`;
+    await sql`delete from network.events where app_id = 'friendship' and type = 'member_state_requested' and object_type = 'member' and object_id = ${memberId} and at >= ${signalled}`;
     expect(await sql<{ n: number }[]>`select count(*)::int as n from network.events
-      where app_id = 'friends' and type = 'member_state_requested' and object_id = ${memberId} and at >= ${signalled}`).toEqual([{ n: 0 }]);
+      where app_id = 'friendship' and type = 'member_state_requested' and object_id = ${memberId} and at >= ${signalled}`).toEqual([{ n: 0 }]);
     await sql`insert into network.events (app_id, at, actor_type, actor_id, type, object_type, object_id, payload)
-      values ('friends', ${new Date(signalled.getTime() + MINUTE)}, 'member', ${memberId}, 'member_state_requested', 'member', ${memberId}, ${{ state: "normal", from: null, until: null }}::jsonb)`;
-    await sql`update network.facets set status = 'proposed' where app_id = 'friends' and id = ${storedWaitingOptOutId}`;
+      values ('friendship', ${new Date(signalled.getTime() + MINUTE)}, 'member', ${memberId}, 'member_state_requested', 'member', ${memberId}, ${{ state: "normal", from: null, until: null }}::jsonb)`;
+    await sql`update network.facets set status = 'proposed' where app_id = 'friendship' and id = ${storedWaitingOptOutId}`;
     await sql.unsafe(migration);
     expect((await participation(memberId)).participation_state).toBe("normal");
     expect(await status()).toEqual(["confirmed"]);
   }, 120_000);
 
   test("a waiting signal of a member under 18 is listed to reviewer staff without its evidence, and safety staff read it", async () => {
-    const { memberId, opened } = await joinFriends("Sam", 16, MINOR_OPEN_TEXT);
+    const { memberId, opened } = await joinFriendship("Sam", 16, MINOR_OPEN_TEXT);
     expect((await signal(opened, "safety_concern", memberId)).status).toBe(200);
     const listed = async (token: string) => (await listedSignals(token)).signals.filter(s => s.memberId === memberId);
     expect(await listed("rev-tok")).toEqual([{ id: expect.any(String), memberId, kind: "safety_concern", minor: true, at: clock.now(), caseId: expect.any(String) }]);
@@ -198,8 +198,8 @@ describe.skipIf(!pgAvailable)("agent signals through the signed service path (Po
   }, 120_000);
 
   test("a safety concern whose work fails stays unresolved and raises an alert that names the app and the member", async () => {
-    const { memberId, opened } = await joinFriends("Dee", 35);
-    const runtime = service.runtimeFor("friends")!, original = runtime.unitOfWork;
+    const { memberId, opened } = await joinFriendship("Dee", 35);
+    const runtime = service.runtimeFor("friendship")!, original = runtime.unitOfWork;
     runtime.unitOfWork = async () => { throw new Error("synthetic safety unit fault"); };
     const mark = logs.length;
     try {
@@ -207,33 +207,33 @@ describe.skipIf(!pgAvailable)("agent signals through the signed service path (Po
       expect(failed.status).toBe(409);
       expect(await failed.json()).toEqual({ error: "action_unresolved", retryable: false });
     } finally { runtime.unitOfWork = original; }
-    expect(logs.slice(mark).filter(line => line.startsWith("[alert] friends:") && line.includes(memberId) && line.includes("ended unresolved"))).toHaveLength(1);
+    expect(logs.slice(mark).filter(line => line.startsWith("[alert] friendship:") && line.includes(memberId) && line.includes("ended unresolved"))).toHaveLength(1);
     expect(await recorded(opened, "safety_concern", memberId)).toEqual({ error: "action_unresolved", retryable: false });
     expect(logs.slice(mark).filter(line => line.includes("ended unresolved"))).toHaveLength(1);
   }, 120_000);
 
   test("an opt-out of a member whose texts are off confirms the pause once as an inbox update and never as a text", async () => {
-    const { phone, memberId, opened } = await joinFriends("Eli", 28);
+    const { phone, memberId, opened } = await joinFriendship("Eli", 28);
     expect((await participation(memberId)).participation_state).not.toBe("paused");
     const sends = pauseSends();
-    await sql`update network.members set opted_out = true where app_id = 'friends' and id = ${memberId}`;
+    await sql`update network.members set opted_out = true where app_id = 'friendship' and id = ${memberId}`;
     try {
       expect(await recorded(opened, "opt_out", memberId)).toEqual({ recorded: 1 });
       expect(await recorded(opened, "opt_out", memberId)).toEqual({ recorded: 1 });
-    } finally { await sql`update network.members set opted_out = false where app_id = 'friends' and id = ${memberId}`; }
+    } finally { await sql`update network.members set opted_out = false where app_id = 'friendship' and id = ${memberId}`; }
     expect((await participation(memberId)).participation_state).toBe("paused");
     expect(await pauseTexts(memberId)).toEqual([]);
     expect(pauseSends()).toBe(sends);
     const person = (await service.accounts.personFor(phone))!;
     expect(await sql`select person_id, app_id, urgency, summary from notify.inbox_items where person_id = ${person.id} and event_type = 'agent_pause_confirmation'`)
-      .toEqual([{ person_id: person.id, app_id: "friends", urgency: "requested", summary: PAUSE_INBOX }]);
-    const read = async () => (await service.updatesFor(person.id, "friends", "claude", undefined, () => true)).filter(update => update.kind === "agent_pause_confirmation");
+      .toEqual([{ person_id: person.id, app_id: "friendship", urgency: "requested", summary: PAUSE_INBOX }]);
+    const read = async () => (await service.updatesFor(person.id, "friendship", "claude", undefined, () => true)).filter(update => update.kind === "agent_pause_confirmation");
     expect(await read()).toEqual([{ summary: PAUSE_INBOX, at: expect.any(String), kind: "agent_pause_confirmation" }]);
     expect(await read()).toEqual([]);
   }, 120_000);
 
   test("resume matching undoes an agent pause, and the next applied pause is confirmed again", async () => {
-    const { phone, memberId, opened } = await joinFriends("Fay", 30);
+    const { phone, memberId, opened } = await joinFriendship("Fay", 30);
     expect(await recorded(opened, "opt_out", memberId)).toEqual({ recorded: 1 });
     expect((await participation(memberId)).participation_state).toBe("paused");
     const resumed = await sendTurn(`${phone}-resume`, "Resume matching", phone);
@@ -248,7 +248,7 @@ describe.skipIf(!pgAvailable)("agent signals through the signed service path (Po
   }, 120_000);
 
   test("a STOP that only the ledger holds when the pause applies gets the inbox update, and the digest after START texts words that are still true", async () => {
-    const { phone, memberId, opened } = await joinFriends("Gil", 34);
+    const { phone, memberId, opened } = await joinFriendship("Gil", 34);
     expect((await participation(memberId)).participation_state).toBe("normal");
     const sends = pauseSends();
     const accounts = service.accounts, activeMembership = accounts.activeMembership;
@@ -269,13 +269,13 @@ describe.skipIf(!pgAvailable)("agent signals through the signed service path (Po
     expect(await sql`select summary, notified_at from notify.inbox_items where person_id = ${person.id} and event_type = 'agent_pause_confirmation' and seen_at is null`)
       .toEqual([{ summary: PAUSE_INBOX, notified_at: null }]);
     expect((await sendTurn(`${phone}-start`, "START", phone)).outcome).toBe("handled");
-    const digests = (await sql`select id from network.messages where app_id = 'friends' and member_id = ${memberId} and type = 'notify'`).length;
+    const digests = (await sql`select id from network.messages where app_id = 'friendship' and member_id = ${memberId} and type = 'notify'`).length;
     await service.notifyTick();
     const sent = (await sql<{ body: string; status: string }[]>`select body, status from network.messages
-      where app_id = 'friends' and member_id = ${memberId} and type = 'notify' order by ts, id`).slice(digests);
+      where app_id = 'friendship' and member_id = ${memberId} and type = 'notify' order by ts, id`).slice(digests);
     expect(sent).toHaveLength(1);
     expect(sent[0]!.body.split("\n")).toContain(PAUSE_INBOX);
     expect(sent[0]!.status).toBe("dry_run");
-    expect(JSON.stringify(await sql`select body from network.messages where app_id = 'friends' and member_id = ${memberId}`)).not.toContain("Texts are off");
+    expect(JSON.stringify(await sql`select body from network.messages where app_id = 'friendship' and member_id = ${memberId}`)).not.toContain("Texts are off");
   }, 120_000);
 });

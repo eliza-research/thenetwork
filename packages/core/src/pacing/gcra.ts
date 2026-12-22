@@ -45,18 +45,22 @@ export function gcraStep(
   if (!Number.isFinite(limit) || limit <= 0 || !Number.isFinite(windowMs) || windowMs <= 0) {
     return { allowed: false, nextTatMs: tatMs, retryAfterMs: Math.max(1000, Number.isFinite(windowMs) && windowMs > 0 ? windowMs : 1000) };
   }
+  if (!Number.isFinite(nowMs)) {
+    return { allowed: false, nextTatMs: tatMs, retryAfterMs: 1000 };
+  }
+  const safeTatMs = Number.isFinite(tatMs) ? tatMs : nowMs;
   const safeCost = Number.isFinite(cost) && cost > 0 ? cost : 1;
   const safeBurst = Number.isFinite(burst) && burst >= 0 ? burst : 0;
   const emissionIntervalMs = windowMs / limit;
   const toleranceMs = safeBurst * emissionIntervalMs;
   const incrementMs = safeCost * emissionIntervalMs;
-  const baseMs = Math.max(tatMs, nowMs);
+  const baseMs = Math.max(safeTatMs, nowMs);
   const nextTatMs = baseMs + incrementMs;
   const allowAtMs = nextTatMs - (toleranceMs + emissionIntervalMs);
   if (nowMs < allowAtMs) {
     return {
       allowed: false,
-      nextTatMs: tatMs,
+      nextTatMs: safeTatMs,
       retryAfterMs: Math.max(1, Math.ceil(allowAtMs - nowMs)),
     };
   }

@@ -5,10 +5,10 @@ import { Accounts, type AccountHooks, JoinReviewRequired } from "../src/accounts
 import { APPS } from "../src/apps.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
 import { SessionService } from "../src/sessions.ts";
-import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
 describe.skipIf(!pgAvailable)("phone identity edges (PostgreSQL)", () => {
-  const app = APPS.friends;
+  const app = APPS.friendship;
   const consent = { sms: true, wording: app.consent.text } as const;
   let url: string, store: PgPeopleStore, now = Date.UTC(2026, 10, 21, 15), seq = 0;
   const phone = () => `+1212555${String(1000 + seq++).padStart(4, "0")}`;

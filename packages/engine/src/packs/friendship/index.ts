@@ -1,5 +1,5 @@
-// friendsPack: friends.help (app id "friends"; formerly buddies.nyc), NYC first, as an AppPack.
-// docs/results/2026-10-08-friends-pack.md has the design, the simulator and the gate results.
+// The Friendship pack starts in NYC.
+// The archived 2026-10-08 friendship pack report has the design, the simulator and the gate results.
 import { getCity } from "@thenetwork/core";
 import { DEFAULT_ATTENTION } from "../../config.ts";
 import { cityBucketGeo } from "../../geo.ts";
@@ -8,15 +8,14 @@ import { CONTRIBUTOR_ROLES } from "../../types.ts";
 import { ACTIVITIES } from "../network/activities.ts";
 import { networkConstraints } from "../network/ontology.ts";
 import { objectivesFor, OBJECTIVES } from "../network/taxonomy.ts";
-import { FRIENDS_ACTIVITY, FRIENDS_ASK_QUESTIONS, FRIENDS_KIND_PHRASE, FRIENDS_SAFE_FALLBACK, friendsKindBits, friendsProbeText } from "./copy.ts";
-import { FRIENDS_GENERATORS } from "./generators.ts";
-import { FRIENDS_CITY, FRIENDS_EXCLUDED_ACTIVITIES, transitMinutesInCity, withinTransitTolerance } from "./geo.ts";
-import { friendsInfo } from "./info.ts";
-import { FRIENDS_CANDIDATE_POST_RULES, FRIENDS_CANDIDATE_PRE_RULES, friendsMemberRules, friendsPairRules } from "./rules.ts";
-import { friendsVectors } from "./vectors.ts";
+import { FRIENDSHIP_ACTIVITY, FRIENDSHIP_ASK_QUESTIONS, FRIENDSHIP_KIND_PHRASE, FRIENDSHIP_SAFE_FALLBACK, friendshipKindBits, friendshipProbeText } from "./copy.ts";
+import { FRIENDSHIP_GENERATORS } from "./generators.ts";
+import { FRIENDSHIP_CITY, FRIENDSHIP_EXCLUDED_ACTIVITIES, transitMinutesInCity, withinTransitTolerance } from "./geo.ts";
+import { friendshipInfo } from "./info.ts";
+import { FRIENDSHIP_CANDIDATE_POST_RULES, FRIENDSHIP_CANDIDATE_PRE_RULES, friendshipMemberRules, friendshipPairRules } from "./rules.ts";
+import { friendshipVectors } from "./vectors.ts";
 
-export const FRIENDSHIP_PACK_VERSION = "friends-pack-0.1.0";
-export const FRIENDS_PACK_VERSION = FRIENDSHIP_PACK_VERSION;
+export const FRIENDSHIP_PACK_VERSION = "friendship-pack-0.1.0";
 
 export const friendshipGeo: GeoModel = {
   markets: cfg => cfg.cities.filter(c => !!getCity(c)),
@@ -24,33 +23,32 @@ export const friendshipGeo: GeoModel = {
   overlap: (w, ids, start, end) => cityBucketGeo.overlap(w, ids, start, end),
   sharesArea: (w, ids, market, window) => cityBucketGeo.sharesArea(w, ids, market, window),
   pairReason: (w, a, b) => {
-    const info = friendsInfo(w);
+    const info = friendshipInfo(w);
     const ia = info.get(a), ib = info.get(b);
     if (!ia?.home || !ib?.home) return null;
     if (ia.city && ib.city && ia.city !== ib.city) return null;
-    const city = ia.city ?? ib.city ?? FRIENDS_CITY;
+    const city = ia.city ?? ib.city ?? FRIENDSHIP_CITY;
     return withinTransitTolerance(transitMinutesInCity(city, ia.home, ib.home), ia.tolerance, ib.tolerance) ? null : "beyond_transit_tolerance";
   },
 };
-export const friendsGeo = friendshipGeo;
 
 let elig: EligibilityPolicy | undefined;
 const eligibility = (): EligibilityPolicy => (elig ??= {
   minMatchAge: 18,
   accountTiers: [{ minAge: 13, maxAge: 17, matchable: false, label: "personal agent (13-17)" }],
-  memberRules: friendsMemberRules(),
-  pairRules: friendsPairRules(),
-  candidatePreRules: FRIENDS_CANDIDATE_PRE_RULES,
-  candidatePostRules: FRIENDS_CANDIDATE_POST_RULES,
+  memberRules: friendshipMemberRules(),
+  pairRules: friendshipPairRules(),
+  candidatePreRules: FRIENDSHIP_CANDIDATE_PRE_RULES,
+  candidatePostRules: FRIENDSHIP_CANDIDATE_POST_RULES,
 });
 
 const FRIEND_OBJECTIVES = OBJECTIVES.filter(o => !o.romance);
 
 export const friendshipPack: AppPack = {
-  id: "friends",
+  id: "friendship",
   version: FRIENDSHIP_PACK_VERSION,
   ontology: {
-    // No romance lane: friends.help never matches for dating ("friends, not dates").
+    // No romance lane: Friendship never matches for love ("friends, not dates").
     lanes: [
       { id: "social", minors: "teenFriendship" },
       { id: "hobby", minors: "teenFriendship" },
@@ -66,11 +64,11 @@ export const friendshipPack: AppPack = {
   },
   get eligibility(): EligibilityPolicy { return eligibility(); },
   geo: friendshipGeo,
-  get generators(): readonly GeneratorSpec[] { return FRIENDS_GENERATORS; },
+  get generators(): readonly GeneratorSpec[] { return FRIENDSHIP_GENERATORS; },
   // One Friend membership per adult member (Peers; the band is the full range, so standing does not gate).
-  vectors: friendsVectors,
+  vectors: friendshipVectors,
   scoring: {},
-  selection: { askQuestions: FRIENDS_ASK_QUESTIONS },
+  selection: { askQuestions: FRIENDSHIP_ASK_QUESTIONS },
   consent: {
     // Activity-first anonymous probes; a pair is asked in parallel and named only on mutual yes; groups at quorum.
     default: { kind: "probe_first", order: "parallel", reveal: "confirm", anonymousProbe: true },
@@ -81,21 +79,20 @@ export const friendshipPack: AppPack = {
     noWarmMentionLanes: [],
     itemGate: (_m, it) => (it.category === "romance" ? "romance_excluded" : null),
     probeAllowed: lane => lane !== "romance",
-    laneActivity: FRIENDS_ACTIVITY,
-    probeText: (ctx, activity, a, ar) => friendsProbeText(ctx, activity, a, ar),
+    laneActivity: FRIENDSHIP_ACTIVITY,
+    probeText: (ctx, activity, a, ar) => friendshipProbeText(ctx, activity, a, ar),
   },
   explain: {
-    facetPhrase: FRIENDS_KIND_PHRASE,
-    kindBits: (_w, c) => friendsKindBits(c),
-    safeFallback: FRIENDS_SAFE_FALLBACK,
+    facetPhrase: FRIENDSHIP_KIND_PHRASE,
+    kindBits: (_w, c) => friendshipKindBits(c),
+    safeFallback: FRIENDSHIP_SAFE_FALLBACK,
   },
-  plans: { lane: "social", activities: ACTIVITIES.filter(a => !FRIENDS_EXCLUDED_ACTIVITIES.has(a.id)) },
+  plans: { lane: "social", activities: ACTIVITIES.filter(a => !FRIENDSHIP_EXCLUDED_ACTIVITIES.has(a.id)) },
 };
-export const friendsPack = friendshipPack;
 
-export { FRIENDSHIP_PLANS, FRIENDS_PLANS, DEFAULT_FRIENDSHIP_POLICY, DEFAULT_FRIENDS_POLICY, friendshipPartnerEligible, friendsPartnerEligible, planFriendshipWeek, planFriendsWeek, nextSameSlot, type FriendshipPolicy, type FriendsPolicy, type FriendshipPlan, type FriendsPlan, type FriendshipWeek, type FriendsWeek, type FriendshipWeekInput, type FriendsWeekInput } from "./planner.ts";
+export { FRIENDSHIP_PLANS, DEFAULT_FRIENDSHIP_POLICY, friendshipPartnerEligible, planFriendshipWeek, nextSameSlot, type FriendshipPolicy, type FriendshipPlan, type FriendshipWeek, type FriendshipWeekInput } from "./planner.ts";
 export * from "./geo.ts";
 export * from "./info.ts";
-export { ROMANCE_FRAMING, friendshipProbeText, friendsProbeText } from "./copy.ts";
+export { ROMANCE_FRAMING, friendshipProbeText } from "./copy.ts";
 export { attendedGroup } from "./rules.ts";
-export { FRIENDSHIP_ACTIVITY_TAGS, FRIENDS_ACTIVITY_TAGS, friendshipVectors, friendsVectors } from "./vectors.ts";
+export { FRIENDSHIP_ACTIVITY_TAGS, friendshipVectors } from "./vectors.ts";
