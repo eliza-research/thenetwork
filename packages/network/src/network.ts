@@ -173,6 +173,12 @@ import { birthdayRecorded, minorNoticeFor, minorScopeNoticeDue, scopeNoticeTurnO
 import { againDeclineForCounterpart, ageAnswer, agesStated, asksForPhotoCompany, allergyRetracted, attendanceRefusal, availabilityTags, bareYesNoAnswer, birthChoiceAnswer, birthDateAnswer, birthDateStated, classify, classifyStructuredTags, counterTimeChoices, explicitlyBusyThisWeek, explicitRepeatRequest, EXACT_COUNTER_DAY, extractCofounderDetails, extractProfile, extractRedLineTags, feedbackOf, redLineAdditionStated, isCompleteParticipationRefusal, isNamedProbeTime, isProbeCounterTime, NOBODY_CAME, consentOf, normText, parseProbeReply, planAgainOf, plansPlaceQuestionFor, plansPlaceQuestionForCity, probeCounterTimeDecision, publicPlanLocation, sentencesOf, statedAge, unclearBirthDateAnswer, type BirthChoice, type Classified, type CofounderDetails, type Profile, type TimeOption } from "./classify.ts";
 import { mergeConsent, type Understand, type Understood } from "./extract.ts";
 import {
+  composeGentleCoachingPrompt, composePostMeetupDebriefPrompt, extractNuanceNotes, extractNuanceOffline,
+  formatNuanceNotesForProfile, llmExtractNuance, mergeNuanceNotes, nuanceFacetId, nuanceNoteToFacet, retractNuanceNotes,
+  type CoachingPromptInput, type CoachingPromptResult, type DebriefPromptInput, type DebriefPromptResult,
+  type NuanceExtractionResult, type NuanceExtractor, type NuanceNote,
+} from "./nuance-memory.ts";
+import {
   directInviteVouch, inviteReviewContactToken, inviteReviewReference, inviteVouchEvidence, inviteVouchRisk, isMemberInvitationLink,
   type InviteReviewReason, type MemberInviteEvidence, type MemberInviteRequest, type MemberInviteResult,
 } from "./invitation.ts";
@@ -437,6 +443,7 @@ const READ_ONLY_METHODS = new Set<string | symbol>([
   "evaluateExternalEventPublish", "evaluateExternalEventQuorum", "reportRestrictionsForLeave",
   "stripNames", "findByName", "stats", "openOpps", "recentRequests", "standingFor", "standingEntries",
   "teenIntrosEnabled", "teenState", "relayState", "auditLog", "pendingCounts", "checkRecipient",
+  "memberNuanceNotes", "formatMemberNuanceProfile", "debriefPromptFor", "coachingPromptFor",
 ]);
 
 const VENUE_SWAP_INTENT_RX = /\b(?:different (?:place|spot|venue|cafe|bar|restaurant)|another (?:place|spot|venue|cafe)|too (?:loud|noisy|far|expensive|pricey|crowded)|rather not (?:go to )?a bar|don'?t drink|no bars?|somewhere (?:quieter|closer|cheaper)|swap (?:the )?(?:venue|spot|place)|change (?:the )?(?:venue|spot|place))\b|^\s*(?:(?:can|could)\s+we|let['’]?s|let\s+us)?\s*(?:go|meet)\s+somewhere\s+else(?:\s+(?:please|thanks|instead))*\s*(?:[.!?]|$)/i;
@@ -610,6 +617,14 @@ export interface NetworkOptions {
   calendarLinkFor?: (o: Pick<Opp, "id" | "stage" | "meetingAt" | "venue" | "venueArea" | "workIntro" | "seat" | "scheduleRevision" | "plan" | "participants">, recipient: MemberId) => string | undefined;
   /** Optional probe order override for symmetric non-requester 1:1 intros (defaults to pack.consent). */
   probeOrder?: "parallel" | "wanter_first";
+  /** Optional LLM nuance memory extractor hook; falls back to structured offline extraction when omitted. */
+  nuanceExtractor?: NuanceExtractor;
+  /** Optional LLM client for nuance memory extraction when `nuanceExtractor` is not supplied directly. */
+  nuanceLLM?: LLM;
+  /** Callback invoked when nuance preference facets are added, updated, or retracted for persistence in network.facets. */
+  onNuanceFacets?: (memberId: MemberId, upsert: readonly Facet[], removedIds: readonly string[]) => void;
+  /** Callback invoked when a member's nuance notes are wiped on STOP or deletion. */
+  onNuanceWipe?: (memberId: MemberId, reason: "stop" | "delete") => void;
 }
 
 export interface MemberAvailabilityInput {
@@ -816,6 +831,8 @@ interface MemberState {
   note?: { text: string; at: number };
   /** Profile tags the app's onboarding loop learned from what the member said (AppHooks.onboarding): engine facets, never shown. */
   appTags?: AppTag[];
+  /** Learned natural-language nuance notes (quirks, pet peeves, venue/vibe & group-size preferences). Persisted cleanly without SQL migrations. */
+  nuanceNotes?: NuanceNote[];
   /** The app's onboarding state (AppHooks.onboarding), plain JSON the Network never reads inside. */
   onboarding?: unknown;
   /** career: a job post (or a close) read back to the manager and waiting for their yes (jobs.ts). */
@@ -1579,8 +1596,11 @@ export class ConsentNetwork implements NetworkUnderTest {
   readonly judgeReviewer: string;
   private flagged = new Map<string, { reason: JudgeReasonCode; at: number }>();
   private snapAvoid?: { snap: WorldSnapshot; set: Set<string> };
-  private opts: Required<Omit<NetworkOptions, "inlineJudge" | "judgeReviewer" | "app" | "engine" | "onEngineRun" | "store" | "onReliabilityChange" | "plansConfig" | "understand" | "workIntroEmailOf" | "stageWorkEmail" | "stageVideoMeeting" | "stageVideoMeetingUpdate" | "venueProvider" | "onVenueClosureReport" | "onVenueVisit" | "onVenueRejection" | "onMeetupArrival" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "refreshBookingVenueContext" | "pack" | "allowedCategories" | "hooks" | "onPosting" | "onGigPosting" | "onStructuredTags" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "venues" | "memberVenueHistory" | "concurrentHeadcountByVenue" | "calendarLinkFor" | "probeOrder" | "hubMatchingLive">>
-    & Pick<NetworkOptions, "engine" | "onEngineRun" | "store" | "onReliabilityChange" | "understand" | "workIntroEmailOf" | "stageWorkEmail" | "stageVideoMeeting" | "stageVideoMeetingUpdate" | "venueProvider" | "onVenueVisit" | "onVenueRejection" | "onMeetupArrival" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "refreshBookingVenueContext" | "pack" | "hooks" | "onPosting" | "onGigPosting" | "onStructuredTags" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "calendarLinkFor" | "probeOrder" | "hubMatchingLive">;
+  private opts: Required<Omit<NetworkOptions, "inlineJudge" | "judgeReviewer" | "app" | "engine" | "onEngineRun" | "store" | "onReliabilityChange" | "plansConfig" | "understand" | "workIntroEmailOf" | "stageWorkEmail" | "stageVideoMeeting" | "stageVideoMeetingUpdate" | "venueProvider" | "onVenueClosureReport" | "onVenueVisit" | "onVenueRejection" | "onMeetupArrival" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "refreshBookingVenueContext" | "pack" | "allowedCategories" | "hooks" | "onPosting" | "onGigPosting" | "onStructuredTags" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "venues" | "memberVenueHistory" | "concurrentHeadcountByVenue" | "calendarLinkFor" | "probeOrder" | "hubMatchingLive" | "nuanceExtractor" | "nuanceLLM" | "onNuanceFacets" | "onNuanceWipe">>
+    & Pick<NetworkOptions, "engine" | "onEngineRun" | "store" | "onReliabilityChange" | "understand" | "workIntroEmailOf" | "stageWorkEmail" | "stageVideoMeeting" | "stageVideoMeetingUpdate" | "venueProvider" | "onVenueVisit" | "onVenueRejection" | "onMeetupArrival" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "refreshBookingVenueContext" | "pack" | "hooks" | "onPosting" | "onGigPosting" | "onStructuredTags" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "calendarLinkFor" | "probeOrder" | "hubMatchingLive" | "nuanceExtractor" | "nuanceLLM" | "onNuanceFacets" | "onNuanceWipe">;
+  private nuanceExtractorFn: NuanceExtractor | undefined;
+  private nuanceExtracted: NuanceExtractionResult | undefined;
+  private nuanceAppliedThisTurn = false;
   private venueRuntimeCtx: VenueRuntimeContext = {};
   /** The categories this app may start opportunities in (ALLOWED_CATEGORIES). */
   readonly allowedCategories: ReadonlySet<Category>;
@@ -1615,7 +1635,12 @@ export class ConsentNetwork implements NetworkUnderTest {
       calendarLinkFor: opts.calendarLinkFor,
       probeOrder: opts.probeOrder,
       allowMinors: opts.allowMinors ?? true,
+      nuanceExtractor: opts.nuanceExtractor,
+      nuanceLLM: opts.nuanceLLM,
+      onNuanceFacets: opts.onNuanceFacets,
+      onNuanceWipe: opts.onNuanceWipe,
     };
+    this.nuanceExtractorFn = opts.nuanceExtractor ?? (opts.nuanceLLM ? llmExtractNuance(opts.nuanceLLM) : undefined);
     this.venueRuntimeCtx = {
       ...(opts.venues !== undefined ? { venues: opts.venues } : {}),
       ...(opts.memberVenueHistory !== undefined ? { memberVenueHistory: opts.memberVenueHistory } : {}),
@@ -1682,7 +1707,10 @@ export class ConsentNetwork implements NetworkUnderTest {
     const privateInviteTurn = !currentDanger && this.isPrivateInviteTurn(msg);
     if (privateInviteTurn) this.opts.onPrivateInviteTurn?.(msg.memberId, msg.id);
     // The LLM reader runs before anything changes, so the unit below stays one synchronous step.
-    const u = reportChoice || privateInviteTurn || currentDanger || interruptionFeedbackAnswer(msg.body) ? undefined : await this.understandSafely(msg);
+    const skipPreLlm = Boolean(reportChoice || privateInviteTurn || currentDanger || interruptionFeedbackAnswer(msg.body));
+    const [u, nuancePre] = skipPreLlm
+      ? [undefined, undefined]
+      : await Promise.all([this.understandSafely(msg), this.extractNuanceSafely(msg)]);
     if (this.declinedIds.has(msg.memberId)) return "handled";
     // What a member says can change the snapshot (a trip, a setting): read it fresh, never up to 20 minutes stale.
     this.dirty = true;
@@ -1716,12 +1744,14 @@ export class ConsentNetwork implements NetworkUnderTest {
     this.turnSilentMcp = msg.source === "mcp" && !msg.allowOnboardingReply;
     this.turnCause = msg.id;
     this.understood = u;
+    this.nuanceExtracted = nuancePre;
+    this.nuanceAppliedThisTurn = false;
     const toldBefore = m.minorScopeToldAt;
     try {
       const turnOpen = await this.handleInbound(m, msg, privateInviteTurn, replyOpen, currentDanger, priorInboundAt, queueCofounderIntent, reportChoice) === "open";
       return scopeNoticeTurnOpens(turnOpen, m.minorScopeToldAt !== toldBefore) ? "open" : "handled";
     }
-    finally { this.replyTo = undefined; this.memberReply = false; this.sentThisTurn = false; this.turnSource = undefined; this.turnSilentMcp = false; this.turnCause = undefined; this.understood = undefined; this.invitesBeforeReply.clear(); }
+    finally { this.replyTo = undefined; this.memberReply = false; this.sentThisTurn = false; this.turnSource = undefined; this.turnSilentMcp = false; this.turnCause = undefined; this.understood = undefined; this.nuanceExtracted = undefined; this.nuanceAppliedThisTurn = false; this.invitesBeforeReply.clear(); }
   }
 
   /** How many messages we had sent since the member's previous message, when this one came in. */
@@ -1852,6 +1882,34 @@ export class ConsentNetwork implements NetworkUnderTest {
     try { return await fn(msg.body, { city: this.networkCity(), ...(aw ? { awaiting: aw.kind } : {}), ...(options?.length ? { options } : {}) }); } catch { return undefined; }
   }
 
+  /** Optional LLM nuance memory extractor run before the synchronous inbound turn. Never throws. */
+  private async extractNuanceSafely(msg: InboundMessage): Promise<NuanceExtractionResult | undefined> {
+    const fn = this.nuanceExtractorFn;
+    if (!fn || msg.keyword || msg.reaction || !msg.body?.trim()) return undefined;
+    const m = this.members.get(msg.memberId);
+    if (!m || m.minor || m.minorSignal || m.stage === "new" || m.optedOut || m.account || !this.trust.ok(m.id) || this.reportHeld(m.id)) return undefined;
+    const aw = m.awaiting;
+    const opp = aw?.kind === "feedback" && aw.oppId ? this.opps.get(aw.oppId) : this.feedbackDue(m, this.now());
+    const counterpartNames = opp
+      ? opp.participants.filter(p => p !== m.id).flatMap(p => {
+        const x = this.members.get(p);
+        return x ? [x.first, x.display] : [];
+      })
+      : [];
+    const activityLabel = opp?.plan ? plans.activityById.get(opp.plan.activityId)?.label : opp?.objective;
+    try {
+      return await fn(msg.body, {
+        source: aw?.kind === "feedback" ? "debrief" : "chat",
+        now: this.now(),
+        counterpartNames,
+        ...(activityLabel ? { activityLabel } : {}),
+        ...(opp?.venue ? { venueName: opp.venue } : {}),
+      });
+    } catch {
+      return undefined;
+    }
+  }
+
   /** An inbound message answers everything pending and is the only thing that resets the unanswered rules. */
   private heardFrom(m: MemberState) {
     m.pendingAsks = []; m.unanswered = unansweredInviteCountAfterInbound(m.unanswered, true); m.outbound = 0; m.outboundIds = undefined; m.openAskAt = undefined; m.reengaged = false;
@@ -1923,7 +1981,15 @@ export class ConsentNetwork implements NetworkUnderTest {
   private handleInbound(m: MemberState, msg: InboundMessage, privateInviteTurn: boolean, replyOpen: boolean, currentDanger: boolean,
     priorInboundAt: number, queueCofounderIntent?: (intent: Intent) => void, reportChoice?: PendingReportChoice) {
     const now = this.now();
-    if (msg.keyword === "STOP") { m.optedOut = true; m.pendingInviteDraft = undefined; m.interruptionSurvey = undefined; this.dropMember(m.id, "opted out"); return; }
+    if (msg.keyword === "STOP") {
+      m.optedOut = true;
+      m.pendingInviteDraft = undefined;
+      m.interruptionSurvey = undefined;
+      if (m.nuanceNotes?.length) m.nuanceNotes = undefined;
+      this.opts.onNuanceWipe?.(m.id, "stop");
+      this.dropMember(m.id, "opted out");
+      return;
+    }
     if (msg.keyword === "START") { m.optedOut = false; this.send(m, copy.stopWelcomeBack, { type: "info" }, "reply"); return; }
     if (msg.keyword === "HELP") return;
     let body = msg.body.trim();
@@ -2595,6 +2661,9 @@ export class ConsentNetwork implements NetworkUnderTest {
       m.learned.redLines.delete("severe_allergen");
       this.dirty = true;
     }
+    if (!this.nuanceAppliedThisTurn && !m.optedOut && !m.minor && !m.minorSignal && !this.declinedIds.has(m.id) && !c.abuse.length) {
+      this.applyExtractedNuance(m, body, "chat", []);
+    }
     if (ACK_ONLY.test(body)) return;
     return "open" as const;
   }
@@ -3096,6 +3165,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     this.asks = this.asks.filter(a => a.memberId !== id);
     for (const m of this.members.values()) if (m.awaiting?.oppId && !this.opps.has(m.awaiting.oppId)) m.awaiting = undefined;
     this.relayDesk.forget(id);
+    this.opts.onNuanceWipe?.(id, "delete");
     this.members.delete(id); this.fullNames.delete(id); this.trust.forget(id); this.vouchedSkills.delete(id); this.invitedIds.delete(id);
     this.cases = this.cases.filter(c => c.memberId !== id);
     for (const c of this.cases) for (const e of c.events) if (e.by === id) delete e.by;
@@ -3376,6 +3446,9 @@ export class ConsentNetwork implements NetworkUnderTest {
           : "Friend";
       const structured = classifyStructuredTags(body, { lane, isMinor: m.minor });
       if (structured.length) this.opts.onStructuredTags(m.id, structured);
+    }
+    if (!this.nuanceAppliedThisTurn && !m.minor && !m.minorSignal && !m.optedOut && !this.declinedIds.has(m.id)) {
+      this.applyExtractedNuance(m, body, "chat", []);
     }
     this.dirty = true;
     this.ctx.log("learned", {
@@ -7521,6 +7594,14 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     const going = o.participants.filter(id => feedbackHistorySeat(o.status.get(id) ?? ""));
     const others = going.filter(id => id !== m.id);
+    if (!m.minor && !m.minorSignal && !m.optedOut && !this.declinedIds.has(m.id)) {
+      const counterpartNames = others.flatMap(p => {
+        const x = this.members.get(p);
+        return x ? [x.first, x.display] : [];
+      });
+      const activityLabel = o.plan ? plans.activityById.get(o.plan.activityId)?.label : o.objective;
+      this.applyExtractedNuance(m, body, "debrief", counterpartNames, activityLabel, o.venue);
+    }
     const counterpart = !o.plan && o.kind !== "group" && others.length === 1 ? this.member(others[0]!) : undefined;
     const counterpartAbsence = pairedFeedbackAbsence(attendanceOpen, !!counterpart,
       counterpart ? directFeedbackAbsence(body, [counterpart.first, counterpart.display]) : false);
@@ -10828,6 +10909,16 @@ export class ConsentNetwork implements NetworkUnderTest {
           scope: "agent_private", provenance: "said", confidence: 0.95, validFrom: now,
           source: "ai_memory", observedAt: now, inferred: false, confirmedByMember: true,
         });
+      }
+      if (!m.minor && !m.minorSignal && !m.optedOut && m.nuanceNotes?.length) {
+        const existingIds = new Set(facets.filter(f => f.memberId === m.id).map(f => f.id));
+        for (const note of m.nuanceNotes) {
+          const nf = nuanceNoteToFacet(m.id, note, this.app.id);
+          if (!existingIds.has(nf.id)) {
+            facets.push(nf);
+            existingIds.add(nf.id);
+          }
+        }
       }
       for (const [d, statedAt] of m.learned.desires) {
         const def = allDesireById.get(d);
@@ -14444,6 +14535,165 @@ export class ConsentNetwork implements NetworkUnderTest {
   }
 
   forgetMember(id: MemberId) { if (!this.declinedIds.has(id)) this.forget(id); }
+
+  private applyExtractedNuance(
+    m: MemberState,
+    body: string,
+    source: NuanceNote["source"],
+    counterpartNames: readonly string[],
+    activityLabel?: string,
+    venueName?: string,
+  ): { added: NuanceNote[]; updated: NuanceNote[]; retracted: NuanceNote[] } {
+    this.nuanceAppliedThisTurn = true;
+    const now = this.now();
+    const extracted = this.nuanceExtracted ?? extractNuanceOffline(body, {
+      source,
+      now,
+      counterpartNames,
+      ...(activityLabel ? { activityLabel } : {}),
+      ...(venueName ? { venueName } : {}),
+    });
+    if (extracted.notes.length === 0 && extracted.retractions.length === 0) {
+      return { added: [], updated: [], retracted: [] };
+    }
+    const merged = mergeNuanceNotes(m.nuanceNotes ?? [], extracted.notes, extracted.retractions);
+    m.nuanceNotes = merged.notes.length ? merged.notes : undefined;
+    if (merged.added.length || merged.updated.length || merged.retracted.length) {
+      this.dirty = true;
+      const upsert = [...merged.added, ...merged.updated].map(n => nuanceNoteToFacet(m.id, n, this.app.id));
+      const removedIds = merged.retracted.map(n => nuanceFacetId(m.id, n.topicKey));
+      this.opts.onNuanceFacets?.(m.id, upsert, removedIds);
+      this.ctx.log("nuance_memory_updated", {
+        memberId: m.id,
+        source,
+        via: extracted.via,
+        added: merged.added.length,
+        updated: merged.updated.length,
+        retracted: merged.retracted.length,
+        categories: [...new Set([...merged.added, ...merged.updated].map(n => n.category))],
+      });
+    }
+    return { added: merged.added, updated: merged.updated, retracted: merged.retracted };
+  }
+
+  /** Active nuance notes stored for a member (own profile view, matching, tests). */
+  memberNuanceNotes(id: MemberId): readonly NuanceNote[] {
+    const m = this.members.get(id);
+    if (!m || m.optedOut || m.minor || this.declinedIds.has(id)) return [];
+    return [...(m.nuanceNotes ?? [])];
+  }
+
+  /** Member-visible natural-language nuance summaries for `SHOW MY NETWORK PROFILE`. */
+  formatMemberNuanceProfile(id: MemberId): string[] {
+    return formatNuanceNotesForProfile(this.memberNuanceNotes(id));
+  }
+
+  /** Extracts and persists nuance notes or retractions from text (async LLM hook + offline fallback). */
+  async applyNuanceFromText(
+    id: MemberId,
+    body: string,
+    opts: { source?: NuanceNote["source"]; counterpartNames?: readonly string[]; activityLabel?: string; venueName?: string } = {},
+  ): Promise<{ added: NuanceNote[]; updated: NuanceNote[]; retracted: NuanceNote[] }> {
+    const m = this.members.get(id);
+    if (!m || m.optedOut || m.minor || m.minorSignal || this.declinedIds.has(id)) {
+      return { added: [], updated: [], retracted: [] };
+    }
+    const now = this.now();
+    const extracted = await extractNuanceNotes(body, {
+      source: opts.source ?? "chat",
+      now,
+      counterpartNames: opts.counterpartNames,
+      activityLabel: opts.activityLabel,
+      venueName: opts.venueName,
+      extractor: this.nuanceExtractorFn,
+    });
+    const prev = this.nuanceExtracted;
+    this.nuanceExtracted = extracted;
+    try {
+      return this.applyExtractedNuance(m, body, opts.source ?? "chat", opts.counterpartNames ?? [], opts.activityLabel, opts.venueName);
+    } finally {
+      this.nuanceExtracted = prev;
+    }
+  }
+
+  /** Explicitly retracts matching nuance notes by ID, topicKey, keyword query, or "*"/"all". */
+  retractNuance(id: MemberId, queryOrId: string): NuanceNote[] {
+    const m = this.members.get(id);
+    if (!m || !m.nuanceNotes?.length || this.declinedIds.has(id)) return [];
+    const res = retractNuanceNotes(m.nuanceNotes, queryOrId);
+    if (!res.retracted.length) return [];
+    m.nuanceNotes = res.notes.length ? res.notes : undefined;
+    this.dirty = true;
+    const removedIds = res.retracted.map(n => nuanceFacetId(m.id, n.topicKey));
+    this.opts.onNuanceFacets?.(m.id, [], removedIds);
+    this.ctx.log("nuance_memory_retracted", { memberId: m.id, retracted: res.retracted.length });
+    return res.retracted;
+  }
+
+  /** Clears all nuance notes for a member (explicit wipe). */
+  clearNuanceNotes(id: MemberId): number {
+    const m = this.members.get(id);
+    if (!m || !m.nuanceNotes?.length) return 0;
+    const removedIds = m.nuanceNotes.map(n => nuanceFacetId(m.id, n.topicKey));
+    const count = removedIds.length;
+    m.nuanceNotes = undefined;
+    this.dirty = true;
+    this.opts.onNuanceFacets?.(m.id, [], removedIds);
+    this.ctx.log("nuance_memory_cleared", { memberId: m.id, cleared: count });
+    return count;
+  }
+
+  /** Builds a warm, natural, non-creepy post-meetup debrief prompt strictly respecting member consent gates. */
+  debriefPromptFor(
+    id: MemberId,
+    opts: { oppId?: string; activityLabel?: string; venueName?: string; isGroup?: boolean; isProactive?: boolean } = {},
+  ): DebriefPromptResult {
+    const m = this.members.get(id);
+    if (!m || this.declinedIds.has(id)) return { allowed: false, reason: "opted_out" };
+    const opp = opts.oppId ? this.opps.get(opts.oppId) : undefined;
+    const isGroup = opts.isGroup ?? Boolean(opp && (opp.kind === "group" || (opp.plan && !opp.plan.partner)));
+    const otherId = !isGroup && opp ? opp.participants.find(p => p !== id) : undefined;
+    const counterpartFirstName = otherId ? this.members.get(otherId)?.first : undefined;
+    const activityLabel = opts.activityLabel ?? (opp?.plan ? plans.activityById.get(opp.plan.activityId)?.label : opp?.objective);
+    const venueName = opts.venueName ?? opp?.venue;
+    const input: DebriefPromptInput = {
+      member: {
+        state: m.state as ParticipationState,
+        optedOut: m.optedOut,
+        onlyWhenAsked: m.onlyWhenAsked,
+        isMinor: m.minor || m.minorSignal,
+        pausedAccount: m.account === "paused" || m.account === "restricted",
+      },
+      ...(activityLabel ? { activityLabel } : {}),
+      ...(venueName ? { venueName } : {}),
+      ...(counterpartFirstName ? { counterpartFirstName } : {}),
+      isGroup,
+      isProactive: opts.isProactive ?? true,
+      existingNuanceCount: m.nuanceNotes?.length ?? 0,
+    };
+    return composePostMeetupDebriefPrompt(input);
+  }
+
+  /** Builds a gentle, non-creepy coaching prompt strictly respecting member consent gates. */
+  coachingPromptFor(
+    id: MemberId,
+    opts: { trigger: CoachingPromptInput["trigger"]; isProactive?: boolean; recentActivityLabel?: string },
+  ): CoachingPromptResult {
+    const m = this.members.get(id);
+    if (!m || this.declinedIds.has(id)) return { allowed: false, reason: "opted_out" };
+    return composeGentleCoachingPrompt({
+      member: {
+        state: m.state as ParticipationState,
+        optedOut: m.optedOut,
+        onlyWhenAsked: m.onlyWhenAsked,
+        isMinor: m.minor || m.minorSignal,
+        pausedAccount: m.account === "paused" || m.account === "restricted",
+      },
+      trigger: opts.trigger,
+      isProactive: opts.isProactive ?? true,
+      ...(opts.recentActivityLabel ? { recentActivityLabel: opts.recentActivityLabel } : {}),
+    });
+  }
 
   registerJoined(id: MemberId): boolean {
     if (this.declinedIds.has(id)) return false;

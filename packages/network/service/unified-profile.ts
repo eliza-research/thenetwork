@@ -24,6 +24,13 @@ export interface SharedAvailabilityFacet {
   tags: string[];
 }
 
+export interface SharedNuanceFacet {
+  topicKey: string;
+  value: string;
+  tags: string[];
+  privacyScope: "matchable" | "shareable";
+}
+
 export interface SharedBaseProfile {
   firstName: string | null;
   homeCity?: City;
@@ -34,6 +41,7 @@ export interface SharedBaseProfile {
   availability?: SharedAvailabilityFacet;
   interests: SharedInterestFacet[];
   generalTags: string[];
+  nuanceNotes?: SharedNuanceFacet[];
 }
 
 export interface UnifiedProfileDeps {
@@ -101,6 +109,8 @@ export async function collectSharedBaseProfile(
   const seenInterests = new Set<string>();
   const interests: SharedInterestFacet[] = [];
   const generalTagSet = new Set<string>();
+  const seenNuanceKeys = new Set<string>();
+  const nuanceNotes: SharedNuanceFacet[] = [];
   const now = deps.now();
 
   for (const m of ordered) {
@@ -182,6 +192,29 @@ export async function collectSharedBaseProfile(
         for (const r of tagRows) {
           if (TAG_BY_ID.has(r.tag_id)) generalTagSet.add(r.tag_id);
         }
+
+        const nuanceRows = await tx<{ id: string; value: string; tags: string[] | null; privacy_scope: string }[]>`
+          select id, value, tags, privacy_scope from network.facets
+          where app_id = ${m.app} and member_id = ${m.memberId} and kind = 'preference'
+            and status = 'confirmed' and sensitive is null
+            and 'nuance:v1' = any(tags)
+            and (valid_to is null or valid_to > ${new Date(now)})
+          order by observed_at desc nulls last, id limit 24`;
+        for (const r of nuanceRows) {
+          if (!SHAREABLE_SCOPES.has(r.privacy_scope)) continue;
+          const tags = (r.tags ?? []).filter(Boolean);
+          if (!isGeneralInterestValue(r.value, tags)) continue;
+          const keyTag = tags.find(t => t.startsWith("nuance:key:"));
+          const topicKey = keyTag ? keyTag.slice(11) : r.value.trim().toLowerCase();
+          if (seenNuanceKeys.has(topicKey)) continue;
+          seenNuanceKeys.add(topicKey);
+          nuanceNotes.push({
+            topicKey,
+            value: r.value.trim(),
+            tags,
+            privacyScope: r.privacy_scope === "shareable" ? "shareable" : "matchable",
+          });
+        }
       });
     } catch (e) {
       deps.log?.(`[unified-profile] read skipped for ${m.app}: ${(e as Error).message}`);
@@ -198,6 +231,7 @@ export async function collectSharedBaseProfile(
     ...(availability ? { availability } : {}),
     interests: interests.slice(0, 20),
     generalTags: [...generalTagSet].sort(),
+    ...(nuanceNotes.length ? { nuanceNotes: nuanceNotes.slice(0, 24) } : {}),
   };
 }
 
@@ -297,6 +331,17 @@ export async function syncSharedProfileToTarget(
         values (${target.app}, ${target.memberId}, 'member', ${target.memberId}, ${node.id}, ${node.facet}, 'has', 'soft', ${privacyScopeForTag(node.id)}, 'explicit_user', 1000, true, ${nowDate}, ${nowDate})
         on conflict (app_id, entity_type, entity_id, tag_id, polarity) do nothing`;
     }
+
+    if (!minor && shared.nuanceNotes?.length) {
+      for (const note of shared.nuanceNotes) {
+        if (!SHAREABLE_SCOPES.has(note.privacyScope)) continue;
+        const facetId = `${target.memberId}:nuance:${note.topicKey}`;
+        await tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, status, confidence, valid_from, observed_at)
+          values (${target.app}, ${facetId}, ${target.memberId}, 'preference', ${note.value}, ${tx.array(note.tags, "TEXT")}, ${note.privacyScope}, 'said', 'chat', 'confirmed', 0.9, ${nowDate}, ${nowDate})
+          on conflict (id) do update set value = excluded.value, tags = excluded.tags, privacy_scope = excluded.privacy_scope, status = 'confirmed', valid_to = null, observed_at = ${nowDate}
+          where network.facets.app_id = ${target.app}`;
+      }
+    }
   });
 }
 
@@ -309,6 +354,9 @@ export interface SharedProfileMutation {
   availability?: SharedAvailabilityFacet;
   addTags?: readonly string[];
   removeTags?: readonly string[];
+  nuanceNotes?: readonly SharedNuanceFacet[];
+  removeNuanceTopicKeys?: readonly string[];
+  clearNuanceNotes?: boolean;
 }
 
 /**
@@ -409,6 +457,26 @@ export async function propagateSharedUpdateToEnabledLanes(
             values (${m.app}, ${m.memberId}, 'member', ${m.memberId}, ${node.id}, ${node.facet}, 'has', 'soft', ${privacyScopeForTag(node.id)}, 'explicit_user', 1000, true, ${nowDate}, ${nowDate})
             on conflict (app_id, entity_type, entity_id, tag_id, polarity) do update set
               confirmed_by_member = true, provenance = 'explicit_user', confidence_pm = 1000, updated_at = excluded.updated_at`;
+        }
+      }
+      if (update.clearNuanceNotes) {
+        await tx`delete from network.facets where app_id = ${m.app} and member_id = ${m.memberId}
+          and kind = 'preference' and 'nuance:v1' = any(tags)`;
+      } else {
+        if (update.removeNuanceTopicKeys?.length) {
+          const ids = update.removeNuanceTopicKeys.map(k => `${m.memberId}:nuance:${k}`);
+          await tx`delete from network.facets where app_id = ${m.app} and member_id = ${m.memberId}
+            and id = any(${tx.array(ids, "TEXT")})`;
+        }
+        if (!minor && update.nuanceNotes?.length) {
+          for (const note of update.nuanceNotes) {
+            if (!SHAREABLE_SCOPES.has(note.privacyScope)) continue;
+            const facetId = `${m.memberId}:nuance:${note.topicKey}`;
+            await tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, status, confidence, valid_from, observed_at)
+              values (${m.app}, ${facetId}, ${m.memberId}, 'preference', ${note.value}, ${tx.array(note.tags, "TEXT")}, ${note.privacyScope}, 'said', 'chat', 'confirmed', 0.9, ${nowDate}, ${nowDate})
+              on conflict (id) do update set value = excluded.value, tags = excluded.tags, privacy_scope = excluded.privacy_scope, status = 'confirmed', valid_to = null, observed_at = ${nowDate}
+              where network.facets.app_id = ${m.app}`;
+          }
         }
       }
     }).catch(e => deps.log?.(`[unified-profile] propagate to ${m.app} skipped: ${(e as Error).message}`));

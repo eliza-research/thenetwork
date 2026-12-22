@@ -24,7 +24,7 @@ import { calendarBridgeOwnerAllowed, calendarSchedulingPurpose } from "@thenetwo
 import type { CalendarSchedulingObservation, CalendarSchedulingOwner } from "@thenetwork/core/svc/calendar-scheduling";
 import { schedulingCalendarMembers, type CalendarSchedulingBridge, type CalendarSchedulingTarget } from "./calendar-scheduling.ts";
 import type { SQL } from "@thenetwork/core/runtime/postgres";
-import type { City, CityId, Clock, MemberId, ReliabilityEvidence, StructuredTagRecord, VenueFeedbackReport, VenueRecord, WorldSnapshot } from "@thenetwork/core";
+import type { City, CityId, Clock, Facet, MemberId, ReliabilityEvidence, StructuredTagRecord, VenueFeedbackReport, VenueRecord, WorldSnapshot } from "@thenetwork/core";
 import type { RunRecord } from "@thenetwork/core";
 import type { InitialInviteReceipt, NetworkContext, SimMessage } from "@thenetwork/core";
 import { matchingDisabledByRegistry, startupPlan, tickRepairsProjection, tickRunsFollowup } from "@thenetwork/core/rules/runtimeUnit";
@@ -230,6 +230,10 @@ export interface Unit {
   gigPostings: GigPosting[];
   /** Structured Tag Graph records extracted in this unit for network.entity_tags. */
   structuredTags: { memberId: MemberId; tags: readonly StructuredTagRecord[] }[];
+  /** Nuance preference facets to upsert or remove in existing network.facets (zero SQL migration). */
+  nuanceFacets: { memberId: MemberId; upsert: readonly Facet[]; removedIds: readonly string[] }[];
+  /** Members whose nuance facets should be wiped on STOP or deletion. */
+  nuanceWipes: MemberId[];
   ages: StatedAge[];
   minorSignals: { memberId: MemberId; at: number }[];
   teenBars: { memberId: MemberId; reason: "older_than_stated"; at: number }[];
@@ -245,7 +249,7 @@ export interface Unit {
   pendingVenueHoldPivots: { oppId: string; failedVenueId: string; backupVenueId: string }[];
 }
 type StatedAge = { memberId: MemberId; age: number; birthDate?: number };
-const newUnit = (): Unit => ({ standingIntents: [], sends: [], events: [], blocks: [], runs: [], optOut: new Map(), forget: new Set(), collected: new Set(), postings: [], gigPostings: [], structuredTags: [], ages: [], minorSignals: [], teenBars: [], teenPairs: [], venueVisits: [], venueRejections: [], venueHolds: [], meetupArrivals: [], reliability: [], pendingWorkIntros: [], pendingVenueHoldPivots: [] });
+const newUnit = (): Unit => ({ standingIntents: [], sends: [], events: [], blocks: [], runs: [], optOut: new Map(), forget: new Set(), collected: new Set(), postings: [], gigPostings: [], structuredTags: [], nuanceFacets: [], nuanceWipes: [], ages: [], minorSignals: [], teenBars: [], teenPairs: [], venueVisits: [], venueRejections: [], venueHolds: [], meetupArrivals: [], reliability: [], pendingWorkIntros: [], pendingVenueHoldPivots: [] });
 
 export interface RuntimeHost {
   sql: SQL;
@@ -509,6 +513,8 @@ export class NetworkRuntime {
       onPosting: p => { this.unit.postings.push(p); },
       onGigPosting: g => { this.unit.gigPostings.push(g); },
       onStructuredTags: (memberId, tags) => { this.unit.structuredTags.push({ memberId, tags }); },
+      onNuanceFacets: (memberId, upsert, removedIds) => { this.unit.nuanceFacets.push({ memberId, upsert, removedIds }); },
+      onNuanceWipe: memberId => { this.unit.nuanceWipes.push(memberId); },
       memberInviteTurnAllowed: (memberId, messageId) => this.signedMemberTurn(memberId, messageId),
       lateArrivalTurnAllowed: (memberId, messageId) => this.signedMemberTurn(memberId, messageId),
       onPrivateInviteTurn: (memberId, messageId) => {
@@ -2050,6 +2056,7 @@ export class NetworkRuntime {
     const named = new Set<string>([...u.sends.map(s => s.memberId), ...(u.inbound ? [u.inbound.member_id as string] : []),
       ...u.standingIntents.map(change => change.memberId), ...u.blocks.flat(), ...u.optOut.keys(),
       ...u.postings.map(p => p.managerId), ...u.gigPostings.map(g => g.ownerId), ...u.structuredTags.map(b => b.memberId),
+      ...u.nuanceFacets.map(b => b.memberId), ...u.nuanceWipes,
       ...u.venueVisits.map(v => v.memberId), ...u.venueRejections.map(r => r.memberId), ...u.meetupArrivals.map(a => a.memberId)]);
     const known = new Set<string>();
     if (named.size) for (const r of await tx`select id from network.members where app_id = ${app} and id in ${tx([...named])}`) known.add(r.id);
@@ -2194,6 +2201,34 @@ export class NetworkRuntime {
         }
       }
     }
+    if (u.nuanceFacets.length) {
+      const nowDate = new Date(this.clock.now());
+      for (const batch of u.nuanceFacets) {
+        if (!ok(batch.memberId)) continue;
+        if (batch.removedIds.length) {
+          await tx`delete from network.facets where app_id = ${app} and member_id = ${batch.memberId}
+            and id = any(${tx.array(batch.removedIds, "TEXT")})`;
+        }
+        for (const f of batch.upsert) {
+          await tx`insert into network.facets
+              (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, status, confidence, valid_from, observed_at)
+            values (${app}, ${f.id}, ${batch.memberId}, ${f.kind}, ${f.value}, ${tx.array(f.tags, "TEXT")}, ${f.scope}, ${f.provenance}, ${f.source ?? "chat"}, 'confirmed', ${f.confidence}, ${new Date(f.validFrom ?? this.clock.now())}, ${nowDate})
+            on conflict (id) do update set
+              value = excluded.value,
+              tags = excluded.tags,
+              privacy_scope = excluded.privacy_scope,
+              confidence = excluded.confidence,
+              status = 'confirmed',
+              valid_to = null,
+              observed_at = excluded.observed_at
+            where network.facets.app_id = ${app}`;
+        }
+      }
+    }
+    for (const id of u.nuanceWipes) {
+      await tx`delete from network.facets where app_id = ${app} and member_id = ${id}
+        and kind = 'preference' and 'nuance:v1' = any(tags)`;
+    }
     if (u.venueVisits.length || u.venueRejections.length) {
       const candidateVenueIds = [...new Set([
         ...u.venueVisits.map(v => v.venueId),
@@ -2321,7 +2356,11 @@ export class NetworkRuntime {
     }
     for (const [id, out] of u.optOut) if (ok(id)) {
       await tx`update network.members set opted_out = ${out} where app_id = ${app} and id = ${id}`;
-      if (out) await this.host.homeHelpRecipientStopped?.(tx, app, id);
+      if (out) {
+        await tx`delete from network.facets where app_id = ${app} and member_id = ${id}
+          and kind = 'preference' and 'nuance:v1' = any(tags)`;
+        await this.host.homeHelpRecipientStopped?.(tx, app, id);
+      }
     }
     // The forget path (an under-age decline, leaving the app, deleting everything): keep only the id. Nothing that names the member stays.
     for (const id of u.forget) {

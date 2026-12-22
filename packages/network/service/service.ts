@@ -6535,11 +6535,16 @@ export class NetworkService implements RuntimeHost {
                       select distinct tag_id from network.entity_tags
                       where app_id = ${rt.app.id} and member_id = ${memberId} and entity_type = 'member'
                       order by tag_id limit 20`.catch(() => []),
-                    tx<{ kind: string; value: string }[]>`
-                      select kind, value from network.facets
+                    tx<{ kind: string; value: string; tags: string[] | null }[]>`
+                      select kind, value, tags from network.facets
                       where app_id = ${rt.app.id} and member_id = ${memberId}
-                        and kind in ('availability_pattern', 'boundary') and status = 'confirmed'
-                      order by observed_at desc, id limit 20`.catch(() => []),
+                        and (
+                          kind in ('availability_pattern', 'boundary')
+                          or (kind = 'preference' and 'nuance:v1' = any(tags))
+                        )
+                        and status = 'confirmed'
+                        and (valid_to is null or valid_to > ${new Date(this.clock.now())})
+                      order by observed_at desc, id limit 32`.catch(() => []),
                     tx<{ objective: string }[]>`
                       select objective from network.intents
                       where app_id = ${rt.app.id} and member_id = ${memberId} and status = 'active'
@@ -6551,6 +6556,10 @@ export class NetworkService implements RuntimeHost {
               const entityTags = profileDetails.tagRows.map(r => TAG_BY_ID.get(r.tag_id)?.label ?? r.tag_id);
               const availability = profileDetails.facetRows.filter(f => f.kind === "availability_pattern").map(f => f.value);
               const redLines = profileDetails.facetRows.filter(f => f.kind === "boundary").map(f => f.value);
+              const dbNuanceNotes = profileDetails.facetRows
+                .filter(f => f.kind === "preference" && (f.tags ?? []).includes("nuance:v1"))
+                .map(f => f.value);
+              const nuanceNotes = [...n.formatMemberNuanceProfile(memberId), ...dbNuanceNotes];
               const activeLanes = domainRows
                 .filter(d => d.enabled)
                 .map(d => DOMAIN_LABELS[d.domain] ?? d.domain);
@@ -6559,6 +6568,7 @@ export class NetworkService implements RuntimeHost {
               body = savedProfileText(rt.app, own.membership, age, {
                 entityTags,
                 redLines,
+                nuanceNotes,
                 availability,
                 activeLanes,
                 activeIntents,

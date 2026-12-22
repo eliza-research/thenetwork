@@ -73,13 +73,14 @@ function clipText(value: string, maxLen: number): string {
 export interface SavedProfileExtras {
   entityTags?: readonly string[];
   redLines?: readonly string[];
+  nuanceNotes?: readonly string[];
   availability?: readonly string[];
   activeLanes?: readonly string[];
   activeIntents?: readonly string[];
   googleConnected?: boolean;
 }
 
-const INTERNAL_TAG_PREFIX_RE = /^(?:verify|safety|appearance|photo_readiness|hv|review):/i;
+const INTERNAL_TAG_PREFIX_RE = /^(?:verify|safety|appearance|photo_readiness|hv|review|nuance):/i;
 
 function dedupeClean(values: readonly string[] | undefined): string[] | undefined {
   if (!values?.length) return undefined;
@@ -114,6 +115,7 @@ function compactProfileText(
     entityTags?: string[];
     dealbreakers?: string[];
     redLines?: string[];
+    nuanceNotes?: string[];
     availability?: string[];
     activeLanes?: string[];
     activeIntents?: string[];
@@ -134,6 +136,7 @@ function compactProfileText(
     compactListLine("Tags", parts.entityTags, 6, 200),
     compactListLine("Dealbreakers", parts.dealbreakers, 6, 200),
     compactListLine("Red lines", parts.redLines, 5, 180),
+    compactListLine("Notes & preferences", parts.nuanceNotes, 4, 220),
     compactListLine("Availability", parts.availability, 4, 160),
     compactListLine("Active intents", parts.activeIntents, 3, 200),
   ].filter((v): v is string => !!v);
@@ -185,6 +188,7 @@ export function savedProfileText(app: AppInfo, membership: Membership, age?: num
     : [];
   const entityTags = dedupeClean(extras?.entityTags);
   const redLines = dedupeClean([...profileRedLines, ...(extras?.redLines ?? [])]?.filter((v) => !dealbreakerSet.has(v.trim().toLowerCase())));
+  const nuanceNotes = dedupeClean(extras?.nuanceNotes);
   const availability = dedupeClean(extras?.availability);
   const activeLanes = dedupeClean(extras?.activeLanes);
   const activeIntents = dedupeClean(extras?.activeIntents);
@@ -199,6 +203,7 @@ export function savedProfileText(app: AppInfo, membership: Membership, age?: num
     entityTags ? `Tags: ${entityTags.join(", ")}` : undefined,
     dealbreakers ? `Dealbreakers: ${dealbreakers.join(", ")}` : undefined,
     redLines ? `Red lines: ${redLines.join(", ")}` : undefined,
+    nuanceNotes ? `Notes & preferences: ${nuanceNotes.join("; ")}` : undefined,
     availability ? `Availability: ${availability.join(", ")}` : undefined,
     activeIntents ? `Active intents: ${activeIntents.join("; ")}` : undefined,
     zip ? `Postal code: ${zip}` : undefined,
@@ -206,5 +211,5 @@ export function savedProfileText(app: AppInfo, membership: Membership, age?: num
   const text = `Here's your ${profileLabel(app)} profile:\n${fields.join("\n")}\n\nReply anytime to update it.`;
   return savedProfileFitsReply(text.length)
     ? text
-    : compactProfileText(app, { title, about, interests, entityTags, dealbreakers, redLines, availability, activeLanes, activeIntents, zip, googleConnected });
+    : compactProfileText(app, { title, about, interests, entityTags, dealbreakers, redLines, nuanceNotes, availability, activeLanes, activeIntents, zip, googleConnected });
 }
