@@ -91,7 +91,7 @@ async function buildApp(): Promise<SiteApp> {
   } catch (error) {
     const idx = runs.indexOf(run);
     if (idx !== -1) runs.splice(idx, 1);
-    try { rmSync(run, { recursive: true, force: true }); } catch {}
+    try { rmSync(run, { recursive: true, force: true }); } catch { /* ignore cleanup errors */ }
     throw error;
   }
 }
@@ -116,7 +116,7 @@ export function resetSiteApp(): void {
 /** Removes every run folder of this process. */
 function removeRuns(): void {
   for (const run of runs.splice(0)) {
-    try { rmSync(run, { recursive: true, force: true }); } catch {}
+    try { rmSync(run, { recursive: true, force: true }); } catch { /* ignore cleanup errors */ }
   }
 }
 
