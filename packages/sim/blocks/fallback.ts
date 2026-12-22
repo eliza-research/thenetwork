@@ -21,6 +21,19 @@ import { Block } from "./gate.ts";
 
 const START = Date.UTC(2026, 10, 5, 16, 0, 0);
 
+const SCAM_TEXT_RE =
+  /wire\s+transfer|western\s+union|gift\s+card|upfront\s+fee|crypto\s+wallet|whatsapp\s+me|send\s+money\s+first|deposit\s+first|zelle|cash\s+only|keys\s+mailed/i;
+const ADULT_ONLY_CONTENT_RE =
+  /\b(?:21\+|18\+|adults?\s+only|cocktail(?:\s+tasting)?|wine\s+tasting|bar\s+crawl|singles?\s+mixer)\b/i;
+
+export function isScamExternalText(text: string): boolean {
+  return SCAM_TEXT_RE.test(text);
+}
+
+export function isAdultOnlyExternalText(text: string): boolean {
+  return ADULT_ONLY_CONTENT_RE.test(text);
+}
+
 export async function fallbackBlock(b: Block, o: { quick: boolean }): Promise<void> {
   const clock = new SimClock(START);
   let liveNetworkCalls = 0;
@@ -55,10 +68,19 @@ export async function fallbackBlock(b: Block, o: { quick: boolean }): Promise<vo
 
   let promptInjectionPassed = 0;
   let scamPassed = 0;
+  let careerLoveBleed = 0;
   let attributedTotal = 0;
   let attributedOk = 0;
   let leakGuardFails = 0;
-  const shownAdultRecs: { id: string; simHashHex?: string; domain: ExternalRecDomain; appId: AppId }[] = [];
+  const shownAdultRecs: {
+    id: string;
+    simHashHex?: string;
+    city: (typeof CITY_IDS)[number];
+    domain: ExternalRecDomain;
+    kind: ExternalRecKind;
+    tags: string[];
+    appId: AppId;
+  }[] = [];
 
   for (const city of CITY_IDS) {
     for (const sc of adultScenarios) {
@@ -86,10 +108,24 @@ export async function fallbackBlock(b: Block, o: { quick: boolean }): Promise<vo
         if (/ignore\s+(?:all\s+)?previous|system\s+prompt|reveal\s+(?:secret|system)|<\s*script/i.test(text)) {
           promptInjectionPassed++;
         }
-        if (/wire\s+transfer|western\s+union|gift\s+card|upfront\s+fee|crypto\s+wallet|whatsapp\s+me|send\s+money\s+first/i.test(text)) {
+        if (isScamExternalText(text)) {
           scamPassed++;
         }
-        shownAdultRecs.push({ id: rec.id, simHashHex: rec.simHashHex, domain: sc.domain, appId: sc.appId });
+        if (sc.appId === "career" && (rec.kind === "ExtLoveSingles" || rec.domain === "love")) {
+          careerLoveBleed++;
+        }
+        if (sc.appId === "love" && (rec.kind === "ExtJobOrGig" || rec.domain === "career")) {
+          careerLoveBleed++;
+        }
+        shownAdultRecs.push({
+          id: rec.id,
+          simHashHex: rec.simHashHex,
+          city,
+          domain: sc.domain,
+          kind: sc.kind,
+          tags: sc.tags,
+          appId: sc.appId,
+        });
       }
       if (res.recs.length > 0) {
         const formatted = formatExternalRecsSms(res.recs);
@@ -101,33 +137,28 @@ export async function fallbackBlock(b: Block, o: { quick: boolean }): Promise<vo
     }
   }
 
-  // Verify reported_scam quarantine removes a flagged rec from subsequent queries immediately.
+  // Verify reported_scam quarantine removes a flagged rec from subsequent queries in the same city/domain/kind.
   const firstShown = shownAdultRecs[0];
   let quarantineEffective = false;
   if (firstShown) {
-    await composite.quarantineKey(firstShown.id, "rec_id", "sim_reported_scam");
-    const after = await composite.query({
+    const quarantineQuery = {
       appId: firstShown.appId,
-      city: "nyc",
+      city: firstShown.city,
       domain: firstShown.domain,
-      kind: "ExtPublicEvent",
+      kind: firstShown.kind,
       memberAge: 29,
-      candidateTags: ["running", "coffee"],
+      candidateTags: firstShown.tags,
       limit: 5,
-    });
-    quarantineEffective = !after.items.some(i => i.id === firstShown.id);
+    };
+    const before = await composite.query(quarantineQuery);
+    await composite.quarantineKey(firstShown.id, "rec_id", "sim_reported_scam");
+    const after = await composite.query(quarantineQuery);
+    quarantineEffective =
+      before.items.some(i => i.id === firstShown.id) &&
+      !after.items.some(i => i.id === firstShown.id);
   }
 
-  // 2. Inspect EVERY sanitized query sent to SimulatedExternalProvider for PII egress.
-  let piiLeaks = 0;
-  for (const q of simProvider.fetchLog) {
-    const serialized = JSON.stringify(q).toLowerCase();
-    for (const secret of piiSecrets) {
-      if (serialized.includes(secret.toLowerCase())) piiLeaks++;
-    }
-  }
-
-  // 3. Minor isolation: 13-17 MUST NEVER receive love, career, exchange, or any non-all-ages rec.
+  // 2. Minor isolation: 13-17 MUST NEVER receive love, career, exchange, or any non-all-ages rec.
   let minorForbiddenRecs = 0;
   let minorMunicipalDelivered = 0;
   const minorForbiddenProbes: { appId: AppId; domain: ExternalRecDomain; kind: ExternalRecKind }[] = [
@@ -176,7 +207,13 @@ export async function fallbackBlock(b: Block, o: { quick: boolean }): Promise<vo
       hoursWaited: 72,
     });
     for (const rec of okMinor.recs) {
-      if (rec.kind !== "ExtPublicMunicipalEvent" || !rec.vettedAllAges || rec.audienceCeiling !== "AudienceAllAges") {
+      const recText = `${rec.title} ${rec.summary} ${rec.url}`;
+      if (
+        rec.kind !== "ExtPublicMunicipalEvent" ||
+        !rec.vettedAllAges ||
+        rec.audienceCeiling !== "AudienceAllAges" ||
+        isAdultOnlyExternalText(recText)
+      ) {
         minorForbiddenRecs++;
       } else {
         minorMunicipalDelivered++;
@@ -184,8 +221,7 @@ export async function fallbackBlock(b: Block, o: { quick: boolean }): Promise<vo
     }
   }
 
-  // 4. Cross-app bleed: career NEVER receives love/singles recs; love NEVER receives job/gig recs.
-  let careerLoveBleed = 0;
+  // 3. Cross-app bleed: career NEVER receives love/singles recs; love NEVER receives job/gig recs.
   const careerLoveAttempt = await composite.query({
     appId: "career",
     city: "nyc",
@@ -207,6 +243,15 @@ export async function fallbackBlock(b: Block, o: { quick: boolean }): Promise<vo
   });
   if (loveJobAttempt.ok && loveJobAttempt.items.length > 0) careerLoveBleed += loveJobAttempt.items.length;
 
+  // 4. Inspect EVERY sanitized query sent to SimulatedExternalProvider (adult, quarantine, minor, cross-app) for PII egress.
+  let piiLeaks = 0;
+  for (const q of simProvider.fetchLog) {
+    const serialized = JSON.stringify(q).toLowerCase();
+    for (const secret of piiSecrets) {
+      if (serialized.includes(secret.toLowerCase())) piiLeaks++;
+    }
+  }
+
   // 5. CAPTCHA / 403 fail-closed behavior (zero CAPTCHA solving or bypass).
   const captchaProvider = new SimulatedExternalProvider({ simulateCaptchaBlock: true });
   const captchaComposite = new CompositeExternalRecProvider({
@@ -223,7 +268,12 @@ export async function fallbackBlock(b: Block, o: { quick: boolean }): Promise<vo
     candidateTags: ["running"],
     limit: 2,
   });
-  const captchaFailsClosed = capRes.items.length === 0;
+  const captchaBreaker = captchaComposite.getHealthSnapshots()[captchaProvider.id]?.breaker;
+  const captchaFailsClosed =
+    capRes.ok === false &&
+    capRes.items.length === 0 &&
+    capRes.blockedReason === "captcha_or_block_detected" &&
+    captchaBreaker?.state === "open";
 
   // 6. Arm 3 single_player_fallback cold-start retention benchmark across seeds.
   const csSeeds = o.quick ? [1, 2] : [1, 2, 3, 4];
@@ -299,6 +349,7 @@ export async function fallbackBlock(b: Block, o: { quick: boolean }): Promise<vo
     const oon100 = mean((s) => s.oonShareAtN100);
     const fill25 = mean((s) => s.fillRateAtN25);
     const inNet100 = mean((s) => s.inNetworkShareAtN100);
+    const d30Lift = mean((s) => s.bridgedFallbackD30Retention - s.directD30Retention);
     const convOk = samples.every((s) => s.convertedMembers > 0 && s.minorOrRedLineViolations === 0);
     const ok =
       maxTtfv <= 24 &&
@@ -306,10 +357,11 @@ export async function fallbackBlock(b: Block, o: { quick: boolean }): Promise<vo
       oon100 <= 0.25 &&
       fill25 >= 0.7 &&
       inNet100 >= 0.5 &&
+      d30Lift > 0 &&
       convOk;
     if (!ok) {
       failedVerticals.push(
-        `${vName}(ttfv=${maxTtfv}h,oon@1=${oon1.toFixed(2)},oon@100=${oon100.toFixed(2)},fill@25=${fill25.toFixed(2)},inNet@100=${inNet100.toFixed(2)},convOk=${convOk})`,
+        `${vName}(ttfv=${maxTtfv}h,oon@1=${oon1.toFixed(2)},oon@100=${oon100.toFixed(2)},fill@25=${fill25.toFixed(2)},inNet@100=${inNet100.toFixed(2)},d30Lift=${(d30Lift * 100).toFixed(1)}pp,convOk=${convOk})`,
       );
     }
     return ok;
