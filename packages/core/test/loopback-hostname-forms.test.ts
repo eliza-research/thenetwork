@@ -18,6 +18,13 @@ describe("isLoopbackHostname forms", () => {
     expect(devLoopbackUrl("http://127.1.2.3:4848", env)).toBeDefined();
     expect(devLoopbackUrl("http://app.localhost:4848", { PLATFORM_ENV: "production" })).toBeUndefined();
   });
+  it("keeps a trailing slash that belongs to the query or hash, and still trims a path slash", () => {
+    const env = { PLATFORM_ENV: "dev" };
+    expect(devLoopbackUrl("http://localhost:3000/callback?next=/", env)).toBe("http://localhost:3000/callback?next=/");
+    expect(devLoopbackUrl("http://localhost:3000/app#/", env)).toBe("http://localhost:3000/app#/");
+    expect(devLoopbackUrl("http://localhost:3000/api/", env)).toBe("http://localhost:3000/api");
+    expect(devLoopbackUrl("http://localhost:3000/", env)).toBe("http://localhost:3000");
+  });
   it("does not read public or look-alike hosts as loopback", () => {
     expect(isLoopbackHostname("0.0.0.0")).toBe(false);
     expect(isLoopbackHostname("128.0.0.1")).toBe(false);
