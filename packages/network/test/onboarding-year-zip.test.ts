@@ -14,6 +14,7 @@ import {
   WEBHOOK_PATH,
   zipHomeOf,
 } from "../service/service.ts";
+import { participationCommand } from "../service/participation-controls.ts";
 import { brandOf, copyFor } from "../src/copy.ts";
 
 const T = 300_000;
@@ -113,6 +114,8 @@ describe("simplified adult onboarding: birth year, zip code, domain prefix, and 
     expect(googleConnectionCommand("disconnect my google")).toBe("disconnect");
     expect(googleConnectionCommand("I met someone who works at Google")).toBeUndefined();
     expect(googleConnectionCommand("Can you google coffee shops near me?")).toBeUndefined();
+    expect(participationCommand("Unpause introductions")).toEqual({ kind: "mode", pause: false });
+    expect(participationCommand("unpause my matches")).toEqual({ kind: "mode", pause: false });
   });
 
   test("adult 18+ joinAsk and enrolledText pass SMS style rules cleanly", () => {
@@ -290,5 +293,20 @@ describe.skipIf(!pgAvailable)("simplified onboarding + unified flow + Google sta
     expect(await sendText(s, clock, kid, "hi")).toBe("join_asked");
     expect(await sendText(s, clock, kid, "Sam, 2011, 10012")).toBe("under_age");
     expect(await memberRow("ntwrk", kid)).toBeUndefined();
+  }, T);
+
+  test("ntwrk:sf sharedContext reports singlePlayer=false when SF lane matching is live", async () => {
+    const clock = new SimClock(START);
+    const { s } = createService(clock, ["career:sf"]);
+    await s.start();
+    const ryan = newPhone();
+    expect(await sendText(s, clock, ryan, "hi")).toBe("join_asked");
+    expect(await sendText(s, clock, ryan, "Ryan, 1980, Napa, CA")).toBe("joined");
+    const ntwrkSf = (await memberRow("ntwrk", ryan))!;
+    expect(ntwrkSf.home_city).toBe("sf");
+    expect(ntwrkSf.home_area).toBe("Napa");
+    const rtSf = s.runtimeFor("ntwrk", "sf")!;
+    const ctx = await rtSf.sharedContext(ntwrkSf.id);
+    expect(ctx?.singlePlayer).toBe(false);
   }, T);
 });

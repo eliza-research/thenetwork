@@ -970,7 +970,7 @@ export class NetworkService implements RuntimeHost {
   private readonly pendingLaneConsents = new Map<string, { app: AppId; firstName: string; age: number; homeCity?: City; draft?: string; at: number }>();
 
   /** True when any mounted lane runtime (friendship/love/career) has matching live in `city` (or any city). */
-  private anyLaneMatchingLive(city?: string): boolean {
+  anyLaneMatchingLive(city?: string): boolean {
     let anyCityLive = false;
     for (const lane of this.runtimes.values()) {
       if (lane.app.id === "ntwrk") continue;
