@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { againDeclineForCounterpart, feedbackOf } from "../src/classify.ts";
 
-describe("Yokok'op counterpart feedback", () => {
+describe("Tzeltal counterpart feedback", () => {
   test("positive cues read as positive", () => {
     const positive = [
       "bayel lek",
