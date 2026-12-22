@@ -35,6 +35,16 @@ describe("warm shared-event peers respect later retract/report", () => {
     expect(groups[0]!.memberIds).toEqual(["m1", "m2"]);
   });
 
+  test("save and skip at the same timestamp fail closed in either input order", () => {
+    expect(group([row("m1", "saved", 2), row("m1", "dismissed", 2), row("m2", "liked", 1)])).toEqual([]);
+    expect(group([row("m1", "dismissed", 2), row("m1", "saved", 2), row("m2", "liked", 1)])).toEqual([]);
+  });
+
+  test("save and scam report at the same timestamp fail closed in either input order", () => {
+    expect(group([row("m1", "saved", 2), row("m1", "reported_scam", 2), row("m2", "saved", 2)])).toEqual([]);
+    expect(group([row("m1", "reported_scam", 2), row("m1", "saved", 2), row("m2", "saved", 2)])).toEqual([]);
+  });
+
   test("dismissing a different rec does not affect this group", () => {
     const groups = group([row("m1", "saved", 3), row("m1", "dismissed", 2, "evt-2"), row("m2", "liked", 1)]);
     expect(groups).toHaveLength(1);

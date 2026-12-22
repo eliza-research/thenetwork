@@ -239,7 +239,11 @@ export function groupWarmSharedExternalEventPeers(
     if (r.createdAt < cutoff || r.createdAt > opts.now) continue;
     const key = `${r.recId}\0${r.memberId}`;
     const prev = latestByMemberRec.get(key);
-    if (!prev || r.createdAt >= prev.createdAt) latestByMemberRec.set(key, r);
+    // Equal timestamps fail closed regardless of row order: a dismissal or
+    // scam report at the same instant as a warm positive wins the tie.
+    const rank = (a: string) => (a === "reported_scam" ? 2 : a === "dismissed" ? 1 : 0);
+    if (!prev || r.createdAt > prev.createdAt || (r.createdAt === prev.createdAt && rank(r.action) > rank(prev.action)))
+      latestByMemberRec.set(key, r);
   }
   const reportedRecs = new Set(
     [...latestByMemberRec.values()].filter(r => r.action === "reported_scam").map(r => r.recId),
