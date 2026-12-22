@@ -1082,13 +1082,7 @@ export class NetworkService implements RuntimeHost {
     }
     if (qa?.kind === "stats") {
       try {
-        const [counts] = await this.sql<{ total_members: number }[]>`
-          select count(distinct m.person_id)::int as total_members
-          from platform.memberships m
-          join platform.people p on p.id = m.person_id
-          where m.state = 'active' and p.deleted_at is null
-        `;
-        const total = counts?.total_members ?? 0;
+        const { total } = await this.eligibleActiveMemberCounts();
         const sizeBit = total <= 1
           ? "We're live and just getting started"
           : `We're live and growing with ${total} active members across NYC, SF, LA, Chicago, and Miami`;
@@ -1107,6 +1101,48 @@ export class NetworkService implements RuntimeHost {
       return "Haha fair — quick version: you text me who you want to meet (friends, dating, or work), and I only intro people when both sides say yes. Nothing public, no app. Want in? Reply with your first name, birth year, and zip (like Alex, 1995, 10012).";
     }
     return "No pressure at all — whenever you want to try it (18+), just send your first name, birth year, and zip code or city. Text STOP anytime if you'd rather not hear from me.";
+  }
+
+  private async eligibleActiveMemberCounts(targetCity?: string): Promise<{ total: number; inCity: number }> {
+    const nowTs = new Date(this.clock.now());
+    const cityFilter = targetCity ?? "";
+    const [counts] = await this.sql<{ total_members: number; city_members: number }[]>`
+      select
+        count(distinct m.person_id)::int as total_members,
+        count(distinct m.person_id) filter (where ${cityFilter} <> '' and coalesce(m.profile->>'homeCity', '') = ${cityFilter})::int as city_members
+      from platform.memberships m
+      join platform.people p on p.id = m.person_id
+      where m.state = 'active'
+        and m.review is null
+        and p.deleted_at is null
+        and coalesce(p.lowest_age, 18) >= 18
+        and not exists (
+          select 1 from platform.bans b
+          where b.person_id = p.id or (p.phone_hash is not null and b.phone_hash = p.phone_hash)
+        )
+        and not exists (
+          select 1 from platform.staff_safety_holds h
+          where h.person_id = p.id
+            and (h.app_id is not null or exists (select 1 from platform.apps a where not (a.id = any(h.released_apps))))
+        )
+        and not exists (
+          select 1 from platform.person_safety_quarantine q
+          where q.person_id = p.id::text and q.active = true and q.cleared_at is null
+        )
+        and not exists (
+          select 1 from platform.person_minor_signals ms
+          where ms.person_id = p.id
+        )
+        and not exists (
+          select 1 from platform.signup_eligibility se
+          where se.person_id = p.id and se.eligible_at > ${nowTs}
+        )
+        and not exists (
+          select 1 from platform.phone_identities ph
+          where ph.person_id = p.id and ph.hold is not null
+        )
+    `;
+    return { total: counts?.total_members ?? 0, inCity: counts?.city_members ?? 0 };
   }
 
   private unifiedProfileDeps(): UnifiedProfileDeps {
@@ -6252,9 +6288,14 @@ export class NetworkService implements RuntimeHost {
         const person = e164 && (await this.accounts.personFor(e164));
         const own = person && (await this.accounts.activeMembership(rt.app, { e164: e164!, personId: person.id }));
         const currentMember = n.memberList().find(m => m.id === memberId);
-        if (e164 && own && own.membership.memberId === memberId && !currentMember?.optedOut) {
+        const safetyProblem = own
+          ? await exchangeMemberSafetyProblem(this.sql, own.person.id)
+          : "safety_held";
+        const safetyHeld = safetyProblem === "safety_held" || safetyProblem === "quarantined";
+        if (e164 && own && own.membership.memberId === memberId && !currentMember?.optedOut && !safetyHeld) {
           const age = await this.accounts.lowestAge(e164, own.person);
-          const adult = canBeMatched(age);
+          const minorSignal = safetyProblem === "minor_signal" || await this.people.minorSignalOpen(own.person.id);
+          const adult = !minorSignal && canBeMatched(age);
           const minorNeedsNotice = !adult && currentMember?.minorScopeToldAt === undefined;
           if (!minorNeedsNotice) {
             const connectUrl = "https://ntwrk.party/connect";
@@ -6267,16 +6308,7 @@ export class NetworkService implements RuntimeHost {
             if (qaCmd.kind === "stats") {
               const targetCity = qaCmd.city ?? homeCity;
               const cityLabel = QA_CITY_LABEL[targetCity] ?? targetCity;
-              const [counts] = await this.sql<{ total_members: number; city_members: number }[]>`
-                select
-                  count(distinct m.person_id)::int as total_members,
-                  count(distinct m.person_id) filter (where coalesce(m.profile->>'homeCity', '') = ${targetCity})::int as city_members
-                from platform.memberships m
-                join platform.people p on p.id = m.person_id
-                where m.state = 'active' and p.deleted_at is null
-              `;
-              const total = counts?.total_members ?? 0;
-              const inCity = counts?.city_members ?? 0;
+              const { total, inCity } = await this.eligibleActiveMemberCounts(targetCity);
               const totalText = total <= 1
                 ? "you're one of the first active members here"
                 : `${total} active members overall`;
@@ -6325,40 +6357,61 @@ export class NetworkService implements RuntimeHost {
         const person = e164 && (await this.accounts.personFor(e164));
         const own = person && (await this.accounts.activeMembership(rt.app, { e164: e164!, personId: person.id }));
         const currentMember = n.memberList().find(m => m.id === memberId);
-        if (e164 && own && own.membership.memberId === memberId && !currentMember?.optedOut) {
+        const safetyHeld = own
+          ? (await exchangeMemberSafetyProblem(this.sql, own.person.id)) !== undefined
+            || (await this.people.minorSignalOpen(own.person.id))
+          : true;
+        if (e164 && own && own.membership.memberId === memberId && !currentMember?.optedOut && !safetyHeld) {
           const age = await this.accounts.lowestAge(e164, own.person);
           if (canBeMatched(age)) {
-            const memberships = (await this.people.memberships(own.person.id)).filter(m => m.state === "active");
-            const existingRaw = Array.isArray(own.membership.profile.dealbreakers)
-              ? own.membership.profile.dealbreakers.filter((v): v is string => typeof v === "string")
-              : [];
-            const seen = new Set(existingRaw.map(v => v.toLowerCase()));
-            const merged = [...existingRaw];
-            const newlyAdded: string[] = [];
-            for (const item of dealbreakers) {
-              const key = item.toLowerCase();
-              if (seen.has(key)) continue;
-              seen.add(key);
-              merged.push(item);
-              newlyAdded.push(item);
-            }
-            const finalList = merged.slice(-12);
-            for (const m of memberships) {
-              const nextProfile = { ...m.profile, dealbreakers: finalList };
-              await this.sql`update platform.memberships set profile = ${nextProfile}::jsonb where app_id = ${m.app} and person_id = ${own.person.id}::uuid`;
-            }
-            if (newlyAdded.length > 0) {
-              await rt.scoped(async tx => {
-                for (const item of newlyAdded) {
-                  await tx`insert into network.facets (app_id, id, member_id, kind, value, privacy_scope, provenance, source, tags)
-                    values (${rt.app.id}, ${`db_${randomUUID()}`}, ${memberId}, 'boundary', ${item}, 'matchable', 'said', 'chat', array['dealbreaker'])`;
-                }
-              }).catch(() => {});
-            }
-            const shown = dealbreakers.slice(0, 4).join(", ") + (dealbreakers.length > 4 ? ` (+${dealbreakers.length - 4} more)` : "");
-            const body = `Noted — saved your dealbreakers (${shown}). I'll filter those out before suggesting anyone. Anything else you want or definitely don't want?`;
             rt.unit.inbound = inbound;
-            rt.guardedSystemReply(memberId, `sys:${rowId}`, body, "info");
+            rt.unit.memberCommand = async tx => {
+              const accounts = this.accountsFor(tx);
+              const binding = await memberCommandOwner(tx, accounts, { app: rt.app, memberId, e164 });
+              if (!binding?.member) return;
+              const txAge = await accounts.lowestAge(e164, binding.person);
+              const safetyProblem = await exchangeMemberSafetyProblem(tx, binding.person.id);
+              const txBlocked = !canBeMatched(txAge)
+                || safetyProblem !== undefined
+                || (await accounts.store.minorSignalOpen(binding.person.id));
+              if (txBlocked) return;
+              const rows = await tx<{ app_id: string; profile: Record<string, unknown> | null }[]>`
+                select app_id, profile
+                from platform.memberships
+                where person_id = ${binding.person.id}::uuid and state = 'active' and review is null
+                order by app_id
+                for update
+              `;
+              const ownRow = rows.find(r => r.app_id === rt.app.id);
+              if (!ownRow) return;
+              const ownProfile = (ownRow.profile && typeof ownRow.profile === "object" && !Array.isArray(ownRow.profile)) ? ownRow.profile : {};
+              const existingRaw = Array.isArray(ownProfile.dealbreakers)
+                ? ownProfile.dealbreakers.filter((v): v is string => typeof v === "string")
+                : [];
+              const seen = new Set(existingRaw.map(v => v.toLowerCase()));
+              const merged = [...existingRaw];
+              const newlyAdded: string[] = [];
+              for (const item of dealbreakers) {
+                const key = item.toLowerCase();
+                if (seen.has(key)) continue;
+                seen.add(key);
+                merged.push(item);
+                newlyAdded.push(item);
+              }
+              const finalList = merged.slice(-12);
+              for (const row of rows) {
+                const base = (row.profile && typeof row.profile === "object" && !Array.isArray(row.profile)) ? row.profile : {};
+                const nextProfile = { ...base, dealbreakers: finalList };
+                await tx`update platform.memberships set profile = ${nextProfile}::jsonb where app_id = ${row.app_id} and person_id = ${binding.person.id}::uuid and state = 'active' and review is null`;
+              }
+              for (const item of newlyAdded) {
+                await tx`insert into network.facets (app_id, id, member_id, kind, value, privacy_scope, provenance, source, tags)
+                  values (${rt.app.id}, ${`db_${randomUUID()}`}, ${memberId}, 'boundary', ${item}, 'matchable', 'said', 'chat', array['dealbreaker'])`;
+              }
+              const shown = dealbreakers.slice(0, 4).join(", ") + (dealbreakers.length > 4 ? ` (+${dealbreakers.length - 4} more)` : "");
+              const body = `Noted — saved your dealbreakers (${shown}). I'll filter those out before suggesting anyone. Anything else you want or definitely don't want?`;
+              rt.guardedSystemReply(memberId, `sys:${rowId}`, body, "info");
+            };
             rt.replyingTo = undefined;
             return "handled" as const;
           }
