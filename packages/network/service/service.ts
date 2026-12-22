@@ -1456,7 +1456,15 @@ export class NetworkService implements RuntimeHost {
     this.photoLinks = new PhotoUploadLinks({
       sql: this.sql, photos: this.photos, hashKey: this.hashKey, now: () => this.clock.now(), log: this.log,
       origin: app => this.siteOrigin(this.apps[app]),
-      held: async (personId, app, tx) => { const hold = await currentStaffHold(tx, app, personId); return hold.local !== null || hold.global !== null; },
+      held: async (personId, app, tx) => {
+        const hold = await currentStaffHold(tx, app, personId);
+        if (hold.local !== null || hold.global !== null) return true;
+        const [extra] = await tx<{ held: boolean }[]>`select (
+          exists (select 1 from platform.person_safety_quarantine q where q.person_id=${personId} and q.active=true and q.cleared_at is null)
+          or exists (select 1 from platform.report_safety_carryovers c where c.person_id=${personId}::uuid and c.app_id=${app})
+        ) as held`;
+        return extra?.held === true;
+      },
     });
     this.photoIntake = new PhotoIntake({
       people: this.people, accounts: this.accounts, photos: this.photos, links: this.photoLinks, phoneKey: e164 => this.phoneKey(e164), now: () => this.clock.now(),
