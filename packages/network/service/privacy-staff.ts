@@ -109,7 +109,7 @@ async function confirmRequest(svc: NetworkService, user: StaffUser, reason: stri
     // holder gave for one operation or scope cannot confirm an older, different request.
     const [newer] = row && !row.completed_at
       ? await svc.sql`select 1 as x from platform.privacy_requests
-          where phone_hash = ${row.phone_hash} and id <> ${id}::uuid and created_at >= ${new Date(row.created_at)} limit 1`
+          where phone_hash = ${row.phone_hash} and (created_at, id) > (${new Date(row.created_at)}, ${id}::uuid) limit 1`
       : [];
     const facts = [
       !!row && !newer && row.phone_hash === svc.accounts.phoneHash(e164), !!row?.completed_at, row ? now - new Date(row.created_at).getTime() : -1,
