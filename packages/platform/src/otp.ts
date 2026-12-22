@@ -306,10 +306,14 @@ export class OtpService {
     try {
       const { code, ref, chatId } = await this.provider.send(e164, app);
       challenge = step(challenge, { type: "recordSend", providerAccepted: true });
+      // The lifetime starts when the accepted challenge is recorded, not when the
+      // request arrived: time in the limit transaction and the provider send is
+      // before the code exists for the member. The buckets above keep `at`.
+      const recordedAt = this.now();
       if (challenge.phase === "RecordingChallenge") await this.store.putChallenge({
           app: app.id, e164, provider: this.provider.name, providerRef: ref ?? null, providerChatId: chatId ?? null,
           codeHash: code ? keyedHash(this.opts.hashKey, `${publicAppId(app.id)}:${e164}:${code}`) : null,
-          attempts: 0, createdAt: at, expiresAt: at + L.ttlMs, consumedAt: null,
+          attempts: 0, createdAt: recordedAt, expiresAt: recordedAt + L.ttlMs, consumedAt: null,
         });
     } catch (e) {
       this.opts.log?.(`[otp] send failed for ${app.id}: ${(e as Error).message}`);
