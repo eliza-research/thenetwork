@@ -887,6 +887,12 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
     // Whole-name matches still exclude.
     expect(kept(job("Engineer", "Build things", "Meta", "https://example.com/j/9"), ["Meta"])).toBe(0);
     expect(kept(job("Engineer", "Build things", "Acme Secret Corp", "https://example.com/j/10"), ["Acme Secret Corp"])).toBe(0);
+    // Employer identified only by domain / tenant subdomain still excludes,
+    // while a longer domain label containing the name does not.
+    expect(kept(job("Engineer", "Build things", "", "https://careers.meta.com/jobs/11"), ["Meta"])).toBe(0);
+    expect(kept(job("Engineer", "Build things", "", "https://meta.wd5.myworkdayjobs.com/job/12"), ["Meta"])).toBe(0);
+    expect(kept(job("Engineer", "Build things", "FreshCo", "https://metadata.example.com/j/13"), ["Meta"])).toBe(1);
+    expect(kept(job("Engineer", "Build things", "FreshCo", "https://boards.greenhouse.io/freshco/14"), ["Greenhouse"])).toBe(1);
   });
 
   test("solo concierge fallback lists only events in the member's city when the city term sits inside another place name", async () => {
