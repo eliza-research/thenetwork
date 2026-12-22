@@ -1571,6 +1571,238 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Lenca (Honduran Lenca, Guajiquiro)
+// counterpart feedback, read from one
+// table: every cue is rewritten to the
+// canonical English shape the readers
+// below already read, so "mawen shê",
+// "shê molik man map", "tê seya",
+// "tunik laina", "purik ishik" and
+// "tê purik ishik ana" land in the same
+// positive / negative / again / decline
+// states as their English forms. The
+// text is NFC normalized first and runs
+// of whitespace collapse to one space,
+// so a double-spaced decline still
+// declines, while the space inside a
+// two-word name is kept. Honduran Lenca
+// is the Lencan language of western
+// Honduras, checked against King's
+// Lenca for Linguists (2017) sketch and
+// its two-way vocabulary, in King's
+// orthography (sh, ê, tê), and its
+// forms differ from Pipil yek / tesu /
+// senpa and from Chilanga Lenca sham /
+// ishko: good and well are "shê"
+// ("shêlinka", beautiful/lovely, in
+// "shêlinka map"), with preposed
+// "mawen" (much) as intensifier
+// ("mawen shê", very good, as in
+// "mawen yolpuna", I will be very
+// happy), feeling well is "shê laina"
+// (from "laina", is, the estar form)
+// and shared gladness "shê yolik"
+// (from "yolik", rejoice/laugh), so a
+// sick feeling is "tunik laina" (from
+// "tunik", hurt), negation is preposed
+// "tê" (no, not; also verb-internal, as
+// in "mol tê pui ina", he cannot speak)
+// with no suffix ("tê shê" not good;
+// "tê seya" no brother/companion, from
+// "seya" younger brother; bare "tê
+// purik" no return), the hedge is
+// "pui" (can, as in "Mol Pui Tam?",
+// can you speak?), and the return word
+// "purik" (return, come back) is
+// preposed before the verb ("purik
+// ishik ana", see Ana again, from
+// "ishik" see; "purik molik man ana"),
+// so a decline is "tê purik ishik ana"
+// / "tê purik molik man ana" (from
+// "molik", speak, and comitative
+// postposition "man", with, as in
+// "shui man"), the name is the bare
+// object after "ishik" or after "man",
+// praise of the person can also be
+// "shê map" (a good woman/person, from
+// "map" woman), distinct from "yolik
+// map" (a happy person), thanks is
+// "yosh n'am sêyu" (thank you), and
+// the contrast conjunction is the
+// borrowed "pero" (but), so a captured
+// name is one or two full Unicode
+// tokens, matched literally and only
+// that name: "jose" is never read as
+// "wira" (angry/brave), declining
+// "robin" never declines "rob", and an
+// internal hyphen is part of the name,
+// so declining "alpha-beta" never
+// declines "beta" (or "alpha") alone.
+// Guards run first: gratitude ("yosh
+// n'am sêyu" is thanks, not a repeat;
+// "purik yosh n'am sêyu" is thanks
+// again), a hedge ("pui, purik ishik",
+// maybe) and a negated negative ("tê
+// tunik laina", "tê wira map", from
+// "wira" angry) stay unread, matching
+// the English readers; a hedge prefix
+// before a meet-again cue never sets
+// again, the hedge consumes its repeat
+// cue for a named counterpart exactly
+// as for an unnamed one, never
+// swallows a negated decline, and
+// stops at a contrast-clause boundary,
+// so "pui, pero purik ishik" still
+// reads as a yes. A negated meet-
+// again, with any refusal frame ("tê
+// purik ishik", "tê purik molik man
+// map", "tê purik"), is a decline,
+// never an again, and is matched
+// before the generic fallback, so
+// praise plus refusal still declines
+// and declining ana never declines
+// marko. Praise and dislike stay
+// anchored to the meeting or the
+// person, and the unrelated-subject
+// guard runs before any generic
+// reading: writing as subject with a
+// feedback adjective ("shina shê" /
+// "shina tê shê", "korkin shê") is not
+// counterpart sentiment, and neither
+// are food ("korkin", food), a river
+// ("wara"), a flower ("shuna"), a
+// house ("tau", "map korkin tau") or
+// its people, work ("tetwak"), and
+// writing or a parent ("tê purik ishik
+// mina", kin "mina" mother and "pap"
+// father, or the affirmative "purik
+// ishik mina") never flips the
+// counterpart on file. Chemistry
+// praise ("shê yolik", glad together)
+// rewrites to "really enjoyed", never
+// "we clicked", which the again reader
+// reads as a repeat. A body with no
+// Lenca marker is left untouched. Word
+// boundaries are Unicode lookarounds,
+// since the ASCII boundary never fires
+// around accented letters.
+const LEN_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:lenca|kotik|yosh n'am sêyu|shê yolik|shê laina|laina|molik|yolik|shawa|tetwak|shuna|mawen|shêlinka|shuntê|shê|shina|korkin|wara|tunik|seya|pui|purik|ishik|tau|towi|wira|tê)(?![\p{L}\p{M}])/u;
+const LEN_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const LEN_NAME_STOP = String.raw`(?:mina|pap|shina|korkin|wara|shuna|yosh|pero|purik|man|shê|map|mawen|tê|ishik|molik|wira|shêlinka|yolik)`;
+const LEN_NAME = String.raw`(?<name>(?!${LEN_NAME_STOP}(?![\p{L}\p{M}]))${LEN_WORD}(?: (?!${LEN_NAME_STOP}(?![\p{L}\p{M}]))${LEN_WORD})?)`;
+const LEN_GUARDED_NAME = String.raw`(?:(?!${LEN_NAME_STOP}(?![\p{L}\p{M}]))${LEN_WORD}(?: (?!${LEN_NAME_STOP}(?![\p{L}\p{M}]))${LEN_WORD})?)`;
+const LEN_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])tê purik ishik ${LEN_NAME}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const LEN_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])tê purik molik man ${LEN_NAME}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const LEN_REPEAT_CUE = String.raw`(?:purik ishik ${LEN_GUARDED_NAME}|purik molik man ${LEN_GUARDED_NAME}|purik ishik|purik molik man(?: map)?)`;
+const LEN_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "yosh n'am sêyu"
+  // reads as "thanks", which the again reader
+  // strips.
+  [/(?<![\p{L}\p{M}])purik yosh n'am sêyu(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])yosh n'am sêyu(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named
+  // or unnamed: a hedge prefix before a
+  // meet-again cue consumes its repeat cue
+  // within its own clause, stopping at a
+  // contrast-clause boundary ("pero") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])pui,? ${LEN_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${LEN_REPEAT_CUE},? pero pui(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A parent never flips the counterpart on
+  // file, as object of a decline or of an
+  // affirmative repeat.
+  [/(?<![\p{L}\p{M}])tê purik ishik (?:mina|pap)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])purik ishik (?:mina|pap)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])tê purik molik man (?:mina|pap)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])purik molik man (?:mina|pap)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:tê purik ishik shina|purik ishik shina)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:tê purik molik man shuna|purik molik man shuna)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: writing as
+  // subject with a feedback adjective
+  // ("shina shê" / "shina tê shê
+  //", "korkin shê"), food, water,
+  // a house or its people is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])(?:shina|shuna|korkin|wara|tau) (?:mawen shê|shê|tê shê|shêlinka|tunik)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])map korkin tau (?:mawen shê|shê|tê shê)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the food, writing or flower is not
+  // praise of the counterpart: the object guard
+  // runs before any generic reading, for
+  // dislike as for praise.
+  [/(?<![\p{L}\p{M}])shê (?:korkin|shina|wara|shuna)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])tê shê (?:korkin|shina|wara|shuna)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape
+  // the negation reader reads.
+  [/(?<![\p{L}\p{M}])tê tunik laina(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])tê wira map(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again
+  // reads again=false, never again=true, and a
+  // named decline declines only that name.
+  [LEN_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [LEN_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])tê purik ishik(?: map)?(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])tê purik molik man(?: map)?(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])tê ishik(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])purik tê ishik(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])tê purik(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common,
+  // not my type. Negated positives run before
+  // the positive forms they contain.
+  [/(?<![\p{L}\p{M}])tê shê molik man map(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])tê seya(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])shuntê seya(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])tê shê yolik(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])tê shê map(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:mawen )?wira map(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:tê shê laina|tê shê)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  [/(?<![\p{L}\p{M}])tê shêlinka(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  // Negative: awkward, uncomfortable, painful,
+  // meh. Bare adjectives stay anchored to the
+  // meeting or the person, so a workday
+  // ("tetwak") or a house never reads, and
+  // the writing-subject guard above runs before
+  // the bare awkward form.
+  [/(?<![\p{L}\p{M}])(?:mawen )?tunik laina(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:mawen tunik|tunik)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:mawen )?towi(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])shuntê shê(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise
+  // of the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which
+  // the again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])shê yolik(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:mawen shê|shê) molik man map(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:mawen shê laina|shê laina)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:mawen shê map|shê map)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:mawen shêlinka map|shêlinka map)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:mawen shê|shê)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:mawen yolik map|yolik map)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting,
+  // or doing it again. Named forms first, then
+  // the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${LEN_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function lencaFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!LEN_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(LEN_NAMED_DECLINE_SEE, keep);
+    out = out.replace(LEN_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of LEN_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1586,7 +1818,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = lencaFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1639,7 +1871,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = lencaFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
