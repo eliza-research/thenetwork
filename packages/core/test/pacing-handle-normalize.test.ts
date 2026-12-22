@@ -39,6 +39,27 @@ describe("normalizeContactValue handle forms", () => {
     expect(normalizeContactValue("handle", "not a handle", "instagram")).toBeNull();
     expect(normalizeContactValue("handle", "https://www.tiktok.com/@sam_nyc", "instagram")).toBeNull();
   });
+  test("per-host profile path prefixes resolve to the handle, unknown shapes do not", () => {
+    expect(normalizeContactValue("handle", "https://www.snapchat.com/add/sam_nyc", "snapchat")).toBe("snapchat:sam_nyc");
+    expect(normalizeContactValue("handle", "https://www.snapchat.com/sam_nyc", "snapchat")).toBeNull();
+    expect(normalizeContactValue("handle", "https://www.youtube.com/c/sam_nyc", "youtube")).toBe("youtube:sam_nyc");
+    expect(normalizeContactValue("handle", "https://www.youtube.com/@sam_nyc", "youtube")).toBe("youtube:sam_nyc");
+    expect(normalizeContactValue("handle", "https://www.youtube.com/channel/UC1234567890", "youtube")).toBeNull();
+    expect(normalizeContactValue("handle", "https://www.facebook.com/people/Sam-NYC/12345", "facebook")).toBeNull();
+    expect(normalizeContactValue("handle", "https://www.facebook.com/profile.php?id=12345", "facebook")).toBeNull();
+    expect(normalizeContactValue("handle", "https://www.facebook.com/pages/Sam-NYC/12345", "facebook")).toBeNull();
+    expect(normalizeContactValue("handle", "https://www.facebook.com/groups/samnyc", "facebook")).toBeNull();
+    expect(normalizeContactValue("handle", "https://www.facebook.com/sam.nyc", "facebook")).toBe("facebook:sam.nyc");
+  });
+
+  test("reserved paths only reject URL segments, and underscore-leading handles are valid", () => {
+    expect(normalizeContactValue("handle", "@home", "instagram")).toBe("instagram:home");
+    expect(normalizeContactValue("handle", "@search", "instagram")).toBe("instagram:search");
+    expect(normalizeContactValue("handle", "https://www.instagram.com/home/", "instagram")).toBeNull();
+    expect(normalizeContactValue("handle", "https://www.instagram.com/search/", "instagram")).toBeNull();
+    expect(normalizeContactValue("handle", "@_sam_nyc", "instagram")).toBe("instagram:_sam_nyc");
+    expect(normalizeContactValue("handle", "https://www.instagram.com/_sam_nyc/", "instagram")).toBe("instagram:_sam_nyc");
+  });
   test("alias platform argument is canonicalized in output", () => {
     expect(normalizeContactValue("handle", "@sam_nyc", "ig")).toBe("instagram:sam_nyc");
     expect(normalizeContactValue("handle", "@sam_nyc", "x")).toBe("twitter:sam_nyc");
