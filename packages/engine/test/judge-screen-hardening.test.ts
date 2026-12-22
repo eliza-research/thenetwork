@@ -53,22 +53,40 @@ describe("judgeScreen hardening", () => {
     expect(Object.getPrototypeOf(res.acceptProbability)).toBe(Object.prototype);
   });
 
-  test("screenSnapshot freezes cached snapshot and its arrays/entries against caller mutation", () => {
+  test("screenSnapshot deep-clones and deep-freezes cached snapshot against nested and top-level caller mutation", () => {
     const input = randomWorld({ seed: 11, members: 10, minors: false });
+    const firstFacet = input.facets[0];
+    const origTagCount = firstFacet?.tags?.length ?? 0;
+    const origMemberCount = input.members.length;
     const w = new World(input, resolveConfig({ seed: 11 }), localEmbed);
     const snap1 = screenSnapshot(w);
     const snap2 = screenSnapshot(w);
     expect(snap1).toBe(snap2);
     expect(Object.isFrozen(snap1)).toBe(true);
+    expect(Object.isFrozen(snap1.members)).toBe(true);
     expect(Object.isFrozen(snap1.facets)).toBe(true);
     expect(Object.isFrozen(snap1.intents)).toBe(true);
     expect(Object.isFrozen(snap1.presence)).toBe(true);
     expect(Object.isFrozen(snap1.edges)).toBe(true);
-    if (snap1.facets.length > 0) {
+    if (snap1.facets.length > 0 && snap1.facets[0].tags) {
       expect(Object.isFrozen(snap1.facets[0])).toBe(true);
+      expect(Object.isFrozen(snap1.facets[0].tags)).toBe(true);
+      expect(() => {
+        (snap1.facets[0].tags as string[]).push("poisoned-tag");
+      }).toThrow(TypeError);
     }
+    if (firstFacet?.tags) {
+      firstFacet.tags.push("mutated-after-snapshot");
+      expect(snap1.facets[0].tags?.length).toBe(origTagCount);
+    }
+    expect(() => {
+      (snap1.members as unknown[]).push({} as never);
+    }).toThrow(TypeError);
     expect(() => {
       (snap1.intents as unknown[]).push({} as never);
     }).toThrow(TypeError);
+    // Mutating original top-level array on input does not affect cached snapshot.
+    input.members.pop();
+    expect(snap1.members.length).toBe(origMemberCount);
   });
 });

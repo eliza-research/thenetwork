@@ -88,18 +88,68 @@ export const screenDecision = (v: ScreenVerdict) => v.verdict === "yes" && !v.de
  */
 const screenSnapshotCache = new WeakMap<World, World["input"]>();
 
+function deepFreezeClone<T>(value: T, seen = new WeakMap<object, unknown>()): T {
+  if (value === null || typeof value !== "object") return value;
+  const obj = value as unknown as object;
+  if (seen.has(obj)) return seen.get(obj) as T;
+  if (value instanceof Date) {
+    const copy = new Date(value.getTime());
+    seen.set(obj, copy);
+    return Object.freeze(copy) as unknown as T;
+  }
+  if (value instanceof RegExp) {
+    const copy = new RegExp(value.source, value.flags);
+    seen.set(obj, copy);
+    return Object.freeze(copy) as unknown as T;
+  }
+  if (Array.isArray(value)) {
+    const copy: unknown[] = [];
+    seen.set(obj, copy);
+    for (let i = 0; i < value.length; i++) {
+      copy[i] = deepFreezeClone(value[i], seen);
+    }
+    return Object.freeze(copy) as unknown as T;
+  }
+  if (value instanceof Set) {
+    const copy = new Set<unknown>();
+    seen.set(obj, copy);
+    for (const item of value) copy.add(deepFreezeClone(item, seen));
+    return Object.freeze(copy) as unknown as T;
+  }
+  if (value instanceof Map) {
+    const copy = new Map<unknown, unknown>();
+    seen.set(obj, copy);
+    for (const [k, v] of value) copy.set(deepFreezeClone(k, seen), deepFreezeClone(v, seen));
+    return Object.freeze(copy) as unknown as T;
+  }
+  const proto = Object.getPrototypeOf(obj);
+  const copy = (proto === Object.prototype || proto === null
+    ? Object.create(proto)
+    : Object.create(proto)) as Record<string, unknown>;
+  seen.set(obj, copy);
+  for (const [k, v] of Object.entries(obj)) {
+    Object.defineProperty(copy, k, {
+      value: deepFreezeClone(v, seen),
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  }
+  return Object.freeze(copy) as unknown as T;
+}
+
 export function screenSnapshot(w: World): World["input"] {
   const cached = screenSnapshotCache.get(w);
   if (cached) return cached;
   const C = w.canonical, now = w.now;
   const inp = w.input;
-  const snap: World["input"] = Object.freeze({
+  const snap = deepFreezeClone({
     ...inp,
-    facets: Object.freeze(inp.facets.map(f => Object.freeze({ ...f, memberId: C(f.memberId) }))) as World["input"]["facets"],
-    intents: Object.freeze(inp.intents.filter(i => standingIntentLive(i, now)).map(i => Object.freeze({ ...i, memberId: C(i.memberId) }))) as World["input"]["intents"],
-    presence: Object.freeze(inp.presence.map(p => Object.freeze({ ...p, memberId: C(p.memberId) }))) as World["input"]["presence"],
-    edges: Object.freeze(inp.edges.map(e => Object.freeze({ ...e, from: C(e.from), to: C(e.to) }))) as World["input"]["edges"],
-  });
+    facets: inp.facets.map(f => ({ ...f, memberId: C(f.memberId) })),
+    intents: inp.intents.filter(i => standingIntentLive(i, now)).map(i => ({ ...i, memberId: C(i.memberId) })),
+    presence: inp.presence.map(p => ({ ...p, memberId: C(p.memberId) })),
+    edges: inp.edges.map(e => ({ ...e, from: C(e.from), to: C(e.to) })),
+  }) as World["input"];
   screenSnapshotCache.set(w, snap);
   return snap;
 }
