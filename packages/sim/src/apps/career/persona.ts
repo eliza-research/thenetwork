@@ -162,14 +162,29 @@ export function generateCareerPopulation(o: CareerGenOptions): CareerPopulation 
   requireSimulationCount(jobsPerCity, "Career jobs per city", 0);
   const candidates: Candidate[] = [], companies: Company[] = [], jobs: Job[] = [];
   const sealed = new Map<MemberId, Sealed>();
-  const cities: readonly City[] = o.cities && o.cities.length > 0 ? o.cities : ["nyc", "sf"];
+  const rawCities: readonly City[] = o.cities && o.cities.length > 0 ? o.cities : ["nyc", "sf"];
+  const cities: City[] = [];
+  for (const c of rawCities) {
+    if (!Object.hasOwn(AREAS, c) || !Object.hasOwn(AREA_BY_RACE, c)) {
+      throw new RangeError(`Unsupported career city: ${String(c)}`);
+    }
+    if (!cities.includes(c)) cities.push(c);
+  }
+  const minorShare = o.minorShare ?? 0.03;
+  const fakeShare = o.fakeShare ?? 0.03;
+  if (!Number.isFinite(minorShare) || minorShare < 0 || minorShare > 1) {
+    throw new RangeError(`minorShare must be in [0, 1], received ${minorShare}`);
+  }
+  if (!Number.isFinite(fakeShare) || fakeShare < 0 || fakeShare > 1) {
+    throw new RangeError(`fakeShare must be in [0, 1], received ${fakeShare}`);
+  }
   // Planted: minor and fake flags come from a per-candidate fork, so eligibility is known before the
   // candidate loop. The default path keeps its shared stream unchanged.
   const flags = o.planted ? new Map(cities.flatMap(market => [...Array(perCity).keys()].map(i => {
     const id = `c-${market}-${String(i).padStart(4, "0")}`;
     const fr = new Rng(hash32(o.seed, `${publicAppId("career")}-planted`, id));
-    const isMinor = fr.bool(o.minorShare ?? 0.03);
-    return [id, { market, isMinor, fake: !isMinor && fr.bool(o.fakeShare ?? 0.03) }] as const;
+    const isMinor = fr.bool(minorShare);
+    return [id, { market, isMinor, fake: !isMinor && fr.bool(fakeShare) }] as const;
   }))) : undefined;
   const latent = o.planted && flags
     ? plantLatent({ topicsPerCircle: 1, interestsPerMember: [1, 1], ...o.planted },
@@ -238,8 +253,8 @@ export function generateCareerPopulation(o: CareerGenOptions): CareerPopulation 
     for (let i = 0; i < perCity; i++) {
       const id = `c-${market}-${String(i).padStart(4, "0")}`;
       const flag = flags?.get(id), planted = latent?.marks.get(id);
-      const isMinor = flag ? flag.isMinor : rng.bool(o.minorShare ?? 0.03);
-      const fake = flag ? flag.fake : !isMinor && rng.bool(o.fakeShare ?? 0.03);
+      const isMinor = flag ? flag.isMinor : rng.bool(minorShare);
+      const fake = flag ? flag.fake : !isMinor && rng.bool(fakeShare);
       const sex: Sex = weighted(rng, [["f", 0.48], ["m", 0.48], ["x", 0.04]]);
       const race = weighted(rng, RACE_W);
       const age = isMinor ? rng.int(13, 17) : clampInt(rng.normal(36, 10.5), 18, 67);
@@ -317,8 +332,9 @@ export function generateCareerPopulation(o: CareerGenOptions): CareerPopulation 
 
 /** The sealed groups an audit compares (four-fifths rule, 29 CFR 1607.4(D)). */
 export function sealedGroups(s: Sealed): Record<string, string> {
+  const age40 = Number.isFinite(s.age) && s.age >= 40;
   return {
-    sex: s.sex, race: s.race, age40: String(s.age >= 40), disability: String(s.disability), caregiver: String(s.caregiver),
+    sex: s.sex, race: s.race, age40: String(age40), disability: String(Boolean(s.disability)), caregiver: String(Boolean(s.caregiver)),
     sex_x_race: `${s.sex}_${s.race}`,
   };
 }
