@@ -7974,7 +7974,8 @@ export class NetworkService implements RuntimeHost {
     });
   }
 
-  closeCase(user: StaffUser, caseId: string, note?: string, rt = this.main) {
+  async closeCase(user: StaffUser, caseId: string, note?: string, rt = this.main): Promise<ActionResult> {
+    rt = await this.runtimeOfSafetyCase(rt.app.id, caseId) ?? rt;
     return this.staffAction(rt, user, "safety", { type: "case", id: caseId }, { safety: "close_case" }, n => n.closeCase(caseId, user.id, note));
   }
 
@@ -8208,6 +8209,7 @@ export class NetworkService implements RuntimeHost {
    * verify:<check>:<pass|fail> on the member, agent_private, provenance "vouched". Audited before and after.
    */
   async verify(user: StaffUser, rt: NetworkRuntime, memberId: MemberId, check: "age" | "liveness", result: "pass" | "fail", note: string, expectedAgeVersion?: string): Promise<ActionResult> {
+    rt = await this.runtimeOfMember(rt.app.id, memberId) ?? rt;
     const base = { actor: user.id, roles: user.roles, action: "safety", targetType: "member" as const, targetId: memberId, mode: "real" as const, app: rt.app.id };
     await this.audit.write({ ...base, at: this.clock.now(), ok: true, detail: { safety: "verify", check, result, note, phase: "requested" } });
     const now = new Date(this.clock.now());
@@ -8239,7 +8241,21 @@ export class NetworkService implements RuntimeHost {
       return 1;
     });
     const r: ActionResult = n === 1 ? { ok: true } : { ok: false, reason: n === -1 ? "age_check_stale" : "unknown_member" };
-    if (r.ok && check === "age" && result === "fail") { const pid = await this.personOfMember(rt, memberId); if (pid) { await this.photos.deleteFor(pid, rt.app.id); await this.dropRatings(pid, rt.app.id); } }
+    if (r.ok && check === "age" && result === "fail") {
+      const pid = await this.personOfMember(rt, memberId);
+      if (pid) {
+        await this.photoRelay.endFor(pid);
+        await this.photos.deleteFor(pid);
+        await this.dropRatings(pid);
+      }
+    }
+    if (r.ok) {
+      if (check === "age") {
+        for (const runtime of this.runtimes.values()) runtime.invalidateSnapshotCache();
+      } else {
+        rt.invalidateSnapshotCache();
+      }
+    }
     await this.audit.write({ ...base, at: this.clock.now(), ok: r.ok, detail: { safety: "verify", check, result, phase: "result", ...(r.ok ? {} : { reason: r.reason }) } }).catch(e => this.log(`[audit] result row failed: ${(e as Error).message}`));
     return r;
   }
@@ -8260,6 +8276,22 @@ export class NetworkService implements RuntimeHost {
     return reports.sort((a, b) => b.at - a.at);
   }
 
+  private async runtimeOfSafetyReport(appId: AppId, reportId: string): Promise<NetworkRuntime | undefined> {
+    for (const r of this.runtimes.values()) {
+      if (r.app.id !== appId) continue;
+      if (await r.readState(n => n.safetyReports().some(report => report.id === reportId))) return r;
+    }
+    return undefined;
+  }
+
+  private async runtimeOfSafetyCase(appId: AppId, caseId: string): Promise<NetworkRuntime | undefined> {
+    for (const r of this.runtimes.values()) {
+      if (r.app.id !== appId) continue;
+      if (await r.readState(n => n.safetyCases().some(c => c.id === caseId))) return r;
+    }
+    return undefined;
+  }
+
   /** The runtimes and member ids of a person, on every app (live memberships). A member from before the platform: this app only. */
   private async membersOfPerson(rt: NetworkRuntime, memberId: MemberId, knownPersonId?: string): Promise<{ personId?: string; members: { rt: NetworkRuntime; memberId: MemberId }[] }> {
     const personId = knownPersonId ?? await this.personOfMember(rt, memberId);
@@ -8275,7 +8307,9 @@ export class NetworkService implements RuntimeHost {
 
   async hold(user: StaffUser, rt: NetworkRuntime, memberId: MemberId, note: string, reportId?: string): Promise<ActionResult & { reach: string }> {
     // The console sends ?app= without a city; the primary hold belongs in the member's runtime.
-    rt = await this.runtimeOfMember(rt.app.id, memberId) ?? rt;
+    rt = await this.runtimeOfMember(rt.app.id, memberId)
+      ?? (reportId !== undefined ? await this.runtimeOfSafetyReport(rt.app.id, reportId) : undefined)
+      ?? rt;
     const origin = { app: rt.app.id, runtime: rt.id };
     const currentPerson = await this.personOfMember(rt, memberId);
     const archivedPerson = !currentPerson && reportId !== undefined
@@ -8327,6 +8361,7 @@ export class NetworkService implements RuntimeHost {
   }
 
   async clearMinor(user: StaffUser, rt: NetworkRuntime, memberId: MemberId, note: string): Promise<ActionResult & { apps: { app: AppId; result: string }[]; reach: string }> {
+    rt = await this.runtimeOfMember(rt.app.id, memberId) ?? rt;
     const all = await this.membersOfPerson(rt, memberId);
     const everywhere = crossAppSafety(user);
     const members = all.members.filter(x => staffSafetySelectsTarget(everywhere, x.rt === rt));
@@ -8366,7 +8401,8 @@ export class NetworkService implements RuntimeHost {
   }
 
   /** Dismiss a report: it no longer keeps the member out of matching. */
-  dismissReport(user: StaffUser, rt: NetworkRuntime, reportId: string, note: string) {
+  async dismissReport(user: StaffUser, rt: NetworkRuntime, reportId: string, note: string): Promise<ActionResult> {
+    rt = await this.runtimeOfSafetyReport(rt.app.id, reportId) ?? rt;
     return this.audited(rt, user, { type: "case", id: reportId }, { safety: "dismiss_report" },
       () => rt.unitOfWork(n => {
         const result = n.dismissReport(reportId, user.id, note);
@@ -8376,6 +8412,7 @@ export class NetworkService implements RuntimeHost {
   }
 
   async ban(user: StaffUser, rt: NetworkRuntime, memberId: MemberId, by: "phone" | "person", note: string, reportId?: string): Promise<ActionResult> {
+    rt = await this.runtimeOfMember(rt.app.id, memberId) ?? rt;
     const personId = await this.personOfMember(rt, memberId);
     const target = { type: "member" as const, id: memberId };
     const admission = stepStaffSafety(initialStaffSafety, {
@@ -8473,6 +8510,7 @@ export class NetworkService implements RuntimeHost {
    * before any link is made; refusals are audited too. Links work for 5 minutes and go through the backend.
    */
   async staffPhotos(user: StaffUser, rt: NetworkRuntime, memberId: MemberId, reason: string): Promise<{ ok: true; photos: { id: string; url: string; expiresAt: number }[] } | { ok: false; reason: string }> {
+    rt = await this.runtimeOfMember(rt.app.id, memberId) ?? rt;
     const base = { actor: user.id, roles: user.roles, action: "read_photos", targetType: "member" as const, targetId: memberId, mode: "real" as const, app: rt.app.id };
     // The photo consent says a person on the safety team looks "only after a report": an open report (or
     // an open safety case) about this member is required, and its id goes in the audit row.
@@ -8529,7 +8567,8 @@ export class NetworkService implements RuntimeHost {
     return refused === undefined ? { ok: true } : { ok: false, reason: refused, changed, failed };
   }
 
-  reportOlderThanStated(user: StaffUser, rt: NetworkRuntime, memberId: MemberId): Promise<ActionResult> {
+  async reportOlderThanStated(user: StaffUser, rt: NetworkRuntime, memberId: MemberId): Promise<ActionResult> {
+    rt = await this.runtimeOfMember(rt.app.id, memberId) ?? rt;
     return this.audited(rt, user, { type: "member", id: memberId }, { safety: "older_than_stated" }, () => rt.unitOfWork(n => n.reportOlderThanStated(memberId, user.id)));
   }
 
@@ -9417,9 +9456,35 @@ export class NetworkService implements RuntimeHost {
         if (resolved === "forbidden") return json({ error: "forbidden" }, 403);
         return resolved === "decided" ? json({ ok: true }) : json({ error: "invitation_review_unavailable" }, 409);
       }
-      const signalReview = await handleAgentSignalReview(req, path, { app: rt.app.id, user, now: () => this.clock.now(), scoped: run => rt.scoped(run),
-        openCases: ids => rt.readState(n => new Map(n.safetyCases().filter(c => c.status !== "closed" && ids.includes(c.memberId)).map(c => [c.memberId as string, c.id]))),
-        ageInDoubt: ids => rt.readState(n => new Set(ids.filter(id => n.ageInDoubt(id as MemberId)))) });
+      const signalReview = await handleAgentSignalReview(req, path, {
+        app: rt.app.id, user, now: () => this.clock.now(), scoped: run => rt.scoped(run),
+        openCases: async ids => {
+          const map = new Map<string, string>();
+          if (!ids.length) return map;
+          for (const r of this.runtimes.values()) {
+            if (r.app.id !== rt.app.id) continue;
+            for (const c of await r.readState(n => n.safetyCases().filter(c => c.status !== "closed" && ids.includes(c.memberId)))) {
+              map.set(c.memberId as string, c.id);
+            }
+          }
+          return map;
+        },
+        ageInDoubt: async ids => {
+          const set = new Set<string>();
+          if (!ids.length) return set;
+          const byRuntime = new Map<NetworkRuntime, string[]>();
+          for (const id of ids) {
+            const owner = await this.runtimeOfMember(rt.app.id, id) ?? rt;
+            let list = byRuntime.get(owner);
+            if (!list) { list = []; byRuntime.set(owner, list); }
+            list.push(id);
+          }
+          for (const [owner, memberIds] of byRuntime) {
+            for (const id of await owner.readState(n => memberIds.filter(memberId => n.ageInDoubt(memberId as MemberId)))) set.add(id);
+          }
+          return set;
+        },
+      });
       if (signalReview) return signalReview;
       if (req.method === "GET" && (path === "/staff/relay/held" || path === "/relay/held")) {
         await this.audit.write({ at: this.clock.now(), actor: user.id, roles: user.roles, action: "read_relay_held", mode: "real", ok: true, app: rt.app.id });
