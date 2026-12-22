@@ -5683,21 +5683,34 @@ export class NetworkService implements RuntimeHost {
           } else {
             const age = await accounts.lowestAge(signedDirect.from, binding.person);
             const minorSignal = await accounts.store.minorSignalOpen(binding.person.id);
-            const safetyHeld = await accounts.hasActiveSafetyHoldOrQuarantine(binding.person.id);
-            const isAdult = !minorSignal && age !== undefined && canBeMatched(age);
-            const [verifyRow] = await tx<{ ok: boolean }[]>`
-              select (
+            const allMemberships = await accounts.store.memberships(binding.person.id);
+            const hasCrossAppReview = allMemberships.some(m => m.state !== "removed" && m.review !== null);
+            const trustHeld = n.trust.level(memberId) === "hold";
+            const ageDoubt = n.ageInDoubt(memberId);
+            const safetyHeld = await accounts.hasActiveSafetyHoldOrQuarantine(binding.person.id)
+              || await accounts.held(signedDirect.from)
+              || trustHeld
+              || hasCrossAppReview;
+            const [verifyRow] = await tx<{ passed: boolean; failed: boolean }[]>`
+              select
                 exists (
                   select 1 from network.facets
                   where app_id = ${rt.app.id} and member_id = ${memberId}
                     and status = 'confirmed' and 'verify:age:pass' = any(tags)
-                ) and not exists (
-                  select 1 from network.facets
-                  where app_id = ${rt.app.id} and member_id = ${memberId}
-                    and status = 'confirmed' and 'verify:age:fail' = any(tags)
-                )
-              ) as ok`;
-            const verifiedIdentity = verifyRow?.ok === true;
+                ) as passed,
+                (
+                  exists (
+                    select 1 from network.facets
+                    where app_id = ${rt.app.id} and member_id = ${memberId}
+                      and status = 'confirmed' and 'verify:age:fail' = any(tags)
+                  ) or exists (
+                    select 1 from platform.teen_age_failures_for_app
+                    where app_id = ${rt.app.id} and member_id = ${memberId}
+                  )
+                ) as failed`;
+            const ageCheckFailed = verifyRow?.failed === true;
+            const isAdult = !minorSignal && !ageDoubt && !ageCheckFailed && age !== undefined && canBeMatched(age);
+            const verifiedIdentity = isAdult && !safetyHeld && verifyRow?.passed === true;
             if (vouchCmd.kind === "status") {
               const status = await this.vouching.getStatusForPerson({
                 personId: binding.person.id,
@@ -8806,7 +8819,9 @@ export class NetworkService implements RuntimeHost {
       const allowed = !held && !banned && !(await this.people.isSuppressed(this.phoneKey(input.from))) && !optedOut;
       return {person, age, allowed, held, banned, optedOut};
     };
+    let freshTurn = false;
     const result = await this.inbox.signed(input, digest, async turn => {
+      freshTurn = true;
       const outcome = await this.inbound({kind: "message", channel: input.channel, messageId: input.messageId, from: input.from, to: input.to,
         ...(input.replyToMessageId !== undefined ? { replyToMessageId: input.replyToMessageId } : {}),
         chatId: input.from, isGroup: false, text: input.text, mediaUrls: [], transport: input.transport, receivedAt: input.receivedAt}, {app: input.app});
@@ -8982,8 +8997,41 @@ export class NetworkService implements RuntimeHost {
       if (handled.reason === "member_vouch" && handled.replies.length) {
         const memberId = handled.memberId;
         const rt = handled.app && memberId ? await this.runtimeOfMember(handled.app, memberId) : undefined;
-        const binding = rt && memberId && await rt.scoped(tx => memberCommandOwner(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: input.from }));
-        if (!binding || !binding.member) return json({ error: "turn_vouch_account_changed", retryable: false }, 409);
+        const runtimeState = !freshTurn && rt && memberId ? await rt.readState(n => ({
+          ageDoubt: n.ageInDoubt(memberId),
+          trustHeld: n.trust.level(memberId) === "hold",
+        })) : undefined;
+        const personId = rt && memberId && (freshTurn || (runtimeState && !runtimeState.ageDoubt && !runtimeState.trustHeld))
+          ? await rt.scoped(async tx => {
+            const accounts = this.accountsFor(tx);
+            const binding = await memberCommandOwner(tx, accounts, { app: rt.app, memberId, e164: input.from });
+            if (!binding?.member) return undefined;
+            if (!freshTurn) {
+              const allMemberships = await accounts.store.memberships(binding.person.id);
+              if (allMemberships.some(m => m.state !== "removed" && m.review !== null)) return undefined;
+              if (await accounts.hasActiveSafetyHoldOrQuarantine(binding.person.id)) return undefined;
+              if (await accounts.store.minorSignalOpen(binding.person.id)) return undefined;
+              const [failRow] = await tx<{ failed: boolean }[]>`
+                select (
+                  exists (
+                    select 1 from network.facets
+                    where app_id = ${rt.app.id} and member_id = ${memberId}
+                      and status = 'confirmed' and 'verify:age:fail' = any(tags)
+                  ) or exists (
+                    select 1 from platform.teen_age_failures_for_app
+                    where app_id = ${rt.app.id} and member_id = ${memberId}
+                  )
+                ) as failed`;
+              if (failRow?.failed) return undefined;
+              const age = await accounts.lowestAge(input.from, binding.person);
+              if (age === undefined || !canBeMatched(age)) return undefined;
+            }
+            return binding.person.id;
+          })
+          : undefined;
+        if (!personId || (!freshTurn && await this.personHasRuntimeHold(personId))) {
+          return json({ error: "turn_vouch_account_changed", retryable: false }, 409);
+        }
       }
       if (handled.reason === "membership_status" && handled.replyKind === "reply" && handled.replies.length) {
         const memberId = handled.memberId;
@@ -9299,6 +9347,9 @@ export class NetworkService implements RuntimeHost {
       }
       if (req.method === "POST" && path === "/vouching/revoke-abuse") {
         const no = need(["admin", "safety"]); if (no) return no;
+        if (!crossAppSafety(user)) {
+          return json({ ok: false, code: "forbidden", error: "needs role safety@* or admin@*" }, 403);
+        }
         const b = (await body(req) ?? {}) as Record<string, unknown>;
         const targetMemberId = typeof b.memberId === "string" ? b.memberId.trim() : "";
         const reason = typeof b.reason === "string" ? b.reason.trim() : "";
