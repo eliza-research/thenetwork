@@ -1879,7 +1879,7 @@ test("a visitor can ask for a plan after signup prompts and a member can get hel
     return (await response.json() as { replies: string[] }).replies.join(" ");
   };
   for (const text of ["JOIN NETWORK", "hello", "hi"]) await say(text);
-  expect(await say("PLAN FOR ME")).toMatch(/photo walk/i);
+  expect(await say("PLAN FOR ME")).toMatch(/local public events|solo hour/i);
   expect(await service.accounts.personFor(phone)).toBeFalsy();
   expect(await say("Ari, 30")).toContain("FRIENDSHIP");
   expect(await say("How can I contact support?")).toContain("HELP");

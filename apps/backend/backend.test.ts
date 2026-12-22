@@ -136,7 +136,7 @@ describe("config", () => {
       staffTokenShort: [{ NETWORK_SERVICE_TOKENS: `admin@*:${"a".repeat(40)},reviewer@love:${"r".repeat(31)}` }, /every NETWORK_SERVICE_TOKENS token/],
       publicEventsLoginMissing: [{ NETWORK_PUBLIC_EVENTS_DATABASE_URL: undefined }, /NETWORK_PUBLIC_EVENTS_DATABASE_URL/],
       turnSecretReused: [{ SERVICE_TURN_SECRET: "a".repeat(40) }, /not also a NETWORK_SERVICE_TOKENS token/],
-      modelProviderMissing: [{ SURPLUS_API_KEY: undefined, OPENAI_API_KEY: undefined }, /JUDGE_PROVIDER and RECOMMENDER_PROVIDER need an API key \(SURPLUS_API_KEY or OPENAI_API_KEY\)/],
+      modelProviderMissing: [{ SURPLUS_API_KEY: undefined, OPENAI_API_KEY: undefined }, /JUDGE_PROVIDER and RECOMMENDER_PROVIDER need an API key \(SURPLUS_API_KEY, OPENAI_API_KEY, or CEREBRAS_API_KEY\)/],
       devSwitchSet: [{ PLATFORM_DEV_CONSOLE_OTP: "1" }, /unset PLATFORM_DEV_CONSOLE_OTP \(dev only\)/],
     };
     for (const environment of ["staging", "production"]) {

@@ -276,7 +276,10 @@ const REASONS_FOR: Record<SaidName, readonly JudgeReasonCode[]> = {
 class ReplyRefused extends Error {}
 
 class StrictObject {
-  constructor(readonly fields: ReadonlyMap<string, StrictValue>) {}
+  readonly fields: ReadonlyMap<string, StrictValue>;
+  constructor(fields: ReadonlyMap<string, StrictValue>) {
+    this.fields = fields;
+  }
 }
 type StrictValue = string | number | boolean | null | readonly StrictValue[] | StrictObject;
 
@@ -285,7 +288,10 @@ const JSON_ESCAPES: Record<string, string> = { "\"": "\"", "\\": "\\", "/": "/",
 
 class StrictReader {
   private at = 0;
-  constructor(private readonly text: string) {}
+  private readonly text: string;
+  constructor(text: string) {
+    this.text = text;
+  }
 
   document(): StrictValue {
     this.space();

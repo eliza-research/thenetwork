@@ -61,7 +61,7 @@ export function memberQuestion(text: string) {
 /** These answers contain no membership facts. Never list signups, even for another member. */
 export function publicNetworkAnswer(kind: NonNullable<ReturnType<typeof memberQuestion>>["kind"]) {
   if (kind === "phone") return "Text CHANGE NUMBER here. The browser will ask you to verify both numbers before it moves your account.";
-  if (kind === "solo") return "Try a short photo walk in daylight. Pick a familiar public route, find three details in the same color and make a small photo story. No one else needs to join.";
+  if (kind === "solo") return "Tell me your city for local public events and neighborhood spots, or try a relaxed solo hour at a nearby park, cafe, or museum. No one else needs to join.";
   if (kind === "age") return "I use your birthday to check age eligibility and protect younger people. You can skip signup and ask for a solo plan.";
   if (kind === "privacy") return "Your profile isn’t public. I use your choices to suggest plans and ask before an introduction. I won’t give out your number just because you joined.";
   if (kind === "support") return "For account help, a data export or deletion, text HELP to get our support address. Keep codes and passwords out of this thread.";

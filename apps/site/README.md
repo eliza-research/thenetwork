@@ -22,19 +22,19 @@ brands: the tokens are in `packages/design-system` and the React components are 
 
 | App | Site | Dev port | Join |
 |---|---|---|---|
-| `ntwrk` | ntwrk.party | 5101 | Invite-only. Join through the agent skill with an invitation, or by text. No `/join` page. |
-| `love` | slop.date | 5102 | Open. 13+ join; matching and photos 18+ only. Join through the agent skill or by text. No `/join` page. |
-| `career` | peon.biz | 5103 | Open. 13+ join; matching 18+ only. The only site with a browser join page (`/join`). |
-| `friendship` | friends.help | 5104 | Open. 13+ join; matching and group plans 18+ only. Join through the agent skill or by text. No `/join` page. |
+| `ntwrk` | ntwrk.party | 5101 | Open. 18+ at v1 launch (`NETWORK_ALLOW_MINORS=0`). Join via agent skill, iMessage, `/join`, and optional 1-tap Google `/connect`. |
+| `love` | slop.date | 5102 | Open. 18+ only for join, matching, and photos. Join via agent skill, iMessage, `/join`, and optional `/connect`. |
+| `career` | peon.biz | 5103 | Open. 18+ at v1 launch. Join via agent skill, iMessage, `/join`, and optional `/connect`. |
+| `friendship` | friends.help | 5104 | Open. 18+ at v1 launch (`NETWORK_ALLOW_MINORS=0`). Join via agent skill, iMessage, `/join`, and optional `/connect`. |
 
-Ages on the pages equal the platform registry (`packages/platform/src/apps.ts` `minJoinAge`,
-`minMatchAge`); a test checks it. Members aged 13 to 17 are never matched or introduced.
+Ages on the pages follow the active launch age policy (`packages/network/src/age-launch-policy.ts`,
+default 18+ adults-only at v1 launch; 13–17 verified friendship only when `NETWORK_ALLOW_MINORS=1`).
 
 ## Layout
 
 - The pages: `apps/site` prerenders each page of each site from the shared components in `packages/ui`
-  with the brand record of the site. Each site has the landing page (`index.html`), `privacy.html`,
-  `terms.html` and `404.html`. Only peon.biz also has `join.html`. There is no guidelines, support or
+  with the brand record of the site. Each site has the landing page (`index.html`), `join.html`,
+  `connect.html`, `privacy.html`, `terms.html` and `404.html`. There is no guidelines, support or
   safety page. No site has its own HTML, CSS or logo file: the favicon is the brand mark (`BrandMark`)
   in the brand tokens of `packages/design-system`.
   The SMS terms are a section of the terms page (`terms.html#sms`). The footer of each page links Privacy, then Terms.
