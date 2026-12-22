@@ -34,7 +34,7 @@ export function memberQuestion(text: string) {
     return { kind: "privacy", namedNetwork: false } as const;
   if (/^(?:how (?:can|do) i (?:contact support|export my data|get a copy of my data)|can i get a copy of my data|i (?:just )?want to talk to a human(?: about work)?)$/.test(words))
     return { kind: "support", namedNetwork: false } as const;
-  if (/^(?:what did i join|am i (?:a member|in(?: the network)?)|(?:can you tell me )?which apps (?:i am|am i) (?:already )?in)$/.test(words))
+  if (/^(?:what did i join|am i (?:a member|in(?: the network)?|signed up(?: for the network)?)|(?:can you tell me )?which apps (?:i am|am i) (?:already )?in)$/.test(words))
     return { kind: "membership", namedNetwork: words.includes("network") } as const;
   if (/^(?:when (?:can|will) you introduce me|when (?:can|will) i (?:be matched|get a match)|are there (?:any )?matches)$/.test(words))
     return { kind: "status", namedNetwork: false } as const;
