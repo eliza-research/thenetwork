@@ -30,7 +30,7 @@ describe("traits stated before their cue", () => {
     const p = extractLoveProfile(["Artsy and creative, that's how friends describe me"]);
     expect(p.typeSelf).toBeDefined();
     expect(p.typeSelf!.value.some(v => v === 1)).toBe(true);
-    const w = extractLoveProfile(["Adventurous and artsy, that's my type"]);
+    const w = extractLoveProfile(["Adventurous and artsy is the kind of person i click with"]);
     expect(w.typeWants).toBeDefined();
     expect(w.typeWants!.value.some(v => v === 1)).toBe(true);
   });
