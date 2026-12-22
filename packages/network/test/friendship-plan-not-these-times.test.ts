@@ -7,7 +7,8 @@ describe("not these times whole-offer rejection", () => {
     { key: "b", start: 3000, end: 4000, label: "Sunday 7pm" },
   ];
   it("reads not these times / both don't work as whole-offer no", () => {
-    for (const body of ["not these times", "not those times", "both don't work", "both days don't work"]) {
+    for (const body of ["not these times", "not those times", "both don't work", "both days don't work",
+      "no time works", "no times work", "sorry, no time works", "no times work for me"]) {
       expect(parseFriendshipPlanTimeReply(body, offered)).toEqual({ answer: "no", picks: [] });
     }
   });
@@ -17,5 +18,6 @@ describe("not these times whole-offer rejection", () => {
       answer: "yes", picks: [{ start: 3000, end: 4000 }],
     });
     expect(parseFriendshipPlanTimeReply("not these times, what about tomorrow?", offered).answer).toBe("unclear");
+    expect(parseFriendshipPlanTimeReply("no time works, what about tomorrow?", offered).answer).toBe("unclear");
   });
 });
