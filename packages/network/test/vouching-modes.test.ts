@@ -3,6 +3,7 @@ import {
   ALL_VOUCHING_MODES,
   DEFAULT_VOUCHING_CONFIGS,
   VouchingPrototypeStore,
+  computeVouchAllowance,
   isVouchingMode,
 } from "../src/vouching-modes.ts";
 
@@ -218,5 +219,59 @@ describe("parallel vouching prototypes (all 3 modes side-by-side)", () => {
     store.setMode("strict_vouch_only");
     const strictRanked = store.rankCandidates(["open-1", "verified-1", "vouched-1", "seed-1"]);
     expect(strictRanked.map(r => r.memberId)).toEqual(["seed-1", "vouched-1"]);
+  });
+
+  test("non-finite counts never yield a NaN allowance that slips past the issue gate", () => {
+    const store = new VouchingPrototypeStore({ mode: "two_tier_vouch_or_verify" });
+    // A NaN clean-meetup count must not unlock vouching or poison the totals:
+    // NaN < minNeeded and NaN remaining < 1 are both false, so an unsanitized
+    // NaN would read as eligible with unlimited remaining vouches.
+    store.registerMember({ memberId: "nan-meetups", verifiedIdentity: true, cleanMeetups: Number.NaN });
+    store.registerMember({ memberId: "friend-1" });
+    expect(store.getMember("nan-meetups")!.cleanMeetups).toBe(0);
+    expect(store.allowanceOf("nan-meetups")).toMatchObject({
+      eligibleToVouch: false,
+      ineligibleReason: "needs_clean_meetup",
+      earnedFromMeetups: 0,
+      remaining: 0,
+    });
+    expect(store.issueVouch({ voucherId: "nan-meetups", voucheeId: "friend-1" })).toEqual({
+      ok: false,
+      error: "voucher_not_eligible",
+    });
+
+    // Recording a non-finite meetup count credits nothing.
+    expect(store.recordCleanMeetup("nan-meetups", Number.NaN)).toBeNull();
+    expect(store.recordCleanMeetup("nan-meetups", Number.POSITIVE_INFINITY)).toBeNull();
+    expect(store.getMember("nan-meetups")!.cleanMeetups).toBe(0);
+
+    // A NaN seed allowance reads as unset (the mode default), not NaN remaining.
+    store.registerMember({ memberId: "nan-seed", isSeedVoucher: true, seedAllowance: Number.NaN });
+    const seedAllowance = store.allowanceOf("nan-seed")!;
+    expect(seedAllowance.baseAllowance).toBe(
+      DEFAULT_VOUCHING_CONFIGS.two_tier_vouch_or_verify.seedVoucherAllowance,
+    );
+    expect(Number.isFinite(seedAllowance.remaining)).toBe(true);
+
+    // A NaN slash count on a stored record cannot poison the breakdown either.
+    const slashed = computeVouchAllowance(
+      {
+        memberId: "slashed-nan",
+        isAdult: true,
+        verifiedIdentity: true,
+        isSeedVoucher: false,
+        cleanMeetups: 2,
+        banned: false,
+        safetyHold: false,
+        vouchingRevoked: false,
+        abuseStrikesAsVoucher: 0,
+        slashedVouches: Number.NaN,
+        joinedAt: 0,
+      },
+      [],
+      new Map(),
+      "two_tier_vouch_or_verify",
+    );
+    expect(slashed).toMatchObject({ slashed: 0, totalGranted: 3, remaining: 3 });
   });
 });
