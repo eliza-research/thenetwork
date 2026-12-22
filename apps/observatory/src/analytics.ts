@@ -484,7 +484,17 @@ export function buildAnalyticsEngineFromState(
     });
   }
 
-  engine.ingestEvents(extras.funnelEvents?.length ? [...extras.funnelEvents, ...events] : events);
+  const seenEventIds = new Set<string>();
+  engine.ingestEvents(
+    (extras.funnelEvents?.length ? [...extras.funnelEvents, ...events] : events).filter(e => {
+      // The same funnel event listed twice (a re-read page, a merged source)
+      // is one funnel step, by its eventId; distinct ids still count.
+      if (typeof e.eventId !== "string" || !e.eventId) return true;
+      if (seenEventIds.has(e.eventId)) return false;
+      seenEventIds.add(e.eventId);
+      return true;
+    }),
+  );
   engine.ingestMembers(members);
   engine.ingestOutreach(extras.outreach?.length ? [...extras.outreach, ...outreach] : outreach);
 
