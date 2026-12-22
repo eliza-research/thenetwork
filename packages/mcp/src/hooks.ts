@@ -426,7 +426,8 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
       const e164 = await ownerE164(personId, key);
       if (!e164) return "on_hold";
       const m = await p.store.getMembership(personId, app.id);
-      const held = m && m.state !== "removed" && m.state !== "invited" ? await p.memberHeld?.(app.id, m.memberId) : false;
+      const safetyHeld = await p.accounts.hasActiveSafetyHoldOrQuarantine(personId).catch(() => true);
+      const held = safetyHeld || (m && m.state !== "removed" && m.state !== "invited" ? await p.memberHeld?.(app.id, m.memberId) : false);
       const optedOut = resolveConsent(await p.store.lastConsent(e164, app.id)) === "opted_out";
       return publicStatus(m?.state, m?.review ?? (held ? "hold" : null), optedOut);
     },
