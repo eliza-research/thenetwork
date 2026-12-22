@@ -64,3 +64,8 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("audience ice cream makers with article/possessive do not set the category", () => {
+  expect(parseGigPosting("post a gig: need a helper for the ice cream makers").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for my ice cream makers").category).toBeUndefined();
+});
