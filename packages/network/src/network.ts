@@ -9426,16 +9426,21 @@ export class ConsentNetwork implements NetworkUnderTest {
     return crewMemberWindowAvailable(this.inNyc(member.id, slot.start, slot.end), !this.bookedNear(member.id, slot.start), statedAllows);
   }
 
-  /**
-   * Crew sessions (plans ask 8): weekly, same time and place, each session opt-in and reviewed like
-   * any plan; the host rotates; the Network hands the crew off after 3 sessions reach feedback.
-   */
-  private crewSessions(now: number) {
+  /** spec/crewOffer.md, "An offer resolves after every reply or once more than three days pass": every tick, not only the daily plan pass. */
+  private expireCrewOffers(now: number) {
     for (const offer of this.crewOffers) {
       if (offer.resolved) continue;
       const next = stepCrewOffer(crewOfferState(offer), { type: "expireCrewOffer", elapsedMs: now - offer.at });
       if (next.phase === "Resolved") this.resolveCrew(offer);
     }
+  }
+
+  /**
+   * Crew sessions (plans ask 8): weekly, same time and place, each session opt-in and reviewed like
+   * any plan; the host rotates; the Network hands the crew off after 3 sessions reach feedback.
+   */
+  private crewSessions(now: number) {
+    this.expireCrewOffers(now);
     let world: EngineWorld | undefined;
     for (const crew of this.crews) {
       // spec/opportunityLifecycle.md, "A minor signal ends the recurring plans that the minor knows"
@@ -9567,6 +9572,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (this.lastPlanRunDay !== p.day) this.lastPlanRunDay = p.day;
       this.crewSessions(now);
     }
+    if (this.plansOn()) this.expireCrewOffers(now);
     this.inlineJudgeStep(now);
   }
 
