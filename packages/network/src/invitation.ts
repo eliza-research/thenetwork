@@ -46,7 +46,7 @@ const namedVouch = new RegExp(
 );
 const requestBeforeVouch = /^(?:please\s+)?(?:invite|i (?:want|would like) to invite|i['’]d like to invite|(?:can|could|would) you (?:please )?invite|(?:please )?send me an invite link for|(?:i (?:want|would like)|i['’]d like) an invite(?: link)? for|(?:can|could) i (?:get|have) an invite(?: link)? for|get me an invite(?: link)? for)\s*$/i;
 const requestAfterVouch = /(?:^|,\s*|\band\s+)(?:can|could|would) you (?:please )?invite (?:them|her|him)\s*$/i;
-const restOfRequest = /^(?:to (?:the network|join)\b)?(?:\s*(,\s*)?please)?$/i;
+const restOfRequest = /^(?:to (?:the network|join)\b)?(?:\s*(,\s*)?(?:please(?:\s*,?\s*(?:thanks|thank you))?|thanks|thank you))?$/i;
 
 /** A concrete first name coupled to a direct request, with no phone number or third-party profile. */
 export function directInviteVouch(body: string, purpose: "request" | "privacy" = "request"): Pick<MemberInviteRequest, "firstName" | "relationship"> | undefined {
