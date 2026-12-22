@@ -43,6 +43,13 @@ test("bare-plural and hiring mail-carrier forms supply the title; refused contra
   }
 });
 
+test("counted hiring mail carrier forms", () => {
+  expect(isGigCommand("hiring two mail carriers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring 2 mail carriers in Brooklyn, $50/hr")).toBe(true);
+  expect(parseGigPosting("hiring two mail carriers in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+  expect(parseGigPosting("hiring 2 mail carriers in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+});
+
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a handyman in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
