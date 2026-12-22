@@ -248,6 +248,7 @@ const FREE_RE = /(?:\b(?:(?<!-)free\b(?!\s+(?:delivery|parking|wi-?fi|breakfast|
 const EXPLICIT_FREE_RE = /^(?:(?:list(?:ing)?|post(?:ing)?|offer(?:ing)?)\s+(?:(?:a|an|my|our|this|that)\s+)?)?(?:free\b(?!\s+weights?\b)|giving\s+away\b|curb\s+alert\b|no\s+charge\b)|\b(?:giving\s+away|curb\s+alert|no\s+charge)\b/i;
 const FREE_PERK_RE = /\b(?<!-)free\s+(?:delivery|parking|wi-?fi|breakfast|shipping)\b/i;
 const TICKET_LEAD_RE = /^(?:(?:list|post|offer(?:ing)?|sell(?:ing)?|giving\s+away|free|iso|in\s+search\s+of|wanted|looking\s+for)\s+)?(?:(?:my|our|a|an|one|two|\d+)\s+)?(?:(?:spare|extra|face\s+value)\s+)?(?:(?:concert|show|movie|festival|event)\s+)?(?:tickets?|concert\s+pass|festival\s+pass|spare\s+seat|plus[\s-]?one)\b/i;
+const HOUSING_RENT_PRICE_RE = /(?:\$\s*\d[\d,]*(?:\.\d{1,2})?|\b\d[\d,]*(?:\.\d{1,2})?\s+dollars?)\s*(?:\/\s*mo(?:nth)?\b|\bper\s+mo(?:nth)?\b)/i;
 const SPLIT_COST_RE = /\b(?:split(?:ting)?\s+(?:the\s+)?(?:cost|court|studio|space|block|tab|rental)|group\s+buy)\b/i;
 const PRICE_AMOUNT = String.raw`\d+(?:,\d{3})*(?:\.\d{1,2})?|\.\d{1,2}`;
 const PRICE_RE = new RegExp(String.raw`\$\s*(${PRICE_AMOUNT})(k)?(?![.,]\d)\b|(?<![\w$.,+-])(${PRICE_AMOUNT})\s+dollars?\b`, "i");
@@ -294,8 +295,10 @@ function classifyCategoryAndSub(text: string, isSpareSeat: boolean, isSwap: bool
   if (/\b(?:parking\s+spot|garage\s+spot|storage\s+(?:unit|space))\b/.test(lower)) {
     return { category: "housing", subCategory: "housing_parking" };
   }
+  const hasHousingAptCue = /\b(?:apartment|1br|2br|studio\s+apt)\b/.test(lower);
+  const hasHousingOfferSignal = HOUSING_RENT_PRICE_RE.test(text) || !checkFhaCompliance(text, "housing_apt").ok;
   if (/\b(?:lease\s+takeover|(?:apartment|flat|condo)\s+for\s+rent)\b/.test(lower)
-    || (!TICKET_LEAD_RE.test(lower) && /\b(?:apartment|1br|2br|studio\s+apt)\b/.test(lower))) {
+    || (hasHousingAptCue && (!TICKET_LEAD_RE.test(lower) || hasHousingOfferSignal))) {
     return { category: "housing", subCategory: "housing_apt" };
   }
   if (isSpareSeat || /\b(?:tickets?|concert\s+pass|festival\s+pass|spare\s+seat)\b/.test(lower)) {

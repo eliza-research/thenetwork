@@ -125,4 +125,27 @@ describe("parseExchangeCommand housing FHA, anti-scam floor, and priced free-per
       command: { kind: "create", draft: { category: "housing", mode: "swap", priceCents: 0 } },
     });
   });
+
+  test("does not let ticket-lead prefix bypass housing/FHA classification when housing offer signals are present", () => {
+    expect(parseExchangeCommand("Selling a spare concert ticket $45, 1br apartment in Brooklyn $2200/mo, no kids", ctx)).toMatchObject({
+      kind: "refused",
+      reason: "fha_violation",
+    });
+    expect(parseExchangeCommand("Selling a spare concert ticket $45, 1br apartment in Brooklyn $2200/mo", ctx)).toMatchObject({
+      kind: "refused",
+      reason: "price_outlier_scam",
+    });
+    expect(parseExchangeCommand("Selling a spare concert ticket, 1br apartment in Brooklyn $2200/mo", ctx)).toMatchObject({
+      kind: "command",
+      command: { kind: "create", draft: { category: "housing", subCategory: "housing_apt" } },
+    });
+    expect(parseExchangeCommand("Selling a spare concert ticket $45, 1br apartment in Brooklyn, no kids", ctx)).toMatchObject({
+      kind: "refused",
+      reason: "fha_violation",
+    });
+    expect(parseExchangeCommand("Selling 2 concert tickets $45, pickup near my 1br apartment in Brooklyn", ctx)).toMatchObject({
+      kind: "command",
+      command: { kind: "create", draft: { category: "items", subCategory: "items_tickets" } },
+    });
+  });
 });
