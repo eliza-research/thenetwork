@@ -53,6 +53,13 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("Need a body painter?")).toBe(false);
 });
 
+test("never and will-no-longer refusal frames for body painters", () => {
+  expect(parseGigPosting("post a gig: body painters are never needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: body painting is never required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: body painters will no longer be needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: body painters won't ever be required").category).toBeUndefined();
+});
+
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need a painter in Brooklyn, $50/hr").category).toBe("labor_moving");
