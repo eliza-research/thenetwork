@@ -19,9 +19,12 @@ import {
   type City, type CityId, type DomainId, type LaunchCity, type MemberId, type MemberVenuePrefs, type VenuePriceTier, type VenueRecord,
 } from "@thenetwork/core";
 import {
-  careerPack, CAREER_ENGINE_CONFIG, careerSeatCapacity, LOVE_ENGINE_CONFIG, loveProfiles, friendshipPack, FRIENDSHIP_PLANS, makeLovePack, planFromInput,
+  careerPack, CAREER_ENGINE_CONFIG, careerSeatCapacity, LOVE_ENGINE_CONFIG, loveProfiles, friendshipPack, FRIENDSHIP_PLANS, makeLovePack, networkPack, planFromInput,
   type AppPack, type EngineConfigInput, type EngineInput, type PlansConfigInput, type World,
 } from "@thenetwork/engine";
+import type { Scored } from "@thenetwork/engine/src/scoring.ts";
+import { isAnyCareerSeatId, isGigSeatId, seatOwnerOf } from "@thenetwork/engine/src/packs/career/seats.ts";
+import type { MemberVouchAccess, VouchingMode } from "../src/vouching-modes.ts";
 import { classifyYesNo } from "@thenetwork/core";
 import {
   ageBand, applyCorrection, distancePhrase, emptyOnboarding, extractLoveProfile, markAsked,
@@ -37,7 +40,6 @@ import type { AppHooks, AppOnboarding, HookOpp, HookVenue } from "../src/apphook
 import { mustMarks, seatJob, SEAT_COPY } from "../src/jobs.ts";
 import { GIG_COPY } from "../src/gigs.ts";
 import { gigRateAmount } from "@thenetwork/engine/src/packs/career/copy.ts";
-import { isGigSeatId } from "@thenetwork/engine/src/packs/career/seats.ts";
 import { stripCareerTag } from "@thenetwork/engine/src/packs/career/schema.ts";
 import { findCityNeighborhood, km, NEIGHBORHOOD, VENUES } from "../src/geo.ts";
 import { nextAt, tzForCity } from "../src/outreach.ts";
@@ -56,8 +58,91 @@ export interface AppWiring {
   prefs(age: number): { categoriesOptIn: string[]; romanceOptIn: boolean };
 }
 
+export interface VouchingPackPolicy {
+  mode: VouchingMode;
+  accessOf(memberId: MemberId): MemberVouchAccess | undefined;
+}
+
 export interface AppWiringOptions {
   venues?: () => readonly VenueRecord[];
+  vouching?: VouchingPackPolicy;
+}
+
+/**
+ * Wraps an engine `AppPack` with live vouching admission gating and deterministic matching priority
+ * boosts without altering core engine or `ConsentNetwork` modules.
+ *
+ * - Admission gating (`eligibility.memberRules`): in `strict_vouch_only` and `two_tier_vouch_or_verify`,
+ *   waitlisted members (`canEnterMatching === false`) are excluded from matching and plans.
+ *   In `soft_priority_vouch`, all non-blocked adult members remain admitted (`canEnterMatching === true`).
+ * - Priority boosts (`selection.priority` for greedy packs, `selection.assign` for Love): applies the
+ *   average participant `priorityBoost` in per-mille units (+35 seed, +25 vouched, +5 verified in
+ *   `soft_priority_vouch`) while restoring original `Scored` references so proposal logs keep honest scores.
+ */
+export function withVouchingPack(base: AppPack, vouching: VouchingPackPolicy): AppPack {
+  const resolveAccess = (w: World, id: MemberId): MemberVouchAccess | undefined => {
+    const member = w.get(id)?.m;
+    const lookupId = (member && isAnyCareerSeatId(id) ? seatOwnerOf(member) : undefined) ?? id;
+    return vouching.accessOf(lookupId);
+  };
+  const candidateBoostPm = (w: World, participants: readonly MemberId[]): number => {
+    let sum = 0;
+    let count = 0;
+    for (const id of participants) {
+      const access = resolveAccess(w, id);
+      if (!access) continue;
+      sum += access.priorityBoost;
+      count += 1;
+    }
+    return count > 0 ? Math.round(sum / count) : 0;
+  };
+  const vouchingMemberRule = {
+    id: `vouching:${vouching.mode}`,
+    check(w: World, id: MemberId) {
+      const access = resolveAccess(w, id);
+      if (!access || access.canEnterMatching) return null;
+      if (access.tier === "blocked") return "safety_hold";
+      return access.requiresVerification ? "vouch_or_verify_required" : "vouch_required";
+    },
+  };
+  const baseElig = base.eligibility;
+  const baseSel = base.selection;
+  return {
+    ...base,
+    eligibility: {
+      ...baseElig,
+      memberRules: [vouchingMemberRule, ...baseElig.memberRules],
+    },
+    selection: {
+      ...baseSel,
+      priority: (w, values, ctx) => {
+        const merged = new Map<Scored, number>(baseSel.priority?.(w, values, ctx) ?? []);
+        for (const [scored] of values) {
+          const boost = candidateBoostPm(w, scored.c.participants);
+          if (boost !== 0) merged.set(scored, (merged.get(scored) ?? 0) + boost);
+        }
+        return merged;
+      },
+      ...(baseSel.assign ? {
+        assign: (w, scored, ctx) => {
+          const origByBoosted = new Map<Scored, Scored>();
+          const adjusted = scored.map(s => {
+            if (!s.eligible || s.c.exploration) return s;
+            const boostPm = candidateBoostPm(w, s.c.participants);
+            if (boostPm === 0) return s;
+            const copy: Scored = { ...s, score: s.score + boostPm / 1000 };
+            origByBoosted.set(copy, s);
+            return copy;
+          });
+          const res = baseSel.assign!(w, adjusted, ctx);
+          return {
+            ...res,
+            selected: res.selected.map(sel => ({ ...sel, s: origByBoosted.get(sel.s) ?? sel.s })),
+          };
+        },
+      } : {}),
+    },
+  };
 }
 
 const NTWRK_CATEGORIES = ["social", "hobby", "professional", "events", "growth", "help"];
@@ -68,24 +153,28 @@ export type DomainWiringTarget = DomainId | "network" | "ntwrk";
 /** The canonical wiring for one matching domain and city. A new instance each time (packs hold no state, but options are per network). */
 export function domainWiring(domain: DomainWiringTarget, city: CityId = "nyc", opts?: AppWiringOptions): AppWiring {
   const market = asEngineCity(city);
+  const wrap = (pack: AppPack): AppPack => (opts?.vouching ? withVouchingPack(pack, opts.vouching) : pack);
   switch (domain) {
     case "love": {
       const pack = makeLovePack({ verification: { required: false } });
       return {
-        pack, engine: { ...LOVE_ENGINE_CONFIG, cities: [market] }, hooks: loveHooks(pack.options, market, opts?.venues), plans: false,
+        pack: wrap(pack), engine: { ...LOVE_ENGINE_CONFIG, cities: [market] }, hooks: loveHooks(pack.options, market, opts?.venues), plans: false,
         loveStanding: w => new LoveStandings(w, pack.options).validity,
         prefs: age => ({ categoriesOptIn: canBeMatched(age) ? ["romance"] : [], romanceOptIn: canBeMatched(age) }),
       };
     }
     case "career":
       return {
-        pack: careerPack, engine: { ...CAREER_ENGINE_CONFIG, cities: [market] }, plans: false, hooks: careerHooks(),
+        pack: wrap(careerPack), engine: { ...CAREER_ENGINE_CONFIG, cities: [market] }, plans: false, hooks: careerHooks(),
         prefs: () => ({ categoriesOptIn: ["professional"], romanceOptIn: false }),
       };
     case "friendship":
-      return { pack: friendshipPack, engine: { cities: [market] }, plansConfig: FRIENDSHIP_PLANS, prefs: () => ({ categoriesOptIn: ["social", "hobby"], romanceOptIn: false }) };
+      return { pack: wrap(friendshipPack), engine: { cities: [market] }, plansConfig: FRIENDSHIP_PLANS, prefs: () => ({ categoriesOptIn: ["social", "hobby"], romanceOptIn: false }) };
     default:
-      return { prefs: () => ({ categoriesOptIn: NTWRK_CATEGORIES, romanceOptIn: false }) };
+      return {
+        ...(opts?.vouching ? { pack: withVouchingPack(networkPack, opts.vouching) } : {}),
+        prefs: () => ({ categoriesOptIn: NTWRK_CATEGORIES, romanceOptIn: false }),
+      };
   }
 }
 

@@ -15,14 +15,66 @@ export type VouchingMode =
   | "strict_vouch_only"
   | "soft_priority_vouch";
 
+export type NetworkVouchingModeSetting = "off" | VouchingMode;
+
 export const ALL_VOUCHING_MODES: readonly VouchingMode[] = [
   "two_tier_vouch_or_verify",
   "strict_vouch_only",
   "soft_priority_vouch",
 ] as const;
 
+export const ALL_VOUCHING_MODE_SETTINGS: readonly NetworkVouchingModeSetting[] = [
+  "off",
+  ...ALL_VOUCHING_MODES,
+] as const;
+
+/** Default when `NETWORK_VOUCHING_MODE` is unset so legacy tests/boot stay 100% open and unaffected. */
+export const DEFAULT_VOUCHING_MODE_SETTING: NetworkVouchingModeSetting = "off";
+
+/** Recommended launch mode: 100% open join & matching, with deterministic priority boost for vouched members. */
+export const RECOMMENDED_LAUNCH_VOUCHING_MODE: VouchingMode = "soft_priority_vouch";
+
+export type VouchingPolicyEnv = Readonly<Record<string, string | undefined>>;
+
+export interface VouchingPolicySummary {
+  readonly mode: NetworkVouchingModeSetting;
+  readonly enabled: boolean;
+  readonly recommendedLaunchMode: VouchingMode;
+  readonly config: Readonly<VouchingModeConfig> | null;
+}
+
 export function isVouchingMode(value: unknown): value is VouchingMode {
   return typeof value === "string" && (ALL_VOUCHING_MODES as readonly string[]).includes(value);
+}
+
+export function isVouchingModeSetting(value: unknown): value is NetworkVouchingModeSetting {
+  return typeof value === "string" && (ALL_VOUCHING_MODE_SETTINGS as readonly string[]).includes(value);
+}
+
+/**
+ * Parses `NETWORK_VOUCHING_MODE` from environment (`off | soft_priority_vouch | two_tier_vouch_or_verify | strict_vouch_only`).
+ * Defaults to `"off"` when unset or blank; throws on an unrecognized non-empty value so config typos fail fast.
+ */
+export function vouchingModeFromEnv(env: VouchingPolicyEnv = process.env): NetworkVouchingModeSetting {
+  const raw = env.NETWORK_VOUCHING_MODE?.trim().toLowerCase();
+  if (raw === undefined || raw === "") return DEFAULT_VOUCHING_MODE_SETTING;
+  if (isVouchingModeSetting(raw)) return raw;
+  throw new Error(
+    `NETWORK_VOUCHING_MODE must be one of ${ALL_VOUCHING_MODE_SETTINGS.join(", ")} (got ${JSON.stringify(env.NETWORK_VOUCHING_MODE)})`,
+  );
+}
+
+export function vouchingPolicySummary(
+  env: VouchingPolicyEnv = process.env,
+  overrides?: Partial<Record<VouchingMode, Partial<VouchingModeConfig>>>,
+): VouchingPolicySummary {
+  const mode = vouchingModeFromEnv(env);
+  return {
+    mode,
+    enabled: mode !== "off",
+    recommendedLaunchMode: RECOMMENDED_LAUNCH_VOUCHING_MODE,
+    config: mode === "off" ? null : resolveVouchingConfig(mode, overrides?.[mode]),
+  };
 }
 
 export interface VouchingModeConfig {
