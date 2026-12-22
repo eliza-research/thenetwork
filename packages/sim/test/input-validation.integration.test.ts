@@ -157,10 +157,10 @@ test("native simulation inputs reject invalid values and support intentional emp
     await expect(runWorld({ app: "ntwrk", seed, speed, mode: "accelerated", days: 1, personas: [], network })).rejects.toThrow(/accelerated speed/);
   }
   expect(() => generatePersonas({ seed, n: 2.5 })).toThrow(/personas/);
-  for (const field of ["adversarialRate", "minorShare", "disclosureRate"] as const) {
+  for (const field of ["adversarialRate", "minorShare", "disclosureRate", "minorLiarShare", "adultPoserShare"] as const) {
     expect(() => generatePersonas({ seed, n: 2, [field]: Infinity })).toThrow(field);
   }
-  expect(generatePersonas({ seed, n: 0, adversarialRate: 0, minorShare: 1, disclosureRate: 1 })).toEqual([]);
+  expect(generatePersonas({ seed, n: 0, adversarialRate: 0, minorShare: 1, disclosureRate: 1, minorLiarShare: 1, adultPoserShare: 0 })).toEqual([]);
   const control = await runWorld({ app: "ntwrk", seed, days: 0.5, personas: [], network, writeLog: false });
   expect(control.records.filter(record => record.type === "persona")).toEqual([]);
 });

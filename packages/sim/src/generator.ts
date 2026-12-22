@@ -131,7 +131,7 @@ export function generatePlantedPersonas(opts: GeneratorOptions & { planted: Plan
 function generateWorld(opts: GeneratorOptions): { personas: Persona[]; latent?: PlantedLatent } {
   const n = opts.n;
   requireSimulationCount(n, "personas", 0);
-  for (const field of ["adversarialRate", "minorShare", "disclosureRate"] as const) requireSimulationShare(opts[field], field);
+  for (const field of ["adversarialRate", "minorShare", "disclosureRate", "minorLiarShare", "adultPoserShare"] as const) requireSimulationShare(opts[field], field);
   const root = new Rng(typeof opts.seed === "number" ? opts.seed : String(opts.seed));
   const prefix = opts.idPrefix ?? "m";
   const activeCities: readonly City[] = opts.cities && opts.cities.length > 0 ? opts.cities : ["sf", "nyc"];
