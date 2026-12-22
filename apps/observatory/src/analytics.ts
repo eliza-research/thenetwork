@@ -633,7 +633,10 @@ export function exportAnalyticsPayload(data: unknown, format: "json" | "csv"): {
   }
   if (format === "csv") {
     const sqlRes = data as ObservatorySqlResult;
-    const cols = Array.isArray(sqlRes?.columns) ? sqlRes.columns : [];
+    // The same column listed twice (a merged column list) is one column:
+    // a row object holds one value per name, so repeating it only
+    // duplicates the header and every cell under it.
+    const cols = Array.isArray(sqlRes?.columns) ? [...new Set(sqlRes.columns)] : [];
     const rows = Array.isArray(sqlRes?.rows) ? sqlRes.rows : [];
     const lines = [cols.map(escapeCsvCell).join(",")];
     for (const r of rows) {
