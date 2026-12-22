@@ -1922,7 +1922,7 @@ const UNBOUND_CLOCK_BOUNDARY = new RegExp(String.raw`\b(?:after|before|until|til
  * A negation cue earlier in the same clause ("can't do Thursday or Saturday", "not Sunday", "busy
  * Thursday"). "No plans", "no problem", "not sure", "can't wait" and "don't mind" are not refusals.
  */
-const NEG_CUE = /\b(not(?! sure)|can'?t(?! wait)|cannot|couldn'?t|won'?t|wouldn'?t|don'?t(?! mind)|doesn'?t|isn'?t|busy|unavailable|except|neither|nor|no(?! (plans?|problem|prob|probs|worries|worry|rush|pressure|biggie|doubt|stress|sweat|complaints)\b)|nope|nah)\b/;
+const NEG_CUE = /\b((?<!why )not(?! sure)|can'?t(?! wait)|cannot|couldn'?t|won'?t|wouldn'?t|(?<!why )don'?t(?! mind)|doesn'?t|isn'?t|busy|unavailable|except|neither|nor|no(?! (plans?|problem|prob|probs|worries|worry|rush|pressure|biggie|doubt|stress|sweat|complaints)\b)|nope|nah)\b/;
 const NEG_AFTER_BASE = /^\s*(?:(?:one|option|time|slot)\b\s*)?(?:\d{1,2}(?::\d\d)?\s*(?:am|pm)\s*)?(?:(?:is|'s|are|would be|will be)\s+)?(?:out\b|bad\b|busy\b|full\b|packed\b|booked\b|taken\b|no good\b|not (?:good|great|ideal|possible|great)\b|tough\b|rough\b|a no\b|off\b|impossible\b|doesn'?t\b|does not\b|don'?t\b|do not\b|won'?t\b|will not\b|isn'?t\b|is not\b|can'?t\b|cannot\b)/;
 /** A refusal right after the pick: "Thursday doesn't work", "Sunday is out", "the first one is bad". */
 const NEG_AFTER = /^(?:\s*,?\s*neither\b(?:(?:\s+(?:really|just|simply|still|unfortunately|honestly|definitely|absolutely))?\s+(?:does|do|is|are|was|were|will|would|can|could|works?|either)\b(?:\s+for\s+(?:me|us)\b)?(?:\s+at\s+all\b)?(?:\s+either\b)?|(?:\s+(?:really|just|simply|still|unfortunately|honestly|definitely|absolutely)\b)?(?:\s+(?:for\s+(?:me|us)\b|at\s+all\b))?(?:\s+either\b)?(?:\s+too\b)?(?=\s*(?:$|[.,;!?]|\b(?:and|but|so|though|however|nor)\b)))|\s*(?:(?:one|option|time|slot)\b\s*)?(?:\d{1,2}(?::\d\d)?\s*(?:am|pm)\s*)?(?:(?:is|'s|are|would be|will be)\s+)?(?:out\b|bad\b|busy\b|full\b|packed\b|booked\b|taken\b|no good\b|not (?:good|great|ideal|possible|great)\b|tough\b|rough\b|a no\b|off\b|impossible\b|doesn'?t\b|does not\b|don'?t\b|do not\b|won'?t\b|will not\b|isn'?t\b|is not\b|can'?t\b|cannot\b))/;
@@ -2038,7 +2038,7 @@ const ISH_CLOCK_MENTION = /\b(?:around\s+)?(\d{1,2})(?::([0-5]\d))?\s*(?:([ap]m)
 const PROBE_DAY_GROUP = /\b(?:weekdays?|weekends?|weeknights?|during the week)\b/g;
 const RELATIVE_DAY_GROUP = /\b(?:next|last|following)\s+weekends?\b/;
 const DAYPART_MENTION = /\b(mornings?|afternoons?|lunch|evenings?|nights?|after work)\b/g;
-const NAMED_EXCLUSION_RANGE = String.raw`(?:any(?: other)? (?:day(?: of the week)?|time)|anytime|(?:any|every)thing(?: else)?|(?:all|every|each) (?:days?|times?)|(?<!(?:n't|\bnot)\s+(?:[a-z']+\s+){0,2})(?:(?:any|all) of (?:them|those|these)|any(?: one)?)|all|whichever|whatever)`;
+const NAMED_EXCLUSION_RANGE = String.raw`(?:any(?: other)? (?:day(?: of the week)?|time)|anytime|(?:any|every)thing(?: else)?|(?:all|every|each) (?:days?|times?)|all (?:two|three|four)|(?<!(?:n't|\bnot)\s+(?:[a-z']+\s+){0,2})(?:(?:any|all) of (?:them|those|these)|any(?: one)?)|all|whichever|whatever)`;
 const DAYPART_EXCLUSION = /\b(?:any|every|each)\s+(morning|afternoon|evening|night)s?\s+but\s+(?:(?:on|this|that)\s+)*/;
 const NAMED_EXCLUSION_HEAD = new RegExp(String.raw`\b(?:${NAMED_EXCLUSION_RANGE} but|${NAMED_TIME_EXCLUSION})$`);
 const NAMED_EXCLUSION_VERB_HEAD = new RegExp(String.raw`\b${NAMED_EXCLUSION_RANGE}\s+(?:works?|will work)\s+(?:but|${NAMED_TIME_EXCLUSION})$`);
@@ -2475,7 +2475,7 @@ const BARE_CLOCK_LEAD = String.raw`(?:at|around|after|before|until|till|by|past|
 const PROBE_ORDINALS: [RegExp, number][] = [
   [probeOrdinal("first|1st|earlier|earliest"), 0], [new RegExp(String.raw`(?<![\d:]|\b${BARE_CLOCK_LEAD}\s+)\b1\b(?!\s*(am|pm|:|\d|of|more|person|hour|min))`, "g"), 0],
   [probeOrdinal("second|2nd|middle"), 1], [new RegExp(String.raw`(?<![\d:]|\b${BARE_CLOCK_LEAD}\s+)\b2\b(?!\s*(am|pm|:|\d|of|more|people|person|hours?|mins?))`, "g"), 1],
-  [probeOrdinal("third|3rd"), 2], [new RegExp(String.raw`(?<![\d:]|\b${BARE_CLOCK_LEAD}\s+)\b3\b(?!\s*(am|pm|:|\d|of|more|people|hours?|mins?))`, "g"), 2], [/\b(?:(?:later|latest)\s+(?:one|option|time|slot)|last\s+(?:one|option|slot))\b/g, -1],
+  [probeOrdinal("third|3rd"), 2], [new RegExp(String.raw`(?<![\d:]|\b${BARE_CLOCK_LEAD}\s+)\b3\b(?!\s*(am|pm|:|\d|of|more|people|hours?|mins?))`, "g"), 2], [/\b(?:(?:later|latest)\s+(?:one|option|time|slot)|last\s+(?:one|option|slot)|the last(?!\s+(?:time|week|month|year|night|day|meeting|event|one|option|slot)\b))\b/g, -1],
 ];
 
 const ORDINAL_POSITION: Readonly<Record<string, number>> = {
@@ -2968,11 +2968,18 @@ export function parseProbeReply(
   const eitherRefusalAt = (m: TimeMention) => refusedElsewhere && (m.day || m.group)
     ? eitherProbeRefusalAt(t, m, mentions, other => matchingOffered(other).some(key => !neg.has(key)))
     : -1;
+  const namedExcluded = new Set<string>();
   let weakOrdinalMissing = false;
+  let ordinalExclusion = false;
   for (const ordinal of ordinals) {
     if (!memberChoiceAt(ordinal.at)) continue;
     const option = options.at(ordinal.index);
     if (!option) weakOrdinalMissing = true;
+    else if (namedExclusionAt(t, ordinal.at)) {
+      ordinalExclusion = true;
+      refuse([option.key]);
+      for (const key of [option.key]) namedExcluded.add(key);
+    }
     else if (ordinal.choiceEnd === undefined || joinedRefusals.has(ordinal)) {
       rememberQualifiedTimeRefusal(ordinal.at, ordinal.end, [option.key]);
       refuse([option.key], clauseAt(t, ordinal.at, ordinal.end - ordinal.at));
@@ -2987,10 +2994,9 @@ export function parseProbeReply(
     individual.add(key);
   }
   const ordinalMissing = ordinalKeys.some(key => key === undefined);
-  let namedExclusion = false, refusedGroup = false, explicitAlternative = false;
+  let namedExclusion = ordinalExclusion, refusedGroup = false, explicitAlternative = false;
   const conditionalUnresolved = new Set<TimeMention>();
   let contradictedExclusion = false;
-  const namedExcluded = new Set<string>();
   const partExclusion = DAYPART_EXCLUSION.exec(t);
   const partExclusionEnd = partExclusion ? partExclusion.index + partExclusion[0].length : -1;
   const requiredPart = partExclusion?.[1] === "night" ? "evening" : partExclusion?.[1];
@@ -3163,6 +3169,19 @@ export function parseProbeReply(
   }
   const bareClocks = [...t.matchAll(UNBOUND_OFFER_CLOCK_GLOBAL)].map(m => { const [h, mm] = m[0].replace(/^(?:at|around)\s+/, "").split(":"); return (Number(h) % 12) * 60 + Number(mm ?? 0); });
   if (bareClocks.length && (!picked.length || picked.some(k => { const o = offered.find(s => s.key === k); return o?.minute === undefined || !bareClocks.includes(o.minute % 720); }))) return { ...unclear, why: "slot" };
+  // A bare clock with no picked time ("7 works for me", "5 works") chooses the offered time at
+  // that clock; a clock no option has, or one two options share, asks again. A plain number up
+  // to the option count is an option number ("2 works"), not a clock.
+  if (!picked.length && c.answer === "yes") {
+    const clocks = [...t.matchAll(/(?<!\b(?:at|around|after|before|until|till|by|past|from|option|that|the)\s+)\b(\d{1,2})(?::([0-5]\d))?\s+(?:works?|sounds (?:good|great|perfect|ok(?:ay)?)|is (?:fine|good|perfect)|for me)\b/g)]
+      .filter(m => m[2] !== undefined || Number(m[1]) > options.length)
+      .map(m => (Number(m[1]) % 12) * 60 + Number(m[2] ?? 0));
+    if (clocks.length) {
+      const matching = offered.filter(o => o.minute !== undefined && clocks.includes(o.minute % 720) && !neg.has(o.key));
+      if (!explicitTimesOnly && matching.length === 1) return explicitYes([matching[0]!.key]);
+      return { ...unclear, why: "slot" };
+    }
+  }
   if (!picked.length && UNBOUND_CLOCK_BOUNDARY.test(t)) return { ...unclear, why: "slot" };
   if (ordinalMissing) return { ...unclear, why: "slot" };
   if (unbound) {

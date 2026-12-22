@@ -557,3 +557,21 @@
 {"text": "claro, por qué no", "answer": "yes", "keys": ["a", "b", "c"]}
 {"text": "no voy por que no puedo", "answer": "no", "keys": []}
 {"text": "dime por qué no", "answer": "no", "keys": []}
+{"text":"Why not Saturday","answer":"yes","keys":["b"]}
+{"text":"why not thursday","answer":"yes","keys":["a"]}
+{"text":"why not sunday then","answer":"yes","keys":["c"]}
+{"text":"why not the first one","answer":"yes","keys":["a"]}
+{"text":"7 works for me","answer":"yes","keys":["a"]}
+{"text":"7 sounds good","answer":"yes","keys":["a"]}
+{"text":"11 works","answer":"yes","keys":["b"]}
+{"text":"2:00 works","answer":"yes","keys":["c"]}
+{"text":"5 works","answer":"unclear","keys":[]}
+{"text":"10:30 works","answer":"unclear","keys":[]}
+{"text":"8 works for me","answer":"unclear","keys":[]}
+{"text":"7:30 works","answer":"unclear","keys":[]}
+{"text":"All of them except the last","answer":"yes","keys":["a","b"]}
+{"text":"All three but Thursday","answer":"yes","keys":["b","c"]}
+{"text":"any of them except the last","answer":"yes","keys":["a","b"]}
+{"text":"all work except the last","answer":"yes","keys":["a","b"]}
+{"text":"whichever except the last","answer":"yes","keys":["a","b"]}
+{"text":"any of them but the last one","answer":"yes","keys":["a","b"]}
