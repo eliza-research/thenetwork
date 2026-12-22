@@ -269,7 +269,12 @@ export function extractMemberDealbreakers(text: string): string[] {
     ?? /(?:^|[.;!\n]\s*)(?:please\s+)?(?:don'?t|do\s+not|never)\s+match\s+me\s+with\s+(.+)/i.exec(normalized)
     ?? /(?:^|[.;!\n]\s*)(?:hard\s+no(?:\s+on)?|what\s+i\s+(?:definitely\s+)?don'?t\s+want(?:\s+is|\s+are)?|things?\s+i\s+(?:definitely\s+)?don'?t\s+want(?:\s+are)?)\s*[:—–-]?\s+(.+)/i.exec(normalized);
   if (!match?.[1]) return [];
-  const rawList = match[1]
+  // The list ends where a contrast clause about the member begins:
+  // "dealbreakers: smokers, but I love dogs" must not save "but I love dogs"
+  // as a dealbreaker. A bare "anything but smokers" has no pronoun clause
+  // after "but", so it is left untouched.
+  const listText = match[1].split(/,?\s+(?:but|however)\s+(?:i|we)\b/i)[0] ?? "";
+  const rawList = listText
     .replace(/\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/gi, "")
     .replace(/\+?\d[\d\s().-]{7,}\d/g, "")
     .split(/(?:[,;\n/]+|\s+\band\b\s+|\s+\bor\b\s+)/i);

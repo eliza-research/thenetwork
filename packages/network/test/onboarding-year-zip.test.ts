@@ -18,7 +18,7 @@ import {
   WEBHOOK_PATH,
   zipHomeOf,
 } from "../service/service.ts";
-import { networkQaCommand } from "../service/member-command.ts";
+import { extractMemberDealbreakers, networkQaCommand } from "../service/member-command.ts";
 import { participationCommand } from "../service/participation-controls.ts";
 import { brandOf, copyFor, ELIZA_NOTICE } from "../src/copy.ts";
 
@@ -200,6 +200,13 @@ describe("simplified adult onboarding: birth year, zip code, domain prefix, and 
     expect(networkQaCommand("what can you do for me?")).toBeUndefined();
     expect(networkQaCommand("Invite my friend Maya")).toBeUndefined();
     expect(networkQaCommand("VOUCH +12125550199")).toBeUndefined();
+
+    // A contrast clause about the member is not a dealbreaker item.
+    expect(extractMemberDealbreakers("Dealbreakers: smokers, but I love dogs")).toEqual(["smokers"]);
+    expect(extractMemberDealbreakers("don't match me with smokers but I do love coffee")).toEqual(["smokers"]);
+    expect(extractMemberDealbreakers("what I don't want is smokers, however I love dogs")).toEqual(["smokers"]);
+    expect(extractMemberDealbreakers("Dealbreakers: no smokers, loud clubs, small talk"))
+      .toEqual(["no smokers", "loud clubs", "small talk"]);
   });
 });
 
