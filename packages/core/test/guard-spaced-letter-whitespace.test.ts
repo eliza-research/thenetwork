@@ -38,6 +38,25 @@ describe("LeakGuard spaced-out letters with wider whitespace", () => {
     expect(findLeaks(text, fact)).toEqual([]);
   });
 
+  test.each([
+    "panel: D. Alvarez, I. Brooks, V. Chen, O. Diaz, R. Ellis, C. Ford, E. Grant attended",
+    "panel: D Alvarez, I Brooks, V Chen, O Diaz, R Ellis, C Ford, E Grant attended",
+    "panel: D.          Alvarez, I.          Brooks, V.          Chen, O.          Diaz attended",
+    "choose d, i, v, o, r, c, or e",
+    "choose d / i / v / o / r / c / e",
+    "options a          b          c          d          e          f          g",
+    "grades:\na          b          c\nd          e          f",
+    "J.          R.          R. Tolkien wrote books",
+  ])("spaced initials lists stay clean: %j", text => {
+    expect(findLeaks(text, vocab)).toEqual([]);
+    expect(findLeaks(text, fact)).toEqual([]);
+  });
+
+  test("bare initials spelling the vocab word still flag (indistinguishable from obfuscation)", () => {
+    expect(findLeaks("initials: D          I          V          O          R          C          E", vocab)).toHaveLength(1);
+    expect(findLeaks("D.          I.          V.          O.          R.          C.          E. Smith attended", vocab)).toHaveLength(1);
+  });
+
   test("long non-matching spaced repetition stays clean", () => {
     expect(findLeaks(`${"a ".repeat(500)}!`, vocab)).toEqual([]);
     expect(findLeaks(`d${" ".repeat(5000)}i v o r c e`, vocab)).toHaveLength(1);
