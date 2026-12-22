@@ -87,4 +87,26 @@ describe.skipIf(!pgAvailable)("submit_profile keeps its own red-line change in t
     expect(profile.red_lines).toEqual(["kosher"]);
     expect(profile.about).toBe(about);
   });
+
+  test("a failed membership re-read does not fail the submission", async () => {
+    const phone = "+12125550174";
+    await join(phone);
+    const t = await token(phone);
+    const about = "I like board games, hiking, and long weekend walks.";
+    const people = service.people as unknown as { getMembership: (...args: unknown[]) => Promise<unknown> };
+    const original = people.getMembership.bind(service.people);
+    let calls = 0;
+    people.getMembership = async (...args: unknown[]) => {
+      calls += 1;
+      // status check, submitProfile load, then the about-save re-read
+      if (calls === 3) throw new Error("transient db failure");
+      return original(...args);
+    };
+    try {
+      expect((await tool(t, "submit_profile", { about })).submitted).toBe(true);
+    } finally {
+      people.getMembership = original as typeof people.getMembership;
+    }
+    expect((await tool(t, "read_profile")).profile.about).toBe(about);
+  });
 });

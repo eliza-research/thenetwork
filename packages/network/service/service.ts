@@ -4709,7 +4709,7 @@ export class NetworkService implements RuntimeHost {
     };
     const trimmedAbout = text.trim().slice(0, 1200);
     if (trimmedAbout && trimmedAbout !== m.profile.about) {
-      const current = await this.people.getMembership(personId, appId) ?? m;
+      const current = await this.people.getMembership(personId, appId).catch(() => null) ?? m;
       await this.people.putMembership({ ...current, profile: { ...current.profile, about: trimmedAbout } }).catch(() => {});
     }
     await this.memberMessage(rt, m.memberId as MemberId, ev, rowId, undefined, undefined, false, undefined, options?.allowOnboardingReply);
