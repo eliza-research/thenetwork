@@ -2220,7 +2220,8 @@ export class NetworkRuntime {
               confidence = excluded.confidence,
               status = 'confirmed',
               valid_to = null,
-              observed_at = excluded.observed_at`;
+              observed_at = excluded.observed_at
+            where network.facets.app_id = ${app}`;
         }
       }
     }

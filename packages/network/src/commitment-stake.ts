@@ -433,10 +433,10 @@ export function createCommitmentStake(input: CreateCommitmentStakeInput): Commit
   };
 }
 
-/** `pledged -> verified_attendance` (idempotent if already verified or released). */
+/** `pledged -> verified_attendance` (idempotent if already verified or released after verified attendance). */
 export function verifyStakeAttendance(record: CommitmentStakeRecord, now: number): StakeTransitionResult {
   if (!assertFiniteTimestamp(now)) return { ok: false, record, error: "invalid_timestamp" };
-  if (record.status === "verified_attendance" || record.status === "released") {
+  if (record.status === "verified_attendance" || (record.status === "released" && record.verifiedAt !== undefined)) {
     return { ok: true, record, changed: false, idempotent: true };
   }
   if (record.status !== "pledged") {
@@ -908,7 +908,7 @@ export class CommitmentStakeLedger {
 
   verifiedAttendeesOf(opportunityId: string): MemberId[] {
     return this.forOpportunity(opportunityId)
-      .filter(s => s.status === "verified_attendance" || s.status === "released")
+      .filter(s => s.verifiedAt !== undefined && (s.status === "verified_attendance" || s.status === "released"))
       .map(s => s.memberId);
   }
 

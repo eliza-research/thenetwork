@@ -349,4 +349,77 @@ describe("Pluggable CommitmentStake rail seam (OFF by default: reputation_only)"
     expect(restored.get("opp-grp", "charlie")).toBeUndefined();
     expect(restored.forOpportunity("opp-grp")).toHaveLength(2);
   });
+
+  test("excused_release no-show is excluded from verifiedAttendeesOf, gets $0 from forfeitures, triggers burn if no real attendees exist, and cannot verifyStakeAttendance", () => {
+    // Case 1: 1 real attendee (alice), 1 excused no-show (bob), 1 unexcused no-show (charlie)
+    const ledger = new CommitmentStakeLedger({
+      mode: "stripe_hold",
+      amountCents: 1000,
+      forfeitPolicy: "split_to_attendees",
+    });
+    ledger.pledge({ opportunityId: "opp-exc-1", memberId: "alice", meetingAt: MEETING_AT, now: MEETING_AT - HOUR });
+    ledger.pledge({ opportunityId: "opp-exc-1", memberId: "bob", meetingAt: MEETING_AT, now: MEETING_AT - HOUR });
+    ledger.pledge({ opportunityId: "opp-exc-1", memberId: "charlie", meetingAt: MEETING_AT, now: MEETING_AT - HOUR });
+
+    // Alice legitimately attends & is released
+    ledger.verifyAttendance("opp-exc-1", "alice", MEETING_AT + 5 * MINUTE);
+    ledger.release("opp-exc-1", "alice", MEETING_AT + 2 * HOUR);
+    // Legitimately verified-and-released attendee remains idempotent on verifyStakeAttendance
+    expect(verifyStakeAttendance(ledger.get("opp-exc-1", "alice")!, MEETING_AT + 3 * HOUR)).toMatchObject({
+      ok: true,
+      changed: false,
+      idempotent: true,
+    });
+
+    // Bob no-shows, disputes, and receives excused_release (verifiedAt remains undefined)
+    ledger.confirmNoShow("opp-exc-1", "bob", MEETING_AT + 20 * MINUTE);
+    ledger.openDispute("opp-exc-1", "bob", MEETING_AT + HOUR, "Medical emergency");
+    const bobExcused = ledger.resolveDispute("opp-exc-1", "bob", MEETING_AT + 2 * HOUR, "excused_release");
+    expect(bobExcused?.ok).toBe(true);
+    expect(ledger.get("opp-exc-1", "bob")!.status).toBe("released");
+    expect(ledger.get("opp-exc-1", "bob")!.verifiedAt).toBeUndefined();
+
+    // verifyStakeAttendance MUST reject an excused_release no-show (not pretend they attended)
+    expect(verifyStakeAttendance(ledger.get("opp-exc-1", "bob")!, MEETING_AT + 3 * HOUR)).toMatchObject({
+      ok: false,
+      error: "invalid_state",
+    });
+
+    // Only Alice is a verified attendee; Bob is excluded!
+    expect(ledger.verifiedAttendeesOf("opp-exc-1")).toEqual(["alice"]);
+
+    // Charlie's forfeited $10.00 goes 100% to Alice ($0 to excused Bob)
+    ledger.confirmNoShow("opp-exc-1", "charlie", MEETING_AT + 20 * MINUTE);
+    const charlieSettled = ledger.settleNoShow("opp-exc-1", "charlie", MEETING_AT + 26 * HOUR);
+    expect(charlieSettled?.ok).toBe(true);
+    if (charlieSettled?.ok) {
+      expect(charlieSettled.record.status).toBe("forfeited_to_attendees");
+      expect(charlieSettled.record.settlement?.payouts).toEqual([{ memberId: "alice", amountCents: 1000 }]);
+      expect(verifySettlementConservation(charlieSettled.record.settlement!)).toBe(true);
+    }
+
+    // Case 2: zero real attendees (bob is excused_release, charlie is unexcused no-show) -> falls back to burn!
+    const ledgerBurn = new CommitmentStakeLedger({
+      mode: "stripe_hold",
+      amountCents: 1200,
+      forfeitPolicy: "split_to_attendees",
+    });
+    ledgerBurn.pledge({ opportunityId: "opp-exc-2", memberId: "bob", meetingAt: MEETING_AT, now: MEETING_AT - HOUR });
+    ledgerBurn.pledge({ opportunityId: "opp-exc-2", memberId: "charlie", meetingAt: MEETING_AT, now: MEETING_AT - HOUR });
+
+    ledgerBurn.confirmNoShow("opp-exc-2", "bob", MEETING_AT + 20 * MINUTE);
+    ledgerBurn.openDispute("opp-exc-2", "bob", MEETING_AT + HOUR, "Transit outage");
+    ledgerBurn.resolveDispute("opp-exc-2", "bob", MEETING_AT + 2 * HOUR, "excused_release");
+
+    expect(ledgerBurn.verifiedAttendeesOf("opp-exc-2")).toEqual([]);
+    ledgerBurn.confirmNoShow("opp-exc-2", "charlie", MEETING_AT + 20 * MINUTE);
+    const burnedRes = ledgerBurn.settleNoShow("opp-exc-2", "charlie", MEETING_AT + 26 * HOUR);
+    expect(burnedRes?.ok).toBe(true);
+    if (burnedRes?.ok) {
+      expect(burnedRes.record.status).toBe("burned");
+      expect(burnedRes.record.settlement?.payouts).toEqual([]);
+      expect(burnedRes.record.settlement?.burnedCents).toBe(1200);
+      expect(verifySettlementConservation(burnedRes.record.settlement!)).toBe(true);
+    }
+  });
 });

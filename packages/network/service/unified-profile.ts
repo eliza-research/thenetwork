@@ -337,7 +337,8 @@ export async function syncSharedProfileToTarget(
         const facetId = `${target.memberId}:nuance:${note.topicKey}`;
         await tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, status, confidence, valid_from, observed_at)
           values (${target.app}, ${facetId}, ${target.memberId}, 'preference', ${note.value}, ${tx.array(note.tags, "TEXT")}, ${note.privacyScope}, 'said', 'chat', 'confirmed', 0.9, ${nowDate}, ${nowDate})
-          on conflict (id) do update set value = excluded.value, tags = excluded.tags, privacy_scope = excluded.privacy_scope, status = 'confirmed', valid_to = null, observed_at = ${nowDate}`;
+          on conflict (id) do update set value = excluded.value, tags = excluded.tags, privacy_scope = excluded.privacy_scope, status = 'confirmed', valid_to = null, observed_at = ${nowDate}
+          where network.facets.app_id = ${target.app}`;
       }
     }
   });
@@ -471,7 +472,8 @@ export async function propagateSharedUpdateToEnabledLanes(
             const facetId = `${m.memberId}:nuance:${note.topicKey}`;
             await tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, status, confidence, valid_from, observed_at)
               values (${m.app}, ${facetId}, ${m.memberId}, 'preference', ${note.value}, ${tx.array(note.tags, "TEXT")}, ${note.privacyScope}, 'said', 'chat', 'confirmed', 0.9, ${nowDate}, ${nowDate})
-              on conflict (id) do update set value = excluded.value, tags = excluded.tags, privacy_scope = excluded.privacy_scope, status = 'confirmed', valid_to = null, observed_at = ${nowDate}`;
+              on conflict (id) do update set value = excluded.value, tags = excluded.tags, privacy_scope = excluded.privacy_scope, status = 'confirmed', valid_to = null, observed_at = ${nowDate}
+              where network.facets.app_id = ${m.app}`;
           }
         }
       }
