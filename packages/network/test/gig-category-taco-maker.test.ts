@@ -44,6 +44,9 @@ test("the worker requested determines the category and count", () => {
   expect(parseGigPosting("post a gig: taco-making isn't needed").category).toBeUndefined();
   expect(parseGigPosting("post a gig: three taco makers in Brooklyn aren't needed").category).toBeUndefined();
   expect(parseGigPosting("post a gig: three taco makers in Brooklyn aren't needed").slots).toBeUndefined();
+  expect(parseGigPosting("post a gig: taco makers in New York City aren't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: taco makers in Brooklyn, NY aren't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: taco makers in New York City are needed").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need three taco makers in Brooklyn")).toMatchObject({ category: "event_staff", slots: 3 });
   expect(parseGigPosting("post a gig: need a taco makerx in Brooklyn, $50/hr").category).toBeUndefined();
   expect(parseGigPosting("post a gig: need taco makingx in Brooklyn, $50/hr").category).toBeUndefined();
