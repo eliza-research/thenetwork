@@ -121,6 +121,12 @@ describe.skipIf(!pgAvailable)("invite-links PostgreSQL state integrity", () => {
       scoped(tx => storeMemberInvitation(tx, app, { tokenHash: issued.tokenHash, inviterMemberId: inviter }, "stranger", at)),
     ).rejects.toThrow(RangeError);
     await expect(
+      scoped(tx => storeMemberInvitation(tx, app, { tokenHash: "", inviterMemberId: inviter }, "friend", at)),
+    ).rejects.toThrow(RangeError);
+    await expect(
+      scoped(tx => storeMemberInvitation(tx, app, { tokenHash: "not-a-hex64-token", inviterMemberId: inviter }, "friend", at)),
+    ).rejects.toThrow(RangeError);
+    await expect(
       scoped(tx => storeMemberInvitation(tx, app, { tokenHash: issued.tokenHash, inviterMemberId: inviter }, "friend", at, undefined, { durationMonths: -1, depth: "well" })),
     ).rejects.toThrow(RangeError);
 

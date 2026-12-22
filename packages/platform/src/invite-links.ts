@@ -77,8 +77,8 @@ export async function storeMemberInvitation(
   tx: SQL, app: AppId, referral: ReferralJoin, relationship: string, now: number,
   expiresAt = now + memberInviteWindowMs, evidence?: Pick<HeldMemberInvitation, "durationMonths" | "depth">,
 ): Promise<void> {
-  if (!referral || typeof referral.tokenHash !== "string") {
-    throw new RangeError("referral.tokenHash must be a string");
+  if (!referral || !isHex64(referral.tokenHash)) {
+    throw new RangeError("referral.tokenHash must be a 64-character lowercase hex digest");
   }
   const inviterMemberId = requireIdentifier(referral.inviterMemberId, "referral.inviterMemberId");
   if (!RELATIONSHIPS.has(relationship as HeldMemberInvitation["relationship"])) {
