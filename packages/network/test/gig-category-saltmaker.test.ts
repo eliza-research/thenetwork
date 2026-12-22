@@ -59,3 +59,16 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("a full-time salaried saltmaker opening is not a gig command", () => {
+  expect(isGigCommand("Hiring a saltmaker, full-time, $80k-$95k, onsite in Brooklyn")).toBe(false);
+  expect(isGigCommand("post a gig: hiring a saltmaker, full-time, $80k-$95k, onsite in Brooklyn")).toBe(true);
+  expect(isGigCommand("hiring a saltmaker in Brooklyn, $50/hr")).toBe(true);
+});
+
+test("a saltmaker refusal with a future auxiliary does not select labor_moving", () => {
+  expect(parseGigPosting("post a gig: saltmakers will not be needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: saltmakers won't be required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a tutor, two salt makers are not required")).toMatchObject({ category: "tutoring" });
+  expect(parseGigPosting("post a gig: need a tutor, two salt makers are not required").slots).toBeUndefined();
+});
