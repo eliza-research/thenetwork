@@ -21,3 +21,12 @@ test("a comma before a photo negation still excludes only the named photo", () =
     kind: "send", result: { pick: "ProposePhotos" }, numbers: [2],
   });
 });
+
+test("negating the only named photo asks again instead of proposing an empty set", () => {
+  expect(readPhotoMessage("send Maya photo 2, not photo 2", ctx)).toMatchObject({
+    kind: "send", result: { pick: "NoMatchingPhoto" }, numbers: [1, 3, 4],
+  });
+  expect(readPhotoMessage("send Maya photos 2 and 3, not photo 3", ctx)).toMatchObject({
+    kind: "send", result: { pick: "ProposePhotos" }, numbers: [2],
+  });
+});
