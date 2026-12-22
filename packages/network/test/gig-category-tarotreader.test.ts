@@ -33,6 +33,17 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("Need a tarot reader?")).toBe(false);
 });
 
+test("review regression cases", () => {
+  expect(parseGigPosting("post a gig: need a tarot card reader in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need a tarot-card reader in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need 2 tarot card readers in Brooklyn, $50/hr")).toMatchObject({ category: "creative", slots: 2 });
+  expect(parseGigPosting("post a gig: need tarot card reading in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need tarot-card readings in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need a tarot card readerx in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no tarot card readers needed").category).toBeUndefined();
+  expect(isGigCommand("need a tarot card reader in Brooklyn, $50/hr")).toBe(true);
+});
+
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need a carpenter in Brooklyn, $50/hr").category).toBe("labor_moving");
