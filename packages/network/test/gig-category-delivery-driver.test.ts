@@ -36,3 +36,8 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("postposed refusal does not assign the category", () => {
+  expect(parseGigPosting("post a gig: delivery drivers are not needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: delivery drivers not needed").category).toBeUndefined();
+});
