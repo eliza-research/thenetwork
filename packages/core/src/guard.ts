@@ -182,6 +182,23 @@ const LEET: Record<string, string> = { "0": "o", "1": "i", "3": "e", "4": "a", "
 // word, and the numeric decimal point (⠨ after digits), literal. A
 // strong groupsign before one keeps its groupsign reading
 // ("⠡⠨⠑" chance, not "child"+"ance"; "⠹⠰⠑" thence).
+// UEB typeform indicators are two cells: a prefix for italic (⠨),
+// bold (⠘), underline (⠸) or script (⠈), then a root for symbol
+// (⠆), word (⠂), passage (⠶) or terminator (⠄), written directly
+// before the text they mark. The symbol root ⠆ folded as its lower
+// groupsign "be" glued to the word, so an italic/bold/underlined/
+// script first letter leaked: "⠨⠆⠙⠊⠧⠕⠗⠉⠑" (italic d + ivorce)
+// folded "bedivorce" and "⠨⠆⠍⠌" folded "bemst", passing every
+// vocabulary check while the ASCII spelling blocks; a symbol
+// indicator inside a word ("⠙⠊⠧⠨⠆⠕⠗⠉⠑") leaked the same way.
+// The word/passage roots folded as ","/literal glued to the word.
+// Strip the indicator pair: its roots never open a final-letter
+// groupsign (⠨⠑ dance), an initial-letter contraction (⠘⠺ word,
+// ⠸⠉ cannot) or a numeric decimal (⠼⠁⠨⠑ is 1.5), so those
+// readings, and lower groupsigns without a typeform prefix
+// (⠆⠇⠕⠝⠛ belong, ⠑⠶⠎ eggs), stay intact. Keeping prevLetter
+// lets a medial indicator join its word, and a following capital
+// sign or shortform still folds ("⠨⠆⠍⠌" is must).
 // In numeric mode the decimal point is ⠨ and a thousands comma (⠂) does not end the
 // number; both broke numeric mode, so "1,042.5" (⠼⠁⠂⠚⠙⠃⠨⠑) folded to "1 jdb e".
 const BRAILLE: Record<string, string> = {
@@ -285,6 +302,7 @@ function brailleToLatin(s: string): string {
     }
     if (c === "⠈" && chars[i + 1] === "⠁") { out += "@"; i++; numeric = false; capNext = false; capsWord = false; prevLetter = false; continue; }
     if (c === "⠸" && chars[i + 1] === "⠤") { out += "_"; i++; numeric = false; capNext = false; capsWord = false; prevLetter = false; continue; }
+    if ("⠨⠘⠸⠈".includes(c) && "⠆⠂⠶⠄".includes(chars[i + 1] ?? "")) { i++; numeric = false; continue; }
     const nextCell = chars[i + 1] ?? "";
     if (!prevLetter && !numeric && !capsWord && !capsPassage && !/[A-Za-z0-9]$/.test(out)) {
       for (const len of [5, 4, 3, 2]) {
