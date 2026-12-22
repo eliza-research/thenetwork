@@ -48,6 +48,18 @@ describe("extractTagsDeterministic negated interest phrases", () => {
     expect(tagOf(bothLiked, "interest:ceramics")?.polarity).toBe("has");
   });
 
+  test("comma stops inheritance, a chained or-list inherits through the list end", () => {
+    const comma = "I'm not really a fan of bouldering, or pottery";
+    expect(bouldering(comma)?.polarity).toBe("avoids");
+    expect(tagOf(comma, "interest:ceramics")?.polarity).toBe("has");
+
+    const chained = "I'm not really a fan of bouldering or pottery or hiking";
+    expect(bouldering(chained)?.polarity).toBe("avoids");
+    expect(tagOf(chained, "interest:ceramics")?.polarity).toBe("avoids");
+    expect(tagOf(chained, "interest:hiking")?.polarity).toBe("avoids");
+    expect(tagOf(chained, "interest:hiking")?.filterMode).toBe("hard");
+  });
+
   test("refused interest drops directed affinity to zero instead of matching", () => {
     const boulderingRec = tagsOf("I love bouldering");
     const potteryRec = tagsOf("I love pottery");
