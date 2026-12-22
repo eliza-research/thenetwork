@@ -163,6 +163,14 @@ export async function careerGigSearchCurrentOwner(tx: SQL, accounts: GigSearchAc
   const binding = await memberCommandOwner(tx, accounts, owner);
   if (!binding?.member || binding.person.id !== locked.id) return false;
   const hold = await currentStaffHold(tx, owner.app.id, binding.person.id);
+  const [restricted] = await tx<{ blocked: boolean }[]>`select (
+    exists (select 1 from platform.person_safety_quarantine where person_id=${binding.person.id} and active=true and cleared_at is null)
+    or exists (select 1 from platform.report_safety_carryovers where person_id=${binding.person.id}::uuid and app_id=${owner.app.id})
+    or exists (select 1 from platform.person_minor_signals where person_id=${binding.person.id}::uuid)
+    or exists (select 1 from platform.age_check_carryovers where person_id=${binding.person.id}::uuid and app_id=${owner.app.id})
+    or exists (select 1 from network.facets where app_id=${owner.app.id} and member_id=${owner.memberId} and source='staff' and status='confirmed' and 'verify:age:fail'=any(tags))
+  ) as blocked`;
+  if (restricted?.blocked) return false;
   return careerSearchOwner(
     owner.app.id,
     true,
