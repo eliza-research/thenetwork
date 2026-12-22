@@ -183,6 +183,14 @@ describe("Site edge telemetry fallback, landing enrichment, SMS & MCP attributio
       homeCity: "nyc",
     });
 
+    // Sentence punctuation typed after the tag still extracts and routes
+    for (const punct of [".", "!", ","]) {
+      const punctuated = extractSmsAttribution(`join slop [ref:${siteTag}]${punct}`);
+      expect(punctuated.cleanedText).toBe("join slop");
+      expect(punctuated.attribution).toMatchObject({ entrySurface: "sms", qrCode: "nyc-vid-a" });
+      expect(keywordApp(`join slop [ref:${siteTag}]${punct}`)).toBe("love");
+    }
+
     // Rejects PII inside compact ref tags
     expect(decodeCompactRefTag("user@example.com")).toBeUndefined();
     expect(decodeCompactRefTag("2125550199")).toBeUndefined();
