@@ -52,6 +52,13 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("Need a trail builder?")).toBe(false);
 });
 
+test("one-word trailbuilder spelling reads as labor_moving", () => {
+  expect(parseGigPosting("post a gig: need a trailbuilder in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need trailbuilders in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: trailbuilders are not needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: trailbuilding is not required").category).toBeUndefined();
+});
+
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
