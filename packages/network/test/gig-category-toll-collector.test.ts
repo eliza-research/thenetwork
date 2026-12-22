@@ -50,5 +50,8 @@ test("other gig categories are unchanged", () => {
 
 test("postposed refusal without copula does not supply category", () => {
   expect(parseGigPosting("post a gig: need 2 tutors, toll collectors not needed").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: toll collectors no longer needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: toll collectors no longer required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need 2 tutors, toll collectors no longer needed")).toMatchObject({ category: "tutoring", slots: 2 });
   expect(parseGigPosting("post a gig: toll collectors not required").category).toBeUndefined();
 });
