@@ -23,7 +23,7 @@ import {
   CITY_TZ, cityTimezone, computeFollowupTimestamp, DAY, directAgreementIdiom, evaluateArrivalRelaySafe, evaluateBackupPivotV2, evaluateContactExternalProspect, evaluateDensityTier,
   evaluateExternalSourcingTrigger, evaluateFollowupSend, evaluateVenueQuarantine, evaluateVenueRedLines, extractMemberRedLines, fromLocal, HOUR, isAppId, isCareerDomain, isCity, isLoveDomain, isDevLoopbackUrl, isFriendshipDomain, isLaunchCity, isLoopbackHostname, isMinor,
   isNameOnlyVenueListing, isOwnCalendarIcsUrl, isVenueAlcoholCentric, isVenueAllAges, isVenueOpenAt, localParts, LeakGuard, MINUTE, pickPrimaryAndBackupVenue, proposeTopOne, quoteStillOpen, rejectAndPivot, rerankTopVenuesWithLLM,
-  seedVenuesForCity, selectWorkIntroChannel, TAG_BY_ID, timeZoneOf, UNDER_MIN_AGE_DECLINE, validAge, venueHardEligible,
+  seedVenuesForCity, selectWorkIntroChannel, TAG_BY_ID, timeZoneOf, UNDER_18_AGE_DECLINE, UNDER_MIN_AGE_DECLINE, validAge, venueHardEligible,
   type ArrivalState, type Category, type City, type CityId, type ContactExternalProspectInput, type DensityTier, type ExternalEventDraft, type ExternalQuorumDecision, type Facet, type Intent,
   type LaunchCity, type LeakOptions, type LLM, type MemberId, type MemberVenuePrefs, type NetworkEvent,
   type ParticipationState, type PivotFilterOptions, type Preferences, type Presence, type PrimaryBackupVenuePick, type Proposal, type ReliabilityEvidence,
@@ -2001,6 +2001,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     if (m.stage === "new") {
       if (body.trim() && !msg.keyword) this.learnFrom(m, body);
+      if (this.turnSilentMcp) return;
       return this.welcome(m);
     }
     if (m.stage === "age" && this.afterAgeQuestion(m, known !== undefined)) return;
@@ -3018,7 +3019,9 @@ export class ConsentNetwork implements NetworkUnderTest {
     const isSpanish = Boolean(inboundBody && isSpanishText(inboundBody));
     const decline = isSpanish
       ? (this.app.brand.underAgeEs ?? underMinAgeDeclineEs(this.app.id === "ntwrk" ? "the Network" : this.app.name, Math.max(13, this.app.minJoinAge)))
-      : (this.app.id === "ntwrk" ? UNDER_MIN_AGE_DECLINE : this.app.brand.underAge);
+      : (this.app.id === "ntwrk"
+        ? (this.app.minJoinAge >= ADULT_AGE ? UNDER_18_AGE_DECLINE : UNDER_MIN_AGE_DECLINE)
+        : this.app.brand.underAge);
     if (currentDanger) this.safetyReply(m, decline, true);
     else this.send(m, decline, { type: "info" }, "safety");
     this.counters.joinDeclined++;

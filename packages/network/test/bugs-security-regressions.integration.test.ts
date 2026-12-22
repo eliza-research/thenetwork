@@ -177,7 +177,7 @@ describe.skipIf(!pgAvailable)("Bugs & security regressions (isolated Postgres)",
     expect(declineRes.status).toBe(200);
     const declinedBody = await declineRes.json() as { reason: string; replies: string[] };
     expect(declinedBody.reason).toBe("membership_status");
-    expect(declinedBody.replies[0]).toMatch(/no specific lane yet/i);
+    expect(declinedBody.replies[0]).toMatch(/no lane turned on yet/i);
     expect(declinedBody.replies[0]).not.toMatch(/solo idea|another service/i);
     expect(await service.people.getPending(service.accounts.phoneHash(declinePhone), "looking_for")).toBeUndefined();
   }, T);

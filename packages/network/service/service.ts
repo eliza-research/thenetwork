@@ -9,7 +9,7 @@ import { SQL } from "@thenetwork/core/runtime/postgres";
 import { signCalendarToken, verifyCalendarToken } from "@thenetwork/core/runtime/calendar-token";
 import { isDeepStrictEqual } from "node:util";
 import {
-  APP_TO_DOMAIN, buildMeetupIcs, buildMemberExpectationScript, buildPostEventExternalInviteMessage, buildQualityGatedNetworkInviteScript, canonicalizeTagInput, checkChildcareOrRideshareBoundary, checkExternalEventT24Quorum, DAY, DEFAULT_MATCHMAKER_REGISTRY, DEFAULT_MODEL, dispatchLumaCancelEvent, dispatchLumaCreateEvent, dispatchLumaUpdateGuestStatus, dispatchMeetupCancelEvent, dispatchMeetupCreateEvent, dispatchMeetupPollRsvps, DOMAIN_LABELS, DOMAIN_TO_APP, evaluateOpportunityRoute, EXTERNAL_PROSPECT_QUALITY_FLOOR, externalDefaultMinInNetwork, formatAnchorOrQuorumCancel, frontierJudgeLLM, getCity, getCityIds, HOUR, isCareerDomain, isCity, isLoveDomain, isDevLoopbackUrl, isFriendshipDomain, isFrontierProvider, isFrontierReviewModel, isLoopbackHostname, isMinor, isTagAllowedInContext, judgeLLM, judgeModelOf, LAUNCH_CITIES, LeakGuard, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, privacyScopeForTag, providerKeyPresent, RealClock, recommenderLLM, scoreExternalProspect, TAG_BY_ID, timeZoneOf, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
+  APP_TO_DOMAIN, buildMeetupIcs, buildMemberExpectationScript, buildPostEventExternalInviteMessage, buildQualityGatedNetworkInviteScript, canonicalizeTagInput, checkChildcareOrRideshareBoundary, checkExternalEventT24Quorum, DAY, DEFAULT_MATCHMAKER_REGISTRY, DEFAULT_MODEL, dispatchLumaCancelEvent, dispatchLumaCreateEvent, dispatchLumaUpdateGuestStatus, dispatchMeetupCancelEvent, dispatchMeetupCreateEvent, dispatchMeetupPollRsvps, DOMAIN_LABELS, DOMAIN_TO_APP, evaluateOpportunityRoute, EXTERNAL_PROSPECT_QUALITY_FLOOR, externalDefaultMinInNetwork, formatAnchorOrQuorumCancel, frontierJudgeLLM, getCity, getCityIds, HOUR, isCareerDomain, isCity, isLoveDomain, isDevLoopbackUrl, isFriendshipDomain, isFrontierProvider, isFrontierReviewModel, isLoopbackHostname, isMinor, isTagAllowedInContext, judgeLLM, judgeModelOf, LAUNCH_CITIES, LeakGuard, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, privacyScopeForTag, providerKeyPresent, RealClock, recommenderLLM, scoreExternalProspect, TAG_BY_ID, timeZoneOf, UNDER_18_AGE_DECLINE, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
   type City, type CityId, type Clock, type DomainId, type ExchangeSubCategory, type ExternalEventDraft, type ExternalEventSource, type ExternalProspectMemberCriteria, type ExternalProspectPlatform, type ExternalProspectRecord, type ExternalRecDomain, type ExternalRecKind, type ExternalSourcingState, type Intent, type LLM, type MemberGender, type MemberId, type MemberWorkModes, type ParticipationState, type PersonaHealthStatus, type Preferences, type StructuredTagRecord, type TagLaneContext, type VenueCategory, type VenuePriceTier, type VenueRecord, type VenueStatus,
 } from "@thenetwork/core";
 import type { BufferedTrajectoryWriter } from "@thenetwork/core/trajectory";
@@ -3765,14 +3765,20 @@ export class NetworkService implements RuntimeHost {
    * has the welcome, so the member gives the missing fields in the conversation.
    */
   // spec/siteEnrollment.md, "The approved profile reaches onboarding and its stated age counts"
-  private async learnJoinProfile(rt: NetworkRuntime, personId: string, e164: string, membership: Membership): Promise<void> {
+  private async learnJoinProfile(
+    rt: NetworkRuntime,
+    personId: string,
+    e164: string,
+    membership: Membership,
+    options: { allowOnboardingReply?: boolean } = {},
+  ): Promise<void> {
     const field = (key: "about" | "neighborhood" | "zip") => {
       const value = membership.profile[key];
       return typeof value === "string" ? value : undefined;
     };
     const text = joinProfileText({ about: field("about"), neighborhood: field("neighborhood"), zip: field("zip") });
     if (!text) return;
-    await this.submitProfile(personId, rt.app.id, e164, text, { allowOnboardingReply: true })
+    await this.submitProfile(personId, rt.app.id, e164, text, { allowOnboardingReply: options.allowOnboardingReply ?? true })
       .catch(e => this.log(`[join] profile not learned (${rt.id}): ${(e as Error).message}`));
   }
 
@@ -5387,8 +5393,8 @@ export class NetworkService implements RuntimeHost {
       }
       if (question.kind === "skip") {
         return regionOn && !paused
-          ? "All good — you're in The Network with no specific lane yet. I'll ping you here when someone is worth your time (double opt-in, nothing shared unless you both say yes). Stick with chat here or add context at https://ntwrk.party/connect for sharper, more unique matches — and jump into friends, dating, or work whenever you're ready."
-          : "All good — you're in The Network with no specific lane yet (double opt-in once introductions open here, nothing shared unless you both say yes). Stick with chat here or add context anytime at https://ntwrk.party/connect, and jump into friends, dating, or work whenever you're ready.";
+          ? "All good — you're in The Network with no lane turned on yet. Say anytime to turn on friends, dating, or work and I'll ping you here with double opt-in intros. Until then, chat about anything here, or add context at https://ntwrk.party/connect for sharper, more unique matches when you're ready."
+          : "All good — you're in The Network with no lane turned on yet. Say anytime to turn on friends, dating, or work once introductions open here (everything is double opt-in). Until then, chat about anything here, or add context at https://ntwrk.party/connect when you're ready.";
       }
       return "No rush — I didn't add a lane yet. Stick with chat here or add context anytime at https://ntwrk.party/connect, and jump into friends, dating, or work whenever you're ready.";
     }
@@ -6644,7 +6650,9 @@ export class NetworkService implements RuntimeHost {
   }
 
   private sendAgeRefusal(rt: NetworkRuntime, to: string, rowId: string): Promise<void> {
-    const body = this.inboundTurn() && rt.app.id === "ntwrk" ? UNDER_MIN_AGE_DECLINE : rt.app.brand.underAge;
+    const body = this.inboundTurn() && rt.app.id === "ntwrk"
+      ? (allowMinorsFromEnv(this.env) ? UNDER_MIN_AGE_DECLINE : UNDER_18_AGE_DECLINE)
+      : rt.app.brand.underAge;
     return this.direct(rt, to, body, `sys:${rowId}`, "compliance");
   }
 
@@ -7001,9 +7009,10 @@ export class NetworkService implements RuntimeHost {
       // Blooio provider_message_ids (bindReplyParents requires replyCount === 1) and
       // real quote-replies to the service offer resolve cleanly via resolveThreadParent.
       const matchingLive = rt.matchingAllowed || (app.id === "ntwrk" && this.anyLaneMatchingLive(homeCity ?? rt.city));
+      const draftAck = activeJoinDraft ? " — got your note." : ".";
       const greeting = matchingLive
-        ? `Hi ${name}, you’re in ${app.name}.`
-        : `Hi ${name}, you’re in ${app.name}. New introductions are paused here right now, though you can still chat anytime.`;
+        ? `Hi ${name}, you’re in ${app.name}${draftAck}`
+        : `Hi ${name}, you’re in ${app.name}${draftAck} New introductions are paused here right now, though you can still chat anytime.`;
       await rt.unitOfWork(async n => {
         n.registerJoined(membership.memberId as MemberId);
         rt.unit.inbound = { id: rowId, member_id: membership.memberId, direction: "inbound", channel: ev.transport === "sms" ? "sms" : "imessage", body: ev.text, status: "received", type: null, opportunity_id: null, proactive: false, system: false, ts: new Date(t) };
@@ -7018,7 +7027,9 @@ export class NetworkService implements RuntimeHost {
       }
     }
     if (activeJoinDraft) {
-      await this.learnJoinProfile(rt, who.id, e164, membership);
+      await this.learnJoinProfile(rt, who.id, e164, membership, {
+        allowOnboardingReply: welcomed.phase !== "JoinedWithLookingFor",
+      });
     }
     return "joined";
   }

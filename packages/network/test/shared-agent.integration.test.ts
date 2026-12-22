@@ -179,7 +179,7 @@ test("a polite refusal closes only the current service question and does not res
   const later = await send("offer-later", "No thanks, not now.");
   expect(later).toMatchObject({ outcome: "handled", app: "ntwrk", reason: "membership_status" });
   expect(later.replies).toHaveLength(1);
-  expect(later.replies[0]).toMatch(/no specific lane yet/i);
+  expect(later.replies[0]).toMatch(/no lane turned on yet/i);
   expect(later.replies[0]).not.toMatch(/\?|Hi Mia|what would you like|tell me|solo idea/i);
   expect(await pending()).toBeUndefined();
   expect(await sql`select app_id from platform.consent_events where e164=${phone} and source='looking_for'`).toHaveLength(0);

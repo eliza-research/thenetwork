@@ -356,6 +356,8 @@ describe.skipIf(!pgAvailable)("simplified onboarding + unified flow + Google sta
     const kid = newPhone();
     expect(await sendText(s, clock, kid, "hi")).toBe("join_asked");
     expect(await sendText(s, clock, kid, "Sam, 2011, 10012")).toBe("under_age");
+    expect(directs.at(-1)!.body).toContain("at least 18");
+    expect(directs.at(-1)!.body).not.toContain("at least 13");
     expect(await memberRow("ntwrk", kid)).toBeUndefined();
   }, T);
 
@@ -500,9 +502,11 @@ describe.skipIf(!pgAvailable)("simplified onboarding + unified flow + Google sta
     expect(danielRow.home_city).toBe("sf");
     expect(danielRow.age).toBe(57);
 
-    // 3. Daniel Turn 3: Skip -> warm Index-style welcome (ZERO "solo idea" dead end!)
+    // 3. Daniel Turn 3: Skip -> warm honest Index-style welcome (ZERO "solo idea" dead end & no overpromise while 0 lanes on!)
     const t3 = expectHandled(await postSigned(daniel, "Skip"));
     expect(t3.replies).toHaveLength(1);
+    expect(t3.replies[0]).toContain("no lane turned on yet");
+    expect(t3.replies[0]).toContain("turn on friends, dating, or work");
     expect(t3.replies[0]).toContain("double opt-in");
     expect(t3.replies[0]).toContain("https://ntwrk.party/connect");
     expect(t3.replies[0]).not.toMatch(/solo idea|another service|friends\.help|slop\.date|peon\.biz/i);
@@ -551,5 +555,35 @@ describe.skipIf(!pgAvailable)("simplified onboarding + unified flow + Google sta
     expect(await memberRow("friendship", odi)).toBeDefined();
     expect(await memberRow("career", odi)).toBeDefined();
     expect(await memberRow("love", odi)).toBeUndefined();
+
+    // 9. Signed 18+ age-refusal copy says "at least 18" (never "at least 13") under NETWORK_ALLOW_MINORS=0
+    const minorSigned = newPhone();
+    await postSigned(minorSigned, "hi");
+    const minorRefusal = expectHandled(await postSigned(minorSigned, "Sam, 2011, 10012"));
+    expect(minorRefusal.replies).toHaveLength(1);
+    expect(minorRefusal.replies[0]).toContain("at least 18");
+    expect(minorRefusal.replies[0]).not.toContain("at least 13");
+    expect(await memberRow("ntwrk", minorSigned)).toBeUndefined();
+
+    // 10. SKILL.md `join network <draft>` emits ONE single bubble on Turn 2 (no competing welcome/question wall, replyIds.length === 1)
+    //     while still saving and learning the member's draft!
+    const taylor = newPhone();
+    const draftT1 = expectHandled(await postSigned(taylor, "join network Looking for coffee chats, climbing buddies, and product builders in SoHo."));
+    expect(draftT1.replies).toHaveLength(1);
+    expect(draftT1.replies[0]).toContain("Got your draft.");
+    const draftT2 = expectHandled(await postSigned(taylor, "Taylor, 1994, 10012"));
+    expect(draftT2.replies).toHaveLength(1);
+    expect(draftT2.replyIds).toHaveLength(1);
+    expect(draftT2.replies[0]).toContain("Hi Taylor, you’re in The Network — got your note.");
+    expect(draftT2.replies[0]).toContain("friends, dating, work, or a mix");
+    expect(draftT2.replies[0]).not.toContain("I'm the Network's agent");
+    expect(draftT2.replies[0]).not.toContain("STOP");
+    expect(styleViolations(draftT2.replies[0]!)).toEqual([]);
+    const [taylorMembership] = await sql<{ about: string | null }[]>`
+      select m.profile->>'about' as about from platform.memberships m
+      join platform.phone_identities ph on ph.person_id = m.person_id
+      where m.app_id = 'ntwrk' and ph.e164 = ${taylor}
+    `;
+    expect(taylorMembership?.about).toContain("climbing buddies");
   }, T);
 });
