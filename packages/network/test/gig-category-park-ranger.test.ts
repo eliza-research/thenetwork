@@ -59,3 +59,10 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("will-no-longer and never park ranger refusals are stripped", () => {
+  expect(parseGigPosting("post a gig: park rangers will no longer be needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: park ranging will no longer be required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: park rangers are never needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: park rangers won't ever be required").category).toBeUndefined();
+});
