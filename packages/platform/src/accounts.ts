@@ -14,22 +14,23 @@
 //    change: a number on hold or a banned person or number never moves, a number that already belongs
 //    to someone is refused, the consent history and the age floor move with the person, and the old
 //    number's sessions end. The phone_changes row (keyed hashes only) is the audit record.
+import { publicAppId } from "../../core/src/types.ts";
 import { randomUUID } from "node:crypto";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import { resolveCity } from "../../core/src/cities.ts";
 import { isCity, LAUNCH_CITIES, type City, type MemberWorkModes } from "../../core/src/types.ts";
 import { DAY } from "../../core/src/clock.ts";
 import {
   hasScopedMembership, initial as accountPrivacyInitial, step as stepPrivacy, verifiedPrivacyOwnerMatches,
-} from "../../core/src/generated/accountPrivacy.ts";
+} from "@thenetwork/core/rules/accountPrivacy";
 import {
   initial as phoneChangeInitial, phoneChangesPerDay, phoneChangeLifetimeMs, phoneChangeWindowMs, step as stepPhoneChange, type PhoneChangeFailure,
-} from "../../core/src/generated/phoneChange.ts";
-import { declineEndsUnboundAccess, joinAgeFieldsValid, joinConsentEvidenceAllowed, joinFailureForgetsMembership, profileJoinAge, signupAccountViewMatches, step as stepEnrollment, typedJoinEntry, type Enrollment } from "../../core/src/generated/siteEnrollment.ts";
-import { browserSignupMemberAllowed } from "../../core/src/generated/oauthBrowserAuthorization.ts";
-import { sessionRowLive } from "../../core/src/generated/webSession.ts";
-import { adultAge, verifiedBrowserBirthMayBeKept } from "../../core/src/generated/memberAge.ts";
-import { canEnableDomain } from "../../core/src/generated/memberDomains.ts";
+} from "@thenetwork/core/rules/phoneChange";
+import { declineEndsUnboundAccess, joinAgeFieldsValid, joinConsentEvidenceAllowed, joinFailureForgetsMembership, profileJoinAge, signupAccountViewMatches, step as stepEnrollment, typedJoinEntry, type Enrollment } from "@thenetwork/core/rules/siteEnrollment";
+import { browserSignupMemberAllowed } from "@thenetwork/core/rules/oauthBrowserAuthorization";
+import { sessionRowLive } from "@thenetwork/core/rules/webSession";
+import { adultAge, verifiedBrowserBirthMayBeKept } from "@thenetwork/core/rules/memberAge";
+import { canEnableDomain } from "@thenetwork/core/rules/memberDomains";
 import { canJoin, MIN_MEMBER_AGE, validAge } from "../../core/src/policy.ts";
 import { getTagNode, isProtectedCulturalFacet, TAG_FACET_TO_SPEC } from "../../core/src/tags/ontology.ts";
 import { type AgeReading, type AgeRecord, ageRecordOf, canJoinApp, effectiveAgeAt, joinAgeCheck, joinBirthDateUsable, lowestAge, readingAge, signupEligibilityAt, type TeenBarReason } from "./age.ts";
@@ -259,6 +260,7 @@ const ATTRIBUTION_EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
 const ATTRIBUTION_DIGIT_RUN_RE = /\+?\d[\d\s().-]{7,}\d/g;
 const attributionPiiLike = (value: string): boolean =>
   ATTRIBUTION_EMAIL_RE.test(value) || (value.match(ATTRIBUTION_DIGIT_RUN_RE) ?? []).some(run => run.replace(/\D/g, "").length >= 10);
+const REFERRER_HOST_RE = /^(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?(?:\.[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?)*\.?|\[[a-f\d:.]+\])(?::\d{1,5})?$/i;
 const SAFE_LANDING_PATH_RE = /^\/[A-Za-z0-9._~/-]{0,127}$/;
 
 export function parseAttribution(raw: unknown): SignupAttribution | undefined | "invalid" {
@@ -268,11 +270,14 @@ export function parseAttribution(raw: unknown): SignupAttribution | undefined | 
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
     if (!ATTRIBUTION_KEYS.has(k as keyof SignupAttribution)) return "invalid";
     if (v === undefined || v === null) continue;
-    if (typeof v !== "string") return "invalid";
+    if (typeof v !== "string" || /[\u0000-\u001f\u007f]/.test(v)) return "invalid";
     const trimmed = v.trim();
     if (!trimmed) continue;
-    if (trimmed.length > 128 || /[\r\n\0]/.test(trimmed) || attributionPiiLike(trimmed)) return "invalid";
-    if (k === "landingPath" && (!SAFE_LANDING_PATH_RE.test(trimmed) || trimmed.includes(".."))) return "invalid";
+    if (trimmed.length > 128 || attributionPiiLike(trimmed)) return "invalid";
+    if (k === "referrerHost" && (!REFERRER_HOST_RE.test(trimmed) || !URL.canParse(`https://${trimmed}`))) return "invalid";
+    // "//host/path" passed the safe-path regex but is a protocol-relative URL: stored
+    // attribution must stay a same-site path, never an off-site redirect target.
+    if (k === "landingPath" && (!SAFE_LANDING_PATH_RE.test(trimmed) || trimmed.includes("..") || trimmed.startsWith("//"))) return "invalid";
     out[k as keyof SignupAttribution] = trimmed;
   }
   if (!out.qrCode && out.qrBatch) out.qrCode = out.qrBatch;
@@ -311,7 +316,7 @@ export function parseJoin(body: unknown): JoinInput | undefined {
     if (list.some(i => !i)) return undefined;
     out.interests = list as string[];
   }
-  if (b.about !== undefined) { const v = str(b.about, 1000); if (!v) return undefined; out.about = v; }
+  if (b.about !== undefined) { const v = str(b.about, 1200); if (!v) return undefined; out.about = v; }
   if (b.domains !== undefined) {
     if (!Array.isArray(b.domains) || b.domains.some(d => !isDomainId(d))) return undefined;
     out.domains = [...new Set(b.domains as DomainId[])];
@@ -451,7 +456,18 @@ export async function updateMemberDomains(input: UpdateMemberDomainsInput): Prom
   const applied: { enabled: DomainId[]; disabled: DomainId[] } = { enabled: [], disabled: [] };
 
   const existingMemberships = await store.memberships(personId);
-  const existingFirstName = existingMemberships.find(m => m.state !== "removed" && m.firstName)?.firstName ?? null;
+  const liveExisting = existingMemberships.filter(m => m.state !== "removed" && m.state !== "invited");
+  const existingFirstName = liveExisting.find(m => m.firstName)?.firstName ?? null;
+  const sharedHomeCity = liveExisting.map(m => homeCityOf(m.profile.homeCity)).find(Boolean);
+  const sharedNeighborhood = liveExisting.map(m => typeof m.profile.neighborhood === "string" && m.profile.neighborhood.trim() ? m.profile.neighborhood.trim() : undefined).find(Boolean);
+  const sharedAbout = liveExisting.filter(m => m.app !== "love").map(m => typeof m.profile.about === "string" && m.profile.about.trim() ? m.profile.about.trim() : undefined).find(Boolean);
+  const sharedRedLines = [...new Set(liveExisting.flatMap(m => Array.isArray(m.profile.redLines) ? m.profile.redLines.filter((x): x is string => typeof x === "string" && x.trim().length > 0) : []))].sort();
+  const baseSharedProfile = (): Record<string, unknown> => ({
+    ...(sharedHomeCity ? { homeCity: sharedHomeCity } : {}),
+    ...(sharedNeighborhood ? { neighborhood: sharedNeighborhood } : {}),
+    ...(sharedAbout ? { about: sharedAbout } : {}),
+    ...(sharedRedLines.length ? { redLines: sharedRedLines } : {}),
+  });
 
   // Materialize any fallback-derived enabled domains before inserting new rows so fallback domains are preserved.
   if (!banned && !held) {
@@ -492,7 +508,7 @@ export async function updateMemberDomains(input: UpdateMemberDomainsInput): Prom
         state: "active",
         review: null,
         firstName: existingFirstName,
-        profile: {},
+        profile: baseSharedProfile(),
         joinedAt: at,
         leftAt: null,
       };
@@ -549,14 +565,14 @@ export async function updateMemberDomains(input: UpdateMemberDomainsInput): Prom
   }
   let updatedWorkModes: MemberWorkModes | undefined;
   if (input.workModes && Object.keys(input.workModes).length > 0) {
-    const allowed = canEnableDomain(toMemberDomain("business"), age ?? 0, banned, held);
+    const allowed = canEnableDomain(toMemberDomain("career"), age ?? 0, banned, held);
     if (!allowed) {
       const reason: DomainBlockReason = banned
         ? "banned"
         : held
           ? "held"
           : (age === undefined || age < MIN_MEMBER_AGE ? "under_13" : "minor_restricted");
-      if (!blocked.some(b => b.domain === "business")) blocked.push({ domain: "business", reason });
+      if (!blocked.some(b => b.domain === "career")) blocked.push({ domain: "career", reason });
     } else {
       const saved = await store.setWorkModes({ personId, modes: input.workModes, at });
       updatedWorkModes = {
@@ -607,7 +623,7 @@ export class Accounts {
 
   /** Private connector receipt key. Keep the approved profile text out of OAuth storage. */
   profileSubmissionFingerprint(app: AppId, grantId: string, profile: string): string {
-    return keyedHash(this.opts.hashKey, JSON.stringify(["mcp-profile-submission/v1", app, grantId, profile]));
+    return keyedHash(this.opts.hashKey, JSON.stringify(["mcp-profile-submission/v1", publicAppId(app), grantId, profile]));
   }
 
   /** The person for a verified phone, if any (never created here). A number on hold has no person until staff decide. */
@@ -1048,7 +1064,7 @@ export class Accounts {
     if (age < MIN_MEMBER_AGE) {
       await this.store.disableMemberDomains(personId, DOMAIN_IDS, "age_lowered", at);
     } else if (age < adultAge) {
-      await this.store.disableMemberDomains(personId, ["dating", "business"], "age_lowered", at);
+      await this.store.disableMemberDomains(personId, ["love", "career"], "age_lowered", at);
     }
     if (age < adultAge) {
       if (this.sql) {
@@ -1163,7 +1179,7 @@ export class Accounts {
     const availableDomains = availableDomainsForAge(age);
     const rows = await this.store.listMemberDomains(personId);
     const enabledDomains = rows.filter(r => r.enabled && availableDomains.includes(r.domain)).map(r => r.domain);
-    const storedWorkModes = availableDomains.includes("business") ? await this.getWorkModes(personId) : undefined;
+    const storedWorkModes = availableDomains.includes("career") ? await this.getWorkModes(personId) : undefined;
     return {
       enabledDomains,
       availableDomains,
@@ -1461,7 +1477,11 @@ export class Accounts {
             state: "active",
             review: null,
             firstName: input.firstName,
-            profile: input.homeCity ? { homeCity: input.homeCity } : {},
+            profile: Object.fromEntries(Object.entries({
+              homeCity: input.homeCity,
+              neighborhood: input.neighborhood,
+              ...(app.id !== "love" && input.about ? { about: input.about } : {}),
+            }).filter(([, v]) => v !== undefined)),
             joinedAt: at,
             leftAt: null,
           };

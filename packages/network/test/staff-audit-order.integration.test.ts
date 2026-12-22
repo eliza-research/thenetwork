@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { SimClock } from "@thenetwork/core";
+import { publicAppId, SimClock } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
-import { dropTestDb, pgAvailable, testDb } from "../../../apps/observatory/test/pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../db/test/pg.ts";
 import { PgAudit } from "../../../apps/observatory/src/staff.ts";
 import type { AuditEntry } from "../../../apps/observatory/src/types.ts";
 import { APPS } from "../../platform/src/apps.ts";
@@ -18,7 +18,7 @@ const reassigned = "+12125550232";
 const secret = "synthetic-staff-audit-order-turn-secret-2026";
 const stuckTurn: TurnRequest = {
   messageId: "stuck-1", channel: "blooio", from: phone, to: null, text: "Yes, please",
-  transport: "imessage", receivedAt: clock.now(), app: "friends",
+  transport: "imessage", receivedAt: clock.now(), app: publicAppId("friendship"),
 };
 const stuckBody = JSON.stringify(stuckTurn);
 const replayStuckTurn = async () => service.fetch(new Request("http://127.0.0.1" + TURN_PATH, {
@@ -31,7 +31,7 @@ const replayStuckTurn = async () => service.fetch(new Request("http://127.0.0.1"
 }));
 let url: string, sql: SQL, service: NetworkService, auditDown = false, line = "";
 
-const staff = (path: string, b: object) => service.fetch(new Request(`http://127.0.0.1${path}?app=friends`, {
+const staff = (path: string, b: object) => service.fetch(new Request(`http://127.0.0.1${path}?app=friendship`, {
   method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(b),
 }));
 const parked = async () => (await sql`select status from platform.outbound where id='parked-1'`)[0]?.status;
@@ -52,21 +52,21 @@ beforeAll(async () => {
       await audit.write(entry);
     } },
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret },
-    networks: [{ id: "friends:nyc", matchingEnabled: false }], network: { seed: 1 }, log: () => {},
+    networks: [{ id: "friendship:nyc", matchingEnabled: false }], network: { seed: 1 }, log: () => {},
     adapter: (_net, rt) => new CloudChannelAdapter({ clock, app: rt.app.id, city: rt.city, from: "+12125550230", origin: "http://127.0.0.1:9", secret,
       env: { PLATFORM_ENV: "dev" } }),
   });
   await service.start();
-  line = (service.runtimeFor("friends")!.adapter as CloudChannelAdapter).queue.line;
+  line = (service.runtimeFor("friendship")!.adapter as CloudChannelAdapter).queue.line;
   const now = new Date(clock.now());
   await sql`insert into platform.outbound (id, app_id, line, kind, fingerprint, time_zone, status, next_attempt_at, created_at, updated_at, body, to_address, note)
-    values ('parked-1', 'friends', ${line}, 'reply', 'fixture', 'America/New_York', 'parked_leak_review', ${now}, ${now}, ${now}, 'Fixture text', '+12125550299', 'leak: canary')`;
+    values ('parked-1', 'friendship', ${line}, 'reply', 'fixture', 'America/New_York', 'parked_leak_review', ${now}, ${now}, ${now}, 'Fixture text', '+12125550299', 'leak: canary')`;
   await sql`insert into platform.inbound (id, received_at, arrived_at, status, request_hash, sender_hash)
     values ('msg:blooio:stuck-1', ${now}, ${now}, 'processing', ${createHash("sha256").update(stuckBody).digest("hex")}, 'fixture-sender')`;
-  const joined = await service.accounts.join(APPS.friends, { e164: phone, personId: null }, { firstName: "Ada", age: 33, consent: { sms: true, wording: APPS.friends.consent.text } });
+  const joined = await service.accounts.join(APPS.friendship, { e164: phone, personId: null }, { firstName: "Ada", age: 33, consent: { sms: true, wording: APPS.friendship.consent.text } });
   expect(joined.ok).toBe(true);
   await service.people.setPhoneHold(phone, "recycled_number", clock.now());
-  const old = await service.accounts.join(APPS.friends, { e164: reassigned, personId: null }, { firstName: "Bo", age: 41, consent: { sms: true, wording: APPS.friends.consent.text } });
+  const old = await service.accounts.join(APPS.friendship, { e164: reassigned, personId: null }, { firstName: "Bo", age: 41, consent: { sms: true, wording: APPS.friendship.consent.text } });
   expect(old.ok).toBe(true);
   await service.people.setPhoneHold(reassigned, "recycled_number", clock.now());
 }, 60_000);

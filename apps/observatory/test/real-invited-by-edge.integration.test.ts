@@ -7,7 +7,7 @@ import { expect, test } from "vitest";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { HOUR } from "@thenetwork/core";
 import { RealSource } from "../src/sources/real.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 const START = Date.parse("2026-10-05T07:00:00Z");
 const JOINED = new Date("2026-11-20T00:00:00Z");

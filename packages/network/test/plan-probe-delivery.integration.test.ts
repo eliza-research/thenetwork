@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { DAY, HOUR, SimClock } from "@thenetwork/core";
+import { publicAppId, DAY, HOUR, SimClock } from "@thenetwork/core";
 import type { plans } from "@thenetwork/engine";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
@@ -7,7 +7,7 @@ import { type TurnRequest, TURN_PATH } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { RealSource } from "../../../apps/observatory/src/sources/real.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { BlooioAdapter, DryRunAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import { interruptionFeedbackKey, interruptionSampleBucket } from "../src/interruption-feedback.ts";
@@ -19,8 +19,8 @@ test.skipIf(!pgAvailable)("approved probes use current settings and a sampled de
   const url = await migratedDb("plan_probe_delivery");
   const sql = new SQL(url);
   const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
-  const app = APPS.friends;
-  const networkId = "friends:nyc";
+  const app = APPS.friendship;
+  const networkId = "friendship:nyc";
   const secret = "synthetic-plan-probe-and-survey-test-fixture";
   const recipients = [
     { name: "Ari", e164: "+12125550391" },
@@ -36,12 +36,12 @@ test.skipIf(!pgAvailable)("approved probes use current settings and a sampled de
   } });
   const service = new NetworkService({
     url, clock, log: () => {}, photoStorage: null, adapter: (_network, runtime) => runtime.app.id === app.id ? adapter : new DryRunAdapter(() => {}),
-    env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret }, networks: [{ id: networkId }, { id: "peon:nyc" }],
-    devMatching: [networkId], network: { plans: false, growth: false, maxNewPerDay: 0 }, tokens: "reviewer@friends:plan-reviewer",
+    env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret }, networks: [{ id: networkId }, { id: "career:nyc" }],
+    devMatching: [networkId], network: { plans: false, growth: false, maxNewPerDay: 0 }, tokens: "reviewer@friendship:plan-reviewer",
   });
   const observatory = new RealSource({ app: app.id, url });
   const turn = async (messageId: string, text: string, receivedAt = clock.now(), shared = false) => {
-    const input: TurnRequest = { ...(shared ? {} : { app: app.id }), channel: "blooio", from: recipients[0]!.e164, messageId, text,
+    const input: TurnRequest = { ...(shared ? {} : { app: publicAppId(app.id) }), channel: "blooio", from: recipients[0]!.e164, messageId, text,
       transport: "imessage", receivedAt, to: null };
     const body = JSON.stringify(input);
     const signed = await svcSign(secret, { id: messageId, path: TURN_PATH, method: "POST", body, nowS: Math.floor(clock.now() / 1000) });
@@ -85,7 +85,7 @@ test.skipIf(!pgAvailable)("approved probes use current settings and a sampled de
     await adapter.queue.setLineSafety("review");
 
     await service.reviewJudgeTick();
-    const reviewUrl = "http://127.0.0.1/apps/friends/review";
+    const reviewUrl = "http://127.0.0.1/apps/friendship/review";
     const headers = { authorization: "Bearer plan-reviewer", "content-type": "application/json" };
     const queue = await service.fetch(new Request(reviewUrl, { headers }));
     expect(queue.status).toBe(200);
@@ -149,25 +149,25 @@ test.skipIf(!pgAvailable)("approved probes use current settings and a sampled de
     }
     const samples = calls.filter(call => call.idempotencyKey === `tn:${key}`);
     expect(samples).toHaveLength(1);
-    const reply = /WORTH NO FRIENDS [a-p]{16}/.exec(samples[0]!.text)![0];
+    const reply = /WORTH NO FRIENDSHIP [a-p]{16}/.exec(samples[0]!.text)![0];
     expect((await rt.pg.load())?.members.find(member => member.id === invited[0])?.pendingAsks).toEqual([]);
     expect((await turn("early-survey-answer", reply, clock.now() - 1)).status).toBe(200);
-    expect(await sql`select 1 from network.events where app_id='friends' and type='interruption_feedback'`).toEqual([]);
-    const otherApp = APPS.peon;
+    expect(await sql`select 1 from network.events where app_id='friendship' and type='interruption_feedback'`).toEqual([]);
+    const otherApp = APPS.career;
     const phone = recipients[0]!.e164;
     const other = await service.accounts.join(otherApp, { e164: phone, personId: (await service.accounts.personFor(phone))!.id },
       { firstName: recipients[0]!.name, age: 30, consent: { sms: true, wording: otherApp.consent.text } });
     if (!other.ok) throw new Error(`Fixture join refused: ${other.error}`);
     clock.set(clock.now() + 1);
-    const otherRuntime = service.runtimes.get("peon:nyc")!;
+    const otherRuntime = service.runtimes.get("career:nyc")!;
     await otherRuntime.unitOfWork(() => otherRuntime.system(other.membership.memberId, "fixture-other-app", "Welcome to peon.biz."));
     const lastContact = (await service.memberApps(phone)).sort((a, b) => (b.lastOut ?? 0) - (a.lastOut ?? 0))[0];
     expect(lastContact?.app).toBe(otherApp.id);
     const sharedAnswer = await turn("survey-answer", reply, clock.now(), true);
     expect(sharedAnswer.status).toBe(200);
-    expect(await sharedAnswer.json()).toMatchObject({ app: app.id });
+    expect(await sharedAnswer.json()).toMatchObject({ app: publicAppId(app.id) });
     expect((await turn("duplicate-survey-answer", reply)).status).toBe(200);
-    expect(await sql`select payload,actor_id,object_id from network.events where app_id='friends' and type='interruption_feedback'`)
+    expect(await sql`select payload,actor_id,object_id from network.events where app_id='friendship' and type='interruption_feedback'`)
       .toEqual([{ payload: { worthwhile: false }, actor_id: null, object_id: null }]);
     expect((await sql`select distinct body from network.messages where direction='inbound' and type='interruption_feedback'`))
       .toEqual([{ body: "Private invitation feedback." }]);

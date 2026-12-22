@@ -5,10 +5,10 @@ import { APPS, type AppId } from "../src/apps.ts";
 import { createPublicApi, parseCookies } from "../src/api.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
 import type {PeopleStore} from "../src/store.ts";
-import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
-import { handle as routerHandle } from "../../../deploy/router.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
+import { handle as routerHandle } from "../../../apps/site/deploy/router.ts";
 
-const HOST: Record<AppId, string> = {ntwrk: "localhost:5101", slop: "localhost:5102", peon: "localhost:5103", friends: "localhost:5104"};
+const HOST: Record<AppId, string> = {ntwrk: "localhost:5101", love: "localhost:5102", career: "localhost:5103", friendship: "localhost:5104"};
 describe.skipIf(!pgAvailable)("Cloud phone handoff (PostgreSQL)", () => {
   let url: string, store: PeopleStore;
   beforeAll(async () => {url = await migratedDb("cloud_auth"); store = new PgPeopleStore(url);}, 120_000);
@@ -58,20 +58,20 @@ describe.skipIf(!pgAvailable)("Cloud phone handoff (PostgreSQL)", () => {
     expect(() => createPublicApi({...options, env: withoutMode})).toThrow("NETWORK_CLOUD_AUTH_MODE");
     // The real dev router signs the canonical domain while the browser Origin stays loopback.
     const call = async (app: AppId, method: string, path: string, body?: unknown, cookie?: string, boundary = api) => routerHandle(new Request(`http://${HOST[app]}${path}`, {
-      method, headers: {origin: app === "slop" ? "http://127.0.0.1:5102" : `http://${HOST[app]}`, ...(body ? {"content-type": "application/json"} : {}), ...(cookie ? {cookie} : {})}, ...(body ? {body: JSON.stringify(body)} : {}),
+      method, headers: {origin: app === "love" ? "http://127.0.0.1:5102" : `http://${HOST[app]}`, ...(body ? {"content-type": "application/json"} : {}), ...(cookie ? {cookie} : {})}, ...(body ? {body: JSON.stringify(body)} : {}),
     }), {ASSETS: {fetch: async () => new Response(null, {status: 404})}, BACKEND_ORIGIN: "http://127.0.0.1:8790", APP_ID: app, SITE_HOST: APPS[app].domain, PLATFORM_PROXY_SECRET: proxySecret},
     (async (url, init) => (await boundary.fetch(new Request(String(url), init)))!) as typeof fetch, () => now);
-    expect(await (await call("friends", "GET", "/api/auth/mode")).json()).toEqual({mode: "otp"});
-    expect((await call("friends", "POST", "/api/auth/otp/start", {phone})).status).toBe(200);
-    expect(await (await call("slop", "GET", "/api/auth/mode")).json()).toEqual({mode: "cloud"});
-    expect((await call("slop", "POST", "/api/auth/otp/start", {phone})).status).toBe(409);
-    expect((await call("slop", "POST", "/api/auth/cloud/start", {returnPath: "https://evil.example/join"})).status).toBe(400);
-    expect((await call("slop", "POST", "/api/auth/cloud/start", {returnPath: "/join", app: "friends"})).status).toBe(400);
+    expect(await (await call("friendship", "GET", "/api/auth/mode")).json()).toEqual({mode: "otp"});
+    expect((await call("friendship", "POST", "/api/auth/otp/start", {phone})).status).toBe(200);
+    expect(await (await call("love", "GET", "/api/auth/mode")).json()).toEqual({mode: "cloud"});
+    expect((await call("love", "POST", "/api/auth/otp/start", {phone})).status).toBe(409);
+    expect((await call("love", "POST", "/api/auth/cloud/start", {returnPath: "https://evil.example/join"})).status).toBe(400);
+    expect((await call("love", "POST", "/api/auth/cloud/start", {returnPath: "/join", app: "friendship"})).status).toBe(400);
     expect(otpSends).toBe(1);
     const person = await api.accounts.createPerson(phone, "inbound_message", 25);
-    const oldSession = await api.sessions.create("slop", phone, person.id);
-    expect((await call("slop", "GET", "/api/me", undefined, `sid_slop=${oldSession.token}`)).status).toBe(401);
-    const start = await call("slop", "POST", "/api/auth/cloud/start", {returnPath: "/join", phone: "+12125550999"});
+    const oldSession = await api.sessions.create("love", phone, person.id);
+    expect((await call("love", "GET", "/api/me", undefined, `sid_love=${oldSession.token}`)).status).toBe(401);
+    const start = await call("love", "POST", "/api/auth/cloud/start", {returnPath: "/join", phone: "+12125550999"});
     const pending = start.headers.get("set-cookie")!.split(";")[0]!;
     expect(start.headers.get("set-cookie")).toContain("HttpOnly");
     const authorize = new URL((await start.json()).url);
@@ -82,95 +82,95 @@ describe.skipIf(!pgAvailable)("Cloud phone handoff (PostgreSQL)", () => {
     challenge = authorize.searchParams.get("challenge")!;
     const state = authorize.searchParams.get("state")!;
     const callback = `/api/auth/cloud/callback?code=${code}&state=${state}`;
-    expect((await call("slop", "GET", callback)).status).toBe(400);
-    expect((await call("slop", "GET", callback.replace(state, "bad"), undefined, pending)).status).toBe(400);
-    expect((await call("slop", "GET", callback.replace("enso_", "esso_"), undefined, pending)).status).toBe(400);
-    expect((await call("slop", "GET", callback, undefined, pending+"tampered")).status).toBe(400);
-    expect((await call("friends", "GET", callback, undefined, pending)).status).toBe(404);
+    expect((await call("love", "GET", callback)).status).toBe(400);
+    expect((await call("love", "GET", callback.replace(state, "bad"), undefined, pending)).status).toBe(400);
+    expect((await call("love", "GET", callback.replace("enso_", "esso_"), undefined, pending)).status).toBe(400);
+    expect((await call("love", "GET", callback, undefined, pending+"tampered")).status).toBe(400);
+    expect((await call("friendship", "GET", callback, undefined, pending)).status).toBe(404);
     expect(exchangeCount).toBe(0);
     const correctChallenge = challenge;
     challenge = "0".repeat(64);
-    expect((await call("slop", "GET", callback, undefined, pending)).status).toBe(403);
+    expect((await call("love", "GET", callback, undefined, pending)).status).toBe(403);
     challenge = correctChallenge;
-    expect((await call("slop", "GET", callback, undefined, pending)).status).toBe(403);
-    const previous = await api.sessions.create("slop", phone, person.id);
-    const callbackCookies = `${pending}; sid_slop=${previous.token}`;
+    expect((await call("love", "GET", callback, undefined, pending)).status).toBe(403);
+    const previous = await api.sessions.create("love", phone, person.id);
+    const callbackCookies = `${pending}; sid_love=${previous.token}`;
     for (const [mode, key, expected] of [["absent", "d", 503], ["expired", "e", 403]] as const) {
       identityResponse = mode;
       code = `enso_${key.repeat(64)}`;
-      const refused = await call("slop", "GET", `/api/auth/cloud/callback?code=${code}&state=${state}`, undefined, callbackCookies);
+      const refused = await call("love", "GET", `/api/auth/cloud/callback?code=${code}&state=${state}`, undefined, callbackCookies);
       expect(refused.status).toBe(expected);
-      expect(refused.headers.getSetCookie()).toEqual([expect.stringMatching(/^cloud_pending_slop=;.*Max-Age=0/)]);
-      expect(await api.sessions.authenticate("slop", previous.token)).toBeDefined();
+      expect(refused.headers.getSetCookie()).toEqual([expect.stringMatching(/^cloud_pending_love=;.*Max-Age=0/)]);
+      expect(await api.sessions.authenticate("love", previous.token)).toBeDefined();
     }
     identityResponse = "present";
     const priorIssueTime = proofIssuedAt;
     for (const [key, issuedAt] of [["f", 0], ["9", Math.floor(now / 1000) + 31]] as const) {
       proofIssuedAt = issuedAt;
       code = `enso_${key.repeat(64)}`;
-      const refused = await call("slop", "GET", `/api/auth/cloud/callback?code=${code}&state=${state}`, undefined, callbackCookies);
+      const refused = await call("love", "GET", `/api/auth/cloud/callback?code=${code}&state=${state}`, undefined, callbackCookies);
       expect(refused.status).toBe(403);
-      expect(refused.headers.getSetCookie()).toEqual([expect.stringMatching(/^cloud_pending_slop=;.*Max-Age=0/)]);
-      expect(await api.sessions.authenticate("slop", previous.token)).toBeDefined();
+      expect(refused.headers.getSetCookie()).toEqual([expect.stringMatching(/^cloud_pending_love=;.*Max-Age=0/)]);
+      expect(await api.sessions.authenticate("love", previous.token)).toBeDefined();
     }
     proofIssuedAt = priorIssueTime;
     code = `enso_${"c".repeat(64)}`;
     const validCallback = `/api/auth/cloud/callback?code=${code}&state=${state}`;
-    const signedIn = await call("slop", "GET", validCallback, undefined, callbackCookies);
+    const signedIn = await call("love", "GET", validCallback, undefined, callbackCookies);
     expect(signedIn.status).toBe(303);
     expect(signedIn.headers.get("location")).toBe("/join");
-    expect(await api.sessions.authenticate("slop", previous.token)).toBeUndefined();
+    expect(await api.sessions.authenticate("love", previous.token)).toBeUndefined();
     const cookies = signedIn.headers.getSetCookie();
-    const sessionCookie = cookies.find(value => value.startsWith("sid_slop="))!;
+    const sessionCookie = cookies.find(value => value.startsWith("sid_love="))!;
     expect(sessionCookie).toContain("Max-Age=60");
     const cookie = cookies.filter(value => !value.startsWith("cloud_pending_")).map(value => value.split(";")[0]).join("; ");
-    expect((await call("slop", "GET", "/api/me", undefined, cookie)).status).toBe(200);
+    expect((await call("love", "GET", "/api/me", undefined, cookie)).status).toBe(200);
     expect(validations).toBe(1);
-    for (let read = 0; read < 15; read++) expect((await call("slop", "GET", "/api/me", undefined, cookie)).status).toBe(200);
+    for (let read = 0; read < 15; read++) expect((await call("love", "GET", "/api/me", undefined, cookie)).status).toBe(200);
     const token = sessionCookie.split(";")[0]!.split("=")[1]!;
-    expect((await api.sessions.authenticate("slop", token))!.session.startedAt).toBe(proofIssuedAt*1000);
+    expect((await api.sessions.authenticate("love", token))!.session.startedAt).toBe(proofIssuedAt*1000);
     for (const transient of [429, 503, 403]) {
       validationStatus = transient;
-      expect((await call("slop", "GET", "/api/me", undefined, cookie)).status).toBe(503);
-      expect(await api.sessions.authenticate("slop", token)).not.toBeUndefined();
+      expect((await call("love", "GET", "/api/me", undefined, cookie)).status).toBe(503);
+      expect(await api.sessions.authenticate("love", token)).not.toBeUndefined();
     }
     validationStatus = 200;
-    expect((await call("slop", "GET", "/api/me", undefined, cookie)).status).toBe(200);
+    expect((await call("love", "GET", "/api/me", undefined, cookie)).status).toBe(200);
     // An old Cloud login remains old; a new handoff cannot refresh destructive authority.
-    const destructive = await call("slop", "POST", "/api/me/delete", {scope: "all"}, cookie);
+    const destructive = await call("love", "POST", "/api/me/delete", {scope: "all"}, cookie);
     expect(destructive.status).toBe(403);
     expect((await destructive.json()).error).toBe("reauth");
     expect((await api.accounts.personFor(phone))!.id).toBe(person.id);
     expect(await store.memberships(person.id)).toEqual([]);
-    expect((await call("slop", "GET", validCallback, undefined, pending)).status).toBe(403);
+    expect((await call("love", "GET", validCallback, undefined, pending)).status).toBe(403);
     authorityLive = false;
-    expect((await call("slop", "GET", "/api/me", undefined, cookie)).status).toBe(401);
+    expect((await call("love", "GET", "/api/me", undefined, cookie)).status).toBe(401);
     expect(validations).toBeGreaterThan(10);
     // A fresh Cloud proof signs in normally; within STEP_UP_MS it is the step-up for delete-all (not exercised
     // here, so the rest of the scenario keeps its data).
     authorityLive = true;
     const freshStartedAt = now;
     proofIssuedAt = Math.floor(now/1000) + 30;
-    const freshStart = await call("slop", "POST", "/api/auth/cloud/start", {returnPath: "/join"});
+    const freshStart = await call("love", "POST", "/api/auth/cloud/start", {returnPath: "/join"});
     const freshPending = freshStart.headers.get("set-cookie")!.split(";")[0]!;
     const freshAuthorize = new URL((await freshStart.json()).url);
     challenge = freshAuthorize.searchParams.get("challenge")!;
     sourceExpiresAt = now+2*3_600_000;
     code = `enso_${"7".repeat(64)}`;
-    const tooLong = await call("slop", "GET", `/api/auth/cloud/callback?code=${code}&state=${freshAuthorize.searchParams.get("state")}`, undefined, freshPending);
+    const tooLong = await call("love", "GET", `/api/auth/cloud/callback?code=${code}&state=${freshAuthorize.searchParams.get("state")}`, undefined, freshPending);
     expect(tooLong.status).toBe(403);
-    expect(tooLong.headers.getSetCookie()).toEqual([expect.stringMatching(/^cloud_pending_slop=;.*Max-Age=0/)]);
+    expect(tooLong.headers.getSetCookie()).toEqual([expect.stringMatching(/^cloud_pending_love=;.*Max-Age=0/)]);
     sourceExpiresAt = now+3_600_000;
     code = `enso_${"b".repeat(64)}`;
     const freshCallback = `/api/auth/cloud/callback?code=${code}&state=${freshAuthorize.searchParams.get("state")}`;
-    const freshLogin = await call("slop", "GET", freshCallback, undefined, freshPending);
+    const freshLogin = await call("love", "GET", freshCallback, undefined, freshPending);
     expect(freshLogin.status).toBe(303);
     expect(freshLogin.headers.get("location")).toBe("/join");
     const freshCookie = freshLogin.headers.getSetCookie().filter(value => !value.startsWith("cloud_pending_")).map(value => value.split(";")[0]).join("; ");
-    expect((await call("slop", "GET", "/api/me", undefined, freshCookie)).status).toBe(200);
+    expect((await call("love", "GET", "/api/me", undefined, freshCookie)).status).toBe(200);
     // spec/cloudAuthority.md, "Only a positive live Cloud response updates the cache"
     const cachedApi = createPublicApi({ ...options, cloudValidationTtlMs: 60_000 });
-    const validateFresh = () => call("slop", "GET", "/api/me", undefined, freshCookie, cachedApi);
+    const validateFresh = () => call("love", "GET", "/api/me", undefined, freshCookie, cachedApi);
     const checksBefore = validations;
     expect((await validateFresh()).status).toBe(200);
     expect((await validateFresh()).status).toBe(200);
@@ -179,23 +179,23 @@ describe.skipIf(!pgAvailable)("Cloud phone handoff (PostgreSQL)", () => {
     expect((await validateFresh()).status).toBe(200);
     expect(validations).toBe(checksBefore + 2);
     now += 11*60_000;
-    expect((await call("slop", "GET", "/api/me", undefined, freshCookie)).status).toBe(200);
-    const freshSession = (await api.sessions.authenticate("slop", parseCookies(freshCookie).get("sid_slop")!, false))!.session;
+    expect((await call("love", "GET", "/api/me", undefined, freshCookie)).status).toBe(200);
+    const freshSession = (await api.sessions.authenticate("love", parseCookies(freshCookie).get("sid_love")!, false))!.session;
     expect(freshSession.expiresAt).toBe(sourceExpiresAt);
     expect(freshSession.startedAt).toBe(freshStartedAt);
-    expect((await call("slop", "GET", "/api/me", undefined, freshCookie)).status).toBe(200);
-    expect((await call("friends", "GET", "/api/me", undefined, freshCookie)).status).toBe(401);
-    expect((await call("slop", "POST", "/api/me/delete", {scope: "all"}, freshCookie)).status).toBe(403);
+    expect((await call("love", "GET", "/api/me", undefined, freshCookie)).status).toBe(200);
+    expect((await call("friendship", "GET", "/api/me", undefined, freshCookie)).status).toBe(401);
+    expect((await call("love", "POST", "/api/me/delete", {scope: "all"}, freshCookie)).status).toBe(403);
     // Authentication alone grants no membership; the existing invite/profile/consent owner still joins.
     expect(await store.memberships(person.id)).toEqual([]);
-    await api.accounts.invite(APPS.slop, phone);
-    const joined = await call("slop", "POST", "/api/join", {firstName: "Same Phone", age: 25, consent: {sms: true, wording: APPS.slop.consent.text}}, freshCookie);
+    await api.accounts.invite(APPS.love, phone);
+    const joined = await call("love", "POST", "/api/join", {firstName: "Same Phone", age: 25, consent: {sms: true, wording: APPS.love.consent.text}}, freshCookie);
     expect(joined.status).toBe(200);
     expect((await api.accounts.personFor(phone))!.id).toBe(person.id);
-    expect((await store.memberships(person.id)).map(member => member.app)).toEqual(["slop"]);
-    expect((await store.consentEvents(phone, "slop")).filter(event => event.state === "opted_in")).toHaveLength(1);
+    expect((await store.memberships(person.id)).map(member => member.app)).toEqual(["love"]);
+    expect((await store.consentEvents(phone, "love")).filter(event => event.state === "opted_in")).toHaveLength(1);
     now = sourceExpiresAt;
-    expect((await call("slop", "GET", "/api/me", undefined, freshCookie)).status).toBe(401);
+    expect((await call("love", "GET", "/api/me", undefined, freshCookie)).status).toBe(401);
     // Removing the feature configuration cannot turn a delegated Cloud session into an ordinary OTP session.
     const disabled = createPublicApi({store, env: {PLATFORM_ENV: "dev"}, otp: {name: "disabled-fixture", send: async () => ({code: "123456"})}});
     expect((await disabled.fetch(new Request("http://localhost:5102/api/me", {headers: {host: "localhost:5102", cookie: freshCookie}})))!.status).toBe(401);
@@ -234,7 +234,7 @@ describe.skipIf(!pgAvailable)("Cloud phone handoff (PostgreSQL)", () => {
     const back = await call("GET", `/api/auth/cloud/callback?code=enso_${"1".repeat(64)}&state=${authorize.searchParams.get("state")}`, undefined, pending);
     expect({status: back.status, location: back.headers.get("location")}).toEqual({status: 303, location: "/home-help"});
     const cookie = back.headers.getSetCookie().filter(value => !value.startsWith("cloud_pending_")).map(value => value.split(";")[0]).join("; ");
-    expect(await (await call("GET", "/api/me", undefined, cookie)).json()).toMatchObject({app: "slop", membership: null});
+    expect(await (await call("GET", "/api/me", undefined, cookie)).json()).toMatchObject({app: "love", membership: null});
   });
 
   test("a failed Cloud sign-in returns /phone and /home-help to their page with an error code, and /join keeps the JSON answer", async () => {
@@ -250,7 +250,7 @@ describe.skipIf(!pgAvailable)("Cloud phone handoff (PostgreSQL)", () => {
     };
     const code = `enso_${"2".repeat(64)}`;
     const answer = async (res: Response) => ({status: res.status, location: res.headers.get("location"), cache: res.headers.get("cache-control"),
-      clearsPending: res.headers.getSetCookie().some(value => value.startsWith("cloud_pending_slop=;") && /Max-Age=0/.test(value)), body: await res.text()});
+      clearsPending: res.headers.getSetCookie().some(value => value.startsWith("cloud_pending_love=;") && /Max-Age=0/.test(value)), body: await res.text()});
 
     for (const returnPath of ["/phone", "/home-help"]) {
       const {pending, state} = await begin(returnPath);

@@ -21,8 +21,8 @@ export {
   availabilityCheckInBudget, initialInviteBudget, minorInitialInviteBudget, minorInviteBudget, planInviteBudget, stricterInviteBudget, unsolicitedStateBudget,
   type OutreachBudget,
 } from "./generated/participationBudgets.ts";
-export { withinMutualRadius } from "./dating-radius.ts";
-export { sharedDatingMarket } from "./generated/datingRadius.ts";
+export { withinMutualRadius } from "./love-radius.ts";
+export { sharedLoveMarket } from "./generated/loveRadius.ts";
 export { temporaryPresenceWindow } from "./travel-presence.ts";
 export * from "./cities.ts";
 export * from "./smsCopy.ts";
@@ -40,8 +40,8 @@ export { maxRelaxStepMin } from "./generated/cityTravel.ts";
 export { followupIsNextDay, maxFollowupDailyCap, maxFollowupReminders } from "./generated/encounterFollowup.ts";
 export { chooseGigIntroChannel, chooseWorkIntroChannel } from "./generated/workIntroChannel.ts";
 export {
-  canPivotSuggestion, clampSuggestionScore, computeDensityTier, dateActivityAllowed, maxSuggestionPivots, modeVenueScore,
-  nextSuggestionAction, slopNicheHobbyBonus,
+  canPivotSuggestion, clampSuggestionScore, computeDensityTier, loveActivityAllowed, maxSuggestionPivots, modeVenueScore,
+  nextSuggestionAction, loveNicheHobbyBonus,
   type ModeVenueScoreInput,
 } from "./generated/suggestionFlow.ts";
 export {
@@ -57,8 +57,8 @@ export {
 } from "./generated/externalEventBridge.ts";
 export {
   canContactExternalProspect, canInviteExternalProspectToNetwork, canReadExternalProspectInApp, canReconsiderExternalProspect,
-  effectivePersonaOutboundCap, genderMan, genderNonbinary, genderUnknown, genderWoman, matchmakerAppFriends, matchmakerAppNtwrk,
-  matchmakerAppPeon, matchmakerAppSlop, matchmakerPersonaFemale, matchmakerPersonaMale, personaStatusActive, personaStatusDegraded,
+  effectivePersonaOutboundCap, genderMan, genderNonbinary, genderUnknown, genderWoman, matchmakerAppFriendship, matchmakerAppNtwrk,
+  matchmakerAppCareer, matchmakerAppLove, matchmakerPersonaFemale, matchmakerPersonaMale, personaStatusActive, personaStatusDegraded,
   personaStatusSuspended, prospectConsentBanned, prospectConsentDeclined, prospectConsentFutureOptin, prospectConsentNone,
   prospectConsentSingleOnly, prospectConsentSmsLogistics, prospectConsentStopped, prospectRetentionDecision,
   routeMatchmakerPersona, shouldTriggerExternalSourcing,
@@ -67,19 +67,20 @@ export {
 } from "./generated/externalMatchmaker.ts";
 export {
   brandDefaultDomains, canEnableDomain, defaultDomainsForJoin, domainAllowedForAge, domainAllowsPhotos,
-  domainRequiresBusinessFirewall,
+  domainRequiresCareerFirewall,
   type Brand as MemberDomainBrand, type Domain as MemberDomain,
 } from "./generated/memberDomains.ts";
-export * from "./trajectory/index.ts";
+export type * from "./trajectory/types.ts";
 export * from "./analytics/index.ts";
 export * from "./pacing/index.ts";
 export * from "./tags/index.ts";
 export * from "./exchange.ts";
 export * from "./externalRecs.ts";
+export * from "./reliability-decay.ts";
 export {
   gigDailyMaxCents, gigDailyMinCents, gigDraftTtlMs, gigFixedMaxCents, gigFixedMinCents, gigHourlyMaxCents,
   gigHourlyMinCents, gigMaxWindowMs, gigMinLeadMs, gigPosterEligible, gigProbeTtlMs, gigRateAllowed,
   gigShortProbeTtlMs, gigSlotsAllowed, gigSlotsMax, gigSlotsMin, gigStandardProbeTtlMs, gigUrgentLeadMs,
   gigWindowValid, gigWorkerEligible,
   type GigRateUnit,
-} from "./generated/peonGig.ts";
+} from "./generated/careerGig.ts";

@@ -1,11 +1,12 @@
 import {
-  enabled, initial, searchMayTouch, searchStopsExact, searchUntouchedSharesNoTag, searchWindowHigh, searchWindowLow, step, unseenValueBound,
+  candidateRanksAbove, enabled, initial, searchMayTouch, searchStopsExact, searchWindowHigh, searchWindowLow, step, unseenValueBound, worstKeptScan,
   type CandidateSearch, type Event as SearchEvent, type RankedCandidate,
 } from "../../../core/src/generated/candidateSearch.ts";
 import { laneLimits, laneOffset, laneWeights, standingUncertaintyCeiling } from "../../../core/src/generated/matchLane.ts";
 import { coverageValue, directedUtility, noPairValue, pairValueScale } from "../../../core/src/generated/pairValue.ts";
 import type { SearchTally } from "../types.ts";
 import { pairKey, type World } from "../world.ts";
+import { ordinals, postingBuckets } from "./buckets.ts";
 import { partnerBlock, type CandidateBlock, type CandidateIndex, type Postings, type Span } from "./index.ts";
 import { gatePair, masksAdmit, packValueOf, pairArithmetic, pairValueOf, sharesTag, vectorsOf, weightedTerms, type PairCheck } from "./pair.ts";
 import { compareText, wholeNumber, type EntityId, type MatchProfile, type TagSet } from "./profile.ts";
@@ -46,25 +47,21 @@ function lowerBound(lo: number, hi: number, at: (i: number) => number, x: number
   return lo;
 }
 
-interface SearchWindow { readonly spans: readonly Span[]; readonly packClasses: ReadonlySet<number> }
-
-function windowOf(block: CandidateBlock, profile: MatchProfile, band: number): SearchWindow {
+function windowOf(block: CandidateBlock, profile: MatchProfile, band: number): readonly Span[] {
   const offset = laneOffset(profile.lane, profile.side);
   const low = searchWindowLow(profile.standing, offset, band, profile.uncertainty, standingUncertaintyCeiling);
   const high = searchWindowHigh(profile.standing, offset, band, profile.uncertainty, standingUncertaintyCeiling);
   const standingAt = (i: number) => block.profiles[i].standing;
   const spans: Span[] = [];
-  const packClasses = new Set<number>();
   for (const segment of block.reachableSegments(profile.segment?.partners)) {
     const start = lowerBound(segment.start, segment.end, standingAt, low);
     const end = lowerBound(start, segment.end, standingAt, high + 1);
     if (end === start) continue;
-    for (const packClass of segment.packClasses) packClasses.add(packClass);
     const last = spans[spans.length - 1];
     if (last?.end === start) spans[spans.length - 1] = { start: last.start, end };
     else spans.push({ start, end });
   }
-  return { spans, packClasses };
+  return spans;
 }
 
 type TagGroup = "affinity" | "complement" | "returned";
@@ -98,7 +95,7 @@ function tagRanges(block: CandidateBlock, profile: MatchProfile, window: readonl
 const spanSize = (spans: readonly Span[]): number => spans.reduce((n, span) => n + span.end - span.start, 0);
 
 export function searchWindowMetrics(block: CandidateBlock, profile: MatchProfile): { window: number; ranges: number; shortest: number } {
-  const window = windowOf(block, profile, laneLimits(profile.lane).rules.parityBand).spans;
+  const window = windowOf(block, profile, laneLimits(profile.lane).rules.parityBand);
   let ranges = 0, shortest = Infinity;
   for (const range of tagRanges(block, profile, window)) {
     ranges += range.size;
@@ -124,89 +121,46 @@ function nextTouchedStamp(block: CandidateBlock): { stamp: Uint32Array; gen: num
   return entry;
 }
 
-export function searchCandidates(w: World, index: CandidateIndex, profile: MatchProfile, memo?: PairMemo): SearchResult {
+export interface SearchAudit {
+  touch(): void;
+  check(): void;
+  bound(ordinal: number, value: number): void;
+  remaining(value: number): void;
+}
+
+export function searchCandidates(w: World, index: CandidateIndex, profile: MatchProfile, memo?: PairMemo, audit?: SearchAudit): SearchResult {
   const limits = laneLimits(profile.lane), { rules } = limits;
-  let search = step(initial, { type: "beginSearch", limit: limits.searchLimit, budget: limits.searchBudget });
   const block = partnerBlock(index, profile);
+  const searchBudget = audit && block ? Math.max(limits.searchBudget,
+    block.profiles.length * (1 + profile.offers.length + profile.interests.length + profile.seeks.length)) : limits.searchBudget;
+  let search = step(initial, { type: "beginSearch", limit: limits.searchLimit, budget: searchBudget });
   const empty: SearchEvent = { type: "closeExact", unseenBound: noPairValue };
   if (!block) return resultOf(block, step(search, empty), 0);
-
-  const { spans: window, packClasses } = windowOf(block, profile, rules.parityBand);
-  if (window.length === 0) return resultOf(block, step(search, empty), 0);
 
   const vectors = vectorsOf(w);
   const traitCosts = vectors.traits?.costs ?? [];
   const hasTraits = traitCosts.length > 0;
   const hasPackValue = vectors.packValue !== undefined;
   const packBoundFn = vectors.packBound;
-  const weights = laneWeights(profile.lane);
-
-  const walk = tagRanges(block, profile, window).sort((x, y) => x.size - y.size);
-  const windowSize = spanSize(window);
-  const open: Record<TagGroup, number> = { affinity: 0, complement: 0, returned: 0 };
-  for (const range of walk) open[range.group]++;
-  let windowWalked = false;
-
-  const classCaps = new Map<boolean, number>();
-  const untouchedPack = (untouched: boolean): number => {
-    const classes = vectors.packClasses;
-    if (!hasPackValue || !classes) return pairValueScale;
-    let cap = classCaps.get(untouched);
-    if (cap === undefined) {
-      cap = 0;
-      for (const packClass of packClasses) cap = Math.max(cap, wholeNumber(classes.cap(w, profile, packClass, untouched), "pack class cap"));
-      classCaps.set(untouched, cap);
-    }
-    return cap;
-  };
-
-  const untouchedBound = (): number => {
-    if (windowWalked) return noPairValue;
-    const complement = coverageValue(open.complement, profile.seeks.length);
-    const returned = open.returned > 0 ? pairValueScale : 0;
-    const untouched = searchUntouchedSharesNoTag(open.affinity, open.complement, open.returned);
-    const mine = directedUtility(weightedTerms(weights, hasTraits, hasPackValue, {
-      complement, affinity: coverageValue(open.affinity, profile.interests.length), closeness: pairValueScale, pack: untouchedPack(untouched),
-    }));
-    const theirs = directedUtility(weightedTerms(weights, hasTraits, hasPackValue, {
-      complement: returned, affinity: open.affinity > 0 ? pairValueScale : 0, closeness: pairValueScale, pack: pairValueScale,
-    }));
-    return unseenValueBound(mine, theirs, complement, returned, rules);
-  };
-
   const packBound = (a: MatchProfile, b: MatchProfile): number | undefined =>
     !hasPackValue ? undefined : packBoundFn ? wholeNumber(packBoundFn(w, a, b), "pack bound") : pairValueScale;
   const counters = noCounters();
   const refuse = (reason: string): void => { counters.refusals[reason] = (counters.refusals[reason] ?? 0) + 1; };
   const known = memo?.begin(profile);
   const pending = new CandidateHeap();
-  const { stamp: touchedStamp, gen: touchedGen } = nextTouchedStamp(block);
-  const blockProfiles = block.profiles;
-  const searchBudget = limits.searchBudget;
-  let untouched = untouchedBound();
-  let touches = 0, walked = 0, walkSpent = false;
-  const visit = (spans: readonly Span[], positionAt: (i: number) => number): boolean => {
-    for (let s = 0; s < spans.length; s++) {
-      const { start, end } = spans[s]!;
-      for (let i = start; i < end; i++) {
-        if (!searchMayTouch(touches, searchBudget)) return false;
-        touches++;
-        const position = positionAt(i);
-        if (touchedStamp[position] === touchedGen) continue;
-        touchedStamp[position] = touchedGen;
-        const other = blockProfiles[position]!;
-        if (other.memberId === profile.memberId) continue;
-        if (!masksAdmit(profile, other)) { refuse("mask_refused"); continue; }
-        counters.bounds++;
-        const packAB = packBound(profile, other), packBA = packBound(other, profile);
-        const bound = pairArithmetic(profile, other, traitCosts, packAB, packBA);
-        if (bound >= 0) pending.push({ other, bound, packAB, packBA });
-      }
-    }
-    return true;
+  let touches = 0;
+  const consider = (other: MatchProfile): void => {
+    if (other.memberId === profile.memberId) return;
+    if (!masksAdmit(profile, other)) { refuse("mask_refused"); return; }
+    counters.bounds++;
+    const packAB = packBound(profile, other), packBA = packBound(other, profile);
+    const bound = pairArithmetic(profile, other, traitCosts, packAB, packBA);
+    audit?.bound(other.ordinal, bound);
+    if (bound >= 0) pending.push({ other, bound, packAB, packBA });
   };
 
   const check = (top: BoundedCandidate): void => {
+    audit?.check();
     const other = top.other;
     const reused = known?.get(other);
     let checked: PairCheck;
@@ -233,12 +187,101 @@ export function searchCandidates(w: World, index: CandidateIndex, profile: Match
     search = step(search, { type: "checkCandidate", value: checked.value, ordinal: other.ordinal });
   };
 
+  if (hasPackValue && vectors.packClasses && profile.packClass !== undefined) {
+    const buckets = postingBuckets(w, block, profile);
+    if (audit) for (const bucket of buckets) {
+      for (const ordinal of ordinals(bucket.members)) audit.bound(ordinal, bucket.bound);
+    }
+    const stream = function* () {
+      for (const bucket of buckets) for (const ordinal of ordinals(bucket.members)) {
+        yield { value: bucket.bound, ordinal };
+      }
+    }();
+    let entry = stream.next().value;
+    for (;;) {
+      const top = pending.peek();
+      const next = top && { value: top.bound, ordinal: top.other.ordinal };
+      const visitPosting = entry && (!next || candidateRanksAbove(entry, next));
+      const best = visitPosting ? entry : next;
+      const settled = best && search.kept.length === search.limit
+        && candidateRanksAbove(worstKeptScan(search.kept).worst, best);
+      if (!best) return resultOf(block, step(search, empty), touches, counters);
+      if (settled) {
+        const unseenBound = searchStopsExact(search, best.value) ? best.value : noPairValue;
+        return resultOf(block, step(search, { type: "closeExact", unseenBound }), touches, counters);
+      }
+      const spent = !searchMayTouch(touches, searchBudget);
+      const close: SearchEvent = { type: "closeBudgeted", unseenBound: best.value,
+        walkSpent: spent, touchedBound: next?.value ?? noPairValue };
+      if (enabled(search, close)) return resultOf(block, step(search, close), touches, counters);
+      if (visitPosting && !spent && entry) {
+        audit?.touch();
+        touches++;
+        const other = block.byOrdinal.get(entry.ordinal)!;
+        entry = stream.next().value;
+        consider(other);
+      } else if (top) {
+        if (searchStopsExact(search, top.bound)) counters.checksAfterSettled++;
+        pending.pop();
+        check(top);
+      }
+    }
+  }
+
+  const window = windowOf(block, profile, rules.parityBand);
+  if (window.length === 0) return resultOf(block, step(search, empty), 0);
+
+  const weights = laneWeights(profile.lane);
+
+  const walk = tagRanges(block, profile, window).sort((x, y) => x.size - y.size);
+  const windowSize = spanSize(window);
+  const open: Record<TagGroup, number> = { affinity: 0, complement: 0, returned: 0 };
+  for (const range of walk) open[range.group]++;
+  let windowWalked = false;
+
+  const untouchedBound = (): number => {
+    if (windowWalked) return noPairValue;
+    const complement = coverageValue(open.complement, profile.seeks.length);
+    const returned = open.returned > 0 ? pairValueScale : 0;
+    const mine = directedUtility(weightedTerms(weights, hasTraits, hasPackValue, {
+      complement, affinity: coverageValue(open.affinity, profile.interests.length), closeness: pairValueScale, pack: pairValueScale,
+    }));
+    const theirs = directedUtility(weightedTerms(weights, hasTraits, hasPackValue, {
+      complement: returned, affinity: open.affinity > 0 ? pairValueScale : 0, closeness: pairValueScale, pack: pairValueScale,
+    }));
+    return unseenValueBound(mine, theirs, complement, returned, rules);
+  };
+
+  const { stamp: touchedStamp, gen: touchedGen } = nextTouchedStamp(block);
+  const blockProfiles = block.profiles;
+  let untouched = untouchedBound();
+  let walked = 0, walkSpent = false;
+  const visit = (spans: readonly Span[], positionAt: (i: number) => number): boolean => {
+    for (let s = 0; s < spans.length; s++) {
+      const { start, end } = spans[s]!;
+      for (let i = start; i < end; i++) {
+        if (!searchMayTouch(touches, searchBudget)) return false;
+        audit?.touch();
+        touches++;
+        const position = positionAt(i);
+        if (touchedStamp[position] === touchedGen) continue;
+        touchedStamp[position] = touchedGen;
+        const other = blockProfiles[position]!;
+        consider(other);
+      }
+    }
+    return true;
+  };
+
   for (;;) {
     const top = pending.peek();
     const topBound = top?.bound ?? noPairValue;
     const unseen = Math.max(topBound, untouched);
     const stop: SearchEvent = { type: "closeExact", unseenBound: unseen };
-    if (enabled(search, stop)) return resultOf(block, step(search, stop), touches, counters);
+    if (enabled(search, stop)) {
+      audit?.remaining(untouched);
+      return resultOf(block, step(search, stop), touches, counters);
+    }
     if (untouched > topBound && !walkSpent) {
       const range = walk[walked];
       if (range && range.size < windowSize) {
@@ -364,6 +407,7 @@ export function mutualEdges(results: readonly { readonly profile: MatchProfile; 
   const edges = new Map<string, MatchEdge>();
   for (const { profile, result } of results) {
     for (const { profile: other, value } of result.kept) {
+      if (other.id === profile.id || !Number.isFinite(value)) continue;
       const [a, b] = compareText(profile.id, other.id) < 0 ? [profile.id, other.id] : [other.id, profile.id];
       const key = pairKey(a, b);
       if (!edges.has(key)) edges.set(key, { a, b, value, key });

@@ -6,7 +6,7 @@ async function bookPair() {
   const sim = new Mini([
     { id: "v1", name: "Valerie Cho", age: 31, area: "SoHo", interests: ["coffee", "books"], quietHours: [23, 7] },
     { id: "v2", name: "Victor Reyes", age: 32, area: "SoHo", interests: ["coffee", "books"], quietHours: [23, 7] },
-  ], { app: "friends", city: "nyc", plans: false, growth: false, arrivalBriefs: false });
+  ], { app: "friendship", city: "nyc", plans: false, growth: false, arrivalBriefs: false });
 
   sim.verify("v1", "v2");
   await sim.onboard("v1", "v2");

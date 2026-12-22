@@ -1,6 +1,6 @@
 // spec/browserJoin.md, "The page sends a number only when it is valid and the security check passed"
 import { type ComponentProps, useCallback } from "react";
-import type { CheckState } from "../../../core/src/generated/browserJoin.ts";
+import type { CheckState } from "@thenetwork/core/rules/browserJoin";
 import { mountTurnstile } from "../api/turnstile.ts";
 import { cn } from "../lib/cn.ts";
 import { Spinner } from "./Spinner.tsx";

@@ -1,12 +1,14 @@
 // The migrations and the database guards: the runner, the platform schema, composite keys across
 // apps, row-level security per app, the synthetic-phone guard, and the upgrade of a database that
 // has only the old schema files (as every dev database has today).
+import { createHash } from "node:crypto";
+import { publicAppId } from "../../core/src/types.ts";
 import { fileAt } from "../../core/src/runtime/files.ts";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { SQL } from "../../core/src/runtime/postgres.ts";
-import { checkMigrationFileNames, migrate, migrations, withDevMigrationLock } from "../../db/migrate.ts";
+import { lockDatabaseMigrations, SQL } from "../../core/src/runtime/postgres.ts";
+import { checkMigrationFileNames, migrate, type Migration, migrations, withDevMigrationLock } from "../../db/migrate.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
-import { dropDb, emptyDb, migratedDb, pgAvailable } from "./pg.ts";
+import { dropDb, emptyDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
 const T = 120_000;
 const urls: string[] = [];
@@ -15,26 +17,117 @@ afterAll(async () => { for (const u of urls) await dropDb(u); });
 const member = (sql: SQL, app: string, id: string) =>
   sql`insert into network.members (id, app_id, name, home_city, account_status) values (${id}, ${app}, ${id}, 'nyc', 'active')`;
 
+async function installEarlierSchema(sql: SQL, earlier: readonly Migration[], oldChecksum?: string) {
+  await sql`create table public.__migrations (id text primary key, checksum text not null,
+    repeatable boolean not null default false, applied_at timestamptz not null default now())`;
+  for (const m of earlier) {
+    const text = await fileAt(m.file).text();
+    await sql.unsafe(text);
+    const checksum = oldChecksum ?? createHash("sha256").update(text).digest("hex");
+    await sql`insert into public.__migrations (id, checksum, repeatable) values (${m.id}, ${checksum}, ${m.repeatable})`;
+  }
+}
+
 describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
+  test("an upgrade leaves the old reward ledger intact if it still holds records", async () => {
+    const url = await emptyDb("retained_rewards");
+    urls.push(url);
+    const sql = new SQL({ url, max: 1 });
+    const steps = migrations();
+    const retirement = "0136_retire_member_rewards";
+    const next = steps.findIndex(m => m.id === retirement);
+    expect(next).toBeGreaterThan(0);
+    try {
+      await withDevMigrationLock(url, () => sql.begin(async tx => {
+        await installEarlierSchema(tx, steps.slice(0, next));
+        await tx`create table network.capital_events (app_id text, id text, event jsonb)`;
+        await tx`insert into network.capital_events values ('friendship', 'test-entry', '{"fixture":true}')`;
+      }));
+      await expect(migrate(url, { lockTimeout: "5s" })).rejects.toThrow("network.capital_events");
+      expect(await sql`select id from network.capital_events`).toEqual([{ id: "test-entry" }]);
+      expect(await sql`select id from public.__migrations where id=${retirement}`).toEqual([]);
+      await sql`delete from network.capital_events where id='test-entry' and app_id='friendship'`;
+      expect((await migrate(url)).applied).toContain(retirement);
+      expect((await migrate(url)).applied).toEqual([]);
+    } finally { await sql.close(); }
+  }, T);
+
+  test("retiring the legacy service preserves outstanding opt-outs and existing suppressions", async () => {
+    const url = await migratedDb("retire_queue");
+    urls.push(url);
+    const sql = new SQL({ url, max: 1 });
+    try {
+      await sql`create schema marketing`;
+      await sql`create table marketing.pending_platform_stops (
+        phone_hash text primary key, reason text not null, requested_at timestamptz not null
+      )`;
+      await sql`insert into platform.suppression values ('first', 'existing', '2026-01-01T00:00:00Z')`;
+      await sql`insert into marketing.pending_platform_stops values
+        ('first', 'operator_stop', '2026-02-01T00:00:00Z'), ('second', 'operator_stop', '2026-03-01T00:00:00Z')`;
+      await sql`update public.__migrations set id = '0134_retire_marketing' where id = '0135_retire_marketing'`;
+      expect((await migrate(url)).applied).toEqual(["0135_retire_marketing"]);
+      expect(await sql`select phone_hash, reason, at from platform.suppression order by phone_hash`).toEqual([
+        { phone_hash: "first", reason: "existing", at: new Date("2026-01-01T00:00:00Z") },
+        { phone_hash: "second", reason: "operator_stop", at: new Date("2026-03-01T00:00:00Z") },
+      ]);
+      expect(await sql`select * from marketing.pending_platform_stops`).toEqual([]);
+      expect(await sql`select platform.is_suppressed_phone_hash('second') as stopped`).toEqual([{ stopped: true }]);
+    } finally { await sql.close(); }
+  }, T);
+
   test("apply twice cleanly on a fresh database; the second run applies nothing", async () => {
     const url = await emptyDb("twice"); urls.push(url);
     const first = await migrate(url);
     // The list comes from the migrations folder (platform-M4): a new file needs no test change.
     expect(first.applied).toEqual(migrations().map(m => m.id));
-    expect(first.applied).toContain("0007_friends_platform_safety");
+    expect(first.applied).toContain("0134_concept_ids");
+    expect(first.applied).toContain("0135_retire_marketing");
+    expect(first.applied).toContain("0142_ntwrk_open_join");
+    expect(first.applied).toContain("0143_neon_safe_app_scope_functions");
     const second = await migrate(url);
     expect(second.applied).toEqual([]);
     const sql = new SQL({ url, max: 1 });
     try {
       const apps = await sql`select id, join_mode, min_join_age, min_match_age from platform.apps order by id`;
-      expect(apps.map((a: any) => `${a.id}:${a.join_mode}:${a.min_join_age}:${a.min_match_age}`)).toEqual(["friends:open:13:18", "ntwrk:invite:13:18", "peon:open:13:18", "slop:open:13:18"]);
+      expect(apps.map((a: any) => `${a.id}:${a.join_mode}:${a.min_join_age}:${a.min_match_age}`)).toEqual(["career:open:13:18", "friendship:open:13:18", "love:open:13:18", "ntwrk:open:13:18"]);
+      // Migration 0143: neither app-scoped helper keeps custom-GUC SET headers (blocked on Neon non-superuser owners),
+      // and both restore the caller's app.current_app / app.app_id even when raising an exception.
+      const configs = await sql<{ proname: string; proconfig: string[] | null }[]>`
+        select proname, proconfig from pg_proc
+        where oid in (
+          'platform.is_suppressed_phone_hash(text)'::regprocedure,
+          'platform.purge_bound_external_prospects(text,text,timestamptz)'::regprocedure
+        ) order by proname`;
+      expect(configs.map(c => c.proname)).toEqual(["is_suppressed_phone_hash", "purge_bound_external_prospects"]);
+      for (const c of configs) {
+        expect((c.proconfig ?? []).some(entry => /^app\./i.test(entry))).toBe(false);
+      }
+      await sql.begin(async tx => {
+        await tx`select set_config('app.current_app', 'friendship', true), set_config('app.app_id', 'friendship', true)`;
+        await tx`select platform.is_suppressed_phone_hash('not_suppressed')`;
+        expect(await tx`select current_setting('app.current_app') as current_app, current_setting('app.app_id') as app_id`)
+          .toEqual([{ current_app: "friendship", app_id: "friendship" }]);
+        await tx.unsafe(`
+          do $$
+          begin
+            perform platform.purge_bound_external_prospects(repeat('a', 64), 'invalid_reason', null);
+            raise exception 'expected purge validation failure';
+          exception when invalid_parameter_value then
+            if current_setting('app.current_app') <> 'friendship' or current_setting('app.app_id') <> 'friendship' then
+              raise exception 'caller app scope was not restored after error';
+            end if;
+          end $$;
+        `);
+        expect(await tx`select current_setting('app.current_app') as current_app, current_setting('app.app_id') as app_id`)
+          .toEqual([{ current_app: "friendship", app_id: "friendship" }]);
+      });
       // Migration 0011 + 0098: 4 apps x 5 launch cities; NYC rows keep matching_enabled = true, new city rows start false.
       const nets = await sql`select id, matching_enabled from platform.networks order by id`;
       expect(nets.map((n: any) => `${n.id}:${n.matching_enabled}`)).toEqual([
-        "friends:chicago:false", "friends:la:false", "friends:miami:false", "friends:nyc:true", "friends:sf:false",
+        "career:chicago:false", "career:la:false", "career:miami:false", "career:nyc:true", "career:sf:false",
+        "friendship:chicago:false", "friendship:la:false", "friendship:miami:false", "friendship:nyc:true", "friendship:sf:false",
+        "love:chicago:false", "love:la:false", "love:miami:false", "love:nyc:true", "love:sf:false",
         "ntwrk:chicago:false", "ntwrk:la:false", "ntwrk:miami:false", "ntwrk:nyc:true", "ntwrk:sf:false",
-        "peon:chicago:false", "peon:la:false", "peon:miami:false", "peon:nyc:true", "peon:sf:false",
-        "slop:chicago:false", "slop:la:false", "slop:miami:false", "slop:nyc:true", "slop:sf:false",
       ]);
       // A write with no app.app_id lands in the legacy app (ntwrk) until that setting is removed; then it fails.
       await sql`insert into network.members (id, name, home_city) values ('legacy', 'L', 'nyc')`;
@@ -68,17 +161,17 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
     } finally { await sql.close(); }
   }, T);
 
-  test("a database migrated before the rename keeps its rows: buddies becomes friends everywhere (0007)", async () => {
+  test("a database migrated before the rename keeps its rows: buddies reaches friendship through 0007 and 0134", async () => {
     const url = await emptyDb("rename"); urls.push(url);
     const all = migrations();
-    const upTo = all.findIndex(m => m.id === "0007_friends_platform_safety");
+    const upTo = all.findIndex(m => m.id.startsWith("0007_"));
+    const firstBrand = publicAppId("love"), secondBrand = publicAppId("career");
+    const originalText = `I work in business. I want to meet friends through ${firstBrand}.date.`;
     // Apply 0001-0006 by hand, as a dev database had them before 0007.
     const sql = new SQL({ url, max: 1 });
     await withDevMigrationLock(url, async () => {
       try {
-        for (const m of all.slice(0, upTo)) await sql.unsafe(await fileAt(m.file).text());
-        await sql`create table if not exists public.__migrations (id text primary key, checksum text not null, repeatable boolean not null default false, applied_at timestamptz not null default now())`;
-        for (const m of all.slice(0, upTo)) await sql`insert into public.__migrations (id, checksum, repeatable) values (${m.id}, 'old', ${m.repeatable})`;
+        await installEarlierSchema(sql, all.slice(0, upTo), "old");
         const [p] = await sql`insert into platform.people (id) values (gen_random_uuid()) returning id`;
         await sql`insert into platform.phone_identities (e164, person_id, verified_at, method) values ('+12125550161', ${p.id}, now(), 'otp_sms')`;
         await sql`insert into platform.memberships (app_id, person_id, member_id, state, first_name) values ('buddies', ${p.id}, 'buddies_m1', 'active', 'Bea')`;
@@ -89,37 +182,106 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
           await tx`insert into network.members (id, app_id, name, home_city, person_id) values ('buddies_m1', 'buddies', 'Bea', 'nyc', ${p.id})`;
           await tx`insert into network.facets (id, app_id, member_id, kind, value, privacy_scope, provenance) values ('f1', 'buddies', 'buddies_m1', 'interest', 'chess', 'matchable', 'said')`;
         });
-        await sql`insert into network.network_state (id, version, state) values ('buddies:nyc', 1, '{}'::jsonb)`;
+        await sql`insert into network.network_state (id, version, state) values
+          ('buddies:nyc', 1, '{}'::jsonb),
+          (${`${firstBrand}:nyc`}, 1, ${{
+            members: [{ id: `${firstBrand}_m1`, appTags: [{ tag: `${firstBrand}:zip:10001` }], bio: originalText }],
+            asks: [{ reason: `${firstBrand}_widen` }],
+          }}::jsonb)`;
+        await sql`insert into platform.memberships (app_id, person_id, member_id, state, first_name)
+          values (${firstBrand}, ${p.id}, ${`${firstBrand}_m1`}, 'paused', 'Bea'),
+                 (${secondBrand}, ${p.id}, ${`${secondBrand}_m1`}, 'active', 'Bea')`;
+        await sql`insert into platform.consent_events (e164, app_id, state, source, wording, at)
+          values ('+12125550161', ${firstBrand}, 'opted_out', 'keyword:leave', ${originalText}, now())`;
         await sql`insert into network.staff_audit (actor, action, app_id) values ('staff@x', 'review', 'buddies')`;
       } finally { await sql.close(); }
     });
     const parallel = await Promise.all(["rename_parallel_a", "rename_parallel_b"].map(emptyDb));
     urls.push(...parallel);
     const [r, ...fresh] = await Promise.all([url, ...parallel].map(database => migrate(database)));
-    expect(r.applied).toContain("0007_friends_platform_safety");
+    expect(r.applied).toContain(all[upTo]!.id);
+    expect(r.applied).toContain("0134_concept_ids");
     for (const result of fresh) expect(result.applied).toEqual(all.map(migration => migration.id));
     const db = new SQL({ url, max: 1 });
     try {
       const appIds = async (q: Promise<any[]>) => [...new Set((await q).map((x: any) => x.app_id))];
-      expect(await appIds(db`select app_id from platform.memberships`)).toEqual(["friends"]);
-      expect(await appIds(db`select app_id from platform.consent_events`)).toEqual(["friends"]);
-      expect(await appIds(db`select app_id from platform.audit`)).toEqual(["friends"]);
-      expect(await appIds(db`select app_id from network.members`)).toEqual(["friends"]);
-      expect(await appIds(db`select app_id from network.facets`)).toEqual(["friends"]);
-      expect(await appIds(db`select app_id from network.staff_audit`)).toEqual(["friends"]);
-      expect((await db`select id, app_id from network.network_state`).map((x: any) => `${x.id}/${x.app_id}`)).toEqual(["friends:nyc/friends"]);
-      expect((await db`select id from platform.apps order by id`).map((x: any) => x.id)).toEqual(["friends", "ntwrk", "peon", "slop"]);
-      expect((await db`select id from platform.networks where app_id = 'friends' order by id`).map((x: any) => x.id)).toEqual([
-        "friends:chicago", "friends:la", "friends:miami", "friends:nyc", "friends:sf",
+      expect(await db`select app_id, member_id from platform.memberships order by app_id`).toEqual([
+        { app_id: "career", member_id: `${secondBrand}_m1` },
+        { app_id: "friendship", member_id: "buddies_m1" },
+        { app_id: "love", member_id: `${firstBrand}_m1` },
+      ]);
+      expect(await db`select domain, origin_brand, enabled from platform.member_domains order by domain`).toEqual([
+        { domain: "career", origin_brand: "career", enabled: true },
+        { domain: "friendship", origin_brand: "friendship", enabled: true },
+        { domain: "love", origin_brand: "love", enabled: false },
+      ]);
+      expect(await db`select app_id, state, wording from platform.consent_events order by app_id`).toEqual([
+        { app_id: "friendship", state: "opted_in", wording: null },
+        { app_id: "love", state: "opted_out", wording: originalText },
+      ]);
+      expect(await appIds(db`select app_id from platform.audit`)).toEqual(["friendship"]);
+      expect(await appIds(db`select app_id from network.members`)).toEqual(["friendship"]);
+      expect(await appIds(db`select app_id from network.facets`)).toEqual(["friendship"]);
+      expect(await appIds(db`select app_id from network.staff_audit`)).toEqual(["friendship"]);
+      expect(await db`select id, app_id, state from network.network_state order by id`).toEqual([
+        { id: "friendship:nyc", app_id: "friendship", state: {} },
+        { id: "love:nyc", app_id: "love", state: {
+          members: [{ id: `${firstBrand}_m1`, appTags: [{ tag: "love:zip:10001" }], bio: originalText }],
+          asks: [{ reason: "love_widen" }],
+        } },
+      ]);
+      expect((await db`select id from platform.apps order by id`).map((x: any) => x.id)).toEqual(["career", "friendship", "love", "ntwrk"]);
+      expect((await db`select id from platform.networks where app_id = 'friendship' order by id`).map((x: any) => x.id)).toEqual([
+        "friendship:chicago", "friendship:la", "friendship:miami", "friendship:nyc", "friendship:sf",
       ]);
       // Nothing in the catalog of this database still names buddies: roles' grants, policies, views.
       const left = await db`select 'policy ' || policyname as x from pg_policies where policyname like '%buddies%'
         union all select 'view ' || viewname from pg_views where viewname like '%buddies%'
         union all select 'grant ' || grantee || ' ' || table_name from information_schema.role_table_grants where grantee like '%buddies%'`;
       expect(left).toEqual([]);
-      // The composite keys are back: a friends facet still needs its friends member.
-      expect(await db`insert into network.facets (id, app_id, member_id, kind, value, privacy_scope, provenance) values ('f2', 'friends', 'nobody', 'k', 'v', 'matchable', 'said')`.then(() => "ok", e => String(e.message))).toContain("foreign key");
+      // The composite keys are back: a friendship facet still needs its friendship member.
+      expect(await db`insert into network.facets (id, app_id, member_id, kind, value, privacy_scope, provenance) values ('f2', 'friendship', 'nobody', 'k', 'v', 'matchable', 'said')`.then(() => "ok", e => String(e.message))).toContain("foreign key");
     } finally { await db.close(); }
+  }, T);
+
+  test("0134 preserves a queued arrival notice and its recorded report across the app rename", async () => {
+    const url = await emptyDb("rename_notice"); urls.push(url);
+    const sql = new SQL({ url, max: 1 });
+    const id = "group-late:friends:group%3A1:1000:1:friends_a:friends_b";
+    const body = "The person you are meeting is running late.";
+    const fingerprint = createHash("sha256").update(JSON.stringify([
+      "+12125550282", body, [], "transactional", "friends", "friends_b", "group:1", "America/New_York",
+    ])).digest("hex");
+    const state = { opps: [{ id: "group:1", meetingAt: 1000, scheduleRevision: 1, lateArrivalReported: { friends_a: 1 } }] };
+    try {
+      const all = migrations();
+      const rename = all.findIndex(m => m.id === "0134_concept_ids");
+      expect(rename).toBeGreaterThan(0);
+      await withDevMigrationLock(url, () => sql.begin(async tx => {
+        await lockDatabaseMigrations(tx);
+        await installEarlierSchema(tx, all.slice(0, rename));
+        await member(tx, "friends", "friends_a");
+        await member(tx, "friends", "friends_b");
+        await tx`insert into network.network_state (id, version, state) values ('friends:nyc', 1, ${state}::jsonb)`;
+        await tx`insert into network.messages (id, app_id, member_id, direction, type, opportunity_id, body, status, ts)
+          values (${id}, 'friends', 'friends_b', 'outbound', 'relay', 'group:1', ${body}, 'queued', now())`;
+        await tx`insert into platform.outbound (id, app_id, network_id, member_id, line, to_address, kind, body,
+          opportunity_id, time_zone, fingerprint, status, next_attempt_at, created_at, updated_at)
+          values (${id}, 'friends', 'friends:nyc', 'friends_b', '+12125550280', '+12125550282', 'transactional', ${body},
+            'group:1', 'America/New_York', ${fingerprint}, 'retry_scheduled', now(), now(), now())`;
+      }));
+      expect((await migrate(url)).applied).toContain("0134_concept_ids");
+      expect(await sql`select id, app_id, state from network.network_state`).toEqual([
+        { id: "friendship:nyc", app_id: "friendship", state },
+      ]);
+      const binding = { id, app_id: "friendship", member_id: "friends_b", opportunity_id: "group:1", body };
+      expect(await sql`select id, app_id, member_id, opportunity_id, body, type, status from network.messages`).toEqual([
+        { ...binding, type: "relay", status: "queued" },
+      ]);
+      expect(await sql`select id, app_id, member_id, opportunity_id, body, network_id, fingerprint, status from platform.outbound`).toEqual([
+        { ...binding, network_id: "friendship:nyc", fingerprint, status: "retry_scheduled" },
+      ]);
+    } finally { await sql.close(); }
   }, T);
 
   describe("guards", () => {
@@ -129,15 +291,15 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       dbUrl = await migratedDb("guards"); urls.push(dbUrl);
       sql = new SQL({ url: dbUrl, max: 2 });
       await member(sql, "ntwrk", "n1"); await member(sql, "ntwrk", "n2");
-      await member(sql, "slop", "s1"); await member(sql, "peon", "p1");
+      await member(sql, "love", "s1"); await member(sql, "career", "p1");
     }, T);
     afterAll(async () => { await sql?.close(); });
 
     test("a composite foreign key refuses an edge, a facet or a participation across apps", async () => {
       const err = (q: Promise<unknown>) => q.then(() => "ok", e => String(e.message));
-      expect(await err(sql`insert into network.edges (app_id, from_id, to_id, type) values ('slop', 's1', 'p1', 'knows')`)).toContain("foreign key");
+      expect(await err(sql`insert into network.edges (app_id, from_id, to_id, type) values ('love', 's1', 'p1', 'knows')`)).toContain("foreign key");
       expect(await err(sql`insert into network.edges (app_id, from_id, to_id, type) values ('ntwrk', 'n1', 's1', 'knows')`)).toContain("foreign key");
-      expect(await err(sql`insert into network.facets (id, app_id, member_id, kind, value, privacy_scope, provenance) values ('f1', 'peon', 's1', 'k', 'v', 'matchable', 'said')`)).toContain("foreign key");
+      expect(await err(sql`insert into network.facets (id, app_id, member_id, kind, value, privacy_scope, provenance) values ('f1', 'career', 's1', 'k', 'v', 'matchable', 'said')`)).toContain("foreign key");
       await sql`insert into network.opportunities (id, app_id, kind, state, city, objective) values ('o1', 'ntwrk', 'intro', 'proposed', 'nyc', 'x')`;
       expect(await err(sql`insert into network.participations (app_id, opportunity_id, member_id, status) values ('ntwrk', 'o1', 's1', 'pending')`)).toContain("foreign key");
       expect(await err(sql`insert into network.edges (app_id, from_id, to_id, type) values ('ntwrk', 'n1', 'n2', 'knows')`)).toBe("ok");
@@ -150,17 +312,17 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
         return q(tx);
       });
       const ids = (rows: any[]) => rows.map(r => r.id).sort();
-      expect(ids(await as("network_observatory_slop", tx => tx`select id from network.members`))).toEqual(["s1"]);
-      expect(ids(await as("network_observatory_peon", tx => tx`select id from network.members`))).toEqual(["p1"]);
+      expect(ids(await as("network_observatory_love", tx => tx`select id from network.members`))).toEqual(["s1"]);
+      expect(ids(await as("network_observatory_career", tx => tx`select id from network.members`))).toEqual(["p1"]);
       // The original console role keeps reading The Network (ntwrk), as the observatory tests expect.
       expect(ids(await as("network_observatory", tx => tx`select id from network.members`))).toEqual(["n1", "n2"]);
-      expect(await as("network_observatory_slop", tx => tx`select count(*)::int as n from network.edges where app_id = 'ntwrk'`)).toEqual([{ n: 0 }]);
+      expect(await as("network_observatory_love", tx => tx`select count(*)::int as n from network.edges where app_id = 'ntwrk'`)).toEqual([{ n: 0 }]);
       // No console role reads phones.
-      expect(await as("network_observatory_slop", tx => tx`select 1 from platform.phone_identities`).then(() => "ok", e => String(e.message))).toContain("permission denied");
-      // The service role in a slop unit of work: sees slop only, cannot write ntwrk rows.
-      expect(ids(await as("network_service", tx => tx`select id from network.members`, "slop"))).toEqual(["s1"]);
-      expect(await as("network_service", tx => tx`insert into network.members (id, app_id, name, home_city) values ('x', 'ntwrk', 'X', 'nyc')`, "slop").then(() => "ok", e => String(e.message))).toContain("row-level security");
-      expect(await as("network_service", tx => tx`insert into network.members (id, name, home_city) values ('s2', 'S', 'nyc') returning app_id`, "slop")).toEqual([{ app_id: "slop" }]);
+      expect(await as("network_observatory_love", tx => tx`select 1 from platform.phone_identities`).then(() => "ok", e => String(e.message))).toContain("permission denied");
+      // The service role in a love unit of work: sees love only, cannot write ntwrk rows.
+      expect(ids(await as("network_service", tx => tx`select id from network.members`, "love"))).toEqual(["s1"]);
+      expect(await as("network_service", tx => tx`insert into network.members (id, app_id, name, home_city) values ('x', 'ntwrk', 'X', 'nyc')`, "love").then(() => "ok", e => String(e.message))).toContain("row-level security");
+      expect(await as("network_service", tx => tx`insert into network.members (id, name, home_city) values ('s2', 'S', 'nyc') returning app_id`, "love")).toEqual([{ app_id: "love" }]);
     });
 
     test("platform-7 catalog: a console role selects only row-level-security tables, its own app's views and a fixed list; never network_state_console", async () => {
@@ -305,14 +467,14 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
     });
 
     test("PLAT-11 channel identities are per app: one phone in two apps, and the service role sees its app's phones only", async () => {
-      await sql`insert into network.channel_identities (app_id, member_id, channel, address) values ('ntwrk', 'n1', 'sms', '+12125550171'), ('slop', 's1', 'sms', '+12125550171')`;
+      await sql`insert into network.channel_identities (app_id, member_id, channel, address) values ('ntwrk', 'n1', 'sms', '+12125550171'), ('love', 's1', 'sms', '+12125550171')`;
       const seen = await sql.begin(async tx => {
         await tx`set local role network_service`;
-        await tx`select set_config('app.app_id', 'slop', true)`;
+        await tx`select set_config('app.app_id', 'love', true)`;
         return tx`select app_id, member_id from network.channel_identities`;
       });
-      expect(seen.map((r: any) => `${r.app_id}:${r.member_id}`)).toEqual(["slop:s1"]);
-      expect(await sql`insert into network.channel_identities (app_id, member_id, channel, address) values ('slop', 'n1', 'sms', '+12125550172')`.then(() => "ok", e => String(e.message))).toContain("foreign key");
+      expect(seen.map((r: any) => `${r.app_id}:${r.member_id}`)).toEqual(["love:s1"]);
+      expect(await sql`insert into network.channel_identities (app_id, member_id, channel, address) values ('love', 'n1', 'sms', '+12125550172')`.then(() => "ok", e => String(e.message))).toContain("foreign key");
     });
 
     test("PLAT-22 platform_service may not change apps, networks, lines, settings or staff roles, nor edit a consent event", async () => {
@@ -321,10 +483,10 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       expect(await as(tx => tx`insert into platform.staff_roles (email, role, granted_by) values ('x@y', 'admin', 'me')`)).toContain("permission denied");
       expect(await as(tx => tx`update platform.settings set value = 'dev'`)).toContain("permission denied");
       expect(await as(tx => tx`delete from platform.networks`)).toContain("permission denied");
-      expect(await as(tx => tx`insert into platform.app_lines (line_e164, app_id, provider, env) values ('+12125550173', 'slop', 'blooio', 'dev')`)).toContain("permission denied");
-      await sql`insert into platform.consent_events (e164, app_id, state, source, at) values ('+12125550174', 'slop', 'opted_out', 'keyword:stop', now())`;
+      expect(await as(tx => tx`insert into platform.app_lines (line_e164, app_id, provider, env) values ('+12125550173', 'love', 'blooio', 'dev')`)).toContain("permission denied");
+      await sql`insert into platform.consent_events (e164, app_id, state, source, at) values ('+12125550174', 'love', 'opted_out', 'keyword:stop', now())`;
       expect(await as(tx => tx`update platform.consent_events set state = 'opted_in' where e164 = '+12125550174'`)).toContain("permission denied");
-      expect(await as(tx => tx`insert into platform.consent_events (e164, app_id, state, source, at) values ('+12125550174', 'slop', 'opted_in', 'web_form', now())`)).toBe("ok");
+      expect(await as(tx => tx`insert into platform.consent_events (e164, app_id, state, source, at) values ('+12125550174', 'love', 'opted_in', 'web_form', now())`)).toBe("ok");
       // A retried message writes one event (the ref is unique per phone).
       await sql`insert into platform.consent_events (e164, app_id, state, source, ref, at) values ('+12125550175', null, 'opted_out', 'keyword:stop', 'in:1', now())`;
       expect(await sql`insert into platform.consent_events (e164, app_id, state, source, ref, at) values ('+12125550175', null, 'opted_out', 'keyword:stop', 'in:1', now())`.then(() => "ok", e => String(e.message))).toContain("duplicate");
@@ -341,11 +503,13 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       expect((await sql`select to_regclass('platform.teen_age_confirmations') as t`)[0].t).toBeNull();
       expect(await columns("teen_pool_bars")).toEqual(["phone_hash", "reason", "at"]);
       expect(await columns("teen_pool_holds")).toEqual(["phone_hash", "app_id", "at"]);
+      expect(await columns("age_check_carryovers")).toEqual(["person_id", "app_id"]);
       expect(await columns("teen_pair_avoid")).toEqual(["phone_hash_a", "phone_hash_b", "at", "origin_opportunity_id"]);
       const pairViewColumns = ["app_id", "from_id", "to_id", "at"];
       expect(await columns("teen_pair_avoid_members")).toEqual([...pairViewColumns, "origin_opportunity_id"]);
+      const checks = ["age_check_failed", "age_check_passed"];
       const internalAgeFacts = ["birth_date", "birth_lower", "birth_upper", "birth_youngest", "floor_birth_lower", "floor_birth_upper",
-        "floor_birth_youngest", "teen_pool_barred", "teen_pool_held", "signup_minor_cap", "signup_age_observed"];
+        "floor_birth_youngest", "teen_pool_barred", "teen_pool_held", "signup_minor_cap", "signup_age_observed", ...checks];
       const consoleAgeFacts = ["teen_pool_barred", "teen_pool_held", "signup_minor_cap", "signup_age_observed", "birth_exact", "age_conflict"];
       const privateBirthCols = ["birth_date", "birth_lower", "birth_upper", "birth_youngest", "floor_birth_lower", "floor_birth_upper", "floor_birth_youngest"];
       const apps = (await sql`select id from platform.apps order by id`).map((r: any) => r.id as string);
@@ -356,7 +520,8 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       for (const view of apps.map(app => `matching_ages_${app}`)) {
         const cols = await columns(view);
         expect([view, cols.slice(0, 7)]).toEqual([view, ["app_id", "member_id", "age", "banned", "staff_held", "report_held", "minor_signal_at"]]);
-        expect([view, cols.slice(-consoleAgeFacts.length)]).toEqual([view, consoleAgeFacts]);
+        const facts = view === "matching_ages_friendship" || view === "matching_ages_ntwrk" ? [...consoleAgeFacts, ...checks] : consoleAgeFacts;
+        expect([view, cols.slice(-facts.length)]).toEqual([view, facts]);
         for (const col of [...privateBirthCols, "teen_confirmed_birth"]) expect([view, col, cols.includes(col)]).toEqual([view, col, false]);
       }
       for (const app of apps) expect(await columns(`teen_pair_avoid_members_${app}`)).toEqual(pairViewColumns);
@@ -373,7 +538,7 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
         const [row] = await sql`select has_column_privilege('platform_service', 'platform.teen_pair_avoid', ${column}, 'update') as ok`;
         expect([column, row.ok]).toEqual([column, column === "origin_opportunity_id"]);
       }
-      for (const table of ["teen_pool_bars", "teen_pool_holds", "teen_pair_avoid"]) {
+      for (const table of ["teen_pool_bars", "teen_pool_holds", "teen_pair_avoid", "age_check_carryovers"]) {
         expect([table, await can("public", table, "select")]).toEqual([table, false]);
         for (const app of apps) expect([table, app, await can(`network_observatory_${app}`, table, "select")]).toEqual([table, app, false]);
       }
@@ -387,7 +552,7 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
         sql.begin(async tx => { await tx.unsafe(`set local role ${role}`); return tx.unsafe(query); }).then(() => "ok", e => String(e.message));
       const pairOrigin = "select origin_opportunity_id from platform.teen_pair_avoid_members limit 0";
       expect(await readAs("network_service", pairOrigin)).toBe("ok");
-      expect(await readAs("network_observatory_friends", pairOrigin)).toContain("permission denied");
+      expect(await readAs("network_observatory_friendship", pairOrigin)).toContain("permission denied");
       for (const column of ["birth_date", "birth_lower", "birth_upper", "birth_youngest", "birth_first_exact"]) {
         expect([column, await readAs("network_observatory_cross_app", `select ${column} from platform.people limit 1`)]).toEqual([column, expect.stringContaining("permission denied")]);
       }
@@ -423,12 +588,12 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       const err = (q: Promise<unknown>) => q.then(() => "ok", e => String(e.message));
       const [p] = await sql`insert into platform.people (id) values (gen_random_uuid()) returning id`;
       const photo = (id: string, label: string | null) => sql`insert into platform.photos (id, person_id, app_id, storage_key, content_type, bytes, sha256, consent_version, created_at, stored_at, label)
-        values (${id}, ${p.id}, 'slop', ${id.slice(3).padEnd(48, "0")}, 'image/jpeg', 10, ${"a".repeat(64)}, 'v', now(), now(), ${label})`;
+        values (${id}, ${p.id}, 'love', ${id.slice(3).padEnd(48, "0")}, 'image/jpeg', 10, ${"a".repeat(64)}, 'v', now(), now(), ${label})`;
       expect(await err(photo(`ph_${"1".repeat(24)}`, "Beach"))).toContain("check");
       expect(await err(photo(`ph_${"2".repeat(24)}`, "beach day"))).toBe("ok");
       expect(await err(photo(`ph_${"3".repeat(24)}`, "beach day"))).toContain("duplicate");
       expect(await err(sql`insert into platform.photo_page_links (id, person_id, app_id, purpose, issued_at, expires_at)
-        values (${"b".repeat(64)}, ${p.id}, 'slop', 'view', now(), now() + interval '1 hour')`)).toContain("check");
+        values (${"b".repeat(64)}, ${p.id}, 'love', 'view', now(), now() + interval '1 hour')`)).toContain("check");
     });
 
     test("0085: relay items wait for the automatic check, view links have no expiry, and the view window is gone", async () => {
@@ -449,16 +614,16 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       const err = (q: Promise<unknown>) => q.then(() => "ok", e => String(e.message));
       const [p] = await sql`insert into platform.people (id) values (gen_random_uuid()) returning id`;
       expect(await err(sql`insert into platform.photo_page_links (id, person_id, app_id, purpose, issued_at, expires_at)
-        values (${"c".repeat(64)}, ${p.id}, 'slop', 'mine', now(), null)`)).toContain("check");
+        values (${"c".repeat(64)}, ${p.id}, 'love', 'mine', now(), null)`)).toContain("check");
       expect(await err(sql`insert into platform.photo_page_links (id, person_id, app_id, purpose, issued_at, expires_at)
-        values (${"d".repeat(64)}, ${p.id}, 'slop', 'mine', now(), now() + interval '15 minutes')`)).toBe("ok");
+        values (${"d".repeat(64)}, ${p.id}, 'love', 'mine', now(), now() + interval '15 minutes')`)).toBe("ok");
     });
 
     test("0088: a ready offer does not hold its pair, and a block, a ban, a hold, a report hold or erasure records an end fact on the open offers of that person only", async () => {
       const err = (q: Promise<unknown>) => q.then(() => "ok", e => String(e.message));
       const person = async () => (await sql`insert into platform.people (id) values (gen_random_uuid()) returning id`)[0].id as string;
       let n = 0;
-      const offer = async (from: string, to: string, phase: string, app = "slop") => {
+      const offer = async (from: string, to: string, phase: string, app = "love") => {
         const id = `pof_${crypto.randomUUID().replaceAll("-", "")}`;
         n++;
         await sql`insert into platform.photo_offers (id, request_key, app_id, thread_id, sender_person_id, recipient_person_id, sender_member_id, recipient_member_id,
@@ -479,7 +644,7 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       const declined = await offer(a, b, "declined");
       const other = await offer(a, c, "ready");
       const back = await offer(b, a, "ready");
-      await sql`insert into platform.person_blocks (from_person, to_person, origin_app, at) values (${b}::uuid, ${a}::uuid, 'slop', now())`;
+      await sql`insert into platform.person_blocks (from_person, to_person, origin_app, at) values (${b}::uuid, ${a}::uuid, 'love', now())`;
       expect(await ended([ready1, ready2, asking, declined, other, back])).toEqual([true, true, true, false, false, true]);
 
       const banned = await person(), friend = await person();
@@ -488,16 +653,16 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       expect(await ended([toBanned, fromFriend])).toEqual([true, false]);
 
       const held = await person(), peer = await person();
-      const slopOffer = await offer(held, peer, "ready", "slop"), friendsOffer = await offer(peer, held, "ready", "friends");
-      await sql`insert into platform.staff_safety_holds (person_id, app_id, decision_id, held_at, released_apps) values (${held}::uuid, null, gen_random_uuid(), now(), '{friends}')`;
-      expect(await ended([slopOffer, friendsOffer])).toEqual([true, false]);
+      const loveOffer = await offer(held, peer, "ready", "love"), friendshipOffer = await offer(peer, held, "ready", "friendship");
+      await sql`insert into platform.staff_safety_holds (person_id, app_id, decision_id, held_at, released_apps) values (${held}::uuid, null, gen_random_uuid(), now(), '{friendship}')`;
+      expect(await ended([loveOffer, friendshipOffer])).toEqual([true, false]);
       await sql`update platform.staff_safety_holds set released_apps = '{}' where person_id = ${held}::uuid and app_id is null`;
-      expect(await ended([slopOffer, friendsOffer])).toEqual([true, true]);
+      expect(await ended([loveOffer, friendshipOffer])).toEqual([true, true]);
 
       const reported = await person(), other2 = await person();
-      const reportedSlop = await offer(other2, reported, "reviewing", "slop"), reportedFriends = await offer(other2, reported, "ready", "friends");
-      await sql`insert into platform.report_safety_carryovers (app_id, origin_runtime_id, report_id, person_id) values ('slop', 'slop:nyc', 'report_0088', ${reported}::uuid)`;
-      expect(await ended([reportedSlop, reportedFriends])).toEqual([true, false]);
+      const reportedLove = await offer(other2, reported, "reviewing", "love"), reportedFriendship = await offer(other2, reported, "ready", "friendship");
+      await sql`insert into platform.report_safety_carryovers (app_id, origin_runtime_id, report_id, person_id) values ('love', 'love:nyc', 'report_0088', ${reported}::uuid)`;
+      expect(await ended([reportedLove, reportedFriendship])).toEqual([true, false]);
 
       const erased = await person(), other3 = await person();
       const erasedOffer = await offer(erased, other3, "ready");
@@ -506,7 +671,7 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
     });
 
     test("platform.audit is append-only", async () => {
-      await sql`insert into platform.audit (app_id, actor, action) values ('slop', 'staff@x', 'reveal')`;
+      await sql`insert into platform.audit (app_id, actor, action) values ('love', 'staff@x', 'reveal')`;
       expect(await sql`delete from platform.audit`.then(() => "ok", e => String(e.message))).toContain("append-only");
     });
 
@@ -518,26 +683,26 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       });
       const err = (q: Promise<unknown>) => q.then(() => "ok", e => String(e.message));
 
-      // Seed 0117 entity_tags across slop, peon, and ntwrk (including an agent_private tag).
+      // Seed 0117 entity_tags across love, career, and ntwrk (including an agent_private tag).
       await sql`
         insert into network.entity_tags
           (app_id, member_id, entity_type, entity_id, tag_id, facet, polarity, filter_mode, privacy_scope, provenance, confidence_pm, confirmed_by_member)
         values
-          ('slop', 's1', 'member', 's1', 'interest:hiking', 'interest', 'has', 'soft', 'matchable', 'explicit_user', 1000, true),
-          ('peon', 'p1', 'member', 'p1', 'skill:typescript', 'skill', 'has', 'soft', 'matchable', 'explicit_user', 1000, true),
+          ('love', 's1', 'member', 's1', 'interest:hiking', 'interest', 'has', 'soft', 'matchable', 'explicit_user', 1000, true),
+          ('career', 'p1', 'member', 'p1', 'skill:typescript', 'skill', 'has', 'soft', 'matchable', 'explicit_user', 1000, true),
           ('ntwrk', 'n1', 'member', 'n1', 'interest:coffee', 'interest', 'has', 'soft', 'matchable', 'explicit_user', 1000, true),
           ('ntwrk', 'n1', 'member', 'n1', 'health:sober', 'lifestyle', 'has', 'hard', 'agent_private', 'explicit_user', 1000, true)
       `;
-      // peon service & observatory cannot read slop dating tags or ntwrk tags.
-      expect(await as("network_service", tx => tx`select app_id, tag_id from network.entity_tags order by tag_id`, "peon"))
-        .toEqual([{ app_id: "peon", tag_id: "skill:typescript" }]);
+      // career service & observatory cannot read love tags or ntwrk tags.
+      expect(await as("network_service", tx => tx`select app_id, tag_id from network.entity_tags order by tag_id`, "career"))
+        .toEqual([{ app_id: "career", tag_id: "skill:typescript" }]);
       expect(await err(as("network_service", tx => tx`
         insert into network.entity_tags
           (app_id, member_id, entity_type, entity_id, tag_id, facet, polarity, filter_mode, privacy_scope, provenance, confidence_pm)
-        values ('slop', 's1', 'member', 's1', 'interest:cycling', 'interest', 'has', 'soft', 'matchable', 'explicit_user', 900)
-      `, "peon"))).toContain("row-level security");
-      expect(await as("network_observatory_peon", tx => tx`select app_id, tag_id from network.entity_tags order by tag_id`))
-        .toEqual([{ app_id: "peon", tag_id: "skill:typescript" }]);
+        values ('love', 's1', 'member', 's1', 'interest:cycling', 'interest', 'has', 'soft', 'matchable', 'explicit_user', 900)
+      `, "career"))).toContain("row-level security");
+      expect(await as("network_observatory_career", tx => tx`select app_id, tag_id from network.entity_tags order by tag_id`))
+        .toEqual([{ app_id: "career", tag_id: "skill:typescript" }]);
       // No observatory role (including ntwrk and cross_app) can read agent_private tags.
       expect(await as("network_observatory", tx => tx`select tag_id from network.entity_tags order by tag_id`))
         .toEqual([{ tag_id: "interest:coffee" }]);
@@ -548,13 +713,13 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       expect((await as("network_observatory_cross_app", tx => tx`select tag_id from network.entity_tags order by tag_id`)).map((r: any) => r.tag_id))
         .not.toContain("health:sober");
 
-      // 0117 peon_gig_drafts CHECKs + observatory denial.
-      await sql`insert into network.peon_gig_drafts (app_id, member_id, reference, terms, staged_at)
-        values ('peon', 'p1', 'gig_abcdefghijklmnop', '{"title":"Site fix"}'::jsonb, now())`;
-      expect(await err(sql`insert into network.peon_gig_drafts (app_id, member_id, reference, terms, staged_at)
+      // 0117 career_gig_drafts CHECKs + observatory denial.
+      await sql`insert into network.career_gig_drafts (app_id, member_id, reference, terms, staged_at)
+        values ('career', 'p1', 'gig_abcdefghijklmnop', '{"title":"Site fix"}'::jsonb, now())`;
+      expect(await err(sql`insert into network.career_gig_drafts (app_id, member_id, reference, terms, staged_at)
         values ('ntwrk', 'n1', 'gig_bcdefghijklmnopq', '{}'::jsonb, now())`)).toContain("check constraint");
-      expect(await err(sql`insert into network.peon_gig_drafts (app_id, member_id, reference, terms, staged_at)
-        values ('peon', 'p1', 'bad-ref', '{}'::jsonb, now())`)).toContain("check constraint");
+      expect(await err(sql`insert into network.career_gig_drafts (app_id, member_id, reference, terms, staged_at)
+        values ('career', 'p1', 'bad-ref', '{}'::jsonb, now())`)).toContain("check constraint");
 
       // 0119 external_rec_cache & external_rec_quarantine observatory denial.
       await sql`insert into platform.external_rec_cache (cache_key, city, domain, provider, audience_ceiling, items, fetched_at, expires_at)
@@ -562,17 +727,17 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       await sql`insert into platform.external_rec_quarantine (key, kind, reason)
         values ('rec_bad_1', 'rec_id', 'scam')`;
       // network_observatory inherits default SELECT on schema network (schema.sql:328), so FORCE RLS hides all rows; other observatory roles get permission denied.
-      expect(await as("network_observatory", tx => tx`select * from network.peon_gig_drafts`)).toEqual([]);
-      for (const role of ["network_observatory_peon", "network_observatory_ntwrk", "network_observatory_cross_app"]) {
-        expect(await err(as(role, tx => tx`select 1 from network.peon_gig_drafts`)), `${role} peon_gig_drafts`).toContain("permission denied");
+      expect(await as("network_observatory", tx => tx`select * from network.career_gig_drafts`)).toEqual([]);
+      for (const role of ["network_observatory_career", "network_observatory_ntwrk", "network_observatory_cross_app"]) {
+        expect(await err(as(role, tx => tx`select 1 from network.career_gig_drafts`)), `${role} career_gig_drafts`).toContain("permission denied");
       }
-      for (const role of ["network_observatory", "network_observatory_peon", "network_observatory_ntwrk", "network_observatory_cross_app"]) {
+      for (const role of ["network_observatory", "network_observatory_career", "network_observatory_ntwrk", "network_observatory_cross_app"]) {
         expect(await err(as(role, tx => tx`select 1 from platform.external_rec_cache`)), `${role} external_rec_cache`).toContain("permission denied");
         expect(await err(as(role, tx => tx`select 1 from platform.external_rec_quarantine`)), `${role} external_rec_quarantine`).toContain("permission denied");
       }
 
-      // Finding #11: slop and friends observatory roles cannot read platform.member_work_modes.
-      for (const role of ["network_observatory_slop", "network_observatory_friends"]) {
+      // Finding #11: love and friendship observatory roles cannot read platform.member_work_modes.
+      for (const role of ["network_observatory_love", "network_observatory_friendship"]) {
         expect(await err(as(role, tx => tx`select 1 from platform.member_work_modes`)), `${role} member_work_modes`).toContain("permission denied");
       }
 
@@ -580,7 +745,7 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       expect(await err(sql`
         insert into network.exchange_items
           (id, ref, app_id, member_id, side, category, sub_category, mode, title, summary, city, price_cents, status, expires_at)
-        values (gen_random_uuid(), 'EX-AAAAAAAAAAAA', 'peon', 'p1', 'offering', 'items', 'items_general', 'free', 'Desk', 'Free desk', 'nyc', 0, 'active', now() + interval '7 days')
+        values (gen_random_uuid(), 'EX-AAAAAAAAAAAA', 'career', 'p1', 'offering', 'items', 'items_general', 'free', 'Desk', 'Free desk', 'nyc', 0, 'active', now() + interval '7 days')
       `)).toContain("check constraint");
       expect(await err(sql`
         insert into network.exchange_items
@@ -612,9 +777,9 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
           (gen_random_uuid(), 'EX-GGGGGGGGGGGG', 'ntwrk', 'n1', 'offering', 'housing', 'housing_room_shared', 'split_cost', 'Sunny room', 'Shared 2BR', 'nyc', 140000, 'women_only', 'active', now() + interval '7 days')
       `)).toBe("ok");
       // Cross-app isolation on exchange_items.
-      expect(await as("network_service", tx => tx`select ref from network.exchange_items`, "peon")).toEqual([]);
-      expect(await err(as("network_observatory_peon", tx => tx`select 1 from network.exchange_items`))).toContain("permission denied");
-      expect(await err(as("network_observatory_slop", tx => tx`select 1 from network.exchange_items`))).toContain("permission denied");
+      expect(await as("network_service", tx => tx`select ref from network.exchange_items`, "career")).toEqual([]);
+      expect(await err(as("network_observatory_career", tx => tx`select 1 from network.exchange_items`))).toContain("permission denied");
+      expect(await err(as("network_observatory_love", tx => tx`select 1 from network.exchange_items`))).toContain("permission denied");
       expect((await as("network_observatory_ntwrk", tx => tx`select ref from network.exchange_items order by ref`)).map((r: any) => r.ref))
         .toEqual(["EX-FFFFFFFFFFFF", "EX-GGGGGGGGGGGG"]);
 
@@ -622,13 +787,13 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       await sql`
         insert into network.external_rec_feedback (app_id, member_id, rec_id, provider, domain, city, tags, action)
         values
-          ('slop', 's1', 'rec_slop_1', 'sim', 'dating', 'nyc', '{interest:hiking}', 'shown'),
-          ('peon', 'p1', 'rec_peon_1', 'sim', 'business', 'nyc', '{skill:typescript}', 'liked')
+          ('love', 's1', 'rec_love_1', 'sim', 'love', 'nyc', '{interest:hiking}', 'shown'),
+          ('career', 'p1', 'rec_career_1', 'sim', 'career', 'nyc', '{skill:typescript}', 'liked')
       `;
-      expect(await as("network_service", tx => tx`select app_id, rec_id from network.external_rec_feedback`, "peon"))
-        .toEqual([{ app_id: "peon", rec_id: "rec_peon_1" }]);
-      expect(await as("network_observatory_peon", tx => tx`select app_id, rec_id from network.external_rec_feedback`))
-        .toEqual([{ app_id: "peon", rec_id: "rec_peon_1" }]);
+      expect(await as("network_service", tx => tx`select app_id, rec_id from network.external_rec_feedback`, "career"))
+        .toEqual([{ app_id: "career", rec_id: "rec_career_1" }]);
+      expect(await as("network_observatory_career", tx => tx`select app_id, rec_id from network.external_rec_feedback`))
+        .toEqual([{ app_id: "career", rec_id: "rec_career_1" }]);
     });
 
     test("PgPeopleStore.withLock runs distinct keys concurrently while serializing the same key", async () => {
@@ -670,7 +835,7 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       }
     });
 
-    test("0129 catalog: zero RLS-enabled tables lack FORCE ROW LEVEL SECURITY and marketing tables enforce RLS", async () => {
+    test("0129 catalog: zero RLS-enabled tables lack FORCE ROW LEVEL SECURITY", async () => {
       const missingForce = await sql<{ fqname: string }[]>`
         select n.nspname || '.' || c.relname as fqname
         from pg_class c
@@ -683,16 +848,7 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       `;
       expect(missingForce).toEqual([]);
 
-      const unprotectedMarketing = await sql<{ fqname: string }[]>`
-        select n.nspname || '.' || c.relname as fqname
-        from pg_class c
-        join pg_namespace n on n.oid = c.relnamespace
-        where c.relkind in ('r', 'p')
-          and n.nspname = 'marketing'
-          and (c.relrowsecurity = false or c.relforcerowsecurity = false)
-        order by 1
-      `;
-      expect(unprotectedMarketing).toEqual([]);
+      expect(await sql`select to_regnamespace('marketing') as schema`).toEqual([{ schema: null }]);
     });
   });
 });

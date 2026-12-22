@@ -1,5 +1,5 @@
 import { expect, within } from "storybook/test";
-import { initial, type JoinPage } from "../../../core/src/generated/browserJoin.ts";
+import { initial, type JoinPage } from "@thenetwork/core/rules/browserJoin";
 import type { ComponentMeta } from "../lib/meta.ts";
 import type { JoinViewProps } from "./JoinView.tsx";
 

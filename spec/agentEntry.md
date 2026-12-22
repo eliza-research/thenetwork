@@ -10,7 +10,7 @@ The person's agent follows the text of the site prompt and of the app's SKILL.md
 
 ### The Claude plugin lists four skills and the OpenAI plugin lists three, and every skill uses the ntwrk.party endpoint of its app
 
-All app connectors are on one server, ntwrk.party ([connector tools](connectorTools.md)). Each skill tells the agent to connect the ntwrk.party endpoint of its own app and which app to act for. The endpoint of The Network is `https://ntwrk.party/mcp`. The endpoint of each other app is `https://ntwrk.party/mcp/<app>`, for example `https://ntwrk.party/mcp/slop`. ChatGPT and Codex use the OpenAI surface of the same endpoint, which adds `/openai`, for example `https://ntwrk.party/mcp/slop/openai`. The connector server binds each connection to the app of that path.
+All app connectors are on one server, ntwrk.party ([connector tools](connectorTools.md)). Each skill identifies the ntwrk.party endpoint of its own app. The Network uses an existing connection only for requested account actions. A person with an ordinary chat can use the prompt to make a draft without setting anything up. The endpoint of The Network is `https://ntwrk.party/mcp`. The endpoint of each other app is `https://ntwrk.party/mcp/<app>`, for example `https://ntwrk.party/mcp/slop`. ChatGPT and Codex use the OpenAI surface of the same endpoint, which adds `/openai`, for example `https://ntwrk.party/mcp/slop/openai`. The connector server binds each connection to the app of that path.
 
 The Claude plugin lists the skills of all four apps, and each skill uses the full endpoint of its app. The OpenAI plugin, for ChatGPT and Codex, lists the ntwrk.party, peon.biz and friends.help skills only, because the OpenAI plugin directory accepts only plugins that suit people aged 13 to 17. In the OpenAI plugin, each skill names the OpenAI endpoint of its app, and the MCP dependency of each skill points to it. OpenAI lets a plugin manifest list only one MCP server. The OpenAI plugin manifest lists the endpoint of The Network, `https://ntwrk.party/mcp/openai`. On the OpenAI surface, only the slop.date endpoint lists slop.date, and the endpoint of each other app names neither slop.date nor dating ([connector tools](connectorTools.md)). So the OpenAI plugin cannot reach slop.date through its server or through the MCP dependency of a skill. A person who uses slop.date in ChatGPT reaches its skill from the slop.date page, and the agent adds `https://ntwrk.party/mcp/slop/openai` as a connector.
 
@@ -22,23 +22,23 @@ type McpEndpoint = NoEndpoint | SiteEndpoint | OpenAiEndpoint
 
 pure val endpointHost: AppKey = Ntwrk
 
-pure def pluginListsSkill(plugin: Plugin, app: AppKey): bool = plugin == ClaudePlugin or app != Slop
+pure def pluginListsSkill(plugin: Plugin, app: AppKey): bool = plugin == ClaudePlugin or app != Love
 
 pure def pluginEndpoint(plugin: Plugin, app: AppKey): McpEndpoint =
   if (plugin == ClaudePlugin) SiteEndpoint
-  else if (app == Slop) NoEndpoint
+  else if (app == Love) NoEndpoint
   else OpenAiEndpoint
 
 pure def appEndpointPath(app: AppKey): str =
   if (app == Ntwrk) "/mcp"
-  else if (app == Slop) "/mcp/slop"
-  else if (app == Peon) "/mcp/peon"
+  else if (app == Love) "/mcp/slop"
+  else if (app == Career) "/mcp/peon"
   else "/mcp/friends"
 
 pure def appOpenAiEndpointPath(app: AppKey): str =
   if (app == Ntwrk) "/mcp/openai"
-  else if (app == Slop) "/mcp/slop/openai"
-  else if (app == Peon) "/mcp/peon/openai"
+  else if (app == Love) "/mcp/slop/openai"
+  else if (app == Career) "/mcp/peon/openai"
   else "/mcp/friends/openai"
 
 pure def endpointPath(endpoint: McpEndpoint, app: AppKey): str =
@@ -62,12 +62,12 @@ pure def lawOpenAiManifestServerIsAListedApp(app: AppKey): bool =
 pure def lawClaudePluginListsEverySkill(app: AppKey): bool =
   pluginListsSkill(ClaudePlugin, app) and pluginEndpoint(ClaudePlugin, app) == SiteEndpoint
 
-pure def lawOpenAiPluginNeverUsesTheSlopEndpoint(app: AppKey): bool =
-  endpointPath(pluginEndpoint(OpenAiPlugin, app), app) != appOpenAiEndpointPath(Slop)
+pure def lawOpenAiPluginNeverUsesTheLoveEndpoint(app: AppKey): bool =
+  endpointPath(pluginEndpoint(OpenAiPlugin, app), app) != appOpenAiEndpointPath(Love)
 
-pure def lawOpenAiPluginOmitsSlop(app: AppKey): bool =
-  (pluginListsSkill(OpenAiPlugin, app) iff app != Slop) and
-  ((pluginEndpoint(OpenAiPlugin, app) == NoEndpoint) iff app == Slop)
+pure def lawOpenAiPluginOmitsLove(app: AppKey): bool =
+  (pluginListsSkill(OpenAiPlugin, app) iff app != Love) and
+  ((pluginEndpoint(OpenAiPlugin, app) == NoEndpoint) iff app == Love)
 ```
 
 ### The entry decides the route, and the agent loads only the app's own skill
@@ -90,7 +90,7 @@ pure def skillFor(app: AppKey): str = brandFor(app).skillName
 pure def routeFor(entryKind: EntryKind, app: AppKey): Route =
   if (entryKind == NoEntry) NoRoute
   else if (entryKind == FromUpdateLink) UpdatesRoute
-  else if (entryKind == FromOpenAiPlugin and app == Slop) NoRoute
+  else if (entryKind == FromOpenAiPlugin and app == Love) NoRoute
   else SkillRoute
 
 pure def canArrive(s: Entry, entryKind: EntryKind): bool = s.phase == NotArrived and entryKind != NoEntry
@@ -105,8 +105,8 @@ pure def resolveSkill(s: Entry, wantsSignup: bool): Entry =
   else { ...s, skill: skillFor(s.app),
          phase: if (wantsSignup or s.entry == FromSite) FollowingSkill else Explaining }
 
-pure def lawOpenAiPluginHasNoSlopRoute(entryKind: EntryKind): bool =
-  (entryKind == FromOpenAiPlugin) implies routeFor(entryKind, Slop) == NoRoute
+pure def lawOpenAiPluginHasNoLoveRoute(entryKind: EntryKind): bool =
+  (entryKind == FromOpenAiPlugin) implies routeFor(entryKind, Love) == NoRoute
 
 pure def lawRouteNeedsAPluginSkill(app: AppKey): bool =
   (routeFor(FromOpenAiPlugin, app) == SkillRoute) iff pluginListsSkill(OpenAiPlugin, app)
@@ -119,8 +119,8 @@ pure def alwaysSkillOnlyAfterResolution(s: Entry): bool =
 pure def alwaysSkillMatchesApp(s: Entry): bool =
   (s.phase == FollowingSkill or s.phase == Explaining) implies s.skill == skillFor(s.app)
 
-pure def alwaysOpenAiPluginNeverReachesSlop(s: Entry): bool =
-  s.entry == FromOpenAiPlugin implies s.skill != skillFor(Slop)
+pure def alwaysOpenAiPluginNeverReachesLove(s: Entry): bool =
+  s.entry == FromOpenAiPlugin implies s.skill != skillFor(Love)
 
 pure def alwaysSitePromptStartsSignup(s: Entry): bool =
   s.entry == FromSite implies s.phase != Explaining

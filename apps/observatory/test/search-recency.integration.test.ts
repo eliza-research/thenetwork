@@ -9,7 +9,7 @@ import { createServer, type ObservatoryServer } from "../src/server.ts";
 import { FileAudit } from "../src/staff.ts";
 import type { GameSource } from "../src/sources/game.ts";
 import type { SearchHit } from "../src/types.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 test.skipIf(!pgAvailable)("HTTP search returns the newest eligible matches in game and real histories", async () => {
   const url = await testDb(), sql = new SQL(url);
@@ -44,12 +44,12 @@ test.skipIf(!pgAvailable)("HTTP search returns the newest eligible matches in ga
     const start = new Date("2026-01-01T12:00:00Z");
     await sql`insert into network.members (app_id, id, name, home_city, age, joined_at) values
       ('ntwrk', 'search-member', 'Synthetic Member', 'nyc', 30, ${start}),
-      ('slop', 'search-other', 'Other App', 'nyc', 30, ${start})`;
+      ('love', 'search-other', 'Other App', 'nyc', 30, ${start})`;
     await sql`insert into network.messages (app_id, id, member_id, direction, body, ts, system, status) values
       ('ntwrk', 'visible', 'search-member', 'outbound', 'Needle plain text match', ${start}, false, 'delivered'),
       ('ntwrk', 'inbound', 'search-member', 'inbound', 'Needle private member text', ${start}, false, 'delivered'),
       ('ntwrk', 'system', 'search-member', 'outbound', 'Needle system text', ${start}, true, 'delivered'),
-      ('slop', 'other-app', 'search-other', 'outbound', 'Needle other app text', ${start}, false, 'delivered')`;
+      ('love', 'other-app', 'search-other', 'outbound', 'Needle other app text', ${start}, false, 'delivered')`;
     await sql`insert into network.messages (app_id, id, member_id, direction, body, ts, status)
       select 'ntwrk', 'scrubbed-' || i, 'search-member', 'outbound', 'needle' || i || '@example.test',
         ${start}::timestamptz + i * interval '1 second', 'delivered' from generate_series(1, 100) i`;

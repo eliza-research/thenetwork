@@ -8,7 +8,7 @@ import { isAgentSurface, isAssistant, isLocalAgentSurface } from "../../notify/s
 import { defaultApps, type McpAppId } from "../src/apps.ts";
 import { assistantOf, createMcpHandler } from "../src/handler.ts";
 import { platformHooks, type AssistantKind, type PublicUpdate } from "../src/hooks.ts";
-import { INTERNAL_ID, outputLeaks, passesOutputGate } from "../src/leaks.ts";
+import { INTERNAL_ID, outputLeaks, passesOutputGate } from "@thenetwork/core/model-output";
 import { signupPage } from "../src/pages.ts";
 import { INSTRUCTIONS, toolDefs, toolInstructions } from "../src/tools.ts";
 import { addMember, call, connect, origin, PHONE_A, PHONE_B, rpc, setup } from "./harness.ts";
@@ -147,7 +147,7 @@ describe("Pass 3 P0: passesOutputGate & INTERNAL_ID hardening", () => {
         },
       ],
     });
-    await addMember(e, PHONE_A, [{ app: "friends", state: "active" }]);
+    await addMember(e, PHONE_A, [{ app: "friendship", state: "active" }]);
     const c = await connect(e, "friends.help", PHONE_A);
     const res = await call(e, `${origin("friends.help")}/mcp`, "get_updates", {}, { token: c.token.access_token });
     expect(res.body!.result.isError).toBe(false);
@@ -171,16 +171,16 @@ describe("Pass 3 P0: MCP schema compaction, OpenAI 512-char cutoff, and enriched
   test("INSTRUCTIONS <= 500 chars and fits cleanly inside OpenAI's 512-char cutoff", () => {
     expect(INSTRUCTIONS.length).toBeLessThanOrEqual(500);
     const apps = defaultApps();
-    for (const id of ["ntwrk", "slop", "peon", "friends"] as const) {
+    for (const id of ["ntwrk", "love", "career", "friendship"] as const) {
       expect(toolInstructions(apps, "openai", apps[id], apps.ntwrk).length).toBeLessThanOrEqual(512);
     }
-    expect(toolInstructions(apps, "full", apps.slop, apps.slop).length).toBeLessThanOrEqual(512);
+    expect(toolInstructions(apps, "full", apps.love, apps.love).length).toBeLessThanOrEqual(512);
   });
 
   test("4-server MCP toolDefs byte size stays compact (< 51 KB vs 70,006-byte baseline with Pass 4 + manage_domains)", () => {
     const apps = defaultApps();
     let totalBytes = 0;
-    for (const id of ["ntwrk", "slop", "peon", "friends"] as const) {
+    for (const id of ["ntwrk", "love", "career", "friendship"] as const) {
       totalBytes += JSON.stringify(toolDefs(apps, "full", apps[id], apps.ntwrk)).length;
     }
     const BASELINE_BYTES = 70_006;
@@ -199,9 +199,9 @@ describe("Pass 3 P0: MCP schema compaction, OpenAI 512-char cutoff, and enriched
       expect(a.consent.version).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       expect(a.consent.text).toContain("Reply STOP");
     }
-    const friends = apps.find(a => a.id === "friends")!;
+    const friendship = apps.find(a => a.id === "friendship")!;
     for (const city of ["NYC", "SF", "LA", "Chicago", "Miami"]) {
-      expect(friends.what).toContain(city);
+      expect(friendship.what).toContain(city);
     }
   });
 
@@ -209,8 +209,8 @@ describe("Pass 3 P0: MCP schema compaction, OpenAI 512-char cutoff, and enriched
     const env = setup({
       submitProfile: async () => ({ status: "accepted", nextQuestion: "Which weekday evenings work best?" }),
     });
-    const person = await addMember(env, PHONE_A, [{ app: "friends", state: "active" }]);
-    const saved = (await env.people.getMembership(person, "friends"))!;
+    const person = await addMember(env, PHONE_A, [{ app: "friendship", state: "active" }]);
+    const saved = (await env.people.getMembership(person, "friendship"))!;
     await env.people.putMembership({
       ...saved,
       profile: {
@@ -221,16 +221,16 @@ describe("Pass 3 P0: MCP schema compaction, OpenAI 512-char cutoff, and enriched
         redLines: ["halal", "strict_sober", "low_noise"],
       },
     });
-    await env.accounts.recordConsent({ e164: PHONE_A, app: "friends", state: "opted_in", source: "keyword:start", at: env.clock.t });
+    await env.accounts.recordConsent({ e164: PHONE_A, app: "friendship", state: "opted_in", source: "keyword:start", at: env.clock.t });
     const c = await connect(env, "friends.help", PHONE_A, { scope: "membership:read profile:write profile:read" });
 
     const list = await rpc(env, `${origin("friends.help")}/mcp`, "tools/list", {}, { token: c.token.access_token });
     const submitDef = list.body!.result.tools.find((t: any) => t.name === "submit_profile");
     expect(submitDef.description).toMatch(/dietary|sober|allergy|accessibility|sensory/i);
 
-    const read = await call(env, `${origin("friends.help")}/mcp`, "read_profile", { app: "friends" }, { token: c.token.access_token });
+    const read = await call(env, `${origin("friends.help")}/mcp`, "read_profile", { app: "friendship" }, { token: c.token.access_token });
     expect(read.body!.result.structuredContent).toEqual({
-      app: "friends",
+      app: "friendship",
       profile: {
         first_name: "Rae",
         about: "I keep halal, stay sober, and love quiet board game cafes.",
@@ -249,14 +249,14 @@ describe("Pass 3 P0: MCP schema compaction, OpenAI 512-char cutoff, and enriched
       { token: c.token.access_token },
     );
     expect(submitted.body!.result.structuredContent).toMatchObject({
-      app: "friends",
+      app: "friendship",
       submitted: true,
       status: "active",
       next_question: "Which weekday evenings work best?",
     });
   });
 
-  test("Strategy A: tags/listing drafts, peon work_modes, EX-/GIG- refs, minor blocks, private tag filtering, and allowlisted external rec URLs with feedback", async () => {
+  test("Strategy A: tags/listing drafts, career work_modes, EX-/GIG- refs, minor blocks, private tag filtering, and allowlisted external rec URLs with feedback", async () => {
     const receivedExtras: unknown[] = [];
     const receivedFeedback: unknown[] = [];
     const receivedWorkModes: unknown[] = [];
@@ -276,8 +276,8 @@ describe("Pass 3 P0: MCP schema compaction, OpenAI 512-char cutoff, and enriched
         return { status: "accepted" };
       },
       memberDomains: async (_personId, app) => ({
-        enabledDomains: app === "peon" ? ["business"] : ["friendship", "business"],
-        availableDomains: ["dating", "friendship", "business"],
+        enabledDomains: app === "career" ? ["career"] : ["friendship", "career"],
+        availableDomains: ["love", "friendship", "career"],
         workModes: { jobsSeeking: true, jobsOffering: false, gigsSeeking: true, gigsOffering: false, cofounderOpen: true },
         exchangeEnabled: app === "ntwrk",
       }),
@@ -285,8 +285,8 @@ describe("Pass 3 P0: MCP schema compaction, OpenAI 512-char cutoff, and enriched
         receivedWorkModes.push(input.workModes);
         return {
           ok: true,
-          enabledDomains: ["business"],
-          availableDomains: ["dating", "friendship", "business"],
+          enabledDomains: ["career"],
+          availableDomains: ["love", "friendship", "career"],
           blocked: [],
           workModes: { jobsSeeking: true, jobsOffering: false, gigsSeeking: true, gigsOffering: false, cofounderOpen: true },
         };
@@ -365,14 +365,14 @@ describe("Pass 3 P0: MCP schema compaction, OpenAI 512-char cutoff, and enriched
     });
     const env = { ...base, handler, fetch: async (req: Request) => (await handler.fetch(req)) ?? new Response("not mine", { status: 418 }) };
 
-    adultId = await addMember(env, PHONE_A, [{ app: "ntwrk", state: "active" }, { app: "peon", state: "active" }], 30);
+    adultId = await addMember(env, PHONE_A, [{ app: "ntwrk", state: "active" }, { app: "career", state: "active" }], 30);
     await env.accounts.recordConsent({ e164: PHONE_A, app: "ntwrk", state: "opted_in", source: "keyword:start", at: env.clock.t });
-    await env.accounts.recordConsent({ e164: PHONE_A, app: "peon", state: "opted_in", source: "keyword:start", at: env.clock.t });
+    await env.accounts.recordConsent({ e164: PHONE_A, app: "career", state: "opted_in", source: "keyword:start", at: env.clock.t });
     const ntwrkConn = await connect(env, "ntwrk.party", PHONE_A, { scope: "membership:read profile:write profile:read" });
-    const peonConn = await connect(env, "peon.biz", PHONE_A, { scope: "membership:read profile:write profile:read" });
+    const careerConn = await connect(env, "peon.biz", PHONE_A, { scope: "membership:read profile:write profile:read" });
 
     // Minor member (age 16) on ntwrk.party must have work_modes blocked and adult tags filtered out by platformHooks.readProfile
-    const teenId = await addMember(env, PHONE_B, [{ app: "ntwrk", state: "active" }, { app: "friends", state: "active" }], 16);
+    const teenId = await addMember(env, PHONE_B, [{ app: "ntwrk", state: "active" }, { app: "friendship", state: "active" }], 16);
     await env.people.putMembership({
       app: "ntwrk",
       personId: teenId,
@@ -384,7 +384,7 @@ describe("Pass 3 P0: MCP schema compaction, OpenAI 512-char cutoff, and enriched
         tags: [
           "art_type:photography",
           "gig_type:consulting_sprint",
-          "dating_preference:long_term",
+          "love_preference:long_term",
           "lifestyle:drinks",
           "nationality:mexican",
           "ethnicity:east_asian",
@@ -406,7 +406,7 @@ describe("Pass 3 P0: MCP schema compaction, OpenAI 512-char cutoff, and enriched
         tags: [
           "interest:climbing",
           "lifestyle:drinks",
-          "dating_preference:monogamous",
+          "love_preference:monogamous",
           "nationality:mexican",
           "ethnicity:east_asian",
           { tagId: "lifestyle:kosher", source: "self_declared", weight: 1, privacyScope: "public_match", updatedAt: env.clock.t },
@@ -428,9 +428,9 @@ describe("Pass 3 P0: MCP schema compaction, OpenAI 512-char cutoff, and enriched
       "interest:running",
     ]);
     await env.accounts.recordConsent({ e164: PHONE_B, app: "ntwrk", state: "opted_in", source: "keyword:start", at: env.clock.t });
-    await env.accounts.recordConsent({ e164: PHONE_B, app: "friends", state: "opted_in", source: "keyword:start", at: env.clock.t });
+    await env.accounts.recordConsent({ e164: PHONE_B, app: "friendship", state: "opted_in", source: "keyword:start", at: env.clock.t });
     const teenConn = await connect(env, "ntwrk.party", PHONE_B, { scope: "membership:read profile:write profile:read" });
-    const friendsConn = await connect(env, "friends.help", PHONE_B, { scope: "membership:read profile:write profile:read" });
+    const friendshipConn = await connect(env, "friends.help", PHONE_B, { scope: "membership:read profile:write profile:read" });
 
     // read_profile filters out agent_private tags for adults and adult-only tags for minors
     const adultProfile = await call(env, `${origin("ntwrk.party")}/mcp`, "read_profile", {}, { token: ntwrkConn.token.access_token });
@@ -445,7 +445,7 @@ describe("Pass 3 P0: MCP schema compaction, OpenAI 512-char cutoff, and enriched
     expect(teenProfile.body!.result.structuredContent.profile.exchange_enabled).toBeUndefined();
 
     // Finding #12: friends.help host rejects listing draft param on submit_profile
-    const friendsListing = await call(env, `${origin("friends.help")}/mcp`, "submit_profile", {
+    const friendshipListing = await call(env, `${origin("friends.help")}/mcp`, "submit_profile", {
       about: "Looking to meet climbing friends on weekends in Brooklyn.",
       listing: {
         side: "offering",
@@ -454,8 +454,8 @@ describe("Pass 3 P0: MCP schema compaction, OpenAI 512-char cutoff, and enriched
         title: "Free chalk bag",
         summary: "Unused climbing chalk bag in Williamsburg.",
       },
-    }, { token: friendsConn.token.access_token });
-    expect(friendsListing.body!.result.isError).toBe(true);
+    }, { token: friendshipConn.token.access_token });
+    expect(friendshipListing.body!.result.isError).toBe(true);
 
     // Finding #2b: bogus subCategory, refused subCategory, and childcare listings are rejected fail-closed
     const bogusSubCat = await call(env, `${origin("ntwrk.party")}/mcp`, "submit_profile", {
@@ -542,14 +542,14 @@ describe("Pass 3 P0: MCP schema compaction, OpenAI 512-char cutoff, and enriched
     // EX- and GIG- standing refs work on pause_looking_for
     const pausedEx = await call(env, `${origin("ntwrk.party")}/mcp`, "pause_looking_for", { ref: "EX-AAAAAAAAAAAA" }, { token: ntwrkConn.token.access_token });
     expect(pausedEx.body!.result.structuredContent).toMatchObject({ changed: true, item: { ref: "EX-AAAAAAAAAAAA", status: "paused" } });
-    const pausedGig = await call(env, `${origin("peon.biz")}/mcp`, "pause_looking_for", { ref: "GIG-BBBBBBBBBBBB" }, { token: peonConn.token.access_token });
+    const pausedGig = await call(env, `${origin("peon.biz")}/mcp`, "pause_looking_for", { ref: "GIG-BBBBBBBBBBBB" }, { token: careerConn.token.access_token });
     expect(pausedGig.body!.result.structuredContent).toMatchObject({ changed: true, item: { ref: "GIG-BBBBBBBBBBBB", status: "paused" } });
     expect(receivedRefs).toEqual(["EX-AAAAAAAAAAAA", "GIG-BBBBBBBBBBBB"]);
 
-    // work_modes on peon manage_domains (adult succeeds; minor blocked)
+    // work_modes on career manage_domains (adult succeeds; minor blocked)
     const wm = await call(env, `${origin("peon.biz")}/mcp`, "manage_domains", {
       work_modes: { gigsSeeking: true, cofounderOpen: true },
-    }, { token: peonConn.token.access_token });
+    }, { token: careerConn.token.access_token });
     expect(wm.body!.result.isError).toBe(false);
     expect(wm.body!.result.structuredContent.work_modes).toMatchObject({ gigsSeeking: true, cofounderOpen: true });
     expect(receivedWorkModes).toEqual([{ gigsSeeking: true, cofounderOpen: true }]);
@@ -560,7 +560,7 @@ describe("Pass 3 P0: MCP schema compaction, OpenAI 512-char cutoff, and enriched
     expect(teenWm.body!.result.isError).toBe(false);
     expect(teenWm.body!.result.structuredContent).toMatchObject({
       updated: false,
-      blocked: [{ domain: "business", reason: "minor_restricted" }],
+      blocked: [{ domain: "career", reason: "minor_restricted" }],
     });
     expect(teenWm.body!.result.structuredContent.work_modes).toBeUndefined();
 
@@ -610,7 +610,7 @@ describe("Pass 3 P0: Loopback CLI/IDE local_agent surface & notify routing", () 
         return [{ summary: "Coffee at 10 AM.", at: "2026-10-08T12:00:00.000Z", kind: "plan_confirmed" }];
       },
     });
-    const personId = await addMember(env, PHONE_A, [{ app: "friends", state: "active" }]);
+    const personId = await addMember(env, PHONE_A, [{ app: "friendship", state: "active" }]);
     const loopbackCb = "http://127.0.0.1:41234/oauth/callback";
     const conn = await connect(env, "friends.help", PHONE_A, {
       register: { client_name: "Codex CLI", redirect_uris: [loopbackCb] },
@@ -618,14 +618,14 @@ describe("Pass 3 P0: Loopback CLI/IDE local_agent surface & notify routing", () 
     });
 
     expect(linked).toEqual([{ personId, assistant: "local_agent", active: true }]);
-    expect(await env.handler.assistantUpdateSurfaces(personId, "friends")).toEqual(["local_agent"]);
+    expect(await env.handler.assistantUpdateSurfaces(personId, "friendship")).toEqual(["local_agent"]);
 
     const res = await call(env, `${origin("friends.help")}/mcp`, "get_updates", {}, { token: conn.token.access_token });
     expect(res.body!.result.isError).toBe(false);
     expect(asked).toEqual(["local_agent"]);
 
-    expect(await env.handler.revokeAllFor(PHONE_A, "friends")).toBe(1);
-    expect(await env.handler.assistantUpdateSurfaces(personId, "friends")).toEqual([]);
+    expect(await env.handler.revokeAllFor(PHONE_A, "friendship")).toBe(1);
+    expect(await env.handler.assistantUpdateSurfaces(personId, "friendship")).toEqual([]);
     expect(linked.at(-1)).toEqual({ personId, assistant: "local_agent", active: false });
   });
 
@@ -646,20 +646,20 @@ describe("Pass 3 P0: Loopback CLI/IDE local_agent surface & notify routing", () 
 });
 
 describe("Pass 3 P1: 5-city skills, plugin manifests, and peon-biz version alignment", () => {
-  test("skills, manifests, and MCP README list all 5 launch cities and peon-biz is v1.5.1", () => {
-    for (const skill of ["ntwrk-party", "slop-date", "friends-help"]) {
-      const md = readFileSync(join(REPO, "sites", "skills", skill, "SKILL.md"), "utf8");
+  test("skills, manifests, and MCP README list all 5 launch cities and peon-biz is v1.5.2", () => {
+    for (const skill of ["ntwrk.party", "slop.date", "friends.help"]) {
+      const md = readFileSync(join(REPO, "apps", skill, "SKILL.md"), "utf8");
       expect(md, skill).not.toContain("Confirm the Bay Area (`sf`) or New York City (`nyc`)");
       for (const city of LAUNCH_CITIES) expect(md, `${skill} ${city}`).toContain(`\`${city}\``);
     }
-    const peonSkill = readFileSync(join(REPO, "sites", "skills", "peon-biz", "SKILL.md"), "utf8");
-    expect(peonSkill).toContain('version: "1.5.1"');
-    expect(peonSkill).toContain("list_looking_for");
-    expect(peonSkill).toContain("pause_looking_for");
-    expect(peonSkill).toContain("resume_looking_for");
+    const careerSkill = readFileSync(join(REPO, "apps", "peon.biz", "SKILL.md"), "utf8");
+    expect(careerSkill).toContain('version: "1.5.2"');
+    expect(careerSkill).toContain("list_looking_for");
+    expect(careerSkill).toContain("pause_looking_for");
+    expect(careerSkill).toContain("resume_looking_for");
 
-    const claudeManifest = readFileSync(join(REPO, "plugins", "claude", ".claude-plugin", "plugin.json"), "utf8");
-    const openaiManifest = readFileSync(join(REPO, "plugins", "openai", "plugin.json"), "utf8");
+    const claudeManifest = readFileSync(join(REPO, "packages", "claude-plugin", ".claude-plugin", "plugin.json"), "utf8");
+    const openaiManifest = readFileSync(join(REPO, "packages", "openai-plugin", "plugin.json"), "utf8");
     const mcpReadme = readFileSync(join(REPO, "packages", "mcp", "README.md"), "utf8");
     for (const text of [claudeManifest, openaiManifest]) {
       for (const city of ["NYC", "SF", "LA", "Chicago", "Miami"]) expect(text).toContain(city);
@@ -688,8 +688,8 @@ describe("Pass 7: MCP minorOnly signup script lock, minor submit_profile listing
       const row = makeRow();
       return { value, disabled, checked: value === "friendship", closest: () => row, row };
     };
-    const cbs = [makeCb("friendship", false), makeCb("dating", true), makeCb("business", true)];
-    const tags: Record<string, { hidden: boolean }> = { dating: { hidden: false }, business: { hidden: false } };
+    const cbs = [makeCb("friendship", false), makeCb("love", true), makeCb("career", true)];
+    const tags: Record<string, { hidden: boolean }> = { love: { hidden: false }, career: { hidden: false } };
     const note = { hidden: false };
     const listeners: Record<string, () => void> = {};
     const birthdate = { value: "", addEventListener: (ev: string, fn: () => void) => { listeners[ev] = fn; } };
@@ -708,8 +708,8 @@ describe("Pass 7: MCP minorOnly signup script lock, minor submit_profile listing
     new Function("document", scriptMatch![1]!)(fakeDocument);
     expect(cbs[1]!.disabled).toBe(true);
     expect(cbs[2]!.disabled).toBe(true);
-    expect(tags.dating!.hidden).toBe(false);
-    expect(tags.business!.hidden).toBe(false);
+    expect(tags.love!.hidden).toBe(false);
+    expect(tags.career!.hidden).toBe(false);
     expect(note.hidden).toBe(false);
   });
 
@@ -753,8 +753,8 @@ describe("Pass 7: MCP minorOnly signup script lock, minor submit_profile listing
 
   test("default platformHooks.manageDomains persists workModes and returns ok: true with updated workModes", async () => {
     const env = setup();
-    await addMember(env, PHONE_A, [{ app: "peon", state: "active" }], 29);
-    await env.accounts.recordConsent({ e164: PHONE_A, app: "peon", state: "opted_in", source: "keyword:start", at: env.clock.t });
+    await addMember(env, PHONE_A, [{ app: "career", state: "active" }], 29);
+    await env.accounts.recordConsent({ e164: PHONE_A, app: "career", state: "opted_in", source: "keyword:start", at: env.clock.t });
     const c = await connect(env, "peon.biz", PHONE_A, { scope: "membership:read profile:write" });
 
     const res = await call(

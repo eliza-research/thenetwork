@@ -11,7 +11,7 @@ import { DAY } from "@thenetwork/core";
 import { rowsFromDataset, writeRows } from "../db/writer.ts";
 import { createServer, type ObservatoryServer } from "../src/server.ts";
 import type { MemberDetail, ObsState } from "../src/types.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 const T = 120_000;
 const TOKEN = "test-token-7f3a-0123456789abcdef0123";
@@ -111,7 +111,7 @@ describe("observatory server", () => {
     const t = await ticket();
     expect(await connect(`${ws}?ticket=${t}`)).toBe("open");
     expect(await connect(`${ws}?ticket=${t}`)).toBe("refused"); // one use
-    expect(await connect(`${ws}?app=slop&ticket=${await ticket()}`)).toBe("refused"); // a ticket is for its app (ntwrk)
+    expect(await connect(`${ws}?app=love&ticket=${await ticket()}`)).toBe("refused"); // a ticket is for its app (ntwrk)
     expect(await connect(ws, { headers: AUTH })).toBe("open");
   });
 

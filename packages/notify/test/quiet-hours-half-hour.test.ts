@@ -19,7 +19,7 @@ function setup(quietHours: readonly [number, number]) {
 }
 
 const requested = (personId: string) => ({
-  personId, app: "friends", eventType: "plan", subjectId: "dinner",
+  personId, app: "friendship", eventType: "plan", subjectId: "dinner",
   urgency: "requested" as const, summary: "Dinner at 7 is confirmed.",
 });
 

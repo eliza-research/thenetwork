@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { CITY_TZ, cityTimezone, isVenueOpenAt, MINUTE, localParts } from "@thenetwork/core";
+import { CITY_TZ, cityTimezone, isAppId, isCity, isVenueOpenAt, MINUTE, localParts, seedVenuesForCity } from "@thenetwork/core";
 import { plans } from "@thenetwork/engine";
-import { monthlyGatheringReview, monthlyGatheringStaffAllowed, monthlyGatheringWindowAllowed, type GatheringPhase } from "../../core/src/generated/monthlyGathering.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { allowed, rolesFor } from "../../../apps/observatory/src/staff.ts";
-import type { StaffUser } from "../../../apps/observatory/src/types.ts";
-import type { AppId } from "../../platform/src/apps.ts";
-import { readCappedText } from "../../platform/src/body.ts";
+import { monthlyGatheringReview, monthlyGatheringStaffAllowed, monthlyGatheringWindowAllowed, type GatheringPhase } from "@thenetwork/core/rules/monthlyGathering";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { allowed, rolesFor } from "@thenetwork/platform/staff";
+import type { StaffUser } from "@thenetwork/platform/staff-types";
+import type { AppId } from "@thenetwork/platform/apps";
+import { readCappedText } from "@thenetwork/core/body";
 import { PLAN_VENUES } from "../src/plans.ts";
 import { listActiveVenues } from "./meetup-store.ts";
 import { readPublicEvents } from "./public-events.ts";
@@ -29,7 +29,9 @@ interface GatheringInput {
   capacity: number;
 }
 interface GatheringRow {
+  app_id: string;
   id: string;
+  city: string;
   month: string;
   venue_kind: VenueKind;
   venue_ref: string;
@@ -70,7 +72,7 @@ function parseDraft(value: unknown): GatheringInput | undefined {
   return { month: draft.month, venue: { kind: venue.kind, id: venue.id }, startsAt: draft.startsAt, endsAt: draft.endsAt, capacity: draft.capacity };
 }
 
-export type StoredGatheringVenue = Pick<GatheringRow, "month" | "venue_kind" | "venue_ref" | "venue_name" | "starts_at" | "ends_at" | "capacity">;
+export type StoredGatheringVenue = Pick<GatheringRow, "month" | "venue_kind" | "venue_ref" | "venue_name" | "starts_at" | "ends_at" | "capacity"> & { city?: string };
 
 function gatheringInput(row: StoredGatheringVenue): GatheringInput {
   return { month: row.month, venue: { kind: row.venue_kind, id: row.venue_ref }, startsAt: row.starts_at.getTime(), endsAt: row.ends_at.getTime(), capacity: row.capacity };
@@ -79,7 +81,7 @@ function gatheringInput(row: StoredGatheringVenue): GatheringInput {
 function gatheringView(row: GatheringRow) {
   const input = gatheringInput(row);
   return {
-    ...input, id: row.id, app: "ntwrk", city: "nyc", venue: { ...input.venue, name: row.venue_name }, status: row.status, revision: row.revision,
+    ...input, id: row.id, app: row.app_id || "ntwrk", city: row.city || "nyc", venue: { ...input.venue, name: row.venue_name }, status: row.status, revision: row.revision,
     createdBy: row.created_by, createdAt: row.created_at.getTime(), reviewedBy: row.reviewed_by, reviewedAt: row.reviewed_at?.getTime() ?? null,
   };
 }
@@ -101,9 +103,19 @@ async function publicVenueName(tx: SQL, input: GatheringInput, now: number, city
     }
     const dbVenues = await listActiveVenues(tx, city).catch(() => []);
     const dbVenue = dbVenues.find(v => v.id === input.venue.id && v.public);
-    if (!dbVenue || dbVenue.walkInGroupCapacity < input.capacity) return;
-    const durationMin = Math.max(30, Math.round((endsAt - startsAt) / MINUTE));
-    return isVenueOpenAt(dbVenue, tz, startsAt, durationMin).open ? dbVenue.name : undefined;
+    if (dbVenue) {
+      if (dbVenue.walkInGroupCapacity < input.capacity) return;
+      const durationMin = Math.max(30, Math.round((endsAt - startsAt) / MINUTE));
+      return isVenueOpenAt(dbVenue, tz, startsAt, durationMin).open ? dbVenue.name : undefined;
+    }
+    if (isCity(city)) {
+      const seedVenue = seedVenuesForCity(city).find(v => v.id === input.venue.id && v.public && v.status === "active");
+      if (seedVenue && seedVenue.walkInGroupCapacity >= input.capacity) {
+        const durationMin = Math.max(30, Math.round((endsAt - startsAt) / MINUTE));
+        return isVenueOpenAt(seedVenue, tz, startsAt, durationMin).open ? seedVenue.name : undefined;
+      }
+    }
+    return undefined;
   }
   const [event] = await readPublicEvents(tx, now, city, input.venue.id);
   return event?.start === startsAt && event.end === endsAt ? event.listing?.venue : undefined;
@@ -121,7 +133,7 @@ function response(body: object, status = 200) {
   return Response.json(body, { status, headers: { "cache-control": "no-store" } });
 }
 export async function gatheringVenueStillCurrent(tx: SQL, row: StoredGatheringVenue, now: number): Promise<boolean> {
-  return await gatheringVenue(tx, gatheringInput(row), now) === row.venue_name;
+  return await gatheringVenue(tx, gatheringInput(row), now, row.city || "nyc") === row.venue_name;
 }
 
 const failure = (error: string, status: number) => response({ ok: false, error }, status);
@@ -134,11 +146,12 @@ async function auditGathering(tx: SQL, ctx: GatheringContext, at: number, id: st
 
 async function createGathering(tx: SQL, input: GatheringInput, ctx: GatheringContext): Promise<Response> {
   const now = ctx.now();
-  const venue = await gatheringVenue(tx, input, now);
+  const city = ctx.city || "nyc";
+  const venue = await gatheringVenue(tx, input, now, city);
   if (!venue) return failure("invalid_gathering", 400);
   const [row] = await tx<GatheringRow[]>`insert into network.monthly_gatherings
       (app_id, id, city, month, venue_kind, venue_ref, venue_name, starts_at, ends_at, capacity, created_by, created_at)
-      values (${ctx.app}, ${randomUUID()}, 'nyc', ${input.month}, ${input.venue.kind}, ${input.venue.id}, ${venue},
+      values (${ctx.app}, ${randomUUID()}, ${city}, ${input.month}, ${input.venue.kind}, ${input.venue.id}, ${venue},
         ${new Date(input.startsAt)}, ${new Date(input.endsAt)}, ${input.capacity}, ${ctx.staff.id}, ${new Date(now)})
       on conflict (app_id, city, month) where status in ('draft', 'approved') do nothing returning *`;
   if (!row) return failure("month_unavailable", 409);
@@ -147,8 +160,9 @@ async function createGathering(tx: SQL, input: GatheringInput, ctx: GatheringCon
 }
 
 async function reviewGathering(tx: SQL, id: string, expectedRevision: number, decision: "approve" | "reject", ctx: GatheringContext): Promise<Response> {
+  const city = ctx.city || "nyc";
   const [row] = await tx<GatheringRow[]>`select * from network.monthly_gatherings
-    where app_id = ${ctx.app} and id = ${id} for update`;
+    where app_id = ${ctx.app} and city = ${city} and id = ${id} for update`;
   if (!row) return failure("not_found", 404);
   const now = ctx.now();
   const currentWindow = decision === "approve" && row.status === "draft" && row.revision === expectedRevision
@@ -171,9 +185,10 @@ async function reviewGathering(tx: SQL, id: string, expectedRevision: number, de
 export async function handleMonthlyGatherings(req: Request, path: string, ctx: GatheringContext): Promise<Response | undefined> {
   const review = GATHERING_REVIEW.exec(path);
   if (path !== "/gatherings" && !review) return;
-  if (!monthlyGatheringStaffAllowed(ctx.app === "ntwrk", ctx.city === "nyc", allowed(ctx.staff, ["admin"], ctx.app, "real"))) return failure("forbidden", 403);
+  const city = ctx.city || "nyc";
+  if (!monthlyGatheringStaffAllowed(isAppId(ctx.app), isCity(city), allowed(ctx.staff, ["admin"], ctx.app, "real"))) return failure("forbidden", 403);
   if (path === "/gatherings" && req.method === "GET") {
-    const rows = await ctx.scoped(tx => tx<GatheringRow[]>`select * from network.monthly_gatherings where app_id = ${ctx.app}
+    const rows = await ctx.scoped(tx => tx<GatheringRow[]>`select * from network.monthly_gatherings where app_id = ${ctx.app} and city = ${city}
       order by starts_at desc, created_at desc, id limit 120`);
     return response({ ok: true, gatherings: rows.map(gatheringView) });
   }
