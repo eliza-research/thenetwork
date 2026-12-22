@@ -122,8 +122,17 @@ describe("Service profile, availability, red-line, join-draft, and photo safety 
         expect((await service.setMemberAvailability("friendship", person.id, phoneKey, { days: ["friday"] })).ok).toBe(false);
         expect((await service.setMemberRedLines("friendship", person.id, phoneKey, { redLines: ["vegan"] })).ok).toBe(false);
 
-        // 6. photoHoldings / photoRequest must be blocked on love under staff safety hold, open minor signal, and trust hold.
+        // 6. photoHoldings / photoRequest must fail closed when runtime is unavailable, or under staff safety hold, open minor signal, and trust hold.
         expect(await service.photoHoldings(lovePerson.id, "love", lovePhone)).toBeDefined();
+
+        const origRuntimeOfMember = service.runtimeOfMember.bind(service);
+        service.runtimeOfMember = async () => undefined;
+        try {
+          expect(await service.photoHoldings(lovePerson.id, "love", lovePhone)).toBeUndefined();
+          expect((await service.photoRequest(lovePerson.id, "love", lovePhone, "add a photo")).status).toBe("unavailable");
+        } finally {
+          service.runtimeOfMember = origRuntimeOfMember;
+        }
 
         await loveRt.db`insert into platform.staff_safety_holds (person_id, app_id, decision_id, held_at)
           values (${lovePerson.id}::uuid, 'love', gen_random_uuid(), ${new Date(clock.now())})`;

@@ -5417,7 +5417,7 @@ export class NetworkService implements RuntimeHost {
     const own = await this.accounts.activeMembership(app, { e164, personId });
     if (!own) return undefined;
     const rt = await this.runtimeOfMember(appId, own.membership.memberId);
-    if (rt && await this.isMemberHeld(rt, own.membership.memberId as MemberId)) return undefined;
+    if (!rt || await this.isMemberHeld(rt, own.membership.memberId as MemberId)) return undefined;
     return own.membership.memberId;
   }
 
