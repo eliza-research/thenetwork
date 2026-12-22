@@ -10602,13 +10602,20 @@ export class ConsentNetwork implements NetworkUnderTest {
     venueArea?: string;
     videoUrl?: string;
     revision: number;
+    teenRuled: boolean;
+    category: string;
+    lane?: string;
     leakSources: LeakSources;
   } | undefined {
     const o = this.opps.get(oppId);
     const m = this.members.get(memberId);
     if (!o || !m || m.optedOut || m.account || this.declinedIds.has(memberId)) return undefined;
+    if (!this.trust.ok(memberId) || this.reportHeld(memberId)) return undefined;
+    if (m.minor && o.teenRuleAt === undefined) return undefined;
     if (o.stage !== "scheduled") return undefined;
     if (!o.participants.includes(memberId) || o.status.get(memberId) !== "yes") return undefined;
+    const teenRuled = o.teenRuleAt !== undefined;
+    const laneMeta = { teenRuled, category: o.category, ...(o.lane ? { lane: o.lane } : {}) };
     if (this.isScheduledVideoOpp(o)) {
       const startMs = o.workIntro?.videoSlotAt ?? o.meetingAt;
       const videoUrl = o.workIntro?.videoUrl?.trim();
@@ -10619,6 +10626,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         venue: videoUrl,
         videoUrl,
         revision: o.scheduleRevision ?? 0,
+        ...laneMeta,
         leakSources: this.leakSources([memberId]),
       };
     }
@@ -10630,6 +10638,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       venue: o.venue,
       ...(o.venueArea ? { venueArea: o.venueArea } : {}),
       revision: o.scheduleRevision ?? 0,
+      ...laneMeta,
       leakSources: this.leakSources([memberId]),
     };
   }
