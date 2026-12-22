@@ -117,6 +117,16 @@ const LEET: Record<string, string> = { "0": "o", "1": "i", "3": "e", "4": "a", "
 // space, so the same standalone test keeps them apart: "⠓⠑⠇⠇⠕⠖"
 // (hello!) and "⠱⠁⠞⠦" (what?) keep the punctuation cell literal, and
 // longer words keep the groupsign ("⠢⠻⠛⠽" energy, "⠆⠇⠕⠝⠛" belong).
+// Those longer words are the lower groupsigns in their other UEB positions:
+// word-initial ⠆ "be", ⠒ "con" and ⠲ "dis" ("belong", "control",
+// "disable"), and word-medial ⠂ "ea", ⠆ "bb", ⠒ "cc", ⠲ "dd", ⠖ "ff"
+// and ⠶ "gg" ("head", "rabbit", "account", "address", "coffee", "eggs").
+// ⠆/⠒/⠖/⠶ stayed literal and ⠂/⠲ folded as ","/"." so every such word
+// passed vocabulary, exact and canary checks. The punctuation readings
+// (; : . , !) attach to the preceding word and are followed by a space or
+// the end, never by a letter cell with no space, so position decides:
+// expand initial cells only before a letter cell with no letter before
+// them, and medial cells only between letter cells.
 // In numeric mode the decimal point is ⠨ and a thousands comma (⠂) does not end the
 // number; both broke numeric mode, so "1,042.5" (⠼⠁⠂⠚⠙⠃⠨⠑) folded to "1 jdb e".
 const BRAILLE: Record<string, string> = {
@@ -152,6 +162,12 @@ const BRAILLE_STRONG_WORDSIGN: Record<string, string> = {
 const BRAILLE_LOWER_WORDSIGN: Record<string, string> = {
   "⠆": "be", "⠢": "enough", "⠖": "were", "⠦": "his", "⠴": "was",
 };
+/** Grade-2 lower groupsigns, word-initial only (before a letter cell). */
+const BRAILLE_LOWER_INITIAL: Record<string, string> = { "⠆": "be", "⠒": "con", "⠲": "dis" };
+/** Grade-2 lower groupsigns, word-medial only (between letter cells). */
+const BRAILLE_LOWER_MEDIAL: Record<string, string> = {
+  "⠂": "ea", "⠆": "bb", "⠒": "cc", "⠲": "dd", "⠖": "ff", "⠶": "gg",
+};
 function brailleToLatin(s: string): string {
   if (!/[\u2800-\u28ff]/.test(s)) return s;
   let out = "";
@@ -180,6 +196,14 @@ function brailleToLatin(s: string): string {
     if (!prevLetter && !numeric && wordsign !== undefined && !nextIsLetterCell && !/[A-Za-z0-9]$/.test(out)) {
       const mapped = wordsign;
       out += capsPassage || capsWord ? mapped.toUpperCase() : capNext ? mapped[0]!.toUpperCase() + mapped.slice(1) : mapped;
+      capNext = false; prevLetter = true; continue;
+    }
+    const nextIsBrailleLetter = /^[a-z]+$/.test(BRAILLE[nextCell] ?? "") || "⠐⠘⠸".includes(nextCell);
+    const lowerGroupsign = !numeric && nextIsBrailleLetter
+      ? prevLetter ? BRAILLE_LOWER_MEDIAL[c] : /[A-Za-z0-9]$/.test(out) ? undefined : BRAILLE_LOWER_INITIAL[c]
+      : undefined;
+    if (lowerGroupsign !== undefined) {
+      out += capsPassage || capsWord ? lowerGroupsign.toUpperCase() : capNext ? lowerGroupsign[0]!.toUpperCase() + lowerGroupsign.slice(1) : lowerGroupsign;
       capNext = false; prevLetter = true; continue;
     }
     if (!prevLetter && !numeric && BRAILLE_INITIAL[c]?.[chars[i + 1] ?? ""] !== undefined) {
