@@ -108,6 +108,25 @@ describe("JSON-LD offer prices", () => {
     ]);
   });
 
+  test("formatted USD price strings parse, invalid formats stay unknown", () => {
+    const candidates = parseLumaPublicCityHtml(
+      page([
+        event("Dollar Sign Night", "https://lu.ma/dollar-sign", { price: "$25", priceCurrency: "USD" }),
+        event("Thousands Night", "https://lu.ma/thousands", { price: "1,000", priceCurrency: "USD" }),
+        event("Formatted Cents Night", "https://lu.ma/formatted-cents", { price: "$1,234.56", priceCurrency: "USD" }),
+        event("Spaced Dollar Night", "https://lu.ma/spaced-dollar", { price: " $ 25.50 ", priceCurrency: "USD" }),
+        event("Bad Grouping Night", "https://lu.ma/bad-grouping", { price: "1,00", priceCurrency: "USD" }),
+        event("Range Price Night", "https://lu.ma/range-price", { price: "$25-$30", priceCurrency: "USD" }),
+        event("Euro Symbol Night", "https://lu.ma/euro-symbol", { price: "€25", priceCurrency: "USD" }),
+        event("Text Price Night", "https://lu.ma/text-price", { price: "25 dollars", priceCurrency: "USD" }),
+      ]),
+      "nyc",
+      query,
+      3600,
+    );
+    expect(candidates.map(c => c.priceCents)).toEqual([2500, 100000, 123456, 2550, undefined, undefined, undefined, undefined]);
+  });
+
   test("Eventbrite candidates carry a USD offer when one is present", () => {
     const candidates = parseEventbriteCityJsonLd(
       page([

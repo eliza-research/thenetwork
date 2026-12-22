@@ -96,11 +96,15 @@ function jsonLdOfferPriceCents(ev: Record<string, unknown>): number | undefined 
     // priceCents is compared with USD budget caps, so a non-USD or
     // currencyless offer stays unknown instead of being mislabeled as USD.
     if (currency !== "USD") continue;
+    const formatted =
+      typeof record.price === "string"
+        ? /^\s*\$?\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*$/.exec(record.price)
+        : null;
     const price =
       typeof record.price === "number"
         ? record.price
-        : typeof record.price === "string" && record.price.trim() !== ""
-          ? Number(record.price)
+        : formatted
+          ? Number(`${formatted[1].replaceAll(",", "")}${formatted[2] ?? ""}`)
           : Number.NaN;
     if (!Number.isFinite(price) || price < 0) continue;
     const cents = Math.round(price * 100);
