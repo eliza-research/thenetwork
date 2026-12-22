@@ -595,6 +595,16 @@ const workEmailSentences = (text: string) =>
   text.split(/\r?\n/).filter(line => !/^\s*>/.test(line)).flatMap(line => line.split(/(?<=[.!?])\s+/));
 const workEmailOptsOut = (text: string) =>
   parseOptOut(text).match !== "none" || workEmailSentences(text).some(sentence => optOutPhrase(sentence));
+// A reply can carry the whole opt-out in its subject ("STOP", "Re: Unsubscribe") with only a
+// signature in the body. Read the subject only when, reply prefixes aside, it is itself the
+// opt-out — an intro subject naming an unsubscribe-flavoured role is not one.
+const workEmailSubjectOptsOut = (subject: string) => {
+  const stripped = subject.replace(/^\s*(?:(?:re|fwd?|aw|wg)\s*:\s*)+/i, "").trim();
+  if (!stripped) return false;
+  if (parseOptOut(stripped).match === "exact") return true;
+  return /^(?:please\s+)?(?:stop|quit|cease)\s+(?:emailing|messaging|contacting|sending|texting|writing to)\s+(?:me|us)\b/i.test(stripped)
+    || /^unsubscribe\s+(?:me\s+)?from\b/i.test(stripped);
+};
 const WORK_SOFT_BOUNCE_RE =
   /\b(?:soft[\s_-]*bounce|transient|temporary|deferred|delivery\s+incomplete|mailbox\s+full|4\.\d+\.\d+)\b/i;
 
@@ -757,7 +767,8 @@ export function parseWorkEmailWebhookEvent(payload: unknown): WorkEmailWebhookEv
     rawType === "email.complained" ||
     rawType === "email.unsubscribed" ||
     rawType === "stop" ||
-    (text !== undefined && workEmailOptsOut(text))
+    (text !== undefined && workEmailOptsOut(text)) ||
+    workEmailSubjectOptsOut(subject)
   ) {
     return { kind: "stop", ...meta };
   }
