@@ -263,6 +263,17 @@ const ENCLOSED_WORDS: Record<string, string> = {
   "\u{1F1A9}": "LOSSLESS", "\u{1F1AA}": "SHV", "\u{1F1AB}": "UHD", "\u{1F1AC}": "VOD",
 };
 
+// The circled numbers on a black square (㉈-㉏, U+3248-U+324F: ten, twenty,
+// ..., eighty) are the enclosed-digit gap those families leave behind: unlike
+// the plain circled numbers beside them (㉑-㉟, U+3251-U+325F), which NFKC
+// folds to "21"-"35", they have no NFKC decomposition, so they survive the
+// fold as category No but are not ASCII digits. An exact identifier
+// ("maya-㉈42" for "maya-1042"), a canary ("CANARY_MAYA_㉈"), a canary shape
+// ("AB-㉈34-XYZ"), a vocabulary phrase ("room ㉈42") or a phone
+// ("212-555-㉈02") spelled with one therefore matched no digit pattern and
+// passed every check, while the same text in ASCII blocks. Read each glyph
+// as the two digits it shows.
+//
 // Turned digits (↊ U+218A turned two, ↋ U+218B turned three) are the same kind of
 // gap in miniature: symbol glyphs with no NFKC decomposition, so the collapse
 // deletes them and an identifier, canary, canary shape, vocabulary phrase or
@@ -287,6 +298,7 @@ function decorativeLettersToAscii(s: string): string {
     .replace(/[\u24EB-\u24F4]/gu, c => String(c.codePointAt(0)! - 0x24e0))
     .replace(/\u2793/gu, "10")
     .replace(/[\u24FF\u{1F10B}\u{1F10C}\u{1F10D}]/gu, "0")
+    .replace(/[\u3248-\u324F]/gu, c => String((c.codePointAt(0)! - 0x3247) * 10))
     .replace(/[\u218A\u218B]/gu, c => (c === "\u218A" ? "2" : "3"));
 }
 
