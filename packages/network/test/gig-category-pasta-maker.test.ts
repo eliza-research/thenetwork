@@ -37,6 +37,13 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("Need a pasta maker?")).toBe(false);
 });
 
+test("counted hiring and contracted-refusal pasta maker forms", () => {
+  expect(isGigCommand("hiring 2 pasta makers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring two pasta makers in Brooklyn, $50/hr")).toBe(true);
+  expect(parseGigPosting("post a gig: pasta makers aren't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: pasta making is no longer needed").category).toBeUndefined();
+});
+
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a carpenter in Brooklyn, $50/hr").category).toBe("labor_moving");
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
