@@ -32,6 +32,15 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("Need a peruke maker?")).toBe(false);
 });
 
+test("bare-plural perukemaker requests start a gig", () => {
+  expect(isGigCommand("need perukemakers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("looking for perukemakers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring perukemakers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("need peruke makers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("looking for peruke makers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring peruke makers in Brooklyn, $50/hr")).toBe(true);
+});
+
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
