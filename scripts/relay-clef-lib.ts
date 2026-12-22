@@ -68,7 +68,7 @@ function completeAnswers(answers: unknown): boolean {
     const a = byId[id];
     if (!a || typeof a !== "object") return false;
     if (q.type === "noul") return Number.isFinite(a.noul);
-    if (q.type === "score") return Number.isFinite(a.score) || Array.isArray(a.probabilities);
+    if (q.type === "score") return Number.isFinite(a.score) || (Array.isArray(a.probabilities) && a.probabilities.length > 0 && a.probabilities.every(p => Number.isFinite(p)));
     return true;
   });
 }
