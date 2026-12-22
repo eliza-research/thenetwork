@@ -1571,6 +1571,226 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Yokot'an (Tabasco, Mexico; the true
+// language, yoko t'an) counterpart feedback,
+// read from one table: every cue is rewritten
+// to the canonical English shape the readers
+// below already read, so "noj uts", "uts t'an
+// t'ok wenik", "mach k'älen", "k'ux
+// käpusik'al", "yän chän" and "mach yän chän
+// ana" land in the same positive / negative /
+// again / decline states as their English
+// forms. The text is NFC normalized first and
+// runs of whitespace collapse to one space, so
+// a double-spaced decline still declines,
+// while the space inside a two-word name is
+// kept. Yokot'an is Ch'olan like Ch'ol and
+// Ch'orti', but its forms are its own, checked
+// against Keller & Luciano's Diccionario
+// chontal de Tabasco (1997), Knowles's
+// descriptive grammar of Chontal Maya (1984),
+// Perez Gonzalez & de la Cruz's Diccionario
+// Chontal (1998) and INALI/SEP yokot'an texts
+// (Ni najá t'ok chämo, 2007), and they differ
+// from Ch'ol uts'at / yambäj k'el / yik'oty,
+// Ch'orti' imb'uts' / ma'chi / sutpa irb'ir,
+// Lakandon tsoy / in wor / ka' wirik, Mopan
+// ki' / päsäk'al / b'otik and Itza' ma'lo' /
+// pusik'al / tukaye': good/well is "uts", with
+// preposed "noj" (great/big, as in noj kaj,
+// the big town) as intensifier ("noj uts",
+// very good), the heart is "pusik'al" with the
+// possessed "käpusik'al" (my heart, with kä as
+// in kä na', our mother) and "käpusik'alla"
+// (our hearts), so a glad heart is "uts
+// käpusik'al" / "uts käpusik'alla" and a
+// pained one "k'ux käpusik'al" (from "k'ux",
+// pain), negation is preposed "mach" (mach
+// uchëninte, nobody sees; "mach känän", I do
+// not know, from "känän" know; "mach uts", not
+// good; "mach k'älen", not remaining/together,
+// from "k'älen" remain/stay; bare "mach yän",
+// no return), the return word "yän"
+// (again/other) is preposed before the verb
+// ("yän chän ana", see Ana again, from "chän"
+// see, as in uchënen, he sees it; "yän t'an
+// t'ok ana"), so a decline is "mach yän chän
+// ana" / "mach yän t'an t'ok ana", the talk
+// frame carries "t'an" (speak/word, as in
+// yokot'an itself) and the comitative "t'ok"
+// (with, as in t'ok noj uk'e, with its loud
+// barking) in "t'an t'ok", the name is the
+// bare object after "chän" or after "t'ok",
+// "wen" is good (a good person, "wen wenik"),
+// distinct from "ch'ij" (happy/calm; "ch'ij
+// wenik"), praise of the person can also be
+// "uts wenik" (a good person, from "wenik"
+// man/person), thanks is "yuxk'ä", and the
+// contrast conjunction is the borrowed "pero"
+// (but), so a captured name is one or two full
+// Unicode tokens, matched literally and only
+// that name: "josé" is never read as "jos",
+// declining "robin" never declines "rob", and
+// an internal hyphen is part of the name, so
+// declining "alpha-beta" never declines "beta"
+// (or "alpha") alone. Guards run first:
+// gratitude ("yuxk'ä" is thanks, not a repeat;
+// "yän yuxk'ä" is thanks again), a hedge
+// ("mach känän, yän chän", I do not know) and
+// a negated negative ("mach k'ux käpusik'al",
+// "mach k'asa wenik", from "k'asa" bad) stay
+// unread, matching the English readers; a
+// hedge prefix before a meet-again cue never
+// sets again, the hedge consumes its repeat
+// cue for a named counterpart exactly as for
+// an unnamed one, never swallows a negated
+// decline, and stops at a contrast-clause
+// boundary, so "mach känän, pero yän chän"
+// still reads as a yes. A negated meet-again,
+// with any refusal frame ("mach yän chän",
+// "mach yän t'an t'ok wenik", "mach yän"), is
+// a decline, never an again, and is matched
+// before the generic fallback, so praise plus
+// refusal still declines and declining ana
+// never declines marko. Praise and dislike
+// stay anchored to the meeting or the person,
+// and the unrelated-subject guard runs before
+// any generic reading: a book as subject with
+// a feedback adjective ("jun uts" / "jun mach
+// uts", "waj uts") is not counterpart
+// sentiment, and neither are food ("waj",
+// tortilla/bread), water ("ja'"), a flower
+// ("nichim"), a house ("otot", "wenik waj
+// otot") or its people, work ("patan"), and a
+// book or a parent ("mach yän chän na'", kin
+// "na'" mother and "noxi'pap" grandfather, as
+// in ajnoxi'pap, or the affirmative "yän chän
+// na'") never flips the counterpart on file.
+// Chemistry praise ("uts käpusik'alla", our
+// hearts are glad) rewrites to "really
+// enjoyed", never "we clicked", which the
+// again reader reads as a repeat. A body with
+// no Yokot'an marker is left untouched. Word
+// boundaries are Unicode lookarounds, since \b
+// is ASCII-only and never fires around
+// accented letters.
+const YOK_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:yokot'an|yuxk'ä|käpusik'alla|käpusik'al|t'ok|chän|wenik|noxi'pap|bik'it|känän|k'älen|ak'äb|ijk'ä|k'asa|ch'ij|patan|nichim|yän|noj|uts|t'an|na'|waj|ja'|k'ux|wen)(?![\p{L}\p{M}])/u;
+const YOK_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const YOK_NAME_STOP = String.raw`(?:na'|noxi'pap|jun|waj|ja'|nichim|yuxk'ä|pero|yän|t'ok|uts|wenik|noj|mach|chän|t'an|k'asa|wen|ch'ij)`;
+const YOK_NAME = String.raw`(?<name>(?!${YOK_NAME_STOP}(?![\p{L}\p{M}]))${YOK_WORD}(?: (?!${YOK_NAME_STOP}(?![\p{L}\p{M}]))${YOK_WORD})?)`;
+const YOK_GUARDED_NAME = String.raw`(?:(?!${YOK_NAME_STOP}(?![\p{L}\p{M}]))${YOK_WORD}(?: (?!${YOK_NAME_STOP}(?![\p{L}\p{M}]))${YOK_WORD})?)`;
+const YOK_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])mach yän chän ${YOK_NAME}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const YOK_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])mach yän t'an t'ok ${YOK_NAME}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const YOK_REPEAT_CUE = String.raw`(?:yän chän ${YOK_GUARDED_NAME}|yän t'an t'ok ${YOK_GUARDED_NAME}|yän chän|yän t'an t'ok(?: wenik)?|chän(?!(?: [\p{L}\p{M}])))`;
+const YOK_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "yuxk'ä"
+  // reads as "thanks", which the again reader
+  // strips.
+  [/(?<![\p{L}\p{M}])yän yuxk'ä(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])yuxk'ä(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named
+  // or unnamed: a hedge prefix before a
+  // meet-again cue consumes its repeat cue
+  // within its own clause, stopping at a
+  // contrast-clause boundary ("pero") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])mach känän,? ${YOK_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${YOK_REPEAT_CUE},? pero mach känän(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A parent never flips the counterpart on
+  // file, as object of a decline or of an
+  // affirmative repeat.
+  [/(?<![\p{L}\p{M}])mach yän chän (?:na'|noxi'pap)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])yän chän (?:na'|noxi'pap)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])mach yän t'an t'ok (?:na'|noxi'pap)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])yän t'an t'ok (?:na'|noxi'pap)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:mach yän chän jun|yän chän jun)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:mach yän t'an t'ok nichim|yän t'an t'ok nichim)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as
+  // subject with a feedback adjective
+  // ("jun uts" / "jun mach uts
+  //", "waj uts"), food, water,
+  // a house or its people is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])(?:jun|nichim|waj|ja'|otot) (?:noj uts|uts|mach uts|wen|k'ux)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])wenik waj otot (?:noj uts|uts|mach uts)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not
+  // praise of the counterpart: the object guard
+  // runs before any generic reading, for
+  // dislike as for praise.
+  [/(?<![\p{L}\p{M}])uts (?:waj|jun|ja'|nichim)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])mach uts (?:waj|jun|ja'|nichim)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape
+  // the negation reader reads.
+  [/(?<![\p{L}\p{M}])mach k'ux käpusik'al(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])mach k'asa wenik(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again
+  // reads again=false, never again=true, and a
+  // named decline declines only that name.
+  [YOK_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [YOK_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])mach yän chän(?: wenik)?(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])mach yän t'an t'ok(?: wenik)?(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])mach chän(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])yän mach chän(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])mach yän(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common,
+  // not my type. Negated positives run before
+  // the positive forms they contain.
+  [/(?<![\p{L}\p{M}])mach uts t'an t'ok wenik(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])mach k'älen(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])bik'it k'älen(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])mach uts käpusik'alla(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])mach uts wenik(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:noj )?k'asa wenik(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:mach uts käpusik'al|mach uts)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  [/(?<![\p{L}\p{M}])mach wen(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  // Negative: awkward, uncomfortable, painful,
+  // meh. Bare adjectives stay anchored to the
+  // meeting or the person, so a workday
+  // ("patan") or a house never reads, and
+  // the film-subject guard above runs before
+  // the bare awkward form.
+  [/(?<![\p{L}\p{M}])(?:noj )?k'ux käpusik'al(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:noj k'ux|k'ux)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:noj )?ak'äb(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])bik'it uts(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise
+  // of the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which
+  // the again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])uts käpusik'alla(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:noj uts|uts) t'an t'ok wenik(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:noj uts käpusik'al|uts käpusik'al)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:noj uts wenik|uts wenik)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:noj uts wenik|uts wenik)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:noj uts|uts)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:noj ch'ij wenik|ch'ij wenik)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting,
+  // or doing it again. Named forms first, then
+  // the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${YOK_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function yokotanFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!YOK_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(YOK_NAMED_DECLINE_SEE, keep);
+    out = out.replace(YOK_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of YOK_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1586,7 +1806,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = yokotanFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1639,7 +1859,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = yokotanFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
