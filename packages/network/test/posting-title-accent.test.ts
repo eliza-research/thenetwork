@@ -15,6 +15,12 @@ describe("posting titles with accented letters", () => {
     expect(parseGigPosting("need a cafe helper in Brooklyn, $25/hr").title).toBe("cafe helper");
   });
 
+  test("known-area matching keeps negation, hyphen boundary and earliest mention", () => {
+    expect(parseGigPosting("need a helper, not in Brooklyn, in Queens, $25/hr").city).toBe("Queens");
+    expect(parseGigPosting("need a Brooklyn-based helper, $25/hr").city).toBe("Brooklyn");
+    expect(parseGigPosting("need a helper in Queens, not Brooklyn, $25/hr").city).toBe("Queens");
+  });
+
   test("a decomposed accent reads as the composed title", () => {
     expect(parsePosting("hiring a cafe\u0301 manager in Brooklyn, $90k-$110k").title).toBe("café manager");
     expect(parseGigPosting("need a cafe\u0301 helper in Brooklyn, $25/hr").title).toBe("café helper");
