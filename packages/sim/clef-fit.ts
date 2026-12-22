@@ -206,5 +206,5 @@ async function synth() {
 }
 
 const CMDS: Record<string, () => Promise<void>> = { fit, calibrate, features, audit, synth };
-if (!cmd || !CMDS[cmd]) die(`usage: pnpm run clef <${Object.keys(CMDS).join("|")}> ... (see packages/sim/clef-fit.ts)`);
+if (!cmd || !Object.hasOwn(CMDS, cmd)) die(`usage: pnpm run clef <${Object.keys(CMDS).join("|")}> ... (see packages/sim/clef-fit.ts)`);
 await CMDS[cmd]!();
