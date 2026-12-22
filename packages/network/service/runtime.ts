@@ -572,10 +572,18 @@ export class NetworkRuntime {
   async relayParties(ids: MemberId[], tx?: SQL, stored?: readonly NetworkState[]): Promise<Map<MemberId, RelayCanonical>> {
     const out = new Map<MemberId, RelayCanonical>();
     if (!ids.length) return out;
+    const now = this.clock.now(), asOf = new Date(now).toISOString();
     const read = async (t: SQL) => {
-      const rows = await t`select m.id,m.person_id,m.account_status,m.opted_out,(authority.staff_held or authority.report_held) as safety_held,authority.minor_signal_at,
+      const rows = await t`select m.id,m.person_id,m.account_status,m.opted_out,
+        (coalesce(authority.staff_held, false) or coalesce(authority.report_held, false)
+          or exists (select 1 from platform.person_safety_quarantine q where q.person_id=m.person_id::text and q.active=true and q.cleared_at is null)) as safety_held,
+        authority.minor_signal_at,
         (select p.e164 from platform.phone_identities p where p.person_id=m.person_id order by p.e164 limit 1) as e164,
-        authority.teen_pool_held as teen_held, authority.age_check_failed, authority.age_check_passed
+        authority.teen_pool_held as teen_held,
+        (coalesce(authority.age_check_failed, false)
+          or exists (select 1 from network.facets f where f.app_id=m.app_id and f.member_id=m.id and f.source='staff' and f.status='confirmed'
+            and 'verify:age:fail'=any(f.tags) and (f.valid_from is null or f.valid_from<=${asOf}::timestamptz) and (f.valid_to is null or f.valid_to>=${asOf}::timestamptz))) as age_check_failed,
+        authority.age_check_passed
         from network.members m left join platform.matching_ages authority on authority.app_id=m.app_id and authority.member_id=m.id
         where m.app_id=${this.app.id} and m.id in ${t(ids)}`;
       const states = stored ?? (await t<{ state: NetworkState | string }[]>`select state from network.network_state where id=${this.pg.id}`)
@@ -584,7 +592,6 @@ export class NetworkRuntime {
     };
     const { rows, states } = tx ? await read(tx) : await this.scoped(read);
     const accounts = tx ? this.host.accountsFor?.(tx) ?? this.host.accounts : this.host.accounts;
-    const now = this.clock.now();
     for (const id of ids) {
       const r = rows.find(x => x.id === id), e164 = r?.e164 as string | undefined;
       const state = states.find(s => s.members.some(x => x.id === id));
@@ -599,7 +606,7 @@ export class NetworkRuntime {
           const signalAt = r.minor_signal_at !== null && r.minor_signal_at !== undefined ? new Date(r.minor_signal_at as string | Date).getTime() : undefined;
           const signalOpen = personMinorSignalOpen(signalAt !== undefined, signalAt ?? 0, sm.minorClearedAt !== undefined, sm.minorClearedAt ?? 0) || sm.minorSignal === true;
           const doubt = record.ageConflict || sm.ageConflict === true || sm.ageUnknown === true;
-          adult = canBeMatched(await accounts.lowestAge(e164, binding.person)) && sm.minor !== true && !signalOpen && !doubt && sm.minorReported !== true;
+          adult = canBeMatched(await accounts.lowestAge(e164, binding.person)) && sm.minor !== true && !signalOpen && !doubt && sm.minorReported !== true && r.age_check_failed !== true;
           teen = record.birthKey !== undefined
             && teenReady(record.birthExact, doubt, signalOpen, sm.minorReported === true, sm.olderReported === true, record.teenBarred || r.teen_held === true, r.age_check_failed === true, r.age_check_passed === true)
             && teenPartnerAge(record.birthKey, earliestDayKeyOf(now), latestDayKeyOf(now));
