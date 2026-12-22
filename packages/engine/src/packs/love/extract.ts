@@ -870,23 +870,47 @@ const DATE_CTX = /\b(?:first dates?|date ideas?|ideal date|good date|fun date|pe
 const AFFIRMED_COFFEE_WALK = /^\s*(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)[,!\s]+(?:a\s+|an\s+)?(?:coffee|cafe|walks?|stroll)(?:\s+(?:please|thanks|thank you|instead))?\s*$/;
 const LIKE_CTX = /\b(?:into|love|loves|like|likes|enjoy|enjoys|big on|fan of|obsessed with|addicted to|passionate about|hobbies|hobby|i do|i play|i'?m a|my thing|spend (?:my )?(?:time|weekends)|always)\b/;
 
+// A partner clause ends where the member starts speaking for themselves again
+// after a clause separator: "someone who likes jazz, I'm into climbing".
+// A bare first-person aside inside the partner clause (", I hope, likes jazz")
+// is not a reset: the reset clause must carry its own self-describing
+// predicate before attribution resumes.
+const SELF_RESET = /(?:,|;|\bbut\b|\band\b)\s+(?:i'?m\s+(?:into|a\b|big on|obsessed|passionate)|i am\s+(?:into|a\b)|i\s+(?:love|like|enjoy|do|play|spend)|i'?d\s+love)\b/;
+
 function readInterests(t: string, asked: OnboardField | undefined): { interests: Cand<string>[]; activities: Cand<LoveActivity>[] } {
   const interests: Cand<string>[] = [], activities: Cand<LoveActivity>[] = [];
   for (const s of sentences(t)) {
-    if (PARTNER_CTX.test(s.text) || /\bdeal ?breakers?\b/.test(s.text)) continue;
-    const date = asked === "activities" || DATE_CTX.test(s.text) || (asked === undefined && AFFIRMED_COFFEE_WALK.test(s.text));
-    const like = asked === "interests" || LIKE_CTX.test(s.text) || /^\s*[a-z ,&+\/']+$/.test(s.text) && s.text.split(/\s+/).length <= 8;
-    for (const [tag, rx] of INTEREST_LEX) for (const m of all(rx, s.text)) {
-      if (!INTEREST_TAGS.has(tag) || negated(s.text, m.index, 4)) continue;
-      if (date && ACT_LEX.some(([, arx]) => new RegExp(arx.source).test(m[0])) && !like) continue;
-      if (!like && !date) continue;
-      if (/\b(?:tv )?shows?\b/.test(m[0]) && /\btv\b/.test(s.text)) continue;
-      if (!interests.some(c => c.value === tag)) interests.push(cand(tag, s, m, 0.85));
+    if (/\bdeal ?breakers?\b/.test(s.text)) continue;
+    // Attribute per clause, not per sentence: only the partner clause is
+    // someone else's ("I'm into climbing, looking for someone who likes jazz"
+    // keeps climbing, drops jazz). A partner clause runs from its cue until
+    // a self-reset or the end of the sentence.
+    const segments: Sentence[] = [];
+    let pos = 0;
+    while (pos < s.text.length) {
+      const partner = PARTNER_CTX.exec(s.text.slice(pos));
+      if (!partner) { segments.push({ start: s.start + pos, text: s.text.slice(pos) }); break; }
+      const at = pos + partner.index;
+      if (at > pos) segments.push({ start: s.start + pos, text: s.text.slice(pos, at) });
+      const reset = SELF_RESET.exec(s.text.slice(at));
+      if (!reset) break;
+      pos = at + reset.index + reset[0].search(/\bi/);
     }
-    for (const [act, rx, outside] of ACT_LEX) for (const m of all(rx, s.text)) {
-      if (negated(s.text, m.index, 4)) continue;
-      if (!(date || (outside && like))) continue;
-      if (!activities.some(c => c.value === act)) activities.push(cand(act, s, m, date ? 0.9 : 0.8));
+    for (const seg of segments) {
+      const date = asked === "activities" || DATE_CTX.test(seg.text) || (asked === undefined && AFFIRMED_COFFEE_WALK.test(seg.text));
+      const like = asked === "interests" || LIKE_CTX.test(seg.text) || /^\s*[a-z ,&+\/']+$/.test(seg.text) && seg.text.split(/\s+/).length <= 8;
+      for (const [tag, rx] of INTEREST_LEX) for (const m of all(rx, seg.text)) {
+        if (!INTEREST_TAGS.has(tag) || negated(seg.text, m.index, 4)) continue;
+        if (date && ACT_LEX.some(([, arx]) => new RegExp(arx.source).test(m[0])) && !like) continue;
+        if (!like && !date) continue;
+        if (/\b(?:tv )?shows?\b/.test(m[0]) && /\btv\b/.test(seg.text)) continue;
+        if (!interests.some(c => c.value === tag)) interests.push(cand(tag, seg, m, 0.85));
+      }
+      for (const [act, rx, outside] of ACT_LEX) for (const m of all(rx, seg.text)) {
+        if (negated(seg.text, m.index, 4)) continue;
+        if (!(date || (outside && like))) continue;
+        if (!activities.some(c => c.value === act)) activities.push(cand(act, seg, m, date ? 0.9 : 0.8));
+      }
     }
   }
   return { interests, activities };
