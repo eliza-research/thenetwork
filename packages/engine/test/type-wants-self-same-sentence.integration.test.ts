@@ -1,0 +1,26 @@
+import { describe, expect, it } from "vitest";
+import { extractLoveProfile } from "../src/packs/love/extract.ts";
+
+describe("dating type wants/self in one sentence", () => {
+  it("keeps wants and self traits apart when both cues share a sentence", () => {
+    const p = extractLoveProfile([
+      "My type is adventurous people, friends would describe me as artsy.",
+    ]);
+    expect(p.typeWants?.value).toEqual([1, 0, 0, 0, 0]);
+    expect(p.typeSelf?.value).toEqual([0, 0, 1, 0, 0]);
+  });
+
+  it("keeps them apart in the reverse order too", () => {
+    const p = extractLoveProfile([
+      "Friends describe me as artsy and my type is adventurous.",
+    ]);
+    expect(p.typeWants?.value).toEqual([1, 0, 0, 0, 0]);
+    expect(p.typeSelf?.value).toEqual([0, 0, 1, 0, 0]);
+  });
+
+  it("still reads a trait list that continues past a comma", () => {
+    const p = extractLoveProfile(["I click with adventurous, artsy people."]);
+    expect(p.typeWants?.value).toEqual([1, 0, 1, 0, 0]);
+    expect(p.typeSelf).toBeUndefined();
+  });
+});

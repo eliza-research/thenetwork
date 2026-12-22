@@ -1025,17 +1025,24 @@ function readTypeTraits(t: string): { typeWants?: Cand<number[]>; typeSelf?: Can
   for (const s of sentences(t)) {
     const text = s.text.replace(QUOTED_SPAN, " ");
     if (/\bwhat if\b/.test(text)) continue;
-    const self = TYPE_SELF_CUE.test(text) && !REPORTED_SPEECH.test(text);
-    const wants = !self && TYPE_WANTS_CUE.test(text) && !THIRD_PARTY.test(text);
-    if (!self && !wants) continue;
-    TASTE_LEX.forEach((rx, i) => {
-      for (const m of all(rx, text)) {
-        if (negated(text, m.index, 4)) continue;
-        (self ? selfDims : wantsDims).add(i);
+    let kind: "self" | "wants" | undefined;
+    for (const clause of text.split(/,|\bbut\b|\band\b/)) {
+      if (TYPE_SELF_CUE.test(clause) && !REPORTED_SPEECH.test(text)) kind = "self";
+      else if (TYPE_WANTS_CUE.test(clause) && !THIRD_PARTY.test(text)) kind = "wants";
+      if (!kind) continue;
+      const dims = kind === "self" ? selfDims : wantsDims;
+      const before = dims.size;
+      TASTE_LEX.forEach((rx, i) => {
+        for (const m of all(rx, clause)) {
+          if (negated(clause, m.index, 4)) continue;
+          dims.add(i);
+        }
+      });
+      if (dims.size > before) {
+        if (kind === "self" && !selfAt) selfAt = s;
+        if (kind === "wants" && !wantsAt) wantsAt = s;
       }
-    });
-    if (self && selfDims.size && !selfAt) selfAt = s;
-    if (wants && wantsDims.size && !wantsAt) wantsAt = s;
+    }
   }
   const vec = (dims: Set<number>) => TASTE_DIMS.map((_, i) => dims.has(i) ? 1 : 0);
   return {
