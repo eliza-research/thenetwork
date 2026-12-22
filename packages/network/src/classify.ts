@@ -1536,6 +1536,199 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Quechua counterpart feedback, read from one
+// table: every cue is rewritten to the canonical
+// English shape the readers below already read, so
+// "tinkuy sumaq karqan", "allin apanakurqanchik",
+// "mana kaqllachu kanchik", "p'inqakusqa karqani",
+// "yapamanta tinkuyta munani" and
+// "ana-ta yapamanta rikuyta mana munanichu" land
+// in the same positive / negative / again /
+// decline states as their English forms. The text
+// is NFC normalized first and runs of whitespace
+// collapse to one space, so a double-spaced
+// decline still declines, while the space inside a
+// two-word name is kept. A name stands before its
+// case suffix in "ana-ta yapamanta rikuyta mana
+// munanichu" / "ana-wan yapamanta tinkuyta mana
+// munanichu" / "ana-wan yapamanta rimanakuyta mana
+// munanichu" ("ana marie-ta" keeps the whole
+// name), so a captured name is one or two full
+// Unicode tokens there, matched literally and only
+// that name: "josé" is never read as "jos",
+// declining "robin" never declines "rob", and an
+// internal hyphen is part of the name, so declining
+// "alpha-beta" never declines "beta" (or "alpha")
+// alone. Guards run first: gratitude ("añay" is
+// thanks, not a repeat; "añay yapamanta" is thanks
+// again), a hedge ("mana yachanichu, yapamanta
+// tinkuyta munani", "ichapas yapamanta tinkuyta
+// munani", "mana yachanichu, ana-ta yapamanta
+// rikuyta munani") and a negated negative
+// ("tinkuy mana amiriychu karqan", "qan mana
+// millaychu kanki") stay unread, matching the
+// English readers; a hedge prefix before a
+// meet-again cue never sets again, the hedge
+// consumes its repeat cue for a named counterpart
+// exactly as for an unnamed one, never swallows a
+// negated decline, and stops at a contrast-clause
+// boundary, so "mana yachanichu, ichaqa yapamanta
+// tinkuyta munani" still reads as a yes. A negated
+// meet-again, with any refusal frame ("yapamanta
+// tinkuyta mana munanichu", "yapamanta rikuyta
+// mana munanichu", "yapamanta rimanakuyta mana
+// munanichu"), is a decline, never an again, and
+// is matched before the generic fallback, so
+// praise plus refusal still declines and declining
+// ana never declines marko. Praise and dislike stay
+// anchored to the meeting or the person, and the
+// unrelated-subject guard runs before any generic
+// reading: a film as subject with a feedback
+// adjective ("pelikula sumaq karqan" / "pelikula
+// mana allinchu karqan", "kafi sumaq karqan") is
+// not counterpart sentiment, and neither are food,
+// coffee, music, weather, a venue or its staff,
+// and a film or a sibling ("wawqiy-ta yapamanta
+// rikuyta mana munanichu", or the affirmative
+// "wawqiy-ta yapamanta rikuyta munani") never
+// flips the counterpart on file. Chemistry praise
+// ("allin apanakurqanchik") rewrites to "really
+// enjoyed", never "we clicked", which the again
+// reader reads as a repeat. A body with no Quechua
+// marker is left untouched. Word boundaries are
+// Unicode lookarounds, since \b is ASCII-only and
+// never fires around accented letters.
+const QU_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:tinkuy|rimanakuy|yapamanta|munani|munanichu|karqan|karqani|karqanku|sumaq|allin|allinchu|sumaqchu|kusikurqani|kusikurqanichu|kusikurqanchik|kusisqa|kusikuy|apanakurqanchik|apanakurqanchikchu|kaqllachu|kaqlla|p'inqakusqa|p'inqakusqachu|amiriy|amiriychu|millay|millaychu|añay|añaychayki|yachanichu|ichapas|ichaqa|wawqiy|panay|pelikula|kafi|mikhuy|takiy|llamk'aqkuna|tiyana|paqarin|sayk'usqa|yarqasqa|rikusaq|llamk'asaq|tinkusun|tinkusunchik|suyakuni|asikurqanchik|purirqan|sasachu|chawpillan|ñuqapaqchu|kanki|kanchik|qan|huk|munasqachu|uyarikuyta|rikuyta|tinkuyta|rimanakuyta)(?![\p{L}\p{M}])/u;
+const QU_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const QU_NAME_STOP = String.raw`(?:wawqiy|panay|pelikula|takiy|kafi|mikhuy|añay|añaychayki|ichapas|ichaqa|yapamanta|paqarin|mana|munani|munanichu|rikuyta|tinkuyta|rimanakuyta|tinkuy|rimanakuy|huk|qan)`;
+const QU_NAME = String.raw`(?<name>(?!${QU_NAME_STOP}(?![\p{L}\p{M}]))${QU_WORD}(?: (?!${QU_NAME_STOP}(?![\p{L}\p{M}]))${QU_WORD})?)`;
+const QU_GUARDED_NAME = String.raw`(?:(?!${QU_NAME_STOP}(?![\p{L}\p{M}]))${QU_WORD}(?: (?!${QU_NAME_STOP}(?![\p{L}\p{M}]))${QU_WORD})?)`;
+const QU_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${QU_NAME}-ta yapamanta rikuyta mana munanichu(?![\p{L}\p{M}])`,
+  "gu",
+);
+const QU_NAMED_DECLINE_MEET = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${QU_NAME}-wan yapamanta tinkuyta mana munanichu(?![\p{L}\p{M}])`,
+  "gu",
+);
+const QU_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${QU_NAME}-wan yapamanta rimanakuyta mana munanichu(?![\p{L}\p{M}])`,
+  "gu",
+);
+const QU_REPEAT_CUE = String.raw`(?:yapamanta (?:tinkuyta|rikuyta|rimanakuyta) munani|${QU_GUARDED_NAME}-(?:ta|wan) yapamanta (?:rikuyta|tinkuyta|rimanakuyta) munani|suyakuni yapamanta tinkuyta|yapamanta tinkusunchik|yapamanta tinkusun|huk tinkuyta munani)`;
+const QU_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "añay" reads as
+  // "thanks", which the again reader strips.
+  [/(?<![\p{L}\p{M}])(?:añay yapamanta|yapamanta añay|añaychayki yapamanta)(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:añaychayki|añay)(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary
+  // ("ichaqa") and never swallowing a negated
+  // decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])ichapas ${QU_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])mana yachanichu,? ${QU_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${QU_REPEAT_CUE},? ichaqa mana yachanichu(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A sibling never flips the counterpart on file,
+  // as object of a decline or of an affirmative
+  // repeat.
+  [/(?<![\p{L}\p{M}])(?:wawqiy|panay)-ta yapamanta rikuyta mana munanichu(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:wawqiy|panay)-ta yapamanta rikuyta munani(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:wawqiy|panay)-wan yapamanta tinkuyta mana munanichu(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:wawqiy|panay)-wan yapamanta tinkuyta munani(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])pelikula-ta yapamanta rikuyta munani(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])pelikula-ta yapamanta rikuyta mana munanichu(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])takiy-ta yapamanta uyarikuyta munani(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as
+  // subject with a feedback adjective ("pelikula
+  // sumaq karqan" / "pelikula mana allinchu
+  // karqan", "kafi sumaq karqan"), food, weather, a
+  // venue or its staff is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])pelikula (?:sumaq karqan|mana allinchu karqan|mana sumaqchu karqan)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])takiy (?:sumaq karqan|mana allinchu karqan)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:kafi|para) (?:sumaq karqan|mana allinchu karqan)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])mikhuy (?:sumaq karqan|mana allinchu karqan)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])wasi sumaq karqan(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])llamk'aqkuna (?:allin karqanku|mana allinchu karqanku)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])tiyana mana allinchu karqan(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise
+  // of the counterpart: the object guard runs
+  // before any generic reading, for dislike as for
+  // praise.
+  [/(?<![\p{L}\p{M}])(?:kafi|pelikula|mikhuy|takiy)-ta munani(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:kafi|pelikula|mikhuy|takiy)-ta mana munanichu(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])tinkuy mana amiriychu karqan(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])rimanakuy mana amiriychu karqan(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])qan mana millaychu kanki(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])tinkuy mana millaychu karqan(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  [/(?<![\p{L}\p{M}])mana p'inqakusqachu karqani(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again reads
+  // again=false, never again=true, and a named
+  // decline declines only that name.
+  [QU_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [QU_NAMED_DECLINE_MEET, "don't want to meet them again"],
+  [QU_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])yapamanta (?:tinkuyta|rikuyta|rimanakuyta) mana munanichu(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])huk kutilla(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])huk tinkuy mana munasqachu(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not
+  // my type. Negated positives run before the
+  // positive forms they contain.
+  [/(?<![\p{L}\p{M}])mana apanakurqanchikchu(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])mana kaqllachu kanchik(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])pisi kaqlla kanchik(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])mana ñuqapaqchu kanki(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:mana kusikurqanichu|rimanakuy mana kusikurqanichu)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])(?:qan mana allin runachu kanki|qan millay runa kanki)(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:tinkuy|rimanakuy|tuta) mana sumaqchu karqan(?![\p{L}\p{M}])/gu, "it wasn't great"],
+  [/(?<![\p{L}\p{M}])(?:tinkuy|rimanakuy|tuta) mana allinchu karqan(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  // Negative: awkward, uncomfortable, boring,
+  // weird, meh. Bare adjectives stay anchored to
+  // the meeting or the person, so a self state
+  // ("sayk'usqa kani") or a chair never reads, and
+  // the film-subject guard above runs before the
+  // bare boring form.
+  [/(?<![\p{L}\p{M}])(?:p'inqakusqa karqani|qanwan p'inqakusqa karqani)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:tinkuy|rimanakuy|tuta) millay karqan(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:tinkuy|rimanakuy|tuta) amiriy karqan(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:tinkuy|rimanakuy) mana allinchu karqan,? p'inqakusqa(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])tinkuy chawpillan karqan(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of
+  // the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which the
+  // again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:allin apanakurqanchik|sumaq rimanakurqanchik)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:rimanakuy mana sasachu karqan|allin rimanakurqanchik)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:kusikurqanchik|anchata asikurqanchik)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:tinkuy|rimanakuy|tuta) (?:sumaq|allin) karqan(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])tinkuy allin purirqan(?![\p{L}\p{M}])/gu, "went well"],
+  [/(?<![\p{L}\p{M}])qan (?:sumaq|allin|kusisqa) runa kanki(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:kusikurqani|anchata kusikurqani|kusisqa karqani)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting, or
+  // doing it again. Named forms first, then the
+  // generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${QU_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function quechuaFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!QU_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(QU_NAMED_DECLINE_SEE, keep);
+    out = out.replace(QU_NAMED_DECLINE_MEET, keep);
+    out = out.replace(QU_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of QU_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1744,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = quechuaFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1797,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = quechuaFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
