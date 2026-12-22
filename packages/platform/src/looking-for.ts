@@ -111,7 +111,7 @@ export function lookingForReading(text: string): LookingForReading {
   if (strictParsed) return strict;
 
   // "I work at a bank" describes the person, not what they want.
-  const t = ` ${normalizeLookingForBase(text).replace(/[,;.!?]+/g, " , ").replace(/[^\p{L}', ]+/gu, " ").replace(/\s+/g, " ")} `
+  let t = ` ${normalizeLookingForBase(text).replace(/[,;.!?]+/g, " , ").replace(/[^\p{L}', ]+/gu, " ").replace(/\s+/g, " ")} `
     .replace(/ (i|i'm|im|i am) (work|working|worked|date|dating|dated) /g, " ")
     .replace(/ (?:(?:at|(?<! (?:apart|aside) )from|after|before|outside(?: of)?) work|work out(?! of)) /g, " ");
   const friendship = "friends?|friendship|friendships|new people|people to hang out with|hanging out|hang out|social life|crew";
@@ -140,6 +140,9 @@ export function lookingForReading(text: string): LookingForReading {
     const reversed = `(?!(?:, )?(?:${contrast}) (?!(?:\\S+ )*(?:${others}) ))`;
     return ` ${quit}${list}(?: (?:${others}) (?:and|or))* (?:${words}) ${ends}${later}${reversed}`;
   };
+  const domain = "friends?|friendships?|new people|hang out|social life|crew|dating|dates?|love|romance|romantic|relationship|partner|boyfriend|girlfriend|work|business|jobs?|hiring|hire|cofounders?|co-founders?|career|employment|recruiting|clients|gigs?";
+  t = t.replace(new RegExp(` ((?:${domain}) (?:${after})) (?=(?:${domain}) )`, "g"), " $1 , ");
+  t = t.replace(new RegExp(` ((?:${all}) no) (?=(?:${domain}) )`, "g"), " $1 , ");
   const refused = (words: string) => new RegExp(` (?:(?:${neg})${clause}|(?:${negBut})${butClause})${list} (?:${words}) |${quits(words)}`).test(t);
   const mention = (words: string): LookingForMention =>
     refused(words)
@@ -149,11 +152,14 @@ export function lookingForReading(text: string): LookingForReading {
       : new RegExp(` (?:${words}) `).test(t)
         ? "MentionWanted"
         : "MentionAbsent";
+  const afterStrong = "(?:is|are) (?:a )?(?:hard )?no(?: for me)?|(?:is|are) not for me|isn't for me|aren't for me|nope|nah|no thanks|not for me";
+  const everythingRefused = refused(all)
+    || new RegExp(` (?:${all}) (?:, )?(?:${after})(?: ,)? (?=(?:just|only) )| (?:${all}) (?:, )?(?:${after}) , (?=(?:${domain}) )| (?:${all}) (?:, )?(?:${afterStrong})(?: ,)? (?=(?:${domain}) )| (?:${all}) (?:, )?(?:${after}) (?:, )?$`).test(t);
   return {
     friendship: mention(friendship),
     love: mention(love),
     work: mention(work),
-    everything: namesAll && !refused(all),
+    everything: namesAll && !everythingRefused,
   };
 }
 
