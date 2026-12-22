@@ -1,0 +1,76 @@
+import { expect, test } from "vitest";
+import { isGigCommand, parseGigPosting } from "../src/gigs.ts";
+
+test("a garage door installer gig reads as labor_moving like a welder gig", () => {
+  expect(parseGigPosting("post a gig: need a garage door installer in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need garage door installers in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need a garage-door installer in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need garage-door installers in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need 2 garage door installers in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+  expect(parseGigPosting("post a gig: need two garage-door installers in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+  expect(parseGigPosting("post a gig: hiring a garage door installer in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: hiring garage door installers in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: hiring 2 garage door installers in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+  expect(parseGigPosting("post a gig: hiring two garage door installers in Brooklyn, $50/hr")).toMatchObject({ category: "labor_moving", slots: 2 });
+  expect(parseGigPosting("post a gig: looking for garage door installers in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need garage door installation in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need garage-door installation in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need garage door installing in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need garage-door installing in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need garage door repair in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need garage-door repairing in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need a welder in Brooklyn, $50/hr").category).toBe("labor_moving");
+});
+
+test("the worker requested determines the category and count", () => {
+  expect(parseGigPosting("post a gig: need 2 tutors, not a garage door installer")).toMatchObject({ category: "tutoring", slots: 2 });
+  expect(parseGigPosting("post a gig: need a tutor for three garage door installers").slots).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for two garage door installers").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for the garage door installers").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for my garage door installers").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for garage door installation").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for our garage door installers").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a helper for garage-door repair").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: garage door repair is not required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: garage door installers in San Francisco, CA aren't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no garage door installers needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no garage door installation needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no garage-door installing needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need 2 tutors, not garage door installation")).toMatchObject({ category: "tutoring", slots: 2 });
+  expect(parseGigPosting("post a gig: garage door installers are not needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: garage door installers aren't required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: garage door installers are no longer needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: a garage door installer is not required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: a garage-door installer isn't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: garage door installers not needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: garage door installers no longer required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: garage door installers will not be needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: garage door installers won't be required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: garage door installers are never needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: garage door installation is not required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: garage-door installing isn't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: garage door installing is no longer required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: three garage door installers in Brooklyn aren't needed")).toMatchObject({ category: undefined, slots: undefined });
+  expect(parseGigPosting("post a gig: garage door installers in New York City are not required").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: garage door installers in Brooklyn, NY aren't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need garage door installers in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need a garage door installerx in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need garage door installationx in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a garage door in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need an installer in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(isGigCommand("need a garage door installer in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("need garage door installers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("looking for garage-door installers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring a garage door installer in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring garage door installers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring 2 garage door installers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring two garage door installers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("need two garage door installers in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("Need a garage door installer?")).toBe(false);
+});
+
+test("other gig categories are unchanged", () => {
+  expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
+  expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
+});
