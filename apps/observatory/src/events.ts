@@ -107,7 +107,7 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
     case "photo_review_expired": text = "Photo check expired, never sent"; severity = "warn"; break;
     case "relay_classifier_failed": text = "Relay classifier could not read a text, so it was blocked"; severity = "warn"; break;
     case "review_invalidated": text = `Approved, then stopped on the re-check (${human(p.reason)}): nobody contacted`; severity = "warn"; keep("reason"); break;
-    case "review_refused": text = `Review action refused: ${human(p.decision)} (${human(p.reason)})`; severity = "warn"; keep("decision", "reason"); break;
+    case "review_refused": { const decision = human(p.decision).trim(); const reason = human(p.reason).trim(); text = `Review action refused: ${decision || "unspecified decision"} (${reason || "unspecified reason"})`; severity = "warn"; keep("decision", "reason"); break; }
     case "review_judgment":
       text = p.stale ? `Review judge read an older version (${human(p.verdict)}): read again` : `Review judge: ${human(p.verdict)}${p.reason && p.reason !== "none" ? ` (${human(p.reason)})` : ""}${p.rubric === "minor" ? ", strict rubric" : ""}`;
       severity = p.verdict === "approve" && !p.stale ? "good" : p.stale ? undefined : "warn"; keep("verdict", "reason", "rubric", "revision", "stale"); break;
