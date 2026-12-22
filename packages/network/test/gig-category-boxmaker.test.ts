@@ -32,6 +32,13 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("Need a box maker?")).toBe(false);
 });
 
+test("hiring and postposed-refusal boxmaker forms", () => {
+  expect(isGigCommand("hiring a box maker in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("hiring boxmakers in Brooklyn, $50/hr")).toBe(true);
+  expect(parseGigPosting("post a gig: boxmakers are not needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: box making is not needed").category).toBeUndefined();
+});
+
 test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
