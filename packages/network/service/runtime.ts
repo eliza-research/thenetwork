@@ -258,10 +258,10 @@ export interface RuntimeHost {
   instance: string;
   log: (line: string) => void;
   conversationNetworkId?(app: AppId, homeCity: string): string | undefined;
-  accounts?: Pick<Accounts, "activeMembership" | "lowestAge" | "phoneHash" | "ageRecord" | "projectRecordedAge">;
+  accounts?: Pick<Accounts, "activeMembership" | "lowestAge" | "phoneHash" | "ageRecord" | "projectRecordedAge" | "hasActiveSafetyHoldOrQuarantine" | "knownAges" | "store">;
   readonly outboundRecipientKey: RecipientWindowKey;
   /** Canonical read checks inside an existing admission transaction, without another pool lease. */
-  accountsFor?(tx: SQL): Pick<Accounts, "activeMembership" | "lowestAge" | "phoneHash" | "personFor" | "recordBirthDate" | "ageRecord" | "barTeenPool" | "getMemberReliability" | "upsertMemberReliability">;
+  accountsFor?(tx: SQL): Pick<Accounts, "activeMembership" | "lowestAge" | "phoneHash" | "personFor" | "recordBirthDate" | "ageRecord" | "barTeenPool" | "getMemberReliability" | "upsertMemberReliability" | "hasActiveSafetyHoldOrQuarantine" | "knownAges" | "store">;
   inboundTurn?(): InboundTurn | undefined;
   collectReplies?(tx: SQL, replies: CollectedReply[], reason?: AtomicReplyReason): Promise<void>;
   stageMemberInvitation?(rt: NetworkRuntime, request: MemberInviteRequest): StagedMemberInvitation | undefined;
@@ -2585,11 +2585,40 @@ export class NetworkRuntime {
     const accounts = this.host.accountsFor?.(tx) ?? this.host.accounts;
     const binding = await accounts?.activeMembership(this.app, { e164, personId: null });
     if (!binding || binding.membership.memberId !== memberId) return;
-    const [member] = await tx`select id,prefs,participation_state,participation_window from network.members where app_id=${this.app.id} and id=${memberId}
-      and person_id=${binding.person.id} and account_status='active' and not opted_out
-      and (select count(*) from platform.phone_identities phone where phone.person_id=${binding.person.id})=1`;
-    const adult = canBeMatched(await accounts!.lowestAge(e164, binding.person));
-    const exact = !!member && effectiveParticipation(member as Parameters<typeof effectiveParticipation>[0], this.clock.now()).state !== "paused";
+    if (await accounts!.hasActiveSafetyHoldOrQuarantine(binding.person.id)) return;
+    if (await accounts!.store.minorSignalOpen(binding.person.id)) return;
+    const now = this.clock.now();
+    const asOf = new Date(now).toISOString();
+    await tx`select set_config('app.age_as_of', ${asOf}, true)`;
+    const [member] = await tx`select m.id,m.prefs,m.participation_state,m.participation_window from network.members m where m.app_id=${this.app.id} and m.id=${memberId}
+      and m.person_id=${binding.person.id} and m.account_status='active' and not m.opted_out
+      and (select count(*) from platform.phone_identities phone where phone.person_id=${binding.person.id})=1
+      and not exists (
+        select 1 from platform.matching_ages a
+        where a.app_id = m.app_id and a.member_id = m.id
+          and (
+            a.banned or a.staff_held or a.report_held or a.age_check_failed or a.minor_signal_at is not null
+            or (
+              greatest(a.birth_lower, a.floor_birth_lower) is not null
+              and least(a.birth_upper, a.floor_birth_upper) is not null
+              and greatest(a.birth_lower, a.floor_birth_lower) >= least(a.birth_upper, a.floor_birth_upper)
+            )
+          )
+      )
+      and not exists (
+        select 1 from network.facets f
+        where f.app_id = m.app_id and f.member_id = m.id
+          and f.source = 'staff' and f.status = 'confirmed' and 'verify:age:fail' = any(f.tags)
+          and (f.valid_from is null or f.valid_from <= ${asOf}::timestamptz)
+          and (f.valid_to is null or f.valid_to >= ${asOf}::timestamptz)
+      )
+      and not exists (
+        select 1 from platform.age_check_carryovers c
+        where c.person_id = m.person_id and c.app_id = m.app_id
+      )`;
+    const known = await accounts!.knownAges(e164, binding.person);
+    const adult = canBeMatched(known.effective);
+    const exact = !!member && effectiveParticipation(member as Parameters<typeof effectiveParticipation>[0], now).state !== "paused";
     if (calendarBridgeOwnerAllowed(adult, localOptIn, exact)) return { app: this.app.id, personId: binding.person.id, memberId };
   }
 
