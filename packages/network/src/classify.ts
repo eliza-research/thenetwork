@@ -1536,6 +1536,202 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Inuktitut counterpart feedback, read from one
+// table: every cue is rewritten to the canonical
+// English shape the readers below already read, so
+// "katimaniq piujummarik", "ilannariikpugut",
+// "ajjigiinngittugut", "ippigusukpunga",
+// "amma takujumavagit" and
+// "ana amma takujumanngilara" land in the same
+// positive / negative / again / decline states as
+// their English forms. The text is NFC normalized
+// first and runs of whitespace collapse to one
+// space, so a double-spaced decline still declines,
+// while the space inside a two-word name is kept. A
+// name stands before "amma" in "ana amma
+// takujumanngilara" / "ana amma
+// katimaqatigiigumanngilara" / "ana amma
+// katimaqatigiinnissaanut soqutiginngilara" ("ana
+// marie amma takujumanngilara" keeps the whole
+// name), so a captured name is one or two full
+// Unicode tokens there, matched literally and only
+// that name: "josé" is never read as "jos",
+// declining "robin" never declines "rob", and an
+// internal hyphen is part of the name, so declining
+// "alpha-beta" never declines "beta" (or "alpha")
+// alone. Guards run first: gratitude
+// ("qujannamiik" is thanks, not a repeat;
+// "qujannamiik amma" is thanks again), a hedge
+// ("qaujimanngilanga, amma takujumavagit", "immaqa
+// amma katimaqatigiigumaarpugut",
+// "qaujimanngilanga, ana amma takujumavara") and a
+// negated negative ("katimaniq
+// sinnaktuqsanngittuq", "ivvit
+// piunngittuunngittutit") stay unread, matching the
+// English readers; a hedge prefix before a
+// meet-again cue never sets again, the hedge
+// consumes its repeat cue for a named counterpart
+// exactly as for an unnamed one, never swallows a
+// negated decline, and stops at a contrast-clause
+// boundary, so "qaujimanngilanga, kisiani amma
+// takujumavagit" still reads as a yes. A negated
+// meet-again, with any refusal frame ("amma
+// katimaqatigiigumanngilara", "amma
+// takujumanngilara", "amma katimaqatigiinnissaanut
+// soqutiginngilara"), is a decline, never an again,
+// and is matched before the generic fallback, so
+// praise plus refusal still declines and declining
+// ana never declines marko. Praise and dislike stay
+// anchored to the meeting or the person, and the
+// unrelated-subject guard runs before any generic
+// reading: a film as subject with a feedback
+// adjective ("tarrijagaq piujummarik" / "tarrijagaq
+// piunngittuq", "kaapi piujuq") is not counterpart
+// sentiment, and neither are food, coffee, music,
+// weather, a venue or its staff, and a film or a
+// sibling ("qatanngutiga amma takujumanngilara", or
+// the affirmative "qatanngutiga amma takujumavara")
+// never flips the counterpart on file. Chemistry
+// praise ("ilannariikpugut") rewrites to "really
+// enjoyed", never "we clicked", which the again
+// reader reads as a repeat. A body with no
+// Inuktitut marker is left untouched. Word
+// boundaries are Unicode lookarounds, since \b is
+// ASCII-only and never fires around accented
+// letters.
+const IU_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:katimaniq|katimaqatigiinnissaanut|katimaqatigiinnissarput|katimaqatigiigumavara|katimaqatigiigumanngilara|katimaqatigiigumavagit|katimaqatigiigumaarpugut|katimaqatigiissinnaavugut|uqaqatigiinniq|uqaqatigiikpugut|uqaqatigigumavagit|piujuq|piujummarik|piunngittuq|piujummarinngittuq|quvianartuq|quvianammarik|quviasuutiqpara|quviasummarikpunga|quviasuutiqinngilara|quviasukpugut|ilannariikpugut|ilannariinngittugut|attaveqatigiinngittugut|ajjigiinngittugut|ajjigiiktugut|ippigusukpunga|ippigusungittunga|sinnaktuqsaq|sinnaktuqsanngittuq|ajurnartuq|piunngimmarik|qujannamiik|qujannamiimmarik|qaujimanngilanga|immaqa|kisiani|qauppat|qatanngutiga|tarrijagaq|kaapi|nirijaksat|inngirusiq|sila|ini|iqqanaijaqtit|iksivautaq|takujumavara|takujumanngilara|takujumavagit|soqutiginngilara|niriukpunga|taimaigumavunga|tusaagumavara|piugivara|piuginngilara|ingerlavuq|ajurnanngittuq|ajurnanngittumik|inussiarnittutit|quvianartutit|piujutit|piunngittutit|inussiarninngittutit|naammangittutit|unnuaq|silaannaq|ataasiaq|naammaktuq|pisariaqanngittuq|qasuvunga|kaappunga|iqqanaijaqpunga|takujumaarpagit|ajjigiinngittuunngittuq|piunngimmarinngittuq|ippigusungilanga|takuminartuq|mamartut|piunngittut|inussiarnittut|ikittuinnaat|ajjigiiktut|quviasunngilanga|piunngittuunngittutit|quvianangittuq)(?![\p{L}\p{M}])/u;
+const IU_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const IU_NAME_STOP = String.raw`(?:qatanngutiga|tarrijagaq|inngirusiq|kaapi|nirijaksat|qujannamiik|qujannamiimmarik|immaqa|qaujimanngilanga|ivvit|uvanga|takujumavara|takujumanngilara|katimaqatigiigumavara|katimaqatigiigumanngilara|soqutiginngilara|katimaqatigiinnissaanut|amma|qauppat|kisiani|katimaniq|uqaqatigiinniq|unnuaq)`;
+const IU_NAME = String.raw`(?<name>(?!${IU_NAME_STOP}(?![\p{L}\p{M}]))${IU_WORD}(?: (?!${IU_NAME_STOP}(?![\p{L}\p{M}]))${IU_WORD})?)`;
+const IU_GUARDED_NAME = String.raw`(?:(?!${IU_NAME_STOP}(?![\p{L}\p{M}]))${IU_WORD}(?: (?!${IU_NAME_STOP}(?![\p{L}\p{M}]))${IU_WORD})?)`;
+const IU_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${IU_NAME} amma takujumanngilara(?![\p{L}\p{M}])`,
+  "gu",
+);
+const IU_NAMED_DECLINE_MEET = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${IU_NAME} amma katimaqatigiigumanngilara(?![\p{L}\p{M}])`,
+  "gu",
+);
+const IU_NAMED_DECLINE_INTEREST = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${IU_NAME} amma katimaqatigiinnissaanut soqutiginngilara(?![\p{L}\p{M}])`,
+  "gu",
+);
+const IU_REPEAT_CUE = String.raw`(?:amma katimaqatigiigumavagit|amma takujumavagit|amma uqaqatigigumavagit|${IU_GUARDED_NAME} amma takujumavara|${IU_GUARDED_NAME} amma katimaqatigiigumavara|niriukpunga amma katimaqatigiigumaarpugut|amma katimaqatigiissinnaavugut|amma katimaqatigiigumaarpugut|amma taimaigumavunga)`;
+const IU_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "qujannamiik" reads
+  // as "thanks", which the again reader strips.
+  [/(?<![\p{L}\p{M}])(?:qujannamiik amma|amma qujannamiik|qujannamiimmarik amma)(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])(?:qujannamiimmarik|qujannamiik)(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named or
+  // unnamed: a hedge prefix before a meet-again cue
+  // consumes its repeat cue within its own clause,
+  // stopping at a contrast-clause boundary
+  // ("kisiani") and never swallowing a negated
+  // decline.
+  [/(?<![\p{L}\p{M}])immaqa amma katimaqatigiigumaarpugut(?![\p{L}\p{M}])/gu, "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])qaujimanngilanga,? ${IU_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${IU_REPEAT_CUE},? kisiani qaujimanngilanga(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A sibling never flips the counterpart on file,
+  // as object of a decline or of an affirmative
+  // repeat.
+  [/(?<![\p{L}\p{M}])qatanngutiga amma takujumanngilara(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])qatanngutiga amma takujumavara(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])qatanngutiga amma katimaqatigiigumanngilara(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])qatanngutiga amma katimaqatigiigumavara(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])tarrijagaq amma takujumavara(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])tarrijagaq amma takujumanngilara(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])inngirusiq amma tusaagumavara(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: a film as
+  // subject with a feedback adjective ("tarrijagaq
+  // piujummarik" / "tarrijagaq piunngittuq", "kaapi
+  // piujuq"), food, weather, a venue or its staff
+  // is not counterpart sentiment.
+  [/(?<![\p{L}\p{M}])tarrijagaq (?:piujummarik|piunngittuq|piunngimmarik)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])inngirusiq (?:piujummarik|piunngittuq|piunngimmarik)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:kaapi|sila) (?:piujuq|piunngittuq|piujummarik)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])nirijaksat (?:mamartut|piunngittut)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ini takuminartuq(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])iqqanaijaqtit (?:inussiarnittut|piunngittut)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])iksivautaq piunngittuq(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the coffee, music or film is not praise
+  // of the counterpart: the object guard runs
+  // before any generic reading, for dislike as for
+  // praise.
+  [/(?<![\p{L}\p{M}])(?:kaapi|tarrijagaq|nirijaksat|inngirusiq) piugivara(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:kaapi|tarrijagaq|nirijaksat|inngirusiq) piuginngilara(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape the
+  // negation reader reads.
+  [/(?<![\p{L}\p{M}])katimaniq sinnaktuqsanngittuq(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])uqaqatigiinniq sinnaktuqsanngittuq(?![\p{L}\p{M}])/gu, "it was not boring"],
+  [/(?<![\p{L}\p{M}])ivvit piunngittuunngittutit(?![\p{L}\p{M}])/gu, "they were not rude"],
+  [/(?<![\p{L}\p{M}])katimaniq ajjigiinngittuunngittuq(?![\p{L}\p{M}])/gu, "it was not weird"],
+  [/(?<![\p{L}\p{M}])katimaniq piunngimmarinngittuq(?![\p{L}\p{M}])/gu, "it was not terrible"],
+  [/(?<![\p{L}\p{M}])piunngittumik ippigusungilanga(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again reads
+  // again=false, never again=true, and a named
+  // decline declines only that name.
+  [IU_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [IU_NAMED_DECLINE_MEET, "don't want to meet them again"],
+  [IU_NAMED_DECLINE_INTEREST, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:amma katimaqatigiigumanngilara|amma takujumanngilara|amma katimaqatigiinnissaanut soqutiginngilara)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ataasiaq naammaktuq(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])amma katimaqatigiinnissarput pisariaqanngittuq(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common, not
+  // my type. Negated positives run before the
+  // positive forms they contain.
+  [/(?<![\p{L}\p{M}])(?:ilannariinngittugut|attaveqatigiinngittugut)(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])ajjigiinngittugut(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])ajjigiiktut ikittuinnaat(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])ivvit uvannut naammangittutit(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:quviasuutiqinngilara|uqaqatigiinniq quviasuutiqinngilara|quviasunngilanga)(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  [/(?<![\p{L}\p{M}])uqaqatigiinniq piujumik ingerlanngittuq(?![\p{L}\p{M}])/gu, "didn't click"],
+  [/(?<![\p{L}\p{M}])(?:ivvit piunngittutit|ivvit inussiarninngittutit)(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:katimaniq piujummarinngittuq|uqaqatigiinniq piujummarinngittuq)(?![\p{L}\p{M}])/gu, "it wasn't great"],
+  [/(?<![\p{L}\p{M}])(?:katimaniq piunngittuq|uqaqatigiinniq piunngittuq|unnuaq piunngittuq)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  // Negative: awkward, uncomfortable, boring,
+  // weird, meh. Bare adjectives stay anchored to
+  // the meeting or the person, so a self state
+  // ("qasuvunga") or a chair never reads, and the
+  // film-subject guard above runs before the bare
+  // boring form.
+  [/(?<![\p{L}\p{M}])(?:ippigusukpunga|ilingnik ippigusukpunga)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:katimaniq piunngimmarik|uqaqatigiinniq piunngimmarik|unnuaq piunngimmarik)(?![\p{L}\p{M}])/gu, "it was terrible"],
+  [/(?<![\p{L}\p{M}])(?:katimaniq sinnaktuqsaq|uqaqatigiinniq sinnaktuqsaq|unnuaq sinnaktuqsaq)(?![\p{L}\p{M}])/gu, "it was boring"],
+  [/(?<![\p{L}\p{M}])(?:katimaniq ajurnartuq|uqaqatigiinniq ajurnartuq|silaannaq ippigusunartuq)(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])silaannaq ajjigiinngittuq(?![\p{L}\p{M}])/gu, "weird vibes"],
+  [/(?<![\p{L}\p{M}])(?:katimaniq immikkut quvianangittuq|katimaniq quvianangittuq)(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise of
+  // the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which the
+  // again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:ilannariikpugut|ajjigiiktugut|ilingnik ippigusungittunga)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:uqaqatigijaksat ajurnanngittuq|ajurnanngittumik uqaqatigiikpugut)(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:quviasukpugut|tamanna quvianammarik)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:katimaniq|uqaqatigiinniq|unnuaq) (?:piujummarik|quvianammarik|piujuq|quvianartuq)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:piujumik ingerlavuq|piujummarik ingerlavuq)(?![\p{L}\p{M}])/gu, "went well"],
+  [/(?<![\p{L}\p{M}])ivvit (?:inussiarnittutit|quvianartutit|piujutit)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:quviasuutiqpara|quviasummarikpunga|uqaqatigiinniq quviasuutiqpara)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting, or
+  // doing it again. Named forms first, then the
+  // generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${IU_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function inuktitutFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!IU_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(IU_NAMED_DECLINE_SEE, keep);
+    out = out.replace(IU_NAMED_DECLINE_MEET, keep);
+    out = out.replace(IU_NAMED_DECLINE_INTEREST, keep);
+  }
+  for (const [rx, repl] of IU_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1551,7 +1747,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = inuktitutFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1604,7 +1800,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = inuktitutFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
