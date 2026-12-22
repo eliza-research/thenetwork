@@ -182,6 +182,31 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
       .toEqual({ status: 200, body: { ok: true, outcome: "erased", personId: person.id, phone: maskPhone(phone) } });
   }, T);
 
+  test("same-timestamp support requests leave exactly one confirmable (id tie-break)", async () => {
+    await fresh();
+    const clock = new SimClock(START);
+    const { s, otp } = service(clock);
+    const phone = newPhone();
+    await joinByText(s, clock, phone, "slop", "Ari");
+    const person = (await s.accounts.personFor(phone))!;
+
+    // No clock advance: both requests share a created_at timestamp.
+    const exportStart = await staff(s, "adm-tok", "/privacy/requests", { phone, operation: "export", app: "slop", scope: "app", reason: REASON });
+    const eraseStart = await staff(s, "adm-tok", "/privacy/requests", { phone, operation: "erase", app: "slop", reason: REASON });
+    const code = otp.codes.get(phone)!;
+    const pair = [
+      { id: exportStart.body.requestId as string, outcome: "exported" },
+      { id: eraseStart.body.requestId as string, outcome: "erased" },
+    ].sort((a, b) => (a.id < b.id ? -1 : 1));
+    const [loser, winner] = pair;
+
+    expect(await staff(s, "adm-tok", `/privacy/requests/${loser.id}/confirm`, { phone, personId: person.id, code, reason: REASON }))
+      .toEqual({ status: 404, body: { ok: false, error: "request_unavailable" } });
+    const confirmed = await staff(s, "adm-tok", `/privacy/requests/${winner.id}/confirm`, { phone, personId: person.id, code, reason: REASON });
+    expect(confirmed.status).toBe(200);
+    expect(confirmed.body).toMatchObject({ ok: true, outcome: winner.outcome });
+  }, T);
+
   test("encrypted backup and restore CLIs keep post-backup erasure, STOP, leave and ban at backend start", async () => {
     await fresh();
     const clock = new SimClock(START);
