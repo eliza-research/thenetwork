@@ -28,6 +28,7 @@ const EXPLICIT_EVENT_MIN_AGES = [
   /\b(?:over|above)[ -](\d{1,3})s\b/gi,
   /\bstrictly[ -](?:over|above)[ -](\d{1,3})(?!\d)(?!\s*(?:%|(?:people|guests?|attendees|members?|players?|tickets?|vendors?|artists?|booths?|stalls?|songs?|books?|items?|characters?|minutes?|hours?|days?|weeks?|months?|years?(?![\s-]+(?:old|of[\s-]+age)\b)|yrs?(?![\s-]+(?:old|of[\s-]+age)\b)|miles?|km|ft|feet|inches?|in\b|lbs?|pounds?|kg|cm|m\b|meters?|degrees?|dollars?|percent|words?|st|nd|rd|th)\b))/gi,
   /\b(?:over|above)[ -](\d{1,3})(?!\d)[.,]?\s+(?:only|welcome|admitted|id\s+required)\b/gi,
+  /(?:^|[.!?][ \t]+)(?:over|above)[ -](\d{1,3})(?!\d)[.!]?[ \t]*(?=$|[\r\n.!?])/gim,
   /\b(\d{1,3})s[\s-]+(?:and|or|&)[\s-]*(?:older|upwards?|up|over)\b/gi,
   /\b(?:over|above)\s+the\s+age\s+of\s+(\d{1,3})\b(?!\s*(?:people|guests?|attendees|members?|players?|tickets?|books?|items?|songs?|minutes?|hours?|days?|weeks?|months?|miles?|km|ft|feet|inches?|lbs?|pounds?|kg|cm|m\b|meters?|degrees?|dollars?|percent|words?)\b)/gi,
   /\bno\s+under[ -](\d{1,3})s?\b/gi,

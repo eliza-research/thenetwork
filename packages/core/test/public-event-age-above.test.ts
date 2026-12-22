@@ -11,6 +11,9 @@ describe("listedEventMinimumAge above form", () => {
     expect(listedEventMinimumAge({ title: "Rooftop social", description: "Strictly above 21." })).toBe(21);
     expect(listedEventMinimumAge({ title: "Gallery night", description: "Strictly above 18." })).toBe(18);
     expect(listedEventMinimumAge({ title: "Rooftop social", description: "Strictly over 21." })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Rooftop social", description: "Above 21." })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Rooftop social", description: "Over 21." })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Gallery night", description: "Doors at 7. Above 18!" })).toBe(18);
   });
 
   it("does not read an above-N quantity as an age", () => {
@@ -18,5 +21,7 @@ describe("listedEventMinimumAge above form", () => {
     expect(listedEventMinimumAge({ title: "Book club", description: "Above 21 people attended last year." })).toBe(0);
     expect(listedEventMinimumAge({ title: "Saturday run", description: "Temperatures above 21 degrees." })).toBe(0);
     expect(listedEventMinimumAge({ title: "Craft market", description: "Strictly above 21 stalls expected." })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Saturday run", description: "Temperatures above 21." })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Saturday run", description: "Forecast: above 21." })).toBe(0);
   });
 });
