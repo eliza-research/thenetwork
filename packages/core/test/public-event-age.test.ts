@@ -82,4 +82,11 @@ describe("listedEventMinimumAge phrasing", () => {
     expect(listedEventMinimumAge({ title: "Book club", description: "Age limit is 21 minutes from downtown." })).toBe(0);
     expect(listedEventMinimumAge({ title: "Book club", description: "Age requirement: 21 years of experience." })).toBe(0);
   });
+
+  it("reads a minimum stated as 'minimum N years old' or 'N years old minimum'", () => {
+    expect(listedEventMinimumAge({ title: "Gallery night", description: "Minimum 18 years old." })).toBe(18);
+    expect(listedEventMinimumAge({ title: "Rooftop social", description: "21 years old minimum." })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Gallery night", description: "Minimum 18 tickets per order." })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Book club", description: "At least 18 people expected." })).toBe(0);
+  });
 });

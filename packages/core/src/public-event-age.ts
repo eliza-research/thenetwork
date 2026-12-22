@@ -31,6 +31,8 @@ const EXPLICIT_EVENT_MIN_AGES = [
   /\b(\d{1,3})s[\s-]+(?:and|or|&)[\s-]*(?:older|upwards?|up|over)\b/gi,
   /\b(?:over|above)\s+the\s+age\s+of\s+(\d{1,3})\b(?!\s*(?:people|guests?|attendees|members?|players?|tickets?|books?|items?|songs?|minutes?|hours?|days?|weeks?|months?|miles?|km|ft|feet|inches?|lbs?|pounds?|kg|cm|m\b|meters?|degrees?|dollars?|percent|words?)\b)/gi,
   /\bno\s+under[ -](\d{1,3})s?\b/gi,
+  /\bminimum\s+(\d{1,3})\s+(?:years?|yrs?)\s+(?:old|of\s+age)\b/gi,
+  /\b(\d{1,3})[\s-]+(?:years?|yrs?)[\s-]+(?:old|of\s+age)\s+minimum\b/gi,
   /\b(?:no\s+one|nobody)\s+under[ -](\d{1,3})s?\b(?!\s*(?:feet|ft|inches?|in\b|lbs?|pounds?|kg|cm|m\b|meters?|miles?|km)\b)(?!\s+(?:admitted\s+(?:for\s+)?free|(?:gets?\s+in|is|are)\s+free|free\b))/gi,
   /\bunder[ -](\d{1,3})s?\s+(?:will\s+)?(?:not|never)\s+(?:be\s+)?(?:admitted|allowed|permitted)\b(?!\s+(?:for\s+)?free\b)/gi,
   /\bmust\s+be\s+(?:at\s+least\s+)?(?:over\s+|above\s+)?(\d{1,3})(?:\s+years?(?:\s+old|\s+of\s+age)?)?\s+to\s+(?:enter|attend|get\s+in(?:side)?)(?!\s+line\b)/gi,
