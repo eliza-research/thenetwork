@@ -71,7 +71,7 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
     case "member_accepted": text = `${name(row.actor_id ?? "")} said yes`; severity = "good"; break;
     case "member_declined": text = `${name(row.actor_id ?? "")} passed`; break;
     case "meeting_scheduled":
-      if (typeof p.previousAt === "number" && Number.isFinite(p.previousAt) && Number.isFinite(p.at)) {
+      if (typeof p.previousAt === "number" && Number.isFinite(p.previousAt) && Number.isFinite(p.at) && p.previousAt !== p.at) {
         const { tz, label } = timeFormatterFor(p.city);
         text = `Meeting rescheduled: ${describeBookingStart(p.previousAt, tz)} → ${describeBookingStart(p.at, tz)} (${label} time)`;
         keep("previousAt", "at", "city");
