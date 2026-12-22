@@ -65,6 +65,19 @@ function clampReason(reason: string): string {
   return clean.length > MAX_REASON_LEN ? clean.slice(0, MAX_REASON_LEN) : clean;
 }
 
+// Stored reasons are bounded codes, never free-text notes (see the zero-plaintext-PII
+// invariant above and migration 0144). Staff endpoints and the ban path forward
+// free-text notes (which can carry names, phones, and emails) as `reason`; only a
+// code-shaped value (`confirmed_harassment`, `clean_attendance:friendship`) is kept,
+// anything else collapses to the caller's fallback code. The note itself stays in
+// the staff audit/ban records that already hold it, outside these tables.
+const REASON_CODE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?::[a-z][a-z0-9]*(?:_[a-z0-9]+)*)?$/;
+
+function reasonCode(reason: string | undefined, fallback: string): string {
+  const clean = reason?.trim() ?? "";
+  return clean.length <= 64 && REASON_CODE.test(clean) ? clean : fallback;
+}
+
 function isOptionalTableError(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code;
   return code === "42P01" || code === "42501" || code === "42703";
@@ -520,7 +533,7 @@ export class VouchingStore {
     const nowMs = input.at ?? this.now();
     const nowDate = new Date(nowMs);
     const allowance = input.allowance === undefined ? null : Math.max(0, Math.min(1000, Math.floor(input.allowance)));
-    const reason = input.reason ? clampReason(input.reason) : "seed_voucher_granted";
+    const reason = reasonCode(input.reason, "seed_voucher_granted");
     return this.runInTx(tx, async t => {
       await t`select pg_advisory_xact_lock(hashtextextended(${`member-vouch:${input.personId}`}, 0))`;
       const base = await this.ensureStandingRow(t, input.personId, nowDate);
@@ -557,7 +570,7 @@ export class VouchingStore {
     if (count === 0) return { credited: false, cleanMeetups: 0 };
     const nowDate = new Date(input.at ?? this.now());
     const refId = input.refId ? clampReason(input.refId) : null;
-    const reason = input.reason ? clampReason(input.reason) : "clean_meetup_completed";
+    const reason = reasonCode(input.reason, "clean_meetup_completed");
 
     return this.runInTx(tx, async t => {
       await t`select pg_advisory_xact_lock(hashtextextended(${`member-vouch:${input.personId}`}, 0))`;
@@ -868,7 +881,7 @@ export class VouchingStore {
     const mode = input.mode ?? this.activeMode() ?? RECOMMENDED_LAUNCH_VOUCHING_MODE;
     const cfg = this.config(mode);
     const nowDate = new Date(input.at ?? this.now());
-    const safeReason = clampReason(input.reason || "confirmed_abuse");
+    const safeReason = reasonCode(input.reason, "confirmed_abuse");
 
     return this.runInTx(tx, async t => {
       const [vouchee] = await t<{ id: string; phone_hash: string | null }[]>`
@@ -966,7 +979,7 @@ export class VouchingStore {
       }
 
       if (input.cascadeOutgoing ?? true) {
-        const cascadeReason = clampReason(`voucher_abuse:${safeReason}`);
+        const cascadeReason = `voucher_abuse:${safeReason}`;
         const outgoing = await t<{ id: string }[]>`
           update platform.member_vouches
           set status = 'revoked_abuse',

@@ -591,4 +591,110 @@ describe.skipIf(!pgAvailable)("live vouching modes: 0144 FORCE RLS, all 4 modes,
       await h.close();
     }
   });
+
+  test("free-text staff reasons are stored only as bounded reason codes in all vouching tables", async () => {
+    const h = await createHarness("vouch_reason_codes", "soft_priority_vouch");
+    try {
+      const friendRt = h.service.runtimeFor("friendship")!;
+      const alice = await h.joinFriend("+12125550171", "Alice");
+      const bob = await h.joinFriend("+12125550172", "Bob");
+      const ed = await h.joinFriend("+12125550173", "Ed");
+      const frank = await h.joinFriend("+12125550174", "Frank");
+      const grace = await h.joinFriend("+12125550175", "Grace");
+
+      // Sibling writers: seed grants and clean-meetup credits take caller reasons too.
+      await h.service.vouching.grantSeedVoucher({
+        personId: alice.person.id, allowance: 6, reason: "staff:sam@example.org",
+      });
+      await h.service.vouching.grantSeedVoucher({
+        personId: bob.person.id, allowance: 3, reason: "granted after call with Sam Example",
+      });
+      await h.service.vouching.grantSeedVoucher({ personId: frank.person.id, allowance: 3 });
+      expect((await h.service.vouching.issueVouch({
+        voucherPersonId: alice.person.id, target: { kind: "person", personId: bob.person.id },
+      })).ok).toBe(true);
+      expect((await h.service.vouching.issueVouch({
+        voucherPersonId: bob.person.id, target: { kind: "person", personId: ed.person.id },
+      })).ok).toBe(true);
+      expect((await h.service.vouching.issueVouch({
+        voucherPersonId: frank.person.id, target: { kind: "person", personId: grace.person.id },
+      })).ok).toBe(true);
+      await h.service.vouching.recordCleanMeetup({
+        personId: alice.person.id, refId: "opp:meetup-1", reason: "met Sam Example, all good",
+      });
+
+      const note = "Confirmed harassment reported by Sam Example at +12125550189";
+      const report = await h.service.vouching.revokeForAbuse({ voucheePersonId: bob.person.id, reason: note });
+      expect(report.reason).toBe("confirmed_abuse");
+      // Identical retry stays idempotent: no second slash.
+      const retry = await h.service.vouching.revokeForAbuse({ voucheePersonId: bob.person.id, reason: note });
+      expect(retry.penalizedVoucherIds).toEqual([]);
+
+      // The staff ban path forwards its free-text note through the same store.
+      const banResult = await h.service.ban(
+        staffUser("staff-admin", [{ role: "admin", app: "*" }, { role: "safety", app: "*" }], "token"),
+        friendRt,
+        grace.membership.memberId,
+        "person",
+        "Scam verified with Jules Test at jules@example.org",
+      );
+      expect(banResult.ok).toBe(true);
+
+      // Code-shaped reasons are preserved unchanged.
+      const coded = await h.service.vouching.revokeForAbuse({
+        voucheePersonId: ed.person.id, reason: "confirmed_harassment",
+      });
+      expect(coded.reason).toBe("confirmed_harassment");
+
+      const standings = await h.sql<{ person_id: string; vouching_revoked_reason: string | null }[]>`
+        select person_id::text as person_id, vouching_revoked_reason
+        from platform.member_vouch_standing
+        where vouching_revoked_reason is not null`;
+      const standingByPerson = new Map(standings.map(s => [s.person_id, s.vouching_revoked_reason]));
+      expect(standingByPerson.get(bob.person.id)).toBe("confirmed_abuse");
+      expect(standingByPerson.get(grace.person.id)).toBe("confirmed_abuse");
+      expect(standingByPerson.get(ed.person.id)).toBe("confirmed_harassment");
+
+      const vouches = await h.sql<{ voucher_person_id: string; vouchee_person_id: string | null; revoked_reason: string | null }[]>`
+        select voucher_person_id::text as voucher_person_id,
+          vouchee_person_id::text as vouchee_person_id, revoked_reason
+        from platform.member_vouches
+        where revoked_reason is not null`;
+      const vouchReason = (voucher: string, vouchee: string) =>
+        vouches.find(v => v.voucher_person_id === voucher && v.vouchee_person_id === vouchee)?.revoked_reason;
+      expect(vouchReason(alice.person.id, bob.person.id)).toBe("confirmed_abuse");
+      expect(vouchReason(bob.person.id, ed.person.id)).toBe("voucher_abuse:confirmed_abuse");
+      expect(vouchReason(frank.person.id, grace.person.id)).toBe("confirmed_abuse");
+
+      const ledger = await h.sql<{ event_kind: string; reason: string | null }[]>`
+        select event_kind, reason from platform.member_vouch_ledger`;
+      const slashes = ledger.filter(row => row.event_kind === "abuse_slash");
+      // One slash for Alice (Bob) and one for Frank (Grace); the retry added none.
+      expect(slashes).toHaveLength(2);
+      expect(slashes.every(row => row.reason === "confirmed_abuse")).toBe(true);
+      expect(ledger.filter(row => row.event_kind === "seed_grant")
+        .every(row => row.reason === "seed_voucher_granted")).toBe(true);
+      expect(ledger.filter(row => row.event_kind === "clean_meetup_earned")
+        .every(row => row.reason === "clean_meetup_completed")).toBe(true);
+
+      // No stored reason anywhere carries the staff notes' names, phone, or emails.
+      const stored = [
+        ...standings.map(s => s.vouching_revoked_reason),
+        ...vouches.map(v => v.revoked_reason),
+        ...ledger.map(row => row.reason),
+      ].join("\n");
+      for (const leak of ["Sam Example", "+12125550189", "sam@example.org", "Jules Test", "jules@example.org"]) {
+        expect(stored).not.toContain(leak);
+      }
+
+      // Migration 0145 also enforces the code shape at the database level.
+      await expect(h.sql`
+        insert into platform.member_vouch_ledger (id, person_id, event_kind, delta_vouches, ref_id, reason)
+        values (${randomUUID()}::uuid, ${alice.person.id}::uuid, 'abuse_slash', -2,
+          ${`vouch:${randomUUID()}`}, 'reported by Sam Example')
+      `).rejects.toThrow(/member_vouch_ledger_reason_code/);
+    } finally {
+      await h.close();
+    }
+  });
 });
