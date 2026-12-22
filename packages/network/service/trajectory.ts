@@ -62,7 +62,14 @@ export async function createTrajectorySystem(options: TrajectorySystemOptions): 
   let blobStore = options.blobStore;
   if (!blobStore) {
     try {
-      blobStore = trajectoryBlobStoreFromEnv(env);
+      const fromEnv = trajectoryBlobStoreFromEnv(env);
+      // An explicit TRAJECTORY_STORAGE choice wins as-is (memory stays in
+      // memory in dev); only the unset-storage dev default honours
+      // defaultLocalDir, as before.
+      blobStore =
+        fromEnv.kind === "local" && !env.TRAJECTORY_STORAGE && devShortcutsAllowed(env) && options.defaultLocalDir
+          ? new LocalFsTrajectoryBlobStore(resolve(options.defaultLocalDir))
+          : fromEnv;
     } catch (err) {
       log(`[trajectory] blob store env config invalid, using fallback: ${(err as Error).message}`);
       blobStore = devShortcutsAllowed(env)
