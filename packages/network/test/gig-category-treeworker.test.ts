@@ -69,3 +69,8 @@ test("other gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("multi-word locations do not turn a refused treeworker role into openings", () => {
+  expect(parseGigPosting("Post a gig: three treeworkers in New York City aren't needed").category).toBeUndefined();
+  expect(parseGigPosting("Post a gig: three treeworkers in Brooklyn, NY aren't needed").category).toBeUndefined();
+});
