@@ -90,13 +90,31 @@ export class FullAppSimBrowser {
   }
 
   take(res: Response): void {
+    const now = Date.now();
     for (const c of res.headers.getSetCookie()) {
-      const [pair] = c.split(";");
-      const i = pair!.indexOf("=");
+      const parts = c.split(";");
+      const pair = parts[0] ?? "";
+      const i = pair.indexOf("=");
       if (i < 0) continue;
-      const k = pair!.slice(0, i).trim();
-      const v = pair!.slice(i + 1).trim();
-      if (!v || /max-age=0\b/i.test(c)) this.jar.delete(k);
+      const k = pair.slice(0, i).trim();
+      if (!k) continue;
+      const v = pair.slice(i + 1).trim();
+      let expired = !v;
+      for (let idx = 1; idx < parts.length && !expired; idx += 1) {
+        const attr = parts[idx]!.trim();
+        const eq = attr.indexOf("=");
+        if (eq < 0) continue;
+        const name = attr.slice(0, eq).trim().toLowerCase();
+        const val = attr.slice(eq + 1).trim();
+        if (name === "max-age") {
+          const secs = Number(val);
+          if (Number.isFinite(secs) && secs <= 0) expired = true;
+        } else if (name === "expires") {
+          const ts = Date.parse(val);
+          if (Number.isFinite(ts) && ts <= now) expired = true;
+        }
+      }
+      if (expired) this.jar.delete(k);
       else this.jar.set(k, v);
     }
   }
@@ -138,6 +156,9 @@ export class SimElizaGateway {
   async sendTurn(input: SimElizaTurnInput): Promise<SimElizaTurnResult> {
     const messageId = input.messageId ?? `sim_turn_${++this.seq}`;
     const receivedAt = input.receivedAt ?? this.clock.now();
+    if (typeof receivedAt !== "number" || !Number.isFinite(receivedAt)) {
+      throw new RangeError("receivedAt must be a finite timestamp");
+    }
     const payload: TurnRequest = {
       messageId,
       channel: input.channel ?? "blooio",
@@ -165,7 +186,17 @@ export class SimElizaGateway {
       body: rawBody,
     });
     const text = await res.text();
-    const body = text ? (JSON.parse(text) as TurnResponse | Record<string, unknown>) : {};
+    let body: TurnResponse | Record<string, unknown> = {};
+    if (text) {
+      try {
+        const parsed: unknown = JSON.parse(text);
+        body = parsed && typeof parsed === "object" && !Array.isArray(parsed)
+          ? (parsed as TurnResponse | Record<string, unknown>)
+          : { raw: text };
+      } catch {
+        body = { raw: text };
+      }
+    }
     return { status: res.status, messageId, body };
   }
 }
@@ -1047,6 +1078,9 @@ export const SIM_PHASE_DAY_BUDGET = {
 } as const;
 
 export function simPhone(index: number): string {
+  if (!Number.isSafeInteger(index) || index < 0 || index >= 9000) {
+    throw new RangeError("simPhone index must be an integer in [0, 8999]");
+  }
   return `+1212555${String(1000 + index).padStart(4, "0")}`;
 }
 
