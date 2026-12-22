@@ -39,4 +39,8 @@ describe("normalizeContactValue handle forms", () => {
     expect(normalizeContactValue("handle", "not a handle", "instagram")).toBeNull();
     expect(normalizeContactValue("handle", "https://www.tiktok.com/@sam_nyc", "instagram")).toBeNull();
   });
+  test("alias platform argument is canonicalized in output", () => {
+    expect(normalizeContactValue("handle", "@sam_nyc", "ig")).toBe("instagram:sam_nyc");
+    expect(normalizeContactValue("handle", "@sam_nyc", "x")).toBe("twitter:sam_nyc");
+  });
 });
