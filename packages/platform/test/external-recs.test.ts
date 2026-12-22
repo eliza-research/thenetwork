@@ -2719,7 +2719,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
       },
     );
     expect(res.ok).toBe(true);
-    expect(new URL(requested).searchParams.get("what")).toBe("remote engineering tech backend postgres");
+    expect(new URL(requested).searchParams.get("what")).toBe("backend remote engineering tech");
   });
 
   test("Luma owned calendars skip a dead calendar id instead of losing the live calendars' events", async () => {
