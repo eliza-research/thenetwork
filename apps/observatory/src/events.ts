@@ -130,7 +130,7 @@ export function describe(row: EventRow, name: (id: string) => string = id => id)
       text = `${human(p.kind)} waits for ${p.kind === "probe" || SLOT_KINDS.has(p.kind as SendKind) ? "their send window" : "quiet hours to end"} (until ${cityTime(p.until, p.city)} ${timeFormatterFor(p.city).label})`;
       keep("kind", "until", "city"); break;
     case "gate_reason": {
-      const who = Array.isArray(p.members) ? (p.members as string[]).map(name).join(" + ") : "";
+      const who = Array.isArray(p.members) ? [...new Set((p.members as unknown[]).filter((m): m is string => typeof m === "string" && m.trim() !== ""))].map(name).join(" + ") : "";
       text = `Engine proposal${who ? ` for ${who}` : ""} not started: ${human(p.reason)}`; keep("reason", "proposalKey"); break;
     }
     case "booked_cancelled": text = `${name(p.memberId)} called off the booked plan${p.told ? " (told us)" : " (no reply to us)"}; the others hear it is off, not why`; severity = "warn"; keep("told"); break;
