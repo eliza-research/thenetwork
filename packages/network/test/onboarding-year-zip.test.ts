@@ -89,7 +89,8 @@ describe("simplified adult onboarding: birth year, zip code, domain prefix, and 
       neighborhood: "SoHo / NoHo",
     });
 
-    // Contradicting typed age + birth year -> ageConflict
+    expect(parseJoinText("Sam, 12, 1995", [], true, DAY_KEY)).toEqual({ age: 12, name: "Sam" });
+    expect(parseJoinText("Sam, 15, 1995", [], true, DAY_KEY)).toEqual({ ageConflict: true, name: "Sam" });
     expect(parseJoinText("Sam, 35, 2005", [], true, DAY_KEY)).toEqual({
       ageConflict: true,
       name: "Sam",
@@ -377,6 +378,40 @@ describe.skipIf(!pgAvailable)("simplified onboarding + unified flow + Google sta
     expect(directs.at(-1)!.body).toContain("at least 18");
     expect(directs.at(-1)!.body).not.toContain("at least 13");
     expect(await memberRow("ntwrk", kid)).toBeUndefined();
+  }, T);
+
+  test("a boundary year requires an exact birthday even after an adult age was given", async () => {
+    const clock = new SimClock(START);
+    const { s, directs } = createService(clock);
+    await s.start();
+    const phone = newPhone();
+    expect(await sendText(s, clock, phone, "22")).toBe("join_asked");
+    expect(directs.at(-1)!.body).toBe(copyFor(brandOf(APPS.ntwrk)).joinNeedName);
+    expect(await sendText(s, clock, phone, "Sam, 2008")).toBe("join_asked");
+    expect(directs.at(-1)!.body).toContain("exact birthday");
+    expect(await memberRow("ntwrk", phone)).toBeUndefined();
+    expect(await sendText(s, clock, phone, "12/31/2008")).toBe("under_age");
+    expect(await memberRow("ntwrk", phone)).toBeUndefined();
+  }, T);
+
+  test("a changed or invalid home clears the pending ZIP and neighborhood across replies", async () => {
+    const clock = new SimClock(START);
+    const { s } = createService(clock);
+    await s.start();
+    for (const [correction, reply, city] of [
+      ["I live in San Francisco", "Sam", "sf"],
+      ["98101", "Sam, New York", "nyc"],
+    ] as const) {
+      const phone = newPhone();
+      expect(await sendText(s, clock, phone, "22, 10012")).toBe("join_asked");
+      expect(await sendText(s, clock, phone, correction)).toBe("join_asked");
+      expect(await sendText(s, clock, phone, reply)).toBe("joined");
+      const member = await memberRow("ntwrk", phone);
+      expect(member).toMatchObject({ home_city: city, home_area: null });
+      const [row] = await sql`select profile from platform.memberships where member_id = ${member!.id}`;
+      expect(row!.profile).not.toHaveProperty("zip");
+      expect(row!.profile).not.toHaveProperty("neighborhood");
+    }
   }, T);
 
   test("ntwrk:sf sharedContext reports singlePlayer=false when SF lane matching is live", async () => {
