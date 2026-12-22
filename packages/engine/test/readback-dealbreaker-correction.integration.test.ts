@@ -14,6 +14,9 @@ test("the last dealbreaker statement in a message wins", () => {
   expect(extractLoveProfile(["no dealbreakers, actually no smokers"]).noDealbreakers).toBeUndefined();
   // Retracting one dealbreaker leaves the others stated in the same message.
   expect(dealbreakers(["no smokers and no heavy drinkers, actually smoking is fine"])).toEqual(["heavy_drinker"]);
+  // A later explicit list restates it after an earlier add + retraction in one message.
+  expect(dealbreakers(["No smokers. Smoking is fine. Dealbreakers: smokers."])).toEqual(["smoker"]);
+  expect(dealbreakers(["No smokers. No dealbreakers. Dealbreakers: smokers."])).toEqual(["smoker"]);
   // Cross-message correction keeps working as before.
   expect(dealbreakers(["no smokers", "actually smoking is fine"])).toEqual([]);
   expect(dealbreakers(["no smokers"])).toEqual(["smoker"]);

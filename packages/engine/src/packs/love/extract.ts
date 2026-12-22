@@ -806,7 +806,7 @@ function readDealbreakers(t: string, asked: OnboardField | undefined): DbReading
       const off = list.index + list[0].length - list[1]!.length;
       for (const [rx, id] of DB_LIST_TERMS) {
         const m = rx.exec(list[1]!);
-        if (m && !out.add.some(a => a.value === id)) out.add.push({ value: id, start: s.start + off + m.index, end: s.start + off + m.index + m[0].length, conf: 0.9 });
+        if (m && !out.add.some(a => a.value === id && a.start >= s.start)) out.add.push({ value: id, start: s.start + off + m.index, end: s.start + off + m.index + m[0].length, conf: 0.9 });
       }
     }
     for (const m of all(/\b(?:no (?:real )?deal ?breakers?|(?:i )?don'?t (?:really )?have (?:any )?deal ?breakers?|deal ?breakers?\s*(?::|-|=|are|is)?\s*(?:none|nothing|n\/a)|no hard nos?|nothing'?s? a dealbreaker)\b/, s.text)) out.none = cand(true as const, s, m, 0.95);
