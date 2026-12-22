@@ -10,10 +10,13 @@ const ROOT = join(import.meta.dirname, "../..");
 export const MODEL_DIR = "spec/models";
 const OUTPUT_DIR = "runs/quint-models";
 const DEFAULT_CACHE_DIR = join(ROOT, ".cache/quint-models");
-const QUINT = join(ROOT, ".vibestack/node_modules/.bin/quint");
-const QUINT_PKG = join(ROOT, ".vibestack/node_modules/@informalsystems/quint/package.json");
-const SIMULATOR = join(ROOT, ".vibestack/vibestack/simulator.ts");
-const RUNNER = join(ROOT, ".vibestack/vibestack/run.ts");
+const TOOLKIT_MODULES = existsSync(join(ROOT, ".vibestack/packages/vibestack/node_modules/.bin/quint"))
+  ? join(ROOT, ".vibestack/packages/vibestack/node_modules")
+  : join(ROOT, ".vibestack/node_modules");
+const QUINT = join(TOOLKIT_MODULES, ".bin/quint");
+const QUINT_PKG = join(TOOLKIT_MODULES, "@informalsystems/quint/package.json");
+const SIMULATOR = join(ROOT, ".vibestack/packages/vibestack/src/simulator.ts");
+const RUNNER = join(ROOT, ".vibestack/packages/vibestack/src/run.ts");
 const CHECKER = join(ROOT, "packages/scripts/quint-check.ts");
 const SIMULATOR_OWNER = {};
 const SEED = "0x5eed";
@@ -143,7 +146,7 @@ function scratchFor(text: string): string | undefined {
 
 async function compileModel(file: string, scratch: string): Promise<boolean> {
   try {
-    const { serve } = await import("../../.vibestack/vibestack/run.ts");
+    const { serve } = await import("../../.vibestack/packages/vibestack/src/run.ts");
     const r = await serve(SIMULATOR_OWNER, SIMULATOR, [], undefined, {
       cwd: scratch,
       args: ["compile", join(ROOT, file), "--main", basename(file, ".qnt")],
@@ -157,7 +160,7 @@ async function compileModel(file: string, scratch: string): Promise<boolean> {
 async function compiledSimulation(file: string, sim: Simulation, scratch: string, rustThreads: string): Promise<"safe" | "violation" | undefined> {
   const trace = join(scratch, `${sim.invariant}.itf.json`);
   try {
-    const { serve } = await import("../../.vibestack/vibestack/run.ts");
+    const { serve } = await import("../../.vibestack/packages/vibestack/src/run.ts");
     const r = await serve(SIMULATOR_OWNER, SIMULATOR, [], undefined, {
       cwd: scratch,
       args: ["run", ...simulationArgs(join(ROOT, file), sim),

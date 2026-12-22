@@ -87,7 +87,11 @@ export function nodeJourney<Event extends { readonly type: string }, State, Outp
       return reply.outcome;
     },
     observe: (key: string) => worker!.exchange<State>({ method: "observe", key }),
-    observeOutput: (key: string) => worker!.exchange<Output>({ method: "observeOutput", key }),
+    observeOutput: async (key: string) => {
+      // Workers for specs without an effects output return `null`; Vibestack v0.7.0 expects `[]`.
+      const out = await worker!.exchange<Output>({ method: "observeOutput", key });
+      return (out === null ? [] : out) as Output;
+    },
     ...(options?.observeReceipts
       ? { observeReceipts: (key: string): readonly FiledReceipt[] => receiptsByKey.get(key) ?? [] }
       : {}),

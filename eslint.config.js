@@ -5,8 +5,8 @@ import tailwind from "eslint-plugin-better-tailwindcss"
 import reactHooks from "eslint-plugin-react-hooks"
 import { defineConfig, globalIgnores } from "eslint/config"
 import tseslint from "typescript-eslint"
-import { designSystem } from "./.vibestack/vibestack/design/eslint.ts"
-import { parseTokens } from "./.vibestack/vibestack/design/tokens.ts"
+import { designSystem } from "./.vibestack/packages/vibestack/src/design/eslint.ts"
+import { parseTokens } from "./.vibestack/packages/vibestack/src/design/tokens.ts"
 
 const stack = 'AGENTS.md, "The stack"'
 const banned = ["redux", "react-redux", "zustand", "mobx", "jotai", "recoil", "valtio", "xstate", "vue", "svelte", "jest"]
