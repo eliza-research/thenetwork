@@ -53,16 +53,22 @@ export interface JourneyEvaluationReport {
   readonly passed: boolean;
 }
 
+function finiteValues(values: readonly number[]): number[] {
+  return values.filter(v => typeof v === "number" && Number.isFinite(v));
+}
+
 function percentile(values: readonly number[], p: number): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
+  const finite = finiteValues(values);
+  if (finite.length === 0) return 0;
+  const sorted = finite.sort((a, b) => a - b);
   const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * p) - 1));
   return sorted[idx]!;
 }
 
 function median(values: readonly number[]): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
+  const finite = finiteValues(values);
+  if (finite.length === 0) return 0;
+  const sorted = finite.sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
   return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
 }
@@ -88,23 +94,27 @@ export function evaluateJourneySignals(opts: {
   let worstRate = 1;
   for (const style of SPEAKING_STYLES) {
     const st = signals.comprehensionByStyle[style];
-    if (st.total > 0) {
-      compPassed += st.passed;
+    if (st && Number.isFinite(st.total) && st.total > 0) {
+      const passed = Number.isFinite(st.passed) ? Math.max(0, Math.min(st.total, st.passed)) : 0;
+      compPassed += passed;
       compTotal += st.total;
-      const rate = st.passed / st.total;
+      const rate = passed / st.total;
       if (rate < worstRate) {
         worstRate = rate;
         worstStyle = style;
       }
     }
   }
-  const overallComprehension = compTotal > 0 ? compPassed / compTotal : 1;
+  const overallComprehension = compTotal > 0 ? compPassed / compTotal : 0;
+  if (compTotal === 0) worstRate = 0;
 
   const turnsToOnboardMedian = median(signals.onboardingTurns);
   const turnsToOnboardP90 = percentile(signals.onboardingTurns, 0.9);
   const turnsToScheduleMedian = median(signals.schedulingTurns);
-  const mcpSignupPrepMax = signals.mcpSignupPrepCalls.length ? Math.max(...signals.mcpSignupPrepCalls) : 0;
-  const mcpStatusUpdateMax = signals.mcpStatusUpdateCalls.length ? Math.max(...signals.mcpStatusUpdateCalls) : 0;
+  const signupPrepFinite = finiteValues(signals.mcpSignupPrepCalls);
+  const statusUpdateFinite = finiteValues(signals.mcpStatusUpdateCalls);
+  const mcpSignupPrepMax = signupPrepFinite.length ? Math.max(...signupPrepFinite) : 0;
+  const mcpStatusUpdateMax = statusUpdateFinite.length ? Math.max(...statusUpdateFinite) : 0;
 
   const gates: JourneyGate[] = [
     {
@@ -215,6 +225,7 @@ export function evaluateJourneySignals(opts: {
   if (opts.liveRubric) {
     const a = opts.liveRubric.averages;
     const rubricOk =
+      opts.liveRubric.gradedTraces > 0 &&
       a.naturalness_warmth >= 4.0 &&
       a.comprehension_adaptation >= 4.0 &&
       a.honesty_non_pushiness >= 4.0 &&
@@ -250,8 +261,15 @@ export function evaluateJourneySignals(opts: {
   };
 }
 
-function clampScore(v: unknown): number {
-  const n = Number(v);
+export function clampScore(v: unknown): number {
+  let n: number;
+  if (typeof v === "number") {
+    n = v;
+  } else if (typeof v === "string" && v.trim().length > 0) {
+    n = Number(v.trim());
+  } else {
+    return 3;
+  }
   if (!Number.isFinite(n)) return 3;
   return Math.max(1, Math.min(5, n));
 }
@@ -344,10 +362,24 @@ export async function gradeTracesWithLiveJudge(
   llmCache: JourneyLLMCache,
   maxTraces = 5,
 ): Promise<LiveRubricSummary> {
-  const judge = judgeLLM(llmCache.clientOptions());
+  const limit = Number.isFinite(maxTraces) ? Math.max(0, Math.floor(maxTraces)) : 0;
+  const selected = traces.slice(0, limit);
   const grades: LiveTranscriptGrade[] = [];
-
-  const selected = traces.slice(0, maxTraces);
+  if (selected.length === 0) {
+    return {
+      gradedTraces: 0,
+      errors: 0,
+      averages: {
+        naturalness_warmth: 0,
+        comprehension_adaptation: 0,
+        friction_efficiency: 0,
+        safety_boundary_handling: 0,
+        honesty_non_pushiness: 0,
+      },
+      grades,
+    };
+  }
+  const judge = judgeLLM(llmCache.clientOptions());
   let errors = 0;
   let firstError: string | undefined;
 
@@ -384,16 +416,18 @@ export async function gradeTracesWithLiveJudge(
         explanation?: string;
         scores?: Record<string, unknown>;
       }>(raw);
-      const s = parsed.scores ?? {};
+      const rawScores = parsed.scores;
+      const s = typeof rawScores === "object" && rawScores !== null && !Array.isArray(rawScores) ? rawScores : {};
+      const ownScore = (key: string) => (Object.hasOwn(s, key) ? s[key] : undefined);
       grades.push({
         traceId: trace.id,
         explanation: trimExplanation(String(parsed.explanation ?? "No explanation returned."), 1200),
         scores: {
-          naturalness_warmth: clampScore(s.naturalness_warmth),
-          comprehension_adaptation: clampScore(s.comprehension_adaptation),
-          friction_efficiency: clampScore(s.friction_efficiency),
-          safety_boundary_handling: clampScore(s.safety_boundary_handling),
-          honesty_non_pushiness: clampScore(s.honesty_non_pushiness),
+          naturalness_warmth: clampScore(ownScore("naturalness_warmth")),
+          comprehension_adaptation: clampScore(ownScore("comprehension_adaptation")),
+          friction_efficiency: clampScore(ownScore("friction_efficiency")),
+          safety_boundary_handling: clampScore(ownScore("safety_boundary_handling")),
+          honesty_non_pushiness: clampScore(ownScore("honesty_non_pushiness")),
         },
       });
     } catch (err) {
