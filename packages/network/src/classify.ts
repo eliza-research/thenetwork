@@ -1571,6 +1571,227 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Huastec (Teenek, San Luis Potosi and
+// Veracruz, Mexico) counterpart feedback,
+// read from one table: every cue is
+// rewritten to the canonical English shape
+// the readers below already read, so
+// "lej alwa'", "alwa' kaw k'al inik",
+// "yab at'ax", "ya'ul u ichich",
+// "tayej tsu'u" and "yab tayej tsu'u ana"
+// land in the same positive / negative /
+// again / decline states as their English
+// forms. The text is NFC normalized first
+// and runs of whitespace collapse to one
+// space, so a double-spaced decline still
+// declines, while the space inside a
+// two-word name is kept. Huastec is the
+// Huastecan branch of Maya, far north of
+// the rest of the family, checked against
+// the INALI Teenek phrasebook and the
+// Educein Huastec (Teenek) dictionary, and
+// its forms differ from Mocho' b'ahin /
+// q'ujul / poxo' and from Q'anjob'al
+// watx' / k'ul / k'am: good is "alwa'"
+// (alabel, nice, in "alabel inik"), with
+// preposed "lej" (very) as intensifier
+// ("lej alwa'", very good), the heart is
+// "ichich" with possessed "u ichich" (my
+// heart) and "i ichich" (our heart), so a
+// glad heart is "alwa' u ichich" /
+// "alwa' i ichich" and a sick one
+// "ya'ul u ichich" (from "ya'ul", sick),
+// negation is preposed "yab" (no, not)
+// with no suffix ("yab alwa'" not good;
+// "yab at'ax" no companion, from "at'ax"
+// companion/friend; bare "yab tayej" no
+// return), the hedge is "walam" (perhaps),
+// and the return word "tayej" (soon, as in
+// see-you-soon) is preposed before the
+// verb ("tayej tsu'u ana", see Ana again,
+// from "tsu'u" see; "tayej kaw k'al
+// ana"), so a decline is "yab tayej tsu'u
+// ana" / "yab tayej kaw k'al ana" (from
+// "kaw", talk / speech, and comitative
+// "k'al", with), the name is the bare
+// object after "tsu'u" or after "k'al",
+// praise of the person can also be
+// "alwa' inik" (a good person, from
+// "inik" man/person), distinct from
+// "kulbel inik" (a happy person, from
+// "kulbel" happy/content), thanks is
+// "k'aknamal" (thank you), and the
+// contrast conjunction is the borrowed
+// "pero" (but), so a captured name is one
+// or two full Unicode tokens, matched
+// literally and only that name: "jose" is
+// never read as "tsakul" (angry),
+// declining "robin" never declines "rob",
+// and an internal hyphen is part of the
+// name, so declining "alpha-beta" never
+// declines "beta" (or "alpha") alone.
+// Guards run first: gratitude ("k'aknamal"
+// is thanks, not a repeat; "tayej
+// k'aknamal" is thanks again), a hedge
+// ("walam, tayej tsu'u", perhaps) and a
+// negated negative ("yab ya'ul u ichich",
+// "yab tsakul inik", from "tsakul" angry)
+// stay unread, matching the English
+// readers; a hedge prefix before a
+// meet-again cue never sets again, the
+// hedge consumes its repeat cue for a
+// named counterpart exactly as for an
+// unnamed one, never swallows a negated
+// decline, and stops at a contrast-clause
+// boundary, so "walam, pero tayej tsu'u"
+// still reads as a yes. A negated
+// meet-again, with any refusal frame
+// ("yab tayej tsu'u", "yab tayej kaw k'al
+// inik", "yab tayej"), is a decline,
+// never an again, and is matched before
+// the generic fallback, so praise plus
+// refusal still declines and declining
+// ana never declines marko. Praise and
+// dislike stay anchored to the meeting or
+// the person, and the unrelated-subject
+// guard runs before any generic reading:
+// writing as subject with a feedback
+// adjective ("dhuch alwa'" / "dhuch yab
+// alwa'", "k'apnel alwa'") is not
+// counterpart sentiment, and neither are
+// food ("k'apnel"), water ("ja'"), a
+// flower ("wits"), a house ("ataj",
+// "inik k'apnel ataj") or its people,
+// work ("t'ojlab"), and writing or a
+// parent ("yab tayej tsu'u mim", kin
+// "mim" mother and "paylom" father, or
+// the affirmative "tayej tsu'u mim")
+// never flips the counterpart on file.
+// Chemistry praise ("alwa' i ichich", our
+// hearts are glad) rewrites to "really
+// enjoyed", never "we clicked", which
+// the again reader reads as a repeat. A
+// body with no Huastec marker is left
+// untouched. Word boundaries are Unicode
+// lookarounds, since the ASCII boundary
+// never fires around accented letters.
+const HUA_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:huastec|teenek|k'aknamal|i ichich|u ichich|ichich|kaw|inik|kulbel|akal|kalam|t'ojlab|wits|lej|alabel|alwa'|dhuch|k'apnel|ja'|ya'ul|at'ax|walam|tayej|tsu'u|k'al|ch'ikil|ataj|yab)(?![\p{L}\p{M}])/u;
+const HUA_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const HUA_NAME_STOP = String.raw`(?:mim|paylom|dhuch|k'apnel|ja'|wits|k'aknamal|pero|tayej|k'al|alwa'|inik|lej|yab|tsu'u|kaw|tsakul|alabel|kulbel)`;
+const HUA_NAME = String.raw`(?<name>(?!${HUA_NAME_STOP}(?![\p{L}\p{M}]))${HUA_WORD}(?: (?!${HUA_NAME_STOP}(?![\p{L}\p{M}]))${HUA_WORD})?)`;
+const HUA_GUARDED_NAME = String.raw`(?:(?!${HUA_NAME_STOP}(?![\p{L}\p{M}]))${HUA_WORD}(?: (?!${HUA_NAME_STOP}(?![\p{L}\p{M}]))${HUA_WORD})?)`;
+const HUA_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])yab tayej tsu'u ${HUA_NAME}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const HUA_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])yab tayej kaw k'al ${HUA_NAME}(?![\p{L}\p{M}])`,
+  "gu",
+);
+const HUA_REPEAT_CUE = String.raw`(?:tayej tsu'u ${HUA_GUARDED_NAME}|tayej kaw k'al ${HUA_GUARDED_NAME}|tayej tsu'u|tayej kaw k'al(?: inik)?)`;
+const HUA_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Gratitude is not a repeat: "k'aknamal"
+  // reads as "thanks", which the again reader
+  // strips.
+  [/(?<![\p{L}\p{M}])tayej k'aknamal(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])k'aknamal(?![\p{L}\p{M}])/gu, "thanks"],
+  // A hedge about repeating is not a yes, named
+  // or unnamed: a hedge prefix before a
+  // meet-again cue consumes its repeat cue
+  // within its own clause, stopping at a
+  // contrast-clause boundary ("pero") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])walam,? ${HUA_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${HUA_REPEAT_CUE},? pero walam(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A parent never flips the counterpart on
+  // file, as object of a decline or of an
+  // affirmative repeat.
+  [/(?<![\p{L}\p{M}])yab tayej tsu'u (?:mim|paylom)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])tayej tsu'u (?:mim|paylom)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])yab tayej kaw k'al (?:mim|paylom)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])tayej kaw k'al (?:mim|paylom)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:yab tayej tsu'u dhuch|tayej tsu'u dhuch)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:yab tayej kaw k'al wits|tayej kaw k'al wits)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Unrelated subjects stay unread: writing as
+  // subject with a feedback adjective
+  // ("dhuch alwa'" / "dhuch yab alwa'
+  //", "k'apnel alwa'"), food, water,
+  // a house or its people is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])(?:dhuch|wits|k'apnel|ja'|ataj) (?:lej alwa'|alwa'|yab alwa'|alabel|ya'ul)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])inik k'apnel ataj (?:lej alwa'|alwa'|yab alwa')(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the food, writing or flower is not
+  // praise of the counterpart: the object guard
+  // runs before any generic reading, for
+  // dislike as for praise.
+  [/(?<![\p{L}\p{M}])alwa' (?:k'apnel|dhuch|ja'|wits)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])yab alwa' (?:k'apnel|dhuch|ja'|wits)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape
+  // the negation reader reads.
+  [/(?<![\p{L}\p{M}])yab ya'ul u ichich(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])yab tsakul inik(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again
+  // reads again=false, never again=true, and a
+  // named decline declines only that name.
+  [HUA_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [HUA_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])yab tayej tsu'u(?: inik)?(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])yab tayej kaw k'al(?: inik)?(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])yab tsu'u(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])tayej yab tsu'u(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])yab tayej(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common,
+  // not my type. Negated positives run before
+  // the positive forms they contain.
+  [/(?<![\p{L}\p{M}])yab alwa' kaw k'al inik(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])yab at'ax(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])ch'ikil at'ax(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])yab alwa' i ichich(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])yab alwa' inik(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:lej )?tsakul inik(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:yab alwa' u ichich|yab alwa')(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  [/(?<![\p{L}\p{M}])yab alabel(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  // Negative: awkward, uncomfortable, painful,
+  // meh. Bare adjectives stay anchored to the
+  // meeting or the person, so a workday
+  // ("t'ojlab") or a house never reads, and
+  // the writing-subject guard above runs before
+  // the bare awkward form.
+  [/(?<![\p{L}\p{M}])(?:lej )?ya'ul u ichich(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:lej ya'ul|ya'ul)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:lej )?akal(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])ch'ikil alwa'(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise
+  // of the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which
+  // the again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])alwa' i ichich(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:lej alwa'|alwa') kaw k'al inik(?![\p{L}\p{M}])/gu, "easy to talk"],
+  [/(?<![\p{L}\p{M}])(?:lej alwa' u ichich|alwa' u ichich)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:lej alwa' inik|alwa' inik)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:lej alabel inik|alabel inik)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:lej alwa'|alwa')(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:lej kulbel inik|kulbel inik)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting,
+  // or doing it again. Named forms first, then
+  // the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${HUA_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function huastecFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!HUA_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(HUA_NAMED_DECLINE_SEE, keep);
+    out = out.replace(HUA_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of HUA_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1586,7 +1807,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = huastecFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1639,7 +1860,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = huastecFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
