@@ -205,6 +205,9 @@ describe("simplified adult onboarding: birth year, zip code, domain prefix, and 
     expect(extractMemberDealbreakers("Dealbreakers: smokers, but I love dogs")).toEqual(["smokers"]);
     expect(extractMemberDealbreakers("don't match me with smokers but I do love coffee")).toEqual(["smokers"]);
     expect(extractMemberDealbreakers("what I don't want is smokers, however I love dogs")).toEqual(["smokers"]);
+    // The comma after "however" does not turn the contrast clause into list items.
+    expect(extractMemberDealbreakers("Dealbreakers: smokers, however, I love dogs")).toEqual(["smokers"]);
+    expect(extractMemberDealbreakers("Dealbreakers: smokers, however, we love dogs")).toEqual(["smokers"]);
     expect(extractMemberDealbreakers("Dealbreakers: no smokers, loud clubs, small talk"))
       .toEqual(["no smokers", "loud clubs", "small talk"]);
     // Saying there are no dealbreakers saves nothing, however it is explained.
