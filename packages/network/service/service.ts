@@ -3097,33 +3097,56 @@ export class NetworkService implements RuntimeHost {
   private async reconcileAges() {
     const now = this.clock.now();
     const nowTs = new Date(now);
+    const minorBirthCutoff = BirthDay.earliestDayKeyOf(now) - ADULT_AGE * 10000;
     const due = new Map<string, { lowest: number | null; phoneHash: string | null }>();
     for (const r of await this.sql`select distinct p.id, p.lowest_age, p.phone_hash
       from platform.photos ph
       join platform.people p on p.id = ph.person_id
+      left join platform.age_floor f on f.phone_hash = p.phone_hash
       left join platform.signup_eligibility se on se.person_id = p.id
       where ph.deleted_at is null
-        and (p.lowest_age < 18 or p.birth_date is not null or p.birth_youngest is not null or se.eligible_at > ${nowTs})` as any[]) {
+        and (
+          p.lowest_age < ${ADULT_AGE}
+          or p.birth_date > ${minorBirthCutoff}
+          or p.birth_youngest > ${minorBirthCutoff}
+          or f.lowest_age < ${ADULT_AGE}
+          or f.birth_youngest > ${minorBirthCutoff}
+          or se.eligible_at > ${nowTs}
+        )` as any[]) {
       due.set(r.id, { lowest: r.lowest_age ?? null, phoneHash: r.phone_hash });
     }
     for (const r of await this.sql`select distinct p.id, p.lowest_age, p.phone_hash
       from platform.member_domains d
       join platform.people p on p.id = d.person_id
+      left join platform.age_floor f on f.phone_hash = p.phone_hash
       left join platform.signup_eligibility se on se.person_id = p.id
       where d.domain in ('love', 'career') and d.enabled = true
-        and (p.lowest_age < 18 or p.birth_date is not null or p.birth_youngest is not null or se.eligible_at > ${nowTs})` as any[]) {
+        and (
+          p.lowest_age < ${ADULT_AGE}
+          or p.birth_date > ${minorBirthCutoff}
+          or p.birth_youngest > ${minorBirthCutoff}
+          or f.lowest_age < ${ADULT_AGE}
+          or f.birth_youngest > ${minorBirthCutoff}
+          or se.eligible_at > ${nowTs}
+        )` as any[]) {
       due.set(r.id, { lowest: r.lowest_age ?? null, phoneHash: r.phone_hash });
     }
     for (const app of new Set([...this.runtimes.values()].map(rt => rt.app.id))) {
       const rows = await this.runtimeFor(app)!.scoped(tx => tx`select distinct p.id, p.lowest_age, p.phone_hash
         from network.members m
         join platform.people p on p.id = m.person_id
+        left join platform.age_floor f on f.phone_hash = p.phone_hash
         left join platform.signup_eligibility se on se.person_id = p.id
         where m.app_id = ${app} and m.account_status <> 'removed'
           and (
-            (p.lowest_age < 18 and (m.age is null or m.age > p.lowest_age))
-            or ((p.birth_date is not null or p.birth_youngest is not null or se.eligible_at > ${nowTs})
-              and (m.age is null or m.age >= 18))
+            (p.lowest_age < ${ADULT_AGE} and (m.age is null or m.age > p.lowest_age))
+            or ((
+              p.birth_date > ${minorBirthCutoff}
+              or p.birth_youngest > ${minorBirthCutoff}
+              or f.lowest_age < ${ADULT_AGE}
+              or f.birth_youngest > ${minorBirthCutoff}
+              or se.eligible_at > ${nowTs}
+            ) and (m.age is null or m.age >= ${ADULT_AGE}))
           )`) as any[];
       for (const r of rows) due.set(r.id, { lowest: r.lowest_age ?? null, phoneHash: r.phone_hash });
     }

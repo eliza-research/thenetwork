@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { SimClock } from "@thenetwork/core";
 import { TAG_BY_ID } from "../../core/src/tags/ontology.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
@@ -223,6 +223,17 @@ describe.skipIf(!pgAvailable)("browser birthdate adult-to-minor downgrade cleanu
     );
     expect(saved).toBe(true);
     await seedAdultExtras(people, personId, "friendship", memberId, clock.now());
+    // Also seed a birthdated adult (1990-05-15) with love/career domains + active member to prove SQL cutoff skips adults (no N+1 ageStanding)
+    const adultPhone = nextPhone();
+    const verifiedAdult = await s1.accounts.join(APPS.friendship, { e164: adultPhone, personId: null }, {
+      firstName: "Morgan",
+      birthDate: 19900515,
+      homeCity: "nyc",
+      consent: { sms: true, wording: APPS.friendship.consent.text },
+    });
+    expect(verifiedAdult.ok).toBe(true);
+    if (!verifiedAdult.ok) return;
+    await seedAdultExtras(people, verifiedAdult.membership.personId, "friendship", verifiedAdult.membership.memberId, clock.now());
     await s1.close();
 
     // Verify lowest_age really stayed 24 before reconcileAges runs
@@ -234,7 +245,15 @@ describe.skipIf(!pgAvailable)("browser birthdate adult-to-minor downgrade cleanu
 
     const s2 = makeService(clock, "reconcile-run");
     await s2.start();
-    await s2.purge();
+    const standingSpy = vi.spyOn(PgPeopleStore.prototype, "ageStanding");
+    try {
+      await s2.purge();
+    } finally {
+      const checkedPersonIds = standingSpy.mock.calls.map(call => call[0]);
+      standingSpy.mockRestore();
+      expect(checkedPersonIds).toContain(personId);
+      expect(checkedPersonIds).not.toContain(verifiedAdult.membership.personId);
+    }
 
     const residue = await inspectAdultResidue(personId, "friendship", memberId);
     expect(residue).toEqual({
@@ -245,5 +264,8 @@ describe.skipIf(!pgAvailable)("browser birthdate adult-to-minor downgrade cleanu
       memberAge: 16,
       tags: [],
     });
+    const adultResidue = await inspectAdultResidue(verifiedAdult.membership.personId, "friendship", verifiedAdult.membership.memberId);
+    expect(adultResidue.restrictedEnabled).toEqual(["career", "love"]);
+    expect(adultResidue.memberAge).toBe(36);
   }, T);
 });
