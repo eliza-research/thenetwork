@@ -38,4 +38,8 @@ describe("listedEventMinimumAge minors and spelled ages", () => {
       expect(listedEventMinimumAge({ title: "Fair", description }), description).toBe(0);
     }
   });
+  it("does not read a band name containing a spelled age as a gate", () => {
+    expect(listedEventMinimumAge({ title: "Twenty-One Pilots tribute", description: "Live covers all evening." })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Eighteen Visions tribute", description: "Live covers all evening." })).toBe(0);
+  });
 });
