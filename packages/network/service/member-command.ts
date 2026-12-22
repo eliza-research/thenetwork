@@ -255,7 +255,7 @@ export async function memberCommandOwner(tx: SQL, accounts: Pick<Accounts, "acti
   return { person: binding.person, membership: binding.membership, member, confirmedCity: homeCityOf(binding.membership.profile.homeCity) };
 }
 
-const DEALBREAKER_STOPWORDS_RE = /^(?:stop|unsubscribe|cancel|leave|pause|skip|no|nope|nah|nothing|none|texts?|messages?|joining|join)$/i;
+const DEALBREAKER_STOPWORDS_RE = /^(?:stop|unsubscribe|cancel|leave|pause|skip|no|nope|nah|nothing|none|texts?|messages?|joining|join|thanks|thank you|thx|please)$/i;
 
 /**
  * Extracts explicit member-stated dealbreakers / "what I don't want" phrases without ever firing on
@@ -269,7 +269,10 @@ export function extractMemberDealbreakers(text: string): string[] {
     ?? /(?:^|[.;!\n]\s*)(?:please\s+)?(?:don'?t|do\s+not|never)\s+match\s+me\s+with\s+(.+)/i.exec(normalized)
     ?? /(?:^|[.;!\n]\s*)(?:hard\s+no(?:\s+on)?|what\s+i\s+(?:definitely\s+)?don'?t\s+want(?:\s+is|\s+are)?|things?\s+i\s+(?:definitely\s+)?don'?t\s+want(?:\s+are)?)\s*[:—–-]?\s+(.+)/i.exec(normalized);
   if (!match?.[1]) return [];
-  const rawList = match[1]
+  // The list ends at the first sentence boundary: a following sentence ("...smokers.
+  // I also love hiking") is ordinary chat, not part of the last dealbreaker.
+  const listText = match[1].split(/[.!?]+\s+(?=[A-Z])/)[0] ?? "";
+  const rawList = listText
     .replace(/\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/gi, "")
     .replace(/\+?\d[\d\s().-]{7,}\d/g, "")
     .split(/(?:[,;\n/]+|\s+\band\b\s+|\s+\bor\b\s+)/i);
