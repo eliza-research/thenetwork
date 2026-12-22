@@ -135,8 +135,8 @@ describe("unified UX regression tests", () => {
     expect(done.screen).toBe("Done");
     const html = renderJoin(done, { consentText: APPS.ntwrk.consent.text, minJoinAge: 18, siteKey: "", homeLabel: "Back to ntwrk.party" });
     expect(html).toContain('href="/connect"');
-    expect(html).toContain("Connect Gmail &amp; Calendar (optional)");
-    expect(html).toContain("nothing saves until you approve it");
+    expect(html).toContain("Connect Google");
+    expect(html).toContain("handles scheduling automatically");
 
     const links = landingLinks("Ntwrk", { textLine: DEFAULT_TEXT_LINE });
     expect(links.prompt).toContain("memory and past chats");

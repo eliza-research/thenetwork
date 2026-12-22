@@ -1,7 +1,7 @@
 import { type ComponentProps, type ReactNode } from "react";
 import { supportEmail } from "@thenetwork/core/rules/brandIdentity";
 import type { ConnectController } from "../hooks/useConnectPage.ts";
-import { cn, focusRing } from "../lib/cn.ts";
+import { cn } from "../lib/cn.ts";
 import { Alert } from "./Alert.tsx";
 import { Button } from "./Button.tsx";
 import { FieldError } from "./FieldError.tsx";
@@ -10,7 +10,11 @@ import { OneStepPage } from "./OneStepPage.tsx";
 import { StepFrame } from "./StepFrame.tsx";
 import { StepSignInView } from "./StepSignInView.tsx";
 
-export type ConnectPageViewProps = Omit<ComponentProps<"div">, "children"> & ConnectController;
+export type ConnectPageViewProps = Omit<ComponentProps<"div">, "children"> & ConnectController & {
+  messagesHref?: string;
+};
+
+const DEFAULT_MESSAGES_HREF = "sms:+18087881821";
 
 const help: ReactNode = (
   <>
@@ -19,8 +23,7 @@ const help: ReactNode = (
 );
 
 /**
- * Minimal 1-tap /connect page for connecting Google (Gmail + Calendar) through Eliza Cloud's OAuth vault
- * and reviewing staged suggestions before anything enters matching facts.
+ * Dead-simple 1-tap /connect page for connecting Google (Gmail + Calendar) through Eliza Cloud's OAuth vault.
  */
 export function ConnectPageView({
   screen,
@@ -30,9 +33,6 @@ export function ConnectPageView({
   error,
   notice,
   sources,
-  pendingBatches: _pendingBatches,
-  activeBatch,
-  selectedSuggestions,
   phone,
   code,
   phoneShown,
@@ -49,12 +49,8 @@ export function ConnectPageView({
   onCheckFailed,
   onCheckExpired,
   onConnectGoogle,
-  onSyncNow,
   onDisconnect,
-  onToggleSuggestion,
-  onScopeChange,
-  onValueChange,
-  onConfirmSuggestions,
+  messagesHref = DEFAULT_MESSAGES_HREF,
   className,
   ...props
 }: ConnectPageViewProps) {
@@ -71,7 +67,7 @@ export function ConnectPageView({
             signIn={signIn}
             siteKey={siteKey}
             title="Confirm your number"
-            lead="Confirm your number to connect optional Google context."
+            lead="Confirm your number to connect Google."
             note={help}
             phone={phone}
             code={code}
@@ -118,106 +114,31 @@ export function ConnectPageView({
         );
       case "Ready":
         return (
-          <StepFrame title="Connect Google" loading={busy}>
+          <StepFrame title={isConnected ? "Google connected" : "Connect Google"} loading={busy}>
             <p className="text-sm text-muted-foreground">
-              Connect Google (Gmail &amp; Calendar) so The Network learns what you&apos;re into and handles scheduling automatically. Disconnect anytime.
+              {isConnected
+                ? "You're all set. The Network will keep your profile and schedule up to date automatically."
+                : "Connect Gmail & Calendar so The Network knows what you're into and handles scheduling automatically."}
             </p>
             {notice ? <Alert variant="ok">{notice}</Alert> : null}
-            <div className="flex flex-col gap-4 rounded-md border border-border p-4">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <p className="font-medium text-foreground">Google (Gmail &amp; Calendar)</p>
-                  <p className="text-sm text-muted-foreground">
-                    {isConnected ? "Connected" : "Not connected"}
-                  </p>
-                </div>
-                {isConnected && google ? (
-                  <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => onDisconnect(google.id)}>
-                    Disconnect
-                  </Button>
-                ) : null}
-              </div>
+            <div className="flex flex-wrap items-center gap-3">
               {isConnected ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button type="button" loading={busy} onClick={onSyncNow}>
-                    Sync now
+                <>
+                  <Button asChild>
+                    <a href={messagesHref}>Open Messages</a>
                   </Button>
-                </div>
+                  {google ? (
+                    <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => onDisconnect(google.id)}>
+                      Disconnect
+                    </Button>
+                  ) : null}
+                </>
               ) : (
-                <Button type="button" loading={busy} onClick={onConnectGoogle} className="self-start">
+                <Button type="button" loading={busy} onClick={onConnectGoogle}>
                   Connect Google
                 </Button>
               )}
             </div>
-
-            {activeBatch && activeBatch.suggestions.length > 0 ? (
-              <div className="flex flex-col gap-3 rounded-md border border-border p-4">
-                <div>
-                  <h2 className="text-base font-medium text-foreground">Review before saving</h2>
-                  <p className="text-sm text-muted-foreground">Nothing is pre-selected. Tick only what you want added to your profile.</p>
-                </div>
-                <div className="flex flex-col gap-3">
-                  {activeBatch.suggestions.map((item) => {
-                    const sel = selectedSuggestions[item.id] ?? { checked: false, scope: item.scope, value: item.value };
-                    return (
-                      <div key={item.id} className="flex flex-col gap-2 rounded border border-border/70 p-3">
-                        <label className="flex items-start gap-2.5 text-sm">
-                          <input
-                            type="checkbox"
-                            checked={sel.checked}
-                            disabled={busy}
-                            onChange={(e) => onToggleSuggestion(item.id, e.target.checked)}
-                            className={`${focusRing} mt-1 size-4 accent-primary`}
-                          />
-                          <span className="flex-1">
-                            <span className="text-xs uppercase tracking-wide text-muted-foreground">
-                              {item.source === "gmail" ? "Gmail" : "Calendar"} · {item.kind.replace("_", " ")}
-                            </span>
-                            <input
-                              type="text"
-                              value={sel.value}
-                              disabled={busy}
-                              maxLength={400}
-                              onChange={(e) => onValueChange(item.id, e.target.value)}
-                              className={`${focusRing} mt-1 w-full rounded border border-input bg-background px-2 py-1 text-sm text-foreground`}
-                            />
-                          </span>
-                        </label>
-                        {sel.checked ? (
-                          <div className="flex items-center gap-3 pl-6 text-xs text-muted-foreground">
-                            <span>Visibility:</span>
-                            <label className="flex items-center gap-1">
-                              <input
-                                type="radio"
-                                name={`scope-${item.id}`}
-                                checked={sel.scope === "matchable"}
-                                disabled={busy}
-                                onChange={() => onScopeChange(item.id, "matchable")}
-                              />
-                              Matchable
-                            </label>
-                            <label className="flex items-center gap-1">
-                              <input
-                                type="radio"
-                                name={`scope-${item.id}`}
-                                checked={sel.scope === "agent_private"}
-                                disabled={busy}
-                                onChange={() => onScopeChange(item.id, "agent_private")}
-                              />
-                              Private only
-                            </label>
-                          </div>
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                </div>
-                <Button type="button" loading={busy} onClick={onConfirmSuggestions} className="self-start">
-                  Save confirmed items
-                </Button>
-              </div>
-            ) : null}
-
             <FieldError>{error}</FieldError>
             <p className="text-xs text-muted-foreground">{help}</p>
           </StepFrame>
