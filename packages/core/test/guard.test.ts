@@ -196,6 +196,32 @@ describe("LeakGuard hyphenated handles", () => {
   });
 });
 
+describe("LeakGuard plain handle after a direct contact invitation", () => {
+  test.each([
+    "reach me on instagram samlee",
+    "ping me on telegram samlee",
+    "text me on whatsapp samlee",
+    "contact me on telegram samlee",
+    "chat with me on telegram samlee",
+    "connect with me on linkedin samlee",
+    "talk with me on signal samlee",
+    "reach me on instagram, samlee",
+    "you can reach me on instagram samlee",
+  ])("blocks a plain handle after a contact invitation: %s", text => {
+    expect(findLeaks(text)).toContain("contact:handle");
+  });
+
+  test.each([
+    "reach me on instagram tomorrow",
+    "ping me on telegram later",
+    "text me on whatsapp tonight",
+    "find me on instagram and tiktok",
+    "discord is great",
+  ])("keeps ordinary words after the app clean: %s", text => {
+    expect(findLeaks(text)).toEqual([]);
+  });
+});
+
 describe("LeakGuard stem() -ies/-ied and -y unification", () => {
   test.each([
     ["allergy", ["allergies"]],
