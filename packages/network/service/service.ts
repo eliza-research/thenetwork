@@ -179,7 +179,7 @@ import {
   releaseMemberInvitationReview, storeMemberInvitation, type ReferralJoin,
 } from "@thenetwork/platform/invite-links";
 import { SeedInvitations } from "@thenetwork/platform/seed-invitations";
-import { canJoinApp, effectiveAgeAt, joinAgeCheck, lowestAge } from "@thenetwork/platform/age";
+import { ageRecordOf, canJoinApp, effectiveAgeAt, joinAgeCheck, lowestAge } from "@thenetwork/platform/age";
 import { detectKeyword as platformKeyword, isAppScopedLeaveOptOut, isGloballyStopped, keywordEvent, leaveTarget, type Keyword, resolveConsent, type ConsentEvent, type StopScope } from "@thenetwork/platform/consent";
 import { devShortcutsAllowed, isProduction, MIN_SECRET_LENGTH, platformEnv, type Env } from "@thenetwork/platform/env";
 import { keyedHash, maskPhone, normalizePhone, safeEqual } from "@thenetwork/platform/phone";
@@ -2966,13 +2966,20 @@ export class NetworkService implements RuntimeHost {
       }).catch(() => undefined);
       if (!polled?.ok) continue;
       if (polled.poll.cancelled) {
-        await this.sql`
+        const [cancelled] = await this.sql<{ id: string }[]>`
           update platform.external_events
           set status = 'cancelled', updated_at = ${new Date(now)}
           where id = ${ev.id} and status in ('published', 'active')
+          returning id
         `;
-        await this.meetup.releaseVenueConcurrentHold(`ext_event:${ev.id}`).catch(() => {});
-        await this.notifyExternalEventCancellation(ev, "anchor_drop", now);
+        if (cancelled) {
+          await this.meetup.releaseVenueConcurrentHold(`ext_event:${ev.id}`).catch(() => {});
+          await this.notifyExternalEventCancellation(
+            { id: ev.id, appId: ev.appId, city: ev.city, title: ev.title, startAt: ev.startAt },
+            "anchor_drop",
+            now,
+          );
+        }
         continue;
       }
       for (const rsvp of polled.poll.rsvps) {
@@ -3086,14 +3093,15 @@ export class NetworkService implements RuntimeHost {
   }
 
   private async notifyExternalEventCancellation(
-    event: { id: string; appId: AppId; title: string; startAt: number },
+    event: { id: string; appId: AppId; city?: string; title: string; startAt: number },
     reason: "anchor_drop" | "low_quorum",
     atMs: number,
     explicitMemberIds?: readonly string[],
   ): Promise<number> {
     const notify = this.notify;
     if (!notify) return 0;
-    const rt = this.runtimeFor(event.appId);
+    if (event.startAt <= atMs) return 0;
+    const rt = (event.city ? this.runtimeFor(event.appId, event.city) : undefined) ?? this.runtimeFor(event.appId);
     if (!rt) return 0;
     const memberIds = explicitMemberIds
       ? [...new Set(explicitMemberIds)]
@@ -3102,14 +3110,99 @@ export class NetworkService implements RuntimeHost {
     let sent = 0;
     for (const memberId of memberIds) {
       const added = await rt.scoped(async tx => {
-        const [member] = await tx<{ person_id: string }[]>`select enrollment.person_id::text as person_id
+        await tx`select set_config('app.age_as_of', ${new Date(atMs).toISOString()}, true)`;
+        const [member] = await tx<{
+          person_id: string;
+          member_age: number | null;
+          matching_age: number | null;
+          person_deleted_at: Date | null;
+          person_phone_hash: string | null;
+          banned: boolean | null;
+          staff_held: boolean | null;
+          report_held: boolean | null;
+          minor_signal_at: Date | null;
+          age_check_failed: boolean | null;
+          quarantined: boolean;
+          age_carryover: boolean;
+          failed_age_facet: boolean;
+          phone_held: boolean;
+          primary_e164: string | null;
+        }[]>`
+          select
+            enrollment.person_id::text as person_id,
+            member.age as member_age,
+            ma.age as matching_age,
+            p.deleted_at as person_deleted_at,
+            p.phone_hash as person_phone_hash,
+            ma.banned,
+            ma.staff_held,
+            ma.report_held,
+            ma.minor_signal_at,
+            ma.age_check_failed,
+            exists (
+              select 1 from platform.person_safety_quarantine q
+              where q.person_id = enrollment.person_id::text and q.active = true and q.cleared_at is null
+            ) as quarantined,
+            exists (
+              select 1 from platform.age_check_carryovers ac
+              where ac.person_id = enrollment.person_id
+            ) as age_carryover,
+            exists (
+              select 1 from network.facets f
+              where f.app_id = member.app_id and f.member_id = member.id
+                and f.source = 'staff' and f.status = 'confirmed'
+                and 'verify:age:fail' = any(f.tags)
+            ) as failed_age_facet,
+            exists (
+              select 1 from platform.phone_identities ph
+              where ph.person_id = enrollment.person_id and ph.hold is not null
+            ) as phone_held,
+            (
+              select ph.e164 from platform.phone_identities ph
+              where ph.person_id = enrollment.person_id and ph.hold is null
+              order by ph.last_seen_at desc nulls last, ph.e164
+              limit 1
+            ) as primary_e164
           from network.members member
           join platform.memberships enrollment
             on enrollment.app_id = member.app_id and enrollment.member_id = member.id and enrollment.person_id = member.person_id
+          left join platform.people p on p.id = enrollment.person_id
+          left join platform.matching_ages ma on ma.app_id = member.app_id and ma.member_id = member.id
           where member.app_id = ${event.appId} and member.id = ${memberId}
-            and member.account_status <> 'removed' and enrollment.state <> 'removed'
+            and member.account_status not in ('removed', 'restricted')
+            and not member.opted_out
+            and enrollment.state not in ('removed', 'restricted')
+            and enrollment.left_at is null
+            and enrollment.review is null
           for share of enrollment`;
-        if (!member) return;
+        if (
+          !member
+          || member.person_deleted_at !== null
+          || member.banned === true
+          || member.staff_held === true
+          || member.report_held === true
+          || member.minor_signal_at !== null
+          || member.age_check_failed === true
+          || member.quarantined
+          || member.age_carryover
+          || member.failed_age_facet
+          || member.phone_held
+        ) {
+          return;
+        }
+        const hold = await currentStaffHold(tx, event.appId, member.person_id);
+        if (hold.local !== null || hold.global !== null) return;
+        const accounts = this.accountsFor(tx);
+        const phoneHash = member.person_phone_hash ?? (member.primary_e164 ? accounts.phoneHash(member.primary_e164) : null);
+        const standing = await accounts.store.ageStanding(member.person_id, phoneHash);
+        const ageRec = ageRecordOf(standing, atMs, false);
+        if (ageRec.ageConflict) return;
+        const age = lowestAge(member.member_age, member.matching_age, ageRec.age);
+        if (age === undefined || !canBeMatched(age) || isMinor(age)) return;
+        if (member.primary_e164) {
+          if (await accounts.held(member.primary_e164) || await accounts.banned(member.primary_e164)) return;
+          if (resolveConsent(await accounts.store.lastConsent(member.primary_e164, event.appId)) === "opted_out") return;
+        }
         const notice = {
           personId: member.person_id,
           app: event.appId,
@@ -3165,9 +3258,9 @@ export class NetworkService implements RuntimeHost {
     if (!this.notify) return swept;
 
     const events = await this.sql<{
-      id: string; app_id: string; title: string; anchor_member_id: string | null; start_at: Date; updated_at: Date;
+      id: string; app_id: string; city: string; title: string; anchor_member_id: string | null; start_at: Date; updated_at: Date;
       status: "cancelled_no_anchor" | "cancelled_low_quorum";
-    }[]>`select id, app_id, title, anchor_member_id, start_at, updated_at, status from platform.external_events
+    }[]>`select id, app_id, city, title, anchor_member_id, start_at, updated_at, status from platform.external_events
       where status in ('cancelled_no_anchor', 'cancelled_low_quorum')
         and start_at > ${new Date(now)}
       order by start_at, id`;
@@ -3175,7 +3268,7 @@ export class NetworkService implements RuntimeHost {
       if (!isAppId(event.app_id)) continue;
       const reason = event.status === "cancelled_no_anchor" ? "anchor_drop" : "low_quorum";
       await this.notifyExternalEventCancellation(
-        { id: event.id, appId: event.app_id, title: event.title, startAt: event.start_at.getTime() },
+        { id: event.id, appId: event.app_id, city: event.city, title: event.title, startAt: event.start_at.getTime() },
         reason,
         event.updated_at.getTime(),
       );
@@ -11010,19 +11103,22 @@ export class NetworkService implements RuntimeHost {
     const event = await this.meetup.findExternalEventByExternalId("luma", normalized.eventExternalId);
     if (!event) return json({ ok: false, error: "event_not_found" }, 404);
     if (normalized.kind === "cancellation") {
-      await this.sql`
+      const [cancelled] = await this.sql<{ id: string }[]>`
         update platform.external_events
         set status = 'cancelled', updated_at = ${new Date(nowMs)}
         where id = ${event.id} and platform = 'luma' and external_event_id = ${normalized.eventExternalId}
           and status in ('draft', 'pending_review', 'published', 'active')
+        returning id
       `;
-      await this.meetup.releaseVenueConcurrentHold(`ext_event:${event.id}`).catch(() => {});
-      await this.notifyExternalEventCancellation(
-        { id: event.id, appId: event.appId, title: event.title, startAt: event.startAt },
-        "anchor_drop",
-        nowMs,
-      );
-      return json({ ok: true, kind: "cancellation", eventId: event.id });
+      if (cancelled) {
+        await this.meetup.releaseVenueConcurrentHold(`ext_event:${event.id}`).catch(() => {});
+        await this.notifyExternalEventCancellation(
+          { id: event.id, appId: event.appId, city: event.city, title: event.title, startAt: event.startAt },
+          "anchor_drop",
+          nowMs,
+        );
+      }
+      return json({ ok: true, kind: "cancellation", eventId: event.id, cancelled: Boolean(cancelled) });
     }
     const rt = this.runtimeFor(event.appId, event.city);
     if (!rt) return json({ ok: false, error: "event_not_found" }, 404);
