@@ -1268,15 +1268,15 @@ export function attentionMetrics(inp: {
   // Only the metric window [start, end] counts (engine-attention-plans-22).
   for (const e of inp.ledger) if (e.countsAgainstCap && e.at >= inp.start && e.at <= inp.end) {
     const cur = msgs.get(e.messageId);
-    if (!cur) msgs.set(e.messageId, { ...e, itemIds: [...e.itemIds] });
-    else { cur.itemIds.push(...e.itemIds); if (e.repliedAt !== undefined && (cur.repliedAt === undefined || e.repliedAt < cur.repliedAt)) cur.repliedAt = e.repliedAt; }
+    if (!cur) msgs.set(e.messageId, { ...e, itemIds: [...e.itemIds], ...(e.repliedAt !== undefined && e.repliedAt < e.at ? { repliedAt: undefined } : {}) });
+    else { cur.itemIds.push(...e.itemIds); if (e.repliedAt !== undefined && e.repliedAt >= cur.at && (cur.repliedAt === undefined || e.repliedAt < cur.repliedAt)) cur.repliedAt = e.repliedAt; }
   }
   const ints = [...msgs.values()];
   const joinedById = new Map<MemberId, number>();
   for (const m of inp.members) joinedById.set(m.id, Math.min(joinedById.get(m.id) ?? Infinity, m.joinedAt));
   const memberWeeks = [...joinedById.values()].reduce((s, joinedAt) => s + Math.max(0, inp.end - Math.max(joinedAt, inp.start)) / (7 * DAY), 0);
   const counted = ints.filter(e => e.at + cfg.annoyance.unansweredHours * HOUR <= inp.end);
-  const unanswered = counted.filter(e => e.repliedAt === undefined || e.repliedAt > e.at + cfg.annoyance.unansweredHours * HOUR).length;
+  const unanswered = counted.filter(e => e.repliedAt === undefined || e.repliedAt < e.at || e.repliedAt > e.at + cfg.annoyance.unansweredHours * HOUR).length;
   const items = ints.reduce((s, e) => s + Math.max(1, new Set(e.itemIds).size), 0);
   const first = new Map<MemberId, number>();
   const inWin = (t: number) => t >= inp.start && t <= inp.end;
