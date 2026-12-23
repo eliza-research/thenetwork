@@ -179,3 +179,9 @@ test("parcel carrier coach/coaching read as tutoring", () => {
   expect(parseGigPosting("post a gig: need a parcel carrier in Brooklyn, $50/hr").category).toBe("labor_moving");
 });
 
+test("parcel carrier onsite refusal, assist-with audience, and audience flag resets per count", () => {
+  expect(parseGigPosting("post a gig: three parcel carriers onsite aren't needed").category).toBe(undefined);
+  expect(parseGigPosting("post a gig: three parcel carriers onsite aren't needed").slots).toBe(undefined);
+  expect(parseGigPosting("post a gig: need a helper to assist with two parcel carriers").slots).toBe(undefined);
+  expect(parseGigPosting("post a gig: need a helper to help our 2 parcel carriers, need 3 movers").slots).toBe(3);
+});
