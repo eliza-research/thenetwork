@@ -139,7 +139,10 @@ export function inviteVouchEvidence(body: string): MemberInviteEvidence | undefi
   const before = text.slice(0, duration.index!);
   const rest = text.slice(duration.index! + duration[0].length);
   const bound = /(?:(\bno|\bnot|n['’]t)\s+)?\b(?:(?:less|fewer)\s+than|(?:just\s+)?under|below|(?:shy|short)\s+of)(?:\s+a)?\s*$/i.exec(before);
+  // Negated attainment is the same strict bound: "nowhere near a month",
+  // "it hasn't been a month" and "yet to reach a month" are all below a month.
   const lowered = bound ? !bound[1] : /\b(?:almost|nearly|not\s+(?:quite|even|yet))(?:\s+a)?\s*$/i.test(before)
+    || /\b(?:nowhere\s+(?:near|close\s+to)|yet\s+to\s+(?:reach|hit)|(?:has|have|had)\s+not\s+(?:been|reached|hit)|(?:hasn|haven|hadn)['’]?t\s+(?:been|reached|hit)|not\s+(?:been|reached|hit))(?:\s+a)?\s*$/i.test(before)
     || (/^\s+yet\b/i.test(rest) && /(?:\bnot\b|n['’]t\b)[^.!?;,]*$/i.test(before));
   const wholeMonths = (total: number) => lowered ? Math.max(0, Math.ceil(total) - 1) : Math.floor(total);
   const secondWithUnit = secondDurationWithUnit.exec(rest);
