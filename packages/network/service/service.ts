@@ -9428,10 +9428,15 @@ export class NetworkService implements RuntimeHost {
       }
       const relayPhotoPreview=path.match(/^\/(?:staff\/)?relay\/(pri_[a-zA-Z0-9_-]+)\/photo$/);
       if (req.method==="GET" && relayPhotoPreview) {
+        const scopedRoles = [...rolesFor(user, rt.app.id, "real")];
         await this.audit.write({at:this.clock.now(),actor:user.id,roles:user.roles,action:"read_relay_photo",targetId:relayPhotoPreview[1]!,mode:"real",ok:true,app:rt.app.id,detail:{phase:"requested"}});
+        if (!scopedRoles.includes("safety")) {
+          await this.audit.write({at:this.clock.now(),actor:user.id,roles:user.roles,action:"read_relay_photo",targetId:relayPhotoPreview[1]!,mode:"real",ok:false,app:rt.app.id,detail:{phase:"result",refused:"safety_role_required"}});
+          return json({ok:false,code:"forbidden",reason:"safety_role_required"},403);
+        }
         const selected=await this.photoRelay.item(relayPhotoPreview[1]!);
         let media:Awaited<ReturnType<PhotoRelayService["reviewBytes"]>>;
-        try {media=selected?.app===rt.app.id?await this.photoRelay.reviewBytes(selected.id,{id:user.id,roles:user.roles}):undefined;}
+        try {media=selected?.app===rt.app.id?await this.photoRelay.reviewBytes(selected.id,{id:user.id,roles:scopedRoles}):undefined;}
         catch(error){
           await this.audit.write({at:this.clock.now(),actor:user.id,roles:user.roles,action:"read_relay_photo",targetId:relayPhotoPreview[1]!,mode:"real",ok:false,app:rt.app.id,detail:{phase:"result"}});
           throw error;
@@ -10068,6 +10073,11 @@ export class NetworkService implements RuntimeHost {
         if (note === undefined || note.trim().length < 5) return json({ ok: false, reason: "reason_required", error: "note_required" }, 409);
         const release = relayPath[2] === "release";
         const action = release ? "relay_release" : "relay_reject";
+        const scopedRoles = [...rolesFor(user, rt.app.id, "real")];
+        if (!scopedRoles.includes("safety")) {
+          await this.audit.write({ at: this.clock.now(), actor: user.id, roles: user.roles, action, targetId: itemId, mode: "real", ok: false, app: rt.app.id, reason: note, detail: { phase: "result", delivered: false, refused: "safety_role_required" } });
+          return json({ ok: false, code: "forbidden", reason: "safety_role_required" }, 403);
+        }
         const selected = itemId.startsWith("pri_") ? await this.photoRelay.item(itemId) : undefined;
         if (!selected) {
           await this.audit.write({ at: this.clock.now(), actor: user.id, roles: user.roles, action, targetId: itemId, mode: "real", ok: false, app: rt.app.id, reason: note });
@@ -10076,7 +10086,7 @@ export class NetworkService implements RuntimeHost {
         if (selected.app !== rt.app.id) return json({ ok: false, reason: "not_held" }, 404);
         const step = (ok: boolean, detail: Row) => this.audit.write({ at: this.clock.now(), actor: user.id, roles: user.roles, action, targetId: itemId, mode: "real", ok, app: rt.app.id, reason: note, detail });
         await step(true, { phase: "requested" });
-        const reviewer = { id: user.id, roles: user.roles };
+        const reviewer = { id: user.id, roles: scopedRoles };
         let r: ActionResult;
         try {
           if (release && (!this.validPhotoReview(selected, user.id, b.photoReviewToken) || !await this.photoRelay.reviewAuthorized(itemId, reviewer))) {
