@@ -1,0 +1,116 @@
+import { expect, test } from "vitest";
+import { parseArrivalText } from "../src/meetup-coord.ts";
+
+// Persian arrival cues read as their English equivalents,
+// one table per state in meetup-coord.ts, mirroring the
+// Spanish/Portuguese tables. Persian folds to its Latin
+// consonant skeleton inside the reader (ی/ک to i/k,
+// پ/چ/گ/ژ to p/ch/g/zh, Eastern Arabic digits to ASCII),
+// since \b is ASCII-only. Denials, questions, another
+// person's arrival, past/future days and conditions stay
+// no update; almost-arrived reads en route, never arrived.
+test.each([
+  ["اینجا بسته است", "venue_closed", undefined],
+  ["کافه بسته است", "venue_closed", undefined],
+  ["رستوران بسته است", "venue_closed", undefined],
+  ["بار بسته است", "venue_closed", undefined],
+  ["بسته است", "venue_closed", undefined],
+  ["بسته", "venue_closed", undefined],
+  ["امروز بسته است", "venue_closed", undefined],
+  ["هنوز باز نشده است", "venue_closed", undefined],
+  ["در قفل است", "venue_closed", undefined],
+  ["تابلو می‌گوید بسته است", "venue_closed", undefined],
+  ["اینجا پر است", "venue_full", undefined],
+  ["اینجا شلوغ است", "venue_full", undefined],
+  ["میز خالی نیست", "venue_full", undefined],
+  ["همه میزها پر هستند", "venue_full", undefined],
+  ["صف طولانی است", "venue_full", undefined],
+  ["یک ساعت انتظار", "venue_full", undefined],
+  ["پیدات کردم", "met", undefined],
+  ["با تو هستم", "met", undefined],
+  ["با هم هستیم", "met", undefined],
+  ["با هم نشسته‌ایم", "met", undefined],
+  ["همه اینجا هستند", "met", undefined],
+  ["همه رسیدند", "met", undefined],
+  ["همه ما اینجا هستیم", "met", undefined],
+  ["پیدات نمی‌کنم", "cannot_find", undefined],
+  ["نمی‌بینمت", "cannot_find", undefined],
+  ["کسی را نمی‌بینم", "cannot_find", undefined],
+  ["ورودی را پیدا نمی‌کنم", "cannot_find", undefined],
+  ["دنبالت می‌گردم", "cannot_find", undefined],
+  ["کجا هستی ؟", "cannot_find", undefined],
+  ["کجایید ؟", "cannot_find", undefined],
+  ["یک میز پیدا کردم", "seated", undefined],
+  ["میز داریم", "seated", undefined],
+  ["نشسته‌ام", "seated", undefined],
+  ["بیرون نشسته‌ایم", "seated", undefined],
+  ["نشسته‌ایم", "seated", undefined],
+  ["رسیدم", "arrived", undefined],
+  ["رسیدیم", "arrived", undefined],
+  ["من اینجا هستم", "arrived", undefined],
+  ["ما اینجا هستیم", "arrived", undefined],
+  ["منتظرت هستم", "arrived", undefined],
+  ["جلوی ورودی هستم", "arrived", undefined],
+  ["داخل هستم", "arrived", undefined],
+  ["بیرون هستم", "arrived", undefined],
+  ["در راهم", "en_route", undefined],
+  ["در راه هستیم", "en_route", undefined],
+  ["تقریباً رسیدم", "en_route", undefined],
+  ["تقریباً آنجا هستم", "en_route", undefined],
+  ["تازه راه افتادم", "en_route", undefined],
+  ["در تاکسی هستم", "en_route", undefined],
+  ["تاکسی گرفتم", "en_route", undefined],
+  ["به‌زودی می‌رسم", "en_route", undefined],
+  ["دارم می‌آیم", "en_route", undefined],
+  ["در راهم، ده دقیقه دیگر", "en_route", 10],
+  ["پنج دقیقه دیگر", "en_route", 5],
+  ["بیست و پنج دقیقه دیگر", "en_route", 25],
+  ["پانزده دقیقه دیگر", "en_route", 15],
+  ["سی دقیقه دیگر", "en_route", 30],
+  ["نیم ساعت دیگر", "en_route", 30],
+  ["یک ساعت دیگر", "en_route", 60],
+  ["یک دقیقه دیگر", "en_route", 1],
+  ["دو دقیقه دیگر", "en_route", 2],
+  ["۵ دقیقه دیگر", "en_route", 5],
+  ["۱۰ دقیقه دیگر", "en_route", 10],
+  ["من اینجا هستم، ده دقیقه دیگر", "en_route", 10],
+  ["ده دقیقه دیگر، من اینجا هستم", "en_route", 10],
+  ["رسیدم، منتظرت هستم", "arrived", undefined],
+  ["همه با هم هستیم", "met", undefined],
+  ["ده دقیقه دیگر می‌رسم", "en_route", 10],
+  ["بیست دقیقه دیگر", "en_route", 20],
+  ["چهل و پنج دقیقه دیگر", "en_route", 45],
+  ["on my way", "en_route", undefined],
+  ["I'm here", "arrived", undefined],
+  ["من اینجا نیستم", undefined, undefined],
+  ["بسته نیست", undefined, undefined],
+  ["اینجا بسته است ؟", undefined, undefined],
+  ["اینجا پر است ؟", undefined, undefined],
+  ["او می‌گوید من اینجا هستم", undefined, undefined],
+  ["اگر رسیدم", undefined, undefined],
+  ["اگر به‌زودی می‌رسم ده دقیقه دیگر", undefined, undefined],
+  ["من فردا اینجا هستم", undefined, undefined],
+  ["فردا، من اینجا هستم", undefined, undefined],
+  ["دیروز اینجا پر بود", undefined, undefined],
+  ["من خانه هستم", undefined, undefined],
+  ["باز است", undefined, undefined],
+  ["میز خالی هست", undefined, undefined],
+  ["کی همدیگر را می‌بینیم ؟", undefined, undefined],
+  ["او رسید", undefined, undefined],
+  ["آنها رسیدند", undefined, undefined],
+  ["هفته آینده، من اینجا هستم", undefined, undefined],
+] as const)("reads %j as %s", (body, state, etaMinutes) => {
+  const got = parseArrivalText(body);
+  if (state === undefined) {
+    expect(got).toBeUndefined();
+  } else if (etaMinutes === undefined) {
+    expect(got?.state).toBe(state);
+  } else {
+    expect(got).toMatchObject({ state, etaMinutes });
+  }
+});
+
+test.each(["همه اینجا هستند", "همه رسیدند", "همه ما اینجا هستیم"])(
+  "reads a whole-group report in %j",
+  body => expect(parseArrivalText(body)).toEqual({ state: "met", wholeRosterMet: true }),
+);
