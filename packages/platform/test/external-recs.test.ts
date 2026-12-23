@@ -2929,6 +2929,32 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(lumaRes.ok).toBe(true);
     expect(lumaRes.candidates.map(c => c.url)).toEqual(["https://lu.ma/rooftop-board-games"]);
 
+    // Mirror: an owned Luma calendar fetch that throws still falls back
+    // to public discovery, like an owned HTTP error does.
+    let lumaPublicCalled = false;
+    const lumaFallback = await new LumaEventsProvider().fetchCandidates(query, {
+      ...baseCtx,
+      env: { LUMA_API_KEY: "l-key", LUMA_PUBLIC_CITY_DISCOVERY: "1" },
+      fetchImpl: async (input) => {
+        const url = String(input);
+        if (url.includes("/v1/calendars/events/list")) throw new Error("ECONNRESET");
+        lumaPublicCalled = true;
+        return textResponse(
+          `<html><script type="application/ld+json">${JSON.stringify({
+            "@type": "Event",
+            name: "NYC Founder Walk & Espresso",
+            description: "Morning West Village walk for builders",
+            url: "https://lu.ma/nyc-founder-walk",
+            startDate: "2026-11-23T14:00:00Z",
+            location: { name: "Washington Square Arch" },
+          })}</script></html>`,
+        );
+      },
+    });
+    expect(lumaPublicCalled).toBe(true);
+    expect(lumaFallback.ok).toBe(true);
+    expect(lumaFallback.candidates.map(c => c.url)).toEqual(["https://lu.ma/nyc-founder-walk"]);
+
     const ebOwned = {
       events: [{
         id: "eb-owned-1",

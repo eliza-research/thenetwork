@@ -588,7 +588,7 @@ export class LumaEventsProvider implements ExternalRecProvider {
       const merged: RawExternalCandidate[] = [];
       let lastStatus = 200;
       if (apiKey) {
-        const owned = await this.fetchOwnedCalendarEvents(apiKey, query, ctx);
+        const owned = await this.fetchOwnedCalendarEvents(apiKey, query, ctx).catch(err => subFetchFailure(this.id, err));
         if (owned.captchaOrBlockDetected) return owned;
         if (owned.ok) {
           merged.push(...owned.candidates);
