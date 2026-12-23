@@ -144,3 +144,11 @@ test("a sign installer gig reads as labor_moving like a cleaner gig", () => {
   expect(parseGigPosting("post a gig: sign installation today is not needed").category).toBe(undefined);
   expect(parseGigPosting("post a gig: a sign installer on site isn't needed").category).toBe(undefined);
 });
+
+test("sign installer postposed refusal with place and day does not set the category", () => {
+  expect(parseGigPosting("post a gig: sign installers in Brooklyn tomorrow aren't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: sign installers on Monday aren't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: sign installers in Brooklyn on Monday aren't needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a sign installer in Brooklyn, $50/hr").category).toBe("labor_moving");
+});
+
