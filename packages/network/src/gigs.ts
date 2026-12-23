@@ -176,7 +176,7 @@ export function parseNaturalGigIntent(body: string): NaturalGigIntent | undefine
 
 const GIG_SLOT_NOUN = `(?:spots?|slots?|people|helpers?|staff|${COUNTED_GIG_ROLE})`;
 const REFUSED_GIG_ROLE = new RegExp(String.raw`\b(?:not(?: (?:looking for|seeking))?|no(?: need for)?|without|(?:don'?t|do not) (?:need|want)|(?:no longer|never) (?:need|want|looking for|seeking|hiring)|instead of|rather than) (?:(?:an?|any|\d+|${SPELLED_COUNT}) )?(?:home[-\s]staging|(?:home[-\s])?stagers?|${GIG_SLOT_NOUN})\b`, "gi");
-const POSTPOSED_REFUSED_GIG_ROLE = new RegExp(String.raw`\b(?:home[-\s]staging|(?:home[-\s])?stagers?)(?:\s+(?:(?:in|at|near)\s+(?:[a-z]+,?\s+){0,5}?|on[-\s]site|today|tomorrow|this\s+(?:weekend|week|morning|afternoon|evening)|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekdays?|weekends?))){0,2}\s*(?:(?:is|are)(?: not|n't| no longer| never)|not|no longer|never|(?:will not|won't|will no longer|will never) be) (?:needed|required|wanted|necessary)\b`, "gi");
+const POSTPOSED_REFUSED_GIG_ROLE = new RegExp(String.raw`\b(?:home[-\s]staging|(?:home[-\s])?stagers?)(?:\s+(?:(?:in|at|near)\s+(?:[a-z]+,?\s+){0,5}?|on[-\s]?site|today|tomorrow|this\s+(?:weekend|week|morning|afternoon|evening)|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekdays?|weekends?))){0,2}\s*(?:(?:is|are)(?: not|n't| no longer| never)|not|no longer|never|(?:will not|won't|will no longer|will never) be) (?:needed|required|wanted|necessary)\b`, "gi");
 const AUDIENCE_GIG_ROLE = new RegExp(String.raw`(?<!\b(?:looking|seeking|hiring|need|want)\s)\b(?:for|to (?:help|assist)(?: with)?) (?:(?:a|an|the)\s+group\s+of\s+|group\s+of\s+)?(?:(?:\d+|${SPELLED_COUNT}|a|an|the|my|our|your|their|his|her)\s+){0,2}(?:home[-\s]staging|(?:home[-\s])?stagers?)\b`, "gi");
 const LESSONS_GIG_ROLE = /\b(?:(?:home[-\s])?stagers?|home[-\s]staging)[-\s](?:lessons?|class(?:es)?)\b/gi;
 const REQUESTED_GIG_ROLE = new RegExp(String.raw`\b(?:need|looking for|seeking|hiring) (?:(?:an?|\d+) )?(${COUNTED_GIG_ROLE})\b`, "i");
@@ -394,7 +394,7 @@ export function parseGigPosting(body: string): GigPostingDraft {
     if (!/^(?:slots?|spots?)$/i.test(noun)) {
       if (GIG_AUDIENCE_PEOPLE.test(before) && !GIG_SEEKING_PEOPLE.test(before)) audience = true;
       if (primary && slotsHit.index > primary.index + primary[0].length && !/^(?:people|helpers?|staff)$/i.test(noun)) audience = true;
-      if (/^(?:home[-\s])?stagers?$/i.test(noun) && /\b(?:for (?:(?:(?:a|an|the) )?group of )?(?:a|an|the|my|our|your|their|his|her)|to (?:help|assist)(?: (?:a|an|the|my|our|your|their|his|her))?) $/i.test(before)) audience = true;
+      if (/^(?:home[-\s])?stagers?$/i.test(noun) && /\b(?:for (?:(?:(?:a|an|the) )?group of )?(?:a|an|the|my|our|your|their|his|her)|to (?:help|assist)(?: with)?(?: (?:a|an|the|my|our|your|their|his|her))?) $/i.test(before)) audience = true;
       if (audience) continue;
     }
     d.slots = GIG_SLOT_RANGE.test(before) ? 0 : Number(slotsHit[1]);
