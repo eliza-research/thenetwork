@@ -32,6 +32,7 @@ const MAX_FIELD_LEN = 128;
 const SAFE_TAG_TOKEN_RE = /^[A-Za-z0-9._:/-]{1,64}$/;
 const EMAIL_LIKE_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
 const DIGIT_RUN_RE = /\+?\d[\d\s().-]{7,}\d/g;
+const QR_BARE_TOKEN_RE = /^(?:qr_|COAST-|EVT-|FLIER-|SLEEVE-)/i;
 const DATE_RUN_RE = /^(?:19|20)\d{2}([-.])(?:0[1-9]|1[0-2])\1(?:0[1-9]|[12]\d|3[01])(?:-\d)?$/;
 
 function piiLike(value: string): boolean {
@@ -200,8 +201,10 @@ export function encodeLandingRefTag(attr: SiteAttribution | undefined): string |
   const med = safeTagToken(attr.utmMedium);
   const content = safeTagToken(attr.utmContent);
 
-  if (qr && !ref && !camp && !src && !med && !content) return qr;
-  if (ref && !qr && !camp && !src && !med && !content) return ref;
+  // Bare only when the platform decoder's prefix heuristic reads it back as the same
+  // field (see decodeCompactRefTag); otherwise keep the q=/r= form.
+  if (qr && !ref && !camp && !src && !med && !content && QR_BARE_TOKEN_RE.test(qr)) return qr;
+  if (ref && !qr && !camp && !src && !med && !content && !QR_BARE_TOKEN_RE.test(ref)) return ref;
 
   const parts: string[] = [];
   if (qr) parts.push(`q=${qr}`);
