@@ -177,18 +177,29 @@ describe.skipIf(!hasPg)("runExternalMatchmakerTick safety, child-safety, opt-out
       return origRunTick({ ...tickOpts, requests: [] });
     };
 
-    // 1. Explicit opts.requests branch
+    // 1. Explicit opts.requests branch (including mismatched city filter and authoritative member name)
     const allLoveIds = ["love-ok", "love-minor", "love-held", "love-quar", "love-msig", "love-agefail", "love-smsout", "love-paused", "love-owa", "love-trust"];
     await svc.runExternalMatchmakerTick({
       force: true,
-      requests: allLoveIds.map((id) => ({
-        appId: "love",
-        city: "nyc",
-        memberId: id as MemberId,
-        memberAge: 29,
-      })),
+      requests: [
+        ...allLoveIds.map((id) => ({
+          appId: "love" as const,
+          city: "nyc" as const,
+          memberId: id as MemberId,
+          memberAge: 29,
+          memberFirstName: "SpoofedName",
+        })),
+        {
+          appId: "love" as const,
+          city: "sf" as const,
+          memberId: "love-ok" as MemberId,
+          memberAge: 29,
+        },
+      ],
     });
-    expect(captured[0]!.map((r) => r.memberId)).toEqual(["love-ok"]);
+    expect(captured[0]!.map((r) => ({ id: r.memberId, name: r.memberFirstName }))).toEqual([
+      { id: "love-ok", name: "Alice" },
+    ]);
 
     // 2. Open sourcing tickets branch (seed member_sparse tickets including minor, held, quarantine, sms-opt-out)
     const [personaRow] = await sql<{ id: string }[]>`

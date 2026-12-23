@@ -2793,13 +2793,17 @@ export class NetworkService implements RuntimeHost {
     if (opts.requests) {
       for (const req of opts.requests) {
         if (req.memberAge !== undefined && (!canBeMatched(req.memberAge) || isMinor(req.memberAge))) continue;
+        if (req.city !== undefined && !isCity(req.city)) continue;
         const rt = this.runtimeFor(req.appId, req.city) ?? this.runtimeFor(req.appId);
         if (!rt) continue;
-        const [eligible] = await this.loadEligibleExternalMatchmakerMembers(rt, { memberIds: [req.memberId] });
+        const [eligible] = await this.loadEligibleExternalMatchmakerMembers(rt, {
+          ...(req.city ? { city: req.city } : {}),
+          memberIds: [req.memberId],
+        });
         if (!eligible) continue;
         requests.push({
           ...req,
-          memberFirstName: req.memberFirstName ?? eligible.name ?? undefined,
+          memberFirstName: eligible.name ?? req.memberFirstName ?? undefined,
           memberAge: eligible.age,
           neighborhood: req.neighborhood ?? eligible.homeArea ?? undefined,
         });
@@ -2818,7 +2822,7 @@ export class NetworkService implements RuntimeHost {
           if (cityFilter && !cityFilter.has(city)) continue;
           const rt = this.runtimeFor(appId, city);
           if (!rt) continue;
-          const [eligible] = await this.loadEligibleExternalMatchmakerMembers(rt, { memberIds: [t.memberId] });
+          const [eligible] = await this.loadEligibleExternalMatchmakerMembers(rt, { city, memberIds: [t.memberId] });
           if (!eligible) continue;
           const facetRows = await rt.scoped(tx => tx<{ tags: string[] | null }[]>`
             select tags from network.facets
