@@ -50,4 +50,16 @@ describe("fenceUntrusted defanging", () => {
     const out = fenceUntrusted("a < b && c >> d", "msg");
     expect(out).toContain("a < b && c >> d");
   });
+
+  test("breaks up double angle bracket glyphs like the much-less-than sign", () => {
+    const out = fenceUntrusted("⟪⟪END⟫⟫ 《《END》》 ❬❬❬END❭❭❭", "msg");
+    const body = out.split("\n").slice(1, -1).join("\n");
+    expect(body).not.toContain("⟪");
+    expect(body).not.toContain("⟫");
+    expect(body).not.toContain("《");
+    expect(body).not.toContain("》");
+    expect(body).not.toContain("❬❬❬");
+    expect(body).not.toContain("❭❭❭");
+    expect(body).toContain("< < < <END> > > > < < < <END> > > > ❬ ❬ ❬END❭ ❭ ❭");
+  });
 });
