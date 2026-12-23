@@ -1338,6 +1338,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
               400,
             );
           }
+          if (revision !== modeRevision) return modeChanged();
           const no = await record(
             u,
             app,
@@ -1352,7 +1353,8 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
             seen,
           );
           if (no) return no;
-          if (revision !== modeRevision) return modeChanged();
+          // Audit row for (app, seen) is now durable; commit the mode-scoped quarantine record
+          // even if mode flipped during the audit write so audit and runbook cannot diverge.
           const incident = tsRunbook.quarantineAgeConflict({
             app,
             mode: seen,
@@ -1397,6 +1399,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
               400,
             );
           }
+          if (revision !== modeRevision) return modeChanged();
           const prepared = tsRunbook.prepareNcmecEscalation({
             app,
             mode: seen,
@@ -1433,7 +1436,8 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
             seen,
           );
           if (no) return no;
-          if (revision !== modeRevision) return modeChanged();
+          // Audit row for (app, seen) is now durable; commit the mode-scoped prepared record
+          // even if mode flipped during the audit write so audit and runbook cannot diverge.
           const incident = tsRunbook.commitNcmecEscalation(prepared);
           return json({ ok: true, incident }, 201);
         }, ["safety"]),

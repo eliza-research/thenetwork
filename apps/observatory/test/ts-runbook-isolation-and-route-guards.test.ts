@@ -44,6 +44,7 @@ describe("Observatory T&S runbook app/mode isolation, ID collision, modeRevision
       mockServicesUrl: false,
       audit: { dir: join(dir, "audit") },
       lab: { dir: join(dir, "lab") },
+      game: { personas: 4, days: 1, network: "stub", scenario: null, mockServicesUrl: "http://127.0.0.1:1" },
       real: { url: undefined, pollMs: 3_600_000, pushMs: 3_600_000, service: false },
     });
     base = obs.url;
@@ -186,6 +187,121 @@ describe("Observatory T&S runbook app/mode isolation, ID collision, modeRevision
       expect(capturedLimit).toBeGreaterThanOrEqual(1);
     } finally {
       obs.audit.list = origList;
+    }
+  });
+
+  test("mode flip during in-flight safety audit write keeps audit and runbook in agreement without cross-mode leakage", async () => {
+    const origWrite = obs.audit.write.bind(obs.audit);
+    let flippedNcmec = false;
+    let flippedAgeConflict = false;
+    obs.audit.write = async (entry) => {
+      await origWrite(entry);
+      if (entry.action === "safety_ncmec_escalation" && !flippedNcmec) {
+        flippedNcmec = true;
+        await obs.setMode("game");
+      } else if (entry.action === "safety_age_conflict_quarantine" && !flippedAgeConflict) {
+        flippedAgeConflict = true;
+        await obs.setMode("game");
+      }
+    };
+    try {
+      await obs.setMode("real");
+      const ncmecRes = await reqAs(TOK.safetyFriendship, "/api/safety/ncmec?app=friendship", {
+        method: "POST",
+        body: JSON.stringify({
+          memberId: "friend_race_ncmec",
+          severity: "minor_exploitation",
+          evidenceSummary: "Mode flip during NCMEC audit write",
+          triggerTeenStop: true,
+          officerName: "Race Safety Officer",
+          reason: "Escalation while mode flips",
+        }),
+      });
+      expect(ncmecRes.status).toBe(201);
+      expect(obs.mode()).toBe("game");
+      const ncmecBody = (await ncmecRes.json()) as {
+        ok: boolean;
+        incident: { mode: string; memberId: string; ncmecReportRef: string };
+      };
+      expect(ncmecBody.ok).toBe(true);
+      expect(ncmecBody.incident.mode).toBe("real");
+
+      // Current mode is "game": the real-mode incident and teenStop must NOT leak into game snapshot
+      const gameSnapRes = await reqAs(TOK.safetyFriendship, "/api/safety/ts-incidents?app=friendship");
+      expect(gameSnapRes.status).toBe(200);
+      const gameSnap = (await gameSnapRes.json()) as {
+        teenStopActive: boolean;
+        ncmecEscalations: Array<{ memberId: string }>;
+        ageConflicts: Array<{ memberId: string }>;
+      };
+      expect(gameSnap.teenStopActive).toBe(false);
+      expect(gameSnap.ncmecEscalations).toEqual([]);
+      expect(gameSnap.ageConflicts).toEqual([]);
+
+      // Switch back to "real" and test age-conflict with an in-flight mode flip as well
+      await obs.setMode("real");
+      const ageRes = await reqAs(TOK.safetyFriendship, "/api/safety/age-conflict?app=friendship", {
+        method: "POST",
+        body: JSON.stringify({
+          memberId: "friend_race_age_conflict",
+          conflictSignals: ["id_mismatch"],
+          triggerTeenStop: false,
+          officerName: "Race Safety Officer",
+          reason: "Age conflict while mode flips",
+        }),
+      });
+      expect(ageRes.status).toBe(201);
+      expect(obs.mode()).toBe("game");
+      const ageBody = (await ageRes.json()) as {
+        ok: boolean;
+        incident: { mode: string; memberId: string; status: string };
+      };
+      expect(ageBody.ok).toBe(true);
+      expect(ageBody.incident.mode).toBe("real");
+      expect(ageBody.incident.status).toBe("HeldForStaff");
+
+      // Verify game snapshot still has zero leaked incidents
+      const gameSnapRes2 = await reqAs(TOK.safetyFriendship, "/api/safety/ts-incidents?app=friendship");
+      expect(gameSnapRes2.status).toBe(200);
+      const gameSnap2 = (await gameSnapRes2.json()) as {
+        teenStopActive: boolean;
+        ncmecEscalations: Array<{ memberId: string }>;
+        ageConflicts: Array<{ memberId: string }>;
+      };
+      expect(gameSnap2.teenStopActive).toBe(false);
+      expect(gameSnap2.ncmecEscalations).toEqual([]);
+      expect(gameSnap2.ageConflicts).toEqual([]);
+
+      // Switch back to "real" and verify both committed incidents + matching ok:true audit rows agree
+      await obs.setMode("real");
+      const realSnapRes = await reqAs(TOK.safetyFriendship, "/api/safety/ts-incidents?app=friendship");
+      expect(realSnapRes.status).toBe(200);
+      const realSnap = (await realSnapRes.json()) as {
+        teenStopActive: boolean;
+        ncmecEscalations: Array<{ memberId: string; ncmecReportRef: string }>;
+        ageConflicts: Array<{ memberId: string; status: string }>;
+      };
+      expect(realSnap.teenStopActive).toBe(true);
+      expect(realSnap.ncmecEscalations.some(x => x.memberId === "friend_race_ncmec" && x.ncmecReportRef === ncmecBody.incident.ncmecReportRef)).toBe(true);
+      expect(realSnap.ageConflicts.some(x => x.memberId === "friend_race_age_conflict" && x.status === "HeldForStaff")).toBe(true);
+
+      const auditRows = await obs.audit.list({ apps: ["friendship"], limit: 100 });
+      expect(auditRows.some(r =>
+        r.action === "safety_ncmec_escalation"
+        && r.ok === true
+        && r.mode === "real"
+        && r.targetId === "friend_race_ncmec"
+        && r.detail?.ncmecReportRef === ncmecBody.incident.ncmecReportRef
+      )).toBe(true);
+      expect(auditRows.some(r =>
+        r.action === "safety_age_conflict_quarantine"
+        && r.ok === true
+        && r.mode === "real"
+        && r.targetId === "friend_race_age_conflict"
+      )).toBe(true);
+    } finally {
+      obs.audit.write = origWrite;
+      await obs.setMode("real");
     }
   });
 });
