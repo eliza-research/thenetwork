@@ -104,17 +104,19 @@ function scrubPositiveClause(clause: string, pattern: string): string {
   // 1. Middle list item: ", <term>," -> ","
   next = next.replace(new RegExp(`,\\s*${term}\\s*,`, "gi"), ",");
 
-  // 2. Leading item in a paired "and"/"or" list at clause start, after comma, or after a positive introducer
-  //    ("Coffee and indie movies" -> "Indie movies", "over coffee or tea" -> "over tea").
+  // 2. Leading item in a paired "and"/"or"/"&" list at clause start, after comma, or after a positive introducer
+  //    ("Coffee and indie movies" -> "Indie movies", "over coffee or tea" -> "over tea",
+  //     "I love coffee & hiking" -> "I love hiking").
   next = next.replace(
-    new RegExp(`(^|,\\s*|\\b${LIST_INTRODUCER}\\s+)${term}\\s+(?:or|and)\\s+${CLAUSE_SUBJECT_OR_VERB_LOOKAHEAD}`, "gi"),
+    new RegExp(`(^|,\\s*|\\b${LIST_INTRODUCER}\\s+)${term}(?:\\s+(?:or|and)\\s+|\\s*&\\s*)${CLAUSE_SUBJECT_OR_VERB_LOOKAHEAD}`, "gi"),
     "$1",
   );
 
-  // 3. Trailing item in a paired "and"/"or" list (when not biographical past-tense prose)
+  // 3. Trailing item in a paired "and"/"or"/"&" list (when not biographical past-tense prose)
   if (!BIOGRAPHICAL_EVENT_VERB_RE.test(next)) {
     next = next.replace(new RegExp(`,\\s+(?:and|or)\\s+${term}(?=\\s*(?:$|[,.;!?]))`, "gi"), "");
     next = next.replace(new RegExp(`\\s+(?:and|or)\\s+${term}(?=\\s*(?:$|[,.;!?]))`, "gi"), "");
+    next = next.replace(new RegExp(`\\s*&\\s*${term}(?=\\s*(?:$|[,.;!?]))`, "gi"), "");
   }
 
   // 4. Leading list item before comma at clause start or after a positive list introducer
