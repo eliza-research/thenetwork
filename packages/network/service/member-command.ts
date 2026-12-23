@@ -18,7 +18,7 @@ export function memberQuestion(text: string) {
   const words = text.normalize("NFKC").trim().toLowerCase().replace(/’/g, "'").replace(/[?!.]+$/, "").trim().replace(/\s+/g, " ");
   if (/^(?:what is|what's) (?:the network|ntwrk\.party)$/.test(words))
     return { kind: "about", namedNetwork: true } as const;
-  if (/^who (?:else )?(?:has joined|joined|is (?:in|on)) (?:the network|ntwrk\.party)$/.test(words))
+  if (/^(?:who (?:else )?(?:has joined|joined|is (?:in|on))|who's (?:in|on)) (?:the network|ntwrk\.party)$/.test(words))
     return { kind: "roster", namedNetwork: true } as const;
   if (/^(?:how (?:can|do) i (?:change|update) my (?:phone )?number|can i change my (?:phone )?number)$/.test(words))
     return { kind:"phone",namedNetwork:false } as const;
