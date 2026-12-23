@@ -5,6 +5,7 @@ export const ATTRIBUTION_COOKIE_NAME = "tn_attr";
 const SAFE_TOKEN_RE = /^[A-Za-z0-9._:/-]{1,64}$/;
 const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
 const PHONE_DIGIT_RUN_RE = /\+?\d[\d\s().-]{7,}\d/g;
+const QR_BARE_TOKEN_RE = /^(?:qr_|COAST-|EVT-|FLIER-|SLEEVE-)/i;
 const DATE_RUN_RE = /^(?:19|20)\d{2}([-.])(?:0[1-9]|1[0-2])\1(?:0[1-9]|[12]\d|3[01])(?:-\d)?$/;
 
 function isSafeTagToken(value: string | undefined): value is string {
@@ -31,9 +32,11 @@ export function encodeCompactRefTag(attr: SignupAttribution | undefined): string
   const content = isSafeTagToken(attr.utmContent) ? attr.utmContent.trim() : undefined;
   const mc = isSafeTagToken(attr.mcCode) ? attr.mcCode.trim() : undefined;
 
-  // Single short code: emit clean bare token (e.g. "nyc-qr-01") for maximum human readability.
-  if (qr && !ref && !camp && !src && !med && !content && !mc) return qr;
-  if (ref && !qr && !camp && !src && !med && !content && !mc) return ref;
+  // Single short code: emit a clean bare token only when decodeCompactRefTag's prefix
+  // heuristic reads it back as the same field. A QR batch like "nyc-qr-01" would decode
+  // as a ref, and a ref like "qr_friend" as a QR batch, so those keep the q=/r= form.
+  if (qr && !ref && !camp && !src && !med && !content && !mc && QR_BARE_TOKEN_RE.test(qr)) return qr;
+  if (ref && !qr && !camp && !src && !med && !content && !mc && !QR_BARE_TOKEN_RE.test(ref)) return ref;
 
   const parts: string[] = [];
   if (qr) parts.push(`q=${qr}`);
@@ -64,7 +67,7 @@ export function decodeCompactRefTag(raw: string): SignupAttribution | undefined 
 
   if (!trimmed.includes("=")) {
     if (!isSafeTagToken(trimmed)) return undefined;
-    const isQr = /^(?:qr_|COAST-|EVT-|FLIER-|SLEEVE-)/i.test(trimmed);
+    const isQr = QR_BARE_TOKEN_RE.test(trimmed);
     const parsed = parseAttribution(isQr ? { qrBatch: trimmed, qrCode: trimmed } : { ref: trimmed, qrCode: trimmed });
     return parsed === "invalid" ? undefined : parsed;
   }
