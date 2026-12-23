@@ -341,7 +341,7 @@ export function parseGigPosting(body: string): GigPostingDraft {
     d.rateMinCents = rate.minCents;
     d.rateMaxCents = rate.maxCents;
   }
-  const requested = t.replace(REFUSED_GIG_ROLE, " ").replace(POSTPOSED_REFUSED_GIG_ROLE, " ");
+  const requested = t.replace(REFUSED_GIG_ROLE, " ").replace(POSTPOSED_REFUSED_GIG_ROLE, " ").replace(AUDIENCE_GIG_ROLE, " ");
   const roles = requested === t ? t : normalizeGigSlots(requested);
   const roleText = roles.replace(GIG_SLOTS, hit => hit.replace(/men$/i, "man").replace(/sses$/i, "ss").replace(/(?<!s)s$/i, ""));
   const primary = REQUESTED_GIG_ROLE.exec(roleText);
