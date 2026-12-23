@@ -194,4 +194,36 @@ describe("Observatory ServiceClient & parseServiceHealth hardening", () => {
     expect(res.headers.get("referrer-policy")).toBe("no-referrer");
     expect(res.headers.get("content-disposition")).toBe("inline");
   });
+
+  test("held() fails closed on truthy minor encodings and case-insensitive textHidden without hiding explicit adult rows", async () => {
+    handler = () => Response.json({
+      ok: true,
+      items: [
+        { id: "m-str-true", minor: "true", text: "minor string true secret" },
+        { id: "m-num-1", minor: 1, text: "minor numeric 1 secret" },
+        { id: "m-str-1", minor: "1", text: "minor string 1 secret" },
+        { id: "m-hidden-case", textHidden: "Minor", text: "minor mixed case secret" },
+        { id: "m-unknown-truthy", minor: "yes", text: "minor unrecognized truthy secret" },
+        { id: "a-str-false", minor: "false", text: "adult string false text" },
+        { id: "a-num-0", minor: 0, text: "adult numeric 0 text" },
+        { id: "a-bool-false", minor: false, text: "adult bool false text" },
+      ],
+    });
+    const client = new ServiceClient({ url: http.url.href, token: "tok", app: "ntwrk" });
+    const held = await client.held("staff@example.org", "leak");
+    expect(held.ok).toBe(true);
+    if (held.ok) {
+      const byId = new Map(held.items.map(i => [i.id, i]));
+      for (const id of ["m-str-true", "m-num-1", "m-str-1", "m-hidden-case", "m-unknown-truthy"]) {
+        expect(byId.get(id)).toMatchObject({ id, textHidden: "minor" });
+        expect(byId.get(id)).not.toHaveProperty("text");
+      }
+      expect(byId.get("a-str-false")).toMatchObject({ id: "a-str-false", text: "adult string false text" });
+      expect(byId.get("a-str-false")).not.toHaveProperty("textHidden");
+      expect(byId.get("a-num-0")).toMatchObject({ id: "a-num-0", text: "adult numeric 0 text" });
+      expect(byId.get("a-num-0")).not.toHaveProperty("textHidden");
+      expect(byId.get("a-bool-false")).toMatchObject({ id: "a-bool-false", text: "adult bool false text" });
+      expect(byId.get("a-bool-false")).not.toHaveProperty("textHidden");
+    }
+  });
 });

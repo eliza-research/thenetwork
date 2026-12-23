@@ -303,7 +303,7 @@ export class ServiceClient {
           if (!id) return [];
           const memberId = str(x.memberId, 200);
           const at = finiteNum(x.createdAt ?? x.at), deadline = safeInt(x.deadline);
-          const minorHidden = x.minor === true || x.textHidden === "minor";
+          const minorHidden = isMinorFlag(x.minor) || (typeof x.textHidden === "string" && x.textHidden.trim().toLowerCase() === "minor");
           return [{
             id, queue, reasons: Array.isArray(x.reasons) ? x.reasons.filter((r): r is string => typeof r === "string").map(r => r.slice(0, 120)).slice(0, 20) : [],
             ...(str(x.kind, 60) ? { kind: str(x.kind, 60) } : {}), ...(str(x.to, 40) ? { to: maskTo(str(x.to, 40)!) } : {}),
@@ -365,6 +365,16 @@ export const HELD_ERRORS: Record<string, string> = {
   not_parked: "that text is no longer held", not_held: "that text is no longer held", reason_required: "a reason of 5 or more characters is required",
   unknown_item: "no such held text", opted_out: "the recipient opted out: nothing was sent", minor: "a member under 18 is involved: nothing was sent",
 };
+
+function isMinorFlag(v: unknown): boolean {
+  if (v === undefined || v === null || v === false || v === 0) return false;
+  if (typeof v === "string") {
+    const norm = v.trim().toLowerCase();
+    if (!norm || norm === "false" || norm === "0" || norm === "no" || norm === "off" || norm === "null" || norm === "undefined") return false;
+    return true;
+  }
+  return Boolean(v);
+}
 
 function maskTo(to: string): string {
   if (to.includes("@")) return "…";
