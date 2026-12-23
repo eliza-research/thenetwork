@@ -20,7 +20,7 @@ export function memberQuestion(text: string) {
     return { kind: "about", namedNetwork: true } as const;
   if (/^who (?:else )?(?:has joined|joined|is (?:in|on)) (?:the network|ntwrk\.party)$/.test(words))
     return { kind: "roster", namedNetwork: true } as const;
-  if (/^(?:how (?:can|do) i (?:change|update) my (?:phone )?number|can i change my (?:phone )?number)$/.test(words))
+  if (/^(?:how (?:can|do) i (?:change|update) my (?:phone )?number|can i (?:change|update) my (?:phone )?number)$/.test(words))
     return { kind:"phone",namedNetwork:false } as const;
   if (/^(?:what (?:can|should) i do (?:on my own|alone|solo|today|this weekend)|(?:can i (?:take|do) )?(?:a )?(?:quiet |solo |photo )?walk (?:by myself|on my own|alone|solo)|(?:i (?:want|only want) |give me |suggest |make me |can you (?:make|suggest) )?(?:a )?(?:safe |solo |private )?plan for (?:me|myself)(?: this week)?|do you have a plan for me this week|what is a safe plan i can do alone|i want to do something solo|i just want to look for public events|(?:give me |show me )?(?:another|different|next) (?:solo )?(?:plan|idea))$/.test(words))
     return { kind: "solo", namedNetwork: false } as const;
