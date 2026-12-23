@@ -305,15 +305,17 @@ function escapeRegex(s: string): string {
 }
 
 export function sanitizeArrivalCue(text: string, lastNames: readonly string[] = []): string {
-  let out = text
+  let out = text.normalize("NFC")
     .replace(PII_PHONE_RX, "")
     .replace(PII_EMAIL_RX, "")
     .replace(PII_HANDLE_RX, "")
     .replace(PII_URL_RX, "");
   for (const last of lastNames) {
-    const clean = last.trim();
+    const clean = last.trim().normalize("NFC");
     if (clean.length < 2) continue;
-    out = out.replace(new RegExp(`\\b${escapeRegex(clean)}\\b`, "gi"), "");
+    // ASCII \b never borders an accented letter, so "José"/"Öztürk" survived (and
+    // "José" was carved out of "Joséson"); bound by Unicode letters/marks instead.
+    out = out.replace(new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_])${escapeRegex(clean)}(?![\\p{L}\\p{M}\\p{N}_])`, "giu"), "");
   }
   return out.replace(/\s+/g, " ").trim().slice(0, 80);
 }
