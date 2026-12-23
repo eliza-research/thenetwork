@@ -1581,6 +1581,326 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Hausa (harshen Hausa, the Chadic
+// language of northern Nigeria and
+// Niger) counterpart feedback, read
+// from one table: every cue is
+// rewritten to the canonical English
+// shape the readers below already
+// read, so "mai kyau sosai", "magana
+// mai sauki", "babu mutum", "ba ni da
+// lafiya", "mu sake haduwa" and "ba
+// na so in sake ganin ana ba" land in
+// the same positive / negative /
+// again / decline states as their
+// English forms. The text is NFC
+// normalized first and runs of
+// whitespace collapse to one space, so
+// a double-spaced decline still
+// declines, while the space inside a
+// two-word name is kept. Hook-letter
+// spellings are read without the hooks
+// (sauki, kadan, haduwa, matuka), as
+// in everyday informal Boko writing
+// without the hooked letters of the
+// standard orthography.
+// Forms are checked against Newman
+// and Newman, A Hausa-English
+// Dictionary (2007), Bargery, A
+// Hausa-English Dictionary (1934),
+// Abraham, Dictionary of the Hausa
+// Language (1962), Robinson,
+// Dictionary of the Hausa Language
+// (1914), and Omniglot's Hausa
+// phrases: mai kyau good (kyau
+// goodness / beauty), sosai very
+// (postposed intensifier: mai kyau
+// sosai, very good; na gode sosai,
+// thank you very much), da gaske
+// really (mai kyau da gaske), ina da
+// farin ciki I am happy (lit. I have
+// happiness), muna da farin ciki we
+// are happy, mace woman, kyakkyawa
+// beautiful (mace kyakkyawa), farin
+// ciki happiness / joy (mace mai
+// farin ciki, a happy woman), magana
+// talk / speech, mai sauki easy
+// (magana mai sauki, easy talk), mai
+// wahala hard / difficult (magana mai
+// wahala), mummuna bad, karya lie
+// (mace tana yin karya, the woman is
+// lying), ciwo sickness / pain (ba ni
+// da ciwo, I have no sickness), ba ni
+// da lafiya I am not well (lafiya
+// health), zafi heat / hot (akwai
+// zafi, it is hot), kadan a little
+// (mai kyau kadan), mutane kadan few
+// people, mutum person, mutane
+// people, harshe language, abinci
+// food, wata moon, fure flower, gida
+// house, uwa mother, uba father, sannu
+// hello, barka da safiya good
+// morning, ina so I want, ba na so I
+// do not want, ganin seeing (ina so
+// in sake ganin ana, I want to see
+// Ana again), sake again / do again
+// (preposed before the verb), haduwa
+// meeting (mu sake haduwa, let us
+// meet again), da with, ta her, na
+// gode thanks, sai an jima goodbye /
+// see you later, sai gobe see you
+// tomorrow, amma but, ban gane ba I
+// do not understand, babu mutum there
+// is no person, na yi farin cikin
+// haduwa da kai pleased to meet you.
+// Grammar is Hausa's own and differs
+// from Igbo oma nke ukwuu / -ghi
+// suffix negation / ozo postposed,
+// Yoruba dara pupo / ko preposed /
+// tun preposed, Tongan lelei aupito /
+// oku ikai ke / e toe hau and Samoan
+// matua / e le / toe feiloai: the
+// intensifier "sosai" stands AFTER
+// the adjective ("mai kyau sosai",
+// "mace kyakkyawa sosai") and "da
+// gaske" (really) follows it too
+// ("mai kyau da gaske"), gladness is
+// possessed happiness "ina da farin
+// ciki" (I have happiness) and shared
+// gladness "muna da farin ciki" (we
+// are happy), sickness is "ba ni da
+// lafiya" (I have no health),
+// negation is the discontinuous
+// frame "ba ... ba" wrapping the
+// negated phrase, never a suffix or a
+// single preposed word ("ba mai kyau
+// ba", it is not good; "mace ba mai
+// kyau ba", the woman is not good;
+// "mace ba ta yin karya ba", the
+// woman does not lie; "ba ni da farin
+// ciki", I am not happy), no person
+// is "babu mutum" (there is no
+// person, from "babu", there is not),
+// the hedge is "ban gane ba" (I do
+// not understand), refusal is the
+// negated want "ba na so kwata-kwata"
+// (I do not want at all, from "ba na
+// so", I do not want), and a repeat
+// puts "sake" (again) BEFORE the
+// verb, so a repeat is "ina so in
+// sake ganin ana" (I want to see Ana
+// again, from "ganin", seeing) or
+// "ina so in sake magana da ana" (I
+// want to talk with Ana again, from
+// "magana", talk, and "da", with) or
+// bare "mu sake haduwa" (let us meet
+// again) / "mu sake magana", and a
+// decline wraps the want in the
+// negation frame: "ba na so in sake
+// ganin ana ba" / "ba na so in sake
+// magana da ana ba", goodbye is "sai
+// an jima" or "sai gobe" (see you
+// tomorrow), "na yi farin cikin
+// haduwa da kai" (pleased to meet
+// you -- guarded first, so it is a
+// greeting, not praise), "na gode
+// sosai, sai an jima" thanks and
+// goodbye, the hello "sannu" is
+// guarded, and the clause linker is
+// "amma" (but), so a captured name is
+// one or two full Unicode tokens,
+// matched literally and only that
+// name: "jose" is never read as
+// "karya" (lying), declining "robin"
+// never declines "rob", and an
+// internal hyphen is part of the
+// name, so declining "alpha-beta"
+// never declines "beta" (or "alpha")
+// alone. Guards run first: goodbye
+// ("sai an jima" is goodbye, not a
+// repeat; "na gode sosai, sai an
+// jima" is thanks and goodbye), the
+// hello, a hedge ("ban gane ba, mu
+// sake haduwa", I do not understand)
+// and a negated negative ("ba ni da
+// ciwo", "mace ba ta yin karya ba")
+// stay unread, matching the English
+// readers; a hedge prefix before a
+// meet-again cue never sets again,
+// the hedge consumes its repeat cue
+// for a named counterpart exactly as
+// for an unnamed one, never swallows
+// a negated decline, and stops at a
+// clause boundary, so "ban gane ba,
+// amma mu sake haduwa" still reads as
+// a yes. A negated meet-again, with
+// any refusal frame ("ba na so in
+// sake ganin ta ba", "ba na so in
+// sake magana da mace ba", "ba na so
+// kwata-kwata"), is a decline, never
+// an again, and is matched before the
+// generic fallback, so praise plus
+// refusal still declines and
+// declining ana never declines marko.
+// Praise and dislike stay anchored to
+// the meeting or the person, and the
+// unrelated-subject guard runs before
+// any generic reading: the language
+// as subject with a feedback
+// adjective ("harshe mai kyau" /
+// "harshe ba mai kyau ba", "abinci
+// mai kyau") is not counterpart
+// sentiment, and neither are food
+// ("abinci"), the moon ("wata"), a
+// flower ("fure"), a house ("gida",
+// "mace abinci gida mai kyau") or its
+// people, the morning greeting
+// ("barka da safiya"), and the
+// language or a parent ("ba na so in
+// sake ganin uwa ba", kin "uwa"
+// mother and "uba" father, or the
+// affirmative "ina so in sake ganin
+// uwa") never flips the counterpart
+// on file. Chemistry praise ("muna da
+// farin ciki", glad together)
+// rewrites to "really enjoyed", never
+// "we clicked", which the again
+// reader reads as a repeat. A body
+// with no Hausa marker is left
+// untouched. Word boundaries are
+// Unicode lookarounds, since the
+// ASCII boundary never fires around
+// accented letters.
+const HAU_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:hausa|na gode sosai, sai an jima|barka da safiya|sannu|na yi farin cikin haduwa da kai|sai gobe|sai an jima|ba mu da farin ciki|ba ni da farin ciki|muna da farin ciki|ina da farin ciki|ba ni da lafiya|ba ni da ciwo|ba mai kyau ba|ina so|ba na so|mu sake haduwa|mu sake magana|babu mutum|ban gane ba|mace|abinci|wata|fure|ciwo|mutane|amma|safiya|sauki|kyakkyawa|magana|kyau|sosai|karya|farin ciki|zafi|sake)(?![\p{L}\p{M}])/u;
+const HAU_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const HAU_NAME_STOP = String.raw`(?:uwa|uba|harshe|abinci|wata|fure|gida|sai an jima|sai gobe|amma|ganin|magana|sake|ba|mace|sosai|kyau|karya|kyakkyawa|farin|ciki|cikin|mai|ban|gane|na|gode|safiya|barka|sannu|kai|haduwa|yi|kadan|kwata-kwata|lafiya|ciwo|zafi|sauki|wahala|babu|mutum|mutane|ta|ina|muna|mu|in|so|da|gaske|akwai|tana|yin)`;
+const HAU_NAME = String.raw`(?<name>(?!${HAU_NAME_STOP}(?![\p{L}\p{M}]))${HAU_WORD}(?: (?!${HAU_NAME_STOP}(?![\p{L}\p{M}]))${HAU_WORD})?)`;
+const HAU_GUARDED_NAME = String.raw`(?:(?!${HAU_NAME_STOP}(?![\p{L}\p{M}]))${HAU_WORD}(?: (?!${HAU_NAME_STOP}(?![\p{L}\p{M}]))${HAU_WORD})?)`;
+const HAU_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])ba na so in sake ganin ${HAU_NAME} ba(?![\p{L}\p{M}])`,
+  "gu",
+);
+const HAU_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])ba na so in sake magana da ${HAU_NAME} ba(?![\p{L}\p{M}])`,
+  "gu",
+);
+const HAU_REPEAT_CUE = String.raw`(?:ina so in sake magana da ${HAU_GUARDED_NAME}|ina so in sake ganin ${HAU_GUARDED_NAME}|ina so in sake magana da mace|mu sake haduwa|mu sake magana)`;
+const HAU_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Goodbye is not a repeat: "sai an jima"
+  // reads as "thanks", which the again reader
+  // strips.
+  [/(?<![\p{L}\p{M}])na gode sosai, sai an jima(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])sai an jima(?![\p{L}\p{M}])/gu, "thanks"],
+  [/(?<![\p{L}\p{M}])sai an jima(?![\p{L}\p{M}])/gu, "thanks"],
+  [/(?<![\p{L}\p{M}])sai gobe(?![\p{L}\p{M}])/gu, "thanks"],
+  // "Na yi farin cikin haduwa da kai" (glad
+  // to meet you) is a greeting, not a repeat.
+  [/(?<![\p{L}\p{M}])na yi farin cikin haduwa da kai(?![\p{L}\p{M}])/gu, "thanks"],
+  // The hello "sannu" is a greeting,
+  // not praise.
+  [/(?<![\p{L}\p{M}])sannu(?![\p{L}\p{M}])/gu, "it was noted"],
+  // The morning greeting is not praise.
+  [/(?<![\p{L}\p{M}])barka da safiya(?![\p{L}\p{M}])/gu, "it was noted"],
+  // A hedge about repeating is not a yes, named
+  // or unnamed: a hedge prefix before a
+  // meet-again cue consumes its repeat cue
+  // within its own clause, stopping at a
+  // contrast-clause boundary ("amma") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])ban gane ba,? ${HAU_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${HAU_REPEAT_CUE},? amma ban gane ba(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A parent never flips the counterpart on
+  // file, as object of a decline or of an
+  // affirmative repeat.
+  [/(?<![\p{L}\p{M}])ba na so in sake ganin (?:uwa|uba) ba(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ina so in sake ganin (?:uwa|uba)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ba na so in sake magana da (?:uwa|uba) ba(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ina so in sake magana da (?:uwa|uba)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:ba na so in sake ganin harshe ba|ina so in sake ganin harshe)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:ba na so in sake magana da fure ba|ina so in sake magana da fure)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])magana mai wahala(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])magana mai sauki(?: sosai)?(?![\p{L}\p{M}])/gu, "easy to talk"],
+  // Unrelated subjects stay unread: the language as
+  // subject with a feedback adjective
+  // ("harshe mai kyau" / "harshe ba mai kyau ba
+  //", "abinci mai kyau"), food, the moon,
+  // a house or its people is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])(?:harshe|fure|abinci|wata|gida) (?:mai kyau sosai|mai kyau|mai farin ciki|ba mai kyau ba)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:harshe|fure|abinci|wata|gida) ba mai kyau ba(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])mace abinci gida (?:mai kyau sosai|mai kyau)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])mace abinci gida ba mai kyau ba(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the food, writing or flower is not
+  // praise of the counterpart: the object guard
+  // runs before any generic reading, for
+  // dislike as for praise.
+  [/(?<![\p{L}\p{M}])(?:abinci|harshe|wata|fure) mai kyau(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:abinci|harshe|wata|fure) ba mai kyau ba(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape
+  // the negation reader reads.
+  [/(?<![\p{L}\p{M}])ba ni da ciwo(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])mace ba ta yin karya ba(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again
+  // reads again=false, never again=true, and a
+  // named decline declines only that name.
+  [HAU_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [HAU_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:ba na so in sake ganin mace ba|ba na so in sake ganin ta ba)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:ba na so in sake magana da mace ba|ba na so in sake magana ba)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ba na so in sake ganin ta ba(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ba na so in sake magana ba(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ba na so kwata-kwata(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common,
+  // not my type. Negated positives run before
+  // the positive forms they contain.
+  [/(?<![\p{L}\p{M}])babu mutum(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])mutane kadan(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])ba mu da farin ciki(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])mace ba mai kyau ba(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])mace (?:tana yin karya sosai|tana yin karya)(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:ba mai kyau ba kwata-kwata|ba mai kyau ba)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  [/(?<![\p{L}\p{M}])ba ni da farin ciki(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  // Negative: awkward, uncomfortable, painful,
+  // meh. Bare adjectives stay anchored to the
+  // meeting or the person, so a morning sun
+  // ("safiya") or a house never reads, and
+  // the language-subject guard above runs before
+  // the bare awkward form.
+  [/(?<![\p{L}\p{M}])(?:ba ni da lafiya kwata-kwata|ba ni da lafiya)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:ba ni da lafiya kwata-kwata|ba ni da lafiya)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:akwai zafi sosai|akwai zafi)(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])mai kyau kadan(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise
+  // of the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which
+  // the again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])muna da farin ciki(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:ina da farin ciki sosai|ina da farin ciki)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:mace mai kyau sosai|mace mai kyau)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:mace mai farin ciki sosai|mace mai farin ciki)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:mace mai kyau da gaske|mai kyau da gaske)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:mai kyau sosai|mai kyau)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:mace kyakkyawa sosai|mace kyakkyawa)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting,
+  // or doing it again. Named forms first, then
+  // the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${HAU_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function hausaFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!HAU_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(HAU_NAMED_DECLINE_SEE, keep);
+    out = out.replace(HAU_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of HAU_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1596,7 +1916,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = hausaFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1649,7 +1969,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = hausaFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
