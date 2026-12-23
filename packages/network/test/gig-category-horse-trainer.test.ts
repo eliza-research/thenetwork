@@ -172,3 +172,11 @@ test("a horse trainer gig reads as labor_moving like a welder gig", () => {
   expect(isGigCommand("need a horse-trainer in Brooklyn, $50/hr")).toBe(true);
   expect(isGigCommand("Need a horse trainer?")).toBe(false);
 });
+
+test("start-command horse trainer lessons/classes do not set the category", () => {
+  expect(parseGigPosting("need a horse trainer lessons in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("need horse trainers class in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("hiring a horse trainer classes in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("need a horse trainer in Brooklyn, $50/hr").category).toBe("labor_moving");
+});
+
