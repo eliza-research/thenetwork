@@ -144,3 +144,10 @@ test("a declutterer gig reads as labor_moving like a cleaner gig", () => {
   expect(parseGigPosting("post a gig: decluttering today is not needed").category).toBe(undefined);
   expect(parseGigPosting("post a gig: a declutterer on site isn't needed").category).toBe(undefined);
 });
+
+test("audience-only declutterers are stripped from requested text", () => {
+  expect(parseGigPosting("post a gig: need a helper for two declutterers in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a tutor to help two declutterers in Brooklyn, $50/hr")).toMatchObject({"category": "tutoring"});
+  expect(parseGigPosting("post a gig: need a declutterer in Brooklyn, $50/hr").category).toBe("labor_moving");
+});
+
