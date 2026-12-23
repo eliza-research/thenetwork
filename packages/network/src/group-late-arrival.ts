@@ -54,6 +54,10 @@ function normalizeLateArrivalWords(body: string): string {
     .replace(LATE_QUARTER_HOURS_RX, (_, hours: string) => String(Number(hours) + 0.25))
     .replace(/\bthree[-\s]+quarters?(?:\s+of\s+an?)?[-\s]+(?:hours?|hrs?)\b/gi, "45 minutes")
     .replace(/\b(?:a\s+)?quarter(?:\s+of\s+an?)?[-\s]+(?:hours?|hrs?)\b/gi, "15 minutes")
+    // A minimizer ("running just/only 5 minutes late", "just running late") states the
+    // same certain late arrival as the about/like/a-little forms the grammar already
+    // reads; it only scales the amount, so drop it before the amount/late word.
+    .replace(/\b(?:just|only)\s+(?=(?:about\s+|like\s+)?(?:\d|half\b|an?\b|a few\b|late\b|running\b|delayed\b))/gi, "")
     .replace(/\bstuck\s+in\s+traffic(?:\s*,?\s+running\s+late)?\b/i, "delayed")
     .replace(/\bby\s+(?:about|like)\s+/i, "by ")
     .replace(/\bbehind\s+by\s+(?=\d|half|an?\s+(?:hours?|hrs?)|a\s+few)/i, "behind schedule by ")
