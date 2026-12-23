@@ -1,6 +1,5 @@
 import { describe, expect, test } from "vitest";
 import { assemble } from "./prerender.ts";
-import type { AppKey } from "../../packages/core/src/generated/brandIdentity.ts";
 
 const BASE_TEMPLATE = [
   "<!doctype html>",
@@ -18,7 +17,7 @@ const BASE_TEMPLATE = [
 describe("prerender assemble hardening", () => {
   test("strips module scripts and modulepreload links even when attributes precede type/rel, while preserving non-module scripts", () => {
     const out = assemble(BASE_TEMPLATE, {
-      brandId: "love" as AppKey,
+      brandId: "love",
       head: "<title>Test</title>",
       rootAttributes: ' data-page="privacy"',
       html: "<main>Privacy</main>",
@@ -32,7 +31,7 @@ describe("prerender assemble hardening", () => {
 
   test("preserves module scripts and modulepreload links when script is enabled", () => {
     const out = assemble(BASE_TEMPLATE, {
-      brandId: "love" as AppKey,
+      brandId: "love",
       head: "<title>Test</title>",
       rootAttributes: "",
       html: "<main>Home</main>",
@@ -57,7 +56,7 @@ describe("prerender assemble hardening", () => {
       "</html>",
     ].join("\n");
     const out = assemble(templateWithDataAttrs, {
-      brandId: "love" as AppKey,
+      brandId: "love",
       head: "<title>Test</title>",
       rootAttributes: "",
       html: "<main>Safe</main>",
@@ -72,7 +71,7 @@ describe("prerender assemble hardening", () => {
 
   test("escapes HTML attribute metacharacters in data-brand", () => {
     const out = assemble(BASE_TEMPLATE, {
-      brandId: 'love" onload="alert(1)' as unknown as AppKey,
+      brandId: 'love" onload="alert(1)' as unknown as Parameters<typeof assemble>[1]["brandId"],
       head: "",
       rootAttributes: "",
       html: "<main>Safe</main>",
