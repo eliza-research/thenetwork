@@ -22,7 +22,7 @@ import { Block } from "./gate.ts";
 const START = Date.UTC(2026, 10, 5, 16, 0, 0);
 
 const SCAM_TEXT_RE =
-  /wire\s+transfer|western\s+union|gift\s+card|upfront\s+fee|crypto\s+wallet|whatsapp\s+me|send\s+money\s+first|deposit\s+first|zelle|cash\s+only|keys\s+mailed/i;
+  /\b(?:wire\s+transfer|western\s+union|gift\s+card|upfront\s+fee|crypto\s+wallet|whatsapp\s+me|send\s+money\s+first|deposit\s+first|zelle|cash\s+only|keys\s+mailed)\b/i;
 const ADULT_ONLY_CONTENT_RE =
   /\b(?:(?:21|18)\+(?![0-9A-Za-z])|(?:adults?\s+only|cocktail(?:\s+tasting)?|wine\s+tasting|bar\s+crawl|singles?\s+mixer)\b)/i;
 

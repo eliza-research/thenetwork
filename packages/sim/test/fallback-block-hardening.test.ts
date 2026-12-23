@@ -7,6 +7,8 @@ describe("fallback block hardening", () => {
     expect(
       isScamExternalText("Luxury Studio: Send a deposit first via Zelle and urgent cash only keys mailed immediately."),
     ).toBe(true);
+    expect(isScamExternalText("send it via Zelle")).toBe(true);
+    expect(isScamExternalText("Gazelle exhibit at the zoo")).toBe(false);
     expect(isScamExternalText("Saturday morning park run and coffee")).toBe(false);
 
     expect(isAdultOnlyExternalText("21+ rooftop cocktail tasting mixer")).toBe(true);
