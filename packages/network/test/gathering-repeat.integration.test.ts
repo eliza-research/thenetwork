@@ -95,3 +95,15 @@ test("a changed gathering consent version is refused after restart and cannot cr
   expect(w.net.exportState().opps.filter(opp => opp.id === id)).toHaveLength(1);
   expect(w.mark()).toBe(before);
 });
+
+test("a record ageConflict on either gathering member blocks the repeat pair until it clears", async () => {
+  const w = await world(holdEveryItem.inline);
+  const id = gatheringRepeatOppId(source);
+  w.members.find(m => m.id === "a")!.ageConflict = true;
+  w.net.setGatheringRepeatSources([source]);
+  w.net.queueGatheringRepeats();
+  expect(w.net.exportState().opps.filter(opp => opp.id === id)).toHaveLength(0);
+  w.members.find(m => m.id === "a")!.ageConflict = false;
+  w.net.queueGatheringRepeats();
+  expect(w.net.exportState().opps.filter(opp => opp.id === id && opp.stage === "review")).toHaveLength(1);
+});

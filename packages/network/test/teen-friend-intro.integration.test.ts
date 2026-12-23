@@ -767,6 +767,8 @@ test("a record-level ageConflict stops an adult member's sends, eligibility, man
   expect(w.net.gatheringPriorityEvidence(now).map(e => e.memberId).sort()).toEqual(["a31", "a32"]);
   expect([...w.net.gatheringGroupingEvidence(["a30", "a31", "a32"], now).members].sort()).toEqual(["a31", "a32"]);
   expect(w.net.packInput(now).members.some(m => m.id === "a30")).toBe(false);
+  // Gathering outreach reads the record conflict directly, not only the member copy a sync folded in.
+  expect(w.net.askReviewedGatheringInvitation("a30", "gathering-conflict-during", "A gathering you may like.")).toBe(false);
 
   // The conflict is persisted into exported state, so stored-state rechecks (which never reload
   // the platform record) also read a30 as not an adult.
@@ -829,4 +831,33 @@ test("a matured verified-browser signup minor stays restricted when the platform
   expect(w.net.exportState().members.find(m => m.id === "z17")?.minor).toBe(false);
   expect(w.net.eligible("z17")).toBe(true);
   expect(w.net.recipientPolicy("z17", "probe", { about: ["a30"] })).toEqual({ ok: true });
+});
+
+test("a record ageConflict also removes a teen-admitted member from eligibility until it clears", async () => {
+  const w = world(["t16", "t17"]);
+  await w.onboard("t16", "t17");
+  expect(w.net.eligible("t16")).toBe(true);
+  // teenReady treats any age doubt as unready, so the eligible() teen exception cannot rescue a
+  // member whose platform birth readings conflict; this pins that combination as deliberate.
+  w.members.find(m => m.id === "t16")!.ageConflict = true;
+  expect(w.net.eligible("t16")).toBe(false);
+  expect(w.net.recipientPolicy("t16", "probe", { about: ["t17"] })).toEqual({ ok: false, reason: "minor" });
+  w.members.find(m => m.id === "t16")!.ageConflict = false;
+  expect(w.net.eligible("t16")).toBe(true);
+});
+
+test("a staff clear does not override a still-open record ageConflict", async () => {
+  const w = world(["a30", "a31"], { plans: false, app: "ntwrk" }, friendSeeker);
+  await w.onboard("a30", "a31");
+  w.members.find(m => m.id === "a30")!.ageConflict = true;
+  const st = w.net.exportState();
+  st.members.find(m => m.id === "a30")!.minorSignal = true;
+  w.net.importState(st);
+  expect(w.net.clearMinorSignal("a30", "safety-s", "checked id")).toEqual({ ok: true });
+  // The clear resets the member-side flags, but the platform record still conflicts, so the next
+  // sync re-imposes it: the clear is not an override of the record.
+  expect(w.net.eligible("a30")).toBe(false);
+  expect(w.net.exportState().members.find(m => m.id === "a30")?.ageConflict).toBe(true);
+  w.members.find(m => m.id === "a30")!.ageConflict = false;
+  expect(w.net.eligible("a30")).toBe(true);
 });
