@@ -103,6 +103,9 @@ test("a steamroller operator gig reads as labor_moving like a welder gig", () =>
   expect(parseGigPosting("post a gig: need steamrollingx in Brooklyn, $50/hr").category).toBe(undefined);
   expect(parseGigPosting("post a gig: need a steamroller in Brooklyn, $50/hr").category).toBe(undefined);
   expect(parseGigPosting("post a gig: need an operator in Brooklyn, $50/hr").category).toBe(undefined);
+  expect(parseGigPosting("post a gig: need a helper in Brooklyn, $50/hr, steamroller operators on site are not needed").category).toBe(undefined);
+  expect(parseGigPosting("post a gig: need a helper in Brooklyn, $50/hr, steamroller operators tomorrow are not needed").category).toBe(undefined);
+  expect(parseGigPosting("post a gig: need a helper in Brooklyn, $50/hr, steamroller operators this weekend are not required").category).toBe(undefined);
   expect(isGigCommand("need a steamroller operator in Brooklyn, $50/hr")).toBe(true);
   expect(isGigCommand("need steamroller operators in Brooklyn, $50/hr")).toBe(true);
   expect(isGigCommand("looking for steam-roller-operators in Brooklyn, $50/hr")).toBe(true);
