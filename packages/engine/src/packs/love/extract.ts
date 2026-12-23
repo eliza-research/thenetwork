@@ -479,9 +479,9 @@ const DECADE_WORD: Record<string, number> = {
 const decadeOf = (token: string): number => DECADE_WORD[token] ?? Number(token.replace(/'?s$/, ""));
 const DECADE_TOKEN = "(?:20|30|40|50|60|70|80|90)'?s|twenties|thirties|forties|fifties|sixties|seventies|eighties|nineties";
 const DECADE = `(?:(early|mid|late)[\\s-]*)?(${DECADE_TOKEN})`;
-const DECADE_PAIR_RX = new RegExp(`\\b(early|mid|late)\\s*(?:-|to|or|and|through|thru|–|\\/|til|till|~)\\s*(early|mid|late)\\s+(${DECADE_TOKEN})(?![a-z])`);
-const DECADE_RANGE_RX = new RegExp(`\\b${DECADE}(?:\\s*(?:-|to|or|and|through|thru|–|\\/|til|till|~)\\s*${DECADE})?(?![a-z])`);
-const NUM_DECADE_RX = new RegExp(`(?<![\\d.$])(\\d{2})\\s*(?:-|to|or|and|through|thru|–|\\/|til|till|~)\\s*${DECADE}(?![a-z])|\\b${DECADE}\\s*(?:-|to|or|and|through|thru|–|\\/|til|till|~)\\s*(\\d{2})(?![\\d']|\\s*s\\b)`);
+const DECADE_PAIR_RX = new RegExp(`\\b(early|mid|late)\\s*(?:-|to|or|and|through|thru|–|\\/|till|til|~)\\s*(early|mid|late)\\s+(${DECADE_TOKEN})(?![a-z])`);
+const DECADE_RANGE_RX = new RegExp(`\\b${DECADE}(?:\\s*(?:-|to|or|and|through|thru|–|\\/|till|til|~)\\s*${DECADE})?(?![a-z])`);
+const NUM_DECADE_RX = new RegExp(`(?<![\\d.$])(\\d{2})\\s*(?:-|to|or|and|through|thru|–|\\/|till|til|~)\\s*${DECADE}(?![a-z])|\\b${DECADE}\\s*(?:-|to|or|and|through|thru|–|\\/|till|til|~)\\s*(\\d{2})(?![\\d']|\\s*s\\b)`);
 const RANGE_CTX = /\b(?:their|his|her|range|ages?|aged|looking|lookin|into|date|dating|seeking|prefer|want|anyone|someone|somebody|people|folks|guys|girls|women|men|ladies|dudes|between|from|around|older|younger|nb|enbies|partner|ideally|preferably)\b/;
 const AFFIRMED_DECADE_PREFIX = /^\s*(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)[,!\s]+(?:in\s+their\s+|around\s+)?$/;
 const AFFIRMED_DECADE_TAIL = /^\s*(?:$|[,!.?]|(?:instead|please|thanks|thank you|only)\b)/;
@@ -496,7 +496,7 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     asked === undefined && AFFIRMED_DECADE_PREFIX.test(text.slice(0, start)) && AFFIRMED_DECADE_TAIL.test(text.slice(end));
   for (const s of sentences(t)) {
     const isBare = asked === "ageRange" || /^\s*(?:like\s+|maybe\s+|prob(?:ably)?\s+|around\s+|between\s+|ideally\s+|anyone\s+|anybody\s+)?\d{2}\s*(?:-|to|–)\s*\d{2}\s*(?:ish)?\s*[?!.]*\s*$/.test(whole);
-    for (const m of all(/(?<![\d.$:\/])(\d{2})\s*(?:-|to|thru|through|til|till|~|–|and)\s*(\d{2})(?![\d:\/])/, s.text)) {
+    for (const m of all(/(?<![\d.$:\/])(\d{2})\s*(?:-|to|thru|through|till|til|~|–|and)\s*(\d{2})(?![\d:\/])/, s.text)) {
       if (/\band\b/.test(m[0]) && !directTypoRange && !/\bbetween\s*$/.test(s.text.slice(0, m.index))) continue;
       if (RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) continue;
       if (negated(s.text, m.index, 2) && !/\bno,?\s*$/.test(s.text.slice(0, m.index))) continue;
@@ -532,7 +532,10 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length)) continue;
       if (negated(s.text, m.index, 2)) continue;
       const a = decadeBounds(m[1], decadeOf(m[2]!));
-      const b = m[4] ? decadeBounds(m[3], decadeOf(m[4])) : a;
+      let b = m[4] ? decadeBounds(m[3], decadeOf(m[4])) : a;
+      // "and"/"or" join clauses too: "30s and 40s is too old" excludes the
+      // second decade instead of spanning to it; keep only the first.
+      if (m[4] && /\b(?:and|or)\b/.test(m[0]) && /^\s+(?:is|are|was|were|works?|seems?|feels?|sounds?)\b/.test(s.text.slice(m.index + m[0].length))) b = a;
       if (b[1] < a[0]) continue;
       if (range && range.start <= s.start + m.index && range.end >= s.start + m.index) continue;
       range = cand([Math.max(18, a[0]), b[1]] as [number, number], s, m, 0.85);

@@ -501,5 +501,12 @@ describe("love onboarding decade-range separators", () => {
     const own = extractLoveProfile([{ text: "I'm 25 and early 30s works for me", asked: "ageRange" }]);
     expect(own.age?.value).toBe(25);
     expect(own.ageRange?.value).toEqual([30, 33]);
+
+    const excludedDecade = extractLoveProfile(["looking for men in their 30s and 40s is too old"]);
+    expect(excludedDecade.ageRange?.value).toEqual([30, 39]);
+
+    const reversed = extractLoveProfile([base + "40s/20s" + tail]);
+    expect(reversed.ageRange?.value).not.toEqual([20, 49]);
+    expect(reversed.ageRange?.value).not.toEqual([40, 29]);
   });
 });
