@@ -1581,6 +1581,319 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Navajo (Diné bizaad, the Southern
+// Athabaskan language of the Navajo
+// Nation) counterpart feedback, read
+// from one table: every cue is
+// rewritten to the canonical English
+// shape the readers below already
+// read, so "ayóo nizhóní", "saad shił
+// nizhóní", "diné ádin", "doo shił
+// yá'át'ééh da", "t'áá hwó'ají
+// t'éego" and "doo ana t'áá hwó'ají
+// t'éego da" land in the same
+// positive / negative / again /
+// decline states as their English
+// forms. The text is NFC normalized
+// first and runs of whitespace
+// collapse to one space, so a
+// double-spaced decline still
+// declines, while the space inside a
+// two-word name is kept. Tone marks,
+// nasal hooks and the glottal stop
+// are read as written (nizhóní,
+// áłts'íísí, yá'át'ééh), as in the
+// standard orthography.
+// Forms are checked against Young
+// and Morgan, The Navajo Language: A
+// Grammar and Colloquial Dictionary
+// (rev. ed. 1987), the Navajo Talking
+// Dictionary (Swarthmore, from Young
+// and Morgan), Fernald's Navajo
+// negation chapter, and Omniglot's
+// Navajo phrases: yá'át'ééh hello /
+// it is good, yá'át'ééh abíní good
+// morning, ahéhee' thank you, t'áá
+// íiyisíí ahéhee' thank you very
+// much, hágoónee' goodbye, yiską́ągo
+// índa see you tomorrow, nizhóní
+// beautiful / good, ayóo very (ayóo
+// nizhóní, very good), t'áá íiyisíí
+// really / truly, shił nizhóní I
+// like it (shił, with me), nihił
+// nizhóní we like it, asdzáán woman,
+// hózhó beauty / harmony (asdzáán
+// bił hózhó, harmony is with her),
+// saad word / language / talk (saad
+// shił nizhóní, talk pleases me),
+// bizaad language (Diné bizaad),
+// ch'iyaán food, tł'éhonaa'éí moon,
+// ch'ilátah hózhóón flower, hooghan
+// house, shimá my mother, shizhé'é
+// my father, nisin I want / think,
+// nááná again / encore, t'áá hwó'ají
+// t'éego see you again / until we
+// meet again, ndi but, doo
+// ndiists'a' da I do not understand,
+// diné person / people, ádin none /
+// there is none (diné ádin, no
+// person), áłts'íísí small / little
+// (áłts'íísí nizhóní, a little
+// good; diné áłts'íísí, few people),
+// deesdoi it is hot, nizhónígo
+// ałhééhosiilzįįd pleased to meet
+// you.
+// Grammar is Navajo's own and differs
+// from Hausa mai kyau sosai / ba ...
+// ba frame / sake preposed, Igbo oma
+// nke ukwuu / -ghi suffix / ozo
+// postposed, Yoruba dara pupo / ko
+// preposed / tun preposed, Tongan
+// lelei aupito / oku ikai ke / e toe
+// hau and Samoan matua / e le / toe
+// feiloai: the intensifier "ayóo"
+// (very) stands BEFORE the adjective
+// ("ayóo nizhóní", very good;
+// "asdzáán ayóo nizhóní") and "t'áá
+// íiyisíí" (really) precedes it too
+// ("t'áá íiyisíí nizhóní"), liking is
+// "shił nizhóní" (it is good with
+// me, I like it) and shared liking
+// "nihił nizhóní" (we like it),
+// sickness is "doo shił yá'át'ééh
+// da" (it is not good with me, I am
+// not well), negation is the
+// discontinuous frame "doo ... da"
+// wrapping the verb or phrase, never
+// a suffix or a single preposed word
+// ("doo nizhóní da", it is not good;
+// "asdzáán doo nizhóní da", the woman
+// is not good; "doo shił nizhóní
+// da", I do not like it), no person
+// is "diné ádin" (person, none),
+// refusal is the negated want "ayóo
+// doo nisin da" (I very much do not
+// want, from "nisin", I want), the
+// hedge is "doo ndiists'a' da" (I do
+// not understand), and a repeat is
+// the set phrase "t'áá hwó'ají
+// t'éego" (see you again) or "nááná
+// nisin" (again, I want), so a repeat
+// is "ana t'áá hwó'ají t'éego" (Ana,
+// see you again, the name before the
+// phrase, verb-final order) or "ana
+// bił saad nááná nisin" (with Ana,
+// talk again I want, from "bił", with
+// her, "saad", talk, and "nisin", I
+// want), and a decline wraps the
+// whole cue in the negation frame:
+// "doo ana t'áá hwó'ají t'éego da" /
+// "doo ana bił saad nááná nisin da",
+// goodbye is "hágoónee'" or "yiską́ągo
+// índa" (see you tomorrow),
+// "nizhónígo ałhééhosiilzįįd"
+// (pleased to meet you -- guarded
+// first, so it is a greeting, not
+// praise), "t'áá íiyisíí ahéhee',
+// hágoónee'" thanks and goodbye, the
+// hello "yá'át'ééh" is guarded, and
+// the clause linker is "ndi" (but),
+// so a captured name is one or two
+// full Unicode tokens, matched
+// literally and only that name:
+// "jose" is never read as "nizhóní"
+// (good), declining "robin" never
+// declines "rob", and an internal
+// hyphen is part of the name, so
+// declining "alpha-beta" never
+// declines "beta" (or "alpha") alone.
+// Guards run first: goodbye
+// ("hágoónee'" is goodbye, not a
+// repeat; "t'áá íiyisíí ahéhee',
+// hágoónee'" is thanks and goodbye),
+// the hello, a hedge ("doo
+// ndiists'a' da, t'áá hwó'ají
+// t'éego", I do not understand) and a
+// negated negative ("doo deesdoi da",
+// "doo áłts'íísí da") stay unread,
+// matching the English readers; a
+// hedge prefix before a meet-again
+// cue never sets again, the hedge
+// consumes its repeat cue for a named
+// counterpart exactly as for an
+// unnamed one, never swallows a
+// negated decline, and stops at a
+// clause boundary, so "doo ndiists'a'
+// da, ndi t'áá hwó'ají t'éego" still
+// reads as a yes. A negated
+// meet-again, with any refusal frame
+// ("doo t'áá hwó'ají t'éego da", "doo
+// asdzáán bił saad nááná nisin da",
+// "ayóo doo nisin da"), is a decline,
+// never an again, and is matched
+// before the generic fallback, so
+// praise plus refusal still declines
+// and declining ana never declines
+// marko. Praise and dislike stay
+// anchored to the meeting or the
+// person, and the unrelated-subject
+// guard runs before any generic
+// reading: the language as subject
+// with a feedback adjective ("bizaad
+// nizhóní" / "bizaad doo nizhóní da",
+// "ch'iyaán nizhóní") is not
+// counterpart sentiment, and neither
+// are food ("ch'iyaán"), the moon
+// ("tł'éhonaa'éí"), a flower
+// ("ch'ilátah hózhóón"), a house
+// ("hooghan", "asdzáán ch'iyaán
+// hooghan nizhóní") or its people,
+// the morning greeting ("yá'át'ééh
+// abíní"), and the language or a
+// parent ("doo shimá t'áá hwó'ají
+// t'éego da", kin "shimá" my mother
+// and "shizhé'é" my father, or the
+// affirmative "shimá t'áá hwó'ají
+// t'éego") never flips the
+// counterpart on file. Chemistry
+// praise ("nihił nizhóní", glad
+// together) rewrites to "really
+// enjoyed", never "we clicked", which
+// the again reader reads as a repeat.
+// A body with no Navajo marker is
+// left untouched. Word boundaries are
+// Unicode lookarounds, since the
+// ASCII boundary never fires around
+// accented letters.
+const NAV_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:navajo|diné bizaad|t'áá íiyisíí ahéhee', hágoónee'|yá'át'ééh abíní|nizhónígo ałhééhosiilzįįd|hágoónee'|yiską́ągo índa|doo ndiists'a' da|doo nihił nizhóní da|doo shił nizhóní da|nihił nizhóní|shił nizhóní|doo shił yá'át'ééh da|doo nizhóní da|t'áá hwó'ají t'éego|nááná nisin|diné ádin|asdzáán|ch'iyaán|tł'éhonaa'éí|ch'ilátah|hooghan|deesdoi|áłts'íísí|nizhóní|ayóo|saad|hózhó|yá'át'ééh|ahéhee'|nisin|nááná)(?![\p{L}\p{M}])/u;
+const NAV_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const NAV_NAME_STOP = String.raw`(?:shimá|shizhé'é|bizaad|ch'iyaán|tł'éhonaa'éí|ch'ilátah|hózhóón|hooghan|hágoónee'|yiską́ągo|índa|ndi|t'áá|hwó'ají|t'éego|nááná|nisin|doo|da|asdzáán|ayóo|nizhóní|hózhó|bił|shił|nihił|saad|yá'át'ééh|abíní|ahéhee'|íiyisíí|ndiists'a'|ádin|áłts'íísí|deesdoi|diné|nizhónígo|ałhééhosiilzįįd)`;
+const NAV_NAME = String.raw`(?<name>(?!${NAV_NAME_STOP}(?![\p{L}\p{M}]))${NAV_WORD}(?: (?!${NAV_NAME_STOP}(?![\p{L}\p{M}]))${NAV_WORD})?)`;
+const NAV_GUARDED_NAME = String.raw`(?:(?!${NAV_NAME_STOP}(?![\p{L}\p{M}]))${NAV_WORD}(?: (?!${NAV_NAME_STOP}(?![\p{L}\p{M}]))${NAV_WORD})?)`;
+const NAV_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])doo ${NAV_NAME} t'áá hwó'ají t'éego da(?![\p{L}\p{M}])`,
+  "gu",
+);
+const NAV_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])doo ${NAV_NAME} bił saad nááná nisin da(?![\p{L}\p{M}])`,
+  "gu",
+);
+const NAV_REPEAT_CUE = String.raw`(?:${NAV_GUARDED_NAME} bił saad nááná nisin|${NAV_GUARDED_NAME} t'áá hwó'ají t'éego|asdzáán bił saad nááná nisin|t'áá hwó'ají t'éego|nááná nisin)`;
+const NAV_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Goodbye is not a repeat: "hágoónee'"
+  // reads as "thanks", which the again reader
+  // strips.
+  [/(?<![\p{L}\p{M}])t'áá íiyisíí ahéhee', hágoónee'(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])hágoónee'(?![\p{L}\p{M}])/gu, "thanks"],
+  [/(?<![\p{L}\p{M}])yiską́ągo índa(?![\p{L}\p{M}])/gu, "thanks"],
+  // "Nizhónígo ałhééhosiilzįįd" (pleased
+  // to meet you) is a greeting, not a repeat.
+  [/(?<![\p{L}\p{M}])nizhónígo ałhééhosiilzįįd(?![\p{L}\p{M}])/gu, "thanks"],
+  // Sickness before the hello it contains:
+  // "doo shił yá'át'ééh da" is not well,
+  // never the greeting "yá'át'ééh".
+  [/(?<![\p{L}\p{M}])(?:ayóo doo shił yá'át'ééh da|doo shił yá'át'ééh da)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  // The hello "yá'át'ééh" is a greeting,
+  // not praise.
+  [/(?<![\p{L}\p{M}])yá'át'ééh(?![\p{L}\p{M}])/gu, "it was noted"],
+  // The morning greeting is not praise.
+  [/(?<![\p{L}\p{M}])yá'át'ééh abíní(?![\p{L}\p{M}])/gu, "it was noted"],
+  // A hedge about repeating is not a yes, named
+  // or unnamed: a hedge prefix before a
+  // meet-again cue consumes its repeat cue
+  // within its own clause, stopping at a
+  // contrast-clause boundary ("ndi") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])doo ndiists'a' da,? ${NAV_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${NAV_REPEAT_CUE},? ndi doo ndiists'a' da(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A parent never flips the counterpart on
+  // file, as object of a decline or of an
+  // affirmative repeat.
+  [/(?<![\p{L}\p{M}])doo (?:shimá|shizhé'é) t'áá hwó'ají t'éego da(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:shimá|shizhé'é) t'áá hwó'ají t'éego(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])doo (?:shimá|shizhé'é) bił saad nááná nisin da(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:shimá|shizhé'é) bił saad nááná nisin(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:doo bizaad t'áá hwó'ají t'éego da|bizaad t'áá hwó'ají t'éego)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:doo ch'ilátah hózhóón bił saad nááná nisin da|ch'ilátah hózhóón bił saad nááná nisin)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])saad doo shił nizhóní da(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])saad (?:ayóo )?shił nizhóní(?![\p{L}\p{M}])/gu, "easy to talk"],
+  // Unrelated subjects stay unread: the language as
+  // subject with a feedback adjective
+  // ("bizaad nizhóní" / "bizaad doo nizhóní da
+  //", "ch'iyaán nizhóní"), food, the moon,
+  // a house or its people is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])(?:bizaad|ch'ilátah hózhóón|ch'iyaán|tł'éhonaa'éí|hooghan) (?:ayóo nizhóní|nizhóní|bił hózhó|doo nizhóní da)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:bizaad|ch'ilátah hózhóón|ch'iyaán|tł'éhonaa'éí|hooghan) doo nizhóní da(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])asdzáán ch'iyaán hooghan (?:ayóo nizhóní|nizhóní)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])asdzáán ch'iyaán hooghan doo nizhóní da(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the food, writing or flower is not
+  // praise of the counterpart: the object guard
+  // runs before any generic reading, for
+  // dislike as for praise.
+  [/(?<![\p{L}\p{M}])(?:ch'iyaán|bizaad|tł'éhonaa'éí|ch'ilátah hózhóón) nizhóní(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:ch'iyaán|bizaad|tł'éhonaa'éí|ch'ilátah hózhóón) doo nizhóní da(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape
+  // the negation reader reads.
+  [/(?<![\p{L}\p{M}])doo deesdoi da(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])doo áłts'íísí da(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again
+  // reads again=false, never again=true, and a
+  // named decline declines only that name.
+  [NAV_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [NAV_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:doo asdzáán t'áá hwó'ají t'éego da|doo t'áá hwó'ají t'éego da)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:doo asdzáán bił saad nááná nisin da|doo nááná nisin da)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])doo t'áá hwó'ají t'éego da(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])doo nááná nisin da(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])ayóo doo nisin da(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common,
+  // not my type. Negated positives run before
+  // the positive forms they contain.
+  [/(?<![\p{L}\p{M}])diné ádin(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])diné áłts'íísí(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])doo nihił nizhóní da(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])asdzáán (?:ayóo )?doo nizhóní da(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:ayóo doo nizhóní da|doo nizhóní da)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  [/(?<![\p{L}\p{M}])doo shił nizhóní da(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  // Negative: awkward, uncomfortable, painful,
+  // meh. Bare adjectives stay anchored to the
+  // meeting or the person, so a morning sun
+  // ("abíní") or a house never reads, and
+  // the language-subject guard above runs before
+  // the bare awkward form.
+  [/(?<![\p{L}\p{M}])(?:ayóo deesdoi|deesdoi)(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])áłts'íísí nizhóní(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise
+  // of the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which
+  // the again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])nihił nizhóní(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:ayóo shił nizhóní|shił nizhóní)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])asdzáán (?:ayóo nizhóní|nizhóní)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])asdzáán (?:ayóo bił hózhó|bił hózhó)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:asdzáán t'áá íiyisíí nizhóní|t'áá íiyisíí nizhóní)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:ayóo nizhóní|nizhóní)(?![\p{L}\p{M}])/gu, "it was great"],
+  // Meeting again: a repeat, another meeting,
+  // or doing it again. Named forms first, then
+  // the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${NAV_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function navajoFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!NAV_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(NAV_NAMED_DECLINE_SEE, keep);
+    out = out.replace(NAV_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of NAV_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1596,7 +1909,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = navajoFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1649,7 +1962,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = navajoFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
