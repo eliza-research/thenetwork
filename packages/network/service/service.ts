@@ -7317,7 +7317,10 @@ export class NetworkService implements RuntimeHost {
               runtime: rt,
               age: effectiveForApp,
             }, sharedBase);
-            for (const domain of defaultDomainsForBrand(app.id, effectiveForApp)) {
+            // Rejoining one app re-enables only that app's own lane. The Network
+            // has no lane of its own, so its members keep the lanes they chose;
+            // brand defaults must not flip never-selected lanes on.
+            for (const domain of defaultDomainsForBrand(app.id, effectiveForApp).filter(d => d === APP_TO_DOMAIN[app.id])) {
               await this.people.setMemberDomain({ personId: person.id, domain, enabled: true, originBrand: app.id, source: "inbound_rejoin", at: t });
             }
             if (laneDraft) {
@@ -7420,7 +7423,7 @@ export class NetworkService implements RuntimeHost {
               runtime: rt,
               age: effectiveForApp,
             }, sharedBase);
-            for (const domain of defaultDomainsForBrand(app.id, effectiveForApp)) {
+            for (const domain of defaultDomainsForBrand(app.id, effectiveForApp).filter(d => d === APP_TO_DOMAIN[app.id])) {
               await this.people.setMemberDomain({ personId: person.id, domain, enabled: true, originBrand: app.id, source: "inbound_lane_consent", at: t });
             }
             if (laneDraft) {
@@ -7691,7 +7694,11 @@ export class NetworkService implements RuntimeHost {
       await this.people.disableMemberDomains(who.id, ["love", "career"], "age_lowered", t);
     }
     if (welcomed.phase !== "JoinedWithLookingFor") {
-      for (const domain of defaultDomainsForBrand(app.id, effectiveJoinAge)) {
+      // A member who already has another app keeps their chosen lanes; only a
+      // first membership takes the brand defaults.
+      const onboardingDomains = defaultDomainsForBrand(app.id, effectiveJoinAge)
+        .filter(d => others.length === 0 || d === APP_TO_DOMAIN[app.id]);
+      for (const domain of onboardingDomains) {
         await this.people.setMemberDomain({ personId: who.id, domain, enabled: true, originBrand: app.id, source: "onboarding", at: t });
       }
     }

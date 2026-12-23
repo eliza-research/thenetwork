@@ -861,6 +861,57 @@ describe.skipIf(!pgAvailable)("local QA Postgres end-to-end regressions", () => 
     }
   });
 
+  test("rejoining The Network preserves the lanes the member chose and never enrolls unrequested apps", async () => {
+    const h = await createWebhookHarness("qa_network_rejoin_lanes", { useRealBlooioQueue: true });
+    try {
+      // Sibling path: a Career-only member who adds The Network through the
+      // lane-consent question ("join network" -> "yes") also keeps only the
+      // lane they chose.
+      const lanePhone = "+14155552777";
+      await h.sendSms(lanePhone, "join career");
+      await h.sendSms(lanePhone, "Blair, 1991, 10012");
+      const lanePerson = (await h.service.accounts.personFor(lanePhone))!;
+      expect((await h.service.accounts.memberDomains(lanePerson.id, lanePhone)).enabledDomains).toEqual(["career"]);
+      const laneAsk = await h.sendSms(lanePhone, "join network");
+      expect(laneAsk.result).toBe("join_asked");
+      expect((await h.sendSms(lanePhone, "yes")).result).toBe("joined");
+      expect((await h.service.accounts.memberDomains(lanePerson.id, lanePhone)).enabledDomains).toEqual(["career"]);
+      expect(await h.service.people.getMembership(lanePerson.id, "love")).toBeUndefined();
+      expect(await h.service.people.getMembership(lanePerson.id, "friendship")).toBeUndefined();
+
+      const phone = "+14155552776";
+      await h.sendSms(phone, "join network");
+      await h.sendSms(phone, "Alex, 1990, 10012");
+      await h.sendSms(phone, "work");
+      const person = (await h.service.accounts.personFor(phone))!;
+      expect((await h.service.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["career"]);
+      expect(await h.service.people.getMembership(person.id, "love")).toBeUndefined();
+      expect(await h.service.people.getMembership(person.id, "friendship")).toBeUndefined();
+
+      expect((await h.sendSms(phone, "leave network")).result).toBe("left");
+      expect((await h.sendSms(phone, "join network")).result).toBe("joined");
+
+      // spec/product/policies.md: each app membership needs its own consent.
+      // Rejoining The Network must not flip the never-selected Love and
+      // Friendship lanes on.
+      expect((await h.service.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["career"]);
+      const rows = await h.service.people.listMemberDomains(person.id);
+      expect(rows.filter(d => d.domain !== "career" && d.enabled)).toEqual([]);
+      expect(rows.some(d => d.source === "inbound_rejoin" && d.domain !== "career")).toBe(false);
+
+      const turnedOff = await h.sendSms(phone, "turn off work");
+      expect(turnedOff.replies.join("\n")).not.toContain("Love");
+      expect(turnedOff.replies.join("\n")).not.toContain("Friendship");
+      expect((await h.service.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual([]);
+      expect(await h.service.people.getMembership(person.id, "love")).toBeUndefined();
+      expect(await h.service.people.getMembership(person.id, "friendship")).toBeUndefined();
+      expect(await h.service.accounts.optedIn("love", phone)).toBe(false);
+      expect(await h.service.accounts.optedIn("friendship", phone)).toBe(false);
+    } finally {
+      await h.close();
+    }
+  });
+
   test("global STOP clears pending lane-consent maps so start + unrelated YES never bypasses explicit lane consent", async () => {
     const h = await createWebhookHarness("qa_stop_pending_cleanup", { useRealBlooioQueue: true });
     try {
