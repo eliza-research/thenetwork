@@ -179,3 +179,8 @@ test("wallpaper hanger onsite refusal and singular class guard", () => {
   expect(parseGigPosting("post a gig: three wallpaper hangers onsite aren't needed").slots).toBe(undefined);
   expect(parseGigPosting("post a gig: need a wallpaper hanger class in Brooklyn, $50/hr").category).toBe(undefined);
 });
+
+test("an audience count does not suppress a later requested count", () => {
+  expect(parseGigPosting("post a gig: need a helper for two wallpaper hangers, need 3 movers").slots).toBe(3);
+  expect(parseGigPosting("post a gig: need a helper for two ushers, need 3 movers").slots).toBe(3);
+});
