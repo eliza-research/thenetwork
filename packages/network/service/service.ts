@@ -10,7 +10,7 @@ import { SQL } from "@thenetwork/core/runtime/postgres";
 import { signCalendarToken, verifyCalendarToken } from "@thenetwork/core/runtime/calendar-token";
 import { isDeepStrictEqual } from "node:util";
 import {
-  APP_TO_DOMAIN, buildMeetupIcs, buildMemberExpectationScript, buildPostEventExternalInviteMessage, buildQualityGatedNetworkInviteScript, canonicalizeTagInput, checkChildcareOrRideshareBoundary, checkExternalEventT24Quorum, DAY, DEFAULT_MATCHMAKER_REGISTRY, DEFAULT_MODEL, dispatchLumaCancelEvent, dispatchLumaCreateEvent, dispatchLumaUpdateGuestStatus, dispatchMeetupCancelEvent, dispatchMeetupCreateEvent, dispatchMeetupPollRsvps, DOMAIN_LABELS, DOMAIN_TO_APP, evaluateOpportunityRoute, EXTERNAL_PROSPECT_QUALITY_FLOOR, externalDefaultMinInNetwork, formatAnchorOrQuorumCancel, frontierJudgeLLM, getCity, getCityIds, HOUR, isCareerDomain, isCity, isLoveDomain, isDevLoopbackUrl, isFriendshipDomain, isFrontierProvider, isFrontierReviewModel, isLoopbackHostname, isMinor, isTagAllowedInContext, judgeLLM, judgeModelOf, LAUNCH_CITIES, LeakGuard, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, privacyScopeForTag, providerKeyPresent, RealClock, recommenderLLM, scoreExternalProspect, TAG_BY_ID, timeZoneOf, UNDER_18_AGE_DECLINE, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
+  APP_TO_DOMAIN, buildMeetupIcs, buildMemberExpectationScript, buildPostEventExternalInviteMessage, buildQualityGatedNetworkInviteScript, canonicalizeTagInput, checkChildcareOrRideshareBoundary, checkExternalEventT24Quorum, DAY, DEFAULT_MATCHMAKER_REGISTRY, DEFAULT_MODEL, dispatchLumaCancelEvent, dispatchLumaCreateEvent, dispatchLumaUpdateGuestStatus, dispatchMeetupCancelEvent, dispatchMeetupCreateEvent, dispatchMeetupPollRsvps, DOMAIN_LABELS, DOMAIN_TO_APP, evaluateOpportunityRoute, EXTERNAL_PROSPECT_QUALITY_FLOOR, externalDefaultMinInNetwork, formatAnchorOrQuorumCancel, frontierJudgeLLM, getCity, getCityIds, HOUR, isCareerDomain, isCity, isLoveDomain, isDevLoopbackUrl, isFriendshipDomain, isFrontierProvider, isFrontierReviewModel, isLoopbackHostname, isMinor, isTagAllowedInContext, judgeLLM, judgeModelOf, LAUNCH_CITIES, LeakGuard, LLMBudget, localParts, MeetupIcsLeakError, normalizeLumaWebhookEvent, privacyScopeForTag, providerKeyPresent, RealClock, recommenderLLM, scoreExternalProspect, TAG_BY_ID, timeZoneOf, UNDER_18_AGE_DECLINE, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
   type City, type CityId, type Clock, type DomainId, type ExchangeSubCategory, type ExternalEventDraft, type ExternalEventSource, type ExternalProspectMemberCriteria, type ExternalProspectPlatform, type ExternalProspectRecord, type ExternalRecDomain, type ExternalRecKind, type ExternalSourcingState, type Intent, type LLM, type MemberGender, type MemberId, type MemberWorkModes, type ParticipationState, type PersonaHealthStatus, type Preferences, type StructuredTagRecord, type TagLaneContext, type VenueCategory, type VenuePriceTier, type VenueRecord, type VenueStatus,
 } from "@thenetwork/core";
 import type { BufferedTrajectoryWriter } from "@thenetwork/core/trajectory";
@@ -179,7 +179,7 @@ import {
   releaseMemberInvitationReview, storeMemberInvitation, type ReferralJoin,
 } from "@thenetwork/platform/invite-links";
 import { SeedInvitations } from "@thenetwork/platform/seed-invitations";
-import { canJoinApp, effectiveAgeAt, joinAgeCheck, lowestAge } from "@thenetwork/platform/age";
+import { ageRecordOf, canJoinApp, effectiveAgeAt, joinAgeCheck, lowestAge } from "@thenetwork/platform/age";
 import { detectKeyword as platformKeyword, isAppScopedLeaveOptOut, isGloballyStopped, keywordEvent, leaveTarget, type Keyword, resolveConsent, type ConsentEvent, type StopScope } from "@thenetwork/platform/consent";
 import { devShortcutsAllowed, isProduction, MIN_SECRET_LENGTH, platformEnv, type Env } from "@thenetwork/platform/env";
 import { keyedHash, maskPhone, normalizePhone, safeEqual } from "@thenetwork/platform/phone";
@@ -10206,19 +10206,44 @@ export class NetworkService implements RuntimeHost {
         try { ticketId = decodeURIComponent(ticketScoutPath[1]!); } catch { return json({ ok: false, error: "invalid_id" }, 400); }
         const existing = await this.meetup.getSourcingTicket(rt.app.id, ticketId);
         if (!existing) return json({ ok: false, error: "not_found" }, 404);
+        const now = this.clock.now();
         const b = (await body(req).catch(() => undefined)) as Record<string, unknown> | undefined;
         const loveApp = typeof b?.platform === "string" && b.platform.trim()
           ? b.platform.trim().toLowerCase()
           : rt.app.id === "friendship" ? "bumble-bff" : "hinge";
+        const scoutPlatformMap: Record<string, ExternalProspectPlatform> = {
+          hinge: "hinge",
+          bumble: "bumble",
+          "bumble-bff": "bumble",
+          tinder: "tinder",
+        };
+        const sourcePlatform = scoutPlatformMap[loveApp];
+        if (!sourcePlatform) return json({ ok: false, error: "invalid_platform" }, 400);
+        const scoutableStates = new Set<ExternalSourcingState>(["member_sparse", "brief_review", "scouting"]);
+        if (!scoutableStates.has(existing.state)) {
+          await this.audit.write({
+            at: now, actor: user.id, roles: user.roles, action: "scout_sourcing_ticket",
+            targetType: "case", targetId: ticketId, mode: "real", ok: false, app: rt.app.id,
+            detail: { loveApp, reason: "ticket_not_scoutable", state: existing.state },
+          });
+          return json({ ok: false, reason: "ticket_not_scoutable" }, 409);
+        }
+        if (!await this.sourcingTicketMemberEligible(rt, existing.memberId, now)) {
+          await this.audit.write({
+            at: now, actor: user.id, roles: user.roles, action: "scout_sourcing_ticket",
+            targetType: "case", targetId: ticketId, mode: "real", ok: false, app: rt.app.id,
+            detail: { loveApp, reason: "member_ineligible" },
+          });
+          return json({ ok: false, reason: "member_ineligible" }, 403);
+        }
         const limit = typeof b?.limit === "number" && b.limit > 0 ? Math.min(10, Math.floor(b.limit)) : 3;
         const assignedPersonaId = typeof b?.assignedPersonaId === "string" && b.assignedPersonaId.trim()
           ? b.assignedPersonaId.trim()
-          : "mm-default";
+          : (existing.assignedPersonaId || "mm-default");
         const feedRes = await fetch(`${mockOrigin}/love/${encodeURIComponent(loveApp)}/v1/feed?city=${encodeURIComponent(existing.city)}&limit=${limit}`);
         if (!feedRes.ok) return json({ ok: false, error: `love_feed_http_${feedRes.status}` }, 502);
         const feedJson = (await feedRes.json().catch(() => ({}))) as { profiles?: Array<Record<string, unknown>> };
         const profiles = Array.isArray(feedJson.profiles) ? feedJson.profiles : [];
-        const now = this.clock.now();
         const scouted: Array<{ prospectId: string; profileId: string; matched: boolean }> = [];
         for (const p of profiles.slice(0, limit)) {
           const statedAge = typeof p.age === "number" ? Math.floor(p.age) : 0;
@@ -10226,7 +10251,6 @@ export class NetworkService implements RuntimeHost {
           const profileId = typeof p.id === "string" ? p.id : typeof p.profileId === "string" ? p.profileId : "";
           if (!profileId) continue;
           const dedupeHash = createHash("sha256").update(`${loveApp}:${profileId}`).digest("hex");
-          const sourcePlatform = (loveApp === "bumble-bff" ? "bumble_bff" : loveApp) as ExternalProspectPlatform;
           const upsert = await this.meetup.upsertExternalProspect(rt.app.id, {
             city: existing.city,
             sourcePlatform,
@@ -10276,17 +10300,41 @@ export class NetworkService implements RuntimeHost {
         const existing = await this.meetup.getSourcingTicket(rt.app.id, ticketId);
         if (!existing) return json({ ok: false, error: "not_found" }, 404);
         const b = await body(req) as Record<string, unknown> | undefined;
-        const nextState = typeof b?.state === "string" ? b.state.trim() as ExternalSourcingState : undefined;
-        if (!nextState) return json({ ok: false, error: "state_required" }, 400);
+        const rawNextState = typeof b?.state === "string" ? b.state.trim() : "";
+        if (!rawNextState) return json({ ok: false, error: "state_required" }, 400);
+        const validSourcingStates = new Set<ExternalSourcingState>([
+          "member_sparse", "brief_review", "scouting", "prospect_qualifying", "prospect_soft_yes",
+          "pair_review_desk", "member_probed", "member_yes", "prospect_sms_optin",
+          "venue_verified_booked", "pre_brief", "active_arrival", "completed", "member_followup",
+          "quality_gate", "warm_invite", "closed",
+        ]);
+        if (!validSourcingStates.has(rawNextState as ExternalSourcingState)) {
+          return json({ ok: false, error: "invalid_state" }, 400);
+        }
+        const nextState = rawNextState as ExternalSourcingState;
         const now = this.clock.now();
+        if (nextState !== "closed" && !await this.sourcingTicketMemberEligible(rt, existing.memberId, now)) {
+          await this.audit.write({
+            at: now, actor: user.id, roles: user.roles, action: "transition_sourcing_ticket",
+            targetType: "case", targetId: existing.id, mode: "real", ok: false, app: rt.app.id,
+            detail: { from: existing.state, to: nextState, reason: "member_ineligible" },
+          });
+          return json({ ok: false, reason: "member_ineligible" }, 403);
+        }
+        const trimmedReviewItemId = typeof b?.reviewItemId === "string" && b.reviewItemId.trim()
+          ? b.reviewItemId.trim()
+          : (existing.reviewItemId?.trim() || null);
         let warmInviteScript: string | undefined;
         let warmInviteGate: Parameters<PgMeetupStore["upsertSourcingTicket"]>[1]["warmInviteGate"];
         if (nextState === "warm_invite") {
           const gateObj = b?.warmInviteGate && typeof b.warmInviteGate === "object" ? (b.warmInviteGate as Record<string, unknown>) : undefined;
-          const reviewApproved = b?.reviewApproved === true || Boolean(b?.reviewItemId ?? existing.reviewItemId);
+          const reviewApproved = b?.reviewApproved !== false && Boolean(trimmedReviewItemId);
           if (!gateObj || !reviewApproved) {
             return json({ ok: false, reason: "review_and_quality_gate_required" }, 403);
           }
+          const cityId: CityId = isCity(existing.city) ? existing.city : "nyc";
+          const localHour = localParts(now, timeZoneOf(cityId)).hour;
+          const withinSafeFollowupHours = localHour >= 9 && localHour < 20;
           const gateInput = {
             meetupCompleted: gateObj.meetupCompleted === true,
             memberAttended: gateObj.memberAttended !== false,
@@ -10304,7 +10352,7 @@ export class NetworkService implements RuntimeHost {
               : typeof gateObj.priorInviteCount === "number"
                 ? gateObj.priorInviteCount
                 : 0,
-            safeFollowupWindow: gateObj.safeFollowupWindow !== false,
+            safeFollowupWindow: gateObj.safeFollowupWindow !== false && withinSafeFollowupHours,
           };
           warmInviteGate = gateInput;
           const scriptRes = buildQualityGatedNetworkInviteScript(gateInput, {
@@ -10326,7 +10374,7 @@ export class NetworkService implements RuntimeHost {
           prospectId: typeof b?.prospectId === "string" ? b.prospectId : existing.prospectId,
           prospectDedupeHash: typeof b?.prospectDedupeHash === "string" ? b.prospectDedupeHash : existing.prospectDedupeHash,
           assignedPersonaId: typeof b?.assignedPersonaId === "string" ? b.assignedPersonaId : existing.assignedPersonaId,
-          reviewItemId: typeof b?.reviewItemId === "string" ? b.reviewItemId : existing.reviewItemId,
+          reviewItemId: trimmedReviewItemId,
           bookedOpportunityId: typeof b?.bookedOpportunityId === "string" ? b.bookedOpportunityId : existing.bookedOpportunityId,
           state: nextState,
           offAppSmsOptedIn: typeof b?.offAppSmsOptedIn === "boolean" ? b.offAppSmsOptedIn : existing.offAppSmsOptedIn,
@@ -10572,6 +10620,119 @@ export class NetworkService implements RuntimeHost {
 
   /** The console's token may name the signed-in staff member (X-Network-Staff-Id); any other token may not. */
   private reviewerOfRecord(req: Request, user: StaffUser): { user: StaffUser; actor: StepActor } { return reviewerOfRecord(req, user, this.consoleToken); }
+
+  private async sourcingTicketMemberEligible(rt: NetworkRuntime, memberId: string, nowMs: number): Promise<boolean> {
+    return rt.scoped(async tx => {
+      await tx`select set_config('app.age_as_of', ${new Date(nowMs).toISOString()}, true)`;
+      const [row] = await tx<{
+        account_status: string;
+        opted_out: boolean;
+        member_age: number | null;
+        person_id: string | null;
+        person_deleted_at: Date | null;
+        person_phone_hash: string | null;
+        membership_state: string | null;
+        membership_left_at: Date | null;
+        membership_review: string | null;
+        matching_age: number | null;
+        banned: boolean | null;
+        staff_held: boolean | null;
+        report_held: boolean | null;
+        minor_signal_at: Date | null;
+        age_check_failed: boolean | null;
+        quarantined: boolean;
+        age_carryover: boolean;
+        failed_age_facet: boolean;
+        phone_held: boolean;
+        primary_e164: string | null;
+      }[]>`
+        select
+          m.account_status,
+          m.opted_out,
+          m.age as member_age,
+          m.person_id::text as person_id,
+          p.deleted_at as person_deleted_at,
+          p.phone_hash as person_phone_hash,
+          ms.state as membership_state,
+          ms.left_at as membership_left_at,
+          ms.review as membership_review,
+          ma.age as matching_age,
+          ma.banned,
+          ma.staff_held,
+          ma.report_held,
+          ma.minor_signal_at,
+          ma.age_check_failed,
+          coalesce(m.person_id is not null and exists (
+            select 1 from platform.person_safety_quarantine q
+            where q.person_id = m.person_id::text and q.active = true and q.cleared_at is null
+          ), false) as quarantined,
+          coalesce(m.person_id is not null and exists (
+            select 1 from platform.age_check_carryovers ac
+            where ac.person_id = m.person_id
+          ), false) as age_carryover,
+          exists (
+            select 1 from network.facets f
+            where f.app_id = m.app_id and f.member_id = m.id
+              and f.source = 'staff' and f.status = 'confirmed'
+              and 'verify:age:fail' = any(f.tags)
+          ) as failed_age_facet,
+          coalesce(m.person_id is not null and exists (
+            select 1 from platform.phone_identities ph
+            where ph.person_id = m.person_id and ph.hold is not null
+          ), false) as phone_held,
+          (
+            select ph.e164 from platform.phone_identities ph
+            where ph.person_id = m.person_id and ph.hold is null
+            order by ph.last_seen_at desc nulls last, ph.e164
+            limit 1
+          ) as primary_e164
+        from network.members m
+        left join platform.matching_ages ma on ma.app_id = m.app_id and ma.member_id = m.id
+        left join platform.people p on p.id = m.person_id
+        left join platform.memberships ms on ms.app_id = m.app_id and ms.member_id = m.id
+        where m.app_id = ${rt.app.id} and m.id = ${memberId}
+        limit 1
+      `;
+      if (!row) return false;
+      if (
+        row.account_status !== "active"
+        || row.opted_out
+        || row.membership_state === "removed"
+        || row.membership_state === "restricted"
+        || row.membership_left_at !== null
+        || row.membership_review !== null
+        || row.banned === true
+        || row.staff_held === true
+        || row.report_held === true
+        || row.minor_signal_at !== null
+        || row.age_check_failed === true
+        || row.quarantined
+        || row.age_carryover
+        || row.failed_age_facet
+        || row.phone_held
+      ) {
+        return false;
+      }
+      const accounts = this.accountsFor(tx);
+      let standingAge: number | undefined;
+      if (row.person_id !== null) {
+        if (row.person_deleted_at !== null) return false;
+        const hold = await currentStaffHold(tx, rt.app.id, row.person_id);
+        if (hold.local !== null || hold.global !== null) return false;
+        const phoneHash = row.person_phone_hash ?? (row.primary_e164 ? accounts.phoneHash(row.primary_e164) : null);
+        const standing = await accounts.store.ageStanding(row.person_id, phoneHash);
+        const ageRec = ageRecordOf(standing, nowMs, false);
+        if (ageRec.ageConflict) return false;
+        standingAge = ageRec.age;
+        if (row.primary_e164) {
+          if (await accounts.held(row.primary_e164) || await accounts.banned(row.primary_e164)) return false;
+          if (resolveConsent(await accounts.store.lastConsent(row.primary_e164, rt.app.id)) === "opted_out") return false;
+        }
+      }
+      const age = lowestAge(row.member_age, row.matching_age, standingAge);
+      return age !== undefined && canBeMatched(age) && !isMinor(age);
+    });
+  }
 
   private async dispatchExternalEventCreateIfConfigured(
     appId: AppId,
