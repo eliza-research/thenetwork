@@ -25,6 +25,9 @@ describe("reply timestamps before the send", () => {
     expect(metrics([entry(at - HOUR), entry(at + HOUR)]).unansweredRate).toBe(0);
     expect(metrics([entry(at + HOUR)]).unansweredRate).toBe(0);
     expect(metrics([entry()]).unansweredRate).toBe(1);
+    expect(metrics([entry(), { ...entry(at + HOUR), at: at + 2 * HOUR }]).unansweredRate).toBe(1);
+    expect(metrics([entry(), { ...entry(at + 3 * HOUR), at: at + 2 * HOUR }]).unansweredRate).toBe(0);
+    expect(metrics([entry(at + HOUR), { ...entry(), at: at + 2 * HOUR }]).unansweredRate).toBe(1);
   });
   test("a pre-send repliedAt does not suppress annoyance", () => {
     expect(annoyance([entry(at - HOUR)], "m1" as never, now)).toBeGreaterThan(1);

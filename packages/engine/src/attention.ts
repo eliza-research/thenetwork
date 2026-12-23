@@ -1269,7 +1269,7 @@ export function attentionMetrics(inp: {
   for (const e of inp.ledger) if (e.countsAgainstCap && e.at >= inp.start && e.at <= inp.end) {
     const cur = msgs.get(e.messageId);
     if (!cur) msgs.set(e.messageId, { ...e, itemIds: [...e.itemIds], ...(e.repliedAt !== undefined && e.repliedAt < e.at ? { repliedAt: undefined } : {}) });
-    else { cur.itemIds.push(...e.itemIds); if (e.repliedAt !== undefined && e.repliedAt >= cur.at && (cur.repliedAt === undefined || e.repliedAt < cur.repliedAt)) cur.repliedAt = e.repliedAt; }
+    else { cur.itemIds.push(...e.itemIds); if (cur.repliedAt !== undefined && cur.repliedAt < e.at) cur.repliedAt = undefined; if (e.repliedAt !== undefined && e.repliedAt >= Math.max(cur.at, e.at) && (cur.repliedAt === undefined || e.repliedAt < cur.repliedAt)) cur.repliedAt = e.repliedAt; }
   }
   const ints = [...msgs.values()];
   const joinedById = new Map<MemberId, number>();
