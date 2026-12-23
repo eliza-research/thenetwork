@@ -238,7 +238,8 @@ export interface OAuthStore {
   /** Delete one person's bound approvals and grants, with no effect on other phone owners. */
   forgetPerson(personId: string, app?: McpAppId): Promise<Grant[]>;
   /**
-   * Delete expired requests, codes, tokens and rate-limit windows; grants revoked or expired more than
+   * Delete expired requests, unused codes, tokens and rate-limit windows; used codes only once they are
+   * USED_CODE_KEEP_MS past expiry; grants revoked or expired more than
    * GRANT_KEEP_MS ago; and registered clients older than CLIENT_UNUSED_MS that never got a grant.
    */
   sweep(at: number): Promise<void>;
@@ -246,6 +247,10 @@ export interface OAuthStore {
 
 /** A revoked or expired grant is kept this long (the person's consent page shows it), then deleted. */
 export const GRANT_KEEP_MS = 30 * 86_400_000;
+/** A used code is kept this long past its expiry so a replay still revokes the grant it issued:
+ * the 90-day grant lifetime plus the grant keep above. Past that, replay can no longer matter
+ * (grant and tokens are gone) and the sweep prunes the code, so retention stays bounded. */
+export const USED_CODE_KEEP_MS = (90 + 30) * 86_400_000;
 /** A dynamically registered client that never got a grant is deleted after this long. */
 export const CLIENT_UNUSED_MS = 86_400_000;
 
@@ -456,7 +461,7 @@ export class MemoryOAuthStore implements OAuthStore {
   async sweep(at: number) {
     for (const [k, d] of this.signupDrafts) if (signupDraftExpired(d.expiresAt, at)) this.signupDrafts.delete(k);
     for (const [k, r] of this.requests) if (r.expiresAt <= at) this.requests.delete(k);
-    for (const [k, c] of this.codes) if (c.expiresAt <= at && c.usedAt === null) this.codes.delete(k);
+    for (const [k, c] of this.codes) if (c.usedAt === null ? c.expiresAt <= at : c.expiresAt <= at - USED_CODE_KEEP_MS) this.codes.delete(k);
     for (const [k, t] of this.tokens) if (t.expiresAt <= at) this.tokens.delete(k);
     for (const [k, w] of this.windows) if (w.start + w.windowMs <= at) this.windows.delete(k);
     for (const [id, g] of this.grants) if (g.revokedAt !== null || g.expiresAt <= at) this.profileSubmissions.delete(id);

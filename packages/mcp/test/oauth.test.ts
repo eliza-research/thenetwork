@@ -124,6 +124,18 @@ describe("authorization code with PKCE", () => {
     expect((await env.store.auditRows()).map(a => a.kind)).toContain("code_replay");
   });
 
+  test("a used code is pruned after its bounded retention window past expiry", async () => {
+    const store = new MemoryOAuthStore();
+    const expiresAt = 100;
+    store.codes.set("used", { hash: "used", grantId: "grant", clientId: "client", redirectUri: "https://client.example/callback", codeChallenge: CHALLENGE, resource: origin(CAREER), scopes: ["apps:read"], createdAt: 0, expiresAt, usedAt: 50 });
+    // Kept while the 90-day grant it issued (plus the 30-day grant keep) could still matter...
+    await store.sweep(expiresAt + 119 * 86_400_000);
+    expect(store.codes.has("used")).toBe(true);
+    // ...but not forever: long past that window the sweep removes it.
+    await store.sweep(expiresAt + 120 * 86_400_000 + 1);
+    expect(store.codes.has("used")).toBe(false);
+  });
+
   test("PKCE is required and only S256; a bad request is an error page on this site, never a redirect", async () => {
     const env = setup();
     const reg = await register(env, CAREER);
