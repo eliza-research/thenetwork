@@ -145,10 +145,29 @@ const HOUR_PATTERNS: readonly { re: RegExp; hours: readonly [number, number] }[]
 const AVAIL_NEGATION = /\b(?:unavailable|busy|never|not(?!\s+only\b)|no(?!\s+(?:problem|worries|issues?)\b)|can(?:not|'t|’t)|don(?:'t|’t)|doesn(?:'t|’t)|isn(?:'t|’t)|aren(?:'t|’t))\b/i;
 const AVAIL_EXCEPTION = /\b(?:except|other than|apart from|instead of)\b/i;
 
+const SINGLE_DAY: Readonly<Record<string, number>> = {
+  sun: 0, sunday: 0, sundays: 0,
+  mon: 1, monday: 1, mondays: 1,
+  tue: 2, tues: 2, tuesday: 2, tuesdays: 2,
+  wed: 3, wednesday: 3, wednesdays: 3,
+  thu: 4, thur: 4, thurs: 4, thursday: 4, thursdays: 4,
+  fri: 5, friday: 5, fridays: 5,
+  sat: 6, saturday: 6, saturdays: 6,
+};
+const DAY_RANGE_RE = /\b(sundays?|sun|mondays?|mon|tuesdays?|tues?|wednesdays?|wed|thursdays?|thurs?|thu|fridays?|fri|saturdays?|sat)\.?\s*(?:[-–—]|\b(?:to|through|thru)\b)\s*(sundays?|sun|mondays?|mon|tuesdays?|tues?|wednesdays?|wed|thursdays?|thurs?|thu|fridays?|fri|saturdays?|sat)\b\.?/gi;
+
 function availDays(text: string): Set<number> {
   const days = new Set<number>();
   for (const pattern of DAY_PATTERNS) {
     if (pattern.re.test(text)) for (const d of pattern.days) days.add(d);
+  }
+  for (const match of text.matchAll(DAY_RANGE_RE)) {
+    const from = SINGLE_DAY[match[1]!.toLowerCase()]!;
+    const to = SINGLE_DAY[match[2]!.toLowerCase()]!;
+    for (let d = from; ; d = (d + 1) % 7) {
+      days.add(d);
+      if (d === to) break;
+    }
   }
   return days;
 }
