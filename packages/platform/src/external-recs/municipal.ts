@@ -25,7 +25,7 @@ const MUNICIPAL_PAGE_SIZE = 1000;
 const MUNICIPAL_MAX_PAGES = 20;
 
 const ONLINE_RE = /\b(?:virtual|online|webinar|zoom\s+link)\b/i;
-const ALCOHOL_OR_NIGHTLIFE_RE = /\b(?:bar\s+crawls?|cocktails?|brewer(?:y|ies)|wine\s+tastings?|beer\s+gardens?|(?:beer|wine)(?:\s*(?:&|and)\s*(?:beer|wine))?\s+festivals?|21\+|18\+|adults?\s+only|burlesque|nightclubs?)\b/i;
+const ALCOHOL_OR_NIGHTLIFE_RE = /\b(?:bar\s+crawls?|cocktails?|brewer(?:y|ies)|wine\s+tastings?|beer\s+gardens?|(?<!\broot[\s-]+)(?:beer|wine)(?:\s*(?:&|and)\s*(?:beer|wine))?\s+festivals?|21\+|18\+|adults?\s+only|burlesque|nightclubs?)\b/i;
 
 const CITY_CANONICAL_FALLBACK_URL: Readonly<Record<City, string>> = {
   nyc: "https://www.nycgovparks.org/events",

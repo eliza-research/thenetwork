@@ -51,4 +51,22 @@ describe("municipal alcohol festivals are not vetted all-ages", () => {
     expect(parsed[3]!.vettedAllAges).toBe(true);
     expect(parsed[4]!.vettedAllAges).toBe(true);
   });
+
+  test.each([
+    ["Root Beer Festival", "Root beer floats and games for all ages.", true],
+    ["ROOT-BEER FESTIVAL", "Root beer floats and games for all ages.", true],
+    ["CRAFT BEER FESTIVALS", "A celebration of craft beer.", false],
+    ["Wine   Festival", "An afternoon of wine pours.", false],
+    ["Root Beer & Wine Festival", "Root beer floats and wine pours.", false],
+    ["Root Beer Festival", "Root beer floats and cocktails for parents.", false],
+  ] as const)("%s has the expected all-ages classification", (event_name, description, allAges) => {
+    const [candidate] = parseMunicipalOpenDataRows(
+      [{ event_name, description, location: "Bryant Park" }],
+      "nyc",
+      START_MS,
+      1,
+    );
+    expect(candidate?.vettedAllAges).toBe(allAges);
+    expect(candidate?.tags?.includes("all_ages")).toBe(allAges);
+  });
 });
