@@ -202,3 +202,22 @@ test("a party host gig reads as event_staff like an usher gig", () => {
   expect(parseGigPosting("post a gig: need 3 movers for two party hosts").slots).toBe(3);
   expect(parseGigPosting("post a gig: need a helper for two party hosts and 3 movers").slots).toBe(3);
 });
+
+test("possessive teaching forms and audience-for forms keep the requested role", () => {
+  expect(parseGigPosting("post a gig: need party hosts' instructor in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need a party host's instructor in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need a party host's class in Brooklyn, $50/hr").category).toBe(undefined);
+  expect(parseGigPosting("post a gig: need party hosts' class in Brooklyn, $50/hr").category).toBe(undefined);
+  expect(parseGigPosting("post a gig: need a party host's lessons in Brooklyn, $50/hr").category).toBe(undefined);
+
+  expect(parseGigPosting("post a gig: need a tutor for two party hosts").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need a tutor for two party hosts").slots).toBe(undefined);
+  expect(parseGigPosting("post a gig: need a tutor for a group of three party hosts").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need a tutor for a group of three party hosts").slots).toBe(undefined);
+  expect(parseGigPosting("post a gig: need a coach for two party hosts").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need a coach for two party hosts").slots).toBe(undefined);
+  expect(parseGigPosting("post a gig for 2 party hosts in Brooklyn, $50/hr")).toMatchObject({"category": "event_staff", "slots": 2});
+  expect(parseGigPosting("post a gig for two party hosts in Brooklyn, $50/hr")).toMatchObject({"category": "event_staff", "slots": 2});
+  expect(parseGigPosting("post a gig for a party host in Brooklyn, $50/hr").category).toBe("event_staff");
+  expect(parseGigPosting("create a gig for 2 party hosts in Brooklyn, $50/hr")).toMatchObject({"category": "event_staff", "slots": 2});
+});
