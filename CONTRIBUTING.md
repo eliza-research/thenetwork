@@ -95,9 +95,29 @@ Slop.cash deducts Points.
 - Duplicates of an open issue or PR. Search first.
 - Single-entry wordlist or dictionary PRs: adding one obscure occupation, instrument, language table, or idiom per PR.
 - Serialized micro-formatting PRs: repeated nitpicks on internal debug or observatory log lines.
-- More than 10 concurrent open non-draft PRs from one contributor. Wait for review or close superseded PRs first.
+- More than 10 open non-draft PRs from one contributor. See also [submission limits](#33-submission-limits-and-automation).
 - PRs targeting `main` instead of `develop`. Automated hygiene checks close these PRs.
 - Secrets, `.env` files, `runs/` output or real member data in a commit.
+
+### 3.3 Submission limits and automation
+
+Maintainers may close PRs that break these rules.
+
+- Check your open PRs here before you start and again before you submit.
+  If you have 50 or more open PRs here, including drafts, do not open another.
+  Maintainers, team members and regular contributors are exempt only from the 50-PR limit.
+  A regular contributor has at least 10 merged PRs in this repository.
+  The separate limit of 10 open non-draft PRs in section 3.2 still applies.
+- Follow the instructions on `develop`. For Slop work, use the published
+  [contributor workflow](https://slop.cash/contribute/SKILL.md).
+  Do not use custom submission prompts or scheduled PR loops.
+- Update an existing PR whenever the work is related.
+  For example, fix a shared gig parser error in one PR even if it affects 100 descriptions.
+  Do not open a separate PR for each file, test or input.
+  Link the approved rule, reproduced problem or maintainer request.
+  Include the [required evidence](#evidence) before opening the PR.
+- Answer review requests promptly in the same PR. Close it if you cannot finish.
+  If a closure looks wrong, ask a maintainer to reopen it. Do not resubmit the same work.
 
 ## 4. Setup
 
@@ -499,8 +519,14 @@ footer and record the opened PR using the published [contributor workflow](https
 
 Maintainers close PRs that fail to prove a useful change or add complexity to
 highly unlikely paths without evidence of reachability and material impact.
-Slop.cash deducts Points from eligible signed submissions when the published
-closure and Points policy applies. Closed submissions earn no reward.
+Closed, unmerged PRs earn no reward. A delay or closure alone costs no Points.
+Under the [Slop rules](https://slop.cash/contribute/SKILL.md), confirmed spam
+can cost 30 Points and a clear violation of a quoted project rule can cost 10.
+These debits require active, authorized automatic closure and an eligible
+non-maintainer's authenticated Slop record for that PR.
+To appeal a Slopbot finding, the author can start a comment on that PR with
+`/slopbot appeal`. Explain which rule or evidence Slopbot missed.
+A successful appeal reverses the debit.
 
 ## 13. Write in ASD-STE100 Simplified Technical English
 
