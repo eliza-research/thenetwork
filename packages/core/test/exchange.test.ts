@@ -146,6 +146,11 @@ describe("Local Exchange contraband, childcare & rideshare safe boundaries", () 
     expect(checkExchangeContraband("Buy Ozempic cookbook").ok).toBe(true);
     expect(checkExchangeContraband("Insulin pump for sale $150").ok).toBe(true);
     expect(checkExchangeContraband("Ozempic cookbook for sale $20").ok).toBe(true);
+    expect(checkExchangeContraband("Selling insulin pump $150").ok).toBe(true);
+    expect(checkExchangeContraband("Sell insulin pump").ok).toBe(true);
+    expect(checkExchangeContraband("Selling ozempic cookbook $20").ok).toBe(true);
+    expect(checkExchangeContraband("Selling insulin $80").reasons).toContain("prescription_medical");
+    expect(checkExchangeContraband("Selling ozempic $200").reasons).toContain("prescription_medical");
     expect(checkExchangeContraband("Antibiotic ointment for sale $10").ok).toBe(true);
     expect(checkExchangeContraband("Replica Rolex watch brand new").reasons).toContain("stolen_or_counterfeit");
     expect(checkExchangeContraband("French bulldog puppies for sale $1200").reasons).toContain("live_animal_sale");
