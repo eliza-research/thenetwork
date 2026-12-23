@@ -6944,7 +6944,11 @@ export class NetworkService implements RuntimeHost {
     if (!binding || binding.membership.memberId !== memberId) return false;
     const standing = await this.intentStandingCheck(tx, rt, accounts, binding, memberId, e164);
     if (standing.safetyBlocked) return false;
-    if (standing.ageBlocked && kind !== "PauseIntent" && kind !== "CloseIntent") return false;
+    if (
+      (standing.ageBlocked || standing.age === undefined || !canBeMatched(standing.age))
+      && kind !== "PauseIntent"
+      && kind !== "CloseIntent"
+    ) return false;
     return true;
   }
 

@@ -109,11 +109,12 @@ describe.skipIf(!pgAvailable)("cofounder intent and standing intent safety/age g
       const minorSig = await joinAdult("MinorSig", "+12125550983");
       const verifyFail = await joinAdult("VerifyFail", "+12125550984");
       const ageCarry = await joinAdult("AgeCarry", "+12125550985");
+      const knownMinor = await joinAdult("KnownMinor", "+12125550986");
       await rt.identities();
 
       await rt.unitOfWork((net) => {
         const members = (net as unknown as { members: Map<string, { stage: string }> }).members;
-        for (const u of [clean, held, minorSig, verifyFail, ageCarry]) {
+        for (const u of [clean, held, minorSig, verifyFail, ageCarry, knownMinor]) {
           const m = members.get(u.memberId);
           if (m) m.stage = "active";
         }
@@ -130,6 +131,33 @@ describe.skipIf(!pgAvailable)("cofounder intent and standing intent safety/age g
           values ('career', 'fac_cof_age_fail', ${verifyFail.memberId}, 'verification', 'failed age check', array['verify:age:fail'], 'agent_private', 'vouched', 'confirmed')
         `;
         await tx`insert into platform.age_check_carryovers (person_id, app_id) values (${ageCarry.personId}::uuid, 'career')`;
+        // Known minor starts with a paused standing intent listed prior to age downgrade
+        await tx`
+          insert into network.intents (app_id, id, member_id, objective, category, details, horizon_days, status, created_at)
+          values ('career', 'INT-AAAAAAAAAAAA', ${knownMinor.memberId}, 'cofounder', 'tech', 'Paused minor intent', 30, 'paused', ${new Date(clock.now() - 60_000)})
+        `;
+      });
+
+      // Populate positional intent list for knownMinor before downgrading matching_age to 16
+      const preMinorRes = await say("list-pre-minor", knownMinor.e164, "LIST MY INTENTS");
+      expect(preMinorRes.outcome).toBe("handled");
+      if (preMinorRes.outcome === "handled") expect(preMinorRes.replyIds.length).toBe(1);
+
+      // Now downgrade knownMinor's matching_age to 16 (via network.members.age while keeping
+      // people/age_floor at 30 so activeMembership still returns a binding and no minor_signal/carryover flags exist)
+      await sql.begin(async (tx) => {
+        await tx`
+          update platform.people
+          set birth_date = null, birth_lower = null, birth_upper = null, birth_youngest = null
+          where id = ${knownMinor.personId}::uuid
+        `;
+        await tx`
+          update platform.age_floor
+          set birth_lower = null, birth_upper = null, birth_youngest = null
+          where phone_hash = (select phone_hash from platform.people where id = ${knownMinor.personId}::uuid)
+        `;
+        await tx`select set_config('app.app_id', 'career', true)`;
+        await tx`update network.members set age = 16 where app_id = 'career' and id = ${knownMinor.memberId}`;
       });
 
       // 1. Cofounder intent creation: held, minorSig, verifyFail, ageCarry must NOT save any cofounder intent
@@ -165,6 +193,25 @@ describe.skipIf(!pgAvailable)("cofounder intent and standing intent safety/age g
       const cleanList = handled(await say("list-clean", clean.e164, "LIST MY INTENTS"), "list-clean");
       expect(cleanList.reason).toBe("standing_intents");
       expect(cleanList.replyIds.length).toBe(1);
+
+      // 3. Known under-18 member (matching_age = 16, no minor_signal/carryover flags):
+      //    LIST and RESUME must be refused (intent stays paused), while CLOSE is still allowed.
+      const minorKnownList = handled(await say("list-known-minor", knownMinor.e164, "LIST MY INTENTS"), "list-known-minor");
+      expect(minorKnownList.replyIds).toEqual([]);
+      const minorResume = handled(await say("resume-known-minor", knownMinor.e164, "RESUME 1"), "resume-known-minor");
+      expect(minorResume.replyIds).toEqual([]);
+      const [stillPaused] = await rt.scoped(
+        (tx) => tx<{ status: string }[]>`select status from network.intents where app_id = 'career' and id = 'INT-AAAAAAAAAAAA'`,
+      );
+      expect(stillPaused?.status).toBe("paused");
+
+      const minorClose = handled(await say("close-known-minor", knownMinor.e164, "CLOSE 1"), "close-known-minor");
+      expect(minorClose.reason).toBe("standing_intents");
+      expect(minorClose.replyIds.length).toBe(1);
+      const [nowClosed] = await rt.scoped(
+        (tx) => tx<{ status: string }[]>`select status from network.intents where app_id = 'career' and id = 'INT-AAAAAAAAAAAA'`,
+      );
+      expect(nowClosed?.status).toBe("closed");
     } finally {
       if (loopback) await loopback.stop();
       await service.close().catch(() => {});
