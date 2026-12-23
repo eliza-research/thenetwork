@@ -762,7 +762,14 @@ export class OutboundQueue {
       if (admission.kind === "busy") return {id:row.id,app:row.app,memberId:row.memberId,status:admission.busy};
       return this.end(row, admission.ended, admission.note);
     }
-    if (admission==="stale_view") return undefined;
+    if (admission==="stale_view") {
+      // spec/outboundAdmission.md: a stale-view row waits without its person-cap slot.
+      if (row.personCap) {
+        const wrote = await this.sql`update platform.outbound set person_cap=false where id=${row.id} and status=${row.status} and lease_until is null returning id`;
+        if (wrote.length) { row.personCap = false; await this.o.checks.capRelease?.(row).catch(() => {}); }
+      }
+      return undefined;
+    }
     if (admission === "deferred_quiet_hours" || admission === "retry_scheduled") {
       if (row.personCap) await this.o.checks.capRelease?.(row).catch(() => {});
       return { id: row.id, app: row.app, memberId: row.memberId, status: admission };

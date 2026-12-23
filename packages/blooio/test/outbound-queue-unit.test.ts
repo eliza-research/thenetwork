@@ -191,6 +191,14 @@ function makeMockSql(state: MockState): SQL {
         }];
       }
       if (text.startsWith("select body from platform.outbound where line =")) return [];
+      if (text.startsWith("update platform.outbound set person_cap = true")) {
+        const r = state.rows.get(String(vals[0])); if (r) r.person_cap = true; return r ? [{ id: r.id }] : [];
+      }
+      if (text.startsWith("update platform.outbound set person_cap=false")) {
+        const r = state.rows.get(String(vals[0]));
+        if (!r || r.status !== vals[1] || r.lease_until !== null) return [];
+        r.person_cap = false; return [{ id: r.id }];
+      }
       if (text.startsWith("update platform.outbound set status='sending'")) {
         const [owner, leaseUntil, updatedAt, isNew, reeng, id] = vals as [string, Date, Date, boolean, boolean, string];
         const r = state.rows.get(id);
@@ -526,5 +534,46 @@ describe("OutboundQueue unit coverage (network scoping + safety kind)", () => {
     expect(logs[0]).toContain("tn:dry-pii-1");
     expect(logs[0]).not.toContain("+12125558912");
     expect(logs[0]).not.toContain("Secret dinner code");
+  });
+
+  test("a stale-view proactive row waits without its person-cap slot", async () => {
+    const state: MockState = { rows: new Map(), convs: new Map(), lineSafety: new Map(), members: new Map(), queries: [] };
+    const sql = makeMockSql(state);
+    const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
+    const sent: SendRequest[] = [];
+    const provider: ChannelAdapter = {
+      kind: "sim",
+      async send(req) { sent.push(req); return { providerMessageId: `sim:${req.idempotencyKey}`, status: "sent" }; },
+    };
+    state.members.set("friendship|m1", {
+      id: "m1", app_id: "friendship", person_id: "p1", account_status: "active", safety_held: false,
+      opted_out: false, quiet_hours: null, time_zone: NY,
+    });
+    let allow = false, capTook = 0;
+    const released: string[] = [];
+    const q = new OutboundQueue({
+      sql, clock, provider, line: LINE, app: "friendship",
+      recipientWindowKey: recipientWindowHasher("synthetic-unit-secret"),
+      newChatsPerLinePerDay: 1000, perLinePerDay: 1000,
+      checks: {
+        live: () => true,
+        lockAdmission: async () => allow,
+        capTake: async () => { capTook++; return true; },
+        capRelease: async row => { released.push(row.id); },
+      },
+    });
+    await q.enqueue(sql, [{ id: "stale-pro", memberId: "m1", to: "+12125550111", kind: "proactive", text: "A new introduction.", timeZone: NY }]);
+    await q.drain();
+    expect(sent).toHaveLength(0);
+    expect(capTook).toBe(1);
+    expect(released).toEqual(["stale-pro"]);
+    expect(state.rows.get("stale-pro")?.status).toBe("pending");
+    expect(state.rows.get("stale-pro")?.person_cap).toBe(false);
+    allow = true;
+    await q.drain();
+    expect(sent).toHaveLength(1);
+    expect(capTook).toBe(2);
+    expect(released).toEqual(["stale-pro"]);
+    expect(state.rows.get("stale-pro")?.status).toBe("sent");
   });
 });
