@@ -1,8 +1,11 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { DAY, HOUR, SimClock } from "@thenetwork/core";
-import { dropTestDb, pgAvailable, testDb } from "../../db/test/pg.ts";
+import { dropDb, dropTestDb, migratedDb, pgAvailable, testDb } from "../../db/test/pg.ts";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
-import { DryRunAdapter } from "../service/channel.ts";
+import type { SendRequest } from "../../blooio/src/types.ts";
+import { SQL } from "../../core/src/runtime/postgres.ts";
+import { APPS } from "../../platform/src/apps.ts";
+import { BlooioAdapter, DryRunAdapter, quietProactiveSilencesQueued } from "../service/channel.ts";
 import { NetworkService, WEBHOOK_PATH } from "../service/service.ts";
 import { Mini } from "./mini.ts";
 
@@ -271,4 +274,96 @@ describe.skipIf(!pgAvailable)("quietProactive service-level lockdown (NetworkSer
     open.push(overrideSvc);
     expect(overrideSvc.runtimeFor("ntwrk")!.net.quietProactiveEnabled()).toBe(false);
   }, T);
+});
+
+// spec/product/policies.md: "Re-evaluate dispatch when work resumes, and retain the terminal outcome."
+describe.skipIf(!pgAvailable)("quietProactive persisted outbound queue (restart)", () => {
+  test("queued growth and weekly rows do not drain after a restart into soft_priority_vouch", async () => {
+    const url = await migratedDb("quiet_persisted_outbound");
+    const sql = new SQL(url);
+    const clock = new SimClock(Date.UTC(2026, 10, 8, 21)); // Sunday 16:00 New York
+    const app = APPS.friendship;
+    const calls: SendRequest[] = [];
+    const makeAdapter = () => new BlooioAdapter({ app: app.id, from: "+12125550590", clock, log: () => {},
+      provider: { kind: "sim", async send(request) {
+        calls.push(request);
+        return { providerMessageId: `sim:${request.idempotencyKey}`, status: "sent" as const, acceptedAt: clock.now() };
+      } } });
+    const makeService = (adapter: BlooioAdapter, vouchingMode?: "soft_priority_vouch") => new NetworkService({
+      url, clock, photoStorage: null, notify: false, log: () => {}, adapter: () => adapter,
+      ...(vouchingMode ? { vouchingMode } : {}),
+      env: { PLATFORM_ENV: "dev" },
+      networks: [{ id: "friendship:nyc", matchingEnabled: false }],
+      network: { plans: false, growth: true, runHour: 16 },
+    });
+    const adapter = makeAdapter();
+    const service = makeService(adapter);
+    let quietService: NetworkService | undefined;
+    try {
+      await service.start();
+      const members = [];
+      for (const [name, e164] of [["Ari", "+12125550591"], ["Bea", "+12125550592"]] as const) {
+        const joined = await service.accounts.join(app, { e164, personId: null }, { firstName: name, age: 30, consent: { sms: true, wording: app.consent.text } });
+        if (!joined.ok) throw new Error(`Fixture join refused for ${name}: ${joined.error}`);
+        members.push({ id: joined.membership.memberId, personId: joined.membership.personId, name, e164, age: 30 });
+      }
+      const mini = new Mini(members, { app: app.id });
+      await mini.onboard(members[0]!.id, members[1]!.id);
+      const rt = service.runtimeFor(app.id)!;
+      const saved = mini.net.exportState().members.map((member, i) => ({
+        ...member, weekly: i === 0, lastCheckinAt: undefined, joinedAt: clock.now() - 20 * DAY,
+        msgsIn: 10, lastGrowthAsk: 0, lastInbound: clock.now() - DAY, awaiting: undefined, onlyWhenAsked: false,
+      }));
+      await rt.unitOfWork(net => net.importState({ ...net.exportState(), members: saved }));
+      // The line is under review, so both background sends commit to platform.outbound unsent.
+      await adapter.lineSafety("review", "fixture");
+      calls.length = 0;
+      await service.tick();
+      const queued = await sql<{ id: string; type: string }[]>`select id, type from network.messages
+        where app_id=${app.id} and direction='outbound' and type in ('growth_ask', 'checkin') order by type`;
+      expect(queued.map(row => row.type)).toEqual(["checkin", "growth_ask"]);
+      for (const row of queued) expect(await adapter.queue.statusOf(row.id)).toBe("retry_scheduled");
+      expect(calls).toEqual([]);
+      await service.close();
+
+      // Restart on the same database in soft_priority_vouch (quietProactive on), release the line, drain.
+      clock.advance(4 * HOUR);
+      const quietAdapter = makeAdapter();
+      quietService = makeService(quietAdapter, "soft_priority_vouch");
+      await quietService.start();
+      const quietRt = quietService.runtimeFor(app.id)!;
+      expect(quietRt.net.quietProactiveEnabled()).toBe(true);
+      await quietAdapter.queue.setLineSafety(undefined);
+      clock.advance(14 * HOUR);
+      calls.length = 0;
+      await quietRt.deliver();
+      await quietRt.deliver();
+      for (const row of queued) {
+        const [stored] = await sql`select status, note, last_error, next_attempt_at, kind from platform.outbound where id=${row.id}`;
+        expect(stored?.status, JSON.stringify(stored)).toBe("suppressed_ineligible");
+      }
+      expect(calls).toEqual([]);
+    } finally {
+      await quietService?.close().catch(() => {});
+      await service.close().catch(() => {});
+      await sql.close();
+      await dropDb(url);
+    }
+  }, T);
+
+  test("the queued-row decision silences background kinds but not replies or match texts", () => {
+    const row = (id: string, kind: string, oppId?: string) => ({ id, kind, ...(oppId ? { oppId } : {}) }) as never;
+    // Standalone background rows committed before quiet mode started.
+    expect(quietProactiveSilencesQueued(row("invite-notice:a:1", "transactional"), "info")).toBe(true);
+    expect(quietProactiveSilencesQueued(row("weekly-checkin:a:1", "proactive"), "checkin")).toBe(true);
+    expect(quietProactiveSilencesQueued(row("a:1", "proactive"), "growth_ask")).toBe(true);
+    expect(quietProactiveSilencesQueued(row("a:2", "proactive"), "plan_probe")).toBe(true);
+    expect(quietProactiveSilencesQueued(row("a:3", "proactive"), "question")).toBe(true);
+    // A direct reply carrying a join receipt, a real match probe, and a booked reminder still go out.
+    expect(quietProactiveSilencesQueued(row("invite-notice:a:2", "reply"), "info")).toBe(false);
+    expect(quietProactiveSilencesQueued(row("a:4", "proactive", "opp1"), "probe")).toBe(false);
+    expect(quietProactiveSilencesQueued(row("a:5", "transactional", "opp1"), "reminder")).toBe(false);
+    expect(quietProactiveSilencesQueued(row("a:6", "reply"), "question")).toBe(false);
+    expect(quietProactiveSilencesQueued(row("a:7", "safety"), "info")).toBe(false);
+  });
 });

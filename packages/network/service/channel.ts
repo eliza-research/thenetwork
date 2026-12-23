@@ -963,6 +963,28 @@ interface LineQueueOptions {
   log: (line: string) => void;
 }
 
+/**
+ * The persisted-queue mirror of ConsentNetwork's quietProactive send gate: a background row committed
+ * before quiet mode started (line review, quiet hours, a restart into soft_priority_vouch) must not drain
+ * after it. Identified by its delivery-id prefix or its stored message type, the same kinds the Network
+ * silences at compose time. Direct replies (including one carrying an invite-join receipt), compliance
+ * and safety texts, and real match/meetup texts are never silenced here.
+ */
+export function quietProactiveSilencesQueued(row: Pick<QueueRow, "id" | "kind" | "oppId">, type?: string | null): boolean {
+  if (row.kind === "reply" || row.kind === "compliance" || row.kind === "safety") return false;
+  const prefixes = [
+    "invite-notice:", weeklyCheckinDeliveryPrefix, crewOfferDeliveryPrefix, crewFormedPrefix,
+    standingRenewalPrefix, emptyIntentPrefix, interruptionFeedbackPrefix, reengagementDeliveryPrefix,
+    engineQuestionDeliveryPrefix, monthlyGatheringInvitePrefix, monthlyGatheringNoticePrefix,
+  ];
+  if (prefixes.some(prefix => row.id.startsWith(prefix))) return true;
+  if (type === "growth_ask" || type === "checkin" || type === "crew_offer" || type === "plan_probe"
+    || type === "readiness_coaching" || type === "external_fallback" || type === "external_prospect_converted") return true;
+  // A non-reply question about no opportunity is a profiling/engine ask, a re-engagement, a standing
+  // renewal or an interruption survey; opportunity questions (probe clarification, scheduling) keep going.
+  return type === "question" && !row.oppId;
+}
+
 function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
   const policy = blooioRecipientPolicy(rt.net, rt.memberOf);
   const leaks = forbiddenProvider(rt.net, to => rt.memberOf(to));
@@ -1027,6 +1049,14 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       return true;
     },
     admit: async (row, tx) => {
+      // Re-evaluate dispatch when work resumes (spec/product/policies.md): a background row queued
+      // before quietProactive started ends suppressed instead of draining after a restart into it.
+      if (rt.net.quietProactiveEnabled() && row.memberId) {
+        if (quietProactiveSilencesQueued(row)) return { ok: false, reason: "quiet_proactive" };
+        const [message] = await tx<{ type: string | null }[]>`select type from network.messages
+          where app_id=${row.app} and id=${row.id} and member_id=${row.memberId} and direction='outbound'`;
+        if (quietProactiveSilencesQueued(row, message?.type)) return { ok: false, reason: "quiet_proactive" };
+      }
       if (row.id.startsWith("ntf_")) {
         return await rt.notificationClaimCurrent(tx, row) ? { ok: true } : { ok: false, reason: "notification_obsolete" };
       }
