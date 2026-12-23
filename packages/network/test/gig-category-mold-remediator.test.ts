@@ -144,3 +144,10 @@ test("a mold remediator gig reads as labor_moving like a cleaner gig", () => {
   expect(parseGigPosting("post a gig: mold remediation today is not needed").category).toBe(undefined);
   expect(parseGigPosting("post a gig: a mold remediator on site isn't needed").category).toBe(undefined);
 });
+
+test("singular mold remediator class does not set the category", () => {
+  expect(parseGigPosting("post a gig: need a mold remediator class in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need mold remediation class in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need a mold remediator in Brooklyn, $50/hr").category).toBe("labor_moving");
+});
+
