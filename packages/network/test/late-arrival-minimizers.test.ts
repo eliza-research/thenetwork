@@ -24,3 +24,12 @@ test("an early, negated, or on-time minimizer text is not a late-arrival report"
   expect(parseLateArrivalReport("not just 5 minutes late")).toEqual({ isLate: false });
   expect(parseLateArrivalReport("just on time")).toEqual({ isLate: false });
 });
+
+test("a minimizer before the amount in arrive/arriving and behind-by reports still reads", () => {
+  expect(parseLateArrivalReport("I'll arrive only five minutes late")).toEqual({ isLate: true, etaMinutes: 5 });
+  expect(parseLateArrivalReport("We're behind by just half an hour")).toEqual({ isLate: true, etaMinutes: 30 });
+  expect(parseLateArrivalReport("I'll arrive just 5 minutes late")).toEqual({ isLate: true, etaMinutes: 5 });
+  expect(parseLateArrivalReport("arriving only 10 minutes late")).toEqual({ isLate: true, etaMinutes: 10 });
+  expect(parseLateArrivalReport("I'm behind by only 20 minutes")).toEqual({ isLate: true, etaMinutes: 20 });
+  expect(parseLateArrivalReport("we're behind by just 5 minutes")).toEqual({ isLate: true, etaMinutes: 5 });
+});

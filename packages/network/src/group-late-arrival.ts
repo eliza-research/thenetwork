@@ -54,14 +54,18 @@ function normalizeLateArrivalWords(body: string): string {
     .replace(LATE_QUARTER_HOURS_RX, (_, hours: string) => String(Number(hours) + 0.25))
     .replace(/\bthree[-\s]+quarters?(?:\s+of\s+an?)?[-\s]+(?:hours?|hrs?)\b/gi, "45 minutes")
     .replace(/\b(?:a\s+)?quarter(?:\s+of\s+an?)?[-\s]+(?:hours?|hrs?)\b/gi, "15 minutes")
+    // A "just"/"only" minimizer directly before an amount only scales it (see the
+    // minimizer spec note in the tests); drop it so the amount-first grammar and
+    // the arrive/behind-by lookaheads below see the plain amount.
+    .replace(/\b(?:just|only)\s+(?=\d|half\b|an?\s+(?:hours?|hrs?)|a\s+few\b)/gi, "")
     .replace(/\bstuck\s+in\s+traffic(?:\s*,?\s+running\s+late)?\b/i, "delayed")
     .replace(/\bby\s+(?:about|like)\s+/i, "by ")
-    .replace(/\bbehind\s+by\s+(?=\d|half|an?\s+(?:hours?|hrs?)|a\s+few)/i, "behind schedule by ")
+    .replace(/\bbehind\s+by\s+(?=(?:(?:just|only)\s+)?(?:\d|half|an?\s+(?:hours?|hrs?)|a\s+few))/i, "behind schedule by ")
     .replace(/\b((?:half[-\s]+(?:an?\s+)?|an?|\d+(?:\.\d+)?)\s*(?:mins?|minutes?|hours?|hrs?))\s+delayed\b/i, "delayed by $1")
     .replace(/^((?:sorry[,!\s]+)?(?:i['’]ll|i will)\s+)(?:be|get)\s+there\s+/i, "$1be ")
     // "I'll arrive 20 minutes late" / "arriving half an hour late" state the same
     // future late arrival as "I'll be 20 minutes late", which the report grammar reads.
-    .replace(/^((?:sorry[,!\s]+)?)(?:(?:i['’]ll|i will)\s+(?:be\s+)?|(?:i['’]m|i am|im)\s+)?arriving\s+(?=(?:(?:about|like)\s+)?(?:\d|half\b|an?\b|a few\b|late\b))|^((?:sorry[,!\s]+)?)(?:i['’]ll|i will)\s+arrive\s+(?=(?:(?:about|like)\s+)?(?:\d|half\b|an?\b|a few\b|late\b))/i,
+    .replace(/^((?:sorry[,!\s]+)?)(?:(?:i['’]ll|i will)\s+(?:be\s+)?|(?:i['’]m|i am|im)\s+)?arriving\s+(?=(?:(?:about|like|just|only)\s+)?(?:\d|half\b|an?\b|a few\b|late\b))|^((?:sorry[,!\s]+)?)(?:i['’]ll|i will)\s+arrive\s+(?=(?:(?:about|like|just|only)\s+)?(?:\d|half\b|an?\b|a few\b|late\b))/i,
       (_match, arrivingSorry: string | undefined, arriveSorry: string | undefined) => `${arrivingSorry ?? arriveSorry ?? ""}I'll be `)
     .replace(/^late\s+by\s+/i, "running late by ");
 }
