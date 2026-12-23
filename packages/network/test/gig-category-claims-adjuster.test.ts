@@ -220,3 +220,10 @@ test("a claims adjuster gig reads as writing_ops like a bookkeeper gig", () => {
   expect(parseGigPosting("post a gig: need a claims adjuster coach in Brooklyn, $50/hr").category).toBe("tutoring");
   expect(isGigCommand("Need a claims adjuster?")).toBe(false);
 });
+
+test("possessive teaching forms do not read as the role category", () => {
+  expect(parseGigPosting("post a gig: need claims adjusters' instructor in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need a claims adjuster's instructor in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need a claims adjuster's class in Brooklyn, $50/hr").category).toBe(undefined);
+  expect(parseGigPosting("post a gig: need claims adjusters' class in Brooklyn, $50/hr").category).toBe(undefined);
+});
