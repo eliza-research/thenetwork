@@ -325,3 +325,15 @@ describe("backup and restore drill", () => {
     } finally { await b.stop(); }
   }, T);
 });
+
+describe("managed point-in-time restore endpoint overrides", () => {
+  test("hostaddr and service parameters are refused before any database work", async () => {
+    for (const override of ["hostaddr=10.0.0.9", "service=recovered"]) {
+      await expect(restore({
+        serverUrl: `postgres://u@recovered.example.com:5432/app?${override}`,
+        db: "restore_drill_managed", dir: "/nonexistent", keepPrivileges: true,
+        replayFrom: "postgres://u@original.example.com:5432/app", managedPitr: true,
+      })).rejects.toThrow("without endpoint overrides");
+    }
+  });
+});
