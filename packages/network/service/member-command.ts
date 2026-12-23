@@ -101,7 +101,7 @@ const QA_STATS_COUNT_RE = new RegExp(
   `^(?:about )?how (?:many (?:people|users|members|folks|humans)(?: (?:(?:are )?(?:(?:in|on|using|use|have joined|joined) )?(?:the network|ntwrk(?:\\.party)?|this|here|the app|near me|in my (?:area|city)|around (?:here|me)|in (${QA_CITY_RE}))|(?:are there|do you have)(?: (?:in|on) (?:the network|ntwrk(?:\\.party)?|this|here|my (?:area|city)|(${QA_CITY_RE}))| near me| around (?:here|me))?))?|big is (?:the network|this|it|ntwrk(?:\\.party)?)|active is (?:the network|this|it|ntwrk(?:\\.party)?))$`,
 );
 const QA_STATS_PRESENCE_RE = new RegExp(
-  `^(?:is (?:the network|this|ntwrk(?:\\.party)?) (?:live|active)|(?:is there |are there )?(?:anyone|anybody|any people|any members|any users|people|members) (?:else )?(?:near me|around (?:here|me)|in my (?:area|city)|in (${QA_CITY_RE}))|who(?:'s| is) (?:in|on|around) (${QA_CITY_RE}))$`,
+  `^(?:is (?:the network|this|ntwrk(?:\\.party)?) (?:live|active|available)(?: in (${QA_CITY_RE}))?|(?:is there |are there )?(?:anyone|anybody|any people|any members|any users|people|members) (?:else )?(?:near me|around (?:here|me)|in my (?:area|city)|in (${QA_CITY_RE}))|who(?:'s| is) (?:in|on|around) (${QA_CITY_RE}))$`,
 );
 const QA_HOW_IT_WORKS_RE = /^(?:how (?:does|would) (?:this|that|it|the network|ntwrk(?:\.party)?|matching|this whole thing) work|how do (?:matches|intros|introductions) work|how do i (?:use (?:this|it|the network)|get started)|what can (?:you do|i do(?: here)?)|what do you do|what do i do(?: next| now)?|what happens next|what now)$/;
 const QA_INVITE_VOUCH_RE = /^(?:how (?:do|can) i (?:invite|add|refer|bring(?: in)?|vouch(?: for)?) (?:a friend|my friend|friends|someone|people)|can i (?:invite|add|refer|bring(?: in)?|vouch(?: for)?) (?:a friend|my friend|friends|someone)|how (?:does vouching|do vouches|do invites|do invitations) work)$/;
@@ -130,7 +130,7 @@ export function networkQaCommand(text: string): NetworkQaCommand | undefined {
   }
   const presenceMatch = QA_STATS_PRESENCE_RE.exec(words);
   if (presenceMatch) {
-    const cityToken = presenceMatch[1] ?? presenceMatch[2];
+    const cityToken = presenceMatch[1] ?? presenceMatch[2] ?? presenceMatch[3];
     const city = cityToken ? QA_CITY_MAP[cityToken] : undefined;
     return city ? { kind: "stats", city } : { kind: "stats" };
   }
