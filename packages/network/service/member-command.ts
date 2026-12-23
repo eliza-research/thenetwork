@@ -104,7 +104,7 @@ const QA_STATS_PRESENCE_RE = new RegExp(
   `^(?:is (?:the network|this|ntwrk(?:\\.party)?) (?:live|active)|(?:is there |are there )?(?:anyone|anybody|any people|any members|any users|people|members) (?:else )?(?:near me|around (?:here|me)|in my (?:area|city)|in (${QA_CITY_RE}))|who(?:'s| is) (?:in|on|around) (${QA_CITY_RE}))$`,
 );
 const QA_HOW_IT_WORKS_RE = /^(?:how (?:does|would) (?:this|that|it|the network|ntwrk(?:\.party)?|matching|this whole thing) work|how do (?:matches|intros|introductions) work|how do i (?:use (?:this|it|the network)|get started)|what can (?:you do|i do(?: here)?)|what do you do|what do i do(?: next| now)?|what happens next|what now)$/;
-const QA_INVITE_VOUCH_RE = /^(?:how (?:do|can) i (?:invite|add|refer|bring(?: in)?|vouch(?: for)?) (?:a friend|my friend|friends|someone|people)|can i (?:invite|add|refer|bring(?: in)?|vouch(?: for)?) (?:a friend|my friend|friends|someone)|how (?:does vouching|do vouches|do invites|do invitations) work)$/;
+const QA_INVITE_VOUCH_RE = /^(?:how (?:do|can) i (?:invite|add|refer|bring(?: in)?|vouch(?: for)?) (?:a friend|my friend|friends|someone|people)|can i (?:invite|add|refer|bring(?: in)?|vouch(?: for)?) (?:a friend|my friend|friends|someone)|how (?:does vouching|do vouches|do invites|do invitations) work|(?:how (?:do|can) i|can i) send (?:an invite|invites))$/;
 
 /**
  * Deterministic, privacy-safe Q&A parser for active members asking about live network size,
