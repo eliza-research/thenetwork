@@ -12,6 +12,12 @@ describe("parseReply reported yes", () => {
       "mom said ok",
       "my roommate said sounds good",
       "he told me yes",
+      "she texted me yes",
+      "he told her yes",
+      "she told us yes",
+      "she said to me yes",
+      "i'm in a meeting, she said yes",
+      "i'm down the street, she said yes",
     ]) {
       expect(parseReply(text).answer, text).toBe("unsure");
     }
@@ -22,5 +28,8 @@ describe("parseReply reported yes", () => {
     expect(parseReply("i said yes").answer).toBe("yes");
     expect(parseReply("she said yes, and i agree").answer).toBe("yes");
     expect(parseReply("yes, she said yes too").answer).toBe("yes");
+    expect(parseReply("i'm in, she said yes").answer).toBe("yes");
+    expect(parseReply("i'm down, she said yes").answer).toBe("yes");
+    expect(parseReply("she said yes, me too").answer).toBe("yes");
   });
 });
