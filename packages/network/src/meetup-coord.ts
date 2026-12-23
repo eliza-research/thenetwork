@@ -361,39 +361,275 @@ function arrivalCue(t: string, pattern: RegExp): boolean {
   return arrivalCueMatch(t, pattern) !== null;
 }
 
+/**
+ * Spanish arrival cues, one table per state, read in the same priority order
+ * as the English grammar below (venue, met, cannot-find, seated, arrived,
+ * en route). The Spanish late-arrival family lives in group-late-arrival.ts;
+ * this table covers the remaining states, so "ya llegue", "estoy aqui",
+ * "estoy en camino", "llego en diez minutos", "no te encuentro",
+ * "donde estas", "ya nos encontramos", "ya tengo mesa", "esta cerrado" and
+ * "esta lleno" read as their English equivalents instead of falling through.
+ * Cues are first-person or impersonal venue reports, accents optional as
+ * typed (matched on an accent-stripped copy). A cue preceded in its clause
+ * by a denial ("todavia no estoy aqui", "no esta cerrado"), a condition
+ * ("si, ya llegue"), a past/future day ("ayer ya llegue", "manana estoy
+ * aqui") or asked as a question ("esta cerrado?") is not a current update;
+ * "donde estas/estan" is the one question that is itself the cue.
+ */
+const ES_AMOUNT =
+  String.raw`(?:\d{1,3}|(?:treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa)(?:\s+y\s+(?:uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve))?|veinti(?:uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve)|dieciseis|diecisiete|dieciocho|diecinueve|uno|una|un|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|veinte|media)`;
+const ES_ETA_RX = new RegExp(
+  String.raw`\b(?:llego\s+en\s+(?:una\s+)?hora\s+y\s+media|en\s+(?:una\s+)?hora\s+y\s+media\s+(?:llego|estoy))\b|\b(?:llego\s+en\s+un\s+cuarto\s+de\s+hora|en\s+un\s+cuarto\s+de\s+hora\s+(?:llego|estoy))\b|\b(?:llego\s+en(?:\s+(?:un\s+|una\s+)?(?:taxi|uber|coche|auto|bus|autobus|metro|tren)\s+en)?|estoy\s+a|faltan)\s+(?:como\s+|unos\s+|unas\s+)?(${ES_AMOUNT})(?:\s+(minutos?|horas?))?\b|\ben\s+(?:como\s+|unos\s+|unas\s+)?(${ES_AMOUNT})\s+(minutos?|horas?)\s+(?:llego|estoy|estare)\b`,
+  "g",
+);
+const ES_ARRIVAL_CUES: readonly (readonly [ArrivalState, RegExp, boolean?])[] = [
+  ["venue_closed", /\b(?:esta|estan|estaba|estaban)\s+cerrad[oa]s?\b|\bya\s+cerraron\b|\bcerraron\s+el\s+(?:lugar|local|cafe|bar|restaurante)\b|\bno\s+(?:esta|estan)\s+abiert[oa]s?\b|\b(?:todavia\s+|aun\s+)?no\s+(?:han\s+abierto|abrieron|abren)\b|\b(?:dice|cartel\s+de)\s+cerrado\b|\bcerrado\s+(?:hoy|por\s+hoy)\b/g],
+  ["venue_full", /\b(?:esta|estaba)\s+llen[oa]\b|\besta\s+llenisim[oa]\b|\bestan\s+llenos\b|\bno\s+hay\s+(?:mesas?|lugar|asientos?|espacio|sitio)\b|\bno\s+queda(?:n)?\s+(?:lugar|mesas?|espacio)\b|\besta\s+a\s+reventar\b|\bhay\s+(?:mucha|una)\s+fila\b|\bfila\s+(?:es\s+)?(?:enorme|larguisima|muy\s+larga)\b|\bhay\s+que\s+esperar\s+(?:una\s+hora|media\s+hora|\d+\s+minutos)\b|\bla\s+espera\s+es\s+de\s+(?:una\s+hora|media\s+hora)\b/g],
+  ["met", /\bya\s+nos\s+(?:encontramos|vimos)\b|\bya\s+(?:lo|la|los|las|te)\s+(?:encontre|vi)\b|\bya\s+encontre\s+(?:al\s+grupo|a\s+todos)\b|\b(?:ya\s+)?estoy\s+con\s+(?:el|ella|ellos|ellas)(?=\s*(?:$|[.,!]|ahora\b))|\bya\s+estamos\s+juntos\b|\bestamos\s+juntos\s+aqui\b|\bya\s+estamos\s+todos\b|\bestamos\s+todos\s+aqui\b|\bya\s+llegamos\s+todos\b/g],
+  ["cannot_find", /\bno\s+(?:te|lo|la|los|las)\s+(?:encuentro|veo|encontre)\b|\bno\s+(?:encuentro|veo)\s+a\s+nadie\b|\bno\s+encuentro\s+(?:el|la)\s+(?:lugar|sitio|cafe|bar|restaurante|entrada)\b|\b(?:te|los|las|lo|la)\s+estoy\s+buscando\b|\bestoy\s+buscandote\b|\b(?:todavia|aun)\s+no\s+nos\s+(?:encontramos|vimos|hemos\s+encontrado)\b|\bno\s+he\s+encontrado\s+a\s+nadie\b/g],
+  ["cannot_find", /\bdonde\s+(?:estas|estan)\b/g, true],
+  ["seated", /\b(?:ya\s+)?(?:tengo|consegui|agarre|aparte|reserve)\s+(?:una\s+)?mesa\b|\bestoy\s+sentad[oa]\b|\bya\s+me\s+sente\b|\bnos\s+sentamos\b|\bya\s+estamos\s+sentados\b|\bguarde\s+(?:una?\s+)?(?:mesa|asiento|lugar)\b|\b(?:tengo|consegui)\s+(?:un\s+)?(?:lugar|asiento)\b|\bestoy\s+en\s+una\s+mesa\b/g],
+  ["arrived", /\bya\s+(?:llegue|llegamos)\b|\brecien\s+(?:llegue|llegamos)\b|\bacab(?:o|amos)\s+de\s+llegar\b|(?:^|[,!.]\s*)(?:llegue|llegamos)\b|\b(?:ya\s+)?estoy\s+(?:aqui|aca)\b|\b(?:ya\s+)?estamos\s+(?:aqui|aca)\b|\bestoy\s+(?:afuera|fuera|adentro|dentro)\b|\bestamos\s+afuera\b|\bestoy\s+en\s+la\s+(?:entrada|puerta|esquina)\b|\bya\s+(?:entre|entramos)\b|\bte\s+estoy\s+esperando\b|\bestoy\s+esperandote\b|\bestoy\s+esperando\s+(?:afuera|adentro|en\s+la\s+entrada|en\s+la\s+puerta)\b|\bya\s+estoy\s+en\s+el\s+lugar\b/g],
+  ["en_route", /\b(?:estoy|voy|vengo|vamos|estamos)\s+(?:en|de)\s+camino\b|\bya\s+(?:voy|vamos)(?=\s*(?:$|[.,!]|para\b|en\s+camino\b))|\bvoy\s+(?:para|hacia)\s+(?:alla|ahi)\b|\bestoy\s+(?:yendo|llegando)\b|\b(?:ya\s+)?casi\s+llego\b|\bestoy\s+cerca\b|\bya\s+casi\s+estoy\b|\bacabo\s+de\s+salir\b|\bya\s+sali\b|\bestoy\s+saliendo\b|\bvoy\s+en\s+(?:taxi|uber|coche|auto|bus|autobus|metro|tren)\b|\bme\s+falta\s+poco\s+para\s+llegar\b/g],
+];
+const ES_WHOLE_ROSTER_RX = /\bya\s+estamos\s+todos\b|\bestamos\s+todos\s+aqui\b|\bya\s+llegamos\s+todos\b/g;
+const ES_AMOUNT_VALUES: Record<string, number> = {
+  un: 1, uno: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7,
+  ocho: 8, nueve: 9, diez: 10, once: 11, doce: 12, trece: 13, catorce: 14, quince: 15,
+  dieciseis: 16, diecisiete: 17, dieciocho: 18, diecinueve: 19, veinte: 20,
+  veintiuno: 21, veintidos: 22, veintitres: 23, veinticuatro: 24, veinticinco: 25,
+  veintiseis: 26, veintisiete: 27, veintiocho: 28, veintinueve: 29, treinta: 30,
+  cuarenta: 40, cincuenta: 50, sesenta: 60, setenta: 70, ochenta: 80, noventa: 90,
+  media: 0.5,
+};
+
+function spanishCueBlocked(es: string, index: number, end: number, allowQuestion: boolean): boolean {
+  const clauseStart = Math.max(
+    es.lastIndexOf(".", index - 1), es.lastIndexOf("!", index - 1),
+    es.lastIndexOf("?", index - 1), es.lastIndexOf(";", index - 1),
+    es.lastIndexOf("\n", index - 1),
+  ) + 1;
+  const before = es.slice(clauseStart, index);
+  const tail = es.slice(end);
+  const clauseEnd = tail.search(/[.!?;\n]/);
+  if (!allowQuestion && clauseEnd >= 0 && tail[clauseEnd] === "?") return true;
+  // A cue that itself begins with "no" ("no hay mesas", "no te encuentro")
+  // is the report, not a denial of one; any other cue is denied by a
+  // negation anywhere in its comma segment, so "no hay cartel de cerrado"
+  // does not read as venue_closed via the mid-phrase "cartel de cerrado".
+  const beginsWithNo = /^(?:todavia\s+|aun\s+)?no\b/.test(es.slice(index, end));
+  const lastSegment = before.slice(before.lastIndexOf(",") + 1);
+  if (!beginsWithNo && /\b(?:no|nunca|jamas|tampoco)\b/.test(lastSegment)) return true;
+  if (/\b(?:si|cuando|apenas|mientras)(?:\s*,\s*|\s+)?(?:yo\s+)?$/.test(before) || /\ben\s+caso\s+de\s+que(?:\s*,\s*|\s+)?(?:yo\s+)?$/.test(before)) return true;
+  const day = String.raw`(?:ayer|anoche|manana|la\s+semana\s+pasada|el\s+otro\s+dia|la\s+vez\s+pasada)`;
+  if (new RegExp(String.raw`\b${day}\b`).test(lastSegment)) return true;
+  if (new RegExp(String.raw`\b${day}\s*,\s*$`).test(before)) return true;
+  if (new RegExp(String.raw`^\s*,?\s+${day}\b`).test(tail)) return true;
+  if (/^\s+para\s+manana\b/.test(tail)) return true;
+  return false;
+}
+
+function spanishArrivalEta(es: string): number | undefined {
+  for (const match of es.matchAll(ES_ETA_RX)) {
+    if (spanishCueBlocked(es, match.index, match.index + match[0].length, false)) continue;
+    if (/hora\s+y\s+media/.test(match[0])) return 90;
+    if (/cuarto\s+de\s+hora/.test(match[0])) return 15;
+    const amountText = (match[1] ?? match[3])!;
+    const unit = match[2] ?? match[4];
+    // A unitless amount is a distance or a headcount ("estoy a 50 metros",
+    // "faltan dos personas"), not minutes: skip it and keep scanning for an
+    // explicit duration, unless it is the shorthand "llego en 5" (optionally
+    // "llego en un taxi en 5") with nothing but terminal punctuation after.
+    if (!unit && !(/^llego\s+en(?:\s+(?:un\s+|una\s+)?(?:taxi|uber|coche|auto|bus|autobus|metro|tren)\s+en)?\s+\d+$/.test(match[0]) &&
+      /^\s*[.!]*\s*$/.test(es.slice(match.index + match[0].length)))) continue;
+    const amount = /^\d+$/.test(amountText)
+      ? Number(amountText)
+      : amountText.split(/\s+y\s+/).reduce((sum, word) => sum + (ES_AMOUNT_VALUES[word] ?? 0), 0);
+    if (!amount) continue;
+    const minutes = unit?.startsWith("hora") ? amount * 60 : amount;
+    return Math.min(90, Math.max(1, Math.round(minutes)));
+  }
+  return undefined;
+}
+
+function spanishArrival(t: string): { state: ArrivalState; etaMinutes?: number; wholeRoster?: boolean } | undefined {
+  const es = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  for (const [state, cue, allowQuestion] of ES_ARRIVAL_CUES) {
+    for (const match of es.matchAll(cue)) {
+      if (spanishCueBlocked(es, match.index, match.index + match[0].length, allowQuestion ?? false)) continue;
+      if (state === "met") {
+        const wholeRoster = [...es.matchAll(ES_WHOLE_ROSTER_RX)]
+          .some(m => !spanishCueBlocked(es, m.index, m.index + m[0].length, false));
+        return { state, wholeRoster };
+      }
+      return state === "en_route" ? { state, etaMinutes: spanishArrivalEta(es) } : { state };
+    }
+  }
+  for (const match of es.matchAll(ES_WHOLE_ROSTER_RX)) {
+    if (!spanishCueBlocked(es, match.index, match.index + match[0].length, false)) {
+      return { state: "met", wholeRoster: true };
+    }
+  }
+  const etaMinutes = spanishArrivalEta(es);
+  if (etaMinutes !== undefined) return { state: "en_route", etaMinutes };
+  return undefined;
+}
+
+/**
+ * Portuguese arrival cues, one table per state, read in the same priority order
+ * as the English grammar below (venue, met, cannot-find, seated, arrived,
+ * en route). The Portuguese late-arrival family belongs to
+ * group-late-arrival.ts; this table covers the remaining states, so
+ * "ja cheguei", "estou aqui", "estou a caminho", "chego em dez minutos",
+ * "nao te acho", "onde voce esta", "ja nos encontramos", "ja peguei uma mesa",
+ * "esta fechado" and "esta lotado" read as their English equivalents instead
+ * of falling through. Cues are first-person or impersonal venue reports,
+ * accents optional as typed (matched on an accent-stripped copy). A cue denied
+ * in its clause ("ainda nao cheguei", "nao esta fechado"), conditioned
+ * ("se eu chegar"), put on another day ("ontem ja cheguei", "amanha estou
+ * aqui"), asked as a question ("esta fechado?"), about a thing rather than
+ * the venue ("o livro esta fechado", "o copo esta cheio") or about being
+ * elsewhere ("estou aqui em casa", "estou indo embora") is not a current
+ * update; "onde voce esta/cade voce" is the one question that is itself
+ * the cue.
+ */
+const PT_AMOUNT =
+  String.raw`(?:\d{1,3}|(?:trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa)(?:\s+e\s+(?:um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove))?|vinte(?:\s+e\s+(?:um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove))?|dezesseis|dezessete|dezoito|dezenove|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|catorze|quatorze|quinze|meia)`;
+const PT_ETA_RX = new RegExp(
+  String.raw`\b(?:chego\s+em\s+(?:uma\s+)?hora\s+e\s+meia|em\s+(?:uma\s+)?hora\s+e\s+meia\s+(?:chego|estou))\b|\b(?:chego\s+em\s+meia\s+hora|em\s+meia\s+hora\s+(?:chego|estou))\b|\b(?:chego\s+em|estou\s+a|faltam)\s+(?:uns\s+|umas\s+)?(${PT_AMOUNT})(?:\s+(minutos?|horas?))?\b|\bem\s+(?:uns\s+|umas\s+)?(${PT_AMOUNT})\s+(minutos?|horas?)\s+(?:chego|estou)\b`,
+  "g",
+);
+const PT_ARRIVAL_CUES: readonly (readonly [ArrivalState, RegExp, boolean?])[] = [
+  ["venue_closed", /\b(?:esta|estao|tava|tavam|ta)\s+fechad[oa]s?\b|\bja\s+fecharam(?=\s*(?:$|[.,!]|hoje\b|cedo\b|o\s+(?:lugar|local|cafe|bar|restaurante)\b))|\bfecharam\s+o\s+(?:lugar|local|cafe|bar|restaurante)\b|\bnao\s+(?:esta|ta)\s+abert[oa]\b|\bainda\s+nao\s+(?:abriram|abriu)\b|\b(?:placa|aviso)\s+de\s+fechado\b|(?:^|[,!.]\s*)fechado\s+hoje\b/g],
+  ["venue_full", /\b(?:esta|tava|ta)\s+(?:lotad[oa]|chei[oa]|cheissim[oa]|lotadissim[oa])\b|\bnao\s+tem\s+(?:mesas?|lugar|assentos?|espaco)\b|\bsem\s+(?:mesas?|lugar)\b|\bnao\s+sobrou\s+(?:mesa|lugar)\b|\btem\s+muita\s+fila\b|\bfila\s+(?:esta\s+|ta\s+)?(?:enorme|muito\s+grande|gigante)\b|\bespera\s+de\s+(?:uma\s+hora|meia\s+hora)\b/g],
+  ["met", /\bja\s+nos\s+(?:encontramos|vimos)\b|\bja\s+te\s+(?:vi|achei|encontrei)\b|\b(?:ja\s+)?achei\s+(?:o\s+grupo|todo\s+mundo|voces)\b|\b(?:ja\s+)?estou\s+com\s+(?:ele|ela)(?=\s*(?:$|[.,!]|agora\b))|\bja\s+estamos\s+juntos\b|\bestamos\s+juntos\s+aqui\b|\bja\s+estamos\s+todos\b|\bestamos\s+todos\s+aqui\b|\bja\s+chegamos\s+todos\b/g],
+  ["cannot_find", /\bnao\s+(?:te\s+(?:acho|encontro|vejo)|acho\s+(?:ninguem|o\s+(?:lugar|cafe|bar|restaurante)|a\s+entrada)|vejo\s+ninguem)\b|\bestou\s+te\s+procurando\b|\bainda\s+nao\s+nos\s+(?:encontramos|vimos)\b/g],
+  ["cannot_find", /\bonde\s+(?:voce\s+(?:esta|ta)|voces\s+estao)\b|\bcade\s+(?:voce|voces)\b/g, true],
+  ["seated", /\b(?:ja\s+)?(?:peguei|consegui|reservei)\s+(?:uma\s+)?mesa\b|\bestou\s+sentad[oa]\b|\bja\s+(?:sentei|sentamos)\b|\bja\s+estamos\s+sentados\b|\bguardei\s+(?:uma?\s+)?(?:mesa|lugar)\b|\bpeguei\s+lugar\b|\bestou\s+numa\s+mesa\b/g],
+  ["arrived", /\bja\s+(?:cheguei|chegamos)\b|\bacab(?:ei|amos)\s+de\s+chegar\b|(?:^|[,!.]\s*)(?:cheguei|chegamos)\b|\b(?:ja\s+)?(?:estou|to)\s+aqui\b|\b(?:ja\s+)?estamos\s+aqui\b|\bestou\s+(?:la\s+fora|aqui\s+fora|la\s+dentro|aqui\s+dentro)\b|\bestou\s+na\s+(?:entrada|porta|esquina)\b|\bja\s+(?:entrei|entramos)\b|\bestou\s+te\s+esperando\b|(?:^|[,!.]\s*)esperando\s+(?:la\s+fora|aqui\s+fora|na\s+entrada|na\s+porta)\b|\bja\s+estou\s+no\s+(?:lugar|local)\b/g],
+  ["en_route", /\bestou\s+a\s+caminho\b|(?:^|[,!.]\s*)a\s+caminho\b|\b(?:ja\s+)?estou\s+indo\b|\bestou\s+chegando\b|\bquase\s+chegando\b|\bestou\s+perto\b|\bacabei\s+de\s+sair\b|\bja\s+sai\b|\bestou\s+saindo\b|\bvou\s+de\s+(?:taxi|uber|onibus|metro|carro)\b|\bfalta\s+pouco\s+(?:pra|para)\s+chegar\b/g],
+];
+const PT_WHOLE_ROSTER_RX = /\bja\s+estamos\s+todos\b|\bestamos\s+todos\s+aqui\b|\bja\s+chegamos\s+todos\b/g;
+const PT_AMOUNT_VALUES: Record<string, number> = {
+  um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7,
+  oito: 8, nove: 9, dez: 10, onze: 11, doze: 12, treze: 13, catorze: 14, quatorze: 14,
+  quinze: 15, dezesseis: 16, dezessete: 17, dezoito: 18, dezenove: 19, vinte: 20,
+  trinta: 30, quarenta: 40, cinquenta: 50, sessenta: 60, setenta: 70, oitenta: 80,
+  noventa: 90, meia: 0.5,
+};
+
+function portugueseCueBlocked(pt: string, index: number, end: number, allowQuestion: boolean): boolean {
+  const clauseStart = Math.max(
+    pt.lastIndexOf(".", index - 1), pt.lastIndexOf("!", index - 1),
+    pt.lastIndexOf("?", index - 1), pt.lastIndexOf(";", index - 1),
+    pt.lastIndexOf("\n", index - 1),
+  ) + 1;
+  const before = pt.slice(clauseStart, index);
+  const tail = pt.slice(end);
+  const clauseEnd = tail.search(/[.!?;\n]/);
+  if (!allowQuestion && clauseEnd >= 0 && tail[clauseEnd] === "?") return true;
+  // A cue that itself begins with "nao"/"sem" ("nao tem mesa", "nao te acho")
+  // is the report, not a denial of one; any other cue is denied by a
+  // negation anywhere in its comma segment, so "nao tem placa de fechado"
+  // does not read as venue_closed via the mid-phrase "placa de fechado".
+  const beginsWithNo = /^(?:ainda\s+)?(?:nao|sem)\b/.test(pt.slice(index, end));
+  const lastSegment = before.slice(before.lastIndexOf(",") + 1);
+  if (!beginsWithNo && /\b(?:nao|nunca|jamais|nem)\b/.test(lastSegment)) return true;
+  if (/\b(?:se|quando|caso)(?:\s*,?\s+(?:eu|nos))?\s*$/.test(before)) return true;
+  const day = String.raw`(?:ontem|amanha|semana\s+passada|outro\s+dia|vez\s+passada)`;
+  if (new RegExp(String.raw`\b${day}\b`).test(lastSegment)) return true;
+  if (new RegExp(String.raw`\b${day}\s*,\s*$`).test(before)) return true;
+  if (new RegExp(String.raw`^\s*,?\s+${day}\b`).test(tail)) return true;
+  if (/^\s+para\s+amanha\b/.test(tail)) return true;
+  // A thing or event as the subject ("o livro esta fechado", "o copo esta
+  // cheio", "a reuniao esta cheia") is not the venue reporting itself.
+  if (/\b(?:livro|caderno|computador|notebook|celular|copo|garrafa|prato|reuniao|aula|agenda)\b/.test(lastSegment)) return true;
+  // Being somewhere else, or leaving, is not arriving here.
+  if (/^\s+(?:em\s+casa|no\s+trabalho|na\s+escola|na\s+faculdade|embora)\b/.test(tail)) return true;
+  return false;
+}
+
+function portugueseArrivalEta(pt: string): number | undefined {
+  for (const match of pt.matchAll(PT_ETA_RX)) {
+    if (portugueseCueBlocked(pt, match.index, match.index + match[0].length, false)) continue;
+    if (/hora\s+e\s+meia/.test(match[0])) return 90;
+    if (/meia\s+hora/.test(match[0])) return 30;
+    const amountText = (match[1] ?? match[3])!;
+    const unit = match[2] ?? match[4];
+    // A unitless amount is a distance or a headcount ("estou a 50 metros",
+    // "faltam duas pessoas"), not minutes: skip it and keep scanning for an
+    // explicit duration, unless it is the shorthand "chego em 5" with
+    // nothing but terminal punctuation after.
+    if (!unit && !(/^chego\s+em\s+\d+$/.test(match[0]) &&
+      /^\s*[.!]*\s*$/.test(pt.slice(match.index + match[0].length)))) continue;
+    const amount = /^\d+$/.test(amountText)
+      ? Number(amountText)
+      : amountText.split(/\s+e\s+/).reduce((sum, word) => sum + (PT_AMOUNT_VALUES[word] ?? 0), 0);
+    if (!amount) continue;
+    const minutes = unit?.startsWith("hora") ? amount * 60 : amount;
+    return Math.min(90, Math.max(1, Math.round(minutes)));
+  }
+  return undefined;
+}
+
+function portugueseArrival(t: string): { state: ArrivalState; etaMinutes?: number; wholeRoster?: boolean } | undefined {
+  const pt = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  for (const [state, cue, allowQuestion] of PT_ARRIVAL_CUES) {
+    for (const match of pt.matchAll(cue)) {
+      if (portugueseCueBlocked(pt, match.index, match.index + match[0].length, allowQuestion ?? false)) continue;
+      if (state === "met") {
+        const wholeRoster = [...pt.matchAll(PT_WHOLE_ROSTER_RX)]
+          .some(m => !portugueseCueBlocked(pt, m.index, m.index + m[0].length, false));
+        return { state, wholeRoster };
+      }
+      return state === "en_route" ? { state, etaMinutes: portugueseArrivalEta(pt) } : { state };
+    }
+  }
+  const etaMinutes = portugueseArrivalEta(pt);
+  if (etaMinutes !== undefined) return { state: "en_route", etaMinutes };
+  return undefined;
+}
+
 export function parseArrivalText(body: string, lastNames: readonly string[] = []): ParsedArrival | undefined {
   const raw = body.trim();
   if (!raw) return undefined;
   const cleanedRaw = sanitizeArrivalCue(raw, lastNames);
   const t = normalizeArrivalWords(normalizeArrivalText(raw));
+  const esArrival = spanishArrival(t);
+  const ptArrival = portugueseArrival(t);
 
-  const wholeRosterMet = /^(?:(?:(?:i|we)\s+)?found\s+everyone|(?:we(?:'re|\s+are)\s+)?all\s+here\s+together|we\s+all\s+found\s+each\s+other|(?:we'?re|we\s+are)\s+all\s+here|every(?:one|body)(?:'s|\s+is)\s+here)[.!]*$/.test(t);
+  const wholeRosterMet = esArrival?.wholeRoster === true || ptArrival?.wholeRoster === true || /^(?:(?:(?:i|we)\s+)?found\s+everyone|(?:we(?:'re|\s+are)\s+)?all\s+here\s+together|we\s+all\s+found\s+each\s+other|(?:we'?re|we\s+are)\s+all\s+here|every(?:one|body)(?:'s|\s+is)\s+here)[.!]*$/.test(t);
   let state: ArrivalState | undefined;
   let etaCue: RegExpExecArray | null = null;
   if (
+    esArrival?.state === "venue_closed" || ptArrival?.state === "venue_closed" ||
     hasCurrentVenueCue(t, /\b(?:(?:it'?s|it is|(?:the\s+)?(?:place|spot|venue|cafe|coffee\s+shop|bar|restaurant|bakery|brewery|shop|store|park)\s+(?:is|was)|they(?:'re| are))\s+(?:permanently\s+|temporarily\s+)?(?:closed(?:\s+early|\s+today|\s+down)?|shut(?!\s+(?:out|up)\b)(?:\s*down)?|shuttered|locked\s*up|boarded\s*up|not\s+open)|they\s+(?:permanently\s+|temporarily\s+)?(?:closed(?:\s+early|\s+today|\s+down)?|shut\s*down|shuttered|locked\s*up|boarded\s*up|not\s+open))\b|\b(?:closed\s+(?:for\s+a\s+private\s+event|early|today)|doors?\s+(?:are|is)\s+locked|sign\s+says\s+closed|boarded\s*up)\b/g)
   ) {
     state = "venue_closed";
   } else if (
+    esArrival?.state === "venue_full" || ptArrival?.state === "venue_full" ||
     hasCurrentVenueCue(t, /\b(?:(?:it'?s|it is|(?:the\s+)?(?:place|spot|venue|cafe|coffee\s+shop|bar|restaurant|bakery|brewery|shop|patio|room)\s+(?:is|was)|they(?:'re| are))\s+(?:completely\s+|totally\s+|super\s+|way\s+too\s+|too\s+)?(?:full|packed|at\s+capacity|over\s+capacity|sold\s+out|crowded\s+out)|no\s+(?:tables?|seats?|seating|space|room)\s+(?:left|available|open)|(?:long|huge|crazy|\d+\s*(?:min|mins|minute|minutes|hour|hours)|hour)\s+wait(?:\s+for\s+a\s+table)?|line\s+(?:is\s+)?(?:out\s+the\s+door|around\s+the\s+block|crazy)|fully\s+booked|packed\s+out|at\s+capacity)\b/g)
   ) {
     state = "venue_full";
   } else if (
-    wholeRosterMet || /^(?:i'?m|i\s+am)\s+with\s+you[.!]*$/.test(t) ||
+    wholeRosterMet || esArrival?.state === "met" || ptArrival?.state === "met" || /^(?:i'?m|i\s+am)\s+with\s+you[.!]*$/.test(t) ||
     arrivalCue(t, /\b(?:found\s+(?:each\s+other|them|him|her|everyone|the\s+group|you)|spotted\s+(?:them|him|her|you|everyone)|we\s+met|we'?re\s+together|i'?m\s+with\s+(?:them|him|her)|im\s+with\s+(?:them|him|her)|i\s+see\s+(?:them|him|her|you|everyone)|met\s+up|all\s+here\s+together|sitting\s+together|(?:i'?m\s+|im\s+)?with\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b)[a-z][a-z'-]+\s+now|sitting\s+with\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b)[a-z][a-z'-]+|(?:found|met)\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b|out\b|it\b|seats?\b|table\b|booth\b|spot\b|parking\b)[a-z][a-z'-]+(?:\s+now)?(?=\s*(?:$|[.,!?;])))\b/)
   ) {
     state = "met";
   } else if (
+    esArrival?.state === "cannot_find" || ptArrival?.state === "cannot_find" ||
     /\b(?:(?:can'?t|cannot|can\s+not)\s+(?:find|(?:spot|see)\s+(?:you|u|them|him|her|anyone|everyone|the\s+group))|(?:don'?t|didn'?t)\s+see\s+(?:you|u|them|him|her|anyone)|(?:haven'?t|hasn'?t|didn'?t)\s+(?:(?:actually|yet|really|still|just|even|quite)\s+)?(?:found|spotted|seen|met)\s+(?:them|him|her|you|everyone|anyone|each\s+other|up|the\s+group)|where\s+(?:are|r)\s+(?:you|u|y'?all|everyone)|looking\s+for\s+(?:you|u|them|him|her|everyone)|which\s+(?:entrance|table|door)|lost\s+trying\s+to\s+find)\b/.test(
       t,
     )
   ) {
     state = "cannot_find";
   } else if (
+    esArrival?.state === "seated" || ptArrival?.state === "seated" ||
     arrivalCue(t, /\b(?:seated|got\s+(?:us\s+)?(?:a\s+(?:table|booth|spot|seat)|seats?)|grabbed\s+(?:a\s+(?:table|booth|seat)|seats?)|at\s+a\s+(?:table|booth)|sitting\s+(?:at|by|near|on|outside|inside)|saved\s+(?:(?:you|us)\s+)?(?:a\s+(?:table|seat)|seats?)|found\s+(?:a\s+(?:table|booth|spot|seat)|seats?))\b/)
   ) {
     state = "seated";
   } else if (
+    esArrival?.state === "arrived" || ptArrival?.state === "arrived" ||
     /^\s*here[.!?\s]*$/.test(t) ||
     /^(?:(?:i'?m|i\s+am)\s+(?:inside|indoors)|(?:i\s+)?just\s+got\s+in)(?:\s+now)?[.!]*$/.test(t) ||
     arrivalCue(t, /\b(?:i'?m\s+(?:here|outside|out\s+front)|im\s+(?:here|outside|out\s+front)|i\s+am\s+(?:here|outside|out\s+front)|just\s+(?:arrived|got\s+here|walked\s+in|pulled\s+up|made\s+it)|made\s+it|here\s+now|i\s+arrived|waiting\s+(?:by|at|outside|inside|near|out\s+front)|standing\s+(?:by|at|outside|inside|near|out\s+front)|at\s+the\s+(?:entrance|door|bar|patio))\b/) ||
@@ -426,11 +662,13 @@ export function parseArrivalText(body: string, lastNames: readonly string[] = []
       }
     }
     if (etaCue) state = late ? "late" : "en_route";
+    else if (esArrival?.state === "en_route" || ptArrival?.state === "en_route") state = "en_route";
   }
 
   if (!state) return undefined;
 
-  const etaMinutes = arrivalEtaMinutes(t, etaCue);
+  const etaMinutes = arrivalEtaMinutes(t, etaCue) ??
+    (state === "en_route" ? esArrival?.etaMinutes ?? ptArrival?.etaMinutes : undefined);
   const outfitMatch = OUTFIT_RX.exec(cleanedRaw) ?? OUTFIT_UNCOLORED_RX.exec(cleanedRaw);
   const safeOutfitCue = outfitMatch ? sanitizeArrivalCue(outfitMatch[1]!, lastNames) : undefined;
   const landmarkMatch = LANDMARK_RX.exec(cleanedRaw);
