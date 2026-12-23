@@ -206,6 +206,21 @@ const MEETUP_SEARCH_QUERY = `query SearchPublicEvents($query: String!, $lat: Flo
   }
 }`;
 
+function directEventQueryPairAllowed(query: SanitizedExternalQuery): boolean {
+  return (
+    (query.domain === "friendship" && query.kind === "ExtPublicEvent") ||
+    (query.domain === "love" && query.kind === "ExtLoveSingles")
+  );
+}
+
+function vettedDirectEventCandidates(
+  query: SanitizedExternalQuery,
+  candidates: RawExternalCandidate[],
+): RawExternalCandidate[] {
+  if (query.kind !== "ExtLoveSingles") return candidates;
+  return candidates.filter(isSinglesEventCandidate);
+}
+
 export class MeetupEventsProvider implements ExternalRecProvider {
   readonly id = "meetup" as const;
   readonly supportedDomains = ["friendship"] as const;
@@ -235,6 +250,9 @@ export class MeetupEventsProvider implements ExternalRecProvider {
     query: SanitizedExternalQuery,
     ctx: ExternalRecFetchContext,
   ): Promise<ExternalRecProviderResult> {
+    if (!directEventQueryPairAllowed(query)) {
+      return { ok: true, provider: this.id, candidates: [], status: 200 };
+    }
     if (!ctx.allowLiveNetwork && !ctx.fetchImpl) {
       return { ok: true, provider: this.id, candidates: [], status: 200 };
     }
@@ -330,7 +348,7 @@ export class MeetupEventsProvider implements ExternalRecProvider {
           ttlMs: this.pacing.cacheTtlMs,
         });
       }
-      return { ok: true, provider: this.id, candidates, status: res.status };
+      return { ok: true, provider: this.id, candidates: vettedDirectEventCandidates(query, candidates), status: res.status };
     } catch (err) {
       return { ok: false, provider: this.id, candidates: [], status: 0, errorReason: err instanceof Error ? err.message : String(err) };
     }
@@ -571,6 +589,9 @@ export class LumaEventsProvider implements ExternalRecProvider {
     query: SanitizedExternalQuery,
     ctx: ExternalRecFetchContext,
   ): Promise<ExternalRecProviderResult> {
+    if (!directEventQueryPairAllowed(query)) {
+      return { ok: true, provider: this.id, candidates: [], status: 200 };
+    }
     if (!ctx.allowLiveNetwork && !ctx.fetchImpl) {
       return { ok: true, provider: this.id, candidates: [], status: 200 };
     }
@@ -603,7 +624,7 @@ export class LumaEventsProvider implements ExternalRecProvider {
           return pub;
         }
       }
-      return { ok: true, provider: this.id, candidates: merged.slice(0, query.limit), status: lastStatus };
+      return { ok: true, provider: this.id, candidates: vettedDirectEventCandidates(query, merged).slice(0, query.limit), status: lastStatus };
     } catch (err) {
       return { ok: false, provider: this.id, candidates: [], status: 0, errorReason: err instanceof Error ? err.message : String(err) };
     }
@@ -824,6 +845,9 @@ export class EventbriteEventsProvider implements ExternalRecProvider {
     query: SanitizedExternalQuery,
     ctx: ExternalRecFetchContext,
   ): Promise<ExternalRecProviderResult> {
+    if (!directEventQueryPairAllowed(query)) {
+      return { ok: true, provider: this.id, candidates: [], status: 200 };
+    }
     if (!ctx.allowLiveNetwork && !ctx.fetchImpl) {
       return { ok: true, provider: this.id, candidates: [], status: 200 };
     }
@@ -857,7 +881,7 @@ export class EventbriteEventsProvider implements ExternalRecProvider {
           return pub;
         }
       }
-      return { ok: true, provider: this.id, candidates: merged.slice(0, query.limit), status: lastStatus };
+      return { ok: true, provider: this.id, candidates: vettedDirectEventCandidates(query, merged).slice(0, query.limit), status: lastStatus };
     } catch (err) {
       return { ok: false, provider: this.id, candidates: [], status: 0, errorReason: err instanceof Error ? err.message : String(err) };
     }
@@ -895,6 +919,9 @@ export class PartifulMemberEventsProvider implements ExternalRecProvider {
     query: SanitizedExternalQuery,
     ctx: ExternalRecFetchContext,
   ): Promise<ExternalRecProviderResult> {
+    if (query.domain !== "friendship" || query.kind !== "ExtPublicEvent") {
+      return { ok: true, provider: this.id, candidates: [], status: 200 };
+    }
     if (!ctx.allowLiveNetwork && !ctx.fetchImpl) {
       return { ok: true, provider: this.id, candidates: [], status: 200 };
     }

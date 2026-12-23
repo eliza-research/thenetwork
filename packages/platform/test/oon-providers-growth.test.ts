@@ -175,6 +175,66 @@ describe("SinglesCuratedEventsProvider strict singles filter", () => {
     });
     expect(res.items.map(i => i.title)).toEqual(["Williamsburg Singles Mixer"]);
   });
+
+  test("direct love queries return only vetted singles from every direct provider", async () => {
+    const meetupFetch: typeof fetch = async () =>
+      new Response(JSON.stringify({
+        data: {
+          keywordSearch: {
+            edges: [
+              { node: { result: { id: "demo", title: "AI Founders Demo Day", eventUrl: "https://www.meetup.com/ai-demo", dateTime: "2026-12-12T23:00:00.000Z", description: "Demo your LLM apps", venue: { name: "SoHo Loft", city: "New York" } } } },
+              { node: { result: { id: "mixer", title: "Williamsburg Singles Mixer", eventUrl: "https://www.meetup.com/wburg-singles", dateTime: "2026-12-13T00:00:00.000Z", description: "Curated singles night", venue: { name: "Williamsburg Hall", city: "New York" } } } },
+            ],
+          },
+        },
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    const lumaFetch: typeof fetch = async () =>
+      new Response(JSON.stringify({
+        entries: [
+          { event: { api_id: "demo-day", name: "AI Founders Demo Day", description: "Demo your LLM apps in SoHo", url: "ai-demo-day", start_at: "2026-12-12T23:00:00.000Z" } },
+          { event: { api_id: "singles-mixer", name: "Williamsburg Singles Mixer", description: "Curated singles night for 20s and 30s", url: "wburg-singles", start_at: "2026-12-13T00:00:00.000Z" } },
+        ],
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    const eventbriteFetch: typeof fetch = async () =>
+      new Response(
+        `<script type="application/ld+json">${JSON.stringify([
+          { "@type": "Event", name: "AI Founders Demo Day", url: "https://www.eventbrite.com/e/ai-demo", startDate: "2026-12-12T23:00:00.000Z", description: "Demo your LLM apps" },
+          { "@type": "Event", name: "Williamsburg Singles Mixer", url: "https://www.eventbrite.com/e/wburg-singles", startDate: "2026-12-13T00:00:00.000Z", description: "Curated singles night" },
+        ])}</script>`,
+        { status: 200, headers: { "content-type": "text/html" } },
+      );
+
+    const loveQuery = makeQuery({ domain: "love", kind: "ExtLoveSingles" });
+    const directCases = [
+      { provider: new MeetupEventsProvider(), ctx: makeCtx(meetupFetch, { MEETUP_OAUTH_ACCESS_TOKEN: "test-token" }) },
+      { provider: new LumaEventsProvider(), ctx: makeCtx(lumaFetch, { LUMA_API_KEY: "test-key", LUMA_PUBLIC_CITY_DISCOVERY: "0" }) },
+      { provider: new EventbriteEventsProvider(), ctx: makeCtx(eventbriteFetch) },
+    ] as const;
+    for (const { provider, ctx } of directCases) {
+      const res = await provider.fetchCandidates(loveQuery, ctx);
+      expect(res.ok).toBe(true);
+      expect(res.candidates.map(c => c.title)).toEqual(["Williamsburg Singles Mixer"]);
+      expect(res.candidates[0]!.kind).toBe("ExtLoveSingles");
+      expect(res.candidates[0]!.domain).toBe("love");
+
+      const mismatched = await provider.fetchCandidates(
+        makeQuery({ domain: "love", kind: "ExtPublicEvent" }),
+        ctx,
+      );
+      expect(mismatched.candidates).toEqual([]);
+    }
+
+    // A singles mixer is still a public event on friendship, labelled as one.
+    const friendship = await new LumaEventsProvider().fetchCandidates(
+      makeQuery({ domain: "friendship", kind: "ExtPublicEvent" }),
+      makeCtx(lumaFetch, { LUMA_API_KEY: "test-key", LUMA_PUBLIC_CITY_DISCOVERY: "0" }),
+    );
+    expect(friendship.candidates.map(c => c.title)).toEqual([
+      "AI Founders Demo Day",
+      "Williamsburg Singles Mixer",
+    ]);
+    expect(friendship.candidates.every(c => c.kind === "ExtPublicEvent" && c.domain === "friendship")).toBe(true);
+  });
 });
 
 describe("LocalExchangeDeepLinkProvider gigs & earning categories", () => {
