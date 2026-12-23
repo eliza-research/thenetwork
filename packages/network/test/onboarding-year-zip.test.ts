@@ -40,6 +40,16 @@ describe("simplified adult onboarding: birth year, zip code, domain prefix, and 
     expect(zipHomeOf("33131")).toMatchObject({ city: "miami", zip: "33131" });
     expect(zipHomeOf("98101")).toBeUndefined(); // Seattle
     expect(zipHomeOf("78701")).toBeUndefined(); // Austin
+    expect(zipHomeOf("95482")).toBeUndefined(); // Ukiah / Mendocino County, outside the Bay Area
+  });
+
+  test("a ZIP outside the Bay Area remains eligible for the city waitlist", () => {
+    expect(parseJoinText("Sam, 1995, 95482", [], true, 20261222)).toEqual({
+      age: 30,
+      name: "Sam",
+      invalidHome: true,
+      requestedLocation: "95482",
+    });
   });
 
   test("parseJoinText parses name + birth year + zip/city while failing closed on boundary/minor/conflict cases", () => {
