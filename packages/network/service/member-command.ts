@@ -26,7 +26,7 @@ export function memberQuestion(text: string) {
     return { kind: "solo", namedNetwork: false } as const;
   if (/^(?:how (?:does|would) (?:this|that|it|the network) work|what can (?:i do here|you do)|what is this|what's this)$/.test(words))
     return { kind: "about", namedNetwork: words.endsWith("the network work") } as const;
-  if (/^(?:who (?:else )?(?:has joined|joined|is here)|who can i see)$/.test(words))
+  if (/^(?:who (?:else )?(?:has joined|joined|is here)|who can i see|is (?:anyone|anybody) else here)$/.test(words))
     return { kind: "roster", namedNetwork: false } as const;
   if (/^(?:(?:why (?:do you |does (?:the )?network )?(?:ask for|need|want)|do i (?:need|have) to (?:share|give)) (?:to know )?(?:a |my )?(?:age|birthday|date of birth|dob|birth date)|i (?:don't|do not) want to (?:share|give) my (?:birthday|age))$/.test(words))
     return { kind: "age", namedNetwork: false } as const;
