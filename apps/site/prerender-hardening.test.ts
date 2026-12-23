@@ -42,6 +42,34 @@ describe("prerender assemble hardening", () => {
     expect(out).toContain("/assets/vendor.js");
   });
 
+  test("does not strip non-module scripts or links that only have data-type/data-rel attributes", () => {
+    const templateWithDataAttrs = [
+      "<!doctype html>",
+      '<html lang="en">',
+      "<head>",
+      "<!--app-head-->",
+      '  <script data-type="module" type="application/ld+json">{"@type":"WebSite"}</script>',
+      '  <link data-rel="modulepreload" rel="stylesheet" href="/assets/style.css">',
+      '  <script type=module src="/assets/unquoted.js"></script>',
+      '  <link rel=modulepreload href="/assets/unquoted-vendor.js">',
+      "</head>",
+      '<body><div id="root"><!--app-html--></div></body>',
+      "</html>",
+    ].join("\n");
+    const out = assemble(templateWithDataAttrs, {
+      brandId: "love" as AppKey,
+      head: "<title>Test</title>",
+      rootAttributes: "",
+      html: "<main>Safe</main>",
+      script: false,
+    });
+    expect(out).toContain('data-type="module"');
+    expect(out).toContain('data-rel="modulepreload"');
+    expect(out).toContain("/assets/style.css");
+    expect(out).not.toContain("/assets/unquoted.js");
+    expect(out).not.toContain("/assets/unquoted-vendor.js");
+  });
+
   test("escapes HTML attribute metacharacters in data-brand", () => {
     const out = assemble(BASE_TEMPLATE, {
       brandId: 'love" onload="alert(1)' as unknown as AppKey,

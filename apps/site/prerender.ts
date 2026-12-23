@@ -39,8 +39,8 @@ function escapeHtmlAttr(value: string): string {
     .replaceAll(">", "&gt;");
 }
 
-const MODULE_SCRIPT_TAG = /\s*<script\b(?=[^>]*\btype\s*=\s*(?:"module"|'module'|module(?:\s|>)))[^>]*>[\s\S]*?<\/script\s*>/gi;
-const MODULE_PRELOAD_LINK_TAG = /\s*<link\b(?=[^>]*\brel\s*=\s*(?:"modulepreload"|'modulepreload'|modulepreload(?:\s|>)))[^>]*>/gi;
+const MODULE_SCRIPT_TAG = /\s*<script\b(?=[^>]*[\s/]type\s*=\s*(?:"module"|'module'|module(?=[\s/>])))[^>]*>[\s\S]*?<\/script\s*>/gi;
+const MODULE_PRELOAD_LINK_TAG = /\s*<link\b(?=[^>]*[\s/]rel\s*=\s*(?:"modulepreload"|'modulepreload'|modulepreload(?=[\s/>])))[^>]*>/gi;
 
 export function assemble(template: string, rendered: RenderedPage): string {
   const filled = template
