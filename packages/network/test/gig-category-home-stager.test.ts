@@ -206,3 +206,7 @@ test("home stager onsite refusal and assist-with audience do not set slots", () 
   expect(parseGigPosting("post a gig: need a helper to assist with two home stagers").slots).toBe(undefined);
   expect(parseGigPosting("post a gig: need a helper to help with two home stagers").slots).toBe(undefined);
 });
+
+test("an audience count does not suppress a later requested count", () => {
+  expect(parseGigPosting("post a gig: need a helper for two home stagers, need 3 movers").slots).toBe(3);
+});
