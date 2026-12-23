@@ -30,6 +30,7 @@ const personalRelationships = {
   cousin: "family", sister: "family", brother: "family", mother: "family", mom: "family", father: "family", dad: "family",
   parent: "family", daughter: "family", son: "family", aunt: "family", uncle: "family", niece: "family", nephew: "family",
   "great-grandmother": "family", "great-grandfather": "family", "great-grandma": "family", "great-grandpa": "family",
+  "great grandmother": "family", "great grandfather": "family", "great grandma": "family", "great grandpa": "family",
   "great-aunt": "family", "great-uncle": "family", "great aunt": "family", "great uncle": "family",
   grandmother: "family", grandma: "family", grandfather: "family", grandpa: "family", wife: "family", husband: "family", spouse: "family",
   partner: "family", girlfriend: "family", boyfriend: "family", fiancé: "family", fiancée: "family", fiance: "family", fiancee: "family",
