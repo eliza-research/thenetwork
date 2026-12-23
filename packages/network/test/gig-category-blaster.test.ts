@@ -60,6 +60,11 @@ test("a blaster gig reads as labor_moving like a welder gig", () => {
   expect(parseGigPosting("post a gig: need a blaster class in Brooklyn, $50/hr").category).toBe(undefined);
   expect(parseGigPosting("post a gig: need blasting lessons in Brooklyn, $50/hr").category).toBe(undefined);
   expect(parseGigPosting("post a gig: need blasting classes in Brooklyn, $50/hr").category).toBe(undefined);
+  expect(parseGigPosting("post a gig: need a blaster's instructor in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need blasters' instructors in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need a blaster's class in Brooklyn, $50/hr").category).toBe(undefined);
+  expect(parseGigPosting("post a gig: need blasters' class in Brooklyn, $50/hr").category).toBe(undefined);
+  expect(parseGigPosting("post a gig: need blasters' lessons in Brooklyn, $50/hr").category).toBe(undefined);
   expect(parseGigPosting("post a gig: no blasters needed").category).toBe(undefined);
   expect(parseGigPosting("post a gig: no blasting needed").category).toBe(undefined);
   expect(parseGigPosting("post a gig: no longer need blasters").category).toBe(undefined);
