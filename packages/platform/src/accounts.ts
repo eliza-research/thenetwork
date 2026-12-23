@@ -806,6 +806,54 @@ export class Accounts {
     return false;
   }
 
+  async hasAgeCheckBlocker(personId: string, e164?: string): Promise<boolean> {
+    const standing = await this.store.ageStanding(personId, e164 ? this.phoneHash(e164) : null);
+    if (ageRecordOf(standing, this.now(), false).ageConflict) return true;
+    const sql = this.sql;
+    if (!sql) return false;
+    try {
+      const [carryover] = await sql<{ hit: number }[]>`
+        select 1 as hit from platform.age_check_carryovers
+        where person_id = ${personId}::uuid
+        limit 1`;
+      if (carryover) return true;
+    } catch (e) {
+      if (!isMissingRelation(e)) throw e;
+    }
+    try {
+      const [minorElig] = await sql<{ hit: number }[]>`
+        select 1 as hit from platform.signup_eligibility
+        where person_id = ${personId}::uuid and eligible_at > ${new Date(this.now())}
+        limit 1`;
+      if (minorElig) return true;
+    } catch (e) {
+      if (!isMissingRelation(e)) throw e;
+    }
+    const memberships = await this.store.memberships(personId);
+    const apps = [...new Set(memberships.map(m => m.app))];
+    for (const app of apps) {
+      try {
+        const hit = await sql.begin(async tx => {
+          await tx`select set_config('app.app_id', ${app}, true)`;
+          const [row] = await tx<{ hit: number }[]>`
+            select 1 as hit
+            from network.facets f
+            join network.members m on m.app_id = f.app_id and m.id = f.member_id
+            where f.app_id = ${app}
+              and m.person_id = ${personId}::uuid
+              and f.status = 'confirmed'
+              and 'verify:age:fail' = any(f.tags)
+            limit 1`;
+          return Boolean(row);
+        });
+        if (hit) return true;
+      } catch (e) {
+        if (!isMissingRelation(e)) throw e;
+      }
+    }
+    return false;
+  }
+
   async recordBoundarySignal(input: BoundarySignalInput): Promise<void> {
     const at = input.at ?? this.now();
     const key = `${input.subjectPhoneHash}|${input.reporterHash}|${input.appId}|${input.kind}`;
