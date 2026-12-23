@@ -4,6 +4,7 @@ import { ConnectPageView, JoinView, LandingView, landingLinks, type ConnectPageV
 import { type AppKey, brandFor } from "../../../packages/core/src/generated/brandIdentity.ts";
 import type { JoinPage } from "../../../packages/core/src/generated/browserJoin.ts";
 import type { Landing } from "../../../packages/core/src/generated/landingEntry.ts";
+import { signInStart } from "../../../packages/core/src/generated/oneStepPage.ts";
 
 const ignore = () => {};
 
@@ -23,16 +24,27 @@ export function renderLanding(app: AppKey, state: Landing, options: { textLine: 
 }
 
 /** The join view in a given join state, with no request running. */
-export function renderJoin(page: JoinPage, options: { consentText: string; minJoinAge: number; siteKey: string; homeLabel: string }): string {
+export function renderJoin(
+  page: JoinPage,
+  options: {
+    consentText: string;
+    minJoinAge: number;
+    siteKey: string;
+    homeLabel: string;
+    values?: { firstName: string; birthdate: string; consent: boolean };
+    today?: { year: number; month: number; day: number };
+  },
+): string {
   return renderToString(
     <JoinView
       page={page}
-      values={{ firstName: "", birthdate: "", consent: false }}
+      values={options.values ?? { firstName: "", birthdate: "", consent: false }}
       phone=""
       code=""
       phoneShown=""
       firstName=""
       minJoinAge={options.minJoinAge}
+      today={options.today}
       failure={undefined}
       checkRound={0}
       siteKey={options.siteKey}
@@ -60,7 +72,7 @@ export function renderConnect(overrides: Partial<ConnectPageViewProps> = {}): st
   return renderToString(
     <ConnectPageView
       screen="Ready"
-      signIn="EnterPhone"
+      signIn={{ ...signInStart, auth: "SignInOtp" }}
       siteKey=""
       busy={false}
       error={undefined}

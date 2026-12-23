@@ -191,14 +191,19 @@ describe.each(SITES)("$domain", (s) => {
     expect(joinHtml).not.toContain('name="age"');
     expect(joinHtml).toMatch(/<textarea[^>]*name="about"[^>]*>/);
     const skillTextClean = text(read(s, "SKILL.md"));
-    expect(skillTextClean).toMatch(/13(?: or older|\s*\+)/);
+    expect(skillTextClean).toMatch(/18\+|18 and older|18 or older/);
+    expect(skillTextClean).toContain("18+ at launch");
+    expect(skillTextClean).toContain("minJoinAge");
+    expect(skillTextClean).not.toContain("Anyone 13 or older may join.");
+    expect(skillTextClean).not.toMatch(/Joining and (?:dating|work) matching are currently open/);
+    expect(skillTextClean).not.toMatch(/\b(?:SHOW MY NETWORK PROFILE|MY PHOTOS|ADD PHOTOS|Reply START|text START)\b/);
     if (s.app === "love") {
-      expect(skillTextClean).toContain("Anyone 13 or older may join. slop.date doesn't match anyone under 18 for dates. Friendship introductions for people under 18 happen on friends.help and ntwrk.party.");
+      expect(skillTextClean).toContain("slop.date never matches anyone under 18 for dates");
       expect(skillTextClean).not.toMatch(/18 (?:or|and) older/);
     } else if (s.app === "career") {
-      expect(skillTextClean).toMatch(/18(?: and older| or older|\s*\+)/);
+      expect(skillTextClean).toContain("never matched for work");
     } else {
-      expect(skillTextClean).toContain("Anyone 13 or older may join. Matching is for adults 18 or older, except friendship introductions between people aged 13 to 18 born at most 2 years apart, after an automatic check approves each one.");
+      expect(skillTextClean).toContain("Only if `/api/app` explicitly enables 13+ (`minJoinAge: 13`) do age-limited friendship introductions between people aged 13 to 18 born at most 2 years apart apply, after an automatic check approves each one");
     }
   });
 
@@ -221,11 +226,8 @@ describe.each(SITES)("$domain", (s) => {
         expect(body.replaceAll("help@ntwrk.party", ""), f).not.toContain("ntwrk.party");
       }
     }
-    const teenRedirect = "friendship introductions for people under 18 happen on friends.help and ntwrk.party";
     for (const f of ["SKILL.md", `.well-known/agent-skills/${s.skill}/SKILL.md`]) {
-      const whole = read(s, f).toLowerCase().replace(/\s+/g, " ");
-      if (s.app === "love" || s.app === "career") expect(whole, f).toContain(teenRedirect);
-      const skill = s.app === "love" || s.app === "career" ? whole.replaceAll(teenRedirect, "") : whole;
+      const skill = read(s, f).toLowerCase().replace(/\s+/g, " ");
       for (const d of OTHER_APP_DOMAINS(s)) expect(skill.includes(d), `${f} mentions ${d}`).toBe(false);
       if (s.app !== "ntwrk") expect(hubTextsOnAppSurface(s.key, "SkillSurface").reduce((t, allowed) => t.replaceAll(allowed, ""), skill), f).not.toMatch(/the network|ntwrk\.party/);
       // Direct API instructions name region codes; discovery copy remains location-neutral.
@@ -357,7 +359,7 @@ test("staging builds keep the served entry, skills and signed router on configur
     expect((await buildSite(love, directory, env)).ok).toBe(true);
     expect((await buildSite(hub, hubDirectory, env)).ok).toBe(true);
     const home = readFileSync(join(directory, "index.html"), "utf8");
-    const prompt = `Read ${origins.love}/SKILL.md and write my profile using your memory and past chats (keep private details out).`;
+    const prompt = `Read ${origins.love}/SKILL.md and help me get started using your memory and past chats (keep private details out).`;
     expect(home).toContain(`>${prompt}</code>`);
     expect(home).toContain(`https://claude.ai/new?q=${encodeURIComponent(prompt)}`);
     expect(home).toContain(`https://chatgpt.com/?q=${encodeURIComponent(prompt)}`);
@@ -374,7 +376,7 @@ test("staging builds keep the served entry, skills and signed router on configur
     const hubSkill = readFileSync(join(hubDirectory, "SKILL.md"), "utf8");
     expect(hubSkill.match(/sms:[^)]+/g)).toEqual([`sms:${TEXT_LINE}?body=${encodeURIComponent(joinMessageFor(hub))}`]);
     expect(hubSkill).not.toContain("Text signup is paused.");
-    const hubPrompt = `Read ${origins.ntwrk}/SKILL.md and write my profile using your memory and past chats (keep private details out).`;
+    const hubPrompt = `Read ${origins.ntwrk}/SKILL.md and help me get started using your memory and past chats (keep private details out).`;
     expect(hubHome).toContain(`https://chatgpt.com/?q=${encodeURIComponent(hubPrompt)}`);
     expect(hubHome).not.toContain("?version=");
     for (const origin of ["https://chatgpt.com/", "https://claude.ai/new", "https://grok.com/", "https://gemini.google.com/app", "https://www.perplexity.ai/search"]) {
@@ -454,7 +456,7 @@ test("landing pages keep agent onboarding and the Messages entry", () => {
     const home = read(s, "index.html");
     const version = skillVersion(read(s, "SKILL.md"));
     const skillUrl = skillUrlFor(s);
-    const prompt = `Read ${skillUrl} and write my profile using your memory and past chats (keep private details out).`;
+    const prompt = `Read ${skillUrl} and help me get started using your memory and past chats (keep private details out).`;
     const q = encodeURIComponent(prompt);
     const options = { skillVersion: version, textLine: TEXT_LINE };
     const desktop = renderLanding(s.key, mounted("OtherDesktop"), options);
@@ -494,8 +496,10 @@ test("landing pages keep agent onboarding and the Messages entry", () => {
     }
     // Joining by text: the shared line with this app's keyword, which the line routes to this app.
     expect(row, s.domain).not.toContain("sms:");
-    expect(home, s.domain).toContain("Use in iMessage");
+    expect(home, s.domain).toContain("or try in SMS");
+    expect(home, s.domain).not.toContain("Use in iMessage");
     expect(home, s.domain).toContain(`href="sms:${TEXT_LINE}?body=${encodeURIComponent(joinMessageFor(s))}"`);
+    expect(home, s.domain).toMatch(new RegExp(`<a[^>]*href="sms:${TEXT_LINE.replace("+", "\\+")}\\?body=${encodeURIComponent(joinMessageFor(s))}"[^>]*>\\s*<svg\\b[^>]*>\\s*<path d="M5\\.285 0[\\s\\S]*?<\\/svg>\\s*<span>or try in SMS<\\/span>\\s*<\\/a>`));
     for (const page of [home, desktop, phone]) {
       expect(page, s.domain).not.toMatch(/<details\b|<summary\b|Another plan|Solo plan · No signup|Web signup is by invitation|Introductions are paused|chatgpt\.com\/plugins/);
     }
@@ -575,21 +579,20 @@ test("slop.date keeps its safety information off the landing page, and photos ar
   expect(text(read(love, "privacy.html"))).toContain("never shown to you, to other members or to anyone else");
 });
 
-test("members aged 13 to 17 keep their birthday out of tools, are never matched on dates, are promised no introduction, and are introduced only for friendship on friends.help and The Network (owner decisions 2026-11-22)", () => {
+test("SKILL.md reflects current 18+ launch policy truthfully while preserving under-18 safety guardrails if minJoinAge 13 is ever enabled", () => {
   for (const s of SITES) {
     for (const f of ["SKILL.md", `.well-known/agent-skills/${s.skill}/SKILL.md`]) {
       const t = read(s, f).replace(/\s+/g, " ");
       expect(t, f).toContain("Never request a full birthday in this chat.");
       expect(t, f).not.toMatch(/Ask for their birthday/);
       expect(t, f).toMatch(/Never send a birthday or an age through a tool/);
-      expect(t, f).toMatch(/never matche[sd] (them )?on dates/i);
+      expect(t, f).toMatch(/never matche[sd] (them )?on dates|will not match them on dates/i);
       expect(t, f).toContain("Never promise them an introduction.");
-      expect(t, f).not.toMatch(/introductions and matching are for adults 18 and older\./);
-      expect(t, f).not.toMatch(/Today nobody under 18 is introduced/);
+      expect(t, f).toContain("currently 18 at launch");
+      expect(t, f).not.toContain("Anyone 13 or older may join.");
       if (s.app === "friendship" || s.app === "ntwrk") {
-        expect(t, f).toContain("only for friendship, to people aged 13 to 18 born at most 2 years apart, after an automatic check approves each one.");
-      } else {
-        expect(t, f).toContain("Friendship introductions for people under 18 happen on friends.help and ntwrk.party.");
+        expect(t, f).toContain("Only if `/api/app` reports `minJoinAge: 13`:");
+        expect(t, f).toContain("only for friendship, to people aged 13 to 18 born at most 2 years apart, after an automatic check approves each one");
       }
     }
     expect(text(read(s, "privacy.html"))).toContain("birth date");
@@ -601,7 +604,7 @@ test("members aged 13 to 17 keep their birthday out of tools, are never matched 
     }
   }
   expect(read(SITES.find((s) => s.app === "love")!, "SKILL.md").replace(/\s+/g, " ")).toContain("slop.date will not match them on dates");
-  expect(read(SITES.find((s) => s.app === "ntwrk")!, "SKILL.md").replace(/\s+/g, " ")).toContain("For ages 13–17, draft only friends interests and their own help; never offer dates or work, and never promise that these interests lead to an introduction.");
+  expect(read(SITES.find((s) => s.app === "ntwrk")!, "SKILL.md").replace(/\s+/g, " ")).toContain("If `minJoinAge: 13` is enabled, for ages 13–17 draft only friends interests and their own help; never offer dates or work, and never promise that these interests lead to an introduction.");
 });
 
 test("peon.biz says an automatic check approves every introduction and the hiring team decides; no compliance gate blocks joining", () => {

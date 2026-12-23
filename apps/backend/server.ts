@@ -75,7 +75,7 @@ async function main() {
     for (const rt of svc.runtimes.values()) await rt.identities().catch(e => log.warn("identities refresh failed", { network: rt.id, error: (e as Error).message }));
   });
   log.info("sends", { channel: c.channel, inbound: c.blooioWebhook ? "backend webhook" : "eliza gateway", turnReplies: "sent by the gateway" });
-  for (const rt of svc.runtimes.values()) log.info("network", { network: rt.id, sends: c.channel, matching: rt.matchingAllowed ? "allowed" : "off" });
+  for (const rt of svc.runtimes.values()) log.info("network", { network: rt.id, sends: c.channel, matching: rt.matchingAllowed ? "allowed" : "off", quietProactive: rt.net.quietProactiveEnabled() });
 
   const pool = new SQL({ url: c.databaseUrl, max: 1, idleTimeout: 30, connection: { application_name: "network-backend-health" } });
   const opsPool = new SQL({ url: c.databaseUrl, max: 2, idleTimeout: 30, connection: { application_name: "network-backend-ops" } });

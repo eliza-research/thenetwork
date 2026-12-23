@@ -57,7 +57,10 @@ function buildAliasTrie(): TrieNode {
 const ALIAS_TRIE = buildAliasTrie();
 
 const CLAUSE_SPLIT_RE = /\b(?:but|however|though|although|yet|except|whereas)\b|[.;!?\n]+/i;
-const NEGATION_RE = /\b(?:no|not|never|don'?t|dont|doesn'?t|cannot|can'?t|cant|won'?t|hate|hates|avoid|avoids|allergic\s+to|without|mustn'?t|hard\s+no|dealbreaker)\b/i;
+const NEGATION_RE = /\b(?:no|not|never|don'?t|dont|doesn'?t|cannot|can'?t|cant|won'?t|hate|hates|dislike|dislikes|avoid|avoids|avoiding|allergic\s+to|without|mustn'?t|hard\s+no|deal[\s-]?breakers?|skip|skips|skipping|pass\s+on|stay\s+away\s+from|non[\s-]?starters?|turn[\s-]?offs?|sick\s+of|tired\s+of|done\s+with|zero\s+interest\s+in)\b/i;
+const SELF_AVOIDANCE_CANCEL_RE = /\b(?:not|no\s+longer|never|isn'?t|aren'?t|don'?t|do\s+not|doesn'?t)\b/i;
+const DEALBREAKER_CLAUSE_PREFIX_RE = /^\s*(?:my\s+)?(?:deal[\s-]?breakers?|hard\s+nos?|non[\s-]?starters?|turn[\s-]?offs?|what\s+i\s+(?:definitely\s+)?don'?t\s+want|things?\s+i\s+(?:definitely\s+)?don'?t\s+want)\s*[:—–-]/i;
+const POSITIVE_RESTART_RE = /\b(?:and|&)\s+(?:(?:i|we)(?:'m|'ve|'d|\s+am|\s+are)?\s+)?(?:(?:really|also|actually|super)\s+)?(?:love|loves|like|likes|enjoy|enjoys|into|want|wants|prefer|prefers|looking\s+for|seeking)\b/i;
 const HARD_FILTER_RE = /\b(?:dealbreaker|deal\s+breaker|must\s+have|must\s+be|strictly|only|hard\s+no|never|cannot|can'?t\s+do|allergic|required|mandatory|non[- ]?negotiable)\b/i;
 const NEGATED_DEALBREAKER_RE = /\b(?:not|no|never|isn['’]?t|wasn['’]?t|aren['’]?t)\s+(?:really\s+)?(?:a\s+)?deal[ -]?breaker\b/gi;
 const DEALBREAKER_AFTER_TAG_RE = /^\s*,\s*(?:it|that)(?:['’]s|\s+is)\s+a\s+deal[ -]?breaker(?:\s+for\s+me)?\s*(?:,|$)/i;
@@ -76,8 +79,19 @@ const SELF_AVOIDANCE_TAGS = new Set([
   "lifestyle:no_drugs",
 ]);
 
-function defaultPolarityFor(facet: TagFacetSlug, target: AliasTarget, beforeText: string, negationText: string = beforeText): TagPolarity {
-  if (NEGATION_RE.test(negationText)) return "avoids";
+function hasActiveNegation(beforeSlice: string, dealbreakerClause: boolean): boolean {
+  if (dealbreakerClause && !POSITIVE_RESTART_RE.test(beforeSlice)) return true;
+  const rx = new RegExp(NEGATION_RE.source, "gi");
+  let lastEnd = -1;
+  for (const m of beforeSlice.matchAll(rx)) {
+    lastEnd = m.index + m[0].length;
+  }
+  if (lastEnd < 0) return false;
+  return !POSITIVE_RESTART_RE.test(beforeSlice.slice(lastEnd));
+}
+
+function defaultPolarityFor(facet: TagFacetSlug, target: AliasTarget, beforeText: string, negated: boolean): TagPolarity {
+  if (negated) return "avoids";
   if (target.defaultPolarity) return target.defaultPolarity;
   if (OFFER_RE.test(beforeText)) {
     return facet === "skill" || facet === "service_type" || facet === "job_type" || facet === "gig_type" || facet === "housing_type" || facet === "rental_category"
@@ -167,28 +181,31 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
       const beforeWindow = words.slice(Math.max(0, i - 4), i).join(" ");
       const tagRawOffset = wordRawOffsets[i] ?? 0;
       const prevComma = rawClause.lastIndexOf(",", tagRawOffset - 1);
-      const negationWindow = words
+      const localNegationWindow = words
         .slice(Math.max(0, i - 4), i)
         .filter((_, k) => (wordRawOffsets[Math.max(0, i - 4) + k] ?? 0) > prevComma)
         .join(" ");
+      const commaSegmentBefore = rawClause.slice(prevComma + 1, tagRawOffset);
+      const dealbreakerClause = DEALBREAKER_CLAUSE_PREFIX_RE.test(rawClause);
       const nextComma = rawClause.indexOf(",", tagRawOffset);
       const commaSegment = rawClause.slice(prevComma + 1, nextComma === -1 ? undefined : nextComma);
       const nodeMeta = TAG_BY_ID.get(best.target.tagId);
       if (!nodeMeta) continue;
 
-      if (NEGATION_RE.test(negationWindow) && SELF_AVOIDANCE_TAGS.has(nodeMeta.id)) {
+      if (SELF_AVOIDANCE_CANCEL_RE.test(localNegationWindow) && SELF_AVOIDANCE_TAGS.has(nodeMeta.id)) {
         i = best.end;
         continue;
       }
 
       // "stopped speaking Spanish" / "don't speak Spanish" corrects the member's
       // own language; it neither re-adds the language nor blocks its speakers.
-      if (nodeMeta.facet === "language" && LANGUAGE_REMOVAL_RE.test(negationWindow)) {
+      if (nodeMeta.facet === "language" && LANGUAGE_REMOVAL_RE.test(localNegationWindow)) {
         i = best.end;
         continue;
       }
 
-      const polarity = defaultPolarityFor(nodeMeta.facet, best.target, beforeWindow, negationWindow);
+      const negated = hasActiveNegation(commaSegmentBefore, dealbreakerClause);
+      const polarity = defaultPolarityFor(nodeMeta.facet, best.target, beforeWindow, negated);
       const tagEnd = wordRawOffsets[best.end]! + words[best.end]!.length;
       const filterMode = defaultFilterModeFor(polarity, best.target, commaSegment, rawClause.slice(tagEnd));
 

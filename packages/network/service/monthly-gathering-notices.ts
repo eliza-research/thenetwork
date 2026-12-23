@@ -71,7 +71,7 @@ async function currentNotice(tx: SQL, accounts: GatheringAccounts, app: AppInfo,
 export async function queueGatheringNotices(rt: NetworkRuntime, accountsFor: (tx: SQL) => GatheringAccounts, now: () => number): Promise<void> {
   const { app, adapter } = rt;
   const city = rt.city || "nyc";
-  if (!isAppId(app.id) || !isCity(city) || !rt.matchingAllowed || !rt.net.matchingEnabled() || !(adapter instanceof BlooioAdapter)) return;
+  if (!isAppId(app.id) || !isCity(city) || !rt.matchingAllowed || !rt.net.matchingEnabled() || rt.net.quietProactiveEnabled() || !(adapter instanceof BlooioAdapter)) return;
   const at = now();
   const candidates = await rt.scoped(tx => tx<(GatheringRsvpKey & { member_id: string })[]>`select g.id,g.revision,r.member_id
     from network.monthly_gatherings g join network.monthly_gathering_rsvps r

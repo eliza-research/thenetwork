@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { canBeMatched, type City } from "@thenetwork/core";
+import { canBeMatched, canonicalizeLegacyTag, canonicalizeTagInput, type City } from "@thenetwork/core";
+import { scrubTagFromAbout } from "./profile-about-scrub.ts";
 import {
   isProtectedCulturalFacet,
   isTagAllowedInContext,
@@ -358,6 +359,28 @@ export async function propagateSharedUpdateToEnabledLanes(
         : [...new Set([...prior, ...incoming])].sort();
       nextProfile.redLines = nextRedLines;
       changed = true;
+    }
+    if (update.removeTags?.length) {
+      const ids = update.removeTags.filter(id => isGeneralShareableTag(id, m.app, minor) || TAG_BY_ID.has(id));
+      if (ids.length) {
+        if (Array.isArray(nextProfile.interests)) {
+          const filtered = nextProfile.interests.filter(interest => typeof interest !== "string"
+            || !ids.some(tagId => canonicalizeTagInput(interest)?.tagId === tagId || canonicalizeLegacyTag(interest) === tagId));
+          if (filtered.length !== nextProfile.interests.length) {
+            nextProfile.interests = [...new Set(filtered)];
+            changed = true;
+          }
+        }
+        if (typeof nextProfile.about === "string" && nextProfile.about.trim()) {
+          let scrubbed = nextProfile.about;
+          for (const tagId of ids) scrubbed = scrubTagFromAbout(scrubbed, tagId);
+          if (scrubbed !== nextProfile.about) {
+            if (scrubbed) nextProfile.about = scrubbed;
+            else delete nextProfile.about;
+            changed = true;
+          }
+        }
+      }
     }
     if (changed) {
       await deps.people.putMembership({ ...m, profile: nextProfile }).catch(() => {});

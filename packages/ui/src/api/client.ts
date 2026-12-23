@@ -80,13 +80,13 @@ export const apiMessages: Readonly<Record<ApiError, string>> = {
   invalid_code: "That code is not right, or it has expired. Check the text and try again.",
   invalid: "Some details are missing or not valid. Check the fields and try again.",
   account_changed: "Your account changed. Please check your details again.",
-  under_age: "You must be 13 or older to join. We did not save your details.",
+  under_age: "You must be 18 or older to join. We did not save your details.",
   adults_only: "Connecting Google is available only for adults (18 and older).",
   google_connect_unavailable: "Google connect isn't available right now. Please try again in a minute.",
   conflict: "Those suggestions changed before your choices were saved. Reload and review them again.",
   invite_only: "You can join only with an invitation.",
   unauthorized: "Your session ended. Please log in again.",
-  stopped: "You texted STOP, so we did not change your lanes. Reply START to our text to resume, then try again.",
+  stopped: "You texted STOP, so we did not change your lanes. Reply start to our text to resume, then try again.",
   unknown: "Something went wrong. Nothing was changed. Please try again.",
 };
 
