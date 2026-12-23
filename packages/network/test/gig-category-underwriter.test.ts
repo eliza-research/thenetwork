@@ -227,3 +227,11 @@ test("a underwriter gig reads as writing_ops like a bookkeeper gig", () => {
   expect(isGigCommand("hiring underwriting specialists in Brooklyn, $50/hr")).toBe(true);
   expect(isGigCommand("need underwriting specialists in Brooklyn, $50/hr")).toBe(true);
 });
+
+test("possessive teaching forms do not read as the role category", () => {
+  expect(parseGigPosting("post a gig: need underwriters' instructor in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need an underwriter's instructor in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need an underwriter's class in Brooklyn, $50/hr").category).toBe(undefined);
+  expect(parseGigPosting("post a gig: need underwriting specialists' instructor in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need an underwriting specialist's class in Brooklyn, $50/hr").category).toBe(undefined);
+});
