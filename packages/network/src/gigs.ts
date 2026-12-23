@@ -1,17 +1,20 @@
-
-const isCity=()=>false, resolveCity=()=>undefined;
-const gigRateAllowed=()=>true, gigSlotsAllowed=()=>true, gigWindowValid=()=>true;
-const postingNeedsArea=()=>false;
-const SPELLED_COUNT="(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)";
-const MULTIPLIER_COUNT="(?:a dozen|dozen)";
-const NUM={zero:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20};
-const readOpeningCount=(s)=>NUM[s.toLowerCase()]??1;
-const normalizeWorkMode=(s)=>s, readWorkMode=()=>undefined;
-const gigRateAmount=()=>"", NEVER_ASKS="";
-const GIG_CATEGORIES=["labor_moving","tutoring","event_staff","creative","photography","audio_video","dev_design","writing_ops","general_task"];
-const GIG_INTENT="", GIG_RATE_UNIT_SLUGS=["fixed","hourly","daily"], GIG_TURNAROUNDS=[];
-const T=new Proxy({},{get:(_,k)=>String(k)+":"});
-const knownAreaTerms=()=>[], resolveKnownArea=()=>undefined;
+import { isCity, resolveCity, type Category, type City, type Facet, type Intent, type MemberId } from "@thenetwork/core";
+import { gigRateAllowed, gigSlotsAllowed, gigWindowValid, type GigRateUnit } from "@thenetwork/core/rules/careerGig";
+import { postingNeedsArea } from "@thenetwork/core/rules/postingPolicy";
+import { MULTIPLIER_COUNT, SPELLED_COUNT, normalizeWorkMode, readOpeningCount, readWorkMode } from "./jobs.ts";
+import { gigRateAmount, NEVER_ASKS } from "../../engine/src/packs/career/copy.ts";
+import {
+  GIG_CATEGORIES,
+  GIG_INTENT,
+  GIG_RATE_UNIT_SLUGS,
+  GIG_TURNAROUNDS,
+  T,
+  type CareerMode,
+  type GigCategory,
+  type GigRateUnitSlug,
+  type GigTurnaround,
+} from "../../engine/src/packs/career/schema.ts";
+import { knownAreaTerms, resolveKnownArea } from "./extract.ts";
 
 export interface GigPosting {
   id: string;
