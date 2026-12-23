@@ -402,7 +402,7 @@ function buildWorldVectorCache(w: World): WorldVectorCache {
 
   const fbStats = new Map<MemberId, { pos: number; neg: number; explicitNeg: number; total: number }>();
   for (const f of w.feedback) {
-    if (f.at > now) continue;
+    if (f.at > now || f.from === f.about) continue;
     const st = fbStats.get(f.about) ?? { pos: 0, neg: 0, explicitNeg: 0, total: 0 };
     st.total++;
     if (f.sentiment === "negative") {
