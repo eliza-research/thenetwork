@@ -9,6 +9,13 @@ export function sha256(str: string): string {
 export function stableStringify(v: unknown): string {
   if (typeof v === "number" && !Number.isFinite(v)) return `#${String(v)}`;
   if (v === null || typeof v !== "object") return JSON.stringify(v) ?? "null";
+  // JSON.stringify honours toJSON (a Date serialises as its ISO string); without this a Date
+  // has no own keys and every date hashes as the same "{}".
+  const toJSON = (v as { toJSON?: unknown }).toJSON;
+  if (typeof toJSON === "function") {
+    const json = (toJSON as () => unknown).call(v);
+    if (json !== v) return stableStringify(json);
+  }
   if (Array.isArray(v)) return `[${v.map(stableStringify).join(",")}]`;
   const o = v as Record<string, unknown>;
   return `{${Object.keys(o).sort().filter(k => o[k] !== undefined)
