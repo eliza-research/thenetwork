@@ -167,3 +167,10 @@ test("a wallpaper hanger gig reads as labor_moving like a cleaner gig", () => {
   expect(parseGigPosting("post a gig: wallpaper-hangers aren't needed").category).toBe(undefined);
   expect(parseGigPosting("post a gig: need a wallpaper hanging service in Brooklyn, $50/hr").category).toBe("labor_moving");
 });
+
+test("wallpaper hanger coach/coaching read as tutoring", () => {
+  expect(parseGigPosting("post a gig: need a wallpaper hanger coach in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need wallpaper hanging coaching in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need a wallpaper hanger in Brooklyn, $50/hr").category).toBe("labor_moving");
+});
+
