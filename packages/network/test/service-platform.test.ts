@@ -203,7 +203,9 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     expect((await sql`select app_id, source, wording from platform.consent_events where e164 = ${mo} and source = 'looking_for' order by app_id`).map((r: any) => [r.app_id, r.wording]))
       .toEqual([["friendship", LOOKING_FOR_ASK], ["love", LOOKING_FOR_ASK]]);
 
-    // A 15-year-old may join every app (founder decision 1) and is single-player everywhere: the members carry age 15.
+    // With dev NETWORK_ALLOW_MINORS=1 (set on line 57), a 15-year-old joins The Network and can enroll in
+    // Friendship only (career/love are withheld); under the default v1 launch policy (NETWORK_ALLOW_MINORS=0),
+    // under-18 signups are declined. The members carry age 15.
     const kai = newPhone();
     await text(b.s, clock, kai, "hi");
     expect(await text(b.s, clock, kai, "Kai 15")).toBe("joined");
@@ -481,7 +483,7 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     await fresh();
     const clock = new SimClock(START);
     const { s, directs } = service(clock);
-    const hint = (to: string) => directs.filter(d => d.to === to && /Reply START to resume/.test(d.body) && !/won't get more messages/.test(d.body));
+    const hint = (to: string) => directs.filter(d => d.to === to && /Reply start to resume/i.test(d.body) && !/won't get more messages/.test(d.body));
     // A member: STOP, then two texts. Exactly one hint; the member's texts still reach the Network.
     const p = newPhone();
     await text(s, clock, p, "Ivy 28", { app: "friendship" });
@@ -517,7 +519,7 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     await fresh();
     const clock = new SimClock(START);
     const { s, directs } = service(clock);
-    const hint = (to: string) => directs.filter(d => d.to === to && /Reply START to resume/.test(d.body) && !/won't get more messages/.test(d.body));
+    const hint = (to: string) => directs.filter(d => d.to === to && /Reply start to resume/i.test(d.body) && !/won't get more messages/.test(d.body));
     const p = newPhone();
     await text(s, clock, p, "Ivy 28", { app: "friendship" });
     await text(s, clock, p, "STOP", { app: "friendship" });

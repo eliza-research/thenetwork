@@ -254,3 +254,91 @@ export function extractMemberRedLines(
     hasVenueRedLines,
   };
 }
+
+/**
+ * Closed set of canonical machine-generated red-line boundary enum tokens stored in
+ * `network.facets` (`kind = 'boundary'`, `privacy_scope = 'agent_private'`).
+ *
+ * These fixed enum identifiers are non-identifying system codes shared across many members —
+ * NEVER free-text personal prose, names, secrets, custom notes, or canaries.
+ */
+export const CANONICAL_RED_LINE_ENUM_TOKENS: ReadonlySet<string> = new Set([
+  ...VENUE_RED_LINE_TAGS,
+  "vegetarian",
+  "vegan",
+  "smoke_free",
+  "nondrinker",
+  "no_alcohol",
+  "alcohol_free",
+  "alcohol_boundary",
+  "sober_curious",
+  "mocktail_friendly",
+  "low_alcohol",
+  "nut_allergy",
+  "peanut_allergy",
+  "shellfish_allergy",
+  "wheelchair_accessible",
+  "no_smoking",
+  "non_smoker",
+  "quiet_only",
+  "hearing_accessible",
+  "no_after_dark",
+  "all_ages_only",
+  "no_hiking",
+]);
+
+/**
+ * Closed set of personal dietary/health/accessibility/sobriety red-line boundary enum tokens
+ * enforced as private vocabulary in cross-member leak checks when held by another member.
+ * Excludes generic venue tags like `all_ages` so public event descriptions are never falsely
+ * tripped while personal boundaries (`vegetarian`, `vegan`, `wheelchair_accessible`, `nut_allergy`,
+ * `strict_sober`, `halal`, etc.) remain 100% protected across members.
+ */
+export const PRIVATE_BOUNDARY_VOCAB_TOKENS: ReadonlySet<string> = new Set([
+  "strict_sober",
+  "non_drinker",
+  "nondrinker",
+  "no_alcohol",
+  "alcohol_free",
+  "alcohol_boundary",
+  "vegetarian",
+  "vegan",
+  "halal",
+  "kosher",
+  "gluten_free",
+  "severe_allergen",
+  "nut_allergy",
+  "peanut_allergy",
+  "shellfish_allergy",
+  "wheelchair",
+  "wheelchair_accessible",
+  "low_walking",
+  "hearing_accessible",
+  "smoke_free",
+  "no_smoking",
+  "non_smoker",
+  "low_noise",
+  "quiet_only",
+  "daytime_only",
+  "no_after_dark",
+  "women_only",
+  "no_hiking",
+]);
+
+/**
+ * Returns the normalized canonical red-line enum token ONLY when `facet` is a closed-set
+ * `boundary` enum code (e.g. `strict_sober`, `halal`, `wheelchair`).
+ *
+ * Returns `undefined` for ALL free-text private prose, names, secrets, custom notes, canaries,
+ * and non-boundary facets (including `availability_pattern` summaries), ensuring they are NEVER
+ * exempted from cross-member leak checks.
+ */
+export function canonicalRedLineEnumToken(
+  facet: { readonly kind: string; readonly value: string },
+): string | undefined {
+  if (facet.kind !== "boundary") return undefined;
+  const trimmed = facet.value.trim();
+  if (!trimmed) return undefined;
+  const normalized = trimmed.toLowerCase().replace(/^redline:/, "");
+  return CANONICAL_RED_LINE_ENUM_TOKENS.has(normalized) ? normalized : undefined;
+}

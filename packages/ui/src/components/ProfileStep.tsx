@@ -76,7 +76,7 @@ export function ProfileStep({
   const consentId = useId();
   const errorId = useId();
   const clockToday = today ?? calendarDateOfDay(signupClockDay((now ?? Date.now)()));
-  const minorOnly = minorAgeFromBirthdate(values.birthdate, clockToday);
+  const minorOnly = minJoinAge < 18 && minorAgeFromBirthdate(values.birthdate, clockToday);
   const selectedDomains = values.domains ?? defaultLanesForApp(app, availableLanes);
   const startingLane = primaryLaneLabel(app);
   const submit = (event: FormEvent<HTMLFormElement>) => {

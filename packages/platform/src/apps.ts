@@ -77,12 +77,12 @@ export interface DomainCommand {
 }
 
 const DOMAIN_LIST_PATTERNS = [
-  /^(?:(?:show|list|view|check|get)\s+)?(?:my\s+)?(?:active\s+|enabled\s+)?domains$/,
-  /^(?:what|which)\s+domains\b/,
+  /^(?:(?:show|list|view|check|get)\s+)?(?:my\s+)?(?:active\s+|enabled\s+)?(?:domains|lanes)$/,
+  /^(?:what|which)\s+(?:domains|lanes)\b/,
 ];
 
 const DOMAIN_DISABLE_CUE = /\b(?:disable|turn\s+off|switch\s+off|stop|pause|remove|opt\s+out(?:\s+of)?|leave|drop|deactivate|no\s+more)\b/;
-const DOMAIN_ENABLE_CUE = /\b(?:enable|turn\s+on|switch\s+on|add|join|opt\s+in(?:\s+to)?|activate|start|resume|also\s+match(?:\s+me)?(?:\s+for)?|match\s+me(?:\s+for)?|sign\s+me\s+up(?:\s+for)?|include|open\s+up(?:\s+to)?)\b/;
+const DOMAIN_ENABLE_CUE = /\b(?:enable|re-?enable|turn\s+on|switch\s+on|add|join|re-?join|opt\s+in(?:\s+to)?|activate|start|resume|also\s+match(?:\s+me)?(?:\s+for)?|match\s+me(?:\s+for)?|sign\s+me\s+up(?:\s+for)?|include|open\s+up(?:\s+to)?)\b/;
 
 export const DOMAIN_ALIAS_PATTERNS: ReadonlyArray<{ domain: DomainId; re: RegExp }> = [
   { domain: "love", re: /\b(?:love|dating|dates?|romance|romantic|slop(?:\.date|\s+date)?)\b/ },
@@ -139,6 +139,8 @@ export interface AppBrand {
   inviteOnly: string;
   /** The one reply to a person who sent STOP and then texts again (at most once in 30 days): how to resume. */
   stoppedHint: string;
+  /** The one reply to a person who left ONLY this app (not global STOP) and texts it non-rejoin text. */
+  leftHint: string;
   /** The kind decline for a person under the join age. Says nothing more than needed. */
   underAge: string;
   underAgeEs?: string;
@@ -166,15 +168,17 @@ const CONSENT_VERSION = "2026-10-08";
 const consentText = (sender: string, what: string) =>
   `I agree to receive recurring text messages from ${sender} at this number: ${what}. Message frequency varies. Message and data rates may apply. Reply STOP to stop and HELP for help. Consent is not a condition of any purchase.`;
 
-function brand(name: string, domain: string, agentName: string, what: string, minJoinAge: number): AppBrand {
+function brand(id: AppId, name: string, domain: string, agentName: string, what: string, minJoinAge: number): AppBrand {
   const displayName = name === "The Network" ? name : domain;
+  const normieLane = id === "ntwrk" ? "network" : id === "friendship" ? "friends" : id === "love" ? "dating" : "work";
   return {
     agentName,
-    stop: `You're unsubscribed and won't get more messages from any app on this number. Reply START to resume ${name}.`,
-    start: `You're back on ${name}. Reply STOP anytime to stop all messages, HELP for help.`,
-    help: `${name}: ${what} Message frequency varies. Reply STOP to stop all messages on this number, or "leave ${domain}" to leave ${name} only. Help: ${SUPPORT_EMAIL}`,
+    stop: `You're unsubscribed and won't get more messages from any app on this number. Reply start to resume ${name}.`,
+    start: `You're back on ${name}. Reply STOP anytime to stop all messages, or help for help.`,
+    help: `${name}: ${what} Message frequency varies. Reply STOP to stop all messages on this number, or "leave ${normieLane}" to leave ${name} only. Help: ${SUPPORT_EMAIL}`,
     inviteOnly: `${name} is invite-only right now. If a member invites you, you can join then.`,
-    stoppedHint: `You're unsubscribed from ${name}, so I can't reply. Reply START to resume.`,
+    stoppedHint: `You're unsubscribed from ${name}, so I can't reply. Reply start to resume.`,
+    leftHint: `You left ${name}, so I can't reply here. Text "join ${normieLane}" anytime to turn it back on.`,
     underAge: `Thanks for your interest in ${displayName}. You need to be at least ${minJoinAge} to join, so we can't sign you up.`,
     underAgeEs: `Gracias por tu interés en ${displayName}. Necesitas tener al menos ${minJoinAge} años para unirte, así que no podemos registrarte. (You need to be at least ${minJoinAge} to join ${displayName}.)`,
   };
@@ -183,22 +187,22 @@ function brand(name: string, domain: string, agentName: string, what: string, mi
 export const APPS: Record<AppId, AppInfo> = {
   ntwrk: {
     id: "ntwrk", name: "The Network", domain: "ntwrk.party", joinMode: "open", minJoinAge: MIN_MEMBER_AGE, minMatchAge: ADULT_AGE,
-    brand: brand("The Network", "ntwrk.party", "the Network's agent", "messages about people, plans, and events you asked for.", MIN_MEMBER_AGE),
+    brand: brand("ntwrk", "The Network", "ntwrk.party", "the Network's agent", "messages about people, plans, and events you asked for.", MIN_MEMBER_AGE),
     consent: { version: CONSENT_VERSION, text: consentText("The Network", "replies, introductions and plans I ask for, reminders, and occasional suggestions") },
   },
   love: {
     id: "love", name: "slop", domain: "slop.date", joinMode: "open", minJoinAge: MIN_MEMBER_AGE, minMatchAge: ADULT_AGE,
-    brand: brand("slop", "slop.date", "slop's matchmaker", "dating introductions you asked for, only with mutual opt-in.", MIN_MEMBER_AGE),
+    brand: brand("love", "slop", "slop.date", "slop's matchmaker", "dating introductions you asked for, only with mutual opt-in.", MIN_MEMBER_AGE),
     consent: { version: CONSENT_VERSION, text: consentText("slop.date", "questions from the matchmaker, introductions I agree to, date plans and reminders") },
   },
   career: {
     id: "career", name: "peon", domain: "peon.biz", joinMode: "open", minJoinAge: MIN_MEMBER_AGE, minMatchAge: ADULT_AGE,
-    brand: brand("peon", "peon.biz", "peon's recruiter", "job and hiring introductions you asked for.", MIN_MEMBER_AGE),
+    brand: brand("career", "peon", "peon.biz", "peon's recruiter", "job and hiring introductions you asked for.", MIN_MEMBER_AGE),
     consent: { version: CONSENT_VERSION, text: consentText("peon.biz", "questions about work or hiring, waitlist updates, introductions I agree to, and scheduling reminders") },
   },
   friendship: {
     id: "friendship", name: "friends", domain: "friends.help", joinMode: "open", minJoinAge: MIN_MEMBER_AGE, minMatchAge: ADULT_AGE,
-    brand: brand("friends", "friends.help", "friends.help's planner", "friends and plans in your city that you asked for.", MIN_MEMBER_AGE),
+    brand: brand("friendship", "friends", "friends.help", "friends.help's planner", "friends and plans in your city that you asked for.", MIN_MEMBER_AGE),
     consent: { version: CONSENT_VERSION, text: consentText("friends.help", "questions about what I like to do, invitations to plans, plan details and reminders") },
   },
 };
@@ -216,8 +220,13 @@ const JOIN_REF_TAG_RE = /(?:\s|^)(?:\[ref:[A-Za-z0-9._:/=;&,-]{1,120}\]|\(ref:\s
 export function keywordApp(text: string, apps: Record<AppId, Pick<AppInfo, "id" | "domain">> = APPS): AppId | undefined {
   const withoutRef = text.replace(JOIN_REF_TAG_RE, " ");
   const t = withoutRef.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}. ]+/gu, " ").replace(/\s+/g, " ").trim().replace(/\.$/, "");
-  const bare = t.replace(/^join /, "");
+  const hasJoinPrefix = /^(?:join|rejoin|re join) /.test(t);
+  const bare = t.replace(/^(?:join|rejoin|re join) /, "");
   for (const a of Object.values(apps)) if (toAppId(bare) === a.id || bare === a.domain || bare === `www.${a.domain}`) return a.id;
+  if (hasJoinPrefix) {
+    if (bare === "dating" && "love" in apps) return "love";
+    if ((bare === "work" || bare === "business") && "career" in apps) return "career";
+  }
   // The Network by name ("the network", "network") joins ntwrk like its keyword.
   if ((bare === "the network" || bare === "network") && "ntwrk" in apps) return "ntwrk";
   return undefined;
@@ -243,7 +252,7 @@ export function prefixedAppDomain(
   return undefined;
 }
 
-const JOIN_DRAFT_PREFIX_RE = /^\s*join\s+(the\s+network|network|ntwrk\.party|www\.ntwrk\.party|ntwrk|friends\.help|www\.friends\.help|friends|friendship|slop\.date|www\.slop\.date|slop|love|peon\.biz|www\.peon\.biz|peon|career)(?:\s*(?:\r?\n|:|—|–|-)\s*|\s+)(.+)$/is;
+const JOIN_DRAFT_PREFIX_RE = /^\s*(?:re-?)?join\s+(the\s+network|network|ntwrk\.party|www\.ntwrk\.party|ntwrk|friends\.help|www\.friends\.help|friends|friendship|slop\.date|www\.slop\.date|slop|love|dating|peon\.biz|www\.peon\.biz|peon|career|work)(?:\s*(?:\r?\n|:|—|–|-)\s*|\s+)(.+)$/is;
 
 /**
  * Matches a 1-tap iMessage handoff starting with `join <door>` followed by a pasted profile draft

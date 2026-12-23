@@ -469,7 +469,7 @@ Spec: [landing entry](../landingEntry.md).
 
 Acceptance:
 
-- For ntwrk, withhold the link while routing is unavailable. New members see the invite requirement before sharing details. The available entry says "Use in iMessage" and is not in the agent row. Its link opens the shared line with the body `join <keyword>`, and the keyword routes the text to this app.
+- For ntwrk, withhold the link while routing is unavailable. New members see the invite requirement before sharing details. The available entry says "or try in SMS" and is not in the agent row. Its link opens the shared line with the body `join <keyword>`, and the keyword routes the text to this app.
 - On a phone or a Mac, the page copies the join message and waits 1.5 seconds for Messages. When the page stays visible, the status line shows the number and the message. While the page waits, a new press does nothing.
 - On another desktop, the page does not follow the link. The status line at once shows "Message copied. Text it to <number> if iMessage did not open.", or `Text "join <keyword>" to <number>.` when the copy fails.
 - Without the page script, the browser follows the link each time and the status line stays empty.

@@ -64,10 +64,10 @@ export function publicNetworkAnswer(kind: NonNullable<ReturnType<typeof memberQu
   if (kind === "solo") return "Tell me your city for local public events and neighborhood spots, or try a relaxed solo hour at a nearby park, cafe, or museum. No one else needs to join.";
   if (kind === "age") return "I use your birth year or birthday to verify 18+ eligibility and keep the network safe. Nothing is shared publicly.";
   if (kind === "privacy") return "Your profile isn’t public. I use your choices to suggest plans and ask before an introduction. I won’t give out your number just because you joined.";
-  if (kind === "support") return "For account help, a data export or deletion, text HELP to get our support address. Keep codes and passwords out of this thread.";
+  if (kind === "support") return "For account help, a data export or deletion, text help to get our support address. Keep codes and passwords out of this thread.";
   if (kind === "undecided") return "No rush — you haven't been added to any lane yet. Chat with me anytime or jump in whenever you're ready.";
   if (kind === "skip") return "All good — you haven't been added to any lane. Everything stays private, and you can jump in whenever you're ready.";
-  if (kind === "about") return "The Network helps you find things to do and people to meet for friends, dating, or work — all in this thread. Profiles stay private and every intro is double opt-in.";
+  if (kind === "about") return "The Network helps you find things to do and people to meet for friends, dating, or work — all in this thread. Profiles stay private and both sides say yes first.";
   if (kind === "roster") return "I keep the member list private. I only introduce people after everyone agrees.";
   return undefined;
 }
@@ -104,7 +104,7 @@ const QA_STATS_PRESENCE_RE = new RegExp(
   `^(?:is (?:the network|this|ntwrk(?:\\.party)?) (?:live|active)|(?:is there |are there )?(?:anyone|anybody|any people|any members|any users|people|members) (?:else )?(?:near me|around (?:here|me)|in my (?:area|city)|in (${QA_CITY_RE}))|who(?:'s| is) (?:in|on|around) (${QA_CITY_RE}))$`,
 );
 const QA_HOW_IT_WORKS_RE = /^(?:how (?:does|would) (?:this|that|it|the network|ntwrk(?:\.party)?|matching|this whole thing) work|how do (?:matches|intros|introductions) work|how do i (?:use (?:this|it|the network)|get started)|what can (?:you do|i do(?: here)?)|what do you do|what do i do(?: next| now)?|what happens next|what now)$/;
-const QA_INVITE_VOUCH_RE = /^(?:how (?:do|can) i (?:invite|add|refer|bring(?: in)?|vouch(?: for)?) (?:a friend|my friend|friends|someone|people)|can i (?:invite|add|refer|bring(?: in)?|vouch(?: for)?) (?:a friend|my friend|friends|someone)|how (?:does vouching|do vouches|do invites|do invitations) work)$/;
+const QA_INVITE_VOUCH_RE = /^(?:how (?:do|can) i (?:(?:invite|refer|vouch(?: for)?)(?: (?:a friend|my friend|friends|someone|people))?|(?:add|bring(?: in)?) (?:a friend|my friend|friends|someone|people))|can i (?:(?:invite|refer|vouch(?: for)?)(?: (?:a friend|my friend|friends|someone|people))?|(?:add|bring(?: in)?) (?:a friend|my friend|friends|someone|people))|how (?:does vouching|do vouches|do invites|do invitations) work)$/;
 
 /**
  * Deterministic, privacy-safe Q&A parser for active members asking about live network size,
