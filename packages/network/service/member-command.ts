@@ -36,7 +36,7 @@ export function memberQuestion(text: string) {
     return { kind: "support", namedNetwork: false } as const;
   if (/^(?:what did i join|am i (?:a member|in(?: the network)?)|(?:can you tell me )?which apps (?:i am|am i) (?:already )?in)$/.test(words))
     return { kind: "membership", namedNetwork: words.includes("network") } as const;
-  if (/^(?:when (?:can|will) you introduce me|when (?:can|will) i (?:be matched|get a match)|are there (?:any )?matches)$/.test(words))
+  if (/^(?:when (?:can|will) you introduce me|when (?:can|will) i (?:be matched|get a match)|when do i (?:get matched|get a match)|are there (?:any )?matches)$/.test(words))
     return { kind: "status", namedNetwork: false } as const;
   if (skipServiceChoice(text)) return { kind: "skip", namedNetwork: false } as const;
   if (/^(?:i (?:don't|do not) know yet|i(?:'m| am) (?:still )?not sure(?: about (?:friends|dating|work))?|maybe (?:friends|dating|work) later|i(?:'m| am) (?:still )?thinking about (?:friends|dating|work))$/.test(words))
