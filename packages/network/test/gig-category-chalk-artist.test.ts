@@ -100,6 +100,9 @@ test("the worker requested determines the category and count", () => {
   expect(isGigCommand("hiring 2 chalk artists in Brooklyn, $50/hr")).toBe(true);
   expect(isGigCommand("hiring two chalk artists in Brooklyn, $50/hr")).toBe(true);
   expect(isGigCommand("need two chalk artists in Brooklyn, $50/hr")).toBe(true);
+  expect(parseGigPosting("post a gig: need a helper in Brooklyn, $50/hr, to help three chalk artists")).toMatchObject({ category: undefined, slots: undefined });
+  expect(parseGigPosting("post a gig: need a helper in Brooklyn, $50/hr, to assist two chalk artists")).toMatchObject({ category: undefined, slots: undefined });
+  expect(parseGigPosting("post a gig: need a chalk artist in Brooklyn, $50/hr, to help three chalk artists").category).toBe("creative");
   expect(isGigCommand("Need a chalk artist?")).toBe(false);
 });
 
