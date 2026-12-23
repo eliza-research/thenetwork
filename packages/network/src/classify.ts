@@ -1581,6 +1581,327 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Ojibwe (Anishinaabemowin, the
+// Algonquian language of the
+// Anishinaabe) counterpart feedback,
+// read from one table: every cue is
+// rewritten to the canonical English
+// shape the readers below already
+// read, so "aapiji onizhishin",
+// "giigidowin onizhishin",
+// "ningashkendam", "aapiji
+// nindaakozi", "giga-waabamin
+// miinawaa" and "ana gaawiin
+// giga-waabamisinoon miinawaa" land
+// in the same positive / negative /
+// again / decline states as their
+// English forms. The text is NFC
+// normalized first and runs of
+// whitespace collapse to one space,
+// so a double-spaced decline still
+// declines, while the space inside a
+// two-word name is kept. The
+// double-vowel orthography and the
+// glottal stop are read as written
+// (boozhoo, miigwech, waakaa'igan),
+// as in the standard spelling.
+// Forms are checked against Nichols
+// and Nyholm, A Concise Dictionary
+// of Minnesota Ojibwe (1995), the
+// Ojibwe People's Dictionary
+// (University of Minnesota) and
+// Omniglot's Ojibwe phrases: boozhoo
+// hello, aaniin hello / how,
+// miigwech thank you, chi-miigwech
+// thank you very much, onizhishin it
+// is good / nice, onizhishi she / he
+// is good, aapiji very, ikwe woman,
+// niminwendam I am happy / glad
+// (niminwendam waabaminaan, pleased
+// to meet you), niminwenimaa I like
+// her / him, giigidowin talking /
+// speech, ningashkendam I am sad,
+// nindaakozi I am sick, agaashiinyi
+// be small, bangii a little,
+// anishinaabemowin the Ojibwe
+// language, bakwezhigan bread, giizis
+// sun / moon, waabigwan flower,
+// waakaa'igan house, nimaamaa my
+// mother, nibaabaa my father,
+// gigizheb morning, baamaapii later /
+// see you later, giga-waabamin
+// miinawaa I will see you again,
+// miinawaa again, gaawiin no / not,
+// gaawiin ninisidotanzii I do not
+// understand, dash but.
+// Grammar is Ojibwe's own and
+// differs from Lakota líla wašté /
+// šni postposed / tókša akhé
+// waŋčhíŋyaŋkiŋ kte, Navajo ayóo
+// nizhóní / doo ... da frame / nááná
+// nisin, Hausa mai kyau sosai /
+// ba ... ba frame / sake preposed,
+// Igbo oma nke ukwuu / -ghi suffix /
+// ozo postposed, Yoruba dara pupo /
+// ko preposed / tun preposed, Tongan
+// lelei aupito / oku ikai ke / e toe
+// hau and Samoan matua / e le / toe
+// feiloai: the intensifier "aapiji"
+// (very) stands BEFORE the adjective
+// ("aapiji onizhishin", very good;
+// "ikwe aapiji onizhishi"), liking
+// is the inflected verb
+// "niminwenimaa" (I like her) and
+// gladness "niminwendam" (I am
+// happy), sickness is "nindaakozi"
+// (I am sick), negation is "gaawiin"
+// BEFORE the verb together with a
+// negative suffix on the verb itself
+// ("gaawiin onizhishinzinoon", it is
+// not good, with -zinoon; "ikwe
+// gaawiin onizhishisii", the woman
+// is not good, with animate -sii;
+// "gaawiin niminwenimaasii", I do
+// not like her), a sad heart is
+// "ningashkendam" (I am sad),
+// refusal is the negated want
+// "aapiji gaawiin
+// ninoonde-giigidosii" (I really do
+// not want to talk, from
+// "ninoonde-", want to, and
+// "giigido", speak), the hedge is
+// "gaawiin ninisidotanzii" (I do not
+// understand), and a repeat is the
+// set phrase "giga-waabamin
+// miinawaa" (I will see you again,
+// "miinawaa" again standing AFTER
+// the verb) or "miinawaa
+// ninoonde-giigido" (again I want to
+// talk), so a repeat is "ana
+// giga-waabamin miinawaa" (Ana, I
+// will see you again) or "ana
+// miinawaa ninoonde-giigido" (Ana,
+// again I want to talk), and a
+// decline negates the future verb:
+// "ana gaawiin giga-waabamisinoon
+// miinawaa" (Ana, I will not see you
+// again) / "ana gaawiin miinawaa
+// ninoonde-giigidosii", goodbye is
+// "baamaapii" (see you later,
+// alone), "niminwendam waabaminaan"
+// (pleased to meet you -- guarded
+// first, so it is a greeting, not
+// praise), "chi-miigwech, baamaapii"
+// thanks and goodbye, the hellos
+// "boozhoo" / "aaniin" are guarded,
+// and the clause linker is "dash"
+// (but), so a captured name is one
+// or two full Unicode tokens,
+// matched literally and only that
+// name: "jose" is never read as
+// "onizhishin" (good), declining
+// "robin" never declines "rob", and
+// an internal hyphen is part of the
+// name, so declining "alpha-beta"
+// never declines "beta" (or "alpha")
+// alone.
+// Guards run first: goodbye
+// ("baamaapii" alone is goodbye, not
+// a repeat; "chi-miigwech,
+// baamaapii" is thanks and goodbye),
+// the hello, a hedge ("gaawiin
+// ninisidotanzii, giga-waabamin
+// miinawaa", I do not understand)
+// and a negated negative ("gaawiin
+// ningashkendanzii", "gaawiin
+// agaashiinyisii") stay unread,
+// matching the English readers; a
+// hedge prefix before a meet-again
+// cue never sets again, the hedge
+// consumes its repeat cue for a
+// named counterpart exactly as for
+// an unnamed one, never swallows a
+// negated decline, and stops at a
+// clause boundary, so "gaawiin
+// ninisidotanzii, dash giga-waabamin
+// miinawaa" still reads as a yes. A
+// negated meet-again, with any
+// refusal shape ("gaawiin
+// giga-waabamisinoon miinawaa",
+// "ikwe gaawiin miinawaa
+// ninoonde-giigidosii", "aapiji
+// gaawiin ninoonde-giigidosii"), is
+// a decline, never an again, and is
+// matched before the generic
+// fallback, so praise plus refusal
+// still declines and declining ana
+// never declines marko. Praise and
+// dislike stay anchored to the
+// meeting or the person, and the
+// unrelated-subject guard runs
+// before any generic reading: the
+// language as subject with a
+// feedback adjective
+// ("anishinaabemowin onizhishin" /
+// "anishinaabemowin gaawiin
+// onizhishinzinoon", "bakwezhigan
+// onizhishin") is not counterpart
+// sentiment, and neither are bread
+// ("bakwezhigan"), the moon
+// ("giizis"), a flower
+// ("waabigwan"), a house
+// ("waakaa'igan", "ikwe bakwezhigan
+// waakaa'igan onizhishin") or its
+// people, the morning ("gigizheb
+// onizhishin"), and the language or
+// a parent ("nimaamaa gaawiin
+// giga-waabamisinoon miinawaa", kin
+// "nimaamaa" my mother and
+// "nibaabaa" my father, or the
+// affirmative "nimaamaa
+// giga-waabamin miinawaa") never
+// flips the counterpart on file.
+// Chemistry praise ("niminwendam",
+// glad) rewrites to "really
+// enjoyed", never "we clicked",
+// which the again reader reads as a
+// repeat. A body with no Ojibwe
+// marker is left untouched.
+// Word boundaries are Unicode
+// lookarounds, since the ASCII
+// boundary never fires around
+// accented letters.
+const OJI_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:ojibwe|anishinaabemowin|chi-miigwech, baamaapii|gigizheb onizhishin|niminwendam waabaminaan|giga-waabamin miinawaa|gaawiin ninisidotanzii|gaawiin niminwendanzii|gaawiin niminwenimaasii|niminwendam|niminwenimaa|aapiji nindaakozi|gaawiin onizhishinzinoon|miinawaa ninoonde-giigido|ningashkendam|ikwe|bakwezhigan|waabigwan|waakaa'igan|agaashiinyi|onizhishin|onizhishi|aapiji|giigidowin|miigwech|nindaakozi|gaawiin|miinawaa|boozhoo|aaniin)(?![\p{L}\p{M}])/u;
+const OJI_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const OJI_NAME_STOP = String.raw`(?:nimaamaa|nibaabaa|anishinaabemowin|bakwezhigan|giizis|waabigwan|waakaa'igan|giga-waabamin|giga-waabamisinoon|miinawaa|dash|gaawiin|ninoonde-giigido|ninoonde-giigidosii|giigidowin|ikwe|aapiji|onizhishin|onizhishi|onizhishinzinoon|onizhishisii|niminwendam|niminwenimaa|ningashkendam|agaashiinyi|bangii|nindaakozi|miigwech|chi-miigwech|boozhoo|aaniin|gigizheb|baamaapii|waabaminaan)`;
+const OJI_NAME = String.raw`(?<name>(?!${OJI_NAME_STOP}(?![\p{L}\p{M}]))${OJI_WORD}(?: (?!${OJI_NAME_STOP}(?![\p{L}\p{M}]))${OJI_WORD})?)`;
+const OJI_GUARDED_NAME = String.raw`(?:(?!${OJI_NAME_STOP}(?![\p{L}\p{M}]))${OJI_WORD}(?: (?!${OJI_NAME_STOP}(?![\p{L}\p{M}]))${OJI_WORD})?)`;
+const OJI_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${OJI_NAME} gaawiin giga-waabamisinoon miinawaa(?![\p{L}\p{M}])`,
+  "gu",
+);
+const OJI_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])${OJI_NAME} gaawiin miinawaa ninoonde-giigidosii(?![\p{L}\p{M}])`,
+  "gu",
+);
+const OJI_REPEAT_CUE = String.raw`(?:${OJI_GUARDED_NAME} miinawaa ninoonde-giigido|${OJI_GUARDED_NAME} giga-waabamin miinawaa|ikwe miinawaa ninoonde-giigido|giga-waabamin miinawaa|miinawaa ninoonde-giigido)`;
+const OJI_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Goodbye is not a repeat: "chi-miigwech,
+  // baamaapii" reads as "thanks again", which
+  // the again reader strips.
+  [/(?<![\p{L}\p{M}])chi-miigwech, baamaapii(?![\p{L}\p{M}])/gu, "thanks again"],
+  // "Niminwendam waabaminaan" (pleased to meet
+  // you) is a greeting, not a repeat.
+  [/(?<![\p{L}\p{M}])niminwendam waabaminaan(?![\p{L}\p{M}])/gu, "thanks"],
+  // Sickness before the negation it carries:
+  // "aapiji nindaakozi" is very sick.
+  [/(?<![\p{L}\p{M}])(?:aapiji nindaakozi|nindaakozi)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  // The morning is not praise.
+  [/(?<![\p{L}\p{M}])gigizheb onizhishin(?![\p{L}\p{M}])/gu, "it was noted"],
+  // The hellos "boozhoo" / "aaniin" are
+  // greetings, not praise.
+  [/(?<![\p{L}\p{M}])(?:boozhoo|aaniin)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // A hedge about repeating is not a yes, named
+  // or unnamed: a hedge prefix before a
+  // meet-again cue consumes its repeat cue
+  // within its own clause, stopping at a
+  // contrast-clause boundary ("dash") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])gaawiin ninisidotanzii,? ${OJI_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${OJI_REPEAT_CUE},? dash gaawiin ninisidotanzii(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A parent never flips the counterpart on
+  // file, as object of a decline or of an
+  // affirmative repeat.
+  [/(?<![\p{L}\p{M}])(?:nimaamaa|nibaabaa) gaawiin giga-waabamisinoon miinawaa(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:nimaamaa|nibaabaa) giga-waabamin miinawaa(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:nimaamaa|nibaabaa) gaawiin miinawaa ninoonde-giigidosii(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:nimaamaa|nibaabaa) miinawaa ninoonde-giigido(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:anishinaabemowin gaawiin giga-waabamisinoon miinawaa|anishinaabemowin giga-waabamin miinawaa)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:waabigwan gaawiin miinawaa ninoonde-giigidosii|waabigwan miinawaa ninoonde-giigido)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])gaawiin giigidowin onizhishinzinoon(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])giigidowin (?:aapiji )?onizhishin(?![\p{L}\p{M}])/gu, "easy to talk"],
+  // Unrelated subjects stay unread: the language
+  // as subject with a feedback adjective
+  // ("anishinaabemowin onizhishin" /
+  // "anishinaabemowin gaawiin
+  // onizhishinzinoon", "bakwezhigan
+  // onizhishin"), bread, the moon, a flower, a
+  // house or its people is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])(?:anishinaabemowin|waabigwan|bakwezhigan|waakaa'igan) (?:aapiji onizhishin|onizhishin|gaawiin onizhishinzinoon)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])giizis (?:aapiji onizhishi|onizhishi|gaawiin onizhishisii)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:anishinaabemowin|waabigwan|bakwezhigan|waakaa'igan) gaawiin onizhishinzinoon(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ikwe bakwezhigan waakaa'igan (?:aapiji onizhishin|onizhishin)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])ikwe bakwezhigan waakaa'igan gaawiin onizhishinzinoon(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the bread, language or flower is not
+  // praise of the counterpart: the object guard
+  // runs before any generic reading, for
+  // dislike as for praise.
+  [/(?<![\p{L}\p{M}])(?:bakwezhigan|anishinaabemowin|waabigwan) onizhishin(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:bakwezhigan|anishinaabemowin|waabigwan) gaawiin onizhishinzinoon(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape
+  // the negation reader reads.
+  [/(?<![\p{L}\p{M}])gaawiin ningashkendanzii(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])gaawiin agaashiinyisii(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again
+  // reads again=false, never again=true, and a
+  // named decline declines only that name.
+  [OJI_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [OJI_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:ikwe gaawiin giga-waabamisinoon miinawaa|gaawiin giga-waabamisinoon miinawaa)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:ikwe gaawiin miinawaa ninoonde-giigidosii|gaawiin miinawaa ninoonde-giigidosii)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])gaawiin giga-waabamisinoon miinawaa(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])gaawiin miinawaa ninoonde-giigidosii(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])aapiji gaawiin ninoonde-giigidosii(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common,
+  // not my type. Negated positives run before
+  // the positive forms they contain.
+  [/(?<![\p{L}\p{M}])(?:aapiji ningashkendam|ningashkendam)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])ikwe agaashiinyi(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])gaawiin niminwendanzii(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])ikwe gaawiin onizhishisii(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:gaawiin aapiji onizhishinzinoon|gaawiin onizhishinzinoon)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  [/(?<![\p{L}\p{M}])gaawiin niminwenimaasii(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  // Negative: awkward, uncomfortable, painful,
+  // meh. Bare adjectives stay anchored to the
+  // meeting or the person, so a morning
+  // ("gigizheb") or a house never reads, and
+  // the language-subject guard above runs before
+  // the bare awkward form.
+  [/(?<![\p{L}\p{M}])bangii onizhishin(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise
+  // of the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which
+  // the again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:aapiji niminwendam|niminwendam)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:aapiji niminwenimaa|niminwenimaa)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])ikwe (?:aapiji onizhishi|onizhishi)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:ikwe aapiji onizhishi|aapiji onizhishin)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:aapiji onizhishin|onizhishin)(?![\p{L}\p{M}])/gu, "it was great"],
+  // Meeting again: a repeat, another meeting,
+  // or doing it again. Named forms first, then
+  // the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${OJI_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  // Goodbye / thanks alone, after every repeat
+  // and decline containing them has read.
+  [/(?<![\p{L}\p{M}])baamaapii(?![\p{L}\p{M}])/gu, "thanks"],
+  [/(?<![\p{L}\p{M}])(?:chi-miigwech|miigwech)(?![\p{L}\p{M}])/gu, "thanks"],
+];
+function ojibweFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!OJI_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(OJI_NAMED_DECLINE_SEE, keep);
+    out = out.replace(OJI_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of OJI_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1596,7 +1917,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = ojibweFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1649,7 +1970,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = ojibweFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
