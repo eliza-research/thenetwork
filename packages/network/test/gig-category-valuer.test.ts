@@ -218,3 +218,10 @@ test("a valuer gig reads as writing_ops like a bookkeeper gig", () => {
   expect(isGigCommand("need property-valuers in Brooklyn, $50/hr")).toBe(true);
   expect(isGigCommand("hiring a property-valuer in Brooklyn, $50/hr")).toBe(true);
 });
+
+test("possessive teaching forms do not read as the role category", () => {
+  expect(parseGigPosting("post a gig: need valuers' instructor in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need a valuer's instructor in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need a valuer's class in Brooklyn, $50/hr").category).toBe(undefined);
+  expect(parseGigPosting("post a gig: need valuers' class in Brooklyn, $50/hr").category).toBe(undefined);
+});
