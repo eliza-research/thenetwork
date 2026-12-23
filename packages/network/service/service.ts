@@ -8020,12 +8020,18 @@ export class NetworkService implements RuntimeHost {
       }
     } else if (cmd.action === "enable") {
       const consentAt = this.consentAt(ev);
+      const domainRows = await this.people.listMemberDomains(person.id);
       const freshDomains: DomainId[] = [];
       for (const domain of cmd.domains) {
         const last = await this.people.lastConsent(e164, DOMAIN_TO_APP[domain]);
         const appOptOutAt = last.app?.state === "opted_out" ? last.app.at : Number.NEGATIVE_INFINITY;
         const globalOptOutAt = last.global?.state === "opted_out" ? last.global.at : Number.NEGATIVE_INFINITY;
-        if (consentAt >= appOptOutAt && consentAt > globalOptOutAt) freshDomains.push(domain);
+        // A domain turn-off is app-scoped like an app opt-out: a delayed enable
+        // received before the turn-off must not undo it (tie goes to the enable,
+        // matching the app opt-out rule above).
+        const row = domainRows.find(d => d.domain === domain);
+        const turnedOffAt = row && !row.enabled && row.disabledAt !== undefined ? row.disabledAt : Number.NEGATIVE_INFINITY;
+        if (consentAt >= appOptOutAt && consentAt > globalOptOutAt && consentAt >= turnedOffAt) freshDomains.push(domain);
       }
       if (!freshDomains.length) {
         const { enabledDomains } = await this.memberDomains(person.id, e164);

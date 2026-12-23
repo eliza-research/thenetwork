@@ -3043,5 +3043,22 @@ test("a delayed rejoin or turn-on older than a newer leave stays paused and opte
   expect(resumed.optedIn).toBe(true);
   expect(resumed.membership).toBe("active");
   expect(resumed.domains).toContain("love");
+
+  // The same stale ordering against a domain turn-off (no app/global opt-out in
+  // the ledger): a delayed "turn on dating" received before the newer
+  // "turn off dating" must not undo the turn-off.
+  const turnOff = await say("turn-off-dating", "turn off dating");
+  expect(turnOff.status).toBe(200);
+  expect((await laneState("love")).domains).not.toContain("love");
+  await say("delayed-turn-on-dating", "turn on dating", turnOff.at - 30_000);
+  const stillOff = await laneState("love");
+  expect(stillOff.domains).not.toContain("love");
+  expect(stillOff.membership).toBe("paused");
+
+  // A fresh turn-on after the turn-off still reactivates the lane.
+  expect((await say("turn-on-dating-again", "turn on dating")).status).toBe(200);
+  const backOn = await laneState("love");
+  expect(backOn.membership).toBe("active");
+  expect(backOn.domains).toContain("love");
   expect(escaped).toBe(before);
 }, 60_000);
