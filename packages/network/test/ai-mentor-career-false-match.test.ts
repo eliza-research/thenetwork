@@ -3,8 +3,6 @@ import { classify } from "../src/classify.ts";
 
 describe("ai_mentor: bare 'career' does not false-match", () => {
   it("does not classify 'I want an AI career' as ai_mentor", () => {
-    // The bug: the second WANT_LEX pattern accepted a bare "career" after
-    // "ai|ml|machine learning", so a job/career want read as a mentorship want.
     const result = classify("I want an AI career");
     expect(result.desireId).not.toBe("ai_mentor");
   });
@@ -14,6 +12,10 @@ describe("ai_mentor: bare 'career' does not false-match", () => {
   });
   it("still classifies 'mentorship in ML' correctly", () => {
     const result = classify("Seeking mentorship in ML from someone experienced");
+    expect(result.desireId).toBe("ai_mentor");
+  });
+  it("still classifies 'AI career advice' correctly", () => {
+    const result = classify("I want AI career advice");
     expect(result.desireId).toBe("ai_mentor");
   });
 });
