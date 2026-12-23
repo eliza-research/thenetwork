@@ -128,6 +128,8 @@ test("a popcorn vendor gig reads as event_staff like a bartender gig", () => {
   expect(parseGigPosting("post a gig: need a popcorn vending instructor in Brooklyn, $50/hr").category).toBe("tutoring");
   expect(parseGigPosting("post a gig: need popcorn vendor lessons in Brooklyn, $50/hr").category).toBe(undefined);
   expect(parseGigPosting("post a gig: need popcorn vendor classes in Brooklyn, $50/hr").category).toBe(undefined);
+  expect(parseGigPosting("post a gig: need popcorn vendor class in Brooklyn, $50/hr").category).toBe(undefined);
+  expect(parseGigPosting("post a gig: need popcorn vending class in Brooklyn, $50/hr").category).toBe(undefined);
   expect(parseGigPosting("post a gig: need popcorn-vending lessons in Brooklyn, $50/hr").category).toBe(undefined);
   expect(parseGigPosting("post a gig: need popcorn vending classes in Brooklyn, $50/hr").category).toBe(undefined);
   expect(parseGigPosting("post a gig: need a landscaper in Brooklyn, $50/hr").category).toBe("labor_moving");
