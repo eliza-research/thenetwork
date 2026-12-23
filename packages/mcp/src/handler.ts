@@ -768,22 +768,20 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
       || !client || !validFinishSignupEntry(c, raw, client) || !signupClientAllowed(c, raw, client)) {
       return expired();
     }
+    const signedIn = await readAuthorizationSession(c);
+    if (signedIn === "unavailable") return browserUnavailable(c);
+    if (signedIn && (o.platform.phoneKey(signedIn.e164) !== grant.phoneKey || signedIn.personId !== grant.personId)) {
+      return messagePage(c, "Not allowed", "This browser is signed in with a different phone number. Open this link in a private window to verify your own number.", 403);
+    }
+    if (!signedIn && o.platform.cloudAuthorityRequired?.(c.app.id)) {
+      return messagePage(c, "Sign-in unavailable", "Go back to the assistant and try again later.", 503);
+    }
     const held = cookieValue(c.req.headers.get("cookie"), browserCookie(c.host, raw.app));
     const browser = held && /^[A-Za-z0-9_-]{32,128}$/.test(held) ? held : randomToken();
     const r = await store.claimAuthRequestBrowser(raw.id, sha256hex(browser), now());
     if (!r) return expired();
     const cookie = `${browserCookie(c.host, r.app)}=${browser}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(ttl.requestMs / 1000)}${secureCookies(c.host) ? "; Secure" : ""}`;
-    const signedIn = await readAuthorizationSession(c);
-    if (signedIn === "unavailable") {
-      await store.deleteAuthRequest(r.id);
-      return browserUnavailable(c);
-    }
     if (signedIn) {
-      const key = o.platform.phoneKey(signedIn.e164);
-      if (key !== grant.phoneKey || signedIn.personId !== grant.personId) {
-        await store.deleteAuthRequest(r.id);
-        return messagePage(c, "Not allowed", "This browser is signed in with a different phone number. Open this link in a private window to verify your own number.", 403);
-      }
       await discardUnusableSignupDraft(c.app.id, signedIn.e164, signedIn.personId);
       const enrollment = await availableSignup(c, signedIn);
       if (!enrollment) {
@@ -805,10 +803,6 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
       response.headers.append("set-cookie", cookie);
       if (signedIn.setCookie) response.headers.append("set-cookie", signedIn.setCookie);
       return response;
-    }
-    if (o.platform.cloudAuthorityRequired?.(c.app.id)) {
-      await store.deleteAuthRequest(r.id);
-      return messagePage(c, "Sign-in unavailable", "Go back to the assistant and try again later.", 503);
     }
     const response = phonePage(c, r.id, { turnstileSiteKey: o.turnstile?.siteKey, env });
     response.headers.append("set-cookie", cookie);
