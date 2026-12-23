@@ -179,7 +179,7 @@ import {
   releaseMemberInvitationReview, storeMemberInvitation, type ReferralJoin,
 } from "@thenetwork/platform/invite-links";
 import { SeedInvitations } from "@thenetwork/platform/seed-invitations";
-import { canJoinApp, effectiveAgeAt, joinAgeCheck, lowestAge } from "@thenetwork/platform/age";
+import { ageRecordOf, canJoinApp, effectiveAgeAt, joinAgeCheck, lowestAge } from "@thenetwork/platform/age";
 import { detectKeyword as platformKeyword, isAppScopedLeaveOptOut, isGloballyStopped, keywordEvent, leaveTarget, type Keyword, resolveConsent, type ConsentEvent, type StopScope } from "@thenetwork/platform/consent";
 import { devShortcutsAllowed, isProduction, MIN_SECRET_LENGTH, platformEnv, type Env } from "@thenetwork/platform/env";
 import { keyedHash, maskPhone, normalizePhone, safeEqual } from "@thenetwork/platform/phone";
@@ -1651,20 +1651,54 @@ export class NetworkService implements RuntimeHost {
   }
 
   private async invitationOwner(tx: SQL, app: AppInfo, memberId: string, sender?: string): Promise<boolean> {
-    const [row] = await tx`select m.person_id, m.home_city, ph.e164 from network.members m join platform.phone_identities ph on ph.person_id=m.person_id
+    const now = this.clock.now();
+    await tx`select set_config('app.age_as_of', ${new Date(now).toISOString()}, true)`;
+    const [row] = await tx<(AgeRow & {
+      person_id: string;
+      home_city: string;
+      age: number | null;
+      minor_signal_at: Date | null;
+      banned: boolean | null;
+      staff_held: boolean | null;
+      report_held: boolean | null;
+      e164: string;
+    })[]>`select m.person_id::text as person_id, m.home_city, m.age, a.age as matching_age,
+      a.minor_signal_at, a.banned, a.staff_held, a.report_held, ${birthColumns(tx)}, ph.e164
+      from network.members m
+      join platform.phone_identities ph on ph.person_id=m.person_id
+      left join platform.matching_ages a on a.app_id=m.app_id and a.member_id=m.id
       where m.app_id=${app.id} and m.id=${memberId} and m.account_status='active' and not m.opted_out and ph.hold is null
       and (${sender ?? null}::text is null or ph.e164=${sender ?? null})
       order by ph.last_seen_at desc nulls last, ph.e164 limit 1`;
     if (!row) return false;
+    if (row.minor_signal_at != null || row.banned === true || row.staff_held === true || row.report_held === true
+      || birthFieldsOf(row, now).ageConflict === true) return false;
     const accounts = this.accountsFor(tx);
-    const e164 = row.e164 as string;
-    const binding = await accounts.activeMembership(app, { e164, personId: row.person_id as string });
-    if (binding?.membership.memberId !== memberId || !canBeMatched(await accounts.lowestAge(e164, binding.person))) return false;
-    const owner = this.runtimeForHome(app.id, row.home_city as string);
+    const e164 = row.e164;
+    const personId = row.person_id;
+    const binding = await accounts.activeMembership(app, { e164, personId });
+    if (binding?.membership.memberId !== memberId) return false;
+    const hold = await currentStaffHold(tx, app.id, personId);
+    if (hold.local || hold.global || await accounts.activeSafetyQuarantine(personId)
+      || await accounts.store.minorSignalOpen(personId)) return false;
+    const [safetyBlocker] = await tx<{ hit: number }[]>`
+      select 1 as hit from platform.report_safety_carryovers where person_id = ${personId}::uuid and app_id = ${app.id}
+      union all
+      select 1 as hit from platform.age_check_carryovers where person_id = ${personId}::uuid and app_id = ${app.id}
+      union all
+      select 1 as hit from network.facets where app_id = ${app.id} and member_id = ${memberId} and status = 'confirmed' and 'verify:age:fail' = any(tags)
+      limit 1`;
+    if (safetyBlocker) return false;
+    const standing = await accounts.store.ageStanding(personId, accounts.phoneHash(e164));
+    const ageRecord = ageRecordOf(standing, now, false);
+    if (ageRecord.ageConflict) return false;
+    const effectiveAge = lowestAge(row.age, await accounts.lowestAge(e164, binding.person), ageRecord.age, effectiveAgeOf(row, now));
+    if (!canBeMatched(effectiveAge)) return false;
+    const owner = this.runtimeForHome(app.id, row.home_city);
     if (!owner) return false;
     const [stored] = await tx`select state from network.network_state where id=${owner.id}`;
     const state = stored?.state;
-    return !!state && storedInviterCurrent((typeof state === "string" ? JSON.parse(state) : state) as NetworkState, memberId, this.clock.now());
+    return !!state && storedInviterCurrent((typeof state === "string" ? JSON.parse(state) : state) as NetworkState, memberId, now);
   }
 
   async saveMemberInvitation(tx: SQL, rt: NetworkRuntime, staged: StagedMemberInvitation): Promise<void> {
@@ -1706,21 +1740,52 @@ export class NetworkService implements RuntimeHost {
   }
 
   private async invitationRecipientMayRedeem(tx: SQL, app: AppId, to: string): Promise<boolean> {
+    const now = this.clock.now();
     const accounts = this.accountsFor(tx);
-    return !await accounts.held(to) && !await accounts.banned(to) && !await accounts.store.isSuppressed(accounts.phoneHash(to))
-      && !await isBridgeDigestSuppressed(tx, this.env, "phone", to, this.clock.now())
-      && resolveConsent(await accounts.store.lastConsent(to, app)) !== "opted_out";
+    const phoneHash = accounts.phoneHash(to);
+    if (await accounts.held(to) || await accounts.banned(to) || await accounts.store.isSuppressed(phoneHash)
+      || await isBridgeDigestSuppressed(tx, this.env, "phone", to, now)
+      || resolveConsent(await accounts.store.lastConsent(to, app)) === "opted_out") return false;
+    const person = await accounts.personFor(to);
+    const standing = await accounts.store.ageStanding(person?.id ?? null, phoneHash);
+    const ageRecord = ageRecordOf(standing, now, false);
+    if (ageRecord.ageConflict) return false;
+    const knownAge = lowestAge(await accounts.lowestAge(to, person), ageRecord.age);
+    if (knownAge !== undefined && !canJoinApp(knownAge, this.apps[app])) return false;
+    if (!person) return true;
+    const hold = await currentStaffHold(tx, app, person.id);
+    if (hold.local || hold.global || await accounts.activeSafetyQuarantine(person.id)
+      || await accounts.store.minorSignalOpen(person.id)) return false;
+    const [blocker] = await tx<{ hit: number }[]>`
+      select 1 as hit from platform.report_safety_carryovers where person_id = ${person.id}::uuid and app_id = ${app}
+      union all
+      select 1 as hit from platform.age_check_carryovers where person_id = ${person.id}::uuid and app_id = ${app}
+      union all
+      select 1 as hit from network.facets f join network.members m on m.app_id = f.app_id and m.id = f.member_id
+        where f.app_id = ${app} and m.person_id = ${person.id}::uuid and f.status = 'confirmed' and 'verify:age:fail' = any(f.tags)
+      limit 1`;
+    return !blocker;
   }
 
   private async eligibleExpectedInviteRecipient(tx: SQL, app: AppId, to: string): Promise<boolean> {
+    const now = this.clock.now();
     const accounts = this.accountsFor(tx);
+    const phoneHash = accounts.phoneHash(to);
     const phone = await accounts.store.findPhone(to);
     if (normalizePhone(to) !== to || phone?.personId || phone?.hold || await accounts.banned(to)
-      || await accounts.store.isSuppressed(accounts.phoneHash(to))
-      || await isBridgeDigestSuppressed(tx, this.env, "phone", to, this.clock.now())
+      || await accounts.store.isSuppressed(phoneHash)
+      || await isBridgeDigestSuppressed(tx, this.env, "phone", to, now)
       || resolveConsent(await accounts.store.lastConsent(to, app)) === "opted_out") return false;
-    const age = await accounts.lowestAge(to, undefined);
-    return age === undefined || canJoin(age);
+    const [prospectSuppressed] = await tx<{ hit: number }[]>`
+      select 1 as hit from platform.external_prospect_suppressions
+      where phone_hash = ${phoneHash} and (suppress_until is null or suppress_until > ${new Date(now)})
+      limit 1`;
+    if (prospectSuppressed) return false;
+    const standing = await accounts.store.ageStanding(null, phoneHash);
+    const ageRecord = ageRecordOf(standing, now, false);
+    if (ageRecord.ageConflict) return false;
+    const age = lowestAge(await accounts.lowestAge(to, undefined), ageRecord.age);
+    return age === undefined || canJoinApp(age, this.apps[app]);
   }
 
   private async expectedInvitationText(tx: SQL, app: AppInfo, memberId: MemberId, link: string): Promise<string | undefined> {
