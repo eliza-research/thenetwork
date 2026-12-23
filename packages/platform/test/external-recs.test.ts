@@ -2888,6 +2888,110 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(liveThenDead.status).toBe(200);
   });
 
+  test("a transport throw in one Luma or Eventbrite sub-fetch keeps the other source's events", async () => {
+    const query = {
+      city: "nyc" as const,
+      domain: "friendship" as const,
+      kind: "ExtPublicEvent" as const,
+      publicTags: [],
+      audienceCeiling: "AudienceAdult18" as const,
+      limit: 5,
+    };
+    const baseCtx = {
+      clock: new SimClock(START_MS),
+      allowLiveNetwork: true,
+      timeoutMs: 5_000,
+      maxResponseBytes: 512 * 1024,
+      userAgent: "TestAgent/1.0",
+    };
+    const lumaOwned = {
+      entries: [{
+        event: {
+          api_id: "evt-owned-1",
+          name: "Rooftop Board Games",
+          url: "https://lu.ma/rooftop-board-games",
+          start_at: "2026-11-20T23:00:00Z",
+          geo_address_info: { city: "New York", full_address: "Williamsburg, New York" },
+        },
+      }],
+    };
+    // Owned Luma events survive a public city fetch that throws, the same
+    // way they survive a public HTTP error.
+    const lumaRes = await new LumaEventsProvider().fetchCandidates(query, {
+      ...baseCtx,
+      env: { LUMA_API_KEY: "l-key", LUMA_PUBLIC_CITY_DISCOVERY: "1" },
+      fetchImpl: async (input) => {
+        const url = String(input);
+        if (url.includes("/v1/calendars/events/list")) return jsonResponse(lumaOwned);
+        throw new Error("ECONNRESET");
+      },
+    });
+    expect(lumaRes.ok).toBe(true);
+    expect(lumaRes.candidates.map(c => c.url)).toEqual(["https://lu.ma/rooftop-board-games"]);
+
+    const ebOwned = {
+      events: [{
+        id: "eb-owned-1",
+        name: { text: "Brooklyn Ceramic Wheel Night" },
+        description: { text: "Beginner-friendly pottery class" },
+        url: "https://www.eventbrite.com/e/brooklyn-ceramic-night-8844",
+        start: { utc: "2026-11-24T23:00:00Z" },
+        venue: { name: "Bedford Clay Studio", address: { city: "New York" } },
+      }],
+    };
+    const ebPublicHtml = `<html><script type="application/ld+json">${JSON.stringify({
+      "@type": "Event",
+      name: "Brooklyn Ceramic Wheel Night",
+      description: "Beginner-friendly pottery class in Williamsburg",
+      url: "https://www.eventbrite.com/e/brooklyn-ceramic-night-8844",
+      startDate: "2026-11-24T23:00:00Z",
+      location: { name: "Bedford Clay Studio" },
+    })}</script></html>`;
+    const ebEnv = {
+      EVENTBRITE_API_TOKEN: "eb-tok",
+      EVENTBRITE_ORG_ID: "org-99",
+      EVENTBRITE_PUBLIC_CITY_DISCOVERY: "1",
+    };
+    // Owned Eventbrite events survive a public city fetch that throws.
+    const ebOwnedSurvives = await new EventbriteEventsProvider().fetchCandidates(query, {
+      ...baseCtx,
+      env: ebEnv,
+      fetchImpl: async (input) => {
+        const url = String(input);
+        if (url.includes("/v3/organizations/org-99/events/")) return jsonResponse(ebOwned);
+        throw new Error("timeout");
+      },
+    });
+    expect(ebOwnedSurvives.ok).toBe(true);
+    expect(ebOwnedSurvives.candidates.map(c => c.url)).toEqual([
+      "https://www.eventbrite.com/e/brooklyn-ceramic-night-8844",
+    ]);
+
+    // An owned fetch that throws, or returns garbled JSON, still falls
+    // back to public discovery, like an owned HTTP error does.
+    for (const ownedFailure of ["throw", "garbled"] as const) {
+      let publicCalled = false;
+      const ebFallback = await new EventbriteEventsProvider().fetchCandidates(query, {
+        ...baseCtx,
+        env: ebEnv,
+        fetchImpl: async (input) => {
+          const url = String(input);
+          if (url.includes("/v3/organizations/org-99/events/")) {
+            if (ownedFailure === "throw") throw new Error("ECONNRESET");
+            return textResponse("<html>not json</html>");
+          }
+          publicCalled = true;
+          return textResponse(ebPublicHtml);
+        },
+      });
+      expect(publicCalled).toBe(true);
+      expect(ebFallback.ok).toBe(true);
+      expect(ebFallback.candidates.map(c => c.url)).toEqual([
+        "https://www.eventbrite.com/e/brooklyn-ceramic-night-8844",
+      ]);
+    }
+  });
+
 
     test("MunicipalOpenDataProvider does not mark plural alcohol rows as vetted all-ages", () => {
       const rows = [
