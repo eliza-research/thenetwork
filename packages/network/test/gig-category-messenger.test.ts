@@ -160,3 +160,9 @@ test("a messenger gig reads as labor_moving like a cleaner gig", () => {
   expect(parseGigPosting("post a gig: messengers on Monday aren't needed").category).toBe(undefined);
   expect(parseGigPosting("post a gig: messenger service in Brooklyn on Monday isn't needed").category).toBe(undefined);
 });
+
+test("messenger singular class does not read as labor_moving", () => {
+  expect(parseGigPosting("post a gig: need a messenger class in Brooklyn, $50/hr").category).toBe(undefined);
+  expect(parseGigPosting("post a gig: need a messenger service class in Brooklyn, $50/hr").category).toBe(undefined);
+  expect(parseGigPosting("post a gig: need messenger classes in Brooklyn, $50/hr").category).toBe(undefined);
+});
