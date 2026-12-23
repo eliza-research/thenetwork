@@ -41,6 +41,44 @@ async function seedAdultMember(
   return { personId, phoneHash };
 }
 
+async function seedReviewItem(
+  sql: SQL,
+  opts: {
+    opportunityId: string;
+    memberId: string;
+    city?: string;
+    decision: "approve" | "reject" | "expired" | null;
+    nowMs: number;
+  },
+): Promise<void> {
+  const now = new Date(opts.nowMs);
+  const deadline = new Date(opts.nowMs + DAY);
+  const city = opts.city ?? "nyc";
+  await sql.begin(async tx => {
+    await tx`select set_config('app.app_id', 'love', true), set_config('app.current_app', 'love', true)`;
+    await tx`
+      insert into network.opportunities (app_id, id, kind, state, city, objective)
+      values ('love', ${opts.opportunityId}, 'one_on_one', 'booked', ${city}, 'warm_invite')
+    `;
+    await tx`
+      insert into network.participations (app_id, opportunity_id, member_id, status)
+      values ('love', ${opts.opportunityId}, ${opts.memberId}, 'confirmed')
+    `;
+    await tx`
+      insert into network.review_items (app_id, opportunity_id, queued_at, deadline, decision, reviewer, decided_at)
+      values (
+        'love',
+        ${opts.opportunityId},
+        ${now},
+        ${deadline},
+        ${opts.decision},
+        ${opts.decision ? "reviewer@love" : null},
+        ${opts.decision ? now : null}
+      )
+    `;
+  });
+}
+
 describe.skipIf(!pgAvailable)("sourcing ticket transition, scout, and warm_invite DB guards", () => {
   let dbUrl = "";
   let sql!: SQL;
@@ -119,9 +157,14 @@ describe.skipIf(!pgAvailable)("sourcing ticket transition, scout, and warm_invit
     safeFollowupWindow: true,
   };
 
-  test("enforces server-side local quiet hours and real reviewItemId on POST /matchmakers/tickets/:id/transition warm_invite", async () => {
+  test("enforces server-side local quiet hours and persisted approved reviewItemId on POST /matchmakers/tickets/:id/transition warm_invite", async () => {
     clock.set(WED_02_NYC);
     await seedAdultMember(sql, svc, { memberId: "m-good-win", phone: "+12125550101", name: "Maya", nowMs: WED_02_NYC });
+    await seedAdultMember(sql, svc, { memberId: "m-other-win", phone: "+12125550191", name: "OtherMember", nowMs: WED_02_NYC });
+    await seedReviewItem(sql, { opportunityId: "rev-item-approved", memberId: "m-good-win", decision: "approve", nowMs: WED_02_NYC });
+    await seedReviewItem(sql, { opportunityId: "rev-item-pending", memberId: "m-good-win", decision: null, nowMs: WED_02_NYC });
+    await seedReviewItem(sql, { opportunityId: "rev-item-rejected", memberId: "m-good-win", decision: "reject", nowMs: WED_02_NYC });
+    await seedReviewItem(sql, { opportunityId: "rev-item-other-member", memberId: "m-other-win", decision: "approve", nowMs: WED_02_NYC });
     const prospectId = "ep-win-1";
     const dedupeHash = "dedupe-win-1";
     expect(await svc.meetup.upsertExternalProspect("love", {
@@ -136,10 +179,10 @@ describe.skipIf(!pgAvailable)("sourcing ticket transition, scout, and warm_invit
       state: "quality_gate", nowMs: WED_02_NYC,
     })).toEqual({ ok: true, id: "tkt-win-1" });
 
-    // 1) At 02:00 NYC local time, caller-forged safeFollowupWindow: true must be refused by server clock
+    // 1) At 02:00 NYC local time, even with a real approved reviewItemId, caller-forged safeFollowupWindow: true must be refused by server clock
     const nightRes = await staffPost("/matchmakers/tickets/tkt-win-1/transition", {
       state: "warm_invite",
-      reviewItemId: "rev-item-1",
+      reviewItemId: "rev-item-approved",
       warmInviteGate: validGate,
     });
     expect(nightRes.status).toBe(403);
@@ -147,21 +190,23 @@ describe.skipIf(!pgAvailable)("sourcing ticket transition, scout, and warm_invit
     const afterNight = await svc.meetup.getSourcingTicket("love", "tkt-win-1");
     expect(afterNight?.state).toBe("quality_gate");
 
-    // 2) Caller-forged reviewApproved: true with missing/whitespace reviewItemId must be refused even during daytime
+    // 2) Caller-forged reviewApproved: true with missing/whitespace, invented, pending, rejected, or another member's reviewItemId must be refused even during daytime
     clock.set(WED_14_NYC);
-    const forgedReviewRes = await staffPost("/matchmakers/tickets/tkt-win-1/transition", {
-      state: "warm_invite",
-      reviewApproved: true,
-      reviewItemId: "   ",
-      warmInviteGate: validGate,
-    });
-    expect(forgedReviewRes.status).toBe(403);
-    expect(await forgedReviewRes.json()).toMatchObject({ ok: false, reason: "review_and_quality_gate_required" });
+    for (const badReviewId of ["   ", "rev-item-invented", "rev-item-pending", "rev-item-rejected", "rev-item-other-member"]) {
+      const badRes = await staffPost("/matchmakers/tickets/tkt-win-1/transition", {
+        state: "warm_invite",
+        reviewApproved: true,
+        reviewItemId: badReviewId,
+        warmInviteGate: validGate,
+      });
+      expect(badRes.status, badReviewId).toBe(403);
+      expect(await badRes.json(), badReviewId).toMatchObject({ ok: false, reason: "review_and_quality_gate_required" });
+    }
 
-    // 3) At 14:00 NYC local time with real reviewItemId and eligible member/prospect, warm_invite succeeds
+    // 3) At 14:00 NYC local time with persisted approved reviewItemId bound to this member and eligible member/prospect, warm_invite succeeds
     const dayRes = await staffPost("/matchmakers/tickets/tkt-win-1/transition", {
       state: "warm_invite",
-      reviewItemId: "rev-item-1",
+      reviewItemId: "rev-item-approved",
       warmInviteGate: validGate,
     });
     expect(dayRes.status).toBe(200);
@@ -221,9 +266,39 @@ describe.skipIf(!pgAvailable)("sourcing ticket transition, scout, and warm_invit
       assignedPersonaId: "nyc-f", state: "brief_review", nowMs: WED_14_NYC,
     })).toEqual({ ok: true, id: "tkt-scout-open" });
 
-    const badPlatformRes = await staffPost("/matchmakers/tickets/tkt-scout-open/scout", { platform: "evil-site" });
-    expect(badPlatformRes.status).toBe(400);
-    expect(await badPlatformRes.json()).toMatchObject({ ok: false, error: "invalid_platform" });
+    const beforePlatformCalls = mockFeedCalls;
+    for (const badPlatform of ["evil-site", "__proto__", "constructor", "toString"]) {
+      const badPlatformRes = await staffPost("/matchmakers/tickets/tkt-scout-open/scout", { platform: badPlatform });
+      expect(badPlatformRes.status, badPlatform).toBe(400);
+      expect(await badPlatformRes.json(), badPlatform).toMatchObject({ ok: false, error: "invalid_platform" });
+    }
+    expect(mockFeedCalls).toBe(beforePlatformCalls);
+
+    // Unknown/non-persisted assignedPersonaId (including legacy "mm-default") is rejected before any feed call
+    for (const badPersona of ["mm-default", "nonexistent-persona"]) {
+      const badPersonaRes = await staffPost("/matchmakers/tickets/tkt-scout-open/scout", {
+        platform: "hinge",
+        assignedPersonaId: badPersona,
+      });
+      expect(badPersonaRes.status, badPersona).toBe(400);
+      expect(await badPersonaRes.json(), badPersona).toMatchObject({ ok: false, error: "persona_not_found" });
+    }
+    expect(mockFeedCalls).toBe(beforePlatformCalls);
+
+    // Empty existing.assignedPersonaId must never fall back to "mm-default"
+    const origGetTicket = svc.meetup.getSourcingTicket.bind(svc.meetup);
+    svc.meetup.getSourcingTicket = async (appId, id) => {
+      const t = await origGetTicket(appId, id);
+      return t && id === "tkt-scout-open" ? { ...t, assignedPersonaId: "" } : t;
+    };
+    try {
+      const missingPersonaRes = await staffPost("/matchmakers/tickets/tkt-scout-open/scout", { platform: "hinge" });
+      expect(missingPersonaRes.status).toBe(400);
+      expect(await missingPersonaRes.json()).toMatchObject({ ok: false, error: "persona_required" });
+      expect(mockFeedCalls).toBe(beforePlatformCalls);
+    } finally {
+      svc.meetup.getSourcingTicket = origGetTicket;
+    }
 
     expect(await svc.meetup.upsertSourcingTicket("love", {
       id: "tkt-scout-closed", city: "nyc", appId: "love", memberId: "m-scout-1",

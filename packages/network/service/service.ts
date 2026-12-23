@@ -10211,13 +10211,13 @@ export class NetworkService implements RuntimeHost {
         const loveApp = typeof b?.platform === "string" && b.platform.trim()
           ? b.platform.trim().toLowerCase()
           : rt.app.id === "friendship" ? "bumble-bff" : "hinge";
-        const scoutPlatformMap: Record<string, ExternalProspectPlatform> = {
-          hinge: "hinge",
-          bumble: "bumble",
-          "bumble-bff": "bumble",
-          tinder: "tinder",
-        };
-        const sourcePlatform = scoutPlatformMap[loveApp];
+        const scoutPlatformMap = new Map<string, ExternalProspectPlatform>([
+          ["hinge", "hinge"],
+          ["bumble", "bumble"],
+          ["bumble-bff", "bumble"],
+          ["tinder", "tinder"],
+        ]);
+        const sourcePlatform = scoutPlatformMap.get(loveApp);
         if (!sourcePlatform) return json({ ok: false, error: "invalid_platform" }, 400);
         const scoutableStates = new Set<ExternalSourcingState>(["member_sparse", "brief_review", "scouting"]);
         if (!scoutableStates.has(existing.state)) {
@@ -10239,7 +10239,19 @@ export class NetworkService implements RuntimeHost {
         const limit = typeof b?.limit === "number" && b.limit > 0 ? Math.min(10, Math.floor(b.limit)) : 3;
         const assignedPersonaId = typeof b?.assignedPersonaId === "string" && b.assignedPersonaId.trim()
           ? b.assignedPersonaId.trim()
-          : (existing.assignedPersonaId || "mm-default");
+          : (existing.assignedPersonaId?.trim() || "");
+        if (!assignedPersonaId) {
+          return json({ ok: false, error: "persona_required" }, 400);
+        }
+        const [personaRow] = await this.sql<{ id: string; status: string }[]>`
+          select id, status from platform.matchmaker_personas where id = ${assignedPersonaId} limit 1
+        `;
+        if (!personaRow) {
+          return json({ ok: false, error: "persona_not_found" }, 400);
+        }
+        if (personaRow.status === "suspended") {
+          return json({ ok: false, error: "persona_suspended" }, 409);
+        }
         const feedRes = await fetch(`${mockOrigin}/love/${encodeURIComponent(loveApp)}/v1/feed?city=${encodeURIComponent(existing.city)}&limit=${limit}`);
         if (!feedRes.ok) return json({ ok: false, error: `love_feed_http_${feedRes.status}` }, 502);
         const feedJson = (await feedRes.json().catch(() => ({}))) as { profiles?: Array<Record<string, unknown>> };
@@ -10324,12 +10336,45 @@ export class NetworkService implements RuntimeHost {
         const trimmedReviewItemId = typeof b?.reviewItemId === "string" && b.reviewItemId.trim()
           ? b.reviewItemId.trim()
           : (existing.reviewItemId?.trim() || null);
+        const effectiveBookedOpportunityId = typeof b?.bookedOpportunityId === "string" && b.bookedOpportunityId.trim()
+          ? b.bookedOpportunityId.trim()
+          : (existing.bookedOpportunityId?.trim() || null);
         let warmInviteScript: string | undefined;
         let warmInviteGate: Parameters<PgMeetupStore["upsertSourcingTicket"]>[1]["warmInviteGate"];
         if (nextState === "warm_invite") {
           const gateObj = b?.warmInviteGate && typeof b.warmInviteGate === "object" ? (b.warmInviteGate as Record<string, unknown>) : undefined;
           const reviewApproved = b?.reviewApproved !== false && Boolean(trimmedReviewItemId);
-          if (!gateObj || !reviewApproved) {
+          if (!gateObj || !reviewApproved || !trimmedReviewItemId) {
+            return json({ ok: false, reason: "review_and_quality_gate_required" }, 403);
+          }
+          const [approvedReview] = await rt.scoped(tx => tx<{ opportunity_id: string }[]>`
+            select r.opportunity_id
+            from network.review_items r
+            join network.opportunities o
+              on o.app_id = r.app_id and o.id = r.opportunity_id
+            join network.participations p
+              on p.app_id = o.app_id and p.opportunity_id = o.id
+            where r.app_id = ${rt.app.id}
+              and r.opportunity_id = ${trimmedReviewItemId}
+              and r.decision = 'approve'
+              and r.invalidated is null
+              and o.city = ${existing.city}
+              and p.member_id = ${existing.memberId}
+              and (${effectiveBookedOpportunityId}::text is null or r.opportunity_id = ${effectiveBookedOpportunityId})
+              and not exists (
+                select 1 from platform.external_sourcing_tickets other
+                where other.app_id = ${rt.app.id}
+                  and other.review_item_id = r.opportunity_id
+                  and other.id <> ${existing.id}
+              )
+            limit 1
+          `);
+          if (!approvedReview) {
+            await this.audit.write({
+              at: now, actor: user.id, roles: user.roles, action: "transition_sourcing_ticket",
+              targetType: "case", targetId: existing.id, mode: "real", ok: false, app: rt.app.id,
+              detail: { from: existing.state, to: nextState, reason: "review_not_approved", reviewItemId: trimmedReviewItemId },
+            });
             return json({ ok: false, reason: "review_and_quality_gate_required" }, 403);
           }
           const cityId: CityId = isCity(existing.city) ? existing.city : "nyc";
