@@ -2979,6 +2979,17 @@ export class NetworkService implements RuntimeHost {
             "anchor_drop",
             now,
           );
+        } else {
+          const [current] = await this.sql<{ status: string }[]>`
+            select status from platform.external_events where id = ${ev.id} limit 1
+          `;
+          if (current?.status === "cancelled") {
+            await this.notifyExternalEventCancellation(
+              { id: ev.id, appId: ev.appId, city: ev.city, title: ev.title, startAt: ev.startAt },
+              "anchor_drop",
+              now,
+            );
+          }
         }
         continue;
       }
@@ -3259,9 +3270,9 @@ export class NetworkService implements RuntimeHost {
 
     const events = await this.sql<{
       id: string; app_id: string; city: string; title: string; anchor_member_id: string | null; start_at: Date; updated_at: Date;
-      status: "cancelled_no_anchor" | "cancelled_low_quorum";
+      status: "cancelled" | "cancelled_no_anchor" | "cancelled_low_quorum";
     }[]>`select id, app_id, city, title, anchor_member_id, start_at, updated_at, status from platform.external_events
-      where status in ('cancelled_no_anchor', 'cancelled_low_quorum')
+      where status in ('cancelled', 'cancelled_no_anchor', 'cancelled_low_quorum')
         and start_at > ${new Date(now)}
       order by start_at, id`;
     for (const event of events) {
@@ -11117,6 +11128,19 @@ export class NetworkService implements RuntimeHost {
           "anchor_drop",
           nowMs,
         );
+      } else {
+        const [current] = await this.sql<{ status: string }[]>`
+          select status from platform.external_events
+          where id = ${event.id} and platform = 'luma' and external_event_id = ${normalized.eventExternalId}
+          limit 1
+        `;
+        if (current?.status === "cancelled") {
+          await this.notifyExternalEventCancellation(
+            { id: event.id, appId: event.appId, city: event.city, title: event.title, startAt: event.startAt },
+            "anchor_drop",
+            nowMs,
+          );
+        }
       }
       return json({ ok: true, kind: "cancellation", eventId: event.id, cancelled: Boolean(cancelled) });
     }

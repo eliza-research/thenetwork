@@ -231,4 +231,71 @@ describe.skipIf(!pgAvailable)("external event cancellation idempotency and recip
     `;
     expect(items).toEqual([]);
   });
+
+  test("redelivered cancellation webhook recovers from a transient notify failure and delivers exactly one notice without releasing holds twice", async () => {
+    const member = await seedFriendshipMember(sql, svc, {
+      memberId: "m-cancel-retry", phone: "+12125550225", name: "RetryMember", nowMs: WED_14_NYC,
+    });
+    const startAt = WED_14_NYC + 10 * HOUR;
+    const evId = "ev-luma-cancel-retry";
+    await svc.meetup.upsertExternalEvent({
+      id: evId, city: "nyc", appId: "friendship", source: "host_native", platform: "luma",
+      externalEventId: "evt_luma_cancel_retry_1", title: "Retry Event", venueId,
+      startAt, endAt: startAt + 2 * HOUR, anchorMemberId: "m-cancel-retry",
+      confirmedNetworkAnchors: 1, confirmedNetworkTotal: 1, approvedExternalCap: 4,
+      externalCrowdDisclosed: true, reviewApproved: true, status: "published",
+    });
+
+    const holdKey = `ext_event:${evId}`;
+    let holdReleases = 0;
+    const origRelease = svc.meetup.releaseVenueConcurrentHold.bind(svc.meetup);
+    svc.meetup.releaseVenueConcurrentHold = async (key: string) => {
+      if (key === holdKey) holdReleases += 1;
+      return origRelease(key);
+    };
+
+    const notify = (svc as unknown as { notify: { add: (...args: unknown[]) => Promise<unknown> } }).notify;
+    const origAdd = notify.add.bind(notify);
+    let failFirst = true;
+    notify.add = async (...args: unknown[]) => {
+      if (failFirst) {
+        failFirst = false;
+        throw new Error("transient notify outage");
+      }
+      return origAdd(...args);
+    };
+
+    try {
+      // First webhook transitions status to 'cancelled' and releases the hold, but notify.add transiently fails
+      const first = await sendLumaCancel("evt_luma_cancel_retry_1");
+      expect(first.status).toBe(200);
+      expect(await first.json()).toMatchObject({ ok: true, cancelled: true });
+      expect(holdReleases).toBe(1);
+      const afterFirst = await sql<{ id: string }[]>`
+        select id from notify.inbox_items where subject_id = ${`ext_quorum:${evId}`}
+      `;
+      expect(afterFirst).toEqual([]);
+
+      // Redelivered webhook retries notice enqueueing without releasing the venue hold again
+      const second = await sendLumaCancel("evt_luma_cancel_retry_1");
+      expect(second.status).toBe(200);
+      expect(await second.json()).toMatchObject({ ok: true, cancelled: false });
+      expect(holdReleases).toBe(1);
+      const afterSecond = await sql<{ person_id: string }[]>`
+        select person_id::text as person_id from notify.inbox_items where subject_id = ${`ext_quorum:${evId}`}
+      `;
+      expect(afterSecond.map(r => r.person_id)).toEqual([member.personId]);
+
+      // Third delivery is strictly idempotent (still exactly 1 notice)
+      const third = await sendLumaCancel("evt_luma_cancel_retry_1");
+      expect(third.status).toBe(200);
+      const afterThird = await sql<{ person_id: string }[]>`
+        select person_id::text as person_id from notify.inbox_items where subject_id = ${`ext_quorum:${evId}`}
+      `;
+      expect(afterThird.map(r => r.person_id)).toEqual([member.personId]);
+    } finally {
+      notify.add = origAdd;
+      svc.meetup.releaseVenueConcurrentHold = origRelease;
+    }
+  });
 });
