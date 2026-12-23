@@ -82,6 +82,14 @@ describe("generic domain wiring (packs.ts)", () => {
       "turn on dating. I'm not sure",
       "rejoin friends, actually no",
       "can you turn on friends?",
+      "rejoin dating, maybe",
+      "rejoin dating, perhaps",
+      "turn on friends, perhaps",
+      "rejoin friends, actually, no",
+      "rejoin dating, no thank you",
+      "rejoin dating, not certain",
+      "rejoin dating, uncertain",
+      "rejoin dating, I do not know",
     ]) {
       expect(smsDomainCommand(text), text).toBeNull();
       expect(keywordApp(text), text).toBeUndefined();
