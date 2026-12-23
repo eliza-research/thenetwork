@@ -1,0 +1,118 @@
+import { expect, test } from "vitest";
+import { parseArrivalText } from "../src/meetup-coord.ts";
+
+// Malay arrival cues read as their English equivalents, one
+// table per state in meetup-coord.ts, mirroring the
+// Spanish/Portuguese tables. Malaysian forms, distinct from the Indonesian table.
+// Denials, questions, another person's arrival, past/future days and
+// conditions stay no update.
+test.each([
+  ["kedai dah tutup", "venue_closed", undefined],
+  ["kafe tutup", "venue_closed", undefined],
+  ["restoran dah tutup", "venue_closed", undefined],
+  ["bar tutup", "venue_closed", undefined],
+  ["tempat ni dah tutup", "venue_closed", undefined],
+  ["dah tutup", "venue_closed", undefined],
+  ["belum buka lagi", "venue_closed", undefined],
+  ["pintu berkunci", "venue_closed", undefined],
+  ["tutup hari ini", "venue_closed", undefined],
+  ["papan tanda kata tutup", "venue_closed", undefined],
+  ["dah penuh", "venue_full", undefined],
+  ["penuh sesak", "venue_full", undefined],
+  ["tiada meja kosong", "venue_full", undefined],
+  ["tak ada meja kosong", "venue_full", undefined],
+  ["semua meja dah ditempah", "venue_full", undefined],
+  ["barisan panjang", "venue_full", undefined],
+  ["tunggu sejam", "venue_full", undefined],
+  ["kena tunggu sejam", "venue_full", undefined],
+  ["dah jumpa awak", "met", undefined],
+  ["saya dah jumpa awak", "met", undefined],
+  ["saya dengan awak", "met", undefined],
+  ["kita bersama", "met", undefined],
+  ["duduk bersama", "met", undefined],
+  ["semua orang dah ada", "met", undefined],
+  ["semua dah sampai", "met", undefined],
+  ["saya tak jumpa awak", "cannot_find", undefined],
+  ["tak jumpa awak", "cannot_find", undefined],
+  ["tak jumpa pintu masuk", "cannot_find", undefined],
+  ["saya tak nampak awak", "cannot_find", undefined],
+  ["tak nampak awak", "cannot_find", undefined],
+  ["saya tak nampak sesiapa", "cannot_find", undefined],
+  ["sedang cari awak", "cannot_find", undefined],
+  ["belum jumpa lagi", "cannot_find", undefined],
+  ["awak kat mana ?", "cannot_find", undefined],
+  ["awak di mana ?", "cannot_find", undefined],
+  ["korang kat mana ?", "cannot_find", undefined],
+  ["saya dah dapat meja", "seated", undefined],
+  ["kami dah dapat meja", "seated", undefined],
+  ["saya dapat meja", "seated", undefined],
+  ["saya dah duduk", "seated", undefined],
+  ["kami dah duduk di luar", "seated", undefined],
+  ["kami dah duduk", "seated", undefined],
+  ["saya dah sampai", "arrived", undefined],
+  ["kami dah sampai", "arrived", undefined],
+  ["dah sampai", "arrived", undefined],
+  ["saya dah ada di sini", "arrived", undefined],
+  ["saya ada di sini", "arrived", undefined],
+  ["kami ada di sini", "arrived", undefined],
+  ["saya tunggu awak", "arrived", undefined],
+  ["tunggu di pintu masuk", "arrived", undefined],
+  ["berdiri di pintu masuk", "arrived", undefined],
+  ["saya di dalam", "arrived", undefined],
+  ["saya di luar", "arrived", undefined],
+  ["saya dalam perjalanan", "en_route", undefined],
+  ["kami dalam perjalanan", "en_route", undefined],
+  ["dalam perjalanan", "en_route", undefined],
+  ["hampir sampai", "en_route", undefined],
+  ["hampir tiba", "en_route", undefined],
+  ["saya baru bertolak", "en_route", undefined],
+  ["baru bertolak", "en_route", undefined],
+  ["saya naik teksi", "en_route", undefined],
+  ["dalam teksi", "en_route", undefined],
+  ["saya sampai sekejap lagi", "en_route", undefined],
+  ["saya akan sampai awal", "en_route", undefined],
+  ["saya sampai dalam sepuluh minit", "en_route", 10],
+  ["saya akan sampai dalam lima minit", "en_route", 5],
+  ["sepuluh minit lagi saya sampai", "en_route", 10],
+  ["sepuluh minit lagi", "en_route", 10],
+  ["saya sampai dalam dua puluh lima minit", "en_route", 25],
+  ["saya sampai dalam dua belas minit", "en_route", 12],
+  ["saya sampai dalam setengah jam", "en_route", 30],
+  ["setengah jam lagi", "en_route", 30],
+  ["saya sampai dalam satu jam", "en_route", 60],
+  ["saya sampai dalam 5 minit", "en_route", 5],
+  ["kami sampai dalam dua puluh minit", "en_route", 20],
+  ["saya dalam perjalanan, sepuluh minit lagi", "en_route", 10],
+  ["on my way", "en_route", undefined],
+  ["I'm here", "arrived", undefined],
+  ["saya belum sampai", undefined, undefined],
+  ["saya tak ada di sini", undefined, undefined],
+  ["kedai tak tutup hari ini", undefined, undefined],
+  ["kedai dah tutup ?", undefined, undefined],
+  ["dah penuh ?", undefined, undefined],
+  ["dia dah sampai", undefined, undefined],
+  ["kalau saya dah ada di sini", undefined, undefined],
+  ["kalau saya sampai dalam sepuluh minit", undefined, undefined],
+  ["saya dah ada di sini esok", undefined, undefined],
+  ["esok, saya dah ada di sini", undefined, undefined],
+  ["dah penuh semalam", undefined, undefined],
+  ["saya di rumah", undefined, undefined],
+  ["kedai dah buka", undefined, undefined],
+  ["masih ada meja kosong", undefined, undefined],
+  ["bila kita jumpa ?", undefined, undefined],
+  ["hampir sampai", "en_route", undefined],
+] as const)("reads %j as %s", (body, state, etaMinutes) => {
+  const got = parseArrivalText(body);
+  if (state === undefined) {
+    expect(got).toBeUndefined();
+  } else if (etaMinutes === undefined) {
+    expect(got?.state).toBe(state);
+  } else {
+    expect(got).toMatchObject({ state, etaMinutes });
+  }
+});
+
+test.each(["semua orang dah ada", "semua dah sampai", "kita semua dah ada"])(
+  "reads a whole-group report in %j",
+  body => expect(parseArrivalText(body)).toEqual({ state: "met", wholeRosterMet: true }),
+);
