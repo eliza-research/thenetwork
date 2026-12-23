@@ -21,5 +21,16 @@ describe("childcare boundary daycare noun forms", () => {
     expect(checkChildcareOrRideshareBoundary("Need a daycare provider for my toddler", "nyc").blocked).toBe(true);
     expect(checkChildcareOrRideshareBoundary("Selling daycare furniture, cribs and mats", "nyc")).toEqual({ blocked: false });
     expect(checkChildcareOrRideshareBoundary("Selling a wooden dining table for $150", "nyc")).toEqual({ blocked: false });
+    for (const text of [
+      "Need daycare furniture, cribs and mats",
+      "Looking for daycare furniture",
+      "Looking for daycare furniture, cribs and mats",
+      "Need after-school care supplies for our classroom",
+      "Seeking daycare equipment",
+      "Want daycare toys",
+      "Find after school care goods",
+    ]) {
+      expect(checkChildcareOrRideshareBoundary(text, "nyc"), text).toEqual({ blocked: false });
+    }
   });
 });
