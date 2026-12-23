@@ -217,6 +217,13 @@ describe("LeakGuard plain handle after a direct contact invitation", () => {
     "text me on whatsapp tonight",
     "find me on instagram and tiktok",
     "discord is great",
+    "work can't ping me on discord anymore",
+    "nobody can contact me on instagram these days",
+    "he used to ping me on discord every night",
+    "he would ping me on discord constantly",
+    "friends ping me on discord all the time",
+    "she used to contact me on instagram once a month",
+    "they ping me on discord pretty often",
   ])("keeps ordinary words after the app clean: %s", text => {
     expect(findLeaks(text)).toEqual([]);
   });
