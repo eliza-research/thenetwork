@@ -66,6 +66,11 @@ const OFFER_RE = /\b(?:offering|offer|subletting|renting\s+out|hiring|selling|gi
 const THIRD_PARTY_RE = /\b(?:my\s+(?:friend|sister|brother|mom|dad|coworker|ex)|(?:she|he|they)\s+(?:said|says|told|loves?|likes?|wants?))\b/i;
 const SELF_TAG_RE = /^(?:i(?:'m| am) (?:into|learning|practicing)|i (?:(?:really|often|usually|never|don't|do not) )?(?:go|play|speak|love|enjoy|like|prefer|want|need|hate|avoid)) /;
 const LANGUAGE_REMOVAL_RE = /\b(?:(?:stopped|quit|no longer|don'?t|do not|doesn'?t|never)\s+(?:speak|speaks|speaking)|used\s+to\s+(?:speak|speaking)|formerly\s+(?:spoke|speaking))\b/i;
+const PET_ALLERGY_BY_WORD: Readonly<Record<string, string>> = {
+  cats: "pet:cat_allergy",
+  dogs: "pet:dog_allergy",
+  pets: "pet:pet_allergy",
+};
 const SELF_AVOIDANCE_TAGS = new Set([
   "pet:cat_allergy",
   "pet:dog_allergy",
@@ -207,28 +212,45 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
         continue;
       }
 
-      const key = `${nodeMeta.id}|${polarity}`;
-      const existingAt = seen.get(key);
       const confidencePm = best.end > i ? 930 : 880;
-      if (existingAt !== undefined) {
-        const existing = tags[existingAt]!;
-        if (filterMode === "hard" && existing.filterMode === "soft") {
-          tags[existingAt] = { ...existing, filterMode, confidencePm };
+      const emit = (meta: typeof nodeMeta) => {
+        const key = `${meta.id}|${polarity}`;
+        const existingAt = seen.get(key);
+        if (existingAt !== undefined) {
+          const existing = tags[existingAt]!;
+          if (filterMode === "hard" && existing.filterMode === "soft") {
+            tags[existingAt] = { ...existing, filterMode, confidencePm };
+          }
+        } else if (tags.length < maxTags) {
+          seen.set(key, tags.length);
+          tags.push({
+            tagId: meta.id,
+            facet: meta.facet,
+            polarity,
+            filterMode,
+            privacyScope: privacyScopeForTag(meta.id),
+            provenance: "explicit_user",
+            confidencePm,
+            confirmedByMember: false,
+          });
         }
-      } else if (tags.length < maxTags) {
-        seen.set(key, tags.length);
-        tags.push({
-          tagId: nodeMeta.id,
-          facet: nodeMeta.facet,
-          polarity,
-          filterMode,
-          privacyScope: privacyScopeForTag(nodeMeta.id),
-          provenance: "explicit_user",
-          confidencePm,
-          confirmedByMember: false,
-        });
+      };
+      emit(nodeMeta);
+      let end = best.end;
+      if (polarity === "avoids" && Object.values(PET_ALLERGY_BY_WORD).includes(nodeMeta.id)) {
+        while (
+          (words[end + 1] === "and" || words[end + 1] === "or") &&
+          PET_ALLERGY_BY_WORD[words[end + 2] ?? ""]
+        ) {
+          const conjunctMeta = TAG_BY_ID.get(PET_ALLERGY_BY_WORD[words[end + 2]!]!);
+          if (!conjunctMeta) break;
+          if (isTagAllowedInContext(conjunctMeta.id, ctx.lane, filterMode, "explicit_user", ctx.isMinor, culturalOptIn)) {
+            emit(conjunctMeta);
+          }
+          end += 2;
+        }
       }
-      i = best.end;
+      i = end;
     }
   }
 
