@@ -66,7 +66,7 @@ const OFFER_RE = /\b(?:offering|offer|subletting|renting\s+out|hiring|selling|gi
 const THIRD_PARTY_RE = /\b(?:my\s+(?:friend|sister|brother|mom|dad|coworker|ex)|(?:she|he|they)\s+(?:said|says|told|loves?|likes?|wants?))\b/i;
 const SELF_TAG_RE = /^(?:i(?:'m| am) (?:into|learning|practicing)|i (?:(?:really|often|usually|never|don't|do not) )?(?:go|play|speak|love|enjoy|like|prefer|want|need|hate|avoid)) /;
 const LANGUAGE_REMOVAL_RE = /\b(?:(?:stopped|quit|no longer|don'?t|do not|doesn'?t|never)\s+(?:speak|speaks|speaking)|used\s+to\s+(?:speak|speaking)|formerly\s+(?:spoke|speaking))\b/i;
-const PAST_LIFESTYLE_RE = /\b(?:used\s+to\s+be|formerly|ex)\b/i;
+const PAST_LIFESTYLE_RE = /(?:^|\s)(?:ex|formerly(?:\s+an?)?|used\s+to\s+be(?:\s+an?)?)$/i;
 const SELF_AVOIDANCE_TAGS = new Set([
   "pet:cat_allergy",
   "pet:dog_allergy",
@@ -118,6 +118,7 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
     const clauseStart = trimmed.indexOf(rawClause, cursor);
     cursor = clauseStart + rawClause.length;
     if (clauseStart >= 0 && quoteOpen[clauseStart]) continue;
+    if (/^\s*my ex and i\b/i.test(rawClause)) rawClause = rawClause.replace(/^\s*my ex and /i, "");
     const thirdParty = THIRD_PARTY_RE.exec(rawClause);
     if (thirdParty) {
       const beforeThirdParty = rawClause.slice(0, thirdParty.index);

@@ -20,6 +20,16 @@ describe("extractTagsDeterministic past lifestyle", () => {
     expect(smoker.tags.some(t => t.tagId === "lifestyle:smokes" && t.polarity === "has")).toBe(true);
   });
 
+  it("a stray ex earlier in the clause does not suppress a present lifestyle", () => {
+    for (const text of ["my ex and i are vegan", "ex chef turned vegan"]) {
+      const result = extractTagsDeterministic(text, { lane: "Friend", isMinor: false });
+      expect(
+        result.tags.some(t => t.tagId === "lifestyle:vegan" && t.polarity === "has"),
+        text,
+      ).toBe(true);
+    }
+  });
+
   it("past language control stays empty", () => {
     const past = extractTagsDeterministic("I used to speak Spanish", { lane: "Friend", isMinor: false });
     expect(past.tags.some(t => t.tagId === "language:spanish")).toBe(false);
