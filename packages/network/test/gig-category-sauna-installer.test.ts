@@ -144,3 +144,10 @@ test("a sauna installer gig reads as labor_moving like a cleaner gig", () => {
   expect(parseGigPosting("post a gig: sauna installation today is not needed").category).toBe(undefined);
   expect(parseGigPosting("post a gig: a sauna installer on site isn't needed").category).toBe(undefined);
 });
+
+test("sauna installer class/coaching do not read as labor", () => {
+  expect(parseGigPosting("post a gig: need a sauna installer class in Brooklyn, $50/hr").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: need sauna installation coaching in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need a sauna installer in Brooklyn, $50/hr").category).toBe("labor_moving");
+});
+
