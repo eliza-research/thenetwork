@@ -15,8 +15,8 @@ import { World } from "../src/world.ts";
 
 const NOW = Date.UTC(2026, 9, 12, 12);
 
-function world(): World {
-  const ids = ["x", "a", "b", "c", "z"];
+function world(refusedId = "x"): World {
+  const ids = [refusedId, "a", "b", "c", "z"];
   const input: EngineInput = {
     now: NOW,
     members: ids.map(id => ({
@@ -26,11 +26,11 @@ function world(): World {
     })),
     facets: [], intents: [], edges: [], interactions: [],
     presence: ids.map(id => ({ memberId: id, city: "nyc" as const, type: "home" as const, areas: ["manhattan"] })),
-    // x already contributed once in the contribution window (limit 2).
+    // refused member already contributed once in the contribution window (limit 2).
     recentProposals: [{
-      id: "past1", kind: "help", participants: ["x", "z"], alternates: [], objective: "help",
+      id: "past1", kind: "help", participants: [refusedId, "z"], alternates: [], objective: "help",
       city: "nyc", score: 0.5, components: {}, exploration: false, explanations: {},
-      generator: "g", createdAt: NOW - DAY, category: "help", roles: { x: "host", z: "guest" },
+      generator: "g", createdAt: NOW - DAY, category: "help", roles: { [refusedId]: "host", z: "guest" },
     }],
   };
   const cfg = resolveConfig({ exploration: { rate: 0, maxShare: 0 }, selection: { exposureFloorShare: 0 } });
@@ -51,15 +51,16 @@ function cand(key: string, participants: string[], roles: Candidate["roles"], sc
   } as Scored;
 }
 
-test("a choice barred by a greedy refusal is not a blocking pair", () => {
-  const w = world();
+test.each(["x", "constructor", "toString"])("a choice barred by a greedy refusal is not a blocking pair for %s", refusedId => {
+  const w = world(refusedId);
   const scored = [
-    cand("k1-host-a", ["x", "a"], { x: "host", a: "guest" }, 0.9),
-    cand("k2-host-b", ["x", "b"], { x: "host", b: "guest" }, 0.8),
-    cand("k3-guest-c", ["x", "c"], { x: "guest", c: "peer" }, 0.7),
+    cand("k1-host-a", [refusedId, "a"], { [refusedId]: "host", a: "guest" }, 0.9),
+    cand("k2-host-b", [refusedId, "b"], { [refusedId]: "host", b: "guest" }, 0.8),
+    cand("k3-guest-c", [refusedId, "c"], { [refusedId]: "guest", c: "peer" }, 0.7),
   ];
   const sel = selectProposals(w, scored, new EngineRng(1), {});
   expect(sel.selected.map(s => s.s.c.key)).toEqual(["k1-host-a"]);
-  expect(sel.refusedMembers).toEqual(["x"]);
+  expect(sel.refusedMembers).toEqual([refusedId]);
+  expect(Object.hasOwn(sel.refusedValues ?? {}, refusedId)).toBe(true);
   expect(blockingPairs(w, sel.selected, scored, { refused: new Map(Object.entries(sel.refusedValues ?? {})) })).toBe(0);
 });

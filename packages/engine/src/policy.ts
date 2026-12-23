@@ -620,7 +620,7 @@ export function selectProposals(w: World, scored: Scored[], rng: Rng, debt: Reco
 
   advance({ type: "beginGreedy" });
   const refused = new Set<MemberId>();
-  const refusedValues: Record<MemberId, number> = {};
+  const refusedValues: Record<MemberId, number> = Object.create(null);
   const runLoadPen = cfg.selection.runLoadPenalty;
   const runLoadPenaltyPm = (x: Scored, u: Use): number => {
     if (!(runLoadPen > 0)) return 0;
