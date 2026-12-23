@@ -3,7 +3,7 @@ import { publicAppId, type AppId, MINUTE, SimClock } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
-import { APPS, keywordApp, lookingFor } from "../../platform/src/apps.ts";
+import { APPS, keywordApp, lookingFor, parseJoinWithDraft } from "../../platform/src/apps.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { DryRunAdapter } from "../service/channel.ts";
 import {
@@ -68,6 +68,36 @@ describe("generic domain wiring (packs.ts)", () => {
     expect(smsDomainCommand("We're hiring a data analyst, start in 2 weeks")).toBeNull();
     expect(smsDomainCommand("I have to drop my friend off at the airport")).toBeNull();
     expect(smsDomainCommand("Pause me until next Friday, I'm slammed at work")).toBeNull();
+  });
+
+  test("questions and explicit uncertainty do not enable a domain (F30)", () => {
+    // A questioned or qualified enable is not an explicit selection, however it
+    // is phrased; the command prefix alone must not reactivate a left app.
+    for (const text of [
+      "rejoin dating?",
+      "rejoin dating? I'm not sure",
+      "turn on dating? I'm still not sure",
+      "rejoin friends? actually no",
+      "rejoin dating, I'm not sure",
+      "turn on dating. I'm not sure",
+      "rejoin friends, actually no",
+      "can you turn on friends?",
+    ]) {
+      expect(smsDomainCommand(text), text).toBeNull();
+      expect(keywordApp(text), text).toBeUndefined();
+    }
+    expect(keywordApp("join love?")).toBeUndefined();
+    expect(keywordApp("love?")).toBeUndefined();
+    expect(parseJoinWithDraft("join friends\nI'm not sure about this whole thing")).toBeUndefined();
+    // Affirmative forms, list questions, and real join drafts still work.
+    expect(smsDomainCommand("rejoin dating")).toEqual({ action: "enable", domains: ["love"] });
+    expect(smsDomainCommand("rejoin friends please")).toEqual({ action: "enable", domains: ["friendship"] });
+    expect(smsDomainCommand("turn on friends")).toEqual({ action: "enable", domains: ["friendship"] });
+    expect(smsDomainCommand("turn on friends. thanks")).toEqual({ action: "enable", domains: ["friendship"] });
+    expect(smsDomainCommand("what domains am i in?")).toEqual({ action: "list", domains: [] });
+    expect(keywordApp("rejoin dating")).toBe("love");
+    expect(keywordApp("join love.")).toBe("love");
+    expect(parseJoinWithDraft("join friends\nAlex in NYC, into bouldering and coffee?")?.app).toBe("friendship");
   });
 });
 

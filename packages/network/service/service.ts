@@ -974,11 +974,18 @@ const DOMAIN_COMMAND_ALIAS = `(?:my\\s+)?(?:${DOMAIN_ALIAS_PATTERNS.map(p => p.r
 const DOMAIN_COMMAND_OBJECT_RE = new RegExp(`^\\s*(${DOMAIN_COMMAND_ALIAS}(?:\\s*(?:,\\s*(?:(?:&|\\band\\b)\\s*)?|(?:&|\\band\\b)\\s*)${DOMAIN_COMMAND_ALIAS})*)(?:\\s+(?:domains?|matching|again|please|too|also|as\\s+well))*\\s*(?:$|[,;:.!?]|\\s(?:for\\s+(?:now|a\\s+(?:while|bit)|(?:a|\\d+)\\s+(?:days?|weeks?|months?))|until|till)\\b)`, "i");
 const DOMAIN_OPT_OUT_RE = /^\s*(?:(?:the|all|me\s+(?:from|off(?:\s+of)?))\s+){0,2}(?=(love|career|dating|romance|slop(?:\.date|\s+date)?|friendships?|friends?(?:\.help|\s+help)|business|peon(?:\.biz|\s+biz)?)\b)/i;
 
+const UNCERTAIN_ENABLE_RE = /\b(?:not\s+sure|unsure|actually\s+no|never\s?mind|don'?t\s+know|no\s+thanks)\b/i;
+
 export function smsDomainCommand(text: string): DomainCommand | null {
   if (PARTICIPATION_CATEGORY_SUFFIX_RE.test(text.trim()) || isPostingCommand(text)) return null;
   const cmd = parseDomainCommand(text);
   if (!cmd) return null;
   if (cmd.action === "list") return cmd;
+  // spec/product/stories.md F30: questions and uncertain wording do not permit a
+  // membership or grant, so an enable carrying either is not a command. The
+  // object pattern below would otherwise accept the command prefix and drop
+  // the qualifying text after the punctuation ("rejoin dating? I'm not sure").
+  if (cmd.action === "enable" && (text.normalize("NFKC").includes("?") || UNCERTAIN_ENABLE_RE.test(text.replace(/[‘’]/g, "'")))) return null;
   const norm = text.normalize("NFKC").trim().replace(/[‘’]/g, "'");
   const prefix = DOMAIN_COMMAND_PREFIX_RE.exec(norm);
   if (norm.split(/\s+/).length > 12 || !prefix) return null;
