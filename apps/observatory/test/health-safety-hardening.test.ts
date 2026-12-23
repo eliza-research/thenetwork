@@ -122,6 +122,22 @@ describe("Observatory health & safetyInfo hardening", () => {
     ]);
   });
 
+  test("safetyInfo does not flag solo duplicate-participant opportunities in minors.inOpportunities", () => {
+    const unjoinedMinor = makeMember("m-unjoined-minor", { minor: true, joined: false });
+    const soloDupOpp = makeOpp("opp-solo-dup", ["m-unjoined-minor", "m-unjoined-minor"], { state: "SCHEDULED" });
+
+    const info = safetyInfo({
+      now: NOW,
+      cases: [],
+      members: [unjoinedMinor],
+      opps: [soloDupOpp],
+      watch: [],
+      hold: [],
+      canAct: false,
+    });
+    expect(info.minors.inOpportunities).toEqual([]);
+  });
+
   test("reportQueue preserves server-provided historical priorReports instead of overwriting with 0", () => {
     const queued = reportQueue(NOW, [
       { id: "r1", kind: "unsafe", reporterId: "m1", subjectId: "m2", at: NOW - 30 * 60_000, status: "open", priorReports: 3 },
