@@ -2985,3 +2985,63 @@ test("a lanes page save after STOP does not opt the member back in", async () =>
   }
   expect(escaped).toBe(before);
 }, 60_000);
+
+test("a delayed rejoin or turn-on older than a newer leave stays paused and opted out", async () => {
+  const phone = "+12125550292", before = escaped;
+  const say = async (id: string, text: string, receivedAt?: number) => {
+    clock.advance(MINUTE);
+    const at = receivedAt ?? clock.now();
+    const response = await post({ ...turn(`${phone}-${id}`, phone, text), receivedAt: at });
+    return { status: response.status, at, body: await response.json().catch(() => ({})) as any };
+  };
+  await say("hello", "hello");
+  expect((await say("join", "Mara, 34")).body).toMatchObject({ app: "ntwrk", reason: "joined" });
+  await say("apps", "dating and friends");
+  const person = (await service.accounts.personFor(phone))!;
+  const laneState = async (app: "love" | "friendship") => ({
+    membership: (await service.people.getMembership(person.id, app))?.state,
+    optedIn: await service.accounts.optedIn(app, phone),
+    domains: (await service.accounts.memberDomains(person.id, phone)).enabledDomains,
+    memberOptedOut: (await sql`select opted_out from network.members where person_id=${person.id} and app_id=${app}`).map(r => r.opted_out),
+  });
+  expect((await laneState("love")).membership).toBe("active");
+  expect((await laneState("friendship")).membership).toBe("active");
+
+  // spec/models/turn_consent.md projectionsMatchLedger: a live membership is paused and its
+  // network member opted out exactly when the ledger resolves opted_out. The delayed rejoin
+  // below was sent after the first leave but before the newer join and leave, so the newer
+  // leave stays authoritative (the ordinary join path already pauses via stopped()).
+  const leave1 = await say("leave-dating-1", "leave dating");
+  expect(leave1.status).toBe(200);
+  expect((await say("join-dating", "join dating")).status).toBe(200);
+  expect((await laneState("love")).membership).toBe("active");
+  expect((await say("leave-dating-2", "leave dating")).status).toBe(200);
+  expect((await laneState("love")).membership).toBe("removed");
+  await say("delayed-rejoin-dating", "rejoin dating", leave1.at + 30_000);
+  const love = await laneState("love");
+  expect(love.optedIn).toBe(false);
+  expect(love.membership).toBe("paused");
+  expect(love.domains).not.toContain("love");
+  expect(love.memberOptedOut).toEqual([true]);
+
+  // The same stale ordering through the domain-command alias.
+  const leaveFriends1 = await say("leave-friends-1", "leave friends");
+  expect(leaveFriends1.status).toBe(200);
+  expect((await say("join-friends", "join friends")).status).toBe(200);
+  expect((await laneState("friendship")).membership).toBe("active");
+  expect((await say("leave-friends-2", "leave friends")).status).toBe(200);
+  await say("delayed-turn-on-friends", "turn on friends", leaveFriends1.at + 30_000);
+  const friendship = await laneState("friendship");
+  expect(friendship.optedIn).toBe(false);
+  expect(friendship.membership).toBe("removed");
+  expect(friendship.domains).not.toContain("friendship");
+  expect(friendship.memberOptedOut.every(Boolean)).toBe(true);
+
+  // A fresh, timely turn-on still reactivates the paused lane.
+  expect((await say("turn-on-dating-fresh", "turn on dating")).status).toBe(200);
+  const resumed = await laneState("love");
+  expect(resumed.optedIn).toBe(true);
+  expect(resumed.membership).toBe("active");
+  expect(resumed.domains).toContain("love");
+  expect(escaped).toBe(before);
+}, 60_000);

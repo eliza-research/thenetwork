@@ -7311,6 +7311,7 @@ export class NetworkService implements RuntimeHost {
               homeCity: laneHome,
               neighborhood: sharedBase.neighborhood,
             })) return "held";
+            if (!optedIn) { await this.stopped(app, person.id, "app", undefined, e164); return "joined"; }
             await syncSharedProfileToTarget(this.unifiedProfileDeps(), person.id, {
               app: app.id,
               memberId: membership.memberId,
@@ -7414,6 +7415,7 @@ export class NetworkService implements RuntimeHost {
               homeCity: laneHome,
               neighborhood: sharedBase.neighborhood,
             })) return "held";
+            if (!optedIn) { await this.stopped(app, person.id, "app", undefined, e164); return "joined"; }
             await syncSharedProfileToTarget(this.unifiedProfileDeps(), person.id, {
               app: app.id,
               memberId: membership.memberId,
@@ -8017,6 +8019,23 @@ export class NetworkService implements RuntimeHost {
         body = `Active lanes: ${enabledText}. All available lanes are active.`;
       }
     } else if (cmd.action === "enable") {
+      const consentAt = this.consentAt(ev);
+      const freshDomains: DomainId[] = [];
+      for (const domain of cmd.domains) {
+        const last = await this.people.lastConsent(e164, DOMAIN_TO_APP[domain]);
+        const appOptOutAt = last.app?.state === "opted_out" ? last.app.at : Number.NEGATIVE_INFINITY;
+        const globalOptOutAt = last.global?.state === "opted_out" ? last.global.at : Number.NEGATIVE_INFINITY;
+        if (consentAt >= appOptOutAt && consentAt > globalOptOutAt) freshDomains.push(domain);
+      }
+      if (!freshDomains.length) {
+        const { enabledDomains } = await this.memberDomains(person.id, e164);
+        body = `Active lanes: ${formatList(enabledDomains)}.`;
+        return rt.unitOfWork(async () => {
+          rt.unit.inbound = { id: rowId, member_id: memberId, direction: "inbound", channel: ev.transport === "sms" ? "sms" : "imessage", body: ev.text, status: "received", type: null, opportunity_id: null, proactive: false, system: false, ts: new Date(this.clock.now()) };
+          rt.guardedSystemReply(memberId, `sys:${rowId}`, body, "domain_update");
+          return "handled" as const;
+        });
+      }
       const prevDomains = await this.people.listMemberDomains(person.id);
       const prevDisabledSet = new Set(prevDomains.filter(d => !d.enabled).map(d => d.domain));
       const res = await this.manageMemberDomains({
@@ -8024,8 +8043,8 @@ export class NetworkService implements RuntimeHost {
         e164,
         originBrand: app.id,
         source: "sms_command",
-        enable: cmd.domains,
-        consentAt: this.consentAt(ev),
+        enable: freshDomains,
+        consentAt,
         consentRef: rowId,
       });
       const minorBlocked = res.blocked.filter(b => b.reason === "minor_restricted" || b.reason === "under_13");
