@@ -149,7 +149,10 @@ export function formatRedLineLabel(raw: string): string {
   const clean = raw.trim();
   if (!clean) return "";
   const stripped = clean.replace(/^redline:/i, "").trim();
-  const key = stripped.toLowerCase();
+  // Red lines are stored in underscore, spaced, and hyphenated spellings
+  // (redLineCoveredTagLabels already normalizes the same way); all three
+  // must resolve to the same display label, or one boundary shows twice.
+  const key = stripped.toLowerCase().replace(/[\s-]+/g, "_");
   const mapped = RED_LINE_DISPLAY_LABELS[key];
   if (mapped) return mapped;
   if (/^[a-z0-9]+(?:_[a-z0-9]+)+$/i.test(stripped)) {
