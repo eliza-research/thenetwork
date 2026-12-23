@@ -1581,6 +1581,292 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Igbo (asusu Igbo, the Volta-Niger
+// language of southeastern Nigeria)
+// counterpart feedback, read from one
+// table: every cue is rewritten to the
+// canonical English shape the readers below
+// already read, so "oma nke ukwuu", "o di
+// mfe ikwu okwu", "onweghi mmadu", "ahu
+// adighi m", "anyi ga-ahu ozo" and
+// "achoghi m ihu ana ozo" land in the same
+// positive / negative / again / decline
+// states as their English forms. The text
+// is NFC normalized first and runs of
+// whitespace collapse to one space, so a
+// double-spaced decline still declines,
+// while the space inside a two-word name
+// is kept. Dotless spellings are read
+// (oma, nwanyi, asusu, onwa, ugha, daalu,
+// achoro, achoghi, aghotaghi), as in
+// everyday informal writing without the
+// subdots of the standard orthography.
+// Forms are checked against Echeruo,
+// Igbo-English Dictionary (1998),
+// Williamson, Dictionary of Onicha Igbo
+// (1972), Awde and Wambu, Igbo-English
+// Dictionary and Phrasebook, and
+// Omniglot's Igbo phrases: oma good /
+// beautiful, nke ukwuu very much
+// (postposed intensifier: oma nke ukwuu,
+// very good; daalu nke ukwuu, thank you
+// very much), ezigbo very / real (ezigbo
+// oma, very good; ezigbo nwanyi, a good
+// woman), obi di m uto I am happy (lit.
+// heart is to me sweet), obi di anyi uto
+// we are happy, nwanyi woman, mara mma
+// beautiful (nwanyi mara mma), anuri joy
+// (nwanyi nwere anuri, the woman has
+// joy), ikwu okwu talk / speak, mfe easy
+// (o di mfe ikwu okwu, easy to talk),
+// siri ike hard (o siri ike ikwu okwu),
+// ojoo bad, ugha lie (nwanyi na-ekwu
+// ugha, the woman is lying), oria
+// sickness (anaghi m aria oria, I am not
+// sick), ahu adighi m I am not well /
+// sick, oku hot (o di oku), obere small /
+// a little (oma obere), ole na ole few
+// (mmadu ole na ole, few people), mmadu
+// person / people, asusu language, nri
+// food, onwa moon, ifuru flower, ulo
+// house, nne mother, nna father, nno
+// hello / welcome, ututu oma good
+// morning, achoro m I want, achoghi m I
+// do not want (negation is the verb
+// suffix -ghi), ihu see, ozo again
+// (postposed), na with, ya him / her,
+// daalu thanks, ka o di goodbye, ka e
+// mesia see you later, mana but,
+// aghotaghi m I do not understand,
+// onweghi mmadu there is no person,
+// obi di m uto izute gi glad to meet you.
+// Grammar is Igbo's own and differs from
+// Yoruba dara pupo / ko dara / a tun ri,
+// Tongan lelei aupito / oku ikai ke / e
+// toe hau and Samoan matua lelei / e le
+// ... / toe feiloai: the intensifier
+// "nke ukwuu" stands AFTER the adjective
+// ("oma nke ukwuu", "nwanyi mara mma nke
+// ukwuu") while "ezigbo" stands before
+// it ("ezigbo oma"), gladness is the
+// heart-sweet idiom "obi di m uto" and
+// shared gladness "obi di anyi uto" (we
+// are happy), sickness is "ahu adighi m"
+// (my body is not well), negation is the
+// verb suffix "-ghi", never a separate
+// preposed word ("o dighi mma", it is not
+// good; "nwanyi adighi mma", the woman is
+// not good; "nwanyi anaghi ekwu ugha",
+// the woman does not lie; "obi adighi m
+// uto", I am not happy), no person is
+// "onweghi mmadu" (there is no person),
+// the hedge is "aghotaghi m" (I don't
+// understand), refusal is the negated
+// want "achoghi m cha cha" (I don't want
+// at all, from "achoghi m", I don't
+// want), and a repeat puts "ozo" (again)
+// AFTER the verb phrase, so a repeat is
+// "achoro m ihu ana ozo" (I want to see
+// Ana again, from "ihu", see) or "achoro
+// m ikwu okwu na ana ozo" (I want to talk
+// with Ana again, from "ikwu okwu", talk,
+// and "na", with) or bare "anyi ga-ahu
+// ozo" (we will see again) / "anyi
+// ga-ekwu okwu ozo", and a decline
+// negates the want: "achoghi m ihu ana
+// ozo" / "achoghi m ikwu okwu na ana
+// ozo", goodbye is "ka o di" or "ka e
+// mesia" (see you later), "obi di m uto
+// izute gi" (glad to meet you -- guarded
+// first, so it is a greeting, not
+// praise), "daalu nke ukwuu, ka o di"
+// thanks and goodbye, the hello "nno" is
+// guarded, and the clause linker is
+// "mana" (but), so a captured name is one
+// or two full Unicode tokens, matched
+// literally and only that name: "jose" is
+// never read as "ugha" (lying), declining
+// "robin" never declines "rob", and an
+// internal hyphen is part of the name, so
+// declining "alpha-beta" never declines
+// "beta" (or "alpha") alone. Guards run
+// first: goodbye ("ka o di" is goodbye,
+// not a repeat; "daalu nke ukwuu, ka o
+// di" is thanks and goodbye), the hello,
+// a hedge ("aghotaghi m, anyi ga-ahu
+// ozo", I don't understand) and a negated
+// negative ("anaghi m aria oria",
+// "nwanyi anaghi ekwu ugha") stay unread,
+// matching the English readers; a hedge
+// prefix before a meet-again cue never
+// sets again, the hedge consumes its
+// repeat cue for a named counterpart
+// exactly as for an unnamed one, never
+// swallows a negated decline, and stops
+// at a clause boundary, so "aghotaghi m,
+// mana anyi ga-ahu ozo" still reads as a
+// yes. A negated meet-again, with any
+// refusal frame ("achoghi m ihu ya ozo",
+// "achoghi m ikwu okwu na nwanyi ozo",
+// "achoghi m cha cha"), is a decline,
+// never an again, and is matched before
+// the generic fallback, so praise plus
+// refusal still declines and declining
+// ana never declines marko. Praise and
+// dislike stay anchored to the meeting or
+// the person, and the unrelated-subject
+// guard runs before any generic reading:
+// the language as subject with a feedback
+// adjective ("asusu oma" / "asusu adighi
+// mma", "nri oma") is not counterpart
+// sentiment, and neither are food
+// ("nri"), the moon ("onwa"), a flower
+// ("ifuru"), a house ("ulo", "nwanyi nri
+// ulo oma") or its people, the morning
+// greeting ("ututu oma"), and the
+// language or a parent ("achoghi m ihu
+// nne ozo", kin "nne" mother and "nna"
+// father, or the affirmative "achoro m
+// ihu nne ozo") never flips the
+// counterpart on file. Chemistry praise
+// ("obi di anyi uto", glad together)
+// rewrites to "really enjoyed", never
+// "we clicked", which the again reader
+// reads as a repeat. A body with no Igbo
+// marker is left untouched. Word
+// boundaries are Unicode lookarounds,
+// since the ASCII boundary never fires
+// around accented letters.
+const IGB_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:igbo|daalu nke ukwuu, ka o di|ututu oma|nno|obi di m uto izute gi|ka e mesia|ka o di|obi adighi anyi uto|obi adighi m uto|obi di anyi uto|obi di m uto|ahu adighi m|o dighi mma|achoro m|achoghi m|anyi ga-ahu ozo|anyi ga-ekwu okwu ozo|onweghi mmadu|aghotaghi m|nwanyi|nri|onwa|ifuru|oria|mmadu|mana|ututu|mfe|mara mma|ikwu okwu|ezigbo|oma|ukwuu|ugha|anuri|oku|ozo)(?![\p{L}\p{M}])/u;
+const IGB_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const IGB_NAME_STOP = String.raw`(?:nne|nna|asusu|nri|onwa|ifuru|ulo|ka o di|mana|ihu|ikwu|okwu|ozo|achoro|achoghi|nwanyi|ukwuu|ezigbo|oma|ugha|mara|mma|anuri|nwere|obi|uto|di|m|aghotaghi|daalu|ututu|nno|ka|e|mesia|izute|gi|ole|na|obere|cha|ahu|adighi|anaghi|aria|oria|oku|mfe|siri|ike|onweghi|mmadu|ya|anyi|ga-ahu|ga-ekwu)`;
+const IGB_NAME = String.raw`(?<name>(?!${IGB_NAME_STOP}(?![\p{L}\p{M}]))${IGB_WORD}(?: (?!${IGB_NAME_STOP}(?![\p{L}\p{M}]))${IGB_WORD})?)`;
+const IGB_GUARDED_NAME = String.raw`(?:(?!${IGB_NAME_STOP}(?![\p{L}\p{M}]))${IGB_WORD}(?: (?!${IGB_NAME_STOP}(?![\p{L}\p{M}]))${IGB_WORD})?)`;
+const IGB_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])achoghi m ihu ${IGB_NAME} ozo(?![\p{L}\p{M}])`,
+  "gu",
+);
+const IGB_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])achoghi m ikwu okwu na ${IGB_NAME} ozo(?![\p{L}\p{M}])`,
+  "gu",
+);
+const IGB_REPEAT_CUE = String.raw`(?:achoro m ikwu okwu na ${IGB_GUARDED_NAME} ozo|achoro m ihu ${IGB_GUARDED_NAME} ozo|achoro m ikwu okwu na nwanyi ozo|anyi ga-ahu ozo|anyi ga-ekwu okwu ozo)`;
+const IGB_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Goodbye is not a repeat: "ka o di"
+  // reads as "thanks", which the again reader
+  // strips.
+  [/(?<![\p{L}\p{M}])daalu nke ukwuu, ka o di(?![\p{L}\p{M}])/gu, "thanks again"],
+  [/(?<![\p{L}\p{M}])ka o di(?![\p{L}\p{M}])/gu, "thanks"],
+  [/(?<![\p{L}\p{M}])ka o di(?![\p{L}\p{M}])/gu, "thanks"],
+  [/(?<![\p{L}\p{M}])ka e mesia(?![\p{L}\p{M}])/gu, "thanks"],
+  // "Inu mi dun lati ri e" (glad
+  // to meet you) is a greeting, not a repeat.
+  [/(?<![\p{L}\p{M}])obi di m uto izute gi(?![\p{L}\p{M}])/gu, "thanks"],
+  // The hello "nno" is a greeting,
+  // not praise.
+  [/(?<![\p{L}\p{M}])nno(?![\p{L}\p{M}])/gu, "it was noted"],
+  // The morning greeting is not praise.
+  [/(?<![\p{L}\p{M}])ututu oma(?![\p{L}\p{M}])/gu, "it was noted"],
+  // A hedge about repeating is not a yes, named
+  // or unnamed: a hedge prefix before a
+  // meet-again cue consumes its repeat cue
+  // within its own clause, stopping at a
+  // contrast-clause boundary ("mana") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])aghotaghi m,? ${IGB_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${IGB_REPEAT_CUE},? mana aghotaghi m(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A parent never flips the counterpart on
+  // fulo, as object of a decline or of an
+  // affirmative repeat.
+  [/(?<![\p{L}\p{M}])achoghi m ihu (?:nne|nna) ozo(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])achoro m ihu (?:nne|nna) ozo(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])achoghi m ikwu okwu na (?:nne|nna) ozo(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])achoro m ikwu okwu na (?:nne|nna) ozo(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:achoghi m ihu asusu ozo|achoro m ihu asusu ozo)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:achoghi m ikwu okwu na ifuru ozo|achoro m ikwu okwu na ifuru ozo)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])o siri ike ikwu okwu(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])o di (?:mfe nke ukwuu|mfe) ikwu okwu(?![\p{L}\p{M}])/gu, "easy to talk"],
+  // Unrelated subjects stay unread: the language as
+  // subject with a feedback adjective
+  // ("asusu oma" / "asusu adighi mma
+  //", "nri oma"), food, the moon,
+  // a house or its people is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])(?:asusu|ifuru|nri|onwa|ulo) (?:oma nke ukwuu|oma|nwere anuri|adighi mma)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:asusu|ifuru|nri|onwa|ulo) adighi mma(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])nwanyi nri ulo (?:oma nke ukwuu|oma)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])nwanyi nri ulo adighi mma(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the food, writing or flower is not
+  // praise of the counterpart: the object guard
+  // runs before any generic reading, for
+  // dislike as for praise.
+  [/(?<![\p{L}\p{M}])(?:nri|asusu|onwa|ifuru) oma(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:nri|asusu|onwa|ifuru) adighi mma(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape
+  // the negation reader reads.
+  [/(?<![\p{L}\p{M}])anaghi m aria oria(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])nwanyi anaghi ekwu ugha(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again
+  // reads again=false, never again=true, and a
+  // named decline declines only that name.
+  [IGB_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [IGB_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:achoghi m ihu nwanyi ozo|achoghi m ihu ya ozo)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:achoghi m ikwu okwu na nwanyi ozo|achoghi m ikwu okwu ozo)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])achoghi m ihu ya ozo(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])achoghi m ikwu okwu ozo(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])achoghi m cha cha(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common,
+  // not my type. Negated positives run before
+  // the positive forms they contain.
+  [/(?<![\p{L}\p{M}])onweghi mmadu(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])mmadu ole na ole(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])obi adighi anyi uto(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])nwanyi adighi mma(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])nwanyi (?:na-ekwu ugha nke ukwuu|na-ekwu ugha)(?![\p{L}\p{M}])/gu, "rude"],
+  [/(?<![\p{L}\p{M}])(?:o dighi mma cha cha|o dighi mma)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  [/(?<![\p{L}\p{M}])obi adighi m uto(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  // Negative: awkward, uncomfortable, painful,
+  // meh. Bare adjectives stay anchored to the
+  // meeting or the person, so a morning sun
+  // ("ututu") or a house never reads, and
+  // the language-subject guard above runs before
+  // the bare awkward form.
+  [/(?<![\p{L}\p{M}])(?:ahu adighi m cha cha|ahu adighi m)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:ahu adighi m cha cha|ahu adighi m)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  [/(?<![\p{L}\p{M}])(?:o di oku nke ukwuu|o di oku)(?![\p{L}\p{M}])/gu, "awkward"],
+  [/(?<![\p{L}\p{M}])oma obere(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise
+  // of the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which
+  // the again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])obi di anyi uto(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:obi di m uto nke ukwuu|obi di m uto)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])(?:nwanyi oma nke ukwuu|nwanyi oma)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:nwanyi nwere anuri nke ukwuu|nwanyi nwere anuri)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:ezigbo nwanyi|ezigbo oma)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:oma nke ukwuu|oma)(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:nwanyi mara mma nke ukwuu|nwanyi mara mma)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  // Meeting again: a repeat, another meeting,
+  // or doing it again. Named forms first, then
+  // the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])${IGB_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+];
+function igboFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!IGB_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(IGB_NAMED_DECLINE_SEE, keep);
+    out = out.replace(IGB_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of IGB_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1596,7 +1882,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = igboFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1649,7 +1935,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = igboFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
