@@ -151,6 +151,7 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   rescheduleFormatFor: (city?: CityId) =>
     `Tell me which day and time you'd like to move it to (for example, “reschedule to Thursday 7pm”), or use RESCHEDULE YYYY-MM-DD HH:MM TO YYYY-MM-DD HH:MM with the old and proposed ${tzLabel(city)} starts in 24-hour time.`,
   rescheduleUnavailable: "I couldn't apply that time change.",
+  rescheduleNotAppliedOriginalStands: "I couldn't apply that time change. Your original booking time still stands.",
   reschedulePending: "The time change needs everyone's acceptance.",
   rescheduleDeclined: "Thanks. I closed that time change request.",
   rescheduleRequested: (proposed: string, cityOrTzLabel?: CityId | string) =>

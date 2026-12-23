@@ -675,8 +675,63 @@ test.each(["no", "yes"] as const)("a bare %s signed before a reschedule offer ex
   await w.net.tick(w.clock.now());
   expect(booking().reschedule).toBeUndefined();
   const signedAt = draft.expiresAt - 1000;
+  const mark = w.mark();
   await w.net.onInbound({ id: "late-handled-vote", memberId: "b", body: answer, ts: signedAt, signedReceivedAt: signedAt, channel: "sms" });
   expect(booking()).toMatchObject({ stage: "scheduled", meetingAt: originalAt });
   expect(booking().status).toContainEqual(["b", "yes"]);
   expect(w.log("meeting_rescheduled")).toEqual([]);
+  const replies = w.to("b", mark).map(message => message.body);
+  if (answer === "no") {
+    expect(replies).toContain("Thanks. I closed that time change request.");
+  } else {
+    expect(replies.some(body => body.includes("original booking time still stands"))).toBe(true);
+  }
+});
+
+test("a bare no signed exactly at reschedule expiry is not a timely offer answer", async () => {
+  const { w, booking } = await bookedFixture();
+  await w.say("a", request);
+  await w.run(HOUR);
+  const draft = booking().reschedule!;
+  w.clock.set(draft.expiresAt + 1000);
+  await w.net.tick(w.clock.now());
+  const mark = w.mark();
+  await w.net.onInbound({ id: "at-expiry-vote", memberId: "b", body: "no", ts: draft.expiresAt, signedReceivedAt: draft.expiresAt, channel: "sms" });
+  expect(w.to("b", mark).map(message => message.body)).not.toContain("Thanks. I closed that time change request.");
+  expect(booking().status).not.toContainEqual(["b", "yes"]);
+});
+
+test("an expired reschedule tombstone ages out instead of answering days later", async () => {
+  const { w, booking } = await bookedFixture();
+  await w.say("a", request);
+  await w.run(HOUR);
+  const draft = booking().reschedule!;
+  w.clock.set(draft.expiresAt + DAY + 1000);
+  await w.net.tick(w.clock.now());
+  expect(booking().rescheduleExpired).toBeUndefined();
+  const signedAt = draft.expiresAt - 1000;
+  const mark = w.mark();
+  await w.net.onInbound({ id: "aged-tombstone-vote", memberId: "b", body: "no", ts: signedAt, signedReceivedAt: signedAt, channel: "sms" });
+  expect(w.to("b", mark).map(message => message.body)).not.toContain("Thanks. I closed that time change request.");
+});
+
+test("a roster change at expiry does not reopen the bare-no booking cancellation", async () => {
+  const { w, id, booking } = await bookedFixture();
+  await w.say("a", request);
+  await w.run(HOUR);
+  const draft = booking().reschedule!;
+  expect(draft.offered).toContain("b");
+  const state = w.net.exportState();
+  const opp = state.opps.find(item => item.id === id)!;
+  opp.status = opp.status.map(([member, status]) => [member, member === "c" ? "dropped" : status] as typeof opp.status[number]);
+  w.net.importState(state);
+  w.clock.set(draft.expiresAt + 1000);
+  await w.net.tick(w.clock.now());
+  const signedAt = draft.expiresAt - 1000;
+  const mark = w.mark();
+  await w.net.onInbound({ id: "roster-changed-vote", memberId: "b", body: "no", ts: signedAt, signedReceivedAt: signedAt, channel: "sms" });
+  expect(booking()).toMatchObject({ stage: "scheduled", meetingAt: originalAt });
+  expect(booking().status).toContainEqual(["a", "yes"]);
+  expect(booking().status).toContainEqual(["b", "yes"]);
+  expect(w.to("b", mark).map(message => message.body)).toContain("Thanks. I closed that time change request.");
 });

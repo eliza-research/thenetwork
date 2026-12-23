@@ -2131,7 +2131,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       ? [...this.opps.values()].filter(o => {
           const draft = o.reschedule?.offered.includes(m.id) && !o.reschedule.accepted.includes(m.id)
             && this.currentReschedule(o, o.reschedule, now) ? o.reschedule
-            : this.timelyRescheduleDraft(o, m.id, msg.signedReceivedAt ?? msg.ts);
+            : this.timelyRescheduleDraft(o, m.id, msg.signedReceivedAt ?? msg.ts, now);
           return draft !== undefined;
         })
       : [];
@@ -2712,14 +2712,19 @@ export class ConsentNetwork implements NetworkUnderTest {
     });
   }
 
-  /** An offer (live or just expired) that a bare answer signed at receivedAt was answering. */
-  private timelyRescheduleDraft(o: Opp, memberId: MemberId, receivedAt: number): RescheduleDraft | undefined {
+  /** An offer (live or just expired) that a bare answer signed at receivedAt was answering.
+   *  Signing-side: signed before expiry (at expiry is already late). Handling-side: handled
+   *  before the original start and within a day after expiry, so the tombstone ages out.
+   *  A roster change since the offer does not reopen the booked-seat drop while the
+   *  answering member still holds their seat. */
+  private timelyRescheduleDraft(o: Opp, memberId: MemberId, receivedAt: number, now: number): RescheduleDraft | undefined {
     const draft = o.reschedule ?? o.rescheduleExpired;
     if (!draft || o.stage !== "scheduled" || o.meetingAt !== draft.originalAt
       || (o.scheduleRevision ?? 0) !== draft.revision
-      || !sameRescheduleRoster(draft.roster, this.rescheduleRoster(o))
+      || !this.rescheduleRoster(o).includes(memberId)
       || !draft.offered.includes(memberId) || draft.accepted.includes(memberId)
-      || receivedAt >= draft.expiresAt) return undefined;
+      || receivedAt >= draft.expiresAt
+      || now >= draft.originalAt || now >= draft.expiresAt + DAY) return undefined;
     return draft;
   }
 
@@ -2786,11 +2791,15 @@ export class ConsentNetwork implements NetworkUnderTest {
       command.accepted, draft.accepted.length + 1, draft.roster.length);
     if (action === "RejectVote") {
       if (!current) { o.reschedule = undefined; o.rescheduleExpired = undefined; }
-      // A decline signed before the offer expired, handled after it, still only closes the
-      // time change; the original booking stands (spec/meetingReschedule.md).
-      if (!current && !command.accepted && delivered && receivedAt < draft.expiresAt) {
-        return reply(this.copy.rescheduleDeclined);
-      }
+      // An answer signed before the offer expired, handled after it within the tombstone
+      // window, still answers that offer: a decline only closes the time change, and an
+      // accept is not applied, with the original booking standing either way
+      // (spec/meetingReschedule.md).
+      const timely = !current && delivered && receivedAt < draft.expiresAt
+        && now < draft.originalAt && now < draft.expiresAt + DAY
+        && this.rescheduleRoster(o).includes(m.id);
+      if (timely && !command.accepted) return reply(this.copy.rescheduleDeclined);
+      if (timely && command.accepted) return reply(this.copy.rescheduleNotAppliedOriginalStands);
       return reply(repeated && current ? this.copy.reschedulePending : this.copy.rescheduleUnavailable);
     }
     if (action === "KeepOriginal") {
@@ -2809,6 +2818,7 @@ export class ConsentNetwork implements NetworkUnderTest {
 
   private commitMeetingReschedule(o: Opp, draft: RescheduleDraft, now: number) {
     o.reschedule = undefined;
+    o.rescheduleExpired = undefined;
     if (o.teenRuleAt !== undefined && !this.teenOppAllowed(o, this.teenRescheduleEnd(o, draft.proposedAt))) return this.closeTeenItem(o, "age_changed");
     o.meetingAt = draft.proposedAt;
     o.scheduleRevision = draft.revision + 1;
@@ -7801,7 +7811,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const now = this.now();
     const receivedAt = msg.signedReceivedAt ?? msg.ts;
     const offers = [...this.opps.values()].filter(o => (o.reschedule?.offered.includes(m.id) && !o.reschedule.accepted.includes(m.id)
-      && this.currentReschedule(o, o.reschedule, now)) || this.timelyRescheduleDraft(o, m.id, receivedAt) !== undefined);
+      && this.currentReschedule(o, o.reschedule, now)) || this.timelyRescheduleDraft(o, m.id, receivedAt, now) !== undefined);
     if (!offers.length) return false;
     const draftOf = (o: Opp) => o.reschedule ?? o.rescheduleExpired;
     const strict = parseRescheduleCommand(body, this.cityTz());
@@ -9601,7 +9611,7 @@ export class ConsentNetwork implements NetworkUnderTest {
 
   private currentRescheduleOfferAcceptedAt(m: MemberState, now: number, receivedAt: number): number | undefined {
     const offers = [...this.opps.values()].filter(o => (o.reschedule?.offered.includes(m.id) && !o.reschedule.accepted.includes(m.id)
-      && this.currentReschedule(o, o.reschedule, now)) || this.timelyRescheduleDraft(o, m.id, receivedAt) !== undefined);
+      && this.currentReschedule(o, o.reschedule, now)) || this.timelyRescheduleDraft(o, m.id, receivedAt, now) !== undefined);
     if (offers.length !== 1) return undefined;
     const draft = (offers[0]!.reschedule ?? offers[0]!.rescheduleExpired)!;
     const receipt = this.ctx.initialInviteReceipt?.(rescheduleOfferKey(draft, m.id));
@@ -9752,13 +9762,15 @@ export class ConsentNetwork implements NetworkUnderTest {
       || !sameRescheduleRoster(o.reschedule.roster, this.rescheduleRoster(o)))) {
       // spec/meetingReschedule.md: an expired offer leaves the old time in place. Keep it as a
       // tombstone so a bare answer signed before expiry, handled after it, is read as that
-      // answer instead of falling through to the booked-seat drop.
+      // answer instead of falling through to the booked-seat drop. A roster change at expiry
+      // keeps the tombstone; it ages out at the original start or a day after expiry.
       if (o.stage === "scheduled" && now >= o.reschedule.expiresAt
-        && sameRescheduleRoster(o.reschedule.roster, this.rescheduleRoster(o))) o.rescheduleExpired = o.reschedule;
+        && now < o.reschedule.originalAt && now < o.reschedule.expiresAt + DAY) o.rescheduleExpired = o.reschedule;
       o.reschedule = undefined;
     }
     if (o.rescheduleExpired && (o.stage !== "scheduled"
-      || !sameRescheduleRoster(o.rescheduleExpired.roster, this.rescheduleRoster(o)))) o.rescheduleExpired = undefined;
+      || now >= o.rescheduleExpired.originalAt
+      || now >= o.rescheduleExpired.expiresAt + DAY)) o.rescheduleExpired = undefined;
     if (o.stage === "review" && o.review && reviewLate(now, o.review.deadline)) {
       const state = reviewStateOf(o);
       if (canExpireReview(state, true) && expireReview(state, true).phase === "ReviewExpired") {
