@@ -99,7 +99,7 @@ import {
   reliabilityRecoveryInfo,
   type ReliabilityRecoveryInfo,
 } from "../src/member-reliability.ts";
-import { extractMemberDealbreakers, memberCommandOwner, memberQuestion, networkQaCommand, publicNetworkAnswer, reliabilityDisputeCommand, vouchMemberCommand } from "./member-command.ts";
+import { extractMemberDealbreakers, memberCommandOwner, memberQuestion, networkQaCommand, publicNetworkAnswer, reliabilityDisputeCommand, vouchMemberCommand, type MemberCommandOwner } from "./member-command.ts";
 import { formatIssueVouchReply, formatMyVouchesReply, VouchingStore } from "./vouching-store.ts";
 import type { NetworkVouchingModeSetting } from "../src/vouching-modes.ts";
 import { participationCommand, saveParticipationControl } from "./participation-controls.ts";
@@ -179,7 +179,7 @@ import {
   releaseMemberInvitationReview, storeMemberInvitation, type ReferralJoin,
 } from "@thenetwork/platform/invite-links";
 import { SeedInvitations } from "@thenetwork/platform/seed-invitations";
-import { canJoinApp, effectiveAgeAt, joinAgeCheck, lowestAge } from "@thenetwork/platform/age";
+import { ageRecordOf, canJoinApp, effectiveAgeAt, joinAgeCheck, lowestAge } from "@thenetwork/platform/age";
 import { detectKeyword as platformKeyword, isAppScopedLeaveOptOut, isGloballyStopped, keywordEvent, leaveTarget, type Keyword, resolveConsent, type ConsentEvent, type StopScope } from "@thenetwork/platform/consent";
 import { devShortcutsAllowed, isProduction, MIN_SECRET_LENGTH, platformEnv, type Env } from "@thenetwork/platform/env";
 import { keyedHash, maskPhone, normalizePhone, safeEqual } from "@thenetwork/platform/phone";
@@ -6236,9 +6236,9 @@ export class NetworkService implements RuntimeHost {
         if (!signedDirect || !rt.signedMemberTurn(memberId, rowId)) return "profile_fact_edit";
         rt.unit.memberCommand = async tx => {
           const owner = { app: rt.app, memberId, e164: signedDirect.from };
-          const binding = await memberCommandOwner(tx, this.accountsFor(tx), owner);
-          if (!profileFactEditMayRead(true, !!binding?.member, signedDirect.app === rt.app.id) || !binding?.member) return;
-          const reply = await this.replyToProfileFactEdit(tx, rt, memberId, rowId, factCommand);
+          const standing = await this.profileFactEditStanding(tx, rt, owner);
+          if (!profileFactEditMayRead(true, standing.eligible, signedDirect.app === rt.app.id) || !standing.eligible) return;
+          const reply = await this.replyToProfileFactEdit(tx, rt, memberId, rowId, factCommand, standing.allowMatchableMutation);
           rt.unit.inbound = inbound;
           rt.unit.atomicReply = "profile_fact_edit";
           rt.collectedMemberReply(memberId, reply.id, reply.body, "profile_fact_edit");
@@ -6884,7 +6884,50 @@ export class NetworkService implements RuntimeHost {
     return memberFactListText({ page, ...result });
   }
 
-  private async replyToProfileFactEdit(tx: SQL, rt: NetworkRuntime, memberId: MemberId, rowId: string, command: MemberFactCommand) {
+  private async profileFactEditStanding(
+    tx: SQL,
+    rt: NetworkRuntime,
+    owner: MemberCommandOwner,
+  ): Promise<{ eligible: boolean; allowMatchableMutation: boolean }> {
+    const accounts = this.accountsFor(tx);
+    const binding = await memberCommandOwner(tx, accounts, owner);
+    if (!binding?.member) return { eligible: false, allowMatchableMutation: false };
+    const personId = binding.person.id;
+    const hold = await currentStaffHold(tx, rt.app.id, personId);
+    if (hold.local || hold.global || await accounts.activeSafetyQuarantine(personId)) {
+      return { eligible: false, allowMatchableMutation: false };
+    }
+    const [reportHold] = await tx<{ hit: number }[]>`
+      select 1 as hit from platform.report_safety_carryovers where person_id = ${personId}::uuid and app_id = ${rt.app.id} limit 1`;
+    if (reportHold) return { eligible: false, allowMatchableMutation: false };
+    const runtimeOwner = this.runtimeForHome(rt.app.id, binding.member.home_city);
+    if (runtimeOwner) {
+      const [stored] = await tx`select state from network.network_state where id=${runtimeOwner.id}`;
+      const raw = stored?.state;
+      if (raw) {
+        const state = (typeof raw === "string" ? JSON.parse(raw) : raw) as NetworkState;
+        if (state.declinedIds?.includes(owner.memberId)
+          || state.trust?.some(t => t.id === owner.memberId && t.level !== "ok")
+          || state.reports?.some(r => r.subjectId === owner.memberId && (r.status === "open" || r.status === "held"))) {
+          return { eligible: false, allowMatchableMutation: false };
+        }
+      }
+    }
+    const now = this.clock.now();
+    const minorSignal = await accounts.store.minorSignalOpen(personId);
+    const standing = await accounts.store.ageStanding(personId, accounts.phoneHash(owner.e164));
+    const ageRecord = ageRecordOf(standing, now, false);
+    const effectiveAge = lowestAge(await accounts.lowestAge(owner.e164, binding.person), ageRecord.age);
+    const [ageBlocker] = await tx<{ hit: number }[]>`
+      select 1 as hit from platform.age_check_carryovers where person_id = ${personId}::uuid and app_id = ${rt.app.id}
+      union all
+      select 1 as hit from network.facets where app_id = ${rt.app.id} and member_id = ${owner.memberId} and status = 'confirmed' and 'verify:age:fail' = any(tags)
+      limit 1`;
+    const allowMatchableMutation = !minorSignal && !ageRecord.ageConflict && !ageBlocker && canBeMatched(effectiveAge);
+    return { eligible: true, allowMatchableMutation };
+  }
+
+  private async replyToProfileFactEdit(tx: SQL, rt: NetworkRuntime, memberId: MemberId, rowId: string, command: MemberFactCommand, allowMatchableMutation = true) {
     const owner = { app: rt.app.id, memberId };
     const unavailable = memberFactReply("unavailable");
     if (command.kind === "list") return { id: `fact-list:${rowId}`, body: await this.profileFactPage(tx, owner, command.page) };
@@ -6899,7 +6942,7 @@ export class NetworkService implements RuntimeHost {
         }
         return { id, body: cancelled ? memberFactReply("cancelled") : unavailable };
       }
-      const result = await this.profileFactEdits.confirm(tx, owner, command.draft);
+      const result = await this.profileFactEdits.confirm(tx, owner, command.draft, allowMatchableMutation);
       if (!result) return { id, body: unavailable };
       await rt.clearProfileFactProjections(tx, memberId, result);
       await tx`update platform.inbound set response=null,replies='[]'::jsonb,receipt=null,receipt_hash=null
@@ -6910,7 +6953,7 @@ export class NetworkService implements RuntimeHost {
     if (command.kind === "invalid") return { id: `fact-edit:${rowId}`, body: memberFactReply("invalid") };
     const { ref, ...change } = command;
     const resolvedRef = /^\d+$/.test(ref) ? await this.resolveNumberedFactRef(tx, owner, Number(ref)) : ref;
-    const draft = resolvedRef ? await this.profileFactEdits.stage(tx, owner, { reference: resolvedRef, change }) : undefined;
+    const draft = resolvedRef ? await this.profileFactEdits.stage(tx, owner, { reference: resolvedRef, change, allowMatchableMutation }) : undefined;
     if (!draft) return { id: `fact-edit:${rowId}`, body: unavailable };
     return { id: `fact-draft:${rowId}`, body: memberFactEditPrompt({ draft: draft.code, fact: draft.fact, change: draft.change }) };
   }
@@ -6928,8 +6971,8 @@ export class NetworkService implements RuntimeHost {
     if (!rt || !memberId || !command || reply.replies.length !== 1 || reply.replyIds?.length !== 1) return false;
     return rt.scoped(async tx => {
       const owner = { app: rt.app.id, memberId };
-      const binding = await memberCommandOwner(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: input.from });
-      if (!binding?.member) return false;
+      const standing = await this.profileFactEditStanding(tx, rt, { app: rt.app, memberId, e164: input.from });
+      if (!standing.eligible) return false;
       const id = reply.replyIds![0]!;
       const body = reply.replies[0]!;
       let current = false;
@@ -6937,7 +6980,7 @@ export class NetworkService implements RuntimeHost {
         current = id.startsWith("fact-list:") && body === await this.profileFactPage(tx, owner, command.page);
       } else if (id.startsWith("fact-draft:")) {
         const code = /\nReply CONFIRM FACT EDIT (pfc_[a-p]{32})\b/.exec(body)?.[1];
-        current = !!code && await this.profileFactEdits.stageIsCurrent(tx, owner, code);
+        current = !!code && await this.profileFactEdits.stageIsCurrent(tx, owner, code, standing.allowMatchableMutation);
       } else {
         current = id.startsWith("fact-edit:");
       }

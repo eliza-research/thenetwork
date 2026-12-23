@@ -140,13 +140,16 @@ export class ProfileFactEdits {
     }
   }
 
-  private operationAllowed(row: FacetRow, change: ProfileFactChange): boolean {
+  private operationAllowed(row: FacetRow, change: ProfileFactChange, allowMatchableMutation = true): boolean {
+    if (!allowMatchableMutation && (change.kind === "correct" || (change.kind === "scope" && change.scope !== "agent_private"))) {
+      return false;
+    }
     return (change.kind !== "correct" || row.value !== change.value) && profileFactEditOperationAllowed(
       OPERATIONS[change.kind], false, false, row.privacy_scope, change.kind === "scope" ? change.scope : row.privacy_scope,
     );
   }
 
-  async stage(tx: SQL, owner: ProfileFactOwner, input: { reference: string; change: ProfileFactChange }): Promise<{
+  async stage(tx: SQL, owner: ProfileFactOwner, input: { reference: string; change: ProfileFactChange; allowMatchableMutation?: boolean }): Promise<{
     code: string; expiresAt: number; fact: ProfileFactView; change: ProfileFactChange;
   } | undefined> {
     if (!REFERENCE.test(input.reference) || !owner.memberId) return;
@@ -155,7 +158,7 @@ export class ProfileFactEdits {
     const now = this.now();
     const found = await this.resolve(tx, owner, input.reference, now);
     if (!found || !profileFactEditMayStage({ direct: true, ownerCurrent: true, exactFact: true,
-      operationAllowed: this.operationAllowed(found, change), validInput: true })) return;
+      operationAllowed: this.operationAllowed(found, change, input.allowMatchableMutation ?? true), validInput: true })) return;
     const code = `pfc_${letters(randomBytes(16).toString("hex"))}`;
     const hash = this.challengeHash(owner, code);
     const expiresAt = now + profileFactEditTtlMs;
@@ -176,7 +179,7 @@ export class ProfileFactEdits {
     return draft.expires_at.getTime() > now && profileFactEditDraftCurrent(draft.staged_at.getTime(), now);
   }
 
-  async stageIsCurrent(tx: SQL, owner: ProfileFactOwner, code: string): Promise<boolean> {
+  async stageIsCurrent(tx: SQL, owner: ProfileFactOwner, code: string, allowMatchableMutation = true): Promise<boolean> {
     if (!CODE.test(code) || !owner.memberId) return false;
     const hash = this.challengeHash(owner, code);
     const [draft] = await this.draft(tx, owner, hash, false);
@@ -184,7 +187,7 @@ export class ProfileFactEdits {
     if (!draft || !this.isLive(draft, now)) return false;
     const change = this.open(owner, hash, draft);
     const fact = await this.resolve(tx, owner, draft.fact_reference, now);
-    return !!change && !!fact && this.operationAllowed(fact, change);
+    return !!change && !!fact && this.operationAllowed(fact, change, allowMatchableMutation);
   }
 
   private clear(tx: SQL, owner: ProfileFactOwner, hash: string) {
@@ -219,7 +222,7 @@ export class ProfileFactEdits {
       where app_id=${owner.app} and id in (select batch_id from cleared)`;
   }
 
-  async confirm(tx: SQL, owner: ProfileFactOwner, code: string): Promise<AppliedProfileFactEdit | undefined> {
+  async confirm(tx: SQL, owner: ProfileFactOwner, code: string, allowMatchableMutation = true): Promise<AppliedProfileFactEdit | undefined> {
     if (!CODE.test(code) || !owner.memberId) return;
     const hash = this.challengeHash(owner, code);
     const [draft] = await this.draft(tx, owner, hash, true);
@@ -232,7 +235,7 @@ export class ProfileFactEdits {
     await this.clear(tx, owner, hash);
     if (!change || !fact || !this.isLive(draft, confirmedAt) || !profileFactEditMayApply({ direct: true, ownerCurrent: true,
       exactDraft: true, exactFact: true, unchanged: this.reference(owner, fact) === draft.fact_reference,
-      operationAllowed: this.operationAllowed(fact, change), stagedAt: draft.staged_at.getTime(), now: confirmedAt })) return;
+      operationAllowed: this.operationAllowed(fact, change, allowMatchableMutation), stagedAt: draft.staged_at.getTime(), now: confirmedAt })) return;
 
     const operation = OPERATIONS[change.kind];
     const clearDerived = profileFactEditClearsDerived(operation);
