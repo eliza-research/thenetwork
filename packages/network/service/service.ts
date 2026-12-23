@@ -6919,7 +6919,7 @@ export class NetworkService implements RuntimeHost {
     const ageRecord = ageRecordOf(standing, now, false);
     const effectiveAge = lowestAge(await accounts.lowestAge(owner.e164, binding.person), ageRecord.age);
     const [ageBlocker] = await tx<{ hit: number }[]>`
-      select 1 as hit from platform.age_check_carryovers where person_id = ${personId}::uuid and app_id = ${rt.app.id}
+      select 1 as hit from platform.age_check_carryovers where person_id = ${personId}::uuid
       union all
       select 1 as hit from network.facets where app_id = ${rt.app.id} and member_id = ${owner.memberId} and status = 'confirmed' and 'verify:age:fail' = any(tags)
       limit 1`;

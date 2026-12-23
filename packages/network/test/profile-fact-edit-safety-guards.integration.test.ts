@@ -200,6 +200,13 @@ describe.skipIf(!pgAvailable)("profile fact edit safety, quarantine, carryover, 
         },
       },
       {
+        name: "age_check_carryover_cross_app",
+        corrupt: async u => {
+          await sql`insert into platform.age_check_carryovers (person_id, app_id)
+            values (${u.personId}::uuid, 'career')`;
+        },
+      },
+      {
         name: "verify_age_fail",
         corrupt: async u => {
           await sql`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status, valid_from)
