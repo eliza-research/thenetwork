@@ -456,7 +456,7 @@ export class MemoryOAuthStore implements OAuthStore {
   async sweep(at: number) {
     for (const [k, d] of this.signupDrafts) if (signupDraftExpired(d.expiresAt, at)) this.signupDrafts.delete(k);
     for (const [k, r] of this.requests) if (r.expiresAt <= at) this.requests.delete(k);
-    for (const [k, c] of this.codes) if (c.expiresAt <= at) this.codes.delete(k);
+    for (const [k, c] of this.codes) if (c.expiresAt <= at && c.usedAt === null) this.codes.delete(k);
     for (const [k, t] of this.tokens) if (t.expiresAt <= at) this.tokens.delete(k);
     for (const [k, w] of this.windows) if (w.start + w.windowMs <= at) this.windows.delete(k);
     for (const [id, g] of this.grants) if (g.revokedAt !== null || g.expiresAt <= at) this.profileSubmissions.delete(id);

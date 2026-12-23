@@ -106,6 +106,24 @@ describe("authorization code with PKCE", () => {
     expect((await env.store.auditRows()).map(a => a.kind)).toContain("code_replay");
   });
 
+  test("a second use of the code after its expiry still revokes what the first issued", async () => {
+    const env = setup();
+    const reg = await register(env, CAREER);
+    const flow = await browserFlow(env, CAREER, reg.body.client_id, PHONE_A);
+    const code = new URL(flow.location!).searchParams.get("code")!;
+    const base = { grant_type: "authorization_code", code, redirect_uri: "https://client.example/callback", client_id: reg.body.client_id, code_verifier: VERIFIER };
+    const ok = await tokenRequest(env, CAREER, base);
+    expect(ok.res.status).toBe(200);
+    // Past the 5-minute code TTL (the access token and grant live far longer):
+    // the sweep this replay triggers must not erase the used code first.
+    env.clock.t += 6 * 60_000;
+    const replay = await tokenRequest(env, CAREER, base);
+    expect(replay.body.error).toBe("invalid_grant");
+    const after = await call(env, `${origin(CAREER)}/mcp`, "check_status", {}, { token: ok.body.access_token });
+    expect(after.res.status).toBe(401);
+    expect((await env.store.auditRows()).map(a => a.kind)).toContain("code_replay");
+  });
+
   test("PKCE is required and only S256; a bad request is an error page on this site, never a redirect", async () => {
     const env = setup();
     const reg = await register(env, CAREER);

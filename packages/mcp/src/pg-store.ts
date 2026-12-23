@@ -364,7 +364,7 @@ export class PgOAuthStore implements OAuthStore {
     await this.sql`delete from oauth.signup_drafts where expires_at <= ${t}`;
     await this.sql`delete from oauth.profile_submissions s using oauth.grants g where s.grant_id=g.id and (g.revoked_at is not null or g.expires_at<=${t})`;
     await this.sql`delete from oauth.auth_requests where expires_at <= ${t}`;
-    await this.sql`delete from oauth.codes where expires_at <= ${t}`;
+    await this.sql`delete from oauth.codes where expires_at <= ${t} and used_at is null`;
     await this.sql`delete from oauth.tokens where expires_at <= ${t}`;
     await this.sql`delete from oauth.rate_limits where window_start + make_interval(secs => window_ms / 1000.0) <= ${t}`;
     // Codes and tokens of a deleted grant go with it (on delete cascade).
