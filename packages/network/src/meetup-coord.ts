@@ -361,39 +361,288 @@ function arrivalCue(t: string, pattern: RegExp): boolean {
   return arrivalCueMatch(t, pattern) !== null;
 }
 
+/**
+ * Slovak arrival cues, one table per state, read in the same
+ * priority order as the English grammar below (venue, met,
+ * cannot-find, seated, arrived, en route), mirroring the
+ * Spanish/Portuguese arrival tables. "prisiel som", "som tu",
+ * "som na ceste", "o desat minut", "nemozem ta najst", "kde
+ * si", "nasiel som ta", "nasiel som stol", "miesto je
+ * zatvorene" and "tu je plno" read as their English
+ * equivalents instead of falling through. Cues are
+ * first-person or impersonal venue reports. A cue denied in
+ * its clause ("nie som tu", "miesto nie je zatvorene
+ * dnes"), conditioned ("ak som tu"), tied to a past/future
+ * day ("som tu zajtra"), asked as a question ("miesto je
+ * zatvorene?") or only almost true ("takmer som prisiel"
+ * reads en route, never arrived) is not a current update;
+ * "kde si/ste" is the one question that is itself the cue.
+ */
+const SK_TENS = String.raw`(?:dvadsat|tridsat|styridsat|patdesiat|sestdesiat|sedemdesiat|osemdesiat|devatdesiat)`;
+const SK_UNIT = String.raw`(?:jeden|jedna|jednu|dva|dve|tri|styri|pat|sest|sedem|osem|devat)`;
+const SK_AMOUNT =
+  String.raw`(?:\d{1,3}|${SK_TENS}\s?${SK_UNIT}|jedenast|dvanast|trinast|strnast|patnast|sestnast|sedemnast|osemnast|devatnast|${SK_TENS}|desat|${SK_UNIT})`;
+const SK_ETA_RX = new RegExp(
+  String.raw`\bo\s+pol\s+hodiny\b|\beste\s+pol\s+hodiny\b|\bo\s+hodinu\b|\bo\s+(?:${SK_AMOUNT})\s+(?:minut|minutu|hodiny|hodin|hodinu)\b|\beste\s+(?:${SK_AMOUNT})\s+minut\b`,
+  "g",
+);
+const SK_ARRIVAL_CUES: readonly (readonly [ArrivalState, RegExp, boolean?])[] = [
+  ["venue_closed", /\bmiesto\s+je\s+zatvorene\b|\bkaviaren\s+je\s+zatvorena\b|\brestauracia\s+je\s+zatvorena\b|\bbar\s+je\s+zatvoreny\b|\beste\s+nie\s+je\s+otvorene\b|\bdvere\s+su\s+zamknute\b|\bzatvorene\s+dnes\b|\bdnes\s+zatvorene\b|\bnapis\s+hovori\s+zatvorene\b|\bje\s+zatvorene\b|\bje\s+zatvorena\b|\bje\s+zatvoreny\b/g],
+  ["venue_full", /\btu\s+je\s+plno\b|\bje\s+plno\b|\bnie\s+su\s+volne\s+stoly\b|\bvsetky\s+stoly\s+su\s+rezervovane\b|\bdlhy\s+rad\b|\btreba\s+cakat\s+hodinu\b/g],
+  ["met", /\bnasiel\s+som\s+ta\b|\bnasla\s+som\s+ta\b|\bsom\s+s\s+tebou\b|\bsme\s+spolu\b|\bsedime\s+spolu\b|\bvsetci\s+su\s+tu\b|\bvsetci\s+prisli\b|\bsme\s+vsetci\s+tu\b/g],
+  ["cannot_find", /\bnemozem\s+najst\s+vchod\b|\bnemozem\s+ta\s+najst\b|\bnevidim\s+ta\b|\bnevidim\s+nikoho\b|\bhladam\s+ta\b/g],
+  ["cannot_find", /\bkde\s+si\b|\bkde\s+ste\b/g, true],
+  ["seated", /\bnasiel\s+som\s+stol\b|\bnasla\s+som\s+stol\b|\bmame\s+stol\b|\bsedim(?=\s*(?:$|[.,!]|vonku\b|vnutri\b|tu\b))|\bsedime\s+vonku\b|\bsedime\b/g],
+  ["arrived", /\bprisiel\s+som\b|\bprisla\s+som\b|\bprisli\s+sme\b|\bsom\s+tu\b|\bsme\s+tu\b|\bcakam\s+ta\b|\bsom\s+pri\s+vchode\b|\bsom\s+vnutri\b|\bsom\s+vonku\b/g],
+  ["en_route", /\bsom\s+na\s+ceste\b|\bsme\s+na\s+ceste\b|\btakmer\s+som\s+prisiel\b|\btakmer\s+som\s+prisla\b|\bskoro\s+som\s+prisiel\b|\bskoro\s+som\s+prisla\b|\btakmer\s+tam\b|\bprave\s+som\s+odisiel\b|\bprave\s+som\s+odisla\b|\bsom\s+v\s+taxiku\b|\bvzal\s+som\s+si\s+taxik\b|\bvzala\s+som\s+si\s+taxik\b|\bcoskoro\s+budem\s+tam\b|\bprichadzam\b|\buz\s+idem\b/g],
+];
+const SK_WHOLE_ROSTER_RX = /\bvsetci\s+su\s+tu\b|\bvsetci\s+prisli\b|\bsme\s+vsetci\s+tu\b/g;
+const SK_AMOUNT_VALUES: Record<string, number> = {
+  jeden: 1, jedna: 1, jednu: 1, dva: 2, dve: 2, tri: 3, styri: 4,
+  pat: 5, sest: 6, sedem: 7, osem: 8, devat: 9, desat: 10,
+  jedenast: 11, dvanast: 12, trinast: 13, strnast: 14, patnast: 15,
+  sestnast: 16, sedemnast: 17, osemnast: 18, devatnast: 19,
+  dvadsat: 20, tridsat: 30, styridsat: 40, patdesiat: 50,
+  sestdesiat: 60, sedemdesiat: 70, osemdesiat: 80, devatdesiat: 90,
+};
+
+function slovakCueBlocked(sk: string, index: number, end: number, allowQuestion: boolean): boolean {
+  const clauseStart = Math.max(
+    sk.lastIndexOf(".", index - 1), sk.lastIndexOf("!", index - 1),
+    sk.lastIndexOf("?", index - 1), sk.lastIndexOf(";", index - 1),
+    sk.lastIndexOf("\n", index - 1),
+  ) + 1;
+  const before = sk.slice(clauseStart, index);
+  const tail = sk.slice(end);
+  const clauseEnd = tail.search(/[.!?;\n]/);
+  if (!allowQuestion && clauseEnd >= 0 && tail[clauseEnd] === "?") return true;
+  const cue = sk.slice(index, end);
+  const negativeCue = /^(?:este\s+nie\s+je\s+otvorene|nie\s+su\s+volne|nemozem|nevidim)/.test(cue);
+  const lastSegment = before.slice(before.lastIndexOf(",") + 1);
+  if (!negativeCue && /\bnie\b/.test(lastSegment)) return true;
+  if (/\b(?:takmer|skoro)\s*$/.test(lastSegment)) return true;
+  if (/\b(?:on|ona|oni)\b/.test(lastSegment)) return true;
+  if (/\bak\b/.test(lastSegment)) return true;
+  const day = String.raw`(?:zajtra|vcera|buduci\s+tyzden|minuly\s+tyzden)`;
+  if (new RegExp(String.raw`\b${day}\b`).test(lastSegment)) return true;
+  if (new RegExp(String.raw`\b${day}\s*,\s*$`).test(before)) return true;
+  if (new RegExp(String.raw`^\s*,?\s+${day}\b`).test(tail)) return true;
+  return false;
+}
+
+function slovakArrivalEta(sk: string): number | undefined {
+  for (const match of sk.matchAll(SK_ETA_RX)) {
+    if (slovakCueBlocked(sk, match.index, match.index + match[0].length, false)) continue;
+    if (/pol\s+hodiny/.test(match[0])) return 30;
+    if (/^o\s+hodinu$/.test(match[0])) return 60;
+    const amountMatch = new RegExp(String.raw`(${SK_AMOUNT})\s+(minut|minutu|hodiny|hodin|hodinu)\b`).exec(match[0]);
+    if (!amountMatch) continue;
+    const amountText = amountMatch[1]!.replace(/\s+/g, " ");
+    let amount: number | undefined;
+    if (/^\d+$/.test(amountText)) amount = Number(amountText);
+    else if (SK_AMOUNT_VALUES[amountText] !== undefined) amount = SK_AMOUNT_VALUES[amountText];
+    else {
+      const compound = new RegExp(String.raw`^(${SK_TENS})\s?(${SK_UNIT})$`).exec(amountText);
+      if (compound) {
+        amount = SK_AMOUNT_VALUES[compound[1]!]! + SK_AMOUNT_VALUES[compound[2]!]!;
+      }
+    }
+    if (!amount) continue;
+    const minutes = amountMatch[2]!.startsWith("hodin") ? amount * 60 : amount;
+    return Math.min(90, Math.max(1, Math.round(minutes)));
+  }
+  return undefined;
+}
+
+function slovakArrival(t: string): { state: ArrivalState; etaMinutes?: number; wholeRoster?: boolean } | undefined {
+  const sk = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  for (const [state, cue, allowQuestion] of SK_ARRIVAL_CUES) {
+    for (const match of sk.matchAll(cue)) {
+      if (slovakCueBlocked(sk, match.index, match.index + match[0].length, allowQuestion ?? false)) continue;
+      // "som tu o desat minut" is an ETA, not arrived.
+      if (state === "arrived" &&
+        (/^\s+o\s+(?:pol\s+hodiny|hodinu|(?:\S+\s+){0,2}?minut)\b/.test(sk.slice(match.index + match[0].length)) ||
+         /\beste\s+(?:\S+\s+){1,2}minut\s*,\s*$/.test(sk.slice(0, match.index)))) continue;
+      if (state === "met") {
+        const wholeRoster = [...sk.matchAll(SK_WHOLE_ROSTER_RX)]
+          .some(m => !slovakCueBlocked(sk, m.index, m.index + m[0].length, false));
+        return { state, wholeRoster };
+      }
+      return state === "en_route" ? { state, etaMinutes: slovakArrivalEta(sk) } : { state };
+    }
+  }
+  for (const match of sk.matchAll(SK_WHOLE_ROSTER_RX)) {
+    if (!slovakCueBlocked(sk, match.index, match.index + match[0].length, false)) {
+      return { state: "met", wholeRoster: true };
+    }
+  }
+  const etaMinutes = slovakArrivalEta(sk);
+  if (etaMinutes !== undefined) return { state: "en_route", etaMinutes };
+  return undefined;
+}
+
+/**
+ * Serbian (Latin) arrival cues, one table per state, read in
+ * the same priority order as the English grammar below
+ * (venue, met, cannot-find, seated, arrived, en route),
+ * mirroring the Spanish/Portuguese arrival tables. "stigao
+ * sam", "ovde sam", "na putu sam", "za deset minuta", "ne
+ * mogu da te nadjem", "gde si", "nasao sam te", "nasao sam
+ * sto", "mesto je zatvoreno" and "ovde je puno" read as
+ * their English equivalents instead of falling through. Cues
+ * are first-person or impersonal venue reports. A cue denied
+ * in its clause ("nisam ovde" never matches, "mesto nije
+ * zatvoreno danas"), conditioned ("ako dolazim"), tied to a
+ * past/future day ("ovde sam sutra"), asked as a question
+ * ("mesto je zatvoreno?") or only almost true ("skoro sam
+ * stigao" reads en route, never arrived) is not a current
+ * update; "gde si/ste" is the one question that is itself
+ * the cue. The letter đ has no NFD decomposition, so it is
+ * folded to dj alongside the diacritic strip.
+ */
+const SR_TENS = String.raw`(?:dvadeset|trideset|cetrdeset|pedeset|sezdeset|sedamdeset|osamdeset|devedeset)`;
+const SR_UNIT = String.raw`(?:jedan|jedna|jednu|dva|dve|tri|cetiri|pet|sest|sedam|osam|devet)`;
+const SR_AMOUNT =
+  String.raw`(?:\d{1,3}|${SR_TENS}\s+${SR_UNIT}|jedanaest|dvanaest|trinaest|cetrnaest|petnaest|sesnaest|sedamnaest|osamnaest|devetnaest|${SR_TENS}|deset|${SR_UNIT})`;
+const SR_ETA_RX = new RegExp(
+  String.raw`\bza\s+pola\s+sata\b|\bjos\s+pola\s+sata\b|\bza\s+(?:${SR_AMOUNT})\s+(?:minuta|minutu|minut|sata|sati|sat)\b|\bjos\s+(?:${SR_AMOUNT})\s+minuta\b`,
+  "g",
+);
+const SR_ARRIVAL_CUES: readonly (readonly [ArrivalState, RegExp, boolean?])[] = [
+  ["venue_closed", /\bmesto\s+je\s+zatvoreno\b|\bkafic\s+je\s+zatvoren\b|\brestoran\s+je\s+zatvoren\b|\bbar\s+je\s+zatvoren\b|\bjos\s+nije\s+otvoreno\b|\bvrata\s+su\s+zakljucana\b|\bzatvoreno\s+danas\b|\bdanas\s+zatvoreno\b|\bnatpis\s+kaze\s+zatvoreno\b|\bje\s+zatvoreno\b|\bje\s+zatvoren\b/g],
+  ["venue_full", /\bovde\s+je\s+puno\b|\bje\s+puno\b|\bnema\s+slobodnih\s+stolova\b|\bsvi\s+stolovi\s+su\s+rezervisani\b|\bdugacak\s+red\b|\bceka\s+se\s+sat\s+vremena\b/g],
+  ["met", /\bnasao\s+sam\s+te\b|\bnasla\s+sam\s+te\b|\bsa\s+tobom\s+sam\b|\bzajedno\s+smo\b|\bsedimo\s+zajedno\b|\bsvi\s+su\s+ovde\b|\bsvi\s+su\s+stigli\b|\bsvi\s+smo\s+ovde\b/g],
+  ["cannot_find", /\bne\s+mogu\s+da\s+nadjem\s+ulaz\b|\bne\s+mogu\s+da\s+te\s+nadjem\b|\bne\s+vidim\s+te\b|\bne\s+vidim\s+nikoga\b|\btrazim\s+te\b/g],
+  ["cannot_find", /\bgde\s+si\b|\bgde\s+ste\b/g, true],
+  ["seated", /\bnasao\s+sam\s+sto\b|\bnasla\s+sam\s+sto\b|\bimamo\s+sto\b|\bsedim(?=\s*(?:$|[.,!]|napolju\b|unutra\b|ovde\b))|\bsedimo\s+napolju\b|\bsedimo\b/g],
+  ["arrived", /\bstigao\s+sam\b|\bstigla\s+sam\b|\bstigli\s+smo\b|\bovde\s+sam\b|\bovde\s+smo\b|\bcekam\s+te\b|\bna\s+ulazu\s+sam\b|\bkod\s+ulaza\s+sam\b|\bunutra\s+sam\b|\bnapolju\s+sam\b/g],
+  ["en_route", /\bna\s+putu\s+sam\b|\bna\s+putu\s+smo\b|\bskoro\s+sam\s+stigao\b|\bskoro\s+sam\s+stigla\b|\bzamalo\s+sam\s+stigao\b|\bskoro\s+tamo\b|\bupravo\s+sam\s+krenuo\b|\bupravo\s+sam\s+krenula\b|\bu\s+taksiju\s+sam\b|\buzeo\s+sam\s+taksi\b|\buzela\s+sam\s+taksi\b|\buskoro\s+cu\s+biti\s+tamo\b|\bdolazim\b|\bstizem\b/g],
+];
+const SR_WHOLE_ROSTER_RX = /\bsvi\s+su\s+ovde\b|\bsvi\s+su\s+stigli\b|\bsvi\s+smo\s+ovde\b/g;
+const SR_AMOUNT_VALUES: Record<string, number> = {
+  jedan: 1, jedna: 1, jednu: 1, dva: 2, dve: 2, tri: 3, cetiri: 4,
+  pet: 5, sest: 6, sedam: 7, osam: 8, devet: 9, deset: 10,
+  jedanaest: 11, dvanaest: 12, trinaest: 13, cetrnaest: 14,
+  petnaest: 15, sesnaest: 16, sedamnaest: 17, osamnaest: 18,
+  devetnaest: 19, dvadeset: 20, trideset: 30, cetrdeset: 40,
+  pedeset: 50, sezdeset: 60, sedamdeset: 70, osamdeset: 80,
+  devedeset: 90,
+};
+
+function serbianCueBlocked(sr: string, index: number, end: number, allowQuestion: boolean): boolean {
+  const clauseStart = Math.max(
+    sr.lastIndexOf(".", index - 1), sr.lastIndexOf("!", index - 1),
+    sr.lastIndexOf("?", index - 1), sr.lastIndexOf(";", index - 1),
+    sr.lastIndexOf("\n", index - 1),
+  ) + 1;
+  const before = sr.slice(clauseStart, index);
+  const tail = sr.slice(end);
+  const clauseEnd = tail.search(/[.!?;\n]/);
+  if (!allowQuestion && clauseEnd >= 0 && tail[clauseEnd] === "?") return true;
+  const cue = sr.slice(index, end);
+  const negativeCue = /^(?:jos\s+nije\s+otvoreno|nema\s+slobodnih|ne\s+mogu|ne\s+vidim)/.test(cue);
+  const lastSegment = before.slice(before.lastIndexOf(",") + 1);
+  if (!negativeCue && /\b(?:ne|nije|nisam|nismo)\b/.test(lastSegment)) return true;
+  if (/\b(?:skoro|zamalo)\s*$/.test(lastSegment)) return true;
+  if (/\b(?:on|ona|oni)\b/.test(lastSegment)) return true;
+  if (/\bako\b/.test(lastSegment)) return true;
+  const day = String.raw`(?:sutra|juce|sledece\s+nedelje|prosle\s+nedelje)`;
+  if (new RegExp(String.raw`\b${day}\b`).test(lastSegment)) return true;
+  if (new RegExp(String.raw`\b${day}\s*,\s*$`).test(before)) return true;
+  if (new RegExp(String.raw`^\s*,?\s+${day}\b`).test(tail)) return true;
+  return false;
+}
+
+function serbianArrivalEta(sr: string): number | undefined {
+  for (const match of sr.matchAll(SR_ETA_RX)) {
+    if (serbianCueBlocked(sr, match.index, match.index + match[0].length, false)) continue;
+    if (/pola\s+sata/.test(match[0])) return 30;
+    const amountMatch = new RegExp(String.raw`(${SR_AMOUNT})\s+(minuta|minutu|minut|sata|sati|sat)\b`).exec(match[0]);
+    if (!amountMatch) continue;
+    const amountText = amountMatch[1]!.replace(/\s+/g, " ");
+    let amount: number | undefined;
+    if (/^\d+$/.test(amountText)) amount = Number(amountText);
+    else if (SR_AMOUNT_VALUES[amountText] !== undefined) amount = SR_AMOUNT_VALUES[amountText];
+    else {
+      const compound = new RegExp(String.raw`^(${SR_TENS})\s+(${SR_UNIT})$`).exec(amountText);
+      if (compound) {
+        amount = SR_AMOUNT_VALUES[compound[1]!]! + SR_AMOUNT_VALUES[compound[2]!]!;
+      }
+    }
+    if (!amount) continue;
+    const minutes = amountMatch[2]!.startsWith("sat") ? amount * 60 : amount;
+    return Math.min(90, Math.max(1, Math.round(minutes)));
+  }
+  return undefined;
+}
+
+function serbianArrival(t: string): { state: ArrivalState; etaMinutes?: number; wholeRoster?: boolean } | undefined {
+  const sr = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "dj");
+  for (const [state, cue, allowQuestion] of SR_ARRIVAL_CUES) {
+    for (const match of sr.matchAll(cue)) {
+      if (serbianCueBlocked(sr, match.index, match.index + match[0].length, allowQuestion ?? false)) continue;
+      // "ovde sam za deset minuta" is an ETA, not arrived.
+      if (state === "arrived" &&
+        (/^\s+za\s+(?:pola\s+sata|(?:\S+\s+){0,2}?minuta)\b/.test(sr.slice(match.index + match[0].length)) ||
+         /\bjos\s+(?:\S+\s+){1,2}minuta\s*,\s*$/.test(sr.slice(0, match.index)))) continue;
+      if (state === "met") {
+        const wholeRoster = [...sr.matchAll(SR_WHOLE_ROSTER_RX)]
+          .some(m => !serbianCueBlocked(sr, m.index, m.index + m[0].length, false));
+        return { state, wholeRoster };
+      }
+      return state === "en_route" ? { state, etaMinutes: serbianArrivalEta(sr) } : { state };
+    }
+  }
+  for (const match of sr.matchAll(SR_WHOLE_ROSTER_RX)) {
+    if (!serbianCueBlocked(sr, match.index, match.index + match[0].length, false)) {
+      return { state: "met", wholeRoster: true };
+    }
+  }
+  const etaMinutes = serbianArrivalEta(sr);
+  if (etaMinutes !== undefined) return { state: "en_route", etaMinutes };
+  return undefined;
+}
+
 export function parseArrivalText(body: string, lastNames: readonly string[] = []): ParsedArrival | undefined {
   const raw = body.trim();
   if (!raw) return undefined;
   const cleanedRaw = sanitizeArrivalCue(raw, lastNames);
   const t = normalizeArrivalWords(normalizeArrivalText(raw));
+  const skArrival = slovakArrival(t);
+  const srArrival = serbianArrival(t);
 
-  const wholeRosterMet = /^(?:(?:(?:i|we)\s+)?found\s+everyone|(?:we(?:'re|\s+are)\s+)?all\s+here\s+together|we\s+all\s+found\s+each\s+other|(?:we'?re|we\s+are)\s+all\s+here|every(?:one|body)(?:'s|\s+is)\s+here)[.!]*$/.test(t);
+  const wholeRosterMet = skArrival?.wholeRoster === true || srArrival?.wholeRoster === true || /^(?:(?:(?:i|we)\s+)?found\s+everyone|(?:we(?:'re|\s+are)\s+)?all\s+here\s+together|we\s+all\s+found\s+each\s+other|(?:we'?re|we\s+are)\s+all\s+here|every(?:one|body)(?:'s|\s+is)\s+here)[.!]*$/.test(t);
   let state: ArrivalState | undefined;
   let etaCue: RegExpExecArray | null = null;
   if (
+    skArrival?.state === "venue_closed" || srArrival?.state === "venue_closed" ||
     hasCurrentVenueCue(t, /\b(?:(?:it'?s|it is|(?:the\s+)?(?:place|spot|venue|cafe|coffee\s+shop|bar|restaurant|bakery|brewery|shop|store|park)\s+(?:is|was)|they(?:'re| are))\s+(?:permanently\s+|temporarily\s+)?(?:closed(?:\s+early|\s+today|\s+down)?|shut(?!\s+(?:out|up)\b)(?:\s*down)?|shuttered|locked\s*up|boarded\s*up|not\s+open)|they\s+(?:permanently\s+|temporarily\s+)?(?:closed(?:\s+early|\s+today|\s+down)?|shut\s*down|shuttered|locked\s*up|boarded\s*up|not\s+open))\b|\b(?:closed\s+(?:for\s+a\s+private\s+event|early|today)|doors?\s+(?:are|is)\s+locked|sign\s+says\s+closed|boarded\s*up)\b/g)
   ) {
     state = "venue_closed";
   } else if (
+    skArrival?.state === "venue_full" || srArrival?.state === "venue_full" ||
     hasCurrentVenueCue(t, /\b(?:(?:it'?s|it is|(?:the\s+)?(?:place|spot|venue|cafe|coffee\s+shop|bar|restaurant|bakery|brewery|shop|patio|room)\s+(?:is|was)|they(?:'re| are))\s+(?:completely\s+|totally\s+|super\s+|way\s+too\s+|too\s+)?(?:full|packed|at\s+capacity|over\s+capacity|sold\s+out|crowded\s+out)|no\s+(?:tables?|seats?|seating|space|room)\s+(?:left|available|open)|(?:long|huge|crazy|\d+\s*(?:min|mins|minute|minutes|hour|hours)|hour)\s+wait(?:\s+for\s+a\s+table)?|line\s+(?:is\s+)?(?:out\s+the\s+door|around\s+the\s+block|crazy)|fully\s+booked|packed\s+out|at\s+capacity)\b/g)
   ) {
     state = "venue_full";
   } else if (
-    wholeRosterMet || /^(?:i'?m|i\s+am)\s+with\s+you[.!]*$/.test(t) ||
+    wholeRosterMet || skArrival?.state === "met" || srArrival?.state === "met" || /^(?:i'?m|i\s+am)\s+with\s+you[.!]*$/.test(t) ||
     arrivalCue(t, /\b(?:found\s+(?:each\s+other|them|him|her|everyone|the\s+group|you)|spotted\s+(?:them|him|her|you|everyone)|we\s+met|we'?re\s+together|i'?m\s+with\s+(?:them|him|her)|im\s+with\s+(?:them|him|her)|i\s+see\s+(?:them|him|her|you|everyone)|met\s+up|all\s+here\s+together|sitting\s+together|(?:i'?m\s+|im\s+)?with\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b)[a-z][a-z'-]+\s+now|sitting\s+with\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b)[a-z][a-z'-]+|(?:found|met)\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b|out\b|it\b|seats?\b|table\b|booth\b|spot\b|parking\b)[a-z][a-z'-]+(?:\s+now)?(?=\s*(?:$|[.,!?;])))\b/)
   ) {
     state = "met";
   } else if (
+    skArrival?.state === "cannot_find" || srArrival?.state === "cannot_find" ||
     /\b(?:(?:can'?t|cannot|can\s+not)\s+(?:find|(?:spot|see)\s+(?:you|u|them|him|her|anyone|everyone|the\s+group))|(?:don'?t|didn'?t)\s+see\s+(?:you|u|them|him|her|anyone)|(?:haven'?t|hasn'?t|didn'?t)\s+(?:(?:actually|yet|really|still|just|even|quite)\s+)?(?:found|spotted|seen|met)\s+(?:them|him|her|you|everyone|anyone|each\s+other|up|the\s+group)|where\s+(?:are|r)\s+(?:you|u|y'?all|everyone)|looking\s+for\s+(?:you|u|them|him|her|everyone)|which\s+(?:entrance|table|door)|lost\s+trying\s+to\s+find)\b/.test(
       t,
     )
   ) {
     state = "cannot_find";
   } else if (
+    skArrival?.state === "seated" || srArrival?.state === "seated" ||
     arrivalCue(t, /\b(?:seated|got\s+(?:us\s+)?(?:a\s+(?:table|booth|spot|seat)|seats?)|grabbed\s+(?:a\s+(?:table|booth|seat)|seats?)|at\s+a\s+(?:table|booth)|sitting\s+(?:at|by|near|on|outside|inside)|saved\s+(?:(?:you|us)\s+)?(?:a\s+(?:table|seat)|seats?)|found\s+(?:a\s+(?:table|booth|spot|seat)|seats?))\b/)
   ) {
     state = "seated";
   } else if (
+    skArrival?.state === "arrived" || srArrival?.state === "arrived" ||
     /^\s*here[.!?\s]*$/.test(t) ||
     /^(?:(?:i'?m|i\s+am)\s+(?:inside|indoors)|(?:i\s+)?just\s+got\s+in)(?:\s+now)?[.!]*$/.test(t) ||
     arrivalCue(t, /\b(?:i'?m\s+(?:here|outside|out\s+front)|im\s+(?:here|outside|out\s+front)|i\s+am\s+(?:here|outside|out\s+front)|just\s+(?:arrived|got\s+here|walked\s+in|pulled\s+up|made\s+it)|made\s+it|here\s+now|i\s+arrived|waiting\s+(?:by|at|outside|inside|near|out\s+front)|standing\s+(?:by|at|outside|inside|near|out\s+front)|at\s+the\s+(?:entrance|door|bar|patio))\b/) ||
@@ -426,11 +675,13 @@ export function parseArrivalText(body: string, lastNames: readonly string[] = []
       }
     }
     if (etaCue) state = late ? "late" : "en_route";
+    else if (skArrival?.state === "en_route" || srArrival?.state === "en_route") state = "en_route";
   }
 
   if (!state) return undefined;
 
-  const etaMinutes = arrivalEtaMinutes(t, etaCue);
+  const etaMinutes = arrivalEtaMinutes(t, etaCue) ??
+    (state === "en_route" ? skArrival?.etaMinutes ?? srArrival?.etaMinutes : undefined);
   const outfitMatch = OUTFIT_RX.exec(cleanedRaw) ?? OUTFIT_UNCOLORED_RX.exec(cleanedRaw);
   const safeOutfitCue = outfitMatch ? sanitizeArrivalCue(outfitMatch[1]!, lastNames) : undefined;
   const landmarkMatch = LANDMARK_RX.exec(cleanedRaw);
