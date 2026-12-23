@@ -325,6 +325,20 @@ describe("LLM understand prompt & schema + NL Career search + Exchange publish",
       expect(cmd.terms.skills.map(s => s.id)).toEqual(expect.arrayContaining(["python", "sql"]));
     }
   });
+
+  test("careerSearchCommand does not draft a search from a negated job-seeking statement", () => {
+    for (const phrase of [
+      "I'm not looking for a software engineer job, I already have one",
+      "I don't want a data analyst job right now",
+      "We are never searching for a registered nurse role",
+      "I do not need a sales rep position",
+    ]) {
+      expect(careerSearchCommand(phrase)).toBeUndefined();
+    }
+    // A later affirmative request in the same message still drafts.
+    expect(careerSearchCommand("I'm not looking for a data analyst job, but I am looking for a remote software engineer job"))
+      .toMatchObject({ kind: "draft", terms: { role: "software_engineer" } });
+  });
 });
 
 describe("Production viral invitesWork, growth-reply vouch handoff, and adult-only +1 Bring a Friend", () => {
