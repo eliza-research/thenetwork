@@ -108,3 +108,8 @@ test("a pergola builder gig reads as labor_moving like a landscaper gig", () => 
   expect(parseGigPosting("post a gig: need a florist in Brooklyn, $50/hr").category).toBe("creative");
   expect(parseGigPosting("post a gig: need a tutor in Brooklyn, $50/hr").category).toBe("tutoring");
 });
+
+test("pergola builder instructor/lessons read as tutoring, not labor_moving", () => {
+  expect(parseGigPosting("post a gig: need a pergola builder instructor in Brooklyn, $50/hr").category).toBe("tutoring");
+  expect(parseGigPosting("post a gig: need pergola building lessons in Brooklyn").category).not.toBe("labor_moving");
+});
