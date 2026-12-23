@@ -3,6 +3,7 @@ import { DAY, SimClock } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { APPS } from "../../platform/src/apps.ts";
+import { Accounts } from "../../platform/src/accounts.ts";
 import { NetworkService } from "../service/service.ts";
 import { ConnectedSourcesService } from "../service/connected-sources.ts";
 
@@ -81,7 +82,7 @@ describe.skipIf(!pgAvailable)("connected-sources actor, age-blocker, returnPath,
       return { status: res!.status, body: await res!.json() as Record<string, unknown> };
     }
 
-    return { sql, clock, service, initiatePayloads, joinAdult, callApi };
+    return { url, sql, clock, service, initiatePayloads, joinAdult, callApi };
   }
 
   test("blocks recycled_number review, restricted membership, age_check_carryovers, verify:age:fail, signup_eligibility, and protocol-relative returnPath", async () => {
@@ -171,5 +172,37 @@ describe.skipIf(!pgAvailable)("connected-sources actor, age-blocker, returnPath,
     const m2 = await joinAdult("+12125550908", "StagingLeft");
     await sql`update platform.memberships set left_at=${new Date(clock.now())} where person_id=${m2.personId}::uuid and app_id='ntwrk'`;
     expect(await (svc as any).resolveMemberForStaging(m2.personId, "ntwrk")).toBeNull();
+  }, 60_000);
+
+  test("hasAgeCheckBlocker sees age_check_carryovers under network_service RLS with unset app.app_id (same-app and cross-app)", async () => {
+    const { url, sql, clock, service, joinAdult } = await boot();
+    const sameApp = await joinAdult("+12125550909", "RlsSameApp");
+    const crossApp = await joinAdult("+12125550910", "RlsCrossApp");
+    const cleanAdult = await joinAdult("+12125550911", "RlsClean");
+
+    await sql`insert into platform.age_check_carryovers (person_id, app_id) values (${sameApp.personId}::uuid, 'ntwrk')`;
+    await sql`insert into platform.age_check_carryovers (person_id, app_id) values (${crossApp.personId}::uuid, 'friendship')`;
+
+    const roleSql = new SQL({ url, max: 1 });
+    cleanups.push(async () => { await roleSql.close(); });
+    await roleSql`set role network_service`;
+    await roleSql`select set_config('app.app_id', '', false)`;
+
+    // Prove RLS hides the carryover rows when app.app_id is unset on network_service
+    const rawVisible = await roleSql<{ person_id: string }[]>`
+      select person_id::text as person_id from platform.age_check_carryovers
+      where person_id in (${sameApp.personId}::uuid, ${crossApp.personId}::uuid)
+    `;
+    expect(rawVisible).toEqual([]);
+
+    const roleAccounts = new Accounts(service.accounts.store, {
+      hashKey: "test-rls-hash-key",
+      now: () => clock.now(),
+      apps: id => APPS[id],
+      sql: roleSql,
+    });
+    expect(await roleAccounts.hasAgeCheckBlocker(sameApp.personId, sameApp.phone)).toBe(true);
+    expect(await roleAccounts.hasAgeCheckBlocker(crossApp.personId, crossApp.phone)).toBe(true);
+    expect(await roleAccounts.hasAgeCheckBlocker(cleanAdult.personId, cleanAdult.phone)).toBe(false);
   }, 60_000);
 });

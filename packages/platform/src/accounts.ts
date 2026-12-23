@@ -812,15 +812,6 @@ export class Accounts {
     const sql = this.sql;
     if (!sql) return false;
     try {
-      const [carryover] = await sql<{ hit: number }[]>`
-        select 1 as hit from platform.age_check_carryovers
-        where person_id = ${personId}::uuid
-        limit 1`;
-      if (carryover) return true;
-    } catch (e) {
-      if (!isMissingRelation(e)) throw e;
-    }
-    try {
       const [minorElig] = await sql<{ hit: number }[]>`
         select 1 as hit from platform.signup_eligibility
         where person_id = ${personId}::uuid and eligible_at > ${new Date(this.now())}
@@ -830,12 +821,17 @@ export class Accounts {
       if (!isMissingRelation(e)) throw e;
     }
     const memberships = await this.store.memberships(personId);
-    const apps = [...new Set(memberships.map(m => m.app))];
+    const apps = [...new Set<AppId>(["love", "friendship", "ntwrk", "career", ...memberships.map(m => m.app)])];
     for (const app of apps) {
       try {
         const hit = await sql.begin(async tx => {
           await tx`select set_config('app.app_id', ${app}, true)`;
-          const [row] = await tx<{ hit: number }[]>`
+          const [carryover] = await tx<{ hit: number }[]>`
+            select 1 as hit from platform.age_check_carryovers
+            where person_id = ${personId}::uuid
+            limit 1`;
+          if (carryover) return true;
+          const [facet] = await tx<{ hit: number }[]>`
             select 1 as hit
             from network.facets f
             join network.members m on m.app_id = f.app_id and m.id = f.member_id
@@ -844,11 +840,12 @@ export class Accounts {
               and f.status = 'confirmed'
               and 'verify:age:fail' = any(f.tags)
             limit 1`;
-          return Boolean(row);
+          return Boolean(facet);
         });
         if (hit) return true;
       } catch (e) {
-        if (!isMissingRelation(e)) throw e;
+        const code = (e as { code?: string })?.code;
+        if (!isMissingRelation(e) && code !== "42501") throw e;
       }
     }
     return false;
