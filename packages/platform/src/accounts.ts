@@ -1610,8 +1610,12 @@ export class Accounts {
     const request = stepPrivacy(accountPrivacyInitial, { type: "beginPrivacyRequest", operation: "LeaveApp" });
     const admission = await this.store.beginAppLeave({ app: app.id, ...who, ...evidence, at });
     const m = admission.ok ? admission.membership : undefined;
+    // SD-105 (spec/models/turn_consent.md): a leave handled after a newer START is ordered by its
+    // own time. The ledger still reads opted in, so nothing is forgotten and no domain is disabled.
+    const superseded = !!m && m.state !== "removed" && await this.optedIn(app.id, who.e164);
     const optedOut = stepPrivacy(request, {
-      type: "recordLeaveConsent", recorded: admission.ok, membershipBound: hasScopedMembership(!!who.personId, !!m, m?.state === "removed"),
+      type: "recordLeaveConsent", recorded: admission.ok,
+      membershipBound: hasScopedMembership(!!who.personId, !!m, m?.state === "removed") && !superseded,
     });
     if (optedOut.phase === "AwaitingAppForget" && who.personId && m) {
       await this.hooks.onForget?.({ app, personId: who.personId, memberId: m.memberId, e164: who.e164 }, "leave");
