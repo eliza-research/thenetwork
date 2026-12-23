@@ -1581,6 +1581,333 @@ export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedba
   };
 }
 
+// Arapaho (Hinono'eitiit, the Plains
+// Algonquian language of the
+// Hinono'eiteen) counterpart feedback,
+// read from one table: every cue is
+// rewritten to the canonical English
+// shape the readers below already
+// read, so "henee3neehii3eti'",
+// "heenetiit hii3eti'",
+// "teneeneihinoo",
+// "noonoxoo3esowobeihinoo",
+// "heetce'noohobe3en" and "ana
+// neihoowheetce'noohobe3en" land in
+// the same positive / negative /
+// again / decline states as their
+// English forms. The text is NFC
+// normalized first and runs of
+// whitespace collapse to one space,
+// so a double-spaced decline still
+// declines, while the space inside a
+// two-word name is kept. Forms are
+// written as in the Dictionary of the
+// Arapaho Language (Cowell, Moss,
+// C'Hair et al., Northern Arapaho
+// Tribe, 2012), where 3 is the th
+// sound and ' the glottal stop, and
+// checked against Cowell, Let's Learn
+// Arapaho (Arapaho Language Project,
+// University of Colorado), its basic
+// greetings, negatives, prefixes and
+// two-person-verb lessons,
+// native-languages.org's Arapaho
+// words and Omniglot's Arapaho
+// phrases: heebe hello (man to man;
+// tous in other pairings),
+// kooniini'iini how are things,
+// niini'iini things are good / fine,
+// hohou thank you, hii3eti' it is
+// good, hii3eiht she / he is good,
+// henee3nee- very (preverb), hisei
+// woman, hoonobeihinoo I am happy,
+// tesni'i3ecoonoo I am very happy,
+// biixoo3e3en I love you, heenetiit
+// talking / speech, teneeneihinoo I
+// am sad, heesowobeihinoo I am sick,
+// hookeciihit she / he is little,
+// beenhehe' a little bit,
+// hinono'eitiit the Arapaho
+// language, co'coo bread, hiisiis
+// sun, cee'ese'einoo' flower,
+// ho'oowu' house, neinoo my mother,
+// neisonoo my father, nii'ooke' good
+// morning, nohkuseic morning,
+// heetce'noohobeen we will see you
+// again (parting), heetce'noohobe3en
+// I will see you again, ce'- again
+// (preverb), beneet- want to,
+// neihoowoe'in I do not know /
+// understand, noh and.
+// Grammar is Arapaho's own and
+// differs from Cheyenne ma'xe-
+// preverb / saa- ... -he negation
+// frame inside the verb /
+// evahose- again preverb, Cree
+// mistahi preposed / namoya preposed
+// before an unchanged verb /
+// kika-wapamitin kihtwam, Ojibwe
+// aapiji preposed / gaawiin plus
+// negative verb suffix (-zinoon /
+// -sii) / giga-waabamin miinawaa,
+// Lakota lila waste / sni postposed
+// / toksa akhe, Navajo ayoo /
+// doo ... da frame / naana, Hausa
+// sosai / ba ... ba frame / sake,
+// Igbo nke ukwuu / -ghi suffix /
+// ozo, Yoruba pupo / ko / tun,
+// Tongan aupito / oku ikai ke /
+// e toe hau and Samoan matua / e le
+// / toe feiloai: the intensifier
+// "henee3nee-" (very) is a preverb
+// INSIDE the verb word
+// ("henee3neehii3eti'", it is very
+// good; "hisei henee3neehii3eiht"),
+// gladness is the inflected verb
+// "hoonobeihinoo" (I am happy) and
+// liking the counterpart is
+// "biixoo3e3en" (I love you, with
+// the I-to-you ending -e3en),
+// sickness is "heesowobeihinoo" (I
+// am sick), and negation switches
+// the verb to its non-affirmative
+// shape: the person prefix moves to
+// the front with "-hoow-" and the
+// affirmative suffix drops
+// ("hoowi3eti", it is not good;
+// "hisei hoowuui3eih", the woman is
+// not good; "neihoowbiixoo3e3en", I
+// do not love you), a sad heart is
+// "teneeneihinoo" (I am sad),
+// refusal is the negated want
+// "neihoowhenee3neebeneeteeneti"
+// (I really do not want to talk,
+// from the preverb "beneet-", want
+// to, and "eeneti-", talk), the
+// hedge is "neihoowoe'in" (I do not
+// understand), and a repeat carries
+// "ce'-" (again) as a preverb inside
+// the future verb,
+// "heetce'noohobe3en" (heet- future
+// + ce'- again + noohob- see + -e3en
+// I-to-you: I will see you again),
+// or "beneetce'eenetinoo" (again I
+// want to talk), so a repeat is "ana
+// heetce'noohobe3en" or "ana
+// beneetce'eenetinoo", and a decline
+// negates the future verb with the
+// same neihoow- frame: "ana
+// neihoowheetce'noohobe3en" (Ana, I
+// will not see you again) / "ana
+// neihoowbeneetce'eeneti", goodbye
+// is "heetce'noohobeen" (we will see
+// you again, alone), "niini'iini"
+// (things are good -- guarded first,
+// so it is a greeting, not praise),
+// "hohou, heetce'noohobeen" thanks
+// and goodbye, the hellos "heebe" /
+// "kooniini'iini" are guarded, and
+// the clause linker is "noh" (and),
+// so a captured name is one or two
+// full Unicode tokens, matched
+// literally and only that name:
+// "jose" is never read as "hii3eti'"
+// (good), declining "robin" never
+// declines "rob", and an internal
+// hyphen is part of the name, so
+// declining "alpha-beta" never
+// declines "beta" (or "alpha") alone.
+// Guards run first: goodbye
+// ("heetce'noohobeen" alone is
+// goodbye, not a repeat; "hohou,
+// heetce'noohobeen" is thanks and
+// goodbye), the hello, a hedge
+// ("neihoowoe'in,
+// heetce'noohobe3en", I do not
+// understand) and a negated negative
+// ("neihoowteneeneihi",
+// "hoowokeciihi") stay unread,
+// matching the English readers; a
+// hedge prefix before a meet-again
+// cue never sets again, the hedge
+// consumes its repeat cue for a
+// named counterpart exactly as for
+// an unnamed one, never swallows a
+// negated decline, and stops at a
+// clause boundary, so
+// "neihoowoe'in, noh
+// heetce'noohobe3en" still reads as
+// a yes. A negated meet-again, with
+// any refusal shape
+// ("neihoowheetce'noohobe3en",
+// "hisei neihoowbeneetce'eeneti",
+// "neihoowhenee3neebeneeteeneti"),
+// is a decline, never an again, and
+// is matched before the generic
+// fallback, so praise plus refusal
+// still declines and declining ana
+// never declines marko. Praise and
+// dislike stay anchored to the
+// meeting or the person, and the
+// unrelated-subject guard runs
+// before any generic reading: the
+// language as subject with a
+// feedback verb ("hinono'eitiit
+// hii3eti'" / "hinono'eitiit
+// hoowi3eti", "co'coo hii3eti'") is
+// not counterpart sentiment, and
+// neither are bread ("co'coo"), the
+// sun ("hiisiis"), a flower
+// ("cee'ese'einoo'"), a house
+// ("ho'oowu'", "hisei co'coo
+// ho'oowu' hii3eti'") or its people,
+// the morning ("nii'ooke'"), and the
+// language or a parent ("neinoo
+// neihoowheetce'noohobe3en", kin
+// "neinoo" my mother and "neisonoo"
+// my father, or the affirmative
+// "neinoo heetce'noohobe3en") never
+// flips the counterpart on file.
+// Chemistry praise ("hoonobeihinoo",
+// happy) rewrites to "really
+// enjoyed", never "we clicked",
+// which the again reader reads as a
+// repeat. A body with no Arapaho
+// marker is left untouched. Word
+// boundaries are Unicode
+// lookarounds, since the ASCII
+// boundary never fires around
+// accented letters.
+const ARP_FEEDBACK_MARKER = /(?<![\p{L}\p{M}])(?:arapaho|hinono'eitiit|hohou, heetce'noohobeen|nii'ooke'|niini'iini|heetce'noohobe3en|neihoowoe'in|neihoowonobeihi|neihoowbiixoo3e3en|hoonobeihinoo|biixoo3e3en|noonoxoo3esowobeihinoo|hoowi3eti|beneetce'eenetinoo|teneeneihinoo|hisei|co'coo|cee'ese'einoo'|ho'oowu'|hookeciihit|hii3eti'|hii3eiht|henee3neehii3eti'|heenetiit|hohou|heesowobeihinoo|neihoowheetce'noohobe3en|heebe|kooniini'iini|tesni'i3ecoonoo|henee3neebiixoo3e3en|henee3neeteneeneihinoo|neihoowbeneetce'eeneti|neihoowhenee3neebeneeteeneti|hoowhenee3neehii3eti|henee3neehii3eiht|hoowuui3eih|hoowokeciihi|neihoowteneeneihi|beenhehe'|heetce'noohobeen)(?![\p{L}\p{M}])/u;
+const ARP_WORD = String.raw`[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*`;
+const ARP_NAME_STOP = String.raw`(?:neinoo|neisonoo|hinono'eitiit|co'coo|hiisiis|cee'ese'einoo'|ho'oowu'|heetce'noohobe3en|neihoowheetce'noohobe3en|noh|hoow|beneetce'eenetinoo|neihoowoe'in|heenetiit|hisei|henee3nee|hii3eti'|hii3eiht|henee3neehii3eti'|hoonobeihinoo|biixoo3e3en|teneeneihinoo|hookeciihit|beenhehe'|heesowobeihinoo|hohou|heebe|kooniini'iini|nii'ooke'|heetce'noohobeen|niini'iini|nohkuseic)`;
+const ARP_NAME = String.raw`(?<name>(?!${ARP_NAME_STOP}(?![\p{L}\p{M}]))${ARP_WORD}(?: (?!${ARP_NAME_STOP}(?![\p{L}\p{M}]))${ARP_WORD})?)`;
+const ARP_GUARDED_NAME = String.raw`(?:(?!${ARP_NAME_STOP}(?![\p{L}\p{M}]))${ARP_WORD}(?: (?!${ARP_NAME_STOP}(?![\p{L}\p{M}]))${ARP_WORD})?)`;
+const ARP_NAMED_DECLINE_SEE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}'’])${ARP_NAME} neihoowheetce'noohobe3en(?![\p{L}\p{M}])`,
+  "gu",
+);
+const ARP_NAMED_DECLINE_TALK = new RegExp(
+  String.raw`(?<![\p{L}\p{M}'’])${ARP_NAME} neihoowbeneetce'eeneti(?![\p{L}\p{M}])`,
+  "gu",
+);
+const ARP_REPEAT_CUE = String.raw`(?:${ARP_GUARDED_NAME} beneetce'eenetinoo|${ARP_GUARDED_NAME} heetce'noohobe3en|hisei beneetce'eenetinoo|heetce'noohobe3en|beneetce'eenetinoo)`;
+const ARP_FEEDBACK_TABLE: [RegExp, string][] = [
+  // Goodbye is not a repeat: "hohou,
+  // heetce'noohobeen" reads as "thanks again", which
+  // the again reader strips.
+  [/(?<![\p{L}\p{M}])hohou, heetce'noohobeen(?![\p{L}\p{M}])/gu, "thanks again"],
+  // "niini'iini" (things are good) is a greeting, not a repeat.
+  [/(?<![\p{L}\p{M}])niini'iini(?![\p{L}\p{M}])/gu, "thanks"],
+  // Sickness before the negation it carries:
+  // "noonoxoo3esowobeihinoo" is very sick.
+  [/(?<![\p{L}\p{M}])(?:noonoxoo3esowobeihinoo|heesowobeihinoo)(?![\p{L}\p{M}])/gu, "uncomfortable"],
+  // The morning is not praise.
+  [/(?<![\p{L}\p{M}])nii'ooke'(?![\p{L}\p{M}])/gu, "it was noted"],
+  // The hellos "heebe" / "kooniini'iini" are
+  // greetings, not praise.
+  [/(?<![\p{L}\p{M}])(?:heebe|kooniini'iini)(?![\p{L}\p{M}])/gu, "it was noted"],
+  // A hedge about repeating is not a yes, named
+  // or unnamed: a hedge prefix before a
+  // meet-again cue consumes its repeat cue
+  // within its own clause, stopping at a
+  // contrast-clause boundary ("noh") and
+  // never swallowing a negated decline.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}])neihoowoe'in,? ${ARP_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  [new RegExp(String.raw`(?<![\p{L}\p{M}'’])${ARP_REPEAT_CUE},? noh neihoowoe'in(?![\p{L}\p{M}])`, "gu"), "not sure about meeting"],
+  // A parent never flips the counterpart on
+  // file, as object of a decline or of an
+  // affirmative repeat.
+  [/(?<![\p{L}\p{M}])(?:neinoo|neisonoo) neihoowheetce'noohobe3en(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:neinoo|neisonoo) heetce'noohobe3en(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:neinoo|neisonoo) neihoowbeneetce'eeneti(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:neinoo|neisonoo) beneetce'eenetinoo(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:hinono'eitiit neihoowheetce'noohobe3en|hinono'eitiit heetce'noohobe3en)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:cee'ese'einoo' neihoowbeneetce'eeneti|cee'ese'einoo' beneetce'eenetinoo)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])heenetiit hoowi3eti(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])heenetiit (?:henee3neehii3eti'|hii3eti')(?![\p{L}\p{M}])/gu, "easy to talk"],
+  // Unrelated subjects stay unread: the language
+  // as subject with a feedback adjective
+  // ("hinono'eitiit hii3eti'" /
+  // "hinono'eitiit hoowi3eti", "co'coo
+  // hii3eti'"), bread, the sun, a flower, a
+  // house or its people is not counterpart
+  // sentiment.
+  [/(?<![\p{L}\p{M}])(?:hinono'eitiit|cee'ese'einoo'|co'coo|ho'oowu') (?:henee3neehii3eti'|hii3eti'|hoowi3eti)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:hiisiis|co'coo|cee'ese'einoo') (?:henee3neehii3eiht|hii3eiht|hoowuui3eih)(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:hinono'eitiit|cee'ese'einoo'|co'coo|ho'oowu') hoowi3eti(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])hisei co'coo ho'oowu' (?:henee3neehii3eti'|hii3eti')(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])hisei co'coo ho'oowu' hoowi3eti(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Liking the bread, language or flower is not
+  // praise of the counterpart: the object guard
+  // runs before any generic reading, for
+  // dislike as for praise.
+  [/(?<![\p{L}\p{M}])(?:co'coo|hinono'eitiit|cee'ese'einoo') hii3eti'(?![\p{L}\p{M}])/gu, "it was noted"],
+  [/(?<![\p{L}\p{M}])(?:co'coo|hinono'eitiit|cee'ese'einoo') hoowi3eti(?![\p{L}\p{M}])/gu, "it was noted"],
+  // Negated negatives stay negated in the shape
+  // the negation reader reads.
+  [/(?<![\p{L}\p{M}])neihoowteneeneihi(?![\p{L}\p{M}])/gu, "it was not awkward"],
+  [/(?<![\p{L}\p{M}])hoowokeciihi(?![\p{L}\p{M}])/gu, "they were not rude"],
+  // Declining to meet again, named before the
+  // generic fallback: a negated meet-again
+  // reads again=false, never again=true, and a
+  // named decline declines only that name.
+  [ARP_NAMED_DECLINE_SEE, "don't want to meet them again"],
+  [ARP_NAMED_DECLINE_TALK, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:hisei neihoowheetce'noohobe3en|neihoowheetce'noohobe3en)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])(?:hisei neihoowbeneetce'eeneti|neihoowbeneetce'eeneti)(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])neihoowheetce'noohobe3en(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])neihoowbeneetce'eeneti(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  [/(?<![\p{L}\p{M}])neihoowhenee3neebeneeteeneti(?![\p{L}\p{M}])/gu, "don't want to meet them again"],
+  // Negative: no connection, nothing in common,
+  // not my type. Negated positives run before
+  // the positive forms they contain.
+  [/(?<![\p{L}\p{M}])(?:henee3neeteneeneihinoo|teneeneihinoo)(?![\p{L}\p{M}])/gu, "nothing in common"],
+  [/(?<![\p{L}\p{M}])hisei hookeciihit(?![\p{L}\p{M}])/gu, "not much in common"],
+  [/(?<![\p{L}\p{M}])neihoowonobeihi(?![\p{L}\p{M}])/gu, "no chemistry"],
+  [/(?<![\p{L}\p{M}])hisei hoowuui3eih(?![\p{L}\p{M}])/gu, "not my type"],
+  [/(?<![\p{L}\p{M}])(?:hoowhenee3neehii3eti|hoowi3eti)(?![\p{L}\p{M}])/gu, "it wasn't good"],
+  [/(?<![\p{L}\p{M}])neihoowbiixoo3e3en(?![\p{L}\p{M}])/gu, "didn't enjoy"],
+  // Negative: awkward, uncomfortable, painful,
+  // meh. Bare adjectives stay anchored to the
+  // meeting or the person, so a morning
+  // ("nii'ooke'") or a house never reads, and
+  // the language-subject guard above runs before
+  // the bare awkward form.
+  [/(?<![\p{L}\p{M}])beenhehe' hii3eti'(?![\p{L}\p{M}])/gu, "was mid"],
+  // Positive: chemistry, easy talk, fun, praise
+  // of the person. Chemistry praise rewrites to
+  // "really enjoyed", never "we clicked", which
+  // the again reader reads as a repeat.
+  [/(?<![\p{L}\p{M}])(?:tesni'i3ecoonoo|hoonobeihinoo)(?![\p{L}\p{M}])/gu, "really enjoyed"],
+  [/(?<![\p{L}\p{M}])(?:henee3neebiixoo3e3en|biixoo3e3en)(?![\p{L}\p{M}])/gu, "had fun"],
+  [/(?<![\p{L}\p{M}])hisei (?:henee3neehii3eiht|hii3eiht)(?![\p{L}\p{M}])/gu, "they are great"],
+  [/(?<![\p{L}\p{M}])(?:hisei henee3neehii3eiht|henee3neehii3eti')(?![\p{L}\p{M}])/gu, "it was great"],
+  [/(?<![\p{L}\p{M}])(?:henee3neehii3eti'|hii3eti')(?![\p{L}\p{M}])/gu, "it was great"],
+  // Meeting again: a repeat, another meeting,
+  // or doing it again. Named forms first, then
+  // the generic fallback.
+  [new RegExp(String.raw`(?<![\p{L}\p{M}'’])${ARP_REPEAT_CUE}(?![\p{L}\p{M}])`, "gu"), "want to meet again"],
+  // Goodbye / thanks alone, after every repeat
+  // and decline containing them has read.
+  [/(?<![\p{L}\p{M}])heetce'noohobeen(?![\p{L}\p{M}])/gu, "thanks"],
+  [/(?<![\p{L}\p{M}])heetce'noohobeen(?![\p{L}\p{M}])/gu, "thanks"],
+  [/(?<![\p{L}\p{M}])(?:hohou|hohou)(?![\p{L}\p{M}])/gu, "thanks"],
+];
+function arapahoFeedbackText(t: string, keepNamedDecline = false): string {
+  const normalized = t.normalize("NFC");
+  if (!ARP_FEEDBACK_MARKER.test(normalized)) return t;
+  let out = normalized.replace(/\s+/g, " ");
+  if (keepNamedDecline) {
+    const keep = (_m: string, name: string) =>
+      `don't want to meet ${name.trim()} again`;
+    out = out.replace(ARP_NAMED_DECLINE_SEE, keep);
+    out = out.replace(ARP_NAMED_DECLINE_TALK, keep);
+  }
+  for (const [rx, repl] of ARP_FEEDBACK_TABLE) out = out.replace(rx, repl);
+  return out;
+}
+
 /**
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
@@ -1596,7 +1923,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   notInterested: boolean;
   venueSentiment?: "liked" | "neutral" | "disliked";
 } {
-  const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = arapahoFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"));
   const absences = attendanceAbsences(t);
   const selfNoShow = absences.self;
   const otherNoShow = absences.other && !absenceAboutDifferentPerson(body, counterpartNames, knownOtherNames);
@@ -1649,7 +1976,7 @@ function againDecline(t: string): boolean {
 
 
 export function againDeclineForCounterpart(body: string, names: string[]): boolean {
-  let t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  let t = arapahoFeedbackText(body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), true);
   for (const name of names) {
     const key = name.trim().toLowerCase();
     if (key.length < 2) continue;
