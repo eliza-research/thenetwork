@@ -3,27 +3,23 @@ import { createHash, randomUUID } from "node:crypto";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { NetworkService } from "../service/service.ts";
-import { SimClock, type LLM } from "@thenetwork/core";
+import { SimClock } from "@thenetwork/core";
 import { PgPeopleStore } from "../../platform/src/pg-store.ts";
 import { writeStaffHold } from "../service/staff-safety-holds.ts";
 import { listCompletedExternalEventPostInviteCandidates, markExternalEventRsvpInvited } from "../service/meetup-store.ts";
-
-const stubLLM: LLM = {
-  async complete() { return { text: "" }; },
-};
 
 const hashOf = (v: string) => createHash("sha256").update(v).digest("hex");
 
 describe.skipIf(!pgAvailable)("sweepCompletedExternalEventInvites safety, opt-out, member, window and lock guards", () => {
   it("blocks opted-out, suppressed, banned, already-member, minor/age-floor, safety-held, age-carryover, prompt-injected, and quiet-hours RSVPs while inviting eligible adults once", async () => {
-    const url = await migratedDb();
+    const url = await migratedDb("external_event_post_invite_guards");
     const sql = new SQL(url);
     // 2026-06-15 06:00 UTC = 02:00 EDT in NYC (quiet hours), 18:00 UTC = 14:00 EDT (daytime safeFollowupWindow)
     const QUIET_NOW = Date.parse("2026-06-15T06:00:00Z");
     const DAYTIME_NOW = Date.parse("2026-06-15T18:00:00Z");
     const clock = new SimClock(QUIET_NOW);
     const svc = new NetworkService({
-      url, clock, llm: stubLLM, instance: "post-invite-guards-test", log: () => {}, photoStorage: null, notify: false,
+      url, clock, instance: "post-invite-guards-test", log: () => {}, photoStorage: null, notify: false,
       env: { PLATFORM_ENV: "dev", NETWORK_QUIET_PROACTIVE: "0" }, networks: [{ id: "friendship:nyc", matchingEnabled: false }],
     });
     try {
@@ -268,7 +264,7 @@ describe.skipIf(!pgAvailable)("sweepCompletedExternalEventInvites safety, opt-ou
       expect(await markExternalEventRsvpInvited(sql, "r-erased-status", DAYTIME_NOW)).toBe(false);
       expect((await listCompletedExternalEventPostInviteCandidates(sql, "friendship", DAYTIME_NOW)).some(c => c.rsvpId === "r-cancelled-evt")).toBe(false);
     } finally {
-      await svc.stop().catch(() => {});
+      await svc.close().catch(() => {});
       await sql.end({ timeout: 2 });
       await dropDb(url);
     }

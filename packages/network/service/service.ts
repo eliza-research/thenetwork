@@ -3119,7 +3119,10 @@ export class NetworkService implements RuntimeHost {
         const guard = new LeakGuard({ forbidden: [], facts: [], canaries: [], contacts: true });
         if (guard.check(msg.text, { contactAllow: [inviteUrl] }).length > 0) return false;
         return await markExternalEventRsvpInvited(tx, locked.rsvp_id, now);
-      }).catch(() => false);
+      }).catch(err => {
+        this.log(`[external-events] post-event invite eligibility failed (${rt.app.id} ${c.eventId}:${c.rsvpId}): ${err instanceof Error ? err.message : String(err)}`);
+        return false;
+      });
       if (!marked) continue;
       staged++;
       this.log(`[external-events] post-event invite staged (${rt.app.id} ${c.eventId}:${c.rsvpId})`);
