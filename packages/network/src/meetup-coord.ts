@@ -361,39 +361,270 @@ function arrivalCue(t: string, pattern: RegExp): boolean {
   return arrivalCueMatch(t, pattern) !== null;
 }
 
+/**
+ * Danish arrival cues, one table per state, read in the same priority
+ * order as the English grammar below (venue, met, cannot-find, seated,
+ * arrived, en route), mirroring the Spanish/Portuguese arrival tables.
+ * "jeg er ankommet", "jeg er her", "jeg er pa vej", "jeg er der om ti
+ * minutter", "jeg kan ikke finde dig", "hvor er du", "vi har fundet
+ * hinanden", "jeg har et bord", "det er lukket" and "det er fyldt" read
+ * as their English equivalents instead of falling through. Cues are
+ * first-person or impersonal venue reports, diacritics optional as
+ * typed (matched on an accent-stripped copy, ae/oe/aa read as ae/o/a).
+ * A cue denied in its clause ("jeg er ikke her" never matches, "det er
+ * ikke lukket i dag"), conditioned ("hvis jeg er her"), tied to a
+ * past/future day ("jeg er her i morgen"), asked as a question ("det er
+ * lukket?") or only almost true ("naesten fremme" reads en route, never
+ * arrived) is not a current update; "hvor er du/i" is the one question
+ * that is itself the cue.
+ */
+const DA_AMOUNT =
+  String.raw`(?:\d{1,3}|(?:en|to|tre|fire|fem|seks|syv|otte|ni)og(?:tyve|tredive|fyrre|halvtreds)|elleve|tolv|tretten|fjorten|femten|seksten|sytten|atten|nitten|tyve|tredive|fyrre|halvtreds|tres|ti|en|et|to|tre|fire|fem|seks|syv|otte|ni)`;
+const DA_ETA_RX = new RegExp(
+  String.raw`\b(?:(?:jeg\s+er\s+der|vi\s+er\s+der|ankommer)\s+om\s+en\s+halv\s+time|om\s+en\s+halv\s+time\s+er\s+(?:jeg|vi)\s+der)\b|\b(?:(?:jeg\s+er\s+der|vi\s+er\s+der|ankommer)\s+om\s+et\s+kvarter|om\s+et\s+kvarter\s+er\s+(?:jeg|vi)\s+der)\b|\b(?:jeg\s+er\s+der|vi\s+er\s+der|jeg\s+ankommer|ankommer)\s+om\s+(?:cirka\s+)?(${DA_AMOUNT})(?:\s+(minut|minutter|time|timer))?\b|\bom\s+(?:cirka\s+)?(${DA_AMOUNT})\s+(minut|minutter|time|timer)\s+(?:er\s+(?:jeg|vi)\s+der|ankommer\s+(?:jeg|vi))\b|(?:^|[,!.]\s*)om\s+(${DA_AMOUNT})\s+(minut|minutter|time|timer)(?=\s*(?:$|[.!]))`,
+  "g",
+);
+const DA_ARRIVAL_CUES: readonly (readonly [ArrivalState, RegExp, boolean?])[] = [
+  ["venue_closed", /\bdet\s+er\s+lukket\b|\bder\s+er\s+lukket\b|\bcafeen\s+er\s+lukket\b|\brestauranten\s+er\s+lukket\b|\bbaren\s+er\s+lukket\b|\ballerede\s+lukket\b|\bikke\s+abent\s+endnu\b|\bdoren\s+er\s+last\b|\blukket\s+i\s+dag\b|\bder\s+star\s+lukket\b/g],
+  ["venue_full", /\bdet\s+er\s+fyldt\b|\bder\s+er\s+fyldt\b|\bhelt\s+fyldt\b|\bder\s+er\s+ingen\s+ledige\s+borde\b|\bingen\s+ledige\s+borde\b|\balle\s+borde\s+er\s+optaget\b|\blang\s+ko\b|\ben\s+times\s+ventetid\b|\bvi\s+skal\s+vente\s+en\s+time\b/g],
+  ["met", /\bvi\s+har\s+fundet\s+hinanden\b|\bjeg\s+har\s+fundet\s+(?:dig|jer)\b|\bjeg\s+er\s+sammen\s+med\s+(?:ham|hende)(?=\s*(?:$|[.,!]|nu\b))|\bvi\s+er\s+sammen\b|\bvi\s+sidder\s+sammen\b|\balle\s+er\s+her\b|\bvi\s+er\s+alle\s+her\b|\bvi\s+er\s+her\s+alle\s+sammen\b/g],
+  ["cannot_find", /\bjeg\s+kan\s+ikke\s+finde\s+(?:dig|jer)\b|\bjeg\s+kan\s+ikke\s+finde\s+indgangen\b|\bjeg\s+kan\s+ikke\s+se\s+(?:dig|jer|nogen)\b|\bjeg\s+leder\s+efter\s+(?:dig|jer)\b|\bvi\s+har\s+ikke\s+fundet\s+hinanden\s+endnu\b|\bjeg\s+har\s+ikke\s+fundet\s+dig\b/g],
+  ["cannot_find", /\bhvor\s+er\s+(?:du|i)\b/g, true],
+  ["seated", /\b(?:jeg|vi)\s+har\s+et\s+bord\b|\bjeg\s+fik\s+et\s+bord\b|\bjeg\s+sidder(?=\s*(?:$|[.,!]|udenfor\b|indenfor\b|her\b|ved\b))|\bvi\s+sidder(?=\s*(?:$|[.,!]|udenfor\b|indenfor\b|her\b|ved\b))|\bjeg\s+har\s+sat\s+mig\b|\bvi\s+har\s+sat\s+os\b/g],
+  ["arrived", /\bjeg\s+er\s+ankommet\b|\bjeg\s+er\s+fremme\b|\bjeg\s+er\s+her\b|\bvi\s+er\s+her\b|\bjeg\s+venter\s+pa\s+(?:dig|jer)\b|\bjeg\s+venter\s+ved\s+indgangen\b|\bjeg\s+star\s+ved\s+indgangen\b|\bjeg\s+er\s+indenfor\b|\bjeg\s+er\s+udenfor\b/g],
+  ["en_route", /\bjeg\s+er\s+pa\s+vej\b|\bvi\s+er\s+pa\s+vej\b|(?:^|[,!.]\s*)pa\s+vej\b|\bnaesten\s+fremme\b|\bnaesten\s+ankommet\b|\bjeg\s+er\s+lige\s+gaet\b|\bjeg\s+sidder\s+i\s+en\s+taxa\b|\bjeg\s+tager\s+en\s+taxa\b|\bjeg\s+kommer\s+nu\b|\bjeg\s+er\s+der\s+snart\b/g],
+];
+const DA_WHOLE_ROSTER_RX = /\balle\s+er\s+her\b|\bvi\s+er\s+alle\s+her\b|\bvi\s+er\s+her\s+alle\s+sammen\b/g;
+const DA_AMOUNT_VALUES: Record<string, number> = {
+  en: 1, et: 1, to: 2, tre: 3, fire: 4, fem: 5, seks: 6, syv: 7,
+  otte: 8, ni: 9, ti: 10, elleve: 11, tolv: 12, tretten: 13,
+  fjorten: 14, femten: 15, seksten: 16, sytten: 17, atten: 18,
+  nitten: 19, tyve: 20, tredive: 30, fyrre: 40, halvtreds: 50, tres: 60,
+};
+
+function danishCueBlocked(da: string, index: number, end: number, allowQuestion: boolean): boolean {
+  const clauseStart = Math.max(
+    da.lastIndexOf(".", index - 1), da.lastIndexOf("!", index - 1),
+    da.lastIndexOf("?", index - 1), da.lastIndexOf(";", index - 1),
+    da.lastIndexOf("\n", index - 1),
+  ) + 1;
+  const before = da.slice(clauseStart, index);
+  const tail = da.slice(end);
+  const clauseEnd = tail.search(/[.!?;\n]/);
+  if (!allowQuestion && clauseEnd >= 0 && tail[clauseEnd] === "?") return true;
+  const cue = da.slice(index, end);
+  const negativeCue = /^(?:ikke\s+abent|der\s+er\s+ingen|ingen\s+ledige|jeg\s+kan\s+ikke|vi\s+har\s+ikke|jeg\s+har\s+ikke)/.test(cue);
+  const lastSegment = before.slice(before.lastIndexOf(",") + 1);
+  if (!negativeCue && /\b(?:ikke|aldrig)\b/.test(lastSegment)) return true;
+  if (/\bnaesten\s*$/.test(lastSegment)) return true;
+  if (/\b(?:han|hun|de)\b/.test(lastSegment)) return true;
+  if (/\bhvis\b/.test(lastSegment)) return true;
+  const day = String.raw`(?:i\s+gar|i\s+forgars|i\s+morgen|i\s+overmorgen|i\s+sidste\s+uge|for\s+nylig)`;
+  if (new RegExp(String.raw`\b${day}\b`).test(lastSegment)) return true;
+  if (new RegExp(String.raw`\b${day}\s*,\s*$`).test(before)) return true;
+  if (new RegExp(String.raw`^\s*,?\s+${day}\b`).test(tail)) return true;
+  return false;
+}
+
+function danishArrivalEta(da: string): number | undefined {
+  for (const match of da.matchAll(DA_ETA_RX)) {
+    if (danishCueBlocked(da, match.index, match.index + match[0].length, false)) continue;
+    if (/halv\s+time/.test(match[0])) return 30;
+    if (/kvarter/.test(match[0])) return 15;
+    const amountText = (match[1] ?? match[3] ?? match[5])!;
+    const unit = match[2] ?? match[4] ?? match[6];
+    if (!unit && !(/\bom\s+\d+$/.test(match[0]) &&
+      /^\s*[.!]*\s*$/.test(da.slice(match.index + match[0].length)))) continue;
+    let amount: number | undefined;
+    if (/^\d+$/.test(amountText)) amount = Number(amountText);
+    else if (DA_AMOUNT_VALUES[amountText] !== undefined) amount = DA_AMOUNT_VALUES[amountText];
+    else {
+      const compound = /^(en|to|tre|fire|fem|seks|syv|otte|ni)og(tyve|tredive|fyrre|halvtreds)$/.exec(amountText);
+      if (compound) amount = DA_AMOUNT_VALUES[compound[1]!]! + DA_AMOUNT_VALUES[compound[2]!]!;
+    }
+    if (!amount) continue;
+    const minutes = unit === "time" || unit === "timer" ? amount * 60 : amount;
+    return Math.min(90, Math.max(1, Math.round(minutes)));
+  }
+  return undefined;
+}
+
+function danishArrival(t: string): { state: ArrivalState; etaMinutes?: number; wholeRoster?: boolean } | undefined {
+  const da = t.replace(/æ/g, "ae").replace(/ø/g, "o").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  for (const [state, cue, allowQuestion] of DA_ARRIVAL_CUES) {
+    for (const match of da.matchAll(cue)) {
+      if (danishCueBlocked(da, match.index, match.index + match[0].length, allowQuestion ?? false)) continue;
+      if (state === "met") {
+        const wholeRoster = [...da.matchAll(DA_WHOLE_ROSTER_RX)]
+          .some(m => !danishCueBlocked(da, m.index, m.index + m[0].length, false));
+        return { state, wholeRoster };
+      }
+      return state === "en_route" ? { state, etaMinutes: danishArrivalEta(da) } : { state };
+    }
+  }
+  for (const match of da.matchAll(DA_WHOLE_ROSTER_RX)) {
+    if (!danishCueBlocked(da, match.index, match.index + match[0].length, false)) {
+      return { state: "met", wholeRoster: true };
+    }
+  }
+  const etaMinutes = danishArrivalEta(da);
+  if (etaMinutes !== undefined) return { state: "en_route", etaMinutes };
+  return undefined;
+}
+
+/**
+ * Norwegian arrival cues, one table per state, read in the same
+ * priority order as the English grammar below (venue, met,
+ * cannot-find, seated, arrived, en route), mirroring the
+ * Spanish/Portuguese arrival tables. "jeg har ankommet", "jeg er
+ * fremme", "jeg er her", "jeg er pa vei", "jeg er der om ti minutter",
+ * "jeg finner deg ikke", "hvor er du", "vi har funnet hverandre", "jeg
+ * har et bord", "det er stengt" and "det er fullt" read as their
+ * English equivalents instead of falling through. Cues are
+ * first-person or impersonal venue reports, diacritics optional as
+ * typed (matched on an accent-stripped copy, ae/oe/aa read as ae/o/a).
+ * A cue denied in its clause ("jeg er ikke her" never matches, "det er
+ * ikke stengt i dag"), conditioned ("hvis jeg er her"), tied to a
+ * past/future day ("jeg er her i morgen"), asked as a question ("det er
+ * stengt?") or only almost true ("nesten fremme" reads en route, never
+ * arrived) is not a current update; "hvor er du/dere" is the one
+ * question that is itself the cue.
+ */
+const NO_AMOUNT =
+  String.raw`(?:\d{1,3}|(?:tjue|tretti|forti|femti)(?:en|to|tre|fire|fem|seks|sju|syv|atte|ni)|elleve|tolv|tretten|fjorten|femten|seksten|sytten|atten|nitten|tjue|tretti|forti|femti|seksti|ti|ett|en|et|to|tre|fire|fem|seks|sju|syv|atte|ni)`;
+const NO_ETA_RX = new RegExp(
+  String.raw`\b(?:(?:jeg\s+er\s+der|vi\s+er\s+der|ankommer)\s+om\s+(?:en\s+halvtime|en\s+halv\s+time)|om\s+(?:en\s+halvtime|en\s+halv\s+time)\s+er\s+(?:jeg|vi)\s+der)\b|\b(?:(?:jeg\s+er\s+der|vi\s+er\s+der|ankommer)\s+om\s+et\s+kvarter|om\s+et\s+kvarter\s+er\s+(?:jeg|vi)\s+der)\b|\b(?:jeg\s+er\s+der|vi\s+er\s+der|jeg\s+ankommer|ankommer)\s+om\s+(?:cirka\s+)?(${NO_AMOUNT})(?:\s+(minutt|minutter|time|timer))?\b|\bom\s+(?:cirka\s+)?(${NO_AMOUNT})\s+(minutt|minutter|time|timer)\s+(?:er\s+(?:jeg|vi)\s+der|ankommer\s+(?:jeg|vi))\b|(?:^|[,!.]\s*)om\s+(${NO_AMOUNT})\s+(minutt|minutter|time|timer)(?=\s*(?:$|[.!]))`,
+  "g",
+);
+const NO_ARRIVAL_CUES: readonly (readonly [ArrivalState, RegExp, boolean?])[] = [
+  ["venue_closed", /\bdet\s+er\s+stengt\b|\bdet\s+er\s+lukket\b|\bkafeen\s+er\s+stengt\b|\brestauranten\s+er\s+stengt\b|\bbaren\s+er\s+stengt\b|\ballerede\s+stengt\b|\bikke\s+apent\s+enna\b|\bdoren\s+er\s+last\b|\bstengt\s+i\s+dag\b|\bdet\s+star\s+stengt\b/g],
+  ["venue_full", /\bdet\s+er\s+fullt\b|\bhelt\s+fullt\b|\bingen\s+ledige\s+bord\b|\balle\s+bord\s+er\s+opptatt\b|\blang\s+ko\b|\ben\s+times\s+ventetid\b|\bvi\s+ma\s+vente\s+en\s+time\b/g],
+  ["met", /\bvi\s+har\s+funnet\s+hverandre\b|\bjeg\s+har\s+funnet\s+(?:deg|dere)\b|\bjeg\s+er\s+sammen\s+med\s+(?:ham|henne)(?=\s*(?:$|[.,!]|na\b))|\bvi\s+er\s+sammen\b|\bvi\s+sitter\s+sammen\b|\balle\s+er\s+her\b|\bvi\s+er\s+alle\s+her\b|\bvi\s+er\s+her\s+alle\s+sammen\b/g],
+  ["cannot_find", /\bjeg\s+finner\s+(?:deg|dere)\s+ikke\b|\bjeg\s+kan\s+ikke\s+finne\s+(?:deg|dere)\b|\bjeg\s+finner\s+ikke\s+inngangen\b|\bjeg\s+ser\s+(?:deg|dere)\s+ikke\b|\bjeg\s+kan\s+ikke\s+se\s+(?:deg|dere)\b|\bjeg\s+ser\s+ingen\b|\bjeg\s+leter\s+etter\s+(?:deg|dere)\b|\bvi\s+har\s+ikke\s+funnet\s+hverandre\s+enna\b|\bjeg\s+har\s+ikke\s+funnet\s+deg\b/g],
+  ["cannot_find", /\bhvor\s+er\s+(?:du|dere)\b/g, true],
+  ["seated", /\b(?:jeg|vi)\s+har\s+et\s+bord\b|\bjeg\s+fikk\s+et\s+bord\b|\bjeg\s+sitter(?=\s*(?:$|[.,!]|ute\b|inne\b|her\b|ved\b))|\bvi\s+sitter(?=\s*(?:$|[.,!]|ute\b|inne\b|her\b|ved\b))|\bjeg\s+har\s+satt\s+meg\b|\bvi\s+har\s+satt\s+oss\b/g],
+  ["arrived", /\bjeg\s+har\s+ankommet\b|\bjeg\s+er\s+fremme\b|\bjeg\s+er\s+framme\b|\bjeg\s+er\s+her\b|\bvi\s+er\s+her\b|\bjeg\s+venter\s+pa\s+(?:deg|dere)\b|\bjeg\s+venter\s+ved\s+inngangen\b|\bjeg\s+star\s+ved\s+inngangen\b|\bjeg\s+er\s+inne\b|\bjeg\s+er\s+ute\b/g],
+  ["en_route", /\bjeg\s+er\s+pa\s+vei\b|\bvi\s+er\s+pa\s+vei\b|(?:^|[,!.]\s*)pa\s+vei\b|\bnesten\s+fremme\b|\bnesten\s+ankommet\b|\bakkurat\s+dratt\b|\bnettopp\s+dratt\b|\bjeg\s+sitter\s+i\s+en\s+taxi\b|\bjeg\s+tar\s+en\s+(?:taxi|drosje)\b|\bjeg\s+kommer\s+na\b|\bjeg\s+er\s+der\s+snart\b/g],
+];
+const NO_WHOLE_ROSTER_RX = /\balle\s+er\s+her\b|\bvi\s+er\s+alle\s+her\b|\bvi\s+er\s+her\s+alle\s+sammen\b/g;
+const NO_AMOUNT_VALUES: Record<string, number> = {
+  en: 1, et: 1, ett: 1, to: 2, tre: 3, fire: 4, fem: 5, seks: 6,
+  sju: 7, syv: 7, atte: 8, ni: 9, ti: 10, elleve: 11, tolv: 12,
+  tretten: 13, fjorten: 14, femten: 15, seksten: 16, sytten: 17,
+  atten: 18, nitten: 19, tjue: 20, tretti: 30, forti: 40, femti: 50,
+  seksti: 60,
+};
+
+function norwegianCueBlocked(no: string, index: number, end: number, allowQuestion: boolean): boolean {
+  const clauseStart = Math.max(
+    no.lastIndexOf(".", index - 1), no.lastIndexOf("!", index - 1),
+    no.lastIndexOf("?", index - 1), no.lastIndexOf(";", index - 1),
+    no.lastIndexOf("\n", index - 1),
+  ) + 1;
+  const before = no.slice(clauseStart, index);
+  const tail = no.slice(end);
+  const clauseEnd = tail.search(/[.!?;\n]/);
+  if (!allowQuestion && clauseEnd >= 0 && tail[clauseEnd] === "?") return true;
+  const cue = no.slice(index, end);
+  const negativeCue = /^(?:ikke\s+apent|ingen\s+ledige|jeg\s+finner\s+(?:deg|dere)\s+ikke|jeg\s+kan\s+ikke|jeg\s+finner\s+ikke|jeg\s+ser\s+(?:deg|dere)\s+ikke|jeg\s+ser\s+ingen|vi\s+har\s+ikke|jeg\s+har\s+ikke)/.test(cue);
+  const lastSegment = before.slice(before.lastIndexOf(",") + 1);
+  if (!negativeCue && /\b(?:ikke|aldri)\b/.test(lastSegment)) return true;
+  if (/\bnesten\s*$/.test(lastSegment)) return true;
+  if (/\b(?:han|hun|de)\b/.test(lastSegment)) return true;
+  if (/\bhvis\b/.test(lastSegment)) return true;
+  const day = String.raw`(?:i\s+gar|i\s+forgars|i\s+morgen|i\s+overmorgen|forrige\s+uke|nylig)`;
+  if (new RegExp(String.raw`\b${day}\b`).test(lastSegment)) return true;
+  if (new RegExp(String.raw`\b${day}\s*,\s*$`).test(before)) return true;
+  if (new RegExp(String.raw`^\s*,?\s+${day}\b`).test(tail)) return true;
+  return false;
+}
+
+function norwegianArrivalEta(no: string): number | undefined {
+  for (const match of no.matchAll(NO_ETA_RX)) {
+    if (norwegianCueBlocked(no, match.index, match.index + match[0].length, false)) continue;
+    if (/halvtime|halv\s+time/.test(match[0])) return 30;
+    if (/kvarter/.test(match[0])) return 15;
+    const amountText = (match[1] ?? match[3] ?? match[5])!;
+    const unit = match[2] ?? match[4] ?? match[6];
+    if (!unit && !(/\bom\s+\d+$/.test(match[0]) &&
+      /^\s*[.!]*\s*$/.test(no.slice(match.index + match[0].length)))) continue;
+    let amount: number | undefined;
+    if (/^\d+$/.test(amountText)) amount = Number(amountText);
+    else if (NO_AMOUNT_VALUES[amountText] !== undefined) amount = NO_AMOUNT_VALUES[amountText];
+    else {
+      const compound = /^(tjue|tretti|forti|femti)(en|to|tre|fire|fem|seks|sju|syv|atte|ni)$/.exec(amountText);
+      if (compound) amount = NO_AMOUNT_VALUES[compound[1]!]! + NO_AMOUNT_VALUES[compound[2]!]!;
+    }
+    if (!amount) continue;
+    const minutes = unit === "time" || unit === "timer" ? amount * 60 : amount;
+    return Math.min(90, Math.max(1, Math.round(minutes)));
+  }
+  return undefined;
+}
+
+function norwegianArrival(t: string): { state: ArrivalState; etaMinutes?: number; wholeRoster?: boolean } | undefined {
+  const no = t.replace(/æ/g, "ae").replace(/ø/g, "o").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  for (const [state, cue, allowQuestion] of NO_ARRIVAL_CUES) {
+    for (const match of no.matchAll(cue)) {
+      if (norwegianCueBlocked(no, match.index, match.index + match[0].length, allowQuestion ?? false)) continue;
+      if (state === "met") {
+        const wholeRoster = [...no.matchAll(NO_WHOLE_ROSTER_RX)]
+          .some(m => !norwegianCueBlocked(no, m.index, m.index + m[0].length, false));
+        return { state, wholeRoster };
+      }
+      return state === "en_route" ? { state, etaMinutes: norwegianArrivalEta(no) } : { state };
+    }
+  }
+  for (const match of no.matchAll(NO_WHOLE_ROSTER_RX)) {
+    if (!norwegianCueBlocked(no, match.index, match.index + match[0].length, false)) {
+      return { state: "met", wholeRoster: true };
+    }
+  }
+  const etaMinutes = norwegianArrivalEta(no);
+  if (etaMinutes !== undefined) return { state: "en_route", etaMinutes };
+  return undefined;
+}
+
 export function parseArrivalText(body: string, lastNames: readonly string[] = []): ParsedArrival | undefined {
   const raw = body.trim();
   if (!raw) return undefined;
   const cleanedRaw = sanitizeArrivalCue(raw, lastNames);
   const t = normalizeArrivalWords(normalizeArrivalText(raw));
+  const daArrival = danishArrival(t);
+  const noArrival = norwegianArrival(t);
 
-  const wholeRosterMet = /^(?:(?:(?:i|we)\s+)?found\s+everyone|(?:we(?:'re|\s+are)\s+)?all\s+here\s+together|we\s+all\s+found\s+each\s+other|(?:we'?re|we\s+are)\s+all\s+here|every(?:one|body)(?:'s|\s+is)\s+here)[.!]*$/.test(t);
+  const wholeRosterMet = daArrival?.wholeRoster === true || noArrival?.wholeRoster === true || /^(?:(?:(?:i|we)\s+)?found\s+everyone|(?:we(?:'re|\s+are)\s+)?all\s+here\s+together|we\s+all\s+found\s+each\s+other|(?:we'?re|we\s+are)\s+all\s+here|every(?:one|body)(?:'s|\s+is)\s+here)[.!]*$/.test(t);
   let state: ArrivalState | undefined;
   let etaCue: RegExpExecArray | null = null;
   if (
+    daArrival?.state === "venue_closed" || noArrival?.state === "venue_closed" ||
     hasCurrentVenueCue(t, /\b(?:(?:it'?s|it is|(?:the\s+)?(?:place|spot|venue|cafe|coffee\s+shop|bar|restaurant|bakery|brewery|shop|store|park)\s+(?:is|was)|they(?:'re| are))\s+(?:permanently\s+|temporarily\s+)?(?:closed(?:\s+early|\s+today|\s+down)?|shut(?!\s+(?:out|up)\b)(?:\s*down)?|shuttered|locked\s*up|boarded\s*up|not\s+open)|they\s+(?:permanently\s+|temporarily\s+)?(?:closed(?:\s+early|\s+today|\s+down)?|shut\s*down|shuttered|locked\s*up|boarded\s*up|not\s+open))\b|\b(?:closed\s+(?:for\s+a\s+private\s+event|early|today)|doors?\s+(?:are|is)\s+locked|sign\s+says\s+closed|boarded\s*up)\b/g)
   ) {
     state = "venue_closed";
   } else if (
+    daArrival?.state === "venue_full" || noArrival?.state === "venue_full" ||
     hasCurrentVenueCue(t, /\b(?:(?:it'?s|it is|(?:the\s+)?(?:place|spot|venue|cafe|coffee\s+shop|bar|restaurant|bakery|brewery|shop|patio|room)\s+(?:is|was)|they(?:'re| are))\s+(?:completely\s+|totally\s+|super\s+|way\s+too\s+|too\s+)?(?:full|packed|at\s+capacity|over\s+capacity|sold\s+out|crowded\s+out)|no\s+(?:tables?|seats?|seating|space|room)\s+(?:left|available|open)|(?:long|huge|crazy|\d+\s*(?:min|mins|minute|minutes|hour|hours)|hour)\s+wait(?:\s+for\s+a\s+table)?|line\s+(?:is\s+)?(?:out\s+the\s+door|around\s+the\s+block|crazy)|fully\s+booked|packed\s+out|at\s+capacity)\b/g)
   ) {
     state = "venue_full";
   } else if (
-    wholeRosterMet || /^(?:i'?m|i\s+am)\s+with\s+you[.!]*$/.test(t) ||
+    wholeRosterMet || daArrival?.state === "met" || noArrival?.state === "met" || /^(?:i'?m|i\s+am)\s+with\s+you[.!]*$/.test(t) ||
     arrivalCue(t, /\b(?:found\s+(?:each\s+other|them|him|her|everyone|the\s+group|you)|spotted\s+(?:them|him|her|you|everyone)|we\s+met|we'?re\s+together|i'?m\s+with\s+(?:them|him|her)|im\s+with\s+(?:them|him|her)|i\s+see\s+(?:them|him|her|you|everyone)|met\s+up|all\s+here\s+together|sitting\s+together|(?:i'?m\s+|im\s+)?with\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b)[a-z][a-z'-]+\s+now|sitting\s+with\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b)[a-z][a-z'-]+|(?:found|met)\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b|out\b|it\b|seats?\b|table\b|booth\b|spot\b|parking\b)[a-z][a-z'-]+(?:\s+now)?(?=\s*(?:$|[.,!?;])))\b/)
   ) {
     state = "met";
   } else if (
+    daArrival?.state === "cannot_find" || noArrival?.state === "cannot_find" ||
     /\b(?:(?:can'?t|cannot|can\s+not)\s+(?:find|(?:spot|see)\s+(?:you|u|them|him|her|anyone|everyone|the\s+group))|(?:don'?t|didn'?t)\s+see\s+(?:you|u|them|him|her|anyone)|(?:haven'?t|hasn'?t|didn'?t)\s+(?:(?:actually|yet|really|still|just|even|quite)\s+)?(?:found|spotted|seen|met)\s+(?:them|him|her|you|everyone|anyone|each\s+other|up|the\s+group)|where\s+(?:are|r)\s+(?:you|u|y'?all|everyone)|looking\s+for\s+(?:you|u|them|him|her|everyone)|which\s+(?:entrance|table|door)|lost\s+trying\s+to\s+find)\b/.test(
       t,
     )
   ) {
     state = "cannot_find";
   } else if (
+    daArrival?.state === "seated" || noArrival?.state === "seated" ||
     arrivalCue(t, /\b(?:seated|got\s+(?:us\s+)?(?:a\s+(?:table|booth|spot|seat)|seats?)|grabbed\s+(?:a\s+(?:table|booth|seat)|seats?)|at\s+a\s+(?:table|booth)|sitting\s+(?:at|by|near|on|outside|inside)|saved\s+(?:(?:you|us)\s+)?(?:a\s+(?:table|seat)|seats?)|found\s+(?:a\s+(?:table|booth|spot|seat)|seats?))\b/)
   ) {
     state = "seated";
   } else if (
+    daArrival?.state === "arrived" || noArrival?.state === "arrived" ||
     /^\s*here[.!?\s]*$/.test(t) ||
     /^(?:(?:i'?m|i\s+am)\s+(?:inside|indoors)|(?:i\s+)?just\s+got\s+in)(?:\s+now)?[.!]*$/.test(t) ||
     arrivalCue(t, /\b(?:i'?m\s+(?:here|outside|out\s+front)|im\s+(?:here|outside|out\s+front)|i\s+am\s+(?:here|outside|out\s+front)|just\s+(?:arrived|got\s+here|walked\s+in|pulled\s+up|made\s+it)|made\s+it|here\s+now|i\s+arrived|waiting\s+(?:by|at|outside|inside|near|out\s+front)|standing\s+(?:by|at|outside|inside|near|out\s+front)|at\s+the\s+(?:entrance|door|bar|patio))\b/) ||
@@ -426,11 +657,13 @@ export function parseArrivalText(body: string, lastNames: readonly string[] = []
       }
     }
     if (etaCue) state = late ? "late" : "en_route";
+    else if (daArrival?.state === "en_route" || noArrival?.state === "en_route") state = "en_route";
   }
 
   if (!state) return undefined;
 
-  const etaMinutes = arrivalEtaMinutes(t, etaCue);
+  const etaMinutes = arrivalEtaMinutes(t, etaCue) ??
+    (state === "en_route" ? daArrival?.etaMinutes ?? noArrival?.etaMinutes : undefined);
   const outfitMatch = OUTFIT_RX.exec(cleanedRaw) ?? OUTFIT_UNCOLORED_RX.exec(cleanedRaw);
   const safeOutfitCue = outfitMatch ? sanitizeArrivalCue(outfitMatch[1]!, lastNames) : undefined;
   const landmarkMatch = LANDMARK_RX.exec(cleanedRaw);
