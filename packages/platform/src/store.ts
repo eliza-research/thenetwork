@@ -627,7 +627,8 @@ export class MemoryPeopleStore implements PeopleStore {
 
   async putSession(s: Session) {
     const phone = s.personId === null ? this.phones.get(s.e164) : undefined;
-    this.sessions.set(s.tokenHash, unboundSessionTakesNewPerson(phone !== undefined, true) && phone ? { ...s, personId: phone.personId } : { ...s });
+    const bindable = phone !== undefined && phone.hold === null && this.people.get(phone.personId)?.deletedAt === null;
+    this.sessions.set(s.tokenHash, unboundSessionTakesNewPerson(bindable, true) && phone ? { ...s, personId: phone.personId } : { ...s });
   }
   async getSession(tokenHash: string) { const s = this.sessions.get(tokenHash); return s && { ...s }; }
   async revokeSession(tokenHash: string, at: number) { const s = this.sessions.get(tokenHash); if (s) s.revokedAt = s.revokedAt === null ? at : Math.min(s.revokedAt, at); }

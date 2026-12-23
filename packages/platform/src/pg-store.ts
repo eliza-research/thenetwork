@@ -836,7 +836,9 @@ export class PgPeopleStore implements PeopleStore {
     if (s.personId !== null) return this.insertSession(s, this.sql);
     await this.sql.begin(async tx => {
       await lockPhoneBinding(tx, s.e164);
-      const [phone] = await tx<{ person_id: string }[]>`select person_id from platform.phone_identities where e164 = ${s.e164}`;
+      const [phone] = await tx<{ person_id: string }[]>`select ph.person_id from platform.phone_identities ph
+        join platform.people p on p.id = ph.person_id and p.deleted_at is null
+        where ph.e164 = ${s.e164} and ph.hold is null`;
       await this.insertSession(unboundSessionTakesNewPerson(phone !== undefined, true) && phone ? { ...s, personId: phone.person_id } : s, tx);
     });
   }
