@@ -63,7 +63,7 @@ const NEGATED_DEALBREAKER_RE = /\b(?:not|no|never|isn['’]?t|wasn['’]?t|aren[
 const DEALBREAKER_AFTER_TAG_RE = /^\s*,\s*(?:it|that)(?:['’]s|\s+is)\s+a\s+deal[ -]?breaker(?:\s+for\s+me)?\s*(?:,|$)/i;
 const SEEK_RE = /\b(?:looking\s+for|seeking|iso|in\s+search\s+of|want|wants|wanting|need|needs|needing|hoping\s+to\s+find|learning|practicing|prefer|ideally)\b/i;
 const OFFER_RE = /\b(?:offering|offer|subletting|renting\s+out|selling|giving\s+away|i\s+teach|i\s+play|i\s+build|i\s+fix|available\s+for)\b/i;
-const HIRING_RE = /\bhiring\b/i;
+const HIRING_RE = /\bhiring\b(?!\s+(?:manager|team)\b)/i;
 const THIRD_PARTY_RE = /\b(?:my\s+(?:friend|sister|brother|mom|dad|coworker|ex)|(?:she|he|they)\s+(?:said|says|told|loves?|likes?|wants?))\b/i;
 const SELF_TAG_RE = /^(?:i(?:'m| am) (?:into|learning|practicing)|i (?:(?:really|often|usually|never|don't|do not) )?(?:go|play|speak|love|enjoy|like|prefer|want|need|hate|avoid)) /;
 const LANGUAGE_REMOVAL_RE = /\b(?:(?:stopped|quit|no longer|don'?t|do not|doesn'?t|never)\s+(?:speak|speaks|speaking)|used\s+to\s+(?:speak|speaking)|formerly\s+(?:spoke|speaking))\b/i;
@@ -80,15 +80,15 @@ const SELF_AVOIDANCE_TAGS = new Set([
 function defaultPolarityFor(facet: TagFacetSlug, target: AliasTarget, beforeText: string, negationText: string = beforeText): TagPolarity {
   if (NEGATION_RE.test(negationText)) return "avoids";
   if (target.defaultPolarity) return target.defaultPolarity;
+  if (OFFER_RE.test(beforeText)) {
+    return facet === "skill" || facet === "service_type" || facet === "job_type" || facet === "gig_type" || facet === "housing_type" || facet === "rental_category"
+      ? "offers"
+      : "has";
+  }
   if (HIRING_RE.test(beforeText)) {
     if (facet === "job_type") return "offers";
     return facet === "skill" || facet === "service_type" || facet === "gig_type" || facet === "housing_type" || facet === "rental_category"
       ? "seeks"
-      : "has";
-  }
-  if (OFFER_RE.test(beforeText)) {
-    return facet === "skill" || facet === "service_type" || facet === "job_type" || facet === "gig_type" || facet === "housing_type" || facet === "rental_category"
-      ? "offers"
       : "has";
   }
   if (SEEK_RE.test(beforeText)) {
