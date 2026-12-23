@@ -32,6 +32,9 @@ describe("simplified adult onboarding: birth year, zip code, domain prefix, and 
     expect(zipHomeOf("10012")).toEqual({ city: "nyc", neighborhood: "SoHo / NoHo", zip: "10012" });
     expect(zipHomeOf("zip 94107")).toEqual({ city: "sf", neighborhood: "Potrero Hill / Dogpatch", zip: "94107" });
     expect(zipHomeOf("94558")).toEqual({ city: "sf", zip: "94558" }); // Napa / North Bay
+    expect(zipHomeOf("95112")).toEqual({ city: "sf", zip: "95112" }); // San Jose, a METRO_SUBURBS name
+    expect(zipHomeOf("95050")).toEqual({ city: "sf", zip: "95050" }); // Santa Clara / South Bay
+    expect(zipHomeOf("95476")).toEqual({ city: "sf", zip: "95476" }); // Sonoma, a METRO_SUBURBS name
     expect(zipHomeOf("90210")).toMatchObject({ city: "la", zip: "90210" });
     expect(zipHomeOf("60614")).toMatchObject({ city: "chicago", zip: "60614" });
     expect(zipHomeOf("33131")).toMatchObject({ city: "miami", zip: "33131" });
