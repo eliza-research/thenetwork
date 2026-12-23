@@ -917,6 +917,17 @@ function namedDaySlots(text: string): Slot[] {
     for (const m of blanked.matchAll(rx)) toks.push({ at: m.index, end: m.index + m[0].length, part });
   }
   toks.sort((a, b) => a.at - b.at);
+  for (let i = 0; i + 1 < toks.length; i++) {
+    const from = toks[i]!, to = toks[i + 1]!;
+    if (from.day === undefined || to.day === undefined) continue;
+    if (!/^\.?\s*(?:[-–—]|to|through|thru)\s*$/i.test(blanked.slice(from.end, to.at))) continue;
+    const expanded: Tok[] = [];
+    for (let d = (from.day + 1) % 7; d !== to.day; d = (d + 1) % 7) {
+      expanded.push({ at: from.end, end: from.end, day: d });
+    }
+    toks.splice(i + 1, 0, ...expanded);
+    i += expanded.length;
+  }
   const partsByDay = new Map<number, Set<string>>();
   const bare = new Set<number>();
   const apply = (days: number[], part: string) => days.forEach(d => (partsByDay.get(d) ?? partsByDay.set(d, new Set()).get(d)!).add(part));
@@ -988,7 +999,11 @@ function slotsIn(text: string): Slot[] {
 }
 function readFree(t: string, asked: OnboardField | undefined): { add: Cand<Slot>[]; remove: Slot[] } {
   const add: Cand<Slot>[] = [], remove: Slot[] = [];
-  for (const s of sentences(t)) {
+  const dayName = String.raw`(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun|monday|tuesday|wednesday|thursday|friday|saturday|sunday)`;
+  const normalized = t
+    .replace(new RegExp(String.raw`\b(${dayName})\.(?=\s*(?:[-–—]|\b(?:to|through|thru)\b))`, "gi"), "$1 ")
+    .replace(new RegExp(String.raw`(?<=(?:[-–—]|\b(?:to|through|thru)\b)\s*${dayName})\.`, "gi"), " ");
+  for (const s of sentences(normalized)) {
     let off = 0;
     for (const clause of s.text.split(/\b(?:so|while|whereas)\b/)) {
       const at = s.start + s.text.indexOf(clause, off);
