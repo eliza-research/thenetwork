@@ -185,3 +185,10 @@ test("a funeral director gig reads as event_staff like an usher gig", () => {
   expect(parseGigPosting("post a gig: need a director in Brooklyn, $50/hr").category).toBe(undefined);
   expect(parseGigPosting("post a gig: need a funeral home in Brooklyn, $50/hr").category).toBe(undefined);
 });
+
+test("funeral director singular class and onsite refusal", () => {
+  expect(parseGigPosting("post a gig: need a funeral director class in Brooklyn, $50/hr").category).toBe(undefined);
+  expect(parseGigPosting("post a gig: need funeral directing class in Brooklyn, $50/hr").category).toBe(undefined);
+  expect(parseGigPosting("post a gig: three funeral directors onsite aren't needed").category).toBe(undefined);
+  expect(parseGigPosting("post a gig: three funeral directors onsite aren't needed").slots).toBe(undefined);
+});
