@@ -107,7 +107,7 @@ describe.skipIf(!pgAvailable)("staff photo-relay endpoints enforce app-scoped sa
         feedbackFrom: [],
         tags: [],
         replacements: 0,
-      } as NetworkState["opps"][number]);
+      } as unknown as NetworkState["opps"][number]);
       n.importState(st);
     });
 
