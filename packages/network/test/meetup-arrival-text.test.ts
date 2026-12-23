@@ -131,4 +131,15 @@ describe("sanitizeArrivalCue handles", () => {
     expect(sanitizeArrivalCue("wearing a red jacket")).toBe("wearing a red jacket");
     expect(sanitizeArrivalCue("email me john@example.com by the door")).not.toContain("john@example.com");
   });
+
+  test("strips accented last names with Unicode word boundaries without carving longer names", () => {
+    expect(sanitizeArrivalCue("by the door, José", ["José"])).toBe("by the door,");
+    expect(sanitizeArrivalCue("by the bar Öztürk", ["Öztürk"])).toBe("by the bar");
+    expect(sanitizeArrivalCue("by the bar öztürk", ["Öztürk"])).toBe("by the bar");
+    expect(sanitizeArrivalCue("by the door, Jose\u0301", ["José"])).toBe("by the door,");
+    expect(sanitizeArrivalCue("by the door, Ångström", ["Ångström"])).toBe("by the door,");
+    expect(sanitizeArrivalCue("by the door Joséson", ["José"])).toBe("by the door Joséson");
+    expect(sanitizeArrivalCue("by the bar McÖztürk", ["Öztürk"])).toBe("by the bar McÖztürk");
+    expect(sanitizeArrivalCue("by the door Chenoweth", ["Chen"])).toBe("by the door Chenoweth");
+  });
 });
