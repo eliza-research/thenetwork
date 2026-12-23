@@ -361,39 +361,282 @@ function arrivalCue(t: string, pattern: RegExp): boolean {
   return arrivalCueMatch(t, pattern) !== null;
 }
 
+/**
+ * Welsh arrival cues, one table per state, read in the same
+ * priority order as the English grammar below (venue, met,
+ * cannot-find, seated, arrived, en route), mirroring the
+ * Spanish/Portuguese arrival tables. "dwi wedi cyrraedd",
+ * "dwi yma", "dwi ar y ffordd", "mewn deg munud", "dwi ddim
+ * yn gallu dod o hyd i ti", "ble wyt ti", "dwi wedi dod o
+ * hyd i ti", "dwi wedi cael bwrdd", "mae'r lle ar gau" and
+ * "mae'n llawn" read as their English equivalents instead of
+ * falling through. Cues are first-person or impersonal venue
+ * reports. A cue denied in its clause ("dydw i ddim yma"
+ * never matches, "mae'r lle ddim ar gau heddiw"), conditioned
+ * ("os dwi yma"), tied to a past/future day ("dwi yma
+ * yfory"), asked as a question ("mae'r lle ar gau?") or only
+ * almost true ("bron a chyrraedd" reads en route, never
+ * arrived) is not a current update; "ble wyt ti/ydych chi"
+ * is the one question that is itself the cue.
+ */
+const CY_AMOUNT =
+  String.raw`(?:\d{1,3}|(?:un|dau|tri|pedwar|pump|chwech|saith|wyth|naw|deg)\s+ar\s+(?:ddeg|hugain)|hanner\s+cant|deuddeg|pymtheg|ugain|deugain|trigain|deg|naw|wyth|saith|chwech|chwe|pump|pum|pedwar|pedair|tri|tair|dau|dwy|un)`;
+const CY_ETA_RX = new RegExp(
+  String.raw`\bmewn\s+hanner\s+awr\b|\bhanner\s+awr\s+arall\b|\bmewn\s+awr\b|\bmewn\s+(?:${CY_AMOUNT})\s+(?:munud|awr)\b|(?:^|[,!.]\s*)(?:${CY_AMOUNT})\s+munud\s+arall(?=\s*(?:$|[.!]))`,
+  "g",
+);
+const CY_ARRIVAL_CUES: readonly (readonly [ArrivalState, RegExp, boolean?])[] = [
+  ["venue_closed", /\bmae'r\s+lle\s+ar\s+gau\b|\bmae'r\s+caffi\s+ar\s+gau\b|\bmae'r\s+bwyty\s+ar\s+gau\b|\bmae'r\s+dafarn\s+ar\s+gau\b|\bmae'r\s+drws\s+wedi'i\s+gloi\b|\bmae\s+ar\s+gau\b|\bwedi\s+cau\b|\bheb\s+agor\s+eto\b|\bar\s+gau\s+heddiw\b|\barwydd\s+yn\s+dweud\s+ar\s+gau\b|\bar\s+gau\b/g],
+  ["venue_full", /\bmae'n\s+llawn\s+dop\b|\bmae'n\s+llawn\b|\bdim\s+byrddau\s+rhydd\b|\bpob\s+bwrdd\s+wedi'i\s+archebu\b|\bciw\s+hir\b|\bmae'n\s+rhaid\s+aros\s+awr\b|\brhaid\s+aros\s+awr\b/g],
+  ["met", /\bdwi\s+wedi\s+dod\s+o\s+hyd\s+i\s+ti\b|\bwedi\s+dod\s+o\s+hyd\s+i\s+ti\b|\bdwi\s+gyda\s+ti\b|\bry'n\s+ni\s+gyda'n\s+gilydd\b|\beistedd\s+gyda'n\s+gilydd\b|\bmae\s+pawb\s+yma\b|\bpawb\s+wedi\s+cyrraedd\b|\bry'n\s+ni\s+i\s+gyd\s+yma\b/g],
+  ["cannot_find", /\bdwi\s+ddim\s+yn\s+gallu\s+dod\s+o\s+hyd\s+i'r\s+fynedfa\b|\bdwi\s+ddim\s+yn\s+gallu\s+dod\s+o\s+hyd\s+i\s+ti\b|\balla\s+i\s+ddim\s+dod\s+o\s+hyd\s+i\s+ti\b|\bdwi\s+ddim\s+yn\s+dy\s+weld\s+di\b|\bdwi\s+ddim\s+yn\s+gweld\s+neb\b|\bdwi'n\s+chwilio\s+amdanat\s+ti\b/g],
+  ["cannot_find", /\bble\s+wyt\s+ti\b|\bble\s+ydych\s+chi\b/g, true],
+  ["seated", /\bdwi\s+wedi\s+cael\s+bwrdd\b|\bmae\s+gennym\s+ni\s+fwrdd\b|\bmae\s+gennyn\s+ni\s+fwrdd\b|\bdwi'n\s+eistedd(?=\s*(?:$|[.,!]|tu\s+allan\b|tu\s+mewn\b|yma\b))|\bry'n\s+ni'n\s+eistedd\s+tu\s+allan\b|\bry'n\s+ni'n\s+eistedd\b/g],
+  ["arrived", /\bdwi\s+wedi\s+cyrraedd\b|\bry'n\s+ni\s+wedi\s+cyrraedd\b|\bdwi\s+yma\b|\bdw\s+i\s+yma\b|\bry'n\s+ni\s+yma\b|\bdwi'n\s+aros\s+amdanat\s+ti\b|\bdwi\s+wrth\s+y\s+fynedfa\b|\bdwi\s+tu\s+mewn\b|\bdwi\s+tu\s+allan\b/g],
+  ["en_route", /\bdwi\s+ar\s+y\s+ffordd\b|\bry'n\s+ni\s+ar\s+y\s+ffordd\b|\bbron\s+a\s+chyrraedd\b|\bbron\s+yna\b|\bbron\s+wedi\s+cyrraedd\b|\bdwi\s+newydd\s+adael\b|\bdwi\s+yn\s+y\s+tacsi\b|\bwedi\s+cael\s+tacsi\b|\bbydda\s+i\s+yno'n\s+fuan\b|\bdwi'n\s+dod\b/g],
+];
+const CY_WHOLE_ROSTER_RX = /\bmae\s+pawb\s+yma\b|\bpawb\s+wedi\s+cyrraedd\b|\bry'n\s+ni\s+i\s+gyd\s+yma\b/g;
+const CY_AMOUNT_VALUES: Record<string, number> = {
+  un: 1, dau: 2, dwy: 2, tri: 3, tair: 3, pedwar: 4, pedair: 4,
+  pump: 5, pum: 5, chwech: 6, chwe: 6, saith: 7, wyth: 8, naw: 9,
+  deg: 10, deuddeg: 12, pymtheg: 15, ugain: 20, deugain: 40, trigain: 60,
+};
+
+function welshCueBlocked(cy: string, index: number, end: number, allowQuestion: boolean): boolean {
+  const clauseStart = Math.max(
+    cy.lastIndexOf(".", index - 1), cy.lastIndexOf("!", index - 1),
+    cy.lastIndexOf("?", index - 1), cy.lastIndexOf(";", index - 1),
+    cy.lastIndexOf("\n", index - 1),
+  ) + 1;
+  const before = cy.slice(clauseStart, index);
+  const tail = cy.slice(end);
+  const clauseEnd = tail.search(/[.!?;\n]/);
+  if (!allowQuestion && clauseEnd >= 0 && tail[clauseEnd] === "?") return true;
+  const cue = cy.slice(index, end);
+  const negativeCue = /^(?:heb\s+agor\s+eto|dim\s+byrddau|dwi\s+ddim|alla\s+i\s+ddim)/.test(cue);
+  const lastSegment = before.slice(before.lastIndexOf(",") + 1);
+  if (!negativeCue && /\b(?:ddim|dim|nid)\b/.test(lastSegment)) return true;
+  if (/\bbron\s*$/.test(lastSegment)) return true;
+  if (/\b(?:ef|hi|nhw)\b/.test(lastSegment)) return true;
+  if (/\bos\b/.test(lastSegment)) return true;
+  const day = String.raw`(?:yfory|ddoe|wythnos\s+nesaf|wythnos\s+ddiwethaf)`;
+  if (new RegExp(String.raw`\b${day}\b`).test(lastSegment)) return true;
+  if (new RegExp(String.raw`\b${day}\s*,\s*$`).test(before)) return true;
+  if (new RegExp(String.raw`^\s*,?\s+${day}\b`).test(tail)) return true;
+  return false;
+}
+
+function welshArrivalEta(cy: string): number | undefined {
+  for (const match of cy.matchAll(CY_ETA_RX)) {
+    if (welshCueBlocked(cy, match.index, match.index + match[0].length, false)) continue;
+    if (/hanner\s+awr/.test(match[0])) return 30;
+    if (/^mewn\s+awr$/.test(match[0])) return 60;
+    const amountMatch = new RegExp(String.raw`(${CY_AMOUNT})\s+(munud|awr)\b`).exec(match[0]);
+    if (!amountMatch) continue;
+    const amountText = amountMatch[1]!.replace(/\s+/g, " ");
+    let amount: number | undefined;
+    if (/^\d+$/.test(amountText)) amount = Number(amountText);
+    else if (amountText === "hanner cant") amount = 50;
+    else if (CY_AMOUNT_VALUES[amountText] !== undefined) amount = CY_AMOUNT_VALUES[amountText];
+    else {
+      const compound =
+        /^(un|dau|tri|pedwar|pump|chwech|saith|wyth|naw|deg)\s+ar\s+(ddeg|hugain)$/.exec(amountText);
+      if (compound) {
+        amount = (compound[2] === "ddeg" ? 10 : 20) + CY_AMOUNT_VALUES[compound[1]!]!;
+      }
+    }
+    if (!amount) continue;
+    const minutes = amountMatch[2] === "munud" ? amount : amount * 60;
+    return Math.min(90, Math.max(1, Math.round(minutes)));
+  }
+  return undefined;
+}
+
+function welshArrival(t: string): { state: ArrivalState; etaMinutes?: number; wholeRoster?: boolean } | undefined {
+  const cy = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  for (const [state, cue, allowQuestion] of CY_ARRIVAL_CUES) {
+    for (const match of cy.matchAll(cue)) {
+      if (welshCueBlocked(cy, match.index, match.index + match[0].length, allowQuestion ?? false)) continue;
+      // "dwi yma mewn deg munud" is an ETA, not arrived.
+      if (state === "arrived" &&
+        (/^\s+mewn\s+(?:hanner\s+awr|awr|(?:\S+\s+){0,3}?(?:munud|awr))\b/.test(cy.slice(match.index + match[0].length)) ||
+         /munud\s+arall\s*,\s*$/.test(cy.slice(0, match.index)))) continue;
+      if (state === "met") {
+        const wholeRoster = [...cy.matchAll(CY_WHOLE_ROSTER_RX)]
+          .some(m => !welshCueBlocked(cy, m.index, m.index + m[0].length, false));
+        return { state, wholeRoster };
+      }
+      return state === "en_route" ? { state, etaMinutes: welshArrivalEta(cy) } : { state };
+    }
+  }
+  for (const match of cy.matchAll(CY_WHOLE_ROSTER_RX)) {
+    if (!welshCueBlocked(cy, match.index, match.index + match[0].length, false)) {
+      return { state: "met", wholeRoster: true };
+    }
+  }
+  const etaMinutes = welshArrivalEta(cy);
+  if (etaMinutes !== undefined) return { state: "en_route", etaMinutes };
+  return undefined;
+}
+
+/**
+ * Irish arrival cues, one table per state, read in the same
+ * priority order as the English grammar below (venue, met,
+ * cannot-find, seated, arrived, en route), mirroring the
+ * Spanish/Portuguese arrival tables. "shroich me", "taim
+ * anseo", "taim ar an mbealach", "i gceann deich noimead",
+ * "ni feidir liom tu a fhail", "ca bhfuil tu", "fuair me
+ * tu", "fuair me bord", "ta an ait dunta" and "ta se lan"
+ * read as their English equivalents instead of falling
+ * through. Cues are first-person or impersonal venue
+ * reports. A cue denied in its clause ("nilim anseo" never
+ * matches, "nil an ait dunta inniu"), conditioned ("ma taim
+ * anseo"), tied to a past/future day ("taim anseo amarach"),
+ * asked as a question ("ta an ait dunta?") or only almost
+ * true ("beagnach ann" reads en route, never arrived) is
+ * not a current update; "ca bhfuil tu/sibh" is the one
+ * question that is itself the cue.
+ */
+const GA_AMOUNT =
+  String.raw`(?:\d{1,3}|(?:aon|dha|tri|ceithre|cuig|se|seacht|ocht|naoi)\s+(?:deag|dheag)|(?:aon|dha|tri|ceithre|cuig|se|seacht|ocht|naoi)\s+is\s+fiche|triocha|daichead|caoga|seasca|fiche|deich|naoi|ocht|seacht|se|cuig|ceithre|tri|dha|aon)`;
+const GA_ETA_RX = new RegExp(
+  String.raw`\bi\s+gceann\s+leathuair(?:\s+an\s+chloig)?\b|\bleathuair\s+eile\b|\bi\s+gceann\s+uair\s+an\s+chloig\b|\bi\s+gceann\s+(?:${GA_AMOUNT})\s+(?:noimead|uair)\b|(?:^|[,!.]\s*)(?:${GA_AMOUNT})\s+noimead\s+eile(?=\s*(?:$|[.!]))`,
+  "g",
+);
+const GA_ARRIVAL_CUES: readonly (readonly [ArrivalState, RegExp, boolean?])[] = [
+  ["venue_closed", /\bta\s+an\s+ait\s+dunta\b|\bta\s+an\s+caife\s+dunta\b|\bta\s+an\s+bialann\s+dunta\b|\bta\s+an\s+teach\s+tabhairne\s+dunta\b|\bta\s+se\s+dunta\b|\bnil\s+se\s+oscailte\s+fos\b|\bta\s+an\s+doras\s+faoi\s+ghlas\b|\bdunta\s+inniu\b|\bdeir\s+an\s+comhartha\s+dunta\b/g],
+  ["venue_full", /\bta\s+se\s+lan\s+go\s+beal\b|\bta\s+se\s+lan\b|\bnil\s+aon\s+bhord\s+saor\b|\bgach\s+bord\s+curtha\s+in\s+airithe\b|\bscuaine\s+fhada\b|\bcaithfimid\s+fanacht\s+uair\s+an\s+chloig\b/g],
+  ["met", /\bfuair\s+me\s+tu\b|\btaim\s+leat\b|\btaimid\s+le\s+cheile\b|\bina\s+sui\s+le\s+cheile\b|\bta\s+gach\s+duine\s+anseo\b|\bta\s+gach\s+duine\s+tagtha\b|\btaimid\s+go\s+leir\s+anseo\b/g],
+  ["cannot_find", /\bni\s+feidir\s+liom\s+an\s+bealach\s+isteach\s+a\s+fhail\b|\bni\s+feidir\s+liom\s+tu\s+a\s+fhail\b|\bni\s+fheicim\s+thu\b|\bni\s+fheicim\s+aon\s+duine\b|\btaim\s+do\s+do\s+lorg\b/g],
+  ["cannot_find", /\bca\s+bhfuil\s+tu\b|\bca\s+bhfuil\s+sibh\b/g, true],
+  ["seated", /\bfuair\s+me\s+bord\b|\bta\s+bord\s+againn\b|\btaim\s+i\s+mo\s+shui(?=\s*(?:$|[.,!]|amuigh\b|istigh\b|anseo\b))|\btaimid\s+inar\s+sui\s+amuigh\b|\btaimid\s+inar\s+sui\b/g],
+  ["arrived", /\bshroich\s+me\b|\bshroicheamar\b|\btaim\s+anseo\b|\btaimid\s+anseo\b|\btaim\s+ag\s+fanacht\s+leat\b|\btaim\s+ag\s+an\s+mbealach\s+isteach\b|\btaim\s+istigh\b|\btaim\s+amuigh\b/g],
+  ["en_route", /\btaim\s+ar\s+an\s+mbealach\b|\btaimid\s+ar\s+an\s+mbealach\b|\bbeagnach\s+ann\b|\bbeagnach\s+tagtha\b|\btaim\s+direach\s+tar\s+eis\s+imeacht\b|\btaim\s+sa\s+tacsai\b|\bfuair\s+me\s+tacsai\b|\bbeidh\s+me\s+ann\s+go\s+luath\b|\btaim\s+ag\s+teacht\b/g],
+];
+const GA_WHOLE_ROSTER_RX = /\bta\s+gach\s+duine\s+anseo\b|\bta\s+gach\s+duine\s+tagtha\b|\btaimid\s+go\s+leir\s+anseo\b/g;
+const GA_AMOUNT_VALUES: Record<string, number> = {
+  aon: 1, dha: 2, tri: 3, ceithre: 4, cuig: 5, se: 6, seacht: 7,
+  ocht: 8, naoi: 9, deich: 10, fiche: 20, triocha: 30,
+  daichead: 40, caoga: 50, seasca: 60,
+};
+
+function irishCueBlocked(ga: string, index: number, end: number, allowQuestion: boolean): boolean {
+  const clauseStart = Math.max(
+    ga.lastIndexOf(".", index - 1), ga.lastIndexOf("!", index - 1),
+    ga.lastIndexOf("?", index - 1), ga.lastIndexOf(";", index - 1),
+    ga.lastIndexOf("\n", index - 1),
+  ) + 1;
+  const before = ga.slice(clauseStart, index);
+  const tail = ga.slice(end);
+  const clauseEnd = tail.search(/[.!?;\n]/);
+  if (!allowQuestion && clauseEnd >= 0 && tail[clauseEnd] === "?") return true;
+  const cue = ga.slice(index, end);
+  const negativeCue = /^(?:nil\s+se\s+oscailte|nil\s+aon\s+bhord|ni\s+feidir|ni\s+fheicim)/.test(cue);
+  const lastSegment = before.slice(before.lastIndexOf(",") + 1);
+  if (!negativeCue && /\b(?:ni|nil)\b/.test(lastSegment)) return true;
+  if (/\bbeagnach\s*$/.test(lastSegment)) return true;
+  if (/\b(?:se|si|siad)\b/.test(lastSegment)) return true;
+  if (/\bma\b/.test(lastSegment)) return true;
+  const day = String.raw`(?:amarach|inne|an\s+tseachtain\s+seo\s+chugainn|an\s+tseachtain\s+seo\s+caite)`;
+  if (new RegExp(String.raw`\b${day}\b`).test(lastSegment)) return true;
+  if (new RegExp(String.raw`\b${day}\s*,\s*$`).test(before)) return true;
+  if (new RegExp(String.raw`^\s*,?\s+${day}\b`).test(tail)) return true;
+  return false;
+}
+
+function irishArrivalEta(ga: string): number | undefined {
+  for (const match of ga.matchAll(GA_ETA_RX)) {
+    if (irishCueBlocked(ga, match.index, match.index + match[0].length, false)) continue;
+    if (/leathuair/.test(match[0])) return 30;
+    if (/uair\s+an\s+chloig/.test(match[0])) return 60;
+    const amountMatch = new RegExp(String.raw`(${GA_AMOUNT})\s+(noimead|uair)\b`).exec(match[0]);
+    if (!amountMatch) continue;
+    const amountText = amountMatch[1]!.replace(/\s+/g, " ");
+    let amount: number | undefined;
+    if (/^\d+$/.test(amountText)) amount = Number(amountText);
+    else if (GA_AMOUNT_VALUES[amountText] !== undefined) amount = GA_AMOUNT_VALUES[amountText];
+    else {
+      const compound =
+        /^(aon|dha|tri|ceithre|cuig|se|seacht|ocht|naoi)\s+(deag|dheag)$/.exec(amountText) ??
+        /^(aon|dha|tri|ceithre|cuig|se|seacht|ocht|naoi)\s+is\s+(fiche)$/.exec(amountText);
+      if (compound) {
+        amount = (compound[2] === "fiche" ? 20 : 10) + GA_AMOUNT_VALUES[compound[1]!]!;
+      }
+    }
+    if (!amount) continue;
+    const minutes = amountMatch[2] === "noimead" ? amount : amount * 60;
+    return Math.min(90, Math.max(1, Math.round(minutes)));
+  }
+  return undefined;
+}
+
+function irishArrival(t: string): { state: ArrivalState; etaMinutes?: number; wholeRoster?: boolean } | undefined {
+  const ga = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  for (const [state, cue, allowQuestion] of GA_ARRIVAL_CUES) {
+    for (const match of ga.matchAll(cue)) {
+      if (irishCueBlocked(ga, match.index, match.index + match[0].length, allowQuestion ?? false)) continue;
+      // "taim anseo i gceann deich noimead" is an ETA, not arrived.
+      if (state === "arrived" &&
+        (/^\s+i\s+gceann\s+(?:leathuair|uair|(?:\S+\s+){0,3}?noimead)\b/.test(ga.slice(match.index + match[0].length)) ||
+         /noimead\s+eile\s*,\s*$/.test(ga.slice(0, match.index)))) continue;
+      if (state === "met") {
+        const wholeRoster = [...ga.matchAll(GA_WHOLE_ROSTER_RX)]
+          .some(m => !irishCueBlocked(ga, m.index, m.index + m[0].length, false));
+        return { state, wholeRoster };
+      }
+      return state === "en_route" ? { state, etaMinutes: irishArrivalEta(ga) } : { state };
+    }
+  }
+  for (const match of ga.matchAll(GA_WHOLE_ROSTER_RX)) {
+    if (!irishCueBlocked(ga, match.index, match.index + match[0].length, false)) {
+      return { state: "met", wholeRoster: true };
+    }
+  }
+  const etaMinutes = irishArrivalEta(ga);
+  if (etaMinutes !== undefined) return { state: "en_route", etaMinutes };
+  return undefined;
+}
+
 export function parseArrivalText(body: string, lastNames: readonly string[] = []): ParsedArrival | undefined {
   const raw = body.trim();
   if (!raw) return undefined;
   const cleanedRaw = sanitizeArrivalCue(raw, lastNames);
   const t = normalizeArrivalWords(normalizeArrivalText(raw));
+  const cyArrival = welshArrival(t);
+  const gaArrival = irishArrival(t);
 
-  const wholeRosterMet = /^(?:(?:(?:i|we)\s+)?found\s+everyone|(?:we(?:'re|\s+are)\s+)?all\s+here\s+together|we\s+all\s+found\s+each\s+other|(?:we'?re|we\s+are)\s+all\s+here|every(?:one|body)(?:'s|\s+is)\s+here)[.!]*$/.test(t);
+  const wholeRosterMet = cyArrival?.wholeRoster === true || gaArrival?.wholeRoster === true || /^(?:(?:(?:i|we)\s+)?found\s+everyone|(?:we(?:'re|\s+are)\s+)?all\s+here\s+together|we\s+all\s+found\s+each\s+other|(?:we'?re|we\s+are)\s+all\s+here|every(?:one|body)(?:'s|\s+is)\s+here)[.!]*$/.test(t);
   let state: ArrivalState | undefined;
   let etaCue: RegExpExecArray | null = null;
   if (
+    cyArrival?.state === "venue_closed" || gaArrival?.state === "venue_closed" ||
     hasCurrentVenueCue(t, /\b(?:(?:it'?s|it is|(?:the\s+)?(?:place|spot|venue|cafe|coffee\s+shop|bar|restaurant|bakery|brewery|shop|store|park)\s+(?:is|was)|they(?:'re| are))\s+(?:permanently\s+|temporarily\s+)?(?:closed(?:\s+early|\s+today|\s+down)?|shut(?!\s+(?:out|up)\b)(?:\s*down)?|shuttered|locked\s*up|boarded\s*up|not\s+open)|they\s+(?:permanently\s+|temporarily\s+)?(?:closed(?:\s+early|\s+today|\s+down)?|shut\s*down|shuttered|locked\s*up|boarded\s*up|not\s+open))\b|\b(?:closed\s+(?:for\s+a\s+private\s+event|early|today)|doors?\s+(?:are|is)\s+locked|sign\s+says\s+closed|boarded\s*up)\b/g)
   ) {
     state = "venue_closed";
   } else if (
+    cyArrival?.state === "venue_full" || gaArrival?.state === "venue_full" ||
     hasCurrentVenueCue(t, /\b(?:(?:it'?s|it is|(?:the\s+)?(?:place|spot|venue|cafe|coffee\s+shop|bar|restaurant|bakery|brewery|shop|patio|room)\s+(?:is|was)|they(?:'re| are))\s+(?:completely\s+|totally\s+|super\s+|way\s+too\s+|too\s+)?(?:full|packed|at\s+capacity|over\s+capacity|sold\s+out|crowded\s+out)|no\s+(?:tables?|seats?|seating|space|room)\s+(?:left|available|open)|(?:long|huge|crazy|\d+\s*(?:min|mins|minute|minutes|hour|hours)|hour)\s+wait(?:\s+for\s+a\s+table)?|line\s+(?:is\s+)?(?:out\s+the\s+door|around\s+the\s+block|crazy)|fully\s+booked|packed\s+out|at\s+capacity)\b/g)
   ) {
     state = "venue_full";
   } else if (
-    wholeRosterMet || /^(?:i'?m|i\s+am)\s+with\s+you[.!]*$/.test(t) ||
+    wholeRosterMet || cyArrival?.state === "met" || gaArrival?.state === "met" || /^(?:i'?m|i\s+am)\s+with\s+you[.!]*$/.test(t) ||
     arrivalCue(t, /\b(?:found\s+(?:each\s+other|them|him|her|everyone|the\s+group|you)|spotted\s+(?:them|him|her|you|everyone)|we\s+met|we'?re\s+together|i'?m\s+with\s+(?:them|him|her)|im\s+with\s+(?:them|him|her)|i\s+see\s+(?:them|him|her|you|everyone)|met\s+up|all\s+here\s+together|sitting\s+together|(?:i'?m\s+|im\s+)?with\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b)[a-z][a-z'-]+\s+now|sitting\s+with\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b)[a-z][a-z'-]+|(?:found|met)\s+(?!a\b|an\b|the\b|my\b|our\b|no\b|some\b|any\b|out\b|it\b|seats?\b|table\b|booth\b|spot\b|parking\b)[a-z][a-z'-]+(?:\s+now)?(?=\s*(?:$|[.,!?;])))\b/)
   ) {
     state = "met";
   } else if (
+    cyArrival?.state === "cannot_find" || gaArrival?.state === "cannot_find" ||
     /\b(?:(?:can'?t|cannot|can\s+not)\s+(?:find|(?:spot|see)\s+(?:you|u|them|him|her|anyone|everyone|the\s+group))|(?:don'?t|didn'?t)\s+see\s+(?:you|u|them|him|her|anyone)|(?:haven'?t|hasn'?t|didn'?t)\s+(?:(?:actually|yet|really|still|just|even|quite)\s+)?(?:found|spotted|seen|met)\s+(?:them|him|her|you|everyone|anyone|each\s+other|up|the\s+group)|where\s+(?:are|r)\s+(?:you|u|y'?all|everyone)|looking\s+for\s+(?:you|u|them|him|her|everyone)|which\s+(?:entrance|table|door)|lost\s+trying\s+to\s+find)\b/.test(
       t,
     )
   ) {
     state = "cannot_find";
   } else if (
+    cyArrival?.state === "seated" || gaArrival?.state === "seated" ||
     arrivalCue(t, /\b(?:seated|got\s+(?:us\s+)?(?:a\s+(?:table|booth|spot|seat)|seats?)|grabbed\s+(?:a\s+(?:table|booth|seat)|seats?)|at\s+a\s+(?:table|booth)|sitting\s+(?:at|by|near|on|outside|inside)|saved\s+(?:(?:you|us)\s+)?(?:a\s+(?:table|seat)|seats?)|found\s+(?:a\s+(?:table|booth|spot|seat)|seats?))\b/)
   ) {
     state = "seated";
   } else if (
+    cyArrival?.state === "arrived" || gaArrival?.state === "arrived" ||
     /^\s*here[.!?\s]*$/.test(t) ||
     /^(?:(?:i'?m|i\s+am)\s+(?:inside|indoors)|(?:i\s+)?just\s+got\s+in)(?:\s+now)?[.!]*$/.test(t) ||
     arrivalCue(t, /\b(?:i'?m\s+(?:here|outside|out\s+front)|im\s+(?:here|outside|out\s+front)|i\s+am\s+(?:here|outside|out\s+front)|just\s+(?:arrived|got\s+here|walked\s+in|pulled\s+up|made\s+it)|made\s+it|here\s+now|i\s+arrived|waiting\s+(?:by|at|outside|inside|near|out\s+front)|standing\s+(?:by|at|outside|inside|near|out\s+front)|at\s+the\s+(?:entrance|door|bar|patio))\b/) ||
@@ -426,11 +669,13 @@ export function parseArrivalText(body: string, lastNames: readonly string[] = []
       }
     }
     if (etaCue) state = late ? "late" : "en_route";
+    else if (cyArrival?.state === "en_route" || gaArrival?.state === "en_route") state = "en_route";
   }
 
   if (!state) return undefined;
 
-  const etaMinutes = arrivalEtaMinutes(t, etaCue);
+  const etaMinutes = arrivalEtaMinutes(t, etaCue) ??
+    (state === "en_route" ? cyArrival?.etaMinutes ?? gaArrival?.etaMinutes : undefined);
   const outfitMatch = OUTFIT_RX.exec(cleanedRaw) ?? OUTFIT_UNCOLORED_RX.exec(cleanedRaw);
   const safeOutfitCue = outfitMatch ? sanitizeArrivalCue(outfitMatch[1]!, lastNames) : undefined;
   const landmarkMatch = LANDMARK_RX.exec(cleanedRaw);
