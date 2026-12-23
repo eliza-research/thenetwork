@@ -216,9 +216,14 @@ const DROP_KEYS = new Set([
   "code", "token", "secret", "authorization", "cookie", "setcookie", "accesstoken", "refreshtoken", "codeverifier",
   "idtoken", "sessiontoken", "clientsecret", "password", "apikey",
 ]);
+const SECRET_SEGMENTS = new Set(["token", "tokens", "secret", "secrets", "password", "passwords", "passwd"]);
 function isDropKey(k: string): boolean {
   const n = k.toLowerCase().replace(/[-_]/g, "");
-  return DROP_KEYS.has(n) || n.endsWith("apikey");
+  if (n === "tokentype") return false; // OAuth metadata (token_type), not a credential
+  if (DROP_KEYS.has(n) || n.endsWith("apikey") || n.includes("privatekey")) return true;
+  const seg = k.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  if (seg.some(w => SECRET_SEGMENTS.has(w))) return true;
+  return seg.some((w, i) => (w === "api" && seg[i + 1] === "key") || (w === "session" && seg[i + 1] === "id"));
 }
 
 export function redact(s: string): string {

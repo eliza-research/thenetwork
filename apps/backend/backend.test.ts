@@ -370,14 +370,16 @@ describe("logs", () => {
     const fields = { route: "/oauth/token", status: 200, accessToken: "synthetic-camel-access", refreshToken: "synthetic-camel-refresh",
       codeVerifier: "synthetic-camel-pkce", idToken: "synthetic-camel-id", sessionToken: "synthetic-camel-session",
       clientSecret: "synthetic-camel-client-secret", password: "synthetic-password", apiKey: "synthetic-api-key",
+      authToken: "synthetic-auth-token", privateKey: "synthetic-private-key", apiKeyId: "synthetic-api-key-id", sessionId: "synthetic-session-id",
+      appSecret: "synthetic-app-secret", userPassword: "synthetic-user-password", sessionCount: 3,
       response: { token_type: "Bearer", expires_in: 3600 },
       headers: { "Content-Type": "application/json", "x-api-key": "synthetic-header-key", "x-goog-api-key": "synthetic-goog-key", "x-luma-api-key": "synthetic-luma-key" },
     };
     jsonLogger(line => lines.push(line)).info("OAuth response received", fields);
-    expect(lines[0]).not.toMatch(/synthetic-camel|synthetic-password|synthetic-api-key|synthetic-header-key|synthetic-goog-key|synthetic-luma-key/);
+    expect(lines[0]).not.toMatch(/synthetic-camel|synthetic-password|synthetic-api-key|synthetic-header-key|synthetic-goog-key|synthetic-luma-key|synthetic-auth-token|synthetic-private-key|synthetic-session-id|synthetic-app-secret|synthetic-user-password/);
     const output = JSON.parse(lines[0]!);
     expect(output).toEqual({ t: expect.any(String), level: "info", msg: "OAuth response received", route: "/oauth/token", status: 200,
-      response: { token_type: "Bearer", expires_in: 3600 }, headers: { "Content-Type": "application/json" },
+      response: { token_type: "Bearer", expires_in: 3600 }, headers: { "Content-Type": "application/json" }, sessionCount: 3,
     });
   });
 
